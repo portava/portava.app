@@ -6,12 +6,12 @@
 import React from 'react';
 import { View, Text, ScrollView, Pressable, StyleSheet } from 'react-native';
 import { Sparkles } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../theme/tokens.ts';
+import { color, space, radius, type as t } from '../theme/tokens.ts'; import { formatDate, tr } from '../i18n/index.ts';
 
 export interface BestDay { date: string; count: number; }
 
 function formatChipDate(date: string): string {
-  return new Date(date + 'T12:00:00').toLocaleDateString(undefined, {
+  return formatDate(date + 'T12:00:00', {
     weekday: 'short', month: 'short', day: 'numeric',
   });
 }
@@ -29,13 +29,13 @@ export function BestDaysBanner({ bestDays, totalMembers, onDayPress }: BestDaysB
     <View style={b.wrap}>
       <View style={b.headerRow}>
         <Sparkles size={13} color={color.signal} />
-        <Text style={b.heading}>Best days to meet</Text>
+        <Text style={b.heading}>{tr('ui.bestDaysToMeet')}</Text>
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={b.chips}>
         {bestDays.map((d) => (
           <Pressable key={d.date} style={b.chip} onPress={() => onDayPress(d.date)}>
             <Text style={b.chipDate}>{formatChipDate(d.date)}</Text>
-            <Text style={b.chipCount}>{d.count}/{totalMembers} free</Text>
+            <Text style={b.chipCount}>{tr('ui.free', { count: d.count, totalMembers })}</Text>
           </Pressable>
         ))}
       </ScrollView>

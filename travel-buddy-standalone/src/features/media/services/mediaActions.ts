@@ -35,7 +35,7 @@ import type {
   CompiledPlanStop,
   RouteStopRef,
   LinkableEventRef,
-} from '../types/mediaActions.ts';
+} from '../types/mediaActions.ts'; import { tr, withoutMarks } from '../../../i18n/index.ts'; import { shownError } from '../../../lib/shownError.ts';
 
 // ── Token seam (mirrors services/mediaProjection.ts) ──────────────────────────
 let _testToken: string | null = null;
@@ -181,7 +181,7 @@ function mapStop(raw: unknown): ExperiencePlanStop | null {
       'place',
     ),
     sourceId,
-    title: asString(raw.title) ?? 'Stop',
+    title: asString(raw.title) ?? withoutMarks(tr('media.stop')),
     category: asString(raw.category) ?? 'activity',
   };
 }
@@ -245,8 +245,8 @@ export type MediaActionExecution =
   | { kind: 'unsupported' };
 
 /** Default prompts seeded into Compass when opened from the media context (§32). */
-export const ASK_COMPASS_DEFAULT_PROMPT = 'Tell me about this place and what I can do here.';
-export const CREATE_PLAN_DEFAULT_PROMPT = 'Build a plan around this.';
+export const ASK_COMPASS_DEFAULT_PROMPT = withoutMarks(tr('media.tellMeAboutPlaceWhatICan'));
+export const CREATE_PLAN_DEFAULT_PROMPT = withoutMarks(tr('media.buildPlanAround'));
 
 function paramStr(action: MediaAction, key: string): string | null {
   return asString(action.target.params?.[key]);
@@ -311,7 +311,7 @@ export function resolveMediaActionExecution(
         source: {
           id: sourceId,
           type: sType === 'place' ? 'place' : 'media',
-          title: paramStr(action, 'title') ?? refLabel(entityRefs, 'place') ?? 'Saved place',
+          title: paramStr(action, 'title') ?? refLabel(entityRefs, 'place') ?? withoutMarks(tr('media.savedPlace')),
           category: paramStr(action, 'category') ?? 'activity',
         },
       };
@@ -382,14 +382,14 @@ export function resolveMediaActionExecution(
           if (!isObj(raw)) return null;
           const sourceId = asString(raw.sourceId);
           if (!sourceId || raw.sourceType !== 'place') return null;
-          return { sourceType: 'place', sourceId, title: asString(raw.title) ?? 'Stop' };
+          return { sourceType: 'place', sourceId, title: asString(raw.title) ?? withoutMarks(tr('media.stop')) };
         })
         .filter((x): x is RouteStopRef => x !== null);
       // The route endpoint requires two stops; a rail row that cannot succeed is hidden.
       if (stops.length < 2) return { kind: 'unsupported' };
       return {
         kind: 'save_route',
-        title: paramStr(action, 'title') ?? 'Saved route',
+        title: paramStr(action, 'title') ?? withoutMarks(tr('media.savedRoute')),
         stops,
         mediaId: refId(entityRefs, 'media'),
       };
@@ -459,13 +459,13 @@ async function mediaRequest<T>(path: string, method: string, read: (response: Re
   const owner = captureObservedOwnerSnapshot();
   const testToken = _testToken;
   const controller = errorAbortController();
-  const cancel = () => controller.abort(new MediaRequestFailure('network', 'Media action cancelled'));
+  const cancel = () => controller.abort(new MediaRequestFailure('network', tr('media.mediaActionCancelled')));
   if (signal?.aborted) cancel();
   else signal?.addEventListener('abort', cancel, { once: true });
-  const timer = setTimeout(() => controller.abort(new MediaRequestFailure('network', 'Media action timed out')), 10_000);
+  const timer = setTimeout(() => controller.abort(new MediaRequestFailure('network', tr('media.mediaActionTimedOut'))), 10_000);
   const active = () => {
     if (controller.signal.aborted) throw controller.error();
-    if (testToken === null && !owner?.isCurrent()) throw new MediaRequestFailure('auth', 'Your signed-in session changed. Reopen the media.');
+    if (testToken === null && !owner?.isCurrent()) throw new MediaRequestFailure('auth', tr('media.yourSignedSessionChangedReopenMedia'));
   };
   let refuse = () => {};
   const cancelled = new Promise<never>((_resolve, reject) => {
@@ -477,23 +477,23 @@ async function mediaRequest<T>(path: string, method: string, read: (response: Re
     return await Promise.race([cancelled, (async () => {
       active();
       const base = process.env.EXPO_PUBLIC_API_BASE_URL ?? (testToken !== null ? 'https://api.test' : '');
-      if (!base || /[\s\\?#@]/.test(base)) throw new MediaRequestFailure('server', 'A secure media API origin is required');
+      if (!base || /[\s\\?#@]/.test(base)) throw new MediaRequestFailure('server', tr('media.aSecureMediaApiOriginRequired'));
       const origin = new URL(base);
-      if (origin.protocol !== 'https:' || origin.username || origin.password || origin.pathname !== '/') throw new MediaRequestFailure('server', 'A secure media API origin is required');
+      if (origin.protocol !== 'https:' || origin.username || origin.password || origin.pathname !== '/') throw new MediaRequestFailure('server', tr('media.aSecureMediaApiOriginRequired'));
       const endpoint = new URL(`${origin.origin}${path}`);
-      if (endpoint.origin !== origin.origin || !endpoint.pathname.startsWith('/api/media/') || endpoint.hash) throw new MediaRequestFailure('server', 'Invalid media endpoint');
+      if (endpoint.origin !== origin.origin || !endpoint.pathname.startsWith('/api/media/') || endpoint.hash) throw new MediaRequestFailure('server', tr('media.invalidMediaEndpoint'));
       // The owner was captured synchronously above, before this lazy SDK load.
       const token = testToken !== null ? testToken : _testOwnerToken ? await _testOwnerToken(owner!)
         : await (await import('../../../services/messagingOwnerRequest.ts')).messagingOwnerToken(owner!);
       active();
-      if (!token) throw new MediaRequestFailure('auth', 'Not authenticated');
+      if (!token) throw new MediaRequestFailure('auth', tr('media.notAuthenticated'));
       const response = await fetch(endpoint.href, {
         method, signal: controller.signal, redirect: 'error', credentials: 'omit', cache: 'no-store',
         headers: { Authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
       active();
-      if (answeredElsewhere(response, endpoint.href)) throw new MediaRequestFailure('server', 'Media request redirected');
+      if (answeredElsewhere(response, endpoint.href)) throw new MediaRequestFailure('server', tr('media.mediaRequestRedirected'));
       const result = await read(response);
       active();
       return result;
@@ -514,11 +514,11 @@ async function getJson<T>(
   try {
     return await mediaRequest<ProjectionResult<T>>(path, 'GET', async (res) => {
     if (res.status === 401 || res.status === 403) {
-      return { ok: false, data: null, errorKind: 'auth', message: 'Unauthorized' };
+      return { ok: false, data: null, errorKind: 'auth', message: tr('media.unauthorized') };
     }
     if (res.status === 404) {
       // Item not visible to this viewer, or route not deployed → treat as empty.
-      return { ok: false, data: null, errorKind: 'empty', message: 'Not available' };
+      return { ok: false, data: null, errorKind: 'empty', message: tr('media.notAvailable') };
     }
     if (!res.ok) {
       return { ok: false, data: null, errorKind: 'server', message: `HTTP ${res.status}` };
@@ -527,7 +527,7 @@ async function getJson<T>(
     try {
       body = await res.json();
     } catch {
-      return { ok: false, data: null, errorKind: 'empty', message: 'Empty response' };
+      return { ok: false, data: null, errorKind: 'empty', message: tr('media.emptyResponse') };
     }
     return { ok: true, data: map(body) };
     }, opts?.signal);
@@ -536,7 +536,7 @@ async function getJson<T>(
       ok: false,
       data: null,
       errorKind: classifyFetchError(err),
-      message: err instanceof Error ? err.message : 'Unknown error',
+      message: err instanceof Error ? err.message : tr('media.unknownError'),
     };
   }
 }
@@ -548,14 +548,14 @@ export async function requestMediaInteraction(method: string, path: string, body
   try {
     return await mediaRequest(path, method, async response => {
       const json: unknown = response.status === 204 ? {} : await response.json();
-      if (!isObj(json)) throw new MediaRequestFailure('server', 'Invalid media response');
+      if (!isObj(json)) throw new MediaRequestFailure('server', tr('media.invalidMediaResponse'));
       return response.ok ? { ok: true, data: json } : {
         ok: false, message: asString(json.message) ?? `HTTP ${response.status}`,
         errorKind: asString(json.error) ?? 'server',
       };
     }, signal, body);
   } catch (error) {
-    return { ok: false, message: error instanceof Error ? error.message : 'Couldn’t complete the media action.',
+    return { ok: false, message: shownError(error, tr('media.couldntCompleteMediaAction')),
       errorKind: error instanceof MediaRequestFailure ? (error.kind === 'auth' ? 'unauthenticated' : error.kind) : 'network' };
   }
 }

@@ -13,7 +13,7 @@
  */
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
-import { ChevronDown, ChevronUp, DoorOpen, HelpCircle } from 'lucide-react-native';
+import { ChevronDown, ChevronUp, DoorOpen } from 'lucide-react-native'; import { HelpCircle } from '../icons/directional.tsx';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { fmtClock, fmtDur } from './layoverFormat.ts';
 import { summarizeAirportIntelligence } from './layoverReturnFacts.ts';
@@ -23,7 +23,7 @@ import type {
   LayoverWindow,
   PublicAirport,
   LayoverAirportIntelligence,
-} from '../../services/layover.ts';
+} from '../../services/layover.ts'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   advice: LeaveAdvice;
@@ -81,7 +81,7 @@ export function CanILeaveCard({ advice, window: win, airport, airportIntelligenc
     <View style={styles.card}>
       <View style={styles.headRow}>
         <DoorOpen size={18} color={color.ink} />
-        <Text style={styles.heading}>Can I leave the airport?</Text>
+        <Text style={styles.heading}>{tr('layover.canILeaveAirport')}</Text>
       </View>
 
       <View style={[styles.verdictPill, { backgroundColor: v.bg }]} testID={`layover-verdict-${verdict.tone}`}>
@@ -109,7 +109,7 @@ export function CanILeaveCard({ advice, window: win, airport, airportIntelligenc
       */}
       {reasonCodes.length > 0 && (
         <View style={styles.reasonCodes} testID="layover-reason-codes">
-          <Text style={styles.reasonCodesTitle}>Why this answer</Text>
+          <Text style={styles.reasonCodesTitle}>{tr('layover.whyThisAnswer')}</Text>
           {reasonCodes.map((rc) => (
             <View
               key={rc.code}
@@ -138,8 +138,8 @@ export function CanILeaveCard({ advice, window: win, airport, airportIntelligenc
       */}
       {typeof win.shortfallMinutes === 'number' && win.shortfallMinutes > 0 && (
         <Text style={styles.shortfall} testID="layover-window-shortfall">
-          This layover is about {fmtDur(win.shortfallMinutes)} too short to leave and return —
-          your required buffer runs past the moment you'd be out of the terminal.
+          {tr('layover.thisLayoverAboutTooShortLeaveReturn', { dur: fmtDur(win.shortfallMinutes) })
+}
         </Text>
       )}
 
@@ -147,32 +147,32 @@ export function CanILeaveCard({ advice, window: win, airport, airportIntelligenc
       <View style={styles.numbersRow}>
         <View style={styles.numBox}>
           <Text style={styles.numValue}>{fmtDur(win.usableMinutes)}</Text>
-          <Text style={styles.numLabel}>usable out{'\n'}of the airport</Text>
+          <Text style={styles.numLabel}>{tr('layover.usableOutAirport')}</Text>
         </View>
         <View style={styles.numBox}>
           <Text style={styles.numValue}>{fmtClock(win.earliestOutTime, airport.timezone)}</Text>
-          <Text style={styles.numLabel}>earliest you're{'\n'}out the door</Text>
+          <Text style={styles.numLabel}>{tr('layover.earliestYoureOutDoor')}</Text>
         </View>
         <View style={styles.numBox}>
           <Text style={[styles.numValue, { color: color.signalDim }]}>{fmtClock(win.hardReturnTime, airport.timezone)}</Text>
-          <Text style={styles.numLabel}>hard return{'\n'}deadline</Text>
+          <Text style={styles.numLabel}>{tr('layover.hardReturnDeadline')}</Text>
         </View>
       </View>
 
       {/* Breakdown accordion */}
       <Pressable style={styles.expandRow} onPress={() => setExpanded((e) => !e)}>
-        <Text style={styles.expandText}>How we got these numbers</Text>
+        <Text style={styles.expandText}>{tr('layover.howWeGotTheseNumbers')}</Text>
         {expanded ? <ChevronUp size={15} color={color.mute} /> : <ChevronDown size={15} color={color.mute} />}
       </Pressable>
       {expanded && (
         <View style={styles.breakdown}>
           {[
-            ['Total layover', fmtDur(win.totalMinutes)],
-            ['Getting out (deplane, exit)', fmtDur(win.exitDelayMin)],
-            ['Security & boarding buffer', fmtDur(win.breakdown.totalBuffer)],
-            win.breakdown.immigrationExtra > 0 ? ['· of which immigration', fmtDur(win.breakdown.immigrationExtra)] : null,
-            win.breakdown.timeOfDayExtra > 0 ? ['· late-night extra', fmtDur(win.breakdown.timeOfDayExtra)] : null,
-            ['Left for the city', fmtDur(win.usableMinutes)],
+            [tr('layover.totalLayover'), fmtDur(win.totalMinutes)],
+            [tr('layover.gettingOutDeplaneExit'), fmtDur(win.exitDelayMin)],
+            [tr('layover.securityBoardingBuffer'), fmtDur(win.breakdown.totalBuffer)],
+            win.breakdown.immigrationExtra > 0 ? [tr('layover.ofWhichImmigration'), fmtDur(win.breakdown.immigrationExtra)] : null,
+            win.breakdown.timeOfDayExtra > 0 ? [tr('layover.lateNightExtra'), fmtDur(win.breakdown.timeOfDayExtra)] : null,
+            [tr('layover.leftForTheCity'), fmtDur(win.usableMinutes)],
           ].filter((x): x is [string, string] => x !== null).map(([k, val]) => (
             <View key={k} style={styles.bkRow}>
               <Text style={styles.bkKey}>{k}</Text>
@@ -186,7 +186,7 @@ export function CanILeaveCard({ advice, window: win, airport, airportIntelligenc
       <View style={styles.unknownBox}>
         <View style={styles.unknownHead}>
           <HelpCircle size={14} color={color.warn} />
-          <Text style={styles.unknownTitle}>What we can't know</Text>
+          <Text style={styles.unknownTitle}>{tr('layover.whatWeCantKnow')}</Text>
         </View>
         {advice.unknowns.map((u) => (
           <Text key={u} style={styles.unknownText}>— {u}</Text>
@@ -228,14 +228,14 @@ const styles = StyleSheet.create({
 
   numbersRow: { flexDirection: 'row', gap: space.sm, marginTop: space.sm },
   numBox:     { flex: 1, backgroundColor: color.paper, borderRadius: radius.md, padding: space.md, alignItems: 'center', gap: 4 },
-  numValue:   { ...t.heading, color: color.ink, fontVariant: ['tabular-nums'] },
+  numValue:   { ...t.heading, color: color.ink, fontVariant: ['tabular-nums'], textAlign: 'center' },
   numLabel:   { ...t.stamp, color: color.faint, textAlign: 'center' },
 
   expandRow:  { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: space.xs },
   expandText: { ...t.small, color: color.mute, fontWeight: '600' },
   breakdown:  { backgroundColor: color.paper, borderRadius: radius.md, padding: space.md, gap: 6 },
-  bkRow:      { flexDirection: 'row', justifyContent: 'space-between' },
-  bkKey:      { ...t.small, color: color.mute },
+  bkRow:      { flexDirection: 'row', justifyContent: 'space-between', gap: space.md },
+  bkKey:      { ...t.small, color: color.mute, flexShrink: 1 },
   bkVal:      { ...t.small, color: color.ink, fontWeight: '600', fontVariant: ['tabular-nums'] },
 
   unknownBox: { backgroundColor: 'rgba(200,133,26,0.08)', borderRadius: radius.md, padding: space.md, gap: 4, marginTop: space.xs },

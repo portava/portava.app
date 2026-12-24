@@ -1,22 +1,22 @@
 import { Link, Stack } from "expo-router";
 import { StyleSheet, Text, View } from "react-native";
 
-import { useColors } from "@/hooks/useColors";
+import { useColors } from "@/hooks/useColors"; import { tr } from '../src/i18n/index.ts';
 
 export default function NotFoundScreen() {
   const colors = useColors();
 
   return (
     <>
-      <Stack.Screen options={{ title: "Oops!" }} />
+      <Stack.Screen options={{ title: tr('ui.oops') }} />
       <View style={[styles.container, { backgroundColor: colors.background }]}>
         <Text style={[styles.title, { color: colors.foreground }]}>
-          This screen doesn&apos;t exist.
+          {tr('ui.thisScreenDoesntExist')}
         </Text>
 
         <Link href="/" style={styles.link}>
           <Text style={[styles.linkText, { color: colors.primary }]}>
-            Go to home screen!
+            {tr('ui.goToHomeScreen')}
           </Text>
         </Link>
       </View>

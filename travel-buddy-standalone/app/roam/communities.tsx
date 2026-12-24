@@ -5,7 +5,7 @@ import { Stack, useFocusEffect } from "expo-router";
 import { useSession } from "../../src/context/SessionContext";
 import { useFeatureFlags } from "../../src/context/FeatureFlagsContext";
 import { Button } from "../../src/features/sharedMoments/RoamOutingsPanel";
-import { fetchOwnedApi } from "../../src/services/ownedApiRequest";
+import { fetchOwnedApi } from "../../src/services/ownedApiRequest"; import { tr } from '../../src/i18n/index.ts'; import { failureWords } from '../../src/lib/failureWords.ts';
 
 type Community = {
   id: string;
@@ -23,8 +23,8 @@ export default function Communities() {
     <Directory key={userId} />
   ) : (
     <View style={{ padding: 18 }}>
-      <Stack.Screen options={mediaReturnHeader("Community follows")} />
-      <Text>Community follows are unavailable.</Text>
+      <Stack.Screen options={mediaReturnHeader(tr('gems.communityFollows'))} />
+      <Text>{tr('gems.communityFollowsAreUnavailable')}</Text>
     </View>
   );
 }
@@ -39,17 +39,17 @@ function Directory() {
   const active = useRef<AbortController | null>(null);
   const request = async (path: string, body?: object) => {
     const signal = active.current?.signal;
-    if (!signal || signal.aborted) throw Error("Community access expired.");
+    if (!signal || signal.aborted) throw Error(tr('gems.communityAccessExpired'));
     const res = await fetchOwnedApi(
       "/api/roam/communities" + path,
       body ? { method: "POST", body, signal } : { signal },
     );
     if (!res.ok)
       throw Error(
-        "Community access could not be checked. Refresh to try again.",
+        tr('gems.communityAccessCouldNotCheckedRefresh'),
       );
     const data = await res.json();
-    if (signal.aborted) throw Error("Community access expired.");
+    if (signal.aborted) throw Error(tr('gems.communityAccessExpired'));
     return data;
   };
   async function work(task: () => Promise<void>) {
@@ -67,7 +67,7 @@ function Directory() {
         setSelected(null);
         setMore(false);
         setMessage(
-          err instanceof Error ? err.message : "Refresh to try again.",
+          err instanceof Error ? failureWords(err.message) : tr('gems.refreshToTryAgain'),
         );
       }
     } finally {
@@ -116,24 +116,24 @@ function Directory() {
   return (
     <ScrollView contentContainerStyle={{ padding: 18, gap: 14 }}>
       <Stack.Screen
-        options={mediaReturnHeader(selected ? selected.name : "Community follows")}
+        options={mediaReturnHeader(selected ? selected.name : tr('gems.communityFollows'))}
       />
       {selected && (
         <Button
-          label="Back to communities"
+          label={tr('gems.backToCommunities')}
           disabled={busy}
           run={() => void work(() => load(null))}
         />
       )}
       {message && <Text accessibilityRole="alert">{message}</Text>}
-      {busy && <Text>Loading…</Text>}
+      {busy && <Text>{tr('common.loading')}</Text>}
       {selected
         ? sources.map((post) => (
             <View key={post.id}>
-              <Text>{post.title || "Public post"}</Text>
+              <Text>{post.title || tr('gems.publicPost')}</Text>
               <Button
                 label={
-                  post.attached ? "Remove from community" : "Share to community"
+                  post.attached ? tr('gems.removeFromCommunity') : tr('gems.shareToCommunity')
                 }
                 disabled={busy}
                 run={() =>
@@ -151,7 +151,7 @@ function Directory() {
               <Text>{group.name}</Text>
               {group.published && (
                 <Button
-                  label={group.following ? "Unfollow" : "Follow"}
+                  label={group.following ? tr('common.unfollow') : tr('common.follow')}
                   disabled={busy}
                   run={() =>
                     void change(group, group.following ? "unfollow" : "follow")
@@ -160,21 +160,21 @@ function Directory() {
               )}
               {group.owned && !group.published && (
                 <Button
-                  label="Enable community publishing"
+                  label={tr('gems.enableCommunityPublishing')}
                   disabled={busy}
                   run={() => void change(group, "enable")}
                 />
               )}
               {group.owned && group.published && (
                 <Button
-                  label="Manage shared posts"
+                  label={tr('gems.manageSharedPosts')}
                   disabled={busy}
                   run={() => void work(() => load(group))}
                 />
               )}
               {group.owned && group.published && (
                 <Button
-                  label="Stop publishing and remove subscriptions"
+                  label={tr('gems.stopPublishingRemoveSubscriptions')}
                   disabled={busy}
                   run={() => void change(group, "disable")}
                 />
@@ -184,13 +184,13 @@ function Directory() {
       {!busy && !message && (selected ? sources : groups).length === 0 && (
         <Text>
           {selected
-            ? "No public posts available."
-            : "No public communities available."}
+            ? tr('gems.noPublicPostsAvailable')
+            : tr('gems.noPublicCommunitiesAvailable')}
         </Text>
       )}
       {more && (
         <Button
-          label="Next page"
+          label={tr('gems.nextPage')}
           disabled={busy}
           run={() =>
             void work(() =>
@@ -200,7 +200,7 @@ function Directory() {
         />
       )}
       <Button
-        label="Refresh"
+        label={tr('common.refresh')}
         disabled={busy}
         run={() => void work(() => load(selected))}
       />

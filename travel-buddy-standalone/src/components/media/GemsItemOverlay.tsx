@@ -33,31 +33,31 @@ import { avatar, color, space, radius, type as t } from '../../theme/tokens.ts';
 import type { GemsFeedItem } from '../../hooks/useGemsFeed.ts';
 import { PlaceQuickActions } from '../PlaceQuickActions.tsx';
 import { StampButton } from '../stamps/StampButton.tsx';
-import { GemStateBadge } from '../gems/GemStateBadge.tsx'; import { countSublabel, isKnownFalse } from '../../lib/unreadCount.ts';
+import { GemStateBadge } from '../gems/GemStateBadge.tsx'; import { countSublabel, isKnownFalse } from '../../lib/unreadCount.ts'; import { codeText, ltrText, placeWithCountry, tr, withoutMarks } from '../../i18n/index.ts';
 
 // ── Helper: place type display label ─────────────────────────────────────────
 
 const PLACE_TYPE_LABEL: Record<string, string> = {
-  food:       'Food & Drink',
-  nightlife:  'Nightlife',
-  nature:     'Nature',
-  beaches:    'Beach',
-  waterfalls: 'Waterfall',
-  views:      'Viewpoint',
-  culture:    'Cultural',
-  shopping:   'Shopping',
-  wellness:   'Wellness',
-  drink:      'Drink',
-  adventure:  'Adventure',
-  local_secret: 'Local Secret',
-  market:     'Market',
-  viewpoint:  'Viewpoint',
-  transport:  'Transport',
+  food:       tr('gems.foodDrink'),
+  nightlife:  tr('gems.nightlifeName'),
+  nature:     tr('gems.nature2'),
+  beaches:    tr('gems.beach'),
+  waterfalls: tr('gems.waterfall'),
+  views:      tr('gems.viewpoint'),
+  culture:    tr('gems.cultural'),
+  shopping:   tr('gems.shoppingName'),
+  wellness:   tr('gems.wellness2'),
+  drink:      tr('gems.drink'),
+  adventure:  tr('gems.adventureName'),
+  local_secret: tr('gems.localSecret'),
+  market:     tr('gems.market'),
+  viewpoint:  tr('gems.viewpoint'),
+  transport:  tr('gems.transport'),
 };
 
 function placeTypeLabel(raw: string | null | undefined): string {
-  if (!raw) return 'Place';
-  return PLACE_TYPE_LABEL[raw] ?? raw;
+  if (!raw) return tr('gems.place');
+  return PLACE_TYPE_LABEL[raw] ?? codeText(raw);
 }
 
 // ── Props ─────────────────────────────────────────────────────────────────────
@@ -126,7 +126,7 @@ export function GemsItemOverlay({
       {isIllustrative && (
         <View style={styles.illustrativeBanner}>
           <Text style={styles.illustrativeBannerText}>
-            Illustrative image — not the actual location
+            {tr('gems.illustrativeImageNotActualLocation')}
           </Text>
         </View>
       )}
@@ -154,7 +154,7 @@ export function GemsItemOverlay({
             icon={<MessageCircle size={26} color={color.onInk} strokeWidth={1.8} />} // census-media §31.13: was label="💬", a colour emoji the source cannot colour
             sublabel={countSublabel(item.stats.commentCount)}
             onPress={() => onComment(item)}
-            accessibilityLabel="Comment"
+            accessibilityLabel={tr('common.comment')}
           />
         )}
         <ActionButton
@@ -162,17 +162,17 @@ export function GemsItemOverlay({
           sublabel={countSublabel(item.stats.saveCount)}
           active={(isSaved ?? item.viewerState.hasSaved) === true}
           onPress={() => onSave?.(item)}
-          accessibilityLabel="Save"
+          accessibilityLabel={tr('common.save')}
         />
         <ActionButton
           label="↑"
           onPress={() => onShare?.(item)}
-          accessibilityLabel="Share"
+          accessibilityLabel={tr('common.share')}
         />
         <ActionButton
           label="⋯"
           onPress={handleMorePress}
-          accessibilityLabel="More options"
+          accessibilityLabel={tr('gems.moreOptions')}
         />
       </View>
 
@@ -183,13 +183,13 @@ export function GemsItemOverlay({
             style={({ pressed }) => [styles.moreMenuItem, pressed && styles.moreMenuItemPressed]}
             onPress={handleWrongPlace}
           >
-            <Text style={styles.moreMenuItemText}>⚠ Wrong place</Text>
+            <Text style={styles.moreMenuItemText}>{tr('gems.wrongPlace')}</Text>
           </Pressable>
           <Pressable
             style={({ pressed }) => [styles.moreMenuItem, pressed && styles.moreMenuItemPressed]}
             onPress={() => setMoreMenuOpen(false)}
           >
-            <Text style={[styles.moreMenuItemText, styles.moreMenuItemCancel]}>Cancel</Text>
+            <Text style={[styles.moreMenuItemText, styles.moreMenuItemCancel]}>{tr('common.cancel')}</Text>
           </Pressable>
         </View>
       )}
@@ -209,7 +209,7 @@ export function GemsItemOverlay({
 
             {/* Place name */}
             <Text style={styles.placeName} numberOfLines={2}>
-              {loc.name ?? 'Hidden Gem'}
+              {loc.name ?? tr('gems.hiddenGem2')}
             </Text>
 
             {/* §16 / §46.1 — calm gem-state pill + confidence. Renders nothing
@@ -224,7 +224,7 @@ export function GemsItemOverlay({
             {/* City / area */}
             {(loc.city || loc.country) && (
               <Text style={styles.placeArea} numberOfLines={1}>
-                {[loc.city, loc.country].filter(Boolean).join(', ')}
+                {placeWithCountry(loc.city, loc.country)}
               </Text>
             )}
 
@@ -234,9 +234,9 @@ export function GemsItemOverlay({
                 <Pressable
                   style={({ pressed }) => [styles.chip, pressed && styles.chipPressed]}
                   onPress={() => onViewPlace?.(item)}
-                  accessibilityLabel="View place"
+                  accessibilityLabel={tr('gems.viewPlace')}
                 >
-                  <Text style={styles.chipText}>View Place</Text>
+                  <Text style={styles.chipText}>{tr('gems.viewPlace2')}</Text>
                 </Pressable>
               )}
             </View>
@@ -244,7 +244,7 @@ export function GemsItemOverlay({
             <PlaceQuickActions
               place={{
                 id: loc.canonicalPlaceId ?? undefined,
-                name: loc.name ?? 'Place',
+                name: loc.name ?? withoutMarks(tr('gems.place')),
                 city: loc.city ?? null,
                 lat: loc.lat ?? null,
                 lng: loc.lng ?? null,
@@ -267,16 +267,16 @@ export function GemsItemOverlay({
             name={item.creator.displayName || item.creator.username}
             size={36}
             style={styles.avatarRing}
-            accessibilityLabel={`${item.creator.displayName || 'Traveler'}'s avatar`}
+            accessibilityLabel={tr('gems.sAvatar', { displayName: item.creator.displayName || tr('gems.traveler') })}
           />
 
           <View style={styles.creatorInfo}>
             <Text style={styles.creatorName} numberOfLines={1}>
-              {item.creator.displayName || (item.creator.username ? `@${item.creator.username}` : 'Traveler')}
+              {item.creator.displayName || (item.creator.username ? ltrText(`@${item.creator.username}`) : tr('gems.traveler'))}
             </Text>
             {item.creator.username ? (
               <Text style={styles.creatorUsername} numberOfLines={1}>
-                @{item.creator.username}
+                {ltrText(`@${item.creator.username}`)}
               </Text>
             ) : null}
           </View>
@@ -285,9 +285,9 @@ export function GemsItemOverlay({
             <Pressable
               style={({ pressed }) => [styles.followBtn, pressed && styles.chipPressed]}
               onPress={() => onFollowCreator?.(item.creator.id)}
-              accessibilityLabel={`Follow ${item.creator.displayName}`}
+              accessibilityLabel={tr('gems.follow2', { displayName: item.creator.displayName })}
             >
-              <Text style={styles.followBtnText}>Follow</Text>
+              <Text style={styles.followBtnText}>{tr('common.follow')}</Text>
             </Pressable>
           )}
         </View>
@@ -348,8 +348,8 @@ const styles = StyleSheet.create({
   illustrativeBanner: {
     position: 'absolute',
     top: 100,
-    left: space.lg,
-    right: 80, // clear of right action column
+    start: space.lg,
+    end: 80, // clear of right action column
     backgroundColor: 'rgba(0,0,0,0.83)', // census-media §31.12: the least alpha at which the `warn` notice clears 4.5:1 over a white image; was 0.55
     borderRadius: radius.sm,
     paddingHorizontal: space.sm,
@@ -366,7 +366,7 @@ const styles = StyleSheet.create({
   },
   actionColumn: {
     position: 'absolute', zIndex: 2, // census-media §40: above the bottom content, a later sibling whose full-width 0.81 backing painted over the rail's lower half and took its taps
-    right: space.md,
+    end: space.md,
     // bottom: railBottom, set at render (census-media §40); was bottom: BOTTOM_SAFE + 120, inside the Media tab FAB's box, so ⋯ sat under the FAB
     alignItems: 'center',
     gap: space.lg, paddingVertical: space.sm, paddingHorizontal: space.xs, borderRadius: 999, backgroundColor: 'rgba(0,0,0,0.89)', // census-media §31.12/§31.13: a backing under the action column. Under the StampButton's onDark tone every asserted pair on it clears from 0.74; 0.89 is kept because the rail's emoji, whose colours come from the platform font and are not measured, sit on it too
@@ -397,7 +397,7 @@ const styles = StyleSheet.create({
   },
   moreMenu: {
     position: 'absolute',
-    right: space.xl + space.lg,
+    end: space.xl + space.lg,
     bottom: BOTTOM_SAFE + 60,
     backgroundColor: color.paperRaised,
     borderRadius: radius.md,
@@ -426,7 +426,7 @@ const styles = StyleSheet.create({
   bottomContent: {
     paddingHorizontal: space.lg,
     // paddingBottom: tabBarClearance, set at render (census-media §40.12); was BOTTOM_SAFE + space.md (28 on web), which left the handle and caption under the floating tab bar
-    paddingRight: 80, // clear of right action column
+    paddingEnd: 80, // clear of right action column
     gap: space.sm, paddingTop: space.md, backgroundColor: 'rgba(0,0,0,0.81)', // census-media §31.12: a backing under the place block and creator row, the least alpha at which each line clears AA over a white image
   },
   placeBlock: {

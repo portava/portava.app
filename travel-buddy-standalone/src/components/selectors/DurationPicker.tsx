@@ -22,7 +22,7 @@ import {
 import { X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
-import { formatDuration } from '../../lib/dateTime/formatters.ts';
+import { formatDuration } from '../../lib/dateTime/formatters.ts'; import { formatSpan, tr } from '../../i18n/index.ts';
 
 export interface DurationOption {
   label: string;
@@ -33,23 +33,23 @@ export interface DurationOption {
 const HOURS = 3600;
 
 export const HIGHLIGHT_EXPIRY_OPTIONS: DurationOption[] = [
-  { label: '3 h', seconds: 3 * HOURS, sub: 'Short story' },
-  { label: '6 h', seconds: 6 * HOURS, sub: 'Half day' },
-  { label: '12 h', seconds: 12 * HOURS },
-  { label: '24 h', seconds: 24 * HOURS, sub: 'Default' },
-  { label: '48 h', seconds: 48 * HOURS },
+  { label: formatSpan(3, 'hour', 'short'), seconds: 3 * HOURS, sub: tr('discovery.shortStory') },
+  { label: formatSpan(6, 'hour', 'short'), seconds: 6 * HOURS, sub: tr('discovery.halfDay') },
+  { label: formatSpan(12, 'hour', 'short'), seconds: 12 * HOURS },
+  { label: formatSpan(24, 'hour', 'short'), seconds: 24 * HOURS, sub: tr('discovery.defaultOption') },
+  { label: formatSpan(48, 'hour', 'short'), seconds: 48 * HOURS },
 ];
 
 export const DEFAULT_DURATION_OPTIONS: DurationOption[] = [
-  { label: '15 min', seconds: 15 * 60 },
-  { label: '30 min', seconds: 30 * 60 },
-  { label: '1 h', seconds: HOURS },
-  { label: '2 h', seconds: 2 * HOURS },
-  { label: '3 h', seconds: 3 * HOURS },
-  { label: '6 h', seconds: 6 * HOURS },
-  { label: '12 h', seconds: 12 * HOURS },
-  { label: '24 h', seconds: 24 * HOURS },
-  { label: '48 h', seconds: 48 * HOURS },
+  { label: formatSpan(15, 'minute', 'short'), seconds: 15 * 60 },
+  { label: formatSpan(30, 'minute', 'short'), seconds: 30 * 60 },
+  { label: formatSpan(1, 'hour', 'short'), seconds: HOURS },
+  { label: formatSpan(2, 'hour', 'short'), seconds: 2 * HOURS },
+  { label: formatSpan(3, 'hour', 'short'), seconds: 3 * HOURS },
+  { label: formatSpan(6, 'hour', 'short'), seconds: 6 * HOURS },
+  { label: formatSpan(12, 'hour', 'short'), seconds: 12 * HOURS },
+  { label: formatSpan(24, 'hour', 'short'), seconds: 24 * HOURS },
+  { label: formatSpan(48, 'hour', 'short'), seconds: 48 * HOURS },
 ];
 
 interface Props {
@@ -101,7 +101,7 @@ export function DurationPicker({
         ))}
         {allowClear && selected !== null && (
           <Pressable style={chips.chip} onPress={() => { setSelected(null); onChange(null); onClose(); }}>
-            <Text style={chips.chipText}>Clear</Text>
+            <Text style={chips.chipText}>{tr('common.clear')}</Text>
           </Pressable>
         )}
       </View>
@@ -114,14 +114,14 @@ export function DurationPicker({
         <Pressable style={s.backdrop} onPress={onClose} />
         <View style={[s.sheet, { paddingBottom: insets.bottom + 16 }]}>
           <View style={s.header}>
-            <Text style={s.title}>{title ?? 'Select Duration'}</Text>
+            <Text style={s.title}>{title ?? tr('discovery.selectDuration')}</Text>
             <Pressable onPress={onClose} style={s.closeBtn} hitSlop={12}>
               <X size={18} color={color.mute} />
             </Pressable>
           </View>
 
           {selected !== null && (
-            <Text style={s.current}>{formatDuration(selected)} selected</Text>
+            <Text style={s.current}>{tr('discovery.selected', { duration: formatDuration(selected) })}</Text>
           )}
 
           <ScrollView style={s.scroll} contentContainerStyle={s.list} showsVerticalScrollIndicator={false}>
@@ -144,7 +144,7 @@ export function DurationPicker({
 
             {allowClear && (
               <Pressable style={s.row} onPress={() => { onChange(null); onClose(); }}>
-                <Text style={[s.rowLabel, { color: color.mute }]}>No duration</Text>
+                <Text style={[s.rowLabel, { color: color.mute }]}>{tr('discovery.noDuration')}</Text>
               </Pressable>
             )}
           </ScrollView>

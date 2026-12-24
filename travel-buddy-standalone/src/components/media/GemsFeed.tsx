@@ -41,7 +41,7 @@ import { GemsItemOverlay } from './GemsItemOverlay.tsx';
 import { MediaCommentSheet } from './MediaCommentSheet.tsx';
 import { MediaMoreMenu } from './MediaMoreMenu.tsx';
 import { WhyThisSheet } from './WhyThisSheet.tsx';
-import { recordMediaShare, mediaSignalRecorder } from '../../services/mediaInteractions.ts'; import { emitMediaSignal } from '../../features/media/telemetry/mediaTelemetry.ts';
+import { recordMediaShare, mediaSignalRecorder } from '../../services/mediaInteractions.ts'; import { emitMediaSignal } from '../../features/media/telemetry/mediaTelemetry.ts'; import { tr } from '../../i18n/index.ts';
 
 // ── Props ─────────────────────────────────────────────────────────────────────
 
@@ -205,7 +205,7 @@ function GemsFeedForViewer({
             source={{ uri: media.url }}
             style={StyleSheet.absoluteFill}
             resizeMode="cover"
-            accessibilityLabel={item.location?.name ?? 'Gem image'}
+            accessibilityLabel={item.location?.name ?? tr('gems.gemImage')}
           />
         ) : (
           <View style={[StyleSheet.absoluteFill, styles.imageFallback]} />
@@ -230,7 +230,7 @@ function GemsFeedForViewer({
 
   const showAction = !loading && !loadingMore && errorKind !== 'unauthenticated'
     && (!!error || (hasMore && (manual || items.length === 0)));
-  const actionLabel = errorKind === 'refresh' ? 'Refresh Gems' : error ? 'Retry' : 'Show more Gems';
+  const actionLabel = errorKind === 'refresh' ? tr('gems.refreshGems') : error ? tr('common.retry') : tr('gems.showMoreGems');
   const renderAction = useCallback(() => showAction ? (
     <Pressable accessibilityRole="button" accessibilityLabel={actionLabel}
       onPress={hasMore ? loadMore : refresh} style={styles.next}>
@@ -259,19 +259,19 @@ function GemsFeedForViewer({
                 malformed Authorization header", which is both meaningless to
                 them and an internals leak. */}
             <Text style={styles.emptyTitle}>
-              {errorKind === 'unauthenticated' ? 'Sign in to see hidden gems' : "Couldn't load gems"}
+              {errorKind === 'unauthenticated' ? tr('gems.signSeeHiddenGems') : tr('gems.couldntLoadGems')}
             </Text>
             <Text style={styles.emptyBody}>
               {errorKind === 'unauthenticated'
-                ? 'Gems are shared by travellers you can follow once you have an account.'
-                : 'Try loading this page again.'}
+                ? tr('gems.gemsSharedTravellersCanFollowOnceHave')
+                : tr('gems.tryLoadingPageAgain')}
             </Text>
           </>
-        ) : hasMore ? <Text style={styles.emptyTitle}>No Gems in this batch</Text> : (
+        ) : hasMore ? <Text style={styles.emptyTitle}>{tr('gems.noGemsBatch')}</Text> : (
           <>
-            <Text style={styles.emptyTitle}>No gems here yet</Text>
+            <Text style={styles.emptyTitle}>{tr('gems.noGemsHereYet')}</Text>
             <Text style={styles.emptyBody}>
-              Try a different area or category.
+              {tr('gems.tryDifferentAreaCategory')}
             </Text>
           </>
         )}

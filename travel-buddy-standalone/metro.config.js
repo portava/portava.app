@@ -38,7 +38,7 @@ const WEB_SHIMS = {
   "react-native-share": path.resolve(
     __dirname,
     "src/shims/react-native-share.web.js"
-  ),
+  ), "react-native-web/dist/exports/Text": path.resolve(__dirname, "src/shims/react-native-web-Text.web.js"), "react-native-web/dist/exports/TextInput": path.resolve(__dirname, "src/shims/react-native-web-TextInput.web.js"), "react-native-web/dist/exports/createElement": path.resolve(__dirname, "src/shims/react-native-web-createElement.web.js"), "react-native-web/dist/exports/FlatList": path.resolve(__dirname, "src/shims/react-native-web-FlatList.web.js"), // right-to-left pages; babel turns `Text` from react-native into these paths
 };
 
 const originalResolveRequest = config.resolver.resolveRequest;

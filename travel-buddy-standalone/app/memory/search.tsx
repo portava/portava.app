@@ -20,10 +20,10 @@ import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft } from 'lucide-react-native';
+import { ArrowLeft } from '../../src/components/icons/directional';
 import { color, space, type as t } from '../../src/theme/tokens';
 import { MemoryCollection } from '../../src/features/memories/social/MemoryCollection.tsx';
-import { MemorySearchScreen } from '../../src/features/memories/MemorySearchScreen';
+import { MemorySearchScreen } from '../../src/features/memories/MemorySearchScreen'; import { tr } from '../../src/i18n/index.ts';
 
 export default function MemorySearchRoute() {
   const insets = useSafeAreaInsets();
@@ -31,10 +31,10 @@ export default function MemorySearchRoute() {
   return (
     <View style={s.screen}>
       <View style={[s.topBar, { paddingTop: insets.top + space.sm }]}>
-        <Pressable onPress={() => router.back()} hitSlop={10} accessibilityRole="button" accessibilityLabel="Go back">
+        <Pressable onPress={() => router.back()} hitSlop={10} accessibilityRole="button" accessibilityLabel={tr('common.goBack')}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
-        <Text style={s.title}>Search memories</Text>
+        <Text style={s.title}>{tr('memories.searchMemories')}</Text>
         {/* right spacer to balance the back arrow */}
         <View style={s.spacer} />
       </View>

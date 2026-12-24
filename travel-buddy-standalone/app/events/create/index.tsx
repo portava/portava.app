@@ -16,22 +16,22 @@
  *                       published (a draft has no event id to invite against)
  *   9. Preview       — summary + Publish / Save as draft
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { WritingAssistControl } from '../../../src/platform/input-assistance/compass/WritingAssistControl.tsx';
 import { AI_WRITING_FIELD_IDS } from '../../../src/platform/input-assistance/compass/compassFields.ts';
 import {
   View, Text, TextInput, Pressable, StyleSheet,
   ScrollView, Switch, Alert, ActivityIndicator, Image, Platform,
 } from 'react-native';
-import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
+import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView'; import { ltrInput } from '../../../src/i18n/direction';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMediaPicker } from '../../../src/hooks/useMediaPicker.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ArrowLeft, ChevronRight, ChevronLeft,
   CalendarClock, MapPin, Settings2, Eye, FileEdit,
   Users, Lock, Clock, Shield, Ticket, UserPlus, Camera, X, Sparkles,
 } from 'lucide-react-native';
+import { ArrowLeft, ChevronRight, ChevronLeft } from '../../../src/components/icons/directional';
 import {
   createEvent, createDraft, updateDraft, publishDraft, getDraft, inviteUserToEvent,
   type EventVisibility, type EventRsvpStatus, type EventDraft,
@@ -42,7 +42,7 @@ import { listMyTrips, type TripRow } from '../../../src/services/trips';
 import { searchUsers, type TravelerSearchResult } from '../../../src/services/follows';
 import { uploadMedia, validateMedia } from '../../../src/services/media';
 import { formatEventLocation } from '../../../src/lib/location/formatEventLocation';
-import { resolvePickedPlace } from '../../../src/lib/location/applyPickedPlace';
+import { resolvePickedPlace } from '../../../src/lib/location/applyPickedPlace'; import { showClock } from '../../../src/lib/meetupTime.ts';
 import { GlobalCalendarPicker } from '../../../src/components/selectors/GlobalCalendarPicker';
 import { GlobalTimePicker } from '../../../src/components/selectors/GlobalTimePicker';
 import {
@@ -65,18 +65,18 @@ import {
   StructuredValueChips,
   eventFormPatch,
   type StructuredValueChip,
-} from '../../../src/platform/input-assistance';
+} from '../../../src/platform/input-assistance'; import { codeText, countryName, formatDate, formatDateTime, formatTime, ltrText, asTyped, parseTypedInteger, parseTypedNumber, placeWithCountry, withoutMarks, tr as trText } from '../../../src/i18n/index.ts'; import { agesText, categoryToShow, categoryToStore, countryToStore, nameList, placeToShow } from '../../../src/lib/tripEventWords.ts';
 
 // ── Date/time display helpers ─────────────────────────────────────────────────
 
 function formatDateLabel(dateStr: string): string {
   const d = composeLocalDate(dateStr, '12:00');
-  return d ? d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) : dateStr;
+  return d ? formatDate(d, { weekday: 'short', month: 'short', day: 'numeric' }) : dateStr;
 }
 
 function formatTimeLabel(timeStr: string): string {
-  const d = composeLocalDate('2000-01-01', timeStr);
-  return d ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : timeStr;
+  // An hour without a day passes through none on the phone's clock: on an old day it could be shown as another hour.
+  return composeLocalDate('2000-01-01', timeStr) ? showClock(timeStr) : timeStr;
 }
 
 function todayLocalDateStr(): string {
@@ -87,30 +87,30 @@ type Step = 'basics' | 'datetime' | 'location' | 'capacity' | 'age_trust' | 'pri
 const STEPS: Step[] = ['basics', 'datetime', 'location', 'capacity', 'age_trust', 'privacy', 'tickets', 'invite', 'preview'];
 const LOCATION_ASSIST_SESSION = { surface: 'event_create' };
 const STEP_LABELS: Record<Step, string> = {
-  basics:    'Basics',
-  datetime:  'Date & Time',
-  location:  'Location',
-  capacity:  'Capacity',
-  age_trust: 'Age & Trust',
-  privacy:   'Privacy',
-  tickets:   'Tickets',
-  invite:    'Invite People',
-  preview:   'Preview',
+  basics:    trText('events.stepBasics'),
+  datetime:  trText('events.dateTime'),
+  location:  trText('events.location'),
+  capacity:  trText('events.stepCapacity'),
+  age_trust: trText('events.ageTrust'),
+  privacy:   trText('events.stepPrivacy'),
+  tickets:   trText('events.stepTickets'),
+  invite:    trText('events.invitePeople'),
+  preview:   trText('events.preview'),
 };
 
 const VISIBILITIES: { key: EventVisibility; label: string; desc: string; icon: any }[] = [
-  { key: 'public',       label: 'Public',         desc: 'Anyone can discover & RSVP',                  icon: Eye },
-  { key: 'friends_only', label: 'Friends only',    desc: 'Only your friends can see it',                icon: Users },
-  { key: 'invite_only',  label: 'Invite only',     desc: 'Requires your approval to join',              icon: Lock },
+  { key: 'public',       label: trText('common.public'),         desc: trText('events.anyoneCanDiscoverRsvp'),                  icon: Eye },
+  { key: 'friends_only', label: trText('events.friendsOnly'),    desc: trText('events.onlyFriendsCanSee'),                icon: Users },
+  { key: 'invite_only',  label: trText('events.inviteOnly'),     desc: trText('events.requiresApprovalJoin'),              icon: Lock },
   // Not offered until the database can store them (artifacts/api-server/src/test/db/fixtures/eventAudienceProposal.sql); the server refuses both, and the pickers below wait for them:
   // { key: 'circle', label: 'Circle members', desc: 'Only members of a selected circle can see it', icon: Users }, { key: 'trip', label: 'Trip crew', desc: 'Only crew members of a selected trip', icon: MapPin },
-]; /** An older draft can hold a choice that is not offered now. It is kept as it is, never made wider, until the host chooses again. */ const canChoose = (v: EventVisibility) => VISIBILITIES.some((o) => o.key === v); const CHOOSE_AGAIN = 'An event only for a circle or a trip is not possible yet. Please choose who can see this event.';
+]; /** An older draft can hold a choice that is not offered now. It is kept as it is, never made wider, until the host chooses again. */ const canChoose = (v: EventVisibility) => VISIBILITIES.some((o) => o.key === v); const CHOOSE_AGAIN = trText('events.anEventOnlyCircleTripNotPossible');
 
 const RSVP_OPTION_KEYS: { key: EventRsvpStatus; label: string; desc: string }[] = [
-  { key: 'going',      label: 'Going',     desc: 'Attendee confirms attendance' },
-  { key: 'maybe',      label: 'Maybe',     desc: 'Attendee is interested but not sure' },
-  { key: 'interested', label: 'Interested', desc: 'Attendee wants to follow updates' },
-  { key: 'cant_go',    label: "Can't go",  desc: 'Attendee declines but stays connected' },
+  { key: 'going',      label: trText('events.going3'),     desc: trText('events.attendeeConfirmsAttendance') },
+  { key: 'maybe',      label: trText('events.maybe2'),     desc: trText('events.attendeeInterestedButNotSure') },
+  { key: 'interested', label: trText('events.interested'), desc: trText('events.attendeeWantsFollowUpdates') },
+  { key: 'cant_go',    label: trText('events.cantGo'),  desc: trText('events.attendeeDeclinesButStaysConnected') },
 ];
 
 // (JoinMode removed — the server has no join_mode; who may join is the Privacy step's visibility. See the Capacity step.)
@@ -157,7 +157,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
   // ── Step 1: Basics ──────────────────────────────────────────────────────────
   const [title, setTitle] = useState(preTitle ?? '');
   const [description, setDescription] = useState('');
-  const [category, setCategory] = useState('');
+  const [category, setCategory] = useState(''); const storedCategory = useRef<string | null>(null); // the field shows a known category in the reader's language
   const [vibe, setVibe] = useState('');
 
   // ── Compass create-suggestions (category hints) ──────────────────────────────
@@ -179,7 +179,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
   // ── Step 3: Location ────────────────────────────────────────────────────────
   const [locationName, setLocationName] = useState(preLocation ?? '');
   const [city, setCity] = useState('');
-  const [country, setCountry] = useState('');
+  const [country, setCountry] = useState(''); const storedCountry = useMemo(() => countryToStore(country), [country]); // the field shows the reader's name for a country
   const [locationLat, setLocationLat] = useState<number | undefined>();
   const [locationLng, setLocationLng] = useState<number | undefined>();
   // Destination timezone (from the selected place, e.g. Asia/Manila for
@@ -196,7 +196,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     fieldId: CREATION_FIELD_IDS.eventTitle,
     text: title,
     sessionContext: { surface: 'event_create' },
-    draft: { city, country }, // §23 G149 — the pair the server's city-country check judges
+    draft: { city, country: storedCountry }, // §23 G149 — the pair the server's city-country check judges
     structuredValues: isFlagOn('input_structured_values_enabled'), // §7 G46 — a date, time, length or size typed in the title is offered as a tap; OFF: no zone is sent (V-IN F6)
   });
   // §7 G46 — apply a tapped structured value to the form's own fields (never the title).
@@ -289,7 +289,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     draft.current.ready = true;
     if (d.title) setTitle(d.title);
     if (d.description) setDescription(d.description);
-    if (d.category) setCategory(d.category);
+    if (d.category) { storedCategory.current = d.category; setCategory(categoryToShow(d.category)); }
     if (d.vibe) setVibe(d.vibe);
     if (d.startsAt) {
       const p = splitIso(d.startsAt);
@@ -304,12 +304,12 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     if (d.locationLng != null) setLocationLng(d.locationLng);
     if (d.timezone) setLocationTimezone(d.timezone);
     if (d.city) setCity(d.city);
-    if (d.country) setCountry(d.country);
+    if (d.country) setCountry(countryName(d.country));
     if (d.maxAttendees != null) setMaxAttendees(String(d.maxAttendees));
     if (d.rsvpOptions?.length) setRsvpOptions(d.rsvpOptions);
     if (d.ageMin != null) setAgeMin(String(d.ageMin));
     if (d.ageMax != null) setAgeMax(String(d.ageMax));
-    if (d.trustScoreMin != null) setTrustScoreMin(String(d.trustScoreMin));
+    if (d.trustScoreMin != null) setTrustScoreMin(asTyped(d.trustScoreMin));
     if (d.verifiedOnly != null) setVerifiedOnly(d.verifiedOnly);
     if (d.safetyNotes) setSafetyNotes(d.safetyNotes);
     if (d.visibility) setVisibility(d.visibility);
@@ -351,7 +351,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     void getDraft(draftIdParam).then(res => {
       if (!active || !currentDraft()) return;
       if (res.ok && res.data?.id === draftIdParam) applyDraft(res.data);
-      else setError('Could not load this draft. Reopen it from My Events.');
+      else setError(trText('events.couldNotLoadDraftReopenFromMy'));
     });
     return () => { active = false; };
   }, [draftIdParam, currentDraft, applyDraft]);
@@ -391,7 +391,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
   // ── Cover photo picker ───────────────────────────────────────────────────────
   async function handlePickCoverPhoto() {
     const assets = await pickMedia({
-      title: 'Add cover photo',
+      title: trText('events.addCoverPhoto'),
       mediaTypes: ['images'],
       allowsEditing: true,
       aspect: [16, 9],
@@ -413,7 +413,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     };
     const validation = validateMedia(media);
     if (!validation.ok) {
-      Alert.alert('Photo error', validation.message);
+      Alert.alert(trText('events.photoError'), validation.message);
       setCoverUri(null);
       setCoverUploading(false);
       return;
@@ -422,10 +422,10 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     setCoverUploading(false);
     if (!up.ok || !up.url) {
       const uploadMsg =
-        up.errorKind === 'rate_limited' ? 'Too many uploads — please wait a moment and try again.' :
-        up.errorKind === 'invalid_payload' ? "This file couldn't be read — try a different photo." :
-        (up.message ?? 'Could not upload cover photo');
-      Alert.alert('Upload failed', uploadMsg);
+        up.errorKind === 'rate_limited' ? trText('events.tooManyUploadsPleaseWaitMomentTry') :
+        up.errorKind === 'invalid_payload' ? trText('events.thisFileCouldntReadTryDifferentPhoto') :
+        (up.message ?? trText('events.couldNotUploadCoverPhoto'));
+      Alert.alert(trText('events.uploadFailed'), uploadMsg);
       setCoverUri(null);
       return;
     }
@@ -483,7 +483,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     return {
       title: title.trim() || undefined,
       description: description.trim() || undefined,
-      category: category.trim() || undefined,
+      category: categoryToStore(category, storedCategory.current) || undefined,
       vibe: vibe.trim() || undefined,
       startsAt: startDate?.toISOString(),
       endsAt: endDate?.toISOString(),
@@ -492,13 +492,13 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
       locationLng,
       timezone: locationTimezone || undefined,
       city: city.trim() || undefined,
-      country: country.trim() || undefined,
-      maxAttendees: maxAttendees ? parseInt(maxAttendees) : undefined,
+      country: storedCountry || undefined,
+      maxAttendees: parseTypedInteger(maxAttendees) ?? undefined,
       // joinMode is not sent — the server never stored it, so "Request to join" published an open event.
       rsvpOptions,
-      ageMin: ageMin ? parseInt(ageMin) : undefined,
-      ageMax: ageMax ? parseInt(ageMax) : undefined,
-      trustScoreMin: trustScoreMin ? parseFloat(trustScoreMin) : undefined,
+      ageMin: parseTypedInteger(ageMin) ?? undefined,
+      ageMax: parseTypedInteger(ageMax) ?? undefined,
+      trustScoreMin: parseTypedNumber(trustScoreMin) ?? undefined,
       verifiedOnly: verifiedOnly || undefined,
       safetyNotes: safetyNotes.trim() || undefined,
       visibility,
@@ -522,19 +522,19 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     const key = JSON.stringify(payload);
     const revision = state.version;
     const prior = state.pending;
-    const unconfirmed = 'Could not confirm the draft. Check My Events before retrying.';
+    const unconfirmed = trText('events.couldNotConfirmDraftCheckMyEvents');
     const write = async (): Promise<string | null> => {
       const failure = prior && await prior;
       if (failure || !currentDraft() || !state.ready) return failure || unconfirmed;
       if (state.saved === key) return null;
       if (state.id) {
         const res = await updateDraft(state.id, payload);
-        if (!res.ok) return res.message ?? 'Failed to save draft';
+        if (!res.ok) return res.message ?? trText('events.failedToSaveDraft');
         if (!res.data || (res.data.id !== undefined ? res.data.id !== state.id : res.data.ok !== true)) return unconfirmed;
       } else {
         state.creationUnconfirmed = true;
         const res = await createDraft(payload);
-        if (!res.ok) return res.message ?? 'Failed to save draft';
+        if (!res.ok) return res.message ?? trText('events.failedToSaveDraft');
         if (typeof res.data?.id !== 'string' || !res.data.id.trim()) return unconfirmed;
         state.id = res.data.id;
         state.creationUnconfirmed = false;
@@ -548,7 +548,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     if (state.pending === pending) state.pending = null;
     if (!currentDraft() || state.version !== revision) return false;
     if (failure) { setError(failure); return false; }
-    setDraftSavedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+    setDraftSavedAt(formatTime(new Date(), { hour: '2-digit', minute: '2-digit' }));
     return true;
   }
 
@@ -562,7 +562,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
   // ── Navigation ──────────────────────────────────────────────────────────────
   function nextStep() {
     if (step === 'basics' && !title.trim()) {
-      setError('Title is required');
+      setError(trText('events.titleIsRequired'));
       return;
     }
     if (step === 'datetime') {
@@ -573,15 +573,15 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
       if (err) { setError(err.message); return; }
     } if (step === 'privacy' && !canChoose(visibility)) { setError(CHOOSE_AGAIN); return; }
     if (step === 'privacy' && visibility === 'circle' && !circleId) {
-      setError('Select a circle to scope this event to');
+      setError(trText('events.selectCircleScopeEvent'));
       return;
     }
     if (step === 'privacy' && visibility === 'trip' && !tripId) {
-      setError('Select a trip to attach this event to');
+      setError(trText('events.selectTripAttachEvent'));
       return;
     }
     if (step === 'tickets' && priceType === 'external' && priceUrl.trim() && !/^https:\/\//i.test(priceUrl.trim())) {
-      setError('Enter a valid URL starting with https://');
+      setError(trText('events.enterValidUrlStartingHttps'));
       return;
     }
     setError(null);
@@ -607,11 +607,11 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     if (!currentDraft()) return;
     setDrafting(false);
     if (ok) {
-      const inviteNote = invitees.length > 0
-        ? ' The people you picked to invite are not kept with the draft, so pick them again before you publish.'
-        : '';
-      Alert.alert('Draft saved', `You can resume this draft from My Events in your Passport menu.${inviteNote}`, [
-        { text: 'OK', onPress: () => { if (currentDraft()) router.back(); } },
+      const howToResume = invitees.length > 0
+        ? trText('events.resumeDraftPickInviteesAgain')
+        : trText('events.youCanResumeDraftFromMyEvents');
+      Alert.alert(trText('events.draftSaved'), howToResume, [
+        { text: trText('common.ok'), onPress: () => { if (currentDraft()) router.back(); } },
       ]);
     }
   }
@@ -623,7 +623,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
       { dateStr: startDateStr, timeStr: startTime },
       { dateStr: endDateStr, timeStr: endTime },
     );
-    if (dtErr) { setError(`Date & Time: ${dtErr.message}`); return; }
+    if (dtErr) { setError(trText('events.dateTime2', { message: dtErr.message })); return; }
 
     // QA round 2, bug 5. PublishDraftSchema (api-server/src/routes/events.ts)
     // requires title, startsAt and locationName — but buildPayload() drops empty
@@ -632,17 +632,17 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     // step 9 (Preview) with no idea that step 3 (Location) was the problem.
     // Validate here, name the field, and jump the wizard to the owning step.
     if (!title.trim()) {
-      setError('Title is required.');
+      setError(trText('events.titleIsRequired2'));
       setStep('basics');
       return;
     }
     if (!startDate) {
-      setError('Start date & time are required.');
+      setError(trText('events.startDateTimeRequired'));
       setStep('datetime');
       return;
     }
     if (!locationName.trim()) {
-      setError('Venue or location is required — pick a place on the Location step.');
+      setError(trText('events.venueLocationRequiredPickPlaceLocation'));
       setStep('location');
       return;
     } if (!canChoose(visibility)) { setError(CHOOSE_AGAIN); setStep('privacy'); return; }
@@ -659,7 +659,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     const pendingError = state.pending && await state.pending;
     if (!currentDraft()) return;
     if (pendingError || state.creationUnconfirmed) {
-      setError(pendingError ?? 'Check My Events and save the draft before publishing.');
+      setError(pendingError ?? trText('events.checkMyEventsSaveDraftBeforePublishing'));
       state.publishing = false; setSaving(false);
       return;
     }
@@ -669,21 +669,21 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
       if (!currentDraft()) return;
       if (res.ok && typeof res.data?.id === 'string' && res.data.id.trim()) {
         eventId = res.data.id;
-      } else if (/not.?found|no longer|unavailable|does not exist/i.test(res.message ?? '')) {
-        // Only fall back to direct creation when the draft itself is gone or the
-        // drafts backend is unavailable — never for validation/business-rule
+      } else if (res.code === 'not_found') {
+        // Only fall back to direct creation when the draft itself is gone
+        // — never for validation/business-rule
         // failures, which must surface to the user instead of being bypassed.
-        const fallback = await createEvent({ ...payload, title: title.trim() || 'Untitled', publishNow: true });
-        if (!fallback.ok || !fallback.data) { setError(fallback.message ?? 'Failed to publish'); reportServedTask(served, 'event_created', false); state.publishing = false; setSaving(false); return; }
+        const fallback = await createEvent({ ...payload, title: title.trim() || withoutMarks(trText('events.untitled')), publishNow: true });
+        if (!fallback.ok || !fallback.data) { setError(fallback.message ?? trText('events.failedToPublish')); reportServedTask(served, 'event_created', false); state.publishing = false; setSaving(false); return; }
         eventId = fallback.data.id;
       } else {
-        setError(res.message ?? 'Failed to publish'); reportServedTask(served, 'event_created', false);
+        setError(res.message ?? trText('events.failedToPublish')); reportServedTask(served, 'event_created', false);
         state.publishing = false; setSaving(false);
         return;
       }
     } else {
-      const res = await createEvent({ ...payload, title: title.trim() || 'Untitled', publishNow: true });
-      if (!res.ok || !res.data) { setError(res.message ?? 'Failed to publish'); reportServedTask(served, 'event_created', false); state.publishing = false; setSaving(false); return; }
+      const res = await createEvent({ ...payload, title: title.trim() || withoutMarks(trText('events.untitled')), publishNow: true });
+      if (!res.ok || !res.data) { setError(res.message ?? trText('events.failedToPublish')); reportServedTask(served, 'event_created', false); state.publishing = false; setSaving(false); return; }
       eventId = res.data.id;
     }
 
@@ -691,7 +691,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     if (typeof eventId !== 'string' || !eventId.trim()) {
       state.publishing = false;
       setSaving(false);
-      setError('Could not confirm publication. Check My Events.');
+      setError(trText('events.couldNotConfirmPublicationCheckMyEvents'));
       return;
     }
     const failedInvites = eventId && invitees.length > 0 ? await sendPendingInvites(eventId) : 0;
@@ -700,8 +700,8 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     reportServedTask(served, 'event_created', true); router.replace(`/event/${eventId}` as any); // §45 G320: a no-op without outcome-learning consent
     if (failedInvites > 0) {
       Alert.alert(
-        'Some invites were not sent',
-        `${failedInvites} of ${invitees.length} invite${invitees.length !== 1 ? 's' : ''} could not be sent. You can invite people again from the event's host controls.`,
+        trText('events.someInvitesWereNotSent'),
+        trText('events.ofInvitesCouldNotSentCanInvite', { count: invitees.length, failedInvites }),
       );
     }
   }
@@ -720,10 +720,10 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     const stay = () => { if (scheduled && currentDraft()) scheduleSave(); };
     if (!state.id && !state.pending && !state.creationUnconfirmed && !title.trim()) { leave(); return; }
     const msg = state.pending || state.creationUnconfirmed
-      ? 'A draft may have been saved. Check My Events before starting another.'
+      ? trText('events.aDraftMayHaveBeenSavedCheck')
       : state.id
-        ? 'Your unsaved changes will be lost. The saved draft will remain in your drafts.'
-        : 'Your unsaved changes will be lost. No draft will be created.';
+        ? trText('events.yourUnsavedChangesWillLostSavedDraft')
+        : trText('events.yourUnsavedChangesWillLostNoDraft');
 
     // Alert.alert has no native counterpart on web (react-native's Alert module
     // is a no-op there), which made this header button appear completely dead
@@ -731,15 +731,15 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     // rendered and router.back() never ran. Mirror the window.confirm fallback
     // already used in app/layover/[id].tsx for web.
     if (Platform.OS === 'web') {
-      if (typeof window !== 'undefined' && window.confirm(`Discard changes?\n\n${msg}`)) {
+      if (typeof window !== 'undefined' && window.confirm(trText('events.discardChanges', { msg }))) {
         leave();
       } else stay();
       return;
     }
 
-    Alert.alert('Discard changes?', msg, [
-      { text: 'Cancel', style: 'cancel', onPress: stay },
-      { text: 'Discard', style: 'destructive', onPress: leave },
+    Alert.alert(trText('common.discardChanges'), msg, [
+      { text: trText('common.cancel'), style: 'cancel', onPress: stay },
+      { text: trText('common.discard'), style: 'destructive', onPress: leave },
     ]);
   }
 
@@ -748,19 +748,19 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
       <View style={[styles.container, { paddingTop: insets.top }]}>
         {/* Header */}
         <View style={styles.header}>
-          <Pressable onPress={handleDiscard} hitSlop={8} style={styles.headerBtn} accessibilityRole="button" accessibilityLabel="Leave event creation">
+          <Pressable onPress={handleDiscard} hitSlop={8} style={styles.headerBtn} accessibilityRole="button" accessibilityLabel={trText('events.leaveEventCreation')}>
             <ArrowLeft size={22} color={color.ink} />
           </Pressable>
           <View style={styles.headerMid}>
-            <Text style={styles.headerTitle}>New Event</Text>
-            {draftSavedAt && <Text style={styles.headerSaved}>Draft saved {draftSavedAt}</Text>}
+            <Text style={styles.headerTitle}>{trText('events.newEvent')}</Text>
+            {draftSavedAt && <Text style={styles.headerSaved}>{trText('events.draftSaved2', { draftSavedAt })}</Text>}
           </View>
           <Pressable
             style={styles.headerBtn}
             onPress={handleSaveDraft}
             disabled={drafting || !title.trim()}
             accessibilityRole="button"
-            accessibilityLabel="Save draft"
+            accessibilityLabel={trText('events.saveDraft')}
             accessibilityState={{ disabled: drafting || !title.trim(), busy: drafting }}
           >
             {drafting
@@ -776,7 +776,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
           ))}
         </View>
         <View style={styles.stepLabelRow}>
-          <Text style={styles.stepCounter}>Step {stepIndex + 1} of {STEPS.length}</Text>
+          <Text style={styles.stepCounter}>{trText('events.stepOf', { stepIndex: stepIndex + 1, count: STEPS.length })}</Text>
           <Text style={styles.stepLabel}>{STEP_LABELS[step]}</Text>
         </View>
 
@@ -791,14 +791,14 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
             <>
               {/* Cover photo picker — Remove sits beside the picker, not inside it: a press
                   target is one accessibility element, so a nested button is unreachable. */}
-              <Text style={styles.label}>Cover photo</Text>
+              <Text style={styles.label}>{trText('events.coverPhoto')}</Text>
               <View style={[styles.coverPicker, coverUri && styles.coverPickerFilled]}>
                 <Pressable
                   style={styles.coverPickerAction}
                   onPress={coverUploading ? undefined : handlePickCoverPhoto}
                   disabled={coverUploading}
                   accessibilityRole="button"
-                  accessibilityLabel={coverUri ? 'Replace cover photo' : 'Add cover photo'}
+                  accessibilityLabel={coverUri ? trText('events.replaceCoverPhoto') : trText('events.addCoverPhoto')}
                   accessibilityState={{ disabled: coverUploading, busy: coverUploading }}
                 >
                   {coverUri ? (
@@ -807,34 +807,34 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                       {coverUploading && (
                         <View style={styles.coverPickerOverlay}>
                           <ActivityIndicator color="#fff" />
-                          <Text style={styles.coverUploadingText}>Uploading…</Text>
+                          <Text style={styles.coverUploadingText}>{trText('events.uploading')}</Text>
                         </View>
                       )}
                     </>
                   ) : (
                     <View style={styles.coverPickerEmpty}>
                       <Camera size={28} color={color.mute} />
-                      <Text style={styles.coverPickerHint}>Tap to add a cover photo</Text>
-                      <Text style={styles.coverPickerSub}>16:9 ratio looks best</Text>
+                      <Text style={styles.coverPickerHint}>{trText('events.tapAddCoverPhoto')}</Text>
+                      <Text style={styles.coverPickerSub}>{trText('events.n169RatioLooksBest')}</Text>
                     </View>
                   )}
                 </Pressable>
                 {coverUri && !coverUploading && (
-                  <Pressable style={styles.coverRemoveBtn} onPress={handleRemoveCoverPhoto} hitSlop={10} accessibilityRole="button" accessibilityLabel="Remove cover photo">
+                  <Pressable style={styles.coverRemoveBtn} onPress={handleRemoveCoverPhoto} hitSlop={10} accessibilityRole="button" accessibilityLabel={trText('events.removeCoverPhoto')}>
                     <X size={14} color="#fff" />
                   </Pressable>
                 )}
               </View>
               {coverUrl && !coverUploading && (
                 <View style={styles.coverUploadedRow}>
-                  <Text style={styles.coverUploadedText}>✓ Cover photo uploaded</Text>
+                  <Text style={styles.coverUploadedText}>{trText('events.coverPhotoUploaded')}</Text>
                 </View>
               )}
 
-              <Text style={styles.label}>Event title *</Text>
+              <Text style={styles.label}>{trText('events.eventTitle')}</Text>
               <TextInput
                 style={styles.input}
-                placeholder="e.g. Sunset hike at Mount Batang"
+                placeholder={trText('events.eGSunsetHikeMountBatang')}
                 placeholderTextColor={color.faint}
                 value={title}
                 onChangeText={(v) => { setTitle(v); scheduleSave(); }}
@@ -857,7 +857,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                 <View style={styles.compassHintsRow}>
                   <View style={styles.compassHintsLabel}>
                     <Sparkles size={10} color={color.signal} />
-                    <Text style={styles.compassHintsLabelText}>Compass suggests:</Text>
+                    <Text style={styles.compassHintsLabelText}>{trText('events.compassSuggests')}</Text>
                   </View>
                   <View style={styles.compassChips}>
                     {compassSuggestions
@@ -867,7 +867,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                           <Pressable
                             style={styles.compassChipInner}
                             onPress={() => {
-                              setCategory(s.category);
+                              storedCategory.current = s.category; setCategory(categoryToShow(s.category));
                               if (s.vibe) setVibe(s.vibe);
                               setDismissedSuggestions((prev) => {
                                 const next = new Set(prev);
@@ -877,12 +877,12 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                               scheduleSave();
                             }}
                           >
-                            <Text style={styles.compassChipText}>{s.category}</Text>
+                            <Text style={styles.compassChipText}>{s.category_text ?? s.category}</Text>
                           </Pressable>
                           <Pressable
                             hitSlop={6}
                             accessibilityRole="button"
-                            accessibilityLabel={`Dismiss ${s.category} suggestion`}
+                            accessibilityLabel={trText('events.dismissSuggestion', { category: s.category_text ?? s.category })}
                             onPress={() => {
                               setDismissedSuggestions((prev) => {
                                 const next = new Set(prev);
@@ -899,10 +899,10 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                 </View>
               )}
 
-              <Text style={styles.label}>Description</Text>
+              <Text style={styles.label}>{trText('common.description')}</Text>
               <TextInput
                 style={[styles.input, styles.textarea]}
-                placeholder="Tell people what to expect, what to bring, what's included…"
+                placeholder={trText('events.tellPeopleWhatExpectWhatBringWhats')}
                 placeholderTextColor={color.faint}
                 value={description}
                 onChangeText={(v) => { setDescription(v); scheduleSave(); }}
@@ -913,10 +913,10 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
               />
               <WritingAssistControl context="event_description" fieldId={AI_WRITING_FIELD_IDS.eventDescription}
                 text={description} disabled={saving} onInsert={value => { setDescription(value); scheduleSave(); }} />
-              <Text style={styles.label}>Category</Text>
+              <Text style={styles.label}>{trText('events.category')}</Text>
               <TextInput
                 style={styles.input}
-                placeholder="e.g. Hiking, Food, Nightlife, Music…"
+                placeholder={trText('events.eGHikingFoodNightlifeMusic')}
                 placeholderTextColor={color.faint}
                 value={category}
                 onChangeText={(v) => { setCategory(v); scheduleSave(); }}
@@ -928,54 +928,54 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
           {/* ── Step 2: Date & Time ── */}
           {step === 'datetime' && (
             <>
-              <Text style={styles.label}>Start date & time</Text>
+              <Text style={styles.label}>{trText('events.startDateTime')}</Text>
               <View style={{ flexDirection: 'row', gap: space.sm }}>
                 <Pressable
                   style={[styles.input, styles.locationRow, { flex: 1.4 }]}
                   onPress={() => setDtPicker('startDate')}
                   accessibilityRole="button"
-                  accessibilityLabel={startDateStr ? `Start date: ${formatDateLabel(startDateStr)}` : 'Pick a start date'}
+                  accessibilityLabel={startDateStr ? trText('events.startDate2', { dateLabel: formatDateLabel(startDateStr) }) : trText('events.pickAStartDate')}
                 >
                   <CalendarClock size={14} color={startDateStr ? color.signal : color.faint} />
                   <Text style={[styles.locationText, !startDateStr && styles.placeholder]} numberOfLines={1}>
-                    {startDateStr ? formatDateLabel(startDateStr) : 'Pick date'}
+                    {startDateStr ? formatDateLabel(startDateStr) : trText('events.pickDate')}
                   </Text>
                 </Pressable>
                 <Pressable
                   style={[styles.input, styles.locationRow, { flex: 1 }]}
                   onPress={() => setDtPicker('startTime')}
                   accessibilityRole="button"
-                  accessibilityLabel={startTime ? `Start time: ${formatTimeLabel(startTime)}` : 'Pick a start time'}
+                  accessibilityLabel={startTime ? trText('events.startTime2', { timeLabel: formatTimeLabel(startTime) }) : trText('events.pickAStartTime')}
                 >
                   <Clock size={14} color={startTime ? color.signal : color.faint} />
                   <Text style={[styles.locationText, !startTime && styles.placeholder]} numberOfLines={1}>
-                    {startTime ? formatTimeLabel(startTime) : 'Pick time'}
+                    {startTime ? formatTimeLabel(startTime) : trText('events.pickTime')}
                   </Text>
                 </Pressable>
               </View>
 
-              <Text style={styles.label}>End date & time (optional)</Text>
+              <Text style={styles.label}>{trText('events.endDateTimeOptional')}</Text>
               <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center' }}>
                 <Pressable
                   style={[styles.input, styles.locationRow, { flex: 1.4 }]}
                   onPress={() => setDtPicker('endDate')}
                   accessibilityRole="button"
-                  accessibilityLabel={endDateStr ? `End date: ${formatDateLabel(endDateStr)}` : 'Pick an end date'}
+                  accessibilityLabel={endDateStr ? trText('events.endDate2', { dateLabel: formatDateLabel(endDateStr) }) : trText('events.pickAnEndDate')}
                 >
                   <CalendarClock size={14} color={endDateStr ? color.signal : color.faint} />
                   <Text style={[styles.locationText, !endDateStr && styles.placeholder]} numberOfLines={1}>
-                    {endDateStr ? formatDateLabel(endDateStr) : 'Pick date'}
+                    {endDateStr ? formatDateLabel(endDateStr) : trText('events.pickDate')}
                   </Text>
                 </Pressable>
                 <Pressable
                   style={[styles.input, styles.locationRow, { flex: 1 }]}
                   onPress={() => setDtPicker('endTime')}
                   accessibilityRole="button"
-                  accessibilityLabel={endTime ? `End time: ${formatTimeLabel(endTime)}` : 'Pick an end time'}
+                  accessibilityLabel={endTime ? trText('events.endTime2', { timeLabel: formatTimeLabel(endTime) }) : trText('events.pickAnEndTime')}
                 >
                   <Clock size={14} color={endTime ? color.signal : color.faint} />
                   <Text style={[styles.locationText, !endTime && styles.placeholder]} numberOfLines={1}>
-                    {endTime ? formatTimeLabel(endTime) : 'Pick time'}
+                    {endTime ? formatTimeLabel(endTime) : trText('events.pickTime')}
                   </Text>
                 </Pressable>
                 {(endDateStr || endTime) ? (
@@ -983,7 +983,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                     hitSlop={8}
                     onPress={() => { setEndDateStr(''); setEndTime(''); scheduleSave(); }}
                     accessibilityRole="button"
-                    accessibilityLabel="Clear end date and time"
+                    accessibilityLabel={trText('events.clearEndDateTime')}
                   >
                     <X size={15} color={color.mute} />
                   </Pressable>
@@ -994,10 +994,10 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                 <View style={styles.infoBox}>
                   <Clock size={14} color={color.mute} />
                   <Text style={styles.infoText}>
-                    {startDate.toLocaleString(undefined, { weekday: 'long', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                    {endDate ? ` – ${endDate.toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}` : ''}
+                    {formatDateTime(startDate, { weekday: 'long', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                    {endDate ? ` – ${formatDateTime(endDate, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}` : ''}
                     {` · ${locationTimezone || Intl.DateTimeFormat().resolvedOptions().timeZone}`}
-                    {!locationTimezone ? ' (device time — pick a location in Step 3 for local time)' : ''}
+                    {!locationTimezone ? ` ${trText('events.deviceTimePickLocationStep3Local')}` : ''}
                   </Text>
                 </View>
               )}
@@ -1005,7 +1005,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
               <GlobalCalendarPicker
                 mode="single"
                 visible={dtPicker === 'startDate'}
-                title="Start date"
+                title={trText('events.startDate')}
                 value={startDateStr || null}
                 minDate={todayLocalDateStr()}
                 onConfirm={(v) => {
@@ -1017,7 +1017,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
               />
               <GlobalTimePicker
                 visible={dtPicker === 'startTime'}
-                title="Start time"
+                title={trText('events.startTime')}
                 value={startTime || '18:00'}
                 onChange={(v) => { if (v) setStartTime(v); scheduleSave(); }}
                 onClose={() => setDtPicker(null)}
@@ -1025,7 +1025,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
               <GlobalCalendarPicker
                 mode="single"
                 visible={dtPicker === 'endDate'}
-                title="End date"
+                title={trText('events.endDate')}
                 value={endDateStr || startDateStr || null}
                 minDate={startDateStr || todayLocalDateStr()}
                 onConfirm={(v) => {
@@ -1046,7 +1046,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
               />
               <GlobalTimePicker
                 visible={dtPicker === 'endTime'}
-                title="End time"
+                title={trText('events.endTime')}
                 value={endTime || (startDateStr && startTime ? defaultEndFor(startDateStr, startTime).timeStr : '20:00')}
                 onChange={(v) => {
                   if (!v) return;
@@ -1075,7 +1075,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
           {step === 'location' && (
             <>
               {/* QA round 2, bug 5: the server requires this field; the form never said so. */}
-              <Text style={styles.label}>Venue or location *</Text>
+              <Text style={styles.label}>{trText('events.venueOrLocation')}</Text>
               <Pressable
                 style={[styles.input, styles.locationRow]}
                 onPress={() => {
@@ -1086,15 +1086,15 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
               >
                 <MapPin size={14} color={color.mute} />
                 <Text style={[styles.locationText, !locationName && styles.placeholder]} numberOfLines={1}>
-                  {locationName || 'Search for a venue, landmark, or address…'}
+                  {locationName || trText('events.searchVenueLandmarkAddress')}
                 </Text>
                 <ChevronRight size={14} color={color.mute} />
               </Pressable>
               <GlobalPlacePicker
                 key={`${draftIdParam ?? 'new'}:${locationAccountEpoch}:${locationGeneration}`}
                 visible={locationPickerVisible}
-                title="Event location"
-                placeholder="City, venue or address…"
+                title={trText('events.eventLocation')}
+                placeholder={trText('events.cityVenueOrAddress')}
                 allowGPS
                 usedFor="event_location"
                 assistContext="event_location"
@@ -1111,9 +1111,9 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                   // city/country spellings persist. Manual override is preserved.
                   const canonicalVenue = place.source === 'canonical' && place.type === 'place';
                   const details = canonicalVenue ? { ...place, name: place.city ?? '' } : place;
-                  const { fill, conflict, hasConflict } = resolvePickedPlace(details, { city, country });
+                  const { fill, conflict, hasConflict } = resolvePickedPlace(details, { city, country: storedCountry });
                   if (fill.city) { setCity(fill.city); }
-                  if (fill.country) { setCountry(fill.country); }
+                  if (fill.country) { setCountry(countryName(fill.country)); }
                   // Coordinates + timezone are §17 dependent fields, not free text,
                   // so they bind directly from the resolved place.
                   if (place.source === 'canonical') {
@@ -1129,16 +1129,16 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                   scheduleSave();
                   if (hasConflict) {
                     Alert.alert(
-                      'Replace what you typed?',
-                      `${place.displayName} is linked. Replace the location details you entered with its own?`,
+                      trText('events.replaceWhatYouTyped'),
+                      trText('events.isLinkedReplaceLocationDetailsEntered', { displayName: placeToShow(place) }),
                       [
-                        { text: 'Keep mine', style: 'cancel' },
+                        { text: trText('events.keepMine'), style: 'cancel' },
                         {
-                          text: 'Use this place',
+                          text: trText('events.useThisPlace'),
                           onPress: () => {
                             if (!locationSelectionCurrent()) return;
                             if (conflict.city) setCity(conflict.city);
-                            if (conflict.country) setCountry(conflict.country);
+                            if (conflict.country) setCountry(countryName(conflict.country));
                             scheduleSave();
                           },
                         },
@@ -1153,19 +1153,19 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                   setLocationPickerVisible(false);
                 }}
               />
-              <Text style={styles.label}>City (optional — auto-filled from location)</Text>
+              <Text style={styles.label}>{trText('events.cityOptionalAutoFilledFromLocation')}</Text>
               <TextInput
                 style={styles.input}
-                placeholder="e.g. Cebu City"
+                placeholder={trText('events.eGCebuCity')}
                 placeholderTextColor={color.faint}
                 value={city}
                 onChangeText={(v) => { setCity(v); scheduleSave(); }}
                 maxLength={100}
               />
-              <Text style={styles.label}>Country (optional)</Text>
+              <Text style={styles.label}>{trText('events.countryOptional')}</Text>
               <TextInput
                 style={styles.input}
-                placeholder="e.g. Philippines"
+                placeholder={trText('events.eGPhilippines')}
                 placeholderTextColor={color.faint}
                 value={country}
                 onChangeText={(v) => { setCountry(v); scheduleSave(); }}
@@ -1177,10 +1177,10 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
           {/* ── Step 4: Capacity ── */}
           {step === 'capacity' && (
             <>
-              <Text style={styles.label}>Max attendees (optional)</Text>
+              <Text style={styles.label}>{trText('events.maxAttendeesOptional')}</Text>
               <TextInput
                 style={styles.input}
-                placeholder="Leave blank for unlimited"
+                placeholder={trText('events.leaveBlankForUnlimited')}
                 placeholderTextColor={color.faint}
                 value={maxAttendees}
                 onChangeText={(v) => { setMaxAttendees(v); scheduleSave(); }}
@@ -1192,26 +1192,26 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                   server has no join mode: it dropped the choice and published every event as open RSVP. The only
                   approval the server enforces is visibility 'invite_only' (events.ts RSVP gate), chosen in Privacy. */}
               <Text style={styles.optDesc} testID="event-create-approval-hint">
-                Want to approve each attendee? Choose "Invite only" in the Privacy step.
+                {trText('events.wantApproveEachAttendeeChooseInvite')}
               </Text>
 
               <View style={styles.toggleRow}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.toggleLabel}>Enable waitlist</Text>
-                  <Text style={styles.toggleSub}>Allow people to queue when capacity is full</Text>
+                  <Text style={styles.toggleLabel}>{trText('events.enableWaitlist')}</Text>
+                  <Text style={styles.toggleSub}>{trText('events.allowPeopleQueueWhenCapacityFull')}</Text>
                 </View>
-                <Switch accessibilityLabel="Enable waitlist" value={waitlistEnabled} onValueChange={(v) => { setWaitlistEnabled(v); scheduleSave(); }} />
+                <Switch accessibilityLabel={trText('events.enableWaitlist')} value={waitlistEnabled} onValueChange={(v) => { setWaitlistEnabled(v); scheduleSave(); }} />
               </View>
 
               <View style={styles.toggleRow}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.toggleLabel}>Enable group chat</Text>
-                  <Text style={styles.toggleSub}>Creates a chat for confirmed attendees</Text>
+                  <Text style={styles.toggleLabel}>{trText('events.enableGroupChat')}</Text>
+                  <Text style={styles.toggleSub}>{trText('events.createsChatConfirmedAttendees')}</Text>
                 </View>
-                <Switch accessibilityLabel="Enable group chat" value={chatEnabled} onValueChange={(v) => { setChatEnabled(v); scheduleSave(); }} />
+                <Switch accessibilityLabel={trText('events.enableGroupChat')} value={chatEnabled} onValueChange={(v) => { setChatEnabled(v); scheduleSave(); }} />
               </View>
 
-              <Text style={styles.label}>RSVP options for attendees</Text>
+              <Text style={styles.label}>{trText('events.rsvpOptionsForAttendees')}</Text>
               {RSVP_OPTION_KEYS.map((opt) => {
                 const active = rsvpOptions.includes(opt.key);
                 return (
@@ -1244,11 +1244,11 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
           {/* ── Step 5: Age & Trust ── */}
           {step === 'age_trust' && (
             <>
-              <Text style={styles.label}>Age range (optional)</Text>
+              <Text style={styles.label}>{trText('events.ageRangeOptional')}</Text>
               <View style={styles.row}>
                 <TextInput
                   style={[styles.input, { flex: 1 }]}
-                  placeholder="Min age"
+                  placeholder={trText('events.minAge')}
                   placeholderTextColor={color.faint}
                   value={ageMin}
                   onChangeText={(v) => { setAgeMin(v); scheduleSave(); }}
@@ -1258,7 +1258,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                 <Text style={styles.rangeSep}>–</Text>
                 <TextInput
                   style={[styles.input, { flex: 1 }]}
-                  placeholder="Max age"
+                  placeholder={trText('events.maxAge')}
                   placeholderTextColor={color.faint}
                   value={ageMax}
                   onChangeText={(v) => { setAgeMax(v); scheduleSave(); }}
@@ -1266,19 +1266,19 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                   maxLength={3}
                 />
               </View>
-              {ageMin ? (
+              {parseTypedInteger(ageMin) ? (
                 <View style={styles.gatePreview}>
                   <Shield size={13} color="#059669" />
                   <Text style={styles.gatePreviewText}>
-                    Shown on event card: "Ages {ageMin}+{ageMax ? `–${ageMax}` : ''}"
+                    {trText('events.shownEventCardAges', { ages: agesText(parseTypedInteger(ageMin), parseTypedInteger(ageMax)) })}
                   </Text>
                 </View>
               ) : null}
 
-              <Text style={styles.label}>Minimum trust score (0–100, optional)</Text>
+              <Text style={styles.label}>{trText('events.minimumTrustScore0100Optional')}</Text>
               <TextInput
                 style={styles.input}
-                placeholder="e.g. 60 — users below this score cannot join"
+                placeholder={trText('events.eG60UsersBelowScoreCannot')}
                 placeholderTextColor={color.faint}
                 value={trustScoreMin}
                 onChangeText={(v) => { setTrustScoreMin(v); scheduleSave(); }}
@@ -1288,16 +1288,16 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
 
               <View style={styles.toggleRow}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.toggleLabel}>Require verified identity</Text>
-                  <Text style={styles.toggleSub}>Only users who verified their ID can join</Text>
+                  <Text style={styles.toggleLabel}>{trText('events.requireVerifiedIdentity')}</Text>
+                  <Text style={styles.toggleSub}>{trText('events.onlyUsersWhoVerifiedTheirIdCan')}</Text>
                 </View>
-                <Switch accessibilityLabel="Require verified identity" value={verifiedOnly} onValueChange={(v) => { setVerifiedOnly(v); scheduleSave(); }} />
+                <Switch accessibilityLabel={trText('events.requireVerifiedIdentity')} value={verifiedOnly} onValueChange={(v) => { setVerifiedOnly(v); scheduleSave(); }} />
               </View>
 
-              <Text style={styles.label}>Safety notes (optional)</Text>
+              <Text style={styles.label}>{trText('events.safetyNotesOptional')}</Text>
               <TextInput
                 style={[styles.input, styles.textarea]}
-                placeholder="Rules, safety expectations, what to bring, emergency contact…"
+                placeholder={trText('events.rulesSafetyExpectationsWhatBringEmergency')}
                 placeholderTextColor={color.faint}
                 value={safetyNotes}
                 onChangeText={(v) => { setSafetyNotes(v); scheduleSave(); }}
@@ -1309,7 +1309,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
               {safetyNotes ? (
                 <View style={styles.safetyPreview}>
                   <Shield size={13} color="#7C3AED" />
-                  <Text style={styles.safetyPreviewText}>This will appear as a "Safety notes" section on the event detail page.</Text>
+                  <Text style={styles.safetyPreviewText}>{trText('events.thisWillAppearSafetyNotesSectionEvent')}</Text>
                 </View>
               ) : null}
             </>
@@ -1318,7 +1318,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
           {/* ── Step 6: Privacy ── */}
           {step === 'privacy' && (
             <>
-              <Text style={styles.label}>Who can see this event?</Text>{!canChoose(visibility) && <View style={styles.infoBox}><Lock size={14} color={color.mute} /><Text style={styles.infoText}>{CHOOSE_AGAIN}</Text></View>}
+              <Text style={styles.label}>{trText('events.whoCanSeeEvent')}</Text>{!canChoose(visibility) && <View style={styles.infoBox}><Lock size={14} color={color.mute} /><Text style={styles.infoText}>{CHOOSE_AGAIN}</Text></View>}
               {VISIBILITIES.map((v) => {
                 const Icon = v.icon;
                 return (
@@ -1342,13 +1342,13 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
               {/* Circle picker — shown when 'circle' visibility is selected */}
               {visibility === 'circle' && canChoose(visibility) && (
                 <>
-                  <Text style={styles.label}>Which circle?</Text>
+                  <Text style={styles.label}>{trText('events.whichCircle')}</Text>
                   {circlesLoading ? (
                     <ActivityIndicator size="small" color={color.signal} style={{ marginTop: space.sm }} />
                   ) : circles.length === 0 ? (
                     <View style={styles.infoBox}>
                       <Users size={14} color={color.mute} />
-                      <Text style={styles.infoText}>You don't have any circles yet. Create one from your profile.</Text>
+                      <Text style={styles.infoText}>{trText('events.youDontHaveAnyCirclesYetCreate')}</Text>
                     </View>
                   ) : (
                     circles.map((c) => (
@@ -1374,9 +1374,9 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
               {visibility !== 'public' && (
                 <View style={styles.toggleRow}>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.toggleLabel}>Show cover image to non-members</Text>
+                    <Text style={styles.toggleLabel}>{trText('events.showCoverImageNonMembers')}</Text>
                     <Text style={styles.toggleSub}>
-                      When off, non-members see a generic placeholder instead of your cover photo
+                      {trText('events.whenOffNonMembersSeeGenericPlaceholder')}
                     </Text>
                   </View>
                   <Switch
@@ -1384,7 +1384,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                     onValueChange={(v) => { setShowHeaderPublicly(v); scheduleSave(); }}
                     trackColor={{ true: color.signal, false: color.haze }}
                     thumbColor={color.paperRaised}
-                    accessibilityLabel="Show cover image to non-members"
+                    accessibilityLabel={trText('events.showCoverImageNonMembers')}
                   />
                 </View>
               )}
@@ -1392,13 +1392,13 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
               {/* Trip picker — shown when 'trip' visibility is selected */}
               {visibility === 'trip' && canChoose(visibility) && (
                 <>
-                  <Text style={styles.label}>Which trip?</Text>
+                  <Text style={styles.label}>{trText('events.whichTrip')}</Text>
                   {tripsLoading ? (
                     <ActivityIndicator size="small" color={color.signal} style={{ marginTop: space.sm }} />
                   ) : trips.length === 0 ? (
                     <View style={styles.infoBox}>
                       <MapPin size={14} color={color.mute} />
-                      <Text style={styles.infoText}>You don't have any trips yet. Create one from the Trips tab.</Text>
+                      <Text style={styles.infoText}>{trText('events.youDontHaveAnyTripsYetCreate')}</Text>
                     </View>
                   ) : (
                     trips.map((trip) => (
@@ -1412,7 +1412,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                         <MapPin size={16} color={tripId === trip.id ? color.signal : color.mute} />
                         <View style={{ flex: 1 }}>
                           <Text style={[styles.optLabel, tripId === trip.id && styles.optLabelActive]}>{trip.title}</Text>
-                          <Text style={styles.optDesc}>{trip.destinationCity}{trip.destinationCountry ? `, ${trip.destinationCountry}` : ''}</Text>
+                          <Text style={styles.optDesc}>{placeWithCountry(trip.destinationCity, trip.destinationCountry)}</Text>
                         </View>
                         {tripId === trip.id && <View style={styles.optDot} />}
                       </Pressable>
@@ -1426,7 +1426,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
           {/* ── Step 7: Tickets ── */}
           {step === 'tickets' && (
             <>
-              <Text style={styles.label}>Is this event free or ticketed?</Text>
+              <Text style={styles.label}>{trText('events.isEventFreeTicketed')}</Text>
               <View style={styles.row}>
                 {(['free', 'external'] as const).map((p) => (
                   <Pressable
@@ -1438,7 +1438,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                   >
                     <Ticket size={14} color={priceType === p ? color.onInk : color.mute} />
                     <Text style={[styles.priceBtnText, priceType === p && styles.priceBtnTextActive]}>
-                      {p === 'free' ? 'Free' : 'Ticketed (external)'}
+                      {p === 'free' ? trText('events.free') : trText('events.ticketedExternal')}
                     </Text>
                   </Pressable>
                 ))}
@@ -1446,9 +1446,9 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
 
               {priceType === 'external' ? (
                 <>
-                  <Text style={styles.label}>Ticket / booking link</Text>
+                  <Text style={styles.label}>{trText('events.ticketBookingLink')}</Text>
                   <TextInput
-                    style={styles.input}
+                    style={[styles.input, ltrInput()]}
                     placeholder="https://tickets.example.com/…"
                     placeholderTextColor={color.faint}
                     value={priceUrl}
@@ -1459,14 +1459,14 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                   <View style={styles.infoBox}>
                     <Ticket size={14} color={color.mute} />
                     <Text style={styles.infoText}>
-                      Portava does not process payments. Attendees will be directed to your external link for ticket purchase.
+                      {trText('events.portavaDoesNotProcessPaymentsAttendees')}
                     </Text>
                   </View>
                 </>
               ) : (
                 <View style={styles.infoBox}>
                   <Ticket size={14} color={color.success} />
-                  <Text style={[styles.infoText, { color: color.success }]}>This event is free — no ticket or payment required.</Text>
+                  <Text style={[styles.infoText, { color: color.success }]}>{trText('events.thisEventFreeNoTicketPaymentRequired')}</Text>
                 </View>
               )}
             </>
@@ -1475,11 +1475,11 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
           {/* ── Step 8: Invite People ── */}
           {step === 'invite' && (
             <View style={styles.inviteStep}>
-              <Text style={styles.label}>Invite friends</Text>
-              <Text style={styles.hint}>Search by name or handle. Invites go out when you publish, and you can invite more from the event afterwards.</Text>
+              <Text style={styles.label}>{trText('events.inviteFriends')}</Text>
+              <Text style={styles.hint}>{trText('events.searchNameHandleInvitesGoOutWhen')}</Text>
               <TextInput
                 style={[styles.input, { marginTop: space.sm }]}
-                placeholder="Search travellers…"
+                placeholder={trText('events.searchTravellers')}
                 placeholderTextColor={color.faint}
                 value={inviteQuery}
                 onChangeText={handleInviteQueryChange}
@@ -1488,7 +1488,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
               />
               {inviteSearching && (
                 <ActivityIndicator size="small" color={color.signal} style={{ marginTop: space.sm }} />
-              )}{!inviteSearching && inviteOutcome === 'failed' && (<View style={styles.infoBox}><Text style={styles.infoText}>We couldn't search travellers just now.</Text><Pressable onPress={() => handleInviteQueryChange(inviteQuery)} accessibilityRole="button" accessibilityLabel="Retry" hitSlop={8}><Text style={[styles.infoText, { color: color.signal, fontWeight: '700' }]}>Try again</Text></Pressable></View>)}{!inviteSearching && inviteOutcome === 'ok' && inviteResults.length === 0 && !!inviteQuery.trim() && (<Text style={styles.hint}>No travellers found</Text>)}
+              )}{!inviteSearching && inviteOutcome === 'failed' && (<View style={styles.infoBox}><Text style={styles.infoText}>{trText('events.weCouldntSearchTravellersJustNow')}</Text><Pressable onPress={() => handleInviteQueryChange(inviteQuery)} accessibilityRole="button" accessibilityLabel={trText('common.retry')} hitSlop={8}><Text style={[styles.infoText, { color: color.signal, fontWeight: '700' }]}>{trText('common.tryAgain')}</Text></Pressable></View>)}{!inviteSearching && inviteOutcome === 'ok' && inviteResults.length === 0 && !!inviteQuery.trim() && (<Text style={styles.hint}>{trText('events.noTravellersFound')}</Text>)}
               {inviteResults.length > 0 && (
                 <View style={styles.inviteResults}>
                   {inviteResults.map((u) => {
@@ -1509,9 +1509,9 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                           onPress={() => handleToggleInvitee(u)}
                           accessibilityRole="button"
                           accessibilityState={{ selected: picked }}
-                          accessibilityLabel={picked ? `Remove ${u.displayName ?? u.username ?? 'traveller'} from invites` : `Invite ${u.displayName ?? u.username ?? 'traveller'}`}
+                          accessibilityLabel={picked ? trText('events.removeFromInvites', { displayName: u.displayName ?? u.username ?? trText('events.traveller') }) : trText('events.invite', { displayName: u.displayName ?? u.username ?? trText('events.traveller') })}
                         >
-                          <Text style={[styles.inviteBtnText, picked && { color: color.ink }]}>{picked ? 'Added ✓' : 'Invite'}</Text>
+                          <Text style={[styles.inviteBtnText, picked && { color: color.ink }]}>{picked ? trText('events.added2') : trText('common.invite')}</Text>
                         </Pressable>
                       </View>
                     );
@@ -1522,8 +1522,8 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                 <View style={styles.infoBox}>
                   <UserPlus size={14} color={color.success} />
                   <Text style={[styles.infoText, { color: color.success, flex: 1 }]}>
-                    {invitees.length} {invitees.length !== 1 ? 'people' : 'person'} will be invited when you publish:{' '}
-                    {invitees.map((u) => u.displayName ?? (u.username ? `@${u.username}` : 'traveller')).join(', ')}
+                    {trText('events.peopleWillInvitedWhenPublish', { count: invitees.length, invitees: nameList(invitees.map((u) => u.displayName ?? (u.username ? `@${u.username}` : trText('events.traveller')))) })
+}
                   </Text>
                 </View>
               )}
@@ -1537,7 +1537,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                 {coverUri ? (
                   <Image source={{ uri: coverUri }} style={styles.reviewCover} resizeMode="cover" />
                 ) : null}
-                <Text style={styles.reviewTitle}>{title || 'Untitled event'}</Text>
+                <Text style={styles.reviewTitle}>{title || trText('events.untitledEvent')}</Text>
                 {description ? <Text style={styles.reviewDesc} numberOfLines={3}>{description}</Text> : null}
 
                 {category ? (
@@ -1551,9 +1551,9 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                   <CalendarClock size={13} color={color.mute} />
                   <Text style={styles.reviewMeta}>
                     {startDate
-                      ? startDate.toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-                      : 'Date TBD'}
-                    {endDate ? ` – ${endDate.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}` : ''}
+                      ? formatDateTime(startDate, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+                      : trText('events.dateTbd')}
+                    {endDate ? ` – ${formatDateTime(endDate, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}` : ''}
                   </Text>
                 </View>
 
@@ -1564,17 +1564,17 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                   </View>
                 ) : null}
 
-                {maxAttendees ? (
+                {parseTypedInteger(maxAttendees) ? (
                   <View style={styles.reviewRow}>
                     <Users size={13} color={color.mute} />
-                    <Text style={styles.reviewMeta}>Up to {maxAttendees} attendees</Text>
+                    <Text style={styles.reviewMeta}>{trText('events.upToAttendees', { count: parseTypedInteger(maxAttendees) ?? 0 })}</Text>
                   </View>
                 ) : null}
 
                 <View style={styles.reviewRow}>
                   <Eye size={13} color={color.mute} />
                   <Text style={styles.reviewMeta}>
-                    {VISIBILITIES.find((v) => v.key === visibility)?.label ?? visibility}
+                    {VISIBILITIES.find((v) => v.key === visibility)?.label ?? codeText(visibility)}
                   </Text>
                 </View>
 
@@ -1582,7 +1582,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                   <View style={styles.reviewRow}>
                     <Users size={13} color={color.mute} />
                     <Text style={styles.reviewMeta}>
-                      Circle: {circles.find((c) => c.id === circleId)?.name ?? circleId}
+                      {trText('events.circle', { name: circles.find((c) => c.id === circleId)?.name ?? circleId })}
                     </Text>
                   </View>
                 )}
@@ -1590,7 +1590,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                   <View style={styles.reviewRow}>
                     <MapPin size={13} color={color.mute} />
                     <Text style={styles.reviewMeta}>
-                      Trip: {trips.find((tr) => tr.id === tripId)?.title ?? tripId}
+                      {trText('events.trip', { title: trips.find((tr) => tr.id === tripId)?.title ?? tripId })}
                     </Text>
                   </View>
                 )}
@@ -1598,12 +1598,12 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                 {priceType === 'external' ? (
                   <View style={styles.reviewRow}>
                     <Ticket size={13} color={color.mute} />
-                    <Text style={styles.reviewMeta} numberOfLines={1}>Ticketed · {priceUrl || 'link pending'}</Text>
+                    <Text style={styles.reviewMeta} numberOfLines={1}>{trText('events.ticketed', { priceUrl: ltrText(priceUrl) || trText('events.linkPending') })}</Text>
                   </View>
                 ) : (
                   <View style={styles.reviewRow}>
                     <Ticket size={13} color={color.success} />
-                    <Text style={[styles.reviewMeta, { color: color.success }]}>Free event</Text>
+                    <Text style={[styles.reviewMeta, { color: color.success }]}>{trText('events.freeEvent')}</Text>
                   </View>
                 )}
 
@@ -1612,9 +1612,9 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                     <Shield size={13} color="#7C3AED" />
                     <Text style={styles.reviewMeta}>
                       {[
-                        ageMin && `Age ${ageMin}+`,
-                        trustScoreMin && `Trust ≥${trustScoreMin}`,
-                        verifiedOnly && 'Verified only',
+                        ageMin && trText('events.ageFrom', { min: ageMin }),
+                        trustScoreMin && trText('events.trustFrom', { min: trustScoreMin }),
+                        verifiedOnly && trText('events.verifiedOnly'),
                       ].filter(Boolean).join(' · ')}
                     </Text>
                   </View>
@@ -1625,7 +1625,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
 
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Publish event"
+                accessibilityLabel={trText('events.publishEvent')}
                 accessibilityState={{ busy: Boolean(saving) }}
                 style={[styles.publishBtn, saving && { opacity: 0.6 }]}
                 onPress={handlePublish}
@@ -1633,7 +1633,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
               >
                 {saving
                   ? <ActivityIndicator color={color.onInk} />
-                  : <Text style={styles.publishBtnText}>Publish event</Text>}
+                  : <Text style={styles.publishBtnText}>{trText('events.publishEvent')}</Text>}
               </Pressable>
 
               <Pressable
@@ -1641,7 +1641,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                 onPress={handleSaveDraft}
                 disabled={drafting}
               >
-                <Text style={styles.saveDraftBtnText}>Save as draft</Text>
+                <Text style={styles.saveDraftBtnText}>{trText('events.saveAsDraft')}</Text>
               </Pressable>
             </>
           )}
@@ -1654,13 +1654,13 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
           {!isFirst ? (
             <Pressable style={styles.navBack} onPress={prevStep}>
               <ChevronLeft size={18} color={color.mute} />
-              <Text style={styles.navBackText}>Back</Text>
+              <Text style={styles.navBackText}>{trText('common.back')}</Text>
             </Pressable>
           ) : <View style={styles.navBack} />}
           <View style={{ flex: 1 }} />
           {!isLast && (
             <Pressable style={styles.navNext} onPress={nextStep}>
-              <Text style={styles.navNextText}>{step === 'invite' ? 'Skip to preview' : 'Next'}</Text>
+              <Text style={styles.navNextText}>{step === 'invite' ? trText('events.skipToPreview') : trText('common.next')}</Text>
               <ChevronRight size={18} color={color.onInk} />
             </Pressable>
           )}
@@ -1732,7 +1732,7 @@ const styles = StyleSheet.create({
   coverPickerImage:     { width: '100%', height: '100%' },
   coverPickerOverlay:   { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center', gap: 8 },
   coverUploadingText:   { ...t.small, color: '#fff', fontWeight: '600' },
-  coverRemoveBtn:       { position: 'absolute', top: 8, right: 8, backgroundColor: 'rgba(0,0,0,0.5)', borderRadius: 12, padding: 4 },
+  coverRemoveBtn:       { position: 'absolute', top: 8, end: 8, backgroundColor: 'rgba(0,0,0,0.5)', borderRadius: 12, padding: 4 },
   coverPickerEmpty:     { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 6 },
   coverPickerHint:      { ...t.body, color: color.mute, fontWeight: '600' },
   coverPickerSub:       { ...t.small, color: color.faint },

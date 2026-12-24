@@ -8,17 +8,17 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
 import { router } from 'expo-router';
-import { Sparkles, ChevronRight, Star, Shield, Zap, Globe, Award } from 'lucide-react-native';
+import { Sparkles, Star, Shield, Zap, Globe, Award } from 'lucide-react-native'; import { ChevronRight } from '../icons/directional.tsx';
 import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
 import { fetchCompassActiveReward } from '../../services/compass.ts';
 import { useCompassContext } from '../../context/CompassContext.tsx';
-import { useMediaSurfaceActivity } from '../../hooks/useMediaSurfaceActivity.ts';
+import { useMediaSurfaceActivity } from '../../hooks/useMediaSurfaceActivity.ts'; import { tr } from '../../i18n/index.ts';
 
 const BADGE_LABELS: Record<string, string> = {
   city_ambassador_candidate: 'Ambassador',
   social_connector:          'Connector',
-  trusted_guide:             'Trusted Guide',
-  safety_champion:           'Safety Champion',
+  trusted_guide:             tr('compass.trustedGuide'),
+  safety_champion:           tr('compass.safetyChampion'),
   consistent_explorer:       'Explorer',
 };
 
@@ -77,7 +77,7 @@ export function CompassStatusCard() {
       style={styles.card}
       onPress={() => { if (isCurrent() && session.isCurrent?.()) router.push('/compass-preferences' as any); }}
       accessibilityRole="button"
-      accessibilityLabel="View Compass visibility settings"
+      accessibilityLabel={tr('compass.viewCompassVisibilitySettings')}
     >
       {/* Header */}
       <View style={styles.header}>
@@ -86,7 +86,7 @@ export function CompassStatusCard() {
         </View>
         <View style={styles.headerText}>
           <Text style={styles.tierLabel}>{reward.tierLabel}</Text>
-          <Text style={styles.sectionTitle}>Visibility Status</Text>
+          <Text style={styles.sectionTitle}>{tr('compass.visibilityStatus')}</Text>
         </View>
         <ChevronRight size={16} color={color.faint} />
       </View>

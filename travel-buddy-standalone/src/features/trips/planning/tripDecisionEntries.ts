@@ -24,7 +24,7 @@
  * tap when the kernel could not be reached, so a retry cannot add the task twice
  * and a second, deliberate task is not answered with the first one's receipt.
  */
-import { intentKey } from '../shared/tripApi.ts';
+import { intentKey } from '../shared/tripApi.ts'; import { tr } from '../../../i18n/index.ts';
 import type { TripCommandRequest, TripCommandResult } from '../../../services/tripCommands.ts';
 
 /** 2762 `trip_decision_tasks_type_known`, in that order. */
@@ -56,10 +56,10 @@ export type EntryResult =
   | { state: 'unavailable'; detail: string };
 
 const REFUSAL_TEXT: Record<string, string> = {
-  TRIP_AUTH_NOT_CREW: 'only the trip crew can add to this trip',
-  TRIP_COMMAND_MALFORMED: "the trip didn't accept that entry",
-  TRIP_ASSIGNEE_NOT_CREW: 'that person is not on this trip',
-  LOCAL_INVALID: 'pick one of the offered options',
+  TRIP_AUTH_NOT_CREW: tr('tripPayments.onlyCrewCanAdd'),
+  TRIP_COMMAND_MALFORMED: tr('tripPayments.entryNotAccepted'),
+  TRIP_ASSIGNEE_NOT_CREW: tr('tripPayments.personNotOnTrip'),
+  LOCAL_INVALID: tr('tripPayments.pickOneOfferedOptions'),
 };
 
 function toResult(r: TripCommandResult): EntryResult {

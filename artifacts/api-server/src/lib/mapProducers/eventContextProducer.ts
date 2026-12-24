@@ -48,7 +48,7 @@
 import type { CauseHypothesis } from "../crowdFlowProducer.js";
 import { flowZoneContains, type FlowZone } from "../mapProjection.js";
 import { haversineMeters } from "../protectedLocations.js";
-import type { ConfidenceState } from "../mapObjects.js";
+import type { ConfidenceState } from "../mapObjects.js"; import { SOURCE_LOCALE, tr, type ServerLocale } from "../../i18n/index.js";
 
 /** The subset of a `loadNearbyEvents` row this module reads. */
 export interface EventContextLike {
@@ -113,10 +113,10 @@ function toMs(v: unknown): number | null {
 }
 
 /** A title fit for a sentence: trimmed, single-spaced, bounded. Never empty. */
-export function causeTitle(raw: unknown): string {
-  if (typeof raw !== "string") return "an event";
+export function causeTitle(raw: unknown, locale: ServerLocale = SOURCE_LOCALE): string {
+  if (typeof raw !== "string") return tr(locale, "map.anEvent");
   const t = raw.replace(/\s+/g, " ").trim();
-  if (t === "") return "an event";
+  if (t === "") return tr(locale, "map.anEvent");
   return t.length > MAX_TITLE_CHARS ? `${t.slice(0, MAX_TITLE_CHARS - 1)}…` : t;
 }
 
@@ -186,7 +186,7 @@ function proposedConfidence(phase: EventCausePhase, minutes: number): Confidence
 export function deriveEventCauseHypotheses(
   events: readonly EventContextLike[] | null | undefined,
   zones: readonly FlowZone[] | null | undefined,
-  opts: { now?: string | number | Date } = {},
+  opts: { now?: string | number | Date; locale?: ServerLocale } = {},
 ): EventCauseResult {
   const out: EventCauseResult = { hypotheses: [], candidates: [], considered: 0, skipped: 0 };
   if (!Array.isArray(events) || events.length === 0) return out;
@@ -207,7 +207,7 @@ export function deriveEventCauseHypotheses(
     const timing = eventPhaseAt(ev, nowMs);
     if (!timing) continue;
 
-    const title = causeTitle(ev.title);
+    const title = causeTitle(ev.title, opts.locale);
     for (const zone of zones) {
       if (!eventAdjacentToZone(zone, lat, lng)) continue;
       out.candidates.push({

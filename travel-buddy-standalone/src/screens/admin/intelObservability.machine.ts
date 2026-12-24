@@ -22,7 +22,7 @@
  *   UPPER_BOUND    → the figure, flagged, because it over-counts the truth.
  *   MEASURED       → the figure.
  */
-
+import { formatPercent } from '../../i18n/index.ts';
 export type InstrumentationStatus = 'MEASURED' | 'UPPER_BOUND' | 'UNINSTRUMENTED';
 
 export type ObservabilitySectionKey = 'truth_health' | 'calibration' | 'decision' | 'economy';
@@ -229,7 +229,7 @@ export function sectionOf(
  */
 export function formatMetricValue(metric: ObservabilityMetric): string {
   if (metric.status === 'UNINSTRUMENTED' || metric.value === null) return NOT_INSTRUMENTED_LABEL;
-  if (metric.unit === 'ratio') return `${(metric.value * 100).toFixed(1)}%`;
+  if (metric.unit === 'ratio') return formatPercent((metric.value * 100).toFixed(1));
   const value = formatNumber(metric.value);
   if (metric.denominator === null) return value;
   return `${value} of ${formatNumber(metric.denominator)}`;
@@ -242,7 +242,7 @@ export function metricShareLabel(metric: ObservabilityMetric): string | null {
   if (metric.denominator === null) return null;
   // 0 of 0 is honest silence, not 0% and not 100% — there was nothing to measure.
   if (metric.denominator === 0) return 'no rows in window';
-  return `${((metric.value / metric.denominator) * 100).toFixed(1)}%`;
+  return formatPercent(((metric.value / metric.denominator) * 100).toFixed(1));
 }
 
 function formatNumber(n: number): string {

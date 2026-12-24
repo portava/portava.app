@@ -57,7 +57,7 @@ describe('Edit trip — failed reads', () => {
 
   it('an unreadable role is "Could not load trip", not "Only the trip owner can edit"', async () => {
     mockGetTrip.mockResolvedValue(TRIP);
-    mockGetTripMemberRole.mockRejectedValue(new TripsReadUnavailableError('Your role on this trip', null));
+    mockGetTripMemberRole.mockRejectedValue(new TripsReadUnavailableError('role', null));
     await render(<EditTrip />);
     await act(async () => {});
     expect(screen.getByText('Could not load trip.')).toBeTruthy();
@@ -65,7 +65,7 @@ describe('Edit trip — failed reads', () => {
   });
 
   it('an unreadable trip is "Could not load trip", not "Trip not found"', async () => {
-    mockGetTrip.mockRejectedValue(new TripsReadUnavailableError('This trip', null));
+    mockGetTrip.mockRejectedValue(new TripsReadUnavailableError('trip', null));
     await render(<EditTrip />);
     await act(async () => {});
     expect(screen.getByText('Could not load trip.')).toBeTruthy();

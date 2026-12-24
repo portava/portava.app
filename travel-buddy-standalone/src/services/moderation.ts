@@ -39,30 +39,30 @@ export type ModerationCategory =
   | 'other';
 
 export const MODERATION_CATEGORY_LABELS: Record<ModerationCategory, string> = {
-  impersonation:         'Impersonation',
-  harassment:            'Harassment or bullying',
-  scam_fraud:            'Scam or fraud',
-  inappropriate_content: 'Inappropriate content',
-  safety_concern:        'Safety concern',
-  underage:              'Underage person',
-  spam:                  'Spam',
-  other:                 'Something else',
+  impersonation:         tr('ui.impersonation'),
+  harassment:            tr('ui.harassmentOrBullying'),
+  scam_fraud:            tr('ui.scamOrFraud'),
+  inappropriate_content: tr('ui.inappropriateContent'),
+  safety_concern:        tr('ui.safetyConcern'),
+  underage:              tr('ui.underagePerson'),
+  spam:                  tr('ui.spam'),
+  other:                 tr('ui.somethingElse'),
 };
 
 export const MODERATION_SUBJECT_LABELS: Record<ModerationSubjectType, string> = {
-  user:          'User',
-  post:          'Post',
-  comment:       'Comment',
-  message:       'Message',
-  event:         'Event',
-  review:        'Review',
-  buddy_listing: 'Buddy listing',
-  place:         'Place',
+  user:          tr('ui.user'),
+  post:          tr('ui.post'),
+  comment:       tr('common.comment'),
+  message:       tr('ui.message'),
+  event:         tr('ui.event'),
+  review:        tr('ui.review'),
+  buddy_listing: tr('ui.buddyListing'),
+  place:         tr('ui.place'),
 };
 
 // ── Place report categories ───────────────────────────────────────────────────
 
-import type { PlaceReportCategory } from '../types/canonicalPlace.ts';
+import type { PlaceReportCategory } from '../types/canonicalPlace.ts'; import { tr } from '../i18n/index.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 /**
  * Human-readable labels for each PlaceReportCategory.
@@ -73,13 +73,13 @@ import type { PlaceReportCategory } from '../types/canonicalPlace.ts';
  * subject_type and category CHECK constraints to include place values).
  */
 export const PLACE_REPORT_CATEGORY_LABELS: Record<PlaceReportCategory, string> = {
-  wrong_place:        'Wrong place',
-  wrong_photo:        'Wrong or misleading photo',
-  duplicate:          'Duplicate listing',
-  closed:             'Place is permanently closed',
-  incorrect_address:  'Incorrect address',
-  incorrect_category: 'Incorrect category',
-  outdated_image:     'Outdated image',
+  wrong_place:        tr('ui.wrongPlace'),
+  wrong_photo:        tr('ui.wrongOrMisleadingPhoto'),
+  duplicate:          tr('ui.duplicateListing'),
+  closed:             tr('ui.placeIsPermanentlyClosed'),
+  incorrect_address:  tr('ui.incorrectAddress'),
+  incorrect_category: tr('ui.incorrectCategory'),
+  outdated_image:     tr('ui.outdatedImage'),
 };
 
 export type { PlaceReportCategory };
@@ -124,13 +124,13 @@ export async function submitModerationReport(
   payload: SubmitModerationReportPayload,
   canSend: () => boolean,
 ): Promise<ModerationReportResult> {
-  if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'Not configured' };
+  if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: tr('ui.notConfigured') };
   // Refresh can outlast the sheet. Only the original report and account
   // may initiate a POST. Once sent, wait for its own receipt.
   const owner = captureMessagingOwnerRequest();
-  if (!owner || !canSend()) return { ok: false, error: 'Could not submit report' };
+  if (!owner || !canSend()) return { ok: false, error: tr('ui.couldNotSubmitReport') };
   const token = await messagingOwnerToken(owner);
-  if (!token || !owner.isCurrent() || !canSend()) return { ok: false, error: 'Could not submit report' };
+  if (!token || !owner.isCurrent() || !canSend()) return { ok: false, error: tr('ui.couldNotSubmitReport') };
 
   try {
     const res = await fetch(`${apiBase()}/api/moderation/report`, {
@@ -143,34 +143,34 @@ export async function submitModerationReport(
     });
     const json = await res.json().catch(() => ({}));
     if (!res.ok) {
-      return { ok: false, error: (json as any).message ?? `HTTP ${res.status}` };
+      return { ok: false, error: errorCopy((json as any).message, tr('ui.couldNotSubmitReport')) };
     }
     // Both a new filing (201) and an existing open report (200) carry an ID.
     if ((res.status !== 200 && res.status !== 201) ||
       typeof json?.reportId !== 'string' || !json.reportId.trim()) {
-      return { ok: false, error: 'Could not confirm report' };
+      return { ok: false, error: tr('ui.couldNotConfirmReport') };
     }
     return { ok: true, reportId: json.reportId, message: json.message };
   } catch (e: any) {
-    return { ok: false, error: e?.message ?? 'Network error' };
+    return { ok: false, error: errorCopy(e?.message, tr('common.networkError')) };
   }
 }
 
 export async function getMyModerationReports(
   limit = 50,
 ): Promise<GetMyReportsResult> {
-  if (!isSupabaseConfigured || !apiBase()) return { ok: false, reports: [], error: 'Not configured' };
+  if (!isSupabaseConfigured || !apiBase()) return { ok: false, reports: [], error: tr('ui.notConfigured') };
   const token = await freshToken();
-  if (!token) return { ok: false, reports: [], error: 'Not authenticated' };
+  if (!token) return { ok: false, reports: [], error: tr('ui.notAuthenticated') };
 
   try {
     const res = await fetch(`${apiBase()}/api/moderation/reports/mine?limit=${limit}`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     const json = await res.json().catch(() => ({}));
-    if (!res.ok) return { ok: false, reports: [], error: (json as any).message ?? `HTTP ${res.status}` };
+    if (!res.ok) return { ok: false, reports: [], error: errorCopy((json as any).message) };
     return { ok: true, reports: (json as any).reports ?? [] };
   } catch (e: any) {
-    return { ok: false, reports: [], error: e?.message ?? 'Network error' };
+    return { ok: false, reports: [], error: errorCopy(e?.message, tr('common.networkError')) };
   }
 }

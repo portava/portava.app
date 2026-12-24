@@ -10,10 +10,10 @@ import { SharedVideoPlayer } from './ui/SharedVideoPlayer.tsx';
 import { router, useFocusEffect } from 'expo-router';
 import {
   CalendarDays, User as UserIcon, Clock, MapPin, CheckCircle2, Circle as CircleIcon,
-  CalendarPlus, UserPlus, Sparkles, Settings, Bookmark, Plus, ChevronRight, Plane,
+  CalendarPlus, UserPlus, Sparkles, Settings, Bookmark, Plus, Plane,
   Map as MapIcon,
   MessageCircle, ShieldCheck, ImagePlus, Info, Bell, Play,
-} from 'lucide-react-native';
+} from 'lucide-react-native'; import { ChevronRight } from './icons/directional.tsx';
 import { useTripPosts } from '../hooks/usePosts.ts';
 import { useTripSavedPlaces } from '../hooks/useTripSavedPlaces.ts'; import { isCrewSave } from '../features/trips/savedPlaces/tripSavedPlacesSync.ts'; import { SavedPlaceRemoveButton, useOwnsTripOfCrewSaves } from '../features/trips/savedPlaces/SavedPlaceRemoveButton.tsx';
 import { fetchCompassTripBrief, reportCompassViewed, type CompassRecommendation, type CompassBriefAttention } from '../services/compass.ts';
@@ -24,21 +24,21 @@ import type { BookmarkedPlace } from '../services/discoveryBookmarks.ts';
 import type { TripDetail, SavedIdea, TimelineDay, PassportStamp, User } from '../types/models.ts';
 import type { TripPlan, TripPlanStatus } from '../__fixtures__/tripDetail.ts';
 import { color, space, radius, type as t, shadow, layout, avatar, icon, dot } from '../theme/tokens.ts';
-import { fromISODate } from '../lib/dateTime/formatters.ts';
+import { formatISODay, fromISODate } from '../lib/dateTime/formatters.ts';
 import { PassportStampCard } from './PassportStampCard.tsx';
 import { TravelSectionHeader, TravelEmptyState, TravelLoadingState, TravelErrorState } from './primitives.tsx';
 import { HighlightRing } from './HighlightRing.tsx';
 import { HighlightViewer } from './HighlightViewer.tsx';
 import { AddToPlanSheet } from './AddToPlanSheet.tsx';
 import { useHighlightRingState } from '../hooks/useHighlightRingState.ts';
-import { deriveTripDisplayStatus, tripStatusLabel } from '../lib/tripStatus.ts';
+import { deriveTripDisplayStatus, tripStatusLabel } from '../lib/tripStatus.ts'; import { appLocale, codeText, formatDate, formatDateRange, formatSpan, placeWithCountry, tr, withoutMarks } from '../i18n/index.ts'; import { READINESS_WORDS } from '../lib/tripEventWords.ts';
 
 /** Same words trip edit uses for each visibility (app/trip/edit.tsx). */
 const TRIP_VISIBILITY_LABEL: Record<string, string> = {
-  public: 'Public trip',
-  buddies: 'Buddies only',
-  private: 'Private trip',
-  invite: 'Invite only',
+  public: tr('trips.publicTrip'),
+  buddies: tr('trips.buddiesOnly'),
+  private: tr('trips.privateTrip'),
+  invite: tr('trips.inviteOnly'),
 };
 
 /* ── Trip hero header ── */
@@ -46,7 +46,7 @@ export function TripHero({ trip, timezone, shownStatus }: { trip: TripDetail; ti
   'use no memo'; const [addPlanOpen, setAddPlanOpen] = useState(false);
   const hasDates = !!(trip.startDate && trip.endDate);
   const dates = hasDates
-    ? `${fmt(trip.startDate)} – ${fmt(trip.endDate)}, ${trip.endDate.slice(0, 4)}`
+    ? tripDays(trip.startDate, trip.endDate)
     : null;
   // Derive from end date rather than trusting the stored status column, which
   // is only recomputed on writes and can go stale once a trip's dates pass.
@@ -68,7 +68,7 @@ export function TripHero({ trip, timezone, shownStatus }: { trip: TripDetail; ti
               ) : null;
             })()}
             <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(17,17,15,0.35)' }]} />
-            <View style={hero.stampMark}><Plane size={16} color={color.onInk} /><Text style={hero.stampText}>{(trip.destinationCity ?? 'Trip').toUpperCase()}</Text></View>
+            <View style={hero.stampMark}><Plane size={16} color={color.onInk} /><Text style={hero.stampText}>{(trip.destinationCity ?? tr('trips.trip2')).toUpperCase()}</Text></View>
           </View>
         )}
         <View style={hero.identity}>
@@ -76,8 +76,8 @@ export function TripHero({ trip, timezone, shownStatus }: { trip: TripDetail; ti
             <Text style={hero.title}>{trip.title}</Text>
             <View style={hero.activeChip}><Text style={hero.activeText}>{tripStatusLabel(displayStatus)}</Text></View>
           </View>
-          <Text style={hero.dest}>{trip.destinationCity}, {trip.destinationCountry}</Text>
-          <View style={hero.metaRow}><CalendarDays size={14} color={color.onInk} /><Text style={hero.meta}>{dates ? `${dates} (${trip.nights} nights)` : 'No dates yet'}</Text></View>
+          <Text style={hero.dest}>{placeWithCountry(trip.destinationCity, trip.destinationCountry)}</Text>
+          <View style={hero.metaRow}><CalendarDays size={14} color={color.onInk} /><Text style={hero.meta}>{dates ? `${dates} (${formatSpan(trip.nights, 'night', 'long')})` : tr('trips.noDatesYet')}</Text></View>
           {/* This line read `{travelStyle} · Open to Meet/Private` from two trip
               fields nothing in the app sets, so every trip said " · Private"
               whatever its real visibility. It shows the trip's visibility now. */}
@@ -94,10 +94,10 @@ export function TripHero({ trip, timezone, shownStatus }: { trip: TripDetail; ti
       </View>
 
       <View style={hero.actions}>
-        <Action icon={<CalendarPlus size={18} color={color.signal} />} label="Add Plan" onPress={() => setAddPlanOpen(true)} />
-        <Action icon={<UserPlus size={18} color={color.ink} />} label="Invite Buddy" onPress={() => router.push(`/circle?tripId=${encodeURIComponent(trip.id)}` as any)} />
-        <Action icon={<Sparkles size={18} color={color.signal} />} label="Ask Compass" onPress={() => router.push('/(tabs)/ai')} />
-        <Action icon={<Settings size={18} color={color.ink} />} label="Trip Settings" onPress={() => router.push({ pathname: '/trip/edit', params: { id: trip.id } } as any)} />
+        <Action icon={<CalendarPlus size={18} color={color.signal} />} label={tr('trips.addPlan')} onPress={() => setAddPlanOpen(true)} />
+        <Action icon={<UserPlus size={18} color={color.ink} />} label={tr('trips.inviteBuddy')} onPress={() => router.push(`/circle?tripId=${encodeURIComponent(trip.id)}` as any)} />
+        <Action icon={<Sparkles size={18} color={color.signal} />} label={tr('trips.askCompass')} onPress={() => router.push('/(tabs)/ai')} />
+        <Action icon={<Settings size={18} color={color.ink} />} label={tr('trips.tripSettings')} onPress={() => router.push({ pathname: '/trip/edit', params: { id: trip.id } } as any)} />
       </View>
 
       {/* Trips spec §8 (census-trips TR142): readiness is an explanatory
@@ -106,12 +106,12 @@ export function TripHero({ trip, timezone, shownStatus }: { trip: TripDetail; ti
           number TripReadinessCard showed. It now says what the server said:
           the headline, then the seven checks. No ring, no percentage. */}
       <View style={hero.progressCard} testID="trip-hero-readiness">
-        <Text style={hero.progressTitle}>Trip readiness</Text>
+        <Text style={hero.progressTitle}>{tr('trips.tripReadiness')}</Text>
         <Text style={hero.progressSub} testID="trip-hero-readiness-line">
           {trip.readinessHeadline
             ?? (trip.progress === null
-              ? "We couldn't check this trip's readiness just now."
-              : 'What is ready, and what is not:')}
+              ? tr('trips.weCouldntCheckTripsReadinessJustNow')
+              : tr('trips.whatReadyWhatNot'))}
         </Text>
         <View style={{ gap: space.sm, marginTop: space.md, alignSelf: 'stretch' }}>
           {trip.progressSteps.map((s) => (
@@ -163,30 +163,30 @@ export function TodayNextUp({ nextUp, tripId, action, onViewPlan }: {
 }) {
   return (
     <View style={section.wrap}>
-      <SectionHead title="Today / Next Up" onViewAll={nextUp && onViewPlan ? onViewPlan : undefined} />
+      <SectionHead title={tr('trips.todayNextUp')} onViewAll={nextUp && onViewPlan ? onViewPlan : undefined} />
       {!nextUp && action ? (
         // Next-best-action card (readiness-driven; server flag-gated — absent flag
         // means `action` is null and the empty state below renders as before).
         <View style={nx.card}>
           <View style={nx.body}>
             <View style={nx.badgeRow}>
-              <View style={nx.badge}><Text style={nx.badgeText}>{(action.category ?? 'next').toUpperCase()}</Text></View>
-              {action.dueAt ? <Text style={nx.time}>{new Date(action.dueAt).toLocaleDateString()}</Text> : null}
+              <View style={nx.badge}><Text style={nx.badgeText}>{(READINESS_WORDS[action.category] ?? codeText(action.category ?? 'next')).toUpperCase()}</Text></View>
+              {action.dueAt ? <Text style={nx.time}>{formatDate(action.dueAt)}</Text> : null}
             </View>
             <Text style={nx.title}>{action.title}</Text>
             {action.detail ? (
               <View style={nx.metaRow}><Text style={nx.meta}>{action.detail}</Text></View>
             ) : null}
             <View style={nx.btns}>
-              {onViewPlan ? <Pressable style={nx.primary} onPress={onViewPlan}><Text style={nx.primaryText}>View Plan</Text></Pressable> : null}
-              <Pressable style={nx.ghost} onPress={() => router.push('/(tabs)/ai')}><Text style={nx.ghostText}>Ask Compass</Text></Pressable>
+              {onViewPlan ? <Pressable style={nx.primary} onPress={onViewPlan}><Text style={nx.primaryText}>{tr('trips.viewPlan3')}</Text></Pressable> : null}
+              <Pressable style={nx.ghost} onPress={() => router.push('/(tabs)/ai')}><Text style={nx.ghostText}>{tr('trips.askCompass')}</Text></Pressable>
             </View>
           </View>
         </View>
       ) : !nextUp ? (
         <View style={nx.empty}>
-          <Text style={nx.emptyText}>Nothing planned yet. Add a plan or ask Compass to build your first night.</Text>
-          <Pressable style={nx.emptyBtn} onPress={() => router.push('/(tabs)/ai')}><Text style={nx.emptyBtnText}>Ask Compass</Text></Pressable>
+          <Text style={nx.emptyText}>{tr('trips.nothingPlannedYetAddPlanAskCompass')}</Text>
+          <Pressable style={nx.emptyBtn} onPress={() => router.push('/(tabs)/ai')}><Text style={nx.emptyBtnText}>{tr('trips.askCompass')}</Text></Pressable>
         </View>
       ) : (
         <View style={nx.card}>
@@ -200,14 +200,14 @@ export function TodayNextUp({ nextUp, tripId, action, onViewPlan }: {
             <View style={nx.metaRow}><MapPin size={13} color={color.mute} /><Text style={nx.meta}>{nextUp.place}</Text></View>
             <View style={nx.hostRow}>
               <Avatar uri={nextUp.host.avatarUrl} name={nextUp.host.name} size={20} />
-              <Text style={nx.host}>Hosted by {nextUp.host.name.split(' ')[0]}</Text>
+              <Text style={nx.host}>{tr('trips.hostedBy', { name: nextUp.host.name })}</Text>
             </View>
             <View style={nx.attRow}>
               <AvatarRow people={nextUp.attendees} />
-              <Text style={nx.going}>{nextUp.attendeeCount} going</Text>
+              <Text style={nx.going}>{tr('trips.going', { count: nextUp.attendeeCount })}</Text>
             </View>
             <View style={nx.btns}>
-              {onViewPlan ? <Pressable style={nx.primary} onPress={onViewPlan}><Text style={nx.primaryText}>View Plan</Text></Pressable> : null}
+              {onViewPlan ? <Pressable style={nx.primary} onPress={onViewPlan}><Text style={nx.primaryText}>{tr('trips.viewPlan3')}</Text></Pressable> : null}
               <Pressable
                 style={nx.ghost}
                 onPress={async () => {
@@ -220,7 +220,7 @@ export function TodayNextUp({ nextUp, tripId, action, onViewPlan }: {
                   }
                 }}
               >
-                <Text style={nx.ghostText}>Message Group</Text>
+                <Text style={nx.ghostText}>{tr('trips.messageGroup')}</Text>
               </Pressable>
             </View>
           </View>
@@ -234,7 +234,7 @@ function AvatarRow({ people }: { people: any[] }) {
   return (
     <View style={{ flexDirection: 'row' }}>
       {people.slice(0, 4).map((u, i) => (
-        <Avatar key={u.id} uri={u.avatarUrl} name={u.name} size={22} style={[nx.attAvatarRing, { marginLeft: i === 0 ? 0 : -9, zIndex: 4 - i }]} />
+        <Avatar key={u.id} uri={u.avatarUrl} name={u.name} size={22} style={[nx.attAvatarRing, { marginStart: i === 0 ? 0 : -9, zIndex: 4 - i }]} />
       ))}
     </View>
   );
@@ -246,7 +246,7 @@ export function TripTimeline({ days }: { days: TimelineDay[] }) {
   const day = days[active] ?? days[0];
   return (
     <View style={section.wrap}>
-      <SectionHead title="Trip Timeline" />
+      <SectionHead title={tr('trips.tripTimeline')} />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={tl.dayRow}>
         {days.map((d, i) => (
           <Pressable key={d.iso} style={[tl.dayTab, i === active && tl.dayTabOn]} onPress={() => setActive(i)}>
@@ -257,7 +257,7 @@ export function TripTimeline({ days }: { days: TimelineDay[] }) {
       </ScrollView>
       <View style={tl.items}>
         {day.items.length === 0 ? (
-          <Text style={tl.empty}>No plans this day yet. Add one or ask Compass.</Text>
+          <Text style={tl.empty}>{tr('trips.noPlansDayYetAddOneAsk')}</Text>
         ) : day.items.map((it) => (
           <View key={it.id} style={tl.item}>
             <View style={tl.timeCol}>
@@ -267,13 +267,13 @@ export function TripTimeline({ days }: { days: TimelineDay[] }) {
             <View style={[tl.itemCard, it.kind === 'free' && tl.itemFree]}>
               <Text style={tl.itemTitle}>{it.title}</Text>
               {it.place ? <Text style={tl.itemPlace}>{it.place}</Text> : null}
-              {it.attendeeCount ? <Text style={tl.itemGoing}>{it.attendeeCount} going</Text> : null}
+              {it.attendeeCount ? <Text style={tl.itemGoing}>{tr('trips.going', { count: it.attendeeCount })}</Text> : null}
             </View>
           </View>
         ))}
       </View>
       <Pressable style={tl.viewFull} onPress={() => router.push('/(tabs)/trips')}>
-        <Text style={tl.viewFullText}>View full itinerary</Text>
+        <Text style={tl.viewFullText}>{tr('trips.viewFullItinerary')}</Text>
         <ChevronRight size={15} color={color.signal} />
       </Pressable>
     </View>
@@ -291,9 +291,9 @@ export function SavedIdeas({ ideas }: { ideas: SavedIdea[]; tripId: string }) {
   const hasAny = ideas.length > 0;
   return (
     <View style={section.wrap}>
-      <SectionHead title="Saved Ideas" onViewAll={hasAny ? () => router.push('/saved') : undefined} />
+      <SectionHead title={tr('trips.savedIdeas')} onViewAll={hasAny ? () => router.push('/saved') : undefined} />
       {!hasAny ? (
-        <View style={si.empty}><Text style={si.emptyText}>Save places from the Discovery Wall to build this trip.</Text></View>
+        <View style={si.empty}><Text style={si.emptyText}>{tr('trips.savePlacesFromDiscoveryWallBuildTrip')}</Text></View>
       ) : (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={si.strip}>
           {ideas.map((idea) => {
@@ -306,7 +306,7 @@ export function SavedIdeas({ ideas }: { ideas: SavedIdea[]; tripId: string }) {
                 <View style={si.body}>
                   <Text style={si.name} numberOfLines={1}>{idea.name}</Text>
                   <Text style={si.hood} numberOfLines={1}>{idea.neighborhood}</Text>
-                  <View style={[si.cat, { backgroundColor: tone.bg }]}><Text style={[si.catText, { color: tone.fg }]}>{idea.category}</Text></View>
+                  <View style={[si.cat, { backgroundColor: tone.bg }]}><Text style={[si.catText, { color: tone.fg }]}>{codeText(idea.category)}</Text></View>
                 </View>
               </View>
             );
@@ -331,16 +331,16 @@ export function TripSavedPlacesSection({ tripId }: { tripId: string }) {
 
   const handleClearAll = () => {
     Alert.alert(
-      'Clear all saved places?',
-      'This removes every place you saved for this trip. Your other saved places and those of your crewmates stay. This cannot be undone.',
+      tr('trips.clearAllSavedPlaces'),
+      tr('trips.thisRemovesEveryPlaceSavedTripOther'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Clear all',
+          text: tr('common.clearAll'),
           style: 'destructive',
           onPress: forThisAccount(() => {
             clearAll().catch(() => {
-              showAlert('Something went wrong', "Couldn't clear your saved places. Please try again.");
+              showAlert(tr('common.somethingWentWrong'), tr('trips.couldntClearSavedPlacesPleaseTryAgain'));
             });
           }),
         },
@@ -351,7 +351,7 @@ export function TripSavedPlacesSection({ tripId }: { tripId: string }) {
   return (
     <View style={section.wrap}>
       <SectionHead
-        title={syncLabel ? `Saved Places · ${syncLabel}` : 'Saved Places'}
+        title={syncLabel ? tr('trips.savedPlaces', { syncLabel }) : tr('trips.savedPlaces2')}
         onViewAll={places.length > 0 ? () => router.push('/saved') : undefined}
         onClearAll={places.length > 0 ? handleClearAll : undefined}
       />
@@ -369,7 +369,7 @@ export function TripSavedPlacesSection({ tripId }: { tripId: string }) {
       ) : places.length === 0 ? (
         <View style={tsp.empty}>
           <Text style={tsp.emptyText}>
-            No places saved yet — explore Discovery to add some.
+            {tr('trips.noPlacesSavedYetExploreDiscoveryAdd')}
           </Text>
         </View>
       ) : (
@@ -386,13 +386,13 @@ export function TripSavedPlacesSection({ tripId }: { tripId: string }) {
               <View style={tsp.cardBody}>
                 <Text style={tsp.name} numberOfLines={1}>{place.name}</Text>
                 {place.category ? (
-                  <Text style={tsp.category} numberOfLines={1}>{place.category}</Text>
+                  <Text style={tsp.category} numberOfLines={1}>{codeText(place.category)}</Text>
                 ) : null}
                 {place.address ? (
                   <Text style={tsp.address} numberOfLines={1}>{place.address}</Text>
                 ) : null}
                 {isCrewSave(place) ? (
-                  <Text style={tsp.address} numberOfLines={1}>Saved by a crewmate</Text>
+                  <Text style={tsp.address} numberOfLines={1}>{tr('trips.savedByACrewmate')}</Text>
                 ) : null}
               </View>
               <Pressable
@@ -404,7 +404,7 @@ export function TripSavedPlacesSection({ tripId }: { tripId: string }) {
                     `/reminders/new?targetType=saved_place&targetId=${encodeURIComponent(place.id)}${place.type === 'hidden_gem' ? '&savedPlaceKind=hidden_gem' : place.type ? '&savedPlaceKind=place' : ''}&targetLabel=${encodeURIComponent(place.name)}` as any,
                   );
                 }}
-                accessibilityLabel={`Remind me about ${place.name}`}
+                accessibilityLabel={tr('trips.remindMeAbout', { name: place.name })}
               >
                 <Bell size={13} color={color.mute} />
               </Pressable>
@@ -452,8 +452,8 @@ const tsp = StyleSheet.create({
     borderWidth: 1,
     borderColor: color.haze,
     paddingVertical: space.sm,
-    paddingLeft: space.sm,
-    paddingRight: space.xs,
+    paddingStart: space.sm,
+    paddingEnd: space.xs,
     maxWidth: 200,
     minWidth: 120,
   },
@@ -479,7 +479,7 @@ const tsp = StyleSheet.create({
     ...t.small,
     fontSize: 11,
     color: color.mute,
-    textTransform: 'capitalize',
+    textTransform: appLocale() === 'en' ? 'capitalize' : 'none',
   },
   address: {
     ...t.small,
@@ -513,12 +513,12 @@ export function SectionHead({
       <View style={{ flex: 1 }} />
       {onClearAll && (
         <Pressable style={section.clearAll} onPress={onClearAll} hitSlop={6}>
-          <Text style={section.clearAllText}>Clear all</Text>
+          <Text style={section.clearAllText}>{tr('common.clearAll')}</Text>
         </Pressable>
       )}
       {onViewAll && (
         <Pressable style={section.viewAll} onPress={onViewAll} hitSlop={6}>
-          <Text style={section.viewAllText}>View all</Text>
+          <Text style={section.viewAllText}>{tr('common.viewAll')}</Text>
           <ChevronRight size={15} color={color.signal} />
         </Pressable>
       )}
@@ -526,9 +526,9 @@ export function SectionHead({
   );
 }
 
-function fmt(iso: string) {
-  return (fromISODate(iso) ?? new Date(iso)).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-}
+const day = (iso: string) => fromISODate(iso) ?? new Date(iso); const shortDay = (iso: string) => formatISODay(iso, { month: 'short', day: 'numeric' });
+/** "Dec 22 – Dec 26, 2026" */
+const tripDays = (from: string, to: string) => (appLocale() === 'en' ? `${shortDay(from)} – ${shortDay(to)}, ${to.slice(0, 4)}` : formatDateRange(day(from), day(to), { month: 'short', day: 'numeric', year: 'numeric' }));
 function cap(s: string) { return s.charAt(0).toUpperCase() + s.slice(1); }
 
 /* ─────────────────────────────────────────────────────────────────────────────
@@ -536,11 +536,11 @@ function cap(s: string) { return s.charAt(0).toUpperCase() + s.slice(1); }
    ───────────────────────────────────────────────────────────────────────────── */
 
 const PLAN_TABS: { key: TripPlanStatus; label: string }[] = [
-  { key: 'joined', label: 'Joined' },
-  { key: 'hosting', label: 'Hosting' },
-  { key: 'requested', label: 'Requested' },
-  { key: 'past', label: 'Past' },
-  { key: 'saved', label: 'Saved' },
+  { key: 'joined', label: tr('trips.joined') },
+  { key: 'hosting', label: tr('trips.hosting') },
+  { key: 'requested', label: tr('trips.requested') },
+  { key: 'past', label: tr('trips.past') },
+  { key: 'saved', label: tr('trips.savedPlans') },
 ];
 
 /* ── Plans ── */
@@ -550,7 +550,7 @@ export function TripPlans({ plans, tripId }: { plans: TripPlan[]; tripId?: strin
   const visible = plans.filter((p) => p.status === tab);
   return (
     <View>
-      <TravelSectionHeader title="Plans" onAction={() => router.push('/(tabs)/trips')} actionLabel="View all" />
+      <TravelSectionHeader title={tr('trips.plans')} onAction={() => router.push('/(tabs)/trips')} actionLabel={tr('common.viewAll')} />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={pl.tabs}>
         {PLAN_TABS.map((tb) => (
           <Pressable key={tb.key} style={[pl.tab, tab === tb.key && pl.tabOn]} onPress={() => setTab(tb.key)}>
@@ -561,9 +561,9 @@ export function TripPlans({ plans, tripId }: { plans: TripPlan[]; tripId?: strin
       {visible.length === 0 ? (
         <>
           <TravelEmptyState
-            title="No trip plans yet"
-            sub="Add your first plan to start building your itinerary."
-            action={tripId ? 'Add a Plan' : undefined}
+            title={tr('trips.noTripPlansYet')}
+            sub={tr('trips.addFirstPlanStartBuildingItinerary')}
+            action={tripId ? tr('trips.addAPlan') : undefined}
             onAction={tripId ? () => setAddPlanOpen(true) : undefined}
           />
           {tripId ? (
@@ -584,10 +584,10 @@ export function TripPlans({ plans, tripId }: { plans: TripPlan[]; tripId?: strin
                 <Text style={pl.title} numberOfLines={1}>{plan.title}</Text>
                 <View style={pl.line}><Clock size={12} color={color.mute} /><Text style={pl.lineText}>{plan.time}</Text></View>
                 <View style={pl.line}><MapPin size={12} color={color.mute} /><Text style={pl.lineText} numberOfLines={1}>{plan.neighborhood}</Text></View>
-                <Text style={pl.going}>{plan.attendeeCount} going</Text>
+                <Text style={pl.going}>{tr('trips.going', { count: plan.attendeeCount })}</Text>
               </View>
               <View style={pl.actions}>
-                <Pressable style={pl.viewBtn} onPress={() => router.push('/(tabs)/trips')}><Text style={pl.viewText}>View Plan</Text></Pressable>
+                <Pressable style={pl.viewBtn} onPress={() => router.push('/(tabs)/trips')}><Text style={pl.viewText}>{tr('trips.viewPlan3')}</Text></Pressable>
                 {plan.hasGroup ? (
                   <Pressable
                     style={pl.msgBtn}
@@ -659,9 +659,9 @@ export function TripCircle({ cityCount, inCity, suggested, currentUserId, tripId
     router.push(tripId ? ({ pathname: '/circle', params: { tripId } } as any) : ('/circle' as any));
   return (
     <View>
-      <TravelSectionHeader title="Trip Circle" onAction={goToCircle} actionLabel="View all" />
+      <TravelSectionHeader title={tr('trips.tripCircle')} onAction={goToCircle} actionLabel={tr('common.viewAll')} />
       <View style={cr.card}>
-        <Text style={cr.count}>{cityCount} {cityCount === 1 ? 'buddy' : 'buddies'} near {city ?? 'your destination'}</Text>
+        <Text style={cr.count}>{tr('trips.buddiesNear', { count: cityCount, city: city ?? tr('trips.yourDestination') })}</Text>
         <View style={cr.avatars}>
           {inCity.map((u) => (
             <MemberAvatar key={u.id} u={u} currentUserId={currentUserId} />
@@ -671,10 +671,10 @@ export function TripCircle({ cityCount, inCity, suggested, currentUserId, tripId
           </Pressable>
         </View>
         <Pressable style={cr.inviteRow} onPress={goToCircle}>
-          <Plus size={14} color={color.signal} /><Text style={cr.inviteText}>Invite more buddies</Text>
+          <Plus size={14} color={color.signal} /><Text style={cr.inviteText}>{tr('trips.inviteMoreBuddies')}</Text>
         </Pressable>
         <View style={cr.divider} />
-        <Text style={cr.suggestLabel}>People you may want to connect with</Text>
+        <Text style={cr.suggestLabel}>{tr('trips.peopleMayWantConnect')}</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={cr.suggestRow}>
           {suggested.map((u) => (
             <Pressable key={u.id} onPress={() => router.push(`/profile/${u.handle}`)}>
@@ -757,7 +757,7 @@ function BriefItemCard({ item, tripId }: { item: CompassRecommendation; tripId?:
     setAdding(true);
     try {
       await createPlanItem(tripId, {
-        title:      resolveCompassTitle(item),
+        title:      withoutMarks(resolveCompassTitle(item)),
         category:   item.type === 'event' ? 'activity' : 'activity',
         sourceType: item.type === 'event' ? 'meetup' : item.type === 'place' || item.type === 'hidden_gem' ? 'place' : undefined,
         sourceId:   item.id || undefined,
@@ -766,7 +766,7 @@ function BriefItemCard({ item, tripId }: { item: CompassRecommendation; tripId?:
       });
       setAdded(true);
     } catch {
-      showAlert('Could not add', 'Try again in a moment.');
+      showAlert(tr('trips.couldNotAdd'), tr('trips.tryAgainMoment'));
     } finally {
       setAdding(false);
     }
@@ -777,7 +777,7 @@ function BriefItemCard({ item, tripId }: { item: CompassRecommendation; tripId?:
       <View style={cb.itemHead}>
         <Text style={cb.itemIcon}>{icon}</Text>
         <View style={cb.itemTypeChip}>
-          <Text style={cb.itemTypeText}>{item.type.replace('_', ' ')}</Text>
+          <Text style={cb.itemTypeText}>{codeText(item.type)}</Text>
         </View>
       </View>
       <Text style={cb.itemTitle} numberOfLines={2}>{resolveCompassTitle(item)}</Text>
@@ -795,12 +795,12 @@ function BriefItemCard({ item, tripId }: { item: CompassRecommendation; tripId?:
             router.push(briefItemRoute(item, tripId) as any);
           }}
         >
-          <Text style={cb.itemBtnText}>View</Text>
+          <Text style={cb.itemBtnText}>{tr('trips.view')}</Text>
         </Pressable>
         {tripId && CAN_ADD_TO_PLAN.has(item.type) && (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={added ? 'Added' : 'Add to plan'}
+            accessibilityLabel={added ? tr('trips.added') : tr('trips.addToPlan')}
             accessibilityState={{ busy: Boolean(adding) }}
             style={[cb.itemBtn, cb.itemBtnPlan, added && cb.itemBtnAdded]}
             onPress={handleAddToPlan}
@@ -810,7 +810,7 @@ function BriefItemCard({ item, tripId }: { item: CompassRecommendation; tripId?:
               <ActivityIndicator size="small" color={color.signal} />
             ) : (
               <Text style={[cb.itemBtnText, { color: added ? color.success : color.signal }]}>
-                {added ? '✓ Added' : '+ Plan'}
+                {added ? tr('trips.added2') : tr('trips.plan')}
               </Text>
             )}
           </Pressable>
@@ -851,20 +851,20 @@ export function CompassTripBrief({ tripId, city, startDate, endDate }: CompassTr
   return (
     <View>
       <TravelSectionHeader
-        title="Compass Brief"
+        title={tr('trips.compassBrief')}
         onAction={() => setExpanded((v) => !v)}
-        actionLabel={expanded ? 'Collapse' : 'Expand'}
+        actionLabel={expanded ? tr('trips.collapse') : tr('trips.expand')}
       />
       {loading && (
         <View style={cb.loadingRow}>
           <ActivityIndicator size="small" color={color.signal} />
-          <Text style={cb.loadingText}>Loading recommendations…</Text>
+          <Text style={cb.loadingText}>{tr('trips.loadingRecommendations')}</Text>
         </View>
       )}
       {!loading && suppressed && (
         <Text style={cb.attentionNote} testID="compass-brief-attention">
-          Commercial and entertainment suggestions are held back while this trip needs your attention
-          {attention?.withheld ? ` (${attention.withheld} held back)` : ''}. Safety and logistics stay.
+          {attention?.withheld ? tr('trips.commercialEntertainmentSuggestionsHeld', { count: attention.withheld }) : tr('trips.commercialEntertainmentSuggestionsHeld2')
+}
         </Text>
       )}
       {!loading && expanded && items.length > 0 && (
@@ -881,15 +881,15 @@ export function TripStamps({ stamps }: { stamps: PassportStamp[] }) {
   const earned = stamps.filter((s) => !s.locked);
   return (
     <View>
-      <TravelSectionHeader title="Trip Stamps" onAction={() => router.push('/stamps')} actionLabel="View all" />
+      <TravelSectionHeader title={tr('trips.tripStamps')} onAction={() => router.push('/stamps')} actionLabel={tr('common.viewAll')} />
       {stamps.length === 0 ? (
-        <TravelEmptyState title="No stamps yet — start exploring!" sub="Earn stamps by joining plans, checking in, and sharing discoveries." />
+        <TravelEmptyState title={tr('trips.noStampsYetStartExploring')} sub={tr('trips.earnStampsJoiningPlansCheckingSharing')} />
       ) : (
         <View>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={ts.strip}>
             {stamps.map((s, i) => <PassportStampCard key={s.id} stamp={s} rotate={((i % 3) - 1) * 2} onPress={() => router.push('/stamps')} />)}
           </ScrollView>
-          <Text style={ts.note}>{earned.length} earned · {stamps.length - earned.length} to unlock</Text>
+          <Text style={ts.note}>{tr('trips.earnedToUnlock', { count: earned.length, count2: stamps.length - earned.length })}</Text>
         </View>
       )}
     </View>
@@ -925,22 +925,22 @@ export function TripMapPreview({ tripId }: { tripId?: string } = {}) {
   const openMap = () => router.push(mapHref as any);
   return (
     <View>
-      <TravelSectionHeader title="Trip Map" onAction={openMap} actionLabel="View map" />
+      <TravelSectionHeader title={tr('trips.tripMap')} onAction={openMap} actionLabel={tr('trips.viewMap')} />
       <Pressable
         style={({ pressed }) => [mp.card, pressed && { opacity: layout.pressedOpacity }]}
         onPress={openMap}
         accessibilityRole="button"
-        accessibilityLabel="Open this trip on the map"
+        accessibilityLabel={tr('trips.openTripMap')}
       >
         <View style={mp.prompt}>
           <View style={mp.iconWrap}><MapIcon size={22} color={color.deep} /></View>
           <View style={{ flex: 1 }}>
-            <Text style={mp.title}>See this trip on the map</Text>
-            <Text style={mp.sub}>Your stops, saved places, and hidden gems nearby.</Text>
+            <Text style={mp.title}>{tr('trips.seeTripMap')}</Text>
+            <Text style={mp.sub}>{tr('trips.yourStopsSavedPlacesHiddenGemsNearby')}</Text>
           </View>
           <ChevronRight size={icon.s16} color={color.mute} />
         </View>
-        <View style={mp.noteRow}><Info size={11} color={color.mute} /><Text style={mp.note}>Approximate areas only — exact locations stay private.</Text></View>
+        <View style={mp.noteRow}><Info size={11} color={color.mute} /><Text style={mp.note}>{tr('trips.approximateAreasOnlyExactLocationsStay')}</Text></View>
       </Pressable>
     </View>
   );
@@ -953,13 +953,13 @@ export { CrewMapSection as TripCrewSection } from '../features/trips/crew/CrewMa
 export function TripSafety({ tripId }: { tripId?: string }) {
   return (
     <View>
-      <TravelSectionHeader title="Safety & Check-In" />
+      <TravelSectionHeader title={tr('trips.safetyCheckIn')} />
       <View style={sf.card}>
         <View style={sf.head}>
           <View style={sf.icon}><ShieldCheck size={18} color={color.deep} /></View>
           <View style={{ flex: 1 }}>
-            <Text style={sf.title}>Trip safety tools</Text>
-            <Text style={sf.sub}>Share your location and emergency contacts with your Circle while travelling.</Text>
+            <Text style={sf.title}>{tr('trips.tripSafetyTools')}</Text>
+            <Text style={sf.sub}>{tr('trips.shareLocationEmergencyContactsCircle')}</Text>
           </View>
         </View>
         <View style={sf.btns}>
@@ -967,16 +967,16 @@ export function TripSafety({ tripId }: { tripId?: string }) {
             style={sf.btn}
             onPress={() => router.push('/safety-history' as any)}
           >
-            <Text style={sf.btnText}>Safe Return</Text>
+            <Text style={sf.btnText}>{tr('trips.safeReturn')}</Text>
           </Pressable>
           <Pressable
             style={sf.btn}
             onPress={() => router.push('/profile/edit/emergency-contacts' as any)}
           >
-            <Text style={sf.btnText}>Emergency Contacts</Text>
+            <Text style={sf.btnText}>{tr('trips.emergencyContacts')}</Text>
           </Pressable>
         </View>
-        <View style={sf.noteRow}><Info size={11} color={color.mute} /><Text style={sf.note}>Privacy-first — you control what your Circle sees.</Text></View>
+        <View style={sf.noteRow}><Info size={11} color={color.mute} /><Text style={sf.note}>{tr('trips.privacyFirstControlWhatCircleSees')}</Text></View>
       </View>
     </View>
   );
@@ -1005,16 +1005,16 @@ export function TripPostsSection({ tripId }: { tripId: string }) {
   const addPost = () => router.push(`/create?tripId=${encodeURIComponent(tripId)}` as any);
   return (
     <View testID="trip-posts-section">
-      <TravelSectionHeader title="Trip Posts" />
+      <TravelSectionHeader title={tr('trips.tripPosts')} />
       {loading && posts.length === 0 ? (
         <TravelLoadingState />
       ) : error ? (
-        <TravelErrorState title="Couldn't load this trip's posts" onRetry={() => { void reload(); }} />
+        <TravelErrorState title={tr('trips.couldntLoadTripsPosts')} onRetry={() => { void reload(); }} />
       ) : posts.length === 0 ? (
         <TravelEmptyState
-          title="No trip posts yet"
-          sub={isMember ? 'Share a post to this trip — it shows here, on the trip page.' : 'Posts the crew shares to this trip show here.'}
-          action={isMember ? 'Add Post' : undefined}
+          title={tr('trips.noTripPostsYet')}
+          sub={isMember ? tr('trips.sharePostTripShowsHereTripPage') : tr('trips.postsCrewSharesTripShowHere')}
+          action={isMember ? tr('trips.addPost') : undefined}
           onAction={isMember ? addPost : undefined}
         />
       ) : (
@@ -1025,7 +1025,7 @@ export function TripPostsSection({ tripId }: { tripId: string }) {
               <Pressable key={post.id} style={tp.tile} onPress={() => router.push(`/post/${post.id}` as any)}>
                 {still.uri ? (
                   <View>
-                    <DisplayMediaImage uri={still.uri} width={140} height={100} style={tp.media} alt={post.content || 'Trip post'} />
+                    <DisplayMediaImage uri={still.uri} width={140} height={100} style={tp.media} alt={post.content || tr('trips.tripPost')} />
                     {still.isVideo ? <View style={tp.play}><Play size={12} color={color.onInk} fill={color.onInk} /></View> : null}
                   </View>
                 ) : (
@@ -1037,7 +1037,7 @@ export function TripPostsSection({ tripId }: { tripId: string }) {
           })}
           {isMember ? (
             <Pressable style={tp.addTile} onPress={addPost}>
-              <ImagePlus size={20} color={color.signal} /><Text style={tp.addText}>Add Post</Text>
+              <ImagePlus size={20} color={color.signal} /><Text style={tp.addText}>{tr('trips.addPost')}</Text>
             </Pressable>
           ) : null}
         </ScrollView>
@@ -1082,7 +1082,7 @@ const section = StyleSheet.create({
   title: { ...t.title, color: color.ink, fontSize: 20 },
   viewAll: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   viewAllText: { ...t.small, color: color.signal, fontWeight: '700' },
-  clearAll: { marginRight: space.md },
+  clearAll: { marginEnd: space.md },
   clearAllText: { ...t.small, color: '#DC2626', fontWeight: '600' },
 });
 
@@ -1165,7 +1165,7 @@ const pl = StyleSheet.create({
   line: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   lineText: { ...t.small, color: color.mute, fontSize: 11 },
   going: { ...t.small, color: color.mute, fontSize: 11, marginTop: 2 },
-  actions: { justifyContent: 'center', alignItems: 'center', gap: space.sm, paddingRight: space.md },
+  actions: { justifyContent: 'center', alignItems: 'center', gap: space.sm, paddingEnd: space.md },
   viewBtn: { borderWidth: 1.5, borderColor: color.signal, borderRadius: radius.sm, paddingHorizontal: space.md, paddingVertical: 6 },
   viewText: { ...t.small, fontWeight: '800', color: color.signal, fontSize: 12 },
   msgBtn: { width: avatar.s30, height: avatar.s30, borderRadius: avatar.s30 / 2, borderWidth: 1, borderColor: color.haze, alignItems: 'center', justifyContent: 'center' },
@@ -1176,7 +1176,7 @@ const cr = StyleSheet.create({
   count: { ...t.bodyStrong, color: color.ink },
   avatars: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   avatarWrap: {},
-  onlineDot: { position: 'absolute', right: 0, bottom: 0, width: dot.s12, height: dot.s12, borderRadius: dot.s12 / 2, backgroundColor: color.success, borderWidth: 2, borderColor: color.paperRaised },
+  onlineDot: { position: 'absolute', end: 0, bottom: 0, width: dot.s12, height: dot.s12, borderRadius: dot.s12 / 2, backgroundColor: color.success, borderWidth: 2, borderColor: color.paperRaised },
   inviteBtn: { width: avatar.s48, height: avatar.s48, borderRadius: avatar.s48 / 2, borderWidth: 1.5, borderStyle: 'dashed', borderColor: color.signal, alignItems: 'center', justifyContent: 'center' },
   inviteRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   inviteText: { ...t.small, fontWeight: '700', color: color.signal },
@@ -1258,7 +1258,7 @@ const tp = StyleSheet.create({
   strip: { gap: space.md, paddingHorizontal: space.lg },
   tile: { width: 140, gap: 6 },
   media: { width: 140, height: 100, borderRadius: radius.sm, overflow: 'hidden' },
-  play: { position: 'absolute', right: 6, bottom: 6, width: icon.s22, height: icon.s22, borderRadius: icon.s22 / 2, backgroundColor: 'rgba(17,17,15,0.55)', alignItems: 'center', justifyContent: 'center' },
+  play: { position: 'absolute', end: 6, bottom: 6, width: icon.s22, height: icon.s22, borderRadius: icon.s22 / 2, backgroundColor: 'rgba(17,17,15,0.55)', alignItems: 'center', justifyContent: 'center' },
   textOnly: { backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, padding: space.sm },
   textOnlyText: { ...t.small, color: color.ink, fontSize: 12 },
   caption: { ...t.small, color: color.ink, fontSize: 12 },

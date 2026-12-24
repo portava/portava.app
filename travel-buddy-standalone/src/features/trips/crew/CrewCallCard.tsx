@@ -11,7 +11,7 @@ import { useVoiceRoomPresence } from '../../../hooks/useVoiceRoomPresence.ts';
 import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
 import { Phone } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
-import { useCallActions, useCallState } from '../../../context/CallContext.tsx';
+import { useCallActions, useCallState } from '../../../context/CallContext.tsx'; import { tr } from '../../../i18n/index.ts';
 
 
 export function CrewCallCard({ tripId }: { tripId: string }) {
@@ -32,10 +32,10 @@ function CrewPresence({ tripId }: { tripId: string }) {
 
   const isLive = !!live.session;
   const label = inThisCall
-    ? "You're in this Crew Call"
+    ? tr('tripLive.youreCrewCall')
     : isLive
-      ? `Join Crew Call · ${live.count} ${live.count === 1 ? 'person' : 'people'}`
-      : 'Start Crew Call';
+      ? tr('tripLive.joinCrewCallPeople', { count: live.count })
+      : tr('tripLive.startCrewCall');
 
   const disabled = busy || (!!callState.session && !inThisCall);
   const onPress = () => {
@@ -61,9 +61,9 @@ function CrewPresence({ tripId }: { tripId: string }) {
         )}
         <Text style={s.btnText}>{label}</Text>
       </Pressable>
-      {failed && <Text accessibilityRole="alert" style={s.hint}>Could not join. Try again.</Text>}
+      {failed && <Text accessibilityRole="alert" style={s.hint}>{tr('tripLive.couldNotJoinTryAgain')}</Text>}
       {isLive && !inThisCall ? (
-        <Text style={s.hint}>A voice room is live for your crew.</Text>
+        <Text style={s.hint}>{tr('tripLive.aVoiceRoomLiveCrew')}</Text>
       ) : null}
     </View>
   );

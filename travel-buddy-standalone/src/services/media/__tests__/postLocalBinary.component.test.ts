@@ -69,7 +69,7 @@ describe('native story file transfer', () => {
       mockTask.mockReturnValueOnce({ uploadAsync: async () => ({ status, body: JSON.stringify({ url, path }) }) });
       expect(await uploadStoryMedia('file:///image.jpg','image/jpeg')).toBe(expected);
       expect(mockTask).toHaveBeenCalledWith('https://api.test/api/media/upload', 'file:///image.jpg', expect.objectContaining({
-        headers: expect.objectContaining({ 'Content-Type': 'image/jpeg' }),
+        headers: expect.objectContaining({ 'Content-Type': 'image/jpeg', 'Accept-Language': 'en' }),
       }));
       expect(globalThis.fetch).not.toHaveBeenCalled();
     });

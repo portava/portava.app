@@ -4,10 +4,10 @@ import { useSession } from '../../context/SessionContext.tsx';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext.tsx';
 import { useLanguagePreference } from '../../context/LanguagePreferenceContext.tsx';
 import { useDubbingPlayback, type DubbingVideoController } from '../../hooks/useDubbingPlayback.ts';
-import { DUBBING_LABEL, getDubbingOptions, subscribeDubbingAuth, type DubbingOptions } from '../../services/media/dubbing.ts';
+import { getDubbingOptions, subscribeDubbingAuth, type DubbingOptions } from '../../services/media/dubbing.ts';
 import { resolveCaptionSource } from '../../services/media/captions.ts';
 import { MediaDubbingControls } from './MediaDubbingControls.tsx';
-import { MediaDubbingManagementEntry } from './MediaDubbingManagementEntry.tsx';
+import { MediaDubbingManagementEntry } from './MediaDubbingManagementEntry.tsx'; import { tr } from '../../i18n/index.ts';
 
 export function useMediaDubbingSession(input: {
   source: string; active: boolean; controller: DubbingVideoController | null;
@@ -82,27 +82,27 @@ export function MediaDubbingSession({ session }: { session: ReturnType<typeof us
   const panelIdentity = JSON.stringify([session.source, options?.sourceKey, userId]);
   const hasOptions = !!options && (options.canEdit || options.languages.some(language => language.ready));
   const showPreferences = !!userId && session.active && (enabled || session.automaticDubbingPreference?.enabled === true);
-  const playingLabel = playback.status === 'ready' ? `${DUBBING_LABEL}: ${options?.languages.find(language => language.code === playback.language)?.label ?? playback.language}` : null;
+  const playingLabel = playback.status === 'ready' ? tr('media.aiGeneratedTranslatedAudioIn', { language: options?.languages.find(language => language.code === playback.language)?.label ?? playback.language ?? '' }) : null;
   useEffect(() => { setOpenedFor(null); }, [panelIdentity]);
   const recovery = !hasOptions ? <>
     <MediaDubbingManagementEntry source={session.source} active={session.active} onWithdrawn={session.invalidate} />
     {playback.muteOriginal ? <View style={styles.recovery}>
-    <Text style={styles.text} accessibilityLiveRegion="polite">Audio cleanup or restoration is incomplete. Stop playback; if retry cannot recover, restart the app before retrying AI audio.</Text>
-    <Pressable style={styles.retry} accessibilityRole="button" accessibilityLabel="Retry original audio" onPress={() => { void playback.selectOriginal(); }}><Text style={styles.text}>Retry original audio</Text></Pressable>
+    <Text style={styles.text} accessibilityLiveRegion="polite">{tr('media.audioCleanupRestorationIncompleteStop')}</Text>
+    <Pressable style={styles.retry} accessibilityRole="button" accessibilityLabel={tr('media.retryOriginalAudio')} onPress={() => { void playback.selectOriginal(); }}><Text style={styles.text}>{tr('media.retryOriginalAudio')}</Text></Pressable>
     </View> : null}
   </> : null;
   if (!hasOptions && !showPreferences) return recovery;
   return <>
     {recovery}
-    <Pressable style={styles.open} accessibilityRole="button" accessibilityLabel="Audio language options" accessibilityValue={playingLabel ? { text: playingLabel } : undefined} onPress={() => setOpenedFor(panelIdentity)}><Text style={styles.text} accessibilityLiveRegion="polite">{playingLabel ?? 'Audio language'}</Text></Pressable>
+    <Pressable style={styles.open} accessibilityRole="button" accessibilityLabel={tr('media.audioLanguageOptions')} accessibilityValue={playingLabel ? { text: playingLabel } : undefined} onPress={() => setOpenedFor(panelIdentity)}><Text style={styles.text} accessibilityLiveRegion="polite">{playingLabel ?? tr('media.audioLanguage')}</Text></Pressable>
     <Modal visible={openedFor !== null && openedFor === panelIdentity} transparent animationType="slide" onRequestClose={() => setOpenedFor(null)}>
       <View style={styles.shade}><ScrollView style={styles.sheet}>
-        <Pressable style={styles.close} accessibilityRole="button" accessibilityLabel="Close audio language options" onPress={() => setOpenedFor(null)}><Text style={styles.text}>Close</Text></Pressable>
+        <Pressable style={styles.close} accessibilityRole="button" accessibilityLabel={tr('media.closeAudioLanguageOptions')} onPress={() => setOpenedFor(null)}><Text style={styles.text}>{tr('common.close')}</Text></Pressable>
         <MediaDubbingControls assetId={options?.assetId ?? ''} sourceKey={options?.sourceKey ?? session.source} ownerId={options?.canEdit ? userId ?? '' : ''}
           automaticPreference={session.automaticDubbingPreference} automaticPreferenceLoading={session.automaticDubbingLoading}
           onAutomaticPreferenceChange={async preference => {
             const result = await session.updateAutomaticDubbing(preference);
-            if (!result.ok) throw new Error(result.message ?? 'Automatic audio preference was not saved.');
+            if (!result.ok) throw new Error(result.message ?? tr('media.automaticAudioPreferenceNotSaved'));
           }}
           enabled={enabled && options?.enabled === true} languages={options?.languages ?? []} disclosure={options?.disclosure} playback={playback} />
       </ScrollView></View>
@@ -111,7 +111,7 @@ export function MediaDubbingSession({ session }: { session: ReturnType<typeof us
 }
 
 const styles = StyleSheet.create({
-  open: { position: 'absolute', left: 12, bottom: 12, backgroundColor: '#111', minHeight: 44, padding: 12, borderRadius: 6 },
+  open: { position: 'absolute', start: 12, bottom: 12, backgroundColor: '#111', minHeight: 44, padding: 12, borderRadius: 6 },
   recovery: { position: 'absolute', left: 12, right: 12, bottom: 12, backgroundColor: '#111', padding: 12, borderRadius: 6 },
   retry: { minHeight: 44, justifyContent: 'center' },
   text: { color: '#fff', fontSize: 14 },

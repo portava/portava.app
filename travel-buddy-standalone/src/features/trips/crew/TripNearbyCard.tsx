@@ -7,7 +7,7 @@ import{newPostDestinationOperation}from'../../../services/postDestinations.ts';
 import{nearbyAvailable,type NearbyPeer}from'../../../services/tripNearby.ts';
 import{tripNearbyNative}from'../../../services/tripNearbyNative.ts';
 import{createTripNearbyRun,type NearbyRunState}from'../../../services/tripNearbyRun.ts';
-import{usePrivateSurfaceKey}from'../../../hooks/usePrivateSurfaceKey.ts';
+import{usePrivateSurfaceKey}from'../../../hooks/usePrivateSurfaceKey.ts'; import { tr } from '../../../i18n/index.ts'; import { dotted } from '../../../lib/inLine.ts';
 export function TripNearbyCard({tripId,hidden=false}:{tripId:string;hidden?:boolean}){const key=usePrivateSurfaceKey();return <TripNearbyInner key={key+':'+tripId+':'+hidden} tripId={tripId} hidden={hidden}/>;}
 function TripNearbyInner({tripId,hidden}:{tripId:string;hidden:boolean}){
  const owner=useRef(captureMessagingOwnerRequest()).current;const mounted=useRef(true);const focused=useRef(false);
@@ -20,7 +20,7 @@ function TripNearbyInner({tripId,hidden}:{tripId:string;hidden:boolean}){
   if(!owner||!tripNearbyNative||hidden){setAvailable(false);return;}
   void Promise.all([nearbyAvailable(tripId,{owner,signal:abort.signal}),tripNearbyNative.capabilities()]).then(([enabled,c])=>{
    if(!abort.signal.aborted&&owner.isCurrent())setAvailable(enabled&&c.supported);
-  }).catch(()=>{if(!abort.signal.aborted)setMessage('Nearby checkpoints could not be checked.');});
+  }).catch(()=>{if(!abort.signal.aborted)setMessage(tr('tripLive.nearbyCheckpointsCouldNotChecked'));});
   return()=>abort.abort();
  },[tripId,owner,hidden,retry]);
  useFocusEffect(useCallback(()=>{focused.current=true;return()=>{focused.current=false;void run.current?.stop();};},[]));
@@ -32,20 +32,20 @@ function TripNearbyInner({tripId,hidden}:{tripId:string;hidden:boolean}){
   const next=createTripNearbyRun({tripId,sessionId:newPostDestinationOperation(),owner,durationMinutes:5,
    onState:(s,m)=>{if(mounted.current&&owner.isCurrent()&&run.current===next){setState(s);setMessage(m??null);}},
    onPeers:p=>{if(mounted.current&&owner.isCurrent()&&run.current===next)setPeers(p);}});run.current=next;
-  try{await next.start();}catch{if(mounted.current&&run.current===next)setMessage('Nearby Bluetooth is unavailable on this device.');}
+  try{await next.start();}catch{if(mounted.current&&run.current===next)setMessage(tr('tripLive.nearbyBluetoothUnavailableDevice'));}
  }
  const running=state==='active'||state==='starting';
  return <View style={s.card} testID="trip-nearby-card">
-  <Text style={s.title}>Nearby trip members</Text>
-  <Text style={s.body}>For five minutes, exchange rotating Bluetooth checkpoints with trip members who also opt in. Nearby members can see your handle. This uses the phone’s Bluetooth and nearby/location permission; it does not collect coordinates. Results expire within a minute. It stops when you leave this screen or the app.</Text>
-  {available===null&&!message?<ActivityIndicator accessibilityLabel="Checking nearby availability"/>:null}
-  {available===false?<Text style={s.body}>{hidden?'Nearby sharing is off while Ghost Mode is on.':'Nearby Bluetooth is not available for this trip or app build.'}</Text>:null}
+  <Text style={s.title}>{tr('tripLive.nearbyTripMembers')}</Text>
+  <Text style={s.body}>{tr('tripLive.forFiveMinutesExchangeRotatingBluetooth')}</Text>
+  {available===null&&!message?<ActivityIndicator accessibilityLabel={tr('tripLive.checkingNearbyAvailability')}/>:null}
+  {available===false?<Text style={s.body}>{hidden?tr('tripLive.nearbySharingOffWhileGhostMode'):tr('tripLive.nearbyBluetoothNotAvailableTripAppBuild')}</Text>:null}
   {message?<Text accessibilityRole="alert" style={s.body}>{message}</Text>:null}
-  {available===null&&message?<Pressable accessibilityRole="button" onPress={()=>setRetry(v=>v+1)}><Text style={s.action}>Retry</Text></Pressable>:null}
-  {available?<Pressable accessibilityRole="button" onPress={()=>running?void run.current?.stop():void start()} style={s.button}><Text style={s.action}>{state==='starting'?'Cancel starting':running?'Stop nearby sharing':'Opt in for 5 minutes'}</Text></Pressable>:null}
-  {running?<Text accessibilityLiveRegion="polite" style={s.body}>{state==='starting'?'Preparing temporary nearby sharing…':'Nearby sharing is active. Bluetooth strength is approximate.'}</Text>:null}
-  {state==='active'&&peers.length===0?<Text style={s.body}>No current nearby checkpoints.</Text>:null}
-  {peers.map(p=><Text key={p.userId} style={s.body}>@{p.handle??'traveler'} · {p.proximity==='very_close'?'Strong nearby signal':p.proximity==='nearby'?'Nearby signal':p.proximity==='within_area'?'In Bluetooth range':'Weak Bluetooth signal'}</Text>)}
+  {available===null&&message?<Pressable accessibilityRole="button" onPress={()=>setRetry(v=>v+1)}><Text style={s.action}>{tr('common.retry')}</Text></Pressable>:null}
+  {available?<Pressable accessibilityRole="button" onPress={()=>running?void run.current?.stop():void start()} style={s.button}><Text style={s.action}>{state==='starting'?tr('tripLive.cancelStarting'):running?tr('tripLive.stopNearbySharing'):tr('tripLive.opt5Minutes')}</Text></Pressable>:null}
+  {running?<Text accessibilityLiveRegion="polite" style={s.body}>{state==='starting'?tr('tripLive.preparingTemporaryNearbySharing'):tr('tripLive.nearbySharingActiveBluetoothStrength')}</Text>:null}
+  {state==='active'&&peers.length===0?<Text style={s.body}>{tr('tripLive.noCurrentNearbyCheckpoints')}</Text>:null}
+  {peers.map(p=><Text key={p.userId} style={s.body}>{dotted(p.handle?`@${p.handle}`:tr('tripLive.traveler'),p.proximity==='very_close'?tr('tripLive.strongNearbySignal'):p.proximity==='nearby'?tr('tripLive.nearbySignal'):p.proximity==='within_area'?tr('tripLive.inBluetoothRange'):tr('tripLive.weakBluetoothSignal'))}</Text>)}
  </View>;
 }
 const s=StyleSheet.create({

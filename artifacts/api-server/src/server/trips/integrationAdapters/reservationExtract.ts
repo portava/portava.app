@@ -87,7 +87,7 @@ const FAILED: ExtractionResult = { reservations: [], error: "extraction_failed" 
 /**
  * Extract reservations from pasted text. Never throws; never touches the DB.
  */
-export async function extractReservations(rawText: string): Promise<ExtractionResult> {
+export async function extractReservations(rawText: string, locale: ServerLocale = SOURCE_LOCALE): Promise<ExtractionResult> {
   const text = String(rawText ?? "").slice(0, 20_000);
   if (!text.trim()) return { ...FAILED };
 
@@ -97,7 +97,7 @@ export async function extractReservations(rawText: string): Promise<ExtractionRe
       max_completion_tokens: 1500,
       reasoning_effort:      "minimal" as const,
       messages: [
-        { role: "system", content: EXTRACT_SYSTEM },
+        { role: "system", content: EXTRACT_SYSTEM + titleLanguage(locale) },
         {
           role: "user",
           content:
@@ -148,3 +148,12 @@ function asWritten(value: string | undefined, text: string): string | undefined 
   const m = value === undefined ? null : WITH_OFFSET.exec(value);
   return m && !namesOffset(text, m[2], m[3] ?? "00", m[4] ?? "00") ? m[1] : value;
 }
+
+/** The title is the one text the model words itself. Everything else has to be found in the pasted text as it is. */
+function titleLanguage(locale: ServerLocale): string {
+  const rule = writeInLanguage(locale);
+  return rule === null ? "" : `\n\n${rule} That is for "title" only, where you put it into your own words: names, codes, dates, times and every other field stay exactly as the text has them.`;
+}
+
+import { writeInLanguage } from "../../../i18n/ai.js";
+import { SOURCE_LOCALE, type ServerLocale } from "../../../i18n/index.js";

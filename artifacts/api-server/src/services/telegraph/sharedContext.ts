@@ -46,7 +46,7 @@
  * viewer was removed from does not survive in the historical view.
  */
 import type { SupabaseClient } from "@supabase/supabase-js"; import { circleMeetupsClosedTo, readMeetupTripPeople } from "../../lib/meetupTripAccess.js";
-import { createEventAttendanceReader, readEventCancellation, type EventAttendeeIdentity } from "./eventAttendance.js"; import { actionsWhileLive } from "./actionLiveness.js";
+import { createEventAttendanceReader, readEventCancellation, type EventAttendeeIdentity } from "./eventAttendance.js"; import { actionsWhileLive } from "./actionLiveness.js"; import type { ServerLocale } from "../../i18n/index.js"; import { bookingTitle, cardWord } from "./cardWords.js"; import { savedByBoth } from "./conversationTexts.js";
 import {
   type SharedRelationship,
   type TelegraphAction,
@@ -348,7 +348,7 @@ function relationshipFor(
 export async function resolveSharedTrips(
   client: SupabaseClient,
   viewerId: string,
-  participantIds: string[],
+  participantIds: string[], locale?: ServerLocale,
 ): Promise<ResolveResult> {
   const problems: ResolverProblem[] = [];
   const { data, error } = await client
@@ -385,7 +385,7 @@ export async function resolveSharedTrips(
     candidates.push({
       objectType: "TRIP",
       objectId: t.id as string,
-      title: (t.title as string) ?? "Trip",
+      title: (t.title as string) ?? cardWord(locale, "trip"),
       status: (t.status as string) ?? "planning",
       currentVersion: (t.updated_at as string) ?? undefined,
       startsAt: dateOnlyToInstant(t.start_date as string | null, "start"),
@@ -409,7 +409,7 @@ function dateOnlyToInstant(d: string | null | undefined, edge: "start" | "end"):
 export async function resolveSharedMeetups(
   client: SupabaseClient,
   viewerId: string,
-  participantIds: string[],
+  participantIds: string[], locale?: ServerLocale,
 ): Promise<ResolveResult> {
   const problems: ResolverProblem[] = [];
   const { data, error } = await client
@@ -453,7 +453,7 @@ export async function resolveSharedMeetups(
     candidates.push({
       objectType: "MEETUP",
       objectId: m.id as string,
-      title: (m.title as string) ?? "Meetup",
+      title: (m.title as string) ?? cardWord(locale, "meetup"),
       status: m.status === "cancelled" ? "cancelled" : viewerOnIt ? (viewerStatus.get(m.id as string) ?? (m.status as string) ?? "active") : ((m.status as string) ?? "active"), // T132/T263: the meetup's own cancellation outranks the viewer's RSVP, so the rail can promote it
       currentVersion: (m.updated_at as string) ?? undefined,
       startsAt: (m.starts_at as string) ?? null,
@@ -471,7 +471,7 @@ export async function resolveSharedMeetups(
 export async function resolveSharedEvents(
   client: SupabaseClient,
   viewerId: string,
-  participantIds: string[], nowMs: number = Date.now(),
+  participantIds: string[], nowMs: number = Date.now(), locale?: ServerLocale,
 ): Promise<ResolveResult> {
   const problems: ResolverProblem[] = [];
   const { data, error } = await client
@@ -500,7 +500,7 @@ export async function resolveSharedEvents(
     problems.push({ resolver: "events", message: eErr.message ?? "events read failed" });
     return { candidates: [], problems };
   }
-  const readAttendance = createEventAttendanceReader(client, viewerId, participantIds); const cancellations: SharedContextCancellation[] = []; // census-telegraph T264
+  const readAttendance = createEventAttendanceReader(client, viewerId, participantIds, locale); const cancellations: SharedContextCancellation[] = []; // census-telegraph T264
   const candidates: SharedContextCandidate[] = [];
   for (const e of (events ?? []) as Row[]) {
     const attendance = await readAttendance(e.id as string, e.host_id);
@@ -513,7 +513,7 @@ export async function resolveSharedEvents(
     candidates.push({
       objectType: "EVENT",
       objectId: e.id as string,
-      title: (e.title as string) ?? "Event",
+      title: (e.title as string) ?? cardWord(locale, "event"),
       status: (e.state as string) ?? "published",
       currentVersion: (e.updated_at as string) ?? undefined,
       startsAt: (e.starts_at as string) ?? null,
@@ -532,7 +532,7 @@ export async function resolveSharedEvents(
 export async function resolveSharedBookings(
   client: SupabaseClient,
   viewerId: string,
-  participantIds: string[],
+  participantIds: string[], locale?: ServerLocale,
 ): Promise<ResolveResult> {
   const problems: ResolverProblem[] = [];
   const { data, error } = await client
@@ -551,7 +551,7 @@ export async function resolveSharedBookings(
     candidates.push({
       objectType: "BOOKING",
       objectId: b.id as string,
-      title: `${(b.category as string) ?? "Buddy"} in ${(b.city as string) ?? "town"}`,
+      title: bookingTitle(locale, b.category as string | null, b.city as string | null),
       status: (b.status as string) ?? "pending",
       currentVersion: (b.updated_at as string) ?? undefined,
       startsAt: dateOnlyToInstant(b.booking_date as string | null, "start"),
@@ -578,7 +578,7 @@ export async function resolveSharedBookings(
 export async function resolveSharedWantToDo(
   client: SupabaseClient,
   viewerId: string,
-  participantIds: string[],
+  participantIds: string[], locale?: ServerLocale,
 ): Promise<ResolveResult> {
   const problems: ResolverProblem[] = [];
   const { data: cols, error: cErr } = await client
@@ -625,7 +625,7 @@ export async function resolveSharedWantToDo(
     candidates.push({
       objectType: "WANT_TO_DO",
       objectId: e.id,
-      title: `Saved by both — ${e.type}`,
+      title: savedByBoth(locale, e.type),
       status: "want_to_do",
       currentVersion: e.latest ?? undefined,
       startsAt: null,
@@ -662,7 +662,7 @@ export async function buildSharedContextProjection(
     conversationId: string;
     viewerId: string;
     participantIds: string[];
-    now?: Date;
+    now?: Date; /** The viewer's language, where the answer goes to them; English otherwise. */ locale?: ServerLocale;
   },
 ): Promise<SharedContextResult> {
   const nowDate = opts.now ?? new Date();
@@ -670,11 +670,11 @@ export async function buildSharedContextProjection(
   const participantIds = [...new Set(opts.participantIds)].filter((p) => typeof p === "string" && p.length > 0);
 
   const results = await Promise.all([
-    resolveSharedTrips(client, opts.viewerId, participantIds),
-    resolveSharedMeetups(client, opts.viewerId, participantIds),
-    resolveSharedEvents(client, opts.viewerId, participantIds, nowMs),
-    resolveSharedBookings(client, opts.viewerId, participantIds),
-    resolveSharedWantToDo(client, opts.viewerId, participantIds),
+    resolveSharedTrips(client, opts.viewerId, participantIds, opts.locale),
+    resolveSharedMeetups(client, opts.viewerId, participantIds, opts.locale),
+    resolveSharedEvents(client, opts.viewerId, participantIds, nowMs, opts.locale),
+    resolveSharedBookings(client, opts.viewerId, participantIds, opts.locale),
+    resolveSharedWantToDo(client, opts.viewerId, participantIds, opts.locale),
   ]);
 
   const problems = results.flatMap((r) => r.problems); const cancellations = results.flatMap((r) => r.cancellations ?? []);

@@ -23,7 +23,7 @@
  * under node:test; re-exported from rentABuddy.ts, which is where callers
  * import it from.
  */
-import { errorCopy } from '../lib/errorCopy.ts';
+import { errorCopy } from '../lib/errorCopy.ts'; import { tr } from '../i18n/index.ts';
 
 /** Refusal codes meaning "this feature is not open", not "your request was wrong". */
 export const BOOKING_UNAVAILABLE_CODES: ReadonlySet<string> = new Set([
@@ -41,19 +41,19 @@ export function isBookingUnavailable(code: string | null | undefined): boolean {
 const BOOKING_UNAVAILABLE_COPY: Record<string, string> = {
   // Honest, not coy: name the reason and say plainly that it is not open yet.
   verification_unavailable:
-    "Rent a Buddy isn't open yet. We're still setting up identity verification, and we won't take bookings until we can confirm who you're meeting.",
+    tr('buddyBooking.rentBuddyIsntOpenYetWereStill'),
   feature_disabled:
-    "Rent a Buddy isn't available yet. We'll open bookings once it's ready.",
+    tr('buddyBooking.rentBuddyIsntAvailableYetWellOpen'),
   waitlist_only:
-    "Rent a Buddy isn't open for bookings in this city yet. Join the waitlist and we'll let you know the moment it is.",
+    tr('buddyBooking.rentBuddyIsntOpenBookingsCityYet'),
   globally_paused:
-    'Rent a Buddy bookings are paused at the moment. Nothing is wrong with your request — please check back soon.',
+    tr('buddyBooking.rentBuddyBookingsPausedMomentNothing'),
   city_not_launched:
-    "Rent a Buddy hasn't launched in this city yet. Join the waitlist to hear when it does.",
+    tr('buddyBooking.rentBuddyHasntLaunchedCityYetJoin'),
 };
 
 const GENERIC_BOOKING_ERROR =
-  "Something went wrong on our side and we couldn't complete that. Please try again.";
+  tr('buddyBooking.somethingWentWrongOurSideWeCouldnt');
 
 // ── The third class: a refusal the traveller can actually clear ──────────────
 //
@@ -75,12 +75,12 @@ const GENERIC_BOOKING_ERROR =
 // the only fact that helps them. This class says what is missing AND where to
 // go and get it.
 const BOOKING_ACTIONABLE_COPY: Record<string, string> = {
-  exit_report_unconfirmed: 'Your session is over. We could not confirm whether the safety team received your report. You can send it again.',
-  report_not_stored: 'Your session is over, but your report has not reached our safety team yet. Please send it again. If you are in danger, call emergency services.', handoff_review_required: 'Open the booking to review the remaining service and its price.',
-  plan_consent_required: 'Open the service plan in this booking to review its dates and total.',
+  exit_report_unconfirmed: tr('buddyBooking.yourSessionOverWeCouldNotConfirm'),
+  report_not_stored: tr('buddyBooking.yourSessionOverButReportHasNot'), handoff_review_required: tr('buddyBooking.openBookingReviewRemainingServicePrice'),
+  plan_consent_required: tr('buddyBooking.openServicePlanBookingReviewDatesTotal'),
   verification_required:
-    "Your ID isn't verified yet, and Rent a Buddy needs it before a booking can go through — it's how we can tell you who you're meeting. Verify once and you can come straight back here.",
-  age_verification_required: "This location checks your age before a booking can go through, and we couldn't find a date of birth on your profile. Add it and you can come straight back here.", }; // census-trust §31 (TV-5b), 403 `age_verification_required`: see the note at the foot of this file. On the closing line so cited lines keep their numbers.
+    tr('buddyBooking.yourIdIsntVerifiedYetRentBuddy'),
+  age_verification_required: tr('buddyBooking.thisLocationChecksAgeBeforeBookingCan'), }; // census-trust §31 (TV-5b), 403 `age_verification_required`: see the note at the foot of this file. On the closing line so cited lines keep their numbers.
 
 /** A refusal the user can clear, and the screen that clears it. */
 export interface BookingRefusalAction {
@@ -91,8 +91,8 @@ export interface BookingRefusalAction {
 }
 
 const BOOKING_REFUSAL_ACTIONS: Record<string, BookingRefusalAction> = {
-  verification_required: { label: 'Verify my ID', route: '/profile/verification' },
-  age_verification_required: { label: 'Add my date of birth', route: '/profile/edit/identity' }, }; // census-trust §31 (TV-5b); closing line, so cited lines keep their numbers
+  verification_required: { label: tr('buddyBooking.verifyMyId'), route: '/profile/verification' },
+  age_verification_required: { label: tr('buddyBooking.addMyDateBirth'), route: '/profile/edit/identity' }, }; // census-trust §31 (TV-5b); closing line, so cited lines keep their numbers
 
 /**
  * The screen that satisfies this refusal, or `null` when there is nothing the
@@ -135,7 +135,7 @@ export function bookingErrorCopy(
   if (code) {
     const known = BOOKING_UNAVAILABLE_COPY[code] ?? LAYOVER_BOOKING_COPY[code];
     if (known) return known;
-    const actionable = code === 'identity_verification_required' ? 'Rent a Buddy bookings require a current identity check. Open verification to check your status and continue.' : BOOKING_ACTIONABLE_COPY[code];
+    const actionable = code === 'identity_verification_required' ? tr('buddyBooking.rentBuddyBookingsRequireCurrentIdentity') : BOOKING_ACTIONABLE_COPY[code];
     if (actionable) return actionable; const ineligible = BOOKING_INELIGIBLE_COPY[code]; if (ineligible) return ineligible; const knownFailure = BOOKING_FAILURE_COPY[code]; if (knownFailure) return knownFailure; // census-trust §31: one line, so cited lines keep their numbers
   }
   return errorCopy(code, fallback ?? GENERIC_BOOKING_ERROR);
@@ -196,7 +196,7 @@ export function classifyBookingRefusal(
 // person can add one, so it is in the actionable class below.)
 const BOOKING_INELIGIBLE_COPY: Record<string, string> = {
   age_requirement:
-    "You don't meet the age requirement for Rent a Buddy bookings here, so this booking can't go through.",
+    tr('buddyBooking.youDontMeetAgeRequirementRentBuddy'),
 };
 
 /** A refusal about the account that no retry, wait or screen will clear. */
@@ -217,26 +217,26 @@ export function bookingFailureCode(body: unknown, status: number): string {
 }
 
 const BOOKING_FAILURE_COPY: Record<string, string> = {
-  rescue_review_required: 'Nothing was cancelled. The reported delay needs to be resolved before you can cancel.',
-  cancel_refused: 'Nothing was cancelled. Check the updated booking before trying again.',
-  no_answer: 'Portava did not answer, so this may or may not have gone through. Check it here before you try again.', unauthenticated: 'Could not check your sign-in, so nothing was changed. Please try again.',
-  booking_start_blocked: 'Check the payment status and resolve any pending booking changes before starting.',
-  booking_no_show_blocked: 'Resolve the pending booking change before reporting a no-show.',
-  booking_no_show_report_saved: 'Your report was saved. The grace period could not start while a booking change is pending.',
-  booking_no_show_checkin_saved: 'Your safety check-in was saved. The grace period could not start while a booking change is pending.',
-  booking_terms_change_blocked: 'Resolve the pending booking change before changing these terms.',
-  booking_addons_payment_pending: 'Check the existing payment before adding paid extras.',
-  booking_addons_changed: 'Refresh the booking before adding extras.',
-  booking_price_change_unrecorded: 'Request a change to the agreed price before continuing.',
-  own_booking: "This is about a booking of your own. Another administrator has to decide it. Nothing was changed.",
-  own_buddy_profile: "This is about your own Buddy profile or account. Another administrator has to decide it. Nothing was changed.",
+  rescue_review_required: tr('buddyBooking.nothingCancelledReportedDelayNeedsResolved'),
+  cancel_refused: tr('buddyBooking.nothingCancelledCheckUpdatedBooking'),
+  no_answer: tr('buddyBooking.portavaDidNotAnswerSoMayMay'), unauthenticated: tr('buddyBooking.couldNotCheckSignSoNothingChanged'),
+  booking_start_blocked: tr('buddyBooking.checkPaymentStatusResolveAnyPending'),
+  booking_no_show_blocked: tr('buddyBooking.resolvePendingBookingChangeBeforeReporting'),
+  booking_no_show_report_saved: tr('buddyBooking.yourReportSavedGracePeriodCouldNot'),
+  booking_no_show_checkin_saved: tr('buddyBooking.yourSafetyCheckSavedGracePeriodCould'),
+  booking_terms_change_blocked: tr('buddyBooking.resolvePendingBookingChangeBeforeChanging'),
+  booking_addons_payment_pending: tr('buddyBooking.checkExistingPaymentBeforeAddingPaid'),
+  booking_addons_changed: tr('buddyBooking.refreshBookingBeforeAddingExtras'),
+  booking_price_change_unrecorded: tr('buddyBooking.requestChangeAgreedPriceBeforeContinuing'),
+  own_booking: tr('buddyBooking.thisAboutBookingOwnAnotherAdministrator'),
+  own_buddy_profile: tr('buddyBooking.thisAboutOwnBuddyProfileAccountAnother'),
   age_verification_unavailable:
-    "We couldn't check your age just now, so the booking wasn't sent. Please try again in a moment.",
-  appointment_review_required: 'This needs a reviewed offer with the time and price agreed. Request a new offer to continue.',
-  booking_changed: 'This booking changed while you were looking at it. Check it, then try again.',
+    tr('buddyBooking.weCouldntCheckAgeJustNowSo'),
+  appointment_review_required: tr('buddyBooking.thisNeedsReviewedOfferTimePriceAgreed'),
+  booking_changed: tr('buddyBooking.thisBookingChangedWhileWereLookingCheck'),
   // Another Buddy is booked while an earlier payment of the same request may still go through, or was taken. Nobody is told here
   // that they were not charged.
-  prior_payment_reconciliation_required: "We're still checking the payment for your earlier booking, so this can't go ahead yet. Please try again in a few minutes. If this keeps happening, contact support.",
+  prior_payment_reconciliation_required: tr('buddyBooking.wereStillCheckingPaymentEarlierBooking'),
 };
 
 // census-trust §31 (TV-5b): 403 `age_verification_required` (in
@@ -245,21 +245,21 @@ const BOOKING_FAILURE_COPY: Record<string, string> = {
 // sends the same code when it could not read one.
 
 const LAYOVER_BOOKING_COPY: Record<string,string> = {
- layover_identity_verification_required:'Complete live identity verification before offering or booking layover services.',
- layover_specialist_disabled:'Layover specialist bookings are not open here yet.',
- layover_specialist_unavailable:'This specialist cannot offer layover services right now. An eligible account and verified payout setup are required.',
- layover_specialist_checks_unavailable:'We could not check specialist eligibility. Please try again.',
- layover_booking_crosses_deadline:'This booking falls outside your certified layover window. Choose an earlier or shorter visit, or return to your layover to refresh it.',
- layover_safety_gate_not_passed:'Your current layover does not allow this visit. Return to your layover to check the safety advice.',
- layover_booking_time_invalid:'Choose a valid date, start time and duration in the airport’s local time.',
- layover_buddy_availability_unconfirmed:'The specialist has not confirmed availability for that whole slot. Choose another time.',
- layover_buddy_already_booked:'That slot is already booked. Choose another time.',
- layover_public_meetup_required:'Choose a public meeting place, such as the airport arrivals hall.',
- layover_checkout_required:'Start a new booking from your active layover so its current return deadline can be checked.',
- layover_session_required:'Return to your active layover and choose a specialist there.',
- layover_not_exploring:'This layover is no longer exploring. A new specialist booking cannot be made.',
- layover_booking_unavailable:'We could not check your layover booking. Please retry from your layover.',
- layover_change_not_applied:'The booking changed or no longer fits the certified window. Your change was not applied.',
+ layover_identity_verification_required:tr('buddyBooking.completeLiveIdentityVerificationBefore'),
+ layover_specialist_disabled:tr('buddyBooking.layoverSpecialistBookingsNotOpenHere'),
+ layover_specialist_unavailable:tr('buddyBooking.thisSpecialistCannotOfferLayoverServices'),
+ layover_specialist_checks_unavailable:tr('buddyBooking.weCouldNotCheckSpecialistEligibility'),
+ layover_booking_crosses_deadline:tr('buddyBooking.thisBookingFallsOutsideCertifiedLayover'),
+ layover_safety_gate_not_passed:tr('buddyBooking.yourCurrentLayoverDoesNotAllowVisit'),
+ layover_booking_time_invalid:tr('buddyBooking.chooseValidDateStartTimeDurationAirports'),
+ layover_buddy_availability_unconfirmed:tr('buddyBooking.theSpecialistHasNotConfirmedAvailability'),
+ layover_buddy_already_booked:tr('buddyBooking.thatSlotAlreadyBookedChooseAnotherTime'),
+ layover_public_meetup_required:tr('buddyBooking.choosePublicMeetingPlaceSuchAirport'),
+ layover_checkout_required:tr('buddyBooking.startNewBookingFromActiveLayoverSo'),
+ layover_session_required:tr('buddyBooking.returnActiveLayoverChooseSpecialist'),
+ layover_not_exploring:tr('buddyBooking.thisLayoverNoLongerExploringNewSpecialist'),
+ layover_booking_unavailable:tr('buddyBooking.weCouldNotCheckLayoverBookingPlease'),
+ layover_change_not_applied:tr('buddyBooking.theBookingChangedNoLongerFitsCertified'),
 };
 
 /** The server may have done it: no reply came back, or a gateway stopped waiting for one. Never call this a failure. */
@@ -269,14 +269,14 @@ export function noReply(res: { ok: boolean; error?: string; transportFailed?: bo
 }
 
 /** After no reply, for a change that the server makes only once however often it arrives. */
-export const REPEAT_IS_SAFE = 'Portava did not answer, so this may or may not have been saved. You can do it again: it is only saved once.';
+export const REPEAT_IS_SAFE = tr('buddyBooking.portavaDidNotAnswerSoMayMay2');
 
 /** After no reply, where the form closed so that the list can be seen. It opens again with what was entered. */
-export const ENTRY_KEPT = 'Portava did not answer, so this may or may not have been saved. Check it here before you try again. What you entered is still there when you do.';
+export const ENTRY_KEPT = tr('buddyBooking.portavaDidNotAnswerSoMayMay3');
 
 /** What an alert says about a change that did not succeed, title and text. Without an answer it was neither made nor refused. */
 export function changeNotice(res: Parameters<typeof noReply>[0], title: string, fallback?: string, unanswered = bookingErrorCopy('no_answer')): [string, string] {
-  return noReply(res) ? ['No reply yet', unanswered] : [title, bookingErrorCopy(res.error, fallback)];
+  return noReply(res) ? [tr('buddyBooking.noReplyYet'), unanswered] : [title, bookingErrorCopy(res.error, fallback)];
 }
 
 /** For an alert to the safety team: no reply, or an error of the server itself, which can come after it stored the alert. */

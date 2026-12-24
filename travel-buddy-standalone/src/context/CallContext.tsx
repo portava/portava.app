@@ -28,7 +28,7 @@ import {
   type CallParticipantDto,
 } from '../services/calls.ts';
 import { onAuthChange } from '../services/auth.ts';
-import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
+import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../services/messagingOwnerRequest.ts'; import { tr } from '../i18n/index.ts';
 
 /** Ring window mirror of the server's CALL_CONFIG.RING_TIMEOUT_MS. */
 const RING_TIMEOUT_MS = 45_000;
@@ -269,7 +269,7 @@ export function CallProvider({
       patch({ participants: [], participantCount: 0, activeSpeakerIds: [] });
       if (res.error && ['context_not_found', 'not_event_eligible', 'removed_from_room', 'not_permitted', 'not_crew_member',
         'not_a_participant', 'age_ineligible', 'trust_ineligible', 'room_terminated'].includes(res.error))
-        teardown('This room is no longer available.');
+        teardown(tr('calls.thisRoomNoLongerAvailable'));
       return;
     }
     if (res.data.session.status !== 'active' || res.data.session.endedAt) { teardown(); return; }
@@ -309,7 +309,7 @@ export function CallProvider({
       void (group ? apiLeave(session.id, grant.joinId) : apiEnd(session.id)).catch(() => {});
       return false;
     };
-    if (!bridge) return fail('Calling is not available in this build yet.');
+    if (!bridge) return fail(tr('calls.callingNotAvailableBuildYet'));
     patch({ phase: 'connecting', session, micMuted: !microphoneEnabled, handRaised: false,
       myRole: event ? grant.role ?? 'listener' : null });
     sessionRef.current = session;
@@ -318,7 +318,7 @@ export function CallProvider({
     try {
       await bridge.connect({ url: grant.livekitUrl, token: grant.token, videoEnabled, microphoneEnabled });
     } catch {
-      return fail('Could not connect the call. Please try again.');
+      return fail(tr('calls.couldNotConnectCallPleaseTryAgain'));
     }
     if (attempt.current !== owner) return false;
     canSpeak.current = publish;
@@ -433,7 +433,7 @@ export function CallProvider({
       if (ringing) ringTimer.current = setTimeout(() => {
         if (attempt.current !== owner || !holdRinging.current) return;
         void apiEnd(grant.session.id).catch(() => {});
-        void teardown('No answer');
+        void teardown(tr('calls.noAnswer'));
       }, ringTimeoutMs);
       // Caller connects immediately and waits in-room for the callee.
       return connectMedia(owner, grant, input.callType === 'video', { awaitAccept: ringing });
@@ -488,10 +488,10 @@ export function CallProvider({
         }
         if (!reply.ok || reply.data?.ok !== true ||
             ((action === 'speaker' || action === 'listener') && (!('role' in reply.data) || reply.data.role !== action))) {
-          const message = reply.error !== 'media_unconfirmed' ? 'Could not confirm the change. Check the participant list.'
-            : action === 'remove' ? 'Room access removed. Live disconnection is unconfirmed.'
-            : action === 'listener' ? 'Moved to listeners. Live mute is unconfirmed.'
-            : 'Live mute is unconfirmed. Check the room and try again.';
+          const message = reply.error !== 'media_unconfirmed' ? tr('calls.couldNotConfirmChangeCheckParticipant')
+            : action === 'remove' ? tr('calls.roomAccessRemovedLiveDisconnectionUnconfirmed')
+            : action === 'listener' ? tr('calls.movedListenersLiveMuteUnconfirmed')
+            : tr('calls.liveMuteUnconfirmedCheckRoomTryAgain');
           patch({ error: message });
         }
         void refreshGroupRoster(callId);
@@ -520,7 +520,7 @@ export function CallProvider({
         const grant = fresh.data;
         if (!fresh.ok || !grant || !validGrant(grant) || grant.session.id !== callId ||
           grant.session.contextType !== 'event' || grant.session.contextId !== s.contextId || grant.session.callType !== 'group_voice') {
-          teardown('This room is no longer available.');
+          teardown(tr('calls.thisRoomNoLongerAvailable'));
           return;
         }
         await connectMedia(owner, grant, false, { muted: true });
@@ -529,7 +529,7 @@ export function CallProvider({
 
     noteRemovedFromRoom(callId) {
       if (sessionRef.current?.id !== callId) return;
-      void teardown('You were removed from this room.');
+      void teardown(tr('calls.youWereRemovedFromRoom'));
     },
 
     noteRoomUpdated(callId) {
@@ -702,34 +702,34 @@ function friendlyStartError(reason: string | undefined): string {
     case 'not_permitted':
     case 'messaging_not_permitted':
     case 'blocked':
-      return "This person can't receive calls right now.";
+      return tr('calls.thisPersonCantReceiveCallsRightNow');
     case 'rab_context_ineligible':
-      return 'Calls are available while you have an active booking together.';
+      return tr('calls.callsAvailableWhileHaveActiveBooking');
     case 'rab_calls_disabled':
-      return "They aren't taking calls about bookings right now. You can still message here.";
+      return tr('calls.theyArentTakingCallsAboutBookingsRight');
     case 'video_calls_disabled':
-      return 'They only take voice calls. Try a voice call instead.';
+      return tr('calls.theyOnlyTakeVoiceCallsTryVoice');
     case 'callee_busy':
-      return 'They are on another call. Try again later.';
+      return tr('calls.theyAnotherCallTryAgainLater');
     case 'rate_limited':
     case 'redial_cooldown':
-      return 'Please wait a moment before calling again.';
+      return tr('calls.pleaseWaitMomentBeforeCallingAgain');
     case 'Backend not configured':
     case 'Not authenticated':
-      return 'Calling is unavailable right now.';
+      return tr('calls.callingUnavailableRightNow');
     case 'not_event_host':
-      return 'Only the event host can start the voice room.';
+      return tr('calls.onlyEventHostCanStartVoiceRoom');
     case 'not_event_eligible':
-      return 'This voice room is for event attendees.';
+      return tr('calls.thisVoiceRoomEventAttendees');
     case 'age_ineligible':
-      return "This event's voice room isn't available for your age group.";
+      return tr('calls.thisEventsVoiceRoomIsntAvailableAge');
     case 'trust_ineligible':
-      return 'Voice rooms need a higher Trust Score.';
+      return tr('calls.voiceRoomsNeedHigherTrustScore');
     case 'removed_from_room':
-      return "You can't rejoin this room.";
+      return tr('calls.youCantRejoinRoom');
     case 'room_terminated':
-      return 'This voice room has ended.';
+      return tr('calls.thisVoiceRoomHasEnded');
     default:
-      return 'Could not start the call. Please try again.';
+      return tr('calls.couldNotStartCallPleaseTryAgain');
   }
 }

@@ -11,7 +11,7 @@
 import { fetchOwnedApi } from './ownedApiRequest.ts';
 import { captureMessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import { denyNotifications, notificationAccess } from './notificationEvents.ts';
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts'; import { inOurWords } from '../lib/errorCopy.ts';
 
 function apiBase(): string { return process.env.EXPO_PUBLIC_API_BASE_URL ?? ''; }
 
@@ -24,9 +24,9 @@ async function apiFetch<T>(
   opts?: RequestInit,
 ): Promise<{ ok: boolean; data: T | null; message?: string }> {
   const base = apiBase();
-  if (!base) return { ok: false, data: null, message: 'API not configured' };
+  if (!base) return { ok: false, data: null, message: tr('ui.apiNotConfigured') };
   const token = await freshToken();
-  if (!token) return { ok: false, data: null, message: 'Not authenticated' };
+  if (!token) return { ok: false, data: null, message: tr('ui.notAuthenticated') };
 
   try {
     const res = await fetch(`${base}${path}`, {
@@ -38,10 +38,10 @@ async function apiFetch<T>(
       },
     });
     const json = await res.json().catch(() => null);
-    if (!res.ok) return { ok: false, data: null, message: (json as any)?.message ?? `HTTP ${res.status}` };
+    if (!res.ok) return { ok: false, data: null, message: (json as any)?.message ?? tr('ui.couldNotCompleteRequest') };
     return { ok: true, data: json as T };
   } catch (err: any) {
-    return { ok: false, data: null, message: err?.message ?? 'Network error' };
+    return { ok: false, data: null, message: inOurWords(err?.message ?? tr('common.networkError')) };
   }
 }
 
@@ -149,7 +149,7 @@ export async function listNotifications(
       || (params.cursor && (data.nextCursor === undefined || data.nextCursor === params.cursor))
       || (data.nextCursor != null && (typeof data.nextCursor !== 'string'
           || !/^[A-Za-z0-9_-]{1,256}$/.test(data.nextCursor) || !data.notifications.length))) {
-    return { ok: false, data: null, message: 'Could not load notifications. Try again.' };
+    return { ok: false, data: null, message: tr('ui.couldNotLoadNotificationsTryAgain') };
   }
   return { ok: true, data: { ...data, notifications: data.notifications.filter(item => visibleNotification(item, owner.ownerId)) } };
 }

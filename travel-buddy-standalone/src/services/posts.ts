@@ -11,7 +11,7 @@ import { captureMessagingOwnerRequest, messagingOwnerToken, type MessagingOwnerR
  * UI calls these functions; it never calls fetch or supabase for posts itself.
  */
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts';
 
 export type PostVisibility = 'public' | 'trip_only' | 'private';
 export type PostStatus = 'active' | 'hidden' | 'reported' | 'deleted';
@@ -218,7 +218,7 @@ function mapApiError<T>(status: number, body: any): PostResult<T> {
     'unauthenticated', 'forbidden', 'not_member', 'invalid_payload', 'not_found', 'db_error',
   ];
   const errorKind = known.includes(code) ? code : 'db_error';
-  return { ok: false, data: null, errorKind, message: body?.message ?? `API ${status}` };
+  return { ok: false, data: null, errorKind, message: body?.message ?? tr('common.somethingWentWrongPleaseTryAgain') };
 }
 
 function isNetworkError(e: unknown): boolean {
@@ -270,14 +270,14 @@ interface CreatePostInput {
 }
 
 export async function createPost(input: CreatePostInput, owner?: MessagingOwnerRequest): Promise<PostResult<PostRow>> {
-  if (!isSupabaseConfigured) return { ok: false, data: null, errorKind: 'config_error', message: 'Backend not configured' };
-  if (!apiBase()) return { ok: false, data: null, errorKind: 'config_error', message: 'API base URL not set' };
+  if (!isSupabaseConfigured) return { ok: false, data: null, errorKind: 'config_error', message: tr('posts.backendNotConfigured') };
+  if (!apiBase()) return { ok: false, data: null, errorKind: 'config_error', message: tr('posts.apiBaseUrlNotSet') };
 
-  const stale = (): PostResult<PostRow> => ({ ok: false, data: null, errorKind: 'forbidden', message: 'Your signed-in session changed.' });
+  const stale = (): PostResult<PostRow> => ({ ok: false, data: null, errorKind: 'forbidden', message: tr('posts.yourSignedSessionChanged') });
   if (owner && !owner.isCurrent()) return stale();
   const token = owner ? await messagingOwnerToken(owner) : await freshToken();
   if (owner && !owner.isCurrent()) return stale();
-  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated', message: 'Please sign in' };
+  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated', message: tr('posts.pleaseSignIn') };
 
   try {
     const res = await fetch(`${apiBase()}/api/posts`, {
@@ -328,8 +328,8 @@ export async function createPost(input: CreatePostInput, owner?: MessagingOwnerR
     if (owner && !owner.isCurrent()) return stale();
     return { ok: true, data: mapPost(data) };
   } catch (e) {
-    if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable', message: 'Network unavailable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown error' };
+    if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable', message: tr('posts.networkUnavailable') };
+    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : tr('posts.unknownError') };
   }
 }
 
@@ -356,7 +356,7 @@ export async function listGlobalPosts(opts?: { limit?: number; before?: string }
     return { ok: true, data: (body.posts ?? []).map(mapPost) };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: tr('common.somethingWentWrongPleaseTryAgain') };
   }
 }
 
@@ -382,7 +382,7 @@ export async function listFollowingFeed(opts?: { limit?: number; before?: string
     return { ok: true, data: (body.posts ?? []).map(mapPost) };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: tr('common.somethingWentWrongPleaseTryAgain') };
   }
 }
 
@@ -404,7 +404,7 @@ export async function listTripPosts(tripId: string): Promise<PostResult<PostRow[
     return { ok: true, data: (body.posts ?? []).map(mapPost), isMember: Boolean(body.isMember) };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: tr('common.somethingWentWrongPleaseTryAgain') };
   }
 }
 
@@ -432,7 +432,7 @@ export async function getPostById(postId: string): Promise<PostResult<PostRow>> 
     return { ok: true, data: mapPost(row) };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: tr('common.somethingWentWrongPleaseTryAgain') };
   }
 }
 
@@ -485,7 +485,7 @@ export async function updatePost(postId: string, patch: UpdatePostInput): Promis
     return { ok: true, data: mapPost(await res.json()) };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: tr('common.somethingWentWrongPleaseTryAgain') };
   }
 }
 
@@ -505,7 +505,7 @@ export async function deletePost(postId: string): Promise<PostResult<null>> {
     return mapApiError<null>(res.status, body);
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: tr('common.somethingWentWrongPleaseTryAgain') };
   }
 }
 
@@ -529,7 +529,7 @@ export async function getPendingPosts(): Promise<PostResult<PendingPostRow[]>> {
     return { ok: true, data: (body.posts ?? []).map(mapPendingPost) };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: tr('common.somethingWentWrongPleaseTryAgain') };
   }
 }
 
@@ -551,7 +551,7 @@ export async function publishWithoutLocation(postId: string): Promise<PostResult
     return { ok: true, data: mapPost(await res.json()) };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: tr('common.somethingWentWrongPleaseTryAgain') };
   }
 }
 
@@ -573,7 +573,7 @@ export async function cancelDelayedPublish(postId: string): Promise<PostResult<P
     return { ok: true, data: mapPost(await res.json()) };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: tr('common.somethingWentWrongPleaseTryAgain') };
   }
 }
 
@@ -600,7 +600,7 @@ export async function changeLocationPrivacy(
     return { ok: true, data: mapPost(await res.json()) };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: tr('common.somethingWentWrongPleaseTryAgain') };
   }
 }
 
@@ -628,7 +628,7 @@ export async function exitGeofence(opts: {
     return { ok: true, data: { eligibleAt: body.publishEligibleAt ?? null } };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: tr('common.somethingWentWrongPleaseTryAgain') };
   }
 }
 
@@ -676,21 +676,21 @@ export async function reportWrongPlace(
   reason: string,
 ): Promise<{ ok: boolean; message?: string }> {
   const token = await freshToken();
-  if (!token) return { ok: false, message: 'Please sign in' };
+  if (!token) return { ok: false, message: tr('posts.pleaseSignIn') };
   try {
     const res = await fetch(`${apiBase()}/api/posts/${encodeURIComponent(postId)}/wrong-place`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({ reason }),
     });
-    if (res.status === 409) return { ok: false, message: 'You have already reported this place' };
+    if (res.status === 409) return { ok: false, message: tr('posts.youHaveAlreadyReportedPlace') };
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, message: (body as any).message ?? 'Could not submit report' };
+      return { ok: false, message: (body as any).message ?? tr('posts.couldNotSubmitReport') };
     }
     return { ok: true };
   } catch {
-    return { ok: false, message: 'Network error — please try again' };
+    return { ok: false, message: tr('posts.networkErrorPleaseTryAgain') };
   }
 }
 

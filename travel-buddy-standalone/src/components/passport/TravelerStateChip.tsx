@@ -39,7 +39,7 @@ import {
   type TravelerStateTone,
 } from '../../lib/travelerState.ts';
 import { trackAvailabilityExpired } from '../../features/passport/passportTelemetry.ts';
-import { dot, icon as iconSize } from '../../theme/tokens.ts';
+import { dot, icon as iconSize } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 const GLYPH: Record<TravelerStateKind, React.ComponentType<{ size: number; color: string; strokeWidth?: number }>> = {
   home: Home,
@@ -128,7 +128,7 @@ export function TravelerStateChip({ state, onPress, testID, now }: TravelerState
       hitSlop={6}
       accessibilityRole="button"
       accessibilityState={{ disabled: !onPress }}
-      accessibilityLabel={`Current state: ${current.label}`}
+      accessibilityLabel={tr('circle.currentState', { label: current.label })}
       testID={testID ?? 'traveler-state-chip'}
     >
       <View style={[s.dot, { backgroundColor: tone.dot }]} />

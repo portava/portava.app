@@ -7,7 +7,7 @@ import { usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey.ts';
 import { useMediaSurfaceActivity } from '../../../hooks/useMediaSurfaceActivity.ts';
 import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
 import { useTelegraphPalette } from '../theme/telegraphTheme.ts';
-import { draftSavedMessage, fetchRecapChoices, saveMessageAsMemoryDraft, type MemoryDraft, type RecapChoices, type RecapMode } from './memoryApi.ts';
+import { draftSavedMessage, fetchRecapChoices, saveMessageAsMemoryDraft, type MemoryDraft, type RecapChoices, type RecapMode } from './memoryApi.ts'; import { formatDateTime, tr } from '../../../i18n/index.ts';
 
 interface Props { threadId: string; planId?: string | null; mode: RecapMode }
 export function RecapCurationScreen(props: Props) {
@@ -38,13 +38,13 @@ function OwnedSelection({ threadId, planId, mode }: Props) {
     void fetchRecapChoices(threadId, mode, planId, { owner, signal: abort.signal, isCurrent: activity.isCurrent }).then(result => {
       if (abort.signal.aborted || !owner.isCurrent() || !activity.isCurrent()) return;
       if (result.ok) setChoices(result.data.choices ?? { mode, items: [], people: [], truncated: false });
-      else setError(result.message ?? 'Could not load this recap. Try again.');
+      else setError(result.message ?? tr('telegraph.couldNotLoadRecapTryAgain'));
       setLoading(false);
     });
     return () => abort.abort();
   }, [threadId, planId, mode, revision, owner, activity.active, activity.epoch, activity.isCurrent]);
 
-  const title = mode === 'memory' ? 'Choose a Memory' : mode === 'photos' ? 'Choose photos to share' : 'People from this plan';
+  const title = mode === 'memory' ? tr('telegraph.chooseAMemory') : mode === 'photos' ? tr('telegraph.choosePhotosToShare') : tr('telegraph.peopleFromThisPlan');
   const chosen = choices?.items.find(item => item.messageId === selected);
   const draft = selected ? saved[selected] : undefined;
   const save = async () => {
@@ -54,38 +54,38 @@ function OwnedSelection({ threadId, planId, mode }: Props) {
       const result = await saveMessageAsMemoryDraft(selected, undefined, { owner, signal: controller.current?.signal, isCurrent: activity.isCurrent });
       if (!current()) return;
       if (result.ok) setSaved(prev => ({ ...prev, [selected]: result.data.draft }));
-      else setError(result.message ?? 'Could not create the draft. Try again.');
+      else setError(result.message ?? tr('telegraph.couldNotCreateDraftTryAgain'));
     } finally { locked.current = false; if (current()) setBusy(false); }
   };
 
   return <View style={[s.page, { backgroundColor: p.surface, paddingTop: insets.top, paddingBottom: insets.bottom }]}>
-    <View style={s.header}><Button label="Back" onPress={() => router.back()} /><Text accessibilityRole="header" style={[s.title, { color: p.recvText }]}>{title}</Text></View>
+    <View style={s.header}><Button label={tr('common.back')} onPress={() => router.back()} /><Text accessibilityRole="header" style={[s.title, { color: p.recvText }]}>{title}</Text></View>
     {!activity.active ? null : <ScrollView contentContainerStyle={s.content}>
       <Text style={{ color: p.mute }}>{mode === 'people'
-        ? 'These people responded to the plan. Choose a profile to follow someone you met; an RSVP does not confirm attendance.'
-        : mode === 'photos' ? 'Choose one photo, video, or album, then choose a conversation. Nothing is shared automatically.'
-          : 'Choose one item to start a private Memory draft. You can review and edit it before publishing.'}</Text>
-      {loading && <ActivityIndicator accessibilityLabel="Loading recap choices" color={p.operational} />}
-      {error && <View accessibilityLiveRegion="polite"><Text style={{ color: p.recvText }}>{error}</Text><Button label="Retry" onPress={() => retry(n => n + 1)} disabled={busy} /></View>}
-      {choices && !loading && (mode === 'people' ? choices.people.length === 0 : choices.items.length === 0) && <Text style={{ color: p.mute }}>No available items for this plan.</Text>}
+        ? tr('telegraph.thesePeopleRespondedPlanChooseProfile')
+        : mode === 'photos' ? tr('telegraph.chooseOnePhotoVideoAlbumThenChoose')
+          : tr('telegraph.chooseOneItemStartPrivateMemoryDraft')}</Text>
+      {loading && <ActivityIndicator accessibilityLabel={tr('telegraph.loadingRecapChoices')} color={p.operational} />}
+      {error && <View accessibilityLiveRegion="polite"><Text style={{ color: p.recvText }}>{error}</Text><Button label={tr('common.retry')} onPress={() => retry(n => n + 1)} disabled={busy} /></View>}
+      {choices && !loading && (mode === 'people' ? choices.people.length === 0 : choices.items.length === 0) && <Text style={{ color: p.mute }}>{tr('telegraph.noAvailableItemsPlan')}</Text>}
       {mode === 'people' ? choices?.people.map(person => <View key={person.userId} style={[s.item, { borderColor: p.hairline }]}>
         <Text style={{ color: p.recvText }}>{person.label}</Text>
-        <Button label={`View ${person.label}'s profile`} onPress={() => { if (current()) router.push({ pathname: '/u/[id]', params: { id: person.userId } } as never); }} />
+        <Button label={tr('telegraph.viewSProfile', { label: person.label })} onPress={() => { if (current()) router.push({ pathname: '/u/[id]', params: { id: person.userId } } as never); }} />
       </View>) : choices?.items.map((item, index) => <Pressable key={item.messageId} accessibilityRole="radio"
         accessibilityLabel={`${item.label} ${index + 1}`} accessibilityState={{ checked: selected === item.messageId, disabled: busy }} disabled={busy}
         onPress={() => { if (current()) { select(item.messageId); setError(null); } }}
         style={[s.item, { borderColor: selected === item.messageId ? p.operational : p.hairline, backgroundColor: p.surfaceRaised }]}>
-        <Text style={{ color: p.recvText }}>{item.label} {index + 1}{saved[item.messageId] ? ' · Draft created' : ''}</Text>
-        <Text style={{ color: p.mute }}>{new Date(item.createdAt).toLocaleString()}</Text>
+        <Text style={{ color: p.recvText }}>{item.label} {index + 1}{saved[item.messageId] ? ` · ${tr('telegraph.draftCreated')}` : ''}</Text>
+        <Text style={{ color: p.mute }}>{formatDateTime(item.createdAt)}</Text>
       </Pressable>)}
-      {choices?.truncated && <Text style={{ color: p.mute }}>Showing the most recent available items.</Text>}
+      {choices?.truncated && <Text style={{ color: p.mute }}>{tr('telegraph.showingMostRecentAvailableItems')}</Text>}
       {chosen && <MessageSourcePreview threadId={threadId} planId={planId} mode={mode} messageId={chosen.messageId} />}
       {chosen && mode === 'memory' && (draft ? <View><Text accessibilityLiveRegion="polite" style={{ color: p.recvText }}>{draftSavedMessage(draft)}</Text>
-        <Button label="Open draft" onPress={() => { if (current()) router.push({ pathname: '/memory/[id]', params: { id: draft.id } } as never); }} /></View>
-        : <Button label={busy ? 'Creating draft…' : 'Create private draft'} disabled={busy || !choices?.memoryEnabled} onPress={() => void save()} />)}
-      {mode === 'memory' && choices && !choices.memoryEnabled && <Text style={{ color: p.mute }}>Saving to Memory is currently unavailable.</Text>}
-      {mode === 'photos' && choices && (!choices.sharingEnabled ? <Text style={{ color: p.mute }}>Photo forwarding is currently unavailable.</Text>
-        : <Button label="Choose a conversation" disabled={!chosen || busy} onPress={() => { if (current() && chosen) router.push({ pathname: '/messages/conversation-tools', params: { threadId, messageId: chosen.messageId, mode: 'forward' } } as never); }} />)}
+        <Button label={tr('telegraph.openDraft')} onPress={() => { if (current()) router.push({ pathname: '/memory/[id]', params: { id: draft.id } } as never); }} /></View>
+        : <Button label={busy ? tr('telegraph.creatingDraft') : tr('telegraph.createPrivateDraft')} disabled={busy || !choices?.memoryEnabled} onPress={() => void save()} />)}
+      {mode === 'memory' && choices && !choices.memoryEnabled && <Text style={{ color: p.mute }}>{tr('telegraph.savingMemoryCurrentlyUnavailable')}</Text>}
+      {mode === 'photos' && choices && (!choices.sharingEnabled ? <Text style={{ color: p.mute }}>{tr('telegraph.photoForwardingCurrentlyUnavailable')}</Text>
+        : <Button label={tr('telegraph.chooseAConversation')} disabled={!chosen || busy} onPress={() => { if (current() && chosen) router.push({ pathname: '/messages/conversation-tools', params: { threadId, messageId: chosen.messageId, mode: 'forward' } } as never); }} />)}
     </ScrollView>}
   </View>;
 }

@@ -23,12 +23,12 @@ import { failureLine } from '../../live/liveApi.ts';
 import {
   fetchCheckpoints, previewMeetingPoint, callRegroup, setArrival, closeCheckpoint, actionKey, refusalLine, ARRIVAL_WORDS,
   type RegroupRead, type MeetingCheckpoint, type MeetingPoint, type ArrivalState,
-} from './tripRegroup.ts';
+} from './tripRegroup.ts'; import { formatClock, formatSpan, tr } from '../../../i18n/index.ts'; import { dotted } from '../../../lib/inLine.ts';
 
 function hhmm(iso: string | null): string | null {
   if (!iso) return null;
   const d = new Date(iso);
-  return Number.isFinite(d.getTime()) ? `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : null;
+  return Number.isFinite(d.getTime()) ? formatClock(d) : null;
 }
 
 /** "2 arrived · 1 on the way · 1 not yet" — the crew's states without naming anyone's position. */
@@ -36,8 +36,8 @@ export function arrivalSummary(cp: MeetingCheckpoint): string {
   const counts = new Map<string, number>();
   for (const p of cp.participants) counts.set(String(p.arrivalState), (counts.get(String(p.arrivalState)) ?? 0) + 1);
   const order = ['arrived', 'en_route', 'late', 'pending', 'no_show'];
-  const parts = [...counts.entries()].sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])).map(([k, n]) => `${n} ${ARRIVAL_WORDS[k] ?? k}`);
-  return parts.length > 0 ? parts.join(' · ') : 'No one is listed for this checkpoint.';
+  const parts = [...counts.entries()].sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])).map(([k, n]) => (COUNTED[k] ? tr(COUNTED[k], { count: n }) : `${n} ${k}`));
+  return parts.length > 0 ? dotted(...parts) : tr('tripLive.noOneListedCheckpoint');
 }
 
 export function TripRegroupCard({ tripId }: { tripId: string }) {
@@ -77,65 +77,65 @@ export function TripRegroupCard({ tripId }: { tripId: string }) {
 
   return (
     <View style={s.wrap} testID="trip-regroup-card">
-      <View style={s.headRow}><Users size={16} color={color.deep} /><Text style={s.title}>Regroup</Text></View>
+      <View style={s.headRow}><Users size={16} color={color.deep} /><Text style={s.title}>{tr('tripLive.regroup')}</Text></View>
 
       {list === undefined ? <ActivityIndicator size="small" color={color.signal} testID="trip-regroup-loading" />
         : list.state === 'failed' ? (
           <View testID="trip-regroup-failed">
-            <Text style={s.error}>{failureLine(list.call, 'meeting checkpoints')}</Text>
-            <Pressable onPress={() => void load()} testID="trip-regroup-retry"><Text style={s.action}>Try again</Text></Pressable>
+            <Text style={s.error}>{failureLine(list.call, tr('tripLive.meetingCheckpoints'))}</Text>
+            <Pressable onPress={() => void load()} testID="trip-regroup-retry"><Text style={s.action}>{tr('common.tryAgain')}</Text></Pressable>
           </View>
-        ) : list.value.length === 0 && !refreshFailed ? <Text style={s.detail} testID="trip-regroup-none">No open meeting checkpoints.</Text>
+        ) : list.value.length === 0 && !refreshFailed ? <Text style={s.detail} testID="trip-regroup-none">{tr('tripLive.noOpenMeetingCheckpoints')}</Text>
         : list.value.map((cp) => (
           <View key={cp.id} style={s.checkpoint} testID={`trip-checkpoint-${cp.id}`}>
-            <Text style={s.cpTitle}><MapPin size={12} color={color.deep} /> {cp.label}{hhmm(cp.meetAt) ? ` · ${hhmm(cp.meetAt)}` : ''}</Text>
-            <Text style={s.detail}>{cp.pendingCount === 0 ? 'Everyone expected is here.' : `${cp.pendingCount} still expected`}</Text>
+            <Text style={s.cpTitle}><MapPin size={12} color={color.deep} /> {dotted(cp.label, hhmm(cp.meetAt))}</Text>
+            <Text style={s.detail}>{cp.pendingCount === 0 ? tr('tripLive.everyoneExpectedIsHere') : tr('tripLive.stillExpected', { count: cp.pendingCount })}</Text>
             <Text style={s.meta} testID={`trip-checkpoint-${cp.id}-states`}>{arrivalSummary(cp)}</Text>
             <View style={s.chips}>
               {(['en_route', 'arrived', 'late'] as ArrivalState[]).map((st) => (
                 <Pressable key={st} style={s.chip} disabled={busy} testID={`trip-checkpoint-${cp.id}-${st}`}
-                  onPress={() => void run(`arrival:${cp.id}:${st}`, (k) => setArrival(tripId, cp.id, st, k), `Marked you as ${ARRIVAL_WORDS[st]}.`)}>
+                  onPress={() => void run(`arrival:${cp.id}:${st}`, (k) => setArrival(tripId, cp.id, st, k), tr('tripLive.markedYouAs', { arrivalWord: ARRIVAL_WORDS[st] }))}>
                   <Text style={s.chipText}>{ARRIVAL_WORDS[st]}</Text>
                 </Pressable>
               ))}
               <Pressable style={s.chip} disabled={busy} testID={`trip-checkpoint-${cp.id}-met`}
-                onPress={() => void run(`close:${cp.id}:met`, (k) => closeCheckpoint(tripId, cp.id, 'met', k), 'Closed — everyone met.')}>
-                <Text style={s.chipText}>We met</Text>
+                onPress={() => void run(`close:${cp.id}:met`, (k) => closeCheckpoint(tripId, cp.id, 'met', k), tr('tripLive.closedEveryoneMet'))}>
+                <Text style={s.chipText}>{tr('tripLive.weMet')}</Text>
               </Pressable>
               <Pressable style={s.chip} disabled={busy} testID={`trip-checkpoint-${cp.id}-cancel`}
-                onPress={() => void run(`close:${cp.id}:cancelled`, (k) => closeCheckpoint(tripId, cp.id, 'cancelled', k), 'Checkpoint cancelled.')}>
-                <Text style={s.chipText}>Cancel it</Text>
+                onPress={() => void run(`close:${cp.id}:cancelled`, (k) => closeCheckpoint(tripId, cp.id, 'cancelled', k), tr('tripLive.checkpointCancelled'))}>
+                <Text style={s.chipText}>{tr('tripLive.cancelIt')}</Text>
               </Pressable>
             </View>
           </View>
         ))}
 
-      {refreshFailed && list?.state === 'ok' ? <View testID="trip-regroup-stale"><Text style={s.error}>Could not refresh the checkpoints. They may have changed.</Text><Pressable accessibilityRole="button" onPress={() => void load()}><Text style={s.action}>Try again</Text></Pressable></View> : null}
+      {refreshFailed && list?.state === 'ok' ? <View testID="trip-regroup-stale"><Text style={s.error}>{tr('tripLive.couldNotRefreshCheckpointsTheyMayHave')}</Text><Pressable accessibilityRole="button" onPress={() => void load()}><Text style={s.action}>{tr('common.tryAgain')}</Text></Pressable></View> : null}
       {point ? (
         <View style={s.point} testID="trip-meeting-point">
           {point.recommended ? (
             <>
-              <Text style={s.cpTitle}>Meet at {point.recommended.name}</Text>
-              <Text style={s.meta}>Longest journey {point.recommended.longestJourneyMinutes} min · crew total {point.recommended.groupBurdenMinutes} min</Text>
+              <Text style={s.cpTitle}>{tr('tripLive.meetAt', { name: point.recommended.name })}</Text>
+              <Text style={s.meta}>{tr('tripLive.longestJourneyCrewTotal', { span: formatSpan(point.recommended.longestJourneyMinutes, 'minute', 'short'), span2: formatSpan(point.recommended.groupBurdenMinutes, 'minute', 'short') })}</Text>
               {point.recommended.explanation.slice(0, 3).map((e) => <Text key={e} style={s.meta}>• {e}</Text>)}
             </>
-          ) : <Text style={s.detail} testID="trip-meeting-point-none">No meeting point could be worked out.</Text>}
+          ) : <Text style={s.detail} testID="trip-meeting-point-none">{tr('tripLive.noMeetingPointCouldWorkedOut')}</Text>}
           {point.explanation.slice(0, 2).map((e) => <Text key={e} style={s.meta}>{e}</Text>)}
-          {point.unplaced.length > 0 ? <Text style={s.meta}>{point.unplaced.length} of the crew couldn't be placed (no shared location).</Text> : null}
+          {point.unplaced.length > 0 ? <Text style={s.meta}>{tr('tripLive.ofCrewCouldntPlacedNoSharedLocation', { count: point.unplaced.length })}</Text> : null}
           {point.recommended ? (
             <Pressable style={s.goBtn} disabled={busy} testID="trip-regroup-here"
-              onPress={() => void run(`regroup:${point.recommended!.candidateId}`, (k) => callRegroup(tripId, { candidateId: point.recommended!.candidateId, idempotencyKey: k }), `Regroup called at ${point.recommended!.name}.`)}>
-              <Text style={s.goText}>Regroup here</Text>
+              onPress={() => void run(`regroup:${point.recommended!.candidateId}`, (k) => callRegroup(tripId, { candidateId: point.recommended!.candidateId, idempotencyKey: k }), tr('tripLive.regroupCalledAt', { name: point.recommended!.name }))}>
+              <Text style={s.goText}>{tr('tripLive.regroupHere')}</Text>
             </Pressable>
           ) : null}
         </View>
       ) : null}
 
       <View style={s.chips}>
-        <Pressable style={s.chip} disabled={busy} onPress={() => void suggest()} testID="trip-meeting-point-ask"><Text style={s.chipText}>Where should we meet?</Text></Pressable>
+        <Pressable style={s.chip} disabled={busy} onPress={() => void suggest()} testID="trip-meeting-point-ask"><Text style={s.chipText}>{tr('tripLive.whereShouldWeMeet')}</Text></Pressable>
         <Pressable style={s.chip} disabled={busy} testID="trip-regroup-call"
-          onPress={() => void run('regroup:recommended', (k) => callRegroup(tripId, { idempotencyKey: k }), 'Regroup called — the crew has a meeting checkpoint.')}>
-          <Text style={s.chipText}>Call a regroup</Text>
+          onPress={() => void run('regroup:recommended', (k) => callRegroup(tripId, { idempotencyKey: k }), tr('tripLive.regroupCalledCrewHasMeetingCheckpoint'))}>
+          <Text style={s.chipText}>{tr('tripLive.callARegroup')}</Text>
         </Pressable>
       </View>
       {note ? <Text style={s.note} testID="trip-regroup-note">{note}</Text> : null}
@@ -183,3 +183,12 @@ function useCheckpointList(
     setList((old) => (noAnswer && old?.state === 'ok' ? old : read));
   }, [tripId, setList, setRefreshFailed]);
 }
+
+/** How many of the crew are in each state. */
+const COUNTED: Partial<Record<string, 'tripLive.countArrived' | 'tripLive.countOnTheWay' | 'tripLive.countLate' | 'tripLive.countNotYet' | 'tripLive.countNoShow'>> = {
+  arrived: 'tripLive.countArrived',
+  en_route: 'tripLive.countOnTheWay',
+  late: 'tripLive.countLate',
+  pending: 'tripLive.countNotYet',
+  no_show: 'tripLive.countNoShow',
+};

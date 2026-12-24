@@ -26,7 +26,7 @@ import { useCrewSharing } from './useCrewSharing.ts';
 import type { CrewMemberCard as CrewMemberCardType } from './tripCrewLocation.ts';
 import { usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey.ts';
 import { crewPresenceBuckets } from './presence.ts';
-import { TripNearbyCard } from './TripNearbyCard.tsx';
+import { TripNearbyCard } from './TripNearbyCard.tsx'; import { formatTime, tr } from '../../../i18n/index.ts'; import { commaList } from '../../../lib/inLine.ts';
 
 interface Props {
   tripId: string;
@@ -54,29 +54,29 @@ function DensityMap({ members }: { members: CrewMemberCardType[] }) {
 
         {/* Density dot: active members */}
         {active.length > 0 && (
-          <View style={[dm.clusterDot, { top: '28%', left: '55%', backgroundColor: color.deep }]}>
+          <View style={[dm.clusterDot, { top: '28%', start: '55%', backgroundColor: color.deep }]}>
             <Text style={dm.clusterText}>{active.length}</Text>
           </View>
         )}
         {arrived.length > 0 && (
-          <View style={[dm.clusterDot, { top: '47%', left: '46%', backgroundColor: color.success }]}>
+          <View style={[dm.clusterDot, { top: '47%', start: '46%', backgroundColor: color.success }]}>
             <Text style={dm.clusterText}>{arrived.length}</Text>
           </View>
         )}
         {live.length > 0 && (
-          <View style={[dm.clusterDot, { top: '35%', left: '30%', backgroundColor: color.signalStrong }]} testID="crew-density-live">
+          <View style={[dm.clusterDot, { top: '35%', start: '30%', backgroundColor: color.signalStrong }]} testID="crew-density-live">
             <Text style={dm.clusterText}>{live.length}</Text>
           </View>
         )}
         {lastKnown.length > 0 && (
-          <View style={[dm.clusterDot, { top: '60%', left: '62%', backgroundColor: color.mute }]} testID="crew-density-last-known">
+          <View style={[dm.clusterDot, { top: '60%', start: '62%', backgroundColor: color.mute }]} testID="crew-density-last-known">
             <Text style={dm.clusterText}>{lastKnown.length}</Text>
           </View>
         )}
 
         {/* City label */}
         <View style={dm.cityLabel}>
-          <Text style={dm.cityText}>Approximate area</Text>
+          <Text style={dm.cityText}>{tr('tripLive.approximateArea')}</Text>
         </View>
       </View>
 
@@ -84,25 +84,25 @@ function DensityMap({ members }: { members: CrewMemberCardType[] }) {
       <View style={dm.legend}>
         <View style={dm.legendItem}>
           <View style={[dm.dot, { backgroundColor: color.signalStrong }]} />
-          <Text style={dm.legendText}>Live</Text>
+          <Text style={dm.legendText}>{tr('tripLive.live')}</Text>
         </View>
         <View style={dm.legendItem}>
           <View style={[dm.dot, { backgroundColor: color.success }]} />
-          <Text style={dm.legendText}>Arrived</Text>
+          <Text style={dm.legendText}>{tr('tripLive.arrived')}</Text>
         </View>
         <View style={dm.legendItem}>
           <View style={[dm.dot, { backgroundColor: color.deep }]} />
-          <Text style={dm.legendText}>Nearby</Text>
+          <Text style={dm.legendText}>{tr('tripLive.nearby')}</Text>
         </View>
         <View style={dm.legendItem}>
           <View style={[dm.dot, { backgroundColor: color.mute }]} />
-          <Text style={dm.legendText}>Last known</Text>
+          <Text style={dm.legendText}>{tr('tripLive.lastKnown')}</Text>
         </View>
       </View>
 
       <View style={dm.noteRow}>
         <Info size={11} color={color.mute} />
-        <Text style={dm.note}>These bubbles show approximate areas.</Text>
+        <Text style={dm.note}>{tr('tripLive.theseBubblesShowApproximateAreas')}</Text>
       </View>
     </View>
   );
@@ -113,21 +113,21 @@ function DensityMap({ members }: { members: CrewMemberCardType[] }) {
 type VisibilityLevel = 'hidden' | 'city_only' | 'neighborhood' | 'nearby' | 'arrived_only';
 
 const VISIBILITY_OPTIONS: { value: VisibilityLevel; label: string; sub: string }[] = [
-  { value: 'hidden',       label: 'Hidden',         sub: 'Hides routine updates. Stop temporary shares separately.' },
-  { value: 'city_only',   label: 'City only',       sub: 'Shows city name only' },
-  { value: 'neighborhood', label: 'Neighborhood',    sub: 'Shows district or area' },
-  { value: 'nearby',       label: 'Nearby',          sub: 'Shows when in the same area' },
-  { value: 'arrived_only', label: 'Arrived only',    sub: 'Only shows that you arrived, after you check in' },
+  { value: 'hidden',       label: tr('tripLive.hidden'),         sub: tr('tripLive.hidesRoutineUpdatesStopTemporaryShares') },
+  { value: 'city_only',   label: tr('tripLive.cityOnly'),       sub: tr('tripLive.showsCityNameOnly') },
+  { value: 'neighborhood', label: tr('tripLive.neighborhood'),    sub: tr('tripLive.showsDistrictOrArea') },
+  { value: 'nearby',       label: tr('tripLive.nearby'),          sub: tr('tripLive.showsWhenSameArea') },
+  { value: 'arrived_only', label: tr('tripLive.arrivedOnly'),    sub: tr('tripLive.onlyShowsArrivedAfterCheck') },
 ];
 
-const PAUSED = 'Location sharing is paused or off in Settings.';
+const PAUSED = tr('tripLive.locationSharingPausedOffSettings');
 
 function VisibilitySelector({ value, onChange, paused }: {
   value: VisibilityLevel; onChange: (v: VisibilityLevel) => void; /** Settings hide this person, so the choice waits. */ paused: boolean;
 }) {
   return (
     <View style={vs.wrap}>
-      <Text style={vs.label}>Default visibility</Text>
+      <Text style={vs.label}>{tr('tripLive.defaultVisibility')}</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={vs.row}>
         {VISIBILITY_OPTIONS.map((opt) => (
           <Pressable
@@ -142,7 +142,7 @@ function VisibilitySelector({ value, onChange, paused }: {
         ))}
       </ScrollView>
       <Text style={vs.sub}>
-        {paused ? `${PAUSED} The crew does not see your area, and your choice here counts when you turn sharing on again.` : VISIBILITY_OPTIONS.find((o) => o.value === value)?.sub ?? ''}
+        {paused ? tr('tripLive.theCrewDoesNotSeeAreaChoice', { paused: PAUSED }) : VISIBILITY_OPTIONS.find((o) => o.value === value)?.sub ?? ''}
       </Text>
     </View>
   );
@@ -173,38 +173,38 @@ function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { sto
   const ghostMode = prefs?.ghostModeEnabled ?? true;
   const notMember = typeof unknown === 'object' ? unknown : null;
   const stopButton = <Pressable accessibilityRole="button" disabled={stopping} style={s.shareBtn} onPress={() => { void sharing.stop(); }}>
-    <Text style={s.shareBtnText}>{stopping ? 'Stopping…' : 'Stop sharing'}</Text>
+    <Text style={s.shareBtnText}>{stopping ? tr('tripLive.stopping') : tr('tripLive.stopSharing')}</Text>
   </Pressable>;
-  const until = notMember?.until && new Date(notMember.until).toLocaleTimeString();
+  const until = notMember?.until && formatTime(notMember.until, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
   // Everybody may stop their own share. An older server lets only members do it, and does not say whether it still runs;
   // a removal normally stops it. Nothing about who sees what: somebody removed can be invited again while the share runs.
   const stopControls = notMember ? (<>
-    <Text style={s.controlSub}>{notMember.running ? `You are not a member of this trip, but your location share is still running. It ends at ${until} at the latest.`
-      : notMember.unsure ? 'You are not a member of this trip. Could not check whether your location share is still running.'
-      : until ? `You are no longer a member of this trip. Your share should have been stopped. It ends at ${until} at the latest.`
-      : 'Location sharing is for people who have joined this trip.'}</Text>
+    <Text style={s.controlSub}>{notMember.running ? tr('tripLive.youNotMemberTripButLocationShare', { until: until ?? '' })
+      : notMember.unsure ? tr('tripLive.youNotMemberTripCouldNotCheck')
+      : until ? tr('tripLive.youNoLongerMemberTripShareShould', { until })
+      : tr('tripLive.locationSharingPeopleWhoHaveJoinedTrip')}</Text>
     {[sharesNotice, startWarning, stopWarning].map(text => text ? <Text key={text} accessibilityRole="alert">{text}</Text> : null)}
-    {notMember.stopRefused && !notMember.running ? (until || notMember.unsure ? <Text style={s.controlSub}>It cannot be stopped here.</Text> : null)
+    {notMember.stopRefused && !notMember.running ? (until || notMember.unsure ? <Text style={s.controlSub}>{tr('tripLive.itCannotStoppedHere')}</Text> : null)
       : until || notMember.unsure || startWarning || stopWarning || stopping ? stopButton : null}
   </>) : (
     <>
       {own?.map(share => {
-        const names = share.allowedMemberIds?.map(id => visibleMembers.find(m => m.userId === id)?.name ?? 'Crew member'), alone = names?.length === 0;
+        const names = share.allowedMemberIds?.map(id => visibleMembers.find(m => m.userId === id)?.name ?? tr('tripLive.crewMember')), alone = names?.length === 0;
         return (
           <View key={share.sessionId}>
-            <Text style={s.controlLabel}>Temporary location sharing</Text>
-            {alone ? <Text style={s.controlSub}>Nobody you chose is on this trip any more, so nobody can see you through this share.</Text> : paused ? <Text style={s.controlSub}>{PAUSED} Nobody sees this share now. If you turn sharing on again before it ends, {names?.join(', ') || 'the crew members you chose'} can see it again.</Text>
-              : <Text style={s.controlSub}>Audience · {names?.join(', ') || 'Selected crew members'}</Text>}
-            <Text style={s.controlSub}>Ends at {new Date(share.expiresAt).toLocaleTimeString()}</Text>
-            {paused === null && <Text style={s.controlSub}>Could not check whether location sharing is paused in Settings.</Text>}
-            {sharing.ghostSure && !paused && <Text style={s.controlSub}>Ghost Mode hides this share until you turn it off.</Text>}
+            <Text style={s.controlLabel}>{tr('tripLive.temporaryLocationSharing')}</Text>
+            {alone ? <Text style={s.controlSub}>{tr('tripLive.nobodyChoseTripAnyMoreSoNobody')}</Text> : paused ? <Text style={s.controlSub}>{tr('tripLive.nobodySeesShareNowIfTurnSharing', { paused: PAUSED, names: commaList(names ?? []) || tr('tripLive.theCrewMembersChose') })}</Text>
+              : <Text style={s.controlSub}>{tr('tripLive.audience', { names: commaList(names ?? []) || tr('tripLive.selectedCrewMembers') })}</Text>}
+            <Text style={s.controlSub}>{tr('tripLive.endsAt', { time: formatTime(share.expiresAt, { hour: 'numeric', minute: '2-digit', second: '2-digit' }) })}</Text>
+            {paused === null && <Text style={s.controlSub}>{tr('tripLive.couldNotCheckWhetherLocationSharing')}</Text>}
+            {sharing.ghostSure && !paused && <Text style={s.controlSub}>{tr('tripLive.ghostModeHidesShareUntilTurnOff')}</Text>}
           </View>
         );
       })}
       {stopWarning ? <Text accessibilityRole="alert">{stopWarning}</Text>
-        : !own && unknown ? <Text accessibilityRole="alert">Could not check your active shares. Sharing may still be on.</Text>
+        : !own && unknown ? <Text accessibilityRole="alert">{tr('tripLive.couldNotCheckActiveSharesSharingMay')}</Text>
         : null}
-      {!!startWarning && <Text accessibilityRole="alert">{own?.length ? 'An earlier request to share may still arrive and change who sees you.' : startWarning}</Text>}
+      {!!startWarning && <Text accessibilityRole="alert">{own?.length ? tr('tripLive.anEarlierRequestShareMayStillArrive') : startWarning}</Text>}
       {!!sharesNotice && <Text accessibilityRole="alert">{sharesNotice}</Text>}
       {(!own || own.length > 0 || startWarning || stopWarning || stopping) && stopButton}
       {!!warning && <Text accessibilityRole="alert">{warning}</Text>}
@@ -216,7 +216,7 @@ function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { sto
   if (!featureEnabled) {
     return (
       <View style={s.disabled}>
-        <Text style={s.disabledText}>Crew location coordination is not available for this trip.</Text>
+        <Text style={s.disabledText}>{tr('tripLive.crewLocationCoordinationNotAvailable')}</Text>
         {stopControls}
         <TripNearbyCard tripId={tripId} hidden={ghostMode} />
       </View>
@@ -232,24 +232,24 @@ function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { sto
       {/* Ghost mode + share controls */}
       <View style={s.controlsCard}>
         {stopControls}
-        {notMember ? null : !prefs ? (sharing.loading ? <ActivityIndicator accessibilityLabel="Loading location settings" /> :
+        {notMember ? null : !prefs ? (sharing.loading ? <ActivityIndicator accessibilityLabel={tr('tripLive.loadingLocationSettings')} /> :
           <Pressable accessibilityRole="button" onPress={sharing.reload}>
-            <Text style={s.controlLabel}>Could not load location settings. Try again.</Text>
+            <Text style={s.controlLabel}>{tr('tripLive.couldNotLoadLocationSettingsTryAgain')}</Text>
           </Pressable>) : <>
 
         <View style={s.controlRow}>
           <View style={s.controlInfo}>
             <EyeOff size={16} color={color.mute} />
             <View>
-              <Text style={s.controlLabel}>Ghost Mode</Text>
-              <Text style={s.controlSub}>Hide your location from the crew map</Text>
+              <Text style={s.controlLabel}>{tr('tripLive.ghostMode')}</Text>
+              <Text style={s.controlSub}>{tr('tripLive.hideLocationFromCrewMap')}</Text>
             </View>
           </View>
           {saving ? (
             <ActivityIndicator size="small" color={color.signal} />
           ) : (
             <Switch
-              accessibilityLabel="Ghost Mode"
+              accessibilityLabel={tr('tripLive.ghostMode')}
               value={ghostMode}
               onValueChange={value => { void sharing.save({ ghostModeEnabled: value }); }}
               trackColor={{ true: color.signal }}
@@ -268,7 +268,7 @@ function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { sto
 
         {sharing.idle && <Pressable accessibilityRole="button" style={s.shareBtn} onPress={() => { setLiveShareOpen(true); }}>
           <Navigation size={15} color={color.signal} />
-          <Text style={s.shareBtnText}>Share location temporarily</Text>
+          <Text style={s.shareBtnText}>{tr('tripLive.shareLocationTemporarily')}</Text>
         </Pressable>}
         </>}
       </View>
@@ -281,10 +281,10 @@ function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { sto
         <View style={s.listHead}>
           <Users size={15} color={color.ink} />
           <Text ref={listTitle} testID="crew-list-title" style={s.listTitle}>
-            {totalCount} crew member{totalCount !== 1 ? 's' : ''}
+            {tr('tripLive.crewMembers', { count: totalCount })}
           </Text>
           <View style={{ flex: 1 }} />
-          <Pressable accessibilityRole="button" accessibilityLabel="Refresh crew map" onPress={() => { sharing.reload(); void refresh(); }} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('tripLive.refreshCrewMap')} onPress={() => { sharing.reload(); void refresh(); }} hitSlop={8}>
             <RefreshCw size={15} color={color.mute} />
           </Pressable>
         </View>
@@ -292,16 +292,16 @@ function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { sto
         <MenuFocusList order={members.map(m => m.userId)} fallback={listTitle}>
           {(loading || error) && members.length === 0 ? (
             <View style={s.center}>
-              {error ? <Text style={s.errorText}>{error}</Text> : null}{loading ? <ActivityIndicator accessibilityLabel="Loading crew" color={color.signal} /> : null}
+              {error ? <Text style={s.errorText}>{error}</Text> : null}{loading ? <ActivityIndicator accessibilityLabel={tr('tripLive.loadingCrew')} color={color.signal} /> : null}
             </View>
           ) : members.length === 0 ? (
             <View style={s.emptyWrap}>
               <MapPin size={28} color={color.faint} />
-              <Text style={s.emptyTitle}>No crew members yet</Text>
-              <Text style={s.emptySub}>Invite friends to your trip to see their approximate location here.</Text>
+              <Text style={s.emptyTitle}>{tr('tripLive.noCrewMembersYet')}</Text>
+              <Text style={s.emptySub}>{tr('tripLive.inviteFriendsTripSeeTheirApproximate')}</Text>
             </View>
           ) : (
-            <View>{error ? <Text style={s.controlSub} accessibilityLiveRegion="polite">{error}</Text> : null}{arrivalsUnknown ? <Text style={s.controlSub} accessibilityLiveRegion="polite">Could not check who has arrived. Somebody may be there already.</Text> : null}
+            <View>{error ? <Text style={s.controlSub} accessibilityLiveRegion="polite">{error}</Text> : null}{arrivalsUnknown ? <Text style={s.controlSub} accessibilityLiveRegion="polite">{tr('tripLive.couldNotCheckWhoHasArrivedSomebody')}</Text> : null}
               {members.map((m) => (
                 <CrewMemberCard
                   key={m.userId}
@@ -384,19 +384,19 @@ const dm = StyleSheet.create({
   },
   map: { height: 140, backgroundColor: '#DDE6E8', position: 'relative' },
   ringOuter: {
-    position: 'absolute', top: '15%', left: '20%',
+    position: 'absolute', top: '15%', start: '20%',
     width: CREW_MAP_RING_OUTER, height: CREW_MAP_RING_OUTER, borderRadius: CREW_MAP_RING_OUTER / 2,
     borderWidth: 1.5, borderColor: color.deep + '33',
     backgroundColor: color.deep + '08',
   },
   ringInner: {
-    position: 'absolute', top: '30%', left: '32%',
+    position: 'absolute', top: '30%', start: '32%',
     width: CREW_MAP_RING_INNER, height: CREW_MAP_RING_INNER, borderRadius: CREW_MAP_RING_INNER / 2,
     borderWidth: 1.5, borderColor: color.deep + '55',
     backgroundColor: color.deep + '14',
   },
   center: {
-    position: 'absolute', top: '45%', left: '47%',
+    position: 'absolute', top: '45%', start: '47%',
     width: icon.s14, height: icon.s14, borderRadius: icon.s14 / 2,
     backgroundColor: color.signal, borderWidth: 2, borderColor: color.paper,
   },
@@ -407,7 +407,7 @@ const dm = StyleSheet.create({
   },
   clusterText: { color: color.onInk, fontWeight: '800', fontSize: 10 },
   cityLabel: {
-    position: 'absolute', bottom: '10%', left: '5%',
+    position: 'absolute', bottom: '10%', start: '5%',
     backgroundColor: 'rgba(255,255,255,0.75)', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4,
   },
   cityText: { ...t.small, color: color.ink, fontWeight: '700', fontSize: 10 },

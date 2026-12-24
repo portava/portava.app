@@ -38,7 +38,6 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Video, ResizeMode, type AVPlaybackStatus } from 'expo-av';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ChevronLeft,
   MoreHorizontal,
   Play,
   Pause,
@@ -52,10 +51,11 @@ import {
   Rewind,
   FastForward,
 } from 'lucide-react-native';
+import { ChevronLeft } from '../../../components/icons/directional.tsx';
 
 import { color, space, radius, avatar, icon, dot } from '../../../theme/tokens.ts';
 import { CachedImage } from '../../../components/CachedImage.tsx';
-import { useHydratedMedia } from '../../../services/mediaUrl.ts';
+import { useHydratedMedia } from '../../../services/mediaUrl.ts'; import { useOnScreen } from '../../../hooks/useIsOnScreen.ts';
 import { hydratedMediaSource } from '../../../services/mediaRequestSource.ts';
 import { Avatar } from '../../../components/ui/Avatar.tsx';
 import { StampButton } from '../../../components/stamps/StampButton.tsx';
@@ -77,7 +77,7 @@ import {
   firstIndexOfGroup,
   relatedPerspectives, canonicalPlaceIdFor,
 } from '../state/perspectiveViewer.ts';
-import { relativeAgeLabel } from '../state/freshness.ts'; import { MediaContextSheet } from '../components/MediaContextSheet.tsx'; // §7 (census-media §19) — on this line so nothing below moves
+import { relativeAgeLabel } from '../state/freshness.ts'; import { ltrBox } from '../../../i18n/direction.ts'; import { MediaContextSheet } from '../components/MediaContextSheet.tsx'; // §7 (census-media §19) — on this line so nothing below moves
 
 const { width: SCREEN_W } = Dimensions.get('window');
 
@@ -138,9 +138,9 @@ export function MediaPerspectiveViewerScreen({
       <View style={styles.screen}>
         <TopBar entityLabel={input?.entityLabel ?? null} onClose={onClose} insetsTop={insets.top} />
         <View style={styles.emptyWrap}>
-          <Text style={styles.emptyTitle}>No perspective to show</Text>
+          <Text style={styles.emptyTitle}>{tr('media.noPerspectiveToShow')}</Text>
           <Text style={styles.emptyBody}>
-            This view isn't available right now. Your other lenses still work.
+            {tr('media.thisViewIsntAvailableRightNowOther')}
           </Text>
         </View>
       </View>
@@ -200,7 +200,7 @@ export function MediaPerspectiveViewerScreen({
         {/* RELATED PERSPECTIVES — jump between the entity's other groups (§14). */}
         {collection.grouped && related.length > 0 ? (
           <View style={styles.relatedBlock}>
-            <Text style={styles.relatedHeading}>Related perspectives</Text>
+            <Text style={styles.relatedHeading}>{tr('media.relatedPerspectives')}</Text>
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
@@ -213,7 +213,7 @@ export function MediaPerspectiveViewerScreen({
                   onPress={() => jumpToIndex(firstIndexOfGroup(collection, r.key))}
                   accessibilityRole="button"
                   accessibilityState={{ selected: r.active }}
-                  accessibilityLabel={`${r.label} perspectives`}
+                  accessibilityLabel={tr('media.perspectives2', { label: r.label })}
                 >
                   <Text style={[styles.chipText, r.active && styles.chipTextActive]}>{r.label}</Text>
                   {r.count > 0 ? (
@@ -246,7 +246,7 @@ function TopBar({
         style={styles.iconBtn}
         onPress={onClose}
         accessibilityRole="button"
-        accessibilityLabel="Back"
+        accessibilityLabel={tr('common.back')}
         hitSlop={8}
       >
         <ChevronLeft size={22} color={color.onInk} strokeWidth={2.5} />
@@ -258,7 +258,7 @@ function TopBar({
       ) : (
         <View style={{ flex: 1 }} />
       )}
-      <Pressable style={styles.iconBtn} onPress={onMore} disabled={!onMore} accessibilityRole="button" accessibilityLabel="What this is part of" testID="perspective-viewer-context" hitSlop={8}>
+      <Pressable style={styles.iconBtn} onPress={onMore} disabled={!onMore} accessibilityRole="button" accessibilityLabel={tr('media.whatPart')} testID="perspective-viewer-context" hitSlop={8}>
         <MoreHorizontal size={20} color={color.onInk} strokeWidth={2.2} />
       </Pressable>
     </View>
@@ -286,7 +286,7 @@ function PerspectiveFrame({ media }: { media: MediaProjection }) {
   const hydratedUrl = media.url ? hydrated[media.url] : undefined;
   const sourceState = playbackUriState(media.url ?? null, hydrated); const playbackUri = sourceState.state === 'ready' ? sourceState.uri : null; // 2026-10-24: no player until the source is loadable (a bare ref is never handed to <Video>)
   const unresolvable = isVideo && sourceState.state === 'unavailable'; void hydratedUrl;
-  const videoRef = useRef<Video>(null);
+  const videoRef = useRef<Video>(null); const inFront = useOnScreen(); useEffect(() => { if (!inFront) videoRef.current?.pauseAsync().catch(() => {}); }, [inFront]); // a page opened above it silences it
   const [isMuted, setIsMuted] = useState(false); // 2026-11-04: a video the viewer TAPS to play plays with sound (it was muted by default, so a tap played silence); a saved mute still wins
   const [isPlaying, setIsPlaying] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
@@ -384,32 +384,32 @@ function PerspectiveFrame({ media }: { media: MediaProjection }) {
         <>
           {hasPlaybackError || unresolvable ? (
             <Pressable
-              style={styles.playBadge}
+              style={[styles.playBadge, tailStyles.retryBadge]}
               onPress={retryPlayback}
               accessibilityRole="button"
-              accessibilityLabel="Retry video playback"
+              accessibilityLabel={tr('media.retryVideoPlayback')}
             >
               <RotateCcw size={18} color={color.onInk} strokeWidth={2.2} />
-              <Text style={styles.controlLabel}>Retry</Text>
+              <Text style={styles.controlLabel}>{tr('common.retry')}</Text>
             </Pressable>
           ) : (
             <Pressable
               style={styles.playBadge}
               onPress={togglePlay}
               accessibilityRole="button"
-              accessibilityLabel={isPlaying ? 'Pause video' : 'Play video'}
+              accessibilityLabel={isPlaying ? tr('media.pauseVideo') : tr('media.playVideo')}
             >
               {isPlaying
                 ? <Pause size={18} color={color.onInk} strokeWidth={2.2} />
                 : <Play size={18} color={color.onInk} strokeWidth={2.2} fill={color.onInk} />}
             </Pressable>
           )}
-          <View style={styles.videoControls} accessibilityLabel="Video controls">
+          <View style={[styles.videoControls, ltrBox()]} accessibilityLabel={tr('media.videoControls')}>{/* a video plays from left to right in every language, so back stays on the left */}
             <Pressable
               style={styles.controlButton}
               onPress={() => seekBy(-10_000)}
               accessibilityRole="button"
-              accessibilityLabel="Rewind 10 seconds"
+              accessibilityLabel={tr('media.rewind10Seconds')}
             >
               <Rewind size={16} color={color.onInk} />
             </Pressable>
@@ -417,7 +417,7 @@ function PerspectiveFrame({ media }: { media: MediaProjection }) {
               style={styles.controlButton}
               onPress={toggleMute}
               accessibilityRole="button"
-              accessibilityLabel={isMuted ? 'Unmute video' : 'Mute video'}
+              accessibilityLabel={isMuted ? tr('media.unmuteVideo') : tr('media.muteVideo')}
             >
               {isMuted ? <VolumeX size={16} color={color.onInk} /> : <Volume2 size={16} color={color.onInk} />}
             </Pressable>
@@ -425,7 +425,7 @@ function PerspectiveFrame({ media }: { media: MediaProjection }) {
               style={styles.controlButton}
               onPress={() => seekBy(10_000)}
               accessibilityRole="button"
-              accessibilityLabel="Forward 10 seconds"
+              accessibilityLabel={tr('media.forward10Seconds')}
             >
               <FastForward size={16} color={color.onInk} />
             </Pressable>
@@ -434,7 +434,7 @@ function PerspectiveFrame({ media }: { media: MediaProjection }) {
                 style={[styles.controlButton, showCaptions && styles.controlButtonActive]}
                 onPress={() => setShowCaptions((visible) => !visible)}
                 accessibilityRole="button"
-                accessibilityLabel={showCaptions ? 'Hide captions' : 'Show captions'}
+                accessibilityLabel={showCaptions ? tr('media.hideCaptions') : tr('media.showCaptions')}
                 accessibilityState={{ selected: showCaptions }}
               >
                 <Captions size={16} color={showCaptions ? color.ink : color.onInk} />
@@ -442,9 +442,9 @@ function PerspectiveFrame({ media }: { media: MediaProjection }) {
             ) : null}
           </View>
           <View
-            style={styles.videoProgressTrack}
+            style={[styles.videoProgressTrack, ltrBox()]}
             accessibilityRole="progressbar"
-            accessibilityLabel="Video progress"
+            accessibilityLabel={tr('media.videoProgress')}
             accessibilityValue={{ min: 0, max: 1, now: progress }}
           >
             <View style={[styles.videoProgressFill, { width: `${Math.round(progress * 100)}%` }]} />
@@ -454,7 +454,7 @@ function PerspectiveFrame({ media }: { media: MediaProjection }) {
               <Text style={styles.captionText}>{media.note}</Text>
             </View>
           ) : null}
-          {isBuffering ? <Text style={[styles.bufferingLabel, tailStyles.bufferingScrim]}>Loading video…</Text> : null}
+          {isBuffering ? <Text style={[styles.bufferingLabel, tailStyles.bufferingScrim]}>{tr('media.loadingVideo2')}</Text> : null}
         </>
       ) : null}
     </View>
@@ -498,11 +498,11 @@ function PerspectiveContext({
   // "Perspective: Street · 4m ago" — the §14 contextual headline.
   const headline = perspectiveLabel
     ? age
-      ? `Perspective: ${perspectiveLabel} · ${age}`
-      : `Perspective: ${perspectiveLabel}`
+      ? tr('media.perspective3', { perspectiveLabel, age })
+      : tr('media.perspective4', { perspectiveLabel })
     : age
-      ? `Perspective · ${age}`
-      : 'Perspective';
+      ? tr('media.perspective5', { age })
+      : tr('media.perspective2');
 
   // `entityId` is the entry entity (event, trip, person, …) and only Ask Compass
   // takes it; View Place and the reputation subject take `placeId`.
@@ -579,10 +579,10 @@ function PerspectiveContext({
             style={styles.pillBtn}
             onPress={() => onViewPlace(placeId)}
             accessibilityRole="button"
-            accessibilityLabel="View place"
+            accessibilityLabel={tr('media.viewPlace')}
           >
             <MapPin size={14} color={color.onInk} strokeWidth={2} />
-            <Text style={styles.pillText}>View Place</Text>
+            <Text style={styles.pillText}>{tr('media.viewPlace2')}</Text>
           </Pressable>
         ) : null}
 
@@ -591,10 +591,10 @@ function PerspectiveContext({
             style={styles.pillBtn}
             onPress={askCompass}
             accessibilityRole="button"
-            accessibilityLabel="Ask Compass"
+            accessibilityLabel={tr('media.askCompass')}
           >
             <Compass size={14} color={color.onInk} strokeWidth={2} />
-            <Text style={styles.pillText}>Ask Compass</Text>
+            <Text style={styles.pillText}>{tr('media.askCompass')}</Text>
           </Pressable>
         ) : null}
       </View>
@@ -659,7 +659,7 @@ const styles = StyleSheet.create({
   videoControls: {
     position: 'absolute',
     bottom: 14,
-    right: 14,
+    end: 14,
     flexDirection: 'row',
     gap: 8,
     alignItems: 'center',
@@ -803,6 +803,6 @@ const tailStyles = StyleSheet.create({
   // while the badge hugs the text.
   topTitleSlot: { flex: 1, alignItems: 'flex-start' },
   topTitleScrim: { flex: 0, flexShrink: 1, backgroundColor: 'rgba(17,17,15,0.59)', borderRadius: radius.pill, paddingHorizontal: space.sm, paddingVertical: 2, overflow: 'hidden' },
-  bufferingScrim: { backgroundColor: 'rgba(17,17,15,0.71)', borderRadius: radius.pill, paddingHorizontal: space.sm, paddingVertical: 2, overflow: 'hidden' },
+  bufferingScrim: { backgroundColor: 'rgba(17,17,15,0.71)', borderRadius: radius.pill, paddingHorizontal: space.sm, paddingVertical: 2, overflow: 'hidden' }, retryBadge: { width: 'auto', height: 'auto', minWidth: icon.s26, minHeight: icon.s26, paddingHorizontal: space.sm, paddingVertical: 4 }, // grows with the word for "Retry", which is long in some languages
 });
-import { playbackUriState } from '../../../services/playbackUri.ts'; // 2026-10-24 video playback: the one playback rule
+import { playbackUriState } from '../../../services/playbackUri.ts'; import { tr } from '../../../i18n/index.ts'; // 2026-10-24 video playback: the one playback rule

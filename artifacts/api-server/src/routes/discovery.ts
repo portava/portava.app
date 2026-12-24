@@ -82,7 +82,7 @@ import { annotateNewToMe, recordDiscoveryAlreadyKnown } from "../lib/placeIdBrid
 // to the OUTGOING slice only, behind discovery_candidate_projection_enabled
 // (2361, seeded OFF): with the flag off withDiscoveryCandidates returns the very
 // array it was handed, so the served JSON is byte-identical.
-import { withDiscoveryCandidates } from "../lib/discoveryCandidate.js";
+import { withDiscoveryCandidates } from "../lib/discoveryCandidate.js"; import { placeForReader } from "../lib/placeWords.js"; import { requestLocale, tr } from "../i18n/index.js";
 // `06` §5 cache metadata / `01` §7 "Cache B problem" — the five fields a cached
 // final order must not be stored without. Built once when the Compass ranker
 // returns, stored beside the page, and replayed verbatim on a hit.
@@ -220,10 +220,10 @@ function placeMustShowDisclaimer(accuracyStatus: string | null | undefined): boo
 
 function placeDisclaimerText(accuracyStatus: string | null | undefined): string | null {
   if (accuracyStatus === 'illustrative_only') {
-    return 'Illustrative image — this does not show the actual location.';
+    return tr("en", "discovery.illustrative"); // English: every reader of the city shares this place; the answer translates it (lib/placeWords.ts)
   }
   if (accuracyStatus === 'rejected') {
-    return 'This image may not show the actual location.';
+    return tr("en", "discovery.mayNotShowPlace");
   }
   return null;
 }
@@ -1870,7 +1870,7 @@ router.get("/discovery", async (req, res) => {
     // §7 New-to-Me annotation — additive, order-preserving, flag-gated, fail-safe.
     const annotatedSlice = await annotateNewToMe(getServiceClient(), callerUserId, slice);
     const candidateSlice = await withDiscoveryCandidates(getServiceClient(), withRecommendationIds(annotatedSlice, exposure), {
-      cacheLevel, cachedAt, scoredById: pdeScoredById, rankedBy: pdeScoredById ? "pde" : "none",
+      cacheLevel, cachedAt, scoredById: pdeScoredById, rankedBy: pdeScoredById ? "pde" : "none", locale: requestLocale(req),
       liveRankById: liveRanked.applied ? liveRanked.byId : null,
     }).then((c) => withLiveClaimsWithheld(c, liveFailA));  // §79 (A07): a failed live read fails closed — row served, its "now" claim withheld
     sendDiscoveryPlacesEnvelope(res, {
@@ -2124,7 +2124,7 @@ router.get("/discovery", async (req, res) => {
               // 06 §5: cachedAt is the entry's own write clock, which the TTL
               // check above already reads. Passing null discarded it.
               const cCandidates = await withDiscoveryCandidates(getServiceClient(), withRecommendationIds(cAnnotated, exposure), {
-                cacheLevel: "compass_candidate_hit", cachedAt: cCacheHit.at, scoredById: null, rankedBy: "compass", liveRankById: cSafe.applied ? cSafe.byId : null,  // §57: demoted rows only
+                cacheLevel: "compass_candidate_hit", locale: requestLocale(req), cachedAt: cCacheHit.at, scoredById: null, rankedBy: "compass", liveRankById: cSafe.applied ? cSafe.byId : null,  // §57: demoted rows only
                 // `06` §5 / DSV2-06 — the stored provenance is REPLAYED, not
                 // rebuilt. `rankedAt` inside it is the moment the ranker ran;
                 // re-stamping it here would report a rank that never happened.
@@ -2220,7 +2220,7 @@ router.get("/discovery", async (req, res) => {
             const cSlice     = windowC.places.map(toPublic);  // A14 — see serve path 1.
             const cFreshAnnotated = await annotateNewToMe(getServiceClient(), callerUserId, cSlice);
             const cFreshCandidates = await withDiscoveryCandidates(getServiceClient(), withRecommendationIds(cFreshAnnotated, exposure), {
-              cacheLevel: "compass_fresh_rank", cachedAt: Date.now(), scoredById: null, rankedBy: "compass", liveRankById: cSafeC.applied ? cSafeC.byId : null,  // §57: demoted rows only
+              cacheLevel: "compass_fresh_rank", locale: requestLocale(req), cachedAt: Date.now(), scoredById: null, rankedBy: "compass", liveRankById: cSafeC.applied ? cSafeC.byId : null,  // §57: demoted rows only
               provenanceById: cProvenanceById,
             }).then((c) => withLiveClaimsWithheld(c, liveFailC));  // §79 (A07): a failed live read fails closed — row served, its "now" claim withheld
             sendDiscoveryPlacesEnvelope(res, { places: cFreshCandidates, total: gateC.places.length, ...windowC.fields, destination, context: ctxLabel, cached: false, ageFilterMeta,
@@ -2318,7 +2318,7 @@ router.get("/discovery", async (req, res) => {
     const coldCandidates = await withDiscoveryCandidates(getServiceClient(), withRecommendationIds(coldAnnotated, exposure), {
       // scoredByPlaceId is always a Map here; it is EMPTY when no per-user
       // ranker ran (anonymous caller, or a ranker failure). Empty ⇒ "none".
-      cacheLevel: "miss", cachedAt: Date.now(),
+      cacheLevel: "miss", locale: requestLocale(req), cachedAt: Date.now(),
       scoredById: scoredByPlaceId.size > 0 ? scoredByPlaceId : null,
       rankedBy:   scoredByPlaceId.size > 0 ? "pde" : "none",
       liveRankById: coldLiveRanked.applied ? coldLiveRanked.byId : null,
@@ -2725,7 +2725,7 @@ router.get("/discovery/feed", async (req, res) => {
     // §7 New-to-Me annotation — additive, order-preserving, flag-gated, fail-safe.
     const feedAnnotated = await annotateNewToMe(getServiceClient(), viewerId, slice);
     const feedEnvelope = {
-      places: stampServedRecommendations(feedAnnotated, exposureForResponse(res, viewerId, feedSessionId)),  // §48 DV-40 — positions 0..n-1, exactly as the serve log writes them
+      places: stampServedRecommendations(feedAnnotated, exposureForResponse(res, viewerId, feedSessionId)).map((place) => placeForReader(requestLocale(req), place)),  // §48 DV-40 — positions 0..n-1, exactly as the serve log writes them
       events:   [],
       posts:    stampServedRecommendations(eventPosts as Array<DiscoveryEventPost & { id: string }>, exposureForResponse(res, viewerId, feedSessionId), feedAnnotated.length),  // …and the posts continue the same list
       memories: [],
@@ -3148,11 +3148,11 @@ router.get("/discovery/community", async (req, res) => {
     res.json({
       items: stampServedRecommendations(servedItems, exposureForResponse(res, communityViewerId)).map((i) => {  // §48 DV-40 — every served item carries its exposure id, anonymous included
         const a = voteAgg.get(i.id);
-        return {
+        return placeForReader(requestLocale(req), {
           ...i,
           isSaved: savedPlaceIds.has(i.id),
           ...(a ? { worthItCount: a.worthItCount, avgRating: a.avgRating, reviewCount: a.reviewCount } : {}),
-        };
+        });
       }),
       city,
       total: servedItems.length,
@@ -3890,7 +3890,7 @@ interface CuratedAndCanonicalPlaces {
  * response moves, and the `refusal` key an existing client has never seen is
  * simply ignored by it.
  */
-function sendDiscoveryPlacesEnvelope<T extends { total: number }>(
+function sendDiscoveryPlacesEnvelope<T extends { total: number; places: object[] }>(
   // `Response` is the fetch Response in this module (see fetchWithTimeout), so
   // the express one is taken from the function this forwards to — the same
   // spelling `sendGeocodeRefusal` above uses, for the same reason.
@@ -3925,8 +3925,8 @@ function sendDiscoveryPlacesEnvelope<T extends { total: number }>(
   // byte-identical to what it was, which is what lets
   // `src/test/discoveryCuratedSourceRefusal.test.ts` CONTROL 2 keep pinning the
   // exact key set and the exact order without being touched.
-  const body = {
-    ...envelope,
+  const locale = requestLocale(res.req); const body = {
+    ...envelope, places: envelope.places.map((place) => placeForReader(locale, place)), // after every cache: each reader's own words
     cursor: nextDiscoveryCursor(offset, PAGE_SIZE, envelope.total),
     ...(layover ? { layover } : {}),
   };

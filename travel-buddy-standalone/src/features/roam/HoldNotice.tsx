@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { AppState, Text, type StyleProp, type TextStyle } from "react-native";
+import { AppState, Text, type StyleProp, type TextStyle } from "react-native"; import { formatDateTime, tr } from '../../i18n/index.ts'; import { roamWord } from './roamWords.ts';
 
 type Held = { state?: string | null; heldUntil?: string | null };
 
@@ -7,11 +7,11 @@ type Held = { state?: string | null; heldUntil?: string | null };
 export const lapsedHold = (party: Held) =>
   !!party.heldUntil && party.state === "expired";
 
-/** During a hold the server still reports "approved". Nobody may go yet. */
+/** During a hold the server still reports "approved". Nobody may go yet. Words to show, never to compare. */
 export const partyState = (party: Held) =>
-  party.heldUntil && party.state === "approved"
-    ? "not confirmed"
-    : (party.state ?? "unavailable");
+  roamWord(party.heldUntil && party.state === "approved"
+    ? "not_confirmed"
+    : (party.state ?? "unavailable"));
 
 /** What a withdrawal did to a group's places. The server decides when they are
  * released. This only stops the claim that they are held once that time has
@@ -56,12 +56,12 @@ export function HoldNotice({
   return (
     <Text style={style}>
       {!held
-        ? "Someone withdrew and these places were released."
+        ? tr('gems.someoneWithdrewThesePlacesWereReleased')
         : !Number.isFinite(until)
-          ? "Someone withdrew. These places may be on hold. Refresh to check."
+          ? tr('gems.someoneWithdrewThesePlacesMayHoldRefresh')
           : until > Math.max(now, Date.now())
-            ? `Someone withdrew. Places are held until ${new Date(until).toLocaleString()}. Everyone in the group has to approve again before then, or the places are released.`
-            : "Someone withdrew and the time to approve again has passed. Refresh to check these places."}
+            ? tr('gems.someoneWithdrewPlacesHeldUntilEveryone', { dateTime: formatDateTime(until) })
+            : tr('gems.someoneWithdrewTimeApproveAgainHasPassed')}
     </Text>
   );
 }

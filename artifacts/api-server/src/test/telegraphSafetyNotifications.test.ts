@@ -174,7 +174,7 @@ describe("the templates, bands and words", () => {
     assert.equal(t.defaultPriority, "urgent", "P0 is interruptive only through urgent");
     assert.equal(t.category, "safe_return");
     assert.deepEqual(t.defaultChannels, ["in_app", "push"], "never the telegraph channel: no second message in the thread");
-    const r = renderTemplate(SAFETY_ALERT_EVENT, { actor: "@alice", signal: "asked for help", threadId: THREAD, label: SECRET_LABEL, note: SECRET_NOTE, preview: SECRET_NOTE })!;
+    const r = renderTemplate(SAFETY_ALERT_EVENT, { actor: "@alice", signal: "need_help", threadId: THREAD, label: SECRET_LABEL, note: SECRET_NOTE, preview: SECRET_NOTE })!;
     assert.equal(r.title, "Safety alert");
     assert.equal(r.body, "@alice asked for help");
     assert.equal(r.actionUrl, `/messages/${THREAD}`);
@@ -251,7 +251,7 @@ describe("who is told about a help request", () => {
     assert.deepEqual(sorted(routed), sorted([BOB, DANA, GINA]));
     for (const c of created) {
       assert.equal(c.eventType, "telegraph.sos");
-      assert.deepEqual(c.params, { actor: "@alice", signal: "asked for help", threadId: THREAD }, "fixed words; Alice does not show her real name");
+      assert.deepEqual(c.params, { actor: "@alice", signal: "need_help", threadId: THREAD }, "a fixed signal; Alice does not show her real name"); assert.equal(renderTemplate(c.eventType, c.params as Record<string, string>)!.body, "@alice asked for help");
       assert.equal(c.causalEventId, `MESSAGE:${MSG}`);
       assert.deepEqual(c.metadata, { cause: "SAFETY", signal: "need_help" });
       assert.equal("senderId" in c, false, "the privacy guard's Ghost Mode key is not passed: a person's own help request is not about their location");
@@ -263,7 +263,7 @@ describe("who is told about a help request", () => {
     const { deps, created } = recording();
     await notifySafetySignal(fake(world()), signal({ signal: "heads_up" }), { deps });
     assert.deepEqual(sorted(created.map((c) => c.userId)), sorted([BOB, DANA, GINA]));
-    assert.equal(created[0]!.params!.signal, "raised a safety heads-up");
+    assert.equal(renderTemplate(created[0]!.eventType, created[0]!.params as Record<string, string>)!.body, "@alice raised a safety heads-up");
   });
 
   it("the thread choices are not even read — an unreadable settings table cannot stop it", async () => {
@@ -381,7 +381,7 @@ describe("the ALL CLEAR is the safety producer's only when it ENDS something", (
     const r = await notifyNewMessage(fake(world({ messages: [needHelpQuick("h1", ALICE, "2026-10-17T10:00:00.000Z"), clear()] })), send(), { deps });
     assert.ok(r.status === "delegated" && r.outcome.status === "notified" && r.outcome.eventType === "telegraph.safety_all_clear");
     assert.deepEqual(sorted(created.map((c) => c.userId)), sorted([BOB, DANA, GINA]));
-    assert.equal(created[0]!.params!.signal, "posted ALL CLEAR");
+    assert.equal(renderTemplate(created[0]!.eventType, created[0]!.params as Record<string, string>)!.body, "@alice posted ALL CLEAR");
   });
 
   it("after a heads-up (SAFETY_ATTENTION), from anyone: the same", async () => {

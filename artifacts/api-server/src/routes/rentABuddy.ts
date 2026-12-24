@@ -121,7 +121,7 @@ export { POLICY_TEXT, CATEGORY_RISK_LEVELS, getCategoryRiskLevel };
 const ANSWER_WINDOW_COLUMNS =
   "status, expires_at, rab_starts_at, booking_date, rab_quote_version, rab_accepted_version, rab_quote_retired";
 
-const router = Router();
+const router = Router(); router.use("/rent-a-buddy", buddyAnswersInReadersLanguage);
 
 /** The subset of `req.log` this file uses. Optional everywhere — some callers
  *  (and some test shims) do not carry a logger. */
@@ -1428,7 +1428,7 @@ router.get("/rent-a-buddy/buddies/:buddyId", async (req, res) => {
 
   return res.json({
     buddy: mapProfile(profileRes.data)
-      ? { ...mapProfile(profileRes.data), trustScore, trustLabel, trustScoreBreakdown, passport }
+      ? { ...mapProfile(profileRes.data), trustScore, ...passportForReader(requestLocale(req), { trustLabel, trustScoreBreakdown, passport }) }
       : null,
     packages: (packagesRes.data ?? []).map((p: any) => ({
       id: p.id, buddyId: p.buddy_id, title: p.title, description: p.description,
@@ -2736,7 +2736,7 @@ router.get("/rent-a-buddy/bookings/:bookingId/late-rescue", async (req, res) => 
   if (!UUID_RE.test(id)) return res.status(404).json({ error: "not_found" });
   try {
     const db = sc(auth.client);
-    const result = await lateRescueView(db, auth.user.id, id);
+    const result = await lateRescueView(db, auth.user.id, id, tr(requestLocale(req), "sharedCard.buddy"));
     if (!result) return res.status(404).json({ error: "not_found" });
     const meetup = await db.rpc("rab_meetup_summary", { p_actor: auth.user.id, p_offer: id });
     if (meetup.error) throw meetup.error;
@@ -2850,7 +2850,7 @@ router.get("/rent-a-buddy/bookings/:bookingId/recovery", async (req, res) => {
   const offerId = String(req.params.bookingId);
   if (!UUID_RE.test(offerId)) return res.status(404).json({ error: "not_found" });
   try {
-    const result = await recoveryOffers(db, auth.user.id, offerId);
+    const result = await recoveryOffers(db, auth.user.id, offerId, tr(requestLocale(req), "sharedCard.buddy"));
     return res.status(result.status).json(result.body);
   } catch {
     return sendError(res, "degraded_unavailable", "Replacement offers could not be read.");
@@ -9919,3 +9919,8 @@ async function wasReadAsOff(serviceClient: any, log: RouteLog): Promise<boolean>
   return !error && !read.data?.enabled;
 }
 import { within } from "../lib/boundedReads.js";
+
+import { requestLocale, tr } from "../i18n/index.js";
+import { passportForReader } from "../services/passport/passportTexts.js";
+
+import { buddyAnswersInReadersLanguage } from "../services/rentBuddy/buddyTexts.js";

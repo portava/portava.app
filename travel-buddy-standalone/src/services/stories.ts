@@ -125,15 +125,15 @@ export async function uploadStoryMedia(localUri: string, mediaType: string, owne
 export async function getStoriesFeed(): Promise<StoryFeedResult | { ok: false; message: string }> {
   try {
     const res = await fetchOwnedApi('/api/stories/feed');
-    if (!res.ok || res.status !== 200) return { ok: false, message: 'Stories could not be loaded.' };
+    if (!res.ok || res.status !== 200) return { ok: false, message: tr('stories.storiesCouldNotLoaded') };
     const json = await res.json();
     if (!Array.isArray(json?.users) || !json.users.every((u: StoryFeedUser) =>
       !!u?.userId && Array.isArray(u.stories) && u.stories.every(s => s?.owner_id === u.userId))) {
-      return { ok: false, message: 'Stories could not be read.' };
+      return { ok: false, message: tr('stories.storiesCouldNotRead') };
     }
     return { ok: true, users: json.users };
   } catch {
-    return { ok: false, message: 'Please check your sign-in and try again.' };
+    return { ok: false, message: tr('stories.pleaseCheckSignTryAgain') };
   }
 }
 
@@ -142,7 +142,7 @@ export async function getStoriesFeed(): Promise<StoryFeedResult | { ok: false; m
 /** This endpoint also records a viewer. Never call it for prefetch or a feed preview. */
 export async function getStory(id: string, expectedAuthor?: string, isCurrent?: () => boolean):
   Promise<{ ok: true; story: Story } | { ok: false; message: string; unavailable?: boolean }> {
-  const failure = { ok: false as const, message: 'Could not verify this story.' };
+  const failure = { ok: false as const, message: tr('stories.couldNotVerifyStory') };
   if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return failure;
   try {
     const res = await fetchOwnedApi('/api/stories/' + id, { isCurrent });
@@ -187,8 +187,8 @@ function matchesPublication(row: unknown, input: CreateStoryInput, owner: Messag
 export async function createStory(input: CreateStoryInput, owner = captureMessagingOwnerRequest(), operationId?: string): Promise<
   { ok: true; story: Story } | { ok: false; message: string; uncertain?: boolean; /** This request never left the phone. */ notSent?: true }
 > {
-  if (!owner?.isCurrent()) return { ok: false, message: 'Sign in again before posting your story.' };
-  const uncertain = { ok: false, uncertain: true, message: 'Publication could not be confirmed.' } as const;
+  if (!owner?.isCurrent()) return { ok: false, message: tr('stories.signAgainBeforePostingStory') };
+  const uncertain = { ok: false, uncertain: true, message: tr('stories.publicationCouldNotConfirmed') } as const;
   try {
     const res = await fetchOwnedApi('/api/stories', {
       owner, method: 'POST',
@@ -210,7 +210,7 @@ export async function createStory(input: CreateStoryInput, owner = captureMessag
     // conflict is not listed, because the upload may still be live as another Story.
     const settled = res.status === 409 && ['story_already_shared', 'story_share_cancelled'].includes(story?.error);
     if (settled || (!res.ok && [400, 401, 403, 413, 429].includes(res.status) && typeof story?.error === 'string')) {
-      return { ok: false, message: typeof story.message === 'string' ? story.message : 'Story refused. Check your draft and try again.' };
+      return { ok: false, message: typeof story.message === 'string' ? story.message : tr('stories.storyRefusedCheckDraftTryAgain') };
     }
   } catch (error) { if (requestNotSent(error)) return { ...uncertain, notSent: true }; /* Otherwise the server may have committed before the connection ended. */ }
   return uncertain;
@@ -259,14 +259,14 @@ export async function deleteStory(id: string): Promise<{ ok: boolean; message?: 
     const res = await fetch(`${apiBase()}/api/stories/${id}`, { method: 'DELETE', headers });
     return { ok: res.status === 204 };
   } catch (e: any) {
-    return { ok: false, message: e?.message ?? 'Network error' };
+    return { ok: false, message: e?.message ?? tr('common.networkError') };
   }
 }
 
 // ── Viewers ───────────────────────────────────────────────────────────────────
 
 export async function getViewers(storyId: string): Promise<ViewersResult | { ok: false; message: string }> {
-  const unavailable = { ok: false as const, message: 'Viewers could not be loaded.' };
+  const unavailable = { ok: false as const, message: tr('stories.viewersCouldNotLoaded') };
   try {
     const res = await fetchOwnedApi(`/api/stories/${encodeURIComponent(storyId)}/viewers`);
     if (res.status !== 200) return unavailable;
@@ -311,7 +311,7 @@ export async function replyToStory(storyId: string, message: string, owner = cap
 export async function saveToHighlight(storyId: string): Promise<
   { ok: true; highlightId: string; linked?: false } | { ok: false; message: string }
 > {
-  const failed = { ok: false as const, message: 'Could not confirm the save. Check your highlights before trying again.' };
+  const failed = { ok: false as const, message: tr('stories.couldNotConfirmSaveCheckHighlightsBefore') };
   try {
     // The story can create only one highlight. Keep the same command on retry
     // even after the app restarts or a reply is lost between create and link.
@@ -334,7 +334,7 @@ export async function getCloseFriends(): Promise<{ ok: true; closeFriends: Close
     if (!res.ok) return { ok: false, message: `HTTP ${res.status}` };
     return { ok: true, ...(await res.json()) };
   } catch (e: any) {
-    return { ok: false, message: e?.message ?? 'Network error' };
+    return { ok: false, message: e?.message ?? tr('common.networkError') };
   }
 }
 
@@ -350,7 +350,7 @@ export async function addCloseFriend(userId: string): Promise<{ ok: boolean; mes
     }
     return { ok: true };
   } catch (e: any) {
-    return { ok: false, message: e?.message ?? 'Network error' };
+    return { ok: false, message: e?.message ?? tr('common.networkError') };
   }
 }
 
@@ -370,7 +370,7 @@ import { postLocalBinary } from './media/postLocalBinary.ts';
 import { extractVideoPoster } from './media/mediaProcessing.ts';
 import { attachPosterInBackground, deviceGeneralPosterDeps } from './media/generalVideoPoster.ts';
 // §37 MD282 (census-media §37): the device compression seam. At the TAIL for the same reason.
-import { videoUriForUpload } from './media/videoCompression.ts';
+import { videoUriForUpload } from './media/videoCompression.ts'; import { tr } from '../i18n/index.ts';
 
 // ── Your own live stories (PLAT-F33) ──────────────────────────────────────────
 // GET /me/stories. The feed never includes the viewer's own stories, so this is
@@ -378,14 +378,14 @@ import { videoUriForUpload } from './media/videoCompression.ts';
 // Appended at the foot so no cited line above moves.
 export async function getMyStories(owner = captureMessagingOwnerRequest(), upload?: string): Promise<{ ok: true; user: StoryFeedUser } | { ok: false; disabled: boolean; message: string; /** No list came: the request was not sent, was refused or failed, or its reply cannot be read. */ noAnswer?: true }> {
   try {
-    if (!owner?.isCurrent()) return { ok: false, disabled: false, message: 'Please sign in again.' };
+    if (!owner?.isCurrent()) return { ok: false, disabled: false, message: tr('stories.pleaseSignInAgain') };
     const res = await fetchOwnedApi('/api/me/stories', { owner, headers: upload ? { 'X-Story-Upload': upload } : undefined });
     const j = await res.json().catch(() => null) as { error?: string; message?: string; author?: StoryAuthor; stories?: Story[] } | null;
-    if (!res.ok) return { ok: false, disabled: j?.error === 'feature_disabled', noAnswer: true, message: j?.message ?? 'Your stories could not be loaded.' };
+    if (!res.ok) return { ok: false, disabled: j?.error === 'feature_disabled', noAnswer: true, message: j?.message ?? tr('stories.yourStoriesCouldNotLoaded') };
     if (res.status !== 200 || !owner.isCurrent() || j?.author?.userId !== owner.ownerId || !Array.isArray(j.stories)
-        || j.stories.some(row => row?.owner_id !== owner.ownerId)) return { ok: false, disabled: false, noAnswer: true, message: 'Your stories could not be read.' };
+        || j.stories.some(row => row?.owner_id !== owner.ownerId)) return { ok: false, disabled: false, noAnswer: true, message: tr('stories.yourStoriesCouldNotRead') };
     return { ok: true, user: { ...j.author, stories: j.stories, hasUnviewed: false } };
   } catch {
-    return { ok: false, disabled: false, noAnswer: true, message: 'You appear to be offline. Check your connection and try again.' };
+    return { ok: false, disabled: false, noAnswer: true, message: tr('stories.youAppearOfflineCheckConnectionTryAgain') };
   }
 }

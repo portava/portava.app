@@ -38,7 +38,7 @@ import { View, Pressable, StyleSheet } from 'react-native';
 import { Plus, Minus, Compass } from 'lucide-react-native';
 import type { CameraRef } from '@maplibre/maplibre-react-native';
 import { radius, space, avatar, icon } from '../../theme/tokens.ts';
-import { mapChrome } from '../../theme/mapChrome.ts';
+import { mapChrome } from '../../theme/mapChrome.ts'; import { tr } from '../../i18n/index.ts';
 
 /** One zoom level per tap. */
 export const ZOOM_STEP = 1;
@@ -102,7 +102,7 @@ export function MapFloatingControls({
           style={s.btn}
           onPress={() => stepZoom(ZOOM_STEP, onZoomIn)}
           hitSlop={8}
-          accessibilityLabel="Zoom in"
+          accessibilityLabel={tr('map.zoomIn')}
           accessibilityRole="button"
         >
           <Plus size={icon.s18} color={mapChrome.textOnDark} />
@@ -112,7 +112,7 @@ export function MapFloatingControls({
           style={s.btn}
           onPress={() => stepZoom(-ZOOM_STEP, onZoomOut)}
           hitSlop={8}
-          accessibilityLabel="Zoom out"
+          accessibilityLabel={tr('map.zoomOut')}
           accessibilityRole="button"
         >
           <Minus size={icon.s18} color={mapChrome.textOnDark} />
@@ -123,7 +123,7 @@ export function MapFloatingControls({
         style={[s.card, s.compassBtn]}
         onPress={resetNorth}
         hitSlop={8}
-        accessibilityLabel="Reset orientation to north"
+        accessibilityLabel={tr('map.resetOrientationToNorth')}
         accessibilityRole="button"
       >
         <Compass size={icon.s18} color={mapChrome.signal} />
@@ -135,7 +135,7 @@ export function MapFloatingControls({
 const s = StyleSheet.create({
   container: {
     position: 'absolute',
-    right: space.md,
+    end: space.md,
     alignItems: 'center',
     gap: space.sm,
     zIndex: 20,

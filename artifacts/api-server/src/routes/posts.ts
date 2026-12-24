@@ -41,7 +41,7 @@ import {
 import { upsertCityStamp } from "../lib/stampHelper";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { awardStamp } from "../services/passport/StampAwardEngine.js";
-import { placelessAward, FIRST_POSTCARD_STAMP_LOCATION_TEXT } from "../services/passport/nonPresenceStampAwards.js";
+import { placelessAward, FIRST_POSTCARD_STAMP_ACHIEVEMENT } from "../services/passport/nonPresenceStampAwards.js";
 import { evaluateAndAwardCriteria } from "../lib/stamps/criteria/index.js";
 import { getServiceClient } from "../lib/supabase"; import { removeFromOwnCollections } from "../lib/collectionUnfile.js";
 import { stampEntity, unstampEntity } from "../services/stamps/ContentStampService.js"; import { recountPostCounter, loadPostEngagement, UNKNOWN_POST_ENGAGEMENT, type PostEngagement } from "../lib/postCounters.js"; import { FailedSources, readWhole, readWholeColumn, afterKey, asResult } from "../lib/feedReads.js"; // census-media §47: counts exact, never stamped or served over a failed read
@@ -51,7 +51,7 @@ import { writePulseGeoTag } from "../services/location/PulseGeoTagService";
 import { processTagging } from "../services/tagging/TaggingService.js";
 import { recordActivityEvent } from "../compass/CompassActiveUserRewardEngine.js";
 import { invalidate as invalidateCompassCache } from "../compass/CompassCacheEngine.js";
-import { NotificationService } from "../services/notifications/NotificationService.js";
+import { NotificationService } from "../services/notifications/NotificationService.js"; import { noticeLocales } from "../services/notifications/noticeLanguage.js";
 import { NotificationRouter } from "../services/notifications/NotificationRouter.js";
 import { notifyPostLiked, notifyPostCommented, notifyCommentReplied } from "../services/notifications/socialActivityNotifier.js";
 import { isKillSwitchEngaged, killSwitchStateUnknown, KILL_SWITCH_UNKNOWN_MESSAGE } from '../lib/featureFlags.js';
@@ -908,7 +908,7 @@ router.post("/posts", async (req, res) => {
                   sourceType: "posts",
                   sourceId:   (data as any).id,
                   params: {
-                    location: locationCity ?? locationCountry ?? "your travels",
+                    ...(locationCity || locationCountry ? { location: (locationCity || locationCountry)! } : { achievement: "travels" }),
                     stamps:   awardedSlugs.join(","),
                     count:    String(awardedSlugs.length),
                   },
@@ -944,7 +944,7 @@ router.post("/posts", async (req, res) => {
               eventType:  "passport.stamp_earned",
               sourceType: "postcards",
               sourceId:   (data as any).id,
-              params:     { location: FIRST_POSTCARD_STAMP_LOCATION_TEXT },
+              params:     { achievement: FIRST_POSTCARD_STAMP_ACHIEVEMENT },
             });
             if (row) await notifRouter.route(row);
           }
@@ -1001,18 +1001,18 @@ router.post("/posts", async (req, res) => {
         });
         if (taggedIds.length > 0) {
           const { data: taggerProfile } = await sc.from('profiles').select('handle').eq('id', user.id).single();
-          const taggerHandle = (taggerProfile as any)?.handle ?? 'someone';
+          const taggerHandle = (taggerProfile as any)?.handle ?? '', locales = await noticeLocales(sc, taggedIds);
           const notifSvc   = new NotificationService(sc);
           const notifRouter = new NotificationRouter(sc);
           await Promise.allSettled(
             taggedIds.map(async (taggedId) => {
               const row = await notifSvc.create({
-                userId: taggedId,
+                userId: taggedId, locale: locales.get(taggedId),
                 eventType: 'pulse.user_tagged',
                 actorId: user.id,
                 sourceType: 'post',
                 sourceId: (data as any).id,
-                params: { taggerHandle, postId: (data as any).id, context: `@${taggerHandle} mentioned you in a post.` },
+                params: { taggerHandle, postId: (data as any).id, mentionedIn: 'post' },
               });
               if (row) await notifRouter.route(row);
             }),
@@ -2984,18 +2984,18 @@ router.post("/posts/:postId/comments", async (req, res) => {
         });
         if (taggedIds.length > 0) {
           const { data: taggerProfile } = await sc.from('profiles').select('handle').eq('id', user.id).single();
-          const taggerHandle = (taggerProfile as any)?.handle ?? 'someone';
+          const taggerHandle = (taggerProfile as any)?.handle ?? '', locales = await noticeLocales(sc, taggedIds);
           const notifSvc    = new NotificationService(sc);
           const notifRouter  = new NotificationRouter(sc);
           await Promise.allSettled(
             taggedIds.map(async (taggedId) => {
               const row = await notifSvc.create({
-                userId: taggedId,
+                userId: taggedId, locale: locales.get(taggedId),
                 eventType: 'pulse.user_tagged',
                 actorId: user.id,
                 sourceType: 'comment',
                 sourceId: (comment as any).id,
-                params: { taggerHandle, postId, context: `@${taggerHandle} mentioned you in a comment.` },
+                params: { taggerHandle, postId, mentionedIn: 'comment' },
               });
               if (row) await notifRouter.route(row);
             }),
@@ -3664,18 +3664,18 @@ router.post("/posts/:postId/comments/:commentId/replies", async (req, res) => {
         });
         if (taggedIds.length > 0) {
           const { data: taggerProfile } = await scTagging.from('profiles').select('handle').eq('id', user.id).single();
-          const taggerHandle = (taggerProfile as any)?.handle ?? 'someone';
+          const taggerHandle = (taggerProfile as any)?.handle ?? '', locales = await noticeLocales(scTagging, taggedIds);
           const notifSvc   = new NotificationService(scTagging);
           const notifRouter = new NotificationRouter(scTagging);
           await Promise.allSettled(
             taggedIds.map(async (taggedId) => {
               const row = await notifSvc.create({
-                userId: taggedId,
+                userId: taggedId, locale: locales.get(taggedId),
                 eventType: 'pulse.user_tagged',
                 actorId: user.id,
                 sourceType: 'comment',
                 sourceId: (reply as any).id,
-                params: { taggerHandle, postId, context: `@${taggerHandle} mentioned you in a reply.` },
+                params: { taggerHandle, postId, mentionedIn: 'reply' },
               });
               if (row) await notifRouter.route(row);
             }),
@@ -3992,11 +3992,11 @@ async function finishPostTagging(
     const waiting = tagged.filter((id) => !done.has(id));
     if (waiting.length === 0) return;
     const { data: tagger } = await sc.from('profiles').select('handle').eq('id', ctx.authorId).maybeSingle();
-    const taggerHandle = (tagger as any)?.handle ?? 'someone';
+    const taggerHandle = (tagger as any)?.handle ?? '', locales = await noticeLocales(sc, waiting);
     await Promise.allSettled(waiting.map(async (userId) => {
       const sent = await new NotificationService(sc).create({
-        userId, eventType: 'pulse.user_tagged', actorId: ctx.authorId, sourceType: 'post', sourceId: row.id,
-        params: { taggerHandle, postId: row.id, context: `@${taggerHandle} mentioned you in a post.` },
+        userId, locale: locales.get(userId), eventType: 'pulse.user_tagged', actorId: ctx.authorId, sourceType: 'post', sourceId: row.id,
+        params: { taggerHandle, postId: row.id, mentionedIn: 'post' },
       });
       if (sent) await new NotificationRouter(sc).route(sent);
     }));

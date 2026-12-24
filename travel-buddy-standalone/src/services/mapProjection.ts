@@ -24,7 +24,7 @@ import { withServiceRequest } from './serviceRequest.ts';
  */
 import { isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
-import type { MapObject, MapObjectKind } from '../types/mapObjects.ts';
+import type { MapObject, MapObjectKind } from '../types/mapObjects.ts'; import { tr } from '../i18n/index.ts';
 
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -102,7 +102,7 @@ export async function fetchMapProjection(
       return { ok: true, data: disabledEnvelope() };
     }
     const token = await request.token(freshApiToken);
-    if (!token) return { ok: false, error: 'Not authenticated' };
+    if (!token) return { ok: false, error: tr('map.notAuthenticated') };
 
     const { west, south, east, north } = opts.bbox;
     const params = new URLSearchParams({
@@ -121,11 +121,11 @@ export async function fetchMapProjection(
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        return { ok: false, error: (body as any).message ?? `Request failed (${res.status})` };
+        return { ok: false, error: (body as any).message ?? tr('map.requestFailed', { status: res.status }) };
       }
       const body = (await res.json()) as Partial<MapProjectionEnvelope>;
       if (!body || typeof body.enabled !== 'boolean' || !Array.isArray(body.objects)) {
-        return { ok: false, error: 'The map response could not be read. Try again.' };
+        return { ok: false, error: tr('map.theMapResponseCouldNotReadTry') };
       }
       return {
         ok: true,
@@ -141,10 +141,10 @@ export async function fetchMapProjection(
       };
     } catch (err: any) {
       if (err?.name === 'AbortError') return { ok: false, error: 'aborted' };
-      return { ok: false, error: err?.message ?? 'Network error' };
+      return { ok: false, error: err?.message ?? tr('common.networkError') };
     }
 
-  }, { signal: opts.signal }).catch((e: unknown): MapProjectionResult => { return { ok: false, error: e instanceof Error ? e.message : 'Network error' }; });
+  }, { signal: opts.signal }).catch((e: unknown): MapProjectionResult => { return { ok: false, error: e instanceof Error ? e.message : tr('common.networkError') }; });
 }
 
 /**

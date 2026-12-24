@@ -12,7 +12,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
+  ActivityIndicator, Platform,
   ScrollView,
   Share,
   StyleSheet,
@@ -21,8 +21,8 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { getIdentityPublicKey } from '../lib/cryptoIdentity.ts';
-import { deriveSafetyNumberForThread } from '../lib/mlsSession.ts';
+import { getIdentityPublicKey } from '../lib/cryptoIdentity.ts'; import { isolate, tr, withoutMarks } from '../i18n/index.ts'; import { trx } from '../i18n/rich.ts';
+import { deriveSafetyNumberForThread } from '../lib/mlsSession.ts'; import { ltrText } from '../i18n/index.ts';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -73,12 +73,12 @@ export function SafetyNumberScreen({ peerName, threadId, onDismiss }: Props) {
         // the server — see deriveSafetyNumberForThread.
         const num = await deriveSafetyNumberForThread(threadId);
         if (!num) {
-          setError('This conversation is not encrypted yet, so there is nothing to verify.');
+          setError(tr('safety.thisConversationNotEncryptedYetSoThere'));
           return;
         }
         if (!cancelled) setSafetyNumber(num);
       } catch (err) {
-        if (!cancelled) setError('Could not compute safety number. Please try again.');
+        if (!cancelled) setError(tr('safety.couldNotComputeSafetyNumberPleaseTry'));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -89,7 +89,7 @@ export function SafetyNumberScreen({ peerName, threadId, onDismiss }: Props) {
   const handleShare = useCallback(async () => {
     if (!safetyNumber) return;
     await Share.share({
-      message: `Safety number with ${peerName} (Portava):\n${formatSafetyNumber(safetyNumber).join('\n')}`,
+      message: withoutMarks([tr('system.shareSafetyNumber', { name: peerName }), ...formatSafetyNumber(safetyNumber)].join('\n')), // no invisible marks: the number is copied and compared, and digits keep their order without them
     });
   }, [safetyNumber, peerName]);
 
@@ -99,20 +99,20 @@ export function SafetyNumberScreen({ peerName, threadId, onDismiss }: Props) {
     <View style={[styles.container, { paddingBottom: insets.bottom + 16 }]}>
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity onPress={onDismiss} accessibilityLabel="Close safety number screen">
+        <TouchableOpacity onPress={onDismiss} accessibilityLabel={tr('safety.closeSafetyNumberScreen')}>
           <Text style={styles.closeBtn}>✕</Text>
         </TouchableOpacity>
-        <Text style={styles.title}>Safety Number</Text>
+        <Text style={styles.title}>{tr('safety.safetyNumber')}</Text>
         <View style={styles.headerSpacer} />
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.subtitle}>
-          Your chat with <Text style={styles.peerName}>{peerName}</Text> is end-to-end encrypted.
+          {trx('safety.yourChatEndEndEncrypted', { peerName: <Text style={styles.peerName}>{isolate(peerName)}</Text> })}
         </Text>
 
         <Text style={styles.instructions}>
-          Compare this number with {peerName} in person or via a trusted channel. If it matches on both devices, your conversation is private and has not been tampered with.
+          {tr('safety.compareNumberPersonViaTrustedChannel', { peerName })}
         </Text>
 
         {loading && (
@@ -126,10 +126,10 @@ export function SafetyNumberScreen({ peerName, threadId, onDismiss }: Props) {
         )}
 
         {!loading && !error && rows.length > 0 && (
-          <View style={styles.numberGrid} accessibilityLabel={`Safety number: ${rows.join(' ')}`}>
+          <View style={styles.numberGrid} accessibilityLabel={tr('safety.safetyNumber2', { rows: rows.join(' ') })}>
             {rows.map((chunk, idx) => (
               <Text key={idx} style={styles.numberRow} selectable>
-                {chunk.match(/.{1,5}/g)?.join(' ') ?? chunk}
+                {ltrText(chunk.match(/.{1,5}/g)?.join(' ') ?? chunk)}
               </Text>
             ))}
           </View>
@@ -139,15 +139,15 @@ export function SafetyNumberScreen({ peerName, threadId, onDismiss }: Props) {
           <TouchableOpacity
             style={styles.shareBtn}
             onPress={handleShare}
-            accessibilityLabel="Share safety number"
+            accessibilityLabel={tr('safety.shareSafetyNumber')}
           >
-            <Text style={styles.shareBtnText}>Share Safety Number</Text>
+            <Text style={styles.shareBtnText}>{tr('safety.shareSafetyNumber2')}</Text>
           </TouchableOpacity>
         )}
 
         <View style={styles.disclaimer}>
           <Text style={styles.disclaimerText}>
-            This number changes if either party reinstalls the app or sets up a new device. Previous messages are not affected.
+            {tr('safety.thisNumberChangesIfEitherPartyReinstalls')}
           </Text>
         </View>
       </ScrollView>
@@ -233,7 +233,7 @@ const styles = StyleSheet.create({
   },
   numberRow: {
     fontSize: 22,
-    fontFamily: 'monospace',
+    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
     letterSpacing: 3,
     color: '#1A1A1A',
     textAlign: 'center',

@@ -5,7 +5,7 @@
  * Saves are private — content owners are never notified.
  */
 import { isSupabaseConfigured } from '../lib/supabase.ts'; import { answeredElsewhere } from '../lib/answerAddress.ts';
-import { captureMessagingOwnerRequest, messagingOwnerToken, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
+import { captureMessagingOwnerRequest, messagingOwnerToken, type MessagingOwnerRequest } from './messagingOwnerRequest.ts'; import { tr } from '../i18n/index.ts';
 
 function apiBase(): string { return process.env.EXPO_PUBLIC_API_BASE_URL ?? ''; }
 interface OwnedHeaders {
@@ -17,7 +17,7 @@ interface OwnedHeaders {
 function requireCurrent(request: OwnedHeaders): void {
   if (request.controller.signal.aborted || Date.now() >= request.deadline || !request.owner.isCurrent()) {
     request.controller.abort();
-    throw new Error('Saved request ended. Reopen Saved and try again.');
+    throw new Error(tr('posts.savedRequestEndedReopenSavedTryAgain'));
   }
 }
 async function bounded<T>(request: OwnedHeaders, work: () => Promise<T>): Promise<T> {
@@ -25,7 +25,7 @@ async function bounded<T>(request: OwnedHeaders, work: () => Promise<T>): Promis
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const value = await Promise.race([work(), new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => { request.controller.abort(); reject(new Error('Saved request timed out.')); }, Math.max(1, request.deadline - Date.now()));
+      timer = setTimeout(() => { request.controller.abort(); reject(new Error(tr('posts.savedRequestTimedOut'))); }, Math.max(1, request.deadline - Date.now()));
     })]);
     requireCurrent(request);
     return value;
@@ -47,10 +47,10 @@ async function ownedFetch(url: string, init: Omit<RequestInit, 'headers'> & { he
   const base = new URL(apiBase());
   const endpoint = new URL(url);
   if (base.protocol !== 'https:' || base.username || base.password || base.pathname !== '/' || base.search || base.hash
-    || endpoint.origin !== base.origin || endpoint.hash) throw new Error('A secure Saved API origin is required.');
+    || endpoint.origin !== base.origin || endpoint.hash) throw new Error(tr('posts.aSecureSavedApiOriginRequired'));
   const response = await bounded(request, () => fetch(endpoint.href, { ...init, headers: request.headers,
     signal: request.controller.signal, redirect: 'error', credentials: 'omit', cache: 'no-store' }));
-  if (answeredElsewhere(response, endpoint.href)) throw new Error('Saved request redirected.');
+  if (answeredElsewhere(response, endpoint.href)) throw new Error(tr('posts.savedRequestRedirected'));
   return { ok: response.ok, status: response.status, json: () => bounded(request, () => response.json()) };
 }
 

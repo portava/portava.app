@@ -180,7 +180,7 @@ async function fetchMessagesForThread(
   // agree, and it is also what holds if a future edit drops the `gte`.
   const rows = (await withholdLocationAcrossBlocks(sc, userId, ((data ?? []) as any[]).filter((m) =>
     withinWindow(m.created_at, visibleFrom, { senderId: m.sender_id, viewerId: userId })))).rows; // PR-TREL-5 (§76.1): a LOCATION from someone in a block with the viewer, either direction, is the placeholder (unreadable blocks ⇒ withheld); SHARE_LOCATION lands in trip/circle threads
-  const sharedCards = await applySharedCardTruth(sc, userId, rows, { threadId }); rows.splice(0, rows.length, ...sharedCards.rows); // census-telegraph T448/T359/T445: every shared card re-resolved for THIS viewer in one batch; its stored snapshot is never served
+  const sharedCards = await applySharedCardTruth(sc, userId, rows, { threadId, locale: requestLocale({ headers: (headers ?? {}) as never }) }); rows.splice(0, rows.length, ...sharedCards.rows); // census-telegraph T448/T359/T445: every shared card re-resolved for THIS viewer in one batch; its stored snapshot is never served
   const incomingIds = rows
     .filter((m) => m.sender_id !== userId && !m.deleted_at && !isLocationWithheld(m) && !sharedCards.truth.has(m.id)) // PR-TREL-5: no translation read for a withheld location
     .map((m) => m.id);
@@ -368,7 +368,7 @@ router.get('/trips/:tripId/chat', asyncHandler(async (req, res) => {
       id: threadId,
       threadType: 'trip',
       tripId,
-      title: (threadRow as any)?.title ?? 'Trip Chat',
+      title: threadTitleForReader(requestLocale(req), (threadRow as any)?.title ?? 'Trip Chat', 'trip'),
       status: (threadRow as any)?.status ?? 'active',
       lastMessageAt: (threadRow as any)?.last_message_at ?? null,
       createdAt: (threadRow as any)?.created_at ?? null,
@@ -461,7 +461,7 @@ router.get('/circles/:circleId/chat', asyncHandler(async (req, res) => {
       id: threadId,
       threadType: 'circle',
       circleOwnerId,
-      title: (threadRow as any)?.title ?? 'Trusted Circle',
+      title: threadTitleForReader(requestLocale(req), (threadRow as any)?.title ?? 'Trusted Circle', 'circle'),
       status: (threadRow as any)?.status ?? 'active',
       lastMessageAt: (threadRow as any)?.last_message_at ?? null,
       createdAt: (threadRow as any)?.created_at ?? null,
@@ -688,3 +688,6 @@ router.post('/circles/:circleId/chat/sync', asyncHandler(async (req, res) => {
 }));
 
 export default router;
+
+import { requestLocale } from '../i18n/index.js';
+import { threadTitleForReader } from '../services/telegraph/noticeTexts.js';

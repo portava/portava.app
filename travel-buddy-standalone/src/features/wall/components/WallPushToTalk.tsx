@@ -39,7 +39,7 @@ import { color, icon as iconToken, radius, type as t } from '../../../theme/toke
 import type { InputContext } from '../../../platform/input-assistance/types/inputContext.ts';
 import { useVoiceDictation } from '../../../platform/input-assistance/hooks/useVoiceDictation.ts';
 import { declaresOnDeviceOnly, resolveSpeechRecognizer, type SpeechRecognizerPort } from '../../../platform/input-assistance/voice/speechRecognizer.ts';
-import { useFeatureFlags } from '../../../context/FeatureFlagsContext.tsx';
+import { useFeatureFlags } from '../../../context/FeatureFlagsContext.tsx'; import { tr } from '../../../i18n/index.ts';
 
 export interface WallPushToTalkProps {
   fieldId: string;
@@ -63,7 +63,7 @@ export function pushToTalkPort(inner: SpeechRecognizerPort): SpeechRecognizerPor
     isAvailable: async () => (onDevice ? inner.isAvailable() : false),
     recognizeOnce(opts = {}) {
       if (opts.signal?.aborted) {
-        return Promise.resolve({ ok: false, unavailable: false, reason: 'capture_failed', error: 'Released before listening started.' });
+        return Promise.resolve({ ok: false, unavailable: false, reason: 'capture_failed', error: tr('posts.releasedBeforeListeningStarted') });
       }
       return inner.recognizeOnce(opts);
     },
@@ -84,10 +84,10 @@ export function isOnDeviceOnly(port: SpeechRecognizerPort): port is OnDeviceSpee
 }
 
 export const WALL_PTT_UNAVAILABLE =
-  'Voice input here needs speech recognition that runs on this device, and this build doesn’t have it. ' +
-  'Your voice is never sent to an online service.';
+  tr('posts.voiceInputHereNeedsSpeechRecognition'
+);
 
-export const WALL_PTT_HINT = 'Press and hold to speak, release to stop. Your voice is recognised on this device.';
+export const WALL_PTT_HINT = tr('posts.pressHoldSpeakReleaseStopVoiceRecognised');
 
 export function WallPushToTalk(props: WallPushToTalkProps) {
   // isEnabled() is false for an unknown key and while the first fetch is in
@@ -136,8 +136,8 @@ function WallPushToTalkControl({ fieldId, context, onTranscript, disabled = fals
 
   const message =
     unavailable ? (explain ? WALL_PTT_UNAVAILABLE : null)
-      : listening ? (state.partial ? `“${state.partial}”` : 'Listening — release to stop')
-        : state.phase === 'heard' ? 'Added what you said — press search to steer.'
+      : listening ? (state.partial ? `“${state.partial}”` : tr('posts.listeningReleaseToStop'))
+        : state.phase === 'heard' ? tr('posts.addedWhatSaidPressSearchSteer')
           : state.phase === 'refused' || state.phase === 'error' ? state.message
             : null;
 
@@ -148,7 +148,7 @@ function WallPushToTalkControl({ fieldId, context, onTranscript, disabled = fals
         onPressOut={onPressOut}
         disabled={disabled}
         accessibilityRole="button"
-        accessibilityLabel={unavailable ? 'Voice input unavailable' : listening ? 'Listening' : 'Hold to talk'}
+        accessibilityLabel={unavailable ? tr('posts.voiceInputUnavailable') : listening ? tr('posts.listening') : tr('posts.holdToTalk')}
         accessibilityHint={available ? WALL_PTT_HINT : undefined}
         accessibilityState={{ disabled: disabled || unavailable || checking, busy: listening }}
         hitSlop={8}

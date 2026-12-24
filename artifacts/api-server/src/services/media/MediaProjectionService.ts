@@ -48,7 +48,7 @@ import {
   type MediaPlaceDisclosure,
   type GemPlaceContext,
 } from "../../lib/mediaLocationVisibility.js"; import { postLocationDisclosureExpiresAt, AFTER_LOCATION_DISCLOSURE_TIER } from "../../lib/postLocationDisclosureLifetime.js"; // census-media MD79 (lead rulings D-26f/D-26g)
-import { readLiveClaimEnvelopes, type LiveClaimEnvelope } from "../../lib/liveClaimRead.js";
+import { readLiveClaimEnvelopes, type LiveClaimEnvelope } from "../../lib/liveClaimRead.js"; import { SOURCE_LOCALE, tr, type ServerLocale } from "../../i18n/index.js";
 import { aggregateFreshness, observationTime, observationAge, type FreshnessState } from "../../lib/media/mediaFreshness.js";
 import {
   assembleTimeBands,
@@ -843,11 +843,11 @@ export interface WorldProjection {
 const MAX_WORLD_ZONES = 20;
 
 /** Group projected media into coarse zones keyed by canonical place (or label). */
-function groupZones(media: MediaProjection[]): Map<string, { placeId: string | null; label: string; items: MediaProjection[] }> {
+function groupZones(media: MediaProjection[], locale: ServerLocale): Map<string, { placeId: string | null; label: string; items: MediaProjection[] }> {
   const zones = new Map<string, { placeId: string | null; label: string; items: MediaProjection[] }>();
   for (const m of media) {
     const key = m.placeId ?? (m.placeLabel ? `label:${m.placeLabel}` : "unlabeled");
-    const label = m.placeLabel ?? m.neighborhood ?? m.city ?? "Nearby";
+    const label = m.placeLabel ?? m.neighborhood ?? m.city ?? tr(locale, "media.nearby");
     const z = zones.get(key) ?? { placeId: m.placeId ?? null, label, items: [] };
     z.items.push(m);
     zones.set(key, z);
@@ -859,7 +859,7 @@ export async function buildWorldProjection(
   sc: SupabaseClient,
   viewer: ViewerResolved,
   city: string | null,
-  nowMs: number,
+  nowMs: number, locale: ServerLocale = SOURCE_LOCALE,
 ): Promise<WorldProjection> {
   const generatedAt = new Date(nowMs).toISOString();
   const candidates = await loadEligibleCandidatesOrRefuse(sc, viewer, {
@@ -872,7 +872,7 @@ export async function buildWorldProjection(
 
   const forYouNow = buildCategoryBuckets(media, nowMs);
 
-  const zoneMap = groupZones(media);
+  const zoneMap = groupZones(media, locale);
   const zoneList = [...zoneMap.values()]
     .sort((a, b) => b.items.length - a.items.length)
     .slice(0, MAX_WORLD_ZONES);
@@ -1759,7 +1759,7 @@ export async function buildMediaMapProjection(
   sc: SupabaseClient,
   viewer: ViewerResolved,
   city: string | null,
-  nowMs: number,
+  nowMs: number, locale: ServerLocale = SOURCE_LOCALE,
 ): Promise<MediaMapProjection> {
   const generatedAt = new Date(nowMs).toISOString();
   const candidates = await loadEligibleCandidatesOrRefuse(sc, viewer, {
@@ -1770,7 +1770,7 @@ export async function buildMediaMapProjection(
   });
   const media = (await rankAndProject(sc, viewer, candidates, nowMs)).filter(m => matchesDisclosedCity(m, city));
 
-  const zoneMap = groupZones(media);
+  const zoneMap = groupZones(media, locale);
   const clusters: MapCluster[] = [...zoneMap.values()]
     // Only clusters bound to a canonical place id can be positioned by the Map
     // gateway; a label-only cluster has no safe position, so it is omitted rather

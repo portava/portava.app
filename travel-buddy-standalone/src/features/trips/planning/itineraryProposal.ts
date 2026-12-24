@@ -47,7 +47,7 @@ import {
   readClock, readDay, todayIn, usableZone, wallTimeToInstant, dateMs,
   type ClockTime, type DayChoiceReason, type TripWindow,
 } from '../../../platform/input-assistance/paste/itineraryTimes.ts';
-import type { CommitmentInput } from './tripStructurePayloads.ts';
+import type { CommitmentInput } from './tripStructurePayloads.ts'; import { tr } from '../../../i18n/index.ts';
 
 export type ZoneFrom = 'place' | 'trip' | 'device';
 
@@ -204,25 +204,25 @@ export function commitmentInputFor(stop: ProposedStop, batch: BatchChoice): Comm
 /** Plain words for a stop that cannot be added here. */
 export function blockWords(state: Extract<StopState, { kind: 'blocked' }>, zoneHint?: string): string {
   switch (state.why) {
-    case 'server': return state.detail ?? 'We couldn’t check this line.';
-    case 'no_place': return 'Matched, but not to a place a stop can use.';
-    case 'no_time': return 'No time in this line. This adds timed stops only.';
-    case 'unreadable_time': return 'That time couldn’t be read.';
-    case 'skipped_time': return `The clocks skip that time on that day${zoneHint ? ` in ${zoneHint}` : ''}.`;
-    case 'bad_zone': return 'This phone can’t work out times in that place’s time zone.';
-    case 'no_days': return state.detail === 'unreadable' ? 'Which day? This trip’s dates couldn’t be read.' : 'Which day? This trip has no dates to choose from.';
+    case 'server': return state.detail ?? tr('tripPayments.weCouldntCheckLine');
+    case 'no_place': return tr('tripPayments.matchedButNotPlaceStopCanUse');
+    case 'no_time': return tr('tripPayments.noTimeLineAddsTimedStopsOnly');
+    case 'unreadable_time': return tr('tripPayments.thatTimeCouldntRead');
+    case 'skipped_time': return zoneHint ? tr('tripPayments.theClocksSkipTimeDay', { zoneHint }) : tr('tripPayments.theClocksSkipTimeDay2');
+    case 'bad_zone': return tr('tripPayments.thisPhoneCantWorkOutTimesPlaces');
+    case 'no_days': return state.detail === 'unreadable' ? tr('tripPayments.whichDayTripsDatesCouldntRead') : tr('tripPayments.whichDayTripHasNoDatesChoose');
   }
 }
 
 /** Plain words for why a day is needed. */
 export function dayChoiceWords(why: DayChoiceReason, pasted: string | null): string {
   switch (why) {
-    case 'no_label': return 'Which day?';
-    case 'unrecognised': return `Which day is “${pasted ?? ''}”?`;
-    case 'weekday_none': return `No ${pasted ?? 'such day'} falls in this trip’s dates. Which day?`;
-    case 'weekday_many': return `This trip has more than one ${pasted ?? 'such day'}. Which one?`;
-    case 'day_outside': return `${pasted ?? 'That day'} is outside this trip’s dates. Which day?`;
-    case 'weekend': return 'Which day of the weekend?';
-    case 'no_trip_dates': return 'Which day? This trip has no dates to choose from.';
+    case 'no_label': return tr('tripPayments.whichDay');
+    case 'unrecognised': return tr('tripPayments.whichDayIs', { pasted: pasted ?? '' });
+    case 'weekday_none': return pasted === null ? tr('tripPayments.noSuchDayInTripDates') : tr('tripPayments.noFallsTripsDatesWhichDay', { pasted });
+    case 'weekday_many': return pasted === null ? tr('tripPayments.moreThanOneSuchDay') : tr('tripPayments.thisTripHasMoreThanOneWhich', { pasted });
+    case 'day_outside': return pasted === null ? tr('tripPayments.thatDayOutsideTripDates') : tr('tripPayments.isOutsideTripsDatesWhichDay', { pasted });
+    case 'weekend': return tr('tripPayments.whichDayWeekend');
+    case 'no_trip_dates': return tr('tripPayments.whichDayTripHasNoDatesChoose');
   }
 }

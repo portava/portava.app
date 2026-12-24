@@ -8,7 +8,7 @@ import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { ShieldCheck, Shield } from 'lucide-react-native';
 import type { VerificationLevelStatus } from '../VerificationLevelsRail.tsx';
 import { PP, PP_LABEL } from '../../theme/passportTokens.ts';
-import { dot } from '../../theme/tokens.ts';
+import { dot } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   levels: VerificationLevelStatus;
@@ -38,7 +38,7 @@ function LevelRow({ label, subtitle, active, icon }: LevelRowProps) {
       </View>
       <View style={[r.badge, active && r.badgeActive]}>
         <Text style={[r.badgeText, active && r.badgeTextActive]}>
-          {active ? 'Verified' : 'Not yet'}
+          {active ? tr('safety.verified') : tr('safety.notYet')}
         </Text>
       </View>
     </View>
@@ -90,12 +90,12 @@ export function PassportSafetySection({
       {/* Section heading */}
       <View style={s.heading}>
         <View style={s.headingLeft}>
-          <Text style={s.headingTitle}>SAFETY & TRUST</Text>
+          <Text style={s.headingTitle}>{tr('safety.safetyTrust')}</Text>
           <View style={s.headingRule} />
         </View>
         {isOwner && onPrivacySettings ? (
           <Pressable onPress={onPrivacySettings} hitSlop={8}>
-            <Text style={s.settingsLink}>Privacy Settings</Text>
+            <Text style={s.settingsLink}>{tr('safety.privacySettings')}</Text>
           </Pressable>
         ) : null}
       </View>
@@ -104,7 +104,7 @@ export function PassportSafetySection({
       {trustScore != null ? (
         <View style={s.trustRow}>
           <ShieldCheck size={16} color={TEAL} strokeWidth={2} />
-          <Text style={s.trustLabel}>TRUST SCORE</Text>
+          <Text style={s.trustLabel}>{tr('safety.trustScore')}</Text>
           <Text style={s.trustScore}>{Math.round(trustScore)}</Text>
           <Text style={s.trustMax}>/100</Text>
           {trustLabel ? (
@@ -116,26 +116,26 @@ export function PassportSafetySection({
       {/* Verification levels */}
       <View style={s.levels}>
         <LevelRow
-          label="Basic Verified"
-          subtitle="ID & selfie verified"
+          label={tr('safety.basicVerified')}
+          subtitle={tr('safety.idSelfieVerified')}
           active={levels.basicVerified}
           icon={<ShieldCheck size={14} color={levels.basicVerified ? TEAL : PP.inkMuted} strokeWidth={1.5} />}
         />
         <LevelRow
-          label="Trusted Traveler"
-          subtitle="Home country locked in"
+          label={tr('safety.trustedTraveler')}
+          subtitle={tr('safety.homeCountryLockedIn')}
           active={levels.trustedTraveler}
           icon={<ShieldCheck size={14} color={levels.trustedTraveler ? TEAL : PP.inkMuted} strokeWidth={1.5} />}
         />
         <LevelRow
-          label="Host Verified"
-          subtitle="For event & trip hosting"
+          label={tr('safety.hostVerified')}
+          subtitle={tr('safety.forEventTripHosting')}
           active={levels.hostVerified}
           icon={<Shield size={14} color={levels.hostVerified ? '#8B5CF6' : PP.inkMuted} strokeWidth={1.5} />}
         />
         <LevelRow
-          label="Buddy Verified"
-          subtitle="For Rent a Buddy marketplace"
+          label={tr('safety.buddyVerified')}
+          subtitle={tr('safety.forRentBuddyMarketplace')}
           active={levels.buddyVerified}
           icon={<Shield size={14} color={levels.buddyVerified ? '#C8851A' : PP.inkMuted} strokeWidth={1.5} />}
         />
@@ -145,7 +145,7 @@ export function PassportSafetySection({
       <View style={s.flagsRow}>
         <View style={[s.flagDot, noSafetyFlags && s.flagDotOk]} />
         <Text style={s.flagsText}>
-          {noSafetyFlags ? 'No active safety flags' : 'Safety record under review'}
+          {noSafetyFlags ? tr('safety.noActiveSafetyFlags') : tr('safety.safetyRecordUnderReview')}
         </Text>
       </View>
     </View>

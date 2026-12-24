@@ -27,11 +27,11 @@ import {
   CheckCircle2,
   AlertCircle,
   Circle,
-  HelpCircle,
   ShieldAlert,
 } from 'lucide-react-native';
+import { HelpCircle } from '../icons/directional.tsx';
 import { color, space, radius, type as t, shadow } from '../../theme/tokens.ts';
-import { fetchTripReadiness, type ReadinessRead, type ReadinessSummary, type ReadinessItem, type ReadinessExplanation } from '../../services/tripIntel.ts';
+import { fetchTripReadiness, type ReadinessRead, type ReadinessSummary, type ReadinessItem, type ReadinessExplanation } from '../../services/tripIntel.ts'; import { codeText, tr } from '../../i18n/index.ts'; import { listed } from '../../features/trips/shared/tripWords.ts';
 
 interface TripReadinessCardProps {
   tripId: string;
@@ -54,13 +54,13 @@ interface TripReadinessCardProps {
 
 // The seven standard readiness categories (display order + labels)
 const CATEGORIES: Array<{ key: string; label: string }> = [
-  { key: 'plan',          label: 'Plan' },
-  { key: 'stay',          label: 'Stay' },
-  { key: 'transport',     label: 'Transport' },
-  { key: 'budget',        label: 'Budget' },
-  { key: 'entry',         label: 'Entry' },
-  { key: 'documents',     label: 'Documents' },
-  { key: 'reservations',  label: 'Reservations' },
+  { key: 'plan',          label: tr('itinerary.plan') },
+  { key: 'stay',          label: tr('itinerary.stay') },
+  { key: 'transport',     label: tr('itinerary.transport') },
+  { key: 'budget',        label: tr('itinerary.budget') },
+  { key: 'entry',         label: tr('itinerary.entry') },
+  { key: 'documents',     label: tr('itinerary.documents') },
+  { key: 'reservations',  label: tr('itinerary.reservations') },
 ];
 
 type ItemStatus = ReadinessItem['status'];
@@ -105,7 +105,7 @@ function CriticalItemRow({ item }: { item: ReadinessItem }) {
         {item.detail ? <Text style={s.criticalDetail}>{item.detail}</Text> : null}
       </View>
       {hasTap && (
-        <Text style={s.criticalCta}>Fix →</Text>
+        <Text style={s.criticalCta}>{tr('itinerary.fix')}</Text>
       )}
     </View>
   );
@@ -126,16 +126,16 @@ function CriticalItemRow({ item }: { item: ReadinessItem }) {
   return content;
 }
 
-function CategoryRow({ label, status, because, onFix, note }: { label: string; status: ItemStatus | null; because: string | null; onFix?: () => void; note?: string | null }) {
+function CategoryRow({ id, label, status, because, onFix, note }: { id: string; label: string; status: ItemStatus | null; because: string | null; onFix?: () => void; note?: string | null }) {
   const row = (
     <View style={s.catRow}>
       <StatusIcon status={status} />
       <View style={{ flex: 1 }}>
         <Text style={s.catLabel}>{label}</Text>
-        {because ? <Text style={s.catBecause} testID={`readiness-because-${label.toLowerCase()}`}>{because}</Text> : null}{note ? <Text style={s.catBecause} testID={`readiness-note-${label.toLowerCase()}`}>{note}</Text> : null}
-      </View>{onFix ? <Text style={s.criticalCta}>Add →</Text> : null}
+        {because ? <Text style={s.catBecause} testID={`readiness-because-${id}`}>{because}</Text> : null}{note ? <Text style={s.catBecause} testID={`readiness-note-${id}`}>{note}</Text> : null}
+      </View>{onFix ? <Text style={s.criticalCta}>{tr('itinerary.add')}</Text> : null}
     </View>);
-  return onFix ? <Pressable onPress={onFix} accessibilityRole="button" accessibilityLabel={`${label}: add it`} testID={`readiness-row-${label.toLowerCase()}`}>{row}</Pressable> : row;
+  return onFix ? <Pressable onPress={onFix} accessibilityRole="button" accessibilityLabel={tr('itinerary.addIt', { label })} testID={`readiness-row-${id}`}>{row}</Pressable> : row;
 }
 
 /**
@@ -156,22 +156,22 @@ function ExplanationHeader({
   const ready = explanation?.ready ?? null;
   return (
     <View style={s.explainArea} testID="trip-readiness-explanation">
-      <Text style={s.explainLabel}>Trip Readiness</Text>
+      <Text style={s.explainLabel}>{tr('itinerary.tripReadiness')}</Text>
       {explanation ? (
         <Text style={s.explainHeadline} testID="trip-readiness-headline">{explanation.headline}</Text>
       ) : null}
       {measured === 0 ? (
-        <Text style={s.explainCount}>Nothing could be checked</Text>
+        <Text style={s.explainCount}>{tr('itinerary.nothingCouldBeChecked')}</Text>
       ) : ready !== null ? (
         <Text style={s.explainCount} testID="trip-readiness-count">
-          {ready} of {measured} check{measured === 1 ? '' : 's'} ready
+          {tr('itinerary.ofChecksReady', { count: measured, ready })}
         </Text>
       ) : null}
       {/* Five ready of seven is not "ready": the checks that could not be made
           are said, every time. */}
       {unmeasured.length > 0 && (
         <Text style={s.explainCount}>
-          {unmeasured.length} of 7 not checked: {unmeasured.join(', ')}
+          {tr('itinerary.of7NotChecked', { count: unmeasured.length, unmeasured: listed(unmeasured.map(checkWord)) })}
         </Text>
       )}
     </View>
@@ -198,7 +198,7 @@ export function TripReadinessCard({ tripId, refresh = false, onSummary, onFix, u
       try {
         read = await fetchTripReadiness(tripId, Boolean(refresh));
       } catch (e: any) {
-        read = { state: 'unavailable', detail: String(e?.message ?? 'unexpected error') };
+        read = { state: 'unavailable', detail: String(e?.message ?? tr('itinerary.unexpectedError')) };
       }
       if (!current) return;
       settledTrip.current = tripId;
@@ -231,9 +231,9 @@ export function TripReadinessCard({ tripId, refresh = false, onSummary, onFix, u
           <View style={s.criticalRow}>
             <ShieldAlert size={16} color={color.signal} />
             <View style={{ flex: 1 }}>
-              <Text style={s.criticalTitle}>Readiness couldn't be checked</Text>
+              <Text style={s.criticalTitle}>{tr('itinerary.readinessCouldntBeChecked')}</Text>
               <Text style={s.criticalDetail}>
-                We could not load this trip's readiness, so this is not a clean bill of health. Pull to refresh to try again.
+                {tr('itinerary.weCouldNotLoadTripsReadinessSo')}
               </Text>
             </View>
           </View>
@@ -282,7 +282,7 @@ export function TripReadinessCard({ tripId, refresh = false, onSummary, onFix, u
           // A row that says something is missing leads to where it is added; one this traveller cannot add says why.
           const note = unavailable?.[key] ?? null;
           const fixable = !!onFix && !note && (status === 'incomplete' || status === 'action_needed');
-          return <CategoryRow key={key} label={label} status={status} because={because} note={note} onFix={fixable ? () => onFix(key) : undefined} />;
+          return <CategoryRow key={key} id={key} label={label} status={status} because={because} note={note} onFix={fixable ? () => onFix(key) : undefined} />;
         })}
       </View>
     </View>
@@ -370,3 +370,6 @@ const s = StyleSheet.create({
     color: color.ink,
   },
 });
+
+/** The name of a check inside a sentence: "1 of 7 not checked: budget". */
+const checkWord = (key: string): string => CATEGORIES.find((c) => c.key === key)?.label.toLowerCase() ?? codeText(key);

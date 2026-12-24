@@ -23,7 +23,7 @@ import { useBlockedIds } from '../src/context/BlockedIdsContext';
 import { getMySavedProfiles, unsaveProfile, type SavedProfile } from '../src/services/saves';
 import { primaryIdentityText } from '../src/lib/displayIdentity';
 import { color, space, radius, type as t } from '../src/theme/tokens';
-import { useNavBarScrollHandler, NavBarFiller } from '../src/hooks/useNavBarCollapse';
+import { useNavBarScrollHandler, NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { tr } from '../src/i18n/index.ts';
 
 type Load = { state: 'loading' } | { state: 'error' } | { state: 'ok'; people: SavedProfile[] };
 
@@ -49,7 +49,7 @@ export default function SavedPeopleScreen() {
     if (res.ok) {
       setLoad((prev) => (prev.state === 'ok' ? { state: 'ok', people: prev.people.filter((x) => x.id !== p.id) } : prev));
     } else {
-      Alert.alert('Could not remove', res.error ?? 'They are still in your saved people. Please try again.');
+      Alert.alert(tr('circle.couldNotRemove'), res.error ?? tr('circle.theyStillSavedPeoplePleaseTryAgain'));
     }
   }
 
@@ -59,16 +59,16 @@ export default function SavedPeopleScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <AppHeader variant="detail" title="Saved people" onBack={router.back} />
+      <AppHeader variant="detail" title={tr('circle.savedPeople')} onBack={router.back} />
       {load.state === 'loading' ? (
         <View style={s.center} testID="saved-people-loading"><ActivityIndicator color={color.signal} /></View>
       ) : load.state === 'error' ? (
-        <ErrorState message="We couldn't load your saved people." onRetry={() => { void fetchPeople(); }} />
+        <ErrorState message={tr('circle.weCouldntLoadSavedPeople')} onRetry={() => { void fetchPeople(); }} />
       ) : people.length === 0 ? (
         <EmptyState
           icon={Bookmark}
-          title="No saved people yet"
-          description="Tap Save profile in the menu on someone's profile to keep them here."
+          title={tr('circle.noSavedPeopleYet')}
+          description={tr('circle.tapSaveProfileMenuSomeonesProfileKeep')}
         />
       ) : (
         <FlatList
@@ -86,7 +86,7 @@ export default function SavedPeopleScreen() {
                   style={s.who}
                   onPress={() => router.push(`/u/${encodeURIComponent(item.handle || item.id)}` as never)}
                   accessibilityRole="button"
-                  accessibilityLabel={`Open ${label}'s profile`}
+                  accessibilityLabel={tr('circle.openSProfile', { label })}
                 >
                   <Avatar uri={item.avatarUrl} name={label.replace(/^@/, '')} size={44} />
                   <View style={{ flex: 1 }}>
@@ -101,7 +101,7 @@ export default function SavedPeopleScreen() {
                   onPress={() => { void unsave(item); }}
                   disabled={removing !== null}
                   accessibilityRole="button"
-                  accessibilityLabel={`Remove ${label} from saved people`}
+                  accessibilityLabel={tr('circle.removeFromSavedPeople', { label })}
                   testID={`saved-person-remove-${item.id}`}
                 >
                   {removing === item.id

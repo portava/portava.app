@@ -4,8 +4,8 @@ import { router } from 'expo-router';
 import { MapPin, PlayCircle } from 'lucide-react-native';
 import type { Post } from '../types/models.ts';
 import { color, space, radius, type as t, shadow } from '../theme/tokens.ts';
-import { MediaStampOverlay } from './StampOverlayBadge.tsx';
-import { CachedImage } from './CachedImage.tsx';
+import { MediaStampOverlay } from './StampOverlayBadge.tsx'; import { readingSign } from '../i18n/direction.ts';
+import { CachedImage } from './CachedImage.tsx'; import { formatDate, tr } from '../i18n/index.ts';
 
 /**
  * PostcardTile — postcard-styled tile (image-heavy, paper border, corner
@@ -16,7 +16,7 @@ type Variant = 'tall' | 'wide' | 'square';
 
 export function PostcardTile({ post, variant = 'square', rotate = 0 }: { post: Post; variant?: Variant; rotate?: number }) {
   const h = variant === 'tall' ? 290 : variant === 'wide' ? 200 : 250;
-  const date = new Date(post.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const date = formatDate(post.createdAt, { month: 'short', day: 'numeric' });
   const [imgFailed, setImgFailed] = React.useState(false);
 
 
@@ -79,8 +79,8 @@ export function PostcardWall({ posts }: { posts: Post[] }) {
   if (posts.length === 0) {
     return (
       <View style={pt.empty}>
-        <Text style={pt.emptyTitle}>No postcards yet</Text>
-        <Text style={pt.emptySub}>Share a travel moment to start your wall.</Text>
+        <Text style={pt.emptyTitle}>{tr('memories.noPostcardsYet')}</Text>
+        <Text style={pt.emptySub}>{tr('memories.shareTravelMomentStartWall')}</Text>
       </View>
     );
   }
@@ -110,11 +110,11 @@ const pt = StyleSheet.create({
   noImage: { backgroundColor: color.deep, alignItems: 'center', justifyContent: 'center', padding: space.md, gap: 8 },
   noImageText: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', color: color.onInk, letterSpacing: 1, textAlign: 'center' },
   playBadge: {
-    position: 'absolute', top: '50%', left: '50%',
-    transform: [{ translateX: -14 }, { translateY: -14 }],
+    position: 'absolute', top: '50%', start: '50%',
+    transform: [{ translateX: -14 * readingSign() }, { translateY: -14 }],
   },
   dateStamp: {
-    position: 'absolute', top: 6, right: 6,
+    position: 'absolute', top: 6, end: 6,
     borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.85)', borderStyle: 'dashed',
     paddingHorizontal: 5, paddingVertical: 2, borderRadius: 3,
   },

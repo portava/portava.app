@@ -18,7 +18,7 @@ import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'rea
 import { color, radius, space, type as t, typography } from '../../theme/tokens.ts';
 import {
   requestToJoinSharedMoment, respondToSharedMomentInvite, type SharedMomentPreview,
-} from '../../services/sharedMoments.ts';
+} from '../../services/sharedMoments.ts'; import { tr } from '../../i18n/index.ts';
 
 export function SharedMomentJoinPanel({ preview, onJoined }: { preview: SharedMomentPreview; onJoined: () => void }) {
   const [status, setStatus] = useState<string | null>(preview.myStatus);
@@ -31,7 +31,7 @@ export function SharedMomentJoinPanel({ preview, onJoined }: { preview: SharedMo
     setBusy(response);
     const ok = await respondToSharedMomentInvite(moment.id, response);
     setBusy(null);
-    if (!ok) { Alert.alert(response === 'accept' ? 'Couldn’t join this Moment' : 'Couldn’t decline', 'The invitation may have changed. Please try again.'); return; }
+    if (!ok) { Alert.alert(response === 'accept' ? tr('memories.couldntJoinThisMoment') : tr('memories.couldntDecline'), tr('memories.theInvitationMayHaveChangedPleaseTry')); return; }
     if (response === 'accept') onJoined(); else setStatus('declined');
   };
 
@@ -40,7 +40,7 @@ export function SharedMomentJoinPanel({ preview, onJoined }: { preview: SharedMo
     setBusy('request');
     const ok = await requestToJoinSharedMoment(moment.id);
     setBusy(null);
-    if (!ok) { Alert.alert('Couldn’t send your request', 'Please try again.'); return; }
+    if (!ok) { Alert.alert(tr('memories.couldntSendYourRequest'), tr('common.pleaseTryAgain')); return; }
     setStatus('requested');
   };
 
@@ -49,42 +49,42 @@ export function SharedMomentJoinPanel({ preview, onJoined }: { preview: SharedMo
       <Text style={s.heading}>{moment.title}</Text>
       {moment.description ? <Text style={s.body}>{moment.description}</Text> : null}
       {!open ? (
-        <Text style={s.body}>This Moment has been archived.</Text>
+        <Text style={s.body}>{tr('memories.thisMomentHasBeenArchived')}</Text>
       ) : status === 'invited' ? (
         <View style={s.card}>
-          <Text style={s.title}>You were invited to this Moment</Text>
-          <Text style={s.body}>Joining lets you see what members shared and add your own. Nothing of yours is added unless you choose it.</Text>
+          <Text style={s.title}>{tr('memories.youWereInvitedMoment')}</Text>
+          <Text style={s.body}>{tr('memories.joiningLetsSeeWhatMembersSharedAdd')}</Text>
           <View style={s.row}>
             <Pressable
-              accessibilityLabel="Accept"
+              accessibilityLabel={tr('common.accept')}
               accessibilityState={{ busy: Boolean(busy === 'accept') }}
               testID="moment-invite-accept" onPress={() => respond('accept')} disabled={busy !== null} style={[s.primary, busy !== null && s.dim]} accessibilityRole="button">
-              {busy === 'accept' ? <ActivityIndicator color={color.paper} /> : <Text style={s.primaryText}>Accept</Text>}
+              {busy === 'accept' ? <ActivityIndicator color={color.paper} /> : <Text style={s.primaryText}>{tr('common.accept')}</Text>}
             </Pressable>
             <Pressable
-              accessibilityLabel="Decline"
+              accessibilityLabel={tr('common.decline')}
               accessibilityState={{ busy: Boolean(busy === 'decline') }}
               testID="moment-invite-decline" onPress={() => respond('decline')} disabled={busy !== null} style={[s.secondary, busy !== null && s.dim]} accessibilityRole="button">
-              {busy === 'decline' ? <ActivityIndicator color={color.ink} /> : <Text style={s.secondaryText}>Decline</Text>}
+              {busy === 'decline' ? <ActivityIndicator color={color.ink} /> : <Text style={s.secondaryText}>{tr('common.decline')}</Text>}
             </Pressable>
           </View>
         </View>
       ) : status === 'declined' ? (
-        <Text style={s.body}>You declined this invitation.</Text>
+        <Text style={s.body}>{tr('memories.youDeclinedThisInvitation')}</Text>
       ) : status === 'requested' ? (
-        <Text style={s.body}>Your request is waiting for the organiser.</Text>
+        <Text style={s.body}>{tr('memories.yourRequestWaitingOrganiser')}</Text>
       ) : moment.joinPolicy === 'approval_required' ? (
         <View style={s.card}>
-          <Text style={s.body}>The organiser approves who joins.</Text>
+          <Text style={s.body}>{tr('memories.theOrganiserApprovesWhoJoins')}</Text>
           <Pressable
-            accessibilityLabel="Ask to join"
+            accessibilityLabel={tr('memories.askToJoin')}
             accessibilityState={{ busy: Boolean(busy === 'request') }}
             testID="moment-request-join" onPress={request} disabled={busy !== null} style={[s.primary, busy !== null && s.dim]} accessibilityRole="button">
-            {busy === 'request' ? <ActivityIndicator color={color.paper} /> : <Text style={s.primaryText}>Ask to join</Text>}
+            {busy === 'request' ? <ActivityIndicator color={color.paper} /> : <Text style={s.primaryText}>{tr('memories.askToJoin')}</Text>}
           </Pressable>
         </View>
       ) : (
-        <Text style={s.body}>This Moment accepts invitations only.</Text>
+        <Text style={s.body}>{tr('memories.thisMomentAcceptsInvitationsOnly')}</Text>
       )}
     </View>
   );

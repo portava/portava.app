@@ -15,8 +15,8 @@ import { CachedImage } from '../../src/components/CachedImage';
 import { useLocalSearchParams, router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ArrowLeft, Hash, MapPin, Calendar, Users, Plane, Flag,
-} from 'lucide-react-native';
+  Hash, MapPin, Calendar, Users, Plane, Flag,
+} from 'lucide-react-native'; import { ArrowLeft } from '../../src/components/icons/directional';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey';
 import { SaveButton } from '../../src/components/SaveButton';
 import { color, space, radius, type as t, shadow, avatar } from '../../src/theme/tokens';
@@ -30,36 +30,36 @@ import {
 import { RichText } from '../../src/components/RichText';
 import { useLocationContext } from '../../src/context/LocationContext';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../../src/hooks/useNavBarCollapse';
+import { NavBarFiller } from '../../src/hooks/useNavBarCollapse'; import { codeText, formatDate, formatNumber, justNow, formatSpan, tr } from '../../src/i18n/index.ts';
 
 // ── Tab config ─────────────────────────────────────────────────────────────────
 
-const TABS: { key: FeedTab; label: string }[] = [
-  { key: 'top',     label: 'Top' },
-  { key: 'recent',  label: 'Recent' },
-  { key: 'events',  label: 'Events' },
-  { key: 'people',  label: 'People' },
-  { key: 'places',  label: 'Places' },
-  { key: 'circles', label: 'Circles' },
-  { key: 'trips',   label: 'Trips' },
+const TABS: { key: FeedTab; label: string; empty: string }[] = [
+  { key: 'top',     label: tr('discovery.top'), empty: tr('discovery.noTopContentYet') },
+  { key: 'recent',  label: tr('discovery.recent'), empty: tr('discovery.noRecentContentYet') },
+  { key: 'events',  label: tr('discovery.events'), empty: tr('discovery.noEventsContentYet') },
+  { key: 'people',  label: tr('discovery.people2'), empty: tr('discovery.noPeopleContentYet') },
+  { key: 'places',  label: tr('discovery.places'), empty: tr('discovery.noPlacesContentYet') },
+  { key: 'circles', label: tr('discovery.circles'), empty: tr('discovery.noCirclesContentYet') },
+  { key: 'trips',   label: tr('discovery.trips'), empty: tr('discovery.noTripsContentYet') },
 ];
 
 const SCOPES: { key: FeedScope; label: string }[] = [
-  { key: 'global',  label: 'Global' },
-  { key: 'city',    label: 'Current City' },
-  { key: 'nearby',  label: 'Nearby' },
+  { key: 'global',  label: tr('discovery.global') },
+  { key: 'city',    label: tr('discovery.currentCity') },
+  { key: 'nearby',  label: tr('discovery.nearby') },
 ];
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
 function timeAgo(iso: string): string {
   const s = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
-  if (s < 60) return 'just now';
+  if (s < 60) return justNow();
   const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m`;
+  if (m < 60) return formatSpan(m, 'minute');
   const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h`;
-  return `${Math.floor(h / 24)}d`;
+  if (h < 24) return formatSpan(h, 'hour');
+  return formatSpan(Math.floor(h / 24), 'day');
 }
 
 // ── Feed item renderers ────────────────────────────────────────────────────────
@@ -85,7 +85,7 @@ function PostRow({ item, position }: { item: FeedPostItem; position: number }) {
             style={fr.authorRow}
             onPress={() => router.push(`/u/${item.author!.handle}` as any)}
             accessibilityRole="button"
-            accessibilityLabel={`View author ${authorName}`}
+            accessibilityLabel={tr('discovery.viewAuthor', { authorName: authorName ?? '' })}
           >
             <Avatar
               uri={item.author.avatarUrl}
@@ -103,12 +103,12 @@ function PostRow({ item, position }: { item: FeedPostItem; position: number }) {
           style={fr.statRow}
           onPress={openPost}
           accessibilityRole="button"
-          accessibilityLabel={`Open post ${position}${authorName ? ` by ${authorName}` : ''}`}
-          accessibilityValue={{ text: [
-            item.author ? timeAgo(item.createdAt) : null,
-            `${item.likeCount} ${item.likeCount === 1 ? 'like' : 'likes'}`,
-            `${item.commentCount} ${item.commentCount === 1 ? 'comment' : 'comments'}`,
-          ].filter(Boolean).join(', ') }}
+          accessibilityLabel={authorName ? tr('discovery.openPostBy', { position, authorName }) : tr('discovery.openPost', { position })}
+          accessibilityValue={{ text: item.author
+            ? tr('discovery.postStatsWithTime', { ago: timeAgo(item.createdAt), likes: tr('discovery.likesCount', { count: item.likeCount }), comments: tr('discovery.commentsCount', { count: item.commentCount }) })
+            : tr('discovery.postStats', {
+              likes: tr('discovery.likesCount', { count: item.likeCount }), comments: tr('discovery.commentsCount', { count: item.commentCount }),
+            }) }}
         >
           <Text style={fr.stat}>♡ {item.likeCount}</Text>
           <Text style={fr.stat}>💬 {item.commentCount}</Text>
@@ -135,7 +135,7 @@ function UserRow({ item }: { item: FeedUserItem }) {
 
 function EventRow({ item }: { item: FeedEventItem }) {
   const dateStr = item.startAt
-    ? new Date(item.startAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+    ? formatDate(item.startAt, { month: 'short', day: 'numeric' })
     : null;
   return (
     <View style={fr.row}>
@@ -168,7 +168,7 @@ function PlaceRow({ item }: { item: FeedPlaceItem }) {
         <Text style={fr.rowTitle} numberOfLines={1}>{item.name}</Text>
         {(item.city || item.placeType) && (
           <Text style={fr.rowSub} numberOfLines={1}>
-            {[item.city, item.placeType].filter(Boolean).join(' · ')}
+            {[item.city, item.placeType && codeText(item.placeType)].filter(Boolean).join(' · ')}
           </Text>
         )}
       </View>
@@ -184,7 +184,7 @@ function CircleRow({ item }: { item: FeedCircleItem }) {
       </View>
       <View style={fr.rowInfo}>
         <Text style={fr.rowTitle} numberOfLines={1}>{item.name}</Text>
-        <Text style={fr.rowSub}>Circle</Text>
+        <Text style={fr.rowSub}>{tr('discovery.circle')}</Text>
       </View>
     </View>
   );
@@ -316,7 +316,7 @@ function HashtagForViewer({ slug, savedId }: { slug: string; savedId?: string })
         pagePending.current = false;
         setFeedLoading(false);
         setLoadingMore(false);
-        setFeedError('Choose a city or switch to Global.');
+        setFeedError(tr('discovery.chooseCitySwitchGlobal'));
         return;
       }
       const res = await getHashtagFeed(target, tab, sc, city, before ?? null);
@@ -346,7 +346,7 @@ function HashtagForViewer({ slug, savedId }: { slug: string; savedId?: string })
         // because the cursor comes from hashtag_usage.created_at, not the entity.
         setCursor(res.data.nextCursor ?? null);
       } else {
-        setFeedError(res.error ?? 'Failed to load feed');
+        setFeedError(res.error ?? tr('discovery.failedToLoadFeed'));
       }
     },
     [target, locationState.place.city],
@@ -363,13 +363,13 @@ function HashtagForViewer({ slug, savedId }: { slug: string; savedId?: string })
     if (reportBusy || !target) return;
     const current = visit.current;
     Alert.alert(
-      `Report #${slug}`,
-      'Why are you reporting this hashtag?',
+      tr('discovery.report', { tag: `#${slug}` }),
+      tr('discovery.whyReportingHashtag'),
       [
-        { text: 'Spam', onPress: () => submitReport('spam', current) },
-        { text: 'Misleading', onPress: () => submitReport('misleading', current) },
-        { text: 'Abusive content', onPress: () => submitReport('abusive', current) },
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('discovery.spam'), onPress: () => submitReport('spam', current) },
+        { text: tr('discovery.misleading'), onPress: () => submitReport('misleading', current) },
+        { text: tr('discovery.abusiveContent'), onPress: () => submitReport('abusive', current) },
+        { text: tr('common.cancel'), style: 'cancel' },
       ],
     );
   }
@@ -383,9 +383,9 @@ function HashtagForViewer({ slug, savedId }: { slug: string; savedId?: string })
     reportPending.current = false;
     setReportBusy(false);
     if (res.ok) {
-      Alert.alert('Reported', 'Thank you — your report has been submitted.');
+      Alert.alert(tr('discovery.reported'), tr('discovery.thankReportHasBeenSubmitted'));
     } else {
-      Alert.alert('Failed', res.error ?? 'Could not submit report. Please try again.');
+      Alert.alert(tr('discovery.failed'), res.error ?? tr('discovery.couldNotSubmitReportPleaseTryAgain'));
     }
   }
 
@@ -398,7 +398,7 @@ function HashtagForViewer({ slug, savedId }: { slug: string; savedId?: string })
     if (current !== visit.current) return;
     followPending.current = false;
     if (res.ok && res.data?.ok) setFollowing(res.data.following);
-    else Alert.alert('Could not update follow', res.error ?? 'Please try again.');
+    else Alert.alert(tr('discovery.couldNotUpdateFollow'), res.error ?? tr('common.pleaseTryAgain'));
     setFollowBusy(false);
   }
 
@@ -406,7 +406,7 @@ function HashtagForViewer({ slug, savedId }: { slug: string; savedId?: string })
     return (
       <View style={[s.container, { paddingTop: insets.top }]}>
         <View style={s.topBar}>
-          <Pressable onPress={() => router.back()} hitSlop={10} accessibilityRole="button" accessibilityLabel="Back">
+          <Pressable onPress={() => router.back()} hitSlop={10} accessibilityRole="button" accessibilityLabel={tr('common.back')}>
             <ArrowLeft size={22} color={color.ink} />
           </Pressable>
         </View>
@@ -421,7 +421,7 @@ function HashtagForViewer({ slug, savedId }: { slug: string; savedId?: string })
     return (
       <View style={[s.container, { paddingTop: insets.top }]}>
         <View style={s.topBar}>
-          <Pressable onPress={() => router.back()} hitSlop={10} accessibilityRole="button" accessibilityLabel="Back">
+          <Pressable onPress={() => router.back()} hitSlop={10} accessibilityRole="button" accessibilityLabel={tr('common.back')}>
             <ArrowLeft size={22} color={color.ink} />
           </Pressable>
         </View>
@@ -429,14 +429,14 @@ function HashtagForViewer({ slug, savedId }: { slug: string; savedId?: string })
           <View style={s.unavailWrap}>
             <Hash size={32} color={color.haze} />
             <Text style={s.unavailTitle}>
-              {temporaryFailure ? 'Could not load this hashtag' : 'This hashtag is unavailable'}
+              {temporaryFailure ? tr('discovery.couldNotLoadHashtag') : tr('discovery.thisHashtagIsUnavailable')}
             </Text>
             {temporaryFailure ? (
               <Pressable style={s.retryBtn} accessibilityRole="button" onPress={loadMetadata}>
-                <Text style={s.retryText}>Try again</Text>
+                <Text style={s.retryText}>{tr('common.tryAgain')}</Text>
               </Pressable>
             ) : (
-              <Text style={s.unavailSub}>It may have been removed or blocked.</Text>
+              <Text style={s.unavailSub}>{tr('discovery.itMayHaveBeenRemovedBlocked')}</Text>
             )}
           </View>
         </View>
@@ -448,34 +448,34 @@ function HashtagForViewer({ slug, savedId }: { slug: string; savedId?: string })
     <View style={[s.container, { paddingTop: insets.top }]}>
       {/* Top bar */}
       <View style={s.topBar}>
-        <Pressable onPress={() => router.back()} hitSlop={10} accessibilityRole="button" accessibilityLabel="Back">
+        <Pressable onPress={() => router.back()} hitSlop={10} accessibilityRole="button" accessibilityLabel={tr('common.back')}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <View style={s.topBarCenter}>
           <Text style={s.topTitle}>#{meta.slug}</Text>
           <Text style={s.topSub}>
-            {meta.usageCount.toLocaleString()} {meta.usageCount === 1 ? 'post' : 'posts'}
+            {tr('discovery.postsTotal', { count: meta.usageCount, total: formatNumber(meta.usageCount) })}
           </Text>
         </View>
         <Pressable
           style={[s.followBtn, following && s.followBtnActive]}
           onPress={() => { void handleFollow(); }}
           accessibilityRole="button"
-          accessibilityLabel={following ? 'Following' : 'Follow'}
+          accessibilityLabel={following ? tr('common.following') : tr('common.follow')}
           accessibilityState={{ selected: following, busy: followBusy, disabled: followBusy }}
           disabled={followBusy}
         >
           {followBusy
             ? <ActivityIndicator size="small" color={following ? color.deep : color.onInk} />
             : <Text style={[s.followBtnText, following && s.followBtnTextActive]}>
-                {following ? 'Following' : 'Follow'}
+                {following ? tr('common.following') : tr('common.follow')}
               </Text>
           }
         </Pressable>
         {meta && <SaveButton entityType="hashtag" entityId={meta.id} size={18} />}
         <Pressable
           onPress={handleReport} hitSlop={10} disabled={reportBusy} style={s.reportBtn}
-          accessibilityRole="button" accessibilityLabel="Report hashtag"
+          accessibilityRole="button" accessibilityLabel={tr('discovery.reportHashtag')}
           accessibilityState={{ disabled: reportBusy, busy: reportBusy }}
         >
           <Flag size={18} color={color.haze} />
@@ -533,7 +533,7 @@ function HashtagForViewer({ slug, savedId }: { slug: string; savedId?: string })
         <View style={s.center}>
           <Text style={s.errorText}>{feedError}</Text>
           <Pressable style={s.retryBtn} accessibilityRole="button" onPress={() => loadFeed(activeTab, scope)}>
-            <Text style={s.retryText}>Try again</Text>
+            <Text style={s.retryText}>{tr('common.tryAgain')}</Text>
           </Pressable>
         </View>
       ) : (
@@ -565,9 +565,9 @@ function HashtagForViewer({ slug, savedId }: { slug: string; savedId?: string })
           ListEmptyComponent={
             <View style={s.emptyWrap}>
               <Hash size={28} color={color.haze} />
-              <Text style={s.emptyTitle}>No {activeTab} content yet</Text>
+              <Text style={s.emptyTitle}>{TABS.find((tab) => tab.key === activeTab)?.empty}</Text>
               <Text style={s.emptySub}>
-                Be the first to use #{meta.slug} in a post.
+                {tr('discovery.beFirstUsePost', { tag: `#${meta.slug}` })}
               </Text>
             </View>
           }
@@ -649,7 +649,7 @@ const s = StyleSheet.create({
   tabTextActive: { color: color.ink },
 
   list: { flexGrow: 1, paddingBottom: 40 },
-  divider: { height: StyleSheet.hairlineWidth, backgroundColor: color.haze, marginLeft: space.lg },
+  divider: { height: StyleSheet.hairlineWidth, backgroundColor: color.haze, marginStart: space.lg },
 
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl },
   errorText: { ...t.body, color: color.mute, textAlign: 'center', marginBottom: space.md },

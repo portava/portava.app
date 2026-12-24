@@ -7,7 +7,7 @@
  *
  * No react-native imports — safe for node:test.
  */
-import type { MediaLens, PresentationMode } from '../types/mediaContext.ts';
+import type { MediaLens, PresentationMode } from '../types/mediaContext.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface LensDef {
   key: MediaLens;
@@ -22,12 +22,12 @@ export interface LensDef {
  * §5 supported modes per lens.
  */
 export const LENSES: readonly LensDef[] = [
-  { key: 'now', label: 'Now', modes: ['overview', 'map', 'time'] },
-  { key: 'places', label: 'Places', modes: ['overview', 'visual', 'map', 'time'] },
-  { key: 'experiences', label: 'Experiences', modes: ['overview', 'visual', 'map'] },
-  { key: 'gems', label: 'Hidden Gems', modes: ['overview', 'visual', 'map'] },
-  { key: 'people', label: 'People', modes: ['visual'] },
-  { key: 'my_world', label: 'My World', modes: ['grid', 'timeline', 'map'] },
+  { key: 'now', label: tr('media.lensNow'), modes: ['overview', 'map', 'time'] },
+  { key: 'places', label: tr('media.lensPlaces'), modes: ['overview', 'visual', 'map', 'time'] },
+  { key: 'experiences', label: tr('media.experiences'), modes: ['overview', 'visual', 'map'] },
+  { key: 'gems', label: tr('media.lensHiddenGems'), modes: ['overview', 'visual', 'map'] },
+  { key: 'people', label: tr('media.people'), modes: ['visual'] },
+  { key: 'my_world', label: tr('media.myWorld'), modes: ['grid', 'timeline', 'map'] },
 ] as const;
 
 const LENS_BY_KEY: Record<MediaLens, LensDef> = LENSES.reduce(
@@ -40,12 +40,12 @@ const LENS_BY_KEY: Record<MediaLens, LensDef> = LENSES.reduce(
 
 /** Human labels for presentation modes (§5). */
 export const MODE_LABELS: Record<PresentationMode, string> = {
-  overview: 'Overview',
-  visual: 'Visual',
-  map: 'Map',
-  time: 'Time',
-  grid: 'Grid',
-  timeline: 'Timeline',
+  overview: tr('media.modeOverview'),
+  visual: tr('media.modeVisual'),
+  map: tr('media.modeMap'),
+  time: tr('media.modeTime'),
+  grid: tr('media.grid'),
+  timeline: tr('media.modeTimeline'),
 };
 
 export function lensDef(lens: MediaLens): LensDef {

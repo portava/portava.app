@@ -35,7 +35,7 @@
 import { createHash, randomUUID, randomInt, timingSafeEqual } from "node:crypto";
 import { logger as rootLogger } from "../../lib/logger.js";
 import { checkRateLimit } from "../../lib/rateLimit.js";
-import { getSmsProvider, smsProviderStatus } from "./smsProvider.js";
+import { getSmsProvider, smsProviderStatus } from "./smsProvider.js"; import { SOURCE_LOCALE, tr, type ServerLocale } from "../../i18n/index.js";
 
 const logger = rootLogger.child({ service: "PhoneVerificationService" });
 
@@ -149,7 +149,7 @@ async function phoneTakenByAnother(db: any, phone: string, userId: string): Prom
 export async function startPhoneVerification(
   db: any,
   userId: string,
-  rawPhone: unknown,
+  rawPhone: unknown, locale: ServerLocale = SOURCE_LOCALE,
 ): Promise<StartResult> {
   // Refuse before generating anything if nothing can deliver it.
   const status = smsProviderStatus();
@@ -215,7 +215,7 @@ export async function startPhoneVerification(
     const provider = getSmsProvider();
     await provider.send({
       to: phone,
-      body: `Your Portava verification code is ${code}. It expires in ${Math.round(CHALLENGE_TTL_MS / 60000)} minutes.`,
+      body: codeText(locale, code),
     });
   } catch (err) {
     // Burn the challenge — a code that was never delivered must not stay live.
@@ -340,3 +340,7 @@ export async function isPhoneVerified(db: any, userId: string): Promise<boolean>
     return false;
   }
 }
+
+/** Without the invisible direction marks of an Arabic text: a phone may show them as boxes, or not find the code between them. */
+const codeText = (locale: ServerLocale, code: string): string =>
+  tr(locale, "notifications.codeSms", { code, count: Math.round(CHALLENGE_TTL_MS / 60000) }).replace(/[\u2068\u2069]/g, "");

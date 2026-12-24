@@ -1,4 +1,4 @@
-import { withServiceRequest, type ServiceResponse } from '../../services/serviceRequest.ts';
+import { withServiceRequest, type ServiceResponse } from '../../services/serviceRequest.ts'; import { tr } from '../../i18n/index.ts'; import { failedRequestText } from '../../lib/failedRequestText.ts';
 /**
  * TM-live (WP-11) — the one request helper every live decision surface uses.
  *
@@ -64,12 +64,12 @@ export async function liveRequest<T = any>(
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
     } catch (e: any) {
-      return { kind: 'unavailable', status: null, detail: String(e?.message ?? 'network error') };
+      return { kind: 'unavailable', status: null, detail: failedRequestText(e) };
     }
     const parsed: any = await res.json().catch(() => undefined);
     if (res.ok) {
       if (parsed === undefined || parsed === null || typeof parsed !== 'object') {
-        return { kind: 'unavailable', status: res.status, detail: 'unreadable response' };
+        return { kind: 'unavailable', status: res.status, detail: tr('intel.unreadableResponse') };
       }
       return { kind: 'ok', status: res.status, body: parsed as T };
     }
@@ -82,14 +82,14 @@ export async function liveRequest<T = any>(
     }
     return { kind: 'refused', status: res.status, error, reason: typeof parsed?.reason === 'string' ? parsed.reason : null, detail, body: parsed ?? null };
 
-  }).catch((e: unknown): LiveCall<T> => { return { kind: 'unavailable', status: null, detail: e instanceof Error ? e.message : 'Network error' }; });
+  }).catch((e: unknown): LiveCall<T> => { return { kind: 'unavailable', status: null, detail: failedRequestText(e) }; });
 }
 
-/** The one sentence a surface shows for a call that did not succeed. */
+/** The one sentence a surface shows for a call that did not succeed. `what` is a translated noun, in lower case. */
 export function failureLine(call: Exclude<LiveCall<unknown>, { kind: 'ok' }>, what: string): string {
   if (call.kind === 'off') {
-    return call.reason === 'feature_disabled' ? `This isn't switched on in this build (${what}).` : `Sign in to see ${what}.`;
+    return call.reason === 'feature_disabled' ? tr('intel.thisIsntSwitchedBuild', { what }) : tr('intel.signInToSee', { what });
   }
-  if (call.kind === 'refused') return `The server refused ${what} (${call.reason ?? call.error}${call.detail ? `: ${call.detail}` : ''}).`;
-  return `Couldn't load ${what} — ${call.detail}. This is not an empty answer; it could not be read.`;
+  if (call.kind === 'refused') return call.detail ? tr('intel.theServerRefusedWhy', { what, reason: call.reason ?? call.error, detail: call.detail }) : tr('intel.theServerRefused', { what, reason: call.reason ?? call.error });
+  return tr('intel.couldntLoadNotEmptyAnswerCouldNot', { what, detail: call.detail });
 }

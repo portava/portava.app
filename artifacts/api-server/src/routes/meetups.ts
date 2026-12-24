@@ -23,7 +23,7 @@ import { requireUser, isAcceptedTripMember, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js"; import { refuseRetainedTripWrite } from "../lib/tripRetainedRecordGuard.js"; import { refuseTripActionIfRestricted } from "../lib/tripTrustGate.js";
 import { isKillSwitchEngaged, killSwitchStateUnknown, KILL_SWITCH_UNKNOWN_MESSAGE } from '../lib/featureFlags.js';
 import { enrichSpans } from "../lib/enrichSpans.js";
-import { notifyPlanTimeConfirmed } from "../services/notifications/planNotifications.js"; // census-telegraph T397: the confirm-time notification goes through the ledger (it was a sendPushWithRetry outside it)
+import { notifyPlanTimeConfirmed } from "../services/notifications/planNotifications.js"; import { noticeDate } from "../services/notifications/noticeLanguage.js"; import type { ServerLocale } from "../i18n/index.js"; // census-telegraph T397: the confirm-time notification goes through the ledger (it was a sendPushWithRetry outside it)
 import {
   getAgeEligibilityReason,
   formatAgeLimitLabel,
@@ -957,9 +957,9 @@ async function notifyMeetupTimeConfirmed(
   const confirmerName = truncateDisplayName(
     (confirmerNameAllowed ? (confirmerProfile as any)?.name : null) ??
     (confirmerHandle ? `@${confirmerHandle}` : null) ??
-    "The organizer");
+    ""); // the notice says "The organizer" then, in its reader's language
 
-  const when = formatMeetupWhen(startsAt); const across = await identityWithheldAcrossBlocks(sc, confirmerId, recipientIds); // somebody across a block still hears of the time, not who set it
+  const when = (locale: ServerLocale) => formatMeetupWhen(startsAt, locale); const across = await identityWithheldAcrossBlocks(sc, confirmerId, recipientIds); // somebody across a block still hears of the time, not who set it
 
   // census-telegraph T397 — through the notification ledger, carrying the
   // change's causal id (PLAN:<id>@confirmed:<start>), so Compass Sense's report
@@ -974,16 +974,16 @@ async function notifyMeetupTimeConfirmed(
 }
 
 // Format a meetup starts_at (local naive ISO like "2026-06-25T18:00:00") into a
-// short human-readable "Thu, Jun 25 · 6:00 PM" label for the push body.
-function formatMeetupWhen(startsAt: string): string {
+// short human-readable "Thu, Jun 25 · 6:00 PM" label for the push body, as the reader's language writes it.
+function formatMeetupWhen(startsAt: string, locale: ServerLocale): string {
   const d = new Date(startsAt);
   if (Number.isNaN(d.getTime())) return startsAt;
-  const datePart = d.toLocaleDateString("en-US", {
+  const datePart = noticeDate(locale, d, {
     weekday: "short",
     month: "short",
     day: "numeric",
   });
-  const timePart = d.toLocaleTimeString("en-US", {
+  const timePart = noticeDate(locale, d, {
     hour: "numeric",
     minute: "2-digit",
   });

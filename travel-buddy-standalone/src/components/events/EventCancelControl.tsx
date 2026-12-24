@@ -10,7 +10,7 @@
 import React, { useState } from 'react';
 import { View, Text, Pressable, StyleSheet, TextInput, ActivityIndicator } from 'react-native';
 import { cancelEventWithReason } from '../../services/events.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   eventId: string;
@@ -29,10 +29,10 @@ export function EventCancelControl({ eventId, onCancelled }: Props) {
         style={[s.btn, s.btnDanger]}
         onPress={() => { setConfirming(true); setError(null); }}
         accessibilityRole="button"
-        accessibilityLabel="Cancel event"
+        accessibilityLabel={tr('events.cancelEvent')}
         testID="event-cancel-start"
       >
-        <Text style={[s.btnText, { color: '#DC2626' }]}>Cancel event</Text>
+        <Text style={[s.btnText, { color: '#DC2626' }]}>{tr('events.cancelEvent')}</Text>
       </Pressable>
     );
   }
@@ -43,39 +43,39 @@ export function EventCancelControl({ eventId, onCancelled }: Props) {
     setError(null);
     const res = await cancelEventWithReason(eventId, reason);
     setBusy(false);
-    if (!res.ok) { setError(res.message ?? 'The event was not cancelled. Please try again.'); return; }
+    if (!res.ok) { setError(res.message ?? tr('events.theEventNotCancelledPleaseTryAgain')); return; }
     setConfirming(false);
     onCancelled();
   }
 
   return (
     <View style={s.box} testID="event-cancel-confirm">
-      <Text style={s.title}>Cancel this event?</Text>
-      <Text style={s.sub}>Everyone going is notified. Cancelling close to the start can affect your host reliability.</Text>
+      <Text style={s.title}>{tr('events.cancelThisEvent')}</Text>
+      <Text style={s.sub}>{tr('events.everyoneGoingNotifiedCancellingClose')}</Text>
       <TextInput
         style={s.input}
-        placeholder="Reason (optional)"
+        placeholder={tr('events.reasonOptional')}
         placeholderTextColor={color.faint}
         value={reason}
         onChangeText={setReason}
         maxLength={500}
         multiline
-        accessibilityLabel="Cancellation reason"
+        accessibilityLabel={tr('events.cancellationReason')}
       />
       {error ? <Text style={s.error} testID="event-cancel-error">{error}</Text> : null}
       <View style={s.row}>
         <Pressable style={[s.btn, { flex: 1 }]} onPress={() => setConfirming(false)} disabled={busy} accessibilityRole="button">
-          <Text style={s.btnText}>Keep event</Text>
+          <Text style={s.btnText}>{tr('events.keepEvent')}</Text>
         </Pressable>
         <Pressable
           style={[s.btn, s.btnDangerSolid, { flex: 1 }, busy && { opacity: 0.6 }]}
           onPress={confirm}
           disabled={busy}
           accessibilityRole="button"
-          accessibilityLabel="Confirm cancel event"
+          accessibilityLabel={tr('events.confirmCancelEvent')}
           testID="event-cancel-submit"
         >
-          {busy ? <ActivityIndicator size="small" color={color.onInk} /> : <Text style={[s.btnText, { color: color.onInk }]}>Cancel event</Text>}
+          {busy ? <ActivityIndicator size="small" color={color.onInk} /> : <Text style={[s.btnText, { color: color.onInk }]}>{tr('events.cancelEvent')}</Text>}
         </Pressable>
       </View>
     </View>

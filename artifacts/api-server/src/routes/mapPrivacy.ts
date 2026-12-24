@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireUser, sendError } from '../lib/http.js';
 import { getServiceClient } from '../lib/supabase.js';
-import { readRouteFlowConsent } from '../lib/mapRouteFlowConsent.js';
+import { readRouteFlowConsent } from '../lib/mapRouteFlowConsent.js'; import { requestLocale } from '../i18n/index.js';
 import { PERSONAL_PROTECTED_CATEGORIES } from '../lib/mapPersonalProtection.js';
 const router = Router();
 const protectedPlace = z.object({ category: z.enum(PERSONAL_PROTECTED_CATEGORIES), lat: z.number().finite().min(-90).max(90), lng: z.number().finite().min(-180).max(180), radiusMeters: z.number().int().min(1000).max(5000).default(1500) }).strict();
@@ -37,7 +37,7 @@ router.delete('/map/privacy/protected-places/:category', asyncHandler(async (req
 }));
 router.get('/map/privacy/route-flow', asyncHandler(async (req, res) => {
   const auth = await requireUser(req, res); if (!auth) return; const db = getServiceClient(); if (!db) return sendError(res, 'server_not_configured');
-  try { res.json(await readRouteFlowConsent(db, auth.user.id)); } catch { sendError(res, 'degraded_unavailable', 'Route contribution settings could not be read.'); }
+  try { res.json(await readRouteFlowConsent(db, auth.user.id, requestLocale(req))); } catch { sendError(res, 'degraded_unavailable', 'Route contribution settings could not be read.'); }
 }));
 router.put('/map/privacy/route-flow', asyncHandler(async (req, res) => {
   const auth = await requireUser(req, res); if (!auth) return; const parsed = consent.safeParse(req.body); if (!parsed.success) return sendError(res, 'invalid_payload');

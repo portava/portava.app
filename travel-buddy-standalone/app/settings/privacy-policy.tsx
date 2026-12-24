@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppHeader } from '../../src/components/ui/AppHeader';
 import { VERIFICATION_KEPT, VERIFICATION_NEVER_STORED } from '../../src/lib/verificationDisclosure';
 import { color, space, type as t, radius, layout } from '../../src/theme/tokens';
-import { publicOwnerLink } from '../../src/lib/publicOwnerLink';
+import { publicOwnerLink } from '../../src/lib/publicOwnerLink'; import { tr } from '../../src/i18n/index.ts';
 
 function Paragraph({ children }: { children: React.ReactNode }) {
   return <Text selectable style={styles.body}>{children}</Text>;
@@ -30,7 +30,7 @@ export default function PrivacyInformationScreen() {
   async function openLink(url: string) {
     setLinkError(null);
     try { await Linking.openURL(url); }
-    catch { setLinkError('Could not open this link. Please try again.'); }
+    catch { setLinkError(tr('legal.couldNotOpenLinkPleaseTryAgain')); }
   }
   function externalLink(label: string, url: string) {
     return <Pressable accessibilityRole="link" accessibilityLabel={label} style={styles.link}
@@ -44,108 +44,108 @@ export default function PrivacyInformationScreen() {
 
   return (
     <View style={styles.root}>
-      <AppHeader variant="detail" title="Privacy information" onBack={goBack} />
+      <AppHeader variant="detail" title={tr('legal.privacyInformation')} onBack={goBack} />
       <ScrollView
         testID="privacy-information-content"
         contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + space.xxxl }]}
       >
         <View style={styles.notice}>
-          <Section title={policy ? 'Published privacy policy' : 'Not an approved privacy policy'}>
+          <Section title={policy ? tr('legal.publishedPrivacyPolicy') : tr('legal.notApprovedPrivacyPolicy')}>
             {policy ? <>
-              <Paragraph>Read the published privacy policy below. This screen also explains the documented identity-check flow.</Paragraph>
-              {externalLink('Read privacy policy', policy)}
+              <Paragraph>{tr('legal.readPublishedPrivacyPolicyBelowScreen')}</Paragraph>
+              {externalLink(tr('legal.readPrivacyPolicy'), policy)}
             </> : <Paragraph>
-              The available policy text is a draft awaiting owner and legal review. This page explains
-              only the documented identity-check flow; it is not a full privacy policy.
+              {tr('legal.theAvailablePolicyTextDraftAwaiting')
+}
             </Paragraph>}
           </Section>
         </View>
         {linkError ? <Text accessibilityRole="alert" style={styles.body}>{linkError}</Text> : null}
-        {providerPolicy ? <Section title="Verification service privacy">{externalLink('Verification service privacy policy', providerPolicy)}</Section> : null}
-        <Section title="Privacy contact">
-          {privacyContact ? externalLink('Contact about privacy', privacyContact)
-            : <Paragraph>A privacy contact has not been supplied here yet.</Paragraph>}
+        {providerPolicy ? <Section title={tr('legal.verificationServicePrivacy')}>{externalLink(tr('legal.verificationServicePrivacyPolicy'), providerPolicy)}</Section> : null}
+        <Section title={tr('legal.privacyContact')}>
+          {privacyContact ? externalLink(tr('legal.contactAboutPrivacy'), privacyContact)
+            : <Paragraph>{tr('legal.aPrivacyContactHasNotBeenSupplied')}</Paragraph>}
         </Section>
 
-        <Section title="How an identity check works">
+        <Section title={tr('legal.howIdentityCheckWorks')}>
           <Paragraph>
-            When you choose an identity check, Portava creates a session associated with your account
-            and opens the verification service’s hosted flow. Document capture and any selfie check
-            take place with that service.
+            {tr('legal.whenChooseIdentityCheckPortavaCreates')
+
+}
           </Paragraph>
           <Paragraph>
-            Portava uses the check result and the derived details below to record verification status
-            and determine access to features that require a verified adult. The service’s own handling
-            of your documents is separate from what Portava’s identity-check records keep.
+            {tr('legal.portavaUsesCheckResultDerivedDetails')
+
+}
           </Paragraph>
         </Section>
 
-        <Section title="What the identity check never stores">
-          <Paragraph>Portava’s identity-check records do not store:</Paragraph>
+        <Section title={tr('legal.whatIdentityCheckNeverStores')}>
+          <Paragraph>{tr('legal.portavasIdentityCheckRecordsDoNotStore')}</Paragraph>
           {VERIFICATION_NEVER_STORED.map((item) => <Paragraph key={item.label}>• {item.label}</Paragraph>)}
           <Paragraph>
-            This describes the identity check only. A birth date you enter separately in your profile
-            is a different field; this is not a claim that Portava never stores any birth date.
+            {tr('legal.thisDescribesIdentityCheckOnlyBirth')
+}
           </Paragraph>
         </Section>
 
-        <Section title="What the identity check keeps">
+        <Section title={tr('legal.whatIdentityCheckKeeps')}>
           {VERIFICATION_KEPT.map((item) => <Paragraph key={item.label}>• {item.label}</Paragraph>)}
           <Paragraph>
-            The record also links the check to your account and stores the provider name, session
-            reference, and creation, update, verification and expiry times when available. Your profile
-            can also hold a verification level and verification time.
+            {tr('legal.theRecordAlsoLinksCheckAccountStores')
+
+}
           </Paragraph>
         </Section>
 
-        <Section title="Deletion and retention boundaries">
+        <Section title={tr('legal.deletionAndRetentionBoundaries')}>
           <Paragraph>
-            Account deletion includes asking the verification service to delete its copy before
-            deleting Portava’s verification records. A provider request can fail; it is not confirmation
-            of completed erasure. The account-deletion request is in Settings → Account → Delete account.
+            {tr('legal.accountDeletionIncludesAskingVerification')
+
+}
           </Paragraph>
           <Paragraph>
-            The documented cleanup targets failed or expired checks older than 90 days, measured from
-            their last status update. It does not target successful checks. This page does not confirm
-            that cleanup has run or guarantee when a provider deletes its copy.
+            {tr('legal.theDocumentedCleanupTargetsFailedExpired')
+
+}
           </Paragraph>
           <Paragraph>
-            Moderation history is separate: deleting verification records does not itself delete
-            reports or moderation actions.
+            {tr('legal.moderationHistorySeparateDeletingVerification')
+}
           </Paragraph>
         </Section>
 
-        {!policy ? <Section title="What is still awaiting approval">
+        {!policy ? <Section title={tr('legal.whatStillAwaitingApproval')}>
           <Paragraph>
-            A full policy needs reviewed text or a published policy URL, the company’s legal name,
-            mailing address, privacy contact and effective date, plus the verification provider’s
-            privacy-policy link. Age-policy choices and retention statements also need review.
+            {tr('legal.aFullPolicyNeedsReviewedTextPublished')
+
+}
           </Paragraph>
           <Paragraph>
-            No approved policy is supplied here. Reading this
-            information does not give consent to a new use of your data or start an identity check.
+            {tr('legal.noApprovedPolicySuppliedHereReading')
+}
           </Paragraph>
         </Section> : null}
-        {!providerPolicy ? <Paragraph>The verification service’s privacy-policy link has not been supplied here yet.</Paragraph> : null}
+        {!providerPolicy ? <Paragraph>{tr('legal.theVerificationServicesPrivacyPolicy')}</Paragraph> : null}
 
-        <Section title="Related settings">
+        <Section title={tr('legal.relatedSettings')}>
           <Pressable
             accessibilityRole="link"
-            accessibilityLabel="Privacy settings"
-            accessibilityHint="Opens your profile privacy controls."
+            accessibilityLabel={tr('legal.privacySettings')}
+            accessibilityHint={tr('legal.opensProfilePrivacyControls')}
             onPress={() => router.push('/profile/edit/privacy')}
             style={({ pressed }) => [styles.link, pressed && { opacity: layout.pressedOpacity }]}
           >
-            <Text style={styles.linkText}>Privacy settings</Text>
+            <Text style={styles.linkText}>{tr('legal.privacySettings')}</Text>
           </Pressable>
           <Pressable
             accessibilityRole="link"
-            accessibilityLabel="Identity verification"
-            accessibilityHint="Opens the verification screen without starting a check."
+            accessibilityLabel={tr('legal.identityVerification')}
+            accessibilityHint={tr('legal.opensVerificationScreenWithoutStarting')}
             onPress={() => router.push('/profile/verification')}
             style={({ pressed }) => [styles.link, pressed && { opacity: layout.pressedOpacity }]}
           >
-            <Text style={styles.linkText}>Identity verification</Text>
+            <Text style={styles.linkText}>{tr('legal.identityVerification')}</Text>
           </Pressable>
         </Section>
       </ScrollView>

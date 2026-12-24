@@ -17,7 +17,7 @@ import { _setTestServiceClient } from "../lib/supabase.js";
 import eventsRouter from "../routes/events.js";
 import meetupsRouter from "../routes/meetups.js";
 import availabilityRouter, { sendAvailabilityNudges } from "../routes/availability.js";
-import { notifyPlanTimeConfirmed } from "../services/notifications/planNotifications.js";
+import { notifyPlanTimeConfirmed } from "../services/notifications/planNotifications.js"; import { renderTemplate } from "../services/notifications/NotificationTemplateService.js";
 import { makeFakeClient, startRouter, call, type FakeClient, type RouterHarness } from "./telegraphCertificationHarness.js";
 
 const ALICE = "aaaaaaaa-0000-4000-8000-000000000001"; // the viewer, and the host
@@ -158,11 +158,11 @@ describe("notices that name who acted", () => {
 
   it("a confirmed meetup time still reaches the person across a block, without the name", async () => {
     const said: Record<string, string> = {};
-    const deps = { create: async (n: any) => { said[n.userId] = n.params.actor; return { id: n.userId }; }, route: async () => {} };
+    const deps = { create: async (n: any) => { said[n.userId] = renderTemplate(n.eventType, n.params)!.title; return { id: n.userId }; }, route: async () => {} };
     await notifyPlanTimeConfirmed({} as never, {
       meetupId: MEETUP, actorId: ALICE, actorLabel: "Alice", unnamedFor: (id) => id === BOB, recipientIds: [BOB, CARL], meetupTitle: "Fado", when: "Fri", storedStartsAt: SOON,
     }, { deps: deps as never });
-    assert.deepEqual(said, { [BOB]: "The organizer", [CARL]: "Alice" });
+    assert.deepEqual(said, { [BOB]: "The organizer confirmed a meetup time", [CARL]: "Alice confirmed a meetup time" });
   });
 
   it("the confirm route passes the block on", async () => {

@@ -10,7 +10,7 @@ import { color, space, type as t } from '../../theme/tokens.ts';
 import { TravelErrorState } from '../primitives.tsx';
 import { RabGateRefusalState } from '../rentabuddy/RabGateRefusalState.tsx';
 import { SafetyAlertPanel } from '../rentabuddy/SafetyAlertPanel.tsx';
-import { masterSwitchOffRefusal } from '../../services/rentABuddyGates.ts';
+import { masterSwitchOffRefusal } from '../../services/rentABuddyGates.ts'; import { tr } from '../../i18n/index.ts';
 
 /**
  * Guards the whole (rent-a-buddy) group on `rent_buddy_enabled`.
@@ -55,8 +55,8 @@ export function RentABuddyGate({ children }: React.PropsWithChildren) {
       <View style={{ flex: 1, paddingTop: insets.top, backgroundColor: color.paper }}>
         {transportFailed && <OfflineMeetingCard/>}
         <TravelErrorState
-          title="Couldn't check whether Rent a Buddy is on"
-          sub="The app could not read its feature flags, so it can't tell whether Rent a Buddy is switched on. This is a connection problem, not the feature being off."
+          title={tr('buddyBooking.couldntCheckWhetherRentBuddy')}
+          sub={tr('buddyBooking.theAppCouldNotReadFeatureFlags')}
           onRetry={retry}
         />
         {help}
@@ -68,11 +68,11 @@ export function RentABuddyGate({ children }: React.PropsWithChildren) {
     return (
       <View style={[styles.center, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
         <View style={styles.stamp}>
-          <Text style={styles.stampText}>COMING SOON</Text>
+          <Text style={styles.stampText}>{tr('buddyBooking.comingSoon')}</Text>
         </View>
-        <Text style={styles.title}>Rent a Buddy</Text>
+        <Text style={styles.title}>{tr('buddyBooking.rentABuddy')}</Text>
         <Text style={styles.sub}>
-          Connect with trusted local buddies who help you navigate your destination — for arrival support, city tours, nightlife, and more.
+          {tr('buddyBooking.connectTrustedLocalBuddiesWhoHelpNavigate')}
         </Text>
         <View style={{ alignSelf: 'stretch' }}>
           <RabGateRefusalState refusal={masterSwitchOffRefusal()} onRetry={retry} compact testID="rab-layout-gate" />
@@ -82,7 +82,7 @@ export function RentABuddyGate({ children }: React.PropsWithChildren) {
           style={styles.back}
           onPress={() => router.canGoBack() ? router.back() : router.push('/(tabs)/' as any)}
         >
-          ← Back
+          {tr('buddyBooking.back')}
         </Text>
       </View>
     );

@@ -53,8 +53,8 @@ const OUTAGE: ReadonlySet<ProjectionErrorKind> = new Set(['network', 'server', '
 
 export function offlineLabel(ageMinutes: number): string {
   const m = Math.floor(ageMinutes);
-  const rel = m < 1 ? 'just now' : m < 60 ? `${m}m ago` : m < 1440 ? `${Math.floor(m / 60)}h ago` : `${Math.floor(m / 1440)}d ago`;
-  return `Cached · updated ${rel}`;
+  const rel = m < 1 ? justNow() : m < 60 ? formatAgo(m, 'minute') : m < 1440 ? formatAgo(Math.floor(m / 60), 'hour') : formatAgo(Math.floor(m / 1440), 'day');
+  return tr('media.cachedUpdated', { rel });
 }
 
 /**
@@ -92,7 +92,7 @@ export function collectImageRefs(value: unknown, limit = 24): string[] {
  * order when the network is down (a place may be cached as recent AND saved).
  */
 const reading = new Set<{ group: string; obsolete: boolean }>();
-const changed = () => ({ ok: false, data: null, errorKind: 'auth', message: 'Reopen this view to refresh access.' } as const);
+const changed = () => ({ ok: false, data: null, errorKind: 'auth', message: tr('media.reopenViewRefreshAccess') } as const);
 
 /** Use the same read boundary for foreground requests and saved place warm-up. */
 async function cacheThrough<T>(
@@ -113,7 +113,7 @@ async function cacheThrough<T>(
     try {
       result = await online();
     } catch {
-      result = { ok: false, data: null, errorKind: 'network', message: 'Network error' };
+      result = { ok: false, data: null, errorKind: 'network', message: tr('common.networkError') };
     }
     if (!current()) return changed();
     const removed = result.ok
@@ -219,7 +219,7 @@ export async function experiencesOffline(
     }
   }
   if (data.length === 0 && firstErr !== null && results.every((r) => !r.ok)) {
-    return { ok: false, data: null, errorKind: firstErr, message: 'Could not load experiences' };
+    return { ok: false, data: null, errorKind: firstErr, message: tr('media.couldNotLoadExperiences') };
   }
   // A mixed list is labelled by its OLDEST cached member: the label may not flatter it.
   return oldest ? { ok: true, data, offline: oldest } : { ok: true, data };
@@ -255,7 +255,7 @@ export function permittedGems(p: HiddenGemLensProjection): HiddenGemLensProjecti
 }
 export function gemsOffline(opts?: { city?: string | null; signal?: AbortSignal }): Promise<OfflineResult<HiddenGemLensProjection>> {
   const outage = (r: ProjectionResult<HiddenGemLensProjection>): ProjectionResult<HiddenGemLensProjection> =>
-    r.ok && gemLensReadState(r.data) === 'list_unreadable' ? { ok: false, data: null, errorKind: 'server', message: 'Hidden gems could not be read' } : r;
+    r.ok && gemLensReadState(r.data) === 'list_unreadable' ? { ok: false, data: null, errorKind: 'server', message: tr('media.hiddenGemsCouldNotRead') } : r;
   return cacheThrough<HiddenGemLensProjection>('hidden_gems', ['hidden_gems'], opts?.city ?? 'here', () => fetchGems(opts).then(outage), {
     isEmpty: (p) => permittedGems(p).gems.length === 0,
     toStore: (p) => permittedGems(p),
@@ -360,4 +360,4 @@ export function mediaMapOffline(opts?: {
 }
 
 // Imported at the TAIL so no cited line above moves; ESM hoists it.
-import { fetchMediaMap, type MediaMapProjectionWithCovers } from '../../features/media/services/mediaProjection.ts';
+import { fetchMediaMap, type MediaMapProjectionWithCovers } from '../../features/media/services/mediaProjection.ts'; import { formatAgo, justNow, tr } from '../../i18n/index.ts';

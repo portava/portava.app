@@ -20,20 +20,20 @@
  */
 import React from 'react';
 import { View, Text, ScrollView, Pressable, StyleSheet, Linking } from 'react-native';
-import { MapPin, Star, Phone, Globe, Clock, ExternalLink } from 'lucide-react-native';
+import { MapPin, Star, Phone, Globe, Clock } from 'lucide-react-native'; import { ExternalLink } from '../icons/directional.tsx';
 import { DisplayMediaImage, MediaFallback } from '../ui/DisplayMediaImage.tsx';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { ltrText, tr } from '../../i18n/index.ts';
 import type { CanonicalPlace, PlaceStatus, NormalizedOpeningHours, PriceLevel } from '../../types/canonicalPlace.ts';
 import { getPlaceCategoryFallback } from '../../utils/placeCategoryFallback.ts';
 import { resolveHeaderImage } from '../../lib/visuals/resolveHeaderImage.ts';
 import type { HeaderCandidate } from '../../lib/visuals/resolveHeaderImage.ts';
 import { fallbackUriFor } from '../../lib/visuals/fallbackAssets.ts';
-import { AiRepresentationLabel } from '../visuals/AiRepresentationLabel.tsx'; import { listedHoursText } from '../../features/discovery/listedHours.ts';
+import { AiRepresentationLabel } from '../visuals/AiRepresentationLabel.tsx'; import { chipWord, wordCase } from '../../features/discovery/placeWords.ts'; import { formatNumber, weekdayName, formatStoredClock, formatDecimal } from '../../i18n/index.ts';
 
 // ── Price level labels ────────────────────────────────────────────────────────
 
 const PRICE_LABELS: Record<PriceLevel, string> = {
-  free:          'Free',
+  free:          tr('discovery.freeOfCharge'),
   inexpensive:   '$',
   moderate:      '$$',
   expensive:     '$$$',
@@ -43,9 +43,9 @@ const PRICE_LABELS: Record<PriceLevel, string> = {
 // ── Status badge helpers ──────────────────────────────────────────────────────
 
 const STATUS_LABELS: Record<Exclude<PlaceStatus, 'active'>, string> = {
-  closed:             'Closed',
-  temporarily_closed: 'Temporarily closed',
-  moved:              'Moved',
+  closed:             tr('discovery.closedForGood'),
+  temporarily_closed: tr('discovery.temporarilyClosed'),
+  moved:              tr('discovery.moved'),
 };
 
 const STATUS_COLORS: Record<Exclude<PlaceStatus, 'active'>, string> = {
@@ -66,7 +66,7 @@ function StatusBadge({ status }: { status: Exclude<PlaceStatus, 'active'> }) {
 
 // ── Hours helpers ─────────────────────────────────────────────────────────────
 
-const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+// The server sends hours as "09:00"; the day and the hours are written in the language of the app.
 
 function getTodayHours(hours: NormalizedOpeningHours | null | undefined): { open: string; close: string } | null {
   if (!hours || hours.length === 0) return null;
@@ -77,8 +77,8 @@ function getTodayHours(hours: NormalizedOpeningHours | null | undefined): { open
 function formatTodayHoursLabel(hours: NormalizedOpeningHours): string {
   const today = new Date().getDay();
   const entry = hours.find((h) => h.dayOfWeek === today);
-  if (!entry) return 'Hours not available';
-  return listedHoursText(`${DAY_NAMES[today]} ${entry.open} – ${entry.close}`); // lead ruling D-67: stored hours are a listing, never a live check
+  if (!entry) return tr('discovery.hoursNotAvailable');
+  return tr('discovery.listedHoursAre', { hours: `${weekdayName(today)} ${formatStoredClock(entry.open)} – ${formatStoredClock(entry.close)}` }); // lead ruling D-67: stored hours are a listing, never a live check
 }
 
 // ── Open map helper ───────────────────────────────────────────────────────────
@@ -170,7 +170,7 @@ export function PlaceCard({ place }: PlaceCardProps) {
         {/* Category chip + price level chip */}
         <View style={pc.chipRow}>
           <View style={pc.chip}>
-            <Text style={pc.chipText}>{place.category.replace(/_/g, ' ')}</Text>
+            <Text style={pc.chipText}>{chipWord(place.category)}</Text>
           </View>
           {place.priceLevel && (
             <View style={[pc.chip, pc.priceChip]}>
@@ -183,7 +183,7 @@ export function PlaceCard({ place }: PlaceCardProps) {
           {place.isOpenNow != null && (
             <View style={[pc.openBadge, place.isOpenNow ? pc.openBadgeOpen : pc.openBadgeClosed]}>
               <Text style={[pc.openBadgeText, { color: place.isOpenNow ? '#047857' : '#B91C1C' }]}>
-                {place.isOpenNow ? 'Open now' : 'Closed now'}
+                {place.isOpenNow ? tr('discovery.openNow') : tr('discovery.closedNow')}
               </Text>
             </View>
           )}
@@ -199,7 +199,7 @@ export function PlaceCard({ place }: PlaceCardProps) {
         {place.openingHours && !todayHours && (
           <View style={pc.infoRow}>
             <Clock size={13} color={color.faint} />
-            <Text style={[pc.infoText, pc.infoTextNA]}>Hours not available</Text>
+            <Text style={[pc.infoText, pc.infoTextNA]}>{tr('discovery.hoursNotAvailable')}</Text>
           </View>
         )}
 
@@ -209,7 +209,7 @@ export function PlaceCard({ place }: PlaceCardProps) {
             style={pc.infoRow}
             onPress={() => openInMap(place)}
             accessibilityRole="button"
-            accessibilityLabel={`Open ${displayAddress ?? place.neighborhood} in maps`}
+            accessibilityLabel={tr('discovery.openInMaps2', { displayAddress: (displayAddress ?? place.neighborhood) ?? '' })}
           >
             <MapPin size={13} color={color.deep} />
             <Text style={[pc.infoText, pc.infoTextLink]} numberOfLines={3}>
@@ -220,7 +220,7 @@ export function PlaceCard({ place }: PlaceCardProps) {
         {!place.neighborhood && !displayAddress && (
           <View style={pc.infoRow}>
             <MapPin size={13} color={color.faint} />
-            <Text style={[pc.infoText, pc.infoTextNA]}>Address unavailable</Text>
+            <Text style={[pc.infoText, pc.infoTextNA]}>{tr('discovery.addressUnavailable')}</Text>
           </View>
         )}
 
@@ -233,7 +233,7 @@ export function PlaceCard({ place }: PlaceCardProps) {
             testID="place-card-phone"
           >
             <Phone size={13} color={color.deep} />
-            <Text style={[pc.infoText, pc.infoTextLink]}>{place.phone}</Text>
+            <Text style={[pc.infoText, pc.infoTextLink]}>{ltrText(place.phone)}</Text>
           </Pressable>
         ) : null}
 
@@ -259,7 +259,7 @@ export function PlaceCard({ place }: PlaceCardProps) {
             accessibilityRole="button"
           >
             <ExternalLink size={14} color="#fff" />
-            <Text style={pc.bookingBtnText}>Book Now</Text>
+            <Text style={pc.bookingBtnText}>{tr('discovery.bookNow')}</Text>
           </Pressable>
         )}
 
@@ -269,11 +269,11 @@ export function PlaceCard({ place }: PlaceCardProps) {
             <Star size={14} color="#F59E0B" fill="#F59E0B" />
             <Text style={pc.ratingLabel}>
               {hasBothRatings
-                ? `${place.ratingProvider ?? 'Provider'} rating: `
-                : 'Rating: '}
-              <Text style={pc.ratingValue}>{place.rating.toFixed(1)}</Text>
+                ? `${tr('discovery.rating', { ratingProvider: place.ratingProvider ?? tr('discovery.provider') })} `
+                : `${tr('discovery.rating2')} `}
+              <Text style={pc.ratingValue}>{formatDecimal(place.rating.toFixed(1))}</Text>
               {place.reviewCount != null && (
-                <Text style={pc.ratingCount}> ({place.reviewCount.toLocaleString()})</Text>
+                <Text style={pc.ratingCount}> ({formatNumber(place.reviewCount)})</Text>
               )}
             </Text>
           </View>
@@ -282,8 +282,8 @@ export function PlaceCard({ place }: PlaceCardProps) {
           <View style={pc.ratingRow}>
             <Star size={14} color={color.signal} fill={color.signal} />
             <Text style={pc.ratingLabel}>
-              {'Traveler score: '}
-              <Text style={pc.ratingValue}>{place.travelerScore.toFixed(1)}</Text>
+              {`${tr('discovery.travelerScore')} `}
+              <Text style={pc.ratingValue}>{formatDecimal(place.travelerScore.toFixed(1))}</Text>
             </Text>
           </View>
         )}
@@ -292,7 +292,7 @@ export function PlaceCard({ place }: PlaceCardProps) {
       {/* Gallery — horizontal scroll of additional images */}
       {place.galleryImages && place.galleryImages.length > 0 && (
         <View style={pc.gallerySection}>
-          <Text style={pc.galleryLabel}>Photos</Text>
+          <Text style={pc.galleryLabel}>{tr('discovery.photos2')}</Text>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -306,7 +306,7 @@ export function PlaceCard({ place }: PlaceCardProps) {
                 height={80}
                 style={pc.galleryThumb}
                 resizeMode="cover"
-                alt={`${place.name} photo ${i + 1}`}
+                alt={tr('discovery.photo', { name: place.name, i: i + 1 })}
               />
             ))}
           </ScrollView>
@@ -316,12 +316,12 @@ export function PlaceCard({ place }: PlaceCardProps) {
       {/* Amenities */}
       {place.amenities && place.amenities.length > 0 && (
         <View style={pc.amenitiesSection}>
-          <Text style={pc.galleryLabel}>Amenities</Text>
+          <Text style={pc.galleryLabel}>{tr('discovery.amenities')}</Text>
           <View style={pc.amenitiesRow}>
             {place.amenities.map((amenity) => (
               <View key={amenity} style={pc.amenityChip}>
                 <Text style={pc.amenityText}>
-                  {amenity.replace(/_/g, ' ')}
+                  {chipWord(amenity)}
                 </Text>
               </View>
             ))}
@@ -359,7 +359,7 @@ const pc = StyleSheet.create({
   aiLabel: {
     position: 'absolute',
     bottom: 8,
-    left: 8,
+    start: 8,
   },
   headerImage: {
     width: '100%' as any,
@@ -426,7 +426,7 @@ const pc = StyleSheet.create({
     ...t.small,
     fontSize: 12,
     color: color.mute,
-    textTransform: 'capitalize',
+    textTransform: wordCase,
   },
   priceChip: {
     backgroundColor: '#ECFDF5',
@@ -555,7 +555,7 @@ const pc = StyleSheet.create({
     ...t.stamp,
     fontSize: 11,
     color: color.mute,
-    textTransform: 'capitalize',
+    textTransform: wordCase,
   },
 
   // ── Attribution footer ─────────────────────────────────────────────────────

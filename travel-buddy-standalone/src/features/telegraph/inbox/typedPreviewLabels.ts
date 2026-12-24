@@ -37,18 +37,18 @@
  * silently repoints every one of them. Here it costs nothing and moves nothing.
  */
 
-import { rendersKnownMessageType, safeUnknownBody } from '../kinds/unsupportedPayload.ts';
+import { rendersKnownMessageType, safeUnknownBody } from '../kinds/unsupportedPayload.ts'; import { tr } from '../../../i18n/index.ts';
 
 /** §6.2's typed kinds, keyed on `msgType`. */
 export const TYPED_KIND_LABELS: Record<string, string> = {
-  voice: 'Voice message',
-  location: 'Shared a location',
-  gif: 'GIF',
-  media_album: 'Shared photos',
-  announcement: 'Announcement',
-  memory_note: 'Memory Note',
-  action: 'Suggested a plan',
-  portava_object: 'Shared a Portava item',
+  voice: tr('telegraph.voiceMessage'),
+  location: tr('telegraph.sharedALocation'),
+  gif: tr('telegraph.gif'),
+  media_album: tr('telegraph.sharedPhotos'),
+  announcement: tr('telegraph.announcement2'),
+  memory_note: tr('telegraph.memoryNote2'),
+  action: tr('telegraph.suggestedAPlan'),
+  portava_object: tr('telegraph.sharedAPortavaItem'),
 };
 
 /**
@@ -58,10 +58,10 @@ export const TYPED_KIND_LABELS: Record<string, string> = {
  * "Safety update" would hide the one that matters behind the one that does not.
  */
 export const SAFETY_SUBTYPE_LABELS: Record<string, string> = {
-  check_in: 'Checked in',
-  heads_up: 'Heads up',
-  need_help: 'Asked for help',
-  all_clear: 'All clear',
+  check_in: tr('telegraph.checkedIn'),
+  heads_up: tr('telegraph.headsUp2'),
+  need_help: tr('telegraph.askedForHelp2'),
+  all_clear: tr('telegraph.allClear2'),
 };
 
 /**
@@ -76,19 +76,19 @@ export function typedKindPreviewLabel(
   subtype: string | null | undefined,
 ): string | null {
   if (msgType === 'safety') {
-    return (subtype ? SAFETY_SUBTYPE_LABELS[subtype] : undefined) ?? 'Safety update';
+    return (subtype ? SAFETY_SUBTYPE_LABELS[subtype] : undefined) ?? tr('telegraph.safetyUpdate');
   }
   return (msgType ? TYPED_KIND_LABELS[msgType] : undefined) ?? null;
 }
 
 /** Human-readable labels for system message types whose `body` is raw JSON. */
 const SYSTEM_MESSAGE_LABELS: Record<string, string> = {
-  post_card: 'Shared a post',
-  discovery_card: 'Shared a place',
-  compass_card: 'Shared a Compass result',
-  meetup: 'Created a meetup',
-  meetup_confirmed: 'Meetup confirmed', meetup_cancelled: 'Meetup cancelled', event_context_card: 'Event details', hidden_gem: 'Shared a hidden gem', booking_card: 'Booking update', // census-telegraph T448: a card's preview body carries nothing from its source, so every card kind needs its label
-  ai_recommendation: 'AI suggestion',
+  post_card: tr('telegraph.sharedAPost'),
+  discovery_card: tr('telegraph.sharedAPlace'),
+  compass_card: tr('telegraph.sharedACompassResult'),
+  meetup: tr('telegraph.createdAMeetup'),
+  meetup_confirmed: tr('telegraph.meetupConfirmed'), meetup_cancelled: tr('telegraph.meetupCancelled'), event_context_card: tr('telegraph.eventDetails'), hidden_gem: tr('telegraph.sharedAHiddenGem'), booking_card: tr('telegraph.bookingUpdate'), // census-telegraph T448: a card's preview body carries nothing from its source, so every card kind needs its label
+  ai_recommendation: tr('telegraph.aiSuggestion'),
 };
 
 /** One label for an envelope in the inbox, a menu and the reply composer. */
@@ -107,7 +107,7 @@ export function replyQuoteText(body: string): string {
   try {
     const data = JSON.parse(body);
     if (data?.envelopeVersion === '1' && typeof data.kind === 'string' && 'payload' in data) {
-      return structuredMessageLabel(data.kind.toLowerCase()) ?? 'Shared message';
+      return structuredMessageLabel(data.kind.toLowerCase()) ?? tr('telegraph.sharedMessage');
     }
     if (data?.type === 'meetup_card' && data.meetupId && data.title) return SYSTEM_MESSAGE_LABELS.meetup;
   } catch { /* Plain text can start with a brace. */ }
@@ -117,10 +117,10 @@ export function replyQuoteText(body: string): string {
 export function actionPreview(message: {
   msgType?: string | null; subtype?: string | null; body?: string | null; displayBody?: string | null; deleted?: boolean;
 }): string | null {
-  if (message.deleted) return 'This message was deleted.';
+  if (message.deleted) return tr('telegraph.thisMessageWasDeleted');
   const label = structuredMessageLabel(message.msgType, message.subtype);
   if (label) return label;
-  if (message.msgType === 'circle_status_card' || message.subtype === 'circle_status_card') return 'Circle update';
+  if (message.msgType === 'circle_status_card' || message.subtype === 'circle_status_card') return tr('telegraph.circleUpdate');
   const body = message.displayBody ?? message.body ?? '';
   const quote = replyQuoteText(body);
   if (body !== quote) return quote;

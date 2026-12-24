@@ -4,7 +4,7 @@ import {
   RefreshControl,
 } from 'react-native';
 import { router } from 'expo-router';
-import { ArrowLeft, Calendar, Trash2, Star, MessageSquarePlus } from 'lucide-react-native';
+import { Calendar, Trash2, Star, MessageSquarePlus } from 'lucide-react-native'; import { ArrowLeft } from '../../src/components/icons/directional';
 import { color, space, radius, type as t, shadow, layout, avatar } from '../../src/theme/tokens';
 import {
   TravelEmptyState, TravelErrorState, TravelLoadingState,
@@ -16,7 +16,7 @@ import {
 import { isTemporaryFailure } from '../../src/lib/refreshFailure';
 import { StaleNote } from '../../src/components/rentabuddy/StaleNote';
 import { bookingErrorCopy, changeNotice, noReply } from '../../src/services/rentABuddyBookingErrors';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { codeText, formatDecimal, formatUsd, placeWithCountry, tr } from '../../src/i18n/index.ts';
 
 function SavedBuddyRow({ buddy, onBook, onCustom, onViewHistory, onRemove }: {
   buddy: BuddyProfile;
@@ -35,23 +35,23 @@ function SavedBuddyRow({ buddy, onBook, onCustom, onViewHistory, onRemove }: {
           <Text style={styles.avatarInitial}>{buddy.displayName?.[0]?.toUpperCase() ?? '?'}</Text>
         </View>
         <View style={{ flex: 1 }}>
-          <Text style={styles.name}>{buddy.displayName ?? 'Local Buddy'}</Text>
-          <Text style={styles.city}>{buddy.city}{buddy.country ? `, ${buddy.country}` : ''}</Text>
+          <Text style={styles.name}>{buddy.displayName ?? tr('buddy.localBuddy')}</Text>
+          <Text style={styles.city}>{placeWithCountry(buddy.city, buddy.country)}</Text>
           <View style={styles.tagsRow}>
             {buddy.categories.slice(0, 2).map(cat => (
-              <Stamp key={cat} label={cat} tone="deep" rotate={0} />
+              <Stamp key={cat} label={codeText(cat)} tone="deep" rotate={0} />
             ))}
           </View>
           <View style={styles.ratingRow}>
             <Star size={11} color={color.warn} fill={color.warn} />
             <Text style={styles.rating}>
-              {buddy.averageRating != null ? buddy.averageRating.toFixed(1) : '—'}
+              {buddy.averageRating != null ? formatDecimal(buddy.averageRating.toFixed(1)) : '—'}
             </Text>
             {buddy.reviewCount > 0 && (
-              <Text style={styles.ratingCount}>({buddy.reviewCount} reviews)</Text>
+              <Text style={styles.ratingCount}>{tr('buddy.reviews', { count: buddy.reviewCount })}</Text>
             )}
             {buddy.hourlyRateUsd != null && (
-              <Text style={styles.price}>· From ${buddy.hourlyRateUsd}/hr</Text>
+              <Text style={styles.price}>{'· '}{tr('buddy.fromHr', { usd: formatUsd(buddy.hourlyRateUsd) })}</Text>
             )}
           </View>
         </View>
@@ -62,28 +62,28 @@ function SavedBuddyRow({ buddy, onBook, onCustom, onViewHistory, onRemove }: {
           style={({ pressed }) => [styles.actionBtn, styles.actionBtnPrimary, pressed && { opacity: layout.pressedOpacity }]}
           onPress={onBook}
         >
-          <Text style={styles.actionBtnTextPrimary}>Book again</Text>
+          <Text style={styles.actionBtnTextPrimary}>{tr('buddy.bookAgain')}</Text>
         </Pressable>
         <Pressable
           style={({ pressed }) => [styles.actionBtn, pressed && { opacity: layout.pressedOpacity }]}
           onPress={onCustom}
         >
           <MessageSquarePlus size={13} color={color.deep} />
-          <Text style={[styles.actionBtnText, { color: color.deep }]}>Custom</Text>
+          <Text style={[styles.actionBtnText, { color: color.deep }]}>{tr('buddy.custom')}</Text>
         </Pressable>
         <Pressable
           style={({ pressed }) => [styles.actionBtn, pressed && { opacity: layout.pressedOpacity }]}
           onPress={onViewHistory}
         >
           <Calendar size={13} color={color.ink} />
-          <Text style={styles.actionBtnText}>History</Text>
+          <Text style={styles.actionBtnText}>{tr('buddy.history')}</Text>
         </Pressable>
         <Pressable
-          style={({ pressed }) => [styles.actionBtn, { borderRightWidth: 0 }, pressed && { opacity: layout.pressedOpacity }]}
+          style={({ pressed }) => [styles.actionBtn, { borderEndWidth: 0 }, pressed && { opacity: layout.pressedOpacity }]}
           onPress={onRemove}
         >
           <Trash2 size={13} color={color.signal} />
-          <Text style={[styles.actionBtnText, { color: color.signal }]}>Remove</Text>
+          <Text style={[styles.actionBtnText, { color: color.signal }]}>{tr('common.remove')}</Text>
         </Pressable>
       </View>
     </View>
@@ -108,7 +108,7 @@ export default function RentABuddySaved() {
     const kept = loaded.current && isTemporaryFailure(res);
     setStale(kept);
     if (kept) return;
-    if (!res.ok) { setError(bookingErrorCopy(res.error, 'Please try again.')); return; }
+    if (!res.ok) { setError(bookingErrorCopy(res.error, tr('common.pleaseTryAgain'))); return; }
     loaded.current = true;
     setSaved(res.data.saved);
   }, []);
@@ -117,16 +117,16 @@ export default function RentABuddySaved() {
 
   const handleRemove = (buddy: BuddyProfile) => {
     Alert.alert(
-      'Remove saved Buddy?',
-      `Remove ${buddy.displayName ?? 'this Buddy'} from your saved list?`,
+      tr('buddy.removeSavedBuddy'),
+      tr('buddy.removeFromSavedList', { displayName: buddy.displayName ?? tr('buddy.thisBuddy') }),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Remove', style: 'destructive',
+          text: tr('common.remove'), style: 'destructive',
           onPress: async () => {
             const res = await unsaveBuddy(buddy.id);
             if (res.ok) setSaved(prev => prev.filter(b => b.id !== buddy.id));
-            else { Alert.alert(...changeNotice(res, 'Could not remove', 'Please try again.')); if (noReply(res)) void load(true); }
+            else { Alert.alert(...changeNotice(res, tr('buddy.couldNotRemove'), tr('common.pleaseTryAgain'))); if (noReply(res)) void load(true); }
           },
         },
       ]
@@ -139,15 +139,15 @@ export default function RentABuddySaved() {
         <Pressable style={styles.backBtn} onPress={() => router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/' as any)}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
-        <Text style={styles.headerTitle}>Saved Buddies</Text>
+        <Text style={styles.headerTitle}>{tr('buddy.savedBuddies')}</Text>
         {saved.length > 0 && <Text style={styles.headerCount}>{saved.length}</Text>}
       </View>
       <StaleNote show={stale} onRetry={() => { void load(true); }} />
 
       {loading ? (
-        <TravelLoadingState label="Loading saved Buddies…" />
+        <TravelLoadingState label={tr('buddy.loadingSavedBuddies')} />
       ) : error ? (
-        <TravelErrorState title="Couldn't load saved Buddies" sub={error} onRetry={() => load()} />
+        <TravelErrorState title={tr('buddy.couldntLoadSavedBuddies')} sub={error} onRetry={() => load()} />
       ) : (
         <FlatList
           data={saved}
@@ -162,9 +162,9 @@ export default function RentABuddySaved() {
           }
           ListEmptyComponent={
             <TravelEmptyState
-              title="No saved Buddies yet"
-              sub="After a great meetup, save a Buddy to book again quickly. Your saved Buddies appear here."
-              action="Find a Buddy"
+              title={tr('buddy.noSavedBuddiesYet')}
+              sub={tr('buddy.afterGreatMeetupSaveBuddyBookAgain')}
+              action={tr('buddy.findABuddy')}
               onAction={() => router.push('/(rent-a-buddy)/search' as any)}
             />
           }
@@ -216,7 +216,7 @@ const styles = StyleSheet.create({
   actionBtn: {
     flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
     gap: 5, paddingVertical: space.md,
-    borderRightWidth: 1, borderRightColor: color.haze,
+    borderEndWidth: 1, borderEndColor: color.haze,
   },
   actionBtnPrimary: { backgroundColor: color.signal },
   actionBtnText: { ...t.small, fontWeight: '700', color: color.ink },

@@ -16,7 +16,7 @@
  * a completed trip is archived, not cancelled, although the registry would
  * allow it. The kernel re-checks every arrow; a refusal is shown by name.
  */
-import { readTripJson, sendTripWrite, type ApiRead, type ApiWrite } from '../shared/tripApi.ts';
+import { readTripJson, sendTripWrite, type ApiRead, type ApiWrite } from '../shared/tripApi.ts'; import { codeLabel, tr } from '../../../i18n/index.ts';
 
 export type LifecycleAction = 'cancel' | 'complete' | 'archive' | 'delete' | 'leave';
 
@@ -33,34 +33,34 @@ export function lifecycleActions(storedStatus: string | null | undefined, isOwne
 
 export const ACTION_COPY: Record<LifecycleAction, { label: string; confirmTitle: string; confirmBody: string; done: string }> = {
   cancel: {
-    label: 'Cancel trip',
-    confirmTitle: 'Cancel this trip?',
-    confirmBody: 'The crew is told the trip is cancelled. Anyone still sharing their location with the crew stops sharing. You can still archive it later.',
-    done: 'Trip cancelled',
+    label: tr('itinerary.cancelTrip'),
+    confirmTitle: tr('itinerary.cancelThisTrip'),
+    confirmBody: tr('itinerary.theCrewToldTripCancelledAnyoneStill'),
+    done: tr('itinerary.tripCancelled'),
   },
   complete: {
-    label: 'Mark trip as complete',
-    confirmTitle: 'Mark trip as complete?',
-    confirmBody: 'Completing the trip runs its closeout: plans are reconciled and memory candidates are prepared. Anyone still sharing their location with the crew stops sharing.',
-    done: 'Trip completed',
+    label: tr('itinerary.markTripAsComplete'),
+    confirmTitle: tr('itinerary.markTripAsComplete2'),
+    confirmBody: tr('itinerary.completingTripRunsCloseoutPlansReconciled'),
+    done: tr('itinerary.tripCompleted'),
   },
   archive: {
-    label: 'Archive trip',
-    confirmTitle: 'Archive this trip?',
-    confirmBody: 'Archived trips leave your active lists. Anyone still sharing their location with the crew stops sharing. Archiving cannot be undone from the app.',
-    done: 'Trip archived',
+    label: tr('itinerary.archiveTrip'),
+    confirmTitle: tr('itinerary.archiveThisTrip'),
+    confirmBody: tr('itinerary.archivedTripsLeaveActiveListsAnyone'),
+    done: tr('itinerary.tripArchived'),
   },
   delete: {
-    label: 'Delete trip',
-    confirmTitle: 'Delete this trip?',
-    confirmBody: 'The trip is removed from your lists (it is archived, so its history is kept). Anyone still sharing their location with the crew stops sharing. This cannot be undone from the app.',
-    done: 'Trip deleted',
+    label: tr('itinerary.deleteTrip'),
+    confirmTitle: tr('itinerary.deleteThisTrip'),
+    confirmBody: tr('itinerary.theTripRemovedFromListsArchivedSo'),
+    done: tr('itinerary.tripDeleted'),
   },
   leave: {
-    label: 'Leave trip',
-    confirmTitle: 'Leave this trip?',
-    confirmBody: "You will no longer see this trip's plan or chat, and the crew will no longer see your location. Bookings and payments you made are not cancelled or refunded. The organizer can invite you again.",
-    done: 'You left the trip',
+    label: tr('itinerary.leaveTrip'),
+    confirmTitle: tr('itinerary.leaveThisTrip'),
+    confirmBody: tr('itinerary.youWillNoLongerSeeTripsPlan'),
+    done: tr('itinerary.youLeftTheTrip'),
   },
 };
 
@@ -91,8 +91,16 @@ export function fetchTripLifecycle(tripId: string): Promise<ApiRead<TripLifecycl
 
 /** "Planning", with the unread facts counted when there are any. */
 export function lifecycleLabel(l: TripLifecycleRead): string {
-  const words = l.lifecycle.toLowerCase().replace(/_/g, ' ');
-  const head = words.charAt(0).toUpperCase() + words.slice(1);
+  // One this version does not know is shown in its own words.
+  const head = LIFECYCLE_LABEL[l.lifecycle] ?? codeLabel(l.lifecycle.toLowerCase());
   if (l.unread.length === 0) return head;
-  return `${head} — ${l.unread.length} fact${l.unread.length === 1 ? '' : 's'} could not be read`;
+  return tr('itinerary.factsCouldNotRead', { count: l.unread.length, head });
 }
+
+/** The states of the server's TripLifecycle.ts. */
+const LIFECYCLE_LABEL: Record<string, string> = {
+  IDEA: tr('itinerary.lifeIdea'), PLANNING: tr('itinerary.lifePlanning'), BOOKED: tr('itinerary.lifeBooked'), PRE_DEPARTURE: tr('itinerary.lifePreDeparture'),
+  TRAVELING: tr('itinerary.lifeTraveling'), IN_DESTINATION: tr('itinerary.lifeInDestination'), RETURNING: tr('itinerary.lifeReturning'),
+  COMPLETED: tr('itinerary.lifeCompleted'), MEMORY: tr('itinerary.lifeMemory'), DISRUPTED: tr('itinerary.lifeDisrupted'),
+  CANCELLED: tr('itinerary.lifeCancelled'), ABANDONED: tr('itinerary.lifeAbandoned'), ARCHIVED: tr('itinerary.lifeArchived'),
+};

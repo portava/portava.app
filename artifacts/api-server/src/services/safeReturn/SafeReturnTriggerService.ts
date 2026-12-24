@@ -158,24 +158,16 @@ export function shouldSuggest(
 }
 
 /**
- * Human-readable summary of why Safe Return was suggested.
+ * Human-readable summary of why Safe Return was suggested, in the reader's language.
  * Suitable for display in the suggestion callout.
  */
-export function getSuggestionReason(reasons: SuggestionReason[]): string {
-  if (reasons.length === 0) return "";
-
-  const labels: Record<SuggestionReason, string> = {
-    nightlife_plan:         "This is a nightlife plan",
-    late_night_activity:    "This activity starts late at night",
-    solo_activity:          "You're going solo",
-    location_caution_flag:  "This area has a travel advisory",
-    location_caution_unknown: "We couldn't check this area's travel advisories",
-    new_city:               "You're exploring a new city",
-  };
-
-  if (reasons.length === 1) return labels[reasons[0]];
-
-  const all = reasons.map((r) => labels[r]);
+export function getSuggestionReason(reasons: SuggestionReason[], locale: ServerLocale = SOURCE_LOCALE): string {
+  const all = reasons.map((reason) => tr(locale, `help.${reason}`));
+  if (all.length < 2) return all[0] ?? "";
+  if (locale !== SOURCE_LOCALE) return formatList(locale, all.map((text, i) => (i === 0 ? text : text.charAt(0).toLocaleLowerCase(locale) + text.slice(1))));
   const last = all.pop()!;
   return `${all.join(", ")} and ${last}`;
 }
+
+import { formatList } from "../../i18n/format.js";
+import { SOURCE_LOCALE, tr, type ServerLocale } from "../../i18n/index.js";

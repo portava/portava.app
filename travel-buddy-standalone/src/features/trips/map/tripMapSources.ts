@@ -145,7 +145,7 @@ export function composeCrewPositions(
     if (!presenceIsCurrent(c)) continue;
     const member: TripCrewMember = {
       id: c.userId,
-      displayName: c.name ?? c.handle ?? 'Crew member',
+      displayName: c.name ?? c.handle ?? tr('itinerary.crewMember'),
       lat,
       lng,
       privacyClass: 'precise_temporary',
@@ -357,7 +357,7 @@ export function composeSafeReturn(
   if (!lodging || !Number.isFinite(lodging.lat) || !Number.isFinite(lodging.lng)) return null;
   return {
     id: session.id,
-    title: 'Safe return',
+    title: tr('itinerary.safeReturn'),
     lat: lodging.lat,
     lng: lodging.lng,
     subtitle: lodging.title,
@@ -393,7 +393,7 @@ export function composeCompassAlternatives(
     seen.add(rec.id);
     const alt: TripCompassAlternative = {
       id: rec.id,
-      title: rec.title ?? 'Compass pick',
+      title: rec.title ?? tr('itinerary.compassPick'),
       lat,
       lng,
       forStopId,
@@ -561,4 +561,4 @@ export async function persistOptimizeAcceptance(
 
 // Re-export for callers that only touch the composition layer.
 export type { TripRouteLine } from './tripMapModel.ts';
-import type { TripRouteLine } from './tripMapModel.ts';
+import type { TripRouteLine } from './tripMapModel.ts'; import { tr } from '../../../i18n/index.ts';

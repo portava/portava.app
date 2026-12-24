@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { negotiateStoredMessageRows } from './platformReadDecorations.js';
 import { parseKindEnvelope } from './messageKinds.js';
-import { resolveShareProjections } from './shareables.js'; import { withoutBlockedSeats } from '../../lib/circleSeat.js';
+import { resolveShareProjections } from './shareables.js'; import { withoutBlockedSeats } from '../../lib/circleSeat.js'; import { requestLocale, tr } from '../../i18n/index.js'; import { noticeRowsForReader } from './noticeTexts.js';
 
 /** Owner-only live reference. Publishing a Memory does not publish its private
  * chat source. Deleted/unsent, blocked, restricted and out-of-window sources
@@ -31,7 +31,7 @@ export async function readLiveMessageSource(sc: SupabaseClient, viewerId: string
     || (member.data.visible_until_sequence != null && (msg.sequence == null || Number(msg.sequence) > Number(member.data.visible_until_sequence))))) return null;
   const [author] = await resolveShareProjections(sc, viewerId, msg.thread_id, [{ objectType: 'PROFILE', objectId: msg.sender_id }]);
   if (!author?.available) { if (author?.reason === 'unknown') throw new Error('Author access unavailable'); return null; }
-  const [row] = await negotiateStoredMessageRows(sc, [msg], headers);
+  const [row] = noticeRowsForReader(await negotiateStoredMessageRows(sc, [msg], headers), headers);
   const media: Array<{ url: string; mediaType: string }> = [];
   if (row.media_url && ['image', 'video', 'audio'].includes(row.media_type)) media.push({ url: row.media_url, mediaType: row.media_type });
   if (row.msg_type === 'media_album') {
@@ -42,5 +42,5 @@ export async function readLiveMessageSource(sc: SupabaseClient, viewerId: string
   // JSON and structured cards stay in their native conversation renderer.
   const body = row.msg_type === 'text' && typeof row.body === 'string' && !row.body.trim().startsWith('{') ? row.body : null;
   return { messageId: msg.id, threadId: msg.thread_id, createdAt: msg.created_at, body, media,
-    label: media.length ? 'Saved media from Telegraph' : body ? 'Saved message from Telegraph' : 'Saved item from Telegraph' };
+    label: tr(requestLocale({ headers: (headers ?? {}) as never }), media.length ? 'conversation.savedMedia' : body ? 'conversation.savedMessage' : 'conversation.savedItem') };
 }

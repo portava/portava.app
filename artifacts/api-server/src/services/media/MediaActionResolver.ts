@@ -38,7 +38,7 @@ import { retainedAccessOf } from "../../lib/tripRetainedRecordGuard.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { canEditPlan } from "../../lib/http.js";
 import { isKillSwitchEngaged, isFlagEnabled } from "../../lib/featureFlags.js";
-import { isCompassEnabled } from "../../compass/flags.js";
+import { isCompassEnabled } from "../../compass/flags.js"; import { SOURCE_LOCALE, tr, type ServerLocale } from "../../i18n/index.js";
 import {
   disclosureForRow,
   loadEligibleCandidatesOrRefuse,
@@ -407,7 +407,7 @@ export async function resolveMediaActions(
   sc: SupabaseClient,
   viewer: ViewerResolved,
   mediaId: string,
-  nowMs: number,
+  nowMs: number, locale: ServerLocale = SOURCE_LOCALE,
 ): Promise<MediaActionSet | null> {
   const row = await loadEligibleMediaRow(sc, viewer, mediaId, nowMs);
   if (!row) return null;
@@ -575,7 +575,7 @@ export async function resolveMediaActions(
           editableTripIds,
           sourceType: entities.placeId ? "place" : "media",
           sourceId: entities.placeId ?? mediaId,
-          title: entities.refs.find((r) => r.kind === "place")?.label ?? entities.city ?? "Saved place",
+          title: entities.refs.find((r) => r.kind === "place")?.label ?? entities.city ?? tr(locale, "media.savedPlace"),
           category: "activity",
         },
       },
@@ -648,12 +648,12 @@ export async function resolveMediaActions(
           method: "POST",
           endpoint: "/api/route-plans",
           params: {
-            title: chainExp?.title ?? "Saved route",
+            title: chainExp?.title ?? tr(locale, "media.savedRoute"),
             routeStyle: "custom",
             stops: chain.stops.slice(0, 20).map((st) => ({
               sourceType: "place",
               sourceId: st.placeId,
-              title: st.label ?? "Stop",
+              title: st.label ?? tr(locale, "media.stop"),
             })),
           },
         },
@@ -707,7 +707,7 @@ export async function buildDoThisExperiencePlan(
   sc: SupabaseClient,
   viewer: ViewerResolved,
   experienceId: string,
-  nowMs: number,
+  nowMs: number, locale: ServerLocale = SOURCE_LOCALE,
 ): Promise<ExperiencePlanProposal | null> {
   const exp = await resolveExperience(sc, viewer, experienceId, nowMs);
   if (!exp) return null; // not visible to this viewer → no plan (§47).
@@ -721,14 +721,14 @@ export async function buildDoThisExperiencePlan(
   for (const pid of exp.placeIds) {
     if (!pid || seen.has(pid)) continue;
     seen.add(pid);
-    const label = exp.heroMedia.find((m) => m.placeId === pid)?.placeLabel ?? exp.title ?? "Stop";
+    const label = exp.heroMedia.find((m) => m.placeId === pid)?.placeLabel ?? exp.title ?? tr(locale, "media.stop");
     stops.push({ sourceType: "place", sourceId: pid, title: label, category: "activity" });
   }
   if (stops.length === 0) {
     for (const m of exp.heroMedia) {
       if (seen.has(m.id)) continue;
       seen.add(m.id);
-      stops.push({ sourceType: "media", sourceId: m.id, title: m.placeLabel ?? exp.title ?? "Stop", category: "activity" });
+      stops.push({ sourceType: "media", sourceId: m.id, title: m.placeLabel ?? exp.title ?? tr(locale, "media.stop"), category: "activity" });
     }
   }
 
@@ -814,13 +814,13 @@ export async function compileExperiencePlan(
   sc: SupabaseClient,
   viewer: ViewerResolved,
   source: { kind: ExperiencePlanSourceKind; id: string },
-  opts: { day: string; startHour?: number; nowMs: number },
+  opts: { day: string; startHour?: number; nowMs: number; locale?: ServerLocale },
 ): Promise<CompileExperiencePlanResult> {
   let title: string | null = null;
   let baseStops: ExperiencePlanStop[] = [];
 
   if (source.kind === "experience") {
-    const proposal = await buildDoThisExperiencePlan(sc, viewer, source.id, opts.nowMs);
+    const proposal = await buildDoThisExperiencePlan(sc, viewer, source.id, opts.nowMs, opts.locale);
     if (!proposal) return { ok: false, reason: "not_eligible" };
     baseStops = proposal.stops;
     const exp = await resolveExperience(sc, viewer, source.id, opts.nowMs);
@@ -862,7 +862,7 @@ export async function compileExperiencePlan(
     if (m.source_type !== "place" || typeof m.source_id !== "string" || seen.has(m.source_id)) continue;
     if (m.content_state && m.content_state !== "published" && m.content_state !== "active") continue;
     seen.add(m.source_id);
-    baseStops.push({ sourceType: "place", sourceId: m.source_id, title: "Stop", category: "activity" });
+    baseStops.push({ sourceType: "place", sourceId: m.source_id, title: tr(opts.locale ?? SOURCE_LOCALE, "media.stop"), category: "activity" });
   }
   title = String((trail as any).title ?? "") || null;
   if (baseStops.length === 0) return { ok: false, reason: "no_stops" };

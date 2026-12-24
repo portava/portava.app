@@ -23,7 +23,7 @@ import { color } from '../theme/tokens.ts';
 import { SaveToCollectionSheet } from './SaveToCollectionSheet.tsx';
 import { useSession } from '../context/SessionContext.tsx';
 import { getSaved, setSaved as writeSavedCache } from '../services/savedPostsCache.ts';
-import { fireRankOutcome } from '../hooks/useRankOutcome.ts';
+import { fireRankOutcome } from '../hooks/useRankOutcome.ts'; import { tr } from '../i18n/index.ts';
 
 interface SaveButtonProps {
   entityType: EntityType;
@@ -135,8 +135,8 @@ function SaveButtonForItem({
         onLongPress={loading ? undefined : () => setPickerOpen(true)}
         hitSlop={12}
         style={({ pressed }) => [s.btn, pressed && { opacity: 0.65 }]}
-        accessibilityLabel={saved ? 'Manage saved collections' : 'Save to collection'}
-        accessibilityHint="Choose a collection or create a new one"
+        accessibilityLabel={saved ? tr('posts.manageSavedCollections') : tr('posts.saveToCollection')}
+        accessibilityHint={tr('posts.chooseCollectionCreateNewOne')}
         accessibilityRole="button"
       >
         {loading ? (

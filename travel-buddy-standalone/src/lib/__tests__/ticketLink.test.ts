@@ -12,11 +12,11 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs'; import { sourceInEnglish } from '../../i18n/testing/sourceInEnglish.ts';
+import { readdirSync, readFileSync } from 'node:fs'; import { sourceInEnglish } from '../../i18n/testing/sourceInEnglish.ts';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  TICKET_LINK_REFUSAL_PREFIX, isTicketLinkRefusal, openableTicketLink, ticketLinkForSave,
+  isTicketLinkRefusal, openableTicketLink, ticketLinkForSave,
 } from '../ticketLink.ts';
 
 // From src/lib/__tests__/ back to the repository root.
@@ -77,13 +77,13 @@ describe('ticketLinkForSave — Free, or an emptied field, REMOVES the link', ()
 describe('isTicketLinkRefusal — recognises exactly the refusals the server sends about the link', () => {
   const server = read('artifacts/api-server/src/routes/events.ts');
 
-  it('every message checkTicketUrl can return begins with the prefix', () => {
+  it('every message checkTicketUrl can return is recognised', () => {
     const fn = server.slice(server.indexOf('function checkTicketUrl('));
     const body = fn.slice(0, fn.indexOf('\n}\n'));
     const messages = [...body.matchAll(/return\s+[`"]([^`"]+)[`"]/g)].map((m) => m[1]!);
     assert.equal(messages.length, 3, `expected checkTicketUrl's three refusals (scheme, host, not a URL), found ${messages.length}: the server changed and this pin must be re-read`);
-    for (const m of messages) assert.ok(m.startsWith(TICKET_LINK_REFUSAL_PREFIX), `the server refuses with "${m}", which the composer would show as a general failure`);
-    for (const m of messages) assert.equal(isTicketLinkRefusal(m), true);
+    for (const m of messages) assert.ok(m.startsWith('Ticket URL'), `the server refuses with "${m}", which the test of its translations below would not look for`);
+    for (const m of messages) assert.equal(isTicketLinkRefusal(m), true, `the server refuses with "${m}", which the composer would show as a general failure`);
   });
 
   it('the publish refusal is the same message with the way out appended, so it is recognised too', () => {
@@ -93,6 +93,19 @@ describe('isTicketLinkRefusal — recognises exactly the refusals the server sen
 
   it('the create schema refuses a non-https link with a message of the same family', () => {
     assert.match(server, /\.refine\(isHttpsUrl, "Ticket URL must be an https link"\)/);
+  });
+
+  it('the server translates its refusals: the ones about the link are recognised in every language, and no other sentence is', () => {
+    const tables = resolve(REPO, 'artifacts/api-server/src/i18n/errors');
+    const languages = readdirSync(tables, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+    assert.ok(languages.length >= 2, `the server's translated refusals are no longer in ${tables}`);
+    for (const language of languages) {
+      const sentences = readdirSync(resolve(tables, language)).flatMap((file) =>
+        [...readFileSync(resolve(tables, language, file), 'utf8').matchAll(/^ {2}"((?:[^"\\]|\\.)*)": "((?:[^"\\]|\\.)*)",$/gm)].map((m) => ({ english: m[1]!, said: m[2]! })));
+      const aboutTheLink = ({ english }: { english: string }) => english.startsWith('Ticket URL');
+      assert.equal(sentences.filter(aboutTheLink).length, 3, `${language}: not all three link refusals are translated`);
+      for (const one of sentences) assert.equal(isTicketLinkRefusal(one.said), aboutTheLink(one), `${language}: ${one.said}`);
+    }
   });
 
   it('is false for every other failure, and for no message', () => {

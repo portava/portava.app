@@ -8,7 +8,7 @@
  * line: it never writes or shares a file from a failed response.
  */
 import { Share } from 'react-native';
-import { isSupabaseConfigured } from '../lib/supabase.ts';
+import { isSupabaseConfigured } from '../lib/supabase.ts'; import { tr } from '../i18n/index.ts';
 import { captureMessagingOwnerRequest, messagingOwnerToken, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
 
 export type DataExportError = 'not_configured' | 'unauthenticated' | 'rate_limited' | 'network' | 'server' | 'share_failed';
@@ -42,7 +42,7 @@ const defaultDeps: DataExportDeps = {
   configured: () => isSupabaseConfigured,
   writeFile: async (filename, text) => {
     const fs = require('expo-file-system/legacy') as typeof import('expo-file-system/legacy');
-    if (!fs.cacheDirectory) throw new Error('No private cache directory');
+    if (!fs.cacheDirectory) throw new Error('No private cache directory'); // i18n-ignore: caught below, the person reads share_failed
     // Keep the human filename. Different requests must never share a path.
     const directory = `${fs.cacheDirectory}export-${Date.now()}-${++exportSequence}/`;
     await fs.makeDirectoryAsync(directory);
@@ -64,7 +64,7 @@ const defaultDeps: DataExportDeps = {
   shareFile: async (uri, current) => {
     const Sharing = require('expo-sharing') as typeof import('expo-sharing');
     if (!(await Sharing.isAvailableAsync()) || !current()) return false;
-    await Sharing.shareAsync(uri, { mimeType: 'application/json', UTI: 'public.json', dialogTitle: 'Your Portava data' });
+    await Sharing.shareAsync(uri, { mimeType: 'application/json', UTI: 'public.json', dialogTitle: tr('system.shareMyData') });
     return true;
   },
   shareText: async (title, text) => { await Share.share({ title, message: text }); },
@@ -128,11 +128,11 @@ export async function downloadMyData(
 /** What the person is told when the download did not happen. */
 export function dataExportErrorMessage(error: DataExportError): string {
   switch (error) {
-    case 'rate_limited': return 'You have downloaded your data a few times this hour. Please try again later.';
-    case 'unauthenticated': return 'Please sign in again, then download your data.';
-    case 'network': return 'Could not reach Portava. Check your connection and try again.';
-    case 'share_failed': return 'Your data was ready, but it could not be saved or shared on this device. Please try again.';
-    case 'not_configured': return 'Downloading your data is not available in this build.';
-    default: return 'Your data could not be gathered right now. Nothing was sent; please try again.';
+    case 'rate_limited': return tr('ui.youHaveDownloadedDataFewTimesHour');
+    case 'unauthenticated': return tr('ui.pleaseSignAgainThenDownloadData');
+    case 'network': return tr('ui.couldNotReachPortavaCheckConnection');
+    case 'share_failed': return tr('ui.yourDataReadyButCouldNotSaved');
+    case 'not_configured': return tr('ui.downloadingDataNotAvailableBuild');
+    default: return tr('ui.yourDataCouldNotGatheredRightNow');
   }
 }

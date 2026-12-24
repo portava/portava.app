@@ -49,7 +49,7 @@
  * choice that is still on its way cannot replace a later one. A server that
  * looked at this says so (`ordered`); an older one ignores the field.
  */
-import { readTripJson, sendTripWrite, TripPlanReadError, type ApiRead } from '../shared/tripApi.ts'; import type { TripPlanResult } from './tripPlan.ts'; import { answerWithin } from '../../../lib/answerWithin.ts';
+import { readTripJson, sendTripWrite, TripPlanReadError, type ApiRead } from '../shared/tripApi.ts'; import type { TripPlanResult } from './tripPlan.ts'; import { answerWithin } from '../../../lib/answerWithin.ts'; import { tr } from '../../../i18n/index.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts';
 
 /** §6.3's six, in 2770's order — the server's TRIP_PLAN_PRIVACY_SCOPES, character for character. */
 export const TRIP_PLAN_PRIVACY_SCOPES = ['private', 'selected_participants', 'crew', 'friends_nearby', 'trip', 'public'] as const;
@@ -59,12 +59,12 @@ export type TripPlanPrivacyScope = (typeof TRIP_PLAN_PRIVACY_SCOPES)[number];
 export const OFFERED_PRIVACY_SCOPES = ['private', 'crew', 'public'] as const satisfies readonly TripPlanPrivacyScope[];
 
 export const PRIVACY_SCOPE_LABEL: Record<TripPlanPrivacyScope, string> = {
-  private: 'Only me',
-  selected_participants: 'People I chose',
-  crew: 'Trip crew',
-  friends_nearby: 'Friends nearby',
-  trip: 'Everyone on the trip',
-  public: 'Public',
+  private: tr('tripPayments.onlyMe'),
+  selected_participants: tr('tripPayments.peopleIChose'),
+  crew: tr('tripPayments.tripCrew'),
+  friends_nearby: tr('tripPayments.friendsNearby'),
+  trip: tr('tripPayments.everyoneOnTheTrip'),
+  public: tr('common.public'),
 };
 
 export function isTripPlanPrivacyScope(value: unknown): value is TripPlanPrivacyScope {
@@ -129,18 +129,18 @@ export function isOvertaken(w: ScopeWrite): boolean {
 /** Set one plan's scope. `saved.scope` is what the SERVER answered, read the same way as the list. `seenAt`: the plan's `updatedAt` that the choice was made on. */
 export async function setPlanItemPrivacyScope(tripId: string, itemId: string, scope: string, seenAt?: string): Promise<ScopeWrite> {
   if (!isTripPlanPrivacyScope(scope)) {
-    return { state: 'refused', status: 0, reason: 'LOCAL_INVALID', detail: 'pick one of the offered options' };
+    return { state: 'refused', status: 0, reason: 'LOCAL_INVALID', detail: tr('tripPayments.pickOneOfferedOptions') };
   }
   const w = await answerWithin(
     SCOPE_WRITE_LIMIT_MS,
     (signal) => sendTripWrite<unknown>('PATCH', `/api/trips/${tripId}/plan/items/${itemId}`, { privacyScope: scope, ...(seenAt ? { expectedUpdatedAt: seenAt } : {}) }, { signal }),
-    { state: 'unavailable' as const, detail: 'No reply received.', timedOut: true as const },
+    { state: 'unavailable' as const, detail: tr('tripPayments.noReplyReceived'), timedOut: true as const },
   );
   if (w.state === 'done') {
     return { state: 'saved', scope: readPrivacyScope(w.data), ...readUpdatedAt(w.data), ...(field(w.data, 'expectedUpdatedAtChecked') === true ? { ordered: true as const } : {}) };
   }
   // Without a request nothing can have changed, so there is nothing to look for either.
-  if (w.state === 'unavailable' && 'sent' in w) return { state: 'refused', status: 0, reason: 'NOT_SENT', detail: `nothing was sent (${w.detail}).` };
+  if (w.state === 'unavailable' && 'sent' in w) return { state: 'refused', status: 0, reason: 'NOT_SENT', detail: tr('tripPayments.nothingWasSent', { detail: w.detail }) };
   return w;
 }
 
@@ -154,10 +154,10 @@ async function readSharedPlan(loadPlans: SharedPlanRead, tripId: string): Promis
   try {
     const { items } = await loadPlans(tripId);
     // A body without the list is a failed read, not a trip with no plans.
-    if (!Array.isArray(items)) return { state: 'unavailable', detail: 'unreadable response' };
+    if (!Array.isArray(items)) return { state: 'unavailable', detail: tr('tripPayments.unreadableResponse') };
     return { state: 'ok', data: { items } };
   } catch (e: unknown) {
     if (e instanceof TripPlanReadError) return { state: 'unavailable', detail: e.detail, status: e.status };
-    return { state: 'unavailable', detail: e instanceof Error ? e.message : 'network error' };
+    return { state: 'unavailable', detail: failedRequestText(e) };
   }
 }

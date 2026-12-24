@@ -17,7 +17,7 @@ import { newClientEventId } from '../services/clientEventId.ts';
 import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
 import { fetchWatchFeed, trackMediaWindow } from '../services/mediaFeed.ts';
 import { fetchOwnedApi } from '../services/ownedApiRequest.ts';
-import type { MediaFeedItem, WatchFeedType } from '../types/media.ts';
+import type { MediaFeedItem, WatchFeedType } from '../types/media.ts'; import { tr } from '../i18n/index.ts';
 
 // ── Per-feed state ────────────────────────────────────────────────────────────
 
@@ -140,7 +140,7 @@ export function useWatchFeed(): WatchFeedState {
           // Neither retained tab is evidence of continuing access. Rotate
           // both sessions to fence any response still arriving for the other.
           change.current++;
-          const retired = () => ({ ...newSlot(genSessionId()), error: 'Could not verify these posts.' });
+          const retired = () => ({ ...newSlot(genSessionId()), error: tr('posts.couldNotVerifyThesePosts') });
           slotsRef.current = { for_you: retired(), following: retired() };
         }
         const latest = slotsRef.current[type];
@@ -148,7 +148,7 @@ export function useWatchFeed(): WatchFeedState {
           ...latest,
           nextCursor: result.errorKind === 'cursor' ? null : latest.nextCursor,
           loading: false,
-          error: result.message ?? 'Failed to load feed',
+          error: result.message ?? tr('posts.failedToLoadFeed'),
         };
       }
 
@@ -176,7 +176,7 @@ export function useWatchFeed(): WatchFeedState {
     if(revision!==change.current)return;
     const {selection}=await watchPlanningChoice("choose",session,city,trip);
     if(revision!==change.current)return;
-    if(!selection)throw new Error("The city selection could not be confirmed.");
+    if(!selection)throw new Error(tr('posts.theCitySelectionCouldNotConfirmed'));
     slotsRef.current.for_you={...newSlot(session),planning:selection};
     rerender();
     await fetchPage("for_you",null);

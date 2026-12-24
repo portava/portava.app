@@ -106,7 +106,7 @@ export function LayoverSafeReturnCard({ overview, nowMs, canAbort, abort: contro
       <View style={styles.headRow}>
         <Plane size={16} color={tone} />
         <Text style={[styles.state, { color: tone }]} testID="safe-return-state">
-          {(posture?.returnState ?? 'NORMAL').replace(/_/g, ' ')}
+          {returnStateLabel(posture?.returnState ?? 'NORMAL')}
         </Text>
       </View>
       <Text style={styles.title} testID="safe-return-title">{headline.title}</Text>
@@ -117,17 +117,17 @@ export function LayoverSafeReturnCard({ overview, nowMs, canAbort, abort: contro
         <View style={styles.headRow}>
           <Clock size={14} color={color.mute} />
           <Text style={styles.deadlineLabel}>
-            {deadline.standing === 'live' ? 'Be back by' : 'Last certified return time'}
+            {deadline.standing === 'live' ? tr('layover.beBackBy2') : tr('layover.lastCertifiedReturnTime')}
           </Text>
         </View>
         <Text style={styles.deadlineTime} testID="safe-return-hard-time">
-          {deadline.hardReturnLocal ?? fmtClock(deadline.hardReturnTime, tz)}
+          {deadline.hardReturnLocal ? formatStoredClock(deadline.hardReturnLocal) : fmtClock(deadline.hardReturnTime, tz)}
         </Text>
         {posture ? (
           <Text style={styles.deadlineSub} testID="safe-return-minutes-left">
             {posture.minutesToHardReturn > 0
-              ? `${fmtDur(posture.minutesToHardReturn)} left`
-              : `${fmtDur(Math.abs(posture.minutesToHardReturn))} past your return time`}
+              ? tr('layover.left', { dur: fmtDur(posture.minutesToHardReturn) })
+              : tr('layover.pastYourReturnTime', { dur: fmtDur(Math.abs(posture.minutesToHardReturn)) })}
           </Text>
         ) : null}
         {deadline.stalenessNotice ? (
@@ -149,7 +149,7 @@ export function LayoverSafeReturnCard({ overview, nowMs, canAbort, abort: contro
       {canAbort ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Return to airport now"
+          accessibilityLabel={tr('layover.returnToAirportNow')}
           accessibilityState={{ disabled: busy }}
           testID="return-to-airport-btn"
           style={[styles.abortBtn, busy && styles.abortBtnBusy]}
@@ -162,7 +162,7 @@ export function LayoverSafeReturnCard({ overview, nowMs, canAbort, abort: contro
         </Pressable>
       ) : (
         <Text style={styles.inactiveNote} testID="safe-return-inactive">
-          This layover is {overview.session.status} — there is nothing left to cancel.
+          {tr('layover.thisLayoverThereNothingLeftCancel', { status: endedStatusWord(overview.session.status) })}
         </Text>
       )}
 
@@ -183,7 +183,7 @@ export function LayoverSafeReturnCard({ overview, nowMs, canAbort, abort: contro
         <View style={styles.notice} testID="abort-offline">
           <WifiOff size={14} color={color.warn} />
           <Text style={styles.noticeText}>
-            Couldn't reach the server. The return time above is the last one certified — head back on it.
+            {tr('layover.couldntReachServerReturnTimeAboveLast')}
           </Text>
         </View>
       ) : null}
@@ -200,31 +200,31 @@ export function LayoverSafeReturnCard({ overview, nowMs, canAbort, abort: contro
           {outcome?.kind === 'ok' ? (
             <View style={styles.headRow}>
               <CheckCircle2 size={14} color={color.success} />
-              <Text style={[styles.contractHead, { color: color.success }]}>Returning to {contract.airport.iataCode}</Text>
+              <Text style={[styles.contractHead, { color: color.success }]}>{tr('layover.returningTo', { iataCode: contract.airport.iataCode })}</Text>
             </View>
           ) : (
             <Text style={[styles.contractHead, { color: color.signal }]}>
-              Head to {contract.airport.iataCode} now
+              {tr('layover.headToNow', { iataCode: contract.airport.iataCode })}
             </Text>
           )}
           <Text style={styles.contractTime} testID="contract-hard-time">
-            Be back by {fmtClock(contract.hardReturnTime, contract.airport.timezone)}
-            {'  ·  '}
-            {contract.minutesToHardReturn > 0
-              ? `${fmtDur(contract.minutesToHardReturn)} left`
-              : `${fmtDur(Math.abs(contract.minutesToHardReturn))} past`}
+            {contract.minutesToHardReturn > 0 ? tr('layover.beBackByLeft', { clock: fmtClock(contract.hardReturnTime, contract.airport.timezone), dur: fmtDur(contract.minutesToHardReturn) }) : tr('layover.beBackByPast', { clock: fmtClock(contract.hardReturnTime, contract.airport.timezone), dur2: fmtDur(Math.abs(contract.minutesToHardReturn)) })
+
+
+
+}
           </Text>
           <Text style={styles.contractSub}>
-            Includes a {contract.bufferMinutes} min return buffer.
+            {tr('layover.includesAReturnBuffer', { span: formatSpan(contract.bufferMinutes, 'minute', 'short') })}
           </Text>
           {/* Route responses retain their own server expiry beside the deadline. */}{contract.route ? <LayoverAbortRouteSummary route={contract.route} nowMs={nowMs} /> :
           <Text style={styles.contractSub} testID="contract-route-unavailable">
-            No route guidance available here — use your own maps app.
+            {tr('layover.noRouteGuidanceAvailableHereUseOwn')}
           </Text>}
           {outcome?.kind === 'ok' && outcome.result.cancelledStopIds.length > 0 ? (
             <Text style={styles.contractSub} testID="contract-cancelled-count">
-              {outcome.result.cancelledStopIds.length} landside stop
-              {outcome.result.cancelledStopIds.length === 1 ? '' : 's'} cancelled.
+              {tr('layover.landsideStopsCancelled', { count: outcome.result.cancelledStopIds.length })
+}
             </Text>
           ) : null}
           {outcome?.kind === 'ok'
@@ -254,7 +254,7 @@ export function LayoverSafeReturnCard({ overview, nowMs, canAbort, abort: contro
       {/* ── §2.1 when this answer was computed. Not a freshness claim. ── */}
       {cert ? (
         <Text style={styles.cert} testID="safe-return-certification">
-          Computed {fmtClock(cert.computedAt, tz)} · {cert.versionLine} · {cert.qualityLine} · inputs {cert.inputHashShort}
+          {tr('layover.computedInputs', { clock: fmtClock(cert.computedAt, tz), versionLine: cert.versionLine, qualityLine: cert.qualityLine, inputHashShort: cert.inputHashShort })}
         </Text>
       ) : null}
 
@@ -327,17 +327,17 @@ function LayoverReturnRouteAction({ sessionId, controller }: { sessionId: string
     finally { if (mine === generation.current) { inFlight.current = false; setLocating(false); } }
   }
   return <Pressable testID="return-with-location" onPress={returnFromLocation} accessibilityRole="button" disabled={locating || controller.busy} accessibilityState={{ disabled: locating || controller.busy }}>
-    <Text style={styles.contractSub}>{locating ? 'Finding your location…' : 'Return with a driving route from my location'}</Text>
+    <Text style={styles.contractSub}>{locating ? tr('layover.findingYourLocation') : tr('layover.returnDrivingRouteFromMyLocation')}</Text>
   </Pressable>;
 }
 
 function LayoverAbortRouteSummary({ route, nowMs }: { route: AbortReturnRoute; nowMs: number }) {
   const expired = !Number.isFinite(Date.parse(route.expiresAt)) || Date.parse(route.expiresAt) <= nowMs;
   return <View testID="contract-measured-route">
-    <Text style={styles.contractSub}>{route.mode === 'walk' ? 'Walk' : 'Drive'}: {route.minutes} min estimated; allow {route.conservativeMinutes} min.</Text>
-    {expired ? <Text testID="contract-route-expired" style={styles.stale}>Last route estimate has expired. Check current conditions before relying on it.</Text> : null}
-    {!route.canMeetDeadline ? <Text testID="contract-route-late" style={styles.stale}>This route is estimated to reach the airport after your required return time. Head back now and contact the airline.</Text> : null}
-    {route.conveyances.map((leg, i) => <Text key={i} style={styles.contractSub}>{i + 1}. {leg.mode}: {leg.minutes} min{leg.endsAt ? ` · ${leg.endsAt}` : ''}</Text>)}
+    <Text style={styles.contractSub}>{route.mode === 'walk' ? tr('layover.walkEstimatedAllow', { span: formatSpan(route.minutes, 'minute', 'short'), span2: formatSpan(route.conservativeMinutes, 'minute', 'short') }) : tr('layover.driveEstimatedAllow', { span: formatSpan(route.minutes, 'minute', 'short'), span2: formatSpan(route.conservativeMinutes, 'minute', 'short') })}</Text>
+    {expired ? <Text testID="contract-route-expired" style={styles.stale}>{tr('layover.lastRouteEstimateHasExpiredCheckCurrent')}</Text> : null}
+    {!route.canMeetDeadline ? <Text testID="contract-route-late" style={styles.stale}>{tr('layover.thisRouteEstimatedReachAirportAfter')}</Text> : null}
+    {route.conveyances.map((leg, i) => <Text key={i} style={styles.contractSub}>{i + 1}. {modeWord(leg.mode)}: {formatSpan(leg.minutes, 'minute', 'short')}{leg.endsAt ? ` · ${isolate(leg.endsAt)}` : ''}</Text>)}
   </View>;
 }
 
@@ -349,11 +349,11 @@ function LayoverReturnProduct({sessionId,initial}:{sessionId:string;initial:Layo
   const alive=React.useRef(true), arrival=React.useRef<KeptReport>(null);
   React.useEffect(() => {setState(initial);},[initial]);
   React.useEffect(() => {alive.current=true;return () => {alive.current=false;};},[]);
-  const refresh=async () => {try {const next=await getLayoverSafeReturnProduct(sessionId);if(alive.current){setState(next);setError(null);}} catch {if(alive.current)setError('Safe Return could not be checked. Open it again to retry.');}};
+  const refresh=async () => {try {const next=await getLayoverSafeReturnProduct(sessionId);if(alive.current){setState(next);setError(null);}} catch {if(alive.current)setError(tr('layover.safeReturnCouldNotCheckedOpenAgain'));}};
   const arrive=async () => {
     arrival.current=reportFor(arrival.current,'AIRPORT_REENTRY');
     const result=await reportLayoverCheckpoint(sessionId,'AIRPORT_REENTRY',arrival.current.id); if(result.ok) arrival.current=null; // stored, also when the timer could not be closed
-    if(!result.ok || result.safeReturn?.ok!==true || result.safeReturn.closed!==true){if(alive.current)setError('Your return timer could not be closed. Please retry the airport check-in.');return {ok:false};}
+    if(!result.ok || result.safeReturn?.ok!==true || result.safeReturn.closed!==true){if(alive.current)setError(tr('layover.yourReturnTimerCouldNotClosedPlease'));return {ok:false};}
     // The server's receipt is enough. The read that follows has no time limit, and nothing waits for it.
     if(alive.current){setError(null);setState(s=>s.session?{...s,session:{...s.session,status:'safe'}}:s);}
     void refresh();return {ok:true};
@@ -362,9 +362,9 @@ function LayoverReturnProduct({sessionId,initial}:{sessionId:string;initial:Layo
   const active=state.session && ['pending','active','missed'].includes(state.session.status);
   return <View testID="layover-safe-return-product">
     {error ? <Text style={styles.stale}>{error}</Text> : null}
-    {active && state.session ? <ActiveSafeReturnCard session={state.session} deadlineLocked onConfirmArrival={arrive} onSessionEnded={() => {void refresh();}} onSessionUpdated={(session) => setState(s=>({...s,session}))} /> : state.session ? <Text style={styles.contractSub}>Safe Return has ended.</Text> : <Pressable testID="layover-product-setup" accessibilityRole="button" onPress={() => setSetup(true)}><Text style={styles.contractSub}>Use Safe Return for this trip back</Text></Pressable>}
-    <SafeReturnSetupSheet visible={setup} onClose={() => setSetup(false)} onStarted={() => {void refresh();}} layoverSessionId={sessionId} certifiedDeadline={state.certifiedDeadline ?? undefined} suggestionReason="Use your certified airport return deadline. Choose who, if anyone, should be alerted if you miss it." />
+    {active && state.session ? <ActiveSafeReturnCard session={state.session} deadlineLocked onConfirmArrival={arrive} onSessionEnded={() => {void refresh();}} onSessionUpdated={(session) => setState(s=>({...s,session}))} /> : state.session ? <Text style={styles.contractSub}>{tr('layover.safeReturnHasEnded')}</Text> : <Pressable testID="layover-product-setup" accessibilityRole="button" onPress={() => setSetup(true)}><Text style={styles.contractSub}>{tr('layover.useSafeReturnTripBack')}</Text></Pressable>}
+    <SafeReturnSetupSheet visible={setup} onClose={() => setSetup(false)} onStarted={() => {void refresh();}} layoverSessionId={sessionId} certifiedDeadline={state.certifiedDeadline ?? undefined} suggestionReason={tr('layover.useCertifiedAirportReturnDeadlineChoose')} />
   </View>;
 }
 
-import { LayoverBuddyAbortToggle, BuddyAbortNotice } from './LayoverBuddyAbortToggle.tsx';
+import { LayoverBuddyAbortToggle, BuddyAbortNotice } from './LayoverBuddyAbortToggle.tsx'; import { endedStatusWord, modeWord, returnStateLabel } from './layoverWords.ts'; import { formatSpan, formatStoredClock, isolate, tr } from '../../i18n/index.ts';

@@ -33,7 +33,7 @@
 
 import type { PrivacyClass } from '../../../types/mapObjects.ts';
 import { boundsOfPoints, centerOfBounds, padBounds } from '../pulse/pulseMapBridge.ts';
-import type { LatLng, MapBounds, MapCameraState } from '../pulse/pulseMapBridge.ts';
+import type { LatLng, MapBounds, MapCameraState } from '../pulse/pulseMapBridge.ts'; import { tr } from '../../../i18n/index.ts';
 
 // ── The nine result types (§27) ────────────────────────────────────────────────
 
@@ -53,15 +53,15 @@ export type MapSearchResultType = (typeof MAP_SEARCH_RESULT_TYPES)[number];
 
 /** Section headers, in the spec's wording. */
 export const MAP_SEARCH_GROUP_LABELS: Record<MapSearchResultType, string> = {
-  place: 'Places',
-  event: 'Events',
-  trip: 'Trips',
-  user: 'Users',
-  buddy: 'Buddies',
-  hidden_gem: 'Hidden Gems',
-  area: 'Areas',
-  hashtag: 'Hashtags',
-  saved: 'Saved items',
+  place: tr('map.placesTitle'),
+  event: tr('map.eventsTitle'),
+  trip: tr('map.trips2'),
+  user: tr('map.usersTitle'),
+  buddy: tr('map.buddiesTitle'),
+  hidden_gem: tr('map.hiddenGemsTitle'),
+  area: tr('map.areasTitle'),
+  hashtag: tr('map.hashtagsTitle'),
+  saved: tr('map.savedItems'),
 };
 
 interface BaseSearchResult {

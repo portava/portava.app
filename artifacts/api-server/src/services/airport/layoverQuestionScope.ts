@@ -47,7 +47,7 @@
  * is computed, only read off it.
  */
 import type { LayoverSnapshot } from "./LayoverSnapshot.js";
-import { formatLocalTime, isValidTimezone } from "./AirportTime.js";
+import { formatLocalTime, isValidTimezone } from "./AirportTime.js"; import { plainText } from "./layoverAssistantWords.js";
 
 /** Facilities and phrases that only exist airside. */
 const AIRSIDE_FACILITY =
@@ -60,7 +60,7 @@ const LEAVING_HINT =
 
 /** Does this text suggest leaving the airport? (A transit hotel is airside.) */
 export function mentionsLeaving(text: string): boolean {
-  return LEAVING_HINT.test(String(text ?? "").replace(/\btransit hotels?\b/gi, " "));
+  return LEAVING_HINT.test(String(text ?? "").replace(/\btransit hotels?\b/gi, " ")) || mentionsLeavingElsewhere(String(text ?? ""));
 }
 
 /**
@@ -97,7 +97,7 @@ const SECOND_CLAUSE = /[,;:]|[?.!]\s*\S|\S\s*[¿¡]|\b(?:and|also|then|plus|or|b
  * list above is a vocabulary too: "pero", "ma", "mais", "aber", "ed", "u" were
  * never in it. LARGER RESIDUAL, stated (V-L6g G2): the leaving vocabulary
  * (LEAVING_HINT) and the facility vocabulary (AIRSIDE_FACILITY) are ENGLISH-
- * ONLY, so a one-clause leaving question in any other language that borrows an
+ * ONLY (leaving words of the app's Vietnamese and Arabic: foot of this file), so a one-clause leaving question in another language that borrows an
  * English facility word ("Desde el lounge puedo salir a la ciudad", "Vom Gate
  * aus in die Stadt fahren"), or an English leaving paraphrase outside
  * LEAVING_HINT ("Can I reach the old quarter from the lounge"), reads as
@@ -121,7 +121,7 @@ export function isAirsideLayoverQuestion(question: string): boolean {
   const q = String(question ?? "").trim();
   if (q === "") return false;
   if (mentionsLeaving(q)) return false;
-  if (SECOND_CLAUSE.test(q) || SINGLE_LETTER_CONJUNCTION.test(q) || SENTENCE_INITIAL_CONJUNCTION.test(q)) return false;
+  if (SECOND_CLAUSE.test(q) || SECOND_CLAUSE_ELSEWHERE.test(q) || SINGLE_LETTER_CONJUNCTION.test(q) || SENTENCE_INITIAL_CONJUNCTION.test(q)) return false;
   if (!HAS_LOWER_CASE.test(q) && SINGLE_LETTER_CONJUNCTION_CAPS.test(q)) return false; // all caps: case cannot tell a gate's letter from the conjunction
   return AIRSIDE_FACILITY.test(q) || INSIDE_PHRASE.test(q);
 }
@@ -237,4 +237,17 @@ export function layoverAirportFacts(s: AirportFactsSnapshot): string {
 export function certifiedLayoverAnswerWithFacts(s: CertifiedTextSnapshot & AirportFactsSnapshot): string {
   const facts = layoverAirportFacts(s);
   return facts ? `${certifiedLayoverAnswerText(s)}\n\n${facts}` : certifiedLayoverAnswerText(s);
+}
+
+// ── Vietnamese and Arabic, which the app speaks beside English ───────────────
+//
+// A question in them borrows English facility words ("Từ lounge vào thành phố bằng cách nào"), and none of the lists
+// above knew the leaving half of it. Like those lists, these fail towards the refusal.
+
+const LEAVING_VI = /(?<![\p{L}\p{N}])(?:rời|ra ngoài|ra khỏi|bên ngoài|ngoài sân bay|thành phố|trung tâm|phố|khách sạn(?! quá cảnh)|tham quan|khám phá|ghé thăm|đi (?:dạo|chơi|bộ|đến|tới|ra|vào)|vào (?:trong|phố|nội thành)|taxi|tàu|xe|bảo tàng|chùa|đền|nhà thờ|bãi biển|chợ|công viên|thị thực|nhập cảnh|hải quan|gần đây|(?:gần|quanh) sân bay)(?![\p{L}\p{N}])/iu;
+const LEAVING_AR = new RegExp(plainText("ar", "مغادر|غادر|خروج|اخرج|نخرج|خارج|المدينة|وسط|زيارة|ازور|نزور|استكشف|استكشاف|جولة|تجول|تأشيرة|الجوازات|الجمارك|سيارة|تاكسي|قطار|حافلة|مترو|متحف|كنيسة|معبد|مسجد|شاطئ|سوق(?! الحرة)|حديقة|فندق(?! (?:ال)?ترانزيت)|قريب|الذهاب|اذهب|نذهب|المشي"), "u");
+const SECOND_CLAUSE_ELSEWHERE = /[،؛]|؟\s*\S|(?<![\p{L}\p{N}])(?:và|rồi|nhưng|hoặc|sau đó|trước khi|sau khi)(?![\p{L}\p{N}])|(?<!\p{L})(?:ثم|أو|لكن|ولكن|بعد|قبل|و(?:هل|أين|كيف|متى))(?!\p{L})/iu;
+
+function mentionsLeavingElsewhere(text: string): boolean {
+  return LEAVING_VI.test(text.normalize("NFC")) || LEAVING_AR.test(plainText("ar", text));
 }

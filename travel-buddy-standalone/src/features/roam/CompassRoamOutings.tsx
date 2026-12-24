@@ -3,7 +3,7 @@ import { Text, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { useSession } from "../../context/SessionContext.tsx";
 import { useFeatureFlags } from "../../context/FeatureFlagsContext.tsx";
-import { compassRoamOutings } from "../../services/roamOutings.ts";
+import { compassRoamOutings } from "../../services/roamOutings.ts"; import { formatDateTime, tr } from '../../i18n/index.ts';
 export function CompassRoamOutings() {
   const { userId } = useSession();
   const { isEnabled } = useFeatureFlags();
@@ -42,9 +42,9 @@ function Current() {
     <View>
       {rows.map((r) => (
         <Text key={r.id}>
-          {r.meeting} · {new Date(r.startsAt).toLocaleString()} ·{" "}
-          {r.state === "checked_in" ? "Checked in" : "Approved"} at revision{" "}
-          {r.acceptedCheckpoint}. Current meeting revision {r.checkpoint}.
+          {r.state === "checked_in" ? tr('compass.checkedRevisionCurrentMeetingRevision', { meeting: r.meeting, dateTime: formatDateTime(r.startsAt), acceptedCheckpoint: r.acceptedCheckpoint, checkpoint: r.checkpoint }) : tr('compass.approvedRevisionCurrentMeetingRevision', { meeting: r.meeting, dateTime: formatDateTime(r.startsAt), acceptedCheckpoint: r.acceptedCheckpoint, checkpoint: r.checkpoint })
+
+}
         </Text>
       ))}
     </View>

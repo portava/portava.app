@@ -44,10 +44,10 @@ onDiscoveryScopeChange(() => { _resetBatchSignCache(); });
 
 function signEndpoint(): string {
   const base = process.env.EXPO_PUBLIC_API_BASE_URL || mediaBrowserOrigin() || '';
-  if (!base || /[\s\\?#@]/.test(base)) throw new Error('Invalid media API origin');
+  if (!base || /[\s\\?#@]/.test(base)) throw new Error('Invalid media API origin'); // i18n-ignore: batchSignUrls turns it into an outcome, never shown
   const url = new URL(base);
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-  if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) || url.pathname !== '/') throw new Error('Invalid media API origin');
+  if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) || url.pathname !== '/') throw new Error('Invalid media API origin'); // i18n-ignore: as above
   return `${base.replace(/\/$/, '')}/api/media/sign`;
 }
 
@@ -222,11 +222,11 @@ export async function batchSignUrls(
         }));
         if (!current()) return fallback();
         failure = 'unavailable';
-        if (response.redirected || response.url && response.url !== endpoint) throw new Error('Media signing redirected');
+        if (response.redirected || response.url && response.url !== endpoint) throw new Error('Media signing redirected'); // i18n-ignore: caught below, never shown
         if (!response.ok) {
           failure = [401, 403, 404, 410].includes(response.status) ? 'denied'
             : response.status === 429 || response.status >= 500 ? 'unreachable' : 'unavailable';
-          throw new Error('Media signing refused');
+          throw new Error('Media signing refused'); // i18n-ignore: caught below, never shown
         }
         // JSON/body stalls are connectivity failures; a decoded malformed body
         // is not authorization to recover a previously saved private copy.
@@ -234,7 +234,7 @@ export async function batchSignUrls(
         const body: unknown = await budget.wait(() => response.json());
         if (!current()) return fallback();
         failure = 'unavailable';
-        if (!body || typeof body !== 'object' || !('signed' in body) || !body.signed || typeof body.signed !== 'object' || Array.isArray(body.signed)) throw new Error('Malformed signing response');
+        if (!body || typeof body !== 'object' || !('signed' in body) || !body.signed || typeof body.signed !== 'object' || Array.isArray(body.signed)) throw new Error('Malformed signing response'); // i18n-ignore: caught below, never shown
         const payload = body as { signed: Record<string, unknown>; ttlSeconds?: unknown };
         const ttl = payload.ttlSeconds;
         // A short or zero TTL must NEVER fall back to 55 minutes. Keep a 10%

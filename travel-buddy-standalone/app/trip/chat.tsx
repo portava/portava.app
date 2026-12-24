@@ -1,7 +1,7 @@
 import React from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import { GroupChatScreen } from '../../src/components/GroupChatScreen';
-import { DailyBriefCard } from '../../src/components/DailyBriefCard';
+import { DailyBriefCard } from '../../src/components/DailyBriefCard'; import { tr } from '../../src/i18n/index.ts';
 
 export default function TripChatScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -14,8 +14,8 @@ export default function TripChatScreen() {
     <GroupChatScreen
       type="trip"
       id={tripId}
-      title="Trip Chat"
-      memberLabel="Trip members only"
+      title={tr('telegraph.tripChat')}
+      memberLabel={tr('telegraph.tripMembersOnly')}
       banner={<DailyBriefCard tripId={tripId} compact />}
     />
   );

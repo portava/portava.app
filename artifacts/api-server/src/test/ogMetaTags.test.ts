@@ -561,3 +561,42 @@ describe("GET /og/:type/:id — OG meta-tag correctness", () => {
     assert.ok(r.cacheControl.includes("public"));
   });
 });
+
+describe("GET /og/:type/:id in the language the chat app or browser asks for", () => {
+  const PLAIN_EVENT = "ee000000-0000-4000-a000-000000000012";
+  let own: ReturnType<typeof createServer>;
+  before(async () => {
+    _setTestServiceClient(makeClient({
+      ...baseState,
+      profiles: baseState.profiles.map((profile) => ({ ...profile, bio: null })),
+      events: [...baseState.events, { id: PLAIN_EVENT, title: "Picnic", description: null, city: null, country: null, visibility: "public", host_id: ALICE_ID, state: "published", cover_url: null }],
+    }) as any);
+    own = createServer(express().use(ogRouter));
+    await new Promise<void>((resolve) => own.listen(0, "127.0.0.1", resolve));
+  });
+  after(async () => { await new Promise((resolve) => own.close(resolve)); });
+
+  const card = async (language: string, path: string) => {
+    const { body, vary } = await new Promise<{ body: string; vary: string }>((resolve, reject) => {
+      http.get({ host: "127.0.0.1", port: (own.address() as import("net").AddressInfo).port, path: `/og/${path}`, headers: { "accept-language": language } }, (res) => {
+        let text = "";
+        res.setEncoding("utf8").on("data", (part) => { text += part; }).on("end", () => resolve({ body: text, vary: String(res.headers.vary) }));
+      }).on("error", reject);
+    });
+    assert.match(vary, /Accept-Language/); // a shared cache keeps one card for each language
+    return [/<html lang="(\w+)" dir="(\w+)">/.exec(body)?.slice(1).join(" "), getMeta(body, "og:title"), getMeta(body, "og:description")];
+  };
+
+  it("public things", async () => {
+    assert.deepEqual(await card("vi", "profile/alice_pub"), ["vi ltr", "@alice_pub trên Portava", "Xem hộ chiếu du lịch của @alice_pub trên Portava."]);
+    assert.deepEqual(await card("vi", `event/${PLAIN_EVENT}`), ["vi ltr", "Picnic · Portava", "Một sự kiện công khai trên Portava."]);
+    assert.deepEqual(await card("ar", `trip/${PUB_TRIP}`), ["ar rtl", "Summer in Japan · Portava", "رحلة إلى \u2068Tokyo, Japan\u2069 على Portava."]);
+    assert.deepEqual(await card("en", `trip/${PUB_TRIP}`), ["en ltr", "Summer in Japan · Portava", "A trip to Tokyo, Japan on Portava."]);
+  });
+
+  it("private things stay as silent as in English", async () => {
+    assert.deepEqual(await card("vi", "profile/bob_priv"), ["vi ltr", "Hồ sơ riêng tư", "Hồ sơ này ở chế độ riêng tư trên Portava."]);
+    assert.deepEqual(await card("vi", `event/${PRIV_EVENT}`), ["vi ltr", "Sự kiện riêng tư trên Portava", "Sự kiện này trên Portava chỉ dành cho người được mời."]);
+    assert.deepEqual(await card("ar", `trip/${PRIV_TRIP}`), ["ar rtl", "رحلة خاصة على Portava", "هذه الرحلة خاصة على Portava."]);
+  });
+});

@@ -37,11 +37,11 @@ import {
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ArrowLeft,
   Sparkles,
   Info,
   Fingerprint,
 } from 'lucide-react-native';
+import { ArrowLeft } from '../../components/icons/directional.tsx';
 import { color, space, radius, type as t, avatar, icon, dot } from '../../theme/tokens.ts';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext.tsx';
 import {
@@ -58,7 +58,7 @@ import {
   type TravelDnaPrefInput,
   type TravelDnaPref,
   type ApiResult,
-} from '../../services/passportProjection.ts';
+} from '../../services/passportProjection.ts'; import { tr as trText } from '../../i18n/index.ts';
 
 // ── Canonical TABLE 20 axes ──────────────────────────────────────────────────
 // The full spec axis set, in canonical order. Server readings are overlaid by
@@ -74,16 +74,16 @@ interface AxisSpec {
 }
 
 const CANONICAL_AXES: AxisSpec[] = [
-  { key: 'interests', label: 'Interests', poles: null, neutral: 'Not set' },
-  { key: 'travel_pace', label: 'Travel pace', poles: { low: 'Relaxed', high: 'Packed' }, neutral: 'Balanced' },
-  { key: 'planning', label: 'Planning', poles: { low: 'Spontaneous', high: 'Planner' }, neutral: 'Balanced' },
-  { key: 'spend_style', label: 'Spend style', poles: { low: 'Budget', high: 'Luxury' }, neutral: 'Balanced' },
-  { key: 'social', label: 'Social', poles: { low: 'Solo', high: 'Social' }, neutral: 'Balanced' },
-  { key: 'discovery', label: 'Discovery', poles: { low: 'Famous spots', high: 'Hidden gems' }, neutral: 'Balanced' },
-  { key: 'energy', label: 'Energy', poles: { low: 'Low', high: 'High' }, neutral: 'Balanced' },
-  { key: 'rhythm', label: 'Rhythm', poles: { low: 'Early riser', high: 'Night owl' }, neutral: 'Balanced' },
-  { key: 'group_style', label: 'Group style', poles: null, neutral: 'Not set' },
-  { key: 'languages', label: 'Languages', poles: null, neutral: 'Not set' },
+  { key: 'interests', label: trText('passport.interests'), poles: null, neutral: trText('common.notSet') },
+  { key: 'travel_pace', label: trText('passport.travelPace2'), poles: { low: trText('passport.poleRelaxed'), high: trText('passport.polePacked') }, neutral: trText('passport.poleBalanced') },
+  { key: 'planning', label: trText('passport.planning'), poles: { low: trText('passport.poleSpontaneous'), high: trText('passport.polePlanner') }, neutral: trText('passport.poleBalanced') },
+  { key: 'spend_style', label: trText('passport.spendStyle'), poles: { low: trText('passport.poleBudget'), high: trText('passport.poleLuxury') }, neutral: trText('passport.poleBalanced') },
+  { key: 'social', label: trText('passport.social'), poles: { low: trText('passport.poleSolo'), high: trText('passport.social') }, neutral: trText('passport.poleBalanced') },
+  { key: 'discovery', label: trText('passport.discovery'), poles: { low: trText('passport.famousSpots'), high: trText('passport.hiddenGems') }, neutral: trText('passport.poleBalanced') },
+  { key: 'energy', label: trText('passport.energy'), poles: { low: trText('passport.poleLow'), high: trText('passport.poleHigh') }, neutral: trText('passport.poleBalanced') },
+  { key: 'rhythm', label: trText('passport.rhythm'), poles: { low: trText('passport.earlyRiser'), high: trText('passport.nightOwl') }, neutral: trText('passport.poleBalanced') },
+  { key: 'group_style', label: trText('passport.groupStyle'), poles: null, neutral: trText('common.notSet') },
+  { key: 'languages', label: trText('passport.languages'), poles: null, neutral: trText('common.notSet') },
 ];
 
 /** Merge server dimensions onto the canonical axis set (canonical order). */
@@ -109,22 +109,22 @@ function mergeDimensions(serverDims: TravelDimension[]): TravelDimension[] {
 // ── Show / Hide / Not-Me control ─────────────────────────────────────────────
 
 const STATE_OPTIONS: Array<{ value: TravelDnaState; label: string }> = [
-  { value: 'shown', label: 'Show' },
-  { value: 'hidden', label: 'Hide' },
-  { value: 'not_me', label: 'Not me' },
+  { value: 'shown', label: trText('passport.show2') },
+  { value: 'hidden', label: trText('passport.hide2') },
+  { value: 'not_me', label: trText('passport.notMe') },
 ];
 
 function StateControl({
-  itemKey,
+  label,
   state,
   onChange,
 }: {
-  itemKey: string;
+  label: string;
   state: TravelDnaState;
   onChange: (next: TravelDnaState) => void;
 }) {
   return (
-    <View style={s.control} accessibilityLabel={`Visibility control for ${itemKey}`}>
+    <View style={s.control} accessibilityLabel={trText('passport.visibilityControlFor', { label })}>
       {STATE_OPTIONS.map((opt) => {
         const active = state === opt.value;
         return (
@@ -134,7 +134,7 @@ function StateControl({
             onPress={() => onChange(opt.value)}
             accessibilityRole="button"
             accessibilityState={{ selected: active }}
-            accessibilityLabel={`${opt.label}${active ? ', selected' : ''}`}
+            accessibilityLabel={active ? trText('passport.selectedOption', { label: opt.label }) : opt.label}
           >
             <Text style={[s.controlBtnText, active && s.controlBtnTextActive]}>
               {opt.label}
@@ -149,10 +149,10 @@ function StateControl({
 /** A short banner describing the current visibility state (paired with control). */
 function StateNote({ state }: { state: TravelDnaState }) {
   if (state === 'hidden') {
-    return <Text style={s.stateNoteHidden}>Hidden from your Passport</Text>;
+    return <Text style={s.stateNoteHidden}>{trText('passport.hiddenFromYourPassport')}</Text>;
   }
   if (state === 'not_me') {
-    return <Text style={s.stateNoteNotMe}>Marked &ldquo;Not me&rdquo; — won&apos;t be inferred again</Text>;
+    return <Text style={s.stateNoteNotMe}>{trText('passport.markedNotMeWontInferredAgain')}</Text>;
   }
   return null;
 }
@@ -164,7 +164,7 @@ function Evidence({ evidence }: { evidence: string[] }) {
     <View style={s.evidence}>
       <View style={s.evidenceHead}>
         <Info size={icon.s14} color={color.faint} />
-        <Text style={s.evidenceLabel}>Why we inferred this</Text>
+        <Text style={s.evidenceLabel}>{trText('passport.whyWeInferredThis')}</Text>
       </View>
       {evidence.length > 0 ? (
         evidence.map((e, i) => (
@@ -172,7 +172,7 @@ function Evidence({ evidence }: { evidence: string[] }) {
         ))
       ) : (
         <Text style={s.evidenceItem}>
-          Not enough signal yet — add details to your profile to refine this.
+          {trText('passport.notEnoughSignalYetAddDetailsProfile')}
         </Text>
       )}
     </View>
@@ -189,8 +189,8 @@ function SpectrumBar({ position, poles }: { position: number | null; poles: { lo
         <Text style={s.spectrumPole}>{poles.low}</Text>
         <Text style={s.spectrumPole}>{poles.high}</Text>
       </View>
-      <View style={s.spectrumTrack} accessibilityLabel={`${poles.low} to ${poles.high}`}>
-        <View style={[s.spectrumDot, { left: `${pct}%` }]} />
+      <View style={s.spectrumTrack} accessibilityLabel={trText('passport.to', { low: poles.low, high: poles.high })}>
+        <View style={[s.spectrumDot, { start: `${pct}%` }]} />
       </View>
     </View>
   );
@@ -226,7 +226,7 @@ function TraitCard({
       {editable ? (
         <>
           <StateNote state={state} />
-          <StateControl itemKey={trait.key} state={state} onChange={onChange} />
+          <StateControl label={trait.label} state={state} onChange={onChange} />
         </>
       ) : null}
     </View>
@@ -259,7 +259,7 @@ function DimensionCard({
       {editable ? (
         <>
           <StateNote state={state} />
-          <StateControl itemKey={dim.key} state={state} onChange={onChange} />
+          <StateControl label={dim.label} state={state} onChange={onChange} />
         </>
       ) : null}
     </View>
@@ -272,7 +272,7 @@ function LoadingView() {
   return (
     <View style={s.center}>
       <ActivityIndicator color={color.signal} />
-      <Text style={s.centerText}>Reading your travel DNA…</Text>
+      <Text style={s.centerText}>{trText('passport.readingYourTravelDna')}</Text>
     </View>
   );
 }
@@ -281,10 +281,10 @@ function ErrorView({ message, onRetry }: { message: string; onRetry: () => void 
   return (
     <View style={s.center}>
       <Fingerprint size={icon.s26} color={color.faint} />
-      <Text style={s.centerTitle}>Couldn&apos;t load your travel identity</Text>
+      <Text style={s.centerTitle}>{trText('passport.couldntLoadTravelIdentity')}</Text>
       <Text style={s.centerText}>{message}</Text>
       <Pressable style={s.retryBtn} onPress={onRetry} accessibilityRole="button">
-        <Text style={s.retryText}>Tap to retry</Text>
+        <Text style={s.retryText}>{trText('passport.tapToRetry')}</Text>
       </Pressable>
     </View>
   );
@@ -391,7 +391,7 @@ export default function TravelIdentityScreen({
             const reverted = { ...statesRef.current, [scopedKey]: prev };
             statesRef.current = reverted;
             setStates(reverted);
-            setSaveError('Couldn’t save that change — tap again to retry.');
+            setSaveError(trText('passport.couldntSaveChangeTapAgainRetry'));
           }
         })
         .catch(() => {
@@ -399,7 +399,7 @@ export default function TravelIdentityScreen({
           const reverted = { ...statesRef.current, [scopedKey]: prev };
           statesRef.current = reverted;
           setStates(reverted);
-          setSaveError('Couldn’t save that change — tap again to retry.');
+          setSaveError(trText('passport.couldntSaveChangeTapAgainRetry'));
         });
     },
     [persist],
@@ -412,12 +412,12 @@ export default function TravelIdentityScreen({
     <View style={[s.root, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={s.header}>
-        <Pressable style={s.backBtn} onPress={() => router.back()} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
+        <Pressable style={s.backBtn} onPress={() => router.back()} hitSlop={8} accessibilityRole="button" accessibilityLabel={trText('common.goBack')}>
           <ArrowLeft size={icon.s20} color={color.ink} />
         </Pressable>
         <View style={s.titleRow}>
           <Fingerprint size={icon.s16} color={color.deep} />
-          <Text style={s.title} numberOfLines={1}>Travel Identity</Text>
+          <Text style={s.title} numberOfLines={1}>{trText('passport.travelIdentity')}</Text>
         </View>
         <View style={s.backBtn} />
       </View>
@@ -427,7 +427,7 @@ export default function TravelIdentityScreen({
         contentContainerStyle={[s.scrollContent, { paddingBottom: insets.bottom + space.xxl }]}
         showsVerticalScrollIndicator={false}
       >
-        <Text style={s.subtitle}>Your inferred Travel DNA — explainable and yours to control</Text>
+        <Text style={s.subtitle}>{trText('passport.yourInferredTravelDnaExplainableYours')}</Text>
 
         {loading ? (
           <LoadingView />
@@ -436,11 +436,11 @@ export default function TravelIdentityScreen({
         ) : !identity ? (
           <View style={s.center}>
             <Fingerprint size={icon.s26} color={color.faint} />
-            <Text style={s.centerTitle}>No travel identity yet</Text>
+            <Text style={s.centerTitle}>{trText('passport.noTravelIdentityYet')}</Text>
             <Text style={s.centerText}>
-              As you travel, earn stamps and set your profile, Portava infers your
-              travel style here — always with the reason why, and always yours to
-              show, hide or mark &ldquo;Not me&rdquo;.
+              {trText('passport.asTravelEarnStampsSetProfilePortava')
+
+}
             </Text>
           </View>
         ) : (
@@ -450,10 +450,10 @@ export default function TravelIdentityScreen({
               <Sparkles size={icon.s14} color={color.warn} />
               <Text style={s.explainerText}>
                 {editable
-                  ? 'These readings are inferred, never certain. Every one shows why it was inferred, and you can Show, Hide or mark it “Not me”.'
+                  ? trText('passport.theseReadingsInferredNeverCertainEvery')
                   : isOwner
-                    ? 'These readings are inferred, never certain — each one shows why. Choosing which are shown isn’t available yet.'
-                    : 'These readings are inferred, never certain — each one shows why. This traveler controls which are shown.'}
+                    ? trText('passport.theseReadingsInferredNeverCertainEach')
+                    : trText('passport.theseReadingsInferredNeverCertainEach2')}
               </Text>
             </View>
 
@@ -466,7 +466,7 @@ export default function TravelIdentityScreen({
             {/* Travel DNA traits */}
             {traits.length > 0 ? (
               <View style={s.group}>
-                <Text style={s.groupTitle}>Travel DNA</Text>
+                <Text style={s.groupTitle}>{trText('passport.travelDna')}</Text>
                 {traits.map((tr) => (
                   <TraitCard
                     key={tr.key}
@@ -481,7 +481,7 @@ export default function TravelIdentityScreen({
 
             {/* Travel-style dimensions (TABLE 20) */}
             <View style={s.group}>
-              <Text style={s.groupTitle}>Travel style</Text>
+              <Text style={s.groupTitle}>{trText('passport.travelStyle2')}</Text>
               {dimensions.map((d) => (
                 <DimensionCard
                   key={d.key}
@@ -615,7 +615,7 @@ const s = StyleSheet.create({
     width: dot.s12,
     height: dot.s12,
     borderRadius: dot.s12 / 2,
-    marginLeft: -(dot.s12 / 2),
+    marginStart: -(dot.s12 / 2),
     backgroundColor: color.deep,
   },
 

@@ -51,30 +51,30 @@ import { CreationAssist, CREATION_FIELD_IDS, type DuplicateCandidate } from '../
 // ── Constants ─────────────────────────────────────────────────────────────────
 
 const VISIBILITIES = [
-  { value: 'public',       label: 'Everyone',  hint: 'Everyone can see this gem.' },
-  { value: 'circle_only',  label: 'My circle', hint: "People in your circle can see this gem and that you added it. It can't be shared in a chat." },
-  { value: 'private',      label: 'Only me',   hint: 'Only you can see this gem.' },
+  { value: 'public',       label: tr('gems.everyone'),  hint: tr('gems.everyoneCanSeeGem') },
+  { value: 'circle_only',  label: tr('gems.myCircle'), hint: tr('gems.peopleCircleCanSeeGemAddedCant') },
+  { value: 'private',      label: tr('gems.onlyMe'),   hint: tr('gems.onlyCanSeeGem') },
 ] as const;
 
 type GemVisibility = typeof VISIBILITIES[number]['value'];
 
 const CATEGORIES: { value: GemCategory; label: string }[] = [
-  { value: 'food',         label: '🍜 Food' },
-  { value: 'drink',        label: '🍹 Drink' },
-  { value: 'nature',       label: '🌿 Nature' },
-  { value: 'culture',      label: '🏛 Culture' },
-  { value: 'adventure',    label: '⛰ Adventure' },
-  { value: 'nightlife',    label: '🌙 Nightlife' },
-  { value: 'wellness',     label: '🧘 Wellness' },
-  { value: 'local_secret', label: '🤫 Local Secret' },
-  { value: 'market',       label: '🛍 Market' },
-  { value: 'viewpoint',    label: '👁 Viewpoint' },
-  { value: 'transport',    label: '🚉 Transport' },
-  { value: 'other',        label: '✦ Other' },
+  { value: 'food',         label: tr('gems.food') },
+  { value: 'drink',        label: tr('gems.drink2') },
+  { value: 'nature',       label: tr('gems.nature') },
+  { value: 'culture',      label: tr('gems.culture') },
+  { value: 'adventure',    label: tr('gems.adventure') },
+  { value: 'nightlife',    label: tr('gems.nightlife2') },
+  { value: 'wellness',     label: tr('gems.wellness') },
+  { value: 'local_secret', label: tr('gems.localSecret2') },
+  { value: 'market',       label: tr('gems.market2') },
+  { value: 'viewpoint',    label: tr('gems.viewpoint2') },
+  { value: 'transport',    label: tr('gems.transport2') },
+  { value: 'other',        label: tr('gems.other') },
 ];
 
 const PRICE_LEVELS = [
-  { value: 'free', label: 'Free' },
+  { value: 'free', label: tr('gems.free') },
   { value: '$',    label: '$' },
   { value: '$$',   label: '$$' },
   { value: '$$$',  label: '$$$' },
@@ -84,10 +84,10 @@ const PRICE_LEVELS = [
 type PriceLevel = typeof PRICE_LEVELS[number]['value'];
 
 const CROWD_LEVELS = [
-  { value: 'quiet',    label: 'Quiet' },
-  { value: 'moderate', label: 'Moderate' },
-  { value: 'busy',     label: 'Busy' },
-  { value: 'very_busy',label: 'Very busy' },
+  { value: 'quiet',    label: tr('gems.quiet') },
+  { value: 'moderate', label: tr('gems.moderate') },
+  { value: 'busy',     label: tr('gems.busy') },
+  { value: 'very_busy',label: tr('gems.veryBusy') },
 ] as const;
 
 type CrowdLevel = typeof CROWD_LEVELS[number]['value'];
@@ -197,7 +197,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
       .catch(() => {
         // Still non-fatal to the gem — attaching to a trip is optional — but
         // the picker may not present the failure as "you have no trips".
-        if (!cancelled) { setActiveTrips([]); setTripsError("Couldn't load your trips."); }
+        if (!cancelled) { setActiveTrips([]); setTripsError(tr('gems.couldntLoadTripsPostWithout')); }
       })
       .finally(() => {
         if (!cancelled) setTripsLoading(false);
@@ -212,7 +212,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
       ...(videoEnabled ? ['videos' as const] : []),
     ];
     const assets = await pickMedia({
-      title: 'Add gem media',
+      title: tr('gems.addGemMedia'),
       mediaTypes,
       videoMaxDuration: 60,
     });
@@ -242,12 +242,12 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
     if (hasCustomName || hasCustomCity) {
       // User already typed something — ask before overwriting
       Alert.alert(
-        'Update place details?',
-        `"${incomingName}" is now linked. Replace your text with the linked place's name and city?`,
+        tr('gems.updatePlaceDetails'),
+        tr('gems.isNowLinkedReplaceTextLinkedPlaces', { incomingName }),
         [
-          { text: 'Keep mine', style: 'cancel' },
+          { text: tr('gems.keepMine'), style: 'cancel' },
           {
-            text: 'Use place name',
+            text: tr('gems.usePlaceName'),
             onPress: () => {
               setPlaceName(incomingName);
               setCityArea(incomingCity);
@@ -267,21 +267,21 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
     const errs: Record<string, string> = {};
 
     if (composer.items.length === 0) {
-      errs.media = 'Add a photo or video of the location.';
+      errs.media = tr('gems.addPhotoVideoLocation');
     }
     // canonicalPlaceId is optional — users can submit freehand gems without a
     // linked canonical place. When provided it is validated on the backend.
     if (!placeName.trim()) {
-      errs.placeName = 'Place name is required.';
+      errs.placeName = tr('gems.placeNameIsRequired');
     }
     if (!cityArea.trim()) {
-      errs.cityArea = 'City or area is required.';
+      errs.cityArea = tr('gems.cityAreaRequired');
     }
     if (!caption.trim()) {
-      errs.caption = 'Caption is required.';
+      errs.caption = tr('gems.captionIsRequired');
     }
     if (!confirmedDepicts) {
-      errs.confirms = 'Please confirm this media actually depicts the selected place.';
+      errs.confirms = tr('gems.pleaseConfirmMediaActuallyDepictsSelected');
     }
 
     setErrors(errs);
@@ -291,7 +291,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
   // ── Media step → details step ─────────────────────────────────────────────
   function handleNextFromMedia() {
     if (composer.items.length === 0) {
-      setErrors({ media: 'Add a photo or video first.' });
+      setErrors({ media: tr('gems.addPhotoVideoFirst') });
       return;
     }
     setErrors({});
@@ -318,7 +318,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
       if (!mounted.current || !isCurrentDiscoveryScope(scope)) return;
       const imageUrl = media.uploadState === 'done' ? media.uploadedUrl : result?.ok ? result.url : null;
       if (!imageUrl) {
-        setGlobalError(result?.message ?? 'Media upload failed. Please try again.');
+        setGlobalError(result?.message ? failureWords(result.message) : tr('gems.mediaUploadFailedPleaseTryAgain'));
         return;
       }
 
@@ -359,7 +359,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
         onSuccess?.(gem.id);
       }, 3000);
     } catch (err: any) {
-      setGlobalError(err?.message ?? 'Could not publish your gem. Please try again.');
+      setGlobalError(err?.message ? failureWords(err.message) : tr('gems.couldNotPublishGemPleaseTryAgain'));
     } finally {
       submitLock.current = false;
       setSubmitting(false);
@@ -374,12 +374,12 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
       return (
         <View style={[styles.centeredState, { paddingBottom: insets.bottom + 16 }]}>
           <Gem size={40} color={color.mute} />
-          <Text style={styles.centeredTitle}>Media uploads disabled</Text>
+          <Text style={styles.centeredTitle}>{tr('gems.mediaUploadsDisabled')}</Text>
           <Text style={styles.centeredBody}>
-            Media uploads are currently unavailable. Check back later.
+            {tr('gems.mediaUploadsCurrentlyUnavailableCheck')}
           </Text>
           <Pressable style={styles.closeTextBtn} onPress={onClose}>
-            <Text style={styles.closeTextBtnLabel}>Close</Text>
+            <Text style={styles.closeTextBtnLabel}>{tr('common.close')}</Text>
           </Pressable>
         </View>
       );
@@ -388,8 +388,8 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
     return (
       <View style={[styles.step, { paddingBottom: Math.max(insets.bottom, 16) }]}>
         <StepHeader
-          title="Add a Gem"
-          subtitle="Step 1 of 2 — Select media"
+          title={tr('gems.addAGem2')}
+          subtitle={tr('gems.step12SelectMedia')}
           onClose={onClose}
         />
 
@@ -400,8 +400,8 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
           showsVerticalScrollIndicator={false}
         >
           <Text style={styles.stepDescription}>
-            Add a photo or video that actually shows the place you're sharing.
-            This media must depict the location — illustrative images are not allowed.
+            {tr('gems.addPhotoVideoActuallyShowsPlaceYoure')
+}
           </Text>
 
           {/* Media preview / picker */}
@@ -427,14 +427,14 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
               <Pressable
                 style={styles.mediaRemoveBtn}
                 onPress={() => { setGlobalError(null); composer.removeItem(primaryItem.id); }}
-                hitSlop={8} accessibilityRole="button" accessibilityLabel={primaryItem.type === 'video' ? 'Remove video' : 'Remove photo'}
+                hitSlop={8} accessibilityRole="button" accessibilityLabel={primaryItem.type === 'video' ? tr('gems.removeVideo') : tr('gems.removePhoto')}
               >
                 <X size={14} color="#fff" />
               </Pressable>
               {primaryItem.type === 'video' && primaryItem.duration != null && (
                 <View style={styles.durationBadge}>
                   <Text style={styles.durationText}>
-                    {primaryItem.duration.toFixed(1)}s
+                    {formatSpan(primaryItem.duration.toFixed(1), 'second')}
                   </Text>
                 </View>
               )}
@@ -445,7 +445,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
                 <Camera size={20} color={color.mute} />
                 <ImageIcon size={20} color={color.mute} />
               </View>
-              <Text style={styles.mediaPickerBtnText}>Take Photo · Choose from Library</Text>
+              <Text style={styles.mediaPickerBtnText}>{tr('gems.takePhotoChooseFromLibrary')}</Text>
             </Pressable>
           )}
 
@@ -454,10 +454,10 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
           ) : (
             <Text style={styles.hint}>
               {imageEnabled && videoEnabled
-                ? 'Photos or videos (up to 60 s) — must show the actual place'
+                ? tr('gems.photosVideosUp60SMustShow')
                 : imageEnabled
-                ? 'Photos only — must show the actual place'
-                : 'Videos only (up to 60 s) — must show the actual place'}
+                ? tr('gems.photosOnlyMustShowActualPlace')
+                : tr('gems.videosOnlyUp60SMustShow')}
             </Text>
           )}
         </ScrollView>
@@ -468,7 +468,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
             onPress={handleNextFromMedia}
             disabled={composer.items.length === 0}
           >
-            <Text style={styles.primaryBtnText}>Next — Add place details</Text>
+            <Text style={styles.primaryBtnText}>{tr('gems.nextAddPlaceDetails')}</Text>
           </Pressable>
         </View>
 
@@ -483,20 +483,20 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
         {step === 'processing' ? (
           <>
             <ActivityIndicator size="large" color={color.signal} />
-            <Text style={styles.centeredTitle}>Your gem is being prepared</Text>
+            <Text style={styles.centeredTitle}>{tr('gems.yourGemBeingPrepared')}</Text>
             <Text style={styles.centeredBody}>
-              Sit tight — we're processing your media and registering the location.
+              {tr('gems.sitTightWereProcessingMediaRegistering')}
             </Text>
           </>
         ) : (
           <>
             <Gem size={48} color="#10B981" />
-            <Text style={styles.centeredTitle}>Gem submitted!</Text>
+            <Text style={styles.centeredTitle}>{tr('gems.gemSubmitted2')}</Text>
             <Text style={styles.centeredBody}>
-              Your gem is now pending review. Once approved, it will appear in the Gems feed.
+              {tr('gems.yourGemNowPendingReviewOnceApproved')}
             </Text>
             <Pressable style={styles.primaryBtn} onPress={onClose}>
-              <Text style={styles.primaryBtnText}>Done</Text>
+              <Text style={styles.primaryBtnText}>{tr('common.done')}</Text>
             </Pressable>
           </>
         )}
@@ -510,8 +510,8 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
   return (
     <View style={[styles.step, { paddingBottom: Math.max(insets.bottom, 16) }]}>
       <StepHeader
-        title="Add a Gem"
-        subtitle="Step 2 of 2 — Place details"
+        title={tr('gems.addAGem2')}
+        subtitle={tr('gems.step22PlaceDetails')}
         onClose={onClose}
         onBack={submitting ? undefined : () => setStep('media')}
       />
@@ -527,8 +527,8 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
         {/* Place picker — optional canonical link */}
         <View style={styles.field}>
           <Text style={styles.label}>
-            Link a known place{' '}
-            <Text style={styles.optionalBadge}>(optional)</Text>
+            {trx('gems.linkAKnownPlace', { text: <Text style={styles.optionalBadge}>{tr('gems.optional')}</Text> })
+}
           </Text>
           <View style={[styles.placeBtn, selectedPlace && styles.placeBtnActive]}>
             <Pressable
@@ -536,11 +536,11 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
               onPress={() => setPlacePickerOpen(true)}
               disabled={submitting}
               accessibilityRole="button"
-              accessibilityLabel={linkedPlaceLabel ? `Change linked place, ${linkedPlaceLabel}` : 'Search for a place to link'}
+              accessibilityLabel={linkedPlaceLabel ? tr('gems.changeLinkedPlace', { linkedPlaceLabel }) : tr('gems.searchPlaceLink')}
             >
               <MapPin size={14} color={selectedPlace ? '#10B981' : color.mute} />
               <Text style={[styles.placeBtnText, !selectedPlace && styles.placeBtnPlaceholder]} numberOfLines={1}>
-                {linkedPlaceLabel ?? 'Search for a place…'}
+                {linkedPlaceLabel ?? tr('gems.searchForAPlace2')}
               </Text>
               {!selectedPlace && <ChevronDown size={14} color={color.mute} />}
             </Pressable>
@@ -551,7 +551,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
                 hitSlop={8}
                 onPress={() => { setSelectedPlace(null); setCanonicalPlaceId(null); }}
                 accessibilityRole="button"
-                accessibilityLabel="Clear linked place"
+                accessibilityLabel={tr('gems.clearLinkedPlace')}
               >
                 <X size={14} color={color.mute} />
               </Pressable>
@@ -559,21 +559,21 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
           </View>
           <Text style={styles.hint}>
             {selectedPlace
-              ? 'Linked — contact info, hours, and enriched details will appear on the gem.'
-              : "Can't find it? Skip this — you can still publish your gem without a link."}
+              ? tr('gems.linkedContactInfoHoursEnrichedDetails')
+              : tr('gems.cantFindSkipCanStillPublishGem')}
           </Text>
         </View>
 
         {/* Place name */}
         <View style={styles.field}>
           <Text style={styles.label}>
-            Place name <Text style={styles.required}>*</Text>
+            {trx('gems.placeName', { text: <Text style={styles.required}>*</Text> })}
           </Text>
           <TextInput
             style={[styles.input, errors.placeName && styles.inputError]}
             value={placeName}
             onChangeText={setPlaceName}
-            placeholder="e.g. Warung Nasi Campur Bu Oka"
+            placeholder={tr('gems.eGWarungNasiCampurBuOka')}
             placeholderTextColor={color.mute}
             editable={!submitting}
           />
@@ -590,7 +590,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
         {/* Category */}
         <View style={styles.field}>
           <Text style={styles.label}>
-            Category <Text style={styles.required}>*</Text>
+            {trx('gems.category3', { text: <Text style={styles.required}>*</Text> })}
           </Text>
           <View style={styles.chipRow}>
             {CATEGORIES.map(({ value, label }) => (
@@ -612,13 +612,13 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
         {/* City / area */}
         <View style={styles.field}>
           <Text style={styles.label}>
-            City or area <Text style={styles.required}>*</Text>
+            {trx('gems.cityOrArea', { text: <Text style={styles.required}>*</Text> })}
           </Text>
           <TextInput
             style={[styles.input, errors.cityArea && styles.inputError]}
             value={cityArea}
             onChangeText={setCityArea}
-            placeholder="e.g. Ubud, Bali"
+            placeholder={tr('gems.eGUbudBali')}
             placeholderTextColor={color.mute}
             editable={!submitting}
           />
@@ -630,13 +630,13 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
         {/* Caption */}
         <View style={styles.field}>
           <Text style={styles.label}>
-            Caption <Text style={styles.required}>*</Text>
+            {trx('gems.caption', { text: <Text style={styles.required}>*</Text> })}
           </Text>
           <TextInput
             style={[styles.input, styles.multiline, errors.caption && styles.inputError]}
             value={caption}
             onChangeText={setCaption}
-            placeholder="Describe what makes this place special…"
+            placeholder={tr('gems.describeWhatMakesPlaceSpecial')}
             placeholderTextColor={color.mute}
             multiline
             numberOfLines={4}
@@ -652,7 +652,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
         {/* Visibility */}
         <View style={styles.field}>
           <Text style={styles.label}>
-            Visibility <Text style={styles.required}>*</Text>
+            {trx('gems.visibility', { text: <Text style={styles.required}>*</Text> })}
           </Text>
           <View style={styles.chipRow}>
             {VISIBILITIES.map(({ value, label }) => (
@@ -694,7 +694,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
             <Square size={20} color={errors.confirms ? color.signal : color.mute} strokeWidth={1.8} />
           )}
           <Text style={[styles.checkboxText, errors.confirms && styles.checkboxTextError]}>
-            This media actually depicts the selected place — not a stock photo or unrelated location.
+            {tr('gems.thisMediaActuallyDepictsSelectedPlace')}
           </Text>
         </Pressable>
         {errors.confirms && (
@@ -704,16 +704,16 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
         {/* ── Optional fields ─────────────────────────────────────────── */}
 
         <View style={styles.divider} />
-        <Text style={styles.optionalSection}>Optional details</Text>
+        <Text style={styles.optionalSection}>{tr('gems.optionalDetails')}</Text>
 
         {/* Best time to visit */}
         <View style={styles.field}>
-          <Text style={styles.label}>Best time to visit</Text>
+          <Text style={styles.label}>{tr('gems.bestTimeToVisit')}</Text>
           <TextInput
             style={styles.input}
             value={bestTimeToVisit}
             onChangeText={setBestTimeToVisit}
-            placeholder="e.g. Early morning on weekdays"
+            placeholder={tr('gems.eGEarlyMorningWeekdays')}
             placeholderTextColor={color.mute}
             editable={!submitting}
           />
@@ -721,7 +721,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
 
         {/* Price level */}
         <View style={styles.field}>
-          <Text style={styles.label}>Price level</Text>
+          <Text style={styles.label}>{tr('gems.priceLevel')}</Text>
           <View style={styles.chipRow}>
             {PRICE_LEVELS.map(({ value, label }) => (
               <Pressable
@@ -743,7 +743,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
 
         {/* Crowd level */}
         <View style={styles.field}>
-          <Text style={styles.label}>Crowd level</Text>
+          <Text style={styles.label}>{tr('gems.crowdLevel')}</Text>
           <View style={styles.chipRow}>
             {CROWD_LEVELS.map(({ value, label }) => (
               <Pressable
@@ -765,12 +765,12 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
 
         {/* Accessibility */}
         <View style={styles.field}>
-          <Text style={styles.label}>Accessibility notes</Text>
+          <Text style={styles.label}>{tr('gems.accessibilityNotes')}</Text>
           <TextInput
             style={styles.input}
             value={accessibility}
             onChangeText={setAccessibility}
-            placeholder="e.g. Wheelchair accessible, stairs required…"
+            placeholder={tr('gems.eGWheelchairAccessibleStairsRequired')}
             placeholderTextColor={color.mute}
             editable={!submitting}
           />
@@ -778,12 +778,12 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
 
         {/* Tips */}
         <View style={styles.field}>
-          <Text style={styles.label}>Insider tips</Text>
+          <Text style={styles.label}>{tr('gems.insiderTips')}</Text>
           <TextInput
             style={[styles.input, styles.multiline]}
             value={tips}
             onChangeText={setTips}
-            placeholder="Share what you wish you knew before going…"
+            placeholder={tr('gems.shareWhatWishKnewBeforeGoing')}
             placeholderTextColor={color.mute}
             multiline
             numberOfLines={3}
@@ -795,13 +795,13 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
 
         {/* Add to trip */}
         <View style={styles.field}>
-          <Text style={styles.label}>Add to a trip</Text>
+          <Text style={styles.label}>{tr('gems.addToATrip')}</Text>
           {tripsLoading ? (
             <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: 4 }} />
           ) : tripsError ? (
-            <Text style={styles.hint}>{tripsError} You can still post this gem without one.</Text>
+            <Text style={styles.hint}>{tripsError}</Text>
           ) : activeTrips.length === 0 ? (
-            <Text style={styles.hint}>No active or upcoming trips found.</Text>
+            <Text style={styles.hint}>{tr('gems.noActiveUpcomingTripsFound')}</Text>
           ) : (
             <View style={styles.chipRow}>
               {activeTrips.map((trip) => (
@@ -823,25 +823,25 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
             </View>
           )}
           <Text style={styles.hint}>
-            Attach this gem to one of your active trips — optional.
+            {tr('gems.attachGemOneActiveTripsOptional')}
           </Text>
         </View>
 
         {/* Global error — prefer the item's own upload error over the fallback set by handleSubmit. */}
         {(() => {
           const failedItem = composer.primaryItem?.uploadState === 'error' ? composer.primaryItem : null;
-          const displayedError = failedItem?.uploadError ?? globalError;
+          const displayedError = failedItem?.uploadError ? failureWords(failedItem.uploadError) : globalError;
           return displayedError ? (
             <View style={styles.errorBox}>
               <Text style={styles.errorText}>{displayedError}</Text>
               {!submitting && failedItem?.uploadErrorKind !== 'format_unsupported' && (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Retry"
+                  accessibilityLabel={tr('common.retry')}
                   onPress={handleSubmit}
                   style={{ alignSelf: 'flex-start', minHeight: 44, minWidth: 44, justifyContent: 'center' }}
                 >
-                  <Text style={[styles.errorText, { textDecorationLine: 'underline' }]}>Retry</Text>
+                  <Text style={[styles.errorText, { textDecorationLine: 'underline' }]}>{tr('common.retry')}</Text>
                 </Pressable>
               )}
             </View>
@@ -852,7 +852,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
       <View style={styles.footer}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Publish Gem"
+          accessibilityLabel={tr('gems.publishGem')}
           accessibilityState={{ busy: Boolean(submitting) }}
           style={[styles.primaryBtn, submitting && styles.btnDisabled]}
           onPress={handleSubmit}
@@ -861,7 +861,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
           {submitting ? (
             <ActivityIndicator size="small" color="#fff" />
           ) : (
-            <Text style={styles.primaryBtnText}>Publish Gem</Text>
+            <Text style={styles.primaryBtnText}>{tr('gems.publishGem')}</Text>
           )}
         </Pressable>
       </View>
@@ -869,7 +869,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
       {/* Place picker */}
       <GlobalPlacePicker
         visible={placePickerOpen}
-        title="Select a place"
+        title={tr('gems.selectAPlace')}
         usedFor="gem_place"
         onSelect={handlePlaceSelect}
         onClose={() => setPlacePickerOpen(false)}
@@ -893,13 +893,13 @@ function StepHeader({ title, subtitle, onClose, onBack }: StepHeaderProps) {
       <View style={styles.stepHeaderLeft}>
         {onBack && (
           <Pressable onPress={onBack} style={styles.backBtn} hitSlop={8}>
-            <Text style={styles.backBtnText}>← Back</Text>
+            <Text style={styles.backBtnText}>{tr('gems.back')}</Text>
           </Pressable>
         )}
         <Text style={styles.stepTitle}>{title}</Text>
         <Text style={styles.stepSubtitle}>{subtitle}</Text>
       </View>
-      <Pressable onPress={onClose} hitSlop={8} style={styles.closeBtn} accessibilityRole="button" accessibilityLabel="Close Add a Gem">
+      <Pressable onPress={onClose} hitSlop={8} style={styles.closeBtn} accessibilityRole="button" accessibilityLabel={tr('gems.closeAddAGem')}>
         <X size={18} color={color.ink} />
       </Pressable>
     </View>
@@ -996,7 +996,7 @@ const styles = StyleSheet.create({
   mediaRemoveBtn: {
     position: 'absolute',
     top: 8,
-    right: 8,
+    end: 8,
     width: avatar.s28, height: avatar.s28,
     borderRadius: avatar.s28 / 2,
     backgroundColor: 'rgba(17,17,15,0.65)',
@@ -1006,7 +1006,7 @@ const styles = StyleSheet.create({
   durationBadge: {
     position: 'absolute',
     bottom: 8,
-    left: 8,
+    start: 8,
     backgroundColor: 'rgba(17,17,15,0.65)',
     paddingHorizontal: 6,
     paddingVertical: 2,
@@ -1072,8 +1072,8 @@ const styles = StyleSheet.create({
   },
   // The field's padding lives in its two actions, so all of it stays pressable and nothing in it moves.
   placeChoose: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: space.md, paddingVertical: 12 },
-  placeChooseBesideClear: { paddingRight: 0 },
-  placeClear: { justifyContent: 'center', paddingLeft: 8, paddingRight: space.md },
+  placeChooseBesideClear: { paddingEnd: 0 },
+  placeClear: { justifyContent: 'center', paddingStart: 8, paddingEnd: space.md },
   placeBtnActive: {
     borderColor: '#10B981',
   },
@@ -1222,4 +1222,4 @@ const styles = StyleSheet.create({
     color: '#C43B23', // census-media §31.12: `signal` x 0.77
   },
 });
-import { isLoadablePlaybackUri } from '../../services/playbackUri.ts'; // 2026-10-24 video playback: the one playback rule
+import { isLoadablePlaybackUri } from '../../services/playbackUri.ts'; import { formatSpan, tr } from '../../i18n/index.ts'; import { trx } from '../../i18n/rich.ts'; import { failureWords } from '../../lib/failureWords.ts'; // 2026-10-24 video playback: the one playback rule

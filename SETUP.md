@@ -14,9 +14,9 @@ These deps go beyond the default template. From the project root:
 
 ## Important: main entry changed
 
-package.json "main" is now "expo-router/entry" (not index.ts).
-If an old index.ts exists from the template, it's no longer the entry — Expo Router
-owns routing via the app/ folder. Safe to leave or delete index.ts.
+package.json "main" is index.ts. It sets the language of the app (src/i18n/boot.ts) and
+then loads "expo-router/entry": Expo Router owns routing via the app/ folder. Keep index.ts,
+and keep its two imports in that order.
 
 ## Run
 

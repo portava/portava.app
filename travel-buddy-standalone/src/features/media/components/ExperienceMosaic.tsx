@@ -11,7 +11,7 @@ import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { color, radius, space } from '../../../theme/tokens.ts';
 import { CachedImage } from '../../../components/CachedImage.tsx';
 import type { MediaExperienceProjection, ExperienceState } from '../types/mediaExperience.ts';
-import { FreshnessBadge } from './FreshnessBadge.tsx';
+import { FreshnessBadge } from './FreshnessBadge.tsx'; import { tr } from '../../../i18n/index.ts';
 
 export interface ExperienceMosaicProps {
   experiences: MediaExperienceProjection[];
@@ -19,13 +19,13 @@ export interface ExperienceMosaicProps {
 }
 
 const STATE_LABEL: Record<ExperienceState, string> = {
-  upcoming: 'Upcoming',
-  starting: 'Starting',
-  building: 'Building',
-  peak: 'Peak',
-  winding_down: 'Winding down',
-  ended: 'Ended',
-  typical: 'Typical',
+  upcoming: tr('media.stateUpcoming'),
+  starting: tr('media.stateStarting'),
+  building: tr('media.stateBuilding'),
+  peak: tr('media.statePeak'),
+  winding_down: tr('media.windingDown'),
+  ended: tr('media.stateEnded'),
+  typical: tr('media.stateTypical'),
 };
 
 export function ExperienceMosaic({ experiences, onOpen }: ExperienceMosaicProps) {
@@ -69,8 +69,8 @@ export function ExperienceMosaic({ experiences, onOpen }: ExperienceMosaicProps)
                 ) : null}
               </View>
               <Text style={styles.coverage}>
-                {exp.perspectiveCount} {exp.perspectiveCount === 1 ? 'perspective' : 'perspectives'}
-                {exp.contributorCount > 0 ? ` · ${exp.contributorCount} contributors` : ''}
+                {tr('media.perspectiveCount', { count: exp.perspectiveCount })}
+                {exp.contributorCount > 0 ? ` · ${tr('media.contributorCount', { count: exp.contributorCount })}` : ''}
               </Text>
               <View style={styles.footer}>
                 <FreshnessBadge freshness={exp.freshness} />

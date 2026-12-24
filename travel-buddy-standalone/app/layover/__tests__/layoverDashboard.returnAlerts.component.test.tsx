@@ -15,6 +15,8 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import LayoverDashboardScreen from '../[id].tsx';
 import { returnAlertsKey } from '../../../src/components/layover/layoverReturnAlerts';
+import { fmtClock } from '../../../src/components/layover/layoverFormat';
+import { speaking } from '../../../src/i18n/testing/speaking.ts';
 
 // NOTE: intentional stub — requireActual pulls native-module internals that are
 // not safe under jest.
@@ -262,6 +264,23 @@ describe('return alerts on the dashboard', () => {
     });
     await waitFor(() => expect(screen.queryByTestId('layover-return-alerts-text')).toBeNull());
     expect(notifications.scheduleLocalNotificationAt).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['en', 'Time to head back to TPE', (at: string) => `Be back at the airport by ${at} for your flight.`],
+    ['vi', 'Đã đến giờ quay lại TPE', (at: string) => `Hãy có mặt ở sân bay trước ${at} để kịp chuyến bay của bạn.`],
+    ['ar', 'حان وقت العودة إلى \u2068TPE\u2069', (at: string) => `يجب الوصول إلى المطار بحلول \u2068${at}\u2069 للحاق برحلتك الجوية.`],
+  ] as const)('the reminder behind "Remind me" is in the language of the app (%s)', async (locale, title, body) => {
+    await mountWith({ granted: false, status: 'undetermined' });
+    const reminderAt = new Date(Date.parse(HARD_RETURN) - 30 * 60_000).toISOString();
+    layoverService.setReturnDeadline.mockResolvedValueOnce({ reminderAt, hardReturnTime: HARD_RETURN });
+    let deadline = ''; await speaking(locale, async () => { deadline = fmtClock(HARD_RETURN, 'Asia/Taipei'); // read in that language too
+      fireEvent.press(screen.getByTestId('layover-remind-me'));
+      await waitFor(() => expect(notifications.scheduleLocalNotificationAt).toHaveBeenCalledTimes(1));
+    });
+    const [at, content] = notifications.scheduleLocalNotificationAt.mock.calls[0];
+    expect(at.toISOString()).toBe(reminderAt);
+    expect([content.title, content.body]).toEqual([title, body(deadline)]);
   });
 
   for (const ended of ['completed', 'cancelled', 'expired']) {

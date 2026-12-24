@@ -507,6 +507,14 @@ run_check "check:scheduler-relative-windows" pnpm run check:scheduler-relative-w
 # buddy match's price fit was answered 2026-10-04 and removed); the set is pinned EMPTY.
 # Fails on any other money identifier, an empty scope entry, an unclassified ranker/scorer.
 run_check "check:no-money-in-ranking" pnpm run check:no-money-in-ranking
+# check:error-translations — every refusal a person can read exists in every language
+# of the app. The routes keep writing English; src/i18n/errors holds the same sentences
+# translated, looked up by the English text. This follows each failure answer back to
+# the sentences it can carry and fails when one has no translation (it would reach a
+# Vietnamese or Arabic screen in English), when one would be answered with another
+# sentence's translation, and when a translation is left over. Its baseline of
+# sentences that stay English can only get shorter.
+run_check "check:error-translations" pnpm run check:error-translations
 run_gate  "check:rank-events-surfaces" pnpm run check:rank-events-surfaces
 
 echo ""

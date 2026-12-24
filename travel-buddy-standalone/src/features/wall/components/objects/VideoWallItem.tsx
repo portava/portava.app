@@ -39,7 +39,7 @@ import { SharedVideoPlayer } from '../../../../components/ui/SharedVideoPlayer.t
 import { useWallItemVisible } from '../../hooks/useWallItemVisibility.tsx';
 import { useReducedMotionSetting } from '../../hooks/useReducedMotionSetting.ts';
 import { resolveVideoAutoplay } from '../../services/videoAutoplayPolicy.ts';
-import type { VideoProjection } from '../../types/wallProjection.ts';
+import type { VideoProjection } from '../../types/wallProjection.ts'; import { tr } from '../../../../i18n/index.ts';
 
 export function VideoWallItem({ projection }: { projection: VideoProjection }) {
   const media = projection.media?.[0];
@@ -103,7 +103,7 @@ export function VideoWallItem({ projection }: { projection: VideoProjection }) {
             style={s.openBtn}
             onPress={openViewer}
             accessibilityRole="button"
-            accessibilityLabel="Open video"
+            accessibilityLabel={tr('media.openVideo')}
             hitSlop={8}
             testID={`wall-video-open-${projection.projectionId}`}
           >
@@ -114,7 +114,7 @@ export function VideoWallItem({ projection }: { projection: VideoProjection }) {
         <Pressable
           onPress={openViewer}
           accessibilityRole="button"
-          accessibilityLabel={media?.processing ? 'Video processing' : videoUri ? 'Play video' : 'Video unavailable'}
+          accessibilityLabel={media?.processing ? tr('media.videoProcessing') : videoUri ? tr('media.playVideo') : tr('media.videoUnavailable')}
           disabled={!videoUri || media?.processing}
           accessibilityState={{ disabled: !videoUri || !!media?.processing }}
           style={s.frame}
@@ -166,7 +166,7 @@ const s = StyleSheet.create({
   openBtn: {
     position: 'absolute',
     top: space.sm,
-    right: space.sm,
+    end: space.sm,
     padding: space.xs,
     borderRadius: radius.pill,
     backgroundColor: 'rgba(17,17,15,0.55)',

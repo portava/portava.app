@@ -34,10 +34,10 @@ export const USERNAME_MAX_LENGTH = 24;
 /** The message shown when a non-empty handle is below the minimum length. Kept
  *  identical to the identity screen's existing copy so the two entry points read
  *  the same. */
-export const USERNAME_TOO_SHORT_MESSAGE = 'At least 3 characters required';
+export const USERNAME_TOO_SHORT_MESSAGE = tr('profile.atLeast3CharactersRequired');
 
 /** Fallback message when the availability endpoint reports "taken" with no reason. */
-export const USERNAME_UNAVAILABLE_MESSAGE = 'Username not available';
+export const USERNAME_UNAVAILABLE_MESSAGE = tr('profile.usernameNotAvailable');
 
 /**
  * Canonical username sanitizer — the exact transform the identity screen already
@@ -115,3 +115,5 @@ export function interpretAvailability(
     alternatives,
   };
 }
+
+import { tr } from '../../../i18n/index.ts';

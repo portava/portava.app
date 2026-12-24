@@ -1,4 +1,4 @@
-import { fetchOwnedApi } from './ownedApiRequest.ts';
+import { fetchOwnedApi } from './ownedApiRequest.ts'; import { tr } from '../i18n/index.ts';
 
 type Action = 'accept' | 'decline' | 'cancel';
 
@@ -10,7 +10,7 @@ export async function postTripInvitation(
   revision?: string, isCurrent?: () => boolean, inviteeId?: string,
 ) {
   if (revision !== undefined && !/^[a-f0-9]{64}$/.test(revision)) {
-    throw new Error('Refresh your invitations before responding.');
+    throw new Error(tr('trips.refreshInvitationsBeforeResponding'));
   }
   const id = encodeURIComponent(tripId);
   const path = screen === 'trips' ? `/api/trips/${id}/${action}-invite`
@@ -29,7 +29,7 @@ export async function postTripInvitation(
   if (res.ok && (data?.tripId !== tripId || data?.status !== expected
       || (action === 'accept' && screen === 'trips' && data.role !== 'member')
       || (action === 'cancel' && (!inviteeId || data.inviteeId !== inviteeId)))) {
-    throw new Error('Could not confirm this invitation. Refresh and try again.');
+    throw new Error(tr('trips.couldNotConfirmInvitationRefreshTry'));
   }
   return { ok: res.ok, status: res.status, data };
 }

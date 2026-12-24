@@ -239,8 +239,8 @@ describe("static guard: no route hands a place to a non-presence slug", () => {
     const read = (f: string) => fs.readFileSync(path.join(ROUTES, f), "utf8");
     assert.doesNotMatch(read("trips.ts"), /location:\s*destinationCity\s*\?\?/);
     assert.doesNotMatch(read("hiddenGems.ts"), /location:\s*\(gemRow as any\)\.city/);
-    assert.match(read("trips.ts"), /location:\s*TRIP_CREATION_STAMP_LOCATION_TEXT/);
-    assert.match(read("hiddenGems.ts"), /location:\s*GEM_APPROVAL_STAMP_LOCATION_TEXT/);
-    assert.match(read("posts.ts"), /location:\s*FIRST_POSTCARD_STAMP_LOCATION_TEXT/);
+    assert.match(read("trips.ts"), /achievement:\s*TRIP_CREATION_STAMP_ACHIEVEMENT/);
+    assert.match(read("hiddenGems.ts"), /achievement:\s*GEM_APPROVAL_STAMP_ACHIEVEMENT/);
+    assert.match(read("posts.ts"), /achievement:\s*FIRST_POSTCARD_STAMP_ACHIEVEMENT/);
   });
 });

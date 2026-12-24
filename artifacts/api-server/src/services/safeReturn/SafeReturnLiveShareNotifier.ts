@@ -39,14 +39,14 @@ export interface LiveShareNoticeInput {
   expiresAt: string | null;
 }
 
-async function sharerLabel(db: SupabaseClient, sharerId: string): Promise<string> {
+/** The sharer as the notice may name them, or "": it then says "Someone" in its reader's language. */ async function sharerLabel(db: SupabaseClient, sharerId: string): Promise<string> {
   const { data, error } = await db.from("profiles").select("id, handle, name").eq("id", sharerId).maybeSingle();
-  if (error) logger.warn({ err: error, sharerId }, "live-share notice: sharer profile unreadable, label degrades to 'Someone'"); if (error || !data) return "Someone";
+  if (error) logger.warn({ err: error, sharerId }, "live-share notice: sharer profile unreadable, label degrades to 'Someone'"); if (error || !data) return "";
   const allowed = await nameVisibilitySet(db, [sharerId]);
   const name = presentedName(data as any, allowed.has(sharerId));
   if (name) return name;
   const handle = (data as any).handle as string | null;
-  return handle ? `@${handle}` : "Someone";
+  return handle ? `@${handle}` : "";
 }
 
 export async function notifyLiveShareRecipient(

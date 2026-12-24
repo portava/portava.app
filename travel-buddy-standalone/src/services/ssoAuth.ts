@@ -24,7 +24,7 @@ import { Platform } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
 import * as Linking from 'expo-linking';
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
-import { duringLogin } from '../lib/signInPersistence.ts';
+import { duringLogin } from '../lib/signInPersistence.ts'; import { tr } from '../i18n/index.ts';
 
 // Allows expo-web-browser to close the auth session on redirect (required on Android).
 WebBrowser.maybeCompleteAuthSession();
@@ -59,7 +59,7 @@ export interface SSOResult {
  */
 function classifyError(e: unknown): string {
   const raw = e instanceof Error ? e.message : String(e ?? '');
-  if (!raw) return 'Something went wrong. Please try again.';
+  if (!raw) return tr('common.somethingWentWrongPleaseTryAgain');
 
   const lower = raw.toLowerCase();
 
@@ -71,8 +71,8 @@ function classifyError(e: unknown): string {
     lower.includes('identity_not_found') ||
     lower.includes('provider_email_needs_verification')
   ) {
-    return 'This email is already registered with a different sign-in method. ' +
-      'Sign in with your original provider (email/password, Apple, or Google) instead.';
+    return tr('ui.thisEmailAlreadyRegisteredDifferent'
+);
   }
 
   // Network / reachability
@@ -83,7 +83,7 @@ function classifyError(e: unknown): string {
     lower.includes('econnrefused') ||
     lower.includes('timeout')
   ) {
-    return 'Cannot reach the server. Check your internet connection and try again.';
+    return tr('ui.cannotReachServerCheckInternetConnection');
   }
 
   return raw;
@@ -99,12 +99,12 @@ function classifyError(e: unknown): string {
  */
 export async function signInWithApple(rememberMe = true): Promise<SSOResult> {
   if (!isSupabaseConfigured) {
-    return { userId: null, error: 'Backend not configured.' };
+    return { userId: null, error: tr('ui.backendNotConfigured') };
   }
   if (Platform.OS !== 'ios') {
     // Apple Sign-In is native-iOS only in this implementation.
     // Android Apple web-OAuth is deliberately omitted (see completion report).
-    return { userId: null, error: 'Apple sign-in is only supported on iOS.' };
+    return { userId: null, error: tr('ui.appleSignOnlySupportedIos') };
   }
 
   // Lazy-require: the native module is unavailable on web and throws if imported
@@ -114,7 +114,7 @@ export async function signInWithApple(rememberMe = true): Promise<SSOResult> {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     AppleAuth = require('expo-apple-authentication') as typeof import('expo-apple-authentication');
   } catch {
-    return { userId: null, error: 'Apple sign-in is not available on this device.' };
+    return { userId: null, error: tr('ui.appleSignNotAvailableDevice') };
   }
 
   let credential: Awaited<ReturnType<typeof AppleAuth.signInAsync>>;
@@ -142,7 +142,7 @@ export async function signInWithApple(rememberMe = true): Promise<SSOResult> {
   if (!credential.identityToken) {
     return {
       userId: null,
-      error: 'Apple did not return a sign-in token. Please try again.',
+      error: tr('ui.appleDidNotReturnSignTokenPlease'),
     };
   }
 
@@ -161,7 +161,7 @@ export async function signInWithApple(rememberMe = true): Promise<SSOResult> {
   if (!data.user) {
     return {
       userId: null,
-      error: 'No session returned from Apple sign-in. Please try again.',
+      error: tr('ui.noSessionReturnedFromAppleSignPlease'),
     };
   }
 
@@ -193,7 +193,7 @@ export async function signInWithApple(rememberMe = true): Promise<SSOResult> {
  */
 export async function signInWithGoogle(rememberMe = true): Promise<SSOResult> {
   if (!isSupabaseConfigured) {
-    return { userId: null, error: 'Backend not configured.' };
+    return { userId: null, error: tr('ui.backendNotConfigured') };
   }
 
   // The redirect URI Supabase will send the user back to.
@@ -218,7 +218,7 @@ export async function signInWithGoogle(rememberMe = true): Promise<SSOResult> {
     if (error || !data.url) {
       return {
         userId: null,
-        error: error ? classifyError(error) : 'Could not start Google sign-in. Please try again.',
+        error: error ? classifyError(error) : tr('ui.couldNotStartGoogleSignPleaseTry'),
       };
     }
     oauthUrl = data.url;
@@ -241,7 +241,7 @@ export async function signInWithGoogle(rememberMe = true): Promise<SSOResult> {
   if (result.type !== 'success' || !result.url) {
     return {
       userId: null,
-      error: 'Google sign-in did not complete. Please try again.',
+      error: tr('ui.googleSignDidNotCompletePleaseTry'),
     };
   }
 
@@ -260,7 +260,7 @@ async function _parseOAuthRedirect(redirectUrl: string, rememberMe: boolean): Pr
   try {
     parsed = new URL(redirectUrl);
   } catch {
-    return { userId: null, error: 'Invalid redirect URL returned by Google sign-in.' };
+    return { userId: null, error: tr('ui.invalidRedirectUrlReturnedGoogleSign') };
   }
 
   // ── PKCE mode: ?code=… ──────────────────────────────────────────────────────
@@ -269,7 +269,7 @@ async function _parseOAuthRedirect(redirectUrl: string, rememberMe: boolean): Pr
     const { data, error } = await duringLogin(rememberMe, () => supabase.auth.exchangeCodeForSession(code));
     if (error) return { userId: null, error: classifyError(error) };
     if (!data.user) {
-      return { userId: null, error: 'No session returned from Google sign-in. Please try again.' };
+      return { userId: null, error: tr('ui.noSessionReturnedFromGoogleSignPlease') };
     }
     return {
       userId: data.user.id,
@@ -290,7 +290,7 @@ async function _parseOAuthRedirect(redirectUrl: string, rememberMe: boolean): Pr
     const { data, error } = await duringLogin(rememberMe, () => supabase.auth.setSession({ access_token, refresh_token }));
     if (error) return { userId: null, error: classifyError(error) };
     if (!data.user) {
-      return { userId: null, error: 'No session returned from Google sign-in. Please try again.' };
+      return { userId: null, error: tr('ui.noSessionReturnedFromGoogleSignPlease') };
     }
     return {
       userId: data.user.id,
@@ -315,6 +315,6 @@ async function _parseOAuthRedirect(redirectUrl: string, rememberMe: boolean): Pr
 
   return {
     userId: null,
-    error: 'Google sign-in returned an unrecognised response. Please try again.',
+    error: tr('ui.googleSignReturnedUnrecognisedResponse'),
   };
 }

@@ -19,7 +19,7 @@ import type { StampAdmirer } from '../../services/stampAdmire.ts';
 import {
   primaryIdentityText,
   secondaryIdentityText,
-} from '../../lib/displayIdentity.ts';
+} from '../../lib/displayIdentity.ts'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   visible: boolean;
@@ -78,15 +78,15 @@ export function StampAdmirersSheet({ visible, admirers, onClose }: Props) {
 
         {/* Header */}
         <View style={s.header}>
-          <Text style={s.title}>Admirers</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close stamp admirers" onPress={onClose} hitSlop={8} style={s.closeBtn}>
+          <Text style={s.title}>{tr('stamps.admirers')}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('stamps.closeStampAdmirers')} onPress={onClose} hitSlop={8} style={s.closeBtn}>
             <X size={20} color={color.ink} />
           </Pressable>
         </View>
 
         {admirers.length === 0 ? (
           <View style={s.empty}>
-            <Text style={s.emptyText}>No admirers yet</Text>
+            <Text style={s.emptyText}>{tr('stamps.noAdmirersYet')}</Text>
           </View>
         ) : (
           <FlatList

@@ -28,7 +28,7 @@ import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { useVisualGeneration } from '../../hooks/useVisualGeneration.ts';
 import type { VisualStyle, VisualEntityType, VisualPurpose, GeneratedVisual, GenerationStatus } from '../../hooks/useVisualGeneration.ts';
 import { useVisualStatusChannel } from '../../hooks/useVisualStatusChannel.ts';
-import { StylePickerSheet } from './StylePickerSheet.tsx';
+import { StylePickerSheet } from './StylePickerSheet.tsx'; import { tr } from '../../i18n/index.ts';
 
 // ── Shimmer skeleton ──────────────────────────────────────────────────────────
 
@@ -50,7 +50,7 @@ function GeneratingSkeleton() {
     <Animated.View style={[s.skeleton, { opacity }]}>
       <View style={s.skeletonInner}>
         <Sparkles size={22} color={color.mute} />
-        <Text style={s.skeletonText}>Generating AI header…</Text>
+        <Text style={s.skeletonText}>{tr('ui.generatingAiHeader')}</Text>
       </View>
     </Animated.View>
   );
@@ -62,9 +62,9 @@ type BadgeSource = 'upload' | 'ai' | 'fallback';
 
 function SourceBadge({ source }: { source: BadgeSource }) {
   const labels: Record<BadgeSource, string> = {
-    upload: '📷 Upload',
-    ai:     '✨ AI',
-    fallback: '🖼️ Fallback',
+    upload: tr('ui.sourceUpload'),
+    ai:     tr('ui.sourceAi'),
+    fallback: tr('ui.sourceFallback'),
   };
   const bgColors: Record<BadgeSource, string> = {
     upload:   'rgba(8,145,178,0.12)',
@@ -264,10 +264,10 @@ export function GeneratedHeaderPicker({
           style={({ pressed }) => [s.uploadOnlyBtn, pressed && { opacity: 0.7 }]}
           onPress={onUpload}
           accessibilityRole="button"
-          accessibilityLabel="Upload cover image"
+          accessibilityLabel={tr('ui.uploadCoverImage')}
         >
           <Upload size={14} color={color.mute} />
-          <Text style={s.uploadOnlyText}>Upload cover image</Text>
+          <Text style={s.uploadOnlyText}>{tr('ui.uploadCoverImage')}</Text>
         </Pressable>
       </View>
     );
@@ -290,15 +290,15 @@ export function GeneratedHeaderPicker({
           {isInFlight && (
             <View style={s.regeneratingOverlay}>
               <ActivityIndicator color="#fff" size="small" />
-              <Text style={s.regeneratingText}>Updating…</Text>
+              <Text style={s.regeneratingText}>{tr('ui.updating')}</Text>
             </View>
           )}
         </View>
       ) : (
         <View style={s.emptyPreview}>
           <Sparkles size={24} color={color.mute} />
-          <Text style={s.emptyText}>AI header image</Text>
-          <Text style={s.emptySubtext}>Generate a header image for your event</Text>
+          <Text style={s.emptyText}>{tr('ui.aiHeaderImage')}</Text>
+          <Text style={s.emptySubtext}>{tr('ui.generateHeaderImageEvent')}</Text>
         </View>
       )}
 
@@ -313,7 +313,7 @@ export function GeneratedHeaderPicker({
         <View style={s.errorRow}>
           <AlertCircle size={13} color="#D97706" />
           <Text style={[s.errorText, { color: '#D97706' }]}>
-            Image generation was blocked by content policy.
+            {tr('ui.imageGenerationBlockedContentPolicy')}
           </Text>
         </View>
       )}
@@ -326,10 +326,10 @@ export function GeneratedHeaderPicker({
           onPress={onUpload}
           disabled={isInFlight}
           accessibilityRole="button"
-          accessibilityLabel="Upload image"
+          accessibilityLabel={tr('ui.uploadImage')}
         >
           <Upload size={13} color={color.deep} />
-          <Text style={s.actionBtnText}>Upload</Text>
+          <Text style={s.actionBtnText}>{tr('common.upload')}</Text>
         </Pressable>
 
         {/* Generate / Regenerate.
@@ -354,11 +354,11 @@ export function GeneratedHeaderPicker({
             }}
             disabled={isInFlight}
             accessibilityRole="button"
-            accessibilityLabel={hasHadPriorGeneration ? 'Regenerate AI header' : 'Generate AI header'}
+            accessibilityLabel={hasHadPriorGeneration ? tr('ui.regenerateAiHeader') : tr('ui.generateAiHeader')}
           >
             <Sparkles size={13} color={color.onInk} />
             <Text style={[s.actionBtnText, s.actionBtnTextPrimary]}>
-              {hasHadPriorGeneration ? 'Regenerate' : 'Generate'}
+              {hasHadPriorGeneration ? tr('ui.regenerate') : tr('ui.generate')}
             </Text>
           </Pressable>
         )}
@@ -370,10 +370,10 @@ export function GeneratedHeaderPicker({
             onPress={() => setStylePickerOpen(true)}
             disabled={isInFlight}
             accessibilityRole="button"
-            accessibilityLabel="Change visual style"
+            accessibilityLabel={tr('ui.changeVisualStyle')}
           >
             <Palette size={13} color={color.deep} />
-            <Text style={s.actionBtnText}>Style</Text>
+            <Text style={s.actionBtnText}>{tr('ui.style')}</Text>
           </Pressable>
         )}
 
@@ -384,10 +384,10 @@ export function GeneratedHeaderPicker({
             onPress={() => void gen.accept()}
             disabled={isInFlight}
             accessibilityRole="button"
-            accessibilityLabel="Accept AI header"
+            accessibilityLabel={tr('ui.acceptAiHeader')}
           >
             <Check size={13} color="#047857" />
-            <Text style={[s.actionBtnText, { color: '#047857' }]}>Accept</Text>
+            <Text style={[s.actionBtnText, { color: '#047857' }]}>{tr('common.accept')}</Text>
           </Pressable>
         )}
 
@@ -398,10 +398,10 @@ export function GeneratedHeaderPicker({
             onPress={() => void gen.remove()}
             disabled={isInFlight}
             accessibilityRole="button"
-            accessibilityLabel="Remove AI header"
+            accessibilityLabel={tr('ui.removeAiHeader')}
           >
             <Trash2 size={13} color={color.mute} />
-            <Text style={[s.actionBtnText, { color: color.mute }]}>Remove</Text>
+            <Text style={[s.actionBtnText, { color: color.mute }]}>{tr('common.remove')}</Text>
           </Pressable>
         )}
       </View>
@@ -460,7 +460,7 @@ const s = StyleSheet.create({
   badgeOverlay: {
     position: 'absolute',
     top: 8,
-    left: 8,
+    start: 8,
   },
   regeneratingOverlay: {
     ...StyleSheet.absoluteFillObject,

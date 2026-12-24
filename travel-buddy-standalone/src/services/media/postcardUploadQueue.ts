@@ -118,7 +118,7 @@ export class PostcardUploadQueue {
     // uploads after a transient storage failure.
     const raw = await this.rt.storage.getItem(queueKey(accountId));
     if (raw === null) return [];
-    const unreadable = () => new Error('Saved uploads could not be read. Try again when device storage is available.');
+    const unreadable = () => new Error(tr('memories.savedUploadsCouldNotReadTryAgain'));
     let parsed: unknown;
     try { parsed = JSON.parse(raw); } catch { throw unreadable(); }
     if (!Array.isArray(parsed)) throw unreadable();
@@ -133,10 +133,10 @@ export class PostcardUploadQueue {
   private upsert(accountId: string, job: PostcardUploadJob, creating?: () => boolean): Promise<void> {
     const next = this.writeChain.then(async () => {
       const jobs = await this.load(accountId);
-      if (creating && !creating()) throw new Error('Upload session changed');
+      if (creating && !creating()) throw new Error('Upload session changed'); // i18n-ignore: the composer says it in its own words
       const i = jobs.findIndex((j) => j.id === job.id);
-      if (creating && i >= 0) throw new Error('Upload already exists');
-      if (!creating && i < 0) throw new Error('Upload no longer queued');
+      if (creating && i >= 0) throw new Error('Upload already exists'); // i18n-ignore: the composer says it in its own words
+      if (!creating && i < 0) throw new Error('Upload no longer queued'); // i18n-ignore: ends the run of the queue, nobody reads it
       if (i >= 0) jobs[i] = { ...job, cancelRequested: job.cancelRequested || jobs[i].cancelRequested, ...(jobs[i].stage === 'cancelled' && job.stage === 'done' ? { stage: 'cancelled' as const, cleanupPending: true } : {}) }; else jobs.push(job);
       const live = jobs.filter((j) => (!TERMINAL_STAGES.has(j.stage) || j.cleanupPending || j.localDraftPending || j.localAssetPending || j.pendingOutcomes?.length));
       const done = jobs.filter((j) => TERMINAL_STAGES.has(j.stage) && !j.cleanupPending && !j.localDraftPending && !j.localAssetPending && !j.pendingOutcomes?.length).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, KEEP_TERMINAL);
@@ -244,7 +244,7 @@ export class PostcardUploadQueue {
         let cleanupPending = !!job.postId && !uncertain;
         if (cleanupPending) { try { await deps.discardShell(job.postId!); cleanupPending = false; } catch { /* retry cleanup next foreground */ } }
         job = { ...job, cleanupPending, localAssetPending: !!job.input.retainedDraftAssetUri, stage: 'failed', retryable: false, updatedAt: this.rt.now(),
-          ...(uncertain ? { completionUncertain: true, lastError: 'Confirmation timed out. Check your postcards before posting again.' } : { lastError: 'Upload gave up after repeated failures' }),
+          ...(uncertain ? { completionUncertain: true, lastError: tr('memories.confirmationTimedOutCheckPostcardsBefore') } : { lastError: tr('memories.uploadGaveUpAfterRepeatedFailures') }),
           pendingOutcomes: job.input.trackOutcomes ? [...(job.pendingOutcomes ?? []), { event_id: newClientEventId(), version: 1 as const, surface: 'postcard' as const, outcome: 'upload_failed' as const, failure_code: 'unknown' as const }].slice(-50) : job.pendingOutcomes };
         await this.upsert(accountId, job);
         if (deps.isCurrent?.() !== false) this.emit({ job });
@@ -275,7 +275,7 @@ export class PostcardUploadQueue {
       } catch (error) {
         if (deps.isCurrent?.() !== false && await this.rt.accountId() === accountId) {
           this.emit({ job: { ...stored, retryable: true,
-            lastError: 'Upload paused. Check your connection and device storage, then reopen the app to retry.' } });
+            lastError: tr('memories.uploadPausedCheckConnectionStorage') } });
         }
         throw error;
       } finally { this.active = null; deps.dispose?.(); }
@@ -331,4 +331,4 @@ export async function liveUploadOwners(storage: QueueStorage): Promise<Set<strin
     return null;
   }
 }
-import { slotOwnerKey } from './resumableUpload.ts';
+import { slotOwnerKey } from './resumableUpload.ts'; import { tr } from '../../i18n/index.ts';

@@ -1,7 +1,7 @@
 import React, { useCallback, useRef, useState } from "react";
 import { Text, Pressable, Button, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
-import { searchRoamMedia } from "../../services/roamOutings.ts";
+import { searchRoamMedia } from "../../services/roamOutings.ts"; import { tr } from '../../i18n/index.ts';
 export function RoamMediaMatches({
   city,
   query,
@@ -50,7 +50,7 @@ export function RoamMediaMatches({
           result[k].length > 0 && (
             <View key={k}>
               <Text>
-                {k === "direct" ? "Direct media matches" : "Related media"}
+                {k === "direct" ? tr('gems.directMediaMatches') : tr('gems.relatedMedia')}
               </Text>
               {result[k].slice(0, limit).map((row) => (
                 <Pressable
@@ -76,7 +76,7 @@ export function RoamMediaMatches({
       )}
       {Math.max(result.direct.length, result.related.length) > limit && (
         <Button
-          title="Show more media"
+          title={tr('gems.showMoreMedia')}
           onPress={() => setLimit((n) => n + 3)}
         />
       )}

@@ -26,7 +26,7 @@ import {
   formatClock,
   type CityTimeline as CityTimelineData,
   type TimelineBand,
-} from '../../features/map/time/timeMachine.ts';
+} from '../../features/map/time/timeMachine.ts'; import { tr } from '../../i18n/index.ts';
 
 // ── Palette (dark chrome, §4) ─────────────────────────────────────────────────
 
@@ -79,7 +79,7 @@ export function CityTimeline({ timeline, tz, style, compact = false }: CityTimel
   const empty = timeline.bands.length === 0;
 
   return (
-    <View style={[s.wrap, style]} accessibilityRole="summary" accessibilityLabel="City timeline">
+    <View style={[s.wrap, style]} accessibilityRole="summary" accessibilityLabel={tr('map.cityTimeline')}>
       <View style={s.track}>
         {timeline.bands.map((band) => {
           const bs = Date.parse(band.startsAt);
@@ -101,8 +101,8 @@ export function CityTimeline({ timeline, tz, style, compact = false }: CityTimel
           <View style={s.emptyOverlay} pointerEvents="none">
             <Text style={s.emptyText} numberOfLines={1}>
               {timeline.qualifyingObjects > 0
-                ? 'Not enough confirmed signal for a city trend yet'
-                : 'No city trend to show'}
+                ? tr('map.notEnoughConfirmedSignalCityTrendYet')
+                : tr('map.noCityTrendShow')}
             </Text>
           </View>
         )}
@@ -162,17 +162,17 @@ function Band({
       style={[
         s.band,
         {
-          left: `${leftPct}%`,
+          start: `${leftPct}%`,
           width: `${widthPct}%`,
           backgroundColor: forecast ? FORECAST_FILL[band.kind] : OBSERVED_FILL[band.kind],
           borderColor: forecast ? FORECAST_EDGE : OBSERVED_EDGE[band.kind],
           borderStyle: forecast ? 'dashed' : 'solid',
         },
       ]}
-      accessibilityLabel={`${band.label}, ${formatClock(new Date(Date.parse(band.startsAt)), tz)} to ${formatClock(
+      accessibilityLabel={forecast ? tr('map.toForecastNotObserved', { label: band.label, clock: formatClock(new Date(Date.parse(band.startsAt)), tz), clock2: formatClock( new Date(Date.parse(band.endsAt)), tz, ) }) : tr('map.toObserved', { label: band.label, clock: formatClock(new Date(Date.parse(band.startsAt)), tz), clock2: formatClock(
         new Date(Date.parse(band.endsAt)),
         tz,
-      )}${forecast ? ', forecast, not observed' : ', observed'}`}
+      ) })}
     >
       {forecast && <Hatch />}
     </View>
@@ -191,7 +191,7 @@ function Hatch() {
   return (
     <View style={s.hatchClip} pointerEvents="none">
       {Array.from({ length: HATCH_STRIPES }, (_, i) => (
-        <View key={i} style={[s.hatchLine, { left: `${(i / HATCH_STRIPES) * 140 - 20}%` }]} />
+        <View key={i} style={[s.hatchLine, { start: `${(i / HATCH_STRIPES) * 140 - 20}%` }]} />
       ))}
     </View>
   );

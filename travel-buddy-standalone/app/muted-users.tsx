@@ -12,12 +12,12 @@ import { color, space, radius, type as t } from '../src/theme/tokens';
 import { getMuteList, unmuteUser } from '../src/services/mutes';
 import type { MutedUser } from '../src/services/mutes'; import { forThisAccount } from '../src/services/forThisAccount.ts';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../src/hooks/useNavBarCollapse';
+import { NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { codeText, ltrText, tr } from '../src/i18n/index.ts'; import { commaList } from '../src/lib/profile/factLine.ts';
 
 function muteTypeLabel(types: string[]): string {
   if (!types || types.length === 0) return '';
-  if (types.includes('all')) return 'All activity muted';
-  return types.map((t) => t.replace(/_/g, ' ')).join(', ');
+  if (types.includes('all')) return tr('profile.allActivityMuted');
+  return commaList(types.map((type) => MUTE_TYPES[type] ?? codeText(type)));
 }
 
 export default function MutedUsersScreen() {
@@ -40,12 +40,12 @@ export default function MutedUsersScreen() {
 
   function confirmUnmute(user: MutedUser) {
     Alert.alert(
-      'Unmute user',
-      `Unmute ${user.name ?? user.handle ?? 'this user'}? They will be able to reach you again based on your privacy settings.`,
+      tr('profile.unmuteUser'),
+      tr('profile.unmuteTheyWillAbleReachAgainBased', { name: user.name ?? user.handle ?? tr('profile.thisUser') }),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Unmute',
+          text: tr('common.unmute'),
           onPress: forThisAccount(async () => {
             setUnmuting(user.id);
             const res = await unmuteUser(user.id);
@@ -53,7 +53,7 @@ export default function MutedUsersScreen() {
             if (res.ok) {
               setUsers((prev) => prev.filter((u) => u.id !== user.id));
             } else {
-              Alert.alert('Error', res.error ?? 'Could not unmute user');
+              Alert.alert(tr('common.error'), res.error ?? tr('profile.couldNotUnmuteUser'));
             }
           }),
         },
@@ -63,7 +63,7 @@ export default function MutedUsersScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <AppHeader variant="detail" title="Muted accounts" onBack={router.back} />
+      <AppHeader variant="detail" title={tr('profile.mutedAccounts')} onBack={router.back} />
 
       {loading ? (
         <View style={s.center}>
@@ -71,14 +71,14 @@ export default function MutedUsersScreen() {
         </View>
       ) : loadFailed && users.length === 0 ? (
         <View style={s.center} testID="muted-users-load-error">
-          <ErrorState message="Your muted accounts could not be loaded. Everyone you muted is still muted." onRetry={() => { void load(); }} />
+          <ErrorState message={tr('profile.yourMutedAccountsCouldNotLoadedEveryone')} onRetry={() => { void load(); }} />
         </View>
       ) : users.length === 0 ? (
         <View style={s.center}>
           <VolumeX size={32} color={color.haze} />
-          <Text style={s.empty}>No muted accounts</Text>
+          <Text style={s.empty}>{tr('profile.noMutedAccounts')}</Text>
           <Text style={s.emptySub}>
-            Users you mute will appear here. Muting is private — they won't be notified.
+            {tr('profile.usersMuteWillAppearHereMutingPrivate')}
           </Text>
         </View>
       ) : (
@@ -98,10 +98,10 @@ export default function MutedUsersScreen() {
               />
               <View style={s.info}>
                 <Text style={s.name} numberOfLines={1}>
-                  {item.name ?? item.handle ?? 'Unknown'}
+                  {item.name ?? item.handle ?? tr('common.unknown')}
                 </Text>
                 {item.handle ? (
-                  <Text style={s.handle} numberOfLines={1}>@{item.handle}</Text>
+                  <Text style={s.handle} numberOfLines={1}>{ltrText(`@${item.handle}`)}</Text>
                 ) : null}
                 {item.muteTypes && item.muteTypes.length > 0 ? (
                   <Text style={s.muteType} numberOfLines={1}>
@@ -111,7 +111,7 @@ export default function MutedUsersScreen() {
               </View>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Unmute"
+                accessibilityLabel={tr('common.unmute')}
                 accessibilityState={{ busy: Boolean(unmuting === item.id) }}
                 style={s.unmuteBtn}
                 onPress={() => confirmUnmute(item)}
@@ -121,7 +121,7 @@ export default function MutedUsersScreen() {
                 {unmuting === item.id ? (
                   <ActivityIndicator size="small" color={color.mute} />
                 ) : (
-                  <Text style={s.unmuteBtnText}>Unmute</Text>
+                  <Text style={s.unmuteBtnText}>{tr('common.unmute')}</Text>
                 )}
               </Pressable>
             </View>
@@ -155,3 +155,12 @@ const s = StyleSheet.create({
   },
   unmuteBtnText: { ...t.bodyStrong, fontSize: 13, color: color.mute },
 });
+
+/** What the server knows to mute (api-server routes/mutes.ts). */
+const MUTE_TYPES: Record<string, string> = {
+  messages: tr('profile.muteMessages'),
+  posts: tr('profile.mutePosts'),
+  event_invites: tr('profile.muteEventInvites'),
+  circle_invites: tr('profile.muteCircleInvites'),
+  trip_invites: tr('profile.muteTripInvites'),
+};

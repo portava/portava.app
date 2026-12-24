@@ -2,14 +2,14 @@ import React from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import {
-  MapPin, Users, Gem, ShieldCheck, Crown, Ticket, ChevronRight,
+  MapPin, Users, Gem, ShieldCheck, Crown, Ticket,
   Fish, Landmark, Soup, Building2, Sparkles, Lock,
-} from 'lucide-react-native';
+} from 'lucide-react-native'; import { ChevronRight } from './icons/directional.tsx';
 import type { ComponentType } from 'react';
 import type { PassportStamp } from '../types/models.ts';
 import { motifFor } from '../lib/stampMotif.ts';
 import { IllustratedStamp, CITY_ART } from './IllustratedStamp.tsx';
-import { color, space, radius, type as t } from '../theme/tokens.ts';
+import { color, space, radius, type as t } from '../theme/tokens.ts'; import { tr } from '../i18n/index.ts';
 
 /* Safe icon resolution — every iconKey maps to a real lucide icon, with a
  * guaranteed fallback so an unknown key never crashes the stamp. */
@@ -78,15 +78,15 @@ export function StampStrip({ stamps }: { stamps: PassportStamp[] }) {
   return (
     <View style={styles.stripWrap}>
       <Pressable style={styles.stripHead} onPress={() => router.push('/stamps')}>
-        <Text style={styles.stripTitle}>Passport Stamps</Text>
-        <Text style={styles.stripCount}>{earned.length} earned</Text>
+        <Text style={styles.stripTitle}>{tr('stamps.passportStamps')}</Text>
+        <Text style={styles.stripCount}>{tr('stamps.earned2', { count: earned.length })}</Text>
         <View style={{ flex: 1 }} />
-        <Text style={styles.viewAll}>View all</Text>
+        <Text style={styles.viewAll}>{tr('common.viewAll')}</Text>
         <ChevronRight size={15} color={color.mute} />
       </Pressable>
       {earned.length === 0 ? (
         <View style={styles.emptyStrip}>
-          <Text style={styles.emptyText}>No stamps yet — join a plan or visit a city to earn your first.</Text>
+          <Text style={styles.emptyText}>{tr('stamps.noStampsYetJoinPlanVisitCity')}</Text>
         </View>
       ) : (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.strip}>
@@ -134,13 +134,13 @@ export function FeaturedStamps({ stamps }: { stamps: PassportStamp[] }) {
     <View style={fs.wrap}>
       <Pressable style={fs.head} onPress={() => router.push('/stamps')}>
         <Sparkles size={15} color={color.signal} />
-        <Text style={fs.title}>FEATURED STAMPS</Text>
+        <Text style={fs.title}>{tr('stamps.featuredStamps')}</Text>
         <View style={{ flex: 1 }} />
-        <Text style={fs.viewAll}>View all</Text>
+        <Text style={fs.viewAll}>{tr('common.viewAll')}</Text>
         <ChevronRight size={15} color={color.mute} />
       </Pressable>
       {earned.length === 0 ? (
-        <View style={fs.empty}><Text style={fs.emptyText}>No stamps yet — join a plan or visit a city to earn your first.</Text></View>
+        <View style={fs.empty}><Text style={fs.emptyText}>{tr('stamps.noStampsYetJoinPlanVisitCity')}</Text></View>
       ) : (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={fs.strip}>
           {featured.map((s) => {
@@ -160,7 +160,7 @@ export function FeaturedStamps({ stamps }: { stamps: PassportStamp[] }) {
           {/* "More stamps" locked tile */}
           <Pressable style={fs.more} onPress={() => router.push('/stamps')}>
             <Lock size={20} color={color.faint} />
-            <Text style={fs.moreText}>More{'\n'}Stamps</Text>
+            <Text style={fs.moreText}>{tr('stamps.moreStamps')}</Text>
           </Pressable>
         </ScrollView>
       )}

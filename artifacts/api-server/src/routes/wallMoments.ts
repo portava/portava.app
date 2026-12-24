@@ -161,7 +161,7 @@ router.get(
 
     res.json({
       ok: true,
-      moments,
+      moments: moments.map((moment) => momentForReader(requestLocale(req), moment)),
       subjects,
       viewer: { relevance: q.relevance, available, notifiesInWindow: interruptions },
       liveIntelligenceReadable: readable,
@@ -171,3 +171,5 @@ router.get(
 );
 
 export default router;
+import { requestLocale } from "../i18n/index.js";
+import { momentForReader } from "../services/wall/wallTexts.js";

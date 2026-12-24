@@ -27,7 +27,7 @@ import {
 import { color, space, radius, type as t, dot} from '../../../theme/tokens.ts';
 import type { CrewMemberCard as CrewMemberCardType, CrewStatusLabel } from './tripCrewLocation.ts';
 import { UserOverflowMenu } from '../../../components/interaction/UserOverflowMenu.tsx';
-import { presenceAccessibleLabel, presenceIsCurrent, presenceLine, saysNoPlace } from './presence.ts';
+import { presenceAccessibleLabel, presenceIsCurrent, presenceLine, saysNoPlace } from './presence.ts'; import { formatLeft, formatSpan, tr } from '../../../i18n/index.ts'; import { shownCode } from '../../../lib/shownCode.ts'; import { commaList } from '../../../lib/inLine.ts';
 
 interface Props {
   member: CrewMemberCardType;
@@ -44,38 +44,38 @@ type StatusConfig = {
 function getStatusConfig(status: CrewStatusLabel, liveShareExpiresAt?: string | null, positionIsCurrent = false): StatusConfig {
   switch (status) {
     case 'location_hidden':
-      return { label: 'Location hidden', color: color.mute, icon: <EyeOff size={12} color={color.mute} /> };
+      return { label: tr('tripLive.locationHidden'), color: color.mute, icon: <EyeOff size={12} color={color.mute} /> };
     case 'not_shared':
-      return { label: 'Not sharing', color: color.mute, icon: <EyeOff size={12} color={color.faint} /> };
+      return { label: tr('tripLive.notSharing2'), color: color.mute, icon: <EyeOff size={12} color={color.faint} /> };
     case 'city_only':
-      return { label: 'City only', color: color.mute, icon: <MapPin size={12} color={color.mute} /> };
+      return { label: tr('tripLive.cityOnly'), color: color.mute, icon: <MapPin size={12} color={color.mute} /> };
     case 'neighborhood':
-      return { label: 'Neighborhood', color: color.deep, icon: <MapPin size={12} color={color.deep} /> };
+      return { label: tr('tripLive.neighborhood'), color: color.deep, icon: <MapPin size={12} color={color.deep} /> };
     case 'nearby':
-      return { label: 'Nearby', color: color.deep, icon: <Navigation size={12} color={color.deep} /> };
+      return { label: tr('tripLive.nearby'), color: color.deep, icon: <Navigation size={12} color={color.deep} /> };
     case 'arrived':
-      return { label: 'Arrived', color: color.success, icon: <CheckCircle2 size={12} color={color.success} /> };
+      return { label: tr('tripLive.arrived'), color: color.success, icon: <CheckCircle2 size={12} color={color.success} /> };
     case 'safe_return_active':
-      return { label: 'Safe Return on', color: '#7A4DBF', icon: <Shield size={12} color="#7A4DBF" /> };
+      return { label: tr('tripLive.safeReturnOn'), color: '#7A4DBF', icon: <Shield size={12} color="#7A4DBF" /> };
     case 'live_sharing_active': {
       const expiry = liveShareExpiresAt ? formatExpiry(liveShareExpiresAt) : null;
       // §10.2: the grant is active; whether the POSITION is current is the
       // server's call. Without it, "Live" is a claim this card cannot make.
       if (!positionIsCurrent) {
         return {
-          label: expiry ? `Sharing · last known · ${expiry}` : 'Sharing · last known',
+          label: expiry ? tr('tripLive.sharingLastKnown', { expiry }) : tr('tripLive.sharingLastKnown2'),
           color: color.mute,
           icon: <Navigation size={12} color={color.mute} />,
         };
       }
       return {
-        label: expiry ? `Live · ${expiry}` : 'Live sharing',
+        label: expiry ? tr('tripLive.live3', { expiry }) : tr('tripLive.liveSharing'),
         color: color.signalStrong,
         icon: <Navigation size={12} color={color.signal} />,
       };
     }
     default:
-      return { label: 'Unknown', color: color.mute, icon: <MapPin size={12} color={color.faint} /> };
+      return { label: tr('common.unknown'), color: color.mute, icon: <MapPin size={12} color={color.faint} /> };
   }
 }
 
@@ -83,8 +83,8 @@ function formatExpiry(iso: string): string | null {
   const diff = new Date(iso).getTime() - Date.now();
   if (diff <= 0) return null;
   const mins = Math.ceil(diff / 60_000);
-  if (mins < 60) return `${mins}m left`;
-  return `${Math.ceil(mins / 60)}h left`;
+  if (mins < 60) return formatLeft(formatSpan(mins, 'minute'));
+  return formatLeft(formatSpan(Math.ceil(mins / 60), 'hour'));
 }
 
 export function CrewMemberCard({ member, isBlockedByViewer = false, onBlockSuccess }: Props) {
@@ -100,15 +100,15 @@ export function CrewMemberCard({ member, isBlockedByViewer = false, onBlockSucce
 
   const positionIsCurrent = !isBlockedByViewer && presenceIsCurrent(member);
   const status = getStatusConfig(effectiveStatusLabel, isBlockedByViewer ? null : member.liveShareExpiresAt, positionIsCurrent);
-  const displayName = member.name ?? member.handle ?? 'Unknown';
+  const displayName = member.name ?? member.handle ?? tr('common.unknown');
   // Shown only while the member shares something and the server judged the
   // position; a hidden or blocked member has no position line to speak of.
   const showPresence = !isBlockedByViewer && effectiveStatusLabel !== 'location_hidden' && effectiveStatusLabel !== 'not_shared' && !saysNoPlace(member);
   const line = showPresence ? presenceLine(member) : null;
   const lineColor = !positionIsCurrent ? color.mute : member.freshnessClass === 'LIVE' ? color.signalStrong : color.deep;
   const a11y = showPresence
-    ? `${presenceAccessibleLabel(displayName, member)}, ${status.label}`
-    : `${displayName}, ${status.label}`;
+    ? commaList([presenceAccessibleLabel(displayName, member), status.label])
+    : commaList([displayName, status.label]);
 
   return (
     <View style={s.card} accessible={false} testID={`crew-member-card-${member.userId ?? 'unknown'}`}>
@@ -148,14 +148,14 @@ export function CrewMemberCard({ member, isBlockedByViewer = false, onBlockSucce
           <View style={s.areaRow}>
             <CheckCircle2 size={11} color={color.success} />
             <Text style={[s.areaLabel, { color: color.success }]}>
-              {effectivePlanCheckIn === 'arrived' ? 'Arrived at plan' : effectivePlanCheckIn}
+              {effectivePlanCheckIn === 'arrived' ? tr('tripLive.arrivedAtPlan') : shownCode(effectivePlanCheckIn)}
             </Text>
           </View>
         ) : null}
         {effectiveSafeReturn ? (
           <View style={s.areaRow}>
             <Shield size={11} color="#7A4DBF" />
-            <Text style={[s.areaLabel, { color: '#7A4DBF' }]}>Safe Return active</Text>
+            <Text style={[s.areaLabel, { color: '#7A4DBF' }]}>{tr('tripLive.safeReturnActive')}</Text>
           </View>
         ) : null}
       </View>
@@ -171,7 +171,7 @@ export function CrewMemberCard({ member, isBlockedByViewer = false, onBlockSucce
       {member.userId && !isBlockedByViewer && (
         <UserOverflowMenu
           userId={member.userId}
-          displayName={member.name ?? member.handle ?? 'Crew member'}
+          displayName={member.name ?? member.handle ?? tr('tripLive.crewMember')}
           onBlockSuccess={(uid) => { setHidden(true); onBlockSuccess?.(uid); }}
         />
       )}
@@ -190,12 +190,12 @@ const s = StyleSheet.create({
   },
   avatarWrap: { position: 'relative' },
   liveDot: {
-    position: 'absolute', right: -1, bottom: -1,
+    position: 'absolute', end: -1, bottom: -1,
     width: dot.s12, height: dot.s12, borderRadius: dot.s12 / 2,
     backgroundColor: color.signal, borderWidth: 2, borderColor: color.paperRaised,
   },
   ghostDot: {
-    position: 'absolute', right: -1, bottom: -1,
+    position: 'absolute', end: -1, bottom: -1,
     width: dot.s12, height: dot.s12, borderRadius: dot.s12 / 2,
     backgroundColor: color.mute, borderWidth: 2, borderColor: color.paperRaised,
   },

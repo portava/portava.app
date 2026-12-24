@@ -17,7 +17,7 @@
  * FAIL CLOSED. A card with no `freshnessClass` (an older server) is not
  * current: nothing here says "Live" without the server having said so.
  */
-import type { CrewMemberCard } from './tripCrewLocation.ts';
+import type { CrewMemberCard } from './tripCrewLocation.ts'; import { formatAgo, tr } from '../../../i18n/index.ts'; import { commaList } from '../../../lib/inLine.ts';
 
 export type CrewPresenceClass = NonNullable<CrewMemberCard['freshnessClass']>;
 
@@ -52,9 +52,9 @@ export function presenceAgeLabel(observedAt: string | null | undefined, now: num
   const t = Date.parse(observedAt);
   if (!Number.isFinite(t)) return null;
   const age = Math.max(0, now - t);
-  if (age < HOUR) return `${Math.max(1, Math.floor(age / MINUTE))}m ago`;
-  if (age < DAY) return `${Math.floor(age / HOUR)}h ago`;
-  return `${Math.floor(age / DAY)}d ago`;
+  if (age < HOUR) return formatAgo(Math.max(1, Math.floor(age / MINUTE)), 'minute');
+  if (age < DAY) return formatAgo(Math.floor(age / HOUR), 'hour');
+  return formatAgo(Math.floor(age / DAY), 'day');
 }
 
 /**
@@ -65,10 +65,10 @@ export function presenceAgeLabel(observedAt: string | null | undefined, now: num
 export function presenceLine(card: PresenceFields, now: number = Date.now()): string | null {
   const age = presenceAgeLabel(card.observedAt, now);
   switch (card.freshnessClass) {
-    case 'LIVE': return age ? `Live · ${age}` : 'Live';
-    case 'RECENT': return age ? `Recent · ${age}` : 'Recent';
-    case 'LAST_KNOWN': return age ? `Last known · ${age}` : 'Last known';
-    case 'OFFLINE': return 'Offline';
+    case 'LIVE': return age ? tr('tripLive.live2', { age }) : tr('tripLive.live');
+    case 'RECENT': return age ? tr('tripLive.recent2', { age }) : tr('tripLive.recent');
+    case 'LAST_KNOWN': return age ? tr('tripLive.lastKnown2', { age }) : tr('tripLive.lastKnown');
+    case 'OFFLINE': return tr('tripLive.offline');
     default: return null;
   }
 }
@@ -80,8 +80,8 @@ export function presenceLine(card: PresenceFields, now: number = Date.now()): st
  */
 export function presenceAccessibleLabel(name: string, card: PresenceFields, now: number = Date.now()): string {
   const line = presenceLine(card, now);
-  if (line) return `${name}, ${line}`;
-  return card.liveShareActive ? `${name}, sharing location, position age unknown` : name;
+  if (line) return commaList([name, line]);
+  return card.liveShareActive ? tr('tripLive.sharingLocationPositionAgeUnknown', { name }) : name;
 }
 
 /**

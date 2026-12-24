@@ -100,7 +100,7 @@ router.post("/trips/draft-from-text", asyncHandler(async (req, res) => {
   // PERFORMED" (lib/http.ts RETRYABLE_CODES — it is the only retryable one),
   // and it is what the ban gate sends for exactly this reason: refuse to make
   // a claim that is not in evidence, in either direction.
-  let completion: unknown;
+  let completion: unknown; const languageRule = writeInLanguage(requestLocale(req));
   try {
     completion = await getOpenAI().chat.completions.create({
       model:                 providerModel("openai", "gpt-5.4-mini"),
@@ -108,7 +108,7 @@ router.post("/trips/draft-from-text", asyncHandler(async (req, res) => {
       reasoning_effort:      "none",
       response_format:       { type: "json_object" },
       messages: [
-        { role: "system", content: DRAFT_SYSTEM },
+        { role: "system", content: DRAFT_SYSTEM }, ...(languageRule ? [{ role: "system" as const, content: languageRule }] : []),
         {
           role: "user",
           content:
@@ -156,8 +156,11 @@ router.post("/trips/draft-from-text", asyncHandler(async (req, res) => {
   res.json({
     draft,
     confirmed: false,
-    message: "Review and confirm to create this trip.",
+    message: tr(requestLocale(req), "tripInfo.reviewDraft"),
   });
 }));
 
 export default router;
+
+import { writeInLanguage } from "../i18n/ai.js";
+import { requestLocale, tr } from "../i18n/index.js";

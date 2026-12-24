@@ -25,15 +25,15 @@ import { useInputAccountEpoch } from '../../platform/input-assistance/hooks/useI
 import { captureObservedOwnerSnapshot } from '../../services/observedOwnerSnapshot.ts';
 import type { OwnedApiContext } from '../../services/ownedApiRequest.ts';
 import { getFollowStatus, followUser, confirmedFollowStatus } from '../../services/follows.ts';
-import { resolveCompassTitle, formatCompassSubtitle } from '../../utils/compassFormat.ts';
+import { resolveCompassTitle, formatCompassSubtitle } from '../../utils/compassFormat.ts'; import { tr } from '../../i18n/index.ts';
 
 type FollowState = 'none' | 'following' | 'requested' | 'friends' | 'loading' | 'readFailed' | 'writeFailed';
 
 // ── Action label + icon per type (base — follow state overrides for travelers) ─
 
-const EVENT_META  = { label: 'View',    icon: <Calendar size={10} color={color.onInk} />,   bg: color.signal };
+const EVENT_META  = { label: tr('compass.view'),    icon: <Calendar size={10} color={color.onInk} />,   bg: color.signal };
 const PLACE_META  = { label: 'Explore', icon: <MapPin size={10} color={color.onInk} />,     bg: color.deep };
-const DEFAULT_META = { label: 'View',   icon: <Sparkles size={10} color={color.onInk} />,   bg: color.signal };
+const DEFAULT_META = { label: tr('compass.view'),   icon: <Sparkles size={10} color={color.onInk} />,   bg: color.signal };
 
 function getMeta(type: string) {
   if (type === 'event')                     return EVENT_META;
@@ -42,12 +42,12 @@ function getMeta(type: string) {
 }
 
 function travelerMeta(state: FollowState): { label: string; icon: React.ReactNode; bg: string } {
-  if (state === 'readFailed' || state === 'writeFailed') return { label: 'Retry', icon: null, bg: color.ink };
-  if (state === 'friends') return { label: 'Friends', icon: <UserCheck size={10} color={color.onInk} />, bg: color.success };
+  if (state === 'readFailed' || state === 'writeFailed') return { label: tr('common.retry'), icon: null, bg: color.ink };
+  if (state === 'friends') return { label: tr('common.friends'), icon: <UserCheck size={10} color={color.onInk} />, bg: color.success };
   if (state === 'following') return { label: 'Following', icon: <UserCheck size={10} color={color.onInk} />, bg: color.success };
-  if (state === 'requested') return { label: 'Requested', icon: <UserCheck size={10} color={color.onInk} />, bg: color.mute };
+  if (state === 'requested') return { label: tr('compass.requested'), icon: <UserCheck size={10} color={color.onInk} />, bg: color.mute };
   if (state === 'loading')   return { label: '…',         icon: <ActivityIndicator size="small" color={color.onInk} />, bg: color.ink };
-  return { label: 'Follow', icon: <UserPlus size={10} color={color.onInk} />, bg: color.ink };
+  return { label: tr('common.follow'), icon: <UserPlus size={10} color={color.onInk} />, bg: color.ink };
 }
 
 // ── Loading skeleton ──────────────────────────────────────────────────────────
@@ -146,12 +146,12 @@ function SuggestionCard({ item, request }: { item: CompassRecommendation; reques
       </View>
       {(followState === 'readFailed' || followState === 'writeFailed') && (
         <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={s.cityText}>
-          {followState === 'readFailed' ? 'Couldn’t load follow status.' : 'Couldn’t confirm follow.'}
+          {followState === 'readFailed' ? tr('compass.couldntLoadFollowStatus') : tr('compass.couldntConfirmFollow')}
         </Text>
       )}
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${followState === 'loading' ? 'Checking' : meta.label} ${title}`}
+        accessibilityLabel={`${followState === 'loading' ? tr('compass.checking') : meta.label} ${title}`}
         accessibilityState={{ disabled: followState === 'loading', busy: followState === 'loading' }}
         style={[s.actionBtn, { backgroundColor: meta.bg }]}
         onPress={handlePress}
@@ -170,9 +170,9 @@ function Header({ current }: { current: () => boolean }) {
   return (
     <View style={s.header}>
       <Sparkles size={12} color={color.signal} />
-      <Text style={s.sectionTitle}>Suggested for You</Text>
+      <Text style={s.sectionTitle}>{tr('compass.suggestedForYou')}</Text>
       <Pressable style={s.allBtn} accessibilityRole="button" onPress={() => { if (current()) router.push('/(tabs)/ai'); }} hitSlop={6}>
-        <Text style={s.allBtnText}>Ask Compass</Text>
+        <Text style={s.allBtnText}>{tr('compass.askCompass')}</Text>
       </Pressable>
     </View>
   );
@@ -288,7 +288,7 @@ const s = StyleSheet.create({
   row: {
     paddingHorizontal: space.lg,
     gap: space.sm,
-    paddingRight: space.xl,
+    paddingEnd: space.xl,
   },
   card: {
     width: 160,

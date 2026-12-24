@@ -16,8 +16,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft } from 'lucide-react-native';
-import { color, radius, space, type as t } from '../../../theme/tokens.ts';
+import { ArrowLeft } from '../../../components/icons/directional.tsx';
+import { color, radius, space, type as t } from '../../../theme/tokens.ts'; import { formatDate, placeWithCountry, tr } from '../../../i18n/index.ts';
 
 export interface MemoryRowView {
   memoryId: string;
@@ -39,11 +39,11 @@ export function formatMemoryDate(iso: string | null | undefined): string | null 
   if (!iso) return null;
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return null;
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  return formatDate(d, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 export function placeLine(city: string | null | undefined, country: string | null | undefined): string | null {
-  const s = [city, country].filter(Boolean).join(', ');
+  const s = placeWithCountry(city, country);
   return s || null;
 }
 
@@ -73,11 +73,11 @@ function Rows({ title, intro, load, emptyTitle, emptyBody, testID, header, acces
       const res = await load(access);
       if (!access.isCurrent()) return;
       if (res.ok && new Set(res.rows.map(row => row.memoryId)).size !== res.rows.length) {
-        throw new Error('Repeated Memory');
+        throw new Error('Repeated Memory'); // i18n-ignore: caught below, which shows its own message
       }
       setState(res.ok ? { kind: 'ready', rows: res.rows, truncated: res.truncated === true } : { kind: 'error', message: res.message });
     } catch {
-      if (access.isCurrent()) setState({ kind: 'error', message: 'Could not verify this list. Try again.' });
+      if (access.isCurrent()) setState({ kind: 'error', message: tr('memories.couldNotVerifyListTryAgain') });
     } finally {
       pending.current = false;
     }
@@ -88,20 +88,20 @@ function Rows({ title, intro, load, emptyTitle, emptyBody, testID, header, acces
   return (
     <View style={s.screen} testID={testID}>
       <View style={[s.topBar, { paddingTop: insets.top + space.sm }]}>
-        <Pressable onPress={() => router.back()} hitSlop={10} accessibilityRole="button" accessibilityLabel="Go back">
+        <Pressable onPress={() => router.back()} hitSlop={10} accessibilityRole="button" accessibilityLabel={tr('common.goBack')}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
-        <Text style={s.title} numberOfLines={1}>{state.kind === 'ready' ? title : 'Memories'}</Text>
+        <Text style={s.title} numberOfLines={1}>{state.kind === 'ready' ? title : tr('memories.memories4')}</Text>
         <View style={s.spacer} />
       </View>
       {header?.(access) ?? null}{state.kind === 'loading' ? (
         <View style={s.center}><ActivityIndicator color={color.signal} /></View>
       ) : state.kind === 'error' ? (
         <View style={s.center} testID="memory-rows-error" accessibilityRole="alert">
-          <Text style={s.emptyTitle}>Could not load this</Text>
+          <Text style={s.emptyTitle}>{tr('memories.couldNotLoadThis')}</Text>
           <Text style={s.body}>{state.message}</Text>
           <Pressable onPress={run} style={s.retry} accessibilityRole="button" testID="memory-rows-retry">
-            <Text style={s.retryText}>Try again</Text>
+            <Text style={s.retryText}>{tr('common.tryAgain')}</Text>
           </Pressable>
         </View>
       ) : state.rows.length === 0 ? (
@@ -115,7 +115,7 @@ function Rows({ title, intro, load, emptyTitle, emptyBody, testID, header, acces
           keyExtractor={(r) => r.memoryId}
           contentContainerStyle={[s.list, { paddingBottom: insets.bottom + space.xl }]}
           ListHeaderComponent={intro ? <Text style={s.intro}>{intro}</Text> : null}
-          ListFooterComponent={state.truncated ? <Text style={s.caption}>Showing the most recent part of this list.</Text> : null}
+          ListFooterComponent={state.truncated ? <Text style={s.caption}>{tr('memories.showingMostRecentPartList')}</Text> : null}
           renderItem={({ item }) => (
             <Pressable
               style={s.card}

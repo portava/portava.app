@@ -2,7 +2,7 @@ import { Router, type Response } from "express";
 import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
-import { checkRateLimit } from "../lib/rateLimit.js";
+import { checkRateLimit } from "../lib/rateLimit.js"; import { requestLocale } from "../i18n/index.js"; import { generationForReader } from "../services/media/mediaTexts.js";
 import { enqueueGeneration } from "../lib/media/generation/worker.js";
 import { GenerationError, generationInput } from "../lib/media/generation/higgsfield.js";
 import { deleteGeneration, generationAvailability, listGenerationJobs, previewGeneration, publicJob, reserveGeneration } from "../lib/media/generation/service.js";
@@ -24,7 +24,7 @@ export function createMediaGenerationRouter(env: Record<string, string | undefin
       const availability = await generationAvailability(auth.client, env);
       // Existing private drafts remain manageable with new submissions disabled.
       const jobs = await listGenerationJobs(auth.client, auth.user.id);
-      res.json({ ...availability, jobs });
+      res.json({ ...generationForReader(requestLocale(req), availability), jobs });
     } catch (error) { failure(res, error); }
   }));
   router.post("/media/generation", asyncHandler(async (req, res) => {

@@ -14,7 +14,7 @@ import { router } from 'expo-router';
 import { BookHeart, CircleCheck } from 'lucide-react-native';
 import { convertEventToMemory, type EventDetail } from '../../services/events.ts';
 import { canSaveEventAsMemory } from '../../lib/eventCommunity.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   event: Pick<EventDetail, 'id' | 'state' | 'isHost' | 'myRole' | 'myRsvp'>;
@@ -34,7 +34,7 @@ export function EventMemoryCard({ event }: Props) {
     const res = await convertEventToMemory(event.id);
     setBusy(false);
     if (res.ok && res.data?.memoryId) { setSaved(true); return; }
-    setError(res.message ?? 'The memory was not saved. Please try again.');
+    setError(res.message ?? tr('events.theMemoryNotSavedPleaseTryAgain'));
   }
 
   return (
@@ -42,12 +42,12 @@ export function EventMemoryCard({ event }: Props) {
       <View style={s.row}>
         {saved ? <CircleCheck size={18} color={color.success} /> : <BookHeart size={18} color={color.deep} />}
         <View style={{ flex: 1 }}>
-          <Text style={s.title}>{saved ? 'Saved to your Passport' : 'Keep this event'}</Text>
-          <Text style={s.sub}>{saved ? 'It is one of your memories now.' : 'Save it as a memory in your Passport.'}</Text>
+          <Text style={s.title}>{saved ? tr('events.savedToYourPassport') : tr('events.keepThisEvent')}</Text>
+          <Text style={s.sub}>{saved ? tr('events.itOneMemoriesNow') : tr('events.saveMemoryPassport')}</Text>
         </View>
         {saved ? (
-          <Pressable style={s.ghostBtn} onPress={() => router.push('/(tabs)/passport' as any)} accessibilityRole="button" accessibilityLabel="View in Passport">
-            <Text style={s.ghostText}>View</Text>
+          <Pressable style={s.ghostBtn} onPress={() => router.push('/(tabs)/passport' as any)} accessibilityRole="button" accessibilityLabel={tr('events.viewInPassport')}>
+            <Text style={s.ghostText}>{tr('events.view')}</Text>
           </Pressable>
         ) : (
           <Pressable
@@ -55,10 +55,10 @@ export function EventMemoryCard({ event }: Props) {
             onPress={save}
             disabled={busy}
             accessibilityRole="button"
-            accessibilityLabel="Save as memory"
+            accessibilityLabel={tr('events.saveAsMemory')}
             testID="event-memory-save"
           >
-            {busy ? <ActivityIndicator size="small" color={color.onInk} /> : <Text style={s.btnText}>Save</Text>}
+            {busy ? <ActivityIndicator size="small" color={color.onInk} /> : <Text style={s.btnText}>{tr('common.save')}</Text>}
           </Pressable>
         )}
       </View>

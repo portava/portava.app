@@ -27,6 +27,8 @@ jest.mock('@react-navigation/native', () => ({ ...jest.requireActual('@react-nav
  */
 import React from 'react';
 import { render, screen, act, waitFor, fireEvent } from '@testing-library/react-native';
+import { canonicalUrl } from '../../../src/constants/canonicalUrl.ts';
+import { speaking } from '../../../src/i18n/testing/speaking.ts';
 import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
 import { Share, Alert } from 'react-native';
 import FullScreenMapScreen from '../index.tsx';
@@ -527,18 +529,20 @@ describe('FullScreenMapScreen — §25 save', () => {
 });
 
 describe('FullScreenMapScreen — §25 share', () => {
-  it('opens the platform share sheet with the object title and canonical link', async () => {
+  it.each([
+    ['en', 'Check out Rooftop set on Portava!'],
+    ['vi', 'Xem Rooftop set trên Portava nhé!'],
+    ['ar', 'إليك Rooftop set على Portava!'], // without the invisible marks of an Arabic screen
+  ] as const)('opens the platform share sheet with the object title and canonical link (%s)', async (locale, text) => {
     const onAction = await selectAndGetAction('event:e1');
 
-    await act(async () => { onAction('share', EVENT); });
+    await speaking(locale, () => act(async () => { onAction('share', EVENT); }));
 
     await waitFor(() => expect(shareSpy).toHaveBeenCalledTimes(1));
     const message = (shareSpy.mock.calls[0][0] as { message: string }).message;
-    expect(message).toContain('Rooftop set');
     // The link is built from the object's own detail route through
     // canonicalUrl — the same origin helper MapEntityActionRow uses.
-    expect(message).toContain('/event/e1');
-    expect(message).not.toContain('undefined');
+    expect(message).toBe(`${text}\n${canonicalUrl('/event/e1')}`);
   });
 });
 
@@ -674,7 +678,7 @@ describe('FullScreenMapScreen — §25 message', () => {
   });
 
   it('explains a chat that could not be opened in the words of the app, not of the server', async () => {
-    openThread().mockResolvedValueOnce({ ok: false, data: null, errorKind: 'forbidden', message: 'This user requires a message request first. Use POST /api/users/:userId/message-request.' });
+    openThread().mockResolvedValueOnce({ ok: false, data: null, errorKind: 'forbidden', reason: 'message_request_required', message: 'This user requires a message request first. Use POST /api/users/:userId/message-request.' });
     const onAction = await selectAndGetAction('event:e1');
     await act(async () => { onAction('message', CREW); });
     await waitFor(() => expect(alertSpy).toHaveBeenCalledWith('Could not open conversation', 'This person takes a message request before a new chat, so nothing was sent. You can send one from their profile. If you already have a chat with them, use that one.'));

@@ -37,7 +37,7 @@
  *
  * NEVER REJECTS: a thrown read or write is an outcome, like a returned error.
  */
-import { decideEventTransition, eventTransitionRefusalMessage, decideEventModerationReversal, EVENT_MODERATION_REVERSIBLE_STATES, EVENT_MODERATION_STATE_ACTIVITY, type EventState, type RecordedEventModeration } from "./eventLifecycle.js"; import { readEveryRow } from "./moderationCounts.js"; import { whoMayHearOfEvent } from "./eventViewAccess.js"; import { sendPushWithRetry } from "./pushWithRetry.js"; // the transition authority (wave 5, honesty 3)
+import { decideEventTransition, eventTransitionRefusalMessage, decideEventModerationReversal, EVENT_MODERATION_REVERSIBLE_STATES, EVENT_MODERATION_STATE_ACTIVITY, type EventState, type RecordedEventModeration } from "./eventLifecycle.js"; import { readEveryRow } from "./moderationCounts.js"; import { whoMayHearOfEvent } from "./eventViewAccess.js"; import { sendPushWithRetry } from "./pushWithRetry.js"; import { tr } from "../i18n/index.js"; // the transition authority (wave 5, honesty 3)
 /** The columns the moderate route may patch, and so the ones its claim is guarded on. */
 export const EVENT_MODERATION_COLUMNS = ["state", "visibility", "featured"] as const;
 type ModeratedColumn = (typeof EVENT_MODERATION_COLUMNS)[number];
@@ -322,8 +322,8 @@ function notifyAttendeesOfModeratedCancel(sc: any, req: any, ev: ModeratedEventR
       }
       if (recipients.length === 0) return;
       await sendPushWithRetry(sc, recipients, {
-        title: "Event cancelled",
-        body: `"${String(ev.title ?? "An event")}" has been cancelled.`,
+        title: (l) => tr(l, "eventNotices.cancelledTitle"),
+        body: (l) => tr(l, "eventNotices.cancelledBody", { event: String(ev.title ?? tr(l, "eventNotices.anEventFirst")) }),
         data: { eventId: ev.id, type: "event_cancelled" },
       });
     } catch (err) {

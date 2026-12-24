@@ -20,8 +20,8 @@ import {
   Map as MapIcon,
   Clock,
   Compass,
-  ChevronRight,
 } from 'lucide-react-native';
+import { ChevronRight } from '../../../components/icons/directional.tsx';
 import { color, space, radius, type as t, icon } from '../../../theme/tokens.ts';
 import {
   trackContextThreadActed,
@@ -33,7 +33,7 @@ import { runWallAction } from './objects/wallItemShared.tsx';
 import type { ContextThread, ContextThreadKind } from '../types/contextThread.ts';
 import type { FreshnessState, WallProjection } from '../types/wallProjection.ts';
 import { truthQualifierLabel } from '../types/wallProjection.ts';
-import { useWallActionOptions } from './WallActionContext.tsx';
+import { useWallActionOptions } from './WallActionContext.tsx'; import { tr } from '../../../i18n/index.ts';
 
 const KIND_ICON: Record<ContextThreadKind, React.ComponentType<{ size: number; color: string }>> = {
   live_place: Radio,
@@ -50,11 +50,11 @@ const KIND_ICON: Record<ContextThreadKind, React.ComponentType<{ size: number; c
 function freshnessLabel(freshness?: FreshnessState): string | null {
   switch (freshness) {
     case 'live':
-      return 'Live';
+      return tr('telegraph.live');
     case 'recent':
-      return 'Recent';
+      return tr('telegraph.recent');
     case 'aging':
-      return 'Earlier';
+      return tr('telegraph.earlier');
     case 'stale':
     case 'unknown':
     case undefined:
@@ -154,7 +154,7 @@ export function ContextThreadView({
       </View>
     );
   }
-  const actionLabel = thread.action?.label ?? (isCompass ? 'Ask Compass' : '');
+  const actionLabel = thread.action?.label ?? (isCompass ? tr('telegraph.askCompass') : '');
   return (
     <Pressable
       style={s.container}

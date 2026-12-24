@@ -25,10 +25,10 @@ import {
 import { KeyboardSafeView } from '../ui/KeyboardSafeView.tsx';
 import { useNavigation, router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, ChevronRight, Check, AlertCircle, RotateCcw } from 'lucide-react-native';
+import { Check, AlertCircle, RotateCcw } from 'lucide-react-native'; import { ArrowLeft, ChevronRight } from '../icons/directional.tsx';
 import { PP } from '../../theme/passportTokens.ts';
 import { space, radius, type as t } from '../../theme/tokens.ts';
-import { PlainBottomFiller } from '../../hooks/useBottomInset.ts';
+import { PlainBottomFiller } from '../../hooks/useBottomInset.ts'; import { tr } from '../../i18n/index.ts';
 
 // ── Post-save success flow ──────────────────────────────────────────────────
 
@@ -71,18 +71,18 @@ export function useUnsavedGuard(dirty: boolean) {
       // browser's native confirm() there instead.
       if (Platform.OS === 'web') {
         if (typeof window !== 'undefined' && window.confirm(
-          'You have unsaved changes. Are you sure you want to leave?',
+          tr('settings.youHaveUnsavedChangesSureWantLeave'),
         )) {
           proceed();
         }
         return;
       }
       Alert.alert(
-        'Discard changes?',
-        'You have unsaved changes. Are you sure you want to leave?',
+        tr('common.discardChanges'),
+        tr('settings.youHaveUnsavedChangesSureWantLeave'),
         [
-          { text: 'Keep editing', style: 'cancel' },
-          { text: 'Discard', style: 'destructive', onPress: proceed },
+          { text: tr('common.keepEditing'), style: 'cancel' },
+          { text: tr('common.discard'), style: 'destructive', onPress: proceed },
         ],
       );
     });
@@ -111,7 +111,7 @@ export function SettingsHeader({
         onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/passport' as any))}
         hitSlop={10}
         accessibilityRole="button"
-        accessibilityLabel="Go back"
+        accessibilityLabel={tr('common.goBack')}
       >
         <ArrowLeft size={22} color={PP.ink} />
       </Pressable>
@@ -256,7 +256,7 @@ export function ToggleRow({
 export type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 
 export function SaveButton({
-  state, onPress, disabled, label = 'Save', testID,
+  state, onPress, disabled, label = tr('common.save'), testID,
 }: {
   state: SaveState;
   onPress: () => void;
@@ -276,7 +276,7 @@ export function SaveButton({
       onPress={onPress}
       disabled={isDisabled}
       accessibilityRole="button"
-      accessibilityLabel={state === 'saved' ? 'Saved' : state === 'error' ? 'Retry' : label}
+      accessibilityLabel={state === 'saved' ? tr('settings.saved') : state === 'error' ? tr('common.retry') : label}
       accessibilityState={{ busy: state === 'saving', disabled: isDisabled }}
       testID={testID}
     >
@@ -288,7 +288,7 @@ export function SaveButton({
         <RotateCcw size={14} color={PP.paper} />
       ) : null}
       <Text style={st.saveBtnText}>
-        {state === 'saved' ? 'Saved' : state === 'error' ? 'Retry' : label}
+        {state === 'saved' ? tr('settings.saved') : state === 'error' ? tr('common.retry') : label}
       </Text>
     </Pressable>
   );
@@ -296,7 +296,7 @@ export function SaveButton({
 
 /** Full-width version for bottom-of-form saves. */
 export function SaveBar({
-  state, onPress, disabled, error, label = 'Save changes',
+  state, onPress, disabled, error, label = tr('settings.saveChanges'),
 }: {
   state: SaveState;
   onPress: () => void;
@@ -322,14 +322,14 @@ export function SaveBar({
         disabled={disabled || state === 'saving' || state === 'saved'}
         accessibilityState={{ busy: state === 'saving', disabled: disabled || state === 'saving' || state === 'saved' }}
         accessibilityRole="button"
-        accessibilityLabel={state === 'saved' ? 'Saved' : state === 'error' ? 'Retry' : label}
+        accessibilityLabel={state === 'saved' ? tr('settings.saved') : state === 'error' ? tr('common.retry') : label}
       >
         {state === 'saving' ? (
           <ActivityIndicator size="small" color={PP.paper} />
         ) : state === 'saved' ? (
-          <><Check size={16} color={PP.paper} /><Text style={st.saveBarText}>Saved</Text></>
+          <><Check size={16} color={PP.paper} /><Text style={st.saveBarText}>{tr('settings.saved')}</Text></>
         ) : state === 'error' ? (
-          <><RotateCcw size={14} color={PP.paper} /><Text style={st.saveBarText}>Retry</Text></>
+          <><RotateCcw size={14} color={PP.paper} /><Text style={st.saveBarText}>{tr('common.retry')}</Text></>
         ) : (
           <Text style={st.saveBarText}>{label}</Text>
         )}
@@ -424,7 +424,7 @@ const st = StyleSheet.create({
     borderWidth: 1, borderColor: PP.borderLight,
     overflow: 'hidden',
   },
-  divider: { height: StyleSheet.hairlineWidth, backgroundColor: PP.borderLight, marginLeft: space.lg },
+  divider: { height: StyleSheet.hairlineWidth, backgroundColor: PP.borderLight, marginStart: space.lg },
 
   row: {
     flexDirection: 'row', alignItems: 'center', gap: space.md,

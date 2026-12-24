@@ -33,7 +33,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { HelpCircle, Image as ImageIcon, Plus, X } from 'lucide-react-native';
+import { Image as ImageIcon, Plus, X } from 'lucide-react-native'; import { HelpCircle } from '../icons/directional.tsx';
 import { avatar, dot, radius, space, type as t } from '../../theme/tokens.ts';
 import { DisplayMediaImage } from '../ui/DisplayMediaImage.tsx';
 import {
@@ -61,7 +61,7 @@ import {
   type LivePlaceContext,
   type LivePlaceDetail,
   type LivePlaceViewModel,
-} from '../../features/map/place/livePlaceModel.ts';
+} from '../../features/map/place/livePlaceModel.ts'; import { tr } from '../../i18n/index.ts';
 
 // ── §32 snap points ───────────────────────────────────────────────────────────
 
@@ -142,7 +142,7 @@ function ContributePrompt({ reason, onPress }: { reason: string; onPress: () => 
     <Pressable style={s.contribute} onPress={onPress} accessibilityRole="button">
       <Plus size={13} color={dark.accent} />
       <Text style={s.contributeText} numberOfLines={2}>
-        {reason}. Add what you see?
+        {tr('map.addWhatYouSee2', { reason })}
       </Text>
     </Pressable>
   );
@@ -345,8 +345,8 @@ export function LivePlaceSheet({
     snap === 'peek' ? null : snap === 'half' ? 'half' : 'full';
   const liveAxesRef = useRef<{ activity?: string; trend?: string }>({});
   liveAxesRef.current = {
-    activity: vm?.crowd?.crowdLabel ?? undefined,
-    trend: vm?.crowd?.trendLabel ?? undefined,
+    activity: vm?.crowd?.crowdLabel ? object?.activity : undefined,
+    trend: vm?.crowd?.trendLabel ? object?.trend : undefined,
   };
   const lastDetentRef = useRef<LivePlaceSnapPoint | null>(null);
   const liveStateShownAtRef = useRef<number | null>(null);
@@ -360,7 +360,7 @@ export function LivePlaceSheet({
     try {
       emitMapEvent('live_state_viewed', {
         ref: describeMapObject(obj),
-        // The §7 axes AS DISPLAYED — the sheet's own claim, not a re-derivation.
+        // The §7 axes AS DISPLAYED, as codes: the words follow the reader's language.
         ...(axes.activity ? { activity: axes.activity } : {}),
         ...(axes.trend ? { trend: axes.trend } : {}),
         detent: visibleDetent,
@@ -489,7 +489,7 @@ export function LivePlaceSheet({
         <Pressable
           style={StyleSheet.absoluteFill}
           onPress={() => animateTo('half')}
-          accessibilityLabel="Collapse place details"
+          accessibilityLabel={tr('map.collapsePlaceDetails')}
         />
       </Animated.View>
 
@@ -500,7 +500,7 @@ export function LivePlaceSheet({
           <View style={s.handle} />
         </View>
 
-        <Pressable style={s.closeBtn} onPress={handleClose} hitSlop={8} accessibilityLabel="Close">
+        <Pressable style={s.closeBtn} onPress={handleClose} hitSlop={8} accessibilityLabel={tr('common.close')}>
           <X size={16} color={dark.textMute} />
         </Pressable>
 
@@ -523,7 +523,7 @@ export function LivePlaceSheet({
               />
               {vm.heroIsMoment ? (
                 <View style={s.heroBadge}>
-                  <Text style={s.heroBadgeText}>RECENT MOMENT</Text>
+                  <Text style={s.heroBadgeText}>{tr('map.recentMoment')}</Text>
                 </View>
               ) : null}
             </View>
@@ -545,17 +545,17 @@ export function LivePlaceSheet({
             {vm.liveState ? (
               <View style={s.block}>
                 <View style={s.blockHead}>
-                  <SectionLabel>LIVE STATE</SectionLabel>
+                  <SectionLabel>{tr('map.liveState2')}</SectionLabel>
                   {onWhyPress ? (
                     <Pressable
                       style={s.whyBtn}
                       onPress={() => onWhyPress(object)}
                       hitSlop={6}
                       accessibilityRole="button"
-                      accessibilityLabel="Why Portava says this"
+                      accessibilityLabel={tr('map.whyPortavaSaysThis2')}
                     >
                       <HelpCircle size={12} color={dark.textMute} />
-                      <Text style={s.whyText}>Why?</Text>
+                      <Text style={s.whyText}>{tr('map.why')}</Text>
                     </Pressable>
                   ) : null}
                 </View>
@@ -578,9 +578,9 @@ export function LivePlaceSheet({
               </View>
             ) : canContribute && isSectionMissing(vm, 'live_state') ? (
               <View style={s.block}>
-                <SectionLabel>LIVE STATE</SectionLabel>
+                <SectionLabel>{tr('map.liveState2')}</SectionLabel>
                 <ContributePrompt
-                  reason={missingReason(vm, 'live_state') ?? 'No live reading here'}
+                  reason={missingReason(vm, 'live_state') ?? tr('map.noLiveReadingHere')}
                   onPress={() => onContribute?.(object)}
                 />
               </View>
@@ -589,16 +589,16 @@ export function LivePlaceSheet({
             {/* ── CROWD / TREND / VIBE ── */}
             {vm.crowd ? (
               <View style={s.block}>
-                {vm.crowd.crowdLabel ? <StatRow label="Crowd" value={vm.crowd.crowdLabel} /> : null}
-                {vm.crowd.trendLabel ? <StatRow label="Trend" value={vm.crowd.trendLabel} /> : null}
-                {vm.crowd.vibeLabel ? <StatRow label="Vibe" value={vm.crowd.vibeLabel} /> : null}
+                {vm.crowd.crowdLabel ? <StatRow label={tr('map.crowd')} value={vm.crowd.crowdLabel} /> : null}
+                {vm.crowd.trendLabel ? <StatRow label={tr('map.trend2')} value={vm.crowd.trendLabel} /> : null}
+                {vm.crowd.vibeLabel ? <StatRow label={tr('map.vibe')} value={vm.crowd.vibeLabel} /> : null}
               </View>
             ) : null}
 
             {/* ── SOCIAL ── */}
             {vm.social ? (
               <View style={s.block}>
-                <SectionLabel>SOCIAL</SectionLabel>
+                <SectionLabel>{tr('map.social')}</SectionLabel>
                 {vm.social.friendsHereLabel ? (
                   <Text style={s.line}>{vm.social.friendsHereLabel}</Text>
                 ) : null}
@@ -606,7 +606,7 @@ export function LivePlaceSheet({
                   <Text style={s.line}>{vm.social.travelersInterestedLabel}</Text>
                 ) : null}
                 {vm.social.suppressed ? (
-                  <Text style={s.privacyNote}>Presence here is shown in aggregate only.</Text>
+                  <Text style={s.privacyNote}>{tr('map.presenceHereShownAggregateOnly2')}</Text>
                 ) : null}
               </View>
             ) : null}
@@ -614,7 +614,7 @@ export function LivePlaceSheet({
             {/* ── ACCESS ── */}
             {vm.access ? (
               <View style={s.block}>
-                <SectionLabel>ACCESS</SectionLabel>
+                <SectionLabel>{tr('map.access')}</SectionLabel>
                 <View style={s.chipRow}>
                   {vm.access.queueLabel ? (
                     <View style={s.chip}>
@@ -638,7 +638,7 @@ export function LivePlaceSheet({
             {/* ── WHY SHOWN ── */}
             {vm.whyShown.length > 0 ? (
               <View style={s.block}>
-                <SectionLabel>WHY SHOWN</SectionLabel>
+                <SectionLabel>{tr('map.whyShown')}</SectionLabel>
                 {vm.whyShown.map((line) => (
                   <View key={line.code} style={s.whyLine}>
                     <View style={s.whyDot} />
@@ -651,7 +651,7 @@ export function LivePlaceSheet({
             {/* ── ACTIONS ── */}
             {visibleActions.length > 0 ? (
               <View style={s.block}>
-                <SectionLabel>ACTIONS</SectionLabel>
+                <SectionLabel>{tr('map.actions')}</SectionLabel>
                 <View style={s.actionRow}>
                   {visibleActions.map((action) => (
                     <Pressable
@@ -695,7 +695,7 @@ const s = StyleSheet.create({
   handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: dark.hairline },
   closeBtn: {
     position: 'absolute',
-    right: 12,
+    end: 12,
     top: 10,
     zIndex: 2,
     width: avatar.s30,
@@ -711,7 +711,7 @@ const s = StyleSheet.create({
   hero: { width: '100%', height: 168, backgroundColor: dark.raisedAlt },
   heroBadge: {
     position: 'absolute',
-    left: 12,
+    start: 12,
     bottom: 10,
     paddingHorizontal: 8,
     paddingVertical: 4,

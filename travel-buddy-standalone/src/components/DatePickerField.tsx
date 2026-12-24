@@ -4,7 +4,8 @@ import {
 } from 'react-native';
 import { Calendar, X } from 'lucide-react-native';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
-import { color, space, radius, type as t } from '../theme/tokens.ts';
+import { formatISODay, toISODate } from '../lib/dateTime/formatters.ts';
+import { color, space, radius, type as t } from '../theme/tokens.ts'; import { pickerLocale, tr } from '../i18n/index.ts';
 
 export interface DatePickerFieldProps {
   value: string;
@@ -14,26 +15,25 @@ export interface DatePickerFieldProps {
   disabled?: boolean;
 }
 
+/**
+ * A day has no zone, so it goes to the wheel and back as noon in UTC, and the wheel is told to go by UTC. On the
+ * phone's own clock it could change on the way: the engine counts with the zone as it is today, the wheel with what it
+ * was in that year, and midnight of a birth date can still be the day before. Without a day yet: the person's today.
+ */
 function toDate(dateStr: string): Date {
-  if (!dateStr) return new Date();
-  const d = new Date(dateStr + 'T00:00:00');
-  return isNaN(d.getTime()) ? new Date() : d;
+  const d = new Date((dateStr || toISODate(new Date())) + 'T12:00:00Z');
+  return isNaN(d.getTime()) ? toDate('') : d;
 }
 
 function fmtDate(dateStr: string): string {
-  const d = new Date(dateStr + 'T00:00:00');
-  if (isNaN(d.getTime())) return dateStr;
-  return d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+  return formatISODay(dateStr, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 function toYMD(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+  return date.toISOString().slice(0, 10);
 }
 
-export function DatePickerField({ value, onChange, placeholder = 'Select date', style, disabled }: DatePickerFieldProps) {
+export function DatePickerField({ value, onChange, placeholder = tr('ui.selectDate'), style, disabled }: DatePickerFieldProps) {
   const [showPicker, setShowPicker] = useState(false);
   const [tempDate, setTempDate] = useState<Date>(toDate(value));
 
@@ -77,7 +77,7 @@ export function DatePickerField({ value, onChange, placeholder = 'Select date', 
           </Text>
         </Pressable>
         {value ? (
-          <Pressable hitSlop={8} disabled={disabled} onPress={() => onChange('')} accessibilityLabel="Clear date">
+          <Pressable hitSlop={8} disabled={disabled} onPress={() => onChange('')} accessibilityLabel={tr('ui.clearDate')}>
             <X size={14} color={color.mute} />
           </Pressable>
         ) : null}
@@ -86,6 +86,7 @@ export function DatePickerField({ value, onChange, placeholder = 'Select date', 
       {showPicker && Platform.OS === 'android' && (
         <DateTimePicker
           value={toDate(value)}
+          timeZoneName="UTC"
           mode="date"
           display="default"
           onChange={handleAndroidChange}
@@ -98,15 +99,15 @@ export function DatePickerField({ value, onChange, placeholder = 'Select date', 
           <View style={dp.iosSheet}>
             <View style={dp.iosBar}>
               <Pressable onPress={handleIOSCancel} hitSlop={8}>
-                <Text style={dp.cancelText}>Cancel</Text>
+                <Text style={dp.cancelText}>{tr('common.cancel')}</Text>
               </Pressable>
               <Pressable onPress={handleIOSConfirm} hitSlop={8}>
-                <Text style={dp.doneText}>Done</Text>
+                <Text style={dp.doneText}>{tr('common.done')}</Text>
               </Pressable>
             </View>
             <DateTimePicker
               value={tempDate}
-              mode="date"
+              mode="date" locale={pickerLocale('date')}
               display="spinner"
               onChange={handleIOSChange}
               style={{ height: 200 }}

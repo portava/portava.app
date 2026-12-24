@@ -31,7 +31,7 @@ import { canViewTrip } from "../domain/trips/policies/tripPolicy.js"; import { r
 import { collectionPlacePreviews } from "../lib/savedPlaceLibrary.js";
 
 import { filterCurrentPostAuthors } from '../lib/postAuthorAudience.js';
-import { savedGemPreviews } from '../lib/savedGemPreviews.js'; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from '../lib/mediaPathOwnership.js';
+import { savedGemPreviews } from '../lib/savedGemPreviews.js'; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from '../lib/mediaPathOwnership.js'; import { requestLocale, tr, type ServerLocale } from '../i18n/index.js';
 
 const router = Router();
 
@@ -161,7 +161,7 @@ router.get("/users/me/collections", async (req, res) => {
   res.json({
     collections: (data ?? []).map((c: any) => ({
       id:        c.id as string,
-      name:      c.name as string,
+      name:      collectionName(requestLocale(req), c),
       coverUrl:  (c.cover_url as string | null) ?? null,
       position:  c.position as number,
       isDefault: c.is_default as boolean,
@@ -308,7 +308,7 @@ router.patch("/users/me/collections/:id", async (req, res) => {
   res.json({
     collection: {
       id:        c.id as string,
-      name:      c.name as string,
+      name:      collectionName(requestLocale(req), c),
       coverUrl:  (c.cover_url as string | null) ?? null,
       position:  c.position as number,
       isDefault: c.is_default as boolean,
@@ -377,7 +377,7 @@ router.delete("/users/me/collections/:id", async (req, res) => {
     const defaultResult = await ensureDefaultCollection(sc, user.id);
     if ("code" in defaultResult) {
       req.log.error({ code: defaultResult.code, detail: defaultResult.detail }, "default collection creation failed during collection delete");
-      sendError(res, defaultResult.code, defaultResult.detail);
+      sendError(res, defaultResult.code, DEFAULT_COLLECTION_REFUSAL[defaultResult.code]);
       return;
     }
     const defaultColId = defaultResult.id;
@@ -546,7 +546,7 @@ router.get("/users/me/collections/:id/items", async (req, res) => {
               }
               if (!canReadPost(r, user.id, member, follower)) continue;
             }
-            previewMap[`${type}:${r.id}`] = { title: r.content ?? "Post", coverUrl: null };
+            previewMap[`${type}:${r.id}`] = { title: r.content ?? tr(requestLocale(req), "untitled.post"), coverUrl: null };
           }
         } else if (type === "trip") {
           // Same defect: a trip's destination and cover for any saved id. The
@@ -567,7 +567,7 @@ router.get("/users/me/collections/:id/items", async (req, res) => {
               req.log.error({ err, type, tripId: r.id }, "collections: trip visibility could not be decided — preview withheld");
             }
             if (!allowed) continue;
-            previewMap[`${type}:${r.id}`] = { title: r.destination_city ?? "Trip", coverUrl: r.cover_url ?? null };
+            previewMap[`${type}:${r.id}`] = { title: r.destination_city ?? tr(requestLocale(req), "untitled.trip"), coverUrl: r.cover_url ?? null };
           }
         } else if (type === "event") {
           // Same defect: an event's title and cover for any saved id — invite-
@@ -591,7 +591,7 @@ router.get("/users/me/collections/:id/items", async (req, res) => {
               if (!(await canViewEvent(sc, r, user.id))) continue;
               if (!(await checkEventEligibility(sc, r, user.id)).ok) continue;
             }
-            previewMap[`${type}:${r.id}`] = { title: r.title ?? "Event", coverUrl: r.cover_url ?? null };
+            previewMap[`${type}:${r.id}`] = { title: r.title ?? tr(requestLocale(req), "untitled.event"), coverUrl: r.cover_url ?? null };
           }
         } else if (type === "memory") {
           // A SAVED ID IS NOT A READ GRANT (census-highlights-memories H189).
@@ -624,7 +624,7 @@ router.get("/users/me/collections/:id/items", async (req, res) => {
               if (!blocks.ok || blocks.blocked.has(r.owner_id)) continue;
               if (!(await canReadMemory(sc, r, user.id, "single"))) continue;
             }
-            previewMap[`${type}:${r.id}`] = { title: r.title ?? "Memory", coverUrl: null };
+            previewMap[`${type}:${r.id}`] = { title: r.title ?? tr(requestLocale(req), "untitled.memory"), coverUrl: null };
           }
         } else if (type === "hashtag") {
           const { data, error } = await sc
@@ -660,7 +660,7 @@ router.get("/users/me/collections/:id/items", async (req, res) => {
           for (const r of (data ?? []) as any[]) {
             if (!access.get(r.id as string)?.ok) continue;
             previewMap[`${type}:${r.id}`] = {
-              title: (r.caption as string | null) ?? "Highlight",
+              title: (r.caption as string | null) ?? tr(requestLocale(req), "untitled.highlight"),
               coverUrl: (r.media_url as string | null) ?? null,
             };
           }
@@ -754,7 +754,7 @@ router.post("/saves", async (req, res) => {
     const defaultResult = await ensureDefaultCollection(sc, user.id);
     if ("code" in defaultResult) {
       req.log.error({ code: defaultResult.code, detail: defaultResult.detail }, "default collection creation failed");
-      sendError(res, defaultResult.code, defaultResult.detail);
+      sendError(res, defaultResult.code, DEFAULT_COLLECTION_REFUSAL[defaultResult.code]);
       return;
     }
     colId = defaultResult.id;
@@ -991,3 +991,13 @@ router.get("/users/me/saved-hashtags", async (req, res) => {
 });
 
 export default router;
+
+/** What the person reads when their default collection could not be read or made. What the database said stands in the log. */
+const DEFAULT_COLLECTION_REFUSAL = {
+  collection_lookup_failed: "Could not open your Saved collection. Please try again.",
+  collection_create_failed: "Could not create your Saved collection.",
+} as const;
+
+/** The collection everybody has from the start is named by the server, every other one by its owner. */
+const collectionName = (locale: ServerLocale, collection: { name: string; is_default: boolean }): string =>
+  collection.is_default && collection.name === "Saved" ? tr(locale, "untitled.savedCollection") : collection.name;

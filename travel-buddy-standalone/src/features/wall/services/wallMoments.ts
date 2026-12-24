@@ -17,7 +17,7 @@
  * "nothing changed". `liveIntelligenceReadable: false` means no subject could be
  * looked at. A failed request is `unavailable`, never an empty strip.
  */
-import { liveRequest, type LiveCall } from '../../live/liveApi.ts';
+import { liveRequest, type LiveCall } from '../../live/liveApi.ts'; import { tr } from '../../../i18n/index.ts';
 
 export const WALL_MOMENTS_MAX_SUBJECTS = 20;
 
@@ -57,7 +57,7 @@ export async function fetchWallMoments(subjectIds: string[], seen: string[] = []
       || !ids.includes(m.subject.id) || typeof m.reason?.text !== 'string'
       || !Number.isFinite(Date.parse(m.occurredAt)) || !Number.isFinite(Date.parse(m.expiresAt)))
     || b.subjects.some((s: any) => !s || !ids.includes(s.subjectId) || !(s.refusal === null || typeof s.refusal === 'string'))) {
-    return { state: 'unavailable', call: { kind: 'unavailable', status: call.status, detail: 'unreadable moments response' } };
+    return { state: 'unavailable', call: { kind: 'unavailable', status: call.status, detail: tr('posts.unreadableMomentsResponse') } };
   }
   return { state: 'ok', moments: b.moments, subjects: b.subjects, liveIntelligenceReadable: b.liveIntelligenceReadable };
 }
@@ -71,9 +71,9 @@ export function shownMoments(moments: WallMomentView[], now = Date.now()): { sho
 }
 
 const TRUTH_WORDS: Record<string, string> = {
-  observed: 'observed', corroborated: 'corroborated', inferred: 'inferred', predicted: 'predicted',
-  conflicting: 'reports differ', stale: 'stale', unknown: 'unconfirmed',
+  observed: tr('posts.truthObserved'), corroborated: tr('posts.truthCorroborated'), inferred: tr('posts.truthInferred'), predicted: tr('posts.truthPredicted'),
+  conflicting: tr('posts.truthConflicting'), stale: tr('posts.truthStale'), unknown: tr('posts.truthUnconfirmed'),
 };
 export function truthWord(truthClass: string): string {
-  return TRUTH_WORDS[truthClass] ?? 'unconfirmed';
+  return TRUTH_WORDS[truthClass] ?? tr('posts.truthUnconfirmed');
 }

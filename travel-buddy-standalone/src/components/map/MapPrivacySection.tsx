@@ -4,7 +4,7 @@ import { useFocusEffect, router } from 'expo-router';
 import { SettingsSection, SettingsRow, FieldHint, ToggleRow } from '../settings/SettingsUI.tsx';
 import { useInputAccountEpoch } from '../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../../services/discoveryViewerScope.ts';
-import { readProtectedPlaces, readMapRouteConsent, removeProtectedPlace, setMapRouteConsent, type ProtectedPlace, type RouteFlowConsent, type ProtectedCategory } from '../../services/mapPrivacy.ts';
+import { readProtectedPlaces, readMapRouteConsent, removeProtectedPlace, setMapRouteConsent, type ProtectedPlace, type RouteFlowConsent, type ProtectedCategory } from '../../services/mapPrivacy.ts'; import { tr } from '../../i18n/index.ts';
 export function MapPrivacySection() { const epoch = useInputAccountEpoch(); return <Controls key={epoch} />; }
 function Controls() {
   const owner = React.useRef(currentDiscoveryScope()).current;
@@ -19,31 +19,38 @@ function Controls() {
       if (!live || !current()) return;
       if (areas.status === 'fulfilled') setPlaces(areas.value);
       if (route.status === 'fulfilled') setConsent(route.value);
-      if (areas.status === 'rejected' || route.status === 'rejected') setFailure('Some map privacy settings could not be read. Please retry.');
+      if (areas.status === 'rejected' || route.status === 'rejected') setFailure(tr('map.someMapPrivacySettingsCouldNotRead'));
     });
     return () => { live = false; alive.current = false; };
   }, [attempt, owner]);
   const change = async (work: () => Promise<void>) => {
     if (!current() || changing.current) return; changing.current = true; setBusy(true); setFailure(null);
     try { await work(); if (current()) setAttempt(value => value + 1); }
-    catch { if (current()) setFailure('This change could not be confirmed. Retry when connected. A pending route withdrawal stops new route contributions from this device.'); }
+    catch { if (current()) setFailure(tr('map.thisChangeCouldNotConfirmedRetryWhen')); }
     finally { changing.current = false; if (current()) setBusy(false); }
   };
   const words = consent?.disclosure;
   return <>
-    <SettingsSection title="Protected places" subtitle="Choose an area on the map for home, work, or school. Only a rounded center and 1.5 km protective radius are stored, visible only to you. These areas suppress your location and route contributions.">
-      {places === null ? <FieldHint>Protected places have not loaded.</FieldHint> : (['home', 'work', 'school'] as ProtectedCategory[]).map(category => {
+    <SettingsSection title={tr('map.protectedPlaces')} subtitle={tr('map.chooseAreaMapHomeWorkSchoolOnly')}>
+      {places === null ? <FieldHint>{tr('map.protectedPlacesHaveNotLoaded')}</FieldHint> : (['home', 'work', 'school'] as ProtectedCategory[]).map(category => {
         const saved = places.some(place => place.category === category);
         return <React.Fragment key={category}>
-          <SettingsRow title={`${category[0].toUpperCase()}${category.slice(1)}${saved ? ' · protected' : ''}`} subtitle={saved ? 'Choose a different area' : 'Choose an area on the map'} disabled={busy} onPress={() => router.push({ pathname: '/map', params: { protectArea: category } } as never)} />
-          {saved ? <SettingsRow title={`Remove ${category} protection`} danger disabled={busy} onPress={() => Alert.alert('Remove protection?', 'Your location and route contributions will follow your other sharing settings in this area.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Remove', style: 'destructive', onPress: () => { void change(() => removeProtectedPlace(category)); } }])} /> : null}
+          <SettingsRow title={saved ? tr('map.areaProtected', { area: AREA_TEXT[category].name }) : AREA_TEXT[category].name} subtitle={saved ? tr('map.chooseADifferentArea') : tr('map.chooseAreaMap')} disabled={busy} onPress={() => router.push({ pathname: '/map', params: { protectArea: category } } as never)} />
+          {saved ? <SettingsRow title={AREA_TEXT[category].remove} danger disabled={busy} onPress={() => Alert.alert(tr('map.removeProtection2'), tr('map.yourLocationRouteContributionsWillFollow'), [{ text: tr('common.cancel'), style: 'cancel' }, { text: tr('common.remove'), style: 'destructive', onPress: () => { void change(() => removeProtectedPlace(category)); } }])} /> : null}
         </React.Fragment>;
       })}
     </SettingsSection>
-    <SettingsSection title={words?.title ?? 'Route contributions'} subtitle={words ? [words.what, words.who, words.retention, words.off].join(' ') : 'Route contributions are unavailable until the disclosure is ready.'}>
-      {consent ? <ToggleRow title="Contribute to area route trends" value={consent.granted} disabled={busy || consent.withdrawalPending === true || (!consent.granted && (!consent.available || !words))} onValueChange={value => { if (!value) setConsent(previous => previous ? { ...previous, granted: false, current: false, withdrawalPending: true } : previous); void change(() => setMapRouteConsent(value, value ? words?.version : undefined)); }} switchTestID="map-route-flow-consent" /> : null}
-      {consent?.withdrawalPending ? <SettingsRow title="Retry route withdrawal" disabled={busy} onPress={() => { void change(() => setMapRouteConsent(false)); }} /> : null}
-      {failure ? <><FieldHint tone="error">{failure}</FieldHint><SettingsRow title="Retry loading map privacy" onPress={() => setAttempt(value => value + 1)} /></> : null}
+    <SettingsSection title={words?.title ?? tr('map.routeContributions')} subtitle={words ? [words.what, words.who, words.retention, words.off].join(' ') : tr('map.routeContributionsUnavailableUntilDisclosure')}>
+      {consent ? <ToggleRow title={tr('map.contributeAreaRouteTrends')} value={consent.granted} disabled={busy || consent.withdrawalPending === true || (!consent.granted && (!consent.available || !words))} onValueChange={value => { if (!value) setConsent(previous => previous ? { ...previous, granted: false, current: false, withdrawalPending: true } : previous); void change(() => setMapRouteConsent(value, value ? words?.version : undefined)); }} switchTestID="map-route-flow-consent" /> : null}
+      {consent?.withdrawalPending ? <SettingsRow title={tr('map.retryRouteWithdrawal')} disabled={busy} onPress={() => { void change(() => setMapRouteConsent(false)); }} /> : null}
+      {failure ? <><FieldHint tone="error">{failure}</FieldHint><SettingsRow title={tr('map.retryLoadingMapPrivacy')} onPress={() => setAttempt(value => value + 1)} /></> : null}
     </SettingsSection>
   </>;
 }
+
+/** Whole messages: beside "remove" the word takes another form in other languages. */
+const AREA_TEXT: Record<ProtectedCategory, { name: string; remove: string }> = {
+  home: { name: tr('map.areaHome'), remove: tr('map.removeHomeProtection') },
+  work: { name: tr('map.areaWork'), remove: tr('map.removeWorkProtection') },
+  school: { name: tr('map.areaSchool'), remove: tr('map.removeSchoolProtection') },
+};

@@ -85,7 +85,7 @@ export function productionPaymentDeps(sc: any): PaymentSliceDeps {
 }
 
 function send(res: Response, o: SliceOutcome): void {
-  res.status(o.httpStatus).json(o.body);
+  res.status(o.httpStatus).json(quoteForReader(requestLocale(res.req), o.body));
 }
 
 const intOrUndefined = (v: unknown): number | undefined | null => {
@@ -144,7 +144,7 @@ const BOOKING_NOT_FOUND = Object.freeze({ error: "not_found", message: "Booking 
 /** The router, over injectable dependencies (tests pass an in-memory store and the fake provider). */
 export function createRentABuddyPaymentsRouter(makeDeps: (sc: any) => PaymentSliceDeps = productionPaymentDeps, makeFinance: (sc: any) => RefundFinance = supabaseRefundFinance, makeDisputes: (sc: any) => DisputeFinance = supabaseDisputeFinance,
   makePayoutFinance: (sc: any) => PayoutFinance = supabasePayoutFinance): Router {
-  const router = Router();
+  const router = Router(); router.use("/rent-a-buddy", buddyAnswersInReadersLanguage);
 
   const userCtx = async (req: Request, res: Response): Promise<{ userId: string; deps: PaymentSliceDeps } | null> => {
     const auth = await requireUser(req, res);
@@ -439,3 +439,6 @@ export function createPaymentWebhookHandler(makeDeps: (sc: any) => PaymentSliceD
 }
 
 export const paymentWebhookHandler = createPaymentWebhookHandler();
+
+import { requestLocale } from "../i18n/index.js";
+import { buddyAnswersInReadersLanguage, quoteForReader } from "../services/rentBuddy/buddyTexts.js";

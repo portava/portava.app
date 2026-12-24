@@ -17,7 +17,7 @@
  *
  * RUNTIME EFFECT: NONE — data + pure functions.
  */
-import type { QuickSignalContext } from './contracts.ts';
+import type { QuickSignalContext } from './contracts.ts'; import { tr } from '../../i18n/index.ts';
 
 export const CONFLICT_STATES = ['none', 'minor', 'material'] as const;
 export type ConflictState = (typeof CONFLICT_STATES)[number];
@@ -45,15 +45,15 @@ export interface ConflictBlockDTO {
 }
 
 /** The label that replaces a Live label under a material conflict (spec §10). */
-export const CONFLICT_LABEL = 'Reports differ';
+export const CONFLICT_LABEL = tr('intel.reportsDiffer');
 
 /** One-line "why" for the sheet. */
 export function conflictExplanation(state: ConflictState): string | null {
   if (state === 'material') {
-    return 'Recent reports from independent travelers disagree about this right now, so we’re not showing it as Live until it settles. What you see can help.';
+    return tr('intel.recentReportsFromIndependentTravelers');
   }
   if (state === 'minor') {
-    return 'Reports vary a little here right now — close enough to show, but treat it as a range.';
+    return tr('intel.reportsVaryLittleHereRightNowClose');
   }
   return null;
 }

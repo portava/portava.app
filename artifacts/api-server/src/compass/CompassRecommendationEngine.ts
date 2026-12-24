@@ -34,7 +34,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { TRUTH_WORDS } from "../lib/compassDecision.js";
 import { isTruthClass, truthClassMayRenderAsObservation, type TruthClass } from "../lib/truthClass.js";
 import type { CompassItem, CompassProfile } from "./types.js";
-import { isCircleMember } from "./CompassMemoryService.js";
+import { isCircleMember } from "./CompassMemoryService.js"; import { whyThisForReader } from "./readerTexts.js"; import type { ServerLocale } from "../i18n/index.js";
 
 // ── Ranking factors ───────────────────────────────────────────────────────────
 
@@ -408,7 +408,7 @@ export async function loadMemoryPreferenceTags(
       .limit(100);
     for (const row of (data as any[]) ?? []) {
       const text = `${row.category ?? ""} ${row.content ?? ""}`.toLowerCase();
-      for (const word of text.split(/[^a-z]+/)) {
+      for (const word of [...text.split(/[^a-z]+/), ...preferenceWords(text)]) {
         if (word.length >= 4 && !MEMORY_STOPWORDS.has(word)) out.add(word);
       }
     }
@@ -444,7 +444,7 @@ export async function loadCircleMemoryPreferenceTags(
       .limit(100);
     for (const row of (data as any[]) ?? []) {
       const text = `${row.category ?? ""} ${row.content ?? ""}`.toLowerCase();
-      for (const word of text.split(/[^a-z]+/)) {
+      for (const word of [...text.split(/[^a-z]+/), ...preferenceWords(text)]) {
         if (word.length >= 4 && !MEMORY_STOPWORDS.has(word)) out.add(word);
       }
     }
@@ -475,11 +475,11 @@ export function presentableFactors(factors: RankingFactor[]): RankingFactor[] {
  * factors. Returns null when there are no presentable factors (caller should
  * fall back to the explanation-key template).
  */
-export function buildWhyThisText(factors: RankingFactor[]): string | null {
+export function buildWhyThisText(factors: RankingFactor[], locale: ServerLocale = "en"): string | null {
   const presentable = presentableFactors(factors)
     .sort((a, b) => b.weight - a.weight)
     .slice(0, 3);
-  if (presentable.length === 0) return null;
+  if (presentable.length === 0) return null; if (locale !== "en") return whyThisForReader(locale, presentable);
 
   const parts = presentable.map((f) =>
     f.detail ? `${f.label.toLowerCase()} (${f.detail})` : f.label.toLowerCase(),
@@ -570,3 +570,5 @@ export function whyThisRestsOnEstimate(factors: RankingFactor[]): boolean {
     .slice(0, 3)
     .some((f) => ESTIMATE_FACTOR_KEYS.has(f.key));
 }
+
+import { preferenceWords } from "./compassMemoryLanguages.js";

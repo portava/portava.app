@@ -36,7 +36,7 @@ import { postCompassAnalyticsEvent, reportCompassViewed, reportCompassPlaceSaved
 import type { CompassFeedItem } from '../../services/compass.ts';
 import { resolveCompassTitle, formatCompassSubtitle, formatCompassContext, resolveCompassCategory, resolveCompassImageUrl } from '../../utils/compassFormat.ts';
 import { getPlaceCategoryFallback } from '../../utils/placeCategoryFallback.ts';
-import { checkSaved, checkSavedPlaces, saveItem, unsaveItem } from '../../services/collections.ts';
+import { checkSaved, checkSavedPlaces, saveItem, unsaveItem } from '../../services/collections.ts'; import { tr } from '../../i18n/index.ts';
 
 // ── Where a pick opens, and what its button says ──────────────────────────────
 
@@ -61,27 +61,27 @@ function destinationOf(item: CompassFeedItem): Destination {
   if (type === 'event') {
     // Joining happens on the event, where its capacity, approval, waitlist and
     // eligibility rules are shown and applied; the pick only opens it.
-    return { path: `/event/${encodeURIComponent(item.id)}`, hint: 'Opens the event', action: 'View event' };
+    return { path: `/event/${encodeURIComponent(item.id)}`, hint: tr('compass.opensTheEvent'), action: tr('compass.viewEvent2') };
   }
   if (type === 'hidden_gem') {
-    return { path: `/gems/${encodeURIComponent(compassDestinationId(item))}`, hint: 'Opens the hidden gem', action: 'View' };
+    return { path: `/gems/${encodeURIComponent(compassDestinationId(item))}`, hint: tr('compass.opensTheHiddenGem'), action: 'View' };
   }
-  if (type === 'place') return { path: compassPlaceRoute(item), hint: 'Opens place details', action: 'View place' };
+  if (type === 'place') return { path: compassPlaceRoute(item), hint: tr('compass.opensPlaceDetails'), action: tr('compass.viewPlace2') };
   if (type === 'traveler' || type === 'user') {
     const handle = (item.data?.username as string | undefined) ?? (item.data?.handle as string | undefined);
     // No handle (a private profile not yet followed) keeps the old route: the
     // id is not turned into a handle the server chose to withhold.
     return handle
-      ? { path: `/u/${encodeURIComponent(handle)}`, hint: 'Opens their profile', action: 'View profile' }
-      : { path: '/(tabs)/discovery', hint: 'Opens Discovery', action: 'Open Discovery' };
+      ? { path: `/u/${encodeURIComponent(handle)}`, hint: tr('compass.opensTheirProfile'), action: tr('common.viewProfile') }
+      : { path: '/(tabs)/discovery', hint: tr('compass.opensDiscovery'), action: tr('compass.openDiscovery') };
   }
   if (type === 'buddy' && USER_ID.test(item.id)) {
     // A buddy is a public Rent a Buddy listing. Their profile shows it, and
     // booking stays on those screens with their own rules.
-    return { path: `/u/${encodeURIComponent(item.id)}`, hint: 'Opens their profile', action: 'View profile' };
+    return { path: `/u/${encodeURIComponent(item.id)}`, hint: tr('compass.opensTheirProfile'), action: tr('common.viewProfile') };
   }
-  if (type === 'post') return { path: `/post/${encodeURIComponent(item.id)}`, hint: 'Opens the post', action: 'View' };
-  return { path: '/(tabs)/ai', hint: 'Opens Compass', action: 'Open Compass' };
+  if (type === 'post') return { path: `/post/${encodeURIComponent(item.id)}`, hint: tr('compass.opensThePost'), action: 'View' };
+  return { path: '/(tabs)/ai', hint: tr('compass.opensCompass'), action: tr('compass.openCompass') };
 }
 
 function announce(message: string) {
@@ -169,7 +169,7 @@ function PickSaveButton({ page, placeId, title, viewer, readPlace, canAct, live,
       setSaved(confirmed);
       if (confirmed === desired) {
         setFailure(null);
-        announce(confirmed ? `Saved ${title}` : `Removed ${title} from saved`);
+        announce(confirmed ? tr('compass.saved', { title }) : tr('compass.removedFromSaved', { title }));
       }
     } catch { /* An unreadable answer cannot replace the last known state. */ }
   }, [placeId, title]);
@@ -198,10 +198,10 @@ function PickSaveButton({ page, placeId, title, viewer, readPlace, canAct, live,
     if (acknowledged) {
       setSaved(adding);
       credit?.();
-      announce(adding ? `Saved ${title}` : `Removed ${title} from saved`);
+      announce(adding ? tr('compass.saved', { title }) : tr('compass.removedFromSaved', { title }));
       return;
     }
-    const message = adding ? 'Could not save. Try again.' : 'Could not remove. Try again.';
+    const message = adding ? tr('common.couldNotSaveTryAgain') : tr('compass.couldNotRemoveTryAgain');
     setFailure(message);
     announce(`${title}: ${message}`);
     // A lost reply may still have been applied: ask again rather than guess.
@@ -215,8 +215,8 @@ function PickSaveButton({ page, placeId, title, viewer, readPlace, canAct, live,
         style={[s.actionBtn, saved && !pending ? s.actionBtnSaved : null]}
         {...pressed(() => { void press(); })}
         accessibilityRole="button"
-        accessibilityLabel={`${saved ? 'Saved' : 'Save'} ${title}`}
-        accessibilityHint={saved ? 'Removes it from your saved places' : 'Adds it to your saved places'}
+        accessibilityLabel={`${saved ? tr('compass.saved2') : tr('common.save')} ${title}`}
+        accessibilityHint={saved ? tr('compass.removesFromSavedPlaces') : tr('compass.addsSavedPlaces')}
         accessibilityState={{ selected: saved, busy: pending !== null }}
       >
         <Text style={[s.actionText, saved && !pending ? s.actionTextSaved : null]}>{words}</Text>
@@ -379,7 +379,7 @@ function CompassPickCard({ page, readPlace, item, sectionName, onWhyPress, onDis
       {/* Row 1: type chip + overflow menu */}
       <View style={s.typeRow}>
         <View style={s.typeChip}>
-          <Text style={s.typeText}>{resolveCompassCategory(item) || (item.type ?? 'pick')}</Text>
+          <Text style={s.typeText}>{resolveCompassCategory(item) || (item.type ?? tr('compass.pick'))}</Text>
         </View>
         <View style={{ flex: 1 }} />
         <CompassFeedbackMenu
@@ -435,7 +435,7 @@ function CompassPickCard({ page, readPlace, item, sectionName, onWhyPress, onDis
         {...whyPress(() => { if (canAct()) onWhyPress(reason); })}
         hitSlop={4}
         accessibilityRole="button"
-        accessibilityLabel={`Why am I seeing ${title}? ${formatCompassContext(item)}`}
+        accessibilityLabel={tr('compass.whyAmISeeing2', { title, compassContext: formatCompassContext(item) })}
       >
         <Sparkles size={9} color={color.signal} />
         <Text style={s.reasonText} numberOfLines={2}>{formatCompassContext(item)}</Text>
@@ -501,10 +501,10 @@ function SectionHeader({ city, onSwitchCity, titleRef }: SectionHeaderProps) {
   return (
     <View style={s.header}>
       <Sparkles size={12} color={color.signal} />
-      <Text ref={titleRef} style={s.sectionTitle}>Compass Picks</Text>
+      <Text ref={titleRef} style={s.sectionTitle}>{tr('compass.compassPicks')}</Text>
       {city && onSwitchCity ? (
         <Pressable style={s.cityTarget} onPress={onSwitchCity}
-          accessibilityRole="button" accessibilityLabel={`Change city, ${city}`}>
+          accessibilityRole="button" accessibilityLabel={tr('compass.changeCity', { city })}>
           <View style={s.cityPill}>
             <Navigation size={9} color={color.signal} />
             <Text style={s.cityPillText} numberOfLines={1}>{city}</Text>
@@ -515,7 +515,7 @@ function SectionHeader({ city, onSwitchCity, titleRef }: SectionHeaderProps) {
         style={s.gearBtn}
         onPress={() => router.push('/compass-preferences' as any)}
         accessibilityRole="button"
-        accessibilityLabel="Compass settings"
+        accessibilityLabel={tr('compass.compassSettings2')}
       >
         <Settings2 size={14} color={color.mute} />
       </Pressable>
@@ -634,7 +634,7 @@ export function CompassPicksSection({
               />
             </VisibleRecommendation>
           ))}
-          {displayItems.length === 0 ? <Text style={s.notice}>No more picks</Text> : null}
+          {displayItems.length === 0 ? <Text style={s.notice}>{tr('compass.noMorePicks')}</Text> : null}
           </MenuFocusScope>
         </EventMenuScrollView>
       </View>
@@ -695,12 +695,12 @@ const s = StyleSheet.create({
     minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    marginLeft: space.xs,
+    marginStart: space.xs,
   },
   row: {
     paddingHorizontal: space.lg,
     gap: space.sm,
-    paddingRight: space.xl,
+    paddingEnd: space.xl,
   },
   // Hero image — shown when the server sends an imageUrl
   heroImage: {

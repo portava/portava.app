@@ -24,7 +24,7 @@ import { isCurrentWithdrawalRetry, WITHDRAWAL_PUSH } from "./eventOfferPushAudie
 import { isFlagEnabled, readFlagState } from "./featureFlags.js";
 import {
   ALL_CLEAR_SINCE, BUDDY_ALERT_NOT_OPEN, CHECKED_IN_SINCE, EVENT_NO_LONGER_STANDS, GATE_REFUSES_NOW, HELP_REQUEST_SINCE, LEFT_CONVERSATION, MUTED_CONVERSATION,
-  WAITLIST_OFFER_BODY, RetryCheckUnreadable, alertNoLongerTrue, conversationNoLongerWantsIt, eventNoLongerStands, gateRefusesNow, currentPushAddresses, leftTheConversation, safeReturnTextNow, type RetryNotice,
+  waitlistOfferBody, RetryCheckUnreadable, alertNoLongerTrue, conversationNoLongerWantsIt, eventNoLongerStands, gateRefusesNow, currentPushAddresses, leftTheConversation, safeReturnTextNow, type RetryNotice,
 } from "./pushRetrySafety.js";
 import { noticeAudienceAllowed } from "../services/notifications/noticeAudience.js"; import { endedSessionAddressesOf } from "./pushSessionGate.js";
 import { noticeEventTime } from "./noticeEventTime.js";
@@ -1332,7 +1332,7 @@ export class PushRetryQueue {
       const doSend = _testSendPushFn ?? sendPushNotification;
       const sendPayload: Record<string, unknown> = { ...payload, ...(textNow ?? {}) };
       // Older queued offers promised another 24 hours regardless of the remaining time.
-      if (payload?.data?.type === "event_waitlist_offer") sendPayload.body = WAITLIST_OFFER_BODY;
+      if (payload?.data?.type === "event_waitlist_offer") sendPayload.body = waitlistOfferBody(sendPayload.body);
       for (const key of MARK_KEYS) delete sendPayload[key];
       // Repair 2: the provider keeps the push only for what is left of its useful time now, not for what was left at the first dispatch.
       sendPayload.ttl = pushTtlSeconds(payload, since, nowMs(), backed, noticeKind);

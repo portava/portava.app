@@ -18,20 +18,20 @@ export interface MemoryVideoSegmentsProps extends VideoSegmentScope {
 }
 
 const messages: Record<VideoSegmentFailureKind, string> = {
-  feature_disabled: 'Video segments are not available yet. You can still play the original.',
-  degraded_unavailable: 'Segments are temporarily unavailable. You can still try the original.',
-  not_found: 'This video is no longer available.',
-  unauthenticated: 'Sign in again to view this video.',
-  forbidden: 'This video is no longer available.',
-  conflict: 'The video or segment changed. Refresh before trying again.',
-  invalid_payload: 'Choose a start and end within the video, with end after start.',
-  network_unreachable: 'Could not connect. Refresh to try again.',
-  cancelled: 'Request cancelled. Refresh to try again.',
+  feature_disabled: tr('memories.videoSegmentsNotAvailableYetCanStill'),
+  degraded_unavailable: tr('memories.segmentsTemporarilyUnavailableCanStill'),
+  not_found: tr('memories.thisVideoNoLongerAvailable'),
+  unauthenticated: tr('memories.signAgainViewVideo'),
+  forbidden: tr('memories.thisVideoNoLongerAvailable'),
+  conflict: tr('memories.theVideoSegmentChangedRefreshBefore'),
+  invalid_payload: tr('memories.chooseStartEndWithinVideoEndAfter'),
+  network_unreachable: tr('memories.couldNotConnectRefreshTryAgain'),
+  cancelled: tr('memories.requestCancelledRefreshTryAgain'),
 };
 
 function milliseconds(value: string): number | null {
-  if (!/^\d+(?:\.\d{1,3})?$/.test(value.trim())) return null;
-  const amount = Math.round(Number(value.trim()) * 1000);
+  const typed = plainNumber(value); if (!/^\d+(?:\.\d{1,3})?$/.test(typed)) return null;
+  const amount = Math.round(Number(typed) * 1000);
   return Number.isSafeInteger(amount) && amount <= 2147483647 ? amount : null;
 }
 
@@ -221,7 +221,7 @@ function OwnerVideoSegments({ ownerId, memoryId, itemId, uri, style }: MemoryVid
     busyRef.current = true; setBusy(true); setMessage('');
     stop();
     try { await work(controller); } catch {
-      if (current(controller) && sequence === actionSequence.current) { stop(); setMessage('Video could not be played. Refresh to try again.'); }
+      if (current(controller) && sequence === actionSequence.current) { stop(); setMessage(tr('memories.videoCouldNotPlayedRefreshTryAgain')); }
     } finally {
       if (current(controller) && sequence === actionSequence.current) { busyRef.current = false; setBusy(false); }
     }
@@ -359,7 +359,7 @@ function OwnerVideoSegments({ ownerId, memoryId, itemId, uri, style }: MemoryVid
     }
     if (Date.now() >= lease.expiresAt) { refuse('network_unreachable'); return; }
     if (!next.isLoaded) {
-      if (next.error) { stop(); setMessage('Video could not be played. Refresh to try again.'); }
+      if (next.error) { stop(); setMessage(tr('memories.videoCouldNotPlayedRefreshTryAgain')); }
       return;
     }
     if (lastPlayback.current) {
@@ -401,7 +401,7 @@ function OwnerVideoSegments({ ownerId, memoryId, itemId, uri, style }: MemoryVid
           await Promise.race([
             (async () => { await oldPlayer.pauseAsync(); await oldPlayer.unloadAsync(); })(),
             new Promise<never>((_resolve, reject) => {
-              rejectCancelled = () => reject(new Error('Display change ended.'));
+              rejectCancelled = () => reject(new Error('Display change ended')); // i18n-ignore: caught below, which shows its own message
               controller.signal.addEventListener('abort', cancel, { once: true });
               timer = setTimeout(rejectCancelled, 5000);
             }),
@@ -418,7 +418,7 @@ function OwnerVideoSegments({ ownerId, memoryId, itemId, uri, style }: MemoryVid
         busyRef.current = false; setBusy(false);
         // A native command cannot trap the user in a fullscreen modal.
         if (!next) clear();
-        setMessage('Video could not change display. Refresh to try again.');
+        setMessage(tr('memories.videoCouldNotChangeDisplayRefreshTry'));
       }
     }
   };
@@ -464,7 +464,7 @@ function OwnerVideoSegments({ ownerId, memoryId, itemId, uri, style }: MemoryVid
       resetDraft();
       const latest = await listMemoryVideoSegments(scope, controller.signal);
       if (!current(controller)) return;
-      if (latest.ok) { adopt(latest); setMessage('Segment saved. Original video unchanged.'); } else refuse(latest.kind);
+      if (latest.ok) { adopt(latest); setMessage(tr('memories.segmentSavedOriginalVideoUnchanged')); } else refuse(latest.kind);
     });
   };
 
@@ -473,7 +473,7 @@ function OwnerVideoSegments({ ownerId, memoryId, itemId, uri, style }: MemoryVid
     if (!current(controller)) return;
     if (!removed.ok) { setMessage(messages[removed.kind]); if (isDenied(removed.kind)) refuse(removed.kind); return; }
     if (snapshotRef.current) adopt({ ...snapshotRef.current, segments: snapshotRef.current.segments.filter(segment => segment.id !== selected.id) });
-    setMessage('Segment removed. Original video unchanged.');
+    setMessage(tr('memories.segmentRemovedOriginalVideoUnchanged'));
   });
 
   const edit = (setter: (value: string) => void) => (value: string) => { operationId.current = null; setter(value); };
@@ -482,63 +482,63 @@ function OwnerVideoSegments({ ownerId, memoryId, itemId, uri, style }: MemoryVid
     <View testID="memory-video-segments" style={styles.container}>
       {available && !fullscreen && <Video key={playerEpoch} ref={player} style={[styles.video, style]} resizeMode={ResizeMode.CONTAIN}
         videoStyle={{ width: '100%', height: '100%' }}
-        useNativeControls={false} onPlaybackStatusUpdate={status} accessibilityLabel="Original Memory video" />}
+        useNativeControls={false} onPlaybackStatusUpdate={status} accessibilityLabel={tr('memories.originalMemoryVideo')} />}
       <Modal visible={fullscreen && available} animationType="fade" presentationStyle="fullScreen"
         supportedOrientations={['portrait', 'landscape']} onRequestClose={() => { void switchDisplay(false); }}>
         <SafeAreaView style={styles.fullscreen} accessibilityViewIsModal>
           <View style={styles.fullscreenBar}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close fullscreen video" style={styles.button}
-              onPress={() => { void switchDisplay(false); }}><Text style={styles.buttonText}>Close fullscreen</Text></Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('memories.closeFullscreenVideo')} style={styles.button}
+              onPress={() => { void switchDisplay(false); }}><Text style={styles.buttonText}>{tr('memories.closeFullscreen')}</Text></Pressable>
           </View>
           {available && fullscreen && <Video key={playerEpoch} ref={player} style={styles.fullscreenVideo} resizeMode={ResizeMode.CONTAIN}
             videoStyle={{ width: '100%', height: '100%' }}
-            useNativeControls={false} onPlaybackStatusUpdate={status} accessibilityLabel="Original Memory video fullscreen" />}
+            useNativeControls={false} onPlaybackStatusUpdate={status} accessibilityLabel={tr('memories.originalMemoryVideoFullscreen')} />}
           <View style={styles.fullscreenBar}>
-            <Pressable accessibilityRole="button" accessibilityLabel={playing ? 'Pause fullscreen video' : 'Play fullscreen video'}
+            <Pressable accessibilityRole="button" accessibilityLabel={playing ? tr('memories.pauseFullscreenVideo') : tr('memories.playFullscreenVideo')}
               disabled={busy} style={[styles.button, busy && styles.disabled]} onPress={playing ? stop : resumeCurrent}>
-              <Text style={styles.buttonText}>{playing ? 'Pause' : 'Play'}</Text></Pressable>
-            {busy && <ActivityIndicator accessibilityLabel="Preparing fullscreen video" color={color.paper} />}
+              <Text style={styles.buttonText}>{playing ? tr('memories.pause') : tr('memories.play')}</Text></Pressable>
+            {busy && <ActivityIndicator accessibilityLabel={tr('memories.preparingFullscreenVideo')} color={color.paper} />}
             {!!message && <Text accessibilityLiveRegion="polite" style={styles.fullscreenHint}>{message}</Text>}
           </View>
         </SafeAreaView>
       </Modal>
       <View style={styles.controls}>
         <View style={styles.row}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Play original video" disabled={busy || !available}
-            style={[styles.button, (busy || !available) && styles.disabled]} onPress={() => { void play(); }}><Text style={styles.buttonText}>Play original</Text></Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="Open video fullscreen" disabled={busy || !available}
-            style={[styles.button, (busy || !available) && styles.disabled]} onPress={() => { void switchDisplay(true); }}><Text style={styles.buttonText}>Fullscreen</Text></Pressable>
-          {playing && <Pressable accessibilityRole="button" accessibilityLabel="Pause video" disabled={busy} style={styles.button} onPress={stop}><Text style={styles.buttonText}>Pause</Text></Pressable>}
-          <Pressable accessibilityRole="button" accessibilityLabel="Refresh video segments" style={styles.button} onPress={refresh}><Text style={styles.buttonText}>Refresh</Text></Pressable>
-          {busy && <ActivityIndicator accessibilityLabel="Loading video segments" color={color.deep} />}
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('memories.playOriginalVideo')} disabled={busy || !available}
+            style={[styles.button, (busy || !available) && styles.disabled]} onPress={() => { void play(); }}><Text style={styles.buttonText}>{tr('memories.playOriginal')}</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('memories.openVideoFullscreen')} disabled={busy || !available}
+            style={[styles.button, (busy || !available) && styles.disabled]} onPress={() => { void switchDisplay(true); }}><Text style={styles.buttonText}>{tr('memories.fullscreen')}</Text></Pressable>
+          {playing && <Pressable accessibilityRole="button" accessibilityLabel={tr('memories.pauseVideo')} disabled={busy} style={styles.button} onPress={stop}><Text style={styles.buttonText}>{tr('memories.pause')}</Text></Pressable>}
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('memories.refreshVideoSegments')} style={styles.button} onPress={refresh}><Text style={styles.buttonText}>{tr('common.refresh')}</Text></Pressable>
+          {busy && <ActivityIndicator accessibilityLabel={tr('memories.loadingVideoSegments')} color={color.deep} />}
         </View>
         {!!message && <Text accessibilityLiveRegion="polite" style={styles.hint}>{message}</Text>}
         {snapshot && <>
-          <Text style={styles.heading}>Video segments</Text>
-          <Text style={styles.hint}>You choose the timestamps. Segments reference this original video; they do not copy or recognize scenes.</Text>
-          <Text style={styles.hint}>Original duration: {seconds(snapshot.source.durationMs)} seconds</Text>
-          {snapshot.segments.length === 0 && <Text style={styles.hint}>No segments yet.</Text>}
+          <Text style={styles.heading}>{tr('memories.videoSegments')}</Text>
+          <Text style={styles.hint}>{tr('memories.youChooseTimestampsSegmentsReference')}</Text>
+          <Text style={styles.hint}>{tr('memories.originalDuration', { span: formatSpan(seconds(snapshot.source.durationMs), 'second', 'long') })}</Text>
+          {snapshot.segments.length === 0 && <Text style={styles.hint}>{tr('memories.noSegmentsYet')}</Text>}
           {snapshot.segments.map(segment => <View key={segment.id} style={styles.segment}>
-            <Text style={styles.label}>{segment.label ?? 'Untitled segment'}</Text>
-            <Text style={styles.hint}>{seconds(segment.startMs)}–{seconds(segment.endMs)} seconds · Chosen by you</Text>
+            <Text style={styles.label}>{segment.label ?? tr('memories.untitledSegment')}</Text>
+            <Text style={styles.hint}>{tr('memories.chosenByYou', { spanRange: formatSpanRange(segment.startMs / 1000, segment.endMs / 1000, 'second', 'long') })}</Text>
             <View style={styles.row}>
-              <Pressable accessibilityRole="button" accessibilityLabel={`Play segment ${segment.label ?? 'Untitled'} ${seconds(segment.startMs)}–${seconds(segment.endMs)}`}
-                disabled={busy} style={[styles.button, busy && styles.disabled]} onPress={() => { void play(segment); }}><Text style={styles.buttonText}>Play segment</Text></Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel={`Remove segment ${segment.label ?? 'Untitled'} ${seconds(segment.startMs)}–${seconds(segment.endMs)}`}
-                disabled={busy} style={[styles.button, busy && styles.disabled]} onPress={() => { void remove(segment); }}><Text style={styles.buttonText}>Remove</Text></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={tr('memories.playSegment', { label: segment.label ?? tr('memories.untitled'), decimal: formatDecimal(seconds(segment.startMs)), decimal2: formatDecimal(seconds(segment.endMs)) })}
+                disabled={busy} style={[styles.button, busy && styles.disabled]} onPress={() => { void play(segment); }}><Text style={styles.buttonText}>{tr('memories.playSegment2')}</Text></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={tr('memories.removeSegment', { label: segment.label ?? tr('memories.untitled'), decimal: formatDecimal(seconds(segment.startMs)), decimal2: formatDecimal(seconds(segment.endMs)) })}
+                disabled={busy} style={[styles.button, busy && styles.disabled]} onPress={() => { void remove(segment); }}><Text style={styles.buttonText}>{tr('common.remove')}</Text></Pressable>
             </View>
           </View>)}
           {snapshot.segments.length < 100 ? <View style={styles.form}>
-            <Text style={styles.label}>Add a segment</Text>
-            <Text style={styles.hint}>Enter seconds, optionally with up to three decimal places.</Text>
-            <TextInput accessibilityLabel="Segment start in seconds" placeholder="Start (seconds)" placeholderTextColor={color.mute}
+            <Text style={styles.label}>{tr('memories.addASegment')}</Text>
+            <Text style={styles.hint}>{tr('memories.enterSecondsOptionallyUpThreeDecimal')}</Text>
+            <TextInput accessibilityLabel={tr('memories.segmentStartInSeconds')} placeholder={tr('memories.startSeconds')} placeholderTextColor={color.mute}
               value={start} onChangeText={edit(setStart)} keyboardType="decimal-pad" maxLength={14} editable={!busy} style={styles.input} />
-            <TextInput accessibilityLabel="Segment end in seconds" placeholder="End (seconds)" placeholderTextColor={color.mute}
+            <TextInput accessibilityLabel={tr('memories.segmentEndInSeconds')} placeholder={tr('memories.endSeconds')} placeholderTextColor={color.mute}
               value={end} onChangeText={edit(setEnd)} keyboardType="decimal-pad" maxLength={14} editable={!busy} style={styles.input} />
-            <TextInput accessibilityLabel="Segment label" placeholder="Label (optional)" placeholderTextColor={color.mute}
+            <TextInput accessibilityLabel={tr('memories.segmentLabel')} placeholder={tr('memories.labelOptional')} placeholderTextColor={color.mute}
               value={label} onChangeText={edit(setLabel)} maxLength={160} editable={!busy} style={styles.input} />
-            <Pressable accessibilityRole="button" accessibilityLabel="Save video segment" disabled={busy} style={[styles.button, busy && styles.disabled]} onPress={save}><Text style={styles.buttonText}>Save segment</Text></Pressable>
-          </View> : <Text style={styles.hint}>100 segments saved. Remove one to add another.</Text>}
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('memories.saveVideoSegment')} disabled={busy} style={[styles.button, busy && styles.disabled]} onPress={save}><Text style={styles.buttonText}>{tr('memories.saveSegment')}</Text></Pressable>
+          </View> : <Text style={styles.hint}>{tr('memories.n100SegmentsSavedRemoveOneAddAnother')}</Text>}
         </>}
       </View>
     </View>
@@ -564,4 +564,4 @@ const styles = StyleSheet.create({
   form: { gap: space.sm, marginTop: space.sm },
   input: { minHeight: 44, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, padding: space.md, color: color.ink, ...typography.body },
 });
-import { isLoadablePlaybackUri } from '../../services/playbackUri.ts'; // 2026-10-24 video playback: the one playback rule
+import { isLoadablePlaybackUri } from '../../services/playbackUri.ts'; import { formatDecimal, formatSpan, formatSpanRange, plainNumber, tr } from '../../i18n/index.ts'; // 2026-10-24 video playback: the one playback rule

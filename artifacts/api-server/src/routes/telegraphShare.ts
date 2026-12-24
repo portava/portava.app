@@ -270,7 +270,7 @@ router.post(
       });
     }
 
-    const resolved = await resolveShareProjections(client, user.id, threadId, refs, req.log);
+    const resolved = await resolveShareProjections(client, user.id, threadId, refs, req.log, requestLocale(req));
 
     // §30A.16 (T431): an action this client has not declared it can perform, at
     // the version the server requires, is not offered. A client that declares
@@ -316,3 +316,5 @@ router.post(
 );
 
 export default router;
+
+import { requestLocale } from "../i18n/index.js";

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { fetchInteractionContext, type InteractionContext } from '../services/interactionContext.ts';
+import { fetchInteractionContext, type InteractionContext } from '../services/interactionContext.ts'; import { tr } from '../i18n/index.ts';
 
 interface UseUserInteractionContextResult {
   context: InteractionContext | null;
@@ -19,7 +19,7 @@ export function useUserInteractionContext(userId: string | null): UseUserInterac
     const res = await fetchInteractionContext(userId);
     setLoading(false);
     if (res.ok && res.data) { setContext(res.data); }
-    else { setError(res.error ?? 'Unknown error'); }
+    else { setError(res.error ?? tr('ui.unknownError')); }
   }, [userId]);
 
   useEffect(() => { load(); }, [load]);

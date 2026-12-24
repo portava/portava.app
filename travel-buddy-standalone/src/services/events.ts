@@ -5,7 +5,7 @@ import { withServiceRequest } from './serviceRequest.ts';
 import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
 import { postAttributedEvent } from './eventMenuEvidence.ts';
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts'; import { networkText } from '../lib/tripEventWords.ts';
 
 const BASE = (() => {
   const domain = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -143,7 +143,7 @@ export interface JoinRequest {
 export interface ApiResult<T> {
   ok: boolean;
   data?: T;
-  message?: string;
+  message?: string; /** The server's error code and HTTP status. Decide by these: `message` is written for the reader, in the reader's language. */ code?: string; status?: number;
 }
 
 async function freshToken(): Promise<string | null> {
@@ -164,7 +164,7 @@ async function apiCall<T>(
   // read (including nearby continuations) or a single bodyless action.
   // fetchOwnedApi bounds token, headers and body under one deadline.
   if (context) {
-    if (options.body != null) throw new Error('Unexpected body on event list request');
+    if (options.body != null) throw new Error('Unexpected body on event list request'); // i18n-ignore: a mistake in the code, not something a person did
     try {
       const response = await fetchOwnedApi(path, {
         ...context, signal: options.signal ?? context.signal,
@@ -172,20 +172,20 @@ async function apiCall<T>(
       });
       const json = await response.json();
       if (!response.ok || (options.method && options.method !== 'GET' && json?.ok !== true)) {
-        const message = !options.method && typeof json?.message === 'string' ? json.message : 'Could not confirm the event update.';
-        return { ok: false, message };
+        const message = !options.method && typeof json?.message === 'string' ? json.message : tr('events.couldNotConfirmEventUpdate');
+        return { ok: false, message, ...refusalOf(response.status, json) };
       }
       if (!json || typeof json !== 'object' || Array.isArray(json)) {
-        return { ok: false, message: 'The event response could not be read. Refresh to check its status.' };
+        return { ok: false, message: tr('events.theEventResponseCouldNotReadRefresh') };
       }
       return { ok: true, data: json as T };
     } catch {
-      return { ok: false, message: 'Could not confirm this event request. Please try again.' };
+      return { ok: false, message: tr('events.couldNotConfirmEventRequestPleaseTry') };
     }
   }
   return withServiceRequest<ApiResult<T>>(async (request) => {
     const token = await request.token(freshToken);
-    if (!token) return { ok: false, message: 'Not authenticated' };
+    if (!token) return { ok: false, message: tr('events.notAuthenticated') };
 
     try {
       const r = await request.fetch(`${BASE}${path}`, {
@@ -197,16 +197,16 @@ async function apiCall<T>(
         },
       });
       const json = r.status === 204 ? {} : await r.json().catch(() => null);
-      if (!r.ok) return { ok: false, message: json?.message ?? json?.error ?? `HTTP ${r.status}` };
+      if (!r.ok) return { ok: false, message: json?.message ?? json?.error ?? `HTTP ${r.status}`, ...refusalOf(r.status, json) };
       if (!json || typeof json !== 'object' || Array.isArray(json)) {
-        return { ok: false, message: 'The event response could not be read. Refresh to check its status.' };
+        return { ok: false, message: tr('events.theEventResponseCouldNotReadRefresh') };
       }
       return { ok: true, data: json as T };
     } catch (err: any) {
-      return { ok: false, message: err?.message ?? 'Network error' };
+      return { ok: false, message: networkText(err) };
     }
 
-  }, { signal: options.signal ?? undefined }).catch((e: unknown): ApiResult<T> => { return { ok: false, message: e instanceof Error ? e.message : 'Network error' }; });
+  }, { signal: options.signal ?? undefined }).catch((e: unknown): ApiResult<T> => { return { ok: false, message: networkText(e) }; });
 }
 
 // ── Create event ──────────────────────────────────────────────────────────────
@@ -246,7 +246,7 @@ export interface CreateEventInput {
 
 export async function createEvent(input: CreateEventInput): Promise<ApiResult<EventSummary>> {
   const r = await apiCall<EventSummary>('/api/events', { method: 'POST', body: JSON.stringify(input) });
-  if (r.ok && (typeof r.data?.id !== 'string' || !r.data.id)) return { ok: false, message: 'Event could not be confirmed. Refresh to check its status.' };
+  if (r.ok && (typeof r.data?.id !== 'string' || !r.data.id)) return { ok: false, message: tr('events.eventCouldNotConfirmedRefreshCheckStatus') };
   return r.ok ? { ok: true, data: normalizeEventSummary(r.data!) } : r;
 }
 
@@ -291,7 +291,7 @@ export async function listEvents(
   if (params.limit)           qs.set('limit', String(params.limit));
   const q = qs.toString();
   const result = await apiCall<{ events: EventListItem[]; page: number; limit: number }>(`/api/events${q ? `?${q}` : ''}`, {}, context);
-  if (result.ok && !Array.isArray(result.data?.events)) return { ok: false, message: 'Unreadable events response' };
+  if (result.ok && !Array.isArray(result.data?.events)) return { ok: false, message: tr('events.unreadableEventsResponse') };
   return result;
 }
 
@@ -304,7 +304,7 @@ export async function listMyEvents(
   past = false,
 ): Promise<ApiResult<{ events: EventListItem[] }>> {
   const result = await apiCall<{ events: EventListItem[] }>(`/api/events/me?limit=${limit}${past ? '&past=true' : ''}`, {}, context);
-  if (result.ok && !Array.isArray(result.data?.events)) return { ok: false, message: 'Unreadable events response' };
+  if (result.ok && !Array.isArray(result.data?.events)) return { ok: false, message: tr('events.unreadableEventsResponse') };
   return result;
 }
 
@@ -319,7 +319,7 @@ export async function listAllJoinedEvents(): Promise<ApiResult<{ events: JoinedE
   for (let page = 1; ; page++) {
     const result = await apiCall<{ events: JoinedEvent[] }>(`/api/events/joined?page=${page}&limit=50`);
     if (!result.ok) return result;
-    if (!Array.isArray(result.data?.events)) return { ok: false, message: 'Unreadable events response' };
+    if (!Array.isArray(result.data?.events)) return { ok: false, message: tr('events.unreadableEventsResponse') };
     events.push(...result.data.events);
     if (result.data.events.length < 50) return { ok: true, data: { events } };
   }
@@ -346,10 +346,10 @@ export async function getEvent(eventId: string, menuResponse?: string, context?:
   // must name the event it describes.
   const restricted = detail?.locked === true || detail?.isPrivate === true;
   if (!detail || (!restricted && (typeof detail.id !== 'string' || !detail.id))) {
-    return { ok: false, message: 'Unreadable event response' };
+    return { ok: false, message: tr('events.unreadableEventResponse') };
   }
   if (context && !restricted && !validAdmissionRead(detail)) {
-    return { ok: false, message: 'Could not verify your attendance. Check the event again.' };
+    return { ok: false, message: tr('events.couldNotVerifyAttendanceCheckEventAgain') };
   }
   return { ok: true, data: normalizeEventDetail(detail) };
 }
@@ -391,7 +391,7 @@ export interface UpdateEventInput {
 
 export async function updateEvent(eventId: string, input: UpdateEventInput): Promise<ApiResult<EventSummary>> {
   const r = await apiCall<EventSummary>(`/api/events/${eventId}`, { method: 'PATCH', body: JSON.stringify(input) });
-  if (r.ok && (typeof r.data?.id !== 'string' || !r.data.id)) return { ok: false, message: 'Event could not be confirmed. Refresh to check its status.' };
+  if (r.ok && (typeof r.data?.id !== 'string' || !r.data.id)) return { ok: false, message: tr('events.eventCouldNotConfirmedRefreshCheckStatus') };
   return r.ok ? { ok: true, data: normalizeEventSummary(r.data!) } : r;
 }
 
@@ -420,7 +420,7 @@ export interface AdmissionResult<T> extends ApiResult<T> { uncertain?: true }
 async function submitAdmission(
   eventId: string, requested: EventRsvpStatus, offer: boolean,
 ): Promise<AdmissionResult<EventSeat | QueueReceipt>> {
-  const uncertain = { ok: false, uncertain: true, message: 'Could not confirm your RSVP. Refresh the event before trying again.' } as const;
+  const uncertain = { ok: false, uncertain: true, message: tr('events.couldNotConfirmRsvpRefreshEventBefore') } as const;
   if (!/^[a-zA-Z0-9_-]+$/.test(eventId)) return { ok: false, message: uncertain.message }; // nothing was sent
   try {
     const path = offer ? 'waitlist/accept' : 'rsvp';
@@ -437,7 +437,7 @@ async function submitAdmission(
     }
     if (!offer && requested === 'going' && reply.status === 202 && data?.status === 'waitlisted'
       && (data.eventId === undefined || data.eventId === eventId)) {
-      return { ok: true, data: { status: 'waitlisted', message: typeof data.message === 'string' ? data.message : 'You are on the waitlist.' } };
+      return { ok: true, data: { status: 'waitlisted', message: typeof data.message === 'string' ? data.message : tr('events.youWaitlist') } };
     }
   } catch { /* Lost response, expired deadline or changed session. */ }
   return uncertain;
@@ -459,7 +459,7 @@ export async function leaveEvent(eventId: string, context?: OwnedApiContext): Pr
 // ── Waitlist ──────────────────────────────────────────────────────────────────
 
 export async function joinWaitlist(eventId: string): Promise<AdmissionResult<{ position: number }>> {
-  if (!/^[a-zA-Z0-9_-]+$/.test(eventId)) return { ok: false, message: 'Invalid event' };
+  if (!/^[a-zA-Z0-9_-]+$/.test(eventId)) return { ok: false, message: tr('events.invalidEvent') };
   try {
     const reply = await fetchOwnedApi(`/api/events/${eventId}/waitlist`, { method: 'POST' });
     const data = await reply.json();
@@ -471,7 +471,7 @@ export async function joinWaitlist(eventId: string): Promise<AdmissionResult<{ p
       return { ok: false, message: data.message };
     }
   } catch { /* The queue entry may already exist. Reconcile by reading it. */ }
-  return { ok: false, uncertain: true, message: 'Could not confirm your place on the waitlist.' };
+  return { ok: false, uncertain: true, message: tr('events.couldNotConfirmPlaceWaitlist') };
 }
 
 export async function leaveWaitlist(eventId: string, context?: OwnedApiContext): Promise<ApiResult<{ ok: boolean }>> {
@@ -546,7 +546,7 @@ export async function selfCheckIn(
   eventId: string, context: OwnedApiContext,
 ): Promise<ApiResult<{ ok: boolean; checkedInAt: string }>> {
   const owner = context.owner;
-  if (!owner?.isCurrent()) return { ok: false, message: 'Reopen this event to check in.' };
+  if (!owner?.isCurrent()) return { ok: false, message: tr('events.reopenEventCheck') };
   const path = `/api/events/${eventId}`;
   const valid = (value: unknown): value is string =>
     typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(value) && Number.isFinite(Date.parse(value));
@@ -556,7 +556,7 @@ export async function selfCheckIn(
     if (res.ok && reply?.ok === true && valid(reply.checkedInAt))
       return { ok: true, data: { ok: true, checkedInAt: reply.checkedInAt } };
     if (!res.ok && [400, 401, 403, 404, 409].includes(res.status))
-      return { ok: false, message: typeof reply?.message === 'string' ? reply.message : 'Check-in is unavailable.' };
+      return { ok: false, message: typeof reply?.message === 'string' ? reply.message : tr('events.checkInIsUnavailable') };
   } catch {
     // The write may have succeeded. Reconcile once under the original owner.
   }
@@ -567,7 +567,7 @@ export async function selfCheckIn(
   if (detail.ok && detail.data?.id === eventId && !detail.data.isPrivate && !detail.data.locked &&
       state?.event_id === eventId && state.user_id === owner.ownerId && valid(state.checked_in_at))
     return { ok: true, data: { ok: true, checkedInAt: state.checked_in_at } };
-  return { ok: false, message: 'Could not confirm your check-in. Please try again.' };
+  return { ok: false, message: tr('events.couldNotConfirmCheckPleaseTryAgain') };
 }
 
 export async function confirmAttendance(
@@ -728,7 +728,7 @@ export async function updateDraft(
 }
 
 export async function deleteDraft(draftId: string, updatedAt: string, context: OwnedApiContext): Promise<ApiResult<{ ok: boolean }>> {
-  if (!updatedAt) return { ok: false, message: 'Refresh the draft before discarding.' };
+  if (!updatedAt) return { ok: false, message: tr('events.refreshDraftBeforeDiscarding') };
   return apiCall(`/api/events/drafts/${encodeURIComponent(draftId)}`, {
     method: 'DELETE', headers: { 'x-event-draft-revision': updatedAt },
   }, context);
@@ -750,8 +750,8 @@ async function attributedAction<T>(id:string,response:string,path:string,body:ob
   try {
     const reply=await postAttributedEvent(id,response,path,body);
     const json=await reply.json();
-    return reply.ok?{ok:true,data:json as T}:{ok:false,message:json.message??'Could not update event'};
-  } catch {return {ok:false,message:'Could not confirm the event update'};}
+    return reply.ok?{ok:true,data:json as T}:{ok:false,message:json.message??tr('events.couldNotUpdateEvent')};
+  } catch {return {ok:false,message:tr('events.couldNotConfirmEventUpdate2')};}
 }
 
 export async function saveEvent(eventId: string, response?:string, context?: OwnedApiContext): Promise<ApiResult<{ ok: boolean }>> {
@@ -1216,7 +1216,7 @@ async function listEventsNear(
       if (params.nearRadiusKm) qs.set('radiusKm', String(params.nearRadiusKm));
       const r = await request.wait(() => apiCall<{ events?: EventListItem[] }>(`/api/events/nearby?${qs.toString()}`, { signal: request.signal }, context));
       if (!r.ok) return { ok: false, message: r.message };
-      if (!Array.isArray(r.data?.events)) return { ok: false, message: 'Unreadable nearby events response' };
+      if (!Array.isArray(r.data?.events)) return { ok: false, message: tr('events.unreadableNearbyEventsResponse') };
       const rows = r.data.events;
       let pastWindow = false;
       for (const ev of rows) {
@@ -1232,7 +1232,7 @@ async function listEventsNear(
     }
     return { ok: true, data: { events: kept, page: 1, limit: want } };
 
-  }, { signal: context?.signal }).catch((e: unknown): ApiResult<{ events: EventListItem[]; page: number; limit: number }> => ({ ok: false, message: e instanceof Error ? e.message : 'Network error' }));
+  }, { signal: context?.signal }).catch((e: unknown): ApiResult<{ events: EventListItem[]; page: number; limit: number }> => ({ ok: false, message: networkText(e) }));
 }
 
 // ── Reminder rows → EventReminder ────────────────────────────────────────────
@@ -1253,4 +1253,8 @@ function normalizeEventReminder(row: Record<string, unknown>): EventReminder {
     sent: row.sent === true,
     createdAt: String(pick('createdAt', 'created_at') ?? ''),
   };
+}
+
+function refusalOf(status: number, body: { error?: unknown } | null): Pick<ApiResult<never>, 'code' | 'status'> {
+  return { status, ...(typeof body?.error === 'string' ? { code: body.error } : {}) };
 }

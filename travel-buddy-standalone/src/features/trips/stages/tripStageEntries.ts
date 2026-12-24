@@ -17,7 +17,7 @@
  */
 import { intentKey } from '../shared/tripApi.ts';
 import type { TripCommandRequest, TripCommandResult } from '../../../services/tripCommands.ts';
-import { stageBoundsCommand, stageTransitionCommand, type Bounds, type StageArrow, type StageCommand } from './tripStagePayloads.ts';
+import { stageBoundsCommand, stageTransitionCommand, type Bounds, type StageArrow, type StageCommand } from './tripStagePayloads.ts'; import { tr } from '../../../i18n/index.ts';
 
 type Issuer = (tripId: string, cmd: TripCommandRequest) => Promise<TripCommandResult>;
 let _testIssuer: Issuer | null = null;
@@ -37,16 +37,16 @@ export type StageChangeResult =
   | { state: 'unavailable'; detail: string };
 
 const REFUSAL_TEXT: Record<string, string> = {
-  TRIP_AUTH_NOT_CREW: 'only the trip crew can change a stage',
-  TRIP_STAGE_NOT_FOUND: 'that stage is no longer on this trip',
-  TRIP_STAGE_INVALID_TRANSITION: 'the stage has moved on since this screen read it',
-  TRIP_COMMAND_MALFORMED: "the trip didn't accept that change",
-  LOCAL_INVALID: 'that stage could not be identified',
-  LOCAL_NO_CHANGE: 'nothing was changed',
-  LOCAL_NOT_PLANNED: 'only a planned stage can be started',
-  LOCAL_NOT_ACTIVE: 'only a stage in progress can be completed',
-  LOCAL_BAD_TIME: 'a time could not be read',
-  LOCAL_ENDS_BEFORE_START: 'the stage would end before it starts',
+  TRIP_AUTH_NOT_CREW: tr('tripLive.onlyCrewCanChangeStage'),
+  TRIP_STAGE_NOT_FOUND: tr('tripPayments.stageNoLongerOnTrip'),
+  TRIP_STAGE_INVALID_TRANSITION: tr('tripLive.stageMovedOn'),
+  TRIP_COMMAND_MALFORMED: tr('tripLive.changeNotAccepted'),
+  LOCAL_INVALID: tr('tripLive.stageNotIdentified'),
+  LOCAL_NO_CHANGE: tr('tripLive.nothingWasChanged'),
+  LOCAL_NOT_PLANNED: tr('tripLive.onlyPlannedCanStart'),
+  LOCAL_NOT_ACTIVE: tr('tripLive.onlyActiveCanComplete'),
+  LOCAL_BAD_TIME: tr('tripPayments.timeCouldNotBeRead'),
+  LOCAL_ENDS_BEFORE_START: tr('tripPayments.stageEndsBeforeStart'),
 };
 
 function toResult(r: TripCommandResult): StageChangeResult {

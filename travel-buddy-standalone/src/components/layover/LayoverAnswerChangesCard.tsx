@@ -34,46 +34,46 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { History } from 'lucide-react-native';
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
 import { fmtClock, fmtDur } from './layoverFormat.ts';
-import { describeVerdict } from './layoverVerdictFacts.ts';
+import { describeVerdict } from './layoverVerdictFacts.ts'; import { levelWord, returnStateWord } from './layoverWords.ts';
 import { describeReasonCode } from '../../lib/layoverReasonCodes.ts';
 import { readAnswerSeen, rememberAnswerSeen } from '../../lib/layoverAnswerMemory.ts';
-import { getLayoverAnswerChanges, type LayoverAnswerChange, type LayoverAnswerChangesRead } from '../../services/layover.ts';
+import { getLayoverAnswerChanges, type LayoverAnswerChange, type LayoverAnswerChangesRead } from '../../services/layover.ts'; import { formatSpan, tr } from '../../i18n/index.ts';
 
 const SNAPSHOT_ID = /^snap:[0-9a-f]{32}$/;
 const STORED_STATES = new Set(['recorded', 'already_recorded']);
 
-const RETURN_STATE_WORDS: Record<string, string> = {
-  NORMAL: 'on track',
-  RETURN_SOON: 'head back soon',
-  RETURN_NOW: 'head back now',
-  CONNECTION_AT_RISK: 'connection at risk',
-};
-
-function own<T>(table: Record<string, T>, key: unknown): T | undefined {
-  return typeof key === 'string' && Object.prototype.hasOwnProperty.call(table, key) ? table[key] : undefined;
+/** A return time that moved, and by how much. The minutes are the server's. */
+function returnTimeSentence(c: LayoverAnswerChange, timezone: string | null): string {
+  const times = { clock: fmtClock(String(c.next), timezone), clock2: fmtClock(String(c.previous), timezone) };
+  const moved = typeof c.minutesMoved === 'number' ? c.minutesMoved : 0;
+  if (moved === 0) return tr('layover.beBackAirport2', times);
+  const span = formatSpan(Math.abs(moved), 'minute', 'short');
+  return moved < 0
+    ? tr('layover.beBackAirportEarlier', { ...times, span })
+    : tr('layover.beBackAirportLater', { ...times, span });
 }
 
 /** One change, in a traveller's words. Every value printed is the server's. */
 export function changeSentence(c: LayoverAnswerChange, timezone: string | null): string {
   switch (c.field) {
     case 'verdict':
-      return `Portava's answer changed: ${describeVerdict(c.next).label} (was ${describeVerdict(c.previous).label}).`;
+      return tr('layover.portavasAnswerChangedWas', { label: describeVerdict(c.next).label, label2: describeVerdict(c.previous).label });
     case 'returnState':
-      return `Return status: ${own(RETURN_STATE_WORDS, c.next) ?? String(c.next)} (was ${own(RETURN_STATE_WORDS, c.previous) ?? String(c.previous)}).`;
-    case 'hardReturnTime': {
-      const moved = typeof c.minutesMoved === 'number' && c.minutesMoved !== 0
-        ? ` — ${Math.abs(c.minutesMoved)} min ${c.minutesMoved < 0 ? 'earlier' : 'later'}`
-        : '';
-      return `Be back at the airport by ${fmtClock(String(c.next), timezone)} (was ${fmtClock(String(c.previous), timezone)})${moved}.`;
-    }
+      // In English too it is a word here ("on track"), not the code that the other cards show.
+      return tr('layover.returnStatusWas', {
+        own: returnStateWord(String(c.next)),
+        own2: returnStateWord(String(c.previous)),
+      });
+    case 'hardReturnTime':
+      return returnTimeSentence(c, timezone);
     case 'usableMinutes':
       return typeof c.next === 'number' && typeof c.previous === 'number'
-        ? `Usable time: ${fmtDur(c.next)} (was ${fmtDur(c.previous)}), more than the time that has passed explains.`
-        : `Usable time changed (${String(c.previous)} → ${String(c.next)}).`;
+        ? tr('layover.usableTimeMoreThanTimeHasPassed', { dur: fmtDur(c.next), dur2: fmtDur(c.previous) })
+        : tr('layover.usableTimeChanged', { previous: String(c.previous), next: String(c.next) });
     case 'confidence':
-      return `How sure Portava is: ${String(c.next).toLowerCase()} (was ${String(c.previous).toLowerCase()}).`;
+      return tr('layover.howSurePortava', { next: levelWord(String(c.next), String(c.next).toLowerCase()), previous: levelWord(String(c.previous), String(c.previous).toLowerCase()) });
     default:
-      return `${c.field}: ${String(c.next)} (was ${String(c.previous)}).`;
+      return tr('layover.was', { field: c.field, next: String(c.next), previous: String(c.previous) });
   }
 }
 
@@ -81,8 +81,8 @@ export function changeSentence(c: LayoverAnswerChange, timezone: string | null):
 export function changeLines(read: Extract<LayoverAnswerChangesRead, { ok: true }>, timezone: string | null): string[] {
   return [
     ...read.changes.map((c) => changeSentence(c, timezone)),
-    ...read.reasonCodesAdded.map((code) => `New: ${describeReasonCode(code).title}`),
-    ...read.reasonCodesRemoved.map((code) => `No longer: ${describeReasonCode(code).title}`),
+    ...read.reasonCodesAdded.map((code) => tr('layover.new', { title: describeReasonCode(code).title })),
+    ...read.reasonCodesRemoved.map((code) => tr('layover.noLonger', { title: describeReasonCode(code).title })),
   ];
 }
 
@@ -156,23 +156,23 @@ export function LayoverAnswerChangesCard({ sessionId, snapshotId, persisted, tim
       <View style={styles.card} testID="layover-answer-changes-card">
         <View style={styles.head}>
           <History size={16} color={color.ink} />
-          <Text style={styles.title}>What changed since your last answer</Text>
+          <Text style={styles.title}>{tr('layover.whatChangedSinceLastAnswer')}</Text>
         </View>
         {shown.kind === 'changes'
           ? shown.lines.map((line, i) => <Text key={i} style={styles.line} testID={`layover-answer-change-${i}`}>• {line}</Text>)
           : (
             <Text style={styles.mute} testID="layover-answer-changes-earlier-gone">
-              Portava no longer keeps the earlier answer, so it cannot say what changed. The answer above is the current one.
+              {tr('layover.portavaNoLongerKeepsEarlierAnswerSo')}
             </Text>
           )}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Got it"
+          accessibilityLabel={tr('common.gotIt')}
           testID="layover-answer-changes-ack"
           style={styles.btn}
           onPress={() => void acknowledge(to)}
         >
-          <Text style={styles.btnText}>Got it</Text>
+          <Text style={styles.btnText}>{tr('common.gotIt')}</Text>
         </Pressable>
       </View>
     );
@@ -182,12 +182,12 @@ export function LayoverAnswerChangesCard({ sessionId, snapshotId, persisted, tim
     <View style={styles.card} testID={`layover-answer-changes-${shown.kind}`}>
       <Text style={styles.mute}>
         {shown.kind === 'not_stored'
-          ? "Portava is not keeping its answers right now, so it cannot say what changed since your last one."
-          : `Portava could not check what changed since your last answer. ${shown.message}`}
+          ? tr('layover.portavaNotKeepingAnswersRightNowSo')
+          : tr('layover.portavaCouldNotCheckWhatChangedSince', { message: shown.message })}
       </Text>
       {shown.kind === 'cannot_check' ? (
-        <Pressable accessibilityRole="button" accessibilityLabel="Check again" testID="layover-answer-changes-retry" style={styles.btn} onPress={() => setAttempt((n) => n + 1)}>
-          <Text style={styles.btnText}>Check again</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('layover.checkAgain')} testID="layover-answer-changes-retry" style={styles.btn} onPress={() => setAttempt((n) => n + 1)}>
+          <Text style={styles.btnText}>{tr('layover.checkAgain')}</Text>
         </Pressable>
       ) : null}
     </View>

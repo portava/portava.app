@@ -4,10 +4,10 @@ import { MessageCircle, Bookmark } from 'lucide-react-native';
 import { color, space, type as t } from '../theme/tokens.ts';
 import { StampButton } from './stamps/StampButton.tsx';
 import { ActionShareIcon, ACTION_STAMP_NOMINAL } from './ui/ActionRowIcon.tsx';
-import { POST_ACTION_ICON_SIZE, POST_ACTION_TOUCH_PAD } from './PostActionRow.tsx';
+import { POST_ACTION_ICON_SIZE, POST_ACTION_TOUCH_PAD } from './PostActionRow.tsx'; import { formatCompact, tr } from '../i18n/index.ts';
 
 function compact(n: number) {
-  if (n >= 1000) return `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k`;
+  if (n >= 1000) return formatCompact((n / 1000).toFixed(n >= 10000 ? 0 : 1), 'k');
   return `${n}`;
 }
 
@@ -62,7 +62,7 @@ export function ActionBar({
           label={compact(saveCount)} onPress={onSave} tint={tint} />
       )}
       <View style={{ flex: 1 }} />
-      <Pressable onPress={onShare} hitSlop={POST_ACTION_TOUCH_PAD} accessibilityRole="button" accessibilityLabel="Share">
+      <Pressable onPress={onShare} hitSlop={POST_ACTION_TOUCH_PAD} accessibilityRole="button" accessibilityLabel={tr('common.share')}>
         <ActionShareIcon color={tint} />
       </Pressable>
     </View>

@@ -2,7 +2,7 @@
  * tripDestinations.ts — client for trip_destinations API endpoints.
  * Requires an authenticated session; uses freshToken from apiToken.
  */
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -36,10 +36,10 @@ export async function listDestinations(tripId: string): Promise<TripDestination[
   });
   // A failed read is not "this trip has no destinations". Callers render the
   // empty array as that sentence; only an answered request may produce it.
-  if (!res.ok) throw new Error(`Could not read this trip's destinations (HTTP ${res.status})`);
+  if (!res.ok) throw new Error(tr('trips.couldNotReadTripsDestinationsHttp', { status: res.status }));
   const data = await res.json().catch(() => null);
   if (!data || !Array.isArray(data.destinations)) {
-    throw new Error("Could not read this trip's destinations");
+    throw new Error(tr('trips.couldNotReadTripsDestinations'));
   }
   return data.destinations as TripDestination[];
 }

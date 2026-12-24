@@ -21,7 +21,6 @@ import { View, Text, ScrollView, Pressable, ActivityIndicator, StyleSheet } from
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ArrowLeft,
   CalendarClock,
   MapPin,
   Lock,
@@ -31,6 +30,7 @@ import {
   Sparkles,
   Plane,
 } from 'lucide-react-native';
+import { ArrowLeft } from '../../components/icons/directional.tsx';
 import { color, space, radius, type as t, avatar, icon } from '../../theme/tokens.ts';
 import type { TripVisibility } from '../../types/models.ts';
 import type { PlanProjection } from '../../services/passportProjection.ts';
@@ -40,17 +40,17 @@ import {
   type TripOverlap,
   type UsePassportPlansResult,
 } from './usePassportPlans.ts';
-import { trackMakePlanStarted } from './passportTelemetry.ts';
+import { trackMakePlanStarted } from './passportTelemetry.ts'; import { placeWithCountry, tr } from '../../i18n/index.ts';
 
 const VIS_OPTIONS: { value: TripVisibility; label: string; Icon: typeof Lock }[] = [
-  { value: 'private', label: 'Private', Icon: Lock },
-  { value: 'buddies', label: 'Buddies', Icon: Users },
-  { value: 'invite', label: 'Invite', Icon: Ticket },
-  { value: 'public', label: 'Public', Icon: Globe2 },
+  { value: 'private', label: tr('common.private'), Icon: Lock },
+  { value: 'buddies', label: tr('passport.buddiesLabel'), Icon: Users }, // people who follow each other (api-server tripPolicy.ts), not hired ones
+  { value: 'invite', label: tr('common.invite'), Icon: Ticket },
+  { value: 'public', label: tr('common.public'), Icon: Globe2 },
 ];
 
 function visibilityLabel(v: string): string {
-  return VIS_OPTIONS.find((o) => o.value === v)?.label ?? 'Private';
+  return VIS_OPTIONS.find((o) => o.value === v)?.label ?? tr('common.private');
 }
 
 // ── Per-plan visibility control (owner only) ─────────────────────────────────
@@ -63,7 +63,7 @@ function VisibilityControl({
   onChange: (v: TripVisibility) => void;
 }) {
   return (
-    <View style={s.visRow} accessibilityLabel={`Plan visibility: ${visibilityLabel(current)}`}>
+    <View style={s.visRow} accessibilityLabel={tr('passport.planVisibility', { visibilityLabel: visibilityLabel(current) })}>
       {VIS_OPTIONS.map(({ value, label, Icon }) => {
         const active = value === current;
         return (
@@ -75,7 +75,7 @@ function VisibilityControl({
             }}
             accessibilityRole="button"
             accessibilityState={{ selected: active }}
-            accessibilityLabel={`Set visibility to ${label}`}
+            accessibilityLabel={tr('passport.setVisibilityTo', { label })}
           >
             <Icon size={icon.s14} color={active ? color.paper : color.mute} />
             <Text style={[s.visPillText, active && s.visPillTextActive]}>{label}</Text>
@@ -97,7 +97,7 @@ function PlanCard({
   editable: boolean;
   onChangeVisibility?: (v: TripVisibility) => void;
 }) {
-  const place = [plan.destinationCity, plan.destinationCountry].filter(Boolean).join(', ');
+  const place = placeWithCountry(plan.destinationCity, plan.destinationCountry);
   const dates = formatTripDateRange(plan.startDate, plan.endDate);
   return (
     <View style={s.planCard}>
@@ -134,7 +134,7 @@ function PlanCard({
 
       {editable && onChangeVisibility ? (
         <>
-          <Text style={s.visLabel}>Who can see this plan</Text>
+          <Text style={s.visLabel}>{tr('passport.whoCanSeePlan')}</Text>
           <VisibilityControl current={plan.visibility} onChange={onChangeVisibility} />
         </>
       ) : null}
@@ -164,9 +164,9 @@ function OverlapCard({
           style={s.connectBtn}
           onPress={onConnect}
           accessibilityRole="button"
-          accessibilityLabel={`Connect for ${overlap.city}`}
+          accessibilityLabel={tr('passport.connectFor', { city: overlap.city })}
         >
-          <Text style={s.connectText}>Connect for {overlap.city}</Text>
+          <Text style={s.connectText}>{tr('passport.connectFor', { city: overlap.city })}</Text>
         </Pressable>
       ) : null}
     </View>
@@ -179,7 +179,7 @@ function LoadingView() {
   return (
     <View style={s.center}>
       <ActivityIndicator color={color.signal} />
-      <Text style={s.centerText}>Loading plans…</Text>
+      <Text style={s.centerText}>{tr('passport.loadingPlans')}</Text>
     </View>
   );
 }
@@ -188,10 +188,10 @@ function ErrorView({ message, onRetry }: { message: string; onRetry: () => void 
   return (
     <View style={s.center}>
       <CalendarClock size={icon.s26} color={color.faint} />
-      <Text style={s.centerTitle}>Couldn&apos;t load plans</Text>
+      <Text style={s.centerTitle}>{tr('passport.couldntLoadPlans')}</Text>
       <Text style={s.centerText}>{message}</Text>
-      <Pressable style={s.retryBtn} onPress={onRetry} accessibilityRole="button" accessibilityLabel="Tap to retry">
-        <Text style={s.retryText}>Tap to retry</Text>
+      <Pressable style={s.retryBtn} onPress={onRetry} accessibilityRole="button" accessibilityLabel={tr('passport.tapToRetry')}>
+        <Text style={s.retryText}>{tr('passport.tapToRetry')}</Text>
       </Pressable>
     </View>
   );
@@ -201,11 +201,11 @@ function EmptyView({ isSelf }: { isSelf: boolean }) {
   return (
     <View style={s.center}>
       <Plane size={icon.s26} color={color.faint} />
-      <Text style={s.centerTitle}>{isSelf ? 'No upcoming plans yet' : 'No shared plans'}</Text>
+      <Text style={s.centerTitle}>{isSelf ? tr('passport.noUpcomingPlansYet') : tr('passport.noSharedPlans')}</Text>
       <Text style={s.centerText}>
         {isSelf
-          ? 'Add a trip to your passport and choose who can see it. Plans stay private until you share them.'
-          : 'There are no upcoming plans you can see here.'}
+          ? tr('passport.addTripPassportChooseWhoCanSee')
+          : tr('passport.thereNoUpcomingPlansCanSeeHere')}
       </Text>
     </View>
   );
@@ -251,13 +251,13 @@ export default function PlansScreen({ targetUserId, viewerUserId, onConnect, sta
     <View style={[s.root, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={s.header}>
-        <Pressable style={s.backBtn} onPress={() => router.back()} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
+        <Pressable style={s.backBtn} onPress={() => router.back()} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr('common.goBack')}>
           <ArrowLeft size={icon.s20} color={color.ink} />
         </Pressable>
         <View style={s.titleRow}>
           <CalendarClock size={icon.s16} color={color.deep} />
           <Text style={s.title} numberOfLines={1}>
-            Plans
+            {tr('passport.plans')}
           </Text>
         </View>
         <View style={s.backBtn} />
@@ -269,7 +269,7 @@ export default function PlansScreen({ targetUserId, viewerUserId, onConnect, sta
         showsVerticalScrollIndicator={false}
       >
         <Text style={s.subtitle}>
-          {vm.isSelf ? 'Where your story is headed' : "Upcoming travel you're permitted to see"}
+          {vm.isSelf ? tr('passport.whereStoryHeaded') : tr('passport.upcomingTravelYourePermittedSee')}
         </Text>
 
         {vm.loading ? (
@@ -294,7 +294,7 @@ export default function PlansScreen({ targetUserId, viewerUserId, onConnect, sta
               <View style={s.privacyNote}>
                 <Lock size={icon.s14} color={color.mute} />
                 <Text style={s.privacyText}>
-                  Plans are private by default. You choose who can see each one.
+                  {tr('passport.plansPrivateDefaultChooseWhoCanSee')}
                 </Text>
               </View>
             ) : null}

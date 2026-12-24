@@ -13,7 +13,7 @@
 import {
   clockNote, knownInstant, offsetIn, shownDigits, storedInstant, typedInstant, typedZone, wallOf, type HourZone, type PlanTimeKind, type PlanWhen,
 } from './planTime.ts';
-import { meetupWallTime, meetupWallUtc, usableZone } from './meetupTime.ts';
+import { meetupWallTime, meetupWallUtc, usableZone } from './meetupTime.ts'; import { formatDateTime } from '../i18n/format.ts'; import { tr } from '../i18n/index.ts';
 
 const HOUR = 3_600_000;
 /** The text the server can compare with a stored time (readTimeText in its PlanItemTime.ts). */
@@ -57,9 +57,9 @@ export function bookingTimeKind(b: BookingTimes, field: Field): PlanTimeKind {
 /** "May 10, 03:00 PM", or only the date when no hour was named. */
 export function bookingTimeText(b: BookingTimes, field: Field, zone?: string | null): string {
   const kind = bookingTimeKind(b, field);
-  return meetupWallUtc(shownDigits(kind, b[field], zone))?.toLocaleString([], {
+  return formatDateTime(meetupWallUtc(shownDigits(kind, b[field], zone)) ?? NaN, {
     month: 'short', day: 'numeric', ...(kind === 'day' ? {} : { hour: '2-digit', minute: '2-digit' }), timeZone: 'UTC',
-  }) ?? '';
+  });
 }
 
 /** Whose clock the start and end are on, when that is not plainly the phone's. */
@@ -168,8 +168,8 @@ export function hourZone(wall: string, clocks: Clocks): HourZone {
   const known = [...clocks].filter((zone): zone is string => zone !== null);
   if (known.length === 0) return clocks.size ? UNKNOWN : UNPLACED;
   if (!clocks.has(null) && new Set(known.map((zone) => typedInstant(wall, zone))).size === 1) return { zone: known[0] };
-  const named = [...known.map((zone) => `${zone.split('/').pop()!.replace(/_/g, ' ')} time`), ...(clocks.has(null) ? ['the time of a place whose time zone we do not know'] : [])];
-  return { zone: null, either: `${named.slice(0, -1).join(', ')} or ${named[named.length - 1]}` };
+  const named = [...known.map((zone) => tr('buddyBooking.time', { pop: zone.split('/').pop()!.replace(/_/g, ' ') })), ...(clocks.has(null) ? [tr('buddyBooking.timeOfUnknownPlace')] : [])]; // i18n-ignore: the name of a place, taken from its time zone
+  return { zone: null, either: tr('buddyBooking.or', { named: named.slice(0, -1).join(tr('buddyBooking.comma')), named2: named[named.length - 1] }) };
 }
 
 /** In which zone a typed start is stored, as the server does it: nowhere if the plan would then show it at another hour. */
@@ -233,20 +233,20 @@ export function bookingDraftNote(b: BookingTimes, zone?: string | null, start = 
   const began = !touched && (b.tripZones === null || !usableZone(zone)) ? UNKNOWN : read; // what a start would be read in
   const end = endZone(b, draft, zone);
   const arrival = end === read || (end.either === undefined && !end.unknown && end.zone === read.zone) || began.unknown ? ''
-    : end.unknown ? ' We do not know the time zone its end is in.'
-    : end.either !== undefined ? ` ${unplaced('its end is', end.either)}` : ` Its end is read in ${typedZone(end.zone)}.`;
+    : end.unknown ? ` ${tr('buddyBooking.weDoNotKnowTimeZoneEnd')}`
+    : end.either !== undefined ? ` ${unplaced('end', end.either)}` : ` ${tr('buddyBooking.itsEndRead', { typedZone: typedZone(end.zone) })}`;
   const kinds = [b.startsAt && bookingTimeKind(b, 'startsAt'), b.endsAt && bookingTimeKind(b, 'endsAt')];
-  if (kinds.includes('unsettled')) return 'Times are as the booking has them.';
+  if (kinds.includes('unsettled')) return tr('buddyBooking.timesBookingHasThem');
   const written = kinds.includes('written') || kinds.includes('day');
-  if (began.either !== undefined) return unplaced('this start is', began.either);
-  if (began.unknown) return `${written ? 'Times are as the booking has them. ' : kinds.includes('moment') ? `Times are in ${typedZone(zone)}. ` : ''}We do not know the trip's time zone, so ${canStayWritten(b, draft) ? 'an hour you change is kept as you write it' : 'the hours cannot be changed here'}.`;
+  if (began.either !== undefined) return unplaced('start', began.either);
+  if (began.unknown) return canStayWritten(b, draft) ? tr('buddyBooking.weDoNotKnowTripsTimeZone', { value: written ? `${tr('buddyBooking.timesBookingHasThem')} ` : kinds.includes('moment') ? `${tr('buddyBooking.timesAreIn', { typedZone: typedZone(zone) })} ` : '' }) : tr('buddyBooking.weDoNotKnowTripsTimeZone2', { value: written ? `${tr('buddyBooking.timesBookingHasThem')} ` : kinds.includes('moment') ? `${tr('buddyBooking.timesAreIn', { typedZone: typedZone(zone) })} ` : '' });
   return written
-    ? `Times are as the booking has them. A start you change is read in ${typedZone(began.zone)}.${arrival}`
-    : `Times are in ${typedZone(zone)}.${typedZone(began.zone) === typedZone(zone) ? '' : ` Those you change are read in ${typedZone(began.zone)}.`}${arrival}`;
+    ? tr('buddyBooking.timesBookingHasThemStartChangeRead', { typedZone: typedZone(began.zone), arrival })
+    : (typedZone(began.zone) === typedZone(zone) ? tr('buddyBooking.timesAreIn2', { typedZone: typedZone(zone), arrival }) : tr('buddyBooking.timesThoseChangeRead', { typedZone: typedZone(zone), typedZone2: typedZone(began.zone), arrival }));
 }
 
 /** Which clock it is on is not known: `either` are the ones it could be on. */
-const unplaced = (what: string, either: string) => `We cannot tell which time zone ${what} in${either && `: it could be ${either}`}.`;
+const unplaced = (what: 'start' | 'end', either: string) => tr(what === 'start' ? 'buddyBooking.weCannotTellStartZone' : 'buddyBooking.weCannotTellEndZone', { either: either && tr('buddyBooking.itCouldBe', { either }) });
 
 /**
  * The server keeps the changed hours of these two as the text of the booking. `written`: they stay the hours as they were
@@ -255,16 +255,16 @@ const unplaced = (what: string, either: string) => `We cannot tell which time zo
 export type ReviewedTimes = { ok: true; startsAt: string | null; endsAt: string | null; written?: Reviewed[]; exact?: Reviewed[] } | { ok: false; error: string };
 
 const refuse = (error: string): ReviewedTimes => ({ ok: false, error });
-export const DRAFT_FORMAT = 'Check the title, and write each time as 2026-08-01 10:00.';
-const END_FIRST = 'The end must be after the start.';
-const NOT_KEPT = 'This exact time cannot be kept. Choose another one.';
-const HOUR_NEEDED = 'The end is only a date. Write it with its hour, like 2026-08-01 10:00, or clear it.';
-const startUnplaced = (either = '') => `We cannot tell which time zone the trip is in at this start${either && `: it could be ${either}`}. Choose another hour.`;
-const endUnplaced = (either = '') => `We cannot tell which time zone this ends in${either && `: it could be ${either}`}. Clear the end, then confirm.`;
+export const DRAFT_FORMAT = tr('buddyBooking.checkTitleWriteEachTime202608');
+const END_FIRST = tr('buddyBooking.theEndMustAfterStart');
+const NOT_KEPT = tr('buddyBooking.thisExactTimeCannotKeptChooseAnother');
+const HOUR_NEEDED = tr('buddyBooking.theEndOnlyDateWriteHourLike');
+const startUnplaced = (either = '') => tr('buddyBooking.weCannotTellWhichTimeZoneTrip', { either: either && tr('buddyBooking.itCouldBe', { either }) });
+const endUnplaced = (either = '') => tr('buddyBooking.weCannotTellWhichTimeZoneEnds', { either: either && tr('buddyBooking.itCouldBe', { either }) });
 
-const NO_CLOCK = "We do not know the trip's time zone, so a changed hour could be wrong by hours.";
-const noClock = (exact: Reviewed | null) => `${NO_CLOCK}${exact === null ? '' : ` It cannot be kept as you write it either, because the ${exact === 'startsAt' ? 'start' : 'end'} of this booking is an exact time.`} Put the times back as they were${exact === 'endsAt' ? ', or clear the end' : ''}.`;
-const END_NO_CLOCK = 'We do not know the time zone in which this ends, so a changed end could be wrong by hours. Put it back as it was, or clear it.';
+const NO_CLOCK = tr('buddyBooking.weDoNotKnowTripsTimeZone3');
+const noClock = (exact: Reviewed | null) => (exact === null ? tr('buddyBooking.putTimesBackTheyWere', { noClock: NO_CLOCK, value: '' }) : exact === 'endsAt' ? tr('buddyBooking.putTimesBackTheyWereClearEnd', { noClock: NO_CLOCK, value: ` ${tr('buddyBooking.itCannotKeptWriteEitherBecauseEnd')}` }) : tr('buddyBooking.putTimesBackTheyWere', { noClock: NO_CLOCK, value: ` ${tr('buddyBooking.itCannotKeptWriteEitherBecauseStart')}` }));
+const END_NO_CLOCK = tr('buddyBooking.weDoNotKnowTimeZoneWhich');
 
 const FIELDS = ['startsAt', 'endsAt'] as const;
 const isExact = (b: BookingTimes, field: Reviewed): boolean => Boolean(b[field]) && bookingTimeKind(b, field) === 'moment';
@@ -294,7 +294,7 @@ function eachHour(b: BookingTimes, is: Draft, was: Record<Reviewed, string>, jou
     const wall = is[field] === was[field] ? null : typedWall(is[field]);
     if (is[field] !== was[field] && !wall) return refuse(DRAFT_FORMAT);
     const read = wall !== null && isExact(b, field);
-    if (read && !usableZone(zone)) return refuse(`${NO_CLOCK} Put the ${field === 'startsAt' ? 'start' : 'end'} back as it was, or clear it.`); // never on the phone's clock
+    if (read && !usableZone(zone)) return refuse(field === 'startsAt' ? tr('buddyBooking.putStartBackClear', { noClock: NO_CLOCK }) : tr('buddyBooking.putEndBackClear', { noClock: NO_CLOCK })); // never on the phone's clock
     const at = read ? typedInstant(wall, zone) : storedInstant(wall ?? b[field]);
     if (at === null || (read && shownDigits('moment', new Date(at).toISOString(), zone) !== wall)) return refuse(NOT_KEPT);
     next[field] = new Date(at).toISOString();
@@ -303,7 +303,7 @@ function eachHour(b: BookingTimes, is: Draft, was: Record<Reviewed, string>, jou
   const early = next.startsAt && next.endsAt ? Date.parse(next.startsAt) - Date.parse(next.endsAt) : -1;
   const dated = is.endsAt === was.endsAt && bookingTimeKind(b, 'endsAt') === 'day'; // any hour of that day
   if (journey && !FIELDS.every((f) => isExact(b, f)) ? early > FARTHEST + (dated ? 24 * HOUR : 0) : early >= 0) {
-    return refuse(journey && early > FARTHEST ? 'The end is more than a day before the start. Check both dates.' : dated && is.startsAt.slice(0, 10) <= is.endsAt ? HOUR_NEEDED : END_FIRST);
+    return refuse(journey && early > FARTHEST ? tr('buddyBooking.theEndMoreThanDayBeforeStart') : dated && is.startsAt.slice(0, 10) <= is.endsAt ? HOUR_NEEDED : END_FIRST);
   }
   return { ok: true, ...next, ...(written.length ? { written } : {}), ...(exact.length ? { exact } : {}) };
 }
@@ -311,12 +311,12 @@ function eachHour(b: BookingTimes, is: Draft, was: Record<Reviewed, string>, jou
 /** The note under the form for a journey. */
 function journeyNote(b: BookingTimes, draft: Draft, zone?: string | null): string {
   const [first, second] = FIELDS.filter((f) => isExact(b, f));
-  const [what, rest] = second ? ['Times are', ''] : first === 'startsAt' ? ['The start is', 'end'] : ['The end is', 'start'];
-  const note = !first ? 'Times are as the booking has them. An hour you change is kept as you write it.'
-    : `${what} in ${typedZone(zone)}.${usableZone(zone) ? '' : " We do not know the trip's time zone, so this cannot be changed here."}${rest && ` The ${rest} is kept as it is written.`}`;
+  const known = usableZone(zone) !== null, read = { typedZone: typedZone(zone) };
+  const note = !first ? tr('buddyBooking.timesBookingHasThemHourChangeKept')
+    : tr(second ? (known ? 'buddyBooking.timesAreIn' : 'buddyBooking.timesAreInCannotChange') : first === 'startsAt' ? (known ? 'buddyBooking.startIsInEndAsWritten' : 'buddyBooking.startIsInCannotChange') : known ? 'buddyBooking.endIsInStartAsWritten' : 'buddyBooking.endIsInCannotChange', read);
   const now = reviewedTimes(b, draft, zone);
   const apart = now.ok && now.startsAt && now.endsAt && now.endsAt < now.startsAt; // a plan refuses an end that is stored before its start: the server writes it in the notes
-  return apart ? `${note} If you add this to the plan, its end is written in the notes there, because the plan cannot keep these two hours as start and end.` : note;
+  return apart ? tr('buddyBooking.ifAddPlanEndWrittenNotesThere', { note }) : note;
 }
 
 /**

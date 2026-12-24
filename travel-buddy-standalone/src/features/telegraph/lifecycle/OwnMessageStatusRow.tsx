@@ -12,10 +12,10 @@
  */
 import React from 'react';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle } from 'react-native';
-import { Check, CheckCheck, CircleHelp, Moon } from 'lucide-react-native';
+import { Check, CheckCheck, Moon } from 'lucide-react-native'; import { CircleHelp } from '../../../components/icons/directional.tsx';
 
 import { useTelegraphPalette } from '../theme/telegraphTheme.ts';
-import { ownMessageStatusLabel, type OwnMessageStatus } from './readState.ts';
+import { ownMessageStatusLabel, type OwnMessageStatus } from './readState.ts'; import { formatTime as timeText, tr } from '../../../i18n/index.ts';
 
 export function OwnMessageStatusRow({
   status,
@@ -43,7 +43,7 @@ export function OwnMessageStatusRow({
 }
 
 const s = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 3, alignSelf: 'flex-end', marginTop: 2, paddingRight: 2 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 3, alignSelf: 'flex-end', marginTop: 2, paddingEnd: 2 },
   text: { fontSize: 10, fontFamily: 'Courier' },
 });
 
@@ -53,13 +53,13 @@ export function MessageMetadata({ createdAt, editedAt, status, isGroup }: {
 }) {
   const palette = useTelegraphPalette();
   return <View testID="chat-message-metadata" style={{ alignSelf: 'flex-end', paddingTop: 4 }}>
-    <Text style={[s.text, { color: palette.mute }]}>{formatTime(createdAt)}{editedAt ? ' · edited' : ''}</Text>
+    <Text style={[s.text, { color: palette.mute }]}>{formatTime(createdAt)}{editedAt ? ` · ${tr('telegraph.edited')}` : ''}</Text>
     {status ? <OwnMessageStatusRow status={status} isGroup={isGroup} /> : null}
   </View>;
 }
 
 function formatTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  return timeText(iso, { hour: '2-digit', minute: '2-digit' });
 }
 
 /** Keep the text, links and translation controls reachable without giving up message actions. */
@@ -71,9 +71,9 @@ export function MessageTimeActions({ opener, onPress, createdAt, editedAt, showT
   return (
     <Pressable ref={opener} onPress={onPress} hitSlop={8}
       style={{ alignSelf: 'flex-end', minWidth: 44, minHeight: 28, justifyContent: 'center' }}
-      accessibilityRole="button" accessibilityLabel={`Message actions, ${time}${editedAt ? ', edited' : ''}`}>
+      accessibilityRole="button" accessibilityLabel={editedAt ? tr('telegraph.messageActionsEdited', { time }) : tr('telegraph.messageActions', { time })}>
       <Text style={textStyle}>
-        {showTime || editedAt ? time : ''}{editedAt ? '  ·  edited' : ''}  ···
+        {showTime || editedAt ? time : ''}{editedAt ? `  ·  ${tr('telegraph.edited')}` : ''}  ···
       </Text>
     </Pressable>
   );

@@ -29,9 +29,9 @@ import { color, radius, space } from '../../../theme/tokens.ts';
 import { FreshnessBadge } from './FreshnessBadge.tsx';
 import type { MediaMapCluster } from '../state/mediaMapStore.ts';
 import type { NightFlowCardModel, NightFlowEndView } from '../state/crowdFlowPairing.ts';
-import { useMediaCrowdFlow } from '../hooks/useMediaCrowdFlow.ts';
+import { useMediaCrowdFlow } from '../hooks/useMediaCrowdFlow.ts'; import { tr } from '../../../i18n/index.ts';
 
-export const NIGHT_FLOW_HEADING = 'Where the night is moving';
+export const NIGHT_FLOW_HEADING = tr('media.whereNightMoving');
 
 export interface CrowdFlowCardProps {
   cards: readonly NightFlowCardModel[];
@@ -40,7 +40,7 @@ export interface CrowdFlowCardProps {
 }
 
 function perspectivesLabel(n: number): string {
-  return `${n} ${n === 1 ? 'perspective' : 'perspectives'}`;
+  return tr('media.perspectiveCount', { count: n });
 }
 
 function FlowEnd({
@@ -61,7 +61,7 @@ function FlowEnd({
       onPress={pressable ? () => onOpenEnd!(top!) : undefined}
       disabled={!pressable}
       accessibilityRole={pressable ? 'button' : undefined}
-      accessibilityLabel={paired ? `${end.name}, ${perspectivesLabel(end.perspectiveCount)}` : end.name}
+      accessibilityLabel={paired ? tr('media.commaPair', { first: end.name, second: perspectivesLabel(end.perspectiveCount) }) : end.name}
       testID={testID}
     >
       <Text style={styles.zoneName} numberOfLines={1}>
@@ -87,7 +87,7 @@ export function CrowdFlowCard({ cards, onOpenEnd }: CrowdFlowCardProps) {
       {cards.map((c, i) => (
         <View key={c.key} style={styles.flow} testID={`night-flow-${i}`}>
           <FlowEnd end={c.from} onOpenEnd={onOpenEnd} testID={`night-flow-${i}-from`} />
-          <Text style={styles.toward} accessibilityLabel="toward">
+          <Text style={styles.toward} accessibilityLabel={tr('media.toward')}>
             ↓
           </Text>
           <FlowEnd end={c.to} onOpenEnd={onOpenEnd} testID={`night-flow-${i}-to`} />
@@ -141,6 +141,6 @@ const styles = StyleSheet.create({
   zoneName: { color: color.onInk, fontSize: 15, fontWeight: '700' },
   endMeta: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   count: { color: color.onInkMute, fontSize: 12, fontWeight: '600' },
-  toward: { color: color.onInkMute, fontSize: 15, fontWeight: '700', paddingLeft: space.xs },
+  toward: { color: color.onInkMute, fontSize: 15, fontWeight: '700', paddingStart: space.xs },
   sentence: { color: color.onInk, fontSize: 13, lineHeight: 18, marginTop: space.xs },
 });

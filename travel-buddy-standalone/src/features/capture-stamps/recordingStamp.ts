@@ -1,4 +1,4 @@
-import { captureMessagingOwnerRequest, messagingOwnerToken, type MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
+import { captureMessagingOwnerRequest, messagingOwnerToken, type MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts'; import { tr } from '../../i18n/index.ts';
 
 export type CaptureTarget = 'post' | 'story';
 export interface RecordingStamp { id: string; code: string; targetType: CaptureTarget; targetId: string; issuedAt: string; kind: 'portava_recording' }
@@ -13,14 +13,14 @@ async function api(owner: MessagingOwnerRequest, path: string, body?: unknown, t
   const timer = setTimeout(() => request.abort(), timeout);
   try {
     const token = await messagingOwnerToken(owner);
-    if (!token || request.signal.aborted || !owner.isCurrent()) throw new Error('Sign in again to check this recording.');
+    if (!token || request.signal.aborted || !owner.isCurrent()) throw new Error(tr('stamps.signAgainCheckRecording'));
     const response = await fetch(`${process.env.EXPO_PUBLIC_API_BASE_URL}/api/capture-stamps${path}`, {
       method: body === undefined ? 'GET' : 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: request.signal,
     });
     const result = await response.json().catch(() => null);
-    if (!owner.isCurrent()) throw new Error('Your signed-in session changed.');
-    if (!response.ok || !result) throw new Error(result?.message || 'The recording stamp could not be checked.');
+    if (!owner.isCurrent()) throw new Error(tr('stamps.yourSignedSessionChanged'));
+    if (!response.ok || !result) throw new Error(result?.message || tr('stamps.theRecordingStampCouldNotChecked'));
     return result;
   } finally { clearTimeout(timer); }
 }
@@ -65,7 +65,7 @@ export async function readRecordingStamp(owner: MessagingOwnerRequest, targetTyp
   return checkedStamp(result.stamp, targetType, targetId);
 }
 export async function issueRecordingStamp(capture: CameraRecording, targetType: CaptureTarget, targetId: string) {
-  if (!issuedCaptures.has(capture) || !capture.session.owner.isCurrent()) throw new Error('This recording is unavailable.');
+  if (!issuedCaptures.has(capture) || !capture.session.owner.isCurrent()) throw new Error(tr('stamps.thisRecordingIsUnavailable'));
   const { owner, captureToken } = capture.session;
   return issueSealed(owner, captureToken, targetType, targetId);
 }
@@ -79,13 +79,13 @@ export function matchesSealedUpload(owner: MessagingOwnerRequest, mediaUrl: stri
 }
 
 export async function retryUploadedStoryStamp(owner: MessagingOwnerRequest, mediaUrl: string, storyId: string, token: string) {
-  if (!owner.isCurrent() || !matchesSealedUpload(owner, mediaUrl, token)) throw new Error('This recording is unavailable.');
+  if (!owner.isCurrent() || !matchesSealedUpload(owner, mediaUrl, token)) throw new Error(tr('stamps.thisRecordingIsUnavailable'));
   return issueSealed(owner, token, 'story', storyId);
 }
 
 async function issueSealed(owner: MessagingOwnerRequest, captureToken: string, targetType: CaptureTarget, targetId: string) {
   const result = await api(owner, '/issue', { captureToken, targetType, targetId });
   const stamp = checkedStamp(result.stamp, targetType, targetId);
-  if (!stamp) throw new Error('Recording stamp issuance was not confirmed.');
+  if (!stamp) throw new Error(tr('stamps.recordingStampIssuanceNotConfirmed'));
   return stamp;
 }

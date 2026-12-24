@@ -233,7 +233,7 @@ router.get("/v1/discovery/trails/:id", asyncHandler(async (req: Request, res: Re
   res.json({
     trail: toPublicTrail(r.trail),
     // §12's word. `healthScale` and the nine metrics stay on the server.
-    status: r.status,
+    status: r.status && storedText(requestLocale(req), "trailStatus", r.status),
     memberCount: r.memberCount,
   });
 }));
@@ -621,3 +621,5 @@ router.get("/v1/discovery/me/trails", asyncHandler(async (req: Request, res: Res
 }));
 
 export default router;
+import { requestLocale } from "../i18n/index.js";
+import { storedText } from "../i18n/stored.js";

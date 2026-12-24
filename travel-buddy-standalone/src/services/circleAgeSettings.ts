@@ -2,7 +2,7 @@
  * Circle age settings service — typed wrappers over /api/circle-age-settings.
  */
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts';
 
 export interface CircleAgeSettings {
   ageLimitEnabled: boolean;
@@ -32,18 +32,18 @@ async function authHeaders(): Promise<Record<string, string>> {
 
 export async function getMyCircleAgeSettings(): Promise<CircleAgeSettingsResult> {
   const base = apiBase();
-  if (!base) return { ok: false, data: null, message: 'API not configured' };
+  if (!base) return { ok: false, data: null, message: tr('circle.apiNotConfigured') };
   try {
     const headers = await authHeaders();
     const res = await fetch(`${base}/api/circle-age-settings`, { headers });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, data: null, message: (body as any).message ?? 'Failed to load circle age settings' };
+      return { ok: false, data: null, message: (body as any).message ?? tr('circle.failedLoadCircleAgeSettings') };
     }
     const data = await res.json() as CircleAgeSettings;
     return { ok: true, data };
   } catch (err) {
-    return { ok: false, data: null, message: 'Network error' };
+    return { ok: false, data: null, message: tr('common.networkError') };
   }
 }
 
@@ -57,7 +57,7 @@ export async function updateCircleAgeSettings(
   params: UpdateCircleAgeSettingsParams,
 ): Promise<CircleAgeSettingsResult> {
   const base = apiBase();
-  if (!base) return { ok: false, data: null, message: 'API not configured' };
+  if (!base) return { ok: false, data: null, message: tr('circle.apiNotConfigured') };
   try {
     const headers = { ...(await authHeaders()), 'Content-Type': 'application/json' };
     const res = await fetch(`${base}/api/circle-age-settings`, {
@@ -70,25 +70,25 @@ export async function updateCircleAgeSettings(
       }),
     });
     const body = await res.json().catch(() => ({}));
-    if (!res.ok) return { ok: false, data: null, message: (body as any).message ?? 'Failed to update circle age settings' };
+    if (!res.ok) return { ok: false, data: null, message: (body as any).message ?? tr('circle.failedUpdateCircleAgeSettings') };
     return { ok: true, data: body as CircleAgeSettings };
   } catch (err) {
-    return { ok: false, data: null, message: 'Network error' };
+    return { ok: false, data: null, message: tr('common.networkError') };
   }
 }
 
 export async function getCircleAgeSettings(ownerId: string): Promise<CircleAgeSettingsResult> {
   const base = apiBase();
-  if (!base) return { ok: false, data: null, message: 'API not configured' };
+  if (!base) return { ok: false, data: null, message: tr('circle.apiNotConfigured') };
   try {
     const headers = await authHeaders();
     const res = await fetch(`${base}/api/circle-age-settings/${ownerId}`, { headers });
     if (!res.ok) {
-      return { ok: false, data: null, message: 'Failed to load circle age settings' };
+      return { ok: false, data: null, message: tr('circle.failedLoadCircleAgeSettings') };
     }
     const data = await res.json() as CircleAgeSettings;
     return { ok: true, data };
   } catch (err) {
-    return { ok: false, data: null, message: 'Network error' };
+    return { ok: false, data: null, message: tr('common.networkError') };
   }
 }

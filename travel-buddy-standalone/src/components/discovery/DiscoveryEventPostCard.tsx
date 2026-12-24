@@ -19,18 +19,18 @@ import { MapPin, Music2 } from 'lucide-react-native';
 import { StampIcon } from '../stamps/StampIcon.tsx';
 import { color, space, radius, shadow } from '../../theme/tokens.ts';
 import type { DiscoveryEventPost } from '../../types/discovery.ts';
-import { DisplayMediaImage } from '../ui/DisplayMediaImage.tsx';
+import { DisplayMediaImage } from '../ui/DisplayMediaImage.tsx'; import { formatAgo, tr } from '../../i18n/index.ts';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function recencyLabel(createdAt: string): string {
   const diffMs = Date.now() - new Date(createdAt).getTime();
   const diffMin = Math.floor(diffMs / 60_000);
-  if (diffMin < 60) return `${diffMin}m ago`;
+  if (diffMin < 60) return formatAgo(diffMin, 'minute');
   const diffH = Math.floor(diffMin / 60);
-  if (diffH < 24) return `${diffH}h ago`;
+  if (diffH < 24) return formatAgo(diffH, 'hour');
   const diffD = Math.floor(diffH / 24);
-  return `${diffD}d ago`;
+  return formatAgo(diffD, 'day');
 }
 
 function truncate(text: string, max = 120): string {
@@ -59,7 +59,7 @@ export function DiscoveryEventPostCard({ post, onOpen }: Props) {
       style={s.card}
       onPress={() => { onOpen?.(); router.push(`/post/${post.id}` as any); }}
       accessibilityRole="button"
-      accessibilityLabel={`Post from ${label ?? 'event'}: ${post.content.slice(0, 60)}`}
+      accessibilityLabel={tr('events.postFrom', { label: label ?? tr('events.event'), content: post.content.slice(0, 60) })}
     >
       {/* Media thumbnail — shown only when media is present */}
       <DisplayMediaImage
@@ -69,7 +69,7 @@ export function DiscoveryEventPostCard({ post, onOpen }: Props) {
         style={s.thumbnail}
         fallbackIcon={<Music2 size={24} color={color.mute} />}
         fallbackBg={color.haze}
-        alt={post.linkedEventTitle ?? post.venueLabel ?? 'Post media'}
+        alt={post.linkedEventTitle ?? post.venueLabel ?? tr('events.postMedia')}
       />
 
       {/* Text body */}
@@ -122,7 +122,7 @@ const s = StyleSheet.create({
     borderRadius: radius.md,
     overflow: 'hidden',
     ...shadow.card,
-    marginRight: space.md,
+    marginEnd: space.md,
   },
   thumbnail: {
     width: CARD_WIDTH,
@@ -190,7 +190,7 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    marginLeft: 'auto',
+    marginStart: 'auto',
   },
   likeCount: {
     fontSize: 11,

@@ -28,7 +28,7 @@
  * on its own authority.
  */
 import {currentDiscoveryScope, isCurrentDiscoveryScope, viewerKeyForToken, type DiscoveryScope} from '../../../services/discoveryViewerScope.ts';
-import { isConfigured, apiBase, bearerToken } from '../shared/auth.ts';
+import { isConfigured, apiBase, bearerToken } from '../shared/auth.ts'; import { formatStoredInstant, tr } from '../../../i18n/index.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts';
 
 /* ── types, the server's ────────────────────────────────────────────────── */
 
@@ -77,12 +77,12 @@ export interface BundleStaleness { stale: boolean; because: 'expired' | 'version
 export function bundleStaleness(b: Pick<TripOfflineBundle, 'sourceTripVersion' | 'generatedAt' | 'expiresAt'>, now: number, currentTripVersion: number | null): BundleStaleness {
   const expires = Date.parse(b.expiresAt);
   if (!Number.isFinite(expires) || now > expires) {
-    return { stale: true, because: 'expired', detail: `the offline copy expired at ${b.expiresAt}; it is the last certified context, not the current one` };
+    return { stale: true, because: 'expired', detail: tr('tripLive.theOfflineCopyExpiredLastCertifiedContext', { expiresAt: formatStoredInstant(b.expiresAt) }) };
   }
   if (currentTripVersion !== null && b.sourceTripVersion < currentTripVersion) {
-    return { stale: true, because: 'version_behind', detail: `the offline copy was read at trip version ${b.sourceTripVersion} and the trip is at ${currentTripVersion}; something changed while you were away` };
+    return { stale: true, because: 'version_behind', detail: tr('tripLive.theOfflineCopyReadTripVersionTrip', { sourceTripVersion: b.sourceTripVersion, currentTripVersion }) };
   }
-  return { stale: false, because: null, detail: `the offline copy is current: read at version ${b.sourceTripVersion}, valid until ${b.expiresAt}` };
+  return { stale: false, because: null, detail: tr('tripLive.theOfflineCopyCurrentReadVersionValid', { sourceTripVersion: b.sourceTripVersion, expiresAt: formatStoredInstant(b.expiresAt) }) };
 }
 
 function looksLikeSigned(b: unknown): b is SignedBundle {
@@ -122,11 +122,11 @@ export async function fetchOfflineBundle(tripId: string): Promise<BundleRead> {
     }
     const body: unknown = await res.json().catch(() => null);
     if (!looksLikeSigned(body) || body.bundle.tripId !== tripId ||
-      (body.bundle.viewerId !== undefined && 'u:'+body.bundle.viewerId !== scope.viewer) || latestBundleRead.get(key)!==request || !isCurrentDiscoveryScope(scope)) return { state: 'unavailable', detail: 'unreadable response' };
+      (body.bundle.viewerId !== undefined && 'u:'+body.bundle.viewerId !== scope.viewer) || latestBundleRead.get(key)!==request || !isCurrentDiscoveryScope(scope)) return { state: 'unavailable', detail: tr('tripLive.unreadableResponse') };
     issuedTo.set(body,{scope,request});
     return { state: 'ok', signed: body };
   } catch (e: any) {
-    return { state: 'unavailable', detail: String(e?.message ?? 'network error') };
+    return { state: 'unavailable', detail: failedRequestText(e) };
   }
 }
 
@@ -153,7 +153,7 @@ const issuedTo = new WeakMap<SignedBundle,{scope:DiscoveryScope;request:symbol}>
 const latestBundleRead = new Map<string,symbol>();
 const signedIn = (scope:DiscoveryScope) => Boolean(scope.viewer?.startsWith('u:'));
 function storageKey(kind:'bundle'|'queue'|'version',tripId:string,scope:DiscoveryScope) {
-  if (!signedIn(scope)) throw new Error('Sign in to access this offline trip.');
+  if (!signedIn(scope)) throw new Error(tr('tripLive.signAccessOfflineTrip'));
   return 'trips:offline:'+kind+':v2:'+encodeURIComponent(scope.viewer!)+':'+tripId;
 }
 
@@ -163,10 +163,10 @@ export async function storeBundle(tripId: string, signed: SignedBundle, now = Da
   const issued = issuedTo.get(signed);
   const scope = issued?.scope ?? currentDiscoveryScope();
   const storage=await store();
-  if (!isCurrentDiscoveryScope(scope) || signed.bundle.tripId !== tripId) throw new Error('Trip or account changed.');
+  if (!isCurrentDiscoveryScope(scope) || signed.bundle.tripId !== tripId) throw new Error(tr('tripLive.tripOrAccountChanged'));
   const rec: StoredBundle = { signed, storedAt: new Date(now).toISOString() };
   const key=storageKey('bundle',tripId,scope);
-  if (issued && latestBundleRead.get(key)!==issued.request) throw new Error('The saved copy was superseded.');
+  if (issued && latestBundleRead.get(key)!==issued.request) throw new Error(tr('tripLive.theSavedCopySuperseded'));
   await storage.setItem(key, JSON.stringify(rec));
   return rec;
 }
@@ -196,7 +196,7 @@ export interface QueuedTripOperation {
   idempotencyKey: string;
 }
 export type QueuedState = 'pending' | 'revalidate' | 'held' | 'conflict';
-export interface QueuedEntry { op: QueuedTripOperation; state: QueuedState; note: string | null; conflictVersion?: number }
+export interface QueuedEntry { op: QueuedTripOperation; state: QueuedState; /** What the server said. Our own words for a state are the card's: the queue is stored. */ note: string | null; conflictVersion?: number }
 export interface SettledEntry { op: QueuedTripOperation; outcome: 'replayed' | 'duplicate' | 'rejected' | 'conflict'; reasonCode: string | null; detail: string | null }
 
 export const QUEUE_MAX_OPERATIONS = 50;
@@ -220,14 +220,14 @@ async function editQueue<T>(tripId:string,scope:DiscoveryScope,edit:(rows:Queued
   const work = (queueWrites.get(key) ?? Promise.resolve()).then(async()=>{
     const storage = await store();
     const rows = await loadQueue(tripId,scope);
-    if (!isCurrentDiscoveryScope(scope)) throw new Error('The signed-in traveler changed.');
+    if (!isCurrentDiscoveryScope(scope)) throw new Error(tr('tripLive.theSignedTravelerChanged'));
     const update = edit(rows);
     // Persist the acknowledged version before removing completed operations.
     // A crash between writes replays the original keys, never a new completion.
     if (update.replayVersion !== undefined && Number.isSafeInteger(update.replayVersion)) {
       const marker=storageKey('version',tripId,scope);
       const previous=Number(await storage.getItem(marker));
-      if (!isCurrentDiscoveryScope(scope)) throw new Error('The signed-in traveler changed.');
+      if (!isCurrentDiscoveryScope(scope)) throw new Error(tr('tripLive.theSignedTravelerChanged'));
       if (update.replayVersion>previous) await storage.setItem(marker,String(update.replayVersion));
     }
     await storage.setItem(key,JSON.stringify(update.rows));
@@ -250,7 +250,7 @@ export async function enqueueOperation(
   input: { type: string; payload?: Record<string, unknown>; idempotencyKey?: string; expectedTripVersion?: number | null; now?: number; operationId?: string },
 ): Promise<{ ok: true; entry: QueuedEntry } | { ok: false; reason: 'QUEUE_FULL'|'ACCOUNT_CHANGED'; detail: string }> {
   const scope=currentDiscoveryScope();
-  if (!signedIn(scope)) return {ok:false,reason:'ACCOUNT_CHANGED',detail:'Sign in before queuing a trip change.'};
+  if (!signedIn(scope)) return {ok:false,reason:'ACCOUNT_CHANGED',detail:tr('tripLive.signBeforeQueuingTripChange')};
   const stored = input.expectedTripVersion === undefined ? await loadStoredBundle(tripId) : null;
   const op: QueuedTripOperation = {
     operationId: input.operationId ?? uuid(), tripId, type: input.type, payload: input.payload ?? {},
@@ -261,12 +261,12 @@ export async function enqueueOperation(
   const entry: QueuedEntry = { op, state: 'pending', note: null };
   try {
     return await editQueue<Awaited<ReturnType<typeof enqueueOperation>>>(tripId,scope,rows=>{
-      if(rows.length>=QUEUE_MAX_OPERATIONS) return {rows,result:{ok:false,reason:'QUEUE_FULL',detail:'Reconnect before queuing more changes.'}};
+      if(rows.length>=QUEUE_MAX_OPERATIONS) return {rows,result:{ok:false,reason:'QUEUE_FULL',detail:tr('tripLive.reconnectBeforeQueuingMoreChanges')}};
       return {rows:[...rows,entry],result:{ok:true,entry}};
     });
   } catch (error) {
     if(isCurrentDiscoveryScope(scope)) throw error;
-    return {ok:false,reason:'ACCOUNT_CHANGED',detail:'The signed-in traveler changed.'};
+    return {ok:false,reason:'ACCOUNT_CHANGED',detail:tr('tripLive.theSignedTravelerChanged')};
   }
 }
 
@@ -295,14 +295,14 @@ export function applyReplayResults(queue: QueuedEntry[], results: ServerResult[]
     if (r.decision === 'replay' && r.ok) { settled.push({ op: e.op, outcome: r.duplicate ? 'duplicate' : 'replayed', reasonCode: null, detail: r.detail ?? null }); continue; }
     if (r.reasonCode === 'TRIP_VERSION_CONFLICT') {
       settled.push({op:e.op,outcome:'conflict',reasonCode:r.reasonCode,detail:r.detail ?? null});
-      remaining.push({op:e.op,state:'conflict',note:r.detail ?? 'Review the updated trip before retrying.',
+      remaining.push({op:e.op,state:'conflict',note:r.detail ?? null,
         ...(Number.isSafeInteger(r.currentVersion) ? {conflictVersion:r.currentVersion} : {})});
       continue;
     }
     if (r.decision === 'reject') { settled.push({ op: e.op, outcome: 'rejected', reasonCode: r.reasonCode ?? 'TRIP_OFFLINE_QUEUE_REJECTED', detail: r.detail ?? null }); continue; }
-    if (r.decision === 'revalidate') { remaining.push({ ...e, state: 'revalidate', note: r.detail ?? 'the server asks you to confirm this against the current trip' }); continue; }
+    if (r.decision === 'revalidate') { remaining.push({ ...e, state: 'revalidate', note: r.detail ?? null }); continue; }
 
-    if (r.reasonCode === 'TRIP_KERNEL_UNAVAILABLE') { remaining.push({ ...e, state: 'held', note: r.detail ?? 'held until the kernel is on' }); continue; }
+    if (r.reasonCode === 'TRIP_KERNEL_UNAVAILABLE') { remaining.push({ ...e, state: 'held', note: r.detail ?? null }); continue; }
     settled.push({ op: e.op, outcome: 'rejected', reasonCode: r.reasonCode ?? null, detail: r.detail ?? null });
   }
   return { remaining, settled };
@@ -330,7 +330,7 @@ export async function replayQueue(tripId: string, opts: { onlyPending?: boolean 
       if (res.status === 404 && (body?.error === 'feature_disabled' || body?.reason === 'FEATURE_DISABLED')) return { state: 'off' };
       return { state: 'unavailable', detail: body?.message ?? `HTTP ${res.status}`, reason: body?.reason };
     }
-    if (!body || (body.tripId!==undefined && body.tripId!==tripId) || !Array.isArray(body.results)) return { state: 'unavailable', detail: 'unreadable response' };
+    if (!body || (body.tripId!==undefined && body.tripId!==tripId) || !Array.isArray(body.results)) return { state: 'unavailable', detail: tr('tripLive.unreadableResponse') };
     const sent = new Set(toSend.map(entry=>entry.op.operationId));
     const results = body.results.filter(r=>sent.has(r.operationId)).map(r => ({
       ...r, currentVersion: r.currentVersion ?? body.currentVersion ?? undefined,
@@ -341,7 +341,7 @@ export async function replayQueue(tripId: string, opts: { onlyPending?: boolean 
     });
     return { state: 'replayed', currentVersion: typeof body.currentVersion === 'number' ? body.currentVersion : null, counts: body.counts ?? {}, settled, remaining, reading: body.reading ?? null };
   } catch (e: any) {
-    return { state: 'unavailable', detail: String(e?.message ?? 'network error') };
+    return { state: 'unavailable', detail: failedRequestText(e) };
   }
 }
 

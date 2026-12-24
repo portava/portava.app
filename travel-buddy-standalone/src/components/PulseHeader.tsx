@@ -13,7 +13,7 @@ import { navBarProgress } from '../hooks/useNavBarCollapse.ts';
 import { getMyProfile } from '../services/profile.ts';
 import { PulseLiveCarousel } from './PulseLiveCarousel.tsx';
 import { CreateHubSheet } from './create/CreateHubSheet.tsx';
-import type { CityEvent } from '../types/models.ts';
+import type { CityEvent } from '../types/models.ts'; import { tr } from '../i18n/index.ts';
 
 /**
  * Portava Pulse top bar — approved dark-navy concept.
@@ -39,9 +39,9 @@ const CAROUSEL_H = 92;
 const HERO_H = 34 + CAROUSEL_H + 40;
 
 export function PulseHeader({
-  city = 'Cebu',
-  cityFull = 'Cebu City',
-  availabilityText = 'Open tonight',
+  city = 'Cebu', // i18n-ignore: the name of a city
+  cityFull = 'Cebu City', // i18n-ignore: the name of a city
+  availabilityText = tr('posts.openTonight'),
   filterCount = 0,
   liveEvents,
   onSearch,
@@ -96,7 +96,7 @@ export function PulseHeader({
           onPress={() => router.push('/(tabs)/passport')}
           hitSlop={8}
           accessibilityRole="button"
-          accessibilityLabel="Your profile"
+          accessibilityLabel={tr('posts.yourProfile')}
         >
           {avatarImageUri(avatarUrl) ? (
             <CachedImage source={{ uri: avatarImageUri(avatarUrl) ?? undefined }} style={styles.avatar} />
@@ -108,7 +108,7 @@ export function PulseHeader({
         </Pressable>
 
         <View pointerEvents="none" style={styles.wordmarkWrap}>
-          <Text style={styles.wordmark}>PORTAVA</Text>
+          <Text style={styles.wordmark}>{tr('posts.portava2')}</Text>
         </View>
 
         <View style={{ flex: 1 }} />
@@ -119,7 +119,7 @@ export function PulseHeader({
           onPress={() => setCreateHubOpen(true)}
           hitSlop={8}
           accessibilityRole="button"
-          accessibilityLabel="Create"
+          accessibilityLabel={tr('common.create')}
         >
           <Plus size={17} color={color.ink} />
         </Pressable>
@@ -129,7 +129,7 @@ export function PulseHeader({
           onPress={onSearch ?? (() => router.push('/(tabs)/discovery'))}
           hitSlop={8}
           accessibilityRole="button"
-          accessibilityLabel="Search"
+          accessibilityLabel={tr('common.search')}
         >
           <Search size={17} color={color.ink} />
         </Pressable>
@@ -139,7 +139,7 @@ export function PulseHeader({
           onPress={() => router.push('/(tabs)/messages')}
           hitSlop={8}
           accessibilityRole="button"
-          accessibilityLabel="Telegraph messages"
+          accessibilityLabel={tr('posts.telegraphMessages')}
         >
           <MessageCircle size={17} color={color.ink} />
           {unreadMessages > 0 && (
@@ -158,7 +158,7 @@ export function PulseHeader({
           onPress={onFilter}
           hitSlop={8}
           accessibilityRole="button"
-          accessibilityLabel="Feed filters"
+          accessibilityLabel={tr('posts.feedFilters')}
         >
           <SlidersHorizontal size={17} color={color.ink} />
           {filterCount > 0 && (
@@ -169,7 +169,7 @@ export function PulseHeader({
 
       {/* Hero: Pulse title + subtitle + city/availability pills — collapses */}
       <Animated.View style={[styles.heroClip, animatedHero]}>
-        <Text style={styles.heroTitle}>Pulse</Text>
+        <Text style={styles.heroTitle}>{tr('posts.pulse')}</Text>
         {/* Fixed-height wrapper keeps HERO_H accurate regardless of event count */}
         <View style={styles.carouselSlot}>
           <PulseLiveCarousel events={liveEvents ?? []} />
@@ -180,17 +180,17 @@ export function PulseHeader({
             style={styles.pill}
             onPress={onCityPress ?? (() => router.push('/(tabs)/discovery'))}
             accessibilityRole="button"
-            accessibilityLabel={`Change city, currently ${cityFull || city}`}
+            accessibilityLabel={tr('posts.changeCityCurrently', { cityFull: cityFull || city })}
           >
             <MapPin size={12} color={pv.teal} />
-            <Text style={styles.pillText} numberOfLines={1}>My City: {city}</Text>
+            <Text style={styles.pillText} numberOfLines={1}>{tr('posts.myCity', { city })}</Text>
           </Pressable>
 
           <Pressable
             style={styles.pill}
             onPress={() => router.push('/availability')}
             accessibilityRole="button"
-            accessibilityLabel="Edit availability"
+            accessibilityLabel={tr('posts.editAvailability')}
           >
             <View style={styles.liveDot} />
             <Text style={styles.pillText} numberOfLines={1}>{availabilityText}</Text>
@@ -263,7 +263,7 @@ const styles = StyleSheet.create({
   badge: {
     position: 'absolute',
     top: -3,
-    right: -3,
+    end: -3,
     minWidth: 15,
     height: 15,
     borderRadius: 8,

@@ -40,7 +40,7 @@
  * surface may appear at all, and it wins. The withholding is reported with the
  * server's own reason, never silently.
  */
-import type { TripToday } from './tripToday.ts';
+import { clockThere, commitmentLine, type TodayCurrentPlan, type TripToday } from './tripToday.ts'; import { formatSpan, tr } from '../../../i18n/index.ts'; import { shownCode, shownCodeLabel } from '../../../lib/shownCode.ts'; import { commaList, dotted } from '../../../lib/inLine.ts';
 
 /** §3.2's eight, exactly as `domain/trips/services/TripOperationalPhase.ts` emits them. */
 export const OPERATIONAL_PHASES = [
@@ -68,38 +68,38 @@ export interface PhasePresentation {
 
 const P: Record<OperationalPhase, PhasePresentation> = {
   ARRIVAL_DAY: {
-    focus: 'Arrival logistics, accommodation, crew arrivals, payments/connectivity basics.',
+    focus: tr('tripLive.arrivalLogisticsAccommodationCrewArrivals'),
     lead: ['actions', 'crew', 'commitment'], suppress: [], suppressionReason: null,
   },
   FREE_TIME: {
-    focus: 'Temporal Freedom windows, Saved Ideas, nearby opportunities, social availability.',
+    focus: tr('tripLive.temporalFreedomWindowsSavedIdeasNearby'),
     lead: ['windows', 'opportunities', 'crew'], suppress: [], suppressionReason: null,
   },
   ACTIVE_PLAN: {
-    focus: 'Current activity, participants, next constraint, leave-by time if relevant.',
+    focus: tr('tripLive.currentActivityParticipantsNextConstraint'),
     lead: ['plan', 'commitment', 'crew'], suppress: [], suppressionReason: null,
   },
   TRANSIT: {
-    focus: 'Route, destination, ETA, group progress, transport state.',
+    focus: tr('tripLive.routeDestinationEtaGroupProgressTransport'),
     lead: ['commitment', 'crew', 'plan'], suppress: [], suppressionReason: null,
   },
   NIGHTLIFE: {
-    focus: 'Live vibe, crowd movement, queue/entry constraints, crew state, safe return.',
+    focus: tr('tripLive.liveVibeCrowdMovementQueueEntryConstraints'),
     lead: ['crew', 'opportunities', 'commitment'], suppress: [], suppressionReason: null,
   },
   REST: {
-    focus: 'Suppress low-value interruptions and avoid aggressive recommendation churn.',
+    focus: tr('tripLive.suppressLowValueInterruptionsAvoidAggressive'),
     lead: ['health', 'actions'], suppress: ['opportunities', 'windows'],
-    suppressionReason: 'resting — low-value interruptions are suppressed (§3.2)',
+    suppressionReason: tr('tripLive.restingWithheld'),
   },
   DEPARTURE_DAY: {
-    focus: 'Checkout, baggage, airport timing, remaining viable opportunities.',
+    focus: tr('tripLive.checkoutBaggageAirportTimingRemaining'),
     lead: ['commitment', 'actions', 'opportunities'], suppress: [], suppressionReason: null,
   },
   DISRUPTED: {
-    focus: 'Recovery-first UX. Entertainment/commercial surfaces are deprioritized.',
+    focus: tr('tripLive.recoveryFirstUxEntertainmentCommercial'),
     lead: ['health', 'actions', 'commitment'], suppress: ['opportunities'],
-    suppressionReason: 'recovery first — entertainment and commercial surfaces are deprioritised (§3.2)',
+    suppressionReason: tr('tripLive.recoveryWithheld'),
   },
 };
 
@@ -114,51 +114,51 @@ export function phasePresentation(phase: unknown): PhasePresentation | null {
 
 export interface PhaseSection { key: SectionKey; label: string; detail: string }
 
-const hhmm = (iso: string | null | undefined): string | null => {
-  if (!iso) return null;
-  const t = Date.parse(iso);
-  return Number.isFinite(t) ? new Date(t).toISOString().slice(11, 16) : null;
+/** The names the card shows: English has the server's own words. */
+export const PHASE_NAME: Record<OperationalPhase, string> = {
+  ARRIVAL_DAY: tr('tripLive.phaseArrivalDay'), FREE_TIME: tr('tripLive.phaseFreeTime'), ACTIVE_PLAN: tr('tripLive.phaseActivePlan'), TRANSIT: tr('tripLive.phaseTransit'),
+  NIGHTLIFE: tr('tripLive.phaseNightlife'), REST: tr('tripLive.phaseRest'), DEPARTURE_DAY: tr('tripLive.phaseDepartureDay'), DISRUPTED: tr('tripLive.phaseDisrupted'),
 };
 
 /** The content of one section, drawn from the projection. Null when it has nothing to say. */
-function section(key: SectionKey, t: TripToday): PhaseSection | null {
+function section(key: SectionKey, t: TripToday, zone?: string | null): PhaseSection | null {
   switch (key) {
     case 'plan': {
       const p = t.currentPlan;
       if (!p) return null;
-      return { key, label: 'Now', detail: `${p.title ?? 'a plan'}${p.locationName ? ` at ${p.locationName}` : ''}${p.status ? ` — ${p.status}` : ''}` };
+      return { key, label: tr('tripLive.nowLabel'), detail: planLine(p) };
     }
     case 'commitment': {
       const c = t.nextCommitment;
       if (!c) return null;
-      const arrive = hhmm(c.arriveBy); const leave = hhmm(c.mustLeaveBy);
-      return { key, label: 'Next', detail: `${c.type}${arrive ? `, arrive by ${arrive}` : ''}${leave ? ` — leave by ${leave}` : ' — leave-by unknown'}` };
+      // Said as the second of the five answers says it.
+      return { key, label: tr('common.next'), detail: commitmentLine(c, zone) };
     }
     case 'windows': {
       const w = t.freeWindows[0];
-      if (!w) return null;
-      return { key, label: 'Free', detail: `${w.durationMinutes} min until ${hhmm(w.endsAt) ?? 'later'}${w.certified ? '' : ' (not certified)'}` };
+      if (!w) return null; const span = formatSpan(w.durationMinutes, 'minute', 'short'); const time = clockThere(w.endsAt, zone);
+      return { key, label: tr('tripLive.free'), detail: time ? tr(w.certified ? 'tripLive.until' : 'tripLive.untilNotCertified', { span, time }) : tr(w.certified ? 'tripLive.untilLater' : 'tripLive.untilLaterNotCertified', { span }) };
     }
     case 'crew': {
       const c = t.crewSummary;
       if (!c.featureEnabled) return null;
-      const bits = [`${c.accepted} of ${c.total}`];
-      if (c.liveSharing) bits.push(`${c.liveSharing} sharing`);
-      if (c.safeReturnActive) bits.push(`${c.safeReturnActive} on safe return`);
-      return { key, label: 'Crew', detail: bits.join(' · ') };
+      const bits = [tr('tripLive.crewOf', { accepted: c.accepted, total: c.total })];
+      if (c.liveSharing) bits.push(tr('tripLive.sharing', { count: c.liveSharing }));
+      if (c.safeReturnActive) bits.push(tr('tripLive.onSafeReturn', { count: c.safeReturnActive }));
+      return { key, label: tr('tripLive.crew'), detail: dotted(...bits) };
     }
     case 'opportunities': {
       if (t.opportunities.status !== 'ok' || t.opportunities.items.length === 0) return null;
-      return { key, label: 'Could do', detail: `${t.opportunities.items.length} thing(s) — ${t.opportunities.items.slice(0, 2).map((o) => o.title ?? o.label ?? 'an idea').join(', ')}` };
+      return { key, label: tr('tripLive.couldDo'), detail: tr('tripLive.thingS', { count: t.opportunities.items.length, items: commaList(t.opportunities.items.slice(0, 2).map((o) => o.title ?? o.label ?? tr('tripLive.anIdea'))) }) };
     }
     case 'actions': {
       if (t.unresolvedActions.length === 0) return null;
       const critical = t.unresolvedActions.filter((u) => u.severity === 'critical').length;
-      return { key, label: 'To sort out', detail: `${t.unresolvedActions.length} open${critical > 0 ? `, ${critical} critical` : ''} — ${t.unresolvedActions[0]!.detail}` };
+      return { key, label: tr('tripLive.toSortOut'), detail: critical > 0 ? tr('tripLive.openCritical', { count: t.unresolvedActions.length, critical, detail: t.unresolvedActions[0]!.detail }) : tr('tripLive.open', { count: t.unresolvedActions.length, detail: t.unresolvedActions[0]!.detail }) };
     }
     case 'health': {
       if (t.health === 'HEALTHY' && t.healthReasons.length === 0) return null;
-      return { key, label: 'State', detail: `${t.health}${t.healthReasons.length > 0 ? ` — ${t.healthReasons[0]!.detail}` : ''}` };
+      return { key, label: tr('tripLive.state'), detail: t.healthReasons.length > 0 ? tr('tripLive.healthWithReason', { health: shownCodeLabel(t.health), reason: t.healthReasons[0]!.detail }) : shownCodeLabel(t.health) };
     }
     default:
       return null;
@@ -180,20 +180,20 @@ export interface PhaseView {
  * with the reason, because a card that quietly drops content and a card with
  * nothing to show look identical.
  */
-export function phaseView(t: TripToday): PhaseView {
+export function phaseView(t: TripToday, zone?: string | null): PhaseView {
   const phase = isOperationalPhase(t.nowState.phase) ? t.nowState.phase : null;
   const pres = phase ? P[phase] : null;
   if (!pres) return { phase: null, focus: t.nowState.primaryFocus ?? null, sections: [], withheld: [] };
   const suppressed = new Map<SectionKey, string>();
-  for (const k of pres.suppress) suppressed.set(k, pres.suppressionReason ?? 'suppressed by the phase');
+  for (const k of pres.suppress) suppressed.set(k, pres.suppressionReason ?? tr('tripLive.withheldByPhase'));
   // §17.2 outranks §3.2: a switch that suppressed discovery suppresses it in
   // the phase block too, in the server's words.
   if (t.attention.suppression.discovery || t.attention.suppression.commercial) {
-    suppressed.set('opportunities', t.attention.suppression.detail ?? t.attention.suppression.reason ?? `withheld by the ${t.attention.mode} switch (§17.2)`);
+    suppressed.set('opportunities', t.attention.suppression.detail ?? t.attention.suppression.reason ?? tr('tripLive.withheldByMode', { mode: shownCode(t.attention.mode) }));
   }
   const sections = pres.lead
     .filter((k) => !suppressed.has(k))
-    .map((k) => section(k, t))
+    .map((k) => section(k, t, zone))
     .filter((s): s is PhaseSection => s !== null);
   const withheld = [...suppressed.entries()]
     .filter(([k]) => section(k, t) !== null)
@@ -206,4 +206,16 @@ export function phaseSuppresses(t: TripToday, key: SectionKey): boolean {
   if (key === 'opportunities' && (t.attention.suppression.discovery || t.attention.suppression.commercial)) return true;
   const pres = phasePresentation(t.nowState.phase);
   return pres ? pres.suppress.includes(key) : false;
+}
+
+/** The same for the sections, named when a phase withholds one. */
+export const SECTION_NAME: Record<SectionKey, string> = {
+  plan: tr('tripLive.sectionPlan'), commitment: tr('tripLive.sectionCommitment'), windows: tr('tripLive.sectionWindows'), crew: tr('tripLive.sectionCrew'),
+  opportunities: tr('tripLive.sectionOpportunities'), actions: tr('tripLive.sectionActions'), health: tr('tripLive.sectionHealth'),
+};
+
+function planLine(p: TodayCurrentPlan): string {
+  const title = p.title ?? tr('tripLive.aPlan'); const place = p.locationName; const status = p.status ? shownCode(p.status) : null;
+  if (place) return status ? tr('tripLive.planAtWithStatus', { title, place, status }) : tr('tripLive.planAt', { title, place });
+  return status ? tr('tripLive.planWithStatus', { title, status }) : title;
 }

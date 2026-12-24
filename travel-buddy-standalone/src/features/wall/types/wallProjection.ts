@@ -15,7 +15,7 @@
  */
 
 import type { ContextThread } from './contextThread.ts';
-import type { LiveForYouItem } from './liveForYou.ts';
+import type { LiveForYouItem } from './liveForYou.ts'; import { tr } from '../../../i18n/index.ts';
 
 // ── Primitive Wall-facing value shapes ───────────────────────────────────────
 
@@ -114,13 +114,13 @@ export function truthClassMayRenderAsObservation(cls: WallTruthClass | undefined
 export function truthQualifierLabel(cls: WallTruthClass | undefined): string | null {
   switch (cls) {
     case 'predicted':
-      return 'Scheduled';
+      return tr('posts.scheduled');
     case 'inferred':
-      return 'Inferred';
+      return tr('posts.inferred');
     case 'stale':
-      return 'Out of date';
+      return tr('posts.outOfDate');
     case 'unknown':
-      return 'Unconfirmed';
+      return tr('posts.unconfirmed');
     default:
       return null;
   }

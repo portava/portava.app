@@ -21,7 +21,7 @@ import type { PassportStamp } from '../types/models.ts';
 import { resolveArtwork } from '../lib/stampArtworkResolver.ts';
 import { STAMP_RARITY_LABELS, STAMP_RARITY_COLORS } from '../types/stampArtwork.ts';
 import { StampSvgFrame } from './StampSvgFrame.tsx';
-import { dot } from '../theme/tokens.ts';
+import { dot } from '../theme/tokens.ts'; import { tr } from '../i18n/index.ts';
 
 type IconCmp = ComponentType<{ size?: number; color?: string; strokeWidth?: number }>;
 
@@ -97,9 +97,9 @@ export function StampShareCard({
 
       {/* App branding */}
       <View style={styles.brandRow}>
-        <Text style={styles.brandText}>PORTAVA</Text>
+        <Text style={styles.brandText}>{tr('stamps.portava')}</Text>
         <Text style={styles.brandDivider}>·</Text>
-        <Text style={styles.brandText}>PASSPORT STAMP</Text>
+        <Text style={styles.brandText}>{tr('stamps.passportStamp')}</Text>
       </View>
 
       {/* Stamp artwork */}
@@ -121,7 +121,7 @@ export function StampShareCard({
               onLoad={settle}
               onError={() => setArtFailed(true)}
               accessibilityIgnoresInvertColors
-              accessibilityLabel={`${art.categoryLabel} stamp artwork`}
+              accessibilityLabel={tr('stamps.stampArtwork', { categoryLabel: art.categoryLabel })}
             />
           </View>
         ) : (
@@ -164,16 +164,16 @@ export function StampShareCard({
         {displaySublabel && (
           <Text style={styles.displaySublabel}>{displaySublabel}</Text>
         )}
-        <Text style={styles.categoryLabel}>{art.categoryLabel} STAMP</Text>
+        <Text style={styles.categoryLabel}>{tr('stamps.stamp3', { categoryLabel: art.categoryLabel })}</Text>
         {!isPublic && (
-          <Text style={styles.privacyNote}>📍 Location details private</Text>
+          <Text style={styles.privacyNote}>{tr('stamps.locationDetailsPrivate')}</Text>
         )}
       </View>
 
       {/* Footer */}
       <View style={styles.footer}>
         {username && <Text style={styles.footerText}>@{username}</Text>}
-        <Text style={styles.footerText}>travel-buddy.app</Text>
+        <Text style={styles.footerText}>{tr('stamps.travelBuddyApp')}</Text>
       </View>
     </View>
   );

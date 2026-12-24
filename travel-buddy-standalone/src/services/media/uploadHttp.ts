@@ -13,27 +13,27 @@ import type { ResumableTransport } from './resumableUpload.ts';
 import { extractVideoPoster } from './mediaProcessing.ts';
 import { captureObservedOwnerSnapshot } from '../observedOwnerSnapshot.ts';
 import { messagingOwnerToken } from '../messagingOwnerRequest.ts'; import { answeredElsewhere } from '../../lib/answerAddress.ts';
-import type { UploadLifetime } from './uploadLifetime.ts';
+import type { UploadLifetime } from './uploadLifetime.ts'; import { tr } from '../../i18n/index.ts';
 
 function uploadApiUrl(path: string): string {
   const raw = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
-  if (!raw || /[\s\\?#@]/.test(raw)) throw new Error('A secure upload API origin is required');
+  if (!raw || /[\s\\?#@]/.test(raw)) throw new Error('A secure upload API origin is required'); // i18n-ignore: only a build with a wrong server address gets here
   const base = new URL(raw);
-  if (base.protocol !== 'https:' || base.pathname !== '/' || !path.startsWith('/api/')) throw new Error('Invalid upload API endpoint');
+  if (base.protocol !== 'https:' || base.pathname !== '/' || !path.startsWith('/api/')) throw new Error('Invalid upload API endpoint'); // i18n-ignore: as above
   const url = new URL(path, base);
-  if (url.origin !== base.origin || url.hash || /[\\]/.test(path)) throw new Error('Invalid upload API endpoint');
+  if (url.origin !== base.origin || url.hash || /[\\]/.test(path)) throw new Error('Invalid upload API endpoint'); // i18n-ignore: as above
   return url.href;
 }
 
 async function deadline<T>(work: () => Promise<T>, signal?: AbortSignal, ms = 30_000): Promise<T> {
-  if (signal?.aborted) throw new Error('Upload interrupted');
+  if (signal?.aborted) throw new UploadStopped(tr('media.uploadInterrupted'));
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stop = () => {};
   try {
     const cancelled = new Promise<never>((_resolve, reject) => {
-      stop = () => reject(new Error('Upload interrupted'));
+      stop = () => reject(new UploadStopped(tr('media.uploadInterrupted')));
       signal?.addEventListener('abort', stop, { once: true });
-      timer = setTimeout(() => reject(new Error('Upload timed out')), ms);
+      timer = setTimeout(() => reject(new UploadStopped(tr('media.uploadTimedOut'))), ms);
     });
     return await Promise.race([cancelled, work()]);
   } finally { clearTimeout(timer); signal?.removeEventListener('abort', stop); }
@@ -41,26 +41,26 @@ async function deadline<T>(work: () => Promise<T>, signal?: AbortSignal, ms = 30
 
 async function ownedToken(lifetime?: UploadLifetime) {
   const owner = lifetime?.owner ?? captureObservedOwnerSnapshot();
-  if (!owner?.isCurrent()) throw new Error('Upload session changed');
+  if (!owner?.isCurrent()) throw new Error(tr('media.uploadSessionChanged'));
   const token = await deadline(() => messagingOwnerToken(owner), lifetime?.signal);
-  if (!token || !owner.isCurrent()) throw new Error('Upload session changed');
+  if (!token || !owner.isCurrent()) throw new Error(tr('media.uploadSessionChanged'));
   return { token, owner };
 }
 
 async function boundedFetch(url: string, options: RequestInit, lifetime?: UploadLifetime, milliseconds = 30_000): Promise<{ status: number; ok: boolean; headers: Headers; body: unknown }> {
-  if (lifetime && (!lifetime.isCurrent() || lifetime.signal.aborted)) throw new Error('Upload interrupted');
+  if (lifetime && (!lifetime.isCurrent() || lifetime.signal.aborted)) throw new Error(tr('media.uploadInterrupted'));
   const controller = new AbortController();
   const abort = () => controller.abort();
   const timer = setTimeout(abort, milliseconds);
   lifetime?.signal.addEventListener('abort', abort);
   try {
     const response = await deadline(() => fetch(url, { ...options, redirect: 'error', credentials: 'omit', cache: 'no-store', signal: controller.signal }), controller.signal, milliseconds);
-    if (answeredElsewhere(response, url)) throw new Error('Upload API redirected');
+    if (answeredElsewhere(response, url)) throw new Error(tr('media.uploadApiRedirected'));
     const body: unknown = await deadline(() => response.json(), controller.signal, milliseconds).catch((error: unknown) => {
-      if (controller.signal.aborted || error instanceof Error && /interrupted|timed out/.test(error.message)) throw error;
+      if (controller.signal.aborted || error instanceof UploadStopped) throw error;
       return null;
     });
-    if (controller.signal.aborted) throw new Error('Upload request interrupted');
+    if (controller.signal.aborted) throw new Error(tr('media.uploadRequestInterrupted'));
     return { status: response.status, ok: response.ok, headers: response.headers, body };
   }
   finally { clearTimeout(timer); lifetime?.signal.removeEventListener('abort', abort); }
@@ -75,7 +75,7 @@ export async function apiCall(
 ): Promise<{ status: number; body: unknown; retryAfter: string | null }> {
   const endpoint = uploadApiUrl(path);
   const { token, owner } = await ownedToken(lifetime);
-  if (!owner.isCurrent()) throw new Error('Upload session changed');
+  if (!owner.isCurrent()) throw new Error(tr('media.uploadSessionChanged'));
   const res = await boundedFetch(endpoint, {
     method,
     headers: {
@@ -84,7 +84,7 @@ export async function apiCall(
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   }, lifetime);
-  if (!owner.isCurrent()) throw new Error('Upload session changed');
+  if (!owner.isCurrent()) throw new Error(tr('media.uploadSessionChanged'));
   return { status: res.status, body: res.body, retryAfter: res.headers.get('retry-after') };
 }
 
@@ -97,7 +97,7 @@ export function putPart(
   lifetime?: UploadLifetime,
 ): Promise<{ status: number; retryAfter: string | null }> {
   return new Promise((resolve, reject) => {
-    if (lifetime && (!lifetime.isCurrent() || lifetime.signal.aborted)) { reject(new Error('Upload interrupted')); return; }
+    if (lifetime && (!lifetime.isCurrent() || lifetime.signal.aborted)) { reject(new Error(tr('media.uploadInterrupted'))); return; }
     const xhr = new XMLHttpRequest();
     const abort = () => xhr.abort();
     xhr.addEventListener('loadend', () => lifetime?.signal.removeEventListener('abort', abort));
@@ -106,9 +106,9 @@ export function putPart(
       if (e.lengthComputable) onSent?.(e.loaded);
     });
     xhr.onload = () => resolve({ status: xhr.status, retryAfter: xhr.getResponseHeader('retry-after') });
-    xhr.onerror = () => reject(new Error('Network error during upload'));
-    xhr.ontimeout = () => reject(new Error('Upload timed out'));
-    xhr.onabort = () => reject(new Error('Upload cancelled'));
+    xhr.onerror = () => reject(new Error(tr('media.networkErrorDuringUpload')));
+    xhr.ontimeout = () => reject(new Error(tr('media.uploadTimedOut')));
+    xhr.onabort = () => reject(new Error(tr('media.uploadCancelled2')));
     xhr.open('PUT', url);
     xhr.timeout = 15 * 60_000;
     xhr.setRequestHeader('Content-Type', contentType);
@@ -182,3 +182,6 @@ export function acknowledgedPostcard(status: number, body: unknown): boolean {
     ((b.mediaCount === undefined && b.hasVideo === undefined) ||
       (Number.isSafeInteger(b.mediaCount) && Number(b.mediaCount) >= 0 && typeof b.hasVideo === 'boolean'));
 }
+
+/** The deadline or a cancel ended the request, whatever the language says about it. */
+class UploadStopped extends Error {}

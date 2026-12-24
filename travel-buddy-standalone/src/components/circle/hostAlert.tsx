@@ -11,7 +11,7 @@ import { AccessibilityInfo, AppState, Platform, Pressable, ScrollView, StyleShee
 import { ANONYMOUS_VIEWER, onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts';
 import { currentAccountKey, onObservedLoginChange } from '../../services/observedOwnerSnapshot.ts';
 import { color, radius, type as t } from '../../theme/tokens.ts';
-import type { NeedHelpFailureCopy } from './needHelpCopy.ts';
+import type { NeedHelpFailureCopy } from './needHelpCopy.ts'; import { tr } from '../../i18n/index.ts';
 
 /** `again` sends the alert once more, where that can help. */
 type Failure = NeedHelpFailureCopy & { again?: () => void };
@@ -75,17 +75,17 @@ export function HostAlertFailure({ hostAlert, onSafeReturn, bottomInset }: {
             onPress={() => { failure.again?.(); }}
             disabled={alerting}
             accessibilityRole="button"
-            accessibilityLabel={alerting ? 'Alerting the host' : 'Try Again'}
+            accessibilityLabel={alerting ? tr('circle.alertingTheHost') : tr('common.tryAgain2')}
             accessibilityState={{ busy: alerting, disabled: alerting }}
           >
-            <Text style={s.btnText}>{alerting ? 'Alerting the host…' : 'Try Again'}</Text>
+            <Text style={s.btnText}>{alerting ? tr('circle.alertingTheHost2') : tr('common.tryAgain2')}</Text>
           </Pressable>
         ) : null}
-        <Pressable style={s.btn} onPress={onSafeReturn} accessibilityRole="button" accessibilityLabel="Open Safe Return">
-          <Text style={s.btnText}>Open Safe Return</Text>
+        <Pressable style={s.btn} onPress={onSafeReturn} accessibilityRole="button" accessibilityLabel={tr('circle.openSafeReturn')}>
+          <Text style={s.btnText}>{tr('circle.openSafeReturn')}</Text>
         </Pressable>
-        <Pressable style={s.btn} onPress={clearFailure} accessibilityRole="button" accessibilityLabel="Dismiss">
-          <Text style={s.btnText}>Dismiss</Text>
+        <Pressable style={s.btn} onPress={clearFailure} accessibilityRole="button" accessibilityLabel={tr('common.dismiss')}>
+          <Text style={s.btnText}>{tr('common.dismiss')}</Text>
         </Pressable>
       </View>
     </View>

@@ -19,7 +19,7 @@ import {
 } from 'react-native';
 import { showAlert } from '../../lib/showAlert.ts';
 import Slider from '@react-native-community/slider';
-import { X, MapPin, Star, AlertTriangle, Check, Map, List, Maximize2 } from 'lucide-react-native';
+import { X, MapPin, Star, AlertTriangle, Check, Map, Maximize2 } from 'lucide-react-native'; import { List } from '../icons/directional.tsx';
 import { LocationCheckMapPicker } from './LocationCheckMapPicker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, space, radius, type as t, shadow, dot} from '../../theme/tokens.ts';
@@ -31,7 +31,7 @@ import {
 } from '../../services/neighborhoods.ts';
 import { useTripSavedPlaces } from '../../hooks/useTripSavedPlaces.ts';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { loadViewMode, saveViewMode } from './locationCheckViewModeStorage.ts';
+import { loadViewMode, saveViewMode } from './locationCheckViewModeStorage.ts'; import { codeText, formatDistance, formatPercent, parseTypedCoordinate, tr } from '../../i18n/index.ts'; import { trx } from '../../i18n/rich.ts'; import { ltrInput, sliderInverted } from '../../i18n/direction.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -75,17 +75,17 @@ let _sessionMapFullScreen = false;
 // ── Constants ─────────────────────────────────────────────────────────────────
 
 const SLEEP_OPTIONS: Array<{ value: SleepVsPlay; label: string; sub: string }> = [
-  { value: 'inside', label: 'Inside the Action', sub: 'Stay where it all happens' },
-  { value: 'close', label: 'Close to the Action', sub: 'Easy access, quieter nights' },
-  { value: 'away', label: 'Away from the Action', sub: 'Peaceful, then venture out' },
+  { value: 'inside', label: tr('itinerary.insideTheAction'), sub: tr('itinerary.stayWhereAllHappens') },
+  { value: 'close', label: tr('itinerary.closeToTheAction'), sub: tr('itinerary.easyAccessQuieterNights') },
+  { value: 'away', label: tr('itinerary.awayFromTheAction'), sub: tr('itinerary.peacefulThenVentureOut') },
 ];
 
 const PRIORITY_KEYS: Array<{ key: keyof Prefs['priorities']; label: string }> = [
-  { key: 'nightlife', label: 'Nightlife' },
-  { key: 'food', label: 'Food & Dining' },
-  { key: 'culture', label: 'Culture & Arts' },
-  { key: 'shopping', label: 'Shopping' },
-  { key: 'quiet', label: 'Quiet & Green Space' },
+  { key: 'nightlife', label: tr('itinerary.nightlife') },
+  { key: 'food', label: tr('itinerary.foodDining') },
+  { key: 'culture', label: tr('itinerary.cultureArts') },
+  { key: 'shopping', label: tr('itinerary.shopping') },
+  { key: 'quiet', label: tr('itinerary.quietGreenSpace') },
 ];
 
 const DEFAULT_PREFS: Prefs = {
@@ -124,17 +124,17 @@ function AreaCard({
     <View style={[styles.areaCard, isCompassPick && styles.areaCardCompass]}>
       <View style={styles.areaCardHeader}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.areaName}>{area.name}</Text>
+          <Text style={styles.areaName}>{area.nameText ?? area.name}</Text>
           {isCompassPick && (
             <View style={styles.compassBadge}>
               <Star size={11} color={color.deep} />
-              <Text style={styles.compassBadgeText}>Compass Pick</Text>
+              <Text style={styles.compassBadgeText}>{tr('itinerary.compassPick2')}</Text>
             </View>
           )}
         </View>
         {matchPct != null && (
           <View style={styles.matchBadge}>
-            <Text style={styles.matchBadgeText}>{matchPct}%</Text>
+            <Text style={styles.matchBadgeText}>{formatPercent(matchPct)}</Text>
           </View>
         )}
       </View>
@@ -155,7 +155,7 @@ function AreaCard({
       {/* Day / Night description */}
       {Object.entries(area.dayNight).map(([period, desc]) => (
         <Text key={period} style={styles.dayNightLine}>
-          <Text style={styles.dayNightPeriod}>{period === 'day' ? '☀ Day' : '🌙 Night'}: </Text>
+          <Text style={styles.dayNightPeriod}>{period === 'day' ? tr('itinerary.day') : tr('itinerary.night')}: </Text>
           {desc}
         </Text>
       ))}
@@ -172,7 +172,7 @@ function AreaCard({
         <View style={styles.caveatRow}>
           <AlertTriangle size={12} color={color.warn} />
           <Text style={styles.caveatText}>
-            {area.caveat ?? 'Limited data — treat this as a rough guide.'}
+            {area.caveat ?? tr('itinerary.limitedDataTreatRoughGuide')}
           </Text>
         </View>
       )}
@@ -237,10 +237,10 @@ export function LocationCheckSheet({
   }
 
   async function handleCheck() {
-    const latNum = parseFloat(lat);
-    const lngNum = parseFloat(lng);
+    const latNum = parseTypedCoordinate(lat) ?? NaN;
+    const lngNum = parseTypedCoordinate(lng) ?? NaN;
     if (isNaN(latNum) || isNaN(lngNum)) {
-      showAlert('Invalid coordinates', 'Enter valid latitude and longitude numbers.');
+      showAlert(tr('itinerary.invalidCoordinates'), tr('itinerary.enterValidLatitudeLongitudeNumbers'));
       return;
     }
     setLoading(true);
@@ -253,7 +253,7 @@ export function LocationCheckSheet({
     if (result) {
       setVerdict(result as unknown as LocationVerdict);
     } else {
-      showAlert('Check failed', 'Could not verify this location. Try again.');
+      showAlert(tr('itinerary.checkFailed'), tr('itinerary.couldNotVerifyLocationTryAgain'));
     }
   }
 
@@ -271,8 +271,8 @@ export function LocationCheckSheet({
   return (
     <View style={styles.locationSheet}>
       <View style={styles.locationSheetHeader}>
-        <Text style={styles.locationSheetTitle}>Check this location</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Close neighborhood matches" onPress={onClose} hitSlop={8}>
+        <Text style={styles.locationSheetTitle}>{tr('itinerary.checkThisLocation')}</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('itinerary.closeNeighborhoodMatches')} onPress={onClose} hitSlop={8}>
           <X size={20} color={color.mute} />
         </Pressable>
       </View>
@@ -285,11 +285,11 @@ export function LocationCheckSheet({
             onPress={() => { setPreferredMode('map'); setSessionOverride(null); saveViewMode(AsyncStorage, tripId, 'map'); }}
             accessibilityRole="tab"
             accessibilityState={{ selected: viewMode === 'map' }}
-            accessibilityLabel="Map view"
+            accessibilityLabel={tr('itinerary.mapView')}
           >
             <Map size={14} color={viewMode === 'map' ? color.onInk : color.mute} />
             <Text style={[styles.viewModeBtnText, viewMode === 'map' && styles.viewModeBtnTextActive]}>
-              Map
+              {tr('itinerary.map')}
             </Text>
           </Pressable>
           <Pressable
@@ -297,11 +297,11 @@ export function LocationCheckSheet({
             onPress={() => { setPreferredMode('list'); setSessionOverride(null); saveViewMode(AsyncStorage, tripId, 'list'); }}
             accessibilityRole="tab"
             accessibilityState={{ selected: viewMode === 'list' }}
-            accessibilityLabel="List view"
+            accessibilityLabel={tr('itinerary.listView')}
           >
             <List size={14} color={viewMode === 'list' ? color.onInk : color.mute} />
             <Text style={[styles.viewModeBtnText, viewMode === 'list' && styles.viewModeBtnTextActive]}>
-              List
+              {tr('itinerary.list')}
             </Text>
           </Pressable>
         </View>
@@ -312,47 +312,47 @@ export function LocationCheckSheet({
           {/* Checked place name */}
           {selectedPlaceName ? (
             <Text style={[styles.verdictLabel, { marginBottom: space.xs }]}>
-              Checking: <Text style={styles.verdictValue}>{selectedPlaceName}</Text>
+              {trx('itinerary.checking2', { selectedPlaceName: <Text style={styles.verdictValue}>{selectedPlaceName}</Text> })}
             </Text>
           ) : null}
 
           {/* Verdict label */}
           <Text style={styles.verdictLabel} testID="verdict-label">
-            Fit:{' '}
-            <Text style={styles.verdictValue}>
-              {verdict.verdict === 'good_fit' ? '✓ Good fit'
-                : verdict.verdict === 'moderate' ? '~ Moderate fit'
-                : verdict.verdict === 'consider_alternatives' ? '⚠ Consider alternatives'
-                : 'Insufficient data'}
-            </Text>
+            {trx('itinerary.fit', { value: <Text style={styles.verdictValue}>
+              {verdict.verdict === 'good_fit' ? tr('itinerary.goodFit')
+                : verdict.verdict === 'moderate' ? tr('itinerary.moderateFit')
+                : verdict.verdict === 'consider_alternatives' ? tr('itinerary.considerAlternatives')
+                : tr('itinerary.insufficientData')}
+            </Text> })
+}
           </Text>
 
           {/* Distance to center of gravity */}
           {verdict.distanceToCenterOfGravityKm != null && (
             <Text style={styles.verdictLabel}>
-              Distance to trip center:{' '}
-              <Text style={styles.verdictValue}>{verdict.distanceToCenterOfGravityKm} km</Text>
+              {trx('itinerary.distanceToTripCenter', { distance: <Text style={styles.verdictValue}>{formatDistance(verdict.distanceToCenterOfGravityKm, 'km')}</Text> })
+}
             </Text>
           )}
 
           {/* Area fit */}
           {verdict.areaFit != null && (
             <Text style={styles.verdictLabel}>
-              Nearest area:{' '}
-              <Text style={styles.verdictValue}>
+              {trx('itinerary.nearestArea', { text: <Text style={styles.verdictValue}>
                 {verdict.areaFit.areaName}
-                {verdict.areaFit.matchScore != null ? ` (${Math.round(verdict.areaFit.matchScore * 100)}% match)` : ''}
-              </Text>
+                {verdict.areaFit.matchScore != null ? ` ${tr('itinerary.match', { matchScore: Math.round(verdict.areaFit.matchScore * 100) })}` : ''}
+              </Text> })
+}
             </Text>
           )}
 
           {/* Nearest saved places */}
           {verdict.nearestSavedPlaces.length > 0 && (
             <>
-              <Text style={[styles.verdictLabel, { marginTop: space.xs }]}>Nearby saved places:</Text>
+              <Text style={[styles.verdictLabel, { marginTop: space.xs }]}>{tr('itinerary.nearbySavedPlaces')}</Text>
               {verdict.nearestSavedPlaces.slice(0, 3).map((p) => (
                 <Text key={p.name} style={styles.verdictLabel}>
-                  {'  '}<Text style={styles.verdictValue}>{p.name}</Text> — {p.distanceKm} km
+                  {'  '}{trx('itinerary.placeAtDistance', { name: <Text style={styles.verdictValue}>{p.name}</Text>, distance: formatDistance(p.distanceKm, 'km') })}
                 </Text>
               ))}
             </>
@@ -361,17 +361,17 @@ export function LocationCheckSheet({
           {/* Center-of-gravity shares */}
           {verdict.centerOfGravity?.shares && Object.keys(verdict.centerOfGravity.shares).length > 0 && (
             <>
-              <Text style={[styles.verdictLabel, { marginTop: space.xs }]}>Trip gravity breakdown:</Text>
+              <Text style={[styles.verdictLabel, { marginTop: space.xs }]}>{tr('itinerary.tripGravityBreakdown')}</Text>
               {Object.entries(verdict.centerOfGravity.shares).map(([k, v]) => (
                 <Text key={k} style={styles.verdictLabel}>
-                  {'  '}{k}: <Text style={styles.verdictValue}>{Math.round(Number(v) * 100)}%</Text>
+                  {'  '}{trx('itinerary.shareOfArea', { name: k, percent: <Text style={styles.verdictValue}>{formatPercent(Math.round(Number(v) * 100))}</Text> })}
                 </Text>
               ))}
             </>
           )}
 
           <Pressable style={styles.locationCheckBtn} onPress={handleCheckAnother}>
-            <Text style={styles.locationCheckBtnText}>Check another</Text>
+            <Text style={styles.locationCheckBtnText}>{tr('itinerary.checkAnother')}</Text>
           </Pressable>
         </View>
       ) : canShowMap && viewMode === 'map' ? (
@@ -394,7 +394,7 @@ export function LocationCheckSheet({
                   style={styles.mapExpandBtn}
                   onPress={() => { _sessionMapFullScreen = true; setMapFullScreen(true); }}
                   accessibilityRole="button"
-                  accessibilityLabel="Expand map to full screen"
+                  accessibilityLabel={tr('itinerary.expandMapFullScreen')}
                   hitSlop={8}
                 >
                   <Maximize2 size={14} color="#fff" />
@@ -402,7 +402,7 @@ export function LocationCheckSheet({
               </View>
             )}
             <Text style={styles.mapPickerHint}>
-              Tap a pin, then "Use this location" to pre-fill coordinates.
+              {tr('itinerary.tapPinThenUseLocationPreFill')}
             </Text>
           </View>
 
@@ -416,11 +416,11 @@ export function LocationCheckSheet({
             <View style={[styles.fullScreenModal, { paddingTop: insets.top }]}>
               {/* Header */}
               <View style={styles.fullScreenHeader}>
-                <Text style={styles.fullScreenHeaderTitle}>Pick a location</Text>
+                <Text style={styles.fullScreenHeaderTitle}>{tr('itinerary.pickALocation')}</Text>
                 <Pressable
                   onPress={() => setMapFullScreen(false)}
                   hitSlop={8}
-                  accessibilityLabel="Close full-screen map"
+                  accessibilityLabel={tr('itinerary.closeFullScreenMap')}
                 >
                   <X size={22} color={color.mute} />
                 </Pressable>
@@ -452,7 +452,7 @@ export function LocationCheckSheet({
             <Text style={styles.savedPlacesSectionLabel}>{placesError}</Text>
           ) : geoPlaces.length > 0 ? (
             <View style={styles.savedPlacesSection}>
-              <Text style={styles.savedPlacesSectionLabel}>Pick a saved place</Text>
+              <Text style={styles.savedPlacesSectionLabel}>{tr('itinerary.pickASavedPlace')}</Text>
               {geoPlaces.map((place) => {
                 const isSelected = selectedPlaceName === place.name;
                 return (
@@ -462,7 +462,7 @@ export function LocationCheckSheet({
                     style={[styles.savedPlaceRow, isSelected && styles.savedPlaceRowSelected]}
                     onPress={() => handleSelectPlace(place)}
                     accessibilityRole="button"
-                    accessibilityLabel={`Select ${place.name}`}
+                    accessibilityLabel={tr('itinerary.select', { name: place.name })}
                   >
                     <View style={styles.savedPlaceIconWrap}>
                       <MapPin size={14} color={isSelected ? color.onInk : color.signal} />
@@ -472,7 +472,7 @@ export function LocationCheckSheet({
                         {place.name}
                       </Text>
                       {place.category ? (
-                        <Text style={styles.savedPlaceCategory} numberOfLines={1}>{place.category}</Text>
+                        <Text style={styles.savedPlaceCategory} numberOfLines={1}>{codeText(place.category)}</Text>
                       ) : null}
                     </View>
                     {isSelected && <Check size={16} color={color.onInk} />}
@@ -481,7 +481,7 @@ export function LocationCheckSheet({
               })}
               <View style={styles.savedPlacesDivider}>
                 <View style={styles.savedPlacesDividerLine} />
-                <Text style={styles.savedPlacesDividerText}>or enter manually</Text>
+                <Text style={styles.savedPlacesDividerText}>{tr('itinerary.orEnterManually')}</Text>
                 <View style={styles.savedPlacesDividerLine} />
               </View>
             </View>
@@ -490,8 +490,8 @@ export function LocationCheckSheet({
           {/* ── Manual coordinate entry ── */}
           <Text style={styles.locationSheetSub}>
             {geoPlaces.length > 0
-              ? 'Adjust coordinates or type new ones below.'
-              : 'Enter coordinates to check how this spot fits your trip preferences.'}
+              ? tr('itinerary.adjustCoordinatesTypeNewOnesBelow')
+              : tr('itinerary.enterCoordinatesCheckHowSpotFitsTrip')}
           </Text>
           {selectedPlaceName ? (
             <View style={styles.selectedPlacePill}>
@@ -500,7 +500,7 @@ export function LocationCheckSheet({
               <Pressable
                 hitSlop={8}
                 onPress={() => { setSelectedPlaceName(null); setSelectedPlaceId(null); }}
-                accessibilityLabel="Clear selected place"
+                accessibilityLabel={tr('itinerary.clearSelectedPlace')}
               >
                 <X size={13} color={color.mute} />
               </Pressable>
@@ -508,27 +508,27 @@ export function LocationCheckSheet({
           ) : null}
           <View style={styles.coordRow}>
             <TextInput
-              style={styles.coordInput}
-              placeholder="Latitude"
+              style={[styles.coordInput, ltrInput()]}
+              placeholder={tr('itinerary.latitude')}
               placeholderTextColor={color.faint}
               keyboardType="decimal-pad"
               value={lat}
               onChangeText={(v) => { setLat(v); setSelectedPlaceName(null); setSelectedPlaceId(null); }}
-              accessibilityLabel="Latitude"
+              accessibilityLabel={tr('itinerary.latitude')}
             />
             <TextInput
-              style={styles.coordInput}
-              placeholder="Longitude"
+              style={[styles.coordInput, ltrInput()]}
+              placeholder={tr('itinerary.longitude')}
               placeholderTextColor={color.faint}
               keyboardType="decimal-pad"
               value={lng}
               onChangeText={(v) => { setLng(v); setSelectedPlaceName(null); setSelectedPlaceId(null); }}
-              accessibilityLabel="Longitude"
+              accessibilityLabel={tr('itinerary.longitude')}
             />
           </View>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Check location"
+            accessibilityLabel={tr('itinerary.checkLocation')}
             accessibilityState={{ busy: Boolean(loading) }}
             style={[styles.locationCheckBtn, loading && { opacity: 0.6 }]}
             onPress={handleCheck}
@@ -536,7 +536,7 @@ export function LocationCheckSheet({
           >
             {loading
               ? <ActivityIndicator size="small" color={color.onInk} />
-              : <Text style={styles.locationCheckBtnText}>Check location</Text>}
+              : <Text style={styles.locationCheckBtnText}>{tr('itinerary.checkLocation')}</Text>}
           </Pressable>
         </ScrollView>
       )}
@@ -594,9 +594,9 @@ export function NeighborhoodMatchSheet({ visible, tripId, onClose }: Neighborhoo
         {/* Header */}
         <View style={styles.header}>
           <Text style={styles.headerTitle}>
-            {step === 1 ? 'Where should I stay?' : 'Neighborhood matches'}
+            {step === 1 ? tr('itinerary.whereShouldIStay') : tr('itinerary.neighborhoodMatches')}
           </Text>
-          <Pressable onPress={handleClose} hitSlop={8} accessibilityLabel="Close">
+          <Pressable onPress={handleClose} hitSlop={8} accessibilityLabel={tr('common.close')}>
             <X size={22} color={color.mute} />
           </Pressable>
         </View>
@@ -606,7 +606,7 @@ export function NeighborhoodMatchSheet({ visible, tripId, onClose }: Neighborhoo
         {/* ── Step 1: Preferences ── */}
         {step === 1 && (
           <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.step1Content} showsVerticalScrollIndicator={false}>
-            <Text style={styles.sectionLabel}>Sleep style</Text>
+            <Text style={styles.sectionLabel}>{tr('itinerary.sleepStyle')}</Text>
             {SLEEP_OPTIONS.map((opt) => (
               <Pressable
                 key={opt.value}
@@ -624,14 +624,14 @@ export function NeighborhoodMatchSheet({ visible, tripId, onClose }: Neighborhoo
               </Pressable>
             ))}
 
-            <Text style={[styles.sectionLabel, { marginTop: space.xl }]}>Priorities</Text>
+            <Text style={[styles.sectionLabel, { marginTop: space.xl }]}>{tr('itinerary.priorities')}</Text>
             {PRIORITY_KEYS.map(({ key, label }) => (
               <View key={key} style={styles.sliderRow}>
                 <View style={styles.sliderLabelRow}>
                   <Text style={styles.sliderLabel}>{label}</Text>
                   <Text style={styles.sliderValue}>{prefs.priorities[key]}</Text>
                 </View>
-                <Slider
+                <Slider inverted={sliderInverted()}
                   minimumValue={0}
                   maximumValue={100}
                   step={1}
@@ -647,7 +647,7 @@ export function NeighborhoodMatchSheet({ visible, tripId, onClose }: Neighborhoo
 
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Find neighborhoods"
+              accessibilityLabel={tr('itinerary.findNeighborhoods')}
               accessibilityState={{ busy: Boolean(submitting) }}
               style={[styles.submitBtn, submitting && { opacity: 0.6 }]}
               onPress={handleSubmitPrefs}
@@ -655,7 +655,7 @@ export function NeighborhoodMatchSheet({ visible, tripId, onClose }: Neighborhoo
             >
               {submitting
                 ? <ActivityIndicator size="small" color={color.onInk} />
-                : <Text style={styles.submitBtnText}>Find neighborhoods →</Text>}
+                : <Text style={styles.submitBtnText}>{tr('itinerary.findNeighborhoods2')}</Text>}
             </Pressable>
           </ScrollView>
         )}
@@ -679,7 +679,7 @@ export function NeighborhoodMatchSheet({ visible, tripId, onClose }: Neighborhoo
               ) : (
                 <View style={styles.emptyState}>
                   <MapPin size={28} color={color.mute} />
-                  <Text style={styles.emptyStateText}>No area data available for this trip.</Text>
+                  <Text style={styles.emptyStateText}>{tr('itinerary.noAreaDataAvailableTrip')}</Text>
                 </View>
               )}
 
@@ -692,10 +692,10 @@ export function NeighborhoodMatchSheet({ visible, tripId, onClose }: Neighborhoo
             <View style={[styles.step2Footer, { paddingBottom: insets.bottom + space.md }]}>
               <Pressable style={styles.locationCheckCta} onPress={() => setLocationCheckOpen(true)}>
                 <MapPin size={15} color={color.signal} />
-                <Text style={styles.locationCheckCtaText}>Check this location</Text>
+                <Text style={styles.locationCheckCtaText}>{tr('itinerary.checkThisLocation')}</Text>
               </Pressable>
               <Pressable style={styles.backBtn} onPress={() => setStep(1)}>
-                <Text style={styles.backBtnText}>← Adjust preferences</Text>
+                <Text style={styles.backBtnText}>{tr('itinerary.adjustPreferences')}</Text>
               </Pressable>
             </View>
 
@@ -913,8 +913,8 @@ const styles = StyleSheet.create({
     backgroundColor: color.paper,
     borderRadius: radius.sm,
     padding: space.sm,
-    borderLeftWidth: 3,
-    borderLeftColor: color.deep,
+    borderStartWidth: 3,
+    borderStartColor: color.deep,
   },
   compassWhyText: {
     ...t.small,
@@ -1097,7 +1097,7 @@ const styles = StyleSheet.create({
   mapExpandBtn: {
     position: 'absolute',
     top: 10,
-    right: 10,
+    end: 10,
     width: 32,
     height: 32,
     borderRadius: 8,

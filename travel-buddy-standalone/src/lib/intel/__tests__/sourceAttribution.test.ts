@@ -22,7 +22,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { sourceLabel, observedVerb, liveState, type LiveIntelClaim } from '../display.ts';
+import { sourceLabel, observedLine, liveState, type LiveIntelClaim } from '../display.ts';
 import { SOURCE_CLASS_LABELS, type SourceClass } from '../contracts.ts';
 
 function claim(over: Partial<LiveIntelClaim> = {}): LiveIntelClaim {
@@ -68,8 +68,8 @@ test('every real class still renders its own label — the fix is not a blanket'
 test('an unattributed claim gets the neutral verb, not "Checked"', () => {
   // "Checked" asserts somebody went and looked. That is the claim we cannot
   // support without knowing who spoke.
-  assert.equal(observedVerb(null), 'As of');
-  assert.equal(observedVerb('verified_firsthand'), 'Checked');
+  assert.equal(observedLine(null, '2026-12-16T10:00:00Z', new Date('2026-12-16T10:06:00Z')), 'As of 6 min ago');
+  assert.equal(observedLine('verified_firsthand', '2026-12-16T10:00:00Z', new Date('2026-12-16T10:06:00Z')), 'Checked 6 min ago');
 });
 
 test('an unattributed claim is NOT live, however strong its band', () => {

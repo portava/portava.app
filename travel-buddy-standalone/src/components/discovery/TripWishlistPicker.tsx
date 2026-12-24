@@ -27,7 +27,7 @@ import {
   StyleSheet,
 } from 'react-native';
 import { currentDiscoveryScope, onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts'; import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
-import { X, MapPin, Check, ListPlus, AlertCircle, Plus } from 'lucide-react-native';
+import { X, MapPin, Check, AlertCircle, Plus } from 'lucide-react-native'; import { ListPlus } from '../icons/directional.tsx';
 import { listMyTrips, type TripRow } from '../../services/trips.ts';
 import {
   toggleSave,
@@ -35,7 +35,7 @@ import {
   type BookmarkedPlace,
 } from '../../services/discoveryBookmarks.ts'; import { applyTripSaveToggle } from '../../features/trips/savedPlaces/tripSavedPlacesSync.ts'; // WP-10: the trip's shared list
 import { color, space, radius, type as t, shadow, avatar } from '../../theme/tokens.ts';
-import { tripPlaceIds } from '../../lib/tripPlaceId.ts';
+import { tripPlaceIds } from '../../lib/tripPlaceId.ts'; import { placeWithCountry, tr } from '../../i18n/index.ts';
 
 // ── Shared payload type ────────────────────────────────────────────────────────
 
@@ -211,11 +211,11 @@ export function TripWishlistPicker({
         <View style={styles.tripInfo}>
           <Text style={styles.tripTitle} numberOfLines={1}>{item.title}</Text>
           <Text style={styles.tripDest} numberOfLines={1}>
-            {item.destinationCity}
-            {item.destinationCountry ? `, ${item.destinationCountry}` : ''}
+            {placeWithCountry(
+              item.destinationCity, item.destinationCountry)}
           </Text>
           {hasError && (
-            <Text style={styles.errorText}>Couldn't save — tap to retry</Text>
+            <Text style={styles.errorText}>{tr('trips.couldntSaveTapRetry')}</Text>
           )}
         </View>
 
@@ -224,7 +224,7 @@ export function TripWishlistPicker({
         ) : isSaved ? (
           <View style={styles.savedChip}>
             <Check size={12} color={color.deep} />
-            <Text style={styles.savedText}>Already saved</Text>
+            <Text style={styles.savedText}>{tr('trips.alreadySaved')}</Text>
           </View>
         ) : hasError ? (
           <AlertCircle size={18} color="#DC2626" />
@@ -253,12 +253,12 @@ export function TripWishlistPicker({
         {/* Header */}
         <View style={styles.header}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.title}>Save to Trip</Text>
+            <Text style={styles.title}>{tr('trips.saveToTrip')}</Text>
             {payload && (
               <Text style={styles.placeName} numberOfLines={1}>{payload.name}</Text>
             )}
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close Save to Trip" onPress={onClose} style={styles.closeBtn} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('trips.closeSaveToTrip')} onPress={onClose} style={styles.closeBtn} hitSlop={8}>
             <X size={20} color={color.ink} />
           </Pressable>
         </View>
@@ -271,16 +271,16 @@ export function TripWishlistPicker({
         ) : loadError ? (
           <View style={styles.center}>
             <AlertCircle size={28} color={color.mute} />
-            <Text style={styles.emptyTitle}>Couldn't load trips</Text>
+            <Text style={styles.emptyTitle}>{tr('trips.couldntLoadTrips')}</Text>
             <Pressable style={styles.retryBtn} onPress={load}>
-              <Text style={styles.retryText}>Try again</Text>
+              <Text style={styles.retryText}>{tr('common.tryAgain')}</Text>
             </Pressable>
           </View>
         ) : trips.length === 0 ? (
           <View style={styles.center}>
-            <Text style={styles.emptyTitle}>No trips yet</Text>
+            <Text style={styles.emptyTitle}>{tr('trips.noTripsYet')}</Text>
             <Text style={styles.emptyDesc}>
-              Create a trip first, then save places to its wishlist.
+              {tr('trips.createTripFirstThenSavePlacesWishlist')}
             </Text>
             <Pressable
               style={styles.createTripBtn}
@@ -291,7 +291,7 @@ export function TripWishlistPicker({
               }}
             >
               <Plus size={15} color={color.onInk} />
-              <Text style={styles.createTripText}>Create a trip</Text>
+              <Text style={styles.createTripText}>{tr('trips.createATrip')}</Text>
             </Pressable>
           </View>
         ) : (

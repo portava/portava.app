@@ -178,7 +178,7 @@ describe('no chat with the person may be opened', () => {
   }
 
   it.each(both)("%s: the app's own words name the way, without an API path or another try", async (sheet) => {
-    const words = await refused(sheet, answer({ error: 'forbidden', message: REQUEST_FIRST }, 403));
+    const words = await refused(sheet, answer({ error: 'forbidden', message: REQUEST_FIRST, reason: 'message_request_required' }, 403));
     expect(words).toContain('You can send one from their profile.');
     expect(words).not.toMatch(/api|post|try again/i);
   });
@@ -211,7 +211,7 @@ describe('no chat with the person may be opened', () => {
     [sheet, 'a chat with somebody else', { otherMembers: [{ id: 'eve', name: 'Eve', handle: 'eve', avatarUrl: null }] }],
   ] as [Sheet, string, object][]))('CONTROL: %s: %s is not the chat with that person', async (sheet, _name, over) => {
     routes['/api/me/threads'] = () => answer({ threads: [listed(over)] });
-    const words = await refused(sheet, answer({ error: 'forbidden', message: REQUEST_FIRST }, 403));
+    const words = await refused(sheet, answer({ error: 'forbidden', message: REQUEST_FIRST, reason: 'message_request_required' }, 403));
     expect(words).toContain('You can send one from their profile. If you already have a chat with them, use that one.');
   });
 

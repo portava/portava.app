@@ -36,7 +36,7 @@ import { getTemplate, renderTemplate } from "../services/notifications/Notificat
 import { bandFor } from "../domain/telegraph/policies/attentionLadder.js";
 import { NOTIFICATION_CAUSES } from "../domain/telegraph/policies/threadNotificationPolicy.js";
 import {
-  COORDINATION_ACT_PHRASES,
+  COORDINATION_ACT_KINDS,
   COORDINATION_NOTIFICATION_EVENT,
   coordinationActOf,
   notifyCoordinationAct,
@@ -203,9 +203,9 @@ describe("T395 — §30A.6's COORDINATION cause has a template, a band and fixed
   });
 
   it("the words are the act's own fixed phrase and the actor — nothing else", () => {
-    const r = renderTemplate(COORDINATION_NOTIFICATION_EVENT, { actor: "@alice", act: COORDINATION_ACT_PHRASES.RUNNING_LATE, threadId: THREAD });
+    const r = renderTemplate(COORDINATION_NOTIFICATION_EVENT, { actor: "@alice", act: "RUNNING_LATE", threadId: THREAD }); const bodies = COORDINATION_ACT_KINDS.map((act) => renderTemplate(COORDINATION_NOTIFICATION_EVENT, { actor: "@alice", act })!.body);
     assert.equal(r!.title, "Coordination update");
-    assert.equal(r!.body, "@alice is running late");
+    assert.equal(r!.body, "@alice is running late"); assert.equal(new Set([...bodies, "@alice posted a coordination update"]).size, bodies.length + 1, "every act has a sentence of its own");
     assert.equal(r!.actionUrl, `/messages/${THREAD}`);
   });
 
@@ -266,7 +266,7 @@ describe("T395 — who is told about a coordination act", () => {
     assert.equal(c.sourceType, "telegraph_coordination");
     assert.equal(c.sourceId, `${THREAD}:${ALICE}:ON_MY_WAY`, "a double-tap is one notification, a change of state is not");
     assert.equal(c.causalEventId, `MESSAGE:${MESSAGE}`, "the act's own record is the causal event (T397)");
-    assert.deepEqual(c.params, { actor: "@alice", act: "is on the way", threadId: THREAD }, "the real name is not shown: Alice does not show it");
+    assert.deepEqual(c.params, { actor: "@alice", act: "ON_MY_WAY", threadId: THREAD }, "the real name is not shown: Alice does not show it"); assert.equal(renderTemplate(c.eventType, c.params as Record<string, string>)!.body, "@alice is on the way");
     assert.ok(r.status === "notified" && r.withheld.some((w) => w.userId === CARL && w.reason === "blocked"));
     assert.ok(r.status === "notified" && r.withheld.some((w) => w.userId === DANA && w.reason === "muted"));
   });
@@ -275,7 +275,7 @@ describe("T395 — who is told about a coordination act", () => {
     const { deps, created } = recordingDeps();
     await notifyCoordinationAct(fClient({ rows: coordRows({ profile_privacy_settings: [{ user_id: ALICE, show_real_name: true }] }) }), act({ act: "SESSION_STARTED" }), { deps });
     assert.equal(created[0]!.params!.actor, "Alice Real");
-    assert.equal(created[0]!.params!.act, "started coordinating");
+    assert.equal(renderTemplate(created[0]!.eventType, created[0]!.params as Record<string, string>)!.body, "Alice Real started coordinating");
   });
 
   it("the blocker is withheld too when it is the ACTOR who blocked", async () => {

@@ -1,7 +1,7 @@
 import { Redirect } from 'expo-router';
 import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
 import { useSession } from '../src/context/SessionContext';
-import { color, space, type as t } from '../src/theme/tokens';
+import { color, space, type as t } from '../src/theme/tokens'; import { tr } from '../src/i18n/index.ts';
 
 /**
  * Entry gate. While we resolve the session: spinner. Then:
@@ -29,11 +29,11 @@ export default function Index() {
     return (
       <View style={st.errorRoot}>
         <Text style={st.errorIcon}>⚙️</Text>
-        <Text style={st.errorTitle}>App not configured</Text>
+        <Text style={st.errorTitle}>{tr('ui.appNotConfigured')}</Text>
         <Text style={st.errorBody}>
-          This build of Portava is missing its server configuration, so it
-          can't sign you in or load your data. Please install the latest
-          version from the store — if the problem persists, contact support.
+          {tr('ui.thisBuildPortavaMissingServerConfiguration')
+
+}
         </Text>
       </View>
     );

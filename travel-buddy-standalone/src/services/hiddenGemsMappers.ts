@@ -7,7 +7,7 @@
  *
  * No network, no storage, no React.
  */
-import type { GuideProfile } from './hiddenGems.ts';
+import type { GuideProfile } from './hiddenGems.ts'; import { tr } from '../i18n/index.ts';
 
 /**
  * Normalise a `local_guide_profiles` row into the camelCase `GuideProfile` the
@@ -95,8 +95,8 @@ export function normalizeGemVisitOutcomes(raw: unknown): GemVisitOutcomes | null
 export function gemVisitOutcomeSentence(o: GemVisitOutcomes | null | undefined): string | null {
   if (!o || !o.determined || o.reportingVisitors === 0) return null;
   const parts: string[] = [];
-  if (o.confirmed > 0) parts.push(`${o.confirmed} found it still worth it`);
-  if (o.degraded > 0) parts.push(`${o.degraded} found it changed or gone`);
-  if (parts.length === 0) parts.push(`${o.noted} shared an update`);
-  return `Of ${o.reportingVisitors} verified visitors who reported back, ${parts.join(' and ')}.`;
+  if (o.confirmed > 0) parts.push(tr('map.foundStillWorth', { count: o.confirmed }));
+  if (o.degraded > 0) parts.push(tr('map.foundChangedGone', { count: o.degraded }));
+  if (parts.length === 0) parts.push(tr('map.sharedAnUpdate', { count: o.noted }));
+  return parts.length === 2 ? tr('map.gemOutcomeTwo', { count: o.reportingVisitors, first: parts[0], second: parts[1] }) : tr('map.gemOutcomeOne', { count: o.reportingVisitors, finding: parts[0] });
 }

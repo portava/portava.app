@@ -116,7 +116,7 @@ import {
   type MapObject,
   type PrivacyClass,
 } from "../mapObjects.js";
-import type { BBox } from "../mapAggregation.js";
+import type { BBox } from "../mapAggregation.js"; import { SOURCE_LOCALE, tr, type ServerLocale } from "../../i18n/index.js";
 import { PLACE_SELECT_COLUMNS, type PlaceRowLike } from "../mapProjectPlace.js";
 import { parseServedPlaceId, resolvePlaceIdBridge } from "../placeIdBridge.js"; import { openSavedCopies } from "../../services/hiddenGems/gemPlanItems.js";
 
@@ -301,7 +301,7 @@ export interface SavedVenueKeyLike {
 /** Project one of the viewer's saved venues. Pure. */
 export function projectSavedPlace(
   saved: SavedVenueKeyLike,
-  venue: ResolvedSavedVenue | null | undefined,
+  venue: ResolvedSavedVenue | null | undefined, locale: ServerLocale = SOURCE_LOCALE,
 ): MapObject | null {
   if (!saved || typeof saved.key !== "string" || saved.key === "") return null;
   if (!venue) return null;
@@ -316,7 +316,7 @@ export function projectSavedPlace(
     id: `saved:${saved.key}`,
     kind: "saved_place",
     geometry: point(lat, lng),
-    title: venue.name && String(venue.name).trim() !== "" ? String(venue.name) : "Saved place",
+    title: venue.name && String(venue.name).trim() !== "" ? String(venue.name) : tr(locale, "map.savedPlace"),
     subtitle: joinParts([venue.category, venue.neighborhood ?? venue.city], " · ") ?? undefined,
     privacyClass: SAVED_PLACE_PRIVACY_CLASS,
     renderingPriority: KIND_DEFAULT_PRIORITY.saved_place,
@@ -379,7 +379,7 @@ interface SavedVenueEntry {
 export async function readSavedPlacePins(
   sc: any,
   viewerId: string,
-  opts: { bbox: BBox },
+  opts: { bbox: BBox; locale?: ServerLocale },
 ): Promise<SavedPlaceReadResult> {
   const { bbox } = opts;
 
@@ -523,7 +523,7 @@ export async function readSavedPlacePins(
       const snap = resolveSnapshotVenue(entry.snapshotId, entry.snapshotData);
       if (snap && inBbox(snap.lat, snap.lng, bbox)) venue = snap;
     }
-    const pin = projectSavedPlace(entry, venue);
+    const pin = projectSavedPlace(entry, venue, opts.locale);
     if (!pin) { report.unplaced += 1; continue; }
     if (venue && venue.geometrySource === "snapshot") report.fromSnapshot += 1;
     pins.push(pin);

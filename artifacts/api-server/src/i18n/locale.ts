@@ -8,7 +8,7 @@ import { logger } from "../lib/logger.js";
  */
 export const SERVER_LOCALES = ["en", "vi", "ar"] as const;
 export type ServerLocale = (typeof SERVER_LOCALES)[number];
-export const SOURCE_LOCALE: ServerLocale = "en";
+export const SOURCE_LOCALE = "en" satisfies ServerLocale;
 const RTL: ReadonlySet<ServerLocale> = new Set(["ar"]);
 
 export const isRtlLocale = (locale: ServerLocale): boolean => RTL.has(locale);
@@ -20,11 +20,20 @@ export function supportedLocale(tag: unknown): ServerLocale | null {
   return SERVER_LOCALES.find((locale) => locale === language) ?? null;
 }
 
+type Asking = Pick<Request, "headers">;
+
 /**
- * The language of one request, for texts in its answer. The app sends its own language as a plain
- * `Accept-Language: vi`; a browser sends a weighted list. English when neither names a language we have.
+ * The language the app is in, for the texts in an answer to it: one bare tag, `Accept-Language: vi`. A list with
+ * weights is the phone's own. App versions from before the translation send that or nothing, are English throughout
+ * and compare some of our sentences word for word, so they keep getting the English they know.
  */
-export function requestLocale(req: Pick<Request, "headers">): ServerLocale {
+export function requestLocale(req: Asking): ServerLocale {
+  const header = req.headers["accept-language"];
+  return (typeof header === "string" && !/[,;]/.test(header) && supportedLocale(header)) || SOURCE_LOCALE;
+}
+
+/** The language of somebody who opens a page of ours in a browser, which sends a weighted list. */
+export function visitorLocale(req: Asking): ServerLocale {
   const header = req.headers["accept-language"];
   if (typeof header !== "string") return SOURCE_LOCALE;
   const wanted = header.split(",").map((part) => {

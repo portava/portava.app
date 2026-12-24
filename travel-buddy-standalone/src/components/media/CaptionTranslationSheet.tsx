@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Modal, ScrollView, Text, TextInput, Pressable, StyleSheet } from 'react-native';
-import type { CaptionSource } from '../../services/media/captions.ts';
-import { getCaptionTranslationStatus, requestCaptionTranslation, revokeCaptionTranslation, readCaptionTranslationDraft, publishCaptionTranslation, type CaptionTranslationStatus, type CaptionTranslationDraftDto, type CaptionTranslationPublishResponse } from '../../services/media/captionTranslation.ts';
+import type { CaptionSource } from '../../services/media/captions.ts'; import { ltrInput } from '../../i18n/direction.ts'; import { appLocale, codeText, inOrder, isRTL } from '../../i18n/index.ts';
+import { getCaptionTranslationStatus, requestCaptionTranslation, revokeCaptionTranslation, readCaptionTranslationDraft, publishCaptionTranslation, type CaptionTranslationStatus, type CaptionTranslationDraftDto, type CaptionTranslationPublishResponse } from '../../services/media/captionTranslation.ts'; import { tr } from '../../i18n/index.ts'; import { failureWords } from '../../features/telegraph/lib/failureWords.ts';
 
 export function CaptionTranslationSheet({ source, onClose, onPublished, onRevoked }: {
   source: CaptionSource;
@@ -17,7 +17,7 @@ export function CaptionTranslationSheet({ source, onClose, onPublished, onRevoke
   const [vtt, setVtt] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirmRevoke, setConfirmRevoke] = useState(false);
-  const [message, setMessage] = useState('Checking subtitle translation availability…');
+  const [message, setMessage] = useState(tr('telegraph.checkingSubtitleTranslationAvailability'));
   const operation = useRef(0);
   const pending = useRef(false);
   const controller = useRef<AbortController | null>(null);
@@ -27,10 +27,10 @@ export function CaptionTranslationSheet({ source, onClose, onPublished, onRevoke
     controller.current = abort;
     pending.current = false;
     setStatus(null); setPairIndex(0); setConsent(false); setReviewed(false); setDraft(null); setVtt(''); setBusy(false); setConfirmRevoke(false);
-    setMessage('Checking subtitle translation availability…');
+    setMessage(tr('telegraph.checkingSubtitleTranslationAvailability'));
     if (source.canEdit) getCaptionTranslationStatus(source, abort.signal).then((value) => {
-      if (request === operation.current) { setStatus(value); setMessage(value.enabled ? `Translation: ${value.state.replace(/_/g, ' ')}` : 'Local subtitle translation is unavailable until its model and language pairs are validated.'); }
-    }).catch(() => { if (request === operation.current) setMessage('Translation status unavailable. You can still withdraw permission and erase drafts.'); });
+      if (request === operation.current) { setStatus(value); setMessage(value.enabled ? tr('telegraph.translation', { state: stateWord(value.state) }) : tr('telegraph.localSubtitleTranslationUnavailable')); }
+    }).catch(() => { if (request === operation.current) setMessage(tr('telegraph.translationStatusUnavailableCanStill')); });
     return () => { operation.current += 1; controller.current?.abort(); };
   }, [source.assetId, source.version, source.revisionKey, source.canEdit]);
 
@@ -49,31 +49,31 @@ export function CaptionTranslationSheet({ source, onClose, onPublished, onRevoke
     try {
       if (action === 'request') {
         const response = await requestCaptionTranslation(source, pair!.source, pair!.target, consent, status!.consentEpoch, abort.signal);
-        if (current()) { setStatus(response); setConsent(false); clearDraft(); setMessage(`Translation: ${response.state.replace(/_/g, ' ')}. Nothing is published until you review and publish a draft.`); }
+        if (current()) { setStatus(response); setConsent(false); clearDraft(); setMessage(tr('telegraph.translationNothingPublishedUntilReview', { state: stateWord(response.state) })); }
       } else if (action === 'revoke') {
         const response = await revokeCaptionTranslation(source, abort.signal);
         if (!current()) return;
         setStatus(null); setConsent(false); setConfirmRevoke(false); clearDraft();
-        setMessage(response.cleanupPending ? 'Translation permission revoked. Draft access stopped; storage cleanup needs retry. Published captions are unchanged.' : 'Translation permission revoked. Draft cleanup confirmed. Published captions are unchanged.');
+        setMessage(response.cleanupPending ? tr('telegraph.translationPermissionRevokedDraftAccess') : tr('telegraph.translationPermissionRevokedDraftCleanup'));
         onRevoked();
         try { const refreshed = await getCaptionTranslationStatus(source, abort.signal); if (current()) { setStatus(refreshed); setPairIndex(0); } }
-        catch { if (current()) setMessage((value) => `${value} Reopen to refresh permission before requesting another draft.`); }
+        catch { if (current()) setMessage((value) => tr('telegraph.reopenRefreshPermissionBeforeRequesting', { value })); }
       } else if (action === 'refresh') {
         setConsent(false); clearDraft();
         const refreshed = await getCaptionTranslationStatus(source, abort.signal);
-        if (current()) { setStatus(refreshed); setPairIndex(0); setMessage(refreshed.enabled ? `Translation: ${refreshed.state.replace(/_/g, ' ')}` : 'Local subtitle translation is unavailable until its model and language pairs are validated.'); }
+        if (current()) { setStatus(refreshed); setPairIndex(0); setMessage(refreshed.enabled ? tr('telegraph.translation', { state: stateWord(refreshed.state) }) : tr('telegraph.localSubtitleTranslationUnavailable')); }
       } else if (action === 'review') {
         clearDraft();
         const value = await readCaptionTranslationDraft(source, abort.signal);
-        if (current()) { setDraft(value); setVtt(value?.vtt ?? ''); setMessage(value ? 'Review every cue and its timing before publishing. Translation accuracy is not guaranteed.' : 'No completed translation draft is available. Refresh status to check again.'); }
+        if (current()) { setDraft(value); setVtt(value?.vtt ?? ''); setMessage(value ? tr('telegraph.reviewEveryCueTimingBeforePublishing') : tr('telegraph.noCompletedTranslationDraftAvailable')); }
       } else {
         const response = await publishCaptionTranslation(source, draft!, vtt, reviewed, abort.signal);
-        if (current()) { clearDraft(); setConsent(false); setStatus(null); setMessage(response.cleanupPending ? 'Translation published. Old draft cleanup needs retry.' : 'Translation published. Original captions preserved.'); onPublished(response); }
+        if (current()) { clearDraft(); setConsent(false); setStatus(null); setMessage(response.cleanupPending ? tr('telegraph.translationPublishedOldDraftCleanup') : tr('telegraph.translationPublishedOriginalCaptions')); onPublished(response); }
       }
     } catch (error) {
       if (current()) {
         setConsent(false); setStatus(null); clearDraft();
-        setMessage(action === 'publish' ? 'Publication could not be confirmed. Close and reopen to refresh the authoritative captions before retrying.' : error instanceof Error ? error.message : 'Translation action could not be confirmed. Reopen to refresh.');
+        setMessage(action === 'publish' ? tr('telegraph.publicationCouldNotConfirmedCloseReopen') : failureWords(error) ?? tr('telegraph.translationActionCouldNotConfirmedReopen'));
       }
     } finally { if (current()) { pending.current = false; setBusy(false); } }
   }
@@ -81,25 +81,25 @@ export function CaptionTranslationSheet({ source, onClose, onPublished, onRevoke
   if (!source.canEdit) return null;
   return <Modal visible animationType="slide" onRequestClose={onClose}>
     <ScrollView contentContainerStyle={styles.sheet} keyboardShouldPersistTaps="handled">
-      <Text accessibilityRole="header" style={styles.title}>Translate caption drafts</Text>
-      <Text style={styles.copy}>Portava's self-hosted worker translates existing captions. No managed provider receives them. Original video and captions stay unchanged until an explicit publish action.</Text>
-      <Text style={styles.copy}>Translation needs separate permission. Transcription or dubbing permission does not authorize translation. No draft publishes automatically.</Text>
-      <Text accessibilityRole="alert" style={styles.copy}>{stale ? 'The video or captions changed. Close and reopen before requesting or publishing translation.' : message}</Text>
-      {status?.cleanupPending ? <Text style={styles.copy}>Draft storage cleanup needs retry; withdrawal still prevents access.</Text> : null}
-      <Pressable accessibilityRole="button" accessibilityLabel={`Translation language pair: ${pair ? `${pair.source} to ${pair.target}` : 'Unavailable'}`} disabled={busy || !ready || !status?.allowedPairs.length} onPress={() => { setPairIndex((value) => (value + 1) % status!.allowedPairs.length); setConsent(false); clearDraft(); }} style={styles.button}><Text style={styles.buttonText}>{pair ? `${pair.source} → ${pair.target}` : 'No validated language pairs'}</Text></Pressable>
-      <Pressable accessibilityRole="checkbox" accessibilityLabel="I have permission to translate these captions locally" accessibilityState={{ checked: consent, disabled: busy || !ready }} disabled={busy || !ready} onPress={() => setConsent(!consent)} style={styles.button}><Text style={styles.buttonText}>{consent ? '☑' : '☐'} I have permission to translate these captions locally.</Text></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="Request subtitle translation draft" accessibilityState={{ disabled: busy || !ready || !pair || !consent, busy }} disabled={busy || !ready || !pair || !consent} onPress={() => void run('request')} style={styles.button}><Text style={styles.buttonText}>Request translation draft</Text></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="Refresh translation status" disabled={busy} onPress={() => void run('refresh')} style={styles.button}><Text style={styles.buttonText}>Refresh status</Text></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="Review translation draft" disabled={busy || !ready || status?.state !== 'completed'} onPress={() => void run('review')} style={styles.button}><Text style={styles.buttonText}>Review translation draft</Text></Pressable>
+      <Text accessibilityRole="header" style={styles.title}>{tr('telegraph.translateCaptionDrafts')}</Text>
+      <Text style={styles.copy}>{tr('telegraph.portavasSelfHostedWorkerTranslatesExisting')}</Text>
+      <Text style={styles.copy}>{tr('telegraph.translationNeedsSeparatePermissionTranscription')}</Text>
+      <Text accessibilityRole="alert" style={styles.copy}>{stale ? tr('telegraph.theVideoCaptionsChangedCloseReopenBefore') : message}</Text>
+      {status?.cleanupPending ? <Text style={styles.copy}>{tr('telegraph.draftStorageCleanupNeedsRetryWithdrawal')}</Text> : null}
+      <Pressable accessibilityRole="button" accessibilityLabel={pair ? tr('telegraph.translationLanguagePairTo', { source: languageWord(pair.source), target: languageWord(pair.target) }) : tr('telegraph.translationLanguagePairUnavailable')} disabled={busy || !ready || !status?.allowedPairs.length} onPress={() => { setPairIndex((value) => (value + 1) % status!.allowedPairs.length); setConsent(false); clearDraft(); }} style={styles.button}><Text style={styles.buttonText}>{pair ? inOrder(languageWord(pair.source), languageWord(pair.target)) : tr('telegraph.noValidatedLanguagePairs')}</Text></Pressable>
+      <Pressable accessibilityRole="checkbox" accessibilityLabel={tr('telegraph.iHavePermissionTranslateTheseCaptions')} accessibilityState={{ checked: consent, disabled: busy || !ready }} disabled={busy || !ready} onPress={() => setConsent(!consent)} style={styles.button}><Text style={styles.buttonText}>{tr('telegraph.iHavePermissionTranslateTheseCaptions2', { value: consent ? '☑' : '☐' })}</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={tr('telegraph.requestSubtitleTranslationDraft')} accessibilityState={{ disabled: busy || !ready || !pair || !consent, busy }} disabled={busy || !ready || !pair || !consent} onPress={() => void run('request')} style={styles.button}><Text style={styles.buttonText}>{tr('telegraph.requestTranslationDraft')}</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={tr('telegraph.refreshTranslationStatus')} disabled={busy} onPress={() => void run('refresh')} style={styles.button}><Text style={styles.buttonText}>{tr('telegraph.refreshStatus')}</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={tr('telegraph.reviewTranslationDraft')} disabled={busy || !ready || status?.state !== 'completed'} onPress={() => void run('review')} style={styles.button}><Text style={styles.buttonText}>{tr('telegraph.reviewTranslationDraft')}</Text></Pressable>
       {draft ? <>
-        <Text style={styles.copy}>{draft.aiLabel}</Text>
-        <Text style={styles.copy}>Publishing replaces any existing {draft.language} caption track. The original {draft.sourceLanguage} and other language tracks are preserved.</Text>
-        <TextInput accessibilityLabel="Translated WebVTT captions" value={vtt} onChangeText={(value) => { setVtt(value); setReviewed(false); }} multiline editable={!busy} maxLength={262144} autoCorrect={false} autoCapitalize="none" style={styles.input} />
-        <Pressable accessibilityRole="checkbox" accessibilityLabel="I reviewed these captions and have permission to publish them" accessibilityState={{ checked: reviewed, disabled: busy }} disabled={busy} onPress={() => setReviewed(!reviewed)} style={styles.button}><Text style={styles.buttonText}>{reviewed ? '☑' : '☐'} I reviewed these captions and have permission to publish them.</Text></Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="Publish reviewed translation" accessibilityState={{ disabled: busy || !reviewed || !ready, busy }} disabled={busy || !reviewed || !ready} onPress={() => void run('publish')} style={styles.button}><Text style={styles.buttonText}>Publish reviewed translation</Text></Pressable>
+        <Text style={styles.copy}>{tr('telegraph.aiTranslationNeedsReview')}</Text>
+        <Text style={styles.copy}>{tr('telegraph.publishingReplacesAnyExistingCaption', { language: languageWord(draft.language), sourceLanguage: languageWord(draft.sourceLanguage) })}</Text>
+        <TextInput accessibilityLabel={tr('telegraph.translatedWebvttCaptions')} value={vtt} onChangeText={(value) => { setVtt(value); setReviewed(false); }} multiline editable={!busy} maxLength={262144} autoCorrect={false} autoCapitalize="none" style={[styles.input, ltrInput(), isRTL() && { textAlign: 'left' }]} />
+        <Pressable accessibilityRole="checkbox" accessibilityLabel={tr('telegraph.iReviewedTheseCaptionsHavePermission')} accessibilityState={{ checked: reviewed, disabled: busy }} disabled={busy} onPress={() => setReviewed(!reviewed)} style={styles.button}><Text style={styles.buttonText}>{tr('telegraph.iReviewedTheseCaptionsHavePermission2', { value: reviewed ? '☑' : '☐' })}</Text></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('telegraph.publishReviewedTranslation')} accessibilityState={{ disabled: busy || !reviewed || !ready, busy }} disabled={busy || !reviewed || !ready} onPress={() => void run('publish')} style={styles.button}><Text style={styles.buttonText}>{tr('telegraph.publishReviewedTranslation')}</Text></Pressable>
       </> : null}
-      <Pressable accessibilityRole="button" accessibilityLabel={confirmRevoke ? 'Confirm revoke translation and erase drafts' : 'Revoke translation and erase drafts'} disabled={busy} onPress={() => confirmRevoke ? void run('revoke') : setConfirmRevoke(true)} style={styles.button}><Text style={styles.buttonText}>{confirmRevoke ? 'Confirm withdrawal and draft erasure' : 'Withdraw translation permission and erase drafts'}</Text></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="Close subtitle translation" onPress={onClose} style={styles.button}><Text style={styles.buttonText}>Close</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={confirmRevoke ? tr('telegraph.confirmRevokeTranslationEraseDrafts') : tr('telegraph.revokeTranslationEraseDrafts')} disabled={busy} onPress={() => confirmRevoke ? void run('revoke') : setConfirmRevoke(true)} style={styles.button}><Text style={styles.buttonText}>{confirmRevoke ? tr('telegraph.confirmWithdrawalDraftErasure') : tr('telegraph.withdrawTranslationPermissionEraseDrafts')}</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={tr('telegraph.closeSubtitleTranslation')} onPress={onClose} style={styles.button}><Text style={styles.buttonText}>{tr('common.close')}</Text></Pressable>
     </ScrollView>
   </Modal>;
 }
@@ -112,3 +112,23 @@ const styles = StyleSheet.create({
   buttonText: { color: '#fff', fontSize: 16 },
   input: { minHeight: 220, borderWidth: 1, borderColor: '#555', borderRadius: 8, padding: 12, fontSize: 16, color: '#111' },
 });
+
+/** What the service accepts as a state (captionTranslation.ts), in words. */
+const STATE_WORDS: Record<string, string> = {
+  not_requested: tr('telegraph.stateNotRequested'),
+  pending: tr('telegraph.statePending'),
+  processing: tr('telegraph.stateProcessing'),
+  retrying: tr('telegraph.stateRetrying'),
+  completed: tr('telegraph.stateCompleted'),
+  failed: tr('telegraph.stateFailed'),
+};
+const stateWord = (state: string): string => STATE_WORDS[state] ?? codeText(state);
+
+/** The names of the languages that have a word in the `codes` language file. */
+const LANGUAGE_NAMES: Record<string, string> = {
+  ar: 'arabic', de: 'german', en: 'english', es: 'spanish', fr: 'french', hi: 'hindi', id: 'indonesian', it: 'italian',
+  ja: 'japanese', ko: 'korean', nl: 'dutch', pl: 'polish', pt: 'portuguese', ru: 'russian', sv: 'swedish', th: 'thai',
+  tl: 'tagalog', tr: 'turkish', vi: 'vietnamese', zh: 'mandarin',
+};
+/** English shows the code of a language ("en to fr"). The sentences of the other languages are written for its name. */
+const languageWord = (code: string): string => (appLocale() === 'en' ? code : codeText(LANGUAGE_NAMES[code.split('-')[0]] ?? code));

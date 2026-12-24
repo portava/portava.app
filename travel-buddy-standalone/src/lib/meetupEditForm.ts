@@ -12,7 +12,7 @@
  * store a moment nobody chose. The age limit is one part for the server as well.
  */
 import type { MeetupDetail, TimeBlock, updateMeetup } from '../services/meetups.ts';
-import { meetupWallTime, meetupWallUtc } from './meetupTime.ts';
+import { meetupWallTime, meetupWallUtc } from './meetupTime.ts'; import { parseTypedInteger, tr } from '../i18n/index.ts';
 
 export type MeetupPatch = Parameters<typeof updateMeetup>[1];
 
@@ -53,7 +53,7 @@ export function meetupEditForm(m: MeetupDetail): MeetupEditForm {
 const two = (n: number) => String(n).padStart(2, '0');
 const dayKey = (d: Date) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 const clockKey = (d: Date) => `${two(d.getHours())}:${two(d.getMinutes())}`;
-const age = (s: string): number | undefined => parseInt(s, 10) || undefined;
+const age = (s: string): number | undefined => parseTypedInteger(s) || undefined;
 
 /** One comparable value per part: equal keys mean the same thing on screen. */
 function partKey(f: MeetupEditForm, part: MeetupEditPart): string {
@@ -95,7 +95,7 @@ export function needsDate(form: MeetupEditForm): boolean {
   return form.exactTime !== null && form.date === null;
 }
 
-export const DATE_NEEDED = 'An exact time is saved together with its date. Choose a date, or clear the time.';
+export const DATE_NEEDED = tr('meetups.anExactTimeSavedTogetherDateChoose');
 
 /** The request body for those parts, and nothing else. Not for a form that needsDate. */
 export function meetupPatch(form: MeetupEditForm, parts: MeetupEditPart[]): MeetupPatch {

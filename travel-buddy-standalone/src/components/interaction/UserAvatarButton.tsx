@@ -3,7 +3,7 @@ import { Pressable, View, Text, StyleSheet } from 'react-native';
 import { useBlockedIds } from '../../context/BlockedIdsContext.tsx';
 import { color } from '../../theme/tokens.ts';
 import { AvatarImage } from '../ui/DisplayMediaImage.tsx';
-import { navigateToProfile } from '../../lib/navigateToProfile.ts';
+import { navigateToProfile } from '../../lib/navigateToProfile.ts'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   userId: string;
@@ -36,7 +36,7 @@ export function UserAvatarButton({ userId, handle, avatarUrl, size = 40, childre
   }
 
   return (
-    <Pressable accessibilityRole={handle && !disabled ? "button" : "image"} accessibilityLabel={handle ? `Profile, ${handle}` : "Profile photo"} onPress={handlePress} disabled={disabled || !handle}>
+    <Pressable accessibilityRole={handle && !disabled ? "button" : "image"} accessibilityLabel={handle ? tr('ui.profile', { handle }) : tr('ui.profilePhoto')} onPress={handlePress} disabled={disabled || !handle}>
       {children ?? (
         <AvatarImage
           uri={avatarUrl}

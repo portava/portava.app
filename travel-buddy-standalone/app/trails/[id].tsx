@@ -11,7 +11,7 @@ import { useSession } from '../../src/context/SessionContext.tsx';
 import { AppHeader } from '../../src/components/ui/AppHeader';
 import { firstParam } from '../../src/lib/routeParams.ts';
 import { TrailDetailView } from '../../src/features/discovery/trails/TrailDetailView.tsx';
-import { color } from '../../src/theme/tokens';
+import { color } from '../../src/theme/tokens'; import { tr } from '../../src/i18n/index.ts';
 
 export default function TrailScreen() {
   const params = useLocalSearchParams<{ id?: string | string[] }>();
@@ -20,7 +20,7 @@ export default function TrailScreen() {
   const { userId } = useSession();
   return (
     <View style={s.root}>
-      <AppHeader variant="detail" title="Trail" onBack={router.back} />
+      <AppHeader variant="detail" title={tr('gems.trail')} onBack={router.back} />
       {id ? <TrailDetailView key={`${userId ?? 'guest'}:${id}`} trailId={id} visible={focused} onNavigate={(href) => router.push(href as never)} /> : null}
     </View>
   );

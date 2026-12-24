@@ -22,7 +22,7 @@ import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
 import { Sparkles } from 'lucide-react-native';
 import { AiSuggestionRow } from '../components/AiSuggestionRow.tsx';
 import type { AiWritingProposal } from './aiWriting.ts';
-import { color, space, radius, type as t, icon as iconToken } from '../../../theme/tokens.ts';
+import { color, space, radius, type as t, icon as iconToken } from '../../../theme/tokens.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface AiWritingAssistProps {
   /** The opt-in AI proposals mapped from the gateway (empty ⇒ nothing shows). */
@@ -43,7 +43,7 @@ function AiWritingAssistBase({
   loading,
   onInsert,
   onDismiss,
-  heading = 'AI suggestions',
+  heading = tr('compass.aiSuggestions'),
   testID,
 }: AiWritingAssistProps) {
   const [dismissed, setDismissed] = useState<Set<string>>(() => new Set());
@@ -69,13 +69,13 @@ function AiWritingAssistBase({
         <Text style={styles.heading} accessibilityRole="header">
           {heading}
         </Text>
-        <Text style={styles.provenance}> · you can edit before using</Text>
+        <Text style={styles.provenance}> {' · '}{tr('compass.youCanEditBeforeUsing')}</Text>
       </View>
 
       {loading && visible.length === 0 ? (
         <View style={styles.loadingRow} accessibilityLiveRegion="polite">
           <ActivityIndicator size="small" color={color.signal} />
-          <Text style={styles.loadingText}>Drafting a suggestion…</Text>
+          <Text style={styles.loadingText}>{tr('compass.draftingASuggestion')}</Text>
         </View>
       ) : null}
 

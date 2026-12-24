@@ -8,8 +8,8 @@
  */
 
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
-import Svg, { Path, Defs, LinearGradient, Stop, G } from 'react-native-svg';
+import { View, Text, StyleSheet } from 'react-native'; import { ltrBox } from '../../i18n/direction.ts';
+import Svg, { Path, Defs, LinearGradient, Stop, G } from 'react-native-svg'; import { tr } from '../../i18n/index.ts';
 
 type Size = 'sm' | 'md' | 'lg' | 'xl';
 
@@ -164,19 +164,19 @@ export function PortavaWordmark({
   const textColor = variant === 'dark' ? '#11110F' : '#FFFFFF';
 
   return (
-    <View style={styles.wordmarkRow}>
+    <View style={[styles.wordmarkRow, ltrBox()]}>
       <Text
         style={[styles.wordmarkText, { fontSize: height, letterSpacing, color: textColor }]}
-        accessibilityLabel="Portava"
+        accessibilityLabel={tr('ui.portava')}
       >
-        PORTAV
+        {'PORTAV' /* i18n-ignore: the letters of the logo, the last one is drawn */}
       </Text>
       <Svg
         width={finalASize * 0.72}
         height={finalASize}
         viewBox="0 0 100 140"
         fill="none"
-        style={{ marginLeft: letterSpacing }}
+        style={{ marginLeft: letterSpacing /* rtl-ok: the last letter of the name */ }}
       >
         <Defs>
           <LinearGradient id="wm-a" x1="0" y1="0" x2="1" y2="1">

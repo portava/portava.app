@@ -5,9 +5,9 @@ import {
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
-  ArrowLeft, Search, MapPin, Zap, Users, Globe, ShoppingBag,
-  Plane, Camera, Music, BookOpen, HelpCircle, CheckCircle, X, Bell,
-} from 'lucide-react-native';
+  Search, MapPin, Zap, Users, Globe, ShoppingBag,
+  Plane, Camera, Music, BookOpen, CheckCircle, X, Bell,
+} from 'lucide-react-native'; import { ArrowLeft, HelpCircle } from '../../src/components/icons/directional';
 import { color, space, radius, type as t, shadow, layout, avatar } from '../../src/theme/tokens';
 import { Stamp } from '../../src/components/ui';
 import { EmptyState } from '../../src/components/ui/EmptyState';
@@ -25,7 +25,7 @@ import { useLocationContext } from '../../src/context/LocationContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CompassBuddyRow } from '../../src/components/compass/CompassBuddyRow';
 import { GlobalPlacePicker } from '../../src/components/selectors/GlobalPlacePicker';
-import type { Place } from '../../src/lib/location/placeTypes';
+import type { Place } from '../../src/lib/location/placeTypes'; import { formatUsd, forwardArrow, tr } from '../../src/i18n';
 
 class CompassBuddyErrorBoundary extends Component<
   { children: React.ReactNode },
@@ -39,41 +39,41 @@ class CompassBuddyErrorBoundary extends Component<
 type ScreenMode = 'categories' | 'quiz' | 'results' | 'quizResults';
 
 const CATEGORIES = [
-  { key: 'city' as BuddyCategory, label: 'City Explorer', icon: MapPin, desc: 'Navigate like a local' },
-  { key: 'nightlife' as BuddyCategory, label: 'Nightlife Guide', icon: Music, desc: 'Safe & fun nights out' },
-  { key: 'language' as BuddyCategory, label: 'Language Bridge', icon: Globe, desc: 'Overcome language barriers' },
-  { key: 'shopping' as BuddyCategory, label: 'Shopping Helper', icon: ShoppingBag, desc: 'Find the best local deals' },
-  { key: 'arrival' as BuddyCategory, label: 'Airport Arrival', icon: Plane, desc: 'Smooth arrival support' },
-  { key: 'content' as BuddyCategory, label: 'Content Creator', icon: Camera, desc: 'Film & explore together' },
-  { key: 'adventure' as BuddyCategory, label: 'Group Adventures', icon: BookOpen, desc: 'Explore together as a group' },
-  { key: 'other' as BuddyCategory, label: 'Custom Request', icon: HelpCircle, desc: 'Build your own experience' },
+  { key: 'city' as BuddyCategory, label: tr('buddy.cityExplorer'), icon: MapPin, desc: tr('buddy.navigateLikeALocal') },
+  { key: 'nightlife' as BuddyCategory, label: tr('buddy.nightlifeGuide'), icon: Music, desc: tr('buddy.safeFunNightsOut') },
+  { key: 'language' as BuddyCategory, label: tr('buddy.languageBridge'), icon: Globe, desc: tr('buddy.overcomeLanguageBarriers') },
+  { key: 'shopping' as BuddyCategory, label: tr('buddy.shoppingHelper'), icon: ShoppingBag, desc: tr('buddy.findBestLocalDeals') },
+  { key: 'arrival' as BuddyCategory, label: tr('buddy.airportArrival'), icon: Plane, desc: tr('buddy.smoothArrivalSupport') },
+  { key: 'content' as BuddyCategory, label: tr('buddy.contentCreator'), icon: Camera, desc: tr('buddy.filmExploreTogether') },
+  { key: 'adventure' as BuddyCategory, label: tr('buddy.groupAdventures'), icon: BookOpen, desc: tr('buddy.exploreTogetherGroup') },
+  { key: 'other' as BuddyCategory, label: tr('buddy.customRequest'), icon: HelpCircle, desc: tr('buddy.buildYourOwnExperience') },
 ];
 
-const QUIZ_STEPS = [
+const QUIZ_STEPS: { id: string; q: string; /** What is compared, sent and stored: what the person reads. */ options: Record<string, string> }[] = [
   {
     id: 'language',
-    q: 'Do you need a Buddy who speaks your language?',
-    options: ['Yes, essential', 'Nice to have', 'Not important'],
+    q: tr('buddy.doNeedBuddyWhoSpeaksLanguage'),
+    options: { 'Yes, essential': tr('buddy.yesEssential'), 'Nice to have': tr('buddy.niceToHave'), 'Not important': tr('buddy.notImportant') },
   },
   {
     id: 'budget',
-    q: "What's your hourly budget?",
-    options: ['Under $20/hr', '$20–$40/hr', '$40–$70/hr', 'Flexible'],
+    q: tr('buddy.whatsYourHourlyBudget'),
+    options: { 'Under $20/hr': tr('buddy.underPerHour', { price: formatUsd(20) }), '$20–$40/hr': tr('buddy.betweenPerHour', { from: formatUsd(20), to: formatUsd(40) }), '$40–$70/hr': tr('buddy.betweenPerHour', { from: formatUsd(40), to: formatUsd(70) }), Flexible: tr('buddy.flexible') },
   },
   {
     id: 'group',
-    q: 'How many people are in your group?',
-    options: ['Just me', '2 people', '3–5 people', '6+ people'],
+    q: tr('buddy.howManyPeopleGroup'),
+    options: { 'Just me': tr('buddy.justMe'), '2 people': tr('buddy.twoPeople'), '3–5 people': tr('buddy.threeToFivePeople'), '6+ people': tr('buddy.sixOrMorePeople') },
   },
   {
     id: 'vibe',
-    q: 'What kind of experience are you looking for?',
-    options: ['Low-key & chill', 'Active & packed', 'Cultural & educational', 'Social & lively'],
+    q: tr('buddy.whatKindExperienceLooking'),
+    options: { 'Low-key & chill': tr('buddy.lowKeyChill'), 'Active & packed': tr('buddy.activePacked'), 'Cultural & educational': tr('buddy.culturalEducational'), 'Social & lively': tr('buddy.socialLively') },
   },
   {
     id: 'setting',
-    q: 'Preferred meetup style?',
-    options: ['Fully public only', 'Public start, flexible', "Buddy's preference is fine"],
+    q: tr('buddy.preferredMeetupStyle'),
+    options: { 'Fully public only': tr('buddy.fullyPublicOnly'), 'Public start, flexible': tr('buddy.publicStartFlexible'), "Buddy's preference is fine": tr('buddy.buddysPreferenceFine') },
   },
 ];
 
@@ -175,7 +175,7 @@ export default function RentABuddySearch() {
     const kept = again && isTemporaryFailure(res);
     setStale(kept);
     if (kept) return;
-    if (!res.ok) { setError(bookingErrorCopy(res.error, 'Search failed. Please try again.')); return; }
+    if (!res.ok) { setError(bookingErrorCopy(res.error, tr('buddy.searchFailedPleaseTryAgain'))); return; }
     const newBuddies = res.data.buddies;
     setBuddies(reset ? newBuddies : prev => [...prev, ...newBuddies]);
     setTotal(res.data.total);
@@ -194,7 +194,7 @@ export default function RentABuddySearch() {
     } catch {
       // A rejected promise must never strand the results on skeletons
       // with no error (beta-audit P2 fix).
-      if (generation === searchGeneration.current) setError('Search failed. Please try again.');
+      if (generation === searchGeneration.current) setError(tr('buddy.searchFailedPleaseTryAgain'));
     } finally {
       if (generation === searchGeneration.current) {
         paging.current = false; setLoading(false); setRefreshing(false); setElsewhereLoading(false);
@@ -239,7 +239,7 @@ export default function RentABuddySearch() {
     saveMatchPreferences(prefs).catch(() => {});
     const res = await runMatch(city, prefs, 10);
     setQuizMatching(false);
-    if (!res.ok) { setQuizMatchError(bookingErrorCopy(res.error, 'Search failed. Please try again.')); return; }
+    if (!res.ok) { setQuizMatchError(bookingErrorCopy(res.error, tr('buddy.searchFailedPleaseTryAgain'))); return; }
     setQuizMatches(res.data.results);
     setQuizRanBadge(true);
   }, [city]);
@@ -302,7 +302,7 @@ export default function RentABuddySearch() {
           <Search size={14} color={color.mute} />
           <Pressable style={{ flex: 1 }} onPress={() => setCityPickerOpen(true)}>
             <Text style={[styles.searchInput, !city && { color: color.haze }]} numberOfLines={1}>
-              {city || 'City or destination…'}
+              {city || tr('buddy.cityOrDestination')}
             </Text>
           </Pressable>
           {city.length > 0 && (
@@ -323,7 +323,7 @@ export default function RentABuddySearch() {
             setMode('results');
           }}
           mode="city"
-          title="Search Buddies in…"
+          title={tr('buddy.searchBuddiesIn')}
           usedFor="buddy_search"
         />
 
@@ -333,7 +333,7 @@ export default function RentABuddySearch() {
             onPress={() => { setMode('quiz'); setQuizStep(0); setQuizAnswers([]); }}
           >
             <Zap size={12} color={color.signal} />
-            <Text style={styles.quizBtnText}>Match</Text>
+            <Text style={styles.quizBtnText}>{tr('buddy.match2')}</Text>
           </Pressable>
         )}
       </View>
@@ -343,7 +343,7 @@ export default function RentABuddySearch() {
           market: city, tripId: params.tripId, bookingDate, service: selectedCategory,
           party: mode === 'quizResults' ? (quizAnswers[2] === 'Just me' ? '1' : quizAnswers[2] === '2 people' ? '2' : '') : undefined,
         } })}>
-        <Text style={styles.filterChipText}>Match a fixed appointment</Text>
+        <Text style={styles.filterChipText}>{tr('buddy.matchAFixedAppointment')}</Text>
       </Pressable>
 
       {/* Category filter row in results mode */}
@@ -353,7 +353,7 @@ export default function RentABuddySearch() {
             style={[styles.filterChip, !selectedCategory && styles.filterChipActive]}
             onPress={() => { setSelectedCategory(undefined); doSearch(true); }}
           >
-            <Text style={[styles.filterChipText, !selectedCategory && styles.filterChipTextActive]}>All</Text>
+            <Text style={[styles.filterChipText, !selectedCategory && styles.filterChipTextActive]}>{tr('common.all')}</Text>
           </Pressable>
           {CATEGORIES.map(cat => (
             <Pressable
@@ -383,18 +383,18 @@ export default function RentABuddySearch() {
                 <CompassBuddyRow city={city.trim() || null} />
               </CompassBuddyErrorBoundary>
               <View style={{ paddingHorizontal: space.lg, marginBottom: space.md }}>
-              <Text style={styles.sectionLabel}>BROWSE BY TYPE</Text>
-              <Text style={styles.sectionTitle}>What kind of Buddy do you need?</Text>
+              <Text style={styles.sectionLabel}>{tr('buddy.browseByType')}</Text>
+              <Text style={styles.sectionTitle}>{tr('buddy.whatKindBuddyDoNeed')}</Text>
               <Pressable
                 style={styles.quizCTA}
                 onPress={() => { setMode('quiz'); setQuizStep(0); setQuizAnswers([]); }}
               >
                 <Users size={16} color={color.onInk} />
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.quizCTATitle}>Let us match you</Text>
-                  <Text style={styles.quizCTASub}>5 quick questions → your ideal Buddy</Text>
+                  <Text style={styles.quizCTATitle}>{tr('buddy.letUsMatchYou')}</Text>
+                  <Text style={styles.quizCTASub}>{tr('buddy.n5QuickQuestionsIdealBuddy')}</Text>
                 </View>
-                <Text style={{ color: color.onInk, fontSize: 18 }}>→</Text>
+                <Text style={{ color: color.onInk, fontSize: 18 }}>{forwardArrow()}</Text>
               </Pressable>
             </View>
             </View>
@@ -426,26 +426,26 @@ export default function RentABuddySearch() {
               />
             ))}
           </View>
-          <Text style={styles.quizStepLabel}>Question {quizStep + 1} of {QUIZ_STEPS.length}</Text>
+          <Text style={styles.quizStepLabel}>{tr('buddy.questionOf', { quizStep: quizStep + 1, count: QUIZ_STEPS.length })}</Text>
           <Text style={styles.quizQ}>{QUIZ_STEPS[quizStep].q}</Text>
           {!city.trim() && (
             <Pressable style={styles.cityPrompt} onPress={() => setCityPickerOpen(true)}>
               <MapPin size={14} color={color.warn} />
               <Text style={styles.cityPromptText}>
                 {quizCityWarning
-                  ? 'A city is required to match you with local Buddies — tap to choose one.'
-                  : 'A city is required to get matched with local Buddies. Tap to choose one.'}
+                  ? tr('buddy.aCityRequiredMatchLocalBuddiesTap')
+                  : tr('buddy.aCityRequiredGetMatchedLocalBuddies')}
               </Text>
             </Pressable>
           )}
           <View style={styles.quizOptions}>
-            {QUIZ_STEPS[quizStep].options.map(opt => (
+            {Object.entries(QUIZ_STEPS[quizStep].options).map(([opt, shown]) => (
               <Pressable
                 key={opt}
                 style={({ pressed }) => [styles.quizOption, pressed && { opacity: layout.pressedOpacity }]}
                 onPress={() => handleQuizAnswer(opt)}
               >
-                <Text style={styles.quizOptionText}>{opt}</Text>
+                <Text style={styles.quizOptionText}>{shown}</Text>
               </Pressable>
             ))}
           </View>
@@ -461,9 +461,9 @@ export default function RentABuddySearch() {
             // no Buddies exist anywhere.
             <EmptyState
               icon={Search}
-              title="Enter a city to search Buddies"
-              description="Pick a destination and we'll show verified local Buddies there."
-              primaryAction={{ label: 'Choose a city', onPress: () => setCityPickerOpen(true) }}
+              title={tr('buddy.enterCitySearchBuddies')}
+              description={tr('buddy.pickDestinationWellShowVerifiedLocal')}
+              primaryAction={{ label: tr('buddy.chooseACity'), onPress: () => setCityPickerOpen(true) }}
             />
           ) : loading && !refreshing ? (
             <View style={{ padding: space.lg }}>
@@ -480,20 +480,20 @@ export default function RentABuddySearch() {
             <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: 40 + insets.bottom }}>
               <EmptyState
                 icon={Users}
-                title={`No Buddies in ${city} yet`}
-                description="Join the waitlist and we'll notify you when one becomes available here."
-                primaryAction={{ label: 'Join Waitlist', onPress: () => router.push({ pathname: '/(rent-a-buddy)/waitlist' as any, params: { city } }) }}
+                title={tr('buddy.noBuddiesInYet', { city })}
+                description={tr('buddy.joinWaitlistWellNotifyWhenOneBecomes')}
+                primaryAction={{ label: tr('buddy.joinWaitlist2'), onPress: () => router.push({ pathname: '/(rent-a-buddy)/waitlist' as any, params: { city } }) }}
               />
               {elsewhereLoading ? (
                 <ProfileSkeleton />
               ) : elsewhereBuddies.length > 0 ? (
                 <View style={{ marginTop: space.lg }}>
-                  <Text style={styles.sectionLabel}>BUDDIES AVAILABLE ELSEWHERE</Text>
+                  <Text style={styles.sectionLabel}>{tr('buddy.buddiesAvailableElsewhere')}</Text>
                   {elsewhereBuddies.map(b => (
                     <ProfileCard
                       key={b.id}
                       id={b.id}
-                      displayName={b.displayName ?? 'Buddy'}
+                      displayName={b.displayName ?? tr('buddyHost.buddy')}
                       avatarUrl={b.coverPhotoUrl}
                       trustScore={b.trustScore}
                       isVerified={b.verified}
@@ -516,7 +516,7 @@ export default function RentABuddySearch() {
                 <View style={styles.resultsHeader}>
                   <StaleNote show={stale} onRetry={() => { void doSearch(true, true); }} />
                   <Text style={styles.resultsCount}>
-                    {total} verified Buddies {city ? `in ${city}` : ''}
+                    {tr('buddy.verifiedBuddiesIn', { count: total, city })}
                   </Text>
 
                 </View>
@@ -524,7 +524,7 @@ export default function RentABuddySearch() {
               renderItem={({ item, index }) => (
                 <ProfileCard
                   id={item.id}
-                  displayName={item.displayName ?? 'Buddy'}
+                  displayName={item.displayName ?? tr('buddyHost.buddy')}
                   avatarUrl={index >= imageWindow.first && index <= imageWindow.last ? item.coverPhotoUrl : undefined}
                   avatarPriority={index < 4 ? 'high' : 'normal'}
                   trustScore={item.trustScore}
@@ -572,12 +572,12 @@ export default function RentABuddySearch() {
               ListHeaderComponent={
                 <View style={styles.resultsHeader}>
                   <Text style={styles.resultsCount}>
-                    {quizMatches.length} matched Buddies in {city}
+                    {tr('buddy.matchedBuddiesIn', { count: quizMatches.length, city })}
                   </Text>
                   {quizRanBadge && (
                     <View style={styles.matchedBadge}>
                       <CheckCircle size={11} color={color.success} />
-                      <Text style={styles.matchedText}>Ranked by compatibility</Text>
+                      <Text style={styles.matchedText}>{tr('buddy.rankedByCompatibility')}</Text>
                     </View>
                   )}
                 </View>
@@ -585,12 +585,12 @@ export default function RentABuddySearch() {
               renderItem={({ item, index }) => (
                 <ProfileCard
                   id={item.id}
-                  displayName={item.displayName ?? 'Buddy'}
+                  displayName={item.displayName ?? tr('buddyHost.buddy')}
                   avatarUrl={index >= imageWindow.first && index <= imageWindow.last ? item.coverPhotoUrl : undefined}
                   avatarPriority={index < 4 ? 'high' : 'normal'}
                   trustScore={item.trustScore}
                   isVerified={item.verified}
-                  bio={item.verified ? `Matches your quiz answers for ${city}` : item.tagline ?? item.bio}
+                  bio={item.verified ? tr('buddy.matchesQuizAnswers', { city }) : item.tagline ?? item.bio}
                   onPress={() => router.push({ pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: item.id } })}
                 />
               )}
@@ -599,20 +599,20 @@ export default function RentABuddySearch() {
             <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: 40 + insets.bottom }}>
               <View style={styles.noMatchWrap}>
                 <Users size={28} color={color.mute} />
-                <Text style={styles.noMatchTitle}>No matches in {city} right now</Text>
+                <Text style={styles.noMatchTitle}>{tr('buddy.noMatchesRightNow', { city })}</Text>
                 <Text style={styles.noMatchSub}>
-                  Here's what we captured — we'll use it the moment a Buddy matching your
-                  criteria becomes available.
+                  {tr('buddy.heresWhatWeCapturedWellUseMoment')
+}
                 </Text>
               </View>
 
               <View style={styles.summaryCard}>
-                <Text style={styles.summaryLabel}>Your preferences</Text>
+                <Text style={styles.summaryLabel}>{tr('buddy.yourPreferences')}</Text>
                 {QUIZ_STEPS.map((step, i) => (
                   quizAnswers[i] ? (
                     <View key={step.id} style={styles.summaryRow}>
-                      <Text style={styles.summaryQ} numberOfLines={1}>{step.q}</Text>
-                      <Text style={styles.summaryA} numberOfLines={1}>{quizAnswers[i]}</Text>
+                      <Text style={styles.summaryQ} numberOfLines={2}>{step.q}</Text>
+                      <Text style={styles.summaryA} numberOfLines={2}>{step.options[quizAnswers[i]]}</Text>
                     </View>
                   ) : null
                 ))}
@@ -625,42 +625,42 @@ export default function RentABuddySearch() {
                   params: {
                     city,
                     budget: quizPrefsSummary?.budgetMaxUsd ? String(quizPrefsSummary.budgetMaxUsd) : undefined,
-                    notes: `From Match quiz: ${quizAnswers.join(' · ')}`,
+                    notes: `From Match quiz: ${quizAnswers.join(' · ')}`, // i18n-ignore: a note for staff
                   },
                 })}
               >
                 <Bell size={14} color={color.onInk} />
-                <Text style={styles.waitlistCTAText}>Join the waitlist for {city}</Text>
+                <Text style={styles.waitlistCTAText}>{tr('buddy.joinTheWaitlistFor', { city })}</Text>
               </Pressable>
 
-              <Text style={styles.broadenLabel}>Or broaden your search</Text>
+              <Text style={styles.broadenLabel}>{tr('buddy.orBroadenYourSearch')}</Text>
               <View style={styles.broadenRow}>
                 <Pressable
                   style={styles.broadenChip}
                   onPress={() => { setCityPickerOpen(true); }}
                 >
                   <MapPin size={12} color={color.deep} />
-                  <Text style={styles.broadenChipText}>Change city</Text>
+                  <Text style={styles.broadenChipText}>{tr('buddy.changeCity')}</Text>
                 </Pressable>
                 {(quizPrefsSummary?.budgetMaxUsd != null) && (
                   <Pressable
                     style={styles.broadenChip}
                     onPress={() => {
                       const relaxed = quizAnswers.slice();
-                      relaxed[1] = 'Flexible';
+                      relaxed[1] = 'Flexible'; // i18n-ignore: the value of that answer
                       setQuizAnswers(relaxed);
                       runQuizMatch(relaxed);
                     }}
                   >
                     <Zap size={12} color={color.deep} />
-                    <Text style={styles.broadenChipText}>Relax budget</Text>
+                    <Text style={styles.broadenChipText}>{tr('buddy.relaxBudget')}</Text>
                   </Pressable>
                 )}
                 <Pressable
                   style={styles.broadenChip}
                   onPress={() => { setMode('categories'); setSelectedCategory(undefined); }}
                 >
-                  <Text style={styles.broadenChipText}>Browse all Buddies</Text>
+                  <Text style={styles.broadenChipText}>{tr('buddy.browseAllBuddies')}</Text>
                 </Pressable>
               </View>
             </ScrollView>
@@ -694,7 +694,7 @@ const styles = StyleSheet.create({
   },
   quizBtnText: { fontSize: 12, fontWeight: '700', color: color.signal },
   filterRow: {
-    flexDirection: 'row', paddingHorizontal: space.lg, paddingVertical: space.sm,
+    flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: space.lg, paddingVertical: space.sm,
     gap: space.sm, borderBottomWidth: 1, borderBottomColor: color.haze,
   },
   filterChip: {

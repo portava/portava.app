@@ -300,8 +300,8 @@ export function stripRetainedPosition(row: InputSuggestion): InputSuggestion {
  */
 export function isRetainableZeroStateRow(row: InputSuggestion): boolean {
   if (!row || typeof row.id !== 'string') return false;
-  if (row.id.includes(':saved:place:') && row.reason === 'Saved' && row.entityType === 'place') return true;
-  if (/:default:(?:active|upcoming)_trip:/.test(row.id) || (row.id.includes(':trip:place:') && row.reason === 'On your Trip' && row.entityType === 'place')) return true; // G201: a place on the viewer's Trip (zeroStatePlaces.ts#projectPlace, kind 'trip')
+  if (row.id.includes(':saved:place:') && row.entityType === 'place') return true;
+  if (/:default:(?:active|upcoming)_trip:/.test(row.id) || (row.id.includes(':trip:place:') && row.entityType === 'place')) return true; // G201: a place on the viewer's Trip (zeroStatePlaces.ts#projectPlace, kind 'trip')
   return false;
 }
 

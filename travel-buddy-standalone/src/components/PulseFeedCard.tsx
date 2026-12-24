@@ -8,9 +8,9 @@ import { batchSignUrls } from '../lib/batchSignMedia.ts';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useFocusEffect } from 'expo-router';
 import {
-  MapPin, MoreHorizontal, HelpCircle, Users,
+  MapPin, MoreHorizontal, Users,
   Sparkles, Info, Plus, ShieldCheck, Clock,
-} from 'lucide-react-native';
+} from 'lucide-react-native'; import { HelpCircle } from './icons/directional.tsx';
 import type { PulseFeedItem } from '../types/models.ts';
 import { TranslatedContent } from './TranslatedContent.tsx';
 import { color, space, radius, type as t, shadow, layout, avatar, icon } from '../theme/tokens.ts';
@@ -48,7 +48,7 @@ import { PostWrongPlaceSheet } from './PostWrongPlaceSheet.tsx';
 import { useStamp } from '../hooks/useStamp.ts';
 import { useDoubleTapToStamp } from '../hooks/useDoubleTapToStamp.ts';
 import { PostCardStampBurst, type PostCardStampBurstHandle } from './stamps/PostCardStampBurst.tsx';
-import { canonicalUrl } from '../constants/canonicalUrl.ts';
+import { canonicalUrl } from '../constants/canonicalUrl.ts'; import { withLink } from '../lib/shareLink.ts'; import { codeText, tr, withoutMarks } from '../i18n/index.ts';
 import { useMediaSurfaceActivity } from '../hooks/useMediaSurfaceActivity.ts';
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
@@ -100,7 +100,7 @@ function AuthorRow({
   async function sharePost() {
     const permalink = canonicalUrl(`/posts/${item.id}`);
     try {
-      await Share.share({ message: `Check out this post!\n${permalink}`, url: permalink });
+      await Share.share(withLink(withoutMarks(tr('system.sharePost')), permalink));
     } catch {
       // user cancelled or share unavailable — silent
     }
@@ -108,50 +108,50 @@ function AuthorRow({
 
   function openOverflow() {
     if (isOwner) {
-      Alert.alert('Post Options', undefined, [
+      Alert.alert(tr('posts.postOptions'), undefined, [
         {
-          text: 'Edit post',
+          text: tr('posts.editPost'),
           onPress: () => router.push(`/post/edit/${item.id}` as any),
         },
         {
-          text: 'Delete post',
+          text: tr('posts.deletePost'),
           style: 'destructive',
           onPress: () =>
-            Alert.alert('Delete post?', 'This cannot be undone.', [
-              { text: 'Cancel', style: 'cancel' },
+            Alert.alert(tr('posts.deletePost2'), tr('posts.thisCannotBeUndone'), [
+              { text: tr('common.cancel'), style: 'cancel' },
               {
-                text: 'Delete',
+                text: tr('common.delete'),
                 style: 'destructive',
                 onPress: async () => {
                   const ok = await deletePost(item.id);
                   if (ok) {
                     onDeleteSuccess?.();
                   } else {
-                    Alert.alert('Error', 'Could not delete post. Please try again.');
+                    Alert.alert(tr('common.error'), tr('posts.couldNotDeletePostPleaseTryAgain'));
                   }
                 },
               },
             ]),
         },
-        { text: 'Share post', onPress: sharePost },
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('posts.sharePost2'), onPress: sharePost },
+        { text: tr('common.cancel'), style: 'cancel' },
       ]);
     } else {
-      Alert.alert('Post Options', undefined, [
-        { text: 'Share post', onPress: sharePost },
-        { text: 'Report', onPress: () => setReportOpen(true) },
+      Alert.alert(tr('posts.postOptions'), undefined, [
+        { text: tr('posts.sharePost2'), onPress: sharePost },
+        { text: tr('common.report'), onPress: () => setReportOpen(true) },
         {
-          text: 'Hide from feed',
+          text: tr('posts.hideFromFeed'),
           onPress: forThisAccount(async () => {
             onHide?.(); // optimistic dismiss
             const ok = await hidePost(item.id);
             if (!ok) {
               onUnhide?.(); // restore card
-              Alert.alert('Error', 'Could not hide this post. Please try again.');
+              Alert.alert(tr('common.error'), tr('posts.couldNotHidePostPleaseTryAgain'));
             }
           }),
         },
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
       ]);
     }
   }
@@ -185,7 +185,7 @@ function AuthorRow({
         ) : null}
         <Text style={[s.meta, light ? { color: color.onInkMute } : undefined]}>{item.timeAgo}{item.neighborhood ? ` · ${item.neighborhood}` : item.city ? ` · ${item.city}` : ''}</Text>
       </View>
-      <Pressable accessibilityRole="button" accessibilityLabel="Post options" hitSlop={layout.hitSlop} onPress={openOverflow} testID="overflow-menu-btn">
+      <Pressable accessibilityRole="button" accessibilityLabel={tr('posts.postOptions2')} hitSlop={layout.hitSlop} onPress={openOverflow} testID="overflow-menu-btn">
         <MoreHorizontal size={18} color={light ? color.onInkMute : color.faint} />
       </Pressable>
 
@@ -216,7 +216,7 @@ function TagRow({ tags, fallbackFirst }: { tags: string[]; fallbackFirst?: boole
     <View style={s.tags}>
       {tags.map((tg, i) => (
         <View key={tg} style={s.tag}>
-          <Text style={[s.tagText, fallbackFirst && i === 0 ? s.tagTextMuted : null]}>{tg}</Text>
+          <Text style={[s.tagText, fallbackFirst && i === 0 ? s.tagTextMuted : null]}>{codeText(tg)}</Text>
         </View>
       ))}
     </View>
@@ -224,7 +224,7 @@ function TagRow({ tags, fallbackFirst }: { tags: string[]; fallbackFirst?: boole
 }
 
 function FitBadge() {
-  return <View style={s.fit}><Clock size={11} color={color.success} /><Text style={s.fitText}>Fits your time</Text></View>;
+  return <View style={s.fit}><Clock size={11} color={color.success} /><Text style={s.fitText}>{tr('posts.fitsYourTime')}</Text></View>;
 }
 
 /* ── Traveler Post ── */
@@ -351,7 +351,7 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
         </View>
 
         <View style={s.postFooter}>
-          {!item.caption || share?.legacyPostId ? <OpenPostStop label="Open post" onOpen={() => setPhotoOpen(true)} /> : null}
+          {!item.caption || share?.legacyPostId ? <OpenPostStop label={tr('posts.openPost')} onOpen={() => setPhotoOpen(true)} /> : null}
           {share && <PostSharePreview target={share} />}
           {item.caption && !share?.legacyPostId ? (
             <View>
@@ -362,7 +362,7 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
             </View>
           ) : null}
           {item.updatedAt && item.updatedAt > item.createdAt ? (
-            <Text style={s.editedLabel}>Edited</Text>
+            <Text style={s.editedLabel}>{tr('posts.edited')}</Text>
           ) : null}
           <TagRow tags={item.tags} fallbackFirst={item.categoryFallback} />
           {chipVariant !== 'no_location' && (
@@ -381,7 +381,7 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
                   hitSlop={8}
                   testID={`wrong-place-btn-${item.id}`}
                 >
-                  <Text style={s.wrongPlaceBtnText}>Wrong place?</Text>
+                  <Text style={s.wrongPlaceBtnText}>{tr('posts.wrongPlace')}</Text>
                 </Pressable>
               )}
             </View>
@@ -468,7 +468,7 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
             onError={() => setMediaFailed(true)}
           />
         )}
-        <Pressable style={{ position: 'absolute', top: 12, right: 12, width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, backgroundColor: 'rgba(0,0,0,0.65)', alignItems: 'center', justifyContent: 'center', zIndex: 2 }} accessibilityRole="button" accessibilityLabel={showsVideo ? 'View video full screen' : 'View photo full screen'} onPress={event => { event.stopPropagation?.(); if (showsVideo) void openVideo(); else setPhotoOpen(true); }}><Maximize2 size={22} color="#fff" /></Pressable>
+        <Pressable style={{ position: 'absolute', top: 12, end: 12, width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, backgroundColor: 'rgba(0,0,0,0.65)', alignItems: 'center', justifyContent: 'center', zIndex: 2 }} accessibilityRole="button" accessibilityLabel={showsVideo ? tr('posts.viewVideoFullScreen') : tr('posts.viewPhotoFullScreen')} onPress={event => { event.stopPropagation?.(); if (showsVideo) void openVideo(); else setPhotoOpen(true); }}><Maximize2 size={22} color="#fff" /></Pressable>
         {/* Passport-stamp overlay — sits on the photo, under the scrim/labels */}
         {!mediaFailed && <MediaStampOverlay raw={item.media?.[0]?.stamp_overlay} />}
         {/* Bottom scrim for AuthorRow readability.
@@ -488,7 +488,7 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
           {/* Passport-stamp label — city name */}
           <View style={s.postcardLabel} testID="postcard-label">
             <MapPin size={9} color={color.onInk} />
-            <Text style={s.postcardLabelText}>{item.city?.toUpperCase() ?? 'POSTCARD'}</Text>
+            <Text style={s.postcardLabelText}>{item.city?.toUpperCase() ?? tr('posts.postcard2')}</Text>
           </View>
         </View>
         {/* Date mark top-right */}
@@ -513,7 +513,7 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
           </TranslatedContent>
         ) : null}
         {item.updatedAt && item.updatedAt > item.createdAt ? (
-          <Text style={s.editedLabel}>Edited</Text>
+          <Text style={s.editedLabel}>{tr('posts.edited')}</Text>
         ) : null}
         <TagRow tags={item.tags} fallbackFirst={item.categoryFallback} />
         {chipVariant !== 'no_location' && (
@@ -533,7 +533,7 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
                 hitSlop={8}
                 testID={`wrong-place-btn-${item.id}`}
               >
-                <Text style={s.wrongPlaceBtnText}>Wrong place?</Text>
+                <Text style={s.wrongPlaceBtnText}>{tr('posts.wrongPlace')}</Text>
               </Pressable>
             )}
           </View>
@@ -610,14 +610,14 @@ function QuestionCard({ item, onOpenPost, onWhyPress, onDeleteSuccess }: { item:
       cardStyle={{ marginBottom: 0 }}
       onPress={onOpenPost}
       authorRow={
-        <AuthorRow item={item} badge={{ label: 'QUESTION', bg: '#EFE7FA', fg: '#7A4DBF' }} onHide={dismiss} onUnhide={undismiss} onDeleteSuccess={handleDeleted} />
+        <AuthorRow item={item} badge={{ label: tr('posts.question2'), bg: '#EFE7FA', fg: '#7A4DBF' }} onHide={dismiss} onUnhide={undismiss} onDeleteSuccess={handleDeleted} />
       }
       actionsSlot={
         <>
           <View style={s.actions}>
-            <View style={s.action}><HelpCircle size={POST_ACTION_ICON_SIZE} color={color.mute} /><Text style={s.actionText}>{formatCompactCount(item.replyCount ?? 0)} answers</Text></View>
+            <View style={s.action}><HelpCircle size={POST_ACTION_ICON_SIZE} color={color.mute} /><Text style={s.actionText}>{tr('posts.answers', { count: item.replyCount ?? 0, compactCount: formatCompactCount(item.replyCount ?? 0) })}</Text></View>
             <View style={{ flex: 1 }} />
-            <Pressable accessibilityRole="button" style={s.outlineBtn} hitSlop={8} onPress={() => router.push('/(tabs)/ai')}><Text style={s.outlineText}>Answer</Text></Pressable>
+            <Pressable accessibilityRole="button" style={s.outlineBtn} hitSlop={8} onPress={() => router.push('/(tabs)/ai')}><Text style={s.outlineText}>{tr('posts.answer')}</Text></Pressable>
             <CompassFeedbackMenu
               recommendationId={item.id}
               itemType={item.type}
@@ -662,7 +662,7 @@ function PlanCard({ item, onWhyPress, onDeleteSuccess }: { item: PulseFeedItem; 
       cardStyle={{ marginBottom: 0 }}
       onPress={() => router.push((item.relatedTripId ? `/trip/${item.relatedTripId}` : '/(tabs)/trips') as any)}
       authorRow={
-        <AuthorRow item={item} badge={{ label: 'OPEN PLAN', bg: '#E3F1EA', fg: color.success }} onHide={dismiss} onUnhide={undismiss} onDeleteSuccess={handleDeleted} />
+        <AuthorRow item={item} badge={{ label: tr('posts.openPlan'), bg: '#E3F1EA', fg: color.success }} onHide={dismiss} onUnhide={undismiss} onDeleteSuccess={handleDeleted} />
       }
       actionsSlot={
         <>
@@ -671,18 +671,18 @@ function PlanCard({ item, onWhyPress, onDeleteSuccess }: { item: PulseFeedItem; 
           {item.neighborhood || item.city ? <View style={s.line}><MapPin size={13} color={color.mute} /><Text style={s.lineText}>{item.neighborhood ?? item.city}</Text></View> : null}
           {item.availabilityMatch ? <FitBadge /> : null}
           <View style={s.actions}>
-            <Text style={s.going}>{formatCompactCount(item.attendeeCount ?? 0)} going</Text>
+            <Text style={s.going}>{tr('posts.going2', { count: item.attendeeCount ?? 0, compactCount: formatCompactCount(item.attendeeCount ?? 0) })}</Text>
             <View style={{ flex: 1 }} />
             <Pressable accessibilityRole="button"
               style={({ pressed }) => [s.outlineBtn, pressed && { opacity: 0.7 }]}
               hitSlop={8}
               testID="plan-card-add-to-plan-btn"
-              onPress={() => planPicker.open({ id: item.id, type: 'plan', title: item.title ?? 'Meetup', city: item.city, category: 'meeting_point' })}
+              onPress={() => planPicker.open({ id: item.id, type: 'plan', title: item.title ?? tr('posts.meetup'), city: item.city, category: 'meeting_point' })}
             >
-              <Text style={s.outlineText}>Add to Plan</Text>
+              <Text style={s.outlineText}>{tr('posts.addToPlan')}</Text>
             </Pressable>
             <Pressable accessibilityRole="button" style={s.solidBtn} hitSlop={8} testID="plan-card-join-plan-btn" onPress={() => router.push((item.relatedTripId ? `/trip/${item.relatedTripId}` : '/(tabs)/trips') as any)}>
-              <Text style={s.solidText}>Join Plan</Text>
+              <Text style={s.solidText}>{tr('posts.joinPlan')}</Text>
             </Pressable>
             <CompassFeedbackMenu
               recommendationId={item.id}
@@ -729,12 +729,12 @@ function GemCard({ item, onOpenPost, onWhyPress, onDeleteSuccess, sessionId }: {
       cardStyle={{ marginBottom: 0 }}
       onPress={onOpenPost}
       authorRow={
-        <AuthorRow item={item} badge={{ label: 'HIDDEN GEM', bg: '#E3F1EA', fg: color.success }} onHide={dismiss} onUnhide={undismiss} onDeleteSuccess={handleDeleted} />
+        <AuthorRow item={item} badge={{ label: tr('posts.hiddenGem2'), bg: '#E3F1EA', fg: color.success }} onHide={dismiss} onUnhide={undismiss} onDeleteSuccess={handleDeleted} />
       }
       actionsSlot={
         <View style={s.actions}>
           <PlaceQuickActions
-            place={{ name: item.title ?? 'Hidden gem', city: item.city ?? null }}
+            place={{ name: item.title ?? tr('posts.aHiddenGem'), city: item.city ?? null }}
             sourceId={item.id}
             variant="light"
           />
@@ -773,7 +773,7 @@ function ItineraryCard({ item, onOpenPost, onWhyPress, onDeleteSuccess, sessionI
       cardStyle={{ marginBottom: 0 }}
       onPress={onOpenPost}
       authorRow={
-        <AuthorRow item={item} badge={{ label: 'ITINERARY', bg: '#E2EDF0', fg: color.deep }} onHide={dismiss} onUnhide={undismiss} onDeleteSuccess={handleDeleted} />
+        <AuthorRow item={item} badge={{ label: tr('posts.itinerary'), bg: '#E2EDF0', fg: color.deep }} onHide={dismiss} onUnhide={undismiss} onDeleteSuccess={handleDeleted} />
       }
       actionsSlot={
         <>
@@ -788,8 +788,8 @@ function ItineraryCard({ item, onOpenPost, onWhyPress, onDeleteSuccess, sessionI
             </View>
           ) : null}
           <View style={s.actions}>
-            <Pressable accessibilityRole="button" style={s.outlineBtn} hitSlop={8} testID="itinerary-card-use-this-plan-btn" onPress={() => planPicker.open({ id: item.id, type: 'experience', title: item.title ?? 'Itinerary', city: item.city, category: 'Itinerary' })}>
-              <Text style={s.outlineText}>Use this plan</Text>
+            <Pressable accessibilityRole="button" style={s.outlineBtn} hitSlop={8} testID="itinerary-card-use-this-plan-btn" onPress={() => planPicker.open({ id: item.id, type: 'experience', title: item.title ?? tr('posts.itinerary2'), city: item.city, category: tr('posts.itinerary2') })}>
+              <Text style={s.outlineText}>{tr('posts.useThisPlan')}</Text>
             </Pressable>
             <View style={{ flex: 1 }} />
             <SaveButton entityType="post" entityId={item.id} initialSaved={item.savedByMe ?? false} size={POST_ACTION_ICON_SIZE} sessionId={sessionId} />
@@ -814,18 +814,18 @@ function CircleCard({ item }: { item: PulseFeedItem }) {
     <View style={[s.card, s.circleCard]}>
       <View style={s.circleHead}>
         <View style={s.circleBadge}><Users size={13} color={color.onInk} /></View>
-        <Text style={s.circleLabel}>CIRCLE ACTIVITY</Text>
+        <Text style={s.circleLabel}>{tr('posts.circleActivity')}</Text>
       </View>
       <Text style={s.circleText}>{item.activityText}</Text>
       <View style={s.circleRow}>
         <View style={{ flexDirection: 'row' }}>
           {(item.participants ?? []).slice(0, 4).map((p, i) => (
-            <UserIdentityLink accessibilityLabel={p.username || 'Traveler'}
+            <UserIdentityLink accessibilityLabel={p.username || tr('posts.traveler')}
               key={p.id}
               userId={p.id}
               handle={p.username ?? null}
               currentUserId={currentUserId}
-              style={{ marginLeft: i === 0 ? 0 : -9, zIndex: 4 - i }}
+              style={{ marginStart: i === 0 ? 0 : -9, zIndex: 4 - i }}
               testID={`identity-link-${p.id}`}
             >
               <AvatarImage
@@ -837,7 +837,7 @@ function CircleCard({ item }: { item: PulseFeedItem }) {
           ))}
         </View>
         <View style={{ flex: 1 }} />
-        <Pressable accessibilityRole="button" style={s.outlineBtn} hitSlop={8} testID="circle-card-see-circle-btn" onPress={() => router.push('/circle')}><Text style={s.outlineText}>See Circle</Text></Pressable>
+        <Pressable accessibilityRole="button" style={s.outlineBtn} hitSlop={8} testID="circle-card-see-circle-btn" onPress={() => router.push('/circle')}><Text style={s.outlineText}>{tr('posts.seeCircle')}</Text></Pressable>
       </View>
     </View>
   );
@@ -852,7 +852,7 @@ function CompassCard({ item, onWhyPress }: { item: PulseFeedItem; onWhyPress?: O
     <View style={[s.card, s.compassCard]}>
       <View style={s.compassHead}>
         <View style={s.compassBadge}><Sparkles size={13} color={color.onInk} /></View>
-        <Text style={s.compassLabel}>COMPASS SUGGESTION</Text>
+        <Text style={s.compassLabel}>{tr('posts.compassSuggestion')}</Text>
       </View>
       <Text style={s.title}>{resolveCompassTitle(item)}</Text>
       {(() => {
@@ -860,11 +860,11 @@ function CompassCard({ item, onWhyPress }: { item: PulseFeedItem; onWhyPress?: O
         return subtitle ? <Text style={s.meta} numberOfLines={1}>{subtitle}</Text> : null;
       })()}
       {item.reason ? <View style={s.reasonRow}><Info size={13} color={color.deep} /><Text style={s.reason}>{item.reason}</Text></View> : null}
-      {item.isProvisional ? <Text style={s.prov}>Based on starter city notes — provisional</Text> : null}
+      {item.isProvisional ? <Text style={s.prov}>{tr('posts.basedStarterCityNotesProvisional')}</Text> : null}
       <View style={s.actions}>
-        <Pressable accessibilityRole="button" style={s.outlineBtn} hitSlop={8} testID="compass-card-view-details-btn" onPress={() => router.push('/(tabs)/ai')}><Text style={s.outlineText}>View Details</Text></Pressable>
+        <Pressable accessibilityRole="button" style={s.outlineBtn} hitSlop={8} testID="compass-card-view-details-btn" onPress={() => router.push('/(tabs)/ai')}><Text style={s.outlineText}>{tr('posts.viewDetails')}</Text></Pressable>
         <View style={{ flex: 1 }} />
-        <Pressable accessibilityRole="button" style={s.solidBtn} hitSlop={8} testID="compass-card-add-to-plan-btn" onPress={() => planPicker.open({ id: item.id, type: 'compass_suggestion', title: resolveCompassTitle(item), city: item.city, category: 'Compass' })}><Plus size={POST_ACTION_ICON_SIZE} color={color.onInk} /><Text style={s.solidText}>Add to Plan</Text></Pressable>
+        <Pressable accessibilityRole="button" style={s.solidBtn} hitSlop={8} testID="compass-card-add-to-plan-btn" onPress={() => planPicker.open({ id: item.id, type: 'compass_suggestion', title: resolveCompassTitle(item), city: item.city, category: tr('posts.compass') })}><Plus size={POST_ACTION_ICON_SIZE} color={color.onInk} /><Text style={s.solidText}>{tr('posts.addToPlan')}</Text></Pressable>
         <CompassFeedbackMenu
           recommendationId={item.id}
           itemType={item.type}
@@ -882,10 +882,10 @@ function CityNoteCard({ item }: { item: PulseFeedItem }) {
   const { userId: currentUserId } = useSession();
   return (
     <View style={[s.card, s.noteCard]}>
-      <View style={s.noteHead}><Text style={s.noteLabel}>STARTER CITY NOTE</Text></View>
+      <View style={s.noteHead}><Text style={s.noteLabel}>{tr('posts.starterCityNote')}</Text></View>
       <Text style={s.title}>{item.title}</Text>
       {item.blurb ? <RichText content={item.blurb} tags={item.spanTags} hashtagUsages={item.spanHashtags} currentUserId={currentUserId ?? undefined} style={s.blurb} /> : null}
-      <View style={s.provRow}><Info size={11} color={color.mute} /><Text style={s.provInline}>Provisional — not verified</Text></View>
+      <View style={s.provRow}><Info size={11} color={color.mute} /><Text style={s.provInline}>{tr('posts.provisionalNotVerified')}</Text></View>
     </View>
   );
 }
@@ -894,7 +894,7 @@ function CityNoteCard({ item }: { item: PulseFeedItem }) {
 function SafetyCard({ item }: { item: PulseFeedItem }) {
   return (
     <View style={[s.card, s.safetyCard]}>
-      <View style={s.safetyHead}><ShieldCheck size={16} color={color.success} /><Text style={s.safetyLabel}>HEADS-UP</Text></View>
+      <View style={s.safetyHead}><ShieldCheck size={16} color={color.success} /><Text style={s.safetyLabel}>{tr('posts.headsUp')}</Text></View>
       <Text style={s.blurb}>{item.blurb}</Text>
     </View>
   );
@@ -905,17 +905,17 @@ function RentABuddyCard({ item }: { item: PulseFeedItem }) {
   return (
     <View style={[s.card, rab.card]}>
       <View style={rab.head}>
-        <View style={rab.stamp}><Text style={rab.stampText}>RENT A BUDDY</Text></View>
-        <Text style={rab.title}>Connect with a local who knows the city</Text>
-        <Text style={rab.sub}>Arrival help, city tours, nightlife, language support & more in {item.city}.</Text>
+        <View style={rab.stamp}><Text style={rab.stampText}>{tr('posts.rentABuddy')}</Text></View>
+        <Text style={rab.title}>{tr('posts.connectLocalWhoKnowsCity')}</Text>
+        <Text style={rab.sub}>{item.city ? tr('posts.arrivalHelpCityToursNightlifeLanguage', { city: item.city }) : tr('posts.arrivalHelpAndMore')}</Text>
       </View>
       <View style={rab.ctaRow}>
         <Pressable accessibilityRole="button" style={rab.ctaSolid} onPress={() => router.push('/(rent-a-buddy)/search' as any)}>
           <Users size={13} color="#fff" />
-          <Text style={rab.ctaSolidText}>Find a Buddy</Text>
+          <Text style={rab.ctaSolidText}>{tr('posts.findABuddy')}</Text>
         </Pressable>
         <Pressable accessibilityRole="button" style={rab.ctaOutline} onPress={() => router.push('/(rent-a-buddy)/become' as any)}>
-          <Text style={rab.ctaOutlineText}>Become a Buddy</Text>
+          <Text style={rab.ctaOutlineText}>{tr('posts.becomeABuddy')}</Text>
         </Pressable>
       </View>
     </View>
@@ -926,7 +926,7 @@ function RentABuddyCard({ item }: { item: PulseFeedItem }) {
 function PlaceRecommendationCard({ item }: { item: PulseFeedItem }) {
   return (
     <View style={[s.card, plc.card]}>
-      <View style={plc.badge}><Text style={plc.badgeText}>NEARBY PLACE</Text></View>
+      <View style={plc.badge}><Text style={plc.badgeText}>{tr('posts.nearbyPlace')}</Text></View>
       <Text style={plc.name} numberOfLines={2}>{item.title}</Text>
       {(item.neighborhood ?? item.city) ? (
         <View style={s.locationRow}>
@@ -940,7 +940,7 @@ function PlaceRecommendationCard({ item }: { item: PulseFeedItem }) {
       {item.tags?.length ? (
         <View style={[s.tags, { marginTop: 2 }]}>
           {item.tags.slice(0, 2).map((tag) => (
-            <View key={tag} style={s.tag}><Text style={s.tagText}>{tag}</Text></View>
+            <View key={tag} style={s.tag}><Text style={s.tagText}>{codeText(tag)}</Text></View>
           ))}
         </View>
       ) : null}
@@ -956,7 +956,7 @@ function PlaceRecommendationCard({ item }: { item: PulseFeedItem }) {
           },
         })}
       >
-        <Text style={plc.exploreBtnText}>See Place Details →</Text>
+        <Text style={plc.exploreBtnText}>{tr('posts.seePlaceDetails')}</Text>
       </Pressable>
     </View>
   );
@@ -1108,7 +1108,7 @@ const s = StyleSheet.create({
   postScrim: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '65%' },
   postAuthorOverlay: { position: 'absolute', left: 0, right: 0, bottom: 0, padding: 16, paddingBottom: 14 },
   topLeftStack: {
-    position: 'absolute', top: 14, left: 14, zIndex: 10,
+    position: 'absolute', top: 14, start: 14, zIndex: 10,
     flexDirection: 'column', alignItems: 'flex-start', gap: 7,
   },
   postcardLabel: {
@@ -1117,8 +1117,8 @@ const s = StyleSheet.create({
     paddingHorizontal: 10, paddingVertical: 5, borderRadius: 20,
   },
   postcardLabelText: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', color: 'rgba(250,249,246,0.95)', letterSpacing: 1.2 },
-  postcardDate: { position: 'absolute', top: 16, right: 14, fontFamily: 'Courier', fontSize: 10, fontWeight: '600', color: 'rgba(250,249,246,0.70)', letterSpacing: 0.5 },
-  tripLabelBadge: { position: 'absolute', bottom: 76, left: 14, backgroundColor: color.signal, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 12 },
+  postcardDate: { position: 'absolute', top: 16, end: 14, fontFamily: 'Courier', fontSize: 10, fontWeight: '600', color: 'rgba(250,249,246,0.70)', letterSpacing: 0.5 },
+  tripLabelBadge: { position: 'absolute', bottom: 76, start: 14, backgroundColor: color.signal, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 12 },
   tripLabelBadgeText: { fontFamily: 'Courier', fontSize: 9, fontWeight: '700', color: color.onInk, letterSpacing: 0.5 },
   editedLabel: { fontSize: 11, color: color.faint, fontStyle: 'italic' },
   postFooter: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 16, gap: 10, backgroundColor: color.paperRaised },

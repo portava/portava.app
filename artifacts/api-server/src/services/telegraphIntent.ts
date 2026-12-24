@@ -234,7 +234,7 @@ export function detectIntent(body: string): IntentResult | null {
   let best: IntentResult | null = null;
 
   for (const entry of PATTERNS) {
-    for (const re of entry.patterns) {
+    for (const re of [...entry.patterns, saidInOtherWords(entry.intent)]) {
       if (re.test(body)) {
         const candidate: IntentResult = {
           intent: entry.intent,
@@ -252,3 +252,6 @@ export function detectIntent(body: string): IntentResult | null {
   if (!best || best.confidence < THRESHOLD) return null;
   return best;
 }
+
+// At the foot, because other files name lines of this one.
+import { saidInOtherWords } from "./telegraphIntentWords.js";

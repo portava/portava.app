@@ -2,7 +2,7 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
 import { fetchOwnedApi } from './ownedApiRequest.ts';
 import type { MessagingOwnerRequest } from './messagingOwnerRequest.ts';
-import { serviceFailure, thrownFailure } from './serviceFailure.ts';
+import { serviceFailure, thrownFailure } from './serviceFailure.ts'; import { tr } from '../i18n/index.ts';
 
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -25,16 +25,16 @@ export type ReportReason =
   | 'other';
 
 export const REPORT_REASON_LABELS: Record<ReportReason, string> = {
-  harassment: 'Harassment or bullying',
-  spam: 'Spam',
-  hate_speech: 'Hate speech',
-  violence: 'Violence',
-  impersonation: 'Impersonation',
-  nudity: 'Nudity',
-  misinformation: 'Misinformation',
-  inappropriate_content: 'Inappropriate content',
-  fake_account: 'Fake or scam account',
-  other: 'Something else',
+  harassment: tr('posts.harassmentOrBullying'),
+  spam: tr('posts.spam'),
+  hate_speech: tr('posts.hateSpeech'),
+  violence: tr('posts.violence'),
+  impersonation: tr('posts.impersonation'),
+  nudity: tr('posts.nudity'),
+  misinformation: tr('posts.misinformation'),
+  inappropriate_content: tr('posts.inappropriateContent'),
+  fake_account: tr('posts.fakeOrScamAccount'),
+  other: tr('posts.somethingElse'),
 };
 
 export interface SubmitReportPayload {
@@ -70,9 +70,9 @@ export interface ReportContentPayload {
 
 /** Report a piece of content (message, post, etc.) to the moderation team */
 export async function reportContent(payload: ReportContentPayload, session?: MessagingOwnerRequest): Promise<ReportResult> {
-  if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'Not configured' };
+  if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: tr('posts.notConfigured') };
   const token = session ? null : await freshToken();
-  if (!session && !token) return { ok: false, error: 'Not authenticated' };
+  if (!session && !token) return { ok: false, error: tr('posts.notAuthenticated') };
   try {
     const res = session ? await fetchOwnedApi('/api/reports', { owner: session, method: 'POST', body: payload })
       : await fetch(`${apiBase()}/api/reports`, {
@@ -85,7 +85,7 @@ export async function reportContent(payload: ReportContentPayload, session?: Mes
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, limited: res.status === 429, error: (body as any).message ?? 'Failed to submit report' };
+      return { ok: false, limited: res.status === 429, error: (body as any).message ?? tr('posts.failedToSubmitReport') };
     }
     const body = await res.json();
     return { ok: true, data: { reportId: body.reportId } };
@@ -95,9 +95,9 @@ export async function reportContent(payload: ReportContentPayload, session?: Mes
 }
 
 export async function submitReport(payload: SubmitReportPayload): Promise<ReportResult> {
-  if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'Not configured' };
+  if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: tr('posts.notConfigured') };
   const token = await freshToken();
-  if (!token) return { ok: false, error: 'Not authenticated' };
+  if (!token) return { ok: false, error: tr('posts.notAuthenticated') };
 
   const REASON_MAP: Record<ReportReason, string> = {
     harassment:           'harassment',
@@ -130,7 +130,7 @@ export async function submitReport(payload: SubmitReportPayload): Promise<Report
     });
     if (!res.ok) {
       const errBody = await res.json().catch(() => ({}));
-      return { ok: false, error: (errBody as any).message ?? 'Failed to submit report' };
+      return { ok: false, error: (errBody as any).message ?? tr('posts.failedToSubmitReport') };
     }
     const respBody = await res.json();
     return { ok: true, data: { reportId: respBody.reportId } };

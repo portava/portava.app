@@ -19,7 +19,7 @@ import {
   Alert,
   Dimensions,
 } from 'react-native';
-import { useAuthAnnouncement } from '../../src/hooks/useAuthAnnouncement.ts';
+import { useAuthAnnouncement } from '../../src/hooks/useAuthAnnouncement.ts'; import { ltrInput } from '../../src/i18n/direction';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, {
@@ -41,12 +41,12 @@ import {
   EyeOff,
   Globe,
   Shield,
-  ArrowRight,
-  ArrowLeft,
-  ChevronRight,
   User as UserIcon,
   Mail,
 } from 'lucide-react-native';
+import {
+  ArrowRight, ArrowLeft, ChevronRight,
+} from '../../src/components/icons/directional';
 
 import { signIn, signUp, requestPasswordReset, lookupUsernameByEmail, ensureProfile, reportEnsureProfileFailure, getSignupStatus } from '../../src/services/auth';
 import { signInWithApple, signInWithGoogle } from '../../src/services/ssoAuth';
@@ -56,13 +56,13 @@ import { isSupabaseConfigured } from '../../src/lib/supabase';
 import { getAuthProviderAvailability, type AuthProviderAvailability } from '../../src/services/authProviders';
 import { visibleSignInProviders } from '../../src/lib/signInProviders';
 import { buildCanSignInWithApple, testBuildBrowserSignInClosedLine, testBuildDiagnosticsLine } from '../../src/lib/buildCapabilities';
-import { PortavaLogoMark, PortavaWordmark } from '../../src/components/brand/PortavaLogo';
+import { PortavaLogoMark, PortavaWordmark } from '../../src/components/brand/PortavaLogo'; import { AppLanguageButton } from '../../src/components/settings/AppLanguageLinks'; import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx';
 import { beginSignInRoute, routeSignedInViewer } from '../../src/lib/postAuthRedirect.ts';
 import {
   LOGIN_BACKGROUNDS,
   BG_DISPLAY_DURATION_MS,
   BG_FADE_DURATION_MS,
-} from '../../constants/loginBackgrounds';
+} from '../../constants/loginBackgrounds'; import { tr } from '../../src/i18n/index.ts';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -79,24 +79,24 @@ const CARD_BORDER = 'rgba(255,255,255,0.12)';
 type Mode = 'signin' | 'signup' | 'forgot-password' | 'forgot-username';
 
 // Provider and transport failures can contain request details. Announce only
-// recognized messages or local guidance, never the raw exception.
+// recognized messages or local guidance, never the raw exception. Supabase answers in English; the rest is what our services say.
 function accountError(reason: unknown, fallback: string): string {
   switch (reason) {
-    case 'Invalid login credentials':
-    case 'Email not confirmed':
-    case 'User already registered':
-    case 'New sign-ups are temporarily closed. Please check back soon.':
-    case 'Portava is invite-only right now. You need an invite to create an account.':
-    case 'The server is temporarily unavailable. Please try again.':
-    case 'Cannot reach the server. Check your internet connection and try again.':
-    case 'Could not find an account with that email.':
-    case 'Apple sign-in is not available on this device.':
-      return reason;
+    case 'Invalid login credentials': return tr('auth.invalidLoginCredentials');
+    case 'Email not confirmed': return tr('auth.emailNotConfirmed');
+    case 'User already registered': return tr('auth.userAlreadyRegistered');
+    case tr('auth.newSignUpsTemporarilyClosedPleaseCheck'):
+    case tr('auth.portavaInviteOnlyRightNowNeedInvite'):
+    case tr('auth.theServerTemporarilyUnavailablePlease'):
+    case tr('auth.cannotReachServerCheckInternetConnection'): case tr('ui.cannotReachServerCheckInternetConnection'):
+    case tr('auth.couldNotFindAccountEmail'):
+    case tr('ui.appleSignNotAvailableDevice'):
+      return reason as string;
     case 'Signups not allowed for this instance':
-      return 'New sign-ups are temporarily closed. Please check back soon.';
+      return tr('auth.newSignUpsTemporarilyClosedPleaseCheck');
     case 'Email rate limit exceeded':
     case 'Request rate limit reached':
-      return 'Too many attempts. Wait a few minutes and try again.';
+      return tr('auth.tooManyAttemptsWaitFewMinutesTry');
     default:
       return fallback;
   }
@@ -111,7 +111,7 @@ function accountError(reason: unknown, fallback: string): string {
  */
 function PassportCard() {
   return (
-    <Svg width={80} height={110} viewBox="0 0 80 110" accessibilityLabel="Portava passport">
+    <Svg width={80} height={110} viewBox="0 0 80 110" accessibilityLabel={tr('auth.portavaPassport')}>
       <Defs>
         <SvgLinearGradient id="pcWarm" x1="0" y1="0" x2="0.6" y2="1">
           <Stop offset="0" stopColor={ORANGE} />
@@ -146,7 +146,7 @@ function PassportCard() {
         letterSpacing="2.5"
         textAnchor="middle"
       >
-        PASSPORT
+        {tr('auth.passport')}
       </SvgText>
 
       {/* Inner window with gold border */}
@@ -172,7 +172,7 @@ function PassportCard() {
         letterSpacing="2.5"
         textAnchor="middle"
       >
-        PORTAVA
+        {tr('auth.portava')}
       </SvgText>
     </Svg>
   );
@@ -181,11 +181,11 @@ function PassportCard() {
 // ─── Feature icons row ────────────────────────────────────────────────────────
 
 const FEATURES = [
-  { icon: 'people-outline',      label: 'MEET',     sub: 'new people',  color: TEAL   },
-  { icon: 'calendar-outline',    label: 'DISCOVER',  sub: 'events',      color: '#FF6B35' },
-  { icon: 'person-add-outline',  label: 'JOIN',      sub: 'get togethers', color: RED  },
-  { icon: 'wine-outline',        label: 'EXPLORE',   sub: 'nightlife',   color: '#9C6FDE' },
-  { icon: 'camera-outline',      label: 'SHARE',     sub: 'your journey', color: ORANGE },
+  { icon: 'people-outline',      label: tr('auth.meet'),      sub: tr('auth.newPeople'),  color: TEAL   },
+  { icon: 'calendar-outline',    label: tr('auth.discover'),  sub: tr('auth.events'),      color: '#FF6B35' },
+  { icon: 'person-add-outline',  label: tr('auth.join'),      sub: tr('auth.getTogethers'), color: RED  },
+  { icon: 'wine-outline',        label: tr('auth.explore'),   sub: tr('auth.nightlife'),   color: '#9C6FDE' },
+  { icon: 'camera-outline',      label: tr('auth.share'),     sub: tr('auth.yourJourney'), color: ORANGE },
 ] as const;
 
 // ─── Main screen ──────────────────────────────────────────────────────────────
@@ -326,9 +326,9 @@ export default function SignIn() {
     const form = formRevision.current;
     beginAttempt();
     setError(null); setNotice(null);
-    if (!isSupabaseConfigured) { setError('Sign-in is unavailable in this build.'); return; }
-    if (!email.trim() || !password) { setError('Enter your email and password.'); return; }
-    if (mode === 'signup' && password.length < 6) { setError('Password must be at least 6 characters.'); return; }
+    if (!isSupabaseConfigured) { setError(tr('auth.signUnavailableBuild')); return; }
+    if (!email.trim() || !password) { setError(tr('auth.enterEmailPassword')); return; }
+    if (mode === 'signup' && password.length < 6) { setError(tr('auth.passwordMustLeast6Characters')); return; }
     setBusy(true);
     const finish = beginSignInRoute();
     let route = null;
@@ -338,20 +338,20 @@ export default function SignIn() {
         : await signUp(email.trim(), password, { name: name.trim() || email.split('@')[0] });
       if (res.error) {
         if (form === formRevision.current) setError(accountError(res.error,
-          mode === 'signup' ? 'Could not create your account. Check your details and try again.' : 'Could not sign in. Check your details and try again.'));
+          mode === 'signup' ? tr('auth.couldNotCreateAccountCheckDetailsTry') : tr('auth.couldNotSignCheckDetailsTryAgain')));
         return;
       }
       if (mode === 'signup' && !res.userId) {
         switchMode('signin');
         setPassword('');
-        setNotice({ text: 'Check your email to confirm your account, then sign in.', announce: true });
+        setNotice({ text: tr('auth.checkEmailConfirmAccountThenSign'), announce: true });
         return;
       }
       if (res.userId) {
         route = { userId: res.userId, onboarding: mode === 'signup' || await needsOnboarding() };
       }
     } catch {
-      if (form === formRevision.current) setError('Could not finish signing in. Please try again.');
+      if (form === formRevision.current) setError(tr('auth.couldNotFinishSigningPleaseTryAgain'));
     } finally {
       finish(route);
       setBusy(false);
@@ -362,15 +362,15 @@ export default function SignIn() {
     const form = formRevision.current;
     beginAttempt();
     setError(null); setNotice(null);
-    if (!email.trim()) { setError('Enter your email address.'); return; }
+    if (!email.trim()) { setError(tr('auth.enterYourEmailAddress')); return; }
     setBusy(true);
     try {
       const res = await requestPasswordReset(email.trim());
       if (form !== formRevision.current) return;
-      if (res.error) { setError(accountError(res.error, 'Could not send the reset email. Please try again.')); return; }
-      setNotice({ text: 'Password reset email sent — check your inbox (and spam folder).', announce: true });
+      if (res.error) { setError(accountError(res.error, tr('auth.couldNotSendResetEmailPleaseTry'))); return; }
+      setNotice({ text: tr('auth.passwordResetEmailSentCheckInboxSpam'), announce: true });
     } catch {
-      if (form === formRevision.current) setError('Something went wrong. Please try again.');
+      if (form === formRevision.current) setError(tr('common.somethingWentWrongPleaseTryAgain'));
     } finally {
       setBusy(false);
     }
@@ -380,15 +380,15 @@ export default function SignIn() {
     const form = formRevision.current;
     beginAttempt();
     setError(null); setNotice(null);
-    if (!email.trim()) { setError('Enter your email address.'); return; }
+    if (!email.trim()) { setError(tr('auth.enterYourEmailAddress')); return; }
     setBusy(true);
     try {
       const res = await lookupUsernameByEmail(email.trim());
       if (form !== formRevision.current) return;
-      if (res.error || !res.handle) { setError(accountError(res.error, 'Could not find an account with that email.')); return; }
-      setNotice({ text: `Your username is @${res.handle}`, announce: false });
+      if (res.error || !res.handle) { setError(accountError(res.error, tr('auth.couldNotFindAccountEmail'))); return; }
+      setNotice({ text: tr('auth.yourUsernameIs', { handle: `@${res.handle}` }), announce: false });
     } catch {
-      if (form === formRevision.current) setError('Something went wrong. Please try again.');
+      if (form === formRevision.current) setError(tr('common.somethingWentWrongPleaseTryAgain'));
     } finally {
       setBusy(false);
     }
@@ -410,8 +410,8 @@ export default function SignIn() {
       // user action, so a silent failure here is the least visible of all.
       reportEnsureProfileFailure('sso', userId, e);
       Alert.alert(
-        "We're finishing setup",
-        "You're signed in, but we hit a snag setting up your profile. If some features seem unavailable, try signing out and back in.",
+        tr('auth.wereFinishingSetup'),
+        tr('auth.youreSignedButWeHitSnagSetting'),
       );
     }
     return { userId, onboarding: await needsOnboarding() };
@@ -430,12 +430,12 @@ export default function SignIn() {
       const result = await signInWithApple(rememberMe);
       if (result.cancelled) return;   // user dismissed — silent
       if (!result.userId || result.error) {
-        if (form === formRevision.current) setError(accountError(result.error, 'Apple sign-in failed. Please try again.'));
+        if (form === formRevision.current) setError(accountError(result.error, tr('auth.appleSignFailedPleaseTryAgain')));
         return;
       }
       route = await finishSocialProfile(result.userId, result.email ?? '', result.displayName);
     } catch {
-      if (form === formRevision.current) setError('Apple sign-in failed. Please try again.');
+      if (form === formRevision.current) setError(tr('auth.appleSignFailedPleaseTryAgain'));
     } finally {
       finish(route);
       setOauthBusy(null);
@@ -458,17 +458,17 @@ export default function SignIn() {
         // A test build says how the browser session ended, because a redirect the
         // backend refuses (return address not on its allow-list) shows the website
         // in the sheet and ends exactly here, with nothing to report.
-        const closed = testBuildBrowserSignInClosedLine('Google', result.browserOutcome ?? 'cancel', result.redirectTo ?? 'travelbuddy://auth/callback');
+        const closed = testBuildBrowserSignInClosedLine('Google', result.browserOutcome ?? 'cancel', result.redirectTo ?? 'travelbuddy://auth/callback'); // i18n-ignore: the name of a company
         if (closed && form === formRevision.current) setNotice({ text: closed, announce: false });
         return;
       }
       if (!result.userId || result.error) {
-        if (form === formRevision.current) setError(accountError(result.error, 'Google sign-in failed. Please try again.'));
+        if (form === formRevision.current) setError(accountError(result.error, tr('auth.googleSignFailedPleaseTryAgain')));
         return;
       }
       route = await finishSocialProfile(result.userId, result.email ?? '', result.displayName);
     } catch {
-      if (form === formRevision.current) setError('Google sign-in failed. Please try again.');
+      if (form === formRevision.current) setError(tr('auth.googleSignFailedPleaseTryAgain'));
     } finally {
       finish(route);
       setOauthBusy(null);
@@ -477,8 +477,8 @@ export default function SignIn() {
 
   const isForgot    = mode === 'forgot-password' || mode === 'forgot-username';
   const isSignin    = mode === 'signin';
-  const submitLabel = mode === 'signup' ? 'Create Account'
-    : mode === 'forgot-password' ? 'Send reset email' : 'Find my username';
+  const submitLabel = mode === 'signup' ? tr('auth.createAccount')
+    : mode === 'forgot-password' ? tr('auth.sendResetEmail') : tr('auth.findMyUsername');
   // Platform, build and backend must all be able to: src/lib/signInProviders.ts
   const socialProviders = visibleSignInProviders({ platform: Platform.OS, buildCanSignInWithApple: buildCanSignInWithApple(), backend: backendProviders });
   // Test builds only (Personal Team): which backend this binary talks to, so a report from a phone can say.
@@ -488,7 +488,7 @@ export default function SignIn() {
 
   return (
     <View style={s.root}>
-
+      <FrontStatusBar style="light" />
       {/* ── Background image layer ── */}
       <Animated.Image
         source={LOGIN_BACKGROUNDS[bgState.current]}
@@ -534,11 +534,11 @@ export default function SignIn() {
             </View>
             {/* Tri-color gradient tagline */}
             <View style={s.taglineRow}>
-              <Text style={[s.taglineWord, { color: TEAL }]}>EXPLORE</Text>
+              <Text style={[s.taglineWord, { color: TEAL }]}>{tr('auth.explore')}</Text>
               <Text style={s.taglineSep}>·</Text>
-              <Text style={[s.taglineWord, { color: '#FF5533' }]}>CONNECT</Text>
+              <Text style={[s.taglineWord, { color: '#FF5533' }]}>{tr('auth.connect')}</Text>
               <Text style={s.taglineSep}>·</Text>
-              <Text style={[s.taglineWord, { color: AMBER }]}>BELONG</Text>
+              <Text style={[s.taglineWord, { color: AMBER }]}>{tr('auth.belong')}</Text>
             </View>
           </View>
 
@@ -556,25 +556,25 @@ export default function SignIn() {
           {/* 3+4 ── Welcome back / subtitle (signin only) ────────────── */}
           {isSignin && (
             <View style={s.welcomeBlock}>
-              <Text style={s.welcomeHead}>Welcome back</Text>
+              <Text style={s.welcomeHead}>{tr('auth.welcomeBack')}</Text>
               <Text style={s.welcomeSub}>
-                Good people. Great places. Real connections.
+                {tr('auth.goodPeopleGreatPlacesRealConnections')}
               </Text>
             </View>
           )}
 
           {/* 5 ── Auth card ──────────────────────────────────────────── */}
-          <View style={s.card} accessibilityLabel="Sign in form">
+          <View style={s.card} accessibilityLabel={tr('auth.signInForm')}>
 
             {/* Forgot flow header */}
             {isForgot && (
               <View style={s.forgotHeader}>
-                <Pressable accessibilityRole="button" accessibilityLabel="Back to sign in"
+                <Pressable accessibilityRole="button" accessibilityLabel={tr('auth.backToSignIn')}
                   onPress={() => switchMode('signin')} style={s.backBtn}>
                   <ArrowLeft size={18} color="rgba(255,255,255,0.6)" />
                 </Pressable>
                 <Text style={s.forgotTitle}>
-                  {mode === 'forgot-password' ? 'Reset password' : 'Find your username'}
+                  {mode === 'forgot-password' ? tr('auth.resetPassword') : tr('auth.findYourUsername')}
                 </Text>
               </View>
             )}
@@ -582,11 +582,11 @@ export default function SignIn() {
             {/* Signup header */}
             {mode === 'signup' && (
               <View style={s.forgotHeader}>
-                <Pressable accessibilityRole="button" accessibilityLabel="Back to sign in"
+                <Pressable accessibilityRole="button" accessibilityLabel={tr('auth.backToSignIn')}
                   onPress={() => switchMode('signin')} style={s.backBtn}>
                   <ArrowLeft size={18} color="rgba(255,255,255,0.6)" />
                 </Pressable>
-                <Text style={s.forgotTitle}>Create your Passport</Text>
+                <Text style={s.forgotTitle}>{tr('auth.createYourPassport')}</Text>
               </View>
             )}
 
@@ -594,8 +594,8 @@ export default function SignIn() {
             {mode === 'signup' && signupGate && (
               <Text style={s.noticeText} accessibilityRole="alert" testID="signup-gate-message">
                 {signupGate === 'invite_only'
-                  ? 'Portava is in a private, invite-only beta. You need an invite to create an account. If you have been invited, go back and sign in with the email and password you were given.'
-                  : 'New sign-ups are temporarily closed. Please check back soon.'}
+                  ? tr('auth.portavaPrivateInviteOnlyBetaNeedInvite')
+                  : tr('auth.newSignUpsTemporarilyClosedPleaseCheck')}
               </Text>
             )}
 
@@ -611,14 +611,14 @@ export default function SignIn() {
                     onPress={handleAppleSignIn}
                     disabled={busy || !!oauthBusy}
                     accessibilityRole="button"
-                    accessibilityLabel="Continue with Apple"
+                    accessibilityLabel={tr('auth.continueWithApple')}
                     accessibilityState={{ busy: oauthBusy === 'apple' }}
                   >
                     {oauthBusy === 'apple'
                       ? <ActivityIndicator size="small" color="#000" style={{ width: 20 }} />
                       : <Ionicons name="logo-apple" size={20} color="#000" />
                     }
-                    <Text style={s.socialBtnText}>Continue with Apple</Text>
+                    <Text style={s.socialBtnText}>{tr('auth.continueWithApple')}</Text>
                   </Pressable>
                 )}
 
@@ -629,21 +629,21 @@ export default function SignIn() {
                     onPress={handleGoogleSignIn}
                     disabled={busy || !!oauthBusy}
                     accessibilityRole="button"
-                    accessibilityLabel="Continue with Google"
+                    accessibilityLabel={tr('auth.continueWithGoogle')}
                     accessibilityState={{ busy: oauthBusy === 'google' }}
                   >
                     {oauthBusy === 'google'
                       ? <ActivityIndicator size="small" color="#4285F4" style={{ width: 20, height: 20 }} />
                       : <View style={s.googleG}><Text style={s.googleGText}>G</Text></View>
                     }
-                    <Text style={s.socialBtnText}>Continue with Google</Text>
+                    <Text style={s.socialBtnText}>{tr('auth.continueWithGoogle')}</Text>
                   </Pressable>
                 )}
 
                 {/* OR divider */}
                 <View style={s.orRow}>
                   <View style={s.orLine} />
-                  <Text style={s.orText}>OR</Text>
+                  <Text style={s.orText}>{tr('auth.or')}</Text>
                   <View style={s.orLine} />
                 </View>
               </>
@@ -655,13 +655,13 @@ export default function SignIn() {
                 <UserIcon size={16} color="rgba(255,255,255,0.45)" />
                 <TextInput
                   style={s.input}
-                  placeholder="Your name"
+                  placeholder={tr('auth.yourName')}
                   placeholderTextColor="rgba(255,255,255,0.30)"
                   value={name}
                   onChangeText={v => { setName(v); handleInputActivity(); }}
                   onFocus={handleInputActivity}
                   autoCapitalize="words"
-                  accessibilityLabel="Name"
+                  accessibilityLabel={tr('common.name')}
                 />
               </View>
             )}
@@ -670,8 +670,8 @@ export default function SignIn() {
             <View style={s.field}>
               <Mail size={16} color="rgba(255,255,255,0.45)" />
               <TextInput
-                style={s.input}
-                placeholder={isForgot ? 'Your email address' : 'Email or username'}
+                style={[s.input, ltrInput()]}
+                placeholder={isForgot ? tr('auth.yourEmailAddress') : tr('auth.emailOrUsername')}
                 placeholderTextColor="rgba(255,255,255,0.30)"
                 value={email}
                 onChangeText={v => { setEmail(v); handleInputActivity(); }}
@@ -679,7 +679,7 @@ export default function SignIn() {
                 autoCapitalize="none"
                 keyboardType="email-address"
                 autoComplete="email"
-                accessibilityLabel="Email"
+                accessibilityLabel={tr('auth.email')}
               />
             </View>
 
@@ -688,21 +688,21 @@ export default function SignIn() {
               <View style={s.field}>
                 <Lock size={16} color="rgba(255,255,255,0.45)" />
                 <TextInput
-                  style={s.input}
-                  placeholder="Password"
+                  style={[s.input, ltrInput()]}
+                  placeholder={tr('auth.password')}
                   placeholderTextColor="rgba(255,255,255,0.30)"
                   value={password}
                   onChangeText={v => { setPassword(v); handleInputActivity(); }}
                   onFocus={handleInputActivity}
                   secureTextEntry={!showPassword}
                   autoCapitalize="none"
-                  accessibilityLabel="Password"
+                  accessibilityLabel={tr('auth.password')}
                 />
                 <Pressable
                   onPress={() => setShowPassword(v => !v)}
                   style={s.visibilityBtn}
                   accessibilityRole="button"
-                  accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+                  accessibilityLabel={showPassword ? tr('auth.hidePassword') : tr('auth.showPassword')}
                 >
                   {showPassword
                     ? <EyeOff size={16} color="rgba(255,255,255,0.45)" />
@@ -719,17 +719,17 @@ export default function SignIn() {
                   onPress={() => setRememberMe(v => !v)}
                   disabled={busy || !!oauthBusy}
                   accessibilityRole="checkbox"
-                  accessibilityLabel="Remember me"
-                  accessibilityHint="Stay signed in when you reopen the app on this device."
+                  accessibilityLabel={tr('auth.rememberMe')}
+                  accessibilityHint={tr('auth.staySignedWhenReopenAppDevice')}
                   accessibilityState={{ checked: rememberMe, disabled: busy || !!oauthBusy }}
                 >
                   <View style={[s.checkbox, rememberMe && s.checkboxOn]}>
                     {rememberMe && <Ionicons name="checkmark" size={11} color="#fff" />}
                   </View>
-                  <Text style={s.rememberText}>Remember me</Text>
+                  <Text style={s.rememberText}>{tr('auth.rememberMe')}</Text>
                 </Pressable>
                 <Pressable accessibilityRole="button" onPress={() => switchMode('forgot-password')} hitSlop={6}>
-                  <Text style={s.forgotLink}>Forgot password?</Text>
+                  <Text style={s.forgotLink}>{tr('auth.forgotPassword')}</Text>
                 </Pressable>
               </View>
             )}
@@ -738,8 +738,8 @@ export default function SignIn() {
             {isForgot && !notice && (
               <Text style={s.forgotHint}>
                 {mode === 'forgot-password'
-                  ? "Enter your email and we'll send you a link to set a new password."
-                  : "Enter the email you signed up with and we'll show you your username."}
+                  ? tr('auth.enterEmailWellSendLinkSetNew')
+                  : tr('auth.enterEmailSignedUpWellShowUsername')}
               </Text>
             )}
 
@@ -748,7 +748,7 @@ export default function SignIn() {
               accessibilityRole="alert" accessibilityLiveRegion="assertive">{error}</Text>}
             {error && mode === 'signin' ? (
               <Pressable accessibilityRole="link" onPress={() => router.push('/(auth)/account-access')}>
-                <Text style={s.forgotLink}>Account access & appeals</Text>
+                <Text style={s.forgotLink}>{tr('auth.accountAccessAppeals')}</Text>
               </Pressable>
             ) : null}
             {notice && <Text key={`notice-${attempt}`} style={s.noticeText}
@@ -763,7 +763,7 @@ export default function SignIn() {
                 disabled={busy || !!oauthBusy}
                 style={{ borderRadius: 14, overflow: 'hidden', marginTop: 4 }}
                 accessibilityRole="button"
-                accessibilityLabel="Sign In"
+                accessibilityLabel={tr('auth.signIn')}
                 accessibilityState={{ busy, disabled: busy || !!oauthBusy }}
               >
                 <LinearGradient
@@ -775,7 +775,7 @@ export default function SignIn() {
                   {busy
                     ? <ActivityIndicator color="#fff" />
                     : <>
-                        <Text style={s.signInText}>Sign In</Text>
+                        <Text style={s.signInText}>{tr('auth.signIn')}</Text>
                         <ArrowRight size={18} color="#fff" />
                       </>}
                 </LinearGradient>
@@ -804,11 +804,11 @@ export default function SignIn() {
             {isSignin && (
               <View style={s.privacyRow}>
                 <Shield size={12} color="rgba(255,255,255,0.35)" />
-                <Text style={s.privacyText}>Your data is private and secure</Text>
+                <Text style={s.privacyText}>{tr('auth.yourDataPrivateSecure')}</Text>
               </View>
             )}
             {buildDiagnostics && (
-              <Text style={s.diagnosticsText} accessibilityLabel="Test build diagnostics">{buildDiagnostics}</Text>
+              <Text style={s.diagnosticsText} accessibilityLabel={tr('auth.testBuildDiagnostics')}>{buildDiagnostics}</Text>
             )}
           </View>
 
@@ -818,17 +818,17 @@ export default function SignIn() {
               <View style={s.passportRow}>
                 <PassportCard />
                 <View style={s.passportContent}>
-                  <Text style={s.passportHead}>New to Portava?</Text>
+                  <Text style={s.passportHead}>{tr('auth.newToPortava')}</Text>
                   <Pressable
                     style={s.createPassportBtn}
                     onPress={() => switchMode('signup')}
                     accessibilityRole="button"
-                    accessibilityLabel="Create your Passport"
+                    accessibilityLabel={tr('auth.createYourPassport')}
                   >
-                    <Text style={s.createPassportText}>Create your Passport</Text>
+                    <Text style={s.createPassportText}>{tr('auth.createYourPassport')}</Text>
                     <ChevronRight size={15} color={ORANGE} />
                   </Pressable>
-                  <Text style={s.passportSub}>Join the community.</Text>
+                  <Text style={s.passportSub}>{tr('auth.joinTheCommunity')}</Text>
                 </View>
               </View>
             </View>
@@ -836,10 +836,10 @@ export default function SignIn() {
 
           {/* 7 ── Feature icons (signin only) ───────────────────────── */}
           {isSignin && (
-            <View style={s.featureRow} accessibilityLabel="App features">
+            <View style={s.featureRow} accessibilityLabel={tr('auth.appFeatures')}>
               {FEATURES.map(f => (
                 <View
-                  key={f.label}
+                  key={f.icon}
                   style={s.featureItem}
                   accessibilityRole="none"
                   accessibilityLabel={`${f.label}: ${f.sub}`}
@@ -859,19 +859,19 @@ export default function SignIn() {
           {/* 8 ── Script tagline (signin only) ──────────────────────── */}
           {isSignin && (
             <View style={s.scriptRow}>
-              <Text style={[s.scriptText, { color: TEAL }]}>Your world.</Text>
-              <Text style={[s.scriptText, { color: '#FF4444' }]}> Your people.</Text>
-              <Text style={[s.scriptText, { color: AMBER }]}> Your journey.</Text>
-              <Ionicons name="airplane-outline" size={13} color={ORANGE} style={{ marginLeft: 5 }} />
+              <Text style={[s.scriptText, { color: TEAL }]}>{tr('auth.yourWorld')}</Text>
+              <Text style={[s.scriptText, { color: '#FF4444' }]}> {tr('auth.yourPeople')}</Text>
+              <Text style={[s.scriptText, { color: AMBER }]}> {tr('auth.yourJourney2')}</Text>
+              <Ionicons name="airplane-outline" size={13} color={ORANGE} style={{ marginStart: 5 }} />
             </View>
           )}
 
           <Text style={s.legal}>
-            By continuing you agree to travel kindly and respect fellow travelers.
+            {tr('auth.byContinuingAgreeTravelKindlyRespect')}
           </Text>
 
         </ScrollView>
-      </KeyboardSafeScrollView>
+      </KeyboardSafeScrollView><AppLanguageButton />
     </View>
   );
 }
@@ -1071,7 +1071,7 @@ const s = StyleSheet.create({
     gap: 10,
   },
   backBtn: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
-  visibilityBtn: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', marginRight: -10 },
+  visibilityBtn: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', marginEnd: -10 },
   forgotTitle: {
     flexShrink: 1,
     fontSize: 15,

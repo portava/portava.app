@@ -1,5 +1,5 @@
 import { supabase } from '../lib/supabase.ts';
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts';
 
 export type ReviewEntityType = 'event' | 'trip' | 'rent_buddy_booking' | 'place';
 
@@ -9,15 +9,15 @@ export interface ReviewTag {
 }
 
 export const REVIEW_TAGS: ReviewTag[] = [
-  { value: 'safe',         label: 'Safe' },
-  { value: 'friendly',     label: 'Friendly' },
-  { value: 'on_time',      label: 'On Time' },
-  { value: 'great_host',   label: 'Great Host' },
-  { value: 'well_planned', label: 'Well Planned' },
-  { value: 'inclusive',    label: 'Inclusive' },
-  { value: 'misleading',   label: 'Misleading' },
-  { value: 'disorganized', label: 'Disorganized' },
-  { value: 'no_show',      label: 'No Show' },
+  { value: 'safe',         label: tr('posts.safe') },
+  { value: 'friendly',     label: tr('posts.friendly') },
+  { value: 'on_time',      label: tr('posts.onTime') },
+  { value: 'great_host',   label: tr('posts.greatHost') },
+  { value: 'well_planned', label: tr('posts.wellPlanned') },
+  { value: 'inclusive',    label: tr('posts.inclusive') },
+  { value: 'misleading',   label: tr('posts.misleading') },
+  { value: 'disorganized', label: tr('posts.disorganized') },
+  { value: 'no_show',      label: tr('posts.noShow') },
 ];
 
 export interface ReviewAuthor {
@@ -93,7 +93,7 @@ export async function createReview(params: {
   });
   if (!res.ok) {
     const json = await res.json().catch(() => ({}));
-    throw Object.assign(new Error((json as any).message ?? 'Failed to create review'), {
+    throw Object.assign(new Error((json as any).message ?? tr('posts.failedCreateReview')), {
       code: (json as any).error,
     });
   }
@@ -108,7 +108,7 @@ export async function getTripReviews(
   const res = await fetch(api(`trips/${tripId}/reviews?page=${page}&limit=${limit}`), {
     headers: await authHeaders(),
   });
-  if (!res.ok) throw new Error('Failed to load trip reviews');
+  if (!res.ok) throw new Error('Failed to load trip reviews'); // i18n-ignore: caught, the screens have a text of their own
   return res.json();
 }
 
@@ -116,7 +116,7 @@ export async function getUserReviews(userId: string, limit = 10): Promise<UserRe
   const res = await fetch(api(`users/${userId}/reviews?limit=${limit}`), {
     headers: await authHeaders(),
   });
-  if (!res.ok) throw new Error('Failed to load user reviews');
+  if (!res.ok) throw new Error('Failed to load user reviews'); // i18n-ignore: caught, the screens have a text of their own
   return res.json();
 }
 
@@ -128,7 +128,7 @@ export async function reportReview(reviewId: string, reason: string): Promise<vo
   });
   if (!res.ok) {
     const json = await res.json().catch(() => ({}));
-    throw new Error((json as any).message ?? 'Failed to report review');
+    throw new Error((json as any).message ?? tr('posts.failedReportReview'));
   }
 }
 
@@ -184,7 +184,7 @@ export async function updateReview(
   if (!res.ok) {
     const json = await res.json().catch(() => ({}));
     throw Object.assign(
-      new Error((json as any).message ?? 'Failed to update review'),
+      new Error((json as any).message ?? tr('posts.failedUpdateReview')),
       { code: (json as any).error },
     );
   }
@@ -196,7 +196,7 @@ export async function deleteReview(reviewId: string): Promise<void> {
     method: 'DELETE',
     headers: await authHeaders(),
   });
-  if (!res.ok) throw new Error('Failed to delete review');
+  if (!res.ok) throw new Error('Failed to delete review'); // i18n-ignore: caught, the screens have a text of their own
 }
 
 export async function getPlaceReviews(
@@ -207,7 +207,7 @@ export async function getPlaceReviews(
   const res = await fetch(api(`places/${placeId}/reviews?page=${page}&limit=${limit}`), {
     headers: await authHeaders(),
   });
-  if (!res.ok) throw new Error('Failed to load place reviews');
+  if (!res.ok) throw new Error('Failed to load place reviews'); // i18n-ignore: caught, the screens have a text of their own
   return res.json();
 }
 
@@ -237,7 +237,7 @@ export async function createEventReview(params: {
   if (!res.ok) {
     const json = await res.json().catch(() => ({}));
     throw Object.assign(
-      new Error((json as any).message ?? 'Failed to create event review'),
+      new Error((json as any).message ?? tr('posts.failedCreateEventReview')),
       { code: (json as any).error },
     );
   }
@@ -252,7 +252,7 @@ export async function getEventReviews(
   const res = await fetch(api(`events/${eventId}/reviews?page=${page}&limit=${limit}`), {
     headers: await authHeaders(),
   });
-  if (!res.ok) throw new Error('Failed to load event reviews');
+  if (!res.ok) throw new Error('Failed to load event reviews'); // i18n-ignore: caught, the screens have a text of their own
   return res.json();
 }
 
@@ -274,7 +274,7 @@ export async function getPlaceVotes(
   const res = await fetch(api(`places/${entityId}/votes?${params}`), {
     headers: await authHeaders(),
   });
-  if (!res.ok) throw new Error('Failed to load votes');
+  if (!res.ok) throw new Error('Failed to load votes'); // i18n-ignore: caught, the screens have a text of their own
   return res.json();
 }
 
@@ -296,7 +296,7 @@ export async function castPlaceVote(
   if (!res.ok) {
     const json = await res.json().catch(() => ({}));
     throw Object.assign(
-      new Error((json as any).message ?? 'Failed to cast vote'),
+      new Error((json as any).message ?? 'Failed to cast vote'), // i18n-ignore: caught, WorthItVoteRow has a text of its own
       { code: (json as any).error },
     );
   }

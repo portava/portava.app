@@ -15,7 +15,7 @@ import { FullscreenPhoto } from '../../../../components/ui/FullscreenPhoto.tsx';
  */
 
 import React from 'react';
-import { View, Text, Pressable, StyleSheet, useWindowDimensions, Share, Alert } from 'react-native';
+import { View, Text, Pressable, StyleSheet, useWindowDimensions, Alert } from 'react-native';
 import { CachedImage } from '../../../../components/CachedImage.tsx'; import { avatarImageUri } from '../../../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
 import { router } from 'expo-router';
 import {
@@ -64,13 +64,13 @@ export function formatRelative(iso: string): string {
   if (!Number.isFinite(then)) return '';
   const diffMs = Date.now() - then;
   const s = Math.floor(diffMs / 1000);
-  if (s < 45) return 'just now';
+  if (s < 45) return justNow();
   const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m`;
+  if (m < 60) return elapsed(m, 'minute');
   const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h`;
+  if (h < 24) return elapsed(h, 'hour');
   const d = Math.floor(h / 24);
-  if (d < 7) return `${d}d`;
+  if (d < 7) return elapsed(d, 'day');
   return formatDate(iso);
 }
 
@@ -78,7 +78,7 @@ export function formatRelative(iso: string): string {
 export function formatDate(iso: string): string {
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return '';
-  return new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return dateText(ms, { month: 'short', day: 'numeric' });
 }
 
 // ── Action routing + analytics (spec §24/§32) ────────────────────────────────
@@ -250,13 +250,13 @@ export async function runWallAction(action: WallAction, projection: WallProjecti
   if (!current()) return false;
   if (action.type === 'follow' || action.type === 'message') {
     const target = action.targetType === 'user' ? action.targetId : projection.actor?.userId;
-    if (!target) { Alert.alert('Could not open this action', 'The person is no longer available.'); return false; }
+    if (!target) { Alert.alert(tr('posts.couldNotOpenAction'), tr('posts.thePersonNoLongerAvailable')); return false; }
     try {
       if (action.type === 'follow') {
         if (!current()) return false;
         const res = await followUser(target);
         if (!current()) return false;
-        if (!res.ok || res.data?.following !== true) throw new Error(res.message ?? 'Please try again.');
+        if (!res.ok || res.data?.following !== true) throw new Error(res.message ?? tr('common.pleaseTryAgain'));
         bumpSocialVersion();
         trackFollowFromFeed(projection, projection.objectType === 'discovery');
       } else {
@@ -270,7 +270,7 @@ export async function runWallAction(action: WallAction, projection: WallProjecti
       trackAction(projection, actionEventFor(action.type));
       return true;
     } catch (error) {
-      if (current()) Alert.alert(action.type === 'follow' ? 'Could not follow' : 'Could not open chat', error instanceof Error ? error.message : 'Please try again.');
+      if (current()) Alert.alert(action.type === 'follow' ? tr('posts.couldNotFollow') : tr('posts.couldNotOpenChat'), error instanceof Error ? error.message : tr('common.pleaseTryAgain'));
       return false;
     }
   }
@@ -278,17 +278,17 @@ export async function runWallAction(action: WallAction, projection: WallProjecti
     const place = projection.place;
     const placeId = typeof action.params?.placeId === 'string' ? action.params.placeId : action.targetType === 'place' ? action.targetId : place?.placeId;
     if (!placeId || !options.openPlanPicker) {
-      Alert.alert('Could not add to a trip', 'This place is not available. Please open the place and try again.');
+      Alert.alert(tr('posts.couldNotAddTrip'), tr('posts.thisPlaceNotAvailablePleaseOpenPlace'));
       return false;
     }
     try {
       const matchingPlace = place?.placeId === placeId ? place : undefined;
-      options.openPlanPicker({ id: placeId, type: 'place', title: matchingPlace?.name ?? 'Place', city: matchingPlace?.city ?? undefined, locationName: matchingPlace?.name, lat: matchingPlace?.lat, lng: matchingPlace?.lng });
+      options.openPlanPicker({ id: placeId, type: 'place', title: matchingPlace?.name ?? tr('posts.place'), city: matchingPlace?.city ?? undefined, locationName: matchingPlace?.name, lat: matchingPlace?.lat, lng: matchingPlace?.lng });
       trackAction(projection, 'tap');
       trackHandoff(projection, 'trip');
       return true;
     } catch {
-      if (current()) Alert.alert('Could not add to a trip', 'Please try again.');
+      if (current()) Alert.alert(tr('posts.couldNotAddTrip'), tr('common.pleaseTryAgain'));
       return false;
     }
   }
@@ -306,7 +306,7 @@ export async function runWallAction(action: WallAction, projection: WallProjecti
   if (action.type === 'save') {
     const next = !(action.params?.saved === true);
     const ok = await persistWallSave(projection, next);
-    if (!ok && current()) Alert.alert('Could not save', 'Please try again.');
+    if (!ok && current()) Alert.alert(tr('posts.couldNotSave'), tr('common.pleaseTryAgain'));
     return ok;
   }
 
@@ -326,7 +326,7 @@ export async function runWallAction(action: WallAction, projection: WallProjecti
       router.push(route as never);
       return true;
     } catch {
-      Alert.alert('Could not open this item', 'Please try again.');
+      Alert.alert(tr('posts.couldNotOpenItem'), tr('common.pleaseTryAgain'));
     }
   }
   return false;
@@ -351,7 +351,7 @@ export function WallImage({
     return (
       <View style={[frameStyle, s.mediaPlaceholder]}>
         <Text style={s.mediaPlaceholderText}>
-          {media?.processing ? 'Processing…' : 'No preview'}
+          {media?.processing ? tr('posts.processing') : tr('posts.noPreview')}
         </Text>
       </View>
     );
@@ -364,7 +364,7 @@ export function WallImage({
   // and QuickMediaRow already route through CachedImage.
   const image = <CachedImage source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" fallbackLabel="" />;
   if (postId) return <>
-    <Pressable accessibilityRole="button" accessibilityLabel="Open post" style={frameStyle} onPress={() => setOpened(true)}>{image}</Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel={tr('posts.openPost')} style={frameStyle} onPress={() => setOpened(true)}>{image}</Pressable>
     {opened && <PostTakeover postId={postId} initialMediaUri={media?.url ?? undefined} onClose={() => setOpened(false)} />}
   </>;
   return media?.kind === 'image' ? <FullscreenPhoto uri={media.url ?? uri} style={frameStyle}>{image}</FullscreenPhoto>
@@ -389,7 +389,7 @@ export function ActorByline({
   experienceAt?: string;
   accent?: boolean;
 }) {
-  'use no memo'; const name = actor?.displayName ?? 'Someone';
+  'use no memo'; const name = actor?.displayName ?? tr('common.someone');
   const showExperience = !!experienceAt && experienceAt !== publishedAt;
   return (
     <View style={s.byline} accessible accessibilityRole="header">
@@ -407,14 +407,14 @@ export function ActorByline({
           </Text>
           {actor?.isBuddy && (
             <View style={s.buddyTag}>
-              <Text style={s.buddyTagText}>{actor.buddyRole ?? 'Buddy'}</Text>
+              <Text style={s.buddyTagText}>{actor.buddyRole ?? tr('posts.buddy')}</Text>
             </View>
           )}
         </View>
-        <Text style={s.meta} numberOfLines={1}>
-          {actor?.handle ? `@${actor.handle} · ` : ''}
-          {`Posted ${formatRelative(publishedAt)}`}
-          {showExperience ? `  ·  Happened ${formatRelative(experienceAt as string)}` : ''}
+        <Text style={s.meta} numberOfLines={showExperience && appLocale() !== 'en' ? 2 : 1}>
+          {actor?.handle ? `${ltrText(`@${actor.handle}`)} · ` : ''}
+          {postedText(formatRelative(publishedAt))}
+          {showExperience ? `  ·  ${happenedText(formatRelative(experienceAt as string))}` : ''}
         </Text>
       </View>
     </View>
@@ -461,13 +461,13 @@ export function AskCompassChip({ projection }: { projection: WallProjection }) {
       style={s.compassChip}
       onPress={() => askCompassFromWall(projection)}
       accessibilityRole="button"
-      accessibilityLabel="Ask Compass"
+      accessibilityLabel={tr('posts.askCompass')}
       hitSlop={6}
       testID={`wall-ask-compass-${projection.projectionId}`}
     >
       <CompassIcon size={icon.s14} color={color.deep} />
       <Text style={s.compassChipText} numberOfLines={1}>
-        Ask Compass
+        {tr('posts.askCompass')}
       </Text>
     </Pressable>
   );
@@ -516,11 +516,11 @@ function ContextualActionChipsForObject({ projection }: { projection: WallProjec
             }
           }}
           accessibilityRole="button"
-          accessibilityLabel={action.type === 'follow' && followed ? 'Following' : action.label}
+          accessibilityLabel={action.type === 'follow' && followed ? tr('common.following') : action.label}
           accessibilityState={{ disabled: pending !== null || (action.type === 'follow' && followed), busy: pending === action.type }}
         >
           <Text style={s.chipText} numberOfLines={1}>
-            {action.type === 'follow' && followed ? 'Following' : pending === action.type ? 'Please wait…' : action.label}
+            {action.type === 'follow' && followed ? tr('common.following') : pending === action.type ? tr('posts.pleaseWait') : action.label}
           </Text>
         </Pressable>
       ))}
@@ -546,7 +546,7 @@ function SocialActionRowForObject({ projection, onDark, onOpenPost }: { projecti
     if (postLike) {
       trackAction(projection, 'tap');
       if (onOpenPost) onOpenPost(); else setPostOpen(true);
-    } else void runWallAction({ type: 'open_object', label: 'Open' }, projection);
+    } else void runWallAction({ type: 'open_object', label: tr('posts.open') }, projection);
   };
   // Stamp/comment measure the distinct engagement (spec §32) then open the
   // canonical object where the interaction actually happens (spec §24).
@@ -560,17 +560,17 @@ function SocialActionRowForObject({ projection, onDark, onOpenPost }: { projecti
   };
   const share = () => {
     if (postLike || canonicalLink) { setShareMounted(true); setShareOpen(true); }
-    else Alert.alert('Could not share', 'This item has no shareable link.');
+    else Alert.alert(tr('posts.couldNotShare'), tr('posts.thisItemHasNoShareableLink'));
   };
   return (
     <View style={s.actionRow}>
-      <Pressable style={s.action} onPress={stamp} accessibilityRole="button" accessibilityLabel="Stamp">
+      <Pressable style={s.action} onPress={stamp} accessibilityRole="button" accessibilityLabel={tr('posts.stamp')}>
         <Sparkles size={icon.s20} color={actionTint} />
       </Pressable>
-      <Pressable style={s.action} onPress={comment} accessibilityRole="button" accessibilityLabel="Comment">
+      <Pressable style={s.action} onPress={comment} accessibilityRole="button" accessibilityLabel={tr('common.comment')}>
         <MessageCircle size={icon.s20} color={actionTint} />
       </Pressable>
-      <Pressable style={s.action} onPress={share} accessibilityRole="button" accessibilityLabel="Share">
+      <Pressable style={s.action} onPress={share} accessibilityRole="button" accessibilityLabel={tr('common.share')}>
         <Share2 size={icon.s20} color={actionTint} />
       </Pressable>
       <View style={{ flex: 1 }} />
@@ -578,7 +578,7 @@ function SocialActionRowForObject({ projection, onDark, onOpenPost }: { projecti
         if (saved) { trackEngagement(projection, 'save'); trackAction(projection, 'save'); }
       }} /> : null}
       {postOpen && <PostTakeover postId={projection.canonicalObjectId} onClose={() => setPostOpen(false)} />}
-      {shareMounted ? <ShareSheet visible={shareOpen} {...(postLike ? { postId: projection.canonicalObjectId, telegraphObject: { objectType: 'POST' as const, objectId: projection.canonicalObjectId } } : { canonicalLink: { url: canonicalLink!, title: 'Share moment' } })} onClose={() => setShareOpen(false)} onShareSuccess={() => {
+      {shareMounted ? <ShareSheet visible={shareOpen} {...(postLike ? { postId: projection.canonicalObjectId, telegraphObject: { objectType: 'POST' as const, objectId: projection.canonicalObjectId } } : { canonicalLink: { url: canonicalLink!, title: tr('posts.shareMoment2') } })} onClose={() => setShareOpen(false)} onShareSuccess={() => {
         trackEngagement(projection, 'share'); trackAction(projection, 'share');
       }} /> : null}
     </View>
@@ -617,14 +617,14 @@ export function NotInterestedControl({
       },
       'hide',
     ); } catch {} finally { busy.current = false; }
-    if (!saved && isCurrentDiscoveryScope(owner)) Alert.alert('Hidden from this feed', 'Couldn’t save this preference. It may appear again after you reopen the app.');
+    if (!saved && isCurrentDiscoveryScope(owner)) Alert.alert(tr('posts.hiddenFromThisFeed'), tr('posts.couldntSavePreferenceMayAppearAgain'));
   };
   return (
     <Pressable
       style={s.notInterested}
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel="Not interested"
+      accessibilityLabel={tr('posts.notInterested')}
       hitSlop={8}
       testID={`wall-not-interested-${projection.projectionId}`}
     >
@@ -669,7 +669,7 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.xs,
-    marginLeft: 'auto',
+    marginStart: 'auto',
     paddingHorizontal: space.sm,
     paddingVertical: 2,
     borderRadius: radius.pill,
@@ -698,7 +698,7 @@ const s = StyleSheet.create({
   notInterested: {
     position: 'absolute',
     top: space.sm,
-    right: space.sm,
+    end: space.sm,
     padding: space.xs,
     zIndex: 2,
   },
@@ -714,7 +714,7 @@ const s = StyleSheet.create({
 
 // Imported at the TAIL so no cited line above moves; ESM hoists it.
 import { pickWallImageRef, wallImageTargetPx } from '../../services/wallImageVariant.ts';
-import { entityUrl } from '../../../../services/shareAdapters.ts';
+import { entityUrl } from '../../../../services/shareAdapters.ts'; import { appLocale, formatAgo, formatDate as dateText, justNow, formatSpan, ltrText, tr } from '../../../../i18n/index.ts';
 
 // ── Share (spec §2 "share") — at the tail for the same reason ───────────────
 
@@ -729,18 +729,8 @@ export function wallShareUrl(projection: WallProjection): string | null {
   return null;
 }
 
-/** Opens the OS share sheet with the object's link; says so when it cannot. */
-async function shareWallObject(projection: WallProjection): Promise<void> {
-  const url = wallShareUrl(projection);
-  if (!url) {
-    Alert.alert('Can’t share this', 'This item has no link to share.');
-    return;
-  }
-  const text = projection.text?.trim() ?? '';
-  const preview = text ? `${text.length > 120 ? `${text.slice(0, 120)}…` : text}\n\n` : '';
-  try {
-    await Share.share({ message: `${preview}${url}`, url });
-  } catch {
-    Alert.alert('Couldn’t share', 'Sharing isn’t available right now. Please try again.');
-  }
-}
+/** English says "Posted 5m" and "Crossed paths 5m". The other languages say how long ago it was. */
+const elapsed = (count: number, unit: 'minute' | 'hour' | 'day'): string => (appLocale() === 'en' ? formatSpan(count, unit) : formatAgo(count, unit));
+/** "Just now" does not fit into every language's sentence, so it has one of its own. */
+const postedText = (relative: string): string => (relative === justNow() ? tr('posts.postedJustNow') : tr('posts.posted', { relative }));
+const happenedText = (relative: string): string => (relative === justNow() ? tr('posts.happenedJustNow') : tr('posts.happened', { relative }));

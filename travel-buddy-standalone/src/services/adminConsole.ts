@@ -16,7 +16,7 @@
  * screens show it as an error with a retry — never as an empty queue.
  */
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
-import { adminGet, adminPost, type AdminApiResult } from './adminApi.ts';
+import { adminGet, adminPost, type AdminApiResult } from './adminApi.ts'; import { parseTypedCoordinate, plainNumber } from '../i18n/index.ts';
 
 export type { AdminApiResult };
 
@@ -300,7 +300,7 @@ export function buildAirportProfileBody(f: AirportProfileForm): { ok: true; body
   if (!f.name.trim() || !f.city.trim() || !f.country.trim()) return { ok: false, error: 'Name, city and country are required.' };
   const cc = f.countryCode.trim().toUpperCase();
   if (!cc || cc.length > 3) return { ok: false, error: 'Country code is required (2–3 letters).' };
-  const lat = num(f.lat); const lng = num(f.lng);
+  const lat = parseTypedCoordinate(f.lat); const lng = parseTypedCoordinate(f.lng);
   if (lat === null || lat < -90 || lat > 90) return { ok: false, error: 'Latitude must be a number from -90 to 90.' };
   if (lng === null || lng < -180 || lng > 180) return { ok: false, error: 'Longitude must be a number from -180 to 180.' };
   const body: AirportProfileBody = { iataCode: iata, name: f.name.trim(), city: f.city.trim(), country: f.country.trim(), countryCode: cc, lat, lng, verified: f.verified };
@@ -327,10 +327,10 @@ export function buildCautionZoneBody(f: CautionZoneForm): { ok: true; body: Caut
   const iata = f.iataCode.trim().toUpperCase();
   if (iata.length < 3 || iata.length > 4) return { ok: false, error: 'Pick an airport first.' };
   if (!f.name.trim()) return { ok: false, error: 'Zone name is required.' };
-  const lat = num(f.centerLat); const lng = num(f.centerLng);
+  const lat = parseTypedCoordinate(f.centerLat); const lng = parseTypedCoordinate(f.centerLng);
   if (lat === null || lat < -90 || lat > 90) return { ok: false, error: 'Latitude must be a number from -90 to 90.' };
   if (lng === null || lng < -180 || lng > 180) return { ok: false, error: 'Longitude must be a number from -180 to 180.' };
-  const radius = f.radiusMeters.trim() === '' ? 1000 : num(f.radiusMeters);
+  const radius = f.radiusMeters.trim() === '' ? 1000 : num(plainNumber(f.radiusMeters));
   if (radius === null || !Number.isInteger(radius) || radius < 50 || radius > 50000) return { ok: false, error: 'Radius must be a whole number of metres from 50 to 50000.' };
   const body: CautionZoneBody = { iataCode: iata, name: f.name.trim(), zoneType: f.zoneType, centerLat: lat, centerLng: lng, radiusMeters: radius };
   if (f.note.trim()) body.note = f.note.trim();

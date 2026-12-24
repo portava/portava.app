@@ -1,14 +1,14 @@
 /** Above rows or a page that stay after a read without an answer: what was read before is shown, and said to be old. */
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { color, space, type as typography } from '../../theme/tokens.ts';
+import { color, space, type as typography } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 export function StaleNote({ show, onRetry }: { show: boolean; onRetry: () => void }) {
   if (!show) return null;
   return (
     <View style={s.wrap} testID="stale-note">
-      <Text accessibilityRole="alert" style={s.text}>Could not refresh. What you see may be out of date.</Text>
-      <Pressable accessibilityRole="button" onPress={onRetry} hitSlop={8}><Text style={s.label}>Try again</Text></Pressable>
+      <Text accessibilityRole="alert" style={s.text}>{tr('buddyBooking.couldNotRefreshWhatSeeMayOut')}</Text>
+      <Pressable accessibilityRole="button" onPress={onRetry} hitSlop={8}><Text style={s.label}>{tr('common.tryAgain')}</Text></Pressable>
     </View>
   );
 }

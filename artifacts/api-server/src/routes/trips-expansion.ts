@@ -30,7 +30,7 @@ import { absenceDisclosure } from "../lib/privacy/absenceDisclosure.js";
 import { sendTripRefusal } from "../domain/trips/contracts/tripReasonCodes.js";
 import { sendTripPush } from "../domain/trips/policies/tripPush.js"; import { tellIfEnded, tellTripEnded } from "../domain/trips/policies/trailPaymentNotice.js"; import { endLiveShares, endSharesIfOver } from "../domain/trips/services/TripCrewSharingStanding.js"; import { tripJoinRequestEventId } from "../services/notifications/causalEvents.js"; // census-telegraph T397
 import { nameVisibilitySet, sanitizeIdentity, nameVisibleFor, presentedName, resolveHandle } from "../lib/publicIdentity.js"; import { resolveAccountRestriction } from "../lib/accountStateGate.js";
-import { truncateDisplayName } from "../lib/displayName.js";
+import { truncateDisplayName } from "../lib/displayName.js"; import { nameOrSomeone, noticeLocale } from "../services/notifications/noticeLanguage.js"; import { tr } from "../i18n/index.js";
 import {
   toVisitorTripView,
   toAuthorizedTripView,
@@ -679,8 +679,8 @@ router.post("/trips/:tripId/cancel", async (req, res) => {
       }
       if (recipients.length > 0) {
         await sendTripPush(sc2, recipients, {
-          title: "Trip cancelled",
-          body:  `${(tripRow as any)?.title ?? "A trip"} has been cancelled`,
+          title: (l) => tr(l, "tripNotices.cancelledTitle"),
+          body:  (l) => tr(l, "tripNotices.cancelledBody", { trip: (tripRow as any)?.title ?? tr(l, "tripNotices.aTripFirst") }),
           data:  { type: "trip_cancelled", tripId },
         });
       }
@@ -837,8 +837,8 @@ router.post("/trips/:tripId/archive", async (req, res) => {
       }
       if (recipients.length > 0) {
         await sendTripPush(sc2, recipients, {
-          title: "Trip archived",
-          body:  `${(tripRow as any)?.title ?? "A trip"} has been archived`,
+          title: (l) => tr(l, "tripNotices.archivedTitle"),
+          body:  (l) => tr(l, "tripNotices.archivedBody", { trip: (tripRow as any)?.title ?? tr(l, "tripNotices.aTripFirst") }),
           data:  { type: "trip_archived", tripId },
         });
       }
@@ -1037,11 +1037,11 @@ router.post("/trips/:tripId/join-request", async (req, res) => {
       ]);
       const requesterNameAllowed = await nameVisibleFor(sc2, user.id);
       const requesterName = truncateDisplayName(requesterNameAllowed
-        ? ((requesterRow as any)?.display_name ?? ((requesterRow as any)?.handle ? `@${(requesterRow as any).handle}` : "Someone"))
-        : ((requesterRow as any)?.handle ? `@${(requesterRow as any).handle}` : "Someone"));
+        ? ((requesterRow as any)?.display_name ?? ((requesterRow as any)?.handle ? `@${(requesterRow as any).handle}` : ""))
+        : ((requesterRow as any)?.handle ? `@${(requesterRow as any).handle}` : ""));
       await sendTripPush(sc2, { userId: ownerId, tokens: [(ownerRow as any)?.expo_push_token] }, {
-        title: "New join request",
-        body:  `${requesterName} wants to join ${(tripRow as any)?.title ?? "your trip"}`,
+        title: (l) => tr(l, "tripNotices.joinRequestTitle"),
+        body:  (l) => tr(l, "tripNotices.joinRequestBody", { actor: nameOrSomeone(l, requesterName), trip: (tripRow as any)?.title ?? tr(l, "tripNotices.yourTrip") }),
         data:  { type: "trip_join_request_received", tripId },
       });
     } catch { /* best-effort */ }
@@ -1150,9 +1150,9 @@ router.post("/trips/:tripId/join-requests/:requestId/approve", async (req, res) 
     try {
       const sc2 = getServiceClient();
       if (!sc2) return;
-      const [{ data: tripRow }, { data: requesterRow }] = await Promise.all([
+      const [{ data: tripRow }, { data: requesterRow }, locale] = await Promise.all([
         sc2.from("trips").select("title").eq("id", tripId).maybeSingle(),
-        sc2.from("profiles").select("expo_push_token").eq("id", requestedUserId).maybeSingle(),
+        sc2.from("profiles").select("expo_push_token").eq("id", requestedUserId).maybeSingle(), noticeLocale(sc2, requestedUserId),
       ]);
       // In-app notification FIRST — it is the ledger entry (census-telegraph T397).
       // notifRouter.route() is intentionally NOT called here; the push below is
@@ -1160,18 +1160,18 @@ router.post("/trips/:tripId/join-requests/:requestId/approve", async (req, res) 
       const { NotificationService } = await import("../services/notifications/NotificationService.js");
       const notifSvc = new NotificationService(sc2);
       const row = await notifSvc.create({
-        userId:     requestedUserId,
+        userId:     requestedUserId, locale,
         eventType:  "trip.join_approved",
         sourceType: "trips",
         sourceId:   tripId, causalEventId: tripJoinRequestEventId(requestId, "approved"), // T397: this request's answer, whoever reports it
         // Privacy: params deliberately contain NO trip title.
         params: { tripId },
       });
-      if (row) await sendTripPush(sc2, { userId: requestedUserId, tokens: [(requesterRow as any)?.expo_push_token] }, {
-        title: "Join request approved!",
+      if (row) await sendTripPush(sc2, { userId: requestedUserId, tokens: [(requesterRow as any)?.expo_push_token], locale }, {
+        title: tr(locale, "tripNotices.joinApprovedTitle"),
         // Privacy: do not expose the trip name on the lock screen.
         // Full details load after the user opens the app with their session.
-        body:  "Your trip access request was approved.",
+        body:  tr(locale, "tripNotices.joinApprovedBody"),
         data:  { type: "trip_join_approved", tripId },
       });
     } catch { /* best-effort */ }
@@ -1234,9 +1234,9 @@ router.post("/trips/:tripId/join-requests/:requestId/decline", async (req, res) 
       const sc2 = getServiceClient();
       if (!sc2) return;
       const declinedUserId = (req_ as any).user_id as string;
-      const [{ data: tripRow }, { data: requesterRow }] = await Promise.all([
+      const [{ data: tripRow }, { data: requesterRow }, locale] = await Promise.all([
         sc2.from("trips").select("title").eq("id", tripId).maybeSingle(),
-        sc2.from("profiles").select("expo_push_token").eq("id", declinedUserId).maybeSingle(),
+        sc2.from("profiles").select("expo_push_token").eq("id", declinedUserId).maybeSingle(), noticeLocale(sc2, declinedUserId),
       ]);
       // In-app notification FIRST — it is the ledger entry (census-telegraph T397).
       // notifRouter.route() is intentionally NOT called here; the push below is
@@ -1244,17 +1244,17 @@ router.post("/trips/:tripId/join-requests/:requestId/decline", async (req, res) 
       const { NotificationService } = await import("../services/notifications/NotificationService.js");
       const notifSvc = new NotificationService(sc2);
       const row = await notifSvc.create({
-        userId:     declinedUserId,
+        userId:     declinedUserId, locale,
         eventType:  "trip.join_declined",
         sourceType: "trips",
         sourceId:   tripId, causalEventId: tripJoinRequestEventId(requestId, "declined"), // T397: this request's answer, whoever reports it
         // Privacy: params deliberately contain NO trip title.
         params: { tripId },
       });
-      if (row) await sendTripPush(sc2, { userId: declinedUserId, tokens: [(requesterRow as any)?.expo_push_token] }, {
-        title: "Join request update",
+      if (row) await sendTripPush(sc2, { userId: declinedUserId, tokens: [(requesterRow as any)?.expo_push_token], locale }, {
+        title: tr(locale, "tripNotices.joinDeclinedTitle"),
         // Privacy: do not expose the trip name on the lock screen.
-        body:  "Your trip access request was not approved.",
+        body:  tr(locale, "tripNotices.joinDeclinedBody"),
         data:  { type: "trip_join_declined", tripId },
       });
     } catch { /* best-effort */ }

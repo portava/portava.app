@@ -4,7 +4,7 @@ import { sessionAgenda, type AgendaStop, type SessionAgenda } from '../../servic
 
 import { isTemporaryFailure } from '../../lib/refreshFailure.ts';
 import { noReply } from '../../services/rentABuddyBookingErrors.ts';
-import { useInputAccountEpoch } from '../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
+import { useInputAccountEpoch } from '../../platform/input-assistance/hooks/useInputAccountEpoch.ts'; import { formatStoredClock, isolate, latinDigits, tr } from '../../i18n/index.ts';
 
 export function SessionAgendaEditor({ id }: { id: string }) {
   const epoch = useInputAccountEpoch();
@@ -33,12 +33,12 @@ function AgendaForBooking({ id }: { id: string }) {
       let reply = await sessionAgenda(id, command);
       if (seq !== sequence.current) return;
       if (command.action === 'read' && view && isTemporaryFailure(reply)) {
-        setNotice('The agenda could not be refreshed. What you see may be out of date.');
+        setNotice(tr('buddyBooking.theAgendaCouldNotRefreshedWhatSee'));
         return;
       }
       const lost = command.action !== 'read' && noReply(reply);
       if (lost) { // read what the server holds; the change is never sent again by itself
-        setNotice('Portava did not answer. Reading the agenda again…');
+        setNotice(tr('buddyBooking.portavaDidNotAnswerReadingAgendaAgain'));
         reply = await sessionAgenda(id, { action: 'read' });
         if (seq !== sequence.current) return;
       }
@@ -46,12 +46,12 @@ function AgendaForBooking({ id }: { id: string }) {
       setView(reply.data);
       if ((command.action !== 'read' && !lost) || reply.data.proposals.some(proposal =>
         JSON.stringify(proposal.stops) === JSON.stringify(draft))) setDraft(undefined);
-      if (lost) setNotice('Portava did not answer, so your change may or may not have been made. This is the current agenda.');
-      else setNotice(command.action === 'read' && draft ? 'Review the current agenda before sending any further edits.' : '');
+      if (lost) setNotice(tr('buddyBooking.portavaDidNotAnswerSoChangeMay3'));
+      else setNotice(command.action === 'read' && draft ? tr('buddyBooking.reviewCurrentAgendaBeforeSendingAny') : '');
     } catch {
       if (seq !== sequence.current) return;
       setView(undefined);
-      setNotice('Refresh the agenda to review its current version.');
+      setNotice(tr('buddyBooking.refreshAgendaReviewCurrentVersion'));
     } finally {
       if (seq === sequence.current) { setBusy(false); pending.current = false; }
     }
@@ -68,25 +68,25 @@ function AgendaForBooking({ id }: { id: string }) {
     <View style={{ padding: 16, gap: 8 }}>
       <Button
         disabled={busy}
-        title={view ? 'Refresh session agenda' : 'View session agenda'}
+        title={view ? tr('buddyBooking.refreshSessionAgenda') : tr('buddyBooking.viewSessionAgenda')}
         onPress={() => void run({ action: 'read' })}
       />
       {!!notice && <Text accessibilityRole="alert">{notice}</Text>}
       {view && (
         <>
-          <Text>Accepted agenda · revision {view.revision}</Text>
-          {!view.stops.length && <Text>No agreed stops yet.</Text>}
+          <Text>{tr('buddyBooking.acceptedAgendaRevision', { revision: view.revision })}</Text>
+          {!view.stops.length && <Text>{tr('buddyBooking.noAgreedStopsYet')}</Text>}
           {view.stops.map((s, i) => (
             <Text key={i}>
-              {i + 1}. {s.name} {s.eta} {s.notes}
+              {i + 1}. {isolate(s.name)} {formatStoredClock(s.eta ?? '')} {isolate(s.notes ?? '')}
             </Text>
           ))}
           {view.proposals.map((p) => (
             <View key={p.id}>
-              <Text>Proposed agenda</Text>
+              <Text>{tr('buddyBooking.proposedAgenda')}</Text>
               {p.stops.map((s, i) => (
                 <Text key={i}>
-                  {i + 1}. {s.name} {s.eta} {s.notes}
+                  {i + 1}. {isolate(s.name)} {formatStoredClock(s.eta ?? '')} {isolate(s.notes ?? '')}
                 </Text>
               ))}
               {view.canApprove &&
@@ -95,7 +95,7 @@ function AgendaForBooking({ id }: { id: string }) {
                   <Button
                     key={action}
                     disabled={busy}
-                    title={action === 'approve' ? 'Approve these stops' : 'Decline these stops'}
+                    title={action === 'approve' ? tr('buddyBooking.approveTheseStops') : tr('buddyBooking.declineTheseStops')}
                     onPress={() => void run({ ...terms, action, changeId: p.id })}
                   />
                 ))}
@@ -103,7 +103,7 @@ function AgendaForBooking({ id }: { id: string }) {
           ))}
           {!draft && (
             <Button
-              title="Edit agenda"
+              title={tr('buddyBooking.editAgenda')}
               onPress={() => setDraft(view.stops.length ? view.stops : [{ name: '' }])}
             />
           )}
@@ -112,28 +112,28 @@ function AgendaForBooking({ id }: { id: string }) {
               {draft.map((s, i) => (
                 <View key={i}>
                   <TextInput editable={!busy}
-                    accessibilityLabel={'Stop ' + (i + 1)}
-                    placeholder="Stop name"
+                    accessibilityLabel={tr('buddyBooking.stop', { i: (i + 1) })}
+                    placeholder={tr('buddyBooking.stopName')}
                     value={s.name}
                     onChangeText={(v) => field(i, 'name', v)}
                   />
                   <TextInput editable={!busy}
-                    accessibilityLabel={'Time for stop ' + (i + 1)}
-                    placeholder="Local time (HH:MM), optional"
+                    accessibilityLabel={tr('buddyBooking.timeForStop', { i: (i + 1) })}
+                    placeholder={tr('buddyBooking.localTimeHhMmOptional')}
                     value={s.eta}
-                    onChangeText={(v) => field(i, 'eta', v)}
+                    onChangeText={(v) => field(i, 'eta', latinDigits(v))}
                   />
                   <TextInput editable={!busy}
-                    accessibilityLabel={'Notes for stop ' + (i + 1)}
-                    placeholder="Optional instructions"
+                    accessibilityLabel={tr('buddyBooking.notesForStop', { i: (i + 1) })}
+                    placeholder={tr('buddyBooking.optionalInstructions')}
                     value={s.notes}
                     onChangeText={(v) => field(i, 'notes', v)}
                   />
-                  <Button disabled={busy} title="Remove stop" onPress={() => setDraft(draft.filter((_, n) => n !== i))} />
+                  <Button disabled={busy} title={tr('buddyBooking.removeStop')} onPress={() => setDraft(draft.filter((_, n) => n !== i))} />
                   {i > 0 && (
                     <Button
                       disabled={busy}
-                      title="Move stop earlier"
+                      title={tr('buddyBooking.moveStopEarlier')}
                       onPress={() => {
                         const next = [...draft];
                         next.splice(i - 1, 0, ...next.splice(i, 1));
@@ -144,16 +144,16 @@ function AgendaForBooking({ id }: { id: string }) {
                 </View>
               ))}
               <Button
-                title="Add stop"
+                title={tr('buddyBooking.addStop')}
                 disabled={busy || draft.length >= 24}
                 onPress={() => setDraft([...draft, { name: '' }])}
               />
               <Button
-                title="Propose agenda"
+                title={tr('buddyBooking.proposeAgenda')}
                 disabled={busy || !draft.length || draft.some((s) => !s.name?.trim())}
                 onPress={() => void run({ ...terms, action: 'propose', stops: draft })}
               />
-              <Button disabled={busy} title="Discard edits" onPress={() => setDraft(undefined)} />
+              <Button disabled={busy} title={tr('buddyBooking.discardEdits')} onPress={() => setDraft(undefined)} />
             </>
           )}
         </>

@@ -39,7 +39,7 @@ import {
 } from "../lib/circleResponseShaper.js";
 import { checkRateLimit } from "../lib/rateLimit.js"; import { needHelpDeadline, needHelpLeft, needHelpReach, needHelpWithin } from "../lib/needHelpReach.js";
 import { NotificationService, rowToDto } from "../services/notifications/NotificationService.js";
-import { NotificationRouter as NotifRouter } from "../services/notifications/NotificationRouter.js";
+import { NotificationRouter as NotifRouter } from "../services/notifications/NotificationRouter.js"; import { noticeLocale, noticeLocales } from "../services/notifications/noticeLanguage.js";
 import { nameVisibilitySet, nameVisibleFor } from "../lib/publicIdentity.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js";
 
 const router = Router();
@@ -303,11 +303,11 @@ async function sendCircleNotifications(
   if (recipientIds.length === 0) return; const across = await identityWithheldAcrossBlocks(sc, actorId, recipientIds), still = await whoIsStillInCircle(sc, params.contextType as ContextType, params.contextId!, [actorId, ...recipientIds]); // told is who is still in the circle and has no block with the actor; unreadable throws, and the caller logs that nobody was told
   try { // The actor and the trip or event are stored with the notice: a late retry asks both again.
     const svc    = new NotificationService(sc);
-    const router = new NotifRouter(sc);
+    const router = new NotifRouter(sc), told = recipientIds.filter((uid) => still.has(actorId) && still.has(uid) && !across.withhold(uid)).slice(0, 50), locales = await noticeLocales(sc, told);
     await Promise.all(
-      recipientIds.filter((uid) => still.has(actorId) && still.has(uid) && !across.withhold(uid)).slice(0, 50).map(async (uid) => {
+      told.map(async (uid) => {
         try {
-          const row = await svc.create({ userId: uid, eventType, params, actorId, metadata: { context_type: params.contextType, context_id: params.contextId }, claimPush: true });
+          const row = await svc.create({ userId: uid, locale: locales.get(uid), eventType, params, actorId, metadata: { context_type: params.contextType, context_id: params.contextId }, claimPush: true });
           if (row) await router.route(row);
         } catch (err) { logCircleFanoutFailure(null, err, `circle notification ${eventType}`); }
       }),
@@ -381,9 +381,9 @@ async function postCircleStatusCard(
  * Resolve the actor's notification-facing name honoring the universal display-name
  * rule. The actor is the acting user; recipients are OTHER users, so their real
  * name may only appear if the actor opted in — otherwise fall back to @handle.
- * Non-fatal — always returns a usable string.
+ * Non-fatal. Without a name it is "", and the notice says "Someone" in its reader's language.
  */
-async function resolveActorName(sc: any, userId: string, fallback = "Someone"): Promise<string> {
+async function resolveActorName(sc: any, userId: string, fallback = ""): Promise<string> {
   try {
     const { data } = await sc
       .from("profiles")
@@ -900,7 +900,7 @@ router.get("/circle/contexts/:type/:id/members", async (req, res) => {
         guardResult.presenceRow ?? null,
         guardResult.visibilityMode ?? "status_only",
         guardResult.isStale ?? false,
-        { type, id },
+        { type, id }, requestLocale(req),
       ),
     );
   }
@@ -1049,7 +1049,7 @@ router.get("/circle/contexts/:type/:id/my-presence", async (req, res) => {
   // to "status_only" which passes all label fields through shapePresence unchanged.
   const visibilityMode = "status_only";
 
-  const shaped = shapePresence(snippet, effectivePresence, visibilityMode, isStale, { type, id });
+  const shaped = shapePresence(snippet, effectivePresence, visibilityMode, isStale, { type, id }, requestLocale(req));
   // Override: viewer always has full access to their own row
   shaped.canMessage = false;
   shaped.canViewProfile = true;
@@ -1808,7 +1808,7 @@ router.post("/circle/contexts/:type/:id/need-help", async (req, res) => {
   // IMPORTANT: response MUST NOT expose needs_help bool, GPS, or emergency details.
   res.status(200).json({
     acknowledged: hostAlert === "stored", hostAlerted: hostAlert === "stored", reason: NEED_HELP_REASON[hostAlert],
-    message: await needHelpMessage(sc, hostAlert, user.id, type as ContextType, id), // TM-create: the block above alerts the HOST only
+    message: await needHelpMessage(sc, hostAlert, user.id, type as ContextType, id, requestLocale(req)), // TM-create: the block above alerts the HOST only
   });
 });
 
@@ -2311,8 +2311,6 @@ export default router;
 // lib/hotPathCache.ts: every flag write above ends this instance's remembered flag rows (other instances: within 15s). At the foot so no cited line moves.
 import { invalidateFeatureFlagCache } from "../lib/hotPathCache.js";
 
-/** What the asker is told when no host alert could be stored. Wording is provisional: the owner has not seen it. */
-const NEED_HELP_NOBODY_ALERTED = "Your request for help is saved and your circle can see it, but we could not alert your host. Please contact them directly.";
 const NEED_HELP_STORE_TRIES = 3;
 const NEED_HELP_STORE_WAIT_MS = 150;
 /** The wait before the last read of a notice nobody could confirm, and the store step's time limit. Tests shorten them. */
@@ -2343,7 +2341,7 @@ export async function storeNeedHelpHostAlert(
   sc: any, hostId: string, params: Record<string, string>, actorId: string,
   onStored: (row: NonNullable<Awaited<ReturnType<NotificationService["create"]>>>) => void, limitMs: number = NEED_HELP_CONFIRM.limitMs,
 ): Promise<void> {
-  const svc = new NotificationService(sc);
+  const svc = new NotificationService(sc), language = noticeLocale(sc, hostId); // asked once for all tries; it answers within a second, with English if need be
   const noticeId = globalThis.crypto.randomUUID();
   const readBack = async (): Promise<NonNullable<Awaited<ReturnType<NotificationService["create"]>>> | null | "unreadable"> => {
     try {
@@ -2357,7 +2355,7 @@ export async function storeNeedHelpHostAlert(
     let unreadable = false;
     for (let attempt = 1; attempt <= NEED_HELP_STORE_TRIES; attempt++) {
       try {
-        const made = await svc.createDetailed({ userId: hostId, eventType: "circle.need_help_host_alert", params, actorId, idempotentId: noticeId, claimPush: true });
+        const made = await svc.createDetailed({ userId: hostId, locale: await language, eventType: "circle.need_help_host_alert", params, actorId, idempotentId: noticeId, claimPush: true });
         if (made.row) return onStored(made.row);
         refusal = made.refusal;
       } catch (err) { refusal = err instanceof Error ? err.message : String(err); }
@@ -2402,21 +2400,15 @@ function needHelpFailure(err: unknown): NeedHelpHostAlert {
   // Not confirmed, or still being stored when the time limit ran out: the host may hold the alert.
   return e?.unconfirmed || e?.stillTrying ? "uncertain" : "nobody";
 }
-/** One sentence per outcome, for a client that shows `message`. It never contradicts `reason`. */
-const NEED_HELP_MESSAGE: Readonly<Record<NeedHelpHostAlert, string>> = {
-  stored: "We're alerting your host. Only the host is notified, not the rest of your circle. Stay safe.",
-  self: "You are the host here, so no host alert was sent. Open Safe Return or contact someone you trust directly.",
-  no_host: "No host is linked here, so no host alert was sent. Open Safe Return or contact someone you trust directly.",
-  nobody: NEED_HELP_NOBODY_ALERTED,
-  uncertain: "Your request for help is saved and your circle can see it, but we could not confirm whether your host was alerted. Please contact them directly.",
-  unreachable: "Your request for help is saved and your circle can see it, but your host can't receive alerts right now. Please contact them directly.",
-};
-
-const CIRCLE_CAN_SEE_IT = " and your circle can see it";
-/** Whoever is across a block with the host can still ask for help, but no circle sees it: then it is not said. Nor when that cannot be read in a second. */
-async function needHelpMessage(sc: any, outcome: NeedHelpHostAlert, userId: string, type: ContextType, id: string): Promise<string> {
-  const message = NEED_HELP_MESSAGE[outcome];
-  if (!message.includes(CIRCLE_CAN_SEE_IT)) return message;
+/**
+ * One sentence per outcome (i18n/catalogs/en/help.ts), for a client that shows `message`. It never contradicts `reason`.
+ * Whoever is across a block with the host can still ask for help, but no circle sees it: then it is not said that the
+ * circle can see it. Nor when that cannot be read in a second.
+ */
+async function needHelpMessage(sc: any, outcome: NeedHelpHostAlert, userId: string, type: ContextType, id: string, locale: ServerLocale): Promise<string> {
+  if (outcome === "stored" || outcome === "self" || outcome === "no_host") return tr(locale, `help.${outcome}`);
   const inIt = await needHelpWithin(needHelpDeadline(1_000), isAcceptedMember(sc, userId, type, id)).catch(() => false);
-  return inIt ? message : message.replace(CIRCLE_CAN_SEE_IT, "");
+  return tr(locale, inIt ? `help.${outcome}` : `help.${outcome}Alone`);
 }
+
+import { requestLocale, tr, type ServerLocale } from "../i18n/index.js";

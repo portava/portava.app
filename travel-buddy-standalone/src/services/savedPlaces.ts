@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { captureMessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import { currentDiscoveryScope, isCurrentDiscoveryScope } from './discoveryViewerScope.ts';
 import { fetchOwnedApi } from './ownedApiRequest.ts';
-import { pendingPlaceChanges, reconcileSavedPlaceRead, retryPendingPlaces, type PendingPlaceChange } from './discoveryBookmarks.ts';
+import { pendingPlaceChanges, reconcileSavedPlaceRead, retryPendingPlaces, type PendingPlaceChange } from './discoveryBookmarks.ts'; import { tr } from '../i18n/index.ts';
 
 export type SavedPlaceSource = 'wishlist' | 'community' | 'collections';
 export interface SavedPlaceSummary {
@@ -65,10 +65,10 @@ export async function loadSavedPlaces(): Promise<SavedPlaceRead> {
     receivedResponse = true;
     // An access refusal is authoritative; cached private rows must not replace it.
     if (response.status === 401 || response.status === 403) return unavailable();
-    if (!response.ok) throw new Error('Saved places service unavailable.');
+    if (!response.ok) throw new Error(tr('discovery.savedPlacesServiceUnavailable'));
     const body = await response.json();
     if (!stillCurrent()) return unavailable();
-    if (!['ready','partial'].includes(body?.state) || !Array.isArray(body.places) || !body.places.every(validPlace) || !Array.isArray(body.unavailableSources)) throw new Error('Invalid saved places response.');
+    if (!['ready','partial'].includes(body?.state) || !Array.isArray(body.places) || !body.places.every(validPlace) || !Array.isArray(body.unavailableSources)) throw new Error(tr('discovery.invalidSavedPlacesResponse'));
     const changes = body.unavailableSources.includes('wishlist') ? await pendingPlaceChanges(owner.ownerId)
       : await reconcileSavedPlaceRead(owner.ownerId,observed,body.places);
     if (!stillCurrent()) return unavailable();
@@ -99,7 +99,7 @@ export async function loadSavedPlaces(): Promise<SavedPlaceRead> {
 /** A routing hint only. The destination still checks current visibility. */
 export async function lookupSavedPlaceKind(targetId: string, signal: AbortSignal): Promise<'place' | 'hidden_gem' | 'ambiguous'> {
   const res = await fetchOwnedApi('/api/wishlist?reminderTarget=' + encodeURIComponent(targetId), { signal });
-  if (!res.ok) throw new Error('Could not check this saved place.');
+  if (!res.ok) throw new Error(tr('discovery.couldNotCheckSavedPlace'));
   const data = await res.json();
   if (data?.targetId === targetId) {
     if (data.kind === null || data.kind === 'place') return 'place';
@@ -112,7 +112,7 @@ export async function lookupSavedPlaceKind(targetId: string, signal: AbortSignal
     const gems = matches.filter((p: { type?: unknown }) => p.type === 'hidden_gem').length;
     return !gems ? 'place' : gems === matches.length ? 'hidden_gem' : 'ambiguous';
   }
-  throw new Error('Could not check this saved place.');
+  throw new Error(tr('discovery.couldNotCheckSavedPlace'));
 }
 
 export async function fileSavedPlace(placeId: string, collectionId: string): Promise<{ok:boolean}> {

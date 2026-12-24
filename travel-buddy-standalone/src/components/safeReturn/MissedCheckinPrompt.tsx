@@ -25,7 +25,7 @@ import { showAlert } from '../../lib/showAlert.ts';
 import { useOneAtATime } from '../../hooks/useOneAtATime.ts';
 import { useOnScreen } from '../../hooks/useIsOnScreen.ts';
 import { EmergencyHelp } from './EmergencyHelpSheet.tsx';
-import { AboveSheets } from '../AboveSheets.tsx';
+import { AboveSheets } from '../AboveSheets.tsx'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   visible: boolean;
@@ -39,8 +39,8 @@ interface Props {
 }
 
 export function MissedCheckinPrompt(props: Props) {
-  // On iOS it is asked on its own page, and once more when the person is back there. A page further down is not
-  // redrawn: its question would lie above the whole app with buttons that do nothing. Elsewhere it comes up over any page.
+  // On iOS it is asked on its own page, and once more when the person is back there: the question of a page further
+  // down would lie above the whole app, above the sheets of the page in front too. Elsewhere it comes up over any page.
   const onScreen = useOnScreen();
   return props.visible && (onScreen || Platform.OS !== 'ios') ? <MissedTimer key={props.session.id} {...props} /> : null;
 }
@@ -75,7 +75,7 @@ function MissedTimer({ visible, session, onDismiss, onSafe, onExtended, onShareL
     // Of its own, because a request can end the owner it is given, and the person must still be told.
     const owner = captureMessagingLogin();
     if (!owner || !login?.isCurrent()) {
-      showAlert('Sign in required', 'Reopen Safe Return to check your timer.');
+      showAlert(tr('safety.signInRequired'), tr('safety.reopenSafeReturnCheckTimer'));
       return;
     }
     const isCurrent = () => login.isCurrent();
@@ -134,10 +134,10 @@ function MissedTimer({ visible, session, onDismiss, onSafe, onExtended, onShareL
               <AlertCircle size={36} color="#F5A623" />
             </View>
 
-            <Text style={styles.headline}>We couldn't confirm you're safe</Text>
+            <Text style={styles.headline}>{tr('safety.weCouldntConfirmYoureSafe')}</Text>
             <Text style={styles.sub}>
-              {arrive ? 'Your return time to the airport has passed. When you are back there, tell us below.'
-                : "Your Safe Return timer has expired. Please let us know you're okay, or use one of the options below."}
+              {arrive ? tr('safety.yourReturnTimeAirportHasPassedWhen')
+                : tr('safety.yourSafeReturnTimerHasExpiredPlease')}
             </Text>
 
             {/* Level 0+ actions */}
@@ -157,7 +157,7 @@ function MissedTimer({ visible, session, onDismiss, onSafe, onExtended, onShareL
 
             {layoverRule(session) === 'none' ? <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Extend 15 minutes"
+              accessibilityLabel={tr('safety.extend15Minutes')}
               accessibilityState={{ busy: Boolean(loading === 'extend') }}
               style={[styles.btn, styles.btnSecondary, loading === 'extend' && styles.btnDisabled]}
               onPress={() => submit('extend')}
@@ -167,7 +167,7 @@ function MissedTimer({ visible, session, onDismiss, onSafe, onExtended, onShareL
                 ? <ActivityIndicator color={color.ink} />
                 : <>
                     <Clock size={15} color={color.ink} />
-                    <Text style={styles.btnSecondaryText}>Extend 15 minutes</Text>
+                    <Text style={styles.btnSecondaryText}>{tr('safety.extend15Minutes')}</Text>
                   </>
               }
             </Pressable> : <LayoverNote session={session} disabled={!!loading} onOpenLayover={(path) => closeThenNavigate(onDismiss, path)} />}
@@ -176,27 +176,27 @@ function MissedTimer({ visible, session, onDismiss, onSafe, onExtended, onShareL
             {session.escalationLevel >= 1 && session.trustedCircleEnabled && onAlertContacts && ( // no handler = no button: an alert that goes nowhere is worse than none
               <Pressable style={[styles.btn, styles.btnSecondary]} onPress={() => { onAlertContacts(); onDismiss(); }}>
                 <Shield size={15} color={color.ink} />
-                <Text style={styles.btnSecondaryText}>Alert my Trusted Circle</Text>
+                <Text style={styles.btnSecondaryText}>{tr('safety.alertMyTrustedCircle')}</Text>
               </Pressable>
             )}
 
             {/* Level 2+: Share location */}
             {session.escalationLevel >= 2 && session.liveShareEnabled && onShareLocation && (
               <Pressable style={[styles.btn, styles.btnSecondary]} onPress={() => { onShareLocation(); onDismiss(); }}>
-                <Text style={styles.btnSecondaryText}>Share my approximate location</Text>
+                <Text style={styles.btnSecondaryText}>{tr('safety.shareMyApproximateLocation')}</Text>
               </Pressable>
             )}
 
             {/* Level 3+: Emergency help */}
             {session.escalationLevel >= 3 && (
               <Pressable style={[styles.btn, styles.btnEmergency]} onPress={() => setShowEmergency(true)}>
-                <Text style={styles.btnEmergencyText}>Emergency Help</Text>
+                <Text style={styles.btnEmergencyText}>{tr('safety.emergencyHelp')}</Text>
               </Pressable>
             )}
 
             {/* Dismiss */}
             <Pressable style={styles.dismissLink} onPress={onDismiss}>
-              <Text style={styles.dismissText}>Dismiss for now</Text>
+              <Text style={styles.dismissText}>{tr('safety.dismissForNow')}</Text>
             </Pressable>
           </View>
         </View>}

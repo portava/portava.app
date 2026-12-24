@@ -5,7 +5,7 @@
  * All calls require an authenticated admin user.
  */
 import { z } from 'zod';
-import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
+import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts'; import { tr } from '../i18n/index.ts';
 
 const base = '/api/admin/trust/';
 const id = z.string().uuid();
@@ -14,9 +14,9 @@ const numeric = z.union([z.number(), z.string().regex(/^-?\d+(?:\.\d+)?$/).trans
 async function read<T>(path: string, context: OwnedApiContext, schema: z.ZodType<T, any, any>,
   options: {method?: string; body?: object; headers?: Record<string,string>} = {}): Promise<T> {
   const res = await fetchOwnedApi(base + path, { ...context, ...options });
-  if (!res.ok) throw new Error('Unable to verify this record. Check your access and reload.');
+  if (!res.ok) throw new Error(tr('intel.unableVerifyRecordCheckAccessReload'));
   const parsed = schema.safeParse(await res.json());
-  if (!parsed.success) throw new Error('The server response was incomplete. Reload before continuing.');
+  if (!parsed.success) throw new Error(tr('intel.theServerResponseIncompleteReloadBefore'));
   return parsed.data;
 }
 
@@ -57,7 +57,7 @@ function checkPage(rows:TrustReview[], total:number, page:number, requested:numb
     || new Set(rows.map(r=>r.id)).size!==rows.length
     || rows.some(row=>(type && row.review_type!==type) ||
       (status ? row.status!==status : !['open','in_progress'].includes(row.status)))) {
-    throw new Error('The review queue changed. Reload before continuing.');
+    throw new Error(tr('intel.theReviewQueueChangedReloadBeforeContinuing'));
   }
 }
 
@@ -98,11 +98,11 @@ const detailRecord=z.object({
   openReviews:z.array(reviewRow.pick({id:true,review_type:true,status:true,metadata:true,created_at:true})),
 });
 export async function fetchUserTrustDetail(userId:string, accessReason:string, context:OwnedApiContext={}) {
-  if (!accessReason.trim()) throw new Error('Enter an access reason.');
+  if (!accessReason.trim()) throw new Error(tr('intel.enterAnAccessReason'));
   const result=await read('users/'+id.parse(userId),context,detailRecord,{headers:{'X-Admin-Access-Reason':accessReason.trim()}});
   if (result.userId!==userId || (result.profile && result.profile.userId!==userId)
     || [result.events,result.restrictions,result.caps,result.openReviews].some(rows=>new Set(rows.map(row=>row.id)).size!==rows.length))
-    throw new Error('The record changed. Reopen the review.');
+    throw new Error(tr('intel.theRecordChangedReopenReview'));
   return result;
 }
 
@@ -135,9 +135,9 @@ export function fetchTrustSettings(context:OwnedApiContext={}) {
   return read('settings',context,z.object({settings:settingsRow}));
 }
 export async function updateTrustSetting(key:TrustSettingKey,value:number,context:OwnedApiContext={}) {
-  if(!Number.isFinite(value) || !settingKeys.includes(key)) throw new Error('Invalid setting.');
+  if(!Number.isFinite(value) || !settingKeys.includes(key)) throw new Error(tr('intel.invalidSetting'));
   const result=await read('settings/'+key,context,z.object({settings:settingsRow,
     updated:z.object({key:z.literal(key),value:z.literal(value)})}),{method:'PUT',body:{value}});
-  if(result.settings[key]!==value) throw new Error('Unable to confirm the saved value.');
+  if(result.settings[key]!==value) throw new Error(tr('intel.unableConfirmSavedValue'));
   return result;
 }

@@ -35,7 +35,7 @@ import { getGatedUser, isAccountGateRefusal, watchAccountRestriction } from "../
 import { bearerToken } from "../lib/deviceRevocation.js"; import { registerWithSession } from "../lib/pushSessionGate.js"; import { pushRemovalKey, removeRegistrationByKey, removalAttemptAllowed } from "../lib/pushDeviceRemoval.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { dispatchStoredNotice } from "../services/notifications/NotificationDispatch.js";
-import { NotificationService, type NotificationCreateRefusal } from "../services/notifications/NotificationService.js";
+import { NotificationService, type NotificationCreateRefusal } from "../services/notifications/NotificationService.js"; import { databaseNoticeIn } from "../services/notifications/databaseNotices.js"; import { requestLocale } from "../i18n/index.js";
 import { NotificationPreferenceService, isValidTimezone } from "../services/notifications/NotificationPreferenceService.js";
 import { NotificationRouter as NotifRouter } from "../services/notifications/NotificationRouter.js";
 import { NotificationDigestService } from "../services/notifications/NotificationDigestService.js";
@@ -155,7 +155,7 @@ router.get('/me/notifications', async (req, res) => {
       const position = inboxPosition.parse([1, scope, last?.createdAt, last?.id]);
       nextCursor = Buffer.from(JSON.stringify(position)).toString('base64url');
     }
-    res.json({ notifications: await withoutClosedReminders(sc, user.id, notifications, (n) => n.eventType), total, nextCursor });
+    const locale = requestLocale(req); res.json({ notifications: (await withoutClosedReminders(sc, user.id, notifications, (n) => n.eventType, locale)).map((n) => databaseNoticeIn(locale, n)), total, nextCursor });
   } catch (err: any) {
     sendError(res, 'db_error', err.message);
   }

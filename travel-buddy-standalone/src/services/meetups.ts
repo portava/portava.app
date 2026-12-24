@@ -6,7 +6,7 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
 import { newClientEventId } from './clientEventId.ts';
-import { mayHaveRun } from './mayHaveRun.ts';
+import { mayHaveRun } from './mayHaveRun.ts'; import { tr } from '../i18n/index.ts'; import { failedRequestText } from '../lib/failedRequestText.ts';
 
 export type MeetupStatus    = 'draft' | 'active' | 'confirmed' | 'cancelled';
 export type MeetupVisibility = 'invitees' | 'trip' | 'circle' | 'friends';
@@ -113,7 +113,7 @@ export interface MeetupListItem extends MeetupSummary {
 export interface MeetupResult<T = null> {
   ok: boolean;
   data: T | null;
-  message?: string;
+  message?: string; // absent when the server gave no words: the screen has its own for what failed
   /** The server's own word for a refusal; NO_ANSWER when nothing says what became of the request, so it may have been carried out. */
   reason?: string; /** The server says that there is no such meetup for this person. */ missing?: true;
 }
@@ -133,7 +133,7 @@ async function apiCall<T>(
 ): Promise<MeetupResult<T>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: true, data: null };
   const token = await freshToken();
-  if (!token) return { ok: false, data: null, message: 'Not authenticated' };
+  if (!token) return { ok: false, data: null, message: tr('meetups.notAuthenticated') };
   try {
     const res = await fetch(`${apiBase()}${path}`, {
       method,
@@ -145,12 +145,12 @@ async function apiCall<T>(
     });
     if (!res.ok) {
       const b = await res.json().catch(() => ({}));
-      return { ok: false, data: null, message: b?.message ?? `API ${res.status}`, reason: mayHaveRun(res.status, b?.error) ? NO_ANSWER : b?.reason, ...(b?.error === 'not_found' ? { missing: true } : {}) };
+      return { ok: false, data: null, message: b?.message, reason: mayHaveRun(res.status, b?.error) ? NO_ANSWER : b?.reason, ...(b?.error === 'not_found' ? { missing: true } : {}) };
     }
     if (res.status === 204) return { ok: true, data: null };
     return { ok: true, data: await res.json() };
   } catch (e) {
-    return { ok: false, data: null, message: e instanceof Error ? e.message : 'Network error', reason: NO_ANSWER };
+    return { ok: false, data: null, message: failedRequestText(e), reason: NO_ANSWER };
   }
 }
 

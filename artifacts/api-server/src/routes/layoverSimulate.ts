@@ -52,9 +52,9 @@ import {
   narrowRecordToBudget,
   simulationStatement,
 } from "../services/airport/layoverMapBudget.js";
-import { mapBandedStops, stopsOr503 } from "./airport.js";
+import { mapBandedStops, stopsOr503 } from "./airport.js"; import { layoverAnswers } from "../services/airport/layoverTexts.js";
 
-const router = Router();
+const router = Router(); router.use("/airport/sessions", layoverAnswers);
 
 /** One field. `.strict()`: anything else is refused by name rather than ignored. */
 export const simulateBodySchema = z

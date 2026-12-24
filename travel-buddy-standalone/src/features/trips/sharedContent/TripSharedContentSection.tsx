@@ -11,14 +11,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useLatestRead } from '../shared/latestRead.ts';
 import { View, Text, ActivityIndicator, StyleSheet, Pressable, TextInput, Switch, Alert } from 'react-native';
-import { StickyNote, FileText, ListChecks, Bell, Activity, CloudOff, Plus, Square, SquareCheck, Trash2, Lock } from 'lucide-react-native';
+import { StickyNote, FileText, Bell, Activity, CloudOff, Plus, Square, SquareCheck, Trash2, Lock } from 'lucide-react-native'; import { ListChecks } from '../../../components/icons/directional.tsx'; import { ltrInput } from '../../../i18n/direction.ts';
 
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
 import { mayBeStored, writeFailureText, type ApiRead, type ApiWrite } from '../shared/tripApi.ts';
-import * as api from './tripSharedContent.ts';
+import * as api from './tripSharedContent.ts'; import { codeText, formatDate, formatDateTime, latinDigits, tr } from '../../../i18n/index.ts';
 
 type Tab = 'notes' | 'documents' | 'checklists' | 'reminders' | 'activity';
-const TAB_LABEL: Record<Tab, string> = { notes: 'Notes', documents: 'Documents', checklists: 'Checklists', reminders: 'Reminders', activity: 'Activity' };
+const TAB_LABEL: Record<Tab, string> = { notes: tr('itinerary.notes2'), documents: tr('itinerary.tabDocuments'), checklists: tr('itinerary.tabChecklists'), reminders: tr('itinerary.tabReminders'), activity: tr('itinerary.tabActivity') };
 const TAB_ICON: Record<Tab, typeof StickyNote> = { notes: StickyNote, documents: FileText, checklists: ListChecks, reminders: Bell, activity: Activity };
 
 interface Props {
@@ -37,7 +37,7 @@ function useRead<T>(fn: () => Promise<ApiRead<T>>) {
     const current = begin();
     setRead(undefined);
     try { const r = await fn(); if (current()) setRead(r); }
-    catch (e: any) { if (current()) setRead({ state: 'unavailable', detail: String(e?.message ?? 'unexpected error') }); }
+    catch (e: any) { if (current()) setRead({ state: 'unavailable', detail: String(e?.message ?? tr('itinerary.unexpectedError')) }); }
   }, [fn, begin]);
   useEffect(() => { void run(); }, [run]);
   return { read, run, setRead };
@@ -53,13 +53,13 @@ function useWriteError(run: () => Promise<void>) {
 function Loading({ id }: { id: string }) {
   return <ActivityIndicator size="small" color={color.signal} style={{ margin: space.md }} testID={id} />;
 }
-function Failed({ id, what, detail, onRetry }: { id: string; what: string; detail: string; onRetry: () => void }) {
+function Failed({ id, text, onRetry }: { id: string; text: string; onRetry: () => void }) {
   return (
     <View style={s.stateRow} testID={id}>
       <CloudOff size={13} color={color.mute} />
       <View style={{ flex: 1 }}>
-        <Text style={s.detail}>Couldn&apos;t load {what} ({detail}). This is not an empty list.</Text>
-        <Pressable onPress={onRetry} style={s.smallBtn} accessibilityRole="button" testID={`${id}-retry`}><Text style={s.smallBtnText}>Try again</Text></Pressable>
+        <Text style={s.detail}>{text}</Text>
+        <Pressable onPress={onRetry} style={s.smallBtn} accessibilityRole="button" testID={`${id}-retry`}><Text style={s.smallBtnText}>{tr('common.tryAgain')}</Text></Pressable>
       </View>
     </View>
   );
@@ -94,26 +94,26 @@ function NotesTab({ tripId, client }: { tripId: string; client: typeof api }) {
   return (
     <View>
       <View style={s.form}>
-        <TextInput value={text} onChangeText={setText} placeholder="Write a note for the crew…" placeholderTextColor={color.mute} style={s.input} multiline testID="shared-note-input" />
+        <TextInput value={text} onChangeText={setText} placeholder={tr('itinerary.writeNoteCrew')} placeholderTextColor={color.mute} style={s.input} multiline testID="shared-note-input" />
         <View style={s.formRow}>
           <Lock size={12} color={color.mute} />
-          <Text style={[s.detail, { marginTop: 0, flex: 1 }]}>Only me and the owner</Text>
-          <Switch accessibilityLabel="Only me and the owner, note" value={priv} onValueChange={setPriv} testID="shared-note-private" />
+          <Text style={[s.detail, { marginTop: 0, flex: 1 }]}>{tr('itinerary.onlyMeOwner')}</Text>
+          <Switch accessibilityLabel={tr('itinerary.onlyMeOwnerNote')} value={priv} onValueChange={setPriv} testID="shared-note-private" />
           <Pressable onPress={() => void add()} disabled={busy || !text.trim()} style={[s.smallBtn, s.primary, (busy || !text.trim()) && { opacity: 0.5 }]} testID="shared-note-add" accessibilityRole="button">
-            <Text style={[s.smallBtnText, { color: '#fff' }]}>{busy ? 'Saving…' : 'Add note'}</Text>
+            <Text style={[s.smallBtnText, { color: '#fff' }]}>{busy ? tr('common.saving') : tr('itinerary.addNote')}</Text>
           </Pressable>
         </View>
         <WriteError w={err} />
       </View>
       {read === undefined ? <Loading id="shared-notes-loading" />
         : read.state === 'off' ? null
-        : read.state === 'unavailable' ? <Failed id="shared-notes-unavailable" what="notes" detail={read.detail} onRetry={() => void run()} />
-        : read.data.length === 0 ? <Empty id="shared-notes-empty" text="No notes yet." />
+        : read.state === 'unavailable' ? <Failed id="shared-notes-unavailable" text={tr('itinerary.notesNotLoaded', { detail: read.detail })} onRetry={() => void run()} />
+        : read.data.length === 0 ? <Empty id="shared-notes-empty" text={tr('itinerary.noNotesYet')} />
         : read.data.map((n) => (
           <View key={n.id} style={s.item} testID={`shared-note-${n.id}`}>
             {n.title ? <Text style={s.title}>{n.title}</Text> : null}
             <Text style={s.body}>{n.content}</Text>
-            <Text style={s.detail}>{n.is_private ? 'Private · ' : ''}{new Date(n.created_at).toLocaleDateString()}</Text>
+            <Text style={s.detail}>{n.is_private ? `${tr('common.private')} · ` : ''}{formatDate(n.created_at)}</Text>
           </View>
         ))}
     </View>
@@ -150,8 +150,8 @@ function DocumentsTab({ tripId, client }: { tripId: string; client: typeof api }
   return (
     <View>
       <View style={s.form}>
-        <TextInput value={title} onChangeText={setTitle} placeholder="Title (e.g. Flight TP 123)" placeholderTextColor={color.mute} style={s.input} testID="shared-doc-title" />
-        <TextInput value={content} onChangeText={setContent} placeholder="Booking reference, seat, times…" placeholderTextColor={color.mute} style={s.input} multiline testID="shared-doc-content" />
+        <TextInput value={title} onChangeText={setTitle} placeholder={tr('itinerary.titleEGFlightTp123')} placeholderTextColor={color.mute} style={s.input} testID="shared-doc-title" />
+        <TextInput value={content} onChangeText={setContent} placeholder={tr('itinerary.bookingReferenceSeatTimes')} placeholderTextColor={color.mute} style={s.input} multiline testID="shared-doc-content" />
         <View style={s.chips}>
           {api.DOCUMENT_TYPES.map((d) => (
             <Pressable key={d} onPress={() => setType(d)} style={[s.chip, type === d && s.chipOn]} testID={`shared-doc-type-${d}`} accessibilityRole="button" accessibilityState={{ selected: type === d }}>
@@ -161,28 +161,28 @@ function DocumentsTab({ tripId, client }: { tripId: string; client: typeof api }
         </View>
         <View style={s.formRow}>
           <Lock size={12} color={color.mute} />
-          <Text style={[s.detail, { marginTop: 0, flex: 1 }]}>Only me and the owner</Text>
-          <Switch accessibilityLabel="Only me and the owner, document" value={priv} onValueChange={setPriv} testID="shared-doc-private" />
+          <Text style={[s.detail, { marginTop: 0, flex: 1 }]}>{tr('itinerary.onlyMeOwner')}</Text>
+          <Switch accessibilityLabel={tr('itinerary.onlyMeOwnerDocument')} value={priv} onValueChange={setPriv} testID="shared-doc-private" />
           <Pressable onPress={() => void add()} disabled={busy || !title.trim()} style={[s.smallBtn, s.primary, (busy || !title.trim()) && { opacity: 0.5 }]} testID="shared-doc-add" accessibilityRole="button">
-            <Text style={[s.smallBtnText, { color: '#fff' }]}>{busy ? 'Saving…' : 'Add document'}</Text>
+            <Text style={[s.smallBtnText, { color: '#fff' }]}>{busy ? tr('common.saving') : tr('itinerary.addDocument')}</Text>
           </Pressable>
         </View>
-        <Text style={s.detail}>Documents are text: keep the reference here, not the file.</Text>
+        <Text style={s.detail}>{tr('itinerary.documentsTextKeepReferenceHereNotFile')}</Text>
         <WriteError w={err} />
       </View>
       {read === undefined ? <Loading id="shared-docs-loading" />
         : read.state === 'off' ? null
-        : read.state === 'unavailable' ? <Failed id="shared-docs-unavailable" what="documents" detail={read.detail} onRetry={() => void run()} />
-        : read.data.length === 0 ? <Empty id="shared-docs-empty" text="No documents yet." />
+        : read.state === 'unavailable' ? <Failed id="shared-docs-unavailable" text={tr('itinerary.documentsNotLoaded', { detail: read.detail })} onRetry={() => void run()} />
+        : read.data.length === 0 ? <Empty id="shared-docs-empty" text={tr('itinerary.noDocumentsYet')} />
         : read.data.map((d) => {
           const o = open[d.id];
           return (
             <Pressable key={d.id} style={s.item} onPress={() => void toggle(d.id)} testID={`shared-doc-${d.id}`} accessibilityRole="button">
               <Text style={s.title}>{d.title}</Text>
-              <Text style={s.detail}>{api.DOCUMENT_TYPE_LABEL[d.document_type as api.DocumentType] ?? d.document_type}{d.is_private ? ' · Private' : ''}</Text>
+              <Text style={s.detail}>{api.DOCUMENT_TYPE_LABEL[d.document_type as api.DocumentType] ?? codeText(d.document_type)}{d.is_private ? ` · ${tr('common.private')}` : ''}</Text>
               {o === 'loading' ? <ActivityIndicator size="small" color={color.signal} />
-                : o?.state === 'ok' ? <Text style={s.body} testID={`shared-doc-body-${d.id}`}>{o.data.content || 'No text in this document.'}</Text>
-                : o?.state === 'unavailable' ? <Text style={[s.detail, { color: color.signalStrong }]}>Couldn&apos;t open it ({o.detail}).</Text>
+                : o?.state === 'ok' ? <Text style={s.body} testID={`shared-doc-body-${d.id}`}>{o.data.content || tr('itinerary.noTextDocument')}</Text>
+                : o?.state === 'unavailable' ? <Text style={[s.detail, { color: color.signalStrong }]}>{tr('itinerary.couldntOpenIt', { detail: o.detail })}</Text>
                 : null}
             </Pressable>
           );
@@ -225,14 +225,14 @@ function ChecklistsTab({ tripId, client }: { tripId: string; client: typeof api 
   return (
     <View>
       <View style={[s.form, s.formRow]}>
-        <TextInput value={newList} onChangeText={setNewList} placeholder="New checklist (e.g. Packing)" placeholderTextColor={color.mute} style={[s.input, { flex: 1 }]} testID="shared-checklist-title" />
-        <Pressable accessibilityLabel="Add checklist" onPress={() => void addList()} style={[s.smallBtn, s.primary]} testID="shared-checklist-add" accessibilityRole="button"><Plus size={14} color="#fff" /></Pressable>
+        <TextInput value={newList} onChangeText={setNewList} placeholder={tr('itinerary.newChecklistEGPacking')} placeholderTextColor={color.mute} style={[s.input, { flex: 1 }]} testID="shared-checklist-title" />
+        <Pressable accessibilityLabel={tr('itinerary.addChecklist')} onPress={() => void addList()} style={[s.smallBtn, s.primary]} testID="shared-checklist-add" accessibilityRole="button"><Plus size={14} color="#fff" /></Pressable>
       </View>
       <WriteError w={err} />
       {read === undefined ? <Loading id="shared-checklists-loading" />
         : read.state === 'off' ? null
-        : read.state === 'unavailable' ? <Failed id="shared-checklists-unavailable" what="checklists" detail={read.detail} onRetry={() => void run()} />
-        : read.data.length === 0 ? <Empty id="shared-checklists-empty" text="No checklists yet." />
+        : read.state === 'unavailable' ? <Failed id="shared-checklists-unavailable" text={tr('itinerary.checklistsNotLoaded', { detail: read.detail })} onRetry={() => void run()} />
+        : read.data.length === 0 ? <Empty id="shared-checklists-empty" text={tr('itinerary.noChecklistsYet')} />
         : read.data.map((c) => (
           <View key={c.id} style={s.item} testID={`shared-checklist-${c.id}`}>
             <Text style={s.title}>{c.title}</Text>
@@ -244,8 +244,8 @@ function ChecklistsTab({ tripId, client }: { tripId: string; client: typeof api 
               </Pressable>
             ))}
             <View style={s.formRow}>
-              <TextInput value={newItem[c.id] ?? ''} onChangeText={(v) => setNewItem((m) => ({ ...m, [c.id]: v }))} placeholder="Add an item" placeholderTextColor={color.mute} style={[s.input, { flex: 1 }]} testID={`shared-checklist-item-input-${c.id}`} />
-              <Pressable accessibilityLabel={`Add item to ${c.title}`} onPress={() => void addItem(c)} style={s.smallBtn} testID={`shared-checklist-item-add-${c.id}`} accessibilityRole="button"><Plus size={14} color={color.ink} /></Pressable>
+              <TextInput value={newItem[c.id] ?? ''} onChangeText={(v) => setNewItem((m) => ({ ...m, [c.id]: v }))} placeholder={tr('itinerary.addAnItem')} placeholderTextColor={color.mute} style={[s.input, { flex: 1 }]} testID={`shared-checklist-item-input-${c.id}`} />
+              <Pressable accessibilityLabel={tr('itinerary.addItemTo', { title: c.title })} onPress={() => void addItem(c)} style={s.smallBtn} testID={`shared-checklist-item-add-${c.id}`} accessibilityRole="button"><Plus size={14} color={color.ink} /></Pressable>
             </View>
           </View>
         ))}
@@ -257,7 +257,7 @@ function ChecklistsTab({ tripId, client }: { tripId: string; client: typeof api 
 
 /** "2026-10-01 09:00" in local time → ISO, or null. */
 export function parseLocalDateTime(v: string): string | null {
-  const m = /^\s*(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})\s*$/.exec(v);
+  const m = /^\s*(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})\s*$/.exec(latinDigits(v));
   if (!m) return null;
   const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]));
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
@@ -278,43 +278,43 @@ function RemindersTab({ tripId, client }: { tripId: string; client: typeof api }
   async function add() {
     setErr(null); setFormErr(null); setAddUnsure(false);
     const at = parseLocalDateTime(when);
-    if (!title.trim() || !at) { setFormErr('Give it a title and a time as YYYY-MM-DD HH:MM.'); return; }
-    if (Date.parse(at) <= Date.now()) { setFormErr('Pick a time in the future.'); return; }
+    if (!title.trim() || !at) { setFormErr(tr('itinerary.giveTitleTimeYyyyMmDdHh')); return; }
+    if (Date.parse(at) <= Date.now()) { setFormErr(tr('itinerary.pickTimeFuture')); return; }
     const w = await client.createTripReminder(tripId, title.trim(), at);
     if (w.state === 'done') { setTitle(''); setWhen(''); void run(); } else { failed(w); setAddUnsure(mayBeStored(w)); }
   }
   function remove(r: api.TripReminder) {
-    Alert.alert('Delete this reminder?', r.title, [
-      { text: 'Keep', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: async () => { const w = await client.deleteTripReminder(tripId, r.id); if (w.state === 'done') void run(); else failed(w); } },
+    Alert.alert(tr('itinerary.deleteThisReminder'), r.title, [
+      { text: tr('itinerary.keep'), style: 'cancel' },
+      { text: tr('common.delete'), style: 'destructive', onPress: async () => { const w = await client.deleteTripReminder(tripId, r.id); if (w.state === 'done') void run(); else failed(w); } },
     ]);
   }
 
   return (
     <View>
       <View style={s.form}>
-        <TextInput value={title} onChangeText={setTitle} placeholder="Remind me to… (e.g. Check in online)" placeholderTextColor={color.mute} style={s.input} testID="shared-reminder-title" />
+        <TextInput value={title} onChangeText={setTitle} placeholder={tr('itinerary.remindMeEGCheckOnline')} placeholderTextColor={color.mute} style={s.input} testID="shared-reminder-title" />
         <View style={s.formRow}>
-          <TextInput value={when} onChangeText={setWhen} placeholder="YYYY-MM-DD HH:MM" placeholderTextColor={color.mute} style={[s.input, { flex: 1 }]} autoCapitalize="none" testID="shared-reminder-when" />
-          <Pressable onPress={() => void add()} style={[s.smallBtn, s.primary]} testID="shared-reminder-add" accessibilityRole="button"><Text style={[s.smallBtnText, { color: '#fff' }]}>Add</Text></Pressable>
+          <TextInput value={when} onChangeText={setWhen} placeholder="YYYY-MM-DD HH:MM" placeholderTextColor={color.mute} style={[s.input, { flex: 1 }, ltrInput()]} autoCapitalize="none" testID="shared-reminder-when" />
+          <Pressable onPress={() => void add()} style={[s.smallBtn, s.primary]} testID="shared-reminder-add" accessibilityRole="button"><Text style={[s.smallBtnText, { color: '#fff' }]}>{tr('common.add')}</Text></Pressable>
         </View>
         {formErr ? <Text style={[s.detail, { color: color.signalStrong }]}>{formErr}</Text> : null}
-        <Text style={s.detail}>Your trip reminders follow your account; each rings on the device you set it on.</Text>
+        <Text style={s.detail}>{tr('itinerary.yourTripRemindersFollowAccountEachRings')}</Text>
         <WriteError w={err} />
         {/* The alert is set only on the server's answer, so this one has none anywhere. */}
-        {addUnsure ? <Text style={[s.detail, s.pad]} testID="shared-reminder-unsure">If the new reminder is in the list, it does not ring on this device. To hear it here, delete it and add it again.</Text> : null}
+        {addUnsure ? <Text style={[s.detail, s.pad]} testID="shared-reminder-unsure">{tr('itinerary.ifNewReminderListDoesNotRing')}</Text> : null}
       </View>
       {read === undefined ? <Loading id="shared-reminders-loading" />
         : read.state === 'off' ? null
-        : read.state === 'unavailable' ? <Failed id="shared-reminders-unavailable" what="your reminders" detail={read.detail} onRetry={() => void run()} />
-        : read.data.length === 0 ? <Empty id="shared-reminders-empty" text="No trip reminders yet." />
+        : read.state === 'unavailable' ? <Failed id="shared-reminders-unavailable" text={tr('itinerary.remindersNotLoaded', { detail: read.detail })} onRetry={() => void run()} />
+        : read.data.length === 0 ? <Empty id="shared-reminders-empty" text={tr('itinerary.noTripRemindersYet')} />
         : read.data.map((r) => (
           <View key={r.id} style={[s.item, s.formRow]} testID={`shared-reminder-${r.id}`}>
             <View style={{ flex: 1 }}>
               <Text style={s.title}>{r.title}</Text>
-              <Text style={s.detail}>{new Date(r.remind_at).toLocaleString()} · {here.has(r.id) ? 'rings on this device' : 'set on another device'}</Text>
+              <Text style={s.detail}>{formatDateTime(r.remind_at)} · {here.has(r.id) ? tr('itinerary.ringsOnThisDevice') : tr('itinerary.setOnAnotherDevice')}</Text>
             </View>
-            <Pressable onPress={() => remove(r)} hitSlop={8} testID={`shared-reminder-delete-${r.id}`} accessibilityRole="button" accessibilityLabel={`Delete reminder ${r.title}`}>
+            <Pressable onPress={() => remove(r)} hitSlop={8} testID={`shared-reminder-delete-${r.id}`} accessibilityRole="button" accessibilityLabel={tr('itinerary.deleteReminder', { title: r.title })}>
               <Trash2 size={14} color={color.mute} />
             </Pressable>
           </View>
@@ -331,16 +331,16 @@ function ActivityTab({ tripId, client }: { tripId: string; client: typeof api })
   if (read === undefined) return <Loading id="shared-activity-loading" />;
   if (read.state === 'off') return null;
   if (read.state === 'unavailable') {
-    if (read.status === 403) return <Empty id="shared-activity-hosts-only" text="Only the owner and co-hosts can see the activity feed." />;
-    return <Failed id="shared-activity-unavailable" what="the activity feed" detail={read.detail} onRetry={() => void run()} />;
+    if (read.status === 403) return <Empty id="shared-activity-hosts-only" text={tr('itinerary.onlyOwnerCoHostsCanSeeActivity')} />;
+    return <Failed id="shared-activity-unavailable" text={tr('itinerary.activityNotLoaded', { detail: read.detail })} onRetry={() => void run()} />;
   }
-  if (read.data.length === 0) return <Empty id="shared-activity-empty" text="Nothing has happened on this trip yet." />;
+  if (read.data.length === 0) return <Empty id="shared-activity-empty" text={tr('itinerary.nothingHasHappenedTripYet')} />;
   return (
     <View>
       {read.data.map((a) => (
         <View key={a.id} style={s.item} testID={`shared-activity-${a.id}`}>
           <Text style={s.body}>{api.activityText(a)}</Text>
-          <Text style={s.detail}>{new Date(a.created_at).toLocaleString()}</Text>
+          <Text style={s.detail}>{formatDateTime(a.created_at)}</Text>
         </View>
       ))}
     </View>
@@ -354,7 +354,7 @@ export function TripSharedContentSection({ tripId, isHost, client = api }: Props
   const [tab, setTab] = useState<Tab>('notes');
   return (
     <View style={s.wrap} testID="trip-shared-content">
-      <Text style={s.heading}>Trip notes, documents & lists</Text>
+      <Text style={s.heading}>{tr('itinerary.tripNotesDocumentsLists')}</Text>
       <View style={s.tabs}>
         {tabs.map((k) => {
           const Icon = TAB_ICON[k];

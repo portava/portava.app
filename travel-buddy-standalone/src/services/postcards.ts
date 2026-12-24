@@ -10,7 +10,7 @@
  */
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 import { acknowledgedPostcard, apiCall } from './media/uploadHttp.ts';
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts'; import { thrownMessage } from '../lib/thrownMessage.ts';
 
 export type PostcardVisibility = 'public' | 'private' | 'trip_only';
 
@@ -90,23 +90,23 @@ type ApiResult<T> = { ok: true; data: T } | { ok: false; message: string; uncert
  * "db_error" in the UI.
  */
 const FRIENDLY_BY_CODE: Record<string, string> = {
-  db_error: 'Something went wrong while saving. Please try again.',
-  server_not_configured: 'The server is temporarily unavailable. Please try again shortly.',
-  feature_disabled: 'Posting is temporarily disabled. Please try again later.',
-  rate_limited: 'Too many requests — give it a moment and try again.',
-  unauthenticated: 'Please sign in to continue.',
-  forbidden: "You don't have access to this postcard.",
-  not_found: "We couldn't find that postcard.",
-  invalid_payload: "Something about this postcard isn't valid. Please review and try again.",
+  db_error: tr('memories.somethingWentWrongWhileSavingPlease'),
+  server_not_configured: tr('memories.theServerTemporarilyUnavailablePlease'),
+  feature_disabled: tr('memories.postingTemporarilyDisabledPleaseTry'),
+  rate_limited: tr('memories.tooManyRequestsGiveMomentTryAgain'),
+  unauthenticated: tr('memories.pleaseSignContinue'),
+  forbidden: tr('memories.youDontHaveAccessPostcard'),
+  not_found: tr('memories.weCouldntFindPostcard'),
+  invalid_payload: tr('memories.somethingAboutPostcardIsntValidPlease'),
 };
 
-function readableError(json: unknown, status: number): string {
+export function readableError(json: unknown, status: number): string {
   const j = json as { error?: unknown; message?: unknown } | null;
   const code = typeof j?.error === 'string' ? j.error : undefined;
   const message = typeof j?.message === 'string' ? j.message : undefined;
   if (message && message !== code) return message;
   if (code && FRIENDLY_BY_CODE[code]) return FRIENDLY_BY_CODE[code];
-  return `Something went wrong (${code ?? `HTTP ${status}`}). Please try again.`;
+  return tr('memories.somethingWentWrongPleaseTryAgain', { code: code ?? `HTTP ${status}` });
 }
 
 export const POSTCARD_ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/heic'];
@@ -121,14 +121,14 @@ export function validatePostcardMedia(
   const isImage = POSTCARD_ALLOWED_IMAGE_TYPES.includes(mimeType);
   const isVideo = POSTCARD_ALLOWED_VIDEO_TYPES.includes(mimeType);
   if (!isImage && !isVideo) {
-    return { ok: false, reason: 'mime', message: `Unsupported type: ${mimeType}` };
+    return { ok: false, reason: 'mime', message: tr('memories.unsupportedType', { mimeType }) };
   }
   const max = isVideo ? POSTCARD_MAX_VIDEO_BYTES : POSTCARD_MAX_IMAGE_BYTES;
   if (fileSizeBytes > max) {
     return {
       ok: false,
       reason: 'size',
-      message: `File too large (${Math.round(fileSizeBytes / 1024 / 1024)}MB; max ${Math.round(max / 1024 / 1024)}MB)`,
+      message: tr('memories.fileTooLargeMbMaxMb', { fileSizeBytes: Math.round(fileSizeBytes / 1024 / 1024), max: Math.round(max / 1024 / 1024) }),
     };
   }
   return { ok: true };
@@ -143,7 +143,7 @@ async function freshToken(): Promise<string | null> {
 }
 
 async function apiPost<T>(path: string, body: unknown, accepts: (status: number, data: Record<string, unknown>) => boolean): Promise<ApiResult<T>> {
-  if (!isSupabaseConfigured || !apiBase()) return { ok: false, message: 'Backend not configured', uncertain: true };
+  if (!isSupabaseConfigured || !apiBase()) return { ok: false, message: tr('memories.backendNotConfigured'), uncertain: true };
   try {
     const res = await apiCall('POST', path, body);
     const data = res.body as Record<string, unknown> | null;
@@ -153,16 +153,16 @@ async function apiPost<T>(path: string, body: unknown, accepts: (status: number,
     const refused = res.status === 400 && data?.error === 'invalid_payload' && data.ok !== true;
     return { ok: false, uncertain: !refused, message: readableError(data ?? {}, res.status) };
   } catch {
-    return { ok: false, uncertain: true, message: 'Could not reach the server. Try again.' };
+    return { ok: false, uncertain: true, message: tr('memories.couldNotReachServerTryAgain') };
   }
 }
 
 async function apiGet<T>(path: string): Promise<ApiResult<T>> {
   if (!isSupabaseConfigured || !apiBase()) {
-    return { ok: false, message: 'Backend not configured' };
+    return { ok: false, message: tr('memories.backendNotConfigured') };
   }
   const token = await freshToken();
-  if (!token) return { ok: false, message: 'Please sign in to continue' };
+  if (!token) return { ok: false, message: tr('memories.pleaseSignContinue2') };
   try {
     const res = await fetch(`${apiBase()}${path}`, {
       headers: { Authorization: `Bearer ${token}` },
@@ -173,16 +173,16 @@ async function apiGet<T>(path: string): Promise<ApiResult<T>> {
     }
     return { ok: true, data: json as T };
   } catch (e) {
-    return { ok: false, message: e instanceof Error ? e.message : 'Network error' };
+    return { ok: false, message: thrownMessage(e) };
   }
 }
 
 async function apiDelete(path: string): Promise<ApiResult<unknown>> {
   if (!isSupabaseConfigured || !apiBase()) {
-    return { ok: false, message: 'Backend not configured' };
+    return { ok: false, message: tr('memories.backendNotConfigured') };
   }
   const token = await freshToken();
-  if (!token) return { ok: false, message: 'Please sign in to continue' };
+  if (!token) return { ok: false, message: tr('memories.pleaseSignContinue2') };
   try {
     const res = await fetch(`${apiBase()}${path}`, {
       method: 'DELETE',
@@ -194,7 +194,7 @@ async function apiDelete(path: string): Promise<ApiResult<unknown>> {
     }
     return { ok: true, data: json };
   } catch (e) {
-    return { ok: false, message: e instanceof Error ? e.message : 'Network error' };
+    return { ok: false, message: thrownMessage(e) };
   }
 }
 
@@ -262,7 +262,7 @@ export function uploadToSignedUrl(
   return (async () => {
     const resp = await fetch(fileUri);
     const blob = await resp.blob();
-    if (cancelRef?.isCurrent?.() === false) return { ok: false, message: 'Upload cancelled' };
+    if (cancelRef?.isCurrent?.() === false) return { ok: false, message: tr('memories.uploadCancelled') };
     return new Promise<{ ok: boolean; message?: string }>((resolve) => {
       const xhr = new XMLHttpRequest();
 
@@ -280,20 +280,20 @@ export function uploadToSignedUrl(
         if (xhr.status >= 200 && xhr.status < 300) {
           resolve({ ok: true });
         } else {
-          resolve({ ok: false, message: `Upload failed (HTTP ${xhr.status})` });
+          resolve({ ok: false, message: tr('memories.uploadFailedHttp', { status: xhr.status }) });
         }
       };
 
-      xhr.onerror = () => resolve({ ok: false, message: 'Network error during upload' });
-      xhr.onabort = () => resolve({ ok: false, message: 'Upload cancelled' });
+      xhr.onerror = () => resolve({ ok: false, message: tr('memories.networkErrorDuringUpload') });
+      xhr.onabort = () => resolve({ ok: false, message: tr('memories.uploadCancelled') });
 
       xhr.open('PUT', signedUrl);
       xhr.setRequestHeader('Content-Type', mimeType);
       xhr.timeout = 15 * 60_000;
-      xhr.ontimeout = () => resolve({ ok: false, message: 'Upload timed out' });
+      xhr.ontimeout = () => resolve({ ok: false, message: tr('memories.uploadTimedOut') });
       xhr.send(blob);
     });
-  })().catch(() => ({ ok: false, message: 'Could not upload the file. Try again.' }));
+  })().catch(() => ({ ok: false, message: tr('memories.couldNotUploadFileTryAgain') }));
 }
 
 /** Step 4 — tell the server the upload is done; it marks status=ready and updates counts. */

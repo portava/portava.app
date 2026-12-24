@@ -20,7 +20,7 @@ import { CalendarDays, MapPin, Navigation, Route as RouteIcon } from 'lucide-rea
 import { color, icon as iconToken, radius, space, type as t } from '../../../theme/tokens.ts';
 import { useMeetAtActions } from './useMeetAtActions.ts';
 import type { MeetAtCandidate, MeetAtShare, MeetAtSharedObject, TelegraphLocationDraft } from './telegraphMeetAt.ts';
-import { expoDeviceLocator, type DeviceLocator, type LocationPermission } from './deviceLocator.ts';
+import { expoDeviceLocator, type DeviceLocator, type LocationPermission } from './deviceLocator.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface MeetAtActionBarProps {
   draft: string; /** True only for a chat known not to be encrypted: the phrase goes to the server while it is typed. */ allowed: boolean;
@@ -56,7 +56,7 @@ export function MeetAtActionBar({ draft, allowed, onPick, locator = expoDeviceLo
     if (state.phase !== 'ready') return [];
     return state.candidates.filter((c) => !c.object || !!onShareObject).map((c) =>
       c.requires === 'device_location' && permission === 'denied'
-        ? { ...c, eligible: false, ineligibleReason: 'Location access is off for Portava.' }
+        ? { ...c, eligible: false, ineligibleReason: tr('input.locationAccessOffPortava') }
         : c,
     );
   }, [state, permission, onShareObject]);
@@ -79,17 +79,17 @@ export function MeetAtActionBar({ draft, allowed, onPick, locator = expoDeviceLo
       const granted = permission === 'granted' || (await locator.request());
       if (!granted) {
         setPermission('denied');
-        setHereError('Location access is off for Portava.');
+        setHereError(tr('input.locationAccessOffPortava'));
         return;
       }
       const label = await locator.currentLabel();
       if (!label) {
-        setHereError('Couldn’t work out where you are. Try again, or share a meeting point instead.');
+        setHereError(tr('input.couldntWorkOutWhereTryAgainShare'));
         return;
       }
       onPick({ label, placeId: null, precision: 'area' }, 'current_place');
     } catch {
-      setHereError('Couldn’t read your location. Try again.');
+      setHereError(tr('input.couldntReadLocationTryAgain'));
     } finally {
       setLocating(false);
     }
@@ -102,13 +102,13 @@ export function MeetAtActionBar({ draft, allowed, onPick, locator = expoDeviceLo
       {state.phase === 'loading' ? (
         <View style={styles.row} testID="meet-at-loading">
           <ActivityIndicator size="small" color={color.mute} />
-          <Text style={styles.note}>Finding places to meet…</Text>
+          <Text style={styles.note}>{tr('input.findingPlacesToMeet')}</Text>
         </View>
       ) : null}
       {state.phase === 'error' ? (
         <Pressable onPress={retry} accessibilityRole="button" style={styles.row} testID="meet-at-error">
           <Text style={styles.bad}>{state.message} </Text>
-          <Text style={styles.link}>Retry</Text>
+          <Text style={styles.link}>{tr('common.retry')}</Text>
         </Pressable>
       ) : null}
       {state.phase === 'ready' ? (
@@ -139,7 +139,7 @@ export function MeetAtActionBar({ draft, allowed, onPick, locator = expoDeviceLo
             <Text key={`why-${c.id}`} style={styles.note} testID={`meet-at-why-${c.share}`}>{c.ineligibleReason}</Text>
           ))}
           {state.partial ? (
-            <Text style={styles.note} testID="meet-at-partial">Some suggestions couldn’t be loaded.</Text>
+            <Text style={styles.note} testID="meet-at-partial">{tr('input.someSuggestionsCouldntLoaded')}</Text>
           ) : null}
           {hereError ? <Text style={styles.bad} accessibilityRole="alert" testID="meet-at-here-error">{hereError}</Text> : null}
         </>

@@ -25,7 +25,7 @@ import {
   writeMemoryContextConsent as defaultWrite,
   type MemoryContextRead,
   type MemoryContextWrite,
-} from '../services/memoryContextTransport.ts';
+} from '../services/memoryContextTransport.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface MemoryContextSettingProps {
   read?: () => Promise<MemoryContextRead>;
@@ -57,15 +57,15 @@ export function MemoryContextSetting({ read = defaultRead, write = defaultWrite 
       setBusy(false);
       setReviewing(false);
       if (w.status === 'ok') {
-        if (!enabled) setNote('Turned off. Compass no longer uses your memories for suggestions.');
+        if (!enabled) setNote(tr('memories.turnedOffCompassNoLongerUsesMemories'));
         await load(); // re-read: the inspect list must be the server's, not a guess
         return;
       }
       if (w.status === 'stale_disclosure') {
-        setNote('This explanation has changed. Please read it again.');
+        setNote(tr('memories.thisExplanationHasChangedPleaseRead'));
         return;
       }
-      setNote(w.status === 'unavailable' ? 'This setting isn’t available yet.' : 'Your change couldn’t be saved. Please try again.');
+      setNote(w.status === 'unavailable' ? tr('memories.thisSettingIsntAvailableYet') : tr('memories.yourChangeCouldntSavedPleaseTryAgain'));
     },
     [write, load],
   );
@@ -75,9 +75,9 @@ export function MemoryContextSetting({ read = defaultRead, write = defaultWrite 
     return (
       <View style={styles.card} testID="memory-context-unreadable">
         <Text style={styles.title}>{MEMORY_CONTEXT_TITLE}</Text>
-        <Text style={styles.body}>This setting couldn’t be loaded.</Text>
+        <Text style={styles.body}>{tr('memories.thisSettingCouldntLoaded')}</Text>
         <Pressable accessibilityRole="button" onPress={() => void load()} testID="memory-context-retry">
-          <Text style={styles.link}>Try again</Text>
+          <Text style={styles.link}>{tr('common.tryAgain')}</Text>
         </Pressable>
       </View>
     );
@@ -111,19 +111,19 @@ export function MemoryContextSetting({ read = defaultRead, write = defaultWrite 
           <Text style={styles.body}>{MEMORY_CONTEXT_BODY}</Text>
           <View style={styles.actions}>
             <Pressable accessibilityRole="button" disabled={busy} onPress={() => setReviewing(false)} testID="memory-context-decline">
-              <Text style={styles.link}>Not now</Text>
+              <Text style={styles.link}>{tr('common.notNow')}</Text>
             </Pressable>
             <Pressable accessibilityRole="button" disabled={busy} onPress={() => void commit(true)} testID="memory-context-allow">
-              <Text style={styles.primary}>Allow</Text>
+              <Text style={styles.primary}>{tr('memories.allow')}</Text>
             </Pressable>
           </View>
         </View>
       ) : null}
       {view.enabled ? (
         <View style={styles.section} testID="memory-context-inspect">
-          <Text style={styles.small}>What Compass may use</Text>
+          <Text style={styles.small}>{tr('memories.whatCompassMayUse')}</Text>
           {view.factsUnavailable ? (
-            <Text style={styles.body} testID="memory-context-facts-unavailable">Your memories couldn’t be checked right now.</Text>
+            <Text style={styles.body} testID="memory-context-facts-unavailable">{tr('memories.yourMemoriesCouldntCheckedRightNow')}</Text>
           ) : view.facts && view.facts.length > 0 ? (
             view.facts.map((f) => (
               <Text key={memoryFactLabel(f)} style={styles.body} testID="memory-context-fact">
@@ -131,7 +131,7 @@ export function MemoryContextSetting({ read = defaultRead, write = defaultWrite 
               </Text>
             ))
           ) : (
-            <Text style={styles.body} testID="memory-context-facts-empty">Nothing yet — no places in your memories.</Text>
+            <Text style={styles.body} testID="memory-context-facts-empty">{tr('memories.nothingYetNoPlacesMemories')}</Text>
           )}
         </View>
       ) : null}

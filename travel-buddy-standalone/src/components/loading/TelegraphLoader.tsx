@@ -23,12 +23,12 @@ import {
   AccessibilityInfo,
   type ViewStyle,
 } from 'react-native';
-import { color, space, type as t, font, dot} from '../../theme/tokens.ts';
+import { color, space, type as t, font, dot} from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 const DEFAULT_MESSAGES = [
-  'Opening Telegraph…',
-  'Syncing messages…',
-  'Sending…',
+  tr('telegraph.openingTelegraph'),
+  tr('telegraph.syncingMessages'),
+  tr('common.sending'),
 ];
 
 export interface TelegraphLoaderProps {
@@ -44,7 +44,7 @@ export function TelegraphLoader({
   messages = DEFAULT_MESSAGES,
   compact = false,
   style,
-  accessibilityLabel = 'Loading messages',
+  accessibilityLabel = tr('telegraph.loadingMessages'),
 }: TelegraphLoaderProps) {
   const [reduceMotion, setReduceMotion] = useState(false);
   const [msgIndex, setMsgIndex] = useState(0);
@@ -127,7 +127,7 @@ const s = StyleSheet.create({
     gap: 5,
     backgroundColor: color.haze,
     borderRadius: 16,
-    borderBottomLeftRadius: 4,
+    borderBottomStartRadius: 4,
     paddingHorizontal: 14,
     paddingVertical: 11,
   },

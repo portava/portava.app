@@ -19,7 +19,7 @@ import {
   POLICY_MODES, MODE_LABEL, policyFromReport, toggleMode, setTransportPolicy,
   type PolicyMode, type TransportPolicy,
 } from './tripTransportPolicy.ts';
-import { writeFailureText, type ApiWrite } from '../shared/tripApi.ts';
+import { writeFailureText, type ApiWrite } from '../shared/tripApi.ts'; import { tr } from '../../../i18n/index.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts'; import { commaList } from '../../../lib/inLine.ts';
 
 interface Props {
   tripId: string;
@@ -39,7 +39,7 @@ export function TripTransportPolicyCard({ tripId, isOwner, load = fetchTripFeasi
     setRead(undefined);
     setDraft(null);
     try { setRead(await load(tripId)); }
-    catch (e: any) { setRead({ state: 'unavailable', detail: String(e?.message ?? 'unexpected error') }); }
+    catch (e: any) { setRead({ state: 'unavailable', detail: failedRequestText(e) }); }
   }, [tripId, load]);
   useEffect(() => { void run(); }, [run]);
 
@@ -53,10 +53,10 @@ export function TripTransportPolicyCard({ tripId, isOwner, load = fetchTripFeasi
         <View style={s.row}>
           <CloudOff size={14} color={color.mute} />
           <View style={{ flex: 1 }}>
-            <Text style={s.title}>Transport rules unavailable</Text>
-            <Text style={s.detail}>We couldn&apos;t read how this trip gets around.</Text>
+            <Text style={s.title}>{tr('tripPayments.transportRulesUnavailable')}</Text>
+            <Text style={s.detail}>{tr('tripPayments.weCouldntReadHowTripGetsAround')}</Text>
             <Pressable onPress={() => void run()} style={s.button} testID="trip-transport-retry" accessibilityRole="button">
-              <Text style={s.buttonText}>Try again</Text>
+              <Text style={s.buttonText}>{tr('common.tryAgain')}</Text>
             </Pressable>
           </View>
         </View>
@@ -71,8 +71,8 @@ export function TripTransportPolicyCard({ tripId, isOwner, load = fetchTripFeasi
         <View style={s.row}>
           <Route size={14} color={color.mute} />
           <View style={{ flex: 1 }}>
-            <Text style={s.title}>Transport rules</Text>
-            <Text style={s.detail}>Transport rules can&apos;t be read or set on this deployment yet, so travel between plans is checked by every mode.</Text>
+            <Text style={s.title}>{tr('tripPayments.transportRules')}</Text>
+            <Text style={s.detail}>{tr('tripPayments.transportRulesCantReadSetDeployment')}</Text>
           </View>
         </View>
       </View>
@@ -97,9 +97,9 @@ export function TripTransportPolicyCard({ tripId, isOwner, load = fetchTripFeasi
       <View style={s.row}>
         <Route size={14} color={color.deep} />
         <View style={{ flex: 1 }}>
-          <Text style={s.title}>How this trip gets around</Text>
+          <Text style={s.title}>{tr('tripPayments.howTripGetsAround')}</Text>
           <Text style={s.detail}>
-            {disallowed.length === 0 ? 'Every mode is allowed.' : `Not used: ${disallowed.map((m) => MODE_LABEL[m]).join(', ')}.`}
+            {disallowed.length === 0 ? tr('tripPayments.everyModeIsAllowed') : tr('tripPayments.notUsed', { modes: commaList(disallowed.map((m) => MODE_LABEL[m])) })}
           </Text>
           <View style={s.buttons}>
             {POLICY_MODES.map((m) => {
@@ -112,7 +112,7 @@ export function TripTransportPolicyCard({ tripId, isOwner, load = fetchTripFeasi
                   style={[s.button, allowed && s.buttonOn, (!isOwner || saving) && { opacity: 0.6 }]}
                   testID={`trip-transport-mode-${m}`}
                   accessibilityRole="switch"
-                  accessibilityLabel={`Allow ${MODE_LABEL[m]}`}
+                  accessibilityLabel={tr('tripPayments.allow', { modeLabel: MODE_LABEL[m] })}
                   accessibilityState={{ checked: allowed, disabled: !isOwner || saving, busy: saving }}
                 >
                   <Text style={[s.buttonText, allowed && s.buttonTextOn]}>{MODE_LABEL[m]}</Text>
@@ -120,19 +120,19 @@ export function TripTransportPolicyCard({ tripId, isOwner, load = fetchTripFeasi
               );
             })}
           </View>
-          {!isOwner ? <Text style={s.detail}>Only the trip owner can change these.</Text> : null}
+          {!isOwner ? <Text style={s.detail}>{tr('tripPayments.onlyTripOwnerCanChangeThese')}</Text> : null}
           {isOwner && dirty ? (
             <Pressable
-              accessibilityLabel="Save transport rules"
+              accessibilityLabel={tr('tripPayments.saveTransportRules')}
               accessibilityState={{ busy: Boolean(saving) }}
               onPress={() => void onSave()} disabled={saving} style={[s.button, s.save]} testID="trip-transport-save" accessibilityRole="button">
-              {saving ? <ActivityIndicator size="small" color="#fff" /> : <Text style={[s.buttonText, s.buttonTextOn]}>Save transport rules</Text>}
+              {saving ? <ActivityIndicator size="small" color="#fff" /> : <Text style={[s.buttonText, s.buttonTextOn]}>{tr('tripPayments.saveTransportRules')}</Text>}
             </Pressable>
           ) : null}
           {result?.state === 'done' ? (
             <View style={s.inline} testID="trip-transport-saved">
               <CheckCircle2 size={12} color={color.success} />
-              <Text style={[s.detail, { color: color.success, marginTop: 0 }]}>Saved — the schedule check now uses these rules.</Text>
+              <Text style={[s.detail, { color: color.success, marginTop: 0 }]}>{tr('tripPayments.savedScheduleCheckNowUsesTheseRules')}</Text>
             </View>
           ) : result ? (
             <Text style={[s.detail, { color: color.signalStrong }]} testID="trip-transport-not-saved">{writeFailureText(result)}</Text>

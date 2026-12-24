@@ -13,7 +13,7 @@ import React, { useMemo } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { space, radius, type as t } from '../../../theme/tokens.ts';
 import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts';
-import { composerEntriesFor, type ComposerEntry, type ComposerEntryId } from './composerMenu.ts';
+import { composerEntriesFor, type ComposerEntry, type ComposerEntryId } from './composerMenu.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface ComposerPlusMenuProps {
   visible: boolean;
@@ -34,9 +34,9 @@ export function ComposerPlusMenu({ visible, onClose, onSelect, onUnavailable, de
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.backdrop}>
-        <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel="Close menu" onPress={onClose} />
+        <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel={tr('telegraph.closeMenu')} onPress={onClose} />
         <View style={styles.sheet} testID="telegraph-composer-plus-menu">
-          <Text style={styles.heading}>Add to this message</Text>
+          <Text style={styles.heading}>{tr('telegraph.addToThisMessage')}</Text>
           <View style={styles.grid}>
             {composerEntriesFor({ deprioritizeEntertainment, gifsAvailable, encrypted, portavaTripsAvailable: portavaTrips?.available === true && typeof portavaTrips.onSelect === 'function' }).map((entry) => (
               <Pressable

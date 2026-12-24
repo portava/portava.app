@@ -339,7 +339,7 @@ describe('event LIVE state', () => {
 // ── 5. A chat that could not be opened ────────────────────────────────────────
 
 describe('a circle member whose chat could not be opened', () => {
-  const refusal = { ok: false, data: null, errorKind: 'forbidden', message: 'This user requires a message request first. Use POST /api/users/:userId/message-request.' };
+  const refusal = { ok: false, data: null, errorKind: 'forbidden', reason: 'message_request_required', message: 'This user requires a message request first. Use POST /api/users/:userId/message-request.' };
   it.each(['carousel', 'preview'])('%s: says why, in the words of the app and not of the server', async (where) => {
     const { openDirectThread } = require('../../../services/messaging.ts');
     const { router } = require('expo-router');

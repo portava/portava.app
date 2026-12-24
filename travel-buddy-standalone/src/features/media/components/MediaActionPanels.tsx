@@ -27,7 +27,6 @@ import { currentDiscoveryScope } from '../../../services/discoveryViewerScope.ts
 import { type OwnedApiContext } from '../../../services/ownedApiRequest.ts';
 import { View, Text, Pressable, StyleSheet, ActivityIndicator, TextInput, Linking, Platform } from 'react-native';
 import {
-  ChevronLeft,
   Check,
   CornerUpRight,
   CalendarDays,
@@ -41,6 +40,7 @@ import {
   CalendarCheck, Shuffle,
   type LucideIcon,
 } from 'lucide-react-native';
+import { ChevronLeft } from '../../../components/icons/directional.tsx';
 
 import { color, space, radius, type as t, icon as iconToken } from '../../../theme/tokens.ts';
 import { fetchPlanEditableTrips, createPlanItem, type EditableTripRow } from '../../trips/planning/tripPlan.ts';
@@ -59,7 +59,7 @@ import { getPlaceLiving, getCanonicalPlace } from '../../../services/places.ts';
 import { createRoutePlan } from '../../../services/routePlan.ts';
 import { recordMediaShare } from '../../../services/mediaInteractions.ts';
 import { ShareSheet } from '../../../components/ShareSheet.tsx';
-import { GemContributeSection } from '../../../components/gems/GemContributeSection.tsx';
+import { GemContributeSection } from '../../../components/gems/GemContributeSection.tsx'; import { formatClock, tr } from '../../../i18n/index.ts';
 
 /** Icons for the census-media §21 action ids (the rail spreads these into its map). */
 export const SECTION21_ACTION_ICONS = {
@@ -80,8 +80,8 @@ export function openRailDirections(placeId: string, onOpened: () => void, isCurr
   const owner = captureMessagingOwnerRequest();
   return openDirectionsForPlace(placeId, {
     platform: Platform.OS,
-    loadDirections: async (id) => { const place = await getPlaceLiving(id, { ...context, owner: owner ?? undefined, isCurrent }); if (!place) throw new Error('Place unavailable'); return place.directionsUrl ?? null; },
-    openUrl: (url) => owner?.isCurrent() && isCurrent() ? Linking.openURL(url) : Promise.reject(new Error('Directions cancelled')),
+    loadDirections: async (id) => { const place = await getPlaceLiving(id, { ...context, owner: owner ?? undefined, isCurrent }); if (!place) throw new Error('Place unavailable'); return place.directionsUrl ?? null; }, // i18n-ignore: openDirectionsForPlace answers 'failed', nobody reads this
+    openUrl: (url) => owner?.isCurrent() && isCurrent() ? Linking.openURL(url) : Promise.reject(new Error('Directions cancelled')), // i18n-ignore: as above
     onOpened: () => { if (owner?.isCurrent() && isCurrent()) onOpened(); },
   });
 }
@@ -124,7 +124,7 @@ function usePanelRequest(key: unknown) {
 
 function BackRow({ label, onBack }: { label: string; onBack: () => void }) {
   return (
-    <Pressable onPress={onBack} style={s.back} accessibilityRole="button" accessibilityLabel="Back to actions">
+    <Pressable onPress={onBack} style={s.back} accessibilityRole="button" accessibilityLabel={tr('media.backToActions')}>
       <ChevronLeft size={iconToken.s18} color={color.mute} strokeWidth={1.8} />
       <Text style={s.backLabel}>{label}</Text>
     </Pressable>
@@ -134,7 +134,7 @@ function BackRow({ label, onBack }: { label: string; onBack: () => void }) {
 function hhmm(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return formatClock(d);
 }
 
 // ── Do This Experience: choose the trip ───────────────────────────────────────
@@ -193,10 +193,10 @@ function TripChoiceForPlan({
       setBusyTrip(null);
       if (created === 0) {
         setReviewTrip(tripId);
-        setResult('Couldn’t confirm these stops. Open the trip to check before adding them again.');
+        setResult(tr('media.couldntConfirmTheseStopsOpenTripCheck'));
         return;
       }
-      if (failed > 0) { setReviewTrip(tripId); setResult(`Added ${created} of ${created + failed} stops. Open the trip to review them before adding more.`); return; }
+      if (failed > 0) { setReviewTrip(tripId); setResult(tr('media.addedStopsOpenTripReviewThemBefore', { created, created2: created + failed })); return; }
       setResult(null);
       onCommitted?.(tripId);
       onApplied(tripId);
@@ -206,7 +206,7 @@ function TripChoiceForPlan({
 
   return (
     <View>
-      <BackRow label={plan.source.title ?? 'Do this experience'} onBack={() => { request.stop(); onBack(); }} />
+      <BackRow label={plan.source.title ?? tr('media.doThisExperience')} onBack={() => { request.stop(); onBack(); }} />
       {plan.stops.map((st) => (
         <View key={`${st.order}-${st.sourceId}`} style={s.stop}>
           <Text style={s.stopTime}>{hhmm(st.startsAt)}</Text>
@@ -215,16 +215,16 @@ function TripChoiceForPlan({
       ))}
       <Text style={s.caption}>
         {plan.feasibility === 'verified'
-          ? 'Added as tentative stops you can move.'
-          : 'Times are a first draft — opening hours were not checked. Added as tentative stops you can move.'}
+          ? tr('media.addedTentativeStopsCanMove')
+          : tr('media.timesFirstDraftOpeningHoursWereNot')}
       </Text>
-      <Text style={s.section}>Add to which trip?</Text>
+      <Text style={s.section}>{tr('media.addToWhichTrip')}</Text>
       {loadError ? (
-        <View><Text style={s.caption}>Couldn’t read your trips.</Text><Pressable accessibilityRole="button" accessibilityLabel="Retry trips" onPress={() => setAttempt(value => value + 1)}><Text style={s.caption}>Try again</Text></Pressable></View>
+        <View><Text style={s.caption}>{tr('media.couldntReadYourTrips')}</Text><Pressable accessibilityRole="button" accessibilityLabel={tr('media.retryTrips')} onPress={() => setAttempt(value => value + 1)}><Text style={s.caption}>{tr('common.tryAgain')}</Text></Pressable></View>
       ) : trips === null ? (
         <ActivityIndicator size="small" color={color.mute} />
       ) : trips.length === 0 ? (
-        <Text style={s.caption}>None of your trips can take this plan.</Text>
+        <Text style={s.caption}>{tr('media.noneTripsCanTakePlan')}</Text>
       ) : (
         trips.map((trip) => (
           <Pressable
@@ -233,7 +233,7 @@ function TripChoiceForPlan({
             onPress={() => void choose(trip.id)}
             disabled={busyTrip !== null || attemptedTrips.current.has(trip.id)}
             accessibilityRole="button"
-            accessibilityLabel={`Add to ${trip.title}`}
+            accessibilityLabel={tr('media.addTo', { title: trip.title })}
           >
             <Text style={s.rowLabel} numberOfLines={1}>{trip.title}</Text>
             {busyTrip === trip.id ? <ActivityIndicator size="small" color={color.mute} /> : null}
@@ -241,7 +241,7 @@ function TripChoiceForPlan({
         ))
       )}
       {result ? <Text style={s.caption}>{result}</Text> : null}
-      {reviewTrip ? <Pressable accessibilityRole="button" accessibilityLabel="Open trip to review stops" onPress={() => { if (request.current()) onApplied(reviewTrip); }}><Text style={s.rowLabel}>Open trip</Text></Pressable> : null}
+      {reviewTrip ? <Pressable accessibilityRole="button" accessibilityLabel={tr('media.openTripReviewStops')} onPress={() => { if (request.current()) onApplied(reviewTrip); }}><Text style={s.rowLabel}>{tr('media.openTrip')}</Text></Pressable> : null}
     </View>
   );
 }
@@ -305,20 +305,20 @@ function InviteForMoment({
 
   return (
     <View>
-      <BackRow label="Invite people" onBack={() => { request.stop(); onBack(); }} />
+      <BackRow label={tr('media.invitePeople')} onBack={() => { request.stop(); onBack(); }} />
       <TextInput
         value={query}
         onChangeText={onChange}
-        placeholder="Search travellers"
+        placeholder={tr('media.searchTravellers')}
         placeholderTextColor={color.mute}
         style={s.input}
         autoCapitalize="none"
         autoCorrect={false}
-        accessibilityLabel="Search travellers to invite"
+        accessibilityLabel={tr('media.searchTravellersToInvite')}
       />
-      {searching ? <ActivityIndicator size="small" color={color.mute} /> : null}{!searching && outcome === 'failed' ? (<View style={s.row}><Text style={s.rowLabel}>We couldn't search travellers just now.</Text><Pressable onPress={() => onChange(query)} accessibilityRole="button" accessibilityLabel="Retry" hitSlop={8}><Text style={s.caption}>Try again</Text></Pressable></View>) : null}{!searching && outcome === 'ok' && results.length === 0 ? <Text style={s.caption}>No travellers found</Text> : null}
+      {searching ? <ActivityIndicator size="small" color={color.mute} /> : null}{!searching && outcome === 'failed' ? (<View style={s.row}><Text style={s.rowLabel}>{tr('media.weCouldntSearchTravellersJustNow')}</Text><Pressable onPress={() => onChange(query)} accessibilityRole="button" accessibilityLabel={tr('common.retry')} hitSlop={8}><Text style={s.caption}>{tr('common.tryAgain')}</Text></Pressable></View>) : null}{!searching && outcome === 'ok' && results.length === 0 ? <Text style={s.caption}>{tr('media.noTravellersFound')}</Text> : null}
       {results.map((u) => {
-        const st = state[u.id];
+        const st = state[u.id]; const name = u.displayName ?? u.username ?? tr('media.traveller');
         return (
           <Pressable
             key={u.id}
@@ -326,18 +326,18 @@ function InviteForMoment({
             onPress={() => void invite(u.id)}
             disabled={st === 'sending' || st === 'sent'}
             accessibilityRole="button"
-            accessibilityLabel={`${st === 'sent' ? 'Invitation sent to' : st === 'sending' ? 'Sending invitation to' : 'Invite'} ${u.displayName ?? u.username ?? 'traveller'}`}
+            accessibilityLabel={st === 'sent' ? tr('media.invitationSentToName', { name }) : st === 'sending' ? tr('media.sendingInvitationToName', { name }) : tr('media.inviteName', { name })}
             accessibilityState={{ disabled: st === 'sending' || st === 'sent', busy: st === 'sending' }}
           >
             <Text style={s.rowLabel} numberOfLines={1}>
-              {u.displayName ?? u.username ?? 'Traveller'}
+              {u.displayName ?? u.username ?? tr('media.traveller2')}
             </Text>
             {st === 'sending' ? (
               <ActivityIndicator size="small" color={color.mute} />
             ) : st === 'sent' ? (
               <Check size={iconToken.s18} color={color.signal} strokeWidth={2} />
             ) : st === 'failed' ? (
-              <Text style={s.caption}>Couldn’t invite</Text>
+              <Text style={s.caption}>{tr('media.couldntInvite')}</Text>
             ) : null}
           </Pressable>
         );
@@ -350,7 +350,7 @@ const s = StyleSheet.create({
   back: { flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingVertical: space.xs },
   backLabel: { ...t.body, color: color.mute, flex: 1 },
   stop: { flexDirection: 'row', gap: space.md, paddingVertical: 4 },
-  stopTime: { ...t.body, color: color.mute, width: 48 },
+  stopTime: { ...t.body, color: color.mute, minWidth: 48 },
   stopTitle: { ...t.body, color: color.ink, flex: 1 },
   section: { ...t.body, color: color.ink, fontWeight: '700', marginTop: space.md, marginBottom: space.xs },
   caption: { ...t.body, color: color.mute, fontSize: 13, paddingVertical: space.xs },
@@ -389,7 +389,7 @@ export function ContributePanel({
 }) {
   return (
     <View>
-      <BackRow label="Update this gem" onBack={onBack} />
+      <BackRow label={tr('media.updateThisGem')} onBack={onBack} />
       <GemContributeSection gemId={gemId} isAuthed originMediaId={mediaId} />
     </View>
   );
@@ -459,14 +459,14 @@ export function EventLinkPanel({
       locked.current = false;
       setBusy(null);
       if (r.ok) onLinked(eventId);
-      else setFailed(r.errorKind === 'refused' ? 'This post can’t be linked to that event.' : 'Couldn’t link it. Try again.');
+      else setFailed(r.errorKind === 'refused' ? tr('media.thisPostCantLinkedEvent') : tr('media.couldntLinkTryAgain'));
     },
     [mediaId, onLinked, request.context, request.current],
   );
 
   return (
     <View>
-      <BackRow label="Which event is this from?" onBack={() => { request.stop(); onBack(); }} />
+      <BackRow label={tr('media.whichEventFrom')} onBack={() => { request.stop(); onBack(); }} />
       {candidates.map((ev) => (
         <Pressable
           key={ev.eventId}
@@ -474,9 +474,9 @@ export function EventLinkPanel({
           onPress={() => void link(ev.eventId)}
           disabled={busy !== null}
           accessibilityRole="button"
-          accessibilityLabel={`Link to ${ev.title ?? 'this event'}`}
+          accessibilityLabel={tr('media.linkTo', { title: ev.title ?? tr('media.thisEvent2') })}
         >
-          <Text style={s.rowLabel} numberOfLines={1}>{ev.title ?? 'Untitled event'}</Text>
+          <Text style={s.rowLabel} numberOfLines={1}>{ev.title ?? tr('media.untitledEvent')}</Text>
           {busy === ev.eventId ? <ActivityIndicator size="small" color={color.mute} /> : null}
         </Pressable>
       ))}

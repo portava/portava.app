@@ -17,7 +17,7 @@ import { StampButton } from '../../../components/stamps/StampButton.tsx';
 import { useMemoryLike } from '../../../hooks/useMemoryLike.ts';
 import { saveMemory, unsaveMemory } from '../../../services/memorySocial.ts';
 import type { Memory } from '../../../services/memories.ts';
-import { MemoryShareSheet } from './MemoryShareSheet.tsx';
+import { MemoryShareSheet } from './MemoryShareSheet.tsx'; import { tr } from '../../../i18n/index.ts';
 
 export function MemorySocialBar({ memory, isOwner, access }: { memory: Memory; isOwner: boolean; access: MemoryDetailAccess }) {
   const like = useMemoryLike(memory.id, memory.likeCount ?? 0, memory.likedByMe ?? false, access);
@@ -40,7 +40,7 @@ export function MemorySocialBar({ memory, isOwner, access }: { memory: Memory; i
     setSaving(false);
     if (res.ok) { setSaved(res.savedByMe); return; }
     setSaved(was);
-    Alert.alert(was ? 'Could not remove from saved' : 'Could not save', 'Reload this Memory to check its saved status.');
+    Alert.alert(was ? tr('memories.couldNotRemoveFromSaved') : tr('memories.couldNotSave'), tr('memories.reloadMemoryCheckSavedStatus'));
   }, [access, saved, memory.id]);
 
   return (
@@ -59,12 +59,12 @@ export function MemorySocialBar({ memory, isOwner, access }: { memory: Memory; i
           style={s.action}
           accessibilityRole="button"
           accessibilityState={{ selected: saved, busy: saving }}
-          accessibilityLabel={saved ? 'Remove from saved memories' : 'Save this memory'}
+          accessibilityLabel={saved ? tr('memories.removeFromSavedMemories') : tr('memories.saveThisMemory')}
           hitSlop={6}
         >
           {saving ? <ActivityIndicator size="small" color={color.signal} />
             : saved ? <BookmarkCheck size={20} color={color.signal} /> : <Bookmark size={20} color={color.ink} />}
-          <Text style={s.label}>{saved ? 'Saved' : 'Save'}</Text>
+          <Text style={s.label}>{saved ? tr('memories.saved') : tr('common.save')}</Text>
         </Pressable>
       ) : null}
       <Pressable
@@ -72,11 +72,11 @@ export function MemorySocialBar({ memory, isOwner, access }: { memory: Memory; i
         onPress={() => access.isCurrent() && setShareOpen(true)}
         style={s.action}
         accessibilityRole="button"
-        accessibilityLabel="Share this memory"
+        accessibilityLabel={tr('memories.shareThisMemory')}
         hitSlop={6}
       >
         <Share2 size={20} color={color.ink} />
-        <Text style={s.label}>Share</Text>
+        <Text style={s.label}>{tr('common.share')}</Text>
       </Pressable>
       {shareOpen && <MemoryShareSheet memoryId={memory.id} access={access} onClose={() => setShareOpen(false)} />}
     </View>

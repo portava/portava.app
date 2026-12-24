@@ -12,17 +12,17 @@ import type { PassportStampNew, SettableStampVisibility } from '../src/services/
 import type { PassportStamp } from '../src/types/models';
 import { color, space, radius, type as t, avatar } from '../src/theme/tokens';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../src/hooks/useNavBarCollapse';
+import { NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { formatDate, tr } from '../src/i18n/index.ts';
 
 const FILTERS: { label: string; kind?: string }[] = [
   { label: 'All' },
-  { label: 'Cities',       kind: 'city' },
-  { label: 'Areas',        kind: 'neighborhood' },
-  { label: 'Plans',        kind: 'plan' },
-  { label: 'Hosted',       kind: 'host' },
-  { label: 'Gems',         kind: 'hidden_gem' },
-  { label: 'Safe Return',  kind: 'safe_return' },
-  { label: 'Crew',         kind: 'trip_crew' },
+  { label: tr('stamps.cities'),       kind: 'city' },
+  { label: tr('stamps.areas'),        kind: 'neighborhood' },
+  { label: tr('stamps.plans'),        kind: 'plan' },
+  { label: tr('stamps.hosted'),       kind: 'host' },
+  { label: tr('stamps.gems'),         kind: 'hidden_gem' },
+  { label: tr('stamps.safeReturn'),  kind: 'safe_return' },
+  { label: tr('stamps.crew'),         kind: 'trip_crew' },
 ];
 
 const RARITY_COLORS: Record<string, string> = {
@@ -34,14 +34,14 @@ const RARITY_COLORS: Record<string, string> = {
 };
 
 const SOURCE_LABELS: Record<string, string> = {
-  trip:        'Completed a trip',
-  plan:        'Joined a travel plan',
-  host:        'Hosted an experience',
-  safe_return: 'Completed a verified safe meetup',
-  hidden_gem:  'Discovered a hidden gem',
-  check_in:    'GPS-verified check-in',
-  system:      'Awarded by Portava',
-  manual:      'Manually awarded',
+  trip:        tr('stamps.completedATrip'),
+  plan:        tr('stamps.joinedATravelPlan'),
+  host:        tr('stamps.hostedAnExperience'),
+  safe_return: tr('stamps.completedVerifiedSafeMeetup'),
+  hidden_gem:  tr('stamps.discoveredAHiddenGem'),
+  check_in:    tr('stamps.gpsVerifiedCheckIn'),
+  system:      tr('stamps.awardedByPortava'),
+  manual:      tr('stamps.manuallyAwarded'),
   event:       'Attended an event',
 };
 
@@ -111,14 +111,14 @@ function StampList() {
     function showError(error: string) {
       setWrites(current => ({...current,[stampId]:{error}}));
     }
-    if (!owner?.isCurrent()) { showError('Sign in again to change visibility.'); return; }
+    if (!owner?.isCurrent()) { showError(tr('stamps.signAgainChangeVisibility')); return; }
     saving.current.add(stampId);
     setWrites(current => ({...current,[stampId]:{pending:vis}}));
     try {
       const res = await updateStampVisibility(stampId, vis, {owner});
       if (!owner.isCurrent()) return;
       if (!res.ok && res.message !== 'unconfirmed') {
-        showError('Not saved — this stamp keeps its current visibility. Please try again.');
+        showError(tr('stamps.notSavedStampKeepsCurrentVisibility'));
         return;
       }
       // If the acknowledgement was lost, re-read only the existing bounded
@@ -130,10 +130,10 @@ function StampList() {
         setStamps(prev => prev.map(s => s.id === stampId ? {...s, visibility} : s));
         setSelected(prev => prev?.id === stampId ? {...prev, visibility} : prev);
       }
-      if (visibility !== vis) showError('Could not confirm visibility. Refresh before trying again.');
+      if (visibility !== vis) showError(tr('stamps.couldNotConfirmVisibilityRefreshBefore'));
       else setWrites(current => ({...current,[stampId]:{}}));
     } catch {
-      if (owner.isCurrent()) showError('Could not confirm visibility. Refresh before trying again.');
+      if (owner.isCurrent()) showError(tr('stamps.couldNotConfirmVisibilityRefreshBefore'));
     } finally { saving.current.delete(stampId); }
   }
 
@@ -141,11 +141,11 @@ function StampList() {
     <View style={{ flex: 1, backgroundColor: color.paper }}>
       <AppHeader
         variant="detail"
-        title="STAMPS"
+        title={tr('stamps.stamps')}
         onBack={router.back}
         rightActions={[
           // TM-social PASS-F09 — collections progress + the stamp catalog
-          { icon: <Layers size={22} color={color.signal} />, onPress: () => router.push('/stamp-collections' as never), accessibilityLabel: 'Stamp collections' },
+          { icon: <Layers size={22} color={color.signal} />, onPress: () => router.push('/stamp-collections' as never), accessibilityLabel: tr('stamps.stampCollections') },
         ]}
       />
 
@@ -177,7 +177,7 @@ function StampList() {
                 <View style={styles.textContainer}>
                   <Text style={styles.cellName} numberOfLines={1}>{leg.label}</Text>
                   {leg.sublabel ? <Text style={styles.cellSub} numberOfLines={1}>{leg.sublabel}</Text> : null}
-                  {s.isRevoked ? <Text style={styles.revokedTag}>revoked</Text> : null}
+                  {s.isRevoked ? <Text style={styles.revokedTag}>{tr('stamps.revoked')}</Text> : null}
                 </View>
               </View>
             );
@@ -189,12 +189,12 @@ function StampList() {
                <Text style={styles.emptyStampPlus}>+</Text>
             </View>
             <View style={styles.textContainer}>
-               <Text style={styles.cellSub}>more to come</Text>
+               <Text style={styles.cellSub}>{tr('stamps.moreToCome')}</Text>
             </View>
           </View>
           )}
           {shown.length === 0 && (
-            <View style={styles.empty}><Text style={styles.emptyText}>{loadFailed && stamps.length === 0 ? 'Your stamps could not be loaded. Pull down to try again.' : 'No stamps in this category yet.'}</Text></View>
+            <View style={styles.empty}><Text style={styles.emptyText}>{loadFailed && stamps.length === 0 ? tr('stamps.yourStampsCouldNotLoadedPullDown') : tr('stamps.noStampsCategoryYet')}</Text></View>
           )}
           <NavBarFiller />
         </ScrollView>
@@ -203,7 +203,7 @@ function StampList() {
       <Modal visible={!!selected} transparent animationType="fade" onRequestClose={() => setSelected(null)}>
         <Pressable accessible={false} style={styles.backdrop} onPress={() => setSelected(null)}>
           <Pressable accessible={false} style={styles.sheet} onPress={(e) => e.stopPropagation()}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close stamp details" style={styles.close} onPress={() => setSelected(null)} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('stamps.closeStampDetails')} style={styles.close} onPress={() => setSelected(null)} hitSlop={8}>
               <X size={20} color={color.ink} />
             </Pressable>
             {selected && (
@@ -225,14 +225,14 @@ function StampList() {
                 {/* Location */}
                 {(selected.city || selected.country) && (
                   <View style={styles.row}>
-                    <Text style={styles.rowKey}>Location</Text>
+                    <Text style={styles.rowKey}>{tr('stamps.location')}</Text>
                     <Text style={styles.rowVal}>{[selected.city, selected.country].filter(Boolean).join(', ')}</Text>
                   </View>
                 )}
 
                 {/* How earned */}
                 <View style={styles.row}>
-                  <Text style={styles.rowKey}>How earned</Text>
+                  <Text style={styles.rowKey}>{tr('stamps.howEarned')}</Text>
                   <Text style={styles.rowVal}>
                     {SOURCE_LABELS[selected.sourceType] ?? selected.sourceType.replace(/_/g, ' ')}
                   </Text>
@@ -240,9 +240,9 @@ function StampList() {
 
                 {/* Earned date */}
                 <View style={styles.row}>
-                  <Text style={styles.rowKey}>Earned</Text>
+                  <Text style={styles.rowKey}>{tr('stamps.earned')}</Text>
                   <Text style={styles.rowVal}>
-                    {new Date(selected.earnedAt).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })}
+                    {formatDate(selected.earnedAt, { year: 'numeric', month: 'long', day: 'numeric' })}
                   </Text>
                 </View>
 
@@ -254,7 +254,7 @@ function StampList() {
                 {/* Revoked notice */}
                 {selected.isRevoked && (
                   <View style={styles.revokedBanner}>
-                    <Text style={styles.revokedBannerText}>This stamp has been revoked.</Text>
+                    <Text style={styles.revokedBannerText}>{tr('stamps.thisStampHasBeenRevoked')}</Text>
                   </View>
                 )}
 
@@ -263,7 +263,7 @@ function StampList() {
                   <>
                     {/* Not `rowKey`: its `flex: 1` (meant for the label/value rows) is a zero flex-basis here, in a
                         content-sized column, and collapsed this label to 0pt — the buttons had no heading. */}
-                    <Text style={styles.visLabel}>Visibility</Text>
+                    <Text style={styles.visLabel}>{tr('stamps.visibility')}</Text>
                     {/* Only what PATCH /stamps/:id/visibility accepts (public | friends_only | private). The sheet
                         used to offer "Circle" (`circle_only`), which the server refuses. */}
                     <View style={styles.visRow}>
@@ -277,7 +277,7 @@ function StampList() {
                           disabled={visUpdating}
                         >
                           <Text style={[styles.visBtnText, selected.visibility === v && styles.visBtnTextActive]}>
-                            {v === 'friends_only' ? 'Friends' : v.charAt(0).toUpperCase() + v.slice(1)}
+                            {v === 'friends_only' ? tr('common.friends') : v.charAt(0).toUpperCase() + v.slice(1)}
                           </Text>
                         </Pressable>
                       ))}
@@ -309,7 +309,7 @@ const styles = StyleSheet.create({
   emptyText:   { ...t.body, color: color.mute },
   backdrop:    { flex: 1, backgroundColor: 'rgba(17,17,15,0.55)', alignItems: 'center', justifyContent: 'center', padding: space.xl },
   sheet:       { width: '100%', maxWidth: 360, backgroundColor: color.paperRaised, borderRadius: radius.lg, padding: space.xl },
-  close:       { position: 'absolute', right: space.md, top: space.md, zIndex: 2 },
+  close:       { position: 'absolute', end: space.md, top: space.md, zIndex: 2 },
   detailName:  { ...t.title, color: color.ink, fontWeight: '800', textAlign: 'center' },
   rarityBadge: { alignSelf: 'center', paddingHorizontal: 10, paddingVertical: 3, borderRadius: radius.pill },
   rarityText:  { ...t.small, fontWeight: '700', letterSpacing: 0.5 },

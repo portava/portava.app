@@ -18,7 +18,7 @@
  */
 import React, { useMemo } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
-import { Activity, ChevronRight, ShieldCheck, X } from 'lucide-react-native';
+import { Activity, ShieldCheck, X } from 'lucide-react-native'; import { ChevronRight } from '../icons/directional.tsx';
 import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
 import {
   pulseItemToMapState,
@@ -34,7 +34,7 @@ import {
   isLivePulseDismissed,
   isLivePulseDismissible,
 } from '../../services/livePulse.ts';
-import type { LivePulseItem } from '../../services/livePulse.ts';
+import type { LivePulseItem } from '../../services/livePulse.ts'; import { tr } from '../../i18n/index.ts';
 
 // Matches AskCompassBar's chrome so the two floating surfaces read as one system.
 const BRAND_BG = '#0A3D4A';
@@ -95,7 +95,7 @@ export function LivePulseCard({
         style={[s.card, isSafety && s.cardSafety]}
         onPress={handlePress}
         accessibilityRole="button"
-        accessibilityLabel={`${item.status_label}: ${item.title}. Show on map`}
+        accessibilityLabel={tr('map.showOnMap', { statustext: item.status_text ?? item.status_label, title: item.title })}
       >
         <View style={s.row}>
           <View style={[s.iconWrap, isSafety && s.iconWrapSafety]}>
@@ -109,11 +109,11 @@ export function LivePulseCard({
           <View style={s.body}>
             <View style={s.statusRow}>
               <Text style={[s.status, isSafety && s.statusSafety]} numberOfLines={1}>
-                {item.status_label.toUpperCase()}
+                {(item.status_text ?? item.status_label).toUpperCase()}
               </Text>
               {item.people_count != null && item.people_count > 0 && (
                 <Text style={s.people} numberOfLines={1}>
-                  {item.people_count} here
+                  {tr('map.here', { count: item.people_count })}
                 </Text>
               )}
             </View>
@@ -148,7 +148,7 @@ export function LivePulseCard({
                 hitSlop={10}
                 style={s.tailBtn}
                 accessibilityRole="button"
-                accessibilityLabel="Dismiss this update"
+                accessibilityLabel={tr('map.dismissThisUpdate')}
               >
                 <X size={15} color={color.onInkMute} />
               </Pressable>

@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { Plus } from 'lucide-react-native';
 import { PP, PP_LABEL } from '../../theme/passportTokens.ts';
-import { DisplayMediaImage } from '../ui/DisplayMediaImage.tsx';
+import { DisplayMediaImage } from '../ui/DisplayMediaImage.tsx'; import { tr } from '../../i18n/index.ts';
 
 interface Highlight {
   id: string;
@@ -56,7 +56,7 @@ function HighlightBubble({
     <Pressable
       style={({ pressed }) => [b.outer, pressed && { opacity: 0.8 }]}
       onPress={onPress}
-      accessibilityLabel="View highlight"
+      accessibilityLabel={tr('trips.viewHighlight')}
     >
       {/* Ring */}
       <View style={[b.ring, isUnviewed ? b.ringActive : b.ringViewed]} />
@@ -80,7 +80,7 @@ function HighlightBubble({
 
 function AddBubble({ onPress }: { onPress?: () => void }) {
   return (
-    <Pressable style={b.addOuter} onPress={onPress} accessibilityLabel="Add highlight">
+    <Pressable style={b.addOuter} onPress={onPress} accessibilityLabel={tr('trips.addHighlight')}>
       <View style={b.addBubble}>
         <Plus size={22} color={PP.inkMuted} strokeWidth={1.8} />
       </View>
@@ -98,7 +98,7 @@ export function PassportHighlightsStrip({
   return (
     <View style={s.section}>
       <View style={s.header}>
-        <Text style={s.sectionTitle}>TRAVEL HIGHLIGHTS</Text>
+        <Text style={s.sectionTitle}>{tr('trips.travelHighlights')}</Text>
         {hasAny ? (
           <Text style={s.count}>{highlights.length}</Text>
         ) : null}
@@ -127,10 +127,10 @@ export function PassportHighlightsStrip({
         {/* The read failed: say so, and offer it again. Never the invitation. */}
         {isOwner && !hasAny && unreadable ? (
           <View style={s.emptyHint} testID="passport-highlights-unreadable">
-            <Text style={s.emptyText}>Couldn{'\u2019'}t load your highlights.</Text>
+            <Text style={s.emptyText}>{tr('trips.couldntLoadYourHighlights')}</Text>
             {onRetry ? (
               <Pressable onPress={onRetry} testID="passport-highlights-retry" accessibilityRole="button" hitSlop={8}>
-                <Text style={s.retryText}>Try again</Text>
+                <Text style={s.retryText}>{tr('common.tryAgain')}</Text>
               </Pressable>
             ) : null}
           </View>
@@ -140,7 +140,7 @@ export function PassportHighlightsStrip({
         {isOwner && !hasAny && !unreadable ? (
           <View style={s.emptyHint}>
             <Text style={s.emptyText}>
-              Share travel moments as highlights — they expire in 3–48 hours
+              {tr('trips.shareTravelMomentsHighlightsTheyExpire')}
             </Text>
           </View>
         ) : null}

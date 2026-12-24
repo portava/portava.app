@@ -5,7 +5,7 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { CalendarCheck, X, Check } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../theme/tokens.ts';
+import { color, space, radius, type as t } from '../theme/tokens.ts'; import { formatDate, tr } from '../i18n/index.ts';
 
 interface Props {
   activityTitle: string;
@@ -26,11 +26,11 @@ export function TelegraphActivityInviteCard({
       <View style={styles.row}>
         <CalendarCheck size={16} color={color.signal} />
         <View style={{ flex: 1 }}>
-          <Text style={styles.label}>Activity Invite</Text>
+          <Text style={styles.label}>{tr('telegraph.activityInvite')}</Text>
           <Text style={styles.title} numberOfLines={2}>{activityTitle}</Text>
           {activityTime ? (
             <Text style={styles.time}>
-              {new Date(activityTime).toLocaleDateString(undefined, {
+              {formatDate(activityTime, {
                 weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
               })}
             </Text>
@@ -42,11 +42,11 @@ export function TelegraphActivityInviteCard({
         <View style={styles.actions}>
           <Pressable style={[styles.btn, styles.declineBtn]} onPress={onDecline}>
             <X size={13} color={color.mute} />
-            <Text style={styles.declineTxt}>Decline</Text>
+            <Text style={styles.declineTxt}>{tr('common.decline')}</Text>
           </Pressable>
           <Pressable style={[styles.btn, styles.acceptBtn]} onPress={onAccept}>
             <Check size={13} color={color.onInk} />
-            <Text style={styles.acceptTxt}>Accept</Text>
+            <Text style={styles.acceptTxt}>{tr('common.accept')}</Text>
           </Pressable>
         </View>
       )}
@@ -57,7 +57,7 @@ export function TelegraphActivityInviteCard({
             styles.statusText,
             inviteStatus === 'accepted' ? styles.accepted : styles.declined,
           ]}>
-            {inviteStatus === 'accepted' ? '✓ Accepted' : '✗ Declined'}
+            {inviteStatus === 'accepted' ? tr('telegraph.accepted') : tr('telegraph.declined')}
           </Text>
         </View>
       )}

@@ -50,7 +50,7 @@ import { deliverSlotAlerts, lateRescueView } from "../services/rentBuddy/Appoint
 import { deliverAppointmentNotices } from "../services/rentBuddy/AppointmentNotices.js";
 import { getServiceClient } from "./supabase.js";
 import { logger as rootLogger } from "./logger.js";
-import { notifyBookingParty } from "./bookingNotify.js";
+import { notifyBookingParty } from "./bookingNotify.js"; import { noticeLocales } from "../services/notifications/noticeLanguage.js";
 import { isFlagEnabled } from "./featureFlags.js";
 import { AWAITING_BUDDY_STATUSES } from "./rentBuddyBookingStatus.js";
 import { affectedIds, affectedRows } from "./affectedRows.js";
@@ -230,13 +230,13 @@ export async function runBuddyRequestSweep(client?: any): Promise<BuddyRequestSw
           "request-expiry matched fewer rows than it selected — notifying only the bookings that really expired",
         );
       }
-      for (const bk of staleRequests) {
+      const locales = await noticeLocales(serviceClient, staleRequests.map((bk: any) => bk.traveler_id as string)); for (const bk of staleRequests) {
         if (!expiredIds.has(bk.id as string)) continue;
         await writeBookingEvent(serviceClient, {
           booking_id: bk.id, actor_user_id: bk.traveler_id, event: "request_expired",
           from_status: bk.status as string, to_status: "expired", metadata: {},
         });
-        await notifyBookingParty(serviceClient, bk.traveler_id as string, "rent_buddy.booking_expired", bk.id as string);
+        await notifyBookingParty(serviceClient, bk.traveler_id as string, "rent_buddy.booking_expired", bk.id as string, {}, locales.get(bk.traveler_id as string));
       }
       expiredCount = expiredIds.size;
     }

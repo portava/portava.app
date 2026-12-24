@@ -101,7 +101,7 @@ import {
   sendDurableRoamAction,
   resolveDurableRoamAction,
 } from "./roamRecovery.ts";
-import type { MessagingOwnerRequest } from "./observedOwnerSnapshot.ts";
+import type { MessagingOwnerRequest } from "./observedOwnerSnapshot.ts"; import { tr } from '../i18n/index.ts';
 type MediaHit = { asset: string; post: string; title: string; score: number };
 export const searchRoamMedia = (city: string, query: string) =>
   call<{ direct: MediaHit[]; related: MediaHit[] }>(
@@ -115,7 +115,7 @@ class RoamRefusal extends Error {}
 /** A change was sent but no usable answer came back. It may have taken effect. */
 export class RoamResultUnknown extends Error {
   constructor() {
-    super("The result is not known. Check the current state before trying again.");
+    super(tr('gems.theResultNotKnownCheckCurrentState'));
   }
 }
 async function changing<T>(work: Promise<T>): Promise<T> {
@@ -138,32 +138,32 @@ async function call<T>(
     const { error } = await response.json();
     const messages: Record<string, string> = {
       asset_unavailable:
-        "The upload is awaiting media approval or is unavailable. Retry the saved contribution after approval.",
+        tr('gems.theUploadAwaitingMediaApprovalUnavailable'),
       party_review_required:
-        "Every named traveler must review the current meeting.",
-      review_selection_again: "Refresh to review the current outing.",
+        tr('gems.everyNamedTravelerMustReviewCurrent'),
+      review_selection_again: tr('gems.refreshReviewCurrentOuting'),
       coordinator_changed:
-        "The coordinator changed before your approval arrived. Review the outing again, then confirm.",
-      other_commitment: "A traveler already has an overlapping outing.",
+        tr('gems.theCoordinatorChangedBeforeApproval'),
+      other_commitment: tr('gems.aTravelerAlreadyHasOverlappingOuting'),
       queue_changed:
-        "The filings changed. Review the current queue before releasing places.",
-      outside_release: "The host release window is closed.",
-      offer_unavailable: "This offer is no longer available.",
-      already_bound: "You already filed a backup request.",
-      invalid_window: "Check the host window against the outing deadlines.",
+        tr('gems.theFilingsChangedReviewCurrentQueue'),
+      outside_release: tr('gems.theHostReleaseWindowClosed'),
+      offer_unavailable: tr('gems.thisOfferNoLongerAvailable'),
+      already_bound: tr('gems.youAlreadyFiledBackupRequest'),
+      invalid_window: tr('gems.checkHostWindowAgainstOutingDeadlines'),
     };
     throw new RoamRefusal(
       messages[error] ??
-        "The outing changed. Refresh to check the current state.",
+        tr('gems.theOutingChangedRefreshCheckCurrent'),
     );
   }
   if (response.status === 403 || response.status === 404)
-    throw new RoamRefusal("You no longer have access to this outing.");
+    throw new RoamRefusal(tr('gems.youNoLongerHaveAccessOuting'));
   if (!response.ok) {
     // A server error or a timeout can follow a change that was already saved.
     const refused = response.status < 500 && response.status !== 408;
     throw new (refused ? RoamRefusal : Error)(
-      "The outing could not be checked. Refresh before trying again.",
+      tr('gems.theOutingCouldNotCheckedRefreshBefore'),
     );
   }
   return (await response.json()) as T;
@@ -264,10 +264,10 @@ export async function myRoamWithdrawals(): Promise<{ items: RoamWithdrawal[] }> 
   // A server without this route, or with outings switched off, has nothing to list.
   if (response.status === 404) return { items: [] };
   if (!response.ok)
-    throw new Error("The withdrawals could not be checked. Try again.");
+    throw new Error(tr('gems.theWithdrawalsCouldNotCheckedTryAgain'));
   const { items } = (await response.json()) as { items?: unknown };
   if (!Array.isArray(items))
-    throw new Error("The withdrawals could not be checked. Try again.");
+    throw new Error(tr('gems.theWithdrawalsCouldNotCheckedTryAgain'));
   return { items: items as RoamWithdrawal[] };
 }
 export const publishLivePlan = (
@@ -496,7 +496,7 @@ export async function viewGroupUpload(
 ) {
   const token = await messagingOwnerToken(owner);
   if (!token || !owner.isCurrent())
-    throw Error("Sign in again to view this contribution.");
+    throw Error(tr('gems.signAgainViewContribution'));
   return {
     uri: ownedApiEndpoint(
       `/api/roam/outings/${encodeURIComponent(id)}/group-media/${encodeURIComponent(link)}`,

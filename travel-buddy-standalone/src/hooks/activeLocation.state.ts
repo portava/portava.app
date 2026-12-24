@@ -42,7 +42,7 @@
  *                                 about whoever is signed in.
  */
 import type { ActiveLocationState, LocationSource, LocationFreshness, PermissionStatus } from './useActiveLocation.ts';
-import type { Place } from '../lib/location/placeTypes.ts';
+import type { Place } from '../lib/location/placeTypes.ts'; import { tr } from '../i18n/index.ts';
 
 /**
  * The blank Place. It lives here rather than in useActiveLocation.ts because
@@ -94,8 +94,8 @@ export function buildGpsState(
     place: { ...place, lat, lng },
     lastUpdatedAt: nowIso,
     userMessage: isCached
-      ? (place.city ? `Showing recent location near ${place.city}.` : 'Showing a recent location. Live GPS unavailable.')
-      : (place.city ? null : "We found your location, but couldn't name the city yet."),
+      ? (place.city ? tr('discovery.showingRecentLocationNear', { city: place.city }) : tr('discovery.showingRecentLocationLiveGpsUnavailable'))
+      : (place.city ? null : tr('discovery.weFoundLocationButCouldntNameCity')),
   };
 }
 
@@ -160,8 +160,8 @@ export function buildGpsRevokedState(
       permissionStatus: permStatus,
       userMessage:
         permStatus === 'denied'
-          ? 'Location is off. You can still use Travel Buddy by choosing a city manually.'
-          : 'GPS timed out. Try again or choose city manually.',
+          ? tr('discovery.locationOffCanStillUsePortava')
+          : tr('discovery.gpsTimedOutTryAgainChooseCity'),
     };
   }
 
@@ -177,8 +177,8 @@ export function buildGpsRevokedState(
     place: { ...prev.place, lat: null, lng: null },
     userMessage:
       permStatus === 'denied'
-        ? 'Location is off. You can still use Travel Buddy by choosing a city manually.'
-        : 'GPS timed out. Try again or choose city manually.',
+        ? tr('discovery.locationOffCanStillUsePortava')
+        : tr('discovery.gpsTimedOutTryAgainChooseCity'),
   };
 }
 

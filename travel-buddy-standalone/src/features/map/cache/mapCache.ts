@@ -59,7 +59,7 @@ import {
   type MapObject,
   type MapObjectKind,
   type PrivacyClass,
-} from '../../../types/mapObjects.ts';
+} from '../../../types/mapObjects.ts'; import { formatAgo, formatSpan, justNow, tr } from '../../../i18n/index.ts';
 
 // ── Storage interface ─────────────────────────────────────────────────────────
 
@@ -165,7 +165,7 @@ export const MAP_CACHE_POLICIES: Record<MapCacheClass, MapCacheClassPolicy> = {
     ttlMs: 7 * 24 * 60 * 60 * 1_000,
     evictionExempt: false,
     maxEntries: 8,
-    note: '7 days — base geography barely changes and its absence is what blanks the map (§33).',
+    note: '7 days — base geography barely changes and its absence is what blanks the map (§33).', // i18n-ignore: the reason of the number, for developers
   },
   // The user's own plan. They may open it on a plane with no signal; it must
   // outlive the trip itself.
@@ -173,7 +173,7 @@ export const MAP_CACHE_POLICIES: Record<MapCacheClass, MapCacheClassPolicy> = {
     ttlMs: 30 * 24 * 60 * 60 * 1_000,
     evictionExempt: false,
     maxEntries: 4,
-    note: '30 days — user-owned plan data, read offline mid-travel.',
+    note: '30 days — user-owned plan data, read offline mid-travel.', // i18n-ignore: the reason of the number, for developers
   },
   // An event map is only interesting around the event, but the venue and
   // meeting points must survive a dead-signal venue for the whole day.
@@ -181,7 +181,7 @@ export const MAP_CACHE_POLICIES: Record<MapCacheClass, MapCacheClassPolicy> = {
     ttlMs: 7 * 24 * 60 * 60 * 1_000,
     evictionExempt: false,
     maxEntries: 6,
-    note: '7 days — venue geometry and meeting points outlive the event day, indoor signal is unreliable.',
+    note: '7 days — venue geometry and meeting points outlive the event day, indoor signal is unreliable.', // i18n-ignore: the reason of the number, for developers
   },
   // User-owned, deliberate, and small. Losing it degrades the product more
   // than a stale row does.
@@ -189,7 +189,7 @@ export const MAP_CACHE_POLICIES: Record<MapCacheClass, MapCacheClassPolicy> = {
     ttlMs: 30 * 24 * 60 * 60 * 1_000,
     evictionExempt: false,
     maxEntries: 4,
-    note: '30 days — user-owned saves; losing them is worse than showing them aged.',
+    note: '30 days — user-owned saves; losing them is worse than showing them aged.', // i18n-ignore: the reason of the number, for developers
   },
   // §12's "Last seen 3m ago" ladder. The ENTRY may live two hours, but the
   // per-object §23 location decay below expires the geometry an hour in — the
@@ -199,7 +199,7 @@ export const MAP_CACHE_POLICIES: Record<MapCacheClass, MapCacheClassPolicy> = {
     ttlMs: 2 * 60 * 60 * 1_000,
     evictionExempt: false,
     maxEntries: 4,
-    note: '2 hours — presence is temporary (§23); geometry expires sooner via the location ladder.',
+    note: '2 hours — presence is temporary (§23); geometry expires sooner via the location ladder.', // i18n-ignore: the reason of the number, for developers
   },
   // Crowd claims carry a 15-minute server TTL. Holding an hour lets the map
   // paint immediately and label the result honestly as aging, instead of
@@ -208,14 +208,14 @@ export const MAP_CACHE_POLICIES: Record<MapCacheClass, MapCacheClassPolicy> = {
     ttlMs: 60 * 60 * 1_000,
     evictionExempt: false,
     maxEntries: 24,
-    note: '1 hour — crowd TTL is 15 min server-side; an hour buys a non-blank first frame, clearly labelled aging.',
+    note: '1 hour — crowd TTL is 15 min server-side; an hour buys a non-blank first frame, clearly labelled aging.', // i18n-ignore: the reason of the number, for developers
   },
   // §28's explicit exemption.
   safety: {
     ttlMs: 30 * 24 * 60 * 60 * 1_000,
     evictionExempt: true,
     maxEntries: 16,
-    note: '30 days and eviction-exempt (§28) — offline in an emergency is when this matters most.',
+    note: '30 days and eviction-exempt (§28) — offline in an emergency is when this matters most.', // i18n-ignore: the reason of the number, for developers
   },
 };
 
@@ -322,15 +322,15 @@ export interface Staleness {
 /** Below this an entry is so young that a staleness chip is just noise. */
 export const STALENESS_QUIET_MS = 60 * 1_000;
 
-export function formatAge(ageMs: number): string {
+export function formatAge(ageMs: number, write: (count: number, unit: 'minute' | 'hour' | 'day') => string = (count, unit) => formatSpan(count, unit)): string {
   const age = Number.isFinite(ageMs) ? Math.max(0, ageMs) : 0;
-  if (age < STALENESS_QUIET_MS) return 'just now';
+  if (age < STALENESS_QUIET_MS) return justNow();
   const minutes = Math.floor(age / 60_000);
-  if (minutes < 60) return `${minutes}m`;
+  if (minutes < 60) return write(minutes, 'minute');
   const hours = Math.floor(age / 3_600_000);
-  if (hours < 24) return `${hours}h`;
+  if (hours < 24) return write(hours, 'hour');
   const days = Math.floor(age / 86_400_000);
-  return `${days}d`;
+  return write(days, 'day');
 }
 
 export function describeStaleness(cachedAt: number, now: number, expired: boolean): Staleness {
@@ -340,7 +340,7 @@ export function describeStaleness(cachedAt: number, now: number, expired: boolea
     cachedAt,
     ageMs,
     age,
-    label: age === 'just now' ? 'Last updated just now' : `Last updated ${age} ago`,
+    label: ageMs < STALENESS_QUIET_MS ? tr('map.lastUpdatedJustNow') : tr('map.lastUpdated', { age: formatAge(ageMs, (count, unit) => formatAgo(count, unit)) }),
     stale: ageMs >= STALENESS_QUIET_MS,
     expired,
   };

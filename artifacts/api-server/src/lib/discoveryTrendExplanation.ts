@@ -51,7 +51,7 @@
 import { isMissingColumnError, isMissingSchemaError } from "./capability/schemaCapability.js";
 import { governDiscoveryPlaces, readDiscoveryPlaceFacts } from './discoveryPlaceGovernance.js';
 import { PRIVACY_THRESHOLD_V1 } from "./intelContracts.js";
-import { meetsKAnonymity } from "./kAnonymity.js";
+import { meetsKAnonymity } from "./kAnonymity.js"; import type { ServerLocale } from "../i18n/index.js";
 import { MOMENTUM_CACHE_TTL_MS } from "./discoveryLocalMomentum.js";
 import { RECOMMENDATION_ID_SHAPE } from "./rankEventsProvenance.js";
 import {
@@ -174,7 +174,7 @@ export function explainExposures(
   bindings: readonly ExposureBinding[],
   run: TrendRun | null,
   rows: readonly TrendSnapshotRow[],
-  nowMs: number, areas: readonly TrendAreaRow[] = [],  // §84: the run's Local Pulse rows, for the neighbourhood k-floor
+  nowMs: number, areas: readonly TrendAreaRow[] = [], locale: ServerLocale = "en",  // §84: the run's Local Pulse rows, for the neighbourhood k-floor
 ): TrendExplanationResponse {
   const itemByRid = new Map<string, string>();
   for (const b of bindings) if (!itemByRid.has(b.recommendationId)) itemByRid.set(b.recommendationId, b.itemId);
@@ -192,9 +192,9 @@ export function explainExposures(
     const row = rowByPlace.get(itemId);
     if (!row || !mayDiscloseTrend(row)) return none("insufficient_evidence");
     const state = row.trend_state as DiscoveryTrendState;
-    const reason = trendReasonFor(state);
+    const reason = trendReasonFor(state, locale);
     if (!reason) return none("insufficient_evidence");
-    return { recommendationId: rid, itemId, trend: run.modelVersion === TREND_STATE_MODEL_VERSION_V2 ? v2Trend(row, state, reason, areas) : { state, reason }, unavailable: null };
+    return { recommendationId: rid, itemId, trend: run.modelVersion === TREND_STATE_MODEL_VERSION_V2 ? v2Trend(row, state, reason, areas, locale) : { state, reason }, unavailable: null };
   });
 
   return { explanations, readingProvenance: run ? { ...provenanceOf(run), featureVersion: run.featureVersion } : null };  // §75 H-P21-1: the feature version rides after the three §58 fields
@@ -368,11 +368,11 @@ const LIFECYCLES = new Set(["unknown", "emerging", "growing", "peak", "cooling",
 
 /** A v2 row's served trend: the driver-led sentence, its driver code, the lifecycle. Still no number. */
 function v2Trend(
-  row: TrendSnapshotRow, state: DiscoveryTrendState, reason: { code: TrendReasonCode; text: string }, areas: readonly TrendAreaRow[],
+  row: TrendSnapshotRow, state: DiscoveryTrendState, reason: { code: TrendReasonCode; text: string }, areas: readonly TrendAreaRow[], locale: ServerLocale,
 ): NonNullable<TrendExplanation["trend"]> {
   const driver = typeof row.driver === "string" && DRIVERS.has(row.driver) ? (row.driver as TrendDriver) : null;
   const area = typeof row.cell_key === "string" ? areas.find((a) => a.cell_key === row.cell_key) : undefined;
-  const text = explainTrendReading(state, driver, mayNameNeighbourhood(area) ? area.cell_label : null) ?? reason.text;
+  const text = explainTrendReading(state, driver, mayNameNeighbourhood(area) ? area.cell_label : null, locale) ?? reason.text;
   const code = trendDriverCode(driver);
   const lifecycle = typeof row.lifecycle_state === "string" && LIFECYCLES.has(row.lifecycle_state) ? (row.lifecycle_state as TrendLifecycle) : undefined;
   return { state, reason: code ? { code: reason.code, text, driver: code } : { code: reason.code, text }, ...(lifecycle ? { lifecycle } : {}) };
@@ -522,11 +522,11 @@ const byTrend = (a: LocatedRow, b: LocatedRow) =>
   || ((b.velocity ?? -1) - (a.velocity ?? -1))
   || (a.place_id < b.place_id ? -1 : a.place_id > b.place_id ? 1 : 0);
 
-function listItem(row: LocatedRow): TrendListItem | null {
+function listItem(row: LocatedRow, locale: ServerLocale): TrendListItem | null {
   const state = row.trend_state as DiscoveryTrendState;
-  const reason = trendReasonFor(state);
+  const reason = trendReasonFor(state, locale);
   if (!reason) return null;
-  const t = v2Trend(row, state, reason, []);
+  const t = v2Trend(row, state, reason, [], locale);
   return { placeId: row.place_id, state, reason: t.reason, ...(t.lifecycle ? { lifecycle: t.lifecycle } : {}) };
 }
 
@@ -543,14 +543,14 @@ export function orderLocated(rows: readonly LocatedRow[], eligible: ReadonlyMap<
 export type ListResult = { ok: true; body: TrendListResponse } | { ok: false; reason: "trend_store_absent" | "trend_read_failed" | "eligibility_read_failed" };
 
 /** `11` §4 "trending by location". */
-export async function trendingByLocation(sc: any, viewerId: string, destination: string, nowMs: number): Promise<ListResult> {
+export async function trendingByLocation(sc: any, viewerId: string, destination: string, nowMs: number, locale: ServerLocale = "en"): Promise<ListResult> {
   const read = await readLocatedRun(sc, destination, TREND_LIST_STATES, nowMs);
   if (!read.ok) return read;
   const prov = read.run ? { ...provenanceOf(read.run), featureVersion: read.run.featureVersion } : null;
   if (read.unavailable) return { ok: true, body: { destination, items: [], unavailable: read.unavailable, readingProvenance: prov } };
   const eligible = await eligibleListPlaces(sc, viewerId, read.rows.map((r) => r.place_id));
   if (eligible === null) return { ok: false, reason: "eligibility_read_failed" };
-  const items = (await trendingObjectiveOrder(sc, orderLocated(read.rows, eligible), nowMs)).map(listItem).filter((x): x is TrendListItem => x !== null).slice(0, TREND_LIST_MAX);  // §93 (DV-09): the Trending objective inside each state, only with 3500's Trending flag and 3450 on; else the same array
+  const items = (await trendingObjectiveOrder(sc, orderLocated(read.rows, eligible), nowMs)).map((row) => listItem(row, locale)).filter((x): x is TrendListItem => x !== null).slice(0, TREND_LIST_MAX);  // §93 (DV-09): the Trending objective inside each state, only with 3500's Trending flag and 3450 on; else the same array
   return { ok: true, body: { destination, items, unavailable: null, readingProvenance: prov } };
 }
 
@@ -561,7 +561,7 @@ export async function trendingByLocation(sc: any, viewerId: string, destination:
  * then as trending by location. `basis: "none"` says the viewer has no
  * affinities yet — the order is then the location order, and says so.
  */
-export async function personalizedTrending(sc: any, viewerId: string, destination: string, nowMs: number): Promise<ListResult & { basis?: "affinity" | "none" }> {
+export async function personalizedTrending(sc: any, viewerId: string, destination: string, nowMs: number, locale: ServerLocale = "en"): Promise<ListResult & { basis?: "affinity" | "none" }> {
   const read = await readLocatedRun(sc, destination, TREND_LIST_STATES, nowMs);
   if (!read.ok) return read;
   const prov = read.run ? { ...provenanceOf(read.run), featureVersion: read.run.featureVersion } : null;
@@ -584,7 +584,7 @@ export async function personalizedTrending(sc: any, viewerId: string, destinatio
     return affinities[canon] ?? affinities[(p.category ?? "").toLowerCase()] ?? 0;
   };
   const ordered = orderLocated(read.rows, eligible).sort((a, b) => (affinityOf(b) - affinityOf(a)) || byTrend(a, b));
-  const items = ordered.map(listItem).filter((x): x is TrendListItem => x !== null).slice(0, TREND_LIST_MAX);
+  const items = ordered.map((row) => listItem(row, locale)).filter((x): x is TrendListItem => x !== null).slice(0, TREND_LIST_MAX);
   return { ok: true, basis: affinities ? "affinity" : "none", body: { destination, items, unavailable: null, readingProvenance: prov } };
 }
 
@@ -709,7 +709,7 @@ async function zoneClearCells(
  * protected zone fed (Q12; zoneClearCells). A grid square is never listed —
  * its key is a coordinate and it has no public name.
  */
-export async function localPulse(sc: any, destination: string, nowMs: number): Promise<
+export async function localPulse(sc: any, destination: string, nowMs: number, locale: ServerLocale = "en"): Promise<
   { ok: true; body: { destination: string; areas: TrendAreaItem[]; unavailable: TrendListUnavailable | null } } | { ok: false; reason: "trend_store_absent" | "trend_read_failed" | "eligibility_read_failed" }> {
   const head = await readTrendSnapshot(sc, []);
   if (!head.ok) return head;
@@ -734,9 +734,9 @@ export async function localPulse(sc: any, destination: string, nowMs: number): P
       .slice(0, TREND_LIST_MAX)
       .flatMap((a): TrendAreaItem[] => {
         const state = a.trend_state as DiscoveryTrendState;
-        const reason = trendReasonFor(state);
+        const reason = trendReasonFor(state, locale);
         const driver = typeof a.driver === "string" && DRIVERS.has(a.driver) ? (a.driver as TrendDriver) : null;
-        const text = explainTrendReading(state, driver, a.cell_label);
+        const text = explainTrendReading(state, driver, a.cell_label, locale);
         const code = trendDriverCode(driver);
         return reason && text ? [{ area: a.cell_label as string, state, reason: code ? { code: reason.code, text, driver: code } : { code: reason.code, text } }] : [];
       });
@@ -758,7 +758,7 @@ export async function localPulse(sc: any, destination: string, nowMs: number): P
  * standing inside a protected zone (Q12, owner 2026-10-04) — and a number must
  * not count what it withholds. A database without 2910 lists no Trails and says so.
  */
-export async function emergingPlacesAndTrails(sc: any, viewerId: string, destination: string, nowMs: number): Promise<
+export async function emergingPlacesAndTrails(sc: any, viewerId: string, destination: string, nowMs: number, locale: ServerLocale = "en"): Promise<
   { ok: true; body: TrendListResponse & { trails: TrendTrailItem[]; trailsUnavailable: "trails_unavailable" | "trail_read_failed" | null } }
   | { ok: false; reason: "trend_store_absent" | "trend_read_failed" | "eligibility_read_failed" }> {
   const read = await readLocatedRun(sc, destination, ["emerging"], nowMs);
@@ -768,13 +768,13 @@ export async function emergingPlacesAndTrails(sc: any, viewerId: string, destina
   if (!read.unavailable) {
     const eligible = await eligibleListPlaces(sc, viewerId, read.rows.map((r) => r.place_id));
     if (eligible === null) return { ok: false, reason: "eligibility_read_failed" };
-    items = orderLocated(read.rows, eligible, ["emerging"]).map(listItem).filter((x): x is TrendListItem => x !== null).slice(0, TREND_LIST_MAX);
+    items = orderLocated(read.rows, eligible, ["emerging"]).map((row) => listItem(row, locale)).filter((x): x is TrendListItem => x !== null).slice(0, TREND_LIST_MAX);
   }
-  const t = await emergingTrails(sc, viewerId, destination, nowMs);
+  const t = await emergingTrails(sc, viewerId, destination, nowMs, locale);
   return { ok: true, body: { destination, items, unavailable: read.unavailable, readingProvenance: prov, trails: t.trails, trailsUnavailable: t.unavailable } };
 }
 
-async function emergingTrails(sc: any, viewerId: string, destination: string, nowMs: number): Promise<{ trails: TrendTrailItem[]; unavailable: "trails_unavailable" | "trail_read_failed" | null }> {
+async function emergingTrails(sc: any, viewerId: string, destination: string, nowMs: number, locale: ServerLocale): Promise<{ trails: TrendTrailItem[]; unavailable: "trails_unavailable" | "trail_read_failed" | null }> {
   try {
     const tr = await sc.from("trails").select("id").eq("destination", destination).eq("lifecycle_status", "active").eq("review_state", "approved"); // D-66
     if (tr?.error) return { trails: [], unavailable: isMissingSchemaError(tr.error) ? "trails_unavailable" : "trail_read_failed" };
@@ -813,8 +813,8 @@ async function emergingTrails(sc: any, viewerId: string, destination: string, no
       .sort(([a], [b]) => (a < b ? -1 : 1))
       .slice(0, TREND_LIST_MAX)
       .flatMap(([trailId, r]): TrendTrailItem[] => {
-        const reason = trendReasonFor("emerging");
-        const text = explainTrendReading("emerging", r.driver);
+        const reason = trendReasonFor("emerging", locale);
+        const text = explainTrendReading("emerging", r.driver, null, locale);
         const code = trendDriverCode(r.driver);
         return reason && text ? [{ trailId, state: "emerging", reason: code ? { code: reason.code, text, driver: code } : { code: reason.code, text } }] : [];
       });

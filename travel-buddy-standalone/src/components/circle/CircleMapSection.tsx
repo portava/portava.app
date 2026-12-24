@@ -21,7 +21,7 @@ const { Map, Camera, GeoJSONSource, Layer, Marker } = _ml as typeof import('@map
 import { MapPin, Maximize2 } from 'lucide-react-native';
 import { color, radius, space, type as t, avatar } from '../../theme/tokens.ts';
 
-import { MAP_STYLE_URL } from '../../constants/mapStyle.ts';
+import { MAP_STYLE_URL } from '../../constants/mapStyle.ts'; import { tr } from '../../i18n/index.ts'; import { ltrBox } from '../../i18n/direction.ts';
 const MAP_STYLE = MAP_STYLE_URL;
 
 export interface MapMember {
@@ -52,8 +52,8 @@ export function CircleMapSection({ members, meetingPoint, meetingPointLabel }: P
         <MapPin size={14} color={color.mute} />
         <Text style={s.bannerText}>
           {meetingPointLabel
-            ? `Meeting point: ${meetingPointLabel}`
-            : 'Location pins appear when members check in at a venue.'}
+            ? tr('circle.meetingPoint2', { meetingPointLabel })
+            : tr('circle.locationPinsAppearWhenMembersCheckVenue')}
         </Text>
       </View>
     );
@@ -93,9 +93,9 @@ export function CircleMapSection({ members, meetingPoint, meetingPointLabel }: P
         hitSlop={4}
       >
         <Maximize2 size={12} color="#fff" />
-        <Text style={s.fullMapBtnText}>Full map</Text>
+        <Text style={s.fullMapBtnText}>{tr('circle.fullMap')}</Text>
       </Pressable>
-      <Map style={{ flex: 1 }} mapStyle={MAP_STYLE} logo={false} attributionPosition={{ bottom: 4, right: 4 }}>
+      <Map style={[{ flex: 1 }, ltrBox()]} mapStyle={MAP_STYLE} logo={false} attributionPosition={{ bottom: 4, right: 4 }}>
         <Camera initialViewState={{ center: centerPoint, zoom: 13 }} />
 
         {activeMembers.length > 0 && (
@@ -151,7 +151,7 @@ const s = StyleSheet.create({
   fullMapBtn: {
     position: 'absolute',
     top: 8,
-    right: 8,
+    end: 8,
     zIndex: 20,
     flexDirection: 'row',
     alignItems: 'center',

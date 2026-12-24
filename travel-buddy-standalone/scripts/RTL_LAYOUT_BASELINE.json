@@ -1,0 +1,18 @@
+{
+  "//": "What does not mirror yet, per file and kind. Only shrinks: node scripts/check-rtl-layout.mjs --update",
+  "files": {
+    "app/compass-preferences.tsx": {
+      "side": 1,
+      "icon": 1
+    },
+    "src/components/HighlightViewer.tsx": {
+      "side": 3
+    },
+    "src/components/circle/MeetingPointCard.tsx": {
+      "icon": 1
+    },
+    "src/features/telegraph/voice/VoiceRecorderSheet.tsx": {
+      "icon": 1
+    }
+  }
+}

@@ -1,6 +1,6 @@
 import { watchTrips } from "../../services/roamOutings.ts";
 import React, { useState } from "react";
-import { Button, Modal, Text, TextInput, View } from "react-native";
+import { Button, Modal, Text, TextInput, View } from "react-native"; import { isolate, tr } from '../../i18n/index.ts';
 export function WatchPlanningChoice({
   city,
   select,
@@ -22,7 +22,7 @@ export function WatchPlanningChoice({
       await select(chosen, trip);
       setOpen(false);
     } catch {
-      setError("The city preference could not be confirmed.");
+      setError(tr('gems.theCityPreferenceCouldNotConfirmed'));
     } finally {
       setBusy(false);
     }
@@ -30,7 +30,7 @@ export function WatchPlanningChoice({
   return (
     <>
       <Button
-        title={city ? `Planning · ${city}` : "Plan for a city"}
+        title={city ? tr('gems.planning', { city }) : tr('gems.planForACity')}
         onPress={() => {
           setTrips([]);
           setValue(city ?? "");
@@ -45,43 +45,43 @@ export function WatchPlanningChoice({
         presentationStyle="pageSheet"
       >
         <View style={{ padding: 24, gap: 16 }}>
-          <Text>Choose the city for your For You feed</Text>
+          <Text>{tr('gems.chooseCityFeed')}</Text>
           <Button
-            title="Choose one of my trips"
+            title={tr('gems.chooseOneMyTrips')}
             onPress={() => {
               void watchTrips()
                 .then((v) => setTrips(v.trips))
-                .catch(() => setError("Trips unavailable."));
+                .catch(() => setError(tr('gems.tripsUnavailable')));
             }}
           />
           {trips.map((t) => (
             <Button
               key={t.id}
               disabled={busy}
-              title={t.title + " · " + t.city}
+              title={isolate(t.title) + " · " + isolate(t.city)}
               onPress={() => void apply(t.city, t.id)}
             />
           ))}
           <TextInput
-            accessibilityLabel="Planning city"
+            accessibilityLabel={tr('gems.planningCity')}
             value={value}
             onChangeText={setValue}
             maxLength={120}
           />
           <Button
-            title="Use this city for 15 minutes"
+            title={tr('gems.useCity15Minutes')}
             disabled={busy || !value.trim()}
             onPress={() => void apply(value.trim())}
           />
           {!!city && (
             <Button
-              title="Clear planning city"
+              title={tr('gems.clearPlanningCity')}
               disabled={busy}
               onPress={() => void apply(null)}
             />
           )}
           <Button
-            title="Close"
+            title={tr('common.close')}
             disabled={busy}
             onPress={() => setOpen(false)}
           />

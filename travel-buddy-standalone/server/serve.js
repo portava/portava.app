@@ -12,7 +12,7 @@
 
 const http = require("http");
 const fs = require("fs");
-const path = require("path");
+const path = require("path"); const { visitorLanguage, say, direction } = require("./words.js");
 
 const STATIC_ROOT = path.resolve(__dirname, "..", "static-build");
 const TEMPLATE_PATH = path.resolve(__dirname, "templates", "landing-page.html");
@@ -72,14 +72,14 @@ function serveLandingPage(req, res, landingPageTemplate, appName) {
   const protocol = forwardedProto || "https";
   const host = req.headers["x-forwarded-host"] || req.headers["host"];
   const baseUrl = `${protocol}://${host}`;
-  const assetPrefix = basePath || ""; // the page's own script and QR are served beside it (serveLandingScript / serveQrCode, at the foot)
+  const assetPrefix = basePath || ""; const language = visitorLanguage(req); // the page's own script and QR are served beside it (serveLandingScript / serveQrCode, at the foot)
 
-  const html = landingPageTemplate
+  const html = landingPageTemplate.replace(/\{\{(\w+)\}\}/g, (_, key) => escapeHtml(say(language, key))) // words first: what a visitor sends is never read as one
     .replace(/BASE_URL_PLACEHOLDER/g, () => escapeHtml(baseUrl)).replace(/ASSET_PREFIX_PLACEHOLDER/g, () => escapeHtml(assetPrefix))
-    .replace(/(IOS|ANDROID)_INSTALL_PLACEHOLDER/g, (_, os) => installBlock(os === "IOS" ? "ios" : "android")) // Expo Go cannot run this SDK 54 app: the native build is the install path (installBlock, at the foot)
-    .replace(/APP_NAME_PLACEHOLDER/g, () => escapeHtml(appName));
+    .replace(/(IOS|ANDROID)_INSTALL_PLACEHOLDER/g, (_, os) => installBlock(os === "IOS" ? "ios" : "android", language)) // Expo Go cannot run this SDK 54 app: the native build is the install path (installBlock, at the foot)
+    .replace(/APP_NAME_PLACEHOLDER/g, () => escapeHtml(appName)).replace(/LANGUAGE_PLACEHOLDER/g, language).replace(/DIRECTION_PLACEHOLDER/g, direction(language));
 
-  res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" });
+  res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache", vary: varyByLanguage(res) });
   res.end(html);
 }
 
@@ -177,8 +177,8 @@ async function serveProfileSharePage(req, res, username, appName, stampId) {
     !card.private &&
     card.visibility !== "private";
 
-  let title = `${appName} Passport`;
-  let description = "A traveler's passport of trips, stamps & postcards.";
+  const language = visitorLanguage(req); let title = say(language, "passportTitle", { app: appName });
+  let description = say(language, "passportDescription");
   let imageUrl = `${apiOrigin}/api/users/${encodeURIComponent(username)}/og-image.png`;
 
   if (isPublic && stampCard) {
@@ -187,17 +187,17 @@ async function serveProfileSharePage(req, res, username, appName, stampId) {
     // falls into the regular passport branch below.
     const name = truncateDisplayName(card.displayName || (card.username ? `@${card.username}` : username));
     const label = String(stampCard.label).slice(0, 80);
-    title = `"${label}" Stamp · ${appName}`;
+    title = say(language, "stampTitle", { stamp: label, app: appName });
     const place = stampCard.city || stampCard.country || null;
-    description = `${name} earned the "${label}" passport stamp${place ? ` in ${place}` : ""} on ${appName}.`;
+    description = place ? say(language, "stampDescriptionIn", { name, stamp: label, place, app: appName }) : say(language, "stampDescription", { name, stamp: label, app: appName });
     imageUrl = `${apiOrigin}/api/users/${encodeURIComponent(username)}/og-image.png?stamp=${encodeURIComponent(validStampId)}`;
   } else if (isPublic) {
     const name = truncateDisplayName(card.displayName || (card.username ? `@${card.username}` : username));
-    title = `${name} · ${appName} Passport`;
+    title = say(language, "profileTitle", { name, app: appName });
     const trips = Number(card.tripCount) || 0;
     const stamps = Number(card.stampCount) || 0;
-    const stats = `${trips} ${trips === 1 ? "trip" : "trips"} · ${stamps} ${stamps === 1 ? "stamp" : "stamps"}`;
-    description = card.bio ? `${stats} — ${String(card.bio).slice(0, 140)}` : `${stats} on ${appName}.`;
+    const stats = `${say(language, "trips", { count: trips })} · ${say(language, "stamps", { count: stamps })}`;
+    description = card.bio ? `${stats} — ${String(card.bio).slice(0, 140)}` : say(language, "onApp", { stats, app: appName });
   } else {
     // Generic image endpoint enforces the same visibility rules server-side,
     // but point at a username-less generic render to avoid cache confusion.
@@ -211,7 +211,7 @@ async function serveProfileSharePage(req, res, username, appName, stampId) {
   const safeDesc = escapeHtml(description);
 
   const html = `<!DOCTYPE html>
-<html lang="en">
+<html lang="${language}" dir="${direction(language)}">
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
@@ -232,7 +232,7 @@ async function serveProfileSharePage(req, res, username, appName, stampId) {
 <style>
   body{margin:0;font-family:Georgia,serif;background:#0E1B31;color:#F5EFE0;display:flex;min-height:100vh;align-items:center;justify-content:center}
   .card{max-width:420px;margin:24px;padding:40px 32px;border:2px solid #C9A227;background:#152642;text-align:center}
-  .kicker{letter-spacing:6px;font-size:12px;color:#C9A227;margin-bottom:6px}
+  .kicker{letter-spacing:6px;font-size:12px;color:#C9A227;margin-bottom:6px}[dir=rtl] .kicker{letter-spacing:0}
   h1{font-size:26px;margin:10px 0 6px}
   p{opacity:.8;font-size:15px;line-height:1.5}
   a.btn{display:inline-block;margin-top:18px;padding:12px 28px;background:#C9A227;color:#152642;text-decoration:none;font-weight:bold}
@@ -240,10 +240,10 @@ async function serveProfileSharePage(req, res, username, appName, stampId) {
 </head>
 <body>
 <div class="card">
-  <div class="kicker">TRAVEL BUDDY · PASSPORT</div>
+  <div class="kicker">${escapeHtml(say(language, "kicker"))}</div>
   <h1>${safeTitle}</h1>
   <p>${safeDesc}</p>
-  <a class="btn" href="${escapeHtml(deepLink)}">Open in ${escapeHtml(appName)}</a>
+  <a class="btn" href="${escapeHtml(deepLink)}">${escapeHtml(say(language, "openInApp", { app: appName }))}</a>
 </div>
 </body>
 </html>`;
@@ -257,7 +257,7 @@ async function serveProfileSharePage(req, res, username, appName, stampId) {
     : "public, max-age=300";
   res.writeHead(200, {
     "content-type": "text/html; charset=utf-8",
-    "cache-control": cacheControl,
+    "cache-control": cacheControl, vary: varyByLanguage(res),
   });
   res.end(html);
 }
@@ -485,28 +485,28 @@ module.exports = {
 
 const LANDING_SCRIPT_PATH = path.resolve(__dirname, "templates", "landing-page.js");
 const INSTALL_LINKS = {
-  ios: { env: "PORTAVA_IOS_INSTALL_URL", hosts: { "testflight.apple.com": "Open the Portava invite in TestFlight", "apps.apple.com": "Get Portava on the App Store", "expo.dev": "Install the Portava iPhone build" },
-    pending: "The iPhone invite link isn't open yet. If you've been invited, the email from TestFlight has your link." },
-  android: { env: "PORTAVA_ANDROID_INSTALL_URL", hosts: { "play.google.com": "Get Portava on Google Play", "expo.dev": "Install the Portava Android build" },
-    pending: "Portava for Android isn't available to install yet." },
+  ios: { env: "PORTAVA_IOS_INSTALL_URL", hosts: { "testflight.apple.com": "openInTestFlight", "apps.apple.com": "getOnAppStore", "expo.dev": "installIphoneBuild" }, // host → words.js
+    pending: "iosPending" },
+  android: { env: "PORTAVA_ANDROID_INSTALL_URL", hosts: { "play.google.com": "getOnGooglePlay", "expo.dev": "installAndroidBuild" },
+    pending: "androidPending" },
 };
 
 /** The configured install link for `os`, or null when it is unset or not an https link on an allowed host. */
-function installLink(os) {
+function installLink(os, language = "en") {
   const spec = INSTALL_LINKS[os];
   const raw = (process.env[spec.env] || "").trim();
   if (!raw) return null;
   try {
     const u = new URL(raw);
-    return u.protocol === "https:" && !u.username && !u.password && Object.hasOwn(spec.hosts, u.hostname) ? { href: u.href, label: spec.hosts[u.hostname] } : null;
+    return u.protocol === "https:" && !u.username && !u.password && Object.hasOwn(spec.hosts, u.hostname) ? { href: u.href, label: say(language, spec.hosts[u.hostname]) } : null;
   } catch {
     return null;
   }
 }
 
-function installBlock(os) {
-  const link = installLink(os);
-  if (!link) return `<p class="install-pending">${escapeHtml(INSTALL_LINKS[os].pending)}</p>`;
+function installBlock(os, language) {
+  const link = installLink(os, language);
+  if (!link) return `<p class="install-pending">${escapeHtml(say(language, INSTALL_LINKS[os].pending))}</p>`;
   return `<a class="store-button primary" href="${escapeHtml(link.href)}" rel="noopener">${escapeHtml(link.label)}</a>`;
 }
 
@@ -541,6 +541,12 @@ function renderLandingQrPng(data) {
 }
 
 module.exports.installLink = installLink;
+
+/** A shared cache has to keep one page for each language. What another part of the server has set stays. */
+function varyByLanguage(res) {
+  const before = typeof res.getHeader === "function" ? res.getHeader("vary") : undefined;
+  return before ? `${before}, Accept-Language` : "Accept-Language";
+}
 
 if (require.main === module) {
   const landingPageTemplate = fs.readFileSync(TEMPLATE_PATH, "utf-8");

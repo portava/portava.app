@@ -9,7 +9,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ThumbsUp, ThumbsDown } from 'lucide-react-native';
 import { getPlaceVotes, castPlaceVote, type PlaceVoteType } from '../services/reviews.ts';
-import { useSession } from '../context/SessionContext.tsx';
+import { useSession } from '../context/SessionContext.tsx'; import { formatPercent, tr } from '../i18n/index.ts';
 
 interface WorthItVoteRowProps {
   /** UUID of the entity — place or hidden gem */
@@ -52,7 +52,7 @@ export function WorthItVoteRow({ entityId, entityType = 'place' }: WorthItVoteRo
 
   const handleVote = useCallback(async (vote: PlaceVoteType) => {
     if (!isAuthed) {
-      Alert.alert('Sign in required', 'You need to sign in to vote.');
+      Alert.alert(tr('ui.signInRequired'), tr('ui.youNeedSignVote'));
       return;
     }
     if (casting) return;
@@ -85,7 +85,7 @@ export function WorthItVoteRow({ entityId, entityType = 'place' }: WorthItVoteRo
       setWorthItCount(prevWorthIt);
       setSkipItCount(prevSkipIt);
       setMyVote(prevMyVote);
-      Alert.alert('Could not save vote', 'Please try again.');
+      Alert.alert(tr('ui.couldNotSaveVote'), tr('common.pleaseTryAgain'));
     } finally {
       setCasting(false);
     }
@@ -96,16 +96,16 @@ export function WorthItVoteRow({ entityId, entityType = 'place' }: WorthItVoteRo
   if (loadError) {
     return (
       <View style={s.row}>
-        <Text style={s.label}>Worth It?</Text>
-        <Text style={s.tally}>Couldn't load votes.</Text>
+        <Text style={s.label}>{tr('ui.worthIt')}</Text>
+        <Text style={s.tally}>{tr('ui.couldntLoadVotes')}</Text>
         <Pressable
           onPress={() => setReloadKey((k) => k + 1)}
           accessibilityRole="button"
-          accessibilityLabel="Retry loading votes"
+          accessibilityLabel={tr('ui.retryLoadingVotes')}
           testID="votes-retry"
           hitSlop={8}
         >
-          <Text style={s.retry}>Try again</Text>
+          <Text style={s.retry}>{tr('common.tryAgain')}</Text>
         </Pressable>
       </View>
     );
@@ -115,7 +115,7 @@ export function WorthItVoteRow({ entityId, entityType = 'place' }: WorthItVoteRo
 
   return (
     <View style={s.row}>
-      <Text style={s.label}>Worth It?</Text>
+      <Text style={s.label}>{tr('ui.worthIt')}</Text>
 
       <View style={s.pills}>
         {/* Worth It */}
@@ -130,7 +130,7 @@ export function WorthItVoteRow({ entityId, entityType = 'place' }: WorthItVoteRo
           onPress={() => handleVote('worth_it')}
           disabled={casting}
           accessibilityRole="button"
-          accessibilityLabel={`Worth it, ${worthItCount} votes`}
+          accessibilityLabel={tr('ui.worthItVotes', { count: worthItCount })}
         >
           <ThumbsUp
             size={14}
@@ -138,7 +138,7 @@ export function WorthItVoteRow({ entityId, entityType = 'place' }: WorthItVoteRo
             strokeWidth={myVote === 'worth_it' ? 2.5 : 1.8}
           />
           <Text style={[s.pillText, myVote === 'worth_it' && s.pillTextWorthActive]}>
-            Worth it{worthItCount > 0 ? ` · ${worthItCount}` : ''}
+            {worthItCount > 0 ? tr('ui.worthItVoteCount', { count: worthItCount }) : tr('ui.worthItVote')}
           </Text>
         </Pressable>
 
@@ -154,7 +154,7 @@ export function WorthItVoteRow({ entityId, entityType = 'place' }: WorthItVoteRo
           onPress={() => handleVote('skip_it')}
           disabled={casting}
           accessibilityRole="button"
-          accessibilityLabel={`Skip it, ${skipItCount} votes`}
+          accessibilityLabel={tr('ui.skipItVotes', { count: skipItCount })}
         >
           <ThumbsDown
             size={14}
@@ -162,14 +162,14 @@ export function WorthItVoteRow({ entityId, entityType = 'place' }: WorthItVoteRo
             strokeWidth={myVote === 'skip_it' ? 2.5 : 1.8}
           />
           <Text style={[s.pillText, myVote === 'skip_it' && s.pillTextSkipActive]}>
-            Skip it{skipItCount > 0 ? ` · ${skipItCount}` : ''}
+            {skipItCount > 0 ? tr('ui.skipItVoteCount', { count: skipItCount }) : tr('ui.skipItVote')}
           </Text>
         </Pressable>
       </View>
 
       {totalVotes > 0 && (
         <Text style={s.tally}>
-          {Math.round((worthItCount / totalVotes) * 100)}% recommend
+          {tr('ui.recommend', { percent: formatPercent(Math.round((worthItCount / totalVotes) * 100)) })}
         </Text>
       )}
     </View>
@@ -188,7 +188,7 @@ const s = StyleSheet.create({
     fontSize:   13,
     fontWeight: '600',
     color:      '#374151',
-    marginRight: 2,
+    marginEnd: 2,
   },
   pills: {
     flexDirection: 'row',
@@ -224,6 +224,6 @@ const s = StyleSheet.create({
   tally: {
     fontSize:   11,
     color:      '#9CA3AF',
-    marginLeft: 4,
+    marginStart: 4,
   },
 });

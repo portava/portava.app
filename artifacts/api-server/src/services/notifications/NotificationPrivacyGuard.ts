@@ -12,7 +12,7 @@
  *   6. Exclude live-share coordinates from push previews.
  *   7. Block delivery of private plan location to pending (invited) users.
  */
-import type { SupabaseClient } from "@supabase/supabase-js"; import { isEndedMembership } from "../../domain/trips/invariants/tripMembership.js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { isEndedMembership } from "../../domain/trips/invariants/tripMembership.js"; import { SERVER_LOCALES, SOURCE_LOCALE, tr, type ServerLocale } from "../../i18n/index.js"; import { noticeLocale } from "./noticeLanguage.js";
 import { logger as rootLogger } from "../../lib/logger.js";
 
 import { resolveInvisibleMode, type InvisibleModeInputs } from "../../lib/invisibleMode.js";
@@ -24,10 +24,10 @@ const logger = rootLogger.child({ service: "NotificationPrivacyGuard" });
 const GPS_PATTERN = /[-+]?\d{1,3}\.\d{4,}[,\s]+[-+]?\d{1,3}\.\d{4,}/g;
 const LAT_LNG_LABEL_PATTERN = /\b(lat(itude)?|lng|lon(gitude)?)\s*[:=]\s*[-+]?\d+\.\d+/gi;
 
-export function stripGPSCoordinates(text: string): string {
+export function stripGPSCoordinates(text: string, mark = '[location]'): string {
   return text
-    .replace(GPS_PATTERN, '[location]')
-    .replace(LAT_LNG_LABEL_PATTERN, '[location]');
+    .replace(GPS_PATTERN, mark)
+    .replace(LAT_LNG_LABEL_PATTERN, mark);
 }
 
 // ── Context checked categories that need privacy rules ────────────────────────
@@ -44,7 +44,7 @@ export interface PrivacyContext {
   eventType: string;
   tripId?: string;
   isLiveShare?: boolean;
-  isPushPreview?: boolean;
+  isPushPreview?: boolean; /** The language `title` and `body` are written in, where the caller knows it. */ locale?: ServerLocale;
 }
 
 // ── Sanitised result ──────────────────────────────────────────────────────────
@@ -72,12 +72,12 @@ export class NotificationPrivacyGuard {
     ctx: PrivacyContext,
   ): Promise<SanitisedNotification> {
     // 1. Strip GPS from both fields regardless of category
-    let safeTitle = stripGPSCoordinates(title);
-    let safeBody  = stripGPSCoordinates(body);
+    let safeTitle = stripGPSCoordinates(title, removedMark(ctx));
+    let safeBody  = stripGPSCoordinates(body, removedMark(ctx));
 
     // 2. Suppress live-share exact coordinates in push previews
     if (ctx.isLiveShare && ctx.isPushPreview) {
-      safeBody = 'Live location active — open the app to view.';
+      safeBody = await hiddenShareText(this.db, safeBody, ctx);
     }
 
     // 3. Trust notifications: hide reporter identity (apply to both title and body)
@@ -187,4 +187,15 @@ export class NotificationPrivacyGuard {
       return 'unreadable';
     }
   }
+}
+
+const removedMark = (ctx: PrivacyContext): string => tr(ctx.locale ?? SOURCE_LOCALE, 'safety.locationRemoved');
+
+/**
+ * The fixed text that stands for a live-share body on a lock screen, in the recipient's language. A stored notice
+ * passes here again before it is pushed: it already has this text, and keeps it as it was written.
+ */
+async function hiddenShareText(db: SupabaseClient, body: string, ctx: PrivacyContext): Promise<string> {
+  if (SERVER_LOCALES.some((locale) => tr(locale, 'safety.liveShareHidden') === body)) return body;
+  return tr(ctx.locale ?? await noticeLocale(db, ctx.recipientId), 'safety.liveShareHidden');
 }

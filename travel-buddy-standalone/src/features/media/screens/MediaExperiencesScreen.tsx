@@ -15,7 +15,7 @@
  */
 import React, { useCallback, useMemo } from 'react';
 import { View, Text, ScrollView, StyleSheet } from 'react-native';
-import { ChevronRight } from 'lucide-react-native';
+import { ChevronRight } from '../../../components/icons/directional.tsx';
 import { color, radius, space } from '../../../theme/tokens.ts';
 import type { PresentationMode } from '../types/mediaContext.ts';
 import type { MediaExperienceProjection, ExperienceChain } from '../types/mediaExperience.ts';
@@ -68,8 +68,8 @@ export function MediaExperiencesScreen({
     return (
       <LensStateView
         status={status}
-        title={status === 'error' ? undefined : 'No live experiences yet'}
-        message={status === 'error' ? undefined : 'Sunsets, festivals, and nights out appear here as they gather perspectives — open one from a trip or event to see it here.'}
+        title={status === 'error' ? undefined : tr('media.noLiveExperiencesYet')}
+        message={status === 'error' ? undefined : tr('media.sunsetsFestivalsNightsOutAppearHere')}
         onRetry={() => { reload(); onReloadSources?.(); }}
       />
     );
@@ -83,12 +83,12 @@ export function MediaExperiencesScreen({
   return (
     <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       {cachedLabel ? <Text style={styles.intro}>{cachedLabel}</Text> : null}
-      <Text style={styles.intro}>Happening around you — grouped by experience, not by creator.</Text>
+      <Text style={styles.intro}>{tr('media.happeningAroundGroupedExperienceNot')}</Text>
       <ExperienceMosaic experiences={experiences} onOpen={onOpenExperience} />
 
       {chains.length > 0 ? (
         <View style={styles.chainSection}>
-          <Text style={styles.chainHeading}>Experience routes</Text>
+          <Text style={styles.chainHeading}>{tr('media.experienceRoutes')}</Text>
           {chains.map((chain) => (
             <ExperienceChainRow key={chain.id} chain={chain} />
           ))}
@@ -153,9 +153,9 @@ function ExperiencesMap({
       center={center}
       loadClusters={loadClusters}
       reloadKey={placeKey}
-      title="Experiences"
-      emptyTitle="No experiences on the map yet"
-      emptyMessage="Experiences appear here by the places they happen at, once those places have perspectives."
+      title={tr('media.experiences')}
+      emptyTitle={tr('media.noExperiencesMapYet')}
+      emptyMessage={tr('media.experiencesAppearHerePlacesTheyHappen')}
       onOpenCluster={onOpenCluster}
     />
   );
@@ -186,4 +186,4 @@ const styles = StyleSheet.create({
 
 // §39 (census-media §22): the lens reads through the offline cache and shows its
 // "Cached · updated …" label. Imported at the TAIL so no cited line moves.
-import { useOfflineLens } from '../../../services/media/useOfflineLens.ts'; import type { SourcesState } from '../hooks/useExperienceSources.ts';
+import { useOfflineLens } from '../../../services/media/useOfflineLens.ts'; import type { SourcesState } from '../hooks/useExperienceSources.ts'; import { tr } from '../../../i18n/index.ts';

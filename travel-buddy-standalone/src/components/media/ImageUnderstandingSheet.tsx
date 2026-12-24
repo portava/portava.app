@@ -3,7 +3,7 @@ import { AppState, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWind
 import { DisplayMediaImage } from '../ui/DisplayMediaImage.tsx';
 import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
-import { getImageUnderstandingStatus, requestImageUnderstanding, revokeImageUnderstanding, readImageUnderstanding, type ImageUnderstandingStatus } from '../../services/media/imageUnderstanding.ts';
+import { getImageUnderstandingStatus, requestImageUnderstanding, revokeImageUnderstanding, readImageUnderstanding, type ImageUnderstandingStatus } from '../../services/media/imageUnderstanding.ts'; import { codeText, tr } from '../../i18n/index.ts'; import { shownError } from '../../lib/shownError.ts';
 
 export interface UnderstandingMedia { id: string; media_type: 'image' | 'video'; url: string; thumbnail_url?: string | null }
 interface Props { media: UnderstandingMedia[]; onClose(): void }
@@ -18,17 +18,17 @@ function UnderstandingEditor({ media, onClose }: Props) {
   const item = media[index];
   return <Modal visible animationType="slide" onRequestClose={onClose}>
     <ScrollView contentContainerStyle={styles.sheet}>
-      <Text accessibilityRole="header" style={styles.title}>Image understanding</Text>
-      <Text style={styles.copy}>Optional AI suggestions for general travel scenes. You choose which media to process. Your post and its audience stay the same.</Text>
+      <Text accessibilityRole="header" style={styles.title}>{tr('media.imageUnderstanding')}</Text>
+      <Text style={styles.copy}>{tr('media.optionalAiSuggestionsGeneralTravelScenes')}</Text>
       {item ? <>
-        <Text style={styles.copy}>{item.media_type === 'video' ? 'Video poster' : 'Photo'} {index + 1} of {media.length}</Text>
+        <Text style={styles.copy}>{item.media_type === 'video' ? tr('media.videoPosterOf', { index: index + 1, count: media.length }) : tr('media.photoOf', { index: index + 1, count: media.length })}</Text>
         <View style={styles.navigation}>
-          <Pressable accessibilityRole="button" disabled={index === 0} accessibilityState={{ disabled: index === 0 }} style={styles.button} onPress={() => setIndex(value => value - 1)}><Text style={styles.buttonText}>Previous</Text></Pressable>
-          <Pressable accessibilityRole="button" disabled={index >= media.length - 1} accessibilityState={{ disabled: index >= media.length - 1 }} style={styles.button} onPress={() => setIndex(value => value + 1)}><Text style={styles.buttonText}>Next</Text></Pressable>
+          <Pressable accessibilityRole="button" disabled={index === 0} accessibilityState={{ disabled: index === 0 }} style={styles.button} onPress={() => setIndex(value => value - 1)}><Text style={styles.buttonText}>{tr('media.previous')}</Text></Pressable>
+          <Pressable accessibilityRole="button" disabled={index >= media.length - 1} accessibilityState={{ disabled: index >= media.length - 1 }} style={styles.button} onPress={() => setIndex(value => value + 1)}><Text style={styles.buttonText}>{tr('common.next')}</Text></Pressable>
         </View>
         <SelectedMedia key={item.id} media={item} />
-      </> : <Text style={styles.copy}>No supported media is available for this post.</Text>}
-      <Pressable accessibilityRole="button" accessibilityLabel="Close image understanding" style={styles.button} onPress={onClose}><Text style={styles.buttonText}>Close</Text></Pressable>
+      </> : <Text style={styles.copy}>{tr('media.noSupportedMediaAvailablePost')}</Text>}
+      <Pressable accessibilityRole="button" accessibilityLabel={tr('media.closeImageUnderstanding')} style={styles.button} onPress={onClose}><Text style={styles.buttonText}>{tr('common.close')}</Text></Pressable>
     </ScrollView>
   </Modal>;
 }
@@ -39,7 +39,7 @@ function SelectedMedia({ media }: { media: UnderstandingMedia }) {
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirmRevoke, setConfirmRevoke] = useState(false);
-  const [message, setMessage] = useState('Checking availability…');
+  const [message, setMessage] = useState(tr('media.checkingAvailability'));
   const [tags, setTags] = useState<string[]>([]);
   const mounted = useRef(false);
   const owner = useRef(captureMessagingOwnerRequest());
@@ -56,24 +56,24 @@ function SelectedMedia({ media }: { media: UnderstandingMedia }) {
     try {
       if (kind === 'request') {
         await requestImageUnderstanding(status!, controller.signal);
-        if (valid()) { setStatus(null); setMessage('Requested. Refresh to check consent, then view suggestions when they are ready.'); }
+        if (valid()) { setStatus(null); setMessage(tr('media.requestedRefreshCheckConsentThenView')); }
       } else if (kind === 'revoke') {
         await revokeImageUnderstanding(media.id, controller.signal);
-        if (valid()) { setStatus(null); setConfirmRevoke(false); setMessage('Consent withdrawn and stored suggestions removed. Your original media is unchanged.'); }
+        if (valid()) { setStatus(null); setConfirmRevoke(false); setMessage(tr('media.consentWithdrawnStoredSuggestionsRemoved')); }
       } else if (kind === 'read') {
         if (!status || status.consent !== 'granted') return;
         const result = await readImageUnderstanding(status, controller.signal);
-        if (valid()) { setTags(result.tags); setMessage(result.tags.length ? 'AI suggestions — unverified. These do not establish where or when this media was taken.' : 'No supported travel scenes were identified.'); }
+        if (valid()) { setTags(result.tags); setMessage(result.tags.length ? tr('media.aiSuggestionsUnverifiedTheseDoNotEstablish') : tr('media.noSupportedTravelScenesWereIdentified')); }
       } else {
         const next = await getImageUnderstandingStatus(media.id, controller.signal);
         if (valid()) {
           setStatus(next); setConfirmRevoke(false);
-          setMessage(next.consent === 'revoked' ? 'Consent was withdrawn for this media version.' : !next.processing.enabled ? 'Processing is not available right now. You can still withdraw consent.'
-            : next.consent === 'granted' ? 'Processing was requested. View suggestions or refresh later.' : 'Review the processing details before you opt in.');
+          setMessage(next.consent === 'revoked' ? tr('media.consentWithdrawnMediaVersion') : !next.processing.enabled ? tr('media.processingNotAvailableRightNowCanStill')
+            : next.consent === 'granted' ? tr('media.processingRequestedViewSuggestionsRefresh') : tr('media.reviewProcessingDetailsBeforeOpt'));
         }
       }
     } catch (error) {
-      if (valid()) { setStatus(null); setMessage(error instanceof Error ? error.message : 'Could not confirm the action. Refresh to check its status.'); }
+      if (valid()) { setStatus(null); setMessage(shownError(error, tr('media.couldNotConfirmActionRefreshCheckStatus'))); }
     } finally { if (pending.current === controller) { pending.current = null; if (mounted.current) setBusy(false); } }
   }
 
@@ -84,7 +84,7 @@ function SelectedMedia({ media }: { media: UnderstandingMedia }) {
       if (state === 'active') return;
       pending.current?.abort(); pending.current = null;
       setBusy(false); setStatus(null); setTags([]); setConsent(false); setConfirmRevoke(false);
-      setMessage('Paused while the app was inactive. Refresh to check the latest state.');
+      setMessage(tr('media.pausedWhileAppInactiveRefreshCheckLatest'));
     });
     return () => { mounted.current = false; pending.current?.abort(); pending.current = null; subscription.remove(); };
   }, []);
@@ -92,18 +92,18 @@ function SelectedMedia({ media }: { media: UnderstandingMedia }) {
   const canConsent = !busy && status?.processing.enabled === true && status.consent === 'none';
   const preview = media.media_type === 'image' ? media.url : media.thumbnail_url;
   return <View style={styles.selected}>
-    {preview ? <DisplayMediaImage uri={preview} width={Math.max(1, width - 48)} height={200} style={styles.preview} alt={media.media_type === 'image' ? 'Selected photo' : 'Selected video poster'} /> : null}
+    {preview ? <DisplayMediaImage uri={preview} width={Math.max(1, width - 48)} height={200} style={styles.preview} alt={media.media_type === 'image' ? tr('media.selectedPhoto') : tr('media.selectedVideoPoster')} /> : null}
     {status ? <Text style={styles.copy}>{status.processing.disclosure}</Text> : null}
     <Text accessibilityRole="alert" style={styles.copy}>{message}</Text>
-    {tags.map(tag => <Text key={tag} style={styles.copy}>{tag.replace(/_/g, ' ')}</Text>)}
-    <Pressable accessibilityRole="checkbox" accessibilityLabel="I have permission to process this media using the displayed service" accessibilityState={{ checked: consent, disabled: !canConsent }} disabled={!canConsent} style={styles.button} onPress={() => setConsent(value => !value)}>
-      <Text style={styles.buttonText}>{consent ? '☑' : '☐'} I have permission to process this media using the displayed service.</Text>
+    {tags.map(tag => <Text key={tag} style={styles.copy}>{codeText(tag)}</Text>)}
+    <Pressable accessibilityRole="checkbox" accessibilityLabel={tr('media.iHavePermissionProcessMediaUsingDisplayed')} accessibilityState={{ checked: consent, disabled: !canConsent }} disabled={!canConsent} style={styles.button} onPress={() => setConsent(value => !value)}>
+      <Text style={styles.buttonText}>{tr('media.iHavePermissionProcessMediaUsingDisplayed2', { value: consent ? '☑' : '☐' })}</Text>
     </Pressable>
-    <Pressable accessibilityRole="button" accessibilityState={{ disabled: !canConsent || !consent, busy }} disabled={!canConsent || !consent} style={styles.button} onPress={() => void perform('request')}><Text style={styles.buttonText}>Request suggestions</Text></Pressable>
-    {status?.consent === 'granted' ? <Pressable accessibilityRole="button" disabled={busy} style={styles.button} onPress={() => void perform('read')}><Text style={styles.buttonText}>View suggestions</Text></Pressable> : null}
-    <Pressable accessibilityRole="button" disabled={busy} style={styles.button} onPress={() => void perform('refresh')}><Text style={styles.buttonText}>Refresh status</Text></Pressable>
-    <Text style={styles.copy}>Withdrawing consent stops pending work and removes stored suggestions. A request already being processed may finish, but its result will not be saved.</Text>
-    <Pressable accessibilityRole="button" disabled={busy} style={styles.button} onPress={() => confirmRevoke ? void perform('revoke') : setConfirmRevoke(true)}><Text style={styles.buttonText}>{confirmRevoke ? 'Confirm withdraw and remove suggestions' : 'Withdraw consent and remove suggestions'}</Text></Pressable>
+    <Pressable accessibilityRole="button" accessibilityState={{ disabled: !canConsent || !consent, busy }} disabled={!canConsent || !consent} style={styles.button} onPress={() => void perform('request')}><Text style={styles.buttonText}>{tr('media.requestSuggestions')}</Text></Pressable>
+    {status?.consent === 'granted' ? <Pressable accessibilityRole="button" disabled={busy} style={styles.button} onPress={() => void perform('read')}><Text style={styles.buttonText}>{tr('media.viewSuggestions')}</Text></Pressable> : null}
+    <Pressable accessibilityRole="button" disabled={busy} style={styles.button} onPress={() => void perform('refresh')}><Text style={styles.buttonText}>{tr('media.refreshStatus')}</Text></Pressable>
+    <Text style={styles.copy}>{tr('media.withdrawingConsentStopsPendingWorkRemoves')}</Text>
+    <Pressable accessibilityRole="button" disabled={busy} style={styles.button} onPress={() => confirmRevoke ? void perform('revoke') : setConfirmRevoke(true)}><Text style={styles.buttonText}>{confirmRevoke ? tr('media.confirmWithdrawRemoveSuggestions') : tr('media.withdrawConsentRemoveSuggestions')}</Text></Pressable>
   </View>;
 }
 

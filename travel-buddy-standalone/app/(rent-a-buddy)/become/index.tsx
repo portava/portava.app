@@ -3,43 +3,43 @@ import {
   View, Text, ScrollView, Pressable, StyleSheet, LayoutAnimation,
 } from 'react-native';
 import { router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Shield, Star, ChevronDown, ChevronUp } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { DarkTop } from '../../../src/components/ui/DarkPage.tsx';
+import { Shield, Star, ChevronDown, ChevronUp } from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
 import { TravelButton, TravelCard } from '../../../src/components/primitives';
 import { Stamp } from '../../../src/components/ui';
-import { color, space, radius, type as t, shadow, avatar } from '../../../src/theme/tokens';
+import { color, space, radius, type as t, shadow, avatar } from '../../../src/theme/tokens'; import { formatUsd, tr } from '../../../src/i18n/index.ts';
 
 const CATEGORIES = [
-  { icon: '✈️', label: 'Arrival Support', desc: 'Airport pickup, SIM card, first-day orientation' },
-  { icon: '🗺️', label: 'City Tours', desc: 'Neighbourhoods, history, hidden spots' },
-  { icon: '🌙', label: 'Nightlife', desc: 'Venues, safe exits, local insider access' },
-  { icon: '🍜', label: 'Food & Markets', desc: 'Street food, local markets, restaurant picks' },
-  { icon: '📸', label: 'Content & Photo', desc: 'Filming spots, photography guidance' },
-  { icon: '🌿', label: 'Nature & Adventure', desc: 'Hikes, beaches, outdoor excursions' },
-  { icon: '🎭', label: 'Culture & Arts', desc: 'Museums, festivals, local culture' },
-  { icon: '🛍️', label: 'Shopping', desc: 'Local finds, bargaining, souvenirs' },
+  { icon: '✈️', label: tr('buddyHost.arrivalSupport'), desc: tr('buddyHost.airportPickupSimCardFirstDayOrientation') },
+  { icon: '🗺️', label: tr('buddyHost.cityTours'), desc: tr('buddyHost.neighbourhoodsHistoryHiddenSpots') },
+  { icon: '🌙', label: tr('buddyHost.nightlife'), desc: tr('buddyHost.venuesSafeExitsLocalInsiderAccess') },
+  { icon: '🍜', label: tr('buddyHost.foodMarkets'), desc: tr('buddyHost.streetFoodLocalMarketsRestaurantPicks') },
+  { icon: '📸', label: tr('buddyHost.contentPhoto'), desc: tr('buddyHost.filmingSpotsPhotographyGuidance') },
+  { icon: '🌿', label: tr('buddyHost.natureAdventure'), desc: tr('buddyHost.hikesBeachesOutdoorExcursions') },
+  { icon: '🎭', label: tr('buddyHost.cultureArts'), desc: tr('buddyHost.museumsFestivalsLocalCulture') },
+  { icon: '🛍️', label: tr('buddyHost.shopping'), desc: tr('buddyHost.localFindsBargainingSouvenirs') },
 ];
 
 const FAQS = [
   {
-    q: 'Is Rent a Buddy a dating or escort service?',
-    a: 'No. This is strictly a local guide and companionship service for travellers. All activities must be non-romantic, non-sexual, and non-adult in nature. Violation of this policy results in immediate removal.',
+    q: tr('buddyHost.isRentBuddyDatingEscortService'),
+    a: tr('buddyHost.noStrictlyLocalGuideCompanionshipService'),
   },
   {
-    q: 'How much can I earn?',
-    a: 'Earnings vary by city, category, and experience. Estimates shown are based on active Buddies in popular cities. Actual earnings depend on bookings you receive. Figures are estimates only — payouts are not yet connected.',
+    q: tr('buddyHost.howMuchCanIEarn'),
+    a: tr('buddyHost.earningsVaryCityCategoryExperienceEstimates'),
   },
   {
-    q: 'How does payment work?',
-    a: 'Payouts are in development. For now, you set your rates and track estimates. Cash bookings are tracked in the app. Full payout infrastructure is coming soon.',
+    q: tr('buddyHost.howDoesPaymentWork'),
+    a: tr('buddyHost.payoutsDevelopmentNowSetRatesTrackEstimates'),
   },
   {
-    q: 'How does verification work?',
-    a: 'Applications are reviewed by our team within 3–5 business days. We review your profile, languages, and categories. Approved Buddies receive a verified badge.',
+    q: tr('buddyHost.howDoesVerificationWork'),
+    a: tr('buddyHost.applicationsReviewedOurTeamWithin35'),
   },
   {
-    q: 'What safety tools are available?',
-    a: 'Every active booking has a safety screen: Report Traveler, End Booking Early, Flag Unpaid Cash, and an Emergency Button. Trust Scores are visible for all travellers.',
+    q: tr('buddyHost.whatSafetyToolsAvailable'),
+    a: tr('buddyHost.everyActiveBookingHasSafetyScreenReport'),
   },
 ];
 
@@ -69,7 +69,7 @@ function FaqItem({ q, a }: { q: string; a: string }) {
 export default function BecomeABuddy() {
   const insets = useSafeAreaInsets();
 
-  return (
+  return (<View style={{ flex: 1 }}>
     <ScrollView
       style={s.scroll}
       contentContainerStyle={{ paddingBottom: insets.bottom + 48 }}
@@ -84,28 +84,28 @@ export default function BecomeABuddy() {
         >
           <ArrowLeft size={20} color={color.onInk} />
         </Pressable>
-        <Stamp label="RENT A BUDDY" tone="onInk" rotate={-1} style={{ marginBottom: space.md }} />
-        <Text style={s.heroTitle}>Become a Buddy</Text>
+        <Stamp label={tr('buddyHost.rentABuddy')} tone="onInk" rotate={-1} style={{ marginBottom: space.md }} />
+        <Text style={s.heroTitle}>{tr('buddyHost.becomeABuddy')}</Text>
         <Text style={s.heroSub}>
-          Share your city with travellers. Set your own schedule, earn on your terms.
+          {tr('buddyHost.shareCityTravellersSetOwnScheduleEarn')}
         </Text>
       </View>
 
       {/* Earnings estimate */}
       <View style={s.section}>
         <TravelCard style={{ padding: space.xl }}>
-          <Text style={s.kicker}>ESTIMATED EARNINGS</Text>
-          <Text style={s.earnAmt}>$20 – $80 / hour</Text>
+          <Text style={s.kicker}>{tr('buddyHost.estimatedEarnings')}</Text>
+          <Text style={s.earnAmt}>{tr('buddyHost.n2080Hour', { from: formatUsd(20), to: formatUsd(80) })}</Text>
           <Text style={s.earnNote}>
-            Based on active Buddies in popular cities. Actual earnings vary by city, category, and booking volume.
-            Payouts are not yet connected — these are estimates only.
+            {tr('buddyHost.basedActiveBuddiesPopularCitiesActual')
+}
           </Text>
         </TravelCard>
       </View>
 
       {/* What Buddies offer */}
       <View style={s.section}>
-        <Text style={s.secTitle}>What you can offer</Text>
+        <Text style={s.secTitle}>{tr('buddyHost.whatYouCanOffer')}</Text>
         <View style={s.grid}>
           {CATEGORIES.map((c) => (
             <View key={c.label} style={s.catCard}>
@@ -119,23 +119,23 @@ export default function BecomeABuddy() {
 
       {/* Safety pillars */}
       <View style={s.section}>
-        <Text style={s.secTitle}>Safety-first platform</Text>
+        <Text style={s.secTitle}>{tr('buddyHost.safetyFirstPlatform')}</Text>
         <View style={s.pillars}>
           {[
             {
               icon: '🚫',
-              title: 'Strict non-dating policy',
-              body: 'No romantic, sexual, or adult-service activities — ever. Violations are removed immediately and permanently.',
+              title: tr('buddyHost.strictNonDatingPolicy'),
+              body: tr('buddyHost.noRomanticSexualAdultServiceActivities'),
             },
             {
               icon: '⭐',
-              title: 'Trust Scores visible',
-              body: 'Every traveller has a Trust Score you can see before accepting. Read their reviews first.',
+              title: tr('buddyHost.trustScoresVisible'),
+              body: tr('buddyHost.everyTravellerHasTrustScoreCanSee'),
             },
             {
               icon: '🛡️',
-              title: 'Safety tools in every booking',
-              body: 'End Booking Early, Report Traveller, and an Emergency Button available during every active booking.',
+              title: tr('buddyHost.safetyToolsEveryBooking'),
+              body: tr('buddyHost.endBookingEarlyReportTravellerEmergency'),
             },
           ].map(({ icon, title, body }) => (
             <View key={title} style={s.pillarRow}>
@@ -151,12 +151,12 @@ export default function BecomeABuddy() {
 
       {/* How it works */}
       <View style={s.section}>
-        <Text style={s.secTitle}>How it works</Text>
+        <Text style={s.secTitle}>{tr('buddyHost.howItWorks')}</Text>
         {[
-          { n: '1', title: 'Apply', body: 'Fill out a short form: your city, languages, categories, and rates.' },
-          { n: '2', title: 'Review (3–5 days)', body: 'Our team reviews your application and activates your profile.' },
-          { n: '3', title: 'Get bookings', body: 'Travellers find you via search. Accept requests from your dashboard.' },
-          { n: '4', title: 'Track earnings', body: 'Monitor estimated earnings in your dashboard. Cash payout tools coming soon.' },
+          { n: '1', title: tr('buddyHost.apply'), body: tr('buddyHost.fillOutShortFormCityLanguagesCategories') },
+          { n: '2', title: tr('buddyHost.review35Days'), body: tr('buddyHost.ourTeamReviewsApplicationActivatesProfile') },
+          { n: '3', title: tr('buddyHost.getBookings'), body: tr('buddyHost.travellersFindViaSearchAcceptRequests') },
+          { n: '4', title: tr('buddyHost.trackEarnings'), body: tr('buddyHost.monitorEstimatedEarningsDashboardCash') },
         ].map((step) => (
           <View key={step.n} style={s.stepRow}>
             <View style={s.stepBadge}>
@@ -172,7 +172,7 @@ export default function BecomeABuddy() {
 
       {/* FAQ */}
       <View style={s.section}>
-        <Text style={s.secTitle}>Frequently asked</Text>
+        <Text style={s.secTitle}>{tr('buddyHost.frequentlyAsked')}</Text>
         <TravelCard padded={false}>
           {FAQS.map((f, i) => (
             <View
@@ -188,19 +188,19 @@ export default function BecomeABuddy() {
       {/* CTA */}
       <View style={s.ctaSection}>
         <TravelButton
-          label="Apply to become a Buddy"
+          label={tr('buddyHost.applyBecomeBuddy')}
           onPress={() => router.push('/(rent-a-buddy)/become/apply' as any)}
           variant="primary"
           full
         />
         <Text style={s.policyNote}>
-          By applying you confirm your services will be strictly non-romantic and non-adult in nature.
+          {tr('buddyHost.byApplyingConfirmServicesWillStrictly')}
         </Text>
         <Pressable accessibilityRole="link" onPress={() => router.push('/settings/community-guidelines')}>
-          <Text style={s.policyNote}>Read Community Guidelines</Text>
+          <Text style={s.policyNote}>{tr('buddyHost.readCommunityGuidelines')}</Text>
         </Pressable>
       </View>
-    </ScrollView>
+    </ScrollView><DarkTop /></View>
   );
 }
 

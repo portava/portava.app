@@ -9,18 +9,18 @@ import type { TripPlanItem, TripPlanCategory, TripPlanItemStatus } from '../../t
 import { removePlanItem, updatePlanItem, reorderTimelineStops } from '../../features/trips/planning/tripPlan.ts';
 import { LOCK_LABEL, LOCK_STYLE } from './LockTypeSelector.tsx';
 import { color, space, radius, type as t, dot } from '../../theme/tokens.ts';
-import { planDay, planTimeText, samePlanSlot } from '../../lib/planTime.ts'; import { isGemPlanSource } from '../../lib/gemPlanSource.ts';
+import { planDay, planTimeText, samePlanSlot } from '../../lib/planTime.ts'; import { isGemPlanSource } from '../../lib/gemPlanSource.ts'; import { formatISODay } from '../../lib/dateTime/formatters.ts'; import { codeText, formatDate, dayWord, tr } from '../../i18n/index.ts';
 
 // ── Category / status maps ─────────────────────────────────────────────────────
 
 export const CAT_STYLE: Record<TripPlanCategory, { bg: string; fg: string; label: string }> = {
-  accommodation: { bg: '#E2EDF0', fg: color.deep,    label: 'Stay' },
-  activity:      { bg: '#E3F1EA', fg: color.success, label: 'Activity' },
-  dining:        { bg: '#FCE9E4', fg: color.signal,  label: 'Dining' },
-  transport:     { bg: '#EFE7FA', fg: '#7A4DBF',     label: 'Transport' },
-  free_time:     { bg: '#F5F0E8', fg: '#8B6914',     label: 'Free time' },
-  meeting_point: { bg: '#FFF0D0', fg: '#B07000',     label: 'Meetup' },
-  other:         { bg: color.haze, fg: color.mute,  label: 'Other' },
+  accommodation: { bg: '#E2EDF0', fg: color.deep,    label: tr('itinerary.stay') },
+  activity:      { bg: '#E3F1EA', fg: color.success, label: tr('itinerary.activity') },
+  dining:        { bg: '#FCE9E4', fg: color.signal,  label: tr('itinerary.dining') },
+  transport:     { bg: '#EFE7FA', fg: '#7A4DBF',     label: tr('itinerary.transport') },
+  free_time:     { bg: '#F5F0E8', fg: '#8B6914',     label: tr('itinerary.freeTime') },
+  meeting_point: { bg: '#FFF0D0', fg: '#B07000',     label: tr('itinerary.meetup') },
+  other:         { bg: color.haze, fg: color.mute,  label: tr('itinerary.other') },
 };
 
 export const STATUS_STYLE: Record<string, { bg: string; fg: string }> = {
@@ -33,22 +33,22 @@ export const STATUS_STYLE: Record<string, { bg: string; fg: string }> = {
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 export function dayLabel(key: string, tripStartDate: string | null | undefined): string {
-  if (key === '__unscheduled__') return 'Unscheduled';
+  if (key === '__unscheduled__') return tr('itinerary.unscheduled');
   const d = new Date(key + 'T00:00:00');
   if (isNaN(d.getTime())) return key;
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const tomorrow = new Date(today); tomorrow.setDate(today.getDate() + 1);
   const ms = d.getTime();
-  if (ms === today.getTime()) return 'Today';
-  if (ms === tomorrow.getTime()) return 'Tomorrow';
+  if (ms === today.getTime()) return dayWord(0);
+  if (ms === tomorrow.getTime()) return dayWord(1);
   if (tripStartDate) {
     const start = new Date(tripStartDate + 'T00:00:00');
     if (!isNaN(start.getTime())) {
       const dayNum = Math.round((ms - start.getTime()) / 86_400_000) + 1;
-      if (dayNum >= 1) return `Day ${dayNum} — ${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}`;
+      if (dayNum >= 1) return `${tr('time.dayNumber', { number: dayNum })} — ${formatISODay(key, { month: 'short', day: 'numeric' })}`;
     }
   }
-  return d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+  return formatISODay(key, { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
 // ── Day bucket type ───────────────────────────────────────────────────────────
@@ -58,15 +58,15 @@ export interface DayBucket { key: string; items: TripPlanItem[] }
 // ── Warning badge strip ───────────────────────────────────────────────────────
 
 const WARN_SHORT: Record<string, string> = {
-  time_overlap:       '⚡ Conflict',
-  duplicate:          '🔁 Duplicate',
-  outside_trip_dates: '📅 Off-schedule',
-  missing_location:   '📍 No location',
+  time_overlap:       tr('itinerary.badgeConflict'),
+  duplicate:          tr('itinerary.badgeDuplicate'),
+  outside_trip_dates: tr('itinerary.badgeOffSchedule'),
+  missing_location:   tr('itinerary.badgeNoLocation'),
   // Distinct from missing_location: a location name IS known, it just lacks
   // coordinates to place on the map. Must never share missing_location's text —
   // showing "No location" next to a visible location name is self-contradictory.
-  unmapped_location:  '📍 Can\'t map',
-  cancelled_source:   '🚫 Cancelled',
+  unmapped_location:  tr('itinerary.badgeCantMap'),
+  cancelled_source:   tr('itinerary.badgeCancelled'),
 };
 
 function WarningBadges({ warnings }: { warnings: string[] }) {
@@ -76,7 +76,7 @@ function WarningBadges({ warnings }: { warnings: string[] }) {
       {warnings.map((w) => (
         <View key={w} style={wb.badge}>
           <AlertTriangle size={9} color="#B07000" />
-          <Text style={wb.text}>{WARN_SHORT[w] ?? w}</Text>
+          <Text style={wb.text}>{WARN_SHORT[w] ?? codeText(w)}</Text>
         </View>
       ))}
     </View>
@@ -143,12 +143,12 @@ function PlanItemCard({
             {item.sourceType !== 'manual' && (
               <View style={ic.sourceBadge}>
                 <Tag size={9} color={color.mute} />
-                <Text style={ic.sourceText}>{item.sourceType === 'meetup' ? 'Meetup' : isGemPlanSource(item.sourceType) ? 'Hidden Gem' : 'Place'}</Text>
+                <Text style={ic.sourceText}>{item.sourceType === 'meetup' ? tr('itinerary.meetup') : isGemPlanSource(item.sourceType) ? tr('itinerary.hiddenGem') : tr('itinerary.place')}</Text>
               </View>
             )}
             <View style={{ flex: 1 }} />
             <View style={[ic.statusBadge, { backgroundColor: statusStyle.bg }]}>
-              <Text style={[ic.statusText, { color: statusStyle.fg }]}>{item.status}</Text>
+              <Text style={[ic.statusText, { color: statusStyle.fg }]}>{codeText(item.status)}</Text>
             </View>
             {canAct && <View style={{width:20}} />}
           </View>
@@ -175,14 +175,14 @@ function PlanItemCard({
               ) : (item.category === 'accommodation' || item.category === 'meeting_point') ? (
                 <View style={[ic.metaItem, ic.locationHidden]}>
                   <MapPin size={11} color="#8B6914" />
-                  <Text style={ic.locationHiddenText}>Location TBD</Text>
+                  <Text style={ic.locationHiddenText}>{tr('itinerary.locationTbd')}</Text>
                 </View>
               ) : null}
             </View>
           )}
         </Pressable>
         {canAct && (
-          <Pressable accessibilityRole="button" accessibilityLabel={`Options for ${item.title}`}
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('itinerary.optionsFor', { title: item.title })}
             hitSlop={4} onPress={() => setMenuOpen(true)} style={ic.moreBtn}>
             <MoreHorizontal size={16} color={color.mute} />
           </Pressable>
@@ -196,56 +196,56 @@ function PlanItemCard({
 
             <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onPress(item); }}>
               <Tag size={16} color={color.deep} />
-              <Text style={ic.menuItemText}>View details</Text>
+              <Text style={ic.menuItemText}>{tr('itinerary.viewDetails')}</Text>
             </Pressable>
 
             {canAct && (
               <>
                 <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onEditPress(item); }}>
                   <Pencil size={16} color={color.deep} />
-                  <Text style={ic.menuItemText}>Edit / Reschedule</Text>
+                  <Text style={ic.menuItemText}>{tr('itinerary.editReschedule')}</Text>
                 </Pressable>
 
                 {onEarlier && (
                   <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onEarlier(); }}>
-                    <Text style={ic.menuItemText}>Move earlier</Text>
+                    <Text style={ic.menuItemText}>{tr('itinerary.moveEarlier')}</Text>
                   </Pressable>
                 )}
                 {onLater && (
                   <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onLater(); }}>
-                    <Text style={ic.menuItemText}>Move later</Text>
+                    <Text style={ic.menuItemText}>{tr('itinerary.moveLater')}</Text>
                   </Pressable>
                 )}
 
                 {planDay(item) && (
                   <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onMoveToUnscheduled(item.id); }}>
                     <Clock size={16} color={color.mute} />
-                    <Text style={ic.menuItemText}>Move to unscheduled</Text>
+                    <Text style={ic.menuItemText}>{tr('itinerary.moveToUnscheduled')}</Text>
                   </Pressable>
                 )}
 
                 {item.status !== 'done' && (
                   <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onMarkDone(item.id); }}>
                     <CheckCircle2 size={16} color={color.success} />
-                    <Text style={ic.menuItemText}>Mark as done</Text>
+                    <Text style={ic.menuItemText}>{tr('itinerary.markAsDone')}</Text>
                   </Pressable>
                 )}
                 {item.status !== 'tentative' && (
                   <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onMarkTentative(item.id); }}>
                     <Clock size={16} color={color.mute} />
-                    <Text style={ic.menuItemText}>Mark as tentative</Text>
+                    <Text style={ic.menuItemText}>{tr('itinerary.markAsTentative')}</Text>
                   </Pressable>
                 )}
 
                 <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onRemove(item.id); }}>
                   <Trash2 size={16} color={color.signal} />
-                  <Text style={[ic.menuItemText, { color: color.signal }]}>Remove from plan</Text>
+                  <Text style={[ic.menuItemText, { color: color.signal }]}>{tr('itinerary.removeFromPlan')}</Text>
                 </Pressable>
               </>
             )}
 
             <Pressable accessibilityRole="button" style={ic.menuCancel} onPress={() => setMenuOpen(false)}>
-              <Text style={ic.menuCancelText}>Cancel</Text>
+              <Text style={ic.menuCancelText}>{tr('common.cancel')}</Text>
             </Pressable>
           </ScrollView>
         </Pressable>
@@ -369,7 +369,7 @@ function DraggableItemList({
       });
     } catch {
       if (mounted.current) {
-        Alert.alert('Order not confirmed', 'Check the refreshed plan before trying again.');
+        Alert.alert(tr('itinerary.orderNotConfirmed'), tr('itinerary.checkRefreshedPlanBeforeTryingAgain'));
         onOrderUncertain?.();
       }
     } finally {
@@ -561,15 +561,15 @@ function DayGroup({
   const isUnscheduled = bucket.key === '__unscheduled__';
 
   const handleRemove = (itemId: string) => {
-    Alert.alert('Remove item', 'Remove this item from the trip plan?', [
-      { text: 'Cancel', style: 'cancel' },
+    Alert.alert(tr('itinerary.removeItem'), tr('itinerary.removeItemFromTripPlan'), [
+      { text: tr('common.cancel'), style: 'cancel' },
       {
-        text: 'Remove', style: 'destructive', onPress: async () => {
+        text: tr('common.remove'), style: 'destructive', onPress: async () => {
           try {
             await removePlanItem(tripId, itemId);
             onItemsChanged((prev) => prev.filter((i) => i.id !== itemId));
           } catch {
-            Alert.alert('Error', 'Could not remove item. Please try again.');
+            Alert.alert(tr('common.error'), tr('itinerary.couldNotRemoveItemPleaseTryAgain'));
           }
         },
       },
@@ -581,7 +581,7 @@ function DayGroup({
       const updated = await updatePlanItem(tripId, itemId, { status: 'done' });
       onItemsChanged((prev) => prev.map((i) => i.id === itemId ? updated : i));
     } catch {
-      Alert.alert('Error', 'Could not update item.');
+      Alert.alert(tr('common.error'), tr('itinerary.couldNotUpdateItem'));
     }
   };
 
@@ -590,7 +590,7 @@ function DayGroup({
       const updated = await updatePlanItem(tripId, itemId, { status: 'tentative' });
       onItemsChanged((prev) => prev.map((i) => i.id === itemId ? updated : i));
     } catch {
-      Alert.alert('Error', 'Could not update item.');
+      Alert.alert(tr('common.error'), tr('itinerary.couldNotUpdateItem'));
     }
   };
 
@@ -599,7 +599,7 @@ function DayGroup({
       const updated = await updatePlanItem(tripId, itemId, { dayDate: null, startsAt: null, endsAt: null });
       onItemsChanged((prev) => prev.map((i) => i.id === itemId ? updated : i));
     } catch {
-      Alert.alert('Error', 'Could not update item.');
+      Alert.alert(tr('common.error'), tr('itinerary.couldNotUpdateItem'));
     }
   };
 
@@ -613,7 +613,7 @@ function DayGroup({
       </View>
 
       {bucket.items.length === 0 ? (
-        hideEmptyPlaceholder ? null : <Text style={dg.emptyDay}>Nothing planned yet.</Text>
+        hideEmptyPlaceholder ? null : <Text style={dg.emptyDay}>{tr('itinerary.nothingPlannedYet')}</Text>
       ) : (
         <DraggableItemList
           key={JSON.stringify([tripId, currentUserId, isOwner, canEdit, bucket.key])}
@@ -670,7 +670,7 @@ export function TimelineView({
   if (buckets.length === 0 || buckets.every((b) => b.items.length === 0)) {
     return (
       <View style={tv.empty}>
-        <Text style={tv.emptyTitle}>No items for this filter.</Text>
+        <Text style={tv.emptyTitle}>{tr('itinerary.noItemsFilter')}</Text>
       </View>
     );
   }
@@ -679,7 +679,7 @@ export function TimelineView({
     <View style={tv.wrap}>
       {showWarningsOnly && typeof totalItemsCount === 'number' && (
         <Text style={tv.filterHint}>
-          {visibleItemsCount} of {totalItemsCount} item{totalItemsCount === 1 ? '' : 's'} shown — filtered by warnings
+          {tr('itinerary.ofItemsShownFilteredWarnings', { count: totalItemsCount, visibleItemsCount })}
         </Text>
       )}
       {buckets.map((bucket) => (
@@ -716,10 +716,10 @@ const wb = StyleSheet.create({
 const ic = StyleSheet.create({
   row:         { flexDirection: 'row', alignItems: 'stretch', marginBottom: 8 },
   rowDragging: { opacity: 0.85 },
-  handle:      { width: 28, justifyContent: 'center', alignItems: 'center', paddingRight: 2 },
+  handle:      { width: 28, justifyContent: 'center', alignItems: 'center', paddingEnd: 2 },
   card:        { backgroundColor: '#fff', borderRadius: radius.lg, padding: 12, borderWidth: 1, borderColor: color.haze, gap: 4 },
-  cardWarn:    { borderLeftWidth: 4, borderLeftColor: '#F59E0B', borderColor: '#F5D77B' },
-  top:         { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  cardWarn:    { borderStartWidth: 4, borderStartColor: '#F59E0B', borderColor: '#F5D77B' },
+  top:         { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 },
   catBadge:    { borderRadius: 5, paddingHorizontal: 6, paddingVertical: 2 },
   catText:     { fontSize: 10, fontWeight: '700' },
   lockBadge:   { borderRadius: 5, paddingHorizontal: 6, paddingVertical: 2 },
@@ -728,7 +728,7 @@ const ic = StyleSheet.create({
   sourceText:  { fontSize: 10, color: color.mute, fontWeight: '600' },
   statusBadge: { borderRadius: 5, paddingHorizontal: 6, paddingVertical: 2 },
   statusText:  { fontSize: 10, fontWeight: '700' },
-  moreBtn:     { position: 'absolute', right: 4, top: 4, height: 36, width: 36, justifyContent: 'center', alignItems: 'center' },
+  moreBtn:     { position: 'absolute', end: 4, top: 4, height: 36, width: 36, justifyContent: 'center', alignItems: 'center' },
   title:       { ...t.body, color: color.ink, fontWeight: '600', lineHeight: 20 },
   titleDone:   { textDecorationLine: 'line-through', color: color.mute },
   metaRow:     { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 2 },
@@ -755,7 +755,7 @@ const dg = StyleSheet.create({
   labelUnscheduled: { color: color.mute, fontStyle: 'italic' },
   line:             { flex: 1, height: 1, backgroundColor: color.haze },
   count:            { ...t.small, color: color.faint },
-  emptyDay:         { ...t.small, color: color.faint, paddingLeft: 18, paddingBottom: 4 },
+  emptyDay:         { ...t.small, color: color.faint, paddingStart: 18, paddingBottom: 4 },
 });
 
 const dl = StyleSheet.create({

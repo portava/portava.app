@@ -26,7 +26,7 @@ import { useNotificationScope } from '../../hooks/useNotificationScope.ts';
 import { intentKey } from '../trips/shared/tripApi.ts';
 import { completeTripRoster, getTripMembers, type FriendResult, tripInviteOutcome, type TripInviteReceipt, sendTripInvite } from '../../services/friends.ts';
 import { color, space, radius, type as t, icon } from '../../theme/tokens.ts';
-import { trackTripInviteFromPassport } from './passportTelemetry.ts';
+import { trackTripInviteFromPassport } from './passportTelemetry.ts'; import { formatStoredDay, placeWithCountry, tr as trText } from '../../i18n/index.ts';
 
 export interface TripInvitePickerSheetProps {
   visible: boolean;
@@ -57,8 +57,8 @@ export function selectInvitableTrips(trips: TripRow[], viewerUserId: string | nu
 }
 
 function tripMeta(tr: TripRow): string {
-  const place = [tr.destinationCity, tr.destinationCountry].filter((x): x is string => !!x).join(', ');
-  const dates = tr.startDate ? (tr.endDate && tr.endDate !== tr.startDate ? `${tr.startDate} – ${tr.endDate}` : tr.startDate) : null;
+  const place = placeWithCountry(tr.destinationCity, tr.destinationCountry);
+  const dates = tr.startDate ? (tr.endDate && tr.endDate !== tr.startDate ? `${formatStoredDay(tr.startDate)} – ${formatStoredDay(tr.endDate)}` : formatStoredDay(tr.startDate)) : null;
   return [place, dates].filter(Boolean).join(' · ');
 }
 
@@ -103,7 +103,7 @@ function InviteForTraveler({
       if (current()) setTrips(selectInvitableTrips(all, viewerUserId));
     } catch {
       if (!current()) return;
-      setLoadError("Couldn't load your trips.");
+      setLoadError(trText('trips.couldntLoadYourTrips'));
       setTrips([]);
     }
   }, [allowed, origin, loadTrips, viewerUserId]);
@@ -159,20 +159,20 @@ function InviteForTraveler({
 
   if (!allowed) return null;
   const openTrips = trips?.filter(trip => !tripWindowEnded(trip, now)) ?? [];
-  const name = subjectName?.trim() || 'this traveler';
+  const name = subjectName?.trim() || trText('trips.thisTraveler');
 
   return (
-    <PortavaSheet visible={visible} onClose={onClose} accessibilityLabel="Invite to trip" testID="trip-invite-picker">
+    <PortavaSheet visible={visible} onClose={onClose} accessibilityLabel={trText('trips.inviteToTrip')} testID="trip-invite-picker">
       <View style={s.header}>
         <View style={s.titleRow}>
           <CalendarPlus size={icon.s18} color={color.ink} />
-          <Text style={s.title}>Invite to a trip</Text>
+          <Text style={s.title}>{trText('trips.inviteToATrip')}</Text>
         </View>
-        <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close" testID="trip-invite-close">
+        <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel={trText('common.close')} testID="trip-invite-close">
           <X size={icon.s20} color={color.ink} />
         </Pressable>
       </View>
-      <Text style={s.sub}>Pick one of your trips to invite {name} to.</Text>
+      <Text style={s.sub}>{trText('trips.pickOneTripsInvite', { name })}</Text>
 
       {trips === null ? (
         <View style={s.center} testID="trip-invite-loading"><ActivityIndicator color={color.signal} /></View>
@@ -180,34 +180,34 @@ function InviteForTraveler({
         <View style={s.center}>
           <Text style={s.emptyText}>{loadError}</Text>
           <Pressable style={s.retryBtn} onPress={() => void load()} accessibilityRole="button" testID="trip-invite-retry">
-            <Text style={s.retryText}>Retry</Text>
+            <Text style={s.retryText}>{trText('common.retry')}</Text>
           </Pressable>
         </View>
       ) : openTrips.length === 0 ? (
         <View style={s.center} testID="trip-invite-empty">
-          <Text style={s.emptyTitle}>No trips you can invite to</Text>
-          <Text style={s.emptyText}>Only trips you host can send invitations. Create a trip first, then invite {name}.</Text>
+          <Text style={s.emptyTitle}>{trText('trips.noTripsCanInvite')}</Text>
+          <Text style={s.emptyText}>{trText('trips.onlyTripsHostCanSendInvitationsCreate', { name })}</Text>
         </View>
       ) : (
         <ScrollView style={s.list} contentContainerStyle={s.listContent} showsVerticalScrollIndicator={false}>
           {openTrips.map((tr) => {
             const state = rows[tr.id] ?? 'idle';
             const done = state === 'invited' || state === 'already' || state === 'pending';
-            const label = state === 'already' ? 'Already on trip' : state === 'pending' ? 'Already invited' : 'Invited';
+            const label = state === 'already' ? trText('trips.alreadyOnTrip') : state === 'pending' ? trText('trips.alreadyInvited') : trText('trips.invited');
             return (
               <View key={tr.id} style={s.row} testID={`trip-invite-row-${tr.id}`}>
                 <View style={s.rowIcon}><MapPin size={icon.s16} color={color.ink} /></View>
                 <View style={s.rowText}>
                   <Text style={s.rowTitle} numberOfLines={1}>{tr.title}</Text>
                   {tripMeta(tr) ? <Text style={s.rowMeta} numberOfLines={1}>{tripMeta(tr)}</Text> : null}
-                  {state === 'failed' ? <Text style={s.rowError}>Couldn't send — try again</Text> : null}
+                  {state === 'failed' ? <Text style={s.rowError}>{trText('trips.couldntSendTryAgain')}</Text> : null}
                 </View>
                 <Pressable
                   style={[s.inviteBtn, done && s.inviteBtnDone]}
                   onPress={() => void handleInvite(tr)}
                   disabled={state === 'sending' || done}
                   accessibilityRole="button"
-                  accessibilityLabel={done ? label : state === 'check' ? 'Check guest list' : `Invite to ${tr.title}`}
+                  accessibilityLabel={done ? label : state === 'check' ? trText('trips.checkGuestList') : trText('trips.inviteTo', { title: tr.title })}
                   testID={`trip-invite-btn-${tr.id}`}
                 >
                   {state === 'sending' ? (
@@ -218,7 +218,7 @@ function InviteForTraveler({
                       <Text style={s.inviteBtnDoneText}>{label}</Text>
                     </>
                   ) : (
-                    <Text style={s.inviteBtnText}>{state === 'check' ? 'Check guest list' : state === 'failed' ? 'Retry' : 'Invite'}</Text>
+                    <Text style={s.inviteBtnText}>{state === 'check' ? trText('trips.checkGuestList') : state === 'failed' ? trText('common.retry') : trText('common.invite')}</Text>
                   )}
                 </Pressable>
               </View>

@@ -111,16 +111,16 @@ export interface ShapedPresence {
   presenceAbsent: boolean;
 }
 
-function freshnessLabel(lastUpdatedAt: string | null, isStale: boolean): string {
-  if (!lastUpdatedAt) return "Not yet shared";
-  if (isStale) return "Last seen a while ago";
+function freshnessLabel(lastUpdatedAt: string | null, isStale: boolean, locale: ServerLocale): string {
+  if (!lastUpdatedAt) return tr(locale, "checkIn.notShared");
+  if (isStale) return tr(locale, "checkIn.seenLongAgo");
   const diff = Date.now() - new Date(lastUpdatedAt).getTime();
   const mins = Math.floor(diff / 60_000);
-  if (mins < 1) return "Just now";
-  if (mins < 60) return `${mins}m ago`;
+  if (mins < 1) return tr(locale, "checkIn.justNow");
+  if (mins < 60) return tr(locale, "checkIn.minutesAgo", { count: mins });
   const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  return "More than a day ago";
+  if (hrs < 24) return tr(locale, "checkIn.hoursAgo", { count: hrs });
+  return tr(locale, "checkIn.overADayAgo");
 }
 
 /**
@@ -244,14 +244,14 @@ export function circlePresenceEstimate(
  * @param profile        Public profile fields of the target user.
  * @param presenceRow    Raw DB row from circle_presence, or null if not published.
  * @param visibilityMode Effective visibility mode resolved by the access guard.
- * @param isStale        Whether the presence is considered stale.
+ * @param isStale        Whether the presence is considered stale. `locale`: the language of whoever reads the answer.
  */
 export function shapePresence(
   profile: CircleProfileSnippet,
   presenceRow: Record<string, any> | null,
   visibilityMode: string,
   isStale: boolean,
-  context: CircleContextRef,
+  context: CircleContextRef, locale: ServerLocale = SOURCE_LOCALE,
 ): ShapedPresence {
   if (!presenceRow) {
     return {
@@ -262,7 +262,7 @@ export function shapePresence(
       status: "unknown",
       statusLabel: null,
       visibilityMode,
-      freshnessLabel: "Not yet shared",
+      freshnessLabel: freshnessLabel(null, false, locale),
       lastUpdatedAt: null,
       approximateLabel: null,
       venueLabel: null,
@@ -311,7 +311,7 @@ export function shapePresence(
     status,
     statusLabel,
     visibilityMode,
-    freshnessLabel: freshnessLabel(lastUpdatedAt, isStale),
+    freshnessLabel: freshnessLabel(lastUpdatedAt, isStale, locale),
     lastUpdatedAt,
     approximateLabel,
     venueLabel,
@@ -329,3 +329,5 @@ export function shapePresence(
     presenceAbsent: false,
   };
 }
+
+import { SOURCE_LOCALE, tr, type ServerLocale } from "../i18n/index.js";

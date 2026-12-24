@@ -5,7 +5,7 @@ function calendarDay(timezone: string | null | undefined, now: number): string {
   const zone = timezone || 'UTC';
   let format = formats.get(zone);
   if (!format) {
-    try { format = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }); }
+    try { format = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }); } // locale-format-ok: makes a YYYY-MM-DD to compare
     catch { return new Date(now).toISOString().slice(0, 10); }
     if (formats.size >= 64) formats.clear();
     formats.set(zone, format);

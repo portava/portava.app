@@ -17,7 +17,7 @@ import { logger as rootLogger } from "../../lib/logger.js";
 import { NotificationPrivacyGuard, type PrivacyContext } from "./NotificationPrivacyGuard.js";
 import { NotificationPreferenceService } from "./NotificationPreferenceService.js";
 import { NotificationDeduplicationService, isCausalEventId, type NotificationLedgerFence } from "./NotificationDeduplicationService.js";
-import { renderTemplate, getTemplate, type NotificationCategory, type NotificationChannel, type NotificationPriority } from "./NotificationTemplateService.js";
+import { renderTemplate, getTemplate, type NotificationCategory, type NotificationChannel, type NotificationPriority } from "./NotificationTemplateService.js"; import { SOURCE_LOCALE, type ServerLocale } from "../../i18n/index.js"; import { noticeLocale, textIn, type LocalText } from "./noticeLanguage.js";
 
 const logger = rootLogger.child({ service: "NotificationService" });
 
@@ -34,10 +34,10 @@ export interface CreateNotificationInput {
   claimPush?: boolean;
   userId: string;
   eventType: string;
-  params?: Record<string, string>;
+  params?: Record<string, LocalText>; /** The language of `userId`, from a producer that read it for several people at once (noticeLocales). Without it, it is looked up here. */ locale?: ServerLocale;
   // overrides from template defaults:
-  title?: string;
-  body?: string;
+  title?: LocalText;
+  body?: LocalText;
   category?: NotificationCategory;
   priority?: NotificationPriority;
   channels?: string[];
@@ -140,16 +140,16 @@ export class NotificationService {
    * one is "already sent", the other is "lost".
    */
   async createDetailed(input: CreateNotificationInput, mode: 'store' | 'send' = 'store'): Promise<{ row: NotificationRow; refusal: null; dispatchQueued?: true } | { row: null; refusal: NotificationCreateRefusal }> {
-    // 1. Render template or use override values
-    let title    = input.title ?? '';
-    let body     = input.body ?? '';
+    // 1. Render template or use override values. In English first: whether there are words at all does not depend on the language.
+    let title    = textIn(SOURCE_LOCALE, input.title ?? '');
+    let body     = textIn(SOURCE_LOCALE, input.body ?? '');
     let category = input.category;
     let priority = input.priority;
     let channels = input.channels;
     let actionUrl = input.actionUrl;
 
     if (input.eventType) {
-      const rendered = renderTemplate(input.eventType, input.params ?? {});
+      const rendered = renderTemplate(input.eventType, paramsIn(SOURCE_LOCALE, input.params));
       if (rendered) {
         if (!title)    title    = rendered.title;
         if (!body)     body     = rendered.body;
@@ -165,8 +165,8 @@ export class NotificationService {
       return { row: null, refusal: 'missing_fields' };
     }
 
-    // 2. Deduplication check
-    const dedupResult = await this.dedup.check({
+    // 2. Deduplication check, with the reader's language beside it: the notice does not wait for one after the other.
+    const language = input.locale ?? noticeLocale(this.db, input.userId); const dedupResult = await this.dedup.check({
       userId:     input.userId,
       category,
       eventType:  input.eventType,
@@ -178,7 +178,7 @@ export class NotificationService {
       logger.debug('NotificationService: deduped');
       return { row: null, refusal: 'duplicate' };
     }
-
+    const locale = await language; if (locale !== SOURCE_LOCALE) ({ title, body } = wordsIn(locale, input));
     // 3. Privacy guard
     //
     // ── isPushPreview MUST ASK THE ORACLE THE ROUTER ASKS ────────────────────
@@ -213,7 +213,7 @@ export class NotificationService {
       eventType:   input.eventType,
       tripId:      input.tripId,
       isLiveShare: input.isLiveShare,
-      isPushPreview,
+      isPushPreview, locale,
     };
     const sanitised = await this.guard.sanitise(title, body, privacyCtx);
     if (sanitised.blocked && sanitised.unreadable) {
@@ -538,3 +538,15 @@ export function warnWhenClocksDiffer(createdAt: string, nowMs: number = Date.now
 }
 /** @internal Only call from tests. */
 export function _resetClockWarning(): void { lastClockWarningMs = 0; }
+
+const paramsIn = (locale: ServerLocale, params: Record<string, LocalText> | undefined): Record<string, string> =>
+  Object.fromEntries(Object.entries(params ?? {}).map(([name, text]) => [name, textIn(locale, text)]));
+
+/** The notice in the language of its reader. The producer's own words win over the template's, as in createDetailed. */
+function wordsIn(locale: ServerLocale, input: CreateNotificationInput): { title: string; body: string } {
+  const rendered = renderTemplate(input.eventType, paramsIn(locale, input.params), locale);
+  return {
+    title: textIn(locale, input.title ?? '') || (rendered?.title ?? ''),
+    body:  textIn(locale, input.body ?? '') || (rendered?.body ?? ''),
+  };
+}

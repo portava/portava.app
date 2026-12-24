@@ -1,8 +1,8 @@
-import type { Message, ThreadSummary } from '../../../services/messaging.ts';
+import type { Message, ThreadSummary } from '../../../services/messaging.ts'; import { tr } from '../../../i18n/index.ts';
 
 // Earlier API versions sent the stored JSON, including at-share place names,
 // claims and the sender's note. Only the dedicated, authorized read can use it.
-const liveLabel = 'Shared a live update.';
+const liveLabel = tr('telegraph.sharedALiveUpdate');
 function isLivePayload(body?: string | null): boolean {
   if (!body?.trimStart().startsWith('{') || !body.includes('live_reference')) return false;
   try { return JSON.parse(body)?.type === 'live_reference'; }

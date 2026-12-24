@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { localesForUsers, requestLocale, render, tr, SERVER_LOCALES, type Catalog, type ServerLocale } from "../i18n/index.js";
+import { localesForUsers, requestLocale, render, tr, visitorLocale, SERVER_LOCALES, type Catalog, type ServerLocale } from "../i18n/index.js";
 import { APP_LOCALES } from "../../../../travel-buddy-standalone/src/i18n/locales.ts";
 
-const from = (header?: string) => requestLocale({ headers: header === undefined ? {} : { "accept-language": header } });
+const asking = (header?: string) => ({ headers: header === undefined ? {} : { "accept-language": header } });
+const app = (header?: string) => requestLocale(asking(header));
+const browser = (header?: string) => visitorLocale(asking(header));
 
 /** A profiles table with a limit on ids per read, so a loop of single reads or one giant read both show. */
 function profiles(stored: Record<string, string | null>, failing = false) {
@@ -31,15 +33,24 @@ describe("languages", () => {
 });
 
 describe("the language of a request", () => {
-  it("is the app's plain header, or the best match in a browser's weighted list", () => {
-    assert.equal(from("vi"), "vi");
-    assert.equal(from("ar-EG"), "ar");
-    assert.equal(from("fr-FR,fr;q=0.9,en;q=0.5,vi;q=0.8"), "vi");
-    assert.equal(from("en;q=0.4, ar;q=0.7"), "ar");
+  it("is what the app says about itself", () => {
+    assert.equal(app("vi"), "vi");
+    assert.equal(app("ar-EG"), "ar");
+  });
+
+  // An iPhone adds its own list to every request of an app version that is English throughout.
+  it("is English for an app that says nothing about itself, whatever the phone adds", () => {
+    for (const header of ["vi-VN,vi;q=0.9,en;q=0.8", "ar;q=0.7", "vi,en"]) assert.equal(app(header), "en", header);
+  });
+
+  it("is the best match in a browser's list for our own pages", () => {
+    assert.equal(browser("fr-FR,fr;q=0.9,en;q=0.5,vi;q=0.8"), "vi");
+    assert.equal(browser("en;q=0.4, ar;q=0.7"), "ar");
+    assert.equal(browser("vi"), "vi");
   });
 
   it("is English for no header, an unknown language, a refused one or nonsense", () => {
-    for (const header of [undefined, "", "fr", "vi;q=0", ";;;,,,q=", "*"]) assert.equal(from(header), "en", String(header));
+    for (const header of [undefined, "", "fr", "vi;q=0", ";;;,,,q=", "*"]) assert.deepEqual([app(header), browser(header)], ["en", "en"], String(header));
   });
 });
 

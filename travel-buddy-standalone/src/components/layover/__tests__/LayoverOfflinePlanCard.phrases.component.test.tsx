@@ -75,3 +75,14 @@ describe('LayoverOfflinePlanCard — the return phrases, offline (L155)', () => 
     expect(textOf('layover-cached-plan-phrases-none')).toBe('No phrases are saved on this device for this layover.');
   });
 });
+
+describe('LayoverOfflinePlanCard — in the language of the app', () => {
+  it('shows what a phrase means in that language, and the English of a copy saved without it', async () => {
+    const [first, second] = SET.phrases;
+    const value = { ...SET, phrases: [first!, { ...second!, meaning: 'Xin hãy giúp tôi.' }] };
+    await render(<LayoverOfflinePlanCard nowMs={NOW} plan={plan({ translationPhrases: { available: true, value, reason: null } })} />);
+    expect(screen.getByText('Xin hãy giúp tôi.')).toBeTruthy();
+    expect(screen.queryByText(second!.english)).toBeNull();
+    expect(screen.getByText(first!.english)).toBeTruthy();
+  });
+});

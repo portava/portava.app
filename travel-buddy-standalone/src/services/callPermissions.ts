@@ -5,7 +5,7 @@
  */
 import { Alert, Linking, Platform } from 'react-native';
 import { Audio } from 'expo-av';
-import * as ImagePicker from 'expo-image-picker';
+import * as ImagePicker from 'expo-image-picker'; import { tr } from '../i18n/index.ts';
 
 export interface PermissionOutcome {
   granted: boolean;
@@ -39,14 +39,14 @@ function openSettingsSupported(): boolean {
 /** Explain a mic denial. Calls cannot proceed without the microphone. */
 export function showMicDeniedAlert(): void {
   const buttons: { text: string; onPress?: () => void; style?: 'cancel' }[] = [
-    { text: 'OK', style: 'cancel' },
+    { text: tr('common.ok'), style: 'cancel' },
   ];
   if (openSettingsSupported()) {
-    buttons.push({ text: 'Open Settings', onPress: () => { Linking.openSettings().catch(() => {}); } });
+    buttons.push({ text: tr('common.openSettings'), onPress: () => { Linking.openSettings().catch(() => {}); } });
   }
   Alert.alert(
-    'Microphone needed',
-    'Calls need microphone access. Enable microphone permission for Portava to make and receive calls.',
+    tr('calls.microphoneNeeded'),
+    tr('calls.callsNeedMicrophoneAccessEnableMicrophone'),
     buttons,
   );
 }
@@ -74,11 +74,11 @@ export async function ensureCallMediaPermissions(
   // Camera denied → voice-only is still allowed (spec §21).
   return await new Promise<'voice' | null>((resolve) => {
     Alert.alert(
-      'Camera unavailable',
-      'Camera permission is off, so video isn\u2019t available. You can still make a voice call.',
+      tr('calls.cameraUnavailable'),
+      tr('calls.cameraPermissionOffSoVideoIsntAvailable'),
       [
-        { text: 'Cancel', style: 'cancel', onPress: () => resolve(null) },
-        { text: 'Call without video', onPress: () => resolve(current() ? 'voice' : null) },
+        { text: tr('common.cancel'), style: 'cancel', onPress: () => resolve(null) },
+        { text: tr('calls.callWithoutVideo'), onPress: () => resolve(current() ? 'voice' : null) },
       ],
       { cancelable: true, onDismiss: () => resolve(null) },
     );

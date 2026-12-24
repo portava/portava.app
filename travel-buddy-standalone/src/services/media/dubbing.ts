@@ -4,7 +4,7 @@ import { captureMessagingOwnerRequest, messagingOwnerToken } from '../messagingO
 import { supabase } from '../../lib/supabase.ts';
 import { errorAbortController } from '../../lib/errorAbortController.ts'; import { answeredElsewhere } from '../../lib/answerAddress.ts';
 
-export const DUBBING_LABEL = 'AI-generated translated audio';
+const DUBBING_LABEL = 'AI-generated translated audio'; // i18n-ignore: the server's own fixed text, every answer is checked against it below; the screens show it with tr()
 export const DUBBING_DISCLOSURE_VERSION = 'synthetic-dubbing-v1';
 export interface DubbingIdentity { assetId: string; userId: string }
 const uuid = z.string().uuid();

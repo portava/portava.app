@@ -103,12 +103,12 @@ const STAGE_UNLOCKS: Record<LoadingStage, readonly MapLayer[]> = {
 };
 
 const STAGE_LABELS: Record<LoadingStage, string> = {
-  cached_geography: 'Cached geography',
-  current_position: 'Current position',
-  canonical: 'Places and events',
-  live_state: 'Live state',
-  social_state: 'Social state',
-  compass: 'Compass personalization',
+  cached_geography: tr('map.cachedGeography'),
+  current_position: tr('map.currentPosition'),
+  canonical: tr('map.placesAndEvents'),
+  live_state: tr('map.liveState'),
+  social_state: tr('map.socialState'),
+  compass: tr('map.compassPersonalization'),
 };
 
 export interface StageCapability {
@@ -359,3 +359,5 @@ export function shouldRequery(
 
   return { requery: false, reason: 'below_threshold', ...base };
 }
+
+import { tr } from '../../../i18n/index.ts';

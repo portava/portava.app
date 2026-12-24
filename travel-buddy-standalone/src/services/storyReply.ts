@@ -26,29 +26,29 @@
 import { captureMessagingLogin } from './messagingOwnerRequest.ts';
 import { currentAccountKey } from './observedOwnerSnapshot.ts';
 import { replyToStory } from './stories.ts';
-import { openDirectThread } from './messaging.ts'; import { sendSharedCard, type SharedCardSend } from '../features/telegraph/sharing/sendSharedCard.ts'; import { chatNotOpened } from '../features/telegraph/sharing/chatNotOpened.ts';
+import { openDirectThread } from './messaging.ts'; import { sendSharedCard, type SharedCardSend } from '../features/telegraph/sharing/sendSharedCard.ts'; import { chatNotOpened } from '../features/telegraph/sharing/chatNotOpened.ts'; import { tr } from '../i18n/index.ts';
 
 /** `waiting`: stored on this device, not sent yet. The caller says so (tellNotSent); a second try would make a second reply. */
 export type StoryReplyResult = { ok: true; threadId: string; waiting?: Extract<SharedCardSend, { state: 'waiting' }> } | { ok: false; message: string; /** Another account is in use now. It is told nothing. */ ended?: true };
 
 const REPLY_MAX = 1000;
 /** The story route wants a message. It gets this one for every reply; the words go to the chat alone. */
-const GATE_MESSAGE = 'Private reply';
+const GATE_MESSAGE = tr('stories.privateReply');
 
 export async function sendStoryReply(input: { storyId: string; ownerId: string; text: string }): Promise<StoryReplyResult> {
   const text = input.text.trim();
-  if (!text) return { ok: false, message: 'Write a reply first.' };
-  if (text.length > REPLY_MAX) return { ok: false, message: `Replies can be up to ${REPLY_MAX} characters.` };
+  if (!text) return { ok: false, message: tr('stories.writeAReplyFirst') };
+  if (text.length > REPLY_MAX) return { ok: false, message: tr('stories.repliesCanUpCharacters', { replyMax: REPLY_MAX }) };
 
   const account = currentAccountKey();
-  const changed = () => ({ ok: false as const, message: 'Your sign-in changed. Reopen Stories before replying.',
+  const changed = () => ({ ok: false as const, message: tr('stories.yourSignChangedReopenStoriesBeforeReplying'),
     ...(currentAccountKey() === account ? {} : { ended: true as const }) });
   // Ends with the login, not with a mute or "Not interested" elsewhere: the server checks the story itself.
   const owner = captureMessagingLogin();
   if (!owner?.isCurrent()) return changed();
   const gated = await replyToStory(input.storyId, GATE_MESSAGE, owner);
   if (!owner.isCurrent()) return changed();
-  if (!gated.ok) return { ok: false, message: 'This story is no longer available to reply to.' };
+  if (!gated.ok) return { ok: false, message: tr('stories.thisStoryNoLongerAvailableReply') };
 
   const thread = await openDirectThread(input.ownerId, owner);
   if (!owner.isCurrent()) return changed();
@@ -56,7 +56,7 @@ export async function sendStoryReply(input: { storyId: string; ownerId: string; 
     return { ok: false, message: chatNotOpened(thread) };
   }
   const threadId = thread.data.threadId;
-  const body = `Replied to your story: ${text}`;
+  const body = tr('stories.repliedToYourStory', { text });
 
   const sent = await sendSharedCard(threadId, body, {});
   switch (sent.state) {

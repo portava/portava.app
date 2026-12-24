@@ -8,7 +8,7 @@ import React from 'react';
 import { View, Text, Modal, Pressable, StyleSheet, ScrollView } from 'react-native';
 import { MapPin, X } from 'lucide-react-native';
 import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
-import type { RouteStop, RouteLeg } from '../services/routePlan.ts';
+import type { RouteStop, RouteLeg } from '../services/routePlan.ts'; import { tr } from '../i18n/index.ts';
 
 export interface RouteFullMapModalProps {
   visible: boolean;
@@ -25,14 +25,14 @@ export function RouteFullMapModal({ visible, onClose, stops }: RouteFullMapModal
       <View style={s.root}>
         <View style={s.header}>
           <MapPin size={18} color={color.deep} />
-          <Text style={s.title}>Route Map</Text>
+          <Text style={s.title}>{tr('itinerary.routeMap')}</Text>
           <Pressable onPress={onClose} hitSlop={12} style={s.closeBtn}>
             <X size={20} color={color.ink} />
           </Pressable>
         </View>
 
         <View style={s.banner}>
-          <Text style={s.bannerText}>Full map view is available in the mobile app.</Text>
+          <Text style={s.bannerText}>{tr('itinerary.fullMapViewAvailableMobileApp')}</Text>
         </View>
 
         <ScrollView contentContainerStyle={s.list}>

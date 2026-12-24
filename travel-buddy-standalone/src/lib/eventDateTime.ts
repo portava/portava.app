@@ -72,18 +72,18 @@ export type EventTimesError =
  *   and the end instant must be strictly after the start instant.
  */
 export function validateEventTimes(start: DateTimeParts, end: DateTimeParts): EventTimesError | null {
-  if (!start.dateStr) return { field: 'start', message: 'Pick a start date' };
-  if (!start.timeStr) return { field: 'start', message: 'Pick a start time' };
+  if (!start.dateStr) return { field: 'start', message: tr('events.startDateNeeded') };
+  if (!start.timeStr) return { field: 'start', message: tr('events.startTimeNeeded') };
   const startDate = composeLocalDate(start.dateStr, start.timeStr);
-  if (!startDate) return { field: 'start', message: 'Start date or time is invalid' };
+  if (!startDate) return { field: 'start', message: tr('events.startDateTimeInvalid') };
   const hasAnyEnd = !!end.dateStr || !!end.timeStr;
   if (!hasAnyEnd) return null; // start-only events are allowed
-  if (!end.dateStr) return { field: 'end', message: 'Pick an end date (or clear the end time)' };
-  if (!end.timeStr) return { field: 'end', message: 'Pick an end time (or clear the end date)' };
+  if (!end.dateStr) return { field: 'end', message: tr('events.pickEndDateClearEndTime') };
+  if (!end.timeStr) return { field: 'end', message: tr('events.pickEndTimeClearEndDate') };
   const endDate = composeLocalDate(end.dateStr, end.timeStr);
-  if (!endDate) return { field: 'end', message: 'End date or time is invalid' };
+  if (!endDate) return { field: 'end', message: tr('events.endDateTimeInvalid') };
   if (endDate.getTime() <= startDate.getTime()) {
-    return { field: 'end', message: 'End time must be after the start time' };
+    return { field: 'end', message: tr('events.endTimeMustAfterStartTime') };
   }
   return null;
 }
@@ -125,3 +125,5 @@ export function upcomingRange(now = new Date()): { dateFrom: string } {
   const start = new Date(now); start.setHours(0, 0, 0, 0);
   return { dateFrom: start.toISOString() };
 }
+
+import { tr } from '../i18n/index.ts';

@@ -23,16 +23,16 @@ import {
   View, Text, Pressable, Modal, StyleSheet,
   Platform,
 } from 'react-native';
-import { ChevronLeft, ChevronRight, X } from 'lucide-react-native';
+import { X } from 'lucide-react-native'; import { ChevronLeft, ChevronRight } from '../icons/directional.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
 import {
   toMidnight, isSameDay, isBeforeDay, isAfterDay, isBetweenDays,
   toISODate, fromISODate, formatDisplayDate, formatDisplayDateRange,
-  monthName,
-} from '../../lib/dateTime/formatters.ts';
+  monthTitle,
+} from '../../lib/dateTime/formatters.ts'; import { daysBefore, weekdayColumn, weekdayOrder, tr } from '../../i18n/index.ts';
 
-const DAY_LABELS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+// The first column is the first day of the week in the phone's calendar. In Arabic the row itself starts on the right.
 
 type SingleValue = string | null;
 type RangeValue = { start: string | null; end: string | null };
@@ -65,10 +65,10 @@ type Props = (SingleProps | RangeProps) & {
 
 /** Build a 6-row × 7-col grid of Date | null for the given year/month */
 function buildGrid(year: number, month: number): (Date | null)[][] {
-  const firstDay = new Date(year, month, 1).getDay();
+  const emptyCells = daysBefore(new Date(year, month, 1).getDay());
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const cells: (Date | null)[] = [];
-  for (let i = 0; i < firstDay; i++) cells.push(null);
+  for (let i = 0; i < emptyCells; i++) cells.push(null);
   for (let d = 1; d <= daysInMonth; d++) cells.push(new Date(year, month, d));
   while (cells.length % 7 !== 0) cells.push(null);
   const rows: (Date | null)[][] = [];
@@ -218,7 +218,7 @@ export function GlobalCalendarPicker(props: Props) {
   if (mode === 'single' && singleSel) summaryLabel = formatDisplayDate(singleSel);
   else if (mode === 'range') {
     if (rangeStart && rangeEnd) summaryLabel = formatDisplayDateRange(rangeStart, rangeEnd);
-    else if (rangeStart) summaryLabel = selectingEnd ? `${formatDisplayDate(rangeStart)} → pick end` : formatDisplayDate(rangeStart);
+    else if (rangeStart) summaryLabel = selectingEnd ? tr('discovery.pickEnd', { displayDate: formatDisplayDate(rangeStart) }) : formatDisplayDate(rangeStart);
   }
 
   // Availability can change after a date was selected or supplied by the caller.
@@ -233,27 +233,27 @@ export function GlobalCalendarPicker(props: Props) {
         <View accessibilityViewIsModal onAccessibilityEscape={onCancel} style={[s.sheet, { paddingBottom: insets.bottom + 16 }]}>
           {/* Header */}
           <View style={s.header}>
-            <Text style={s.title}>{title ?? (mode === 'range' ? 'Select Dates' : 'Select Date')}</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close calendar" style={s.closeBtn} onPress={onCancel} hitSlop={12}>
+            <Text style={s.title}>{title ?? (mode === 'range' ? tr('discovery.selectDates') : tr('discovery.selectDate'))}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('discovery.closeCalendar')} style={s.closeBtn} onPress={onCancel} hitSlop={12}>
               <X size={18} color={color.mute} />
             </Pressable>
           </View>
 
           {/* Month nav */}
           <View style={s.monthNav}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Previous month" onPress={prevMonth} hitSlop={12} style={s.navBtn}>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('discovery.previousMonth')} onPress={prevMonth} hitSlop={12} style={s.navBtn}>
               <ChevronLeft size={20} color={color.ink} />
             </Pressable>
-            <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={s.monthLabel}>{monthName(viewMonth)} {viewYear}</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Next month" onPress={nextMonth} hitSlop={12} style={s.navBtn}>
+            <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={s.monthLabel}>{monthTitle(viewYear, viewMonth)}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('discovery.nextMonth')} onPress={nextMonth} hitSlop={12} style={s.navBtn}>
               <ChevronRight size={20} color={color.ink} />
             </Pressable>
           </View>
 
           {/* Day-of-week labels */}
           <View style={s.dayLabels}>
-            {DAY_LABELS.map((l) => (
-              <Text key={l} style={s.dayLabel}>{l}</Text>
+            {weekdayOrder().map((day) => (
+              <Text key={day} style={s.dayLabel}>{weekdayColumn(day)}</Text>
             ))}
           </View>
 
@@ -304,24 +304,24 @@ export function GlobalCalendarPicker(props: Props) {
           {/* Blocked-dates note */}
           {disabledSet.size > 0 && (
             <Text style={s.blockedNote}>
-              {disabledDatesNote ?? 'Crossed-out dates are unavailable.'}
+              {disabledDatesNote ?? tr('discovery.crossedOutDatesUnavailable')}
             </Text>
           )}
 
           {/* Summary + quick actions */}
           <View style={s.footer}>
             <Pressable accessibilityRole="button" disabled={isDisabled(today)} onPress={handleToday} style={[s.todayBtn, isDisabled(today) && s.confirmDisabled]}>
-              <Text style={s.todayText}>Today</Text>
+              <Text style={s.todayText}>{tr('common.today')}</Text>
             </Pressable>
             {summaryLabel ? (
-              <Text accessibilityLiveRegion="polite" style={s.summary} numberOfLines={1}>{summaryLabel}</Text>
+              <Text accessibilityLiveRegion="polite" style={s.summary} numberOfLines={2}>{summaryLabel}</Text>
             ) : (
               <Text style={s.summaryPlaceholder}>
-                {mode === 'range' ? 'Pick a start date' : 'No date selected'}
+                {mode === 'range' ? tr('discovery.pickAStartDate') : tr('discovery.noDateSelected')}
               </Text>
             )}
             <Pressable accessibilityRole="button" onPress={handleClear} hitSlop={8}>
-              <Text style={s.clearText}>Clear</Text>
+              <Text style={s.clearText}>{tr('common.clear')}</Text>
             </Pressable>
           </View>
 
@@ -334,8 +334,8 @@ export function GlobalCalendarPicker(props: Props) {
           >
             <Text style={s.confirmText}>
               {mode === 'range' && selectingEnd && rangeStart && !rangeEnd
-                ? 'Skip end date'
-                : 'Confirm'}
+                ? tr('discovery.skipEndDate')
+                : tr('common.confirm')}
             </Text>
           </Pressable>
         </View>

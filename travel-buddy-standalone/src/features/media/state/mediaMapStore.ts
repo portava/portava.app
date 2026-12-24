@@ -28,7 +28,7 @@
  */
 import type { FreshnessClass, MediaProjection, ProjectionResult } from '../types/media.ts';
 import type { MapObject, PrivacyClass } from '../../../types/mapObjects.ts';
-import { centroidOf } from '../../../types/mapObjects.ts';
+import { centroidOf } from '../../../types/mapObjects.ts'; import { tr } from '../../../i18n/index.ts';
 
 // ── Projection shapes ─────────────────────────────────────────────────────────
 
@@ -99,7 +99,7 @@ export function clustersFromOwnMedia(media: readonly MediaProjection[]): MediaMa
     seen.add(m.id);
     const placeId = m.place?.id ?? null;
     if (!placeId) continue;
-    const label = m.place?.name ?? 'A place you captured';
+    const label = m.place?.name ?? tr('map.aPlaceYouCaptured');
     const existing = byPlace.get(placeId);
     if (existing) existing.perspectiveCount += 1;
     else byPlace.set(placeId, { placeId, label, perspectiveCount: 1, freshness: m.freshness === 'live' ? 'fresh' : m.freshness });
@@ -211,7 +211,7 @@ export function gemZonesFrom(
     if (!c) continue;
     out.push({
       gemId,
-      label: typeof o.title === 'string' && o.title.trim() ? o.title : 'Hidden gem',
+      label: typeof o.title === 'string' && o.title.trim() ? o.title : tr('map.hiddenGem'),
       lat: c.lat,
       lng: c.lng,
       treatment,
@@ -380,11 +380,11 @@ export function selectMediaMapModel(
 export function positionsUnavailableCopy(reason: PositionsUnavailableReason): string | null {
   switch (reason) {
     case 'no_location':
-      return 'Turn on location to place these on the map. Your perspectives are listed below.';
+      return tr('map.turnLocationPlaceTheseMapPerspectives');
     case 'map_disabled':
-      return 'Map positions are not available right now. Places are listed below by perspective count.';
+      return tr('map.mapPositionsNotAvailableRightNowPlaces');
     case 'map_failed':
-      return 'The map could not be reached. Places are listed below by perspective count.';
+      return tr('map.theMapCouldNotReachedPlacesListed');
     default:
       return null;
   }

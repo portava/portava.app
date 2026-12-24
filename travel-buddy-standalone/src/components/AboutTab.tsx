@@ -3,17 +3,17 @@ import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { MapPin, Calendar, User as UserIcon } from 'lucide-react-native';
 import type { OwnProfile, PublicProfile } from '../types/models.ts';
 import { color, space, radius, type as t } from '../theme/tokens.ts';
-import { TranslatedContent } from './TranslatedContent.tsx';
+import { TranslatedContent } from './TranslatedContent.tsx'; import { codeLabel, codeText, formatDate, placeWithCountry, tr } from '../i18n/index.ts';
 
 const INTEREST_LABEL: Record<string, string> = {
-  nightlife: 'Nightlife', food: 'Food', beach: 'Beach', luxury: 'Luxury',
-  culture: 'Culture', adventure: 'Adventure', wellness: 'Wellness',
-  photography: 'Photography', backpacking: 'Backpacking', shopping: 'Shopping',
-  business: 'Business', dating: 'Social', events: 'Events',
+  nightlife: codeLabel('nightlife'), food: codeLabel('food'), beach: codeLabel('beach'), luxury: codeLabel('luxury'),
+  culture: codeLabel('culture'), adventure: codeLabel('adventure'), wellness: codeLabel('wellness'),
+  photography: codeLabel('photography'), backpacking: codeLabel('backpacking'), shopping: codeLabel('shopping'),
+  business: codeLabel('business'), dating: tr('ui.social'), events: codeLabel('events'),
 };
 
 const TRAVEL_STYLE_LABEL: Record<string, string> = {
-  solo: 'Solo Traveler', couple: 'Couple', group: 'Group Traveler', business: 'Business Traveler',
+  solo: tr('ui.soloTraveler'), couple: tr('ui.couple'), group: tr('ui.groupTraveler'), business: tr('ui.businessTraveler'),
 };
 
 export function AboutTab({
@@ -28,7 +28,7 @@ export function AboutTab({
   const interests = profile.interests ?? [];
   const style = profile.travelStyle;
   const joined = profile.createdAt
-    ? new Date(profile.createdAt).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
+    ? formatDate(profile.createdAt, { month: 'long', year: 'numeric' })
     : null;
 
   const bio = profile.bio;
@@ -40,10 +40,10 @@ export function AboutTab({
   if (!hasContent) {
     return (
       <View style={ab.empty}>
-        <Text style={ab.emptyTitle}>Nothing here yet</Text>
+        <Text style={ab.emptyTitle}>{tr('ui.nothingHereYet')}</Text>
         {isOwner && (
           <Pressable style={ab.editBtn} onPress={onOpenSettings}>
-            <Text style={ab.editBtnText}>Add profile details</Text>
+            <Text style={ab.editBtnText}>{tr('ui.addProfileDetails')}</Text>
           </Pressable>
         )}
       </View>
@@ -54,38 +54,38 @@ export function AboutTab({
     <View style={ab.wrap}>
       {bio ? (
         <View style={ab.section}>
-          <Text style={ab.sectionLabel}>BIO</Text>
+          <Text style={ab.sectionLabel}>{tr('ui.bio')}</Text>
           <TranslatedContent entityType="bio" entityId={profile.id} field="bio" original={bio} style={ab.bio}><Text style={ab.bio}>{bio}</Text></TranslatedContent>
         </View>
       ) : null}
 
       {(homeCity || homeCountry) ? (
         <View style={ab.section}>
-          <Text style={ab.sectionLabel}>HOME BASE</Text>
+          <Text style={ab.sectionLabel}>{tr('ui.homeBase')}</Text>
           <View style={ab.row}>
             <MapPin size={14} color={color.deep} />
-            <Text style={ab.value}>{[homeCity, homeCountry].filter(Boolean).join(', ')}</Text>
+            <Text style={ab.value}>{placeWithCountry(homeCity, homeCountry)}</Text>
           </View>
         </View>
       ) : null}
 
       {style ? (
         <View style={ab.section}>
-          <Text style={ab.sectionLabel}>TRAVEL STYLE</Text>
+          <Text style={ab.sectionLabel}>{tr('ui.travelStyle')}</Text>
           <View style={ab.row}>
             <UserIcon size={14} color={color.ink} />
-            <Text style={ab.value}>{TRAVEL_STYLE_LABEL[style] ?? style}</Text>
+            <Text style={ab.value}>{TRAVEL_STYLE_LABEL[style] ?? codeText(style)}</Text>
           </View>
         </View>
       ) : null}
 
       {interests.length > 0 ? (
         <View style={ab.section}>
-          <Text style={ab.sectionLabel}>INTERESTS</Text>
+          <Text style={ab.sectionLabel}>{tr('ui.interests')}</Text>
           <View style={ab.chips}>
             {interests.map((i) => (
               <View key={i} style={ab.chip}>
-                <Text style={ab.chipText}>{INTEREST_LABEL[i] ?? i}</Text>
+                <Text style={ab.chipText}>{INTEREST_LABEL[i] ?? codeText(i)}</Text>
               </View>
             ))}
           </View>
@@ -94,7 +94,7 @@ export function AboutTab({
 
       {joined ? (
         <View style={ab.section}>
-          <Text style={ab.sectionLabel}>MEMBER SINCE</Text>
+          <Text style={ab.sectionLabel}>{tr('ui.memberSince')}</Text>
           <View style={ab.row}>
             <Calendar size={14} color={color.faint} />
             <Text style={ab.value}>{joined}</Text>
@@ -104,7 +104,7 @@ export function AboutTab({
 
       {isOwner && (
         <Pressable style={ab.editBtn} onPress={onOpenSettings}>
-          <Text style={ab.editBtnText}>Edit in Passport Settings</Text>
+          <Text style={ab.editBtnText}>{tr('ui.editInPassportSettings')}</Text>
         </Pressable>
       )}
     </View>

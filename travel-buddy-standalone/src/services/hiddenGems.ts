@@ -14,7 +14,7 @@ import type {
   GemState,
   GemConfidence,
   GemContributionType,
-} from '../lib/gems/gemStateDisplay.ts';
+} from '../lib/gems/gemStateDisplay.ts'; import { tr } from '../i18n/index.ts';
 
 const API_BASE = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -121,7 +121,7 @@ async function apiFetch<T>(
 ): Promise<T> {
   const scope = currentDiscoveryScope();
   const token = await freshToken();
-  if (!isCurrentDiscoveryRequest(scope, token)) throw new Error('Gem access changed. Please refresh.');
+  if (!isCurrentDiscoveryRequest(scope, token)) throw new Error(tr('gems.gemAccessChangedPleaseRefresh'));
   const reading = (options.method ?? 'GET') === 'GET';
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
@@ -133,7 +133,7 @@ async function apiFetch<T>(
     },
   });
   const json = await res.json();
-  if (reading && !isCurrentDiscoveryScope(scope)) throw new Error('Gem access changed. Please refresh.');
+  if (reading && !isCurrentDiscoveryScope(scope)) throw new Error(tr('gems.gemAccessChangedPleaseRefresh'));
   if (!res.ok) throw Object.assign(new Error((json as any).message ?? `HTTP ${res.status}`), { status: res.status, code: (json as any).error as string | undefined }); // status/code: TM-social PLAT-F37 (409 duplicate vs 403 vs outage)
   return json as T;
 }
@@ -340,7 +340,7 @@ export async function reportGem(
   const path = `/api/hidden-gems/${encodeURIComponent(gemId)}/report`;
   if (session) {
     const response = await fetchOwnedApi(path, { owner: session, method: 'POST', body: { reason, notes } });
-    if (!response.ok) throw new Error('The gem report could not be confirmed.');
+    if (!response.ok) throw new Error(tr('gems.theGemReportCouldNotConfirmed'));
     const receipt = await response.json();
     return { ok: receipt?.ok === true && typeof receipt.alreadyReported === 'boolean', alreadyReported: receipt?.alreadyReported === true };
   }
@@ -464,21 +464,21 @@ export async function updateGem(
 
 export function sensitivityLabel(level: GemSensitivity): string {
   switch (level) {
-    case 'public':               return 'Public';
-    case 'approximate':          return 'Approximate location';
-    case 'reveal_after_save':    return 'Save to reveal location';
-    case 'reveal_after_acceptance': return 'Location shown in a trip only';
-    case 'protected':            return 'Protected';
+    case 'public':               return tr('common.public');
+    case 'approximate':          return tr('gems.approximateLocation');
+    case 'reveal_after_save':    return tr('gems.saveToRevealLocation');
+    case 'reveal_after_acceptance': return tr('gems.locationShownTripOnly');
+    case 'protected':            return tr('gems.protected');
   }
 }
 
 export function verificationBadge(level: GemVerificationLevel): string {
   switch (level) {
-    case 'unverified':  return 'Unverified';
-    case 'community':   return 'Community verified';
-    case 'guide':       return 'Guide verified';
-    case 'gps_verified': return 'GPS verified';
-    case 'admin':       return 'Official';
+    case 'unverified':  return tr('gems.unverified');
+    case 'community':   return tr('gems.communityVerified');
+    case 'guide':       return tr('gems.guideVerified');
+    case 'gps_verified': return tr('gems.gpsVerified');
+    case 'admin':       return tr('gems.official');
   }
 }
 

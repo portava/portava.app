@@ -33,13 +33,13 @@ import {
   formatClaimValue,
   sourceLabel,
   whyExplanation,
-  observedVerb,
-  relativeTime,
+  observedLine,
   confidenceBand,
   sourceCountBucketFromCount,
   BAND_LABEL,
 } from '../../lib/intel/display.ts';
 import type { SourceClass, ConfidenceBand } from '../../lib/intel/contracts.ts';
+import { tr } from '../../i18n/index.ts';
 
 /** A claim carrying whether it was synthesised from the bare crowd string. */
 interface ChipClaim extends LiveIntelClaim {
@@ -178,7 +178,7 @@ export function DecisionExposureChips({ living, enabled, onResolveConflict }: De
       >
         <View style={styles.leadLabel}>
           <Radio size={12} color={color.mute} />
-          <Text style={styles.leadText}>Live intel</Text>
+          <Text style={styles.leadText}>{tr('intel.liveIntel')}</Text>
         </View>
         {claims.map((claim, i) => {
           const state = liveState(claim);
@@ -189,7 +189,7 @@ export function DecisionExposureChips({ living, enabled, onResolveConflict }: De
               key={`${claim.claimType}-${i}`}
               testID={`intel-chip-${claim.claimType}`}
               accessibilityRole="button"
-              accessibilityLabel={`${claimTypeLabel(claim.claimType)} ${formatClaimValue(claim.claimType, claim.value)}, ${liveStateLabel(state, claim.conflictState)}. Tap for why.`}
+              accessibilityLabel={tr('intel.tapForWhy', { claimTypeLabel: claimTypeLabel(claim.claimType), claimValue: formatClaimValue(claim.claimType, claim.value), liveStateLabel: liveStateLabel(state, claim.conflictState) })}
               onPress={() => setOpenClaim(claim)}
               style={({ pressed }) => [styles.chip, { borderColor: stateColor + '55' }, pressed && styles.chipPressed]}
             >
@@ -235,7 +235,7 @@ function WhySheet({
   const conflictState = normalizeConflictState(claim.conflictState);
   const conflictWhy = conflictExplanation(conflictState);
   return (
-    <PortavaSheet visible={!!claim} onClose={onClose} accessibilityLabel="Why we show this" maxHeightPercent={70}>
+    <PortavaSheet visible={!!claim} onClose={onClose} accessibilityLabel={tr('intel.whyWeShowThis')} maxHeightPercent={70}>
       <View style={sheet.container}>
         <View style={sheet.header}>
           <Text style={sheet.title}>
@@ -251,14 +251,14 @@ function WhySheet({
         {conflictWhy ? (
           <View style={[sheet.conflictBox, { borderColor: stateColor + '55' }]} testID="intel-why-conflict">
             <Text style={sheet.conflictTitle}>
-              {conflictState === 'material' ? 'Reports differ right now' : 'Reports vary a little'}
+              {conflictState === 'material' ? tr('intel.reportsDifferRightNow') : tr('intel.reportsVaryALittle')}
             </Text>
             <Text style={sheet.why}>{conflictWhy}</Text>
             {conflictState === 'material' && onResolveConflict ? (
               <Pressable
                 testID="intel-conflict-reask"
                 accessibilityRole="button"
-                accessibilityLabel="Help settle it — what's it like now?"
+                accessibilityLabel={tr('intel.helpSettleWhatsLikeNow')}
                 onPress={() => {
                   onClose();
                   onResolveConflict(claim);
@@ -266,25 +266,25 @@ function WhySheet({
                 style={({ pressed }) => [sheet.reaskBtn, pressed && { opacity: 0.85 }]}
               >
                 <Radio size={14} color={color.signal} />
-                <Text style={sheet.reaskText}>What’s it like now?</Text>
-                <Text style={sheet.reaskHint}>· 5 seconds, private</Text>
+                <Text style={sheet.reaskText}>{tr('intel.whatsItLikeNow')}</Text>
+                <Text style={sheet.reaskHint}>{'· '}{tr('intel.n5SecondsPrivate')}</Text>
               </Pressable>
             ) : null}
           </View>
         ) : null}
 
         {showBand ? (
-          <Row label="Confidence" value={BAND_LABEL[claim.band]} />
+          <Row label={tr('intel.confidence2')} value={BAND_LABEL[claim.band]} />
         ) : null}
-        <Row label="Source" value={sourceLabel(claim.sourceClass)} />
+        <Row label={tr('intel.source')} value={sourceLabel(claim.sourceClass)} />
         {/* Labelled "Freshness" (not "Observed") so it never collides with the
             "Observed" live-state pill above; the value already says "Checked …". */}
         <Row
-          label="Freshness"
+          label={tr('intel.freshness')}
           value={
             claim.observedAt
-              ? `${observedVerb(claim.sourceClass)} ${relativeTime(claim.observedAt)}`
-              : 'Recently'
+              ? observedLine(claim.sourceClass, claim.observedAt)
+              : tr('intel.recently')
           }
           icon={<Clock size={13} color={color.mute} />}
         />
@@ -292,7 +292,7 @@ function WhySheet({
         <Text style={sheet.why}>{whyExplanation(claim)}</Text>
         {claim.synthesized ? (
           <Text style={sheet.note}>
-            Detailed confidence isn't in this view yet — this reflects the latest gated live read for the place.
+            {tr('intel.detailedConfidenceIsntViewYetReflects')}
           </Text>
         ) : null}
       </View>
@@ -325,7 +325,7 @@ const styles = StyleSheet.create({
     paddingVertical: space.sm,
     gap: space.sm,
   },
-  leadLabel: { flexDirection: 'row', alignItems: 'center', gap: 4, marginRight: 2 },
+  leadLabel: { flexDirection: 'row', alignItems: 'center', gap: 4, marginEnd: 2 },
   leadText: { ...typography.metadata, color: color.mute, textTransform: 'uppercase' },
   chip: {
     flexDirection: 'row',

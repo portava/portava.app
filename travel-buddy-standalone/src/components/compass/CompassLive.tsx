@@ -27,7 +27,7 @@ import {
 import type { CompassLiveSession, CompassLiveNudge, CompassLiveSummary } from '../../services/compass.ts';
 import { subscribeNotificationEvents } from '../../services/notificationEvents.ts';
 import { sourceNames } from '../../features/live/senseNudges.ts';
-import { color, space, radius, type as t, shadow, dot} from '../../theme/tokens.ts';
+import { color, space, radius, type as t, shadow, dot} from '../../theme/tokens.ts'; import { formatSpan, tr } from '../../i18n/index.ts';
 
 const CHECK_INTERVAL_MS = 60_000;
 const LIVE_EVENT_PREFIX = 'compass.live.';
@@ -37,9 +37,9 @@ type LiveCheckIssue = { kind: 'partial'; failedSources: string[] } | { kind: 'fa
 
 function checkIssueLine(issue: LiveCheckIssue): string {
   if (issue.kind === 'partial') {
-    return `The last live check couldn't read: ${sourceNames(issue.failedSources)}. Nothing was sent from those, so this may not be everything.`;
+    return tr('compass.theLastLiveCheckCouldntReadNothing', { sourceNames: sourceNames(issue.failedSources) });
   }
-  return `Couldn't run the live check (${issue.error}). Nothing was checked — this is not "nothing happening".`;
+  return tr('compass.couldntRunLiveCheckNothingCheckedNot', { error: issue.error });
 }
 
 /** Append nudges, deduping on type+title so an SSE-driven insert and the same
@@ -196,13 +196,13 @@ export function CompassLive({
       <View style={styles.card} testID="live-summary">
         <View style={styles.head}>
           <Sparkles size={15} color={color.signal} />
-          <Text style={styles.headText}>LIVE SESSION ENDED</Text>
+          <Text style={styles.headText}>{tr('compass.liveSessionEnded')}</Text>
         </View>
         <Text style={styles.summaryLine}>
-          {summary.durationMinutes} min{summary.city ? ` in ${summary.city}` : ''} · {summary.stopsReached} stop{summary.stopsReached === 1 ? '' : 's'} reached · {summary.nudgesDelivered} nudge{summary.nudgesDelivered === 1 ? '' : 's'}
+          {formatSpan(summary.durationMinutes, 'minute', 'short')}{summary.city ? ` ${tr('compass.in2', { city: summary.city })}` : ''} · {summary.stopsReached} stop{summary.stopsReached === 1 ? '' : 's'} reached · {summary.nudgesDelivered} nudge{summary.nudgesDelivered === 1 ? '' : 's'}
         </Text>
         <Pressable style={styles.dismissBtn} onPress={() => setSummary(null)}>
-          <Text style={styles.dismissText}>Dismiss</Text>
+          <Text style={styles.dismissText}>{tr('common.dismiss')}</Text>
         </Pressable>
       </View>
     );
@@ -214,8 +214,8 @@ export function CompassLive({
       <Pressable style={styles.goLiveRow} onPress={onStart} disabled={busy} testID="live-start">
         <Radio size={16} color={color.signal} />
         <View style={{ flex: 1 }}>
-          <Text style={styles.goLiveTitle}>Go Live with Compass</Text>
-          <Text style={styles.goLiveSub}>Timely nudges while you're out — only while a session is on.</Text>
+          <Text style={styles.goLiveTitle}>{tr('compass.goLiveWithCompass')}</Text>
+          <Text style={styles.goLiveSub}>{tr('compass.timelyNudgesWhileYoureOutOnlyWhile')}</Text>
         </View>
         {busy ? <ActivityIndicator size="small" color={color.signal} /> : null}
       </Pressable>
@@ -228,26 +228,26 @@ export function CompassLive({
     <View style={styles.card} testID="live-active">
       <View style={styles.head}>
         <View style={styles.liveDot} />
-        <Text style={styles.headText}>LIVE{ctx.city ? ` · ${ctx.city.toUpperCase()}` : ''}</Text>
+        <Text style={styles.headText}>{tr('compass.live', { value: ctx.city ? ` · ${ctx.city.toUpperCase()}` : '' })}</Text>
       </View>
 
       {ctx.currentStop ? (
         <View style={styles.row}>
           <MapPin size={13} color={color.mute} />
-          <Text style={styles.rowText}>Now: {ctx.currentStop.title}</Text>
+          <Text style={styles.rowText}>{tr('compass.now', { title: ctx.currentStop.title })}</Text>
         </View>
       ) : null}
       {ctx.nextItem ? (
         <View style={styles.row}>
           <Clock size={13} color={color.mute} />
           <Text style={styles.rowText}>
-            Next: {ctx.nextItem.title}
-            {ctx.minutesToNext != null ? ` · in ~${ctx.minutesToNext} min` : ''}
+            {ctx.minutesToNext != null ? tr('compass.nextIn', { title: ctx.nextItem.title, span: formatSpan(ctx.minutesToNext, 'minute', 'short') }) : tr('compass.next', { title: ctx.nextItem.title })
+}
           </Text>
         </View>
       ) : null}
       {!ctx.currentStop && !ctx.nextItem ? (
-        <Text style={styles.rowText}>No timed plan items right now — ask Compass for ideas below.</Text>
+        <Text style={styles.rowText}>{tr('compass.noTimedPlanItemsRightNowAsk')}</Text>
       ) : null}
 
       {nudges.map((n, i) => (
@@ -261,14 +261,14 @@ export function CompassLive({
         <View style={styles.issue} testID="live-check-issue">
           <Text style={styles.issueText} testID="live-check-issue-text">{checkIssueLine(checkIssue)}</Text>
           <Pressable onPress={() => { runCheck().catch(() => {}); }} testID="live-check-retry" accessibilityRole="button">
-            <Text style={styles.issueRetry}>Try again</Text>
+            <Text style={styles.issueRetry}>{tr('common.tryAgain')}</Text>
           </Pressable>
         </View>
       ) : null}
 
       <Pressable style={styles.stopBtn} onPress={onStop} disabled={busy} testID="live-stop">
         <Square size={13} color="#fff" fill="#fff" />
-        <Text style={styles.stopText}>End live session</Text>
+        <Text style={styles.stopText}>{tr('compass.endLiveSession')}</Text>
       </Pressable>
     </View>
   );

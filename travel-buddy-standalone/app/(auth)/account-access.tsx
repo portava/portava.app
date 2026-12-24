@@ -5,7 +5,7 @@ import { SettingsScreen, SettingsSection, SettingsRow } from '../../src/componen
 import { accountAppealContact } from '../../src/lib/accountAppealContact';
 import { supabase } from '../../src/lib/supabase';
 import { useSession } from '../../src/context/SessionContext'; import { mayLogOut } from '../../src/features/trips/crew/ownShares.ts';
-import { unregisterPushDeviceOnSignOut, requestPushRegistration } from '../../src/services/pushTokenService';
+import { unregisterPushDeviceOnSignOut, requestPushRegistration } from '../../src/services/pushTokenService'; import { tr } from '../../src/i18n/index.ts';
 
 /** Public route: a GoTrue-locked account must not need a working login to find help. */
 export default function AccountAccessScreen() {
@@ -17,7 +17,7 @@ export default function AccountAccessScreen() {
     if (!contact || busy) return;
     setBusy(true); setError(null);
     try { await Linking.openURL(contact); }
-    catch { setError('Could not open the appeal service. Please try again.'); }
+    catch { setError(tr('auth.couldNotOpenAppealServicePleaseTry')); }
     finally { setBusy(false); }
   }
   async function signOut() {
@@ -29,19 +29,19 @@ export default function AccountAccessScreen() {
       const result = await supabase.auth.signOut({ scope: 'local' });
       if (result.error) throw result.error;
       router.replace('/(auth)/sign-in');
-    } catch { requestPushRegistration(); setError('Could not sign out. Please try again.'); } // review N61: still signed in, so the registration removed above is made again
+    } catch { requestPushRegistration(); setError(tr('auth.couldNotSignOutPleaseTryAgain')); } // review N61: still signed in, so the registration removed above is made again
     finally { setBusy(false); }
   }
-  return <SettingsScreen title="Account access & appeals">
-    <SettingsSection title="If your account is restricted">
-      <Text style={styles.body}>An account suspension or ban can prevent sign-in as well as activity in the app. A password reset does not overturn a moderation decision.</Text>
-      <Text style={styles.body}>Ask for a review if you believe a decision is incorrect. Include your account email or handle and any decision reference you received. Do not include your password, identity documents, or another person’s private details.</Text>
-      {contact ? <SettingsRow title={busy ? 'Opening…' : 'Request an account review'} onPress={() => { void openContact(); }} disabled={busy} />
-        : <Text accessibilityRole="alert" style={styles.body}>An external account-review contact is not available here yet. If you received a moderation notice, use the contact or appeal instructions in that notice.</Text>}
+  return <SettingsScreen title={tr('auth.accountAccessAppeals')}>
+    <SettingsSection title={tr('auth.ifAccountRestricted')}>
+      <Text style={styles.body}>{tr('auth.anAccountSuspensionBanCanPreventSign')}</Text>
+      <Text style={styles.body}>{tr('auth.askReviewIfBelieveDecisionIncorrect')}</Text>
+      {contact ? <SettingsRow title={busy ? tr('auth.opening') : tr('auth.requestAnAccountReview')} onPress={() => { void openContact(); }} disabled={busy} />
+        : <Text accessibilityRole="alert" style={styles.body}>{tr('auth.anExternalAccountReviewContactNotAvailable')}</Text>}
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
       {isAuthed ? <>
-        <SettingsRow title="In-app restrictions & appeals" onPress={() => router.push('/appeals')} />
-        <SettingsRow title={busy ? 'Please wait…' : 'Sign out of this device'} onPress={() => { void signOut(); }} disabled={busy} />
+        <SettingsRow title={tr('auth.inAppRestrictionsAppeals')} onPress={() => router.push('/appeals')} />
+        <SettingsRow title={busy ? tr('auth.pleaseWait') : tr('auth.signOutDevice')} onPress={() => { void signOut(); }} disabled={busy} />
       </> : null}
     </SettingsSection>
   </SettingsScreen>;

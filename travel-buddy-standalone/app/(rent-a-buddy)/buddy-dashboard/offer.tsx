@@ -3,8 +3,8 @@ import {
   View, Text, ScrollView, TextInput, StyleSheet, Pressable, Alert, ActivityIndicator,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Send, Plus, X } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
+import { Plus, X } from 'lucide-react-native'; import { ArrowLeft, Send } from '../../../src/components/icons/directional';
 import { TravelButton, TravelCard, TravelChip } from '../../../src/components/primitives';
 import { KeyboardSafeView } from '../../../src/components/ui/KeyboardSafeView';
 import { DatePickerField } from '../../../src/components/DatePickerField';
@@ -13,30 +13,30 @@ import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyCategory } from '../../../src/services/rentABuddy';
 import { bookingErrorCopy, noReply } from '../../../src/services/rentABuddyBookingErrors';
-import { SentCheckNotice, useSentCheck } from '../../../src/components/rentabuddy/SentCheck';
+import { SentCheckNotice, useSentCheck } from '../../../src/components/rentabuddy/SentCheck'; import { codeText, parseTypedNumber, tr } from '../../../src/i18n/index.ts';
 
 const CATEGORIES: { value: BuddyCategory; label: string }[] = [
-  { value: 'arrival', label: 'Arrival Support' },
-  { value: 'city', label: 'City Tour' },
-  { value: 'nightlife', label: 'Nightlife' },
-  { value: 'food', label: 'Food & Markets' },
-  { value: 'content', label: 'Content & Photo' },
-  { value: 'nature', label: 'Nature & Adventure' },
-  { value: 'culture', label: 'Culture & Arts' },
-  { value: 'shopping', label: 'Shopping' },
+  { value: 'arrival', label: tr('buddyHost.arrivalSupport') },
+  { value: 'city', label: tr('buddyHost.cityTour') },
+  { value: 'nightlife', label: tr('buddyHost.nightlife') },
+  { value: 'food', label: tr('buddyHost.foodMarkets') },
+  { value: 'content', label: tr('buddyHost.contentPhoto') },
+  { value: 'nature', label: tr('buddyHost.natureAdventure') },
+  { value: 'culture', label: tr('buddyHost.cultureArts') },
+  { value: 'shopping', label: tr('buddyHost.shopping') },
 ];
 
 const INCLUDED_PRESETS = [
-  'Airport pickup', 'City orientation', 'SIM card help', 'Local food stops',
-  'Temple visit', 'Night market', 'Street art walk', 'Translation support',
-  'Photo spots', 'Local transport navigation',
+  'Airport pickup', 'City orientation', 'SIM card help', 'Local food stops', // i18n-ignore: stored in English, codeText() shows them
+  'Temple visit', 'Night market', 'Street art walk', 'Translation support', // i18n-ignore: the same
+  'Photo spots', 'Local transport navigation', // i18n-ignore: the same
 ];
 
 function FieldLabel({ label, optional }: { label: string; optional?: boolean }) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: space.xs }}>
       <Text style={fl.label}>{label}</Text>
-      {optional && <Text style={fl.opt}>(optional)</Text>}
+      {optional && <Text style={fl.opt}>{tr('buddyHost.optional')}</Text>}
     </View>
   );
 }
@@ -72,25 +72,25 @@ export default function BuddyOffer() {
 
   function validate(): boolean {
     const errs: Record<string, string> = {};
-    if (!category) errs.category = 'Select a category';
-    if (!price.trim() || isNaN(parseFloat(price)) || parseFloat(price) <= 0) {
-      errs.price = 'Enter a valid price';
+    if (!category) errs.category = tr('buddyHost.selectACategory');
+    if (!((parseTypedNumber(price) ?? 0) > 0)) {
+      errs.price = tr('buddyHost.enterAValidPrice');
     }
-    if (!date.trim()) errs.date = 'Enter a proposed date';
+    if (!date.trim()) errs.date = tr('buddyHost.enterAProposedDate');
     setErrors(errs);
     return Object.keys(errs).length === 0;
   }
 
   function canSend() {
-    return category != null && price.trim().length > 0 && parseFloat(price) > 0 && date.trim().length > 0;
+    return category != null && (parseTypedNumber(price) ?? 0) > 0 && date.trim().length > 0;
   }
 
   async function handleSend() {
     if (!validate() || !category) return;
     if (!requestId) {
       Alert.alert(
-        'No request selected',
-        'Offers are sent in response to a traveller request. Open a request from your Requests Inbox first.',
+        tr('buddyHost.noRequestSelected'),
+        tr('buddyHost.offersSentResponseTravellerRequestOpen'),
       );
       return;
     }
@@ -99,7 +99,7 @@ export default function BuddyOffer() {
     setSending(true); check.clear();
     try {
       const offer = {
-        priceUsd: parseFloat(price),
+        priceUsd: parseTypedNumber(price)!,
         proposedDate: date.trim(),
         proposedTime: time.trim() || undefined,
         meetupLocation: location.trim() || undefined,
@@ -112,7 +112,7 @@ export default function BuddyOffer() {
       } else if (noReply(res)) {
         await check.look(() => rentABuddy.findSentOffer(requestId, rentABuddy.buddyOfferBody(offer), at)); // a second one would be a second offer
       } else {
-        Alert.alert('Could not send offer', bookingErrorCopy(res.error, 'Please try again.'));
+        Alert.alert(tr('buddyHost.couldNotSendOffer'), bookingErrorCopy(res.error, tr('common.pleaseTryAgain')));
       }
     } finally {
       sendLockRef.current = false;
@@ -124,35 +124,35 @@ export default function BuddyOffer() {
     return (
       <View style={[done.wrap, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
         <Text style={done.emoji}>📨</Text>
-        <Text style={done.title}>Offer sent!</Text>
+        <Text style={done.title}>{tr('buddyHost.offerSent2')}</Text>
         <Text style={done.sub}>
-          The traveller has been notified of your offer.
-          You'll see their response in Booking Requests.
+          {tr('buddyHost.theTravellerHasBeenNotifiedOfferYoull')
+}
         </Text>
-        <TravelButton label="Back to dashboard" onPress={() => router.back()} variant="primary" full />
+        <TravelButton label={tr('buddyHost.backToDashboard')} onPress={() => router.back()} variant="primary" full />
       </View>
     );
   }
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <View style={[s.header, { paddingTop: insets.top + space.md }]}>
+      <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
         <Pressable onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <ArrowLeft size={20} color={color.onInk} />
         </Pressable>
-        <Text style={s.headerTitle}>Create Offer</Text>
+        <Text style={s.headerTitle}>{tr('buddyHost.createOffer')}</Text>
       </View>
 
       <KeyboardSafeView
         contentContainerStyle={{ padding: space.lg, paddingBottom: insets.bottom + 120 }}
       >
         <Text style={s.intro}>
-          Send a custom offer in response to a traveller enquiry.
-          Set your price, date, and what's included.
+          {tr('buddyHost.sendCustomOfferResponseTravellerEnquiry')
+}
         </Text>
 
         {/* Category */}
-        <FieldLabel label="Category" />
+        <FieldLabel label={tr('buddyHost.category')} />
         {errors.category ? <Text style={s.err}>{errors.category}</Text> : null}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: space.lg }}>
           <View style={{ flexDirection: 'row', gap: space.sm }}>
@@ -171,13 +171,13 @@ export default function BuddyOffer() {
         </ScrollView>
 
         {/* Price */}
-        <FieldLabel label="Proposed price (USD)" />
+        <FieldLabel label={tr('buddyHost.proposedPriceUsd')} />
         {errors.price ? <Text style={s.err}>{errors.price}</Text> : null}
         <TextInput
           style={[fi.input, { marginBottom: space.lg }, errors.price ? fi.inputError : undefined]}
           value={price}
           onChangeText={(v) => { setPrice(v); setErrors((e) => ({ ...e, price: '' })); }}
-          placeholder="e.g. 75"
+          placeholder={tr('buddyHost.forExample', { value: 75 })}
           placeholderTextColor={color.haze}
           keyboardType="numeric"
         />
@@ -185,45 +185,45 @@ export default function BuddyOffer() {
         {/* Date + time */}
         <View style={{ flexDirection: 'row', gap: space.sm, marginBottom: space.lg }}>
           <View style={{ flex: 1 }}>
-            <FieldLabel label="Proposed date" />
+            <FieldLabel label={tr('buddyHost.proposedDate')} />
             {errors.date ? <Text style={s.err}>{errors.date}</Text> : null}
             <DatePickerField
               value={date}
               onChange={(v) => { setDate(v); setErrors((e) => ({ ...e, date: '' })); }}
-              placeholder="Select date"
+              placeholder={tr('buddyHost.selectDate')}
               style={errors.date ? fi.inputError : undefined}
             />
           </View>
           <View style={{ flex: 1 }}>
-            <FieldLabel label="Start time" optional />
+            <FieldLabel label={tr('buddyHost.startTime')} optional />
             <TimePickerField
               mode="time"
               value={time ? new Date(`1970-01-01T${time.length === 5 ? time : time.slice(0, 5)}:00`) : null}
               onChange={(d) => setTime(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`)}
               onClear={() => setTime('')}
-              placeholder="Select time"
+              placeholder={tr('buddyHost.selectTime')}
             />
           </View>
         </View>
 
         {/* Meetup location */}
-        <FieldLabel label="Meetup location" optional />
+        <FieldLabel label={tr('buddyHost.meetupLocation')} optional />
         <TextInput
           style={[fi.input, { marginBottom: space.lg }]}
           value={location}
           onChangeText={setLocation}
-          placeholder="e.g. Suvarnabhumi Airport arrivals, Gate 3"
+          placeholder={tr('buddyHost.eGSuvarnabhumiAirportArrivalsGate3')}
           placeholderTextColor={color.haze}
         />
 
         {/* Included services */}
-        <FieldLabel label="What's included" optional />
+        <FieldLabel label={tr('buddyHost.whatsIncluded')} optional />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: space.sm }}>
           <View style={{ flexDirection: 'row', gap: space.sm }}>
             {INCLUDED_PRESETS.map((item) => (
               <TravelChip
                 key={item}
-                label={item}
+                label={codeText(item)}
                 active={included.includes(item)}
                 onPress={() => toggleIncluded(item)}
               />
@@ -235,7 +235,7 @@ export default function BuddyOffer() {
             style={[fi.input, { flex: 1 }]}
             value={customIncluded}
             onChangeText={setCustomIncluded}
-            placeholder="Add custom item…"
+            placeholder={tr('buddyHost.addCustomItem')}
             placeholderTextColor={color.haze}
             onSubmitEditing={addCustom}
           />
@@ -247,7 +247,7 @@ export default function BuddyOffer() {
           <View style={custom.chips}>
             {included.map((i) => (
               <View key={i} style={custom.chip}>
-                <Text style={custom.chipText}>{i}</Text>
+                <Text style={custom.chipText}>{codeText(i)}</Text>
                 <Pressable
                   onPress={() => setIncluded((prev) => prev.filter((x) => x !== i))}
                   hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
@@ -260,21 +260,21 @@ export default function BuddyOffer() {
         )}
 
         {/* Message */}
-        <FieldLabel label="Message to traveller" optional />
+        <FieldLabel label={tr('buddyHost.messageToTraveller')} optional />
         <TextInput
           style={[fi.input, fi.multiline, { marginBottom: space.lg }]}
           value={message}
           onChangeText={setMessage}
-          placeholder="Add a personal note about this offer…"
+          placeholder={tr('buddyHost.addPersonalNoteAboutOffer')}
           placeholderTextColor={color.haze}
           multiline
         />
 
         <TravelCard style={{ padding: space.md, marginBottom: space.lg }}>
-          <Text style={s.disclaimerTitle}>Estimated only</Text>
+          <Text style={s.disclaimerTitle}>{tr('buddyHost.estimatedOnly2')}</Text>
           <Text style={s.disclaimerBody}>
-            All prices are estimates. Payouts are not yet connected.
-            This offer is subject to traveller acceptance.
+            {tr('buddyHost.allPricesEstimatesPayoutsNotYetConnected')
+}
           </Text>
         </TravelCard>
       </KeyboardSafeView>
@@ -282,7 +282,7 @@ export default function BuddyOffer() {
       <View style={[s.footer, { paddingBottom: insets.bottom + space.md }]}>
         <SentCheckNotice check={check} what="offer" onOpen={(_, sure) => router[sure ? 'replace' : 'push']('/(rent-a-buddy)/buddy-dashboard/my-offers' as any)} />
         <TravelButton
-          label={sending ? 'Sending…' : 'Send offer'}
+          label={sending ? tr('common.sending') : tr('buddyHost.sendOffer2')}
           onPress={check.locked ? undefined : () => { void handleSend(); }}
           variant={canSend() && !check.locked ? 'primary' : 'ghost'}
           full

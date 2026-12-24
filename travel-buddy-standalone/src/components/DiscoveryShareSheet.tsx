@@ -21,13 +21,13 @@ import { showAlert } from '../lib/showAlert.ts';
 import { Avatar } from './ui/Avatar.tsx';
 import {
   X,
-  Send,
   Compass,
   MapPin,
   MessageCircle,
   PlusCircle,
   Search,
 } from 'lucide-react-native';
+import { Send } from './icons/directional.tsx';
 import { closeThenNavigate } from '../lib/deferredNavigate.ts';
 import { color, space, radius, type as t, avatar, icon } from '../theme/tokens.ts';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
@@ -39,7 +39,7 @@ import { searchUsers } from '../services/follows.ts';
 import type { TravelerSearchResult } from '../services/follows.ts';
 import { useInputAccountEpoch } from '../platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import { createInputRequestScheduler } from '../platform/input-assistance/services/inputRequestScheduler.ts';
-import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/discoveryViewerScope.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/discoveryViewerScope.ts'; import { codeText, tr } from '../i18n/index.ts';
 
 export interface DiscoverySharePayload {
   sourceId: string;
@@ -69,7 +69,7 @@ function ThreadRow({
 }) {
   const isDirect = thread.threadType === 'direct' || thread.threadType === 'rent_buddy_booking';
   const other = thread.otherMembers[0];
-  const displayName = thread.title ?? (isDirect && other ? other.name : 'Chat');
+  const displayName = thread.title ?? (isDirect && other ? other.name : tr('discovery.chat'));
   const avatarUrl = isDirect && other ? other.avatarUrl : null;
 
   return (
@@ -89,7 +89,7 @@ function ThreadRow({
           {displayName}
         </Text>
         <Text style={s.threadSub} numberOfLines={1}>
-          {thread.threadType === 'trip' ? 'Trip chat' : thread.threadType === 'circle' ? 'Circle' : 'Direct message'}
+          {thread.threadType === 'trip' ? tr('discovery.tripChat') : thread.threadType === 'circle' ? tr('discovery.circle') : tr('discovery.directMessage')}
         </Text>
       </View>
       {selected && (
@@ -109,7 +109,7 @@ function UserResultRow({
   onPress: () => void;
 }) {
   const handle = user.username ? `@${user.username}` : null;
-  const displayName = user.displayName ?? handle ?? 'Unknown';
+  const displayName = user.displayName ?? handle ?? tr('common.unknown');
 
   return (
     <Pressable style={s.threadRow} onPress={onPress}>
@@ -119,7 +119,7 @@ function UserResultRow({
         {handle ? <Text style={s.threadSub} numberOfLines={1}>{handle}</Text> : null}
       </View>
       <View style={s.startChatBadge}>
-        <Text style={s.startChatText}>Send</Text>
+        <Text style={s.startChatText}>{tr('common.send')}</Text>
       </View>
     </Pressable>
   );
@@ -265,11 +265,11 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
     try {
       const threadRes = await openDirectThread(user.id);
       if (!isCurrentAction()) {
-        if (opening.stillHere()) showAlert('Could not send', 'Nothing was sent. Please try again.');
+        if (opening.stillHere()) showAlert(tr('discovery.couldNotSend'), tr('discovery.nothingSentPleaseTryAgain'));
         return;
       }
       if (!threadRes.ok || !threadRes.data) {
-        showAlert('Could not send', chatNotOpened(threadRes, { inList: hasListedChat(threads, user.id) }));
+        showAlert(tr('discovery.couldNotSend'), chatNotOpened(threadRes, { inList: hasListedChat(threads, user.id) }));
         return;
       }
       const threadId = threadRes.data.threadId;
@@ -288,9 +288,9 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
       const here = opening.stillHere();
       if (here && (sent.state === 'sent' || sent.state === 'waiting')) closeOpening();
       if (sent.state !== 'sent') tellNotSent(sent, threadId); // also after the sheet was closed
-      else if (here) showAlert('Sent!', 'Discovery place shared to your chat.');
+      else if (here) showAlert(tr('discovery.sent'), tr('discovery.discoveryPlaceSharedChat'));
     } catch {
-      if (opening.stillHere()) showAlert('Could not send', 'Something went wrong. Please try again.');
+      if (opening.stillHere()) showAlert(tr('discovery.couldNotSend'), tr('common.somethingWentWrongPleaseTryAgain'));
     } finally {
       if (endSend()) {
         sendingRef.current = false;
@@ -336,9 +336,9 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
       const here = opening.stillHere();
       if (here && (sent.state === 'sent' || sent.state === 'waiting')) closeOpening();
       if (sent.state !== 'sent') tellNotSent(sent, selectedId); // also after the sheet was closed
-      else if (here) showAlert('Sent!', 'Discovery place shared to your chat.');
+      else if (here) showAlert(tr('discovery.sent'), tr('discovery.discoveryPlaceSharedChat'));
     } catch {
-      if (opening.stillHere()) showAlert('Could not send', 'Something went wrong. Please try again.');
+      if (opening.stillHere()) showAlert(tr('discovery.couldNotSend'), tr('common.somethingWentWrongPleaseTryAgain'));
     } finally {
       if (endSend()) {
         sendingRef.current = false;
@@ -360,9 +360,9 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
             <View style={s.compassBadge}>
               <Compass size={14} color={color.onInk} />
             </View>
-            <Text style={s.title}>Share to Telegraph</Text>
+            <Text style={s.title}>{tr('discovery.shareToTelegraph')}</Text>
           </View>
-          <Pressable onPress={handleClose} hitSlop={8} accessibilityRole="button" accessibilityLabel="Close share sheet">
+          <Pressable onPress={handleClose} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr('discovery.closeShareSheet')}>
             <X size={18} color={color.mute} />
           </Pressable>
         </View>
@@ -371,7 +371,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
         {item && (
           <View style={s.preview}>
             <View style={s.previewChip}>
-              <Text style={s.previewChipText}>{item.category}</Text>
+              <Text style={s.previewChipText}>{codeText(item.category)}</Text>
             </View>
             <Text style={s.previewTitle} numberOfLines={1}>{item.title}</Text>
             <View style={s.previewLocRow}>
@@ -384,7 +384,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
         {/* Caption */}
         <TextInput
           style={s.captionInput}
-          placeholder="Add a note (optional)…"
+          placeholder={tr('discovery.addANoteOptional2')}
           placeholderTextColor={color.faint}
           value={caption}
           onChangeText={setCaption}
@@ -393,14 +393,14 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
         />
 
         {/* Thread list */}
-        <Text style={s.sectionLabel}>CHOOSE A CHAT</Text>
+        <Text style={s.sectionLabel}>{tr('discovery.chooseAChat')}</Text>
 
         {/* Search input */}
         <View style={s.searchRow}>
           <Search size={14} color={color.mute} style={{ flexShrink: 0 }} />
           <TextInput
             style={s.searchInput}
-            placeholder="Search chats or find someone…"
+            placeholder={tr('discovery.searchChatsFindSomeone')}
             placeholderTextColor={color.faint}
             value={threadSearch}
             onChangeText={handleSearchChange}
@@ -410,7 +410,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
             returnKeyType="search"
           />
           {threadSearch.length > 0 && (
-            <Pressable onPress={() => handleSearchChange('')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Clear search">
+            <Pressable onPress={() => handleSearchChange('')} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr('discovery.clearSearch')}>
               <X size={13} color={color.mute} />
             </Pressable>
           )}
@@ -429,13 +429,13 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
               <PlusCircle size={16} color={color.signal} />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={s.newThreadLabel}>New Telegraph</Text>
-              <Text style={s.newThreadSub}>Start a new conversation</Text>
+              <Text style={s.newThreadLabel}>{tr('discovery.newTelegraph')}</Text>
+              <Text style={s.newThreadSub}>{tr('discovery.startANewConversation')}</Text>
             </View>
           </Pressable>
         )}
 
-        {missing && !loadingThreads && <ChatsNotLoaded text={missing === 'all' && !threads.length ? 'Your chats could not be loaded.' : undefined} onRetry={() => { setLoadingThreads(true); void loadThreads(); }} />}
+        {missing && !loadingThreads && <ChatsNotLoaded text={missing === 'all' && !threads.length ? tr('discovery.yourChatsCouldNotLoaded') : undefined} onRetry={() => { setLoadingThreads(true); void loadThreads(); }} />}
         {loadingThreads ? (
           <View style={s.loadingRow}>
             <ActivityIndicator size="small" color={color.signal} />
@@ -444,7 +444,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
           filteredThreads.length === 0 ? missing ? null : (
             <View style={s.loadingRow}>
               <MessageCircle size={24} color={color.faint} />
-              <Text style={s.emptyLabel}>No existing chats yet.</Text>
+              <Text style={s.emptyLabel}>{tr('discovery.noExistingChatsYet')}</Text>
             </View>
           ) : (
             <FlatList
@@ -464,7 +464,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
         ) : filteredThreads.length === 0 && !searchingUsers && !userSearchFailed && userResults.length === 0 ? (
           <View style={s.loadingRow}>
             <MessageCircle size={24} color={color.faint} />
-            <Text style={s.emptyLabel}>{missing ? `No people found for "${threadSearch}". Not all of your chats could be searched.` : `No results for "${threadSearch}".`}</Text>
+            <Text style={s.emptyLabel}>{missing ? tr('discovery.noPeopleFoundNotAllChatsCould', { threadSearch }) : tr('discovery.noResultsFor', { threadSearch })}</Text>
           </View>
         ) : (
           // Search active — threads first, then People section below
@@ -485,13 +485,13 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
               <View style={{ height: 1, backgroundColor: color.haze }} />
             )}
             <View style={s.peopleDividerRow}>
-              <Text style={s.peopleDividerText}>PEOPLE</Text>
+              <Text style={s.peopleDividerText}>{tr('discovery.people')}</Text>
             </View>
             {searchingUsers ? (
               <View style={s.loadingRow}>
                 <ActivityIndicator size="small" color={color.signal} />
               </View>
-            ) : userSearchFailed ? (<View style={s.loadingRow}><Text style={s.emptyLabel}>We couldn't search people just now.</Text><Pressable onPress={() => handleSearchChange(threadSearch)} accessibilityRole="button" accessibilityLabel="Retry" hitSlop={8}><Text style={s.startChatText}>Try again</Text></Pressable></View>) : userResults.length > 0 ? (
+            ) : userSearchFailed ? (<View style={s.loadingRow}><Text style={s.emptyLabel}>{tr('discovery.weCouldntSearchPeopleJustNow')}</Text><Pressable onPress={() => handleSearchChange(threadSearch)} accessibilityRole="button" accessibilityLabel={tr('common.retry')} hitSlop={8}><Text style={s.startChatText}>{tr('common.tryAgain')}</Text></Pressable></View>) : userResults.length > 0 ? (
               userResults.map((user, i) => (
                 <View key={user.id}>
                   <UserResultRow user={user} onPress={() => handleUserResultPress(user)} />
@@ -503,7 +503,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
             ) : (
               <View style={s.loadingRow}>
                 <MessageCircle size={20} color={color.faint} />
-                <Text style={s.emptyLabel}>No people found.</Text>
+                <Text style={s.emptyLabel}>{tr('discovery.noPeopleFound')}</Text>
               </View>
             )}
           </ScrollView>
@@ -512,7 +512,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
         {/* Send button */}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Send"
+          accessibilityLabel={tr('common.send')}
           accessibilityState={{ busy: Boolean(sending) }}
           style={[s.sendBtn, (!selectedId || sending) && s.sendBtnDisabled]}
           onPress={handleSend}
@@ -523,7 +523,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
           ) : (
             <>
               <Send size={15} color={color.onInk} />
-              <Text style={s.sendLabel}>Send</Text>
+              <Text style={s.sendLabel}>{tr('common.send')}</Text>
             </>
           )}
         </Pressable>

@@ -5,7 +5,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Pressable, StyleSheet, Text, View, type AppStateStatus } from 'react-native';
 import { router } from 'expo-router';
-import { ArrowRight, CalendarClock, CalendarX, CheckCircle } from 'lucide-react-native';
+import { CalendarClock, CalendarX, CheckCircle } from 'lucide-react-native'; import { ArrowRight } from './icons/directional.tsx';
 import { Avatar } from './ui/Avatar.tsx';
 import { RsvpBar } from './RsvpBar.tsx';
 import { useSession } from '../context/SessionContext.tsx';
@@ -14,12 +14,12 @@ import { showClock, showMeetupDay, showMeetupTime } from '../lib/meetupTime.ts';
 import { getMeetup, rsvpMeetup } from '../services/meetups.ts'; import { ageRefusalPresentation } from '../lib/ageRefusal.ts'; import { showAlert } from '../lib/showAlert.ts';
 import type { AttendeePreview, MeetupCounts, MeetupCreator, MeetupTimeOption, RsvpStatus } from '../services/meetups.ts';
 import type { Message } from '../services/messaging.ts';
-import { icon, radius, space, type as t } from '../theme/tokens.ts';
+import { icon, radius, space, type as t } from '../theme/tokens.ts'; import { formatDate, tr, ltrText } from '../i18n/index.ts';
 
 /** "YYYY-MM-DD" or full ISO → "Fri Jun 27" */
 function fmtDate(isoDate: string): string {
   const d = new Date(isoDate.length === 10 ? isoDate + 'T12:00:00' : isoDate);
-  return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  return formatDate(d, { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
 /** A meetup's stored start → "Fri Jun 27 · 7:00 PM", the hour that was chosen whatever the phone's zone (lib/meetupTime.ts) */
@@ -31,7 +31,7 @@ function fmtDateTime(iso: string): string {
 }
 
 const BLOCK_SHORT: Record<string, string> = {
-  morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening', late: 'Late night',
+  morning: tr('telegraph.morning'), afternoon: tr('telegraph.afternoon'), evening: tr('telegraph.evening'), late: tr('telegraph.lateNight'),
 };
 
 /** Format a single time-poll slot as "Fri Jun 27 · 7:00 PM" (exact) or "Fri Jun 27 · Evening" (block) */
@@ -109,9 +109,9 @@ export function parseMeetupCard(
 type RsvpAction = 'going' | 'maybe' | 'declined';
 
 const RSVP_BTNS: { key: RsvpAction; label: string; emoji: string }[] = [
-  { key: 'going',    label: 'Going', emoji: '✅' },
-  { key: 'maybe',   label: 'Maybe', emoji: '🤔' },
-  { key: 'declined', label: "Can't", emoji: '❌' },
+  { key: 'going',    label: tr('telegraph.going'), emoji: '✅' },
+  { key: 'maybe',   label: tr('telegraph.maybe'), emoji: '🤔' },
+  { key: 'declined', label: tr('telegraph.cant'), emoji: '❌' },
 ];
 
 function CreatorAvatar({ creator }: { creator: MeetupCreator | null }) {
@@ -138,16 +138,16 @@ function AvatarStack({ attendees, totalGoing }: { attendees: AttendeePreview[]; 
   return (
     <View style={as.row}>
       {attendees.map((a, i) => (
-        <View key={a.id} style={[as.avatarSlot, { marginLeft: i === 0 ? 0 : -AVATAR_OVERLAP }]}>
+        <View key={a.id} style={[as.avatarSlot, { marginStart: i === 0 ? 0 : -AVATAR_OVERLAP }]}>
           <AttendeeAvatar attendee={a} />
         </View>
       ))}
       {overflow > 0 && (
-        <View style={[as.overflowBadge, { marginLeft: -AVATAR_OVERLAP }]}>
-          <Text style={as.overflowText}>+{overflow}</Text>
+        <View style={[as.overflowBadge, { marginStart: -AVATAR_OVERLAP }]}>
+          <Text style={as.overflowText}>{ltrText(`+${overflow}`)}</Text>
         </View>
       )}
-      <Text style={as.goingLabel}>going</Text>
+      <Text style={as.goingLabel}>{tr('telegraph.going2')}</Text>
     </View>
   );
 }
@@ -160,7 +160,7 @@ const makeAvatarStackStyles = (p: TelegraphPalette) => StyleSheet.create({
   avatarRing: { borderWidth: 2, borderColor: p.surfaceRaised },
   overflowBadge: { width: AVATAR_SIZE, height: AVATAR_SIZE, borderRadius: AVATAR_SIZE / 2, borderWidth: 2, borderColor: p.surfaceRaised, backgroundColor: p.haze, alignItems: 'center', justifyContent: 'center', zIndex: 1 },
   overflowText: { fontSize: 9, fontWeight: '700', color: p.mute },
-  goingLabel: { fontSize: 10, color: p.mute, fontWeight: '500', marginLeft: 2 },
+  goingLabel: { fontSize: 10, color: p.mute, fontWeight: '500', marginStart: 2 },
 });
 
 export function MeetupCard({ payload, mine }: { payload: MeetupCardPayload; mine: boolean }) { const { palette, styles: mc } = useTelegraphTheme(makeMeetupStyles);
@@ -254,8 +254,8 @@ export function MeetupCard({ payload, mine }: { payload: MeetupCardPayload; mine
         setMyRsvp(prev);
         setCounts(prevCounts);
         const age = ageRefusalPresentation(res.reason, res.message, 'meetup'); const act = age?.action;
-        if (!age) showAlert('Error', res.message ?? 'Could not RSVP');
-        else showAlert(age.title, age.body, act ? [{ text: 'Not now', style: 'cancel' }, { text: act.label, onPress: () => router.push(act.route as never) }] : undefined);
+        if (!age) showAlert(tr('common.error'), res.message ?? tr('telegraph.couldNotRsvp'));
+        else showAlert(age.title, age.body, act ? [{ text: tr('common.notNow'), style: 'cancel' }, { text: act.label, onPress: () => router.push(act.route as never) }] : undefined);
       }
     } finally {
       rsvpingLockRef.current = false;
@@ -279,7 +279,7 @@ export function MeetupCard({ payload, mine }: { payload: MeetupCardPayload; mine
       (a.proposedDate + (a.proposedTime ?? '')).localeCompare(b.proposedDate + (b.proposedTime ?? ''))
     );
     const firstLabel = fmtTimeOption(sorted[0]);
-    pendingWhen = sorted.length > 1 ? `${firstLabel} +${sorted.length - 1} more` : firstLabel;
+    pendingWhen = sorted.length > 1 ? tr('telegraph.more2', { firstLabel, count: sorted.length - 1 }) : firstLabel;
   } else if (approxDateStr) {
     pendingWhen = `${fmtDate(approxDateStr)}${timeBlock ? ` · ${BLOCK_SHORT[timeBlock] ?? timeBlock}` : ''}`;
   }
@@ -306,11 +306,11 @@ export function MeetupCard({ payload, mine }: { payload: MeetupCardPayload; mine
             : isCancelled ? <CalendarX size={14} color={palette.attention} /> : <CalendarClock size={14} color={palette.operational} />}
         </View>
         <Text style={[mc.label, isConfirmed && mc.labelConfirmed, isCancelled && mc.labelCancelled]}>
-          {isCancelled ? 'Cancelled' : isConfirmed ? 'Confirmed' : 'Meetup'}
+          {isCancelled ? tr('telegraph.cancelled2') : isConfirmed ? tr('telegraph.confirmed') : tr('telegraph.meetup')}
         </Text>
         {!isConfirmed && !isCancelled && (
           <View style={mc.pendingBadge}>
-            <Text style={mc.pendingBadgeText}>Voting in progress</Text>
+            <Text style={mc.pendingBadgeText}>{tr('telegraph.votingInProgress')}</Text>
           </View>
         )}
       </View>
@@ -324,12 +324,12 @@ export function MeetupCard({ payload, mine }: { payload: MeetupCardPayload; mine
         >
           <CreatorAvatar creator={creator} />
           <Text style={mc.creatorText} numberOfLines={1}>
-            {creator?.displayName ?? 'Someone'} planned a meetup
+            {tr('telegraph.plannedAMeetup', { displayName: creator?.displayName ?? tr('common.someone') })}
           </Text>
         </Pressable>
       ) : null}
 
-      <Pressable accessibilityRole="button" accessibilityLabel={isCancelled ? `Cancelled: ${fetchedLive?.title ?? payload.title}` : undefined} onPress={openMeetup}>
+      <Pressable accessibilityRole="button" accessibilityLabel={isCancelled ? tr('telegraph.cancelled3', { title: fetchedLive?.title ?? payload.title }) : undefined} onPress={openMeetup}>
         <Text style={[mc.title, mine && mc.titleMine]} numberOfLines={2}>{fetchedLive?.title ?? payload.title}</Text>
       </Pressable>
       {goingAttendees.length > 0 && (
@@ -382,12 +382,12 @@ export function MeetupCard({ payload, mine }: { payload: MeetupCardPayload; mine
         </View>
       ) : isConfirmed ? (
         <View style={mc.footer}>
-          <Text style={[mc.see, mine && mc.seeMine]}>Tap to view details</Text>
+          <Text style={[mc.see, mine && mc.seeMine]}>{tr('telegraph.tapToViewDetails')}</Text>
           <ArrowRight size={12} color={mine ? palette.mute : palette.success} />
         </View>
       ) : (
         <View style={mc.footer}>
-          <Text style={[mc.see, mine && mc.seeMine]}>Tap to view meetup</Text>
+          <Text style={[mc.see, mine && mc.seeMine]}>{tr('telegraph.tapToViewMeetup')}</Text>
           <ArrowRight size={12} color={mine ? palette.mute : palette.operational} />
         </View>
       )}
@@ -404,7 +404,7 @@ const makeMeetupStyles = (p: TelegraphPalette) => StyleSheet.create({ // census 
   iconConfirmed: { backgroundColor: p.success + '22' },
   label: { ...t.small, color: p.mute, fontWeight: '700', fontSize: 10, letterSpacing: 0.5, textTransform: 'uppercase' },
   labelConfirmed: { color: p.success }, labelCancelled: { color: p.attention },
-  pendingBadge: { marginLeft: 'auto', backgroundColor: p.scheme === 'dark' ? '#3D3416' : '#FFF3CD', borderRadius: 4, paddingHorizontal: 5, paddingVertical: 1 },
+  pendingBadge: { marginStart: 'auto', backgroundColor: p.scheme === 'dark' ? '#3D3416' : '#FFF3CD', borderRadius: 4, paddingHorizontal: 5, paddingVertical: 1 },
   pendingBadgeText: { fontSize: 9, fontWeight: '600', color: p.scheme === 'dark' ? '#E8C766' : '#856404', letterSpacing: 0.3 },
   title: { ...t.bodyStrong, color: p.recvText, fontWeight: '700' },
   titleMine: { color: p.recvText },

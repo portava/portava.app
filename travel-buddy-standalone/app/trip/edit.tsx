@@ -28,12 +28,12 @@ import {
   prepareTripDestinationForSave,
 } from '../../src/platform/input-assistance/geographic/tripDestination.ts';
 import type { CanonicalPlaceBinding } from '../../src/platform/input-assistance/geographic/canonicalBinding.ts';
-import type { TripVisibility } from '../../src/types/models';
+import type { TripVisibility } from '../../src/types/models'; import { tr as trText } from '../../src/i18n/index.ts'; import { networkText, placeToShow } from '../../src/lib/tripEventWords.ts';
 
 const VISIBILITY_OPTIONS: { value: TripVisibility; label: string }[] = [
-  { value: 'private', label: 'Private' },
-  { value: 'buddies', label: 'Buddies only' },
-  { value: 'public', label: 'Public' },
+  { value: 'private', label: trText('common.private') },
+  { value: 'buddies', label: trText('trips.buddiesOnly') },
+  { value: 'public', label: trText('common.public') },
 ];
 
 export default function EditTrip() {
@@ -107,10 +107,10 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
 
   useEffect(() => {
     if (!live) { setLoading(false); return; }
-    if (!id) { setLoadError('Trip not found.'); setLoading(false); return; }
+    if (!id) { setLoadError(trText('trips.tripNotFound2')); setLoading(false); return; }
     getTrip(id).then(async (tr) => {
       if (!active.current) return;
-      if (!tr || tr.id !== id) { setLoadError('Trip not found.'); setLoading(false); return; }
+      if (!tr || tr.id !== id) { setLoadError(trText('trips.tripNotFound2')); setLoading(false); return; }
       if (tr.ownerId !== userId) {
         // Co-hosts can manage trip settings too (same permission model as
         // trip/[id].tsx's isOwnerOrCohost checks) — only block true outsiders.
@@ -139,7 +139,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
       setAllowJoinRequests(tr.allowJoinRequests);
       setShowInDiscovery(tr.showInDiscovery);
       setLoading(false);
-    }).catch(() => { setLoadError('Could not load trip.'); setLoading(false); });
+    }).catch(() => { setLoadError(trText('trips.couldNotLoadTrip')); setLoading(false); });
   }, [id, live, userId]);
 
   // Load existing destinations when multi-city is toggled on
@@ -162,13 +162,13 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
       }
     }).catch(() => {
       setDestinations([]);
-      setDestinationsError("Couldn't load this trip's stops. Editing them now could duplicate stops that are already saved.");
+      setDestinationsError(trText('trips.couldntLoadTripsStopsEditingThemNow'));
     });
   }, [multiCity, id, live]);
 
   const pickCover = useCallback(async () => {
     const assets = await pickMedia({
-      title: 'Add cover',
+      title: trText('trips.addCover'),
       mediaTypes: ['images', 'videos'],
       quality: 0.9,
       videoMaxDuration: VIDEO_MAX_DURATION_SECONDS.trip,
@@ -192,17 +192,17 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
       if (!active.current) return;
       if (!upload.ok || !upload.url) {
         const uploadMsg =
-          upload.errorKind === 'rate_limited' ? 'Too many uploads — please wait a moment and try again.' :
-          upload.errorKind === 'invalid_payload' ? "This file couldn't be read — try a different photo." :
-          (upload.message ?? 'Could not upload cover. Please try again.');
-        showAlert('Upload failed', uploadMsg);
+          upload.errorKind === 'rate_limited' ? trText('trips.tooManyUploadsPleaseWaitMomentTry') :
+          upload.errorKind === 'invalid_payload' ? trText('trips.thisFileCouldntReadTryDifferentPhoto') :
+          (upload.message ?? trText('trips.couldNotUploadCoverPleaseTryAgain'));
+        showAlert(trText('trips.uploadFailed'), uploadMsg);
         return;
       }
       setCoverUrl(upload.url);
       setCoverMediaType(isVideo ? 'video' : 'image');
       setCoverImageDims({ width: upload.width ?? null, height: upload.height ?? null });
     } catch {
-      if (active.current) showAlert('Upload failed', 'Could not upload cover. Please try again.');
+      if (active.current) showAlert(trText('trips.uploadFailed'), trText('trips.couldNotUploadCoverPleaseTryAgain'));
     } finally {
       setUploading(false);
     }
@@ -223,9 +223,9 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
     saveLock.current = true;
 
     setError(null);
-    if (!title.trim()) { setError('Trip name is required.'); saveLock.current = false; return; }
-    if (!place) { setError('Destination is required.'); saveLock.current = false; return; }
-    if (!userId || !id) { setError('Sign in to edit trips.'); saveLock.current = false; return; }
+    if (!title.trim()) { setError(trText('trips.tripNameIsRequired')); saveLock.current = false; return; }
+    if (!place) { setError(trText('trips.destinationIsRequired')); saveLock.current = false; return; }
+    if (!userId || !id) { setError(trText('trips.signEditTrips')); saveLock.current = false; return; }
     setBusy(true);
     try {
       // Canonical-resolution fix (audit bug): a destination that was hydrated
@@ -238,7 +238,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
       // and makes the Trip Kernel record a change to the reviewed itinerary.
       const original = opened.current;
       const trip = original?.trip;
-      if (!original || original.viewer !== userId || trip?.id !== id) { setError('Reopen this trip to edit it.'); return; }
+      if (!original || original.viewer !== userId || trip?.id !== id) { setError(trText('trips.reopenTripEdit')); return; }
       const sendDates = datesSent.current || startDate !== (trip.startDate ?? null) || endDate !== (trip.endDate ?? null);
       const renameOnly = title.trim() !== trip.title
         && place === original.destination && !destBinding
@@ -277,7 +277,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
         ...tripDestinationGeoForEdit({ repicked: destBinding !== null || place.source !== 'legacy', storedHasPoint: storedHasPoint.current }, destBinding, dest),
       }, { viewerId: userId, isCurrent: () => active.current });
       if (!active.current) return;
-      if (updated?.id !== id) { setError('Could not save changes. Try again.'); return; }
+      if (updated?.id !== id) { setError(trText('trips.couldNotSaveChangesTryAgain')); return; }
       if (!navigation.isFocused()) return;
       // Search and direct links can open the editor without a matching detail below it.
       const stack = navigation.getState();
@@ -288,7 +288,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
         router.replace(`/trip/${encodeURIComponent(id)}` as any);
       }
     } catch (e: any) {
-      setError(e?.message ?? 'Something went wrong.');
+      setError(e?.message ? networkText(e) : trText('common.somethingWentWrong2'));
     } finally {
       setBusy(false);
       saveLock.current = false;
@@ -298,9 +298,9 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
   if (!live) {
     return (
       <View style={{ flex: 1, backgroundColor: color.paper }}>
-        <AppHeader variant="detail" title="Edit trip" onBack={leaveEditor} />
+        <AppHeader variant="detail" title={trText('trips.editTrip2')} onBack={leaveEditor} />
         <View style={styles.center}>
-          <Text style={styles.errorText}>Sign in to edit trips.</Text>
+          <Text style={styles.errorText}>{trText('trips.signEditTrips')}</Text>
         </View>
       </View>
     );
@@ -309,7 +309,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
   if (loading) {
     return (
       <View style={{ flex: 1, backgroundColor: color.paper }}>
-        <AppHeader variant="detail" title="Edit trip" onBack={leaveEditor} />
+        <AppHeader variant="detail" title={trText('trips.editTrip2')} onBack={leaveEditor} />
         <View style={styles.center}><ActivityIndicator color={color.signal} /></View>
       </View>
     );
@@ -318,9 +318,9 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
   if (notOwner) {
     return (
       <View style={{ flex: 1, backgroundColor: color.paper }}>
-        <AppHeader variant="detail" title="Edit trip" onBack={leaveEditor} />
+        <AppHeader variant="detail" title={trText('trips.editTrip2')} onBack={leaveEditor} />
         <View style={styles.center}>
-          <Text style={styles.errorText}>Only the trip owner can edit this trip.</Text>
+          <Text style={styles.errorText}>{trText('trips.onlyTripOwnerCanEditTrip')}</Text>
         </View>
       </View>
     );
@@ -329,7 +329,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
   if (loadError) {
     return (
       <View style={{ flex: 1, backgroundColor: color.paper }}>
-        <AppHeader variant="detail" title="Edit trip" onBack={leaveEditor} />
+        <AppHeader variant="detail" title={trText('trips.editTrip2')} onBack={leaveEditor} />
         <View style={styles.center}>
           <Text style={styles.errorText}>{loadError}</Text>
         </View>
@@ -340,22 +340,22 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
   const startD = startDate ? fromISODate(startDate) : null;
   const endD = endDate ? fromISODate(endDate) : null;
   const datesText = startD && endD ? `${formatDisplayDate(startD)} – ${formatDisplayDate(endD)}`
-    : startD ? `From ${formatDisplayDate(startD)}`
-    : endD ? `Until ${formatDisplayDate(endD)}`
-    : 'Add start & end dates';
+    : startD ? trText('trips.from', { displayDate: formatDisplayDate(startD) })
+    : endD ? trText('trips.until', { displayDate: formatDisplayDate(endD) })
+    : trText('trips.addStartEndDates');
 
   return (
     <KeyboardSafeScrollView style={{ backgroundColor: color.paper }}>
-      <AppHeader variant="detail" title="Edit trip" onBack={leaveEditor} />
+      <AppHeader variant="detail" title={trText('trips.editTrip2')} onBack={leaveEditor} />
       <ScrollView
         contentContainerStyle={{ padding: space.lg, gap: space.lg }}
         keyboardShouldPersistTaps="handled"
       >
         <View>
-          <Text style={styles.label}>Trip name</Text>
+          <Text style={styles.label}>{trText('trips.tripName')}</Text>
           <TextInput
             style={styles.input}
-            placeholder="e.g. Visayas, June"
+            placeholder={trText('trips.eGVisayasJune')}
             placeholderTextColor={color.faint}
             value={title}
             onChangeText={setTitle}
@@ -365,15 +365,15 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
 
         <View>
           <View style={styles.destinationHeader}>
-            <Text style={styles.label}>Destination</Text>
+            <Text style={styles.label}>{trText('trips.destination')}</Text>
             <View style={styles.multiCityRow}>
-              <Text style={styles.multiCityLabel}>Multi-city</Text>
+              <Text style={styles.multiCityLabel}>{trText('trips.multiCity')}</Text>
               <Switch
                 value={multiCity}
                 onValueChange={setMultiCity}
                 trackColor={{ true: color.signal, false: color.haze }}
                 thumbColor={color.paperRaised}
-                accessibilityLabel="Toggle multi-city mode"
+                accessibilityLabel={trText('trips.toggleMultiCityMode')}
               />
             </View>
           </View>
@@ -390,13 +390,13 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
             )
           ) : (
             <View style={styles.pickerField}>
-              <Pressable style={styles.pickerOpen} onPress={() => setPlaceOpen(true)} accessibilityRole="button" accessibilityLabel={`Destination: ${place ? place.displayName : 'Choose a city…'}`}>
+              <Pressable style={styles.pickerOpen} onPress={() => setPlaceOpen(true)} accessibilityRole="button" accessibilityLabel={trText('trips.destination2', { displayName: place ? placeToShow(place) : trText('trips.chooseACity') })}>
                 <MapPin size={15} color={place ? color.signal : color.faint} />
                 <Text style={[styles.pickerText, !place && styles.pickerPlaceholder]} numberOfLines={1}>
-                  {place ? place.displayName : 'Choose a city…'}
+                  {place ? placeToShow(place) : trText('trips.chooseACity')}
                 </Text>
               </Pressable>
-              {place && <Pressable style={styles.pickerClear} onPress={() => { setPlace(null); setDestBinding(null); }} accessibilityRole="button" accessibilityLabel="Clear destination">
+              {place && <Pressable style={styles.pickerClear} onPress={() => { setPlace(null); setDestBinding(null); }} accessibilityRole="button" accessibilityLabel={trText('trips.clearDestination')}>
                 <X size={14} color={color.mute} />
               </Pressable>}
             </View>
@@ -404,20 +404,20 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
         </View>
 
         <View>
-          <Text style={styles.label}>Trip dates (optional)</Text>
+          <Text style={styles.label}>{trText('trips.tripDatesOptional')}</Text>
           <View style={styles.pickerField}>
-            <Pressable style={styles.pickerOpen} onPress={() => setCalOpen(true)} accessibilityRole="button" accessibilityLabel={`Trip dates: ${datesText}`}>
+            <Pressable style={styles.pickerOpen} onPress={() => setCalOpen(true)} accessibilityRole="button" accessibilityLabel={trText('trips.tripDates', { datesText })}>
               <CalendarDays size={15} color={(startDate || endDate) ? color.signal : color.faint} />
               <Text style={[styles.pickerText, !(startDate || endDate) && styles.pickerPlaceholder]}>{datesText}</Text>
             </Pressable>
-            {(startDate || endDate) && <Pressable style={styles.pickerClear} onPress={() => { setStartDate(null); setEndDate(null); }} accessibilityRole="button" accessibilityLabel="Clear trip dates">
+            {(startDate || endDate) && <Pressable style={styles.pickerClear} onPress={() => { setStartDate(null); setEndDate(null); }} accessibilityRole="button" accessibilityLabel={trText('trips.clearTripDates')}>
               <X size={14} color={color.mute} />
             </Pressable>}
           </View>
         </View>
 
         <View>
-          <Text style={styles.label}>Cover photo or video (optional)</Text>
+          <Text style={styles.label}>{trText('trips.coverPhotoVideoOptional')}</Text>
           {coverUrl ? (
             <View style={styles.coverPreview}>
               {coverMediaType === 'video' ? (
@@ -430,20 +430,20 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
                   style={styles.coverBtn}
                   onPress={pickCover}
                   disabled={uploading}
-                  accessibilityLabel="Change cover"
+                  accessibilityLabel={trText('trips.changeCover')}
                 >
                   {uploading
                     ? <ActivityIndicator size="small" color={color.signal} />
-                    : <Text style={styles.coverBtnText}>Change</Text>
+                    : <Text style={styles.coverBtnText}>{trText('common.change')}</Text>
                   }
                 </Pressable>
                 <Pressable
                   style={[styles.coverBtn, styles.coverBtnRemove]}
                   onPress={removeCover}
                   disabled={uploading}
-                  accessibilityLabel="Remove cover"
+                  accessibilityLabel={trText('trips.removeCover')}
                 >
-                  <Text style={[styles.coverBtnText, { color: color.mute }]}>Remove</Text>
+                  <Text style={[styles.coverBtnText, { color: color.mute }]}>{trText('common.remove')}</Text>
                 </Pressable>
               </View>
             </View>
@@ -453,7 +453,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
               onPress={pickCover}
               disabled={uploading}
               accessibilityRole="button"
-              accessibilityLabel="Add cover photo or video"
+              accessibilityLabel={trText('trips.addCoverPhotoVideo')}
             >
               {uploading ? (
                 <ActivityIndicator size="small" color={color.signal} />
@@ -463,7 +463,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
                     <ImagePlus size={18} color={color.mute} />
                     <Film size={18} color={color.mute} />
                   </View>
-                  <Text style={styles.coverPickerText}>Add photo or video (up to 2 min)</Text>
+                  <Text style={styles.coverPickerText}>{trText('trips.addPhotoVideoUp2Min')}</Text>
                 </>
               )}
             </Pressable>
@@ -471,10 +471,10 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
         </View>
 
         <View>
-          <Text style={styles.label}>Trip notes (optional)</Text>
+          <Text style={styles.label}>{trText('trips.tripNotesOptional')}</Text>
           <TextInput
             style={[styles.input, styles.notesInput]}
-            placeholder="Add notes, reminders, or a description…"
+            placeholder={trText('trips.addNotesRemindersDescription')}
             placeholderTextColor={color.faint}
             value={tripNotes}
             onChangeText={setTripNotes}
@@ -485,7 +485,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
         </View>
 
         <View>
-          <Text style={styles.label}>Who can see this trip</Text>
+          <Text style={styles.label}>{trText('trips.whoCanSeeTrip')}</Text>
           <View style={styles.visRow}>
             {VISIBILITY_OPTIONS.map((opt) => (
               <Pressable
@@ -507,9 +507,9 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
         {visibility !== 'public' && (
           <View style={styles.toggleRow}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.toggleLabel}>Show cover image to non-members</Text>
+              <Text style={styles.toggleLabel}>{trText('trips.showCoverImageNonMembers')}</Text>
               <Text style={styles.toggleSub}>
-                When off, non-members see a generic placeholder instead of your cover photo
+                {trText('trips.whenOffNonMembersSeeGenericPlaceholder')}
               </Text>
             </View>
             <Switch
@@ -517,7 +517,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
               onValueChange={setShowHeaderPublicly}
               trackColor={{ true: color.signal, false: color.haze }}
               thumbColor={color.paperRaised}
-              accessibilityLabel="Show cover image to non-members"
+              accessibilityLabel={trText('trips.showCoverImageNonMembers')}
             />
           </View>
         )}
@@ -526,9 +526,9 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
           <>
             <View style={styles.toggleRow}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.toggleLabel}>Let people ask to join</Text>
+                <Text style={styles.toggleLabel}>{trText('trips.letPeopleAskJoin')}</Text>
                 <Text style={styles.toggleSub}>
-                  Travelers who find this trip can send a join request. You approve or decline each one.
+                  {trText('trips.travelersWhoFindTripCanSendJoin')}
                 </Text>
               </View>
               <Switch
@@ -536,7 +536,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
                 onValueChange={setAllowJoinRequests}
                 trackColor={{ true: color.signal, false: color.haze }}
                 thumbColor={color.paperRaised}
-                accessibilityLabel="Let people ask to join"
+                accessibilityLabel={trText('trips.letPeopleAskJoin')}
               />
             </View>
             {/* Discovery lists public trips only (the server requires
@@ -544,9 +544,9 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
             {visibility === 'public' && (
               <View style={styles.toggleRow}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.toggleLabel}>Show this trip in discovery</Text>
+                  <Text style={styles.toggleLabel}>{trText('trips.showTripDiscovery')}</Text>
                   <Text style={styles.toggleSub}>
-                    Lets other travelers come across this trip when they browse and search.
+                    {trText('trips.letsOtherTravelersComeAcrossTripWhen')}
                   </Text>
                 </View>
                 <Switch
@@ -554,7 +554,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
                   onValueChange={setShowInDiscovery}
                   trackColor={{ true: color.signal, false: color.haze }}
                   thumbColor={color.paperRaised}
-                  accessibilityLabel="Show this trip in discovery"
+                  accessibilityLabel={trText('trips.showTripDiscovery')}
                 />
               </View>
             )}
@@ -565,12 +565,12 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Save changes"
+          accessibilityLabel={trText('trips.saveChanges')}
           accessibilityState={{ busy: Boolean(busy) }}
           style={[styles.saveBtn, busy && { opacity: 0.7 }]} onPress={save} disabled={busy}>
           {busy
             ? <ActivityIndicator color={color.onInk} />
-            : <Text style={styles.saveBtnText}>Save changes</Text>}
+            : <Text style={styles.saveBtnText}>{trText('trips.saveChanges')}</Text>}
         </Pressable>
       </ScrollView>
 
@@ -581,11 +581,11 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
         allowPast
         onConfirm={({ start, end }) => { setStartDate(start); setEndDate(end); setCalOpen(false); }}
         onCancel={() => setCalOpen(false)}
-        title="Trip Dates"
+        title={trText('trips.tripDates2')}
       />
       <GlobalPlacePicker
         visible={placeOpen}
-        title="Destination"
+        title={trText('trips.destination')}
         allowGPS={false}
         usedFor="trip_destination"
         assistContext="trip_destination"

@@ -38,7 +38,7 @@ import { _evictBatchSignEntry } from '../../lib/batchSignMedia.ts';
 import { isPrivateMediaRefOf, mediaSigningReference } from '../../services/playbackUri.ts';
 import { useMediaScopeKey } from '../../hooks/useMediaScopeKey.ts';
 import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../../services/discoveryViewerScope.ts';
-import { resolveFilterStyle, type FilterStyle } from '../../lib/media/filters.ts';
+import { resolveFilterStyle, type FilterStyle } from '../../lib/media/filters.ts'; import { tr } from '../../i18n/index.ts';
 
 // ── Skeleton pulse ──────────────────────────────────────────────────────────
 
@@ -80,7 +80,7 @@ const sk = StyleSheet.create({
  * blank-media bug read to users on the surfaces that DID degrade correctly.
  * Every fallback says something.
  */
-const DEFAULT_FALLBACK_LABEL = 'Image unavailable';
+const DEFAULT_FALLBACK_LABEL = tr('media.imageUnavailable');
 
 interface FallbackProps {
   /** Icon rendered as the visual affordance. Defaults to a simple placeholder. */
@@ -334,8 +334,8 @@ function ScopedMediaImage({
       {/* Fallback shown when uri is null or the image errors (incl. 403) */}
       {!videoBackdrop && phase === 'error' && renderedFallback}
       {!videoBackdrop && phase === 'error' && resolved && <Pressable onPress={onRetry} accessibilityRole="button"
-        accessibilityLabel="Retry image" style={dm.retry}>
-        <Text style={dm.retryText}>Retry</Text>
+        accessibilityLabel={tr('media.retryImage')} style={dm.retry}>
+        <Text style={dm.retryText}>{tr('common.retry')}</Text>
       </Pressable>}
 
       {/* Image — mounted only once the source has been resolved so the signed

@@ -10,11 +10,11 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { color, space, radius, type as t } from '../../../theme/tokens.ts';
-import type { WallMode } from '../types/wallProjection.ts';
+import type { WallMode } from '../types/wallProjection.ts'; import { tr } from '../../../i18n/index.ts';
 
 const MODES: { key: WallMode; label: string }[] = [
-  { key: 'for_you', label: 'For You' },
-  { key: 'following', label: 'Following' },
+  { key: 'for_you', label: tr('posts.forYou') },
+  { key: 'following', label: tr('posts.following') },
 ];
 
 export function FeedModeSwitcher({

@@ -16,7 +16,7 @@ import {
   ActivityIndicator, StyleSheet, KeyboardAvoidingView, Platform,
 } from 'react-native';
 import { DollarSign, Sliders, X, ChevronDown, ChevronUp } from 'lucide-react-native';
-import { color, space, radius, type as t, shadow } from '../../theme/tokens.ts';
+import { color, space, radius, type as t, shadow } from '../../theme/tokens.ts'; import { ltrInput } from '../../i18n/direction.ts';
 import {
   fetchCostEstimate,
   fetchCostEstimateWithFx,
@@ -29,7 +29,7 @@ import {
   type SandboxResultAvailable,
   type ManualBudget,
   type ManualBudgetRead,
-} from '../../services/tripIntel.ts';
+} from '../../services/tripIntel.ts'; import { formatDate, formatMoney, formatSpan, plainNumber, parseTypedNumber, asTyped, tr } from '../../i18n/index.ts'; import { shownCode } from '../../lib/shownCode.ts'; import { fromTo } from '../../lib/inLine.ts';
 
 // ---------------------------------------------------------------------------
 // Props
@@ -56,12 +56,12 @@ interface TripBudgetSectionProps {
 
 function formatBand(low: number, high: number, currency: string): string {
   const fmt = (n: number) =>
-    new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: 0 }).format(n);
-  return `${fmt(low)} – ${fmt(high)}`;
+    formatMoney(Math.round(n), currency, { maximumFractionDigits: 0 });
+  return fromTo(fmt(low), fmt(high));
 }
 
 function formatCurrency(amount: number, currency = 'USD'): string {
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: 0 }).format(amount);
+  return formatMoney(Math.round(amount), currency, { maximumFractionDigits: 0 }); // rounded here: phones differ on a half (2.5 is $2 or $3)
 }
 
 // Exactly the server's BASELINE_CATEGORIES (domain/trips/services/tripBudgetIntel.ts), which
@@ -70,13 +70,13 @@ function formatCurrency(amount: number, currency = 'USD'): string {
 // "Could not run scenario".
 const PROTECTED_CATEGORY_OPTIONS = [
   'lodging', 'food', 'transport', 'activities', 'nightlife', 'other',
-] as const;
+] as const; const CATEGORY_WORD: Record<string, string> = { lodging: tr('tripPayments.spendLodging'), accommodation: tr('tripPayments.spendAccommodation'), food: tr('tripPayments.spendFood'), transport: tr('tripPayments.spendTransport'), activities: tr('tripPayments.spendActivities'), nightlife: tr('tripPayments.spendNightlife'), shopping: tr('tripPayments.spendShopping'), misc: tr('tripPayments.spendMisc'), other: tr('tripPayments.spendOther') };
 
 // ---------------------------------------------------------------------------
 // Sub-components
 // ---------------------------------------------------------------------------
 
-function ConfidenceChip({ confidence }: { confidence: string }) {
+const CONFIDENCE_TEXT: Record<string, string> = { high: tr('tripPayments.highConfidence'), medium: tr('tripPayments.mediumConfidence'), low: tr('tripPayments.lowConfidence') }; function ConfidenceChip({ confidence }: { confidence: string }) {
   const bg =
     confidence === 'high'   ? '#E8F5E9' :
     confidence === 'medium' ? '#FFF8E1' :
@@ -87,7 +87,7 @@ function ConfidenceChip({ confidence }: { confidence: string }) {
                               '#BF360C';
   return (
     <View style={[styles.chip, { backgroundColor: bg }]}>
-      <Text style={[styles.chipText, { color: fg }]}>{confidence} confidence</Text>
+      <Text style={[styles.chipText, { color: fg }]}>{CONFIDENCE_TEXT[confidence] ?? shownCode(confidence)}</Text>
     </View>
   );
 }
@@ -149,14 +149,14 @@ function WhatIfSandboxSheet({ tripId, visible, onClose }: SandboxSheetProps) {
     // extraDays is a whole number from -90 to 90 on the server (z.number().int().min(-90).max(90)); "1.5" used
     // to be sent as 1.5, refused, and shown as "Could not run scenario". Say what is wrong instead of sending it.
     const edText = extraDays.trim();
-    const ed = edText === '' ? NaN : Number(edText);
+    const ed = edText === '' ? NaN : Number(plainNumber(edText));
     if (edText !== '' && (!Number.isInteger(ed) || Math.abs(ed) > 90)) {
       setLoading(false);
-      setError('Extra days must be a whole number from -90 to 90, e.g. 2 or -1.');
+      setError(tr('tripPayments.extraDaysMustWholeNumberFrom90'));
       return;
     }
-    const do_ = parseFloat(dailyOverride);
-    const bd = parseFloat(budgetDelta);
+    const do_ = parseTypedNumber(dailyOverride) ?? NaN;
+    const bd = parseTypedNumber(budgetDelta) ?? NaN;
     if (!isNaN(ed) && ed !== 0) params.extraDays = ed;
     if (!isNaN(do_) && do_ > 0) params.dailySpendOverride = do_;
     if (!isNaN(bd) && bd !== 0) params.budgetDelta = bd;
@@ -165,7 +165,7 @@ function WhatIfSandboxSheet({ tripId, visible, onClose }: SandboxSheetProps) {
     const res = await runBudgetSandbox(tripId, params);
     setLoading(false);
     if (!res || !res.available) {
-      setError('Could not run scenario. Try again.');
+      setError(tr('tripPayments.couldNotRunScenarioTryAgain'));
     } else {
       setResult(res as SandboxResultAvailable);
     }
@@ -182,56 +182,56 @@ function WhatIfSandboxSheet({ tripId, visible, onClose }: SandboxSheetProps) {
         <View style={styles.sandboxSheet}>
           {/* Header */}
           <View style={styles.sandboxHeader}>
-            <Text style={styles.sandboxTitle}>What if…</Text>
-            <Pressable onPress={handleClose} hitSlop={8} accessibilityLabel="Close">
+            <Text style={styles.sandboxTitle}>{tr('tripPayments.whatIf')}</Text>
+            <Pressable onPress={handleClose} hitSlop={8} accessibilityLabel={tr('common.close')}>
               <X size={20} color={color.ink} />
             </Pressable>
           </View>
-          <Text style={styles.sandboxSub}>Adjust trip parameters and see how the cost estimate changes.</Text>
+          <Text style={styles.sandboxSub}>{tr('tripPayments.adjustTripParametersSeeHowCostEstimate')}</Text>
 
           <ScrollView showsVerticalScrollIndicator={false}>
             {/* Inputs */}
             <View style={styles.sandboxInputGroup}>
-              <Text style={styles.inputLabel}>Extra days</Text>
+              <Text style={styles.inputLabel}>{tr('tripPayments.extraDays')}</Text>
               <TextInput
                 style={styles.sandboxInput}
                 value={extraDays}
                 onChangeText={setExtraDays}
                 keyboardType="numeric"
-                placeholder="e.g. 2"
+                placeholder={tr('tripPayments.forExample', { example: '2' })}
                 placeholderTextColor={color.faint}
-                accessibilityLabel="Extra days"
+                accessibilityLabel={tr('tripPayments.extraDays')}
               />
             </View>
 
             <View style={styles.sandboxInputGroup}>
-              <Text style={styles.inputLabel}>Daily spend override (amount)</Text>
+              <Text style={styles.inputLabel}>{tr('tripPayments.dailySpendOverrideAmount')}</Text>
               <TextInput
                 style={styles.sandboxInput}
                 value={dailyOverride}
                 onChangeText={setDailyOverride}
                 keyboardType="numeric"
-                placeholder="e.g. 150"
+                placeholder={tr('tripPayments.forExample', { example: '150' })}
                 placeholderTextColor={color.faint}
-                accessibilityLabel="Daily spend override"
+                accessibilityLabel={tr('tripPayments.dailySpendOverride')}
               />
             </View>
 
             <View style={styles.sandboxInputGroup}>
-              <Text style={styles.inputLabel}>Budget delta (positive = more, negative = less)</Text>
+              <Text style={styles.inputLabel}>{tr('tripPayments.budgetDeltaPositiveMoreNegativeLess')}</Text>
               <TextInput
-                style={styles.sandboxInput}
+                style={[styles.sandboxInput, ltrInput()]}
                 value={budgetDelta}
                 onChangeText={setBudgetDelta}
                 keyboardType="numeric"
-                placeholder="e.g. -200"
+                placeholder={tr('tripPayments.forExample', { example: '-200' })}
                 placeholderTextColor={color.faint}
-                accessibilityLabel="Budget delta"
+                accessibilityLabel={tr('tripPayments.budgetDelta')}
               />
             </View>
 
             <View style={styles.sandboxInputGroup}>
-              <Text style={styles.inputLabel}>Protected categories (won't be scaled)</Text>
+              <Text style={styles.inputLabel}>{tr('tripPayments.protectedCategoriesWontScaled')}</Text>
               <View style={styles.categoryRow}>
                 {PROTECTED_CATEGORY_OPTIONS.map((cat) => {
                   const active = selectedCategories.includes(cat);
@@ -244,7 +244,7 @@ function WhatIfSandboxSheet({ tripId, visible, onClose }: SandboxSheetProps) {
                       accessibilityRole="button"
                     >
                       <Text style={[styles.catChipText, active && styles.catChipTextActive]}>
-                        {cat}
+                        {CATEGORY_WORD[cat]}
                       </Text>
                     </Pressable>
                   );
@@ -255,24 +255,24 @@ function WhatIfSandboxSheet({ tripId, visible, onClose }: SandboxSheetProps) {
             {/* Result */}
             {result && (
               <View style={styles.sandboxResult}>
-                <Text style={styles.sandboxResultTitle}>Scenario result</Text>
+                <Text style={styles.sandboxResultTitle}>{tr('tripPayments.scenarioResult')}</Text>
                 {result.dailySpend && (
                   <BandRow
-                    label="Per day"
+                    label={tr('tripPayments.perDay')}
                     band={result.dailySpend}
                     currency={currency}
                   />
                 )}
                 {result.total && (
                   <BandRow
-                    label="Total trip"
+                    label={tr('tripPayments.totalTrip')}
                     band={result.total}
                     currency={currency}
                   />
                 )}
                 {result.days != null && (
                   <Text style={styles.sandboxResultNote}>
-                    Based on {String(result.days)} day{result.days === 1 ? '' : 's'}
+                    {tr('tripPayments.basedOn', { span: formatSpan(result.days, 'day', 'long') })}
                   </Text>
                 )}
                 {result.notes && result.notes.length > 0 && (
@@ -289,7 +289,7 @@ function WhatIfSandboxSheet({ tripId, visible, onClose }: SandboxSheetProps) {
           </ScrollView>
 
           <Pressable
-            accessibilityLabel="Run scenario"
+            accessibilityLabel={tr('tripPayments.runScenario')}
             accessibilityState={{ busy: Boolean(loading) }}
             style={[styles.sandboxRunBtn, loading && { opacity: 0.6 }]}
             onPress={handleRun}
@@ -298,7 +298,7 @@ function WhatIfSandboxSheet({ tripId, visible, onClose }: SandboxSheetProps) {
           >
             {loading
               ? <ActivityIndicator color={color.onInk} size="small" />
-              : <Text style={styles.sandboxRunBtnText}>Run scenario</Text>}
+              : <Text style={styles.sandboxRunBtnText}>{tr('tripPayments.runScenario')}</Text>}
           </Pressable>
         </View>
       </KeyboardAvoidingView>
@@ -312,7 +312,7 @@ function WhatIfSandboxSheet({ tripId, visible, onClose }: SandboxSheetProps) {
 
 const BREAKDOWN_CATEGORIES = [
   'accommodation', 'food', 'transport', 'activities', 'shopping', 'misc',
-] as const;
+] as const; const categoryLabel = (cat: string) => { const word = CATEGORY_WORD[cat] ?? shownCode(cat); return word.charAt(0).toUpperCase() + word.slice(1); };
 
 interface BreakdownEditSheetProps {
   visible: boolean;
@@ -343,7 +343,7 @@ function BreakdownEditSheet({
       setFailed(false);
       const init: Record<string, string> = {};
       for (const cat of BREAKDOWN_CATEGORIES) {
-        init[cat] = initialBreakdown?.[cat] != null ? String(initialBreakdown[cat]) : '';
+        init[cat] = initialBreakdown?.[cat] != null ? asTyped(initialBreakdown[cat]!) : '';
       }
       setValues(init);
     }
@@ -357,7 +357,7 @@ function BreakdownEditSheet({
   async function handleSave() {
     const breakdown: Record<string, number> = {};
     for (const cat of BREAKDOWN_CATEGORIES) {
-      const parsed = parseFloat(values[cat] ?? '');
+      const parsed = parseTypedNumber(values[cat]) ?? NaN;
       if (!isNaN(parsed) && parsed >= 0) breakdown[cat] = parsed;
     }
     setFailed(false);
@@ -369,10 +369,10 @@ function BreakdownEditSheet({
   }
 
   const fmt = (n: number) =>
-    new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: 0 }).format(n);
+    formatMoney(Math.round(n), currency, { maximumFractionDigits: 0 });
 
   const total = BREAKDOWN_CATEGORIES.reduce((acc, cat) => {
-    const v = parseFloat(values[cat] ?? '');
+    const v = parseTypedNumber(values[cat]) ?? NaN;
     return acc + (isNaN(v) ? 0 : v);
   }, 0);
 
@@ -385,20 +385,20 @@ function BreakdownEditSheet({
         <View style={styles.sandboxSheet}>
           {/* Header */}
           <View style={styles.sandboxHeader}>
-            <Text style={styles.sandboxTitle}>Budget breakdown</Text>
-            <Pressable onPress={onClose} hitSlop={8} accessibilityLabel="Close">
+            <Text style={styles.sandboxTitle}>{tr('tripPayments.budgetBreakdown')}</Text>
+            <Pressable onPress={onClose} hitSlop={8} accessibilityLabel={tr('common.close')}>
               <X size={20} color={color.ink} />
             </Pressable>
           </View>
           <Text style={styles.sandboxSub}>
-            Enter planned amounts per category. Leave blank to exclude a category.
+            {tr('tripPayments.enterPlannedAmountsPerCategoryLeave')}
           </Text>
 
           <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
             {BREAKDOWN_CATEGORIES.map((cat) => (
               <View key={cat} style={styles.sandboxInputGroup}>
                 <Text style={styles.inputLabel}>
-                  {cat.charAt(0).toUpperCase() + cat.slice(1)}
+                  {categoryLabel(cat)}
                 </Text>
                 <TextInput
                   style={styles.sandboxInput}
@@ -406,26 +406,26 @@ function BreakdownEditSheet({
                   value={values[cat]}
                   onChangeText={(v) => handleChange(cat, v)}
                   keyboardType="numeric"
-                  placeholder="e.g. 500"
+                  placeholder={tr('tripPayments.forExample', { example: '500' })}
                   placeholderTextColor={color.faint}
-                  accessibilityLabel={`${cat} budget`}
+                  accessibilityLabel={tr('tripPayments.budget', { category: CATEGORY_WORD[cat]! })}
                 />
               </View>
             ))}
 
             {total > 0 && (
               <View style={styles.breakdownTotalRow}>
-                <Text style={styles.breakdownTotalLabel}>Total entered</Text>
+                <Text style={styles.breakdownTotalLabel}>{tr('tripPayments.totalEntered')}</Text>
                 <View style={styles.breakdownTotalRight}>
                   <Text style={styles.breakdownTotalValue}>{fmt(total)}</Text>
                   {currentTotal != null && (() => {
                     const delta = total - currentTotal;
                     const isMatch = Math.abs(delta) < 1;
                     const label = isMatch
-                      ? '= budget'
+                      ? tr('tripPayments.budget2')
                       : delta > 0
-                        ? `+${fmt(delta)} over`
-                        : `–${fmt(Math.abs(delta))} under`;
+                        ? tr('tripPayments.over', { delta: fmt(delta) })
+                        : tr('tripPayments.under', { delta: fmt(Math.abs(delta)) });
                     const labelStyle = isMatch
                       ? styles.deltaMatch
                       : delta > 0
@@ -442,7 +442,7 @@ function BreakdownEditSheet({
 
           {failed && <Text accessibilityRole="alert" style={styles.sandboxErrorText}>{SAVE_UNCONFIRMED}</Text>}
           <Pressable
-            accessibilityLabel="Save breakdown"
+            accessibilityLabel={tr('tripPayments.saveBreakdown')}
             accessibilityState={{ busy: Boolean(saving) }}
             style={[styles.sandboxRunBtn, saving && { opacity: 0.6 }]}
             onPress={handleSave}
@@ -451,7 +451,7 @@ function BreakdownEditSheet({
           >
             {saving
               ? <ActivityIndicator color={color.onInk} size="small" />
-              : <Text style={styles.sandboxRunBtnText}>Save breakdown</Text>}
+              : <Text style={styles.sandboxRunBtnText}>{tr('tripPayments.saveBreakdown')}</Text>}
           </Pressable>
         </View>
       </KeyboardAvoidingView>
@@ -463,7 +463,7 @@ function BreakdownEditSheet({
 // Manual budget row
 // ---------------------------------------------------------------------------
 
-const SAVE_UNCONFIRMED = 'Your budget change was not confirmed. Check the amount and try again.';
+const SAVE_UNCONFIRMED = tr('tripPayments.yourBudgetChangeNotConfirmedCheckAmount');
 
 function ManualBudgetRow({
   budget, isOwner, onSave,
@@ -473,20 +473,20 @@ function ManualBudgetRow({
   onSave: (amount: number | null) => Promise<boolean>;
 }) {
   const [editing, setEditing] = useState(false);
-  const [value, setValue] = useState(budget?.totalBudget != null ? String(budget.totalBudget) : '');
+  const [value, setValue] = useState(budget?.totalBudget != null ? asTyped(budget.totalBudget) : '');
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
   const inputRef = useRef<TextInput>(null);
 
   useEffect(() => {
-    setValue(budget?.totalBudget != null ? String(budget.totalBudget) : '');
+    setValue(budget?.totalBudget != null ? asTyped(budget.totalBudget) : '');
   }, [budget?.totalBudget]);
 
   async function handleBlur() {
     setEditing(false);
     setFailed(false);
-    const parsed = parseFloat(value);
-    const newAmount = value.trim() === '' ? null : isNaN(parsed) ? null : parsed;
+    const parsed = parseTypedNumber(value);
+    const newAmount = value.trim() === '' ? null : parsed ?? budget?.totalBudget ?? null; // what cannot be read changes nothing
     const current = budget?.totalBudget ?? null;
     if (newAmount === current) return;
     setSaving(true);
@@ -500,7 +500,7 @@ function ManualBudgetRow({
   return (
     <>
       <View style={styles.manualRow}>
-        <Text style={styles.manualLabel}>Budget</Text>
+        <Text style={styles.manualLabel}>{tr('tripPayments.budget3')}</Text>
         {isOwner ? (
           editing ? (
             <TextInput
@@ -510,9 +510,9 @@ function ManualBudgetRow({
               onChangeText={setValue}
               keyboardType="numeric"
               onBlur={handleBlur}
-              placeholder="Enter amount"
+              placeholder={tr('tripPayments.enterAmount')}
               placeholderTextColor={color.faint}
-              accessibilityLabel="Trip budget amount"
+              accessibilityLabel={tr('tripPayments.tripBudgetAmount')}
             />
           ) : (
             <Pressable
@@ -521,7 +521,7 @@ function ManualBudgetRow({
               accessibilityState={{ busy: saving, disabled: saving }}
               onPress={() => { setEditing(true); }}
               accessibilityRole="button"
-              accessibilityLabel="Edit trip budget"
+              accessibilityLabel={tr('tripPayments.editTripBudget')}
             >
               {saving
                 ? <ActivityIndicator size="small" color={color.mute} />
@@ -529,7 +529,7 @@ function ManualBudgetRow({
                   <Text style={styles.manualValue}>
                     {budget?.totalBudget != null
                       ? formatCurrency(budget.totalBudget, currency)
-                      : 'Tap to set budget'}
+                      : tr('tripPayments.tapToSetBudget')}
                   </Text>
                 )}
             </Pressable>
@@ -635,17 +635,17 @@ function BudgetContent({ tripId, isOwnerOrCohost, isOwner, estimate, converted }
       {/* Section header */}
       <View style={styles.sectionHeader}>
         <DollarSign size={16} color={color.deep} />
-        <Text style={styles.sectionTitle}>Budget</Text>
+        <Text style={styles.sectionTitle}>{tr('tripPayments.budget3')}</Text>
       </View>
 
       {/* Only a successful read can establish that no budget has been set. */}
       {isOwnerOrCohost && read?.state === 'unavailable' && (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Retry trip budget"
+          accessibilityLabel={tr('tripPayments.retryTripBudget')}
           onPress={() => { setRead(undefined); setAttempt(value => value + 1); }}
         >
-          <Text style={styles.unavailableText}>Couldn’t load the trip budget. Try again.</Text>
+          <Text style={styles.unavailableText}>{tr('tripPayments.couldntLoadTripBudgetTryAgain')}</Text>
         </Pressable>
       )}
       {isOwnerOrCohost && budget !== undefined && (
@@ -660,9 +660,9 @@ function BudgetContent({ tripId, isOwnerOrCohost, isOwner, estimate, converted }
                   style={styles.breakdownToggle}
                   onPress={() => setBreakdownOpen((v) => !v)}
                   accessibilityRole="button"
-                  accessibilityLabel={breakdownOpen ? 'Collapse breakdown' : 'Expand breakdown'}
+                  accessibilityLabel={breakdownOpen ? tr('tripPayments.collapseBreakdown') : tr('tripPayments.expandBreakdown')}
                 >
-                  <Text style={styles.breakdownToggleText}>Breakdown</Text>
+                  <Text style={styles.breakdownToggleText}>{tr('tripPayments.breakdown')}</Text>
                   {breakdownOpen
                     ? <ChevronUp size={14} color={color.mute} />
                     : <ChevronDown size={14} color={color.mute} />}
@@ -672,9 +672,9 @@ function BudgetContent({ tripId, isOwnerOrCohost, isOwner, estimate, converted }
                     onPress={() => setBreakdownEditOpen(true)}
                     hitSlop={8}
                     accessibilityRole="button"
-                    accessibilityLabel="Edit budget breakdown"
+                    accessibilityLabel={tr('tripPayments.editBudgetBreakdown')}
                   >
-                    <Text style={styles.breakdownEditLink}>Edit</Text>
+                    <Text style={styles.breakdownEditLink}>{tr('common.edit')}</Text>
                   </Pressable>
                 )}
               </View>
@@ -686,7 +686,7 @@ function BudgetContent({ tripId, isOwnerOrCohost, isOwner, estimate, converted }
                     .map(([cat, amount]) => (
                       <View key={cat} style={styles.breakdownRow}>
                         <Text style={styles.breakdownLabel}>
-                          {cat.charAt(0).toUpperCase() + cat.slice(1)}
+                          {categoryLabel(cat)}
                         </Text>
                         <Text style={styles.breakdownValue}>
                           {formatCurrency(amount, budget.currency ?? 'USD')}
@@ -701,9 +701,9 @@ function BudgetContent({ tripId, isOwnerOrCohost, isOwner, estimate, converted }
               style={styles.setBreakdownBtn}
               onPress={() => setBreakdownEditOpen(true)}
               accessibilityRole="button"
-              accessibilityLabel="Set budget breakdown by category"
+              accessibilityLabel={tr('tripPayments.setBudgetBreakdownCategory')}
             >
-              <Text style={styles.setBreakdownBtnText}>+ Set breakdown by category</Text>
+              <Text style={styles.setBreakdownBtnText}>{tr('tripPayments.setBreakdownByCategory')}</Text>
             </Pressable>
           ) : null}
         </>
@@ -713,15 +713,15 @@ function BudgetContent({ tripId, isOwnerOrCohost, isOwner, estimate, converted }
       {estimate.available ? (
         <View style={styles.estimateCard}>
           <View style={styles.estimateHeader}>
-            <Text style={styles.estimateLabel}>AI cost estimate</Text>
+            <Text style={styles.estimateLabel}>{tr('tripPayments.aiCostEstimate')}</Text>
             {estimate.confidence ? <ConfidenceChip confidence={estimate.confidence} /> : null}
           </View>
 
           {estimate.perDay && (
-            <BandRow label="Per day" band={estimate.perDay} currency={currency} />
+            <BandRow label={tr('tripPayments.perDay')} band={estimate.perDay} currency={currency} />
           )}
           {estimate.total && (
-            <BandRow label="Total trip" band={estimate.total} currency={currency} />
+            <BandRow label={tr('tripPayments.totalTrip')} band={estimate.total} currency={currency} />
           )}
 
           {/* FX converted band — shown only when available; always subordinate
@@ -729,18 +729,18 @@ function BudgetContent({ tripId, isOwnerOrCohost, isOwner, estimate, converted }
           {converted && (
             <View style={styles.fxBand}>
               <Text style={styles.fxLabel}>
-                ~{converted.currency} equivalent
+                {tr('tripPayments.equivalent', { currency: converted.currency })}
               </Text>
               {converted.perDay && (
-                <BandRow label="Per day" band={converted.perDay} currency={converted.currency} />
+                <BandRow label={tr('tripPayments.perDay')} band={converted.perDay} currency={converted.currency} />
               )}
               {converted.total && (
-                <BandRow label="Total trip" band={converted.total} currency={converted.currency} />
+                <BandRow label={tr('tripPayments.totalTrip')} band={converted.total} currency={converted.currency} />
               )}
               <Text style={styles.fxDisclaimer}>{converted.disclaimer}</Text>
               {converted.rateDate && (
                 <Text style={styles.fxRateDate}>
-                  Rate: {new Date(converted.rateDate).toLocaleDateString()}
+                  {tr('tripPayments.rate', { date: formatDate(converted.rateDate) })}
                 </Text>
               )}
             </View>
@@ -753,7 +753,7 @@ function BudgetContent({ tripId, isOwnerOrCohost, isOwner, estimate, converted }
               onPress={() => setAssumptionsOpen((v) => !v)}
               accessibilityRole="button"
             >
-              <Text style={styles.assumptionsToggleText}>Assumptions</Text>
+              <Text style={styles.assumptionsToggleText}>{tr('tripPayments.assumptions')}</Text>
               {assumptionsOpen
                 ? <ChevronUp size={14} color={color.mute} />
                 : <ChevronDown size={14} color={color.mute} />}
@@ -770,12 +770,12 @@ function BudgetContent({ tripId, isOwnerOrCohost, isOwner, estimate, converted }
           {/* Last verified */}
           {estimate.lastVerifiedAt && (
             <Text style={styles.lastVerified}>
-              Last verified {new Date(estimate.lastVerifiedAt).toLocaleDateString()}
+              {tr('tripPayments.lastVerified', { date: formatDate(estimate.lastVerifiedAt) })}
             </Text>
           )}
 
           <Text style={styles.disclaimer}>
-            {estimate.disclaimer ?? 'Figures are estimates and may vary based on travel style and timing.'}
+            {estimate.disclaimer ?? tr('tripPayments.figuresEstimatesMayVaryBasedTravelStyle')}
           </Text>
 
           {/* What if button */}
@@ -785,14 +785,14 @@ function BudgetContent({ tripId, isOwnerOrCohost, isOwner, estimate, converted }
             accessibilityRole="button"
           >
             <Sliders size={14} color={color.signal} />
-            <Text style={styles.whatIfBtnText}>What if…</Text>
+            <Text style={styles.whatIfBtnText}>{tr('tripPayments.whatIf')}</Text>
           </Pressable>
         </View>
       ) : (
         /* Unavailable state — show reason honestly */
         <View style={styles.unavailableBox}>
           <Text style={styles.unavailableText}>
-            {estimate.reason ?? 'No cost estimate available for this destination yet.'}
+            {estimate.reason ?? tr('tripPayments.noCostEstimateAvailableDestinationYet')}
           </Text>
         </View>
       )}
@@ -1043,7 +1043,7 @@ const styles = StyleSheet.create({
   },
   assumptionsList: {
     gap: 3,
-    paddingLeft: space.sm,
+    paddingStart: space.sm,
   },
   assumptionItem: {
     ...t.small,

@@ -39,9 +39,9 @@ export interface AgeRefusalPresentation {
   action?: { label: string; route: string };
 }
 
+/** What the person tried to join. Each has sentences of its own: in other languages the words around the noun change
+ *  with it. */
 type Surface = 'meetup' | 'circle';
-
-const NOUN: Record<Surface, string> = { meetup: 'meetup', circle: 'circle' };
 
 /** True when `message` is a sentence written for a person rather than a code or an HTTP placeholder. */
 function isHumanSentence(message: string | null | undefined): message is string {
@@ -59,23 +59,25 @@ export function ageRefusalPresentation(
   surface: Surface,
 ): AgeRefusalPresentation | null {
   if (!reason || !AGE_REFUSAL_REASONS.has(reason)) return null;
-  const noun = NOUN[surface];
+  const meetup = surface === 'meetup';
   switch (reason) {
     case 'not_verified_adult':
       return {
-        title: 'Age requirement',
-        body: `Your identity check didn't confirm that you're 18 or over, so you can't join this ${noun}.`,
+        title: tr('auth.ageRequirement'),
+        body: tr(meetup ? 'auth.notAdultForMeetup' : 'auth.notAdultForCircle'),
       };
     case 'dob_missing':
       return {
-        title: 'Date of birth required',
-        body: `This ${noun} has an age limit. Add your date of birth to your profile to join.`,
-        action: { label: 'Go to profile', route: '/profile/edit' },
+        title: tr('auth.dateOfBirthRequired'),
+        body: tr(meetup ? 'auth.meetupHasAgeLimit' : 'auth.circleHasAgeLimit'),
+        action: { label: tr('auth.goToProfile'), route: '/profile/edit' },
       };
     default:
       return {
-        title: 'Age limit',
-        body: isHumanSentence(serverMessage) ? serverMessage : `You're outside this ${noun}'s age limit, so you can't join it.`,
+        title: tr('auth.ageLimit'),
+        body: isHumanSentence(serverMessage) ? serverMessage : tr(meetup ? 'auth.outsideMeetupAgeLimit' : 'auth.outsideCircleAgeLimit'),
       };
   }
 }
+
+import { tr } from '../i18n/index.ts';

@@ -4,14 +4,14 @@ import {
 } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Clock, Users, DollarSign, MapPin } from 'lucide-react-native';
+import { Clock, Users, DollarSign, MapPin } from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import { TravelLoadingState, TravelErrorState, TravelEmptyState } from '../../../src/components/primitives';
 import { bookingErrorCopy, getMatchingRequests, type BuddyRequest } from '../../../src/services/rentABuddy';
 import { isTemporaryFailure } from '../../../src/lib/refreshFailure';
 import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
 import { deadlinePassed, useDeadlineClock } from '../../../src/hooks/useDeadlineClock';
-import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey';
+import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey'; import { codeText, formatHoursMinutes, formatLeft, formatSpan, formatUsd, tr } from '../../../src/i18n/index.ts';
 
 function RequestCard({ item, onPress }: { item: BuddyRequest; onPress: () => void }) {
   'use no memo'; const timeLeft = item.expiresAt
@@ -25,13 +25,13 @@ function RequestCard({ item, onPress }: { item: BuddyRequest; onPress: () => voi
     <Pressable style={c.card} onPress={onPress}>
       <View style={c.header}>
         <View style={c.categoryBadge}>
-          <Text style={c.categoryText}>{item.category}</Text>
+          <Text style={c.categoryText}>{codeText(item.category)}</Text>
         </View>
         {timeLeft != null ? (
           <View style={[c.timeBadge, expiringSoon && c.timeBadgeUrgent]}>
             <Clock size={11} color={expiringSoon ? color.signal : color.mute} />
             <Text style={[c.timeText, expiringSoon && c.timeTextUrgent]}>
-              {hoursLeft != null && hoursLeft > 0 ? `${hoursLeft}h ` : ''}{minsLeft}m left
+              {formatLeft(hoursLeft ? formatHoursMinutes(hoursLeft, minsLeft ?? 0) : formatSpan(minsLeft ?? 0, 'minute'))}
             </Text>
           </View>
         ) : null}
@@ -40,24 +40,24 @@ function RequestCard({ item, onPress }: { item: BuddyRequest; onPress: () => voi
       <View style={c.row}>
         <MapPin size={14} color={color.mute} />
         <Text style={c.city}>{item.city}</Text>
-        {item.languageNeeded ? <Text style={c.lang}>· {item.languageNeeded}</Text> : null}
+        {item.languageNeeded ? <Text style={c.lang}>· {codeText(item.languageNeeded)}</Text> : null}
       </View>
 
       <View style={c.statsRow}>
         <View style={c.stat}>
           <Clock size={13} color={color.mute} />
-          <Text style={c.statLabel}>{item.durationMinutes / 60}h</Text>
+          <Text style={c.statLabel}>{formatSpan(item.durationMinutes / 60, 'hour')}</Text>
         </View>
         {item.groupSize > 1 ? (
           <View style={c.stat}>
             <Users size={13} color={color.mute} />
-            <Text style={c.statLabel}>{item.groupSize} people</Text>
+            <Text style={c.statLabel}>{tr('buddyHost.people', { count: item.groupSize })}</Text>
           </View>
         ) : null}
         {item.budgetMaxUsd != null ? (
           <View style={c.stat}>
             <DollarSign size={13} color={color.mute} />
-            <Text style={c.statLabel}>Up to ${item.budgetMaxUsd}/hr</Text>
+            <Text style={c.statLabel}>{tr('buddyHost.upToHr', { usd: formatUsd(item.budgetMaxUsd) })}</Text>
           </View>
         ) : null}
       </View>
@@ -65,7 +65,7 @@ function RequestCard({ item, onPress }: { item: BuddyRequest; onPress: () => voi
       {item.notes ? <Text style={c.notes} numberOfLines={2}>{item.notes}</Text> : null}
 
       <View style={c.offerBtn}>
-        <Text style={c.offerBtnLabel}>Send Offer</Text>
+        <Text style={c.offerBtnLabel}>{tr('buddyHost.sendOffer')}</Text>
       </View>
     </Pressable>
   );
@@ -98,7 +98,7 @@ function OpenRequests() {
     const kept = loaded.current && isTemporaryFailure(res);
     setStale(kept);
     if (kept) return;
-    if (!res.ok) { setError(bookingErrorCopy(res.error, 'Please try again.')); return; }
+    if (!res.ok) { setError(bookingErrorCopy(res.error, tr('common.pleaseTryAgain'))); return; }
     loaded.current = true;
     setRequests(res.data.requests);
   }, []);
@@ -110,8 +110,8 @@ function OpenRequests() {
     return () => { reads.current++; };
   }, [load]));
 
-  if (loading) return <TravelLoadingState label="Loading requests…" />;
-  if (error) return <TravelErrorState title="Failed to load" sub={error} onRetry={() => load()} />;
+  if (loading) return <TravelLoadingState label={tr('buddyHost.loadingRequests')} />;
+  if (error) return <TravelErrorState title={tr('buddyHost.failedToLoad')} sub={error} onRetry={() => load()} />;
 
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
@@ -120,8 +120,8 @@ function OpenRequests() {
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
         <View>
-          <Text style={s.title}>Traveler Requests</Text>
-          <Text style={s.sub}>{open.length} open in your city</Text>
+          <Text style={s.title}>{tr('buddyHost.travelerRequests')}</Text>
+          <Text style={s.sub}>{tr('buddyHost.openInYourCity', { count: open.length })}</Text>
         </View>
       </View>
       <StaleNote show={stale} onRetry={() => { void load(true); }} />
@@ -139,8 +139,8 @@ function OpenRequests() {
         )}
         ListEmptyComponent={
           <TravelEmptyState
-            title="No matching requests"
-            sub="When travelers post requests in your city and category, they'll appear here."
+            title={tr('buddyHost.noMatchingRequests')}
+            sub={tr('buddyHost.whenTravelersPostRequestsCityCategory')}
           />
         }
       />

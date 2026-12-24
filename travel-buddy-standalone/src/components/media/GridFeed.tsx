@@ -48,7 +48,7 @@ import { useMediaStore } from '../../stores/mediaStore.ts';
 import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { captureGridAudience, setViewerContext } from '../../lib/viewerContext.ts';
 import type { MediaGridItem, GridFilter } from '../../types/media.ts';
-import { color, typography } from '../../theme/tokens.ts';
+import { color, typography } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 // ── GridFeed ──────────────────────────────────────────────────────────────────
 
@@ -188,18 +188,18 @@ function GridForViewer() {
   }
 
   if (error && items.length === 0) {
-    const isNetworkError = error.toLowerCase().includes('network');
+    const isNetworkError = error === tr('common.networkError') || error.toLowerCase().includes('network'); // our own sentence, or what the phone wrote
     return (
       <View style={styles.container}>
         <GridFilterBar selectedFilter={filter} onFilterChange={handleFilterChange} />
         <View style={styles.center}>
           <EmptyState
             icon={isNetworkError ? WifiOff : Film}
-            title={isNetworkError ? 'No connection' : "Couldn\u2019t load feed"}
+            title={isNetworkError ? tr('media.noConnection') : tr('media.couldntLoadFeed')}
             description={isNetworkError
-              ? 'Check your connection and try again.'
-              : 'Something went wrong on our end.'}
-            primaryAction={{ label: 'Try again', onPress: handlePageAction, fill: '#C43B23' /* census-media §31.13: onInk on it reads 4.99:1, on `signal` 3.14:1 */ }}
+              ? tr('common.checkConnectionTryAgain')
+              : tr('media.somethingWentWrongOurEnd')}
+            primaryAction={{ label: tr('common.tryAgain'), onPress: handlePageAction, fill: '#C43B23' /* census-media §31.13: onInk on it reads 4.99:1, on `signal` 3.14:1 */ }}
           />
         </View>
       </View>
@@ -208,12 +208,12 @@ function GridForViewer() {
 
   if (!loading && items.length === 0) {
     const emptyMessages: Record<GridFilter, { title: string; sub: string }> = {
-      all:       { title: 'Nothing here yet', sub: 'Be the first to post something.' },
-      videos:    { title: 'No videos yet', sub: 'Videos will appear here.' },
-      photos:    { title: 'No photos yet', sub: 'Photos will appear here.' },
-      following: { title: 'Nothing from people you follow', sub: 'Follow more travelers to see their posts here.' },
-      saved:     { title: 'No saved posts', sub: 'Tap the bookmark on any post to save it.' },
-      nearby:    { title: 'Nothing nearby', sub: 'No posts found near your current location.' },
+      all:       { title: tr('media.nothingHereYet'), sub: tr('media.beFirstPostSomething') },
+      videos:    { title: tr('media.noVideosYet'), sub: tr('media.videosWillAppearHere') },
+      photos:    { title: tr('media.noPhotosYet'), sub: tr('media.photosWillAppearHere') },
+      following: { title: tr('media.nothingFromPeopleFollow'), sub: tr('media.followMoreTravelersSeeTheirPostsHere') },
+      saved:     { title: tr('media.noSavedPosts'), sub: tr('media.tapBookmarkAnyPostSave') },
+      nearby:    { title: tr('media.nothingNearby'), sub: tr('media.noPostsFoundNearCurrentLocation') },
     };
     const msg = emptyMessages[filter];
     return (
@@ -223,9 +223,9 @@ function GridForViewer() {
           {continuePage ? (
             <EmptyState
               icon={Film}
-              title="No matches in this batch"
-              description="Check the next posts for this filter."
-              primaryAction={{ label: 'Show more posts', onPress: handlePageAction, fill: '#C43B23' }}
+              title={tr('media.noMatchesBatch')}
+              description={tr('media.checkNextPostsFilter')}
+              primaryAction={{ label: tr('media.showMorePosts'), onPress: handlePageAction, fill: '#C43B23' }}
             />
           ) : <EmptyState icon={Film} title={msg.title} description={msg.sub} />}
         </View>
@@ -235,8 +235,8 @@ function GridForViewer() {
 
   // Short pages may not scroll at all. Keep an explicit path to the next
   // window and a retry after transient failure without discarding earlier rows.
-  const pageLabel = loading ? 'Loading more posts…'
-    : error ? (continuePage ? 'Try again' : 'Refresh posts') : 'Show more posts';
+  const pageLabel = loading ? tr('media.loadingMorePosts')
+    : error ? (continuePage ? tr('common.tryAgain') : tr('media.refreshPosts')) : tr('media.showMorePosts');
 
   // ── Main masonry grid ────────────────────────────────────────────────────────
 
@@ -254,7 +254,7 @@ function GridForViewer() {
         footer={continuePage || error ? (
           <View>
             {error ? <Text accessibilityLiveRegion="polite" style={styles.notice}>
-              {continuePage ? 'Couldn’t load more posts.' : 'Refresh posts to continue.'}
+              {continuePage ? tr('media.couldntLoadMorePosts') : tr('media.refreshPostsToContinue')}
             </Text> : null}
             <Pressable
               accessibilityRole="button"

@@ -33,7 +33,7 @@ import {
   fetchTripMapProjection, allPoints, unreadLayers, isAttributable, LAYER_LABEL,
   stagesNotDrawn, coarseStagePoints,
   type ProjectionRead,
-} from './tripMapProjection.ts';
+} from './tripMapProjection.ts'; import { tr } from '../../../i18n/index.ts'; import { listed } from '../shared/tripWords.ts';
 
 interface Props {
   tripId: string;
@@ -48,7 +48,7 @@ export function TripMapLayersCard({ tripId, load = fetchTripMapProjection }: Pro
     try {
       setRead(await load(tripId));
     } catch (e: any) {
-      setRead({ state: 'unavailable', detail: String(e?.message ?? 'unexpected error') });
+      setRead({ state: 'unavailable', detail: String(e?.message ?? tr('itinerary.unexpectedError')) });
     }
   }, [tripId, load]);
 
@@ -70,9 +70,9 @@ export function TripMapLayersCard({ tripId, load = fetchTripMapProjection }: Pro
         <View style={s.row}>
           <CloudOff size={14} color={color.mute} />
           <View style={{ flex: 1 }}>
-            <Text style={s.title}>Map layers unavailable</Text>
+            <Text style={s.title}>{tr('itinerary.mapLayersUnavailable')}</Text>
             <Text style={s.detail}>
-              We couldn&apos;t work out what this trip has on the map.
+              {tr('itinerary.weCouldntWorkOutWhatTripHas')}
             </Text>
           </View>
         </View>
@@ -100,13 +100,13 @@ export function TripMapLayersCard({ tripId, load = fetchTripMapProjection }: Pro
         <Layers size={14} color={color.signal} />
         <View style={{ flex: 1 }}>
           <Text style={s.title}>
-            {shown} thing{shown === 1 ? '' : 's'} on this trip&apos;s map
+            {tr('itinerary.thingsTripsMap', { count: shown })}
           </Text>
           {!isAttributable(p) && (
             // A projection with no version cannot be compared with another, so
             // it cannot be said to be up to date.
             <Text style={s.detail} testID="map-layers-unattributable">
-              We couldn&apos;t confirm which version of the trip this reflects.
+              {tr('itinerary.weCouldntConfirmWhichVersionTripReflects')}
             </Text>
           )}
         </View>
@@ -117,7 +117,7 @@ export function TripMapLayersCard({ tripId, load = fetchTripMapProjection }: Pro
           <Layers size={14} color={color.mute} />
           <View style={{ flex: 1 }}>
             <Text style={s.detail}>
-              {coarse} stage{coarse === 1 ? ' is' : 's are'} drawn at {coarse === 1 ? 'its' : 'their'} city&apos;s centre, not at an exact spot.
+              {tr('itinerary.stagesDrawnTheirCitysCentreNotExact', { count: coarse })}
             </Text>
           </View>
         </View>
@@ -130,10 +130,10 @@ export function TripMapLayersCard({ tripId, load = fetchTripMapProjection }: Pro
           <MapPinOff size={14} color={color.mute} />
           <View style={{ flex: 1 }}>
             <Text style={s.title}>
-              {notDrawn.length} stage{notDrawn.length === 1 ? '' : 's'} not on the map
+              {tr('itinerary.stagesNotMap', { count: notDrawn.length })}
             </Text>
             <Text style={s.detail}>
-              No position is known for {notDrawn.length === 1 ? 'its' : 'their'} city or place, so {notDrawn.length === 1 ? 'it is' : 'they are'} listed with the trip&apos;s stages but not drawn.
+              {tr('itinerary.noPositionKnownTheirCityPlaceSo', { count: notDrawn.length })}
             </Text>
           </View>
         </View>
@@ -145,10 +145,10 @@ export function TripMapLayersCard({ tripId, load = fetchTripMapProjection }: Pro
         <View style={s.row} testID="trip-map-layers-unread">
           <AlertTriangle size={14} color={color.warn} />
           <View style={{ flex: 1 }}>
-            <Text style={s.title}>Some layers didn&apos;t load</Text>
+            <Text style={s.title}>{tr('itinerary.someLayersDidntLoad')}</Text>
             <Text style={s.detail}>
-              {missing.map((k) => LAYER_LABEL[k]).join(', ')} could not be read, so the map is
-              showing less than this trip has.
+              {tr('itinerary.couldNotReadSoMapShowingLess', { missing: listed(missing.map((k) => LAYER_LABEL[k])) })
+}
             </Text>
           </View>
         </View>

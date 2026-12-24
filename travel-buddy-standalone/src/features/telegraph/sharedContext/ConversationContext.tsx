@@ -8,7 +8,7 @@ import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRe
 import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts'; import { currentDiscoveryScope, onDiscoveryScopeChange } from '../../../services/discoveryViewerScope.ts';
 import { useTelegraphPalette } from '../theme/telegraphTheme.ts'; import { showMeetupDayTime } from '../../../lib/meetupTime.ts';
 import { resolveShareProjections, type ShareRef } from '../sharing/shareApi.ts';
-import type { SharedContextItem, TelegraphAction, TelegraphSharedContextProjection } from './types.ts';
+import type { SharedContextItem, TelegraphAction, TelegraphSharedContextProjection } from './types.ts'; import { failureWords } from '../lib/failureWords.ts'; import { codeText, formatDateTime, tr } from '../../../i18n/index.ts';
 
 interface Revealed<T> { revealed: boolean; value: T | null }
 interface ContextAnswer {
@@ -33,11 +33,11 @@ export async function currentSharedObjectLink(threadId: string, item: ShareRef):
   const ref = { objectType: item.objectType, objectId: item.objectId, ...(item.messageId ? { messageId: item.messageId } : {}) };
   const answer = await resolveShareProjections(threadId, [ref]);
   if (!owner.isCurrent()) return null;
-  if (!answer.ok || answer.data.threadId !== threadId) throw new Error('This shared item could not be checked. Try again.');
+  if (!answer.ok || answer.data.threadId !== threadId) throw new Error(tr('telegraph.thisSharedItemCouldNotCheckedTry'));
   const source = answerFor(ref, answer.data.projections);
-  if (!source?.available) throw new Error('This shared item is no longer available.');
+  if (!source?.available) throw new Error(tr('telegraph.thisSharedItemNoLongerAvailable'));
   const link = source.deepLink;
-  if (typeof link !== 'string' || !link.startsWith('/') || link.startsWith('//') || link.includes('\\')) throw new Error('This shared item cannot be opened.');
+  if (typeof link !== 'string' || !link.startsWith('/') || link.startsWith('//') || link.includes('\\')) throw new Error(tr('telegraph.thisSharedItemCannotOpened'));
   return link;
 }
 
@@ -64,24 +64,24 @@ export function ConversationContext({ threadId, expanded, onExpanded, actions, o
     const owner = captureMessagingOwnerRequest();
     const abort = new AbortController();
     currentRequest.current = owner; renderedOwner.current = userId;
-    if (!owner || owner.ownerId !== userId) { setError(!owner && userId && captureObservedOwnerSnapshot({ loginOnly: true })?.ownerId === userId ? signInUncheckedCopy('loaded') : 'Sign in again to view shared plans.'); return; }
+    if (!owner || owner.ownerId !== userId) { setError(!owner && userId && captureObservedOwnerSnapshot({ loginOnly: true })?.ownerId === userId ? signInUncheckedCopy('loaded') : tr('telegraph.signAgainViewSharedPlans')); return; }
     setLoading(true);
     let timer: ReturnType<typeof setTimeout> | undefined;
     void (async () => {
       try {
         const response = await fetchOwnedApi(`/api/threads/${encodeURIComponent(threadId)}/context-kernel`, { owner, signal: abort.signal });
-        if (!response.ok) throw new Error('Shared plans and suggestions could not be loaded. Try again.');
+        if (!response.ok) throw new Error(tr('telegraph.sharedPlansSuggestionsCouldNotLoaded'));
         const value = await response.json() as ContextAnswer;
-        if (value?.conversationId !== threadId || !value.inputs?.sharedObjects || !value.inputs?.time || !value.inputs?.proximity || !Array.isArray(value.offeredActions) || !value.capabilities) throw new Error('Shared plans and suggestions are unavailable. Try again.');
+        if (value?.conversationId !== threadId || !value.inputs?.sharedObjects || !value.inputs?.time || !value.inputs?.proximity || !Array.isArray(value.offeredActions) || !value.capabilities) throw new Error(tr('telegraph.sharedPlansSuggestionsUnavailableTry'));
         const shared = value.inputs.sharedObjects;
         if (shared.revealed) {
           const projection = shared.value?.projection;
-          if (!projection || projection.conversationId !== threadId || ![projection.now, projection.upcoming, projection.unresolved, projection.past].every(items => Array.isArray(items) && items.every(item => typeof item?.objectId === 'string' && typeof item?.objectType === 'string' && typeof item?.title === 'string' && typeof item?.orderBand === 'string'))) throw new Error('Shared plans are incomplete. Try again.');
+          if (!projection || projection.conversationId !== threadId || ![projection.now, projection.upcoming, projection.unresolved, projection.past].every(items => Array.isArray(items) && items.every(item => typeof item?.objectId === 'string' && typeof item?.objectType === 'string' && typeof item?.title === 'string' && typeof item?.orderBand === 'string'))) throw new Error(tr('telegraph.sharedPlansIncompleteTryAgain'));
         }
-        if (abort.signal.aborted) return; if (!owner.isCurrent()) throw new Error('This request ended.');
+        if (abort.signal.aborted) return; if (!owner.isCurrent()) throw new Error(tr('telegraph.thisRequestEnded'));
         setAnswer(value);
         timer = setTimeout(() => { if (owner.isCurrent()) setRefresh(n => n + 1); }, 60_000);
-      } catch (e) { if (!abort.signal.aborted) setError(signInMissing(e) || !owner.isCurrent() ? signInUncheckedCopy('loaded') : e instanceof Error ? e.message : 'Try again.'); }
+      } catch (e) { if (!abort.signal.aborted) setError(signInMissing(e) || !owner.isCurrent() ? signInUncheckedCopy('loaded') : failureWords(e) ?? tr('telegraph.sharedPlansSuggestionsCouldNotLoaded')); }
       finally { if (!abort.signal.aborted) setLoading(false); }
     })();
     return () => { if (timer) clearTimeout(timer); abort.abort(); owner.invalidate(); };
@@ -95,16 +95,16 @@ export function ConversationContext({ threadId, expanded, onExpanded, actions, o
   const text = { color: p.recvText, fontSize: 15, lineHeight: 22 };
   const button = (label: string, run: () => void) => <Pressable accessibilityRole="button" onPress={run} style={{ minHeight: 44, justifyContent: 'center', paddingVertical: 10 }}><Text style={{ ...text, color: p.operational, fontWeight: '600' }}>{label}</Text></Pressable>;
   return <View style={{ paddingHorizontal: 16, backgroundColor: p.surfaceRaised }}>
-    {button(expanded ? 'Hide shared plans & suggestions' : 'Shared plans & suggestions', () => onExpanded(!expanded))}
+    {button(expanded ? tr('telegraph.hideSharedPlansSuggestions') : tr('telegraph.sharedPlansSuggestions'), () => onExpanded(!expanded))}
     {expanded && <View style={{ gap: 8, paddingBottom: 12 }}>
-      {loading && <ActivityIndicator accessibilityLabel="Loading shared plans" />}
-      {error && <><Text style={text}>{error}</Text>{button('Retry shared plans', () => setRefresh(n => n + 1))}</>}
-      {live?.degraded && <Text style={text}>Some conversation information could not be updated.</Text>}
-      {live && !projection && <Text style={text}>Shared plans are not available right now.</Text>}
-      {projection && !items.length && <Text style={text}>{shared?.value?.incomplete ? 'Shared plans could not be fully loaded.' : 'No shared plans to show yet.'}</Text>}
+      {loading && <ActivityIndicator accessibilityLabel={tr('telegraph.loadingSharedPlans')} />}
+      {error && <><Text style={text}>{error}</Text>{button(tr('telegraph.retrySharedPlans'), () => setRefresh(n => n + 1))}</>}
+      {live?.degraded && <Text style={text}>{tr('telegraph.someConversationInformationCouldNot')}</Text>}
+      {live && !projection && <Text style={text}>{tr('telegraph.sharedPlansNotAvailableRightNow')}</Text>}
+      {projection && !items.length && <Text style={text}>{shared?.value?.incomplete ? tr('telegraph.sharedPlansCouldNotFullyLoaded') : tr('telegraph.noSharedPlansShowYet')}</Text>}
       {items.length > 0 && <ScrollView style={{ maxHeight: 240 }} nestedScrollEnabled>{items.map(item => <View key={`${item.objectType}:${item.objectId}`}>
         {button(item.title, () => { if (currentRequest.current?.isCurrent()) onOpenObject(item); })}
-        <Text style={{ ...text, color: p.mute }}>{isCancelledItem(item) ? 'Cancelled' : item.orderBand.replace(/_/g, ' ').toLowerCase()}{startLabel(item)}</Text>
+        <Text style={{ ...text, color: p.mute }}>{isCancelledItem(item) ? tr('telegraph.cancelled2') : codeText(item.orderBand.toLowerCase())}{startLabel(item)}</Text>
       </View>)}</ScrollView>}
       {unique.map(action => <View key={action}>{button(actions[action]!.label, () => { if (currentRequest.current?.isCurrent() && live?.capabilities[offered.find(a => a.action === action)!.capability]) actions[action]?.run(); })}</View>)}
     </View>}
@@ -128,7 +128,7 @@ export function useOpenSharedObject(threadId: string | undefined) {
       const link = await currentSharedObjectLink(threadId, item);
       if (pending.current === token && link) router.push(link as never);
     } catch {
-      if (pending.current === token) showAlert('Shared item unavailable', 'Check the conversation and try again.');
+      if (pending.current === token) showAlert(tr('telegraph.sharedItemUnavailable'), tr('telegraph.checkConversationTryAgain'));
     } finally {
       if (pending.current === token) pending.current = null;
     }
@@ -153,6 +153,6 @@ function GroupContextContent({ threadId }: { threadId: string }) {
 /** A meetup's start is the day and hour its people chose; an event's or a trip's is a real moment. */
 function startLabel(item: SharedContextItem): string {
   const at = item.startsAt ? new Date(item.startsAt) : null;
-  const text = item.objectType === 'MEETUP' ? showMeetupDayTime(item.startsAt) : at && Number.isFinite(at.getTime()) ? at.toLocaleString() : '';
+  const text = item.objectType === 'MEETUP' ? showMeetupDayTime(item.startsAt) : at && Number.isFinite(at.getTime()) ? formatDateTime(at) : '';
   return text && ` · ${text}`;
 }

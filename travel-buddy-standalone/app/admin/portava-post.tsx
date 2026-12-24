@@ -26,7 +26,7 @@ import {
   View,
 } from 'react-native';
 import { router } from 'expo-router';
-import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
+import { useRequireAdmin } from '../../src/hooks/useRequireAdmin'; import { ltrInput } from '../../src/i18n/direction';
 import { createOfficialPost } from '../../src/services/officialPosts';
 import { useSession } from '../../src/context/SessionContext';
 import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest';
@@ -34,7 +34,7 @@ import { newPostDestinationOperation } from '../../src/services/postDestinations
 import { useMediaPicker } from '../../src/hooks/useMediaPicker';
 import { uploadMedia } from '../../src/services/media';
 import { VIDEO_MAX_DURATION_SECONDS } from '../../src/constants/mediaLimits';
-import { icon } from '../../src/theme/tokens';
+import { icon } from '../../src/theme/tokens'; import { formatDateTime, latinDigits } from '../../src/i18n/index.ts';
 
 // ── Category definitions ───────────────────────────────────────────────────────
 
@@ -170,7 +170,7 @@ function OfficialPostEditor({ ownerId }: { ownerId: string }) {
     Alert.alert(
       isoScheduled ? 'Post scheduled' : 'Post published',
       isoScheduled
-        ? `Post will go live on ${new Date(isoScheduled).toLocaleString()}`
+        ? `Post will go live on ${formatDateTime(isoScheduled)}`
         : 'Post saved. Uploaded media remains subject to moderation.',
       [{ text: 'OK', onPress: () => {if(current()) router.replace('/admin/portava-posts' as any);} }],
     );
@@ -252,7 +252,7 @@ function OfficialPostEditor({ ownerId }: { ownerId: string }) {
         <Text style={s.helperText}>Uploads stay yours. Publishing attaches them to the official post; removing the original later also withdraws it there.</Text>
         <Text style={s.label}>External media links (optional, comma-separated)</Text>
         <TextInput
-          style={s.input}
+          style={[s.input, ltrInput()]}
           placeholder="https://… , https://…"
           placeholderTextColor="#9CA3AF"
           value={mediaRaw}
@@ -276,11 +276,11 @@ function OfficialPostEditor({ ownerId }: { ownerId: string }) {
           <View>
             <Text style={s.helperText}>Enter date and time (your local time zone)</Text>
             <TextInput
-              style={s.input}
+              style={[s.input, ltrInput()]}
               placeholder="YYYY-MM-DDTHH:MM"
               placeholderTextColor="#9CA3AF"
               value={scheduledAt}
-              onChangeText={setScheduledAt}
+              onChangeText={(v) => setScheduledAt(latinDigits(v))}
               autoCapitalize="none"
               keyboardType="default"
             />

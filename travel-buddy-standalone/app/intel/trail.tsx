@@ -37,7 +37,7 @@ import {
   VISIBILITY_META,
   type Visibility,
   type CommercialDisclosure,
-} from '../../src/lib/intel/contracts';
+} from '../../src/lib/intel/contracts'; import { tr } from '../../src/i18n/index.ts';
 
 /** Parse an optional `areas` route param (a comma-separated area list) into names. */
 function parseAreasParam(raw: string | undefined): string[] {
@@ -58,7 +58,7 @@ export default function TrailScreen() {
   // Coarse destination-area vocabulary: the current city's neighborhoods (names
   // only), plus any names passed in as a route param. NEVER coordinates, never a
   // free-text field. Fail-soft to whatever the param supplied.
-  const [areas, setAreas] = useState<string[]>(() => parseAreasParam(params.areas));
+  const [areas, setAreas] = useState<string[]>(() => parseAreasParam(params.areas)); const [areaTexts, setAreaTexts] = useState<Record<string, string>>({}); // what an area is called on the screen; its name is what is sent
   // WHY the list is what it is. The area read needs a CITY, and the screen's one
   // launcher (Quick Signal) passes none — so this used to fetch nothing, ever,
   // and say "No nearby areas to choose from yet" to every tester, with nothing
@@ -89,7 +89,7 @@ export default function TrailScreen() {
       if (!alive) return;
       if (!res || !Array.isArray(res.areas)) { setAreaLoad('unavailable'); return; }
       const names = res.areas.map((a) => a.name).filter((n) => typeof n === 'string' && n.length > 0 && n.length <= 120);
-      setAreas((prev) => [...new Set([...prev, ...names])]);
+      setAreas((prev) => [...new Set([...prev, ...names])]); setAreaTexts(Object.fromEntries(res.areas.map((a) => [a.name, a.nameText ?? a.name])));
       setAreaLoad(names.length > 0 ? 'ready' : 'none');
     })().catch(() => { if (alive) setAreaLoad('unavailable'); });
     return () => { alive = false; };
@@ -116,7 +116,7 @@ export default function TrailScreen() {
       } else {
         setError(
           res.code === 'feature_disabled'
-            ? 'The Trail follow-up is turned off right now.'
+            ? tr('intel.theTrailFollowUpTurnedOffRight')
             : intelWriteErrorCopy(res, 'send').message,
         );
       }
@@ -132,18 +132,18 @@ export default function TrailScreen() {
   } else if (!subjectId) {
     body = (
       <View style={styles.emptyCard}>
-        <Text style={styles.emptyTitle}>Open this from a place</Text>
-        <Text style={styles.emptyBody}>The Trail follow-up attaches to the place you’re leaving.</Text>
+        <Text style={styles.emptyTitle}>{tr('intel.openFromPlace')}</Text>
+        <Text style={styles.emptyBody}>{tr('intel.theTrailFollowUpAttachesPlaceYoure')}</Text>
       </View>
     );
   } else {
     body = (
       <>
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Who can see this?</Text>
+          <Text style={styles.sectionTitle}>{tr('intel.whoCanSeeThis')}</Text>
           <VisibilityPicker value={visibility} onChange={setVisibility} />
           <Text style={styles.shareNote}>
-            {visibility === 'private' ? 'Kept to yourself. Nothing is shared.' : VISIBILITY_META[visibility].description}
+            {visibility === 'private' ? tr('intel.keptYourselfNothingShared') : VISIBILITY_META[visibility].description}
           </Text>
         </View>
 
@@ -154,12 +154,12 @@ export default function TrailScreen() {
         <View style={styles.divider} />
 
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Where next?</Text>
+          <Text style={styles.sectionTitle}>{tr('intel.whereNext')}</Text>
           {areas.length > 0 ? (
             <>
-              <Text style={styles.prompt}>Pick the area you’re heading to</Text>
+              <Text style={styles.prompt}>{tr('intel.pickAreaYoureHeading')}</Text>
               <OptionPills
-                options={areas}
+                options={areas} labelFor={(area) => areaTexts[area] ?? area}
                 onSelect={submit}
                 busyOption={busyArea}
                 selectedOption={sentArea}
@@ -168,7 +168,7 @@ export default function TrailScreen() {
               {sentArea ? (
                 <View style={styles.sentRow}>
                   <Check size={13} color={color.success} />
-                  <Text style={styles.sentText}>Thanks — headed to {sentArea}. Counted privately, only toward crowd trends.</Text>
+                  <Text style={styles.sentText}>{tr('intel.thanksHeadedCountedPrivatelyOnlyToward', { sentArea: areaTexts[sentArea] ?? sentArea })}</Text>
                 </View>
               ) : null}
               {error ? (
@@ -178,23 +178,23 @@ export default function TrailScreen() {
                 </View>
               ) : null}
               <Text style={styles.footnote}>
-                A coarse area only — never your exact location. Shared at the visibility you chose above.
+                {tr('intel.aCoarseAreaOnlyNeverExactLocation')}
               </Text>
             </>
           ) : areaLoad === 'loading' ? (
-            <Text style={styles.footnote} testID="intel-trail-areas-loading">Finding nearby areas…</Text>
+            <Text style={styles.footnote} testID="intel-trail-areas-loading">{tr('intel.findingNearbyAreas')}</Text>
           ) : areaLoad === 'no_location' ? (
             <Text style={styles.footnote} testID="intel-trail-areas-no-location">
-              Turn on location to see the areas near you. Only a coarse area is ever sent, never where you are.
+              {tr('intel.turnLocationSeeAreasNearOnlyCoarse')}
             </Text>
           ) : areaLoad === 'unavailable' ? (
             <View style={{ gap: space.sm }} testID="intel-trail-areas-unavailable">
-              <Text style={styles.footnote}>Couldn’t load the areas near you. Nothing has been sent.</Text>
-              <TravelButton label="Try again" variant="secondary" onPress={() => setAreaAttempt((n) => n + 1)} />
+              <Text style={styles.footnote}>{tr('intel.couldntLoadAreasNearNothingHasBeen')}</Text>
+              <TravelButton label={tr('common.tryAgain')} variant="secondary" onPress={() => setAreaAttempt((n) => n + 1)} />
             </View>
           ) : (
             <Text style={styles.footnote}>
-              No nearby areas to choose from yet. Your next stop is shared as a coarse area, never a precise place.
+              {tr('intel.noNearbyAreasChooseFromYetNext')}
             </Text>
           )}
         </View>
@@ -203,7 +203,7 @@ export default function TrailScreen() {
   }
 
   return (
-    <IntelModalScaffold title="Where next?" subtitle={subjectName ?? 'Trail follow-up'}>
+    <IntelModalScaffold title={tr('intel.whereNext')} subtitle={subjectName ?? tr('intel.trailFollowUp')}>
       {body}
     </IntelModalScaffold>
   );

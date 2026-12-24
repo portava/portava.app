@@ -26,13 +26,13 @@ import type {
   ContextualOpportunityProjection,
   SocialUpdateProjection,
   WallProjection,
-} from '../types/wallProjection.ts';
+} from '../types/wallProjection.ts'; import { tr } from '../../../i18n/index.ts';
 
 const OPPORTUNITY_LABEL: Record<ContextualOpportunityProjection['opportunityKind'], string> = {
-  buddy_dispatch: 'Buddy on the move',
-  buddy_around: 'Buddy around',
-  event: 'Happening',
-  trip_signal: 'Trip signal',
+  buddy_dispatch: tr('posts.buddyOnTheMove'),
+  buddy_around: tr('posts.buddyAround'),
+  event: tr('posts.happening'),
+  trip_signal: tr('posts.tripSignal'),
 };
 
 /** Light social text/update — kept deliberately airy for feed rhythm (§7). */

@@ -13,7 +13,7 @@ import { AppHeader } from '../../src/components/ui/AppHeader';
 import { useSession } from '../../src/context/SessionContext';
 import { TripFareFollowup } from '../../src/features/trips/planning/TrailFarePayments';
 import { color, space, type as t } from '../../src/theme/tokens';
-import { usePlainBottomInset } from '../../src/hooks/useBottomInset';
+import { usePlainBottomInset } from '../../src/hooks/useBottomInset'; import { tr } from '../../src/i18n/index.ts';
 
 export default function TripPaymentsScreen() {
   const { tripId } = useLocalSearchParams<{ tripId: string }>();
@@ -21,14 +21,14 @@ export default function TripPaymentsScreen() {
   const bottomInset = usePlainBottomInset();
   return (
     <View style={s.root}>
-      <AppHeader variant="detail" title="Trail payments" onBack={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/trips'))} />
+      <AppHeader variant="detail" title={tr('tripPayments.trailPayments')} onBack={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/trips'))} />
       {isAuthed && typeof tripId === 'string' ? (
         <ScrollView contentContainerStyle={[s.list, { paddingBottom: bottomInset + space.lg }]} testID="trip-payments-screen">
-          <Text style={s.body}>Ending a trip, or leaving it, does not cancel or refund a payment.</Text>
+          <Text style={s.body}>{tr('tripPayments.endingTripLeavingDoesNotCancelRefund')}</Text>
           <TripFareFollowup tripId={tripId} open />
         </ScrollView>
       ) : (
-        <View style={s.list}><Text style={s.body}>Sign in to see your payments.</Text></View>
+        <View style={s.list}><Text style={s.body}>{tr('tripPayments.signSeePayments')}</Text></View>
       )}
     </View>
   );

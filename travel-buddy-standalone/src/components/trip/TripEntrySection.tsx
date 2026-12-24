@@ -21,7 +21,7 @@ import {
   Linking,
 } from 'react-native';
 import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
-import { ShieldCheck, ChevronRight, Globe, Clock } from 'lucide-react-native';
+import { ShieldCheck, Globe, Clock } from 'lucide-react-native'; import { ChevronRight } from '../icons/directional.tsx';
 import { color, space, radius, type as t, shadow } from '../../theme/tokens.ts';
 import {
   fetchTripEntryRequirements,
@@ -29,7 +29,7 @@ import {
   setTripPassport,
   type TripEntryTraveler,
   type TravelerPassport,
-} from '../../services/entryRequirements.ts';
+} from '../../services/entryRequirements.ts'; import { codeText, countryName, formatDate, formatSpan, tr } from '../../i18n/index.ts';
 
 // ── Status chip ───────────────────────────────────────────────────────────────
 
@@ -44,13 +44,13 @@ type StatusKey =
 
 function normalizeStatus(raw: string): StatusKey {
   const up = raw.toUpperCase().trim();
-  if (up === 'VISA_FREE' || up === 'VISA-FREE' || up === 'VISA FREE') return 'VISA-FREE';
-  if (up === 'VISA_ON_ARRIVAL' || up === 'VISA ON ARRIVAL') return 'VISA ON ARRIVAL';
-  if (up === 'EVISA' || up === 'E_VISA' || up === 'E-VISA') return 'EVISA';
-  if (up === 'VISA_REQUIRED' || up === 'VISA REQUIRED') return 'VISA REQUIRED';
-  if (up === 'SPECIAL_AUTHORIZATION' || up === 'ADDITIONAL_APPROVAL' || up === 'ADDITIONAL APPROVAL') return 'ADDITIONAL APPROVAL'; // the server's enum (entryRequirements.ts corridor schema) says special_authorization — it used to fall through to a grey UNKNOWN
-  if (up === 'ENTRY_RESTRICTED' || up === 'RESTRICTED') return 'RESTRICTED'; // entry_restricted: a traveller barred from entry was shown UNKNOWN
-  return 'UNKNOWN';
+  if (up === 'VISA_FREE' || up === 'VISA-FREE' || up === 'VISA FREE') return 'VISA-FREE'; // i18n-ignore: compared; STATUS_LABEL is what people read
+  if (up === 'VISA_ON_ARRIVAL' || up === 'VISA ON ARRIVAL') return 'VISA ON ARRIVAL'; // i18n-ignore: the same
+  if (up === 'EVISA' || up === 'E_VISA' || up === 'E-VISA') return 'EVISA'; // i18n-ignore: the same
+  if (up === 'VISA_REQUIRED' || up === 'VISA REQUIRED') return 'VISA REQUIRED'; // i18n-ignore: the same
+  if (up === 'SPECIAL_AUTHORIZATION' || up === 'ADDITIONAL_APPROVAL' || up === 'ADDITIONAL APPROVAL') return 'ADDITIONAL APPROVAL'; // i18n-ignore: the same. The server's enum (entryRequirements.ts corridor schema) says special_authorization — it used to fall through to a grey UNKNOWN
+  if (up === 'ENTRY_RESTRICTED' || up === 'RESTRICTED') return 'RESTRICTED'; // i18n-ignore: the same. entry_restricted: a traveller barred from entry was shown UNKNOWN
+  return 'UNKNOWN'; // i18n-ignore: the same
 }
 
 function chipColors(status: StatusKey): { bg: string; text: string } {
@@ -75,7 +75,7 @@ function StatusChip({ rawStatus }: { rawStatus: string }) {
   const { bg, text } = chipColors(status);
   return (
     <View style={[chip.base, { backgroundColor: bg }]}>
-      <Text style={[chip.label, { color: text }]}>{status}</Text>
+      <Text style={[chip.label, { color: text }]}>{STATUS_LABEL[status]}</Text>
     </View>
   );
 }
@@ -117,7 +117,7 @@ function PassportPickerSheet({ visible, onClose, onSelect }: PassportPickerSheet
       <Pressable style={sheet.scrim} onPress={onClose} />
       <View style={sheet.panel}>
         <View style={sheet.handle} />
-        <Text style={sheet.title}>Choose a passport</Text>
+        <Text style={sheet.title}>{tr('itinerary.chooseAPassport')}</Text>
 
         {loading ? (
           <View style={sheet.center}>
@@ -133,18 +133,18 @@ function PassportPickerSheet({ visible, onClose, onSelect }: PassportPickerSheet
                 onPress={() => onSelect(item)}
               >
                 <View style={{ flex: 1 }}>
-                  <Text style={sheet.rowLabel}>{item.label || item.issuingCountry}</Text>
-                  <Text style={sheet.rowSub}>{item.issuingCountry}</Text>
+                  <Text style={sheet.rowLabel}>{item.label || countryName(item.issuingCountry)}</Text>
+                  <Text style={sheet.rowSub}>{countryName(item.issuingCountry)}</Text>
                 </View>
                 {item.isPrimary && (
                   <View style={sheet.primaryBadge}>
-                    <Text style={sheet.primaryBadgeText}>Primary</Text>
+                    <Text style={sheet.primaryBadgeText}>{tr('itinerary.primary')}</Text>
                   </View>
                 )}
               </Pressable>
             )}
             ListEmptyComponent={
-              <Text style={sheet.empty}>No passports on file yet.</Text>
+              <Text style={sheet.empty}>{tr('itinerary.noPassportsFileYet')}</Text>
             }
           />
         )}
@@ -156,7 +156,7 @@ function PassportPickerSheet({ visible, onClose, onSelect }: PassportPickerSheet
             closeThenNavigate(onClose, '/profile/edit/passports');
           }}
         >
-          <Text style={sheet.addText}>Add passport</Text>
+          <Text style={sheet.addText}>{tr('itinerary.addPassport')}</Text>
           <ChevronRight size={14} color={color.signal} />
         </Pressable>
       </View>
@@ -179,7 +179,7 @@ function CallerStatusCard({
   const allowedStayDays = typeof req?.allowed_stay_days === 'number' ? req.allowed_stay_days : null;
   const sourceUrl = typeof req?.official_source_url === 'string' ? req.official_source_url : null;
   const lastVerified = traveler.lastVerifiedAt
-    ? new Date(traveler.lastVerifiedAt).toLocaleDateString(undefined, {
+    ? formatDate(traveler.lastVerifiedAt, {
         year: 'numeric', month: 'short', day: 'numeric',
       })
     : null;
@@ -197,14 +197,14 @@ function CallerStatusCard({
           <View style={card.stayPill}>
             <Clock size={12} color={color.mute} />
             <Text style={card.stayText}>
-              {allowedStayDays === 1 ? '1 day' : `${allowedStayDays} days`}
+              {formatSpan(allowedStayDays, 'day', 'long')}
             </Text>
           </View>
         )}
       </View>
 
       {unknownReason ? (
-        <Text style={card.unknownText}>{unknownReason}</Text>
+        <Text style={card.unknownText}>{codeText(unknownReason)}</Text>
       ) : null}
 
       {sourceUrl ? (
@@ -213,13 +213,13 @@ function CallerStatusCard({
           onPress={() => Linking.openURL(sourceUrl).catch(() => {})}
         >
           <Globe size={13} color={color.signal} />
-          <Text style={card.sourceText}>Official source</Text>
+          <Text style={card.sourceText}>{tr('itinerary.officialSource')}</Text>
           <ChevronRight size={13} color={color.signal} />
         </Pressable>
       ) : null}
 
       {lastVerified ? (
-        <Text style={card.verifiedText}>Last verified {lastVerified}</Text>
+        <Text style={card.verifiedText}>{tr('itinerary.lastVerified', { lastVerified })}</Text>
       ) : null}
 
       {disclaimer ? (
@@ -236,7 +236,7 @@ function OtherTravelerRow({ traveler }: { traveler: TripEntryTraveler }) {
     <View style={row.wrap}>
       <StatusChip rawStatus={traveler.status} />
       <Text style={row.passportLabel}>
-        {traveler.passportSelected ? 'Passport selected' : 'No passport selected'}
+        {traveler.passportSelected ? tr('itinerary.passportSelected') : tr('itinerary.noPassportSelected')}
       </Text>
     </View>
   );
@@ -298,16 +298,16 @@ export function TripEntrySection({ tripId, onLoad }: TripEntrySectionProps) {
     <View style={s.section}>
       <View style={s.header}>
         <ShieldCheck size={15} color={color.signal} />
-        <Text style={s.headerText}>Entry &amp; visas</Text>
+        <Text style={s.headerText}>{tr('itinerary.entryVisas')}</Text>
       </View>
 
       {/* No passport on file → prompt */}
       {noPassport ? (
         <View style={s.promptCard}>
-          <Text style={s.promptTitle}>Which passport will you be traveling with?</Text>
+          <Text style={s.promptTitle}>{tr('itinerary.whichPassportWillTraveling')}</Text>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Choose passport"
+            accessibilityLabel={tr('itinerary.choosePassport')}
             accessibilityState={{ busy: Boolean(settingPassport) }}
             style={[s.promptBtn, settingPassport && { opacity: 0.6 }]}
             onPress={() => setPickerOpen(true)}
@@ -316,7 +316,7 @@ export function TripEntrySection({ tripId, onLoad }: TripEntrySectionProps) {
             {settingPassport ? (
               <ActivityIndicator size="small" color={color.onInk} />
             ) : (
-              <Text style={s.promptBtnText}>Choose passport</Text>
+              <Text style={s.promptBtnText}>{tr('itinerary.choosePassport')}</Text>
             )}
           </Pressable>
         </View>
@@ -330,7 +330,7 @@ export function TripEntrySection({ tripId, onLoad }: TripEntrySectionProps) {
       {/* Other travelers */}
       {others.length > 0 ? (
         <View style={s.othersWrap}>
-          <Text style={s.othersLabel}>Other travelers</Text>
+          <Text style={s.othersLabel}>{tr('itinerary.otherTravelers')}</Text>
           {others.map((t, i) => (
             <OtherTravelerRow key={t.userId ?? i} traveler={t} />
           ))}
@@ -572,3 +572,10 @@ const sheet = StyleSheet.create({
     fontSize: 14,
   },
 });
+
+/** What people read for each status. */
+const STATUS_LABEL: Record<StatusKey, string> = {
+  'VISA-FREE': tr('itinerary.visaFree'), 'VISA ON ARRIVAL': tr('itinerary.visaOnArrival'), EVISA: tr('itinerary.visaElectronic'),
+  'VISA REQUIRED': tr('itinerary.visaRequired'), 'ADDITIONAL APPROVAL': tr('itinerary.visaAdditionalApproval'),
+  RESTRICTED: tr('itinerary.visaRestricted'), UNKNOWN: tr('itinerary.visaUnknown'),
+};

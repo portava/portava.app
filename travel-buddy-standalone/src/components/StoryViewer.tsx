@@ -24,7 +24,7 @@ import {
   type GestureResponderEvent, type LayoutChangeEvent,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { X, Eye, Users, Bookmark, Send, ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react-native';
+import { X, Eye, Users, Bookmark, Pause, Play } from 'lucide-react-native'; import { Send, ChevronLeft, ChevronRight } from './icons/directional.tsx';
 import { color, radius, space, type as t, avatar } from '../theme/tokens.ts';
 import type { Story, StoryFeedUser } from '../services/stories.ts';
 import { getViewers, reactToStory, saveToHighlight, type StoryViewer } from '../services/stories.ts';
@@ -38,7 +38,7 @@ import { formatRelativeTime as formatRelative } from '../lib/dateTime/formatters
 import { primaryIdentityText } from '../lib/displayIdentity.ts';
 import { VerifiedStamp } from './ui/VerifiedStamp.tsx';
 import { UserIdentityLink } from './interaction/UserIdentityLink.tsx';
-import { DisplayMediaImage } from './ui/DisplayMediaImage.tsx';
+import { DisplayMediaImage } from './ui/DisplayMediaImage.tsx'; import { tr, isRTL } from '../i18n/index.ts';
 
 const STORY_DURATION_MS = 5000;
 /** setTimeout's ceiling; a later expiry is re-checked when this fires. */
@@ -333,7 +333,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
     const frame = mediaFrame.current;
     const width = frame?.width || viewport.width;
     const x = Number.isFinite(pageX) ? pageX - (frame?.x ?? 0) : locationX;
-    navigate(x < width / 2 ? -1 : 1);
+    navigate((isRTL() ? width - x : x) < width / 2 ? -1 : 1); // the half where reading starts goes back
   }
 
   function say(storyId: string, text: string) {
@@ -378,7 +378,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
     if (!current || token !== seqRef.current || closed.current) return;
     const storyId = current.id;
     const res = await reactToStory(storyId, emoji);
-    say(storyId, res.ok ? 'Reaction sent' : 'Your reaction could not be sent.');
+    say(storyId, res.ok ? tr('stories.reactionSent') : tr('stories.yourReactionCouldNotSent'));
   }
 
   async function sendReply() {
@@ -389,7 +389,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
       if (waiting && res.ok) tellNotSent(waiting, res.threadId, () => { if (!closed.current) closeNow(); }); // also after the viewer was closed
       // A reply that did not go out is said here only while its story is still on the screen.
       if (!res.ok && !res.ended && (!mounted.current || closed.current || liveRef.current[posRef.current]?.id !== storyId)) {
-        tellNotSent({ state: 'failed', title: 'Could not send your reply', message: res.message }, '');
+        tellNotSent({ state: 'failed', title: tr('stories.couldNotSendReply2'), message: res.message }, '');
         return;
       }
       if (!mounted.current) return;
@@ -401,7 +401,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
           next.delete(storyId);
           return next;
         });
-        if (!waiting) say(storyId, 'Reply sent to their chat');
+        if (!waiting) say(storyId, tr('stories.replySentTheirChat'));
       } else say(storyId, res.message);
     } finally {
       if (mounted.current) replies.end(storyId);
@@ -416,7 +416,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
       const res = await saveToHighlight(storyId);
       if (res.ok) onSaved(storyId, res.highlightId);
       if (!res.ok) say(storyId, res.message);
-      else say(storyId, res.linked === false ? 'Highlight created. The story link could not be saved.' : 'Saved to your highlights');
+      else say(storyId, res.linked === false ? tr('stories.highlightCreatedStoryLinkCouldNotSaved') : tr('stories.savedToYourHighlights'));
     } finally {
       saves.end(storyId);
     }
@@ -444,7 +444,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
       <KeyboardSafeScrollView style={s.root}>
       <View
         testID="story-viewer"
-        style={[s.root, { paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }]}
+        style={[s.root, { paddingTop: insets.top, paddingStart: isRTL() ? insets.right : insets.left, paddingEnd: isRTL() ? insets.left : insets.right }]}
         onAccessibilityEscape={onRequestClose}
         onMagicTap={() => { if (!overlayOpen) hold('user', !userPaused); }}
       >
@@ -455,7 +455,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
           importantForAccessibility={viewersOpen ? 'no-hide-descendants' : 'auto'}
         >
         {/* Progress bars */}
-        <View style={s.progressRow} accessible accessibilityLabel={`Story ${pos + 1} of ${live.length}`}>
+        <View style={s.progressRow} accessible accessibilityLabel={tr('stories.storyOf', { pos: pos + 1, count: live.length })}>
           {live.map((story, i) => (
             <View key={story.id} style={s.progressTrack}>
               {i < pos ? <View style={[s.progressFill, s.progressFull]} /> : null}
@@ -488,7 +488,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
               </View>
             </UserIdentityLink>
           </View>
-          <Pressable onPress={closeNow} hitSlop={12} style={s.iconBtn} accessibilityRole="button" accessibilityLabel="Close stories" testID="story-close">
+          <Pressable onPress={closeNow} hitSlop={12} style={s.iconBtn} accessibilityRole="button" accessibilityLabel={tr('stories.closeStories')} testID="story-close">
             <X size={24} color="#fff" />
           </Pressable>
         </View>
@@ -506,7 +506,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
           <View ref={mediaRef} testID="story-media" style={{ flex: 1 }} onLayout={onMediaLayout}>
             {isVideo ? <SharedVideoPlayer key={current.id} uri={current.media_url}
               autoplay={!held} onPositionChange={onProgress} onEnd={() => onVideoEnd(token)} style={{ flex: 1 }} /> :
-            <DisplayMediaImage key={current.id} uri={current.media_url} alt={current.caption?.trim() || 'Photo story'} onLoad={ready} width={viewport.width} height={viewport.height} resizeMode="cover" />}
+            <DisplayMediaImage key={current.id} uri={current.media_url} alt={current.caption?.trim() || tr('stories.photoStory')} onLoad={ready} width={viewport.width} height={viewport.height} resizeMode="cover" />}
             {current.caption ? (
               <View style={s.captionBg}>
                 <Text style={s.caption} accessible={isVideo || loaded !== token}>{current.caption}</Text>
@@ -526,32 +526,32 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
             disabled={isFirst}
             style={[s.controlBtn, isFirst && s.dim]}
             accessibilityRole="button"
-            accessibilityLabel="Previous story"
-            accessibilityHint={isFirst ? 'First story.' : undefined}
+            accessibilityLabel={tr('stories.previousStory')}
+            accessibilityHint={isFirst ? tr('stories.firstStory') : undefined}
             testID="story-previous"
           >
             <ChevronLeft size={18} color="#fff" />
-            <Text style={s.controlText}>Previous</Text>
+            <Text style={s.controlText}>{tr('stories.previous')}</Text>
           </Pressable>
           <Pressable
             onPress={() => { if (!overlayOpen) hold('user', !userPaused); }}
             style={s.controlBtn}
             accessibilityRole="button"
-            accessibilityLabel={userPaused ? 'Resume story' : 'Pause story'}
+            accessibilityLabel={userPaused ? tr('stories.resumeStory') : tr('stories.pauseStory')}
             testID="story-pause"
           >
             {userPaused ? <Play size={18} color="#fff" /> : <Pause size={18} color="#fff" />}
-            <Text style={s.controlText}>{userPaused ? 'Resume' : 'Pause'}</Text>
+            <Text style={s.controlText}>{userPaused ? tr('stories.resume') : tr('stories.pause')}</Text>
           </Pressable>
           <Pressable
             onPress={() => navigate(1)}
             style={s.controlBtn}
             accessibilityRole="button"
-            accessibilityLabel="Next story"
-            accessibilityHint={isLast ? 'Last story. Closes the viewer.' : undefined}
+            accessibilityLabel={tr('stories.nextStory')}
+            accessibilityHint={isLast ? tr('stories.lastStoryClosesViewer') : undefined}
             testID="story-next"
           >
-            <Text style={s.controlText}>Next</Text>
+            <Text style={s.controlText}>{tr('common.next')}</Text>
             <ChevronRight size={18} color="#fff" />
           </Pressable>
         </View>
@@ -562,14 +562,14 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
           <View style={[s.ownerRow, { marginBottom: insets.bottom + space.md }]}>
             <Pressable style={s.viewersBtn} onPress={openViewers} accessibilityRole="button">
               <Eye size={16} color="#fff" />
-              <Text style={s.viewersBtnText}>Viewers</Text>
+              <Text style={s.viewersBtnText}>{tr('stories.viewers3')}</Text>
             </Pressable>
             {alreadySaved ? (
-              <Text style={s.viewersBtnText}>In your highlights</Text>
+              <Text style={s.viewersBtnText}>{tr('stories.inYourHighlights')}</Text>
             ) : (
               <Pressable style={s.viewersBtn} onPress={saveCurrentToHighlight} disabled={savingHighlight} testID="story-save-highlight" accessibilityRole="button">
                 {savingHighlight ? <ActivityIndicator size="small" color="#fff" /> : <Bookmark size={16} color="#fff" />}
-                <Text style={s.viewersBtnText}>Save to highlight</Text>
+                <Text style={s.viewersBtnText}>{tr('stories.saveToHighlight')}</Text>
               </Pressable>
             )}
           </View>
@@ -577,7 +577,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
           <View style={[s.replyWrap, { marginBottom: insets.bottom + space.sm }]}>
             <View style={s.reactRow}>
               {QUICK_REACTIONS.map((emoji) => (
-                <Pressable key={emoji} onPress={() => react(emoji)} testID={`story-react-${emoji}`} accessibilityRole="button" accessibilityLabel={`React ${emoji}`} hitSlop={6}>
+                <Pressable key={emoji} onPress={() => react(emoji)} testID={`story-react-${emoji}`} accessibilityRole="button" accessibilityLabel={tr('stories.react', { emoji })} hitSlop={6}>
                   <Text style={s.reactEmoji}>{emoji}</Text>
                 </Pressable>
               ))}
@@ -592,13 +592,13 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
                 }}
                 onFocus={() => { if (token === seqRef.current) hold('reply', true); }}
                 onBlur={() => { if (token === seqRef.current) hold('reply', false); }}
-                placeholder="Reply…"
+                placeholder={tr('stories.reply')}
                 placeholderTextColor="rgba(255,255,255,0.6)"
                 style={s.replyInput}
                 maxLength={1000}
-                accessibilityLabel="Reply to this story"
+                accessibilityLabel={tr('stories.replyToThisStory')}
               />
-              <Pressable testID="story-reply-send" onPress={sendReply} disabled={replying || !replyText.trim()} style={[s.sendBtn, (replying || !replyText.trim()) && s.dim]} accessibilityRole="button" accessibilityLabel="Send reply">
+              <Pressable testID="story-reply-send" onPress={sendReply} disabled={replying || !replyText.trim()} style={[s.sendBtn, (replying || !replyText.trim()) && s.dim]} accessibilityRole="button" accessibilityLabel={tr('stories.sendReply')}>
                 {replying ? <ActivityIndicator size="small" color="#fff" /> : <Send size={16} color="#fff" />}
               </Pressable>
             </View>
@@ -618,22 +618,22 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
             >
               <View style={s.sheetHandle} />
               <View style={s.sheetHeader}>
-                <Text style={s.sheetTitle} accessibilityRole="header">Viewers</Text>
-                <Pressable onPress={closeViewers} hitSlop={12} style={s.iconBtn} accessibilityRole="button" accessibilityLabel="Close viewer list">
+                <Text style={s.sheetTitle} accessibilityRole="header">{tr('stories.viewers3')}</Text>
+                <Pressable onPress={closeViewers} hitSlop={12} style={s.iconBtn} accessibilityRole="button" accessibilityLabel={tr('stories.closeViewerList')}>
                   <X size={20} color={color.mute} />
                 </Pressable>
               </View>
               {loadingViewers ? (
                 <ActivityIndicator color={color.deep} style={{ marginVertical: 24 }} />
               ) : viewersError ? (
-                <Text style={s.emptyText}>Viewers could not be loaded.</Text>
+                <Text style={s.emptyText}>{tr('stories.viewersCouldNotLoaded')}</Text>
               ) : viewersHidden ? (
                 <View style={s.hiddenMsg}>
                   <Users size={24} color={color.mute} />
-                  <Text style={s.hiddenText}>Viewer list is hidden</Text>
+                  <Text style={s.hiddenText}>{tr('stories.viewerListIsHidden')}</Text>
                 </View>
               ) : viewers.length === 0 ? (
-                <Text style={s.emptyText}>No viewers yet</Text>
+                <Text style={s.emptyText}>{tr('stories.noViewersYet')}</Text>
               ) : (
                 viewers.map((v) => (
                   <UserIdentityLink groupIdentityText
@@ -670,7 +670,7 @@ const s = StyleSheet.create({
   progressTrack: { flex: 1, height: 2, backgroundColor: 'rgba(255,255,255,0.4)', borderRadius: 1, overflow: 'hidden' },
   progressFill: { height: '100%', backgroundColor: '#fff', borderRadius: 1 },
   progressFull: { width: '100%' },
-  progressCurrent: { transformOrigin: 'left' },
+  progressCurrent: { transformOrigin: isRTL() ? 'right' : 'left' },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm, paddingHorizontal: space.md, paddingVertical: space.sm },
   headerAuthor: { flex: 1, minWidth: 0 },
   authorRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },

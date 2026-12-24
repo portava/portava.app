@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { ShieldCheck, Info } from 'lucide-react-native';
 import { color, space, radius, avatar } from '../theme/tokens.ts';
-import { VERIFY_TEAL, VERIFY_TEAL_DIM, VERIFY_TEAL_BG } from './PassportVerificationStamp.tsx';
+import { VERIFY_TEAL, VERIFY_TEAL_DIM, VERIFY_TEAL_BG } from './PassportVerificationStamp.tsx'; import { tr } from '../i18n/index.ts';
 
 interface Props {
   score: number;
@@ -14,11 +14,11 @@ function fmtScore(n: number): string {
   return Number.isFinite(n) ? String(Math.round(n)) : '—';
 }
 
-export function TrustScoreCard({ score, label = 'Trusted Traveler', onInfoPress }: Props) {
+export function TrustScoreCard({ score, label = tr('intel.trustedTraveler'), onInfoPress }: Props) {
   return (
     <View style={s.card}>
       <View style={s.headerRow}>
-        <Text style={s.title}>TRUST SCORE</Text>
+        <Text style={s.title}>{tr('intel.trustScore2')}</Text>
         <Pressable onPress={onInfoPress} hitSlop={10} disabled={!onInfoPress}>
           <Info size={12} color="rgba(250,249,246,0.35)" />
         </Pressable>

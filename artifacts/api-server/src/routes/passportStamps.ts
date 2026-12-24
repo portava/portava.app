@@ -269,7 +269,7 @@ router.get("/me/passport/memories", async (req, res) => {
       mediaType: m.media_type ?? null,
       planId: m.plan_id,
       tripId: m.trip_id,
-      suggestionReason: m.suggestion_reason,
+      suggestionReason: suggestionReasonText(requestLocale(req), m.suggestion_reason),
       earnedAt: m.earned_at,
       createdAt: m.created_at,
     })),
@@ -416,7 +416,7 @@ router.get("/me/passport/suggestions", async (req, res) => {
   const rows = await loadSuggestions(client, user.id);
 
   res.json({
-    suggestions: rows.map((m: any) => ({
+    suggestions: rows.map((m: any) => suggestedMemoryForReader(requestLocale(req), {
       id: m.id,
       status: m.status,
       title: m.title,
@@ -980,3 +980,6 @@ async function refuseOtherPersonsPhoto(
 }
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { requestLocale } from "../i18n/index.js";
+import { suggestedMemoryForReader, suggestionReasonText } from "../services/passport/memorySuggestionTexts.js";

@@ -13,7 +13,7 @@ import React, {
   useCallback,
 } from 'react';
 import { View, Text, Animated, StyleSheet, Dimensions } from 'react-native';
-import { color } from '../../theme/tokens.ts';
+import { color } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get('window');
 
@@ -97,8 +97,8 @@ export const StampItBurst = forwardRef<StampItBurstHandle, object>(
           <View style={s.stampInner}>
             {/* Passport icon */}
             <Text style={s.stampEmoji}>🛂</Text>
-            <Text style={s.stampLabel}>STAMPED</Text>
-            <Text style={s.stampSub}>PORTAVA</Text>
+            <Text style={s.stampLabel}>{tr('stamps.stamped')}</Text>
+            <Text style={s.stampSub}>{tr('stamps.portava')}</Text>
           </View>
           {/* Dashed ring */}
           <View style={s.ring} />

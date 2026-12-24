@@ -17,7 +17,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context'; import { ArrowLeft } from 'lucide-react-native'; // on this line so no cited line moves
+import { SafeAreaView } from 'react-native-safe-area-context'; import { ArrowLeft } from '../../src/components/icons/directional'; // on this line so no cited line moves
 import {
   archiveSharedMoment, getSharedMomentPreview, leaveSharedMoment, loadSharedMoment,
   type SharedMomentDetail, type SharedMomentPreview,
@@ -27,7 +27,7 @@ import { SharedMomentJoinPanel } from '../../src/features/sharedMoments/SharedMo
 import {
   ContributePanel, JoinRequestsPanel, MomentFeedPanel, PendingContributionsPanel,
 } from '../../src/features/sharedMoments/SharedMomentPanels.tsx';
-import { color, radius, space, type as t, typography } from '../../src/theme/tokens.ts';
+import { color, radius, space, type as t, typography } from '../../src/theme/tokens.ts'; import { tr } from '../../src/i18n/index.ts';
 
 type State =
   | { kind: 'loading' }
@@ -66,17 +66,17 @@ export default function SharedMomentDetailScreen() {
   if (state.kind === 'error') {
     return (
       <SafeAreaView style={styles.safe} edges={['bottom']}><MomentHeader /><View style={styles.center}>
-        <Text style={styles.title}>Couldn’t open this Moment</Text>
+        <Text style={styles.title}>{tr('memories.couldntOpenThisMoment')}</Text>
         <Text style={styles.body}>{state.message}</Text>
-        <Pressable testID="moment-retry" onPress={load} style={styles.secondary} accessibilityRole="button"><Text style={styles.secondaryText}>Try again</Text></Pressable>
+        <Pressable testID="moment-retry" onPress={load} style={styles.secondary} accessibilityRole="button"><Text style={styles.secondaryText}>{tr('common.tryAgain')}</Text></Pressable>
       </View></SafeAreaView>
     );
   }
   if (state.kind === 'unavailable') {
     return (
       <SafeAreaView style={styles.safe} edges={['bottom']}><MomentHeader /><View style={styles.center} testID="moment-unavailable">
-        <Text style={styles.title}>This Moment is unavailable</Text>
-        <Text style={styles.body}>You may need an invitation before it can be opened.</Text>
+        <Text style={styles.title}>{tr('memories.thisMomentIsUnavailable2')}</Text>
+        <Text style={styles.body}>{tr('memories.youMayNeedInvitationBeforeCanOpened')}</Text>
       </View></SafeAreaView>
     );
   }
@@ -92,8 +92,8 @@ export default function SharedMomentDetailScreen() {
   const { detail } = state;
   const canManage = detail.moment.role === 'owner' || detail.moment.role === 'manager';
   const active = detail.moment.status === 'active';
-  const leave = async () => { if (momentId && await leaveSharedMoment(momentId)) exitAfterLeaving(); else Alert.alert('Couldn’t leave Moment'); };
-  const archive = async () => { if (momentId && await archiveSharedMoment(momentId)) void load(); else Alert.alert('Couldn’t archive Moment'); };
+  const leave = async () => { if (momentId && await leaveSharedMoment(momentId)) exitAfterLeaving(); else Alert.alert(tr('memories.couldntLeaveMoment')); };
+  const archive = async () => { if (momentId && await archiveSharedMoment(momentId)) void load(); else Alert.alert(tr('memories.couldntArchiveMoment')); };
 
   return (
     <SafeAreaView style={styles.safe} edges={['bottom']}>
@@ -101,8 +101,8 @@ export default function SharedMomentDetailScreen() {
       <ScrollView contentContainerStyle={styles.content} testID="moment-member-view">
         <Text style={styles.heading}>{detail.moment.title}</Text>
         {detail.moment.description ? <Text style={styles.body}>{detail.moment.description}</Text> : null}
-        <Text style={styles.member}>{detail.members.length} people joined by choice</Text>
-        <View style={styles.chat}><Text style={styles.title}>Moment chat</Text><Text style={styles.body}>{detail.chat.available ? 'Chat is available for this Moment.' : detail.chat.reason}</Text></View>
+        <Text style={styles.member}>{tr('memories.peopleJoinedByChoice', { count: detail.members.length })}</Text>
+        <View style={styles.chat}><Text style={styles.title}>{tr('memories.momentChat')}</Text><Text style={styles.body}>{detail.chat.available ? tr('memories.chatAvailableMoment') : detail.chat.reason}</Text></View>
         {active ? <RoamOutingsPanel key={detail.moment.id} momentId={detail.moment.id} canSchedule={canManage} /> : null}
         {canManage && active ? <JoinRequestsPanel momentId={detail.moment.id} onMembersChanged={load} /> : null}
         {active ? <ContributePanel momentId={detail.moment.id} onContributed={() => setPendingKey((k) => k + 1)} /> : null}
@@ -111,10 +111,10 @@ export default function SharedMomentDetailScreen() {
         {active ? (
           <View style={styles.actions}>
             {canManage
-              ? <Pressable onPress={archive} style={styles.secondary}><Text style={styles.secondaryText}>Archive Moment</Text></Pressable>
-              : <Pressable onPress={leave} style={styles.secondary} accessibilityRole="button"><Text style={styles.secondaryText}>Leave Moment</Text></Pressable>}
+              ? <Pressable onPress={archive} style={styles.secondary}><Text style={styles.secondaryText}>{tr('memories.archiveMoment')}</Text></Pressable>
+              : <Pressable onPress={leave} style={styles.secondary} accessibilityRole="button"><Text style={styles.secondaryText}>{tr('memories.leaveMoment')}</Text></Pressable>}
           </View>
-        ) : <Text style={styles.member}>Archived</Text>}
+        ) : <Text style={styles.member}>{tr('memories.archived')}</Text>}
       </ScrollView>
     </SafeAreaView>
   );
@@ -123,7 +123,7 @@ export default function SharedMomentDetailScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: color.paper }, loader: { flex: 1 }, center: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: space.xl, gap: space.sm }, content: { padding: space.lg, gap: space.md },
   heading: { ...t.heading, color: color.ink }, title: { ...t.bodyStrong, color: color.ink }, body: { ...typography.body, color: color.mute }, member: { ...typography.caption, color: color.signal },
-  chat: { borderLeftWidth: 3, borderLeftColor: color.signal, paddingLeft: space.md, gap: space.xs },
+  chat: { borderStartWidth: 3, borderStartColor: color.signal, paddingStart: space.md, gap: space.xs },
   actions: { marginTop: space.lg }, secondary: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md, alignItems: 'center' }, secondaryText: { ...t.bodyStrong, color: color.deep },
 });
 
@@ -139,11 +139,11 @@ function returnFromMoment() {
  * so there is never a pair; with none the native header draws nothing. The web
  * header drops its own Back for any `headerLeft`, so there ours is always drawn.
  */
-function MomentHeader({ title = 'Shared Moment' }: { title?: string }) {
+function MomentHeader({ title = tr('memories.sharedMoment2') }: { title?: string }) {
   return <Stack.Screen options={{
     title, headerShown: true,
     headerLeft: ({ canGoBack }) => (canGoBack && Platform.OS !== 'web' ? null : (
-      <Pressable onPress={returnFromMoment} hitSlop={11} accessibilityRole="button" accessibilityLabel="Back">
+      <Pressable onPress={returnFromMoment} hitSlop={11} accessibilityRole="button" accessibilityLabel={tr('common.back')}>
         <ArrowLeft size={22} color={color.ink} />
       </Pressable>
     )),

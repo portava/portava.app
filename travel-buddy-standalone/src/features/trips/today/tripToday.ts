@@ -36,7 +36,7 @@ import { acceptProjection, type TripProjectionEnvelope } from '../../../services
  * catch a mistake, so the list now comes from the one place that matches
  * `domain/trips/services/TripOperationalPhase.ts`.
  */
-import type { OperationalPhase } from './tripPhase.ts';
+import type { OperationalPhase } from './tripPhase.ts'; import { codeText, formatClock, formatSpan, tr, inOrder } from '../../../i18n/index.ts'; import { shownCode, shownCodeLabel } from '../../../lib/shownCode.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts'; import { usableZone } from '../shared/tripLocalTime.ts'; import { clauses, commaList, dotted } from '../../../lib/inLine.ts';
 export type { OperationalPhase };
 export type PriorityMode = 'NORMAL' | 'AT_RISK_MODE' | 'SAFETY_EVENT';
 export type HealthLevel = 'HEALTHY' | 'ATTENTION' | 'AT_RISK' | 'CRITICAL';
@@ -80,8 +80,8 @@ export type TodayRead =
   /** The read FAILED, or §19.1 refused the projection. Never a quiet day. */
   | { state: 'unavailable'; detail: string; reason?: string };
 
-const PHASES = new Set(['FREE_TIME', 'ACTIVE_PLAN', 'TRANSIT', 'LEAVE_BY_WINDOW', 'DISRUPTED', 'AT_RISK', 'REST']);
-
+// The fields the card reads. A body that lacks one of them is not a quiet day:
+// it is a body this client cannot draw.
 function looksLikeToday(b: unknown): b is TripToday {
   const t = b as Partial<TripToday> | null;
   return !!t && typeof t === 'object' && typeof t.tripId === 'string' && !!t.nowState && typeof t.nowState === 'object'
@@ -104,33 +104,33 @@ export async function fetchTripToday(tripId: string, opts: { now?: number } = {}
     const body: unknown = await res.json().catch(() => null);
     const accepted = acceptProjection(body, { now: opts.now });
     if (!accepted.accepted) return { state: 'unavailable', detail: accepted.message, reason: accepted.reason };
-    if (!looksLikeToday(body)) return { state: 'unavailable', detail: 'unreadable response' };
+    if (!looksLikeToday(body)) return { state: 'unavailable', detail: tr('tripLive.unreadableResponse') };
     return { state: 'ok', today: body, lagSeconds: accepted.lagSeconds };
   } catch (e: any) {
-    return { state: 'unavailable', detail: String(e?.message ?? 'network error') };
+    return { state: 'unavailable', detail: failedRequestText(e) };
   }
 }
 
 /* ── pure readings, pinned by tests ─────────────────────────────────────── */
 
 export const PHASE_LABEL: Record<string, string> = {
-  FREE_TIME: 'Free time', ACTIVE_PLAN: 'On a plan', TRANSIT: 'In transit', LEAVE_BY_WINDOW: 'Time to leave soon',
-  DISRUPTED: 'Disrupted', AT_RISK: 'At risk', REST: 'Resting',
+  FREE_TIME: tr('tripLive.freeTime'), ACTIVE_PLAN: tr('tripLive.onAPlan'), TRANSIT: tr('tripLive.inTransit'), LEAVE_BY_WINDOW: tr('tripLive.timeToLeaveSoon'),
+  DISRUPTED: tr('tripLive.disrupted'), AT_RISK: tr('tripLive.atRisk'), REST: tr('tripLive.restingPhase'), ARRIVAL_DAY: tr('tripLive.arrivalDay'), NIGHTLIFE: tr('tripLive.nightOut'), DEPARTURE_DAY: tr('tripLive.departureDay'),
 };
 
-function hhmm(iso: string | null | undefined): string | null {
-  if (!iso) return null;
-  const t = Date.parse(iso);
+/** A moment as the clocks on the trip show it: in the trip's time zone, or in this phone's when the trip has none. */
+export function clockThere(iso: string | null | undefined, zone: string | null | undefined): string | null {
+  const t = iso ? Date.parse(iso) : NaN;
   if (!Number.isFinite(t)) return null;
-  const d = new Date(t);
-  return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+  // A zone this phone cannot compute in counts as none: a wrong name must not throw here.
+  return formatClock(t, { timeZone: usableZone(zone) ?? undefined });
 }
 
 /** The headline: the phase in words, or the honest "not in progress" the projection gives. */
 export function todayHeadline(t: TripToday): string {
   const phase = t.nowState.phase;
-  if (!phase) return 'Not in progress today';
-  return (PHASES.has(phase) ? PHASE_LABEL[phase] : phase) ?? phase;
+  if (!phase) return tr('tripLive.notInProgressToday');
+  return PHASE_LABEL[phase] ?? shownCode(phase);
 }
 
 export interface TodayAnswer { key: 'now' | 'next' | 'who' | 'canDo' | 'changed'; question: string; answer: string }
@@ -139,55 +139,68 @@ export interface TodayAnswer { key: 'now' | 'next' | 'who' | 'canDo' | 'changed'
  * §11.2's five questions, in the spec's order, each answered from the field
  * the projection names. An answer that would have to guess says so instead.
  */
-export function todayAnswers(t: TripToday): TodayAnswer[] {
+export function todayAnswers(t: TripToday, zone?: string | null): TodayAnswer[] {
   const now = t.currentPlan
-    ? `${todayHeadline(t)} — ${t.currentPlan.title ?? 'a plan'}${t.currentPlan.locationName ? ` at ${t.currentPlan.locationName}` : ''}`
-    : `${todayHeadline(t)}. ${t.nowState.reason}`;
-  let next: string;
-  if (t.nextCommitment) {
-    const leave = hhmm(t.nextCommitment.mustLeaveBy); const arrive = hhmm(t.nextCommitment.arriveBy);
-    next = `${t.nextCommitment.type}${arrive ? `, arrive by ${arrive}` : ''}${leave ? ` — leave by ${leave}` : ' — leave-by unknown'}`;
-  } else next = 'Nothing scheduled next';
+    ? (t.currentPlan.locationName ? tr('tripLive.nowPlanAt', { headline: todayHeadline(t), title: t.currentPlan.title ?? tr('tripLive.aPlan'), place: t.currentPlan.locationName })
+      : tr('tripLive.nowPlan', { headline: todayHeadline(t), title: t.currentPlan.title ?? tr('tripLive.aPlan') }))
+    : tr('tripLive.nowReason', { headline: todayHeadline(t), reason: t.nowState.reason });
+  // Where to be next, and when to leave for it.
+  const next = t.nextCommitment
+    ? commitmentLine(t.nextCommitment, zone)
+    : tr('tripLive.nothingScheduledNext');
   const c = t.crewSummary;
   const who = !c.featureEnabled
-    ? `${c.accepted} of ${c.total} on the crew; where they are is not shared here`
-    : `${c.accepted} on the crew, ${c.liveSharing ?? 0} sharing live${(c.safeReturnActive ?? 0) > 0 ? `, ${c.safeReturnActive} on Safe Return` : ''}`;
+    ? tr('tripLive.ofCrewWhereTheyNotSharedHere', { accepted: c.accepted, total: c.total })
+    : ((c.safeReturnActive ?? 0) > 0 ? tr('tripLive.onCrewSharingLiveSafeReturn', { accepted: c.accepted, live: c.liveSharing ?? 0, safeReturn: c.safeReturnActive ?? 0 }) : tr('tripLive.onCrewSharingLive', { accepted: c.accepted, live: c.liveSharing ?? 0 }));
   const w = t.freeWindows[0];
   let canDo: string;
-  if (t.attention.suppression.discovery) canDo = t.attention.suppression.detail ?? 'Discovery is paused while the trip needs attention';
-  else if (w) canDo = `${w.durationMinutes} min free until ${hhmm(w.endsAt) ?? 'later'}${w.certified ? '' : ' (not certified)'}${t.opportunities.status === 'ok' && t.opportunities.items.length > 0 ? ` — ${t.opportunities.items.length} thing(s) you could do` : ''}`;
-  else canDo = 'No free window right now';
+  if (t.attention.suppression.discovery) canDo = t.attention.suppression.detail ?? tr('tripLive.discoveryPausedWhileTripNeedsAttention');
+  else if (w) canDo = [freeLine(w, zone), t.opportunities.status === 'ok' && t.opportunities.items.length > 0 ? tr('tripLive.thingsYouCouldDo', { count: t.opportunities.items.length }) : ''].filter(Boolean).join(' — ');
+  else canDo = tr('tripLive.noFreeWindowRightNow');
   const changes = [
-    t.health !== 'HEALTHY' ? `${t.health}: ${t.healthReasons.map((r) => r.detail).join('; ') || 'see reasons'}` : null,
-    t.unresolvedActions.length > 0 ? `${t.unresolvedActions.length} thing(s) need a decision` : null,
+    t.health !== 'HEALTHY' ? tr('tripLive.healthReasons', { health: shownCodeLabel(t.health), reasons: clauses(t.healthReasons.map((r) => r.detail)) || tr('tripLive.seeReasons') }) : null,
+    t.unresolvedActions.length > 0 ? tr('tripLive.thingsNeedDecision', { count: t.unresolvedActions.length }) : null,
   ].filter((x): x is string => !!x);
-  const changed = changes.length > 0 ? changes.join(' · ') : 'Nothing has changed';
+  const changed = changes.length > 0 ? dotted(...changes) : tr('tripLive.nothingHasChanged');
   return [
-    { key: 'now', question: 'Where am I now?', answer: now },
-    { key: 'next', question: "What's next?", answer: next },
-    { key: 'who', question: 'Who is around?', answer: who },
-    { key: 'canDo', question: 'What can I do?', answer: canDo },
-    { key: 'changed', question: 'What changed?', answer: changed },
+    { key: 'now', question: tr('tripLive.whereAmINow'), answer: now },
+    { key: 'next', question: tr('tripLive.whatsNext'), answer: next },
+    { key: 'who', question: tr('tripLive.whoIsAround'), answer: who },
+    { key: 'canDo', question: tr('tripLive.whatCanIDo'), answer: canDo },
+    { key: 'changed', question: tr('tripLive.whatChanged'), answer: changed },
   ];
 }
 
 /** The banner when the §17.2 switch is not NORMAL: the server's priority list and what it suppresses. */
 export function attentionBanner(t: TripToday): { title: string; detail: string } | null {
   if (t.attention.mode === 'NORMAL') return null;
-  const title = t.attention.mode === 'SAFETY_EVENT' ? 'Safety first' : 'This trip needs attention';
-  const detail = `${t.attention.priority.join(' → ')}${t.attention.suppression.detail ? `. ${t.attention.suppression.detail}` : ''}`;
+  const title = t.attention.mode === 'SAFETY_EVENT' ? tr('tripLive.safetyFirst') : tr('tripLive.thisTripNeedsAttention');
+  const detail = `${inOrder(...t.attention.priority.map(codeText))}${t.attention.suppression.detail ? `. ${t.attention.suppression.detail}` : ''}`;
   return { title, detail };
 }
 
 /** §10.3: how often this client should sample location, in the server's words. */
 export function sensingLine(t: TripToday): string {
   const s = t.sensing;
-  const every = s.intervalSeconds >= 120 ? `${Math.round(s.intervalSeconds / 60)} min` : `${s.intervalSeconds} s`;
-  return `Checking location every ${every} (${s.level})${s.reasons.length > 0 ? ` — ${s.reasons.join(', ')}` : ''}`;
+  const every = s.intervalSeconds >= 120 ? formatSpan(Math.round(s.intervalSeconds / 60), 'minute', 'short') : formatSpan(s.intervalSeconds, 'second', 'short');
+  return s.reasons.length > 0 ? tr('tripLive.checkingLocationEveryBecause', { span: every, level: shownCode(s.level), reasons: commaList(s.reasons.map(shownCode)) }) : tr('tripLive.checkingLocationEvery', { span: every, level: shownCode(s.level) });
 }
 
 /** Said when it could not be checked what was shared with this person: "Private plan" is then not certain. */
 export function unreadPlansLine(t: TripToday): string | null {
   return t.unreadSources?.some((x) => x === 'trip_private_anchor_shares' || x === 'trip_plan_item_audience')
-    ? 'We could not check everything that was shared with you. A plan may be missing, or be shown only as “Private plan”.' : null;
+    ? tr('tripLive.weCouldNotCheckEverythingSharedPlan') : null;
+}
+
+/** The next fixed point of the trip: by when to be there, and by when to leave for it. */
+export function commitmentLine(c: TodayNextCommitment, zone?: string | null): string {
+  const type = shownCode(c.type); const arrive = clockThere(c.arriveBy, zone); const leave = clockThere(c.mustLeaveBy, zone);
+  if (arrive) return leave ? tr('tripLive.arriveThenLeave', { type, arrive, leave }) : tr('tripLive.arriveLeaveUnknown', { type, arrive });
+  return leave ? tr('tripLive.leaveByOnly', { type, leave }) : tr('tripLive.leaveByNotKnown', { type });
+}
+
+function freeLine(w: TodayFreeWindow, zone?: string | null): string {
+  const span = formatSpan(w.durationMinutes, 'minute', 'short'); const time = clockThere(w.endsAt, zone);
+  if (!time) return tr(w.certified ? 'tripLive.freeUntilLater' : 'tripLive.freeUntilLaterNotCertified', { span });
+  return tr(w.certified ? 'tripLive.freeUntil' : 'tripLive.freeUntilNotCertified', { span, time });
 }

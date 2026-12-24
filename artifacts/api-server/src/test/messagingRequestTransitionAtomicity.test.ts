@@ -306,7 +306,7 @@ describe("cancel — same swap, same guarantee", () => {
     setBroadcastHook((_ids, event) => seen.push(event));
     try {
       state.raceAfterRead = { status };
-      assert.equal((await cancel()).status, 400);
+      assert.deepEqual(await cancel().then((r) => [r.status, r.body.reason]), [400, "request_closed"]);
       assert.equal(state.lastUpdateMatched, 0);
       assert.deepEqual(seen, []);
     } finally {
@@ -342,4 +342,16 @@ describe("cancel — same swap, same guarantee", () => {
     assert.equal(r.status, 400);
     assert.equal(state.requests[0].status, "accepted");
   });
+});
+
+describe("cancel — a request that is no longer pending", () => {
+  // The app decides by the reason what to tell the sender: the sentence comes in the reader's language.
+  for (const [status, reason] of [["accepted", "request_answered"], ["declined", "request_answered"], ["cancelled", "request_closed"]]) {
+    it(`says ${reason} when it was ${status}`, async () => {
+      state.requests[0].status = status;
+      const r = await cancel();
+      assert.deepEqual([r.status, r.body.error, r.body.reason], [400, "invalid_payload", reason]);
+      assert.equal(state.updatesAttempted, 0);
+    });
+  }
 });

@@ -20,7 +20,7 @@ import { Image } from 'expo-image';
 import { Play } from 'lucide-react-native';
 import { color, radius, avatar } from '../../theme/tokens.ts';
 import { useHydratedMedia } from '../../services/mediaUrl.ts';
-import { hydratedMediaSource } from '../../services/mediaRequestSource.ts';
+import { hydratedMediaSource } from '../../services/mediaRequestSource.ts'; import { tr } from '../../i18n/index.ts';
 
 export interface VideoThumbnailProps {
   posterUri?: string | null;
@@ -63,8 +63,8 @@ export function VideoThumbnail({ posterUri, duration, style, onPress }: VideoThu
   // or not this particular usage is independently tappable.
   const Container = onPress ? Pressable : View;
   const containerProps = onPress
-    ? { onPress, accessibilityRole: 'button' as const, accessibilityLabel: 'Play video' }
-    : { accessibilityLabel: 'Play video' };
+    ? { onPress, accessibilityRole: 'button' as const, accessibilityLabel: tr('media.playVideo') }
+    : { accessibilityLabel: tr('media.playVideo') };
 
   return (
     <Container
@@ -134,7 +134,7 @@ const s = StyleSheet.create({
   durationBadge: {
     position: 'absolute',
     bottom: 6,
-    right: 6,
+    end: 6,
     backgroundColor: 'rgba(17,17,15,0.65)',
     paddingHorizontal: 6,
     paddingVertical: 2,

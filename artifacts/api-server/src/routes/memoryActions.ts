@@ -120,7 +120,7 @@ router.get("/memories/:id/actions", asyncHandler(async (req: Request, res: Respo
     else savedByMe = Boolean(save);
   }
 
-  res.json({ menu: buildActionMenu({ memory, viewerId: user.id, viewerPlace, savedByMe }) });
+  res.json({ menu: menuForReader(requestLocale(req), buildActionMenu({ memory, viewerId: user.id, viewerPlace, savedByMe })) });
 }));
 
 // ── GET /memories/:id/actions/:action ────────────────────────────────────────
@@ -169,7 +169,7 @@ router.get("/memories/:id/actions/:action", asyncHandler(async (req: Request, re
   if (action === "TAKE_ME_BACK") {
     const out = compileTakeMeBack(memory, user.id, viewerPlace);
     if ("refused" in out) { refuse(res, out.refused); return; }
-    res.json({ compiled: out });
+    res.json({ compiled: wayBackForReader(requestLocale(req), out) });
     return;
   }
 
@@ -201,7 +201,10 @@ router.get("/memories/:id/actions/:action", asyncHandler(async (req: Request, re
     refuse(res, plan.refused);
     return;
   }
-  noteDoAgainCompiled({ viewerId: user.id, memoryId: memory.id, placeId: plan.addToTrip.id }); res.json({ compiled: plan }); // H222: a served plan; its conversion is the viewer's trip save of this place (addToTrip.id is what TripWishlistPicker saves as placeId)
+  noteDoAgainCompiled({ viewerId: user.id, memoryId: memory.id, placeId: plan.addToTrip.id }); res.json({ compiled: planForReader(requestLocale(req), plan) }); // H222: a served plan; its conversion is the viewer's trip save of this place (addToTrip.id is what TripWishlistPicker saves as placeId)
 }));
 
 export default router;
+
+import { requestLocale } from "../i18n/index.js";
+import { menuForReader, planForReader, wayBackForReader } from "../services/memory/memoryTexts.js";

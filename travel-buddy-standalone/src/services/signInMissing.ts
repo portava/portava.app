@@ -18,4 +18,6 @@ export const signInMissing = (error: unknown): boolean =>
 export const SIGN_IN_UNCHECKED = 'sign_in_unchecked';
 
 export const signInUncheckedCopy = (nothingWas: 'loaded' | 'changed' | 'sent' | 'searched'): string =>
-  `We could not check your sign-in, so nothing was ${nothingWas}. Try again.`;
+  nothingWas === 'loaded' ? tr('ui.signInUncheckedNothingLoaded') : nothingWas === 'changed' ? tr('ui.signInUncheckedNothingChanged') : nothingWas === 'sent' ? tr('ui.signInUncheckedNothingSent') : tr('ui.signInUncheckedNothingSearched');
+
+import { tr } from '../i18n/index.ts';

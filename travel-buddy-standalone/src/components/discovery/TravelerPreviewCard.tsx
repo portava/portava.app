@@ -9,13 +9,13 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
-import { MapPin, X, ArrowRight, HandMetal } from 'lucide-react-native';
+import { MapPin, X, HandMetal } from 'lucide-react-native'; import { ArrowRight } from '../icons/directional.tsx';
 import { color, space, radius, type as t, shadow, icon, avatar, dot } from '../../theme/tokens.ts';
 import { VerifiedStamp } from '../ui/VerifiedStamp.tsx';
 import type { MapTraveler } from '../../services/mapTravelers.ts';
 import { travelerInitials } from './TravelerMapLayer.tsx';
 import { primaryIdentityText, secondaryIdentityText } from '../../lib/displayIdentity.ts';
-import { AvatarImage } from '../ui/DisplayMediaImage.tsx';
+import { AvatarImage } from '../ui/DisplayMediaImage.tsx'; import { placeWithCountry, tr } from '../../i18n/index.ts';
 
 export function TravelerPreviewCard({ traveler, onClose }: {
   traveler: MapTraveler;
@@ -23,8 +23,8 @@ export function TravelerPreviewCard({ traveler, onClose }: {
 }) {
   const nameText = primaryIdentityText({ displayName: traveler.displayName, handle: traveler.handle });
   const handleSubline = secondaryIdentityText({ displayName: traveler.displayName, handle: traveler.handle });
-  const locationLabel = [traveler.city, traveler.country].filter(Boolean).join(', ');
-  const freshLabel = traveler.freshness === 'live' ? 'Active now' : 'Recently active';
+  const locationLabel = placeWithCountry(traveler.city, traveler.country);
+  const freshLabel = traveler.freshness === 'live' ? tr('circle.activeNow') : tr('circle.recentlyActive');
   const freshColor = traveler.freshness === 'live' ? '#22C55E' : '#F59E0B';
 
   const openPassport = () => {
@@ -34,7 +34,7 @@ export function TravelerPreviewCard({ traveler, onClose }: {
 
   return (
     <View style={s.card}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Close traveler preview" style={s.closeBtn} onPress={onClose} hitSlop={8}>
+      <Pressable accessibilityRole="button" accessibilityLabel={tr('circle.closeTravelerPreview')} style={s.closeBtn} onPress={onClose} hitSlop={8}>
         <X size={16} color={color.mute} />
       </Pressable>
 
@@ -64,19 +64,19 @@ export function TravelerPreviewCard({ traveler, onClose }: {
         {locationLabel ? (
           <View style={s.chip}>
             <MapPin size={11} color={color.mute} />
-            <Text style={s.chipText} numberOfLines={1}>In {locationLabel}</Text>
+            <Text style={s.chipText} numberOfLines={1}>{tr('circle.in', { locationLabel })}</Text>
           </View>
         ) : null}
         {traveler.openToMeet && (
           <View style={[s.chip, s.meetChip]}>
             <HandMetal size={11} color={color.deep} />
-            <Text style={[s.chipText, { color: color.deep }]}>Open to meet</Text>
+            <Text style={[s.chipText, { color: color.deep }]}>{tr('circle.openToMeet')}</Text>
           </View>
         )}
       </View>
 
       <Pressable style={s.passportBtn} onPress={openPassport}>
-        <Text style={s.passportBtnText}>View Passport</Text>
+        <Text style={s.passportBtnText}>{tr('circle.viewPassport')}</Text>
         <ArrowRight size={15} color="#fff" />
       </Pressable>
     </View>
@@ -101,7 +101,7 @@ const s = StyleSheet.create({
   closeBtn: {
     position: 'absolute',
     top: 10,
-    right: 10,
+    end: 10,
     zIndex: 2,
     width: icon.s26, height: icon.s26,
     borderRadius: icon.s26 / 2,
@@ -113,7 +113,7 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.md,
-    paddingRight: 30,
+    paddingEnd: 30,
   },
   avatar: {
     width: avatar.s46, height: avatar.s46,

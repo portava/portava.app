@@ -421,7 +421,7 @@ router.post("/calls", async (req, res) => {
     // Signal the callee: realtime event + push (preference-gated).
     const caller = await callerIdentity(auth.client, userId);
     publishCallEvent("call.incoming", [input.calleeId], session, { caller });
-    const callerLabel = caller.name ?? (caller.handle ? `@${caller.handle}` : "Someone");
+    const callerLabel = caller.name ?? (caller.handle ? `@${caller.handle}` : ""); // without a name the push says "Someone", in its reader's language
     sendIncomingCallPush(auth.client, input.calleeId, session, callerLabel);
     emitCallAnalytics("started", session);
 

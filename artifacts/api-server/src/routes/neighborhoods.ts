@@ -11,7 +11,7 @@
  * confidence, and degrade to { areas: [], reason: 'no_data' } — never
  * fabricated areas presented as verified.
  */
-import { Router } from "express";
+import { Router, type Request } from "express";
 import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { getServiceClient } from "../lib/supabase.js";
@@ -33,26 +33,26 @@ const router = Router();
 const UUID_RE = /^[0-9a-f-]{36}$/i;
 
 const FLAG = "neighborhood_match_enabled";
-const DISCLAIMER =
-  "Scores derived from OpenStreetMap data density — verify neighborhoods before booking.";
-const NO_DATA_MESSAGE =
-  "No neighborhood data could be derived from OpenStreetMap for this city yet — try again later.";
+const disclaimerFor = (req: Request): string =>
+  tr(requestLocale(req), "area.disclaimer");
+const noDataMessageFor = (req: Request): string =>
+  tr(requestLocale(req), "area.noData");
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
 /** DB row → camelCase API shape (raw, un-ranked). */
-function toPublicArea(a: ComputedArea): any {
+function toPublicArea(a: ComputedArea, locale: ServerLocale): any {
   return {
-    name:           a.name,
+    name:           a.name, ...areaNameText(locale, a),
     centerLat:      a.center_lat,
     centerLng:      a.center_lng,
     radiusM:        a.radius_m,
     source:         a.source,
     categoryScores: a.category_scores ?? {},
     poiCounts:      a.poi_counts ?? {},
-    dayNight:       a.day_night ?? {},
+    dayNight:       dayNightForReader(locale, a.day_night ?? {}),
     sampleSize:     a.sample_size ?? 0,
     confidence:     a.confidence ?? "low",
     computedAt:     a.computed_at ?? null,
@@ -117,14 +117,14 @@ router.get("/cities/neighborhoods", asyncHandler(async (req, res) => {
   const areas = await refreshCityNeighborhoods(sc, city, lat, lng, { force: false });
 
   if (areas.length === 0) {
-    res.json({ areas: [], reason: "no_data", message: NO_DATA_MESSAGE });
+    res.json({ areas: [], reason: "no_data", message: noDataMessageFor(req) });
     return;
   }
 
   res.json({
     city,
-    areas: areas.map(toPublicArea),
-    disclaimer: DISCLAIMER,
+    areas: areas.map((area) => toPublicArea(area, requestLocale(req))),
+    disclaimer: disclaimerFor(req),
   });
 }));
 
@@ -259,7 +259,7 @@ router.post("/trips/:tripId/neighborhood-match", asyncHandler(async (req, res) =
   });
 
   if (areas.length === 0) {
-    res.json({ areas: [], reason: "no_data", message: NO_DATA_MESSAGE });
+    res.json({ areas: [], reason: "no_data", message: noDataMessageFor(req) });
     return;
   }
 
@@ -267,24 +267,24 @@ router.post("/trips/:tripId/neighborhood-match", asyncHandler(async (req, res) =
 
   // Compass pick: top area, with a "why" built ONLY from its top factors.
   const top = ranked[0];
-  const why = top.factors.length > 0
-    ? `${top.name} ranks highest for you (${top.matchScore}/100) based on ${top.factors
-        .map((f) => f.label.toLowerCase())
-        .join(", ")}.`
-    : `${top.name} ranks highest for you (${top.matchScore}/100), but no category stood out — treat this as a weak signal.`;
+  const locale = requestLocale(req);
+  // The words are the reader's (lib/neighborhoodTexts.ts). What is ranked and
+  // stored, and what the app sends back when somebody heads there, stays the
+  // English name of the area.
+  const why = whyThisArea(locale, top);
 
   const compassPick: any = {
-    name:       top.name,
+    name:       top.name, ...areaNameText(locale, top),
     matchScore: top.matchScore,
     why,
     confidence: top.confidence,
   };
-  if (top.caveat) compassPick.caveat = top.caveat;
+  if (top.caveat) compassPick.caveat = rankedAreaForReader(locale, top).caveat;
 
   res.json({
-    areas: ranked.map((r) => {
+    areas: ranked.map((area) => rankedAreaForReader(locale, area)).map((r) => {
       const out: any = {
-        name:           r.name,
+        name:           r.name, ...areaNameText(locale, r),
         matchScore:     r.matchScore,
         factors:        r.factors,
         categoryScores: r.categoryScores,
@@ -296,7 +296,7 @@ router.post("/trips/:tripId/neighborhood-match", asyncHandler(async (req, res) =
       return out;
     }),
     compassPick,
-    disclaimer: DISCLAIMER,
+    disclaimer: disclaimerFor(req),
   });
 }));
 
@@ -377,7 +377,7 @@ router.post("/trips/:tripId/location-check", asyncHandler(async (req, res) => {
     if (placeErr) incomplete = true; else {
       savedPlaces = ((placeRows as any[]) ?? [])
         .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng))
-        .map((p) => ({ name: (p.place_name as string) ?? "Saved place", lat: p.lat, lng: p.lng }));
+        .map((p) => ({ name: (p.place_name as string) ?? tr(requestLocale(req), "area.savedPlace"), lat: p.lat, lng: p.lng }));
     }
   } catch { /* fail-soft: no saved-place points */ }
   for (const p of savedPlaces) points.push({ lat: p.lat, lng: p.lng });
@@ -409,7 +409,7 @@ router.post("/trips/:tripId/location-check", asyncHandler(async (req, res) => {
       if (dM < bestM) { bestM = dM; best = a; }
     }
     if (best && bestM <= Math.max(best.radius_m ?? 1200, 1800)) {
-      areaFit = { areaName: best.name };
+      areaFit = { areaName: areaName(requestLocale(req), best) };
       // Personalised score when the caller has (or defaults to) preferences.
       const prefs = await loadPreferences(sc, tripId, user.id);
       const ranked = rankAreas(storedAreas, prefs);
@@ -439,13 +439,16 @@ router.post("/trips/:tripId/location-check", asyncHandler(async (req, res) => {
     distanceToCenterOfGravityKm,
     nearestSavedPlaces,
     areaFit,
-    centerOfGravity: cog,
-    locatedPoints: points.length, ...(incomplete ? { incomplete, info: "Some places of your trip could not be read, so this answer is not complete." } : {}),
+    centerOfGravity: centerForReader(requestLocale(req), cog, storedAreas),
+    locatedPoints: points.length, ...(incomplete ? { incomplete, info: tr(requestLocale(req), "area.incomplete") } : {}),
     verdict,
     thresholdNote:
-      `good_fit ≤ ${GOOD_FIT_KM} km from the center of gravity of your ${points.length} located trip points; ` +
-      `consider_alternatives > ${FAR_KM} km; insufficient_data below ${MIN_POINTS} located points.`,
+      thresholdText(requestLocale(req),
+        { nearKm: GOOD_FIT_KM, farKm: FAR_KM, leastPoints: MIN_POINTS }, points.length),
   });
 }));
 
 export default router;
+
+import { requestLocale, tr, type ServerLocale } from "../i18n/index.js";
+import { areaName, areaNameText, centerForReader, dayNightForReader, rankedAreaForReader, thresholdText, whyThisArea } from "../lib/neighborhoodTexts.js";

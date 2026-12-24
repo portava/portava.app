@@ -214,7 +214,7 @@ describe('sendStoryReply', () => {
 
   it('an author who takes a message request first: the way is named, not the API path', async () => {
     responses.push({ status: 201, json: { id: 'rep1', story_id: STORY, user_id: VIEWER, message: GATE } });
-    mockOpen.mockResolvedValue({ ok: false, data: null, errorKind: 'forbidden', refused: true, message: 'This user requires a message request first. Use POST /api/users/:userId/message-request.' });
+    mockOpen.mockResolvedValue({ ok: false, data: null, errorKind: 'forbidden', refused: true, reason: 'message_request_required', message: 'This user requires a message request first. Use POST /api/users/:userId/message-request.' });
     const r = await sendStoryReply({ storyId: STORY, ownerId: OWNER, text: 'hi' });
     expect(r).toEqual({ ok: false, message: 'This person takes a message request before a new chat, so nothing was sent. You can send one from their profile. If you already have a chat with them, use that one.' });
   });

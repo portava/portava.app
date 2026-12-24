@@ -59,7 +59,7 @@ import {
 import { buildOpportunities, opportunityWorldValueKeys, projectForSurface, type SurfaceProjection } from "../lib/opportunityEngine.js";
 import { parseIntentMode } from "../lib/intentModes.js";
 import { certifiedLayoverSnapshot, isDegradedRefusal, type LayoverSnapshot } from "../services/airport/LayoverSnapshot.js";
-import { certifiedLayoverAnswerWithFacts, isAirsideLayoverQuestion, LAYOVER_STATE_UNREADABLE_MESSAGE, LAYOVER_VERDICT_UNREADABLE_MESSAGE } from "../services/airport/layoverQuestionScope.js";
+import { certifiedLayoverAnswerWithFacts, isAirsideLayoverQuestion, LAYOVER_STATE_UNREADABLE_MESSAGE, LAYOVER_VERDICT_UNREADABLE_MESSAGE } from "../services/airport/layoverQuestionScope.js"; import { layoverAnswerText } from "../services/airport/layoverTexts.js";
 import {
   ALGORITHM_VERSION_KEY,
   COMPASS_RANKING_ALGORITHM_VERSION,
@@ -100,7 +100,7 @@ import {
   decodeRecommendationToken,
   encodeRecommendationToken,
 } from "../compass/CompassExplanationEngine.js";
-import { buildWhyThisText, presentableFactors } from "../compass/CompassRecommendationEngine.js"; import { forgetAppliedNudges } from "../compass/CompassOutcomeEngine.js";
+import { buildWhyThisText, presentableFactors } from "../compass/CompassRecommendationEngine.js"; import { forgetAppliedNudges } from "../compass/CompassOutcomeEngine.js"; import { requestLocale, tr, type MessageKey, type ServerLocale } from "../i18n/index.js"; import { trName } from "../i18n/names.js"; import { formatList } from "../i18n/format.js"; import { answerInLanguage } from "../i18n/ai.js"; import { placeWord } from "../lib/placeWords.js"; import { factorForReader, fallbackItemForReader, rememberedForReader, uiBlocksForReader } from "../compass/readerTexts.js";
 import {
   processFeedback,
   FEEDBACK_ACTIONS,
@@ -742,7 +742,7 @@ router.get("/compass/feed/section/:section", async (req, res) => {
     req.log.info({ userId: user.id }, "compass/feed/section: COMPASS_FALLBACK_MODE_ENABLED, returning section fallback");
     const profile  = await getCompassProfile(sc, user.id).catch(() => null);
     const fallback = await buildFallbackFeed(sc, user.id, profile, "section_fallback_mode_enabled");
-    res.json({ section: null, nextCursor: null, fallback: true, compassEnabled: false, safeItems: fallback.safeItems });
+    res.json({ section: null, nextCursor: null, fallback: true, compassEnabled: false, safeItems: fallback.safeItems.map((item) => fallbackItemForReader(requestLocale(req), item)) });
     return;
   }
 
@@ -842,7 +842,7 @@ router.get("/compass/feed/section/:section", async (req, res) => {
       req.log?.error({ err: fallbackErr, userId: user.id }, "compass/feed/section: fallback feed build itself failed — returning empty safeItems");
       return { safeItems: [] };
     });
-    res.json({ section: null, nextCursor: null, fallback: true, safeItems: fallback.safeItems });
+    res.json({ section: null, nextCursor: null, fallback: true, safeItems: fallback.safeItems.map((item) => fallbackItemForReader(requestLocale(req), item)) });
   }
 });
 
@@ -1050,7 +1050,7 @@ router.get("/compass/why/:recommendationId", async (req, res) => {
   res.set("Cache-Control", "private, no-store");
   const auth = await requireUser(req, res, "current");
   if (!auth) return;
-  const { user } = auth;
+  const { user } = auth; const locale = requestLocale(req);
 
   const { recommendationId } = req.params;
   if (!recommendationId || typeof recommendationId !== "string") {
@@ -1062,14 +1062,14 @@ router.get("/compass/why/:recommendationId", async (req, res) => {
   // Forged or tampered tokens return null before any DB access.
   const token = decodeRecommendationToken(recommendationId);
   if (!token || token.userId !== user.id) {
-    res.json({ explanation: "Recommendation not found or not available for your account." });
+    res.json({ explanation: tr(locale, "compassWhy.notFound") });
     return;
   }
 
   const sc = getServiceClient();
   if (!sc) {
     // Service client unavailable — return generic rather than accepting client data
-    res.json({ explanation: "Based on your travel preferences and recent activity." });
+    res.json({ explanation: tr(locale, "compassWhy.generic") });
     return;
   }
 
@@ -1093,13 +1093,13 @@ router.get("/compass/why/:recommendationId", async (req, res) => {
 
     if (rowErr) {
       req.log?.warn({ err: rowErr, userId: user.id }, "compass/why: served-recommendation lookup unavailable; denying");
-      res.json({ explanation: "Recommendation not found or not available for your account." });
+      res.json({ explanation: tr(locale, "compassWhy.notFound") });
       return;
     }
 
     if (!row || row.revoked_at != null || (row.item_id != null && row.item_id !== token.itemId)
         || (row.item_type != null && row.item_type !== token.itemType)) {
-      res.json({ explanation: "Recommendation not found or not available for your account." });
+      res.json({ explanation: tr(locale, "compassWhy.notFound") });
       return;
     }
 
@@ -1117,7 +1117,7 @@ router.get("/compass/why/:recommendationId", async (req, res) => {
     const profile = await getCompassProfile(sc, user.id).catch(() => null);
     const city = profile?.currentCity ?? null;
 
-    const templateExplanation = await resolveExplanation(explanationKey, sc, city);
+    const templateExplanation = await resolveExplanation(explanationKey, sc, city, locale);
 
     // Phase 7 — factor-grounded explanation. When the served row carries a
     // ranking snapshot, the "Why this?" text is generated from the ACTUAL
@@ -1131,12 +1131,12 @@ router.get("/compass/why/:recommendationId", async (req, res) => {
         algorithmVersion?: string | null;
       } | null;
       if (snapshot && Array.isArray(snapshot.factors)) {
-        const grounded = buildWhyThisText(snapshot.factors as any);
+        const grounded = buildWhyThisText(snapshot.factors as any, locale);
         res.json({
           explanation:    grounded ?? templateExplanation,
           // Same sensitive-key policy as the sentence: never leak
           // moderation/safety factors through the raw payload.
-          factors:        presentableFactors(snapshot.factors as any).slice(0, 5),
+          factors:        presentableFactors(snapshot.factors as any).slice(0, 5).map((factor) => factorForReader(locale, factor)),
           compassMatch:   snapshot.compassMatch   ?? null,
           communityScore: snapshot.communityScore ?? null,
           // §18 — the algorithm that produced this pick, as STORED with it.
@@ -1152,7 +1152,7 @@ router.get("/compass/why/:recommendationId", async (req, res) => {
     res.json({ explanation: templateExplanation });
   } catch (err) {
     req.log.error({ err }, "compass/why: resolution failed");
-    res.json({ explanation: "Based on your travel preferences and recent activity." });
+    res.json({ explanation: tr(locale, "compassWhy.generic") });
   }
 });
 
@@ -1178,7 +1178,7 @@ router.get("/compass/why/:recommendationId", async (req, res) => {
 const ALLOWED_QUICK_ACTION_TYPES = new Set<string>(COMPASS_QUICK_ACTION_TYPES);
 
 const HONEST_FALLBACK_MESSAGE =
-  "Compass AI assistant is temporarily unavailable. Please try again shortly.";
+  "compass.unavailable" as const;
 
 /**
  * Shown when the tool-calling loop found results but both the forced-final
@@ -1187,7 +1187,7 @@ const HONEST_FALLBACK_MESSAGE =
  * responded but produced no text, so the phrasing is gentler.
  */
 const SUMMARISE_EMPTY_FALLBACK_MESSAGE =
-  "I found some results but had trouble putting them into words. Try asking again.";
+  "compass.noWords" as const;
 
 /**
  * Injected as a system message when the intent classifier decides "itinerary"
@@ -1562,11 +1562,11 @@ async function runToolCallingLoop(
 function groundCompassAnswer(
   message: string,
   toolLog: ToolExecution[],
-  contextEvidence: GroundingEvidence = EMPTY_GROUNDING_EVIDENCE,
+  contextEvidence: GroundingEvidence = EMPTY_GROUNDING_EVIDENCE, locale: ServerLocale = "en",
 ): GroundingResult {
   return enforceCompassGroundingEnvelope(
     message,
-    mergeGroundingEvidence(readGroundingEvidence(toolLog.map((t) => t.result)), contextEvidence),
+    mergeGroundingEvidence(readGroundingEvidence(toolLog.map((t) => t.result)), contextEvidence), locale,
   );
 }
 
@@ -1591,7 +1591,7 @@ router.post("/compass/ask", async (req, res) => {
   // ONE clock read for the turn (splitClockGuard): every "now" below derives
   // from it, so the media context, the kernel and the opportunity window
   // cannot disagree about the time by a tick.
-  const turnNowMs = Date.now();
+  const turnNowMs = Date.now(); const locale = requestLocale(req);
 
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not available"); return; }
@@ -1602,7 +1602,7 @@ router.post("/compass/ask", async (req, res) => {
     req.log.info({ userId: user.id }, "compass/ask: COMPASS_ENABLED=false");
     res.json({
       conversationId: null,
-      message:        HONEST_FALLBACK_MESSAGE,
+      message:        tr(locale, HONEST_FALLBACK_MESSAGE),
       payload:        null,
       quickActions:   [],
       promptVersion:  COMPASS_ASK_PROMPT_VERSION,
@@ -1627,7 +1627,7 @@ router.post("/compass/ask", async (req, res) => {
     req.log.error({ err, userId: user.id }, "compass/ask: conversation resolve failed");
     res.json({
       conversationId: null,
-      message:        HONEST_FALLBACK_MESSAGE,
+      message:        tr(locale, HONEST_FALLBACK_MESSAGE),
       payload:        null,
       quickActions:   [],
       promptVersion:  COMPASS_ASK_PROMPT_VERSION,
@@ -1678,7 +1678,7 @@ router.post("/compass/ask", async (req, res) => {
     appendSystemEvent(sc, conversationId, "assistant_unavailable", { fallbackReason: "layover_state_unreadable" }).catch(() => {});
     const refusal = {
       conversationId,
-      message: layoverVerdictUnreadable ? LAYOVER_VERDICT_UNREADABLE_MESSAGE : LAYOVER_STATE_UNREADABLE_MESSAGE,
+      message: layoverAnswerText(locale, layoverVerdictUnreadable ? LAYOVER_VERDICT_UNREADABLE_MESSAGE : LAYOVER_STATE_UNREADABLE_MESSAGE),
       payload: null, quickActions: [], pendingProposals: [], uiBlocks: [],
       promptVersion: COMPASS_ASK_PROMPT_VERSION, fallback: true, fallbackReason: "layover_state_unreadable", retryable: true,
     };
@@ -1695,7 +1695,7 @@ router.post("/compass/ask", async (req, res) => {
     return;
   }
   if (liveLayover !== null) {
-    const message = certifiedLayoverAnswerWithFacts(liveLayover);
+    const message = certifiedLayoverAnswerWithFacts(liveLayover); const said = layoverAnswerText(locale, message); // the conversation keeps the English one; the person reads theirs
     const meta = { droppedInventedIds: 0, groundingViolations: [] as string[], toolsUsed: [] as string[], layoverAnswer: "certified_only" };
     try {
       await appendMessage(sc, conversationId, "user", prompt);
@@ -1707,12 +1707,12 @@ router.post("/compass/ask", async (req, res) => {
       res.setHeader("Cache-Control", "no-cache, no-transform"); res.setHeader("X-Accel-Buffering", "no");
       res.setHeader("Connection",    "keep-alive");
       res.flushHeaders();
-      res.write(`data: ${JSON.stringify({ delta: message })}\n\n`);
-      res.write(`data: ${JSON.stringify({ done: true, conversationId, message, promptVersion: COMPASS_ASK_PROMPT_VERSION, payload: null, quickActions: [], pendingProposals: [], uiBlocks: [], meta, intent: null })}\n\n`);
+      res.write(`data: ${JSON.stringify({ delta: said })}\n\n`);
+      res.write(`data: ${JSON.stringify({ done: true, conversationId, message: said, promptVersion: COMPASS_ASK_PROMPT_VERSION, payload: null, quickActions: [], pendingProposals: [], uiBlocks: [], meta, intent: null })}\n\n`);
       res.end();
       return;
     }
-    res.json({ conversationId, message, payload: null, quickActions: [], pendingProposals: [], uiBlocks: [], meta, promptVersion: COMPASS_ASK_PROMPT_VERSION, intent: null });
+    res.json({ conversationId, message: said, payload: null, quickActions: [], pendingProposals: [], uiBlocks: [], meta, promptVersion: COMPASS_ASK_PROMPT_VERSION, intent: null });
     return;
   }
   // Past this point there is no live layover (L-CL02a): the model's prose is
@@ -1722,7 +1722,7 @@ router.post("/compass/ask", async (req, res) => {
     // Certified layover answers above do not need conversation history. For a
     // model turn, keep the same conversation for retry instead of forgetting
     // the user's constraints and guessing what a follow-up refers to.
-    res.json({ conversationId, message: "I couldn't load our earlier conversation. Please retry so I can keep your plans and preferences in context.",
+    res.json({ conversationId, message: tr(locale, "compass.historyUnavailable"),
       payload: null, quickActions: [], pendingProposals: [], uiBlocks: [],
       promptVersion: COMPASS_ASK_PROMPT_VERSION, fallback: true, fallbackReason: "history_unavailable", retryable: true });
     return;
@@ -1740,7 +1740,7 @@ router.post("/compass/ask", async (req, res) => {
   // the router resolving a pronoun with no antecedent — the standing evaluation
   // set's "What did you mean?" and "Which one is closer?" are exactly that case.
   const planningPrompt = itineraryPromptForTurn(prompt, modelTurns(history));
-  const refusal = await refuseExplicitTripAdd(sc, user.id, planningPrompt);
+  const refusal = await refuseExplicitTripAdd(sc, user.id, planningPrompt, locale);
   if (refusal) {
     try {
       await appendMessage(sc, conversationId, "user", prompt);
@@ -2146,7 +2146,7 @@ router.post("/compass/ask", async (req, res) => {
       followUp: history.some(turn => turn.role === "user" || turn.role === "assistant") } : undefined;
   const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
     { role: "system", content: COMPASS_ASK_PROMPT },
-    { role: "system", content: COMPASS_TOOLS_PROMPT_ADDENDUM },
+    { role: "system", content: COMPASS_TOOLS_PROMPT_ADDENDUM }, ...(answerInLanguage(locale) ? [{ role: "system" as const, content: answerInLanguage(locale)! }] : []),
     // Itinerary branch: classifier-decided (see intent classification above).
     ...(isItineraryIntent
       ? [{ role: "system" as const, content: ITINERARY_INTENT_DIRECTIVE }]
@@ -2200,7 +2200,7 @@ router.post("/compass/ask", async (req, res) => {
       // Phase 4). The done event still carries the parsed message fields.
       const venueStream = new CompassVenueStream(delta => {
         if (!res.writableEnded) res.write(`data: ${JSON.stringify({ delta })}\n\n`);
-      }, prompt);
+      }, prompt, locale);
       const { finalRaw, toolLog, proposals } = await withAskProjections(() => runToolCallingLoop(
         sc, user.id, guardProfile, messages as any, req.log,
         delta => venueStream.push(delta),
@@ -2210,10 +2210,10 @@ router.post("/compass/ask", async (req, res) => {
         new CompassReasoningBudget(turnNowMs, clientAbort.signal),
       ));
       const _parsed = _parseModelResponse(finalRaw);
-      const _rawMessage  = finalRaw === "" ? compassAiFailureFallback(toolLog, SUMMARISE_EMPTY_FALLBACK_MESSAGE).message : _parsed.message;
+      const _rawMessage  = finalRaw === "" ? compassAiFailureFallback(toolLog, tr(locale, SUMMARISE_EMPTY_FALLBACK_MESSAGE), locale).message : _parsed.message;
       // Validate venue terms before handing structured itinerary data to the client.
-      const venue = groundVenueTerms(_rawMessage, _parsed.payload, toolLog, prompt, _parsed.quickActions);
-      const _grounded    = groundCompassAnswer(venue.message, toolLog, liveClaimEvidence);
+      const venue = groundVenueTerms(_rawMessage, _parsed.payload, toolLog, prompt, _parsed.quickActions, locale);
+      const _grounded    = groundCompassAnswer(venue.message, toolLog, liveClaimEvidence, locale);
       const message      = _grounded.text;
       venueStream.finish(venue.changed ? { message, payload: venue.payload, quickActions: venue.quickActions } : undefined);
       if (_grounded.correction && !res.writableEnded) {
@@ -2260,8 +2260,8 @@ router.post("/compass/ask", async (req, res) => {
         await touchConversation(sc, conversationId);
       } catch { /* non-fatal */ }
       // Phase 6: bounded-cadence memory compression (fire-and-forget)
-      compressConversationIfDue(sc, user.id, conversationId).catch(() => {});
-      res.write(`data: ${JSON.stringify({ done: true, conversationId, message, promptVersion: COMPASS_ASK_PROMPT_VERSION, payload, quickActions, pendingProposals: proposals, uiBlocks, meta: { droppedInventedIds: uiBlockMeta.droppedInventedIds, groundingViolations: [..._grounded.violations.map((v) => v.kind), ...venue.violations], toolsUsed: toolLog.map((t) => t.name) }, intent: intentResult })}\n\n`);
+      compressConversationIfDue(sc, user.id, conversationId, locale).catch(() => {});
+      res.write(`data: ${JSON.stringify({ done: true, conversationId, message, promptVersion: COMPASS_ASK_PROMPT_VERSION, payload, quickActions, pendingProposals: proposals, uiBlocks: uiBlocksForReader(locale, uiBlocks), meta: { droppedInventedIds: uiBlockMeta.droppedInventedIds, groundingViolations: [..._grounded.violations.map((v) => v.kind), ...venue.violations], toolsUsed: toolLog.map((t) => t.name) }, intent: intentResult })}\n\n`);
       res.end();
     } catch (err) {
       if (clientAbort.signal.aborted) {
@@ -2273,7 +2273,7 @@ router.post("/compass/ask", async (req, res) => {
       req.log.error({ err, userId: user.id }, "compass/ask stream failed");
       const fallbackReason = err instanceof CompassReasoningTimeout ? "reasoning_timeout" : "ai_error";
       appendSystemEvent(sc, conversationId, "assistant_unavailable", { fallbackReason }).catch(() => {});
-      res.write(`data: ${JSON.stringify({ error: true, conversationId, promptVersion: COMPASS_ASK_PROMPT_VERSION, fallback: true, fallbackReason, retryable: true, ...(await compassAiFailureFallbackWithRetrieval(partialToolLogOf(messages), () => executeCompassTool(sc, user.id, guardProfile as any, "memory_search", { query: prompt }), HONEST_FALLBACK_MESSAGE)) })}\n\n`);
+      res.write(`data: ${JSON.stringify({ error: true, conversationId, promptVersion: COMPASS_ASK_PROMPT_VERSION, fallback: true, fallbackReason, retryable: true, ...(await compassAiFailureFallbackWithRetrieval(partialToolLogOf(messages), () => executeCompassTool(sc, user.id, guardProfile as any, "memory_search", { query: prompt }), tr(locale, HONEST_FALLBACK_MESSAGE), undefined, locale)) })}\n\n`);
       res.end();
     }
     return;
@@ -2288,11 +2288,11 @@ router.post("/compass/ask", async (req, res) => {
       new CompassReasoningBudget(turnNowMs, clientAbort.signal),
     ));
     const _parsed = _parseModelResponse(finalRaw);
-    const _rawMessage  = finalRaw === "" ? compassAiFailureFallback(toolLog, SUMMARISE_EMPTY_FALLBACK_MESSAGE).message : _parsed.message;
+    const _rawMessage  = finalRaw === "" ? compassAiFailureFallback(toolLog, tr(locale, SUMMARISE_EMPTY_FALLBACK_MESSAGE), locale).message : _parsed.message;
     // Sensing `:148` — the same boundary the streamed branch applies, on the
     // same tool log, so the two branches cannot publish different answers.
-    const venue = groundVenueTerms(_rawMessage, _parsed.payload, toolLog, prompt, _parsed.quickActions);
-    const _grounded    = groundCompassAnswer(venue.message, toolLog, liveClaimEvidence);
+    const venue = groundVenueTerms(_rawMessage, _parsed.payload, toolLog, prompt, _parsed.quickActions, locale);
+    const _grounded    = groundCompassAnswer(venue.message, toolLog, liveClaimEvidence, locale);
     const message      = _grounded.text;
     if (_grounded.correction) {
       req.log.warn(
@@ -2337,8 +2337,8 @@ router.post("/compass/ask", async (req, res) => {
       await touchConversation(sc, conversationId);
     } catch { /* non-fatal */ }
     // Phase 6: bounded-cadence memory compression (fire-and-forget)
-    compressConversationIfDue(sc, user.id, conversationId).catch(() => {});
-    res.json({ conversationId, message, payload: payload ?? null, quickActions, pendingProposals: proposals, uiBlocks, meta: { droppedInventedIds: uiBlockMeta.droppedInventedIds, groundingViolations: [..._grounded.violations.map((v) => v.kind), ...venue.violations], toolsUsed: toolLog.map((t) => t.name) }, promptVersion: COMPASS_ASK_PROMPT_VERSION, intent: intentResult });
+    compressConversationIfDue(sc, user.id, conversationId, locale).catch(() => {});
+    res.json({ conversationId, message, payload: payload ?? null, quickActions, pendingProposals: proposals, uiBlocks: uiBlocksForReader(locale, uiBlocks), meta: { droppedInventedIds: uiBlockMeta.droppedInventedIds, groundingViolations: [..._grounded.violations.map((v) => v.kind), ...venue.violations], toolsUsed: toolLog.map((t) => t.name) }, promptVersion: COMPASS_ASK_PROMPT_VERSION, intent: intentResult });
   } catch (err) {
     if (clientAbort.signal.aborted) { res.end(); return; }
     req.log.error({ err, userId: user.id }, "compass/ask: LLM call failed");
@@ -2349,7 +2349,7 @@ router.post("/compass/ask", async (req, res) => {
     appendSystemEvent(sc, conversationId, "assistant_unavailable", { fallbackReason }).catch(() => {});
     res.json({
       conversationId,
-      ...(await compassAiFailureFallbackWithRetrieval(partialToolLogOf(messages), () => executeCompassTool(sc, user.id, guardProfile as any, "memory_search", { query: prompt }), HONEST_FALLBACK_MESSAGE)), // H266: Memory facts, rendered; the sentence only when there are none
+      ...(await compassAiFailureFallbackWithRetrieval(partialToolLogOf(messages), () => executeCompassTool(sc, user.id, guardProfile as any, "memory_search", { query: prompt }), tr(locale, HONEST_FALLBACK_MESSAGE), undefined, locale)), // H266: Memory facts, rendered; the sentence only when there are none
       payload:        null,
       quickActions:   [],
       promptVersion:  COMPASS_ASK_PROMPT_VERSION,
@@ -2546,7 +2546,7 @@ router.post("/compass/proposals/:proposalId/confirm", async (req, res) => {
   try {
     await appendMessage(
       sc, conversationId, "assistant",
-      `Added "${proposal.title}" to your trip.`,
+      tr(requestLocale(req), "compass.proposalAdded", { title: proposal.title }),
       { resolvedProposals: [proposalId], proposalOutcome: { proposalId, status: "confirmed", itemId: (item as any)?.id ?? null } },
       COMPASS_ASK_PROMPT_VERSION,
     );
@@ -2580,7 +2580,7 @@ router.post("/compass/proposals/:proposalId/decline", async (req, res) => {
   try {
     await appendMessage(
       sc, conversationId, "assistant",
-      "Okay — I won't add that to your trip.",
+      tr(requestLocale(req), "compass.proposalDeclined"),
       { resolvedProposals: [proposalId], proposalOutcome: { proposalId, status: "declined" } },
       COMPASS_ASK_PROMPT_VERSION,
     );
@@ -2805,7 +2805,7 @@ router.get("/compass/me/memories", async (req, res) => {
   }
   try {
     const memories = await listMemories(sc, auth.user.id, scopeRaw as MemoryScope | undefined);
-    res.json({ memories });
+    res.json({ memories: memories.map((memory) => compassMemoryForReader(requestLocale(req), memory)) });
   } catch (err) {
     req.log.error({ err, userId: auth.user.id }, "compass/me/memories: list failed");
     sendError(res, "db_error", "Could not load memories", { exposeDetail: true });
@@ -2833,9 +2833,9 @@ router.post("/compass/me/memories/teach", async (req, res) => {
   // teachMemory binds interpretation to the membership checked before the model call.
 
   try {
-    const memory = await teachMemory(sc, auth.user.id, statement, { circleOwnerId: circleOwnerId ?? null });
+    const memory = await teachMemory(sc, auth.user.id, statement, { circleOwnerId: circleOwnerId ?? null, locale: requestLocale(req) });
     if (!memory) { sendError(res, "invalid_payload", "Nothing to remember from that statement"); return; }
-    res.status(201).json({ memory });
+    res.status(201).json({ memory: compassMemoryForReader(requestLocale(req), memory) });
   } catch (err) {
     if (err instanceof MemoryAudienceChanged) {
       sendError(res, "forbidden", "Circle membership could not be confirmed");
@@ -2886,7 +2886,7 @@ router.patch("/compass/me/memories/:memoryId", async (req, res) => {
     const memory = await updateMemory(sc, auth.user.id, req.params.memoryId, parsed.data, reviewedAt);
     if (!memory && reviewedAt) { sendError(res, "conflict", "Review the current memory before trying again"); return; }
     if (!memory) { sendError(res, "not_found", "Memory not found"); return; }
-    res.json({ memory });
+    res.json({ memory: compassMemoryForReader(requestLocale(req), memory) });
   } catch (err) {
     req.log.error({ err, userId: auth.user.id }, "compass/me/memories: patch failed");
     sendError(res, "db_error", "Could not update memory", { exposeDetail: true });
@@ -3102,7 +3102,7 @@ router.get("/compass/me/passport/remembers", async (req, res) => {
   try {
     // auth.user.id is the SESSION identity; any ?user_id= in the query is never read.
     const surface = await buildRememberSurface(sc, auth.user.id, { onReadFailure: (source, reason) => req.log.warn({ source, reason, userId: auth.user.id }, "remembers: a source read failed — its group is reported unavailable, not empty") });
-    res.json(surface);
+    res.json(rememberedForReader(requestLocale(req), surface));
   } catch (err) {
     req.log.error({ err, userId: auth.user.id }, "compass/me/passport/remembers failed");
     sendError(res, "db_error", "Could not load your remembered data", { exposeDetail: true });
@@ -3184,8 +3184,8 @@ router.post("/compass/me/passport/remembers/forget", async (req, res) => {
       // Be explicit about what Forget did, so the owner is never surprised.
       sourceDeleted: false,
       message: derived
-        ? "Forgotten. This memory will no longer be shown and will not be re-derived."
-        : "Removed from this view. The original content you created was not deleted.",
+        ? tr(requestLocale(req), "compass.forgotten")
+        : tr(requestLocale(req), "compass.removedFromView"),
     });
   } catch (err) {
     req.log.error({ err, userId: auth.user.id }, "compass/me/passport/remembers/forget failed");
@@ -3257,7 +3257,7 @@ router.post("/compass/me/passport/remembers/correct", async (req, res) => {
     res.status(201).json({
       corrected: true,
       correctedValue,
-      message: "Recorded. The prior value will no longer be shown and will not be re-derived.",
+      message: tr(requestLocale(req), "compass.corrected"),
     });
   } catch (err) {
     req.log.error({ err, userId: auth.user.id }, "compass/me/passport/remembers/correct failed");
@@ -3302,7 +3302,7 @@ router.get("/compass/me/recaps", async (req, res) => {
       milestone: parsed.data.milestone,
       now: new Date(), onReadFailure: (source, reason) => req.log.warn({ source, reason, userId: auth.user.id }, "recaps: a source read failed — listed as unavailable"),
     });
-    res.json(recap);
+    res.json(rememberedForReader(requestLocale(req), recap));
   } catch (err) {
     req.log.error({ err, userId: auth.user.id }, "compass/me/recaps failed");
     sendError(res, "db_error", "Could not build your recap", { exposeDetail: true });
@@ -3317,7 +3317,7 @@ router.get("/compass/me/on-this-day", async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client not available"); return; }
   try {
     const surface = await buildOnThisDay(sc, auth.user.id, { now: new Date(), onReadFailure: (source, reason) => req.log.warn({ source, reason, userId: auth.user.id }, "on-this-day: a source read failed — listed as unavailable") });
-    res.json(surface);
+    res.json(rememberedForReader(requestLocale(req), surface));
   } catch (err) {
     req.log.error({ err, userId: auth.user.id }, "compass/me/on-this-day failed");
     sendError(res, "db_error", "Could not load On This Day", { exposeDetail: true });
@@ -3328,24 +3328,24 @@ router.get("/compass/me/on-this-day", async (req, res) => {
 // Returns the authenticated user's active-user tier, earned badges, and a
 // plain-English visibility status message. Raw score is never exposed.
 
-const TIER_LABELS: Record<string, string> = {
-  active_traveler:           "Active Traveler",
-  local_guide:               "Local Guide",
-  city_connector:            "City Connector",
-  city_ambassador_candidate: "City Ambassador Candidate",
+const TIER_LABELS: Record<string, MessageKey> = {
+  active_traveler:           "compass.tier_active_traveler",
+  local_guide:               "compass.tier_local_guide",
+  city_connector:            "compass.tier_city_connector",
+  city_ambassador_candidate: "compass.tier_city_ambassador_candidate",
 };
 
-function buildVisibilityMessage(tier: string, badges: string[]): string {
-  if (badges.includes("safety_champion"))      return "Your safety-first approach is building trust across the community.";
-  if (badges.includes("trusted_guide"))        return "Your trusted reviews are helping more travelers discover great places.";
-  if (badges.includes("city_ambassador_candidate")) return "You're one of the most active travelers in your city — your posts are reaching a wider audience.";
-  if (badges.includes("social_connector"))     return "Your connections are expanding your reach to travelers in your network.";
-  if (badges.includes("consistent_explorer"))  return "Your consistent activity is keeping your content visible to nearby travelers.";
+function buildVisibilityMessage(tier: string, badges: string[], locale: ServerLocale): string {
+  if (badges.includes("safety_champion"))      return tr(locale, "compass.status_safety_champion");
+  if (badges.includes("trusted_guide"))        return tr(locale, "compass.status_trusted_guide");
+  if (badges.includes("city_ambassador_candidate")) return tr(locale, "compass.status_most_active");
+  if (badges.includes("social_connector"))     return tr(locale, "compass.status_social_connector");
+  if (badges.includes("consistent_explorer"))  return tr(locale, "compass.status_consistent_explorer");
   switch (tier) {
-    case "city_ambassador_candidate": return "Your activity is reaching a wide audience across the city.";
-    case "city_connector":            return "Your helpful posts are reaching more travelers around you.";
-    case "local_guide":               return "Keep sharing — your posts are gaining more local visibility.";
-    default:                          return "Start posting and connecting to grow your travel visibility.";
+    case "city_ambassador_candidate": return tr(locale, "compass.status_ambassador");
+    case "city_connector":            return tr(locale, "compass.status_connector");
+    case "local_guide":               return tr(locale, "compass.status_guide");
+    default:                          return tr(locale, "compass.status_start");
   }
 }
 
@@ -3398,9 +3398,9 @@ router.get("/compass/me/active-reward", async (req, res) => {
 
   res.json({
     tier,
-    tierLabel:         TIER_LABELS[tier] ?? "Active Traveler",
+    tierLabel:         tr(requestLocale(req), TIER_LABELS[tier] ?? "compass.tier_active_traveler"),
     badges,
-    visibilityMessage: buildVisibilityMessage(tier, badges),
+    visibilityMessage: buildVisibilityMessage(tier, badges, requestLocale(req)),
     boostEnabled:      boost,
   });
 });
@@ -4126,7 +4126,7 @@ router.get("/compass/recommendations", async (req, res) => {
         title:    s.row.display_name ?? null,
         reason:   buildBuddyReasonText(s.reasonCode, s.row.city ?? effectiveCity, {
           languages: s.row.languages,
-        }),
+        }, requestLocale(req)),
         city:     s.row.city ?? effectiveCity ?? null,
         data: {
           userId:             s.userId,
@@ -4534,7 +4534,7 @@ router.get("/compass/recommendations", async (req, res) => {
             isPrivate ? null : (s.row.home_city ?? null),
             // A private profile suppresses its identifying detail here exactly
             // as it does for interests and city; the intent is theirs, not ours.
-            isPrivate ? [] : s.sharedExplicitIntents,
+            isPrivate ? [] : s.sharedExplicitIntents, requestLocale(req),
           ),
           city:     isPrivate ? null : ((s.row.home_city ?? null) as string | null),
           data: {
@@ -4682,9 +4682,9 @@ router.get("/compass/recommendations", async (req, res) => {
     // is built on, so the line the map renders and the boost the ranker applied
     // can never disagree. Attached to `data` so the map's compassMapModel can
     // populate a CompassMapCandidate's matchesIntent/intentLabel from it.
-    const intentLabel = temporaryIntent ? MAP_INTENT_LABELS[temporaryIntent.kind] : null;
+    const intentLabel = temporaryIntent ? trName(requestLocale(req), "compass", `intent_${temporaryIntent.kind}`, MAP_INTENT_LABELS[temporaryIntent.kind]) : null;
 
-    const recommendations = topItems.map((fi: any) => {
+    const locale = requestLocale(req); const recommendations = topItems.map((fi: any) => {
       const inner = fi.item ?? fi;
       const type  = String(inner.type ?? fi.type ?? "");
       const baseData = inner.data ?? null;
@@ -4700,7 +4700,7 @@ router.get("/compass/recommendations", async (req, res) => {
         type,
         category: String(inner.category ?? fi.category ?? ""),
         title:    inner.title ?? fi.title ?? null,
-        reason:   buildReasonText(type, fi.explanationKey, effectiveProfile.currentCity ?? null),
+        reason:   buildReasonText(type, fi.explanationKey, effectiveProfile.currentCity ?? null, requestLocale(req)),
         city:     inner.city ?? (inner.data?.city as string | undefined) ?? effectiveProfile.currentCity ?? null,
         data,
       };
@@ -4717,8 +4717,8 @@ router.get("/compass/recommendations", async (req, res) => {
           id:       `static_safety_tip_${effectiveCity.toLowerCase().replace(/\s+/g, "_")}`,
           type:     "safety_tip",
           category: "safety",
-          title:    `Safety Note — ${effectiveCity}`,
-          reason:   `Check current travel advisories and local emergency contacts for ${effectiveCity} before you go.`,
+          title:    tr(locale, "compass.safetyNote", { city: effectiveCity }),
+          reason:   tr(locale, "compass.safetyNoteBody", { city: effectiveCity }),
           city:     effectiveCity,
           data:     null,
         });
@@ -4769,13 +4769,13 @@ router.get("/compass/recommendations", async (req, res) => {
         const isDestEnglish = !destLang || destLang === "en";
 
         if (destLang && LANG_NAMES[destLang] && !userLangs.has(destLang) && !(isEnglishUser && isDestEnglish)) {
-          const langName = LANG_NAMES[destLang];
+          const langName = languageName(locale, destLang, LANG_NAMES[destLang]!);
           recommendations.push({
             id:       `static_language_tip_${effectiveCity.toLowerCase().replace(/\s+/g, "_")}`,
             type:     "language_tip",
             category: "language",
-            title:    `${langName} Spoken Here`,
-            reason:   `${effectiveCity} is primarily ${langName}-speaking. A few phrases like "hello" and "thank you" go a long way!`,
+            title:    tr(locale, "compass.languageSpoken", { language: langName }),
+            reason:   tr(locale, "compass.languageSpokenBody", { city: effectiveCity, language: langName }),
             city:     effectiveCity,
             data:     null,
           });
@@ -4862,18 +4862,18 @@ router.post("/compass/create-suggestions", async (req, res) => {
   const { titleDraft } = parsed.data;
   const suggestions = inferEventCategories(titleDraft);
 
-  res.json({ suggestions, type: "event" });
+  const locale = requestLocale(req); res.json({ suggestions: locale === "en" ? suggestions : suggestions.map((s) => ({ ...s, category_text: trName(locale, "compass", `event_${eventWord(s.category)}`, s.category), reason: trName(locale, "compass", `because_${eventWord(s.category)}`, s.reason) })), type: "event" });
 });
 
 // ── Buddy reason text ─────────────────────────────────────────────────────────
 function buildBuddyReasonText(
   reasonCode: string,
   city: string | null,
-  buddyData: Record<string, unknown>,
+  buddyData: Record<string, unknown>, locale: ServerLocale,
 ): string {
-  if (reasonCode === "available_today") return city ? `Available today in ${city}` : "Available today";
-  if (reasonCode === "available_this_week") return city ? `Available this week in ${city}` : "Available this week";
-  if (reasonCode === "city_match" && city) return `Based in ${city}`;
+  if (reasonCode === "available_today") return city ? tr(locale, "compass.availableTodayIn", { city }) : tr(locale, "compass.availableToday");
+  if (reasonCode === "available_this_week") return city ? tr(locale, "compass.availableThisWeekIn", { city }) : tr(locale, "compass.availableThisWeek");
+  if (reasonCode === "city_match" && city) return tr(locale, "compass.basedIn", { city });
   if (reasonCode.startsWith("category_")) {
     const cat = reasonCode.replace("category_", "");
     const CAT_LABELS: Record<string, string> = {
@@ -4882,13 +4882,13 @@ function buildBuddyReasonText(
       adventure: "group adventures", food: "food & dining", nature: "nature trips",
       culture: "cultural tours", wellness: "wellness", other: "local experiences",
     };
-    return `Verified buddy for ${CAT_LABELS[cat] ?? cat}`;
+    return tr(locale, "compass.buddyFor", { service: trName(locale, "compass", `service_${cat}`, CAT_LABELS[cat] ?? cat) });
   }
   if (reasonCode === "language_match") {
     const langs = (buddyData.languages as string[] | undefined) ?? [];
-    return langs.length > 0 ? `Speaks ${langs.slice(0, 2).join(" & ")}` : "Language match";
+    return langs.length > 0 ? tr(locale, "compass.speaks", { languages: formatList(locale, langs.slice(0, 2), " & ") }) : tr(locale, "compass.languageMatch");
   }
-  return "Verified buddy";
+  return tr(locale, "compass.verifiedBuddy");
 }
 
 // ── Traveler reason text ──────────────────────────────────────────────────────
@@ -4954,33 +4954,33 @@ export function buildTravelerReasonText(
   sharedInterests: string[],
   city: string | null,
   /** §8 explicit current intents shared with the viewer, when that is the reason. */
-  sharedExplicitIntents: string[] = [],
+  sharedExplicitIntents: string[] = [], locale: ServerLocale = "en",
 ): string {
   // Passport `:94` — an explicit CURRENT intent is a different and stronger
   // statement than a long-term interest, and it is named first so the traveller
   // can see which of the two put this person in front of them.
   if (reasonCode === "explicit_intent" && sharedExplicitIntents.length > 0) {
-    return `Open to plans right now: ${sharedExplicitIntents.slice(0, 2).join(", ")}`;
+    return tr(locale, "compass.openToPlans", { plans: formatList(locale, sharedExplicitIntents.slice(0, 2).map((plan) => placeWord(locale, plan))) });
   }
-  if (reasonCode === "mutual_connections") return "People you both follow";
-  if (reasonCode === "destination_overlap") return "Heading to the same destination";
+  if (reasonCode === "mutual_connections") return tr(locale, "compass.bothFollow");
+  if (reasonCode === "destination_overlap") return tr(locale, "compass.sameDestination");
   if (reasonCode === "shared_interests" && sharedInterests.length > 0) {
-    return `Shared interests: ${sharedInterests.slice(0, 2).join(", ")}`;
+    return tr(locale, "compass.sharedInterests", { interests: formatList(locale, sharedInterests.slice(0, 2).map((interest) => placeWord(locale, interest))) });
   }
-  if (reasonCode === "city_overlap" && city) return `Also travels to ${city}`;
-  if (reasonCode === "language_match") return "Language match";
-  return "Similar travel style";
+  if (reasonCode === "city_overlap" && city) return tr(locale, "compass.alsoTravelsTo", { city });
+  if (reasonCode === "language_match") return tr(locale, "compass.languageMatch");
+  return tr(locale, "compass.similarStyle");
 }
 
 // ── Reason text helper ────────────────────────────────────────────────────────
-function buildReasonText(type: string, explanationKey: string | undefined, city: string | null): string {
+function buildReasonText(type: string, explanationKey: string | undefined, city: string | null, locale: ServerLocale): string {
   if (explanationKey) {
-    if (type === "event") return "Upcoming event matching your interests";
-    if (type === "place" || type === "hidden_gem") return "Hidden gem near your destination";
-    if (type === "user" || type === "traveler") return "Traveler you may want to follow";
+    if (type === "event") return tr(locale, "compass.eventForYou");
+    if (type === "place" || type === "hidden_gem") return tr(locale, "compass.gemNearby");
+    if (type === "user" || type === "traveler") return tr(locale, "compass.travelerToFollow");
   }
-  if (city) return `Top pick in ${city}`;
-  return "Recommended for you";
+  if (city) return tr(locale, "compass.topPickIn", { city });
+  return tr(locale, "compass.recommended");
 }
 
 // ── GET /api/compass/debug/recommendations ────────────────────────────────────
@@ -5279,7 +5279,7 @@ router.get("/compass/people/:userId/passport", async (req, res) => {
   try {
     const passport = await buildConsumerProjection(sc, "discovery_card", userId, user.id);
     if (!passport) { sendError(res, "not_found", "User not found"); return; }
-    res.status(200).json({ passport });
+    res.status(200).json({ passport: passportForReader(requestLocale(req), passport) });
   } catch (err) {
     req.log.warn({ err, userId }, "compass person card projection failed");
     sendError(res, "db_error", "Could not load person card");
@@ -5361,3 +5361,12 @@ async function profileForChoices(sc: SupabaseClient, userId: string, privacy: Cu
     ...(!settings.use_history ? { categoryWeights: null } : {}),
   };
 }
+
+/** "Food & Drinks" → "food": the first word names the texts of an event category. */
+const eventWord = (category: string): string => category.toLowerCase().split(" ")[0]!;
+
+/** English keeps the wording of its own list; others get the name their language uses inside a sentence. */
+const languageName = (locale: ServerLocale, code: string, english: string): string =>
+  locale === "en" ? english : (new Intl.DisplayNames([locale], { type: "language" }).of(code) ?? english).replace(/^./u, (first) => first.toLocaleLowerCase(locale));
+import { passportForReader } from "../services/passport/passportTexts.js";
+import { compassMemoryForReader } from "../compass/compassMemoryLanguages.js";

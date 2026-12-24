@@ -6,7 +6,7 @@
  */
 import { fetchTripPlan } from '../planning/tripPlan.ts';
 import { oneMoment, type TripZones } from '../../../lib/bookingTime.ts';
-import { planDay, planTimeKind, shownDigits, type PlanTimes } from '../../../lib/planTime.ts';
+import { planDay, planTimeKind, shownDigits, type PlanTimes } from '../../../lib/planTime.ts'; import { tr } from '../../../i18n/index.ts'; import { commaList } from '../../../lib/inLine.ts';
 
 export type PlanRow = PlanTimes & { id: string; title: string; category?: string | null };
 /** `tripZones`: null when the server could not read them, absent from an older one. */
@@ -35,20 +35,20 @@ function lost(old: PlanRow, i: PlanRow, was: ReadRows, now: ReadRows): 'yes' | '
 }
 
 const NAMED = 5;
-const names = (rows: PlanRow[]): string => `${rows.slice(0, NAMED).map((i) => i.title).join(', ')}${rows.length > NAMED ? ` and ${rows.length - NAMED} more` : ''}`;
-const ZONE = 'may now be shown in another time zone';
+const first = (rows: PlanRow[]): string => commaList(rows.slice(0, NAMED).map((i) => i.title));
+const names = (rows: PlanRow[]): string => (rows.length > NAMED ? tr('tripLive.namesAndMore', { names: first(rows), count: rows.length - NAMED }) : first(rows));
 
 /** What to say after a stage was added or its dates were saved, or null when every hour is shown as before and as certain. */
 export function shiftedHours(before: ReadRows | null, after: ReadRows | null, dated = true): string | null {
-  if (!before || !after) return `${dated ? `Hours in the days of this stage ${ZONE}.` : 'With this stage it may no longer be certain in which time zone some hours of the plan are.'} We could not read the plan, so please check them there.`;
+  if (!before || !after) return dated ? tr('tripLive.hoursDaysStageWeCouldNotRead') : tr('tripLive.withStageMayNoLongerCertainWhich');
   const was = new Map(before.items.map((i) => [i.id, i]));
   const same = after.items.flatMap((i) => { const old = was.get(i.id); return old && old.startsAt === i.startsAt && old.endsAt === i.endsAt ? [{ i, old }] : []; }); // not one that somebody else changed meanwhile
   const moved = same.filter(({ i, old }) => shown(old) !== shown(i)).map(({ i }) => i);
   const rest = same.filter(({ i }) => !moved.includes(i)).map(({ i, old }) => ({ i, is: lost(old, i, before, after) }));
   const unsure = rest.filter(({ is }) => is === 'yes').map(({ i }) => i);
   return [
-    moved.length > 0 && `Hours in these days ${ZONE}. Please check: ${names(moved)}.`,
-    unsure.length > 0 && `It is no longer certain in which time zone these hours are: ${names(unsure)}. Please check them.`,
-    rest.some(({ is }) => is === 'maybe') && 'Please check the hours of the plan: it may no longer be certain in which time zone some of them are.',
+    moved.length > 0 && tr('tripLive.hoursTheseDaysPleaseCheck', { names: names(moved) }),
+    unsure.length > 0 && tr('tripLive.itNoLongerCertainWhichTimeZone', { names: names(unsure) }),
+    rest.some(({ is }) => is === 'maybe') && tr('tripLive.pleaseCheckHoursPlanMayNoLonger'),
   ].filter(Boolean).join(' ') || null;
 }

@@ -3,7 +3,7 @@
 import { Platform } from 'react-native';
 import { SECURE_KEYS, isNative, deleteSecure } from './secureStore.ts';
 import type { MessagingOwnerRequest } from '../services/observedOwnerSnapshot.ts';
-import { cryptoOwner, readLegacyCryptoSecret, readCryptoSecret, writeCryptoSecret, serializedCrypto, pendingWasConsumed, cryptoStorageKey } from './e2ee/nativeSessionStore.ts';
+import { cryptoOwner, readLegacyCryptoSecret, readCryptoSecret, writeCryptoSecret, serializedCrypto, pendingWasConsumed, cryptoStorageKey } from './e2ee/nativeSessionStore.ts'; import { tr } from '../i18n/index.ts';
 
 type Native = typeof import('../../vendor/expo-openmls/src/index.ts');
 type Post = (path: string, body?: object) => Promise<{ data?: unknown; error?: unknown }>;
@@ -48,7 +48,7 @@ export async function initCryptoIdentity(opts: {
     const bundle = await readCryptoSecret(owner, 'identity_bundle_v1');
     if (bundle && (await Promise.all(required.map((key) => readCryptoSecret(owner, key)))).some((value) => !value)) {
       const values: unknown = JSON.parse(bundle);
-      if (!Array.isArray(values) || values.length !== required.length || values.some((value) => typeof value !== 'string' || !value)) throw new Error('The encrypted-message identity could not be recovered.');
+      if (!Array.isArray(values) || values.length !== required.length || values.some((value) => typeof value !== 'string' || !value)) throw new Error(tr('telegraph.theEncryptedMessageIdentityCouldNot'));
       await persistIdentity(values as string[]);
     }
     // Old installs used global keys. Adopt only after the current account's
@@ -58,12 +58,12 @@ export async function initCryptoIdentity(opts: {
       cryptoOwner(owner);
       if (legacyId && legacyPublic) {
         const census = await opts.apiGet('/me/crypto-devices'); cryptoOwner(owner);
-        if (census.error) throw new Error('Cannot verify the existing encrypted-message identity.');
+        if (census.error) throw new Error(tr('telegraph.cannotVerifyExistingEncryptedMessage'));
         const devices = (census.data as { devices?: Array<{ id?: string; public_key?: string }> })?.devices;
-        if (!Array.isArray(devices)) throw new Error('Cannot verify the existing encrypted-message identity.');
+        if (!Array.isArray(devices)) throw new Error(tr('telegraph.cannotVerifyExistingEncryptedMessage'));
         if (devices.some((device) => device.id === legacyId && device.public_key === legacyPublic)) {
           const values = await Promise.all(required.map(readLegacyCryptoSecret)); cryptoOwner(owner);
-          if (values.some((value) => !value)) throw new Error('The existing encrypted-message identity is incomplete.');
+          if (values.some((value) => !value)) throw new Error(tr('telegraph.theExistingEncryptedMessageIdentity'));
           const pending = await readLegacyCryptoSecret(SECURE_KEYS.MLS_PENDING_KEY_PACKAGE); cryptoOwner(owner);
           if (pending) {
             await writeCryptoSecret(owner, LEGACY_PENDING, pending);
@@ -76,11 +76,11 @@ export async function initCryptoIdentity(opts: {
     const existing = await Promise.all(required.map((key) => readCryptoSecret(owner, key)));
     cryptoOwner(owner);
     if (existing.some((key) => !key)) {
-      if (existing.some(Boolean)) throw new Error('The existing encrypted-message identity is incomplete.');
+      if (existing.some(Boolean)) throw new Error(tr('telegraph.theExistingEncryptedMessageIdentity'));
       const identity = await native.generateIdentityKeyPair(); cryptoOwner(owner);
       const device = await native.generateDeviceKeyPair(); cryptoOwner(owner);
       const values = [identity.privKeyB64, identity.pubKeyB64, device.ed25519PrivB64, device.ed25519PubB64, device.x25519PrivB64, device.x25519PubB64];
-      if (values.some((value) => typeof value !== 'string' || !value)) throw new Error('Crypto identity generation failed.');
+      if (values.some((value) => typeof value !== 'string' || !value)) throw new Error(tr('telegraph.cryptoIdentityGenerationFailed'));
       await persistIdentity(values);
     }
     let deviceId = await readCryptoSecret(owner, SECURE_KEYS.REGISTERED_DEVICE_ID);
@@ -88,13 +88,13 @@ export async function initCryptoIdentity(opts: {
       cryptoOwner(owner);
       const result = await opts.apiPost('/me/crypto-devices', { platform: Platform.OS }); cryptoOwner(owner);
       const data = result.data as { device?: { id?: unknown } } | null;
-      if (result.error || typeof data?.device?.id !== 'string' || !data.device.id) throw new Error('Crypto device registration failed.');
+      if (result.error || typeof data?.device?.id !== 'string' || !data.device.id) throw new Error(tr('telegraph.cryptoDeviceRegistrationFailed'));
       deviceId = data.device.id;
       await writeCryptoSecret(owner, SECURE_KEYS.REGISTERED_DEVICE_ID, deviceId);
     }
     const publicKey = await readCryptoSecret(owner, SECURE_KEYS.IDENTITY_PUBLIC_KEY); cryptoOwner(owner);
     const publishedIdentity = await opts.apiPost(`/me/crypto-devices/${encodeURIComponent(deviceId)}/public-key`, { publicKey }); cryptoOwner(owner);
-    if (publishedIdentity.error) throw new Error('Crypto identity registration failed.');
+    if (publishedIdentity.error) throw new Error(tr('telegraph.cryptoIdentityRegistrationFailed'));
     // Joining a Welcome records consumption in the SAME SQLCipher commit as
     // group state. Recover a crash before the separate Keychain cleanup here.
     for (const slot of [SECURE_KEYS.MLS_PENDING_KEY_PACKAGE, LEGACY_PENDING]) {
@@ -114,9 +114,9 @@ export async function initCryptoIdentity(opts: {
         readCryptoSecret(owner, SECURE_KEYS.DEVICE_ED25519_PRIVATE_KEY), readCryptoSecret(owner, SECURE_KEYS.DEVICE_ED25519_PUBLIC_KEY),
       ]);
       cryptoOwner(owner);
-      if (!priv || !pub) throw new Error('Crypto device keys are missing.');
+      if (!priv || !pub) throw new Error(tr('telegraph.cryptoDeviceKeysMissing'));
       const result = await native.generateKeyPackage(owner.ownerId, priv, pub); cryptoOwner(owner);
-      if (!result.pendingStateB64 || !result.keyPackageB64) throw new Error('Key package generation failed.');
+      if (!result.pendingStateB64 || !result.keyPackageB64) throw new Error(tr('telegraph.keyPackageGenerationFailed'));
       pending = result.pendingStateB64; publicPackage = result.keyPackageB64;
       await writeCryptoSecret(owner, PENDING_PUBLIC, publicPackage);
       await writeCryptoSecret(owner, SECURE_KEYS.MLS_PENDING_KEY_PACKAGE, pending);
@@ -127,7 +127,7 @@ export async function initCryptoIdentity(opts: {
     cryptoOwner(owner);
     const published = await opts.apiPost(`/me/devices/${encodeURIComponent(deviceId)}/key-packages`, { keyPackages: [publicPackage] });
     cryptoOwner(owner);
-    if (published.error) throw new Error('Key package publication failed.');
+    if (published.error) throw new Error(tr('telegraph.keyPackagePublicationFailed'));
     await writeCryptoSecret(owner, PENDING_PUBLISHED, publicPackage);
   });
 }

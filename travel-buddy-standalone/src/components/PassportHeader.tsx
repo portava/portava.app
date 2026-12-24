@@ -1,9 +1,9 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import Svg, { Path, Defs, Pattern, Rect, Line, Circle } from 'react-native-svg';
-import { Stamp as StampIcon, Users, CalendarDays, MapPin, ChevronRight } from 'lucide-react-native';
+import { Stamp as StampIcon, Users, CalendarDays, MapPin } from 'lucide-react-native'; import { ChevronRight } from './icons/directional.tsx';
 import type { TravelStats } from '../types/models.ts';
-import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
+import { color, space, radius, type as t, avatar } from '../theme/tokens.ts'; import { formatCompact, tr } from '../i18n/index.ts';
 
 /**
  * Clickable info bar — icon-circle items, each routes somewhere (never dead).
@@ -18,10 +18,10 @@ export function InfoBar({
   onCities: () => void;
 }) {
   const items = [
-    { n: stats.stamps, label: 'Stamps', Icon: StampIcon, tint: color.signal, bg: '#FCE9E4', onPress: onStamps },
-    { n: stats.buddies, label: 'Circle', Icon: Users, tint: color.success, bg: '#E3F1EA', onPress: onCircle },
-    { n: stats.plansJoined, label: 'Plans', Icon: CalendarDays, tint: color.deep, bg: '#E2EDF0', onPress: onPlans },
-    { n: stats.citiesVisited, label: 'Cities', Icon: MapPin, tint: '#C8851A', bg: '#FBF0DD', onPress: onCities },
+    { n: stats.stamps, label: tr('passport.stampsLabel'), Icon: StampIcon, tint: color.signal, bg: '#FCE9E4', onPress: onStamps },
+    { n: stats.buddies, label: tr('passport.circle'), Icon: Users, tint: color.success, bg: '#E3F1EA', onPress: onCircle },
+    { n: stats.plansJoined, label: tr('passport.plans'), Icon: CalendarDays, tint: color.deep, bg: '#E2EDF0', onPress: onPlans },
+    { n: stats.citiesVisited, label: tr('passport.cities'), Icon: MapPin, tint: '#C8851A', bg: '#FBF0DD', onPress: onCities },
   ];
   return (
     <View style={styles.bar}>
@@ -32,13 +32,13 @@ export function InfoBar({
             style={({ pressed }) => [styles.cell, pressed && styles.cellPressed]}
             onPress={it.onPress}
             accessibilityRole="button"
-            accessibilityLabel={`${it.n} ${it.label}`}
+            accessibilityLabel={tr('passport.numberOf', { number: it.n, label: it.label })}
           >
             <View style={[styles.iconCircle, { backgroundColor: it.bg }]}>
               <it.Icon size={18} color={it.tint} />
             </View>
             <View style={styles.cellText}>
-              <Text style={styles.n}>{it.n >= 1000 ? (it.n / 1000).toFixed(1) + 'k' : it.n}</Text>
+              <Text style={styles.n}>{it.n >= 1000 ? formatCompact((it.n / 1000).toFixed(1), 'k') : it.n}</Text>
               <Text style={styles.l}>{it.label}</Text>
             </View>
             <ChevronRight size={14} color={color.faint} />
@@ -77,7 +77,7 @@ export function PassportBackdrop({ height = 150 }: { height?: number }) {
       {/* MRZ-style strip at the bottom edge for passport feel */}
       <View style={styles.mrz}>
         <Text style={styles.mrzText} numberOfLines={1}>
-          {'P<PORTAVA<<PASSPORT<<IDENTITY<<<<<<<<<<<<<<<<'}
+          {'P<PORTAVA<<PASSPORT<<IDENTITY<<<<<<<<<<<<<<<<' /* i18n-ignore: a pattern like the last lines of a real passport */}
         </Text>
       </View>
     </View>

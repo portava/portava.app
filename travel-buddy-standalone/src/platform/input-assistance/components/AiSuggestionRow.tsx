@@ -15,9 +15,9 @@
  */
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
-import { Wand2, CornerDownLeft, X } from 'lucide-react-native';
+import { Wand2, X } from 'lucide-react-native'; import { CornerDownLeft } from '../../../components/icons/directional.tsx';
 import type { InputSuggestion } from '../types/inputSuggestion.ts';
-import { color, space, radius, type as t, avatar, icon as iconToken } from '../../../theme/tokens.ts';
+import { color, space, radius, type as t, avatar, icon as iconToken } from '../../../theme/tokens.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface AiSuggestionRowProps {
   suggestion: InputSuggestion;
@@ -31,7 +31,7 @@ export interface AiSuggestionRowProps {
 
 function AiSuggestionRowBase({ suggestion, onInsert, onDismiss, active, testID }: AiSuggestionRowProps) {
   const text = suggestion.label ?? suggestion.replacementText ?? '';
-  const reason = suggestion.reason ?? 'AI-suggested draft';
+  const reason = suggestion.reason ?? tr('input.aiSuggestedDraft');
 
   return (
     <View style={[styles.row, active && styles.rowActive]}>
@@ -39,8 +39,8 @@ function AiSuggestionRowBase({ suggestion, onInsert, onDismiss, active, testID }
         onPress={() => onInsert(suggestion)}
         style={styles.main}
         accessibilityRole="button"
-        accessibilityLabel={`AI suggestion: ${text}`}
-        accessibilityHint="Inserts this editable text into the field. You can change it before sending; nothing is sent automatically."
+        accessibilityLabel={tr('input.aiSuggestion', { text })}
+        accessibilityHint={tr('input.insertsEditableTextIntoFieldCanChange')}
         accessibilityState={{ selected: !!active }}
         testID={testID ?? `ia-ai-row-${suggestion.id}`}
       >
@@ -50,7 +50,7 @@ function AiSuggestionRowBase({ suggestion, onInsert, onDismiss, active, testID }
         <View style={styles.body}>
           <View style={styles.tagLine}>
             <View style={styles.aiPill}>
-              <Text style={styles.aiPillText}>AI</Text>
+              <Text style={styles.aiPillText}>{tr('input.ai')}</Text>
             </View>
             <Text style={styles.reason} numberOfLines={1}>
               {reason}
@@ -61,7 +61,7 @@ function AiSuggestionRowBase({ suggestion, onInsert, onDismiss, active, testID }
           </Text>
           <View style={styles.insertHint}>
             <CornerDownLeft size={iconToken.s14} color={color.deep} />
-            <Text style={styles.insertHintText}>Tap to insert · editable</Text>
+            <Text style={styles.insertHintText}>{tr('input.tapToInsertEditable')}</Text>
           </View>
         </View>
       </Pressable>
@@ -71,7 +71,7 @@ function AiSuggestionRowBase({ suggestion, onInsert, onDismiss, active, testID }
           onPress={() => onDismiss(suggestion)}
           style={styles.dismiss}
           accessibilityRole="button"
-          accessibilityLabel="Dismiss AI suggestion"
+          accessibilityLabel={tr('input.dismissAiSuggestion')}
           hitSlop={8}
           testID={`ia-ai-dismiss-${suggestion.id}`}
         >

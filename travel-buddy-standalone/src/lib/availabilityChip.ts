@@ -12,7 +12,7 @@
  *  3. homeCity (if showHomeCity is true and no trip active)
  */
 
-import type { TripWindow } from '../types/models.ts';
+import type { TripWindow } from '../types/models.ts'; import { tr } from '../i18n/index.ts';
 
 export type QuickStatus = 'free_now' | 'free_tonight' | 'busy' | 'open_to_plans';
 
@@ -22,9 +22,9 @@ export interface AvailabilityChipState {
 }
 
 const QUICK_LABEL: Record<Exclude<QuickStatus, 'busy'>, string> = {
-  free_now:      'Free now',
-  free_tonight:  'Free tonight',
-  open_to_plans: 'Open to plans',
+  free_now:      tr('profile.freeNow'),
+  free_tonight:  tr('profile.freeTonight'),
+  open_to_plans: tr('profile.openToPlans'),
 };
 
 function activeTripCity(trips: TripWindow[], nowISO: string): string | null {
@@ -59,7 +59,7 @@ export function resolveAvailabilityChip(opts: ResolveAvailabilityChipOptions): A
   if (quickStatus === 'busy') return null;
 
   const nowISO = opts.nowISO ?? new Date().toISOString();
-  const primary = 'Open to meet';
+  const primary = tr('profile.openToMeet');
   let secondary: string | undefined;
 
   // 1. Quick status (highest priority — user-set, ephemeral).
@@ -72,11 +72,11 @@ export function resolveAvailabilityChip(opts: ResolveAvailabilityChipOptions): A
   else {
     const tripCity = activeTripCity(trips, nowISO);
     if (tripCity) {
-      secondary = `Traveling in ${tripCity}`;
+      secondary = tr('profile.travelingIn', { tripCity });
     }
     // 3. Home city (only when privacy allows)
     else if (showHomeCity && homeCity) {
-      secondary = `Local in ${homeCity}`;
+      secondary = tr('profile.localIn', { homeCity });
     }
   }
 

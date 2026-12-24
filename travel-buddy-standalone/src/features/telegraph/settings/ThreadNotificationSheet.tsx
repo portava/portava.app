@@ -22,7 +22,7 @@ import {
   setThreadNotificationPolicy,
   type ThreadNotificationLevel,
   type ThreadNotificationPolicy,
-} from './threadNotificationApi.ts';
+} from './threadNotificationApi.ts'; import { formatDateTime, tr } from '../../../i18n/index.ts';
 
 export interface ThreadNotificationSheetProps {
   visible: boolean;
@@ -44,7 +44,7 @@ export function ThreadNotificationSheet({ visible, threadId, onClose, onChanged 
     if (!threadId) return;
     setLoad({ status: 'loading' });
     const r = await fetchThreadNotificationPolicy(threadId);
-    setLoad(r.ok ? { status: 'ready', policy: r.data } : { status: 'error', message: r.message ?? 'We could not read this setting.' });
+    setLoad(r.ok ? { status: 'ready', policy: r.data } : { status: 'error', message: r.message ?? tr('telegraph.weCouldNotReadSetting') });
   }, [threadId]);
 
   useEffect(() => {
@@ -61,22 +61,22 @@ export function ThreadNotificationSheet({ visible, threadId, onClose, onChanged 
       setLoad({ status: 'ready', policy: r.data });
       onChanged?.(r.data);
     } else {
-      setSaveError(r.message ?? 'Your choice was not saved. Nothing was changed.');
+      setSaveError(r.message ?? tr('telegraph.yourChoiceNotSavedNothingChanged'));
     }
   };
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close notification settings" />
+      <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel={tr('telegraph.closeNotificationSettings')} />
       <View style={styles.sheet} testID="thread-notification-sheet">
-        <Text style={styles.title} accessibilityRole="header">Notifications for this conversation</Text>
+        <Text style={styles.title} accessibilityRole="header">{tr('telegraph.notificationsForThisConversation')}</Text>
         {load.status === 'loading' ? (
           <ActivityIndicator testID="thread-notification-loading" color={palette.operational} />
         ) : load.status === 'error' ? (
           <View testID="thread-notification-error">
             <Text style={styles.error}>{load.message}</Text>
             <Pressable onPress={() => { void read(); }} accessibilityRole="button" style={styles.retry}>
-              <Text style={styles.retryLabel}>Try again</Text>
+              <Text style={styles.retryLabel}>{tr('common.tryAgain')}</Text>
             </Pressable>
           </View>
         ) : (
@@ -105,19 +105,19 @@ export function ThreadNotificationSheet({ visible, threadId, onClose, onChanged 
                     key={m}
                     testID={`thread-notification-mute-${m}`}
                     accessibilityRole="button"
-                    accessibilityLabel={`Mute for ${muteDurationLabel(m)}`}
+                    accessibilityLabel={tr('telegraph.muteFor', { muteDurationLabel: muteDurationLabel(m) })}
                     disabled={saving}
                     onPress={() => { void choose(load.policy.level === 'MUTED' ? 'ALL' : load.policy.level, m); }}
                     style={styles.chip}
                   >
-                    <Text style={styles.chipLabel}>Mute {muteDurationLabel(m)}</Text>
+                    <Text style={styles.chipLabel}>{tr('telegraph.mute', { muteDurationLabel: muteDurationLabel(m) })}</Text>
                   </Pressable>
                 ))}
               </View>
             ) : null}
             {load.policy.temporaryMuteActive && load.policy.mutedUntil ? (
               <Text style={styles.rowSub} testID="thread-notification-temp-active">
-                Muted until {new Date(load.policy.mutedUntil).toLocaleString()}
+                {tr('telegraph.mutedUntil', { dateTime: formatDateTime(load.policy.mutedUntil) })}
               </Text>
             ) : null}
           </View>

@@ -29,7 +29,7 @@
  * Tests import these functions directly and exercise the production code path
  * that the component depends on. If either contract changes, the tests catch it.
  */
-import type { PostCategory } from '../types/models.ts';
+import type { PostCategory } from '../types/models.ts'; import { tr } from '../i18n/index.ts';
 
 // ── Submit lock ───────────────────────────────────────────────────────────────
 
@@ -178,9 +178,9 @@ export interface SubmitResultHandlers {
 
 /** Error-kind → user-facing message map, kept in sync with handleSubmit(). */
 const SUBMIT_ERROR_MESSAGES: Record<string, string> = {
-  network_unreachable: 'Network unavailable. Try again.',
-  invalid_payload: 'Check your post and try again.',
-  config_error: 'Posting unavailable right now.',
+  network_unreachable: tr('posts.networkUnavailableTryAgain'),
+  invalid_payload: tr('posts.checkPostTryAgain'),
+  config_error: tr('posts.postingUnavailableRightNow'),
 };
 
 /**
@@ -231,7 +231,7 @@ export async function handleSubmitResult(
   const msg =
     SUBMIT_ERROR_MESSAGES[result.errorKind ?? ''] ??
     result.message ??
-    'Could not post.';
+    tr('posts.couldNotPost');
   handlers.setError(msg);
 }
 
@@ -319,7 +319,7 @@ export async function handleUploadResult(
     return { continue: false };
   }
 
-  handlers.setError(result.message ?? 'Media upload failed.');
+  handlers.setError(result.message ?? tr('posts.mediaUploadFailed'));
   return { continue: false };
 }
 
@@ -354,17 +354,17 @@ export const TYPE_CATEGORY: Record<string, string> = {
  * (share_highlight) where the chip picker is hidden.
  */
 export const CATEGORY_OPTIONS: ReadonlyArray<{ readonly value: PostCategory; readonly label: string }> = [
-  { value: 'food',      label: 'Food' },
-  { value: 'beach',     label: 'Beach' },
-  { value: 'nightlife', label: 'Nightlife' },
-  { value: 'activity',  label: 'Activity' },
-  { value: 'hotel',     label: 'Hotel' },
-  { value: 'tip',       label: 'Tip' },
-  { value: 'safety',    label: 'Safety' },
-  { value: 'transport', label: 'Transport' },
-  { value: 'airport',   label: 'Airport' },
-  { value: 'visa',      label: 'Visa' },
-  { value: 'question',  label: 'Question' },
+  { value: 'food',      label: tr('posts.food') },
+  { value: 'beach',     label: tr('posts.beach') },
+  { value: 'nightlife', label: tr('posts.nightlife') },
+  { value: 'activity',  label: tr('posts.activity') },
+  { value: 'hotel',     label: tr('posts.hotel') },
+  { value: 'tip',       label: tr('posts.tip') },
+  { value: 'safety',    label: tr('posts.safety') },
+  { value: 'transport', label: tr('posts.transport') },
+  { value: 'airport',   label: tr('posts.airport') },
+  { value: 'visa',      label: tr('posts.visa') },
+  { value: 'question',  label: tr('posts.question') },
 ];
 
 /**
@@ -522,7 +522,7 @@ export function handleFilterApplyResult(
   handlers.setFilterEditorOpen(false);
 
   if (!outcome.ok) {
-    handlers.setError(outcome.message ?? 'Filter could not be applied.');
+    handlers.setError(outcome.message ?? tr('posts.filterCouldNotApplied'));
     return { continue: false };
   }
 

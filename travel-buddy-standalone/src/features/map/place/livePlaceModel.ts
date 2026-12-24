@@ -51,7 +51,7 @@ import {
   type MapObjectKind,
   type MapProvenance,
   type TrendState,
-} from '../../../types/mapObjects.ts';
+} from '../../../types/mapObjects.ts'; import { formatAgo, formatAway, formatSpan, justNow, tr } from '../../../i18n/index.ts';
 
 // ── Detail: everything the projection could not put on the envelope ───────────
 
@@ -220,17 +220,17 @@ export function formatUpdatedLabel(
   const mins = Math.floor(Math.max(0, deltaMs) / 60_000);
 
   let span: string;
-  if (mins < 1) span = 'just now';
-  else if (mins < 60) span = `${mins} min ago`;
+  if (mins < 1) span = justNow();
+  else if (mins < 60) span = formatAgo(mins, 'minute', 'short');
   else {
     const hours = Math.floor(mins / 60);
-    if (hours < 24) span = `${hours}h ago`;
-    else span = `${Math.floor(hours / 24)}d ago`;
+    if (hours < 24) span = formatAgo(hours, 'hour');
+    else span = formatAgo(Math.floor(hours / 24), 'day');
   }
 
-  if (live) return span === 'just now' ? 'Updated just now' : `Updated ${span}`;
-  if (freshness === 'historical') return `Observed ${span}`;
-  return span === 'just now' ? 'Last confirmed just now' : `Last confirmed ${span}`;
+  if (live) return mins < 1 ? tr('map.updatedJustNow') : tr('map.updated2', { span });
+  if (freshness === 'historical') return tr('map.observed', { span });
+  return mins < 1 ? tr('map.lastConfirmedJustNow') : tr('map.lastConfirmed3', { span });
 }
 
 /** §8 "· distance". Metres under a kilometre; never a fake precision. */
@@ -238,11 +238,11 @@ export function formatDistanceLabel(distanceKm: number | null | undefined): stri
   if (distanceKm == null || !Number.isFinite(distanceKm) || distanceKm < 0) return null;
   if (distanceKm < 1) {
     const m = Math.round(distanceKm * 1000);
-    if (m < 10) return 'Right here';
-    return `${m} m away`;
+    if (m < 10) return tr('map.rightHere');
+    return formatAway(m, 'm');
   }
-  if (distanceKm < 10) return `${distanceKm.toFixed(1)} km away`;
-  return `${Math.round(distanceKm)} km away`;
+  if (distanceKm < 10) return formatAway(distanceKm.toFixed(1), 'km');
+  return formatAway(Math.round(distanceKm), 'km');
 }
 
 /** §8 "Price $$$". Anything outside 1-4 is unknown, not clamped. */
@@ -255,8 +255,8 @@ export function formatPriceLabel(priceLevel: number | null | undefined): string 
 /** §8 "Queue ~20 min". */
 export function formatQueueLabel(queueMinutes: number | null | undefined): string | null {
   if (queueMinutes == null || !Number.isFinite(queueMinutes) || queueMinutes < 0) return null;
-  if (queueMinutes < 1) return 'No queue';
-  return `Queue ~${Math.round(queueMinutes)} min`;
+  if (queueMinutes < 1) return tr('map.noQueue');
+  return tr('map.queue', { span: formatSpan(Math.round(queueMinutes), 'minute', 'short') });
 }
 
 // ── WHY SHOWN (§8) ────────────────────────────────────────────────────────────
@@ -284,19 +284,19 @@ export function whyShownLines(
 
   const intent = ctx.intent;
   if (intent && intent.matched === true && typeof intent.label === 'string' && intent.label.trim() !== '') {
-    lines.push({ code: 'matches_intent', text: `Matches current intent · ${intent.label.trim()}` });
+    lines.push({ code: 'matches_intent', text: tr('map.matchesCurrentIntent', { label: intent.label.trim() }) });
   }
 
   const crew = ctx.crewNearbyCount ?? 0;
   if (Number.isFinite(crew) && crew > 0) {
     lines.push({
       code: 'crew_nearby',
-      text: crew === 1 ? 'Crew nearby' : `Crew nearby · ${crew} members`,
+      text: tr('map.crewNearbyMembers', { count: crew }),
     });
   }
 
   if (hasStrongLiveActivity(obj)) {
-    lines.push({ code: 'strong_live_activity', text: 'Strong live activity' });
+    lines.push({ code: 'strong_live_activity', text: tr('map.strongLiveActivity') });
   }
 
   return lines;
@@ -334,21 +334,21 @@ export const LIVE_PLACE_ACTION_ORDER: readonly MapAction[] = [
 ];
 
 export const LIVE_PLACE_ACTION_LABELS: Record<MapAction, string> = {
-  navigate: 'Go',
-  save: 'Save',
-  ask_compass: 'Ask Compass',
-  add_to_trip: 'Add to Trip',
-  meet_here: 'Meet Here',
-  share: 'Share',
-  contribute: 'Add what you see',
-  report: 'Report',
-  view: 'View',
-  join: 'Join',
-  follow: 'Follow',
-  book: 'Book',
-  message: 'Message',
-  block: 'Block',
-  create_checkpoint: 'Create checkpoint',
+  navigate: tr('map.go'),
+  save: tr('common.save'),
+  ask_compass: tr('map.askCompass'),
+  add_to_trip: tr('map.addToTrip'),
+  meet_here: tr('map.meetHere'),
+  share: tr('common.share'),
+  contribute: tr('map.addWhatYouSee'),
+  report: tr('common.report'),
+  view: tr('map.view'),
+  join: tr('common.join'),
+  follow: tr('common.follow'),
+  book: tr('map.book'),
+  message: tr('common.message'),
+  block: tr('common.block'),
+  create_checkpoint: tr('map.createCheckpoint'),
 };
 
 /**
@@ -389,7 +389,7 @@ export function buildLivePlaceView(
   // ── Hero ────────────────────────────────────────────────────────────────
   const heroPhotoUrl =
     typeof d.heroPhotoUrl === 'string' && d.heroPhotoUrl.trim() !== '' ? d.heroPhotoUrl : null;
-  if (!heroPhotoUrl) missing.push({ section: 'hero', reason: 'No photo or recent Moment for this place' });
+  if (!heroPhotoUrl) missing.push({ section: 'hero', reason: tr('map.noPhotoRecentMomentPlace') });
 
   // ── LIVE STATE ──────────────────────────────────────────────────────────
   // Requires an OBSERVED activity level. Without one there is no live state —
@@ -398,7 +398,7 @@ export function buildLivePlaceView(
   const freshness: FreshnessState = obj.freshness ?? 'unknown';
   let liveState: LiveStateSection | null;
   if (!obj.activity) {
-    liveState = absent('live_state', 'No live activity has been observed here');
+    liveState = absent('live_state', tr('map.noLiveActivityHasBeenObservedHere'));
   } else if (freshness === 'stale' || freshness === 'unknown') {
     // A reading we can no longer stand behind is not a live state. §37: "Do not
     // let stale claims remain visually live." It stays available through the
@@ -406,8 +406,8 @@ export function buildLivePlaceView(
     liveState = absent(
       'live_state',
       freshness === 'unknown'
-        ? 'This reading has no timestamp, so it is not presented as current'
-        : 'The last reading here is too old to present as current',
+        ? tr('map.thisReadingHasNoTimestampSoNot')
+        : tr('map.theLastReadingHereTooOldPresent'),
     );
   } else {
     liveState = {
@@ -430,7 +430,7 @@ export function buildLivePlaceView(
   const crowd: CrowdSection | null =
     crowdLabel || crowdTrendLabel || vibeLabel
       ? { crowdLabel, trendLabel: crowdTrendLabel, vibeLabel }
-      : absent('crowd', 'No crowd, trend or vibe reading for this place');
+      : absent('crowd', tr('map.noCrowdTrendVibeReadingPlace'));
 
   // ── SOCIAL (§23 privacy gate) ───────────────────────────────────────────
   const identityAllowed = mayRenderIdentity(obj.privacyClass);
@@ -446,48 +446,48 @@ export function buildLivePlaceView(
       ? {
           friendsHere: hasFriends ? friendsHere : null,
           friendsHereLabel: hasFriends
-            ? `${friendsHere} ${friendsHere === 1 ? 'friend' : 'friends'} here`
+            ? tr('map.friendsHere', { count: friendsHere })
             : null,
           travelersInterested: hasTravelers ? travelersInterested : null,
           travelersInterestedLabel: hasTravelers
-            ? `${travelersInterested} ${travelersInterested === 1 ? 'traveler' : 'travelers'} interested`
+            ? tr('map.travelersInterested', { count: travelersInterested })
             : null,
           suppressed,
         }
       : absent(
           'social',
           suppressed
-            ? 'Presence here is shown in aggregate only'
-            : 'Nobody you know is here and no interest has been recorded',
+            ? tr('map.presenceHereShownAggregateOnly')
+            : tr('map.nobodyKnowHereNoInterestHasBeen'),
         );
 
   // ── ACCESS ──────────────────────────────────────────────────────────────
   const queueLabel = formatQueueLabel(d.queueMinutes);
   const openUntilLabel =
-    typeof d.openUntil === 'string' && d.openUntil.trim() !== '' ? `Open until ${d.openUntil.trim()}` : null;
+    typeof d.openUntil === 'string' && d.openUntil.trim() !== '' ? tr('map.openUntil', { openUntil: d.openUntil.trim() }) : null;
   const priceLabel = formatPriceLabel(d.priceLevel);
   const access: AccessSection | null =
     queueLabel || openUntilLabel || priceLabel
       ? { queueLabel, openUntilLabel, priceLabel }
-      : absent('access', 'No queue, hours or price information for this place');
+      : absent('access', tr('map.noQueueHoursPriceInformationPlace'));
 
   // ── WHY SHOWN ───────────────────────────────────────────────────────────
   const whyShown = whyShownLines(obj, ctx);
   if (whyShown.length === 0) {
-    missing.push({ section: 'why_shown', reason: 'No supported reason to explain this pick' });
+    missing.push({ section: 'why_shown', reason: tr('map.noSupportedReasonExplainPick') });
   }
 
   // ── ACTIONS ─────────────────────────────────────────────────────────────
   const actions = orderedActions(obj);
   if (actions.length === 0) {
-    missing.push({ section: 'actions', reason: 'This object declares no actions' });
+    missing.push({ section: 'actions', reason: tr('map.thisObjectDeclaresNoActions') });
   }
 
   // ── §9 provenance ───────────────────────────────────────────────────────
   const provenance =
     obj.provenance && Array.isArray(obj.provenance.lines) && obj.provenance.lines.length > 0
       ? obj.provenance
-      : absent('provenance', 'No evidence trail was supplied for this claim');
+      : absent('provenance', tr('map.noEvidenceTrailSuppliedClaim'));
 
   return {
     id: obj.id,

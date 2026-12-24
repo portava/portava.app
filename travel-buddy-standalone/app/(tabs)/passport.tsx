@@ -23,7 +23,7 @@ import { HighlightComposer } from '../../src/components/HighlightComposer';
 import { PostcardComposer } from '../../src/components/PostcardComposer';
 import { MemoriesTab } from '../../src/components/MemoriesTab';
 import { TripsTab } from '../../src/components/TripsTab';
-import { SuggestedMemoryModal } from '../../src/components/SuggestedMemoryModal';
+import { SuggestedMemoryModal } from '../../src/components/SuggestedMemoryModal'; import { useOnScreen } from '../../src/hooks/useIsOnScreen';
 import type { PassportMemory, PassportStats } from '../../src/services/passportStamps';
 import { useSession } from '../../src/context/SessionContext';
 import { listMyTrips } from '../../src/services/trips';
@@ -78,7 +78,7 @@ export default function PassportScreen() {
 function ViewerPassport() {
   const { pickMedia } = useMediaPicker();
   const { profile, postcards, postcardsUnreadable, stamps, stampsNew, memories, memoriesUnreadable, suggestions, loading, sectionLoading, error, stampsTotal, loadingMoreStamps, stampsError, loadMoreStamps, updateStamp, reload, lastLoadedAt } = usePassport();
-  const { markFirstContent, epoch } = useScreenTiming('Passport');
+  const { markFirstContent, epoch } = useScreenTiming('Passport'); // i18n-ignore: a name for measurements
   const { userId: ownUserId, signOut } = useSession();
   // Deep links (e.g. the stamp-earned toast) can request a specific tab via
   // ?tab=stamps. Consume each request once, including on a mounted tab.
@@ -108,15 +108,15 @@ function ViewerPassport() {
   const [tabOrderOverride, setTabOrderOverride] = useState<PassportTabKey[] | null>(null);
   const insets = useSafeAreaInsets();
 
-  // Suggestion modal — show the first pending suggestion once per session
+  // Suggestion modal — show the first pending suggestion once per session, and only while this page is in front: it would come up over another one
   const [activeSuggestion, setActiveSuggestion] = useState<PassportMemory | null>(null);
-  const suggestionShownRef = React.useRef(false);
+  const suggestionShownRef = React.useRef(false); const inFront = useOnScreen();
   React.useEffect(() => {
-    if (!suggestionShownRef.current && suggestions.length > 0) {
+    if (inFront && !suggestionShownRef.current && suggestions.length > 0) {
       suggestionShownRef.current = true;
       setActiveSuggestion(suggestions[0]);
     }
-  }, [suggestions]);
+  }, [suggestions, inFront]);
 
   // Highlight ring state
   const [highlightRefreshKey, setHighlightRefreshKey] = useState(0);
@@ -147,7 +147,7 @@ function ViewerPassport() {
 
   const handleChangeAvatarViaCamera = useCallback(async () => {
     const assets = await pickMedia({
-      title: 'Change display photo',
+      title: tr('passport.changeDisplayPhoto'),
       mediaTypes: ['images'],
       allowsEditing: true,
       aspect: [1, 1],
@@ -158,20 +158,20 @@ function ViewerPassport() {
     const mime = uri.endsWith('.png') ? 'image/png' : uri.endsWith('.webp') ? 'image/webp' : 'image/jpeg';
     const res = await uploadAvatar(uri, mime);
     if (!res.ok) {
-      Alert.alert('Upload failed', res.message ?? 'Could not update your display photo.');
+      Alert.alert(tr('passport.uploadFailed'), res.message ?? tr('passport.couldNotUpdateDisplayPhoto'));
       return;
     }
     reload();
   }, [reload, pickMedia]);
 
   const handleCameraPress = useCallback(() => {
-    Alert.alert('Profile photo', undefined, [
-      { text: 'Change display photo', onPress: handleChangeAvatarViaCamera },
+    Alert.alert(tr('passport.profilePhoto'), undefined, [
+      { text: tr('passport.changeDisplayPhoto'), onPress: handleChangeAvatarViaCamera },
       {
-        text: hasOwnHighlights ? 'Add or change highlight' : 'Add highlight',
+        text: hasOwnHighlights ? tr('passport.addOrChangeHighlight') : tr('passport.addHighlight'),
         onPress: openHighlightComposer,
       },
-      { text: 'Cancel', style: 'cancel' },
+      { text: tr('common.cancel'), style: 'cancel' },
     ]);
   }, [handleChangeAvatarViaCamera, hasOwnHighlights, openHighlightComposer]);
 
@@ -246,18 +246,18 @@ function ViewerPassport() {
     return (
       <View style={[s.center, { paddingTop: insets.top + 32, paddingHorizontal: space.xl, gap: space.lg, backgroundColor: PP.paperDeep }]}>
         <Text style={{ ...t.heading, color: PP.ink, textAlign: 'center' }}>
-          {error ? 'Could not load your passport' : 'Sign in to view your passport'}
+          {error ? tr('passport.couldNotLoadPassport') : tr('passport.signViewPassport')}
         </Text>
         <Text style={{ ...t.body, color: PP.inkMuted, textAlign: 'center' }}>
-          {error ? 'Check your connection and try again.' : 'Your travel passport lives here once you sign in.'}
+          {error ? tr('common.checkConnectionTryAgain') : tr('passport.yourTravelPassportLivesHereOnceSign')}
         </Text>
         <Pressable
           style={{ backgroundColor: PP.ink, paddingHorizontal: space.xl, paddingVertical: 12, borderRadius: radius.pill }}
           onPress={error ? reload : () => router.push('/(auth)/sign-in')}
-          accessibilityLabel={error ? 'Retry' : 'Sign in'}
+          accessibilityLabel={error ? tr('common.retry') : tr('common.signIn')}
           accessibilityRole="button"
         >
-          <Text style={{ ...t.bodyStrong, color: PP.paper }}>{error ? 'Retry' : 'Sign in'}</Text>
+          <Text style={{ ...t.bodyStrong, color: PP.paper }}>{error ? tr('common.retry') : tr('common.signIn')}</Text>
         </Pressable>
       </View>
     );
@@ -339,7 +339,7 @@ function ViewerPassport() {
             if (!(await mayLogOut())) return; await signOut();
             router.replace('/(auth)/sign-in');
           } catch {
-            Alert.alert('Sign out failed', 'Could not sign you out — please try again.');
+            Alert.alert(tr('passport.signOutFailed'), tr('passport.couldNotSignOutPleaseTryAgain'));
           }
         }}
       />
@@ -494,7 +494,7 @@ function PassportContent({
 
   const handleChangeCover = useCallback(async () => {
     const assets = await pickMedia({
-      title: 'Change cover photo',
+      title: tr('passport.changeCoverPhoto'),
       mediaTypes: ['images'],
       allowsEditing: true,
       aspect: [16, 9],
@@ -507,7 +507,7 @@ function PassportContent({
     const res = await uploadCover(uri, mime);
     setCoverUploading(false);
     if (!res.ok) {
-      Alert.alert('Upload failed', res.message ?? 'Could not update your cover photo.');
+      Alert.alert(tr('passport.uploadFailed'), res.message ?? tr('passport.couldNotUpdateCoverPhoto'));
       return;
     }
     reload();
@@ -634,7 +634,7 @@ function PassportContent({
           || tab === 'memories' && sectionLoading?.memories
           || tab === 'stamps' && sectionLoading?.stamps
           || tab === 'destinations' && (sectionLoading?.postcards || sectionLoading?.memories || sectionLoading?.stamps)) ? (
-          <ActivityIndicator color={PP.ink} accessibilityLabel="Loading passport section" />
+          <ActivityIndicator color={PP.ink} accessibilityLabel={tr('passport.loadingPassportSection')} />
         ) : <>
         {tab === 'postcards' && (
           <PostcardsTab
@@ -681,7 +681,7 @@ function PassportContent({
   );
 
   const renderDossierSection = () => (
-    <PassportDisclosure key={profile.id} title="About & travel details" summary="Your bio, verification and travel information" testID="passport-about-details">
+    <PassportDisclosure key={profile.id} title={tr('passport.aboutTravelDetails')} summary={tr('passport.yourBioVerificationTravelInformation')} testID="passport-about-details">
       <PassportAboutSection
         profile={profile}
         isOwner
@@ -714,13 +714,13 @@ function PassportContent({
         style={[s.compactBar, { paddingTop: insets.top }, compactBarStyle, { pointerEvents: compactBarInteractive ? 'auto' : 'none' }]}
       >
         <View style={s.compactBarInner}>
-          <Text style={s.compactBarTitle}>Passport</Text>
+          <Text style={s.compactBarTitle}>{tr('passport.passport')}</Text>
           <View style={s.compactBarActions}>
             <Pressable
               style={s.compactBarBtn}
               onPress={share}
               disabled={sharing}
-              accessibilityLabel="Share Passport"
+              accessibilityLabel={tr('passport.sharePassport2')}
               hitSlop={8}
             >
               {sharing
@@ -744,10 +744,10 @@ function PassportContent({
       >
         <AppHeader
           variant="primary"
-          title="Passport"
+          title={tr('passport.passport')}
           animatedStyle={largeHeaderStyle}
           rightActions={[
-            { icon: <PortavaShareIcon size={22} color={color.ink} />, onPress: share, accessibilityLabel: 'Share passport' },
+            { icon: <PortavaShareIcon size={22} color={color.ink} />, onPress: share, accessibilityLabel: tr('passport.sharePassport') },
           ]}
         />
         {sectionOrder.map((sectionKey) => (
@@ -783,12 +783,12 @@ function PassportContent({
           isOwner
           iconOnly={statsIconOnly}
           onStatsLoaded={setPassportStats}
-          onStatPress={(label) => {
-            if (label === 'Trips') setTab('plans');
-            else if (label === 'Stamps') setStampsViewOpen(true);
-            else if (label === 'Countries') setTab('map');
-            else if (label === 'Followers') router.push('/followers' as any);
-            else if (label === 'Following') router.push('/following' as any);
+          onStatPress={(stat) => {
+            if (stat === 'Trips') setTab('plans');
+            else if (stat === 'Stamps') setStampsViewOpen(true);
+            else if (stat === 'Countries') setTab('map');
+            else if (stat === 'Followers') router.push('/followers' as any);
+            else if (stat === 'Following') router.push('/following' as any);
           }}
         />
 
@@ -797,15 +797,15 @@ function PassportContent({
           <Pressable
             style={s.pendingRow}
             onPress={() => router.push('/pending-posts' as any)}
-            accessibilityLabel={`${pendingCount} pending post${pendingCount === 1 ? '' : 's'}`}
+            accessibilityLabel={tr('passport.pendingPosts', { count: pendingCount })}
             accessibilityRole="button"
           >
             <View style={s.pendingIcon}>
               <Clock size={18} color="#8B5CF6" />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={s.pendingTitle}>Pending posts</Text>
-              <Text style={s.pendingSub}>Posts waiting to be shared</Text>
+              <Text style={s.pendingTitle}>{tr('passport.pendingPosts2')}</Text>
+              <Text style={s.pendingSub}>{tr('passport.postsWaitingShared')}</Text>
             </View>
             <View style={s.pendingBadge}>
               <Text style={s.pendingBadgeText}>{pendingCount}</Text>
@@ -813,7 +813,7 @@ function PassportContent({
           </Pressable>
         )}
 
-        <PassportDisclosure key={profile.id} title="Profile tools" summary="Travel overview, Compass, availability and more" testID="passport-profile-tools">
+        <PassportDisclosure key={profile.id} title={tr('passport.profileTools')} summary={tr('passport.travelOverviewCompassAvailabilityMore')} testID="passport-profile-tools">
         <PassportHomePreviews userId={profile.id} isOwner hookOverride={projection} />
         {/* ── Owner utility cards ── */}
         <ProfileCompletionCard profile={profile} onOpenSettings={() => openSettings('profile')} />
@@ -833,24 +833,24 @@ function PassportContent({
             style={s.bpCard}
             onPress={() => router.push('/(rent-a-buddy)/buddy-dashboard/' as any)}
             accessibilityLabel={
-              buddyProfile.status === 'active' ? 'Your Buddy Profile'
-              : buddyProfile.status === 'paused' ? 'Buddy Profile (Paused)'
-              : 'Buddy Application'
+              buddyProfile.status === 'active' ? tr('passport.yourBuddyProfile')
+              : buddyProfile.status === 'paused' ? tr('passport.buddyProfilePaused')
+              : tr('passport.buddyApplication')
             }
             accessibilityRole="button"
           >
             <View style={s.bpIcon}><Text style={{ fontSize: 20 }}>🤝</Text></View>
             <View style={{ flex: 1 }}>
               <Text style={s.bpTitle}>
-                {buddyProfile.status === 'active' ? 'Your Buddy Profile'
-                  : buddyProfile.status === 'paused' ? 'Buddy Profile (Paused)' : 'Buddy Application'}
+                {buddyProfile.status === 'active' ? tr('passport.yourBuddyProfile')
+                  : buddyProfile.status === 'paused' ? tr('passport.buddyProfilePaused') : tr('passport.buddyApplication')}
               </Text>
               <Text style={s.bpSub}>
                 {buddyProfile.status === 'active'
-                  ? `${buddyProfile.city} · ${buddyProfile.reviewCount} review${buddyProfile.reviewCount !== 1 ? 's' : ''}`
+                  ? tr('passport.reviews', { count: buddyProfile.reviewCount, city: buddyProfile.city })
                   : buddyProfile.status === 'paused'
-                    ? 'Your profile is currently hidden from search'
-                    : "Application under review — we'll notify you soon"}
+                    ? tr('passport.yourProfileCurrentlyHiddenFromSearch')
+                    : tr('passport.applicationUnderReviewWellNotifySoon')}
               </Text>
             </View>
             <View style={[s.bpBadge, {
@@ -861,8 +861,8 @@ function PassportContent({
                 color: buddyProfile.status === 'active' ? color.success
                   : buddyProfile.status === 'paused' ? color.mute : color.warn,
               }]}>
-                {buddyProfile.status === 'active' ? 'Active'
-                  : buddyProfile.status === 'paused' ? 'Paused' : 'In Review'}
+                {buddyProfile.status === 'active' ? tr('passport.active')
+                  : buddyProfile.status === 'paused' ? tr('passport.paused') : tr('passport.inReview')}
               </Text>
             </View>
           </Pressable>
@@ -874,7 +874,7 @@ function PassportContent({
             {sectionKey === 'stamps' && tab !== 'stamps' && (
               <>
         {/* ── Stamps section ── */}
-        <PassportDisclosure key={profile.id} title="Stamp collection" summary="Your earned travel stamps" testID="passport-stamp-collection">
+        <PassportDisclosure key={profile.id} title={tr('passport.stampCollection')} summary={tr('passport.yourEarnedTravelStamps')} testID="passport-stamp-collection">
         <PassportStampCollection
           stamps={stamps}
           isOwner
@@ -888,7 +888,7 @@ function PassportContent({
             {sectionKey === 'highlights' && (
               <>
         {/* ── Highlights ── */}
-        <PassportDivider label="HIGHLIGHTS" />
+        <PassportDivider label={tr('passport.highlights')} />
         <PassportHighlightsStrip
           highlights={highlights} unreadable={highlightsUnreadable} onRetry={onRetryHighlights}
           hasActive={hasHighlights ?? false}
@@ -1052,7 +1052,7 @@ const s = StyleSheet.create({
   tabItem: {
     paddingVertical: 12,
     paddingHorizontal: 4,
-    marginRight: 20,
+    marginEnd: 20,
     position: 'relative',
   },
   tabText: {
@@ -1075,7 +1075,7 @@ const s = StyleSheet.create({
 
   // Floating action buttons
   shareBtn: {
-    position: 'absolute', right: space.lg + 38 + space.sm, zIndex: 20,
+    position: 'absolute', end: space.lg + 38 + space.sm, zIndex: 20,
     width: avatar.s38, height: avatar.s38, borderRadius: avatar.s38 / 2,
     backgroundColor: PP.paper,
     borderWidth: 1, borderColor: PP.borderLight,
@@ -1083,15 +1083,15 @@ const s = StyleSheet.create({
     shadowColor: PP.ink, shadowOpacity: 0.1, shadowRadius: 8, elevation: 4,
   },
   bellBtn: {
-    position: 'absolute', right: space.lg, zIndex: 20,
+    position: 'absolute', end: space.lg, zIndex: 20,
     width: avatar.s38, height: avatar.s38, borderRadius: avatar.s38 / 2,
     backgroundColor: PP.paper,
     borderWidth: 1, borderColor: PP.borderLight,
     alignItems: 'center', justifyContent: 'center',
     shadowColor: PP.ink, shadowOpacity: 0.1, shadowRadius: 8, elevation: 4,
   },
-  offScreen: { position: 'absolute', left: -9999, top: -9999, opacity: 0 },
+  offScreen: { position: 'absolute', start: -9999, top: -9999, opacity: 0 },
 });
 
 // census-layover L275 / LP-2 — imported at the TAIL so no cited line moves; ESM hoists imports.
-import { layoverPostcardParam } from '../../src/components/layover/layoverPostcard';
+import { layoverPostcardParam } from '../../src/components/layover/layoverPostcard'; import { tr } from '../../src/i18n/index.ts';

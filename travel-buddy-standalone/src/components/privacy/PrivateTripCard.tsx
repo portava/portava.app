@@ -25,7 +25,7 @@ import { Lock, Plane, Clock } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow } from '../../theme/tokens.ts';
 import { requestTripAccess, type VisitorTripDetails } from '../../services/trips.ts'; import { formatTripDateRange } from '../../lib/tripDateFormat.ts';
 import { sendJoinRequest, cancelJoinRequest } from '../../features/trips/joinRequests/tripJoinRequests.ts';
-import { writeFailureText } from '../../features/trips/shared/tripApi.ts';
+import { writeFailureText } from '../../features/trips/shared/tripApi.ts'; import { isolate, tr } from '../../i18n/index.ts'; import { trx } from '../../i18n/rich.ts';
 
 /** Minimal safe fields returned by the private-trip sentinel. `visitor` is set, and isPrivate false, for an open trip. */
 export interface PrivateTripPreview { visitor?: VisitorTripDetails;
@@ -60,7 +60,7 @@ export function PrivateTripCard({ trip, onRequestSent }: Props) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const ownerLine = trip.ownerDisplayName ?? (trip.ownerHandle ? `@${trip.ownerHandle}` : 'Unknown');
+  const ownerLine = trip.ownerDisplayName ?? (trip.ownerHandle ? `@${trip.ownerHandle}` : tr('common.unknown'));
   const ownerHandle = trip.ownerHandle && trip.ownerDisplayName ? `@${trip.ownerHandle}` : null; const open = trip.visitor;
 
   async function handleRequest() {
@@ -73,7 +73,7 @@ export function PrivateTripCard({ trip, onRequestSent }: Props) {
         setPending(true);
         onRequestSent?.();
       } else {
-        setNotice("Your request couldn't be sent. Try again.");
+        setNotice(tr('trips.yourRequestCouldntSentTryAgain'));
       }
     } finally {
       setBusy(false);
@@ -87,10 +87,10 @@ export function PrivateTripCard({ trip, onRequestSent }: Props) {
     try {
       // Idempotent while pending: returns the existing request's id, files nothing.
       const mine = await sendJoinRequest(trip.id);
-      if (mine.state === 'member') { setNotice('You are already on this trip.'); return; }
+      if (mine.state === 'member') { setNotice(tr('trips.youAlreadyTrip')); return; }
       if (mine.state !== 'pending') { setNotice(writeFailureText(mine)); return; }
       const w = await cancelJoinRequest(trip.id, mine.requestId);
-      if (w.state === 'done') { setPending(false); setNotice('Request withdrawn.'); }
+      if (w.state === 'done') { setPending(false); setNotice(tr('trips.requestWithdrawn')); }
       else setNotice(writeFailureText(w));
     } finally {
       setBusy(false);
@@ -105,7 +105,7 @@ export function PrivateTripCard({ trip, onRequestSent }: Props) {
           <CachedImage
             source={{ uri: trip.coverImageUrl }}
             style={s.coverImage}
-            accessibilityLabel="Trip cover"
+            accessibilityLabel={tr('trips.tripCover')}
           />
         ) : (
           <View style={[s.coverImage, s.coverFallback]}>
@@ -116,7 +116,7 @@ export function PrivateTripCard({ trip, onRequestSent }: Props) {
         {open ? null : (
           <View style={s.coverBadge}>
             <Lock size={11} color="#fff" />
-            <Text style={s.coverBadgeText}>Private Trip</Text>
+            <Text style={s.coverBadgeText}>{tr('trips.privateTrip2')}</Text>
           </View>
         )}
       </View>
@@ -124,14 +124,14 @@ export function PrivateTripCard({ trip, onRequestSent }: Props) {
       <View style={s.body}>
         {/* Trip title */}
         <Text style={s.title} numberOfLines={2}>
-          {trip.title ?? (open ? 'Trip' : 'Private Trip')}
+          {trip.title ?? (open ? tr('trips.trip2') : tr('trips.privateTrip2'))}
         </Text>
         {open ? <OpenTripFacts trip={open} /> : null}
 
         {/* Owner info */}
         <View style={s.ownerRow}>
-          <Text style={s.ownerLabel}>Organized by </Text>
-          <Text style={s.ownerName} numberOfLines={1}>{ownerLine}</Text>
+          <Text style={[s.ownerLabel, { flexShrink: 1 }]} numberOfLines={1}>
+            {trx('trips.organizedBy', { name: <Text style={s.ownerName}>{isolate(ownerLine)}</Text> })}</Text>
           {ownerHandle ? (
             <Text style={s.ownerHandle} numberOfLines={1}> {ownerHandle}</Text>
           ) : null}
@@ -147,17 +147,17 @@ export function PrivateTripCard({ trip, onRequestSent }: Props) {
           <>
             <View style={[s.btn, s.btnPending]}>
               <Clock size={15} color={color.mute} />
-              <Text style={[s.btnText, s.btnTextPending]}>Request sent</Text>
+              <Text style={[s.btnText, s.btnTextPending]}>{tr('trips.requestSent')}</Text>
             </View>
             <Pressable
               style={({ pressed }) => [s.cancelLink, pressed && { opacity: 0.7 }]}
               onPress={handleCancel}
               disabled={busy}
               accessibilityRole="button"
-              accessibilityLabel="Withdraw your request to join"
+              accessibilityLabel={tr('trips.withdrawRequestJoin')}
               testID="private-trip-cancel-request"
             >
-              {busy ? <ActivityIndicator size="small" color={color.mute} /> : <Text style={s.cancelLinkText}>Withdraw request</Text>}
+              {busy ? <ActivityIndicator size="small" color={color.mute} /> : <Text style={s.cancelLinkText}>{tr('trips.withdrawRequest')}</Text>}
             </Pressable>
           </>
         ) : open && !open.allowJoinRequests ? null : (
@@ -166,14 +166,14 @@ export function PrivateTripCard({ trip, onRequestSent }: Props) {
             onPress={handleRequest}
             disabled={busy}
             accessibilityRole="button"
-            accessibilityLabel={open ? 'Ask to join this trip' : 'Request access to this trip'}
+            accessibilityLabel={open ? tr('trips.askJoinTrip') : tr('trips.requestAccessTrip')}
           >
             {busy
-              ? <ActivityIndicator size="small" color="#fff" style={{ marginRight: 4 }} />
+              ? <ActivityIndicator size="small" color="#fff" style={{ marginEnd: 4 }} />
               : open ? null : <Lock size={15} color="#fff" />
             }
             <Text style={[s.btnText, s.btnTextRequest]}>
-              {busy ? 'Sending…' : open ? 'Ask to join' : 'Request Access'}
+              {busy ? tr('common.sending') : open ? tr('trips.askToJoin') : tr('trips.requestAccess')}
             </Text>
           </Pressable>
         )}
@@ -186,13 +186,13 @@ export function PrivateTripCard({ trip, onRequestSent }: Props) {
 function wallMessage(pending: boolean, open?: VisitorTripDetails): string {
   if (!open) {
     return pending
-      ? 'Your request is pending. The trip owner must approve you before you can see trip details.'
-      : 'This is a private trip. Request access to see the itinerary, dates, and members.';
+      ? tr('trips.yourRequestPendingTripOwnerMustApprove')
+      : tr('trips.thisPrivateTripRequestAccessSeeItinerary');
   }
-  if (pending) return 'You asked to join. The host decides who comes along.';
+  if (pending) return tr('trips.youAskedJoinHostDecidesWhoComes');
   return open.allowJoinRequests
-    ? 'You can see the plans and the people once you are on this trip.'
-    : 'Only people on this trip see its plans, and the host is not taking requests to join.';
+    ? tr('trips.youCanSeePlansPeopleOnceTrip')
+    : tr('trips.onlyPeopleTripSeePlansHostNot');
 }
 
 /** Where and when, as far as the host shows them. A part the host hides is left out, not explained. */
@@ -203,7 +203,7 @@ function OpenTripFacts({ trip }: { trip: VisitorTripDetails }) {
     <View testID="open-trip-facts">
       {trip.destination ? <Text style={s.wallText}>{trip.destination}</Text> : null}
       {dates ? <Text style={s.wallText}>{dates}</Text> : null}
-      {trip.openToMeet ? <Text style={s.wallText}>Open to meeting other travelers</Text> : null}
+      {trip.openToMeet ? <Text style={s.wallText}>{tr('trips.openMeetingOtherTravelers')}</Text> : null}
     </View>
   );
 }
@@ -237,7 +237,7 @@ const s = StyleSheet.create({
   coverBadge: {
     position: 'absolute' as const,
     top: space.md,
-    right: space.md,
+    end: space.md,
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
     gap: 5,

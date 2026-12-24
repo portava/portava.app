@@ -51,14 +51,14 @@ export const INITIAL_MEDIA_FILTERS: MediaSearchFilters = {
  * has no bucket for.
  */
 export const SEARCH_CATEGORIES: readonly { key: string; label: string }[] = [
-  { key: 'nightlife', label: 'Nightlife' },
-  { key: 'food', label: 'Food' },
-  { key: 'cafe', label: 'Cafe' },
-  { key: 'beach', label: 'Beach' },
-  { key: 'nature', label: 'Nature' },
-  { key: 'culture', label: 'Culture' },
-  { key: 'festival', label: 'Festival' },
-  { key: 'shopping', label: 'Shopping' },
+  { key: 'nightlife', label: tr('media.nightlife') },
+  { key: 'food', label: tr('media.food') },
+  { key: 'cafe', label: tr('media.cafe') },
+  { key: 'beach', label: tr('media.beach') },
+  { key: 'nature', label: tr('media.nature') },
+  { key: 'culture', label: tr('media.culture') },
+  { key: 'festival', label: tr('media.festival') },
+  { key: 'shopping', label: tr('media.shopping') },
 ];
 
 export type MediaFilterAction =
@@ -153,7 +153,7 @@ export function toSearchQueryString(f: MediaSearchFilters): string | null {
 //
 // The city chip is unchanged: "Near <city>" is still the coarse CITY criterion.
 
-import type { MediaSearchNearParam } from '../services/mediaProjection.ts';
+import type { MediaSearchNearParam } from '../services/mediaProjection.ts'; import { formatDistance, tr } from '../../../i18n/index.ts';
 
 /** How near "near" is: a walkable neighbourhood, inside the server's 100 m – 5 km bound. */
 export const MEDIA_SEARCH_NEAR_RADIUS_M = 1_500;
@@ -202,15 +202,15 @@ export function toSearchNear(
 
 /** "1.5 km", "800 m". */
 export function nearRadiusLabel(radiusM: number): string {
-  if (radiusM < 1000) return `${Math.round(radiusM)} m`;
+  if (radiusM < 1000) return formatDistance(Math.round(radiusM), 'm');
   const km = radiusM / 1000;
-  return `${Number.isInteger(km) ? km : km.toFixed(1)} km`;
+  return formatDistance(Number.isInteger(km) ? km : km.toFixed(1), 'km');
 }
 
 /** The chip says what it is near and how near: "Near me · 1.5 km". */
 export function nearChipLabel(center: MediaSearchNearCenter, radiusM: number = MEDIA_SEARCH_NEAR_RADIUS_M): string {
-  const what = center.kind === 'place' ? center.label ?? 'this place' : 'me';
-  return `Near ${what} · ${nearRadiusLabel(radiusM)}`;
+  const distance = nearRadiusLabel(radiusM);
+  return center.kind === 'place' ? tr('media.nearPlace', { place: center.label ?? tr('media.thisPlace'), distance }) : tr('media.nearMe', { distance });
 }
 
 /**
@@ -221,13 +221,13 @@ export function nearChipLabel(center: MediaSearchNearCenter, radiusM: number = M
 export function nearRefusalCopy(center: MediaSearchNearCenter | null): { title: string; message: string } {
   const lead =
     center?.kind === 'place'
-      ? `The map has no position for ${center.label ?? 'this place'}, so nothing could be searched near it.`
+      ? tr('media.theMapHasNoPositionSoNothing', { label: center.label ?? tr('media.thisPlace') })
       : center?.kind === 'viewer'
-        ? 'The map could not place where you are, so nothing could be searched near you.'
-        : 'The map could not place that center, so nothing could be searched near it.';
+        ? tr('media.theMapCouldNotPlaceWhereSo')
+        : tr('media.theMapCouldNotPlaceCenterSo');
   return {
-    title: "We can't place that center",
-    message: `${lead} That is not the same as there being nothing there.`,
+    title: tr('media.weCantPlaceCenter'),
+    message: tr('media.thatNotSameThereBeingNothingThere', { lead }),
   };
 }
 

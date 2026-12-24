@@ -33,7 +33,7 @@
  *     intentionally NOT applied here, since it must be typechecked against the live
  *     project first.
  */
-import type { DiscoveryPlace } from '../../services/discovery.ts';
+import type { DiscoveryPlace } from '../../services/discovery.ts'; import { tr } from '../../i18n/index.ts';
 
 /** Provider-agnostic pin types Travel Buddy may render on the map later. */
 export type MapPinType =
@@ -120,14 +120,14 @@ export function defaultActionFor(pinType: MapPinType): MapPinAction {
 /** Human label for a primary action (used by the optional sheet button). */
 export function actionLabel(action: MapPinAction): string {
   switch (action) {
-    case 'view_event':   return 'View Event';
-    case 'join_event':   return 'Join Event';
-    case 'open_postcard':return 'Open Postcard';
-    case 'view_profile': return 'View Profile';
-    case 'book_buddy':   return 'Book Buddy';
-    case 'add_to_trip':  return 'Add to Trip';
+    case 'view_event':   return tr('map.viewEvent');
+    case 'join_event':   return tr('map.joinEvent');
+    case 'open_postcard':return tr('map.openPostcard');
+    case 'view_profile': return tr('map.viewProfile');
+    case 'book_buddy':   return tr('map.bookBuddy');
+    case 'add_to_trip':  return tr('map.addToTrip');
     case 'view_place':
-    default:             return 'View Place';
+    default:             return tr('map.viewPlace');
   }
 }
 

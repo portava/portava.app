@@ -23,7 +23,7 @@ import {
   type CompassBuddyResult,
 } from '../../services/compass.ts';
 import { useInputAccountEpoch } from '../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
-import { resolveCompassTitle } from '../../utils/compassFormat.ts';
+import { resolveCompassTitle } from '../../utils/compassFormat.ts'; import { codeText, formatDecimal, tr } from '../../i18n/index.ts'; import { commaList } from '../../lib/factsLine.ts';
 
 interface Props {
   city?: string | null;
@@ -52,7 +52,7 @@ function BuddySkeleton() {
 function BuddyCard({ item }: { item: CompassBuddyResult }) {
   const d = item.data;
   const topCat = item.category ?? 'city';
-  const rating = d.averageRating != null ? d.averageRating.toFixed(1) : null;
+  const rating = d.averageRating != null ? formatDecimal(d.averageRating.toFixed(1)) : null;
 
   return (
     <Pressable
@@ -74,7 +74,7 @@ function BuddyCard({ item }: { item: CompassBuddyResult }) {
 
       {/* Category chip */}
       <View style={s.catChip}>
-        <Text style={s.catText} numberOfLines={1}>{topCat}</Text>
+        <Text style={s.catText} numberOfLines={1}>{codeText(topCat)}</Text>
       </View>
 
       {/* Availability badge */}
@@ -84,7 +84,7 @@ function BuddyCard({ item }: { item: CompassBuddyResult }) {
           d.availabilityStatus === 'available_today' ? s.availToday : s.availWeek,
         ]}>
           <Text style={s.availText}>
-            {d.availabilityStatus === 'available_today' ? 'Today' : 'This week'}
+            {d.availabilityStatus === 'available_today' ? tr('common.today') : tr('buddy.thisWeek')}
           </Text>
         </View>
       ) : null}
@@ -105,7 +105,7 @@ function BuddyCard({ item }: { item: CompassBuddyResult }) {
         <View style={s.langRow}>
           <Globe size={8} color={color.mute} />
           <Text style={s.langText} numberOfLines={1}>
-            {d.languages.slice(0, 2).join(', ')}
+            {commaList(d.languages.slice(0, 2).map(codeText))}
           </Text>
         </View>
       ) : null}
@@ -162,7 +162,7 @@ function ViewerBuddyRow({city,headerSuffix}: Props) {
       <View style={s.wrap}>
         <View style={s.header}>
           <Sparkles size={13} color={color.signal} />
-          <Text style={s.headerText}>Compass Picks</Text>
+          <Text style={s.headerText}>{tr('buddy.compassPicks')}</Text>
           {headerSuffix ? <Text style={s.headerSub}>{headerSuffix}</Text> : null}
         </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.strip}>
@@ -180,8 +180,8 @@ function ViewerBuddyRow({city,headerSuffix}: Props) {
     <View style={s.wrap}>
       <View style={s.header}>
         <Sparkles size={13} color={color.signal} />
-        <Text style={s.headerText}>Compass Picks</Text>
-        <Text style={s.headerSub}>{headerSuffix ?? '· matched for you'}</Text>
+        <Text style={s.headerText}>{tr('buddy.compassPicks')}</Text>
+        <Text style={s.headerSub}>{headerSuffix ?? `· ${tr('buddy.matchedForYou')}`}</Text>
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.strip}>
         {items.map((item) => (
@@ -243,7 +243,7 @@ const s = StyleSheet.create({
   verifiedBadge: {
     position: 'absolute',
     bottom: -1,
-    right: -1,
+    end: -1,
     backgroundColor: color.paper,
     borderRadius: 8,
     padding: 1,

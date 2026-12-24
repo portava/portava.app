@@ -39,10 +39,10 @@ import Animated, {
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
-import { CircleQuestionMark, Hourglass } from 'lucide-react-native';
+import { Hourglass } from 'lucide-react-native'; import { CircleQuestionMark } from '../icons/directional.tsx';
 import { color, dot, radius, typography } from '../../theme/tokens.ts';
 import { freshnessLabel, shouldPulse } from '../../features/map/truth/liveTruth.ts';
-import type { FreshnessState, MapObject } from '../../types/mapObjects.ts';
+import type { FreshnessState, MapObject } from '../../types/mapObjects.ts'; import { tr } from '../../i18n/index.ts';
 
 /**
  * Per-band colour. `live` is the one place the reserved vermilion signal is
@@ -134,7 +134,7 @@ export function FreshnessBadge({ object, now, compact = false, style }: Freshnes
         style,
       ]}
       accessibilityRole="text"
-      accessibilityLabel={`Freshness: ${label}`}
+      accessibilityLabel={tr('map.freshness', { label })}
     >
       {unknowable ? (
         band === 'historical' ? (

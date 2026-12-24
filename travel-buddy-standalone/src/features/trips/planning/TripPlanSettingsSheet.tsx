@@ -8,7 +8,7 @@ import {
   fetchTripPlanPermission, updateTripPlanPermission,
   type PlanEditPermission, type TripPlanPermissionResult,
 } from './tripPlan.ts';
-import { color, space, radius, type as t, avatar } from '../../../theme/tokens.ts'; import { getTripMembers, type FriendUser } from '../../../services/friends.ts';
+import { color, space, radius, type as t, avatar } from '../../../theme/tokens.ts'; import { getTripMembers, type FriendUser } from '../../../services/friends.ts'; import { tr } from '../../../i18n/index.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts';
 
 type MemberRow = FriendUser;
 const hasName = (m: MemberRow) => Boolean(identityRealName(m) || identityHandle(m));
@@ -21,20 +21,20 @@ const PERMISSION_OPTIONS: {
 }[] = [
   {
     value: 'all_members',
-    label: 'All members',
-    description: 'Any accepted trip member can add and edit plan items.',
+    label: tr('tripPayments.allMembers'),
+    description: tr('tripPayments.anyAcceptedTripMemberCanAddEdit'),
     icon: <Users size={18} color={color.deep} />,
   },
   {
     value: 'specific_members',
-    label: 'Specific members',
-    description: 'Only members you choose (plus you) can edit the plan.',
+    label: tr('tripPayments.specificMembers'),
+    description: tr('tripPayments.onlyMembersChoosePlusCanEditPlan'),
     icon: <UserCheck size={18} color="#7A4DBF" />,
   },
   {
     value: 'owner_only',
-    label: 'Owner only',
-    description: 'Only you can edit the plan. Members can still view it.',
+    label: tr('tripPayments.ownerOnly'),
+    description: tr('tripPayments.onlyCanEditPlanMembersCanStill'),
     icon: <Lock size={18} color={color.signal} />,
   },
 ];
@@ -117,7 +117,7 @@ export function TripPlanSettingsSheet({
       onSaved?.();
       onClose();
     } catch (e: any) {
-      showAlert('Error', e.message ?? 'Could not save settings');
+      showAlert(tr('common.error'), failedRequestText(e));
     } finally {
       setSaving(false);
     }
@@ -130,13 +130,13 @@ export function TripPlanSettingsSheet({
         <View style={s.handle} />
 
         <View style={s.header}>
-          <Text style={s.title}>Plan editing</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close trip plan settings" onPress={onClose} hitSlop={8}>
+          <Text style={s.title}>{tr('tripPayments.planEditing')}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('tripPayments.closeTripPlanSettings')} onPress={onClose} hitSlop={8}>
             <X size={20} color={color.mute} />
           </Pressable>
         </View>
 
-        <Text style={s.subtitle}>Who can add and edit items in this trip's plan?</Text>
+        <Text style={s.subtitle}>{tr('tripPayments.whoCanAddEditItemsTripsPlan')}</Text>
 
         {loading ? (
           <ActivityIndicator color={color.signal} style={{ marginVertical: space.lg }} />
@@ -164,22 +164,22 @@ export function TripPlanSettingsSheet({
 
             {permission === 'specific_members' && (
               <View style={s.memberSection}>
-                <Text style={s.memberLabel}>Choose who can edit</Text>
+                <Text style={s.memberLabel}>{tr('tripPayments.chooseWhoCanEdit')}</Text>
                 {!membersLoading && !membersFailed && nameless.length > 0 ? (
                   <Text style={s.optionDesc} testID="plan-editors-nameless">
                     {nameless.length === members.length
-                      ? "The names could not be loaded, so you can't choose anyone new right now. You can still take someone off."
-                      : "Someone here is shown without a name. You can't choose them, but you can take them off."}
+                      ? tr('tripPayments.theNamesCouldNotLoadedSoCant')
+                      : tr('tripPayments.someoneHereShownWithoutNameCantChoose')}
                   </Text>
                 ) : null}
                 {membersLoading ? (
                   <ActivityIndicator color={color.signal} style={{ marginVertical: space.md }} />
                 ) : membersFailed ? (
                   <Pressable accessibilityRole="button" onPress={() => { void loadMembers(); }} testID="plan-editors-unread">
-                    <Text style={s.noMembers}>The trip members could not be loaded. Tap to try again.</Text>
+                    <Text style={s.noMembers}>{tr('tripPayments.theTripMembersCouldNotLoadedTap')}</Text>
                   </Pressable>
                 ) : members.length === 0 ? (
-                  <Text style={s.noMembers}>No other members in this trip yet.</Text>
+                  <Text style={s.noMembers}>{tr('tripPayments.noOtherMembersTripYet')}</Text>
                 ) : (
                   members.map((m) => {
                     const selected = selectedEditors.includes(m.id);
@@ -210,16 +210,16 @@ export function TripPlanSettingsSheet({
 
             <View style={s.actions}>
               <Pressable style={s.cancelBtn} onPress={onClose} disabled={saving}>
-                <Text style={s.cancelBtnText}>Cancel</Text>
+                <Text style={s.cancelBtnText}>{tr('common.cancel')}</Text>
               </Pressable>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Save"
+                accessibilityLabel={tr('common.save')}
                 accessibilityState={{ busy: Boolean(saving) }}
                 style={[s.saveBtn, saving && s.saveBtnDisabled]} onPress={handleSave} disabled={saving}>
                 {saving
                   ? <ActivityIndicator size="small" color="#fff" />
-                  : <Text style={s.saveBtnText}>Save</Text>
+                  : <Text style={s.saveBtnText}>{tr('common.save')}</Text>
                 }
               </Pressable>
             </View>

@@ -47,21 +47,21 @@ export function acceptProjection(
   if (!b || typeof b !== 'object' || typeof b.projectionSchemaVersion !== 'number' || b.projectionSchemaVersion !== accepted) {
     return {
       accepted: false, reason: 'TRIP_PROJECTION_SCHEMA_MISMATCH',
-      message: `projectionSchemaVersion ${String(b?.projectionSchemaVersion)} is not the accepted ${accepted}`,
+      message: tr('trips.projectionschemaversionNotAccepted', { projectionSchemaVersion: String(b?.projectionSchemaVersion), accepted }),
     };
   }
   const generated = typeof b.generatedAt === 'string' ? Date.parse(b.generatedAt) : Number.NaN;
   if (!Number.isFinite(generated)) {
-    return { accepted: false, reason: 'TRIP_PROJECTION_SCHEMA_MISMATCH', message: 'generatedAt is not an instant' };
+    return { accepted: false, reason: 'TRIP_PROJECTION_SCHEMA_MISMATCH', message: tr('trips.generatedatNotInstant') };
   }
   const lagSeconds = Math.max(0, (now - generated) / 1000);
   if (b.freshness === 'stale') {
-    return { accepted: false, reason: 'TRIP_PROJECTION_STALE', message: 'the projection declares itself stale' };
+    return { accepted: false, reason: 'TRIP_PROJECTION_STALE', message: tr('trips.theProjectionDeclaresItselfStale') };
   }
   if (opts.maxAgeSeconds !== undefined && lagSeconds > opts.maxAgeSeconds) {
     return {
       accepted: false, reason: 'TRIP_PROJECTION_STALE',
-      message: `generated ${lagSeconds.toFixed(1)}s ago; this consumer accepts at most ${opts.maxAgeSeconds}s`,
+      message: tr('trips.generatedSAgoConsumerAcceptsMostS', { lagSeconds: formatDecimal(lagSeconds.toFixed(1)), maxAgeSeconds: opts.maxAgeSeconds }),
     };
   }
   return {
@@ -74,3 +74,5 @@ export function acceptProjection(
     },
   };
 }
+
+import { formatDecimal, tr } from '../i18n/index.ts';

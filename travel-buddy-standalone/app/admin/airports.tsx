@@ -41,7 +41,7 @@ import {
   AdminHeader,
   AdminLoading,
   adminStyles as a,
-} from '../../src/components/admin/AdminConsoleParts';
+} from '../../src/components/admin/AdminConsoleParts'; import { formatDistance } from '../../src/i18n/index.ts';
 
 const SHOWN = 30;
 const ZONE_TYPES: CautionZoneForm['zoneType'][] = ['caution_zone', 'safety_zone', 'no_go_zone'];
@@ -229,7 +229,7 @@ export default function AdminAirportsScreen() {
             {zones?.state === 'ready' && zones.rows.map((z) => (
               <View key={z.id} style={a.card} testID={`zone-${z.id}`}>
                 <Text style={a.cardTitle}>{z.name}</Text>
-                <Text style={a.meta}>{z.zone_type.replace(/_/g, ' ')} · {z.radius_meters} m · {z.center_lat}, {z.center_lng}</Text>
+                <Text style={a.meta}>{z.zone_type.replace(/_/g, ' ')} · {formatDistance(z.radius_meters, 'm')} · {z.center_lat}, {z.center_lng}</Text>
                 {!!z.metadata?.note && <Text style={a.meta}>{z.metadata.note}</Text>}
               </View>
             ))}

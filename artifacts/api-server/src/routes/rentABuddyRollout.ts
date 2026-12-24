@@ -20,7 +20,7 @@ import { getServiceClient } from "../lib/supabase.js";
 import { loadTravelerIdentity } from "../lib/travelerVerification.js";
 import { isFlagEnabled, isKillSwitchEngaged } from "../lib/featureFlags.js";
 
-const router = Router();
+const router = Router(); router.use("/rent-buddy", buddyAnswersInReadersLanguage);
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -1511,3 +1511,5 @@ async function onlyByItsPeople(query: PromiseLike<any>): Promise<any> {
   const read = await query;
   return { ...read, data: (read.data ?? []).filter((c: any) => c.user_id && [c.booking?.traveler_id, c.booking?.buddy?.user_id].includes(c.user_id)) };
 }
+
+import { buddyAnswersInReadersLanguage } from "../services/rentBuddy/buddyTexts.js";

@@ -21,7 +21,7 @@ import { createEarningsLedgerEntry } from "../lib/rentBuddyEarningsLedger.js";
 import { isBlockedBetween } from "../lib/blockGuard.js";
 import { affectedRows } from "../lib/affectedRows.js"; import { stopPaymentsOf } from "../services/payments/bookingPayments/cancelledBookingPayment.js";
 
-const router = Router();
+const router = Router(); router.use("/rent-a-buddy", buddyAnswersInReadersLanguage);
 
 function sc(fallback?: any) {
   return getServiceClient() ?? fallback;
@@ -2631,3 +2631,5 @@ function toOwnBuddyProfileRow(row: any) {
  * not even the last person to complain may read it.
  */
 const ADMIN_ONLY_SAFETY_EVENT = "venue_scam_complaint";
+
+import { buddyAnswersInReadersLanguage } from "../services/rentBuddy/buddyTexts.js";

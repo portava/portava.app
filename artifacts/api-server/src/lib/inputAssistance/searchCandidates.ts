@@ -57,7 +57,7 @@ import { fetchBlockedSet, submitterIsVisible } from "../blocks.js";
 // list inside a product surface is how two lists disagree.
 import { searchCountryRegistry, toCountryCode } from "../countryCodes.js";
 import { resolvePlaceIdBridge } from "../placeIdBridge.js";
-import { isFlagEnabled } from "../featureFlags.js";
+import { isFlagEnabled } from "../featureFlags.js"; import { MEDIA_POST_TITLE } from "../placeWords.js"; import { tr } from "../../i18n/index.js";
 // Trips' projection contract (census-discovery A10 / D3, Trips spec §25) and
 // Discovery's consumer of it. Gated by the CAPABILITY
 // discovery_trip_projection_enabled && trips-schema-ready, not by the flag
@@ -1188,9 +1188,9 @@ async function searchPlaces(
         accuracyStatus: (p.image_accuracy_status as string | null) ?? null,
         disclaimerRequired: (p.image_accuracy_status === 'illustrative_only' || p.image_accuracy_status === 'rejected') ? true : false,
         disclaimerText: p.image_accuracy_status === 'illustrative_only'
-          ? 'Illustrative image — this does not show the actual location.'
+          ? tr("en", "discovery.illustrative")
           : p.image_accuracy_status === 'rejected'
-            ? 'This image may not show the actual location.'
+            ? tr("en", "discovery.mayNotShowPlace")
             : null,
         // livingPageId: canonical places.id when this discovery_place has been
         // linked to the Living Destination Page.  Absent when no link exists —
@@ -1733,7 +1733,7 @@ async function searchPosts(
         return {
           id: p.id,
           type: "posts",
-          title: preview || "(media post)",
+          title: preview || MEDIA_POST_TITLE,
           subtitle: null,
           avatarUrl: null,
           imageUrl: (mediaByPost.get(p.id) ?? (p.media_urls as string[] | null) ?? [])[0] ?? null,
@@ -1933,9 +1933,9 @@ async function searchActivities(
         accuracyStatus: (p.image_accuracy_status as string | null) ?? null,
         disclaimerRequired: (p.image_accuracy_status === 'illustrative_only' || p.image_accuracy_status === 'rejected') ? true : false,
         disclaimerText: p.image_accuracy_status === 'illustrative_only'
-          ? 'Illustrative image — this does not show the actual location.'
+          ? tr("en", "discovery.illustrative")
           : p.image_accuracy_status === 'rejected'
-            ? 'This image may not show the actual location.'
+            ? tr("en", "discovery.mayNotShowPlace")
             : null,
       },
       createdAt: (p.created_at as string | null) ?? null,

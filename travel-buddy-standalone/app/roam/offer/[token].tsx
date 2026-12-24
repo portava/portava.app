@@ -13,7 +13,7 @@ import { useFeatureFlags } from "../../../src/context/FeatureFlagsContext.tsx";
 import { useMediaSurfaceActivity } from "../../../src/hooks/useMediaSurfaceActivity.ts";
 import { offerApplication } from "../../../src/features/roam/offerApplication.ts";
 import { usePrivateSurfaceKey } from "../../../src/hooks/usePrivateSurfaceKey.ts";
-import { useSession } from "../../../src/context/SessionContext.tsx";
+import { useSession } from "../../../src/context/SessionContext.tsx"; import { formatDateTime, tr } from '../../../src/i18n/index.ts';
 
 export default function NamedOffer() {
   const { token } = useLocalSearchParams<{ token: string }>();
@@ -21,9 +21,9 @@ export default function NamedOffer() {
   const scope = usePrivateSurfaceKey();
   const { isEnabled } = useFeatureFlags();
   if (!userId || typeof token !== "string")
-    return <Text>Sign in to review your offer.</Text>;
+    return <Text>{tr('gems.signReviewOffer')}</Text>;
   if (!isEnabled("roam_assisted_offers_enabled"))
-    return <Text>Outing offers are unavailable.</Text>;
+    return <Text>{tr('gems.outingOffersAreUnavailable')}</Text>;
   return <Review key={scope + ":" + userId + ":" + token} token={token} />;
 }
 function Review({ token }: { token: string }) {
@@ -40,7 +40,7 @@ function Review({ token }: { token: string }) {
     if (lock.current || !isCurrent() || (action === "file" && card?.token !== token)) return;
     lock.current = true;
     setBusy(true);
-    setMessage(action === "status" ? "Checking application status…" : action === "file" ? "Submitting application…" : "Checking offer…");
+    setMessage(action === "status" ? tr('gems.checkingApplicationStatus') : action === "file" ? tr('gems.submittingApplication') : tr('gems.checkingOffer'));
     setCard(null);
     try {
       if (action !== "inspect") {
@@ -49,7 +49,7 @@ function Review({ token }: { token: string }) {
       } else {
         const reviewed = await assistance<RecoveryCard>({ action: "inspect", token });
         if (reviewed.token !== token || !Number.isSafeInteger(reviewed.party) || reviewed.party < 1)
-          throw new Error("Offer changed");
+          throw new Error("Offer changed"); // i18n-ignore: caught below, the screen shows its own sentence
         if (isCurrent()) {
           reviewedParty.current = reviewed.party;
           setCard(reviewed);
@@ -59,7 +59,7 @@ function Review({ token }: { token: string }) {
     } catch {
       if (!isCurrent()) return;
       setMessage(
-        "This offer could not be confirmed. Check application status before applying again.",
+        tr('gems.thisOfferCouldNotConfirmedCheckApplication'),
       );
     } finally {
       lock.current = false;
@@ -69,23 +69,23 @@ function Review({ token }: { token: string }) {
   return (
     <View style={{ padding: 20, gap: 12 }}>
       <Stack.Screen
-        options={{ title: "Your outing offer", headerShown: true }}
+        options={{ title: tr('gems.yourOutingOffer'), headerShown: true }}
       />
       <Button
-        label="Review my offer"
+        label={tr('gems.reviewMyOffer')}
         run={() => void run("inspect")}
         disabled={busy}
       />
-      <Button label="Check application status" run={() => void run("status")} disabled={busy} />
+      <Button label={tr('gems.checkApplicationStatus')} run={() => void run("status")} disabled={busy} />
       {card && (
         <>
           <Text>
-            {card.meeting} · revision {card.checkpoint} · expires{" "}
-            {new Date(card.expires).toLocaleString()}
+            {tr('gems.revisionExpires', { meeting: card.meeting, checkpoint: card.checkpoint, dateTime: formatDateTime(card.expires) })
+}
           </Text>
           <DeadlineButton
-            label={`Apply for ${card.party} places`}
-            closedLabel="Offer expired"
+            label={tr('gems.applyForPlaces', { count: card.party })}
+            closedLabel={tr('gems.offerExpired')}
             until={Date.parse(card.expires)}
             busy={busy}
             run={() => void run("file")}

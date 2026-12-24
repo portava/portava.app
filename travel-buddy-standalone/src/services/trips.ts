@@ -10,7 +10,7 @@ import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
 import { supabase, isSupabaseConfigured, authedClient } from '../lib/supabase.ts';
 import type { TripStatus, TripVisibility } from '../types/models.ts';
 import { MAX_INVITE_ACCEPT_ATTEMPTS, isRetriableStatus, retryDelayMs } from '../lib/inviteRetryGuard.ts';
-import { isCurrentSessionToken, freshToken as freshApiToken } from './apiToken.ts'; import type { TripDestinationGeo } from '../lib/tripDestinationGeo.ts'; const TRIP_GEO_KEYS = ['destinationLat', 'destinationLng', 'destinationPlaceId', 'timezone'] as const;
+import { isCurrentSessionToken, freshToken as freshApiToken } from './apiToken.ts'; import type { TripDestinationGeo } from '../lib/tripDestinationGeo.ts'; import { appLocale, placeWithCountry, tr } from '../i18n/index.ts'; const TRIP_GEO_KEYS = ['destinationLat', 'destinationLng', 'destinationPlaceId', 'timezone'] as const;
 
 const API_BASE = (() => {
   const d = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -167,11 +167,11 @@ function mapTripApiRow(r: any): TripRow {
  * rather than half-fixed here. Trips keeps the existing signed-out behaviour.
  */
 export class TripsReadUnavailableError extends Error {
-  readonly what: string;
+  readonly what: UnreadThing;
   readonly status: number | null;
-  constructor(what: string, status: number | null) {
+  constructor(what: UnreadThing, status: number | null) {
     super(
-      `${what} could not be read${status === null ? '' : ` (HTTP ${status})`} — refusing to report it as empty`,
+      UNREAD[what](status === null ? '' : ` (HTTP ${status})`), // i18n-ignore: the same in every language
     );
     this.name = 'TripsReadUnavailableError';
     this.what = what;
@@ -201,12 +201,12 @@ export async function listMyTrips(context?: OwnedApiContext): Promise<TripRow[]>
 }
 
 async function tripsFromResponse(res: Pick<Response, 'ok' | 'status' | 'json'>): Promise<TripRow[]> {
-  if (!res.ok) throw new TripsReadUnavailableError('Your trips', res.status);
+  if (!res.ok) throw new TripsReadUnavailableError('trips', res.status);
   const data = await res.json().catch(() => null);
   // A body that would not parse is the same failure one step later: `data`
   // is null, `data?.trips ?? []` is [], and the caller is told the user has
   // no trips. Only an ACTUAL array of trips may be reported as trips.
-  if (!data || !Array.isArray(data.trips)) throw new TripsReadUnavailableError('Your trips', null);
+  if (!data || !Array.isArray(data.trips)) throw new TripsReadUnavailableError('trips', null);
   const trips = data.trips as any[];
   return trips
     .map(mapTripApiRow)
@@ -231,11 +231,11 @@ export async function getTrip(id: string, recheck?: TripRecheck): Promise<TripRo
       && (!answer.error.code || ([503, 504].includes(answer.status) && /^PGRST00[0-3]$/.test(answer.error.code)))) {
       recheck.delayed();
       await request.wait(() => new Promise<void>(resolve => setTimeout(resolve, 2_000)));
-      if (!recheck.current() || request.signal.aborted) throw new TripsReadUnavailableError('This trip', null);
+      if (!recheck.current() || request.signal.aborted) throw new TripsReadUnavailableError('trip', null);
       answer = await load();
     }
     const { data, error } = answer;
-    if (error) throw new TripsReadUnavailableError('This trip', error.code === '42501' ? 403 : answer.status ?? null);
+    if (error) throw new TripsReadUnavailableError('trip', error.code === '42501' ? 403 : answer.status ?? null);
     if (!data) return null;
     return mapTrip(data);
 
@@ -260,7 +260,7 @@ export async function getTripMemberRole(tripId: string): Promise<string | null> 
       .maybeSingle());
     // Unreadable is not "not a member": callers that gate on the role (a co-host
     // managing the trip) must be able to tell an outage from a refusal (§79).
-    if (error) throw new TripsReadUnavailableError('Your role on this trip', null);
+    if (error) throw new TripsReadUnavailableError('role', null);
     if (!data) return null;
     return (data as any).role as string;
 
@@ -293,7 +293,7 @@ export async function createTrip(input: CreateTripInput): Promise<TripRow | null
   const token = await freshToken();
 
   if (!token) {
-    throw new Error('Auth error: No authenticated session');
+    throw new Error(tr('trips.authErrorNoSession'));
   }
 
   // Route through the API server so the insert is done server-side with the
@@ -326,7 +326,7 @@ export async function createTrip(input: CreateTripInput): Promise<TripRow | null
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error(`API ${res.status}: ${err.error ?? res.statusText}`);
+    throw new Error(appLocale() === 'en' ? `API ${res.status}: ${err.error ?? res.statusText}` : err.message ?? tr('trips.couldNotCreateTripTryAgain')); // the server's message is in the reader's language
   }
 
   const data = await res.json();
@@ -431,10 +431,10 @@ export async function getPendingTripInvites(context?: OwnedApiContext): Promise<
   // fetchOwnedApi bounds token, headers and body under one deadline and binds
   // the read to the initiating owner (it replaces a per-call service budget).
   const res = await fetchOwnedApi('/api/me/trip-invites/pending', context);
-  if (!res.ok) throw new TripsReadUnavailableError('Your pending trip invites', res.status);
+  if (!res.ok) throw new TripsReadUnavailableError('invites', res.status);
   const data = await res.json().catch(() => null);
   if (!data || !Array.isArray(data.invites)) {
-    throw new TripsReadUnavailableError('Your pending trip invites', null);
+    throw new TripsReadUnavailableError('invites', null);
   }
   return data.invites as TripInvite[];
 }
@@ -698,9 +698,9 @@ export async function getInviteLinks(tripId: string): Promise<InviteLinkUsage[]>
   // Security-relevant: this list is how a trip owner sees who can still join
   // their trip. An empty list means "no live invite links"; a failed read must
   // not be able to say that.
-  if (!res.ok) throw new TripsReadUnavailableError('This trip\'s invite links', res.status);
+  if (!res.ok) throw new TripsReadUnavailableError('inviteLinks', res.status);
   const body = await res.json().catch(() => null);
-  if (!Array.isArray(body)) throw new TripsReadUnavailableError('This trip\'s invite links', null);
+  if (!Array.isArray(body)) throw new TripsReadUnavailableError('inviteLinks', null);
   return body as InviteLinkUsage[];
 }
 
@@ -775,13 +775,13 @@ export async function fetchTripPrivatePreview(tripId: string): Promise<{
   const res = await fetch(`${apiBase}/api/trips/${tripId}`, { headers });
   if (res.status === 404) return null;
   const d = res.ok ? await res.json().catch(() => null) : null;
-  if (!d) throw new TripsReadUnavailableError('This trip', res.status);
+  if (!d) throw new TripsReadUnavailableError('trip', res.status);
   if (d?.isPrivate === true || d?.locked === true) {
     const open = d.visitorView === true; // the server keeps isPrivate on an open trip for older apps
     return {
       isPrivate: !open,
       ...(open ? { visitor: {
-        destination: [d.destinationCity, d.destinationCountry].filter(Boolean).join(', ') || null,
+        destination: placeWithCountry(d.destinationCity, d.destinationCountry) || null,
         startDate: d.startDate ?? null, endDate: d.endDate ?? null,
         openToMeet: d.openToMeet === true, allowJoinRequests: d.allowJoinRequests === true,
       } } : {}),
@@ -796,3 +796,13 @@ export async function fetchTripPrivatePreview(tripId: string): Promise<{
   }
   return null;
 }
+
+/** What each read says when it did not answer. `http` is the status in brackets, or nothing. */
+const UNREAD = {
+  trips: (http: string) => tr('trips.yourTripsUnread', { http }),
+  trip: (http: string) => tr('trips.thisTripUnread', { http }),
+  role: (http: string) => tr('trips.yourRoleUnread', { http }),
+  invites: (http: string) => tr('trips.yourInvitesUnread', { http }),
+  inviteLinks: (http: string) => tr('trips.inviteLinksUnread', { http }),
+};
+type UnreadThing = keyof typeof UNREAD;

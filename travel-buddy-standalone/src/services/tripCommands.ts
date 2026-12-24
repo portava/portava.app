@@ -34,7 +34,7 @@
  * database was unreachable sends them to fix the wrong thing.
  */
 import { isSupabaseConfigured } from '../lib/supabase.ts';
-import { freshToken } from './apiToken.ts';
+import { freshToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts'; import { networkText } from '../lib/tripEventWords.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -119,15 +119,15 @@ export async function issueTripCommand(
   cmd: TripCommandRequest,
 ): Promise<TripCommandResult> {
   if (!isSupabaseConfigured || !apiBase()) {
-    return { ok: false, kind: 'unavailable', detail: 'not configured' };
+    return { ok: false, kind: 'unavailable', detail: tr('trips.notConfigured') };
   }
   if (!cmd.idempotencyKey) {
     // Refused locally rather than sent: the server rejects it anyway, and
     // failing here names the actual problem instead of surfacing a 400.
-    return { ok: false, kind: 'unavailable', detail: 'idempotencyKey is required' };
+    return { ok: false, kind: 'unavailable', detail: tr('trips.idempotencykeyIsRequired') };
   }
   const token = await freshToken();
-  if (!token) return { ok: false, kind: 'unavailable', detail: 'not signed in' };
+  if (!token) return { ok: false, kind: 'unavailable', detail: tr('trips.notSignedIn') };
 
   let res: Response;
   try {
@@ -147,7 +147,7 @@ export async function issueTripCommand(
     // The request may or may not have reached the kernel. That is precisely
     // `unavailable`, and it is why idempotencyKey is the caller's to own: the
     // safe recovery is to retry with the SAME key.
-    return { ok: false, kind: 'unavailable', detail: String(e?.message ?? 'network error') };
+    return { ok: false, kind: 'unavailable', detail: networkText(e) };
   }
 
   const body = await res.json().catch(() => null) as Record<string, any> | null;
@@ -166,7 +166,7 @@ export async function issueTripCommand(
 
   // 503 is the kernel being unreachable, not a rejection of the command.
   if (res.status === 503) {
-    return { ok: false, kind: 'unavailable', detail: String(body?.reason ?? 'kernel unavailable') };
+    return { ok: false, kind: 'unavailable', detail: String(body?.reason ?? tr('trips.kernelUnavailable')) };
   }
   // The ROUTE's own refusal, before the kernel: a 4xx whose body names an
   // `error` code (invalid_payload — e.g. a §9.3 field the proposal door
@@ -187,7 +187,7 @@ export async function issueTripCommand(
   // happened, and calling it a refusal would tell the user their command was
   // rejected when it may well have applied.
   if (!body || typeof body.reason !== 'string') {
-    return { ok: false, kind: 'unavailable', detail: `unreadable response (HTTP ${res.status})` };
+    return { ok: false, kind: 'unavailable', detail: tr('trips.unreadableResponseHttp', { status: res.status }) };
   }
 
   return {
@@ -229,9 +229,9 @@ export async function fetchTripSnapshot(
   tripId: string,
   version: number | 'latest' = 'latest',
 ): Promise<SnapshotFetch> {
-  if (!isSupabaseConfigured || !apiBase()) return { state: 'unavailable', detail: 'not configured' };
+  if (!isSupabaseConfigured || !apiBase()) return { state: 'unavailable', detail: tr('trips.notConfigured') };
   const token = await freshToken();
-  if (!token) return { state: 'unavailable', detail: 'not signed in' };
+  if (!token) return { state: 'unavailable', detail: tr('trips.notSignedIn') };
   try {
     const res = await fetch(`${apiBase()}/api/trips/${tripId}/snapshots/${version}`, {
       headers: { Authorization: `Bearer ${token}` },
@@ -242,10 +242,10 @@ export async function fetchTripSnapshot(
     if (!res.ok) return { state: 'unavailable', detail: `HTTP ${res.status}` };
     const body = await res.json().catch(() => null) as TripSnapshotRead | null;
     if (!body || typeof body.aggregateVersion !== 'number') {
-      return { state: 'unavailable', detail: 'unreadable response' };
+      return { state: 'unavailable', detail: tr('trips.unreadableResponse') };
     }
     return { state: 'ok', snapshot: body };
   } catch (e: any) {
-    return { state: 'unavailable', detail: String(e?.message ?? 'network error') };
+    return { state: 'unavailable', detail: networkText(e) };
   }
 }

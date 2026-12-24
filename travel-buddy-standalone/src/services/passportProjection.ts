@@ -19,7 +19,7 @@
 import { fetchOwnedApi } from './ownedApiRequest.ts';
 import { captureMessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import { validOverlap, type SharedContextProjection } from './passportSharedContext.ts';
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts';
 
 // ── Shared scaffold ──────────────────────────────────────────────────────────
 
@@ -42,18 +42,18 @@ async function authToken(): Promise<string | null> {
 
 async function apiGet<T>(path: string): Promise<ApiResult<T>> {
   const token = await authToken();
-  if (!token) return { ok: false, message: 'Not authenticated' };
+  if (!token) return { ok: false, message: tr('profile.notAuthenticated') };
   try {
     const res = await fetch(`${apiBase()}/api${path}`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, message: (body as any)?.message ?? `API ${res.status}` };
+      return { ok: false, message: (body as any)?.message ?? tr('profile.apiStatus', { status: res.status }) };
     }
     return { ok: true, data: (await res.json()) as T };
   } catch (e) {
-    return { ok: false, message: e instanceof Error ? e.message : 'Network error' };
+    return { ok: false, message: e instanceof Error ? e.message : tr('common.networkError') };
   }
 }
 
@@ -263,7 +263,7 @@ export interface TravelDnaPref extends TravelDnaPrefInput {
  */
 export async function putTravelDna(input: TravelDnaPrefInput): Promise<ApiResult<TravelDnaPref>> {
   const token = await authToken();
-  if (!token) return { ok: false, message: 'Not authenticated' };
+  if (!token) return { ok: false, message: tr('profile.notAuthenticated') };
   try {
     const res = await fetch(`${apiBase()}/api/passport/me/travel-dna`, {
       method: 'PUT',
@@ -272,7 +272,7 @@ export async function putTravelDna(input: TravelDnaPrefInput): Promise<ApiResult
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, message: (body as any)?.message ?? `API ${res.status}` };
+      return { ok: false, message: (body as any)?.message ?? tr('profile.apiStatus', { status: res.status }) };
     }
     const json = await res.json().catch(() => ({}));
     const pref = (json as any)?.pref ?? {};
@@ -288,7 +288,7 @@ export async function putTravelDna(input: TravelDnaPrefInput): Promise<ApiResult
       },
     };
   } catch (e) {
-    return { ok: false, message: e instanceof Error ? e.message : 'Network error' };
+    return { ok: false, message: e instanceof Error ? e.message : tr('common.networkError') };
   }
 }
 
@@ -617,7 +617,7 @@ function asString(v: unknown): string | null {
 function mapPlan(r: any): PlanProjection {
   return {
     tripId: String(r?.tripId ?? r?.trip_id ?? ''),
-    title: asString(r?.title) ?? 'Trip',
+    title: asString(r?.title) ?? tr('passport.trip'),
     destinationCity: asString(r?.destinationCity ?? r?.destination_city),
     destinationCountry: asString(r?.destinationCountry ?? r?.destination_country),
     startDate: asString(r?.startDate ?? r?.start_date),
@@ -663,7 +663,7 @@ function mapFeaturedJourney(r: any): PassportFeaturedJourneyView | null {
   if (!tripId) return null;
   return {
     tripId,
-    title: asString(r.title) ?? 'Journey',
+    title: asString(r.title) ?? tr('passport.journey'),
     city: asString(r.city),
     country: asString(r.country),
     durationLabel: asString(r.durationLabel ?? r.duration_label),
@@ -696,7 +696,7 @@ function mapTravelerState(r: any): TravelerStateView | null {
   if (!state || !TRAVELER_STATE_KINDS.has(state)) return null;
   return {
     state: state as TravelerStateKind,
-    label: asString(r.label) ?? state.replace(/_/g, ' '),
+    label: asString(r.label) ?? STATE_TEXT[state as TravelerStateKind],
     city: asString(r.city),
     validFrom: asString(r.validFrom ?? r.valid_from),
     expiresAt: asString(r.expiresAt ?? r.expires_at),
@@ -727,7 +727,7 @@ function mapTrust(r: any, self: boolean): PassportTrustView | null {
   if (!r || typeof r !== 'object') return null;
   const conf = asString(r.confidence);
   return {
-    label: asString(r.label) ?? 'Trust',
+    label: asString(r.label) ?? tr('passport.trust'),
     publicLevel: asString(r.publicLevel ?? r.public_level) ?? '',
     score: self && typeof r.score === 'number' && Number.isFinite(r.score) ? r.score : null,
     confidence: (conf === 'low' || conf === 'medium' || conf === 'high' ? conf : null),
@@ -745,7 +745,7 @@ function mapSharedContext(r: any): PassportSharedContextSummary | null {
     detail: asString(f?.detail),
   }));
   return {
-    summaryLabel: asString(r.summaryLabel ?? r.summary_label) ?? 'Some overlap',
+    summaryLabel: asString(r.summaryText ?? r.summaryLabel ?? r.summary_label) ?? tr('passport.someOverlap'),
     factCount: facts.length,
     facts,
     handoffEligible: handoff?.eligible === true,
@@ -798,7 +798,7 @@ type ProjectionResult =
   | { ok: false; message: string };
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const unverified = { ok: false, message: 'Could not verify this Passport. Try again.' } as const;
+const unverified = { ok: false, message: tr('passport.couldNotVerifyPassportTryAgain') } as const;
 
 // Resolve the viewer and target once for both Passport Home and Trust.
 // The selector keeps the full wire payload out of the preview cache.
@@ -830,3 +830,14 @@ export async function getPassportProjection(userId: string): Promise<ProjectionR
   const result = await readPassportProjection(userId, (raw, overlap) => ({ data: mapProjection(raw), overlap }));
   return result.ok ? { ok: true, ...result.data } : result;
 }
+
+/** For an answer without a label. The server's own label says it in the reader's language. */
+const STATE_TEXT: Record<TravelerStateKind, string> = {
+  home: tr('passport.stateHome'),
+  traveling: tr('passport.stateTraveling'),
+  exploring: tr('passport.stateExploring'),
+  open_to_plans: tr('passport.stateOpenToPlans'),
+  at_event: tr('passport.stateAtEvent'),
+  with_crew: tr('passport.stateWithCrew'),
+  unavailable: tr('passport.stateUnavailable'),
+};

@@ -7,11 +7,11 @@ import PassportDocumentScreen from '../passport/[username]';
 import { Redirect, useLocalSearchParams, useFocusEffect, router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ArrowLeft, Users, UserCheck, UserPlus, UserMinus, Clock,
+  Users, UserCheck, UserPlus, UserMinus, Clock,
   MessageCircle, X, MoreVertical, ShieldAlert,
   Image as ImageIcon, Tag, Map as MapIcon, Info,
   Bookmark, BookmarkCheck, BellOff, Bell, Flag, Trophy, LayoutGrid,
-} from 'lucide-react-native';
+} from 'lucide-react-native'; import { ArrowLeft } from '../../src/components/icons/directional';
 import type { LucideIcon } from 'lucide-react-native';
 import { usePublicPassport } from '../../src/hooks/usePublicPassport';
 import { useFollow } from '../../src/hooks/useFollow';
@@ -50,15 +50,15 @@ import { NavBarFiller } from '../../src/hooks/useNavBarCollapse';
 import { useMilestoneCelebration } from '../../src/hooks/useMilestoneCelebration';
 import { TenKStampsBadge } from '../../src/components/TenKStampsBadge';
 import { errorCopy } from '../../src/lib/errorCopy';
-import { PassportScrollView } from '../../src/components/passport/PassportScrollView.tsx';
+import { PassportScrollView } from '../../src/components/passport/PassportScrollView.tsx'; import { appLocale, codeText, formatNumber, formatDecimal, tr } from '../../src/i18n/index.ts'; import { travelWord } from '../../src/lib/profile/travelWords.ts';
 type Tab = 'postcards' | 'activity' | 'stamps' | 'map' | 'about';
 const TABS: { key: Tab; label: string; Icon: LucideIcon }[] = [
-  { key: 'postcards', label: 'Postcards', Icon: ImageIcon },
+  { key: 'postcards', label: tr('profile.postcards'), Icon: ImageIcon },
   // TM-social PLAT-F14 — posts / trips / events / circles from /users/:username/*
-  { key: 'activity',  label: 'Activity',  Icon: LayoutGrid },
-  { key: 'stamps',    label: 'Stamps',    Icon: Tag },
-  { key: 'map',       label: 'Map',       Icon: MapIcon },
-  { key: 'about',     label: 'About',     Icon: Info },
+  { key: 'activity',  label: tr('profile.activity'),  Icon: LayoutGrid },
+  { key: 'stamps',    label: tr('passport.stampsLabel'), Icon: Tag },
+  { key: 'map',       label: tr('profile.map'),       Icon: MapIcon },
+  { key: 'about',     label: tr('profile.about'),     Icon: Info },
 ];
 
 interface SocialProfile {
@@ -93,16 +93,16 @@ function FriendButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
     setBusy(true);
     try {
       const res = await action();
-      if (!res?.ok) Alert.alert('Could not update friendship', res?.message ?? 'Please try again.');
-      else if ((res.data as any)?.autoAccepted) Alert.alert("You're now friends", 'They had already sent you a request, so you are now connected.');
-    } catch { Alert.alert('Could not update friendship', 'Please try again.'); }
+      if (!res?.ok) Alert.alert(tr('profile.couldNotUpdateFriendship'), res?.message ?? tr('common.pleaseTryAgain'));
+      else if ((res.data as any)?.autoAccepted) Alert.alert(tr('profile.youreNowFriends'), tr('profile.theyHadAlreadySentRequestSoNow'));
+    } catch { Alert.alert(tr('profile.couldNotUpdateFriendship'), tr('common.pleaseTryAgain')); }
     finally { setBusy(false); }
   }
 
   if (loading) {
     return <View style={st.actionBtn}><ActivityIndicator size="small" color={color.mute} /></View>;
   }
-  if (error) return <Pressable style={st.actionBtn} accessibilityRole="button" onPress={() => { void reload(); }}><Text style={st.btnText}>Retry friendship status</Text></Pressable>;
+  if (error) return <Pressable style={st.actionBtn} accessibilityRole="button" onPress={() => { void reload(); }}><Text style={st.btnText}>{tr('profile.retryFriendshipStatus')}</Text></Pressable>;
 
   if (status === 'friends') {
     return (
@@ -112,12 +112,12 @@ function FriendButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
         disabled={busy}
         onPress={() => {
           Alert.alert(
-            'Remove friend',
-            'Are you sure you want to unfriend this person?',
+            tr('profile.removeFriend'),
+            tr('profile.areSureWantUnfriendPerson'),
             [
-              { text: 'Cancel', style: 'cancel' },
+              { text: tr('common.cancel'), style: 'cancel' },
               {
-                text: 'Unfriend',
+                text: tr('profile.unfriend'),
                 style: 'destructive',
                 onPress: forThisAccount(() => run(remove)),
               },
@@ -126,16 +126,16 @@ function FriendButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
         }}
       >
         <UserCheck size={15} color={color.signal} />
-        <Text style={[st.btnText, { color: color.signal }]}>Friends</Text>
+        <Text style={[st.btnText, { color: color.signal }]}>{tr('common.friends')}</Text>
       </Pressable>
     );
   }
 
   if (status === 'outgoing_pending') {
     return (
-      <Pressable style={[st.actionBtn, st.pendingBtnStyle]} accessibilityRole="button" accessibilityLabel="Friend request sent. Cancel request" onPress={() => run(cancel)} disabled={busy}>
+      <Pressable style={[st.actionBtn, st.pendingBtnStyle]} accessibilityRole="button" accessibilityLabel={tr('profile.friendRequestSentCancelRequest')} onPress={() => run(cancel)} disabled={busy}>
         <Clock size={15} color={color.mute} />
-        <Text style={[st.btnText, { color: color.mute }]}>{busy ? 'Cancelling…' : 'Friend Request Sent'}</Text>
+        <Text style={[st.btnText, { color: color.mute }]}>{busy ? tr('profile.cancelling') : tr('profile.friendRequestSent')}</Text>
       </Pressable>
     );
   }
@@ -144,10 +144,10 @@ function FriendButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
     return (
       <View style={st.incomingRow}>
         <Pressable style={[st.actionBtn, st.acceptBtnStyle, { flex: 1 }]} accessibilityRole="button" onPress={() => run(accept)} disabled={busy}>
-          <Text style={[st.btnText, { color: '#fff' }]}>{busy ? '…' : 'Accept'}</Text>
+          <Text style={[st.btnText, { color: '#fff' }]}>{busy ? '…' : tr('common.accept')}</Text>
         </Pressable>
         <Pressable style={[st.actionBtn, st.declineBtnStyle, { flex: 1 }]} accessibilityRole="button" onPress={() => run(decline)} disabled={busy}>
-          <Text style={[st.btnText, { color: color.ink }]}>{busy ? '…' : 'Decline'}</Text>
+          <Text style={[st.btnText, { color: color.ink }]}>{busy ? '…' : tr('common.decline')}</Text>
         </Pressable>
       </View>
     );
@@ -157,9 +157,9 @@ function FriendButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
     <View>
     <Pressable style={[st.actionBtn, st.addFriendBtnStyle]} accessibilityRole="button" onPress={() => run(send)} disabled={busy}>
       <UserPlus size={15} color="#fff" />
-      <Text style={[st.btnText, { color: '#fff' }]}>{busy ? 'Sending…' : 'Send Friend Request'}</Text>
+      <Text style={[st.btnText, { color: '#fff' }]}>{busy ? tr('common.sending') : tr('profile.sendFriendRequest')}</Text>
     </Pressable>
-    <Text style={{ color: color.mute, textAlign: 'center', marginTop: space.xs, fontSize: 12 }}>Following gets their updates. Friendship requires acceptance.</Text>
+    <Text style={{ color: color.mute, textAlign: 'center', marginTop: space.xs, fontSize: 12 }}>{tr('profile.followingGetsTheirUpdatesFriendship')}</Text>
     </View>
   );
 }
@@ -177,14 +177,14 @@ function MessageButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
   if (isOwn || !userId) return null;
   if (loading) return null;
   if (error) return <Pressable accessibilityRole="button" style={st.actionBtn} onPress={reload}>
-    <Text style={st.btnText}>Retry message access</Text>
+    <Text style={st.btnText}>{tr('profile.retryMessageAccess')}</Text>
   </Pressable>;
 
   if (verdict === 'denied') {
     return (
       <View style={[st.actionBtn, st.disabledBtnStyle]}>
         <MessageCircle size={15} color={color.faint} />
-        <Text style={[st.btnText, { color: color.faint }]}>Not accepting messages</Text>
+        <Text style={[st.btnText, { color: color.faint }]}>{tr('profile.notAcceptingMessages')}</Text>
       </View>
     );
   }
@@ -203,15 +203,15 @@ function MessageButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
           if (res.ok && res.data?.threadId) {
             router.push(`/messages/${res.data.threadId}?threadType=direct&otherUserId=${encodeURIComponent(userId)}` as any);
           } else {
-            Alert.alert("Couldn't start conversation", chatNotOpened(res));
+            Alert.alert(tr('profile.couldntStartConversation'), chatNotOpened(res));
           }
         }}
       >
         {opening
-          ? <ActivityIndicator size="small" color={color.ink} style={{ marginRight: 4 }} />
+          ? <ActivityIndicator size="small" color={color.ink} style={{ marginEnd: 4 }} />
           : <MessageCircle size={15} color={color.ink} />
         }
-        <Text style={[st.btnText, { color: color.ink }]}>Message</Text>
+        <Text style={[st.btnText, { color: color.ink }]}>{tr('common.message')}</Text>
       </Pressable>
     );
   }
@@ -221,7 +221,7 @@ function MessageButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
       return (
         <View style={[st.actionBtn, st.pendingBtnStyle]}>
           <MessageCircle size={15} color={color.mute} />
-          <Text style={[st.btnText, { color: color.mute }]}>Request sent</Text>
+          <Text style={[st.btnText, { color: color.mute }]}>{tr('profile.requestSent')}</Text>
         </View>
       );
     }
@@ -230,21 +230,21 @@ function MessageButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
       <>
         <Pressable style={[st.actionBtn, st.msgBtnStyle]} onPress={() => setShowComposer(true)}>
           <MessageCircle size={15} color={color.ink} />
-          <Text style={[st.btnText, { color: color.ink }]}>Message</Text>
+          <Text style={[st.btnText, { color: color.ink }]}>{tr('common.message')}</Text>
         </Pressable>
 
         <Modal visible={showComposer} transparent animationType="slide">
           <View style={st.modalOverlay}>
             <View style={st.modalCard}>
               <View style={st.modalHeader}>
-                <Text style={st.modalTitle}>Send a message request</Text>
-                <Pressable accessibilityRole="button" accessibilityLabel="Close message request" onPress={() => setShowComposer(false)} hitSlop={8}>
+                <Text style={st.modalTitle}>{tr('profile.sendAMessageRequest')}</Text>
+                <Pressable accessibilityRole="button" accessibilityLabel={tr('profile.closeMessageRequest')} onPress={() => setShowComposer(false)} hitSlop={8}>
                   <X size={20} color={color.ink} />
                 </Pressable>
               </View>
               <TextInput
                 style={st.composerInput}
-                placeholder="Introduce yourself… (optional)"
+                placeholder={tr('profile.introduceYourselfOptional')}
                 placeholderTextColor={color.faint}
                 value={previewText}
                 onChangeText={setPreviewText}
@@ -264,12 +264,12 @@ function MessageButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
                     setSent(true);
                     setShowComposer(false);
                   } else {
-                    Alert.alert('Error', res.message ?? 'Could not send request');
+                    Alert.alert(tr('common.error'), res.message ?? tr('profile.couldNotSendRequest'));
                   }
                 }}
               >
                 <Text style={[st.btnText, { color: '#fff' }]}>
-                  {busy ? 'Sending…' : 'Send Request'}
+                  {busy ? tr('common.sending') : tr('profile.sendRequest')}
                 </Text>
               </Pressable>
             </View>
@@ -285,14 +285,14 @@ function MessageButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
 // ── Kebab / action menu ───────────────────────────────────────────────────────
 
 const REPORT_REASONS: { code: ReportReason; label: string }[] = [
-  { code: 'harassment',     label: 'Harassment or bullying' },
-  { code: 'spam',           label: 'Spam' },
-  { code: 'hate_speech',    label: 'Hate speech' },
-  { code: 'violence',       label: 'Violence or dangerous content' },
-  { code: 'impersonation',  label: 'Impersonation' },
-  { code: 'nudity',         label: 'Nudity or explicit content' },
-  { code: 'misinformation', label: 'Misinformation' },
-  { code: 'other',          label: 'Other' },
+  { code: 'harassment',     label: tr('profile.harassmentOrBullying') },
+  { code: 'spam',           label: tr('profile.spam') },
+  { code: 'hate_speech',    label: tr('profile.hateSpeech') },
+  { code: 'violence',       label: tr('profile.violenceOrDangerousContent') },
+  { code: 'impersonation',  label: tr('profile.impersonation') },
+  { code: 'nudity',         label: tr('profile.nudityOrExplicitContent') },
+  { code: 'misinformation', label: tr('profile.misinformation') },
+  { code: 'other',          label: tr('profile.otherReason') },
 ];
 
 function KebabMenu({
@@ -326,12 +326,12 @@ function KebabMenu({
   function handleBlock() {
     setOpen(false);
     Alert.alert(
-      'Block user',
-      `Block ${displayName}? They won't be able to message you, follow you, or see your profile. You can unblock them any time in Settings.`,
+      tr('profile.blockUser'),
+      tr('profile.blockTheyWontAbleMessageFollowSee', { displayName }),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Block',
+          text: tr('common.block'),
           style: 'destructive',
           onPress: forThisAccount(async () => {
             setBlocking(true);
@@ -340,7 +340,7 @@ function KebabMenu({
             if (res.ok) {
               onBlocked();
             } else {
-              Alert.alert('Error', errorCopy(res.error, 'Could not block user'));
+              Alert.alert(tr('common.error'), errorCopy(res.error, tr('profile.couldNotBlockUser')));
             }
           }),
         },
@@ -357,7 +357,7 @@ function KebabMenu({
     setBusy(null);
     if (!res.ok) {
       setIsMuted(wasMuted);
-      Alert.alert('Error', errorCopy(res.error, `Could not ${wasMuted ? 'unmute' : 'mute'} user`));
+      Alert.alert(tr('common.error'), errorCopy(res.error, wasMuted ? tr('profile.couldNotUnmuteUser') : tr('profile.couldNotMuteUser')));
     }
   }
 
@@ -370,7 +370,7 @@ function KebabMenu({
     setBusy(null);
     if (!res.ok) {
       setIsSaved(wasSaved);
-      Alert.alert('Error', errorCopy(res.error, `Could not ${wasSaved ? 'unsave' : 'save'} profile`));
+      Alert.alert(tr('common.error'), errorCopy(res.error, wasSaved ? tr('profile.couldNotUnsaveProfile') : tr('profile.couldNotSaveProfile')));
     }
   }
 
@@ -381,7 +381,7 @@ function KebabMenu({
 
   return (
     <>
-      <Pressable ref={menuFocus.opener} accessibilityRole="button" accessibilityLabel="More options"
+      <Pressable ref={menuFocus.opener} accessibilityRole="button" accessibilityLabel={tr('profile.moreOptions')}
         accessibilityState={{ expanded: open, busy: blocking }}
         hitSlop={12} onPress={() => setOpen(true)} style={{ padding: 4 }} disabled={blocking}>
         {blocking
@@ -392,7 +392,7 @@ function KebabMenu({
       {/* Dropdown menu */}
       <Modal visible={open} transparent animationType="fade" onRequestClose={dismissMenu} onDismiss={menuFocus.onDismiss}>
         <View style={st.menuOverlay} accessibilityViewIsModal onAccessibilityEscape={dismissMenu}>
-          <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel="Close profile menu" onPress={dismissMenu} />
+          <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel={tr('profile.closeProfileMenu')} onPress={dismissMenu} />
           <View style={st.menuCard}>
             <Pressable
               style={st.menuItem}
@@ -404,7 +404,7 @@ function KebabMenu({
                 ? <BookmarkCheck size={16} color={color.signal} />
                 : <Bookmark size={16} color={color.mute} />}
               <Text style={[st.menuItemText, isSaved && { color: color.signal }]}>
-                {isSaved ? 'Saved' : 'Save profile'}
+                {isSaved ? tr('profile.saved2') : tr('profile.saveProfile')}
               </Text>
             </Pressable>
             <Pressable
@@ -416,15 +416,15 @@ function KebabMenu({
               {isMuted
                 ? <Bell size={16} color={color.mute} />
                 : <BellOff size={16} color={color.mute} />}
-              <Text style={st.menuItemText}>{isMuted ? 'Unmute' : 'Mute'}</Text>
+              <Text style={st.menuItemText}>{isMuted ? tr('common.unmute') : tr('common.mute')}</Text>
             </Pressable>
             <Pressable style={[st.menuItem, st.menuItemBorder]} accessibilityRole="button" onPress={handleReport}>
               <Flag size={16} color={color.warn} />
-              <Text style={[st.menuItemText, { color: color.warn }]}>Report</Text>
+              <Text style={[st.menuItemText, { color: color.warn }]}>{tr('common.report')}</Text>
             </Pressable>
             <Pressable style={[st.menuItem, st.menuItemBorder]} accessibilityRole="button" onPress={handleBlock}>
               <ShieldAlert size={16} color={color.signal} />
-              <Text style={[st.menuItemText, { color: color.signal }]}>Block user</Text>
+              <Text style={[st.menuItemText, { color: color.signal }]}>{tr('profile.blockUser')}</Text>
             </Pressable>
           </View>
         </View>
@@ -485,27 +485,27 @@ function BuddySection({ userId, refreshKey }: { userId: string; refreshKey?: num
     <View style={buddyCardStyles.card}>
       <View style={buddyCardStyles.headerRow}>
         <View style={buddyCardStyles.badge}>
-          <Text style={buddyCardStyles.badgeText}>Rent-a-Buddy</Text>
+          <Text style={buddyCardStyles.badgeText}>{tr('profile.rentABuddy2')}</Text>
         </View>
         {buddy.averageRating != null && (
-          <Text style={buddyCardStyles.rating}>★ {buddy.averageRating.toFixed(1)}</Text>
+          <Text style={buddyCardStyles.rating}>★ {formatDecimal(buddy.averageRating.toFixed(1))}</Text>
         )}
       </View>
       <Text style={buddyCardStyles.title} numberOfLines={2}>
-        {buddy.tagline ?? 'Available as your travel buddy'}
+        {buddy.tagline ?? tr('profile.availableTravelBuddy')}
       </Text>
       <View style={{ flexDirection: 'row', gap: space.sm, marginTop: 4 }}>
         <Pressable
           style={({ pressed }) => [buddyCardStyles.btn, { flex: 1 }, pressed && { opacity: 0.75 }]}
           onPress={() => router.push(`/(rent-a-buddy)/buddy/${buddy.id}` as any)}
         >
-          <Text style={buddyCardStyles.btnText}>View profile</Text>
+          <Text style={buddyCardStyles.btnText}>{tr('common.viewProfile')}</Text>
         </Pressable>
         <Pressable
           style={({ pressed }) => [buddyCardStyles.btn, buddyCardStyles.bookBtn, { flex: 1 }, pressed && { opacity: 0.75 }]}
           onPress={() => router.push({ pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: buddy.id } })}
         >
-          <Text style={buddyCardStyles.btnText}>Book {buddy.displayName?.split(' ')[0] ?? 'Buddy'}</Text>
+          <Text style={buddyCardStyles.btnText}>{tr('profile.book', { split: (appLocale() === 'en' ? buddy.displayName?.split(' ')[0] : buddy.displayName) ?? tr('profile.buddy') }) /* The first word of a Vietnamese name is the family's. */}</Text>
         </Pressable>
       </View>
     </View>
@@ -611,7 +611,7 @@ function PublicPassportScreenNative() {
     if (res.ok) {
       setRequestSent(true);
     } else {
-      Alert.alert('Could not send request', res.message ?? 'Please try again.');
+      Alert.alert(tr('profile.couldNotSendRequest'), res.message ?? tr('common.pleaseTryAgain'));
     }
   }, [previewProfile?.id, privateProfileId, social?.id, followRequestBusy, requestSent, friendRequestPending]);
 
@@ -690,7 +690,7 @@ function PublicPassportScreenNative() {
       setIsBlockedRelation(false);
       setIBlockedThem(false);
     } else {
-      Alert.alert('Error', 'Could not unblock. Please try again.');
+      Alert.alert(tr('common.error'), tr('profile.couldNotUnblockPleaseTryAgain'));
     }
   }, [blockedTargetId, social?.id, profile?.id]);
 
@@ -788,7 +788,7 @@ function PublicPassportScreenNative() {
   const exitAfterBlock = useExitAfterBlock(username);
   const navHeader = (
     <View style={styles.header}>
-      <Pressable onPress={returnFromProfile} accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} hitSlop={8}>
+      <Pressable onPress={returnFromProfile} accessibilityRole="button" accessibilityLabel={tr('common.back')} style={styles.backBtn} hitSlop={8}>
         <ArrowLeft size={22} color={color.ink} />
       </Pressable>
       <Text style={styles.headerTitle} numberOfLines={1}>
@@ -820,18 +820,18 @@ function PublicPassportScreenNative() {
   async function handleUnmuteFromBadge() {
     if (!profile?.id) return;
     Alert.alert(
-      'Unmute',
-      `Unmute ${displayName}? They will be able to reach you again based on your privacy settings.`,
+      tr('common.unmute'),
+      tr('profile.unmuteTheyWillAbleReachAgainBased2', { displayName }),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Unmute',
+          text: tr('common.unmute'),
           onPress: forThisAccount(async () => {
             const res = await unmuteUser(profile.id);
             if (res.ok) {
               setIsMutedByMe(false);
             } else {
-              Alert.alert('Error', errorCopy(res.error, 'Could not unmute user'));
+              Alert.alert(tr('common.error'), errorCopy(res.error, tr('profile.couldNotUnmuteUser')));
             }
           }),
         },
@@ -870,14 +870,14 @@ function PublicPassportScreenNative() {
           {navHeader}
           <View style={styles.center}>
             <ShieldAlert size={40} color={color.haze} />
-            <Text style={styles.stateTitle}>This user is unavailable</Text>
-            <Text style={styles.stateSub}>You can't view this profile.</Text>
+            <Text style={styles.stateTitle}>{tr('profile.thisUserIsUnavailable')}</Text>
+            <Text style={styles.stateSub}>{tr('profile.youCantViewProfile')}</Text>
             {iBlockedThem && (
               <Pressable
                 style={{ marginTop: space.md, paddingHorizontal: space.xl, paddingVertical: 10, borderRadius: 20, borderWidth: 1, borderColor: color.haze }}
                 onPress={handleUnblock}
               >
-                <Text style={{ fontSize: 13, color: color.mute, fontWeight: '600' }}>Unblock</Text>
+                <Text style={{ fontSize: 13, color: color.mute, fontWeight: '600' }}>{tr('common.unblock')}</Text>
               </Pressable>
             )}
           </View>
@@ -948,7 +948,7 @@ function PublicPassportScreenNative() {
         <View style={{ flex: 1 }}>
           {navHeader}
           <View style={styles.center}>
-            <Text style={styles.stateTitle}>Couldn't load Passport</Text>
+            <Text style={styles.stateTitle}>{tr('profile.couldntLoadPassport')}</Text>
             <Text style={styles.stateSub}>{error}</Text>
           </View>
         </View>
@@ -968,11 +968,11 @@ function PublicPassportScreenNative() {
 
     const followContext = !isOwn && !follow.loading
       ? (follow.isFollowing && follow.followsYou)
-        ? 'Mutual'
+        ? tr('profile.mutual')
         : follow.followsYou
-        ? 'Follows you'
+        ? tr('profile.followsYou')
         : follow.isFollowing
-        ? 'You follow'
+        ? tr('profile.youFollow')
         : undefined
       : undefined;
 
@@ -1012,29 +1012,29 @@ function PublicPassportScreenNative() {
         {!isOwn && isMutedByMe && (
           <Pressable style={styles.mutedBadge} onPress={handleUnmuteFromBadge}>
             <BellOff size={12} color={color.mute} />
-            <Text style={styles.mutedBadgeText}>Muted · tap to unmute</Text>
+            <Text style={styles.mutedBadgeText}>{tr('profile.mutedTapToUnmute')}</Text>
           </Pressable>
         )}
 
         {/* Stats row */}
         <View style={styles.statsRow}>
           {[
-            { n: postcards.length, label: 'Postcards', singular: 'Postcard' },
-            { n: countries, label: 'Countries', singular: 'Country' },
-            { n: cities, label: 'Cities', singular: 'City' },
-            { n: follow.loading ? '—' : follow.followersCount, label: 'Followers', singular: 'Follower', onPress: canOpenFollowLists ? () => openFollowList('followers') : undefined },
-            { n: stampsEarned ?? '—', label: 'Stamps Earned', singular: 'Stamp Earned' },
+            { id: 'Postcards', n: postcards.length, label: tr('profile.postcards'), singular: tr('profile.postcardSingular') },
+            { id: 'Countries', n: countries, label: tr('passport.countriesLabel'), singular: tr('profile.countrySingular') },
+            { id: 'Cities', n: cities, label: tr('profile.cities'), singular: tr('profile.citySingular') },
+            { id: 'Followers', n: follow.loading ? '—' : follow.followersCount, label: tr('common.followers'), singular: tr('profile.followerSingular'), onPress: canOpenFollowLists ? () => openFollowList('followers') : undefined },
+            { id: 'Stamps Earned', n: stampsEarned ?? '—', label: tr('profile.stampsEarned'), singular: tr('profile.stampEarned') },
           ].map((item, i) => (
-            <React.Fragment key={item.label}>
+            <React.Fragment key={item.id}>
               {i > 0 && <View style={styles.statsDivider} />}
               <Pressable
                 style={styles.statsCell}
                 onPress={item.onPress}
                 disabled={!item.onPress}
                 accessibilityRole={item.onPress ? 'button' : undefined}
-                testID={item.onPress ? `stats-open-${item.label}` : undefined}
+                testID={item.onPress ? `stats-open-${item.id}` : undefined}
               >
-                <Text style={styles.statsN} testID={`stats-n-${item.label}`}>
+                <Text style={styles.statsN} testID={`stats-n-${item.id}`}>
                   {item.n}
                 </Text>
                 <Text style={styles.statsL}>{item.n === 1 ? item.singular : item.label}</Text>
@@ -1058,17 +1058,17 @@ function PublicPassportScreenNative() {
               </Text>
               <View style={{ flex: 1 }}>
                 <Text style={styles.milestoneBannerTitle}>
-                  {activeMilestone.toLocaleString()} Stamps Earned!
+                  {tr('profile.stampsEarned2', { count: activeMilestone, number: formatNumber(activeMilestone) })}
                 </Text>
                 <Text style={styles.milestoneBannerSub}>
                   {activeMilestone >= 10000
-                    ? "You're a Portava legend!"
+                    ? tr('profile.youreAPortavaLegend')
                     : activeMilestone >= 1000
-                    ? 'An incredible milestone!'
-                    : 'Keep exploring!'}
+                    ? tr('profile.anIncredibleMilestone')
+                    : tr('profile.keepExploring')}
                 </Text>
               </View>
-              <Pressable accessibilityRole="button" accessibilityLabel="Dismiss milestone" onPress={onMilestoneDismiss} hitSlop={12}>
+              <Pressable accessibilityRole="button" accessibilityLabel={tr('profile.dismissMilestone')} onPress={onMilestoneDismiss} hitSlop={12}>
                 <X size={16} color="#92400E" />
               </Pressable>
             </Animated.View>
@@ -1080,13 +1080,13 @@ function PublicPassportScreenNative() {
           <View style={styles.trophyRow}>
             <Trophy size={13} color="#D97706" />
             <Text style={styles.trophyText}>
-              Featured by Portava · {(profile as any).featuredCount} {(profile as any).featuredCount === 1 ? 'time' : 'times'}
+              {tr('profile.featuredByPortavaTimes', { count: (profile as any).featuredCount })}
             </Text>
             <Pressable
               onPress={() => router.push('/featured' as any)}
               hitSlop={6}
             >
-              <Text style={styles.trophyLink}>View Featured ›</Text>
+              <Text style={styles.trophyLink}>{tr('profile.viewFeatured')}</Text>
             </Pressable>
           </View>
         )}
@@ -1105,7 +1105,7 @@ function PublicPassportScreenNative() {
           >
             <Users size={12} color={color.mute} />
             <Text style={styles.followingText}>
-              Following {follow.followingCount} {follow.followingCount === 1 ? 'traveler' : 'travelers'}
+              {tr('profile.followingTravelers', { count: follow.followingCount })}
             </Text>
           </Pressable>
         )}
@@ -1122,7 +1122,7 @@ function PublicPassportScreenNative() {
         {social?.isPrivate && !isOwn && (
           <View style={styles.privateNote}>
             <Users size={14} color={color.mute} />
-            <Text style={styles.privateText}>This profile is private. Add as a friend to see more.</Text>
+            <Text style={styles.privateText}>{tr('profile.thisProfilePrivateAddFriendSeeMore')}</Text>
           </View>
         )}
 
@@ -1170,7 +1170,7 @@ function PublicPassportScreenNative() {
               {!canViewAbout ? (
                 <View style={styles.privateNote}>
                   <Users size={14} color={color.mute} />
-                  <Text style={styles.privateText}>This profile is private. Add as a friend to see more.</Text>
+                  <Text style={styles.privateText}>{tr('profile.thisProfilePrivateAddFriendSeeMore')}</Text>
                 </View>
               ) : (
                 <>
@@ -1181,27 +1181,27 @@ function PublicPassportScreenNative() {
                   {social && (
                     <View style={{ gap: space.md, marginTop: space.sm }}>
                       {((social.travelStyles?.length ?? 0) > 0 || social.travelPace || social.budgetStyle) && (
-                        <AboutRow label="TRAVEL STYLE">
-                          {(social.travelStyles ?? []).map((ts) => <InfoChip key={ts} label={ts} />)}
-                          {social.travelPace && <InfoChip label={`${social.travelPace} pace`} accent />}
-                          {social.budgetStyle && <InfoChip label={social.budgetStyle} />}
+                        <AboutRow label={tr('profile.travelStyle2')}>
+                          {(social.travelStyles ?? []).map((ts) => <InfoChip key={ts} label={travelWord(ts)} />)}
+                          {social.travelPace && <InfoChip label={tr('profile.pace', { travelPace: travelWord(social.travelPace) })} accent />}
+                          {social.budgetStyle && <InfoChip label={travelWord(social.budgetStyle)} />}
                         </AboutRow>
                       )}
                       {(social.spokenLanguages?.length ?? 0) > 0 && (
-                        <AboutRow label="SPEAKS">
-                          {(social.spokenLanguages ?? []).map((lang) => <InfoChip key={lang} label={lang} />)}
+                        <AboutRow label={tr('profile.speaks')}>
+                          {(social.spokenLanguages ?? []).map((lang) => <InfoChip key={lang} label={codeText(lang)} />)}
                         </AboutRow>
                       )}
                       {(social.lookingFor?.length ?? 0) > 0 && (
-                        <AboutRow label="LOOKING FOR">
-                          {(social.lookingFor ?? []).map((lf) => <InfoChip key={lf} label={lf} />)}
+                        <AboutRow label={tr('profile.lookingFor2')}>
+                          {(social.lookingFor ?? []).map((lf) => <InfoChip key={lf} label={travelWord(lf)} />)}
                         </AboutRow>
                       )}
                       {((social.availabilityTags?.length ?? 0) > 0 || social.planningStyle) && (
-                        <AboutRow label="AVAILABILITY">
-                          {(social.availabilityTags ?? []).map((tag) => <InfoChip key={tag} label={tag} />)}
+                        <AboutRow label={tr('profile.availability2')}>
+                          {(social.availabilityTags ?? []).map((tag) => <InfoChip key={tag} label={travelWord(tag)} />)}
                           {social.planningStyle && (
-                            <InfoChip label={social.planningStyle.replace(/_/g, ' ')} accent />
+                            <InfoChip label={travelWord(social.planningStyle)} accent />
                           )}
                         </AboutRow>
                       )}
@@ -1268,7 +1268,7 @@ const styles = StyleSheet.create({
   statsCell: { flex: 1, alignItems: 'center' },
   statsDivider: { width: 1, height: 28, backgroundColor: color.haze },
   statsN: { ...t.heading, color: color.ink, fontSize: 18 },
-  statsL: { fontFamily: 'Courier', fontSize: 9, color: color.mute, fontWeight: '700' },
+  statsL: { fontFamily: 'Courier', fontSize: 9, color: color.mute, fontWeight: '700', textAlign: 'center' },
 
   milestoneBanner: {
     flexDirection: 'row', alignItems: 'center', gap: space.sm,
@@ -1384,7 +1384,7 @@ const styles = StyleSheet.create({
   },
   menuOverlay: {
     flex: 1, backgroundColor: 'rgba(17,17,15,0.3)',
-    alignItems: 'flex-end', paddingTop: 60, paddingRight: space.lg,
+    alignItems: 'flex-end', paddingTop: 60, paddingEnd: space.lg,
   },
   menuCard: {
     backgroundColor: color.paperRaised, borderRadius: radius.md,

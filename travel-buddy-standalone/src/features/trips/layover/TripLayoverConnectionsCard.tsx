@@ -30,7 +30,7 @@ import {
 } from './tripLayoverConnections.ts';
 import type { ApiRead } from '../shared/tripApi.ts';
 import { recordTripFlightGate } from './tripLayoverConnections.ts';
-import { TripFlightGateControl } from './TripFlightGateControl.tsx';
+import { TripFlightGateControl } from './TripFlightGateControl.tsx'; import { inOrder, tr } from '../../../i18n/index.ts'; import { ltrInput } from '../../../i18n/direction.ts';
 
 interface Props {
   tripId: string;
@@ -104,10 +104,10 @@ export function TripLayoverConnectionsCard({ tripId, load = fetchLayoverConnecti
         <View style={s.row}>
           <CloudOff size={14} color={color.mute} />
           <View style={{ flex: 1 }}>
-            <Text style={s.title}>Layovers unavailable</Text>
-            <Text style={s.detail}>We couldn&apos;t read this trip&apos;s flights. Nothing about your connections was decided.</Text>
+            <Text style={s.title}>{tr('layover.layoversUnavailable')}</Text>
+            <Text style={s.detail}>{tr('layover.weCouldntReadTripsFlightsNothingAbout')}</Text>
             <Pressable onPress={() => void run()} style={s.button} testID="trip-layovers-retry" accessibilityRole="button">
-              <Text style={s.buttonText}>Try again</Text>
+              <Text style={s.buttonText}>{tr('common.tryAgain')}</Text>
             </Pressable>
           </View>
         </View>
@@ -124,7 +124,7 @@ export function TripLayoverConnectionsCard({ tripId, load = fetchLayoverConnecti
         onChangeText={(v) => { setEntry((e) => ({ ...e, [k]: v })); addKey.current = null; }}
         placeholder={placeholder}
         autoCapitalize="characters"
-        style={s.input}
+        style={[s.input, ltrInput()]}
         testID={`trip-flight-${k}`}
         accessibilityLabel={label}
       />
@@ -136,21 +136,21 @@ export function TripLayoverConnectionsCard({ tripId, load = fetchLayoverConnecti
       <View style={s.row}>
         <Plane size={14} color={color.deep} />
         <View style={{ flex: 1 }}>
-          <Text style={s.title}>Layovers on this trip</Text>
-          {read.data.degraded ? <Text style={s.detail} testID="trip-layovers-degraded">Some airport details could not be read; a risk may show as unknown.</Text> : null}
+          <Text style={s.title}>{tr('layover.layoversOnThisTrip')}</Text>
+          {read.data.degraded ? <Text style={s.detail} testID="trip-layovers-degraded">{tr('layover.someAirportDetailsCouldNotReadRisk')}</Text> : null}
           {connections.length === 0 ? (
-            <Text style={s.detail} testID="trip-layovers-none">No connection between this trip&apos;s flights yet. Add your flights and a layover between them appears here.</Text>
+            <Text style={s.detail} testID="trip-layovers-none">{tr('layover.noConnectionBetweenTripsFlightsYetAdd')}</Text>
           ) : connections.map((c) => {
             const result = startResult[c.key];
             const risky = c.missedConnection.risk === 'at_risk' || c.missedConnection.risk === 'missed';
             return (
               <View key={c.key} style={s.connection} testID={`trip-layover-${c.key}`}>
-                <Text style={s.connTitle}>{c.airport} · {c.status === 'detected' ? gapWords(c.gapMinutes) : 'gap unknown'}</Text>
-                <Text style={s.detail}>{c.arrivalSegment.designator ?? 'Flight'} → {c.departureSegment.designator ?? 'flight'} · {bookingWords(c.connectionType)}</Text>
-                {c.terminalChange ? <Text style={s.detail} testID={`trip-layover-terminal-${c.key}`}>Terminal change: {c.arrivalSegment.arrivalTerminal} → {c.departureSegment.departureTerminal}</Text> : null}
+                <Text style={s.connTitle}>{c.airport} · {c.status === 'detected' ? gapWords(c.gapMinutes) : tr('layover.gapUnknown')}</Text>
+                <Text style={s.detail}>{inOrder(c.arrivalSegment.designator ?? tr('layover.arrivingFlight'), c.departureSegment.designator ?? tr('layover.onwardFlight'))} · {bookingWords(c.connectionType)}</Text>
+                {c.terminalChange ? <Text style={s.detail} testID={`trip-layover-terminal-${c.key}`}>{tr('layover.terminalChange', { inOrder: inOrder(String(c.arrivalSegment.arrivalTerminal), String(c.departureSegment.departureTerminal)) })}</Text> : null}
                 <TripFlightGateControl tripId={tripId} flight={c.departureSegment} record={recordGate} onRecorded={() => void run()} />{/* census-layover L153: the gate the traveller sees */}
                 {c.status === 'undetermined' ? (
-                  <Text style={s.detail} testID={`trip-layover-undetermined-${c.key}`}>Not enough to go on: {unknownWords(c.unknowns)}.</Text>
+                  <Text style={s.detail} testID={`trip-layover-undetermined-${c.key}`}>{tr('layover.notEnoughGo', { unknownWords: unknownWords(c.unknowns) })}</Text>
                 ) : (
                   <View style={s.inline}>
                     {risky ? <AlertTriangle size={12} color={color.warn} /> : null}
@@ -159,17 +159,17 @@ export function TripLayoverConnectionsCard({ tripId, load = fetchLayoverConnecti
                 )}
                 {c.session ? (
                   <View style={s.inline}>
-                    <Text style={s.status} testID={`trip-layover-state-${c.key}`}>Layover: {stateWords(c.session.state)}</Text>
+                    <Text style={s.status} testID={`trip-layover-state-${c.key}`}>{tr('layover.layover2', { stateWords: stateWords(c.session.state) })}</Text>
                     <Pressable onPress={() => openSession(c.session!.sessionId)} style={s.button} testID={`trip-layover-open-${c.key}`} accessibilityRole="button">
-                      <Text style={s.buttonText}>Open</Text>
+                      <Text style={s.buttonText}>{tr('layover.open')}</Text>
                     </Pressable>
                   </View>
                 ) : c.status === 'detected' ? (
                   <Pressable
-                    accessibilityLabel="Start this layover"
+                    accessibilityLabel={tr('layover.startThisLayover')}
                     accessibilityState={{ busy: Boolean(starting === c.key) }}
                     onPress={() => void onStart(c)} disabled={starting !== null} style={[s.button, s.primary]} testID={`trip-layover-start-${c.key}`} accessibilityRole="button">
-                    {starting === c.key ? <ActivityIndicator size="small" color="#fff" /> : <Text style={[s.buttonText, s.primaryText]}>Start this layover</Text>}
+                    {starting === c.key ? <ActivityIndicator size="small" color="#fff" /> : <Text style={[s.buttonText, s.primaryText]}>{tr('layover.startThisLayover')}</Text>}
                   </Pressable>
                 ) : null}
                 {result && result.state !== 'done' ? <Text style={[s.detail, { color: color.ink, fontWeight: '600' }]} testID={`trip-layover-not-started-${c.key}`}>{writeFailureText(result)}</Text> : null}
@@ -178,24 +178,24 @@ export function TripLayoverConnectionsCard({ tripId, load = fetchLayoverConnecti
           })}
           {entryOpen ? (
             <View style={s.entry} testID="trip-flight-entry">
-              {field('flight', 'Flight', 'BA286')}
-              <View style={s.pair}>{field('departureAirport', 'From', 'SFO')}{field('arrivalAirport', 'To', 'LHR')}</View>
-              {field('departureLocal', 'Leaves (local time there)', 'YYYY-MM-DD HH:MM')}
-              {field('arrivalLocal', 'Lands (local time there)', 'YYYY-MM-DD HH:MM')}
-              <View style={s.pair}>{field('departureTerminal', 'Terminal (from)', 'optional')}{field('arrivalTerminal', 'Terminal (to)', 'optional')}</View>
-              {field('bookingRef', 'Booking reference', 'optional')}
+              {field('flight', tr('layover.fieldFlight'), 'BA286')}
+              <View style={s.pair}>{field('departureAirport', tr('layover.fieldFrom'), 'SFO')}{field('arrivalAirport', tr('layover.fieldTo'), 'LHR')}</View>
+              {field('departureLocal', tr('layover.leavesLocalTimeThere'), 'YYYY-MM-DD HH:MM')}
+              {field('arrivalLocal', tr('layover.landsLocalTimeThere'), 'YYYY-MM-DD HH:MM')}
+              <View style={s.pair}>{field('departureTerminal', tr('layover.terminalFrom'), tr('layover.fieldOptional'))}{field('arrivalTerminal', tr('layover.terminalTo'), tr('layover.fieldOptional'))}</View>
+              {field('bookingRef', tr('layover.bookingReference'), tr('layover.fieldOptional'))}
               {entryProblem ? <Text style={[s.detail, { color: color.ink, fontWeight: '600' }]} testID="trip-flight-problem">{entryProblem}</Text> : null}
               <Pressable
-                accessibilityLabel="Add flight"
+                accessibilityLabel={tr('layover.addFlight')}
                 accessibilityState={{ busy: Boolean(adding) }}
                 onPress={() => void onAdd()} disabled={adding} style={[s.button, s.primary]} testID="trip-flight-save" accessibilityRole="button">
-                {adding ? <ActivityIndicator size="small" color="#fff" /> : <Text style={[s.buttonText, s.primaryText]}>Add flight</Text>}
+                {adding ? <ActivityIndicator size="small" color="#fff" /> : <Text style={[s.buttonText, s.primaryText]}>{tr('layover.addFlight')}</Text>}
               </Pressable>
               {addResult && addResult.state !== 'done' ? <Text style={[s.detail, { color: color.ink, fontWeight: '600' }]} testID="trip-flight-not-added">{writeFailureText(addResult)}</Text> : null}
             </View>
           ) : (
             <Pressable onPress={() => setEntryOpen(true)} style={s.button} testID="trip-flight-add" accessibilityRole="button">
-              <Text style={s.buttonText}>Add a flight</Text>
+              <Text style={s.buttonText}>{tr('layover.addAFlight')}</Text>
             </Pressable>
           )}
         </View>

@@ -42,14 +42,14 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { space, radius, type as t } from '../../../theme/tokens.ts';
 import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts';
 import { TypedMessageRenderer, rendersTypedKind } from '../kinds/TypedMessageRenderer.tsx';
-import { acknowledgeAnnouncement, respondToAction } from '../coordination/coordinationApi.ts'; import { parseKindEnvelope, type RunningShare } from '../kinds/kindsApi.ts'; import { askToEndShare } from '../kinds/otherShares.ts';
+import { acknowledgeAnnouncement, respondToAction } from '../coordination/coordinationApi.ts'; import { parseKindEnvelope, type RunningShare } from '../kinds/kindsApi.ts'; import { askToEndShare } from '../kinds/otherShares.ts'; import { ownWords } from '../kinds/ownWords.ts';
 import {
   PANEL_DRAWN_KINDS,
   fetchLayers,
   layeredStreamIds,
   type LayerItemView,
   type LayersResponse,
-} from './layersApi.ts';
+} from './layersApi.ts'; import { isolate, ltrText, tr } from '../../../i18n/index.ts';
 
 export interface LayerMessage {
   id: string;
@@ -73,10 +73,10 @@ export function senderLabelFor(
   viewerId: string | null,
 ): string | null {
   if (!senderId) return null;
-  if (viewerId !== null && senderId === viewerId) return 'You';
+  if (viewerId !== null && senderId === viewerId) return tr('telegraph.yourself');
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i]!;
-    if (m.senderId === senderId && m.senderName) return m.senderHandle ? `${m.senderName} @${m.senderHandle}` : m.senderName;
+    if (m.senderId === senderId && m.senderName) return m.senderHandle ? `${isolate(m.senderName)} ${ltrText(`@${m.senderHandle}`)}` : m.senderName;
   }
   return null;
 }
@@ -102,16 +102,16 @@ export interface SemanticLayersStripProps {
 }
 
 const OPEN_WORDS: Record<string, string> = {
-  action_unanswered: 'Waiting for an answer',
-  acknowledgement_pending: 'Please acknowledge',
-  decision_open: 'Undecided',
-  commitment_open: 'Agreed, not done yet',
+  action_unanswered: tr('telegraph.waitingForAnAnswer'),
+  acknowledgement_pending: tr('telegraph.pleaseAcknowledge'),
+  decision_open: tr('telegraph.undecided'),
+  commitment_open: tr('telegraph.agreedNotDoneYet'),
 };
 const NOW_WORDS: Record<string, string> = {
-  declared_status: 'Status',
-  rendezvous: 'Meet here',
-  location_scope: 'Location',
-  safety: 'Safety',
+  declared_status: tr('telegraph.statusWord'),
+  rendezvous: tr('telegraph.meetHere'),
+  location_scope: tr('telegraph.location2'),
+  safety: tr('telegraph.safetyWord'),
 };
 
 export function SemanticLayersStrip({
@@ -158,7 +158,7 @@ export function SemanticLayersStrip({
   const answer = useCallback(
     async (messageId: string, response: 'CONFIRMED' | 'DECLINED') => {
       const r = await respondToAction(threadId, messageId, response);
-      if (!r.ok) { setError(r.message ?? 'Your answer was not saved.'); return; }
+      if (!r.ok) { setError(r.message ?? tr('telegraph.yourAnswerNotSaved')); return; }
       setError(null);
       if (initialResponse === null) void load();
     },
@@ -167,7 +167,7 @@ export function SemanticLayersStrip({
   const acknowledge = useCallback(
     async (messageId: string) => {
       const r = await acknowledgeAnnouncement(threadId, messageId);
-      if (!r.ok) { setError(r.message ?? 'Your acknowledgement was not saved.'); return; }
+      if (!r.ok) { setError(r.message ?? tr('telegraph.yourAcknowledgementNotSaved')); return; }
       setError(null);
       if (initialResponse === null) void load();
     },
@@ -186,7 +186,7 @@ export function SemanticLayersStrip({
     // R2: a safety item says WHO — the stream it left is where that was said.
     const sender = item.nowReason === 'safety' ? (
       <Text style={styles.sender} testID={`telegraph-layer-sender-${item.messageId}`}>
-        {senderLabelFor(messages, item.senderId, viewerId) ?? 'Someone'}
+        {senderLabelFor(messages, item.senderId, viewerId) ?? tr('common.someone')}
       </Text>
     ) : null;
     if (m && rendersTypedKind(m.msgType ?? null)) {
@@ -205,11 +205,11 @@ export function SemanticLayersStrip({
             <Pressable
               testID={`telegraph-layer-decline-${item.messageId}`}
               accessibilityRole="button"
-              accessibilityLabel="Decline"
+              accessibilityLabel={tr('common.decline')}
               onPress={() => void answer(item.messageId, 'DECLINED')}
               style={styles.chip}
             >
-              <Text style={styles.chipText}>Decline</Text>
+              <Text style={styles.chipText}>{tr('common.decline')}</Text>
             </Pressable>
           ) : null}
           {endIt}
@@ -221,14 +221,14 @@ export function SemanticLayersStrip({
       <View key={item.messageId} style={styles.row} testID={`telegraph-layer-item-${item.messageId}`}>
         {sender}
         <Text style={styles.word}>{word ?? item.kind}</Text>
-        <Text style={styles.title} numberOfLines={1}>{item.title ?? ''}</Text>
+        <Text style={styles.title} numberOfLines={1}>{(item.kind === 'ACTION_PROPOSAL' || item.nowReason === 'safety' ? ownWords(item.title) : item.title) ?? ''}</Text>
         {item.kind === 'ACTION_PROPOSAL' && item.openReason === 'action_unanswered' && !mine ? (
           <View style={styles.chips}>
-            <Pressable testID={`telegraph-layer-confirm-${item.messageId}`} accessibilityRole="button" accessibilityLabel="Confirm" onPress={() => void answer(item.messageId, 'CONFIRMED')} style={styles.chip}>
-              <Text style={styles.chipText}>Confirm</Text>
+            <Pressable testID={`telegraph-layer-confirm-${item.messageId}`} accessibilityRole="button" accessibilityLabel={tr('common.confirm')} onPress={() => void answer(item.messageId, 'CONFIRMED')} style={styles.chip}>
+              <Text style={styles.chipText}>{tr('common.confirm')}</Text>
             </Pressable>
-            <Pressable testID={`telegraph-layer-decline-${item.messageId}`} accessibilityRole="button" accessibilityLabel="Decline" onPress={() => void answer(item.messageId, 'DECLINED')} style={styles.chip}>
-              <Text style={styles.chipText}>Decline</Text>
+            <Pressable testID={`telegraph-layer-decline-${item.messageId}`} accessibilityRole="button" accessibilityLabel={tr('common.decline')} onPress={() => void answer(item.messageId, 'DECLINED')} style={styles.chip}>
+              <Text style={styles.chipText}>{tr('common.decline')}</Text>
             </Pressable>
           </View>
         ) : null}
@@ -241,13 +241,13 @@ export function SemanticLayersStrip({
     <View style={styles.wrap} testID="telegraph-semantic-layers">
       {now.length > 0 ? (
         <View testID="telegraph-layer-now">
-          <Text style={styles.label}>NOW</Text>
+          <Text style={styles.label}>{tr('telegraph.now')}</Text>
           {now.map(draw)}
         </View>
       ) : null}
       {plan.length > 0 ? (
         <View testID="telegraph-layer-plan">
-          <Text style={styles.label}>OPEN</Text>
+          <Text style={styles.label}>{tr('telegraph.open3')}</Text>
           {plan.map(draw)}
         </View>
       ) : null}
@@ -264,7 +264,7 @@ function ownShare(item: LayerItemView, m: LayerMessage | undefined, mine: boolea
   if (!mine || item.nowReason !== 'location_scope') return null;
   const said = (m ? parseKindEnvelope(m.msgType ?? null, m.body ?? null)?.payload : { label: item.title, expiresAt: item.expiresAt }) as { label?: unknown; expiresAt?: unknown } | null | undefined;
   if (typeof said?.expiresAt !== 'string' || !(Date.parse(said.expiresAt) > Date.now())) return null;
-  return { id: item.messageId, label: typeof said.label === 'string' ? said.label : 'Location', expiresAt: said.expiresAt };
+  return { id: item.messageId, label: typeof said.label === 'string' ? said.label : tr('telegraph.location2'), expiresAt: said.expiresAt };
 }
 
 function makeStyles(p: TelegraphPalette) {
@@ -296,11 +296,11 @@ function EndIt({ share, styles, ended }: { share: RunningShare; styles: ReturnTy
     <Pressable
       testID={`telegraph-layer-end-${share.id}`}
       accessibilityRole="button"
-      accessibilityLabel="End it"
+      accessibilityLabel={tr('telegraph.endIt')}
       onPress={() => askToEndShare(share, ended)}
       style={styles.chip}
     >
-      <Text style={styles.chipText}>End it</Text>
+      <Text style={styles.chipText}>{tr('telegraph.endIt')}</Text>
     </Pressable>
   );
 }

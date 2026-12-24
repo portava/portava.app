@@ -23,7 +23,7 @@ import React, {
 } from 'react';
 import {
   Alert, FlatList,
-  PanResponder,
+  PanResponder, Platform,
   View,
   Text,
   Pressable,
@@ -99,7 +99,7 @@ import { useFsqPhoto } from '../../hooks/useFsqPhoto.ts';
 import { resolveHeaderImage } from '../../lib/visuals/resolveHeaderImage.ts';
 import type { HeaderCandidate } from '../../lib/visuals/resolveHeaderImage.ts';
 import { fallbackUriFor } from '../../lib/visuals/fallbackAssets.ts';
-import { AiRepresentationLabel } from '../visuals/AiRepresentationLabel.tsx'; import { formatISODay } from '../../lib/dateTime/formatters.ts';
+import { AiRepresentationLabel } from '../visuals/AiRepresentationLabel.tsx'; import { CARD_CASE, cardCode } from './cardWords.ts'; import { commaList } from '../../features/map/commaList.ts'; import { formatISODay } from '../../lib/dateTime/formatters.ts'; import { formatDate, formatDecimal, formatUsd, formatSpan, formatDistance, tr, isRTL, codeText, countryName, placeWithCountry } from '../../i18n/index.ts'; import { scrolledFromStart } from '../../i18n/direction.ts';
 
 // ── §35 telemetry ─────────────────────────────────────────────────────────────
 //
@@ -221,16 +221,16 @@ const AnimatedFlatList = Animated.createAnimatedComponent(FlatList<MapEntity>);
  * read through their own guards.
  */
 function getEntityPeekLabel(entity: MapEntity | undefined): string {
-  if (!entity) return 'Nearby';
+  if (!entity) return tr('map.nearby');
   const obj = objectOf(entity);
   if (obj) return obj.title;
   if (entity.type === 'stamps') {
-    return passportCardPayload(entity.payload)?.country ?? 'Country';
+    const country = passportCardPayload(entity.payload)?.country; return country ? countryName(country) : tr('map.country');
   }
   if (entity.type === 'places') {
-    return discoveryPlaceOf(entity)?.name ?? 'Place';
+    return discoveryPlaceOf(entity)?.name ?? tr('map.place');
   }
-  return 'Nearby';
+  return tr('map.nearby');
 }
 
 /**
@@ -284,8 +284,8 @@ function PeekStrip({
         style={cs.peekRow}
         onPress={isAtCollapsed ? () => onMoveToDetent('medium') : undefined}
         accessibilityRole="button"
-        accessibilityLabel={isAtCollapsed ? 'Expand map card' : undefined}
-        accessibilityHint={isAtCollapsed ? 'Double-tap to expand' : undefined}
+        accessibilityLabel={isAtCollapsed ? tr('map.expandMapCard') : undefined}
+        accessibilityHint={isAtCollapsed ? tr('map.doubleTapToExpand') : undefined}
       >
         {cfg ? (
           <View style={[cs.peekBadge, { backgroundColor: cfg.color + '22' }]}>
@@ -305,7 +305,7 @@ function PeekStrip({
           hitSlop={10}
           style={cs.peekActionBtn}
           accessibilityRole="button"
-          accessibilityLabel={isAtFull ? 'Collapse card' : 'Expand card'}
+          accessibilityLabel={isAtFull ? tr('map.collapseCard') : tr('map.expandCard')}
           testID="peek-detent-btn"
         >
           {isAtFull
@@ -323,7 +323,7 @@ function PeekStrip({
 function BuddyCardBody({ obj }: { obj: MapObject }) {
   const cfg = MAP_LAYER_CONFIG.buddies;
   const p = buddyCardPayload(obj);
-  const cats = (p?.categories ?? []).slice(0, 2).join(' · ');
+  const cats = (p?.categories ?? []).slice(0, 2).map(cardCode).join(' · ');
   return (
     <>
       <View style={cs.topRow}>
@@ -341,7 +341,7 @@ function BuddyCardBody({ obj }: { obj: MapObject }) {
         {p?.averageRating != null && (
           <View style={cs.chip}>
             <Star size={10} color="#F59E0B" fill="#F59E0B" />
-            <Text style={cs.chipText}>{p.averageRating.toFixed(1)}</Text>
+            <Text style={cs.chipText}>{formatDecimal(p.averageRating.toFixed(1))}</Text>
           </View>
         )}
         {p?.city ? (
@@ -352,12 +352,12 @@ function BuddyCardBody({ obj }: { obj: MapObject }) {
         ) : null}
         {p?.hourlyRateUsd != null && (
           <View style={cs.chip}>
-            <Text style={cs.chipText}>${p.hourlyRateUsd}/hr</Text>
+            <Text style={cs.chipText}>{tr('map.hr', { usd: formatUsd(p.hourlyRateUsd) })}</Text>
           </View>
         )}
         <View style={[cs.chip, cs.statusChip]}>
           <View style={cs.statusDot} />
-          <Text style={[cs.chipText, { color: color.success }]}>Available</Text>
+          <Text style={[cs.chipText, { color: color.success }]}>{tr('map.available')}</Text>
         </View>
       </View>
     </>
@@ -379,7 +379,7 @@ function EventCardBody({ obj }: { obj: MapObject }) {
     isLive && Number.isFinite(endsAtMs) ? Math.round((endsAtMs - now) / 60000) : null;
 
   const dateLabel = p?.startsAt
-    ? new Date(p.startsAt).toLocaleDateString(undefined, {
+    ? formatDate(p.startsAt, {
         weekday: 'short', month: 'short', day: 'numeric',
       })
     : null;
@@ -408,7 +408,7 @@ function EventCardBody({ obj }: { obj: MapObject }) {
         {isLive ? (
           <View style={[cs.chip, cs.liveChip]}>
             <View style={cs.liveDot} />
-            <Text style={[cs.chipText, { color: '#DC2626' }]}>LIVE</Text>
+            <Text style={[cs.chipText, { color: '#DC2626' }]}>{tr('map.live2')}</Text>
           </View>
         ) : dateLabel ? (
           <View style={cs.chip}>
@@ -418,7 +418,7 @@ function EventCardBody({ obj }: { obj: MapObject }) {
         ) : null}
         {minutesLeft != null && minutesLeft >= 0 && (
           <View style={cs.chip}>
-            <Text style={cs.chipText}>Ends in {minutesLeft}m</Text>
+            <Text style={cs.chipText}>{tr('map.endsIn', { span: formatSpan(minutesLeft, 'minute') })}</Text>
           </View>
         )}
       </View>
@@ -463,10 +463,10 @@ function GemCardBody({ obj }: { obj: MapObject }) {
  */
 function verificationLabel(level: string | null | undefined): string | null {
   switch (level) {
-    case 'community':    return 'Community verified';
-    case 'guide':        return 'Guide verified';
-    case 'gps_verified': return 'GPS verified';
-    case 'admin':        return 'Portava verified';
+    case 'community':    return tr('map.communityVerified');
+    case 'guide':        return tr('map.guideVerified');
+    case 'gps_verified': return tr('map.gpsVerified');
+    case 'admin':        return tr('map.portavaVerified');
     default:             return null;
   }
 }
@@ -476,10 +476,10 @@ function TripCardBody({ obj }: { obj: MapObject }) {
   const p = tripCardPayload(obj);
   const dateRange = [p?.startDate, p?.endDate]
     .filter((d): d is string => !!d)
-    .map((d) => formatISODay(d, undefined, { month: 'short', day: 'numeric' }))
+    .map((d) => formatISODay(d, { month: 'short', day: 'numeric' }))
     .join(' – ');
   const where = p?.destinationCity
-    ? `${p.destinationCity}${p.destinationCountry ? `, ${p.destinationCountry}` : ''}`
+    ? placeWithCountry(p.destinationCity, p.destinationCountry)
     : null;
   return (
     <>
@@ -509,7 +509,7 @@ function TripCardBody({ obj }: { obj: MapObject }) {
             MapObject and `visibility` came back undefined. */}
         {p?.visibility ? (
           <View style={cs.chip}>
-            <Text style={cs.chipText}>{p.visibility}</Text>
+            <Text style={cs.chipText}>{cardCode(p.visibility)}</Text>
           </View>
         ) : null}
       </View>
@@ -520,7 +520,7 @@ function TripCardBody({ obj }: { obj: MapObject }) {
 function FriendCardBody({ obj }: { obj: MapObject }) {
   const cfg = MAP_LAYER_CONFIG.friends;
   const p = friendCardPayload(obj);
-  const locationLabel = p?.city ?? 'Area location';
+  const where = p?.city ? tr('map.near2', { locationLabel: p.city }) : tr('map.areaLocation');
   return (
     <>
       <View style={cs.topRow}>
@@ -537,13 +537,13 @@ function FriendCardBody({ obj }: { obj: MapObject }) {
           <Text style={cs.primaryText} numberOfLines={1}>{obj.title}</Text>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
             <MapPin size={10} color={color.mute} />
-            <Text style={cs.secondaryText} numberOfLines={1}>Near {locationLabel}</Text>
+            <Text style={cs.secondaryText} numberOfLines={1}>{where}</Text>
           </View>
         </View>
       </View>
       <View style={[cs.chip, { alignSelf: 'flex-start' }]}>
         <View style={[cs.statusDot, { backgroundColor: cfg.color }]} />
-        <Text style={[cs.chipText, { color: cfg.color }]}>Open to meet</Text>
+        <Text style={[cs.chipText, { color: cfg.color }]}>{tr('map.openToMeet')}</Text>
       </View>
     </>
   );
@@ -578,7 +578,7 @@ function PlaceCardBody({ place }: { place: DiscoveryPlace }) {
   // Category fallback — never show a plain MapPin icon; use themed emoji instead.
   const fallbackDesc = getPlaceCategoryFallback(place.category);
   // Specific sub-type label (e.g. "café") if available, otherwise category.
-  const typeLabel = (place.type ?? place.category).replace(/_/g, ' ');
+  const typeLabel = cardCode(place.type ?? place.category);
   // When AI-generated, fetch FSQ independently — a real photo can override the AI candidate.
   const _carouselHeaderSource = (place as any).headerImageSource as string | null | undefined;
   const _carouselFsqPassthrough = _carouselHeaderSource === 'ai_generated'
@@ -642,7 +642,7 @@ function PlaceCardBody({ place }: { place: DiscoveryPlace }) {
         {place.rating != null && (
           <View style={cs.chip}>
             <Star size={10} color="#F59E0B" fill="#F59E0B" />
-            <Text style={cs.chipText}>{place.rating.toFixed(1)}</Text>
+            <Text style={cs.chipText}>{formatDecimal(place.rating.toFixed(1))}</Text>
           </View>
         )}
         {place.distanceKm != null && (
@@ -650,8 +650,8 @@ function PlaceCardBody({ place }: { place: DiscoveryPlace }) {
             <MapPin size={10} color={color.mute} />
             <Text style={cs.chipText}>
               {place.distanceKm < 1
-                ? `${Math.round(place.distanceKm * 1000)}m`
-                : `${place.distanceKm}km`}
+                ? formatDistance(Math.round(place.distanceKm * 1000), 'm', 'tiny')
+                : formatDistance(place.distanceKm, 'km', 'tiny')}
             </Text>
           </View>
         )}
@@ -683,7 +683,7 @@ function StampCardBody({ payload }: { payload: PassportCountryPayload }) {
           <Stamp size={18} color="#fff" />
         </View>
         <View style={cs.topText}>
-          <Text style={cs.primaryText} numberOfLines={1}>{country}</Text>
+          <Text style={cs.primaryText} numberOfLines={1}>{countryName(country)}</Text>
           {cityLabel ? (
             <Text style={cs.secondaryText} numberOfLines={1}>{cityLabel}</Text>
           ) : null}
@@ -693,13 +693,13 @@ function StampCardBody({ payload }: { payload: PassportCountryPayload }) {
         <View style={cs.chip}>
           <Stamp size={10} color={cfg.color} />
           <Text style={[cs.chipText, { color: cfg.color }]}>
-            {stampCount} {stampCount === 1 ? 'stamp' : 'stamps'}
+            {tr('map.stampCount', { count: stampCount })}
           </Text>
         </View>
         {cities.length > 0 && (
           <View style={cs.chip}>
             <MapPin size={10} color={color.mute} />
-            <Text style={cs.chipText}>{cities.length} {cities.length === 1 ? 'city' : 'cities'}</Text>
+            <Text style={cs.chipText}>{tr('map.cityCount', { count: cities.length })}</Text>
           </View>
         )}
       </View>
@@ -713,11 +713,11 @@ function EmptyCard({ onFiltersPress }: { onFiltersPress?: () => void }) {
   return (
     <View style={[cs.card, cs.emptyCard]} accessibilityRole="text">
       <SlidersHorizontal size={22} color={color.mute} />
-      <Text style={cs.emptyTitle}>No results nearby</Text>
-      <Text style={cs.emptyBody}>Try adjusting your filters to see more entities on the map.</Text>
+      <Text style={cs.emptyTitle}>{tr('map.noResultsNearby')}</Text>
+      <Text style={cs.emptyBody}>{tr('map.tryAdjustingFiltersSeeMoreEntitiesMap')}</Text>
       {onFiltersPress && (
         <Pressable style={cs.emptyBtn} onPress={onFiltersPress}>
-          <Text style={cs.emptyBtnText}>Adjust filters</Text>
+          <Text style={cs.emptyBtnText}>{tr('map.adjustFilters')}</Text>
         </Pressable>
       )}
     </View>
@@ -730,8 +730,8 @@ function PassportLoadingCard() {
   return (
     <View style={[cs.card, cs.emptyCard]} accessibilityRole="text">
       <Stamp size={22} color={color.mute} />
-      <Text style={cs.emptyTitle}>Loading your stamps…</Text>
-      <Text style={cs.emptyBody}>Fetching your passport map, hang tight.</Text>
+      <Text style={cs.emptyTitle}>{tr('map.loadingYourStamps')}</Text>
+      <Text style={cs.emptyBody}>{tr('map.fetchingPassportMapHangTight')}</Text>
     </View>
   );
 }
@@ -748,19 +748,19 @@ function PassportErrorCard({
       <View style={cs.errorIconCircle}>
         <AlertTriangle size={20} color="#B45309" />
       </View>
-      <Text style={cs.emptyTitle}>Couldn't load your stamps</Text>
+      <Text style={cs.emptyTitle}>{tr('map.couldntLoadYourStamps')}</Text>
       <Text style={cs.emptyBody}>
-        There was a problem fetching your passport map. Check your connection and try again.
+        {tr('map.thereProblemFetchingPassportMapCheck')}
       </Text>
       {onRetry && (
         <Pressable
           style={cs.retryBtn}
           onPress={onRetry}
           accessibilityRole="button"
-          accessibilityLabel="Retry loading passport stamps"
+          accessibilityLabel={tr('map.retryLoadingPassportStamps')}
         >
           <RefreshCw size={13} color="#fff" />
-          <Text style={cs.emptyBtnText}>Tap to retry</Text>
+          <Text style={cs.emptyBtnText}>{tr('map.tapToRetry')}</Text>
         </Pressable>
       )}
     </View>
@@ -773,8 +773,8 @@ function PlacesLoadingCard() {
   return (
     <View style={[cs.card, cs.emptyCard]} accessibilityRole="text">
       <MapPin size={22} color={color.mute} />
-      <Text style={cs.emptyTitle}>Loading places…</Text>
-      <Text style={cs.emptyBody}>Finding places nearby, hang tight.</Text>
+      <Text style={cs.emptyTitle}>{tr('map.loadingPlaces')}</Text>
+      <Text style={cs.emptyBody}>{tr('map.findingPlacesNearbyHangTight')}</Text>
     </View>
   );
 }
@@ -787,19 +787,19 @@ function PlacesErrorCard({ onRetry }: { onRetry?: () => void }) {
       <View style={cs.errorIconCircle}>
         <AlertTriangle size={20} color="#B45309" />
       </View>
-      <Text style={cs.emptyTitle}>Couldn't load places</Text>
+      <Text style={cs.emptyTitle}>{tr('map.couldntLoadPlaces')}</Text>
       <Text style={cs.emptyBody}>
-        There was a problem fetching nearby places. Check your connection and try again.
+        {tr('map.thereProblemFetchingNearbyPlacesCheck')}
       </Text>
       {onRetry && (
         <Pressable
           style={cs.retryBtn}
           onPress={onRetry}
           accessibilityRole="button"
-          accessibilityLabel="Retry loading places"
+          accessibilityLabel={tr('map.retryLoadingPlaces')}
         >
           <RefreshCw size={13} color="#fff" />
-          <Text style={cs.emptyBtnText}>Tap to retry</Text>
+          <Text style={cs.emptyBtnText}>{tr('map.tapToRetry')}</Text>
         </Pressable>
       )}
     </View>
@@ -812,18 +812,18 @@ function PlacesEmptyCard({ onRetry }: { onRetry?: () => void }) {
   return (
     <View style={[cs.card, cs.emptyCard]} accessibilityRole="text">
       <MapPin size={22} color={color.mute} />
-      <Text style={cs.emptyTitle}>No places found nearby</Text>
+      <Text style={cs.emptyTitle}>{tr('map.noPlacesFoundNearby')}</Text>
       <Text style={cs.emptyBody}>
-        We couldn't find any places in this area. Try a different location or category.
+        {tr('map.weCouldntFindAnyPlacesAreaTry')}
       </Text>
       {onRetry && (
         <Pressable
           style={cs.emptyBtn}
           onPress={onRetry}
           accessibilityRole="button"
-          accessibilityLabel="Refresh places"
+          accessibilityLabel={tr('map.refreshPlaces')}
         >
-          <Text style={cs.emptyBtnText}>Refresh</Text>
+          <Text style={cs.emptyBtnText}>{tr('common.refresh')}</Text>
         </Pressable>
       )}
     </View>
@@ -860,9 +860,9 @@ function EntityFullDetail({
       case 'buddy_zone': {
         const p = buddyCardPayload(obj);
         if (!p) return null;
-        const where = p.city
-          ? `${p.city}${p.country ? `, ${p.country}` : ''}`
-          : p.country;
+        // Either of the two may be missing; the country is shown in the reader's language.
+        const where =
+          placeWithCountry(p.city, p.country);
         return (
           <>
             {p.bio ? (
@@ -870,14 +870,14 @@ function EntityFullDetail({
             ) : null}
             {p.languages.length > 0 && (
               <View style={cs.fullDetailRow}>
-                <Text style={cs.fullDetailLabel}>Languages</Text>
-                <Text style={cs.fullDetailValue}>{p.languages.join(', ')}</Text>
+                <Text style={cs.fullDetailLabel}>{tr('map.languages')}</Text>
+                <Text style={cs.fullDetailValue}>{commaList(p.languages.map(codeText))}</Text>
               </View>
             )}
             {p.responseTimeH != null && (
               <View style={cs.fullDetailRow}>
-                <Text style={cs.fullDetailLabel}>Response time</Text>
-                <Text style={cs.fullDetailValue}>~{p.responseTimeH}h</Text>
+                <Text style={cs.fullDetailLabel}>{tr('map.responseTime')}</Text>
+                <Text style={cs.fullDetailValue}>~{formatSpan(p.responseTimeH, 'hour')}</Text>
               </View>
             )}
             {where ? (
@@ -1010,7 +1010,7 @@ export function MapEntityCard({
         if (res.ok && res.data?.threadId) {
           onBeforeNavigate?.();
           router.push(`/messages/${res.data.threadId}?threadType=direct&otherUserId=${encodeURIComponent(p.userId)}` as any);
-        } else Alert.alert('Could not open conversation', chatNotOpened(res));
+        } else Alert.alert(tr('map.couldNotOpenConversation'), chatNotOpened(res));
       });
       return;
     }
@@ -1046,8 +1046,8 @@ export function MapEntityCard({
           style={[cs.typeBadge, { backgroundColor: cfg.color + '22' }]}
           accessible
           accessibilityRole="button"
-          accessibilityLabel={`${typeLabel} card. Double-tap to view details.`}
-          accessibilityHint="Swipe left or right to browse nearby entities"
+          accessibilityLabel={tr('map.cardDoubleTapViewDetails', { typeLabel })}
+          accessibilityHint={tr('map.swipeLeftRightBrowseNearbyEntities')}
           accessibilityActions={[{ name: 'activate' }]}
           onAccessibilityAction={({ nativeEvent }) => {
             if (nativeEvent.actionName === 'activate') openCard();
@@ -1144,7 +1144,7 @@ export const MapCarousel = forwardRef<MapCarouselRef, MapCarouselProps>(
     ref,
   ) {
     const flatListRef = useRef<FlatList<MapEntity>>(null);
-    const scrollX = useSharedValue(0);
+    const scrollX = useSharedValue(0); const rtl = isRTL(), web = Platform.OS === 'web'; // read here: the scroll worklet cannot ask
 
     // ── Store integration ────────────────────────────────────────────────────
     // previewDetent is the single source of truth for the sheet height tier.
@@ -1230,7 +1230,7 @@ export const MapCarousel = forwardRef<MapCarouselRef, MapCarouselProps>(
 
     const scrollHandler = useAnimatedScrollHandler({
       onScroll: (event) => {
-        scrollX.value = event.contentOffset.x;
+        scrollX.value = scrolledFromStart(event, rtl, web);
       },
     });
 
@@ -1291,7 +1291,7 @@ export const MapCarousel = forwardRef<MapCarouselRef, MapCarouselProps>(
 
     const handleMomentumScrollEnd = useCallback(
       (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-        const offsetX = e.nativeEvent.contentOffset.x;
+        const offsetX = scrolledFromStart(e.nativeEvent, rtl, web);
         const index = Math.round(offsetX / SNAP_INTERVAL);
         const clamped = Math.max(0, Math.min(index, entities.length - 1));
         if (clamped !== activeIndex) {
@@ -1299,7 +1299,7 @@ export const MapCarousel = forwardRef<MapCarouselRef, MapCarouselProps>(
           onIndexChange(clamped);
         }
       },
-      [entities.length, activeIndex, onIndexChange, emitSelection],
+      [entities.length, activeIndex, onIndexChange, emitSelection, rtl, web],
     );
 
     // Active entity for the peek strip label (falls back to first entity when
@@ -1583,7 +1583,7 @@ const cs = StyleSheet.create({
     fontSize: 12,
     color: color.mute,
     marginTop: 1,
-    textTransform: 'capitalize',
+    textTransform: CARD_CASE,
   },
   chipRow: {
     flexDirection: 'row',
@@ -1606,7 +1606,7 @@ const cs = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
     color: color.mute,
-    textTransform: 'capitalize',
+    textTransform: CARD_CASE,
   },
   greenChip: {
     backgroundColor: '#F0FDF4',
@@ -1636,7 +1636,7 @@ const cs = StyleSheet.create({
   memberAvatarsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginLeft: 4,
+    marginStart: 4,
   },
   // Sizing/shape come from <Avatar size>; this is the overlap ring only.
   memberAvatarRing: {
@@ -1708,7 +1708,7 @@ const cs = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600' as const,
     color: color.mute,
-    textTransform: 'capitalize' as const,
+    textTransform: CARD_CASE,
     minWidth: 80,
   },
   fullDetailValue: {

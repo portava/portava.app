@@ -11,7 +11,7 @@ import { router } from 'expo-router';
 import { Users } from 'lucide-react-native';
 import { getMutualFollows, type MutualFollowUser } from '../../services/follows.ts';
 import { useSession } from '../../context/SessionContext.tsx';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 const MAX_AVATARS = 5;
 
@@ -48,15 +48,15 @@ export function CircleSection({ targetUserId }: Props) {
   const visibleAvatars = mutuals.slice(0, MAX_AVATARS);
   const count = mutuals.length;
   const countLabel =
-    count === 1
-      ? '1 person you both know'
-      : `${count >= 20 ? '20+' : count} people you both know`;
+    (count >= 20 ? tr('circle.twentyOrMoreYouBothKnow') : tr('circle.peopleYouBothKnow', { count })
+
+);
 
   return (
     <View style={cs.section}>
       <View style={cs.headerRow}>
         <Users size={13} color={color.mute} strokeWidth={1.8} />
-        <Text style={cs.heading}>CIRCLE</Text>
+        <Text style={cs.heading}>{tr('circle.circle2')}</Text>
       </View>
 
       <View style={cs.contentRow}>
@@ -65,7 +65,7 @@ export function CircleSection({ targetUserId }: Props) {
           {visibleAvatars.map((u, i) => (
             <View
               key={u.id}
-              style={[cs.avatarWrap, i > 0 && { marginLeft: -10 }, { zIndex: MAX_AVATARS - i }]}
+              style={[cs.avatarWrap, i > 0 && { marginStart: -10 }, { zIndex: MAX_AVATARS - i }]}
             >
               <Avatar
                 uri={u.avatarUrl}
@@ -86,10 +86,10 @@ export function CircleSection({ targetUserId }: Props) {
           style={cs.seeAllBtn}
           onPress={() => router.push(`/mutual-connections/${targetUserId}` as any)}
           hitSlop={8}
-          accessibilityLabel="See all mutual connections"
+          accessibilityLabel={tr('circle.seeAllMutualConnections')}
           accessibilityRole="button"
         >
-          <Text style={cs.seeAllText}>See all →</Text>
+          <Text style={cs.seeAllText}>{tr('circle.seeAll')}</Text>
         </Pressable>
       </View>
     </View>

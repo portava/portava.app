@@ -45,7 +45,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import { PortavaInkStamp, type StampTheme } from '../components/stamps/PortavaInkStamp.tsx';
-import { StampIcon } from '../components/stamps/StampIcon.tsx';
+import { StampIcon } from '../components/stamps/StampIcon.tsx'; import { isRTL } from '../i18n/index.ts'; import { ltrBox } from '../i18n/direction.ts';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -207,7 +207,7 @@ export function StampAnimationProvider({ children }: PropsWithChildren) {
     position: 'absolute',
     width: STAMP_FULL_SIZE,
     height: STAMP_FULL_SIZE,
-    left: 0,
+    left: 0, // rtl-ok: inside the ltrBox below
     top: 0,
     opacity: stampOpacity.value,
     alignItems: 'center' as const,
@@ -225,7 +225,7 @@ export function StampAnimationProvider({ children }: PropsWithChildren) {
     position: 'absolute',
     width: STAMP_FULL_SIZE,
     height: STAMP_FULL_SIZE,
-    left: 0,
+    left: 0, // rtl-ok: inside the ltrBox below
     top: 0,
     opacity: inkOpacity.value,
     transform: [
@@ -248,7 +248,7 @@ export function StampAnimationProvider({ children }: PropsWithChildren) {
       position: 'absolute',
       width: SHADOW_W,
       height: SHADOW_H,
-      left: 0,
+      left: 0, // rtl-ok: inside the ltrBox below
       top: 0,
       borderRadius: SHADOW_H,
       backgroundColor: 'rgba(0,0,0,0.55)',
@@ -477,7 +477,7 @@ export function StampAnimationProvider({ children }: PropsWithChildren) {
        * Screen-level overlay — rendered last so it floats above every screen.
        * pointerEvents="none" so it never intercepts touch events.
        */}
-      <Animated.View style={[StyleSheet.absoluteFillObject, { pointerEvents: 'none' }]}>
+      <Animated.View style={[StyleSheet.absoluteFillObject, { pointerEvents: 'none' }, ltrBox(), isRTL() && { overflow: 'hidden' }]}>{/* launchX is counted from the left edge; and what waits beyond that edge would widen a right-to-left page */}
         {/* 1. Shadow ellipse — sharpens as stamp descends */}
         <Animated.View style={shadowStyle} />
 

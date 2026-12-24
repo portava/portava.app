@@ -1,7 +1,7 @@
 import { supabase, isSupabaseConfigured } from '../../../lib/supabase.ts';
 import type { TripPlanItem, TripPlanCategory, TripPlanItemStatus, TripPlanSourceType, TripPlanLockType } from '../../../types/models.ts'; import type { TripPlanPrivacyScope } from './tripPlanPrivacy.ts'; import { inPlanOrder } from '../../../lib/planTime.ts'; import type { TripZones } from '../../../lib/bookingTime.ts';
 import { freshToken as freshApiToken } from '../../../services/apiToken.ts';
-import { fetchOwnedApi, type OwnedApiContext } from '../../../services/ownedApiRequest.ts'; import { TripPlanReadError } from '../shared/tripApi.ts';
+import { fetchOwnedApi, type OwnedApiContext } from '../../../services/ownedApiRequest.ts'; import { TripPlanReadError } from '../shared/tripApi.ts'; import { tr } from '../../../i18n/index.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -118,10 +118,10 @@ export async function createPlanItem(
   const res = await fetchOwnedApi(`/api/trips/${encodeURIComponent(tripId)}/plan/items`, { ...context, method: 'POST', body: payload });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.message ?? `createPlanItem ${res.status}`);
+    throw planRefusal(res.status, err, 'createPlanItem');
   }
   const item = await res.json();
-  if (!item || typeof item.id !== 'string' || !item.id) throw new Error('Couldn’t confirm the added stop.');
+  if (!item || typeof item.id !== 'string' || !item.id) throw new Error(tr('tripPayments.couldntConfirmAddedStop'));
   return item;
 }
 
@@ -210,13 +210,13 @@ export interface EditableTripRow {
 }
 
 export async function fetchPlanEditableTrips(context?: OwnedApiContext): Promise<EditableTripRow[]> {
-  if (!isSupabaseConfigured) throw new Error('Trips are unavailable.');
+  if (!isSupabaseConfigured) throw new Error(tr('tripPayments.tripsAreUnavailable'));
   const res = await fetchOwnedApi('/api/me/plan-editable-trips', context);
   // "You have no trips you can add this to" is a permission claim. A request
   // that failed has not established it.
-  if (!res.ok) throw new Error(`Could not read your editable trips (HTTP ${res.status})`);
+  if (!res.ok) throw new Error(tr('tripPayments.couldNotReadEditableTripsHttp', { status: res.status }));
   const json = await res.json().catch(() => null);
-  if (!json || !Array.isArray(json.trips)) throw new Error('Could not read your editable trips');
+  if (!json || !Array.isArray(json.trips)) throw new Error(tr('tripPayments.couldNotReadEditableTrips'));
   return json.trips as EditableTripRow[];
 }
 
@@ -231,7 +231,7 @@ export async function addMeetupToPlan(
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.message ?? `addMeetupToPlan ${res.status}`);
+    throw planRefusal(res.status, err, 'addMeetupToPlan');
   }
   return res.json();
 }
@@ -247,7 +247,7 @@ export async function addPlaceToPlan(
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.message ?? `addPlaceToPlan ${res.status}`);
+    throw planRefusal(res.status, err, 'addPlaceToPlan');
   }
   return res.json();
 }
@@ -258,11 +258,16 @@ export async function reorderTimelineStops(tripId: string, orderedItemIds: strin
     method: 'POST',
     body: JSON.stringify({ orderedItemIds, timeline: true }),
   });
-  if (!res.ok) throw new Error('Timeline order was not confirmed');
+  if (!res.ok) throw new Error('Timeline order was not confirmed'); // i18n-ignore: TimelineView says it in its own words
   const { status, order, slots } = await res.json();
   if (status !== 'reordered' || !Array.isArray(order) || !Array.isArray(slots) ||
       order.length !== orderedItemIds.length || slots.length !== order.length ||
       orderedItemIds.some((id, i) => order[i] !== id || !Number.isSafeInteger(slots[i]) ||
-        (i > 0 && slots[i] <= slots[i - 1]))) throw new Error('Unexpected timeline order');
+        (i > 0 && slots[i] <= slots[i - 1]))) throw new Error('Unexpected timeline order'); // i18n-ignore: the same
   return slots;
+}
+
+/** A write the server refused. Decide by `status` and `code`: the message is for the reader, in the reader's language. */
+function planRefusal(status: number, body: { error?: unknown; message?: string }, call: string): Error & { status: number; code?: string } {
+  return Object.assign(new Error(body.message ?? `${call} ${status}`), { status, ...(typeof body.error === 'string' ? { code: body.error } : {}) });
 }

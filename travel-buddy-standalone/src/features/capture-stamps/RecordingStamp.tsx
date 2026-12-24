@@ -5,13 +5,13 @@ import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { useMediaSurfaceActivity } from '../../hooks/useMediaSurfaceActivity.ts';
 import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import { color, space } from '../../theme/tokens.ts';
-import { readRecordingStamp, type CaptureTarget, type RecordingStamp as Stamp } from './recordingStamp.ts';
+import { readRecordingStamp, type CaptureTarget, type RecordingStamp as Stamp } from './recordingStamp.ts'; import { formatDate, tr } from '../../i18n/index.ts';
 
 export function RecordingStampOption({ selected, onChange, disabled }: { selected: boolean; onChange: (value: boolean) => void; disabled?: boolean }) {
   return <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: selected, disabled: !!disabled }} disabled={disabled}
     onPress={() => onChange(!selected)} style={s.option}>
     <BadgeCheck color={selected ? color.deep : color.mute} size={20} />
-    <Text style={s.optionLabel}>{selected ? '✓ ' : ''}Add a Portava recording stamp</Text>
+    <Text style={s.optionLabel}>{tr('stamps.addPortavaRecordingStamp', { value: selected ? '✓ ' : '' })}</Text>
   </Pressable>;
 }
 
@@ -57,19 +57,19 @@ function CurrentBadge({ targetType, targetId, onInspectChange }: BadgeProps) {
       if (inspection.current !== done || !owner.isCurrent() || !activity.isCurrent()) { done(); return; }
       setChecking(false);
       setStamp(result);
-      if (result) Alert.alert('Portava recording stamp', `${result.code}\nPortava issued this code for the recording uploaded to this ${targetType}.\nIssued ${new Date(result.issuedAt).toLocaleDateString()}.`,
-        [{ text: 'Done', onPress: done }], { cancelable: true, onDismiss: done });
-      else { done(); Alert.alert('Recording stamp unavailable'); }
+      if (result) Alert.alert(tr('stamps.portavaRecordingStamp'), tr('stamps.portavaIssuedCodeRecordingUploadedIssued', { code: result.code, targetType, date: formatDate(result.issuedAt) }),
+        [{ text: tr('common.done'), onPress: done }], { cancelable: true, onDismiss: done });
+      else { done(); Alert.alert(tr('stamps.recordingStampUnavailable')); }
     } catch {
       if (inspection.current === done && owner.isCurrent() && activity.isCurrent()) {
         setChecking(false);
-        Alert.alert('Couldn’t verify this stamp', 'Please try again.');
+        Alert.alert(tr('stamps.couldntVerifyThisStamp'), tr('common.pleaseTryAgain'));
       }
       done();
     }
   }
   if (!stamp || !activity.active) return null;
-  return <View style={s.badgeWrap}><Pressable accessibilityRole="button" accessibilityLabel={`Verify Portava recording stamp ${stamp.code}`}
+  return <View style={s.badgeWrap}><Pressable accessibilityRole="button" accessibilityLabel={tr('stamps.verifyPortavaRecordingStamp', { code: stamp.code })}
     accessibilityState={{ busy: checking }} onPress={() => void verify()} style={s.badge}>
     <RecordingMark code={stamp.code} /><Text style={s.badgeText}>{stamp.code.replace(/^PV-([0-9A-F]{32})$/, (_full, digits: string) => 'PV-' + digits.match(/.{1,8}/g)!.join(' '))}</Text>
   </Pressable></View>;

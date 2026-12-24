@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { freshToken } from './apiToken.ts';
+import { freshToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts';
 
 const instant = z.string().refine(v => Number.isFinite(Date.parse(v)));
 export const experiencePlanSchema = z.object({
@@ -48,17 +48,17 @@ export function experienceRequestId(): string {
 }
 export function experienceRefusalMessage(reason: string): string {
   const messages: Record<string, string> = {
-    recommendation_choices_required: 'Use recommendation cards for every stop before creating a timed experience.',
-    saved_plan_terms_changed: 'A saved stop differs from its checked recommendation. Add the current recommendation again.',
-    plan_stops_changed: 'Your stops changed. Review a new timed experience before starting.',
-    snapshot_changed: 'Your layover conditions changed. Check your recommendations and review a new experience.',
-    plan_terms_changed: 'The travel or return terms changed. Review a new experience before starting.',
-    candidate_unavailable: 'A selected recommendation is unavailable. Review your current recommendations.',
-    plan_expired: 'This plan check expired. Review a new timed experience.',
-    feature_disabled: 'Timed experiences are unavailable right now.',
-    session_not_active: 'This layover is no longer available for starting an experience.',
-    already_executing: 'An experience is already in progress. Keep your return deadline in view.',
-    plan_result_unknown: 'Could not confirm the result. Retry the same action to check it safely.',
+    recommendation_choices_required: tr('layover.useRecommendationCardsEveryStopBefore'),
+    saved_plan_terms_changed: tr('layover.aSavedStopDiffersFromCheckedRecommendation'),
+    plan_stops_changed: tr('layover.yourStopsChangedReviewNewTimedExperience'),
+    snapshot_changed: tr('layover.yourLayoverConditionsChangedCheckRecommendations'),
+    plan_terms_changed: tr('layover.theTravelReturnTermsChangedReviewNew'),
+    candidate_unavailable: tr('layover.aSelectedRecommendationUnavailableReview'),
+    plan_expired: tr('layover.thisPlanCheckExpiredReviewNewTimed'),
+    feature_disabled: tr('layover.timedExperiencesUnavailableRightNow'),
+    session_not_active: tr('layover.thisLayoverNoLongerAvailableStarting'),
+    already_executing: tr('layover.anExperienceAlreadyProgressKeepReturn'),
+    plan_result_unknown: tr('layover.couldNotConfirmResultRetrySameAction'),
   };
-  return messages[reason] ?? 'This experience could not be checked. Review your current recommendations and try again.';
+  return messages[reason] ?? tr('layover.thisExperienceCouldNotCheckedReview');
 }

@@ -60,7 +60,7 @@ import { logger as rootLogger } from "../../lib/logger.js";
 import { SafetyAlertReadError, putBackBy, readAlertHistory, readBookingPeople, tierOf } from "../../lib/rentBuddySafetyAlerts.js"; import { NOTED_ON, bookingsNoted } from "../../lib/adminOwnCases.js"; import { placeAlert } from "../../lib/rentBuddySessionNow.js"; import { inChunks } from "../../lib/boundedReads.js";
 import { dispatchStoredNotice } from "./NotificationDispatch.js";
 import { NotificationRouter } from "./NotificationRouter.js";
-import { NotificationService, type CreateNotificationInput } from "./NotificationService.js";
+import { NotificationService, type CreateNotificationInput } from "./NotificationService.js"; import { noticeLocales, type LocalText } from "./noticeLanguage.js"; import { tr } from "../../i18n/index.js";
 
 const logger = rootLogger.child({ service: "BuddySafetyAlertNotifier" });
 type Log = { error?: (o: object, m: string) => void } | undefined;
@@ -78,7 +78,7 @@ const ONE_NOTICE_MS = 5 * 60_000;
 /** So long the bookings of the person may stay unreadable before the administrators hear of the alert without them. */
 const UNCHECKED_AFTER_MS = 60_000;
 export const UNCHECKED_SOURCE = "rent_buddy_safety_unchecked";
-const UNCHECKED = "An emergency alert arrived. We could not check yet who it concerns. Open the list.";
+const UNCHECKED: LocalText = (locale) => tr(locale, "safety.buddyAlertBodyUnchecked");
 let pageSize = 500;
 const AT_ONCE = 4;
 /** How long one attempt may take. An attempt given up goes on in the background; its notices have fixed ids, so nothing is sent twice. */
@@ -265,11 +265,11 @@ export async function storeNotices(sc: SupabaseClient, about: string, noticeOf: 
   const told: string[] = [];
   const stored = async (ids: string[]) => new Set((await rowsOf("the stored notices",
     sc.from("notifications").select("id").in("id", ids))).map((n) => n.id as string));
-  const before = await stored([...noticeOf.keys()]);
-  const service = new NotificationService(sc);
+  const languages = noticeLocales(sc, [...noticeOf.values()]), before = await stored([...noticeOf.keys()]);
+  const service = new NotificationService(sc), locales = await languages;
   await Promise.all([...noticeOf].filter(([id]) => !before.has(id)).map(async ([id, userId]) => {
     try {
-      const made = await service.createDetailed({ ...notice, idempotentId: id, userId }, "send");
+      const made = await service.createDetailed({ ...notice, idempotentId: id, userId, locale: locales.get(userId) }, "send");
       if (!made.row) return; // a lost answer or a second instance may have stored it: read back below
       told.push(userId);
       if (made.dispatchQueued) await dispatchStoredNotice(sc, made.row, {});

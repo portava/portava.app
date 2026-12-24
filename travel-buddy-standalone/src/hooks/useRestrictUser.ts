@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { restrictUser, unrestrictUser } from '../services/restrict.ts';
+import { restrictUser, unrestrictUser } from '../services/restrict.ts'; import { tr } from '../i18n/index.ts';
 
 export function useRestrictUser() {
   const [loading, setLoading] = useState(false);
@@ -10,7 +10,7 @@ export function useRestrictUser() {
     const res = await restrictUser(userId);
     setLoading(false);
     if (res.ok) return true;
-    setError(res.error ?? 'Failed to restrict');
+    setError(res.error ?? tr('ui.failedToRestrict'));
     return false;
   }
 
@@ -19,7 +19,7 @@ export function useRestrictUser() {
     const res = await unrestrictUser(userId);
     setLoading(false);
     if (res.ok) return true;
-    setError(res.error ?? 'Failed to unrestrict');
+    setError(res.error ?? tr('ui.failedToUnrestrict'));
     return false;
   }
 

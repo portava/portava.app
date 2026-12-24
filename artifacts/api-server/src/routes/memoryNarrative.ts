@@ -61,13 +61,13 @@ const CONTROL_LABEL: Readonly<Record<MemoryResurfacingControl, string>> = Object
   RETAIN_BUT_DO_NOT_PERSONALIZE: "Don't use for personalization",
 });
 
-function controlsRefusal(res: Response, controls: MemoryResurfacingControl[]): void {
+function controlsRefusal(req: Request, res: Response, controls: MemoryResurfacingControl[]): void {
   const names = controls.map((c) => `“${CONTROL_LABEL[c]}”`).join(" and ");
   res.status(403).json({
     error: "forbidden",
     reason: "excluded_by_control",
     controls,
-    message: `This Memory is set to ${names}, so it is not sent to the AI. You can change that in the Memory's settings.`,
+    message: requestLocale(req) === SOURCE_LOCALE ? `This Memory is set to ${names}, so it is not sent to the AI. You can change that in the Memory's settings.` : notSentToAi(requestLocale(req), controls),
   });
 }
 
@@ -92,7 +92,7 @@ router.get("/memories/:id/narrative", asyncHandler(async (req: Request, res: Res
   // be read only withdraws the offer; it never withholds the deterministic summary.
   const gate = await narrativeAiGate(sc, auth.user.id, id);
   res.json({
-    narrative: deterministicNarrativeOf(source),
+    narrative: narrativeForReader(requestLocale(req), deterministicNarrativeOf(source), source.memory, source.counts),
     ai: gate.open
       ? { available: true, reason: null }
       : { available: false, reason: gate.reason, ...(gate.reason === "excluded_by_control" ? { controls: gate.controls } : {}) },
@@ -144,9 +144,9 @@ router.post("/memories/:id/narrative/ai", asyncHandler(async (req: Request, res:
     sendError(res, "degraded_unavailable", "This Memory's privacy settings could not be checked, so nothing was sent. Please try again.");
     return;
   }
-  if (controls.state === "excluded") { controlsRefusal(res, controls.controls); return; }
+  if (controls.state === "excluded") { controlsRefusal(req, res, controls.controls); return; }
 
-  const out = await draftAiNarrative(source);
+  const out = await draftAiNarrative(source, requestLocale(req));
   if (!out.accepted) {
     // The reason only: the draft and the facts are never logged.
     if (out.fallback_reason === "model_unavailable") req.log.warn({ reason: out.fallback_reason }, "memory narrative ai: model call failed — serving the deterministic summary");
@@ -159,7 +159,7 @@ router.post("/memories/:id/narrative/ai", asyncHandler(async (req: Request, res:
 
 // ── The opt-in ────────────────────────────────────────────────────────────────
 
-function consentBody(state: InputConsentState | null, available: boolean) {
+function consentBody(req: Request, state: InputConsentState | null, available: boolean) {
   return {
     available,
     enabled: narrativeAiConsentValid(state),
@@ -168,7 +168,7 @@ function consentBody(state: InputConsentState | null, available: boolean) {
     withdrawnAt: state?.withdrawnAt ?? null,
     currentDisclosureVersion: MEMORY_NARRATIVE_AI_DISCLOSURE_VERSION,
     // ENGINEERING DRAFT — legal review before memory_narrative_ai_enabled is turned on (Q-NARR-6).
-    disclosureText: MEMORY_NARRATIVE_AI_DISCLOSURE_TEXT,
+    disclosureText: requestLocale(req) === SOURCE_LOCALE ? MEMORY_NARRATIVE_AI_DISCLOSURE_TEXT : aiDisclosure(requestLocale(req)),
   };
 }
 
@@ -179,7 +179,7 @@ router.get("/me/memory-narrative-ai-consent", asyncHandler(async (req: Request, 
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
   const [flag, read] = await Promise.all([readNarrativeAiFlag(sc), readNarrativeAiConsent(sc, auth.user.id)]);
   if (!read.ok) { sendError(res, "degraded_unavailable", "Your setting could not be read. Please try again."); return; }
-  res.json(consentBody(read.state, flag === "on"));
+  res.json(consentBody(req, read.state, flag === "on"));
 }));
 
 async function recordConsent(req: Request, res: Response, userId: string, enabled: boolean, disclosureVersion: unknown): Promise<void> {
@@ -208,7 +208,7 @@ async function recordConsent(req: Request, res: Response, userId: string, enable
     sendError(res, "degraded_unavailable", "Your setting could not be saved. Please try again.");
     return;
   }
-  res.json(consentBody(write.state, flag === "on"));
+  res.json(consentBody(req, write.state, flag === "on"));
 }
 
 router.put("/me/memory-narrative-ai-consent", asyncHandler(async (req: Request, res: Response) => {
@@ -226,3 +226,6 @@ router.delete("/me/memory-narrative-ai-consent", asyncHandler(async (req: Reques
 }));
 
 export default router;
+
+import { requestLocale, SOURCE_LOCALE } from "../i18n/index.js";
+import { aiDisclosure, narrativeForReader, notSentToAi } from "../services/memory/memoryTexts.js";

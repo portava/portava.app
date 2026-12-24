@@ -107,15 +107,15 @@ export function memoryFactsFromToolLog(toolLog: readonly ToolLogEntryLike[]): Re
 }
 
 /** The deterministic rendering of the turn's Memory facts, or null when there are none. */
-export function renderCompassMemoryFallback(toolLog: readonly ToolLogEntryLike[]): { text: string; factCount: number } | null {
+export function renderCompassMemoryFallback(toolLog: readonly ToolLogEntryLike[], locale: ServerLocale = "en"): { text: string; factCount: number } | null {
   const facts = memoryFactsFromToolLog(toolLog);
   if (facts.length === 0) return null;
   const shown = facts.slice(0, MAX_RENDERED_FACTS);
   const lines = [
-    "Compass couldn't put an answer into words just now. Here is what it found in your Memories:",
-    ...shown.map((f) => `• ${f.claim}`),
+    tr(locale, "compass.foundInMemories"),
+    ...shown.map((f) => `• ${memoryClaimForReader(locale, f.claim)}`),
   ];
-  if (facts.length > shown.length) lines.push(`…and ${facts.length - shown.length} more.`);
+  if (facts.length > shown.length) lines.push(tr(locale, "compass.andMore", { count: facts.length - shown.length }));
   return { text: lines.join("\n"), factCount: facts.length };
 }
 
@@ -125,9 +125,9 @@ export function renderCompassMemoryFallback(toolLog: readonly ToolLogEntryLike[]
  */
 export function compassAiFailureFallback(
   toolLog: readonly ToolLogEntryLike[],
-  honest: string,
+  honest: string, locale: ServerLocale = "en",
 ): { message: string; fallbackRenderer?: string; memoryFactCount?: number } {
-  const r = renderCompassMemoryFallback(toolLog);
+  const r = renderCompassMemoryFallback(toolLog, locale);
   return r
     ? { message: r.text, fallbackRenderer: COMPASS_MEMORY_FALLBACK_RENDERER, memoryFactCount: r.factCount }
     : { message: honest };
@@ -142,9 +142,9 @@ export async function compassAiFailureFallbackWithRetrieval(
   toolLog: readonly ToolLogEntryLike[],
   retrieve: () => Promise<unknown>,
   honest: string,
-  timeoutMs = 5_000,
+  timeoutMs = 5_000, locale: ServerLocale = "en",
 ): Promise<{ message: string; fallbackRenderer?: string; memoryFactCount?: number }> {
-  const fromTurn = compassAiFailureFallback(toolLog, honest);
+  const fromTurn = compassAiFailureFallback(toolLog, honest, locale);
   if (fromTurn.fallbackRenderer) return fromTurn;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -154,10 +154,19 @@ export async function compassAiFailureFallbackWithRetrieval(
       timer = setTimeout(() => reject(new Error("memory_fallback_timeout")), timeoutMs);
     });
     const result = await Promise.race([retrieve(), unavailable]);
-    return compassAiFailureFallback([{ name: "memory_search", result }], honest);
+    return compassAiFailureFallback([{ name: "memory_search", result }], honest, locale);
   } catch {
     return { message: honest };
   } finally {
     clearTimeout(timer);
   }
 }
+
+import { tr, type ServerLocale } from "../i18n/index.js";
+import { formatDate } from "../i18n/format.js";
+import { storedText } from "../i18n/stored.js";
+
+/** The English claim is what the assistant was given; only here is it read by the person. */
+const memoryClaimForReader = (locale: ServerLocale, claim: string): string =>
+  storedText(locale, "memoryClaim", claim, (name, value) =>
+    name === "date" ? formatDate(locale, `${value}T00:00:00Z`, { dateStyle: "medium", timeZone: "UTC" }) : storedText(locale, "memoryClaim", value));

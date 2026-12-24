@@ -84,7 +84,7 @@ import { readBlockExclusions } from "../../lib/exclusionSet.js";
 import { nameVisibilitySet } from "../../lib/publicIdentity.js";
 import { evaluateSharingGate, discloseSharingGate, publishableUserIds } from "../airport/LayoverPrivacyGuard.js";
 import { NotificationService } from "../notifications/NotificationService.js";
-import { NotificationRouter } from "../notifications/NotificationRouter.js";
+import { NotificationRouter } from "../notifications/NotificationRouter.js"; import { noticeLocales } from "../notifications/noticeLanguage.js"; import { SOURCE_LOCALE, tr } from "../../i18n/index.js";
 import { activeCrewForUser, crewMembers, type CrewMemberRow } from "./LayoverCrewStore.js";
 
 const logger = rootLogger.child({ service: "LayoverCrewAbortNotice" });
@@ -93,8 +93,8 @@ const logger = rootLogger.child({ service: "LayoverCrewAbortNotice" });
 export const CREW_ABORT_NOTICE_EVENT_TYPE = "layover.crew.member_heading_back";
 /** Not `layover_return` / `layover_replan`: the return-warning reads must never see this row. */
 export const CREW_ABORT_NOTICE_SOURCE_TYPE = "layover_crew_abort";
-/** What a crewmate reads when the traveller does not show their real name. */
-export const CREW_ABORT_NOTICE_FALLBACK_NAME = "A crew member";
+/** What a crewmate reads, in their own language, when the traveller does not show their real name. */
+export const CREW_ABORT_NOTICE_FALLBACK_NAME = tr(SOURCE_LOCALE, "notifications.aCrewMemberFirst"); /** Without a name the template says those words itself. */ const nameOnly = (label: string) => (label === CREW_ABORT_NOTICE_FALLBACK_NAME ? "" : label);
 
 /**
  * Why nobody (or not everybody) was told. The client renders these through a
@@ -314,7 +314,7 @@ export async function tellCrewOfAbort(
 
     const actor = await senderLabel(db, userId);
     const sourceId = crewAbortNoticeSourceId(own.crewId, sessionId);
-    const prior = await priorNotices(db, recipients.map((m) => m.userId), sourceId);
+    const [prior, locales] = await Promise.all([priorNotices(db, recipients.map((m) => m.userId), sourceId), noticeLocales(db, recipients.map((m) => m.userId))]);
     // Past the bound the caller has answered the traveller: no notice STARTS now. Notices started before it (below,
     // all at once) may still land after the answer; the answer says "could not confirm", not "not told".
     if (input.cancelled?.()) return untold("notify_timed_out");
@@ -322,9 +322,9 @@ export async function tellCrewOfAbort(
     const results = await Promise.all(recipients.map(async (m): Promise<boolean> => {
       try {
         const { row, refusal } = await service.createDetailed({
-          userId: m.userId,
+          userId: m.userId, locale: locales.get(m.userId),
           eventType: CREW_ABORT_NOTICE_EVENT_TYPE,
-          params: { actor },
+          params: { actor: nameOnly(actor) },
           actionUrl: `/layover/${m.sessionId}`,
           sourceType: CREW_ABORT_NOTICE_SOURCE_TYPE,
           sourceId,
@@ -572,15 +572,15 @@ export async function tellCrewOfAbortAuthorized(
 
   const actor = await senderLabel(db, userId);
   const sourceId = crewAbortNoticeSourceId(mine.value.crew.id, sessionId);
-  const prior = await priorNotices(db, recipients.map((r) => r.m.userId), sourceId);
+  const [prior, locales] = await Promise.all([priorNotices(db, recipients.map((r) => r.m.userId), sourceId), noticeLocales(db, recipients.map((r) => r.m.userId))]);
   if (input.cancelled?.()) return told("notify_timed_out");
   const service = new NotificationService(db);
   const crewId = mine.value.crew.id;
   const results = await Promise.all(recipients.map(async ({ m, basis }): Promise<CrewAbortAuthorizationBasis | null> => {
     const { row, refusal } = await service.createDetailed({
-      userId: m.userId,
+      userId: m.userId, locale: locales.get(m.userId),
       eventType: CREW_ABORT_NOTICE_EVENT_TYPE,
-      params: { actor },
+      params: { actor: nameOnly(actor) },
       actionUrl: `/layover/${m.sessionId}`,
       sourceType: CREW_ABORT_NOTICE_SOURCE_TYPE,
       sourceId,

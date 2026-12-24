@@ -16,7 +16,7 @@ import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-nati
 import { CircleCheck, MapPinCheck } from 'lucide-react-native';
 import { selfCheckIn, type EventDetail } from '../../services/events.ts';
 import { checkInWindow, readAttendanceTimes } from '../../lib/eventCheckIn.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { formatDateTime, formatTime, tr } from '../../i18n/index.ts';
 
 interface Props {
   event: EventDetail;
@@ -28,7 +28,7 @@ interface Props {
 }
 
 function clock(iso: string): string {
-  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return formatTime(iso, { hour: '2-digit', minute: '2-digit' });
 }
 
 export function EventCheckInCard({ event, viewerId, onCheckedIn, now }: Props) {
@@ -57,10 +57,10 @@ export function EventCheckInCard({ event, viewerId, onCheckedIn, now }: Props) {
       <View style={s.card} testID="event-checkin-done">
         <CircleCheck size={18} color="#16A34A" />
         <View style={{ flex: 1 }}>
-          <Text style={s.title}>You're checked in</Text>
+          <Text style={s.title}>{tr('events.youreCheckedIn')}</Text>
           <Text style={s.sub}>
-            {`Checked in at ${clock(doneAt)}`}
-            {times.confirmedAt ? ' · the host confirmed you attended' : ''}
+            {tr('events.checkedInAt', { clock: clock(doneAt) })}
+            {times.confirmedAt ? ` · ${tr('events.theHostConfirmedAttended')}` : ''}
           </Text>
         </View>
       </View>
@@ -75,7 +75,7 @@ export function EventCheckInCard({ event, viewerId, onCheckedIn, now }: Props) {
       <View style={s.card} testID="event-checkin-not-yet">
         <MapPinCheck size={18} color={color.mute} />
         <Text style={[s.sub, { flex: 1 }]}>
-          {`Check-in opens at ${new Date(w.opensAt).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`}
+          {tr('events.checkInOpensAt', { dateTime: formatDateTime(w.opensAt, { weekday: 'short', hour: '2-digit', minute: '2-digit' }) })}
         </Text>
       </View>
     );
@@ -85,7 +85,7 @@ export function EventCheckInCard({ event, viewerId, onCheckedIn, now }: Props) {
     if (pending.current || busy) return;
     const owner = captureMessagingOwnerRequest();
     if (!owner?.isCurrent() || owner.ownerId !== viewerId) {
-      setError('Reopen this event to check in.');
+      setError(tr('events.reopenEventCheck'));
       return;
     }
     const request = new AbortController();
@@ -100,10 +100,10 @@ export function EventCheckInCard({ event, viewerId, onCheckedIn, now }: Props) {
         setCheckedInAt(res.data.checkedInAt);
         onCheckedIn?.();
       } else {
-        setError(res.message ?? 'Check-in did not go through. Please try again.');
+        setError(res.message ?? tr('events.checkDidNotGoThroughPleaseTry'));
       }
     } catch {
-      if (isCurrent()) setError('Could not confirm your check-in. Please try again.');
+      if (isCurrent()) setError(tr('events.couldNotConfirmCheckPleaseTryAgain'));
     } finally {
       if (pending.current === request) {
         pending.current = null;
@@ -117,8 +117,8 @@ export function EventCheckInCard({ event, viewerId, onCheckedIn, now }: Props) {
       <View style={s.row}>
         <MapPinCheck size={18} color={color.signal} />
         <View style={{ flex: 1 }}>
-          <Text style={s.title}>Arrived?</Text>
-          <Text style={s.sub}>Check in so the host knows you're here.</Text>
+          <Text style={s.title}>{tr('events.arrived')}</Text>
+          <Text style={s.sub}>{tr('events.checkSoHostKnowsYoureHere')}</Text>
         </View>
         <Pressable
           style={[s.btn, busy && { opacity: 0.6 }]}
@@ -126,10 +126,10 @@ export function EventCheckInCard({ event, viewerId, onCheckedIn, now }: Props) {
           disabled={busy}
           accessibilityRole="button"
           accessibilityState={{ busy, disabled: busy }}
-          accessibilityLabel="Check in"
+          accessibilityLabel={tr('events.checkIn')}
           testID="event-checkin-button"
         >
-          {busy ? <ActivityIndicator size="small" color={color.onInk} /> : <Text style={s.btnText}>Check in</Text>}
+          {busy ? <ActivityIndicator size="small" color={color.onInk} /> : <Text style={s.btnText}>{tr('events.checkIn')}</Text>}
         </Pressable>
       </View>
       {error ? <Text style={s.error} accessibilityRole="alert" testID="event-checkin-error">{error}</Text> : null}

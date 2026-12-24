@@ -25,7 +25,7 @@ import { createMemory, getUserMemories, type Memory } from '../../services/memor
 import {
   describeSavePostReport, isRetryable, saveOwnPostToMemory, MEMORY_FROM_OWN_MEDIA_FLAG, MAX_POST_MEDIA,
   type SavePostReport,
-} from '../../services/memoryFromPost.ts';
+} from '../../services/memoryFromPost.ts'; import { tr } from '../../i18n/index.ts';
 
 export { MEMORY_FROM_OWN_MEDIA_FLAG };
 
@@ -116,12 +116,12 @@ export function SaveOwnPostToMemorySheet({
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={s.overlay}>
-        <Pressable style={{ flex: 1 }} onPress={busy ? undefined : onClose} accessibilityLabel="Close" />
+        <Pressable style={{ flex: 1 }} onPress={busy ? undefined : onClose} accessibilityLabel={tr('common.close')} />
         <View style={s.sheet} testID="save-to-memory-sheet">
           <View style={s.handle} />
-          <Text style={s.title}>Save to a Memory</Text>
+          <Text style={s.title}>{tr('memories.saveToAMemory')}</Text>
           <Text style={s.sub}>
-            {mediaCount === 1 ? 'This post’s photo' : `This post’s ${mediaCount} photos and videos`} will be copied into the Memory you pick. The post stays as it is.
+            {tr('memories.thisPostsPhotosVideosWillCopiedInto', { count: mediaCount })}
           </Text>
 
           {save.s === 'done' ? (
@@ -130,31 +130,31 @@ export function SaveOwnPostToMemorySheet({
               <View style={s.resultActions}>
                 {save.retry && (
                   <Pressable style={s.primary} onPress={save.retry} testID="save-to-memory-retry" accessibilityRole="button">
-                    <Text style={s.primaryText}>Try again</Text>
+                    <Text style={s.primaryText}>{tr('common.tryAgain')}</Text>
                   </Pressable>
                 )}
                 <Pressable style={s.secondary} onPress={onClose} testID="save-to-memory-done" accessibilityRole="button">
-                  <Text style={s.secondaryText}>Done</Text>
+                  <Text style={s.secondaryText}>{tr('common.done')}</Text>
                 </Pressable>
               </View>
             </View>
           ) : (
             <ScrollView style={{ maxHeight: 360 }} contentContainerStyle={{ gap: space.xs }}>
               <Pressable style={s.row} onPress={makeNew} disabled={busy} testID="save-to-memory-new" accessibilityRole="button">
-                <Text style={s.rowLabel}>New private Memory from this post</Text>
+                <Text style={s.rowLabel}>{tr('memories.newPrivateMemoryFromPost')}</Text>
                 {busy && save.target === 'new' && <ActivityIndicator color={color.signal} />}
               </Pressable>
               {list.s === 'loading' && <ActivityIndicator color={color.signal} testID="save-to-memory-loading" />}
               {list.s === 'error' && (
                 <View style={s.inline} testID="save-to-memory-list-error">
-                  <Text style={s.mute}>Couldn’t load your Memories.</Text>
-                  <Pressable onPress={load} testID="save-to-memory-list-retry" accessibilityRole="button"><Text style={s.link}>Try again</Text></Pressable>
+                  <Text style={s.mute}>{tr('memories.couldntLoadYourMemories')}</Text>
+                  <Pressable onPress={load} testID="save-to-memory-list-retry" accessibilityRole="button"><Text style={s.link}>{tr('common.tryAgain')}</Text></Pressable>
                 </View>
               )}
-              {list.s === 'ok' && list.memories.length === 0 && <Text style={s.mute}>You have no Memories yet.</Text>}
+              {list.s === 'ok' && list.memories.length === 0 && <Text style={s.mute}>{tr('memories.youHaveNoMemoriesYet')}</Text>}
               {list.s === 'ok' && list.memories.map((m) => (
                 <Pressable key={m.id} style={s.row} onPress={() => copyInto(m.id, m.title)} disabled={busy} testID={`save-to-memory-pick-${m.id}`} accessibilityRole="button">
-                  <Text style={s.rowLabel} numberOfLines={1}>{m.title || 'Untitled Memory'}</Text>
+                  <Text style={s.rowLabel} numberOfLines={1}>{m.title || tr('memories.untitledMemory2')}</Text>
                   {busy && save.target === m.id && <ActivityIndicator color={color.signal} />}
                 </Pressable>
               ))}

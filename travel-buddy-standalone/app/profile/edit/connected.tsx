@@ -34,34 +34,34 @@ import {
   type TagPermission, tagPermissionOptions, fetchPendingTags, withoutPendingTag, type PendingTag,
 } from '../../../src/services/tagging'; import { PendingTagInbox } from '../../../src/components/PendingTagInbox';
 import { useLanguagePreference } from '../../../src/context/LanguagePreferenceContext';
-import { useRentABuddyFlag } from '../../../src/hooks/useRentABuddyFlag';
+import { useRentABuddyFlag } from '../../../src/hooks/useRentABuddyFlag'; import { tr } from '../../../src/i18n/index.ts';
 
 // Language options + label — copied verbatim from the legacy monolith.
 const LANGUAGE_OPTIONS: { code: string; label: string }[] = [
-  { code: 'en', label: 'English' },
-  { code: 'es', label: 'Spanish' },
-  { code: 'fr', label: 'French' },
-  { code: 'de', label: 'German' },
-  { code: 'pt', label: 'Portuguese' },
-  { code: 'it', label: 'Italian' },
-  { code: 'nl', label: 'Dutch' },
-  { code: 'sv', label: 'Swedish' },
-  { code: 'pl', label: 'Polish' },
-  { code: 'ru', label: 'Russian' },
-  { code: 'tr', label: 'Turkish' },
-  { code: 'ar', label: 'Arabic' },
-  { code: 'hi', label: 'Hindi' },
-  { code: 'ja', label: 'Japanese' },
-  { code: 'ko', label: 'Korean' },
-  { code: 'zh', label: 'Chinese (Simplified)' },
-  { code: 'th', label: 'Thai' },
-  { code: 'vi', label: 'Vietnamese' },
-  { code: 'id', label: 'Indonesian' },
-  { code: 'tl', label: 'Filipino' },
+  { code: 'en', label: tr('profile.english') },
+  { code: 'es', label: tr('profile.spanish') },
+  { code: 'fr', label: tr('profile.french') },
+  { code: 'de', label: tr('profile.german') },
+  { code: 'pt', label: tr('profile.portuguese') },
+  { code: 'it', label: tr('profile.italian') },
+  { code: 'nl', label: tr('profile.dutch') },
+  { code: 'sv', label: tr('profile.swedish') },
+  { code: 'pl', label: tr('profile.polish') },
+  { code: 'ru', label: tr('profile.russian') },
+  { code: 'tr', label: tr('profile.turkish') },
+  { code: 'ar', label: tr('profile.arabic') },
+  { code: 'hi', label: tr('profile.hindi') },
+  { code: 'ja', label: tr('profile.japanese') },
+  { code: 'ko', label: tr('profile.korean') },
+  { code: 'zh', label: tr('profile.chineseSimplified') },
+  { code: 'th', label: tr('profile.thai') },
+  { code: 'vi', label: tr('profile.vietnamese') },
+  { code: 'id', label: tr('profile.indonesian') },
+  { code: 'tl', label: tr('profile.filipino') },
 ];
 
 function languageLabel(code: string | null): string {
-  if (!code) return 'Same as message settings';
+  if (!code) return tr('profile.sameAsMessageSettings');
   return LANGUAGE_OPTIONS.find((l) => l.code === code)?.label ?? code;
 }
 
@@ -151,7 +151,7 @@ function ViewerConnected({userId}: {userId:string | null}) {
     setTagBusy(false);
     if (!res.ok) {
       setTagPermission(prev);
-      Alert.alert('Error', res.error ?? 'Could not update tag permission. Try again.');
+      Alert.alert(tr('common.error'), res.error ?? tr('profile.couldNotUpdateTagPermissionTryAgain'));
     }
   }, [tagPermission]);
 
@@ -162,38 +162,38 @@ function ViewerConnected({userId}: {userId:string | null}) {
     const res = await updateLanguage(code);
     setLangBusy(false);
     if (!res.ok) {
-      Alert.alert('Error', res.message ?? 'Could not update translation language. Try again.');
+      Alert.alert(tr('common.error'), res.message ?? tr('profile.couldNotUpdateTranslationLanguageTry'));
     }
   }, [preferredLanguage, updateLanguage]);
 
   return (
-    <SettingsScreen title="Connected Features" subtitle="Telegraph, tags & translation">
+    <SettingsScreen title={tr('profile.connectedFeatures')} subtitle={tr('profile.telegraphTagsTranslation')}>
       {/* Telegraph smart-suggestion toggles */}
       <SettingsSection
-        title="Telegraph"
-        subtitle="Smart suggestions appear above the composer when Telegraph detects travel planning in your chats."
+        title={tr('profile.telegraph')}
+        subtitle={tr('profile.smartSuggestionsAppearAboveComposer')}
       >
         {chat.status}
         {chat.settings && <>
           <ToggleRow
-            title="Direct messages"
-            subtitle="Show suggestions in 1-on-1 chats"
+            title={tr('profile.directMessages')}
+            subtitle={tr('profile.showSuggestions11Chats')}
             value={chat.settings.show_telegraph_dm}
             disabled={chat.disabled}
             onValueChange={(v) => chat.change?.('show_telegraph_dm', v)}
           />
           <SettingsDivider />
           <ToggleRow
-            title="Trip chats"
-            subtitle="Show suggestions in trip group chats"
+            title={tr('profile.tripChats')}
+            subtitle={tr('profile.showSuggestionsTripGroupChats')}
             value={chat.settings.show_telegraph_trip}
             disabled={chat.disabled}
             onValueChange={(v) => chat.change?.('show_telegraph_trip', v)}
           />
           <SettingsDivider />
           <ToggleRow
-            title="Circle chats"
-            subtitle="Show suggestions in circle group chats"
+            title={tr('profile.circleChats')}
+            subtitle={tr('profile.showSuggestionsCircleGroupChats')}
             value={chat.settings.show_telegraph_circle}
             disabled={chat.disabled}
             onValueChange={(v) => chat.change?.('show_telegraph_circle', v)}
@@ -203,10 +203,10 @@ function ViewerConnected({userId}: {userId:string | null}) {
 
       {/* Rent a Buddy — only when flag enabled */}
       {rentBuddyEnabled && (
-        <SettingsSection title="Rent a Buddy">
+        <SettingsSection title={tr('profile.rentABuddy')}>
           <SettingsRow
-            title="Rent a Buddy"
-            subtitle="Manage your buddy profile and readiness"
+            title={tr('profile.rentABuddy')}
+            subtitle={tr('profile.manageBuddyProfileReadiness')}
             onPress={() => router.push('/(rent-a-buddy)/become' as any)}
           />
         </SettingsSection>
@@ -214,24 +214,24 @@ function ViewerConnected({userId}: {userId:string | null}) {
 
       {/* Admin — gated exactly as settings/index does */}
       {isAdmin && (
-        <SettingsSection title="Admin">
+        <SettingsSection title={tr('profile.admin')}>
           <SettingsRow
-            title="AI Visuals"
-            subtitle="Visual generation dashboard & moderation"
+            title={tr('profile.aiVisuals')}
+            subtitle={tr('profile.visualGenerationDashboardModeration')}
             onPress={() => router.push('/admin/visuals' as any)}
           />
           <SettingsDivider />
           <SettingsRow
-            title="Feature Flags"
+            title={tr('profile.featureFlags')}
             onPress={() => router.push('/admin/feature-flags' as any)}
           />
           <SettingsDivider />
           <SettingsRow
-            title="Schema Drift"
+            title={tr('profile.schemaDrift')}
             subtitle={
               driftReport?.status === 'drift'
-                ? `Drift detected — ${driftCount(driftReport)} missing object${driftCount(driftReport) === 1 ? '' : 's'}`
-                : 'Database health vs. migrations'
+                ? tr('profile.driftDetectedMissingObjects', { count: driftCount(driftReport) })
+                : tr('profile.databaseHealthVsMigrations')
             }
             onPress={() => router.push('/admin/schema-drift' as any)}
             right={
@@ -245,89 +245,89 @@ function ViewerConnected({userId}: {userId:string | null}) {
           />
           <SettingsDivider />
           <SettingsRow
-            title="@Portava Posts"
-            subtitle="Create and schedule curated travel content"
+            title={tr('profile.handlePosts', { handle: '@Portava' })}
+            subtitle={tr('profile.createScheduleCuratedTravelContent')}
             onPress={() => router.push('/admin/portava-posts' as any)}
           />
           <SettingsDivider />
           <SettingsRow
-            title="Place Mismatch Reports"
-            subtitle="Review and action wrong-place reports"
+            title={tr('profile.placeMismatchReports')}
+            subtitle={tr('profile.reviewActionWrongPlaceReports')}
             onPress={() => router.push('/admin/place-mismatch-reports' as any)}
           />
-          <SettingsDivider /><SettingsRow title="Testing Console" subtitle="Gem review, guides, live scopes, stamps, airports" onPress={() => router.push('/admin/console' as any)} /><SettingsDivider />
+          <SettingsDivider /><SettingsRow title={tr('profile.testingConsole')} subtitle={tr('profile.gemReviewGuidesLiveScopesStampsAirports')} onPress={() => router.push('/admin/console' as any)} /><SettingsDivider />
           <SettingsRow
-            title="Stamp Studio"
-            subtitle="Stamp catalog, queue, and reconciler"
+            title={tr('profile.stampStudio')}
+            subtitle={tr('profile.stampCatalogQueueReconciler')}
             onPress={() => router.push('/admin/stamps' as any)}
           />
           <SettingsDivider />
           <SettingsRow
-            title="Content Reports"
-            subtitle="User-submitted content report queue"
+            title={tr('profile.contentReports')}
+            subtitle={tr('profile.userSubmittedContentReportQueue')}
             onPress={() => router.push('/admin/content-reports' as any)}
           />
           <SettingsDivider />
           {/* §24 / Table-32 intelligence observability. Four read-only
               dashboards over the one internal report endpoint. */}
           <SettingsRow
-            title="Intel Truth Health"
-            subtitle="Claim coverage, conflict rate, source diversity"
+            title={tr('profile.intelTruthHealth')}
+            subtitle={tr('profile.claimCoverageConflictRateSourceDiversity')}
             onPress={() => router.push('/admin/intel-truth-health' as any)}
           />
           <SettingsDivider />
           <SettingsRow
-            title="Intel Calibration"
-            subtitle="Density gate and calibration instrumentation"
+            title={tr('profile.intelCalibration')}
+            subtitle={tr('profile.densityGateCalibrationInstrumentation')}
             onPress={() => router.push('/admin/intel-calibration' as any)}
           />
           <SettingsDivider />
           <SettingsRow
-            title="Intel Decision"
-            subtitle="Arrival, entry, outcomes and regret feedback"
+            title={tr('profile.intelDecision')}
+            subtitle={tr('profile.arrivalEntryOutcomesRegretFeedback')}
             onPress={() => router.push('/admin/intel-decision' as any)}
           />
           <SettingsDivider />
           <SettingsRow
-            title="Intel Economy"
-            subtitle="QIU shadow ledger and payout boundary"
+            title={tr('profile.intelEconomy')}
+            subtitle={tr('profile.qiuShadowLedgerPayoutBoundary')}
             onPress={() => router.push('/admin/intel-economy' as any)}
           />
           <SettingsDivider />
           <SettingsRow
-            title="Trust Reviews"
+            title={tr('profile.trustReviews')}
             onPress={() => router.push('/admin/trust-reviews' as any)}
           />
           <SettingsDivider />
           <SettingsRow
-            title="Trust Settings"
+            title={tr('profile.trustSettings')}
             onPress={() => router.push('/admin/trust-settings' as any)}
           />
           <SettingsDivider />
           <SettingsRow
-            title="Gaming Flags"
+            title={tr('profile.gamingFlags')}
             onPress={() => router.push('/admin/gaming-flags' as any)}
           />
           <SettingsDivider />
           <SettingsRow
-            title="Hashtags"
+            title={tr('profile.hashtags')}
             onPress={() => router.push('/admin/hashtags' as any)}
           />
           <SettingsDivider />
           <SettingsRow
-            title="Media Moderation"
+            title={tr('profile.mediaModeration')}
             onPress={() => router.push('/admin/media' as any)}
           />
           <SettingsDivider />
           <SettingsRow
-            title="Place Images"
+            title={tr('profile.placeImages')}
             onPress={() => router.push('/admin/place-images' as any)}
           />
           {rentBuddyEnabled && (
             <>
               <SettingsDivider />
               <SettingsRow
-                title="Rent a Buddy Admin"
+                title={tr('profile.rentABuddyAdmin')}
                 onPress={() => router.push('/(rent-a-buddy)/admin' as any)}
               />
             </>
@@ -337,13 +337,13 @@ function ViewerConnected({userId}: {userId:string | null}) {
 
       {/* Tag Permissions */}
       <SettingsSection
-        title="Tag Permissions"
-        subtitle="Choose who can @mention you in posts and messages."
+        title={tr('profile.tagPermissions')}
+        subtitle={tr('profile.chooseWhoCanMentionPostsMessages')}
       >
         {tagLoading ? (
           <View style={styles.loadRow}><ActivityIndicator color={PP.ink} /></View>
         ) : tagUnread ? (
-          <ErrorState message="Who can tag you could not be loaded, so no choice is shown here." onRetry={() => setTagAttempt((n) => n + 1)} />
+          <ErrorState message={tr('profile.whoCanTagCouldNotLoadedSo')} onRetry={() => setTagAttempt((n) => n + 1)} />
         ) : (
           tagPermissionOptions(approvalAvailable, tagPermission).map((opt, i) => (
             <View key={opt.key}>
@@ -376,12 +376,12 @@ function ViewerConnected({userId}: {userId:string | null}) {
 
       {/* Preferred Translation Language */}
       <SettingsSection
-        title="Translation Language"
-        subtitle="Incoming messages will be translated into your chosen language."
+        title={tr('profile.translationLanguage')}
+        subtitle={tr('profile.incomingMessagesWillTranslatedIntoChosen')}
       >
         <SettingsRow
-          title="Preferred language"
-          subtitle={languageUnread ? 'Could not be loaded. Tap to try again.' : languageLabel(preferredLanguage ?? null)}
+          title={tr('profile.preferredLanguage')}
+          subtitle={languageUnread ? tr('profile.couldNotLoadedTapTryAgain') : languageLabel(preferredLanguage ?? null)}
           onPress={() => { if (languageUnread) reloadLanguage(); else setLangPickerVisible(true); }}
           right={langBusy ? <ActivityIndicator size="small" color={PP.inkMuted} /> : undefined}
         />
@@ -395,13 +395,13 @@ function ViewerConnected({userId}: {userId:string | null}) {
       >
         <View style={styles.modalRoot}>
           <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>Translation language</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close language picker" onPress={() => setLangPickerVisible(false)} hitSlop={8}>
+            <Text style={styles.modalTitle}>{tr('profile.translationLanguage2')}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('profile.closeLanguagePicker')} onPress={() => setLangPickerVisible(false)} hitSlop={8}>
               <X size={22} color={PP.ink} />
             </Pressable>
           </View>
           <FlatList
-            data={[{ code: null as string | null, label: 'Same as message settings' }, ...LANGUAGE_OPTIONS]}
+            data={[{ code: null as string | null, label: tr('profile.sameAsMessageSettings') }, ...LANGUAGE_OPTIONS]}
             keyExtractor={(item) => item.code ?? 'default'}
             renderItem={({ item }) => {
               const selected = (preferredLanguage ?? null) === item.code;
@@ -456,5 +456,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.lg, paddingVertical: space.md, minHeight: 48,
   },
   langLabel: { ...t.body, color: PP.ink },
-  langSep: { height: StyleSheet.hairlineWidth, backgroundColor: PP.borderLight, marginLeft: space.lg },
+  langSep: { height: StyleSheet.hairlineWidth, backgroundColor: PP.borderLight, marginStart: space.lg },
 });

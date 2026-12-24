@@ -14,7 +14,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import type { PublicProfile, PassportPostcard } from '../types/models.ts';
 import { getPublicPassport, getPublicPostcards, type PostcardsWallNotice } from '../services/profile.ts';
 import { usePrivateSurfaceKey } from './usePrivateSurfaceKey.ts';
-import { useSocialVersion } from './useSocialVersion.ts';
+import { useSocialVersion } from './useSocialVersion.ts'; import { tr } from '../i18n/index.ts';
 
 /** Minimal safe fields returned by the private sentinel — enough for the locked header. */
 export interface PrivatePreviewProfile {
@@ -101,7 +101,7 @@ export function usePublicPassport(username: string): PublicPassportState {
         if (res.errorKind === 'not_found') {
           setState({ ...cleared, notFound: true });
         } else {
-          setState({ ...cleared, error: 'Failed to load passport' });
+          setState({ ...cleared, error: tr('passport.failedToLoadPassport') });
         }
         return;
       }
@@ -151,7 +151,7 @@ export function usePublicPassport(username: string): PublicPassportState {
 
       const profile = res.data as PublicProfile;
       if (!profile || typeof profile.id !== 'string' || !profile.id) {
-        setState({ ...cleared, error: 'Failed to load passport' });
+        setState({ ...cleared, error: tr('passport.failedToLoadPassport') });
         return;
       }
       setState({ ...cleared, profile });
@@ -165,7 +165,7 @@ export function usePublicPassport(username: string): PublicPassportState {
         }));
       }
     }).catch(() => {
-      if (alive) setState({ ...cleared, error: 'Failed to load passport' });
+      if (alive) setState({ ...cleared, error: tr('passport.failedToLoadPassport') });
     });
 
     return () => { alive = false; };

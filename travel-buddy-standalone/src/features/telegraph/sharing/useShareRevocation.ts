@@ -19,7 +19,7 @@ import {
   type ResolvedShare, type SharedCardTruth,
   type ShareRef,
   type UnavailableReason,
-} from './shareApi.ts'; import { answerFor, revocationFromResolved, shareRevocationPoller, threadRefusal } from './shareRevocationPoller.ts';
+} from './shareApi.ts'; import { answerFor, revocationFromResolved, shareRevocationPoller, threadRefusal } from './shareRevocationPoller.ts'; import { tr } from '../../../i18n/index.ts';
 
 export type RevocationState = 'loading' | 'available' | 'unavailable' | 'unknown';
 
@@ -35,15 +35,15 @@ const UNKNOWN: ShareRevocation = { state: 'unknown', reason: null, resolved: nul
 export function revokedLabel(reason: UnavailableReason | null): string {
   switch (reason) {
     case 'deleted':
-      return 'This content was removed';
+      return tr('telegraph.thisContentWasRemoved');
     case 'private':
-      return 'This content is now private';
+      return tr('telegraph.thisContentNowPrivate');
     case 'unauthorized':
-      return 'You no longer have access to this';
+      return tr('telegraph.youNoLongerHaveAccess');
     case 'not_found':
-      return 'This content is no longer available';
+      return tr('telegraph.thisContentNoLongerAvailable');
     default:
-      return 'This content is no longer available';
+      return tr('telegraph.thisContentNoLongerAvailable');
   }
 }
 

@@ -4,7 +4,7 @@ import { usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey.ts';
 import { useAiWritingAssist } from '../../../hooks/useAiWritingAssist.ts';
 import { AiWritingAssist } from './AiWritingAssist.tsx';
 import { color, space, type as typography } from '../../../theme/tokens.ts';
-import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../../../services/discoveryViewerScope.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../../../services/discoveryViewerScope.ts'; import { tr } from '../../../i18n/index.ts';
 
 type Props = {
   context: 'caption' | 'event_description' | 'plan_title';
@@ -40,10 +40,10 @@ function WritingControl(props: Props) {
   return (
     <View style={styles.wrap}>
       <Pressable accessibilityRole="button" onPress={request} style={styles.action}>
-        <Text style={styles.actionText}>{active || timedOut ? 'Try another draft' : 'Refine with AI'}</Text>
+        <Text style={styles.actionText}>{active || timedOut ? tr('compass.tryAnotherDraft') : tr('compass.refineWithAi')}</Text>
       </Pressable>
-      <Text style={styles.help}>Uses only this text. Review the draft before replacing your words.</Text>
-      {timedOut && <Text style={styles.help} accessibilityRole="alert">A draft is unavailable right now. Your text has not changed.</Text>}
+      <Text style={styles.help}>{tr('compass.usesOnlyTextReviewDraftBeforeReplacing')}</Text>
+      {timedOut && <Text style={styles.help} accessibilityRole="alert">{tr('compass.aDraftUnavailableRightNowTextHas')}</Text>}
       {active && <WritingRequest key={attempt} {...props}
         onCancel={() => setActive(false)}
         onTimeout={() => { setActive(false); setTimedOut(true); }}
@@ -73,9 +73,9 @@ function WritingRequest({ onCancel, onTimeout, maxLength = 2000, ...props }: Pro
         onInsert={proposal => {
           if (mounted.current && isCurrentDiscoveryScope(scope) && (!AppState.currentState || AppState.currentState === 'active')) props.onInsert(proposal.insertText);
         }} />
-      {result.settled && proposals.length === 0 && <Text style={styles.help} accessibilityRole="alert">No draft is available. You can keep editing or try again.</Text>}
+      {result.settled && proposals.length === 0 && <Text style={styles.help} accessibilityRole="alert">{tr('compass.noDraftAvailableCanKeepEditingTry')}</Text>}
       <Pressable accessibilityRole="button" onPress={onCancel} style={styles.action}>
-        <Text style={styles.actionText}>Dismiss writing help</Text>
+        <Text style={styles.actionText}>{tr('compass.dismissWritingHelp')}</Text>
       </Pressable>
     </>
   );

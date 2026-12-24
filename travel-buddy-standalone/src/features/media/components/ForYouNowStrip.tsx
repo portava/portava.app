@@ -12,7 +12,7 @@ import React from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { Sparkles, Gem } from 'lucide-react-native';
 import { color, radius, space } from '../../../theme/tokens.ts';
-import type { ForYouNowItem } from '../types/mediaContext.ts';
+import type { ForYouNowItem } from '../types/mediaContext.ts'; import { codeText, tr } from '../../../i18n/index.ts';
 
 export interface ForYouNowStripProps {
   items: ForYouNowItem[];
@@ -22,21 +22,21 @@ export interface ForYouNowStripProps {
 function kindCopy(item: ForYouNowItem): string {
   switch (item.kind) {
     case 'recently_confirmed':
-      return `${item.count} recently confirmed`;
+      return tr('trips.recentlyConfirmed', { count: item.count });
     case 'changing':
-      return `${item.count} changing now`;
+      return tr('trips.changingNow', { count: item.count });
     case 'seasonal':
-      return `${item.count} in season`;
+      return tr('trips.inSeason', { count: item.count });
     case 'fresh_perspectives':
     default:
-      return `${item.count} fresh ${item.count === 1 ? 'perspective' : 'perspectives'}`;
+      return tr('trips.freshPerspectives', { count: item.count });
   }
 }
 
 export function ForYouNowStrip({ items, onSelect }: ForYouNowStripProps) {
   return (
     <View>
-      <Text style={styles.heading}>For you now</Text>
+      <Text style={styles.heading}>{tr('trips.forYouNow')}</Text>
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -50,14 +50,14 @@ export function ForYouNowStrip({ items, onSelect }: ForYouNowStripProps) {
               style={({ pressed }) => [styles.chip, pressed && styles.chipPressed]}
               onPress={onSelect ? () => onSelect(item) : undefined}
               accessibilityRole="button"
-              accessibilityLabel={`${item.category}, ${kindCopy(item)}`}
+              accessibilityLabel={`${codeText(item.category)}, ${kindCopy(item)}`}
             >
               {isGem ? (
                 <Gem size={15} color="#3DD6C4" strokeWidth={2} />
               ) : (
                 <Sparkles size={15} color={color.signal} strokeWidth={2} />
               )}
-              <Text style={styles.category}>{item.category}</Text>
+              <Text style={styles.category}>{codeText(item.category)}</Text>
               <Text style={styles.count}>{kindCopy(item)}</Text>
             </Pressable>
           );
@@ -76,7 +76,7 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     marginBottom: space.sm,
   },
-  strip: { gap: space.sm, paddingRight: space.lg },
+  strip: { gap: space.sm, paddingEnd: space.lg },
   chip: {
     backgroundColor: 'rgba(250,249,246,0.06)',
     borderRadius: radius.md,

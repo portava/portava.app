@@ -11,20 +11,20 @@ import type { BuddyProfile } from '../services/rentABuddy.ts';
 import { saveBuddy, unsaveBuddy } from '../services/rentABuddy.ts'; import { onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts'; import { currentAccountKey } from '../services/observedOwnerSnapshot.ts';
 import { CompassFeedbackMenu } from './compass/CompassFeedbackMenu.tsx';
 import { CompassWhySheet } from './compass/CompassWhySheet.tsx';
-import { CachedImage } from './CachedImage.tsx';
+import { CachedImage } from './CachedImage.tsx'; import { codeText, formatAway, formatDecimal, formatSpan, formatUsd, placeWithCountry, tr } from '../i18n/index.ts'; import { factsLine } from '../lib/factsLine.ts';
 
 /** "650 m away" / "2.3 km away" / "12 km away" */
 export function formatDistanceAway(km: number): string {
-  if (km < 1) return `${Math.max(50, Math.round(km * 1000 / 50) * 50)} m away`;
-  if (km < 10) return `${km.toFixed(1)} km away`;
-  return `${Math.round(km)} km away`;
+  if (km < 1) return formatAway(Math.max(50, Math.round(km * 1000 / 50) * 50), 'm');
+  if (km < 10) return formatAway(km.toFixed(1), 'km');
+  return formatAway(Math.round(km), 'km');
 }
 
 function deriveLevel(reviewCount: number, verified: boolean): { label: string; color: string } {
-  if (!verified || reviewCount < 5) return { label: 'New Buddy', color: color.mute };
-  if (reviewCount < 25) return { label: 'Rising', color: color.deep };
-  if (reviewCount < 60) return { label: 'Pro', color: '#9B59B6' };
-  return { label: 'Elite', color: color.warn };
+  if (!verified || reviewCount < 5) return { label: tr('buddy.newBuddy'), color: color.mute };
+  if (reviewCount < 25) return { label: tr('buddy.rising'), color: color.deep };
+  if (reviewCount < 60) return { label: tr('buddy.pro'), color: '#9B59B6' };
+  return { label: tr('buddy.elite'), color: color.warn };
 }
 
 interface BuddyCardProps {
@@ -56,9 +56,9 @@ export function BuddyCard({
   if (dismissed) return null;
 
   const rating = buddy.averageRating ?? 0;
-  const stars = rating > 0 ? rating.toFixed(1) : '—';
+  const stars = rating > 0 ? formatDecimal(rating.toFixed(1)) : '—';
   const level = buddy.buddyLevel
-    ? { label: buddy.buddyLevel, color: buddy.buddyLevel === 'Elite' ? color.warn : buddy.buddyLevel === 'Pro' ? '#9B59B6' : buddy.buddyLevel === 'Rising' ? color.deep : color.mute }
+    ? { label: codeText(buddy.buddyLevel), color: buddy.buddyLevel === 'Elite' ? color.warn : buddy.buddyLevel === 'Pro' ? '#9B59B6' : buddy.buddyLevel === 'Rising' ? color.deep : color.mute }
     : deriveLevel(buddy.reviewCount, buddy.verified);
 
   const handleSave = async () => {
@@ -104,7 +104,7 @@ export function BuddyCard({
         )}
         {compatibilityScore != null && (
           <View style={styles.scorePill}>
-            <Text style={styles.scoreText}>{compatibilityScore}% match</Text>
+            <Text style={styles.scoreText}>{tr('buddy.match', { compatibilityScore })}</Text>
           </View>
         )}
         <View style={[styles.availChip, availableNow ? styles.availChipLive : styles.availChipSoon]}>
@@ -113,7 +113,7 @@ export function BuddyCard({
             : <Clock size={9} color={color.mute} />
           }
           <Text style={[styles.availText, !availableNow && { color: color.mute }]}>
-            {availableNow ? 'Available Now' : 'Bookable'}
+            {availableNow ? tr('buddy.availableNow') : tr('buddy.bookable')}
           </Text>
         </View>
       </View>
@@ -127,7 +127,7 @@ export function BuddyCard({
             onProfilePress={onPress ?? handleViewProfile}
             style={styles.identityRow}
           >
-            <Text style={styles.name} numberOfLines={1}>{buddy.displayName ?? 'Local Buddy'}</Text>
+            <Text style={styles.name} numberOfLines={1}>{buddy.displayName ?? tr('buddy.localBuddy')}</Text>
             {buddy.verified ? <VerifiedStamp size="sm" /> : null}
             <VerifiedBadge badge={buddy.identityBadge} size={13} />
           </UserIdentityLink>
@@ -139,7 +139,7 @@ export function BuddyCard({
         </View>
 
         <Text style={styles.city} numberOfLines={1}>
-          {buddy.city}{buddy.country ? `, ${buddy.country}` : ''}
+          {placeWithCountry(buddy.city, buddy.country)}
         </Text>
 
         <View style={styles.metaRow}>
@@ -155,7 +155,7 @@ export function BuddyCard({
           {buddy.responseTimeH != null && (
             <View style={styles.responsePill}>
               <Clock size={9} color={color.deep} />
-              <Text style={styles.responseText}>~{buddy.responseTimeH}h reply</Text>
+              <Text style={styles.responseText}>{tr('buddy.reply', { span: formatSpan(buddy.responseTimeH, 'hour') })}</Text>
             </View>
           )}
         </View>
@@ -163,7 +163,7 @@ export function BuddyCard({
         {!compact && buddy.categories.length > 0 && (
           <View style={styles.tags}>
             {buddy.categories.slice(0, 3).map(cat => (
-              <Stamp key={cat} label={cat} tone="deep" rotate={0} />
+              <Stamp key={cat} label={codeText(cat)} tone="deep" rotate={0} />
             ))}
           </View>
         )}
@@ -171,13 +171,13 @@ export function BuddyCard({
         {!compact && buddy.languages.length > 0 && (
           <View style={styles.langRow}>
             <Globe size={11} color={color.mute} />
-            <Text style={styles.lang} numberOfLines={1}>{buddy.languages.slice(0, 3).join(' · ')}</Text>
+            <Text style={styles.lang} numberOfLines={1}>{factsLine(...buddy.languages.slice(0, 3).map(codeText))}</Text>
           </View>
         )}
 
         <View style={styles.footer}>
           <Text style={styles.price}>
-            {buddy.hourlyRateUsd != null ? `From $${buddy.hourlyRateUsd}/hr` : 'Price on request'}
+            {buddy.hourlyRateUsd != null ? tr('buddy.fromHr', { usd: formatUsd(buddy.hourlyRateUsd) }) : tr('buddy.priceOnRequest')}
           </Text>
         </View>
 
@@ -190,7 +190,7 @@ export function BuddyCard({
             style={({ pressed }) => [styles.saveBtn, pressed && { opacity: 0.7 }]}
             onPress={handleSave}
             hitSlop={8}
-            accessibilityRole="button" accessibilityLabel={saved ? 'Unsave buddy' : 'Save buddy'}
+            accessibilityRole="button" accessibilityLabel={saved ? tr('buddy.unsaveBuddy') : tr('buddy.saveBuddy')}
           >
             {saved
               ? <BookmarkCheck size={16} color={color.signal} fill={`${color.signal}30`} />
@@ -203,7 +203,7 @@ export function BuddyCard({
             style={({ pressed }) => [styles.profileBtn, pressed && { opacity: 0.7 }]}
             onPress={handleViewProfile} accessibilityRole="button"
           >
-            <Text style={styles.profileBtnText}>View Profile</Text>
+            <Text style={styles.profileBtnText}>{tr('buddy.viewProfile')}</Text>
           </Pressable>
 
           {/* Request Booking */}
@@ -211,7 +211,7 @@ export function BuddyCard({
             style={({ pressed }) => [styles.bookBtn, pressed && { opacity: 0.7 }]}
             onPress={handleBook} accessibilityRole="button"
           >
-            <Text style={styles.bookBtnText}>Book</Text>
+            <Text style={styles.bookBtnText}>{tr('buddy.book')}</Text>
           </Pressable>
         </View>
 
@@ -264,19 +264,19 @@ const styles = StyleSheet.create({
   imageFallback: { backgroundColor: color.deep, alignItems: 'center', justifyContent: 'center' },
   imageFallbackText: { fontSize: 40, fontWeight: '700', color: color.onInk, opacity: 0.7 },
   verifiedBadge: {
-    position: 'absolute', top: space.sm, right: space.sm,
+    position: 'absolute', top: space.sm, end: space.sm,
     backgroundColor: color.success,
     borderRadius: 999, width: 20, height: 20,
     alignItems: 'center', justifyContent: 'center',
   },
   scorePill: {
-    position: 'absolute', top: space.sm, left: space.sm,
+    position: 'absolute', top: space.sm, start: space.sm,
     backgroundColor: color.signal, borderRadius: 999,
     paddingHorizontal: space.sm, paddingVertical: 3,
   },
   scoreText: { fontSize: 10, fontWeight: '800', color: '#fff', fontFamily: 'Courier', letterSpacing: 0.3 },
   availChip: {
-    position: 'absolute', bottom: space.sm, left: space.sm,
+    position: 'absolute', bottom: space.sm, start: space.sm,
     flexDirection: 'row', alignItems: 'center', gap: 3,
     borderRadius: 999, paddingHorizontal: space.sm, paddingVertical: 3,
   },
@@ -286,7 +286,7 @@ const styles = StyleSheet.create({
   body: { padding: space.md, gap: space.xs },
   nameRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   identityRow: { flex: 1, flexDirection: 'row', alignItems: 'center' },
-  name: { ...t.bodyStrong, color: color.ink, flex: 1, marginRight: space.sm },
+  name: { ...t.bodyStrong, color: color.ink, flex: 1, marginEnd: space.sm },
   ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   rating: { ...t.small, fontWeight: '700', color: color.ink },
   ratingCount: { ...t.small, color: color.mute },

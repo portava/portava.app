@@ -9,7 +9,7 @@ import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { MapPin } from 'lucide-react-native';
-import { color, space, radius, type as t, avatar } from '../../src/theme/tokens.ts';
+import { color, space, radius, type as t, avatar } from '../../src/theme/tokens.ts'; import { tr } from '../../src/i18n/index.ts';
 
 export default function FullScreenMapScreenWeb() {
   return (
@@ -17,12 +17,12 @@ export default function FullScreenMapScreenWeb() {
       <View style={s.iconCircle}>
         <MapPin size={28} color={color.faint} />
       </View>
-      <Text style={s.title}>Full-screen map is not available in the browser</Text>
+      <Text style={s.title}>{tr('map.fullScreenMapNotAvailableBrowser')}</Text>
       <Text style={s.body}>
-        Open the Portava app on your phone to explore the interactive map.
+        {tr('map.openPortavaAppPhoneExploreInteractive')}
       </Text>
       <Pressable style={s.backBtn} onPress={() => router.back()}>
-        <Text style={s.backBtnText}>Go back</Text>
+        <Text style={s.backBtnText}>{tr('common.goBack')}</Text>
       </Pressable>
     </View>
   );

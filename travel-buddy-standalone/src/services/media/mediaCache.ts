@@ -51,7 +51,7 @@ export type MediaCacheScope =
   | 'map_thumbnails';
 
 export interface ScopePolicy {
-  /** The §39 line this scope implements. */
+  /** The §39 line this scope implements: a note for developers, on no screen. */
   requirement: string;
   ttlMs: number;
   maxEntries: number;
@@ -96,11 +96,11 @@ function worse(a: Freshness, b: Freshness): Freshness {
 
 function relativeAge(minutes: number): string {
   const m = Math.floor(minutes);
-  if (m < 1) return 'just now';
-  if (m < 60) return `${m}m ago`;
+  if (m < 1) return justNow();
+  if (m < 60) return formatAgo(m, 'minute');
   const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ago`;
-  return `${Math.floor(h / 24)}d ago`;
+  if (h < 24) return formatAgo(h, 'hour');
+  return formatAgo(Math.floor(h / 24), 'day');
 }
 
 const COORDINATE_KEYS = new Set([
@@ -152,7 +152,7 @@ export function decayFreshness<T>(value: T, elapsedMinutes: number): T {
         out[key] = worse(stored === 'live' ? 'fresh' : stored, recomputed);
       }
     }
-    if ('freshnessLabel' in src) out.freshnessLabel = age !== null ? `Updated ${relativeAge(age)}` : null;
+    if ('freshnessLabel' in src) out.freshnessLabel = age !== null ? tr('media.updated', { relativeAge: relativeAge(age) }) : null;
     if ('stateLabel' in src) out.stateLabel = null;
     // §18: a consensus is a statement about the FRESH window at generation time — never replayed from a cache.
     if ('consensus' in src) out.consensus = null;
@@ -225,7 +225,7 @@ function hashRef(ref: string): string {
   return a.toString(16).padStart(8, '0') + b.toString(16).padStart(8, '0');
 }
 
-import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../discoveryViewerScope.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../discoveryViewerScope.ts'; import { formatAgo, justNow, tr } from '../../i18n/index.ts';
 
 export class MediaCache {
   private transfer = 0;

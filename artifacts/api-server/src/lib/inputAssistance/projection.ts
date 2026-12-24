@@ -346,7 +346,7 @@ const COMPASS_STARTERS = COMPASS_STARTER_SET.map((s) => s.prompt);
 export interface CompassStarterContext {
   city?: string | null;
   cityId?: string | null;
-  tripId?: string | null;
+  tripId?: string | null; /** The question as this reader would type it: what they type finds it in their language too. */ inOtherWords?: (english: string) => string;
 }
 
 /**
@@ -380,7 +380,7 @@ export function buildCompassStarters(
   const needle = q.trim().toLowerCase();
   const matched = needle.length === 0
     ? ordered
-    : ordered.filter((s) => s.toLowerCase().includes(needle) || needle.length < 3);
+    : ordered.filter((s) => s.toLowerCase().includes(needle) || needle.length < 3 || (ctx.inOtherWords?.(s) ?? s).toLowerCase().includes(needle));
 
   // Coarse structured refs (§56) — no coordinates, only opaque ids + city label.
   const structured: Record<string, unknown> = { kind: 'compass_prompt', surface: 'compass' };

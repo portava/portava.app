@@ -34,7 +34,7 @@ import { Router, type Request, type Response } from "express";
 import { requireUser, sendError } from "../lib/http.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { getServiceClient } from "../lib/supabase.js";
-import { isFlagEnabled } from "../lib/featureFlags.js";
+import { isFlagEnabled } from "../lib/featureFlags.js"; import { requestLocale } from "../i18n/index.js";
 import {
   explainExposures, parseRecommendationIds, readViewerExposures, readTrendSnapshot,
   TREND_EXPLANATIONS_MAX_IDS,
@@ -71,7 +71,7 @@ router.get("/v1/discovery/trending/explanations", asyncHandler(async (req: Reque
   }
 
   res.setHeader("Cache-Control", "private, no-store");
-  res.json(explainExposures(ids, exposures.bindings, snapshot.run, snapshot.rows, Date.now(), snapshot.areas ?? []));  // §84: a v2 run's Local Pulse rows, for the neighbourhood k-floor
+  res.json(explainExposures(ids, exposures.bindings, snapshot.run, snapshot.rows, Date.now(), snapshot.areas ?? [], requestLocale(req)));  // §84: a v2 run's Local Pulse rows, for the neighbourhood k-floor
 }));
 
 // ── census-discovery §84 (lane W10-R1, DC-21, DV-29): the three list actions and Local Pulse ──
@@ -101,11 +101,11 @@ function listHandler(action: ListAction) {
     }
     const destination = parseDestination(req.query["destination"]);
     if (!destination) return sendError(res, "invalid_payload", "destination must be a city name of 1-80 letters, digits, spaces, dots, apostrophes or hyphens");
-    const nowMs = Date.now();
-    const out = action === "places" ? await trendingByLocation(sc, auth.user.id, destination, nowMs)
-      : action === "for-you" ? await personalizedTrending(sc, auth.user.id, destination, nowMs)
-      : action === "emerging" ? await emergingPlacesAndTrails(sc, auth.user.id, destination, nowMs)
-      : await localPulse(sc, destination, nowMs);
+    const nowMs = Date.now(), locale = requestLocale(req);
+    const out = action === "places" ? await trendingByLocation(sc, auth.user.id, destination, nowMs, locale)
+      : action === "for-you" ? await personalizedTrending(sc, auth.user.id, destination, nowMs, locale)
+      : action === "emerging" ? await emergingPlacesAndTrails(sc, auth.user.id, destination, nowMs, locale)
+      : await localPulse(sc, destination, nowMs, locale);
     if (!out.ok) return sendError(res, "degraded_unavailable", "the stored trend states could not be read", { reason: out.reason });
     res.setHeader("Cache-Control", "private, no-store");
     res.json("basis" in out && out.basis ? { ...out.body, basis: out.basis } : out.body);

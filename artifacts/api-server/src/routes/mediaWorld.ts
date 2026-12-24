@@ -46,7 +46,7 @@ import { isFlagEnabled } from "../lib/featureFlags.js";
 import type { MediaProjection } from "../lib/media/mediaProjection.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { checkRateLimit } from "../lib/rateLimit.js";
-import { logger } from "../lib/logger.js";
+import { logger } from "../lib/logger.js"; import { requestLocale, SOURCE_LOCALE } from "../i18n/index.js"; import { lensForReader } from "../services/media/mediaTexts.js";
 import { scrubPreciseLocation } from "../lib/media/mediaLocationSafety.js";
 import {
   resolveViewer,
@@ -127,7 +127,7 @@ export async function sendProjection(
       "mediaWorld: precise-location keys were scrubbed at the response boundary — a projector regressed",
     );
   }
-  res.json(value);
+  res.json(lensForReader(res.req ? requestLocale(res.req) : SOURCE_LOCALE, route, value));
 }
 
 // ── GET /media/world ─────────────────────────────────────────────────────────
@@ -149,7 +149,7 @@ router.get(
       return;
     }
     const viewer = await resolveViewer(sc, auth.user.id, { needFollows: false });
-    const projection = await buildWorldProjection(sc, viewer, parseCity(req.query.city), nowMs);
+    const projection = await buildWorldProjection(sc, viewer, parseCity(req.query.city), nowMs, requestLocale(req));
     await sendProjection(res, "world", projection, { sc, viewerId: auth.user.id });
   }),
 );
@@ -351,7 +351,7 @@ router.get(
     if (token !== undefined && !frozen) { sendError(res,"invalid_payload","Invalid search cursor. Refresh your search."); return; }
     let matches: MediaProjection[] = [];
     const results = await searchMediaVisual(sc,viewer,{
-      ...query, frozenIds:frozen?.slate.ids,
+      ...query, locale:requestLocale(req), frozenIds:frozen?.slate.ids,
       onMatches:paged ? rows => { matches = rows; } : undefined,
     }, nowMs);
     const size = mediaSearchPageSize(query.limit);
@@ -382,7 +382,7 @@ router.get(
       return;
     }
     const viewer = await resolveViewer(sc, auth.user.id, { needFollows: false });
-    const projection = await buildMediaMapProjection(sc, viewer, parseCity(req.query.city), nowMs);
+    const projection = await buildMediaMapProjection(sc, viewer, parseCity(req.query.city), nowMs, requestLocale(req));
     await sendProjection(res, "map", projection, { sc, viewerId: auth.user.id });
   }),
 );

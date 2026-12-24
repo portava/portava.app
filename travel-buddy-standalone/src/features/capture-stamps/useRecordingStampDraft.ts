@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { issueRecordingStamp, recordedAsset, type CameraRecording, type CaptureTarget } from './recordingStamp.ts';
-import type { ImagePickerAsset } from 'expo-image-picker';
+import type { ImagePickerAsset } from 'expo-image-picker'; import { tr } from '../../i18n/index.ts';
 
 type Publication = { recording: CameraRecording; type: CaptureTarget; id: string };
 
@@ -25,7 +25,7 @@ export function useRecordingStampDraft() {
       setPending(null); setStampError('');
       return true;
     } catch (error) {
-      setStampError(`Published. Recording stamp not confirmed. ${error instanceof Error ? error.message : 'Try again.'}`);
+      setStampError(tr('stamps.publishedRecordingStampNotConfirmed', { message: error instanceof Error ? error.message : tr('stamps.tryAgain') }));
       return false;
     } finally { issuing.current = false; }
   }

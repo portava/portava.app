@@ -138,7 +138,7 @@ export async function runGpsCapture(opts: {
     resolvedLabel = [city, country].filter(Boolean).join(', ') || null;
   }
 
-  const finalLabel = resolvedLabel ?? 'Location detected';
+  const finalLabel = resolvedLabel ?? tr('discovery.locationDetected');
   return { nextState: 'success', result: { lat, lng, label: finalLabel } };
 }
 
@@ -170,7 +170,7 @@ export function mapCaptureToFormCoords(result: GpsCaptureResult | null): {
 
 // ── Place-based capture flow (universal location system) ──────────────────────
 
-import type { Place } from '../../lib/location/placeTypes.ts';
+import type { Place } from '../../lib/location/placeTypes.ts'; import { tr } from '../../i18n/index.ts';
 
 /** Discriminated union of outcomes from runPlaceCapture(). */
 export type PlaceCaptureOutcome =

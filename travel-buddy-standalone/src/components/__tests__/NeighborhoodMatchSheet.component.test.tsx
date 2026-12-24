@@ -91,6 +91,16 @@ const MATCH_RESULT = {
       confidence: 'low' as const,
       caveat: 'Small sample — results may vary.',
     },
+    {
+      name: 'West area', // our own name for a part of the city; `nameText` is the reader's
+      nameText: 'Khu vực phía tây',
+      matchScore: 40,
+      factors: [],
+      categoryScores: {},
+      dayNight: {},
+      sampleSize: 40,
+      confidence: 'medium' as const,
+    },
   ],
   compassPick: { name: 'Old Town', why: 'Matches your nightlife priorities perfectly.' },
   disclaimer: 'Neighborhood data © OpenStreetMap contributors.',
@@ -155,6 +165,8 @@ describe('NeighborhoodMatchSheet — full two-step flow', () => {
     await waitFor(() => {
       expect(view.getByText('Old Town')).toBeTruthy();
       expect(view.getByText('Riverside')).toBeTruthy();
+      expect(view.getByText('Khu vực phía tây')).toBeTruthy();
+      expect(view.queryByText('West area')).toBeNull();
     });
 
     // ── Step 2: compass pick badge + "why" text ───────────────────────────────

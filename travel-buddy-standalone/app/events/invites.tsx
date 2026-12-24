@@ -10,18 +10,18 @@ import {
 } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Inbox, CalendarClock, MapPin } from 'lucide-react-native';
+import { Inbox, CalendarClock, MapPin } from 'lucide-react-native'; import { ArrowLeft } from '../../src/components/icons/directional';
 import {
   getMyEventInvites, acceptEventInvite, declineEventInvite,
   type EventInvite,
 } from '../../src/services/events';
 import { Avatar } from '../../src/components/ui';
 import { color, space, radius, type as t, shadow } from '../../src/theme/tokens';
-import { formatEventLocation } from '../../src/lib/location/formatEventLocation';
+import { formatEventLocation } from '../../src/lib/location/formatEventLocation'; import { formatDate as dateText, tr } from '../../src/i18n/index.ts'; import { trx } from '../../src/i18n/rich.ts';
 
 function formatDate(iso: string | null | undefined): string {
-  if (!iso) return 'Date TBD';
-  return new Date(iso).toLocaleDateString(undefined, {
+  if (!iso) return tr('events.dateTbd');
+  return dateText(iso, {
     weekday: 'short', month: 'short', day: 'numeric',
     hour: '2-digit', minute: '2-digit',
   });
@@ -40,7 +40,7 @@ export default function EventInvitesScreen() {
     else setLoading(true);
     setError(null);
     const res = await getMyEventInvites();
-    if (!res.ok) setError(res.message ?? 'Failed to load invites');
+    if (!res.ok) setError(res.message ?? tr('events.failedToLoadInvites'));
     else setInvites(res.data?.invites ?? []);
     setLoading(false);
     setRefreshing(false);
@@ -56,7 +56,7 @@ export default function EventInvitesScreen() {
       setInvites((prev) => prev.filter((i) => i.id !== invite.id));
       router.push(`/event/${invite.eventId}` as any);
     } else {
-      Alert.alert("Couldn't accept invite", res.message ?? 'Please try again.');
+      Alert.alert(tr('events.couldntAcceptInvite'), res.message ?? tr('common.pleaseTryAgain'));
     }
   }
 
@@ -65,7 +65,7 @@ export default function EventInvitesScreen() {
     const res = await declineEventInvite(invite.eventId, invite.id);
     setActionLoading(null);
     if (res.ok) setInvites((prev) => prev.filter((i) => i.id !== invite.id));
-    else Alert.alert("Couldn't decline invite", res.message ?? 'Please try again.');
+    else Alert.alert(tr('events.couldntDeclineInvite'), res.message ?? tr('common.pleaseTryAgain'));
   }
 
   const pending = invites.filter((i) => i.status === 'pending');
@@ -73,10 +73,10 @@ export default function EventInvitesScreen() {
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')} style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
-        <Text style={styles.headerTitle}>Event Invites</Text>
+        <Text style={styles.headerTitle}>{tr('events.eventInvites')}</Text>
         {pending.length > 0 && (
           <View style={styles.badge}>
             <Text style={styles.badgeText}>{pending.length}</Text>
@@ -90,14 +90,14 @@ export default function EventInvitesScreen() {
         <View style={styles.center}>
           <Text style={styles.errorText}>{error}</Text>
           <Pressable onPress={() => load()} style={styles.retryBtn}>
-            <Text style={styles.retryText}>Retry</Text>
+            <Text style={styles.retryText}>{tr('common.retry')}</Text>
           </Pressable>
         </View>
       ) : pending.length === 0 ? (
         <View style={styles.center}>
           <Inbox size={40} color={color.faint} />
-          <Text style={styles.emptyTitle}>No pending invites</Text>
-          <Text style={styles.emptySub}>Event invites from your friends will appear here.</Text>
+          <Text style={styles.emptyTitle}>{tr('events.noPendingInvites')}</Text>
+          <Text style={styles.emptySub}>{tr('events.eventInvitesFromFriendsWillAppearHere')}</Text>
         </View>
       ) : (
         <ScrollView
@@ -115,10 +115,10 @@ export default function EventInvitesScreen() {
                   <View style={styles.inviterRow}>
                     <Avatar uri={invite.inviter.avatarUrl ?? ''} size={28} />
                     <Text style={styles.inviterText}>
-                      <Text style={styles.inviterName}>
-                        {invite.inviter.displayName ?? invite.inviter.handle ?? 'Someone'}
-                      </Text>
-                      {' '}invited you to an event
+                      {trx('events.invitedEvent', { displayName: <Text style={styles.inviterName}>
+                        {invite.inviter.displayName ?? invite.inviter.handle ?? tr('common.someone')}
+                      </Text> })
+}
                     </Text>
                   </View>
                 )}
@@ -144,7 +144,7 @@ export default function EventInvitesScreen() {
                 <View style={styles.actions}>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="Accept"
+                    accessibilityLabel={tr('common.accept')}
                     accessibilityState={{ busy: Boolean(busy) }}
                     style={[styles.acceptBtn, busy && { opacity: 0.6 }]}
                     onPress={() => handleAccept(invite)}
@@ -152,14 +152,14 @@ export default function EventInvitesScreen() {
                   >
                     {busy
                       ? <ActivityIndicator size="small" color={color.onInk} />
-                      : <Text style={styles.acceptBtnText}>Accept</Text>}
+                      : <Text style={styles.acceptBtnText}>{tr('common.accept')}</Text>}
                   </Pressable>
                   <Pressable
                     style={[styles.declineBtn, busy && { opacity: 0.6 }]}
                     onPress={() => handleDecline(invite)}
                     disabled={busy}
                   >
-                    <Text style={styles.declineBtnText}>Decline</Text>
+                    <Text style={styles.declineBtnText}>{tr('common.decline')}</Text>
                   </Pressable>
                 </View>
               </View>

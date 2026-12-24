@@ -52,7 +52,7 @@ import { loadNearbyEvents } from "./mapSearch.js";
 import { applyProtection, type ProtectedZone } from "../lib/protectedLocations.js";
 import { aggregateForViewport, bboxContains, type BBox } from "../lib/mapAggregation.js";
 import { deriveGroupKey, type GroupIdentity } from "../lib/intelGroupKey.js";
-import { isForecastKind, type MapObject, type MapObjectKind } from "../lib/mapObjects.js";
+import { isForecastKind, type MapObject, type MapObjectKind } from "../lib/mapObjects.js"; import { mapObjectsForReader } from "../lib/mapTexts.js"; import { requestLocale } from "../i18n/index.js";
 import {
   bboxToCenterRadius,
   buildFlowZoneModel,
@@ -666,7 +666,7 @@ router.get(
 
     res.json({
       enabled: true,
-      objects: page,
+      objects: mapObjectsForReader(requestLocale(req), page),
       viewport: { bbox, zoom, center: { lat, lng }, radiusKm },
       target: {
         at: new Date(target.at).toISOString(),

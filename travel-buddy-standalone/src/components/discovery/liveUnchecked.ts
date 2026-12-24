@@ -9,7 +9,7 @@
  * Its own module, not services/discovery.ts: the component suites mock that
  * service exhaustively, and a helper added there would be `undefined` in them.
  */
-import type { DiscoveryResult } from '../../services/discovery.ts';
+import type { DiscoveryResult } from '../../services/discovery.ts'; import { tr } from '../../i18n/index.ts';
 
 /** True when the server withheld this page's "now" claims because a Live read failed. */
 export function liveClaimsUnchecked(data: Pick<DiscoveryResult, 'meta'> | null | undefined): boolean {
@@ -17,4 +17,4 @@ export function liveClaimsUnchecked(data: Pick<DiscoveryResult, 'meta'> | null |
 }
 
 /** The notice: the first sentence of the event rail's own refusal copy. */
-export const LIVE_UNCHECKED_NOTICE = "We couldn't check what's live nearby just now.";
+export const LIVE_UNCHECKED_NOTICE = tr('discovery.weCouldntCheckWhatsLiveNearbyJust');

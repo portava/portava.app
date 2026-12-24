@@ -4,7 +4,7 @@ import { PortavaSheet } from '../../../components/ui/PortavaSheet.tsx';
 import { color, radius, space, type as typography } from '../../../theme/tokens.ts';
 import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
 import type { ConversationProjectionState } from '../conversation/conversationProjection.ts';
-import { tellAlreadyThere, tellNotSent } from '../sharing/tellNotSent.ts'; import type { ShareAttempts } from '../sharing/shareAttempts.ts'; import { loadOwnedTripChoices, shareOwnedTripReference, type OwnedTripChoice, type PortavaTripIntent } from './portavaTripPickerApi.ts';
+import { tellAlreadyThere, tellNotSent } from '../sharing/tellNotSent.ts'; import type { ShareAttempts } from '../sharing/shareAttempts.ts'; import { loadOwnedTripChoices, shareOwnedTripReference, type OwnedTripChoice, type PortavaTripIntent } from './portavaTripPickerApi.ts'; import { tr } from '../../../i18n/index.ts';
 
 function eligible(projection: ConversationProjectionState): boolean {
   return projection.status === 'ready' && projection.canSendMessage === true
@@ -79,7 +79,7 @@ export function PortavaTripShareSheet({ intent, onClose, onSent, attempts }: {
       if (result.ok) setTrips(result.trips);
       else setLoadError(result.message);
     } catch {
-      if (current() && attempt === generation.current) setLoadError('Your trips could not be loaded. Please try again.');
+      if (current() && attempt === generation.current) setLoadError(tr('telegraph.yourTripsCouldNotLoadedPleaseTry'));
     }
   }, [intent, current]);
   useEffect(() => {
@@ -105,7 +105,7 @@ export function PortavaTripShareSheet({ intent, onClose, onSent, attempts }: {
     } catch {
       if (current()) {
         setUncertain(true);
-        setSendError('We could not confirm it. Look in the chat before sending again.');
+        setSendError(tr('telegraph.weCouldNotConfirmLookChatBefore'));
       }
     } finally {
       if (current()) { locked.current = false; setSending(false); }
@@ -113,28 +113,28 @@ export function PortavaTripShareSheet({ intent, onClose, onSent, attempts }: {
   };
 
   return (
-    <PortavaSheet visible={current()} onClose={onClose} accessibilityLabel="Share one of your trips" testID="portava-trip-picker">
+    <PortavaSheet visible={current()} onClose={onClose} accessibilityLabel={tr('telegraph.shareOneTrips')} testID="portava-trip-picker">
       <View style={styles.body}>
-        <Text style={styles.title} accessibilityRole="header">Share one of your trips</Text>
-        <Text style={styles.note}>This shares a reference, not an invitation. It does not change who can see the trip. People without access may see an unavailable item.</Text>
+        <Text style={styles.title} accessibilityRole="header">{tr('telegraph.shareOneTrips')}</Text>
+        <Text style={styles.note}>{tr('telegraph.thisSharesReferenceNotInvitationDoes')}</Text>
         {loadError ? <View><Text accessibilityRole="alert" style={styles.error}>{loadError}</Text>
-          <Pressable accessibilityRole="button" onPress={() => void load()} style={styles.button}><Text style={styles.action}>Try loading again</Text></Pressable></View>
-          : trips === null ? <ActivityIndicator accessibilityLabel="Loading your trips" color={color.deep} />
-            : trips.length === 0 ? <Text style={styles.note}>You have no owned trips to share.</Text>
+          <Pressable accessibilityRole="button" onPress={() => void load()} style={styles.button}><Text style={styles.action}>{tr('telegraph.tryLoadingAgain')}</Text></Pressable></View>
+          : trips === null ? <ActivityIndicator accessibilityLabel={tr('telegraph.loadingYourTrips')} color={color.deep} />
+            : trips.length === 0 ? <Text style={styles.note}>{tr('telegraph.youHaveNoOwnedTripsShare')}</Text>
               : <FlatList data={trips} keyExtractor={trip => trip.id} style={styles.list}
                 renderItem={({ item }) => <Pressable testID={`portava-trip-choice-${item.id}`} accessibilityRole="radio"
                   accessibilityState={{ selected: selected?.id === item.id, disabled: sending || uncertain }} disabled={sending || uncertain}
                   onPress={() => { if (current()) { setSelected(item); setSendError(''); } }} style={styles.choice}>
                   <Text style={selected?.id === item.id ? styles.action : styles.note}>{item.title}</Text>
                 </Pressable>} />}
-        {selected ? <Text style={styles.note}>Share “{selected.title}” in this conversation?</Text> : null}
+        {selected ? <Text style={styles.note}>{tr('telegraph.shareInThisConversation', { title: selected.title })}</Text> : null}
         {sendError ? <Text accessibilityRole="alert" style={styles.error}>{sendError}</Text> : null}
-        <Pressable testID="portava-trip-confirm" accessibilityRole="button" accessibilityLabel="Share trip reference"
+        <Pressable testID="portava-trip-confirm" accessibilityRole="button" accessibilityLabel={tr('telegraph.shareTripReference')}
           accessibilityState={{ disabled: !selected || sending || uncertain, busy: sending }} disabled={!selected || sending || uncertain}
           onPress={() => void send()} style={styles.button}>
-          <Text style={styles.action}>{sending ? 'Sharing…' : 'Share trip reference'}</Text>
+          <Text style={styles.action}>{sending ? tr('telegraph.sharing') : tr('telegraph.shareTripReference')}</Text>
         </Pressable>
-        <Pressable accessibilityRole="button" onPress={onClose} style={styles.button}><Text style={styles.action}>Close</Text></Pressable>
+        <Pressable accessibilityRole="button" onPress={onClose} style={styles.button}><Text style={styles.action}>{tr('common.close')}</Text></Pressable>
       </View>
     </PortavaSheet>
   );

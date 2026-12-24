@@ -15,7 +15,7 @@
  * one, a city the run did not locate) is a stated condition, not "nothing is
  * trending".
  */
-import { readDiscoveryJson, type ApiRead } from '../shared/discoveryApi.ts';
+import { readDiscoveryJson, type ApiRead } from '../shared/discoveryApi.ts'; import { codeLabel, tr } from '../../../i18n/index.ts';
 
 export const TRENDING_ACTIONS = ['places', 'for-you', 'emerging', 'areas'] as const;
 export type TrendingAction = (typeof TRENDING_ACTIONS)[number];
@@ -59,7 +59,7 @@ function valid(action: TrendingAction, raw: unknown): boolean {
 
 export async function fetchTrending(action: TrendingAction, destination: string): Promise<ApiRead<TrendingList>> {
   const d = destination.trim();
-  if (!d) return { state: 'unavailable', detail: 'Choose a city to see what is trending there.' };
+  if (!d) return { state: 'unavailable', detail: tr('discovery.chooseCitySeeWhatTrendingThere') };
   const r = await readDiscoveryJson<Record<string, unknown>>(
     `/api/v1/discovery/trending/${action}?destination=${encodeURIComponent(d)}`,
     (b) => valid(action, b),
@@ -84,29 +84,29 @@ export async function fetchTrending(action: TrendingAction, destination: string)
 /** The sentence for a list the server could not produce from a current run. */
 export function unavailableCopy(u: TrendListUnavailable, destination: string): string {
   switch (u) {
-    case 'no_snapshot': return `Trending isn't measured for ${destination} yet.`;
-    case 'stale_snapshot': return `The trending reading for ${destination} is out of date, so it isn't shown.`;
-    case 'not_located': return `We don't have a trending reading for ${destination}.`;
+    case 'no_snapshot': return tr('discovery.trendingIsntMeasuredYet', { destination });
+    case 'stale_snapshot': return tr('discovery.theTrendingReadingOutDateSoIsnt', { destination });
+    case 'not_located': return tr('discovery.weDontHaveTrendingReading', { destination });
   }
 }
 
 /** The sentence for the whole read failing or being switched off. */
 export function trendingReadCopy(r: Exclude<ApiRead<TrendingList>, { state: 'ok' }>): string {
-  return r.state === 'off' ? "Trending isn't available yet." : `Trending couldn't be loaded — ${r.detail}.`;
+  return r.state === 'off' ? tr('discovery.trendingIsntAvailableYet') : tr('discovery.trendingCouldntBeLoaded', { detail: r.detail.replace(/\.$/, '') }); // the sentence has its own full stop
 }
 
 export function stateLabel(state: string): string {
   switch (state) {
-    case 'trending': return 'Trending';
-    case 'emerging': return 'Emerging';
-    case 'rediscovered': return 'Rediscovered';
-    default: return state.charAt(0).toUpperCase() + state.slice(1);
+    case 'trending': return tr('discovery.trending');
+    case 'emerging': return tr('discovery.emerging');
+    case 'rediscovered': return tr('discovery.rediscovered');
+    default: return codeLabel(state);
   }
 }
 
 export const ACTION_LABEL: Record<TrendingAction, string> = {
-  places: 'Popular now',
-  'for-you': 'For you',
-  emerging: 'Emerging',
-  areas: 'Neighbourhoods',
+  places: tr('discovery.popularNow'),
+  'for-you': tr('discovery.forYou'),
+  emerging: tr('discovery.emerging'),
+  areas: tr('discovery.neighbourhoods'),
 };

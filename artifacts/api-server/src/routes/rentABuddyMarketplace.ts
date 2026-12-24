@@ -98,7 +98,7 @@ import {
   roundUsd,
 } from "../lib/rentBuddyFeeSchedule.js";
 import { isNonNumericCoord } from "../lib/coords.js";
-import { sendPushWithRetry } from "../lib/pushWithRetry.js";
+import { sendPushWithRetry } from "../lib/pushWithRetry.js"; import { tr, type MessageKey, type ServerLocale } from "../i18n/index.js";
 import { invalidate as invalidateCompassCache } from "../compass/CompassCacheEngine.js";
 import { invalidateSuggestedCityCache, checkRentBuddyAccess, CANCELLED_BOOKING_STATUSES } from "./rentABuddyRollout.js";
 import { requireBookingKyc, MARKET_DECIDED_LATER } from "../lib/rentBuddyKycGate.js";
@@ -135,7 +135,7 @@ import { requireAdmin } from "../lib/requireAdmin.js"; import { FLAG_PEOPLE, isO
 import { getDisplayTrustScores, getTrustProfileResult } from "../services/trust/TrustScoreService.js";
 import products from "./rentBuddyProducts.js";
 import {gapPlan} from "../services/rentBuddy/MarketplaceForms.js";
-const router = Router();
+const router = Router(); router.use("/rent-a-buddy", buddyAnswersInReadersLanguage);
 router.use("/rent-a-buddy/products",products);
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
@@ -1311,8 +1311,8 @@ export async function notifyEligibleBuddies(svc: any, request: any) {
   }
 
   const payload = {
-    title: `New buddy request in ${request.city}`,
-    body: `A traveler is looking for a ${request.category} buddy in ${request.city}. Open the app to send an offer.`,
+    title: (l: ServerLocale) => tr(l, "bookings.marketRequestTitle", { city: request.city }),
+    body: (l: ServerLocale) => tr(l, "bookings.marketRequestBody", { category: buddyCategory(l, request.category), city: request.city }),
     data: {
       type: "rent_buddy_request",
       requestId: request.id,
@@ -3228,3 +3228,18 @@ router.get("/rent-a-buddy/me/sent-requests", async (req, res) => {
   if (error) return sendError(res, "db_error", error.message);
   res.set("Cache-Control", "private, no-store").json({ requests: (data ?? []).map(mapRequest) });
 });
+
+/** What kind of Buddy, as a word in the notice; a category without one stays as it is stored. */
+const BUDDY_CATEGORIES: Partial<Record<string, MessageKey>> = {
+  arrival: "bookings.category_arrival", city: "bookings.category_city", nightlife: "bookings.category_nightlife",
+  language: "bookings.category_language", content: "bookings.category_content", food: "bookings.category_food",
+  nature: "bookings.category_nature", culture: "bookings.category_culture", adventure: "bookings.category_adventure",
+  shopping: "bookings.category_shopping", wellness: "bookings.category_wellness", layover: "bookings.category_layover",
+  other: "bookings.category_other",
+};
+function buddyCategory(l: ServerLocale, category: string): string {
+  const key = BUDDY_CATEGORIES[category];
+  return key ? tr(l, key) : category;
+}
+
+import { buddyAnswersInReadersLanguage } from "../services/rentBuddy/buddyTexts.js";

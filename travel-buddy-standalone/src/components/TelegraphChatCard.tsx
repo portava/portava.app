@@ -14,7 +14,7 @@ import {
 import { Zap, MapPin, Clock, X } from 'lucide-react-native';
 import { space, radius, type as t } from '../theme/tokens.ts';
 import { useTelegraphTheme, type TelegraphPalette } from '../features/telegraph/theme/telegraphTheme.ts';
-import type { TelegraphSuggestion } from '../services/telegraphChat.ts';
+import type { TelegraphSuggestion } from '../services/telegraphChat.ts'; import { codeText, tr } from '../i18n/index.ts';
 
 const CATEGORY_COLORS: Record<string, string> = {
   food: '#F97316',
@@ -30,10 +30,10 @@ const CATEGORY_COLORS: Record<string, string> = {
 };
 
 const ACTION_LABELS: Record<string, string> = {
-  add_to_plan: 'Add to Plan',
-  create_meetup: 'Create Meetup',
-  start_time_poll: 'Start Poll',
-  view_place: 'View Ideas',
+  add_to_plan: tr('telegraph.addToPlan2'),
+  create_meetup: tr('telegraph.createMeetup'),
+  start_time_poll: tr('telegraph.startPoll'),
+  view_place: tr('telegraph.viewIdeas'),
 };
 
 export interface TelegraphChatCardProps {
@@ -52,7 +52,7 @@ export function TelegraphChatCard({
 
   const chipHue = CATEGORY_COLORS[suggestion.category] ?? CATEGORY_COLORS.activity;
   const chipColor = chipHue === 'operational' ? palette.operational : chipHue;
-  const actionLabel = ACTION_LABELS[suggestion.action_type] ?? 'View';
+  const actionLabel = ACTION_LABELS[suggestion.action_type] ?? tr('telegraph.view3');
 
   async function handleAction() {
     if (acting) return;
@@ -73,15 +73,15 @@ export function TelegraphChatCard({
         <View style={styles.zapBadge}>
           <Zap size={10} color={palette.operationalOn} fill={palette.operationalOn} />
         </View>
-        <Text style={styles.brandLabel}>Telegraph suggestion</Text>
+        <Text style={styles.brandLabel}>{tr('telegraph.telegraphSuggestion')}</Text>
         <View style={[styles.chip, { backgroundColor: chipColor + '22' }]}>
           <Text style={[styles.chipText, { color: chipColor }]}>
-            {suggestion.category}
+            {codeText(suggestion.category)}
           </Text>
         </View>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={'Dismiss ' + suggestion.title}
+          accessibilityLabel={tr('telegraph.dismiss', { title: suggestion.title })}
           disabled={acting}
           style={styles.dismissBtn}
           onPress={() => onDismiss(suggestion.id)}

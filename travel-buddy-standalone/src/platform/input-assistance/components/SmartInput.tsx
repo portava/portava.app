@@ -66,7 +66,7 @@ import {
 } from '../services/inputTelemetry.ts';
 import { recordSuggestionSelection } from '../services/selectionRecorder.ts';
 import { recordLocalSelection } from '../services/localZeroState.ts'; import { bindLocally } from '../services/entityResolution.ts';
-import { color, space, radius, type as t } from '../../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../../theme/tokens.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface SmartInputProps extends Omit<TextInputProps, 'onChange'> {
   /** Registered field id (or a to-be-registered id used with `context`). */
@@ -122,7 +122,7 @@ export interface SmartInputProps extends Omit<TextInputProps, 'onChange'> {
  */
 export function selectionAnnouncement(s: InputSuggestion, applied: boolean): string {
   const what = (s.label ?? '').trim() || 'Suggestion';
-  return applied ? `${what} selected. Field updated.` : `${what} selected.`;
+  return applied ? tr('input.selectedFieldUpdated', { what }) : tr('input.selected', { what });
 }
 
 export const SmartInput = forwardRef<TextInput, SmartInputProps>(function SmartInput(
@@ -443,7 +443,7 @@ export const SmartInput = forwardRef<TextInput, SmartInputProps>(function SmartI
   const a11yLabel = label ?? textInputProps.placeholder ?? fieldId;
 
   const mergedSessionAnnounce = useMemo(
-    () => (overlayVisible ? `${suggestions.length} suggestions available` : undefined),
+    () => (overlayVisible ? tr('input.suggestionsAvailable', { count: suggestions.length }) : undefined),
     [overlayVisible, suggestions.length],
   );
 

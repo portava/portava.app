@@ -78,9 +78,10 @@ describe('trip Memory client', () => {
   });
 
   it('read: a 404 is not_found — the one answer that means "no Memory for this trip"', async () => {
-    captureFetch({ ok: false, status: 404, body: { error: 'not_found', message: 'No memory for this trip' } });
+    captureFetch({ ok: false, status: 404, body: { error: 'not_found', message: 'Chuyến đi này chưa có kỷ niệm' } });
     const r = await getTripMemory(TRIP);
     expect(r.ok === false && r.kind).toBe('not_found');
+    captureFetch({ ok: false, status: 404, body: { error: 'not_found', reason: 'trip_not_found', message: 'Không tìm thấy chuyến đi' } }); const gone = await getTripMemory(TRIP); expect(gone.ok === false && gone.kind).toBe('db_error');
   });
 
   it('read: a 503 and a dropped connection are NOT not_found', async () => {

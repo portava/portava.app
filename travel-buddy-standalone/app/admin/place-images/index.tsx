@@ -20,15 +20,13 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { CachedImage } from '../../../src/components/CachedImage';
+import { CachedImage } from '../../../src/components/CachedImage'; import { ltrInput } from '../../../src/i18n/direction';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AlertTriangle,
-  ArrowLeft,
   CheckCircle,
   ChevronDown,
-  ChevronRight,
   Flag,
   Image as ImageIcon,
   Info,
@@ -37,6 +35,8 @@ import {
   X,
   XCircle,
 } from 'lucide-react-native';
+import { ArrowLeft, ChevronRight } from '../../../src/components/icons/directional';
+
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
 import { ErrorState } from '../../../src/components/ui/ErrorState'; import { ListNotRefreshed } from '../../../src/components/ui/ListNotRefreshed';
 import { color, radius, space, type as t } from '../../../src/theme/tokens';
@@ -52,7 +52,7 @@ import {
   type PlaceImageDetail,
   type PlaceImageQueueItem,
   type PlaceImageReport,
-} from '../../../src/services/adminPlaceImages';
+} from '../../../src/services/adminPlaceImages'; import { formatDate } from '../../../src/i18n/index.ts';
 
 type Tab = 'queue' | 'reports';
 
@@ -113,7 +113,7 @@ function accuracyColor(status: string): string {
 function fmtDate(iso: string | null | undefined): string {
   if (!iso) return '—';
   const d = new Date(iso);
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  return formatDate(d, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 // ── PlaceImageReviewCard ──────────────────────────────────────────────────────
@@ -420,7 +420,7 @@ function PlaceImageReviewSheet({
                 <View style={sc.replaceForm}>
                   <Text style={sc.sectionLabel}>Replace Image</Text>
                   <TextInput
-                    style={sc.input}
+                    style={[sc.input, ltrInput()]}
                     value={replaceUrl}
                     onChangeText={setReplaceUrl}
                     placeholder="New image URL (https://...)"
@@ -803,7 +803,7 @@ const sc = StyleSheet.create({
     paddingHorizontal: space.md, paddingVertical: space.sm,
     borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.haze,
   },
-  backBtn:     { marginRight: space.sm },
+  backBtn:     { marginEnd: space.sm },
   headerTitle: { ...t.heading, color: color.ink },
 
   tabBar: {
@@ -833,7 +833,7 @@ const sc = StyleSheet.create({
   cardTitle:    { ...t.body, color: color.ink, fontWeight: '600', flexShrink: 1 },
   badgeRow:     { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
   cardFooter:   { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  cardDate:     { ...t.small, color: color.mute, fontSize: 11, marginLeft: 'auto' },
+  cardDate:     { ...t.small, color: color.mute, fontSize: 11, marginStart: 'auto' },
 
   needsReviewBadge: {
     backgroundColor: '#FEF3C7', borderWidth: 1, borderColor: '#FCD34D',

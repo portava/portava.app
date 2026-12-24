@@ -8,7 +8,7 @@
  *   - category: one of the 13 feature categories
  *   - defaultPriority: urgent | important | normal | low
  *   - defaultChannels: which channels to use by default
- *   - title/body: formatter functions that accept typed params
+ *   - title/body: formatter functions that accept typed params and the reader's language; every text is in src/i18n/catalogs
  */
 
 export type NotificationCategory =
@@ -25,12 +25,12 @@ export interface NotificationTemplate {
   category: NotificationCategory;
   defaultPriority: NotificationPriority;
   defaultChannels: NotificationChannel[];
-  title: (params: Record<string, string>) => string;
-  body: (params: Record<string, string>) => string;
+  title: (params: Record<string, string>, locale?: ServerLocale) => string;
+  body: (params: Record<string, string>, locale?: ServerLocale) => string;
   actionUrl?: (params: Record<string, string>) => string;
 }
 
-const tpl = (t: NotificationTemplate): NotificationTemplate => t;
+const tpl = (t: WrittenTemplate): NotificationTemplate => ({ ...t, title: (params, l = SOURCE_LOCALE) => t.title(params, l), body: (params, l = SOURCE_LOCALE) => t.body(params, l) });
 
 /**
  * The Find Your Circle screen for one trip or event. The app has no
@@ -51,8 +51,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'plans',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: ({ actor }) => `${actor} added a plan item`,
-    body: ({ location, tripTitle }) => `New stop added${location ? ` at ${location}` : ''}${tripTitle ? ` for ${tripTitle}` : ''}`,
+    title: ({ actor }, l) => tr(l, 'notifications.planItemAddedTitle', { actor: who(actor, l) }),
+    body: ({ location, tripTitle: trip }, l) => tr(l, oneOf(location, trip, 'notifications.planItemAddedBody', 'notifications.planItemAddedBodyAt', 'notifications.planItemAddedBodyFor', 'notifications.planItemAddedBodyAtFor'), { location, trip }),
     actionUrl: ({ tripId }) => `/trip/${tripId}`,
   }),
   tpl({
@@ -60,8 +60,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'plans',
     defaultPriority: 'normal',
     defaultChannels: ['in_app'],
-    title: ({ actor }) => `${actor} updated a plan item`,
-    body: ({ location, tripTitle }) => `Plan item updated${location ? ` at ${location}` : ''}${tripTitle ? ` in ${tripTitle}` : ''}`,
+    title: ({ actor }, l) => tr(l, 'notifications.planItemUpdatedTitle', { actor: who(actor, l) }),
+    body: ({ location, tripTitle: trip }, l) => tr(l, oneOf(location, trip, 'notifications.planItemUpdatedBody', 'notifications.planItemUpdatedBodyAt', 'notifications.planItemUpdatedBodyIn', 'notifications.planItemUpdatedBodyAtIn'), { location, trip }),
     actionUrl: ({ tripId }) => `/trip/${tripId}`,
   }),
   tpl({
@@ -69,8 +69,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'plans',
     defaultPriority: 'normal',
     defaultChannels: ['in_app'],
-    title: ({ actor }) => `${actor} removed a plan item`,
-    body: ({ location, tripTitle }) => `${location ?? 'A stop'} was removed${tripTitle ? ` from ${tripTitle}` : ''}`,
+    title: ({ actor }, l) => tr(l, 'notifications.planItemRemovedTitle', { actor: who(actor, l) }),
+    body: ({ location, tripTitle: trip }, l) => tr(l, trip ? 'notifications.planItemRemovedBodyFrom' : 'notifications.planItemRemovedBody', { location: location || tr(l, 'notifications.aStopFirst'), trip }),
     actionUrl: ({ tripId }) => `/trip/${tripId}`,
   }),
   tpl({
@@ -78,8 +78,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'plans',
     defaultPriority: 'important',
     defaultChannels: ['in_app', 'push'],
-    title: ({ actor }) => `${actor} requests plan approval`,
-    body: ({ tripTitle }) => `A plan item needs your approval${tripTitle ? ` in ${tripTitle}` : ''}`,
+    title: ({ actor }, l) => tr(l, 'notifications.planApprovalRequestedTitle', { actor: who(actor, l) }),
+    body: ({ tripTitle: trip }, l) => tr(l, trip ? 'notifications.planApprovalRequestedBodyIn' : 'notifications.planApprovalRequestedBody', { trip }),
     actionUrl: ({ tripId }) => `/trip/${tripId}`,
   }),
   tpl({
@@ -87,8 +87,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'plans',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'Plan item approved',
-    body: ({ location, actor }) => `${actor} approved${location ? ` "${location}"` : ' your plan item'}`,
+    title: (_, l) => tr(l, 'notifications.planApprovedTitle'),
+    body: ({ location, actor }, l) => tr(l, location ? 'notifications.planApprovedBodyNamed' : 'notifications.planApprovedBody', { actor: who(actor, l), location }),
     actionUrl: ({ tripId }) => `/trip/${tripId}`,
   }),
   tpl({
@@ -96,8 +96,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'plans',
     defaultPriority: 'normal',
     defaultChannels: ['in_app'],
-    title: () => 'Plan editing permissions updated',
-    body: ({ tripTitle, permission }) => `${tripTitle ?? 'Your trip'}: plan editing is now ${permission ?? 'restricted'}`,
+    title: (_, l) => tr(l, 'notifications.planPermissionChangedTitle'),
+    body: ({ tripTitle, permission }, l) => tr(l, 'notifications.planPermissionChangedBody', { trip: tripTitle || tr(l, 'notifications.yourTripFirst'), permission: permission || tr(l, 'notifications.restricted') }),
     actionUrl: ({ tripId }) => `/trip/${tripId}`,
   }),
   tpl({
@@ -105,8 +105,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'plans',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: ({ actor }) => `${actor} checked in`,
-    body: ({ actor, location, tripTitle }) => `${actor ?? 'Someone'} arrived at ${location ?? 'a plan stop'}${tripTitle ? ` (${tripTitle})` : ''}`,
+    title: ({ actor }, l) => tr(l, 'notifications.planCheckinTitle', { actor: who(actor, l) }),
+    body: ({ actor, location, tripTitle: trip }, l) => tr(l, trip ? 'notifications.planCheckinBodyTrip' : 'notifications.planCheckinBody', { actor: who(actor, l), location: location || tr(l, 'notifications.aPlanStop'), trip }),
     actionUrl: ({ tripId }) => `/trip/${tripId}`,
   }),
 
@@ -116,12 +116,12 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'trips',
     defaultPriority: 'important',
     defaultChannels: ['in_app', 'push'],
-    title: ({ actor }) => `${actor} invited you to a trip`,
+    title: ({ actor }, l) => tr(l, 'notifications.tripInviteReceivedTitle', { actor: who(actor, l) }),
     // Privacy: do not include the trip name or destination — the invitee has
     // not accepted yet and the content may be private.  Full detail is available
     // only after the user opens the app and the mobile client re-fetches from
     // the API with their authenticated session.
-    body: () => "You received a trip invitation.",
+    body: (_, l) => tr(l, 'notifications.tripInviteReceivedBody'),
     actionUrl: ({ tripId }) => `/trip/${tripId}`,
   }),
   tpl({
@@ -129,11 +129,11 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'trip_crew',
     defaultPriority: 'important',
     defaultChannels: ['in_app', 'push'],
-    title: ({ actor }) => actor ? `${actor} invited you to an event` : "You're invited to an event",
+    title: ({ actor }, l) => tr(l, actor ? 'notifications.eventInviteReceivedTitle' : 'notifications.eventInviteReceivedTitleNobody', { actor }),
     // Privacy: do not include the event name on the lock screen or in the stored
     // notification row — the invitee has not yet accepted and the event may be
     // invite-only.  Full detail loads after the user opens the app.
-    body: () => "You received an event invitation.",
+    body: (_, l) => tr(l, 'notifications.eventInviteReceivedBody'),
     actionUrl: ({ eventId }) => eventId ? `/event/${eventId}` : '/notifications',
   }),
   tpl({
@@ -141,10 +141,10 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'trips',
     defaultPriority: 'important',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'Join request approved!',
+    title: (_, l) => tr(l, 'notifications.tripJoinApprovedTitle'),
     // Privacy: do not expose the trip name in the stored notification row.
     // Full details load after the user opens the app with their session.
-    body: () => "Your trip access request was approved.",
+    body: (_, l) => tr(l, 'notifications.tripJoinApprovedBody'),
     actionUrl: ({ tripId }) => tripId ? `/trip/${tripId}` : '/notifications',
   }),
   tpl({
@@ -152,9 +152,9 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'trips',
     defaultPriority: 'normal',
     defaultChannels: ['in_app'],
-    title: () => 'Join request update',
+    title: (_, l) => tr(l, 'notifications.tripJoinDeclinedTitle'),
     // Privacy: do not expose the trip name in the stored notification row.
-    body: () => "Your trip access request was not approved.",
+    body: (_, l) => tr(l, 'notifications.tripJoinDeclinedBody'),
     actionUrl: ({ tripId }) => tripId ? `/trip/${tripId}` : '/notifications',
   }),
   tpl({
@@ -162,8 +162,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'trips',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: ({ actor }) => `${actor} joined your trip`,
-    body: ({ actor, tripTitle }) => `${actor} is now part of ${tripTitle ?? 'your trip'}`,
+    title: ({ actor }, l) => tr(l, 'notifications.tripInviteAcceptedTitle', { actor: who(actor, l) }),
+    body: ({ actor, tripTitle }, l) => tr(l, 'notifications.tripInviteAcceptedBody', { actor: who(actor, l), trip: tripTitle || tr(l, 'notifications.yourTrip') }),
     actionUrl: ({ tripId }) => `/trip/${tripId}`,
   }),
   tpl({
@@ -171,8 +171,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'trips',
     defaultPriority: 'low',
     defaultChannels: ['in_app'],
-    title: ({ actor }) => `${actor} declined your trip invite`,
-    body: ({ actor, tripTitle }) => `${actor} won't be joining ${tripTitle ?? 'your trip'}`,
+    title: ({ actor }, l) => tr(l, 'notifications.tripInviteDeclinedTitle', { actor: who(actor, l) }),
+    body: ({ actor, tripTitle }, l) => tr(l, 'notifications.tripInviteDeclinedBody', { actor: who(actor, l), trip: tripTitle || tr(l, 'notifications.yourTrip') }),
     actionUrl: ({ tripId }) => `/trip/${tripId}`,
   }),
   tpl({
@@ -180,16 +180,16 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'trips',
     defaultPriority: 'important',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'You were removed from a trip',
-    body: ({ tripTitle }) => `You're no longer a member of ${tripTitle ?? 'a trip'}`,
+    title: (_, l) => tr(l, 'notifications.tripMemberRemovedTitle'),
+    body: ({ tripTitle }, l) => tr(l, 'notifications.tripMemberRemovedBody', { trip: tripTitle || tr(l, 'notifications.aTrip') }),
   }),
   tpl({
     eventType: 'trip.upcoming_reminder',
     category: 'trips',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'Trip coming up soon',
-    body: ({ tripTitle, daysUntil, destination }) => `${tripTitle ?? 'Your trip'}${destination ? ` to ${destination}` : ''} starts in ${daysUntil ?? 'a few'} days`,
+    title: (_, l) => tr(l, 'notifications.tripUpcomingTitle'),
+    body: ({ tripTitle, daysUntil, destination }, l) => tr(l, oneOf(destination, daysUntil, 'notifications.tripUpcomingBodyFewDays', 'notifications.tripUpcomingBodyToFewDays', 'notifications.tripUpcomingBody', 'notifications.tripUpcomingBodyTo'), { trip: tripTitle || tr(l, 'notifications.yourTripFirst'), destination, count: daysUntil }),
     actionUrl: ({ tripId }) => `/trip/${tripId}`,
   }),
 
@@ -199,8 +199,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'telegraph',
     defaultPriority: 'important',
     defaultChannels: ['in_app', 'push'],
-    title: ({ actor }) => `${actor ?? 'Someone'} is calling you`,
-    body: ({ callKind }) => `Incoming ${callKind ?? 'call'}`,
+    title: ({ actor }, l) => tr(l, 'notifications.callIncomingTitle', { actor: who(actor, l) }),
+    body: ({ callKind: kind }, l) => tr(l, kind === 'video call' ? 'notifications.callIncomingBodyVideo' : kind && kind !== 'call' ? 'notifications.callIncomingBodyKind' : 'notifications.callIncomingBody', { kind }),
     actionUrl: ({ threadId }) => (threadId ? `/messages/${threadId}` : '/notifications'),
   }),
   tpl({
@@ -208,8 +208,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'trips',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: ({ tripTitle }) => (tripTitle ? `Crew Call · ${tripTitle}` : 'Crew Call'),
-    body: () => 'Your Trip Crew started a voice call.',
+    title: ({ tripTitle: trip }, l) => tr(l, trip ? 'notifications.callCrewStartedTitleTrip' : 'notifications.callCrewStartedTitle', { trip }),
+    body: (_, l) => tr(l, 'notifications.callCrewStartedBody'),
     actionUrl: ({ tripId }) => (tripId ? `/trip/${tripId}` : '/notifications'),
   }),
   tpl({
@@ -217,8 +217,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'trip_crew',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: ({ eventTitle }) => `${eventTitle || 'An event'} has a live voice room.`,
-    body: () => 'Join to listen in.',
+    title: ({ eventTitle: event }, l) => tr(l, event ? 'notifications.callEventRoomTitleNamed' : 'notifications.callEventRoomTitle', { event }),
+    body: (_, l) => tr(l, 'notifications.callEventRoomBody'),
     actionUrl: ({ eventId }) => (eventId ? `/event/${eventId}` : '/notifications'),
   }),
 
@@ -228,8 +228,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'telegraph',
     defaultPriority: 'important',
     defaultChannels: ['in_app', 'push'], // census-telegraph T256: never the telegraph channel — it would post a second, system message into the thread whose message it reports (services/telegraph/messageNotifications.ts)
-    title: ({ actor }) => `${actor}`,
-    body: ({ preview }) => preview ?? 'New message',
+    title: ({ actor }, l) => who(actor, l),
+    body: ({ preview }, l) => preview ?? tr(l, 'notifications.messageBody'),
     actionUrl: ({ threadId }) => `/messages/${threadId}`,
   }),
   tpl({
@@ -237,8 +237,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'telegraph',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: ({ actor }) => `${actor} wants to message you`,
-    body: ({ preview }) => preview ?? 'Tap to view their request',
+    title: ({ actor }, l) => tr(l, 'notifications.messageRequestTitle', { actor: who(actor, l) }),
+    body: ({ preview }, l) => preview ?? tr(l, 'notifications.messageRequestBody'),
     actionUrl: () => '/notifications',
   }),
   tpl({
@@ -246,8 +246,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'telegraph',
     defaultPriority: 'low',
     defaultChannels: ['in_app'],
-    title: () => 'AI trip suggestion',
-    body: ({ suggestion }) => suggestion ?? 'Compass has a suggestion for your trip',
+    title: (_, l) => tr(l, 'notifications.aiSuggestionTitle'),
+    body: ({ suggestion }, l) => suggestion ?? tr(l, 'notifications.aiSuggestionBody'),
     actionUrl: ({ threadId }) => `/messages/${threadId}`,
   }),
 
@@ -257,8 +257,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'safe_return',
     defaultPriority: 'urgent',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'Safe Return check-in',
-    body: () => 'Are you back okay? Tap to confirm you\'re safe.',
+    title: (_, l) => tr(l, 'safety.reminderTitle'),
+    body: (_, l) => tr(l, 'safety.reminderBody'),
     actionUrl: () => '/safety-history',
   }),
   tpl({
@@ -266,8 +266,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'safe_return',
     defaultPriority: 'urgent',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'Missed Safe Return check-in',
-    body: () => 'Your timer expired. Tap to confirm you\'re okay or get help.',
+    title: (_, l) => tr(l, 'safety.missedTitle'),
+    body: (_, l) => tr(l, 'safety.missedBody'),
     actionUrl: () => '/safety-history',
   }),
   tpl({
@@ -275,8 +275,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'safe_return',
     defaultPriority: 'urgent',
     defaultChannels: ['in_app', 'push'],
-    title: ({ travelerName }) => `${travelerName ?? 'A traveler'} missed their check-in`,
-    body: ({ area, missedTime }) => `They were last in ${area ?? 'an unknown area'} and expected back by ${missedTime ?? 'a scheduled time'}`,
+    title: ({ travelerName }, l) => tr(l, 'safety.alertTitle', { name: travelerName || tr(l, 'notifications.aTravelerFirst') }),
+    body: ({ area, place, planUnchecked, missedTime }, l) => tr(l, place ? 'safety.alertBodyPlace' : planUnchecked ? 'safety.alertBodyPlanUnchecked' : 'safety.alertBody', { place, area: area || tr(l, 'safety.anUnknownArea'), time: missedTime || tr(l, 'safety.aScheduledTime') }),
     actionUrl: () => '/safety-history',
   }),
   tpl({
@@ -284,8 +284,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'safe_return',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: ({ travelerName }) => `${travelerName ?? 'A traveler'} is safe`,
-    body: ({ travelerName }) => `${travelerName ?? 'They'} confirmed they're okay`,
+    title: ({ travelerName }, l) => tr(l, 'safety.clearedTitle', { name: travelerName || tr(l, 'notifications.aTravelerFirst') }),
+    body: ({ travelerName: name }, l) => tr(l, name ? 'safety.clearedBody' : 'safety.clearedBodyNobody', { name }),
   }),
 
   // ── GPS / Location ─────────────────────────────────────────────────────────
@@ -294,32 +294,32 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'location',
     defaultPriority: 'normal',
     defaultChannels: ['in_app'],
-    title: () => 'You\'ve arrived',
-    body: ({ city, country }) => `Welcome to ${[city, country].filter(Boolean).join(', ') || 'your destination'}`,
+    title: (_, l) => tr(l, 'notifications.arrivedTitle'),
+    body: ({ city, country }, l) => tr(l, 'notifications.arrivedBody', { place: [city, country].filter(Boolean).join(', ') || tr(l, 'notifications.yourDestination') }),
   }),
   tpl({
     eventType: 'location.nearby_traveler',
     category: 'location',
     defaultPriority: 'low',
     defaultChannels: ['in_app'],
-    title: () => 'Traveler nearby',
-    body: ({ actor }) => `${actor ?? 'A fellow traveler'} is in the same area`,
+    title: (_, l) => tr(l, 'notifications.nearbyTravelerTitle'),
+    body: ({ actor }, l) => tr(l, 'notifications.nearbyTravelerBody', { actor: actor || tr(l, 'notifications.aFellowTravelerFirst') }),
   }),
   tpl({
     eventType: 'location.live_share_started',
     category: 'location',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: ({ actor }) => `${actor} shared their location`,
-    body: () => 'Live location sharing is active. No exact coordinates are shown.', actionUrl: ({ shareId }) => (shareId ? `/safe-return/${encodeURIComponent(shareId)}` : '/notifications'),
+    title: ({ actor }, l) => tr(l, 'safety.liveShareTitle', { actor: who(actor, l) }),
+    body: (_, l) => tr(l, 'safety.liveShareBody'), actionUrl: ({ shareId }) => (shareId ? `/safe-return/${encodeURIComponent(shareId)}` : '/notifications'),
   }),
   tpl({
     eventType: 'location.geofence_triggered',
     category: 'location',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'Location check-in triggered',
-    body: ({ area }) => `You entered ${area ?? 'a tracked area'}`,
+    title: (_, l) => tr(l, 'notifications.geofenceTitle'),
+    body: ({ area }, l) => tr(l, 'notifications.geofenceBody', { area: area || tr(l, 'notifications.aTrackedArea') }),
     actionUrl: ({ tripId }) => `/trip/${tripId}`,
   }),
 
@@ -329,8 +329,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'trip_crew',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: ({ actor }) => `${actor} sent a friend request`,
-    body: ({ actor }) => `${actor} wants to connect`,
+    title: ({ actor }, l) => tr(l, 'notifications.friendRequestTitle', { actor: who(actor, l) }),
+    body: ({ actor }, l) => tr(l, 'notifications.friendRequestBody', { actor: who(actor, l) }),
     actionUrl: () => '/notifications',
   }),
   tpl({
@@ -338,8 +338,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'trip_crew',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: ({ actor }) => `${actor} accepted your request`,
-    body: ({ actor }) => `You and ${actor} are now travel friends`,
+    title: ({ actor }, l) => tr(l, 'notifications.friendAcceptedTitle', { actor: who(actor, l) }),
+    body: ({ actor }, l) => tr(l, 'notifications.friendAcceptedBody', { actor: who(actor, l) }),
     actionUrl: ({ userId }) => `/profile/${userId}`,
   }),
   tpl({
@@ -347,8 +347,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'trip_crew',
     defaultPriority: 'important',
     defaultChannels: ['in_app', 'push'],
-    title: ({ actor }) => `${actor} invited you to their Circle`,
-    body: ({ actor }) => `Join ${actor}'s Travel Circle`,
+    title: ({ actor }, l) => tr(l, 'notifications.circleInviteTitle', { actor: who(actor, l) }),
+    body: ({ actor }, l) => tr(l, 'notifications.circleInviteBody', { actor: who(actor, l) }),
     actionUrl: () => '/notifications',
   }),
   tpl({
@@ -356,8 +356,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'trip_crew',
     defaultPriority: 'low',
     defaultChannels: ['in_app', 'push'],
-    title: ({ actor }) => `${actor} checked your availability`,
-    body: ({ actor, dateLabel, tripTitle }) => `${actor ?? 'Someone'} is free ${dateLabel ?? 'soon'}${tripTitle ? ` for ${tripTitle}` : ''}`,
+    title: ({ actor }, l) => tr(l, 'notifications.availabilityNudgeTitle', { actor: who(actor, l) }),
+    body: ({ actor, dateLabel: date, tripTitle: trip }, l) => tr(l, oneOf(date, trip, 'notifications.availabilityNudgeBody', 'notifications.availabilityNudgeBodyOn', 'notifications.availabilityNudgeBodyFor', 'notifications.availabilityNudgeBodyOnFor'), { actor: who(actor, l), date, trip }),
     actionUrl: ({ tripId }) => `/trip/${tripId}`,
   }),
 
@@ -367,8 +367,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'compass',
     defaultPriority: 'low',
     defaultChannels: ['in_app'],
-    title: () => 'Your daily travel brief',
-    body: ({ summary }) => summary ?? 'Compass has updates for your upcoming trip',
+    title: (_, l) => tr(l, 'notifications.dailyBriefTitle'),
+    body: ({ summary }, l) => summary ?? tr(l, 'notifications.dailyBriefBody'),
     actionUrl: ({ tripId }) => tripId ? `/trip/${tripId}` : '/',
   }),
   tpl({
@@ -376,8 +376,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'compass',
     defaultPriority: 'low',
     defaultChannels: ['in_app'],
-    title: () => 'Compass recommendation',
-    body: ({ recommendation }) => recommendation ?? 'New suggestion based on your itinerary',
+    title: (_, l) => tr(l, 'notifications.recommendationTitle'),
+    body: ({ recommendation }, l) => recommendation ?? tr(l, 'notifications.recommendationBody'),
     actionUrl: ({ tripId }) => `/trip/${tripId}`,
   }),
   // ── Compass Sense (Phase 11) — proactive nudges, always sent with explicit
@@ -388,8 +388,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'compass',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'Saved event starting soon',
-    body: ({ eventTitle }) => eventTitle ? `${eventTitle} starts soon` : 'An event you saved starts soon',
+    title: (_, l) => tr(l, 'notifications.savedEventTitle'),
+    body: ({ eventTitle: event }, l) => tr(l, event ? 'notifications.savedEventBodyNamed' : 'notifications.savedEventBody', { event }),
     actionUrl: ({ eventId }) => eventId ? `/event/${eventId}` : '/',
   }),
   tpl({
@@ -397,8 +397,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'compass',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'Leave earlier to make your next stop',
-    body: ({ stopTitle }) => stopTitle ? `Travel to ${stopTitle} takes longer than the time left` : 'You may need to leave earlier for your next stop',
+    title: (_, l) => tr(l, 'notifications.leaveEarlierTitle'),
+    body: ({ stopTitle: stop }, l) => tr(l, stop ? 'notifications.leaveEarlierBodyTo' : 'notifications.leaveEarlierBody', { stop }),
     actionUrl: ({ routePlanId }) => routePlanId ? `/route/${routePlanId}` : '/', // the screen is app/route/[id]; /route-plan/:id had no screen
   }),
   tpl({
@@ -406,8 +406,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'compass',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'Weather update for your plans',
-    body: ({ summary }) => summary ?? 'The forecast changed for your plans today',
+    title: (_, l) => tr(l, 'notifications.weatherChangeTitle'),
+    body: ({ summary }, l) => summary ?? tr(l, 'notifications.weatherChangeBody'),
     actionUrl: ({ tripId }) => tripId ? `/trip/${tripId}` : '/',
   }),
   tpl({
@@ -415,8 +415,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'compass',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'Your Circle plans changed',
-    body: ({ meetupTitle }) => meetupTitle ? `${meetupTitle} was updated` : 'A meetup you joined was updated',
+    title: (_, l) => tr(l, 'notifications.circlePlanChangeTitle'),
+    body: ({ meetupTitle: meetup }, l) => tr(l, meetup ? 'notifications.circlePlanChangeBodyNamed' : 'notifications.circlePlanChangeBody', { meetup }),
     actionUrl: ({ meetupId }) => meetupId ? `/meetup/${meetupId}` : '/',
   }),
   tpl({
@@ -424,8 +424,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'compass',
     defaultPriority: 'low',
     defaultChannels: ['in_app'],
-    title: () => 'You have a free block today',
-    body: () => 'Nothing on your plan for a while — want ideas nearby?',
+    title: (_, l) => tr(l, 'notifications.freeTimeTitle'),
+    body: (_, l) => tr(l, 'notifications.freeTimeBody'),
     actionUrl: ({ tripId }) => tripId ? `/trip/${tripId}` : '/',
   }),
   tpl({
@@ -433,8 +433,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'compass',
     defaultPriority: 'important',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'Travel alert',
-    body: ({ warning }) => warning ?? 'Compass flagged something for your trip',
+    title: (_, l) => tr(l, 'notifications.travelAlertTitle'),
+    body: ({ warning }, l) => warning ?? tr(l, 'notifications.travelAlertBody'),
     actionUrl: ({ tripId }) => `/trip/${tripId}`,
   }),
 
@@ -444,8 +444,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'pulse',
     defaultPriority: 'low',
     defaultChannels: ['in_app'],
-    title: ({ actor }) => `${actor} posted`,
-    body: ({ preview, city }) => `${preview ?? 'New post'}${city ? ` in ${city}` : ''}`,
+    title: ({ actor }, l) => tr(l, 'notifications.newPostTitle', { actor: who(actor, l) }),
+    body: ({ preview, city }, l) => city ? tr(l, preview ? 'notifications.newPostBodyPreviewIn' : 'notifications.newPostBodyIn', { preview, city }) : preview || tr(l, 'notifications.newPostBody'),
     actionUrl: ({ postId }) => `/post/${postId}`,
   }),
   tpl({
@@ -453,8 +453,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'pulse',
     defaultPriority: 'low',
     defaultChannels: ['in_app'],
-    title: ({ actor }) => `${actor} liked your post`,
-    body: ({ preview }) => preview ?? 'Your post got a like',
+    title: ({ actor }, l) => tr(l, 'notifications.postLikedTitle', { actor: who(actor, l) }),
+    body: ({ preview }, l) => preview ?? tr(l, 'notifications.postLikedBody'),
     actionUrl: ({ postId }) => `/post/${postId}`,
   }),
   tpl({
@@ -462,8 +462,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'pulse',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: ({ actor }) => `${actor} commented`,
-    body: ({ comment, preview }) => comment ?? preview ?? 'New comment on your post',
+    title: ({ actor }, l) => tr(l, 'notifications.postCommentTitle', { actor: who(actor, l) }),
+    body: ({ comment, preview }, l) => comment ?? preview ?? tr(l, 'notifications.postCommentBody'),
     actionUrl: ({ postId }) => `/post/${postId}`,
   }),
   tpl({
@@ -471,8 +471,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'pulse',
     defaultPriority: 'low',
     defaultChannels: ['in_app'],
-    title: () => 'Your highlight was viewed',
-    body: ({ viewCount }) => `${viewCount ?? 'Someone'} view${viewCount === '1' ? '' : 's'} on your highlight`,
+    title: (_, l) => tr(l, 'notifications.highlightViewedTitle'),
+    body: ({ viewCount: count }, l) => tr(l, count ? 'notifications.highlightViewedBody' : 'notifications.highlightViewedBodyUnknown', { count }),
   }),
 
   // ── Passport ───────────────────────────────────────────────────────────────
@@ -481,14 +481,14 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'passport',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'Passport Stamp Earned 🌍',
+    title: (_, l) => tr(l, 'notifications.stampEarnedTitle'),
     // OD-1012-STAMP-3: social / event / buddy awards notify with
     // `{ stamps, count }` and no `location`; the fallback used to read "a new
     // destination", a travel claim for a follow or a first post.
-    body: ({ location, count }) =>
-      location
-        ? `You earned a stamp for ${location}`
-        : Number(count) > 1 ? `You earned ${Number(count)} new stamps` : 'You earned a new stamp',
+    body: ({ achievement, location, count }, l) => // You earned a stamp: for what, for where, or how many
+      achievement && Object.hasOwn(STAMP_ACHIEVEMENTS, achievement)
+        ? tr(l, STAMP_ACHIEVEMENTS[achievement as StampAchievement])
+        : location ? tr(l, 'notifications.stampEarnedBodyFor', { place: location }) : tr(l, 'notifications.stampEarnedBody', { count: Number(count) > 1 ? Number(count) : 1 }),
     actionUrl: ({ stampId }) => stampId ? `/stamp/${stampId}` : '/(tabs)/passport?tab=stamps',
   }),
   tpl({
@@ -496,8 +496,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'passport',
     defaultPriority: 'low',
     defaultChannels: ['in_app'],
-    title: () => 'Your stamp was admired ✨',
-    body: ({ stamp }) => `Someone admired your ${stamp ?? 'travel'} stamp`,
+    title: (_, l) => tr(l, 'notifications.stampAdmiredTitle'),
+    body: ({ stamp }, l) => tr(l, stamp ? 'notifications.stampAdmiredBodyNamed' : 'notifications.stampAdmiredBody', { stamp }),
     actionUrl: ({ stampId }) => stampId ? `/stamp/${stampId}` : '/(tabs)/passport?tab=stamps',
   }),
   tpl({
@@ -505,8 +505,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'passport',
     defaultPriority: 'important',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'Passport milestone!',
-    body: ({ milestone }) => milestone ?? 'You hit a new travel milestone',
+    title: (_, l) => tr(l, 'notifications.passportMilestoneTitle'),
+    body: ({ milestone }, l) => milestone ?? tr(l, 'notifications.passportMilestoneBody'),
     actionUrl: () => '/stamps',
   }),
   tpl({
@@ -514,8 +514,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'passport',
     defaultPriority: 'low',
     defaultChannels: ['in_app'],
-    title: ({ actor }) => `${actor} viewed your passport`,
-    body: ({ actor }) => `${actor} checked out your travel history`,
+    title: ({ actor }, l) => tr(l, 'notifications.passportViewedTitle', { actor: who(actor, l) }),
+    body: ({ actor }, l) => tr(l, 'notifications.passportViewedBody', { actor: who(actor, l) }),
     actionUrl: ({ userId }) => `/passport/${userId}`,
   }),
 
@@ -525,24 +525,24 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'hidden_gems',
     defaultPriority: 'low',
     defaultChannels: ['in_app'],
-    title: ({ actor }) => `${actor} saved your place`,
-    body: ({ actor, placeName }) => `${placeName ?? 'Your submission'} was saved by ${actor ?? 'a traveler'}`,
+    title: ({ actor }, l) => tr(l, 'notifications.placeSavedTitle', { actor: who(actor, l) }),
+    body: ({ actor, placeName }, l) => tr(l, 'notifications.placeSavedBody', { place: placeName || tr(l, 'notifications.yourSubmissionFirst'), actor: actor || tr(l, 'notifications.aTraveler') }),
   }),
   tpl({
     eventType: 'hidden_gems.place_approved',
     category: 'hidden_gems',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'Place approved!',
-    body: ({ placeName }) => `${placeName ?? 'Your submission'} is now visible to the community`, actionUrl: ({ gemId }) => gemId ? `/gems/${gemId}` : '/gems', // the gem's own page (app/gems/[id].tsx)
+    title: (_, l) => tr(l, 'notifications.placeApprovedTitle'),
+    body: ({ placeName }, l) => tr(l, 'notifications.placeApprovedBody', { place: placeName || tr(l, 'notifications.yourSubmissionFirst') }), actionUrl: ({ gemId }) => gemId ? `/gems/${gemId}` : '/gems', // the gem's own page (app/gems/[id].tsx)
   }),
   tpl({
     eventType: 'hidden_gems.nearby_gem',
     category: 'hidden_gems',
     defaultPriority: 'low',
     defaultChannels: ['in_app'],
-    title: () => 'Hidden gem nearby',
-    body: ({ placeName, city }) => `Check out ${placeName ?? 'a great spot'}${city ? ` in ${city}` : ''}`,
+    title: (_, l) => tr(l, 'notifications.nearbyGemTitle'),
+    body: ({ placeName, city }, l) => tr(l, city ? 'notifications.nearbyGemBodyIn' : 'notifications.nearbyGemBody', { place: placeName || tr(l, 'notifications.aGreatSpot'), city }),
   }),
 
   // ── Trust / Reliability ────────────────────────────────────────────────────
@@ -551,24 +551,24 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'trust',
     defaultPriority: 'normal',
     defaultChannels: ['in_app'],
-    title: () => 'Your trust score updated',
-    body: ({ change }) => change === 'up' ? 'Your reliability score improved' : 'Your reliability score changed',
+    title: (_, l) => tr(l, 'notifications.trustScoreTitle'),
+    body: ({ change }, l) => tr(l, change === 'up' ? 'notifications.trustScoreBodyUp' : 'notifications.trustScoreBody'),
   }),
   tpl({
     eventType: 'trust.report_received',
     category: 'trust',
     defaultPriority: 'important',
     defaultChannels: ['in_app'],
-    title: () => 'New report on your account',
-    body: () => 'A report was filed. Our team will review it.',
+    title: (_, l) => tr(l, 'notifications.reportReceivedTitle'),
+    body: (_, l) => tr(l, 'notifications.reportReceivedBody'),
   }),
   tpl({
     eventType: 'trust.no_show',
     category: 'trust',
     defaultPriority: 'normal',
     defaultChannels: ['in_app'],
-    title: () => 'No-show recorded',
-    body: ({ event }) => `A no-show was recorded for ${event ?? 'a meetup'}`,
+    title: (_, l) => tr(l, 'notifications.noShowTitle'),
+    body: ({ event }, l) => tr(l, 'notifications.noShowBody', { event: event || tr(l, 'notifications.aMeetup') }),
   }),
 
   // ── Airport / Layover ──────────────────────────────────────────────────────
@@ -577,24 +577,24 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'airport',
     defaultPriority: 'normal',
     defaultChannels: ['in_app'],
-    title: () => 'Layover mode active',
-    body: ({ airport, duration }) => `You're at ${airport ?? 'an airport'}${duration ? ` for ${duration}` : ''}`,
+    title: (_, l) => tr(l, 'notifications.layoverModeTitle'),
+    body: ({ airport, duration }, l) => tr(l, duration ? 'notifications.layoverModeBodyFor' : 'notifications.layoverModeBody', { airport: airport || tr(l, 'notifications.anAirport'), duration }),
   }),
   tpl({
     eventType: 'airport.traveler_nearby',
     category: 'airport',
     defaultPriority: 'low',
     defaultChannels: ['in_app'],
-    title: () => 'Fellow traveler at your airport',
-    body: ({ actor }) => `${actor ?? 'Someone'} is at the same terminal`,
+    title: (_, l) => tr(l, 'notifications.airportTravelerTitle'),
+    body: ({ actor }, l) => tr(l, 'notifications.airportTravelerBody', { actor: who(actor, l) }),
   }),
   tpl({
     eventType: 'airport.lounge_tip',
     category: 'airport',
     defaultPriority: 'low',
     defaultChannels: ['in_app'],
-    title: () => 'Airport tip',
-    body: ({ tip }) => tip ?? 'Useful info for your layover',
+    title: (_, l) => tr(l, 'notifications.airportTipTitle'),
+    body: ({ tip }, l) => tip ?? tr(l, 'notifications.airportTipBody'),
   }),
 
   // ── Additional Plans ───────────────────────────────────────────────────────
@@ -603,8 +603,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'plans',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: ({ actor }) => `${actor} commented on a plan item`,
-    body: ({ comment }) => comment ?? 'New comment on your trip plan',
+    title: ({ actor }, l) => tr(l, 'notifications.planCommentAddedTitle', { actor: who(actor, l) }),
+    body: ({ comment }, l) => comment ?? tr(l, 'notifications.planCommentAddedBody'),
     actionUrl: ({ tripId }) => tripId ? `/trip/${tripId}` : '/',
   }),
   tpl({
@@ -612,8 +612,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'plans',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'Vote on your trip plan',
-    body: ({ tripName }) => `A vote is open for ${tripName ?? 'your trip'} — cast your vote`,
+    title: (_, l) => tr(l, 'notifications.planVotingStartedTitle'),
+    body: ({ tripName }, l) => tr(l, 'notifications.planVotingStartedBody', { trip: tripName || tr(l, 'notifications.yourTrip') }),
     actionUrl: ({ tripId }) => tripId ? `/trip/${tripId}` : '/',
   }),
   tpl({
@@ -621,8 +621,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'plans',
     defaultPriority: 'important',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'You arrived at a plan location!',
-    body: ({ locationName }) => `Check in at ${locationName ?? 'your next stop'}`,
+    title: (_, l) => tr(l, 'notifications.planGeofenceArrivedTitle'),
+    body: ({ locationName }, l) => tr(l, 'notifications.planGeofenceArrivedBody', { place: locationName || tr(l, 'notifications.yourNextStop') }),
     actionUrl: ({ tripId }) => tripId ? `/trip/${tripId}` : '/',
   }),
 
@@ -632,8 +632,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'trips',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'Trip status updated',
-    body: ({ tripName, status }) => `${tripName ?? 'Your trip'} is now ${status ?? 'updated'}`,
+    title: (_, l) => tr(l, 'notifications.tripStatusChangedTitle'),
+    body: ({ tripName, status }, l) => tr(l, status ? 'notifications.tripStatusChangedBodyNamed' : 'notifications.tripStatusChangedBody', { trip: tripName || tr(l, 'notifications.yourTripFirst'), status }),
     actionUrl: ({ tripId }) => tripId ? `/trip/${tripId}` : '/',
   }),
   tpl({
@@ -641,8 +641,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'trips',
     defaultPriority: 'normal',
     defaultChannels: ['in_app'],
-    title: () => 'Trip plan updated',
-    body: ({ tripName, actor }) => `${actor ?? 'Someone'} updated the plan for ${tripName ?? 'your trip'}`,
+    title: (_, l) => tr(l, 'notifications.tripPlanUpdatedTitle'),
+    body: ({ tripName, actor }, l) => tr(l, 'notifications.tripPlanUpdatedBody', { actor: who(actor, l), trip: tripName || tr(l, 'notifications.yourTrip') }),
     actionUrl: ({ tripId }) => tripId ? `/trip/${tripId}` : '/',
   }),
   tpl({
@@ -650,8 +650,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'trips',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: ({ actor }) => `${actor} messaged the trip crew`,
-    body: ({ preview }) => preview ?? 'New message in your trip chat',
+    title: ({ actor }, l) => tr(l, 'notifications.tripCrewMessageTitle', { actor: who(actor, l) }),
+    body: ({ preview }, l) => preview ?? tr(l, 'notifications.tripCrewMessageBody'),
     actionUrl: ({ tripId }) => tripId ? `/trip/${tripId}` : '/',
   }),
   tpl({
@@ -659,8 +659,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'trips',
     defaultPriority: 'important',
     defaultChannels: ['in_app', 'push'],
-    title: () => '✈️ Departure soon',
-    body: ({ tripName, departureIn }) => `${tripName ?? 'Your trip'} departs ${departureIn ?? 'soon'}`,
+    title: (_, l) => tr(l, 'notifications.tripDepartureTitle'),
+    body: ({ tripName, departureIn: when }, l) => tr(l, when ? 'notifications.tripDepartureBodyIn' : 'notifications.tripDepartureBody', { trip: tripName || tr(l, 'notifications.yourTripFirst'), when }),
     actionUrl: ({ tripId }) => tripId ? `/trip/${tripId}` : '/',
   }),
 
@@ -670,8 +670,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'telegraph',
     defaultPriority: 'important',
     defaultChannels: ['in_app', 'push'],
-    title: ({ actor }) => `${actor} mentioned you`,
-    body: ({ preview }) => preview ?? 'You were mentioned in a conversation',
+    title: ({ actor }, l) => tr(l, 'notifications.mentionTitle', { actor: who(actor, l) }),
+    body: ({ preview }, l) => preview ?? tr(l, 'notifications.mentionBody'),
     actionUrl: ({ threadId }) => threadId ? `/messages/${threadId}` : '/messages',
   }),
   tpl({
@@ -679,8 +679,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'telegraph',
     defaultPriority: 'low',
     defaultChannels: ['in_app'],
-    title: ({ actor }) => `${actor} reacted to your message`,
-    body: ({ emoji, preview }) => `${emoji ?? '👍'} on "${preview ?? 'your message'}"`,
+    title: ({ actor }, l) => tr(l, 'notifications.reactionTitle', { actor: who(actor, l) }),
+    body: ({ emoji, preview }, l) => tr(l, 'notifications.reactionBody', { emoji: emoji || '👍', preview: preview || tr(l, 'notifications.yourMessage') }),
     actionUrl: ({ threadId }) => threadId ? `/messages/${threadId}` : '/messages',
   }),
   tpl({
@@ -688,8 +688,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'telegraph',
     defaultPriority: 'low',
     defaultChannels: ['in_app'],
-    title: () => 'Conversation archived',
-    body: ({ actor }) => `${actor ?? 'A participant'} archived this conversation`,
+    title: (_, l) => tr(l, 'notifications.threadArchivedTitle'),
+    body: ({ actor }, l) => tr(l, 'notifications.threadArchivedBody', { actor: actor || tr(l, 'notifications.aParticipantFirst') }),
     actionUrl: () => '/messages',
   }),
 
@@ -699,8 +699,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'safe_return',
     defaultPriority: 'urgent',
     defaultChannels: ['in_app', 'push'],
-    title: () => '🛡️ Safe Return check-in',
-    body: ({ minutesLeft }) => `Please check in — ${minutesLeft ?? 'time'} remaining before alert`,
+    title: (_, l) => tr(l, 'safety.checkInPromptTitle'),
+    body: ({ minutesLeft: time }, l) => tr(l, time ? 'safety.checkInPromptBodyLeft' : 'safety.checkInPromptBody', { time }),
     actionUrl: () => '/safety-history',
   }),
   tpl({
@@ -708,8 +708,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'safe_return',
     defaultPriority: 'normal',
     defaultChannels: ['in_app'],
-    title: ({ actor }) => `${actor} shared their location with you`,
-    body: ({ actor }) => `${actor ?? 'Someone'} added you as a Safe Return contact`,
+    title: ({ actor }, l) => tr(l, 'safety.contactAddedTitle', { actor: who(actor, l) }),
+    body: ({ actor }, l) => tr(l, 'safety.contactAddedBody', { actor: who(actor, l) }),
   }),
 
   // ── Additional Location ────────────────────────────────────────────────────
@@ -718,16 +718,16 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'location',
     defaultPriority: 'normal',
     defaultChannels: ['in_app'],
-    title: () => 'You entered a safe zone',
-    body: ({ zoneName }) => `Welcome to ${zoneName ?? 'a saved location'}`,
+    title: (_, l) => tr(l, 'notifications.safeZoneTitle'),
+    body: ({ zoneName }, l) => tr(l, 'notifications.safeZoneBody', { zone: zoneName || tr(l, 'notifications.aSavedLocation') }),
   }),
   tpl({
     eventType: 'location.manual_city_set',
     category: 'location',
     defaultPriority: 'low',
     defaultChannels: ['in_app'],
-    title: () => 'City updated',
-    body: ({ city }) => `Your current city is now set to ${city ?? 'a new location'}`,
+    title: (_, l) => tr(l, 'notifications.citySetTitle'),
+    body: ({ city }, l) => tr(l, city ? 'notifications.citySetBodyNamed' : 'notifications.citySetBody', { city }),
   }),
 
   // ── Additional Trip Crew ───────────────────────────────────────────────────
@@ -736,8 +736,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'trip_crew',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: ({ actor }) => `${actor} invited you to a meetup`,
-    body: ({ meetupTitle }) => meetupTitle ?? 'New meetup invitation',
+    title: ({ actor }, l) => tr(l, 'notifications.meetupInviteTitle', { actor: who(actor, l) }),
+    body: ({ meetupTitle }, l) => meetupTitle ?? tr(l, 'notifications.meetupInviteBody'),
     actionUrl: ({ meetupId }) => meetupId ? `/meetup/${meetupId}` : '/meetups',
   }),
   tpl({
@@ -745,8 +745,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'trip_crew',
     defaultPriority: 'low',
     defaultChannels: ['in_app'],
-    title: ({ actor }) => `${actor} followed you`,
-    body: ({ actor }) => `${actor ?? 'A traveler'} is now following your passport`,
+    title: ({ actor }, l) => tr(l, 'notifications.followTitle', { actor: who(actor, l) }),
+    body: ({ actor }, l) => tr(l, 'notifications.followBody', { actor: actor || tr(l, 'notifications.aTravelerFirst') }),
     actionUrl: ({ userId }) => userId ? `/u/${userId}` : '/',
   }),
 
@@ -756,8 +756,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'compass',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'Your Compass itinerary is ready',
-    body: ({ tripName }) => `Compass built an itinerary for ${tripName ?? 'your trip'}`,
+    title: (_, l) => tr(l, 'notifications.itineraryReadyTitle'),
+    body: ({ tripName }, l) => tr(l, 'notifications.itineraryReadyBody', { trip: tripName || tr(l, 'notifications.yourTrip') }),
     actionUrl: ({ tripId }) => tripId ? `/trip/${tripId}` : '/',
   }),
   tpl({
@@ -765,8 +765,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'compass',
     defaultPriority: 'important',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'Weather alert for your destination',
-    body: ({ alert, city }) => `${alert ?? 'Weather conditions'} expected${city ? ` in ${city}` : ''}`,
+    title: (_, l) => tr(l, 'notifications.weatherAlertTitle'),
+    body: ({ alert, city }, l) => tr(l, city ? 'notifications.weatherAlertBodyIn' : 'notifications.weatherAlertBody', { alert: alert || tr(l, 'notifications.weatherConditionsFirst'), city }),
     actionUrl: ({ tripId }) => tripId ? `/trip/${tripId}` : '/',
   }),
 
@@ -776,8 +776,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'pulse',
     defaultPriority: 'low',
     defaultChannels: ['in_app'],
-    title: ({ actor }) => `${actor} shared your post`,
-    body: ({ preview }) => `"${preview ?? 'Your post'}" was shared`,
+    title: ({ actor }, l) => tr(l, 'notifications.postSharedTitle', { actor: who(actor, l) }),
+    body: ({ preview }, l) => tr(l, 'notifications.postSharedBody', { preview: preview || tr(l, 'notifications.yourPostFirst') }),
     actionUrl: ({ postId }) => postId ? `/post/${postId}` : '/',
   }),
   tpl({
@@ -785,8 +785,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'pulse',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: ({ actor }) => `${actor} replied to your highlight`,
-    body: ({ comment }) => comment ?? 'New reply on your highlight',
+    title: ({ actor }, l) => tr(l, 'notifications.highlightReplyTitle', { actor: who(actor, l) }),
+    body: ({ comment }, l) => comment ?? tr(l, 'notifications.highlightReplyBody'),
   }),
 
   // ── Additional Passport ────────────────────────────────────────────────────
@@ -795,8 +795,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'passport',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: ({ actor }) => `${actor} sent you a postcard!`,
-    body: ({ city }) => `A postcard from ${city ?? 'their travels'} arrived`,
+    title: ({ actor }, l) => tr(l, 'notifications.postcardTitle', { actor: who(actor, l) }),
+    body: ({ city }, l) => tr(l, city ? 'notifications.postcardBodyFrom' : 'notifications.postcardBody', { city }),
     actionUrl: () => '/stamps',
   }),
   tpl({
@@ -804,8 +804,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'passport',
     defaultPriority: 'important',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'Country milestone reached! 🌍',
-    body: ({ count }) => `You've now visited ${count ?? 'a new number of'} countries`,
+    title: (_, l) => tr(l, 'notifications.countriesTitle'),
+    body: ({ count }, l) => tr(l, count ? 'notifications.countriesBody' : 'notifications.countriesBodyUnknown', { count }),
     actionUrl: () => '/stamps',
   }),
 
@@ -815,8 +815,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'hidden_gems',
     defaultPriority: 'low',
     defaultChannels: ['in_app'],
-    title: ({ actor }) => `${actor} commented on your gem`,
-    body: ({ placeName, comment }) => `"${comment ?? 'New comment'}" on ${placeName ?? 'your place'}`,
+    title: ({ actor }, l) => tr(l, 'notifications.placeCommentTitle', { actor: who(actor, l) }),
+    body: ({ placeName, comment }, l) => tr(l, 'notifications.placeCommentBody', { comment: comment || tr(l, 'notifications.newComment'), place: placeName || tr(l, 'notifications.yourPlace') }),
   }),
 
   // ── Additional Trust ───────────────────────────────────────────────────────
@@ -825,16 +825,16 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'trust',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'Account verified ✓',
-    body: () => 'Your identity verification was approved',
+    title: (_, l) => tr(l, 'notifications.verifiedTitle'),
+    body: (_, l) => tr(l, 'notifications.verifiedBody'),
   }),
   tpl({
     eventType: 'trust.reliability_badge',
     category: 'trust',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'Reliability badge earned!',
-    body: ({ badge }) => `You earned the "${badge ?? 'Reliable Traveler'}" badge`,
+    title: (_, l) => tr(l, 'notifications.badgeTitle'),
+    body: ({ badge }, l) => tr(l, 'notifications.badgeBody', { badge: badge || tr(l, 'notifications.reliableTraveler') }),
   }),
 
   // ── Additional Airport ─────────────────────────────────────────────────────
@@ -843,8 +843,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'airport',
     defaultPriority: 'important',
     defaultChannels: ['in_app', 'push'],
-    title: () => '⚠️ Flight delay detected',
-    body: ({ flight, delay }) => `${flight ?? 'Your flight'} is delayed${delay ? ` by ${delay}` : ''}`,
+    title: (_, l) => tr(l, 'notifications.flightDelayTitle'),
+    body: ({ flight, delay }, l) => tr(l, delay ? 'notifications.flightDelayBodyBy' : 'notifications.flightDelayBody', { flight: flight || tr(l, 'notifications.yourFlightFirst'), delay }),
   }),
 
   // ── Digest notifications ───────────────────────────────────────────────────
@@ -855,8 +855,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'trips',
     defaultPriority: 'low',
     defaultChannels: ['in_app'],
-    title: () => 'Your Trips digest',
-    body: ({ body }) => body ?? 'A summary of your recent trip activity',
+    title: (_, l) => tr(l, 'notifications.digestTripsTitle'),
+    body: ({ body }, l) => body ?? tr(l, 'notifications.digestTripsBody'),
     actionUrl: () => '/(tabs)/trips',
   }),
   tpl({
@@ -864,8 +864,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'pulse',
     defaultPriority: 'low',
     defaultChannels: ['in_app'],
-    title: () => 'Your City Pulse digest',
-    body: ({ body }) => body ?? 'A summary of recent pulse activity around you',
+    title: (_, l) => tr(l, 'notifications.digestPulseTitle'),
+    body: ({ body }, l) => body ?? tr(l, 'notifications.digestPulseBody'),
     actionUrl: () => '/(tabs)/',
   }),
   tpl({
@@ -873,8 +873,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'passport',
     defaultPriority: 'low',
     defaultChannels: ['in_app'],
-    title: () => 'Your Passport digest',
-    body: ({ body }) => body ?? 'A summary of your passport and stamp activity',
+    title: (_, l) => tr(l, 'notifications.digestPassportTitle'),
+    body: ({ body }, l) => body ?? tr(l, 'notifications.digestPassportBody'),
     actionUrl: () => '/stamps',
   }),
   tpl({
@@ -882,16 +882,16 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'hidden_gems',
     defaultPriority: 'low',
     defaultChannels: ['in_app'],
-    title: () => 'Your Hidden Gems digest',
-    body: ({ body }) => body ?? 'A summary of activity on your submitted places',
+    title: (_, l) => tr(l, 'notifications.digestGemsTitle'),
+    body: ({ body }, l) => body ?? tr(l, 'notifications.digestGemsBody'),
   }),
   tpl({
     eventType: 'digest.compass',
     category: 'compass',
     defaultPriority: 'low',
     defaultChannels: ['in_app'],
-    title: () => 'Your Compass digest',
-    body: ({ body }) => body ?? 'A summary of Compass AI updates for your trips',
+    title: (_, l) => tr(l, 'notifications.digestCompassTitle'),
+    body: ({ body }, l) => body ?? tr(l, 'notifications.digestCompassBody'),
     actionUrl: () => '/(tabs)/trips',
   }),
 
@@ -901,8 +901,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'pulse',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: ({ taggerHandle }) => `@${taggerHandle ?? 'someone'} mentioned you`,
-    body: ({ context }) => context ?? 'You were mentioned in a post.',
+    title: ({ taggerHandle: h }, l) => tr(l, h ? 'notifications.taggedTitle' : 'notifications.taggedTitleNobody', { who: `@${h}` }),
+    body: ({ context, mentionedIn, taggerHandle: h }, l) => context ?? taggedBody(l, mentionedIn, h),
     // A mention lives on a post, a comment or a reply, and only /post/:id is a
     // screen: `/${sourceType}/${sourceId}` built /comment/<id> (no such route)
     // and the '/feed' fallback has no route either, so a tap landed on Not
@@ -921,24 +921,24 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'admin',
     defaultPriority: 'urgent',
     defaultChannels: ['in_app', 'push'],
-    title: ({ subject }) => subject ?? 'Account notice from Portava',
-    body: ({ body }) => body ?? 'Please review your account settings.',
+    title: ({ subject }, l) => subject ?? tr(l, 'notifications.accountNoticeTitle'),
+    body: ({ body }, l) => body ?? tr(l, 'notifications.accountNoticeBody'),
   }),
   tpl({
     eventType: 'admin.moderation_action',
     category: 'admin',
     defaultPriority: 'urgent',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'Moderation action taken',
-    body: ({ reason }) => reason ?? 'An action was taken on your account.',
+    title: (_, l) => tr(l, 'notifications.moderationTitle'),
+    body: ({ reason }, l) => reason ?? tr(l, 'notifications.moderationBody'),
   }),
   tpl({
     eventType: 'admin.system_update',
     category: 'admin',
     defaultPriority: 'normal',
     defaultChannels: ['in_app'],
-    title: () => 'Portava update',
-    body: ({ message }) => message ?? 'New features and improvements are available.',
+    title: (_, l) => tr(l, 'notifications.systemUpdateTitle'),
+    body: ({ message }, l) => message ?? tr(l, 'notifications.systemUpdateBody'),
   }),
 
   // ── Find Your Circle ────────────────────────────────────────────────────────
@@ -947,8 +947,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'trips',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: ({ actor }) => `${actor} joined your Circle`,
-    body: ({ contextTitle }) => `${contextTitle ? `In ${contextTitle} — ` : ''}Find Your Circle is now active.`,
+    title: ({ actor }, l) => tr(l, 'notifications.circleEnabledTitle', { actor: who(actor, l) }),
+    body: ({ contextTitle: context }, l) => tr(l, context ? 'notifications.circleEnabledBodyIn' : 'notifications.circleEnabledBody', { context }),
     actionUrl: circlePresenceUrl,
   }),
   tpl({
@@ -956,8 +956,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'trips',
     defaultPriority: 'low',
     defaultChannels: ['in_app', 'push'],
-    title: ({ actor }) => `${actor} paused their Circle`,
-    body: ({ contextTitle }) => `${contextTitle ? `In ${contextTitle} — ` : ''}They won't be visible until they resume.`,
+    title: ({ actor }, l) => tr(l, 'notifications.circlePausedTitle', { actor: who(actor, l) }),
+    body: ({ contextTitle: context }, l) => tr(l, context ? 'notifications.circlePausedBodyIn' : 'notifications.circlePausedBody', { context }),
     actionUrl: circlePresenceUrl,
   }),
   tpl({
@@ -967,8 +967,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'trips',
     defaultPriority: 'low',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'Your Circle sharing ended',
-    body: ({ contextTitle }) => `${contextTitle ? `In ${contextTitle} — ` : ''}Your location sharing session has ended automatically.`,
+    title: (_, l) => tr(l, 'notifications.circleExpiredTitle'),
+    body: ({ contextTitle: context }, l) => tr(l, context ? 'notifications.circleExpiredBodyIn' : 'notifications.circleExpiredBody', { context }),
     actionUrl: circlePresenceUrl,
   }),
   tpl({
@@ -978,8 +978,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'trips',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: ({ contextTitle }) => `Circle is live${contextTitle ? ` · ${contextTitle}` : ''}`,
-    body: ({ actor }) => `${actor} started sharing. Find Your Circle is now active.`,
+    title: ({ contextTitle: context }, l) => tr(l, context ? 'notifications.circleActiveTitleIn' : 'notifications.circleActiveTitle', { context }),
+    body: ({ actor }, l) => tr(l, 'notifications.circleActiveBody', { actor: who(actor, l) }),
     actionUrl: circlePresenceUrl,
   }),
   tpl({
@@ -987,11 +987,11 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'trips',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: ({ actor }) => `${actor} checked in`,
-    body: ({ statusLabel, contextTitle }) =>
+    title: ({ actor }, l) => tr(l, 'notifications.circleCheckinTitle', { actor: who(actor, l) }),
+    body: ({ statusLabel, contextTitle: context }, l) =>
       statusLabel
-        ? `${statusLabel}${contextTitle ? ` · ${contextTitle}` : ''}`
-        : `New check-in${contextTitle ? ` in ${contextTitle}` : ''}`,
+        ? (context ? tr(l, 'notifications.circleCheckinBodyStatusIn', { status: checkinStatus(l, statusLabel), context }) : checkinStatus(l, statusLabel))
+        : tr(l, context ? 'notifications.circleCheckinBodyIn' : 'notifications.circleCheckinBody', { context }),
     actionUrl: circlePresenceUrl,
   }),
   tpl({
@@ -1001,9 +1001,9 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'trips',
     defaultPriority: 'important',
     defaultChannels: ['in_app', 'push'],
-    title: ({ contextTitle }) => `Meeting point updated${contextTitle ? ` · ${contextTitle}` : ''}`,
-    body: ({ contextTitle }) =>
-      `${contextTitle ? `In ${contextTitle} — ` : ''}The host updated the meeting point. Tap to see details.`,
+    title: ({ contextTitle: context }, l) => tr(l, context ? 'notifications.circleMeetingPointTitleIn' : 'notifications.circleMeetingPointTitle', { context }),
+    body: ({ contextTitle: context }, l) =>
+      tr(l, context ? 'notifications.circleMeetingPointBodyIn' : 'notifications.circleMeetingPointBody', { context }),
     actionUrl: circlePresenceUrl,
   }),
   tpl({
@@ -1011,9 +1011,9 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'safe_return',
     defaultPriority: 'urgent',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'Circle safety alert',
-    body: ({ actor, contextTitle }) =>
-      `${actor} may need assistance${contextTitle ? ` during ${contextTitle}` : ''}. Tap to check in with them.`,
+    title: (_, l) => tr(l, 'safety.needHelpTitle'),
+    body: ({ actor, contextTitle: context }, l) =>
+      tr(l, context ? 'safety.needHelpBodyIn' : 'safety.needHelpBody', { actor: who(actor, l), context }),
     actionUrl: circlePresenceUrl,
   }),
 
@@ -1023,26 +1023,26 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'rent_buddy',
     defaultPriority: 'important',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'New booking request',
-    body: () => 'You have a new booking request. Tap to review and accept.',
+    title: (_, l) => tr(l, 'bookings.requestedTitle'),
+    body: (_, l) => tr(l, 'bookings.requestedBody'),
     actionUrl: ({ bookingId }) => `/rent-a-buddy/bookings/${bookingId}`,
   }),
   tpl({
     eventType: 'rent_buddy.handoff_review', category: 'rent_buddy', defaultPriority: 'important',
-    defaultChannels: ['in_app', 'push'], title: () => 'Review a Buddy handoff',
-    body: () => 'Open your booking to review the proposed change to your appointment.',
+    defaultChannels: ['in_app', 'push'], title: (_, l) => tr(l, 'bookings.handoffTitle'),
+    body: (_, l) => tr(l, 'bookings.handoffBody'),
     actionUrl: ({ bookingId }) => `/rent-a-buddy/bookings/${bookingId}`,
   }),
   tpl({
     eventType: 'rent_buddy.offer_accepted', category: 'rent_buddy', defaultPriority: 'important',
-    defaultChannels: ['in_app','push'], title: () => 'Your Buddy accepted the offer',
-    body: () => 'Review the offer and confirm your appointment.',
+    defaultChannels: ['in_app','push'], title: (_, l) => tr(l, 'bookings.offerAcceptedTitle'),
+    body: (_, l) => tr(l, 'bookings.offerAcceptedBody'),
     actionUrl: ({bookingId}) => `/rent-a-buddy/bookings/${bookingId}`,
   }),
   tpl({
     eventType: 'rent_buddy.appointment_confirmed', category: 'rent_buddy', defaultPriority: 'important',
-    defaultChannels: ['in_app','push'], title: () => 'Appointment confirmed',
-    body: () => 'The traveler confirmed the agreed offer. View the meeting details.',
+    defaultChannels: ['in_app','push'], title: (_, l) => tr(l, 'bookings.appointmentConfirmedTitle'),
+    body: (_, l) => tr(l, 'bookings.appointmentConfirmedBody'),
     actionUrl: ({bookingId}) => `/rent-a-buddy/bookings/${bookingId}`,
   }),
   tpl({
@@ -1050,8 +1050,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'rent_buddy',
     defaultPriority: 'important',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'Booking confirmed!',
-    body: () => 'Your Buddy accepted your request. Your booking is now confirmed.',
+    title: (_, l) => tr(l, 'bookings.acceptedTitle'),
+    body: (_, l) => tr(l, 'bookings.acceptedBody'),
     actionUrl: ({ bookingId }) => `/rent-a-buddy/bookings/${bookingId}`,
   }),
   tpl({
@@ -1059,8 +1059,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'rent_buddy',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'Booking declined',
-    body: () => 'Your Buddy was unable to accept this request. Try searching for another Buddy.',
+    title: (_, l) => tr(l, 'bookings.declinedTitle'),
+    body: (_, l) => tr(l, 'bookings.declinedBody'),
     actionUrl: ({ bookingId }) => `/rent-a-buddy/bookings/${bookingId}`,
   }),
   tpl({
@@ -1068,8 +1068,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'rent_buddy',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'Booking cancelled',
-    body: () => 'The traveler has cancelled this booking.',
+    title: (_, l) => tr(l, 'bookings.cancelledByTravelerTitle'),
+    body: (_, l) => tr(l, 'bookings.cancelledByTravelerBody'),
     actionUrl: ({ bookingId }) => `/rent-a-buddy/bookings/${bookingId}`,
   }),
   tpl({
@@ -1077,8 +1077,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'rent_buddy',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'Booking cancelled by Buddy',
-    body: () => 'Your Buddy has cancelled this booking. We apologise for the inconvenience.',
+    title: (_, l) => tr(l, 'bookings.cancelledByBuddyTitle'),
+    body: (_, l) => tr(l, 'bookings.cancelledByBuddyBody'),
     actionUrl: ({ bookingId }) => `/rent-a-buddy/bookings/${bookingId}`,
   }),
   tpl({
@@ -1086,8 +1086,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'rent_buddy',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'Booking completed',
-    body: () => 'Your booking is now complete. We hope you had a great time!',
+    title: (_, l) => tr(l, 'bookings.completedTitle'),
+    body: (_, l) => tr(l, 'bookings.completedBody'),
     actionUrl: ({ bookingId }) => `/rent-a-buddy/bookings/${bookingId}`,
   }),
   tpl({
@@ -1095,8 +1095,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'rent_buddy',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'Booking request expired',
-    body: () => 'Your booking request was not accepted in time and has expired.',
+    title: (_, l) => tr(l, 'bookings.expiredTitle'),
+    body: (_, l) => tr(l, 'bookings.expiredBody'),
     actionUrl: ({ bookingId }) => `/rent-a-buddy/bookings/${bookingId}`,
   }),
   tpl({
@@ -1104,8 +1104,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'rent_buddy',
     defaultPriority: 'important',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'Confirm your booking',
-    body: () => 'Please confirm or dispute your completed booking.',
+    title: (_, l) => tr(l, 'bookings.pendingConfirmationTitle'),
+    body: (_, l) => tr(l, 'bookings.pendingConfirmationBody'),
     actionUrl: ({ bookingId }) => `/rent-a-buddy/bookings/${bookingId}`,
   }),
   tpl({
@@ -1113,8 +1113,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'rent_buddy',
     defaultPriority: 'urgent',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'Dispute opened',
-    body: () => 'A dispute has been raised on your booking. Our team will review within 24 hours.',
+    title: (_, l) => tr(l, 'bookings.disputeTitle'),
+    body: (_, l) => tr(l, 'bookings.disputeBody'),
     actionUrl: ({ bookingId }) => `/rent-a-buddy/bookings/${bookingId}`,
   }),
   tpl({
@@ -1122,8 +1122,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'rent_buddy',
     defaultPriority: 'urgent',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'No-show reported',
-    body: () => 'A no-show has been reported on your booking.',
+    title: (_, l) => tr(l, 'bookings.noShowTitle'),
+    body: (_, l) => tr(l, 'bookings.noShowBody'),
     actionUrl: ({ bookingId }) => `/rent-a-buddy/bookings/${bookingId}`,
   }),
   tpl({
@@ -1131,8 +1131,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'rent_buddy',
     defaultPriority: 'important',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'Change request',
-    body: () => 'A change has been proposed for your booking. Tap to review.',
+    title: (_, l) => tr(l, 'bookings.changeTitle'),
+    body: (_, l) => tr(l, 'bookings.changeBody'),
     actionUrl: ({ bookingId }) => `/rent-a-buddy/bookings/${bookingId}`,
   }),
   tpl({
@@ -1140,8 +1140,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'rent_buddy',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'Change request accepted',
-    body: () => 'Your proposed booking change has been accepted.',
+    title: (_, l) => tr(l, 'bookings.changeAcceptedTitle'),
+    body: (_, l) => tr(l, 'bookings.changeAcceptedBody'),
     actionUrl: ({ bookingId }) => `/rent-a-buddy/bookings/${bookingId}`,
   }),
   tpl({
@@ -1149,8 +1149,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'rent_buddy',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'Change request declined',
-    body: () => 'Your proposed booking change was not accepted.',
+    title: (_, l) => tr(l, 'bookings.changeDeclinedTitle'),
+    body: (_, l) => tr(l, 'bookings.changeDeclinedBody'),
     actionUrl: ({ bookingId }) => `/rent-a-buddy/bookings/${bookingId}`,
   }),
 
@@ -1160,8 +1160,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'passport',
     defaultPriority: 'important',
     defaultChannels: ['in_app', 'push'],
-    title: () => "100 Stamps! ✨",
-    body: () => "You've earned 100 Stamps on Portava. Keep exploring!",
+    title: (_, l) => tr(l, 'notifications.stamps100Title'),
+    body: (_, l) => tr(l, 'notifications.stamps100Body'),
     actionUrl: () => '/passport',
   }),
   tpl({
@@ -1169,8 +1169,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'passport',
     defaultPriority: 'important',
     defaultChannels: ['in_app', 'push'],
-    title: () => "1,000 Stamps! 🎉",
-    body: () => "Incredible — you've earned 1,000 Stamps on Portava!",
+    title: (_, l) => tr(l, 'notifications.stamps1000Title'),
+    body: (_, l) => tr(l, 'notifications.stamps1000Body'),
     actionUrl: () => '/passport',
   }),
   tpl({
@@ -1178,8 +1178,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'passport',
     defaultPriority: 'important',
     defaultChannels: ['in_app', 'push'],
-    title: () => "10,000 Stamps! 🌏",
-    body: () => "You're a legend — 10,000 Stamps earned on Portava!",
+    title: (_, l) => tr(l, 'notifications.stamps10000Title'),
+    body: (_, l) => tr(l, 'notifications.stamps10000Body'),
     actionUrl: () => '/passport',
   }),
 
@@ -1189,10 +1189,10 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'admin',
     defaultPriority: 'important',
     defaultChannels: ['in_app', 'push'],
-    title: () => '🌟 Your post was selected as Featured by Portava!',
-    body: ({ categoryLabel }) => categoryLabel
-      ? `Your post has been selected for "${categoryLabel}". Tap to grant permission to go live.`
-      : 'Your post has been selected to be featured. Tap to grant permission.',
+    title: (_, l) => tr(l, 'notifications.featuredRequestTitle'),
+    body: ({ category, categoryLabel }, l) => category || categoryLabel
+      ? tr(l, 'notifications.featuredRequestBodyIn', { category: featuredCategory(l, category, categoryLabel) })
+      : tr(l, 'notifications.featuredRequestBody'),
     actionUrl: ({ postId }) => postId ? `/post/${postId}?featured_permission=1` : '/',
   }),
   tpl({
@@ -1200,10 +1200,10 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'admin',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: () => '🎉 Your featured post is now live!',
-    body: ({ categoryLabel }) => categoryLabel
-      ? `Your post is now live as "${categoryLabel}" on the Featured by Portava hub.`
-      : 'Your featured post is now live on the Featured by Portava hub.',
+    title: (_, l) => tr(l, 'notifications.featuredLiveTitle'),
+    body: ({ category, categoryLabel }, l) => category || categoryLabel
+      ? tr(l, 'notifications.featuredLiveBodyIn', { category: featuredCategory(l, category, categoryLabel) })
+      : tr(l, 'notifications.featuredLiveBody'),
     actionUrl: ({ postId }) => postId ? `/post/${postId}` : '/featured',
   }),
   tpl({
@@ -1211,8 +1211,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'admin',
     defaultPriority: 'low',
     defaultChannels: ['in_app'],
-    title: () => 'Featured selection declined',
-    body: () => 'You declined to feature this post. No worries — your content is still great!',
+    title: (_, l) => tr(l, 'notifications.featuredDeclinedTitle'),
+    body: (_, l) => tr(l, 'notifications.featuredDeclinedBody'),
     actionUrl: ({ postId }) => postId ? `/post/${postId}` : '/',
   }),
 
@@ -1229,8 +1229,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'airport',
     defaultPriority: 'normal',
     defaultChannels: ['in_app'],
-    title: () => 'Your layover crew',
-    body: ({ actor }) => `${actor ?? 'A crew member'} is heading back to the airport.`,
+    title: (_, l) => tr(l, 'notifications.crewHeadingBackTitle'),
+    body: ({ actor }, l) => tr(l, 'notifications.crewHeadingBackBody', { actor: actor || tr(l, 'notifications.aCrewMemberFirst') }),
   }),
 
   // ── Telegraph coordination (census-telegraph T395 — §30A.6's COORDINATION) ──
@@ -1246,8 +1246,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'telegraph',
     defaultPriority: 'important',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'Coordination update',
-    body: ({ actor, act }) => `${actor || 'Someone'} ${act || 'posted a coordination update'}`,
+    title: (_, l) => tr(l, 'notifications.coordinationTitle'),
+    body: ({ actor, act }, l) => tr(l, COORDINATION_ACTS[act as CoordinationAct] ?? 'notifications.coordinationBody', { actor: who(actor, l) }),
     actionUrl: ({ threadId }) => threadId ? `/messages/${threadId}` : '/messages',
   }),
 
@@ -1262,14 +1262,14 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'plans',
     defaultPriority: 'important',
     defaultChannels: ['in_app', 'push'],
-    title: ({ actor }) => `${actor || 'The organizer'} confirmed a meetup time`,
-    body: ({ meetupTitle, when }) => `${meetupTitle || 'Your meetup'}${when ? ` — ${when}` : ''}`,
+    title: ({ actor }, l) => tr(l, 'notifications.planTimeConfirmedTitle', { actor: actor || tr(l, 'notifications.theOrganizerFirst') }),
+    body: ({ meetupTitle, when }, l) => tr(l, when ? 'notifications.planTimeConfirmedBodyWhen' : 'notifications.planTimeConfirmedBody', { meetup: meetupTitle || tr(l, 'notifications.yourMeetupFirst'), when }),
     actionUrl: ({ meetupId }) => meetupId ? `/meetup/${meetupId}` : '/',
   }),
 
   // ── Telegraph safety and kinds (wave 5 safety lane — census-telegraph T254/T395/T398) ──
   // services/telegraph/safetyNotifications.ts and messageNotifications.ts decide who
-  // is told. Every word is FIXED: `signal` is one of SAFETY_SIGNAL_PHRASES, never the
+  // is told. Every word is FIXED: `signal` is one of SAFETY_SIGNAL_KINDS, never the
   // label, note or place the sender typed, and no announcement title or location
   // label ever reaches a lock screen. Appended LAST, as the templates above were.
   //
@@ -1283,8 +1283,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'safe_return',
     defaultPriority: 'urgent',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'Safety alert',
-    body: ({ actor, signal }) => `${actor || 'Someone'} ${signal || 'raised a safety alert'}`,
+    title: (_, l) => tr(l, 'safety.alarmTitle'),
+    body: ({ actor, signal }, l) => tr(l, SAFETY_SIGNALS[signal as SafetySignal] ?? 'safety.alarmBody', { actor: who(actor, l) }),
     actionUrl: ({ threadId }) => threadId ? `/messages/${threadId}` : '/messages',
   }),
   // §19 P1 "return state": the ALL CLEAR that ends a raised mode — safe_return.cleared's shape.
@@ -1293,8 +1293,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'safe_return',
     defaultPriority: 'normal',
     defaultChannels: ['in_app', 'push'],
-    title: () => 'All clear',
-    body: ({ actor }) => `${actor || 'Someone'} posted ALL CLEAR`,
+    title: (_, l) => tr(l, 'safety.allClearTitle'),
+    body: ({ actor }, l) => tr(l, 'safety.allClearBody', { actor: who(actor, l) }),
     actionUrl: ({ threadId }) => threadId ? `/messages/${threadId}` : '/messages',
   }),
   // §30A.6 LOCATION, §19 P2. Category `location`: the privacy guard's Ghost Mode rule applies.
@@ -1303,8 +1303,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'location',
     defaultPriority: 'important',
     defaultChannels: ['in_app', 'push'],
-    title: ({ actor }) => `${actor || 'Someone'}`,
-    body: () => 'Shared a location',
+    title: ({ actor }, l) => who(actor, l),
+    body: (_, l) => tr(l, 'notifications.locationSharedInChatBody'),
     actionUrl: ({ threadId }) => threadId ? `/messages/${threadId}` : '/messages',
   }),
   // §30A.5 ANNOUNCEMENT as §30A.6 COORDINATION, §19 P1.
@@ -1313,8 +1313,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'telegraph',
     defaultPriority: 'important',
     defaultChannels: ['in_app', 'push'],
-    title: ({ actor }) => `${actor || 'Someone'}`,
-    body: () => 'Posted an announcement',
+    title: ({ actor }, l) => who(actor, l),
+    body: (_, l) => tr(l, 'notifications.announcementBody'),
     actionUrl: ({ threadId }) => threadId ? `/messages/${threadId}` : '/messages',
   }),
 ];
@@ -1327,7 +1327,7 @@ export function getTemplate(eventType: string): NotificationTemplate | null {
   return TEMPLATE_MAP.get(eventType) ?? null;
 }
 
-import { DISPLAY_NAME_MAX_LENGTH, truncateDisplayName } from '../../lib/displayName';
+import { DISPLAY_NAME_MAX_LENGTH, truncateDisplayName } from '../../lib/displayName'; import { SOURCE_LOCALE, tr, type MessageKey, type ServerLocale } from '../../i18n/index.js'; import type { CoordinationAct } from '../telegraph/coordinationNotifications.js'; import type { SafetySignal } from '../telegraph/safetyNotifications.js'; import { nameOrSomeone } from './noticeLanguage.js';
 
 /** Param keys that carry a user's display name and must be length-capped. */
 const NAME_PARAM_KEYS = ['actor', 'travelerName'] as const;
@@ -1346,14 +1346,14 @@ function capNameParams(params: Record<string, string>): Record<string, string> {
 
 export function renderTemplate(
   eventType: string,
-  rawParams: Record<string, string> = {},
+  rawParams: Record<string, string> = {}, locale: ServerLocale = SOURCE_LOCALE,
 ): { title: string; body: string; category: NotificationCategory; priority: NotificationPriority; channels: NotificationChannel[]; actionUrl?: string } | null {
   const tpl = getTemplate(eventType);
   if (!tpl) return null;
   const params = capNameParams(rawParams);
   return {
-    title: tpl.title(params),
-    body: tpl.body(params),
+    title: tpl.title(params, locale),
+    body: tpl.body(params, locale),
     category: tpl.category,
     priority: tpl.defaultPriority,
     channels: tpl.defaultChannels,
@@ -1362,17 +1362,111 @@ export function renderTemplate(
 }
 
 // L144: appended to preserve all existing template indexes. Generic in-app-only disclosure.
-const buddyAbortTemplate = tpl({ eventType:'layover.buddy.traveler_heading_back', category:'airport', defaultPriority:'normal', defaultChannels:['in_app'], title:()=> 'Your booked traveler', body:()=> 'Your booked traveler is heading back to the airport.' });
+const buddyAbortTemplate = tpl({ eventType:'layover.buddy.traveler_heading_back', category:'airport', defaultPriority:'normal', defaultChannels:['in_app'], title:(_, l) => tr(l, 'safety.bookedTravelerTitle'), body:(_, l) => tr(l, 'safety.bookedTravelerBody')});
 TEMPLATES.push(buddyAbortTemplate); TEMPLATE_MAP.set(buddyAbortTemplate.eventType,buddyAbortTemplate);
 
 // Owner, 2026-12-18 (safety reports are confidential): tells an administrator that an alert waits, and nothing about it. Appended to preserve all existing template indexes.
-const buddySafetyAlertTemplate = tpl({ eventType: 'rent_buddy.safety_alert_open', category: 'admin', defaultPriority: 'urgent', defaultChannels: ['in_app', 'push'], title: () => 'Safety alert', body: () => 'A Buddy safety alert is open.', actionUrl: () => '/(rent-a-buddy)/admin/safety-alerts' });
+const buddySafetyAlertTemplate = tpl({ eventType: 'rent_buddy.safety_alert_open', category: 'admin', defaultPriority: 'urgent', defaultChannels: ['in_app', 'push'], title: (_, l) => tr(l, 'safety.buddyAlertTitle'), body: (_, l) => tr(l, 'safety.buddyAlertBody'), actionUrl: () => '/(rent-a-buddy)/admin/safety-alerts' });
 TEMPLATES.push(buddySafetyAlertTemplate); TEMPLATE_MAP.set(buddySafetyAlertTemplate.eventType, buddySafetyAlertTemplate);
 
 // Owner, 2026-12-19: a Buddy who keeps writing words like "my whatsapp" is an administrator's decision. Not an emergency: category `rent_buddy` and not `admin`, `important` and not `urgent`, so quiet hours and a switched-off push hold. Names nobody. Appended to preserve all existing template indexes.
-const offAppCaseTemplate = tpl({ eventType: 'rent_buddy.off_app_case_open', category: 'rent_buddy', defaultPriority: 'important', defaultChannels: ['in_app', 'push'], title: () => 'A Buddy to review', body: ({ count }) => `${count ?? 'Several'} messages of a Buddy ask to pay or talk outside the app. Please decide in Safety Flags.`, actionUrl: () => '/(rent-a-buddy)/admin/flags' });
+const offAppCaseTemplate = tpl({ eventType: 'rent_buddy.off_app_case_open', category: 'rent_buddy', defaultPriority: 'important', defaultChannels: ['in_app', 'push'], title: (_, l) => tr(l, 'bookings.offAppTitle'), body: ({ count }, l) => tr(l, count ? 'bookings.offAppBody' : 'bookings.offAppBodySeveral', { count }), actionUrl: () => '/(rent-a-buddy)/admin/flags' });
 TEMPLATES.push(offAppCaseTemplate); TEMPLATE_MAP.set(offAppCaseTemplate.eventType, offAppCaseTemplate);
 
 // Owner, D18-2 (2026-12-22): somebody left the trip. Names the person and never the trip. Appended to preserve all existing template indexes.
-const memberLeftTemplate = tpl({ eventType: 'trip.member_left', category: 'trips', defaultPriority: 'normal', defaultChannels: ['in_app', 'push'], title: ({ actor }) => `${actor || 'Someone'} left your trip`, body: () => 'They no longer see the plan or the chat.', actionUrl: ({ tripId }) => tripId ? `/trip/${tripId}` : '/notifications' });
+const memberLeftTemplate = tpl({ eventType: 'trip.member_left', category: 'trips', defaultPriority: 'normal', defaultChannels: ['in_app', 'push'], title: ({ actor }, l) => tr(l, 'notifications.tripMemberLeftTitle', { actor: who(actor, l) }), body: (_, l) => tr(l, 'notifications.tripMemberLeftBody'), actionUrl: ({ tripId }) => tripId ? `/trip/${tripId}` : '/notifications' });
 TEMPLATES.push(memberLeftTemplate); TEMPLATE_MAP.set(memberLeftTemplate.eventType, memberLeftTemplate);
+
+// ── What the templates share ─────────────────────────────────────────────────
+
+/** A template as it is written above: its texts always get a language. */
+type WrittenTemplate = Omit<NotificationTemplate, 'title' | 'body'> & Record<'title' | 'body', (params: Record<string, string>, l: ServerLocale) => string>;
+
+/** Whoever did it. A producer that has no name for them passes none. */
+function who(actor: string | undefined, l: ServerLocale): string {
+  return nameOrSomeone(l, actor);
+}
+
+/** A text with two optional parts is four whole messages: this picks one. */
+function oneOf(first: unknown, second: unknown, neither: MessageKey, onlyFirst: MessageKey, onlySecond: MessageKey, both: MessageKey): MessageKey {
+  if (first) return second ? both : onlyFirst;
+  return second ? onlySecond : neither;
+}
+
+/** What a stamp can be earned for that is no place. Each has a sentence of its own; producers pass the key as `achievement`. */
+export const STAMP_ACHIEVEMENTS = {
+  trip_planning: 'notifications.stampEarnedForTripPlanning',
+  travels: 'notifications.stampEarnedForTravels',
+  trip: 'notifications.stampEarnedForTrip',
+  hidden_gem: 'notifications.stampEarnedForHiddenGem',
+  first_postcard: 'notifications.stampEarnedForFirstPostcard',
+  safe_return: 'notifications.stampEarnedForSafeReturn',
+  rent_a_buddy: 'notifications.stampEarnedForRentABuddy',
+  verification: 'notifications.stampEarnedForVerification',
+  first_event_joined: 'notifications.stampEarnedForFirstEventJoined',
+  first_event_hosted: 'notifications.stampEarnedForFirstEventHosted',
+  event_regular: 'notifications.stampEarnedForEventRegular',
+  food_events: 'notifications.stampEarnedForFoodEvents',
+  live_music: 'notifications.stampEarnedForLiveMusic',
+  outdoors: 'notifications.stampEarnedForOutdoors',
+  event: 'notifications.stampEarnedForEvent',
+  achievement: 'notifications.stampEarnedForAchievement',
+} as const satisfies Record<string, MessageKey>;
+export type StampAchievement = keyof typeof STAMP_ACHIEVEMENTS;
+
+/** The sentence for each act of services/telegraph/coordinationNotifications.ts. */
+const COORDINATION_ACTS: Record<CoordinationAct, MessageKey> = {
+  SESSION_STARTED: 'notifications.coordinationBodySessionStarted',
+  ON_MY_WAY: 'notifications.coordinationBodyOnMyWay',
+  ARRIVED: 'notifications.coordinationBodyArrived',
+  RUNNING_LATE: 'notifications.coordinationBodyRunningLate',
+  CANT_MAKE_IT: 'notifications.coordinationBodyCantMakeIt',
+  START_WITHOUT_ME: 'notifications.coordinationBodyStartWithoutMe',
+  HEADING_BACK: 'notifications.coordinationBodyHeadingBack',
+};
+
+/** The sentence for each signal of services/telegraph/safetyNotifications.ts. */
+const SAFETY_SIGNALS: Record<SafetySignal, MessageKey> = {
+  need_help: 'safety.alarmBody_need_help',
+  heads_up: 'safety.alarmBody_heads_up',
+  all_clear: 'safety.alarmBody_all_clear',
+};
+
+/** Where somebody was mentioned: named or not, one sentence each. */
+const TAGGED_IN: Partial<Record<string, readonly [named: MessageKey, unnamed: MessageKey]>> = {
+  post: ['notifications.taggedBodyPost', 'notifications.taggedBodyPostNobody'],
+  comment: ['notifications.taggedBodyComment', 'notifications.taggedBodyCommentNobody'],
+  reply: ['notifications.taggedBodyReply', 'notifications.taggedBodyReplyNobody'],
+  message: ['notifications.taggedBodyMessage', 'notifications.taggedBodyMessageNobody'],
+};
+function taggedBody(l: ServerLocale, mentionedIn: string | undefined, handle: string | undefined): string {
+  const [named, unnamed] = TAGGED_IN[mentionedIn ?? ''] ?? [];
+  if (!named || !unnamed) return tr(l, 'notifications.taggedBody');
+  return tr(l, handle ? named : unnamed, { who: `@${handle}` });
+}
+
+/** The words for a Circle check-in's stored type; a label somebody typed stays as it is. */
+const CHECKIN_STATUS: Partial<Record<string, MessageKey>> = {
+  arrived: 'notifications.circleStatus_arrived',
+  with_group: 'notifications.circleStatus_with_group',
+  leaving: 'notifications.circleStatus_leaving',
+  safe: 'notifications.circleStatus_safe',
+};
+const checkinStatus = (l: ServerLocale, status: string): string => {
+  const key = CHECKIN_STATUS[status];
+  return key ? tr(l, key) : status;
+};
+
+/** A category of the Featured hub (PORTAVA_FEATURED_CATEGORY, routes/adminFeatured.ts), or the label it was given. */
+const FEATURED_CATEGORY: Partial<Record<string, MessageKey>> = {
+  best_video: 'notifications.featured_best_video',
+  best_hidden_gem: 'notifications.featured_best_hidden_gem',
+  best_nightlife: 'notifications.featured_best_nightlife',
+  best_restaurant: 'notifications.featured_best_restaurant',
+  best_adventure: 'notifications.featured_best_adventure',
+  best_photo: 'notifications.featured_best_photo',
+};
+const featuredCategory = (l: ServerLocale, category: string | undefined, label: string | undefined): string => {
+  const key = FEATURED_CATEGORY[category ?? ''];
+  return key ? tr(l, key) : label ?? category ?? '';
+};

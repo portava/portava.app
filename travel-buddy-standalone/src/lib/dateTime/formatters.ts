@@ -2,26 +2,27 @@
  * Date / time formatting helpers used across GlobalCalendarPicker,
  * GlobalTimePicker, DurationPicker, and all forms that store ISO dates.
  */
-
+import { formatDate, formatDateRange, formatHoursMinutes, formatSpan, formatTime, justNow } from '../../i18n/index.ts';
 /** Format a Date for human display: "Jun 22, 2026" */
 export function formatDisplayDate(d: Date): string {
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  return dayInWords(d, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 /** Format a Date range for display: "Jun 22–26, 2026" or "Jun 22 – Jul 4, 2026" */
 export function formatDisplayDateRange(start: Date, end: Date): string {
-  const sameYear = start.getFullYear() === end.getFullYear();
-  const sameMonth = sameYear && start.getMonth() === end.getMonth();
-  if (sameMonth) {
-    const month = start.toLocaleDateString('en-US', { month: 'short' });
-    return `${month} ${start.getDate()}–${end.getDate()}, ${start.getFullYear()}`;
-  }
-  if (sameYear) {
-    const s = start.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-    const e = end.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-    return `${s} – ${e}, ${start.getFullYear()}`;
-  }
-  return `${formatDisplayDate(start)} – ${formatDisplayDate(end)}`;
+  // What both days share is written once. Every language puts it in another place, so the
+  // parts are never put together here:
+  //   Jun 22–26, 2026               22–26 thg 6, 2026
+  //   Jun 22 – Jul 4, 2026          22 thg 6 – 4 thg 7, 2026
+  //   Dec 30, 2026 – Jan 2, 2027    30 thg 12, 2026 – 2 thg 1, 2027
+  // One day twice is one date, and a day that cannot be read is left out: nobody can do
+  // anything with "Invalid Date".
+  return formatDateRange(dayInUTC(start), dayInUTC(end), {
+    timeZone: 'UTC',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
 }
 
 /** Format a Date as ISO date string: "2026-06-22" */
@@ -42,7 +43,7 @@ export function fromISODate(s: string): Date | null {
 
 /** Format a local time: "6:30 PM" */
 export function formatDisplayTime(d: Date): string {
-  return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return formatTime(d);
 }
 
 /** Format local HH:mm string: "18:30" */
@@ -63,9 +64,9 @@ export function fromHHmm(s: string): Date | null {
 export function formatDuration(seconds: number): string {
   const h = Math.floor(seconds / 3600);
   const m = Math.floor((seconds % 3600) / 60);
-  if (h === 0) return `${m} min`;
-  if (m === 0) return `${h} h`;
-  return `${h} h ${m} min`;
+  if (h === 0) return formatSpan(m, 'minute', 'short');
+  if (m === 0) return formatSpan(h, 'hour', 'short');
+  return formatHoursMinutes(h, m, 'short');
 }
 
 /** Strip time off a Date to midnight local time */
@@ -100,11 +101,11 @@ export function isBetweenDays(d: Date, start: Date, end: Date): boolean {
   return dn >= toMidnight(start).getTime() && dn <= toMidnight(end).getTime();
 }
 
-const MONTHS = [
-  'January','February','March','April','May','June',
-  'July','August','September','October','November','December',
-];
-export function monthName(month: number): string { return MONTHS[month] ?? ''; }
+/**
+ * The head of a month in a calendar, in the language of the app:
+ * "June 2026", "Tháng 6 năm 2026".
+ */
+export { monthTitle } from '../../i18n/index.ts';
 
 /**
  * Format an ISO timestamp as a short relative label for use in feeds and
@@ -116,14 +117,24 @@ export function formatRelativeTime(iso: string): string {
   const diff = Date.now() - new Date(iso).getTime();
   if (!isFinite(diff) || diff < 0) return '';
   const m = Math.floor(diff / 60_000);
-  if (m < 1) return 'just now';
-  if (m < 60) return `${m}m`;
+  if (m < 1) return justNow();
+  if (m < 60) return formatSpan(m, 'minute');
   const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h`;
-  return `${Math.floor(h / 24)}d`;
+  if (h < 24) return formatSpan(h, 'hour');
+  return formatSpan(Math.floor(h / 24), 'day');
 }
 
 /** A stored day ("2027-06-01") in words, the same one in every zone. `new Date(day)` is midnight in UTC, which west of it is the day before. */
-export function formatISODay(day: string, locale: string | undefined, options: Intl.DateTimeFormatOptions): string {
-  return fromISODate(day.slice(0, 10))?.toLocaleDateString(locale, options) ?? day;
+export function formatISODay(day: string, options: Intl.DateTimeFormatOptions): string {
+  const local = fromISODate(day.slice(0, 10)); return local ? dayInWords(local, options) : day;
 }
+
+/**
+ * The day of a local Date in words. It goes to the formatter as a day in UTC: the phone's engine turns local time into
+ * a moment with the zone as it is today, its formatter reads the moment with the zone as it was then, and where the
+ * clocks were moved in between, local midnight can still be the day before.
+ */
+function dayInWords(d: Date, options: Intl.DateTimeFormatOptions): string {
+  return formatDate(dayInUTC(d), { ...options, timeZone: 'UTC' });
+}
+const dayInUTC = (d: Date): Date => new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));

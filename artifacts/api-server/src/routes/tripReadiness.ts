@@ -284,7 +284,7 @@ router.get("/trips/:tripId/readiness", asyncHandler(async (req, res) => {
 
   const summary = await loadOrComputeSummary(sc, res, tripId, refresh, user.id);
   if (!summary) return;
-  res.json(summary);
+  res.json(readinessForReader(requestLocale(req), summary));
 }));
 
 // ---------------------------------------------------------------------------
@@ -376,15 +376,15 @@ router.get("/trips/:tripId/next-best-action", asyncHandler(async (req, res) => {
     res.json({
       primary: null,
       alternatives: [],
-      message: "You're on track — nothing urgent.",
+      message: tr(requestLocale(req), "readiness.onTrack"),
       computedAt: summary.computedAt,
     });
     return;
   }
 
   res.json({
-    primary: ranked[0],
-    alternatives: ranked.slice(1, 4),
+    primary: nextActionForReader(requestLocale(req), ranked[0]!, heartbeatText),
+    alternatives: ranked.slice(1, 4).map((action) => nextActionForReader(requestLocale(req), action, heartbeatText)),
     computedAt: summary.computedAt,
   });
 }));
@@ -474,8 +474,12 @@ router.get("/trips/:tripId/arrival-board", asyncHandler(async (req, res) => {
     tripId,
     destination,
     board,
-    note: sparse ? "Add flight reservations with a landing time to populate the arrival board." : null,
+    note: sparse ? tr(requestLocale(req), "tripInfo.addLanding") : null,
   });
 }));
 
 export default router;
+
+import { requestLocale, tr } from "../i18n/index.js";
+import { nextActionForReader, readinessForReader } from "../domain/trips/services/readinessTexts.js";
+import { heartbeatText } from "../compass/readerTexts.js";

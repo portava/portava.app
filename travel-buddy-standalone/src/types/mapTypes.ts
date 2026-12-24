@@ -51,14 +51,14 @@ export interface MapLayerConfig {
 }
 
 export const MAP_LAYER_CONFIG: Record<MapEntityType, MapLayerConfig> = {
-  places:   { color: '#F59E0B', label: 'Places' },
-  travelers:{ color: '#0A3D4A', label: 'Travelers' },
-  buddies:  { color: '#0D9488', label: 'Buddies' },
-  events:   { color: '#F97316', label: 'Events' },
-  gems:     { color: '#7C3AED', label: 'Hidden Gems' },
-  trips:    { color: '#2563EB', label: 'Trips' },
-  friends:  { color: '#16A34A', label: 'Friends' },
-  stamps:   { color: '#DC2626', label: 'Passport Stamps' },
+  places:   { color: '#F59E0B', label: tr('map.placesTitle') },
+  travelers:{ color: '#0A3D4A', label: tr('map.travelers') },
+  buddies:  { color: '#0D9488', label: tr('map.buddiesTitle') },
+  events:   { color: '#F97316', label: tr('map.eventsTitle') },
+  gems:     { color: '#7C3AED', label: tr('map.hiddenGemsTitle') },
+  trips:    { color: '#2563EB', label: tr('map.trips2') },
+  friends:  { color: '#16A34A', label: tr('common.friends') },
+  stamps:   { color: '#DC2626', label: tr('map.passportStamps') },
 };
 
 // ── Action capabilities ───────────────────────────────────────────────────────
@@ -141,7 +141,7 @@ import {
   type MapObject,
   type MapAction,
   type MapObjectKind,
-} from './mapObjects.ts';
+} from './mapObjects.ts'; import { tr } from '../i18n/index.ts';
 
 /**
  * Which legacy layer a contract kind belongs to. Total over `MapObjectKind` so

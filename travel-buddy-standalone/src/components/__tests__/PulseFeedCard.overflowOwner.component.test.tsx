@@ -11,7 +11,7 @@
  */
 
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, Share } from 'react-native';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 
 // ── expo-router ───────────────────────────────────────────────────────────────
@@ -174,6 +174,8 @@ jest.mock('../../services/posts.ts', () => ({ hidePost: jest.fn() }));
 
 // ── Component under test ───────────────────────────────────────────────────────
 import { PulseFeedCard } from '../PulseFeedCard.tsx';
+import { canonicalUrl } from '../../constants/canonicalUrl.ts';
+import { speaking } from '../../i18n/testing/speaking.ts';
 import type { PulseFeedItem } from '../../types/models.ts';
 import { deletePost } from '../../services/postEngagement.ts';
 
@@ -255,6 +257,18 @@ describe('PulseFeedCard AuthorRow — overflow menu owner gating', () => {
     expect(labels).toContain('Share post');
     expect(labels).toContain('Report');
     expect(labels).toContain('Hide from feed');
+  });
+
+  it.each([['en', 'Check out this post!'], ['vi', 'Xem bài viết này nhé!'], ['ar', 'إليك هذا المنشور!']] as const)('"Share post" writes in the language of the person who shares (%s)', async (locale, text) => {
+    const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+    mockUserId.current = 'viewer-99';
+    await render(<PulseFeedCard item={makePostItem()} />);
+    fireEvent.press(screen.getByTestId('overflow-menu-btn'));
+    const buttons: Array<{ text: string; onPress?: () => void }> = alertSpy.mock.calls[0][2];
+    await speaking(locale, () => buttons.find((b) => b.text === 'Share post')!.onPress!());
+    const url = canonicalUrl(`/posts/${POST_ID}`);
+    expect(share.mock.calls).toEqual([[{ message: text, url }]]);
+    share.mockRestore();
   });
 });
 

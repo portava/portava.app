@@ -14,7 +14,7 @@
 import { withInputApiResponse } from '../services/inputApiRequest.ts';
 import type { InputContext } from '../types/inputContext.ts';
 import type { InputSessionContext } from '../types/inputSuggestion.ts';
-import { parsePasteExtraction, type PasteExtraction } from './pasteReview.ts';
+import { parsePasteExtraction, type PasteExtraction } from './pasteReview.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface PasteExtractRequest {
   context: InputContext;
@@ -36,7 +36,7 @@ export async function extractPastedEntities(
   signal?: AbortSignal,
 ): Promise<PasteExtractResult> {
   const base = apiBase();
-  if (!base) return { ok: false, error: 'Reading pasted places isn’t available on this build.', retryable: false };
+  if (!base) return { ok: false, error: tr('input.readingPastedPlacesIsntAvailableBuild'), retryable: false };
   try {
     return await withInputApiResponse<PasteExtractResult>('/api/input-assistance/extract', {
       method: 'POST',
@@ -51,16 +51,16 @@ export async function extractPastedEntities(
       if (!res.ok) {
         const body = (await res.json().catch(() => null)) as { message?: unknown } | null;
         const message = typeof body?.message === 'string' ? body.message : null;
-        if (res.status === 429) return { ok: false, error: 'Too many pastes at once. Wait a minute and try again.', retryable: true };
-        if (res.status >= 500) return { ok: false, error: message ?? 'We couldn’t read that paste. Try again.', retryable: true };
-        return { ok: false, error: message ?? `That paste couldn’t be read (HTTP ${res.status}).`, retryable: false };
+        if (res.status === 429) return { ok: false, error: tr('input.tooManyPastesOnceWaitMinuteTry'), retryable: true };
+        if (res.status >= 500) return { ok: false, error: message ?? tr('input.weCouldntReadPasteTryAgain'), retryable: true };
+        return { ok: false, error: message ?? tr('input.thatPasteCouldntReadHttp', { status: res.status }), retryable: false };
       }
 
       const parsed = parsePasteExtraction(await res.json().catch(() => null));
-      if (!parsed) return { ok: false, error: 'We got an answer we couldn’t read. Try again.', retryable: true };
+      if (!parsed) return { ok: false, error: tr('input.weGotAnswerWeCouldntReadTry'), retryable: true };
       return { ok: true, data: parsed };
     }, signal);
   } catch {
-    return { ok: false, error: 'Couldn’t read that paste. Check your connection and sign-in, then try again.', retryable: true };
+    return { ok: false, error: tr('input.couldntReadPasteCheckConnectionSign'), retryable: true };
   }
 }

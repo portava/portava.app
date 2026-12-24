@@ -27,9 +27,9 @@ import {
   View,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
+import { useRequireAdmin } from '../../src/hooks/useRequireAdmin'; import { ltrInput } from '../../src/i18n/direction';
 import { adminPatch } from '../../src/services/adminApi';
-import { icon } from '../../src/theme/tokens';
+import { icon } from '../../src/theme/tokens'; import { latinDigits } from '../../src/i18n/index.ts';
 
 // ── Category definitions ───────────────────────────────────────────────────────
 
@@ -247,11 +247,11 @@ export default function PortavaPostEditScreen() {
               <View>
                 <Text style={s.helperText}>Enter date and time (UTC)</Text>
                 <TextInput
-                  style={s.input}
+                  style={[s.input, ltrInput()]}
                   placeholder="YYYY-MM-DDTHH:MM"
                   placeholderTextColor="#9CA3AF"
                   value={scheduledAt}
-                  onChangeText={setScheduledAt}
+                  onChangeText={(v) => setScheduledAt(latinDigits(v))}
                   autoCapitalize="none"
                   keyboardType="default"
                 />

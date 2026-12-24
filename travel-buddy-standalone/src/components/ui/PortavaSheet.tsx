@@ -40,7 +40,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardSafeScrollView } from './KeyboardSafeView.tsx';
-import { color, space, shadow } from '../../theme/tokens.ts';
+import { color, space, shadow } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 /**
  * Minimum touch target. 44pt is Apple's HIG floor and 48dp is Android's; 44 is
@@ -81,7 +81,7 @@ export function PortavaSheet({
   showHandle = true,
   avoidKeyboard = false,
   maxHeightPercent = 80,
-  closeAccessibilityLabel = 'Close',
+  closeAccessibilityLabel = tr('common.close'),
   accessibilityLabel,
   style,
   testID,

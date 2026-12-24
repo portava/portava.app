@@ -18,7 +18,7 @@ import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import type { CityEvent } from '../types/models.ts';
 import { space, radius, dot} from '../theme/tokens.ts';
-import { pv } from '../theme/pulseTheme.ts';
+import { pv } from '../theme/pulseTheme.ts'; import { tr } from '../i18n/index.ts';
 
 const HOUR = 60 * 60 * 1000;
 const DEFAULT_DURATION = 2 * HOUR;
@@ -58,18 +58,18 @@ export const PulseLiveBanner = React.memo(function PulseLiveBanner({
   const segments: {
     key: string; label: string; dot: string; value: string; dim: boolean; onPress: () => void;
   }[] = [
-    { key: 'available', label: 'Available Now', dot: pv.teal, value: availabilityLabel, dim: false, onPress: () => router.push('/availability') },
-    { key: 'upcoming', label: 'Upcoming', dot: pv.orange, value: String(upcoming), dim: upcoming === 0, onPress: goTrips },
-    { key: 'ongoing', label: 'Ongoing', dot: pv.coral, value: String(ongoing), dim: ongoing === 0, onPress: goTrips },
-    { key: 'startingSoon', label: 'Starting Soon', dot: pv.orange, value: String(startingSoon), dim: startingSoon === 0, onPress: goTrips },
-    { key: 'endsSoon', label: 'Ends Soon', dot: pv.coral, value: String(endsSoon), dim: endsSoon === 0, onPress: goTrips },
+    { key: 'available', label: tr('posts.availableNow'), dot: pv.teal, value: availabilityLabel, dim: false, onPress: () => router.push('/availability') },
+    { key: 'upcoming', label: tr('posts.upcoming'), dot: pv.orange, value: String(upcoming), dim: upcoming === 0, onPress: goTrips },
+    { key: 'ongoing', label: tr('posts.ongoingLabel'), dot: pv.coral, value: String(ongoing), dim: ongoing === 0, onPress: goTrips },
+    { key: 'startingSoon', label: tr('posts.startingSoonLabel'), dot: pv.orange, value: String(startingSoon), dim: startingSoon === 0, onPress: goTrips },
+    { key: 'endsSoon', label: tr('posts.endsSoonLabel'), dot: pv.coral, value: String(endsSoon), dim: endsSoon === 0, onPress: goTrips },
   ];
 
   return (
     <View style={s.card}>
       <View style={s.head}>
         <View style={s.liveDot} />
-        <Text style={s.eyebrow}>LIVE PULSE</Text>
+        <Text style={s.eyebrow}>{tr('posts.livePulse2')}</Text>
         <Text style={s.headCity} numberOfLines={1}>· {city}</Text>
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.row}>
@@ -79,7 +79,7 @@ export const PulseLiveBanner = React.memo(function PulseLiveBanner({
             style={[s.segment, dim && s.segmentDim]}
             onPress={onPress}
             accessibilityRole="button"
-            accessibilityLabel={`${label}: ${value}`}
+            accessibilityLabel={tr('posts.labelAndValue', { label, value })}
           >
             <View style={[s.dot, { backgroundColor: dot }]} />
             <View>

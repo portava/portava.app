@@ -112,7 +112,7 @@ export function parseIntent(text: string): TelegraphIntent {
   if (word("food") || word("eat") || word("eating") || t.includes("restaurant") || t.includes("lunch") || t.includes("dinner") || t.includes("breakfast")) return "find_food";
   if (t.includes("missing") || t.includes("what else") || t.includes("what am i")) return "what_is_missing";
   if (t.includes("add") && t.includes("plan")) return "add_to_plan";
-  return "unknown";
+  return intentInOtherLanguages(text);
 }
 
 function buildResponse(
@@ -375,7 +375,7 @@ router.post("/telegraph/commands", async (req, res) => {
 
   // Return public shape (without internal _userId field)
   const { _userId: _omit, ...publicResponse } = commandStore.get(commandId)!;
-  res.status(201).json(intent === "unknown" ? { ...publicResponse, suggestions: [] } : publicResponse);
+  res.status(201).json(commandForReader(requestLocale(req), intent === "unknown" ? { ...publicResponse, suggestions: [] } : publicResponse));
 });
 
 /* ===========================================================================
@@ -394,7 +394,7 @@ router.get("/telegraph/commands/:commandId", async (req, res) => {
   if (stored._userId !== user.id) { sendError(res, "not_member", "You do not own this command"); return; }
 
   const { _userId: _omit, ...cmd } = stored;
-  res.json(cmd);
+  res.json(commandForReader(requestLocale(req), cmd));
 });
 
 /* ===========================================================================
@@ -501,9 +501,9 @@ router.post("/telegraph/commands/:commandId/confirm-action", async (req, res) =>
     commandId,
     actionId,
     kind: action.kind,
-    params: action.params,
+    params: commandParams(requestLocale(req), action.params),
     confirmed: true,
-    message: `Action '${action.label}' confirmed. Proceeding…`,
+    message: commandText(requestLocale(req), `Action '${action.label}' confirmed. Proceeding…`),
     /**
      * §30A.10 made visible to a reader of the API rather than only to a reader
      * of this file: which hooks ran, what was previewed, and WHO retains the
@@ -560,7 +560,7 @@ router.get("/trips/:tripId/telegraph/commands/history", async (req, res) => {
     .filter((c) => c.tripId === tripId && c._userId === user.id)
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
     .slice(0, 20)
-    .map(({ _userId: _omit, ...cmd }) => cmd);
+    .map(({ _userId: _omit, ...cmd }) => commandForReader(requestLocale(req), cmd));
 
   res.json({ tripId, history });
 });
@@ -646,7 +646,10 @@ router.post("/telegraph/commands/discovery-card", async (req, res) => {
     createdAt: new Date().toISOString(),
   };
   commandStore.set(commandId, { ...response, _userId: user.id });
-  res.status(201).json(response);
+  res.status(201).json(commandForReader(requestLocale(req), response));
 });
 
 export default router;
+
+import { requestLocale } from "../i18n/index.js";
+import { commandForReader, commandParams, commandText, intentInOtherLanguages } from "../lib/telegraphCommandTexts.js";

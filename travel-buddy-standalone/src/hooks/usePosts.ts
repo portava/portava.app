@@ -16,7 +16,7 @@ import {
   type PostRow,
   type PostResult,
 } from '../services/posts.ts';
-import { sanitizeFeedRows, splitPendingPosts } from '../lib/feedSanitize.ts';
+import { sanitizeFeedRows, splitPendingPosts } from '../lib/feedSanitize.ts'; import { tr } from '../i18n/index.ts';
 
 const PAGE_SIZE = 20;
 
@@ -67,7 +67,7 @@ export function useGlobalFeed() {
       setPending([]);
       lastLoadedAt.current = Date.now();
     } else {
-      setError(res.message ?? res.errorKind ?? 'Failed to load feed');
+      setError(res.message ?? notLoaded(res.errorKind, tr('posts.failedToLoadFeed')));
     }
     setLoading(false);
   }, []);
@@ -169,7 +169,7 @@ export function useFollowingFeed() {
       setPending([]);
       lastLoadedAt.current = Date.now();
     } else {
-      setError(res.message ?? res.errorKind ?? 'Failed to load following feed');
+      setError(res.message ?? notLoaded(res.errorKind, tr('posts.failedLoadFollowingFeed')));
     }
     setLoading(false);
   }, []);
@@ -277,7 +277,7 @@ export function useTripPosts(tripId: string | undefined) {
       setIsMember(Boolean(res.isMember));
       lastLoadedAt.current = Date.now();
     } else {
-      setError(res.message ?? res.errorKind ?? 'Failed to load trip posts');
+      setError(res.message ?? notLoaded(res.errorKind, tr('posts.failedLoadTripPosts')));
     }
     setLoading(false);
   }, [tripId]);
@@ -337,3 +337,6 @@ export function usePostActions() {
 
   return { create, edit, remove, submitting };
 }
+
+/** What a person reads when a list did not load and the server sent no sentence of its own. */
+const notLoaded = (kind: string | undefined, text: string): string => (kind === 'network_unreachable' ? tr('posts.networkUnavailableTryAgain') : text);

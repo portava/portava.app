@@ -11,11 +11,11 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { ArrowLeft, Search, ShieldOff, Shield, TrendingDown, TrendingUp, Edit2, GitMerge } from 'lucide-react-native';
+import { Search, ShieldOff, Shield, TrendingDown, TrendingUp, Edit2, GitMerge } from 'lucide-react-native'; import { ArrowLeft } from '../../src/components/icons/directional';
 import { color, space, radius, type as t } from '../../src/theme/tokens';
 import { adminGet, adminPost, adminPatch } from '../../src/services/adminApi';
 import { useSession } from '../../src/context/SessionContext';
-import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
+import { useRequireAdmin } from '../../src/hooks/useRequireAdmin'; import { formatNumber } from '../../src/i18n/index.ts';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -174,7 +174,7 @@ export default function AdminHashtagsScreen() {
         <View style={s.rowLeft}>
           <Text style={[s.slug, ht.isBlocked && s.slugBlocked]}>#{ht.slug}</Text>
           <Text style={s.rowMeta}>
-            {ht.usageCount.toLocaleString()} posts
+            {formatNumber(ht.usageCount)} posts
             {typeof ht.reportCount === 'number' && ht.reportCount > 0
               ? `  ·  ${ht.reportCount} report${ht.reportCount !== 1 ? 's' : ''}`
               : ''}

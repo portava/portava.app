@@ -23,10 +23,10 @@ import { color, space, type as t } from '../theme/tokens.ts';
 import { EventMenuFlatList } from '../features/eventMenu/EventMenuScrollView.tsx';
 import { VisibleRecommendation } from './discovery/VisibleRecommendation.tsx';
 import { LivePulseCard } from './LivePulseCard.tsx';
-import { buildSummaryText, filterItems, RAIL_FILTERS, type RailFilter } from './LivePulseRail.machine.ts';
+import { buildSummaryText, filterItems, railFilterLabel, RAIL_FILTERS, type RailFilter } from './LivePulseRail.machine.ts';
 import type { UseLivePulseResult } from '../hooks/useLivePulse.ts';
 import { livePulseItemKey, type LivePulseItem } from '../services/livePulse.ts';
-import { useLocationContext } from '../context/LocationContext.tsx';
+import { useLocationContext } from '../context/LocationContext.tsx'; import { tr } from '../i18n/index.ts';
 
 // Re-export so the test file can import from the component barrel if needed
 export { buildSummaryText } from './LivePulseRail.machine.ts';
@@ -39,21 +39,21 @@ function EmptyState() {
   const { openCityPicker } = useLocationContext();
   return (
     <View style={styles.emptyState}>
-      <Text style={styles.emptyTitle}>No live plans right now</Text>
-      <Text style={styles.emptySub}>Create an event, start a trip, or explore what's near you.</Text>
+      <Text style={styles.emptyTitle}>{tr('posts.noLivePlansRightNow')}</Text>
+      <Text style={styles.emptySub}>{tr('posts.createEventStartTripExploreWhatsNear')}</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.emptyActions}>
         {/* Routes match actual Expo Router file structure */}
         <TouchableOpacity accessibilityRole="button" style={styles.emptyBtn} onPress={() => router.push('/events/create' as any)}>
-          <Text style={styles.emptyBtnText}>Create Event</Text>
+          <Text style={styles.emptyBtnText}>{tr('posts.createEvent')}</Text>
         </TouchableOpacity>
         <TouchableOpacity accessibilityRole="button" style={styles.emptyBtn} onPress={() => router.push('/trip/new' as any)}>
-          <Text style={styles.emptyBtnText}>New Trip</Text>
+          <Text style={styles.emptyBtnText}>{tr('posts.newTrip')}</Text>
         </TouchableOpacity>
         <TouchableOpacity accessibilityRole="button" style={styles.emptyBtn} onPress={() => router.push('/circle' as any)}>
-          <Text style={styles.emptyBtnText}>Find Your Circle</Text>
+          <Text style={styles.emptyBtnText}>{tr('posts.findYourCircle')}</Text>
         </TouchableOpacity>
         <TouchableOpacity accessibilityRole="button" style={styles.emptyBtn} onPress={openCityPicker}>
-          <Text style={styles.emptyBtnText}>Choose City</Text>
+          <Text style={styles.emptyBtnText}>{tr('posts.chooseCity')}</Text>
         </TouchableOpacity>
       </ScrollView>
     </View>
@@ -80,7 +80,7 @@ interface LivePulseRailProps {
 
 export function LivePulseRail({ pulse }: LivePulseRailProps) {
   const [expanded, setExpanded] = useState(true);
-  const [activeFilter, setActiveFilter] = useState<RailFilter>('All');
+  const [activeFilter, setActiveFilter] = useState<RailFilter>('All'); const showAll = () => setActiveFilter('All'); // i18n-ignore: the name of a filter
 
   // sessionId identifies the serve batch `items` came from; LivePulseCard
   // forwards it on every outcome it reports so the server can attribute the
@@ -99,8 +99,8 @@ export function LivePulseRail({ pulse }: LivePulseRailProps) {
   if (!loading && !error && items.length === 0) {
     return (
       <View style={styles.container}>
-        <Pressable style={styles.headerRow} accessibilityRole="button" accessibilityLabel="Live Pulse" accessibilityState={{ expanded }} onPress={() => setExpanded((e) => !e)}>
-          <Text style={styles.headerTitle}>Live Pulse</Text>
+        <Pressable style={styles.headerRow} accessibilityRole="button" accessibilityLabel={tr('posts.livePulse')} accessibilityState={{ expanded }} onPress={() => setExpanded((e) => !e)}>
+          <Text style={styles.headerTitle}>{tr('posts.livePulse')}</Text>
           {expanded ? <ChevronUp size={16} color={color.mute} /> : <ChevronDown size={16} color={color.mute} />}
         </Pressable>
         {expanded && <EmptyState />}
@@ -111,9 +111,9 @@ export function LivePulseRail({ pulse }: LivePulseRailProps) {
   return (
     <View style={styles.container}>
       {/* Collapsible header */}
-      <Pressable style={styles.headerRow} accessibilityRole="button" accessibilityLabel="Live Pulse" accessibilityState={{ expanded }} onPress={() => setExpanded((e) => !e)}>
+      <Pressable style={styles.headerRow} accessibilityRole="button" accessibilityLabel={tr('posts.livePulse')} accessibilityState={{ expanded }} onPress={() => setExpanded((e) => !e)}>
         <View style={styles.headerLeft}>
-          <Text style={styles.headerTitle}>Live Pulse</Text>
+          <Text style={styles.headerTitle}>{tr('posts.livePulse')}</Text>
           {!expanded && items.length > 0 && (
             <Text style={styles.summaryText}>{summaryText}</Text>
           )}
@@ -138,7 +138,7 @@ export function LivePulseRail({ pulse }: LivePulseRailProps) {
                 onPress={() => setActiveFilter(chip)}
               >
                 <Text style={[styles.chipText, activeFilter === chip && styles.chipTextActive]}>
-                  {chip}
+                  {railFilterLabel(chip)}
                 </Text>
               </Pressable>
             ))}
@@ -151,17 +151,17 @@ export function LivePulseRail({ pulse }: LivePulseRailProps) {
             </ScrollView>
           ) : error ? (
             <View style={styles.errorState}>
-              <Text style={styles.errorText}>Couldn't load live plans.</Text>
+              <Text style={styles.errorText}>{tr('posts.couldntLoadLivePlans')}</Text>
               <Pressable accessibilityRole="button" style={styles.retryBtn} onPress={refresh}>
                 <RefreshCw size={14} color={color.signal} />
-                <Text style={styles.retryText}>Retry</Text>
+                <Text style={styles.retryText}>{tr('common.retry')}</Text>
               </Pressable>
             </View>
           ) : filteredItems.length === 0 ? (
             <View style={styles.filterEmpty}>
-              <Text style={styles.filterEmptyText}>Nothing matches this filter.</Text>
-              <Pressable accessibilityRole="button" onPress={() => setActiveFilter('All')}>
-                <Text style={styles.filterEmptyClear}>Show all</Text>
+              <Text style={styles.filterEmptyText}>{tr('posts.nothingMatchesThisFilter')}</Text>
+              <Pressable accessibilityRole="button" onPress={showAll}>
+                <Text style={styles.filterEmptyClear}>{tr('posts.showAll')}</Text>
               </Pressable>
             </View>
           ) : (

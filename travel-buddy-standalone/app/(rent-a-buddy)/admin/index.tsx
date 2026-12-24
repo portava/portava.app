@@ -6,7 +6,7 @@ import React, { useCallback, useState } from 'react';
 import { View, Text, ScrollView, Pressable, StyleSheet } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Users, BookOpen, ShieldAlert, BarChart2, ClipboardList, Globe, Store, Star, LifeBuoy, AlertTriangle, SlidersHorizontal, Siren } from 'lucide-react-native';
+import { Users, BookOpen, ShieldAlert, BarChart2, ClipboardList, Globe, Store, Star, LifeBuoy, AlertTriangle, SlidersHorizontal, Siren } from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
 import { color, space, radius, type as t, shadow } from '../../../src/theme/tokens';
 import { useRentABuddyFlag } from '../../../src/hooks/useRentABuddyFlag';
 import { countSafetyAlerts } from '../../../src/services/rentABuddyAdmin';

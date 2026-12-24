@@ -6,14 +6,14 @@ import { answerWithin } from '../../../lib/answerWithin.ts';
 import { ownCrewSharesInView, type CrewShareInView } from '../../../services/map.ts';
 import { stopLiveShare } from './tripCrewLocation.ts';
 import { recordFor, startsToCome } from './sharingRecord.ts';
-import { ANSWER_LIMIT_MS, sendStop } from './useCrewSharing.ts';
+import { ANSWER_LIMIT_MS, sendStop } from './useCrewSharing.ts'; import { formatDateTime, formatTime, tr } from '../../../i18n/index.ts';
 
-export const whereShared = (share: CrewShareInView): string => (share.tripTitle ? `on your trip “${share.tripTitle}”` : 'on one of your trips');
+export const sharedUntil = (share: CrewShareInView, until = untilText(share.expiresAt)): string => (share.tripTitle ? tr('tripLive.shareSeenOnTrip', { trip: share.tripTitle, until }) : tr('tripLive.shareSeenOnOneTrip', { until }));
 
 /** The hour, and the day when it is not today. */
 export function untilText(expiresAt: string): string {
   const end = new Date(expiresAt), hour = { hour: '2-digit', minute: '2-digit' } as const;
-  return end.toDateString() === new Date().toDateString() ? end.toLocaleTimeString([], hour) : end.toLocaleString([], { weekday: 'short', ...hour });
+  return end.toDateString() === new Date().toDateString() ? formatTime(end, hour) : formatDateTime(end, { weekday: 'short', ...hour });
 }
 
 /** True only when the server confirmed it. */
@@ -26,15 +26,15 @@ export async function stopShareOn(tripId: string): Promise<boolean> {
 type Choice = 'cancel' | 'stop' | 'go';
 const ask = (title: string, message: string, go: string, canStop = false): Promise<Choice> => new Promise(resolve => {
   Alert.alert(title, message, [
-    { text: 'Cancel', style: 'cancel', onPress: () => resolve('cancel') },
+    { text: tr('common.cancel'), style: 'cancel', onPress: () => resolve('cancel') },
     { text: go, style: 'destructive', onPress: () => resolve('go') },
-    ...(canStop ? [{ text: 'Stop and log out', onPress: () => resolve('stop') }] : []),
+    ...(canStop ? [{ text: tr('tripLive.stopAndLogOut'), onPress: () => resolve('stop') }] : []),
   ], { cancelable: true, onDismiss: () => resolve('cancel') });
 });
 
-const RUNS_ON = 'Logging out does not stop it. To stop it later, you must log in again.';
-const UNKNOWN = 'If you share your location with a trip crew, logging out does not stop it. To stop it first, open the trip and press Stop sharing in its crew section.';
-const TO_COME = 'Your earlier request to share may still arrive, so you may be visible.';
+const RUNS_ON = tr('tripLive.loggingOutDoesNotStopStopLater');
+const UNKNOWN = tr('tripLive.ifShareLocationTripCrewLoggingOut');
+const TO_COME = tr('tripLive.yourEarlierRequestShareMayStillArrive2');
 
 let checking = false;
 /**
@@ -50,18 +50,18 @@ export async function mayLogOut(): Promise<boolean> {
   if (shares && !trips.length) return true;
 
   const choice = await ask(
-    shares?.length ? 'You are sharing your location' : coming.length ? 'You may be sharing your location' : 'Could not check your location sharing',
+    shares?.length ? tr('tripLive.youSharingLocation') : coming.length ? tr('tripLive.youMaySharingLocation') : tr('tripLive.couldNotCheckLocationSharing'),
     [
-      ...(shares ?? []).map(share => `The people you chose ${whereShared(share)} can see your location share until ${untilText(share.expiresAt)}.`),
+      ...(shares ?? []).map(share => sharedUntil(share)),
       ...(coming.length ? [TO_COME] : []),
       shares ? RUNS_ON : UNKNOWN,
     ].join('\n\n'),
-    trips.length ? 'Log out, keep sharing' : 'Log out',
+    trips.length ? tr('tripLive.logOutKeepSharing') : tr('tripLive.logOut'),
     trips.length > 0,
   );
   if (choice !== 'stop') return choice === 'go';
 
   const stopped = await Promise.all(trips.map(stopShareOn));
   if (stopped.every(Boolean) && !startsToCome().length) return true;
-  return await ask('Could not confirm that sharing stopped', `You may still be visible. ${RUNS_ON}`, 'Log out anyway') === 'go';
+  return await ask(tr('tripLive.couldNotConfirmSharingStopped'), tr('tripLive.youMayStillVisible', { runsOn: RUNS_ON }), tr('tripLive.logOutAnyway')) === 'go';
 }

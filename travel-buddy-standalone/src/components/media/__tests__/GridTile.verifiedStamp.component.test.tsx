@@ -54,8 +54,8 @@ function gapToDisc(discWidth: number): number {
   const ds = StyleSheet.flatten(screen.getByTestId('grid-tile-stamp-disc').props.style);
   expect(ws.position).toBe('absolute');
   expect(typeof ws.maxWidth).toBe('number');
-  const stampRight = (ws.left as number) + (ws.maxWidth as number);
-  const discLeft = CELL_W - (ds.right as number) - discWidth;
+  const stampRight = (ws.start as number) + (ws.maxWidth as number);
+  const discLeft = CELL_W - (ds.end as number) - discWidth;
   return discLeft - stampRight;
 }
 

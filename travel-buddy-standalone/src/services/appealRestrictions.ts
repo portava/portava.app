@@ -6,7 +6,7 @@
  *
  * Kept import-free so it runs under node:test.
  */
-
+import { formatDate, tr } from '../i18n/index.ts';
 export interface MyRestriction {
   id: string;
   type: string;
@@ -49,9 +49,9 @@ export function parseMyRestrictions(json: unknown): MyRestriction[] {
 }
 
 /** "Until 14 Oct 2026" or, with no end date, "Until it is reviewed". */
-export function restrictionUntilLabel(until: string | null, locale?: string): string {
-  if (until === null) return 'Until it is reviewed';
+export function restrictionUntilLabel(until: string | null): string {
+  if (until === null) return tr('profile.untilItIsReviewed');
   const d = new Date(until);
-  if (Number.isNaN(d.getTime())) return 'Until it is reviewed';
-  return `Until ${d.toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' })}`;
+  if (Number.isNaN(d.getTime())) return tr('profile.untilItIsReviewed');
+  return tr('profile.until', { date: formatDate(d, { day: 'numeric', month: 'short', year: 'numeric' }) });
 }

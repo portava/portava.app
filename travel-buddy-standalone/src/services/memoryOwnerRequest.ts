@@ -1,6 +1,6 @@
 import { captureObservedOwnerSnapshot } from './observedOwnerSnapshot.ts';
 import { freshToken } from './apiToken.ts';
-import { viewerKeyForToken } from './discoveryViewerScope.ts';
+import { viewerKeyForToken } from './discoveryViewerScope.ts'; import { tr } from '../i18n/index.ts';
 
 export interface MemoryOwnerRequest {
   memoryId: string;
@@ -24,7 +24,7 @@ export function memoryOwnerSessionId(token: string | null | undefined): string |
 
 export function assertMemoryOwnerRequest(memoryId: string, request: MemoryOwnerRequest): void {
   if (request.memoryId !== memoryId || request.signal.aborted || !request.isCurrent()) {
-    throw new Error('This editing session changed. Reopen the Memory.');
+    throw new Error(tr('memories.thisEditingSessionChangedReopenMemory'));
   }
 }
 
@@ -34,7 +34,7 @@ export async function memoryOwnerHeaders(memoryId: string, request: MemoryOwnerR
   assertMemoryOwnerRequest(memoryId, request);
   if (!token || viewerKeyForToken(token) !== `u:${request.ownerId}` || !request.acceptsSession(memoryOwnerSessionId(token))) {
     request.invalidateSession();
-    throw new Error('This editing session changed. Reopen the Memory.');
+    throw new Error(tr('memories.thisEditingSessionChangedReopenMemory'));
   }
   return { Authorization: `Bearer ${token}` };
 }
@@ -42,7 +42,7 @@ export async function memoryOwnerHeaders(memoryId: string, request: MemoryOwnerR
 export function assertMemoryOwnerResponse(value: unknown, request: MemoryOwnerRequest): void {
   if (!value || typeof value !== 'object' || !('id' in value) || value.id !== request.memoryId
     || !('ownerId' in value) || value.ownerId !== request.ownerId) {
-    throw new Error('This Memory is not available to edit.');
+    throw new Error(tr('memories.thisMemoryNotAvailableEdit'));
   }
 }
 
@@ -57,7 +57,7 @@ export interface MemoryDetailAccess {
 export function detailSession(access: MemoryDetailAccess) {
   const owner = captureObservedOwnerSnapshot();
   if (!owner || owner.ownerId !== access.viewerId || access.signal.aborted || !access.isCurrent()) {
-    throw new Error('Reopen this Memory.');
+    throw new Error(tr('memories.reopenThisMemory'));
   }
   return owner;
 }
@@ -67,7 +67,7 @@ export async function detailToken(access: MemoryDetailAccess) {
   const token = await freshToken();
   if (!token || !owner.isCurrent() || access.signal.aborted || !access.isCurrent()
       || viewerKeyForToken(token) !== `u:${owner.ownerId}` || memoryOwnerSessionId(token) !== owner.sessionId) {
-    throw new Error('Reopen this Memory.');
+    throw new Error(tr('memories.reopenThisMemory'));
   }
   return token;
 }

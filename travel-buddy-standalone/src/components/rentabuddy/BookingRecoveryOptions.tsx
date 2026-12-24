@@ -7,7 +7,7 @@ import {
   type BuddyBooking,
   type RecoveryOptions,
 } from '../../services/rentABuddy.ts';
-import { color, space, type as typography } from '../../theme/tokens.ts';
+import { color, space, type as typography } from '../../theme/tokens.ts'; import { formatDateTime, formatDecimal, formatWithCode, isolate, tr } from '../../i18n/index.ts';
 
 export function BookingRecoveryOptions({
   booking,
@@ -37,7 +37,7 @@ export function BookingRecoveryOptions({
     return null;
 
   const finish = new Date(start + booking.durationH * 3_600_000);
-  const finishLabel = finish.toLocaleString(undefined, {
+  const finishLabel = formatDateTime(finish, {
     timeZone: booking.timeZone || 'UTC',
     month: 'short',
     day: 'numeric',
@@ -56,7 +56,7 @@ export function BookingRecoveryOptions({
       if (!response.ok) {
         setError(
           response.error === 'inventory_refresh_required'
-            ? 'Current availability is unavailable. Check again for updated offers.'
+            ? tr('buddyBooking.currentAvailabilityUnavailableCheck')
             : bookingErrorCopy(response.error),
         );
         return;
@@ -75,7 +75,7 @@ export function BookingRecoveryOptions({
         next.generation === undefined ||
         next.quoteVersion === undefined
       ) {
-        setError('The current offer details could not be verified. Try again.');
+        setError(tr('buddyBooking.theCurrentOfferDetailsCouldNotVerified'));
         return;
       }
       if (
@@ -88,7 +88,7 @@ export function BookingRecoveryOptions({
       }
       setResult(next);
     } catch {
-      if (mounted.current) setError('Available offers could not be loaded. Try again.');
+      if (mounted.current) setError(tr('buddyBooking.availableOffersCouldNotLoadedTryAgain'));
     } finally {
       if (mounted.current) setBusy(false);
     }
@@ -99,28 +99,28 @@ export function BookingRecoveryOptions({
       <Pressable accessibilityRole="button" disabled={busy} onPress={lookup} style={styles.button}>
         <Text style={styles.label}>
           {busy
-            ? 'Checking availability…'
+            ? tr('buddyBooking.checkingAvailability')
             : active
-              ? 'Compare replacement Buddies'
-              : 'Review available offers'}
+              ? tr('buddyBooking.compareReplacementBuddies')
+              : tr('buddyBooking.reviewAvailableOffers')}
         </Text>
       </Pressable>
       {!!error && <Text accessibilityRole="alert">{error}</Text>}
       {result && active && (
         <Text>
-          Your current Buddy is still confirmed. The full {booking.durationH}-hour service window ends{' '}
-          {finishLabel}.
+          {tr('buddyBooking.yourCurrentBuddyStillConfirmedFullHour', { durationH: formatDecimal(booking.durationH), finishLabel })
+}
         </Text>
       )}
-      {result && !result.options.length && <Text>No eligible offers are available for these terms.</Text>}
+      {result && !result.options.length && <Text>{tr('buddyBooking.noEligibleOffersAvailableTheseTerms')}</Text>}
       {result?.options.map((option) => {
-        const total = 'USD ' + (option.totalMinor / 100).toFixed(2);
+        const total = formatWithCode((option.totalMinor / 100).toFixed(2), 'USD');
         const difference = option.totalMinor - (booking.totalMinor ?? Math.round(booking.totalUsd * 100));
         const comparison =
           difference === 0
-            ? 'same price'
-            : 'USD ' + (Math.abs(difference) / 100).toFixed(2) + (difference > 0 ? ' more' : ' less');
-        const label = option.name + ' · ' + total + ' · ' + comparison;
+            ? tr('buddyBooking.samePrice')
+            : tr(difference > 0 ? 'buddyBooking.costsMore' : 'buddyBooking.costsLess', { withCode: formatWithCode((Math.abs(difference) / 100).toFixed(2), 'USD') });
+        const label = isolate(option.name) + ' · ' + total + ' · ' + comparison;
         if (active) return <Text key={option.buddyId}>{label}</Text>;
         return (
           <Pressable
@@ -140,7 +140,7 @@ export function BookingRecoveryOptions({
               })
             }
           >
-            <Text style={styles.label}>{label} · Review offer</Text>
+            <Text style={styles.label}>{tr('buddyBooking.reviewOffer2', { label })}</Text>
           </Pressable>
         );
       })}

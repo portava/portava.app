@@ -4,7 +4,7 @@ import {
 } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Save, DollarSign, Percent } from 'lucide-react-native';
+import { Save, DollarSign, Percent } from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import { TravelButton, TravelLoadingState, TravelErrorState } from '../../../src/components/primitives';
 import { supabase } from '../../../src/lib/supabase';
@@ -81,7 +81,7 @@ async function saveFeeRules(rules: FeeRule[]) {
 function RuleEditor({ rule, onChange }: { rule: FeeRule; onChange: (r: FeeRule) => void }) {
   // The text the operator is typing, kept separately from the stored rate so a
   // partially-typed "10." is not round-tripped through a number.
-  const [percentText, setPercentText] = useState(String(rule.platform_fee_basis_points / 100));
+  const [percentText, setPercentText] = useState(asTyped(rule.platform_fee_basis_points / 100));
   const offFlat = rule.platform_fee_basis_points !== FLAT_COMMISSION_BASIS_POINTS;
   return (
     <View style={ed.wrap}>
@@ -97,7 +97,7 @@ function RuleEditor({ rule, onChange }: { rule: FeeRule; onChange: (r: FeeRule) 
               value={percentText}
               onChangeText={(v) => {
                 setPercentText(v);
-                const n = Number(v);
+                const n = parseTypedNumber(v) ?? NaN;
                 // An unparseable entry leaves the stored rate alone. Coercing
                 // it to 0 — which `Number(v) || 0` did — turns a half-typed
                 // keystroke into a 0 % commission the operator never chose.
@@ -113,21 +113,21 @@ function RuleEditor({ rule, onChange }: { rule: FeeRule; onChange: (r: FeeRule) 
           <Text style={ed.fieldLabel}>Traveler fee $</Text>
           <View style={ed.inputRow}>
             <DollarSign size={14} color={color.mute} />
-            <TextInput
+            <AmountInput
               style={ed.input}
               keyboardType="decimal-pad"
-              value={String(rule.traveler_service_fee_usd)}
-              onChangeText={(v) => onChange({ ...rule, traveler_service_fee_usd: Number(v) || 0 })}
+              value={rule.traveler_service_fee_usd} zero="0"
+              onChange={(fee) => onChange({ ...rule, traveler_service_fee_usd: fee })}
             />
           </View>
         </View>
       </View>
 
       <Text style={ed.example}>
-        {rule.platform_fee_basis_points} basis points. Example $100 booking: Buddy earns $
-        {((10000 - rule.platform_fee_basis_points) / 100).toFixed(2)} · Platform $
-        {(rule.platform_fee_basis_points / 100).toFixed(2)} · Traveler pays $
-        {(100 + rule.traveler_service_fee_usd).toFixed(2)}
+        {rule.platform_fee_basis_points} basis points. Example {formatUsd(100)} booking: Buddy earns{' '}
+        {formatUsd(((10000 - rule.platform_fee_basis_points) / 100).toFixed(2))} · Platform{' '}
+        {formatUsd((rule.platform_fee_basis_points / 100).toFixed(2))} · Traveler pays{' '}
+        {formatUsd((100 + rule.traveler_service_fee_usd).toFixed(2))}
       </Text>
       {offFlat ? (
         <Text style={ed.example}>
@@ -141,7 +141,7 @@ function RuleEditor({ rule, onChange }: { rule: FeeRule; onChange: (r: FeeRule) 
 }
 
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
-import { bookingErrorCopy, changeNotice, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors';
+import { bookingErrorCopy, changeNotice, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors'; import { formatUsd, asTyped, parseTypedNumber } from '../../../src/i18n/index.ts'; import { AmountInput } from '../../../src/components/ui/AmountInput';
 
 export default function FeeRulesEditor() {
   useRequireAdmin();

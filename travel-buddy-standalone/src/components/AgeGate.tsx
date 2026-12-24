@@ -33,7 +33,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { color, space, type as typeTokens } from '../theme/tokens.ts';
 import { useSession } from '../context/SessionContext.tsx';
 import { getMyProfile, updateMyProfile } from '../services/profile.ts';
-import { DatePickerField } from './DatePickerField';
+import { DatePickerField } from './DatePickerField'; import { tr } from '../i18n/index.ts';
 
 /** Calculate full years from a YYYY-MM-DD string. Returns null if unparseable. */
 function computeAge(dob: string | null | undefined): number | null {
@@ -213,15 +213,15 @@ function AgeGateErrorScreen({ onRetry }: { onRetry: () => void }) {
     <SafeAreaView style={st.root}>
       <View style={st.inner}>
         <Text style={st.icon}>⚠️</Text>
-        <Text style={st.heading}>Verification check failed</Text>
+        <Text style={st.heading}>{tr('auth.verificationCheckFailed')}</Text>
         <Text style={st.body}>
-          We could not verify your account eligibility. Please check your connection and try again.
+          {tr('auth.weCouldNotVerifyAccountEligibilityPlease')}
         </Text>
         <TouchableOpacity style={st.primaryBtn} onPress={onRetry} activeOpacity={0.8}>
-          <Text style={st.primaryBtnLabel}>Try again</Text>
+          <Text style={st.primaryBtnLabel}>{tr('common.tryAgain')}</Text>
         </TouchableOpacity>
         <TouchableOpacity style={st.secondaryBtn} onPress={signOut} activeOpacity={0.7}>
-          <Text style={st.secondaryBtnLabel}>Sign out</Text>
+          <Text style={st.secondaryBtnLabel}>{tr('auth.signOut')}</Text>
         </TouchableOpacity>
       </View>
     </SafeAreaView>
@@ -237,11 +237,11 @@ function AgeGateScreen({ onVerified }: { onVerified: () => void }) {
   const [saving, setSaving] = useState(false);
 
   function validateDobClient(value: string): string | null {
-    if (!value) return 'Please enter your date of birth.';
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return 'Date must be in YYYY-MM-DD format.';
+    if (!value) return tr('auth.pleaseEnterDateBirth');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return tr('auth.dateMustYyyyMmDdFormat');
     const age = computeAge(value);
-    if (age === null) return 'Please enter a valid date.';
-    if (age < 18) return 'You must be at least 18 years old to use this app.';
+    if (age === null) return tr('auth.pleaseEnterValidDate');
+    if (age < 18) return tr('auth.youMustLeast18YearsOldUse');
     return null;
   }
 
@@ -258,8 +258,8 @@ function AgeGateScreen({ onVerified }: { onVerified: () => void }) {
     if (!res.ok) {
       const msg =
         res.errorKind === 'forbidden'
-          ? 'You must be at least 18 years old to use this app.'
-          : (res as any).message ?? 'Could not save your date of birth. Please try again.';
+          ? tr('auth.youMustLeast18YearsOldUse')
+          : (res as any).message ?? tr('auth.couldNotSaveDateBirthPleaseTry');
       setDobError(msg);
       return;
     }
@@ -270,25 +270,25 @@ function AgeGateScreen({ onVerified }: { onVerified: () => void }) {
     <SafeAreaView style={st.root}>
       <ScrollView contentContainerStyle={st.inner} bounces={false}>
         <Text style={st.icon}>🔒</Text>
-        <Text style={st.heading}>Age verification required</Text>
+        <Text style={st.heading}>{tr('auth.ageVerificationRequired')}</Text>
         <Text style={st.body}>
-          This app is for users 18 and older. Please provide your date of birth to continue.
-          Your date of birth is kept private and is never shown publicly.
+          {tr('auth.thisAppUsers18OlderPleaseProvide')
+}
         </Text>
 
         <View style={st.fieldWrap}>
-          <Text style={st.fieldLabel}>Date of birth</Text>
+          <Text style={st.fieldLabel}>{tr('auth.dateOfBirth')}</Text>
           <DatePickerField
             value={dob}
             onChange={(v) => { setDob(v); setDobError(null); }}
-            placeholder="Select your date of birth"
+            placeholder={tr('auth.selectDateBirth')}
           />
           {dobError ? <Text style={st.errorText}>{dobError}</Text> : null}
         </View>
 
         <TouchableOpacity
           accessibilityRole="button"
-          accessibilityLabel="Confirm and continue"
+          accessibilityLabel={tr('auth.confirmAndContinue')}
           accessibilityState={{ busy: Boolean(saving) }}
           style={[st.primaryBtn, saving && st.btnDisabled]}
           onPress={handleSave}
@@ -298,7 +298,7 @@ function AgeGateScreen({ onVerified }: { onVerified: () => void }) {
           {saving ? (
             <ActivityIndicator color={color.onInk} />
           ) : (
-            <Text style={st.primaryBtnLabel}>Confirm and continue</Text>
+            <Text style={st.primaryBtnLabel}>{tr('auth.confirmAndContinue')}</Text>
           )}
         </TouchableOpacity>
 
@@ -306,17 +306,17 @@ function AgeGateScreen({ onVerified }: { onVerified: () => void }) {
           style={st.secondaryBtn}
           onPress={() => {
             Alert.alert(
-              'Sign out?',
-              'You must be 18 or older to use this app. Signing out will return you to the login screen.',
+              tr('auth.signOut2'),
+              tr('auth.youMust18OlderUseAppSigning'),
               [
-                { text: 'Cancel', style: 'cancel' },
-                { text: 'Sign out', style: 'destructive', onPress: signOut },
+                { text: tr('common.cancel'), style: 'cancel' },
+                { text: tr('auth.signOut'), style: 'destructive', onPress: signOut },
               ],
             );
           }}
           activeOpacity={0.7}
         >
-          <Text style={st.secondaryBtnLabel}>Sign out</Text>
+          <Text style={st.secondaryBtnLabel}>{tr('auth.signOut')}</Text>
         </TouchableOpacity>
       </ScrollView>
     </SafeAreaView>

@@ -27,10 +27,10 @@ import {
   Camera,
   Users,
   Compass as CompassIcon,
-  ChevronRight,
   MapPin,
   BadgeCheck,
 } from 'lucide-react-native';
+import { ChevronRight } from '../icons/directional.tsx';
 import { CachedImage } from '../CachedImage.tsx';
 import { PP, fmtMonthYear } from '../../theme/passportTokens.ts';
 import { space, radius, type as t, icon, avatar, aspect } from '../../theme/tokens.ts';
@@ -43,14 +43,14 @@ import type {
 } from '../../services/passportProjection.ts';
 
 import { captureObservedOwnerSnapshot } from '../../services/observedOwnerSnapshot.ts';
-import { offerPassportPlan } from '../../features/passport/passportPlanHandoff.ts';
+import { offerPassportPlan } from '../../features/passport/passportPlanHandoff.ts'; import { countryName, tr } from '../../i18n/index.ts'; import { factLine } from '../../lib/profile/factLine.ts';
 const COMPASS_ROUTE = '/(tabs)/ai';
 
 // ── Small helpers ─────────────────────────────────────────────────────────────
 
 function placeLabel(city: string | null, country: string | null): string | null {
-  const parts = [city, country].filter((x): x is string => !!x && x.length > 0);
-  return parts.length > 0 ? parts.join(' · ') : null;
+  // The country is stored by its English name and shown in the reader's language.
+  return factLine(city, country && countryName(country)) || null;
 }
 
 function planDates(plan: PlanProjection): string | null {
@@ -74,7 +74,7 @@ function StampChip({ stamp }: { stamp: PassportStampView }) {
   // decorative/reported stamp must never visually impersonate a verified one.
   const verified = stamp.verification === 'verified';
   return (
-    <View style={s.stampChip} accessibilityRole="image" accessibilityLabel={`${stamp.name ?? 'Stamp'}${place ? `, ${place}` : ''}`}>
+    <View style={s.stampChip} accessibilityRole="image" accessibilityLabel={place ? tr('passport.withDetail', { label: stamp.name ?? tr('passport.stamp'), detail: place }) : stamp.name ?? tr('passport.stamp')}>
       <View style={s.stampArt}>
         {stamp.artworkUrl ? (
           <CachedImage source={{ uri: stamp.artworkUrl }} style={s.stampArtImg} fallbackLabel="" />
@@ -83,7 +83,7 @@ function StampChip({ stamp }: { stamp: PassportStampView }) {
         )}
       </View>
       <View style={s.stampNameRow}>
-        <Text style={s.stampName} numberOfLines={1}>{stamp.name ?? place ?? 'Stamp'}</Text>
+        <Text style={s.stampName} numberOfLines={1}>{stamp.name ?? place ?? tr('passport.stamp')}</Text>
         {verified ? <BadgeCheck size={icon.s14} color="#22A06B" /> : null}
       </View>
       {place ? <Text style={s.stampPlace} numberOfLines={1}>{place}</Text> : null}
@@ -110,13 +110,13 @@ function FeaturedJourneyCard({
       onPress={onPress}
       testID="passport-preview-featured-journey"
       accessibilityRole={onPress ? 'button' : undefined}
-      accessibilityLabel={`Featured journey: ${journey.title}`}
+      accessibilityLabel={tr('passport.featuredJourney', { title: journey.title })}
     >
       <View style={s.cardIcon}><RouteIcon size={icon.s18} color={PP.ink} /></View>
       <View style={{ flex: 1 }}>
         <Text style={s.cardTitle} numberOfLines={1}>{journey.title}</Text>
         <Text style={s.cardSub} numberOfLines={1}>
-          {[place, journey.durationLabel].filter(Boolean).join(' · ') || 'Featured journey'}
+          {factLine(place, journey.durationLabel) || tr('passport.featuredJourney2')}
         </Text>
       </View>
       {onPress ? <ChevronRight size={icon.s18} color={PP.inkMuted} /> : null}
@@ -135,13 +135,13 @@ function NextTripCard({ plan }: { plan: PlanProjection }) {
       onPress={() => router.push(`/trip/${plan.tripId}` as never)}
       testID="passport-preview-next-trip"
       accessibilityRole="button"
-      accessibilityLabel={`Next trip: ${plan.title}${place ? `, ${place}` : ''}`}
+      accessibilityLabel={place ? tr('passport.nextTripTo', { title: plan.title, place }) : tr('passport.nextTrip', { title: plan.title })}
     >
       <View style={s.cardIcon}><CalendarClock size={icon.s18} color={PP.ink} /></View>
       <View style={{ flex: 1 }}>
         <Text style={s.cardTitle} numberOfLines={1}>{plan.title}</Text>
         <Text style={s.cardSub} numberOfLines={1}>
-          {[place, dates].filter(Boolean).join(' · ') || 'Upcoming trip'}
+          {factLine(place, dates) || tr('passport.upcomingTrip')}
         </Text>
       </View>
       <ChevronRight size={icon.s18} color={PP.inkMuted} />
@@ -156,13 +156,13 @@ function MemoryThumb({ memory }: { memory: PassportMemoryView }) {
   // Keep the detail tied to this permitted row so removing it closes the modal.
   const [open, setOpen] = React.useState(false);
   const place = placeLabel(memory.city, memory.country);
-  const title = memory.title || place || 'Memory';
-  const subtitle = [place !== title && place, fmtMonthYear(memory.earnedAt)].filter(Boolean).join(' · ');
+  const title = memory.title || place || tr('passport.memory');
+  const subtitle = factLine(place !== title && place, fmtMonthYear(memory.earnedAt));
   const close = () => setOpen(false);
   return (
     <>
       <Pressable style={s.memoryThumb} onPress={() => setOpen(true)}
-        accessibilityRole="button" accessibilityLabel={`Memory: ${title}`}>
+        accessibilityRole="button" accessibilityLabel={tr('passport.memory2', { title })}>
         <View style={s.memoryImgWrap}>
           {memory.photoUrl ? (
             <CachedImage source={{ uri: memory.photoUrl }} style={s.memoryImg} fallbackLabel="" />
@@ -176,8 +176,8 @@ function MemoryThumb({ memory }: { memory: PassportMemoryView }) {
         <Modal visible transparent animationType="fade" onRequestClose={close}>
           <View style={s.memoryBackdrop} accessibilityViewIsModal onAccessibilityEscape={close}>
             <ScrollView style={s.memoryCard} testID="passport-memory-detail">
-              <Pressable accessibilityLabel="Close memory" accessibilityRole="button" onPress={close} style={s.memoryClose}>
-                <Text style={s.memoryCloseText}>Close</Text>
+              <Pressable accessibilityLabel={tr('passport.closeMemory')} accessibilityRole="button" onPress={close} style={s.memoryClose}>
+                <Text style={s.memoryCloseText}>{tr('common.close')}</Text>
               </Pressable>
               {memory.photoUrl ? (
                 <CachedImage source={{ uri: memory.photoUrl }} style={s.memoryPhoto} resizeMode="contain" fallbackLabel={title} />
@@ -259,10 +259,10 @@ export function PassportHomePreviews({
           onPress={openMakeAPlan}
           testID="passport-make-a-plan"
           accessibilityRole="button"
-          accessibilityLabel="Make a plan"
+          accessibilityLabel={tr('passport.makeAPlan')}
         >
           <CompassIcon size={icon.s18} color={PP.paper} />
-          <Text style={s.makePlanText}>Make a Plan</Text>
+          <Text style={s.makePlanText}>{tr('passport.makeAPlan2')}</Text>
         </Pressable>
       ) : null}
 
@@ -273,18 +273,18 @@ export function PassportHomePreviews({
           onPress={openSharedContext}
           testID="passport-shared-context-entry"
           accessibilityRole="button"
-          accessibilityLabel="See what you could do — shared context"
+          accessibilityLabel={tr('passport.seeWhatCouldDoSharedContext')}
         >
           <View style={s.youTwoIcon}><Users size={icon.s18} color={PP.paper} /></View>
           <View style={{ flex: 1 }}>
-            <Text style={s.youTwoLabel}>YOU TWO</Text>
+            <Text style={s.youTwoLabel}>{tr('passport.youTwo')}</Text>
             <Text style={s.youTwoTitle} numberOfLines={1}>
-              {sc && sc.factCount > 0 ? sc.summaryLabel : 'See what you could do'}
+              {sc && sc.factCount > 0 ? sc.summaryLabel : tr('passport.seeWhatCouldDo')}
             </Text>
             {sc && sc.facts[0]?.label ? (
               <Text style={s.youTwoSub} numberOfLines={1}>{sc.facts[0].label}</Text>
             ) : (
-              <Text style={s.youTwoSub} numberOfLines={1}>Shared context + things to do together</Text>
+              <Text style={s.youTwoSub} numberOfLines={1}>{tr('passport.sharedContextThingsDoTogether')}</Text>
             )}
           </View>
           <ChevronRight size={icon.s18} color={PP.inkMuted} />
@@ -294,7 +294,7 @@ export function PassportHomePreviews({
       {/* ── Recent stamps (§3) ── */}
       {stamps.length > 0 ? (
         <View testID="passport-preview-stamps" style={s.section}>
-          <SectionHeader label="RECENT STAMPS" />
+          <SectionHeader label={tr('passport.recentStamps')} />
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.hstrip}>
             {stamps.map((st, i) => (
               <StampChip key={`${st.name ?? 'stamp'}-${i}`} stamp={st} />
@@ -306,7 +306,7 @@ export function PassportHomePreviews({
       {/* ── Featured journey (§14) ── */}
       {featured ? (
         <View style={s.section}>
-          <SectionHeader label="FEATURED JOURNEY" />
+          <SectionHeader label={tr('passport.featuredJourney3')} />
           <FeaturedJourneyCard journey={featured} isOwner={isOwner} />
         </View>
       ) : null}
@@ -314,7 +314,7 @@ export function PassportHomePreviews({
       {/* ── Next trip (§16) ── */}
       {nextTrip ? (
         <View style={s.section}>
-          <SectionHeader label="NEXT TRIP" />
+          <SectionHeader label={tr('passport.nextTrip2')} />
           <NextTripCard plan={nextTrip} />
         </View>
       ) : null}
@@ -322,7 +322,7 @@ export function PassportHomePreviews({
       {/* ── Memories (§15) ── */}
       {memories.length > 0 ? (
         <View testID="passport-preview-memories" style={s.section}>
-          <SectionHeader label="MEMORIES" />
+          <SectionHeader label={tr('passport.memories')} />
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.hstrip}>
             {memories.map((m) => (
               <MemoryThumb key={m.id} memory={m} />
@@ -359,9 +359,9 @@ export function PassportViewerMemoriesList({
     return (
       <View style={s.listEmpty} testID="viewer-memories-empty">
         <Camera size={icon.s24} color={PP.inkMuted} />
-        <Text style={s.listEmptyTitle}>No memories to show</Text>
+        <Text style={s.listEmptyTitle}>{tr('passport.noMemoriesToShow')}</Text>
         <Text style={s.listEmptySub}>
-          Only memories this traveler has shared with you appear here.
+          {tr('passport.onlyMemoriesTravelerHasSharedAppear')}
         </Text>
       </View>
     );
@@ -391,9 +391,9 @@ export function PassportViewerPlansList({
     return (
       <View style={s.listEmpty} testID="viewer-plans-empty">
         <CalendarClock size={icon.s24} color={PP.inkMuted} />
-        <Text style={s.listEmptyTitle}>No upcoming plans to show</Text>
+        <Text style={s.listEmptyTitle}>{tr('passport.noUpcomingPlansShow')}</Text>
         <Text style={s.listEmptySub}>
-          Plans are private by default — you&apos;ll see the ones this traveler shares with you.
+          {tr('passport.plansPrivateDefaultYoullSeeOnesTraveler')}
         </Text>
       </View>
     );
@@ -409,13 +409,13 @@ export function PassportViewerPlansList({
             style={s.card}
             onPress={() => router.push(`/trip/${plan.tripId}` as never)}
             accessibilityRole="button"
-            accessibilityLabel={`Plan: ${plan.title}${place ? `, ${place}` : ''}`}
+            accessibilityLabel={place ? tr('passport.planIn', { title: plan.title, place }) : tr('passport.plan', { title: plan.title })}
           >
             <View style={s.cardIcon}><MapPin size={icon.s18} color={PP.ink} /></View>
             <View style={{ flex: 1 }}>
               <Text style={s.cardTitle} numberOfLines={1}>{plan.title}</Text>
               <Text style={s.cardSub} numberOfLines={1}>
-                {[place, dates].filter(Boolean).join(' · ') || 'Upcoming trip'}
+                {factLine(place, dates) || tr('passport.upcomingTrip')}
               </Text>
             </View>
             <ChevronRight size={icon.s18} color={PP.inkMuted} />
@@ -435,7 +435,7 @@ const s = StyleSheet.create({
     fontSize: 11, letterSpacing: 1.2, fontWeight: '700',
     color: PP.inkMuted, textTransform: 'uppercase',
   },
-  hstrip: { gap: space.sm, paddingRight: space.sm },
+  hstrip: { gap: space.sm, paddingEnd: space.sm },
 
   // Make a Plan
   makePlanBtn: {

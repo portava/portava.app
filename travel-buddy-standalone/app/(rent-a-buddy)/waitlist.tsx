@@ -3,7 +3,7 @@ import {
   View, Text, ScrollView, Pressable, StyleSheet, TextInput, Alert,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { ArrowLeft, Bell, MapPin, CheckCircle, Calendar, Clock } from 'lucide-react-native';
+import { Bell, MapPin, CheckCircle, Calendar, Clock } from 'lucide-react-native'; import { ArrowLeft } from '../../src/components/icons/directional';
 import { GlobalPlacePicker } from '../../src/components/selectors/GlobalPlacePicker';
 import type { Place } from '../../src/lib/location/placeTypes';
 import { GlobalCalendarPicker } from '../../src/components/selectors/GlobalCalendarPicker';
@@ -13,20 +13,20 @@ import { color, space, radius, type as t, shadow, layout } from '../../src/theme
 import { Stamp } from '../../src/components/ui';
 import { joinWaitlist, type BuddyCategory } from '../../src/services/rentABuddy';
 import { changeNotice, REPEAT_IS_SAFE } from '../../src/services/rentABuddyBookingErrors';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { formatUsd, tr } from '../../src/i18n/index.ts';
 
 const CATEGORIES: { key: BuddyCategory; label: string }[] = [
-  { key: 'city', label: 'City Explorer' },
-  { key: 'nightlife', label: 'Nightlife Guide' },
-  { key: 'language', label: 'Language Bridge' },
-  { key: 'shopping', label: 'Shopping Helper' },
-  { key: 'arrival', label: 'Airport Arrival' },
-  { key: 'content', label: 'Content Creator' },
-  { key: 'adventure', label: 'Group Adventures' },
-  { key: 'other', label: 'Custom' },
+  { key: 'city', label: tr('buddyBooking.cityExplorer') },
+  { key: 'nightlife', label: tr('buddyBooking.nightlifeGuide') },
+  { key: 'language', label: tr('buddyBooking.languageBridge') },
+  { key: 'shopping', label: tr('buddyBooking.shoppingHelper') },
+  { key: 'arrival', label: tr('buddyBooking.airportArrival') },
+  { key: 'content', label: tr('buddyBooking.contentCreator') },
+  { key: 'adventure', label: tr('buddyBooking.groupAdventures') },
+  { key: 'other', label: tr('buddyBooking.custom') },
 ];
 
-const BUDGETS = ['Under $20/hr', '$20–$40/hr', '$40–$70/hr', 'Flexible'];
+const BUDGETS = [budgetChoice(0, 20), budgetChoice(20, 40), budgetChoice(40, 70), { label: tr('buddyBooking.flexible') }];
 
 export default function RentABuddyWaitlist() {
   const insets = useSafeAreaInsets();
@@ -40,7 +40,7 @@ export default function RentABuddyWaitlist() {
   const [desiredTime, setDesiredTime] = useState('');
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showTimePicker, setShowTimePicker] = useState(false);
-  const [budget, setBudget] = useState('');
+  const [budget, setBudget] = useState<BudgetChoice | null>(null);
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
@@ -54,12 +54,12 @@ export default function RentABuddyWaitlist() {
     const res = await joinWaitlist(city.trim(), selectedCategory ?? undefined, cityCoords ?? undefined, {
       desiredDate: desiredDate || undefined,
       desiredTime: desiredTime || undefined,
-      budgetUsd: budget ? Number.parseFloat(budget) : undefined,
+      budgetUsd: budget?.mostUsd,
       notes: notes.trim() || undefined,
     });
     setSubmitting(false);
     if (!res.ok) {
-      Alert.alert(...changeNotice(res, 'Error', undefined, REPEAT_IS_SAFE));
+      Alert.alert(...changeNotice(res, tr('common.error'), undefined, REPEAT_IS_SAFE));
       return;
     }
     // The API doesn't return a queue position — never invent one. The
@@ -75,37 +75,37 @@ export default function RentABuddyWaitlist() {
           <Pressable style={styles.backBtn} onPress={() => router.push('/(rent-a-buddy)/' as any)}>
             <ArrowLeft size={20} color={color.ink} />
           </Pressable>
-          <Text style={styles.headerTitle}>Waitlist</Text>
+          <Text style={styles.headerTitle}>{tr('buddyBooking.waitlist')}</Text>
         </View>
 
         <View style={styles.confirmedBody}>
           <View style={styles.confirmedIcon}>
             <CheckCircle size={48} color={color.success} />
           </View>
-          <Stamp label="You're on the list" tone="signal" rotate={-2} style={{ marginBottom: space.md }} />
-          <Text style={styles.confirmedTitle}>We'll find you a Buddy</Text>
+          <Stamp label={tr('buddyBooking.youreOnTheList')} tone="signal" rotate={-2} style={{ marginBottom: space.md }} />
+          <Text style={styles.confirmedTitle}>{tr('buddyBooking.wellFindBuddy')}</Text>
           <Text style={styles.confirmedSub}>
-            You're in the queue for {city}
-            {selectedCategory ? ` — ${CATEGORIES.find(c => c.key === selectedCategory)?.label}` : ''}.
+            {selectedCategory ? tr('buddyBooking.youreQueueFor', { city, category: CATEGORIES.find(c => c.key === selectedCategory)?.label ?? '' })
+              : tr('buddyBooking.youreQueue', { city })}
           </Text>
 
           {queuePosition != null && (
             <View style={styles.positionCard}>
-              <Text style={styles.positionLabel}>YOUR POSITION</Text>
+              <Text style={styles.positionLabel}>{tr('buddyBooking.yourPosition')}</Text>
               <Text style={styles.positionNumber}>#{queuePosition}</Text>
-              <Text style={styles.positionSub}>in the {city} waitlist</Text>
+              <Text style={styles.positionSub}>{tr('buddyBooking.inTheWaitlist', { city })}</Text>
             </View>
           )}
 
           <Text style={styles.notifyText}>
-            We'll send you a push notification as soon as a verified Buddy is available for your criteria.
+            {tr('buddyBooking.wellSendPushNotificationSoonVerified')}
           </Text>
 
           <Pressable
             style={styles.backHomeBtn}
             onPress={() => router.push('/(rent-a-buddy)/' as any)}
           >
-            <Text style={styles.backHomeBtnText}>Back to Rent a Buddy</Text>
+            <Text style={styles.backHomeBtnText}>{tr('buddyBooking.backRentBuddy')}</Text>
           </Pressable>
         </View>
       </View>
@@ -118,26 +118,26 @@ export default function RentABuddyWaitlist() {
         <Pressable style={styles.backBtn} onPress={() => router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/' as any)}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
-        <Text style={styles.headerTitle}>Join Waitlist</Text>
+        <Text style={styles.headerTitle}>{tr('buddyBooking.joinWaitlist')}</Text>
       </View>
 
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.intro}>
           <Bell size={24} color={color.signal} />
-          <Text style={styles.introTitle}>No Buddies available yet</Text>
+          <Text style={styles.introTitle}>{tr('buddyBooking.noBuddiesAvailableYet')}</Text>
           <Text style={styles.introSub}>
-            Join the waitlist and we'll notify you the moment a verified Buddy matches your criteria in this city.
+            {tr('buddyBooking.joinWaitlistWellNotifyMomentVerified')}
           </Text>
         </View>
 
         {/* City */}
         <View style={styles.field}>
-          <Text style={styles.fieldLabel}>City *</Text>
+          <Text style={styles.fieldLabel}>{tr('buddyBooking.city')}</Text>
           <View style={styles.inputRow}>
             <MapPin size={14} color={color.mute} />
             <Pressable style={{ flex: 1 }} onPress={() => setCityPickerOpen(true)}>
               <Text style={[styles.input, !city && { color: color.haze }]} numberOfLines={1}>
-                {city || 'Which city are you visiting?'}
+                {city || tr('buddyBooking.whichCityVisiting')}
               </Text>
             </Pressable>
           </View>
@@ -151,13 +151,13 @@ export default function RentABuddyWaitlist() {
             setCityCoords(place.lat != null && place.lng != null ? { lat: place.lat, lng: place.lng } : null);
           }}
           mode="city"
-          title="Which city are you visiting?"
+          title={tr('buddyBooking.whichCityVisiting')}
           usedFor="buddy_waitlist"
         />
 
         {/* Category */}
         <View style={styles.field}>
-          <Text style={styles.fieldLabel}>Type of Buddy (optional)</Text>
+          <Text style={styles.fieldLabel}>{tr('buddyBooking.typeOfBuddyOptional')}</Text>
           <View style={styles.catGrid}>
             {CATEGORIES.map(cat => (
               <Pressable
@@ -175,14 +175,14 @@ export default function RentABuddyWaitlist() {
 
         {/* Desired date & time */}
         <View style={styles.field}>
-          <Text style={styles.fieldLabel}>Desired date & time (optional)</Text>
+          <Text style={styles.fieldLabel}>{tr('buddyBooking.desiredDateTimeOptional')}</Text>
           <View style={styles.dateTimeRow}>
             <Pressable style={[styles.inputRow, styles.dateInput]} onPress={() => setShowDatePicker(true)}>
               <Calendar size={14} color={desiredDate ? color.ink : color.mute} />
               <Text style={[styles.input, !desiredDate && { color: color.haze }]} numberOfLines={1}>
                 {desiredDate
                   ? (() => { const d = fromISODate(desiredDate); return d ? formatDisplayDate(d) : desiredDate; })()
-                  : 'Select date'}
+                  : tr('buddyBooking.selectDate')}
               </Text>
             </Pressable>
             <Pressable style={[styles.inputRow, styles.timeInput]} onPress={() => setShowTimePicker(true)}>
@@ -190,7 +190,7 @@ export default function RentABuddyWaitlist() {
               <Text style={[styles.input, !desiredTime && { color: color.haze }]} numberOfLines={1}>
                 {desiredTime
                   ? (() => { const d = fromHHmm(desiredTime); return d ? formatDisplayTime(d) : desiredTime; })()
-                  : 'Time'}
+                  : tr('buddyBooking.time2')}
               </Text>
             </Pressable>
           </View>
@@ -198,14 +198,14 @@ export default function RentABuddyWaitlist() {
             visible={showDatePicker}
             mode="single"
             value={desiredDate || null}
-            title="Desired date"
+            title={tr('buddyBooking.desiredDate')}
             onConfirm={(v) => { setDesiredDate(v ?? ''); setShowDatePicker(false); }}
             onCancel={() => setShowDatePicker(false)}
           />
           <GlobalTimePicker
             visible={showTimePicker}
             value={desiredTime || null}
-            title="Desired time"
+            title={tr('buddyBooking.desiredTime')}
             allowClear
             onChange={(v) => setDesiredTime(v ?? '')}
             onClose={() => setShowTimePicker(false)}
@@ -214,15 +214,15 @@ export default function RentABuddyWaitlist() {
 
         {/* Budget */}
         <View style={styles.field}>
-          <Text style={styles.fieldLabel}>Budget (optional)</Text>
+          <Text style={styles.fieldLabel}>{tr('buddyBooking.budgetOptional')}</Text>
           <View style={styles.budgetRow}>
             {BUDGETS.map(b => (
               <Pressable
-                key={b}
+                key={b.label}
                 style={[styles.catChip, budget === b && styles.catChipActive]}
-                onPress={() => setBudget(bv => bv === b ? '' : b)}
+                onPress={() => setBudget(bv => bv === b ? null : b)}
               >
-                <Text style={[styles.catChipText, budget === b && styles.catChipTextActive]}>{b}</Text>
+                <Text style={[styles.catChipText, budget === b && styles.catChipTextActive]}>{b.label}</Text>
               </Pressable>
             ))}
           </View>
@@ -230,12 +230,12 @@ export default function RentABuddyWaitlist() {
 
         {/* Notes */}
         <View style={styles.field}>
-          <Text style={styles.fieldLabel}>Additional notes (optional)</Text>
+          <Text style={styles.fieldLabel}>{tr('buddyBooking.additionalNotesOptional')}</Text>
           <TextInput
             style={styles.textArea}
             value={notes}
             onChangeText={setNotes}
-            placeholder="Any specific needs or details for your Buddy search…"
+            placeholder={tr('buddyBooking.anySpecificNeedsDetailsBuddySearch')}
             placeholderTextColor={color.haze}
             multiline
             numberOfLines={3}
@@ -258,7 +258,7 @@ export default function RentABuddyWaitlist() {
           disabled={!canSubmit}
         >
           <Text style={styles.submitBtnText}>
-            {submitting ? 'Joining…' : 'Notify me when a Buddy is matched'}
+            {submitting ? tr('buddyBooking.joining') : tr('buddyBooking.notifyMeWhenBuddyMatched')}
           </Text>
         </Pressable>
       </View>
@@ -335,3 +335,13 @@ const styles = StyleSheet.create({
   backHomeBtn: { backgroundColor: color.ink, borderRadius: radius.md, paddingHorizontal: space.xl, paddingVertical: space.md, marginTop: space.sm },
   backHomeBtnText: { ...t.bodyStrong, color: color.onInk },
 });
+
+interface BudgetChoice {
+  label: string;
+  /** What the server gets: the most the person would pay for an hour. */
+  mostUsd?: number;
+}
+function budgetChoice(from: number, to: number): BudgetChoice {
+  const most = formatUsd(to);
+  return { label: from ? tr('buddyBooking.fromToPerHour', { from: formatUsd(from), to: most }) : tr('buddyBooking.underPerHour', { money: most }), mostUsd: to };
+}

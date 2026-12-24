@@ -3,7 +3,7 @@
  *
  * No React Native imports. Testable with node:test.
  */
-import type { LivePulseItem, LivePulseStatusLabel } from '../services/livePulse.ts';
+import type { LivePulseItem, LivePulseStatusLabel } from '../services/livePulse.ts'; import { tr } from '../i18n/index.ts';
 
 // ── Filter chip definitions ────────────────────────────────────────────────────
 
@@ -18,10 +18,10 @@ export type RailFilter =
   | 'Buddies';
 
 export const RAIL_FILTERS: RailFilter[] = [
-  'All', 'Now', 'Starting Soon', 'Tonight', 'My Trip', 'Near Me', 'Requests', 'Buddies',
+  'All', 'Now', 'Starting Soon', 'Tonight', 'My Trip', 'Near Me', 'Requests', 'Buddies', // i18n-ignore: names the code compares, shown with railFilterLabel()
 ];
 
-const NOW_LABELS: LivePulseStatusLabel[] = ['Ongoing', 'Ends Soon'];
+const NOW_LABELS: LivePulseStatusLabel[] = ['Ongoing', 'Ends Soon']; // i18n-ignore: what the server sends, in English in every language
 
 export function filterItems(items: LivePulseItem[], chip: RailFilter): LivePulseItem[] {
   if (chip === 'All') return items;
@@ -78,9 +78,23 @@ export function buildSummaryText(items: LivePulseItem[]): string {
   const requests     = items.filter((i) => i.status_label === 'Action Needed').length;
 
   const parts: string[] = [];
-  if (requests > 0)     parts.push(`${requests} action${requests > 1 ? 's' : ''} needed`);
-  if (startingSoon > 0) parts.push(`${startingSoon} starting soon`);
-  if (ongoing > 0)      parts.push(`${ongoing} ongoing`);
-  if (tonight > 0)      parts.push(`${tonight} tonight`);
-  return parts.join(' · ') || 'Your live plans';
+  if (requests > 0)     parts.push(tr('posts.actionsNeeded', { count: requests }));
+  if (startingSoon > 0) parts.push(tr('posts.startingSoon', { count: startingSoon }));
+  if (ongoing > 0)      parts.push(tr('posts.ongoing', { count: ongoing }));
+  if (tonight > 0)      parts.push(tr('posts.tonight', { count: tonight }));
+  return parts.join(' · ') || tr('posts.yourLivePlans');
+}
+
+/** What a filter is called on screen. RAIL_FILTERS holds the names the code compares. */
+export function railFilterLabel(chip: RailFilter): string {
+  switch (chip) {
+    case 'All': return tr('common.all');
+    case 'Now': return tr('posts.now');
+    case 'Starting Soon': return tr('posts.startingSoonLabel');
+    case 'Tonight': return tr('posts.tonightLabel');
+    case 'My Trip': return tr('posts.myTrip');
+    case 'Near Me': return tr('posts.nearMe');
+    case 'Requests': return tr('posts.requests');
+    case 'Buddies': return tr('posts.buddies');
+  }
 }

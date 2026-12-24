@@ -9,20 +9,20 @@ import { blockUser } from '../../services/blocks.ts';
 import { reportContent } from '../../services/reports.ts'; import { forThisAccount } from '../../services/forThisAccount.ts';
 import { openDirectThread } from '../../services/messaging.ts'; import { chatNotOpened } from '../../features/telegraph/sharing/chatNotOpened.ts';
 import { color, radius, type as t, dot } from '../../theme/tokens.ts';
-import { errorCopy } from '../../lib/errorCopy.ts';
+import { errorCopy } from '../../lib/errorCopy.ts'; import { tr } from '../../i18n/index.ts';
 
 const STATUS_CONFIG: Record<string, { label: string; bg: string; textColor: string }> = {
-  active:     { label: 'Available',   bg: '#E8F5E9', textColor: '#2E7D32' },
-  arrived:    { label: 'Checked in',  bg: '#E3F2FD', textColor: '#1565C0' },
-  with_group: { label: 'With group',  bg: '#E0F2F1', textColor: '#00695C' },
-  leaving:    { label: 'Leaving',     bg: '#FFF3E0', textColor: '#E65100' },
-  safe:       { label: 'Safe',        bg: '#E8F5E9', textColor: '#2E7D32' },
-  paused:     { label: 'Paused',      bg: '#F5F5F5', textColor: '#9E9E9E' },
-  offline:    { label: 'Offline',     bg: '#F5F5F5', textColor: '#9E9E9E' },
-  unknown:    { label: 'Not sharing', bg: '#F5F5F5', textColor: '#9E9E9E' },
+  active:     { label: tr('circle.available'),   bg: '#E8F5E9', textColor: '#2E7D32' },
+  arrived:    { label: tr('circle.checkedIn'),  bg: '#E3F2FD', textColor: '#1565C0' },
+  with_group: { label: tr('circle.withGroup'),  bg: '#E0F2F1', textColor: '#00695C' },
+  leaving:    { label: tr('circle.leaving'),     bg: '#FFF3E0', textColor: '#E65100' },
+  safe:       { label: tr('circle.safe'),        bg: '#E8F5E9', textColor: '#2E7D32' },
+  paused:     { label: tr('circle.paused'),      bg: '#F5F5F5', textColor: '#9E9E9E' },
+  offline:    { label: tr('circle.offline'),     bg: '#F5F5F5', textColor: '#9E9E9E' },
+  unknown:    { label: tr('circle.notSharing'), bg: '#F5F5F5', textColor: '#9E9E9E' },
 };
 
-const STALE_CHIP = { label: 'Stale', bg: '#FFF8E1', textColor: '#FF8F00' };
+const STALE_CHIP = { label: tr('circle.stale'), bg: '#FFF8E1', textColor: '#FF8F00' };
 
 interface Props {
   member: CircleMember;
@@ -45,7 +45,7 @@ export function CircleMemberRow({ member, isViewerRow = false }: Props) {
   // Visibility-aware location label
   let locationLabel: string | null = null;
   if (member.venueLabel) {
-    locationLabel = `At ${member.venueLabel}`;
+    locationLabel = tr('circle.at2', { venueLabel: member.venueLabel });
   } else if (member.approximateLabel) {
     locationLabel = member.approximateLabel;
   }
@@ -68,10 +68,10 @@ export function CircleMemberRow({ member, isViewerRow = false }: Props) {
         });
         router.push(`/messages/${res.data.threadId}?${params.toString()}` as any);
       } else {
-        showAlert('Cannot open chat', chatNotOpened(res));
+        showAlert(tr('circle.cannotOpenChat'), chatNotOpened(res));
       }
     } catch {
-      showAlert('Cannot open chat', 'Network error. Please try again.');
+      showAlert(tr('circle.cannotOpenChat'), tr('common.networkErrorPleaseTryAgain'));
     } finally {
       setMessaging(false);
     }
@@ -79,21 +79,21 @@ export function CircleMemberRow({ member, isViewerRow = false }: Props) {
 
   function handleBlock() {
     Alert.alert(
-      `Block ${member.displayName || member.username}?`,
-      'They won\'t be able to message you or see your content.',
+      tr('circle.block', { displayName: member.displayName || member.username }),
+      tr('circle.theyWontAbleMessageSeeContent'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Block',
+          text: tr('common.block'),
           style: 'destructive',
           onPress: forThisAccount(async () => {
-            const fallback = 'Check your blocked accounts before trying again.';
+            const fallback = tr('circle.checkBlockedAccountsBeforeTryingAgain');
             try {
               const result = await blockUser(member.userId);
               if (result.ok) setHidden(true);
-              else showAlert('Block not confirmed', errorCopy(result.error, fallback));
+              else showAlert(tr('circle.blockNotConfirmed'), errorCopy(result.error, fallback));
             } catch {
-              showAlert('Block not confirmed', fallback);
+              showAlert(tr('circle.blockNotConfirmed'), fallback);
             }
           }),
         },
@@ -108,30 +108,30 @@ export function CircleMemberRow({ member, isViewerRow = false }: Props) {
       reason_code: reason,
     });
     if (res.ok) {
-      showAlert('Report sent', 'Thanks — our safety team will review it.');
+      showAlert(tr('circle.reportSent'), tr('circle.thanksOurSafetyTeamWillReview'));
     } else {
-      showAlert('Could not send report', errorCopy(res.error, 'Please try again.'));
+      showAlert(tr('circle.couldNotSendReport'), errorCopy(res.error, tr('common.pleaseTryAgain')));
     }
   }
 
   function handleOverflow() {
     Alert.alert(member.displayName || member.username, undefined, [
-      { text: 'View profile', onPress: handleProfile },
-      { text: 'Hide from my Circle', onPress: () => setHidden(true) },
+      { text: tr('common.viewProfile'), onPress: handleProfile },
+      { text: tr('circle.hideFromMyCircle'), onPress: () => setHidden(true) },
       {
-        text: 'Report',
+        text: tr('common.report'),
         onPress: forThisAccount(() => {
           // Inline reason picker → real moderation report (no /report route exists).
-          Alert.alert('Report this traveler', 'Why are you reporting them?', [
-            { text: 'Harassment', onPress: forThisAccount(() => submitUserReport('harassment')) },
-            { text: 'Spam', onPress: forThisAccount(() => submitUserReport('spam')) },
-            { text: 'Something else', onPress: forThisAccount(() => submitUserReport('other')) },
-            { text: 'Cancel', style: 'cancel' },
+          Alert.alert(tr('circle.reportThisTraveler'), tr('circle.whyReportingThem'), [
+            { text: tr('circle.harassment'), onPress: forThisAccount(() => submitUserReport('harassment')) },
+            { text: tr('circle.spam'), onPress: forThisAccount(() => submitUserReport('spam')) },
+            { text: tr('circle.somethingElse'), onPress: forThisAccount(() => submitUserReport('other')) },
+            { text: tr('common.cancel'), style: 'cancel' },
           ]);
         }),
       },
-      { text: 'Block', style: 'destructive', onPress: forThisAccount(handleBlock) },
-      { text: 'Cancel', style: 'cancel' },
+      { text: tr('common.block'), style: 'destructive', onPress: forThisAccount(handleBlock) },
+      { text: tr('common.cancel'), style: 'cancel' },
     ]);
   }
 
@@ -150,7 +150,7 @@ export function CircleMemberRow({ member, isViewerRow = false }: Props) {
             {member.displayName || member.username}
           </Text>
           {member.verified ? <VerifiedStamp size="sm" /> : null}
-          {isViewerRow && <Text style={s.youBadge}> (you)</Text>}
+          {isViewerRow && <Text style={s.youBadge}> {tr('circle.you')}</Text>}
           {statusCfg && (
             <View style={[s.chip, { backgroundColor: statusCfg.bg }]}>
               <Text style={[s.chipText, { color: statusCfg.textColor }]}>{statusCfg.label}</Text>
@@ -176,13 +176,13 @@ export function CircleMemberRow({ member, isViewerRow = false }: Props) {
       {!isViewerRow && (
         <View style={s.actions}>
           {member.canMessage && (
-            <Pressable style={s.actionBtn} accessibilityRole="button" accessibilityLabel={`Message ${member.displayName || member.username}`} onPress={handleMessage} disabled={messaging} hitSlop={8}>
+            <Pressable style={s.actionBtn} accessibilityRole="button" accessibilityLabel={tr('circle.message', { displayName: member.displayName || member.username })} onPress={handleMessage} disabled={messaging} hitSlop={8}>
               {messaging
                 ? <ActivityIndicator size="small" color={color.signal} />
                 : <MessageCircle size={18} color={color.signal} />}
             </Pressable>
           )}
-          <Pressable style={s.actionBtn} accessibilityRole="button" accessibilityLabel={`More actions for ${member.displayName || member.username}`} onPress={handleOverflow} hitSlop={8}>
+          <Pressable style={s.actionBtn} accessibilityRole="button" accessibilityLabel={tr('circle.moreActionsFor', { displayName: member.displayName || member.username })} onPress={handleOverflow} hitSlop={8}>
             <MoreHorizontal size={18} color={color.mute} />
           </Pressable>
         </View>
@@ -213,7 +213,7 @@ const s = StyleSheet.create({
   staleDot: {
     position: 'absolute',
     bottom: 0,
-    right: 0,
+    end: 0,
     width: dot.s12,
     height: dot.s12,
     borderRadius: dot.s12 / 2,

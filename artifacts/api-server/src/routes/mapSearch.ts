@@ -31,7 +31,7 @@ import {
   logDiscoveryServe, DiscoveryServePoint, searchTypeToItemKind,
 } from "../lib/discoveryServeLog.js";  import { stampServedRecommendations, exposureForResponse, serveClockOf } from "../lib/discoveryRecommendationRecord.js";  // census-discovery §48 — serve point 12's response carries the ids its serve-log rows do
 import { buildCommandsFromIntent } from "../lib/mapCommands.js";
-import { forwardGeocode } from "../lib/geocodeForward.js";
+import { forwardGeocode } from "../lib/geocodeForward.js"; import { requestLocale } from "../i18n/index.js"; import { mapCommandText, mapSearchResultsForReader } from "../lib/mapTexts.js";
 
 const router = Router();
 
@@ -254,13 +254,13 @@ router.get("/map/search", asyncHandler(async (req, res) => {
 
   await Promise.all(tasks);
 
-  const filtered = filterByQuery(results, query);
+  const filtered = filterByQuery(results, query, requestLocale(req));
   const rankedResults = rankResults(filtered, { lat, lng });
   const { page, nextCursor } = paginate(rankedResults, cursor, limit);
 
   res.json({
     enabled: true,
-    results: stampServedRecommendations(page.map((r) => ({ ...r, id: String(r.id) })), exposureForResponse(res, user.id)),  // §48 DV-40 — each result carries its exposure id
+    results: stampServedRecommendations(mapSearchResultsForReader(requestLocale(req), page).map((r) => ({ ...r, id: String(r.id) })), exposureForResponse(res, user.id)),  // §48 DV-40 — each result carries its exposure id
     viewport: { lat, lng, radiusKm },
     total: rankedResults.length,
     nextCursor,
@@ -313,7 +313,7 @@ router.post("/map/compass-command", asyncHandler(async (req, res) => {
   }
 
   const { commands, explanation } = await buildCommandsFromIntent(intent, forwardGeocode);
-  res.json({ enabled: true, commands, explanation });
+  res.json({ enabled: true, commands, explanation: mapCommandText(requestLocale(req), explanation) });
 }));
 
 export default router;

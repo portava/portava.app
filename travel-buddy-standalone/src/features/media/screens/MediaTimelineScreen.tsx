@@ -28,7 +28,7 @@ import { useLensProjection } from '../hooks/useLensProjection.ts';
 import { MediaTimeRail } from '../components/MediaTimeRail.tsx';
 import { earlierPerspectives } from '../state/timeBands.ts';
 import { PerspectiveMosaic } from '../components/PerspectiveMosaic.tsx';
-import { LensStateView } from '../components/LensStateView.tsx';
+import { LensStateView } from '../components/LensStateView.tsx'; import { tr } from '../../../i18n/index.ts';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -62,15 +62,15 @@ export function MediaTimelineScreen({ placeId = null, label = null, onOpenMedia 
   if (timeline && (state.status === 'ready' || state.status === 'empty' || state.status === 'revalidating')) {
     return (
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} testID="media-timeline-screen">
-        <Text style={styles.title}>{label ? `${label} · over time` : 'Right now, and what’s likely next'}</Text>
+        <Text style={styles.title}>{label ? tr('media.overTime', { label }) : tr('media.rightNowWhatsLikelyNext')}</Text>
         <MediaTimeRail bands={timeline.bands} stale={stale} />
         <Text style={styles.note}>
-          Earlier and Now are observed. Typical is a historical pattern; Likely next is a forecast —
-          shown as “Likely” with its confidence, never presented as fact (§17).
+          {tr('media.earlierNowObservedTypicalHistorical')
+}
         </Text>
         {earlier.length > 0 ? (
           <>
-            <Text style={styles.heading}>Earlier perspectives</Text>
+            <Text style={styles.heading}>{tr('media.earlierPerspectives')}</Text>
             <PerspectiveMosaic media={earlier} onOpen={onOpenMedia} />
           </>
         ) : null}
@@ -80,11 +80,11 @@ export function MediaTimelineScreen({ placeId = null, label = null, onOpenMedia 
   return (
     <LensStateView
       status={state.status === 'idle' ? 'loading' : state.status}
-      title={state.status === 'error' ? undefined : 'No timeline yet'}
+      title={state.status === 'error' ? undefined : tr('media.noTimelineYet')}
       message={
         state.status === 'error' ? undefined : scopedPlace
-          ? 'Earlier, Now, Typical and Likely-Next fill in as this place gathers perspectives and intelligence.'
-          : 'As perspectives are shared around you, the Earlier / Now rail fills in here.'
+          ? tr('media.earlierNowTypicalLikelyNextFillPlace')
+          : tr('media.asPerspectivesSharedAroundEarlierNow')
       }
       onRetry={reload}
     />

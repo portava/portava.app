@@ -13,7 +13,7 @@
  * so the server never shows one, and the request route answers the same words whatever happened. Every call RESOLVES;
  * a failed read is `{ ok: false }`, never "nobody".
  */
-import { freshToken } from './apiToken.ts';
+import { freshToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts';
 
 export interface DiscoveryPerson { id: string; handle: string | null; name: string | null; avatarUrl: string | null }
 export interface IncomingDiscoveryRequest { consentId: string; requestedAt: string; expiresAt: string; from: DiscoveryPerson }
@@ -43,9 +43,9 @@ export function parseDiscoveryRead(status: number, json: unknown): DiscoveryRead
   const r = isRecord(json) ? json : null;
   // A 404 that is not the feature answering (an older server without the route) is "not available", never a failure.
   if (status === 404 && (!r || r.available === undefined)) return { ok: true, available: false };
-  if (status < 200 || status >= 300 || !r || r.ok !== true) return { ok: false, message: (r && str(r.message)) ?? 'Travellers you agreed to see could not be loaded.' };
+  if (status < 200 || status >= 300 || !r || r.ok !== true) return { ok: false, message: (r && str(r.message)) ?? tr('layover.travellersAgreedSeeCouldNotLoaded') };
   if (r.available === false) return { ok: true, available: false };
-  if (r.available !== true) return { ok: false, message: 'Travellers you agreed to see could not be read.' };
+  if (r.available !== true) return { ok: false, message: tr('layover.travellersAgreedSeeCouldNotRead') };
   if (r.sharing !== true) return { ok: true, available: true, sharing: false, reason: str(r.reason) ?? 'sharing_off' };
   let dropped = false;
   const incoming: IncomingDiscoveryRequest[] = [];
@@ -76,7 +76,7 @@ async function call(u: string, init: RequestInit = {}): Promise<{ status: number
 }
 
 function action(r: { status: number; json: unknown } | null, fallback: string): DiscoveryAction {
-  if (!r) return { ok: false, message: 'Could not reach Portava. Nothing was changed — try again.' };
+  if (!r) return { ok: false, message: tr('layover.couldNotReachPortavaNothingChangedTry') };
   const j = isRecord(r.json) ? r.json : null;
   if (r.status >= 200 && r.status < 300 && j?.ok === true) return { ok: true, message: j ? str(j.message) : null };
   return { ok: false, message: (j && str(j.message)) ?? fallback };
@@ -84,22 +84,22 @@ function action(r: { status: number; json: unknown } | null, fallback: string): 
 
 export async function getDiscovery(sessionId: string): Promise<DiscoveryRead> {
   const r = await call(url(sessionId));
-  if (!r) return { ok: false, message: 'Could not reach Portava to load travellers you agreed to see.' };
+  if (!r) return { ok: false, message: tr('layover.couldNotReachPortavaLoadTravellersAgreed') };
   return parseDiscoveryRead(r.status, r.json);
 }
 
 export async function requestDiscovery(sessionId: string, handle: string): Promise<DiscoveryAction> {
-  return action(await call(url(sessionId, '/requests'), { method: 'POST', body: JSON.stringify({ handle }) }), 'Your request could not be sent. Please try again.');
+  return action(await call(url(sessionId, '/requests'), { method: 'POST', body: JSON.stringify({ handle }) }), tr('layover.yourRequestCouldNotSentPleaseTry'));
 }
 
 export async function answerDiscovery(sessionId: string, consentId: string, accept: boolean): Promise<DiscoveryAction> {
-  return action(await call(url(sessionId, `/${encodeURIComponent(consentId)}/${accept ? 'accept' : 'decline'}`), { method: 'POST' }), 'Your answer was not saved. Please try again.');
+  return action(await call(url(sessionId, `/${encodeURIComponent(consentId)}/${accept ? 'accept' : 'decline'}`), { method: 'POST' }), tr('layover.yourAnswerNotSavedPleaseTryAgain'));
 }
 
 export async function endDiscovery(sessionId: string, consentId: string): Promise<DiscoveryAction> {
-  return action(await call(url(sessionId, `/${encodeURIComponent(consentId)}`), { method: 'DELETE' }), 'That could not be ended. Please try again.');
+  return action(await call(url(sessionId, `/${encodeURIComponent(consentId)}`), { method: 'DELETE' }), tr('layover.thatCouldNotEndedPleaseTryAgain'));
 }
 
 export async function withdrawDiscovery(sessionId: string, handle: string): Promise<DiscoveryAction> {
-  return action(await call(url(sessionId, '/withdraw'), { method: 'POST', body: JSON.stringify({ handle }) }), 'That could not be withdrawn. Please try again.');
+  return action(await call(url(sessionId, '/withdraw'), { method: 'POST', body: JSON.stringify({ handle }) }), tr('layover.thatCouldNotWithdrawnPleaseTryAgain'));
 }

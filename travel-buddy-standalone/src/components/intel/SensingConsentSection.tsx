@@ -31,17 +31,17 @@ import {
   setSensingConsent,
   type SensingConsentRead,
   type SensingConsentState,
-} from '../../services/sensingConsent.ts';
+} from '../../services/sensingConsent.ts'; import { tr } from '../../i18n/index.ts';
 
 function subtitleFor(scope: SensingConsentScope, state: SensingConsentState): string {
   const c = state.consents[scope];
   const words = wordsFor(scope, c.currentVersion);
-  if (!words) return 'The words for this setting can’t be shown on this version of the app. Update the app to review them.';
+  if (!words) return tr('intel.theWordsSettingCantShownVersionApp');
   const status = c.granted
     ? c.current
-      ? c.effective ? 'On.' : 'On, but not in effect until the settings above are on.'
-      : 'On under older words — turn this off and on again to review the current ones.'
-    : 'Off.';
+      ? c.effective ? tr('intel.statusOn') : tr('intel.onButNotEffectUntilSettingsAbove')
+      : tr('intel.onUnderOlderWordsTurnOffAgain')
+    : tr('intel.statusOff');
   return [status, words.what, words.where, words.who, words.needs, words.off].filter(Boolean).join(' ');
 }
 
@@ -62,7 +62,7 @@ function AreaLocationRow() {
     return () => { mounted.current = false; subscription.remove(); };
   }, []);
   if (Platform.OS === 'web' || !access || access === 'granted') return null;
-  if (access === 'unavailable') return <FieldHint>Location is unavailable on this device. Portava can’t determine your area.</FieldHint>;
+  if (access === 'unavailable') return <FieldHint>{tr('intel.locationUnavailableDevicePortavaCant')}</FieldHint>;
   const press = async () => {
     setSettingsError(false);
     if (access === 'settings') {
@@ -73,10 +73,10 @@ function AreaLocationRow() {
     }
   };
   return <>
-    <SettingsRow title={access === 'settings' ? 'Open location settings' : 'Allow location while using Portava'}
-      subtitle="Area sensing needs foreground location to identify your approximate area."
+    <SettingsRow title={access === 'settings' ? tr('intel.openLocationSettings') : tr('intel.allowLocationWhileUsingPortava')}
+      subtitle={tr('intel.areaSensingNeedsForegroundLocationIdentify')}
       onPress={() => { void press(); }} testID="sensing-location-access" />
-    {settingsError && <FieldHint tone="error">Open your device settings to change Portava’s location access.</FieldHint>}
+    {settingsError && <FieldHint tone="error">{tr('intel.openDeviceSettingsChangePortavasLocation')}</FieldHint>}
   </>;
 }
 
@@ -119,10 +119,10 @@ function SensingConsentSectionForOwner() {
     if (!out.ok) {
       setWriteFailed(
         out.reason === 'words_unavailable'
-          ? 'This version of the app can’t show the current words for that setting, so it wasn’t turned on. Update the app.'
+          ? tr('intel.thisVersionAppCantShowCurrentWords')
           : out.reason === 'refused'
-            ? 'That setting can’t be turned on right now. Nothing was changed.'
-            : !next ? 'Couldn’t confirm the withdrawal with the server. The affected sensing is paused on this phone. Please retry turning it off.' : 'Couldn’t save that change — your setting is unchanged. Please try again.',
+            ? tr('intel.thatSettingCantTurnedRightNowNothing')
+            : !next ? tr('intel.couldntConfirmWithdrawalServerAffected') : tr('intel.couldntSaveChangeSettingUnchangedPlease'),
       );
       return;
     }
@@ -133,15 +133,15 @@ function SensingConsentSectionForOwner() {
   return (
     <>
     <SettingsSection
-      title="Area sensing"
-      subtitle="Three separate choices. Each is off until you turn it on, and you can turn any of them off here at any time. None of them is part of your general app permissions."
+      title={tr('intel.areaSensing')}
+      subtitle={tr('intel.threeSeparateChoicesEachOffUntilTurn')}
     >
       {read === undefined ? (
-        <FieldHint>Loading…</FieldHint>
+        <FieldHint>{tr('common.loading')}</FieldHint>
       ) : !state ? (
         <>
-          <FieldHint tone="error">Couldn’t load these settings, so they can’t be changed right now. Your choices haven’t been changed.</FieldHint>
-          <SettingsRow title="Try again" onPress={() => setAttempt((n) => n + 1)} chevron={false} testID="sensing-consent-retry" />
+          <FieldHint tone="error">{tr('intel.couldntLoadTheseSettingsSoTheyCant')}</FieldHint>
+          <SettingsRow title={tr('common.tryAgain')} onPress={() => setAttempt((n) => n + 1)} chevron={false} testID="sensing-consent-retry" />
         </>
       ) : (
         SENSING_CONSENT_SCOPES.map((scope) => {
@@ -150,7 +150,7 @@ function SensingConsentSectionForOwner() {
           return (
             <ToggleRow
               key={scope}
-              title={wordsFor(scope, c.currentVersion)?.title ?? scope}
+              title={wordsFor(scope, c.currentVersion)?.title ?? SCOPE_NAME[scope]}
               subtitle={subtitleFor(scope, state)}
               value={c.granted}
               onValueChange={(v) => { void toggle(scope, v); }}
@@ -162,9 +162,9 @@ function SensingConsentSectionForOwner() {
         })
       )}
       {state && !state.available ? (
-        <FieldHint>Area sensing isn’t available yet, so these can’t be turned on. Anything already on can still be turned off.</FieldHint>
+        <FieldHint>{tr('intel.areaSensingIsntAvailableYetSoThese')}</FieldHint>
       ) : null}
-      {state?.localWithdrawalPending?.length ? <FieldHint tone="error">A withdrawal is waiting to be saved. The affected sensing stays paused on this phone. Turn the setting off again to retry.</FieldHint> : null}
+      {state?.localWithdrawalPending?.length ? <FieldHint tone="error">{tr('intel.aWithdrawalWaitingSavedAffectedSensing')}</FieldHint> : null}
       {writeFailed ? <FieldHint tone="error">{writeFailed}</FieldHint> : null}
       {state?.available && state.consents.capture.effective && <AreaLocationRow />}
       <SensingErasureControl />
@@ -173,3 +173,6 @@ function SensingConsentSectionForOwner() {
     </>
   );
 }
+
+/** The name of a switch whose words this version of the app does not have. */
+const SCOPE_NAME: Record<SensingConsentScope, string> = { capture: tr('intel.scopeCapture'), upload: tr('intel.scopeUpload'), surface: tr('intel.scopeSurface') };

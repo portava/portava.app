@@ -37,10 +37,10 @@ import { refuseIfTrustRestricted } from "../lib/discoveryTrustGate.js";
 import { sendTripPush } from "../domain/trips/policies/tripPush.js"; import { tellIfEnded, tellMemberLeft } from "../domain/trips/policies/trailPaymentNotice.js"; import { endSharesIfOver } from "../domain/trips/services/TripCrewSharingStanding.js"; import { tripMemberEventId } from "../services/notifications/causalEvents.js"; // census-telegraph T397
 import { recordOpportunityCompletion } from "../domain/trips/services/tripOpportunityMetrics.js";
 import { awardStamp, type StampLogger } from "../services/passport/StampAwardEngine.js"; import { readTripPresenceEvidence, countEvidencedCompletedTrips } from "../services/passport/tripCompletionPresence.js"; import { creditAndAskAfterTrip } from "../services/passport/tripEndAwards.js";
-import { placelessAward, TRIP_CREATION_STAMP_LOCATION_TEXT } from "../services/passport/nonPresenceStampAwards.js";
+import { placelessAward, TRIP_CREATION_STAMP_ACHIEVEMENT } from "../services/passport/nonPresenceStampAwards.js";
 import { buildConsumerProjection } from "../services/passport/PassportConsumerProjections.js";
 import { nameVisibilitySet, sanitizeIdentity, nameVisibleFor } from "../lib/publicIdentity";
-import { truncateDisplayName } from "../lib/displayName.js";
+import { truncateDisplayName } from "../lib/displayName.js"; import { nameOrSomeone, noticeLocale, noticeLocales } from "../services/notifications/noticeLanguage.js"; import { tr } from "../i18n/index.js";
 import { readBlockExclusions, isExcluded, sendExclusionsUnavailable } from "../lib/exclusionSet.js"; import { storedMediaRef } from "../lib/storedMediaRef.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js"; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js";
 import {tripContinuity} from './tripContinuity.js'; import {tripLeave} from './tripLeave.js';
 import { tripGroupReviews } from "../lib/masterRanking/groupReview.js";
@@ -260,18 +260,18 @@ export async function awardTripCompletionStamps(
 
   if (awardedByUser.size > 0) {
     const { NotificationService } = await import("../services/notifications/NotificationService.js");
-    const { NotificationRouter }  = await import("../services/notifications/NotificationRouter.js");
+    const { NotificationRouter }  = await import("../services/notifications/NotificationRouter.js"); const locales = await noticeLocales(sc, [...awardedByUser.keys()]);
     await Promise.allSettled(
       [...awardedByUser.entries()].map(async ([userId, slugs]) => {
         const notifSvc    = new NotificationService(sc);
         const notifRouter = new NotificationRouter(sc);
         const row = await notifSvc.create({
-          userId,
+          userId, locale: locales.get(userId),
           eventType:  "passport.stamp_earned",
           sourceType: "trips",
           sourceId:   tripId,
           params:     {
-            location: city ?? country ?? "your trip",
+            ...(city || country ? { location: (city || country)! } : { achievement: "trip" }),
             stamps:   slugs.join(","),
             count:    String(slugs.length),
           },
@@ -468,7 +468,7 @@ router.post("/trips", async (req, res) => {
             sourceType: "trips",
             sourceId:   newTripId,
             params: {
-              location: TRIP_CREATION_STAMP_LOCATION_TEXT,
+              achievement: TRIP_CREATION_STAMP_ACHIEVEMENT,
               stamps:   awardedSlugs.join(","),
               count:    String(awardedSlugs.length),
             },
@@ -606,7 +606,7 @@ router.get("/trips/:tripId/members/:userId/passport", async (req, res) => {
   try {
     const projection = await buildConsumerProjection(sc, "trips", userId, user.id);
     if (!projection) { sendError(res, "not_found", "User not found"); return; }
-    res.status(200).json({ passport: projection.restricted ? { ...projection, identity: { ...projection.identity, name: null, handle: null, avatarUrl: null } } : projection }); // the crew list names nobody across a block
+    res.status(200).json({ passport: projection.restricted ? { ...projection, identity: { ...projection.identity, name: null, handle: null, avatarUrl: null } } : passportForReader(requestLocale(req), projection) }); // the crew list names nobody across a block
   } catch (e: any) {
     req.log.error({ err: e }, "trip member passport projection failed");
     sendError(res, "db_error", e?.message ?? "Projection failed");
@@ -1302,23 +1302,23 @@ router.post("/trips/:tripId/invite", async (req, res) => {
     try {
       const sc2 = getServiceClient();
       if (!sc2) return;
-      const [{ data: tripRow }, { data: inviterRow }, { data: inviteeRow }, { data: seatRow, error: seatErr }] = await Promise.all([
+      const [{ data: tripRow }, { data: inviterRow }, { data: inviteeRow }, { data: seatRow, error: seatErr }, locale] = await Promise.all([
         sc2.from("trips").select("title").eq("id", tripId).maybeSingle(),
         sc2.from("profiles").select("display_name, handle").eq("id", user.id).maybeSingle(),
-        sc2.from("profiles").select("expo_push_token").eq("id", userId).maybeSingle(), sc2.from("trip_members").select("created_at").eq("trip_id", tripId).eq("user_id", userId).maybeSingle(),
+        sc2.from("profiles").select("expo_push_token").eq("id", userId).maybeSingle(), sc2.from("trip_members").select("created_at").eq("trip_id", tripId).eq("user_id", userId).maybeSingle(), noticeLocale(sc2, userId),
       ]);
       const tripTitle   = (tripRow as any)?.title   ?? "a trip"; if (seatErr) req.log.warn({ err: seatErr, tripId }, "trip invite: invitation time unread, told under the membership's own id");
       const inviterNameAllowed = await nameVisibleFor(sc2, user.id);
       const inviterName = truncateDisplayName(inviterNameAllowed
-        ? ((inviterRow as any)?.display_name ?? ((inviterRow as any)?.handle ? `@${(inviterRow as any).handle}` : "Someone"))
-        : ((inviterRow as any)?.handle ? `@${(inviterRow as any).handle}` : "Someone"));
+        ? ((inviterRow as any)?.display_name ?? ((inviterRow as any)?.handle ? `@${(inviterRow as any).handle}` : ""))
+        : ((inviterRow as any)?.handle ? `@${(inviterRow as any).handle}` : ""));
       // In-app notification FIRST — it is the ledger entry (census-telegraph T397).
       // notifRouter.route() is intentionally NOT called here; the push below is
       // sent via sendTripPush only when this row was written. Generic text only.
       const { NotificationService } = await import("../services/notifications/NotificationService.js");
       const notifSvc = new NotificationService(sc2);
       const row = await notifSvc.create({
-        userId,
+        userId, locale,
         eventType:  "trip.invite_received",
         sourceType: "trips",
         sourceId:   tripId,
@@ -1326,12 +1326,12 @@ router.post("/trips/:tripId/invite", async (req, res) => {
         // Privacy: params deliberately contain NO trip title or destination.
         params: { actor: inviterName, tripId },
       });
-      if (row) await sendTripPush(sc2, { userId, tokens: [(inviteeRow as any)?.expo_push_token] }, {
-        title: "Trip invitation",
+      if (row) await sendTripPush(sc2, { userId, tokens: [(inviteeRow as any)?.expo_push_token], locale }, {
+        title: tr(locale, "tripNotices.invitationTitle"),
         // Privacy: do not include the trip name or destination in the push body —
         // the invitee has not accepted yet and the content may be private.
         // Full details are available after the user opens the app.
-        body:  "You received a trip invitation.",
+        body:  tr(locale, "tripNotices.invitationBody"),
         data:  { type: "trip_invite_received", tripId },
       });
     } catch { /* best-effort */ }
@@ -1411,11 +1411,11 @@ router.post("/trips/:tripId/accept-invite", async (req, res) => {
       ]);
       const acceptorNameAllowed = await nameVisibleFor(sc2, user.id);
       const acceptorName = truncateDisplayName(acceptorNameAllowed
-        ? ((acceptorRow as any)?.display_name ?? ((acceptorRow as any)?.handle ? `@${(acceptorRow as any).handle}` : "Someone"))
-        : ((acceptorRow as any)?.handle ? `@${(acceptorRow as any).handle}` : "Someone"));
+        ? ((acceptorRow as any)?.display_name ?? ((acceptorRow as any)?.handle ? `@${(acceptorRow as any).handle}` : ""))
+        : ((acceptorRow as any)?.handle ? `@${(acceptorRow as any).handle}` : ""));
       await sendTripPush(sc2, { userId: (tripRow as any).owner_id as string, tokens: [(ownerRow as any)?.expo_push_token] }, {
-        title: (tripRow as any).title ?? "Your trip",
-        body: `${acceptorName} joined your trip!`,
+        title: (l) => (tripRow as any).title ?? tr(l, "tripNotices.yourTripFirst"),
+        body: (l) => tr(l, "tripNotices.joinedBody", { actor: nameOrSomeone(l, acceptorName) }),
         data: { type: "trip_invite_accepted", tripId },
       });
     } catch { /* best-effort */ }
@@ -1490,12 +1490,12 @@ router.post("/trips/:tripId/decline-invite", async (req, res) => {
       if (ownerId !== host || ownerId === user.id) return;
       const { data: ownerRow } = await sc2.from("profiles").select("expo_push_token").eq("id", ownerId).maybeSingle();
       const declinerNameAllowed = await nameVisibleFor(sc2, user.id); const across = await identityWithheldAcrossBlocks(sc2, ownerId, [user.id]); // across a block the owner hears that someone declined, not who
-      const declinerName = across.withhold(user.id) ? "Someone" : truncateDisplayName(declinerNameAllowed
-        ? ((declinerRow as any)?.display_name ?? ((declinerRow as any)?.handle ? `@${(declinerRow as any).handle}` : "Someone"))
-        : ((declinerRow as any)?.handle ? `@${(declinerRow as any).handle}` : "Someone"));
+      const declinerName = across.withhold(user.id) ? "" : truncateDisplayName(declinerNameAllowed
+        ? ((declinerRow as any)?.display_name ?? ((declinerRow as any)?.handle ? `@${(declinerRow as any).handle}` : ""))
+        : ((declinerRow as any)?.handle ? `@${(declinerRow as any).handle}` : ""));
       await sendTripPush(sc2, { userId: ownerId, tokens: [(ownerRow as any)?.expo_push_token] }, {
-        title: "Invite declined",
-        body:  `${declinerName} declined your invitation to ${(tripRow as any)?.title ?? "your trip"}`,
+        title: (l) => tr(l, "tripNotices.inviteDeclinedTitle"),
+        body:  (l) => tr(l, "tripNotices.inviteDeclinedBody", { actor: nameOrSomeone(l, declinerName), trip: (tripRow as any)?.title ?? tr(l, "tripNotices.yourTrip") }),
         data:  { type: "trip_invite_declined", tripId },
       });
     } catch { /* best-effort */ }
@@ -2728,3 +2728,6 @@ async function writeTimeline(client: SupabaseClient, tripId: string,
   }
   return "ok";
 }
+
+import { requestLocale } from "../i18n/index.js";
+import { passportForReader } from "../services/passport/passportTexts.js";

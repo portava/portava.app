@@ -25,7 +25,7 @@
 import { isSupabaseConfigured } from '../../lib/supabase.ts';
 import { freshToken as freshApiToken } from '../../services/apiToken.ts';
 import { newMemoryOperationId } from '../../services/memories.ts';
-import { currentDiscoveryScope, isCurrentDiscoveryScope, viewerKeyForToken, type DiscoveryScope } from '../../services/discoveryViewerScope.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryScope, viewerKeyForToken, type DiscoveryScope } from '../../services/discoveryViewerScope.ts'; import { tr } from '../../i18n/index.ts';
 
 /** §11. The six controls, as the server declares them. */
 export type ResurfacingControl =
@@ -185,7 +185,7 @@ async function request<T>(
   init: { method: string; body?: unknown; operationId?: string; scope?: DiscoveryScope },
 ): Promise<PrivacyResult<T>> {
   if (!isSupabaseConfigured || !apiBase()) {
-    return { ok: false, data: null, errorKind: 'config_error', message: 'Backend not configured' };
+    return { ok: false, data: null, errorKind: 'config_error', message: tr('stories.backendNotConfigured') };
   }
   try {
     const token = await freshApiToken();
@@ -216,9 +216,9 @@ async function writeControl<T>(method: 'PUT' | 'DELETE', control: ResurfacingCon
   const pending = pendingControls.get(selector);
   if (pending && (pending.intent !== intent || (explicitId && explicitId !== pending.operationId))) {
     return { ok: false, data: null, errorKind: 'degraded_unavailable', operationId: pending.operationId,
-      message: 'The previous change is unconfirmed. Retry it before changing this control again.' };
+      message: tr('stories.thePreviousChangeUnconfirmedRetryBefore') };
   }
-  if (!pending && pendingControls.size >= 200) return { ok: false, data: null, errorKind: 'degraded_unavailable', message: 'Resolve pending changes before making another change.' };
+  if (!pending && pendingControls.size >= 200) return { ok: false, data: null, errorKind: 'degraded_unavailable', message: tr('stories.resolvePendingChangesBeforeMakingAnother') };
   const operationId = pending?.operationId ?? explicitId ?? newMemoryOperationId('resurfacing');
   pendingControls.set(selector, { operationId, intent });
   const result = await request<T>('/api/highlights/resurfacing-controls', { method, operationId, scope,

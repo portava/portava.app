@@ -159,8 +159,8 @@ const makeBubbleStyles = (p: TelegraphPalette) => StyleSheet.create({
     borderColor: p.recvBorder,
   },
   mine: { backgroundColor: p.sentBubble },
-  otherTail: { borderBottomLeftRadius: TG_SPACING.bubbleTail },
-  mineTail: { borderBottomRightRadius: TG_SPACING.bubbleTail },
+  otherTail: { borderBottomStartRadius: TG_SPACING.bubbleTail },
+  mineTail: { borderBottomEndRadius: TG_SPACING.bubbleTail },
 });
 
 /** Shared text styles for bubble content, for the current scheme. */

@@ -35,7 +35,6 @@ import {
   UserMinus,
   Ban,
   Flag,
-  HelpCircle,
   Edit2,
   Trash2,
   Globe,
@@ -44,6 +43,7 @@ import {
   AlertTriangle,
   X,
 } from 'lucide-react-native';
+import { HelpCircle } from '../icons/directional.tsx';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import {
   reportMedia,
@@ -53,7 +53,7 @@ import {
 } from '../../services/mediaInteractions.ts';
 import { muteUser } from '../../services/mutes.ts'; import { forThisAccount } from '../../services/forThisAccount.ts';
 import { unfollowUser } from '../../services/follows.ts';
-import { blockUser } from '../../services/blocks.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
+import { blockUser } from '../../services/blocks.ts'; import { errorCopy } from '../../lib/errorCopy.ts'; import { tr } from '../../i18n/index.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -173,14 +173,14 @@ export function MediaMoreMenu({
     onClose();
     if (!creatorId) return;
     Alert.alert(
-      'Mute creator',
-      "You won\u2019t see posts from this creator in your feed.",
+      tr('media.muteCreator'),
+      tr('media.youWontSeePostsFromCreatorFeed'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Mute',
+          text: tr('common.mute'),
           onPress: forThisAccount(async () => {
-            await accepted('Could not mute', () => muteUser(creatorId, ['posts']));
+            await accepted(tr('media.couldNotMute'), () => muteUser(creatorId, ['posts']));
           }),
         },
       ],
@@ -191,13 +191,13 @@ export function MediaMoreMenu({
     onClose();
     if (!creatorId) return;
     Alert.alert(
-      'Unfollow creator',
-      "You\u2019ll stop seeing their posts in your Following feed.",
+      tr('media.unfollowCreator'),
+      tr('media.youllStopSeeingTheirPostsFollowingFeed'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Unfollow',
-          onPress: forThisAccount(async () => { await accepted('Could not unfollow', () => unfollowUser(creatorId)); }),
+          text: tr('common.unfollow'),
+          onPress: forThisAccount(async () => { await accepted(tr('media.couldNotUnfollow'), () => unfollowUser(creatorId)); }),
         },
       ],
     );
@@ -207,15 +207,15 @@ export function MediaMoreMenu({
     onClose();
     if (!creatorId) return;
     Alert.alert(
-      'Block creator',
-      "They won\u2019t be able to see your profile or content.",
+      tr('media.blockCreator'),
+      tr('media.theyWontAbleSeeProfileContent'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Block',
+          text: tr('common.block'),
           style: 'destructive',
           onPress: forThisAccount(async () => {
-            const blocked = await accepted('Could not block', () => blockUser(creatorId));
+            const blocked = await accepted(tr('media.couldNotBlock'), () => blockUser(creatorId));
             if (blocked && mediaId) onItemRemoved?.(mediaId);
           }),
         },
@@ -227,14 +227,14 @@ export function MediaMoreMenu({
     onClose(); const id = isGems ? gemId ?? mediaId : mediaId;
     if (!mediaId || !id) return;
     Alert.alert(
-      'Report this content',
-      'Select a reason:',
+      tr('media.reportThisContent'),
+      tr('media.selectAReason'),
       [
-        { text: 'Spam', onPress: forThisAccount(() => reported(id, 'spam')) },
-        { text: 'Misleading', onPress: forThisAccount(() => reported(id, 'misinformation')) },
-        { text: 'Inappropriate', onPress: forThisAccount(() => reported(id, 'nudity')) },
-        { text: 'Harassment', onPress: forThisAccount(() => reported(id, 'harassment')) },
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('media.spam'), onPress: forThisAccount(() => reported(id, 'spam')) },
+        { text: tr('media.misleading'), onPress: forThisAccount(() => reported(id, 'misinformation')) },
+        { text: tr('media.inappropriate'), onPress: forThisAccount(() => reported(id, 'nudity')) },
+        { text: tr('media.harassment'), onPress: forThisAccount(() => reported(id, 'harassment')) },
+        { text: tr('common.cancel'), style: 'cancel' },
       ],
     );
   }, [mediaId, gemId, isGems, onClose]);
@@ -256,14 +256,14 @@ export function MediaMoreMenu({
     onClose(); const id = isGems ? gemId ?? mediaId : mediaId; const owner = captureObservedOwnerSnapshot({ loginOnly: true });
     if (!mediaId || !id) return;
     Alert.alert(
-      isGems ? 'Remove this gem?' : 'Delete this post?',
-      isGems ? 'It disappears from the app for everyone, you included, and cannot be brought back. A trip plan it was already added to keeps its entry.' : 'This cannot be undone.',
+      isGems ? tr('media.removeThisGem') : tr('media.deleteThisPost'),
+      isGems ? tr('media.itDisappearsFromAppEveryoneIncluded') : tr('media.thisCannotBeUndone'),
       [
-        { text: 'Cancel', style: 'cancel' }, {
-          text: isGems ? 'Remove' : 'Delete',
+        { text: tr('common.cancel'), style: 'cancel' }, {
+          text: isGems ? tr('common.remove') : tr('common.delete'),
           style: 'destructive',
           onPress: forThisAccount(async () => {
-            const gone = await accepted(isGems ? 'Could not remove this gem' : 'Could not delete this post', () => deleteMedia(id), 'We could not confirm it. Please try again.');
+            const gone = await accepted(isGems ? tr('media.couldNotRemoveGem') : tr('media.couldNotDeletePost'), () => deleteMedia(id), tr('media.weCouldNotConfirmPleaseTryAgain'));
             if (!gone || owner?.isCurrent() === false) return; // somebody else has signed in since
             if (owner) dismissMedia(owner, isGems ? 'gem' : 'post', id); onItemRemoved?.(mediaId);
           }),
@@ -276,20 +276,20 @@ export function MediaMoreMenu({
     onClose();
     if (!mediaId) return;
     const options: Array<{ text: string; vis: 'public' | 'private' }> = [
-      { text: 'Public', vis: 'public' },
-      { text: 'Private', vis: 'private' },
+      { text: tr('common.public'), vis: 'public' },
+      { text: tr('common.private'), vis: 'private' },
     ];
     Alert.alert(
-      'Change visibility',
-      `Currently: ${currentVisibility}`,
+      tr('media.changeVisibility'),
+      currentVisibility === 'private' ? tr('media.currentlyPrivate') : tr('media.currentlyPublic'),
       [
         ...options
           .filter((o) => o.vis !== currentVisibility)
           .map((o) => ({
             text: o.text,
-            onPress: forThisAccount(async () => { await accepted('Could not change who can see this post', () => updateMediaVisibility(mediaId, o.vis), 'We could not confirm it. Please try again.'); }),
+            onPress: forThisAccount(async () => { await accepted(tr('media.couldNotChangeWhoCanSeePost'), () => updateMediaVisibility(mediaId, o.vis), tr('media.weCouldNotConfirmPleaseTryAgain')); }),
           })),
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
       ],
     );
   }, [mediaId, currentVisibility, onClose]);
@@ -300,12 +300,12 @@ export function MediaMoreMenu({
     onClose(); const id = gemId ?? mediaId;
     if (!mediaId || !id) return;
     Alert.alert(
-      'Wrong place?',
-      'Report this content as not matching the listed location.',
+      tr('media.wrongPlace'),
+      tr('media.reportContentNotMatchingListedLocation'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Report wrong place',
+          text: tr('media.reportWrongPlace'),
           style: 'destructive',
           onPress: forThisAccount(async () => {
             const arrived = await reported(id, 'media_does_not_match_place');
@@ -333,8 +333,8 @@ export function MediaMoreMenu({
 
         {/* Header */}
         <View style={s.sheetHeader}>
-          <Text style={s.sheetTitle}>Options</Text>
-          <Pressable onPress={onClose} style={s.closeBtn} hitSlop={8} accessibilityLabel="Close">
+          <Text style={s.sheetTitle}>{tr('media.options')}</Text>
+          <Pressable onPress={onClose} style={s.closeBtn} hitSlop={8} accessibilityLabel={tr('common.close')}>
             <X size={20} color={color.mute} strokeWidth={1.8} />
           </Pressable>
         </View>
@@ -342,31 +342,31 @@ export function MediaMoreMenu({
         <ScrollView bounces={false} showsVerticalScrollIndicator={false}>
           {preference === 'failed' && (
             <Text accessibilityRole="alert" style={s.feedback}>
-              {isGems ? 'Couldn’t hide this Gem. Try again.' : 'Couldn’t hide this post. Try again.'}
+              {isGems ? tr('media.couldntHideGemTryAgain') : tr('media.couldntHidePostTryAgain')}
             </Text>
           )}
           {preference === 'pending' ? (
             <Text accessibilityLiveRegion="polite" style={s.feedback}>
-              {isGems ? 'Hiding Gem…' : 'Hiding post…'}
+              {isGems ? tr('media.hidingGem') : tr('media.hidingPost')}
             </Text>
           ) : isOwner ? (
             /* ── Owner rows ─────────────────────────────────── */
             /* Gems (isGems=true) only support Delete — Edit and Change visibility are post-only. */
             <>
               {!isGems && (
-                <Row icon={<Edit2 size={iconSize} color={iconColor} strokeWidth={1.8} />} label="Edit" onPress={handleEdit} />
+                <Row icon={<Edit2 size={iconSize} color={iconColor} strokeWidth={1.8} />} label={tr('common.edit')} onPress={handleEdit} />
               )}
               {!isGems && (
                 <Row
                   icon={<Globe size={iconSize} color={iconColor} strokeWidth={1.8} />}
-                  label="Change visibility"
+                  label={tr('media.changeVisibility')}
                   onPress={handleChangeVisibility}
                 />
               )}
               {!isGems && <View style={s.separator} />}
               <Row
                 icon={<Trash2 size={iconSize} color={color.signal} strokeWidth={1.8} />}
-                label={isGems ? 'Remove gem' : 'Delete'}
+                label={isGems ? tr('media.removeGem') : tr('common.delete')}
                 onPress={handleDelete}
                 destructive
               />
@@ -376,47 +376,47 @@ export function MediaMoreMenu({
             <>
               <Row
                 icon={<ThumbsDown size={iconSize} color={iconColor} strokeWidth={1.8} />}
-                label="Not interested"
+                label={tr('media.notInterested')}
                 onPress={() => { void hide(true); }}
               />
               <Row
                 icon={<EyeOff size={iconSize} color={iconColor} strokeWidth={1.8} />}
-                label="Hide"
+                label={tr('media.hide')}
                 onPress={() => { void hide(false); }}
               />
-              {isGems && <Text style={s.feedback}>This hides the Gem for this session only.</Text>}
+              {isGems && <Text style={s.feedback}>{tr('media.thisHidesGemSessionOnly')}</Text>}
               <Row
                 icon={<BellOff size={iconSize} color={iconColor} strokeWidth={1.8} />}
-                label="Mute creator"
+                label={tr('media.muteCreator')}
                 onPress={handleMuteCreator}
               />
               <Row
                 icon={<UserMinus size={iconSize} color={iconColor} strokeWidth={1.8} />}
-                label="Unfollow creator"
+                label={tr('media.unfollowCreator')}
                 onPress={handleUnfollow}
               />
               <View style={s.separator} />
               <Row
                 icon={<HelpCircle size={iconSize} color={iconColor} strokeWidth={1.8} />}
-                label="Why this?"
+                label={tr('media.whyThis')}
                 onPress={handleWhyThis}
               />
               <Row
                 icon={<Flag size={iconSize} color={iconColor} strokeWidth={1.8} />}
-                label="Report"
+                label={tr('common.report')}
                 onPress={handleReport}
               />
               <View style={s.separator} />
               <Row
                 icon={<Ban size={iconSize} color={color.signal} strokeWidth={1.8} />}
-                label="Block creator"
+                label={tr('media.blockCreator')}
                 onPress={handleBlock}
                 destructive
               />
               {isGems && (
                 <Row
                   icon={<AlertTriangle size={iconSize} color={color.signal} strokeWidth={1.8} />}
-                  label="Wrong place"
+                  label={tr('media.wrongPlace2')}
                   onPress={handleWrongPlace}
                   destructive
                 />
@@ -506,7 +506,7 @@ const s = StyleSheet.create({
 });
 
 /** These services resolve `ok: false` instead of throwing. A refusal is said, never treated as done. */
-async function accepted(refusal: string, action: () => Promise<{ ok: boolean; error?: string; message?: string }>, unsure = 'Nothing was changed. Please try again.'): Promise<boolean> {
+async function accepted(refusal: string, action: () => Promise<{ ok: boolean; error?: string; message?: string }>, unsure = tr('media.nothingChangedPleaseTryAgain')): Promise<boolean> {
   const result = await action().catch(() => null);
   if (result?.ok) return true;
   Alert.alert(refusal, errorCopy(result?.message ?? result?.error, unsure));
@@ -515,7 +515,7 @@ async function accepted(refusal: string, action: () => Promise<{ ok: boolean; er
 
 /** A report leaves no trace on the screen, so both are said: that it arrived, and that it did not. */
 async function reported(id: string, reason: string): Promise<boolean> {
-  const arrived = await accepted('Could not send your report', () => reportMedia(id, reason), 'We could not confirm it. Please try again.');
-  if (arrived) Alert.alert('Report sent', 'Thank you. We will look at it.');
+  const arrived = await accepted(tr('media.couldNotSendReport'), () => reportMedia(id, reason), tr('media.weCouldNotConfirmPleaseTryAgain'));
+  if (arrived) Alert.alert(tr('media.reportSent'), tr('media.thankWeWillLook'));
   return arrived;
 }

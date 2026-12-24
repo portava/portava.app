@@ -7,7 +7,7 @@ import {
   updateCohost,
   findRoamVenues,
   type RoamOuting,
-} from "../../services/roamOutings.ts";
+} from "../../services/roamOutings.ts"; import { ltrInput } from "../../i18n/direction.ts"; import { isolate, tr } from '../../i18n/index.ts'; import { failureWords } from '../../lib/failureWords.ts';
 export function VenueChoice({
   city,
   select,
@@ -30,8 +30,8 @@ export function VenueChoice({
   return (
     <View>
       <TextInput
-        accessibilityLabel="Public venue name"
-        placeholder="Public venue name (optional)"
+        accessibilityLabel={tr('gems.publicVenueName')}
+        placeholder={tr('gems.publicVenueNameOptional')}
         value={query}
         onChangeText={(q) => {
           generation.current++;
@@ -42,7 +42,7 @@ export function VenueChoice({
         }}
       />
       <Button
-        title="Find venues"
+        title={tr('gems.findVenues')}
         disabled={query.trim().length < 2}
         onPress={() => {
           const v = ++generation.current;
@@ -50,18 +50,18 @@ export function VenueChoice({
             .then((r) => {
               if (v === generation.current) {
                 setPlaces(r.places);
-                setMessage(r.places.length ? "" : "No matching venues.");
+                setMessage(r.places.length ? "" : tr('gems.noMatchingVenues'));
               }
             })
             .catch(() => {
-              if (v === generation.current) setMessage("Venues unavailable.");
+              if (v === generation.current) setMessage(tr('gems.venuesUnavailable'));
             });
         }}
       />
       {places.map((p) => (
         <Button
           key={p.id}
-          title={p.name + " · " + p.city}
+          title={isolate(p.name) + " · " + isolate(p.city)}
           onPress={() => {
             generation.current++;
             select(p.id);
@@ -86,15 +86,15 @@ export function InviteCohost({
     [message, setMessage] = useState("");
   return (
     <View>
-      <TextInput
+      <TextInput style={ltrInput()}
         value={handle}
         onChangeText={setHandle}
-        accessibilityLabel="Cohost handle"
+        accessibilityLabel={tr('gems.cohostHandle')}
         placeholder="@cohost"
         autoCapitalize="none"
       />
       <Button
-        title="Invite cohost"
+        title={tr('gems.inviteCohost')}
         disabled={!handle.trim()}
         onPress={() => {
           void updateCohost(row.id, {
@@ -105,10 +105,10 @@ export function InviteCohost({
           })
             .then(async () => {
               setHandle("");
-              setMessage("Invitation sent.");
+              setMessage(tr('gems.invitationSent'));
               await changed();
             })
-            .catch((e) => setMessage(e.message));
+            .catch((e) => setMessage(failureWords(e.message)));
         }}
       />
       {!!message && <Text>{message}</Text>}
@@ -145,7 +145,7 @@ export function CohostInvitations({
       {rows.map((r) => (
         <View key={r.id}>
           <Text>
-            {r.meeting} · revision {r.checkpoint} · @{r.handle}
+            {tr('gems.revision', { meeting: r.meeting, checkpoint: r.checkpoint, handle: "@" + r.handle })}
           </Text>
           {(r.mine ? (["accept", "close"] as const) : (["close"] as const)).map(
             (action) => (
@@ -153,10 +153,10 @@ export function CohostInvitations({
                 key={action}
                 title={
                   action === "accept"
-                    ? "Accept cohost authority"
+                    ? tr('gems.acceptCohostAuthority')
                     : r.mine
-                      ? "Decline invitation"
-                      : "Cancel invitation"
+                      ? tr('gems.declineInvitation')
+                      : tr('gems.cancelInvitation')
                 }
                 onPress={() => {
                   void updateCohost(r.outing, {
@@ -165,7 +165,7 @@ export function CohostInvitations({
                     action,
                   })
                     .then(changed)
-                    .catch((e) => setMessage(e.message));
+                    .catch((e) => setMessage(failureWords(e.message)));
                 }}
               />
             ),

@@ -5,7 +5,7 @@
  */
 import { useRef, useState } from 'react';
 import { showAlert } from '../../../lib/showAlert.ts';
-import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts';
+import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts'; import { tr } from '../../../i18n/index.ts';
 
 export function useEncryptionCheck(
   /** 'closed': the server's final answer is that this person cannot send here. */
@@ -30,10 +30,10 @@ export function useEncryptionCheck(
     running.current = false;
     setChecking(false);
     if (currentAccountKey() !== account) return null;
-    if (!isOpen()) showAlert('Message not sent', 'You left the chat before we could check whether it is encrypted, so nothing was sent.');
-    else if (pressed.some((value, i) => value !== latest.current[i])) showAlert('Message not sent', 'The chat or your message changed while we checked, so nothing was sent. Press Send again.');
-    else if (encrypted === 'closed') showAlert('Message not sent', "You can't send messages in this chat, so nothing was sent. Your message is still in the field.");
-    else if (encrypted === null) showAlert('Chat is reconnecting', 'We could not check whether this chat is encrypted, so nothing was sent. Your message is still in the field. Try again in a moment.');
+    if (!isOpen()) showAlert(tr('telegraph.messageNotSent'), tr('telegraph.youLeftChatBeforeWeCouldCheck'));
+    else if (pressed.some((value, i) => value !== latest.current[i])) showAlert(tr('telegraph.messageNotSent'), tr('telegraph.theChatMessageChangedWhileWeChecked'));
+    else if (encrypted === 'closed') showAlert(tr('telegraph.messageNotSent'), tr('telegraph.youCantSendMessagesChatSoNothing2'));
+    else if (encrypted === null) showAlert(tr('telegraph.chatIsReconnecting'), tr('telegraph.weCouldNotCheckWhetherChatEncrypted2'));
     else return encrypted;
     return null;
   }

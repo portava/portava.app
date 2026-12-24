@@ -30,7 +30,7 @@ import {
   AdminHeader,
   AdminLoading,
   adminStyles as a,
-} from '../../src/components/admin/AdminConsoleParts';
+} from '../../src/components/admin/AdminConsoleParts'; import { formatDate } from '../../src/i18n/index.ts';
 
 type Load = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; rows: GuideApplication[] };
 
@@ -98,7 +98,7 @@ export default function AdminLocalGuidesScreen() {
               {(g.city_expertise ?? []).length > 0 ? `Knows: ${(g.city_expertise ?? []).join(', ')}` : 'No cities listed'}
               {` · ${g.contribution_count} contribution${g.contribution_count === 1 ? '' : 's'}`}
             </Text>
-            <Text style={a.meta}>Applied {new Date(g.created_at).toLocaleDateString()}</Text>
+            <Text style={a.meta}>Applied {formatDate(g.created_at)}</Text>
             <View style={a.row}>
               <AdminButton label="Approve" tone="primary" disabled={busyId === g.user_id} testID={`guide-approve-${g.user_id}`}
                 onPress={() => void decide(g.user_id, 'active')} />

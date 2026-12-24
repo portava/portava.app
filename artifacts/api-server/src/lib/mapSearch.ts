@@ -147,12 +147,12 @@ export function rankResults(
   return withD.map(({ r, d }) => ({ ...r, distanceKm: Number.isFinite(d) ? Number(d.toFixed(2)) : null }));
 }
 
-/** Case-insensitive substring filter over title + subtitle. */
-export function filterByQuery(results: MapSearchResult[], query: string | null | undefined): MapSearchResult[] {
+/** Case-insensitive substring filter over title + subtitle, and over the reader's own words for a category or city. */
+export function filterByQuery(results: MapSearchResult[], query: string | null | undefined, locale?: ServerLocale): MapSearchResult[] {
   const q = (query ?? "").trim().toLowerCase();
-  if (!q) return results;
+  if (!q) return results; const found = finder(locale, q);
   return results.filter((r) =>
-    `${r.preview.title} ${r.preview.subtitle ?? ""}`.toLowerCase().includes(q),
+    found(`${r.preview.title} ${r.preview.subtitle ?? ""}`.toLowerCase(), r.resultType === "gem" ? r.preview.subtitle?.split(" · ")[0] : null),
   );
 }
 
@@ -186,3 +186,6 @@ export function visibleGemDistanceKm(
   const km = haversineKm(lat, lng, gem.lat, gem.lng);
   return Number.isFinite(km) ? km : null;
 }
+// Imported here so that no line above moves: docs cite this file by line.
+import type { ServerLocale } from "../i18n/index.js";
+import { finder } from "./searchWords.js";

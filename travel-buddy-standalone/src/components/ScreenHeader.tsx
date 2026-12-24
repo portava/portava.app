@@ -6,8 +6,8 @@ import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ChevronLeft } from 'lucide-react-native';
-import { color, space, type as t } from '../theme/tokens.ts';
+import { ChevronLeft } from './icons/directional.tsx';
+import { color, space, type as t } from '../theme/tokens.ts'; import { tr } from '../i18n/index.ts';
 
 export function ScreenHeader({
   title,
@@ -22,7 +22,7 @@ export function ScreenHeader({
   return (
     <View style={[styles.wrap, { paddingTop: insets.top + space.sm }]}>
       {back && (
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8} style={styles.back}>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')} onPress={() => router.back()} hitSlop={8} style={styles.back}>
           <ChevronLeft size={26} color={color.ink} />
         </Pressable>
       )}
@@ -39,6 +39,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.lg, paddingBottom: space.md,
     backgroundColor: color.paper, borderBottomWidth: 1, borderBottomColor: color.haze,
   },
-  back: { marginLeft: -6 },
+  back: { marginStart: -6 },
   title: { ...t.title, color: color.ink },
 });

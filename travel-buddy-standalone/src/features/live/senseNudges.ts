@@ -19,7 +19,7 @@
  * exactly that — nothing was sent on this check — the checks that could not run
  * are named next to it, and the panel never says "nothing to nudge you about".
  */
-import { liveRequest, type LiveCall } from './liveApi.ts';
+import { liveRequest, type LiveCall } from './liveApi.ts'; import { codeText, tr } from '../../i18n/index.ts'; import { inARow } from '../../lib/inARow.ts';
 
 export interface SenseNudge {
   id: string;
@@ -59,7 +59,7 @@ export async function runSenseCheck(): Promise<SenseRead<SenseCheck>> {
   if (compassOff(call.body)) return { state: 'off', call: null };
   const b = call.body;
   if (typeof b.evaluated !== 'number' || !Array.isArray(b.delivered) || !Array.isArray(b.suppressed)) {
-    return { state: 'unavailable', call: { kind: 'unavailable', status: call.status, detail: 'unreadable check result' } };
+    return { state: 'unavailable', call: { kind: 'unavailable', status: call.status, detail: tr('intel.unreadableCheckResult') } };
   }
   return {
     state: 'ok',
@@ -78,30 +78,30 @@ export async function fetchSenseNudges(): Promise<SenseRead<SenseNudge[]>> {
   if (call.kind !== 'ok') return call.kind === 'off' ? { state: 'off', call } : { state: 'unavailable', call };
   if (compassOff(call.body)) return { state: 'off', call: null };
   if (!Array.isArray(call.body.nudges)) {
-    return { state: 'unavailable', call: { kind: 'unavailable', status: call.status, detail: 'unreadable nudge list' } };
+    return { state: 'unavailable', call: { kind: 'unavailable', status: call.status, detail: tr('intel.unreadableNudgeList') } };
   }
   return { state: 'ok', value: call.body.nudges as SenseNudge[] };
 }
 
 /** Why a candidate was held back, in words. The codes are CompassSenseEngine's SuppressedNudge reasons. */
 export const SUPPRESSION_WORDS: Record<string, string> = {
-  presence_passive: 'Sense is on Passive',
-  presence_aware_category: 'Aware only sends time-critical nudges',
-  category_disabled: 'you turned this category off',
-  quiet_hours: 'quiet hours',
-  duplicate: 'already sent today',
-  daily_cap: 'daily limit reached',
-  daily_cap_unread: "today's nudge count couldn't be read, so nothing was sent",
-  permission_unread: "your Sense settings couldn't be read, so nothing was sent",
+  presence_passive: tr('intel.senseIsOnPassive'),
+  presence_aware_category: tr('intel.awareOnlySendsTimeCriticalNudges'),
+  category_disabled: tr('intel.youTurnedThisCategoryOff'),
+  quiet_hours: tr('intel.quietHours'),
+  duplicate: tr('intel.alreadySentToday'),
+  daily_cap: tr('intel.dailyLimitReached'),
+  daily_cap_unread: tr('intel.todaysCountCouldntReadNothingSent'),
+  permission_unread: tr('intel.senseSettingsCouldntReadNothingSent'), revoked_mid_run: tr('intel.senseSettingsNoLongerAllow'),
 };
 
 /** One line for a check, saying only what the server reported. */
 export function checkSummary(c: SenseCheck): string {
-  if (c.presenceLevel === 'passive') return 'Sense is on Passive, so nothing was evaluated and nothing was sent.';
+  if (c.presenceLevel === 'passive') return tr('intel.sensePassiveSoNothingEvaluatedNothing');
   const sent = c.delivered.length;
   const held = c.suppressed.length;
-  const head = sent === 0 ? 'No nudge was delivered on this check' : `${sent} nudge${sent === 1 ? '' : 's'} delivered`;
-  return `${head}${held > 0 ? `; ${held} held back` : ''}.`;
+  const head = sent === 0 ? tr('intel.noNudgeDeliveredCheck') : tr('intel.nudgesDelivered', { count: sent });
+  return held > 0 ? tr('intel.senseCheckResultHeldBack', { delivered: head, heldBack: tr('intel.nudgesHeldBack', { count: held }) }) : `${head}.`;
 }
 
 /** A `failedSources` value as a list of names; anything else is no names. */
@@ -115,24 +115,24 @@ function namedSources(v: unknown): string[] {
  * presence `settings`, and the `nudge_log` the daily cap is counted from.
  */
 export const SENSE_SOURCE_WORDS: Record<string, string> = {
-  saved_event_starting: 'saved events starting soon',
-  leave_earlier: 'route timing (leave earlier)',
-  weather_change: "weather for today's plans",
-  circle_plan_change: 'circle meetup changes',
-  free_time_block: 'free time in your day',
-  settings: 'your Sense settings',
-  nudge_log: "today's nudge count",
-  unknown: 'some of its checks',
+  saved_event_starting: tr('intel.sourceSavedEvents'),
+  leave_earlier: tr('intel.sourceRouteTiming'),
+  weather_change: tr('intel.sourceWeather'),
+  circle_plan_change: tr('intel.sourceCircleMeetups'),
+  free_time_block: tr('intel.sourceFreeTime'),
+  settings: tr('intel.sourceSenseSettings'),
+  nudge_log: tr('intel.sourceNudgeCount'),
+  unknown: tr('intel.sourceSomeChecks'),
 };
 
-/** The named checks, in words, comma-separated. */
+/** The named checks, in words, in a row. */
 export function sourceNames(sources: readonly string[]): string {
-  return sources.map((x) => SENSE_SOURCE_WORDS[x] ?? x.replace(/_/g, ' ')).join(', ');
+  return inARow(sources.map((x) => SENSE_SOURCE_WORDS[x] ?? codeText(x)));
 }
 
 /** The line beside a partial check's result. Only called when something could not run. */
 export function partialLine(c: SenseCheck): string {
-  return `Some checks couldn't run: ${sourceNames(c.failedSources)}. Nothing from them is included above — this is not everything.`;
+  return tr('intel.someChecksCouldntRunNothingFromThem', { sourceNames: sourceNames(c.failedSources) });
 }
 
 /**

@@ -28,25 +28,25 @@ import { RARITY_COLORS, normalizeRarity } from '../../lib/stampRarity.ts';
 // fail-closed) and the PRESENTATION are imported — this view derives neither, so
 // it cannot disagree with the stamp strip about what a stamp's provenance is.
 import { deriveStampVerification } from '../../services/passportStampMappers.ts';
-import { VERIFICATION_META } from '../../features/passport/stampVerificationPresentation.ts';
+import { VERIFICATION_META } from '../../features/passport/stampVerificationPresentation.ts'; import { formatDate, tr } from '../../i18n/index.ts';
 
 const SOURCE_LABELS: Record<string, string> = {
-  trip:        'Completed a trip',
-  plan:        'Joined a travel plan',
-  host:        'Hosted an experience',
-  safe_return: 'Completed a verified safe meetup',
-  hidden_gem:  'Discovered a hidden gem',
-  check_in:    'GPS-verified check-in',
-  system:      'Awarded by Portava',
-  manual:      'Manually awarded',
+  trip:        tr('stamps.completedATrip'),
+  plan:        tr('stamps.joinedATravelPlan'),
+  host:        tr('stamps.hostedAnExperience'),
+  safe_return: tr('stamps.completedVerifiedSafeMeetup'),
+  hidden_gem:  tr('stamps.discoveredAHiddenGem'),
+  check_in:    tr('stamps.gpsVerifiedCheckIn'),
+  system:      tr('stamps.awardedByPortava'),
+  manual:      tr('stamps.manuallyAwarded'),
   event:       'Attended an event',
-  rent_buddy:  'Rent a Buddy activity',
+  rent_buddy:  tr('stamps.rentABuddyActivity'),
 };
 
 const VISIBILITY_OPTIONS: { value: NewStampVisibility; label: string }[] = [
-  { value: 'public',       label: 'Public' },
-  { value: 'friends_only', label: 'Friends only' },
-  { value: 'private',      label: 'Private' },
+  { value: 'public',       label: tr('common.public') },
+  { value: 'friends_only', label: tr('stamps.friendsOnly') },
+  { value: 'private',      label: tr('common.private') },
 ];
 
 interface Props {
@@ -107,7 +107,7 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable accessible={false} style={styles.backdrop} onPress={onClose}>
         <Pressable accessible={false} accessibilityViewIsModal style={styles.sheet} onPress={(e) => e.stopPropagation()}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close stamp details" style={styles.closeBtn} onPress={onClose} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('stamps.closeStampDetails')} style={styles.closeBtn} onPress={onClose} hitSlop={8}>
             <X size={20} color={color.ink} />
           </Pressable>
 
@@ -144,7 +144,7 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
             {/* Details grid */}
             {(stamp.city || stamp.country) && (
               <View style={styles.row}>
-                <Text style={styles.rowKey}>Location</Text>
+                <Text style={styles.rowKey}>{tr('stamps.location')}</Text>
                 <Text style={styles.rowVal}>
                   {[stamp.city, stamp.country].filter(Boolean).join(', ')}
                 </Text>
@@ -152,16 +152,16 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
             )}
 
             <View style={styles.row}>
-              <Text style={styles.rowKey}>How earned</Text>
+              <Text style={styles.rowKey}>{tr('stamps.howEarned')}</Text>
               <Text style={styles.rowVal}>
                 {SOURCE_LABELS[stamp.sourceType] ?? stamp.sourceType.replace(/_/g, ' ')}
               </Text>
             </View>
 
             <View style={styles.row}>
-              <Text style={styles.rowKey}>Earned</Text>
+              <Text style={styles.rowKey}>{tr('stamps.earned')}</Text>
               <Text style={styles.rowVal}>
-                {new Date(stamp.earnedAt).toLocaleDateString(undefined, {
+                {formatDate(stamp.earnedAt, {
                   year: 'numeric', month: 'long', day: 'numeric',
                 })}
               </Text>
@@ -176,7 +176,7 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
               const Icon = meta.Icon;
               return (
                 <View style={styles.row} testID={`stamp-verification-${verification}`}>
-                  <Text style={styles.rowKey}>Verification</Text>
+                  <Text style={styles.rowKey}>{tr('stamps.verification')}</Text>
                   <View style={styles.verificationVal}>
                     <Icon size={14} color={meta.color} strokeWidth={2.5} />
                     <Text style={[styles.rowVal, { color: meta.color }]}>{meta.label}</Text>
@@ -192,22 +192,22 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
                 style={styles.linkBtn}
                 onPress={openJourney}
                 accessibilityRole="button"
-                accessibilityLabel="View in Journeys"
+                accessibilityLabel={tr('stamps.viewInJourneys')}
                 testID="stamp-open-journey"
               >
                 <Route size={16} color={color.ink} />
-                <Text style={styles.linkText}>View Journey</Text>
+                <Text style={styles.linkText}>{tr('stamps.viewJourney')}</Text>
               </Pressable>
               {isOwner ? (
                 <Pressable
                   style={styles.linkBtn}
                   onPress={openMyWorld}
                   accessibilityRole="button"
-                  accessibilityLabel="Open My World"
+                  accessibilityLabel={tr('stamps.openMyWorld')}
                   testID="stamp-open-my-world"
                 >
                   <Globe size={16} color={color.ink} />
-                  <Text style={styles.linkText}>My World</Text>
+                  <Text style={styles.linkText}>{tr('stamps.myWorld')}</Text>
                 </Pressable>
               ) : null}
             </View>
@@ -218,7 +218,7 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
             {/* Revoked notice */}
             {stamp.isRevoked && (
               <View style={styles.revokedBanner}>
-                <Text style={styles.revokedText}>This stamp has been revoked.</Text>
+                <Text style={styles.revokedText}>{tr('stamps.thisStampHasBeenRevoked')}</Text>
               </View>
             )}
 
@@ -227,7 +227,7 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
               <>
                 <View style={styles.divider} />
 
-                <Text style={styles.sectionLabel}>Visibility</Text>
+                <Text style={styles.sectionLabel}>{tr('stamps.visibility')}</Text>
                 <View style={styles.visRow}>
                   {VISIBILITY_OPTIONS.map((opt) => (
                     <Pressable
@@ -256,14 +256,14 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
 
                 <View style={styles.toggleRow}>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.toggleLabel}>Show on Passport</Text>
-                    <Text style={styles.toggleSub}>Display this stamp on your public profile</Text>
+                    <Text style={styles.toggleLabel}>{tr('stamps.showOnPassport')}</Text>
+                    <Text style={styles.toggleSub}>{tr('stamps.displayStampPublicProfile')}</Text>
                   </View>
                   {pending?.key === 'displayOnPassport' ? (
                     <ActivityIndicator size="small" color={color.signal} />
                   ) : (
                     <Switch
-                      accessibilityLabel="Show on Passport"
+                      accessibilityLabel={tr('stamps.showOnPassport')}
                       value={stamp.displayOnPassport}
                       disabled={locked}
                       onValueChange={value => change({ key: 'displayOnPassport', value })}
@@ -278,7 +278,7 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
             {/* Share / copy-link row (public stamps only) */}
             {notice && <Text accessibilityRole="alert" style={styles.toggleSub}>{notice}</Text>}
             {retry && <Pressable accessibilityRole="button" style={styles.shareBtn} onPress={retry}>
-              <Text style={styles.shareBtnText}>Check settings again</Text>
+              <Text style={styles.shareBtnText}>{tr('stamps.checkSettingsAgain')}</Text>
             </Pressable>}
             {!locked && stamp.visibility === 'public' && !stamp.isRevoked && (
               <View style={styles.shareRow}>
@@ -293,7 +293,7 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
                     <PortavaShareIcon size={16} color={color.ink} />
                   )}
                   <Text style={styles.shareBtnText}>
-                    {sharing ? 'Sharing…' : 'Share'}
+                    {sharing ? tr('stamps.sharing') : tr('common.share')}
                   </Text>
                 </Pressable>
 
@@ -303,7 +303,7 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
                 >
                   <Link size={16} color={copied ? '#16A34A' : color.ink} />
                   <Text style={[styles.shareBtnText, copied && styles.shareBtnTextCopied]}>
-                    {copied ? 'Copied!' : 'Copy link'}
+                    {copied ? tr('stamps.copied') : tr('common.copyLink')}
                   </Text>
                 </Pressable>
               </View>
@@ -336,7 +336,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     ...shadow.float,
   },
-  closeBtn: { position: 'absolute', right: space.md, top: space.md, zIndex: 10, padding: 4 },
+  closeBtn: { position: 'absolute', end: space.md, top: space.md, zIndex: 10, padding: 4 },
   body: { padding: space.xl, paddingTop: space.xl + 8, gap: space.sm, alignItems: 'center' },
   artworkWrap: { marginBottom: space.xs },
   name: {
@@ -441,5 +441,5 @@ const styles = StyleSheet.create({
   shareBtnCopied:     { borderColor: '#16A34A', backgroundColor: '#F0FDF4' },
   shareBtnText:       { ...t.bodyStrong, color: color.ink },
   shareBtnTextCopied: { color: '#16A34A' },
-  offscreen:          { position: 'absolute', left: -2000, top: 0 },
+  offscreen:          { position: 'absolute', start: -2000, top: 0 },
 });

@@ -104,7 +104,7 @@ import { coarsenForFriend, isMapVisibleEvent, isMapVisibleTrip } from './mapEnti
 import { mapCache } from '../features/map/cache/mapCache.ts';
 import type { Staleness } from '../features/map/cache/mapCache.ts';
 import { advanceStage, type LoadingStage } from '../features/map/cache/loadingStrategy.ts';
-import { useSession } from '../context/SessionContext.tsx'; import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/discoveryViewerScope.ts';
+import { useSession } from '../context/SessionContext.tsx'; import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/discoveryViewerScope.ts'; import { tr } from '../i18n/index.ts';
 
 /**
  * Which contract kind the gateway is asked for, per legacy layer toggle.
@@ -733,7 +733,7 @@ export function useMapEntities(opts: {
 
     if (!hasLoaded.current) setLoading(true);
 
-    const now = Date.now(); /** No transport answered. That is not an empty map: this viewport's own objects stay, anything else goes. */ const showNoAnswer = () => { const painted = paintedRef.current; if (cacheScope === null || painted?.scope !== cacheScope || !isCurrentDiscoveryScope(painted.access)) { setObjects([]); setEntities([]); setStaleness(null); setLiveEnrichment(null); setSource('legacy'); paintedRef.current = null; loadedScopeRef.current = null; } setUnreadLayers(enabledLayers); setError('The map could not be updated.'); };
+    const now = Date.now(); /** No transport answered. That is not an empty map: this viewport's own objects stay, anything else goes. */ const showNoAnswer = () => { const painted = paintedRef.current; if (cacheScope === null || painted?.scope !== cacheScope || !isCurrentDiscoveryScope(painted.access)) { setObjects([]); setEntities([]); setStaleness(null); setLiveEnrichment(null); setSource('legacy'); paintedRef.current = null; loadedScopeRef.current = null; } setUnreadLayers(enabledLayers); setError(tr('map.theMapCouldNotUpdated')); };
 
     // Which kinds the gateway is asked for. Every enabled layer contributes
     // exactly one — the map is total — and a layer the viewer has switched OFF
@@ -917,7 +917,7 @@ export function useMapEntities(opts: {
     } catch (err: any) {
       // Only the newest fetch may surface an error; a superseded one's failure
       // (an abort included) is not the user's current view.
-      if (current()) { showNoAnswer(); if (!hasLoaded.current) setError(err?.message ?? 'Failed to load map entities'); }
+      if (current()) { showNoAnswer(); if (!hasLoaded.current) setError(err?.message ?? tr('map.failedLoadMapEntities')); }
     } finally {
       // Only the newest fetch owns the loading flag — a superseded fetch's
       // finally must not clear the spinner an in-flight newer fetch still needs.

@@ -3,7 +3,7 @@ import { useSession } from './SessionContext.tsx';
 import { getMyLanguageSettings, updateMyLanguageSettings } from '../services/messaging.ts';
 import { supabase } from '../lib/supabase.ts';
 import { messagingSessionIdentity } from '../services/messagingOwnerRequest.ts';
-import { readAutomaticDubbingPreference, writeAutomaticDubbingPreference, type AutomaticDubbingPreference } from '../services/languagePreferences.ts';
+import { readAutomaticDubbingPreference, writeAutomaticDubbingPreference, type AutomaticDubbingPreference } from '../services/languagePreferences.ts'; import { tr } from '../i18n/index.ts';
 
 interface LanguagePreferenceContextValue {
   preferredLanguage: string | null;
@@ -156,11 +156,11 @@ export function LanguagePreferenceProvider({ children }: { children: React.React
 
   const updateLanguage = useCallback(async (code: string | null): Promise<{ ok: boolean; message?: string }> => {
     const current = isCurrentSession;
-    if (!viewerId || !current()) return { ok: false, message: 'Sign in to update your language.' };
+    if (!viewerId || !current()) return { ok: false, message: tr('telegraph.signUpdateLanguage') };
     const request = ++operation.current;
     setState({ session, language: code, loading: false, unread: false });
     const result = await updateMyLanguageSettings({ preferred_language: code }, { userId: viewerId, isCurrent: current }).catch(() => ({ ok: false }));
-    if (!current()) return { ok: false, message: 'Your account changed. Try again.' };
+    if (!current()) return { ok: false, message: tr('telegraph.yourAccountChangedTryAgain') };
     if (result.ok) confirmedLanguage.current = { language: code, loading: false, unread: false };
     // The last choice decides what is shown, also when the language was read again meanwhile.
     if (request === operation.current) setState({ session, ...confirmedLanguage.current });
@@ -168,14 +168,14 @@ export function LanguagePreferenceProvider({ children }: { children: React.React
   }, [session, viewerId, isCurrentSession]);
 
   const updateAutomaticDubbing = useCallback(async (preference: AutomaticDubbingPreference) => {
-    if (!viewerId || preference.userId !== viewerId || !isCurrentSession()) return { ok: false, message: 'Sign in to update your audio preference.' };
+    if (!viewerId || preference.userId !== viewerId || !isCurrentSession()) return { ok: false, message: tr('telegraph.signUpdateAudioPreference') };
     const request = ++automaticOperation.current;
     const current = () => isCurrentSession() && request === automaticOperation.current;
     setAutomaticState({ session, enabled: false, loading: true });
     const ok = await writeAutomaticDubbingPreference(preference, current);
-    if (!current()) return { ok: false, message: 'Your account or audio preference changed. Try again.' };
+    if (!current()) return { ok: false, message: tr('telegraph.yourAccountAudioPreferenceChangedTry') };
     setAutomaticState({ session, enabled: ok && preference.enabled, loading: false });
-    return ok ? { ok: true } : { ok: false, message: 'Automatic audio preference was not saved.' };
+    return ok ? { ok: true } : { ok: false, message: tr('telegraph.automaticAudioPreferenceNotSaved') };
   }, [session, viewerId, isCurrentSession]);
 
   return (

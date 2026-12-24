@@ -29,7 +29,7 @@ import {
   type LayoverCheckpointsRead,
   type TravellerCheckpointType,
 } from '../../services/layover.ts';
-import { fmtClock } from './layoverFormat.ts';
+import { fmtClock } from './layoverFormat.ts'; import { tr } from '../../i18n/index.ts';
 
 /** 'on' only when the overview says 2992's gate is not off. Absent = unknown = hidden. */
 export function checkpointCapability(overview: { persisted?: { state?: string; reason?: string } | null }): 'on' | 'off' | 'unknown' {
@@ -56,8 +56,8 @@ export function reportFor(kept: KeptReport, type: TravellerCheckpointType): NonN
 }
 
 const LABEL: Record<TravellerCheckpointType, string> = {
-  LANDSIDE_EXIT: "I've left the airport",
-  AIRPORT_REENTRY: "I'm back at the airport",
+  LANDSIDE_EXIT: tr('layover.iveLeftTheAirport'),
+  AIRPORT_REENTRY: tr('layover.imBackAirport'),
 };
 
 interface Props {
@@ -108,7 +108,7 @@ export function LayoverCheckpointControl({ sessionId, canReport, timezone }: Pro
       <View style={styles.box} testID="layover-checkpoints-unavailable">
         <Text style={styles.body}>{read.message}</Text>
         <Pressable onPress={() => void load()} accessibilityRole="button" testID="layover-checkpoints-retry">
-          <Text style={styles.link}>Try again</Text>
+          <Text style={styles.link}>{tr('common.tryAgain')}</Text>
         </Pressable>
       </View>
     );
@@ -117,10 +117,10 @@ export function LayoverCheckpointControl({ sessionId, canReport, timezone }: Pro
   const latest = read.checkpoints[0] ?? null;
   const at = latest ? fmtClock(latest.observedAt, timezone ?? undefined) : null;
   const status = read.airportPresence === 'landside'
-    ? `You told us you left the airport at ${at}.`
+    ? tr('layover.youToldUsLeftAirport', { at: at ?? '' })
     : read.airportPresence === 'airside'
-      ? `You told us you were back at the airport at ${at}.`
-      : "Tell us when you leave the airport and when you're back. It is kept with this layover's record.";
+      ? tr('layover.youToldUsWereBackAirport', { at: at ?? '' })
+      : tr('layover.tellUsWhenLeaveAirportWhenYoure');
   const next: TravellerCheckpointType = read.airportPresence === 'landside' ? 'AIRPORT_REENTRY' : 'LANDSIDE_EXIT';
 
   return (
@@ -134,10 +134,10 @@ export function LayoverCheckpointControl({ sessionId, canReport, timezone }: Pro
           accessibilityRole="button"
           testID={`layover-checkpoint-${next === 'LANDSIDE_EXIT' ? 'left' : 'back'}`}
         >
-          <Text style={styles.btnText}>{busy ? 'Saving…' : LABEL[next]}</Text>
+          <Text style={styles.btnText}>{busy ? tr('common.saving') : LABEL[next]}</Text>
         </Pressable>
       ) : null}
-      <Text style={styles.hint}>This does not change your return time.</Text>
+      <Text style={styles.hint}>{tr('layover.thisDoesNotChangeReturnTime')}</Text>
       {notice ? <Text style={styles.notice} testID="layover-checkpoint-notice">{notice}</Text> : null}
     </View>
   );

@@ -4,7 +4,7 @@
 import { captureMessagingOwnerRequest, messagingOwnerToken } from './messagingOwnerRequest.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
 import { currentDiscoveryScope, isCurrentDiscoveryRequest, VIEWER_CHANGED_ERROR } from './discoveryViewerScope.ts';
-import { serviceFailure, thrownFailure } from './serviceFailure.ts';
+import { serviceFailure, thrownFailure } from './serviceFailure.ts'; import { tr } from '../i18n/index.ts';
 
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -22,14 +22,14 @@ async function apiGet<T>(path: string): Promise<{ ok: boolean; data?: T; error?:
   const scope = currentDiscoveryScope();
   const token = await freshToken();
   if (!isCurrentDiscoveryRequest(scope, token)) return { ok: false, error: VIEWER_CHANGED_ERROR };
-  if (!token) return { ok: false, error: 'Not authenticated' };
+  if (!token) return { ok: false, error: tr('discovery.notAuthenticated') };
   try {
     const res = await fetch(`${apiBase()}${path}`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, status: res.status, error: serviceFailure('hashtag', res, (body as any)?.message, 'Could not complete that request.') };
+      return { ok: false, status: res.status, error: serviceFailure('hashtag', res, (body as any)?.message, tr('discovery.couldNotCompleteRequest')) };
     }
     const data = await res.json() as T;
     return isCurrentDiscoveryRequest(scope, token) ? { ok: true, data } : { ok: false, error: VIEWER_CHANGED_ERROR };
@@ -41,7 +41,7 @@ async function apiGet<T>(path: string): Promise<{ ok: boolean; data?: T; error?:
 async function apiPost<T>(path: string): Promise<{ ok: boolean; data?: T; error?: string }> {
   const owner = captureMessagingOwnerRequest();
   const token = owner && await messagingOwnerToken(owner);
-  if (!token) return { ok: false, error: 'Not authenticated' };
+  if (!token) return { ok: false, error: tr('discovery.notAuthenticated') };
   try {
     const res = await fetch(`${apiBase()}${path}`, {
       method: 'POST',
@@ -49,7 +49,7 @@ async function apiPost<T>(path: string): Promise<{ ok: boolean; data?: T; error?
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, error: serviceFailure('hashtag', res, (body as any)?.message, 'Could not complete that request.') };
+      return { ok: false, error: serviceFailure('hashtag', res, (body as any)?.message, tr('discovery.couldNotCompleteRequest')) };
     }
     return { ok: true, data: (await res.json()) as T };
   } catch (err) {
@@ -60,7 +60,7 @@ async function apiPost<T>(path: string): Promise<{ ok: boolean; data?: T; error?
 async function apiPostJson<T>(path: string, body: unknown): Promise<{ ok: boolean; data?: T; error?: string }> {
   const owner = captureMessagingOwnerRequest();
   const token = owner && await messagingOwnerToken(owner);
-  if (!token) return { ok: false, error: 'Not authenticated' };
+  if (!token) return { ok: false, error: tr('discovery.notAuthenticated') };
   try {
     const res = await fetch(`${apiBase()}${path}`, {
       method: 'POST',
@@ -69,7 +69,7 @@ async function apiPostJson<T>(path: string, body: unknown): Promise<{ ok: boolea
     });
     if (!res.ok) {
       const b = await res.json().catch(() => ({}));
-      return { ok: false, error: serviceFailure('hashtag', res, (b as any)?.message, 'Could not complete that request.') };
+      return { ok: false, error: serviceFailure('hashtag', res, (b as any)?.message, tr('discovery.couldNotCompleteRequest')) };
     }
     return { ok: true, data: (await res.json()) as T };
   } catch (err) {
@@ -80,7 +80,7 @@ async function apiPostJson<T>(path: string, body: unknown): Promise<{ ok: boolea
 async function apiDelete<T>(path: string): Promise<{ ok: boolean; data?: T; error?: string }> {
   const owner = captureMessagingOwnerRequest();
   const token = owner && await messagingOwnerToken(owner);
-  if (!token) return { ok: false, error: 'Not authenticated' };
+  if (!token) return { ok: false, error: tr('discovery.notAuthenticated') };
   try {
     const res = await fetch(`${apiBase()}${path}`, {
       method: 'DELETE',
@@ -88,7 +88,7 @@ async function apiDelete<T>(path: string): Promise<{ ok: boolean; data?: T; erro
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, error: serviceFailure('hashtag', res, (body as any)?.message, 'Could not complete that request.') };
+      return { ok: false, error: serviceFailure('hashtag', res, (body as any)?.message, tr('discovery.couldNotCompleteRequest')) };
     }
     return { ok: true, data: (await res.json()) as T };
   } catch (err) {

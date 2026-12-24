@@ -36,7 +36,7 @@ import {
   composerRetentionLine,
   retentionUnavailableLine,
   type StoryRetentionResult,
-} from '../services/storyRetentionPolicy.ts';
+} from '../services/storyRetentionPolicy.ts'; import { readingSign } from '../i18n/direction.ts'; import { tr } from '../i18n/index.ts';
 
 interface Props {
   visible: boolean;
@@ -47,11 +47,11 @@ interface Props {
 }
 
 const VISIBILITY_OPTIONS: Array<{ value: StoryVisibility; label: string; sub: string; Icon: any }> = [
-  { value: 'public',        label: 'Public',        sub: 'Anyone can see this story',           Icon: Globe },
-  { value: 'friends_only',  label: 'Friends',        sub: 'Mutual follows only',                  Icon: Users },
-  { value: 'close_friends', label: 'Close Friends',  sub: 'Only your Trusted Crew list',          Icon: Heart },
-  { value: 'trip_crew',     label: 'Trip Crew',      sub: 'Members of the linked trip',           Icon: UserCheck },
-  { value: 'circle_only',   label: 'Circle',         sub: 'Your circle members only',             Icon: Lock },
+  { value: 'public',        label: tr('common.public'),        sub: tr('stories.anyoneCanSeeStory'),           Icon: Globe },
+  { value: 'friends_only',  label: tr('common.friends'),        sub: tr('stories.mutualFollowsOnly'),                  Icon: Users },
+  { value: 'close_friends', label: tr('stories.closeFriends'),  sub: tr('stories.onlyTrustedCrewList'),          Icon: Heart },
+  { value: 'trip_crew',     label: tr('stories.tripCrew'),      sub: tr('stories.membersLinkedTrip'),           Icon: UserCheck },
+  { value: 'circle_only',   label: tr('stories.circle'),         sub: tr('stories.yourCircleMembersOnly'),             Icon: Lock },
 ];
 
 export function StoryComposer(props: Props) {
@@ -201,9 +201,9 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
     const held = access();
     if (!pending || !held?.journal || postLockRef.current || !mounted.current) return;
     const { owner, journal } = held;
-    if (!owner.isCurrent()) { setNotice('Couldn’t finish the check. Try again later.'); return; }
+    if (!owner.isCurrent()) { setNotice(tr('stories.couldntFinishCheckTryAgainLater')); return; }
     const release = journal.claim();
-    if (!release) { setNotice('Another check is in progress. Try again shortly.'); return; }
+    if (!release) { setNotice(tr('stories.anotherCheckProgressTryAgainShortly')); return; }
     postLockRef.current = true;
     setPosting(true);
     const current = () => mounted.current && owner.isCurrent();
@@ -215,23 +215,23 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
         const answer = await cancelStoryPublication(item.id, item.input, owner);
         if (!current()) return;
         if (!answer) {
-          setNotice('Couldn’t get a final answer, so this check is still saved. Connect and try again later.');
+          setNotice(tr('stories.couldntGetFinalAnswerSoCheckStill'));
           return;
         }
         await journal.clear(item);
         if (!current()) return;
         onClose();
         if (answer === 'shared') {
-          Alert.alert('This story was shared', 'It was already posted, so there is nothing to cancel. Look for it in Your story.');
+          Alert.alert(tr('stories.thisStoryWasShared'), tr('stories.itAlreadyPostedSoThereNothingCancel'));
           onCheckLater?.();
-        } else Alert.alert('Share cancelled', 'This story was not posted and won’t be. You can share the photo or video again.');
+        } else Alert.alert(tr('stories.shareCancelled'), tr('stories.thisStoryNotPostedWontCanShare'));
         return;
       }
       const story = await confirmStoryPublication(item.input, owner);
       if (!current()) return;
-      if (story === 'no_answer') { setNotice('Couldn’t finish the check. Try again later.'); return; }
+      if (story === 'no_answer') { setNotice(tr('stories.couldntFinishCheckTryAgainLater')); return; }
       if (!story || (item.stage === 'stamp' && item.storyId !== story.id)) {
-        setNotice('No matching active story was confirmed. Check again later.');
+        setNotice(tr('stories.noMatchingActiveStoryConfirmedCheck'));
         setRetryStamp(false);
         return;
       }
@@ -247,8 +247,8 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
         if (!issued) {
           if (!retryStamp || !item.seal) {
             setRetryStamp(!!item.seal);
-            setNotice(item.seal ? 'Story confirmed. Retry the stamp without sharing again.'
-              : 'Story confirmed. The stamp is still unconfirmed. You can check again later.');
+            setNotice(item.seal ? tr('stories.storyConfirmedRetryStampWithoutSharing')
+              : tr('stories.storyConfirmedStampStillUnconfirmed'));
             return;
           }
           await retryUploadedStoryStamp(owner, item.input.mediaUrl, story.id, item.seal);
@@ -256,32 +256,32 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
       }
       await finishCheck(item, journal);
     } catch {
-      if (current()) setNotice('Couldn’t finish the check. Try again later.');
+      if (current()) setNotice(tr('stories.couldntFinishCheckTryAgainLater'));
     } finally {
       release();
       postLockRef.current = false;
-      if (interrupted(owner)) setNotice('Couldn’t finish the check. Try again later.');
+      if (interrupted(owner)) setNotice(tr('stories.couldntFinishCheckTryAgainLater'));
       if (mounted.current) setPosting(false);
     }
   }
 
   async function handlePost() {
     if (postLockRef.current || !mounted.current || visibilityOpen) return;
-    if (visibility === 'trip_crew' && !tripId) { Alert.alert('Choose a trip before sharing.'); return; }
+    if (visibility === 'trip_crew' && !tripId) { Alert.alert(tr('stories.chooseTripBeforeSharing')); return; }
     const held = access();
-    if (!held?.owner.isCurrent()) { Alert.alert('Please sign in again and reopen your story.'); return; }
+    if (!held?.owner.isCurrent()) { Alert.alert(tr('stories.pleaseSignAgainReopenStory')); return; }
     const { owner, journal } = held;
     const current = () => mounted.current && owner.isCurrent();
     if (!journal || restore !== 'editor') return;
-    if (!mediaUri) { Alert.alert('Pick media first'); return; }
+    if (!mediaUri) { Alert.alert(tr('stories.pickMediaFirst')); return; }
     // Publication is held until this deployment's retention windows are known.
     // The draft is left exactly as it is — nothing below this line runs, and
     // handleReset is not called — so the user retries rather than re-picks.
     if (!retentionKnown) {
       Alert.alert(
-        "We can't post this yet",
-        "We couldn't load how long your story is kept after it expires, and we won't post it without telling you first. Your draft is saved. Try again in a moment.",
-        [{ text: 'OK' }, { text: 'Retry', onPress: () => { loadRetention(); } }],
+        tr('stories.weCantPostYet'),
+        tr('stories.weCouldntLoadHowLongStoryKept2'),
+        [{ text: tr('common.ok') }, { text: tr('common.retry'), onPress: () => { loadRetention(); } }],
       );
       return;
     }
@@ -289,7 +289,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
     const session = recording?.session.owner ?? owner;
     if (!session.isCurrent() || session.ownerId !== owner.ownerId || session.sessionId !== owner.sessionId) return;
     const release = journal.claim();
-    if (!release) { Alert.alert('Another share is in progress. Try again shortly.'); return; }
+    if (!release) { Alert.alert(tr('stories.anotherShareProgressTryAgainShortly')); return; }
     const published = async (story: Story, item: StoryCheck) => {
       if (!current() || !session.isCurrent()) return;
       if (item.wantsStamp) {
@@ -320,11 +320,11 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
           if (await stamp.finish(stamp.pending)) await finishCheck(pending, journal);
           return;
         }
-        setUploadProgress('Checking your published stories…');
+        setUploadProgress(tr('stories.checkingYourPublishedStories'));
         const receipt = await confirmStoryPublication(pending.input, session);
-        if (receipt === 'no_answer') { if (current()) Alert.alert('Couldn’t finish the check. Try again later.'); }
+        if (receipt === 'no_answer') { if (current()) Alert.alert(tr('stories.couldntFinishCheckTryAgainLater')); }
         else if (receipt) await published(receipt, pending);
-        else if (current()) Alert.alert('No matching active story was confirmed. Check again later.');
+        else if (current()) Alert.alert(tr('stories.noMatchingActiveStoryConfirmedCheck'));
         return;
       }
       // Upload the local file through the server pipeline, which returns the
@@ -341,22 +341,22 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
       // have had no reason to suspect the server. Reviving re-share needs a
       // server-side upload-and-copy into the sharer's own object, not a URL
       // passthrough.
-      setUploadProgress('Uploading media...');
-      if (stamp.enabled && (!recording || recording.uri !== mediaUri)) { Alert.alert('Recording stamp unavailable', 'Turn it off to share this video.'); return; }
+      setUploadProgress(tr('stories.uploadingMedia'));
+      if (stamp.enabled && (!recording || recording.uri !== mediaUri)) { Alert.alert(tr('stories.recordingStampUnavailable'), tr('stories.turnOffShareVideo')); return; }
       let uploaded: string | null;
       if (recording) {
         const receipt = await uploadMedia({ uri: mediaUri, mimeType: mediaType, type: 'video' },
           { recording, maxVideoDurationSeconds: mediaComposer.policy.videoMaxDuration ?? 60 }, recording.session.owner);
         if (!current() || !session.isCurrent()) return;
         if (!receipt.ok || !receipt.captureAccepted || !recording.session.owner.isCurrent()) {
-          Alert.alert('Recording upload not confirmed', receipt.message ?? 'Try again or turn off the recording stamp.'); return;
+          Alert.alert(tr('stories.recordingUploadNotConfirmed'), receipt.message ?? tr('stories.tryAgainTurnOffRecordingStamp')); return;
         }
         uploaded = receipt.url;
       } else uploaded = await uploadStoryMedia(mediaUri, mediaType, session);
       if (!current() || !session.isCurrent()) return;
       setUploadProgress(null);
       if (!uploaded) {
-        Alert.alert('Upload failed', 'Could not upload your media. Please check your connection and try again.');
+        Alert.alert(tr('stories.uploadFailed2'), tr('stories.couldNotUploadMediaPleaseCheckConnection'));
         return;
       }
       const publicUrl = uploaded;
@@ -370,7 +370,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
         tripId: (visibility === 'trip_crew' ? tripId : null) ?? null,
         hideViewerList,
       };
-      setUploadProgress('Confirming your story…');
+      setUploadProgress(tr('stories.confirmingYourStory'));
       const item = prepareStoryCheck(input, recording);
       await journal.save(item);
       if (!current() || !session.isCurrent()) return;
@@ -382,15 +382,15 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
         await journal.clear(item);
         if (!current()) return;
         setPending(null);
-        Alert.alert('Could not post story', result.message ?? 'Please try again.');
-      } else if (result.notSent) Alert.alert('Couldn’t finish sharing', 'Check your connection and try again.');
+        Alert.alert(tr('stories.couldNotPostStory'), result.message ?? tr('common.pleaseTryAgain'));
+      } else if (result.notSent) Alert.alert(tr('stories.couldntFinishSharing'), tr('common.checkConnectionTryAgain'));
     } catch {
-      if (current()) Alert.alert('Couldn’t verify story progress', 'Try again when your device storage and connection are available.');
+      if (current()) Alert.alert(tr('stories.couldntVerifyStoryProgress'), tr('stories.tryAgainWhenDeviceStorageConnection'));
     } finally {
       release();
       postLockRef.current = false;
       if (mounted.current) { setPosting(false); setUploadProgress(null); }
-      if (interrupted(session)) Alert.alert('Couldn’t finish sharing', 'Check your connection and try again.');
+      if (interrupted(session)) Alert.alert(tr('stories.couldntFinishSharing'), tr('common.checkConnectionTryAgain'));
     }
   }
 
@@ -408,17 +408,17 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
   function handleClose() {
     if (postLockRef.current) return;
     if (pending && !stamp.pending) {
-      Alert.alert('Close confirmation?', 'Your story may already be shared. Check Your story before sharing again.', [
-        { text: 'Keep open', style: 'cancel' },
-        { text: 'Close', onPress: () => { if (mounted.current && !postLockRef.current) { handleReset(); onClose(); onCheckLater?.(); } } },
+      Alert.alert(tr('stories.closeConfirmation'), tr('stories.yourStoryMayAlreadySharedCheckStory'), [
+        { text: tr('stories.keepOpen'), style: 'cancel' },
+        { text: tr('common.close'), onPress: () => { if (mounted.current && !postLockRef.current) { handleReset(); onClose(); onCheckLater?.(); } } },
       ]);
       return;
     }
     if (stamp.pending) { handleReset(); onPosted?.(); onClose(); return; }
     if (mediaUri) {
-      Alert.alert('Discard story?', 'Your story draft will be lost.', [
-        { text: 'Keep editing', style: 'cancel' },
-        { text: 'Discard', style: 'destructive', onPress: () => { handleReset(); onClose(); } },
+      Alert.alert(tr('stories.discardStory'), tr('stories.yourStoryDraftWillLost'), [
+        { text: tr('common.keepEditing'), style: 'cancel' },
+        { text: tr('common.discard'), style: 'destructive', onPress: () => { handleReset(); onClose(); } },
       ]);
     } else {
       onClose();
@@ -431,31 +431,31 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
 
   if (restore !== 'editor') {
     const close = () => { if (!postLockRef.current) { onClose(); if (pending) onCheckLater?.(); } };
-    const forget = () => Alert.alert('Forget this check?', 'If your story wasn’t posted yet, this cancels it for good. If it was already posted, it stays up. This needs a connection.', [
-      { text: 'Keep check', style: 'cancel' },
-      { text: 'Forget', style: 'destructive', onPress: () => { void recover(true); } },
+    const forget = () => Alert.alert(tr('stories.forgetThisCheck'), tr('stories.ifStoryWasntPostedYetCancelsGood'), [
+      { text: tr('stories.keepCheck'), style: 'cancel' },
+      { text: tr('stories.forget'), style: 'destructive', onPress: () => { void recover(true); } },
     ]);
     return (
       <Modal visible onRequestClose={close}>
         <View style={[s.root, { paddingTop: insets.top }]}>
           <View style={s.header}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close story" disabled={posting} onPress={close} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('stories.closeStory')} disabled={posting} onPress={close} hitSlop={8}>
               <X size={22} color={color.ink} />
             </Pressable>
-            <Text style={s.title}>Story status</Text>
+            <Text style={s.title}>{tr('stories.storyStatus')}</Text>
           </View>
           <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg }}>
             <Text accessibilityLiveRegion="polite" style={s.retentionNote}>
-              {restore === 'reading' ? 'Looking for a saved check…' : restore === 'failed'
-                ? 'Couldn’t read story progress. Unlock your device or reopen after signing in.'
-                : posting ? 'Checking story progress…' : notice || 'Your story may already be shared. Check without sharing again.'}
+              {restore === 'reading' ? tr('stories.lookingSavedCheck') : restore === 'failed'
+                ? tr('stories.couldntReadStoryProgressUnlockDevice')
+                : posting ? tr('stories.checkingStoryProgress') : notice || tr('stories.yourStoryMayAlreadySharedCheckWithout')}
             </Text>
             {restore === 'reading' || posting ? <ActivityIndicator /> :
               <Pressable accessibilityRole="button" style={s.postBtn} onPress={() => restore === 'failed' ? readProgress() : recover()}>
-                <Text style={s.postBtnText}>{restore === 'failed' ? 'Retry saved check' : retryStamp ? 'Retry stamp' : 'Check status'}</Text>
+                <Text style={s.postBtnText}>{restore === 'failed' ? tr('stories.retrySavedCheck') : retryStamp ? tr('stories.retryStamp') : tr('stories.checkStatus')}</Text>
               </Pressable>}
             {restore === 'saved' && !posting && <Pressable accessibilityRole="button" onPress={forget}>
-              <Text style={s.retentionNote}>Forget saved check</Text>
+              <Text style={s.retentionNote}>{tr('stories.forgetSavedCheck')}</Text>
             </Pressable>}
           </ScrollView>
         </View>
@@ -468,12 +468,12 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
       <View style={[s.root, { paddingTop: insets.top }]}>
         {/* Header */}
         <View style={s.header}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close story" disabled={posting} onPress={handleClose} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('stories.closeStory')} disabled={posting} onPress={handleClose} hitSlop={8}>
             <X size={22} color={color.ink} />
           </Pressable>
-          <Text style={s.title}>New Story</Text>
+          <Text style={s.title}>{tr('stories.newStory')}</Text>
           <Pressable
-            accessibilityLabel={stamp.pending ? 'Retry stamp' : pending ? 'Check status' : 'Share'}
+            accessibilityLabel={stamp.pending ? tr('stories.retryStamp') : pending ? tr('stories.checkStatus') : tr('common.share')}
             accessibilityRole="button"
             onPress={handlePost}
             disabled={!mediaUri || posting || !retentionKnown}
@@ -482,13 +482,13 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
           >
             {posting
               ? <ActivityIndicator size="small" color="#fff" />
-              : <Text style={s.postBtnText}>{stamp.pending ? 'Retry stamp' : pending ? 'Check status' : 'Share'}</Text>
+              : <Text style={s.postBtnText}>{stamp.pending ? tr('stories.retryStamp') : pending ? tr('stories.checkStatus') : tr('common.share')}</Text>
             }
           </Pressable>
         </View>
 
         {pending && !stamp.pending && !posting && <Text accessibilityRole="alert" style={s.retentionUnavailableText}>
-          Your story may already be shared. Check status to look for it without sharing again.
+          {tr('stories.yourStoryMayAlreadySharedCheckStatus')}
         </Text>}
         {/* Three states, and none of them is silence. The loading state is
             named rather than blank because a blank row followed by a sentence
@@ -504,18 +504,18 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
               onPress={loadRetention}
               disabled={retentionLoading}
               accessibilityRole="button"
-              accessibilityLabel="Retry loading retention policy"
+              accessibilityLabel={tr('stories.retryLoadingRetentionPolicy')}
               hitSlop={8}
               style={s.retentionRetry}
             >
               {retentionLoading
                 ? <ActivityIndicator size="small" color={color.signal} />
-                : <Text style={s.retentionRetryText}>Retry</Text>
+                : <Text style={s.retentionRetryText}>{tr('common.retry')}</Text>
               }
             </Pressable>
           </View>
         ) : (
-          <Text style={s.retentionNote}>Checking how long this story is kept…</Text>
+          <Text style={s.retentionNote}>{tr('stories.checkingHowLongStoryKept')}</Text>
         )}
 
         {uploadProgress ? (
@@ -538,7 +538,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
                   signed-URL hydration is needed here. */}
               {mediaType.startsWith('video/') ? <SharedVideoPlayer uri={mediaUri} autoplay={visible} muted style={s.preview} />
                 : <Image source={{ uri: mediaUri }} style={s.preview} resizeMode="cover" />}
-              <Pressable accessibilityRole="button" accessibilityLabel="Remove story media" disabled={locked} onPress={() => { stamp.select(null); setMediaUri(null); }} style={s.clearMedia}>
+              <Pressable accessibilityRole="button" accessibilityLabel={tr('stories.removeStoryMedia')} disabled={locked} onPress={() => { stamp.select(null); setMediaUri(null); }} style={s.clearMedia}>
                 <X size={16} color="#fff" />
               </Pressable>
             </View>
@@ -546,20 +546,20 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
             <MediaPickerButton
               composer={{ ...mediaComposer, onPickResult: handleMediaResult }}
               variant="area" recordingStamp
-              label="Add photo or video"
-              sheetTitle="New Story"
+              label={tr('stories.addPhotoOrVideo')}
+              sheetTitle={tr('stories.newStory')}
             />
           )}
 
           {stamp.recording?.uri === mediaUri && mediaUri && <RecordingStampOption selected={stamp.enabled}
             disabled={locked} onChange={stamp.setEnabled} />}
           {stamp.stampError ? <View><Text accessibilityRole="alert">{stamp.stampError}</Text>
-            <Pressable accessibilityRole="button" onPress={() => void handlePost()}><Text>Retry recording stamp</Text></Pressable>
-            <Pressable accessibilityRole="button" onPress={handleClose}><Text>Done</Text></Pressable></View> : null}
+            <Pressable accessibilityRole="button" onPress={() => void handlePost()}><Text>{tr('stories.retryRecordingStamp')}</Text></Pressable>
+            <Pressable accessibilityRole="button" onPress={handleClose}><Text>{tr('common.done')}</Text></Pressable></View> : null}
           {/* Caption */}
           <TextInput
             style={s.captionInput}
-            placeholder="Add a caption... (optional)"
+            placeholder={tr('stories.addACaptionOptional')}
             placeholderTextColor={color.faint}
             value={caption}
             editable={!locked}
@@ -583,8 +583,8 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
           {/* Hide viewer list toggle */}
           <Pressable disabled={locked} style={s.toggleRow} onPress={() => setHideViewerList((v) => !v)}>
             <View style={{ flex: 1 }}>
-              <Text style={s.toggleLabel}>Hide viewer list</Text>
-              <Text style={s.toggleSub}>Only you can see who viewed this story</Text>
+              <Text style={s.toggleLabel}>{tr('stories.hideViewerList')}</Text>
+              <Text style={s.toggleSub}>{tr('stories.onlyCanSeeWhoViewedStory')}</Text>
             </View>
             <View style={[s.toggle, hideViewerList && s.toggleOn]}>
               <View style={[s.toggleKnob, hideViewerList && s.toggleKnobOn]} />
@@ -594,7 +594,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
           {visibility === 'close_friends' && (
             <View style={s.infoBanner}>
               <Heart size={14} color={color.signal} fill={color.signal} />
-              <Text style={s.infoText}>Only people on your Close Friends list will see this story.</Text>
+              <Text style={s.infoText}>{tr('stories.onlyPeopleCloseFriendsListWillSee')}</Text>
             </View>
           )}
         </KeyboardSafeView>
@@ -602,16 +602,16 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
         {/* Visibility picker sheet */}
         {visibilityOpen && (
           <Modal visible={visibilityOpen} transparent animationType="slide" onRequestClose={closeVisibility}>
-            <Pressable accessibilityLabel="Close audience picker" style={s.sheetOverlay} onPress={closeVisibility} />
+            <Pressable accessibilityLabel={tr('stories.closeAudiencePicker')} style={s.sheetOverlay} onPress={closeVisibility} />
             <View style={[s.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
               <View style={s.sheetHandle} />
-              <Text style={s.sheetTitle}>{trips ? 'Choose a trip crew' : 'Who can see this story?'}</Text>
+              <Text style={s.sheetTitle}>{trips ? tr('stories.chooseATripCrew') : tr('stories.whoCanSeeStory')}</Text>
               {trips ? (
                 <>
-                  {trips === 'loading' ? <ActivityIndicator accessibilityLabel="Loading your trips" /> :
+                  {trips === 'loading' ? <ActivityIndicator accessibilityLabel={tr('stories.loadingYourTrips')} /> :
                     trips === 'failed' ? <Pressable accessibilityRole="button" onPress={chooseCrew} style={s.visOption}>
-                      <Text style={s.visOptionLabel}>Could not load trips. Try again</Text>
-                    </Pressable> : trips.length === 0 ? <Text style={s.visOptionSub}>No available trips found.</Text> : (
+                      <Text style={s.visOptionLabel}>{tr('stories.couldNotLoadTripsTryAgain')}</Text>
+                    </Pressable> : trips.length === 0 ? <Text style={s.visOptionSub}>{tr('stories.noAvailableTripsFound')}</Text> : (
                       <ScrollView style={{ maxHeight: 300 }}>
                         {trips.map(trip => (
                           <Pressable key={trip.id} accessibilityRole="button" style={s.visOption}
@@ -630,7 +630,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
                       </ScrollView>
                     )}
                   <Pressable accessibilityRole="button" style={s.visOption} onPress={() => { tripRead.current++; setTrips(null); }}>
-                    <Text style={s.visOptionLabel}>Back to audiences</Text>
+                    <Text style={s.visOptionLabel}>{tr('stories.backToAudiences')}</Text>
                   </Pressable>
                 </>
               ) : VISIBILITY_OPTIONS.map((opt) => (
@@ -694,7 +694,7 @@ const s = StyleSheet.create({
   mediaBtnText: { ...t.small, color: color.mute, fontWeight: '600' },
   previewContainer: { borderRadius: radius.md, overflow: 'hidden', aspectRatio: aspect.story, maxHeight: 320, alignSelf: 'center', width: '60%' },
   preview: { flex: 1, backgroundColor: color.haze },
-  clearMedia: { position: 'absolute', top: 8, right: 8, width: avatar.s28, height: avatar.s28, borderRadius: avatar.s28 / 2, backgroundColor: 'rgba(0,0,0,0.6)', alignItems: 'center', justifyContent: 'center' },
+  clearMedia: { position: 'absolute', top: 8, end: 8, width: avatar.s28, height: avatar.s28, borderRadius: avatar.s28 / 2, backgroundColor: 'rgba(0,0,0,0.6)', alignItems: 'center', justifyContent: 'center' },
   captionInput: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md, ...t.body, color: color.ink, minHeight: 80, textAlignVertical: 'top' },
   charCount: { ...t.small, color: color.faint, textAlign: 'right' },
   visRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md },
@@ -706,7 +706,7 @@ const s = StyleSheet.create({
   toggle: { width: 44, height: 24, borderRadius: 12, backgroundColor: color.haze, padding: 2 },
   toggleOn: { backgroundColor: color.signal },
   toggleKnob: { width: icon.s20, height: icon.s20, borderRadius: icon.s20 / 2, backgroundColor: '#fff' },
-  toggleKnobOn: { transform: [{ translateX: 20 }] },
+  toggleKnobOn: { transform: [{ translateX: 20 * readingSign() }] },
   infoBanner: { flexDirection: 'row', alignItems: 'center', gap: space.sm, backgroundColor: '#FFF0EE', borderRadius: radius.md, padding: space.md },
   infoText: { flex: 1, ...t.small, color: color.signal, fontSize: 12 },
   sheetOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },

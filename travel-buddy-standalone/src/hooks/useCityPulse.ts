@@ -9,7 +9,7 @@ import { useEventMenuRevision } from '../services/eventMenuRevision.ts';
 import { freshToken } from '../services/apiToken.ts';
 export { mapApiEvent, fetchCityEvents, resolveEventsOnSuccess, resolveEventsOnError, sortEventsByStartTime } from './cityPulseUtils.ts';
 export type { FetchCityEventsResult } from './cityPulseUtils.ts';
-import { fetchCityEvents } from './cityPulseUtils.ts';
+import { fetchCityEvents } from './cityPulseUtils.ts'; import { tr } from '../i18n/index.ts';
 
 /** How long fetched events are considered fresh before a background re-fetch fires. */
 const TTL_MS = 5 * 60 * 1000; // 5 minutes
@@ -75,11 +75,11 @@ export function useCityPulse({
         const base = apiBase();
         const token = base && await freshToken();
         if (cancelled) return;
-        if (!token) throw new Error('City events unavailable');
+        if (!token) throw new Error('City events unavailable'); // i18n-ignore: caught below, which says it in the reader's language
         const result = await fetchCityEvents(base, token, cityName ?? slug.replace(/-/g, ' '), slug);
         if (!cancelled) setBatch({ accountEpoch, menuRevision, city: slug, ...result });
       } catch {
-        if (!cancelled) setBatch({ accountEpoch, menuRevision, city: slug, events: [], error: 'City events unavailable' });
+        if (!cancelled) setBatch({ accountEpoch, menuRevision, city: slug, events: [], error: tr('discovery.cityEventsUnavailable') });
       } finally {
         if (!cancelled) {
           setFetching(false);

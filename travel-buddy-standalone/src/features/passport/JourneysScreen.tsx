@@ -34,7 +34,6 @@ import { router } from 'expo-router';
 import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ArrowLeft,
   Route as RouteIcon,
   MapPin,
   CalendarDays,
@@ -47,6 +46,7 @@ import {
   Ticket,
   Sparkles,
 } from 'lucide-react-native';
+import { ArrowLeft } from '../../components/icons/directional.tsx';
 import { color, space, radius, type as t, avatar, icon } from '../../theme/tokens.ts';
 import {
   useJourneys,
@@ -56,7 +56,7 @@ import { trackJourneyViewed } from './passportTelemetry.ts';
 import type {
   JourneyProjection,
   JourneysProjection,
-} from '../../services/passportProjection.ts';
+} from '../../services/passportProjection.ts'; import { codeText, countryName, formatDate, forwardArrow, placeWithCountry, tr } from '../../i18n/index.ts'; import { factLine } from '../../lib/profile/factLine.ts';
 
 // Deep-link to the main Map in passport mode — Journeys hands OFF to the Map for
 // any geographic exploration; it never embeds one (mirrors MyWorldScreen).
@@ -68,18 +68,18 @@ function openMap(): void {
 
 // ── Date / place helpers (coarse only) ───────────────────────────────────────
 
-const MONTHS = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-];
-
-/** Coarse "Mon YYYY" label — deliberately month-level, never a precise day. */
+/**
+ * A coarse "Sep 2026" — deliberately month-level, never a precise day.
+ *
+ * Read on the clock of UTC, so that a day stored at midnight does not slip
+ * into the month before for somebody west of Greenwich.
+ */
 function monthYear(dateStr: string | null): string | null {
   if (!dateStr) return null;
   const ms = Date.parse(dateStr);
   if (!Number.isFinite(ms)) return null;
   const d = new Date(ms);
-  return `${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+  return formatDate(d, { month: 'short', year: 'numeric', timeZone: 'UTC' });
 }
 
 /** A coarse date range for a journey, or null when no permitted dates. */
@@ -92,8 +92,8 @@ function dateRange(j: JourneyProjection): string | null {
 
 /** Coarse "City, Country" label for a journey. */
 function placeLabel(j: JourneyProjection): string | null {
-  const parts = [j.city, j.country].filter(Boolean);
-  return parts.length ? parts.join(', ') : null;
+  // The country is stored by its English name and shown in the reader's language.
+  return placeWithCountry(j.city, j.country) || null;
 }
 
 /** Distinct named places visited on a journey (memory titles + stamp names). */
@@ -152,10 +152,10 @@ function FeaturedJourney({ journey, selected }: { journey: JourneyProjection; se
   const recommendations = journey.recommendations ?? [];
 
   return (
-    <View style={s.featuredCard} accessibilityLabel={`${selected ? 'Selected' : 'Featured'} journey: ${journey.title}`}>
+    <View style={s.featuredCard} accessibilityLabel={selected ? tr('passport.selectedJourney', { title: journey.title }) : tr('passport.featuredJourney', { title: journey.title })}>
       <View style={s.featuredBadge}>
         <Star size={icon.s14} color={color.warn} />
-        <Text style={s.featuredBadgeText}>{selected ? 'Selected Journey' : 'Featured Journey'}</Text>
+        <Text style={s.featuredBadgeText}>{selected ? tr('passport.selectedJourney2') : tr('passport.featuredJourney4')}</Text>
       </View>
 
       <Text style={s.featuredTitle}>{journey.title}</Text>
@@ -181,13 +181,13 @@ function FeaturedJourney({ journey, selected }: { journey: JourneyProjection; se
         <View style={s.section}>
           <View style={s.sectionHead}>
             <RouteIcon size={icon.s14} color={color.mute} />
-            <Text style={s.sectionTitle}>Route</Text>
+            <Text style={s.sectionTitle}>{tr('passport.route')}</Text>
           </View>
           <View style={s.routeRow}>
             {route.map((city, i) => (
               <View key={`${city}-${i}`} style={s.routeStep}>
                 <Text style={s.routeCity} numberOfLines={1}>{city}</Text>
-                {i < route.length - 1 ? <Text style={s.routeArrow}>→</Text> : null}
+                {i < route.length - 1 ? <Text style={s.routeArrow}>{forwardArrow()}</Text> : null}
               </View>
             ))}
           </View>
@@ -198,15 +198,15 @@ function FeaturedJourney({ journey, selected }: { journey: JourneyProjection; se
       <View style={s.countsRow}>
         <View style={s.countItem}>
           <MapPin size={icon.s14} color={color.faint} />
-          <Text style={s.countText}>{places.length} {places.length === 1 ? 'place' : 'places'}</Text>
+          <Text style={s.countText}>{tr('passport.placeCount', { count: places.length })}</Text>
         </View>
         <View style={s.countItem}>
           <Images size={icon.s14} color={color.faint} />
-          <Text style={s.countText}>{journey.memoryCount} {journey.memoryCount === 1 ? 'memory' : 'memories'}</Text>
+          <Text style={s.countText}>{tr('passport.memoryCount', { count: journey.memoryCount })}</Text>
         </View>
         <View style={s.countItem}>
           <Stamp size={icon.s14} color={color.faint} />
-          <Text style={s.countText}>{journey.stampCount} {journey.stampCount === 1 ? 'stamp' : 'stamps'}</Text>
+          <Text style={s.countText}>{tr('passport.stampCount', { count: journey.stampCount })}</Text>
         </View>
       </View>
 
@@ -215,7 +215,7 @@ function FeaturedJourney({ journey, selected }: { journey: JourneyProjection; se
         <View style={s.section}>
           <View style={s.sectionHead}>
             <MapPin size={icon.s14} color={color.mute} />
-            <Text style={s.sectionTitle}>Places</Text>
+            <Text style={s.sectionTitle}>{tr('passport.places2')}</Text>
           </View>
           <View style={s.chipWrap}>
             {places.map((p, i) => <Chip key={`${p}-${i}`} label={p} />)}
@@ -228,11 +228,11 @@ function FeaturedJourney({ journey, selected }: { journey: JourneyProjection; se
         <View style={s.section}>
           <View style={s.sectionHead}>
             <Images size={icon.s14} color={color.mute} />
-            <Text style={s.sectionTitle}>Memories</Text>
+            <Text style={s.sectionTitle}>{tr('passport.memories2')}</Text>
           </View>
           {journey.memories.slice(0, 6).map((m) => (
             <View key={m.id} style={s.lineItem}>
-              <Text style={s.lineTitle} numberOfLines={1}>{m.title ?? 'Memory'}</Text>
+              <Text style={s.lineTitle} numberOfLines={1}>{m.title ?? tr('passport.memory')}</Text>
               {m.city ? <Text style={s.lineMeta} numberOfLines={1}>{m.city}</Text> : null}
             </View>
           ))}
@@ -244,13 +244,13 @@ function FeaturedJourney({ journey, selected }: { journey: JourneyProjection; se
         <View style={s.section}>
           <View style={s.sectionHead}>
             <Stamp size={icon.s14} color={color.mute} />
-            <Text style={s.sectionTitle}>Stamps</Text>
+            <Text style={s.sectionTitle}>{tr('passport.stampsLabel')}</Text>
           </View>
           <View style={s.chipWrap}>
             {journey.stamps.slice(0, 8).map((st, i) => (
               <View key={`${st.name}-${i}`} style={s.stampChip}>
                 <ShieldCheck size={icon.s14} color={color.success} />
-                <Text style={s.stampChipText} numberOfLines={1}>{st.name ?? st.city ?? 'Stamp'}</Text>
+                <Text style={s.stampChipText} numberOfLines={1}>{st.name ?? st.city ?? tr('passport.stamp')}</Text>
               </View>
             ))}
           </View>
@@ -264,15 +264,15 @@ function FeaturedJourney({ journey, selected }: { journey: JourneyProjection; se
         <View style={s.section}>
           <View style={s.sectionHead}>
             <Ticket size={icon.s14} color={color.mute} />
-            <Text style={s.sectionTitle}>Events</Text>
+            <Text style={s.sectionTitle}>{tr('passport.events')}</Text>
           </View>
           {events.slice(0, 6).map((e) => (
             <View key={e.id} style={s.lineItem}>
-              <Text style={s.lineTitle} numberOfLines={1}>{e.title ?? 'Event'}</Text>
+              <Text style={s.lineTitle} numberOfLines={1}>{e.title ?? tr('passport.event')}</Text>
               <Text style={s.lineMeta} numberOfLines={1}>
-                {[e.role === 'host' ? 'Hosted' : 'Attended', e.city, monthYear(e.startsAt)]
-                  .filter(Boolean)
-                  .join(' · ')}
+                {factLine(
+                  e.role === 'host' ? tr('passport.hosted') : tr('passport.attended'),
+                  e.city, monthYear(e.startsAt))}
               </Text>
             </View>
           ))}
@@ -286,13 +286,13 @@ function FeaturedJourney({ journey, selected }: { journey: JourneyProjection; se
         <View style={s.section}>
           <View style={s.sectionHead}>
             <Sparkles size={icon.s14} color={color.mute} />
-            <Text style={s.sectionTitle}>Recommendations</Text>
+            <Text style={s.sectionTitle}>{tr('passport.recommendations')}</Text>
           </View>
           {recommendations.slice(0, 6).map((r) => (
             <View key={r.id} style={s.lineItem}>
-              <Text style={s.lineTitle} numberOfLines={1}>{r.name ?? 'Hidden gem'}</Text>
+              <Text style={s.lineTitle} numberOfLines={1}>{r.name ?? tr('passport.hiddenGem')}</Text>
               <Text style={s.lineMeta} numberOfLines={1}>
-                {[r.category, r.neighborhood ?? r.city].filter(Boolean).join(' · ')}
+                {factLine(r.category && codeText(r.category), r.neighborhood ?? r.city)}
               </Text>
             </View>
           ))}
@@ -303,18 +303,18 @@ function FeaturedJourney({ journey, selected }: { journey: JourneyProjection; se
       <View style={s.section}>
         <View style={s.sectionHead}>
           <Users size={icon.s14} color={color.mute} />
-          <Text style={s.sectionTitle}>People</Text>
+          <Text style={s.sectionTitle}>{tr('passport.people')}</Text>
         </View>
         {people.length > 0 ? (
           <View style={s.chipWrap}>
             {people.map((p) => (
-              <Chip key={p.id} label={p.name ?? (p.handle ? `@${p.handle}` : 'Traveler')} />
+              <Chip key={p.id} label={p.name ?? (p.handle ? `@${p.handle}` : tr('passport.traveler3'))} />
             ))}
           </View>
         ) : (
           <Text style={s.peopleEmpty}>
-            Travel companions appear here when they are on Portava and you both
-            have rights to the shared Trip.
+            {tr('passport.travelCompanionsAppearHereWhenTheyPortava')
+}
           </Text>
         )}
       </View>
@@ -327,7 +327,7 @@ function FeaturedJourney({ journey, selected }: { journey: JourneyProjection; se
 function TripRow({ journey }: { journey: JourneyProjection }) {
   const range = dateRange(journey);
   return (
-    <View style={s.tripRow} accessibilityLabel={`Trip: ${journey.title}`}>
+    <View style={s.tripRow} accessibilityLabel={tr('passport.trip3', { title: journey.title })}>
       <View style={s.tripMain}>
         <View style={s.tripTitleRow}>
           <Text style={s.tripTitle} numberOfLines={1}>{journey.title}</Text>
@@ -338,7 +338,7 @@ function TripRow({ journey }: { journey: JourneyProjection }) {
           ) : null}
         </View>
         <Text style={s.tripMeta} numberOfLines={1}>
-          {[journey.durationLabel, range].filter(Boolean).join(' · ') || 'Trip'}
+          {factLine(journey.durationLabel, range) || tr('passport.trip')}
         </Text>
       </View>
       <View style={s.tripCounts}>
@@ -362,18 +362,18 @@ function Hierarchy({ journeys }: { journeys: JourneysProjection }) {
     <View style={s.hierarchy}>
       {journeys.years.map((year) => (
         <View key={String(year.year ?? 'unknown')} style={s.yearBlock}>
-          <Text style={s.yearLabel}>{year.year ?? 'Undated'}</Text>
+          <Text style={s.yearLabel}>{year.year ?? tr('passport.undated')}</Text>
           {year.countries.map((country) => (
             <View key={country.country ?? 'unknown'} style={s.countryBlock}>
               <Text style={s.countryLabel} numberOfLines={1}>
-                {country.country ?? 'Unmapped region'}
+                {country.country ? countryName(country.country) : tr('passport.unmappedRegion')}
               </Text>
               {country.cities.map((city) => (
                 <View key={city.city ?? 'unknown'} style={s.cityBlock}>
                   <View style={s.cityLabelRow}>
                     <MapPin size={icon.s14} color={color.deep} />
                     <Text style={s.cityLabel} numberOfLines={1}>
-                      {city.city ?? 'Unknown city'}
+                      {city.city ?? tr('passport.unknownCity')}
                     </Text>
                   </View>
                   <View style={s.tripList}>
@@ -395,7 +395,7 @@ function LoadingView() {
   return (
     <View style={s.center}>
       <ActivityIndicator color={color.signal} />
-      <Text style={s.centerText}>Gathering your journeys…</Text>
+      <Text style={s.centerText}>{tr('passport.gatheringYourJourneys')}</Text>
     </View>
   );
 }
@@ -404,10 +404,10 @@ function ErrorView({ message, onRetry }: { message: string; onRetry: () => void 
   return (
     <View style={s.center}>
       <RouteIcon size={icon.s26} color={color.faint} />
-      <Text style={s.centerTitle}>Couldn&apos;t load your journeys</Text>
+      <Text style={s.centerTitle}>{tr('passport.couldntLoadYourJourneys')}</Text>
       <Text style={s.centerText}>{message}</Text>
       <Pressable style={s.retryBtn} onPress={onRetry} accessibilityRole="button">
-        <Text style={s.retryText}>Tap to retry</Text>
+        <Text style={s.retryText}>{tr('passport.tapToRetry')}</Text>
       </Pressable>
     </View>
   );
@@ -417,14 +417,14 @@ function EmptyView() {
   return (
     <View style={s.center}>
       <RouteIcon size={icon.s26} color={color.faint} />
-      <Text style={s.centerTitle}>No journeys yet</Text>
+      <Text style={s.centerTitle}>{tr('passport.noJourneysYet')}</Text>
       <Text style={s.centerText}>
-        As you complete Trips and root memories and stamps to them, your travel
-        history — year by year, country by country — appears here.
+        {tr('passport.asCompleteTripsRootMemoriesStampsThem')
+}
       </Text>
-      <Pressable style={s.mapBtn} onPress={openMap} accessibilityRole="button" accessibilityLabel="Explore the Map">
+      <Pressable style={s.mapBtn} onPress={openMap} accessibilityRole="button" accessibilityLabel={tr('passport.exploreTheMap')}>
         <Compass size={icon.s16} color={color.paper} />
-        <Text style={s.mapBtnText}>Explore the Map</Text>
+        <Text style={s.mapBtnText}>{tr('passport.exploreTheMap')}</Text>
       </Pressable>
     </View>
   );
@@ -493,12 +493,12 @@ function JourneyContent({
     <View style={[s.root, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={s.header}>
-        <Pressable style={s.backBtn} onPress={() => router.back()} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
+        <Pressable style={s.backBtn} onPress={() => router.back()} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr('common.goBack')}>
           <ArrowLeft size={icon.s20} color={color.ink} />
         </Pressable>
         <View style={s.titleRow}>
           <RouteIcon size={icon.s16} color={color.deep} />
-          <Text style={s.title} numberOfLines={1}>Journeys</Text>
+          <Text style={s.title} numberOfLines={1}>{tr('passport.journeys')}</Text>
         </View>
         <View style={s.backBtn} />
       </View>
@@ -508,7 +508,7 @@ function JourneyContent({
         contentContainerStyle={[s.scrollContent, { paddingBottom: insets.bottom + space.xxl }]}
         showsVerticalScrollIndicator={false}
       >
-        <Text style={s.subtitle}>Your travel history, year by year</Text>
+        <Text style={s.subtitle}>{tr('passport.yourTravelHistoryYearYear')}</Text>
 
         {loading ? (
           <LoadingView />
@@ -517,8 +517,8 @@ function JourneyContent({
         ) : restricted ? (
           <View style={s.center}>
             <RouteIcon size={icon.s26} color={color.faint} />
-            <Text style={s.centerTitle}>Journeys are not available</Text>
-            <Text style={s.centerText}>These journeys aren&apos;t viewable right now.</Text>
+            <Text style={s.centerTitle}>{tr('passport.journeysAreNotAvailable')}</Text>
+            <Text style={s.centerText}>{tr('passport.theseJourneysArentViewableRightNow')}</Text>
           </View>
         ) : isEmpty ? (
           <EmptyView />
@@ -528,12 +528,12 @@ function JourneyContent({
             <View style={s.privacyNote}>
               <MapPin size={icon.s14} color={color.mute} />
               <Text style={s.privacyText}>
-                Countries, cities and places only — your exact locations are never shown.
+                {tr('passport.countriesCitiesPlacesOnlyExactLocations')}
               </Text>
             </View>
 
             {featured ? <FeaturedJourney journey={featured} selected={!!focusTripId} /> :
-              focusTripId ? <Text accessibilityRole="alert" style={s.centerText}>This journey is unavailable.</Text> : null}
+              focusTripId ? <Text accessibilityRole="alert" style={s.centerText}>{tr('passport.thisJourneyIsUnavailable')}</Text> : null}
 
             {journeys ? <Hierarchy journeys={journeys} /> : null}
           </>
@@ -698,7 +698,7 @@ const s = StyleSheet.create({
   countryLabel: { ...t.bodyStrong, color: color.deep, fontSize: 15 },
   cityBlock: {
     marginTop: space.xs,
-    marginLeft: space.sm,
+    marginStart: space.sm,
     gap: space.xs,
   },
   cityLabelRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },

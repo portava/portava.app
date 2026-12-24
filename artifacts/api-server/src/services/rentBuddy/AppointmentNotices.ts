@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { NotificationService } from "../notifications/NotificationService.js";
-import { NotificationRouter } from "../notifications/NotificationRouter.js";
+import { NotificationRouter } from "../notifications/NotificationRouter.js"; import { noticeLocales } from "../notifications/noticeLanguage.js";
 
 const events: Record<string, string> = {
   accept: "rent_buddy.offer_accepted",
@@ -16,13 +16,13 @@ export async function deliverAppointmentNotices(db: SupabaseClient, offerId?: st
   const { data, error } = await db.rpc("rab_claim_appointment_notices", { p_offer: offerId ?? null });
   if (error) throw error;
   const service = new NotificationService(db),
-    router = new NotificationRouter(db);
+    router = new NotificationRouter(db), locales = await noticeLocales(db, (data ?? []).map((notice: { recipient: string }) => notice.recipient));
   for (const notice of data ?? []) {
     if (notice.current) {
       const result = await service.createDetailed({
         idempotentId: notice.id,
         causalEventId: notice.id,
-        userId: notice.recipient,
+        userId: notice.recipient, locale: locales.get(notice.recipient),
         eventType: events[notice.action],
         sourceType: "booking",
         sourceId: notice.offer_id,

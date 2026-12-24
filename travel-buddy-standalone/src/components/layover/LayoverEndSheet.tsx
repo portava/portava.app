@@ -25,7 +25,7 @@
 import React, { useState } from 'react';
 import { View, Text, Pressable, Modal, StyleSheet } from 'react-native';
 import { Check, PlaneTakeoff, XCircle } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts'; import { trx } from '../../i18n/rich.ts';
 
 export interface LayoverEndSheetProps {
   visible: boolean;
@@ -41,10 +41,10 @@ export function LayoverEndSheet({ visible, stampCity, busy = false, onCancel, on
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel}>
-      <Pressable style={styles.backdrop} onPress={onCancel} accessibilityLabel="Keep going">
+      <Pressable style={styles.backdrop} onPress={onCancel} accessibilityLabel={tr('layover.keepGoing')}>
         <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()} testID="layover-end-sheet">
-          <Text style={styles.title}>How did this layover end?</Text>
-          <Text style={styles.body}>Your plan stays saved in your history either way.</Text>
+          <Text style={styles.title}>{tr('layover.howDidLayoverEnd')}</Text>
+          <Text style={styles.body}>{tr('layover.yourPlanStaysSavedHistoryEitherWay')}</Text>
 
           {stampCity && (
             <Pressable
@@ -58,8 +58,8 @@ export function LayoverEndSheet({ visible, stampCity, busy = false, onCancel, on
                 {keepStamp ? <Check size={13} color={color.paper} /> : null}
               </View>
               <Text style={styles.electionText}>
-                Add {stampCity} to my Passport{'\n'}
-                <Text style={styles.electionHint}>Only if you made your flight. Off by default.</Text>
+                {trx('layover.addToMyPassport', { stampCity, text: <Text style={styles.electionHint}>{tr('layover.onlyIfMadeFlightOffDefault')}</Text> })
+}
               </Text>
             </Pressable>
           )}
@@ -82,8 +82,8 @@ export function LayoverEndSheet({ visible, stampCity, busy = false, onCancel, on
               {keepMemory ? <Check size={13} color={color.paper} /> : null}
             </View>
             <Text style={styles.electionText}>
-              Keep a private Memory of this layover{'\n'}
-              <Text style={styles.electionHint}>Only you can see it until you share it. Off by default.</Text>
+              {trx('layover.keepPrivateMemoryLayover', { text: <Text style={styles.electionHint}>{tr('layover.onlyCanSeeUntilShareOffDefault')}</Text> })
+}
             </Text>
           </Pressable>
 
@@ -104,8 +104,8 @@ export function LayoverEndSheet({ visible, stampCity, busy = false, onCancel, on
               {makePostcard ? <Check size={13} color={color.paper} /> : null}
             </View>
             <Text style={styles.electionText}>
-              Make a postcard of this layover{'\n'}
-              <Text style={styles.electionHint}>Opens the postcard composer after you end it. Off by default.</Text>
+              {trx('layover.makePostcardLayover', { text: <Text style={styles.electionHint}>{tr('layover.opensPostcardComposerAfterEndOffDefault')}</Text> })
+}
             </Text>
           </Pressable>
 
@@ -117,7 +117,7 @@ export function LayoverEndSheet({ visible, stampCity, busy = false, onCancel, on
             testID="layover-end-completed"
           >
             <PlaneTakeoff size={15} color={color.paper} />
-            <Text style={styles.primaryText}>{busy ? 'Ending…' : 'I made my flight'}</Text>
+            <Text style={styles.primaryText}>{busy ? tr('layover.ending') : tr('layover.iMadeMyFlight')}</Text>
           </Pressable>
 
           <Pressable
@@ -128,11 +128,11 @@ export function LayoverEndSheet({ visible, stampCity, busy = false, onCancel, on
             testID="layover-end-cancelled"
           >
             <XCircle size={15} color={color.signalDim} />
-            <Text style={styles.destructiveText}>I'm ending it early</Text>
+            <Text style={styles.destructiveText}>{tr('layover.imEndingItEarly')}</Text>
           </Pressable>
 
           <Pressable style={styles.btn} onPress={onCancel} accessibilityRole="button" testID="layover-end-keep-going">
-            <Text style={styles.cancelText}>Keep going</Text>
+            <Text style={styles.cancelText}>{tr('layover.keepGoing')}</Text>
           </Pressable>
         </Pressable>
       </Pressable>

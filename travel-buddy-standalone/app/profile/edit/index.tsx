@@ -11,7 +11,7 @@ import {
 import {
   SettingsScreen, SettingsSection, SettingsRow, SettingsDivider,
 } from '../../../src/components/settings/SettingsUI';
-import { PP } from '../../../src/theme/passportTokens';
+import { PP } from '../../../src/theme/passportTokens'; import { AppLanguageRow } from '../../../src/components/settings/AppLanguageLinks'; import { tr } from '../../../src/i18n/index.ts';
 
 const ICON = 18;
 
@@ -19,70 +19,70 @@ export default function EditSettingsHub() {
   const go = (path: string) => () => router.push(path as any);
 
   return (
-    <SettingsScreen title="Edit & Settings" subtitle="Your profile, privacy, and account">
-      <SettingsSection title="Profile">
+    <SettingsScreen title={tr('profile.editSettings')} subtitle={tr('profile.yourProfilePrivacyAccount')}>
+      <SettingsSection title={tr('profile.profile')}>
         <SettingsRow
           icon={<User size={ICON} color={PP.ink} />}
-          title="Identity"
-          subtitle="Name, username, bio, home city, languages"
+          title={tr('profile.identity')}
+          subtitle={tr('profile.nameUsernameBioHomeCityLanguages')}
           onPress={go('/profile/edit/identity')}
         />
         <SettingsDivider />
         <SettingsRow
           icon={<Camera size={ICON} color={PP.ink} />}
-          title="Photos & Appearance"
-          subtitle="Profile photo and cover backdrop"
+          title={tr('profile.photosAppearance')}
+          subtitle={tr('profile.profilePhotoCoverBackdrop')}
           onPress={go('/profile/edit/photos')}
         />
         <SettingsDivider />
         <SettingsRow
           icon={<LayoutGrid size={ICON} color={PP.ink} />}
-          title="Passport Layout"
-          subtitle="Arrange your passport sections"
+          title={tr('profile.passportLayout')}
+          subtitle={tr('profile.arrangeYourPassportSections')}
           onPress={go('/profile/edit/passport-layout')}
         />
         <SettingsDivider />
         <SettingsRow
           icon={<Heart size={ICON} color={PP.ink} />}
-          title="About Me"
-          subtitle="Interests and travel style"
+          title={tr('profile.aboutMe')}
+          subtitle={tr('profile.interestsAndTravelStyle')}
           onPress={go('/profile/edit/about')}
         />
         <SettingsDivider />
         <SettingsRow
           icon={<Compass size={ICON} color={PP.ink} />}
-          title="Travel Profile"
-          subtitle="Pace, budget, planning style, meetups"
+          title={tr('profile.travelProfile')}
+          subtitle={tr('profile.paceBudgetPlanningStyleMeetups')}
           onPress={go('/profile/edit/travel-profile')}
         />
         <SettingsDivider />
         <SettingsRow
           icon={<BookMarked size={ICON} color={PP.ink} />}
-          title="Passports"
-          subtitle="Saved for trip entry and visa checks"
+          title={tr('profile.passports')}
+          subtitle={tr('profile.savedTripEntryVisaChecks')}
           onPress={go('/profile/edit/passports')}
         />
       </SettingsSection>
 
-      <SettingsSection title="Privacy & Safety">
+      <SettingsSection title={tr('profile.privacySafety')}>
         <SettingsRow
           icon={<Eye size={ICON} color={PP.ink} />}
-          title="Privacy & Visibility"
-          subtitle="Who can see your profile and activity"
+          title={tr('profile.privacyVisibility')}
+          subtitle={tr('profile.whoCanSeeProfileActivity')}
           onPress={go('/profile/edit/privacy')}
         />
         <SettingsDivider />
         <SettingsRow
           icon={<Shield size={ICON} color={PP.ink} />}
-          title="Safety & Verification"
-          subtitle="Verification, blocked users, emergency contacts"
+          title={tr('profile.safetyVerification')}
+          subtitle={tr('profile.verificationBlockedUsersEmergencyContacts')}
           onPress={go('/profile/edit/safety')}
         />
         <SettingsDivider />
         <SettingsRow
           icon={<MapPin size={ICON} color={PP.ink} />}
-          title="Location & Availability"
-          subtitle="Location sharing, Find Your Circle"
+          title={tr('profile.locationAvailability')}
+          subtitle={tr('profile.locationSharingFindCircle')}
           onPress={go('/profile/edit/location')}
         />
         <SettingsDivider />
@@ -91,54 +91,54 @@ export default function EditSettingsHub() {
             /settings hub screen is orphaned; nothing navigates to it.) */}
         <SettingsRow
           icon={<Radio size={ICON} color={PP.ink} />}
-          title="Live Intel & Contributions"
-          subtitle="Intelligence Contributions consent, capture prompts"
+          title={tr('profile.liveIntelContributions')}
+          subtitle={tr('profile.intelligenceContributionsConsentCapture')}
           onPress={go('/settings/intel-prompts')}
         />
       </SettingsSection>
 
-      <SettingsSection title="Help &amp; Navigation">
+      <SettingsSection title={tr('profile.helpNavigation')}>
         <SettingsRow
           icon={<Map size={ICON} color={PP.ink} />}
-          title="Explore Portava"
-          subtitle="Browse all features and screens in one place"
+          title={tr('profile.explorePortava')}
+          subtitle={tr('profile.browseAllFeaturesScreensOnePlace')}
           onPress={go('/explore-portava')}
         />
       </SettingsSection>
 
-      <SettingsSection title="App">
+      <SettingsSection title={tr('profile.app')}><AppLanguageRow /><SettingsDivider />
         <SettingsRow
           icon={<Globe size={ICON} color={PP.ink} />}
-          title="Content Language"
-          subtitle="Language for feed and post translations"
+          title={tr('profile.contentLanguage')}
+          subtitle={tr('profile.languageFeedPostTranslations')}
           onPress={go('/profile/edit/content-language')}
         />
         <SettingsDivider />
         <SettingsRow
           icon={<Bell size={ICON} color={PP.ink} />}
-          title="Notifications"
-          subtitle="What you get notified about"
+          title={tr('profile.notifications')}
+          subtitle={tr('profile.whatGetNotifiedAbout')}
           onPress={go('/profile/edit/notifications')}
         />
         <SettingsDivider />
         <SettingsRow
           icon={<Phone size={ICON} color={PP.ink} />}
-          title="Calling"
-          subtitle="Who can call you, video calls"
+          title={tr('profile.calling')}
+          subtitle={tr('profile.whoCanCallVideoCalls')}
           onPress={go('/profile/edit/calling')}
         />
         <SettingsDivider />
         <SettingsRow
           icon={<Link2 size={ICON} color={PP.ink} />}
-          title="Connected Features"
-          subtitle="Telegraph, Rent a Buddy, tags, translation"
+          title={tr('profile.connectedFeatures')}
+          subtitle={tr('profile.telegraphRentBuddyTagsTranslation')}
           onPress={go('/profile/edit/connected')}
         />
         <SettingsDivider />
         <SettingsRow
           icon={<KeyRound size={ICON} color={PP.ink} />}
-          title="Account"
-          subtitle="Email, deactivate, delete, log out"
+          title={tr('profile.account')}
+          subtitle={tr('profile.emailDeactivateDeleteLogOut')}
           onPress={go('/profile/edit/account')}
         />
       </SettingsSection>

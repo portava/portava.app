@@ -12,7 +12,7 @@ import { CandidateInbox } from '../../src/features/memories/candidates/Candidate
 import { SharedExperienceInvitations } from '../../src/features/memories/SharedExperienceInvitations.tsx';
 import { Pressable, Text } from 'react-native';
 import { router } from 'expo-router';
-import { color, space } from '../../src/theme/tokens.ts';
+import { color, space } from '../../src/theme/tokens.ts'; import { tr } from '../../src/i18n/index.ts';
 
 export default function MemoryTimelineRoute() {
   const load = useCallback<MemoryRowsLoad>(async access => {
@@ -24,20 +24,20 @@ export default function MemoryTimelineRoute() {
       rows: res.rows.map((r) => {
         const people = r.people?.length ?? 0;
         const photos = r.media_count ?? 0;
-        const bits = [formatMemoryDate(r.occurred_at), photos ? `${photos} photo${photos === 1 ? '' : 's'}` : null, people ? `with ${people} ${people === 1 ? 'person' : 'people'}` : null];
-        return { memoryId: r.memory_id, title: r.title || 'Untitled memory', subtitle: placeLine(r.location_city, r.location_country), meta: bits.filter(Boolean).join(' · ') || null };
+        const bits = [formatMemoryDate(r.occurred_at), photos ? tr('memories.photoCount', { count: photos }) : null, people ? tr('memories.withPeople', { count: people }) : null];
+        return { memoryId: r.memory_id, title: r.title || tr('memories.untitledMemory'), subtitle: placeLine(r.location_city, r.location_country), meta: bits.filter(Boolean).join(' · ') || null };
       }),
     };
   }, []);
   return (
     <MemoryRowsScreen
       testID="memory-timeline-screen"
-      title="Your timeline"
-      intro="Only you can see this."
-      header={access => <><Pressable accessibilityRole="button" onPress={() => access.isCurrent() && router.push('/memory/chapters' as never)} style={{ padding: space.lg }}><Text style={{ color: color.deep }}>Your Life Chapters</Text></Pressable><SharedExperienceInvitations access={access} /><CandidateInbox access={access} /></>}
+      title={tr('memories.yourTimeline')}
+      intro={tr('memories.onlyCanSee')}
+      header={access => <><Pressable accessibilityRole="button" onPress={() => access.isCurrent() && router.push('/memory/chapters' as never)} style={{ padding: space.lg }}><Text style={{ color: color.deep }}>{tr('memories.yourLifeChapters')}</Text></Pressable><SharedExperienceInvitations access={access} /><CandidateInbox access={access} /></>}
       load={load}
-      emptyTitle="No memories yet"
-      emptyBody="Memories you make from your trips and places will line up here."
+      emptyTitle={tr('memories.noMemoriesYet')}
+      emptyBody={tr('memories.memoriesMakeFromTripsPlacesWillLine')}
     />
   );
 }

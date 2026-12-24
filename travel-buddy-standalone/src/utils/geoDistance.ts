@@ -4,7 +4,7 @@
  * Keep the Haversine formula in one place so every location-aware screen
  * uses an identical implementation and the maths stay testable in isolation.
  */
-
+import { formatSpan, tr } from '../i18n/index.ts';
 /** Returns the great-circle distance in kilometres between two WGS-84 points. */
 export function haversineKm(
   lat1: number,
@@ -33,13 +33,13 @@ export function haversineKm(
 export function travelTimeLabel(distKm: number): string {
   if (distKm < 2) {
     const walkMin = Math.max(1, Math.round(distKm * 12)); // ~5 km/h
-    return `${walkMin} min walk`;
+    return tr('time.walk', { span: formatSpan(walkMin, 'minute', 'short') });
   }
   if (distKm < 6) {
     const walkMin = Math.round(distKm * 12);
     const driveMin = Math.max(1, Math.round(distKm * 2)); // ~30 km/h city
-    return `${walkMin} min walk · ${driveMin} min drive`;
+    return `${tr('time.walk', { span: formatSpan(walkMin, 'minute', 'short') })} · ${tr('time.drive', { span: formatSpan(driveMin, 'minute', 'short') })}`;
   }
   const driveMin = Math.max(1, Math.round(distKm * 2));
-  return `~${driveMin} min drive`;
+  return `~${tr('time.drive', { span: formatSpan(driveMin, 'minute', 'short') })}`;
 }

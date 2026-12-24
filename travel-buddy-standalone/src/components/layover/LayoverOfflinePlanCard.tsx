@@ -43,7 +43,7 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { MapPin, Plane } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
-import { fmtDur } from './layoverFormat.ts';
+import { fmtDur } from './layoverFormat.ts'; import { cityAndCountry, phraseLanguage, phraseMeaning } from './layoverWords.ts';
 import { bundleFreshness, describeCachedPhrases, describeCrewMeetingPointCapability } from './layoverReturnFacts.ts';
 import type { CachedLayoverPlan } from '../../lib/layoverPlanCache.ts';
 import type { LocalReplanDecision, LocalReplanRefusal } from './layoverLocalReplan.ts';
@@ -73,17 +73,17 @@ interface Props {
  */
 const REFUSAL_COPY: Record<LocalReplanRefusal, string> = {
   bundle_stale:
-    'This answer is older than it is meant to be relied on, so nothing new can be worked out from it offline.',
+    tr('layover.thisAnswerOlderThanMeantReliedSo'),
   schedule_changed_since_certification:
-    'Your flight times changed after this was certified, so it is about a different flight.',
+    tr('layover.yourFlightTimesChangedAfterCertified'),
   already_past_hard_return:
-    'The certified return time has passed. Head back to the airport now.',
+    tr('layover.theCertifiedReturnTimeHasPassedHead'),
 };
 
 function km(metres: number): string {
   return metres >= 10_000
-    ? `${Math.round(metres / 1000)} km`
-    : `${Math.round(metres / 100) / 10} km`;
+    ? formatDistance(Math.round(metres / 1000), 'km')
+    : formatDistance(Math.round(metres / 100) / 10, 'km');
 }
 
 export function LayoverOfflinePlanCard({ plan, replan, nowMs }: Props) {
@@ -93,14 +93,14 @@ export function LayoverOfflinePlanCard({ plan, replan, nowMs }: Props) {
   // The same three standings `describeDeadline` uses, and the same words: an
   // unparseable instant is UNKNOWN age, which is not the same as fresh.
   const staleness = !freshness.known
-    ? 'Last certified — age unknown. Re-check before you rely on it.'
+    ? tr('layover.lastCertifiedAgeUnknownReCheckBefore')
     : freshness.stale
-      ? `Last certified ${freshness.ageMinutes} min ago — this plan may be out of date.`
+      ? tr('layover.lastCertifiedPlanMayOutDate', { ago: formatAgo(freshness.ageMinutes, 'minute', 'short') })
       : null;
 
   return (
     <View style={styles.card} testID="layover-cached-plan">
-      <Text style={styles.label}>Your last certified plan</Text>
+      <Text style={styles.label}>{tr('layover.yourLastCertifiedPlan')}</Text>
 
       {/* L151 — the airport half. The one place the traveller has to be back at,
           kept through the network dying. */}
@@ -109,7 +109,7 @@ export function LayoverOfflinePlanCard({ plan, replan, nowMs }: Props) {
         <Text style={styles.airportText}>
           {plan.airport.iataCode}
           {plan.airport.name ? ` — ${plan.airport.name}` : ''}
-          {plan.airport.city ? `, ${plan.airport.city}` : ''}
+          {plan.airport.city ? `, ${cityAndCountry(plan.airport.city, null)}` : ''}
         </Text>
       </View>
 
@@ -121,14 +121,14 @@ export function LayoverOfflinePlanCard({ plan, replan, nowMs }: Props) {
             <MapPin size={13} color={color.faint} />
             <Text style={styles.stopText}>
               {s.title} · {fmtDur(s.durationMin)}
-              {s.travelMin > 0 ? ` · ${fmtDur(s.travelMin)} to get there` : ''}
-              {s.insideAirport ? ' · inside the airport' : ''}
+              {s.travelMin > 0 ? ` · ${tr('layover.toGetThere', { dur: fmtDur(s.travelMin) })}` : ''}
+              {s.insideAirport ? ` · ${tr('layover.insideTheAirport2')}` : ''}
             </Text>
           </View>
         ))
       ) : (
         <Text style={styles.stopText} testID="layover-cached-plan-empty">
-          No stops were on this plan when it was last certified.
+          {tr('layover.noStopsWerePlanWhenLastCertified')}
         </Text>
       )}
 
@@ -136,12 +136,12 @@ export function LayoverOfflinePlanCard({ plan, replan, nowMs }: Props) {
       {plan.routedMap || plan.abortReturnRoute ? <LayoverRoutedMapPanel data={plan.routedMap ?? null} selectedRecommendationIds={plan.routedMap?.cards.map(c => c.id)} timezone={plan.airport.timezone} nowMs={nowMs} offline abortRoute={plan.abortReturnRoute} /> : plan.envelope && (
         <View style={styles.envelopeBox} testID="layover-cached-plan-envelope">
           <Text style={styles.envelopeText}>
-            Beyond about {km(plan.envelope.radiusMetres)} from this airport, nothing fitted the{' '}
-            {fmtDur(plan.envelope.usableMinutes)} window at any speed.
+            {tr('layover.beyondAboutFromAirportNothingFitted', { km: km(plan.envelope.radiusMetres), dur: fmtDur(plan.envelope.usableMinutes) })
+}
           </Text>
           <Text style={styles.envelopeText}>
-            Planning ran to about {km(plan.envelope.plannedRadiusMetres)}. Being inside that is not
-            a promise anything fits — no route was ever measured.
+            {tr('layover.planningRanAboutBeingInsideNotPromise', { km: km(plan.envelope.plannedRadiusMetres) })
+}
           </Text>
         </View>
       )}
@@ -162,11 +162,11 @@ export function LayoverOfflinePlanCard({ plan, replan, nowMs }: Props) {
         }
         return (
           <View testID="layover-cached-plan-phrases">
-            {phrases.set.languageOptions?.length ? <LayoverPhraseOptions set={phrases.set} /> : <Text style={styles.stopText}>Phrases in {phrases.set.languageName}</Text>}
+            {phrases.set.languageOptions?.length ? <LayoverPhraseOptions set={phrases.set} airport={airportName(plan.airport)} /> : <Text style={styles.stopText}>{tr('layover.phrasesIn', { languageName: phraseLanguage(phrases.set.language, phrases.set.languageName) })}</Text>}
             {(phrases.set.languageOptions?.length ? [] : phrases.set.phrases).map((p) => (
               <View key={p.key} testID={`layover-cached-plan-phrase-${p.key}`}>
                 <Text style={styles.stopText}>{p.local}</Text>
-                <Text style={styles.envelopeText}>{p.english}</Text>
+                <Text style={styles.envelopeText}>{phraseMeaning(p, airportName(plan.airport))}</Text>
               </View>
             ))}
           </View>
@@ -180,8 +180,8 @@ export function LayoverOfflinePlanCard({ plan, replan, nowMs }: Props) {
       {replan && (
         replan.allowed && replan.conservativeUsableMinutes != null ? (
           <Text style={styles.replan} testID="layover-cached-plan-replan">
-            Working offline, assume no more than {fmtDur(replan.conservativeUsableMinutes)} of
-            usable time — the certified window less how old this answer is.
+            {tr('layover.workingOfflineAssumeNoMoreThanUsable', { dur: fmtDur(replan.conservativeUsableMinutes) })
+}
           </Text>
         ) : (
           <View testID="layover-cached-plan-replan-refused">
@@ -219,4 +219,7 @@ const styles = StyleSheet.create({
 
 import { LayoverRoutedMapPanel } from './LayoverRoutedMapPanel.tsx';
 import { LayoverPhraseOptions } from './LayoverPhraseOptions.tsx';
-import { LayoverCachedFlightStatus } from './LayoverCachedFlightStatus.tsx';
+import { LayoverCachedFlightStatus } from './LayoverCachedFlightStatus.tsx'; import { formatAgo, formatDistance, tr } from '../../i18n/index.ts';
+
+/** The airport the way the saved phrases name it: "Taoyuan International Airport (TPE)". */
+const airportName = (a: CachedLayoverPlan['airport']): string => (a.name ? `${a.name} (${a.iataCode})` : a.iataCode);

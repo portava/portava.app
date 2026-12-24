@@ -98,3 +98,11 @@ describe('LivingDestinationPage — Official Info hours (lead ruling D-67)', () 
     expect(queryByText('Mo-Su 07:00-17:00')).toBeNull();
   });
 });
+
+describe('LivingDestinationPage — the summary of a place', () => {
+  it('shows the text of the summary the server sends, which carries its date and a note as well', async () => {
+    const aiSummary = { text: 'Du khách khen cà phê ở đây.', groundedOn: 'community+official', generatedAt: '2026-10-06T00:00:00Z', disclaimer: 'x' };
+    const { getByText } = await render(<LivingDestinationPage place={PLACE} living={{ ...makeLiving(null), aiSummary }} />);
+    expect(getByText('Du khách khen cà phê ở đây.')).toBeTruthy();
+  });
+});

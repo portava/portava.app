@@ -25,7 +25,7 @@ import type { Place } from '../../lib/location/placeTypes.ts';
 
 // Keep GpsCaptureResult exported for backward compat with machines/tests.
 export type { GpsCaptureResult } from './GpsLocationCapture.machine';
-import { runPlaceCapture } from './GpsLocationCapture.machine';
+import { runPlaceCapture } from './GpsLocationCapture.machine'; import { tr } from '../../i18n/index.ts'; import { shownPlace } from '../../lib/location/shownPlace.ts';
 
 interface Props {
   onCapture: (place: Place | null) => void;
@@ -92,7 +92,7 @@ export function GpsLocationCapture({ onCapture, initialLabel, initialLat, initia
     return (
       <View style={s.row}>
         <ActivityIndicator size="small" color="#4C8BF5" />
-        <Text style={s.loadingText}>Getting your location…</Text>
+        <Text style={s.loadingText}>{tr('discovery.gettingYourLocation')}</Text>
       </View>
     );
   }
@@ -102,11 +102,11 @@ export function GpsLocationCapture({ onCapture, initialLabel, initialLat, initia
       <View style={s.successBox}>
         <Ionicons name="location" size={18} color="#4C8BF5" />
         <View style={{ flex: 1 }}>
-          <Text style={s.successLabel}>Location pinned</Text>
-          <Text style={s.successValue} numberOfLines={2}>{label}</Text>
+          <Text style={s.successLabel}>{tr('discovery.locationPinned')}</Text>
+          <Text style={s.successValue} numberOfLines={2}>{shownPlace(label)}</Text>
         </View>
         <TouchableOpacity onPress={reset} hitSlop={8}>
-          <Text style={s.changeLink}>Change</Text>
+          <Text style={s.changeLink}>{tr('common.change')}</Text>
         </TouchableOpacity>
         <MapLocationPicker
           visible={pickerOpen}
@@ -126,17 +126,17 @@ export function GpsLocationCapture({ onCapture, initialLabel, initialLat, initia
         <View style={{ flex: 1 }}>
           <Text style={s.messageText}>
             {IN_BROWSER
-              ? "Location permission is off. Allow it for this page in your browser's settings, then try again."
-              : 'Location permission is off. Enable it in device Settings, or pick on the map instead.'}
+              ? tr('discovery.locationPermissionOffAllowPageBrowsers')
+              : tr('discovery.locationPermissionOffEnableDeviceSettings')}
           </Text>
           <View style={s.deniedActions}>
             {IN_BROWSER ? <TouchableOpacity onPress={capture} hitSlop={4}>
-              <Text style={s.retryLink}>Try again</Text>
+              <Text style={s.retryLink}>{tr('common.tryAgain')}</Text>
             </TouchableOpacity> : <><TouchableOpacity onPress={() => Linking.openSettings()} hitSlop={4}>
-              <Text style={s.settingsLink}>Open Settings</Text>
+              <Text style={s.settingsLink}>{tr('common.openSettings')}</Text>
             </TouchableOpacity>
             <TouchableOpacity onPress={() => setPickerOpen(true)} hitSlop={4}>
-              <Text style={s.settingsLink}>Pick on map</Text>
+              <Text style={s.settingsLink}>{tr('discovery.pickOnMap')}</Text>
             </TouchableOpacity></>}
           </View>
         </View>
@@ -158,15 +158,15 @@ export function GpsLocationCapture({ onCapture, initialLabel, initialLat, initia
         <View style={{ flex: 1 }}>
           <Text style={s.messageText}>
             {IN_BROWSER
-              ? "Couldn't get your location. Check that location is on for this device and try again."
-              : "Couldn't get your location. Check that GPS is enabled and try again, or pick on the map."}
+              ? tr('discovery.couldntGetLocationCheckLocationDevice')
+              : tr('discovery.couldntGetLocationCheckGpsEnabledTry')}
           </Text>
           <View style={s.deniedActions}>
             <TouchableOpacity onPress={capture} hitSlop={4}>
-              <Text style={s.retryLink}>Try again</Text>
+              <Text style={s.retryLink}>{tr('common.tryAgain')}</Text>
             </TouchableOpacity>
             {IN_BROWSER ? null : <TouchableOpacity onPress={() => setPickerOpen(true)} hitSlop={4}>
-              <Text style={s.retryLink}>Pick on map</Text>
+              <Text style={s.retryLink}>{tr('discovery.pickOnMap')}</Text>
             </TouchableOpacity>}
           </View>
         </View>
@@ -185,12 +185,12 @@ export function GpsLocationCapture({ onCapture, initialLabel, initialLat, initia
     <View style={s.idleWrap}>
       <TouchableOpacity style={s.captureBtn} onPress={capture} activeOpacity={0.75}>
         <Ionicons name="location-outline" size={18} color="#4C8BF5" />
-        <Text style={s.captureBtnText}>Use my current location</Text>
+        <Text style={s.captureBtnText}>{tr('discovery.useMyCurrentLocation')}</Text>
       </TouchableOpacity>
 
       {IN_BROWSER ? null : <TouchableOpacity style={s.mapBtn} onPress={() => setPickerOpen(true)} activeOpacity={0.75}>
         <Ionicons name="map-outline" size={18} color="#8A9BB5" />
-        <Text style={s.mapBtnText}>Pick on map</Text>
+        <Text style={s.mapBtnText}>{tr('discovery.pickOnMap')}</Text>
       </TouchableOpacity>}
 
       <MapLocationPicker

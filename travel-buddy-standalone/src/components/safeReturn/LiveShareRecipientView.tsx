@@ -12,7 +12,7 @@ import { areaAgeCopy, classifyRecipientResponse, type RecipientOutcome } from '.
 import { fetchOwnedApi, type OwnedApiContext } from '../../services/ownedApiRequest.ts';
 import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { formatTime, formatSpan, formatCountdown as countdownText, tr } from '../../i18n/index.ts';
 
 interface Props {
   shareId: string;
@@ -20,10 +20,10 @@ interface Props {
 }
 
 function formatCountdown(secs: number): string {
-  if (secs <= 0) return 'Expired';
+  if (secs <= 0) return tr('safety.expired');
   const m = Math.floor(secs / 60);
   const s = secs % 60;
-  return m > 0 ? `${m}m ${String(s).padStart(2, '0')}s` : `${s}s`;
+  return m > 0 ? countdownText(m, 'minute', s) : formatSpan(s, 'second');
 }
 
 async function fetchRecipientView(shareId: string, context: OwnedApiContext): Promise<RecipientOutcome & {temporary?: boolean}> {
@@ -44,20 +44,20 @@ async function fetchRecipientView(shareId: string, context: OwnedApiContext): Pr
     if (s.status !== 'active' || (!timed && !unlimited)) return classifyRecipientResponse(null, null);
     return outcome;
   } catch (error) {
-    const temporary = error instanceof Error &&
-      /^(offline|network request failed|failed to fetch|request timed out\. try again\.)$/i.test(error.message);
+    const temporary = error instanceof Error && // fetchOwnedApi says that the time ran out in the person's language, with this same text
+      (error.message === tr('ui.requestTimedOutTryAgain') || /^(offline|network request failed|failed to fetch)$/i.test(error.message));
     return {...classifyRecipientResponse(null, null), temporary};
   }
 }
 
 function ended(): RecipientOutcome {
-  return {kind:'ended', message:'The location is no longer available.'};
+  return {kind:'ended', message:tr('safety.theLocationNoLongerAvailable')};
 }
 
 const REFRESH_MS = 60_000; const END_WAIT_MS = 2_000, END_QUESTIONS = 3; // our countdown ends a little before the server's, which must see the end as well
 
 function clockTime(ms: number): string {
-  return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return formatTime(ms, { hour: '2-digit', minute: '2-digit' });
 }
 
 export function LiveShareRecipientView(props: Props) {
@@ -91,7 +91,7 @@ function RecipientView({ shareId, onMessage, onOpenShare }: Props) {
     if (afterEnd && !await waitOutEnd(request, pending, endQuestions, retire)) return;
     const owner = captureMessagingOwnerRequest();
     if (!owner) {
-      retire({kind:'error', message:'Please sign in again to view this live share.'});
+      retire({kind:'error', message:tr('safety.pleaseSignAgainViewLiveShare')});
       return;
     }
     if (silent) setRefreshing(true);
@@ -153,7 +153,7 @@ function RecipientView({ shareId, onMessage, onOpenShare }: Props) {
     return (
       <View style={styles.center} testID="live-share-loading">
         <ActivityIndicator color={color.deep} />
-        <Text style={styles.loadingText}>Loading share details…</Text>
+        <Text style={styles.loadingText}>{tr('safety.loadingShareDetails')}</Text>
       </View>
     );
   }
@@ -162,13 +162,13 @@ function RecipientView({ shareId, onMessage, onOpenShare }: Props) {
     return (
       <View style={styles.center} testID={`live-share-${outcome.kind}`}>
         <Text style={styles.errorText} accessibilityRole="alert" accessibilityLiveRegion="assertive">
-          {outcome.kind === 'ended' ? `This live share has ended. ${outcome.message}` : outcome.message}
+          {outcome.kind === 'ended' ? tr('safety.thisLiveShareHasEnded', { message: outcome.message }) : outcome.message}
         </Text>
         {outcome.kind === 'error' && (
-          <Pressable style={styles.retryBtn} onPress={() => load(false)} accessibilityRole="button" accessibilityLabel="Retry">
-            <Text style={styles.retryText}>Retry</Text>
+          <Pressable style={styles.retryBtn} onPress={() => load(false)} accessibilityRole="button" accessibilityLabel={tr('common.retry')}>
+            <Text style={styles.retryText}>{tr('common.retry')}</Text>
           </Pressable>
-        )}{outcome.kind === 'ended' && outcome.newerShareId && onOpenShare && <Pressable style={styles.retryBtn} onPress={() => onOpenShare(outcome.newerShareId!)} accessibilityRole="button" accessibilityLabel="Open the current share"><Text style={styles.retryText}>Open the current share</Text></Pressable>}
+        )}{outcome.kind === 'ended' && outcome.newerShareId && onOpenShare && <Pressable style={styles.retryBtn} onPress={() => onOpenShare(outcome.newerShareId!)} accessibilityRole="button" accessibilityLabel={tr('safety.openTheCurrentShare')}><Text style={styles.retryText}>{tr('safety.openTheCurrentShare')}</Text></Pressable>}
       </View>
     );
   }
@@ -188,7 +188,7 @@ function RecipientView({ shareId, onMessage, onOpenShare }: Props) {
         </View>
 
         <Text style={styles.userName}>{share.sharingUserName}</Text>
-        <Text style={styles.label}>is sharing their approximate location</Text>
+        <Text style={styles.label}>{tr('safety.isSharingTheirApproximateLocation')}</Text>
 
         <View style={styles.areaBox}>
           <MapPin size={14} color={color.mute} />
@@ -198,27 +198,27 @@ function RecipientView({ shareId, onMessage, onOpenShare }: Props) {
 
         <View style={styles.countdownRow}>
           <Clock size={14} color={color.deep} />
-          <Text style={styles.countdown}>{secs === null ? 'Sharing until they stop' : `Ends in ${formatCountdown(secs)}`}</Text>
+          <Text style={styles.countdown}>{secs === null ? tr('safety.sharingUntilTheyStop') : tr('safety.endsIn', { countdown: formatCountdown(secs) })}</Text>
         </View>
 
         <Pressable style={styles.refreshRow} onPress={() => { void load(true); }}
-          disabled={refreshing} accessibilityRole="button" accessibilityLabel={refreshFailed ? `Refresh. Showing the area from ${clockTime(updatedAt)}` : 'Refresh'}
+          disabled={refreshing} accessibilityRole="button" accessibilityLabel={refreshFailed ? tr('safety.refreshShowingAreaFrom', { clockTime: clockTime(updatedAt) }) : tr('common.refresh')}
           accessibilityState={{disabled:refreshing, busy:refreshing}}>
           {refreshing ? <ActivityIndicator size="small" color={color.deep} /> : <RefreshCw size={13} color={color.deep} />}
           <Text style={styles.refreshText}>{refreshFailed
-            ? `Couldn't refresh · showing the area from ${clockTime(updatedAt)}`
-            : `Updated ${clockTime(updatedAt)} · Refresh`}</Text>
+            ? tr('safety.couldntRefreshShowingAreaFrom', { clockTime: clockTime(updatedAt) })
+            : tr('safety.updatedRefresh', { clockTime: clockTime(updatedAt) })}</Text>
         </Pressable>
 
         {onMessage && (
           <Pressable accessibilityRole="button" style={styles.messageBtn} onPress={() => onMessage(share.sharingUserName)}>
             <MessageCircle size={16} color="#fff" />
-            <Text style={styles.messageBtnText}>Message {share.sharingUserName}</Text>
+            <Text style={styles.messageBtnText}>{tr('safety.message', { sharingUserName: share.sharingUserName })}</Text>
           </Pressable>
         )}
 
         <Text style={styles.privacyNote}>
-          Only approximate area is shared. Exact GPS is never visible.
+          {tr('safety.onlyApproximateAreaSharedExactGpsNever')}
         </Text>
       </View>
     </ScrollView>

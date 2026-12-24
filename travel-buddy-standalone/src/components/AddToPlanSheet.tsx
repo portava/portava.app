@@ -9,18 +9,18 @@ import { createPlanItem } from '../features/trips/planning/tripPlan.ts';
 import { color, space, radius, type as t } from '../theme/tokens.ts';
 import { DatePickerField } from './DateTimePickerField';
 import { DAY_NEEDED } from '../lib/planTime.ts';
-import { LockTypeSelector } from './itinerary/LockTypeSelector.tsx';
+import { LockTypeSelector } from './itinerary/LockTypeSelector.tsx'; import { tr } from '../i18n/index.ts'; import { trx } from '../i18n/rich.ts'; import { inOurWords } from '../lib/errorCopy.ts';
 
 // ── Category options ──────────────────────────────────────────────────────────
 
 const CATEGORIES: { value: TripPlanCategory; label: string }[] = [
-  { value: 'activity',      label: 'Activity' },
-  { value: 'dining',        label: 'Dining' },
-  { value: 'accommodation', label: 'Stay / Accommodation' },
-  { value: 'transport',     label: 'Transport' },
-  { value: 'meeting_point', label: 'Meetup / Meeting point' },
-  { value: 'free_time',     label: 'Free time' },
-  { value: 'other',         label: 'Other' },
+  { value: 'activity',      label: tr('ui.activity') },
+  { value: 'dining',        label: tr('ui.dining') },
+  { value: 'accommodation', label: tr('ui.stayAccommodation') },
+  { value: 'transport',     label: tr('ui.transport') },
+  { value: 'meeting_point', label: tr('ui.meetupMeetingPoint') },
+  { value: 'free_time',     label: tr('ui.freeTime') },
+  { value: 'other',         label: tr('ui.other') },
 ];
 
 // ── Props ─────────────────────────────────────────────────────────────────────
@@ -71,7 +71,7 @@ export function AddToPlanSheet({ visible, tripId, onClose, onAdded, prefill }: A
   const handleClose = () => { reset(); onClose(); };
 
   const handleSubmit = async () => {
-    if (!title.trim()) { setError('Title is required'); return; }
+    if (!title.trim()) { setError(tr('ui.titleIsRequired')); return; }
     if (startsAt && !dayDate) { setError(DAY_NEEDED); return; }
     setError('');
     setSubmitting(true);
@@ -90,7 +90,7 @@ export function AddToPlanSheet({ visible, tripId, onClose, onAdded, prefill }: A
       onAdded(item);
       reset();
     } catch (e: any) {
-      setError(e.message ?? 'Could not add item. Please try again.');
+      setError(inOurWords(e.message ?? tr('ui.couldNotAddItemPleaseTryAgain')));
     } finally {
       setSubmitting(false);
     }
@@ -103,22 +103,22 @@ export function AddToPlanSheet({ visible, tripId, onClose, onAdded, prefill }: A
         <View style={sh.sheet}>
           <View style={sh.handle} />
           <View style={sh.header}>
-            <Text style={sh.headerTitle}>Add to Plan</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close Add to Plan" onPress={handleClose} hitSlop={8}><X size={20} color={color.mute} /></Pressable>
+            <Text style={sh.headerTitle}>{tr('ui.addToPlan')}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('ui.closeAddToPlan')} onPress={handleClose} hitSlop={8}><X size={20} color={color.mute} /></Pressable>
           </View>
 
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={sh.body} keyboardShouldPersistTaps="handled">
-            <Text style={sh.label}>Title <Text style={sh.req}>*</Text></Text>
+            <Text style={sh.label}>{trx('ui.title', { text: <Text style={sh.req}>*</Text> })}</Text>
             <TextInput
               style={sh.input}
               value={title}
               onChangeText={setTitle}
-              placeholder="e.g. Dinner at Anzani"
+              placeholder={tr('ui.eGDinnerAnzani')}
               placeholderTextColor={color.faint}
               returnKeyType="next"
             />
 
-            <Text style={sh.label}>Category</Text>
+            <Text style={sh.label}>{tr('ui.category')}</Text>
             <Pressable style={sh.picker} onPress={() => setCatPickerOpen(!catPickerOpen)}>
               <Text style={sh.pickerText}>{selectedCat.label}</Text>
               <ChevronDown size={16} color={color.mute} />
@@ -141,41 +141,41 @@ export function AddToPlanSheet({ visible, tripId, onClose, onAdded, prefill }: A
               </View>
             )}
 
-            <Text style={sh.label}>Date <Text style={sh.opt}>(optional)</Text></Text>
+            <Text style={sh.label}>{trx('ui.date3', { text: <Text style={sh.opt}>{tr('ui.optional')}</Text> })}</Text>
             <DatePickerField
               value={dayDate}
               onChange={setDayDate}
               onClear={() => { setDayDate(null); setStartsAt(null); }}
-              placeholder="Select a date (optional)"
+              placeholder={tr('ui.selectADateOptional')}
             />
 
-            <Text style={sh.label}>Time <Text style={sh.opt}>(optional)</Text></Text>
+            <Text style={sh.label}>{trx('ui.time3', { text: <Text style={sh.opt}>{tr('ui.optional')}</Text> })}</Text>
             <DatePickerField
               mode="time"
               value={startsAt}
               onChange={setStartsAt}
               onClear={() => setStartsAt(null)}
-              placeholder="Pick a time"
+              placeholder={tr('ui.pickATime')}
             />
 
-            <Text style={sh.label}>Location <Text style={sh.opt}>(optional)</Text></Text>
+            <Text style={sh.label}>{trx('ui.location', { text: <Text style={sh.opt}>{tr('ui.optional')}</Text> })}</Text>
             <TextInput
               style={sh.input}
               value={locationName}
               onChangeText={setLocationName}
-              placeholder="e.g. Ayala Mall, Cebu"
+              placeholder={tr('ui.eGAyalaMallCebu')}
               placeholderTextColor={color.faint}
             />
 
-            <Text style={sh.label}>Autopilot handling</Text>
+            <Text style={sh.label}>{tr('ui.autopilotHandling')}</Text>
             <LockTypeSelector value={lockType} onChange={setLockType} />
 
-            <Text style={sh.label}>Notes <Text style={sh.opt}>(optional)</Text></Text>
+            <Text style={sh.label}>{trx('ui.notes', { text: <Text style={sh.opt}>{tr('ui.optional')}</Text> })}</Text>
             <TextInput
               style={[sh.input, sh.inputMulti]}
               value={notes}
               onChangeText={setNotes}
-              placeholder="Any extra details…"
+              placeholder={tr('ui.anyExtraDetails')}
               placeholderTextColor={color.faint}
               multiline
               numberOfLines={3}
@@ -189,7 +189,7 @@ export function AddToPlanSheet({ visible, tripId, onClose, onAdded, prefill }: A
               onPress={handleSubmit}
               disabled={submitting}
             >
-              <Text style={sh.submitText}>{submitting ? 'Adding…' : 'Add to Trip Plan'}</Text>
+              <Text style={sh.submitText}>{submitting ? tr('ui.adding') : tr('ui.addToTripPlan')}</Text>
             </Pressable>
           </ScrollView>
         </View>

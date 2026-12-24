@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft } from 'lucide-react-native';
+import { ArrowLeft } from '../../src/components/icons/directional';
 import { ReportQueueGate, FocusedAdminRecord, type ReportQueueProps } from '../../src/screens/admin/reportQueue.tsx';
 import type { OwnedApiContext } from '../../src/services/ownedApiRequest.ts';
 import {
@@ -27,7 +27,7 @@ import {
   type TrustCap,
   type TrustRestriction,
 } from '../../src/services/trustAdmin';
-import { ReasonPromptModal } from '../../src/components/ReasonPromptModal';
+import { ReasonPromptModal } from '../../src/components/ReasonPromptModal'; import { formatDate, formatDecimal } from '../../src/i18n/index.ts';
 
 const LEVEL_COLORS: Record<string, string> = {
   new_traveler:      '#9CA3AF',
@@ -104,7 +104,7 @@ function EventRow({
       <Text style={s.eventMeta}>
         {CAT_SHORT[item.category] ?? item.category} · {item.delta > 0 ? '+' : ''}{item.delta} · {item.severity}
       </Text>
-      <Text style={s.eventDate}>{new Date(item.created_at).toLocaleDateString()}</Text>
+      <Text style={s.eventDate}>{formatDate(item.created_at)}</Text>
       {isPending && (
         <View style={s.eventActions}>
           <TouchableOpacity style={s.confirmBtn} onPress={onConfirm}>
@@ -344,7 +344,7 @@ function TrustRecord({userId,context}:{userId:string;context:Required<OwnedApiCo
             </Text>
           </View>
           <Text style={s.overallScore}>
-            Overall: <Text style={{ fontWeight: '700' }}>{profile?.overall_score?.toFixed(1) ?? '—'}</Text>
+            Overall: <Text style={{ fontWeight: '700' }}>{profile?.overall_score != null ? formatDecimal(profile.overall_score.toFixed(1)) : '—'}</Text>
           </Text>
         </View>
 
@@ -375,7 +375,7 @@ function TrustRecord({userId,context}:{userId:string;context:Required<OwnedApiCo
                   <Text style={s.capCat}>{CAT_SHORT[cap.category] ?? cap.category}</Text>
                   <Text style={s.capDetail}>ceiling {cap.ceilingScore} · {cap.reasonCode}</Text>
                   {cap.expiresAt && (
-                    <Text style={s.capExpiry}>expires {new Date(cap.expiresAt).toLocaleDateString()}</Text>
+                    <Text style={s.capExpiry}>expires {formatDate(cap.expiresAt)}</Text>
                   )}
                 </View>
                 {cap.reasonCode==='admin_override' && (
@@ -400,7 +400,7 @@ function TrustRecord({userId,context}:{userId:string;context:Required<OwnedApiCo
                   <Text style={s.restrictType}>{r.restriction_type.replace('_', ' ')}</Text>
                   <Text style={s.restrictReason} numberOfLines={2}>{r.reason}</Text>
                   {r.expires_at && (
-                    <Text style={s.restrictExpiry}>expires {new Date(r.expires_at).toLocaleDateString()}</Text>
+                    <Text style={s.restrictExpiry}>expires {formatDate(r.expires_at)}</Text>
                   )}
                 </View>
                 <TouchableOpacity style={s.liftBtn} onPress={()=>onLiftRestriction(r)}>
@@ -510,7 +510,7 @@ const s = StyleSheet.create({
   restrictReason:{ fontSize: 12, color: '#6B7280', marginTop: 1 },
   restrictExpiry:{ fontSize: 11, color: '#F59E0B', marginTop: 1 },
 
-  liftBtn:         { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 6, borderWidth: 1, borderColor: '#D1D5DB', backgroundColor: '#F9FAFB', marginLeft: 8 },
+  liftBtn:         { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 6, borderWidth: 1, borderColor: '#D1D5DB', backgroundColor: '#F9FAFB', marginStart: 8 },
   liftBtnDisabled: { opacity: 0.5 },
   liftBtnText:     { fontSize: 12, color: '#374151', fontWeight: '600' },
 

@@ -15,9 +15,9 @@ import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ArrowLeft, MapPin, CalendarClock, Check, ThumbsUp, ThumbsDown,
+  MapPin, CalendarClock, Check, ThumbsUp, ThumbsDown,
   Minus, Plus, Trophy, Pencil, X, CheckCircle2, CalendarDays,
-} from 'lucide-react-native';
+} from 'lucide-react-native'; import { ArrowLeft } from '../../src/components/icons/directional';
 import {
   getMeetup, rsvpMeetup, voteTimeOption, confirmTime,
   cancelMeetup, updateMeetup,
@@ -37,39 +37,39 @@ import {
 } from '../../src/lib/meetupEditForm.ts';
 import { meetupWallTime, showClock, showMeetupDay, showMeetupDayTime } from '../../src/lib/meetupTime.ts';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../../src/hooks/useNavBarCollapse';
+import { NavBarFiller } from '../../src/hooks/useNavBarCollapse'; import { codeText, tr } from '../../src/i18n/index.ts'; import { dotted } from '../../src/lib/inLine.ts'; import { ageLimitRule, ageLimitText } from '../../src/lib/meetupAge.ts';
 
 const TODAY_START = (() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; })();
 
 const BLOCK_OPTIONS: { key: TimeBlock; label: string }[] = [
-  { key: 'morning',   label: 'Morning' },
-  { key: 'afternoon', label: 'Afternoon' },
-  { key: 'evening',   label: 'Evening' },
-  { key: 'late',      label: 'Late' },
+  { key: 'morning',   label: tr('meetups.morning') },
+  { key: 'afternoon', label: tr('meetups.afternoon') },
+  { key: 'evening',   label: tr('meetups.evening') },
+  { key: 'late',      label: tr('meetups.late') },
 ];
 
 const BLOCK_LABELS: Record<string, string> = {
-  morning: 'Morning (8–12)', afternoon: 'Afternoon (12–17)',
-  evening: 'Evening (17–22)', late: 'Late night (22+)',
+  morning: tr('meetups.morning812'), afternoon: tr('meetups.afternoon1217'),
+  evening: tr('meetups.evening1722'), late: tr('meetups.lateNight22'),
 };
 
 function timeOptionPill(opt: import('../../src/services/meetups').MeetupTimeOption): string {
   if (opt.proposedTime) return showClock(opt.proposedTime);
   if (opt.timeBlock) return BLOCK_LABELS[opt.timeBlock] ?? opt.timeBlock;
-  return 'Time TBD';
+  return tr('meetups.timeTbd');
 }
 
 /** The value a part holds on the server, for a person about to write over it. */
 function describePart(m: MeetupDetail, part: MeetupEditPart): string {
   switch (part) {
-    case 'title':       return `Title: ${m.title}`;
-    case 'location':    return `Place: ${m.locationName || 'none'}`;
-    case 'description': return `Description: ${m.description || 'none'}`;
+    case 'title':       return tr('meetups.title2', { title: m.title });
+    case 'location':    return tr('meetups.place', { locationName: m.locationName || tr('meetups.none') });
+    case 'description': return tr('meetups.description', { description: m.description || tr('meetups.none') });
     case 'when': {
       const block = m.timeBlock ? BLOCK_LABELS[m.timeBlock] ?? m.timeBlock : '';
-      return `Time: ${m.startsAt ? showMeetupDayTime(m.startsAt) : [showMeetupDay(m.approximateDate), block].filter(Boolean).join(' · ') || 'none'}`;
+      return tr('meetups.time', { when: m.startsAt ? showMeetupDayTime(m.startsAt) : dotted(showMeetupDay(m.approximateDate), block) || tr('meetups.none') });
     }
-    case 'age':         return `Age limit: ${m.ageLimitEnabled ? m.ageLimitLabel ?? 'on' : 'none'}`;
+    case 'age':         return tr('meetups.ageLimit2', { limit: m.ageLimitEnabled ? ageLimitText(m) ?? tr('meetups.on') : tr('meetups.none') });
   }
 }
 
@@ -77,17 +77,17 @@ function describePart(m: MeetupDetail, part: MeetupEditPart): string {
 const calendarKey = (m: MeetupDetail) =>
   [m.id, m.tripId, m.status, meetupWallTime(m.startsAt), meetupWallTime(m.endsAt)].join('|');
 
-const STATUS_COLORS: Record<string, { bg: string; fg: string }> = {
-  active:    { bg: '#E0F2FE', fg: '#0369A1' },
-  confirmed: { bg: '#DCFCE7', fg: '#16A34A' },
-  draft:     { bg: color.haze, fg: color.mute },
-  cancelled: { bg: '#FEE2E2', fg: '#DC2626' },
+const STATUS_COLORS: Record<string, { bg: string; fg: string; label?: string }> = {
+  active:    { bg: '#E0F2FE', fg: '#0369A1', label: tr('meetups.active') },
+  confirmed: { bg: '#DCFCE7', fg: '#16A34A', label: tr('meetups.confirmed2') },
+  draft:     { bg: color.haze, fg: color.mute, label: tr('meetups.draft') },
+  cancelled: { bg: '#FEE2E2', fg: '#DC2626', label: tr('meetups.cancelled') },
 };
 
 const RSVP_OPTIONS: { key: 'going' | 'maybe' | 'declined'; label: string; emoji: string }[] = [
-  { key: 'going',    label: 'Going',    emoji: '✅' },
-  { key: 'maybe',   label: 'Maybe',    emoji: '🤔' },
-  { key: 'declined', label: "Can't go", emoji: '❌' },
+  { key: 'going',    label: tr('meetups.going'),    emoji: '✅' },
+  { key: 'maybe',   label: tr('meetups.maybe'),    emoji: '🤔' },
+  { key: 'declined', label: tr('meetups.cantGo'), emoji: '❌' },
 ];
 
 function ConfirmedTimeBanner({ meetup }: { meetup: MeetupDetail }) {
@@ -96,7 +96,7 @@ function ConfirmedTimeBanner({ meetup }: { meetup: MeetupDetail }) {
   const dateTime = meetup.startsAt
     ? showMeetupDayTime(meetup.startsAt)
     : meetup.approximateDate
-      ? `${showMeetupDay(meetup.approximateDate)}${meetup.timeBlock ? ` · ${BLOCK_LABELS[meetup.timeBlock] ?? meetup.timeBlock}` : ''}`
+      ? dotted(showMeetupDay(meetup.approximateDate), meetup.timeBlock && (BLOCK_LABELS[meetup.timeBlock] ?? meetup.timeBlock))
       : null;
 
   return (
@@ -105,7 +105,7 @@ function ConfirmedTimeBanner({ meetup }: { meetup: MeetupDetail }) {
         <CheckCircle2 size={22} color="#16A34A" />
       </View>
       <View style={cb.body}>
-        <Text style={cb.heading}>Time Confirmed</Text>
+        <Text style={cb.heading}>{tr('meetups.timeConfirmed')}</Text>
         {dateTime ? (
           <Text style={cb.detail}>{dateTime}</Text>
         ) : null}
@@ -163,9 +163,9 @@ const cb = StyleSheet.create({
   },
 });
 
-function VoteBar({ votes }: { votes: TimeOptionVotes }) {
+const VOTE_FOR = { yes: 'meetups.voteYesFor', maybe: 'meetups.voteMaybeFor', no: 'meetups.voteNoFor' } as const; function VoteBar({ votes }: { votes: TimeOptionVotes }) {
   const total = votes.yes + votes.maybe + votes.no;
-  if (total === 0) return <Text style={vb.none}>No votes yet</Text>;
+  if (total === 0) return <Text style={vb.none}>{tr('meetups.noVotesYet')}</Text>;
   return (
     <View style={vb.row}>
       <View style={vb.item}><ThumbsUp size={11} color="#16A34A" /><Text style={[vb.num, { color: '#16A34A' }]}>{votes.yes}</Text></View>
@@ -285,7 +285,7 @@ export default function MeetupScreen() {
     const parts = changedParts(opened, form);
     if (parts.length === 0) { setEditing(false); return; }
     if (needsDate(form)) { // the hint under the time says it too
-      showAlert('Choose a date', DATE_NEEDED);
+      showAlert(tr('meetups.chooseADate'), DATE_NEEDED);
       return;
     }
 
@@ -293,7 +293,7 @@ export default function MeetupScreen() {
     const now = await getMeetup(id);
     if (!now.ok || !now.data) {
       setActioning(null);
-      showAlert('Error', now.message ?? 'Could not save changes');
+      showAlert(tr('common.error'), now.message ?? tr('meetups.couldNotSaveChanges'));
       return;
     }
     const current = now.data;
@@ -304,10 +304,10 @@ export default function MeetupScreen() {
     if (overwritten.length > 0) {
       setActioning(null);
       openedForm.current = afterShowing(opened, currentForm, overwritten);
-      const says = `This meetup now says:\n${overwritten.map((p) => describePart(current, p)).join('\n')}`;
-      showAlert('Changed while you were editing', says, [
-        { text: 'Keep editing', style: 'cancel' },
-        { text: 'Save mine', onPress: () => { void handleSaveEdit(); } },
+      const says = tr('meetups.thisMeetupNowSays', { overwritten: overwritten.map((p) => describePart(current, p)).join('\n') });
+      showAlert(tr('meetups.changedWhileWereEditing'), says, [
+        { text: tr('common.keepEditing'), style: 'cancel' },
+        { text: tr('meetups.saveMine'), onPress: () => { void handleSaveEdit(); } },
       ]);
       return;
     }
@@ -321,7 +321,7 @@ export default function MeetupScreen() {
       setMeetup((prev) => prev ? { ...prev, ...patch, ...res.data } : prev);
       setEditing(false);
     } else {
-      showAlert('Error', res.message ?? 'Could not save changes');
+      showAlert(tr('common.error'), res.message ?? tr('meetups.couldNotSaveChanges'));
     }
   }
 
@@ -335,7 +335,7 @@ export default function MeetupScreen() {
     const res = await getMeetup(id);
     setLoading(false);
     if (res.ok && res.data) setMeetup(res.data);
-    else setError(res.message ?? 'Failed to load meetup');
+    else setError(res.message ?? tr('meetups.failedToLoadMeetup'));
   }, [id]);
 
   const silentPoll = useCallback(async () => {
@@ -380,13 +380,13 @@ export default function MeetupScreen() {
         age.body,
         action
           ? [
-              { text: 'Not now', style: 'cancel' },
+              { text: tr('common.notNow'), style: 'cancel' },
               { text: action.label, onPress: () => router.push(action.route as any) },
             ]
           : undefined,
       );
     } else {
-      showAlert('Cannot join', res.message ?? 'Could not RSVP');
+      showAlert(tr('meetups.cannotJoin'), res.message ?? tr('meetups.couldNotRsvp'));
     }
     setActioning(null);
   }
@@ -407,25 +407,25 @@ export default function MeetupScreen() {
         };
       });
     } else {
-      showAlert('Error', res.message ?? 'Could not record vote');
+      showAlert(tr('common.error'), res.message ?? tr('meetups.couldNotRecordVote'));
     }
     setActioning(null);
   }
 
   async function handleConfirmTime(optionId: string) {
     if (!id || actioning) return;
-    showAlert('Confirm time?', 'This will mark the meetup as confirmed and notify all attendees.', [
-      { text: 'Cancel', style: 'cancel' },
+    showAlert(tr('meetups.confirmTime'), tr('meetups.thisWillMarkMeetupConfirmedNotifyAll'), [
+      { text: tr('common.cancel'), style: 'cancel' },
       {
-        text: 'Confirm', style: 'default',
+        text: tr('common.confirm'), style: 'default',
         onPress: async () => {
           setActioning(`confirm_${optionId}`);
           const res = await confirmTime(id, optionId);
           if (res.ok) {
             await load();
-            showAlert('Confirmed!', 'The meetup time has been set.');
+            showAlert(tr('meetups.confirmed'), tr('meetups.theMeetupTimeHasBeenSet'));
           } else {
-            showAlert('Error', res.message ?? 'Could not confirm time');
+            showAlert(tr('common.error'), res.message ?? tr('meetups.couldNotConfirmTime'));
           }
           setActioning(null);
         },
@@ -448,7 +448,7 @@ export default function MeetupScreen() {
     if (!m || visit.current !== here) { setCalendarActioning(false); return; }
     if (m.status !== 'confirmed' || !m.startsAt) {
       setCalendarActioning(false);
-      showAlert('Not added to your calendar', m.status === 'cancelled' ? 'This meetup was cancelled.' : 'This meetup no longer has a confirmed time.');
+      showAlert(tr('meetups.notAddedCalendar'), m.status === 'cancelled' ? tr('meetups.thisMeetupWasCancelled') : tr('meetups.thisMeetupNoLongerHasConfirmedTime'));
       return;
     }
     setCalendarActioning(true); // the meetup carries no zone; its trip may, and reading it takes a moment
@@ -457,10 +457,10 @@ export default function MeetupScreen() {
     if (zone) return addToCalendar(m, zone, here);
 
     setCalendarActioning(false);
-    const now = again ? `This meetup is now on ${showMeetupDayTime(m.startsAt)}. ` : '';
-    showAlert('Time zone not known', `${now}We don't know the time zone of this meetup. The entry will use this phone's current one (${phoneZone()}), so its hour will be wrong if the meetup is in another time zone.`, [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Add anyway', onPress: () => { void (stillHolds(m, here) ? addToCalendar(m, null, here) : prepareCalendarEntry(here, true)); } },
+    const now = again ? `${tr('meetups.thisMeetupNow', { showMeetupDayTime: showMeetupDayTime(m.startsAt) })} ` : '';
+    showAlert(tr('meetups.timeZoneNotKnown'), tr('meetups.weDontKnowTimeZoneMeetupEntry', { now, phoneZone: phoneZone() }), [
+      { text: tr('common.cancel'), style: 'cancel' },
+      { text: tr('meetups.addAnyway'), onPress: () => { void (stillHolds(m, here) ? addToCalendar(m, null, here) : prepareCalendarEntry(here, true)); } },
     ]);
   }
 
@@ -494,14 +494,14 @@ export default function MeetupScreen() {
       setCalendarAdded(true);
       showToast();
       if (unread && visit.current === here) {
-        showAlert('Added, but not checked', `We couldn't check whether this meetup changed just now. Your calendar has it on ${showMeetupDayTime(m.startsAt)}.`);
+        showAlert(tr('meetups.addedButNotChecked'), tr('meetups.weCouldntCheckWhetherMeetupChangedJust', { showMeetupDayTime: showMeetupDayTime(m.startsAt) }));
       }
     } else if (visit.current !== here) {
       return;
     } else if (result.reason === 'denied') {
       setShowCalendarDenied(true);
     } else {
-      showAlert('Calendar error', result.message ?? 'Could not add event to calendar.');
+      showAlert(tr('meetups.calendarError'), result.message ?? tr('meetups.couldNotAddEventCalendar'));
     }
   }
 
@@ -518,16 +518,16 @@ export default function MeetupScreen() {
 
   async function handleCancel() {
     if (!id || actioning) return;
-    showAlert('Cancel meetup?', 'All invitees will see this meetup as cancelled.', [
-      { text: 'Keep', style: 'cancel' },
+    showAlert(tr('meetups.cancelMeetup'), tr('meetups.allInviteesWillSeeMeetupCancelled'), [
+      { text: tr('meetups.keep'), style: 'cancel' },
       {
-        text: 'Cancel meetup', style: 'destructive',
+        text: tr('meetups.cancelMeetup2'), style: 'destructive',
         onPress: async () => {
           setActioning('cancel');
           const res = await cancelMeetup(id);
           setActioning(null);
           if (res.ok) { router.back(); }
-          else showAlert('Error', res.message ?? 'Could not cancel meetup');
+          else showAlert(tr('common.error'), res.message ?? tr('meetups.couldNotCancelMeetup'));
         },
       },
     ]);
@@ -545,12 +545,12 @@ export default function MeetupScreen() {
     return (
       <View style={{ flex: 1, backgroundColor: color.paper }}>
         <View style={[s.header, { paddingTop: insets.top + space.sm }]}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8}><ArrowLeft size={20} color={color.ink} /></Pressable>
-          <Text style={s.headerTitle}>Meetup</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')} onPress={() => router.back()} hitSlop={8}><ArrowLeft size={20} color={color.ink} /></Pressable>
+          <Text style={s.headerTitle}>{tr('meetups.meetup')}</Text>
         </View>
         <View style={s.center}>
-          <Text style={s.errText}>{error ?? 'Meetup not found'}</Text>
-          <Pressable style={s.retryBtn} onPress={load}><Text style={s.retryText}>Retry</Text></Pressable>
+          <Text style={s.errText}>{error ?? tr('meetups.meetupNotFound')}</Text>
+          <Pressable style={s.retryBtn} onPress={load}><Text style={s.retryText}>{tr('common.retry')}</Text></Pressable>
         </View>
       </View>
     );
@@ -562,14 +562,14 @@ export default function MeetupScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
       <View style={[s.header, { paddingTop: insets.top + space.sm }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel={editing ? 'Cancel editing' : 'Back'} onPress={() => { if (editing) { setEditing(false); } else { router.back(); } }} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel={editing ? tr('meetups.cancelEditing') : tr('common.back')} onPress={() => { if (editing) { setEditing(false); } else { router.back(); } }} hitSlop={8}>
           {editing ? <X size={20} color={color.ink} /> : <ArrowLeft size={20} color={color.ink} />}
         </Pressable>
-        <Text style={s.headerTitle} numberOfLines={1}>{editing ? 'Edit Meetup' : meetup.title}</Text>
+        <Text style={s.headerTitle} numberOfLines={1}>{editing ? tr('meetups.editMeetup') : meetup.title}</Text>
         {editing ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Save"
+            accessibilityLabel={tr('common.save')}
             accessibilityState={{ busy: Boolean(actioning === 'edit') }}
             style={[s.editSaveBtn, actioning === 'edit' && { opacity: 0.6 }]}
             onPress={() => handleSaveEdit()}
@@ -577,17 +577,17 @@ export default function MeetupScreen() {
           >
             {actioning === 'edit'
               ? <ActivityIndicator size="small" color={color.onInk} />
-              : <Text style={s.editSaveBtnText}>Save</Text>
+              : <Text style={s.editSaveBtnText}>{tr('common.save')}</Text>
             }
           </Pressable>
         ) : canCancelMeetup(meetup) && !isCancelled ? (
           <View style={{ flexDirection: 'row', gap: space.sm }}>
             {canManageMeetup(meetup) && <Pressable style={s.editChip} onPress={() => startEdit()}>
               <Pencil size={13} color={color.ink} />
-              <Text style={s.editChipText}>Edit</Text>
+              <Text style={s.editChipText}>{tr('common.edit')}</Text>
             </Pressable>}
             <Pressable style={s.cancelChip} onPress={handleCancel} disabled={actioning === 'cancel'}>
-              <Text style={s.cancelChipText}>Cancel</Text>
+              <Text style={s.cancelChipText}>{tr('common.cancel')}</Text>
             </Pressable>
           </View>
         ) : null}
@@ -602,31 +602,31 @@ export default function MeetupScreen() {
         {editing ? (
           <KeyboardSafeScrollView>
             <View style={s.card}>
-              <Text style={s.editLabel}>Title</Text>
+              <Text style={s.editLabel}>{tr('common.title')}</Text>
               <TextInput
                 style={s.editInput}
                 value={editTitle}
                 onChangeText={setEditTitle}
-                placeholder="Meetup title"
+                placeholder={tr('meetups.meetupTitle')}
                 placeholderTextColor={color.faint}
                 maxLength={200}
                 autoFocus={editFocusField === 'title'}
               />
-              <Text style={s.editLabel}>Location (optional)</Text>
+              <Text style={s.editLabel}>{tr('meetups.locationOptional')}</Text>
               <TextInput
                 ref={locationInputRef}
                 style={s.editInput}
                 value={editLocation}
                 onChangeText={setEditLocation}
-                placeholder="Where?"
+                placeholder={tr('meetups.where')}
                 placeholderTextColor={color.faint}
                 maxLength={300}
               />
               <View style={s.editLabelRow}>
-                <Text style={s.editLabel}>Date (optional)</Text>
+                <Text style={s.editLabel}>{tr('meetups.dateOptional')}</Text>
                 {editDate && (
                   <Pressable onPress={() => { setEditDate(null); setEditExactTime(null); setEditTimeBlock(null); }}>
-                    <Text style={s.clearTimeText}>Clear</Text>
+                    <Text style={s.clearTimeText}>{tr('common.clear')}</Text>
                   </Pressable>
                 )}
               </View>
@@ -634,19 +634,19 @@ export default function MeetupScreen() {
                 value={editDate}
                 onChange={setEditDate}
                 minimumDate={TODAY_START}
-                placeholder="Pick a date"
+                placeholder={tr('meetups.pickADate')}
               />
-              <Text style={s.editLabel}>Exact time (optional)</Text>
+              <Text style={s.editLabel}>{tr('meetups.exactTimeOptional')}</Text>
               <DatePickerField
                 mode="time"
                 value={editExactTime}
                 onChange={setEditExactTime}
                 onClear={() => setEditExactTime(null)}
-                placeholder="Pick a time"
+                placeholder={tr('meetups.pickATime')}
               />
               {editExactTime && !editDate ? <Text style={s.dateNeeded}>{DATE_NEEDED}</Text> : null}
               <Text style={s.editLabel}>
-                {editExactTime ? 'Time of day (overridden by exact time above)' : 'Time of day (optional)'}
+                {editExactTime ? tr('meetups.timeDayOverriddenExactTimeAbove') : tr('meetups.timeOfDayOptional')}
               </Text>
               <View style={[s.blockRow, editExactTime ? { opacity: 0.35 } : null]}>
                 {BLOCK_OPTIONS.map((opt) => {
@@ -666,21 +666,21 @@ export default function MeetupScreen() {
                   );
                 })}
               </View>
-              <Text style={s.editLabel}>Description (optional)</Text>
+              <Text style={s.editLabel}>{tr('meetups.descriptionOptional')}</Text>
               <TextInput
                 style={[s.editInput, s.editInputMulti]}
                 value={editDesc}
                 onChangeText={setEditDesc}
-                placeholder="Add details…"
+                placeholder={tr('meetups.addDetails')}
                 placeholderTextColor={color.faint}
                 maxLength={1000}
                 multiline
                 numberOfLines={3}
               />
               <View style={s.ageLimitRow}>
-                <Text style={s.editLabel}>Age limit</Text>
+                <Text style={s.editLabel}>{tr('meetups.ageLimit3')}</Text>
                 <Switch
-                  accessibilityLabel="Age limit"
+                  accessibilityLabel={tr('meetups.ageLimit3')}
                   value={editAgeLimitEnabled}
                   onValueChange={setEditAgeLimitEnabled}
                   trackColor={{ true: color.signal }}
@@ -689,25 +689,25 @@ export default function MeetupScreen() {
               {editAgeLimitEnabled && (
                 <View style={s.ageRangeRow}>
                   <View style={s.ageRangeField}>
-                    <Text style={s.ageRangeLabel}>Min age</Text>
+                    <Text style={s.ageRangeLabel}>{tr('meetups.minAge')}</Text>
                     <TextInput
                       style={s.ageRangeInput}
                       value={editMinAge}
                       onChangeText={setEditMinAge}
                       keyboardType="number-pad"
-                      placeholder="e.g. 18"
+                      placeholder={tr('meetups.eGAge', { age: 18 })}
                       placeholderTextColor={color.faint}
                       maxLength={3}
                     />
                   </View>
                   <View style={s.ageRangeField}>
-                    <Text style={s.ageRangeLabel}>Max age (opt.)</Text>
+                    <Text style={s.ageRangeLabel}>{tr('meetups.maxAgeOpt')}</Text>
                     <TextInput
                       style={s.ageRangeInput}
                       value={editMaxAge}
                       onChangeText={setEditMaxAge}
                       keyboardType="number-pad"
-                      placeholder="no limit"
+                      placeholder={tr('meetups.noLimit')}
                       placeholderTextColor={color.faint}
                       maxLength={3}
                     />
@@ -720,13 +720,13 @@ export default function MeetupScreen() {
           <View style={s.card}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.sm, flexWrap: 'wrap' }}>
               <View style={[s.statusPill, { backgroundColor: sc.bg }]}>
-                <Text style={[s.statusText, { color: sc.fg }]}>{meetup.status.toUpperCase()}</Text>
+                <Text style={[s.statusText, { color: sc.fg }]}>{(STATUS_COLORS[meetup.status]?.label ?? codeText(meetup.status)).toUpperCase()}</Text>
               </View>
-              {meetup.tripId && <Text style={s.scopeTag}>🗺 Trip meetup</Text>}
-              {meetup.circleOwnerId && <Text style={s.scopeTag}>⭕ Circle meetup</Text>}
-              {meetup.ageLimitEnabled && meetup.ageLimitLabel && (
+              {meetup.tripId && <Text style={s.scopeTag}>{tr('meetups.tripMeetup')}</Text>}
+              {meetup.circleOwnerId && <Text style={s.scopeTag}>{tr('meetups.circleMeetup')}</Text>}
+              {ageLimitText(meetup) && (
                 <View style={s.ageBadge}>
-                  <Text style={s.ageBadgeText}>🔞 {meetup.ageLimitLabel}</Text>
+                  <Text style={s.ageBadgeText}>🔞 {ageLimitText(meetup)}</Text>
                 </View>
               )}
             </View>
@@ -749,11 +749,11 @@ export default function MeetupScreen() {
               >
                 <Avatar uri={meetup.creator.avatarUrl} name={meetup.creator.displayName} size={20} />
                 <Text style={s.creatorName} numberOfLines={1}>
-                  Organised by {meetup.creator.displayName ?? 'someone'}
+                  {meetup.creator.displayName ? tr('meetups.organisedBy', { displayName: meetup.creator.displayName }) : tr('meetups.organisedBySomeone')}
                 </Text>
               </Pressable>
             ) : (
-              <Text style={s.creatorFallback}>Organised by someone</Text>
+              <Text style={s.creatorFallback}>{tr('meetups.organisedBySomeone')}</Text>
             )}
 
             {meetup.locationName ? (
@@ -764,15 +764,15 @@ export default function MeetupScreen() {
             ) : canManageMeetup(meetup) && meetup.status === 'confirmed' && !isCancelled ? (
               <View style={s.noDateRow}>
                 <MapPin size={14} color={color.faint} />
-                <Text style={s.noDateText}>No location set</Text>
+                <Text style={s.noDateText}>{tr('meetups.noLocationSet')}</Text>
                 <Pressable style={s.noDateChip} onPress={() => startEdit('location')}>
-                  <Text style={s.noDateChipText}>Add one?</Text>
+                  <Text style={s.noDateChipText}>{tr('meetups.addOne')}</Text>
                 </Pressable>
               </View>
             ) : !canManageMeetup(meetup) ? (
               <View style={s.metaRow}>
                 <MapPin size={14} color={color.faint} />
-                <Text style={s.locTbdText}>Location TBD</Text>
+                <Text style={s.locTbdText}>{tr('meetups.locationTbd')}</Text>
               </View>
             ) : null}
 
@@ -783,19 +783,19 @@ export default function MeetupScreen() {
                   {meetup.startsAt
                     ? showMeetupDayTime(meetup.startsAt)
                     : meetup.approximateDate
-                    ? `${showMeetupDay(meetup.approximateDate)}${meetup.timeBlock ? ` · ${BLOCK_LABELS[meetup.timeBlock] ?? meetup.timeBlock}` : ''}`
+                    ? dotted(showMeetupDay(meetup.approximateDate), meetup.timeBlock && (BLOCK_LABELS[meetup.timeBlock] ?? meetup.timeBlock))
                     // Time-of-day was chosen but no calendar date — still show it
                     // honestly instead of falling through to "No date set".
-                    : `${BLOCK_LABELS[meetup.timeBlock!] ?? meetup.timeBlock} · date TBD`
+                    : tr('meetups.dateTbd', { blockLabel: BLOCK_LABELS[meetup.timeBlock!] ?? meetup.timeBlock })
                   }
                 </Text>
               </View>
             ) : canManageMeetup(meetup) && !isCancelled ? (
               <View style={s.noDateRow}>
                 <CalendarClock size={14} color={color.faint} />
-                <Text style={s.noDateText}>No date set</Text>
+                <Text style={s.noDateText}>{tr('meetups.noDateSet')}</Text>
                 <Pressable style={s.noDateChip} onPress={() => startEdit()}>
-                  <Text style={s.noDateChipText}>Add</Text>
+                  <Text style={s.noDateChipText}>{tr('common.add')}</Text>
                 </Pressable>
               </View>
             ) : null}
@@ -804,13 +804,13 @@ export default function MeetupScreen() {
 
         {/* Attendee counts */}
         <View style={s.card}>
-          <Text style={s.sectionTitle}>Responses</Text>
+          <Text style={s.sectionTitle}>{tr('meetups.responses')}</Text>
           <View style={s.countsRow}>
             {[
-              { label: 'Going', count: meetup.counts.going, color: '#16A34A' },
-              { label: 'Maybe', count: meetup.counts.maybe, color: color.mute },
-              { label: "Can't go", count: meetup.counts.declined, color: '#DC2626' },
-              { label: 'Pending', count: meetup.counts.pending, color: color.faint },
+              { label: tr('meetups.countGoing'), count: meetup.counts.going, color: '#16A34A' },
+              { label: tr('meetups.countMaybe'), count: meetup.counts.maybe, color: color.mute },
+              { label: tr('meetups.countCantGo'), count: meetup.counts.declined, color: '#DC2626' },
+              { label: tr('meetups.pending'), count: meetup.counts.pending, color: color.faint },
             ].map((c) => (
               <View key={c.label} style={s.countItem}>
                 <Text style={[s.countNum, { color: c.color }]}>{c.count}</Text>
@@ -823,12 +823,12 @@ export default function MeetupScreen() {
         <MeetupInviteMoreCard meetup={meetup} onInvited={silentPoll} />{/* Invite more (PLAT-F31) — organiser only; renders nothing otherwise */}{/* Age requirement info card */}
         {meetup.ageLimitEnabled && (
           <View style={[s.card, s.ageGate]}>
-            <Text style={s.ageGateTitle}>Age Requirement</Text>
+            <Text style={s.ageGateTitle}>{tr('meetups.ageRequirement')}</Text>
             <Text style={s.ageGateText}>
-              {meetup.ageLimitLabel
-                ? `This meetup is restricted to ${meetup.ageLimitLabel.toLowerCase()}.`
-                : 'This meetup has an age restriction.'}
-              {' '}You must meet the requirement to RSVP.
+              {ageLimitRule(meetup)
+
+
+}
             </Text>
           </View>
         )}
@@ -836,7 +836,7 @@ export default function MeetupScreen() {
         {/* RSVP — single unconfirmed slot: 2 options only (Going / Can't go) */}
         {!isCancelled && isAuthed ? (
           <View style={s.card}>
-            <Text style={s.sectionTitle}>Your RSVP</Text>
+            <Text style={s.sectionTitle}>{tr('meetups.yourRsvp')}</Text>
             <View style={s.rsvpRow}>
               {(meetup.timeOptions.length === 1 && !meetup.timeOptions[0].confirmed
                 ? RSVP_OPTIONS.filter((o) => o.key !== 'maybe')
@@ -870,7 +870,7 @@ export default function MeetupScreen() {
         {/* Time: single proposed → skip voting, show direct RSVP prompt */}
         {meetup.timeOptions.length === 1 && !meetup.timeOptions[0].confirmed && !isCancelled ? (
           <View style={s.card}>
-            <Text style={s.sectionTitle}>Proposed Time</Text>
+            <Text style={s.sectionTitle}>{tr('meetups.proposedTime')}</Text>
             <View style={s.optionCard}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                 <CalendarClock size={14} color={color.signal} />
@@ -878,7 +878,7 @@ export default function MeetupScreen() {
                 <Text style={s.optionBlock}>{timeOptionPill(meetup.timeOptions[0])}</Text>
               </View>
               {meetup.timeOptions[0].label ? <Text style={s.optionLabel}>{meetup.timeOptions[0].label}</Text> : null}
-              <Text style={s.voteHint}>Use the RSVP section above to confirm attendance</Text>
+              <Text style={s.voteHint}>{tr('meetups.useRsvpSectionAboveConfirmAttendance')}</Text>
             </View>
             {canManageMeetup(meetup) && (
               <Pressable
@@ -890,14 +890,14 @@ export default function MeetupScreen() {
                   ? <ActivityIndicator size="small" color="#16A34A" />
                   : <Check size={12} color="#16A34A" />
                 }
-                <Text style={s.confirmBtnText}>Confirm time</Text>
+                <Text style={s.confirmBtnText}>{tr('meetups.confirmTime2')}</Text>
               </Pressable>
             )}
           </View>
         ) : meetup.timeOptions.length > 0 ? (
           /* Multiple options (or already confirmed): show full voting poll */
           <View style={s.card}>
-            <Text style={s.sectionTitle}>Time Poll</Text>
+            <Text style={s.sectionTitle}>{tr('meetups.timePoll')}</Text>
             {meetup.timeOptions.map((opt) => (
               <View key={opt.id} style={[s.optionCard, opt.confirmed && s.optionCardWinner]}>
                 <View style={{ flex: 1 }}>
@@ -922,7 +922,7 @@ export default function MeetupScreen() {
                       return (
                         <Pressable
                           accessibilityRole="button"
-                          accessibilityLabel={`Vote ${v} for ${showMeetupDay(opt.proposedDate)}, ${timeOptionPill(opt)}`}
+                          accessibilityLabel={tr(VOTE_FOR[v], { day: showMeetupDay(opt.proposedDate), time: timeOptionPill(opt) })}
                           accessibilityState={{ busy: Boolean(actioning === `vote_${opt.id}_${v}`), selected: isActive }}
                           key={v}
                           style={[s.voteBtn, { backgroundColor: isActive ? color.signal : bgMap[v] }]}
@@ -943,7 +943,7 @@ export default function MeetupScreen() {
                         disabled={!!actioning}
                       >
                         <Check size={12} color="#16A34A" />
-                        <Text style={s.confirmBtnText}>Confirm</Text>
+                        <Text style={s.confirmBtnText}>{tr('common.confirm')}</Text>
                       </Pressable>
                     )}
                   </View>
@@ -965,7 +965,7 @@ export default function MeetupScreen() {
               : <Plus size={16} color={color.onInk} />
             }
             <Text style={s.addPlanBtnText}>
-              {isAdded(meetup.id) ? 'In Plan ✓' : 'Add to Trip Plan'}
+              {isAdded(meetup.id) ? tr('meetups.inPlan') : tr('meetups.addToTripPlan')}
             </Text>
           </Pressable>
         )}
@@ -975,7 +975,7 @@ export default function MeetupScreen() {
           Platform.OS === 'web' ? (
             <View style={[s.calBtn, s.calBtnDisabled]}>
               <CalendarDays size={16} color={color.haze} />
-              <Text style={[s.calBtnText, s.calBtnTextDisabled]}>Not available on web</Text>
+              <Text style={[s.calBtnText, s.calBtnTextDisabled]}>{tr('meetups.notAvailableOnWeb')}</Text>
             </View>
           ) : (
             <Pressable
@@ -991,7 +991,7 @@ export default function MeetupScreen() {
                 <CalendarDays size={16} color={color.signal} />
               )}
               <Text style={[s.calBtnText, calendarAdded && s.calBtnTextAdded]}>
-                {calendarAdded ? 'Added ✓' : 'Add to Calendar'}
+                {calendarAdded ? tr('meetups.added') : tr('meetups.addToCalendar')}
               </Text>
             </Pressable>
           )
@@ -1000,7 +1000,7 @@ export default function MeetupScreen() {
         {/* View trip */}
         {meetup.tripId && (
           <Pressable style={s.linkBtn} onPress={() => router.push(`/trip/${meetup.tripId}` as any)}>
-            <Text style={s.linkBtnText}>View trip ›</Text>
+            <Text style={s.linkBtnText}>{tr('meetups.viewTrip')}</Text>
           </Pressable>
         )}
 
@@ -1010,7 +1010,7 @@ export default function MeetupScreen() {
       {/* Success toast */}
       <Animated.View style={[s.toast, { opacity: toastOpacity }]} pointerEvents="none">
         <Check size={14} color="#fff" />
-        <Text style={s.toastText}>Added to your calendar{calendarZone ? ` (${calendarZone.replace(/_/g, ' ')} time)` : ''}</Text>
+        <Text style={s.toastText}>{calendarZone ? tr('meetups.addedCalendarTime', { calendarZone: calendarZone.replace(/_/g, ' ') }) : tr('meetups.addedToYourCalendar')}</Text>{/* i18n-ignore: a time zone's own name */}
       </Animated.View>
 
       {/* Permission-denied bottom sheet */}
@@ -1024,19 +1024,19 @@ export default function MeetupScreen() {
         <View style={[s.modalSheet, { paddingBottom: insets.bottom + space.md }]}>
           <View style={s.modalHandle} />
           <CalendarDays size={32} color={color.signal} style={{ alignSelf: 'center', marginBottom: space.sm }} />
-          <Text style={s.modalTitle}>Calendar Access Required</Text>
+          <Text style={s.modalTitle}>{tr('meetups.calendarAccessRequired')}</Text>
           <Text style={s.modalBody}>
-            Portava needs calendar permission to add this meetup.
-            Open your device Settings and enable Calendar access for Portava.
+            {tr('meetups.portavaNeedsCalendarPermissionAddMeetup')
+}
           </Text>
           <Pressable
             style={s.modalSettingsBtn}
             onPress={() => { setShowCalendarDenied(false); Linking.openSettings(); }}
           >
-            <Text style={s.modalSettingsBtnText}>Open Settings</Text>
+            <Text style={s.modalSettingsBtnText}>{tr('common.openSettings')}</Text>
           </Pressable>
           <Pressable style={s.modalDismissBtn} onPress={() => setShowCalendarDenied(false)}>
-            <Text style={s.modalDismissText}>Not now</Text>
+            <Text style={s.modalDismissText}>{tr('common.notNow')}</Text>
           </Pressable>
         </View>
       </Modal>
@@ -1119,7 +1119,7 @@ const s = StyleSheet.create({
   optionLabel: { ...t.small, color: color.mute },
   voteRow: { flexDirection: 'row', gap: space.sm, alignItems: 'center' },
   voteBtn: { width: avatar.s34, height: avatar.s34, borderRadius: avatar.s34 / 2, alignItems: 'center', justifyContent: 'center' },
-  confirmBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, borderWidth: 1, borderColor: '#16A34A', marginLeft: 'auto' },
+  confirmBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, borderWidth: 1, borderColor: '#16A34A', marginStart: 'auto' },
   confirmBtnText: { ...t.small, color: '#16A34A', fontWeight: '700', fontSize: 11 },
   voteHint: { ...t.small, color: color.faint, fontSize: 11, marginTop: 4 },
 

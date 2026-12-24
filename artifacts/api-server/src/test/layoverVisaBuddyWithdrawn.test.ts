@@ -173,7 +173,7 @@ describe("A. the vocabulary of the layover → Rent-a-Buddy path names no visa o
 
   it("A3. 'Arrival Support' — the one airport category — is described as pickup, SIM and orientation, not entry help", () => {
     for (const rel of ["app/(rent-a-buddy)/become/index.tsx", "app/(rent-a-buddy)/buddy-dashboard/offer.tsx"]) {
-      const src = read(path.join(CLIENT, rel));
+      const src = sourceInEnglish(read(path.join(CLIENT, rel)));
       const lines = src.split("\n").filter((l) => /Arrival Support/.test(l));
       assert.ok(lines.length > 0, `${rel}: positive control — the category's copy is here`);
       for (const l of lines) assert.doesNotMatch(l, VISA_OR_ENTRY, `${rel}: ${l.trim()}`);
@@ -266,3 +266,4 @@ describe("D. the ruling's premise: visa help is a scam signal, and the layover s
     assert.equal(screen!({ categories: ["city"], tagline: "Night market walks" }), false, "positive control: a clean tagline passes");
   });
 });
+import { sourceInEnglish } from "../../../../travel-buddy-standalone/src/i18n/testing/sourceInEnglish.ts";

@@ -48,14 +48,14 @@ export const INITIAL_CONTRIBUTION_DRAFT: ContributionDraft = {
 
 /** The categories MediaPerspectiveService groups perspectives by (its CATEGORY_LABELS keys). */
 export const CONTRIBUTION_CATEGORIES: readonly { key: string; label: string }[] = [
-  { key: 'nightlife', label: 'Nightlife' },
-  { key: 'food', label: 'Food' },
-  { key: 'cafe', label: 'Cafe' },
-  { key: 'beach', label: 'Beach' },
-  { key: 'nature', label: 'Nature' },
-  { key: 'culture', label: 'Culture' },
-  { key: 'festival', label: 'Festival' },
-  { key: 'shopping', label: 'Shopping' },
+  { key: 'nightlife', label: tr('media.nightlife') },
+  { key: 'food', label: tr('media.food') },
+  { key: 'cafe', label: tr('media.cafe') },
+  { key: 'beach', label: tr('media.beach') },
+  { key: 'nature', label: tr('media.nature') },
+  { key: 'culture', label: tr('media.culture') },
+  { key: 'festival', label: tr('media.festival') },
+  { key: 'shopping', label: tr('media.shopping') },
 ];
 
 /** §33/§34 location precision → the post write's `locationPrivacyMode`. */
@@ -67,10 +67,10 @@ export const PRECISION_TO_PRIVACY_MODE: Record<ContributionPrecision, 'none' | '
 };
 
 export const PRECISION_LABELS: Record<ContributionPrecision, string> = {
-  venue: 'Show the place',
-  city_only: 'City only',
-  after_i_leave: 'After I leave',
-  hidden: 'No location', neighborhood: 'Neighbourhood only',
+  venue: tr('media.showThePlace'),
+  city_only: tr('media.cityOnly'),
+  after_i_leave: tr('media.afterILeave'),
+  hidden: tr('media.noLocation'), neighborhood: tr('media.neighbourhoodOnly'),
 };
 
 /** The place a contribution is bound to — the canonical record's own public fields. */
@@ -114,8 +114,8 @@ export function contributionReducer(d: ContributionDraft, a: ContributionAction)
 
 /** Why a draft cannot be sent yet, or null when it can. */
 export function contributionBlocker(d: ContributionDraft, place: ContributionPlace | null): string | null {
-  if (!place) return 'This place could not be loaded.';
-  if (!d.media) return 'Add a photo or clip from here.';
+  if (!place) return tr('media.thisPlaceCouldNotLoaded');
+  if (!d.media) return tr('media.addPhotoClipFromHere');
   return null;
 }
 
@@ -167,9 +167,9 @@ export function retryStartsAt(p: ContributionPhase): 'upload' | 'save' {
 
 /** The words for a finished contribution. A delayed one says WHEN it appears. */
 export function doneCopy(pending: boolean, precision: ContributionPrecision): string {
-  if (pending && precision === 'after_i_leave') return 'Saved — your perspective appears once you have left.';
-  if (pending) return 'Saved — your perspective appears shortly.';
-  return 'Thanks — your perspective is part of this place now.';
+  if (pending && precision === 'after_i_leave') return tr('media.savedPerspectiveAppearsOnceHaveLeft');
+  if (pending) return tr('media.savedPerspectiveAppearsShortly');
+  return tr('media.thanksPerspectivePartPlaceNow');
 }
 
 // ── §34 "Show neighborhood only" on the contribution sheet (census-media §36) ──
@@ -197,20 +197,20 @@ export function contributionPrecisions(opts: { neighborhoodOffered: boolean }): 
 export const PERSPECTIVE_VANTAGE_FLAG = 'media_perspective_vantage_enabled';
 
 const NIGHTCLUB: ReadonlyArray<readonly [string, string]> = [
-  ['entrance', 'Entrance'], ['queue', 'Queue'], ['street', 'Street'], ['main_room', 'Main Room'],
-  ['stage', 'Stage'], ['bar', 'Bar'], ['vip', 'VIP'], ['outside', 'Outside'],
+  ['entrance', tr('media.vantageEntrance')], ['queue', tr('media.vantageQueue')], ['street', tr('media.vantageStreet')], ['main_room', tr('media.vantageMainRoom')],
+  ['stage', tr('media.vantageStage')], ['bar', tr('media.vantageBar')], ['vip', 'VIP'], ['outside', tr('media.vantageOutside')],
 ];
 const FESTIVAL: ReadonlyArray<readonly [string, string]> = [
-  ['main_gate', 'Main Gate'], ['stage_a', 'Stage A'], ['stage_b', 'Stage B'], ['food', 'Food'],
-  ['bathrooms', 'Bathrooms'], ['meeting_area', 'Meeting Area'], ['exit', 'Exit'],
+  ['main_gate', tr('media.vantageMainGate')], ['stage_a', tr('media.vantageStageA')], ['stage_b', tr('media.vantageStageB')], ['food', tr('media.vantageFood')],
+  ['bathrooms', tr('media.vantageBathrooms')], ['meeting_area', tr('media.vantageMeetingArea')], ['exit', tr('media.vantageExit')],
 ];
 const BEACH: ReadonlyArray<readonly [string, string]> = [
-  ['water', 'Water'], ['crowd', 'Crowd'], ['weather', 'Weather'], ['beachfront', 'Beachfront'],
-  ['food', 'Food'], ['sunset', 'Sunset'], ['access', 'Access'],
+  ['water', tr('media.vantageWater')], ['crowd', tr('media.vantageCrowd')], ['weather', tr('media.vantageWeather')], ['beachfront', tr('media.vantageBeachfront')],
+  ['food', tr('media.vantageFood')], ['sunset', tr('media.vantageSunset')], ['access', tr('media.vantageAccess')],
 ];
 const RESTAURANT: ReadonlyArray<readonly [string, string]> = [
-  ['exterior', 'Exterior'], ['entrance', 'Entrance'], ['seating', 'Seating'], ['food', 'Food'],
-  ['view', 'View'], ['queue', 'Queue'], ['menu_context', 'Menu context'],
+  ['exterior', tr('media.vantageExterior')], ['entrance', tr('media.vantageEntrance')], ['seating', tr('media.vantageSeating')], ['food', tr('media.vantageFood')],
+  ['view', tr('media.vantageView')], ['queue', tr('media.vantageQueue')], ['menu_context', tr('media.vantageMenuContext')],
 ];
 
 /** A contribution category → §12's groups for the entity type it stands for. Only the four §12 lists. */
@@ -239,3 +239,5 @@ export function contributionVantages(
   if (!opts.offered || !category) return [];
   return (CONTRIBUTION_VANTAGES_BY_CATEGORY[category] ?? []).map(([key, label]) => ({ key, label }));
 }
+
+import { tr } from '../../../i18n/index.ts';

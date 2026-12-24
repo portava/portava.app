@@ -19,7 +19,7 @@ import {
   submitModerationReport,
   PLACE_REPORT_CATEGORY_LABELS,
 } from '../services/moderation.ts';
-import type { PlaceReportCategory } from '../types/canonicalPlace.ts';
+import type { PlaceReportCategory } from '../types/canonicalPlace.ts'; import { tr } from '../i18n/index.ts';
 
 // ── Category list ─────────────────────────────────────────────────────────────
 
@@ -112,12 +112,12 @@ export function PlaceReportSheet({
           {step === 1 && (
             <>
               <View style={rs.header}>
-                <Text style={rs.title}>Report place</Text>
-                <Pressable onPress={handleClose} hitSlop={8} testID="place-report-sheet-close" accessibilityRole="button" accessibilityLabel="Close report">
+                <Text style={rs.title}>{tr('discovery.reportPlace')}</Text>
+                <Pressable onPress={handleClose} hitSlop={8} testID="place-report-sheet-close" accessibilityRole="button" accessibilityLabel={tr('discovery.closeReport')}>
                   <X size={20} color={color.ink} />
                 </Pressable>
               </View>
-              <Text style={rs.sub}>What's the issue with {placeName ?? 'this place'}?</Text>
+              <Text style={rs.sub}>{tr('discovery.whatsTheIssueWith', { placeName: placeName ?? tr('discovery.thisPlace') })}</Text>
               <ScrollView showsVerticalScrollIndicator={false}>
                 {PLACE_CATEGORIES.map((cat) => (
                   <Pressable
@@ -143,7 +143,7 @@ export function PlaceReportSheet({
                 onPress={() => setStep(2)}
                 disabled={!category}
               >
-                <Text style={rs.primaryBtnLabel}>Next</Text>
+                <Text style={rs.primaryBtnLabel}>{tr('common.next')}</Text>
               </Pressable>
             </>
           )}
@@ -152,22 +152,22 @@ export function PlaceReportSheet({
           {step === 2 && (
             <>
               <View style={rs.header}>
-                <Pressable accessibilityRole="button" accessibilityLabel="Back"
+                <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')}
                   disabled={submitting} onPress={() => setStep(1)} hitSlop={8}>
-                  <Text style={rs.backLabel}>← Back</Text>
+                  <Text style={rs.backLabel}>{tr('discovery.back')}</Text>
                 </Pressable>
-                <Pressable onPress={handleClose} hitSlop={8} testID="place-report-sheet-close-2" accessibilityRole="button" accessibilityLabel="Close report">
+                <Pressable onPress={handleClose} hitSlop={8} testID="place-report-sheet-close-2" accessibilityRole="button" accessibilityLabel={tr('discovery.closeReport')}>
                   <X size={20} color={color.ink} />
                 </Pressable>
               </View>
-              <Text style={rs.title}>Additional details</Text>
-              <Text style={rs.sub}>Optional — helps us fix the listing faster.</Text>
+              <Text style={rs.title}>{tr('discovery.additionalDetails')}</Text>
+              <Text style={rs.sub}>{tr('discovery.optionalHelpsUsFixListingFaster')}</Text>
               <TextInput
                 testID="place-report-sheet-details"
                 style={rs.detailInput}
-                placeholder="Describe the issue…"
+                placeholder={tr('discovery.describeTheIssue')}
                 placeholderTextColor={color.mute}
-                accessibilityLabel="Additional report details (optional)"
+                accessibilityLabel={tr('discovery.additionalReportDetailsOptional')}
                 editable={!submitting}
                 value={details}
                 onChangeText={setDetails}
@@ -180,14 +180,14 @@ export function PlaceReportSheet({
                 testID="place-report-sheet-submit"
                 style={[rs.primaryBtn, submitting && rs.btnDisabled]}
                 accessibilityRole="button"
-                accessibilityLabel="Submit report"
+                accessibilityLabel={tr('discovery.submitReport')}
                 accessibilityState={{ busy: submitting, disabled: submitting }}
                 onPress={handleSubmit}
                 disabled={submitting}
               >
                 {submitting
                   ? <ActivityIndicator size="small" color={color.onInk} />
-                  : <Text style={rs.primaryBtnLabel}>Submit report</Text>}
+                  : <Text style={rs.primaryBtnLabel}>{tr('discovery.submitReport')}</Text>}
               </Pressable>
             </>
           )}
@@ -196,8 +196,8 @@ export function PlaceReportSheet({
           {step === 3 && (
             <>
               <View style={rs.header}>
-                <Text style={rs.title} accessibilityRole="alert">{received ? 'Report received' : 'Report not confirmed'}</Text>
-                <Pressable onPress={handleClose} hitSlop={8} testID="place-report-sheet-done-close" accessibilityRole="button" accessibilityLabel="Close report">
+                <Text style={rs.title} accessibilityRole="alert">{received ? tr('discovery.reportReceived') : tr('discovery.reportNotConfirmed')}</Text>
+                <Pressable onPress={handleClose} hitSlop={8} testID="place-report-sheet-done-close" accessibilityRole="button" accessibilityLabel={tr('discovery.closeReport')}>
                   <X size={20} color={color.ink} />
                 </Pressable>
               </View>
@@ -205,12 +205,12 @@ export function PlaceReportSheet({
                 {received && <Text style={rs.doneIcon}>✓</Text>}
                 <Text style={rs.doneSub}>
                   {received
-                    ? 'Thanks — our team will review this and update the listing if needed.'
-                    : 'We couldn’t confirm your report. Check your connection and try again.'}
+                    ? tr('discovery.thanksOurTeamWillReviewUpdateListing')
+                    : tr('discovery.weCouldntConfirmReportCheckConnection')}
                 </Text>
               </View>
               <Pressable accessibilityRole="button" style={rs.doneBtn} onPress={handleClose} testID="place-report-sheet-done-btn">
-                <Text style={rs.doneBtnLabel}>Done</Text>
+                <Text style={rs.doneBtnLabel}>{tr('common.done')}</Text>
               </Pressable>
             </>
           )}

@@ -14,7 +14,7 @@ import { OutgoingCallScreen } from './OutgoingCallScreen.tsx';
 import { GroupCallScreen } from './GroupCallScreen.tsx';
 import { EventRoomScreen } from './EventRoomScreen.tsx';
 import { ActiveCallPill } from './ActiveCallPill.tsx';
-import { ensureCallMediaPermissions } from '../../services/callPermissions.ts';
+import { ensureCallMediaPermissions } from '../../services/callPermissions.ts'; import { tr } from '../../i18n/index.ts';
 const IN_CALL_PHASES = new Set(['outgoing_ringing', 'connecting', 'connected', 'reconnecting']);
 
 export function CallSurface() {
@@ -41,7 +41,7 @@ export function CallSurface() {
       return;
     }
     lastError.current = state.error;
-    Alert.alert('Call', state.error, [{ text: 'OK', onPress: () => actions.dismissError() }]);
+    Alert.alert(tr('calls.call'), state.error, [{ text: tr('common.ok'), onPress: () => actions.dismissError() }]);
   }, [state.error, actions]);
 
   const inCall = IN_CALL_PHASES.has(state.phase);
@@ -51,10 +51,10 @@ export function CallSurface() {
   const peerName = state.peer?.name ?? 'Traveler';
   const groupCount = Math.max(state.participantCount, 1);
   const pillLabel = isEventRoom
-    ? `Voice Room · ${groupCount} listening`
+    ? tr('calls.voiceRoomListening', { groupCount })
     : isGroup
-      ? `Crew Call · ${groupCount} ${groupCount === 1 ? 'person' : 'people'}`
-      : `Call with ${peerName}`;
+      ? tr('calls.crewCallPeople', { count: groupCount })
+      : tr('calls.callWith', { peerName });
   const canModerate = state.myRole === 'host' || state.myRole === 'cohost';
   const moderate = (uid: string, action: 'speaker' | 'listener' | 'mute' | 'remove') => {
     const target = state.participants.find(p => p.userId === uid) ?? (action === 'remove' ? state.removalsToRetry?.find(p => p.userId === uid) : undefined);

@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from '@react-native-async-storage/async-storage'; import { tr } from '../i18n/index.ts';
 
 export interface OfflineExperiencePlan {
   id: string; version: number; phase: 'selected' | 'executing'; stopIds: string[]; createdAt: string;
@@ -62,14 +62,14 @@ export async function readCachedExperience(sessionId: string): Promise<OfflineEx
 /** Before starting: prove the exact reviewed contract survives a storage round trip. Never extend server expiry. */
 export async function prepareExperienceOffline(sessionId: string, value: unknown, nowMs = Date.now()): Promise<{ ok: boolean; reason?: string; navigation: 'not_saved' }> {
   const plan = parseOfflineExperience(value);
-  if (!sessionId || !plan) return { ok: false, reason: 'Return details are incomplete. Refresh this plan before starting.', navigation: 'not_saved' };
+  if (!sessionId || !plan) return { ok: false, reason: tr('layover.returnDetailsIncompleteRefreshPlanBefore'), navigation: 'not_saved' };
   if (!Number.isFinite(nowMs) || Math.min(Date.parse(plan.contract.expiresAt), Date.parse(plan.contract.departBy), Date.parse(plan.contract.hardReturnBy)) <= nowMs)
-    return { ok: false, reason: 'This plan needs a fresh timing check before you start.', navigation: 'not_saved' };
+    return { ok: false, reason: tr('layover.thisPlanNeedsFreshTimingCheckBefore'), navigation: 'not_saved' };
   try {
     const encoded = JSON.stringify(plan);
     await AsyncStorage.setItem(experienceCacheKey(sessionId), encoded);
     const saved = await readCachedExperience(sessionId);
-    if (!saved || JSON.stringify(saved) !== encoded) return { ok: false, reason: 'Return details could not be saved on this device. Try again before starting.', navigation: 'not_saved' };
-    return { ok: true, reason: 'Timetable and return deadline saved. Street navigation is not saved.', navigation: 'not_saved' };
-  } catch { return { ok: false, reason: 'Return details could not be saved on this device. Try again before starting.', navigation: 'not_saved' }; }
+    if (!saved || JSON.stringify(saved) !== encoded) return { ok: false, reason: tr('layover.returnDetailsCouldNotSavedDeviceTry'), navigation: 'not_saved' };
+    return { ok: true, reason: tr('layover.timetableReturnDeadlineSavedStreetNavigation'), navigation: 'not_saved' };
+  } catch { return { ok: false, reason: tr('layover.returnDetailsCouldNotSavedDeviceTry'), navigation: 'not_saved' }; }
 }

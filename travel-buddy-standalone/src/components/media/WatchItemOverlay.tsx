@@ -36,7 +36,7 @@ import {
 } from 'react-native';
 import { Avatar } from '../ui/Avatar.tsx';
 import { recordMediaShare, mediaSignalRecorder } from '../../services/mediaInteractions.ts'; import { emitMediaSignal, emitMediaNorthStar } from '../../features/media/telemetry/mediaTelemetry.ts';
-import { ShareSheet } from '../ShareSheet.tsx';
+import { ShareSheet } from '../ShareSheet.tsx'; import { isolate, tr, withoutMarks } from '../../i18n/index.ts';
 import { formatCompactCount } from '../../lib/counterFormat.ts'; import { UNREAD_COUNT_MARK, unreadCountLabel } from '../../lib/unreadCount.ts';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { useLayoverAwareBottomInset } from '../../hooks/useBottomInset.ts'; import { getOverlayHeaderTotalHeight } from '../ui/AppHeader.tsx'; // census-media §40.11: the rail's vertical budget
@@ -96,13 +96,13 @@ function FollowButton({ userId, currentUserId }: { userId: string; currentUserId
       disabled={loading || toggling}
       style={[s.followBtn, isFollowing && s.followBtnActive]}
       accessibilityRole="button"
-      accessibilityLabel={isFollowing ? 'Unfollow' : 'Follow'}
+      accessibilityLabel={isFollowing ? tr('common.unfollow') : tr('common.follow')}
       hitSlop={6}
     >
       {isFollowing
         ? <UserCheck size={12} color={color.onInk} />
         : <UserPlus size={12} color={color.onInk} />}
-      <Text style={s.followBtnText}>{isFollowing ? 'Following' : 'Follow'}</Text>
+      <Text style={s.followBtnText}>{isFollowing ? tr('common.following') : tr('common.follow')}</Text>
     </Pressable>
   );
 }
@@ -195,7 +195,7 @@ export function WatchItemOverlay({
     // still image for photo posts) so the native preview shows real content
     // instead of falling back to a generic app-icon placeholder.
     const previewUrl = item.posterUrl || item.videoUrl || null;
-    const message = item.caption || 'Check this out on Portava!';
+    const message = item.caption || withoutMarks(tr('system.shareThis'));
     try {
       await Share.share(
         Platform.OS === 'ios'
@@ -213,7 +213,7 @@ export function WatchItemOverlay({
   // resolve (schema drift / missing row), displayName and username both come
   // back as "" and the creator row silently renders nothing — indistinguishable
   // from "no attribution at all". Always show something rather than blank text.
-  const creatorDisplayName = item.creator.displayName || item.creator.username || 'Traveler';
+  const creatorDisplayName = item.creator.displayName || item.creator.username || tr('media.traveler');
   const creatorUsername = item.creator.username || '';
 
   const goProfile = useCallback(() => {
@@ -258,11 +258,11 @@ export function WatchItemOverlay({
         style={[s.createBtn, { top: getOverlayHeaderTotalHeight(insets.top) + space.md }]}
         onPress={handleCreate}
         accessibilityRole="button"
-        accessibilityLabel={isGemsMode ? 'Add a Gem' : 'Create a post'}
+        accessibilityLabel={isGemsMode ? tr('media.addAGem') : tr('media.createAPost')}
         hitSlop={8}
       >
         {isGemsMode ? (
-          <Text style={s.createBtnText}>+ Gem</Text>
+          <Text style={s.createBtnText}>{tr('media.gem')}</Text>
         ) : (
           <Camera size={16} color="#fff" strokeWidth={2} />
         )}
@@ -324,7 +324,7 @@ export function WatchItemOverlay({
                 {item.caption}
               </Text>
               {!captionExpanded && item.caption.length > 80 ? (
-                <Text style={s.captionMore}>Show more</Text>
+                <Text style={s.captionMore}>{tr('common.showMore')}</Text>
               ) : null}
             </Pressable>
           ) : null}
@@ -333,7 +333,7 @@ export function WatchItemOverlay({
           {item.hashtags.length > 0 ? (
             <View style={s.hashtagRow} pointerEvents="none">
               <Text style={s.hashtags} numberOfLines={1}>
-                {item.hashtags.map((h) => (h.startsWith('#') ? h : `#${h}`)).join(' ')}
+                {item.hashtags.map((h) => isolate(h.startsWith('#') ? h : `#${h}`)).join(' ')}
               </Text>
             </View>
           ) : null}
@@ -348,7 +348,7 @@ export function WatchItemOverlay({
               render as plain non-interactive text to avoid /place/undefined routes. */}
           {item.place && !contextFirst ? (
             item.place.id ? (
-              <Pressable onPress={goPlace} style={s.chip} hitSlop={4} accessibilityRole="link" accessibilityLabel={`Go to ${item.place.name}`}>
+              <Pressable onPress={goPlace} style={s.chip} hitSlop={4} accessibilityRole="link" accessibilityLabel={tr('media.goTo', { name: item.place.name })}>
                 <MapPin size={11} color="rgba(255,255,255,0.85)" />
                 <Text style={s.chipText} numberOfLines={1}>
                   {formatLocationLabel(item.place.name, item.place.city, ' · ')}
@@ -409,7 +409,7 @@ export function WatchItemOverlay({
                 icon={<StampIcon size={28} active={stampVisualIsStamped} color={stampVisualIsStamped ? color.signal : '#fff'} />}
                 count={contextFirst ? undefined : stampVisualCount}
                 onPress={onStampPress}
-                label={stampVisualIsStamped ? 'Unstamp' : 'Stamp'}
+                label={stampVisualIsStamped ? tr('media.unstamp') : tr('media.stamp')}
               />
             </Animated.View>
             {/* Stamp-it count — shown when at least one viewer has Stamp It'd */}
@@ -425,7 +425,7 @@ export function WatchItemOverlay({
             icon={<MessageCircle size={28} color="#fff" strokeWidth={1.8} />}
             count={contextFirst ? undefined : item.commentCount}
             onPress={onComment}
-            label="Comment"
+            label={tr('common.comment')}
           />
 
           <ActionBtn
@@ -439,25 +439,25 @@ export function WatchItemOverlay({
             }
             count={contextFirst ? undefined : item.saveCount}
             onPress={onSave}
-            label={isSaved ? 'Unsave' : 'Save'}
+            label={isSaved ? tr('media.unsave') : tr('common.save')}
           />
 
           <ActionBtn
             icon={<PortavaShareIcon size={26} color="#fff" />}
             onPress={handleShare}
-            label="Share"
+            label={tr('common.share')}
           />
 
           <ActionBtn
             icon={<PortavaShareIcon size={26} color="#fff" />}
             onPress={() => setSendSheetVisible(true)}
-            label="Send to a chat"
+            label={tr('media.sendToAChat')}
           />
 
           <ActionBtn
             icon={<MoreVertical size={26} color="#fff" strokeWidth={1.8} />}
             onPress={onMore}
-            label="More options"
+            label={tr('media.moreOptions')}
           />
         </View>
       </View>
@@ -498,7 +498,7 @@ const s = StyleSheet.create({
   leftCol: {
     flex: 1,
     gap: 6,
-    paddingRight: space.sm, padding: space.sm, borderRadius: radius.md, backgroundColor: 'rgba(17,17,15,0.71)', // census-media §31.12: an ink backing under the left column, the least alpha at which every line in it clears 4.5:1 over a white frame
+    paddingEnd: space.sm, padding: space.sm, borderRadius: radius.md, backgroundColor: 'rgba(17,17,15,0.71)', // census-media §31.12: an ink backing under the left column, the least alpha at which every line in it clears 4.5:1 over a white frame
   },
   creatorRow: {
     flexDirection: 'row',
@@ -601,7 +601,7 @@ const s = StyleSheet.create({
   // Create button — top-right corner
   createBtn: {
     position: 'absolute',
-    right: 16,
+    end: 16,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 16,
@@ -686,14 +686,14 @@ function ContextCompassButton({ item }: { item: MediaFeedItem }) {
       onPress={ask}
       style={ctx.compassBtn}
       accessibilityRole="button"
-      accessibilityLabel="Ask Compass about this"
+      accessibilityLabel={tr('media.askCompassAboutThis')}
       hitSlop={6}
       testID="watch-context-compass"
     >
       <View style={ctx.compassDisc}>
         <Compass size={26} color={color.ink} strokeWidth={2.2} />
       </View>
-      <Text style={ctx.compassLabel}>Compass</Text>
+      <Text style={ctx.compassLabel}>{tr('media.compass')}</Text>
     </Pressable>
   );
 }
@@ -719,7 +719,7 @@ function ContextPlaceHeader({ item }: { item: MediaFeedItem }) {
       <MapPin size={14} color={color.onInk} />
       <View style={ctx.placeText}>
         <Text style={ctx.placeName} numberOfLines={1}>{label}</Text>
-        {placeId ? <Text style={ctx.placeHint} numberOfLines={1}>See this place's perspectives</Text> : null}
+        {placeId ? <Text style={ctx.placeHint} numberOfLines={1}>{tr('media.seeThisPlacesPerspectives')}</Text> : null}
       </View>
     </>
   );
@@ -728,7 +728,7 @@ function ContextPlaceHeader({ item }: { item: MediaFeedItem }) {
       onPress={open}
       style={ctx.placeHeader}
       accessibilityRole="link"
-      accessibilityLabel={`See ${place.name}'s perspectives`}
+      accessibilityLabel={tr('media.seeSPerspectives', { name: place.name })}
       hitSlop={4}
       testID="watch-context-place"
     >

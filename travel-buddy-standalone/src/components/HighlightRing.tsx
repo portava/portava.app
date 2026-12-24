@@ -19,7 +19,7 @@
  */
 import React, { useEffect, useRef } from 'react';
 import { View, Animated, Pressable, StyleSheet } from 'react-native';
-import Svg, { Defs, LinearGradient, Stop, Circle, Polygon } from 'react-native-svg';
+import Svg, { Defs, LinearGradient, Stop, Circle, Polygon } from 'react-native-svg'; import { tr } from '../i18n/index.ts';
 
 const GRADIENT_COLORS = ['#F5A623', '#E91E8C', '#9C27B0'] as const;
 const GRADIENT_VIEWED = ['#C0C0C0', '#A0A0A0'] as const;
@@ -74,7 +74,7 @@ export function HighlightRing({
       style={StyleSheet.absoluteFill}
       accessible
       accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel ?? (hasActive ? 'Open highlights' : 'Open profile')}
+      accessibilityLabel={accessibilityLabel ?? (hasActive ? tr('stories.openHighlights') : tr('stories.openProfile'))}
       accessibilityActions={[{ name: 'activate' }]}
       onAccessibilityAction={({ nativeEvent }) => {
         if (nativeEvent.actionName === 'activate') onPress();
@@ -159,7 +159,7 @@ export function HighlightRing({
                   height: badgeSize,
                   borderRadius: badgeSize / 2,
                   bottom: badgeOffset,
-                  right: badgeOffset,
+                  end: badgeOffset,
                 },
               ]}
             >

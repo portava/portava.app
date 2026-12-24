@@ -18,7 +18,7 @@
  * runs under node:test with no react-native. The real transport is
  * uploadHttp.ts.
  */
-import { backoffDelayMs, classifyStatus, DEFAULT_RETRY, withRetry, type RetryOptions } from './uploadRetry.ts';
+import { backoffDelayMs, classifyStatus, DEFAULT_RETRY, withRetry, type RetryOptions } from './uploadRetry.ts'; import { codeText, tr } from '../../i18n/index.ts';
 
 /** What `file.slice()` returns is opaque here — it is handed straight to putPart. */
 export interface FileLike {
@@ -142,14 +142,14 @@ export async function uploadSlotResumable(
       const r = await transport.api('POST', base, callBody);
       if (r.status === 200) {
         const s = parseSession(r.body);
-        return s ? { kind: 'done', value: s } : { kind: 'fail', reason: 'malformed upload session' };
+        return s ? { kind: 'done', value: s } : { kind: 'fail', reason: tr('media.malformedUploadSession') };
       }
       const code = errorCode(r.body);
       if (r.status === 404 && (code === null || (sessionOpts?.unsupportedCodes ?? []).includes(code))) return { kind: 'done', value: { unsupported: 'resumable upload is not available on this server' } };
       if (r.status === 409) return { kind: 'done', value: { unsupported: 'this upload slot cannot be resumed' } };
       const c = classifyStatus(r.status, r.retryAfter);
-      if (c.kind === 'retry') return { kind: 'retry', reason: `session HTTP ${r.status}`, afterMs: c.afterMs };
-      return { kind: 'fail', reason: code ?? `session HTTP ${r.status}`, status: r.status };
+      if (c.kind === 'retry') return { kind: 'retry', reason: tr('media.uploadSessionHttp', { status: r.status }), afterMs: c.afterMs };
+      return { kind: 'fail', reason: code ? codeText(code) : tr('media.uploadSessionHttp', { status: r.status }), status: r.status };
     }, retry);
     if (!opened.ok) return { ok: false, retryable: opened.retryable, reason: opened.reason, cancelled: opened.cancelled };
     if ('unsupported' in opened.value) return { ok: false, unsupported: true, reason: opened.value.unsupported };
@@ -157,7 +157,7 @@ export async function uploadSlotResumable(
 
     // The slot was reserved for a declared size. A different file is not this upload.
     if (session.totalBytes !== file.size) {
-      return { ok: false, retryable: false, reason: `the file is ${file.size} bytes but the upload was reserved for ${session.totalBytes}` };
+      return { ok: false, retryable: false, reason: tr('media.fileSizeIsNotTheReservedOne', { size: file.size, reserved: session.totalBytes }) };
     }
     if (resumedFromBytes === null) resumedFromBytes = session.receivedBytes;
     let sent = session.receivedBytes;
@@ -179,11 +179,11 @@ export async function uploadSlotResumable(
           file = await file.loadForParts();
         } catch {
           if (env.isCancelled?.()) return { ok: false, retryable: false, reason: 'cancelled', cancelled: true };
-          return { ok: false, retryable: false, reason: 'The original file is no longer on this device.', fileMissing: true };
+          return { ok: false, retryable: false, reason: tr('media.theOriginalFileNoLongerDevice'), fileMissing: true };
         }
         if (env.isCancelled?.()) return { ok: false, retryable: false, reason: 'cancelled', cancelled: true };
         if (file.size !== session.totalBytes) {
-          return { ok: false, retryable: false, reason: 'The original file size has changed.' };
+          return { ok: false, retryable: false, reason: tr('media.theOriginalFileSizeHasChanged') };
         }
       }
       let needFreshUrls = false;
@@ -209,8 +209,8 @@ export async function uploadSlotResumable(
           );
           const c = classifyStatus(r.status, r.retryAfter);
           if (c.kind === 'ok') return { kind: 'done', value: true };
-          if (c.kind === 'retry') return { kind: 'retry', reason: `part ${part.index} HTTP ${r.status}`, afterMs: c.afterMs };
-          return { kind: 'fail', reason: `part ${part.index} HTTP ${r.status}`, status: r.status };
+          if (c.kind === 'retry') return { kind: 'retry', reason: tr('media.uploadPartHttp', { part: part.index, status: r.status }), afterMs: c.afterMs };
+          return { kind: 'fail', reason: tr('media.uploadPartHttp', { part: part.index, status: r.status }), status: r.status };
         }, retry);
         if (!put.ok) {
           if (put.cancelled) return { ok: false, retryable: false, reason: 'cancelled', cancelled: true };
@@ -235,8 +235,8 @@ export async function uploadSlotResumable(
       if (r.status >= 200 && r.status < 300) { assembledBody = r.body; return { kind: 'done', value: 'assembled' }; } // a message upload answers 201 with what was stored
       if (r.status === 409) return { kind: 'done', value: 'incomplete' };
       const c = classifyStatus(r.status, r.retryAfter);
-      if (c.kind === 'retry') return { kind: 'retry', reason: `assemble HTTP ${r.status}`, afterMs: c.afterMs };
-      return { kind: 'fail', reason: errorCode(r.body) ?? `assemble HTTP ${r.status}`, status: r.status };
+      if (c.kind === 'retry') return { kind: 'retry', reason: tr('media.uploadAssembleHttp', { status: r.status }), afterMs: c.afterMs };
+      return { kind: 'fail', reason: errorCode(r.body) ? codeText(errorCode(r.body)!) : tr('media.uploadAssembleHttp', { status: r.status }), status: r.status };
     }, retry);
     if (!assembled.ok) return { ok: false, retryable: assembled.retryable, reason: assembled.reason, cancelled: assembled.cancelled };
     if (assembled.value === 'assembled') {
@@ -244,7 +244,7 @@ export async function uploadSlotResumable(
       return { ok: true, partCount: Math.ceil(session.totalBytes / session.chunkBytes), resumedFromBytes: resumedFromBytes ?? 0, ...(sessionOpts ? { assembled: assembledBody } : {}) };
     }
   }
-  return { ok: false, retryable: true, reason: 'the upload did not converge in this run; it will resume' };
+  return { ok: false, retryable: true, reason: tr('media.uploadNotFinishedWillResume') };
 }
 
 /** Best-effort: abandon a session (remove the parts). Never throws. */
@@ -345,7 +345,7 @@ async function putAllAtOnce(
       needFreshUrls = true;
       continue;
     }
-    return { kind: 'fail', reason: `part ${part.index} HTTP ${o.status}` };
+    return { kind: 'fail', reason: tr('media.uploadPartHttp', { part: part.index, status: o.status }) };
   }
   return { kind: 'ok', sent, stragglers, needFreshUrls, retryAfterMs };
 }

@@ -36,7 +36,6 @@ import { router } from 'expo-router';
 import { trackTrustSummaryViewed } from './passportTelemetry.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ArrowLeft,
   ShieldCheck,
   ShieldHalf,
   Gauge,
@@ -52,6 +51,7 @@ import {
   Info,
   TrendingUp,
 } from 'lucide-react-native';
+import { ArrowLeft } from '../../components/icons/directional.tsx';
 import { color, space, radius, type as t, avatar, icon } from '../../theme/tokens.ts';
 import {
   useTrustProjection,
@@ -68,7 +68,7 @@ import {
   contributionsFromCredentials,
   hasContributionSignal,
   type ContributionProjection,
-} from '../../services/passportContributions.ts';
+} from '../../services/passportContributions.ts'; import { formatDecimal, ltrText, tr } from '../../i18n/index.ts'; import { inARow } from '../../lib/inARow.ts';
 
 // ── Icon helpers ─────────────────────────────────────────────────────────────
 
@@ -100,13 +100,13 @@ function credentialIcon(cred: CredentialProjection): IconCmp {
 
 function ScoreHero({ view }: { view: TrustView }) {
   return (
-    <View style={s.hero} accessibilityLabel="Trust summary">
+    <View style={s.hero} accessibilityLabel={tr('intel.trustSummary')}>
       <View style={s.heroBadge}>
         <ShieldCheck size={icon.s22} color={color.success} />
       </View>
 
       {view.hasScore ? (
-        <View style={s.scoreRow} accessibilityLabel={`Trust score ${view.score} out of 100`}>
+        <View style={s.scoreRow} accessibilityLabel={tr('intel.trustScoreOut100', { score: view.score ?? '' })}>
           <Text style={s.scoreValue}>{view.score}</Text>
           <Text style={s.scoreDenom}>/ 100</Text>
         </View>
@@ -117,7 +117,7 @@ function ScoreHero({ view }: { view: TrustView }) {
       </Text>
 
       {/* Confidence awareness (§10): the evidence level, not just the number. */}
-      <View style={s.confidence} accessibilityLabel={`Confidence: ${view.confidenceLabel}`}>
+      <View style={s.confidence} accessibilityLabel={tr('intel.confidence', { confidenceLabel: view.confidenceLabel })}>
         <Gauge size={icon.s14} color={color.deep} />
         <Text style={s.confidenceLabel}>{view.confidenceLabel}</Text>
       </View>
@@ -126,7 +126,7 @@ function ScoreHero({ view }: { view: TrustView }) {
       {/* Server-chosen strongest areas (§9/§10). Rendered verbatim; when the
           server sent none, nothing is rendered — no placeholder, no copy. */}
       {view.strengths.length > 0 ? (
-        <View style={s.strengths} accessibilityLabel={`Strongest areas: ${view.strengths.join(', ')}`}>
+        <View style={s.strengths} accessibilityLabel={tr('intel.strongestAreas', { strengths: inARow(view.strengths) })}>
           {view.strengths.map((strength) => (
             <View key={strength} style={s.strengthChip}>
               <Star size={icon.s14} color={color.deep} />
@@ -192,7 +192,7 @@ function CredentialRow({ cred }: { cred: CredentialProjection }) {
         ) : null}
       </View>
       {verified ? (
-        <BadgeCheck size={icon.s16} color={color.success} accessibilityLabel="Verified" />
+        <BadgeCheck size={icon.s16} color={color.success} accessibilityLabel={tr('intel.verified')} />
       ) : null}
     </View>
   );
@@ -245,7 +245,7 @@ function LoadingView() {
   return (
     <View style={s.center}>
       <ActivityIndicator color={color.signal} />
-      <Text style={s.centerText}>Loading your trust summary…</Text>
+      <Text style={s.centerText}>{tr('intel.loadingYourTrustSummary')}</Text>
     </View>
   );
 }
@@ -254,10 +254,10 @@ function ErrorView({ message, onRetry }: { message: string; onRetry: () => void 
   return (
     <View style={s.center}>
       <ShieldHalf size={icon.s26} color={color.faint} />
-      <Text style={s.centerTitle}>Couldn&apos;t load trust</Text>
+      <Text style={s.centerTitle}>{tr('intel.couldntLoadTrust')}</Text>
       <Text style={s.centerText}>{message}</Text>
       <Pressable style={s.retryBtn} onPress={onRetry} accessibilityRole="button">
-        <Text style={s.retryText}>Tap to retry</Text>
+        <Text style={s.retryText}>{tr('intel.tapToRetry')}</Text>
       </Pressable>
     </View>
   );
@@ -275,16 +275,16 @@ function ErrorView({ message, onRetry }: { message: string; onRetry: () => void 
  */
 function DegradedBanner({ onRetry }: { onRetry: () => void }) {
   return (
-    <View style={s.degradedBanner} accessibilityLabel="Trust records are unavailable right now">
+    <View style={s.degradedBanner} accessibilityLabel={tr('intel.trustRecordsUnavailableRightNow2')}>
       <ShieldHalf size={icon.s16} color={color.faint} />
       <View style={s.degradedText}>
-        <Text style={s.degradedTitle}>Trust records are unavailable right now</Text>
+        <Text style={s.degradedTitle}>{tr('intel.trustRecordsUnavailableRightNow2')}</Text>
         <Text style={s.degradedCopy}>
-          Nothing below is a measurement of this traveler. Try again in a moment.
+          {tr('intel.nothingBelowMeasurementTravelerTryAgain')}
         </Text>
       </View>
       <Pressable style={s.degradedRetry} onPress={onRetry} accessibilityRole="button">
-        <Text style={s.retryText}>Retry</Text>
+        <Text style={s.retryText}>{tr('common.retry')}</Text>
       </Pressable>
     </View>
   );
@@ -296,9 +296,9 @@ function UnavailableView() {
   return (
     <View style={s.center}>
       <ShieldHalf size={icon.s26} color={color.faint} />
-      <Text style={s.centerTitle}>Trust summary isn&apos;t available</Text>
+      <Text style={s.centerTitle}>{tr('intel.trustSummaryIsntAvailable')}</Text>
       <Text style={s.centerText}>
-        This traveler&apos;s trust details aren&apos;t shown in this view.
+        {tr('intel.thisTravelersTrustDetailsArentShown')}
       </Text>
     </View>
   );
@@ -364,14 +364,14 @@ export default function TrustScreen({
           onPress={() => router.back()}
           hitSlop={8}
           accessibilityRole="button"
-          accessibilityLabel="Go back"
+          accessibilityLabel={tr('common.goBack')}
         >
           <ArrowLeft size={icon.s20} color={color.ink} />
         </Pressable>
         <View style={s.titleRow}>
           <ShieldCheck size={icon.s16} color={color.deep} />
           <Text style={s.title} numberOfLines={1}>
-            Trust & Credentials
+            {tr('intel.trustCredentials')}
           </Text>
         </View>
         <View style={s.backBtn} />
@@ -385,7 +385,7 @@ export default function TrustScreen({
         {loading ? (
           <LoadingView />
         ) : error || contribHook.restricted ? (
-          <ErrorView message={error ?? 'Access changed. Check this Passport again.'} onRetry={hook.reload} />
+          <ErrorView message={error ?? tr('intel.accessChangedCheckPassportAgain')} onRetry={hook.reload} />
         ) : !view || !view.hasTrust ? (
           <UnavailableView />
         ) : (
@@ -395,7 +395,7 @@ export default function TrustScreen({
             <ScoreHero view={view} />
 
             {/* Domain-specific trust (§9, TABLE 12) */}
-            <SectionTitle>Trust by area</SectionTitle>
+            <SectionTitle>{tr('intel.trustByArea')}</SectionTitle>
             <View style={s.card}>
               {view.domains.map((row) => (
                 <DomainRow key={row.key} row={row} />
@@ -407,7 +407,7 @@ export default function TrustScreen({
                 hints; nothing is inferred or defaulted when it did not. */}
             {view.recoveryHints.length > 0 ? (
               <>
-                <SectionTitle>Ways to strengthen your standing</SectionTitle>
+                <SectionTitle>{tr('intel.waysStrengthenStanding')}</SectionTitle>
                 <View style={s.card}>
                   {view.recoveryHints.map((hint) => (
                     <RecoveryHintRow key={hint} hint={hint} />
@@ -419,7 +419,7 @@ export default function TrustScreen({
             {/* Positive credentials (TABLE 13) */}
             {view.credentials.length > 0 ? (
               <>
-                <SectionTitle>Credentials</SectionTitle>
+                <SectionTitle>{tr('intel.credentials')}</SectionTitle>
                 <View style={s.card}>
                   {view.credentials.map((cred) => (
                     <CredentialRow key={cred.key} cred={cred} />
@@ -437,18 +437,18 @@ export default function TrustScreen({
             ) : null}
 
             {contribHook.serviceReviews && <>
-              <SectionTitle>Verified Buddy service</SectionTitle>
+              <SectionTitle>{tr('intel.verifiedBuddyService')}</SectionTitle>
               <View style={s.card}>
-                {([{role:'As Buddy',count:contribHook.serviceReviews.asBuddy,average:contribHook.serviceReviews.averageAsBuddy},
-                  {role:'As traveler',count:contribHook.serviceReviews.asTraveler,average:contribHook.serviceReviews.averageAsTraveler}]).map(row=>(
-                    <Text key={row.role} style={s.noteText}>{row.role} · {row.count ? row.count+' released '+(row.count===1?'review':'reviews')+(row.average===null?'':' · '+row.average+'/5') : 'Insufficient review history'}</Text>
+                {([{role:tr('intel.asBuddy'),count:contribHook.serviceReviews.asBuddy,average:contribHook.serviceReviews.averageAsBuddy},
+                  {role:tr('intel.asTraveler'),count:contribHook.serviceReviews.asTraveler,average:contribHook.serviceReviews.averageAsTraveler}]).map(row=>(
+                    <Text key={row.role} style={s.noteText}>{row.role} · {!row.count ? tr('intel.insufficientReviewHistory') : row.average===null ? tr('intel.releasedReviews', { count: row.count }) : tr('intel.releasedReviewsRating', { count: row.count, rating: ltrText(formatDecimal(row.average)+'/5') })}</Text>
                   ))}
               </View>
             </>}
             {/* Positive capabilities (TABLE 14) */}
             {view.capabilityChips.length > 0 ? (
               <>
-                <SectionTitle>What this unlocks</SectionTitle>
+                <SectionTitle>{tr('intel.whatThisUnlocks')}</SectionTitle>
                 <CapabilityChips view={view} />
               </>
             ) : null}
@@ -457,8 +457,8 @@ export default function TrustScreen({
             <View style={s.note}>
               <Info size={icon.s14} color={color.mute} />
               <Text style={s.noteText}>
-                Portava decides what each capability unlocks. These reflect your
-                current standing — they aren&apos;t a score you can act on yourself.
+                {tr('intel.portavaDecidesWhatEachCapabilityUnlocks')
+}
               </Text>
             </View>
           </>
@@ -666,7 +666,7 @@ const s = StyleSheet.create({
   basisNote: {
     ...t.small,
     color: color.mute,
-    paddingLeft: space.lg,
+    paddingStart: space.lg,
     paddingBottom: space.sm,
   },
   domainName: {

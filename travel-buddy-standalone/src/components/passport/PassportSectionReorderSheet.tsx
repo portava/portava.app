@@ -23,7 +23,7 @@ import {
 } from './passportSections.ts';
 import { PP } from '../../theme/passportTokens.ts';
 import { space, radius, type as t } from '../../theme/tokens.ts';
-import { PassportReorderRowIndex } from './PassportReorderRowIndex.tsx';
+import { PassportReorderRowIndex } from './PassportReorderRowIndex.tsx'; import { tr } from '../../i18n/index.ts';
 
 const ROW_HEIGHT = 56;
 
@@ -141,7 +141,7 @@ function SectionEditor({ visible, initialOrder, initialHidden, onClose, onSaved,
     submitting.current = false;
     setSaving(false);
     if (!res.ok) {
-      Alert.alert('Could not save layout', res.message ?? 'Please try again.');
+      Alert.alert(tr('passport.couldNotSaveLayout'), res.message ?? tr('common.pleaseTryAgain'));
       return;
     }
     onSaved(order, hiddenArr);
@@ -151,12 +151,12 @@ function SectionEditor({ visible, initialOrder, initialHidden, onClose, onSaved,
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={dismiss}>
       <Pressable style={rs.overlay} onPress={dismiss} disabled={saving}
-        accessibilityLabel="Close passport layout" accessibilityRole="button" />
+        accessibilityLabel={tr('passport.closePassportLayout')} accessibilityRole="button" />
       <View style={rs.sheet}>
         <View style={rs.handle} />
-        <Text style={rs.title}>Arrange your passport</Text>
+        <Text style={rs.title}>{tr('passport.arrangeYourPassport')}</Text>
         <Text style={rs.subtitle}>
-          Use the arrows or drag to reorder. Tap the eye to show or hide a section. Visitors always see the classic layout.
+          {tr('passport.useArrowsDragReorderTapEyeShow')}
         </Text>
 
         <View style={{ height: ROW_HEIGHT * order.length, marginTop: space.md }}>
@@ -180,7 +180,7 @@ function SectionEditor({ visible, initialOrder, initialHidden, onClose, onSaved,
               >
                 <PassportReorderRowIndex index={index} />
                 <Text style={[rs.rowLabel, isHidden && rs.rowLabelHidden]}>
-                  {SECTION_LABELS[key]}{isHidden ? ' (Hidden)' : ''}
+                  {SECTION_LABELS[key]}{isHidden ? ` ${tr('passport.hidden')}` : ''}
                 </Text>
                 <PassportSectionControls
                   section={key}
@@ -200,21 +200,21 @@ function SectionEditor({ visible, initialOrder, initialHidden, onClose, onSaved,
 
         <View style={rs.footer}>
           <Pressable style={rs.resetBtn} onPress={handleReset} disabled={saving}
-            accessibilityRole="button" accessibilityLabel="Reset to classic layout">
+            accessibilityRole="button" accessibilityLabel={tr('passport.resetToClassicLayout')}>
             <RotateCcw size={14} color={PP.inkMuted} />
-            <Text style={rs.resetText}>Reset</Text>
+            <Text style={rs.resetText}>{tr('common.reset')}</Text>
           </Pressable>
           <Pressable
             style={[rs.saveBtn, saving && { opacity: 0.6 }]}
             onPress={handleSave}
             disabled={saving}
             accessibilityRole="button"
-            accessibilityLabel="Save section order"
+            accessibilityLabel={tr('passport.saveSectionOrder')}
             accessibilityState={{ busy: saving, disabled: saving }}
           >
             {saving
               ? <ActivityIndicator size="small" color={PP.paper} />
-              : <Text style={rs.saveText}>Save layout</Text>}
+              : <Text style={rs.saveText}>{tr('passport.saveLayout')}</Text>}
           </Pressable>
         </View>
       </View>

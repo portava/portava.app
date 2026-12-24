@@ -6,11 +6,11 @@ import { capturePostDestinationOwner, listPostDestinationMemories } from '../../
 import type { MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import { loadPassportPeople, setPassportMemorySource, type PeopleMemory } from '../../services/passportMemoryPeople.ts';
 import type { Memory } from '../../services/memories.ts';
-import { color, space, radius } from '../../theme/tokens.ts';
+import { color, space, radius } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 export function MemoryPeopleView() {
   const {userId}=useSession();
-  return userId ? <OwnerPeople key={userId} ownerId={userId}/> : <Text>Sign in to view People.</Text>;
+  return userId ? <OwnerPeople key={userId} ownerId={userId}/> : <Text>{tr('circle.signViewPeople')}</Text>;
 }
 function OwnerPeople({ownerId}:{ownerId:string}) {
   const router=useRouter();
@@ -23,7 +23,7 @@ function OwnerPeople({ownerId}:{ownerId:string}) {
   const refresh=useCallback(async()=>{
     owner.current?.invalidate();const request=capturePostDestinationOwner();owner.current=request;
     setPage(null);setEditing(null);setError(null);setLoading(true);
-    if(!request||request.ownerId!==ownerId){setError('Sign in again to view People.');setLoading(false);return;}
+    if(!request||request.ownerId!==ownerId){setError(tr('circle.signAgainViewPeople'));setLoading(false);return;}
     const result=await loadPassportPeople(request);
     if(owner.current!==request||!request.isCurrent())return;
     setLoading(false);if(result.ok)setPage({request,rows:result.data});else setError(result.message);
@@ -37,23 +37,23 @@ function OwnerPeople({ownerId}:{ownerId:string}) {
   },[refresh]));
   const groups=new Map<string,{label:string;memories:PeopleMemory[]}>();
   for(const row of rows)if(row.people.state==='ready')for(const person of row.people.participants){
-    const group=groups.get(person.userId)??{label:person.name??person.handle??'Traveller',memories:[]};
+    const group=groups.get(person.userId)??{label:person.name??person.handle??tr('circle.traveller'),memories:[]};
     group.memories.push(row);groups.set(person.userId,group);
   }
   return <View style={s.wrap} testID="memories-view-people-list">
-    <Text style={s.description}>People from albums you choose to link. Each person’s current sharing settings apply.</Text>
-    {loading&&<ActivityIndicator accessibilityLabel="Loading people"/>}
+    <Text style={s.description}>{tr('circle.peopleFromAlbumsChooseLinkEachPersons')}</Text>
+    {loading&&<ActivityIndicator accessibilityLabel={tr('circle.loadingPeople')}/>}
     {error&&<Text accessibilityRole="alert">{error}</Text>}
-    <Pressable accessibilityRole="button" onPress={()=>void refresh()}><Text style={s.link}>Refresh people</Text></Pressable>
+    <Pressable accessibilityRole="button" onPress={()=>void refresh()}><Text style={s.link}>{tr('circle.refreshPeople')}</Text></Pressable>
     {[...groups].map(([id,group])=><View key={id} style={s.section}>
       <Text style={s.heading}>{group.label}</Text>
-      {group.memories.map(row=><Pressable key={row.id} accessibilityRole="button" onPress={()=>{if(row.people.state==='ready'&&hasCurrentPage())router.push(`/memory/${row.people.resolvedSourceId}` as never);}}><Text style={s.link}>{row.title??'Untitled memory'}</Text></Pressable>)}
+      {group.memories.map(row=><Pressable key={row.id} accessibilityRole="button" onPress={()=>{if(row.people.state==='ready'&&hasCurrentPage())router.push(`/memory/${row.people.resolvedSourceId}` as never);}}><Text style={s.link}>{row.title??tr('circle.untitledMemory')}</Text></Pressable>)}
     </View>)}
-    {!loading&&!error&&groups.size===0&&rows.some(r=>r.people.state==='ready')&&rows.every(r=>r.people.state!=='unavailable')&&<Text>No visible people in your linked albums.</Text>}
+    {!loading&&!error&&groups.size===0&&rows.some(r=>r.people.state==='ready')&&rows.every(r=>r.people.state!=='unavailable')&&<Text>{tr('circle.noVisiblePeopleLinkedAlbums')}</Text>}
     {rows.map(row=><View key={row.id} style={s.section}>
-      <Text style={s.heading}>{row.title??'Untitled memory'}</Text>
-      <Text>{row.people.state==='unlinked'?'No album linked.':row.people.state==='unavailable'?'People are unavailable for this memory.':row.people.anonymousCount>0?`${row.people.anonymousCount} additional people are private.`:'Linked album'}</Text>
-      {(row.people.state!=='unavailable'||row.people.sourceId)&&<Pressable accessibilityRole="button" accessibilityLabel={`Choose album for ${row.title??'memory'}`} onPress={()=>{if(hasCurrentPage())setEditing(row);}}><Text style={s.link}>{row.people.state==='unlinked'?'Link an album':'Change linked album'}</Text></Pressable>}
+      <Text style={s.heading}>{row.title??tr('circle.untitledMemory')}</Text>
+      <Text>{row.people.state==='unlinked'?tr('circle.noAlbumLinked'):row.people.state==='unavailable'?tr('circle.peopleUnavailableMemory'):row.people.anonymousCount>0?tr('circle.additionalPeopleArePrivate', { count: row.people.anonymousCount }):tr('circle.linkedAlbum')}</Text>
+      {(row.people.state!=='unavailable'||row.people.sourceId)&&<Pressable accessibilityRole="button" accessibilityLabel={row.title===null?tr('circle.chooseAlbumForMemory'):tr('circle.chooseAlbumFor', { title: row.title })} onPress={()=>{if(hasCurrentPage())setEditing(row);}}><Text style={s.link}>{row.people.state==='unlinked'?tr('circle.linkAnAlbum'):tr('circle.changeLinkedAlbum')}</Text></Pressable>}
     </View>)}
     {editing&&owner.current?.isCurrent()&&<SourcePicker key={editing.id} row={editing} owner={owner.current} onClose={()=>void refresh()} onChanged={()=>void refresh()}/>}
   </View>;
@@ -72,7 +72,7 @@ function SourcePicker({row,owner,onClose,onChanged}:{row:PeopleMemory;owner:Mess
   const save=async(memoryId:string|null)=>{
     if(!owner.isCurrent()||busy.current)return;busy.current=true;setSaving(true);setError(null);
     const expected=row.people.state==='unlinked'?null:row.people.sourceId;
-    if(expected===undefined){busy.current=false;setSaving(false);setError('Refresh this memory before linking an album.');return;}
+    if(expected===undefined){busy.current=false;setSaving(false);setError(tr('circle.refreshMemoryBeforeLinkingAlbum'));return;}
     const result=await setPassportMemorySource(owner,row.id,memoryId,expected);
     if(!alive.current||!owner.isCurrent())return;
     if(result.ok){onChanged();return;}
@@ -82,14 +82,14 @@ function SourcePicker({row,owner,onClose,onChanged}:{row:PeopleMemory;owner:Mess
   };
   return <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
     <ScrollView contentContainerStyle={s.wrap}>
-      <Text style={s.heading}>Link an album</Text><Text>This changes your private People view. It does not add people or change either memory’s audience.</Text>
-      {albums.map(album=><Pressable key={album.id} accessibilityRole="button" disabled={loading||saving||busy.current} onPress={()=>void save(album.id)} style={s.section}><Text>{album.title||'Untitled album'}</Text></Pressable>)}
-      {loading&&<ActivityIndicator accessibilityLabel="Loading albums"/>}
-      {cursor&&!loading&&<Pressable accessibilityRole="button" onPress={()=>void load(cursor)}><Text style={s.link}>Load more albums</Text></Pressable>}
-      {row.people.state!=='unlinked'&&<Pressable accessibilityRole="button" disabled={loading||saving||busy.current} onPress={()=>void save(null)}><Text style={s.link}>Unlink album</Text></Pressable>}
-      {saving&&<ActivityIndicator accessibilityLabel="Saving link"/>}
+      <Text style={s.heading}>{tr('circle.linkAnAlbum')}</Text><Text>{tr('circle.thisChangesPrivatePeopleViewDoesNot')}</Text>
+      {albums.map(album=><Pressable key={album.id} accessibilityRole="button" disabled={loading||saving||busy.current} onPress={()=>void save(album.id)} style={s.section}><Text>{album.title||tr('circle.untitledAlbum')}</Text></Pressable>)}
+      {loading&&<ActivityIndicator accessibilityLabel={tr('circle.loadingAlbums')}/>}
+      {cursor&&!loading&&<Pressable accessibilityRole="button" onPress={()=>void load(cursor)}><Text style={s.link}>{tr('circle.loadMoreAlbums')}</Text></Pressable>}
+      {row.people.state!=='unlinked'&&<Pressable accessibilityRole="button" disabled={loading||saving||busy.current} onPress={()=>void save(null)}><Text style={s.link}>{tr('circle.unlinkAlbum')}</Text></Pressable>}
+      {saving&&<ActivityIndicator accessibilityLabel={tr('circle.savingLink')}/>}
       {error&&<Text accessibilityRole="alert">{error}</Text>}
-      <Pressable accessibilityRole="button" onPress={onClose}><Text style={s.link}>Close</Text></Pressable>
+      <Pressable accessibilityRole="button" onPress={onClose}><Text style={s.link}>{tr('common.close')}</Text></Pressable>
     </ScrollView>
   </Modal>;
 }

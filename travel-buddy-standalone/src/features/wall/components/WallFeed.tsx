@@ -30,7 +30,7 @@ import { NotInterestedControl } from './objects/wallItemShared.tsx';
 import { WallItemVisibilityProvider } from '../hooks/useWallItemVisibility.tsx';
 import { trackCaughtUp, trackImpression } from '../services/wallAnalytics.ts';
 import { formatCacheAge } from '../services/wallPrefetch.ts';
-import type { WallMode, WallProjection } from '../types/wallProjection.ts';
+import type { WallMode, WallProjection } from '../types/wallProjection.ts'; import { tr } from '../../../i18n/index.ts';
 
 const VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 55 };
 const EMPTY_VISIBLE: ReadonlySet<string> = new Set();
@@ -125,7 +125,7 @@ export function WallFeed({
     stale && items.length > 0 ? (
       <View style={s.staleBanner} testID="wall-stale-banner" accessibilityRole="text">
         <Text style={s.staleText}>
-          {`Offline · saved feed${cachedAt != null ? ` · ${formatCacheAge(Date.now() - cachedAt)}` : ''}`}
+          {cachedAt != null ? tr('posts.offlineSavedFeedFrom', { age: formatCacheAge(Date.now() - cachedAt) }) : tr('posts.offlineSavedFeed')}
         </Text>
       </View>
     ) : null;
@@ -137,7 +137,7 @@ export function WallFeed({
   const partialBanner =
     !stale && items.length > 0 && failedLanes.length > 0 ? (
       <View style={s.staleBanner} testID="wall-partial-banner" accessibilityRole="text">
-        <Text style={s.staleText}>Some posts couldn't be loaded · Pull to refresh</Text>
+        <Text style={s.staleText}>{tr('posts.somePostsCouldntLoadedPullRefresh')}</Text>
       </View>
     ) : null;
 

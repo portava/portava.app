@@ -55,10 +55,10 @@ export interface NeverStoredItem {
 }
 
 export const VERIFICATION_NEVER_STORED: readonly NeverStoredItem[] = [
-  { label: 'An image or scan of your ID document', forbiddenColumn: /(document|id)_?(image|photo|scan|front|back|file|url)/ },
-  { label: 'Your document number', forbiddenColumn: /(document|passport|license|licence|id)_?(number|no|num)\b/ },
-  { label: 'Your selfie image', forbiddenColumn: /selfie_?(image|photo|url|file|video)/ },
-  { label: 'The date of birth on your document', forbiddenColumn: /(date_of_birth|birth_?date|\bdob\b|birthday)/ },
+  { label: tr('auth.anImageScanIdDocument'), forbiddenColumn: /(document|id)_?(image|photo|scan|front|back|file|url)/ },
+  { label: tr('auth.yourDocumentNumber'), forbiddenColumn: /(document|passport|license|licence|id)_?(number|no|num)\b/ },
+  { label: tr('auth.yourSelfieImage'), forbiddenColumn: /selfie_?(image|photo|url|file|video)/ },
+  { label: tr('auth.theDateBirthDocument'), forbiddenColumn: /(date_of_birth|birth_?date|\bdob\b|birthday)/ },
 ];
 
 /** One thing the identity check DOES keep, and the column(s) it lives in. */
@@ -68,11 +68,11 @@ export interface KeptItem {
 }
 
 export const VERIFICATION_KEPT: readonly KeptItem[] = [
-  { label: 'Whether the check passed, and if not, the general reason', columns: ['status', 'failure_reason'] },
-  { label: 'Whether you are over 18 — a yes or no, not your birthday', columns: ['is_over_18'] },
-  { label: 'Whether your selfie matched your document — a yes or no', columns: ['selfie_match'] },
-  { label: 'The country that issued your document', columns: ['document_country'] },
-  { label: "A reference number from the verification service, so we can ask them to delete their copy", columns: ['provider_verification_ref'] },
+  { label: tr('auth.whetherCheckPassedIfNotGeneralReason'), columns: ['status', 'failure_reason'] },
+  { label: tr('auth.whetherOver18YesNoNotBirthday'), columns: ['is_over_18'] },
+  { label: tr('auth.whetherSelfieMatchedDocumentYesNo'), columns: ['selfie_match'] },
+  { label: tr('auth.theCountryIssuedDocument'), columns: ['document_country'] },
+  { label: tr('auth.aReferenceNumberFromVerificationService'), columns: ['provider_verification_ref'] },
 ];
 
 /** The registered app route that explains the age requirement (app/profile/age-policy.tsx). */
@@ -80,20 +80,20 @@ export const AGE_POLICY_ROUTE = '/profile/age-policy';
 
 const FAILURE_COPY: Record<DisclosedFailureReason, string> = {
   document_invalid:
-    "We couldn't read your document. Make sure all of it is in the frame, in good light and without glare, then try again.",
+    tr('auth.weCouldntReadDocumentMakeSureAll'),
   selfie_mismatch:
-    "Your selfie didn't match the photo on your document. Try again facing the camera in good light, without glasses or a hat.",
+    tr('auth.yourSelfieDidntMatchPhotoDocumentTry'),
   underage:
-    "Your identity check didn't confirm that you're 18 or over. Features that need a verified adult aren't available to you.",
+    tr('auth.yourIdentityCheckDidntConfirmYoure182'),
   abandoned:
-    "The check wasn't finished, so nothing was verified. You can start again whenever you're ready.",
+    tr('auth.theCheckWasntFinishedSoNothingVerified'),
   provider_error:
-    "The verification service had a problem on its side, so the check didn't complete. Please try again.",
+    tr('auth.theVerificationServiceHadProblemSide'),
   coverage_unsupported:
-    "We can't verify identity documents from your country yet, so this check couldn't be completed. " +
-    "This isn't about your document — it's a gap in the service we use.",
+    tr('auth.weCantVerifyIdentityDocumentsFromCountry'
+),
   other:
-    "The check didn't go through. Please try again.",
+    tr('auth.theCheckDidntGoThroughPleaseTry'),
 };
 
 /** Human copy for a failed check. Unknown or missing reasons fall back to the generic sentence. */
@@ -116,3 +116,5 @@ export function verificationRetryAllowed(
   if (!row) return true;
   return !(row.status === 'failed' && row.failureReason === 'underage');
 }
+
+import { tr } from '../i18n/index.ts';

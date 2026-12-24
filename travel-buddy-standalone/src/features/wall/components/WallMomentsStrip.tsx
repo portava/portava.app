@@ -22,7 +22,7 @@ import { Activity } from 'lucide-react-native';
 
 import { color, space, radius, type as t } from '../../../theme/tokens.ts';
 import { failureLine } from '../../live/liveApi.ts';
-import { fetchWallMoments, shownMoments, truthWord, type MomentsRead } from '../services/wallMoments.ts';
+import { fetchWallMoments, shownMoments, truthWord, type MomentsRead } from '../services/wallMoments.ts'; import { codeText, formatAgo, justNow, tr } from '../../../i18n/index.ts';
 
 interface Props {
   /** The Live For You items: their subjects are the places asked about, their names label the moments. */
@@ -34,7 +34,7 @@ interface Props {
 function ago(iso: string): string {
   const m = Math.round((Date.now() - Date.parse(iso)) / 60_000);
   if (!Number.isFinite(m)) return '';
-  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`;
+  return m < 1 ? justNow() : m < 60 ? formatAgo(m, 'minute', 'short') : formatAgo(Math.round(m / 60), 'hour', 'short');
 }
 
 export function WallMomentsStrip({ liveItems, load = fetchWallMoments }: Props) {
@@ -54,7 +54,7 @@ export function WallMomentsStrip({ liveItems, load = fetchWallMoments }: Props) 
     const mine = ++generation.current;
     setRead(undefined);
     const r = await load(key.split(','), Array.from(seen.current)).catch((): MomentsRead => ({
-      state: 'unavailable', call: { kind: 'unavailable', status: null, detail: 'Could not check changes. Try again.' },
+      state: 'unavailable', call: { kind: 'unavailable', status: null, detail: tr('trips.couldNotCheckChangesTryAgain') },
     }));
     if (mine !== generation.current) return;
     setRead(r);
@@ -87,15 +87,15 @@ export function WallMomentsStrip({ liveItems, load = fetchWallMoments }: Props) 
   if (read.state === 'unavailable') {
     return (
       <View style={s.wrap} testID="wall-moments-unavailable">
-        <Text style={s.error}>{failureLine(read.call, 'what changed at these places')}</Text>
-        <Pressable onPress={() => void run()} testID="wall-moments-retry"><Text style={s.action}>Try again</Text></Pressable>
+        <Text style={s.error}>{failureLine(read.call, tr('trips.whatChangedAtThesePlaces'))}</Text>
+        <Pressable onPress={() => void run()} testID="wall-moments-retry"><Text style={s.action}>{tr('common.tryAgain')}</Text></Pressable>
       </View>
     );
   }
   if (!read.liveIntelligenceReadable) {
     return (
       <View style={s.wrap} testID="wall-moments-live-closed">
-        <Text style={s.sub}>Live intelligence isn't available right now, so changes at these places can't be checked.</Text>
+        <Text style={s.sub}>{tr('trips.liveIntelligenceIsntAvailableRightNow')}</Text>
       </View>
     );
   }
@@ -106,26 +106,26 @@ export function WallMomentsStrip({ liveItems, load = fetchWallMoments }: Props) 
 
   return (
     <View style={s.wrap} testID="wall-moments-strip">
-      <Text style={s.label}>WHAT CHANGED NEARBY</Text>
+      <Text style={s.label}>{tr('trips.whatChangedNearby')}</Text>
       {shown.map((m) => (
         <Pressable key={m.id} style={s.row} onPress={() => router.push(`/place/${m.subject.id}` as never)} testID={`wall-moment-${m.id}`}>
           <Activity size={12} color={color.signal} />
           <View style={{ flex: 1 }}>
-            <Text style={s.title} numberOfLines={1}>{names.get(m.subject.id) ?? 'A place near you'}</Text>
+            <Text style={s.title} numberOfLines={1}>{names.get(m.subject.id) ?? tr('trips.aPlaceNearYou')}</Text>
             <Text style={s.sub}>{m.reason.text}</Text>
-            <Text style={s.meta}>{truthWord(m.truthClass)} · {m.freshness} · {ago(m.occurredAt)}</Text>
+            <Text style={s.meta}>{truthWord(m.truthClass)} · {codeText(m.freshness)} · {ago(m.occurredAt)}</Text>
           </View>
         </Pressable>
       ))}
       {shown.length === 0 && looked > 0 && expired === 0 ? (
         <Text style={s.sub} testID="wall-moments-none">
-          No change worth showing at the {looked} live place{looked === 1 ? '' : 's'} near you since they were last read.
+          {tr('trips.noChangeWorthShowingLivePlacesNear', { count: looked })}
         </Text>
       ) : null}
-      {expired > 0 ? <View><Text style={s.meta}>Earlier changes are no longer current.</Text><Pressable onPress={run} accessibilityRole="button"><Text style={s.sub}>Check again</Text></Pressable></View> : null}
-      {held > 0 ? <Text style={s.meta} testID="wall-moments-held">{held} quieter change{held === 1 ? '' : 's'} not shown here.</Text> : null}
+      {expired > 0 ? <View><Text style={s.meta}>{tr('trips.earlierChangesNoLongerCurrent')}</Text><Pressable onPress={run} accessibilityRole="button"><Text style={s.sub}>{tr('trips.checkAgain')}</Text></Pressable></View> : null}
+      {held > 0 ? <Text style={s.meta} testID="wall-moments-held">{tr('trips.quieterChangesNotShownHere', { count: held })}</Text> : null}
       {refused > 0 ? (
-        <Text style={s.error} testID="wall-moments-refused">{refused} place{refused === 1 ? '' : 's'} couldn't be checked — not the same as nothing changing.</Text>
+        <Text style={s.error} testID="wall-moments-refused">{tr('trips.placesCouldntCheckedNotSameNothingChanging', { count: refused })}</Text>
       ) : null}
     </View>
   );

@@ -17,7 +17,7 @@ import { Navigation, Calendar, Plus } from 'lucide-react-native';
 import { color, space, radius, type as t, layout } from '../theme/tokens.ts';
 import { usePlanPicker } from './PlanPickerController.tsx';
 import { AddToEventSheet } from './AddToEventSheet.tsx';
-import { openMapsNavigation, type MapsPlace } from '../lib/maps.ts';
+import { openMapsNavigation, type MapsPlace } from '../lib/maps.ts'; import { tr } from '../i18n/index.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -80,12 +80,12 @@ export function PlaceQuickActions({
           style={({ pressed }) => [chipStyle, pressed && s.pressed]}
           onPress={handleAddToTrip}
           accessibilityRole="button"
-          accessibilityLabel="Add to trip"
+          accessibilityLabel={tr('discovery.addToTrip')}
           hitSlop={layout.hitSlop}
         >
           <Plus size={11} color={variant === 'light' ? color.signal : 'rgba(255,255,255,0.9)'} strokeWidth={2.5} />
           <Text style={[chipTextStyle, variant === 'light' && { color: color.signal }]}>
-            Trip
+            {tr('discovery.trip')}
           </Text>
         </Pressable>
 
@@ -94,12 +94,12 @@ export function PlaceQuickActions({
           style={({ pressed }) => [chipStyle, pressed && s.pressed]}
           onPress={() => setEventSheetOpen(true)}
           accessibilityRole="button"
-          accessibilityLabel="Add to event"
+          accessibilityLabel={tr('discovery.addToEvent')}
           hitSlop={layout.hitSlop}
         >
           <Calendar size={11} color={variant === 'light' ? color.signal : 'rgba(255,255,255,0.9)'} strokeWidth={2} />
           <Text style={[chipTextStyle, variant === 'light' && { color: color.signal }]}>
-            Event
+            {tr('discovery.event')}
           </Text>
         </Pressable>
 
@@ -112,12 +112,12 @@ export function PlaceQuickActions({
             style={({ pressed }) => [chipStyle, pressed && s.pressed]}
             onPress={handleNavigate}
             accessibilityRole="button"
-            accessibilityLabel="Navigate to this place"
+            accessibilityLabel={tr('discovery.navigateToThisPlace')}
             hitSlop={layout.hitSlop}
           >
             <Navigation size={11} color={variant === 'light' ? color.deep : 'rgba(255,255,255,0.9)'} strokeWidth={2} />
             <Text style={[chipTextStyle, variant === 'light' && { color: color.deep }]}>
-              Navigate
+              {tr('discovery.navigate')}
             </Text>
           </Pressable>
         )}

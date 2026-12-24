@@ -17,11 +17,11 @@ export const CANONICAL_SECTION_ORDER: PassportSectionKey[] = [
 ];
 
 export const SECTION_LABELS: Record<PassportSectionKey, string> = {
-  identity: 'Identity Card',
-  stamps: 'Stamps',
-  highlights: 'Highlights',
-  tabs: 'Posts & Tabs',
-  dossier: 'Dossier',
+  identity: tr('passport.identityCard'),
+  stamps: tr('passport.stampsLabel'),
+  highlights: tr('passport.highlightsLabel'),
+  tabs: tr('passport.postsTabs'),
+  dossier: tr('passport.dossierLabel'),
 };
 
 /**
@@ -80,3 +80,5 @@ export function resolveHiddenSections(stored: string[] | null | undefined): Set<
   }
   return out;
 }
+
+import { tr } from '../../i18n/index.ts';

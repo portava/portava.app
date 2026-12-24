@@ -20,7 +20,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Modal, Pressable, Text, View, ActivityIndicator, ScrollView } from 'react-native';
 // census T123: colours come from the scheme's palette (useMessageActionSheet), not the static tokens.
 import { getMessageEditHistory, type MessageEditHistory } from '../../../services/messaging.ts';
-import { useMessageActionSheet } from './sheetStyles.ts';
+import { useMessageActionSheet } from './sheetStyles.ts'; import { formatDateTime, tr } from '../../../i18n/index.ts';
 
 export interface EditHistorySheetProps {
   visible: boolean;
@@ -32,16 +32,16 @@ export interface EditHistorySheetProps {
 function when(iso: string | null): string {
   if (!iso) return '';
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString();
+  return Number.isNaN(d.getTime()) ? '' : formatDateTime(d);
 }
 
 /** The copy for a failed read. Exported so the rule is testable on its own. */
 export function editHistoryErrorCopy(code: string | undefined): string {
   switch (code) {
-    case 'forbidden': return 'You can no longer see this message’s history.';
-    case 'not_found': return 'This message is no longer available.';
-    case 'network_unreachable': return 'You appear to be offline. Nothing was loaded.';
-    default: return 'We could not load this message’s edit history right now.';
+    case 'forbidden': return tr('telegraph.youCanNoLongerSeeMessagesHistory');
+    case 'not_found': return tr('telegraph.thisMessageNoLongerAvailable');
+    case 'network_unreachable': return tr('telegraph.youAppearOfflineNothingLoaded');
+    default: return tr('telegraph.weCouldNotLoadMessagesEditHistory');
   }
 }
 
@@ -74,7 +74,7 @@ export function EditHistorySheet({ visible, threadId, messageId, onClose }: Edit
       <Pressable style={sheet.overlay} onPress={onClose} />
       <View style={sheet.sheet} testID="telegraph-edit-history">
         <View style={sheet.handle} />
-        <Text style={sheet.title}>Edit history</Text>
+        <Text style={sheet.title}>{tr('telegraph.editHistory')}</Text>
         {loading ? (
           <View style={sheet.center} testID="telegraph-edit-history-loading"><ActivityIndicator color={palette.mute} /></View>
         ) : error ? (
@@ -82,30 +82,30 @@ export function EditHistorySheet({ visible, threadId, messageId, onClose }: Edit
             <Text style={sheet.error}>{error}</Text>
             {retryable ? (
               <Pressable style={sheet.primaryBtn} onPress={() => { void load(); }} accessibilityRole="button" testID="telegraph-edit-history-retry">
-                <Text style={sheet.btnLabel}>Try again</Text>
+                <Text style={sheet.btnLabel}>{tr('common.tryAgain')}</Text>
               </Pressable>
             ) : null}
           </View>
         ) : history ? (
           <ScrollView>
             <View style={sheet.card} testID="telegraph-edit-history-current">
-              <Text style={sheet.meta}>Now{history.editedAt ? ` · edited ${when(history.editedAt)}` : ''}</Text>
+              <Text style={sheet.meta}>{history.editedAt ? tr('telegraph.nowEdited', { when: when(history.editedAt) }) : tr('telegraph.now2')}</Text>
               <Text style={sheet.body}>{history.currentBody ?? ''}</Text>
             </View>
             {history.versions.length === 0 ? (
               <Text style={[sheet.note, { marginTop: 8 }]} testID="telegraph-edit-history-empty">
-                No earlier version of this message is on record.
+                {tr('telegraph.noEarlierVersionMessageRecord')}
               </Text>
             ) : history.versions.map((v) => (
               <View key={v.version} style={sheet.card} testID={`telegraph-edit-history-v${v.version}`}>
-                <Text style={sheet.meta}>Before edit {v.version}{v.editedAt ? ` · ${when(v.editedAt)}` : ''}</Text>
+                <Text style={sheet.meta}>{tr('telegraph.beforeEdit', { version: v.version })}{v.editedAt ? ` · ${when(v.editedAt)}` : ''}</Text>
                 <Text style={sheet.body}>{v.previousBody ?? ''}</Text>
               </View>
             ))}
           </ScrollView>
         ) : null}
         <Pressable style={sheet.secondaryBtn} onPress={onClose} accessibilityRole="button">
-          <Text style={sheet.secondaryLabel}>Close</Text>
+          <Text style={sheet.secondaryLabel}>{tr('common.close')}</Text>
         </Pressable>
       </View>
     </Modal>

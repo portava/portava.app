@@ -392,7 +392,7 @@ export const PURPOSE_CEILINGS = {
 export const UNKNOWN_PURPOSE_CEILING: PurposeCeiling = {
   ungranted: 'none',
   granted: 'none',
-  rule: 'Unknown purpose. §23 enumerates the audiences exhaustively; anything else gets nothing.',
+  rule: 'Unknown purpose. §23 enumerates the audiences exhaustively; anything else gets nothing.', // i18n-ignore: a rule for developers, shown nowhere
 };
 
 export function purposeCeilingRow(purpose: string | null | undefined): PurposeCeiling {

@@ -109,94 +109,94 @@ interface Entry {
 
 const TABLE: Record<LayoverReasonCode, Entry> = {
   ENTRY_NOT_CONFIRMED: {
-    title: 'Entry permission not confirmed',
+    title: tr('layover.entryPermissionNotConfirmed'),
     tone: 'unknown',
     detail:
-      'Nothing here has checked whether your passport, visa or transit permit lets you leave this airport. That one is yours to confirm before you go.',
+      tr('layover.nothingHereHasCheckedWhetherPassport'),
   },
   BAGGAGE_STATUS_CRITICAL_UNKNOWN: {
-    title: 'Bag routing not known',
+    title: tr('layover.bagRoutingNotKnown'),
     tone: 'unknown',
     detail:
-      'Whether your checked bags go through to your final stop is not known here, and it changes what you have to do before you board again.',
+      tr('layover.whetherCheckedBagsGoThroughFinalStop'),
   },
   INSUFFICIENT_USABLE_TIME: {
-    title: 'Not enough usable time',
+    title: tr('layover.notEnoughUsableTime'),
     tone: 'blocking',
     detail:
-      'Once the required buffers come off this layover, too little is left to get out and be back at the gate in time.',
+      tr('layover.onceRequiredBuffersComeOffLayoverToo'),
   },
   SECURITY_WAIT_HIGH: {
-    title: 'Security queue running long',
+    title: tr('layover.securityQueueRunningLong'),
     tone: 'caution',
     detail:
-      'Getting back through security is taking longer than usual here, so more of your window goes on the return than the plan assumes.',
+      tr('layover.gettingBackThroughSecurityTakingLonger'),
   },
   RETURN_ROUTE_UNRELIABLE: {
-    title: 'The way back has little slack',
+    title: tr('layover.theWayBackHasLittleSlack'),
     tone: 'blocking',
     detail:
-      'The journey back to the airport has no real margin — one delay on it would put your connection at risk.',
+      tr('layover.theJourneyBackAirportHasNoReal'),
   },
   AIRPORT_CHANGE_REQUIRED: {
-    title: 'You have to change airports',
+    title: tr('layover.youHaveChangeAirports'),
     tone: 'blocking',
     detail:
-      'Your next flight leaves from a different airport, so the journey between the two is part of this window, not extra to it.',
+      tr('layover.yourNextFlightLeavesFromDifferentAirport2'),
   },
   SELF_TRANSFER_FRICTION: {
-    title: 'Self-transfer connection',
+    title: tr('layover.selfTransferConnection'),
     tone: 'caution',
     detail:
-      'These flights are not on one ticket. Re-checking in, and anything that goes wrong in between, falls to you rather than the airline.',
+      tr('layover.theseFlightsNotOneTicketReChecking'),
   },
   DATA_STALE: {
-    title: 'Some of this is past its freshness',
+    title: tr('layover.somePastFreshness'),
     tone: 'unknown',
     detail:
-      'At least one figure behind this answer is older than it is meant to be relied on for. It was not quietly refreshed to look current.',
+      tr('layover.atLeastOneFigureBehindAnswerOlder'),
   },
   SOURCE_CONFLICT: {
-    title: 'Sources disagree',
+    title: tr('layover.sourcesDisagree'),
     tone: 'unknown',
     detail:
-      'Two sources gave different answers about this airport. Neither was silently preferred, so treat the numbers as less settled than usual.',
+      tr('layover.twoSourcesGaveDifferentAnswersAbout'),
   },
   TRAFFIC_DEGRADED: {
-    title: 'Ground transport is degraded',
+    title: tr('layover.groundTransportIsDegraded'),
     tone: 'caution',
     detail:
-      'Traffic or transit conditions behind the travel estimate are worse than the figure it was built from.',
+      tr('layover.trafficTransitConditionsBehindTravel'),
   },
   FLIGHT_MOVED_EARLIER: {
-    title: 'Your flight moved earlier',
+    title: tr('layover.yourFlightMovedEarlier'),
     tone: 'caution',
     detail:
-      'The boarding cutoff came forward, so this was measured again against a shorter window than the one you planned in.',
+      tr('layover.theBoardingCutoffCameForwardSoMeasured'),
   },
   FLIGHT_DELAY_CREATED_OPPORTUNITY: {
-    title: 'A delay widened your window',
+    title: tr('layover.aDelayWidenedWindow'),
     tone: 'opportunity',
     detail:
-      'Your flight moved later, so there is more usable time now than when this plan was made.',
+      tr('layover.yourFlightMovedLaterSoThereMore'),
   },
   RETURN_THRESHOLD_REACHED: {
-    title: 'Time to head back',
+    title: tr('layover.timeToHeadBack'),
     tone: 'blocking',
     detail:
-      'You have reached the point where the certified return deadline governs what happens next, whatever else is still open.',
+      tr('layover.youHaveReachedPointWhereCertifiedReturn'),
   },
   RECOMMENDATION_EXPIRED: {
-    title: 'This suggestion has expired',
+    title: tr('layover.thisSuggestionHasExpired'),
     tone: 'caution',
     detail:
-      'It was measured against a window that has since moved, so it no longer carries a certified answer.',
+      tr('layover.itMeasuredAgainstWindowHasSinceMoved'),
   },
   AIRPORT_MATURITY_LIMITED: {
-    title: 'Limited data for this airport',
+    title: tr('layover.limitedDataAirport'),
     tone: 'unknown',
     detail:
-      'Nobody has curated this airport’s timings, so these minutes come from generic defaults rather than from anything specific to here.',
+      tr('layover.nobodyHasCuratedAirportsTimingsSoThese'),
   },
 };
 
@@ -238,3 +238,5 @@ export function describeReasonCodes(
   }
   return out;
 }
+
+import { tr } from '../i18n/index.ts';

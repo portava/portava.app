@@ -11,7 +11,7 @@ import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { MapPin, Maximize2 } from 'lucide-react-native';
 import { color, space, radius, type as t, icon } from '../../theme/tokens.ts';
-import type { CompassMiniMapPoint } from './compassMiniMapShared.ts';
+import type { CompassMiniMapPoint } from './compassMiniMapShared.ts'; import { tr } from '../../i18n/index.ts';
 
 export interface CompassMiniMapProps {
   points: CompassMiniMapPoint[];
@@ -28,12 +28,12 @@ export function CompassMiniMap({ points, onPress, height = 160, testID }: Compas
       onPress={onPress}
       disabled={!onPress}
       accessibilityRole={onPress ? 'button' : undefined}
-      accessibilityLabel="Open the full map"
+      accessibilityLabel={tr('compass.openTheFullMap')}
       testID={testID}
     >
       <View style={s.banner}>
         <MapPin size={12} color={color.mute} />
-        <Text style={s.bannerText}>Map preview is available in the mobile app.</Text>
+        <Text style={s.bannerText}>{tr('compass.mapPreviewAvailableMobileApp')}</Text>
         {onPress ? <Maximize2 size={12} color={color.mute} /> : null}
       </View>
       <View style={s.list}>

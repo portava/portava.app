@@ -10,7 +10,7 @@
  * whether a retry can be queued now (the processing worker is on); when it is
  * false the client says so instead of offering a button that is refused.
  */
-import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
+import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts'; import { tr } from '../i18n/index.ts';
 
 const assetIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -88,12 +88,12 @@ export async function retryFailedUpload(assetId: string, context: OwnedApiContex
 /** Owner-facing copy for a refused or failed retry. */
 export function retryErrorCopy(error: UploadRetryError): string {
   switch (error) {
-    case 'network': return 'Check your connection and try again.';
-    case 'not_retryable': return 'This upload is no longer in a failed state, so there is nothing to retry.';
-    case 'unavailable': return 'Retrying uploads is not available right now.';
-    case 'not_found': return 'This upload could not be found.';
-    case 'rate_limited': return 'Too many retries — wait a minute and try again.';
-    case 'unauthenticated': return 'Sign in again to retry.';
-    default: return 'Portava could not retry this upload right now. Please try again.';
+    case 'network': return tr('common.checkConnectionTryAgain');
+    case 'not_retryable': return tr('media.thisUploadNoLongerFailedStateSo');
+    case 'unavailable': return tr('media.retryingUploadsNotAvailableRightNow');
+    case 'not_found': return tr('media.thisUploadCouldNotFound');
+    case 'rate_limited': return tr('media.tooManyRetriesWaitMinuteTryAgain');
+    case 'unauthenticated': return tr('media.signAgainRetry');
+    default: return tr('media.portavaCouldNotRetryUploadRightNow');
   }
 }

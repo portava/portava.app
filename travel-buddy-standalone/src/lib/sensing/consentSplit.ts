@@ -42,29 +42,29 @@ export interface SensingConsentWords {
 export const SENSING_CONSENT_WORDS: Readonly<Record<SensingConsentScope, SensingConsentWords>> = Object.freeze({
   capture: Object.freeze({
     version: 'sensing_capture_v1',
-    title: 'Sense the area around me, on this phone',
-    what: 'Your phone works out rough signals from its motion sensors and location: how much you are moving, and which neighbourhood-sized area you are in. Exact positions are not kept, and no sound is recorded.',
-    where: 'Everything stays on this phone. Nothing is sent anywhere because of this switch.',
-    who: 'Only you, inside the app — for example so Compass can tell which area you are in.',
-    off: 'Turn this off at any time, here. Sensing stops on this phone straight away.',
+    title: tr('intel.senseAreaAroundMePhone'),
+    what: tr('intel.yourPhoneWorksOutRoughSignalsFrom'),
+    where: tr('intel.everythingStaysPhoneNothingSentAnywhere'),
+    who: tr('intel.onlyInsideAppExampleSoCompassCan'),
+    off: tr('intel.turnOffAnyTimeHereSensingStops'),
   }),
   upload: Object.freeze({
     version: 'sensing_upload_v1',
-    title: 'Send my area signals to improve live information',
-    what: 'The rough signals from the switch above — never your exact location, never a recording, never your name or account.',
-    where: 'Sent to Portava under a short-lived code that does not identify you, combined with other travellers’ signals, and deleted after a day — three days at the very most.',
-    who: 'No one sees your signals on their own. They are only used combined with enough other people’s that no one can be picked out.',
-    off: 'Turn this off at any time, here. This phone stops sending straight away; signals already sent are deleted on their normal schedule.',
-    needs: 'Has an effect only while “Sense the area around me” is on.',
+    title: tr('intel.sendMyAreaSignalsImproveLiveInformation'),
+    what: tr('intel.theRoughSignalsFromSwitchAboveNever'),
+    where: tr('intel.sentPortavaUnderShortLivedCodeDoes'),
+    who: tr('intel.noOneSeesSignalsTheirOwnThey'),
+    off: tr('intel.turnOffAnyTimeHerePhoneStops'),
+    needs: tr('intel.hasEffectOnlyWhileSenseAreaAround'),
   }),
   surface: Object.freeze({
     version: 'sensing_surface_v1',
-    title: 'Let combined results that include my signals be shown to others',
-    what: 'Whether an area looks busy right now, worked out from many travellers’ signals, including yours.',
-    where: 'Shown in Portava to other travellers as “people are here” or “not known” — never a number and never who. Portava does not show these results to anyone yet; this records your choice for when it does.',
-    who: 'Other travellers using Portava, only ever as that combined result.',
-    off: 'Turn this off at any time, here. Signals sent after that never count toward anything shown to others; ones already sent stop counting when they are deleted, within three days.',
-    needs: 'Has an effect only while both switches above are on.',
+    title: tr('intel.letCombinedResultsIncludeMySignalsShown'),
+    what: tr('intel.whetherAreaLooksBusyRightNowWorked'),
+    where: tr('intel.shownPortavaOtherTravellersPeopleHere'),
+    who: tr('intel.otherTravellersUsingPortavaOnlyEver'),
+    off: tr('intel.turnOffAnyTimeHereSignalsSent'),
+    needs: tr('intel.hasEffectOnlyWhileBothSwitchesAbove'),
   }),
 });
 
@@ -90,3 +90,4 @@ export function sensingCaptureDecision(read: ConsentReadLike | { status: string 
   return { capture, upload: capture && c.upload?.effective === true };
 }
 
+import { tr } from '../../i18n/index.ts';

@@ -14,7 +14,7 @@ import { color, radius, space, icon } from '../../../theme/tokens.ts';
 import { CachedImage } from '../../../components/CachedImage.tsx';
 import type { MediaProjection } from '../types/media.ts';
 import { OBSERVATION_COLOR } from '../state/stateColors.ts';
-import { relativeAgeLabel } from '../state/freshness.ts';
+import { relativeAgeLabel } from '../state/freshness.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface PerspectiveTileProps {
   media: MediaProjection;
@@ -33,7 +33,7 @@ export function PerspectiveTile({ media, perspectiveLabel, height = 180, onOpen 
       style={({ pressed }) => [styles.tile, { height }, pressed && styles.pressed]}
       onPress={onOpen ? () => onOpen(media) : undefined}
       accessibilityRole="button"
-      accessibilityLabel={perspectiveLabel ? `${perspectiveLabel} perspective` : 'Perspective'}
+      accessibilityLabel={perspectiveLabel ? tr('media.perspective', { perspectiveLabel }) : tr('media.perspective2')}
     >
       {media.thumbnailUrl ? (
         <CachedImage source={{ uri: media.thumbnailUrl }} style={styles.img} resizeMode="cover" fallbackBg={color.mute} />
@@ -68,11 +68,11 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.85 },
   img: { width: '100%', height: '100%' },
   fallback: { backgroundColor: '#22221E' },
-  edge: { position: 'absolute', left: 0, top: 0, bottom: 0, width: 3 },
+  edge: { position: 'absolute', start: 0, top: 0, bottom: 0, width: 3 },
   playBadge: {
     position: 'absolute',
     top: space.sm,
-    right: space.sm,
+    end: space.sm,
     width: icon.s26,
     height: icon.s26,
     borderRadius: icon.s26 / 2,
@@ -99,5 +99,5 @@ const styles = StyleSheet.create({
 // 2 px ink strip always separates it from the photo. 0.80 is the least alpha at
 // which all five classes clear 3:1 over any photo (`generated` is the tightest).
 const tailStyles = StyleSheet.create({
-  edgeCasing: { position: 'absolute', left: 0, top: 0, bottom: 0, width: 5, backgroundColor: 'rgba(17,17,15,0.80)' },
+  edgeCasing: { position: 'absolute', start: 0, top: 0, bottom: 0, width: 5, backgroundColor: 'rgba(17,17,15,0.80)' },
 });

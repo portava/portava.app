@@ -5,7 +5,7 @@ import { getExperiencePlan, changeExperiencePlan, experienceRequestId, experienc
 import { fmtClock } from './layoverFormat.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { prepareExperienceOffline } from '../../lib/layoverExperienceCache.ts';
-import { LayoverExperienceGeometry } from './LayoverExperienceGeometry.tsx';
+import { LayoverExperienceGeometry } from './LayoverExperienceGeometry.tsx'; import { tr } from '../../i18n/index.ts';
 
 export interface ExperienceStartReadiness { ok: boolean; reason?: string }
 interface Props {
@@ -31,14 +31,14 @@ function SessionExperiencePlanCard({ sessionId, stops, timezone, canStart, refre
   }, [sessionId, refreshKey]);
   const act = async (operation: 'select' | 'start') => {
     if (busyRef.current || !canStart || !available) return;
-    if (operation === 'start' && (!plan || !usable || Date.parse(plan.contract.expiresAt) <= Date.now())) { setMessage('This plan check expired. Review a new timed experience.'); return; }
+    if (operation === 'start' && (!plan || !usable || Date.parse(plan.contract.expiresAt) <= Date.now())) { setMessage(tr('layover.thisPlanCheckExpiredReviewNewTimed')); return; }
     busyRef.current = true; setBusy(true); setMessage(null);
     try {
       let offlineMessage: string | undefined;
       if (operation === 'start' && plan) {
         const ready = beforeStart ? await beforeStart(plan) : await prepareExperienceOffline(sessionId, plan);
         if (!mounted.current) return;
-        if (!ready.ok) { setMessage(ready.reason ?? 'The return plan could not be saved for offline use.'); return; }
+        if (!ready.ok) { setMessage(ready.reason ?? tr('layover.theReturnPlanCouldNotSavedOffline')); return; }
         offlineMessage = ready.reason;
       }
       if (request.current?.operation !== operation) request.current = { operation, id: experienceRequestId() };
@@ -48,10 +48,10 @@ function SessionExperiencePlanCard({ sessionId, stops, timezone, canStart, refre
       if (operation === 'start') {
         const saved = await prepareExperienceOffline(sessionId, result.plan);
         if (!mounted.current) return;
-        offlineMessage = saved.ok ? saved.reason : 'The updated timetable could not be saved offline. Keep this current plan open and save it again before leaving.';
+        offlineMessage = saved.ok ? saved.reason : tr('layover.theUpdatedTimetableCouldNotSavedOffline');
       }
-      request.current = null; setPlan(result.plan); setUsable(true); setMessage(operation === 'start' ? `Experience started. Keep the return deadline in view.${offlineMessage ? ` ${offlineMessage}` : ''}` : 'Review the checked timetable before starting.'); onChanged();
-    } catch { if (mounted.current) setMessage('Could not confirm the result. Retry the same action to check it safely.'); }
+      request.current = null; setPlan(result.plan); setUsable(true); setMessage(operation === 'start' ? [tr('layover.experienceStartedKeepReturnDeadline'), offlineMessage].filter(Boolean).join(' ') : tr('layover.reviewCheckedTimetableBeforeStarting')); onChanged();
+    } catch { if (mounted.current) setMessage(tr('layover.couldNotConfirmResultRetrySameAction')); }
     finally { busyRef.current = false; if (mounted.current) setBusy(false); }
   };
   const saveOffline = async () => {
@@ -59,26 +59,26 @@ function SessionExperiencePlanCard({ sessionId, stops, timezone, canStart, refre
     busyRef.current = true; setBusy(true);
     try {
       const saved = await prepareExperienceOffline(sessionId, plan);
-      if (mounted.current) setMessage(saved.reason ?? 'The timetable could not be saved offline.');
+      if (mounted.current) setMessage(saved.reason ?? tr('layover.theTimetableCouldNotSavedOffline'));
     } finally { busyRef.current = false; if (mounted.current) setBusy(false); }
   };
   if (!available || stops.length === 0 && !plan) return null;
   const expired = !!plan && Date.parse(plan.contract.expiresAt) <= Date.now();
   return <View testID="experience-plan-card" style={{ padding: space.lg, gap: space.sm, backgroundColor: color.paperRaised, borderRadius: radius.md }}>
-    <Text style={{ ...t.bodyStrong, color: color.ink }}>Your timed experience</Text>
-    <Text style={{ ...t.small, color: color.mute }}>Check the saved recommendation choices together, including the journey back.</Text>
+    <Text style={{ ...t.bodyStrong, color: color.ink }}>{tr('layover.yourTimedExperience2')}</Text>
+    <Text style={{ ...t.small, color: color.mute }}>{tr('layover.checkSavedRecommendationChoicesTogether')}</Text>
     {plan ? <View testID="experience-plan-review" style={{ gap: space.xs }}>
-      <Text style={{ ...t.bodyStrong, color: color.ink }}>{plan.phase === 'executing' ? 'In progress' : 'Ready to review'}</Text>
-      {plan.contract.itinerary.map((step, i) => <Text key={i} style={{ ...t.small, color: color.ink }}>{fmtClock(step.startsAt, timezone)}–{fmtClock(step.endsAt, timezone)} · {step.kind === 'experience' ? 'Experience' : step.kind === 'return' ? 'Return to airport' : 'Travel to next stop'}</Text>)}
-      <Text style={{ ...t.bodyStrong, color: color.ink }}>Back by {fmtClock(plan.contract.hardReturnBy, timezone)}</Text>
+      <Text style={{ ...t.bodyStrong, color: color.ink }}>{plan.phase === 'executing' ? tr('layover.inProgress') : tr('layover.readyToReview')}</Text>
+      {plan.contract.itinerary.map((step, i) => <Text key={i} style={{ ...t.small, color: color.ink }}>{fmtClock(step.startsAt, timezone)}–{fmtClock(step.endsAt, timezone)} · {step.kind === 'experience' ? tr('layover.experience') : step.kind === 'return' ? tr('layover.returnToAirport') : tr('layover.travelToNextStop')}</Text>)}
+      <Text style={{ ...t.bodyStrong, color: color.ink }}>{tr('layover.backBy2', { clock: fmtClock(plan.contract.hardReturnBy, timezone) })}</Text>
       <LayoverExperienceGeometry sessionId={sessionId} plan={plan} usable={usable&&!expired}/>
-      <Text style={{ ...t.small, color: color.mute }}>If the plan becomes unavailable, {plan.contract.insideAirport ? 'remain inside the airport' : 'return to the airport'}.</Text>
-      {!usable || expired && plan.phase === 'selected' ? <Text accessibilityRole="alert" style={{ ...t.small, color: color.warn }}>This plan needs a fresh check before starting.</Text> : null}
+      <Text style={{ ...t.small, color: color.mute }}>{plan.contract.insideAirport ? tr('layover.ifPlanBecomesUnavailableRemainInside') : tr('layover.ifPlanBecomesUnavailableReturnAirport')}</Text>
+      {!usable || expired && plan.phase === 'selected' ? <Text accessibilityRole="alert" style={{ ...t.small, color: color.warn }}>{tr('layover.thisPlanNeedsFreshCheckBeforeStarting')}</Text> : null}
     </View> : null}
     {message ? <Text testID="experience-plan-message" accessibilityRole="alert" style={{ ...t.small, color: color.mute }}>{message}</Text> : null}
     {busy ? <ActivityIndicator /> : null}
-    {canStart && plan?.phase !== 'executing' ? <Pressable disabled={busy || stops.length < 1 || stops.length > 6} accessibilityRole="button" onPress={() => { void act('select'); }}><Text style={{ ...t.bodyStrong, color: color.deep }}>Review timed experience</Text></Pressable> : null}
-    {canStart && plan?.phase === 'selected' ? <Pressable disabled={busy || !usable || expired} accessibilityRole="button" onPress={() => { void act('start'); }}><Text style={{ ...t.bodyStrong, color: color.deep }}>Start experience</Text></Pressable> : null}
-    {plan?.phase === 'executing' ? <Pressable disabled={busy} accessibilityRole="button" onPress={() => { void saveOffline(); }}><Text style={{ ...t.bodyStrong, color: color.deep }}>Save timetable offline</Text></Pressable> : null}
+    {canStart && plan?.phase !== 'executing' ? <Pressable disabled={busy || stops.length < 1 || stops.length > 6} accessibilityRole="button" onPress={() => { void act('select'); }}><Text style={{ ...t.bodyStrong, color: color.deep }}>{tr('layover.reviewTimedExperience')}</Text></Pressable> : null}
+    {canStart && plan?.phase === 'selected' ? <Pressable disabled={busy || !usable || expired} accessibilityRole="button" onPress={() => { void act('start'); }}><Text style={{ ...t.bodyStrong, color: color.deep }}>{tr('layover.startExperience')}</Text></Pressable> : null}
+    {plan?.phase === 'executing' ? <Pressable disabled={busy} accessibilityRole="button" onPress={() => { void saveOffline(); }}><Text style={{ ...t.bodyStrong, color: color.deep }}>{tr('layover.saveTimetableOffline')}</Text></Pressable> : null}
   </View>;
 }

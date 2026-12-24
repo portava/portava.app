@@ -6,7 +6,7 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { useNotificationScope, useNotificationState } from './useNotificationScope.ts';
 import { getMyRequests, getRequestCount, type InboxItem } from '../services/requests.ts';
-import { onFriendsChanged } from '../lib/friendEvents.ts';
+import { onFriendsChanged } from '../lib/friendEvents.ts'; import { tr } from '../i18n/index.ts';
 
 const EMPTY: InboxItem[] = [];
 
@@ -24,14 +24,14 @@ export function useRequests() {
     if (seq.current !== ticket) return;
     const rows = res.ok && Array.isArray(res.data?.items) ? res.data.items : null;
     setItems(() => rows ?? EMPTY);
-    setError(() => rows ? null : 'Could not load requests.');
+    setError(() => rows ? null : tr('ui.couldNotLoadRequests'));
     setLoading(() => false);
   }, [scope, setItems, setError, setLoading]);
   useEffect(() => { void reload(); return onFriendsChanged(reload); }, [reload]);
   return {
     incoming: items.filter(i => i.direction === 'incoming'),
     outgoing: items.filter(i => i.direction === 'outgoing'),
-    loading: scope.enabled && loading, error: scope.enabled ? error : 'Requests unavailable.',
+    loading: scope.enabled && loading, error: scope.enabled ? error : tr('ui.requestsUnavailable'),
     scope, reload, isCurrent: () => scope.isCurrent(),
   };
 }

@@ -28,7 +28,7 @@ import {
   getBaseMapRegionStatus,
   type BaseMapRegionBounds,
   type OfflineBaseMapDeps,
-} from '../../map/cache/offlineBaseMap.ts';
+} from '../../map/cache/offlineBaseMap.ts'; import { formatPercent, tr } from '../../../i18n/index.ts';
 
 /** A trip's pack is one region, replaced on every refresh. */
 export function tripTileScope(tripId: string): string {
@@ -126,15 +126,15 @@ export async function tripTileStatus(tripId: string, offline: OfflineBaseMapDeps
 export function describeTripTiles(outcome: TripTileOutcome | null, status: TripTileStatus | null): string | null {
   if (outcome?.state === 'not_permitted') {
     switch (outcome.reason) {
-      case 'data_saver': return 'Map not saved offline: data saver is on.';
-      case 'no_area': return 'Map not saved offline: this trip has no location to save a map around.';
-      case 'area_too_large': return 'Map not saved offline: the trip covers too wide an area for one offline map.';
-      case 'offline_unavailable': return 'Map not saved offline: offline maps are not available on this device.';
+      case 'data_saver': return tr('tripLive.mapNotSavedOfflineDataSaver');
+      case 'no_area': return tr('tripLive.mapNotSavedOfflineTripHasNo');
+      case 'area_too_large': return tr('tripLive.mapNotSavedOfflineTripCoversToo');
+      case 'offline_unavailable': return tr('tripLive.mapNotSavedOfflineOfflineMapsNot');
     }
   }
-  if (outcome?.state === 'failed') return `Map not saved offline: ${outcome.detail}.`;
-  if (status?.state === 'complete') return 'Map of the trip area saved for offline use.';
-  if (status?.state === 'downloading') return `Saving the map of the trip area for offline use: ${status.percentage}%.`;
-  if (outcome?.state === 'cached') return 'Saving the map of the trip area for offline use.';
+  if (outcome?.state === 'failed') return tr('tripLive.mapNotSavedOffline', { detail: outcome.detail });
+  if (status?.state === 'complete') return tr('tripLive.mapTripAreaSavedOfflineUse');
+  if (status?.state === 'downloading') return tr('tripLive.savingMapTripAreaOfflineUse', { percent: formatPercent(status.percentage) });
+  if (outcome?.state === 'cached') return tr('tripLive.savingMapTripAreaOfflineUse2');
   return null;
 }

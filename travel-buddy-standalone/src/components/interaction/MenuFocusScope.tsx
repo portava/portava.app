@@ -27,7 +27,7 @@ export function MenuFocusHost({ children }: { children: React.ReactNode }) {
 
 export function MenuFocusList(props: List & { children: React.ReactNode }) {
   const controller = useContext(Host);
-  if (!controller) throw new Error('MenuFocusList requires a MenuFocusHost');
+  if (!controller) throw new Error('MenuFocusList requires a MenuFocusHost'); // i18n-ignore: for developers
   const { order, fallback, children } = props;
   // A leaving row needs the previous order during layout cleanup. Discard old
   // refs before installing the replacement list, even when it loads slowly.

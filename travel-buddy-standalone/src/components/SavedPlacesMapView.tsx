@@ -42,7 +42,7 @@ import {
 
 // ── Map style ─────────────────────────────────────────────────────────────────
 
-import { MAP_STYLE_URL as MAP_STYLE } from '../constants/mapStyle.ts';
+import { MAP_STYLE_URL as MAP_STYLE } from '../constants/mapStyle.ts'; import { tr } from '../i18n/index.ts'; import { ltrBox } from '../i18n/direction.ts'; import { CARD_CASE, cardCode } from './map/cardWords.ts';
 
 // ── Props ─────────────────────────────────────────────────────────────────────
 
@@ -111,7 +111,7 @@ function CalloutCard({ place, onPlanRoute, onDismiss }: CalloutCardProps) {
         <View style={{ flex: 1 }}>
           <Text style={card.name} numberOfLines={1}>{place.name}</Text>
           {place.category ? (
-            <Text style={card.meta} numberOfLines={1}>{place.category}</Text>
+            <Text style={card.meta} numberOfLines={1}>{cardCode(place.category)}</Text>
           ) : null}
           {place.address ? (
             <Text style={card.address} numberOfLines={1}>{place.address}</Text>
@@ -123,7 +123,7 @@ function CalloutCard({ place, onPlanRoute, onDismiss }: CalloutCardProps) {
       </View>
       <Pressable style={card.routeBtn} onPress={onPlanRoute}>
         <Route size={13} color="#fff" />
-        <Text style={card.routeBtnText}>Plan route</Text>
+        <Text style={card.routeBtnText}>{tr('map.planRoute')}</Text>
       </Pressable>
     </View>
   );
@@ -169,7 +169,7 @@ const card = StyleSheet.create({
     ...t.small,
     fontSize: 11,
     color: color.mute,
-    textTransform: 'capitalize',
+    textTransform: CARD_CASE,
   },
   address: {
     ...t.small,
@@ -217,22 +217,22 @@ function CategoryChips({ categories, counts, totalCount, selected, onSelect }: C
     >
       <Pressable
         testID="map-chip-all"
-        accessibilityLabel={`All, ${totalCount} places`}
+        accessibilityLabel={tr('map.allPlaces', { count: totalCount })}
         style={[chips.chip, selected === null && chips.active]}
         onPress={() => onSelect(null)}
       >
         <Text style={[chips.label, selected === null && chips.activeLabel]}>
-          All ({totalCount})
+          {tr('map.all', { totalCount })}
         </Text>
       </Pressable>
       {categories.map((cat) => {
-        const label = cat === UNCATEGORIZED ? 'Uncategorized' : cat;
+        const label = categoryLabel(cat);
         const count = counts[cat] ?? 0;
         return (
           <Pressable
             key={cat}
             testID={`map-chip-${cat}`}
-            accessibilityLabel={`${label}, ${count} places`}
+            accessibilityLabel={tr('map.categoryPlaces', { label, count })}
             style={[chips.chip, selected === cat && chips.active]}
             onPress={() => onSelect(cat)}
           >
@@ -275,7 +275,7 @@ const chips = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     color: color.ink,
-    textTransform: 'capitalize',
+    textTransform: CARD_CASE,
   },
   activeLabel: {
     color: '#fff',
@@ -378,9 +378,9 @@ export function SavedPlacesMapView({ places, onPlanRoute, listId = 'global' }: S
         <View style={s.emptyIcon}>
           <MapPin size={28} color={color.faint} />
         </View>
-        <Text style={s.emptyTitle}>No pins available</Text>
+        <Text style={s.emptyTitle}>{tr('map.noPinsAvailable')}</Text>
         <Text style={s.emptyBody}>
-          Save places with coordinates from Discovery to see them on the map.
+          {tr('map.savePlacesCoordinatesFromDiscoverySee')}
         </Text>
       </View>
     );
@@ -388,7 +388,7 @@ export function SavedPlacesMapView({ places, onPlanRoute, listId = 'global' }: S
 
   return (
     <View style={{ flex: 1 }}>
-      <Map mapStyle={MAP_STYLE} style={{ flex: 1 }}>
+      <Map mapStyle={MAP_STYLE} style={[{ flex: 1 }, ltrBox()]}>
         <Camera ref={cameraRef} />
         {visible.map((place) => (
           <Marker
@@ -427,8 +427,8 @@ export function SavedPlacesMapView({ places, onPlanRoute, listId = 'global' }: S
           <View style={s.noPinsIcon}>
             <MapPin size={22} color={color.faint} />
           </View>
-          <Text style={s.noPinsTitle}>No pins in this category</Text>
-          <Text style={s.noPinsBody}>None of your saved places in "{effectiveCategory}" have map coordinates.</Text>
+          <Text style={s.noPinsTitle}>{tr('map.noPinsCategory')}</Text>
+          <Text style={s.noPinsBody}>{tr('map.noneSavedPlacesHaveMapCoordinates', { effectiveCategory: categoryLabel(effectiveCategory ?? '') })}</Text>
         </View>
       )}
 
@@ -436,8 +436,8 @@ export function SavedPlacesMapView({ places, onPlanRoute, listId = 'global' }: S
       {places.length - mappable.length > 0 && selectedId === null && (
         <View style={s.noCoordsNotice}>
           <Text style={s.noCoordsText}>
-            {places.length - mappable.length} saved place
-            {places.length - mappable.length === 1 ? '' : 's'} without coordinates not shown
+            {tr('map.savedPlacesWithoutCoordinatesNotShown', { count: places.length - mappable.length })
+}
           </Text>
         </View>
       )}
@@ -519,3 +519,6 @@ const s = StyleSheet.create({
     fontSize: 12,
   },
 });
+
+/** A category as the reader sees it; the stored value stays the key of the filter. */
+const categoryLabel = (category: string): string => (category === UNCATEGORIZED ? tr('map.uncategorized') : cardCode(category));

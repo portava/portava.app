@@ -112,9 +112,12 @@ router.post("/compass/live/check", asyncHandler(async (req, res) => {
     active: result.active,
     session: result.session,
     evaluated: result.evaluated,
-    delivered: result.delivered,
+    delivered: result.delivered.map((nudge) => nudgeForReader(requestLocale(req), nudge)),
     suppressed: result.suppressed, ...(result.failedSources.length > 0 ? { partial: true, failedSources: result.failedSources } : {}),
   });
 }));
 
 export default router;
+
+import { requestLocale } from "../i18n/index.js";
+import { nudgeForReader } from "../compass/readerTexts.js";

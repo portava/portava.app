@@ -13,12 +13,14 @@
  *   minimumDate — earliest selectable date (optional, date mode only)
  *   placeholder — string shown when value is null
  *   mode        — 'date' (default) | 'time'
+ *
+ * In time mode only the hour and the minute of these Dates count, never their day.
  */
 import React, { useState } from 'react';
 import { View, Text, Pressable, StyleSheet, Platform } from 'react-native';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { CalendarClock, X } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../theme/tokens.ts';
+import { color, space, radius, type as t } from '../theme/tokens.ts'; import { formatDate as dateText, formatTime as timeText, pickerLocale, uses24HourClock, tr } from '../i18n/index.ts';
 
 interface Props {
   value: Date | null;
@@ -31,7 +33,7 @@ interface Props {
 }
 
 function formatDate(d: Date): string {
-  return d.toLocaleDateString('en-US', {
+  return dateText(d, {
     weekday: 'short',
     month:   'short',
     day:     'numeric',
@@ -39,21 +41,36 @@ function formatDate(d: Date): string {
   });
 }
 
+/**
+ * An hour has no zone, so it goes to the formatter and to the wheel in UTC, and both are told so. On the phone's own
+ * clock it could change on the way: the engine counts with the zone as it is today, those two with what it was on the
+ * day of the Date, and some day has no such hour because the clocks skip it.
+ *
+ * The day is a late one, because an iPhone uses the wheel of one field again for the next: it sets the new date while
+ * the earliest day of the field before still holds, and would move an earlier date up to it.
+ */
+function clockInUTC(d: Date): Date {
+  return new Date(Date.UTC(2100, 0, 1, d.getHours(), d.getMinutes()));
+}
+
 function formatTime(d: Date): string {
-  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return timeText(clockInUTC(d), { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
 }
 
 export function DatePickerField({
-  value, onChange, onClear, minimumDate, placeholder = 'Pick a date', mode = 'date',
+  value, onChange, onClear, minimumDate, placeholder = tr('ui.pickADate'), mode = 'date',
 }: Props) {
   'use no memo'; const [show, setShow] = useState(false);
 
   function handleChange(event: DateTimePickerEvent, selectedDate?: Date) {
+    const chosen = selectedDate && mode === 'time'
+      ? new Date(2000, 0, 1, selectedDate.getUTCHours(), selectedDate.getUTCMinutes())
+      : selectedDate;
     if (Platform.OS === 'android') {
       setShow(false);
-      if (event.type === 'set' && selectedDate) onChange(selectedDate);
+      if (event.type === 'set' && chosen) onChange(chosen);
     } else {
-      if (selectedDate) onChange(selectedDate);
+      if (chosen) onChange(chosen);
     }
   }
 
@@ -66,7 +83,7 @@ export function DatePickerField({
           onPress={() => setShow((v) => !v)}
           accessibilityRole="button"
           accessibilityLabel={value
-            ? (mode === 'time' ? `Time: ${formatTime(value)}` : `Date: ${formatDate(value)}`)
+            ? (mode === 'time' ? tr('ui.time', { time: formatTime(value) }) : tr('ui.date', { date: formatDate(value) }))
             : placeholder}
         >
           <CalendarClock size={14} color={value ? color.signal : color.faint} />
@@ -80,7 +97,7 @@ export function DatePickerField({
             hitSlop={8}
             onPress={() => { setShow(false); onClear(); }}
             accessibilityRole="button"
-            accessibilityLabel="Clear"
+            accessibilityLabel={tr('common.clear')}
             style={s.clearBtn}
           >
             <X size={15} color={color.mute} />
@@ -92,15 +109,16 @@ export function DatePickerField({
       {show && (
         <>
           <DateTimePicker
-            mode={mode}
-            value={value ?? (mode === 'time' ? new Date() : (minimumDate ?? new Date()))}
+            mode={mode} locale={pickerLocale(mode)} is24Hour={uses24HourClock()}
+            value={mode === 'time' ? clockInUTC(value ?? new Date()) : (value ?? minimumDate ?? new Date())}
+            timeZoneName={mode === 'time' ? 'UTC' : undefined}
             minimumDate={mode === 'date' ? minimumDate : undefined}
             display={Platform.OS === 'ios' ? 'spinner' : 'default'}
             onChange={handleChange}
           />
           {Platform.OS === 'ios' && (
             <Pressable style={s.doneBtn} onPress={() => setShow(false)}>
-              <Text style={s.doneBtnText}>Done</Text>
+              <Text style={s.doneBtnText}>{tr('common.done')}</Text>
             </Pressable>
           )}
         </>

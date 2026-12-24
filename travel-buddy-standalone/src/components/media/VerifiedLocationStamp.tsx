@@ -7,7 +7,7 @@
  */
 
 import React from 'react';
-import { View, Text, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
+import { View, Text, StyleSheet, type StyleProp, type ViewStyle } from 'react-native'; import { tr } from '../../i18n/index.ts';
 
 export interface VerifiedLocationStampProps {
   /** The place name to display inside the stamp. */
@@ -20,7 +20,7 @@ export function VerifiedLocationStamp({ locationName, style }: VerifiedLocationS
   return (
     <View style={[s.wrap, style]} pointerEvents="none">
       <View style={s.stamp}>
-        <Text style={s.eyebrow} numberOfLines={1}>VERIFIED · HERE</Text>
+        <Text style={s.eyebrow} numberOfLines={1}>{tr('intel.verifiedHere')}</Text>
         <Text style={s.name} numberOfLines={1}>{locationName}</Text>
       </View>
     </View>

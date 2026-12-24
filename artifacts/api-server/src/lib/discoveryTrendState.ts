@@ -70,7 +70,7 @@
 // startup crash rather than a test failure. The two numeric constants this
 // module needs are therefore declared here and pinned equal to the momentum
 // module's by a test, not shared by an import.
-import type { MomentumRow } from "./discoveryLocalMomentum.js";
+import type { MomentumRow } from "./discoveryLocalMomentum.js"; import { tr, type MessageKey, type ServerLocale } from "../i18n/index.js";
 // NOT type-only, and safe: lib/discoveryRankProvenance imports nothing, so it
 // cannot close a cycle back through either of the two modules that use it.
 import { derivedStoreProvenance, type DerivedStoreProvenance, type DerivedStoreVersions } from "./discoveryRankProvenance.js"; import { computeTrendStatesV2, type TrendContext, type TrendDriver, type TrendLifecycle } from "./discoveryTrendNormalised.js"; import type { PostAfterVisitInput } from "./discoveryTrendPostConvergence.js";  // §84 (W10-R1): v2, behind discovery_trend_normalised_enabled
@@ -252,16 +252,16 @@ export function computeTrendStates(
  * `unknown` returns null. A state that is not a claim must not produce a
  * sentence that reads like one.
  */
-const TREND_EXPLANATION: Readonly<Partial<Record<DiscoveryTrendState, string>>> = {
-  emerging:     "New around here, and starting to get attention.",
-  trending:     "Picking up locally in the last couple of days.",
-  established:  "Consistently busy here, not just this week.",
-  cooling:      "Quieter than it has been recently.",
-  rediscovered: "Getting attention again after a quiet spell.",
+const TREND_EXPLANATION: Readonly<Partial<Record<DiscoveryTrendState, MessageKey>>> = {
+  emerging:     "trend.emerging",
+  trending:     "trend.trending",
+  established:  "trend.established",
+  cooling:      "trend.cooling",
+  rediscovered: "trend.rediscovered",
 };
 
-export function explainTrendState(state: DiscoveryTrendState): string | null {
-  return TREND_EXPLANATION[state] ?? null;
+export function explainTrendState(state: DiscoveryTrendState, locale: ServerLocale = "en"): string | null {
+  const key = TREND_EXPLANATION[state]; return key ? tr(locale, key) : null;
 }
 
 /**
@@ -296,9 +296,9 @@ const TREND_REASON_FOR_STATE: Readonly<Partial<Record<DiscoveryTrendState, Trend
 };
 
 /** The reason for a state: its code and its plain-language sentence, or null for `unknown`. */
-export function trendReasonFor(state: DiscoveryTrendState): { code: TrendReasonCode; text: string } | null {
+export function trendReasonFor(state: DiscoveryTrendState, locale: ServerLocale = "en"): { code: TrendReasonCode; text: string } | null {
   const code = TREND_REASON_FOR_STATE[state];
-  const text = explainTrendState(state);
+  const text = explainTrendState(state, locale);
   return code && text ? { code, text } : null;
 }
 
@@ -382,27 +382,27 @@ function computeTrendStatesNormalised(
  * v1's sentence. Mirrored, without the neighbourhood, by 3477's stored
  * `reason` (src/test/discoveryTrendNormalised.test.ts N-SQL).
  */
-export function explainTrendReading(state: DiscoveryTrendState, driver: TrendDriver | null, neighbourhood: string | null = null): string | null {
-  const at = neighbourhood ? ` in ${neighbourhood}` : "";
+export function explainTrendReading(state: DiscoveryTrendState, driver: TrendDriver | null, neighbourhood: string | null = null, locale: ServerLocale = "en"): string | null {
+  const say = (here: MessageKey, inArea: MessageKey) => (neighbourhood ? tr(locale, inArea, { area: neighbourhood }) : tr(locale, here));
   switch (state) {
     case "emerging":
-      return driver === "trip_adds" ? `New${at || " around here"}, and being added to trips by several unrelated people.`
-        : driver === "saves" ? `New${at || " around here"}, and being saved by several unrelated people.`
-        : `Emerging${at} across several independent groups of people.`;
+      return driver === "trip_adds" ? say("trend.emergingTrips", "trend.emergingTripsIn")
+        : driver === "saves" ? say("trend.emergingSaves", "trend.emergingSavesIn")
+        : say("trend.emergingGroups", "trend.emergingGroupsIn");
     case "trending":
-      return driver === "trip_adds" ? `Frequently added to trips${at} in the last couple of days.`
-        : driver === "saves" ? `Saved more than usual${at} in the last couple of days.`
-        : `Picking up${at} across independent groups in the last couple of days.`;
+      return driver === "trip_adds" ? say("trend.trendingTrips", "trend.trendingTripsIn")
+        : driver === "saves" ? say("trend.trendingSaves", "trend.trendingSavesIn")
+        : say("trend.trendingGroups", "trend.trendingGroupsIn");
     case "established":
-      return driver === "trip_adds" ? `Consistently added to trips${at}, not just this week.`
-        : driver === "saves" ? `Consistently saved${at}, not just this week.`
-        : `Consistently busy${at || " here"}, not just this week.`;
+      return driver === "trip_adds" ? say("trend.establishedTrips", "trend.establishedTripsIn")
+        : driver === "saves" ? say("trend.establishedSaves", "trend.establishedSavesIn")
+        : say("trend.established", "trend.establishedIn");
     case "cooling":
-      return `Quieter${at} than it has been recently.`;
+      return say("trend.cooling", "trend.coolingIn");
     case "rediscovered":
-      return driver === "trip_adds" ? `Being added to trips again${at} after a quiet spell.`
-        : driver === "saves" ? `Being saved again${at} after a quiet spell.`
-        : `Getting attention again${at} after a quiet spell.`;
+      return driver === "trip_adds" ? say("trend.rediscoveredTrips", "trend.rediscoveredTripsIn")
+        : driver === "saves" ? say("trend.rediscoveredSaves", "trend.rediscoveredSavesIn")
+        : say("trend.rediscovered", "trend.rediscoveredIn");
     default:
       return null;
   }

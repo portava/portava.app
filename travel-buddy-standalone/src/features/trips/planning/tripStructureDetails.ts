@@ -99,7 +99,7 @@ export function boundedStageCommand(input: StageInput & StageBounds): DetailedCo
 
 function minutesInterval(n: number | null | undefined): string | null | 'bad' {
   if (!given(n)) return null;
-  return Number.isInteger(n) && n >= 0 ? `${n} minutes` : 'bad';
+  return Number.isInteger(n) && n >= 0 ? `${n} minutes` : 'bad'; // i18n-ignore: an interval for the database, not a text
 }
 
 /** Everything the composer's commitment form adds to type / flexibility / stage: the start and the §7.1 details. */

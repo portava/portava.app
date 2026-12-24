@@ -21,7 +21,7 @@
  * is loaded lazily by loadExpoFs().
  */
 import type { FileLike, PartOutcome, ResumableTransport } from './resumableUpload.ts';
-import type { UploadLifetime } from './uploadLifetime.ts';
+import type { UploadLifetime } from './uploadLifetime.ts'; import { tr } from '../../i18n/index.ts';
 
 /** What a background FileLike's slice returns: a byte range of a local file. */
 export interface PartDescriptor {
@@ -58,7 +58,7 @@ export interface FsLike {
 export async function backgroundFile(uri: string, fs: FsLike): Promise<FileLike> {
   const info = await fs.getInfoAsync(uri);
   if (!info.exists || typeof info.size !== 'number' || !Number.isSafeInteger(info.size) || info.size <= 0) {
-    throw new Error('The file to upload is no longer on this device.');
+    throw new Error(tr('media.theFileUploadNoLongerDevice'));
   }
   const size = info.size;
   return {
@@ -80,11 +80,11 @@ let partCounter = 0;
 
 async function stagePart(fs: FsLike, part: PartDescriptor, uri: string): Promise<void> {
   const length = part.end - part.start;
-  if (length > 8 * 1024 * 1024) throw new Error('Upload part exceeds the staging limit');
+  if (length > 8 * 1024 * 1024) throw new Error(tr('media.uploadPartExceedsStagingLimit'));
   const contents = await fs.readAsStringAsync(part.uri, { encoding: 'base64', position: part.start, length });
   await fs.writeAsStringAsync(uri, contents, { encoding: 'base64' });
   const info = await fs.getInfoAsync(uri);
-  if (!info.exists || info.size !== length) throw new Error('staged part size does not match the requested byte range');
+  if (!info.exists || info.size !== length) throw new Error(tr('media.stagedPartSizeDoesNotMatch'));
 }
 
 /**
@@ -98,7 +98,7 @@ export function backgroundPartTransport(api: ResumableTransport['api'], fs: FsLi
     async putPart(url, part, contentType, onSent, owner) {
       if (!isDescriptor(part)) throw new Error('background transfer needs a file-range part');
       const dir = fs.cacheDirectory;
-      if (!dir) throw new Error('background transfer cache directory is unavailable');
+      if (!dir) throw new Error(tr('media.backgroundTransferHasNoCache'));
       const partUri = stagedPartUri(dir, owner); // §37.8: the name carries the owning slot, so the sweep can attribute it
       try {
         await stagePart(fs, part, partUri);
@@ -115,7 +115,7 @@ export function backgroundPartTransport(api: ResumableTransport['api'], fs: FsLi
         );
         const res = await task.uploadAsync();
         // No result means the task was cancelled or never answered — "no answer", retryable.
-        if (!res) throw new Error('background transfer returned no response');
+        if (!res) throw new Error(tr('media.backgroundTransferGotNoResponse'));
         const h = res.headers ?? {};
         return { status: res.status, retryAfter: h['retry-after'] ?? h['Retry-After'] ?? null };
       } finally {
@@ -152,7 +152,7 @@ export async function loadExpoFs(lifetime?: UploadLifetime): Promise<FsLike | nu
       // enums; `options` carries them only so a test can assert what was asked for.
       createUploadTask: (url, fileUri, options, callback) => {
         if (Platform.OS === 'android') {
-          if (!androidTask) throw new Error('Android background upload requires a current account');
+          if (!androidTask) throw new Error('Android background upload requires a current account'); // i18n-ignore: a caller forgot the account, no person sees it
           return androidTask(url, fileUri, options, callback);
         }
         const task = mod.createUploadTask(
@@ -168,7 +168,7 @@ export async function loadExpoFs(lifetime?: UploadLifetime): Promise<FsLike | nu
         );
         return {
           async uploadAsync() {
-            if (lifetime && (!lifetime.isCurrent() || lifetime.signal.aborted)) throw new Error('Upload session changed');
+            if (lifetime && (!lifetime.isCurrent() || lifetime.signal.aborted)) throw new Error(tr('media.uploadSessionChanged'));
             const cancel = () => { void task.cancelAsync().catch(() => {}); };
             lifetime?.signal.addEventListener('abort', cancel);
             try { return await task.uploadAsync(); }
@@ -212,7 +212,7 @@ export async function putPartsInBackground(
   owner?: string,
 ): Promise<PartOutcome[]> {
   if (parts.length > 32 || parts.reduce((sum, p) => sum + (isDescriptor(p.part) ? p.part.end - p.part.start : 0), 0) > 100 * 1024 * 1024) {
-    return parts.map(() => ({ error: 'Upload batch exceeds the staging limit' }));
+    return parts.map(() => ({ error: tr('media.uploadBatchExceedsStagingLimit') }));
   }
   const outcomes: PartOutcome[] = parts.map(() => ({ error: 'not handed over' }));
   const staged: Array<{ position: number; url: string; uri: string }> = [];

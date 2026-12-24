@@ -5,9 +5,9 @@ import * as Location from 'expo-location';
 import { approachAction, type ApproachGrant, type BuddyBooking } from '../../services/rentABuddy.ts';
 import { space, type as typography } from '../../theme/tokens.ts'; import { isTemporaryFailure } from '../../lib/refreshFailure.ts';
 import { elapsedMs, moment, surelyElapsedMs, timeLeftMs, type Moment, type TimeGrant } from '../../lib/liveShareTime.ts';
-import { useAccountKey } from '../../hooks/useAccountKey.ts';
+import { useAccountKey } from '../../hooks/useAccountKey.ts'; import { meetingPlaceText } from '../../lib/rentBuddyPublicZones.ts'; import { appLocale, formatTime, formatDistance, tr } from '../../i18n/index.ts';
 
-const UNAVAILABLE = 'Approach sharing is unavailable. Use the agreed meeting point.';
+const UNAVAILABLE = tr('buddyBooking.approachSharingUnavailableUseAgreed'), DECLINED = tr('buddyBooking.locationPermissionDeclinedUseAgreed');
 
 /** The longest that this app offers a grant for. */
 const LONGEST_GRANT_MS = 300_000;
@@ -79,7 +79,7 @@ function Approach({ booking }: { booking: BuddyBooking }) {
       acceptView(r.data, asked);
       settleStop(r.data);
       setError('');
-    } else if (isTemporaryFailure(r) && activeGrant.current && timeLeftMs(lasts.current) > 0) setError('Could not refresh the approach. Trying again.'); // the grant still runs, and a position leaves the screen when it goes stale
+    } else if (isTemporaryFailure(r) && activeGrant.current && timeLeftMs(lasts.current) > 0) setError(tr('buddyBooking.couldNotRefreshApproachTryingAgain')); // the grant still runs, and a position leaves the screen when it goes stale
     else {
       acceptView({ state: 'off' }, asked);
       setError(UNAVAILABLE);
@@ -166,8 +166,8 @@ function Approach({ booking }: { booking: BuddyBooking }) {
       settleStop(r.data);
       setError('');
     } else if (action === 'stop') return; // said beside Retry
-    else if (isTemporaryFailure(r)) setError('Portava did not answer. Try again.');
-    else setError('The assignment or device changed. Refresh the booking.');
+    else if (isTemporaryFailure(r)) setError(tr('buddyBooking.portavaDidNotAnswerTryAgain'));
+    else setError(tr('buddyBooking.theAssignmentDeviceChangedRefreshBooking'));
   }
   async function stream() {
     if (busy || stopping || !grant?.grant) return;
@@ -176,7 +176,7 @@ function Approach({ booking }: { booking: BuddyBooking }) {
     try {
       const permission = await Location.requestForegroundPermissionsAsync();
       if (permission.status !== 'granted')
-        throw new Error('Location permission was declined. Use the agreed meeting point.');
+        throw new Error(DECLINED);
       const subscription = await Location.watchPositionAsync(
         { accuracy: Location.Accuracy.Balanced, timeInterval: 5000, distanceInterval: 2 },
         async (fix) => {
@@ -199,12 +199,12 @@ function Approach({ booking }: { booking: BuddyBooking }) {
             });
             if (alive.current && activeGrant.current === expected) {
               if (r.ok) acceptView(r.data, asked);
-              else if (isTemporaryFailure(r)) setError('Your position could not be sent. Trying again.'); // the next fix is sent, or refused
+              else if (isTemporaryFailure(r)) setError(tr('buddyBooking.yourPositionCouldNotSentTryingAgain')); // the next fix is sent, or refused
               else {
                 watch.current?.remove();
                 watch.current = null;
                 setStreaming(false);
-                setError('Position unavailable. Refresh the grant.');
+                setError(tr('buddyBooking.positionUnavailableRefreshGrant'));
               }
             }
           } finally {
@@ -219,7 +219,7 @@ function Approach({ booking }: { booking: BuddyBooking }) {
       watch.current = subscription;
       setStreaming(true);
     } catch (e) {
-      if (alive.current) setError(e instanceof Error ? e.message : 'Position unavailable.');
+      if (alive.current) setError(e instanceof Error && (appLocale() === 'en' || e.message === DECLINED) ? e.message : tr('buddyBooking.positionUnavailable')); // the phone gives its reasons in English
     } finally {
       if (alive.current) setBusy(false);
     }
@@ -234,41 +234,41 @@ function Approach({ booking }: { booking: BuddyBooking }) {
   const receiver = booking.viewerIsTraveler === true;
   return (
     <View style={{ paddingHorizontal: space.lg, gap: space.xs }}>
-      <Text style={typography.bodyStrong}>Meetup approach</Text>
-      <Text>Meeting point · {booking.meetingPlace ?? booking.city}</Text>
+      <Text style={typography.bodyStrong}>{tr('buddyBooking.meetupApproach')}</Text>
+      <Text>{tr('buddyBooking.meetingPoint', { meetingPlace: meetingPlaceText(booking.meetingPlace ?? booking.city) })}</Text>
       {!receiver && (
         <Text>
-          Viewer · traveler {booking.travelerId}. Share for this meetup for up to five minutes. Positions
-          expire after 30 seconds.
+          {tr('buddyBooking.viewerTravelerShareMeetupUpFiveMinutes', { travelerId: booking.travelerId })
+}
         </Text>
       )}
       {error !== '' && !(stopPending && error === UNAVAILABLE) && <Text>{error}</Text>}
       {!receiver && (!grant?.grant || grant.state === 'new_device') && (
-        <Button title="Offer location sharing" disabled={busy || stopping} onPress={() => void change('offer')} />
+        <Button title={tr('buddyBooking.offerLocationSharing')} disabled={busy || stopping} onPress={() => void change('offer')} />
       )}
       {receiver && grant?.state === 'offered' && (
         <Button
-          title="View this Buddy’s approach on this device"
+          title={tr('buddyBooking.viewBuddysApproachDevice')}
           disabled={busy || stopping}
           onPress={() => void change('accept')}
         />
       )}
-      {grant?.state === 'offered' && !receiver && <Text>Waiting for the traveler to accept.</Text>}
-      {grant?.state === 'new_device' && <Text>Request a fresh grant for this device.</Text>}
+      {grant?.state === 'offered' && !receiver && <Text>{tr('buddyBooking.waitingTravelerAccept')}</Text>}
+      {grant?.state === 'new_device' && <Text>{tr('buddyBooking.requestFreshGrantDevice')}</Text>}
       {!receiver &&
         grant &&
         ['current', 'stale', 'awaiting_position'].includes(grant.state) &&
         !streaming && (
-          <Button title="Share while this screen is open" disabled={busy || stopping} onPress={() => void stream()} />
+          <Button title={tr('buddyBooking.shareWhileScreenOpen')} disabled={busy || stopping} onPress={() => void stream()} />
         )}
       {visible && (
         <>
           <Text>
-            Last updated {new Date(grant!.measuredAt!).toLocaleTimeString()} · accuracy{' '}
-            {Math.round(grant!.accuracy!)} m
+            {tr('buddyBooking.lastUpdatedAccuracy', { time: formatTime(grant!.measuredAt!, { hour: 'numeric', minute: '2-digit', second: '2-digit' }), distance: formatDistance(Math.round(grant!.accuracy!), 'm') })
+}
           </Text>
           <Button
-            title="Open current position in Maps"
+            title={tr('buddyBooking.openCurrentPositionMaps')}
             onPress={() =>
               void Linking.openURL(`https://maps.apple.com/?ll=${grant!.latitude},${grant!.longitude}`)
             }
@@ -276,17 +276,17 @@ function Approach({ booking }: { booking: BuddyBooking }) {
         </>
       )}
       {!visible && grant?.measuredAt && (
-        <Text>Last update {new Date(grant.measuredAt).toLocaleTimeString()}. Use the meeting point.</Text>
+        <Text>{tr('buddyBooking.lastUpdateUseMeetingPoint', { time: formatTime(grant.measuredAt, { hour: 'numeric', minute: '2-digit', second: '2-digit' }) })}</Text>
       )}
       {stopPending && !stopping && (
-        <Text>{stopPending.refused ? 'Portava did not accept the Stop. Sharing may still be on. Refresh the booking or try again.' : 'Portava did not answer. Sharing may still be on. Try again.'}</Text>
+        <Text>{stopPending.refused ? tr('buddyBooking.portavaDidNotAcceptStopSharingMay') : tr('buddyBooking.portavaDidNotAnswerSharingMayStill')}</Text>
       )}
       {stopPending && (
-        <Button title="Retry stopping the grant" disabled={stopping} onPress={() => void change('stop', stopPending.grant)} />
+        <Button title={tr('buddyBooking.retryStoppingTheGrant')} disabled={stopping} onPress={() => void change('stop', stopPending.grant)} />
       )}
       {grant?.grant && (
         <Button
-          title="Stop approach sharing"
+          title={tr('buddyBooking.stopApproachSharing')}
           disabled={stopping}
           onPress={() => {
             watch.current?.remove();

@@ -4,7 +4,7 @@ import { MapPin, ChevronDown } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow } from '../../theme/tokens.ts';
 import { GlobalPlacePicker } from '../selectors/GlobalPlacePicker.tsx';
 import { GEO_FIELD_IDS } from '../../platform/input-assistance/geographic/geoFields.ts';
-import type { Place } from '../../lib/location/placeTypes.ts';
+import type { Place } from '../../lib/location/placeTypes.ts'; import { tr } from '../../i18n/index.ts';
 
 interface DestinationBarProps {
   destination: string | null;
@@ -19,7 +19,7 @@ export function DestinationBar({ destination, onSelectPlace }: DestinationBarPro
       <Pressable style={styles.bar} onPress={() => setPickerVisible(true)}>
         <MapPin size={14} color={color.signal} />
         <Text style={styles.dest} numberOfLines={1}>
-          {destination || 'Pick a destination'}
+          {destination || tr('discovery.pickADestination')}
         </Text>
         <ChevronDown size={14} color={color.mute} />
       </Pressable>
@@ -40,8 +40,8 @@ export function DestinationBar({ destination, onSelectPlace }: DestinationBarPro
           the surface simply stops being anonymous to the platform. */}
       <GlobalPlacePicker
         visible={pickerVisible}
-        title="Search destination"
-        placeholder="City, island or region…"
+        title={tr('discovery.searchDestination')}
+        placeholder={tr('discovery.cityIslandOrRegion')}
         allowGPS={false}
         usedFor="discovery_destination"
         assistContext="city_picker"

@@ -58,7 +58,7 @@ import type {
   MapObjectKind,
   TrendState,
 } from '../../../types/mapObjects.ts';
-import { confidenceAtLeast } from './collision.ts';
+import { confidenceAtLeast } from './collision.ts'; import { tr } from '../../../i18n/index.ts';
 
 // ── Vocabulary ────────────────────────────────────────────────────────────────
 
@@ -96,11 +96,11 @@ export const FLOW_STATES = ['strong', 'moderate', 'emerging', 'dispersing', 'unu
 export type FlowState = (typeof FLOW_STATES)[number];
 
 export const FLOW_STATE_LABELS: Record<FlowState, string> = {
-  strong: 'Strong movement',
-  moderate: 'Moderate movement',
-  emerging: 'Emerging movement',
-  dispersing: 'Dispersing',
-  unusual: 'Unusual movement',
+  strong: tr('map.strongMovement'),
+  moderate: tr('map.moderateMovement'),
+  emerging: tr('map.emergingMovement'),
+  dispersing: tr('map.dispersing'),
+  unusual: tr('map.unusualMovement'),
 };
 
 // ── Colour ramps ──────────────────────────────────────────────────────────────
@@ -301,7 +301,7 @@ export function resolveArrowDirection(
 
 function legendFor(input: ZoneStyleInput, activity: ActivityLevel): string {
   const parts: string[] = [];
-  if (isForecastKind(input.kind)) parts.push('Predicted');
+  if (isForecastKind(input.kind)) parts.push(tr('map.predicted'));
   parts.push(ACTIVITY_LABELS[activity]);
   if (input.trend != null && input.trend !== 'stable') parts.push(TREND_LABELS[input.trend]);
   if (input.confidence != null) parts.push(CONFIDENCE_LABELS[input.confidence]);
@@ -494,7 +494,7 @@ export const INFERRED_CAUSE_STYLE: InferredCauseStyle = {
   lineDashArray: [1.5, 2],
   arrowDirection: 'none',
   representation: 'inferred',
-  label: 'Possible cause',
+  label: tr('map.possibleCause'),
 };
 
 export function inferredCauseStyle(): InferredCauseStyle {

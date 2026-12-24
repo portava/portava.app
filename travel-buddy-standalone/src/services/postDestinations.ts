@@ -2,7 +2,7 @@ import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from './mess
 import { fetchOwnedApi } from './ownedApiRequest.ts';
 import type { Memory } from './memories.ts';
 
-import { POST_REFERENCE_MEDIA_TYPE, POST_REFERENCE_PREFIX as PREFIX, POST_UUID as UUID } from '../constants/postReference.ts';
+import { POST_REFERENCE_MEDIA_TYPE, POST_REFERENCE_PREFIX as PREFIX, POST_UUID as UUID } from '../constants/postReference.ts'; import { tr } from '../i18n/index.ts';
 export { POST_REFERENCE_MEDIA_TYPE } from '../constants/postReference.ts';
 export function postReferenceId(mediaType?: string | null, uri?: string | null): string | null {
   if (mediaType !== POST_REFERENCE_MEDIA_TYPE || !uri?.startsWith(PREFIX)) return null;
@@ -30,19 +30,19 @@ async function request<T>(path: string, owner: MessagingOwnerRequest, body?: unk
       owner, signal, method: body === undefined ? 'GET' : 'POST',
       ...(body === undefined ? {} : { body: body as object }),
     });
-    if (!owner.isCurrent() || signal?.aborted) return { ok: false, message: 'Your signed-in session changed. Reopen this screen.' };
+    if (!owner.isCurrent() || signal?.aborted) return { ok: false, message: tr('discovery.yourSignedSessionChangedReopenScreen') };
     let data: any;
     try { data = await response.json(); }
     catch (error) { if (!(error instanceof SyntaxError)) throw error; data = null; }
-    if (!owner.isCurrent() || signal?.aborted) return { ok: false, message: 'Your signed-in session changed. Reopen this screen.' };
+    if (!owner.isCurrent() || signal?.aborted) return { ok: false, message: tr('discovery.yourSignedSessionChangedReopenScreen') };
     if (!response.ok) return { ok: false, message: typeof data?.message === 'string' && data.message.trim()
-      ? data.message : 'Sharing is temporarily unavailable. Please try again shortly.' };
-    if (!data) return { ok: false, message: 'The save could not be confirmed. Try again.' };
+      ? data.message : tr('discovery.sharingTemporarilyUnavailablePlease') };
+    if (!data) return { ok: false, message: tr('discovery.theSaveCouldNotConfirmedTryAgain') };
     return { ok: true, data };
   } catch (error) {
-    if (!owner.isCurrent() || signal?.aborted) return { ok: false, message: 'Your signed-in session changed. Reopen this screen.' };
-    return { ok: false, message: error instanceof Error && /timed out/.test(error.message)
-      ? 'Sharing took too long. Please try again.' : 'Could not connect. Try again.' };
+    if (!owner.isCurrent() || signal?.aborted) return { ok: false, message: tr('discovery.yourSignedSessionChangedReopenScreen') };
+    return { ok: false, message: error instanceof Error && (error.name === 'TimeoutError' || /timed out/.test(error.message))
+      ? tr('discovery.sharingTookTooLongPleaseTryAgain') : tr('discovery.couldNotConnectTryAgain') };
   }
 }
 export async function savePostToDestination(postId: string, intent: DestinationIntent, owner: MessagingOwnerRequest): Promise<Result<PostDestinationResult>> {
@@ -52,7 +52,7 @@ export async function savePostToDestination(postId: string, intent: DestinationI
   const destinations = { memory: row?.memoryId, highlight: row?.highlightId, profile: row?.profilePostId };
   if (!row || !UUID.test(row.referenceId) || !UUID.test(destinations[intent.destination] ?? '')
     || Object.entries(destinations).some(([key, value]) => key !== intent.destination && value != null)) {
-    return { ok: false, message: 'The save could not be confirmed. Try again.' };
+    return { ok: false, message: tr('discovery.theSaveCouldNotConfirmedTryAgain') };
   }
   return result;
 }
@@ -61,7 +61,7 @@ export async function listPostDestinationMemories(owner: MessagingOwnerRequest, 
   const result = await request<{ memories: Memory[]; nextCursor: string | null }>(`/users/${owner.ownerId}/memories?${query}`, owner, undefined, signal);
   if (!result.ok) return result;
   if (!Array.isArray(result.data?.memories) || result.data.memories.some(row => !row || typeof row.id !== 'string' || row.ownerId !== owner.ownerId || typeof row.visibility !== 'string')
-    || (result.data.nextCursor != null && typeof result.data.nextCursor !== 'string')) return { ok: false, message: 'Your Memories could not be loaded. Try again.' };
+    || (result.data.nextCursor != null && typeof result.data.nextCursor !== 'string')) return { ok: false, message: tr('discovery.yourMemoriesCouldNotLoadedTryAgain') };
   return result;
 }
 function validMediaUri(uri: unknown): uri is string {
@@ -78,7 +78,7 @@ async function readCheckedPost(path: string, owner: MessagingOwnerRequest, signa
   if (row?.available !== true || !UUID.test(row.postId) || typeof row.author !== 'string' || typeof row.text !== 'string'
     || (row.media != null && (!Array.isArray(row.media) || row.media.some(item => !item || !['image', 'video'].includes(item.type)
       || !validMediaUri(item.uri) || (item.thumbnailUri != null && !validMediaUri(item.thumbnailUri)))))) {
-    return { ok: false, message: 'This shared post could not be checked. Try again.' };
+    return { ok: false, message: tr('discovery.thisSharedPostCouldNotCheckedTry') };
   }
   return result;
 }

@@ -5058,8 +5058,8 @@ context is vacuous"*:
   — `buildLiveClaimContext` pushes its lines onto the prompt and keeps the
   per-subject band it derived, on the request path, before any answer exists.
 * The checker half, on BOTH branches so streamed and non-streamed answers
-  cannot drift: `` `artifacts/api-server/src/routes/compass.ts:2216#groundCompassAnswer(venue.message, toolLog, liveClaimEvidence)` ``
-  and `` `artifacts/api-server/src/routes/compass.ts:2295#groundCompassAnswer(venue.message, toolLog, liveClaimEvidence)` ``.
+  cannot drift: `` `artifacts/api-server/src/routes/compass.ts:2216#groundCompassAnswer(venue.message, toolLog, liveClaimEvidence` ``
+  and `` `artifacts/api-server/src/routes/compass.ts:2295#groundCompassAnswer(venue.message, toolLog, liveClaimEvidence` ``.
   `groundCompassAnswer` merges the tool-log evidence with the context band
   and hands the union to `enforceCompassGroundingEnvelope`.
 * The proof is a REGISTERED suite, not a reading: `` `artifacts/api-server/src/test/compassGroundingLiveClaims.test.ts:99#describe("S79 part 1` ``

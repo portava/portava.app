@@ -188,7 +188,7 @@ it.each([false, true])("requires an explicit review before an upcoming action (w
   expect(openUpcomingPlans).toHaveBeenCalledWith("Lisbon", 2, undefined);
   expect(openLivePlans).not.toHaveBeenCalled();
   expect(actOnOuting).not.toHaveBeenCalled();
-  expect(screen.getByText(/Starts .*places available/)).toBeTruthy();
+  expect(screen.getByText(waitlist ? /Starts .*\. 1 place available\./ : /Starts .*\. 4 places available\./)).toBeTruthy();
   await tap(waitlist ? "Join waitlist for 2" : "Request 2 places");
   expect(actOnOuting).toHaveBeenCalledWith(card, {
     action: waitlist ? "waitlist" : "request", party: 2, card: card.card,
@@ -217,7 +217,7 @@ it("clears a public card on party edit and requires a second tap on a newly revi
   await edit("City", "City");
   await tap("Show outings happening now");
   await edit("Party size", "2");
-  expect(screen.queryByText("Request 1 places")).toBeNull();
+  expect(screen.queryByText("Request 1 place")).toBeNull();
   expect(actOnOuting).not.toHaveBeenCalled();
   await tap("Show outings happening now");
   await tap("View outing details");
@@ -416,7 +416,7 @@ describe("exclusive offer deadlines", () => {
       await edit("City","City");
       await tap("Show outings happening now");
       jest.setSystemTime(cutoff);
-      await tap("Request 1 places");
+      await tap("Request 1 place");
       expect(actOnOuting).not.toHaveBeenCalled();
       expect(screen.getByText("Requests closed")).toBeTruthy();
     });
@@ -676,7 +676,7 @@ describe("Changing travelers on a Roam draft", () => {
     jest.mocked(tripOutingPanel).mockResolvedValue({choices:[choice],links:[old]});
     jest.mocked(tripPartyAction).mockResolvedValue(refused);
     await tap("Review Roam outings for this trip");
-    expect(screen.getByText(new RegExp("Request receipt: " + outcome))).toBeTruthy();
+    expect(screen.getByText(new RegExp("Request receipt: " + outcome.replace("_", " ")))).toBeTruthy();
     expect(screen.queryByText("Roam recorded the party request.")).toBeNull();
     expect(screen.queryByText("Request places for this party")).toBeNull();
     jest.mocked(tripPartyAction).mockRejectedValueOnce(new Error("Reply lost"));
@@ -1112,7 +1112,7 @@ describe("Withdrawing from an outing that is no longer shown", () => {
     await render(<InterruptedRoamActions />);
     expect(screen.getByText(`Withdraw this request · ${when}`)).toBeTruthy();
     await tap("Check interrupted request · abcdefgh");
-    expect(screen.getByText("Recorded result: checked_in. This outing is no longer open to you.")).toBeTruthy();
+    expect(screen.getByText("Recorded result: checked in. This outing is no longer open to you.")).toBeTruthy();
   });
 });
 

@@ -469,8 +469,8 @@ router.get("/me/profile", async (req, res) => {
     followersCount,
     followingCount,
     trustScore: trustResult?.score ?? null,
-    trustLabel: trustResult?.label ?? null,
-    trustScoreBreakdown: trustResult?.breakdown ?? null,
+    ...passportForReader(requestLocale(req), { trustLabel: trustResult?.label ?? null,
+    trustScoreBreakdown: trustResult?.breakdown ?? null }),
     stampsEarned: stampsEarned.count, ...(stampsEarned.unavailable ? { stampsEarnedUnavailable: true } : {}),
   });
 });
@@ -541,7 +541,7 @@ router.patch("/me/profile", async (req, res) => {
 
   const parsed = patchProfileSchema.safeParse(req.body);
   if (!parsed.success) {
-    sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid payload");
+    sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid payload", parsed.error.issues[0]?.path[0] === "dateOfBirth" ? { reason: "date_of_birth_refused" } : undefined);
     return;
   }
   const p = parsed.data; if (!avatarRefAcceptedFor(p.avatarUrl, user.id)) { sendError(res, "invalid_payload", AVATAR_REF_REFUSAL); return; } // PRIV-FIX-3 (census-telegraph §97): an avatar is drawn by every viewer, so it is the caller's own upload (profile-media/avatars/<uid>/<file>) or nothing — appMediaRef above admits any https host, which made every viewer's device fetch a URL the person chose
@@ -589,12 +589,12 @@ router.patch("/me/profile", async (req, res) => {
     if (p.dateOfBirth !== null) {
       const dob = new Date(p.dateOfBirth);
       if (isNaN(dob.getTime())) {
-        sendError(res, "invalid_payload", "Invalid dateOfBirth");
+        sendError(res, "invalid_payload", "Invalid dateOfBirth", { reason: "date_of_birth_refused" });
         return;
       }
       const now = new Date(nowMs);
       if (dob >= now) {
-        sendError(res, "invalid_payload", "dateOfBirth must be in the past");
+        sendError(res, "invalid_payload", "dateOfBirth must be in the past", { reason: "date_of_birth_refused" });
         return;
       }
       const ageYears = now.getFullYear() - dob.getFullYear() - (
@@ -645,7 +645,7 @@ router.patch("/me/profile", async (req, res) => {
     p.username = p.username.toLowerCase().trim();
     const v = validateUsername(p.username);
     if (!v.valid) {
-      sendError(res, "invalid_payload", v.reason ?? "Invalid username");
+      sendError(res, "invalid_payload", v.reason ?? "Invalid username", { reason: "username_refused" });
       return;
     }
 
@@ -699,7 +699,7 @@ router.patch("/me/profile", async (req, res) => {
       return;
     }
     if (takenBy) {
-      sendError(res, "invalid_payload", "Username is already taken");
+      sendError(res, "invalid_payload", "Username is already taken", { reason: "username_refused" });
       return;
     }
     row.username = p.username;
@@ -946,7 +946,7 @@ router.patch("/me/profile", async (req, res) => {
   if (updateError) {
     req.log.error({ err: updateError }, "Failed to update profile");
     if ((updateError as any).code === "23505") {
-      sendError(res, "conflict", "Username is already taken");
+      sendError(res, "conflict", "Username is already taken", { reason: "username_refused" });
       return;
     }
     sendError(res, "db_error", updateError.message);
@@ -1921,3 +1921,6 @@ function settledRows(
 export default router;
 
 import { isExactObjectPath } from "../lib/mediaUrl.js";
+
+import { requestLocale } from "../i18n/index.js";
+import { passportForReader } from "../services/passport/passportTexts.js";

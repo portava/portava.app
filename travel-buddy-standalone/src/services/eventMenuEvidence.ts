@@ -13,7 +13,7 @@ async function submit(id: string, response: string, kind: 'visible_impression' |
       owner,
       body: { response, kind },
     });
-    if (result.status >= 500 || result.status === 429) throw new Error('Evidence temporarily unavailable');
+    if (result.status >= 500 || result.status === 429) throw new Error('Evidence temporarily unavailable'); // i18n-ignore: caught by every caller, never shown
     if (!result.ok || !owner.isCurrent()) return false;
     if (kind !== 'hide') return true;
     const receipt: unknown = await result.json();
@@ -39,8 +39,8 @@ export function recordCardEvidence(id: string, response: string, kind: 'visible_
 // Wait only for a measurement already in flight; an action never invents one.
 export async function postAttributedEvent(id: string, response: string, path: string, body: object) {
   const owner = captureMessagingOwnerRequest();
-  if (!owner) throw new Error('Sign in to update this event');
+  if (!owner) throw new Error('Sign in to update this event'); // i18n-ignore: caught by every caller, never shown
   await pendingFor(itemKey(id, response), owner)?.catch(() => false);
-  if (!owner.isCurrent()) throw new Error('The event session changed');
+  if (!owner.isCurrent()) throw new Error('The event session changed'); // i18n-ignore: caught by every caller, never shown
   return fetchOwnedApi(path, { method: 'POST', owner, headers: { 'x-event-menu-response': response }, body });
 }

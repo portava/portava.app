@@ -43,7 +43,7 @@ import {
   type VisualStatus,
 } from '../../services/visuals.ts';
 import { useSession } from '../../context/SessionContext.tsx';
-import { color, radius, space, type as t } from '../../theme/tokens.ts';
+import { color, radius, space, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts'; import { trx } from '../../i18n/rich.ts';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -103,23 +103,23 @@ interface PlacePreferences {
 // ── Style presets ─────────────────────────────────────────────────────────────
 
 const STYLE_PRESETS: { label: string; value: string }[] = [
-  { label: 'Cinematic', value: 'cinematic' },
-  { label: 'Watercolour', value: 'watercolor' },
-  { label: 'Minimalist', value: 'minimalist' },
-  { label: 'Vibrant', value: 'vibrant' },
+  { label: tr('events.cinematic'), value: 'cinematic' },
+  { label: tr('events.watercolour'), value: 'watercolor' },
+  { label: tr('events.minimalist'), value: 'minimalist' },
+  { label: tr('events.vibrant'), value: 'vibrant' },
 ];
 
 const TIME_OPTIONS: { label: string; value: TimeOfDay }[] = [
-  { label: 'Morning', value: 'morning' },
-  { label: 'Afternoon', value: 'afternoon' },
-  { label: 'Sunset', value: 'sunset' },
-  { label: 'Evening', value: 'evening' },
-  { label: 'Night', value: 'night' },
+  { label: tr('events.morning'), value: 'morning' },
+  { label: tr('events.afternoon'), value: 'afternoon' },
+  { label: tr('events.sunset'), value: 'sunset' },
+  { label: tr('events.evening'), value: 'evening' },
+  { label: tr('events.night'), value: 'night' },
 ];
 
 const RENDER_OPTIONS: { label: string; value: RenderMode }[] = [
-  { label: 'Realistic', value: 'realistic' },
-  { label: 'Illustrated', value: 'illustrated' },
+  { label: tr('events.realistic'), value: 'realistic' },
+  { label: tr('events.illustrated'), value: 'illustrated' },
 ];
 
 // ── Sub-components ────────────────────────────────────────────────────────────
@@ -185,7 +185,7 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
 
   const isCurrent = (scope: Scope) => scopeRef.current === scope;
 
-  function fail(message: string, title = 'Generation failed', resumeId?: string) {
+  function fail(message: string, title = tr('events.generationFailed'), resumeId?: string) {
     setFailure({ title, message, resumeId });
     setPhase('error');
   }
@@ -217,12 +217,12 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
       if (!v || !matches) {
         if (res.failure === 'refused' || res.failure === 'missing') {
           stopPoll(scope);
-          fail(res.message ?? 'You no longer have access to this image.', 'Image unavailable',
+          fail(res.message ?? tr('events.youNoLongerHaveAccessImage'), tr('events.imageUnavailable'),
             // Refused: retry re-checks access. Missing: there is nothing left to wait for.
             res.failure === 'refused' ? id : undefined);
         } else if (++failures >= MAX_POLL_FAILURES) {
           stopPoll(scope);
-          fail('Your image may still be on its way. Check your connection and try again.', 'Could not check progress', id);
+          fail(tr('events.yourImageMayStillWayCheckConnection'), tr('events.couldNotCheckProgress'), id);
         } else {
           schedule(); // transient error — keep polling
         }
@@ -237,11 +237,11 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
         setImageUrl(v.source_image_url);
         setPhase('ready');
       } else if (v.status === 'blocked') {
-        fail('The AI provider blocked this image (content policy). Try regenerating with different settings.');
+        fail(tr('events.theAiProviderBlockedImageContentPolicy'));
       } else if (v.status === 'replaced') {
-        fail('Generation was replaced by a newer request.');
+        fail(tr('events.generationReplacedNewerRequest'));
       } else {
-        fail('Image generation failed. Tap Regenerate to try again.');
+        fail(tr('events.imageGenerationFailedTapRegenerateTry'));
       }
     };
 
@@ -284,7 +284,7 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
     scope.busy = false;
 
     if (!res.ok || !res.data?.id) {
-      fail(res.message ?? 'Failed to start image generation.');
+      fail(res.message ?? tr('events.failedStartImageGeneration'));
       return;
     }
 
@@ -326,7 +326,7 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
       setPhase('config');
     } else if (viewerChanged) {
       // This account did not open the sheet: never generate on its behalf.
-      fail('Your sign-in changed while this was open.', 'Account changed');
+      fail(tr('events.yourSignChangedWhileOpen'), tr('events.accountChanged'));
     } else {
       void triggerGenerate(scope);
     }
@@ -360,7 +360,7 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
     } else {
       scope.busy = false;
       setPhase('ready'); // revert so they can retry
-      Alert.alert('Could not apply', res.message ?? 'We could not confirm that this image was applied. Please try again.');
+      Alert.alert(tr('events.couldNotApply'), res.message ?? tr('events.weCouldNotConfirmImageAppliedPlease'));
     }
   }
 
@@ -385,7 +385,7 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
         return;
       }
       if (res.failure === 'refused' || res.failure === 'rate_limited') {
-        fail(res.message ?? 'This image cannot be regenerated.');
+        fail(res.message ?? tr('events.thisImageCannotRegenerated'));
         return;
       }
     }
@@ -413,14 +413,14 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
           <View style={s.head}>
             <View style={s.headLeft}>
               <Sparkles size={18} color={color.signal} />
-              <Text style={s.headTitle}>Generate header image</Text>
+              <Text style={s.headTitle}>{tr('events.generateHeaderImage')}</Text>
             </View>
             <Pressable
               onPress={onDismiss}
               hitSlop={12}
               style={s.closeBtn}
               accessibilityRole="button"
-              accessibilityLabel="Close header image generator"
+              accessibilityLabel={tr('events.closeHeaderImageGenerator')}
             >
               <X size={20} color={color.mute} />
             </Pressable>
@@ -433,26 +433,26 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
             {phase === 'config' && (
               <ScrollView showsVerticalScrollIndicator={false} style={s.configScroll} contentContainerStyle={s.configContent}>
                 <Text style={s.configIntro}>
-                  Optionally fine-tune the style before generating. All controls are optional — tap{' '}
-                  <Text style={s.configIntroEm}>Generate now</Text> to use defaults.
+                  {trx('events.optionallyFineTuneStyleBeforeGenerating', { text: <Text style={s.configIntroEm}>{tr('events.generateNow')}</Text> })
+}
                 </Text>
 
                 <ChipGroup
-                  label="Visual style"
+                  label={tr('events.visualStyle')}
                   options={STYLE_PRESETS}
                   selected={prefStyle}
                   onSelect={setPrefStyle}
                 />
 
                 <ChipGroup
-                  label="Time of day"
+                  label={tr('events.timeOfDay')}
                   options={TIME_OPTIONS}
                   selected={prefTime}
                   onSelect={setPrefTime}
                 />
 
                 <ChipGroup
-                  label="Render mode"
+                  label={tr('events.renderMode')}
                   options={RENDER_OPTIONS}
                   selected={prefRender}
                   onSelect={setPrefRender}
@@ -460,7 +460,7 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
 
                 <Pressable style={s.generateBtn} onPress={handleGenerateNow}>
                   <Sparkles size={15} color={color.onInk} />
-                  <Text style={s.generateBtnText}>Generate now</Text>
+                  <Text style={s.generateBtnText}>{tr('events.generateNow')}</Text>
                 </Pressable>
               </ScrollView>
             )}
@@ -469,11 +469,11 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
             {phase === 'generating' && (
               <View style={s.loadingContainer}>
                 <ActivityIndicator size="large" color={color.signal} />
-                <Text style={s.loadingTitle}>Creating your image…</Text>
+                <Text style={s.loadingTitle}>{tr('events.creatingYourImage')}</Text>
                 <Text style={s.loadingSubtitle}>
-                  AI is generating a header image based on the{' '}
-                  {entityType === 'place' ? 'place' : 'event'} details.{'\n'}
-                  This usually takes 15–30 seconds.
+                  {entityType === 'place' ? tr('events.aiGeneratingHeaderImageBasedPlaceDetails') : tr('events.aiGeneratingHeaderImageBasedEventDetails')
+
+}
                 </Text>
               </View>
             )}
@@ -481,14 +481,14 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
             {/* Ready state — preview */}
             {(phase === 'ready' || phase === 'accepting') && imageUrl && (
               <>
-                <Text style={s.previewLabel}>Preview</Text>
+                <Text style={s.previewLabel}>{tr('events.preview')}</Text>
                 <CachedImage
                   source={{ uri: imageUrl }}
                   style={s.previewImage}
                   resizeMode="cover"
                 />
                 <Text style={s.previewNote}>
-                  AI-generated from your {entityType === 'place' ? 'place' : 'event'} title, category, and location.
+                  {entityType === 'place' ? tr('events.aiGeneratedFromPlaceTitleCategoryLocation') : tr('events.aiGeneratedFromEventTitleCategoryLocation')}
                 </Text>
 
                 <View style={s.actions}>
@@ -502,7 +502,7 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
                       : <RefreshCw size={15} color={color.mute} />
                     }
                     <Text style={s.regenBtnText}>
-                      {regenerating ? 'Requesting…' : 'Regenerate'}
+                      {regenerating ? tr('events.requesting') : tr('events.regenerate')}
                     </Text>
                   </Pressable>
 
@@ -516,7 +516,7 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
                       : <Check size={15} color={color.onInk} />
                     }
                     <Text style={s.acceptBtnText}>
-                      {phase === 'accepting' ? 'Applying…' : 'Use this image'}
+                      {phase === 'accepting' ? tr('events.applying') : tr('events.useThisImage')}
                     </Text>
                   </Pressable>
                 </View>
@@ -526,8 +526,8 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
             {/* Error state */}
             {phase === 'error' && (
               <View style={s.errorContainer}>
-                <Text style={s.errorTitle}>{failure?.title ?? 'Generation failed'}</Text>
-                <Text style={s.errorMsg}>{failure?.message ?? 'Something went wrong.'}</Text>
+                <Text style={s.errorTitle}>{failure?.title ?? tr('events.generationFailed')}</Text>
+                <Text style={s.errorMsg}>{failure?.message ?? tr('common.somethingWentWrong2')}</Text>
                 <Pressable
                   style={[s.regenBtn, s.regenBtnFull, regenerating && s.btnDisabled]}
                   onPress={handleRegenerate}
@@ -538,7 +538,7 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
                     : <RefreshCw size={15} color={color.mute} />
                   }
                   <Text style={s.regenBtnText}>
-                    {regenerating ? 'Requesting…' : 'Try again'}
+                    {regenerating ? tr('events.requesting') : tr('common.tryAgain')}
                   </Text>
                 </Pressable>
               </View>

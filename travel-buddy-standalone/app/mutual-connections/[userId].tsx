@@ -16,7 +16,7 @@ import { navigateToProfile } from '../../src/lib/navigateToProfile';
 import { getMutualFollows, type MutualFollowUser } from '../../src/services/follows';
 import { VerifiedStamp } from '../../src/components/ui/VerifiedStamp';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../../src/hooks/useNavBarCollapse';
+import { NavBarFiller } from '../../src/hooks/useNavBarCollapse'; import { tr } from '../../src/i18n/index.ts';
 
 export default function MutualConnectionsScreen() {
   const { userId } = useLocalSearchParams<{ userId: string }>();
@@ -54,20 +54,20 @@ function MutualList({ userId, currentUserId }: { userId?: string; currentUserId?
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <AppHeader variant="detail" title="Mutual Connections" onBack={router.back} />
+      <AppHeader variant="detail" title={tr('circle.mutualConnections')} onBack={router.back} />
       {loading ? (
         <View style={s.center}>
           <ActivityIndicator color={color.signal} />
         </View>
       ) : loadFailed ? (
         <View style={s.center}>
-          <ErrorState message="Your mutual connections could not be loaded." onRetry={() => { void load(); }} />
+          <ErrorState message={tr('circle.yourMutualConnectionsCouldNotLoaded')} onRetry={() => { void load(); }} />
         </View>
       ) : users.length === 0 ? (
         <View style={s.center}>
           <Users size={32} color={color.haze} />
-          <Text style={s.empty}>No mutual connections</Text>
-          <Text style={s.emptySub}>People you both follow will appear here.</Text>
+          <Text style={s.empty}>{tr('circle.noMutualConnections')}</Text>
+          <Text style={s.emptySub}>{tr('circle.peopleBothFollowWillAppearHere')}</Text>
         </View>
       ) : (
         <FlatList
@@ -91,7 +91,7 @@ function MutualList({ userId, currentUserId }: { userId?: string; currentUserId?
                 <View style={{ flex: 1 }}>
                   <View style={s.nameRow}>
                     <Text style={s.name} numberOfLines={1}>
-                      {shown ?? 'Unknown'}
+                      {shown ?? tr('common.unknown')}
                     </Text>
                     {item.verified ? <VerifiedStamp size="sm" /> : null}
                   </View>

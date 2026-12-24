@@ -27,7 +27,7 @@
  */
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
 import { freshToken } from '../../../services/apiToken.ts';
-import { readTripPanel } from '../shared/tripPanelRead.ts';
+import { readTripPanel } from '../shared/tripPanelRead.ts'; import { tr } from '../../../i18n/index.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -172,10 +172,10 @@ async function readJson<T>(
     const body = await res.json().catch(() => null);
     // A body missing the lists is not an empty trip. Only a response that
     // actually carries them may be reported as one.
-    if (!body || !valid(body)) return { state: 'unavailable', detail: 'unreadable response' };
+    if (!body || !valid(body)) return { state: 'unavailable', detail: tr('tripPayments.unreadableResponse') };
     return { state: 'ok', body: body as T };
   } catch (e: any) {
-    return { state: 'unavailable', detail: String(e?.message ?? 'network error') };
+    return { state: 'unavailable', detail: failedRequestText(e) };
   }
 }
 
@@ -193,7 +193,7 @@ export async function fetchTripStructure(tripId: string): Promise<StructureRead>
   if (r.state !== 'ok') return r;
   const structure = r.data as TripStructure;
   if (!Array.isArray(structure.stages) || !Array.isArray(structure.legs) || !Array.isArray(structure.commitments)) {
-    return { state: 'unavailable', detail: 'unreadable response' };
+    return { state: 'unavailable', detail: tr('tripPayments.unreadableResponse') };
   }
   return { state: 'ok', structure };
 }
@@ -207,10 +207,10 @@ export async function fetchTripStructure(tripId: string): Promise<StructureRead>
  */
 export function recommendationHeadline(r: Recommendation): string {
   switch (r.kind) {
-    case 'RECOMMEND':          return 'Recommended';
-    case 'DO_NOT_RECOMMEND':   return 'None of these work';
+    case 'RECOMMEND':          return tr('tripPayments.recommended');
+    case 'DO_NOT_RECOMMEND':   return tr('tripPayments.noneOfTheseWork');
     case 'INSUFFICIENT_BASIS':
-    default:                   return 'Not enough to go on yet';
+    default:                   return tr('tripPayments.notEnoughGoYet');
   }
 }
 
@@ -220,26 +220,26 @@ export function recommendationHeadline(r: Recommendation): string {
  */
 export function myVoteLabel(v: 'yes' | 'no' | 'abstain' | null): string {
   switch (v) {
-    case 'yes':     return 'You voted yes';
-    case 'no':      return 'You voted no';
-    case 'abstain': return 'You abstained';
-    default:        return 'You have not voted';
+    case 'yes':     return tr('tripPayments.youVotedYes');
+    case 'no':      return tr('tripPayments.youVotedNo');
+    case 'abstain': return tr('tripPayments.youAbstained');
+    default:        return tr('tripPayments.youHaveNotVoted');
   }
 }
 
 /** The reason codes, in words. An unknown code passes through rather than
  *  being dropped: a reason nobody can read is still a reason. */
 const REASON_TEXT: Record<string, string> = {
-  INFEASIBLE_SCHEDULE: 'the schedule cannot be met',
-  FEASIBILITY_UNKNOWN: 'the schedule could not be checked',
-  BLOCKED_BY_HIGH_RISK: 'a high-impact risk affects it',
-  DEADLINE_PASSED: 'the deadline has passed',
-  NO_PROPOSALS: 'nothing has been proposed',
-  ALL_OPTIONS_DISQUALIFIED: 'every option was ruled out',
-  TIED_ON_AVAILABLE_EVIDENCE: 'the options are tied on what we know',
-  PROPOSAL_NOT_DECIDED: 'its vote has not concluded',
-  SERVES_GOAL: 'it serves a goal you set',
-  NO_OBJECTION_AND_NO_GOAL: 'nothing objects to it',
+  INFEASIBLE_SCHEDULE: tr('tripPayments.scheduleCannotBeMet'),
+  FEASIBILITY_UNKNOWN: tr('tripPayments.scheduleNotChecked'),
+  BLOCKED_BY_HIGH_RISK: tr('tripPayments.highRiskAffectsIt'),
+  DEADLINE_PASSED: tr('tripPayments.deadlineHasPassed'),
+  NO_PROPOSALS: tr('tripPayments.nothingHasBeenProposed'),
+  ALL_OPTIONS_DISQUALIFIED: tr('tripPayments.everyOptionRuledOut'),
+  TIED_ON_AVAILABLE_EVIDENCE: tr('tripPayments.optionsAreTied'),
+  PROPOSAL_NOT_DECIDED: tr('tripPayments.voteHasNotConcluded'),
+  SERVES_GOAL: tr('tripPayments.servesGoalYouSet'),
+  NO_OBJECTION_AND_NO_GOAL: tr('tripPayments.nothingObjectsToIt'),
 };
 
 export function reasonText(code: string): string {

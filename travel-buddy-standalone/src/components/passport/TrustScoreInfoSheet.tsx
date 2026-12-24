@@ -15,7 +15,7 @@ import { ShieldCheck, CheckCircle2, Circle, AlertTriangle, X } from 'lucide-reac
 import type { TrustScoreBreakdown, TrustScoreFactor } from '../../types/models.ts';
 import { PP } from '../../theme/passportTokens.ts';
 import { radius, space } from '../../theme/tokens.ts';
-import { BASIS_NOTE } from '../../features/passport/useTrustProjection.ts';
+import { BASIS_NOTE } from '../../features/passport/useTrustProjection.ts'; import { tr, ltrText } from '../../i18n/index.ts';
 
 const TEAL = '#0D9B6F';
 const TEAL_DIM = 'rgba(13,155,111,0.18)';
@@ -68,7 +68,7 @@ function FactorRow({ factor }: { factor: TrustScoreFactor }) {
       <Text style={[fr.points, { color: accentColor }]}>
         {isPenalty
           ? `${factor.points}`
-          : `+${factor.points} / ${factor.maxPoints}`}
+          : `${ltrText(`+${factor.points}`)} / ${factor.maxPoints}`}
       </Text>
     </View>
   );
@@ -141,9 +141,9 @@ export function TrustScoreInfoSheet({ visible, onClose, score, label, breakdown 
         <View style={s.header}>
           <View style={s.headerLeft}>
             <ShieldCheck size={20} color={TEAL} strokeWidth={2} />
-            <Text style={s.title}>Trust Score</Text>
+            <Text style={s.title}>{tr('intel.trustScore')}</Text>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close trust score information" onPress={onClose} hitSlop={12} style={s.closeBtn} testID="trust-sheet-close">
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('intel.closeTrustScoreInformation')} onPress={onClose} hitSlop={12} style={s.closeBtn} testID="trust-sheet-close">
             <X size={18} color={MUTED} strokeWidth={2} />
           </Pressable>
         </View>
@@ -164,7 +164,7 @@ export function TrustScoreInfoSheet({ visible, onClose, score, label, breakdown 
         >
           {breakdown ? (
             <>
-              <Text style={s.sectionTitle}>HOW YOUR SCORE IS CALCULATED</Text>
+              <Text style={s.sectionTitle}>{tr('intel.howScoreCalculated')}</Text>
               <View style={s.factorsCard}>
                 {breakdown.factors.map((f, i) => (
                   <View key={f.key}>
@@ -174,27 +174,27 @@ export function TrustScoreInfoSheet({ visible, onClose, score, label, breakdown 
                 ))}
               </View>
               <Text style={s.footerNote}>
-                Scores update within minutes of a qualifying action. Safety flags are reviewed by the Portava team.
+                {tr('intel.scoresUpdateWithinMinutesQualifying')}
               </Text>
             </>
           ) : (
             <>
-              <Text style={s.sectionTitle}>HOW IT WORKS</Text>
+              <Text style={s.sectionTitle}>{tr('intel.howItWorks')}</Text>
               <Text style={s.bodyText}>
-                Your Trust Score (0–100) reflects your overall standing in the Portava community.
-                It is calculated from ID verification, passport stamps, account age, buddy reviews,
-                and safety history.
+                {tr('intel.yourTrustScore0100ReflectsOverall')
+
+}
               </Text>
-              <Text style={[s.sectionTitle, { marginTop: 20 }]}>WHAT A STANDING RESTS ON</Text>
+              <Text style={[s.sectionTitle, { marginTop: 20 }]}>{tr('intel.whatStandingRests')}</Text>
               <Text style={s.bodyText}>
-                Each area of your Passport carries the standing Portava measured for it. Where a
-                standing is not a direct measurement, the Passport says so beside the word:
+                {tr('intel.eachAreaPassportCarriesStandingPortava')
+}
               </Text>
               <View style={{ marginTop: 10 }}>
                 <BasisGuide />
               </View>
               <Text style={s.footerNote}>
-                A standing shown without a note was measured from your own record.
+                {tr('intel.aStandingShownWithoutNoteMeasuredFrom')}
               </Text>
             </>
           )}
@@ -303,7 +303,7 @@ const s = StyleSheet.create({
   divider: {
     height: StyleSheet.hairlineWidth,
     backgroundColor: DIVIDER,
-    marginLeft: 44,
+    marginStart: 44,
   },
   footerNote: {
     fontSize: 11,

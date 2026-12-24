@@ -9,7 +9,7 @@
  */
 import { isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
-import { fetchOwnedApi } from './ownedApiRequest.ts'; import { isMachineString } from '../lib/errorCopy.ts'; import type { BookingTimes } from '../lib/bookingTime.ts';
+import { fetchOwnedApi } from './ownedApiRequest.ts'; import { isMachineString } from '../lib/errorCopy.ts'; import type { BookingTimes } from '../lib/bookingTime.ts'; import { tr } from '../i18n/index.ts'; import { networkText } from '../lib/tripEventWords.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -195,11 +195,11 @@ export async function fetchTripReadiness(tripId: string, refresh = false): Promi
     }
     const summary = await res.json().catch(() => null) as ReadinessSummary | null;
     if (!summary || !Array.isArray(summary.items)) {
-      return { state: 'unavailable', detail: 'unreadable response' };
+      return { state: 'unavailable', detail: tr('trips.unreadableResponse') };
     }
     return { state: 'ok', summary };
   } catch (e: any) {
-    return { state: 'unavailable', detail: String(e?.message ?? 'network error') };
+    return { state: 'unavailable', detail: networkText(e) };
   }
 }
 

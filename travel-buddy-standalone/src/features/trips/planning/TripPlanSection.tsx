@@ -4,13 +4,13 @@ import {
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { Plus, Lock, Map as MapIcon, List, RotateCcw, AlertTriangle, Settings2, RefreshCw, Route } from 'lucide-react-native';
+import { Plus, Lock, Map as MapIcon, RotateCcw, AlertTriangle, Settings2, RefreshCw, Route } from 'lucide-react-native'; import { List } from '../../../components/icons/directional.tsx';
 import type { TripPlanItem, TripPlanCategory } from '../../../types/models.ts';
 import { fetchTripPlan, fetchTripPlanMap, type TripPlanResult } from './tripPlan.ts';
 import { useTripPlanMap, visibleMapStops } from './useTripPlanMap.ts';
 import { usePlanSync } from '../../../hooks/usePlanSync.ts';
 import { planDay, planEndInstant, planTimeKey } from '../../../lib/planTime.ts';
-import { localDateKey } from '../../../utils/localDate.ts';
+import { localDateKey } from '../../../utils/localDate.ts'; import { formatISODay } from '../../../lib/dateTime/formatters.ts';
 import { color, space, radius, type as t, avatar, dot } from '../../../theme/tokens.ts';
 import { AddToPlanSheet } from '../../../components/AddToPlanSheet.tsx';
 import { TimelineView, type DayBucket } from '../../../components/itinerary/TimelineView.tsx';
@@ -24,40 +24,40 @@ import { closeThenRun } from '../../../lib/deferredNavigate.ts';
 import { ActiveSafeReturnCard } from '../../../components/safeReturn/ActiveSafeReturnCard.tsx';
 import { MissedCheckinPrompt } from '../../../components/safeReturn/MissedCheckinPrompt.tsx';
 import { getSuggestion } from '../../../services/safeReturn.ts';
-import { RouteBuilderSheet, type RouteStopDraft } from '../../../components/RouteBuilderSheet.tsx';
+import { RouteBuilderSheet, type RouteStopDraft } from '../../../components/RouteBuilderSheet.tsx'; import { formatDate, dayWord, tr } from '../../../i18n/index.ts';
 
 // ── Category filter data ───────────────────────────────────────────────────────
 
 const CAT_CHIPS: { key: TripPlanCategory | 'all'; label: string }[] = [
-  { key: 'all',           label: 'All' },
-  { key: 'accommodation', label: 'Stay' },
-  { key: 'activity',      label: 'Activity' },
-  { key: 'dining',        label: 'Dining' },
-  { key: 'transport',     label: 'Transport' },
-  { key: 'meeting_point', label: 'Meetup' },
-  { key: 'free_time',     label: 'Free time' },
-  { key: 'other',         label: 'Other' },
+  { key: 'all',           label: tr('common.all') },
+  { key: 'accommodation', label: tr('tripPayments.stay') },
+  { key: 'activity',      label: tr('tripPayments.activity') },
+  { key: 'dining',        label: tr('tripPayments.dining') },
+  { key: 'transport',     label: tr('tripPayments.transport') },
+  { key: 'meeting_point', label: tr('tripPayments.meetup') },
+  { key: 'free_time',     label: tr('tripPayments.freeTime') },
+  { key: 'other',         label: tr('tripPayments.typeOther') },
 ];
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function dayChipLabel(key: string, tripStartDate: string | null | undefined): string {
-  if (key === '__unscheduled__') return 'Unscheduled';
+  if (key === '__unscheduled__') return tr('tripPayments.unscheduled');
   const d = new Date(key + 'T00:00:00');
   if (isNaN(d.getTime())) return key;
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const tomorrow = new Date(today); tomorrow.setDate(today.getDate() + 1);
   const ms = d.getTime();
-  if (ms === today.getTime()) return 'Today';
-  if (ms === tomorrow.getTime()) return 'Tomorrow';
+  if (ms === today.getTime()) return dayWord(0);
+  if (ms === tomorrow.getTime()) return dayWord(1);
   if (tripStartDate) {
     const start = new Date(tripStartDate + 'T00:00:00');
     if (!isNaN(start.getTime())) {
       const dayNum = Math.round((ms - start.getTime()) / 86_400_000) + 1;
-      if (dayNum >= 1) return `Day ${dayNum}`;
+      if (dayNum >= 1) return tr('time.dayNumber', { number: dayNum });
     }
   }
-  return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  return formatISODay(key, { month: 'short', day: 'numeric' });
 }
 
 function buildBuckets(
@@ -121,7 +121,7 @@ function DayChipBar({
         accessibilityRole="button"
         accessibilityState={{ selected: Boolean(activeDay === 'all') }}
         style={[dc.chip, activeDay === 'all' && dc.chipActive]} onPress={() => onPick('all')}>
-        <Text style={[dc.chipText, activeDay === 'all' && dc.chipTextActive]}>All</Text>
+        <Text style={[dc.chipText, activeDay === 'all' && dc.chipTextActive]}>{tr('common.all')}</Text>
       </Pressable>
       {buckets.map((b) => {
         const on = activeDay === b.key;
@@ -170,8 +170,8 @@ function PlanLockedView() {
   return (
     <View style={lk.wrap}>
       <View style={lk.iconWrap}><Lock size={22} color={color.mute} /></View>
-      <Text style={lk.title}>Members-only</Text>
-      <Text style={lk.body}>Join this trip to see and collaborate on the day-by-day plan.</Text>
+      <Text style={lk.title}>{tr('tripPayments.membersOnly')}</Text>
+      <Text style={lk.body}>{tr('tripPayments.joinTripSeeCollaborateDayDayPlan')}</Text>
     </View>
   );
 }
@@ -182,8 +182,8 @@ function PendingInviteView() {
   return (
     <View style={lk.wrap}>
       <View style={lk.iconWrap}><Lock size={22} color={color.signal} /></View>
-      <Text style={lk.title}>Invite pending</Text>
-      <Text style={lk.body}>Accept your trip invite to contribute to the plan.</Text>
+      <Text style={lk.title}>{tr('tripPayments.invitePending')}</Text>
+      <Text style={lk.body}>{tr('tripPayments.acceptTripInviteContributePlan')}</Text>
     </View>
   );
 }
@@ -200,14 +200,14 @@ function ViewToggle({ mode, onChange }: { mode: ViewMode; onChange: (m: ViewMode
         accessibilityState={{ selected: Boolean(mode === 'timeline') }}
         style={[vt.btn, mode === 'timeline' && vt.btnActive]} onPress={() => onChange('timeline')}>
         <List size={14} color={mode === 'timeline' ? '#fff' : color.mute} />
-        <Text style={[vt.btnText, mode === 'timeline' && vt.btnTextActive]}>Timeline</Text>
+        <Text style={[vt.btnText, mode === 'timeline' && vt.btnTextActive]}>{tr('tripPayments.timeline')}</Text>
       </Pressable>
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ selected: Boolean(mode === 'map') }}
         style={[vt.btn, mode === 'map' && vt.btnActive]} onPress={() => onChange('map')}>
         <MapIcon size={14} color={mode === 'map' ? '#fff' : color.mute} />
-        <Text style={[vt.btnText, mode === 'map' && vt.btnTextActive]}>Map</Text>
+        <Text style={[vt.btnText, mode === 'map' && vt.btnTextActive]}>{tr('tripPayments.map')}</Text>
       </Pressable>
     </View>
   );
@@ -382,7 +382,7 @@ export function TripPlanSection({
     }
     if (denied && editBuffer && (editBuffer.current || savingStop.current)) {
       editBuffer.current = null;
-      Alert.alert('Edit closed', 'This stop is no longer available to edit.');
+      Alert.alert(tr('tripPayments.editClosed'), tr('tripPayments.thisStopNoLongerAvailableEdit'));
     }
     setRevision(null);
     setResume(null);
@@ -417,7 +417,7 @@ export function TripPlanSection({
     if (!result.canEdit || !stop || nowWithheld || stop.tripId !== tripId || pending.tripId !== tripId ||
         pending.viewer !== currentUserId || (!isOwner && stop.creatorId !== currentUserId) ||
         !stop.updatedAt || (reopening && (stop.updatedAt !== pending.updatedAt || editBuffer.current?.time !== planTimeKey(stop))) || isPendingInvite) {
-      if (!reopening) Alert.alert('Edit closed', stop ? 'This stop is no longer available to edit.' : 'This stop was removed.');
+      if (!reopening) Alert.alert(tr('tripPayments.editClosed'), stop ? tr('tripPayments.thisStopNoLongerAvailableEdit') : tr('tripPayments.thisStopWasRemoved'));
       setRevision(null);
       editBuffer.current = null;
       setResume(null);
@@ -645,47 +645,47 @@ export function TripPlanSection({
         ]}
       >
         <RefreshCw size={11} color={color.onInk} />
-        <Text style={ps.updatedToastText}>Plan updated</Text>
+        <Text style={ps.updatedToastText}>{tr('tripPayments.planUpdated')}</Text>
       </Animated.View>
 
       {/* Header */}
       <View style={ps.head}>
-        <Text style={ps.title}>Trip Plan</Text>
+        <Text style={ps.title}>{tr('tripPayments.tripPlan')}</Text>
         <View style={{ flex: 1 }} />
         {!accessDenied && hasContent && (
           <ViewToggle mode={viewMode} onChange={handleViewModeChange} />
         )}
         {!accessDenied && (
           <>
-            <Pressable accessibilityRole="button" accessibilityLabel="Refresh trip plan" style={ps.refreshBtn} onPress={load} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('tripPayments.refreshTripPlan')} style={ps.refreshBtn} onPress={load} hitSlop={8}>
               <RotateCcw size={15} color={color.mute} />
             </Pressable>
             {isOwner && (
-              <Pressable accessibilityRole="button" accessibilityLabel="Trip plan settings" style={ps.settingsBtn} onPress={() => setSettingsOpen(true)} hitSlop={8}>
+              <Pressable accessibilityRole="button" accessibilityLabel={tr('tripPayments.tripPlanSettings')} style={ps.settingsBtn} onPress={() => setSettingsOpen(true)} hitSlop={8}>
                 <Settings2 size={15} color={color.mute} />
               </Pressable>
             )}
             {hasContent && (
               <Pressable style={ps.routeBtn} onPress={() => setRouteBuilderOpen(true)} hitSlop={8}>
                 <Route size={14} color={color.deep} />
-                <Text style={ps.routeBtnText}>Route</Text>
+                <Text style={ps.routeBtnText}>{tr('tripPayments.route')}</Text>
               </Pressable>
             )}
             {canEdit && (
               <Pressable style={ps.addBtn} onPress={() => setAddSheetOpen(true)}>
                 <Plus size={15} color={color.onInk} />
-                <Text style={ps.addBtnText}>Add</Text>
+                <Text style={ps.addBtnText}>{tr('common.add')}</Text>
               </Pressable>
             )}
           </>
         )}
       </View>
 
-      {!loading && !accessDenied && incomplete && <Text style={[ps.readOnlyText, { flex: 0, marginHorizontal: space.lg, marginBottom: space.sm }]} testID="trip-plan-incomplete">We could not check everything that was shared with you. A plan may be missing, or be shown only as “Private plan”.</Text>}{/* Read-only notice for members without edit permission */}
+      {!loading && !accessDenied && incomplete && <Text style={[ps.readOnlyText, { flex: 0, marginHorizontal: space.lg, marginBottom: space.sm }]} testID="trip-plan-incomplete">{tr('tripPayments.weCouldNotCheckEverythingSharedPlan')}</Text>}{/* Read-only notice for members without edit permission */}
       {!loading && !accessDenied && !canEdit && !isOwner && items.length > 0 && (
         <View style={ps.readOnlyBanner}>
           <Lock size={12} color={color.mute} />
-          <Text style={ps.readOnlyText}>Only the organizer can edit this plan</Text>
+          <Text style={ps.readOnlyText}>{tr('tripPayments.onlyOrganizerCanEditPlan')}</Text>
         </View>
       )}
 
@@ -694,9 +694,9 @@ export function TripPlanSection({
         <Pressable style={ps.warnBanner} onPress={handleNeedsAttention}>
           <AlertTriangle size={12} color="#8B5E00" />
           <Text style={ps.warnBannerText}>
-            {warnCount} item{warnCount !== 1 ? 's' : ''} need{warnCount === 1 ? 's' : ''} attention
+            {tr('tripPayments.itemsNeedAttention', { count: warnCount })}
           </Text>
-          <Text style={ps.warnBannerLink}>Jump to first →</Text>
+          <Text style={ps.warnBannerLink}>{tr('tripPayments.jumpToFirst')}</Text>
         </Pressable>
       )}
 
@@ -721,7 +721,7 @@ export function TripPlanSection({
                   color={showWarningsOnly ? '#8B5E00' : color.mute}
                 />
                 <Text style={[wf.chipText, showWarningsOnly && wf.chipTextActive]}>
-                  Warnings ({warnCount})
+                  {tr('tripPayments.warnings', { warnCount })}
                 </Text>
               </Pressable>
             </View>
@@ -736,22 +736,22 @@ export function TripPlanSection({
       {!loading && accessDenied && !isOwner && (isPendingInvite ? <PendingInviteView /> : <PlanLockedView />)}
 
       {!loading && refreshFailed && (
-        <Text accessibilityRole="alert" style={ps.emptyBody}>Could not refresh the trip plan. Showing the last available plan.</Text>
+        <Text accessibilityRole="alert" style={ps.emptyBody}>{tr('tripPayments.couldNotRefreshTripPlanShowingLast')}</Text>
       )}
       {!loading && readFailed && (
-        <Text accessibilityRole="alert" style={ps.emptyBody}>Could not load the trip plan. Use Refresh trip plan to try again.</Text>
+        <Text accessibilityRole="alert" style={ps.emptyBody}>{tr('tripPayments.couldNotLoadTripPlanUseRefresh')}</Text>
       )}
       {!loading && !accessDenied && !readFailed && items.length === 0 && (
         <View style={ps.empty}>
-          <Text style={ps.emptyTitle}>No plans yet.</Text>
+          <Text style={ps.emptyTitle}>{tr('tripPayments.noPlansYet')}</Text>
           <Text style={ps.emptyBody}>
             {canEdit
-              ? 'Add places, meetups, or activities to build your day-by-day itinerary.'
-              : 'The organizer hasn\'t added any items yet.'}
+              ? tr('tripPayments.addPlacesMeetupsActivitiesBuildDayDay')
+              : tr('tripPayments.theOrganizerHasntAddedAnyItemsYet')}
           </Text>
           {canEdit && (
             <Pressable style={ps.emptyBtn} onPress={() => setAddSheetOpen(true)}>
-              <Text style={ps.emptyBtnText}>Add your first item</Text>
+              <Text style={ps.emptyBtnText}>{tr('tripPayments.addYourFirstItem')}</Text>
             </Pressable>
           )}
         </View>
@@ -780,9 +780,9 @@ export function TripPlanSection({
       {!loading && !accessDenied && hasContent && viewMode === 'map' && (
         map.failed ? (
           <View style={ps.empty}>
-            <Text accessibilityRole="alert" style={ps.emptyBody}>Could not load the shared map.</Text>
+            <Text accessibilityRole="alert" style={ps.emptyBody}>{tr('tripPayments.couldNotLoadSharedMap')}</Text>
             <Pressable accessibilityRole="button" style={ps.emptyBtn} onPress={map.retry}>
-              <Text style={ps.emptyBtnText}>Retry map</Text>
+              <Text style={ps.emptyBtnText}>{tr('tripPayments.retryMap')}</Text>
             </Pressable>
           </View>
         ) : (

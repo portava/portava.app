@@ -28,7 +28,7 @@ import { shareEventLink } from '../lib/shareEventLink.ts';
 import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
 import { getActiveSession, confirmSafe, extendTimer } from '../services/safeReturn.ts';
 import { isLivePulseSession } from '../services/pendingVisibleEvidence.ts';
-import { useRankOutcome } from '../hooks/useRankOutcome.ts';
+import { useRankOutcome } from '../hooks/useRankOutcome.ts'; import { codeText, tr } from '../i18n/index.ts';
 
 interface LivePulseCardProps {
   item: LivePulseItem;
@@ -87,14 +87,14 @@ const BADGE_STYLES: Record<string, { bg: string; text: string }> = {
 };
 
 const TYPE_LABELS: Record<string, string> = {
-  event:           'Event',
-  trip:            'Trip',
-  buddy_request:   'Buddy',
-  available_buddy: 'Meet a Buddy',
-  hidden_gem:      'Hidden Gem',
-  compass:         'Compass',
-  circle:          'Circle',
-  safe_return:     'Safety',
+  event:           tr('posts.event'),
+  trip:            tr('posts.trip'),
+  buddy_request:   tr('posts.buddy'),
+  available_buddy: tr('posts.meetABuddy'),
+  hidden_gem:      tr('posts.hiddenGem'),
+  compass:         tr('posts.compass'),
+  circle:          tr('posts.circle'),
+  safe_return:     tr('posts.safety'),
 };
 
 // ── Action handler ─────────────────────────────────────────────────────────────
@@ -155,7 +155,7 @@ async function handleAction(
       // A missing or inconsistent id opens nothing rather than another trip.
       const tripId = item.item_id;
       if (!tripId || (item.id && item.id !== `circle:${tripId}`)) {
-        Alert.alert('Unavailable', "This circle can't be opened right now.");
+        Alert.alert(tr('posts.unavailable'), tr('posts.thisCircleCantOpenedRightNow'));
         break;
       }
       router.push({
@@ -181,8 +181,8 @@ async function handleAction(
       // same rule useEventRsvp applies on the event screen.
       const res = await rsvpEvent(item.item_id, 'going').catch(() => null);
       if (!current()) return;
-      if (!res?.ok) Alert.alert('Could not RSVP', res?.message ?? 'Refresh the event and try again.');
-      else if (res.data?.status === 'waitlisted') Alert.alert('Added to waitlist', res.data.message);
+      if (!res?.ok) Alert.alert(tr('posts.couldNotRsvp'), res?.message ?? tr('posts.refreshEventTryAgain'));
+      else if (res.data?.status === 'waitlisted') Alert.alert(tr('posts.addedToWaitlist'), res.data.message);
       else if (res.data?.status === 'going' && res.data.eventId === item.item_id) onOutcome?.('rsvp');
       onDone?.();
       break;
@@ -224,7 +224,7 @@ async function handleAction(
       const res = await saveGem(item.item_id).catch(() => null);
       if (!current()) return;
       if (typeof res?.alreadySaved !== 'boolean') {
-        Alert.alert('Could not save', `Could not confirm the save for ${item.title}. Try again.`);
+        Alert.alert(tr('posts.couldNotSave'), tr('posts.couldNotConfirmSaveTryAgain', { title: item.title }));
         return;
       }
       if (!res.alreadySaved) onOutcome?.('save');
@@ -246,7 +246,7 @@ export function LivePulseCard({ item, sessionId, onDismiss, onActionDone }: Live
   const gemSaved = item.user_relationship === 'saved' || savedGem === batchKey;
 
   const badge = BADGE_STYLES[item.status_label] ?? BADGE_STYLES['My Plan'];
-  const typeLabel = TYPE_LABELS[item.item_type] ?? item.item_type;
+  const typeLabel = TYPE_LABELS[item.item_type] ?? codeText(item.item_type);
   const dismissible = isLivePulseDismissible(item);
 
   // Each poll has its own attribution, even if the same event remains first.
@@ -295,9 +295,9 @@ export function LivePulseCard({ item, sessionId, onDismiss, onActionDone }: Live
     const validId = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
     const current = () => epoch === safetyEpoch.current && owner?.isCurrent() === true;
     const fresh = () => !!end && Date.parse(end) > Date.now() && item.expires_at === end;
-    const unavailable = () => Alert.alert('Safe Return not confirmed',
-      'Refresh to check the current session before trying again.',
-      [{ text: 'Cancel', style: 'cancel' }, { text: 'Refresh', onPress: () => { if (current()) refresh(); } }]);
+    const unavailable = () => Alert.alert(tr('posts.safeReturnNotConfirmed'),
+      tr('posts.refreshCheckCurrentSessionBeforeTrying'),
+      [{ text: tr('common.cancel'), style: 'cancel' }, { text: tr('common.refresh'), onPress: () => { if (current()) refresh(); } }]);
     if (!owner || !current() || !validId.test(id) || item.id !== 'safe_return:' + id || !end || !fresh()) {
       unavailable();
       return;
@@ -331,7 +331,7 @@ export function LivePulseCard({ item, sessionId, onDismiss, onActionDone }: Live
         if (!current()) return;
         if (!result.ok) { unavailable(); return; }
         setCompleted(true);
-        Alert.alert(extend ? 'Timer extended by 15 minutes' : 'Safe Return confirmed');
+        Alert.alert(extend ? tr('posts.timerExtended15Minutes') : tr('posts.safeReturnConfirmed'));
         refresh();
       } catch {
         if (current()) unavailable();
@@ -342,9 +342,9 @@ export function LivePulseCard({ item, sessionId, onDismiss, onActionDone }: Live
         }
       }
     };
-    Alert.alert(extend ? 'Extend this timer by 15 minutes?' : 'Confirm that you are safe?',
-      extend ? 'Your check-in time will move 15 minutes later.' : 'This will close this Safe Return session.',
-      [{ text: 'Cancel', style: 'cancel', onPress: () => { answered = true; } }, { text: extend ? 'Extend' : 'I’m safe', onPress: submit }]);
+    Alert.alert(extend ? tr('posts.extendTimer15Minutes') : tr('posts.confirmSafe'),
+      extend ? tr('posts.yourCheckTimeWillMove15Minutes') : tr('posts.thisWillCloseSafeReturnSession'),
+      [{ text: tr('common.cancel'), style: 'cancel', onPress: () => { answered = true; } }, { text: extend ? tr('posts.extend') : tr('posts.imSafe'), onPress: submit }]);
   }
 
   async function runAction(action: LivePulseItem['primary_action'], primary: boolean) {
@@ -367,7 +367,7 @@ export function LivePulseCard({ item, sessionId, onDismiss, onActionDone }: Live
     }
   }
   const secondaryIsSave = item.secondary_action?.type === 'save_gem';
-  const secondaryLabel = secondaryIsSave && gemSaved ? 'Saved' : item.secondary_action?.label;
+  const secondaryLabel = secondaryIsSave && gemSaved ? tr('posts.isSaved') : item.secondary_action?.label;
   // Start the action and return nothing: a press handler's promise is not the
   // button's business, and the busy state already covers the wait.
   const onPrimary = () => { void runAction(item.primary_action, true); };
@@ -384,7 +384,7 @@ export function LivePulseCard({ item, sessionId, onDismiss, onActionDone }: Live
         <TouchableOpacity
           style={styles.dismissBtn}
           accessibilityRole="button"
-          accessibilityLabel={`Dismiss ${item.title}`}
+          accessibilityLabel={tr('posts.dismiss', { title: item.title })}
           onPress={() => onDismiss(item.id)}
           hitSlop={{ top: 8, right: 8, bottom: 8, left: 8 }}
         >
@@ -397,7 +397,7 @@ export function LivePulseCard({ item, sessionId, onDismiss, onActionDone }: Live
         <View style={styles.headerRow}>
           <Text style={styles.typeLabel}>{typeLabel.toUpperCase()}</Text>
           <View style={[styles.badge, { backgroundColor: badge.bg }]}>
-            <Text style={[styles.badgeText, { color: badge.text }]}>{item.status_label}</Text>
+            <Text style={[styles.badgeText, { color: badge.text }]}>{item.status_text ?? codeText(item.status_label)}</Text>
           </View>
         </View>
 
@@ -478,7 +478,7 @@ const styles = StyleSheet.create({
   dismissBtn: {
     position: 'absolute',
     top: space.sm,
-    right: space.sm,
+    end: space.sm,
     zIndex: 1,
     padding: 2,
   },

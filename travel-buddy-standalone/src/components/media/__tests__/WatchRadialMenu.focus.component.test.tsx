@@ -1,9 +1,10 @@
 import React from 'react';
-import { AccessibilityInfo, Platform } from 'react-native';
+import { AccessibilityInfo, Platform, Share } from 'react-native';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
 import { moveAccessibilityFocusTo } from '../../../platform/input-assistance/components/a11yFocus.ts';
 import { WatchRadialMenu } from '../WatchRadialMenu.tsx';
 import { WatchFeedList } from '../WatchFeedList.tsx';
+import { speaking } from '../../../i18n/testing/speaking.ts';
 import type { MediaFeedItem } from '../../../types/media.ts';
 
 // NOTE: replace only the native focus bridge. The feed, its video control and the menu stay real.
@@ -32,7 +33,7 @@ const item: MediaFeedItem = {
   caption: '', hashtags: [], place: null, linkedEntity: null, audioLabel: null,
   likeCount: 0, commentCount: 0, saveCount: 0, likedByMe: false, savedByMe: false,
 };
-const feed = (activeIndex = 0) => <WatchFeedList items={[item]} activeIndex={activeIndex} savedSet={{}}
+const feed = (activeIndex = 0, caption = '') => <WatchFeedList items={[{ ...item, caption }]} activeIndex={activeIndex} savedSet={{}}
   onActiveIndexChange={jest.fn()} onEndReached={jest.fn()} onComment={jest.fn()} onSave={jest.fn()} onMore={jest.fn()} />;
 const native = Platform.OS;
 const button = (name: string) => screen.getByRole('button', { name });
@@ -84,6 +85,18 @@ describe.each(['ios', 'android'] as const)('Watch quick menu on %s', os => {
     await settle();
     expect(moveAccessibilityFocusTo).not.toHaveBeenCalled();
   });
+});
+
+it.each([
+  ['en', '', 'Check this out on Portava!'], ['en', 'Sunset', 'Sunset — via Portava'],
+  ['vi', '', 'Xem thử trên Portava nhé!'], ['vi', 'Sunset', 'Sunset — qua Portava'],
+  ['ar', '', 'إليك هذا على Portava!'], ['ar', 'Sunset', 'Sunset — عبر Portava'],
+] as const)('Telegraph sends a text in the language of the app (%s, caption "%s")', async (locale, caption, message) => {
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+  await render(feed(0, caption));
+  await openMenu();
+  await speaking(locale, async () => { await fireEvent.press(button('Telegraph')); await settle(); });
+  expect(share.mock.calls).toEqual([[{ message }]]);
 });
 
 it('runs one action when it is activated again while the menu is closing', async () => {

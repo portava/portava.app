@@ -25,10 +25,10 @@
  */
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { color, space, type as t } from '../../../theme/tokens.ts';
+import { color, space, type as t } from '../../../theme/tokens.ts'; import { tr } from '../../../i18n/index.ts';
 
 export const ZERO_STATE_DEFAULT_TITLE = 'Suggestions';
-export const ZERO_STATE_DEFAULT_HINT = 'Start typing to search.';
+export const ZERO_STATE_DEFAULT_HINT = tr('input.startTypingToSearch');
 
 export interface ZeroStatePanelProps {
   /** Panel heading — names WHY these rows are here ("Recent", "Nearby", …). */

@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, Pressable, Modal, StyleSheet } from 'react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { useSheetFocus } from '../../hooks/useSheetFocus.ts';
-import { holdAnnouncements } from './menuAnnouncements.ts';
+import { holdAnnouncements } from './menuAnnouncements.ts'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   visible: boolean;
@@ -20,27 +20,27 @@ export function BlockUserConfirmSheet({ visible, displayName, onConfirm, onCance
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel} onShow={sheet.onShow} onDismiss={onDismiss}>
       <Pressable accessible={false} style={styles.backdrop} onPress={onCancel}>
         <Pressable accessible={false} accessibilityViewIsModal onAccessibilityEscape={onCancel} style={styles.sheet} onPress={(e) => e.stopPropagation()}>
-          <Text ref={sheet.title} accessibilityRole="header" style={styles.title}>Block {displayName}?</Text>
+          <Text ref={sheet.title} accessibilityRole="header" style={styles.title}>{tr('ui.block', { displayName })}</Text>
           <Text style={styles.body}>
-            They won't be able to find your profile, send you messages, or see your content. They won't be notified.
+            {tr('ui.theyWontAbleFindProfileSendMessages')}
           </Text>
           {failed && !loading ? (
             <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.body}>
-              Could not confirm the change. Check your settings or try again.
+              {tr('ui.couldNotConfirmChangeCheckSettingsTry')}
             </Text>
           ) : null}
           <Pressable
             style={[styles.btn, styles.destructive, loading && styles.btnDisabled]}
             accessibilityRole="button"
-            accessibilityLabel="Block"
+            accessibilityLabel={tr('common.block')}
             accessibilityState={{ busy: !!loading, disabled: !!loading }}
             onPress={onConfirm}
             disabled={loading}
           >
-            <Text style={styles.destructiveText}>{loading ? 'Blocking…' : 'Block'}</Text>
+            <Text style={styles.destructiveText}>{loading ? tr('ui.blocking') : tr('common.block')}</Text>
           </Pressable>
           <Pressable accessibilityRole="button" style={styles.btn} onPress={onCancel}>
-            <Text style={styles.cancelText}>{loading ? 'Close' : 'Cancel'}</Text>
+            <Text style={styles.cancelText}>{loading ? tr('common.close') : tr('common.cancel')}</Text>
           </Pressable>
         </Pressable>
       </Pressable>

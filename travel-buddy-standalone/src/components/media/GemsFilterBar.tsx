@@ -19,7 +19,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
-import type { GeoAreaMode, GemCategory } from '../../stores/mediaStore.ts';
+import type { GeoAreaMode, GemCategory } from '../../stores/mediaStore.ts'; import { tr } from '../../i18n/index.ts';
 
 // ── Area mode ─────────────────────────────────────────────────────────────────
 
@@ -29,10 +29,10 @@ interface AreaChip {
 }
 
 const AREA_CHIPS: AreaChip[] = [
-  { key: 'near_me',   label: 'Near Me'   },
-  { key: 'this_city', label: 'This City' },
-  { key: 'my_trip',   label: 'My Trip'   },
-  { key: 'all',       label: 'All'       },
+  { key: 'near_me',   label: tr('gems.nearMe')   },
+  { key: 'this_city', label: tr('gems.thisCity') },
+  { key: 'my_trip',   label: tr('gems.myTrip')   },
+  { key: 'all',       label: tr('common.all')       },
 ];
 
 // ── Category chips ────────────────────────────────────────────────────────────
@@ -43,15 +43,15 @@ interface CategoryChip {
 }
 
 const CATEGORY_CHIPS: CategoryChip[] = [
-  { key: 'food',       label: '🍜 Food'       },
-  { key: 'nightlife',  label: '🍸 Nightlife'  },
-  { key: 'nature',     label: '🌿 Nature'     },
-  { key: 'beaches',    label: '🏖 Beaches'    },
-  { key: 'waterfalls', label: '💧 Waterfalls' },
-  { key: 'views',      label: '🌅 Views'      },
-  { key: 'culture',    label: '🏛 Culture'    },
-  { key: 'shopping',   label: '🛍 Shopping'   },
-  { key: 'wellness',   label: '🧘 Wellness'   },
+  { key: 'food',       label: tr('gems.food')       },
+  { key: 'nightlife',  label: tr('gems.nightlife')  },
+  { key: 'nature',     label: tr('gems.nature')     },
+  { key: 'beaches',    label: tr('gems.beaches')    },
+  { key: 'waterfalls', label: tr('gems.waterfalls') },
+  { key: 'views',      label: tr('gems.views')      },
+  { key: 'culture',    label: tr('gems.culture')    },
+  { key: 'shopping',   label: tr('gems.shopping')   },
+  { key: 'wellness',   label: tr('gems.wellness')   },
 ];
 
 // ── Props ─────────────────────────────────────────────────────────────────────
@@ -234,6 +234,6 @@ const styles = StyleSheet.create({
     opacity: 0.72,
   },
   chipSpinner: {
-    marginRight: space.xs,
+    marginEnd: space.xs,
   },
 });

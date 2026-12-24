@@ -14,7 +14,7 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { COMPASS_UNAVAILABLE_NOTICE, createPressGuard, placeCompassHandoff, type MediaCompassHandoff } from '../state/compassHandoff.ts';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
-import { ChevronLeft, MapPin, Compass, ChevronRight, Camera } from 'lucide-react-native';
+import { MapPin, Compass, Camera } from 'lucide-react-native'; import { ChevronLeft, ChevronRight } from '../../../components/icons/directional.tsx';
 import { color, radius, space } from '../../../theme/tokens.ts';
 import type { PresentationMode, CityVisualZone } from '../types/mediaContext.ts';
 import type { PlaceCurrentView } from '../types/perspective.ts';
@@ -96,7 +96,7 @@ export function MediaPlacesScreen({
       <MediaMapScreen
         city={city}
         center={center}
-        title="Places"
+        title={tr('discovery.places')}
         onOpenCluster={(c) => setSelected({ id: c.placeId, name: c.label })}
       />
     );
@@ -106,22 +106,22 @@ export function MediaPlacesScreen({
     return (
       <LensStateView
         status={world === 'loading' ? 'loading' : world === 'unread' ? 'error' : 'empty'} onRetry={world === 'unread' ? onReload : undefined}
-        title={world === 'unread' ? undefined : 'No places around you yet'}
-        message={world === 'unread' ? undefined : "Places fill in as the World lens learns what's near you."}
+        title={world === 'unread' ? undefined : tr('discovery.noPlacesAroundYet')}
+        message={world === 'unread' ? undefined : tr('discovery.placesFillWorldLensLearnsWhatsNear')}
       />
     );
   }
 
   return (
     <ScrollView contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
-      <Text style={styles.intro}>Places around you — tap one to see its current picture.</Text>
+      <Text style={styles.intro}>{tr('discovery.placesAroundTapOneSeeCurrentPicture')}</Text>
       {zones.map((z) => (
         <Pressable
           key={z.id}
           style={({ pressed }) => [styles.placeRow, pressed && styles.pressed]}
           onPress={() => setSelected({ id: z.id, name: z.name })}
           accessibilityRole="button"
-          accessibilityLabel={`Open ${z.name}`}
+          accessibilityLabel={tr('discovery.open3', { name: z.name })}
         >
           <MapPin size={18} color={color.onInkMute} strokeWidth={2} />
           <View style={{ flex: 1 }}>
@@ -209,7 +209,7 @@ function PlaceDetail({
   return (
     <View style={styles.detail}>
       <View style={styles.detailHeader}>
-        <Pressable onPress={onBack} hitSlop={10} accessibilityLabel="Back to places">
+        <Pressable onPress={onBack} hitSlop={10} accessibilityLabel={tr('discovery.backToPlaces')}>
           <ChevronLeft size={24} color={color.onInk} strokeWidth={2} />
         </Pressable>
         <Text style={styles.detailTitle} numberOfLines={1}>
@@ -221,7 +221,7 @@ function PlaceDetail({
             onPress={() => onContribute(placeId)}
             hitSlop={10}
             accessibilityRole="button"
-            accessibilityLabel="Add your view of this place"
+            accessibilityLabel={tr('discovery.addViewPlace')}
             testID="place-add-your-view"
           >
             <Camera size={22} color={color.onInk} strokeWidth={2} />
@@ -231,7 +231,7 @@ function PlaceDetail({
           <Pressable
             onPress={askCompass}
             hitSlop={10}
-            accessibilityLabel="Ask Compass about this place"
+            accessibilityLabel={tr('discovery.askCompassAboutPlace')}
           >
             <Compass size={22} color={color.onInk} strokeWidth={2} />
           </Pressable>
@@ -253,15 +253,15 @@ function PlaceDetail({
           loadClusters={loadThisPlace}
           reloadKey={placeId}
           title={view?.placeName ?? placeName}
-          emptyTitle="Not on the map yet"
-          emptyMessage="This place appears on the map once it has perspectives the map can place."
+          emptyTitle={tr('discovery.notMapYet')}
+          emptyMessage={tr('discovery.thisPlaceAppearsMapOnceHasPerspectives')}
           onOpenCluster={onOpenCluster}
         />
       ) : state.status !== 'ready' || !view ? (
         <><LensStateView
           status={state.status === 'idle' ? 'loading' : state.status}
-          title={state.status === 'error' ? undefined : 'No current picture yet'}
-          message={state.status === 'error' ? undefined : 'When people share perspectives from here, the current view appears.'}
+          title={state.status === 'error' ? undefined : tr('discovery.noCurrentPictureYet')}
+          message={state.status === 'error' ? undefined : tr('discovery.whenPeopleSharePerspectivesFromHere')}
           onRetry={reload}
         />{state.status === 'empty' ? <PlaceMissionPrompt placeId={placeId} placeName={placeName} city={city} consensus={null} onContribute={onContribute} /> : null}</>
       ) : (
@@ -274,12 +274,12 @@ function PlaceDetail({
               sourceCount={view.currentPicture.sourceCount}
             />
             <Text style={styles.coverage}>
-              {view.currentPicture.perspectiveCount}{' '}
-              {view.currentPicture.perspectiveCount === 1 ? 'perspective' : 'perspectives'} ·{' '}
-              {view.currentPicture.contributorCount}{' '}
-              {view.currentPicture.contributorCount === 1 ? 'contributor' : 'contributors'}
+              {tr('discovery.perspectives2', {
+                count: view.currentPicture.perspectiveCount,
+              })} ·{' '}
+              {tr('discovery.contributorsCount', { count: view.currentPicture.contributorCount })}
               {relativeAgeLabel(view.currentPicture.ageMinutes)
-                ? ` · updated ${relativeAgeLabel(view.currentPicture.ageMinutes)}`
+                ? ` · ${tr('discovery.updated', { relativeAgeLabel: relativeAgeLabel(view.currentPicture.ageMinutes) ?? '' })}`
                 : ''}
             </Text>
           </View><PlaceMissionPrompt placeId={placeId} placeName={view.placeName ?? placeName} city={city} consensus={view.consensus ?? null} onContribute={onContribute} />
@@ -287,8 +287,8 @@ function PlaceDetail({
           {view.heroMedia[0] ? (
             <View style={styles.heroStripBlock}>
               {view.heroMedia[0].publishedAt && <Text style={styles.coverage}>
-                {view.heroMedia[0].observedAt ? "Observed " + new Date(view.heroMedia[0].observedAt).toLocaleString() : "Observation time unknown"}
-                {" · Published " + new Date(view.heroMedia[0].publishedAt).toLocaleString()}
+                {view.heroMedia[0].observedAt ? tr('discovery.observed', { dateTime: formatDateTime(view.heroMedia[0].observedAt) }) : tr('discovery.observationTimeUnknown')}
+                {` · ${tr('discovery.published', { dateTime: formatDateTime(view.heroMedia[0].publishedAt) })}`}
               </Text>}
               <IntelligenceStrip
                 observationClass={view.heroMedia[0].observationClass}
@@ -321,9 +321,9 @@ function PlaceDetail({
 function zoneSubtitle(z: CityVisualZone): string {
   if (z.state != null) return zoneStateLabel(z.state);
   if (z.perspectiveCount != null && z.perspectiveCount > 0) {
-    return `${z.perspectiveCount} ${z.perspectiveCount === 1 ? 'perspective' : 'perspectives'}`;
+    return tr('discovery.perspectives2', { count: z.perspectiveCount });
   }
-  return 'Tap to see its current picture';
+  return tr('discovery.tapSeeCurrentPicture');
 }
 
 const styles = StyleSheet.create({
@@ -448,4 +448,4 @@ const tailStyles = StyleSheet.create({
 
 import { router } from 'expo-router';
 import { typography } from '../../../theme/tokens.ts';
-import { RequestAViewPrompt } from '../components/RequestAViewPrompt.tsx';
+import { RequestAViewPrompt } from '../components/RequestAViewPrompt.tsx'; import { formatDateTime, tr } from '../../../i18n/index.ts';

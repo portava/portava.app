@@ -29,23 +29,23 @@ export default function PlaceMomentsScreen() {
     setCreating(true);
     const result = await createSharedMoment({ title: title.trim(), placeId, placeDayId: dayId });
     setCreating(false);
-    if (!result) { Alert.alert('Couldn’t create Moment', 'Please try again.'); return; }
+    if (!result) { Alert.alert(tr('discovery.couldntCreateMoment'), tr('common.pleaseTryAgain')); return; }
     setTitle('');
     router.push(`/shared-moments/${result.moment.id}` as any);
   };
 
   return <SafeAreaView style={styles.safe} edges={['bottom']}>
-    <Stack.Screen options={{ title: 'Shared Moments', headerShown: true }} />
-    {!available ? <View style={styles.center}><Text style={styles.title}>Shared Moments are unavailable</Text><Text style={styles.body}>This space opens when Live Places and Shared Moments are enabled.</Text></View> :
-      listFailed ? <View style={styles.center} testID="moments-list-error"><Text style={styles.title}>Couldn’t load Shared Moments</Text><Pressable testID="moments-list-retry" onPress={load} style={styles.button}><Text style={styles.buttonText}>Try again</Text></Pressable></View> :
+    <Stack.Screen options={{ title: tr('discovery.sharedMoments'), headerShown: true }} />
+    {!available ? <View style={styles.center}><Text style={styles.title}>{tr('discovery.sharedMomentsAreUnavailable')}</Text><Text style={styles.body}>{tr('discovery.thisSpaceOpensWhenLivePlacesShared')}</Text></View> :
+      listFailed ? <View style={styles.center} testID="moments-list-error"><Text style={styles.title}>{tr('discovery.couldntLoadSharedMoments')}</Text><Pressable testID="moments-list-retry" onPress={load} style={styles.button}><Text style={styles.buttonText}>{tr('common.tryAgain')}</Text></Pressable></View> :
       moments === null ? <View style={styles.center}><ActivityIndicator color={color.signal} /></View> :
       <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.heading}>Gather travel activity intentionally</Text>
-        <Text style={styles.body}>Nothing is added or shared until a person chooses it.</Text>
+        <Text style={styles.heading}>{tr('discovery.gatherTravelActivityIntentionally')}</Text>
+        <Text style={styles.body}>{tr('discovery.nothingAddedSharedUntilPersonChooses')}</Text>
         <MomentInvitesAndSuggestions placeId={placeId} />
-        <View style={styles.create}><TextInput value={title} onChangeText={setTitle} placeholder="Name this Moment" placeholderTextColor={color.faint} style={styles.input} maxLength={140} /><Pressable testID="create-shared-moment" onPress={create} style={[styles.button, (!title.trim() || creating) && styles.disabled]} disabled={!title.trim() || creating}><Text style={styles.buttonText}>{creating ? 'Creating…' : 'Create'}</Text></Pressable></View>
-        {moments.length === 0 ? <View style={styles.empty}><Text style={styles.title}>No Shared Moments yet</Text><Text style={styles.body}>Start one for people who want to contribute together.</Text></View> :
-          moments.map((moment) => <Pressable key={moment.id} style={styles.card} onPress={() => router.push(`/shared-moments/${moment.id}` as any)}><Text style={styles.title}>{moment.title}</Text>{moment.description ? <Text style={styles.body}>{moment.description}</Text> : null}<Text style={styles.meta}>{moment.role === 'owner' ? 'You manage this Moment' : 'Member'}</Text></Pressable>)}
+        <View style={styles.create}><TextInput value={title} onChangeText={setTitle} placeholder={tr('discovery.nameThisMoment')} placeholderTextColor={color.faint} style={styles.input} maxLength={140} /><Pressable testID="create-shared-moment" onPress={create} style={[styles.button, (!title.trim() || creating) && styles.disabled]} disabled={!title.trim() || creating}><Text style={styles.buttonText}>{creating ? tr('discovery.creating') : tr('common.create')}</Text></Pressable></View>
+        {moments.length === 0 ? <View style={styles.empty}><Text style={styles.title}>{tr('discovery.noSharedMomentsYet')}</Text><Text style={styles.body}>{tr('discovery.startOnePeopleWhoWantContributeTogether')}</Text></View> :
+          moments.map((moment) => <Pressable key={moment.id} style={styles.card} onPress={() => router.push(`/shared-moments/${moment.id}` as any)}><Text style={styles.title}>{moment.title}</Text>{moment.description ? <Text style={styles.body}>{moment.description}</Text> : null}<Text style={styles.meta}>{moment.role === 'owner' ? tr('discovery.youManageThisMoment') : tr('discovery.member')}</Text></Pressable>)}
       </ScrollView>}
   </SafeAreaView>;
 }
@@ -60,4 +60,4 @@ const styles = StyleSheet.create({
 });
 
 // Testing mode WP-07 (HM-F17, HM-F18). Imported at the TAIL; ESM hoists it.
-import { MomentInvitesAndSuggestions } from '../../../src/features/sharedMoments/MomentInvitesAndSuggestions.tsx';
+import { MomentInvitesAndSuggestions } from '../../../src/features/sharedMoments/MomentInvitesAndSuggestions.tsx'; import { tr } from '../../../src/i18n/index.ts';

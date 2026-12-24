@@ -114,7 +114,7 @@ const log = logger.child({ mod: "tripFeasibility" });
 const PROVIDER = TRIP_TRAVEL_TIME_PROVIDER; // TR128/TR412: Routes API behind a daily quota + hard budget, straight-line fallback (owner decision 2026-10-04)
 
 export const FEASIBILITY_UNVERIFIED_DISCLOSURE =
-  "Travel times are straight-line lower bounds, not measured routes. A schedule shown as workable may still not be.";
+  tr("en", "tripInfo.straightLine");
 
 const UUID_RE = /^[0-9a-f-]{36}$/i;
 
@@ -431,7 +431,7 @@ router.get("/trips/:tripId/feasibility", asyncHandler(async (req, res) => withRo
     provider: { id: PROVIDER.id, routed: PROVIDER.routed },
     // Always present, and always true today. A client that renders a verdict
     // without it is showing a measurement that was never made.
-    disclosure: feasibilityDisclosure(hops),
+    disclosure: feasibilityDisclosure(hops, requestLocale(req)),
     /**
      * §7.4's transport-mode policy (2793) and the route-availability check
      * made against it, per hop. Both null / UNCHECKABLE while the gate that
@@ -531,11 +531,13 @@ export default router;
  * deployment until the owner configures the Routes API) is the original
  * disclosure, word for word.
  */
-export function feasibilityDisclosure(hops: ReadonlyArray<{ routed?: unknown }>): string {
+export function feasibilityDisclosure(hops: ReadonlyArray<{ routed?: unknown }>, locale: ServerLocale = "en"): string {
   const routed = hops.filter((h) => h.routed === true).length;
-  if (routed === 0) return FEASIBILITY_UNVERIFIED_DISCLOSURE;
+  if (routed === 0) return tr(locale, "tripInfo.straightLine");
   if (routed === hops.length) {
-    return "Travel times are routed estimates for the departure time. A schedule shown as workable can still be disrupted.";
+    return tr(locale, "tripInfo.allRouted");
   }
-  return "Some travel times are routed estimates; the rest are straight-line lower bounds, not measured routes. A schedule shown as workable may still not be.";
+  return tr(locale, "tripInfo.someRouted");
 }
+
+import { requestLocale, tr, type ServerLocale } from "../i18n/index.js";

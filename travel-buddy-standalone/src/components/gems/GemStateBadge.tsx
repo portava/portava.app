@@ -28,7 +28,7 @@ import {
   type GemConfidence,
   type GemTone,
   type GemConfidenceTone,
-} from '../../lib/gems/gemStateDisplay.ts';
+} from '../../lib/gems/gemStateDisplay.ts'; import { tr } from '../../i18n/index.ts';
 
 // ── Calm, protective tone → colour (dark-surface palette) ─────────────────────
 // Intentionally muted. `protective` reads as care (warm), never alarm; `aware`
@@ -93,7 +93,7 @@ export function GemStateBadge({
                 full && styles.pillFull,
                 { backgroundColor: c.bg, borderColor: c.border },
               ]}
-              accessibilityLabel={`Gem status: ${treatment.label}`}
+              accessibilityLabel={tr('gems.gemStatus', { label: treatment.label })}
             >
               <Ionicons name={treatment.icon as any} size={iconSize} color={c.fg} />
               <Text style={[styles.pillText, full && styles.pillTextFull, { color: c.fg }]}>
@@ -104,7 +104,7 @@ export function GemStateBadge({
         })()}
 
         {confInd && (
-          <View style={styles.confRow} accessibilityLabel={`Confidence: ${confInd.label}`}>
+          <View style={styles.confRow} accessibilityLabel={tr('gems.confidence', { label: confInd.label })}>
             <Ionicons
               name="pulse-outline"
               size={full ? 13 : 11}

@@ -14,7 +14,7 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, Pressable, ActivityIndicator, StyleSheet, Alert } from 'react-native';
 import { Clock, Lock } from 'lucide-react-native';
 import { followUser } from '../../services/follows.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   userId: string;
@@ -52,10 +52,10 @@ export function PrivateRequestButton({
         setPending(true);
         onRequestSent?.();
       } else {
-        Alert.alert('Could not send request', res.message ?? 'Please try again.');
+        Alert.alert(tr('ui.couldNotSendRequest'), res.message ?? tr('common.pleaseTryAgain'));
       }
     } catch {
-      Alert.alert('Could not send request', 'Please try again.');
+      Alert.alert(tr('ui.couldNotSendRequest'), tr('common.pleaseTryAgain'));
     } finally {
       setInFlight(false);
     }
@@ -65,7 +65,7 @@ export function PrivateRequestButton({
     return (
       <View style={[s.btn, s.pendingBtn, style]}>
         <Clock size={15} color={color.mute} />
-        <Text style={[s.btnText, s.pendingText]}>Request sent</Text>
+        <Text style={[s.btnText, s.pendingText]}>{tr('ui.requestSent')}</Text>
       </View>
     );
   }
@@ -77,11 +77,11 @@ export function PrivateRequestButton({
       disabled={inFlight}
     >
       {inFlight
-        ? <ActivityIndicator size="small" color="#fff" style={{ marginRight: 4 }} />
+        ? <ActivityIndicator size="small" color="#fff" style={{ marginEnd: 4 }} />
         : <Lock size={15} color="#fff" />
       }
       <Text style={[s.btnText, s.requestText]}>
-        {inFlight ? 'Sending…' : 'Send Request'}
+        {inFlight ? tr('common.sending') : tr('ui.sendRequest')}
       </Text>
     </Pressable>
   );

@@ -11,7 +11,7 @@ import { AboveSheets } from '../AboveSheets.tsx';
 import { CallAvatar } from './CallAvatar.tsx';
 import type { CallPhase } from '../../context/CallContext.tsx';
 import type { CallParticipantDto } from '../../services/calls.ts';
-import { CallControls } from './CallControls.tsx';
+import { CallControls } from './CallControls.tsx'; import { tr } from '../../i18n/index.ts';
 
 function fmtElapsed(sec: number): string {
   const m = Math.floor(sec / 60), s = sec % 60;
@@ -19,7 +19,7 @@ function fmtElapsed(sec: number): string {
 }
 
 function participantLabel(p: CallParticipantDto): string {
-  return p.name ?? (p.handle ? `@${p.handle}` : 'Traveler');
+  return p.name ?? (p.handle ? `@${p.handle}` : tr('calls.traveler'));
 }
 
 export function GroupCallScreen({
@@ -52,8 +52,8 @@ export function GroupCallScreen({
     <AboveSheets visible={visible} animationType="slide" onRequestClose={onMinimize}>
       <View style={s.root}>
         <View style={s.top}>
-          <Text style={s.title}>Crew Call</Text>
-          <Text style={s.count}>{count} {count === 1 ? 'person' : 'people'}</Text>
+          <Text style={s.title}>{tr('calls.crewCall')}</Text>
+          <Text style={s.count}>{count} {tr('calls.people', { count })}</Text>
           <View style={s.statusRow}>
             {(phase === 'connecting' || phase === 'reconnecting') ? (
               <ActivityIndicator size="small" color="#D1D5DB" />
@@ -70,16 +70,16 @@ export function GroupCallScreen({
           renderItem={({ item }) => {
             const isSpeaking = speaking.has(item.userId);
             return (
-              <View style={s.row} accessibilityLabel={`${participantLabel(item)}${isSpeaking ? ', speaking' : ''}`}>
+              <View style={s.row} accessibilityLabel={`${participantLabel(item)}${isSpeaking ? tr('calls.speaking') : ''}`}>
                 <View style={[s.avatarWrap, isSpeaking && s.avatarSpeaking]}>
                   <CallAvatar uri={item.avatarUrl} name={participantLabel(item)} size={46} initialsSize={16} />
                 </View>
                 <Text style={s.rowName} numberOfLines={1}>{participantLabel(item)}</Text>
-                {isSpeaking ? <Text style={s.speakingTag}>Speaking</Text> : null}
+                {isSpeaking ? <Text style={s.speakingTag}>{tr('calls.speaking2')}</Text> : null}
               </View>
             );
           }}
-          ListEmptyComponent={<Text style={s.empty}>Connecting to the room…</Text>}
+          ListEmptyComponent={<Text style={s.empty}>{tr('calls.connectingToTheRoom')}</Text>}
         />
 
         <CallControls

@@ -13,7 +13,7 @@ import { View, Text, StyleSheet } from 'react-native';
 import { Compass } from 'lucide-react-native';
 import { SuggestionChip } from '../components/SuggestionChip.tsx';
 import type { CompassStarter } from './compassPrompt.ts';
-import { color, space, type as t, icon as iconToken } from '../../../theme/tokens.ts';
+import { color, space, type as t, icon as iconToken } from '../../../theme/tokens.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface CompassStartersProps {
   starters: CompassStarter[];
@@ -24,7 +24,7 @@ export interface CompassStartersProps {
   testID?: string;
 }
 
-function CompassStartersBase({ starters, onSelect, heading = 'Try asking', testID }: CompassStartersProps) {
+function CompassStartersBase({ starters, onSelect, heading = tr('compass.tryAsking'), testID }: CompassStartersProps) {
   if (!starters.length) return null;
   return (
     <View style={styles.wrap} testID={testID ?? 'compass-starters'}>

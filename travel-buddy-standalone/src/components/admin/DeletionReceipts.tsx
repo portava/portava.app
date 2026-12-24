@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
 import { closeDeletionReceipt, listDeletionReceipts, markText, type DeletionReceipt } from '../../services/adminDeletionReceipts.ts';
 import type { MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
-import { AdminButton, AdminError, adminStyles as a } from './AdminConsoleParts.tsx';
+import { AdminButton, AdminError, adminStyles as a } from './AdminConsoleParts.tsx'; import { formatDate } from '../../i18n/index.ts';
 
 type Load = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; rows: DeletionReceipt[]; more: boolean };
 
@@ -63,7 +63,7 @@ export function DeletionReceipts({ owner, version }: { owner: MessagingOwnerRequ
       {data.rows.map(row => (
         <View key={row.id} style={a.card} testID={`receipt-${row.id}`}>
           <Text style={a.mono} selectable>Deletion receipt {row.id}</Text>
-          <Text style={a.meta}>Finished {new Date(row.completedAt).toLocaleDateString()}</Text>
+          <Text style={a.meta}>Finished {formatDate(row.completedAt)}</Text>
           {row.marks.map(mark => <Text key={mark} style={a.formError}>{markText(mark)}</Text>)}
           {row.files.map(file => <Text key={`${file.bucket}/${file.path}`} style={a.mono} selectable>{file.bucket}/{file.path}</Text>)}
           {row.fileCount > row.files.length && <Text style={a.meta}>and {row.fileCount - row.files.length} more file names</Text>}

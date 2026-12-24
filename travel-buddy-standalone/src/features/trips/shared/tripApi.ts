@@ -20,7 +20,7 @@
  * (see `intentKey`) and reused when that intent is retried, so a retry after
  * a lost response is a duplicate receipt, not a second transition.
  */
-import { isConfigured, apiBase, bearerToken } from './auth.ts'; import { trailPaymentNotice, type TrailPaymentNotice } from './trailPaymentNotice.ts';
+import { isConfigured, apiBase, bearerToken } from './auth.ts'; import { trailPaymentNotice, type TrailPaymentNotice } from './trailPaymentNotice.ts'; import { tr } from '../../../i18n/index.ts'; import { noAnswerText } from './tripWords.ts';
 
 export type ApiRead<T> =
   | { state: 'ok'; data: T }
@@ -60,10 +60,10 @@ export async function readTripJson<T>(path: string, valid: (b: any) => boolean):
       };
     }
     const body: unknown = await res.json().catch(() => null);
-    if (body === null || !valid(body)) return { state: 'unavailable', detail: 'unreadable response' };
+    if (body === null || !valid(body)) return { state: 'unavailable', detail: tr('itinerary.unreadableResponse') };
     return { state: 'ok', data: body as T };
   } catch (e: any) {
-    return { state: 'unavailable', detail: String(e?.message ?? 'network error') };
+    return { state: 'unavailable', detail: noAnswerText(e) };
   }
 }
 
@@ -78,9 +78,9 @@ export async function sendTripWrite<T = unknown>(
   body?: unknown,
   opts: { idempotencyKey?: string; signal?: AbortSignal } = {},
 ): Promise<ApiWrite<T>> {
-  if (!isConfigured() || !apiBase()) return { state: 'unavailable', detail: 'not configured', sent: false };
+  if (!isConfigured() || !apiBase()) return { state: 'unavailable', detail: tr('itinerary.notConfigured'), sent: false };
   const token = await bearerToken();
-  if (!token) return { state: 'unavailable', detail: 'not signed in', sent: false };
+  if (!token) return { state: 'unavailable', detail: tr('itinerary.notSignedIn'), sent: false };
   const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (opts.idempotencyKey) headers['Idempotency-Key'] = opts.idempotencyKey;
@@ -94,23 +94,23 @@ export async function sendTripWrite<T = unknown>(
     });
   } catch (e: any) {
     // It may or may not have reached the server: retry with the SAME key.
-    return { state: 'unavailable', detail: String(e?.message ?? 'network error') };
+    return { state: 'unavailable', detail: noAnswerText(e) };
   }
   const payment = trailPaymentNotice(res.headers?.get?.('X-Trail-Payment'));
   const told = payment ? { payment } : {};
   if (res.status === 204) return { state: 'done', data: null as T, status: 204, ...told };
   const parsed = (await res.json().catch(() => undefined)) as unknown;
   if (res.ok) {
-    if (parsed === undefined) return { state: 'unavailable', detail: `unreadable response (HTTP ${res.status})` };
+    if (parsed === undefined) return { state: 'unavailable', detail: tr('itinerary.unreadableResponseHttp', { status: res.status }) };
     return { state: 'done', data: parsed as T, status: res.status, ...told };
   }
   const err = (parsed ?? null) as ErrBody;
   // A 500 also comes when the database stored the write and only its reply was lost.
   if (res.status >= 500) {
-    return { state: 'unavailable', detail: err?.detail ?? err?.message ?? err?.reason ?? 'service unavailable' };
+    return { state: 'unavailable', detail: err?.detail ?? err?.message ?? err?.reason ?? tr('itinerary.serviceUnavailable') };
   }
   if (!err || (typeof err.reason !== 'string' && typeof err.error !== 'string')) {
-    return { state: 'unavailable', detail: `unreadable response (HTTP ${res.status})` };
+    return { state: 'unavailable', detail: tr('itinerary.unreadableResponseHttp', { status: res.status }) };
   }
   return {
     state: 'refused',
@@ -122,8 +122,8 @@ export async function sendTripWrite<T = unknown>(
 
 /** What to say about a failed write, for an Alert or an inline line. Only a refusal, or a request that was never made, means that nothing was saved. */
 export function writeFailureText(w: Exclude<ApiWrite<unknown>, { state: 'done' }>): string {
-  if (w.state === 'unavailable' && w.sent === false) return `Nothing was saved, because the change was not sent (${w.detail}).`;
-  return w.state === 'refused' ? w.detail : `We could not confirm this change. Check it before you try again. (${w.detail})`;
+  if (w.state === 'unavailable' && w.sent === false) return tr('itinerary.nothingSavedBecauseChangeNotSent', { detail: w.detail });
+  return w.state === 'refused' ? w.detail : tr('itinerary.weCouldNotConfirmChangeCheckBefore', { detail: w.detail });
 }
 
 /** Whether a write that failed may be stored all the same, so that only a new read tells. */

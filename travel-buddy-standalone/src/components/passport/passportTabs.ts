@@ -18,12 +18,12 @@ export const CANONICAL_TAB_ORDER: PassportTabKey[] = [
 ];
 
 export const TAB_LABELS: Record<PassportTabKey, string> = {
-  postcards:    'Postcards',
-  memories:     'Memories',
-  plans:        'Trips',
-  stamps:       'Stamps',
-  map:          'Map',
-  destinations: 'Destinations',
+  postcards:    tr('passport.postcards'),
+  memories:     tr('passport.memories2'),
+  plans:        tr('passport.tripsLabel'),
+  stamps:       tr('passport.stampsLabel'),
+  map:          tr('profile.map'),
+  destinations: tr('passport.destinationsLabel'),
 };
 
 /**
@@ -50,3 +50,5 @@ export function resolveTabOrder(stored: string[] | null | undefined): PassportTa
 export function isCanonicalTabOrder(order: PassportTabKey[]): boolean {
   return order.every((k, i) => k === CANONICAL_TAB_ORDER[i]);
 }
+
+import { tr } from '../../i18n/index.ts';

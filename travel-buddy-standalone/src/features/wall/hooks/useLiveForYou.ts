@@ -18,7 +18,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchLiveForYou } from '../services/wallApi.ts';
 import type { LiveForYouItem } from '../types/liveForYou.ts';
 import { useInputAccountEpoch } from '../../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
-import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../../../services/discoveryViewerScope.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../../../services/discoveryViewerScope.ts'; import { tr } from '../../../i18n/index.ts';
 
 const DEFAULT_TTL_MS = 60_000; // refetch cadence
 const CLOCK_TICK_MS = 20_000; // how often to re-evaluate validUntil
@@ -94,7 +94,7 @@ export function useLiveForYou(opts: UseLiveForYouOptions = {}): UseLiveForYouRes
     } catch {
       if (current()) {
         dataContext.current = context;
-        setError('Live updates could not load. Please try again.');
+        setError(tr('posts.liveUpdatesCouldNotLoadPleaseTry'));
         setDegraded(true);
       }
     } finally {

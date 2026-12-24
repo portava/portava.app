@@ -36,23 +36,23 @@
  */
 
 /** A search surface, rows present. */
-export const SEARCH_PARTIAL_NOTICE = 'These results are incomplete — part of the search couldn’t be run.';
+export const SEARCH_PARTIAL_NOTICE = tr('discovery.theseResultsIncompletePartSearchCouldnt');
 
 /** A search surface, no rows. */
-export const SEARCH_PARTIAL_EMPTY_TITLE = 'Some of this search could not run.';
+export const SEARCH_PARTIAL_EMPTY_TITLE = tr('discovery.someSearchCouldNotRun');
 export const SEARCH_PARTIAL_EMPTY_BODY =
-  'Part of the search failed, so this is not a statement about what exists. Try again in a moment.';
+  tr('discovery.partSearchFailedSoNotStatementAbout');
 
-/** A browse list, rows present. `noun` is the list's own plural ("places"). */
-export function listPartialNotice(noun: string): string {
-  return `Some ${noun} couldn’t be loaded just now, so this list may be incomplete.`;
+/** A browse list, rows present. `noun` is the list's own plural ("places"), one of NOUNS below. */
+export function listPartialNotice(noun: ListNoun): string {
+  return tr('discovery.someCouldntLoadedJustNowSoList', { noun: NOUNS[noun] });
 }
 
 /** A browse list, no rows. */
-export function listPartialEmptyTitle(noun: string): string {
-  return `Some ${noun} couldn’t be loaded just now`;
+export function listPartialEmptyTitle(noun: ListNoun): string {
+  return tr('discovery.someCouldntLoadedJustNow', { noun: NOUNS[noun] });
 }
-export const LIST_PARTIAL_EMPTY_BODY = 'This is on our side, not your filters. Try again in a moment.';
+export const LIST_PARTIAL_EMPTY_BODY = tr('discovery.thisOurSideNotFiltersTryAgain');
 
 interface CoverageLike {
   coverage?: string | null;
@@ -67,3 +67,15 @@ export function isPartial(refusal: CoverageLike | null | undefined): boolean {
 export function isPartialEmpty(refusal: CoverageLike | null | undefined, rows: readonly unknown[] | null | undefined): boolean {
   return isPartial(refusal) && (rows?.length ?? 0) === 0;
 }
+
+import { tr } from '../i18n/index.ts';
+
+const NOUNS = {
+  places: tr('discovery.nounPlaces'),
+  'traveler places': tr('discovery.nounTravelerPlaces'),
+  'event posts': tr('discovery.nounEventPosts'),
+  trails: tr('discovery.nounTrails'),
+  'shared moments': tr('discovery.nounSharedMoments'),
+  'emerging places': tr('discovery.nounEmergingPlaces'),
+};
+export type ListNoun = keyof typeof NOUNS;

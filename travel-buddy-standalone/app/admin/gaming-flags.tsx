@@ -11,11 +11,11 @@ import {
 } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft } from 'lucide-react-native';
+import { ArrowLeft } from '../../src/components/icons/directional';
 import { fetchGamingFlags, markGamingFlagReviewed, type TrustReview } from '../../src/services/trustAdmin';
 import { ReportQueueGate, useReportQueue, type ReportQueueProps } from '../../src/screens/admin/reportQueue.tsx';
 import type { OwnedApiContext } from '../../src/services/ownedApiRequest.ts';
-import { ReasonPromptModal } from '../../src/components/ReasonPromptModal';
+import { ReasonPromptModal } from '../../src/components/ReasonPromptModal'; import { formatDate } from '../../src/i18n/index.ts';
 
 const PATTERN_LABELS: Record<string, string> = {
   rapid_jump:      '📈 Rapid Score Jump',
@@ -51,7 +51,7 @@ function FlagRow({
         )}
       </View>
       <Text style={styles.userId} numberOfLines={1}>{item.user_id}</Text>
-      <Text style={styles.date}>{new Date(item.created_at).toLocaleDateString()}</Text>
+      <Text style={styles.date}>{formatDate(item.created_at)}</Text>
 
       <View style={styles.actions}>
         <TouchableOpacity style={styles.viewBtn} onPress={onView}>

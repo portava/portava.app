@@ -13,10 +13,10 @@ import {
   View, Text, TextInput, Pressable, StyleSheet,
   ScrollView, Switch, ActivityIndicator, Image, Alert,
 } from 'react-native';
-import { X, ChevronRight, ChevronLeft, CalendarClock, MapPin, Settings2, Eye, Clock, Camera, ImageIcon, Video as VideoIcon, RefreshCw } from 'lucide-react-native';
+import { X, CalendarClock, MapPin, Settings2, Eye, Clock, Camera, ImageIcon, Video as VideoIcon, RefreshCw } from 'lucide-react-native'; import { ChevronRight, ChevronLeft } from './icons/directional.tsx';
 import * as ImagePicker from 'expo-image-picker';
 import { MediaSourceSheet } from './ui/MediaSourceSheet.tsx';
-import { createEvent, updateEvent, type CreateEventInput, type UpdateEventInput, type EventSummary, type EventVisibility } from '../services/events.ts';
+import { createEvent, updateEvent, type CreateEventInput, type UpdateEventInput, type EventSummary, type EventVisibility } from '../services/events.ts'; import { ltrInput } from '../i18n/direction.ts';
 import { uploadMedia } from '../services/media.ts';
 import { GeneratedHeaderPicker } from './visuals/GeneratedHeaderPicker.tsx';
 import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx';
@@ -30,7 +30,7 @@ import { formatEventLocation } from '../lib/location/formatEventLocation.ts';
 import { resolvePickedPlace } from '../lib/location/applyPickedPlace.ts';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import { isTicketLinkRefusal, ticketLinkForSave } from '../lib/ticketLink.ts';
-import { changedFields } from '../lib/eventEditDiff.ts';
+import { changedFields } from '../lib/eventEditDiff.ts'; import { countryName, formatDate, formatTime, parseTypedInteger, parseTypedNumber, tr, withoutMarks } from '../i18n/index.ts'; import { categoryToShow, categoryToStore, countryToStore, placeToShow } from '../lib/tripEventWords.ts';
 interface Props {
   onDismiss: () => void;
   onCreated: (ev: EventSummary) => void;
@@ -44,16 +44,16 @@ type Step = 'basics' | 'location' | 'settings' | 'review';
 
 const STEPS: Step[] = ['basics', 'location', 'settings', 'review'];
 const STEP_LABELS: Record<Step, string> = {
-  basics: 'Basics',
-  location: 'Location',
-  settings: 'Settings',
-  review: 'Review',
+  basics: tr('events.stepBasics'),
+  location: tr('events.location'),
+  settings: tr('common.settings'),
+  review: tr('events.stepReview'),
 };
 
 const VISIBILITIES: { key: EventVisibility; label: string; desc: string }[] = [
-  { key: 'public',      label: 'Public',      desc: 'Anyone can discover & RSVP' },
-  { key: 'friends_only',label: 'Friends only', desc: 'Only your friends can see it' },
-  { key: 'invite_only', label: 'Invite only',  desc: 'Requires your approval to join' },
+  { key: 'public',      label: tr('common.public'),      desc: tr('events.anyoneCanDiscoverRsvp') },
+  { key: 'friends_only',label: tr('events.friendsOnly'), desc: tr('events.onlyFriendsCanSee') },
+  { key: 'invite_only', label: tr('events.inviteOnly'),  desc: tr('events.requiresApprovalJoin') },
 ];
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -65,7 +65,7 @@ function buildISODateTime(dateISO: string | null, timeHHmm: string | null): stri
 }
 
 function formatDateDisplay(dateISO: string): string {
-  return new Date(dateISO + 'T12:00:00').toLocaleDateString(undefined, {
+  return formatDate(dateISO + 'T12:00:00', {
     weekday: 'short', month: 'short', day: 'numeric',
   });
 }
@@ -74,11 +74,11 @@ function formatTimeDisplay(hhMm: string): string {
   const [h, m] = hhMm.split(':').map(Number);
   const d = new Date();
   d.setHours(h, m, 0, 0);
-  return d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  return formatTime(d, { hour: '2-digit', minute: '2-digit' });
 }
 
 function formatDateTimeReview(dateISO: string | null, timeHHmm: string | null): string {
-  if (!dateISO) return 'Date TBD';
+  if (!dateISO) return tr('events.dateTbd');
   const datePart = formatDateDisplay(dateISO);
   if (!timeHHmm) return datePart;
   return `${datePart} · ${formatTimeDisplay(timeHHmm)}`;
@@ -110,7 +110,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
   const [endTime, setEndTime] = useState<string | null>(
     initialEvent?.endsAt ? initialEvent.endsAt.slice(11, 16) : null,
   );
-  const [category, setCategory] = useState(initialEvent?.category ?? '');
+  const [category, setCategory] = useState(categoryToShow(initialEvent?.category ?? ''));
 
   // Cover media
   const [coverUrl, setCoverUrl] = useState<string | null>(initialEvent?.coverUrl ?? null);
@@ -132,7 +132,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
   // Location
   const [locationName, setLocationName] = useState(initialEvent?.locationName ?? '');
   const [city, setCity] = useState(initialEvent?.city ?? '');
-  const [country, setCountry] = useState(initialEvent?.country ?? '');
+  const [country, setCountry] = useState(countryName(initialEvent?.country ?? ''));
 
   // Settings
   const [maxAttendees, setMaxAttendees] = useState(
@@ -193,7 +193,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
     if (run !== coverRun.current) return;
     setPendingCover(null);
     if (!uploadResult) {
-      setUploadError('Upload failed. Try again.');
+      setUploadError(tr('events.uploadFailedTryAgain'));
       return;
     }
 
@@ -202,15 +202,15 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
     // image upload means the media is unrenderable — treat it as a hard error.
     // Videos always return processed=false (no server transcode), so scope to images.
     if (uploadResult.ok && uploadResult.processed === false && pickedMediaType === 'image') {
-      setUploadError("This photo format isn't supported — please re-upload as JPEG or PNG");
+      setUploadError(tr('events.thisPhotoFormatIsntSupportedPleaseRe'));
       return;
     }
 
     if (!uploadResult.ok || !uploadResult.url) {
       const uploadMsg =
-        uploadResult.errorKind === 'rate_limited' ? 'Too many uploads — please wait a moment and try again.' :
-        uploadResult.errorKind === 'invalid_payload' ? "This file couldn't be read — try a different photo." :
-        (uploadResult.message ?? 'Upload failed. Try again.');
+        uploadResult.errorKind === 'rate_limited' ? tr('events.tooManyUploadsPleaseWaitMomentTry') :
+        uploadResult.errorKind === 'invalid_payload' ? tr('events.thisFileCouldntReadTryDifferentPhoto') :
+        (uploadResult.message ?? tr('events.uploadFailedTryAgain'));
       setUploadError(uploadMsg);
       return;
     }
@@ -240,7 +240,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
   async function createDraftIfNeeded(): Promise<string | null> {
     if (draftEventId) return draftEventId;
     const res = await createEvent({
-      title: title.trim() || 'Draft',
+      title: title.trim() || withoutMarks(tr('events.draft')),
       publishNow: false,
     });
     if (!res.ok || !res.data) return null;
@@ -289,13 +289,13 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
 
   function nextStep() {
     if (step === 'basics') {
-      if (!title.trim()) { setError('Title is required'); return; }
-      if (uploadingCover) { setError('Please wait for the cover upload to finish'); return; }
+      if (!title.trim()) { setError(tr('events.titleIsRequired')); return; }
+      if (uploadingCover) { setError(tr('events.pleaseWaitCoverUploadFinish')); return; }
       if (startDateStr && endDateStr) {
         const startISO = buildISODateTime(startDateStr, startTime);
         const endISO   = buildISODateTime(endDateStr,   endTime);
         if (startISO && endISO && endISO <= startISO) {
-          setError('End date must be after start date');
+          setError(tr('events.endDateMustAfterStartDate'));
           return;
         }
       }
@@ -317,18 +317,18 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
       description:  description.trim() || undefined,
       locationName: locationName.trim() || undefined,
       city:         city.trim() || undefined,
-      country:      country.trim() || undefined,
+      country:      countryToStore(country, initialEvent?.country) || undefined,
       startsAt:     buildISODateTime(startDateStr, startTime),
       endsAt:       buildISODateTime(endDateStr,   endTime),
       coverUrl:     coverUrl ?? undefined,
       coverMediaType: coverMediaType ?? undefined,
       coverImageWidth:  coverImageWidth ?? undefined,
       coverImageHeight: coverImageHeight ?? undefined,
-      category:     category.trim() || undefined,
-      maxAttendees: maxAttendees ? parseInt(maxAttendees) : undefined,
-      ageMin:       ageMin ? parseInt(ageMin) : undefined,
-      ageMax:       ageMax ? parseInt(ageMax) : undefined,
-      trustScoreMin:trustScoreMin ? parseFloat(trustScoreMin) : undefined,
+      category:     categoryToStore(category, initialEvent?.category) || undefined,
+      maxAttendees: parseTypedInteger(maxAttendees) ?? undefined,
+      ageMin:       parseTypedInteger(ageMin) ?? undefined,
+      ageMax:       parseTypedInteger(ageMax) ?? undefined,
+      trustScoreMin:parseTypedNumber(trustScoreMin) ?? undefined,
       verifiedOnly: verifiedOnly || undefined,
       visibility,
       chatEnabled,
@@ -347,7 +347,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
 
   async function handleSave(publishNow: boolean) {
     if (uploadingCover) {
-      setError('Please wait for the cover upload to finish');
+      setError(tr('events.pleaseWaitCoverUploadFinish'));
       return;
     }
     setSaving(true);
@@ -368,14 +368,14 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
       const res = await updateEvent(initialEvent.id, updateInput);
       setSaving(false);
       if (!res.ok || !res.data) {
-        setError(res.message ?? 'Failed to save event'); if (isTicketLinkRefusal(res.message)) setStep('settings'); // shown at the link field
+        setError(res.message ?? tr('events.failedToSaveEvent')); if (isTicketLinkRefusal(res.message)) setStep('settings'); // shown at the link field
         return;
       }
       if (res.data.id !== initialEvent.id ||
           (updateInput.coverUrl === null && (res.data.coverUrl !== null || res.data.coverMediaType !== null))) {
         setError(updateInput.coverUrl === null
-          ? 'Could not confirm removal of the cover. Refresh the event or try again.'
-          : 'Could not confirm the event update. Refresh the event or try again.');
+          ? tr('events.couldNotConfirmRemovalCoverRefreshEvent')
+          : tr('events.couldNotConfirmEventUpdateRefreshEvent'));
         return;
       }
       onUpdated?.(res.data);
@@ -391,7 +391,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
       const res = await updateEvent(draftEventId, updateInput);
       setSaving(false);
       if (!res.ok || !res.data) {
-        setError(res.message ?? 'Failed to create event'); if (isTicketLinkRefusal(res.message)) setStep('settings');
+        setError(res.message ?? tr('events.failedToCreateEvent')); if (isTicketLinkRefusal(res.message)) setStep('settings');
         return;
       }
       onCreated(res.data);
@@ -403,7 +403,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
     const res = await createEvent(createInput);
     setSaving(false);
     if (!res.ok || !res.data) {
-      setError(res.message ?? 'Failed to create event'); if (isTicketLinkRefusal(res.message)) setStep('settings');
+      setError(res.message ?? tr('events.failedToCreateEvent')); if (isTicketLinkRefusal(res.message)) setStep('settings');
       return;
     }
     onCreated(res.data);
@@ -421,13 +421,13 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
         <View style={s.sheet}>
           {/* Header */}
           <View style={s.head}>
-            <Text style={s.headTitle}>{isEditMode ? 'Edit Event' : 'New Event'}</Text>
+            <Text style={s.headTitle}>{isEditMode ? tr('events.editEvent') : tr('events.newEvent')}</Text>
             <View style={s.stepIndicator}>
               {STEPS.map((st, i) => (
                 <View key={st} style={[s.stepDot, i <= stepIndex && s.stepDotActive]} />
               ))}
             </View>
-            <Pressable onPress={onDismiss} hitSlop={8} accessibilityRole="button" accessibilityLabel={isEditMode ? 'Close event editor' : 'Close new event'}><X size={20} color={color.ink} /></Pressable>
+            <Pressable onPress={onDismiss} hitSlop={8} accessibilityRole="button" accessibilityLabel={isEditMode ? tr('events.closeEventEditor') : tr('events.closeNewEvent')}><X size={20} color={color.ink} /></Pressable>
           </View>
 
           <Text style={s.stepLabel}>{STEP_LABELS[step]}</Text>
@@ -437,10 +437,10 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
             {/* ── Step: Basics ── */}
             {step === 'basics' && (
               <>
-                <Text style={s.label}>Title *</Text>
+                <Text style={s.label}>{tr('events.title')}</Text>
                 <TextInput
                   style={s.input}
-                  placeholder="e.g. Sunset hike at Mount Batang"
+                  placeholder={tr('events.eGSunsetHikeMountBatang')}
                   placeholderTextColor={color.faint}
                   value={title}
                   onChangeText={setTitle}
@@ -448,10 +448,10 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                   autoFocus
                 />
 
-                <Text style={s.label}>Description</Text>
+                <Text style={s.label}>{tr('common.description')}</Text>
                 <TextInput
                   style={[s.input, s.textarea]}
-                  placeholder="Tell people what to expect…"
+                  placeholder={tr('events.tellPeopleWhatExpect')}
                   placeholderTextColor={color.faint}
                   value={description}
                   onChangeText={setDescription}
@@ -461,10 +461,10 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                   textAlignVertical="top"
                 />
 
-                <Text style={s.label}>Category</Text>
+                <Text style={s.label}>{tr('events.category')}</Text>
                 <TextInput
                   style={s.input}
-                  placeholder="e.g. Hiking, Food, Nightlife…"
+                  placeholder={tr('events.eGHikingFoodNightlife')}
                   placeholderTextColor={color.faint}
                   value={category}
                   onChangeText={setCategory}
@@ -472,7 +472,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                 />
 
                 {/* ── Cover media picker ── */}
-                <Text style={s.label}>Cover image or video (optional)</Text>
+                <Text style={s.label}>{tr('events.coverImageVideoOptional')}</Text>
                 {previewUri ? (
                   <View style={s.coverPreviewWrap}>
                     {(pendingCover?.type ?? coverMediaType) === 'video' ? (
@@ -487,12 +487,12 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                     {uploadingCover && (
                       <View style={s.coverUploadOverlay}>
                         <ActivityIndicator color="#fff" />
-                        <Text style={s.coverUploadText}>Uploading…</Text>
+                        <Text style={s.coverUploadText}>{tr('events.uploading')}</Text>
                       </View>
                     )}
                     {/* Remove button */}
                     {!uploadingCover && (
-                      <Pressable style={s.coverRemoveBtn} onPress={handleRemoveCover} hitSlop={8} accessibilityRole="button" accessibilityLabel={coverMediaType === 'video' ? 'Remove cover video' : 'Remove cover image'}>
+                      <Pressable style={s.coverRemoveBtn} onPress={handleRemoveCover} hitSlop={8} accessibilityRole="button" accessibilityLabel={coverMediaType === 'video' ? tr('events.removeCoverVideo') : tr('events.removeCoverImage')}>
                         <X size={14} color="#fff" />
                       </Pressable>
                     )}
@@ -500,7 +500,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                     {coverMediaType === 'video' && !uploadingCover && (
                       <View style={s.coverVideoBadge}>
                         <VideoIcon size={10} color="#fff" />
-                        <Text style={s.coverVideoBadgeText}>Video</Text>
+                        <Text style={s.coverVideoBadgeText}>{tr('events.video')}</Text>
                       </View>
                     )}
                   </View>
@@ -512,7 +512,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                   >
                     <Camera size={16} color={color.mute} />
                     <ImageIcon size={16} color={color.mute} />
-                    <Text style={[s.coverPickerText]}>Camera or Photo Library</Text>
+                    <Text style={[s.coverPickerText]}>{tr('events.cameraOrPhotoLibrary')}</Text>
                   </Pressable>
                 )}
                 <MediaSourceSheet
@@ -521,21 +521,21 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                   onResult={handleCoverResult}
                   allowsVideo
                   videoMaxDuration={VIDEO_MAX_DURATION_SECONDS.event}
-                  title="Event cover"
+                  title={tr('events.eventCover')}
                 />
                 {uploadError ? (
                   <Text style={s.uploadErrorText}>{uploadError}</Text>
                 ) : null}
 
                 {/* ── AI header picker ── */}
-                <Text style={s.label}>AI header image (optional)</Text>
+                <Text style={s.label}>{tr('events.aiHeaderImageOptional')}</Text>
 
                 {/* Edit-mode banner: major fields changed → offer to update header */}
                 {showHeaderUpdateBanner && (
                   <View style={s.headerUpdateBanner}>
                     <RefreshCw size={13} color="#B45309" />
                     <Text style={s.headerUpdateBannerText}>
-                      Your details changed — update header?
+                      {tr('events.yourDetailsChangedUpdateHeader')}
                     </Text>
                     <Pressable
                       style={s.headerUpdateBtn}
@@ -545,13 +545,13 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                       }}
                       hitSlop={6}
                     >
-                      <Text style={s.headerUpdateBtnText}>Update</Text>
+                      <Text style={s.headerUpdateBtnText}>{tr('common.update')}</Text>
                     </Pressable>
                     <Pressable
                       onPress={() => setHeaderUpdateDismissed(true)}
                       hitSlop={8}
                       accessibilityRole="button"
-                      accessibilityLabel="Dismiss header update suggestion"
+                      accessibilityLabel={tr('events.dismissHeaderUpdateSuggestion')}
                     >
                       <X size={14} color={color.mute} />
                     </Pressable>
@@ -569,41 +569,41 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                 />
 
                 {/* Start date */}
-                <Text style={s.label}>Start date</Text>
+                <Text style={s.label}>{tr('events.startDate')}</Text>
                 <Pressable style={[s.input, s.pickerTrigger]} onPress={() => setCalPickerFor('start')}>
                   <CalendarClock size={14} color={startDateStr ? color.ink : color.faint} />
                   <Text style={[s.pickerTriggerText, !startDateStr && s.placeholder]}>
-                    {startDateStr ? formatDateDisplay(startDateStr) : 'Pick a start date'}
+                    {startDateStr ? formatDateDisplay(startDateStr) : tr('events.pickAStartDate')}
                   </Text>
                   <ChevronRight size={14} color={color.mute} />
                 </Pressable>
 
                 {/* Start time (optional) */}
-                <Text style={s.label}>Start time (optional)</Text>
+                <Text style={s.label}>{tr('events.startTimeOptional')}</Text>
                 <Pressable style={[s.input, s.pickerTrigger]} onPress={() => setTimePickerFor('start')}>
                   <Clock size={14} color={startTime ? color.ink : color.faint} />
                   <Text style={[s.pickerTriggerText, !startTime && s.placeholder]}>
-                    {startTime ? formatTimeDisplay(startTime) : 'Pick a start time'}
+                    {startTime ? formatTimeDisplay(startTime) : tr('events.pickAStartTime')}
                   </Text>
                   <ChevronRight size={14} color={color.mute} />
                 </Pressable>
 
                 {/* End date (optional) */}
-                <Text style={s.label}>End date (optional)</Text>
+                <Text style={s.label}>{tr('events.endDateOptional')}</Text>
                 <Pressable style={[s.input, s.pickerTrigger]} onPress={() => setCalPickerFor('end')}>
                   <CalendarClock size={14} color={endDateStr ? color.ink : color.faint} />
                   <Text style={[s.pickerTriggerText, !endDateStr && s.placeholder]}>
-                    {endDateStr ? formatDateDisplay(endDateStr) : 'Pick an end date'}
+                    {endDateStr ? formatDateDisplay(endDateStr) : tr('events.pickAnEndDate')}
                   </Text>
                   <ChevronRight size={14} color={color.mute} />
                 </Pressable>
 
                 {/* End time (optional) */}
-                <Text style={s.label}>End time (optional)</Text>
+                <Text style={s.label}>{tr('events.endTimeOptional')}</Text>
                 <Pressable style={[s.input, s.pickerTrigger]} onPress={() => setTimePickerFor('end')}>
                   <Clock size={14} color={endTime ? color.ink : color.faint} />
                   <Text style={[s.pickerTriggerText, !endTime && s.placeholder]}>
-                    {endTime ? formatTimeDisplay(endTime) : 'Pick an end time'}
+                    {endTime ? formatTimeDisplay(endTime) : tr('events.pickAnEndTime')}
                   </Text>
                   <ChevronRight size={14} color={color.mute} />
                 </Pressable>
@@ -613,18 +613,18 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
             {/* ── Step: Location ── */}
             {step === 'location' && (
               <>
-                <Text style={s.label}>Location</Text>
+                <Text style={s.label}>{tr('events.location')}</Text>
                 <Pressable style={[s.input, s.locationRow]} onPress={() => setLocationPickerVisible(true)}>
                   <MapPin size={14} color={color.mute} />
                   <Text style={[s.locationText, !locationName && s.placeholder]} numberOfLines={1}>
-                    {locationName || 'Pick a location…'}
+                    {locationName || tr('events.pickALocation')}
                   </Text>
                   <ChevronRight size={14} color={color.mute} />
                 </Pressable>
                 <GlobalPlacePicker
                   visible={locationPickerVisible}
-                  title="Event location"
-                  placeholder="City, venue or address…"
+                  title={tr('events.eventLocation')}
+                  placeholder={tr('events.cityVenueOrAddress')}
                   allowGPS
                   usedFor="event_location"
                   onSelect={(place) => {
@@ -635,21 +635,21 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                     // asked about, instead of being silently kept — which is how
                     // divergent city/country spellings used to persist. Manual override
                     // is preserved: typed text is never overwritten without a prompt.
-                    const { fill, conflict, hasConflict } = resolvePickedPlace(place, { city, country });
+                    const { fill, conflict, hasConflict } = resolvePickedPlace(place, { city, country: countryToStore(country, initialEvent?.country) });
                     if (fill.city) setCity(fill.city);
-                    if (fill.country) setCountry(fill.country);
+                    if (fill.country) setCountry(countryName(fill.country));
                     setLocationPickerVisible(false);
                     if (hasConflict) {
                       Alert.alert(
-                        'Replace what you typed?',
-                        `${place.displayName} is linked. Replace the location details you entered with its own?`,
+                        tr('events.replaceWhatYouTyped'),
+                        tr('events.isLinkedReplaceLocationDetailsEntered', { displayName: placeToShow(place) }),
                         [
-                          { text: 'Keep mine', style: 'cancel' },
+                          { text: tr('events.keepMine'), style: 'cancel' },
                           {
-                            text: 'Use this place',
+                            text: tr('events.useThisPlace'),
                             onPress: () => {
                               if (conflict.city) setCity(conflict.city);
-                              if (conflict.country) setCountry(conflict.country);
+                              if (conflict.country) setCountry(countryName(conflict.country));
                             },
                           },
                         ],
@@ -659,20 +659,20 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                   onClose={() => setLocationPickerVisible(false)}
                 />
 
-                <Text style={s.label}>City (optional)</Text>
+                <Text style={s.label}>{tr('events.cityOptional')}</Text>
                 <TextInput
                   style={s.input}
-                  placeholder="e.g. Cebu City"
+                  placeholder={tr('events.eGCebuCity')}
                   placeholderTextColor={color.faint}
                   value={city}
                   onChangeText={setCity}
                   maxLength={100}
                 />
 
-                <Text style={s.label}>Country (optional)</Text>
+                <Text style={s.label}>{tr('events.countryOptional')}</Text>
                 <TextInput
                   style={s.input}
-                  placeholder="e.g. Philippines"
+                  placeholder={tr('events.eGPhilippines')}
                   placeholderTextColor={color.faint}
                   value={country}
                   onChangeText={setCountry}
@@ -684,10 +684,10 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
             {/* ── Step: Settings ── */}
             {step === 'settings' && (
               <>
-                <Text style={s.label}>Max attendees (optional)</Text>
+                <Text style={s.label}>{tr('events.maxAttendeesOptional')}</Text>
                 <TextInput
                   style={s.input}
-                  placeholder="Leave blank for unlimited"
+                  placeholder={tr('events.leaveBlankForUnlimited')}
                   placeholderTextColor={color.faint}
                   value={maxAttendees}
                   onChangeText={setMaxAttendees}
@@ -695,11 +695,11 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                   maxLength={6}
                 />
 
-                <Text style={s.label}>Age range (optional)</Text>
+                <Text style={s.label}>{tr('events.ageRangeOptional')}</Text>
                 <View style={s.row}>
                   <TextInput
                     style={[s.input, { flex: 1 }]}
-                    placeholder="Min age"
+                    placeholder={tr('events.minAge')}
                     placeholderTextColor={color.faint}
                     value={ageMin}
                     onChangeText={setAgeMin}
@@ -709,7 +709,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                   <Text style={s.rangeSep}>–</Text>
                   <TextInput
                     style={[s.input, { flex: 1 }]}
-                    placeholder="Max age"
+                    placeholder={tr('events.maxAge')}
                     placeholderTextColor={color.faint}
                     value={ageMax}
                     onChangeText={setAgeMax}
@@ -718,10 +718,10 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                   />
                 </View>
 
-                <Text style={s.label}>Minimum trust score (0–100, optional)</Text>
+                <Text style={s.label}>{tr('events.minimumTrustScore0100Optional')}</Text>
                 <TextInput
                   style={s.input}
-                  placeholder="e.g. 60"
+                  placeholder={tr('events.eG60')}
                   placeholderTextColor={color.faint}
                   value={trustScoreMin}
                   onChangeText={setTrustScoreMin}
@@ -731,29 +731,29 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
 
                 <View style={s.toggleRow}>
                   <View style={{ flex: 1 }}>
-                    <Text style={s.toggleLabel}>Verified users only</Text>
-                    <Text style={s.toggleSub}>Only users with verified identity can join</Text>
+                    <Text style={s.toggleLabel}>{tr('events.verifiedUsersOnly')}</Text>
+                    <Text style={s.toggleSub}>{tr('events.onlyUsersVerifiedIdentityCanJoin')}</Text>
                   </View>
-                  <Switch accessibilityLabel="Verified users only" value={verifiedOnly} onValueChange={setVerifiedOnly} />
+                  <Switch accessibilityLabel={tr('events.verifiedUsersOnly')} value={verifiedOnly} onValueChange={setVerifiedOnly} />
                 </View>
 
                 <View style={s.toggleRow}>
                   <View style={{ flex: 1 }}>
-                    <Text style={s.toggleLabel}>Enable chat</Text>
-                    <Text style={s.toggleSub}>Creates a group chat for attendees</Text>
+                    <Text style={s.toggleLabel}>{tr('events.enableChat')}</Text>
+                    <Text style={s.toggleSub}>{tr('events.createsGroupChatAttendees')}</Text>
                   </View>
-                  <Switch accessibilityLabel="Enable chat" value={chatEnabled} onValueChange={setChatEnabled} />
+                  <Switch accessibilityLabel={tr('events.enableChat')} value={chatEnabled} onValueChange={setChatEnabled} />
                 </View>
 
                 <View style={s.toggleRow}>
                   <View style={{ flex: 1 }}>
-                    <Text style={s.toggleLabel}>Enable waitlist</Text>
-                    <Text style={s.toggleSub}>Allow people to queue when full</Text>
+                    <Text style={s.toggleLabel}>{tr('events.enableWaitlist')}</Text>
+                    <Text style={s.toggleSub}>{tr('events.allowPeopleQueueWhenFull')}</Text>
                   </View>
-                  <Switch accessibilityLabel="Enable waitlist" value={waitlistEnabled} onValueChange={setWaitlistEnabled} />
+                  <Switch accessibilityLabel={tr('events.enableWaitlist')} value={waitlistEnabled} onValueChange={setWaitlistEnabled} />
                 </View>
 
-                <Text style={s.label}>Visibility</Text>
+                <Text style={s.label}>{tr('events.visibility')}</Text>
                 {VISIBILITIES.map((v) => (
                   <Pressable
                     accessibilityRole="button"
@@ -773,7 +773,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                   </Pressable>
                 ))}
 
-                <Text style={s.label}>Price</Text>
+                <Text style={s.label}>{tr('events.price')}</Text>
                 <View style={s.row}>
                   {(['free', 'external'] as const).map((p) => (
                     <Pressable
@@ -784,14 +784,14 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                       onPress={() => { setPriceType(p); if (isTicketLinkRefusal(error)) setError(null); }}
                     >
                       <Text style={[s.priceBtnText, priceType === p && s.priceBtnTextActive]}>
-                        {p === 'free' ? 'Free' : 'External link'}
+                        {p === 'free' ? tr('events.free') : tr('events.externalLink')}
                       </Text>
                     </Pressable>
                   ))}
                 </View>
                 {priceType === 'external' && (
                   <TextInput
-                    style={s.input}
+                    style={[s.input, ltrInput()]}
                     placeholder="https://tickets.example.com/…"
                     placeholderTextColor={color.faint}
                     value={priceUrl}
@@ -808,11 +808,11 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                     <Pressable
                       style={s.linkRemoveBtn}
                       accessibilityRole="button"
-                      accessibilityLabel="Remove the ticket link"
+                      accessibilityLabel={tr('events.removeTheTicketLink')}
                       testID="event-ticket-link-remove"
                       onPress={() => { setPriceUrl(''); setPriceType('free'); setError(null); }}
                     >
-                      <Text style={s.linkRemoveBtnText}>Remove link</Text>
+                      <Text style={s.linkRemoveBtnText}>{tr('events.removeLink')}</Text>
                     </Pressable>
                   </View>
                 )}
@@ -845,7 +845,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                     <View style={s.reviewRow}>
                       <CalendarClock size={14} color={color.mute} />
                       <Text style={s.reviewMeta}>
-                        {'Ends: ' + formatDateTimeReview(endDateStr, endTime)}
+                        {tr('events.ends', { dateTimeReview: formatDateTimeReview(endDateStr, endTime) })}
                       </Text>
                     </View>
                   ) : null}
@@ -862,10 +862,10 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                     <Text style={s.reviewMeta}>{VISIBILITIES.find((v) => v.key === visibility)?.label}</Text>
                   </View>
 
-                  {maxAttendees ? (
+                  {parseTypedInteger(maxAttendees) ? (
                     <View style={s.reviewRow}>
                       <Settings2 size={14} color={color.mute} />
-                      <Text style={s.reviewMeta}>Max {maxAttendees} attendees</Text>
+                      <Text style={s.reviewMeta}>{tr('events.maxAttendees', { count: parseTypedInteger(maxAttendees) ?? 0 })}</Text>
                     </View>
                   ) : null}
                 </View>
@@ -877,8 +877,8 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                 >
                   <Text style={s.publishBtnText}>
                     {saving
-                      ? (isEditMode ? 'Saving…' : 'Publishing…')
-                      : (isEditMode ? 'Save changes' : 'Publish event')}
+                      ? (isEditMode ? tr('common.saving') : tr('events.publishing'))
+                      : (isEditMode ? tr('events.saveChanges') : tr('events.publishEvent'))}
                   </Text>
                 </Pressable>
 
@@ -888,7 +888,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                     onPress={() => handleSave(false)}
                     disabled={saving || uploadingCover}
                   >
-                    <Text style={s.draftBtnText}>Save as draft</Text>
+                    <Text style={s.draftBtnText}>{tr('events.saveAsDraft')}</Text>
                   </Pressable>
                 )}
               </>
@@ -902,14 +902,14 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
             {!isFirst && (
               <Pressable style={s.navBack} onPress={prevStep}>
                 <ChevronLeft size={18} color={color.mute} />
-                <Text style={s.navBackText}>Back</Text>
+                <Text style={s.navBackText}>{tr('common.back')}</Text>
               </Pressable>
             )}
             <View style={{ flex: 1 }} />
             {!isLast && (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Next"
+                accessibilityLabel={tr('common.next')}
                 accessibilityState={{ busy: Boolean(uploadingCover) }}
                 style={[s.navNext, uploadingCover && { opacity: 0.6 }]}
                 onPress={nextStep}
@@ -918,7 +918,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                 {uploadingCover ? (
                   <ActivityIndicator size="small" color={color.onInk} />
                 ) : (
-                  <Text style={s.navNextText}>Next</Text>
+                  <Text style={s.navNextText}>{tr('common.next')}</Text>
                 )}
                 {!uploadingCover && <ChevronRight size={18} color={color.onInk} />}
               </Pressable>
@@ -931,7 +931,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
       <GlobalCalendarPicker
         visible={calPickerFor === 'start'}
         mode="single"
-        title="Start date"
+        title={tr('events.startDate')}
         value={startDateStr ?? undefined}
         minDate={todayISO}
         allowPast={false}
@@ -941,7 +941,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
       <GlobalCalendarPicker
         visible={calPickerFor === 'end'}
         mode="single"
-        title="End date"
+        title={tr('events.endDate')}
         value={endDateStr ?? undefined}
         minDate={startDateStr ?? todayISO}
         allowPast={false}
@@ -950,7 +950,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
       />
       <GlobalTimePicker
         visible={timePickerFor === 'start'}
-        title="Start time"
+        title={tr('events.startTime')}
         value={startTime}
         allowClear
         onChange={(v) => { setStartTime(v); }}
@@ -958,7 +958,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
       />
       <GlobalTimePicker
         visible={timePickerFor === 'end'}
-        title="End time"
+        title={tr('events.endTime')}
         value={endTime}
         allowClear
         onChange={(v) => { setEndTime(v); }}
@@ -1009,8 +1009,8 @@ const s = StyleSheet.create({
   coverPreview:       { width: '100%', height: 160, borderRadius: radius.md },
   coverUploadOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center', gap: 8 },
   coverUploadText:    { color: '#fff', ...t.small, fontWeight: '600' },
-  coverRemoveBtn:     { position: 'absolute', top: 6, right: 6, backgroundColor: 'rgba(0,0,0,0.5)', borderRadius: 12, padding: 4 },
-  coverVideoBadge:    { position: 'absolute', bottom: 6, left: 6, flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: 'rgba(0,0,0,0.55)', borderRadius: 4, paddingHorizontal: 6, paddingVertical: 2 },
+  coverRemoveBtn:     { position: 'absolute', top: 6, end: 6, backgroundColor: 'rgba(0,0,0,0.5)', borderRadius: 12, padding: 4 },
+  coverVideoBadge:    { position: 'absolute', bottom: 6, start: 6, flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: 'rgba(0,0,0,0.55)', borderRadius: 4, paddingHorizontal: 6, paddingVertical: 2 },
   coverVideoBadgeText:{ color: '#fff', fontSize: 10, fontWeight: '700' },
   uploadErrorText:    { ...t.small, color: '#DC2626', marginTop: 4 },
   reviewCard: { backgroundColor: color.paper, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze, padding: space.md, gap: space.sm, marginBottom: space.lg },

@@ -21,7 +21,7 @@ import type { InputSuggestion } from '../types/inputSuggestion.ts';
 import type { AssistanceType, EntityType, InputContext } from '../types/inputContext.ts';
 import { inputPolicyVersion } from '../contexts/inputContexts.ts';
 import { foldForMatch } from '../services/queryNormalization.ts';
-import { entityTypeForPlace } from './canonicalBinding.ts';
+import { entityTypeForPlace } from './canonicalBinding.ts'; import { tr } from '../../../i18n/index.ts';
 
 /** Map the Input Intelligence EntityType back to a Place `type` for the picker. */
 function placeTypeForEntity(entityType: EntityType | undefined): PlaceType {
@@ -219,10 +219,10 @@ export function assembleGeoZeroState(
     out.push(placeToSuggestion(place, context, { source, reason, assistanceType, idPrefix: source }));
   };
 
-  push(inputs.currentPlace, 'local', 'Current location', 'personalized');
-  for (const r of inputs.recents ?? []) push(r, 'recent', 'Recent', 'recent');
-  for (const t of inputs.tripPlaces ?? []) push(t.place, 'memory', t.label ?? 'Your trips', 'personalized');
-  for (const p of inputs.popular ?? []) push(p, 'canonical', 'Popular on Portava', 'entity');
+  push(inputs.currentPlace, 'local', tr('discovery.currentLocation'), 'personalized');
+  for (const r of inputs.recents ?? []) push(r, 'recent', tr('discovery.recent'), 'recent');
+  for (const t of inputs.tripPlaces ?? []) push(t.place, 'memory', t.label ?? tr('discovery.yourTrips'), 'personalized');
+  for (const p of inputs.popular ?? []) push(p, 'canonical', tr('discovery.popularOnPortava'), 'entity');
 
   const limit = inputs.limit ?? 12;
   return out.slice(0, limit);
@@ -243,9 +243,9 @@ export const ZERO_STATE_TYPES: ReadonlySet<string> = new Set(['recent', 'persona
 
 /** The picker section a zero-state row belongs to. */
 export function zeroStateSectionLabel(s: InputSuggestion): string {
-  if (s.reason === 'Current Trip' || s.reason === 'Upcoming Trip') return 'Your Trips';
-  if (s.reason === 'Saved' || /:saved:place:/.test(s.id)) return 'Saved';
-  return 'Suggested for you';
+  if (s.reason === 'Current Trip' || s.reason === 'Upcoming Trip' || /:default:(?:active|upcoming)_trip:|:current:trip:/.test(s.id)) return tr('discovery.yourTrips2'); // the reason may come in the reader's language, the id does not change
+  if (s.reason === 'Saved' || /:saved:place:/.test(s.id)) return tr('discovery.savedSection');
+  return tr('discovery.suggestedForYou');
 }
 
 // ── §24/§36 "Use approximate area" (census G136): the action's value, read back ──

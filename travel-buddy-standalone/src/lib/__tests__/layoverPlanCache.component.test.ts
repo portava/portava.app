@@ -256,3 +256,11 @@ test('L155: multilingual return and per-stop contexts survive the real device ca
   assert.deepEqual((await readCachedPlan('sess-1'))?.translationPhrases?.value, set);
 });
 
+test('L155: what a phrase means in the language of the app survives the device cache, and a broken one is left out', async () => {
+  const phrase = { key: 'please_help', english: 'Please help me.', local: '助けてください。', meaning: 'Xin hãy giúp tôi.' };
+  const plain = { key: 'flight_soon', english: 'I have a flight to catch soon.', local: 'もうすぐ飛行機に乗らなければなりません。' };
+  const set: LayoverPhraseSet = { language: 'ja', languageName: 'tiếng Nhật', phrases: [phrase, plain], reviewStatus: 'native_review_pending', languageOptions: [{ language: 'ja', languageName: 'tiếng Nhật', phrases: [phrase, plain], stops: [] }] };
+  const sent = { ...set, phrases: [phrase, { ...plain, meaning: 7 }] } as never;
+  assert.equal(await cacheCertifiedPlan('sess-1', bundle({ translationPhrases: { available: true, value: sent, reason: null } }), ENVELOPE, SCHEDULE), true);
+  assert.deepEqual((await readCachedPlan('sess-1'))?.translationPhrases?.value, set);
+});

@@ -29,7 +29,7 @@
  *        app/event/__tests__/EventDetail.offerRefresh.component.test.tsx
  */
 import React from 'react';
-import { Alert, AppState, Share } from 'react-native';
+import { ActionSheetIOS, Alert, AppState, Share } from 'react-native';
 import { render, act, fireEvent, screen } from '@testing-library/react-native';
 
 // ── Supabase SDK transport only ────────────────────────────────────────────────
@@ -168,6 +168,9 @@ jest.mock('../../../src/components/events/EventMemoryCard.tsx',       () => ({ E
 jest.mock('../../../src/components/events/SharedEventLinkPreview.tsx', () => ({ SharedEventLinkPreview: () => null }));
 
 import EventDetailScreen from '../[id].tsx';
+import { canonicalUrl } from '../../../src/constants/canonicalUrl.ts';
+import { speaking } from '../../../src/i18n/testing/speaking.ts';
+import { scheduleLocalNotificationAt } from '../../../src/lib/safeNotifications.ts';
 import { _setTestSupabase, _resetTestSupabase } from '../../../src/services/apiToken.ts';
 import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
 import {
@@ -212,6 +215,7 @@ class SyntheticEventsServer {
   id = EVENT_ID;
   state = 'waitlist';
   max = 3;
+  place: { locationName: string | null; city: string | null } = { locationName: null, city: null };
   going = new Set<string>([GOING]);
   queue: Row[] = [];
   log: Logged[] = [];
@@ -220,7 +224,7 @@ class SyntheticEventsServer {
 
   /** One Going, two live offers, capacity three: the assignment's start. */
   seed() {
-    this.state = 'waitlist'; this.max = 3; this.going = new Set([GOING]);
+    this.state = 'waitlist'; this.max = 3; this.place = { locationName: null, city: null }; this.going = new Set([GOING]);
     this.queue = [{ user: EARLIER, pos: 1, offer: OFFER_EARLIER }, { user: LATER, pos: 2, offer: OFFER_LATER }];
     this.log = []; this.signals = []; this.plans = [];
   }
@@ -248,14 +252,14 @@ class SyntheticEventsServer {
     return {
       id, hostId: HOST, hostName: null, hostHandle: null, hostAvatarUrl: null,
       title: id === this.id ? 'Rooftop supper club' : 'Unrelated walk', description: null,
-      locationName: null, locationLat: null, locationLng: null,
+      locationName: this.place.locationName, locationLat: null, locationLng: null,
       startsAt: '2026-12-18T19:00:00.000Z', endsAt: null,
       coverUrl: null, coverMediaType: null, coverSource: null,
       maxAttendees: this.max, ageMin: null, ageMax: null, trustScoreMin: null, verifiedOnly: false,
       visibility: 'public', state: this.state, chatEnabled: true, chatThreadId: null, waitlistEnabled: true,
       priceType: null, priceUrl: null, rsvpOptions: ['going', 'maybe', 'interested', 'cant_go'],
       goingCount: this.going.size, waitlistCount: this.queue.length,
-      category: null, city: null, country: null, showExactLocation: false, rsvpClosed: false, tags: [],
+      category: null, city: this.place.city, country: null, showExactLocation: false, rsvpClosed: false, tags: [],
       isHost: viewer === HOST, createdAt: '2026-12-10T00:00:00.000Z', updatedAt: new Date(Date.now()).toISOString(),
       isSaved: false, host: null,
       counts: { going: this.going.size, maybe: 0, interested: 0, cant_go: 0 },
@@ -474,6 +478,34 @@ describe('Event detail sharing', () => {
         expect(open.mock.calls[0][0].url).toContain('/event/' + EVENT_ID + '?share=guest%20token');
       } else expect(open).not.toHaveBeenCalled();
     } finally { open.mockRestore(); }
+  });
+});
+
+describe('Texts of the event page that leave the app', () => {
+  it.each([
+    ['en', 'Check out this event on Portava: Rooftop supper club'],
+    ['vi', 'Xem sự kiện này trên Portava nhé: Rooftop supper club'],
+    ['ar', 'إليك هذه الفعالية على Portava: Rooftop supper club'], // without the invisible marks that hold a value on our own screens
+  ] as const)('the invitation is in the language of the person who sends it (%s)', async (locale, text) => {
+    const open = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+    await mountAs(LATER);
+    await speaking(locale, async () => { await fireEvent.press(screen.getByLabelText('Share this event')); await settle(); });
+    const url = canonicalUrl(`/event/${EVENT_ID}?share=guest%20token`);
+    expect(open.mock.calls).toEqual([[{ title: 'Rooftop supper club', message: `${text}\n${url}`, url }]]);
+  });
+
+  it.each([
+    ['en', 'Harbour', 'Starting soon — Harbour, Da Nang'], ['en', null, 'Starting soon'],
+    ['vi', 'Harbour', 'Sắp bắt đầu — Harbour, Da Nang'], ['vi', null, 'Sắp bắt đầu'],
+    ['ar', 'Harbour', 'تبدأ الفعالية قريبًا — \u2068Harbour, Da Nang\u2069'], ['ar', null, 'تبدأ الفعالية قريبًا'],
+  ] as const)('the reminder on the phone is in the language of the app (%s, place: %s)', async (locale, locationName, body) => {
+    if (locationName) server.place = { locationName, city: 'Da Nang' };
+    server.plan('POST', /\/reminders$/, { kind: 'reply', reply: { status: 201, body: { id: 'r1', remind_at: '2026-12-18T18:00:00.000Z' } } });
+    jest.spyOn(ActionSheetIOS, 'showActionSheetWithOptions').mockImplementation((_options, choose) => choose(1)); // one hour before
+    const schedule = jest.mocked(scheduleLocalNotificationAt).mockClear();
+    await mountAs(LATER);
+    await speaking(locale, async () => { await fireEvent.press(screen.getByText('Reminders')); await settle(); });
+    expect(schedule).toHaveBeenCalledWith(new Date('2026-12-18T18:00:00.000Z'), expect.objectContaining({ title: 'Rooftop supper club', body }));
   });
 });
 

@@ -33,7 +33,7 @@
  *               there is no capability to derive any other action from.
  */
 import type { TelegraphAction } from '../sharedContext/types.ts';
-import type { ShareRevocation } from './useShareRevocation.ts';
+import type { ShareRevocation } from './useShareRevocation.ts'; import { tr } from '../../../i18n/index.ts';
 
 export type LegacyCardMode = 'live' | 'revoked' | 'loading' | 'reference' | 'legacy';
 
@@ -96,7 +96,7 @@ export function offeredCardActions(mode: LegacyCardMode, actions: readonly Teleg
 
 /** The kind of a shared object, for a card that may not draw its content. */
 export function objectKindLabel(objectType: string): string {
-  return objectType
+  return KIND_WORDS[objectType.toUpperCase()] ?? objectType
     .toLowerCase()
     .split('_')
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
@@ -104,4 +104,16 @@ export function objectKindLabel(objectType: string): string {
 }
 
 /** Copy for `reference` mode. Says what happened; claims nothing about the source. */
-export const REFERENCE_COPY = "Couldn't load the latest version. Open it to see what's there now.";
+export const REFERENCE_COPY = tr('telegraph.couldntLoadLatestVersionOpenSeeWhats');
+
+/** What people call each kind of object the server can name. One that a newer server adds is shown by its own name. */
+const KIND_WORDS: Readonly<Record<string, string>> = {
+  TRIP: tr('telegraph.trip'), TRIP_STAGE: tr('telegraph.kindTripStage'), PLAN: tr('telegraph.plan'), EVENT: tr('telegraph.kindEvent'),
+  MEETUP: tr('telegraph.meetup'), ROUTE: tr('telegraph.kindRoute'), BOOKING: tr('telegraph.kindBooking'),
+  RESERVATION: tr('telegraph.kindReservation'), LAYOVER_PLAN: tr('telegraph.kindLayoverPlan'), PLACE: tr('telegraph.place'),
+  HIDDEN_GEM: tr('telegraph.hiddenGem'), MAP_PIN: tr('telegraph.kindMapPin'), NEIGHBORHOOD: tr('telegraph.kindNeighborhood'),
+  MEETUP_POINT: tr('telegraph.kindMeetupPoint'), PROFILE: tr('telegraph.kindProfile'), POST: tr('telegraph.kindPost'),
+  HIGHLIGHT: tr('telegraph.kindHighlight'), MEMORY: tr('telegraph.kindMemory'), MEMORY_NOTE: tr('telegraph.memoryNote2'),
+  STAMP: tr('telegraph.kindStamp'), BUDDY_SERVICE: tr('telegraph.kindBuddyService'), VISA_CARD: tr('telegraph.kindVisaCard'),
+  MEDIA: tr('telegraph.kindMedia'), WANT_TO_DO: tr('telegraph.kindWantToDo'),
+};

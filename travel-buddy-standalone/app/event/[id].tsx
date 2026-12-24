@@ -35,11 +35,11 @@ import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { openMapsNavigation } from '../../src/lib/maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ArrowLeft, MapPin, CalendarClock, Users, Clock, Check,
+  MapPin, CalendarClock, Users, Clock, Check,
   ChevronDown, MessageSquare, Shield, Star, Link, Settings,
   Bookmark, BookmarkCheck, MoreVertical, Flag,
   Bell, Briefcase, Compass, Map, Lock,
-} from 'lucide-react-native';
+} from 'lucide-react-native'; import { ArrowLeft } from '../../src/components/icons/directional';
 import { PortavaShareIcon } from '../../src/components/icons/PortavaShareIcon.tsx';
 import {
   getEvent,
@@ -48,7 +48,7 @@ import {
   getEventReminders, createEventReminder, deleteEventReminder,
   type EventDetail, type EventRsvpStatus, type EventReminder,
 } from '../../src/services/events';
-import { scheduleLocalNotificationAt, cancelScheduledNotification } from '../../src/lib/safeNotifications';
+import { scheduleLocalNotificationAt, cancelScheduledNotification } from '../../src/lib/safeNotifications'; import { tr } from '../../src/i18n/index.ts';
 import { checkCityAvailable, getTopInCity, type BuddyProfile } from '../../src/services/rentABuddy';
 import { BuddyCard, BuddyCardSkeleton } from '../../src/components/BuddyCard'; import { MenuFocusList, MenuFocusHost } from '../../src/components/interaction/MenuFocusScope';
 import { useRentABuddyFlag } from '../../src/hooks/useRentABuddyFlag';
@@ -65,7 +65,7 @@ import { SharedVideoPlayer } from '../../src/components/ui/SharedVideoPlayer';
 import { Avatar } from '../../src/components/ui';
 import { UserAvatarButton } from '../../src/components/interaction/UserAvatarButton';
 import { useSession } from '../../src/context/SessionContext';
-import { color, space, radius, type as t, shadow, avatar } from '../../src/theme/tokens';
+import { color, space, radius, type as t, shadow, avatar } from '../../src/theme/tokens'; import { isRTL, ltrText, withoutMarks } from '../../src/i18n';
 import { primaryIdentityText } from '../../src/lib/displayIdentity';
 import { getWaitlistUiState } from '../../src/lib/waitlistState';
 import { getAttendeeActionSet, effectiveEventState, type EventLifecycleState } from '../../src/lib/eventRoleActions';
@@ -80,8 +80,8 @@ import { fallbackUriFor } from '../../src/lib/visuals/fallbackAssets';
 import { PlaceInfoSection } from '../../src/components/place/PlaceInfoSection';
 import { getVenueInfoByCoords, clearVenueInfoCache, getCanonicalPlace, type VenueContactInfo } from '../../src/services/places';
 import type { CanonicalPlace } from '../../src/types/canonicalPlace';
-import { shareEventLink } from '../../src/lib/shareEventLink.ts';
-import { readFeedSession } from '../../src/lib/feedAttribution.ts'; import { openableTicketLink } from '../../src/lib/ticketLink.ts';
+import { shareEventLink } from '../../src/lib/shareEventLink.ts'; import { agesText, categoryToShow } from '../../src/lib/tripEventWords.ts';
+import { readFeedSession } from '../../src/lib/feedAttribution.ts'; import { openableTicketLink } from '../../src/lib/ticketLink.ts'; import { formatDate, formatDateTime, formatTime, parseTypedInteger } from '../../src/i18n/index.ts';
 
 /**
  * Composes the location subtitle line, avoiding a duplicated city when
@@ -100,45 +100,45 @@ function formatEventLocationLine(locationName?: string | null, city?: string | n
 }
 
 const STATE_BADGE: Record<string, { label: string; bg: string; fg: string }> = {
-  draft:     { label: 'Draft',          bg: color.haze, fg: color.mute },
-  open:      { label: 'Open',           bg: '#DCFCE7', fg: '#16A34A' },
-  full:      { label: 'Full',           bg: '#FEF3C7', fg: '#92400E' },
-  waitlist:  { label: 'Waitlist open',  bg: '#EFF6FF', fg: '#2563EB' },
-  started:   { label: 'Happening now',  bg: '#DCFCE7', fg: '#16A34A' },
-  completed: { label: 'Completed',      bg: color.haze, fg: color.mute },
-  cancelled: { label: 'Cancelled',      bg: '#FEE2E2', fg: '#DC2626' },
-  archived:  { label: 'Archived',       bg: color.haze, fg: color.faint },
+  draft:     { label: tr('events.draft'),          bg: color.haze, fg: color.mute },
+  open:      { label: tr('events.open'),           bg: '#DCFCE7', fg: '#16A34A' },
+  full:      { label: tr('events.full'),           bg: '#FEF3C7', fg: '#92400E' },
+  waitlist:  { label: tr('events.waitlistOpen'),  bg: '#EFF6FF', fg: '#2563EB' },
+  started:   { label: tr('events.happeningNow'),  bg: '#DCFCE7', fg: '#16A34A' },
+  completed: { label: tr('events.completed'),      bg: color.haze, fg: color.mute },
+  cancelled: { label: tr('events.cancelled'),      bg: '#FEE2E2', fg: '#DC2626' },
+  archived:  { label: tr('events.archived'),       bg: color.haze, fg: color.faint },
 };
 
 const RSVP_OPTIONS: { key: EventRsvpStatus; label: string; emoji: string }[] = [
-  { key: 'going',      label: 'Going',      emoji: '✅' },
-  { key: 'maybe',      label: 'Maybe',      emoji: '🤔' },
-  { key: 'interested', label: 'Interested', emoji: '👀' },
-  { key: 'cant_go',   label: "Can't go",   emoji: '❌' },
+  { key: 'going',      label: tr('events.going3'),      emoji: '✅' },
+  { key: 'maybe',      label: tr('events.maybe2'),      emoji: '🤔' },
+  { key: 'interested', label: tr('events.interested'), emoji: '👀' },
+  { key: 'cant_go',   label: tr('events.cantGo'),   emoji: '❌' },
 ];
 
 const REPORT_REASONS = [
-  'Unsafe or dangerous',
-  'Spam or scam',
-  'Inappropriate content',
-  'Misleading information',
-  'Hateful or discriminatory',
-  'Other',
+  'Unsafe or dangerous', // i18n-ignore: this list is not shown; ReportSheet has its own
+  'Spam or scam', // i18n-ignore: not shown
+  'Inappropriate content', // i18n-ignore: not shown
+  'Misleading information', // i18n-ignore: not shown
+  'Hateful or discriminatory', // i18n-ignore: not shown
+  'Other', // i18n-ignore: not shown
 ];
 
 function relDateTime(iso: string | null | undefined): string {
-  if (!iso) return 'Date TBD';
+  if (!iso) return tr('events.dateTbd');
   const d = new Date(iso);
-  return d.toLocaleDateString(undefined, {
+  return formatDate(d, {
     weekday: 'short', month: 'short', day: 'numeric',
-  }) + ' · ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }) + ' · ' + formatTime(d, { hour: '2-digit', minute: '2-digit' });
 }
 
 /** Open the event location in the platform's native maps app (web falls back to Google Maps web URL). */
 function openMap(locationName: string | null, lat: number | null, lng: number | null, city: string | null) {
   if (lat == null && lng == null && !locationName) return;
   openMapsNavigation({
-    name: locationName ?? 'Event location',
+    name: locationName ?? withoutMarks(tr('events.eventLocation')),
     city,
     lat,
     lng,
@@ -178,7 +178,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
   /** Set when the API returns a private-event sentinel (isPrivate: true). */
   const [privateEvent, setPrivateEvent] = useState<PrivateEventPreview | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null); const [gone, setGone] = useState(false); // `gone`: the server has no such event (any more)
   const [showDashboard, setShowDashboard] = useState(false);
   const [showEditor, setShowEditor] = useState(false);
   const [showRsvpMenu, setShowRsvpMenu] = useState(false);
@@ -254,7 +254,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
       hideAttempt.current = null;
       setHiding(false);
       if (!res?.ok || !d || wrongEvent || !restricted) {
-        setError(res?.message ?? 'Failed to load event');
+        setError(res?.message ?? tr('events.failedToLoadEvent')); setGone(res?.status === 404 && res.code !== 'feature_disabled');
       } else {
         // Full private-event sentinel: minimal preview fields available.
         setPrivateEvent({
@@ -454,7 +454,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
     } else if (res.data && (res.data as any).alreadyAdded) {
       setAddedToTrip(true);
     } else {
-      Alert.alert('Could not add', res.message ?? 'Something went wrong adding this event to your trip.');
+      Alert.alert(tr('events.couldNotAdd'), res.message ?? tr('events.somethingWentWrongAddingEventTrip'));
     }
   }
 
@@ -473,29 +473,29 @@ function EventDetail({ params }: { params: EventDetailParams }) {
   }, [event?.id]);
 
   const REMINDER_OFFSETS: Array<{ label: string; minutesBefore: number }> = [
-    { label: '15 minutes before', minutesBefore: 15 },
-    { label: '1 hour before', minutesBefore: 60 },
-    { label: '1 day before', minutesBefore: 60 * 24 },
+    { label: tr('events.n15MinutesBefore'), minutesBefore: 15 },
+    { label: tr('events.n1HourBefore'), minutesBefore: 60 },
+    { label: tr('events.n1DayBefore'), minutesBefore: 60 * 24 },
   ];
 
   async function scheduleReminder(minutesBefore: number) {
     if (!event?.startsAt) return;
     const remindAt = new Date(new Date(event.startsAt).getTime() - minutesBefore * 60_000);
     if (remindAt.getTime() <= Date.now()) {
-      Alert.alert('Too late', 'That reminder time has already passed for this event.');
+      Alert.alert(tr('events.tooLate'), tr('events.thatReminderTimeHasAlreadyPassedEvent'));
       return;
     }
     setReminderBusy(true);
     const res = await createEventReminder(event.id, remindAt.toISOString());
     setReminderBusy(false);
     if (!res.ok || !res.data) {
-      Alert.alert('Could not set reminder', res.message ?? 'Something went wrong.');
+      Alert.alert(tr('events.couldNotSetReminder'), res.message ?? tr('common.somethingWentWrong2'));
       return;
     }
-    setReminder(res.data);
+    setReminder(res.data); const place = formatEventLocationLine(event.locationName, event.city);
     const notifId = await scheduleLocalNotificationAt(remindAt, {
       title: event.title,
-      body: `Starting soon — ${formatEventLocationLine(event.locationName, event.city)}`.trim(),
+      body: place ? tr('system.eventStartsSoonAt', { place }) : tr('system.eventStartsSoon'),
       data: { actionUrl: `/event/${event.id}`, url: `/event/${event.id}` },
     });
     reminderNotifIdRef.current = notifId;
@@ -507,7 +507,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
     const res = await deleteEventReminder(event.id, reminder.id);
     setReminderBusy(false);
     if (!res.ok) {
-      Alert.alert('Could not remove reminder', res.message ?? 'Something went wrong.');
+      Alert.alert(tr('events.couldNotRemoveReminder'), res.message ?? tr('common.somethingWentWrong2'));
       return;
     }
     await cancelScheduledNotification(reminderNotifIdRef.current);
@@ -524,36 +524,36 @@ function EventDetail({ params }: { params: EventDetailParams }) {
       // trip" web fallback).
       if (Platform.OS === 'web') {
         if (typeof window !== 'undefined' && window.confirm(
-          `Reminder set for ${new Date(reminder.remindAt).toLocaleString()}. Remove it?`
+          tr('events.reminderSetRemove', { dateTime: formatDateTime(reminder.remindAt) })
         )) {
           handleCancelReminder();
         }
         return;
       }
-      Alert.alert('Reminder set', `We'll remind you at ${new Date(reminder.remindAt).toLocaleString()}.`, [
-        { text: 'Keep it', style: 'cancel' },
-        { text: 'Remove reminder', style: 'destructive', onPress: forThisAccount(handleCancelReminder) },
+      Alert.alert(tr('events.reminderSet'), tr('events.wellRemindYouAt', { dateTime: formatDateTime(reminder.remindAt) }), [
+        { text: tr('events.keepIt'), style: 'cancel' },
+        { text: tr('events.removeReminder'), style: 'destructive', onPress: forThisAccount(handleCancelReminder) },
       ]);
       return;
     }
     if (!event.startsAt) {
       if (Platform.OS === 'web') {
-        if (typeof window !== 'undefined') window.alert('This event does not have a start time yet.');
+        if (typeof window !== 'undefined') window.alert(tr('events.thisEventDoesNotHaveStartTime'));
         return;
       }
-      Alert.alert('No date set', 'This event does not have a start time yet.');
+      Alert.alert(tr('events.noDateSet'), tr('events.thisEventDoesNotHaveStartTime'));
       return;
     }
     if (Platform.OS === 'web') {
       if (typeof window !== 'undefined') {
         const promptLabel = REMINDER_OFFSETS.map((o, i) => `${i + 1}) ${o.label}`).join('\n');
-        const choice = window.prompt(`Remind me:\n${promptLabel}\n\nEnter a number, or cancel.`);
-        const idx = choice ? parseInt(choice, 10) - 1 : -1;
+        const choice = window.prompt(tr('events.remindMeEnterNumberCancel', { promptLabel }));
+        const idx = (parseTypedInteger(choice) ?? 0) - 1;
         if (idx >= 0 && idx < REMINDER_OFFSETS.length) scheduleReminder(REMINDER_OFFSETS[idx].minutesBefore);
       }
       return;
     }
-    const options = [...REMINDER_OFFSETS.map((o) => o.label), 'Cancel'];
+    const options = [...REMINDER_OFFSETS.map((o) => o.label), tr('common.cancel')];
     const cancelButtonIndex = options.length - 1;
     if (Platform.OS === 'ios') {
       ActionSheetIOS.showActionSheetWithOptions(
@@ -565,18 +565,18 @@ function EventDetail({ params }: { params: EventDetailParams }) {
       );
     } else {
       Alert.alert(
-        'Remind me',
+        tr('events.remindMe'),
         undefined,
         [
           ...REMINDER_OFFSETS.map((o) => ({ text: o.label, onPress: () => schedule(o.minutesBefore) })),
-          { text: 'Cancel', style: 'cancel' as const },
+          { text: tr('common.cancel'), style: 'cancel' as const },
         ],
       );
     }
   }
 
   // ── Save ───────────────────────────────────────────────────────────────────
-  const saveLabel = isSaved === null ? 'Retry saved status' : isSaved ? 'Remove from saved' : 'Save event';
+  const saveLabel = isSaved === null ? tr('events.retrySavedStatus') : isSaved ? tr('events.removeFromSaved') : tr('events.saveEvent');
   async function handleSaveToggle() {
     if (!event || saving.current || loading) return;
     if (isSaved === null) return load();
@@ -590,7 +590,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
       if (!res?.ok && revision === loadRevision.current) {
         // A lost acknowledgement might hide a committed write. Roll back the
         // optimistic display, then read the owner before offering another write.
-        setIsSaved(isSaved); if (res) Alert.alert('Saved events', res.message ?? 'Could not confirm the change. Check whether this event is saved.');
+        setIsSaved(isSaved); if (res) Alert.alert(tr('events.savedEvents'), res.message ?? tr('events.couldNotConfirmChangeCheckWhetherEvent'));
         await load();
       }
     } finally {
@@ -628,7 +628,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
         params: {
           contextType: 'event',
           contextId: event.id,
-          contextLabel: event.title ?? 'Event Circle',
+          contextLabel: event.title ?? tr('events.eventCircle'),
           ...(event.endsAt ? { contextEndDate: event.endsAt } : {}),
           ...(isHost ? { isHost: 'true' } : {}),
         },
@@ -636,18 +636,18 @@ function EventDetail({ params }: { params: EventDetailParams }) {
     const goToCircleSettings = () =>
       router.push({
         pathname: '/circle-context-settings',
-        params: { contextType: 'event', contextId: event.id, contextLabel: event.title ?? 'this event' },
+        params: { contextType: 'event', contextId: event.id, contextLabel: event.title ?? tr('events.thisEvent') },
       } as any);
     if (Platform.OS === 'ios') {
       ActionSheetIOS.showActionSheetWithOptions(
         {
           options: [
             saveLabel,
-            'Share event',
-            'Find Your Circle',
-            'Circle sharing settings',
-            'Report event',
-            'Cancel',
+            tr('events.shareEvent'),
+            tr('events.findYourCircle'),
+            tr('events.circleSharingSettings'),
+            tr('events.reportEvent'),
+            tr('common.cancel'),
           ],
           cancelButtonIndex: 5,
           destructiveButtonIndex: 4,
@@ -663,11 +663,11 @@ function EventDetail({ params }: { params: EventDetailParams }) {
     } else {
       Alert.alert(event.title, undefined, [
         { text: saveLabel, onPress: toggleSaved },
-        { text: 'Share event', onPress: handleShare },
-        { text: 'Find Your Circle', onPress: goToCirclePresence },
-        { text: 'Circle sharing settings', onPress: goToCircleSettings },
-        { text: 'Report event', onPress: handleReport, style: 'destructive' },
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('events.shareEvent'), onPress: handleShare },
+        { text: tr('events.findYourCircle'), onPress: goToCirclePresence },
+        { text: tr('events.circleSharingSettings'), onPress: goToCircleSettings },
+        { text: tr('events.reportEvent'), onPress: handleReport, style: 'destructive' },
+        { text: tr('common.cancel'), style: 'cancel' },
       ]);
     }
   }
@@ -704,7 +704,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
     ? getAttendeeActionSet(event.myRole ?? null, displayState as EventLifecycleState)
     : { canRsvp: false, canLeave: false, canJoinWaitlist: false };
   const postponed = displayState === 'draft' && !isHost && ['going', 'maybe'].includes(event?.myRsvp ?? ''); // nobody can answer a draft that was never open
-  const stateBadge = postponed ? { ...STATE_BADGE.draft, label: 'Postponed' } : event ? (STATE_BADGE[displayState as string] ?? STATE_BADGE.open) : null;
+  const stateBadge = postponed ? { ...STATE_BADGE.draft, label: tr('events.postponed') } : event ? (STATE_BADGE[displayState as string] ?? STATE_BADGE.open) : null;
   // ── Eligibility gate ───────────────────────────────────────────────────────
   function getEligibilityBlock(): string | null {
     if (!event) return null;
@@ -713,12 +713,12 @@ function EventDetail({ params }: { params: EventDetailParams }) {
       const reason = viewerEligibility.reason as string | undefined;
       const parts: string[] = reason ? [reason] : [];
       if (!parts.length) {
-        if (event.verifiedOnly)    parts.push('verified identity required');
-        if (event.trustScoreMin)   parts.push(`trust score ≥${event.trustScoreMin} required`);
-        if (event.ageMin)          parts.push(`minimum age ${event.ageMin}`);
-        if (event.ageMax)          parts.push(`maximum age ${event.ageMax}`);
+        if (event.verifiedOnly)    parts.push(tr('events.gateVerified'));
+        if (event.trustScoreMin)   parts.push(tr('events.gateTrust', { min: event.trustScoreMin }));
+        if (event.ageMin)          parts.push(tr('events.gateAgeMin', { min: event.ageMin }));
+        if (event.ageMax)          parts.push(tr('events.gateAgeMax', { max: event.ageMax }));
       }
-      return parts.length ? parts.join(' · ') : 'You do not meet this event\'s requirements';
+      return parts.length ? parts.join(' · ') : tr('events.youDoNotMeetEventsRequirements');
     }
     return null;
   }
@@ -733,10 +733,10 @@ function EventDetail({ params }: { params: EventDetailParams }) {
         <>
           {/* Minimal back header for loading state */}
           <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-            <Pressable style={styles.headerBtn} onPress={() => returnToPreviousScreen('/(tabs)/events')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
+            <Pressable style={styles.headerBtn} onPress={() => returnToPreviousScreen('/(tabs)/events')} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr('common.goBack')}>
               <ArrowLeft size={22} color={color.ink} />
             </Pressable>
-            <Text style={styles.headerTitle} numberOfLines={1}>Event</Text>
+            <Text style={styles.headerTitle} numberOfLines={1}>{tr('events.event2')}</Text>
             <View style={styles.headerRight} />
           </View>
           <View style={styles.center}><ActivityIndicator color={color.signal} /></View>
@@ -745,20 +745,20 @@ function EventDetail({ params }: { params: EventDetailParams }) {
         <>
           {/* Private-wall header */}
           <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-            <Pressable style={styles.headerBtn} onPress={() => returnToPreviousScreen('/(tabs)/events')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
+            <Pressable style={styles.headerBtn} onPress={() => returnToPreviousScreen('/(tabs)/events')} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr('common.goBack')}>
               <ArrowLeft size={22} color={color.ink} />
             </Pressable>
-            <Text style={styles.headerTitle} numberOfLines={1}>Event</Text>
+            <Text style={styles.headerTitle} numberOfLines={1}>{tr('events.event2')}</Text>
             <View style={styles.headerRight} />
           </View>
           <View style={styles.center}>
             <Lock size={36} color={color.mute} style={{ marginBottom: space.md }} />
-            <Text style={styles.errorText}>This event is private.</Text>
+            <Text style={styles.errorText}>{tr('events.thisEventIsPrivate')}</Text>
             <Text style={[styles.errorText, { color: color.faint, marginTop: space.xs, fontSize: 13 }]}>
-              You need an invitation to view the details.
+              {tr('events.youNeedInvitationViewDetails')}
             </Text>
             <Pressable onPress={() => returnToPreviousScreen('/(tabs)/events')} style={[styles.retryBtn, { marginTop: space.lg }]}>
-              <Text style={styles.retryText}>Go back</Text>
+              <Text style={styles.retryText}>{tr('common.goBack')}</Text>
             </Pressable>
           </View>
         </>
@@ -766,17 +766,17 @@ function EventDetail({ params }: { params: EventDetailParams }) {
         <>
           {/* Minimal back header for error state */}
           <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-            <Pressable style={styles.headerBtn} onPress={() => returnToPreviousScreen('/(tabs)/events')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
+            <Pressable style={styles.headerBtn} onPress={() => returnToPreviousScreen('/(tabs)/events')} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr('common.goBack')}>
               <ArrowLeft size={22} color={color.ink} />
             </Pressable>
-            <Text style={styles.headerTitle} numberOfLines={1}>Event</Text>
+            <Text style={styles.headerTitle} numberOfLines={1}>{tr('events.event2')}</Text>
             <View style={styles.headerRight} />
           </View>
-          {(error.includes('404') || error.toLowerCase().includes('not found')) ? (
+          {gone ? (
             <View style={styles.center}>
-              <Text style={styles.errorText}>This event is no longer available.</Text>
+              <Text style={styles.errorText}>{tr('events.thisEventNoLongerAvailable')}</Text>
               <Pressable onPress={() => returnToPreviousScreen('/(tabs)/events')} style={styles.retryBtn}>
-                <Text style={styles.retryText}>Go back</Text>
+                <Text style={styles.retryText}>{tr('common.goBack')}</Text>
               </Pressable>
             </View>
           ) : seatUnconfirmed ? (
@@ -784,16 +784,16 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                unknown. Offer only another read — never a second Accept. */
             <View style={styles.center}>
               <Text style={styles.errorText} accessibilityRole="alert" accessibilityLiveRegion="polite">
-                We could not confirm your RSVP or waitlist status. Check again before trying to join.
+                {tr('events.weCouldNotConfirmRsvpWaitlistStatus')}
               </Text>
-              <Pressable onPress={load} style={styles.retryBtn} accessibilityRole="button" accessibilityLabel="Check again">
-                <Text style={styles.retryText}>Check again</Text>
+              <Pressable onPress={load} style={styles.retryBtn} accessibilityRole="button" accessibilityLabel={tr('events.checkAgain')}>
+                <Text style={styles.retryText}>{tr('events.checkAgain')}</Text>
               </Pressable>
             </View>
           ) : (
             <View style={styles.center}>
               <Text style={styles.errorText} accessibilityRole="alert" accessibilityLiveRegion="polite">{error}</Text>
-              <Pressable onPress={load} style={styles.retryBtn} accessibilityRole="button" accessibilityLabel="Retry"><Text style={styles.retryText}>Retry</Text></Pressable>
+              <Pressable onPress={load} style={styles.retryBtn} accessibilityRole="button" accessibilityLabel={tr('common.retry')}><Text style={styles.retryText}>{tr('common.retry')}</Text></Pressable>
             </View>
           )}
         </>
@@ -801,11 +801,11 @@ function EventDetail({ params }: { params: EventDetailParams }) {
         /* Private / invite-only event — show minimal wall, no address/times/attendees */
         <ScrollView contentContainerStyle={{ paddingBottom: barInset }} showsVerticalScrollIndicator={false}>
           <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-            <Pressable style={styles.headerBtn} onPress={() => returnToPreviousScreen('/(tabs)/events')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
+            <Pressable style={styles.headerBtn} onPress={() => returnToPreviousScreen('/(tabs)/events')} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr('common.goBack')}>
               <ArrowLeft size={22} color={color.ink} />
             </Pressable>
             <Text style={styles.headerTitle} numberOfLines={1}>
-              {privateEvent.title ?? 'Private Event'}
+              {privateEvent.title ?? tr('events.privateEvent')}
             </Text>
             <View style={styles.headerRight} />
           </View>
@@ -817,16 +817,16 @@ function EventDetail({ params }: { params: EventDetailParams }) {
       ) : event && (event.state === 'cancelled' || event.state === 'archived') ? (
         <>
           <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-            <Pressable style={styles.headerBtn} onPress={() => returnToPreviousScreen('/(tabs)/events')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
+            <Pressable style={styles.headerBtn} onPress={() => returnToPreviousScreen('/(tabs)/events')} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr('common.goBack')}>
               <ArrowLeft size={22} color={color.ink} />
             </Pressable>
-            <Text style={styles.headerTitle} numberOfLines={1}>{event.title ?? 'Event'}</Text>
+            <Text style={styles.headerTitle} numberOfLines={1}>{event.title ?? tr('events.event2')}</Text>
             <View style={styles.headerRight} />
           </View>
           <View style={styles.center}>
-            <Text style={styles.errorText}>This event is no longer available.</Text>
+            <Text style={styles.errorText}>{tr('events.thisEventNoLongerAvailable')}</Text>
             <Pressable onPress={() => returnToPreviousScreen('/(tabs)/events')} style={styles.retryBtn}>
-              <Text style={styles.retryText}>Go back</Text>
+              <Text style={styles.retryText}>{tr('common.goBack')}</Text>
             </Pressable>
           </View>
         </>
@@ -834,10 +834,10 @@ function EventDetail({ params }: { params: EventDetailParams }) {
         <ScrollView contentContainerStyle={{ paddingBottom: barInset }} onScroll={navBarScrollHandler} scrollEventThrottle={16}>
           {/* Header scrolls with event content */}
           <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-            <Pressable style={styles.headerBtn} onPress={() => returnToPreviousScreen('/(tabs)/events')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
+            <Pressable style={styles.headerBtn} onPress={() => returnToPreviousScreen('/(tabs)/events')} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr('common.goBack')}>
               <ArrowLeft size={22} color={color.ink} />
             </Pressable>
-            <Text style={styles.headerTitle} numberOfLines={1}>{event?.title ?? 'Event'}</Text>
+            <Text style={styles.headerTitle} numberOfLines={1}>{event?.title ?? tr('events.event2')}</Text>
             <View style={styles.headerRight}>
               {event && (
                 <StampButton
@@ -854,7 +854,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                   {saveLoading
                     ? <ActivityIndicator size="small" color={color.mute} />
                     : isSaved === null
-                      ? <Text style={styles.entryBtnText}>Retry</Text>
+                      ? <Text style={styles.entryBtnText}>{tr('common.retry')}</Text>
                     : isSaved
                       ? <BookmarkCheck size={20} color={color.signal} />
                       : <Bookmark size={20} color={color.mute} />}
@@ -866,17 +866,17 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                   onPress={handleShare}
                   hitSlop={8}
                   accessibilityRole="button"
-                  accessibilityLabel="Share this event"
+                  accessibilityLabel={tr('events.shareThisEvent')}
                 >
                   <PortavaShareIcon size={20} color={color.mute} />
                 </Pressable>
               )}
               {isHost ? (
-                <Pressable style={styles.headerBtn} accessibilityRole="button" accessibilityLabel="Open host dashboard" onPress={() => setShowDashboard(true)} hitSlop={8}>
+                <Pressable style={styles.headerBtn} accessibilityRole="button" accessibilityLabel={tr('events.openHostDashboard')} onPress={() => setShowDashboard(true)} hitSlop={8}>
                   <Settings size={20} color={color.ink} />
                 </Pressable>
               ) : event ? (
-                <Pressable style={styles.headerBtn} accessibilityRole="button" accessibilityLabel="Event options" onPress={handleOverflow} hitSlop={8}>
+                <Pressable style={styles.headerBtn} accessibilityRole="button" accessibilityLabel={tr('events.eventOptions')} onPress={handleOverflow} hitSlop={8}>
                   <MoreVertical size={20} color={color.mute} />
                 </Pressable>
               ) : null}
@@ -892,7 +892,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                 style={styles.cover}
               />
               <View style={styles.promoVideoBadge}>
-                <Text style={styles.promoVideoText}>Promotional video</Text>
+                <Text style={styles.promoVideoText}>{tr('events.promotionalVideo')}</Text>
               </View>
             </>
           ) : (
@@ -942,7 +942,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                 <Text style={[styles.stateBadgeText, { color: stateBadge.fg }]}>{stateBadge.label}</Text>
               </View>
             )}
-            {postponed && <Text style={styles.meta}>The host postponed this event. The date below may change.</Text>}
+            {postponed && <Text style={styles.meta}>{tr('events.theHostPostponedEventDateBelowMay')}</Text>}
 
             {/* Title */}
             <Text style={styles.title}>{event.title}</Text>
@@ -951,7 +951,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
             {event.category ? (
               <View style={styles.metaRow}>
                 <Star size={14} color={color.mute} />
-                <Text style={styles.meta}>{event.category}</Text>
+                <Text style={styles.meta}>{categoryToShow(event.category)}</Text>
               </View>
             ) : null}
 
@@ -963,7 +963,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
             {event.endsAt && (
               <View style={styles.metaRow}>
                 <Clock size={14} color={color.mute} />
-                <Text style={styles.meta}>Ends {relDateTime(event.endsAt)}</Text>
+                <Text style={styles.meta}>{tr('events.ends2', { relDateTime: relDateTime(event.endsAt) })}</Text>
               </View>
             )}
 
@@ -986,13 +986,13 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                 style={styles.mapTile}
                 onPress={() => openMap(event.locationName, event.locationLat, event.locationLng, event.city)}
                 accessibilityRole="button"
-                accessibilityLabel="Open location in maps"
+                accessibilityLabel={tr('events.openLocationInMaps')}
               >
                 <View style={styles.mapTileInner}>
                   <Map size={22} color={color.signal} />
                   <View style={{ flex: 1 }}>
                     <Text style={styles.mapTileTitle}>
-                      {event.locationName ?? `${event.locationLat?.toFixed(4)}, ${event.locationLng?.toFixed(4)}`}
+                      {event.locationName ?? ltrText(`${event.locationLat?.toFixed(4)}, ${event.locationLng?.toFixed(4)}`)}
                     </Text>
                     {event.city && <Text style={styles.mapTileCity}>{event.city}</Text>}
                   </View>
@@ -1001,7 +1001,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                 {!event.showExactLocation && !event.isHost && event.myRsvp !== 'going' && (
                   <View style={styles.mapTilePrivate}>
                     <Lock size={11} color={color.mute} />
-                    <Text style={styles.mapTilePrivateText}>Exact location shown after RSVP</Text>
+                    <Text style={styles.mapTilePrivateText}>{tr('events.exactLocationShownAfterRsvp')}</Text>
                   </View>
                 )}
               </Pressable>
@@ -1011,8 +1011,8 @@ function EventDetail({ params }: { params: EventDetailParams }) {
             <View style={styles.metaRow}>
               <Users size={14} color={color.mute} />
               <Text style={styles.meta}>
-                {event.counts?.going ?? 0} going{event.maxAttendees ? ` · ${event.maxAttendees} max` : ''}
-                {(event.waitlistCount ?? 0) > 0 ? ` · ${event.waitlistCount} waitlisted` : ''}
+                {[tr('events.goingCount', { count: event.counts?.going ?? 0 }), event.maxAttendees ? tr('events.maxCount', { max: event.maxAttendees }) : '', (event.waitlistCount ?? 0) > 0 ? tr('events.waitlistedCount', { count: event.waitlistCount }) : ''].filter(Boolean).join(' · ')
+}
               </Text>
             </View>
 
@@ -1021,7 +1021,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
               <View style={styles.eligibilityBlock}>
                 <Shield size={15} color="#B45309" />
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.eligibilityTitle}>You can't join this event</Text>
+                  <Text style={styles.eligibilityTitle}>{tr('events.youCantJoinEvent')}</Text>
                   <Text style={styles.eligibilityDesc}>{eligibilityBlock}</Text>
                 </View>
               </View>
@@ -1030,33 +1030,33 @@ function EventDetail({ params }: { params: EventDetailParams }) {
             {/* Eligibility requirements box */}
             {(event.trustScoreMin || event.ageMin || event.ageMax || event.verifiedOnly || (event.priceType === 'external' && event.priceUrl)) && (
               <View style={styles.gateBox}>
-                <Text style={styles.gateBoxTitle}>Requirements</Text>
+                <Text style={styles.gateBoxTitle}>{tr('events.requirements')}</Text>
                 {event.verifiedOnly && (
                   <View style={styles.gateRow}>
                     <Shield size={13} color="#7C3AED" />
-                    <Text style={styles.gateText}>Verified identity required</Text>
+                    <Text style={styles.gateText}>{tr('events.verifiedIdentityRequired')}</Text>
                   </View>
                 )}
                 {event.trustScoreMin ? (
                   <View style={styles.gateRow}>
                     <Star size={13} color="#D97706" />
-                    <Text style={styles.gateText}>Trust score ≥ {event.trustScoreMin}</Text>
+                    <Text style={styles.gateText}>{tr('events.trustScore', { trustScoreMin: event.trustScoreMin })}</Text>
                   </View>
                 ) : null}
                 {(event.ageMin || event.ageMax) && (
                   <View style={styles.gateRow}>
                     <Check size={13} color="#059669" />
                     <Text style={styles.gateText}>
-                      Ages {event.ageMin ? `${event.ageMin}+` : ''}
-                      {event.ageMin && event.ageMax ? '–' : ''}
-                      {event.ageMax ?? ''}
+                      {agesText(event.ageMin, event.ageMax)
+
+}
                     </Text>
                   </View>
                 )}
                 {event.priceType === 'external' && event.priceUrl && (
                   <View style={styles.gateRow}>
                     <Link size={13} color="#2563EB" />
-                    <Text style={[styles.gateText, { color: '#2563EB' }]}>External ticketing required</Text>
+                    <Text style={[styles.gateText, { color: '#2563EB' }]}>{tr('events.externalTicketingRequired')}</Text>
                   </View>
                 )}
               </View>
@@ -1073,7 +1073,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
               >
                 <Avatar uri={event.host.avatarUrl ?? ''} size={36} />
                 <View>
-                  <Text style={styles.hostLabel}>Hosted by</Text>
+                  <Text style={styles.hostLabel}>{tr('events.hostedBy2')}</Text>
                   <Text style={styles.hostName}>{primaryIdentityText({ displayName: event.host.displayName, handle: event.host.handle })}</Text>
                 </View>
               </Pressable>
@@ -1089,7 +1089,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                 ))}
                 {(event.counts?.going ?? 0) > 5 && (
                   <View style={[styles.avatarOverlap, styles.avatarMore]}>
-                    <Text style={styles.avatarMoreText}>+{(event.counts?.going ?? 0) - 5}</Text>
+                    <Text style={styles.avatarMoreText}>{ltrText(`+${(event.counts?.going ?? 0) - 5}`)}</Text>
                   </View>
                 )}
               </View>
@@ -1100,10 +1100,10 @@ function EventDetail({ params }: { params: EventDetailParams }) {
               <View style={styles.waitlistBanner}>
                 <Clock size={14} color="#2563EB" />
                 <Text style={styles.waitlistText}>
-                  Waitlisted — #{event.myWaitlistPosition} in queue
-                  {offerDeadline !== null
-                    ? ` · Offer expires ${new Date(offerDeadline).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
-                    : ''}
+                  {offerDeadline !== null ? tr('events.waitlistedQueueOfferExpires', { myWaitlistPosition: event.myWaitlistPosition, time: formatTime(offerDeadline, { hour: '2-digit', minute: '2-digit' }) }) : tr('events.waitlistedInQueue', { myWaitlistPosition: event.myWaitlistPosition })
+
+
+}
                 </Text>
               </View>
             )}
@@ -1124,11 +1124,11 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                 style={styles.seeDestinationRow}
                 onPress={() => router.push(`/place/${(event as any).canonicalPlaceId}` as any)}
                 accessibilityRole="link"
-                accessibilityLabel={`See ${canonicalEventPlace.name} destination page`}
+                accessibilityLabel={tr('events.seeDestinationPage', { name: canonicalEventPlace.name })}
               >
                 <MapPin size={14} color={color.signal} />
                 <Text style={styles.seeDestinationText}>
-                  📍 {canonicalEventPlace.name} — See destination →
+                  {tr('events.seeDestination', { name: canonicalEventPlace.name })}
                 </Text>
               </Pressable>
             ) : null}
@@ -1138,7 +1138,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
               <View style={styles.safetyBox}>
                 <View style={styles.safetyHeader}>
                   <Shield size={14} color="#7C3AED" />
-                  <Text style={styles.safetyTitle}>Safety notes</Text>
+                  <Text style={styles.safetyTitle}>{tr('events.safetyNotes')}</Text>
                 </View>
                 <Text style={styles.safetyText}>{(event as any).safetyNotes}</Text>
               </View>
@@ -1152,24 +1152,24 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                   // REV-020: only an https link is handed to the OS. A stored link with any
                   // other scheme (javascript:, intent:, http:) is never opened.
                   const url = openableTicketLink(event.priceUrl);
-                  if (!url) { Alert.alert('Ticket link', 'This ticket link cannot be opened. Ask the host for the link.'); return; }
+                  if (!url) { Alert.alert(tr('events.ticketLink'), tr('events.thisTicketLinkCannotOpenedAskHost')); return; }
                   const supported = await Linking.canOpenURL(url).catch(() => false);
                   if (supported) {
                     Linking.openURL(url).catch(() =>
-                      Alert.alert('Could not open link', 'Copy the URL and open it in your browser.'),
+                      Alert.alert(tr('events.couldNotOpenLink'), tr('events.copyUrlOpenBrowser')),
                     );
                   } else {
-                    Alert.alert('Ticket link', url);
+                    Alert.alert(tr('events.ticketLink'), url);
                   }
                 }}
               >
                 <Link size={14} color="#2563EB" />
-                <Text style={styles.ticketBtnText}>Get tickets</Text>
+                <Text style={styles.ticketBtnText}>{tr('events.getTickets')}</Text>
               </Pressable>
             ) : (
               <View style={styles.freeTag}>
                 <Check size={12} color="#16A34A" />
-                <Text style={styles.freeTagText}>Free event</Text>
+                <Text style={styles.freeTagText}>{tr('events.freeEvent')}</Text>
               </View>
             )}
 
@@ -1178,7 +1178,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
               {event.chatEnabled && (
                 <Pressable style={styles.entryBtn} onPress={handleJoinChat}>
                   <MessageSquare size={16} color={color.signal} />
-                  <Text style={styles.entryBtnText}>Event chat</Text>
+                  <Text style={styles.entryBtnText}>{tr('events.eventChat')}</Text>
                 </Pressable>
               )}
               {/* Reminders */}
@@ -1191,7 +1191,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                   ? <ActivityIndicator size="small" color={color.signal} />
                   : <Bell size={16} color={reminder ? '#16A34A' : color.signal} />}
                 <Text style={[styles.entryBtnText, reminder && { color: '#16A34A' }]}>
-                  {reminder ? 'Reminder set' : 'Reminders'}
+                  {reminder ? tr('events.reminderSet') : tr('events.reminders')}
                 </Text>
               </Pressable>
               {/* Add to trip / Add to Itinerary */}
@@ -1207,7 +1207,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                       ? <Check size={16} color="#16A34A" />
                       : <Briefcase size={16} color={color.signal} />}
                   <Text style={[styles.entryBtnText, addedToTrip && { color: '#16A34A' }]}>
-                    {addedToTrip ? 'Added!' : 'Add to Itinerary'}
+                    {addedToTrip ? tr('events.added') : tr('events.addToItinerary')}
                   </Text>
                 </Pressable>
               ) : (
@@ -1216,7 +1216,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                   onPress={() => router.push({ pathname: '/trips', params: { addEventId: event.id, ...(evidence ? { menuResponse: evidence } : {}) } } as any)}
                 >
                   <Briefcase size={16} color={color.signal} />
-                  <Text style={styles.entryBtnText}>Add to trip</Text>
+                  <Text style={styles.entryBtnText}>{tr('events.addToTrip')}</Text>
                 </Pressable>
               )}
               {evidence && (
@@ -1235,10 +1235,10 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                     hideAttempt.current = null;
                     setHiding(false);
                     if (hidden) returnToPreviousScreen('/(tabs)/events');
-                    else Alert.alert('Could not hide event', 'Refresh the event list and try again.');
+                    else Alert.alert(tr('events.couldNotHideEvent'), tr('events.refreshEventListTryAgain'));
                   }}
                 >
-                  <Text style={styles.entryBtnText}>{hiding ? 'Hiding suggestion…' : 'Hide from my suggestions'}</Text>
+                  <Text style={styles.entryBtnText}>{hiding ? tr('events.hidingSuggestion') : tr('events.hideFromMySuggestions')}</Text>
                 </Pressable>
               )}
               {/* Map — open native maps */}
@@ -1248,7 +1248,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                   onPress={() => openMap(event.locationName, event.locationLat, event.locationLng, event.city)}
                 >
                   <Compass size={16} color={color.signal} />
-                  <Text style={styles.entryBtnText}>Directions</Text>
+                  <Text style={styles.entryBtnText}>{tr('events.directions')}</Text>
                 </Pressable>
               )}
             </View>
@@ -1270,10 +1270,10 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                     <Users size={18} color="#0369A1" />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.findBuddyTitle}>Find a Buddy</Text>
-                    <Text style={styles.findBuddySub}>Connect with a local buddy in {event.city}</Text>
+                    <Text style={styles.findBuddyTitle}>{tr('events.findABuddy')}</Text>
+                    <Text style={styles.findBuddySub}>{tr('events.connectLocalBuddy', { city: event.city ?? '' })}</Text>
                   </View>
-                  <ChevronDown size={14} color="#0369A1" style={{ transform: [{ rotate: '-90deg' }] }} />
+                  <ChevronDown size={14} color="#0369A1" style={{ transform: [{ rotate: isRTL() ? '90deg' : '-90deg' }] }} />
                 </Pressable>
 
                 {/* Buddy preview cards */}
@@ -1298,8 +1298,8 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                           router.push(url as any);
                         }}
                       >
-                        <Text style={styles.seeAllBuddiesText}>See all buddies in {event.city}</Text>
-                        <ChevronDown size={13} color="#0369A1" style={{ transform: [{ rotate: '-90deg' }] }} />
+                        <Text style={styles.seeAllBuddiesText}>{tr('events.seeAllBuddiesIn', { city: event.city ?? '' })}</Text>
+                        <ChevronDown size={13} color="#0369A1" style={{ transform: [{ rotate: isRTL() ? '90deg' : '-90deg' }] }} />
                       </Pressable>
                     </>
                   ) : null}
@@ -1328,7 +1328,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
             {!isHost && (
               <Pressable style={styles.reportLink} onPress={handleReport}>
                 <Flag size={13} color={color.faint} />
-                <Text style={styles.reportLinkText}>Report this event</Text>
+                <Text style={styles.reportLinkText}>{tr('events.reportThisEvent')}</Text>
               </Pressable>
             )}
 
@@ -1352,17 +1352,17 @@ function EventDetail({ params }: { params: EventDetailParams }) {
           {displayState === 'completed' ? (
             /* ① Ended — show no actions; reviews are shown in the scroll body */
             <View style={styles.cancelledNote}>
-              <Text style={styles.cancelledText}>This event has ended</Text>
+              <Text style={styles.cancelledText}>{tr('events.thisEventHasEnded')}</Text>
             </View>
           ) : event.state === 'cancelled' || event.state === 'archived' ? (
             /* ② Cancelled / archived */
             <View style={styles.cancelledNote}>
-              <Text style={styles.cancelledText}>This event was {event.state}</Text>
+              <Text style={styles.cancelledText}>{event.state === 'cancelled' ? tr('events.thisEventWasCancelled') : tr('events.thisEventWasArchived')}</Text>
             </View>
           ) : seatUnconfirmed ? (
             /* No seat action until a fresh read decides. */
             <View style={styles.cancelledNote}>
-              <Text style={styles.cancelledText} accessibilityRole="alert" accessibilityLiveRegion="polite">Checking your RSVP and waitlist status…</Text>
+              <Text style={styles.cancelledText} accessibilityRole="alert" accessibilityLiveRegion="polite">{tr('events.checkingRsvpWaitlistStatus')}</Text>
             </View>
           ) : eligibilityBlock ? (
             /* ③ Eligibility gate */
@@ -1374,12 +1374,12 @@ function EventDetail({ params }: { params: EventDetailParams }) {
             /* ③b Owner — RSVP is meaningless for the host; open the same
                Host Dashboard the Settings icon opens, instead of showing RSVP. */
             <Pressable style={styles.rsvpBtn} onPress={() => setShowDashboard(true)}>
-              <Text style={styles.rsvpBtnText}>Manage Event</Text>
+              <Text style={styles.rsvpBtnText}>{tr('events.manageEvent')}</Text>
             </Pressable>
           ) : event.rsvpClosed && !event.myRsvp ? (
             /* ④ RSVPs closed — already RSVP'd viewers still see their status above */
             <View style={styles.cancelledNote}>
-              <Text style={styles.cancelledText}>RSVPs are closed for this event</Text>
+              <Text style={styles.cancelledText}>{tr('events.rsvpsClosedEvent')}</Text>
             </View>
           ) : event.myRsvp ? (
             /* ⑤ Already RSVP'd — show current status + change dropdown */
@@ -1388,19 +1388,19 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                 style={styles.rsvpCurrentBtn}
                 ref={rsvpFocus.opener}
                 accessibilityRole="button"
-                accessibilityLabel={`Change RSVP, ${RSVP_OPTIONS.find(o => o.key === event.myRsvp)?.label ?? 'Going'}`}
+                accessibilityLabel={tr('events.changeRsvp', { label: RSVP_OPTIONS.find(o => o.key === event.myRsvp)?.label ?? tr('events.going3') })}
                 accessibilityState={{ expanded: showRsvpMenu, busy: rsvpLoading }}
                 onPress={() => setShowRsvpMenu(true)}
                 disabled={rsvpLoading}
               >
                 <Text style={styles.rsvpCurrentText}>
-                  {RSVP_OPTIONS.find((o) => o.key === event.myRsvp)?.label ?? 'Going'}{' '}
+                  {RSVP_OPTIONS.find((o) => o.key === event.myRsvp)?.label ?? tr('events.going3')}{' '}
                   {RSVP_OPTIONS.find((o) => o.key === event.myRsvp)?.emoji}
                 </Text>
                 <ChevronDown size={14} color={color.ink} />
               </Pressable>
               {event.chatThreadId && event.chatEnabled && (
-                <Pressable style={styles.chatBtn} accessibilityRole="button" accessibilityLabel="Open event chat" onPress={handleJoinChat}>
+                <Pressable style={styles.chatBtn} accessibilityRole="button" accessibilityLabel={tr('events.openEventChat')} onPress={handleJoinChat}>
                   <MessageSquare size={18} color={color.ink} />
                 </Pressable>
               )}
@@ -1409,79 +1409,79 @@ function EventDetail({ params }: { params: EventDetailParams }) {
             /* ⑤ Invite-only — request sent, waiting */
             <View style={styles.requestSentRow}>
               <Check size={15} color="#059669" />
-              <Text style={styles.requestSentText}>Request sent — waiting for host approval</Text>
+              <Text style={styles.requestSentText}>{tr('events.requestSentWaitingHostApproval')}</Text>
             </View>
           ) : event.visibility === 'invite_only' ? (
             /* ⑥ Invite-only — no request yet */
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Request to join"
+              accessibilityLabel={tr('events.requestToJoin2')}
               accessibilityState={{ busy: Boolean(rsvpLoading) }}
               style={styles.rsvpBtn} onPress={handleSendRequest} disabled={rsvpLoading}>
               {rsvpLoading
                 ? <ActivityIndicator color={color.onInk} />
-                : <Text style={styles.rsvpBtnText}>Request to join</Text>}
+                : <Text style={styles.rsvpBtnText}>{tr('events.requestToJoin2')}</Text>}
             </Pressable>
           ) : waitlistUiState === 'offer_pending' ? (
             /* ⑦ Waitlist offer active — user must accept before expiry */
             <View style={styles.offerRow}>
               <Pressable style={styles.rsvpBtn} onPress={handleAcceptOffer} disabled={rsvpLoading}
-                accessibilityRole="button" accessibilityLabel="Accept spot offer" accessibilityState={{ disabled: rsvpLoading, busy: rsvpLoading }}>
+                accessibilityRole="button" accessibilityLabel={tr('events.acceptSpotOffer')} accessibilityState={{ disabled: rsvpLoading, busy: rsvpLoading }}>
                 {rsvpLoading
                   ? <ActivityIndicator color={color.onInk} />
-                  : <Text style={styles.rsvpBtnText}>Accept spot offer</Text>}
+                  : <Text style={styles.rsvpBtnText}>{tr('events.acceptSpotOffer')}</Text>}
               </Pressable>
               <Pressable style={styles.leaveWaitlistBtn} onPress={handleLeaveWaitlist} disabled={rsvpLoading}
-                accessibilityRole="button" accessibilityLabel="Leave waitlist" accessibilityState={{ disabled: rsvpLoading }}>
-                <Text style={styles.leaveWaitlistText}>Leave waitlist</Text>
+                accessibilityRole="button" accessibilityLabel={tr('events.leaveWaitlist')} accessibilityState={{ disabled: rsvpLoading }}>
+                <Text style={styles.leaveWaitlistText}>{tr('events.leaveWaitlist')}</Text>
               </Pressable>
             </View>
           ) : waitlistUiState === 'offer_expired' ? (
             /* ⑧ Offer window passed — stay on waitlist or leave */
             <View style={styles.offerRow}>
               <View style={[styles.cancelledNote, { flex: 1 }]}>
-                <Text style={styles.cancelledText}>Your spot offer expired</Text>
+                <Text style={styles.cancelledText}>{tr('events.yourSpotOfferExpired')}</Text>
               </View>
               <Pressable style={styles.leaveWaitlistBtn} onPress={handleLeaveWaitlist} disabled={rsvpLoading}
-                accessibilityRole="button" accessibilityLabel="Leave waitlist" accessibilityState={{ disabled: rsvpLoading }}>
-                <Text style={styles.leaveWaitlistText}>Leave waitlist</Text>
+                accessibilityRole="button" accessibilityLabel={tr('events.leaveWaitlist')} accessibilityState={{ disabled: rsvpLoading }}>
+                <Text style={styles.leaveWaitlistText}>{tr('events.leaveWaitlist')}</Text>
               </Pressable>
             </View>
           ) : waitlistUiState === 'on_waitlist' ? (
             /* ⑨ On waitlist, no offer yet */
             <Pressable style={styles.leaveWaitlistBtn} onPress={handleLeaveWaitlist} disabled={rsvpLoading}
-              accessibilityRole="button" accessibilityLabel="Leave waitlist" accessibilityState={{ disabled: rsvpLoading }}>
-              <Text style={styles.leaveWaitlistText}>Leave waitlist</Text>
+              accessibilityRole="button" accessibilityLabel={tr('events.leaveWaitlist')} accessibilityState={{ disabled: rsvpLoading }}>
+              <Text style={styles.leaveWaitlistText}>{tr('events.leaveWaitlist')}</Text>
             </Pressable>
           ) : attendeeActions.canJoinWaitlist && event.waitlistEnabled ? (
             /* ⑩ Full + waitlist enabled — join waitlist */
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Join waitlist"
+              accessibilityLabel={tr('events.joinWaitlist')}
               accessibilityState={{ busy: Boolean(rsvpLoading) }}
               style={styles.waitlistBtn} onPress={handleJoinWaitlist} disabled={rsvpLoading}>
               {rsvpLoading
                 ? <ActivityIndicator color="#fff" />
-                : <Text style={styles.waitlistBtnText}>Join waitlist</Text>}
+                : <Text style={styles.waitlistBtnText}>{tr('events.joinWaitlist')}</Text>}
             </Pressable>
           ) : ['full', 'waitlist'].includes(event.state) && !event.waitlistEnabled ? (
             /* ⑪ Full, no waitlist */
             <View style={styles.cancelledNote}>
-              <Text style={styles.cancelledText}>This event is full — no waitlist available</Text>
+              <Text style={styles.cancelledText}>{tr('events.thisEventFullNoWaitlistAvailable')}</Text>
             </View>
           ) : attendeeActions.canRsvp ? (
             /* ⑫ Open/started and not banned — RSVP picker */
             <Pressable
               style={styles.rsvpBtn}
               ref={rsvpFocus.opener}
-              accessibilityRole="button" accessibilityLabel="RSVP"
+              accessibilityRole="button" accessibilityLabel={tr('events.rsvp')}
               accessibilityState={{ expanded: showRsvpMenu, busy: rsvpLoading }}
               onPress={() => setShowRsvpMenu(true)}
               disabled={rsvpLoading}
             >
               {rsvpLoading
                 ? <ActivityIndicator color={color.onInk} />
-                : <Text style={styles.rsvpBtnText}>RSVP</Text>}
+                : <Text style={styles.rsvpBtnText}>{tr('events.rsvp')}</Text>}
             </Pressable>
           ) : null}
         </View>
@@ -1492,7 +1492,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
         onRequestClose={dismissRsvpMenu} onDismiss={rsvpFocus.onDismiss}>
         <View style={styles.rsvpMenuOverlay} accessibilityViewIsModal onAccessibilityEscape={dismissRsvpMenu}>
           <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button"
-            accessibilityLabel="Close RSVP menu" onPress={dismissRsvpMenu} />
+            accessibilityLabel={tr('events.closeRsvpMenu')} onPress={dismissRsvpMenu} />
           {event && <View style={[styles.rsvpMenu, { bottom: insets.bottom + 80 }]}>
             {RSVP_OPTIONS.filter((o) => !postponed && (event.rsvpOptions ?? []).includes(o.key)).map((o) => (
               <Pressable
@@ -1508,7 +1508,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
             ))}
             {event.myRsvp && (
               <Pressable style={styles.rsvpMenuLeave} accessibilityRole="button" disabled={rsvpLoading} onPress={() => { setShowRsvpMenu(false); handleLeave(); }}>
-                <Text style={styles.rsvpMenuLeaveText}>Remove RSVP</Text>
+                <Text style={styles.rsvpMenuLeaveText}>{tr('events.removeRsvp')}</Text>
               </Pressable>
             )}
           </View>}
@@ -1561,8 +1561,8 @@ const styles = StyleSheet.create({
   retryText:          { ...t.small, color: color.onInk, fontWeight: '700' },
   cover:              { width: '100%', height: 220 },
   coverPlaceholder:   { backgroundColor: color.haze, alignItems: 'center', justifyContent: 'center' },
-  aiCoverLabel:       { position: 'absolute', bottom: 8, left: 8 },
-  promoVideoBadge:    { backgroundColor: 'rgba(0,0,0,0.55)', paddingHorizontal: space.md, paddingVertical: 4, alignSelf: 'flex-start', marginLeft: space.lg, marginTop: -28, borderRadius: radius.pill, zIndex: 1 },
+  aiCoverLabel:       { position: 'absolute', bottom: 8, start: 8 },
+  promoVideoBadge:    { backgroundColor: 'rgba(0,0,0,0.55)', paddingHorizontal: space.md, paddingVertical: 4, alignSelf: 'flex-start', marginStart: space.lg, marginTop: -28, borderRadius: radius.pill, zIndex: 1 },
   promoVideoText:     { color: '#fff', fontSize: 11, fontWeight: '700' },
   body:               { padding: space.lg, gap: space.md },
   stateBadge:         { alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill },
@@ -1591,8 +1591,8 @@ const styles = StyleSheet.create({
   hostRow:            { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze },
   hostLabel:          { ...t.small, color: color.mute },
   hostName:           { ...t.body, color: color.ink, fontWeight: '700' },
-  attendeeRow:        { flexDirection: 'row', alignItems: 'center', marginLeft: 4 },
-  avatarOverlap:      { marginRight: -8 },
+  attendeeRow:        { flexDirection: 'row', alignItems: 'center', marginStart: 4 },
+  avatarOverlap:      { marginEnd: -8 },
   avatarMore:         { width: avatar.s32, height: avatar.s32, borderRadius: avatar.s32 / 2, backgroundColor: color.haze, alignItems: 'center', justifyContent: 'center' },
   avatarMoreText:     { ...t.stamp, color: color.mute, fontSize: 11 },
   waitlistBanner:     { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#EFF6FF', borderRadius: radius.md, padding: space.md },

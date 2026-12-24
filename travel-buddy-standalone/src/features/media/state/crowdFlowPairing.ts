@@ -46,7 +46,7 @@ import type { MapObject } from '../../../types/mapObjects.ts';
 import { FRESHNESS_THRESHOLDS_MS, isRenderable, mayRenderAsLive } from '../../../types/mapObjects.ts';
 import { isAggregateGeometry, meetsCohortFloor } from '../../../components/map/CrowdFlowLine.tsx';
 import type { FreshnessClass } from '../types/media.ts';
-import type { MediaMapCluster } from './mediaMapStore.ts';
+import type { MediaMapCluster } from './mediaMapStore.ts'; import { tr } from '../../../i18n/index.ts';
 
 /**
  * Fewer listed places than this and an end pairs with nothing. It MIRRORS the
@@ -236,7 +236,7 @@ function pairEnd(end: ServedFlowEnd, recentByPlace: ReadonlyMap<string, MediaMap
 
 /** The spec's own sentence (§22). "Appears": an aggregate of signals, never a certainty. */
 export function movementSentence(toZoneName: string): string {
-  return `Activity appears to be moving toward ${toZoneName}`;
+  return tr('media.activityAppearsMovingToward', { toZoneName });
 }
 
 /**

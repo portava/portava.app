@@ -10,7 +10,7 @@
  * a notification to the appellant.
  */
 
-import { insertInAppNotice } from "../services/notifications/insertInAppNotice.js";
+import { insertInAppNotice } from "../services/notifications/insertInAppNotice.js"; import { noticeLocale, ownWords } from "../services/notifications/noticeLanguage.js"; import { tr, type MessageKey } from "../i18n/index.js";
 import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { z } from "zod";
@@ -29,8 +29,8 @@ const router = Router();
  * not happen. It must never be omitted from a deferred approval — "your appeal
  * was approved" alone reads as "you have your trip back".
  */
-const RESTORATION_PENDING_SENTENCE =
-  "A moderator still needs to restore this by hand.";
+const RESTORATION_PENDING_SENTENCE: MessageKey =
+  "notifications.appealPendingByHand";
 
 /** Where an admin can see every restoration an approved appeal still owes. */
 const RESTORATION_QUEUE_PATH = "/api/appeals/restorations/pending";
@@ -387,23 +387,23 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
   let notified: boolean | undefined = undefined;
 
   if (state === "approved") {
-    // Notify appellant
+    const l = await noticeLocale(sc, (appeal as any).appellant_id), approved = tr(l, "notifications.appealApprovedBody"), note = resolutionNote ? ownWords(l, resolutionNote) : null; // Notify appellant, in their language; the moderator's note stays as it was written
     const { error: notifyErr } = await insertInAppNotice(sc, {
       user_id:           (appeal as any).appellant_id,
       actor_id:          adminId,
       event_type:        "appeal.approved",
       category:          "admin",
-      title:             "Appeal approved",
+      title:             tr(l, "notifications.appealApprovedTitle"),
       // A deferred restoration ALWAYS says so, note or no note. The previous
       // wording dropped the "still needs to be restored" sentence the moment a
       // moderator supplied a resolution note — so the appellant most likely to
       // be reassured by a personal note was the one who never learned the
       // removal had not actually been undone.
       body:              restorationDeferred
-        ? `Your appeal was approved.${resolutionNote ? ` ${resolutionNote}` : ""} ${pendingOf(reversal)?.appellantMessage ?? (reversal as { appellantMessage?: string }).appellantMessage ?? RESTORATION_PENDING_SENTENCE}`
-        : (resolutionNote
-            ? `Your appeal was approved. ${resolutionNote}${reversal!.action === "event_visibility_restored_state_kept" ? " Your event is visible again. Its status was not changed." : ""}`
-            : (reversal!.action === "event_visibility_restored_state_kept" ? "Your appeal was approved and your event is visible again. Its status was not changed." : "Your appeal was approved and the action has been reversed.")), // a KEPT state (wave 5): the hide was reversed, the event's own state stands, so it is not "the action has been reversed"
+        ? `${approved}${note ? ` ${note}` : ""} ${tr(l, pendingOf(reversal) ? "notifications.appealPendingCrewFull" : (reversal as { appellantMessageKey?: MessageKey }).appellantMessageKey ?? RESTORATION_PENDING_SENTENCE)}`
+        : (note
+            ? `${approved} ${note}${reversal!.action === "event_visibility_restored_state_kept" ? ` ${tr(l, "notifications.appealEventVisible")}` : ""}`
+            : tr(l, reversal!.action === "event_visibility_restored_state_kept" ? "notifications.appealApprovedBodyVisible" : "notifications.appealApprovedBodyReversed")), // a KEPT state (wave 5): the hide was reversed, the event's own state stands, so it is not "the action has been reversed"
       action_url:        "/appeals",
       metadata: {
         appealId:       id,
@@ -429,16 +429,16 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
   }
 
   if (state === "denied") {
-    // Notify appellant of denial
+    const l = await noticeLocale(sc, (appeal as any).appellant_id); // Notify appellant of denial
     const { error: notifyErr } = await insertInAppNotice(sc, {
       user_id:           (appeal as any).appellant_id,
       actor_id:          adminId,
       event_type:        "appeal.denied",
       category:          "admin",
-      title:             "Appeal denied",
+      title:             tr(l, "notifications.appealDeniedTitle"),
       body:              resolutionNote
-        ? `Your appeal was denied. ${resolutionNote}`
-        : "Your appeal was reviewed and denied.",
+        ? tr(l, "notifications.appealDeniedBodyNote", { note: resolutionNote })
+        : tr(l, "notifications.appealDeniedBody"),
       action_url:        "/appeals",
       metadata: {
         appealId:       id,
@@ -622,16 +622,16 @@ router.post("/appeals/:id/restoration/retry", asyncHandler(async (req, res) => {
   // Restored now (not a replay, not a member who was never gone): tell the
   // appellant once, the same way the approval notice was written.
   let notified: boolean | undefined = undefined;
-  if (reversal.restored === true && reversal.replayed !== true) {
+  if (reversal.restored === true && reversal.replayed !== true) { const l = await noticeLocale(sc, a.appellant_id);
     const { error: notifyErr } = await insertInAppNotice(sc, {
       user_id:    a.appellant_id,
       actor_id:   adminId,
       event_type: "appeal.approved",
       category:   "admin",
-      title:      "Appeal restoration complete",
+      title:      tr(l, "notifications.appealRestoredTitle"),
       body:       reversal.action === "trip_record_access_restored"
-        ? "Your access to this trip's record has been restored."
-        : "Your place on the trip has been restored. Location sharing stays off until you turn it on again.",
+        ? tr(l, "notifications.appealRestoredBodyRecord")
+        : tr(l, "notifications.appealRestoredBody"),
       action_url: "/appeals",
       metadata:   { appealId: id, targetType: a.target_type, reversalAction: reversal.action, restored: true, restorationRetry: true },
     });

@@ -1,0 +1,33 @@
+import type { trend as en } from "../en/trend.js";
+import type { Translation } from "../../index.js";
+
+export const trend: Translation<typeof en> = {
+  emerging: "Còn mới ở đây và bắt đầu được chú ý.",
+  emergingTrips: "Còn mới ở đây và đang được nhiều người không quen nhau thêm vào chuyến đi.",
+  emergingTripsIn: "Còn mới ở {area} và đang được nhiều người không quen nhau thêm vào chuyến đi.",
+  emergingSaves: "Còn mới ở đây và đang được nhiều người không quen nhau lưu lại.",
+  emergingSavesIn: "Còn mới ở {area} và đang được nhiều người không quen nhau lưu lại.",
+  emergingGroups: "Đang nổi lên trong nhiều nhóm người độc lập.",
+  emergingGroupsIn: "Đang nổi lên ở {area} trong nhiều nhóm người độc lập.",
+  trending: "Được chú ý hơn tại địa phương trong vài ngày qua.",
+  trendingTrips: "Thường được thêm vào chuyến đi trong vài ngày qua.",
+  trendingTripsIn: "Thường được thêm vào chuyến đi ở {area} trong vài ngày qua.",
+  trendingSaves: "Được lưu nhiều hơn bình thường trong vài ngày qua.",
+  trendingSavesIn: "Được lưu nhiều hơn bình thường ở {area} trong vài ngày qua.",
+  trendingGroups: "Được nhiều nhóm độc lập chú ý hơn trong vài ngày qua.",
+  trendingGroupsIn: "Được nhiều nhóm độc lập ở {area} chú ý hơn trong vài ngày qua.",
+  establishedTrips: "Đều đặn được thêm vào chuyến đi, không chỉ trong tuần này.",
+  establishedTripsIn: "Đều đặn được thêm vào chuyến đi ở {area}, không chỉ trong tuần này.",
+  establishedSaves: "Đều đặn được lưu lại, không chỉ trong tuần này.",
+  establishedSavesIn: "Đều đặn được lưu lại ở {area}, không chỉ trong tuần này.",
+  established: "Nơi đây luôn đông, không chỉ trong tuần này.",
+  establishedIn: "Luôn đông ở {area}, không chỉ trong tuần này.",
+  cooling: "Vắng hơn so với gần đây.",
+  coolingIn: "Ở {area} vắng hơn so với gần đây.",
+  rediscoveredTrips: "Lại được thêm vào chuyến đi sau một thời gian vắng.",
+  rediscoveredTripsIn: "Lại được thêm vào chuyến đi ở {area} sau một thời gian vắng.",
+  rediscoveredSaves: "Lại được lưu sau một thời gian vắng.",
+  rediscoveredSavesIn: "Lại được lưu ở {area} sau một thời gian vắng.",
+  rediscovered: "Lại được chú ý sau một thời gian vắng.",
+  rediscoveredIn: "Lại được chú ý ở {area} sau một thời gian vắng.",
+};

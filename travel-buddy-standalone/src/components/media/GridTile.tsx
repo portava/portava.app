@@ -35,7 +35,7 @@ import { StampButton } from '../stamps/StampButton.tsx';
 import { useInViewAutoplay } from '../../hooks/useInViewAutoplay.ts';
 import { useHydratedMedia } from '../../services/mediaUrl.ts';
 import { hydratedMediaSource } from '../../services/mediaRequestSource.ts';
-import { playbackUriState } from '../../services/playbackUri.ts';
+import { playbackUriState } from '../../services/playbackUri.ts'; import { codeText, formatCompact, tr } from '../../i18n/index.ts';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -47,8 +47,8 @@ function formatDuration(ms: number): string {
 }
 
 function formatViewCount(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
+  if (n >= 1_000_000) return formatCompact((n / 1_000_000).toFixed(1), 'M');
+  if (n >= 1_000) return formatCompact((n / 1_000).toFixed(1), 'K');
   return String(n);
 }
 
@@ -109,8 +109,8 @@ function GridTileInner({ item, index, cellWidth, cellHeight, onPress, isVisible 
         accessibilityRole="button"
         accessibilityLabel={
           isVideo
-            ? `Video${item.locationLabel ? ` from ${item.locationLabel}` : ''}`
-            : `Photo${item.locationLabel ? ` from ${item.locationLabel}` : ''}`
+            ? (item.locationLabel ? tr('media.videoFrom', { locationLabel: item.locationLabel }) : tr('media.video'))
+            : (item.locationLabel ? tr('media.photoFrom', { locationLabel: item.locationLabel }) : tr('media.photo'))
         }
       >
         {loadMedia && (
@@ -146,7 +146,7 @@ function GridTileInner({ item, index, cellWidth, cellHeight, onPress, isVisible 
           <View style={styles.processingOverlay}>
             <ActivityIndicator size="small" color={color.onInk} />
             <Text style={styles.processingText} numberOfLines={1}>
-              {item.processingStatus === 'processing' ? 'Processing…' : 'Uploading…'}
+              {item.processingStatus === 'processing' ? tr('media.processing') : tr('media.uploading')}
             </Text>
           </View>
         )}
@@ -156,7 +156,7 @@ function GridTileInner({ item, index, cellWidth, cellHeight, onPress, isVisible 
           {item.contentType ? (
             <View style={styles.badge}>
               <Text style={styles.badgeText} numberOfLines={1}>
-                {item.contentType}
+                {codeText(item.contentType)}
               </Text>
             </View>
           ) : null}
@@ -256,7 +256,7 @@ const styles = StyleSheet.create({
     maxWidth: '55%',
   },
   badgeRight: {
-    marginLeft: 'auto',
+    marginStart: 'auto',
   },
   badgeText: {
     fontSize: 8,
@@ -270,7 +270,7 @@ const styles = StyleSheet.create({
   verifiedStamp: {
     position: 'absolute',
     bottom: 28, // sit above the bottom meta row
-    left: 6,
+    start: 6,
     zIndex: 4,
   },
 
@@ -293,7 +293,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 2,
-    marginLeft: 'auto',
+    marginStart: 'auto',
   },
   metaText: {
     fontSize: 9,
@@ -307,7 +307,7 @@ const styles = StyleSheet.create({
   stampBtnWrapper: {
     position: 'absolute',
     bottom: 28, // census-media §40: above the bottom meta row (12 + 11 + 4 = 27 tall), as verifiedStamp sits; was bottom: 4, which put the 0.80 disc over the view count
-    right: 4,
+    end: 4,
     zIndex: 6, borderRadius: 999, backgroundColor: 'rgba(17,17,15,0.80)', // census-media §31.13: under the StampButton's onDark tone 0.80 is set by the stamped icon in `signal` (§31.12 had zIndex: 6, borderRadius: 999, backgroundColor: 'rgba(17,17,15,0.95)', for its idle `mute` icon)
   },
 });

@@ -17,7 +17,7 @@ import {
 import { SettingsLoadFailed } from '../../../src/components/settings/SettingsLoadFailed';
 import { SmartInput } from '../../../src/platform/input-assistance/components/SmartInput.tsx';
 import { SOCIAL_FIELD_IDS, registerSocialFields } from '../../../src/platform/input-assistance/social/socialFields.ts';
-import type { InputSuggestion } from '../../../src/platform/input-assistance/types/inputSuggestion.ts';
+import type { InputSuggestion } from '../../../src/platform/input-assistance/types/inputSuggestion.ts'; import { codeText, tr } from '../../../src/i18n/index.ts'; import { LANGUAGE_DICTIONARY } from '../../../src/platform/input-assistance/data/languages.ts';
 
 // The "add a language" field (census G224/G212, lead rulings PR-D2-5/PR-D2-9):
 // a `language` field answers a dictionary hit from the shipped list with no
@@ -37,13 +37,13 @@ export function withLanguage(current: string[], label: string): string[] {
 }
 
 const SPOKEN_LANGUAGE_OPTIONS = [
-  'English', 'Spanish', 'French', 'German', 'Portuguese', 'Italian',
-  'Dutch', 'Swedish', 'Polish', 'Russian', 'Turkish', 'Arabic',
-  'Hindi', 'Japanese', 'Korean', 'Mandarin', 'Thai', 'Vietnamese',
-  'Indonesian', 'Filipino',
+  'English', 'Spanish', 'French', 'German', 'Portuguese', 'Italian', // i18n-ignore: stored names, shown through codeText()
+  'Dutch', 'Swedish', 'Polish', 'Russian', 'Turkish', 'Arabic', // i18n-ignore: stored
+  'Hindi', 'Japanese', 'Korean', 'Mandarin', 'Thai', 'Vietnamese', // i18n-ignore: stored
+  'Indonesian', 'Filipino', // i18n-ignore: stored
 ];
 
-const LANGUAGE_CHIP_OPTIONS = SPOKEN_LANGUAGE_OPTIONS.map((l) => ({ key: l, label: l }));
+const LANGUAGE_CHIP_OPTIONS = SPOKEN_LANGUAGE_OPTIONS.map((l) => ({ key: l, label: codeText(l) }));
 
 interface FormState {
   spokenLanguages: string[];
@@ -104,7 +104,7 @@ export default function LanguagesScreen() {
 
   if (loading) {
     return (
-      <SettingsScreen title="Languages">
+      <SettingsScreen title={tr('profile.languages')}>
         <View style={st.loadingWrap}>
           <ActivityIndicator color={PP.ink} size="large" />
         </View>
@@ -112,11 +112,11 @@ export default function LanguagesScreen() {
     );
   }
 
-  if (!originalForm) return <SettingsLoadFailed title="Languages" onRetry={() => setAttempt((n) => n + 1)} />;
+  if (!originalForm) return <SettingsLoadFailed title={tr('profile.languages')} onRetry={() => setAttempt((n) => n + 1)} />;
 
   return (
-    <SettingsScreen title="Languages">
-      <SettingsSection title="Languages I Speak" subtitle="Select all that apply">
+    <SettingsScreen title={tr('profile.languages')}>
+      <SettingsSection title={tr('profile.languagesISpeak2')} subtitle={tr('profile.selectAllThatApply')}>
         <View style={st.field}>
           <SmartInput
             fieldId={SOCIAL_FIELD_IDS.profileLanguages}
@@ -124,12 +124,12 @@ export default function LanguagesScreen() {
             value={langQuery}
             onChangeText={setLangQuery}
             onSelectSuggestion={(s: InputSuggestion) => {
-              setForm((f) => ({ ...f, spokenLanguages: withLanguage(f.spokenLanguages, s.label) }));
+              setForm((f) => ({ ...f, spokenLanguages: withLanguage(f.spokenLanguages, storedLanguage(s.label)) }));
               setLangQuery('');
               return false; // handled: the pick becomes a chip, not text in the field
             }}
-            label="Add a language"
-            placeholder="Add another language…"
+            label={tr('profile.addALanguage')}
+            placeholder={tr('profile.addAnotherLanguage')}
             testID="language-add-input"
           />
         </View>
@@ -141,7 +141,7 @@ export default function LanguagesScreen() {
               // shows (selected) so it can be seen and removed.
               ...form.spokenLanguages
                 .filter((l) => !SPOKEN_LANGUAGE_OPTIONS.includes(l))
-                .map((l) => ({ key: l, label: l })),
+                .map((l) => ({ key: l, label: codeText(l) })),
             ]}
             selected={form.spokenLanguages}
             onToggle={(key) => setForm((f) => ({
@@ -163,3 +163,9 @@ const st = StyleSheet.create({
   loadingWrap: { paddingVertical: space.xxxl, alignItems: 'center' },
   field: { padding: space.md },
 });
+
+/** The profile stores a language by its English name, also when a suggestion says it in the reader's words. */
+function storedLanguage(suggested: string): string {
+  const names = [...SPOKEN_LANGUAGE_OPTIONS, ...LANGUAGE_DICTIONARY.map((entry) => entry.label)];
+  return names.find((name) => codeText(name) === suggested.trim()) ?? suggested;
+}

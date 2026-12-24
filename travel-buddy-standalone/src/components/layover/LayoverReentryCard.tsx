@@ -22,7 +22,7 @@ import { Plane } from 'lucide-react-native';
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
 import { fmtClock } from './layoverFormat.ts';
 import { describeRecordedFlight } from './layoverRecordedFlight.ts';
-import type { LayoverReentryContext, LayoverDepartureFlightRead, LayoverReentrySecurity } from '../../services/layover.ts';
+import type { LayoverReentryContext, LayoverDepartureFlightRead, LayoverReentrySecurity } from '../../services/layover.ts'; import { formatSpan, tr } from '../../i18n/index.ts';
 
 export function reentryFlightLines(flight: LayoverDepartureFlightRead, timezone: string | null, nowMs: number): { lines: string[]; staleLine: string | null } {
   switch (flight.state) {
@@ -32,25 +32,25 @@ export function reentryFlightLines(flight: LayoverDepartureFlightRead, timezone:
       return { lines: copy.lines, staleLine: copy.staleLine };
     }
     case 'not_observed':
-      return { lines: ['No gate or status has been recorded for your flight yet. Check the departure board.'], staleLine: null };
+      return { lines: [tr('layover.noGateStatusHasBeenRecordedFlight')], staleLine: null };
     case 'not_linked':
-      return { lines: ['This layover is not linked to a flight on your trip, so Portava has no gate for it. Check the departure board.'], staleLine: null };
+      return { lines: [tr('layover.thisLayoverNotLinkedFlightTripSo2')], staleLine: null };
     case 'unreadable':
-      return { lines: ['Portava could not read your flight just now. Check the departure board.'], staleLine: null };
+      return { lines: [tr('layover.portavaCouldNotReadFlightJustNow')], staleLine: null };
     case 'off':
     default:
-      return { lines: ['Portava does not have your gate. Check the departure board.'], staleLine: null };
+      return { lines: [tr('layover.portavaDoesNotHaveGateCheckDeparture')], staleLine: null };
   }
 }
 
 export function reentrySecurityLine(security: LayoverReentrySecurity, timezone: string | null): string {
   if (security.state === 'live') {
-    const at = security.observedAt ? ` (as of ${fmtClock(security.observedAt, timezone)})` : '';
-    return security.extraMinutes > 0
-      ? `Security: about ${security.extraMinutes} min longer than usual${at}. Your return time already allows for it.`
-      : `Security: no longer than usual${at}.`;
+    const clock = security.observedAt ? fmtClock(security.observedAt, timezone) : null;
+    if (security.extraMinutes <= 0) return clock ? tr('layover.securityNoLongerThanUsualAsOf', { clock }) : tr('layover.securityNoLongerThanUsual');
+    const span = formatSpan(security.extraMinutes, 'minute', 'short');
+    return clock ? tr('layover.securityLongerThanUsualAsOf', { span, clock }) : tr('layover.securityAboutLongerThanUsualReturnTime', { span });
   }
-  return "Security: no live reading. Your return time already allows the airport's usual security time.";
+  return tr('layover.securityNoLiveReadingReturnTimeAlready');
 }
 
 export function LayoverReentryCard({ reentry, timezone, nowMs }: {
@@ -62,7 +62,7 @@ export function LayoverReentryCard({ reentry, timezone, nowMs }: {
   if (reentry.state !== 'reentered') {
     return (
       <View style={styles.card} testID="layover-reentry-unknown">
-        <Text style={styles.mute}>Portava could not check whether you are back at the airport, so it is still showing your plan.</Text>
+        <Text style={styles.mute}>{tr('layover.portavaCouldNotCheckWhetherBackAirport')}</Text>
       </View>
     );
   }
@@ -71,10 +71,10 @@ export function LayoverReentryCard({ reentry, timezone, nowMs }: {
     <View style={styles.card} testID="layover-reentry-card">
       <View style={styles.head}>
         <Plane size={16} color={color.ink} />
-        <Text style={styles.title}>Back at the airport — your gate</Text>
+        <Text style={styles.title}>{tr('layover.backAirportGate')}</Text>
       </View>
       <Text style={styles.mute} testID="layover-reentry-reported">
-        You checked in at {fmtClock(reentry.reportedAt, timezone)}. City suggestions are paused; this was refreshed at {fmtClock(reentry.refreshedAt, timezone)}.
+        {tr('layover.youCheckedCitySuggestionsPausedRefreshed', { clock: fmtClock(reentry.reportedAt, timezone), clock2: fmtClock(reentry.refreshedAt, timezone) })}
       </Text>
       {flight.lines.map((l, i) => <Text key={i} style={styles.line} testID={`layover-reentry-flight-${i}`}>{l}</Text>)}
       {flight.staleLine ? <Text style={styles.stale} testID="layover-reentry-flight-stale">{flight.staleLine}</Text> : null}

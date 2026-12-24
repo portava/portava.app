@@ -27,7 +27,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
 import { simulateMapBudget, type MapBudgetChips, type PlanStop } from '../../services/layover.ts';
-import { fmtDur } from './layoverFormat.ts';
+import { fmtDur } from './layoverFormat.ts'; import { tr } from '../../i18n/index.ts';
 
 export interface MapBudgetSimulation {
   /** The chips to offer, or null when the server offers none. */
@@ -109,7 +109,7 @@ export function LayoverMapBudgetChips({ sim }: { sim: MapBudgetSimulation }) {
   const allSelected = sim.activeBudget === null && sim.pendingBudget === null;
   return (
     <View style={styles.wrap} testID="layover-map-budget-chips">
-      <Text style={styles.label}>TIME OUT OF THE AIRPORT</Text>
+      <Text style={styles.label}>{tr('layover.timeOutAirport')}</Text>
       <View style={styles.row}>
         {sim.chips.budgets.map((b) => {
           const selected = sim.activeBudget === b && sim.pendingBudget === null;
@@ -118,7 +118,7 @@ export function LayoverMapBudgetChips({ sim }: { sim: MapBudgetSimulation }) {
             <Pressable
               key={b}
               accessibilityRole="button"
-              accessibilityLabel={`Simulate ${fmtDur(b)} out of the airport`}
+              accessibilityLabel={tr('layover.simulateOutAirport', { dur: fmtDur(b) })}
               accessibilityState={{ selected, busy: pending }}
               testID={`layover-map-budget-chip-${b}`}
               style={[styles.chip, selected && styles.chipOn]}
@@ -131,14 +131,14 @@ export function LayoverMapBudgetChips({ sim }: { sim: MapBudgetSimulation }) {
         })}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Show your certified time"
+          accessibilityLabel={tr('layover.showYourCertifiedTime')}
           accessibilityState={{ selected: allSelected }}
           testID="layover-map-budget-chip-all"
           style={[styles.chip, allSelected && styles.chipOn]}
           onPress={() => sim.choose(null)}
         >
           <Text style={[styles.chipText, allSelected && styles.chipTextOn]}>
-            {certified !== null ? `All ${fmtDur(certified)}` : 'All'}
+            {certified !== null ? tr('layover.all', { dur: fmtDur(certified) }) : tr('common.all')}
           </Text>
         </Pressable>
       </View>

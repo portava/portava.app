@@ -8,7 +8,7 @@ import { InterruptedRoamActions } from "../../src/features/roam/InterruptedRoamA
 import { useMediaSurfaceActivity } from "../../src/hooks/useMediaSurfaceActivity";
 import { captureMessagingOwnerRequest } from "../../src/services/messagingOwnerRequest";
 import { fetchOwnedApi } from "../../src/services/ownedApiRequest";
-import { watchRoamRecovery } from "../../src/services/roamRecovery.ts";
+import { watchRoamRecovery } from "../../src/services/roamRecovery.ts"; import { formatDateTime, tr } from '../../src/i18n/index.ts'; import { roamWord } from '../../src/features/roam/roamWords.ts';
 
 // The last three fields are absent on an older server. A bad value must not stop
 // the list, and a bad hold or review must not read as a confirmed place.
@@ -16,7 +16,7 @@ const flag = z.boolean().catch(false);
 const count = z.number().nullish().catch(null);
 const entry = z.object({
   id: z.string().min(1),
-  meeting: z.string().catch("Meeting place not available"),
+  meeting: z.string().catch(tr('gems.meetingPlaceNotAvailable')),
   startsAt: z.string().catch(""),
   endsAt: z.string().catch(""),
   status: z.string().catch(""),
@@ -40,35 +40,35 @@ function bookingStatus(item: Entry, reread: () => void) {
   // The server does not say why the group's approval no longer counts, or whether it can be given again. So this never
   // asks for it, and never says what happened.
   if (item.needsPartyReview && open)
-    return <Text>{item.membership === "checked_in" ? "Checked in · Something changed for your group. See your trip."
-      : (item.needsReconfirm ? "Meeting changed · " : "") + "Not confirmed. Your group's approval is not complete or no longer counts. See your trip, or withdraw."}</Text>;
+    return <Text>{item.membership === "checked_in" ? tr('gems.checkedSomethingChangedGroupSeeTrip')
+      : (item.needsReconfirm ? tr('gems.meetingChangedNotConfirmedGroupsApproval') : tr('gems.notConfirmedGroupsApprovalNotComplete'))}</Text>;
   // The server tells a guest that the group has a booking, not how it stands.
   if (item.guestInParty && !item.membership && !item.needsReconfirm && !item.confirmed) return null;
-  return <Text>{item.needsReconfirm ? "Meeting changed · Reconfirm before going"
-    : item.confirmed && open ? "Confirmed"
-    : item.membership?.replaceAll("_", " ") ?? "Saved · No booking"}</Text>;
+  return <Text>{item.needsReconfirm ? tr('gems.meetingChangedReconfirmBeforeGoing')
+    : item.confirmed && open ? tr('gems.confirmed')
+    : item.membership != null ? roamWord(item.membership) : tr('gems.savedNoBooking')}</Text>;
 }
 
 export default function Calendar() {
   const { userId } = useSession();
-  return userId ? <Saved key={userId} viewer={userId} /> : <Text>Sign in to see saved outings.</Text>;
+  return userId ? <Saved key={userId} viewer={userId} /> : <Text>{tr('gems.signSeeSavedOutings')}</Text>;
 }
 
 function Saved({ viewer }: { viewer: string }) {
   const [items, setItems] = useState<Entry[]>([]);
-  const [status, setStatus] = useState("Checking saved outings…");
+  const [status, setStatus] = useState(tr('gems.checkingSavedOutings'));
   const pending = useRef<AbortController | null>(null);
   const { active, isCurrent } = useMediaSurfaceActivity(() => {
     pending.current?.abort();
     setItems([]);
-    setStatus("Checking saved outings…");
+    setStatus(tr('gems.checkingSavedOutings'));
   });
   const read = useCallback(async (remove?: string) => {
     pending.current?.abort();
     const ctl = new AbortController();
     pending.current = ctl;
     setItems([]);
-    setStatus("Checking saved outings…");
+    setStatus(tr('gems.checkingSavedOutings'));
     const owner = captureMessagingOwnerRequest();
     try {
       if (owner?.ownerId !== viewer) throw Error();
@@ -88,11 +88,11 @@ function Saved({ viewer }: { viewer: string }) {
       });
       if (!ctl.signal.aborted && isCurrent() && owner.isCurrent()) {
         setItems(next);
-        setStatus(next.length < data.items.length ? "Some saved outings could not be read. Refresh to try again."
-          : next.length ? "" : "No saved outings.");
+        setStatus(next.length < data.items.length ? tr('gems.someSavedOutingsCouldNotReadRefresh')
+          : next.length ? "" : tr('gems.noSavedOutings'));
       }
     } catch {
-      if (!ctl.signal.aborted && isCurrent()) setStatus("Could not verify your calendar. Refresh to try again.");
+      if (!ctl.signal.aborted && isCurrent()) setStatus(tr('gems.couldNotVerifyCalendarRefreshTryAgain'));
     } finally { owner?.invalidate(); }
   }, [viewer, isCurrent]);
   useEffect(() => {
@@ -103,24 +103,24 @@ function Saved({ viewer }: { viewer: string }) {
     return () => { stop(); clearInterval(timer); pending.current?.abort(); };
   }, [active, read]);
   return <ScrollView contentContainerStyle={{ padding: 20, gap: 16 }}>
-    <Stack.Screen options={{ title: "Roam calendar", headerShown: true }} />
-    <Text>Only you can see this list. Saving or removing a link leaves your booking unchanged.</Text>
-    <Pressable accessibilityRole="button" onPress={() => void read()}><Text>Refresh calendar</Text></Pressable>
+    <Stack.Screen options={{ title: tr('gems.roamCalendar'), headerShown: true }} />
+    <Text>{tr('gems.onlyCanSeeListSavingRemovingLink')}</Text>
+    <Pressable accessibilityRole="button" onPress={() => void read()}><Text>{tr('gems.refreshCalendar')}</Text></Pressable>
     {!!status && <Text>{status}</Text>}
     {items.map(item => {
       const ended = item.status === "ended" || Date.parse(item.endsAt) <= Date.now();
       return <View key={item.id} style={{ gap: 6, paddingVertical: 12, borderTopWidth: 1, borderColor: "#879495" }}>
         <Text style={{ fontSize: 17, fontWeight: "600" }}>{item.meeting}</Text>
-        <Text>{Number.isFinite(Date.parse(item.startsAt)) ? new Date(item.startsAt).toLocaleString() : "Start time not available"}</Text>
-        {ended ? <Text>Ended</Text> : bookingStatus(item, () => void read())}
+        <Text>{Number.isFinite(Date.parse(item.startsAt)) ? formatDateTime(item.startsAt) : tr('gems.startTimeNotAvailable')}</Text>
+        {ended ? <Text>{tr('gems.ended')}</Text> : bookingStatus(item, () => void read())}
         {item.guestInParty && !ended && !closed.includes(item.membership ?? "")
-          && <Text>Joining with someone else, who made the request. See your trip for the current status.</Text>}
-        <Text>Meeting revision {item.checkpoint ?? "not available"}{item.acceptedCheckpoint != null ? " · Accepted " + item.acceptedCheckpoint : ""}
-          {item.party ? " · Party of " + item.party : ""}</Text>
+          && <Text>{tr('gems.joiningSomeoneElseWhoMadeRequestSee')}</Text>}
+        <Text>{item.acceptedCheckpoint != null ? item.party ? tr('gems.meetingRevisionAcceptedParty', { checkpoint: item.checkpoint ?? tr('gems.notAvailable'), acceptedCheckpoint: item.acceptedCheckpoint, count: item.party }) : tr('gems.meetingRevisionAccepted', { checkpoint: item.checkpoint ?? tr('gems.notAvailable'), acceptedCheckpoint: item.acceptedCheckpoint }) : item.party ? tr('gems.meetingRevisionPartyOf', { checkpoint: item.checkpoint ?? tr('gems.notAvailable'), count: item.party }) : tr('gems.meetingRevision', { checkpoint: item.checkpoint ?? tr('gems.notAvailable') })
+}</Text>
         <Pressable accessibilityRole="button" onPress={() => router.push(("/roam/outing/" + item.id) as never)}>
-          <Text>View outing</Text>
+          <Text>{tr('gems.viewOuting')}</Text>
         </Pressable>
-        <Pressable accessibilityRole="button" onPress={() => void read(item.id)}><Text>Remove from calendar</Text></Pressable>
+        <Pressable accessibilityRole="button" onPress={() => void read(item.id)}><Text>{tr('gems.removeFromCalendar')}</Text></Pressable>
       </View>;
     })}
     <InterruptedRoamActions />

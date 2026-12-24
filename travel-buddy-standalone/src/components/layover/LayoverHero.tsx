@@ -12,7 +12,7 @@ import { color, space, radius, type as t, dot} from '../../theme/tokens.ts';
 import { fmtClock, fmtDur, remainingMin, tierDotColor } from './layoverFormat.ts';
 import type {
   LayoverLocalTimes, LayoverSession, LayoverWindow, PublicAirport,
-} from '../../services/layover.ts';
+} from '../../services/layover.ts'; import { cityAndCountry } from './layoverWords.ts'; import { formatStoredClock, tr } from '../../i18n/index.ts';
 
 interface Props {
   airport: PublicAirport;
@@ -48,10 +48,10 @@ export function LayoverHero({ airport, session, window: win, localTimes, nowMs }
             {airport.verified && <BadgeCheck size={18} color={color.onInkMute} />}
           </View>
           <Text style={styles.airportName} numberOfLines={2}>{airport.name}</Text>
-          <Text style={styles.cityLine}>{airport.city}{airport.country ? `, ${airport.country}` : ''}</Text>
+          <Text style={styles.cityLine}>{cityAndCountry(airport.city, airport.country)}</Text>
         </View>
         <View style={styles.clockBox}>
-          <Text style={styles.clockLabel}>LOCAL TIME</Text>
+          <Text style={styles.clockLabel}>{tr('layover.localTime')}</Text>
           <Text style={styles.clock}>{fmtClock(new Date(nowMs), tz)}</Text>
           <View style={[styles.tierChip]}>
             <View style={[styles.tierDot, { backgroundColor: tierDotColor(win.tier) }]} />
@@ -68,15 +68,15 @@ export function LayoverHero({ airport, session, window: win, localTimes, nowMs }
         <View style={styles.countRow}>
           <View style={{ flex: 1 }}>
             <Text style={styles.countLabel}>
-              {leaving ? 'TIME UNTIL YOU MUST HEAD BACK' : 'TIME UNTIL DEPARTURE'}
+              {leaving ? tr('layover.timeUntilMustHeadBack') : tr('layover.timeUntilDeparture')}
             </Text>
             <Text style={[styles.countValue, urgent && { color: color.signal }]}>
-              {remainMin > 0 ? fmtDur(remainMin) : (leaving ? 'Head back now' : 'Departed')}
+              {remainMin > 0 ? fmtDur(remainMin) : (leaving ? tr('layover.headBackNow') : tr('layover.departed'))}
             </Text>
           </View>
           {leaving && (
             <View style={styles.hardBox}>
-              <Text style={styles.countLabel}>BACK BY</Text>
+              <Text style={styles.countLabel}>{tr('layover.backBy')}</Text>
               <Text style={styles.hardValue}>{fmtClock(win.hardReturnTime, tz)}</Text>
             </View>
           )}
@@ -87,12 +87,12 @@ export function LayoverHero({ airport, session, window: win, localTimes, nowMs }
       <View style={styles.timeline}>
         <View style={styles.track}>
           <View style={[styles.fill, { width: `${nowPct}%` }]} />
-          <View style={[styles.hardMarker, { left: `${hardPct}%` }]} />
+          <View style={[styles.hardMarker, { start: `${hardPct}%` }]} />
         </View>
         <View style={styles.timelineLabels}>
-          <Text style={styles.tlText}>↓ {localTimes.arrivalLocal}</Text>
-          <Text style={[styles.tlText, { color: color.signal }]}>return {fmtClock(win.hardReturnTime, tz)}</Text>
-          <Text style={styles.tlText}>{localTimes.departureLocal} <Plane size={10} color={color.onInkMute} /></Text>
+          <Text style={styles.tlText}>↓ {formatStoredClock(localTimes.arrivalLocal)}</Text>
+          <Text style={[styles.tlText, { color: color.signal }]}>{tr('layover.return', { clock: fmtClock(win.hardReturnTime, tz) })}</Text>
+          <Text style={styles.tlText}>{formatStoredClock(localTimes.departureLocal)} <Plane size={10} color={color.onInkMute} /></Text>
         </View>
       </View>
     </View>

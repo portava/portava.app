@@ -64,7 +64,7 @@ import {
   type FreshnessState,
   type ActivityLevel,
   type TrendState,
-} from '../../../types/mapObjects.ts';
+} from '../../../types/mapObjects.ts'; import { dayWord, formatSpan, formatTime, tr } from '../../../i18n/index.ts';
 
 // ── Named constants (§15 tuning surface) ──────────────────────────────────────
 
@@ -224,27 +224,27 @@ export function temporalQueryParams(offset: TimeOffset, now: Date = new Date(), 
 export function offsetLabel(offset: TimeOffset): string {
   switch (offset.kind) {
     case 'now':
-      return 'NOW';
+      return tr('map.timeNow');
     case 'relative': {
       const m = offset.minutes;
-      if (m === 0) return 'NOW';
+      if (m === 0) return tr('map.timeNow');
       const sign = m > 0 ? '+' : '−';
       const abs = Math.abs(m);
       // The spec's own vocabulary is minutes up to +120m; only beyond that does
       // an hour label read better than a four-digit minute count.
-      if (abs > 120 && abs % 60 === 0) return `${sign}${abs / 60}h`;
-      return `${sign}${abs}m`;
+      if (abs > 120 && abs % 60 === 0) return formatSpan(`${sign}${abs / 60}`, 'hour');
+      return formatSpan(`${sign}${abs}`, 'minute');
     }
     case 'named':
       switch (offset.name) {
         case 'yesterday':
-          return 'Yesterday';
+          return dayWord(-1);
         case 'tonight':
-          return 'Tonight';
+          return tr('map.tonight');
         case 'tomorrow':
-          return 'Tomorrow';
+          return dayWord(1);
         case 'last_friday':
-          return 'Last Friday';
+          return tr('map.lastFriday');
       }
   }
 }
@@ -288,7 +288,7 @@ function formatterFor(tz: string): Intl.DateTimeFormat | null {
   if (dtfCache.has(tz)) return dtfCache.get(tz) ?? null;
   let dtf: Intl.DateTimeFormat | null = null;
   try {
-    dtf = new Intl.DateTimeFormat('en-US', {
+    dtf = new Intl.DateTimeFormat('en-US', { // locale-format-ok: read back as numbers in zonedFields()
       timeZone: tz,
       hourCycle: 'h23',
       year: 'numeric',
@@ -667,7 +667,7 @@ export class TemporalIntegrityError extends Error {
  */
 export function assertTemporalIntegrity(obj: unknown): asserts obj is TemporalObject {
   if (obj == null || typeof obj !== 'object') {
-    throw new TemporalIntegrityError('TemporalObject must be an object');
+    throw new TemporalIntegrityError('TemporalObject must be an object'); // i18n-ignore: a check for developers
   }
   const o = obj as Record<string, unknown>;
   const id = typeof o.id === 'string' ? o.id : undefined;
@@ -983,9 +983,9 @@ function bandLevel(kind: TimelineBandKind, levels: ActivityLevel[]): ActivityLev
 }
 
 function bandLabel(kind: TimelineBandKind, level: ActivityLevel, isForecast: boolean): string {
-  const noun = kind === 'peak' ? 'Peak' : 'Cooling';
-  const verb = isForecast ? 'expected' : 'observed';
-  return `${noun} ${verb} · ${ACTIVITY_LABELS[level]}`;
+  const values = { level: ACTIVITY_LABELS[level] };
+  if (kind === 'peak') return isForecast ? tr('map.peakExpected', values) : tr('map.peakObserved', values);
+  return isForecast ? tr('map.coolingExpected', values) : tr('map.coolingObserved', values);
 }
 
 // ── Presentation helpers ──────────────────────────────────────────────────────
@@ -996,20 +996,20 @@ function bandLabel(kind: TimelineBandKind, level: ActivityLevel, isForecast: boo
  * spec's own definition, so the label cannot be built without it.
  */
 export function forecastBadgeLabel(confidence: ConfidenceState): string {
-  return `Forecast · ${CONFIDENCE_LABELS[confidence]}`;
+  return tr('map.forecast', { confidenceLabel: CONFIDENCE_LABELS[confidence] });
 }
 
 /**
- * 12-hour clock text, computed from zoned fields rather than
- * `toLocaleTimeString` so the output is identical on every device locale (a
- * timeline whose two ends disagree about format is worse than one that ignores
- * locale).
+ * Clock text on the clock of `tz`, with the 12 or 24 hours of the phone. Built from the zoned fields rather than
+ * from the date and the zone, so that it falls back to the phone's own zone in the same cases as the rest of this
+ * file. Every text of the timeline comes from here: a timeline whose two ends disagree about format is worse than
+ * one that ignores the phone.
  */
 export function formatClock(date: Date, tz?: string): string {
   const f = zonedFields(date, tz);
-  const suffix = f.hour < 12 ? 'AM' : 'PM';
-  const h12 = f.hour % 12 === 0 ? 12 : f.hour % 12;
-  return `${h12}:${String(f.minute).padStart(2, '0')} ${suffix}`;
+  // The zone is in the fields already, so the text is read back on the clock of UTC.
+  const wall = Date.UTC(f.year, f.month - 1, f.day, f.hour, f.minute);
+  return formatTime(wall, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' });
 }
 
 /** One-line description of the temporal state, for the control's status row. */
@@ -1020,12 +1020,12 @@ export function temporalStatusLine(
 ): string {
   switch (resolved.mode) {
     case 'now':
-      return 'Live · observed now';
+      return tr('map.liveObservedNow');
     case 'historical':
-      return `Historical · observed ${formatClock(resolved.at, tz)}`;
+      return tr('map.historicalObserved', { clock: formatClock(resolved.at, tz) });
     case 'forecast':
       return forecastConfidence
         ? `${forecastBadgeLabel(forecastConfidence)} · ${formatClock(resolved.at, tz)}`
-        : `Forecast · ${formatClock(resolved.at, tz)}`;
+        : tr('map.forecast2', { clock: formatClock(resolved.at, tz) });
   }
 }

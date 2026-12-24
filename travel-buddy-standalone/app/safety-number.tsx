@@ -16,7 +16,7 @@
  * the inputs could choose the output.
  */
 import { router, useLocalSearchParams } from 'expo-router';
-import { SafetyNumberScreen } from '../src/screens/SafetyNumberScreen';
+import { SafetyNumberScreen } from '../src/screens/SafetyNumberScreen'; import { tr } from '../src/i18n/index.ts';
 
 export default function SafetyNumberRoute() {
   const { peerName, threadId } = useLocalSearchParams<{
@@ -26,7 +26,7 @@ export default function SafetyNumberRoute() {
 
   return (
     <SafetyNumberScreen
-      peerName={peerName ?? 'Unknown'}
+      peerName={peerName ?? tr('common.unknown')}
       threadId={threadId ?? ''}
       onDismiss={() => router.back()}
     />

@@ -3,7 +3,7 @@
 # Run in the background after `expo start` so the tunnel never has to wait for
 # a cold compile.
 PORT="${PORT:-20682}"
-BUNDLE_PATH="/node_modules/.pnpm/expo-router@6.0.24_@expo+metro-runtime@6.1.2_@types+react-dom@19.1.11_@types+react@19.1_8472e5b30deff9f5532c2616249b5deb/node_modules/expo-router/entry.bundle"
+BUNDLE_PATH="/$(node -p 'JSON.parse(fs.readFileSync(process.argv[1], "utf8")).main.replace(/\.[jt]sx?$/, "")' "$(dirname "$0")/../package.json").bundle" # the entry that phones ask for
 PARAMS="platform=android&dev=true&hot=false&lazy=true&transform.engine=hermes&transform.bytecode=1&transform.routerRoot=app&transform.reactCompiler=true&unstable_transformProfile=hermes-stable"
 
 echo "[prewarm] Waiting for Metro on port $PORT..."

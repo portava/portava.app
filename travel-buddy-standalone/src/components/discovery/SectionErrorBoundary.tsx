@@ -12,7 +12,7 @@
  */
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   /** Section name used in the dev log, e.g. "ForYouTab". */
@@ -57,10 +57,10 @@ export class SectionErrorBoundary extends React.Component<Props, State> {
         style={[s.wrap, this.props.fullScreen && s.fullScreen]}
         testID={`section-error-${this.props.label}`}
       >
-        <Text style={s.title}>Couldn't load this section</Text>
-        <Text style={s.desc}>Something went wrong here — the rest of Discover still works.</Text>
+        <Text style={s.title}>{tr('discovery.couldntLoadThisSection')}</Text>
+        <Text style={s.desc}>{tr('discovery.somethingWentWrongHereRestDiscoverStill')}</Text>
         <Pressable style={s.retryBtn} onPress={this.handleRetry} accessibilityRole="button">
-          <Text style={s.retryText}>Retry</Text>
+          <Text style={s.retryText}>{tr('common.retry')}</Text>
         </Pressable>
       </View>
     );

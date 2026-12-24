@@ -38,7 +38,7 @@
  * AND the input it sent, so a retry after an unreachable kernel re-sends THAT
  * command and can never add the row twice.
  */
-import { intentKey } from '../shared/tripApi.ts';
+import { intentKey } from '../shared/tripApi.ts'; import { tr } from '../../../i18n/index.ts';
 import type { TripCommandRequest, TripCommandResult } from '../../../services/tripCommands.ts';
 import {
   legCommand, goalCommand,
@@ -69,14 +69,14 @@ export type StructureEntryResult =
   | { state: 'unavailable'; detail: string };
 
 const REFUSAL_TEXT: Record<string, string> = {
-  TRIP_AUTH_NOT_CREW: 'only the trip crew can add to this trip',
-  TRIP_COMMAND_MALFORMED: "the trip didn't accept that entry",
-  TRIP_STAGE_SEQUENCE_TAKEN: 'another stage was added at that position first',
-  TRIP_STAGE_NOT_FOUND: 'that stage is no longer on this trip',
-  LOCAL_INVALID: 'pick one of the offered options',
-  LOCAL_SAME_STAGE: 'a leg needs two different stages',
-  LOCAL_NO_ANCHOR: "that city couldn't be matched to a known city",
-  LOCAL_NO_TIMEZONE: 'no time zone is known for that city', LOCAL_BAD_TIME: 'a time could not be read', LOCAL_ENDS_BEFORE_START: 'the stage would end before it starts', LOCAL_ARRIVAL_AFTER_START: 'the arrival time is after it starts', LOCAL_BAD_DURATION: 'minutes must be a whole number', LOCAL_BAD_CONFIDENCE: 'pick one of the offered confidences',
+  TRIP_AUTH_NOT_CREW: tr('tripPayments.onlyCrewCanAdd'),
+  TRIP_COMMAND_MALFORMED: tr('tripPayments.entryNotAccepted'),
+  TRIP_STAGE_SEQUENCE_TAKEN: tr('tripPayments.stagePositionTaken'),
+  TRIP_STAGE_NOT_FOUND: tr('tripPayments.stageNoLongerOnTrip'),
+  LOCAL_INVALID: tr('tripPayments.pickOneOfferedOptions'),
+  LOCAL_SAME_STAGE: tr('tripPayments.legNeedsTwoStages'),
+  LOCAL_NO_ANCHOR: tr('tripPayments.cityNotMatched'),
+  LOCAL_NO_TIMEZONE: tr('tripPayments.noTimeZoneForCity'), LOCAL_BAD_TIME: tr('tripPayments.timeCouldNotBeRead'), LOCAL_ENDS_BEFORE_START: tr('tripPayments.stageEndsBeforeStart'), LOCAL_ARRIVAL_AFTER_START: tr('tripPayments.arrivalAfterStart'), LOCAL_BAD_DURATION: tr('tripPayments.minutesWholeNumber'), LOCAL_BAD_CONFIDENCE: tr('tripPayments.pickOfferedConfidence'),
 };
 
 function resultId(result: unknown): string | null {

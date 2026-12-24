@@ -18,7 +18,7 @@ import { color, radius, space, type as t, typography } from '../../theme/tokens.
 import {
   dismissSharedMomentSuggestion, listMySharedMomentInvites, listSharedMomentSuggestions,
   type SharedMomentInvite, type SharedMomentSuggestion,
-} from '../../services/sharedMoments.ts';
+} from '../../services/sharedMoments.ts'; import { tr } from '../../i18n/index.ts';
 
 type Loaded<T> = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; items: T[] };
 
@@ -38,7 +38,7 @@ export function MomentInvitesAndSuggestions({ placeId }: { placeId: string | und
 
   const dismiss = async (s: SharedMomentSuggestion) => {
     const res = await dismissSharedMomentSuggestion(s.id);
-    if (!res.ok) { Alert.alert('Couldn’t dismiss the suggestion', res.message); return; }
+    if (!res.ok) { Alert.alert(tr('memories.couldntDismissTheSuggestion'), res.message); return; }
     setSuggestions((prev) => (prev.kind === 'ready' ? { kind: 'ready', items: prev.items.filter((x) => x.id !== s.id) } : prev));
   };
 
@@ -47,15 +47,15 @@ export function MomentInvitesAndSuggestions({ placeId }: { placeId: string | und
       {invites.kind === 'error' ? (
         <View style={st.card} testID="moment-invites-error">
           <Text style={st.body}>{invites.message}</Text>
-          <Pressable onPress={load} accessibilityRole="button"><Text style={st.link}>Try again</Text></Pressable>
+          <Pressable onPress={load} accessibilityRole="button"><Text style={st.link}>{tr('common.tryAgain')}</Text></Pressable>
         </View>
       ) : invites.kind === 'ready' && invites.items.length > 0 ? (
         <View style={st.group}>
-          <Text style={st.title}>Your invitations</Text>
+          <Text style={st.title}>{tr('memories.yourInvitations')}</Text>
           {invites.items.map((i) => (
             <Pressable key={i.moment.id} style={st.card} onPress={() => router.push(`/shared-moments/${i.moment.id}` as never)} accessibilityRole="button" testID={`moment-invite-${i.moment.id}`}>
               <Text style={st.title}>{i.moment.title}</Text>
-              <Text style={st.meta}>Open to accept or decline</Text>
+              <Text style={st.meta}>{tr('memories.openAcceptDecline')}</Text>
             </Pressable>
           ))}
         </View>
@@ -63,8 +63,8 @@ export function MomentInvitesAndSuggestions({ placeId }: { placeId: string | und
 
       {suggestions.kind === 'error' ? (
         <View style={st.card} testID="moment-suggestions-error">
-          <Text style={st.body}>Suggestions could not be loaded. {suggestions.message}</Text>
-          <Pressable onPress={load} accessibilityRole="button"><Text style={st.link}>Try again</Text></Pressable>
+          <Text style={st.body}>{tr('memories.suggestionsCouldNotLoaded', { message: suggestions.message })}</Text>
+          <Pressable onPress={load} accessibilityRole="button"><Text style={st.link}>{tr('common.tryAgain')}</Text></Pressable>
         </View>
       ) : suggestions.kind === 'ready' ? suggestions.items.map((s) => (
         <View key={s.id} style={[st.card, st.suggestion]} testID={`moment-suggestion-${s.id}`}>
@@ -72,10 +72,10 @@ export function MomentInvitesAndSuggestions({ placeId }: { placeId: string | und
           {s.reason ? <Text style={st.body}>{s.reason}</Text> : null}
           <View style={st.row}>
             <Pressable testID={`moment-suggestion-open-${s.id}`} onPress={() => router.push(`/shared-moments/${s.momentId}` as never)} style={st.primary} accessibilityRole="button">
-              <Text style={st.primaryText}>Open</Text>
+              <Text style={st.primaryText}>{tr('memories.open')}</Text>
             </Pressable>
             <Pressable testID={`moment-suggestion-dismiss-${s.id}`} onPress={() => dismiss(s)} style={st.secondary} accessibilityRole="button">
-              <Text style={st.secondaryText}>Dismiss</Text>
+              <Text style={st.secondaryText}>{tr('common.dismiss')}</Text>
             </Pressable>
           </View>
         </View>

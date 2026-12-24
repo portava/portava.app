@@ -1,5 +1,5 @@
 import { requestDeadline } from '../lib/requestDeadline.ts'; import { answeredElsewhere } from '../lib/answerAddress.ts';
-import { currentDiscoveryScope, isCurrentDiscoveryScope, viewerKeyForToken } from './discoveryViewerScope.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryScope, viewerKeyForToken } from './discoveryViewerScope.ts'; import { tr } from '../i18n/index.ts';
 
 export type ServiceResponse = Pick<Response, 'ok' | 'status' | 'headers' | 'json'>;
 export interface ServiceRequest {
@@ -18,7 +18,7 @@ export async function withServiceRequest<T>(
   const scope = currentDiscoveryScope();
   const budget = requestDeadline(options.timeoutMs ?? 15_000, options.signal);
   const current = () => {
-    if (!isCurrentDiscoveryScope(scope)) throw new Error('The signed-in account or visibility changed. Reload to continue.');
+    if (!isCurrentDiscoveryScope(scope)) throw new Error(tr('ui.theSignedAccountVisibilityChangedReload'));
   };
   const wait: ServiceRequest['wait'] = async (start) => {
     current();
@@ -32,7 +32,7 @@ export async function withServiceRequest<T>(
     async token(source) {
       const token = await wait(source);
       if (token && scope.viewer && viewerKeyForToken(token) !== scope.viewer) {
-        throw new Error('The signed-in account changed. Reload to continue.');
+        throw new Error(tr('ui.theSignedAccountChangedReloadContinue'));
       }
       return token;
     },
@@ -40,7 +40,7 @@ export async function withServiceRequest<T>(
       const response = await wait(() => globalThis.fetch(url, {
         ...init, signal: budget.signal, redirect: 'error',
       }));
-      if (answeredElsewhere(response, url)) throw new Error('API request redirected.');
+      if (answeredElsewhere(response, url)) throw new Error(tr('ui.apiRequestRedirected'));
       return {
         ok: response.ok, status: response.status, headers: response.headers,
         json: () => wait(() => response.json()),

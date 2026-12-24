@@ -14,7 +14,7 @@ import { ErrorState } from '../src/components/ui/ErrorState';
 import { searchUsers, getSuggestedTravelers, clearSuggestionsSeen, followUser, unfollowUser, type TravelerSearchResult } from '../src/services/follows';
 import { color, space, radius, type as t } from '../src/theme/tokens';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
-import { PlainBottomFiller } from '../src/hooks/useBottomInset'; import { useInputAccountEpoch } from '../src/platform/input-assistance/hooks/useInputAccountEpoch'; import { currentDiscoveryScope } from '../src/services/discoveryViewerScope';
+import { PlainBottomFiller } from '../src/hooks/useBottomInset'; import { useInputAccountEpoch } from '../src/platform/input-assistance/hooks/useInputAccountEpoch'; import { currentDiscoveryScope } from '../src/services/discoveryViewerScope'; import { tr } from '../src/i18n/index.ts';
 
 function FindTravelers({ epoch }: { epoch: number }) {
   const navBarScrollHandler = useNavBarScrollHandler();
@@ -209,7 +209,7 @@ function FindTravelers({ epoch }: { epoch: number }) {
 
   return (
     <View style={styles.root}>
-      <AppHeader variant="detail" title="Find Travelers" onBack={router.back} />
+      <AppHeader variant="detail" title={tr('discovery.findTravelers')} onBack={router.back} />
 
       <KeyboardSafeScrollView>
         <View style={styles.searchRow}>
@@ -217,7 +217,7 @@ function FindTravelers({ epoch }: { epoch: number }) {
           <TextInput
             ref={inputRef}
             style={styles.input}
-            placeholder="Search by name or @username"
+            placeholder={tr('discovery.searchNameUsername')}
             placeholderTextColor={color.faint}
             value={query}
             onChangeText={setQuery}
@@ -227,7 +227,7 @@ function FindTravelers({ epoch }: { epoch: number }) {
             clearButtonMode="never"
           />
           {query.length > 0 && (
-            <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={handleClear} style={styles.clearBtn} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('discovery.clearSearch')} onPress={handleClear} style={styles.clearBtn} hitSlop={8}>
               <X size={15} color={color.mute} />
             </Pressable>
           )}
@@ -246,7 +246,7 @@ function FindTravelers({ epoch }: { epoch: number }) {
           suggestionsFailed && !loadingSuggestions ? (
             <View style={styles.center}>
               <ErrorState
-                message="We couldn't load suggestions just now."
+                message={tr('discovery.weCouldntLoadSuggestionsJustNow')}
                 onRetry={() => { void loadSuggestions(); }}
               />
             </View>
@@ -261,8 +261,8 @@ function FindTravelers({ epoch }: { epoch: number }) {
               scrollEventThrottle={16}
               ListHeaderComponent={
                 <View style={styles.sectionHeaderRow}>
-                  <Text style={styles.sectionHeader}>People you may know</Text>
-                  <Pressable accessibilityRole="button" accessibilityLabel="Refresh suggestions"
+                  <Text style={styles.sectionHeader}>{tr('discovery.peopleYouMayKnow')}</Text>
+                  <Pressable accessibilityRole="button" accessibilityLabel={tr('discovery.refreshSuggestions')}
                     onPress={handleRefreshSuggestions}
                     hitSlop={8}
                     disabled={refreshingSuggestions || loadingSuggestions}
@@ -293,7 +293,7 @@ function FindTravelers({ epoch }: { epoch: number }) {
                 return (
                   <ProfileCard
                     id={item.id}
-                    displayName={item.displayName ?? item.username ?? 'Traveler'}
+                    displayName={item.displayName ?? item.username ?? tr('discovery.traveler')}
                     handle={item.username}
                     avatarUrl={item.avatarUrl}
                     isVerified={item.verified}
@@ -309,7 +309,7 @@ function FindTravelers({ epoch }: { epoch: number }) {
             />
           ) : loadingSuggestions ? (
             <View style={styles.list}>
-              <Text style={styles.sectionHeader}>People you may know</Text>
+              <Text style={styles.sectionHeader}>{tr('discovery.peopleYouMayKnow')}</Text>
               <View style={{ gap: space.sm }}>
                 <ProfileSkeleton />
                 <ProfileSkeleton />
@@ -320,10 +320,10 @@ function FindTravelers({ epoch }: { epoch: number }) {
             <View style={styles.center}>
               <EmptyState
                 icon={Users}
-                title="You've seen everyone for now"
-                description="Refresh to discover new travelers"
+                title={tr('discovery.youveSeenEveryoneNow')}
+                description={tr('discovery.refreshDiscoverNewTravelers')}
                 primaryAction={{
-                  label: refreshingSuggestions ? '…' : 'See new faces',
+                  label: refreshingSuggestions ? '…' : tr('discovery.seeNewFaces'),
                   onPress: handleRefreshSuggestions,
                 }}
               />
@@ -331,15 +331,15 @@ function FindTravelers({ epoch }: { epoch: number }) {
           ) : (
             <EmptyState
               icon={Users}
-              title="Find your next travel buddy"
-              description="Search by name or @username to discover travelers"
+              title={tr('discovery.findNextTravelBuddy')}
+              description={tr('discovery.searchNameUsernameDiscoverTravelers')}
             />
           )
         )}
 
         {!loading && searchFailed && !!query.trim() && (
           <ErrorState
-            message="We couldn't search travelers just now. Nothing was searched, so this doesn't mean no one matched."
+            message={tr('discovery.weCouldntSearchTravelersJustNowNothing')}
             onRetry={() => { void runSearch(query); }}
           />
         )}
@@ -347,8 +347,8 @@ function FindTravelers({ epoch }: { epoch: number }) {
         {!loading && showEmpty && (
           <EmptyState
             icon={Users}
-            title="No travelers found"
-            description="Try a different name or @username"
+            title={tr('discovery.noTravelersFound')}
+            description={tr('discovery.tryDifferentNameUsername')}
           />
         )}
 
@@ -366,7 +366,7 @@ function FindTravelers({ epoch }: { epoch: number }) {
               return (
                 <ProfileCard
                   id={item.id}
-                  displayName={item.displayName ?? item.username ?? 'Traveler'}
+                  displayName={item.displayName ?? item.username ?? tr('discovery.traveler')}
                   handle={item.username}
                   avatarUrl={item.avatarUrl}
                   isVerified={item.verified}
@@ -405,7 +405,7 @@ const styles = StyleSheet.create({
     height: 44,
   },
   searchIcon: {
-    marginRight: space.sm,
+    marginEnd: space.sm,
   },
   input: {
     flex: 1,
@@ -415,7 +415,7 @@ const styles = StyleSheet.create({
   },
   clearBtn: {
     padding: 4,
-    marginLeft: space.sm,
+    marginStart: space.sm,
   },
   list: {
     padding: space.lg,

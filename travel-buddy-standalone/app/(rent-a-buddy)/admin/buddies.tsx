@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Search, Shield, ShieldOff, Star } from 'lucide-react-native';
+import { Search, Shield, ShieldOff, Star } from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import { useRentABuddyFlag } from '../../../src/hooks/useRentABuddyFlag';
 import { listAdminBuddies, setBuddyLevel, updateBuddyCategories, type AdminBuddy } from '../../../src/services/rentABuddyAdmin';
@@ -60,7 +60,7 @@ function BuddyRow({ item, onPress }: { item: AdminBuddy; onPress: () => void }) 
         {item.averageRating != null && (
           <View style={row.statBadge}>
             <Star size={10} color={color.warn} fill={color.warn} />
-            <Text style={row.statText}>{item.averageRating.toFixed(1)}</Text>
+            <Text style={row.statText}>{formatDecimal(item.averageRating.toFixed(1))}</Text>
           </View>
         )}
         <Text style={row.statText}>{item.completedBookings} bookings</Text>
@@ -85,7 +85,7 @@ function FeatureDisabled() {
 }
 
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
-import { changeNotice, noReply } from '../../../src/services/rentABuddyBookingErrors';
+import { changeNotice, noReply } from '../../../src/services/rentABuddyBookingErrors'; import { formatDate, formatDecimal } from '../../../src/i18n/index.ts';
 
 export default function AdminBuddiesScreen() {
   useRequireAdmin();
@@ -262,7 +262,7 @@ export default function AdminBuddiesScreen() {
                   <Text style={detail.label}>STATUS</Text>
                   <Text style={detail.value}>{selected.status} · Admin: {selected.adminStatus}</Text>
                   <Text style={detail.label}>RATING</Text>
-                  <Text style={detail.value}>{selected.averageRating != null ? `${selected.averageRating.toFixed(1)} (${selected.reviewCount} reviews)` : 'No reviews yet'}</Text>
+                  <Text style={detail.value}>{selected.averageRating != null ? `${formatDecimal(selected.averageRating.toFixed(1))} (${selected.reviewCount} reviews)` : 'No reviews yet'}</Text>
                   <Text style={detail.label}>BOOKINGS</Text>
                   <Text style={detail.value}>{selected.completedBookings} completed</Text>
                   <Text style={detail.label}>RISK HOLD</Text>
@@ -296,7 +296,7 @@ export default function AdminBuddiesScreen() {
                   <Text style={detail.label}>FEATURED</Text>
                   <Text style={detail.value}>{selected.featured ? '⭐ Yes' : 'No'}</Text>
                   <Text style={detail.label}>JOINED</Text>
-                  <Text style={detail.value}>{new Date(selected.createdAt).toLocaleDateString()}</Text>
+                  <Text style={detail.value}>{formatDate(selected.createdAt)}</Text>
 
                   <Pressable style={detail.profileLink}
                     onPress={() => {

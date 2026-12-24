@@ -31,17 +31,17 @@ import { errorCopy } from '../lib/errorCopy.ts'; import { structuredMessageLabel
 // Telegraph §21 — object-aware, authorization-scoped message search. A
 // different question from this screen's own thread filter; see the row that
 // opens it.
-import { TelegraphSearchScreen } from '../features/telegraph/components/TelegraphSearchScreen.tsx'; import { InboxHeaderActions } from '../features/telegraph/components/InboxHeaderActions.tsx'; import { InboxContextBands } from '../features/telegraph/inbox/InboxContextBands.tsx'; import { translatedPreviewLines } from '../features/telegraph/inbox/translatedPreview.ts'; // §2.1 bands, §18.2 preview — share a line so no cited line moves
+import { TelegraphSearchScreen } from '../features/telegraph/components/TelegraphSearchScreen.tsx'; import { InboxHeaderActions } from '../features/telegraph/components/InboxHeaderActions.tsx'; import { InboxContextBands } from '../features/telegraph/inbox/InboxContextBands.tsx'; import { translatedPreviewLines } from '../features/telegraph/inbox/translatedPreview.ts'; import { codeText, formatSpan, justNow, ltrText, tr } from '../i18n/index.ts'; // §2.1 bands, §18.2 preview — share a line so no cited line moves
 
 type FilterKey = 'all' | 'direct' | 'trips' | 'circles' | 'unread' | 'requests';
 
 const FILTERS: { key: FilterKey; label: string }[] = [
-  { key: 'all', label: 'All' },
-  { key: 'direct', label: 'Direct' },
-  { key: 'trips', label: 'Trips' },
-  { key: 'circles', label: 'Circles' },
-  { key: 'unread', label: 'Unread' },
-  { key: 'requests', label: 'Requests' },
+  { key: 'all', label: tr('common.all') },
+  { key: 'direct', label: tr('telegraph.direct') },
+  { key: 'trips', label: tr('telegraph.trips') },
+  { key: 'circles', label: tr('telegraph.circles') },
+  { key: 'unread', label: tr('telegraph.unread') },
+  { key: 'requests', label: tr('telegraph.requests') },
 ];
 
 /**
@@ -68,7 +68,7 @@ function systemMessageInboxPreviewLines(
   const label = structuredMessageLabel(lmp.msgType, lmp.subtype);
   if (!label && (lmp.subtype ?? lmp.msgType) === 'circle_status_card') return [circleCardInboxPreview(lmp.body)];
   if (label) {
-    return [isMine ? `You: ${label}` : label];
+    return [isMine ? tr('telegraph.youSaid', { label }) : label];
   }
   return isMine ? [lmp.body] : translatedPreviewLines(lmp);
 }
@@ -76,13 +76,13 @@ function systemMessageInboxPreviewLines(
 function timeAgo(iso: string): string {
   const diff = Date.now() - new Date(iso).getTime();
   const m = Math.floor(diff / 60000);
-  if (m < 1) return 'now';
-  if (m < 60) return `${m}m`;
+  if (m < 1) return justNow('tiny');
+  if (m < 60) return formatSpan(m, 'minute');
   const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h`;
+  if (h < 24) return formatSpan(h, 'hour');
   const d = Math.floor(h / 24);
-  if (d < 7) return `${d}d`;
-  return `${Math.floor(d / 7)}w`;
+  if (d < 7) return formatSpan(d, 'day');
+  return formatSpan(Math.floor(d / 7), 'week');
 }
 
 function navigateToThread(item: ThreadSummary) {
@@ -91,7 +91,7 @@ function navigateToThread(item: ThreadSummary) {
   const title = item.threadType === 'direct' || isRentBuddy
     ? (otherForTitle
         ? primaryIdentityText({ name: otherForTitle.name, handle: otherForTitle.handle })
-        : (isRentBuddy ? 'Buddy Booking' : ''))
+        : (isRentBuddy ? tr('telegraph.buddyBooking') : ''))
     : (item.title ?? '');
   const params = new URLSearchParams({ title, threadType: item.threadType }); if (item.mutedAt) params.set('muted', '1'); // the thread opens showing the mute the server holds
   if (item.tripId) params.set('contextId', item.tripId);
@@ -104,10 +104,10 @@ function navigateToThread(item: ThreadSummary) {
 }
 
 const TYPE_BADGE: Record<string, { bg: string; text: string; darkBg: string; darkText: string; label: string }> = { // census T123: each scheme has its own tint
-  direct:              { bg: '#E6EEF8', text: '#2B5EA7', darkBg: '#1E2C3E', darkText: '#8FB5EA', label: 'Direct' },
-  trip:                { bg: '#E0EFEC', text: '#0A3D4A', darkBg: '#173A3C', darkText: '#7FCAD8', label: 'Trip' },
-  circle:              { bg: '#F2EBE0', text: '#7A4C20', darkBg: '#3A2E20', darkText: '#E3B98A', label: 'Circle' },
-  rent_buddy_booking:  { bg: '#F0EBF9', text: '#6B21A8', darkBg: '#2E2340', darkText: '#C9A6F2', label: 'Buddy' },
+  direct:              { bg: '#E6EEF8', text: '#2B5EA7', darkBg: '#1E2C3E', darkText: '#8FB5EA', label: tr('telegraph.direct') },
+  trip:                { bg: '#E0EFEC', text: '#0A3D4A', darkBg: '#173A3C', darkText: '#7FCAD8', label: tr('telegraph.trip') },
+  circle:              { bg: '#F2EBE0', text: '#7A4C20', darkBg: '#3A2E20', darkText: '#E3B98A', label: tr('telegraph.circle') },
+  rent_buddy_booking:  { bg: '#F0EBF9', text: '#6B21A8', darkBg: '#2E2340', darkText: '#C9A6F2', label: tr('telegraph.buddy') },
 };
 function TypeBadge({ threadType }: { threadType: string }) {
   const { palette, styles: s } = useTelegraphTheme(makeStyles);
@@ -176,8 +176,8 @@ function ThreadRow({ item, userId }: { item: ThreadSummary; userId: string | nul
   const isGroup = item.threadType !== 'direct' && item.threadType !== 'rent_buddy_booking';
   const otherMember = item.otherMembers[0];
   const displayName = isGroup
-    ? (item.title ?? (item.threadType === 'trip' ? 'Trip Chat' : 'Circle Chat'))
-    : (otherMember ? primaryIdentityText({ name: otherMember.name, handle: otherMember.handle }) : 'Unknown');
+    ? (item.title ?? (item.threadType === 'trip' ? tr('telegraph.tripChat') : tr('telegraph.circleChat')))
+    : (otherMember ? primaryIdentityText({ name: otherMember.name, handle: otherMember.handle }) : tr('common.unknown'));
 
   const lmp = item.lastMessagePreview;
   const isMine = lmp?.senderId === userId;
@@ -206,8 +206,8 @@ function ThreadRow({ item, userId }: { item: ThreadSummary; userId: string | nul
               // the whole of that was a 12px glyph.
               <View
                 accessible
-                accessibilityLabel="Muted"
-                style={{ marginLeft: 4 }}
+                accessibilityLabel={tr('telegraph.muted')}
+                style={{ marginStart: 4 }}
                 testID="telegraph-row-muted"
               >
                 <BellOff size={12} color={palette.faint} />
@@ -225,7 +225,7 @@ function ThreadRow({ item, userId }: { item: ThreadSummary; userId: string | nul
               <View
                 style={s.unreadBubble}
                 accessible
-                accessibilityLabel={`${unread} unread ${unread === 1 ? 'message' : 'messages'}`}
+                accessibilityLabel={tr('telegraph.unreadMessages', { count: unread })}
                 testID="telegraph-row-unread"
               >
                 <Text
@@ -233,7 +233,7 @@ function ThreadRow({ item, userId }: { item: ThreadSummary; userId: string | nul
                   accessibilityElementsHidden
                   importantForAccessibility="no-hide-descendants"
                 >
-                  {unread > 99 ? '99+' : unread}
+                  {unread > 99 ? ltrText('99+') : unread}
                 </Text>
               </View>
             )}
@@ -244,7 +244,7 @@ function ThreadRow({ item, userId }: { item: ThreadSummary; userId: string | nul
         {needsAction > 0 ? (
           <View style={s.needsActionTag}>
             <Text style={s.needsActionText}>
-              {needsAction === 1 ? '1 needs action' : `${needsAction} need action`}
+              {tr('telegraph.needAction', { count: needsAction })}
             </Text>
           </View>
         ) : null}
@@ -254,7 +254,7 @@ function ThreadRow({ item, userId }: { item: ThreadSummary; userId: string | nul
             {isAi && (
               <View style={s.aiBadge}>
                 <Bot size={9} color={palette.operationalOn} />
-                <Text style={s.aiBadgeText}>AI</Text>
+                <Text style={s.aiBadgeText}>{tr('telegraph.ai')}</Text>
               </View>
             )}
             <View style={{ flex: 1 }}>
@@ -312,23 +312,23 @@ function buildInboxItems(
   const groups = threads.filter((th) => th.threadType !== 'direct' && th.threadType !== 'rent_buddy_booking');
   const items: InboxItem[] = dms.map((thread) => ({ _t: 'thread', thread }));
   if (groups.length > 0) {
-    if (dms.length > 0) items.push({ _t: 'divider', key: 'div-groups', label: 'Trips & Circles' });
+    if (dms.length > 0) items.push({ _t: 'divider', key: 'div-groups', label: tr('telegraph.tripsCircles') });
     items.push(...groups.map((thread) => ({ _t: 'thread', thread } as InboxItem)));
   }
   if (requestCount > 0) {
-    items.push({ _t: 'divider', key: 'div-requests', label: 'Requests' });
+    items.push({ _t: 'divider', key: 'div-requests', label: tr('telegraph.requests') });
     items.push({ _t: 'requests', key: 'requests-row', count: requestCount });
   }
   return items;
 }
 
 const FILTER_EMPTY: Record<FilterKey, string> = {
-  all:      'Your Telegraph is quiet.',
-  direct:   'No direct conversations yet.',
-  trips:    'No trip chats yet.',
-  circles:  'No circle chats yet.',
-  unread:   "You're all caught up.",
-  requests: 'No pending requests.',
+  all:      tr('telegraph.yourTelegraphIsQuiet'),
+  direct:   tr('telegraph.noDirectConversationsYet'),
+  trips:    tr('telegraph.noTripChatsYet'),
+  circles:  tr('telegraph.noCircleChatsYet'),
+  unread:   tr('telegraph.youreAllCaughtUp'),
+  requests: tr('telegraph.noPendingRequests'),
 };
 function EmptyState({ filter }: { filter: FilterKey }) {
   const { palette, styles: s } = useTelegraphTheme(makeStyles);
@@ -339,20 +339,20 @@ function EmptyState({ filter }: { filter: FilterKey }) {
       </View>
       <Text style={s.emptyTitle}>{FILTER_EMPTY[filter]}</Text>
       <Text style={s.emptyBody}>
-        Start a conversation, join a trip, or share a Discovery card.
+        {tr('telegraph.startConversationJoinTripShareDiscovery')}
       </Text>
       <View style={s.emptyActions}>
         <Pressable style={s.emptyBtn} onPress={() => router.push('/discover' as any)}>
           <Compass size={15} color={palette.operational} />
-          <Text style={s.emptyBtnText}>Find people</Text>
+          <Text style={s.emptyBtnText}>{tr('telegraph.findPeople')}</Text>
         </Pressable>
         <Pressable style={s.emptyBtn} onPress={() => router.push('/(tabs)/discovery' as any)}>
           <Globe size={15} color={palette.operational} />
-          <Text style={s.emptyBtnText}>Explore Discovery</Text>
+          <Text style={s.emptyBtnText}>{tr('telegraph.exploreDiscovery')}</Text>
         </Pressable>
         <Pressable style={s.emptyBtn} onPress={() => router.push('/telegraph/new' as any)}>
           <MessageCirclePlus size={15} color={palette.operational} />
-          <Text style={s.emptyBtnText}>Start Telegraph</Text>
+          <Text style={s.emptyBtnText}>{tr('telegraph.startTelegraph')}</Text>
         </Pressable>
       </View>
     </View>
@@ -368,7 +368,7 @@ export function TelegraphInboxScreen({ topInset = 0 }: Props) {
   const bottomInset = useBottomInset();
   const { isAuthed, userId } = useSession();
   const { data: threads, incomplete, loading, refreshing, error, reload, refresh } = useMyThreads();
-  const { markFirstContent, epoch } = useScreenTiming('Telegraph');
+  const { markFirstContent, epoch } = useScreenTiming('Telegraph'); // i18n-ignore: the name of a measurement
   const {
     data: requests,
     loading: reqLoading,
@@ -452,7 +452,7 @@ export function TelegraphInboxScreen({ topInset = 0 }: Props) {
             <View style={s.brandIcon}>
               <Zap size={14} color={palette.operationalOn} fill={palette.operationalOn} />
             </View>
-            <Text style={s.brandName}>Telegraph</Text>
+            <Text style={s.brandName}>{tr('telegraph.telegraph')}</Text>
           </View>
           {isAuthed && (
             // WP-08: Saved messages and Message settings beside New Telegraph
@@ -471,14 +471,14 @@ export function TelegraphInboxScreen({ topInset = 0 }: Props) {
       {isAuthed && (
         <>{userId ? <InboxFollowingHighlights viewerId={userId} excluded={highlightExclusions} /> : null}
           <InboxContextBands onOpenThread={(threadId) => router.push(`/messages/${threadId}`)} />
-          <Pressable accessibilityRole="button" accessibilityLabel="Nearby and availability" onPress={() => router.push('/messages/nearby' as any)} style={{ marginHorizontal: 20, marginBottom: 12, minHeight: 44, justifyContent: 'center' }}>
-            <Text style={{ color: palette.operational, fontSize: 16, fontWeight: '600' }}>Nearby & availability</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('telegraph.nearbyAndAvailability')} onPress={() => router.push('/messages/nearby' as any)} style={{ marginHorizontal: 20, marginBottom: 12, minHeight: 44, justifyContent: 'center' }}>
+            <Text style={{ color: palette.operational, fontSize: 16, fontWeight: '600' }}>{tr('telegraph.nearbyAvailability')}</Text>
           </Pressable>
           <View style={s.searchWrap}>
             <Search size={16} color={palette.faint} style={s.searchIcon} />
             <TextInput
               style={s.searchInput}
-              placeholder="Search Telegraph…"
+              placeholder={tr('telegraph.searchTelegraph')}
               placeholderTextColor={palette.faint}
               value={search}
               onChangeText={setSearch}
@@ -499,13 +499,13 @@ export function TelegraphInboxScreen({ topInset = 0 }: Props) {
             <Pressable
               testID="telegraph-open-message-search"
               accessibilityRole="button"
-              accessibilityLabel={`Search messages for ${search.trim()}`}
+              accessibilityLabel={tr('telegraph.searchMessagesFor', { search: search.trim() })}
               style={s.messageSearchRow}
               onPress={() => setMessageSearchOpen(true)}
             >
               <Search size={14} color={palette.operational} />
               <Text style={s.messageSearchText} numberOfLines={1}>
-                {`Search messages for “${search.trim()}”`}
+                {tr('telegraph.searchMessagesFor2', { search: search.trim() })}
               </Text>
             </Pressable>
           )}
@@ -551,7 +551,7 @@ export function TelegraphInboxScreen({ topInset = 0 }: Props) {
                   // as an ordinal as a count.
                   accessibilityLabel={
                     badge > 0
-                      ? `${f.label}, ${badge} pending ${badge === 1 ? 'request' : 'requests'}`
+                      ? tr('telegraph.pendingRequests', { count: badge, label: f.label })
                       : f.label
                   }
                   testID={`telegraph-filter-${f.key}`}
@@ -563,13 +563,13 @@ export function TelegraphInboxScreen({ topInset = 0 }: Props) {
                       accessibilityElementsHidden
                       importantForAccessibility="no-hide-descendants"
                     >
-                      <Text style={s.chipBadgeText}>{badge > 99 ? '99+' : badge}</Text>
+                      <Text style={s.chipBadgeText}>{badge > 99 ? ltrText('99+') : badge}</Text>
                     </View>
                   )}
                 </Pressable>
               );
             })}
-          </ScrollView>{incomplete && !error && filter !== 'requests' ? <Text accessibilityRole="alert" testID="telegraph-inbox-incomplete" style={[s.emptyBody, s.failedText]}>Some conversations could not be loaded.</Text> : null}
+          </ScrollView>{incomplete && !error && filter !== 'requests' ? <Text accessibilityRole="alert" testID="telegraph-inbox-incomplete" style={[s.emptyBody, s.failedText]}>{tr('telegraph.someConversationsCouldNotLoaded')}</Text> : null}
         </>
       )}
     </View>
@@ -594,7 +594,7 @@ export function TelegraphInboxScreen({ topInset = 0 }: Props) {
           ListHeaderComponent={listHeader}
           ListEmptyComponent={
             <View style={s.center}>
-              <Text style={s.emptyBody}>Sign in to view your messages.</Text>
+              <Text style={s.emptyBody}>{tr('telegraph.signViewMessages')}</Text>
             </View>
           }
           contentContainerStyle={{ paddingBottom: bottomInset }}
@@ -663,13 +663,13 @@ export function TelegraphInboxScreen({ topInset = 0 }: Props) {
                 onPress={() => setFilter('requests')}
               >
                 <View style={s.nameRow}>
-                  <Text style={[s.name, s.nameBold]}>Message requests</Text>
+                  <Text style={[s.name, s.nameBold]}>{tr('telegraph.messageRequests')}</Text>
                   <View style={s.unreadBubble}>
-                    <Text style={s.unreadText}>{item.count > 99 ? '99+' : item.count}</Text>
+                    <Text style={s.unreadText}>{item.count > 99 ? ltrText('99+') : item.count}</Text>
                   </View>
                 </View>
                 <Text style={s.preview} numberOfLines={1}>
-                  People you haven't chatted with yet
+                  {tr('telegraph.peopleHaventChattedYet')}
                 </Text>
               </TelegraphRow>
             );
@@ -688,7 +688,7 @@ export function TelegraphInboxScreen({ topInset = 0 }: Props) {
 function archivedSectionItems(threads: ThreadSummary[]): InboxItem[] {
   if (threads.length === 0) return [];
   return [
-    { _t: 'divider', key: 'div-archived', label: 'Archived' },
+    { _t: 'divider', key: 'div-archived', label: tr('telegraph.archived') },
     ...threads.map((thread): InboxItem => ({ _t: 'archived', key: `archived-${thread.id}`, thread })),
   ];
 }
@@ -696,8 +696,8 @@ function archivedSectionItems(threads: ThreadSummary[]): InboxItem[] {
 /** The name ThreadRow draws for a conversation, for the Unarchive action's accessibility label. */
 function conversationName(item: ThreadSummary): string {
   const other = item.otherMembers[0];
-  if (item.threadType !== 'direct' && item.threadType !== 'rent_buddy_booking') return item.title ?? (item.threadType === 'trip' ? 'Trip Chat' : 'Circle Chat');
-  return other ? primaryIdentityText({ name: other.name, handle: other.handle }) : 'Unknown';
+  if (item.threadType !== 'direct' && item.threadType !== 'rent_buddy_booking') return item.title ?? (item.threadType === 'trip' ? tr('telegraph.tripChat') : tr('telegraph.circleChat'));
+  return other ? primaryIdentityText({ name: other.name, handle: other.handle }) : tr('common.unknown');
 }
 
 /** An archived conversation: its ordinary row (it still opens), with Unarchive under it. */
@@ -752,19 +752,19 @@ function RequestCard({
   async function handleBlock() {
     if (!request.sender?.id) return;
     Alert.alert(
-      'Block this person?',
-      `${request.sender.name ? primaryIdentityText({ name: request.sender.name, handle: request.sender.handle }) : 'This person'} won't be able to message you or see your profile.`,
+      tr('telegraph.blockThisPerson'),
+      tr('telegraph.wontAbleMessageSeeProfile', { primaryIdentityText: request.sender.name ? primaryIdentityText({ name: request.sender.name, handle: request.sender.handle }) : tr('telegraph.thisPerson') }),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Block',
+          text: tr('common.block'),
           style: 'destructive',
           onPress: async () => {
             if (!guard.active || !current()) return;
             setBlocking(true);
             const blocked = await blockUser(request.sender!.id); // a block that failed must not look like one
             if (!guard.active || !current()) return;
-            if (blocked.ok) await onDecline(); else showAlert('Could not block', blockFailedCopy(blocked.error)); // decline only once blocked
+            if (blocked.ok) await onDecline(); else showAlert(tr('telegraph.couldNotBlock'), blockFailedCopy(blocked.error)); // decline only once blocked
             setBlocking(false);
           },
         },
@@ -787,19 +787,19 @@ function RequestCard({
     if (res.ok) {
       setShowReportNote(false);
       setReportNote('');
-      showAlert('Report submitted', 'Thank you — our team will review this request.');
+      showAlert(tr('telegraph.reportSubmitted'), tr('telegraph.thankOurTeamWillReviewRequest'));
     } else {
-      showAlert('Error', errorCopy(res.error, 'Could not submit report'));
+      showAlert(tr('common.error'), errorCopy(res.error, tr('telegraph.couldNotSubmitReport')));
     }
   }
 
   function handleReport() {
     if (!request.sender?.id) return;
-    Alert.alert('Report this person', 'Why are you reporting this request?', [
-      { text: 'Spam', onPress: () => void submitReport('spam') },
-      { text: 'Harassment', onPress: () => void submitReport('harassment') },
-      { text: 'Something else', onPress: () => { if (!guard.active || !current()) return; setReportNote(''); setShowReportNote(true); } },
-      { text: 'Cancel', style: 'cancel' },
+    Alert.alert(tr('telegraph.reportThisPerson'), tr('telegraph.whyReportingRequest'), [
+      { text: tr('telegraph.spam'), onPress: () => void submitReport('spam') },
+      { text: tr('telegraph.harassment'), onPress: () => void submitReport('harassment') },
+      { text: tr('telegraph.somethingElse'), onPress: () => { if (!guard.active || !current()) return; setReportNote(''); setShowReportNote(true); } },
+      { text: tr('common.cancel'), style: 'cancel' },
     ]);
   }
 
@@ -855,7 +855,7 @@ function RequestCard({
       {(sender?.city || sender?.language) ? (
         <View style={rc.metaRow}>
           {sender.city ? <Text style={rc.metaChip}>{sender.city}</Text> : null}
-          {sender.language ? <Text style={rc.metaChip}>{sender.language.toUpperCase()}</Text> : null}
+          {sender.language ? <Text style={rc.metaChip}>{codeText(sender.language).toUpperCase()}</Text> : null}
         </View>
       ) : null}
 
@@ -863,7 +863,7 @@ function RequestCard({
       {previewText ? (
         <Text style={rc.preview} numberOfLines={3}>{previewText}</Text>
       ) : (
-        <Text style={rc.previewEmpty}>No preview available.</Text>
+        <Text style={rc.previewEmpty}>{tr('telegraph.noPreviewAvailable')}</Text>
       )}
 
       {/* Primary actions: Accept + Decline */}
@@ -874,10 +874,10 @@ function RequestCard({
           disabled={busy}
         >
           {accepting
-            ? <ActivityIndicator size="small" color={palette.operationalOn} style={{ marginRight: 4 }} />
+            ? <ActivityIndicator size="small" color={palette.operationalOn} style={{ marginEnd: 4 }} />
             : <UserCheck size={14} color={palette.operationalOn} />
           }
-          <Text style={rc.btnAcceptText}>Accept</Text>
+          <Text style={rc.btnAcceptText}>{tr('common.accept')}</Text>
         </Pressable>
         <Pressable
           style={[rc.btn, rc.btnDecline, busy && { opacity: 0.55 }]}
@@ -885,10 +885,10 @@ function RequestCard({
           disabled={busy}
         >
           {declining
-            ? <ActivityIndicator size="small" color={palette.mute} style={{ marginRight: 4 }} />
+            ? <ActivityIndicator size="small" color={palette.mute} style={{ marginEnd: 4 }} />
             : <UserMinus size={14} color={palette.mute} />
           }
-          <Text style={rc.btnDeclineText}>Decline</Text>
+          <Text style={rc.btnDeclineText}>{tr('common.decline')}</Text>
         </Pressable>
       </View>
 
@@ -896,12 +896,12 @@ function RequestCard({
       <View style={rc.secondaryRow}>
         <Pressable style={rc.secondaryBtn} onPress={handleBlock} disabled={busy}>
           <ShieldOff size={13} color={palette.faint} />
-          <Text style={rc.secondaryBtnText}>Block</Text>
+          <Text style={rc.secondaryBtnText}>{tr('common.block')}</Text>
         </Pressable>
         <Text style={rc.secondarySep}>·</Text>
         <Pressable style={rc.secondaryBtn} onPress={handleReport} disabled={busy}>
           <Flag size={13} color={palette.faint} />
-          <Text style={rc.secondaryBtnText}>Report</Text>
+          <Text style={rc.secondaryBtnText}>{tr('common.report')}</Text>
         </Pressable>
       </View>
 
@@ -911,20 +911,20 @@ function RequestCard({
           <Pressable style={rc.reportOverlay} onPress={() => setShowReportNote(false)} />
           <View style={rc.reportSheet}>
             <View style={rc.reportHandle} />
-            <Text style={rc.reportTitle}>Report this person</Text>
-            <Text style={rc.reportSub}>Add a note so our team has more context.</Text>
+            <Text style={rc.reportTitle}>{tr('telegraph.reportThisPerson')}</Text>
+            <Text style={rc.reportSub}>{tr('telegraph.addNoteSoOurTeamHasMore')}</Text>
             <TextInput
               style={rc.reportDetailInput}
               value={reportNote}
               onChangeText={setReportNote}
-              placeholder="Tell us more (optional)"
+              placeholder={tr('telegraph.tellUsMoreOptional')}
               placeholderTextColor={palette.mute}
               multiline
               maxLength={500}
             />
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Submit Report"
+              accessibilityLabel={tr('telegraph.submitReport')}
               accessibilityState={{ busy: Boolean(reportSending) }}
               style={[rc.reportBtn, reportSending && rc.reportBtnDisabled]}
               onPress={() => void submitReport('other', reportNote)}
@@ -932,10 +932,10 @@ function RequestCard({
             >
               {reportSending
                 ? <ActivityIndicator size="small" color={color.onInk} />
-                : <Text style={rc.reportBtnLabel}>Submit Report</Text>}
+                : <Text style={rc.reportBtnLabel}>{tr('telegraph.submitReport')}</Text>}
             </Pressable>
             <Pressable style={rc.reportBackBtn} onPress={() => setShowReportNote(false)}>
-              <Text style={rc.reportBackLabel}>Cancel</Text>
+              <Text style={rc.reportBackLabel}>{tr('common.cancel')}</Text>
             </Pressable>
           </View>
         </Modal>
@@ -1099,7 +1099,7 @@ function RequestsPane({
           <View style={rc.safetyBar}>
             <ShieldOff size={13} color={palette.mute} />
             <Text style={rc.safetyText}>
-              These people aren't in your circles yet. They won't know you've seen their request until you accept.
+              {tr('telegraph.thesePeopleArentCirclesYetTheyWont')}
             </Text>
           </View>
         </>
@@ -1113,14 +1113,14 @@ function RequestsPane({
           <View style={s.center}>
             <Text accessibilityRole="alert" style={s.emptyBody}>{error}</Text>
             <Pressable accessibilityRole="button" onPress={retry} hitSlop={8}>
-              <Text style={s.emptyTitle}>Retry requests</Text>
+              <Text style={s.emptyTitle}>{tr('telegraph.retryRequests')}</Text>
             </Pressable>
           </View>
         ) : (
           <View style={s.center}>
-            <Text style={s.emptyTitle}>No pending requests</Text>
+            <Text style={s.emptyTitle}>{tr('telegraph.noPendingRequests2')}</Text>
             <Text style={s.emptyBody}>
-              Message requests from people you don't know yet will appear here.
+              {tr('telegraph.messageRequestsFromPeopleDontKnowYet')}
             </Text>
           </View>
         )
@@ -1133,11 +1133,11 @@ function RequestsPane({
             const res = await onAccept(item.requestId);
             if (!active.current || !isCurrent()) return;
             if (!res.ok || !res.data?.threadId) {
-              showAlert('Acceptance not confirmed', 'Check the latest requests and conversations before trying again.');
+              showAlert(tr('telegraph.acceptanceNotConfirmed'), tr('telegraph.checkLatestRequestsConversationsBefore'));
               return;
             }
             if (res.data.threadId) {
-              const name = item.sender ? primaryIdentityText({ name: item.sender.name, handle: item.sender.handle }) : 'Chat';
+              const name = item.sender ? primaryIdentityText({ name: item.sender.name, handle: item.sender.handle }) : tr('telegraph.chat');
               const params = new URLSearchParams({
                 title: name,
                 threadType: 'direct',
@@ -1148,7 +1148,7 @@ function RequestsPane({
           }}
           onDecline={async () => {
             const res = await onDecline(item.requestId);
-            if (!res.ok && active.current && isCurrent()) showAlert('Decline not confirmed', 'Check the latest requests before trying again.');
+            if (!res.ok && active.current && isCurrent()) showAlert(tr('telegraph.declineNotConfirmed'), tr('telegraph.checkLatestRequestsBeforeTryingAgain'));
           }}
         />
       )}
@@ -1192,7 +1192,7 @@ const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
     paddingHorizontal: space.md,
     height: 40,
   },
-  searchIcon: { marginRight: space.sm },
+  searchIcon: { marginEnd: space.sm },
   messageSearchRow: {
     flexDirection: 'row',
     alignItems: 'center',

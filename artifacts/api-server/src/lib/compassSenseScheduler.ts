@@ -34,7 +34,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getServiceClient, isServiceClientReady } from "./supabase.js";
 import { logger as rootLogger } from "./logger.js";
 import { isCompassEnabled } from "../compass/flags.js";
-import { runSense, senseCoverage } from "../compass/CompassSenseEngine.js";
+import { runSense, senseCoverage } from "../compass/CompassSenseEngine.js"; import { noticeLocales } from "../services/notifications/noticeLanguage.js";
 
 const logger = rootLogger.child({ job: "CompassSenseScheduler" });
 
@@ -133,11 +133,11 @@ export async function runSenseSweep(
   );
 
   const runSenseImpl = _testRunSense ?? runSense;
-  const timeoutMs = _testPerUserTimeoutMs ?? PER_USER_TIMEOUT_MS;
+  const timeoutMs = _testPerUserTimeoutMs ?? PER_USER_TIMEOUT_MS, locales = await noticeLocales(sc, userIds);
 
   for (const userId of userIds) {
     try {
-      const promise = runSenseImpl(sc, userId, opts);
+      const promise = runSenseImpl(sc, userId, { ...opts, locale: locales.get(userId) });
       // Swallow late rejections from an abandoned (timed-out) runSense so they
       // never surface as unhandled rejections after the sweep moved on.
       promise.catch(() => {});

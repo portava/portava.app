@@ -52,3 +52,14 @@ test('declined, canceled, and duration lines render without Call back', async ()
   expect(view.getByText('Voice call · 4 min')).toBeTruthy();
   expect(view.queryByLabelText('Call back')).toBeNull();
 });
+
+test('a line in another language calls back as the server says, whatever words it has', async () => {
+  const onCallBack = jest.fn();
+  const view = await render(
+    <CallHistoryMessage subtype="call_missed" body="مكالمة فيديو فائتة" kind="video" mine={false} onCallBack={onCallBack} />,
+  );
+  fireEvent.press(view.getByLabelText('Call back'));
+  await view.rerender(<CallHistoryMessage subtype="call_missed" body="مكالمة صوتية فائتة" kind="voice" mine={false} onCallBack={onCallBack} />);
+  fireEvent.press(view.getByLabelText('Call back'));
+  expect(onCallBack.mock.calls).toEqual([['video'], ['voice']]);
+});

@@ -5,7 +5,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseMyRestrictions, restrictionUntilLabel, RestrictionsPayloadError } from '../appealRestrictions.ts';
+import { parseMyRestrictions, restrictionUntilLabel, RestrictionsPayloadError } from '../appealRestrictions.ts'; import { setActiveLocale } from '../../i18n/core.ts';
 
 const HOSTING = "You cannot host group trips, change a group trip's shared plan, or start or link public Trails. You also cannot be booked as a Buddy.";
 
@@ -30,7 +30,10 @@ describe('AR2 restrictionUntilLabel', () => {
   it('no end date reads "Until it is reviewed"', () => {
     assert.equal(restrictionUntilLabel(null), 'Until it is reviewed');
   });
-  it('a date reads "Until <date>"', () => {
-    assert.match(restrictionUntilLabel('2026-10-14T12:00:00Z', 'en-GB'), /^Until 14 Oct 2026$/);
+  it('a date reads "Until <date>", written the way the phone does', () => {
+    try {
+      setActiveLocale('en', null, 'en-GB');
+      assert.equal(restrictionUntilLabel('2026-10-14T12:00:00Z'), 'Until 14 Oct 2026');
+    } finally { setActiveLocale('en', null); }
   });
 });

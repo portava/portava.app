@@ -7,7 +7,7 @@ import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { Bell } from 'lucide-react-native';
 import { AvatarImage } from '../ui/DisplayMediaImage.tsx';
 import { color, space, radius, typography, layout, avatar, dot } from '../../theme/tokens.ts';
-import type { AppNotification } from '../../services/notifications.ts';
+import type { AppNotification } from '../../services/notifications.ts'; import { formatDate, justNow, formatAgo } from '../../i18n/index.ts';
 
 export interface NotificationCardProps {
   notification: AppNotification;
@@ -18,14 +18,14 @@ export interface NotificationCardProps {
 
 function formatTimeAgo(iso: string): string {
   const s = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
-  if (s < 60) return 'just now';
+  if (s < 60) return justNow();
   const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m ago`;
+  if (m < 60) return formatAgo(m, 'minute');
   const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ago`;
+  if (h < 24) return formatAgo(h, 'hour');
   const d = Math.floor(h / 24);
-  if (d < 7) return `${d}d ago`;
-  return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  if (d < 7) return formatAgo(d, 'day');
+  return formatDate(iso, { month: 'short', day: 'numeric' });
 }
 
 export function NotificationCard({ notification, onPress, actionLabel, onAction }: NotificationCardProps) {
@@ -102,7 +102,7 @@ const styles = StyleSheet.create({
   },
   unreadDot: {
     position: 'absolute',
-    left: space.sm,
+    start: space.sm,
     top: '50%',
     width: dot.s6,
     height: dot.s6,
@@ -140,7 +140,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   actionBtn: {
-    marginRight: space.lg,
+    marginEnd: space.lg,
     borderRadius: radius.pill,
     borderWidth: 1.5,
     borderColor: color.signal,

@@ -26,7 +26,7 @@ import {
   type StampCollectionProgress, type StampCatalogEntry, type StampBrowseResult,
 } from '../src/services/stamps';
 import { color, space, radius, type as t } from '../src/theme/tokens';
-import { useNavBarScrollHandler, NavBarFiller } from '../src/hooks/useNavBarCollapse';
+import { useNavBarScrollHandler, NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { tr } from '../src/i18n/index.ts';
 
 type View_ = 'collections' | 'catalog';
 type Load<T> = { state: 'loading' } | { state: 'disabled' } | { state: 'error' } | { state: 'ok'; data: T };
@@ -43,7 +43,7 @@ function CollectionCard({ c }: { c: StampCollectionProgress }) {
       <View style={s.cardHead}>
         <Text style={s.cardTitle} numberOfLines={1}>{c.name}</Text>
         <Text style={[s.count, c.complete && s.countDone]}>
-          {c.complete ? 'Complete' : `${c.earned} of ${c.total}`}
+          {c.complete ? tr('stamps.complete') : tr('stamps.of', { earned: c.earned, total: c.total })}
         </Text>
       </View>
       {c.description ? <Text style={s.desc} numberOfLines={2}>{c.description}</Text> : null}
@@ -106,21 +106,21 @@ export default function StampCollectionsScreen() {
     body = (
       <EmptyState
         icon={Tag}
-        title="Stamp collections aren't switched on yet"
-        description="They'll appear here once stamps are enabled for your account."
+        title={tr('stamps.stampCollectionsArentSwitchedYet')}
+        description={tr('stamps.theyllAppearHereOnceStampsEnabledAccount')}
       />
     );
   } else if (current.state === 'error') {
-    body = <ErrorState message={view === 'collections' ? "We couldn't load your collections." : "We couldn't load the stamp catalog."} onRetry={() => { void retry(); }} />;
+    body = <ErrorState message={view === 'collections' ? tr('stamps.weCouldntLoadCollections') : tr('stamps.weCouldntLoadStampCatalog')} onRetry={() => { void retry(); }} />;
   } else if (view === 'collections') {
     const list = (current as { state: 'ok'; data: StampCollectionProgress[] }).data;
     body = list.length === 0
-      ? <EmptyState icon={Layers} title="No collections yet" description="Stamp collections will appear here when Portava publishes them." />
+      ? <EmptyState icon={Layers} title={tr('stamps.noCollectionsYet')} description={tr('stamps.stampCollectionsWillAppearHereWhenPortava')} />
       : <View style={{ gap: space.sm }}>{list.map((c) => <CollectionCard key={c.id} c={c} />)}</View>;
   } else {
     const list = (current as { state: 'ok'; data: StampCatalogEntry[] }).data;
     if (list.length === 0) {
-      body = <EmptyState icon={Tag} title="No stamps in the catalog" description="There are no active stamps to earn right now." />;
+      body = <EmptyState icon={Tag} title={tr('stamps.noStampsCatalog')} description={tr('stamps.thereNoActiveStampsEarnRightNow')} />;
     } else {
       const groups = new Map<string, StampCatalogEntry[]>();
       for (const d of list) {
@@ -142,7 +142,7 @@ export default function StampCollectionsScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <AppHeader variant="detail" title="Stamp collections" onBack={router.back} />
+      <AppHeader variant="detail" title={tr('stamps.stampCollections')} onBack={router.back} />
       <View style={s.segRow} accessibilityRole="tablist">
         {([['collections', 'Collections'], ['catalog', 'All stamps']] as const).map(([k, label]) => (
           <Pressable

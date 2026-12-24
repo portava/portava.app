@@ -13,7 +13,7 @@ import {
 import { CachedImage } from '../../src/components/CachedImage';
 import { useLocalSearchParams, router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ChevronLeft, MapPin } from 'lucide-react-native';
+import { MapPin } from 'lucide-react-native'; import { ChevronLeft } from '../../src/components/icons/directional';
 import { usePassport } from '../../src/hooks/usePassport.ts';
 import { usePlainBottomInset } from '../../src/hooks/useBottomInset.ts';
 import { listMyTrips, type TripRow } from '../../src/services/trips.ts';
@@ -24,7 +24,7 @@ import {
 } from '../../src/utils/destinationGrouping.ts';
 import { StampBadge } from '../../src/components/PassportStamps.tsx';
 import { ErrorState } from '../../src/components/ui/ErrorState.tsx';
-import { color, space, radius, type as t, dot} from '../../src/theme/tokens.ts'; import { formatISODay } from '../../src/lib/dateTime/formatters.ts';
+import { color, space, radius, type as t, dot} from '../../src/theme/tokens.ts'; import { formatISODay } from '../../src/lib/dateTime/formatters.ts'; import { appLocale, countryName, formatDate, tr } from '../../src/i18n/index.ts'; import { tripStatusLabel } from '../../src/lib/tripStatus.ts';
 
 // ── Section wrapper ───────────────────────────────────────────────────────────
 
@@ -49,13 +49,13 @@ function MemoryRow({ memory }: { memory: import('../../src/services/passportStam
       )}
       <View style={s.memoryBody}>
         <Text style={s.memoryTitle} numberOfLines={2}>
-          {memory.title ?? 'Untitled memory'}
+          {memory.title ?? tr('discovery.untitledMemory2')}
         </Text>
         {memory.description ? (
           <Text style={s.memoryDesc} numberOfLines={2}>{memory.description}</Text>
         ) : null}
         <Text style={s.memoryDate}>
-          {new Date(memory.earnedAt).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}
+          {formatDate(memory.earnedAt, { month: 'short', year: 'numeric' })}
         </Text>
       </View>
     </View>
@@ -83,7 +83,7 @@ function PostcardRow({ postcard }: { postcard: import('../../src/types/models.ts
           </View>
         ) : null}
         <Text style={s.postcardDate}>
-          {new Date(postcard.createdAt).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}
+          {formatDate(postcard.createdAt, { month: 'short', year: 'numeric' })}
         </Text>
       </View>
     </Pressable>
@@ -103,9 +103,9 @@ function TripRow({ trip }: { trip: import('../../src/services/trips.ts').TripRow
         <Text style={s.tripTitle} numberOfLines={1}>{trip.title}</Text>
         <Text style={s.tripMeta}>
           {[trip.startDate
-            ? formatISODay(trip.startDate, 'en-US', { month: 'short', year: 'numeric' })
+            ? formatISODay(trip.startDate, { month: 'short', year: 'numeric' })
             : null,
-            trip.status,
+            trip.status && appLocale() !== 'en' ? tripStatusLabel(trip.status) : trip.status,
           ].filter(Boolean).join(' · ')}
         </Text>
       </View>
@@ -120,18 +120,18 @@ function TripRow({ trip }: { trip: import('../../src/services/trips.ts').TripRow
 
 type SectionState = 'read' | 'loading' | 'unread';
 
-function EmptySection({ label, state, onRetry }: { label: string; state: SectionState; onRetry: () => void }) {
+function EmptySection({ section, state, onRetry }: { section: keyof typeof SECTIONS; state: SectionState; onRetry: () => void }) {
   if (state === 'loading') {
-    return <View style={s.emptySection}><ActivityIndicator color={color.mute} accessibilityLabel={`Loading ${label.toLowerCase()}`} /></View>;
+    return <View style={s.emptySection}><ActivityIndicator color={color.mute} accessibilityLabel={SECTIONS[section].loading} /></View>;
   }
   return (
     <View style={s.emptySection}>
       <Text style={s.emptySectionText}>
-        {state === 'unread' ? `Your ${label.toLowerCase()} could not be loaded.` : `No ${label.toLowerCase()} for this destination.`}
+        {state === 'unread' ? SECTIONS[section].unread : SECTIONS[section].none}
       </Text>
       {state === 'unread' ? (
         <Pressable onPress={onRetry} hitSlop={12} accessibilityRole="button">
-          <Text style={s.emptySectionRetry}>Try again</Text>
+          <Text style={s.emptySectionRetry}>{tr('common.tryAgain')}</Text>
         </Pressable>
       ) : null}
     </View>
@@ -199,9 +199,9 @@ export default function DestinationDetailScreen() {
   if (!group && (memoriesUnreadable || stampsUnreadable || postcardsUnreadable || tripsUnreadable)) {
     return (
       <View style={[s.center, { paddingTop: insets.top }]}>
-        <ErrorState message="This destination could not be loaded." onRetry={retry} />
+        <ErrorState message={tr('discovery.thisDestinationCouldNotLoaded')} onRetry={retry} />
         <Pressable onPress={() => router.back()} style={s.backBtn}>
-          <Text style={s.backBtnText}>Go back</Text>
+          <Text style={s.backBtnText}>{tr('common.goBack')}</Text>
         </Pressable>
       </View>
     );
@@ -210,9 +210,9 @@ export default function DestinationDetailScreen() {
   if (!group) {
     return (
       <View style={[s.center, { paddingTop: insets.top }]}>
-        <Text style={s.notFoundText}>Destination not found.</Text>
+        <Text style={s.notFoundText}>{tr('discovery.destinationNotFound')}</Text>
         <Pressable onPress={() => router.back()} style={s.backBtn}>
-          <Text style={s.backBtnText}>Go back</Text>
+          <Text style={s.backBtnText}>{tr('common.goBack')}</Text>
         </Pressable>
       </View>
     );
@@ -222,13 +222,13 @@ export default function DestinationDetailScreen() {
     <View style={s.root}>
       {/* Header */}
       <View style={[s.header, { paddingTop: insets.top + 8 }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={s.backButton} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')} onPress={() => router.back()} style={s.backButton} hitSlop={8}>
           <ChevronLeft size={22} color={color.ink} />
         </Pressable>
         <View style={s.headerTitles}>
           <Text style={s.headerCity} numberOfLines={1}>{group.city}</Text>
           {group.country ? (
-            <Text style={s.headerCountry}>{group.country}</Text>
+            <Text style={s.headerCountry}>{countryName(group.country)}</Text>
           ) : null}
         </View>
       </View>
@@ -254,9 +254,9 @@ export default function DestinationDetailScreen() {
         showsVerticalScrollIndicator={false}
       >
         {/* Memories */}
-        <Section title={heading('Memories', group.memories.length, states.memories)}>
+        <Section title={heading(SECTIONS.memories.title, group.memories.length, states.memories)}>
           {group.memories.length === 0 ? (
-            <EmptySection label="Memories" state={states.memories} onRetry={retry} />
+            <EmptySection section="memories" state={states.memories} onRetry={retry} />
           ) : (
             <View style={s.sectionItems}>
               {group.memories.map((m) => (
@@ -267,9 +267,9 @@ export default function DestinationDetailScreen() {
         </Section>
 
         {/* Stamps */}
-        <Section title={heading('Stamps', group.stamps.length, states.stamps)}>
+        <Section title={heading(SECTIONS.stamps.title, group.stamps.length, states.stamps)}>
           {group.stamps.length === 0 ? (
-            <EmptySection label="Stamps" state={states.stamps} onRetry={retry} />
+            <EmptySection section="stamps" state={states.stamps} onRetry={retry} />
           ) : (
             <View style={s.stampsRow}>
               {group.stamps.map((stamp, i) => (
@@ -285,9 +285,9 @@ export default function DestinationDetailScreen() {
         </Section>
 
         {/* Postcards */}
-        <Section title={heading('Postcards', group.postcards.length, states.postcards)}>
+        <Section title={heading(SECTIONS.postcards.title, group.postcards.length, states.postcards)}>
           {group.postcards.length === 0 ? (
-            <EmptySection label="Postcards" state={states.postcards} onRetry={retry} />
+            <EmptySection section="postcards" state={states.postcards} onRetry={retry} />
           ) : (
             <View style={s.sectionItems}>
               {group.postcards.map((p) => (
@@ -298,9 +298,9 @@ export default function DestinationDetailScreen() {
         </Section>
 
         {/* Trips */}
-        <Section title={heading('Trips', group.trips.length, states.trips)}>
+        <Section title={heading(SECTIONS.trips.title, group.trips.length, states.trips)}>
           {group.trips.length === 0 ? (
-            <EmptySection label="Trips" state={states.trips} onRetry={retry} />
+            <EmptySection section="trips" state={states.trips} onRetry={retry} />
           ) : (
             <View style={s.sectionItems}>
               {group.trips.map((trip) => (
@@ -440,3 +440,10 @@ const s = StyleSheet.create({
   tripMeta: { ...t.small, color: color.mute, marginTop: 2 },
   tripCover: { width: 44, height: 44, borderRadius: radius.sm, backgroundColor: color.haze },
 });
+
+const SECTIONS = {
+  memories: { title: tr('discovery.memories'), loading: tr('discovery.sectionLoadingMemories'), unread: tr('discovery.sectionUnreadMemories'), none: tr('discovery.sectionNoMemories') },
+  stamps: { title: tr('discovery.stamps'), loading: tr('discovery.sectionLoadingStamps'), unread: tr('discovery.sectionUnreadStamps'), none: tr('discovery.sectionNoStamps') },
+  postcards: { title: tr('discovery.postcards'), loading: tr('discovery.sectionLoadingPostcards'), unread: tr('discovery.sectionUnreadPostcards'), none: tr('discovery.sectionNoPostcards') },
+  trips: { title: tr('discovery.trips'), loading: tr('discovery.sectionLoadingTrips'), unread: tr('discovery.sectionUnreadTrips'), none: tr('discovery.sectionNoTrips') },
+};

@@ -8,7 +8,7 @@
 import React from 'react';
 import { View, Pressable, StyleSheet } from 'react-native';
 import { Calendar, Clock, X } from 'lucide-react-native';
-import { color, space, radius } from '../theme/tokens.ts';
+import { color, space, radius } from '../theme/tokens.ts'; import { tr } from '../i18n/index.ts';
 
 export interface DatePickerFieldProps {
   value: string;
@@ -42,10 +42,10 @@ export function DatePickerField({ value, onChange, style, mode = 'date', disable
         value={value}
         onChange={(e) => onChange(e.target.value)}
         style={inputStyle}
-        aria-label={mode === 'time' ? 'Select time' : 'Select date'}
+        aria-label={mode === 'time' ? tr('ui.selectTime') : tr('ui.selectDate')}
       />
       {value ? (
-        <Pressable hitSlop={8} disabled={disabled} onPress={() => onChange('')} accessibilityLabel="Clear">
+        <Pressable hitSlop={8} disabled={disabled} onPress={() => onChange('')} accessibilityLabel={tr('common.clear')}>
           <X size={14} color={color.mute} />
         </Pressable>
       ) : null}

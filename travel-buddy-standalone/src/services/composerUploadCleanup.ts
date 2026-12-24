@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { fetchOwnedApi } from './ownedApiRequest.ts';
-import type { MessagingOwnerRequest } from './messagingOwnerRequest.ts';
+import type { MessagingOwnerRequest } from './messagingOwnerRequest.ts'; import { tr } from '../i18n/index.ts';
 const chains = new Map<string, Promise<unknown>>();
 /** Durable per-account cleanup journal. IDs only; draft text/media stay in their
  * feature store. Each explicit discard and foreground retries failed cleanup. */
@@ -14,7 +14,7 @@ export async function retryComposerUploadCleanup(owner: MessagingOwnerRequest, o
         const raw = await AsyncStorage.getItem(key);
         const stored: unknown = raw === null ? [] : JSON.parse(raw);
         if (!Array.isArray(stored) || stored.some(value => typeof value !== 'string' || !/^[a-f0-9-]{36}$/i.test(value)))
-            throw new Error('Upload cleanup could not be read.');
+            throw new Error(tr('posts.uploadCleanupCouldNotRead'));
         const ids = [...new Set([...stored as string[], ...(operation ? [operation] : [])])];
         await AsyncStorage.setItem(key, JSON.stringify(ids));
         for (const id of ids) {

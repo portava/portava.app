@@ -46,7 +46,7 @@ import {
   readModerationReportHandoff,
   type ModerationReportHandoff,
   type UserSummary,
-} from '../../src/services/adminUsers';
+} from '../../src/services/adminUsers'; import { formatDate, formatDateTime } from '../../src/i18n/index.ts';
 
 const STATUS_COLORS: Record<string, string> = {
   active:     '#10B981',
@@ -333,9 +333,9 @@ function UserModerationForm({ operator, initialHandoff, invalidHandoff }: { oper
                 </View>
               </View>
               <Text style={s.meta}>Profile status: {profile.account_status ?? 'unknown'}</Text>
-              {access?.checkedAt && <Text style={s.meta}>Access checked {new Date(access.checkedAt).toLocaleString()}</Text>}
+              {access?.checkedAt && <Text style={s.meta}>Access checked {formatDateTime(access.checkedAt)}</Text>}
               <Text style={s.meta}>Role: {profile.role ?? 'user'} · Verified: {profile.verified ? 'yes' : 'no'}</Text>
-              <Text style={s.meta}>Joined {new Date(profile.created_at).toLocaleDateString()}</Text>
+              <Text style={s.meta}>Joined {formatDate(profile.created_at)}</Text>
               <Text style={s.meta}>
                 Blocks: {summary.blockCount} · Mutes: {summary.muteCount} · Restricts placed by user: {summary.restrictCount}
               </Text>
@@ -370,7 +370,7 @@ function UserModerationForm({ operator, initialHandoff, invalidHandoff }: { oper
                 <View key={i} style={s.historyRow}>
                   <Text style={s.historyState}>{st.state}</Text>
                   {st.reason ? <Text style={s.historyDetail}>{st.reason}</Text> : null}
-                  <Text style={s.historyDate}>{new Date(st.created_at).toLocaleString()}{st.expires_at ? ` · expires ${new Date(st.expires_at).toLocaleDateString()}` : ''}</Text>
+                  <Text style={s.historyDate}>{formatDateTime(st.created_at)}{st.expires_at ? ` · expires ${formatDate(st.expires_at)}` : ''}</Text>
                 </View>
               ))}
             </View>
@@ -383,7 +383,7 @@ function UserModerationForm({ operator, initialHandoff, invalidHandoff }: { oper
                 <View key={a.id} style={s.historyRow}>
                   <Text style={s.historyState}>{a.action_type.replace(/_/g, ' ')}</Text>
                   {a.reason ? <Text style={s.historyDetail}>{a.reason}</Text> : null}
-                  <Text style={s.historyDate}>{new Date(a.created_at).toLocaleString()}</Text>
+                  <Text style={s.historyDate}>{formatDateTime(a.created_at)}</Text>
                 </View>
               ))}
             </View>
@@ -395,7 +395,7 @@ function UserModerationForm({ operator, initialHandoff, invalidHandoff }: { oper
               ) : summary.reportsReceived.map((r) => (
                 <View key={r.id} style={s.historyRow}>
                   <Text style={s.historyState}>{r.reason_code.replace(/_/g, ' ')} · {r.status}</Text>
-                  <Text style={s.historyDate}>{new Date(r.created_at).toLocaleString()}</Text>
+                  <Text style={s.historyDate}>{formatDateTime(r.created_at)}</Text>
                 </View>
               ))}
             </View>

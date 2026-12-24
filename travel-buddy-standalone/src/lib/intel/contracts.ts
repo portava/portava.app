@@ -49,11 +49,11 @@ export interface QuickSignalPrompt {
  * no fixed options — it is a free destination pick handled by the Trail sheet.
  */
 export const QUICK_SIGNAL_PROMPTS: Record<QuickSignalContext, QuickSignalPrompt> = {
-  arrival: { prompt: 'How is it right now?', options: ['dead', 'quiet', 'good energy', 'busy', 'packed'] },
-  inside: { prompt: 'What is changing?', options: ['building', 'stable', 'peaking', 'declining'] },
-  entrance: { prompt: 'How long is the line?', options: ['none', '<10', '10-20', '20-40', '40+'] },
-  exit: { prompt: 'Why are you leaving?', options: ['planned', 'declining', 'too crowded', 'denied', 'slow', 'unsafe', 'better option'] },
-  movement: { prompt: 'Where next?', options: [] },
+  arrival: { prompt: tr('intel.howRightNow'), options: ['dead', 'quiet', 'good energy', 'busy', 'packed'] },
+  inside: { prompt: tr('intel.whatIsChanging'), options: ['building', 'stable', 'peaking', 'declining'] },
+  entrance: { prompt: tr('intel.howLongLine'), options: ['none', '<10', '10-20', '20-40', '40+'] },
+  exit: { prompt: tr('intel.whyAreYouLeaving'), options: ['planned', 'declining', 'too crowded', 'denied', 'slow', 'unsafe', 'better option'] },
+  movement: { prompt: tr('intel.whereNext'), options: [] },
 };
 
 /** The exit reasons, surfaced by the Trail exit sheet. Alias of the exit options. */
@@ -71,16 +71,16 @@ export type MusicGenre = (typeof MUSIC_GENRES)[number];
 
 /** Traveler-facing labels for the genre pills (canonical value stays as sent). */
 export const MUSIC_GENRE_LABELS: Record<MusicGenre, string> = {
-  none: 'No music',
-  house: 'House',
-  techno: 'Techno',
-  hip_hop: 'Hip-hop',
-  latin: 'Latin',
-  pop: 'Pop',
-  rock: 'Rock',
-  jazz: 'Jazz',
-  live_band: 'Live band',
-  other: 'Other',
+  none: tr('intel.noMusic'),
+  house: tr('intel.genreHouse'),
+  techno: tr('intel.genreTechno'),
+  hip_hop: tr('intel.genreHipHop'),
+  latin: tr('intel.genreLatin'),
+  pop: tr('intel.genrePop'),
+  rock: tr('intel.genreRock'),
+  jazz: tr('intel.genreJazz'),
+  live_band: tr('intel.liveBand'),
+  other: tr('intel.genreOther'),
 };
 
 // ── Independent-group signal (§privacy V1) ───────────────────────────────────
@@ -100,14 +100,14 @@ export const PARTY_SIZE_BUCKETS = ['just_me', 'one_other', 'two_to_four', 'five_
 export type PartySizeBucket = (typeof PARTY_SIZE_BUCKETS)[number];
 
 /** The prompt copy shown above the party-size pills. */
-export const PARTY_SIZE_PROMPT = 'Who are you here with?';
+export const PARTY_SIZE_PROMPT = tr('intel.whoHere');
 
 /** The traveler-facing label for each bucket (the §group-signal ruling copy). */
 export const PARTY_SIZE_LABELS: Record<PartySizeBucket, string> = {
-  just_me: 'Just me',
-  one_other: '1 other person',
-  two_to_four: '2–4 others',
-  five_plus: '5+ others',
+  just_me: tr('intel.partyJustMe'),
+  one_other: tr('intel.partyOneOther'),
+  two_to_four: tr('intel.partyTwoToFour'),
+  five_plus: tr('intel.partyFiveOrMore'),
 };
 
 export interface PartySizeOption {
@@ -137,17 +137,17 @@ export const COMMERCIAL_DISCLOSURE_OPTIONS: readonly CommercialDisclosure[] = ['
 
 /** Traveler-facing labels for the disclosure pills. */
 export const COMMERCIAL_DISCLOSURE_LABELS: Record<CommercialDisclosure, string> = {
-  none: 'No connection',
-  employee: 'I work here',
-  owner: 'I own/run it',
-  hosted: 'Hosted / comped',
-  complimentary: 'Given free',
-  affiliate: 'I earn from it',
-  paid: 'Paid to post',
+  none: tr('intel.noConnection'),
+  employee: tr('intel.iWorkHere'),
+  owner: tr('intel.iOwnRunIt'),
+  hosted: tr('intel.hostedComped'),
+  complimentary: tr('intel.givenFree'),
+  affiliate: tr('intel.iEarnFromIt'),
+  paid: tr('intel.paidToPost'),
 };
 
 /** The prompt copy shown above the disclosure control. */
-export const COMMERCIAL_DISCLOSURE_PROMPT = 'Any connection to this place?';
+export const COMMERCIAL_DISCLOSURE_PROMPT = tr('intel.anyConnectionPlace');
 
 // ── Venue-specific prompt sets (§6) ──────────────────────────────────────────
 export const VENUE_CATEGORIES = ['nightlife', 'restaurant', 'event', 'transit', 'hotel'] as const;
@@ -155,11 +155,11 @@ export type VenueCategory = (typeof VENUE_CATEGORIES)[number];
 
 /** Human labels for a venue category (for headers / pickers). */
 export const VENUE_LABELS: Record<VenueCategory, string> = {
-  nightlife: 'Nightlife',
-  restaurant: 'Restaurant',
-  event: 'Event',
-  transit: 'Transit',
-  hotel: 'Hotel',
+  nightlife: tr('intel.venueNightlife'),
+  restaurant: tr('intel.venueRestaurant'),
+  event: tr('intel.venueEvent'),
+  transit: tr('intel.venueTransit'),
+  hotel: tr('intel.venueHotel'),
 };
 
 /**
@@ -204,13 +204,13 @@ export interface PromptQuestion {
   phase1: boolean;
 }
 
-const Q_ARRIVAL: PromptQuestion = { id: 'arrival', topic: 'energy', prompt: QUICK_SIGNAL_PROMPTS.arrival.prompt, kind: 'context', context: 'arrival', options: QUICK_SIGNAL_PROMPTS.arrival.options, phase1: true };
-const Q_INSIDE: PromptQuestion = { id: 'inside', topic: 'trajectory', prompt: QUICK_SIGNAL_PROMPTS.inside.prompt, kind: 'context', context: 'inside', options: QUICK_SIGNAL_PROMPTS.inside.options, phase1: true };
-const Q_ENTRANCE: PromptQuestion = { id: 'entrance', topic: 'line', prompt: QUICK_SIGNAL_PROMPTS.entrance.prompt, kind: 'context', context: 'entrance', options: QUICK_SIGNAL_PROMPTS.entrance.options, phase1: true };
-const Q_WALKIN: PromptQuestion = { id: 'walkin', topic: 'walk-in', prompt: 'Walking in without a booking?', kind: 'walkIn', options: ['accepted', 'turned away'], phase1: true };
-const Q_EXIT: PromptQuestion = { id: 'exit', topic: 'why leave', prompt: QUICK_SIGNAL_PROMPTS.exit.prompt, kind: 'context', context: 'exit', options: QUICK_SIGNAL_PROMPTS.exit.options, phase1: false };
+const Q_ARRIVAL: PromptQuestion = { id: 'arrival', topic: 'energy', prompt: QUICK_SIGNAL_PROMPTS.arrival.prompt, kind: 'context', context: 'arrival', options: QUICK_SIGNAL_PROMPTS.arrival.options, labelFor: optionLabel, phase1: true };
+const Q_INSIDE: PromptQuestion = { id: 'inside', topic: 'trajectory', prompt: QUICK_SIGNAL_PROMPTS.inside.prompt, kind: 'context', context: 'inside', options: QUICK_SIGNAL_PROMPTS.inside.options, labelFor: optionLabel, phase1: true };
+const Q_ENTRANCE: PromptQuestion = { id: 'entrance', topic: 'line', prompt: QUICK_SIGNAL_PROMPTS.entrance.prompt, kind: 'context', context: 'entrance', options: QUICK_SIGNAL_PROMPTS.entrance.options, labelFor: optionLabel, phase1: true };
+const Q_WALKIN: PromptQuestion = { id: 'walkin', topic: 'walk-in', prompt: tr('intel.walkingWithoutBooking'), kind: 'walkIn', options: ['accepted', 'turned away'], labelFor: optionLabel, phase1: true };
+const Q_EXIT: PromptQuestion = { id: 'exit', topic: 'why leave', prompt: QUICK_SIGNAL_PROMPTS.exit.prompt, kind: 'context', context: 'exit', options: QUICK_SIGNAL_PROMPTS.exit.options, labelFor: optionLabel, phase1: false };
 /** music.current — §29 Included nightlife family; a controlled genre picker (no free text). */
-const Q_MUSIC: PromptQuestion = { id: 'music', topic: 'music', prompt: 'What is playing?', kind: 'music', options: MUSIC_GENRES, labelFor: (o) => MUSIC_GENRE_LABELS[o as MusicGenre] ?? o, phase1: true };
+const Q_MUSIC: PromptQuestion = { id: 'music', topic: 'music', prompt: tr('intel.whatIsPlaying'), kind: 'music', options: MUSIC_GENRES, labelFor: (o) => MUSIC_GENRE_LABELS[o as MusicGenre] ?? o, phase1: true };
 
 /**
  * Per-venue arrival + exit/follow-up question sets (§6). Every arrival question
@@ -240,13 +240,13 @@ export interface VisibilityMeta {
 }
 
 export const VISIBILITY_META: Record<Visibility, VisibilityMeta> = {
-  public: { label: 'Public', description: 'Anyone can see this movement.' },
-  followers: { label: 'Followers', description: 'Only people who follow you.' },
-  crew: { label: 'Crew', description: 'Only your current trip crew.' },
-  invite_only: { label: 'Invite only', description: 'Only people you invite to this trail.' },
-  delayed: { label: 'Delayed', description: 'Shared publicly, but only after a delay.' },
-  aggregate_only: { label: 'Aggregate only', description: 'Counted toward crowd trends, never shown as you.' },
-  private: { label: 'Private', description: 'Kept to yourself — the default. Nothing is shared.' },
+  public: { label: tr('common.public'), description: tr('intel.anyoneCanSeeMovement') },
+  followers: { label: tr('common.followers'), description: tr('intel.onlyPeopleWhoFollow') },
+  crew: { label: tr('intel.crew'), description: tr('intel.onlyCurrentTripCrew') },
+  invite_only: { label: tr('intel.inviteOnly'), description: tr('intel.onlyPeopleInviteTrail') },
+  delayed: { label: tr('intel.delayed'), description: tr('intel.sharedPubliclyButOnlyAfterDelay') },
+  aggregate_only: { label: tr('intel.aggregateOnly'), description: tr('intel.countedTowardCrowdTrendsNeverShown') },
+  private: { label: tr('common.private'), description: tr('intel.keptYourselfDefaultNothingShared') },
 };
 
 /** The order the Trail visibility picker lists options (private first / safest). */
@@ -296,7 +296,7 @@ export const MIN_BAND_FOR_LIVE_STATE: ConfidenceBand = 'likely_current';
 // any divergence from the server. So the third copy is retired and this module
 // re-exports the guarded one. Three copies become two, and the survivor is the
 // one a test is watching.
-import { SOURCE_CLASSES, SOURCE_CLASS_LABELS, type SourceClass } from '../../types/mapObjects.ts';
+import { SOURCE_CLASSES, SOURCE_CLASS_LABELS, type SourceClass } from '../../types/mapObjects.ts'; import { tr } from '../../i18n/index.ts';
 
 export { SOURCE_CLASSES, SOURCE_CLASS_LABELS, type SourceClass };
 
@@ -367,3 +367,20 @@ export function optionToClaimValue(claimType: string, option: string): Record<st
       return null;
   }
 }
+
+// ── The answers as a person reads them ───────────────────────────────────────
+// An option is what the server maps, so it is sent, kept and compared as it is. Only the button shows these words.
+const OPTION_LABELS: Record<string, string> = {
+  dead: tr('intel.crowdDead'), quiet: tr('intel.crowdQuiet'), 'good energy': tr('intel.answerGoodEnergy'), busy: tr('intel.crowdBusy'), packed: tr('intel.crowdPacked'),
+  building: tr('intel.trendBuilding'), stable: tr('intel.trendStable'), peaking: tr('intel.trendPeaking'), declining: tr('intel.trendDeclining'),
+  none: tr('intel.answerNoLine'), '<10': tr('intel.answerUnder10'), '10-20': tr('intel.answer10To20'), '20-40': tr('intel.answer20To40'), '40+': tr('intel.answer40OrMore'),
+  planned: tr('intel.answerPlanned'), 'too crowded': tr('intel.answerTooCrowded'), denied: tr('intel.answerDenied'), slow: tr('intel.answerSlow'),
+  unsafe: tr('intel.answerUnsafe'), 'better option': tr('intel.answerBetterOption'),
+  accepted: tr('intel.answerAccepted'), 'turned away': tr('intel.answerTurnedAway'),
+};
+export function optionLabel(option: string): string {
+  return OPTION_LABELS[option] ?? option;
+}
+/** The same for the options of a correction, which are genres when it is about the music. */
+export const correctionLabelFor = (claimType: string) => (option: string): string =>
+  (claimType === 'music.current' ? MUSIC_GENRE_LABELS[option as MusicGenre] ?? option : optionLabel(option));

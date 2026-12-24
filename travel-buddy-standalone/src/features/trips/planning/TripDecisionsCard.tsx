@@ -17,20 +17,20 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useLatestRead } from '../shared/latestRead.ts';
 import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
-import { CheckCircle2, XCircle, HelpCircle, CloudOff, AlertTriangle } from 'lucide-react-native';
+import { CheckCircle2, XCircle, CloudOff, AlertTriangle } from 'lucide-react-native'; import { HelpCircle } from '../../../components/icons/directional.tsx';
 
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
 import {
   fetchTripDecisions, recommendationHeadline, reasonText, acceptanceMet, myVoteLabel,
   type DecisionRead, type Recommendation, type DecisionBoard,
-} from './tripDecisions.ts'; import { goalsOf, goalLine, type GoalsRead } from './tripGoals.ts';
+} from './tripDecisions.ts'; import { goalsOf, goalLine, type GoalsRead } from './tripGoals.ts'; import { tr } from '../../../i18n/index.ts'; import { shownCode } from '../../../lib/shownCode.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts'; import { clauses } from '../../../lib/inLine.ts';
 
 interface Props {
   tripId: string;
   load?: typeof fetchTripDecisions;
 }
 
-function KindIcon({ kind }: { kind: Recommendation['kind'] }) {
+const RULE_NAME: Record<string, string> = { host: tr('tripPayments.ruleHost'), majority: tr('tripPayments.ruleMajority'), unanimous: tr('tripPayments.ruleUnanimous'), anyone: tr('tripPayments.ruleAnyone') }; function KindIcon({ kind }: { kind: Recommendation['kind'] }) {
   if (kind === 'RECOMMEND') return <CheckCircle2 size={15} color={color.success} />;
   if (kind === 'DO_NOT_RECOMMEND') return <XCircle size={15} color={color.signal} />;
   return <HelpCircle size={15} color={color.faint} />;
@@ -46,23 +46,23 @@ function RecommendationRow({ rec, board }: { rec: Recommendation; board: Decisio
       <KindIcon kind={rec.kind} />
       <View style={{ flex: 1 }}>
         <Text style={s.title}>
-          {task ? task.type : 'Decision'} — {recommendationHeadline(rec)}
+          {task ? shownCode(task.type) : tr('tripPayments.decision')} — {recommendationHeadline(rec)}
         </Text>
         {/* The reasons, not a summary of them. A recommendation whose grounds
             are hidden is an instruction, not advice. */}
         <Text style={s.detail}>
-          {rec.reasons.map(reasonText).join('; ')}
+          {clauses(rec.reasons.map(reasonText))}
         </Text>
         {chosen && (
           <Text style={s.detail}>
-            Under its {chosen.decisionRule} rule:{' '}
-            {met === true ? 'ready to accept'
-              : met === false ? 'not yet agreed'
+            {tr(met === true ? 'tripPayments.underRuleReady'
+              : met === false ? 'tripPayments.underRuleNotAgreed'
               // NULL is not `false`. "We could not work out whether it can be
               // accepted" is a different thing to tell someone holding a
               // decision, and the tally being unreadable is why.
-              : chosen.tally === null ? "we couldn't check the vote"
-              : 'decided by the host'}
+              : chosen.tally === null ? 'tripPayments.underRuleVoteUnread'
+              : 'tripPayments.underRuleHostDecides', { rule: RULE_NAME[chosen.decisionRule] ?? chosen.decisionRule })
+}
           </Text>
         )}
         {chosen && (
@@ -73,7 +73,7 @@ function RecommendationRow({ rec, board }: { rec: Recommendation; board: Decisio
           <Text style={s.detail} testID={`myvote-${chosen.id}`}>{myVoteLabel(chosen.myVote)}</Text>
         )}
         {task?.consequence && (
-          <Text style={s.detail}>If nothing is decided: {task.consequence}</Text>
+          <Text style={s.detail}>{tr('tripPayments.ifNothingIsDecided', { consequence: task.consequence })}</Text>
         )}
       </View>
     </View>
@@ -92,7 +92,7 @@ export function TripDecisionsCard({ tripId, load = fetchTripDecisions }: Props) 
       const r = await load(tripId);
       if (current()) setRead(r);
     } catch (e: any) {
-      if (current()) setRead({ state: 'unavailable', detail: String(e?.message ?? 'unexpected error') });
+      if (current()) setRead({ state: 'unavailable', detail: failedRequestText(e) });
     }
   }, [tripId, load, begin]);
 
@@ -101,7 +101,7 @@ export function TripDecisionsCard({ tripId, load = fetchTripDecisions }: Props) 
   if (read === undefined) {
     return (
       <View style={s.wrap} testID="trip-decisions-loading">
-        <ActivityIndicator accessibilityLabel="Checking trip decisions" size="small" color={color.signal} style={{ margin: space.lg }} />
+        <ActivityIndicator accessibilityLabel={tr('tripPayments.checkingTripDecisions')} size="small" color={color.signal} style={{ margin: space.lg }} />
       </View>
     );
   }
@@ -110,7 +110,7 @@ export function TripDecisionsCard({ tripId, load = fetchTripDecisions }: Props) 
 
   const retry = (
     <Pressable accessibilityRole="button" onPress={() => void run()} style={s.retry}>
-      <Text style={s.title}>Retry trip decisions</Text>
+      <Text style={s.title}>{tr('tripPayments.retryTripDecisions')}</Text>
     </Pressable>
   );
 
@@ -120,9 +120,9 @@ export function TripDecisionsCard({ tripId, load = fetchTripDecisions }: Props) 
         <View style={s.row}>
           <CloudOff size={14} color={color.mute} />
           <View style={{ flex: 1 }}>
-            <Text accessibilityRole="alert" style={s.title}>Decisions unavailable</Text>
+            <Text accessibilityRole="alert" style={s.title}>{tr('tripPayments.decisionsUnavailable')}</Text>
             <Text style={s.detail}>
-              We couldn&apos;t work out what this trip is waiting on. That isn&apos;t the same as nothing.
+              {tr('tripPayments.weCouldntWorkOutWhatTripWaiting')}
             </Text>
           </View>
         </View>
@@ -146,7 +146,7 @@ export function TripDecisionsCard({ tripId, load = fetchTripDecisions }: Props) 
 
   return (
     <View style={s.wrap} testID="trip-decisions-card">
-      {pending ? <Text style={s.heading}>What this trip is waiting on</Text> : null}
+      {pending ? <Text style={s.heading}>{tr('tripPayments.whatTripWaiting')}</Text> : null}
 
       {board.recommendations.map((rec) => (
         <RecommendationRow key={rec.decisionTaskId} rec={rec} board={board} />
@@ -157,14 +157,14 @@ export function TripDecisionsCard({ tripId, load = fetchTripDecisions }: Props) 
           <AlertTriangle size={14} color={openRisks.some((r) => r.impact === 'high') ? color.signal : color.warn} />
           <View style={{ flex: 1 }}>
             <Text style={s.title}>
-              {openRisks.length} open risk{openRisks.length === 1 ? '' : 's'}
+              {tr('tripPayments.openRisks', { count: openRisks.length })}
             </Text>
             {/* §8.4: which plan elements inherit them. A register nothing
                 propagates from is a list, and this is the propagation. */}
             <Text style={s.detail}>
               {board.elementRisks.length === 0
-                ? 'None of them names a plan element yet.'
-                : `${board.elementRisks.length} plan element${board.elementRisks.length === 1 ? '' : 's'} affected.`}
+                ? tr('tripPayments.noneThemNamesPlanElementYet')
+                : tr('tripPayments.planElementsAffected', { count: board.elementRisks.length })}
             </Text>
           </View>
         </View>
@@ -176,8 +176,8 @@ export function TripDecisionsCard({ tripId, load = fetchTripDecisions }: Props) 
         // Visible rather than inferred from a null: a reader has to know that
         // some governance state on this card is missing, not zero.
         <Text accessibilityRole="alert" style={[s.detail, { paddingHorizontal: space.lg, paddingBottom: space.sm }]}>
-          {board.tallyFailures} proposal{board.tallyFailures === 1 ? "'s" : "s'"} vote count
-          {board.tallyFailures === 1 ? '' : 's'} could not be read.
+          {tr('tripPayments.proposalsVoteCountsCouldNotRead', { count: board.tallyFailures })
+}
         </Text>
       )}
       {incomplete && retry}
@@ -197,17 +197,17 @@ function GoalsSection({ goals }: { goals: GoalsRead }) {
       <View style={s.row} testID="trip-goals-unreadable">
         <CloudOff size={14} color={color.mute} />
         <View style={{ flex: 1 }}>
-          <Text style={s.title}>Goals</Text>
-          <Text accessibilityRole="alert" style={s.detail}>This trip&apos;s goals couldn&apos;t be read. That isn&apos;t the same as having none.</Text>
+          <Text style={s.title}>{tr('tripPayments.goals')}</Text>
+          <Text accessibilityRole="alert" style={s.detail}>{tr('tripPayments.thisTripsGoalsCouldntReadIsntSame')}</Text>
         </View>
       </View>
     );
   }
   return (
     <View style={s.goals} testID="trip-goals">
-      <Text style={s.title}>Goals</Text>
+      <Text style={s.title}>{tr('tripPayments.goals')}</Text>
       {goals.state === 'none' ? (
-        <Text style={s.detail} testID="trip-goals-none">No goals set yet.</Text>
+        <Text style={s.detail} testID="trip-goals-none">{tr('tripPayments.noGoalsSetYet')}</Text>
       ) : (
         <>
           {goals.goals.map((g) => (
@@ -215,7 +215,7 @@ function GoalsSection({ goals }: { goals: GoalsRead }) {
           ))}
           {goals.unreadable > 0 && (
             <Text accessibilityRole="alert" style={s.detail} testID="trip-goals-partly-unreadable">
-              {goals.unreadable} goal{goals.unreadable === 1 ? '' : 's'} couldn&apos;t be read.
+              {tr('tripPayments.goalsCouldntBeRead', { count: goals.unreadable })}
             </Text>
           )}
         </>

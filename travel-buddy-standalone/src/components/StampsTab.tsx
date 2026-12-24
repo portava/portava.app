@@ -7,7 +7,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
 import { useRouter } from 'expo-router';
-import { ChevronRight } from 'lucide-react-native';
+import { ChevronRight } from './icons/directional.tsx';
 import type { PassportStamp } from '../types/models.ts';
 import type { PassportStampNew } from '../services/passportStamps.ts';
 import { getMyPassportStamps, getUserStampsByUsername } from '../services/passportStamps.ts';
@@ -27,7 +27,7 @@ import { StampShowcaseCurationSheet } from './stamps/StampShowcaseCurationSheet.
 import { getMyShowcase } from '../services/stampShowcase.ts';
 import type { ShowcaseStamp } from '../services/stampShowcase.ts';
 import { color, space, radius, type as t } from '../theme/tokens.ts';
-import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx';
+import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx'; import { formatDate, formatNumber, tr } from '../i18n/index.ts';
 
 /** Client-side category filter — maps filter pills to actual DB category values.
  *
@@ -284,7 +284,7 @@ function StampCollection({
   // Effective values — external mode reads the parent-owned pipeline.
   const effStamps      = external ? data! : allStamps;
   const effLoading     = external ? !!dataLoading : loading;
-  const effError       = external ? (dataError === 'initial' ? 'Could not load stamps.' : null) : error;
+  const effError       = external ? (dataError === 'initial' ? tr('stamps.couldNotLoadStamps') : null) : error;
   const effLoadingMore = external ? !!dataLoadingMore : loadingMore;
   const effTotal       = external ? Math.max(dataTotal ?? 0, data!.length) : serverTotal;
 
@@ -315,16 +315,16 @@ function StampCollection({
     : Math.max(effTotal, effStamps.length);
 
   const emptyTitle = category
-    ? 'No stamps in this category'
+    ? tr('stamps.noStampsCategory')
     : viewingUsername
-      ? 'No public stamps yet.'
-      : 'No stamps yet';
+      ? tr('stamps.noPublicStampsYet')
+      : tr('stamps.noStampsYet');
 
   const emptySub = category
-    ? 'Try a different category above.'
+    ? tr('stamps.tryDifferentCategoryAbove')
     : viewingUsername
       ? `@${viewingUsername} hasn't earned any public stamps yet.`
-      : 'Start traveling, joining events, and posting postcards to earn stamps.';
+      : tr('stamps.startTravelingJoiningEventsPostingPostcards');
 
   return (
     <View style={styles.wrap}>
@@ -334,14 +334,14 @@ function StampCollection({
           <ActivityIndicator size="small" color={color.signal} />
         ) : (
           <Text style={styles.count}>
-            {totalCount} {totalCount === 1 ? 'stamp' : 'stamps'}
+            {totalCount} {tr('stamps.stamps2', { count: totalCount })}
           </Text>
         )}
 
         {isOwner && progress?.nextStamp && (
           <View style={styles.progressCard}>
             <View style={styles.progressHeader}>
-              <Text style={styles.progressLabel}>Next: {progress.nextStamp.name}</Text>
+              <Text style={styles.progressLabel}>{tr('stamps.next', { name: progress.nextStamp.name })}</Text>
               <Text style={styles.progressPct}>{Math.round(progress.nextStamp.progressPct)}%</Text>
             </View>
             <View style={styles.progressTrack}>
@@ -362,20 +362,20 @@ function StampCollection({
 
         {isOwner && !viewingUsername && !effLoading && (
           <View style={styles.earnedRow}>
-            <Text style={styles.earnedLabel}>Stamps Earned</Text>
-            <Text style={styles.earnedValue}>{totalCount.toLocaleString()}</Text>
+            <Text style={styles.earnedLabel}>{tr('stamps.stampsEarned')}</Text>
+            <Text style={styles.earnedValue}>{formatNumber(totalCount)}</Text>
           </View>
         )}
 
         {isOwner && !viewingUsername && milestones.length > 0 && (
           <View style={styles.milestonesCard}>
-            <Text style={styles.milestonesHeading}>MILESTONES</Text>
+            <Text style={styles.milestonesHeading}>{tr('stamps.milestones')}</Text>
             {milestones
               .slice()
               .sort((a, b) => a.level - b.level)
               .map((m) => {
-                const label = m.level >= 10000 ? '10K stamps' : m.level >= 1000 ? '1K stamps' : `${m.level} stamps`;
-                const date = new Date(m.celebratedAt).toLocaleDateString(undefined, {
+                const label = m.level >= 10000 ? tr('stamps.n10kStamps') : m.level >= 1000 ? tr('stamps.n1kStamps') : tr('stamps.stamps3', { level: m.level });
+                const date = formatDate(m.celebratedAt, {
                   month: 'short', day: 'numeric', year: 'numeric',
                 });
                 return (
@@ -389,7 +389,7 @@ function StampCollection({
         )}
       </View>
 
-      <Text style={styles.progressSub}>Passport collection{viewingUsername ? ' · visible stamps' : ''}. Stamps Earned also includes stamps received on posts.</Text>
+      <Text style={styles.progressSub}>{viewingUsername ? tr('stamps.passportCollectionVisibleStampsStamps') : tr('stamps.passportCollectionStampsEarnedAlsoIncludes')}</Text>
 
       {/* Category filter strip (shown for both views so public profiles can browse) */}
       <StampCategoryFilter selected={category} onCategoryChange={setCategory} />
@@ -434,7 +434,7 @@ function StampCollection({
               }
             }}
             accessibilityRole="button"
-            accessibilityLabel={`Most recent stamp: ${legacy.label}`}
+            accessibilityLabel={tr('stamps.mostRecentStamp', { label: legacy.label })}
           >
             <UniversalStampArtwork
               activeArtworkUrl={featured.activeArtworkUrl}
@@ -444,7 +444,7 @@ function StampCollection({
               showPendingLabel={false}
             />
             <View style={styles.featuredInfo}>
-              <Text style={styles.featuredKicker}>MOST RECENT</Text>
+              <Text style={styles.featuredKicker}>{tr('stamps.mostRecent')}</Text>
               <Text style={styles.featuredName} numberOfLines={1}>{legacy.label}</Text>
               {isPlaceContributor && placeContributorName ? (
                 <Text style={styles.featuredMeta} numberOfLines={1}>📍 {placeContributorName}</Text>
@@ -452,7 +452,7 @@ function StampCollection({
                 <Text style={styles.featuredMeta} numberOfLines={1}>{location}</Text>
               ) : null}
               <Text style={styles.featuredDate}>
-                {new Date(featured.earnedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+                {formatDate(featured.earnedAt, { month: 'short', day: 'numeric', year: 'numeric' })}
               </Text>
             </View>
             <ChevronRight size={18} color={color.faint} />
@@ -493,7 +493,7 @@ function StampCollection({
         !effError && effStamps.length < effTotal && (
           <Pressable accessibilityRole="button" onPress={onLoadMore} style={styles.loadingMore}>
             <Text style={{ ...t.bodyStrong, color: color.signal }}>
-              {dataError === 'more' ? 'Retry loading more stamps' : 'Load more stamps'}
+              {dataError === 'more' ? tr('stamps.retryLoadingMoreStamps') : tr('stamps.loadMoreStamps')}
             </Text>
           </Pressable>
         )}

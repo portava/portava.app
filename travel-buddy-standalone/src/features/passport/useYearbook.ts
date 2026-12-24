@@ -16,7 +16,7 @@ import { useSession } from '../../context/SessionContext.tsx';
 import {
   getPassportYearbook,
   type YearbookProjection,
-} from '../../services/passportProjection.ts';
+} from '../../services/passportProjection.ts'; import { tr } from '../../i18n/index.ts';
 
 export interface UseYearbookResult {
   yearbook: YearbookProjection | null;
@@ -43,7 +43,7 @@ export function useYearbook(year?: number | null): UseYearbookResult {
     if (!userId) {
       setYearbook(null);
       setRestricted(false);
-      setError('Sign in to see your yearbook');
+      setError(tr('passport.signSeeYearbook'));
       setLoading(false);
       return;
     }
@@ -54,7 +54,7 @@ export function useYearbook(year?: number | null): UseYearbookResult {
       setYearbook(res.data.yearbook);
       setRestricted(res.data.restricted);
     } else {
-      setError(res.message ?? 'Could not load your yearbook');
+      setError(res.message ?? tr('passport.couldNotLoadYearbook'));
       setYearbook(null);
       setRestricted(false);
     }

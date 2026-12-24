@@ -27,7 +27,7 @@ import {
   MESSAGE_REPORT_REASONS,
   type MessageReportReasonCode,
 } from '../../../services/messaging.ts';
-import { useMessageActionSheet, ON_DANGER } from './sheetStyles.ts';
+import { useMessageActionSheet, ON_DANGER } from './sheetStyles.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface MessageReportSheetProps {
   visible: boolean;
@@ -38,9 +38,9 @@ export interface MessageReportSheetProps {
   onBlock?: () => void;
 }
 
-/** What the server stores as `reason_detail`: the label, plus what they wrote. */
+/** What the server stores as `reason_detail`, in English whoever reports, because the moderators read it: the reason, plus what they wrote. */
 export function reportReasonText(code: MessageReportReasonCode, detail: string): string {
-  const label = MESSAGE_REPORT_REASONS.find((r) => r.code === code)?.label ?? 'Something else';
+  const label = FILED_AS[code];
   const extra = detail.trim();
   return (extra ? `${label}: ${extra}` : label).slice(0, 200);
 }
@@ -65,7 +65,7 @@ export function MessageReportSheet({ visible, messageId, onClose, blockLabel, on
     const r = await reportMessage(messageId, reportReasonText(reason, detail), reason);
     setSending(false);
     if (r.ok) setSent(true);
-    else setError(r.message ?? 'Your report was not sent. Please try again.');
+    else setError(r.message ?? tr('telegraph.yourReportNotSentPleaseTryAgain'));
   }
 
   return (
@@ -75,9 +75,9 @@ export function MessageReportSheet({ visible, messageId, onClose, blockLabel, on
         <View style={sheet.handle} />
         {sent ? (
           <View testID="telegraph-message-report-sent">
-            <Text style={sheet.title}>Report sent</Text>
+            <Text style={sheet.title}>{tr('telegraph.reportSent')}</Text>
             <Text style={sheet.sub}>
-              Thank you. Our team will review this message. The person you reported is not told.
+              {tr('telegraph.thankOurTeamWillReviewMessagePerson')}
             </Text>
             {onBlock && blockLabel ? (
               <Pressable accessibilityLabel={blockLabel} style={sheet.dangerBtn} onPress={() => { onClose(); onBlock(); }} accessibilityRole="button" testID="telegraph-message-report-block">
@@ -85,13 +85,13 @@ export function MessageReportSheet({ visible, messageId, onClose, blockLabel, on
               </Pressable>
             ) : null}
             <Pressable style={sheet.secondaryBtn} onPress={onClose} accessibilityRole="button">
-              <Text style={sheet.secondaryLabel}>Done</Text>
+              <Text style={sheet.secondaryLabel}>{tr('common.done')}</Text>
             </Pressable>
           </View>
         ) : (
           <View>
-            <Text style={sheet.title}>Report this message</Text>
-            <Text style={sheet.sub}>What’s wrong with it? The sender is not told who reported it.</Text>
+            <Text style={sheet.title}>{tr('telegraph.reportThisMessage')}</Text>
+            <Text style={sheet.sub}>{tr('telegraph.whatsWrongSenderNotToldWhoReported')}</Text>
             {MESSAGE_REPORT_REASONS.map((r) => {
               const selected = reason === r.code;
               return (
@@ -112,7 +112,7 @@ export function MessageReportSheet({ visible, messageId, onClose, blockLabel, on
               <TextInput
                 value={detail}
                 onChangeText={setDetail}
-                placeholder="Anything else we should know? (optional)"
+                placeholder={tr('telegraph.anythingElseWeShouldKnowOptional')}
                 placeholderTextColor={palette.faint}
                 multiline
                 maxLength={160}
@@ -123,7 +123,7 @@ export function MessageReportSheet({ visible, messageId, onClose, blockLabel, on
             ) : null}
             {error ? <Text style={sheet.error} testID="telegraph-message-report-error">{error}</Text> : null}
             <Pressable
-              accessibilityLabel="Send report"
+              accessibilityLabel={tr('telegraph.sendReport')}
               accessibilityState={{ busy: Boolean(sending) }}
               style={[sheet.dangerBtn, (!reason || sending) && sheet.btnDisabled]}
               disabled={!reason || sending}
@@ -131,10 +131,10 @@ export function MessageReportSheet({ visible, messageId, onClose, blockLabel, on
               accessibilityRole="button"
               testID="telegraph-message-report-submit"
             >
-              {sending ? <ActivityIndicator color={ON_DANGER} /> : <Text style={sheet.dangerLabel}>Send report</Text>}
+              {sending ? <ActivityIndicator color={ON_DANGER} /> : <Text style={sheet.dangerLabel}>{tr('telegraph.sendReport')}</Text>}
             </Pressable>
             <Pressable style={sheet.secondaryBtn} onPress={onClose} disabled={sending} accessibilityRole="button">
-              <Text style={sheet.secondaryLabel}>Cancel</Text>
+              <Text style={sheet.secondaryLabel}>{tr('common.cancel')}</Text>
             </Pressable>
           </View>
         )}
@@ -144,3 +144,15 @@ export function MessageReportSheet({ visible, messageId, onClose, blockLabel, on
 }
 
 export default MessageReportSheet;
+
+/** The reasons as the moderators read them. The person chooses among MESSAGE_REPORT_REASONS, in their own language. */
+const FILED_AS: Record<MessageReportReasonCode, string> = {
+  harassment: 'Harassment or bullying', // i18n-ignore: for the moderators
+  spam: 'Spam or scam', // i18n-ignore: for the moderators
+  hate_speech: 'Hate speech', // i18n-ignore: for the moderators
+  violence: 'Violence or threats', // i18n-ignore: for the moderators
+  impersonation: 'Impersonation', // i18n-ignore: for the moderators
+  nudity: 'Nudity or sexual content', // i18n-ignore: for the moderators
+  misinformation: 'Misinformation', // i18n-ignore: for the moderators
+  other: 'Something else', // i18n-ignore: for the moderators
+};

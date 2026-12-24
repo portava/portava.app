@@ -25,19 +25,19 @@ const SEEN_KEY = 'stamp_earned_seen_ids';
 const RECENT_WINDOW_MS = 30_000;
 
 const SOURCE_LABELS: Record<string, string> = {
-  trip:        'Completed a trip',
-  plan:        'Joined a travel plan',
-  host:        'Hosted an experience',
-  safe_return: 'Completed a safe meetup',
-  hidden_gem:  'Discovered a hidden gem',
-  check_in:    'GPS-verified check-in',
-  system:      'Awarded by Portava',
-  manual:      'Manually awarded',
+  trip:        tr('stamps.completedATrip'),
+  plan:        tr('stamps.joinedATravelPlan'),
+  host:        tr('stamps.hostedAnExperience'),
+  safe_return: tr('stamps.completedASafeMeetup'),
+  hidden_gem:  tr('stamps.discoveredAHiddenGem'),
+  check_in:    tr('stamps.gpsVerifiedCheckIn'),
+  system:      tr('stamps.awardedByPortava'),
+  manual:      tr('stamps.manuallyAwarded'),
   event:       'Attended an event',
-  rent_buddy:  'Rent a Buddy activity',
+  rent_buddy:  tr('stamps.rentABuddyActivity'),
 };
 
-import { RARITY_COLORS, RARITY_LABEL, normalizeRarity } from '../../lib/stampRarity.ts';
+import { RARITY_COLORS, RARITY_LABEL, normalizeRarity } from '../../lib/stampRarity.ts'; import { tr } from '../../i18n/index.ts';
 
 async function getSeenIds(): Promise<Set<string>> {
   try {
@@ -172,7 +172,7 @@ export function StampEarnedToastProvider({ children }: { children: React.ReactNo
   }, []);
 
   const stampName = current
-    ? (current.titleOverride ?? current.definition?.name ?? current.city ?? 'New stamp')
+    ? (current.titleOverride ?? current.definition?.name ?? current.city ?? tr('stamps.newStamp'))
     : '';
   const reason = current
     ? (SOURCE_LABELS[current.sourceType] ?? current.sourceType.replace(/_/g, ' '))
@@ -201,17 +201,17 @@ export function StampEarnedToastProvider({ children }: { children: React.ReactNo
             </View>
 
             <View style={styles.textWrap}>
-              <Text style={styles.title}>Passport Stamp Earned 🌍</Text>
+              <Text style={styles.title}>{tr('stamps.passportStampEarned')}</Text>
               <Text style={styles.sub} numberOfLines={1}>
                 {subText}
               </Text>
             </View>
 
             <Pressable onPress={handleView} hitSlop={8} style={styles.viewBtn}>
-              <Text style={styles.viewBtnText}>View Passport</Text>
+              <Text style={styles.viewBtnText}>{tr('stamps.viewPassport')}</Text>
             </Pressable>
 
-            <Pressable accessibilityRole="button" accessibilityLabel="Dismiss stamp notification" onPress={dismiss} hitSlop={8} style={styles.closeBtn}>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('stamps.dismissStampNotification')} onPress={dismiss} hitSlop={8} style={styles.closeBtn}>
               <X size={14} color={color.mute} />
             </Pressable>
           </View>

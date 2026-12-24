@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, Pressable, Modal, StyleSheet } from 'react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { useSheetFocus } from '../../hooks/useSheetFocus.ts';
-import { holdAnnouncements } from './menuAnnouncements.ts';
+import { holdAnnouncements } from './menuAnnouncements.ts'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   visible: boolean;
@@ -21,31 +21,31 @@ export function MuteUserSheet({ visible, displayName, isMuted, onConfirm, onCanc
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel} onShow={sheet.onShow} onDismiss={onDismiss}>
       <Pressable accessible={false} style={styles.backdrop} onPress={onCancel}>
         <Pressable accessible={false} accessibilityViewIsModal onAccessibilityEscape={onCancel} style={styles.sheet} onPress={(e) => e.stopPropagation()}>
-          <Text ref={sheet.title} accessibilityRole="header" style={styles.title}>{isMuted ? 'Unmute' : 'Mute'} {displayName}?</Text>
+          <Text ref={sheet.title} accessibilityRole="header" style={styles.title}>{isMuted ? tr('ui.unmuteName', { displayName }) : tr('ui.muteName', { displayName })}</Text>
           <Text style={styles.body}>
             {isMuted
-              ? "You'll start seeing their posts and activity again."
-              : "Their posts and activity won't appear in your feeds. They won't know."}
+              ? tr('ui.youllStartSeeingTheirPostsActivityAgain')
+              : tr('ui.theirPostsActivityWontAppearFeedsThey')}
           </Text>
           {failed && !loading ? (
             <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.body}>
-              Could not confirm the change. Check your settings or try again.
+              {tr('ui.couldNotConfirmChangeCheckSettingsTry')}
             </Text>
           ) : null}
           <Pressable
             style={[styles.btn, styles.action, loading && styles.btnDisabled]}
             accessibilityRole="button"
-            accessibilityLabel={isMuted ? 'Unmute' : 'Mute'}
+            accessibilityLabel={isMuted ? tr('common.unmute') : tr('common.mute')}
             accessibilityState={{ busy: !!loading, disabled: !!loading }}
             onPress={onConfirm}
             disabled={loading}
           >
             <Text style={styles.actionText}>
-              {loading ? (isMuted ? 'Unmuting…' : 'Muting…') : (isMuted ? 'Unmute' : 'Mute')}
+              {loading ? (isMuted ? tr('ui.unmuting') : tr('ui.muting')) : (isMuted ? tr('common.unmute') : tr('common.mute'))}
             </Text>
           </Pressable>
           <Pressable accessibilityRole="button" style={styles.btn} onPress={onCancel}>
-            <Text style={styles.cancelText}>{loading ? 'Close' : 'Cancel'}</Text>
+            <Text style={styles.cancelText}>{loading ? tr('common.close') : tr('common.cancel')}</Text>
           </Pressable>
         </Pressable>
       </Pressable>

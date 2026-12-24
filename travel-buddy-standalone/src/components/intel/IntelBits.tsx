@@ -12,33 +12,33 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { ShieldCheck, ShieldAlert, Clock, Lock, CirclePause, Check } from 'lucide-react-native';
 import { color, space, radius, typography } from '../../theme/tokens.ts';
-import type { SuppressReason } from '../../hooks/useIntelPrompts.ts';
+import type { SuppressReason } from '../../hooks/useIntelPrompts.ts'; import { tr } from '../../i18n/index.ts';
 
 export function SuppressedNotice({ reason }: { reason: Exclude<SuppressReason, null> }) {
   const map = {
     disabled: {
       Icon: Lock,
       tint: color.faint,
-      title: 'Signals aren’t collecting here yet',
-      body: 'This feature is turned off. Nothing is being captured.',
+      title: tr('intel.signalsArentCollectingHereYet'),
+      body: tr('intel.thisFeatureTurnedOffNothingBeingCaptured'),
     },
     safe_return: {
       Icon: ShieldAlert,
       tint: color.signal,
-      title: 'Paused during Safe Return',
-      body: 'While a Safe Return check-in is active we won’t ask you to share anything. Your safety comes first.',
+      title: tr('intel.pausedDuringSafeReturn'),
+      body: tr('intel.whileSafeReturnCheckActiveWeWont'),
     },
     paused: {
       Icon: CirclePause,
       tint: color.warn,
-      title: 'Prompts are paused',
-      body: 'You’ve paused capture prompts. You can resume them in Settings → Live intel prompts.',
+      title: tr('intel.promptsArePaused'),
+      body: tr('intel.youvePausedCapturePromptsCanResumeThem'),
     },
     throttled: {
       Icon: Clock,
       tint: color.mute,
-      title: 'Just a moment',
-      body: 'You were asked about this place recently — we won’t prompt again for a little while.',
+      title: tr('intel.justAMoment'),
+      body: tr('intel.youWereAskedAboutPlaceRecentlyWe'),
     },
   }[reason];
   const { Icon, tint, title, body } = map;
@@ -69,12 +69,12 @@ export function PrivateLocationBadge({
       </View>
       <View style={{ flex: 1 }}>
         <Text style={styles.badgeTitle} numberOfLines={1}>
-          {placeName ? placeName : 'Here'}
+          {placeName ? placeName : tr('intel.here')}
         </Text>
         <View style={styles.badgeMetaRow}>
           <Lock size={11} color={color.mute} />
           <Text style={styles.badgeMeta}>
-            {verified ? 'Location verified privately' : 'Location not verified'} · {timeLabel}
+            {verified ? tr('intel.locationVerifiedPrivately') : tr('intel.locationNotVerified')} · {timeLabel}
           </Text>
         </View>
       </View>
@@ -83,7 +83,7 @@ export function PrivateLocationBadge({
   );
 }
 
-export function SentToast({ label = 'Signal sent' }: { label?: string }) {
+export function SentToast({ label = tr('intel.signalSent') }: { label?: string }) {
   return (
     <View style={styles.toast}>
       <Check size={16} color={color.onInk} />

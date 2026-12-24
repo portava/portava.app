@@ -782,7 +782,7 @@ function tripsCardAdopters(): TokenAdopter[] {
     card(rsc, /<TripRescueEntry\b/, [TRIP], [
       err(rsc, 'rescue.headline', rscCard, '<Text style={[s.title, { color: color.signalStrong }]}>Need help right now?</Text>'),
       faint(rsc, 'rescue.step.who', rscCard, 'who: { ...t.stamp, color: color.mute },',
-        [[rsc, '<View style={s.plan} testID="trip-rescue-plan">'], [rsc, '<Text style={s.who}>({st.who})</Text>']]),
+        [[rsc, '<View style={s.plan} testID="trip-rescue-plan">'], [rsc, '<Text style={s.who}>({rescueWord(st.who)})</Text>']]),
     ]),
     card(ztf, /<ZonedTimeField\b/, [ev, sdf, wtr, stg], [...zoned(stg, zonedInStages), ...zoned(sdf, zonedInFields), ...zoned(ev, zonedInEvent), ...zoned(wtr, zonedInTrail)]),
     card(cmc, /<CrewMemberCard\b/, [cms], [
@@ -800,7 +800,7 @@ function tripsCardAdopters(): TokenAdopter[] {
     // CrewMapSection reaches the trip screen as TripPage's re-export `TripCrewSection`: TripPage is the importer the scan sees.
     card(cms, /<CrewMapSection\b|\bCrewMapSection as TripCrewSection\b/, ['src/components/TripPage.tsx'], [
       pair(cms, 'crewMap.cluster.live.count', color.onInk, color.onInk, 'sheetSignalStrong', 'text', [
-        [cms, "<View style={[dm.clusterDot, { top: '35%', left: '30%', backgroundColor: color.signalStrong }]} testID=\"crew-density-live\">"],
+        [cms, "<View style={[dm.clusterDot, { top: '35%', start: '30%', backgroundColor: color.signalStrong }]} testID=\"crew-density-live\">"],
         [cms, '<Text style={dm.clusterText}>{live.length}</Text>'], [cms, "clusterText: { color: color.onInk, fontWeight: '800', fontSize: 10 },"]], { wasOn: 'sheetSignal' }),
       pair(cms, 'crewMap.legend.live', color.signalStrong, color.signal, 'sheetPaperRaised', 'ui', [
         [cms, '<View style={dm.wrap}>'], [cms, /\bwrap: \{\s*backgroundColor: color\.paperRaised,/],

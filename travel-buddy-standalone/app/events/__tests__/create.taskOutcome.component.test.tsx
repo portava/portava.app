@@ -348,3 +348,21 @@ test('E5: a structured value applied from the title served the event too — eve
   ]);
   expect(posts).toEqual([]);
 });
+
+test.each([
+  ['a draft that is gone is published as a new event, whatever language the refusal is in', 404, { error: 'not_found', message: 'Không tìm thấy bản nháp' }, true],
+  ['any other refusal is shown and creates nothing', 503, { error: 'degraded_unavailable', message: 'Hiện không khả dụng. Hãy thử lại.' }, false],
+] as const)('%s', async (_name, status, body, createsNew) => {
+  publishAnswer = { ok: false, status, json: async () => body };
+  mockDraft = { ...mockDraft, locationName: 'Saved Venue', maxAttendees: 10, priceType: 'free' };
+  const usual = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation(async (url: string, init: RequestInit = {}) => url.endsWith('/api/events') && init.method === 'POST'
+    ? { ok: true, status: 201, json: async () => ({ id: 'ev-new' }) } : usual(url, init));
+  await render(<CreateEventScreen />);
+  await screen.findByText('Publish event');
+  await fireEvent.press(screen.getByText('Publish event'));
+  await act(async () => { await Promise.resolve(); });
+  if (createsNew) await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/event/ev-new'));
+  else { await screen.findByText(body.message); expect(router.replace).not.toHaveBeenCalled(); }
+  expect(fetchMock.mock.calls.filter(([url, init]) => String(url).endsWith('/api/events') && init?.method === 'POST')).toHaveLength(createsNew ? 1 : 0);
+});

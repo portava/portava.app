@@ -139,7 +139,7 @@ export interface PlaceLivingResponse {
   weather: { forecasts: unknown[]; briefSummary: string | null } | null;
   directionsUrl: { appleMaps: string; googleMaps: string; waze: string } | null;
   officialInfo: LivingOfficialInfo;
-  aiSummary: string | null;
+  aiSummary: string | { text: string } | null; // the server sends the text with a note about it
   buckets: LivingBucket[];
   timeline: LivingTimeline;
   bestOf: {

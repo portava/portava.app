@@ -31,13 +31,13 @@
  */
 import React from 'react';
 import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
-import { ChevronDown, ChevronRight, Layers } from 'lucide-react-native';
+import { ChevronDown, Layers } from 'lucide-react-native'; import { ChevronRight } from '../icons/directional.tsx';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import {
   useHighlightSources,
   type HighlightSourcesState,
 } from '../../hooks/useHighlightSources.ts';
-import type { HighlightErrorKind, HighlightSourceProvenance } from '../../services/highlights.ts';
+import type { HighlightErrorKind, HighlightSourceProvenance } from '../../services/highlights.ts'; import { tr } from '../../i18n/index.ts';
 
 /**
  * §4's five, in words a person reads, with the distinction kept.
@@ -47,11 +47,11 @@ import type { HighlightErrorKind, HighlightSourceProvenance } from '../../servic
  * inferred.
  */
 const PROVENANCE_LABEL: Record<HighlightSourceProvenance, string> = {
-  USER_ASSERTED: 'You said so',
-  SYSTEM_OBSERVED: 'Observed by Portava',
-  MUTUALLY_CONFIRMED: 'Confirmed by everyone involved',
+  USER_ASSERTED: tr('stories.youSaidSo'),
+  SYSTEM_OBSERVED: tr('stories.observedByPortava'),
+  MUTUALLY_CONFIRMED: tr('stories.confirmedByEveryoneInvolved'),
   INFERRED: 'Inferred',
-  UNKNOWN: 'Source recorded without a provenance',
+  UNKNOWN: tr('stories.sourceRecordedWithoutProvenance'),
 };
 
 /** Which refusals are worth a "Try again", and which are permanent. */
@@ -62,19 +62,19 @@ function isRetryable(kind: HighlightErrorKind | null): boolean {
 function refusalText(kind: HighlightErrorKind | null, message: string | null): string {
   switch (kind) {
     case 'feature_disabled':
-      return 'This build can’t tell you what a highlight was built from.';
+      return tr('stories.thisBuildCantTellWhatHighlightBuilt');
     case 'degraded_unavailable':
-      return 'We couldn’t check what this was built from. Please try again in a moment.';
+      return tr('stories.weCouldntCheckWhatBuiltFromPlease');
     case 'network_unreachable':
-      return 'You appear to be offline, so we couldn’t check what this was built from.';
+      return tr('stories.youAppearOfflineSoWeCouldntCheck');
     case 'not_found':
-      return 'We couldn’t find this highlight.';
+      return tr('stories.weCouldntFindHighlight');
     case 'unauthenticated':
-      return 'Please sign in again to see what this was built from.';
+      return tr('stories.pleaseSignAgainSeeWhatBuiltFrom');
     case 'config_error':
-      return 'Highlight sources aren’t available on this build.';
+      return tr('stories.highlightSourcesArentAvailableBuild');
     default:
-      return message ?? 'We couldn’t check what this was built from.';
+      return message ?? tr('stories.weCouldntCheckWhatBuiltFrom');
   }
 }
 
@@ -107,14 +107,14 @@ export function HighlightSourcesDisclosure({
         style={s.header}
         accessibilityRole="button"
         accessibilityState={{ expanded }}
-        accessibilityLabel="What this highlight is built from"
+        accessibilityLabel={tr('stories.whatHighlightBuiltFrom')}
         testID={`highlight-sources-toggle-${highlightId}`}
       >
         {expanded
           ? <ChevronDown size={14} color={color.mute} />
           : <ChevronRight size={14} color={color.mute} />}
         <Layers size={13} color={color.mute} />
-        <Text style={s.headerText}>What this is built from</Text>
+        <Text style={s.headerText}>{tr('stories.whatBuiltFrom')}</Text>
       </Pressable>
 
       {!expanded ? null : state.status === 'loading' ? (
@@ -131,7 +131,7 @@ export function HighlightSourcesDisclosure({
               accessibilityRole="button"
               testID={`highlight-sources-retry-${highlightId}`}
             >
-              <Text style={s.retryText}>Try again</Text>
+              <Text style={s.retryText}>{tr('common.tryAgain')}</Text>
             </Pressable>
           ) : null}
         </View>
@@ -140,7 +140,7 @@ export function HighlightSourcesDisclosure({
           {/* The ONE place an empty answer may be printed as an empty answer:
               the server returned 200, so "sourceless" is a finding. §12 / H93. */}
           <Text style={s.note}>
-            This highlight isn’t built from a memory. It was posted on its own.
+            {tr('stories.thisHighlightIsntBuiltFromMemoryPosted')}
           </Text>
         </View>
       ) : state.status === 'ready' ? (
@@ -148,7 +148,7 @@ export function HighlightSourcesDisclosure({
           {state.sources.map((src) => (
             <View key={`${src.sourceType}:${src.sourceId}`} style={s.sourceRow}>
               <Text style={s.sourceTitle} numberOfLines={1}>
-                {src.sourceType === 'MEMORY' ? 'Memory' : 'Episode'}
+                {src.sourceType === 'MEMORY' ? tr('stories.memory') : tr('stories.episode')}
               </Text>
               <Text style={s.sourceNote} numberOfLines={1}>
                 {PROVENANCE_LABEL[src.provenance] ?? PROVENANCE_LABEL.UNKNOWN}
@@ -169,7 +169,7 @@ const s = StyleSheet.create({
   wrap: { gap: space.xs },
   header: { flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingVertical: space.xs },
   headerText: { ...t.small, color: color.mute, fontSize: 11 },
-  body: { paddingLeft: space.lg, gap: space.xs },
+  body: { paddingStart: space.lg, gap: space.xs },
   note: { ...t.small, color: color.faint, fontSize: 11 },
   sourceRow: { gap: 1 },
   sourceTitle: { ...t.bodyStrong, color: color.ink, fontSize: 12 },

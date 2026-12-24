@@ -1,8 +1,8 @@
 import React from 'react';
 import { View, Text, Pressable, ScrollView, ActivityIndicator, StyleSheet, ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ChevronRight, SlidersHorizontal, AlertCircle, RefreshCw } from 'lucide-react-native';
-import { color, space, radius, type as t, shadow, icon, layout, avatar } from '../theme/tokens.ts';
+import { SlidersHorizontal, AlertCircle, RefreshCw } from 'lucide-react-native'; import { ChevronRight } from './icons/directional.tsx';
+import { color, space, radius, type as t, shadow, icon, layout, avatar } from '../theme/tokens.ts'; import { tr } from '../i18n/index.ts';
 
 /**
  * Travel Buddy shared primitives. New/incomplete sections use these so every
@@ -35,7 +35,7 @@ export function TravelPageShell({
 
 /* ── Section header: title + optional "View all" action ── */
 export function TravelSectionHeader({
-  title, actionLabel = 'View all', onAction, kicker,
+  title, actionLabel = tr('common.viewAll'), onAction, kicker,
 }: { title: string; actionLabel?: string; onAction?: () => void; kicker?: string }) {
   return (
     <View style={sh.row}>
@@ -109,7 +109,7 @@ export function TravelIconButton({ icon: glyph, onPress, accessibilityLabel }: {
 }
 
 /* ── Filter button with active count badge ── */
-export function TravelFilterButton({ count = 0, onPress, label = 'Filter' }: { count?: number; onPress?: () => void; label?: string }) {
+export function TravelFilterButton({ count = 0, onPress, label = tr('ui.filter') }: { count?: number; onPress?: () => void; label?: string }) {
   return (
     <Pressable style={({ pressed }) => [fb.box, pressed && { opacity: layout.pressedOpacity }]} onPress={onPress} hitSlop={layout.hitSlop}>
       <SlidersHorizontal size={icon.s18} color={color.ink} />
@@ -143,7 +143,7 @@ export function TravelLoadingState({ label }: { label?: string }) {
   );
 }
 
-export function TravelErrorState({ title = 'Something went wrong', sub, onRetry }: { title?: string; sub?: string; onRetry?: () => void }) {
+export function TravelErrorState({ title = tr('common.somethingWentWrong'), sub, onRetry }: { title?: string; sub?: string; onRetry?: () => void }) {
   return (
     <View style={st.empty}>
       <AlertCircle size={28} color={color.mute} />
@@ -152,7 +152,7 @@ export function TravelErrorState({ title = 'Something went wrong', sub, onRetry 
       {onRetry ? (
         <Pressable style={({ pressed }) => [st.emptyBtn, pressed && { opacity: layout.pressedOpacity }]} onPress={onRetry}>
           <RefreshCw size={14} color={color.onInk} />
-          <Text style={st.emptyBtnText}>Try again</Text>
+          <Text style={st.emptyBtnText}>{tr('common.tryAgain')}</Text>
         </Pressable>
       ) : null}
     </View>

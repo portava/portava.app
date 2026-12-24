@@ -1583,7 +1583,7 @@ router.post("/admin/hidden-gems/:id/verify", async (req, res) => {
     void (async () => {
       try {
         const { awardStamp } = await import("../services/passport/StampAwardEngine.js");
-        const { placelessAward, GEM_APPROVAL_STAMP_LOCATION_TEXT } = await import("../services/passport/nonPresenceStampAwards.js");
+        const { placelessAward, GEM_APPROVAL_STAMP_ACHIEVEMENT } = await import("../services/passport/nonPresenceStampAwards.js");
         // Approving a gem vouches for the GEM, not for where the submitter has
         // been (census-highlights-memories H4/H239): the stamp carries no city.
         const result = await awardStamp(sc, placelessAward({
@@ -1602,7 +1602,7 @@ router.post("/admin/hidden-gems/:id/verify", async (req, res) => {
             eventType:  "passport.stamp_earned",
             sourceType: "hidden_gems",
             sourceId:   req.params.id,
-            params:     { location: GEM_APPROVAL_STAMP_LOCATION_TEXT },
+            params:     { achievement: GEM_APPROVAL_STAMP_ACHIEVEMENT },
           });
           if (row) await notifRouter.route(row);
         }

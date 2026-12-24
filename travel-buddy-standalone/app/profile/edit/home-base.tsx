@@ -16,7 +16,7 @@ import {
   SettingsScreen, SettingsSection, SaveBar, useUnsavedGuard, useSavedThenBack,
   FieldLabel, FieldHint, TextField, type SaveState,
 } from '../../../src/components/settings/SettingsUI';
-import { SettingsLoadFailed } from '../../../src/components/settings/SettingsLoadFailed';
+import { SettingsLoadFailed } from '../../../src/components/settings/SettingsLoadFailed'; import { countryName, tr } from '../../../src/i18n/index.ts';
 
 interface FormState {
   homeCity: string;
@@ -73,21 +73,21 @@ export default function HomeBaseScreen() {
       reverseGeocode: reverseGeocodeToPlace,
       onPermissionDenied: () =>
         Alert.alert(
-          'Location permission is off',
-          'Enable it in settings or choose a city from the list.',
+          tr('profile.locationPermissionIsOff'),
+          tr('profile.enableSettingsChooseCityFromList'),
           [
-            ...(Platform.OS === 'web' ? [] : [{ text: 'Open Settings', onPress: () => Linking.openSettings() }]), // a browser cannot open them
-            { text: 'Choose from list', onPress: () => setShowHomePicker(true) },
-            { text: 'Cancel', style: 'cancel' },
+            ...(Platform.OS === 'web' ? [] : [{ text: tr('common.openSettings'), onPress: () => Linking.openSettings() }]), // a browser cannot open them
+            { text: tr('profile.chooseFromList'), onPress: () => setShowHomePicker(true) },
+            { text: tr('common.cancel'), style: 'cancel' },
           ],
         ),
       onGpsOrGeocodeFailed: () =>
         Alert.alert(
-          'Could not detect your location',
-          'There was a problem getting your location. You can choose a city from the list instead.',
+          tr('profile.couldNotDetectLocation'),
+          tr('profile.thereProblemGettingLocationCanChoose'),
           [
-            { text: 'Choose from list', onPress: () => setShowHomePicker(true) },
-            { text: 'Cancel', style: 'cancel' },
+            { text: tr('profile.chooseFromList'), onPress: () => setShowHomePicker(true) },
+            { text: tr('common.cancel'), style: 'cancel' },
           ],
         ),
       onSuccess: (city, country) =>
@@ -106,21 +106,21 @@ export default function HomeBaseScreen() {
       reverseGeocode: reverseGeocodeToPlace,
       onPermissionDenied: () =>
         Alert.alert(
-          'Location permission is off',
-          'Enable it in settings or choose a city from the list.',
+          tr('profile.locationPermissionIsOff'),
+          tr('profile.enableSettingsChooseCityFromList'),
           [
-            ...(Platform.OS === 'web' ? [] : [{ text: 'Open Settings', onPress: () => Linking.openSettings() }]), // a browser cannot open them
-            { text: 'Choose from list', onPress: () => setShowCurrentPicker(true) },
-            { text: 'Cancel', style: 'cancel' },
+            ...(Platform.OS === 'web' ? [] : [{ text: tr('common.openSettings'), onPress: () => Linking.openSettings() }]), // a browser cannot open them
+            { text: tr('profile.chooseFromList'), onPress: () => setShowCurrentPicker(true) },
+            { text: tr('common.cancel'), style: 'cancel' },
           ],
         ),
       onGpsOrGeocodeFailed: () =>
         Alert.alert(
-          'Could not detect your location',
-          'There was a problem getting your location. You can choose a city from the list instead.',
+          tr('profile.couldNotDetectLocation'),
+          tr('profile.thereProblemGettingLocationCanChoose'),
           [
-            { text: 'Choose from list', onPress: () => setShowCurrentPicker(true) },
-            { text: 'Cancel', style: 'cancel' },
+            { text: tr('profile.chooseFromList'), onPress: () => setShowCurrentPicker(true) },
+            { text: tr('common.cancel'), style: 'cancel' },
           ],
         ),
       onSuccess: (city, _country) =>
@@ -173,7 +173,7 @@ export default function HomeBaseScreen() {
 
   if (loading) {
     return (
-      <SettingsScreen title="Home Base">
+      <SettingsScreen title={tr('profile.homeBase')}>
         <View style={st.loadingWrap}>
           <ActivityIndicator color={PP.ink} size="large" />
         </View>
@@ -181,51 +181,51 @@ export default function HomeBaseScreen() {
     );
   }
 
-  if (!originalForm) return <SettingsLoadFailed title="Home Base" onRetry={() => setAttempt((n) => n + 1)} />;
+  if (!originalForm) return <SettingsLoadFailed title={tr('profile.homeBase')} onRetry={() => setAttempt((n) => n + 1)} />;
 
   return (
-    <SettingsScreen title="Home Base">
-      <SettingsSection title="Location" subtitle="Where you're from and where you are now">
+    <SettingsScreen title={tr('profile.homeBase')}>
+      <SettingsSection title={tr('profile.location')} subtitle={tr('profile.whereYoureFromWhereNow')}>
         <View style={st.field}>
-          <FieldLabel>Home City</FieldLabel>
+          <FieldLabel>{tr('profile.homeCity')}</FieldLabel>
           <Pressable style={st.locationDisplay} onPress={() => setShowHomePicker(true)}>
             <Text style={form.homeCity ? st.locationText : st.locationPlaceholder}>
-              {form.homeCity || 'Tap to select — or use GPS below'}
+              {form.homeCity || tr('profile.tapSelectUseGpsBelow')}
             </Text>
           </Pressable>
           <View style={st.locationActions}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Use my current location"
+              accessibilityLabel={tr('profile.useMyCurrentLocation')}
               accessibilityState={{ busy: Boolean(gpsLoadingHome) }}
               style={st.locationBtn} onPress={fillHomeFromGps} disabled={gpsLoadingHome}>
               {gpsLoadingHome
                 ? <ActivityIndicator size="small" color={PP.ink} />
-                : <Text style={st.locationBtnText}>⊕ Use my current location</Text>}
+                : <Text style={st.locationBtnText}>{tr('profile.useMyCurrentLocation2')}</Text>}
             </Pressable>
             <Pressable style={st.locationBtn} onPress={() => setShowHomePicker(true)}>
-              <Text style={st.locationBtnText}>≡ Choose from list</Text>
+              <Text style={st.locationBtnText}>{tr('profile.chooseFromList2')}</Text>
             </Pressable>
           </View>
-          <FieldHint>Shown on your public passport as your home.</FieldHint>
+          <FieldHint>{tr('profile.shownPublicPassportHome')}</FieldHint>
         </View>
 
         <View style={st.field}>
-          <FieldLabel>Home Country</FieldLabel>
+          <FieldLabel>{tr('profile.homeCountry')}</FieldLabel>
           <View style={st.locationDisplay}>
             <Text style={form.homeCountry ? st.locationText : st.locationPlaceholder}>
-              {form.homeCountry || 'Auto-filled from city selection above'}
+              {form.homeCountry ? countryName(form.homeCountry) : tr('profile.autoFilledFromCitySelectionAbove')}
             </Text>
           </View>
-          <FieldHint>Set automatically when you pick a home city.</FieldHint>
+          <FieldHint>{tr('profile.setAutomaticallyWhenPickHomeCity')}</FieldHint>
         </View>
 
         <View style={st.field}>
-          <FieldLabel>Current City</FieldLabel>
+          <FieldLabel>{tr('profile.currentCity')}</FieldLabel>
           <TextField
             value={form.currentCity}
             onChangeText={(text) => setForm((f) => ({ ...f, currentCity: text }))}
-            placeholder="Where are you right now?"
+            placeholder={tr('profile.whereRightNow')}
             maxLength={100}
             autoCapitalize="words"
             returnKeyType="done"
@@ -233,18 +233,18 @@ export default function HomeBaseScreen() {
           <View style={st.locationActions}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Use my current location"
+              accessibilityLabel={tr('profile.useMyCurrentLocation')}
               accessibilityState={{ busy: Boolean(gpsLoadingCurrent) }}
               style={st.locationBtn} onPress={fillCurrentFromGps} disabled={gpsLoadingCurrent}>
               {gpsLoadingCurrent
                 ? <ActivityIndicator size="small" color={PP.ink} />
-                : <Text style={st.locationBtnText}>⊕ Use my current location</Text>}
+                : <Text style={st.locationBtnText}>{tr('profile.useMyCurrentLocation2')}</Text>}
             </Pressable>
             <Pressable style={st.locationBtn} onPress={() => setShowCurrentPicker(true)}>
-              <Text style={st.locationBtnText}>≡ Choose from list</Text>
+              <Text style={st.locationBtnText}>{tr('profile.chooseFromList2')}</Text>
             </Pressable>
           </View>
-          <FieldHint>Shown on your profile when enabled in privacy settings.</FieldHint>
+          <FieldHint>{tr('profile.shownProfileWhenEnabledPrivacySettings')}</FieldHint>
         </View>
       </SettingsSection>
 

@@ -17,8 +17,8 @@ import { CachedImage } from '../../src/components/CachedImage';
 import { resolveHeaderImage } from '../../src/lib/visuals/resolveHeaderImage';
 import { fallbackUriFor } from '../../src/lib/visuals/fallbackAssets';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons'; import { FLIP_IN_RTL, ionicon } from '../../src/components/icons/directional';
+import { DarkPage } from '../../src/components/ui/DarkPage.tsx';
 import { getCurrentGps } from '../../src/services/location';
 import { useGemDetail, useGemCheckin, useGemReport } from '../../src/hooks/useHiddenGems';
 import { verificationBadge, sensitivityLabel, shareGemToTelegraph, gemVisitOutcomeSentence, type GemState, type GemConfidence, type HiddenGem } from '../../src/services/hiddenGems';
@@ -38,7 +38,7 @@ import { ThreadPickerSheet } from '../../src/components/ThreadPickerSheet';
 import { StampButton } from '../../src/components/stamps/StampButton';
 import * as Sentry from '@sentry/react-native';
 import { useAuthAnnouncement } from '../../src/hooks/useAuthAnnouncement.ts';
-import { icon } from '../../src/theme/tokens';
+import { icon } from '../../src/theme/tokens'; import { codeText, formatDistance, formatSpan, isolate, placeWithCountry, tr } from '../../src/i18n/index.ts'; import { commaList } from '../../src/lib/commaList.ts'; import { failureWords } from '../../src/lib/failureWords.ts'; import { priceRangeText } from '../../src/lib/gems/priceRangeText.ts';
 
 // ── Privacy section ────────────────────────────────────────────────────────────
 
@@ -52,9 +52,9 @@ function PrivacySection({ gem }: { gem: any }) {
   const color  = isHidden ? '#FF6B6B' : '#FF8F00';
   const label  = sensitivityLabel(gem.sensitivityLevel);
   const detail = isHidden
-    ? 'Exact location is not shown.'
+    ? tr('gems.exactLocationNotShown')
     : isApprox
-    ? 'Showing approximate neighbourhood location only.'
+    ? tr('gems.showingApproximateNeighbourhoodLocation')
     : null;
 
   return (
@@ -88,7 +88,7 @@ function CheckinModal({
   const handleCheckin = useCallback(async () => {
     const gps = await getCurrentGps();
     if (!gps.granted || gps.lat == null || gps.lng == null) {
-      Alert.alert('Location required', 'Please allow location access to verify your visit.');
+      Alert.alert(tr('gems.locationRequired'), tr('gems.pleaseAllowLocationAccessVerifyVisit'));
       return;
     }
     await checkin(gemId, gps.lat, gps.lng, tripId);
@@ -100,8 +100,8 @@ function CheckinModal({
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <View style={styles.modal}>
         <View style={styles.modalHeader}>
-          <Text style={styles.modalTitle}>Verify Your Visit</Text>
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close visit verification" style={styles.closeBtn} onPress={onClose}>
+          <Text style={styles.modalTitle}>{tr('gems.verifyYourVisit')}</Text>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={tr('gems.closeVisitVerification')} style={styles.closeBtn} onPress={onClose}>
             <Ionicons name="close" size={24} color="#E8F0FE" />
           </TouchableOpacity>
         </View>
@@ -110,19 +110,19 @@ function CheckinModal({
           <>
             <Ionicons name="location-outline" size={56} color="#4C8BF5" style={styles.modalIcon} />
             <Text style={styles.modalDesc}>
-              Stand within 200 m of this gem and tap to verify your visit. GPS verification
-              earns community trust points and can upgrade the gem's verification level.
+              {tr('gems.standWithin200MGemTapVerify')
+}
             </Text>{error ? <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" style={[styles.modalDesc, { color: '#FF8F00' }]}>{error}</Text> : null}
             <TouchableOpacity
               style={[styles.primaryBtn, loading && styles.btnDisabled]}
-              accessibilityRole="button" accessibilityLabel="Check In"
+              accessibilityRole="button" accessibilityLabel={tr('gems.checkIn')}
               accessibilityState={{ busy: loading, disabled: loading }}
               onPress={handleCheckin}
               disabled={loading}
             >
               {loading
                 ? <ActivityIndicator color="#fff" />
-                : <Text style={styles.primaryBtnText}>Check In</Text>}
+                : <Text style={styles.primaryBtnText}>{tr('gems.checkIn')}</Text>}
             </TouchableOpacity>
           </>
         ) : (
@@ -130,27 +130,27 @@ function CheckinModal({
             {result!.withinRange && !result!.isSuspicious ? (
               <>
                 <Ionicons name="checkmark-circle" size={56} color="#4CAF7D" style={styles.modalIcon} />
-                <Text style={styles.modalSuccessTitle}>Visit Verified!</Text>
+                <Text style={styles.modalSuccessTitle}>{tr('gems.visitVerified')}</Text>
                 <Text style={styles.modalDesc}>
-                  You were {result!.distanceM != null ? `${result!.distanceM} m` : 'nearby'}.
-                  {result!.verificationUpgraded ? ' This gem has been upgraded to Community Verified! 🎉' : ''}
+                  {[result!.distanceM != null ? tr('gems.visitDistance', { distance: formatDistance(result!.distanceM, 'm') }) : tr('gems.visitNearby'), result!.verificationUpgraded && tr('gems.nowCommunityVerified')].filter(Boolean).join(' ')
+}
                 </Text>
               </>
             ) : (
               <>
                 <Ionicons name="warning-outline" size={56} color="#FF8F00" style={styles.modalIcon} />
                 <Text style={[styles.modalSuccessTitle, { color: '#FF8F00' }]}>
-                  {result!.error === 'too_far' ? 'Too Far Away' : 'Check-in Flagged'}
+                  {result!.error === 'too_far' ? tr('gems.tooFarAway') : tr('gems.checkInFlagged')}
                 </Text>
                 <Text style={styles.modalDesc}>
                   {result!.error === 'too_far'
-                    ? `You need to be within 200 m. You were ${result!.distanceM != null ? `${result!.distanceM} m` : 'too far'}.`
-                    : 'Your location data was flagged for review. Manual verification may be needed.'}
+                    ? (result!.distanceM != null ? tr('gems.tooFarDistance', { limit: formatDistance(200, 'm'), distance: formatDistance(result!.distanceM, 'm') }) : tr('gems.tooFarUnknown', { limit: formatDistance(200, 'm') }))
+                    : tr('gems.yourLocationDataFlaggedReviewManual')}
                 </Text>
               </>
             )}
             <TouchableOpacity accessibilityRole="button" style={styles.primaryBtn} onPress={() => { onSuccess(); onClose(); }}>
-              <Text style={styles.primaryBtnText}>Done</Text>
+              <Text style={styles.primaryBtnText}>{tr('common.done')}</Text>
             </TouchableOpacity>
           </>
         )}
@@ -162,13 +162,13 @@ function CheckinModal({
 // ── Report modal ───────────────────────────────────────────────────────────────
 
 const REPORT_REASONS = [
-  { key: 'inaccurate', label: 'Inaccurate information' },
-  { key: 'unsafe',     label: 'Safety concern' },
-  { key: 'outdated',   label: 'Place no longer exists' },
-  { key: 'duplicate',  label: 'Duplicate listing' },
-  { key: 'spam',       label: 'Spam or fake' },
-  { key: 'offensive',  label: 'Offensive content' },
-  { key: 'other',      label: 'Other' },
+  { key: 'inaccurate', label: tr('gems.inaccurateInformation') },
+  { key: 'unsafe',     label: tr('gems.safetyConcern') },
+  { key: 'outdated',   label: tr('gems.placeNoLongerExists') },
+  { key: 'duplicate',  label: tr('gems.duplicateListing') },
+  { key: 'spam',       label: tr('gems.spamOrFake') },
+  { key: 'offensive',  label: tr('gems.offensiveContent') },
+  { key: 'other',      label: tr('gems.otherReason') },
 ];
 
 function ReportModal({ visible, gemId, onClose }: { visible: boolean; gemId: string; onClose: () => void }) {
@@ -181,10 +181,10 @@ function ReportModal({ visible, gemId, onClose }: { visible: boolean; gemId: str
       <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
         <View style={styles.modal}>
           <Ionicons name="checkmark-circle" size={56} color="#4CAF7D" style={styles.modalIcon} />
-          <Text style={styles.modalSuccessTitle}>Report Submitted</Text>
-          <Text style={styles.modalDesc}>Thank you. Our team will review this gem.</Text>
+          <Text style={styles.modalSuccessTitle}>{tr('gems.reportSubmitted')}</Text>
+          <Text style={styles.modalDesc}>{tr('gems.thankOurTeamWillReviewGem')}</Text>
           <TouchableOpacity accessibilityRole="button" style={styles.primaryBtn} onPress={onClose}>
-            <Text style={styles.primaryBtnText}>Close</Text>
+            <Text style={styles.primaryBtnText}>{tr('common.close')}</Text>
           </TouchableOpacity>
         </View>
       </Modal>
@@ -195,8 +195,8 @@ function ReportModal({ visible, gemId, onClose }: { visible: boolean; gemId: str
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <View style={styles.modal}>
         <View style={styles.modalHeader}>
-          <Text style={styles.modalTitle}>Report this Gem</Text>
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close report" style={styles.closeBtn} onPress={onClose}>
+          <Text style={styles.modalTitle}>{tr('gems.reportThisGem')}</Text>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={tr('gems.closeReport')} style={styles.closeBtn} onPress={onClose}>
             <Ionicons name="close" size={24} color="#E8F0FE" />
           </TouchableOpacity>
         </View>
@@ -217,8 +217,8 @@ function ReportModal({ visible, gemId, onClose }: { visible: boolean; gemId: str
           style={styles.notesInput}
           value={notes}
           onChangeText={setNotes}
-          accessibilityLabel="Additional notes (optional)"
-          placeholder="Additional notes (optional)"
+          accessibilityLabel={tr('gems.additionalNotesOptional')}
+          placeholder={tr('gems.additionalNotesOptional')}
           placeholderTextColor="#8A9BB5"
           multiline
           maxLength={500}
@@ -226,14 +226,14 @@ function ReportModal({ visible, gemId, onClose }: { visible: boolean; gemId: str
 
         <TouchableOpacity
           style={[styles.primaryBtn, (!reason || loading) && styles.btnDisabled]}
-          accessibilityRole="button" accessibilityLabel="Submit Report"
+          accessibilityRole="button" accessibilityLabel={tr('gems.submitReport')}
           accessibilityState={{ busy: loading, disabled: !reason || loading }}
           onPress={() => reason && report(gemId, reason, notes || undefined)}
           disabled={!reason || loading}
         >
           {loading
             ? <ActivityIndicator color="#fff" />
-            : <Text style={styles.primaryBtnText}>Submit Report</Text>}
+            : <Text style={styles.primaryBtnText}>{tr('gems.submitReport')}</Text>}
         </TouchableOpacity>
       </View>
     </Modal>
@@ -327,9 +327,9 @@ function GemDetailForViewer() {
     setSharing(true);
     try {
       await shareGemToTelegraph(gem.id, threadId);
-      Alert.alert('Shared', `${gem.name} was shared to the chat.`);
+      Alert.alert(tr('gems.shared'), tr('gems.wasSharedChat', { name: gem.name }));
     } catch (e: any) {
-      Alert.alert('Error', e.message ?? 'Failed to share');
+      Alert.alert(tr('common.error'), e.message ? failureWords(e.message) : tr('gems.failedToShare'));
     } finally {
       sharingRef.current = false;
       setSharing(false);
@@ -338,29 +338,29 @@ function GemDetailForViewer() {
 
   // The service error can quote the underlying row or the user's input.
   // Keep the operation and screen for diagnostics and the visible retry.
-  const loadProblem = loading ? null : error ? 'We could not load this place right now.' : !gem ? 'Gem not found.' : null;
+  const loadProblem = loading ? null : error ? tr('gems.weCouldNotLoadPlaceRightNow') : !gem ? tr('gems.gemNotFound') : null;
   const { attempt, beginAttempt } = useAuthAnnouncement(loadProblem);
   useEffect(() => {
     if (error) {
       try {
-        Sentry.captureException(new Error('Gem detail load failed'), { tags: { screen: 'gems/[id]' } });
+        Sentry.captureException(new Error('Gem detail load failed'), { tags: { screen: 'gems/[id]' } }); // i18n-ignore: for the crash report
       } catch { /* The recovery actions must remain available. */ }
     }
   }, [error, id]);
 
   if (loading) {
     return (
-      <SafeAreaView style={styles.root} edges={['top']}>
+      <DarkPage style={styles.root} edges={['top']}>
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color="#4C8BF5" />
         </View>
-      </SafeAreaView>
+      </DarkPage>
     );
   }
 
   if (error || !gem) {
     return (
-      <SafeAreaView style={styles.root} edges={['top']}>
+      <DarkPage style={styles.root} edges={['top']}>
         <View style={styles.loadingContainer}>
           <Ionicons name="alert-circle-outline" size={48} color="#FF6B6B" />
           <Text key={attempt} accessibilityRole="alert" accessibilityLiveRegion="assertive" style={styles.errorText}>
@@ -368,24 +368,24 @@ function GemDetailForViewer() {
           </Text>
           {error ? (
             <TouchableOpacity accessibilityRole="button" onPress={() => { beginAttempt(); void refresh(); }} style={styles.retryBtnFull}>
-              <Text style={styles.retryBtnText}>Try Again</Text>
+              <Text style={styles.retryBtnText}>{tr('common.tryAgain2')}</Text>
             </TouchableOpacity>
           ) : null}
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Go Back" onPress={() => returnToPreviousScreen('/(tabs)/discovery')} style={styles.backBtnFull}>
-            <Text style={styles.backBtnText}>Go Back</Text>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={tr('gems.goBack')} onPress={() => returnToPreviousScreen('/(tabs)/discovery')} style={styles.backBtnFull}>
+            <Text style={styles.backBtnText}>{tr('gems.goBack')}</Text>
           </TouchableOpacity>
         </View>
-      </SafeAreaView>
+      </DarkPage>
     );
   }
   const whyNoCheckin = checkinObstacle(gem);
   return (
-    <SafeAreaView style={styles.root} edges={['top']}>
+    <DarkPage style={styles.root} edges={['top']}>
       <ScrollView onScroll={navBarScrollHandler} scrollEventThrottle={16}>
         {/* Header */}
         <View style={styles.detailHeader}>
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Go Back" onPress={() => returnToPreviousScreen('/(tabs)/discovery')} style={styles.backBtn}>
-            <Ionicons name="arrow-back" size={22} color="#E8F0FE" />
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={tr('gems.goBack')} onPress={() => returnToPreviousScreen('/(tabs)/discovery')} style={styles.backBtn}>
+            <Ionicons name={ionicon('arrow-back')} size={22} color="#E8F0FE" />
           </TouchableOpacity>
           <SaveButton entityType="gem" entityId={id!} initialSaved={savedByMe} recordRankOutcome={false} size={22} onSavedChange={() => { if (gem.sensitivityLevel === 'reveal_after_save') void refreshQuietly(); }} />
         </View>
@@ -407,7 +407,7 @@ function GemDetailForViewer() {
         {/* Name + meta */}
         <View style={styles.section}>
           <View style={styles.categoryPill}>
-            <Text style={styles.categoryPillText}>{gem.category}</Text>
+            <Text style={styles.categoryPillText}>{gem.category && codeText(gem.category)}</Text>
           </View>
           <Text style={styles.detailName}>{gem.name}</Text>
 
@@ -426,7 +426,7 @@ function GemDetailForViewer() {
           <View style={styles.locationRow}>
             <Ionicons name="location-outline" size={16} color="#8A9BB5" />
             <Text style={styles.locationText}>
-              {[gem.neighborhood, gem.city, gem.country].filter(Boolean).join(', ')}
+              {placeWithCountry([gem.neighborhood, gem.city].filter(Boolean).join(', '), gem.country)}
             </Text>
           </View>
 
@@ -442,12 +442,12 @@ function GemDetailForViewer() {
 
         {/* Map preview — privacy-safe; shows placeholder for hidden/missing coords */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Location</Text>
+          <Text style={styles.sectionTitle}>{tr('gems.location')}</Text>
           <GemMapPreview
             lat={gem.lat}
             lng={gem.lng}
             coordsPrecision={gem.coordsPrecision}
-            locationLabel={[gem.neighborhood, gem.city, gem.country].filter(Boolean).join(', ') || null}
+            locationLabel={placeWithCountry([gem.neighborhood, gem.city].filter(Boolean).join(', '), gem.country) || null}
           />
         </View>
 
@@ -458,11 +458,11 @@ function GemDetailForViewer() {
             style={styles.seeDestinationRow}
             onPress={() => router.push(`/place/${gem.canonicalPlaceId}` as any)}
             accessibilityRole="button"
-            accessibilityLabel={`See ${canonicalPlace.name} destination page`}
+            accessibilityLabel={tr('gems.seeDestinationPage', { name: canonicalPlace.name })}
           >
             <Ionicons name="location-sharp" size={15} color="#4C8BF5" />
             <Text style={styles.seeDestinationText}>
-              {canonicalPlace.name} — See destination →
+              {tr('gems.seeDestination', { name: canonicalPlace.name })}
             </Text>
           </Pressable>
         ) : null}
@@ -471,7 +471,7 @@ function GemDetailForViewer() {
             falling back to user-entered description and category only. */}
         {(canonicalPlace || gem.description || gem.category) ? (
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>About</Text>
+            <Text style={styles.sectionTitle}>{tr('gems.about')}</Text>
             <PlaceInfoSection
               place={canonicalPlace}
               description={gem.description}
@@ -482,32 +482,32 @@ function GemDetailForViewer() {
 
         {/* Quick facts */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Quick Facts</Text>
+          <Text style={styles.sectionTitle}>{tr('gems.quickFacts')}</Text>
           <View style={styles.factsGrid}>
             {gem.priceRange && (
               <View style={styles.fact}>
                 <Ionicons name="cash-outline" size={18} color="#4C8BF5" />
-                <Text style={styles.factLabel}>Price</Text>
-                <Text style={styles.factValue}>{gem.priceRange}</Text>
+                <Text style={styles.factLabel}>{tr('gems.price')}</Text>
+                <Text style={styles.factValue}>{priceRangeText(gem.priceRange)}</Text>
               </View>
             )}
             {gem.bestTimeToGo && (
               <View style={styles.fact}>
                 <Ionicons name="time-outline" size={18} color="#4C8BF5" />
-                <Text style={styles.factLabel}>Best Time</Text>
+                <Text style={styles.factLabel}>{tr('gems.bestTime')}</Text>
                 <Text style={styles.factValue}>{gem.bestTimeToGo}</Text>
               </View>
             )}
             {gem.layoverSafe && gem.minimumLayoverMinutes && (
               <View style={styles.fact}>
                 <Ionicons name="airplane-outline" size={18} color="#4CAF7D" />
-                <Text style={styles.factLabel}>Layover</Text>
-                <Text style={styles.factValue}>{gem.minimumLayoverMinutes} min+</Text>
+                <Text style={styles.factLabel}>{tr('gems.layover')}</Text>
+                <Text style={styles.factValue}>{tr('gems.spanOrMore', { span: formatSpan(gem.minimumLayoverMinutes, 'minute', 'short') })}</Text>
               </View>
             )}
             <View style={styles.fact}>
               <Ionicons name="bookmark-outline" size={18} color="#4C8BF5" />
-              <Text style={styles.factLabel}>Saved</Text>
+              <Text style={styles.factLabel}>{tr('gems.saved')}</Text>
               <Text style={styles.factValue}>{gem.saveCount}</Text>
             </View>
           </View>
@@ -518,7 +518,7 @@ function GemDetailForViewer() {
           <View style={[styles.section, styles.safetyBox]}>
             <View style={styles.safetyHeader}>
               <Ionicons name="warning-outline" size={18} color="#FF8F00" />
-              <Text style={styles.safetyTitle}>Safety Notes</Text>
+              <Text style={styles.safetyTitle}>{tr('gems.safetyNotes')}</Text>
             </View>
             <Text style={styles.bodyText}>{gem.safetyNotes}</Text>
           </View>
@@ -527,7 +527,7 @@ function GemDetailForViewer() {
         {/* Local etiquette */}
         {gem.localEtiquette && (
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Local Etiquette</Text>
+            <Text style={styles.sectionTitle}>{tr('gems.localEtiquette')}</Text>
             <Text style={styles.bodyText}>{gem.localEtiquette}</Text>
           </View>
         )}
@@ -535,11 +535,11 @@ function GemDetailForViewer() {
         {/* Vibe tags */}
         {gem.vibeTags.length > 0 && (
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Vibes</Text>
+            <Text style={styles.sectionTitle}>{tr('gems.vibes')}</Text>
             <View style={styles.tagsWrap}>
               {gem.vibeTags.map((t) => (
                 <View key={t} style={styles.vibeTag}>
-                  <Text style={styles.vibeTagText}>#{t}</Text>
+                  <Text style={styles.vibeTagText}>{isolate(`#${t}`)}</Text>
                 </View>
               ))}
             </View>
@@ -549,18 +549,18 @@ function GemDetailForViewer() {
         {/* Guide profile */}
         {guideProfile && (
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Verified by Local Guide</Text>
+            <Text style={styles.sectionTitle}>{tr('gems.verifiedByLocalGuide')}</Text>
             <View style={styles.guideCard}>
               <View style={styles.guideLevelBadge}>
-                <Text style={styles.guideLevelText}>Lv {guideProfile.guideLevel}</Text>
+                <Text style={styles.guideLevelText}>{tr('gems.lv', { guideLevel: guideProfile.guideLevel })}</Text>
               </View>
               <View style={{ flex: 1 }}>
                 {guideProfile.bio && <Text style={styles.guideBio}>{guideProfile.bio}</Text>}
                 <Text style={styles.guideStats}>
                   {typeof guideProfile.contributionCount === 'number'
-                    ? `${guideProfile.contributionCount} contributions · `
+                    ? `${tr('gems.contributions', { count: guideProfile.contributionCount })} · `
                     : ''}
-                  {guideProfile.cityExpertise.join(', ')}
+                  {commaList(guideProfile.cityExpertise)}
                 </Text>
               </View>
             </View>
@@ -613,26 +613,26 @@ function GemDetailForViewer() {
               />
             </View>
           ) : null}
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Check In" style={[styles.actionBtn, whyNoCheckin ? styles.btnDisabled : null]} onPress={() => setShowCheckin(true)}
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={tr('gems.checkIn')} style={[styles.actionBtn, whyNoCheckin ? styles.btnDisabled : null]} onPress={() => setShowCheckin(true)}
             disabled={whyNoCheckin !== null} accessibilityState={{ disabled: whyNoCheckin !== null }} accessibilityHint={whyNoCheckin ?? undefined}>
             <Ionicons name="location" size={20} color="#4C8BF5" />
-            <Text style={styles.actionBtnText}>Check In</Text>
+            <Text style={styles.actionBtnText}>{tr('gems.checkIn')}</Text>
           </TouchableOpacity>
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Add to Plan" style={styles.actionBtn} onPress={handleAddToPlan}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={tr('gems.addToPlan')} style={styles.actionBtn} onPress={handleAddToPlan}>
             <Ionicons name="calendar-outline" size={20} color="#4CAF7D" />
-            <Text style={[styles.actionBtnText, { color: '#4CAF7D' }]}>Add to Plan</Text>
+            <Text style={[styles.actionBtnText, { color: '#4CAF7D' }]}>{tr('gems.addToPlan')}</Text>
           </TouchableOpacity>
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Add to Route" style={styles.actionBtn} onPress={() => setBuilderVisible(true)}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={tr('gems.addToRoute')} style={styles.actionBtn} onPress={() => setBuilderVisible(true)}>
             <Ionicons name="navigate-outline" size={20} color="#60A5FA" />
-            <Text style={[styles.actionBtnText, { color: '#60A5FA' }]}>Add to Route</Text>
+            <Text style={[styles.actionBtnText, { color: '#60A5FA' }]}>{tr('gems.addToRoute')}</Text>
           </TouchableOpacity>
-          {gem.canShare === false ? null : <TouchableOpacity accessibilityRole="button" accessibilityLabel="Share" style={styles.actionBtn} onPress={handleShare} accessibilityState={{ busy: sharing, disabled: sharing }} disabled={sharing}>
-            <Ionicons name="paper-plane-outline" size={20} color="#A78BFA" />
-            <Text style={[styles.actionBtnText, { color: '#A78BFA' }]}>Share</Text>
+          {gem.canShare === false ? null : <TouchableOpacity accessibilityRole="button" accessibilityLabel={tr('common.share')} style={styles.actionBtn} onPress={handleShare} accessibilityState={{ busy: sharing, disabled: sharing }} disabled={sharing}>
+            <Ionicons name="paper-plane-outline" size={20} color="#A78BFA" style={FLIP_IN_RTL} />
+            <Text style={[styles.actionBtnText, { color: '#A78BFA' }]}>{tr('common.share')}</Text>
           </TouchableOpacity>}
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Report" style={styles.actionBtn} onPress={() => setShowReport(true)}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={tr('common.report')} style={styles.actionBtn} onPress={() => setShowReport(true)}>
             <Ionicons name="flag-outline" size={20} color="#FF6B6B" />
-            <Text style={[styles.actionBtnText, { color: '#FF6B6B' }]}>Report</Text>
+            <Text style={[styles.actionBtnText, { color: '#FF6B6B' }]}>{tr('common.report')}</Text>
           </TouchableOpacity>
         </View>
         <PlainBottomFiller />
@@ -653,7 +653,7 @@ function GemDetailForViewer() {
       />
       <ThreadPickerSheet
         visible={showShare}
-        title="Share to a chat"
+        title={tr('gems.shareToAChat')}
         onCancel={() => setShowShare(false)}
         onPick={submitShare}
       />
@@ -687,7 +687,7 @@ function GemDetailForViewer() {
           onOpenWishlist={gem.canReact === false ? undefined : () => { setPlanPickerVisible(false); setPickerVisible(true); }} // a trip's saved places are seen by its whole crew
         />
       ) : null}
-    </SafeAreaView>
+    </DarkPage>
   );
 }
 
@@ -780,9 +780,9 @@ const styles = StyleSheet.create({
   factValue: { color: '#E8F0FE', fontSize: 13, fontWeight: '700', textAlign: 'center' },
 
   safetyBox: {
-    borderLeftWidth: 3,
-    borderLeftColor: '#FF8F00',
-    paddingLeft: 16,
+    borderStartWidth: 3,
+    borderStartColor: '#FF8F00',
+    paddingStart: 16,
     marginHorizontal: 20,
   },
   safetyHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 },
@@ -900,11 +900,11 @@ function checkinObstacle(gem: Pick<HiddenGem, 'coordsPrecision' | 'sensitivityLe
   if (gem.coordsPrecision === 'exact') return null;
   switch (gem.sensitivityLevel) {
     case 'reveal_after_save':
-      return 'Save this gem to see its exact place. Then you can check in.';
+      return tr('gems.saveGemSeeExactPlaceThenCan');
     case 'reveal_after_acceptance':
       // The server's rule (resolveGemCoords): being on a trip with the gem is not enough.
-      return 'The exact place is shown only in a trip where the person who added this gem put it in the plan. Open the gem from that trip to check in.';
+      return tr('gems.theExactPlaceShownOnlyTripWhere');
     default:
-      return 'The exact place of this gem is not shown, so a visit cannot be checked.';
+      return tr('gems.theExactPlaceGemNotShownSo');
   }
 }

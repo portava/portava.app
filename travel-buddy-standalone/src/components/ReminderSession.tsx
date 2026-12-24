@@ -4,7 +4,7 @@ import { router } from 'expo-router';
 import { useSession } from '../context/SessionContext.tsx';
 import { usePrivateSurfaceKey } from '../hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
-import { color, space } from '../theme/tokens.ts';
+import { color, space } from '../theme/tokens.ts'; import { tr } from '../i18n/index.ts';
 
 type Props = { children: (current: () => boolean) => React.ReactNode };
 
@@ -33,9 +33,9 @@ function OpenedReminder({ children }: Props) {
   if (allowed) return children(current);
   return (
     <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.lg }}>
-      <Text accessibilityRole="alert" style={{ color: color.ink }}>Reopen Reminders from your current account.</Text>
+      <Text accessibilityRole="alert" style={{ color: color.ink }}>{tr('ui.reopenRemindersFromCurrentAccount')}</Text>
       <Pressable accessibilityRole="button" onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)')} style={{ padding: space.lg }}>
-        <Text style={{ color: color.signal }}>Go back</Text>
+        <Text style={{ color: color.signal }}>{tr('common.goBack')}</Text>
       </Pressable>
     </View>
   );

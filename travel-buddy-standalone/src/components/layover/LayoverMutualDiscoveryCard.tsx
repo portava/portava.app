@@ -14,22 +14,22 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, TextInput, ActivityIndicator } from 'react-native';
 import { UserCheck } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { ltrInput } from '../../i18n/direction.ts';
 import {
   answerDiscovery, endDiscovery, getDiscovery, requestDiscovery,
   type DiscoveryPerson, type DiscoveryRead,
-} from '../../services/layoverDiscovery.ts';
+} from '../../services/layoverDiscovery.ts'; import { latinDigits, tr } from '../../i18n/index.ts';
 
 interface Props { sessionId: string; refreshKey?: number }
 
 const SHARING_REASON_TEXT: Record<string, string> = {
-  sharing_off: 'Share your city on this layover to use mutual discovery — you can only see travellers who can see you.',
-  sharing_gate_closed: 'Your location sharing is paused or off, so nobody sees you and you see nobody.',
-  sharing_settings_unreadable: 'Your sharing settings could not be read, so nothing is shown.',
-  session_ended: 'This layover has ended.',
+  sharing_off: tr('layover.shareCityLayoverUseMutualDiscoveryCan'),
+  sharing_gate_closed: tr('layover.yourLocationSharingPausedOffSoNobody'),
+  sharing_settings_unreadable: tr('layover.yourSharingSettingsCouldNotReadSo'),
+  session_ended: tr('layover.thisLayoverHasEnded'),
 };
 
-function who(p: DiscoveryPerson): string { return p.name ?? (p.handle ? `@${p.handle}` : 'A traveller'); }
+function who(p: DiscoveryPerson): string { return p.name ?? (p.handle ? `@${p.handle}` : tr('layover.aTraveller')); }
 
 export function LayoverMutualDiscoveryCard({ sessionId, refreshKey = 0 }: Props) {
   const [read, setRead] = useState<DiscoveryRead | null>(null);
@@ -63,7 +63,7 @@ export function LayoverMutualDiscoveryCard({ sessionId, refreshKey = 0 }: Props)
     <View style={styles.card} testID="layover-mutual-discovery">
       <View style={styles.headerRow}>
         <UserCheck size={15} color={color.deep} />
-        <Text style={styles.heading}>Travellers you agreed to see</Text>
+        <Text style={styles.heading}>{tr('layover.travellersAgreedSee')}</Text>
       </View>
       {!read.ok ? (
         <Text style={styles.body} testID="layover-mutual-discovery-failed">{read.message}</Text>
@@ -71,16 +71,16 @@ export function LayoverMutualDiscoveryCard({ sessionId, refreshKey = 0 }: Props)
         <Text style={styles.body} testID="layover-mutual-discovery-not-sharing">{SHARING_REASON_TEXT[read.reason] ?? SHARING_REASON_TEXT.sharing_off}</Text>
       ) : (
         <View style={{ gap: space.sm }}>
-          <Text style={styles.sub}>Nobody is shown to you, and you are shown to nobody, until you BOTH agree. Either of you can stop at any time.</Text>
+          <Text style={styles.sub}>{tr('layover.nobodyShownShownNobodyUntilBothAgree')}</Text>
 
           {read.incoming.map((r) => (
             <View key={r.consentId} style={styles.row} testID={`layover-discovery-incoming-${r.consentId}`}>
-              <Text style={[styles.body, { flex: 1 }]}>{who(r.from)} would like you to see each other on this layover.</Text>
-              <Pressable onPress={() => { void run(`acc:${r.consentId}`, () => answerDiscovery(sessionId, r.consentId, true)); }} disabled={busy !== null} accessibilityRole="button" accessibilityLabel={`Agree to see ${who(r.from)}`} style={styles.primaryBtn}>
-                <Text style={styles.primaryBtnText}>Agree</Text>
+              <Text style={[styles.body, { flex: 1 }]}>{tr('layover.wouldLikeSeeEachOtherLayover', { who: who(r.from) })}</Text>
+              <Pressable onPress={() => { void run(`acc:${r.consentId}`, () => answerDiscovery(sessionId, r.consentId, true)); }} disabled={busy !== null} accessibilityRole="button" accessibilityLabel={tr('layover.agreeToSee', { who: who(r.from) })} style={styles.primaryBtn}>
+                <Text style={styles.primaryBtnText}>{tr('layover.agree')}</Text>
               </Pressable>
-              <Pressable onPress={() => { void run(`dec:${r.consentId}`, () => answerDiscovery(sessionId, r.consentId, false)); }} disabled={busy !== null} accessibilityRole="button" accessibilityLabel={`Decline ${who(r.from)}`} style={styles.secondaryBtn}>
-                <Text style={styles.secondaryBtnText}>Decline</Text>
+              <Pressable onPress={() => { void run(`dec:${r.consentId}`, () => answerDiscovery(sessionId, r.consentId, false)); }} disabled={busy !== null} accessibilityRole="button" accessibilityLabel={tr('layover.decline', { who: who(r.from) })} style={styles.secondaryBtn}>
+                <Text style={styles.secondaryBtnText}>{tr('common.decline')}</Text>
               </Pressable>
             </View>
           ))}
@@ -89,29 +89,29 @@ export function LayoverMutualDiscoveryCard({ sessionId, refreshKey = 0 }: Props)
             <View key={p.id} style={styles.row} testID={`layover-discovery-mutual-${p.id}`}>
               <Text style={[styles.bodyStrong, { flex: 1 }]}>{who(p)}</Text>
               {p.consentId ? (
-                <Pressable onPress={() => { void run(`end:${p.consentId}`, () => endDiscovery(sessionId, p.consentId!)); }} disabled={busy !== null} accessibilityRole="button" accessibilityLabel={`Stop seeing ${who(p)}`} style={styles.secondaryBtn}>
-                  <Text style={styles.secondaryBtnText}>Stop seeing each other</Text>
+                <Pressable onPress={() => { void run(`end:${p.consentId}`, () => endDiscovery(sessionId, p.consentId!)); }} disabled={busy !== null} accessibilityRole="button" accessibilityLabel={tr('layover.stopSeeing', { who: who(p) })} style={styles.secondaryBtn}>
+                  <Text style={styles.secondaryBtnText}>{tr('layover.stopSeeingEachOther')}</Text>
                 </Pressable>
               ) : null}
             </View>
-          )) : <Text style={styles.sub}>You have not agreed to see anyone here.</Text>}
+          )) : <Text style={styles.sub}>{tr('layover.youHaveNotAgreedSeeAnyoneHere')}</Text>}
 
-          {read.degraded ? <Text style={styles.sub} testID="layover-mutual-discovery-degraded">Some of this could not be loaded, so it may be incomplete.</Text> : null}
+          {read.degraded ? <Text style={styles.sub} testID="layover-mutual-discovery-degraded">{tr('layover.someCouldNotLoadedSoMayIncomplete')}</Text> : null}
 
           <View style={styles.row}>
-            <TextInput value={handle} onChangeText={setHandle} placeholder="@handle" placeholderTextColor={color.faint} autoCapitalize="none" autoCorrect={false} maxLength={64} accessibilityLabel="Traveller's handle" style={styles.input} />
+            <TextInput value={handle} onChangeText={setHandle} placeholder={tr('layover.handleHint')} placeholderTextColor={color.faint} autoCapitalize="none" autoCorrect={false} maxLength={64} accessibilityLabel={tr('layover.travellersHandle')} style={[styles.input, ltrInput()]} />
             <Pressable
               onPress={() => {
-                const h = handle.trim();
-                if (!h) { setNotice('Enter the traveller’s handle.'); return; }
+                const h = latinDigits(handle).trim();
+                if (!h) { setNotice(tr('layover.enterTheTravellersHandle')); return; }
                 void run('ask', async () => { const out = await requestDiscovery(sessionId, h); if (out.ok) setHandle(''); return out; });
               }}
               disabled={busy !== null}
               accessibilityRole="button"
-              accessibilityLabel="Ask to see each other"
+              accessibilityLabel={tr('layover.askSeeEachOther')}
               style={styles.primaryBtn}
             >
-              {busy === 'ask' ? <ActivityIndicator size="small" color={color.onInk} /> : <Text style={styles.primaryBtnText}>Ask</Text>}
+              {busy === 'ask' ? <ActivityIndicator size="small" color={color.onInk} /> : <Text style={styles.primaryBtnText}>{tr('layover.askTraveller')}</Text>}
             </Pressable>
           </View>
         </View>

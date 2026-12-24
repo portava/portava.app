@@ -22,18 +22,18 @@ import { GpsLocationCapture } from '../location/GpsLocationCapture.tsx';
 import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
 import { useMediaComposer } from '../../hooks/useMediaComposer.ts';
 import { MediaPickerButton } from '../ui/MediaPickerButton.tsx';
-import { MediaAttachmentTray } from '../ui/MediaAttachmentTray.tsx';
+import { MediaAttachmentTray } from '../ui/MediaAttachmentTray.tsx'; import { codeText, parseTypedCoordinate, tr } from '../../i18n/index.ts'; import { trx } from '../../i18n/rich.ts'; import { chipWord, wordCase } from '../../features/discovery/placeWords.ts';
 
 const CATEGORIES = [
   'hidden_gem', 'food', 'nightlife', 'activities',
   'beaches', 'transport', 'events', 'places',
 ];
 
-const STAR_NAMES = ['1 star', '2 stars', '3 stars', '4 stars', '5 stars'];
+const STAR_NAMES = [1, 2, 3, 4, 5].map((count) => tr('discovery.stars', { count }));
 
 const PLACE_TYPES: { key: 'hidden_gem' | 'traveler_pick'; label: string; desc: string }[] = [
-  { key: 'hidden_gem',    label: 'Hidden Gem',     desc: 'A secret spot most tourists miss' },
-  { key: 'traveler_pick', label: 'Traveler Pick',  desc: "A favourite you'd recommend to anyone" },
+  { key: 'hidden_gem',    label: tr('discovery.hiddenGem'),     desc: tr('discovery.aSecretSpotMostTouristsMiss') },
+  { key: 'traveler_pick', label: tr('discovery.travelerPick'),  desc: tr('discovery.aFavouriteYoudRecommendAnyone') },
 ];
 
 interface SubmitPlaceSheetProps {
@@ -112,15 +112,15 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
     const invalid = validateCommunityPlace({ name, city });
     if (invalid) { setError(invalid); return; }
 
-    const latVal = latText.trim() ? parseFloat(latText.trim()) : null;
-    const lngVal = lngText.trim() ? parseFloat(lngText.trim()) : null;
+    const latVal = latText.trim() ? parseTypedCoordinate(latText) ?? NaN : null;
+    const lngVal = lngText.trim() ? parseTypedCoordinate(lngText) ?? NaN : null;
 
     if (latVal !== null && (isNaN(latVal) || latVal < -90 || latVal > 90)) {
-      setError('Latitude must be a number between -90 and 90.');
+      setError(tr('discovery.latitudeMustNumberBetween9090'));
       return;
     }
     if (lngVal !== null && (isNaN(lngVal) || lngVal < -180 || lngVal > 180)) {
-      setError('Longitude must be a number between -180 and 180.');
+      setError(tr('discovery.longitudeMustNumberBetween180180'));
       return;
     }
 
@@ -190,31 +190,31 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
           <View style={styles.header}>
             <View style={styles.headerLeft}>
               <MapPin size={18} color={color.signal} />
-              <Text style={styles.title}>Share a Place</Text>
+              <Text style={styles.title}>{tr('discovery.shareAPlace')}</Text>
             </View>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close place submission" onPress={handleClose} style={styles.closeBtn} hitSlop={12}>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('discovery.closePlaceSubmission')} onPress={handleClose} style={styles.closeBtn} hitSlop={12}>
               <X size={20} color={color.mute} />
             </Pressable>
           </View>
 
           <Text style={styles.cityLabel}>
-            Adding to: <Text style={styles.cityName}>{city}</Text>
+            {trx('discovery.addingTo', { city: <Text style={styles.cityName}>{city}</Text> })}
           </Text>
 
           {success ? (
             <View style={styles.successBox}>
               <Text style={styles.successEmoji}>{pinned ? '📍' : '🎉'}</Text>
-              <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.successTitle}>Thanks for sharing!</Text>
+              <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.successTitle}>{tr('discovery.thanksForSharing')}</Text>
               <Text style={styles.successDesc}>
                 {pinned
-                  ? 'Your spot is now live and pinned on the map for other travellers to discover.'
-                  : 'Your spot is now live for other travellers to discover. It may appear on the map once we locate it.'}
+                  ? tr('discovery.yourSpotNowLivePinnedMapOther')
+                  : tr('discovery.yourSpotNowLiveOtherTravellersDiscover')}
               </Text>
             </View>
           ) : (
             <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.form} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               {/* Place type */}
-              <Text style={styles.label}>Type</Text>
+              <Text style={styles.label}>{tr('discovery.type')}</Text>
               <View style={styles.typeRow}>
                 {PLACE_TYPES.map((pt) => {
                   const active = placeType === pt.key;
@@ -238,21 +238,21 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
               </View>
 
               {/* Name */}
-              <Text style={styles.label}>Name <Text style={styles.required}>*</Text></Text>
+              <Text style={styles.label}>{trx('discovery.name', { text: <Text style={styles.required}>*</Text> })}</Text>
               <TextInput
                 style={styles.input}
                 value={name}
                 onChangeText={setName}
-                placeholder="e.g. Secret rooftop bar"
+                placeholder={tr('discovery.eGSecretRooftopBar')}
                 placeholderTextColor={color.faint}
                 maxLength={120}
               />
               <Text style={styles.geocodeHint}>
-                📍 We'll try to locate this on the map automatically.
+                {tr('discovery.wellTryLocateMapAutomatically')}
               </Text>
 
               {/* Category */}
-              <Text style={styles.label}>Category</Text>
+              <Text style={styles.label}>{tr('discovery.category')}</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll}>
                 <View style={styles.chipRow}>
                   {CATEGORIES.map((cat) => {
@@ -261,13 +261,13 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
                       <Pressable
                         key={cat}
                         accessibilityRole="radio"
-                        accessibilityLabel={`Category, ${cat.replace('_', ' ')}`}
+                        accessibilityLabel={tr('discovery.category2', { cat: codeText(cat) })}
                         accessibilityState={{ checked: active }}
                         style={[styles.chip, active && styles.chipActive]}
                         onPress={() => setCategory(cat)}
                       >
                         <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                          {cat.replace('_', ' ')}
+                          {chipWord(cat)}
                         </Text>
                       </Pressable>
                     );
@@ -276,23 +276,23 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
               </ScrollView>
 
               {/* Neighborhood */}
-              <Text style={styles.label}>Neighborhood</Text>
+              <Text style={styles.label}>{tr('discovery.neighborhood')}</Text>
               <TextInput
                 style={styles.input}
                 value={neighborhood}
                 onChangeText={setNeighborhood}
-                placeholder="e.g. Montmartre"
+                placeholder={tr('discovery.eGMontmartre')}
                 placeholderTextColor={color.faint}
                 maxLength={80}
               />
 
               {/* Blurb */}
-              <Text style={styles.label}>Description</Text>
+              <Text style={styles.label}>{tr('common.description')}</Text>
               <TextInput
                 style={[styles.input, styles.multiline]}
                 value={blurb}
                 onChangeText={setBlurb}
-                placeholder="What makes this place special?"
+                placeholder={tr('discovery.whatMakesPlaceSpecial')}
                 placeholderTextColor={color.faint}
                 multiline
                 numberOfLines={3}
@@ -300,12 +300,12 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
               />
 
               {/* Note (personal tip) */}
-              <Text style={styles.label}>Personal tip</Text>
+              <Text style={styles.label}>{tr('discovery.personalTip')}</Text>
               <TextInput
                 style={[styles.input, styles.multiline]}
                 value={note}
                 onChangeText={setNote}
-                placeholder="Any insider advice? (e.g. Go at sunset)"
+                placeholder={tr('discovery.anyInsiderAdviceEGGoSunset')}
                 placeholderTextColor={color.faint}
                 multiline
                 numberOfLines={2}
@@ -313,20 +313,20 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
               />
 
               {/* Tag */}
-              <Text style={styles.label}>Tag</Text>
+              <Text style={styles.label}>{tr('discovery.tag')}</Text>
               <TextInput
                 style={styles.input}
                 value={tag}
                 onChangeText={setTag}
-                placeholder="e.g. romantic, budget-friendly"
+                placeholder={tr('discovery.eGRomanticBudgetFriendly')}
                 placeholderTextColor={color.faint}
                 maxLength={40}
               />
 
               {/* Rating — optional: each value is its own radio; choosing the
                   checked value again clears it, and the control says so. */}
-              <Text style={styles.label}>Your rating</Text>
-              <View style={styles.starsRow} accessibilityRole="radiogroup" accessibilityLabel="Your rating, optional">
+              <Text style={styles.label}>{tr('discovery.yourRating')}</Text>
+              <View style={styles.starsRow} accessibilityRole="radiogroup" accessibilityLabel={tr('discovery.yourRatingOptional')}>
                 {[1, 2, 3, 4, 5].map((star) => (
                   <Pressable
                     key={star}
@@ -336,7 +336,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
                     accessibilityRole="radio"
                     accessibilityLabel={STAR_NAMES[star - 1]}
                     accessibilityState={{ checked: rating === star, disabled: submitting }}
-                    accessibilityHint={rating === star ? 'Selected. Activate again to clear your rating.' : undefined}
+                    accessibilityHint={rating === star ? tr('discovery.selectedActivateAgainClearRating') : undefined}
                   >
                     <Star
                       size={28}
@@ -360,7 +360,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
               >
                 <MapPin size={14} color={color.mute} />
                 <Text style={styles.exactLocToggleText}>
-                  {showExactLoc ? 'Hide exact location' : 'Set exact location (optional)'}
+                  {showExactLoc ? tr('discovery.hideExactLocation') : tr('discovery.setExactLocationOptional')}
                 </Text>
                 {showExactLoc
                   ? <ChevronUp size={14} color={color.mute} />
@@ -386,13 +386,13 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
               )}
 
               {/* Photos (optional — up to 3) */}
-              <Text style={styles.label}>Photos <Text style={styles.optional}>(optional)</Text></Text>
+              <Text style={styles.label}>{trx('discovery.photos', { text: <Text style={styles.optional}>{tr('discovery.optional')}</Text> })}</Text>
               {composer.items.length > 0 && (
                 <MediaAttachmentTray composer={composer} />
               )}
               {composer.canAddMore && (
                 <View style={styles.photoPickerBtn}>
-                  <MediaPickerButton composer={composer} label="Add photo" disabled={submitting} />
+                  <MediaPickerButton composer={composer} label={tr('discovery.addPhoto')} disabled={submitting} />
                 </View>
               )}
 
@@ -405,7 +405,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
               <Pressable
                 style={[styles.submitBtn, submitting && styles.submitBtnDisabled]}
                 accessibilityRole="button"
-                accessibilityLabel="Submit Place"
+                accessibilityLabel={tr('discovery.submitPlace')}
                 accessibilityState={{ busy: submitting, disabled: submitting }}
                 onPress={handleSubmit}
                 disabled={submitting}
@@ -413,7 +413,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
                 {submitting ? (
                   <ActivityIndicator size="small" color="#fff" />
                 ) : (
-                  <Text style={styles.submitBtnText}>Submit Place</Text>
+                  <Text style={styles.submitBtnText}>{tr('discovery.submitPlace')}</Text>
                 )}
               </Pressable>
 
@@ -561,7 +561,7 @@ const styles = StyleSheet.create({
     color: color.mute,
     fontSize: 12,
     fontWeight: '600',
-    textTransform: 'capitalize',
+    textTransform: wordCase,
   },
   chipTextActive: {
     color: color.signal,
@@ -577,7 +577,7 @@ const styles = StyleSheet.create({
     ...t.small,
     color: color.mute,
     fontSize: 12,
-    marginLeft: space.xs,
+    marginStart: space.xs,
   },
   exactLocToggle: {
     flexDirection: 'row',

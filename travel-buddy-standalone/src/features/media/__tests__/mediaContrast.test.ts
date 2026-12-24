@@ -1077,7 +1077,7 @@ const WHITE = '#FFFFFF'; // the source writes '#fff'; parseColor reads six digit
 const TILE_EDGE: Needle[] = [
   [F.tile, 'const accent = OBSERVATION_COLOR[media.observationClass];'],
   [F.tile, '<View style={tailStyles.edgeCasing} /><View style={[styles.edge, { backgroundColor: accent }]} />'],
-  [F.tile, "edgeCasing: { position: 'absolute', left: 0, top: 0, bottom: 0, width: 5, backgroundColor: 'rgba(17,17,15,0.80)' },"],
+  [F.tile, "edgeCasing: { position: 'absolute', start: 0, top: 0, bottom: 0, width: 5, backgroundColor: 'rgba(17,17,15,0.80)' },"],
 ];
 for (const [k, v] of Object.entries(OBSERVATION_COLOR)) {
   add({ id: `tile.edge.${k}.photoFloor`, fg: v, on: 'tileEdgePhoto', kind: 'ui', at: TILE_EDGE });
@@ -1106,7 +1106,7 @@ add({ id: 'viewer.stampButton.count.idle.photoFloor', fg: color.onInk, on: 'view
 
 // ─ 2. The shipped Media tab ─
 // WatchItemOverlay — the left column and the action rail each on an ink backing (the gradient is kept, and not relied on).
-const WATCH_LEFT: Needle = [FT.watchOverlay, "paddingRight: space.sm, padding: space.sm, borderRadius: radius.md, backgroundColor: 'rgba(17,17,15,0.71)',"];
+const WATCH_LEFT: Needle = [FT.watchOverlay, "paddingEnd: space.sm, padding: space.sm, borderRadius: radius.md, backgroundColor: 'rgba(17,17,15,0.71)',"];
 const WATCH_CHIP: Needle = [FT.watchOverlay, /chip: \{[^}]*backgroundColor: 'rgba\(255,255,255,0\.12\)'/];
 add({ id: 'watch.displayName', fg: color.onInk, on: 'watchLeftPhoto', kind: 'text', at: [WATCH_LEFT, [FT.watchOverlay, /displayName: \{\s*\.\.\.t\.bodyStrong,\s*color: color\.onInk,/]] });
 add({ id: 'watch.username', fg: color.onInkMute, on: 'watchLeftPhoto', kind: 'text', at: [WATCH_LEFT, [FT.watchOverlay, /username: \{\s*\.\.\.t\.stamp,\s*color: color\.onInkMute,/]] });

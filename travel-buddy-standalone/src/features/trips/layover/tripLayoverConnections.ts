@@ -15,7 +15,7 @@
  * three states apart (shared/tripApi.ts): a refusal is named, an unreachable
  * server is "unavailable", a gate that is off is "off" and draws nothing.
  */
-import { readTripJson, sendTripWrite, type ApiRead, type ApiWrite } from '../shared/tripApi.ts';
+import { readTripJson, sendTripWrite, type ApiRead, type ApiWrite } from '../shared/tripApi.ts'; import { listed } from '../../../components/layover/layoverWords.ts'; import { codeText, formatCountdown, formatSpan, latinDigits, tr } from '../../../i18n/index.ts';
 
 export type TimeBasis = 'estimated' | 'scheduled' | 'unknown';
 export interface KnownTime { at: string | null; basis: TimeBasis }
@@ -95,24 +95,24 @@ const FLIGHT_RE = /^\s*(?:[A-Za-z]{3}|[A-Za-z][A-Za-z0-9]|[0-9][A-Za-z])[\s-]?\d
 
 /** What is wrong with an entry before it is sent, in words; null when it can be sent. Times stay the traveller's. */
 export function flightEntryProblem(e: FlightEntry): string | null {
-  if (!FLIGHT_RE.test(e.flight)) return 'Enter the flight as airline code and number, e.g. BA286.';
-  if (!IATA_RE.test(e.departureAirport.trim()) || !IATA_RE.test(e.arrivalAirport.trim())) return 'Enter both airports as 3-letter codes, e.g. LHR.';
-  if (e.departureAirport.trim().toUpperCase() === e.arrivalAirport.trim().toUpperCase()) return 'A flight lands at a different airport from the one it leaves.';
-  if (!WALL_RE.test(e.departureLocal.trim()) || !WALL_RE.test(e.arrivalLocal.trim())) return 'Enter both times as YYYY-MM-DD HH:MM, each in its own airport’s local time.';
+  if (!FLIGHT_RE.test(typed(e.flight))) return tr('layover.enterFlightAirlineCodeNumberEG');
+  if (!IATA_RE.test(typed(e.departureAirport)) || !IATA_RE.test(typed(e.arrivalAirport))) return tr('layover.enterBothAirports3LetterCodesE');
+  if (typed(e.departureAirport).toUpperCase() === typed(e.arrivalAirport).toUpperCase()) return tr('layover.aFlightLandsDifferentAirportFromOne');
+  if (!WALL_RE.test(typed(e.departureLocal)) || !WALL_RE.test(typed(e.arrivalLocal))) return tr('layover.enterBothTimesYyyyMmDdHh');
   return null;
 }
 
 /** Add one flight. `idempotencyKey` is minted once per tap and reused on a retry (shared/tripApi.ts intentKey). */
 export function addTripFlight(tripId: string, e: FlightEntry, idempotencyKey: string): Promise<ApiWrite<{ segment: TripFlight }>> {
   const body: Record<string, string> = {
-    flight: e.flight.trim(),
-    departureAirport: e.departureAirport.trim().toUpperCase(),
-    arrivalAirport: e.arrivalAirport.trim().toUpperCase(),
-    departureLocal: e.departureLocal.trim().replace(' ', 'T'),
-    arrivalLocal: e.arrivalLocal.trim().replace(' ', 'T'),
+    flight: typed(e.flight),
+    departureAirport: typed(e.departureAirport).toUpperCase(),
+    arrivalAirport: typed(e.arrivalAirport).toUpperCase(),
+    departureLocal: typed(e.departureLocal).replace(' ', 'T'),
+    arrivalLocal: typed(e.arrivalLocal).replace(' ', 'T'),
   };
   for (const k of ['departureTerminal', 'arrivalTerminal', 'bookingRef'] as const) {
-    const v = e[k]?.trim();
+    const v = typed(e[k]);
     if (v) body[k] = v;
   }
   return sendTripWrite<{ segment: TripFlight }>('POST', `/api/trips/${encodeURIComponent(tripId)}/flight-segments`, body, { idempotencyKey });
@@ -120,47 +120,47 @@ export function addTripFlight(tripId: string, e: FlightEntry, idempotencyKey: st
 
 /** The §4.1 state, in words a traveller reads. An unrecorded state says so. */
 export const LAYOVER_STATE_WORDS: Record<string, string> = {
-  DETECTED: 'Detected', NEEDS_INFO: 'Needs a detail from you', EVALUATING: 'Checking your time', AIRPORT_ONLY: 'Airport only',
-  LANDSIDE_AVAILABLE: 'Time to go out', PLAN_SELECTED: 'Plan chosen', EXECUTING: 'Out and about', RETURN_SOON: 'Head back soon',
-  RETURN_NOW: 'Head back now', RETURNING: 'Returning to the airport', AIRPORT_REENTERED: 'Back at the airport', BOARDING: 'Boarding',
-  COMPLETED: 'Completed', DISRUPTED: 'Flight changed — rechecking', CANCELLED: 'Flight cancelled', ABANDONED: 'Ended', EXPIRED: 'Ended',
+  DETECTED: tr('layover.connectionDetected'), NEEDS_INFO: tr('layover.needsDetailFrom'), EVALUATING: tr('layover.checkingYourTime'), AIRPORT_ONLY: tr('layover.airportOnly'),
+  LANDSIDE_AVAILABLE: tr('layover.timeToGoOut'), PLAN_SELECTED: tr('layover.planChosen'), EXECUTING: tr('layover.outAndAbout'), RETURN_SOON: tr('layover.headBackSoon'),
+  RETURN_NOW: tr('layover.headBackNow'), RETURNING: tr('layover.returningToTheAirport'), AIRPORT_REENTERED: tr('layover.backAtTheAirport'), BOARDING: tr('layover.connectionBoarding'),
+  COMPLETED: tr('layover.completed'), DISRUPTED: tr('layover.flightChangedRechecking'), CANCELLED: tr('layover.flightCancelled'), ABANDONED: tr('layover.ended'), EXPIRED: tr('layover.ended'),
 };
 
 export function stateWords(state: string | null): string {
-  return state ? LAYOVER_STATE_WORDS[state] ?? state : 'Status not recorded';
+  return state ? LAYOVER_STATE_WORDS[state] ?? state : tr('layover.statusNotRecorded');
 }
 
 /** The risk, said plainly — with its number, so "tight" is never a mood. */
 export function riskWords(m: LayoverConnection['missedConnection']): string {
   switch (m.risk) {
-    case 'on_track': return 'Connection on track';
-    case 'at_risk': return `Tight connection — ${Math.abs(m.slackMinutes ?? 0)} min short of this airport's transfer buffer`;
-    case 'missed': return m.reasons.includes('onward_cancelled') ? 'Your onward flight is cancelled'
-      : m.reasons.includes('inbound_cancelled') ? 'Your inbound flight is cancelled'
-      : 'On the latest times, this connection is missed';
-    default: return 'Connection risk unknown — a time is missing';
+    case 'on_track': return tr('layover.connectionOnTrack');
+    case 'at_risk': return tr('layover.tightConnectionShortAirportsTransfer', { span: formatSpan(Math.abs(m.slackMinutes ?? 0), 'minute', 'short') });
+    case 'missed': return m.reasons.includes('onward_cancelled') ? tr('layover.yourOnwardFlightCancelled')
+      : m.reasons.includes('inbound_cancelled') ? tr('layover.yourInboundFlightCancelled')
+      : tr('layover.onLatestTimesConnectionMissed');
+    default: return tr('layover.connectionRiskUnknownTimeMissing');
   }
 }
 
 export function bookingWords(t: LayoverConnection['connectionType']): string {
-  return t === 'single_booking' ? 'One booking' : t === 'separate_bookings' ? 'Separate bookings — you may need to collect and re-check bags' : 'Booking not stated';
+  return t === 'single_booking' ? tr('layover.oneBooking') : t === 'separate_bookings' ? tr('layover.separateBookingsMayNeedCollectReCheck') : tr('layover.bookingNotStated');
 }
 
 export function gapWords(minutes: number | null): string {
-  if (minutes === null) return 'gap unknown';
+  if (minutes === null) return tr('layover.gapUnknown');
   const sign = minutes < 0 ? '−' : '';
   const m = Math.abs(minutes);
-  return `${sign}${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
+  return formatCountdown(`${sign}${Math.floor(m / 60)}`, 'hour', m % 60);
 }
 
 const UNKNOWN_WORDS: Record<string, string> = {
-  inbound_scheduled_arrival_unknown: 'the arriving flight’s scheduled landing',
-  onward_scheduled_departure_unknown: 'the next flight’s scheduled departure',
-  inbound_arrival_unknown: 'when the arriving flight lands',
-  onward_departure_unknown: 'when the next flight leaves',
+  inbound_scheduled_arrival_unknown: tr('layover.missingInboundLanding'),
+  onward_scheduled_departure_unknown: tr('layover.missingOnwardDeparture'),
+  inbound_arrival_unknown: tr('layover.missingInboundActual'),
+  onward_departure_unknown: tr('layover.missingOnwardActual'),
 };
 export function unknownWords(unknowns: string[]): string {
-  return unknowns.map((u) => UNKNOWN_WORDS[u] ?? u.replace(/_/g, ' ')).join('; ');
+  return listed(unknowns.map((u) => UNKNOWN_WORDS[u] ?? codeText(u)), '; ');
 }
 
 // ── census-layover L153: the traveller records the gate they see ─────────────
@@ -175,9 +175,9 @@ export interface GateEntry { departureGate: string }
 
 /** What is wrong with a gate before it is sent, in words; null when it can be sent (the server's limit is 32). */
 export function gateEntryProblem(e: GateEntry): string | null {
-  const g = e.departureGate.trim();
-  if (g.length === 0) return 'Enter the gate shown on the departure board, e.g. B4.';
-  if (g.length > 32) return 'A gate is at most 32 characters.';
+  const g = typed(e.departureGate);
+  if (g.length === 0) return tr('layover.enterGateShownDepartureBoardEG');
+  if (g.length > 32) return tr('layover.aGateMost32Characters');
   return null;
 }
 
@@ -186,6 +186,11 @@ export function recordTripFlightGate(tripId: string, segmentId: string, e: GateE
   return sendTripWrite<{ outcome: unknown }>(
     'POST',
     `/api/trips/${encodeURIComponent(tripId)}/flight-segments/${encodeURIComponent(segmentId)}/status`,
-    { departureGate: e.departureGate.trim() },
+    { departureGate: typed(e.departureGate) },
   );
+}
+
+/** What was typed, with the digits 0-9: a flight, a time or a gate is a code, also where the keyboard has its own digits. */
+function typed(text: string | undefined): string {
+  return latinDigits(text ?? '').trim();
 }

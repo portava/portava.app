@@ -128,7 +128,7 @@ describe('TripTodayCard', () => {
   });
 
   it('answers §11.2\'s five questions in order, with the phase as the headline and the sensing line last', async () => {
-    const { findByTestId, getByText, queryByTestId } = await render(<TripTodayCard tripId={TRIP_ID} load={loader({ state: 'ok', today: today(), lagSeconds: 1 })} />);
+    const { findByTestId, getByText, queryByTestId } = await render(<TripTodayCard tripId={TRIP_ID} timezone="UTC" load={loader({ state: 'ok', today: today(), lagSeconds: 1 })} />);
     await findByTestId('trip-today-card');
     expect(getByText('Free time')).toBeTruthy();
     for (const [i, key] of ['now', 'next', 'who', 'canDo', 'changed'].entries()) {

@@ -19,7 +19,7 @@ import { PROFILE_INTEREST_OPTIONS } from '../../../src/lib/profile/interestOptio
 import { SmartInput } from '../../../src/platform/input-assistance/components/SmartInput.tsx';
 import { SOCIAL_FIELD_IDS, registerSocialFields } from '../../../src/platform/input-assistance/social/socialFields.ts';
 import { interestKeyForLabel } from '../../../src/platform/input-assistance/data/interests.ts';
-import type { InputSuggestion } from '../../../src/platform/input-assistance/types/inputSuggestion.ts';
+import type { InputSuggestion } from '../../../src/platform/input-assistance/types/inputSuggestion.ts'; import { tr } from '../../../src/i18n/index.ts';
 
 // The "find an interest" field (lead ruling PR-D2-10): an `interest` field whose
 // list is the profile's own keys, answered from the shipped list with no request
@@ -98,7 +98,7 @@ export default function InterestsScreen() {
 
   if (loading) {
     return (
-      <SettingsScreen title="Interests">
+      <SettingsScreen title={tr('profile.interests')}>
         <View style={st.loadingWrap}>
           <ActivityIndicator color={PP.ink} size="large" />
         </View>
@@ -106,11 +106,11 @@ export default function InterestsScreen() {
     );
   }
 
-  if (!originalForm) return <SettingsLoadFailed title="Interests" onRetry={() => setAttempt((n) => n + 1)} />;
+  if (!originalForm) return <SettingsLoadFailed title={tr('profile.interests')} onRetry={() => setAttempt((n) => n + 1)} />;
 
   return (
-    <SettingsScreen title="Interests">
-      <SettingsSection title="Travel Interests" subtitle="What you love to do while traveling">
+    <SettingsScreen title={tr('profile.interests')}>
+      <SettingsSection title={tr('profile.travelInterests')} subtitle={tr('profile.whatLoveDoWhileTraveling')}>
         <View style={st.field}>
           <SmartInput
             fieldId={SOCIAL_FIELD_IDS.profileInterests}
@@ -118,13 +118,13 @@ export default function InterestsScreen() {
             value={interestQuery}
             onChangeText={setInterestQuery}
             onSelectSuggestion={(s: InputSuggestion) => {
-              const key = interestKeyForLabel(s.label);
+              const key = interestKeyForLabel(s.label) ?? INTEREST_OPTIONS.find((o) => o.label === s.label)?.key ?? null; // in the reader's words too
               setForm((f) => ({ ...f, interests: withInterest(f.interests, key) }));
               setInterestQuery('');
               return false; // handled: the pick selects its chip
             }}
-            label="Find an interest"
-            placeholder="Find an interest…"
+            label={tr('profile.findAnInterest')}
+            placeholder={tr('profile.findAnInterest2')}
             testID="interest-find-input"
           />
         </View>

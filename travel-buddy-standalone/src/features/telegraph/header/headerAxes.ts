@@ -25,7 +25,7 @@
  * carries only a name is the correct rendering of a conversation about which
  * the server disclosed nothing, and `headerAxes` returns an empty list for it.
  */
-import type { ConversationHeaderParticipant } from '../sharedContext/types.ts';
+import type { ConversationHeaderParticipant } from '../sharedContext/types.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface HeaderAxis {
   /** Which of §2.2's axes this is. The name axis is supplied by the screen. */
@@ -38,23 +38,23 @@ export function availabilityLabel(state: string | null | undefined): string | nu
   switch (state) {
     case 'FREE_NOW':
     case 'free_now':
-      return 'Free now';
+      return tr('telegraph.freeNow');
     case 'FREE_TONIGHT':
     case 'free_tonight':
-      return 'Free tonight';
+      return tr('telegraph.freeTonight');
     case 'FREE_TODAY':
     case 'free_today':
-      return 'Free today';
+      return tr('telegraph.freeToday');
     case 'IM_AROUND':
     case 'im_around':
-      return 'Around';
+      return tr('telegraph.around');
     case 'OPEN_TO_JOINING':
     case 'open_to_joining':
     case 'open':
-      return 'Open to plans';
+      return tr('telegraph.openToPlans');
     case 'AVAILABLE_WINDOW':
     case 'available_window':
-      return 'Available';
+      return tr('telegraph.available');
     // "not_open" is a real answer and it is NOT a header claim: a person who is
     // not open to plans is simply not described, rather than labelled.
     default:
@@ -86,7 +86,7 @@ export function headerAxes(
     // The venue is the more specific of the two, and is only ever the coarse
     // `venue_label` the presence row carries — never a coordinate.
     const label = p.venue ?? p.label;
-    if (label) axes.push({ axis: 'presence', label: p.checkedIn ? `At ${label}` : label });
+    if (label) axes.push({ axis: 'presence', label: p.checkedIn ? tr('telegraph.at', { label }) : label });
   }
 
   return axes;

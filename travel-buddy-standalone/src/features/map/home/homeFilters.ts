@@ -87,7 +87,7 @@ import {
   filterByLayers,
   type LayerContext,
   type LayerPreferences,
-} from '../layers/layerModel.ts';
+} from '../layers/layerModel.ts'; import { tr } from '../../../i18n/index.ts';
 
 // ── Chip identity (§3) ────────────────────────────────────────────────────────
 
@@ -146,42 +146,42 @@ export interface HomeFilterMeta {
 export const HOME_FILTER_META: Record<HomeFilterId, HomeFilterMeta> = {
   for_you: {
     id: 'for_you',
-    label: 'For You',
+    label: tr('map.forYou'),
     role: 'ranking',
-    description: 'Everything nearby, ordered by what Portava thinks matters to you now',
-    emptyMessage: 'Nothing to show around here yet',
+    description: tr('map.everythingNearbyOrderedWhatPortavaThinks'),
+    emptyMessage: tr('map.nothingShowAroundHereYet'),
     kinds: null,
   },
   live: {
     id: 'live',
-    label: 'Live',
+    label: tr('map.live'),
     role: 'truth_state',
-    description: 'Only what is confirmed to be happening right now',
-    emptyMessage: 'Nothing live around here right now',
+    description: tr('map.onlyWhatConfirmedHappeningRightNow'),
+    emptyMessage: tr('map.nothingLiveAroundHereRightNow'),
     kinds: null,
   },
   people: {
     id: 'people',
-    label: 'People',
+    label: tr('map.people'),
     role: 'kind',
-    description: 'Where people are gathering, at the precision they allowed',
-    emptyMessage: 'Nobody is sharing presence around here',
+    description: tr('map.wherePeopleGatheringPrecisionTheyAllowed'),
+    emptyMessage: tr('map.nobodySharingPresenceAroundHere'),
     kinds: ['social_zone', 'crew_member', 'buddy_zone'],
   },
   events: {
     id: 'events',
-    label: 'Events',
+    label: tr('map.eventsTitle'),
     role: 'kind',
-    description: 'Time-bound events happening in view',
-    emptyMessage: 'No events around here right now',
+    description: tr('map.timeBoundEventsHappeningView'),
+    emptyMessage: tr('map.noEventsAroundHereRightNow'),
     kinds: ['event'],
   },
   gems: {
     id: 'gems',
-    label: 'Gems',
+    label: tr('map.gems'),
     role: 'kind',
-    description: 'Community hidden gems in view',
-    emptyMessage: 'No gems shared around here yet',
+    description: tr('map.communityHiddenGemsView'),
+    emptyMessage: tr('map.noGemsSharedAroundHereYet'),
     kinds: ['hidden_gem'],
   },
 };

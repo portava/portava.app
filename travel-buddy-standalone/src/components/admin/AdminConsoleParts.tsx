@@ -10,7 +10,7 @@
 import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { ArrowLeft } from 'lucide-react-native';
+import { ArrowLeft } from '../icons/directional.tsx';
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
 
 export function AdminHeader({ title, subtitle }: { title: string; subtitle?: string }) {
@@ -130,7 +130,7 @@ const s = StyleSheet.create({
     backgroundColor: color.paperRaised,
     borderWidth: 1,
     borderColor: color.signal,
-    borderLeftWidth: 4,
+    borderStartWidth: 4,
     borderRadius: radius.md,
     padding: space.md,
     gap: space.sm,

@@ -23,7 +23,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { isAccountScopedStorageEnabled } from '../config/accountScopedStorageFlag.ts';
 import { captureLocalAccount } from './accountId.ts';
-import { ANONYMOUS_VIEWER, currentDiscoveryScope, isCurrentDiscoveryScope } from './discoveryViewerScope.ts';
+import { ANONYMOUS_VIEWER, currentDiscoveryScope, isCurrentDiscoveryScope } from './discoveryViewerScope.ts'; import { tr } from '../i18n/index.ts';
 
 export const REMINDERS_STORAGE_KEY = '@travel_buddy/reminders_v1';
 
@@ -134,7 +134,7 @@ async function readFromKey(storage: StorageLike, key: string): Promise<Bucket> {
   const raw = await storage.getItem(key);
   const parsed: unknown = raw === null ? [] : JSON.parse(raw);
   if (!Array.isArray(parsed) || parsed.some(r => !r || typeof r !== 'object' || Array.isArray(r))) {
-    throw new Error('Reminder storage is unreadable.');
+    throw new Error(tr('ui.reminderStorageIsUnreadable'));
   }
   return { key, rows: parsed };
 }
@@ -191,14 +191,14 @@ export async function getReminder(id: string, storage: StorageLike = AsyncStorag
 }
 
 function requireOwner(owner: Owner | null): asserts owner is Owner {
-  if (!owner?.isCurrent()) throw new Error('Reminder unavailable: no account is signed in or the session changed.');
+  if (!owner?.isCurrent()) throw new Error(tr('ui.reminderUnavailableNoAccountSignedSession'));
 }
 
 // Lock screens can outlive a session. Resolve the private contents only
 // inside the authenticated app and never send notes or target labels to OS.
 function schedule(notifier: NotifierLike, row: Reminder, allowPrompt: boolean) {
   return notifier.scheduleAt(new Date(row.remindAt), {
-    title: 'Reminder',
+    title: tr('system.reminder'),
     data: { reminderId: row.id, actionUrl: '/reminders/' + row.id },
   }, allowPrompt);
 }
@@ -208,12 +208,12 @@ async function cancelConfirmed(notifier: NotifierLike, row: Reminder): Promise<v
   if (!id) return;
   const pending = await notifier.pending();
   if (!pending || (pending.has(id) && pending.get(id) !== row.id)) {
-    throw new Error('Could not verify the scheduled reminder.');
+    throw new Error(tr('ui.couldNotVerifyScheduledReminder'));
   }
   if (!pending.has(id)) return;
   await notifier.cancel(id);
   const after = await notifier.pending();
-  if (!after || after.has(id)) throw new Error('Could not cancel the scheduled reminder.');
+  if (!after || after.has(id)) throw new Error(tr('ui.couldNotCancelScheduledReminder'));
 }
 
 // Persist in the original bucket. If native scheduling wins a race with a
@@ -256,7 +256,7 @@ async function commit(storage: StorageLike, owner: Owner, bucket: Bucket, previo
 
 export async function createReminder(input: CreateReminderInput, storage: StorageLike = AsyncStorage): Promise<Reminder> {
   if (input.targetType === 'plan_item' && !input.tripId) {
-    throw new Error('Plan item reminders require a tripId — plan items have no standalone lookup.');
+    throw new Error('Plan item reminders require a tripId — plan items have no standalone lookup.'); // i18n-ignore: a programming error, never shown
   }
   const owner = captureLocalAccount();
   requireOwner(owner);

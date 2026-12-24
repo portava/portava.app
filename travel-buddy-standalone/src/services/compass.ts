@@ -8,7 +8,7 @@ import { freshToken as freshApiToken } from './apiToken.ts';
 import { currentDiscoveryScope, invalidateDiscoveryCaches, isCurrentDiscoveryScope, onDiscoveryScopeChange, viewerKeyForToken, type DiscoveryScope } from './discoveryViewerScope.ts';
 import { captureObservedOwnerSnapshot, type MessagingOwnerRequest } from './observedOwnerSnapshot.ts';
 import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
-import { withSensingZone } from './sensing/sensingZoneHint.ts';
+import { withSensingZone } from './sensing/sensingZoneHint.ts'; import { appLocale, tr } from '../i18n/index.ts';
 
 type AsyncStorageStub = {
   setItem(k: string, v: string): Promise<void>;
@@ -254,7 +254,7 @@ export async function fetchCompassWhy(
     const body = await r.json();
     return {
       ok: true,
-      explanation:    body.explanation ?? 'Based on your travel preferences.',
+      explanation:    body.explanation ?? tr('compass.basedTravelPreferences'),
       factors:        Array.isArray(body.factors) ? body.factors : [],
       compassMatch:   typeof body.compassMatch   === 'number' ? body.compassMatch   : null,
       communityScore: typeof body.communityScore === 'number' ? body.communityScore : null,
@@ -634,7 +634,7 @@ export interface CompassUiConfidence {
   dataNote?:   string;
 }
 
-export interface CompassUiPlace {
+export interface CompassUiPlace { /** `category` in the reader's language, keyed by the stored word. */ words?: Record<string, string>;
   id:           string;
   name:         string;
   category:     string | null;
@@ -931,7 +931,7 @@ export async function postCompassAskStream(
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Accept: 'text/event-stream',
+        Accept: 'text/event-stream', 'Accept-Language': appLocale(), // expo/fetch does not go through the global one
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: JSON.stringify({ prompt, ...withSensingZone(opts), stream: true, tzOffsetMinutes: deviceTzOffsetMinutes() }),
@@ -1115,7 +1115,7 @@ export async function fetchCompassTripBrief(params: {
 // ── Create suggestions ────────────────────────────────────────────────────────
 
 export interface CompassCreateSuggestion {
-  category: string;
+  category: string; /** `category` in the reader's language; the English one is what an event stores. */ category_text?: string;
   vibe:     string;
   reason:   string;
 }

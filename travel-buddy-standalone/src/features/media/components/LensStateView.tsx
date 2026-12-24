@@ -9,7 +9,7 @@
 import React from 'react';
 import { View, Text, ActivityIndicator, Pressable, StyleSheet } from 'react-native';
 import { color, radius, space } from '../../../theme/tokens.ts';
-import type { LoadStatus } from '../state/worldState.ts';
+import type { LoadStatus } from '../state/worldState.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface LensStateViewProps {
   status: LoadStatus;
@@ -30,12 +30,12 @@ export function LensStateView({ status, title, message, onRetry }: LensStateView
   }
 
   const isError = status === 'error';
-  const heading = title ?? (isError ? 'Could not load this view' : 'Nothing here yet');
+  const heading = title ?? (isError ? tr('media.couldNotLoadView') : tr('media.nothingHereYet'));
   const body =
     message ??
     (isError
-      ? 'We could not reach the intelligence network. Your other lenses still work.'
-      : 'As people contribute perspectives, this lens will fill in. Check back shortly.');
+      ? tr('media.weCouldNotReachIntelligenceNetworkOther')
+      : tr('media.asPeopleContributePerspectivesLensWill'));
 
   return (
     <View style={styles.center}>
@@ -43,7 +43,7 @@ export function LensStateView({ status, title, message, onRetry }: LensStateView
       <Text style={styles.body}>{body}</Text>
       {onRetry ? (
         <Pressable style={styles.retry} onPress={onRetry} accessibilityRole="button">
-          <Text style={styles.retryText}>Try again</Text>
+          <Text style={styles.retryText}>{tr('common.tryAgain')}</Text>
         </Pressable>
       ) : null}
     </View>

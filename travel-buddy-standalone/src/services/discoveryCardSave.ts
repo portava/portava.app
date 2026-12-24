@@ -23,7 +23,7 @@
  *   failed    — anything else (network, 5xx, a compensated write); nothing is
  *               claimed, and the person may try again
  */
-import { freshToken } from './apiToken.ts';
+import { freshToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts';
 
 export interface DiscoveryCardSaveInput {
   sourceId: string;
@@ -39,7 +39,7 @@ export type DiscoveryCardSaveOutcome =
   | { kind: 'refused'; message: string }
   | { kind: 'failed'; message: string };
 
-const FAILED = 'That could not be saved right now. Please try again.';
+const FAILED = tr('discovery.thatCouldNotSavedRightNowPlease');
 
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -88,7 +88,7 @@ export async function saveDiscoveryCardViaTelegraph(p: DiscoveryCardSaveInput): 
   const done = await post(`/api/telegraph/commands/${encodeURIComponent(commandId)}/confirm-action`, { actionId: action.id });
   if (!done) return { kind: 'failed', message: FAILED };
   if (done.status === 200 && done.json?.confirmed === true) {
-    return { kind: 'saved', message: `"${p.title}" was added to your saved places.` };
+    return { kind: 'saved', message: tr('discovery.wasAddedSavedPlaces', { title: p.title }) };
   }
   if (done.status === 403 && typeof done.json?.message === 'string') return { kind: 'refused', message: done.json.message };
   return { kind: 'failed', message: typeof done.json?.message === 'string' && done.status === 409 ? done.json.message : FAILED };

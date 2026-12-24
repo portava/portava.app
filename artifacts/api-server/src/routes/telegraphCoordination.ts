@@ -871,7 +871,7 @@ router.get(
     } else if (chosen) {
       plan = {
         objectId: chosen.id as string,
-        title: (chosen.title as string) ?? "Plan",
+        title: (chosen.title as string) ?? tr(requestLocale(req), "conversation.plan"),
         startsAt: (chosen.starts_at as string) ?? null,
         endsAt: (chosen.ends_at as string) ?? null,
         status: (chosen.status as string) ?? null,
@@ -940,11 +940,11 @@ router.get(
     // Returning's SHARED TRANSPORT and Complete's CLOSEOUT. Pure projections
     // over the rows already read above — see services/telegraph/coordinationStages.ts.
     const stages = {
-      nextStep: projectNextStep({ state, plan: view.plan, decisions, commitments, rendezvous: view.rendezvous, nowMs }),
+      nextStep: nextStepForReader(requestLocale(req), projectNextStep({ state, plan: view.plan, decisions, commitments, rendezvous: view.rendezvous, nowMs })),
       sharedRides: projectSharedRides(
         parsedRows.filter((r) => r.kind === "ACTION_PROPOSAL"),
         parsedRows.filter((r) => r.kind === "ACTION_RESPONSE"),
-        activeMemberIds,
+        activeMemberIds, tr(requestLocale(req), "conversation.sharedRide"),
       ),
       closeout: projectCloseout({ state, plan, arrivedCount: view.arrivedCount, nowMs }),
     };
@@ -1684,7 +1684,7 @@ router.get(
     });
 
     res.status(200).json({
-      ...projection,
+      ...projection, reason: conversationSentence(requestLocale(req), projection.reason),
       /**
        * §15.2 stated in the response: this mode is derived from what people
        * SAID in this conversation. It is not Safe Return, it does not read a
@@ -1771,3 +1771,6 @@ function answerEarlierQuickState(res: any, m: Extract<EarlierMessage, { kind: "f
     ...(m.deleted_at ? { deleted: true } : {}),
   });
 }
+
+import { requestLocale, tr } from "../i18n/index.js";
+import { nextStepForReader } from "../services/telegraph/noticeTexts.js"; import { conversationSentence } from "../services/telegraph/conversationTexts.js";

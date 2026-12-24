@@ -14,7 +14,7 @@
  * what the SHARER is told, so a contact who was not notified is never presented
  * as one who was.
  */
-
+import { formatAgo, tr } from '../i18n/index.ts';
 export interface RecipientShareData {
   shareId: string;
   status: 'active' | 'stopped' | 'expired';
@@ -35,7 +35,7 @@ export type RecipientOutcome =
   | { kind: 'disabled'; message: string }
   | { kind: 'error'; message: string };
 
-const RETRY_COPY = "We couldn't load this live share. Check your connection and try again."; const NEWER_UNKNOWN_COPY = "This share is over, but a newer one with you may be open. We couldn't check. Try again."; const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const RETRY_COPY = tr('safety.weCouldntLoadLiveShareCheckConnection'); const NEWER_UNKNOWN_COPY = tr('safety.thisShareOverButNewerOneMay'); const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function classifyRecipientResponse(status: number | null, body: unknown): RecipientOutcome {
   const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
@@ -48,14 +48,14 @@ export function classifyRecipientResponse(status: number | null, body: unknown):
     return { kind: 'error', message: RETRY_COPY };
   }
   if (code === 'feature_disabled') {
-    return { kind: 'disabled', message: 'Live location sharing is not available right now.' };
+    return { kind: 'disabled', message: tr('safety.liveLocationSharingNotAvailableRight') };
   }
   if (status === 404) { if (b.newerShareUnknown === true && !b.newerShareId) return { kind: 'error', message: NEWER_UNKNOWN_COPY };
-    if (typeof b.newerShareId === 'string' && UUID.test(b.newerShareId)) return { kind: 'ended', message: 'A newer live share with you is open.', newerShareId: b.newerShareId }; const m = serverMessage ?? 'This live share is no longer available';
+    if (typeof b.newerShareId === 'string' && UUID.test(b.newerShareId)) return { kind: 'ended', message: tr('safety.aNewerLiveShareOpen'), newerShareId: b.newerShareId }; const m = serverMessage ?? tr('safety.thisLiveShareNoLongerAvailable');
     return { kind: 'ended', message: m.endsWith('.') ? m : `${m}.` };
   }
   if (status === 403) {
-    return { kind: 'forbidden', message: "This live share wasn't shared with you." };
+    return { kind: 'forbidden', message: tr('safety.thisLiveShareWasntShared') };
   }
   return { kind: 'error', message: RETRY_COPY };
 }
@@ -68,33 +68,33 @@ export function classifyRecipientResponse(status: number | null, body: unknown):
 export function areaAgeCopy(share: RecipientShareData, now: number): string | null {
   if (share.areaStatus !== 'known' || !share.areaFreshness) return null;
   const seen = typeof share.areaObservedAt === 'string' ? Date.parse(share.areaObservedAt) : NaN;
-  if (!Number.isFinite(seen)) return share.areaFreshness === 'LIVE' ? null : 'Not a live location · their phone did not confirm this city';
+  if (!Number.isFinite(seen)) return share.areaFreshness === 'LIVE' ? null : tr('safety.notLiveLocationTheirPhoneDidNot');
   const minutes = Math.floor((now - seen) / 60_000);
   // Unlimited and legacy shares may lack a server countdown. Never discard
   // the server's stale classification when the local age contradicts it.
   if (minutes < 60 && (share.areaFreshness === 'LAST_KNOWN' || share.areaFreshness === 'OFFLINE')) {
-    return 'Last known area · not a live location';
+    return tr('safety.lastKnownAreaNotLiveLocation');
   }
   if (minutes < 15) return null;
-  const ago = minutes < 60 ? `${minutes} min` : minutes < 48 * 60 ? `${Math.floor(minutes / 60)} hr` : `${Math.floor(minutes / 1440)} days`;
-  return minutes < 60 ? `Seen here ${ago} ago` : `Last seen here ${ago} ago · not a live location`;
+  const ago = minutes < 60 ? formatAgo(minutes, 'minute', 'short') : minutes < 48 * 60 ? formatAgo(Math.floor(minutes / 60), 'hour', 'medium') : formatAgo(Math.floor(minutes / 1440), 'day', 'long');
+  return minutes < 60 ? tr('safety.seenHere', { ago }) : tr('safety.lastSeenHereNotLiveLocation', { ago });
 }
 
 /** This choice started nothing, for certain. An earlier share is another question, and the list answers it. */
-export const LIVE_SHARE_NOT_STARTED = ['Sharing did not start', 'Check who can see your area and try again. If you need someone now, contact them another way.'] as const;
+export const LIVE_SHARE_NOT_STARTED = [tr('safety.sharingDidNotStart'), tr('safety.checkWhoCanSeeAreaTryAgain')] as const;
 
 export function liveShareNoticeCopy(
   res: { recipientNotified?: boolean | null; recipientNoticeReason?: string; replayed?: boolean },
   contactName: string,
 ): string | null {
-  if (res.recipientNotified === null) return `Your existing share is active. We couldn't confirm whether ${contactName} was notified. Check with them directly.`;
+  if (res.recipientNotified === null) return tr('safety.yourExistingShareActiveWeCouldntConfirm', { contactName });
   // A replay is the share from before, with its own end: never announce a new hour.
-  if (res.replayed && res.recipientNotified) return `Your existing share is active and ${contactName} was notified. See below when it stops.`;
+  if (res.replayed && res.recipientNotified) return tr('safety.yourExistingShareActiveNotifiedSeeBelow', { contactName });
   if (res.recipientNotified !== false) return null;
   if (res.recipientNoticeReason === 'recipient_not_on_portava') {
-    return `${contactName} isn't on Portava, so they weren't notified in the app. Let them know another way that you're sharing your location.`;
+    return tr('safety.isntPortavaSoTheyWerentNotifiedApp', { contactName });
   }
   // Blocked, suppressed by a privacy setting, or the notice failed: the sharer
   // is told only that the contact was not notified. A block is never disclosed.
-  return `Sharing started, but ${contactName} wasn't notified in the app. A link you shared with them earlier may have stopped. Let them know another way.`;
+  return tr('safety.sharingStartedButWasntNotifiedAppLink', { contactName });
 }

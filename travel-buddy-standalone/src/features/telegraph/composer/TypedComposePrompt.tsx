@@ -16,7 +16,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { space, radius, type as t } from '../../../theme/tokens.ts';
 import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts';
-import type { SendableKind } from '../kinds/kindsApi.ts';
+import type { SendableKind } from '../kinds/kindsApi.ts'; import { formatSpan, tr } from '../../../i18n/index.ts';
 
 export type TypedComposeKind = 'LOCATION' | 'LOCATION_SCOPE' | 'MEMORY_NOTE'; // LOCATION_SCOPE: census-telegraph T106 — §9 Active's "optional location scope", a TIME-LIMITED share (see the foot of this file)
 
@@ -29,9 +29,9 @@ export interface TypedComposePromptProps {
 }
 
 const PRECISIONS = [
-  { id: 'area', label: 'Approximate area' },
-  { id: 'venue', label: 'Venue' },
-  { id: 'exact', label: 'Exact' },
+  { id: 'area', label: tr('telegraph.approximateArea') },
+  { id: 'venue', label: tr('telegraph.venue') },
+  { id: 'exact', label: tr('telegraph.exact') },
 ] as const;
 
 export function TypedComposePrompt({ kind, onCancel, onSubmit, authorId, initialLocation }: TypedComposePromptProps) {
@@ -77,16 +77,16 @@ export function TypedComposePrompt({ kind, onCancel, onSubmit, authorId, initial
       <View style={styles.backdrop}>
         <View style={styles.sheet} testID="telegraph-typed-compose">
           <Text style={styles.heading}>
-            {scoped ? 'Share where you are, for a limited time' : kind === 'LOCATION' ? 'Share a location' : 'Write a Memory Note'}
+            {scoped ? tr('telegraph.shareWhereLimitedTime') : kind === 'LOCATION' ? tr('telegraph.shareALocation') : tr('telegraph.writeAMemoryNote')}
           </Text>
           <TextInput
             value={text}
             onChangeText={setText} editable={!sending}
-            placeholder={scoped ? 'Where are you? e.g. An Thuong night market' : kind === 'LOCATION' ? 'Where? e.g. An Thuong' : 'What happened?'}
+            placeholder={scoped ? tr('telegraph.whereEGThuongNightMarket') : kind === 'LOCATION' ? tr('telegraph.whereEGThuong') : tr('telegraph.whatHappened')}
             placeholderTextColor={palette.mute}
             style={styles.input}
             multiline={kind === 'MEMORY_NOTE'}
-            accessibilityLabel={locating ? 'Location label' : 'Memory note text'}
+            accessibilityLabel={locating ? tr('telegraph.locationLabel') : tr('telegraph.memoryNoteText')}
             testID="telegraph-typed-compose-input"
           />
           {locating ? (
@@ -109,14 +109,14 @@ export function TypedComposePrompt({ kind, onCancel, onSubmit, authorId, initial
             </View>
           ) : null}
           {scoped ? (
-            <View style={styles.row} accessibilityLabel="How long to share">
+            <View style={styles.row} accessibilityLabel={tr('telegraph.howLongToShare')}>
               {SCOPED_LOCATION_MINUTES.map((m) => (
                 <Pressable
                   key={m}
                   testID={`telegraph-location-duration-${m}`}
                   accessibilityRole="button"
                   accessibilityState={{ selected: minutes === m }}
-                  accessibilityLabel={`Share for ${durationLabel(m)}`}
+                  accessibilityLabel={tr('telegraph.shareFor', { durationLabel: durationLabel(m) })}
                   onPress={() => setMinutes(m)}
                   style={[styles.chip, minutes === m ? styles.chipActive : null]}
                 >
@@ -125,19 +125,19 @@ export function TypedComposePrompt({ kind, onCancel, onSubmit, authorId, initial
               ))}
             </View>
           ) : null}
-          {scoped ? <Text style={styles.note}>Ends by itself after {durationLabel(minutes)}.</Text> : null}
+          {scoped ? <Text style={styles.note}>{tr('telegraph.endsByItselfAfter', { durationLabel: durationLabel(minutes) })}</Text> : null}
           <View style={styles.actions}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Cancel" onPress={close} style={styles.secondary}>
-              <Text style={styles.secondaryText}>Cancel</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('common.cancel')} onPress={close} style={styles.secondary}>
+              <Text style={styles.secondaryText}>{tr('common.cancel')}</Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Send" accessibilityState={{ busy: sending, disabled: sending }}
+              accessibilityLabel={tr('common.send')} accessibilityState={{ busy: sending, disabled: sending }}
               onPress={submit} disabled={sending}
               style={styles.primary}
               testID="telegraph-typed-compose-send"
             >
-              <Text style={styles.primaryText}>Send</Text>
+              <Text style={styles.primaryText}>{tr('common.send')}</Text>
             </Pressable>
           </View>
         </View>
@@ -225,7 +225,7 @@ export function scopedLocationPurpose(precision: 'area' | 'venue' | 'exact'): 'p
 }
 
 function durationLabel(minutes: number): string {
-  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 60) return formatSpan(minutes, 'minute', 'short');
   const h = minutes / 60;
-  return h === 1 ? '1 hour' : `${h} hours`;
+  return formatSpan(h, 'hour', 'long');
 }

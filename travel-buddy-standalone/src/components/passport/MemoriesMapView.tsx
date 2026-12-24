@@ -24,7 +24,7 @@ import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
 import { MAP_STYLE_URL, FALLBACK_MAP_STYLE_URL } from '../../constants/mapStyle.ts';
 import type { PassportMemory } from '../../services/passportStamps.ts';
 import type { TripRow } from '../../services/trips.ts';
-import { buildMemoryMap } from './memoryViews.ts';
+import { buildMemoryMap } from './memoryViews.ts'; import { tr, placeWithCountry } from '../../i18n/index.ts'; import { ltrBox } from '../../i18n/direction.ts'; import { commaList } from '../../features/map/commaList.ts';
 
 export interface MemoriesMapViewProps {
   memories: PassportMemory[];
@@ -46,11 +46,11 @@ export function MemoriesMapView({ memories, trips = [] }: MemoriesMapViewProps) 
         <View style={s.emptyIcon}>
           <MapPin size={26} color={color.faint} />
         </View>
-        <Text style={s.emptyTitle}>Nothing to map yet</Text>
+        <Text style={s.emptyTitle}>{tr('map.nothingToMapYet')}</Text>
         <Text style={s.emptyBody}>
           {unplotted.length > 0
-            ? `${unplotted.length} ${unplotted.length === 1 ? 'memory has' : 'memories have'} no city to place on the map.`
-            : 'Memories with a city will appear here as pins.'}
+            ? tr('map.memoriesHaveNoCityPlaceMap', { count: unplotted.length })
+            : tr('map.memoriesCityWillAppearHerePins')}
         </Text>
       </View>
     );
@@ -61,7 +61,7 @@ export function MemoriesMapView({ memories, trips = [] }: MemoriesMapViewProps) 
       <View style={s.mapWrap}>
         <Map
           mapStyle={mapStyle}
-          style={{ flex: 1 }}
+          style={[{ flex: 1 }, ltrBox()]}
           onDidFailLoadingMap={() => { if (mapStyle !== FALLBACK_MAP_STYLE_URL) setMapStyle(FALLBACK_MAP_STYLE_URL); }}
         >
           <Camera />
@@ -73,7 +73,7 @@ export function MemoriesMapView({ memories, trips = [] }: MemoriesMapViewProps) 
                 hitSlop={8}
                 testID={`memories-map-pin-${pin.key}`}
                 accessibilityRole="button"
-                accessibilityLabel={`${pin.city}, ${pin.memories.length} ${pin.memories.length === 1 ? 'memory' : 'memories'}`}
+                accessibilityLabel={commaList([pin.city, tr('map.memoryCount', { count: pin.memories.length })])}
               >
                 <View style={[s.pin, pin.key === selectedKey && s.pinSelected]}>
                   <Text style={s.pinCount}>{pin.memories.length}</Text>
@@ -87,7 +87,7 @@ export function MemoriesMapView({ memories, trips = [] }: MemoriesMapViewProps) 
       {/* The count the map is NOT showing, stated rather than hidden. */}
       {unplotted.length > 0 && (
         <Text style={s.unplotted} testID="memories-map-unplotted">
-          {unplotted.length} {unplotted.length === 1 ? 'memory is' : 'memories are'} not on the map — no known location.
+          {tr('map.memoriesNotMapNoKnownLocation', { count: unplotted.length })}
         </Text>
       )}
 
@@ -120,15 +120,15 @@ export function MemoriesMapView({ memories, trips = [] }: MemoriesMapViewProps) 
       {selected && (
         <View style={s.detail} testID="memories-map-detail">
           <Text style={s.detailTitle}>
-            {selected.city}{selected.country ? `, ${selected.country}` : ''}
+            {placeWithCountry(selected.city, selected.country)}
           </Text>
           {selected.memories.slice(0, 5).map((m) => (
             <Text key={m.id} style={s.detailRow} numberOfLines={1}>
-              {m.title ?? 'Untitled memory'}
+              {m.title ?? tr('map.untitledMemory')}
             </Text>
           ))}
           {selected.memories.length > 5 && (
-            <Text style={s.detailMore}>+{selected.memories.length - 5} more</Text>
+            <Text style={s.detailMore}>{tr('map.more', { count: selected.memories.length - 5 })}</Text>
           )}
         </View>
       )}

@@ -11,7 +11,7 @@ import {
   ActivityIndicator, RefreshControl,
 } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { Shield, CheckCircle, AlertCircle, Clock, X, ChevronLeft } from 'lucide-react-native';
+import { Shield, CheckCircle, AlertCircle, Clock, X } from 'lucide-react-native'; import { ChevronLeft } from '../src/components/icons/directional';
 import { AppHeader } from '../src/components/ui/AppHeader';
 import { color, space, radius, type as t, avatar } from '../src/theme/tokens';
 import { getHistory, type SafeReturnSession, type SafeReturnSessionEvents } from '../src/services/safeReturn';
@@ -20,7 +20,7 @@ import { OwnSafeReturnTimer } from '../src/components/safeReturn/OwnSafeReturnTi
 import { useTimerReadOnReturn, useTripSafeReturn } from '../src/features/trips/planning/useTripSafeReturn';
 import { useSession } from '../src/context/SessionContext';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../src/hooks/useNavBarCollapse';
+import { NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { formatDate as dateText, formatTime as timeText, formatSpan, formatHoursMinutes, tr } from '../src/i18n/index.ts';
 
 // ── Status display map ────────────────────────────────────────────────────────
 
@@ -41,48 +41,48 @@ const STATUS_COLOR: Record<string, string> = {
 };
 
 const STATUS_LABEL: Record<string, string> = {
-  safe:      'Returned safe',
-  active:    'Active',
-  missed:    'Missed check-in',
-  cancelled: 'Cancelled',
-  pending:   'Pending',
+  safe:      tr('safety.returnedSafe'),
+  active:    tr('safety.active'),
+  missed:    tr('safety.missedCheckIn'),
+  cancelled: tr('safety.cancelled'),
+  pending:   tr('safety.pending'),
 };
 
 const ESCALATION_LABEL: Record<number, string> = {
-  0: 'Notify me only',
-  1: 'Trusted Circle alert',
-  2: 'TC alert + location share',
-  3: 'Full escalation',
+  0: tr('safety.notifyMeOnly'),
+  1: tr('safety.trustedCircleAlert'),
+  2: tr('safety.tcAlertLocationShare'),
+  3: tr('safety.fullEscalation'),
 };
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString([], {
+  return dateText(iso, {
     weekday: 'short', month: 'short', day: 'numeric', year: 'numeric',
   });
 }
 
 function formatTime(iso: string | null): string | null {
   if (!iso) return null;
-  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return timeText(iso, { hour: '2-digit', minute: '2-digit' });
 }
 
 function formatDuration(session: SafeReturnSession): string | null {
   if (!session.timerStartAt || !session.closedAt) return null;
   const ms = new Date(session.closedAt).getTime() - new Date(session.timerStartAt).getTime();
   const m = Math.floor(ms / 60_000);
-  if (m < 60) return `${m}m`;
-  return `${Math.floor(m / 60)}h ${m % 60}m`;
+  if (m < 60) return formatSpan(m, 'minute');
+  return formatHoursMinutes(Math.floor(m / 60), m % 60);
 }
 
 // ── Session row ───────────────────────────────────────────────────────────────
 
 function EventBadges({ events }: { events: SafeReturnSessionEvents }) {
   const items: Array<{ label: string; value: number; color: string }> = [
-    { label: 'Alerts sent', value: events.alertsSent, color: '#F5A623' },
-    { label: 'Missed', value: events.missedCount, color: color.signal },
-    { label: 'Live share', value: events.liveShareStarted, color: color.deep },
+    { label: tr('safety.alertsSent'), value: events.alertsSent, color: '#F5A623' },
+    { label: tr('safety.missed'), value: events.missedCount, color: color.signal },
+    { label: tr('safety.liveShare'), value: events.liveShareStarted, color: color.deep },
   ].filter((i) => i.value > 0);
 
   if (items.length === 0) return null;
@@ -119,36 +119,36 @@ function SessionRow({ session }: { session: SafeReturnSession }) {
       </View>
 
       {session.events ? <EventBadges events={session.events} /> :
-        <Text style={styles.detailLine}>Event counts unavailable</Text>}
+        <Text style={styles.detailLine}>{tr('safety.eventCountsUnavailable')}</Text>}
 
       {expanded && (
         <View style={styles.detail}>
           {session.timerStartAt && (
             <Text style={styles.detailLine}>
-              Started: {formatTime(session.timerStartAt)}
-              {session.closedAt ? `  →  Ended: ${formatTime(session.closedAt)}` : ''}
+              {session.closedAt ? tr('safety.startedEnded', { time: formatTime(session.timerStartAt) ?? '', time2: formatTime(session.closedAt) ?? '' }) : tr('safety.started2', { time: formatTime(session.timerStartAt) ?? '' })
+}
             </Text>
           )}
           <Text style={styles.detailLine}>
-            Escalation: {ESCALATION_LABEL[session.escalationLevel] ?? `Level ${session.escalationLevel}`}
+            {tr('safety.escalation', { escalationLabel: ESCALATION_LABEL[session.escalationLevel] ?? tr('safety.level', { escalationLevel: session.escalationLevel }) })}
           </Text>
           {session.trustedCircleEnabled && (
-            <Text style={styles.detailLine}>✓ Trusted Circle alerts enabled</Text>
+            <Text style={styles.detailLine}>{tr('safety.trustedCircleAlertsEnabled')}</Text>
           )}
           {session.liveShareEnabled && (
-            <Text style={styles.detailLine}>✓ Approximate location sharing enabled</Text>
+            <Text style={styles.detailLine}>{tr('safety.approximateLocationSharingEnabled')}</Text>
           )}
           {session.notifyHostEnabled && (
-            <Text style={styles.detailLine}>✓ Trip host notifications enabled</Text>
+            <Text style={styles.detailLine}>{tr('safety.tripHostNotificationsEnabled')}</Text>
           )}
           {session.triggerReason && (
-            <Text style={styles.detailLine}>Reason: {session.triggerReason}</Text>
+            <Text style={styles.detailLine}>{tr('safety.reason', { triggerReason: session.triggerReason })}</Text>
           )}
           {session.emergencyNote && (
-            <Text style={styles.detailLine}>Note: {session.emergencyNote}</Text>
+            <Text style={styles.detailLine}>{tr('safety.note', { emergencyNote: session.emergencyNote })}</Text>
           )}
           {session.events && session.events.alertsSent === 0 && session.events.missedCount === 0 && session.events.liveShareStarted === 0 && (
-            <Text style={styles.detailLine}>No alerts or escalations recorded</Text>
+            <Text style={styles.detailLine}>{tr('safety.noAlertsEscalationsRecorded')}</Text>
           )}
         </View>
       )}
@@ -174,16 +174,16 @@ export default function SafetyHistoryScreen() {
   if (!configured || !isAuthed || !userId) {
     return (
       <View style={styles.root}>
-        <AppHeader variant="detail" title="Safe Return History" onBack={router.back} />
+        <AppHeader variant="detail" title={tr('safety.safeReturnHistory')} onBack={router.back} />
         <View style={styles.center}>
-          <Text style={styles.emptyTitle}>Sign in to view your Safe Return history</Text>
+          <Text style={styles.emptyTitle}>{tr('safety.signViewSafeReturnHistory')}</Text>
         </View>
       </View>
     );
   }
   return (
     <View style={styles.root}>
-      <AppHeader variant="detail" title="Safe Return History" onBack={router.back} />
+      <AppHeader variant="detail" title={tr('safety.safeReturnHistory')} onBack={router.back} />
       <OwnSafeReturnTimer timer={timer} />
       <PrivateHistory key={JSON.stringify([scope, userId])} userId={userId} answers={timer.answers} onTimerCheck={refreshTimer}
         setupRequested={setupRequested} onSetupRequestEnded={endSetupRequest} />
@@ -273,33 +273,33 @@ function PrivateHistory({ userId, answers, onTimerCheck, setupRequested, onSetup
       ) : !featureEnabled ? (
         <View style={styles.center}>
           <Shield size={36} color={color.mute} />
-          <Text style={styles.emptyTitle}>Safe Return isn't available yet</Text>
+          <Text style={styles.emptyTitle}>{tr('safety.safeReturnIsntAvailableYet')}</Text>
           <Text style={styles.emptyBody}>
-            Safe Return lets you set a check-in timer when you head out solo — if you miss it, your Trusted Circle gets
-            alerted automatically. It will be available in a future update. Stay tuned!
+            {tr('safety.safeReturnLetsSetCheckTimerWhen')
+}
           </Text>
         </View>
       ) : loadFailed && sessions.length === 0 ? (
         <View style={styles.center} testID="safety-history-unavailable">
           <AlertCircle size={36} color={color.mute} />
-          <Text style={styles.emptyTitle}>Couldn't load your Safe Return history</Text>
+          <Text style={styles.emptyTitle}>{tr('safety.couldntLoadSafeReturnHistory')}</Text>
           <Text style={styles.emptyBody}>
-            Please try again when you have a connection.
+            {tr('safety.pleaseTryAgainWhenHaveConnection')}
           </Text>
           <Pressable style={styles.startBtn} accessibilityRole="button" onPress={() => { void load(); }}>
-            <Text style={styles.startBtnText}>Try again</Text>
+            <Text style={styles.startBtnText}>{tr('common.tryAgain')}</Text>
           </Pressable>
         </View>
       ) : sessions.length === 0 ? (
         <View style={styles.center}>
           <Shield size={36} color={color.mute} />
-          <Text style={styles.emptyTitle}>No Safe Return history yet</Text>
+          <Text style={styles.emptyTitle}>{tr('safety.noSafeReturnHistoryYet')}</Text>
           <Text style={styles.emptyBody}>
-            Safe Return lets you set a check-in timer when heading out on a solo activity during a trip. When you
-            use it, your sessions will appear here — privately, only visible to you.
+            {tr('safety.safeReturnLetsSetCheckTimerWhen2')
+}
           </Text>
           <Pressable style={styles.startBtn} onPress={() => setSetupVisible(true)}>
-            <Text style={styles.startBtnText}>Start Safe Return</Text>
+            <Text style={styles.startBtnText}>{tr('safety.startSafeReturn')}</Text>
           </Pressable>
         </View>
       ) : (
@@ -312,10 +312,10 @@ function PrivateHistory({ userId, answers, onTimerCheck, setupRequested, onSetup
           scrollEventThrottle={16}
         >
           <Text style={styles.privacy}>
-            🔒 Only you can see this history. Sessions older than 90 days are automatically removed.
+            {tr('safety.onlyCanSeeHistorySessionsOlderThan')}
           </Text>
           {loadFailed ? (
-            <Text style={styles.emptyBody}>Couldn't refresh — this is the history from before.</Text>
+            <Text style={styles.emptyBody}>{tr('safety.couldntRefreshHistoryFromBefore')}</Text>
           ) : null}
 
           {/* Summary chips */}

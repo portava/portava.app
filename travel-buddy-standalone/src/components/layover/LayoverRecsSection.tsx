@@ -47,7 +47,7 @@ export function LayoverRecsSection({
     <View style={styles.card}>
       <View style={styles.headRow}>
         <Compass size={18} color={color.ink} />
-        <Text style={styles.heading}>What you can actually do</Text>
+        <Text style={styles.heading}>{tr('layover.whatCanActuallyDo')}</Text>
       </View>
 
       {/* The chips filter a list. With no list they filter nothing, and
@@ -58,7 +58,7 @@ export function LayoverRecsSection({
         {(['all', 'inside', 'outside'] as Filter[]).map((f) => (
           <Pressable key={f} style={[styles.filterChip, filter === f && styles.filterChipActive]} onPress={() => setFilter(f)}>
             <Text style={[styles.filterText, filter === f && styles.filterTextActive]}>
-              {f === 'all' ? 'All' : f === 'inside' ? 'In airport' : 'Out in the city'}
+              {f === 'all' ? tr('common.all') : f === 'inside' ? tr('layover.inAirport2') : tr('layover.outInTheCity')}
             </Text>
           </Pressable>
         ))}
@@ -67,12 +67,12 @@ export function LayoverRecsSection({
 
       {!loading && !error && landsideSuppression?.reason === 'airport_reentered' && (
         <Text style={styles.empty} testID="layover-recs-landside-suppressed">
-          You told us you're back at the airport, so ideas out in the city are hidden.
+          {tr('layover.youToldUsYoureBackAirportSo')}
         </Text>
       )}
       {!loading && !error && landsideSuppression?.reason === 'checkpoints_unreadable' && (
         <Text style={styles.empty} testID="layover-recs-landside-unknown">
-          We couldn't check whether you're back at the airport, so city ideas are still shown.
+          {tr('layover.weCouldntCheckWhetherYoureBackAirport')}
         </Text>
       )}
 
@@ -87,10 +87,10 @@ export function LayoverRecsSection({
             style={styles.retryBtn}
             onPress={onRetry}
             accessibilityRole="button"
-            accessibilityLabel="Retry loading layover ideas"
+            accessibilityLabel={tr('layover.retryLoadingLayoverIdeas')}
             testID="layover-recs-retry"
           >
-            <Text style={styles.retryText}>Try again</Text>
+            <Text style={styles.retryText}>{tr('common.tryAgain')}</Text>
           </Pressable>
         </View>
       )}
@@ -98,8 +98,8 @@ export function LayoverRecsSection({
       {!loading && !error && filtered.length === 0 && (
         <Text style={styles.empty}>
           {filter === 'outside'
-            ? 'Nothing outside fits this window — the buffers win this time.'
-            : 'No recommendations yet for this layover.'}
+            ? tr('layover.nothingOutsideFitsWindowBuffersWinTime')
+            : tr('layover.noRecommendationsYetLayover')}
         </Text>
       )}
 
@@ -125,12 +125,12 @@ export function LayoverRecsSection({
                     on a row that otherwise says "15m away" reads as "no travel
                     needed". The absence is now stated in words. */}
                 {!rec.insideAirport && (
-                  rec.routing !== undefined ? <Text style={styles.metaStamp}>{routingTermsExist(rec.routing) ? `${rec.routing!.outboundMinutes}m away` : 'Travel time could not be measured right now'}</Text> : rec.travelTimeMin !== null && rec.travelTimeMin > 0
-                    ? <Text style={styles.metaStamp}>{rec.travelTimeMin}m away</Text>
-                    : <Text style={styles.metaStamp}>travel time not measured</Text>
+                  rec.routing !== undefined ? <Text style={styles.metaStamp}>{routingTermsExist(rec.routing) ? tr('layover.away', { span: formatSpan(rec.routing!.outboundMinutes!, 'minute') }) : tr('layover.travelTimeCouldNotMeasuredRightNow')}</Text> : rec.travelTimeMin !== null && rec.travelTimeMin > 0
+                    ? <Text style={styles.metaStamp}>{tr('layover.away', { span: formatSpan(rec.travelTimeMin, 'minute') })}</Text>
+                    : <Text style={styles.metaStamp}>{tr('layover.travelTimeNotMeasured')}</Text>
                 )}
                 {rec.activityTimeMin !== null && (
-                  <Text style={styles.metaStamp}>{fmtDur(rec.activityTimeMin)} there</Text>
+                  <Text style={styles.metaStamp}>{tr('layover.there', { dur: fmtDur(rec.activityTimeMin) })}</Text>
                 )}
               </View>
               {/* Its own line, under the card's facts: typical for this kind of
@@ -140,7 +140,7 @@ export function LayoverRecsSection({
                   {typical}
                 </Text>
               ) : null}
-              <LayoverActivityTimingNote routing={rec.routing} />{rec.available === false ? <Text style={styles.warning} testID={`layover-rec-unavailable-${idx}`}>Unavailable — {rec.statusExplanation ?? 'This idea is not available right now.'}</Text> : rec.routing?.band === 'BLOCKED' ? <Text style={styles.warning}>Unavailable — {rec.routing.reason ?? rec.warningReason ?? 'This route does not fit the return deadline.'}</Text> : rec.warningReason ? <Text style={styles.warning}>{rec.warningReason}</Text> : null}
+              <LayoverActivityTimingNote routing={rec.routing} />{rec.available === false ? <Text style={styles.warning} testID={`layover-rec-unavailable-${idx}`}>{tr('layover.unavailable', { statusExplanation: rec.statusExplanation ?? tr('layover.thisIdeaNotAvailableRightNow') })}</Text> : rec.routing?.band === 'BLOCKED' ? <Text style={styles.warning}>{tr('layover.unavailable2', { reason: rec.routing.reason ?? rec.warningReason ?? tr('layover.thisRouteDoesNotFitReturnDeadline') })}</Text> : rec.warningReason ? <Text style={styles.warning}>{rec.warningReason}</Text> : null}
             </View>
             {canPlan && recId && rec.safetyRating !== 'not_recommended' && rec.routing?.band !== 'BLOCKED' && !pairing.expired && (
               added ? (
@@ -150,7 +150,7 @@ export function LayoverRecsSection({
                   style={styles.addBtn}
                   disabled={addingRecId === recId}
                   onPress={() => { holdRecommendationSnapshot(recId, rec.snapshotId); onAddToPlan(recId); }}
-                  accessibilityLabel={`Add ${rec.title} to plan`}
+                  accessibilityLabel={tr('layover.addToPlan2', { title: rec.title })}
                 >
                   {addingRecId === recId
                     ? <ActivityIndicator size="small" color={color.deep} />
@@ -169,7 +169,7 @@ const styles = StyleSheet.create({
   card:      { backgroundColor: color.paperRaised, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze, padding: space.lg, gap: space.sm },
   headRow:   { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   heading:   { ...t.heading, color: color.ink },
-  filterRow: { flexDirection: 'row', gap: space.sm },
+  filterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   filterChip:{ borderWidth: 1, borderColor: color.haze, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6, backgroundColor: color.paper },
   filterChipActive: { backgroundColor: color.ink, borderColor: color.ink },
   filterText:{ ...t.small, color: color.mute },
@@ -211,7 +211,7 @@ import {
   holdRecommendationSnapshot,
   isRecommendationSnapshotExpired,
   subscribeRecommendationExpiry,
-} from '../../services/layover.ts';
+} from '../../services/layover.ts'; import { formatSpan, tr } from '../../i18n/index.ts';
 
 interface RecsSnapshotPairing {
   /** An add under the snapshot this list was served with was refused RECOMMENDATION_EXPIRED. */
@@ -254,17 +254,17 @@ function RecsSnapshotNotice({ pairing, loading, onRetry }: { pairing: RecsSnapsh
     return (
       <View style={styles.errorBox} testID="layover-recs-expired">
         <Text style={styles.errorText}>
-          These ideas were refreshed since you opened them, so nothing was added. Reload them and check the card before adding it.
+          {tr('layover.theseIdeasWereRefreshedSinceOpenedThem')}
         </Text>
         {!loading && (
           <Pressable
             style={styles.retryBtn}
             onPress={onRetry}
             accessibilityRole="button"
-            accessibilityLabel="Reload layover ideas"
+            accessibilityLabel={tr('layover.reloadLayoverIdeas')}
             testID="layover-recs-reload"
           >
-            <Text style={styles.retryText}>Reload ideas</Text>
+            <Text style={styles.retryText}>{tr('layover.reloadIdeas')}</Text>
           </Pressable>
         )}
       </View>
@@ -273,7 +273,7 @@ function RecsSnapshotNotice({ pairing, loading, onRetry }: { pairing: RecsSnapsh
   if (pairing.refreshed && !loading) {
     return (
       <Text style={styles.empty} testID="layover-recs-refreshed">
-        Your ideas were refreshed. Check the card, then add it again.
+        {tr('layover.yourIdeasWereRefreshedCheckCardThen')}
       </Text>
     );
   }

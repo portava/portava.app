@@ -28,7 +28,7 @@ import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { isFlagEnabled } from "../lib/featureFlags.js";
-import { DECISION_INTENTS } from "../lib/compassDecision.js";
+import { DECISION_INTENTS } from "../lib/compassDecision.js"; import { decisionSummary } from "../lib/compassDecisionTexts.js"; import { requestLocale } from "../i18n/index.js";
 import { COMPASS_DECISION_FLAG, assembleCompassDecision } from "../lib/compassDecisionAssembly.js";
 
 const router = Router();
@@ -86,7 +86,7 @@ router.get(
       decision: result.decision,
       reasons: result.reasons,
       grounding: result.grounding,
-      summary: result.summary,
+      summary: decisionSummary(requestLocale(req), result),
       interception: result.interception,
       switchingCost: result.switchingCost,
       confirmation: result.confirmation,

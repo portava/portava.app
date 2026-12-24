@@ -13,7 +13,7 @@
  * the SERVER said, never what was asked.
  */
 import { readDiscoveryJson, sendDiscoveryWrite, type ApiRead, type ApiWrite } from '../shared/discoveryApi.ts';
-import { isConfigured, apiBase, bearerToken } from '../../trips/shared/auth.ts';
+import { isConfigured, apiBase, bearerToken } from '../../trips/shared/auth.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface Trail {
   id: string;
@@ -81,7 +81,7 @@ export async function decideTrailSuggestion(id: string, decision: 'accept' | 'de
   // A 201 can contain attachment refusals while the suggestion stays pending.
   return answer.data?.state === expected
     ? { ...answer, data: { state: expected } }
-    : { state: 'unavailable', detail: 'The decision was not confirmed. The item may be unavailable or at its Trail limit.' };
+    : { state: 'unavailable', detail: tr('gems.theDecisionNotConfirmedItemMayUnavailable') };
 }
 
 export interface TrailMorePage {
@@ -194,9 +194,9 @@ export type ProposeResult =
 export async function proposeTrail(input: {
   title: string; destination?: string | null; description?: string | null; parentTrailId?: string | null;
 }): Promise<ProposeResult> {
-  if (!isConfigured() || !apiBase()) return { state: 'unavailable', detail: 'not configured' };
+  if (!isConfigured() || !apiBase()) return { state: 'unavailable', detail: tr('gems.notConfigured') };
   const token = await bearerToken();
-  if (!token) return { state: 'unavailable', detail: 'not signed in' };
+  if (!token) return { state: 'unavailable', detail: tr('gems.notSignedIn') };
   let res: Response;
   try {
     res = await fetch(`${apiBase()}/api/v1/discovery/trails`, {
@@ -210,12 +210,12 @@ export async function proposeTrail(input: {
       }),
     });
   } catch (e: unknown) {
-    return { state: 'unavailable', detail: e instanceof Error ? e.message : 'network error' };
+    return { state: 'unavailable', detail: e instanceof Error ? e.message : tr('gems.networkError') };
   }
   const parsed: unknown = await res.json().catch(() => null);
   const body = parsed === null ? null : rec(parsed);
   if (res.status === 201) {
-    return isTrail(body?.trail) ? { state: 'created', trail: body.trail } : { state: 'unavailable', detail: 'unreadable response' };
+    return isTrail(body?.trail) ? { state: 'created', trail: body.trail } : { state: 'unavailable', detail: tr('gems.unreadableResponse') };
   }
   if (res.status === 409 && body?.error === 'canonicalization_refused') {
     // §5's four checks refused a well-formed proposal; §6 makes the suggested

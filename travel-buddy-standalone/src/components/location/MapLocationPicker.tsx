@@ -33,7 +33,7 @@ import type { Place } from '../../lib/location/placeTypes.ts';
 
 // ── Map tile style ─────────────────────────────────────────────────────────────
 
-import { MAP_STYLE_URL as MAP_STYLE } from '../../constants/mapStyle.ts';
+import { MAP_STYLE_URL as MAP_STYLE } from '../../constants/mapStyle.ts'; import { tr } from '../../i18n/index.ts'; import { ltrBox } from '../../i18n/direction.ts';
 
 // ── Default viewport: world overview ──────────────────────────────────────────
 
@@ -118,17 +118,17 @@ export function MapLocationPicker({
       <SafeAreaView style={s.root} edges={['top', 'bottom']}>
         {/* ── Header ─────────────────────────────────────────────────────── */}
         <View style={s.header}>
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Cancel location selection" onPress={onCancel} hitSlop={8} style={s.headerBtn}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={tr('map.cancelLocationSelection')} onPress={onCancel} hitSlop={8} style={s.headerBtn}>
             <Ionicons name="close" size={22} color="#E8F0FE" />
           </TouchableOpacity>
-          <Text style={s.headerTitle}>Pick a location</Text>
+          <Text style={s.headerTitle}>{tr('map.pickALocation')}</Text>
           <View style={s.headerBtn} />
         </View>
 
         {/* ── Map ────────────────────────────────────────────────────────── */}
         <View style={s.mapContainer}>
           <Map
-            style={StyleSheet.absoluteFill}
+            style={[StyleSheet.absoluteFill, ltrBox()]}
             mapStyle={MAP_STYLE}
             logo={false}
             attributionPosition={{ bottom: 4, right: 4 }}
@@ -151,18 +151,18 @@ export function MapLocationPicker({
 
           {/* ── Instruction hint ─────────────────────────────────────────── */}
           <View style={s.hint} pointerEvents="none">
-            <Text style={s.hintText}>Pan the map to position the crosshair</Text>
+            <Text style={s.hintText}>{tr('map.panMapPositionCrosshair')}</Text>
           </View>
         </View>
 
         {/* ── Footer ─────────────────────────────────────────────────────── */}
         <View style={s.footer}>
           {geocodeError && (
-            <Text style={s.errorText}>Couldn't resolve that location. Try again.</Text>
+            <Text style={s.errorText}>{tr('map.couldntResolveLocationTryAgain')}</Text>
           )}
           <TouchableOpacity
             accessibilityRole="button"
-            accessibilityLabel="Confirm location"
+            accessibilityLabel={tr('map.confirmLocation')}
             accessibilityState={{ busy: Boolean(confirming) }}
             style={[s.confirmBtn, confirming && s.btnDisabled]}
             onPress={handleConfirm}
@@ -174,7 +174,7 @@ export function MapLocationPicker({
               : (
                 <>
                   <Ionicons name="checkmark-circle-outline" size={20} color="#fff" />
-                  <Text style={s.confirmBtnText}>Confirm location</Text>
+                  <Text style={s.confirmBtnText}>{tr('map.confirmLocation')}</Text>
                 </>
               )}
           </TouchableOpacity>

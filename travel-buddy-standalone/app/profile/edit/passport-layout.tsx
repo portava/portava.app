@@ -26,7 +26,7 @@ import {
   CANONICAL_SECTION_ORDER, SECTION_LABELS, isCanonicalOrder, moveSection, resolveSectionOrder,
   resolveHiddenSections,
   type PassportSectionKey,
-} from '../../../src/components/passport/passportSections';
+} from '../../../src/components/passport/passportSections'; import { tr } from '../../../src/i18n/index.ts';
 
 const ROW_HEIGHT = 56;
 
@@ -43,8 +43,8 @@ function setsEqual<T>(a: Set<T>, b: Set<T>): boolean {
 export default function PassportLayoutScreen() {
   const { userId } = useSession();
   if (!userId) return (
-    <SettingsScreen title="Passport Layout">
-      <Text accessibilityRole="alert" style={sx.errorText}>Sign in to edit your passport.</Text>
+    <SettingsScreen title={tr('passport.passportLayout')}>
+      <Text accessibilityRole="alert" style={sx.errorText}>{tr('passport.signEditPassport')}</Text>
     </SettingsScreen>
   );
   return <PassportLayoutEditor key={userId} ownerId={userId} />;
@@ -89,7 +89,7 @@ function PassportLayoutEditor({ ownerId }: { ownerId: string }) {
         setBaselineHidden(resolvedHidden);
         setHidden(resolvedHidden);
       } else {
-        setLoadError(res.message ?? 'Could not load your passport layout');
+        setLoadError(res.message ?? tr('passport.couldNotLoadPassportLayout'));
       }
     })();
     return () => { alive = false; };
@@ -174,7 +174,7 @@ function PassportLayoutEditor({ ownerId }: { ownerId: string }) {
     }, ownerId);
     if (!active.current) return;
     submitting.current = false;
-    const outcome = resolveProfileSaveOutcome(res, 'Please try again.');
+    const outcome = resolveProfileSaveOutcome(res, tr('common.pleaseTryAgain'));
     if (outcome.kind === 'error') {
       setSaveState('error');
       setSaveError(outcome.message);
@@ -190,7 +190,7 @@ function PassportLayoutEditor({ ownerId }: { ownerId: string }) {
 
   if (loading) {
     return (
-      <SettingsScreen title="Passport Layout" subtitle="Arrange your passport sections">
+      <SettingsScreen title={tr('passport.passportLayout')} subtitle={tr('passport.arrangeYourPassportSections')}>
         <View style={sx.loading}><ActivityIndicator color={PP.ink} /></View>
       </SettingsScreen>
     );
@@ -198,12 +198,12 @@ function PassportLayoutEditor({ ownerId }: { ownerId: string }) {
 
   if (loadError) {
     return (
-      <SettingsScreen title="Passport Layout" subtitle="Arrange your passport sections">
+      <SettingsScreen title={tr('passport.passportLayout')} subtitle={tr('passport.arrangeYourPassportSections')}>
         <View style={sx.loading}>
           <Text accessibilityRole="alert" style={sx.errorText}>{loadError}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Retry loading passport layout"
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('passport.retryLoadingPassportLayout')}
             style={sx.resetBtn} onPress={() => { setLoading(true); setLoadError(null); setAttempt(n => n + 1); }}>
-            <Text style={sx.resetText}>Retry</Text>
+            <Text style={sx.resetText}>{tr('common.retry')}</Text>
           </Pressable>
         </View>
       </SettingsScreen>
@@ -213,10 +213,10 @@ function PassportLayoutEditor({ ownerId }: { ownerId: string }) {
   const isAtDefault = isCanonicalOrder(order) && hidden.size === 0;
 
   return (
-    <SettingsScreen title="Passport Layout" subtitle="Arrange your passport sections">
+    <SettingsScreen title={tr('passport.passportLayout')} subtitle={tr('passport.arrangeYourPassportSections')}>
       <SettingsSection
-        title="Section Order & Visibility"
-        subtitle="Use the arrows or drag to reorder. Tap the eye to show or hide a section. Visitors always see the classic layout."
+        title={tr('passport.sectionOrderVisibility')}
+        subtitle={tr('passport.useArrowsDragReorderTapEyeShow')}
       >
         <View style={{ height: ROW_HEIGHT * order.length }}>
           {order.map((key, index) => {
@@ -239,7 +239,7 @@ function PassportLayoutEditor({ ownerId }: { ownerId: string }) {
               >
                 <PassportReorderRowIndex index={index} />
                 <Text style={[sx.rowLabel, isHidden && sx.rowLabelHidden]}>
-                  {SECTION_LABELS[key]}{isHidden ? ' (Hidden)' : ''}
+                  {SECTION_LABELS[key]}{isHidden ? ` ${tr('passport.hidden')}` : ''}
                 </Text>
                 <PassportSectionControls
                   section={key}
@@ -260,7 +260,7 @@ function PassportLayoutEditor({ ownerId }: { ownerId: string }) {
 
       {/* Preview strip */}
       <View style={sx.previewBlock}>
-        <Text style={sx.previewLabel}>Preview</Text>
+        <Text style={sx.previewLabel}>{tr('passport.preview')}</Text>
         <View style={sx.previewStrip}>
           {order.map((key, index) => {
             const isHidden = hidden.has(key);
@@ -284,10 +284,10 @@ function PassportLayoutEditor({ ownerId }: { ownerId: string }) {
         onPress={handleReset}
         disabled={locked || isAtDefault}
         accessibilityRole="button"
-        accessibilityLabel="Reset to classic layout"
+        accessibilityLabel={tr('passport.resetToClassicLayout')}
       >
         <RotateCcw size={14} color={PP.inkMuted} />
-        <Text style={sx.resetText}>Reset to classic layout</Text>
+        <Text style={sx.resetText}>{tr('passport.resetToClassicLayout')}</Text>
       </Pressable>
 
       <SaveBar
@@ -295,7 +295,7 @@ function PassportLayoutEditor({ ownerId }: { ownerId: string }) {
         onPress={handleSave}
         disabled={!dirty}
         error={saveError}
-        label="Save layout"
+        label={tr('passport.saveLayout')}
       />
     </SettingsScreen>
   );
@@ -327,7 +327,7 @@ const sx = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', gap: 6,
     backgroundColor: PP.paperDeep, borderRadius: radius.pill,
     borderWidth: 1, borderColor: PP.borderLight,
-    paddingLeft: 5, paddingRight: space.md, paddingVertical: 4,
+    paddingStart: 5, paddingEnd: space.md, paddingVertical: 4,
   },
   pillHidden: { opacity: 0.4 },
   pillNum: {

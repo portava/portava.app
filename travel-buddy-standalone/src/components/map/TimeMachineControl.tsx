@@ -60,7 +60,7 @@ import {
   type TemporalMode,
   type TimeOffset,
 } from '../../features/map/time/timeMachine.ts';
-import { CityTimeline } from './CityTimeline.tsx';
+import { CityTimeline } from './CityTimeline.tsx'; import { tr } from '../../i18n/index.ts';
 
 // ── Per-mode treatment (§15: "unmistakably different") ────────────────────────
 
@@ -165,7 +165,7 @@ export function TimeMachineControl({
         },
         style,
       ]}
-      accessibilityLabel="Time Machine"
+      accessibilityLabel={tr('map.timeMachine')}
     >
       {/* ── Primary row: NOW · +30m · +60m · +120m ── */}
       <View style={s.primaryRow}>
@@ -238,7 +238,7 @@ function OffsetChip({
       hitSlop={6}
       accessibilityRole="button"
       accessibilityState={{ selected }}
-      accessibilityLabel={`Show ${label}`}
+      accessibilityLabel={tr('map.show', { label })}
       style={({ pressed }) => [
         emphasis === 'primary' ? s.chip : s.chipSmall,
         {
@@ -254,7 +254,7 @@ function OffsetChip({
           emphasis === 'primary' ? s.chipText : s.chipTextSmall,
           { color: selected ? skin.chipSelectedText : color.onInkMute },
         ]}
-        numberOfLines={1}
+        numberOfLines={2}
       >
         {label}
       </Text>
@@ -279,11 +279,11 @@ function StatusStrip({
 }) {
   if (mode === 'now') {
     return (
-      <View style={[s.status, { borderLeftColor: skin.accent }]}>
+      <View style={[s.status, { borderStartColor: skin.accent }]}>
         <Radio size={13} color={skin.accent} />
         <View style={s.statusTextWrap}>
           <Text style={[s.statusTitle, { color: color.onInk }]} numberOfLines={1}>
-            Live · observed now
+            {tr('map.liveObservedNow')}
           </Text>
         </View>
         <View style={[s.liveDot, { backgroundColor: skin.accent }]} />
@@ -293,14 +293,14 @@ function StatusStrip({
 
   if (mode === 'historical') {
     return (
-      <View style={[s.status, s.statusHistorical, { borderLeftColor: skin.accent }]}>
+      <View style={[s.status, s.statusHistorical, { borderStartColor: skin.accent }]}>
         <History size={13} color={skin.accent} />
         <View style={s.statusTextWrap}>
           <Text style={[s.statusTitle, { color: skin.chipSelectedText }]} numberOfLines={1}>
-            {`Historical · ${offsetTitle}`}
+            {tr('map.historical', { offsetTitle })}
           </Text>
-          <Text style={s.statusSub} numberOfLines={1}>
-            {`Observed ${atLabel} — not the current state`}
+          <Text style={s.statusSub} numberOfLines={2}>
+            {tr('map.observedNotCurrentState', { atLabel })}
           </Text>
         </View>
         <Clock size={13} color={color.faint} />
@@ -316,7 +316,7 @@ function StatusStrip({
       style={[
         s.status,
         s.statusForecast,
-        { borderLeftColor: skin.accent, borderColor: skin.accent },
+        { borderStartColor: skin.accent, borderColor: skin.accent },
       ]}
     >
       <TrendingUp size={13} color={skin.accent} />
@@ -324,10 +324,10 @@ function StatusStrip({
         <Text style={[s.statusTitle, { color: skin.chipSelectedText }]} numberOfLines={1}>
           {forecastConfidence
             ? forecastBadgeLabel(forecastConfidence)
-            : 'Forecast · confidence unavailable'}
+            : tr('map.forecastConfidenceUnavailable')}
         </Text>
-        <Text style={s.statusSub} numberOfLines={1}>
-          {`Predicted for ${atLabel} — not observed`}
+        <Text style={s.statusSub} numberOfLines={2}>
+          {tr('map.predictedForNotObserved', { atLabel })}
         </Text>
       </View>
     </View>
@@ -354,7 +354,7 @@ const s = StyleSheet.create({
   secondaryRow: {
     flexDirection: 'row',
     gap: 6,
-    paddingRight: 2,
+    paddingEnd: 2,
   },
   chip: {
     flex: 1,
@@ -374,7 +374,7 @@ const s = StyleSheet.create({
     paddingHorizontal: 12,
   },
   chipText: {
-    fontSize: 14,
+    fontSize: 14, textAlign: 'center', // "+120 phút" takes two lines
     lineHeight: 18,
     fontWeight: '800',
     letterSpacing: 0.4,
@@ -389,7 +389,7 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    borderLeftWidth: 3,
+    borderStartWidth: 3,
     borderRadius: radius.sm,
     paddingVertical: 7,
     paddingHorizontal: 9,

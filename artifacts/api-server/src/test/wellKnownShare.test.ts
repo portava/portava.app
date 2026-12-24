@@ -26,7 +26,7 @@ import assert from "node:assert/strict";
 import http from "node:http"; import { readFileSync } from "node:fs"; import { inspect } from "node:util";
 import express from "express";
 import { _setTestServiceClient } from "../lib/supabase.js";
-import wellKnownShareRouter from "../routes/wellKnownShare.js";
+import wellKnownShareRouter from "../routes/wellKnownShare.js"; import { en } from "../i18n/catalogs/en/index.js";
 
 const USER_ID = "11111111-2222-3333-4444-555555555555";
 
@@ -935,5 +935,78 @@ describe("I: the app button keeps an event's share token", () => {
     assert.ok(text.includes(TOKEN));
     assert.equal(logged.length, 1);
     assert.ok(!inspect(logged, { depth: 5 }).includes(TOKEN));
+  });
+});
+
+// ── J. the language of the visitor ───────────────────────────────────────────
+
+describe("J: the pages speak the language the visitor's browser or chat app asks for", () => {
+  const getIn = (language: string, path: string) => new Promise<{ status: number; headers: http.IncomingHttpHeaders; text: string }>((resolve, reject) => {
+    http.get(new URL(path, base), { headers: { "accept-language": language } }, (res) => {
+      let text = "";
+      res.setEncoding("utf8").on("data", (part) => { text += part; }).on("end", () => resolve({ status: res.statusCode ?? 0, headers: res.headers, text }));
+    }).on("error", reject);
+  });
+  /** Title and description as a chat shows them, and the small line on the page. */
+  const shown = (text: string) => [/og:title" content="([^"]*)"/, /og:description" content="([^"]*)"/, /class="kicker">([^<]*)</].map((part) => part.exec(text)?.[1]);
+
+  const place = { visibility: "public", city: "Da Nang", country: "VN" };
+  // Nothing here has a text of its own, so the page has to say what it is.
+  const things = {
+    posts: [{ id: EID, content: null, visibility: "public", status: "active", post_status: "published", deleted_at: null }],
+    trips: [{ id: EID, title: null, visibility: "public", status: "planning", destination_city: "Da Nang", destination_country: "VN", show_destination_city: true }],
+    events: [{ id: EID, title: null, description: null, state: "open", ...place }],
+    places: [{ id: EID, name: null, city: "Da Nang", country_code: "VN", status: "active", merged_into_place_id: null }],
+    memories: [{ id: EID, title: null, caption: null, visibility: "public", state: "published", location_city: "Da Nang", location_country: "VN" }],
+    user_stamps: [{ id: EID, user_id: USER_ID, title_override: null, is_revoked: false, stamp_definition_id: null, visibility: "public", city: null, country: null }],
+    hidden_gems: [{ id: EID, name: null, description: null, neighborhood: null, status: "active", moderation_status: "approved", sensitivity_level: "public", merged_into: null, ...place }],
+    rent_buddy_profiles: [{ id: EID, user_id: null, display_name: null, tagline: null, bio: null, city: null, country: null, status: "active", admin_status: "active", risk_hold: false }],
+  };
+  const SEGMENTS = ["posts", "trips", "plan", "event", "place", "memory", "stamp", "gems", "buddy", "shared-moments"];
+
+  it("for every kind of link", async () => {
+    _setTestServiceClient(makeEntitySc(things) as any);
+    const vietnamese = Object.fromEntries(await Promise.all(SEGMENTS.map(async (segment) => [segment, shown((await getIn("vi-VN,vi;q=0.9,en;q=0.8", `/${segment}/${EID}`)).text)])));
+    assert.deepEqual(vietnamese, {
+      posts: ["Bài viết · Portava", "Một bài viết trên Portava.", "PORTAVA · BÀI VIẾT"],
+      trips: ["Chuyến đi · Portava", "Chuyến đi đến Da Nang, VN trên Portava.", "PORTAVA · CHUYẾN ĐI"],
+      plan: ["Kế hoạch chuyến đi · Portava", "Kế hoạch của một chuyến đi trên Portava.", "PORTAVA · KẾ HOẠCH"],
+      event: ["Sự kiện · Portava", "Một sự kiện ở Da Nang, VN trên Portava.", "PORTAVA · SỰ KIỆN"],
+      place: ["Địa điểm · Portava", "Da Nang, VN — trên Portava.", "PORTAVA · ĐỊA ĐIỂM"],
+      memory: ["Kỷ niệm · Portava", "Một kỷ niệm từ Da Nang, VN.", "PORTAVA · KỶ NIỆM"],
+      stamp: ["Con dấu · Hộ chiếu Portava", "Một con dấu hộ chiếu nhận được trên Portava.", "PORTAVA · CON DẤU"],
+      gems: ["Viên ngọc ẩn · Portava", "Một viên ngọc ẩn ở Da Nang, VN, trên Portava.", "PORTAVA · VIÊN NGỌC ẨN"],
+      buddy: ["Bạn đồng hành · Bạn đồng hành Portava", "Một bạn đồng hành địa phương trên Portava.", "PORTAVA · BẠN ĐỒNG HÀNH"],
+      "shared-moments": ["Portava", "Mở liên kết này trong Portava để xem. Chuyến đi, con dấu, sự kiện và bưu thiếp của du khách khắp thế giới.", "PORTAVA"],
+    });
+  });
+
+  it("with nothing of ours left in English, from right to left in Arabic, and a cache that keeps the languages apart", async () => {
+    _setTestServiceClient(makeEntitySc({ ...things, profiles: [publicProfile({ bio: null })] }) as any);
+    // Every run of English words that stands between two values.
+    const english = Object.values(en.sharePages).flatMap((text) => text.split(/\{\w+\}/)).filter((piece) => /[a-z]{3} (.* )?[a-z]{2}/i.test(piece));
+    assert.ok(english.length > 40);
+    for (const [language, direction] of [["vi", "ltr"], ["ar", "rtl"]] as const) {
+      for (const path of [...SEGMENTS.map((segment) => `/${segment}/${EID}`), "/u/wanderer", "/u/nobody_here", "/invite/some-token"]) {
+        const { headers, text } = await getIn(language, path);
+        assert.match(text, new RegExp(`<html lang="${language}" dir="${direction}">`), path);
+        assert.match(headers["vary"] ?? "", /Accept-Language/i, path);
+        const words = text.replace(/<style>[\s\S]*<\/style>/, "").replace(/\u2068|\u2069/g, "");
+        for (const piece of english) assert.ok(!words.includes(piece.replace(/&/g, "&amp;").replace(/'/g, "&#39;")), `${language} ${path}: ${piece}`);
+      }
+    }
+  });
+
+  it("for a passport, one that nobody has, and an invitation", async () => {
+    _setTestServiceClient(makeFakeSc({ profile: publicProfile({ bio: null }), privacyRows: [] }) as any);
+    const passport = await getIn("ar", "/u/wanderer");
+    assert.deepEqual(shown(passport.text), ["\u2068@wanderer\u2069 · جواز سفر Portava", "إليك جواز سفر \u2068@wanderer\u2069 على Portava.", "PORTAVA · جواز السفر"]);
+    assert.match(passport.text, />الفتح في Portava<\/a>/);
+    const missing = await getIn("vi", "/u/nobody_here");
+    assert.equal(missing.status, 404);
+    assert.match(missing.text, /<title>Không tìm thấy · Portava<\/title>[\s\S]*<h1>Không tìm thấy du khách này<\/h1>/);
+    const invite = await getIn("vi", "/invite/some-token");
+    assert.deepEqual(shown(invite.text), ["Bạn được mời tham gia một chuyến đi · Portava", "Mở lời mời này trong Portava để xem chuyến đi và tham gia.", "PORTAVA · LỜI MỜI THAM GIA CHUYẾN ĐI"]);
+    assert.equal((await getIn("fr-FR,fr;q=0.9", "/invite/some-token")).text, (await getReq("/invite/some-token")).text);
   });
 });

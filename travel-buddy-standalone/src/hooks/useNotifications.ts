@@ -25,7 +25,7 @@ import { captureMessagingOwnerRequest, messagingOwnerToken } from '../services/m
 import { ownedApiEndpoint } from '../services/ownedApiRequest.ts';
 import { showNotificationToast } from '../components/NotificationToast.tsx';
 import { _connectOnce, STREAM_RECONNECT_BASE_MS, nextStreamReconnectDelay, grownReconnectDelay } from './notificationStreamUtils.ts';
-import { denyNotifications, emitNotificationEvent, subscribeNotificationEvents, notifyInboxChange, subscribeNotificationChanges } from '../services/notificationEvents.ts';
+import { denyNotifications, emitNotificationEvent, subscribeNotificationEvents, notifyInboxChange, subscribeNotificationChanges } from '../services/notificationEvents.ts'; import { tr } from '../i18n/index.ts';
 
 // Poll intervals are relaxed because the SSE-fed notification event bus
 // (subscribeNotificationEvents) delivers realtime updates; polling is now a
@@ -149,7 +149,7 @@ export function useNotifications(params: ListNotificationsParams = {}) {
     page.pending.delete(key);
     if (!scope.isCurrent()) return false;
     update(prev => ({ ...prev, pending: prev.pending - 1,
-      error: ok ? prev.error : 'Change not confirmed. Refresh and try again.' }));
+      error: ok ? prev.error : tr('ui.changeNotConfirmedRefreshTryAgain') }));
     // Re-read even after a lost reply. Never invent read timestamps or assume that every item changed.
     notifyInboxChange(ok && action !== 'all' ? { kind: action, id } : { kind: 'refresh' });
     return ok;
@@ -160,8 +160,8 @@ export function useNotifications(params: ListNotificationsParams = {}) {
 
   const notifications = useVisibleRows(state.rows);
   return { notifications, total: state.total, loading: scope.enabled && state.loading,
-    error: !scope.enabled ? 'Notifications unavailable. Check your sign-in.' :
-      state.error ?? (state.loadFailure ? 'Could not load notifications. Try again.' : null),
+    error: !scope.enabled ? tr('ui.notificationsUnavailableCheckSign') :
+      state.error ?? (state.loadFailure ? tr('ui.couldNotLoadNotificationsTryAgain') : null),
     loadingMore: state.loadingMore, moreFailed: state.loadFailure === 'page' && !state.error,
     pending: state.pending, scope, isCurrent,
     unreadCount: notifications.filter(n => !n.readAt).length, reload, loadMore, markRead, markAllRead, dismiss };
@@ -352,7 +352,7 @@ export function useNotificationPreferences() {
     if (!scope.isCurrent() || ticket !== request.seq) return false;
     const data = res.data;
     if (!res.ok || !data || data.preferences?.userId !== scope.owner?.ownerId || !Array.isArray(data.categoryPreferences)) {
-      update(() => ({ ...EMPTY_PREFS, loading: false, error: 'Could not load notification settings.' }));
+      update(() => ({ ...EMPTY_PREFS, loading: false, error: tr('ui.couldNotLoadNotificationSettings') }));
       return false;
     }
     update(prev => ({ ...prev, preferences: data.preferences, categoryPreferences: data.categoryPreferences, loading: false }));
@@ -374,10 +374,10 @@ export function useNotificationPreferences() {
     request.saving = false;
     if (!scope.isCurrent()) return false;
     const ok = res.ok && res.data?.preferences?.userId === scope.owner?.ownerId && confirmed;
-    update(prev => ({ ...prev, saving: false, error: ok ? null : 'Change not confirmed. Check your settings and try again.' }));
+    update(prev => ({ ...prev, saving: false, error: ok ? null : tr('ui.changeNotConfirmedCheckSettingsTryAgain') }));
     return ok;
   }, [request, reload, scope, state.preferences, update]);
 
   return { ...state, loading: scope.enabled && state.loading,
-    error: scope.enabled ? state.error : 'Check your sign-in to view settings.', reload, save };
+    error: scope.enabled ? state.error : tr('ui.checkSignViewSettings'), reload, save };
 }

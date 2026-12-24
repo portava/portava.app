@@ -25,9 +25,9 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
-import { ArrowLeft, Navigation, SlidersHorizontal } from 'lucide-react-native';
+import { Navigation, SlidersHorizontal } from 'lucide-react-native'; import { ArrowLeft } from '../icons/directional.tsx';
 import { radius, space, avatar, icon, type as t } from '../../theme/tokens.ts';
-import { mapChrome } from '../../theme/mapChrome.ts';
+import { mapChrome } from '../../theme/mapChrome.ts'; import { tr } from '../../i18n/index.ts';
 
 export interface MapTopControlsProps {
   /** Camera ref forwarded from the map screen so Recenter can call setCamera. */
@@ -99,7 +99,7 @@ export function MapTopControls({
           style={s.btn}
           onPress={() => router.back()}
           hitSlop={8}
-          accessibilityLabel="Back"
+          accessibilityLabel={tr('common.back')}
           accessibilityRole="button"
         >
           <ArrowLeft size={icon.s18} color={mapChrome.textOnDark} />
@@ -118,7 +118,7 @@ export function MapTopControls({
             style={s.btn}
             onPress={handleRecenter}
             hitSlop={8}
-            accessibilityLabel="Recenter map"
+            accessibilityLabel={tr('map.recenterMap')}
             accessibilityRole="button"
           >
             <Navigation size={icon.s18} color={mapChrome.signal} />
@@ -130,7 +130,7 @@ export function MapTopControls({
           style={s.btn}
           onPress={onFiltersPress}
           hitSlop={8}
-          accessibilityLabel="Open filters"
+          accessibilityLabel={tr('map.openFilters')}
           accessibilityRole="button"
         >
           <SlidersHorizontal size={icon.s18} color={mapChrome.textOnDarkMute} />

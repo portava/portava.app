@@ -23,22 +23,22 @@ import { attendanceMark, attendanceMarkingOpen, type AttendanceMark } from '../.
 import { Avatar } from '../ui.tsx';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { VerifiedBadge } from '../trust/VerifiedBadge.tsx'; // census-trust TV-2c
-import { UserIdentityLink } from '../interaction/UserIdentityLink.tsx';
+import { UserIdentityLink } from '../interaction/UserIdentityLink.tsx'; import { formatTime, tr } from '../../i18n/index.ts';
 
 interface Props {
   event: Pick<EventDetail, 'id' | 'state'>;
 }
 
 const MARK_LABEL: Record<AttendanceMark, string> = {
-  confirmed: 'Attended',
-  no_show: 'No-show',
-  checked_in: 'Checked in',
-  unmarked: 'Not checked in',
+  confirmed: tr('events.attended'),
+  no_show: tr('events.noShow'),
+  checked_in: tr('events.checkedIn'),
+  unmarked: tr('events.notCheckedIn'),
 };
 
 function clock(iso: string | null): string {
   if (!iso) return '';
-  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return formatTime(iso, { hour: '2-digit', minute: '2-digit' });
 }
 
 export function EventAttendancePanel({ event }: Props) {
@@ -53,7 +53,7 @@ export function EventAttendancePanel({ event }: Props) {
     setError(null);
     const res = await getEventAttendees(event.id);
     if (res.ok && Array.isArray(res.data?.attendees)) setRows(res.data!.attendees);
-    else { setRows(null); setError(res.message ?? "We couldn't load the attendance list."); }
+    else { setRows(null); setError(res.message ?? tr('events.weCouldntLoadAttendanceList')); }
     setLoading(false);
   }, [event.id]);
 
@@ -70,7 +70,7 @@ export function EventAttendancePanel({ event }: Props) {
       : await markNoShow(event.id, row.userId);
     setBusyId(null);
     if (!res.ok) {
-      setRowError({ userId: row.userId, message: res.message ?? 'That did not save. Please try again.' });
+      setRowError({ userId: row.userId, message: res.message ?? tr('events.thatDidNotSavePleaseTryAgain') });
       return;
     }
     const at = kind === 'confirm' ? (res.data as { confirmedAt?: string } | null)?.confirmedAt : (res.data as { noShowAt?: string } | null)?.noShowAt;
@@ -85,9 +85,9 @@ export function EventAttendancePanel({ event }: Props) {
   if (error || !rows) {
     return (
       <View style={s.empty} testID="attendance-error">
-        <Text style={s.emptyText}>{error ?? "We couldn't load the attendance list."}</Text>
-        <Pressable style={s.retryBtn} onPress={load} accessibilityRole="button" accessibilityLabel="Retry">
-          <Text style={s.retryText}>Retry</Text>
+        <Text style={s.emptyText}>{error ?? tr('events.weCouldntLoadAttendanceList')}</Text>
+        <Pressable style={s.retryBtn} onPress={load} accessibilityRole="button" accessibilityLabel={tr('common.retry')}>
+          <Text style={s.retryText}>{tr('common.retry')}</Text>
         </Pressable>
       </View>
     );
@@ -97,14 +97,14 @@ export function EventAttendancePanel({ event }: Props) {
 
   return (
     <View style={{ gap: space.sm }} testID="attendance-list">
-      <Text style={s.summary}>{`${rows.length} going · ${checkedIn} checked in`}</Text>
+      <Text style={s.summary}>{`${tr('events.goingCount', { count: rows.length })} · ${tr('events.checkedInCount', { count: checkedIn })}`}</Text>
       {!open && (
         <Text style={s.note} testID="attendance-not-open">
-          You can confirm attendance and mark no-shows once the event has started.
+          {tr('events.youCanConfirmAttendanceMarkNoShows')}
         </Text>
       )}
       {rows.length === 0 ? (
-        <View style={s.empty}><Text style={s.emptyText}>Nobody is going yet</Text></View>
+        <View style={s.empty}><Text style={s.emptyText}>{tr('events.nobodyIsGoingYet')}</Text></View>
       ) : rows.map((r) => {
         const m = attendanceMark(r);
         const busy = busyId === r.userId;
@@ -113,13 +113,13 @@ export function EventAttendancePanel({ event }: Props) {
             <Avatar uri={r.avatarUrl ?? ''} size={36} />
             <View style={{ flex: 1 }}>
               <UserIdentityLink groupIdentityText userId={r.userId} handle={r.handle} style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Text style={s.name} numberOfLines={1}>{r.displayName ?? (r.handle ? `@${r.handle}` : 'Traveler')}</Text>
+                <Text style={s.name} numberOfLines={1}>{r.displayName ?? (r.handle ? `@${r.handle}` : tr('events.traveler'))}</Text>
                 <VerifiedBadge badge={r.identityBadge} size={12} />
               </UserIdentityLink>
               <View style={s.markRow}>
                 {m === 'checked_in' && <MapPinCheck size={12} color={color.success} />}
                 <Text style={[s.mark, m === 'no_show' && { color: '#DC2626' }, m === 'confirmed' && { color: color.success }]}>
-                  {MARK_LABEL[m]}{r.checkedInAt ? ` · checked in ${clock(r.checkedInAt)}` : ''}
+                  {MARK_LABEL[m]}{r.checkedInAt ? ` · ${tr('events.checkedIn2', { clock: clock(r.checkedInAt) })}` : ''}
                 </Text>
               </View>
               {rowError?.userId === r.userId && <Text style={s.error}>{rowError.message}</Text>}
@@ -131,7 +131,7 @@ export function EventAttendancePanel({ event }: Props) {
                   style={[s.actBtn, m === 'confirmed' && s.actBtnOn]}
                   onPress={() => mark(r, 'confirm')}
                   accessibilityRole="button"
-                  accessibilityLabel={`Confirm ${r.handle ?? 'attendee'} attended`}
+                  accessibilityLabel={tr('events.confirmAttended', { handle: r.handle ?? tr('events.attendee') })}
                   hitSlop={6}
                 >
                   <UserCheck size={15} color={m === 'confirmed' ? color.onInk : color.success} />
@@ -141,7 +141,7 @@ export function EventAttendancePanel({ event }: Props) {
                   style={[s.actBtn, m === 'no_show' && s.actBtnNoShow]}
                   onPress={() => mark(r, 'no_show')}
                   accessibilityRole="button"
-                  accessibilityLabel={`Mark ${r.handle ?? 'attendee'} as a no-show`}
+                  accessibilityLabel={tr('events.markNoShow', { handle: r.handle ?? tr('events.attendee') })}
                   hitSlop={6}
                 >
                   <UserX size={15} color={m === 'no_show' ? color.onInk : '#DC2626'} />
@@ -152,7 +152,7 @@ export function EventAttendancePanel({ event }: Props) {
         );
       })}
       {open && rows.length > 0 && (
-        <Text style={s.note}>Confirming attendance credits the attendee's reliability; a no-show counts against it.</Text>
+        <Text style={s.note}>{tr('events.confirmingAttendanceCreditsAttendees')}</Text>
       )}
     </View>
   );

@@ -19,7 +19,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MapPin, X, Navigation } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow, avatar } from '../../theme/tokens.ts';
 import { usePlanPicker } from '../PlanPickerController.tsx';
-import type { MediaFeedPlace } from '../../types/media.ts';
+import type { MediaFeedPlace } from '../../types/media.ts'; import { placeWithCountry, tr, withoutMarks } from '../../i18n/index.ts';
 
 const { width: SCREEN_W } = Dimensions.get('window');
 
@@ -48,7 +48,7 @@ export function RouteItPlaceSheet({
     openPlanPicker({
       id: place?.id ?? mediaId,
       type: 'place',
-      title: mediaTitle ?? place?.name ?? 'Video location',
+      title: mediaTitle ?? place?.name ?? withoutMarks(tr('itinerary.videoLocation')),
       city: place?.city ?? undefined,
       locationName: locationParts.join(', ') || undefined,
       lat: place?.lat ?? null,
@@ -71,9 +71,9 @@ export function RouteItPlaceSheet({
         {/* Header */}
         <View style={s.header}>
           <Navigation size={18} color={color.signal} />
-          <Text style={s.title}>Route It</Text>
+          <Text style={s.title}>{tr('itinerary.routeIt')}</Text>
           <View style={{ flex: 1 }} />
-          <Pressable accessibilityRole="button" accessibilityLabel="Close Route It" onPress={onClose} hitSlop={8} style={s.closeBtn}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('itinerary.closeRouteIt')} onPress={onClose} hitSlop={8} style={s.closeBtn}>
             <X size={18} color={color.ink} />
           </Pressable>
         </View>
@@ -91,7 +91,7 @@ export function RouteItPlaceSheet({
                 </Text>
                 {(place.city || place.country) ? (
                   <Text style={s.placeMeta} numberOfLines={1}>
-                    {[place.city, place.country].filter(Boolean).join(', ')}
+                    {placeWithCountry(place.city, place.country)}
                   </Text>
                 ) : null}
               </View>
@@ -105,7 +105,7 @@ export function RouteItPlaceSheet({
                 }}
                 style={s.mapThumb}
                 resizeMode="cover"
-                accessibilityLabel={`Map showing ${place.name}`}
+                accessibilityLabel={tr('itinerary.mapShowing', { name: place.name })}
               />
             ) : (
               <View style={s.mapThumb}>
@@ -121,19 +121,19 @@ export function RouteItPlaceSheet({
               style={({ pressed }) => [s.addBtn, pressed && s.addBtnPressed]}
               onPress={handleAddToTrip}
               accessibilityRole="button"
-              accessibilityLabel="Add to Trip"
+              accessibilityLabel={tr('itinerary.addToTrip')}
             >
               <Navigation size={16} color={color.onInk} />
-              <Text style={s.addBtnText}>Add to Trip</Text>
+              <Text style={s.addBtnText}>{tr('itinerary.addToTrip')}</Text>
             </Pressable>
           </View>
         ) : (
           /* No location state */
           <View style={s.emptyWrap}>
             <MapPin size={32} color={color.faint} />
-            <Text style={s.emptyTitle}>No location on this video</Text>
+            <Text style={s.emptyTitle}>{tr('itinerary.noLocationVideo')}</Text>
             <Text style={s.emptyBody}>
-              The creator hasn't added a place to this video yet.
+              {tr('itinerary.theCreatorHasntAddedPlaceVideoYet')}
             </Text>
           </View>
         )}

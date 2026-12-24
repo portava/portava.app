@@ -18,7 +18,7 @@ import {
   View,
 } from 'react-native';
 import { router } from 'expo-router';
-import { ArrowLeft, CheckCircle2, Database, RefreshCw, TriangleAlert } from 'lucide-react-native';
+import { CheckCircle2, Database, RefreshCw, TriangleAlert } from 'lucide-react-native'; import { ArrowLeft } from '../../src/components/icons/directional';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { adminGet } from '../../src/services/adminApi'; import { PROVIDER_ANSWER_MS } from '../../src/lib/answerWithin';
 import { useSession } from '../../src/context/SessionContext';
@@ -28,13 +28,13 @@ import {
   applyDriftLoadResult,
   driftCount,
   type SchemaDriftReport,
-} from '../../src/screens/admin/schemaDrift.machine';
+} from '../../src/screens/admin/schemaDrift.machine'; import { formatDate, formatTime } from '../../src/i18n/index.ts';
 
 function formatDateTime(iso: string): string {
   if (!iso) return '';
   const d = new Date(iso);
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) +
-    ' ' + d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  return formatDate(d, { month: 'short', day: 'numeric', year: 'numeric' }) +
+    ' ' + formatTime(d, { hour: '2-digit', minute: '2-digit' });
 }
 
 // ── Pieces ────────────────────────────────────────────────────────────────────

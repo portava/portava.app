@@ -2,7 +2,7 @@
  * DELIVERED is backed by a device ACK after the sequence cutover. Older servers
  * retain delivered:null rather than inventing a delivery event. */
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
-import { captureMessagingOwnerRequest, messagingOwnerToken } from '../../../services/messagingOwnerRequest.ts';
+import { captureMessagingOwnerRequest, messagingOwnerToken } from '../../../services/messagingOwnerRequest.ts'; import { failureWords } from '../lib/failureWords.ts'; import { tr } from '../../../i18n/index.ts';
 
 /** §7.1's lifecycle, as much of it as this deployment can actually report. */
 export type ReceiptStatus = 'SENT' | 'DELIVERED' | 'SEEN';
@@ -39,7 +39,7 @@ export interface MessageReceipt {
  * DELIVERED is absent — that explanation is the honest part.
  */
 export const DELIVERED_UNAVAILABLE_CLIENT =
-  'No delivery signal exists on this deployment: there is no per-device ' +
+  'No delivery signal exists on this deployment: there is no per-device ' + // i18n-ignore: for developers, shown nowhere
   'acknowledgement and no lastDeliveredSequence column, so DELIVERED cannot be ' +
   'reported as true or false.';
 
@@ -103,7 +103,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<LifecycleResul
     }
     return { ok: true, data: body as T };
   } catch (e) {
-    return { ok: false, error: 'network', message: e instanceof Error ? e.message : undefined };
+    return { ok: false, error: 'network', message: failureWords(e) };
   }
 }
 
@@ -125,9 +125,9 @@ export async function unsendMessage(
  * knows whether it was.
  */
 export function receiptLabel(receipt: MessageReceipt): string {
-  if (receipt.seenBy === 0) return receipt.delivered ? 'Delivered' : 'Sent';
-  if (receipt.recipientCount <= 1) return 'Seen';
-  return `Seen by ${receipt.seenBy}`;
+  if (receipt.seenBy === 0) return receipt.delivered ? tr('telegraph.delivered') : tr('telegraph.sent');
+  if (receipt.recipientCount <= 1) return tr('telegraph.seen');
+  return tr('telegraph.seenBy', { count: receipt.seenBy });
 }
 
 /** One member's read position, as the two chat screens already hold it. */

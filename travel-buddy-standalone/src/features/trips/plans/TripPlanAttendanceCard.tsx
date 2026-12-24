@@ -26,7 +26,7 @@ import { useLatestRead } from '../shared/latestRead.ts';
 import { fetchTripPlan, type TripPlanResult } from '../planning/tripPlan.ts';
 import { fetchTripStructure, type StructureRead } from '../planning/tripDecisions.ts';
 import { OFFERED_ATTENDANCE, myAttendance, goingCount, type AttendanceState, type OfferedAttendance } from './tripAttendancePayloads.ts';
-import { setAttendance, attendanceKey, type AttendanceResult } from './tripAttendance.ts';
+import { setAttendance, attendanceKey, type AttendanceResult } from './tripAttendance.ts'; import { tr } from '../../../i18n/index.ts'; import { TripPlanReadError } from '../shared/tripApi.ts'; import { noAnswerText } from '../shared/tripWords.ts';
 
 interface Props {
   tripId: string;
@@ -41,17 +41,17 @@ type PlansRead = { state: 'ok'; plans: Array<{ id: string; title: string }> } | 
 type Target = OfferedAttendance | 'leave';
 type Attempt = { current: AttendanceState | null; target: Target; key: string; result: AttendanceResult | 'pending' };
 
-const LABEL: Record<AttendanceState, string> = { going: 'Going', maybe: 'Maybe', cant_go: "Can't go", interested: 'Interested', left: 'Left' };
+const LABEL: Record<AttendanceState, string> = { going: tr('itinerary.attendGoing'), maybe: tr('itinerary.attendMaybe'), cant_go: tr('itinerary.cantGo'), interested: tr('itinerary.attendInterested'), left: tr('itinerary.left') };
 /** §3.3's terminal states: nothing left to attend. */
 const CLOSED = new Set(['done', 'cancelled', 'skipped']);
 
 async function readPlans(load: (tripId: string) => Promise<TripPlanResult>, tripId: string): Promise<PlansRead> {
   try {
     const r = await load(tripId);
-    if (!r || !Array.isArray(r.items)) return { state: 'unavailable', detail: 'unreadable response' };
+    if (!r || !Array.isArray(r.items)) return { state: 'unavailable', detail: tr('itinerary.unreadableResponse') };
     return { state: 'ok', plans: r.items.filter((p) => p && typeof p.id === 'string' && !CLOSED.has(String(p.status))).map((p) => ({ id: p.id, title: p.title })) };
   } catch (e: unknown) {
-    return { state: 'unavailable', detail: e instanceof Error ? e.message : 'network error' };
+    return { state: 'unavailable', detail: e instanceof TripPlanReadError ? e.detail : noAnswerText(e) };
   }
 }
 
@@ -78,7 +78,7 @@ function ViewerAttendance({ tripId, currentUserId, loadPlans = fetchTripPlan, lo
     const p = beginPlans(); const st = beginStructure();
     void Promise.all([
       readPlans(loadPlans, tripId),
-      loadStructure(tripId).catch((e: unknown): StructureRead => ({ state: 'unavailable', detail: e instanceof Error ? e.message : 'unexpected error' })),
+      loadStructure(tripId).catch((e: unknown): StructureRead => ({ state: 'unavailable', detail: e instanceof Error ? e.message : tr('itinerary.unexpectedError') })),
     ]).then(([pr, sr]) => { if (p()) setPlans(pr); if (st()) setStructure(sr); });
   }, [tripId, loadPlans, loadStructure, beginPlans, beginStructure]);
   useEffect(() => { fetchBoth(); }, [fetchBoth]);
@@ -88,7 +88,7 @@ function ViewerAttendance({ tripId, currentUserId, loadPlans = fetchTripPlan, lo
   const rereadAttendance = useCallback(async () => {
     const st = beginStructure();
     try { const r = await loadStructure(tripId); if (st()) setStructure(r); }
-    catch (e: unknown) { if (st()) setStructure({ state: 'unavailable', detail: e instanceof Error ? e.message : 'unexpected error' }); }
+    catch (e: unknown) { if (st()) setStructure({ state: 'unavailable', detail: e instanceof Error ? e.message : tr('itinerary.unexpectedError') }); }
   }, [tripId, loadStructure, beginStructure]);
 
   const send = useCallback(async (planId: string, current: AttendanceState | null, target: Target, key: string) => {
@@ -101,7 +101,7 @@ function ViewerAttendance({ tripId, currentUserId, loadPlans = fetchTripPlan, lo
   }, [tripId, answer, rereadAttendance]);
 
   if (plans === undefined || structure === undefined) {
-    return <View style={s.wrap} testID="plan-attendance-loading"><ActivityIndicator size="small" color={color.signal} style={{ margin: space.lg }} accessibilityLabel="Reading who's going" /></View>;
+    return <View style={s.wrap} testID="plan-attendance-loading"><ActivityIndicator size="small" color={color.signal} style={{ margin: space.lg }} accessibilityLabel={tr('itinerary.readingWhosGoing')} /></View>;
   }
   if (structure.state === 'off') return null;
   if (plans.state !== 'ok' || structure.state !== 'ok') {
@@ -111,10 +111,10 @@ function ViewerAttendance({ tripId, currentUserId, loadPlans = fetchTripPlan, lo
         <View style={s.row}>
           <Users size={14} color={color.mute} />
           <View style={{ flex: 1 }}>
-            <Text style={s.title}>Who&apos;s going</Text>
-            <Text style={[s.detail, { color: color.signalStrong }]}>Couldn&apos;t read this trip&apos;s plans and who&apos;s going — {detail}. That isn&apos;t the same as nobody going.</Text>
-            <Pressable onPress={readAll} style={s.button} testID="plan-attendance-reread" accessibilityRole="button" accessibilityLabel="Read who's going again">
-              <Text style={s.buttonText}>Try again</Text>
+            <Text style={s.title}>{tr('itinerary.whosGoing')}</Text>
+            <Text style={[s.detail, { color: color.signalStrong }]}>{tr('itinerary.couldntReadTripsPlansWhosGoingIsnt', { detail })}</Text>
+            <Pressable onPress={readAll} style={s.button} testID="plan-attendance-reread" accessibilityRole="button" accessibilityLabel={tr('itinerary.readWhosGoingAgain')}>
+              <Text style={s.buttonText}>{tr('common.tryAgain')}</Text>
             </Pressable>
           </View>
         </View>
@@ -127,7 +127,7 @@ function ViewerAttendance({ tripId, currentUserId, loadPlans = fetchTripPlan, lo
   const attendance = structure.structure.planAttendance;
   return (
     <View style={s.wrap} testID="plan-attendance-card">
-      <Text style={s.heading}>Who&apos;s going</Text>
+      <Text style={s.heading}>{tr('itinerary.whosGoing')}</Text>
       {plans.plans.map((plan) => {
         const mine = myAttendance(attendance, plan.id, currentUserId);
         const going = goingCount(attendance, plan.id);
@@ -140,7 +140,7 @@ function ViewerAttendance({ tripId, currentUserId, loadPlans = fetchTripPlan, lo
             <View style={{ flex: 1 }}>
               <Text style={s.title}>{plan.title}</Text>
               <Text style={s.detail} testID={`plan-attendance-summary-${plan.id}`}>
-                {going === null ? 'No one has answered yet' : `${going} going`} · {mine ? `You: ${LABEL[mine]}` : "You haven't answered"}
+                {going === null ? tr('itinerary.noOneHasAnsweredYet') : tr('itinerary.going', { count: going })} · {mine ? tr('itinerary.you', { label: LABEL[mine] }) : tr('itinerary.youHaventAnswered')}
               </Text>
               <View style={s.buttons}>
                 {OFFERED_ATTENDANCE.map((target) => (
@@ -157,25 +157,25 @@ function ViewerAttendance({ tripId, currentUserId, loadPlans = fetchTripPlan, lo
                   <Pressable
                     disabled={busy} onPress={() => void send(plan.id, mine, 'leave', attendanceKey(plan.id, 'leave'))}
                     style={[s.button, busy && { opacity: 0.5 }]} testID={`plan-attendance-${plan.id}-leave`}
-                    accessibilityRole="button" accessibilityLabel={`Leave — ${plan.title}`} accessibilityState={{ disabled: busy }}
+                    accessibilityRole="button" accessibilityLabel={tr('itinerary.leave', { title: plan.title })} accessibilityState={{ disabled: busy }}
                   >
-                    <Text style={s.buttonText}>Leave</Text>
+                    <Text style={s.buttonText}>{tr('common.leave')}</Text>
                   </Pressable>
                 ) : null}
               </View>
-              {busy ? <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID={`plan-attendance-busy-${plan.id}`} accessibilityLabel="Saving your answer" /> : null}
+              {busy ? <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID={`plan-attendance-busy-${plan.id}`} accessibilityLabel={tr('itinerary.savingYourAnswer')} /> : null}
               {res?.state === 'recorded' ? (
                 <View style={s.inline} testID={`plan-attendance-recorded-${plan.id}`}>
                   <CheckCircle2 size={12} color={color.success} />
-                  <Text style={[s.detail, { color: color.success, marginTop: 0 }]}>{a!.target === 'leave' ? 'You left this plan' : 'Answer saved'}{res.duplicate ? ' (already was)' : ''}</Text>
+                  <Text style={[s.detail, { color: color.success, marginTop: 0 }]}>{a!.target === 'leave' ? tr(res.duplicate ? 'itinerary.youLeftThisPlanAlready' : 'itinerary.youLeftThisPlan') : tr(res.duplicate ? 'itinerary.answerSavedAlready' : 'itinerary.answerSaved')}</Text>
                 </View>
               ) : res?.state === 'refused' ? (
-                <Text style={[s.detail, { color: color.signalStrong }]} testID={`plan-attendance-refused-${plan.id}`}>Not changed — {res.detail}</Text>
+                <Text style={[s.detail, { color: color.signalStrong }]} testID={`plan-attendance-refused-${plan.id}`}>{tr('itinerary.notChanged', { detail: res.detail })}</Text>
               ) : res?.state === 'unavailable' ? (
                 <View testID={`plan-attendance-unavailable-${plan.id}`}>
-                  <Text style={[s.detail, { color: color.signalStrong }]}>Couldn&apos;t reach the trip — {res.detail}. Nothing was changed.</Text>
-                  <Pressable onPress={() => void send(plan.id, a!.current, a!.target, a!.key)} style={s.button} testID={`plan-attendance-retry-${plan.id}`} accessibilityRole="button" accessibilityLabel={`Try your answer on ${plan.title} again`}>
-                    <Text style={s.buttonText}>Try again</Text>
+                  <Text style={[s.detail, { color: color.signalStrong }]}>{tr('itinerary.couldntReachTripNothingChanged', { detail: res.detail })}</Text>
+                  <Pressable onPress={() => void send(plan.id, a!.current, a!.target, a!.key)} style={s.button} testID={`plan-attendance-retry-${plan.id}`} accessibilityRole="button" accessibilityLabel={tr('itinerary.tryAnswerAgain', { title: plan.title })}>
+                    <Text style={s.buttonText}>{tr('common.tryAgain')}</Text>
                   </Pressable>
                 </View>
               ) : null}

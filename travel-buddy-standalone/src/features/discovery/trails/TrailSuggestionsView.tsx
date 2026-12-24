@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-nati
 import { ds } from '../shared/discoveryStyles.ts';
 import { writeFailureText, type ApiRead } from '../shared/discoveryApi.ts';
 import { decideTrailSuggestion, getTrailSuggestions, type TrailSuggestion } from './trailsApi.ts';
-import { hrefForItem, SOURCE_LABEL } from './trailModel.ts';
+import { hrefForItem, SOURCE_LABEL } from './trailModel.ts'; import { tr } from '../../../i18n/index.ts';
 
 export function TrailSuggestionsView({ onNavigate, load = getTrailSuggestions, decide = decideTrailSuggestion }: {
   onNavigate: (href: string) => void; load?: typeof getTrailSuggestions; decide?: typeof decideTrailSuggestion;
@@ -17,22 +17,22 @@ export function TrailSuggestionsView({ onNavigate, load = getTrailSuggestions, d
       const result = await load();
       if (request === generation.current) setRead(result);
     } catch {
-      if (request === generation.current) setRead({ state: 'unavailable', detail: 'Connection interrupted. Please try again.' });
+      if (request === generation.current) setRead({ state: 'unavailable', detail: tr('gems.connectionInterruptedPleaseTryAgain') });
     }
   }, [load]);
   useEffect(() => { void run(); return () => { generation.current++; }; }, [run]);
   return <ScrollView testID="trail-suggestions">
-    <Text style={ds.notice}>Review requests to include your content in a Trail. Nothing is added until you accept.</Text>
+    <Text style={ds.notice}>{tr('gems.reviewRequestsIncludeContentTrailNothing')}</Text>
     {read === undefined ? <ActivityIndicator testID="trail-suggestions-loading" />
-      : read.state === 'off' ? <Text style={ds.notice}>Trail suggestions are currently unavailable.</Text>
+      : read.state === 'off' ? <Text style={ds.notice}>{tr('gems.trailSuggestionsCurrentlyUnavailable')}</Text>
       : read.state === 'unavailable' ? <View>
-        <Text style={ds.notice}>Your suggestions could not be loaded. Please try again.</Text>
-        <Pressable accessibilityRole="button" testID="trail-suggestions-retry" style={ds.button} onPress={() => { void run(); }}><Text style={ds.buttonText}>Try again</Text></Pressable>
+        <Text style={ds.notice}>{tr('gems.yourSuggestionsCouldNotLoadedPlease')}</Text>
+        <Pressable accessibilityRole="button" testID="trail-suggestions-retry" style={ds.button} onPress={() => { void run(); }}><Text style={ds.buttonText}>{tr('common.tryAgain')}</Text></Pressable>
       </View>
-      : read.data.length === 0 ? <Text style={ds.notice} testID="trail-suggestions-empty">No suggestions waiting for you.</Text>
+      : read.data.length === 0 ? <Text style={ds.notice} testID="trail-suggestions-empty">{tr('gems.noSuggestionsWaiting')}</Text>
       : <>
         {read.data.map((item) => <SuggestionRow key={item.id} item={item} decide={decide} onNavigate={onNavigate} />)}
-        <Pressable style={ds.button} accessibilityRole="button" testID="trail-suggestions-refresh" onPress={() => { void run(); }}><Text style={ds.buttonText}>Check for more suggestions</Text></Pressable>
+        <Pressable style={ds.button} accessibilityRole="button" testID="trail-suggestions-refresh" onPress={() => { void run(); }}><Text style={ds.buttonText}>{tr('gems.checkForMoreSuggestions')}</Text></Pressable>
       </>}
   </ScrollView>;
 }
@@ -54,23 +54,23 @@ function SuggestionRow({ item, onNavigate, decide }: {
       if (!alive.current) return;
       if (answer.state === 'done') setResult(answer.data.state);
       else setError(writeFailureText(answer));
-    } catch { if (alive.current) setError('Your decision could not be confirmed. Please try again.'); }
+    } catch { if (alive.current) setError(tr('gems.yourDecisionCouldNotConfirmedPlease')); }
     finally { pending.current = false; if (alive.current) setBusy(false); }
   };
   const href = hrefForItem(item);
   return <View style={ds.card} testID={`trail-suggestion-${item.id}`}>
-    <Text style={ds.heading}>{SOURCE_LABEL[item.sourceType] ?? 'Content'} suggestion</Text>
-    <Text style={ds.notice}>{item.relationship === 'primary' ? 'Main feature' : item.relationship === 'supporting' ? 'Related recommendation' : 'Trail recommendation'}</Text>
+    <Text style={ds.heading}>{tr('gems.suggestion', { sourceLabel: SOURCE_LABEL[item.sourceType] ?? tr('gems.content') })}</Text>
+    <Text style={ds.notice}>{item.relationship === 'primary' ? tr('gems.mainFeature') : item.relationship === 'supporting' ? tr('gems.relatedRecommendation') : tr('gems.trailRecommendation')}</Text>
     <View style={ds.chips}>
-      {href ? <Pressable accessibilityRole="button" style={ds.ghost} onPress={() => onNavigate(href)}><Text style={ds.ghostText}>View your content</Text></Pressable> : null}
-      <Pressable accessibilityRole="button" style={ds.ghost} onPress={() => onNavigate(`/trails/${encodeURIComponent(item.trailId)}`)}><Text style={ds.ghostText}>View Trail</Text></Pressable>
+      {href ? <Pressable accessibilityRole="button" style={ds.ghost} onPress={() => onNavigate(href)}><Text style={ds.ghostText}>{tr('gems.viewYourContent')}</Text></Pressable> : null}
+      <Pressable accessibilityRole="button" style={ds.ghost} onPress={() => onNavigate(`/trails/${encodeURIComponent(item.trailId)}`)}><Text style={ds.ghostText}>{tr('gems.viewTrail')}</Text></Pressable>
     </View>
-    {result ? <Text style={ds.notice} testID={`trail-suggestion-result-${item.id}`}>{result === 'accepted' ? 'Accepted. Your content is included in this Trail.' : 'Declined. Your content was not added.'}</Text> : <>
+    {result ? <Text style={ds.notice} testID={`trail-suggestion-result-${item.id}`}>{result === 'accepted' ? tr('gems.acceptedContentIncludedTrail') : tr('gems.declinedContentNotAdded')}</Text> : <>
       {error ? <Text style={ds.notice} accessibilityRole="alert" testID={`trail-suggestion-error-${item.id}`}>{error}</Text> : null}
       <View style={ds.chips}>
         {(['accept', 'decline'] as const).map((decision) => <Pressable key={decision} style={ds.ghost} accessibilityRole="button"
           disabled={busy} accessibilityState={{ busy }} testID={`trail-suggestion-${decision}-${item.id}`} onPress={() => { void apply(decision); }}>
-          <Text style={ds.ghostText}>{decision === 'accept' ? 'Accept' : 'Decline'}</Text>
+          <Text style={ds.ghostText}>{decision === 'accept' ? tr('common.accept') : tr('common.decline')}</Text>
         </Pressable>)}
       </View>
     </>}

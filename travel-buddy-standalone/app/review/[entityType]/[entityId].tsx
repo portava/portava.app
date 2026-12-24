@@ -32,11 +32,11 @@ import { NavBarFiller } from '../../../src/hooks/useNavBarCollapse';
 import { useMediaComposer } from '../../../src/hooks/useMediaComposer';
 import { MediaPickerButton } from '../../../src/components/ui/MediaPickerButton';
 import { MediaAttachmentTray } from '../../../src/components/ui/MediaAttachmentTray';
-import { icon } from '../../../src/theme/tokens';
+import { icon } from '../../../src/theme/tokens'; import { tr } from '../../../src/i18n/index.ts';
 
 // ── Star rating ───────────────────────────────────────────────────────────────
 
-const STAR_NAMES = ['1 star', '2 stars', '3 stars', '4 stars', '5 stars'];
+const STAR_NAMES = [1, 2, 3, 4, 5].map((count) => tr('posts.stars', { count }));
 
 // Required: each value is its own radio (named, checked or not). Choosing the
 // checked value again keeps it — a required rating has no clear. The group is
@@ -51,7 +51,7 @@ function StarRating({
   disabled?: boolean;
 }) {
   return (
-    <View style={s.stars} accessibilityRole="radiogroup" accessibilityLabel="Overall rating, required">
+    <View style={s.stars} accessibilityRole="radiogroup" accessibilityLabel={tr('posts.overallRatingRequired')}>
       {[1, 2, 3, 4, 5].map((star) => (
         <TouchableOpacity
           key={star}
@@ -197,13 +197,13 @@ export default function ReviewComposerScreen() {
 
   const submit = async () => {
     if (rating === 0) {
-      Alert.alert('Rating required', 'Please select a star rating before submitting.');
+      Alert.alert(tr('posts.ratingRequired'), tr('posts.pleaseSelectStarRatingBeforeSubmitting'));
       return;
     }
 
     const validType = ['event', 'trip', 'rent_buddy_booking', 'place'].includes(entityType ?? '');
     if (!validType || !entityId) {
-      Alert.alert('Error', 'Invalid review target. Please go back and try again.');
+      Alert.alert(tr('common.error'), tr('posts.invalidReviewTargetPleaseGoBackTry'));
       return;
     }
 
@@ -227,8 +227,8 @@ export default function ReviewComposerScreen() {
         if (preExistingErrors.length > 0) {
           const n = preExistingErrors.length;
           Alert.alert(
-            'Photo upload failed',
-            `${n} photo${n > 1 ? 's' : ''} could not be uploaded. Remove ${n > 1 ? 'them' : 'it'} or retry before submitting.`,
+            tr('posts.photoUploadFailed'),
+            tr('posts.photosCouldNotUploadedRemoveThemRetry', { count: n }),
           );
           setSaving(false);
           return;
@@ -248,8 +248,8 @@ export default function ReviewComposerScreen() {
         ).length;
         if (failCount > 0) {
           Alert.alert(
-            'Photo upload failed',
-            `${failCount} photo${failCount > 1 ? 's' : ''} could not be uploaded. Remove ${failCount > 1 ? 'them' : 'it'} or retry before submitting.`,
+            tr('posts.photoUploadFailed'),
+            tr('posts.photosCouldNotUploadedRemoveThemRetry', { count: failCount }),
           );
           setSaving(false);
           return;
@@ -272,8 +272,8 @@ export default function ReviewComposerScreen() {
           ...(photosPayload !== undefined ? { photos: photosPayload } : {}),
         });
         clearReviewDraft(AsyncStorage, entityType!, entityId);
-        Alert.alert('Review updated', 'Your review has been updated.', [
-          { text: 'OK', onPress: () => router.back() },
+        Alert.alert(tr('posts.reviewUpdated'), tr('posts.yourReviewHasBeenUpdated'), [
+          { text: tr('common.ok'), onPress: () => router.back() },
         ]);
       } else if (entityType === 'event') {
         await createEventReview({
@@ -283,8 +283,8 @@ export default function ReviewComposerScreen() {
           anonymous,
         });
         clearReviewDraft(AsyncStorage, entityType!, entityId);
-        Alert.alert('Review submitted', 'Thank you for your review!', [
-          { text: 'OK', onPress: () => router.back() },
+        Alert.alert(tr('posts.reviewSubmitted'), tr('posts.thankReview'), [
+          { text: tr('common.ok'), onPress: () => router.back() },
         ]);
       } else {
         await createReview({
@@ -297,8 +297,8 @@ export default function ReviewComposerScreen() {
           ...(photosPayload !== undefined ? { photos: photosPayload } : {}),
         });
         clearReviewDraft(AsyncStorage, entityType!, entityId);
-        Alert.alert('Review submitted', 'Thank you for your review!', [
-          { text: 'OK', onPress: () => router.back() },
+        Alert.alert(tr('posts.reviewSubmitted'), tr('posts.thankReview'), [
+          { text: tr('common.ok'), onPress: () => router.back() },
         ]);
       }
     } catch (e: any) {
@@ -314,11 +314,11 @@ export default function ReviewComposerScreen() {
       } else {
         const code = (e as any).code;
         if (code === 'duplicate_review') {
-          Alert.alert('Already reviewed', 'You have already submitted a review for this.');
+          Alert.alert(tr('posts.alreadyReviewed'), tr('posts.youHaveAlreadySubmittedReview'));
         } else if (code === 'review_not_eligible') {
-          Alert.alert('Not eligible', entityType === 'trip' ? 'You can review a trip once it is over, if you are on it. A cancelled or archived trip cannot be reviewed.' : 'You need confirmed attendance to leave a review.');
+          Alert.alert(tr('posts.notEligible'), entityType === 'trip' ? tr('posts.youCanReviewTripOnceOverIf') : tr('posts.youNeedConfirmedAttendanceLeaveReview'));
         } else {
-          Alert.alert('Error', e?.message ?? 'Could not submit review. Please try again.');
+          Alert.alert(tr('common.error'), e?.message ?? tr('posts.couldNotSubmitReviewPleaseTryAgain'));
         }
       }
     } finally {
@@ -326,15 +326,15 @@ export default function ReviewComposerScreen() {
     }
   };
 
-  const displayName = entityName ?? 'this experience';
-  const entityLabel =
+  const displayName = entityName ?? tr('posts.thisExperience');
+  const subtitle =
     entityType === 'event'
-      ? 'Event'
+      ? tr('posts.reviewedEvent', { name: displayName })
       : entityType === 'trip'
-      ? 'Trip'
+      ? tr('posts.reviewedTrip', { name: displayName })
       : entityType === 'place'
-      ? 'Place'
-      : 'Booking';
+      ? tr('posts.reviewedPlace', { name: displayName })
+      : tr('posts.reviewedBooking', { name: displayName });
 
   if (loading) {
     return (
@@ -350,14 +350,14 @@ export default function ReviewComposerScreen() {
       {/* Header */}
       <View style={s.header}>
         <Text style={s.title}>
-          {isEditing ? 'Edit Your Review' : 'Leave a Review'}
+          {isEditing ? tr('posts.editYourReview2') : tr('posts.leaveAReview')}
         </Text>
         <Text style={s.subtitle} numberOfLines={2}>
-          {entityLabel}: {displayName}
+          {subtitle}
         </Text>
         {isEditing && (
           <Text style={s.editNote}>
-            Your previous rating and comments are pre-filled below. Make any changes and tap "Update Review".
+            {tr('posts.yourPreviousRatingCommentsPreFilled')}
           </Text>
         )}
       </View>
@@ -366,25 +366,25 @@ export default function ReviewComposerScreen() {
       {hasDraft && (
         <View style={s.draftBanner}>
           <Text style={s.draftBannerText}>
-            Saved as draft — tap Submit to retry
+            {tr('posts.savedDraftTapSubmitRetry')}
           </Text>
         </View>
       )}
 
       {/* Star rating */}
       <View style={s.section}>
-        <Text style={s.label}>Overall Rating *</Text>
+        <Text style={s.label}>{tr('posts.overallRating')}</Text>
         <StarRating value={rating} onChange={setRating} disabled={saving} />
         {rating > 0 && (
           <Text style={s.ratingHint}>
-            {['', 'Poor', 'Fair', 'Good', 'Great', 'Excellent'][rating]}
+            {['', tr('posts.poor'), tr('posts.fair'), tr('posts.good'), tr('posts.great'), tr('posts.excellent')][rating]}
           </Text>
         )}
       </View>
 
       {/* Written review */}
       <View style={s.section}>
-        <Text style={s.label}>Your Review (optional)</Text>
+        <Text style={s.label}>{tr('posts.yourReviewOptional')}</Text>
         <TextInput
           style={s.textArea}
           value={body}
@@ -392,7 +392,7 @@ export default function ReviewComposerScreen() {
           multiline
           numberOfLines={5}
           maxLength={2000}
-          placeholder="Share what made this experience memorable…"
+          placeholder={tr('posts.shareWhatMadeExperienceMemorable')}
           placeholderTextColor="#9CA3AF"
           textAlignVertical="top"
         />
@@ -402,7 +402,7 @@ export default function ReviewComposerScreen() {
       {/* Tags (not shown for events) */}
       {entityType !== 'event' && (
         <View style={s.section}>
-          <Text style={s.label}>Tags (optional)</Text>
+          <Text style={s.label}>{tr('posts.tagsOptional')}</Text>
           <View style={s.chipRow}>
             {REVIEW_TAGS.map((tag) => (
               <TagChip
@@ -419,7 +419,7 @@ export default function ReviewComposerScreen() {
       {/* Photo attachments (not shown for events) */}
       {entityType !== 'event' && (
         <View style={s.section}>
-          <Text style={s.label}>Photos (optional, up to 3)</Text>
+          <Text style={s.label}>{tr('posts.photosOptionalUp3')}</Text>
           {mediaComposer.items.length > 0 && (
             <MediaAttachmentTray composer={mediaComposer} />
           )}
@@ -438,8 +438,8 @@ export default function ReviewComposerScreen() {
             <View style={[s.toggleThumb, anonymous && s.toggleThumbOn]} />
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={s.toggleLabel}>Post anonymously</Text>
-            <Text style={s.toggleSub}>Your name won't appear on the review</Text>
+            <Text style={s.toggleLabel}>{tr('posts.postAnonymously')}</Text>
+            <Text style={s.toggleSub}>{tr('posts.yourNameWontAppearReview')}</Text>
           </View>
         </Pressable>
       </View>
@@ -450,20 +450,20 @@ export default function ReviewComposerScreen() {
         onPress={submit}
         disabled={saving || rating === 0}
         accessibilityRole="button"
-        accessibilityLabel={isEditing ? 'Update Review' : 'Submit Review'}
+        accessibilityLabel={isEditing ? tr('posts.updateReview') : tr('posts.submitReview')}
         accessibilityState={{ disabled: saving || rating === 0, busy: saving }}
       >
         {saving ? (
           <ActivityIndicator color="#fff" />
         ) : (
           <Text style={s.submitBtnText}>
-            {isEditing ? 'Update Review' : 'Submit Review'}
+            {isEditing ? tr('posts.updateReview') : tr('posts.submitReview')}
           </Text>
         )}
       </TouchableOpacity>
 
       <TouchableOpacity style={s.cancelBtn} onPress={() => router.back()}>
-        <Text style={s.cancelBtnText}>Go back</Text>
+        <Text style={s.cancelBtnText}>{tr('common.goBack')}</Text>
       </TouchableOpacity>
 
       <NavBarFiller />

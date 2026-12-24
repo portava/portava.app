@@ -28,7 +28,7 @@
  *
  * Kept free of imports, so that the server's test can run it.
  */
-export interface SafetyListBooking {
+import { formatDate, formatTime, formatStoredClock } from '../i18n/format.ts'; import { tr } from '../i18n/index.ts'; export interface SafetyListBooking {
   id: string;
   status: string;
   bookingDate: string;
@@ -128,40 +128,40 @@ export const hasBegun = (b: NamedBooking): boolean => b.kind !== null && ['runni
 /** A booking that is shown or chosen. `kind` null: it has no place in the rule. */
 export interface NamedBooking { booking: SafetyListBooking; kind: SafetyBookingKind | null }
 
-/** "with Ana on 10 October 2026" */
-export function whoAndWhen(booking: SafetyListBooking): string {
-  return `with ${booking.travelerName || 'somebody whose name we could not load'} on ${dayOf(booking.bookingDate)}`;
+/** "with Ana on 10 October 2026", and with an hour "with Ana on 10 October 2026 at 14:00" */
+export function whoAndWhen(booking: SafetyListBooking, hour?: string | null): string {
+  const name = booking.travelerName || tr('buddy.somebodyWhoseNameWeCouldNotLoad'), day = dayOf(booking.bookingDate); return hour ? tr('buddy.withPersonOnDayAt', { name, day, time: formatStoredClock(hour.slice(0, 5)) }) : tr('buddy.withPersonOnDay', { name, day });
 }
 export function dayOf(date: string): string {
   const day = new Date(`${date}T12:00:00`);
-  return Number.isNaN(day.getTime()) ? date : day.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
+  return Number.isNaN(day.getTime()) ? date : formatDate(day, { day: 'numeric', month: 'long', year: 'numeric' });
 }
 
 /** "your session with Ana on 10 October 2026, which is running now". Always the person, the date and what it is. */
 export function describeSafetyBooking({ booking, kind }: NamedBooking): string {
-  if (!kind) return `your booking ${whoAndWhen(booking)}`;
-  const about = whoAndWhen(booking), at = booking.startTime ? ` at ${booking.startTime.slice(0, 5)}` : '';
-  if (kind === 'open') return `your session ${about}, which was never closed`;
-  if (kind === 'running') return `your session ${about}, ${booking.status === 'disputed' ? 'which has a dispute open and no end' : booking.status === 'no_show_pending' ? 'for which a no-show was reported' : 'which is running now'}`;
+  if (!kind) return tr('buddy.yourBooking', { whoAndWhen: whoAndWhen(booking) });
+  const about = whoAndWhen(booking), withHour = { about: whoAndWhen(booking, booking.startTime) };
+  if (kind === 'open') return tr('buddy.yourSessionWhichNeverClosed', { about });
+  if (kind === 'running') return booking.status === 'disputed' ? tr('buddy.yourSessionDisputeOpenNoEnd', { about }) : booking.status === 'no_show_pending' ? tr('buddy.yourSessionNoShowReported', { about }) : tr('buddy.yourSessionRunningNow', { about });
   if (kind === 'ended' || kind === 'today') {
     const end = endedAt(booking);
-    return `your session ${about}, ${end ? `which ended at ${new Date(end).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : booking.status === 'disputed' ? 'which has a dispute open' : 'which is over'}`;
+    return end ? tr('buddy.yourSessionEndedAt', { about, time: formatTime(end, { hour: '2-digit', minute: '2-digit' }) }) : booking.status === 'disputed' ? tr('buddy.yourSessionDisputeOpen', { about }) : tr('buddy.yourSessionOver', { about });
   }
-  if (kind === 'cancelled') return `your booking ${about}${at}, which was cancelled`;
-  if (booking.status === 'no_show_pending') return `your booking ${about}, for which a no-show was reported`;
-  if (booking.status === 'disputed') return `your booking ${about}${at}, for which a dispute is open`;
-  return kind === 'next' ? `your next booking, ${about}, which has not begun` : `your booking ${about}${at}, which nobody has started yet`;
+  if (kind === 'cancelled') return tr('buddy.yourBookingWhichCancelled', withHour);
+  if (booking.status === 'no_show_pending') return tr('buddy.yourBookingWhichNoShowReported', { about });
+  if (booking.status === 'disputed') return tr('buddy.yourBookingWhichDisputeOpen', withHour);
+  return kind === 'next' ? tr('buddy.yourNextBookingWhichHasNotBegun', { about }) : tr('buddy.yourBookingWhichNobodyHasStartedYet', withHour);
 }
 
 /** What is true when the server refused to end a session: its status was read again after that (undefined: it could not be). `cancel`: that is done on the page of the booking. */
 export function whyNotEnded(status: string | undefined): { title: string; text: string; cancel?: true } {
-  if (status === undefined) return { title: 'The session may still be open', text: 'We could not make sure that it ended.' };
-  if (status === 'in_progress') return { title: 'The session is still open', text: 'It could not be ended just now. Please try again.' };
-  if (ENDED.includes(status)) return { title: 'The session has ended already', text: 'It was over before you ended it here.' };
-  if (CANCELLED.includes(status)) return { title: 'Nothing to end', text: 'This booking was cancelled already.' };
-  if (status === 'disputed') return { title: 'Not ended here', text: 'A dispute is open about this session, so it cannot be ended here.' };
-  if (status === 'no_show_pending') return { title: 'Not ended here', text: 'A no-show was reported for this booking, so it cannot be ended here.' };
-  if (status === 'scheduled' || status === 'confirmed') return { title: 'Nothing to end yet', text: 'The session has not started. It is still booked. You can cancel it on its page.', cancel: true };
-  if (status === 'requested' || status === 'pending') return { title: 'Nothing to end yet', text: 'This booking has not been accepted. You can cancel it on its page.', cancel: true };
-  return { title: 'Nothing to end', text: 'This booking is no longer open.' };
+  if (status === undefined) return { title: tr('buddy.theSessionMayStillOpen'), text: tr('buddy.weCouldNotMakeSureEnded') };
+  if (status === 'in_progress') return { title: tr('buddy.theSessionStillOpen'), text: tr('buddy.itCouldNotEndedJustNowPlease') };
+  if (ENDED.includes(status)) return { title: tr('buddy.theSessionHasEndedAlready'), text: tr('buddy.itOverBeforeEndedHere') };
+  if (CANCELLED.includes(status)) return { title: tr('buddy.nothingToEnd'), text: tr('buddy.thisBookingCancelledAlready') };
+  if (status === 'disputed') return { title: tr('buddy.notEndedHere'), text: tr('buddy.aDisputeOpenAboutSessionSoCannot') };
+  if (status === 'no_show_pending') return { title: tr('buddy.notEndedHere'), text: tr('buddy.aNoShowReportedBookingSoCannot') };
+  if (status === 'scheduled' || status === 'confirmed') return { title: tr('buddy.nothingToEndYet'), text: tr('buddy.theSessionHasNotStartedStillBooked'), cancel: true };
+  if (status === 'requested' || status === 'pending') return { title: tr('buddy.nothingToEndYet'), text: tr('buddy.thisBookingHasNotBeenAcceptedCan'), cancel: true };
+  return { title: tr('buddy.nothingToEnd'), text: tr('buddy.thisBookingNoLongerOpen') };
 }

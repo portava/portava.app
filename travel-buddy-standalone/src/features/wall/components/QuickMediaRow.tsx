@@ -12,7 +12,7 @@
 import React from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { CachedImage } from '../../../components/CachedImage.tsx'; import { avatarImageUri } from '../../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
-import { color, space, radius, type as t, avatar } from '../../../theme/tokens.ts';
+import { color, space, radius, type as t, avatar } from '../../../theme/tokens.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface QuickMediaEntry {
   id: string;
@@ -55,7 +55,7 @@ export function QuickMediaRow({
           accessibilityRole="button"
           accessibilityLabel={
             entry.mediaCount && entry.mediaCount > 1
-              ? `${entry.label}, ${entry.mediaCount} new`
+              ? tr('media.newFrom', { name: entry.label, count: entry.mediaCount })
               : entry.label
           }
           testID={`wall-quick-media-${entry.id}`}

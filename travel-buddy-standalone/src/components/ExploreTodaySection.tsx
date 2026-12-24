@@ -33,17 +33,17 @@ import { color, space, radius, type as t, dot} from '../theme/tokens.ts';
 import { FitsCard } from './PulseFits.tsx';
 import { sortEventsByStartTime } from '../hooks/cityPulseUtils.ts';
 import { useVisibleEvent } from '../features/eventMenu/useVisibleEvent.ts';
-import { eventHref } from '../lib/feedAttribution.ts';
+import { eventHref } from '../lib/feedAttribution.ts'; import { formatHour, formatHours, tr } from '../i18n/index.ts';
 
 // ── Types & constants ─────────────────────────────────────────────────────────
 
 type TimeBand = 'morning' | 'afternoon' | 'evening' | 'late';
 
 const BANDS: { key: TimeBand; label: string; sub: string }[] = [
-  { key: 'morning',   label: 'Morning',    sub: 'Until noon'  },
-  { key: 'afternoon', label: 'Afternoon',  sub: '12 – 5 PM'   },
-  { key: 'evening',   label: 'Evening',    sub: '5 – 10 PM'   },
-  { key: 'late',      label: 'Late Night', sub: 'After 10 PM' },
+  { key: 'morning',   label: tr('discovery.morning'),    sub: tr('discovery.untilNoon')  },
+  { key: 'afternoon', label: tr('discovery.afternoon'),  sub: formatHours('12 – 5 PM', 12, 17)   },
+  { key: 'evening',   label: tr('discovery.evening'),    sub: formatHours('5 – 10 PM', 17, 22)   },
+  { key: 'late',      label: tr('discovery.lateNight'), sub: tr('discovery.after', { hour: formatHour(new Date(2026, 0, 1, 22)) }) },
 ];
 
 // ── Pure helpers ──────────────────────────────────────────────────────────────
@@ -69,12 +69,12 @@ function isHappeningNow(ev: CityEvent, nowMs: number): boolean {
 
 /** "9 AM" / "2:30 PM" from any ISO string, using local time. */
 function fmtTime(iso: string): string {
-  const d = new Date(iso);
-  const h = d.getHours();
-  const m = d.getMinutes();
-  const ap = h >= 12 ? 'PM' : 'AM';
-  const h12 = h % 12 || 12;
-  return m ? `${h12}:${String(m).padStart(2, '0')} ${ap}` : `${h12} ${ap}`;
+  // The minutes are left out of a full hour, as people say it. With a 24-hour clock they
+  // stay ("14:00"), because "14" alone does not read as a time.
+  //   9 AM, 2:30 PM
+  //   09:00, 14:30
+  //   9 ص، 2:30 م
+  return formatHour(iso);
 }
 
 // ── Sub-components ────────────────────────────────────────────────────────────
@@ -90,7 +90,7 @@ function NowChip({ ev, sessionId }: { ev: CityEvent; sessionId?: string | null }
       <View style={s.nowChipBody}>
         <Text style={s.nowChipTitle} numberOfLines={1}>{ev.title}</Text>
         <Text style={s.nowChipMeta}>
-          {fmtTime(ev.startAt)} · {ev.attendeeCount ?? 0} going
+          {tr('discovery.going', { time: fmtTime(ev.startAt), count: ev.attendeeCount ?? 0 })}
         </Text>
       </View>
     </Pressable>
@@ -109,8 +109,8 @@ function ChronRow({ ev, sessionId }: { ev: CityEvent; sessionId?: string | null 
       <View style={s.chronBody}>
         <Text style={s.chronTitle} numberOfLines={2}>{ev.title}</Text>
         <Text style={s.chronMeta}>
-          {ev.attendeeCount ?? 0} going
-          {ev.capacity ? ` · ${ev.capacity} max` : ''}
+          {ev.capacity ? tr('discovery.goingMax', { count: ev.attendeeCount ?? 0, capacity: ev.capacity }) : tr('discovery.going2', { count: ev.attendeeCount ?? 0 })
+}
         </Text>
       </View>
     </Pressable>
@@ -159,14 +159,14 @@ export function ExploreTodaySection({
       <View style={s.fallback}>
         <CalendarDays size={28} color={color.mute} />
         <Text style={s.fallbackTitle}>
-          Nothing on the calendar{city ? ` in ${city}` : ''} yet
+          {city ? tr('discovery.nothingCalendarYet', { city }) : tr('discovery.nothingCalendarYet2')}
         </Text>
-        <Text style={s.fallbackSub}>Be the first — create a plan for today.</Text>
+        <Text style={s.fallbackSub}>{tr('discovery.beFirstCreatePlanToday')}</Text>
         <Pressable
           style={s.fallbackBtn}
           onPress={() => router.push('/trip/new' as any)}
         >
-          <Text style={s.fallbackBtnText}>Create a plan</Text>
+          <Text style={s.fallbackBtnText}>{tr('discovery.createAPlan')}</Text>
         </Pressable>
       </View>
     );
@@ -178,8 +178,8 @@ export function ExploreTodaySection({
       {/* ── Header ─────────────────────────────────────────────────────── */}
       <View style={s.header}>
         <Radio size={15} color={color.signal} />
-        <Text style={s.headerTitle}>Explore Today</Text>
-        {city ? <Text style={s.headerCity}>in {city}</Text> : null}
+        <Text style={s.headerTitle}>{tr('discovery.exploreToday')}</Text>
+        {city ? <Text style={s.headerCity}>{tr('discovery.in', { city })}</Text> : null}
       </View>
 
       {/* ── 1. Happening Now ─────────────────────────────────────────────
@@ -189,7 +189,7 @@ export function ExploreTodaySection({
         <View style={s.nowSection}>
           <View style={s.nowLabelRow}>
             <View style={s.liveDot} />
-            <Text style={s.nowLabel}>Happening Now</Text>
+            <Text style={s.nowLabel}>{tr('discovery.happeningNow')}</Text>
           </View>
           <EventMenuScrollView
             horizontal
@@ -205,7 +205,7 @@ export function ExploreTodaySection({
            Defaults to the band containing the current local hour.
            Selecting a different band swaps the card row below.          */}
       <View style={s.bandSection}>
-        <Text style={s.bandSectionTitle}>Today Around You</Text>
+        <Text style={s.bandSectionTitle}>{tr('discovery.todayAroundYou')}</Text>
 
         <EventMenuScrollView
           horizontal
@@ -246,7 +246,7 @@ export function ExploreTodaySection({
         ) : (
           <View style={s.bandEmpty}>
             <Text style={s.bandEmptyText}>
-              Nothing in this window — try another band or scroll down to see the full day.
+              {tr('discovery.nothingWindowTryAnotherBandScrollDown')}
             </Text>
           </View>
         )}
@@ -257,7 +257,7 @@ export function ExploreTodaySection({
            day without being locked to the selected band.                 */}
       <View style={s.chronSection}>
         <Text style={s.chronSectionTitle}>
-          Full Day{city ? ` · ${city}` : ''}
+          {city ? tr('discovery.fullDayInCity', { city }) : tr('discovery.fullDay')}
         </Text>
         {chronEvents.map((ev) => <ChronRow key={ev.id} ev={ev} sessionId={sessionId} />)}
       </View>

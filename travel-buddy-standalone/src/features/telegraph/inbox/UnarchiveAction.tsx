@@ -19,9 +19,9 @@ import { space, radius, type as t } from '../../../theme/tokens.ts';
 import { TG_AVATAR } from '../../../theme/telegraphTokens.ts';
 import { useTelegraphTheme, type TelegraphPalette } from '../theme/telegraphTheme.ts';
 import { errorCopy } from '../../../lib/errorCopy.ts';
-import { unarchiveThread, type UnarchiveResult } from './archiveApi.ts';
+import { unarchiveThread, type UnarchiveResult } from './archiveApi.ts'; import { tr } from '../../../i18n/index.ts';
 
-const FAILED_FALLBACK = 'Could not unarchive this conversation. Please try again.';
+const FAILED_FALLBACK = tr('telegraph.couldNotUnarchiveConversationPlease');
 
 export interface UnarchiveActionProps {
   threadId: string;
@@ -52,7 +52,7 @@ export function UnarchiveAction({ threadId, conversationName, onUnarchived, unar
       <Pressable
         testID={`telegraph-unarchive-${threadId}`}
         accessibilityRole="button"
-        accessibilityLabel={`Unarchive ${conversationName}`}
+        accessibilityLabel={tr('telegraph.unarchive', { conversationName })}
         accessibilityState={{ busy: pending, disabled: pending }}
         disabled={pending}
         onPress={() => { void press(); }}
@@ -61,7 +61,7 @@ export function UnarchiveAction({ threadId, conversationName, onUnarchived, unar
         {pending
           ? <ActivityIndicator size="small" color={palette.operational} />
           : <ArchiveRestore size={14} color={palette.operational} />}
-        <Text style={s.label}>{pending ? 'Unarchiving…' : 'Unarchive'}</Text>
+        <Text style={s.label}>{pending ? tr('telegraph.unarchiving') : tr('telegraph.unarchive2')}</Text>
       </Pressable>
       {failure ? (
         <Text
@@ -81,7 +81,7 @@ export function UnarchiveAction({ threadId, conversationName, onUnarchived, unar
 // failure line uses the inbox's own error colour (TelegraphInboxScreen's load error).
 const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
   // Under the row's text: TelegraphRow's padding, its avatar and the gap after it.
-  wrap: { paddingLeft: space.xl + TG_AVATAR.row + space.md, paddingRight: space.xl, paddingBottom: space.sm, gap: 4 },
+  wrap: { paddingStart: space.xl + TG_AVATAR.row + space.md, paddingEnd: space.xl, paddingBottom: space.sm, gap: 4 },
   button: {
     alignSelf: 'flex-start',
     flexDirection: 'row',

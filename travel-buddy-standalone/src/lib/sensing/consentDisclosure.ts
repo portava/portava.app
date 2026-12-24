@@ -55,27 +55,27 @@ export interface ConsentDisclosure {
 export const CONSENT_DISCLOSURES: Readonly<Record<string, ConsentDisclosure>> = Object.freeze({
   [CONSENT_V1]: Object.freeze({
     version: CONSENT_V1,
-    title: 'Help improve live place intelligence',
+    title: tr('intel.helpImproveLivePlaceIntelligence'),
     paragraphs: Object.freeze([
-      'Your Quick Signals can be combined with reports from other travelers to show what a place is like right now.',
-      "Your identity and exact location aren't shown publicly with the signal. Portava uses your contribution to generate aggregated place intelligence.",
+      tr('intel.yourQuickSignalsCanCombinedReportsFrom'),
+      tr('intel.yourIdentityExactLocationArentShown'),
     ]),
-    footnote: 'You can turn Intelligence Contributions off anytime in Privacy settings.',
-    summary: 'Your Quick Signals count toward aggregated intelligence. Your identity and exact location are never shown publicly with them.',
+    footnote: tr('intel.youCanTurnIntelligenceContributions'),
+    summary: tr('intel.yourQuickSignalsCountTowardAggregated'),
     coversPassiveSensing: false,
     coversSurface: false,
   }),
   [CONSENT_V2]: Object.freeze({
     version: CONSENT_V2,
-    title: 'Help show what places are like right now',
+    title: tr('intel.helpShowWhatPlacesLikeRightNow'),
     paragraphs: Object.freeze([
-      "With this on, your phone can notice, in the background, coarse signals about how you're moving — for example walking, staying a while, or arriving — and the rough area you're in. It turns them into a few simple categories on your phone before anything is sent.",
-      'No exact location, no recording, no contact list and no account ID is sent with these signals. They are only counted together with other travelers when enough different people are in the same area at the same time.',
-      "When enough people are counted, other travelers may see that people are around a place right now, or that it isn't known. Never how many, and never who.",
-      'Your Quick Signals are still combined with other reports to show what a place is like right now.',
+      tr('intel.withPhoneCanNoticeBackgroundCoarseSignals'),
+      tr('intel.noExactLocationNoRecordingNoContact'),
+      tr('intel.whenEnoughPeopleCountedOtherTravelers'),
+      tr('intel.yourQuickSignalsStillCombinedOtherReports'),
     ]),
-    footnote: 'Turning this off stops your phone from contributing at its next check. Sound level sensing is a separate choice with its own switch.',
-    summary: 'In the background, coarse movement and area signals, reduced on your phone, count toward what a place is like right now. Others may see that people are here — never how many, never who.',
+    footnote: tr('intel.turningOffStopsPhoneFromContributing'),
+    summary: tr('intel.inBackgroundCoarseMovementAreaSignals'),
     coversPassiveSensing: true,
     coversSurface: true,
   }),
@@ -111,3 +111,5 @@ export function needsReconsent(state: RecordedConsentView | null | undefined): b
   const current = state.currentDisclosureVersion;
   return typeof current === 'string' && current.length > 0 && current !== state.consentVersion;
 }
+
+import { tr } from '../../i18n/index.ts';

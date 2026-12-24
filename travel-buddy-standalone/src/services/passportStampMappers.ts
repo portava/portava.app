@@ -4,7 +4,7 @@
  * unit-tested in Node directly.
  */
 import type { StampDefinition, PassportStampNew } from './passportStamps.ts';
-import type { PassportStamp, StampVerification } from '../types/models.ts';
+import type { PassportStamp, StampVerification } from '../types/models.ts'; import { codeText, countryName } from '../i18n/index.ts';
 
 /**
  * Stamp sources that constitute CANONICAL provenance (§12 / TABLE 16). A stamp
@@ -53,7 +53,7 @@ export function deriveStampVerification(
  */
 export function toLegacyStamp(s: PassportStampNew): PassportStamp {
   const label =
-    s.titleOverride ?? s.definition?.name ?? s.city ?? s.country ?? s.stampType.replace(/_/g, ' ').toUpperCase();
+    s.titleOverride ?? s.definition?.name ?? s.city ?? (s.country != null ? countryName(s.country) : codeText(s.stampType).toUpperCase());
   const kind = (
     s.stampType === 'city'        ? 'city'
     : s.stampType === 'plan'      ? 'plan'
@@ -66,12 +66,12 @@ export function toLegacyStamp(s: PassportStampNew): PassportStamp {
     : 'city'
   ) as PassportStamp['kind'];
   const sub: string[] = [];
-  if (s.city && s.country) sub.push(s.country);
+  if (s.city && s.country) sub.push(countryName(s.country));
   if (s.earnedAt) sub.push(new Date(s.earnedAt).getFullYear().toString());
   return {
     id: s.id,
     kind,
-    artworkIconKey: ({ first_step: 'Footprints', trip_planner: 'Route', first_trip_created: 'Plane', first_post: 'MessageCircle', first_postcard: 'Image' } as Record<string, string>)[s.definition?.slug ?? s.stampType],
+    artworkIconKey: ({ first_step: 'Footprints', trip_planner: 'Route', first_trip_created: 'Plane', first_post: 'MessageCircle', first_postcard: 'Image' } as Record<string, string>)[s.definition?.slug ?? s.stampType], // i18n-ignore: names of icons
     rarity: s.definition?.rarity,
     label,
     sublabel: sub.join(' · ') || undefined,
@@ -81,7 +81,7 @@ export function toLegacyStamp(s: PassportStampNew): PassportStamp {
     universalArtworkUrl: s.definition?.universalArtworkUrl ?? undefined,
     ...(s.chipArtwork && s.chipArtwork.full === s.definition?.universalArtworkUrl
       ? { chipArtwork: s.chipArtwork } : {}),
-    city: s.city ?? null,
+    city: s.city ?? null, country: s.country ?? null,
   };
 }
 

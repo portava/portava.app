@@ -22,7 +22,7 @@
  * what NOT to show; the caller decides what to show instead.
  */
 
-const GENERIC_ERROR = "Something went wrong. Please try again.";
+const GENERIC_ERROR = tr('common.somethingWentWrongPleaseTryAgain');
 
 /**
  * HTTP status texts, which arrive via `res.statusText` and read as English
@@ -43,8 +43,8 @@ export function isMachineString(value: string): boolean {
   if (!trimmed) return true;
   // A bare code: `db_error`, `forbidden`, `verification_unavailable`.
   if (!/\s/.test(trimmed)) return true;
-  // `HTTP 404` from a fetch wrapper with no body to read.
-  if (/^HTTP \d+$/.test(trimmed)) return true;
+  // `HTTP 404` or `API 404` from a fetch wrapper with no body to read.
+  if (/^(HTTP|API) \d+$/.test(trimmed)) return true;
   // `String(err)` on an Error keeps the constructor name.
   if (/^[A-Za-z]*Error:/.test(trimmed)) return true;
   if (HTTP_STATUS_TEXTS.has(trimmed.toLowerCase())) return true;
@@ -64,5 +64,12 @@ export function errorCopy(
 ): string {
   const generic = fallback ?? GENERIC_ERROR;
   if (!value) return generic;
-  return isMachineString(value) ? generic : value.trim();
+  return isMachineString(value) ? generic : inOurWords(value.trim());
 }
+
+import { appLocale, tr } from '../i18n/index.ts';
+
+/** What the phone's or the browser's own network layer says when nothing came back. It is English in every language of the app. */
+const NO_NETWORK = /^(network request (failed|timed out)|failed to fetch|load failed|networkerror\b.*)$/i;
+/** An error's own text, with those words in the person's language. */
+export const inOurWords = (text: string): string => (appLocale() !== 'en' && NO_NETWORK.test(text) ? tr('ui.networkRequestFailed') : text);

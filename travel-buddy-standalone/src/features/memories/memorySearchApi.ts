@@ -33,7 +33,7 @@
 import { isSupabaseConfigured } from '../../lib/supabase.ts';
 import { detailSession, type MemoryDetailAccess } from '../../services/memoryOwnerRequest.ts';
 import { fetchOwnedApi } from '../../services/ownedApiRequest.ts';
-import { matchesSearchPage, type MemorySearchHit, type MemorySearchIntent, type MemorySearchPage } from './memorySearchPage.ts';
+import { matchesSearchPage, type MemorySearchHit, type MemorySearchIntent, type MemorySearchPage } from './memorySearchPage.ts'; import { placeWithCountry, tr } from '../../i18n/index.ts';
 export type {
   MemorySearchIntent, MemorySearchHit, MemorySearchCapabilities, CrewWithholdReason,
   CrewMemberDisclosure, MemorySearchPage, MemoryCrewSearchPage,
@@ -81,21 +81,21 @@ function isNetworkError(e: unknown): boolean {
  */
 export async function searchMemories(q: MemorySearchQuery, access: MemoryDetailAccess): Promise<MemorySearchResult> {
   if (!isSupabaseConfigured || !apiBase()) {
-    return { state: 'unavailable', detail: 'Backend not configured' };
+    return { state: 'unavailable', detail: tr('memories.backendNotConfigured') };
   }
-  const unavailable = { state: 'unavailable', detail: 'Could not verify these results. Please try again.' } as const;
+  const unavailable = { state: 'unavailable', detail: tr('memories.couldNotVerifyTheseResultsPleaseTry') } as const;
   try {
     const res = await fetchOwnedApi('/api/memories/search', {
       owner: detailSession(access), signal: access.signal, isCurrent: access.isCurrent, method: 'POST', body: q,
     });
-    if (res.status === 410) return { state: 'revoked', detail: 'Those memories are no longer searchable.' };
-    if ([400, 401, 403].includes(res.status)) return { state: 'refused', detail: 'That search is not permitted.' };
+    if (res.status === 410) return { state: 'revoked', detail: tr('memories.thoseMemoriesNoLongerSearchable') };
+    if ([400, 401, 403].includes(res.status)) return { state: 'refused', detail: tr('memories.thatSearchNotPermitted') };
     if (!res.ok) return unavailable;
     const body: unknown = await res.json();
     if (!access.isCurrent() || !matchesSearchPage(body, q.intent, q.limit ?? 100)) return unavailable;
     return { state: 'ok', page: body };
   } catch (e) {
-    return isNetworkError(e) ? { state: 'unavailable', detail: 'You appear to be offline.' } : unavailable;
+    return isNetworkError(e) ? { state: 'unavailable', detail: tr('memories.youAppearOffline') } : unavailable;
   }
 }
 
@@ -106,7 +106,7 @@ export function hitTitle(hit: MemorySearchHit): string {
   if (title) return title;
   const caption = typeof row.caption === 'string' ? row.caption.trim() : '';
   if (caption) return caption;
-  return 'Untitled memory';
+  return tr('memories.untitledMemory');
 }
 
 /** City / country, in the words the derivative carried. Never a coordinate. */
@@ -114,7 +114,7 @@ export function hitPlace(hit: MemorySearchHit): string | null {
   const row = hit.row ?? {};
   const city = typeof row.location_city === 'string' ? row.location_city : null;
   const country = typeof row.location_country === 'string' ? row.location_country : null;
-  return [city, country].filter(Boolean).join(', ') || null;
+  return placeWithCountry(city, country) || null;
 }
 
 /**

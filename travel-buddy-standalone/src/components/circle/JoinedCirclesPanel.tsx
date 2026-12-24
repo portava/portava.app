@@ -16,7 +16,7 @@ import { getProfileTabPage, type ProfileCircleItem } from '../../services/profil
 import { useBlockedIds } from '../../context/BlockedIdsContext.tsx';
 import { primaryIdentityText } from '../../lib/displayIdentity.ts';
 import { Avatar } from '../ui/Avatar.tsx';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 type Props = {
   viewerId: string;
@@ -55,11 +55,11 @@ export function JoinedCirclesPanel({ viewerId, opening, onOpenChat }: Props) {
     <View style={s.card} testID="joined-circles">
       <View style={s.head}>
         <Users size={14} color={color.deep} />
-        <Text style={s.title}>Circles you belong to</Text>
+        <Text style={s.title}>{tr('circle.circlesYouBelongTo')}</Text>
       </View>
       {shown.map((c) => {
         const owner = primaryIdentityText({ name: c.ownerDisplayName, handle: c.ownerHandle });
-        const title = `${owner}'s circle`;
+        const title = tr('circle.sCircle', { owner });
         const busy = opening === c.circleOwnerId;
         return (
           <View key={c.circleOwnerId} style={s.row}>
@@ -70,7 +70,7 @@ export function JoinedCirclesPanel({ viewerId, opening, onOpenChat }: Props) {
               onPress={() => onOpenChat(c.circleOwnerId, title)}
               disabled={opening !== null}
               accessibilityRole="button"
-              accessibilityLabel={`Open the chat of ${title}`}
+              accessibilityLabel={tr('circle.openTheChatOf', { title })}
               accessibilityState={{ disabled: opening !== null, busy }}
               hitSlop={8}
               testID={`joined-circle-open-${c.circleOwnerId}`}
@@ -78,7 +78,7 @@ export function JoinedCirclesPanel({ viewerId, opening, onOpenChat }: Props) {
               {busy ? <ActivityIndicator size="small" color={color.onInk} /> : (
                 <>
                   <MessageCircle size={13} color={color.onInk} />
-                  <Text style={s.openText}>Open chat</Text>
+                  <Text style={s.openText}>{tr('circle.openChat')}</Text>
                 </>
               )}
             </Pressable>
@@ -89,14 +89,14 @@ export function JoinedCirclesPanel({ viewerId, opening, onOpenChat }: Props) {
         <ActivityIndicator color={color.signal} />
       ) : state === 'error' ? (
         <View style={s.failed}>
-          <Text style={s.note}>Couldn't load the circles you belong to.</Text>
-          <Pressable onPress={() => { void load(items.length > 0 ? next : null); }} accessibilityRole="button" accessibilityLabel="Try loading the circles you belong to again" hitSlop={8} testID="joined-circles-retry">
-            <Text style={s.link}>Try again</Text>
+          <Text style={s.note}>{tr('circle.couldntLoadCirclesBelong')}</Text>
+          <Pressable onPress={() => { void load(items.length > 0 ? next : null); }} accessibilityRole="button" accessibilityLabel={tr('circle.tryLoadingCirclesBelongAgain')} hitSlop={8} testID="joined-circles-retry">
+            <Text style={s.link}>{tr('common.tryAgain')}</Text>
           </Pressable>
         </View>
       ) : next ? (
-        <Pressable onPress={() => { void load(next); }} accessibilityRole="button" accessibilityLabel="Show more circles you belong to" hitSlop={8} testID="joined-circles-more">
-          <Text style={s.link}>Show more</Text>
+        <Pressable onPress={() => { void load(next); }} accessibilityRole="button" accessibilityLabel={tr('circle.showMoreCirclesBelong')} hitSlop={8} testID="joined-circles-more">
+          <Text style={s.link}>{tr('common.showMore')}</Text>
         </Pressable>
       ) : null}
     </View>

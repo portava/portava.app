@@ -1,5 +1,5 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts';
 
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -21,9 +21,9 @@ export interface SaveStatus {
 }
 
 export async function saveProfile(userId: string): Promise<SaveResult> {
-  if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'Not configured' };
+  if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: tr('posts.notConfigured') };
   const token = await freshToken();
-  if (!token) return { ok: false, error: 'Not authenticated' };
+  if (!token) return { ok: false, error: tr('posts.notAuthenticated') };
   try {
     const res = await fetch(`${apiBase()}/api/users/${encodeURIComponent(userId)}/save`, {
       method: 'POST',
@@ -31,18 +31,18 @@ export async function saveProfile(userId: string): Promise<SaveResult> {
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, error: (body as any).message ?? 'Failed to save profile' };
+      return { ok: false, error: (body as any).message ?? tr('posts.failedToSaveProfile') };
     }
     return { ok: true };
-  } catch (e: any) {
-    return { ok: false, error: e.message };
+  } catch {
+    return { ok: false, error: tr('common.networkError') };
   }
 }
 
 export async function unsaveProfile(userId: string): Promise<SaveResult> {
-  if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'Not configured' };
+  if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: tr('posts.notConfigured') };
   const token = await freshToken();
-  if (!token) return { ok: false, error: 'Not authenticated' };
+  if (!token) return { ok: false, error: tr('posts.notAuthenticated') };
   try {
     const res = await fetch(`${apiBase()}/api/users/${encodeURIComponent(userId)}/save`, {
       method: 'DELETE',
@@ -50,30 +50,30 @@ export async function unsaveProfile(userId: string): Promise<SaveResult> {
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, error: (body as any).message ?? 'Failed to unsave profile' };
+      return { ok: false, error: (body as any).message ?? tr('posts.failedToUnsaveProfile') };
     }
     return { ok: true };
-  } catch (e: any) {
-    return { ok: false, error: e.message };
+  } catch {
+    return { ok: false, error: tr('common.networkError') };
   }
 }
 
 export async function getSaveStatus(userId: string): Promise<SaveResult<SaveStatus>> {
-  if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'Not configured' };
+  if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: tr('posts.notConfigured') };
   const token = await freshToken();
-  if (!token) return { ok: false, error: 'Not authenticated' };
+  if (!token) return { ok: false, error: tr('posts.notAuthenticated') };
   try {
     const res = await fetch(`${apiBase()}/api/users/${encodeURIComponent(userId)}/save-status`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, error: (body as any).message ?? 'Failed to fetch save status' };
+      return { ok: false, error: (body as any).message ?? tr('posts.failedFetchSaveStatus') };
     }
     const body = await res.json();
     return { ok: true, data: toSaveStatus(userId, body) }; // the route answers { userId, saved } — TM-social PLAT-F16
-  } catch (e: any) {
-    return { ok: false, error: e.message };
+  } catch {
+    return { ok: false, error: tr('common.networkError') };
   }
 }
 
@@ -109,19 +109,19 @@ export interface SavedProfile {
  * already removed anyone in a block relation with me.
  */
 export async function getMySavedProfiles(): Promise<SaveResult<SavedProfile[]>> {
-  if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'Not configured' };
+  if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: tr('posts.notConfigured') };
   const token = await freshToken();
-  if (!token) return { ok: false, error: 'Not authenticated' };
+  if (!token) return { ok: false, error: tr('posts.notAuthenticated') };
   try {
     const res = await fetch(`${apiBase()}/api/me/saves`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, error: (body as any).message ?? 'Failed to load saved people' };
+      return { ok: false, error: (body as any).message ?? tr('posts.failedLoadSavedPeople') };
     }
     const body = (await res.json()) as { saves?: unknown };
-    if (!Array.isArray(body?.saves)) return { ok: false, error: 'Unexpected response' };
+    if (!Array.isArray(body?.saves)) return { ok: false, error: tr('posts.unexpectedResponse') };
     return {
       ok: true,
       data: (body.saves as any[]).map((s) => ({
@@ -132,7 +132,7 @@ export async function getMySavedProfiles(): Promise<SaveResult<SavedProfile[]>> 
         savedAt: String(s.savedAt ?? ''),
       })),
     };
-  } catch (e: any) {
-    return { ok: false, error: e?.message ?? 'Network error' };
+  } catch {
+    return { ok: false, error: tr('common.networkError') };
   }
 }

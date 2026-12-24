@@ -49,13 +49,13 @@ const _ml: any = (() => { try { return require('@maplibre/maplibre-react-native'
 const { GeoJSONSource, Layer } = _ml as typeof import('@maplibre/maplibre-react-native');
 
 import { ACTIVITY_RAMP, DEFAULT_ACTIVITY } from '../../features/map/render/zoneStyle.ts';
-import { ACTIVITY_LABELS, isRenderable } from '../../types/mapObjects.ts';
+import { ACTIVITY_LABELS, isRenderable } from '../../types/mapObjects.ts'; import { inOrder, tr } from '../../i18n/index.ts';
 import type {
   ActivityLevel,
   FreshnessState,
   LineStringGeometry,
   MapObject,
-} from '../../types/mapObjects.ts';
+} from '../../types/mapObjects.ts'; import { formatSpan } from '../../i18n/index.ts';
 
 /**
  * The bucket the server reserves for a cohort it will NOT publish. An edge
@@ -128,11 +128,11 @@ export interface TravelerFlowLineProps {
 export function travelerFlowLabel(object: TravelerFlowObject): string {
   const p = object.payload;
   const route =
-    p.fromCityLabel && p.toCityLabel ? `${p.fromCityLabel} → ${p.toCityLabel}` : 'Between cities';
+    p.fromCityLabel && p.toCityLabel ? inOrder(p.fromCityLabel, p.toCityLabel) : tr('circle.betweenCities');
   const level = ACTIVITY_LABELS[p.cohortBucket] ?? ACTIVITY_LABELS[DEFAULT_ACTIVITY];
   // The window is stated because the alternative — saying nothing — lets a
   // 30-day aggregate read as a live arrow (§37).
-  return `${route} · ${level} over ${p.windowDays} days`;
+  return tr('circle.over', { route, level, span: formatSpan(p.windowDays, 'day', 'long') });
 }
 
 export function TravelerFlowLine({ object, beforeId, visible = true }: TravelerFlowLineProps) {

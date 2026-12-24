@@ -57,7 +57,7 @@ import {
   scheduleLocalNotificationAt,
   setNotificationChannelAsync,
   type LocalNotificationDelivery,
-} from '../../lib/safeNotifications.ts';
+} from '../../lib/safeNotifications.ts'; import { appLocale, formatStoredClock, tr } from '../../i18n/index.ts';
 
 /** Mirrors the server's `RETURN_SOON_LEAD_MIN` (LayoverSafetyEngine.ts). */
 export const RETURN_SOON_LEAD_MIN = 30;
@@ -132,7 +132,7 @@ export function alertMaterialDriftMin(policy: ReturnAlertPolicyWire | null | und
  */
 export const LAYOVER_RETURN_CHANNEL_ID = 'layover_return';
 export const LAYOVER_RETURN_CHANNEL = {
-  name: 'Layover: time to head back',
+  name: tr('system.channelLayoverReturn'),
   importance: 6,
   // (no `sound`: absent = the default sound; see above)
   vibrationPattern: [0, 400, 200, 400],
@@ -203,16 +203,16 @@ export function planReturnAlerts(input: {
   // An unreadable deadline plans nothing: an alert at a guessed time would put
   // a notification on a traveller's phone that no certified record produced.
   if (!Number.isFinite(deadlineMs)) return plan;
-  const where = input.airportCode ? input.airportCode : 'the airport';
-  const by = input.hardReturnLocal ? ` by ${input.hardReturnLocal}` : '';
+  const airport = input.airportCode;
+  const time = input.hardReturnLocal && formatStoredClock(input.hardReturnLocal);
   const soonMs = deadlineMs - RETURN_SOON_LEAD_MIN * 60_000;
   if (soonMs > input.nowMs) {
     plan.alerts.push({
       rung: 'RETURN_SOON',
       loudness: alertLoudness('RETURN_SOON', input.policy),
       at: new Date(soonMs).toISOString(),
-      title: `Head back to ${where} soon`,
-      body: `Start back now to be at the airport${by} for your flight.`,
+      title: airport ? tr('system.headBackSoonTo', { airport }) : tr('system.headBackSoon'),
+      body: time ? tr('system.headBackSoonBodyBy', { time }) : tr('system.headBackSoonBody'),
     });
   }
   if (deadlineMs > input.nowMs) {
@@ -220,8 +220,8 @@ export function planReturnAlerts(input: {
       rung: 'RETURN_NOW',
       loudness: alertLoudness('RETURN_NOW', input.policy),
       at: new Date(deadlineMs).toISOString(),
-      title: `Head back to ${where} now`,
-      body: `It is your return time${by ? ` (${input.hardReturnLocal})` : ''}. Go to the airport now to make your flight.`,
+      title: airport ? tr('system.headBackNowTo', { airport }) : tr('system.headBackNow'),
+      body: time ? tr('system.headBackNowBodyAt', { time }) : tr('system.headBackNowBody'),
     });
   }
   return plan;
@@ -238,7 +238,7 @@ interface StoredAlerts {
   version: 1;
   sessionId: string;
   hardReturnTime: string;
-  ids: string[];
+  ids: string[]; /** The language of their words. Absent = English: written before the app had another. */ language?: string;
   /** `loudness` is absent on a record written before wave W: such a record is rescheduled once. */
   alerts: Array<{ rung: ReturnAlertRung; at: string; loudness?: AlertLoudness }>;
 }
@@ -334,8 +334,8 @@ export async function syncReturnAlerts(
     // An alert scheduled quieter (or louder) than the ladder now says is wrong
     // whatever the deadline did — including every alert stored before alerts
     // carried a loudness at all.
-    const sameLoudness = stored.alerts.map((a) => a.loudness ?? '?').join() === plan.alerts.map((a) => a.loudness).join();
-    if (Number.isFinite(driftMin) && driftMin < plan.materialDriftMin && sameRungs && sameLoudness && await stillHeldByOs(deps, stored)) {
+    const sameLoudness = stored.alerts.map((a) => a.loudness ?? '?').join() === plan.alerts.map((a) => a.loudness).join(); const sameLanguage = (stored.language ?? 'en') === appLocale(); // nor may one stay in the language the app was in before
+    if (Number.isFinite(driftMin) && driftMin < plan.materialDriftMin && sameRungs && sameLoudness && sameLanguage && await stillHeldByOs(deps, stored)) {
       return { state: 'scheduled', alerts: stored.alerts.map((a) => ({ rung: a.rung, at: a.at })), rescheduled: false };
     }
   }
@@ -373,7 +373,7 @@ export async function syncReturnAlerts(
     version: 1,
     sessionId: plan.sessionId,
     hardReturnTime: plan.hardReturnTime,
-    ids,
+    ids, language: appLocale(),
     alerts: plan.alerts.map((a) => ({ rung: a.rung, at: a.at, loudness: a.loudness })),
   };
   try {
@@ -413,15 +413,15 @@ export function describeReturnAlerts(status: ReturnAlertStatus | null, fmt: (iso
     case 'scheduled': {
       const soon = status.alerts.find((a) => a.rung === 'RETURN_SOON');
       const now = status.alerts.find((a) => a.rung === 'RETURN_NOW');
-      const parts = [soon ? `${fmt(soon.at)} (head back soon)` : null, now ? `${fmt(now.at)} (head back now)` : null].filter(Boolean);
-      return `Return alerts on: ${parts.join(' and ')}.`;
+      if (soon && now) return tr('layover.returnAlertsOn', { soon: fmt(soon.at), now: fmt(now.at) });
+      return soon ? tr('layover.returnAlertOnSoon', { clock: fmt(soon.at) }) : now ? tr('layover.returnAlertOnNow', { clock: fmt(now.at) }) : null;
     }
     case 'permission_denied':
-      return 'Return alerts are off: notifications are not allowed for Portava. Turn them on in Settings to be warned when it is time to head back.';
+      return tr('layover.returnAlertsOffNotificationsNotAllowed');
     case 'permission_not_asked':
-      return 'Return alerts are off. Turn them on to be warned when it is time to head back.';
+      return tr('layover.returnAlertsOffTurnThemWarnedWhen');
     case 'unavailable':
-      return 'Return alerts could not be set on this device. Keep an eye on the countdown.';
+      return tr('layover.returnAlertsCouldNotSetDeviceKeep');
     case 'nothing_to_schedule':
       return null;
   }

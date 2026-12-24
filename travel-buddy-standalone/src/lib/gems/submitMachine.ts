@@ -6,7 +6,7 @@
  * component. Lives outside app/ so Expo Router does not treat it as a route.
  */
 
-import type { GemCategory, GemSensitivity } from '../../services/hiddenGems.ts';
+import type { GemCategory, GemSensitivity } from '../../services/hiddenGems.ts'; import { parseTypedInteger } from '../../i18n/index.ts'; import { storedCountry } from './storedCountry.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -88,7 +88,7 @@ export function buildSubmitPayload(form: WizardFormState): GemSubmitPayload | nu
   }
 
   const tags = form.vibeTags
-    .split(',')
+    .split(/[,،]/)
     .map((t) => t.trim())
     .filter(Boolean);
 
@@ -96,7 +96,7 @@ export function buildSubmitPayload(form: WizardFormState): GemSubmitPayload | nu
     name:                  form.name.trim(),
     category:              form.category as GemCategory,
     city:                  form.city.trim(),
-    country:               form.country.trim() || undefined,
+    country:               storedCountry(form.country) || undefined,
     neighborhood:          form.neighborhood.trim() || undefined,
     description:           form.description.trim() || undefined,
     latitude:              form.gpsLat,
@@ -107,7 +107,7 @@ export function buildSubmitPayload(form: WizardFormState): GemSubmitPayload | nu
     bestTimeToGo:          form.bestTimeToGo.trim() || undefined,
     layoverSafe:           form.layoverSafe,
     minimumLayoverMinutes: form.minimumLayoverMinutes
-      ? parseInt(form.minimumLayoverMinutes, 10)
+      ? parseTypedInteger(form.minimumLayoverMinutes) ?? undefined
       : undefined,
     sensitivityLevel:      form.sensitivityLevel,
     imageUrl:              form.imageUrl || undefined,

@@ -3,7 +3,7 @@
  * Server enforces these on every call attempt; this screen only edits them.
  */
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts';
 
 export type WhoCanCall = 'people_i_message' | 'rab_contacts' | 'nobody';
 
@@ -23,7 +23,7 @@ export interface CallPrefsResult {
 function apiBase(): string { return process.env.EXPO_PUBLIC_API_BASE_URL ?? ''; }
 
 async function api(path: string, method: 'GET' | 'PUT', body?: unknown): Promise<CallPrefsResult> {
-  if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, error: 'Backend not configured' };
+  if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, error: tr('calls.backendNotConfigured') };
   const token = await freshApiToken();
   if (!token) return { ok: false, data: null, error: 'Not authenticated' };
   try {
@@ -39,7 +39,7 @@ async function api(path: string, method: 'GET' | 'PUT', body?: unknown): Promise
     if (!res.ok) return { ok: false, data: null, error: (json as any)?.message ?? `API ${res.status}` };
     return { ok: true, data: normalize((json as any)?.preferences) };
   } catch (e) {
-    return { ok: false, data: null, error: e instanceof Error ? e.message : 'Network error' };
+    return { ok: false, data: null, error: e instanceof Error ? e.message : tr('common.networkError') };
   }
 }
 

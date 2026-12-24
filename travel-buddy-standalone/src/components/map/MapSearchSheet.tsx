@@ -44,7 +44,7 @@ import {
   isGeographic,
   type MapCameraFrame,
   type MapSearchResult,
-} from '../../features/map/search/mapSearchModel.ts';
+} from '../../features/map/search/mapSearchModel.ts'; import { tr } from '../../i18n/index.ts';
 
 /** How long after the last keystroke a query is issued. */
 const DEBOUNCE_MS = 300;
@@ -89,10 +89,10 @@ interface SearchNotice {
 }
 
 const NOTICE_ALL_REFUSED =
-  'Search couldn’t be run just now. This is not an empty result — try again in a moment.';
+  tr('map.searchCouldntRunJustNowNotEmpty');
 const NOTICE_PARTIAL = SEARCH_PARTIAL_NOTICE; // census-discovery §80: the ratified wording's one home
 const NOTICE_SAVED_REFUSED =
-  'Your saved items couldn’t be read, so they are missing from these results.';
+  tr('map.yourSavedItemsCouldntReadSoThey');
 /**
  * The saved shelf answered, but not from everything it is made of.
  *
@@ -107,7 +107,7 @@ const NOTICE_SAVED_REFUSED =
  * is on screen is real.
  */
 const NOTICE_SAVED_PARTIAL =
-  'Some of your saved items couldn’t be loaded, so this list may be missing a few.';
+  tr('map.someSavedItemsCouldntLoadedSoList');
 
 /** Join the lane notices into one line, dropping the absent ones. */
 function noticeFor(
@@ -193,7 +193,7 @@ export function MapSearchSheet({
       if (!request.isCurrent()) return;
       setLoading(false);
       if (!res || !res.ok) {
-        setError(res && !res.ok ? res.error : 'Search failed');
+        setError(res && !res.ok ? res.error : tr('map.searchFailed'));
         setResults([]);
         setNotice(null);
         return;
@@ -283,19 +283,19 @@ export function MapSearchSheet({
           style={styles.input}
           value={query}
           onChangeText={setQuery}
-          placeholder="Places, events, people, areas, #tags"
+          placeholder={tr('map.placesEventsPeopleAreasTags')}
           placeholderTextColor={mapChrome.textOnDarkFaint}
           autoFocus
           returnKeyType="search"
           onSubmitEditing={() => scheduleSearch(0)}
-          accessibilityLabel="Search the map"
+          accessibilityLabel={tr('map.searchTheMap')}
         />
         {loading ? <ActivityIndicator size="small" color={mapChrome.textOnDarkMute} /> : null}
         <Pressable
           onPress={onClose}
           hitSlop={12}
           accessibilityRole="button"
-          accessibilityLabel="Close search"
+          accessibilityLabel={tr('map.closeSearch')}
         >
           <XIcon size={18} color={mapChrome.textOnDarkMute} />
         </Pressable>
@@ -318,7 +318,7 @@ export function MapSearchSheet({
         !notice?.nothingServed && !tooShort &&
         query.trim().length >= MIN_QUERY_LENGTH &&
         groups.length === 0 ? (
-          <Text style={styles.note}>Nothing matched “{query.trim()}”.</Text>
+          <Text style={styles.note}>{tr('map.nothingMatched', { query: query.trim() })}</Text>
         ) : null}
 
         {groups.map((group) => (
@@ -333,7 +333,7 @@ export function MapSearchSheet({
                   onPress={() => { if (currentDiscoveryScope().epoch === accountEpoch) onSelect(r, frameFor(r)); }}
                   accessibilityRole="button"
                   accessibilityLabel={
-                    geographic ? `${r.title}, show on map` : `${r.title}, open details`
+                    geographic ? tr('map.showOnMap2', { title: r.title }) : tr('map.openDetails', { title: r.title })
                   }
                 >
                   <View style={styles.rowText}>

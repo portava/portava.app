@@ -63,7 +63,7 @@ import {
   type LongPressShareBound,
   type LongPressTarget,
 } from '../../features/map/interaction/longPress.ts';
-import { LONG_PRESS_ACTIONS } from './MapBottomActions.tsx';
+import { LONG_PRESS_ACTIONS } from './MapBottomActions.tsx'; import { formatSpan, tr } from '../../i18n/index.ts'; import { startFromLeft } from '../../i18n/direction.ts';
 
 // ── Geometry ──────────────────────────────────────────────────────────────────
 
@@ -102,7 +102,7 @@ function placeMenu(
   if (!anchor || !Number.isFinite(anchor.x) || !Number.isFinite(anchor.y)) {
     // No anchor supplied — centre it rather than guessing at a press point.
     return {
-      left: clamp((win.width - MENU_WIDTH) / 2, EDGE_MARGIN, maxLeft),
+      left: clamp((win.width - MENU_WIDTH) / 2, EDGE_MARGIN, maxLeft), // rtl-ok: a place in the window, not a style
       top: clamp((win.height - ESTIMATED_HEIGHT) / 2, EDGE_MARGIN, maxTop),
     };
   }
@@ -114,7 +114,7 @@ function placeMenu(
     below + ESTIMATED_HEIGHT <= win.height - EDGE_MARGIN
       ? below
       : anchor.y - ANCHOR_GAP - ESTIMATED_HEIGHT;
-  return { left, top: clamp(top, EDGE_MARGIN, maxTop) };
+  return { left, top: clamp(top, EDGE_MARGIN, maxTop) }; // rtl-ok: a place in the window, not a style
 }
 
 // ── Row presentation ──────────────────────────────────────────────────────────
@@ -131,10 +131,10 @@ const ACTION_ICONS: Record<string, React.ComponentType<{ size?: number; color?: 
 
 /** How the §23 rung a share is capped to reads to a human. */
 const SHARE_RUNG_LABEL: Record<string, string> = {
-  aggregate_only: 'Area only',
-  approximate: 'Approximate',
-  place_level: 'Place-level',
-  precise_temporary: 'Exact, temporary',
+  aggregate_only: tr('map.areaOnly'),
+  approximate: tr('map.rungApproximate'),
+  place_level: tr('map.rungPlaceLevel'),
+  precise_temporary: tr('map.exactTemporary'),
 };
 
 /**
@@ -145,15 +145,15 @@ const SHARE_RUNG_LABEL: Record<string, string> = {
  * about precision.
  */
 export function shareBoundLabel(bound: LongPressShareBound): string {
-  const rung = SHARE_RUNG_LABEL[bound.privacyClass] ?? 'Approximate';
+  const rung = SHARE_RUNG_LABEL[bound.privacyClass] ?? SHARE_RUNG_LABEL.approximate;
   const minutes = Math.max(1, Math.round(bound.ttlMs / 60_000));
-  return `${rung} · expires in ${minutes} min`;
+  return tr('map.expiresIn', { rung, span: formatSpan(minutes, 'minute', 'short') });
 }
 
 /** The second line of a row: the §37 bound when enabled, the reason when not. */
 function subtitleFor(item: LongPressItem | null): string | null {
   if (!item) return null;
-  if (!item.enabled) return item.reason ?? 'Not available here';
+  if (!item.enabled) return item.reason ?? tr('map.notAvailableHere');
   if (item.action === 'share' && item.shareBound) return shareBoundLabel(item.shareBound);
   return null;
 }
@@ -210,7 +210,7 @@ export function MapLongPressMenu({
     (item: LongPressItem) => {
       if (!target) return;
       if (!item.enabled) {
-        if (onUnavailable) onUnavailable(item.action, item.reason ?? 'Not available here');
+        if (onUnavailable) onUnavailable(item.action, item.reason ?? tr('map.notAvailableHere'));
         return;
       }
       // Close first, THEN hand the slug over after the dismissal animation.
@@ -239,15 +239,15 @@ export function MapLongPressMenu({
       <Pressable
         style={s.backdrop}
         onPress={onClose}
-        accessibilityLabel="Dismiss menu"
+        accessibilityLabel={tr('map.dismissMenu')}
         accessibilityRole="button"
         testID="map-long-press-backdrop"
       />
 
       <View
-        style={[s.menu, { left: position.left, top: position.top }]}
+        style={[s.menu, { start: startFromLeft(position.left, MENU_WIDTH, win.width), top: position.top }]}
         accessibilityRole="menu"
-        accessibilityLabel={`Actions for ${heading}`}
+        accessibilityLabel={tr('map.actionsFor', { heading })}
         testID="map-long-press-menu"
       >
         <View style={s.header}>
@@ -279,7 +279,7 @@ export function MapLongPressMenu({
                 <Icon size={icon.s18} color={enabled ? ON_DARK : ON_DARK_FAINT} />
               </View>
               <View style={s.rowText}>
-                <Text style={[s.rowLabel, !enabled && s.rowLabelDisabled]} numberOfLines={1}>
+                <Text style={[s.rowLabel, !enabled && s.rowLabelDisabled]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
                   {spec.label}
                 </Text>
                 {subtitle ? (

@@ -21,7 +21,7 @@ import { color, avatar, dot } from '../../theme/tokens.ts';
 import { primaryIdentityText } from '../../lib/displayIdentity.ts';
 import type { MapTraveler } from '../../services/mapTravelers.ts';
 import { useHydratedMedia } from '../../services/mediaUrl.ts'; import { avatarImageUri } from '../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
-import { hydratedMediaSource } from '../../services/mediaRequestSource.ts';
+import { hydratedMediaSource } from '../../services/mediaRequestSource.ts'; import { tr } from '../../i18n/index.ts';
 
 // ── Clustering (pure, grid-based) ─────────────────────────────────────────────
 
@@ -109,7 +109,7 @@ function TravelerAvatarMarker({ traveler, onPress }: {
   const hydratedAvatarUrl = (safeAvatarUrl && resolved[safeAvatarUrl]) ?? safeAvatarUrl;
   const showImage = !!hydratedAvatarUrl && !imgFailed;
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={primaryIdentityText({ displayName: traveler.displayName, handle: traveler.handle }) || "Traveler"} onPress={() => onPress(traveler)} hitSlop={6}>
+    <Pressable accessibilityRole="button" accessibilityLabel={primaryIdentityText({ displayName: traveler.displayName, handle: traveler.handle }) || tr('circle.traveler')} onPress={() => onPress(traveler)} hitSlop={6}>
       <View style={m.avatarWrap}>
         {showImage ? (
           <Image
@@ -193,7 +193,7 @@ const m = StyleSheet.create({
   freshDot: {
     position: 'absolute',
     bottom: 0,
-    right: 0,
+    end: 0,
     width: dot.s12,
     height: dot.s12,
     borderRadius: dot.s12 / 2,

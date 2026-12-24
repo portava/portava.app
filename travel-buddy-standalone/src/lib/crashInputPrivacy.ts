@@ -58,7 +58,7 @@ export function redactCrashInput<T>(event: T): T {
     }
     // A message-only event still has a safe grouping label, never the raw text.
     if (typeof source.message === 'string')
-        result.message = 'Application diagnostic';
+        result.message = 'Application diagnostic'; // i18n-ignore: one name in all languages in the crash service
     return result as T;
 }
 

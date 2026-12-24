@@ -54,7 +54,7 @@ import {
 } from "./MediaProjectionService.js";
 import { readVisibleMediaTrip, resolveExperience, type MediaExperienceProjection } from "./MediaExperienceResolver.js";
 import { afterKey, readWhole } from "../../lib/feedReads.js";
-import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js";
+import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js"; import type { ServerLocale } from "../../i18n/index.js"; import { finder, typedCity } from "../../lib/searchWords.js";
 import type { MediaCandidateRow, MediaProjection } from "../../lib/media/mediaProjection.js";
 import {
   aggregateFreshness, observationTime, observationAge,
@@ -96,7 +96,7 @@ export interface MediaSearchQuery {
   freshOnly?: boolean;
   /** §38 "Where was this photo taken?" — resolve one media id to its coarse place. */
   mediaId?: string | null;
-  limit?: number;
+  limit?: number; /** Whose words `q` and `city` are. English when left out. */ locale?: ServerLocale;
 }
 
 export interface MediaSearchPlaceResult {
@@ -341,7 +341,7 @@ export async function searchMedia(
   nowMs: number,
 ): Promise<MediaSearchResults & MediaSearchNearResult> {
   const q = normalizeSearchTerm(query.q);
-  const city = normalizeSearchTerm(query.city);
+  const city = normalizeSearchTerm(query.city); const { spellings, isSame } = typedCity(query.locale, city);
   const category = normalizeSearchTerm(query.category)?.toLowerCase() ?? null;
   const placeId = typeof query.placeId === "string" && UUID_RE.test(query.placeId) ? query.placeId : null;
   const tripId = typeof query.tripId === "string" && query.tripId.length > 0 ? query.tripId : null;
@@ -375,26 +375,26 @@ export async function searchMedia(
   // The shared, fail-closed candidate loader. `scope=me` narrows through the
   // loader's own single-author escape hatch, which keeps the viewer's own
   // unlisted media reachable to the viewer and to nobody else.
-  const candidates = await loadEligibleCandidatesOrRefuse(sc, viewer, {
+  const candidates = await inEverySpelling(spellings, (spelling) => loadEligibleCandidatesOrRefuse(sc, viewer, {
     feedType: scope === "me" ? "following" : "for_you",
     authorId: scope === "me" ? viewer.viewerId : null,
-    city: city ?? undefined,
+    city: spelling ?? undefined,
     category,
     placeId,
     tripId,
     postIds: mediaId ? [mediaId] : query.frozenIds,
     catalog: true, limit: 200,
     nowMs,
-  });
+  }));
   if (candidates.length === 0) return answer(emptyResults(nowMs, criteriaUsed));
 
   const captions = captionsById(candidates);
   let placesUnknown = false; const projected = await projectCandidatesProtected(sc, viewer, candidates, nowMs, () => { placesUnknown = true; });
 
-  let matched = projected.filter(p => matchesDisclosedCity(p, city) && (!placeId || p.placeId === placeId));
+  let matched = projected.filter(p => (matchesDisclosedCity(p, city) || isSame(p.city)) && (!placeId || p.placeId === placeId));
   if (q) {
-    const needle = q.toLowerCase();
-    matched = matched.filter((p) => haystack(p, captions.get(p.id) ?? null).includes(needle));
+    const found = finder(query.locale, q.toLowerCase());
+    matched = matched.filter((p) => found(haystack(p, captions.get(p.id) ?? null), p.category));
   }
   if (freshOnly) {
     matched = matched.filter((p) => isFreshEnoughForLabel(observationAge(p, nowMs)));
@@ -1053,23 +1053,23 @@ async function searchLookingLike(
   let nearCtx: NearContext | null = null;
   if (query.near) nearCtx = await openNearContext(sc, query.near);
   if (nearCtx?.report.refusal) return empty(nearCtx.report);
-  const candidates = await loadEligibleCandidatesOrRefuse(sc, viewer, {
+  const { spellings, isSame } = typedCity(query.locale, normalizeSearchTerm(query.city)); const candidates = await inEverySpelling(spellings, (spelling) => loadEligibleCandidatesOrRefuse(sc, viewer, {
     feedType: scope === "me" ? "following" : "for_you",
     authorId: scope === "me" ? viewer.viewerId : null,
-    city: normalizeSearchTerm(query.city) ?? undefined,
+    city: spelling ?? undefined,
     category: normalizeSearchTerm(query.category)?.toLowerCase() ?? null,
     placeId: typeof query.placeId === "string" && UUID_RE.test(query.placeId) ? query.placeId : null,
     tripId,
     postIds: similar.value.ids,
     catalog: true, limit: 200,
     nowMs,
-  });
+  }));
   const captions = captionsById(candidates);
-  let placesUnknown = false; let matched = (await projectCandidatesProtected(sc, viewer, candidates, nowMs, () => { placesUnknown = true; })).filter(p => matchesDisclosedCity(p, query.city) && (!query.placeId || p.placeId === query.placeId));
+  let placesUnknown = false; let matched = (await projectCandidatesProtected(sc, viewer, candidates, nowMs, () => { placesUnknown = true; })).filter(p => (matchesDisclosedCity(p, query.city) || isSame(p.city)) && (!query.placeId || p.placeId === query.placeId));
   const q = normalizeSearchTerm(query.q);
   if (q) {
-    const needle = q.toLowerCase();
-    matched = matched.filter((p) => haystack(p, captions.get(p.id) ?? null).includes(needle));
+    const found = finder(query.locale, q.toLowerCase());
+    matched = matched.filter((p) => found(haystack(p, captions.get(p.id) ?? null), p.category));
   }
   if (query.freshOnly === true) matched = matched.filter((p) => isFreshEnoughForLabel(observationAge(p, nowMs)));
   if (nearCtx) matched = await keepWithinRadius(sc, nearCtx, matched, placesUnknown);
@@ -1120,3 +1120,12 @@ import {
   type MediaVisionProvider,
 } from "../../lib/media/vendors/mediaVisionProvider.js";
 import { isMediaVisionStageEnabled } from "../../lib/media/vendors/mediaVendorStages.js";
+
+/** The candidates for each way to write the typed city, every one once and the newest first as in a single read. */
+async function inEverySpelling(
+  spellings: readonly (string | null)[], load: (spelling: string | null) => Promise<MediaCandidateRow[]>,
+): Promise<MediaCandidateRow[]> {
+  if (spellings.length === 1) return load(spellings[0]!);
+  const byId = new Map((await Promise.all(spellings.map(load))).flat().map((row) => [String(row.id), row]));
+  return [...byId.values()].sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")));
+}

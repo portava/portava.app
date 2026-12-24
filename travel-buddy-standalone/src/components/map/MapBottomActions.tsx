@@ -44,7 +44,7 @@ import {
   type MapAction,
   type MapObject,
   type PrivacyClass,
-} from '../../types/mapObjects.ts';
+} from '../../types/mapObjects.ts'; import { tr } from '../../i18n/index.ts';
 
 // ── The rail (spec §25) ───────────────────────────────────────────────────────
 
@@ -57,10 +57,10 @@ export const RAIL_ACTIONS: readonly MapAction[] = [
 ];
 
 export const RAIL_LABELS: Record<string, string> = {
-  ask_compass: 'Ask Compass',
-  meet_here: 'Meet Here',
-  add_to_trip: 'Add to Trip',
-  navigate: 'Navigate',
+  ask_compass: tr('map.askCompass'),
+  meet_here: tr('map.meetHere'),
+  add_to_trip: tr('map.addToTrip'),
+  navigate: tr('map.navigate'),
 };
 
 /**
@@ -88,13 +88,13 @@ export interface MapActionSpec {
 }
 
 export const LONG_PRESS_ACTIONS: readonly MapActionSpec[] = [
-  { action: 'meet_here', label: 'Meet here' },
-  { action: 'save', label: 'Save location' },
-  { action: 'add_to_trip', label: 'Add to Trip' },
-  { action: 'ask_compass', label: 'Ask Compass about here' },
-  { action: 'share', label: 'Share permitted location' },
-  { action: 'create_checkpoint', label: 'Create checkpoint' },
-  { action: 'report', label: 'Report what is here' },
+  { action: 'meet_here', label: tr('map.meetHere2') },
+  { action: 'save', label: tr('map.saveLocation') },
+  { action: 'add_to_trip', label: tr('map.addToTrip') },
+  { action: 'ask_compass', label: tr('map.askCompassAboutHere') },
+  { action: 'share', label: tr('map.sharePermittedLocation') },
+  { action: 'create_checkpoint', label: tr('map.createCheckpoint') },
+  { action: 'report', label: tr('map.reportWhatIsHere') },
 ];
 
 // ── Availability resolution (pure) ────────────────────────────────────────────
@@ -115,25 +115,25 @@ function isApproximate(privacyClass: PrivacyClass): boolean {
 function reasonFor(action: MapAction, selected: MapObject | null): string {
   if (!selected) {
     return action === 'add_to_trip'
-      ? 'Select a place to add it to a trip'
-      : 'Select a place on the map first';
+      ? tr('map.selectPlaceAddTrip')
+      : tr('map.selectPlaceMapFirst');
   }
   if (PRECISION_REQUIRING_ACTIONS.includes(action) && isApproximate(selected.privacyClass)) {
     return action === 'navigate'
-      ? 'This location is approximate — no directions'
-      : 'This area is approximate — pick an exact spot';
+      ? tr('map.thisLocationApproximateNoDirections')
+      : tr('map.thisAreaApproximatePickExactSpot');
   }
   switch (action) {
     case 'navigate':
-      return 'No directions available here';
+      return tr('map.noDirectionsAvailableHere');
     case 'meet_here':
-      return 'Meeting points are not available here';
+      return tr('map.meetingPointsNotAvailableHere');
     case 'add_to_trip':
-      return 'This cannot be added to a trip';
+      return tr('map.thisCannotAddedTrip');
     case 'ask_compass':
-      return 'Compass has nothing to add here';
+      return tr('map.compassHasNothingAddHere');
     default:
-      return 'Not available here';
+      return tr('map.notAvailableHere');
   }
 }
 
@@ -223,7 +223,7 @@ export function MapBottomActions({
         onAction(item.action, selected);
         return;
       }
-      const why = item.reason ?? 'Not available here';
+      const why = item.reason ?? tr('map.notAvailableHere');
       if (onUnavailable) onUnavailable(item.action, why);
       else setReason(why);
     },
@@ -265,7 +265,7 @@ export function MapBottomActions({
               </View>
               <Text
                 style={[s.slotLabel, !item.enabled && s.slotLabelDisabled]}
-                numberOfLines={1}
+                numberOfLines={2}
               >
                 {item.label}
               </Text>

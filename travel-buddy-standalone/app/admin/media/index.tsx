@@ -31,9 +31,7 @@ import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AlertTriangle,
-  ArrowLeft,
   CheckCircle,
-  ChevronRight,
   Flag,
   Image as ImageIcon,
   MapPin,
@@ -42,6 +40,8 @@ import {
   XCircle,
   Zap,
 } from 'lucide-react-native';
+import { ArrowLeft, ChevronRight } from '../../../src/components/icons/directional';
+
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
 import { color, radius, space, type as t } from '../../../src/theme/tokens';
 import {
@@ -56,7 +56,7 @@ import {
   type WrongPlaceReport,
   type GemPendingItem,
   type AiProvenanceItem,
-} from '../../../src/services/adminMedia';
+} from '../../../src/services/adminMedia'; import { formatDate } from '../../../src/i18n/index.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -75,7 +75,7 @@ const TABS: { key: TabKey; label: string }[] = [
 
 function fmtDate(iso: string | null | undefined): string {
   if (!iso) return '—';
-  return new Date(iso).toLocaleDateString(undefined, {
+  return formatDate(iso, {
     month: 'short', day: 'numeric', year: 'numeric',
   });
 }

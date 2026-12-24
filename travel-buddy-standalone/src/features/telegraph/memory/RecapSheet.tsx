@@ -34,7 +34,7 @@ import {
   recapHeadline,
   type RecapCurateAction,
   type RecapResponse,
-} from './memoryApi.ts';
+} from './memoryApi.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface RecapSheetProps {
   visible: boolean;
@@ -102,28 +102,28 @@ function OwnedRecapSheet({
       <View style={styles.backdrop}>
         <View style={styles.sheet} testID="telegraph-recap-sheet">
           <View style={styles.header}>
-            <Text accessibilityRole="header" style={styles.title}>That was the night</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close recap" onPress={onClose} style={styles.close}>
-              <Text style={styles.actionTextQuiet}>Close</Text>
+            <Text accessibilityRole="header" style={styles.title}>{tr('telegraph.thatWasTheNight')}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('telegraph.closeRecap')} onPress={onClose} style={styles.close}>
+              <Text style={styles.actionTextQuiet}>{tr('common.close')}</Text>
             </Pressable>
           </View>
 
           {loading ? (
-            <View style={styles.center} accessibilityLabel="Loading recap">
+            <View style={styles.center} accessibilityLabel={tr('telegraph.loadingRecap')}>
               <ActivityIndicator size="small" color={palette.operational} />
             </View>
           ) : null}
 
           {failed ? (
             <Text style={styles.note} testID="telegraph-recap-failed">
-              We could not put this recap together. Nothing was created.
+              {tr('telegraph.weCouldNotPutRecapTogetherNothing')}
             </Text>
           ) : null}
 
-          {failed && <Pressable accessibilityRole="button" onPress={()=>retry(n=>n+1)} style={styles.action}><Text style={styles.actionText}>Retry recap</Text></Pressable>}
+          {failed && <Pressable accessibilityRole="button" onPress={()=>retry(n=>n+1)} style={styles.action}><Text style={styles.actionText}>{tr('telegraph.retryRecap')}</Text></Pressable>}
           {!failed && !loading && recap === null ? (
             <Text style={styles.note} testID="telegraph-recap-none">
-              There is no finished plan in this conversation to look back on yet.
+              {tr('telegraph.thereNoFinishedPlanConversationLook')}
             </Text>
           ) : null}
 
@@ -134,13 +134,13 @@ function OwnedRecapSheet({
               </Text>
 
               <Text style={styles.note} testID="telegraph-recap-invitation">
-                Derived from the plan you all confirmed and what was shared during it. This is an
-                invitation to curate, not a record of what happened.
+                {tr('telegraph.derivedFromPlanAllConfirmedWhatShared')
+}
               </Text>
 
               {data?.wrote === 'nothing' ? (
                 <Text style={styles.wrote} testID="telegraph-recap-wrote-nothing">
-                  Nothing has been saved yet.
+                  {tr('telegraph.nothingHasBeenSavedYet')}
                 </Text>
               ) : null}
 
@@ -153,8 +153,8 @@ function OwnedRecapSheet({
                     accessibilityLabel={curateActionLabel(action)}
                     accessibilityHint={
                       action === 'DONE'
-                        ? 'Closes the recap without saving anything'
-                        : 'Nothing is saved until you choose this'
+                        ? tr('telegraph.closesRecapWithoutSavingAnything')
+                        : tr('telegraph.nothingSavedUntilChoose')
                     }
                     onPress={() => press(action)}
                     style={[styles.action, action === 'DONE' ? styles.actionQuiet : null]}
@@ -174,12 +174,12 @@ function OwnedRecapSheet({
           {recap === null && !loading ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Done"
+              accessibilityLabel={tr('common.done')}
               onPress={onClose}
               style={[styles.action, styles.actionQuiet]}
               testID="telegraph-recap-action-DONE"
             >
-              <Text style={[styles.actionText, styles.actionTextQuiet]}>Done</Text>
+              <Text style={[styles.actionText, styles.actionTextQuiet]}>{tr('common.done')}</Text>
             </Pressable>
           ) : null}
         </View>

@@ -113,7 +113,7 @@ describe('SEN-F08 the read models', () => {
     const { findByTestId, getByText, findByText } = await render(<PlaceLivePanel placeId={PLACE} neighborhood="An Hoi" />);
     expect((await findByTestId('place-live-word')).props.children).toBe('Live now');
     expect(getByText('crowd level: busy (corroborated, fresh)')).toBeTruthy();
-    expect(await findByText('Tue 18:00 — crowd level usually packed (medium confidence)')).toBeTruthy();
+    expect(await findByText(/^\w{3} \d\d:\d\d — crowd level usually packed \(medium confidence\)$/)).toBeTruthy(); // on the phone's clock: PlaceLivePanel.languages
     expect((await findByTestId('place-pulse-withheld')).props.children).toMatch(/not a reading of quiet/);
     expect(calls.some((c) => c.url.pathname === '/api/v1/neighborhoods/An%20Hoi/pulse')).toBe(true);
   });

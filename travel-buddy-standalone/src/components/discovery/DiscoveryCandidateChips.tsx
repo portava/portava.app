@@ -41,7 +41,7 @@ import {
   whyNowPresentation,
   TRUTH_CLASS_PRESENTATION,
 } from '../../features/discovery/candidateProjection.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 /** setTimeout's ceiling (~24.8 days); a longer wait is re-armed rather than overflowing to 0. */
 const MAX_TIMER_MS = 2_147_483_647;
@@ -92,7 +92,7 @@ export function DiscoveryCandidateChips({ candidate }: { candidate?: unknown }) 
         <View testID="candidate-why-now" style={s.row}>
           {whyNow.stale ? (
             <Text testID="candidate-why-now-stale" style={s.staleMark}>
-              No longer current —
+              {tr('discovery.noLongerCurrent')}{' —'}
             </Text>
           ) : null}
           <Text style={whyNow.stale ? s.whyNowStale : s.whyNow}>

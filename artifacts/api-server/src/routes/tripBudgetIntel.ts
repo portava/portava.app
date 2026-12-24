@@ -162,7 +162,7 @@ router.get("/trips/:tripId/cost-estimate", asyncHandler(async (req, res) => {
     } catch { /* omit conversion on any error */ }
   }
 
-  res.json({ estimate, partySize, converted: converted ?? null });
+  const locale = requestLocale(req); res.json({ estimate: budgetForReader(locale, estimate), partySize, converted: budgetForReader(locale, converted ?? null) });
 }));
 
 // ── POST /trips/:tripId/budget/sandbox ────────────────────────────────────────
@@ -227,7 +227,7 @@ router.post("/trips/:tripId/budget/sandbox", asyncHandler(async (req, res) => {
     );
   }
 
-  res.json({ sandbox, estimate });
+  const locale = requestLocale(req); res.json({ sandbox: budgetForReader(locale, sandbox), estimate: budgetForReader(locale, estimate) });
 }));
 
 // ── Admin: price baselines CRUD ───────────────────────────────────────────────
@@ -364,3 +364,6 @@ router.delete("/admin/price-baselines/:id", asyncHandler(async (req, res) => {
 }));
 
 export default router;
+
+import { requestLocale } from "../i18n/index.js";
+import { budgetForReader } from "../domain/trips/services/tripTexts.js";

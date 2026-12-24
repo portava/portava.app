@@ -8,7 +8,7 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { MapPin } from 'lucide-react-native';
 import { color, space, radius, type as t, icon } from '../theme/tokens.ts';
-import type { FullRoutePlan } from '../services/routePlan.ts';
+import type { FullRoutePlan } from '../services/routePlan.ts'; import { tr } from '../i18n/index.ts';
 
 interface Props {
   routePlan: FullRoutePlan;
@@ -25,7 +25,7 @@ export function RouteMinimapView({ routePlan, height = 220 }: Props) {
     <View style={[s.container, { height }]}>
       <View style={s.banner}>
         <MapPin size={13} color={color.mute} />
-        <Text style={s.bannerText}>Map view is available in the mobile app.</Text>
+        <Text style={s.bannerText}>{tr('itinerary.mapViewAvailableMobileApp')}</Text>
       </View>
       <View style={s.list}>
         {stops.map((stop, idx) => (

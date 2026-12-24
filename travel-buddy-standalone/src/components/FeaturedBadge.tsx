@@ -12,7 +12,7 @@
  */
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { Trophy } from 'lucide-react-native';
+import { Trophy } from 'lucide-react-native'; import { appLocale, codeLabel, codeText, tr } from '../i18n/index.ts';
 
 export type FeaturedCategory =
   | 'best_video'
@@ -23,17 +23,17 @@ export type FeaturedCategory =
   | 'best_photo';
 
 const CATEGORY_LABELS: Record<FeaturedCategory, string> = {
-  best_video:       'Best Video',
-  best_hidden_gem:  'Best Hidden Gem',
-  best_nightlife:   'Best Nightlife',
-  best_restaurant:  'Best Restaurant',
-  best_adventure:   'Best Adventure',
-  best_photo:       'Best Photo',
+  best_video:       tr('discovery.bestVideo'),
+  best_hidden_gem:  tr('discovery.bestHiddenGem'),
+  best_nightlife:   tr('discovery.bestNightlife'),
+  best_restaurant:  tr('discovery.bestRestaurant'),
+  best_adventure:   tr('discovery.bestAdventure'),
+  best_photo:       tr('discovery.bestPhoto'),
 };
 
 function formatCategory(category?: string | null): string {
-  if (!category) return 'Featured';
-  return CATEGORY_LABELS[category as FeaturedCategory] ?? category.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+  if (!category) return tr('discovery.featuredBadge');
+  return CATEGORY_LABELS[category as FeaturedCategory] ?? (appLocale() === 'en' ? codeText(category).replace(/\b\w/g, (c) => c.toUpperCase()) : codeLabel(category));
 }
 
 export interface FeaturedBadgeProps {
@@ -66,7 +66,7 @@ export function FeaturedBadge({ category, size = 'sm', dark = false }: FeaturedB
           paddingVertical: paddingV,
         },
       ]}
-      accessibilityLabel={`Featured by Portava: ${label}`}
+      accessibilityLabel={tr('discovery.featuredByPortava3', { label })}
     >
       <Trophy size={iconSize} color={iconColor} strokeWidth={2.5} />
       <Text
@@ -97,3 +97,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
   },
 });
+
+/** A category on the Featured page, in our words. One this version does not know keeps the name the server gives it. */
+export const featuredCategoryLabel = (category: string, served: string): string =>
+  category === 'portava_picks' ? tr('discovery.portavasPicks') : CATEGORY_LABELS[category as FeaturedCategory] ?? served;

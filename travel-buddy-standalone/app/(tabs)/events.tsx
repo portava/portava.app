@@ -19,9 +19,9 @@ import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerR
 import type { OwnedApiContext } from '../../src/services/ownedApiRequest';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  Plus, CalendarX, MapPin, Navigation, ChevronRight,
+  Plus, CalendarX, MapPin, Navigation,
   Bookmark, Users, FileEdit, Bell, Filter, X,
-} from 'lucide-react-native';
+} from 'lucide-react-native'; import { ChevronRight } from '../../src/components/icons/directional';
 import {
   listEvents, listMyEvents, listFollowingEvents, listCircleEvents, getSavedEvents, readEventBookmarks, getMyDrafts, getMyEventInvites,
   saveEvent, unsaveEvent, deleteDraft,
@@ -39,7 +39,7 @@ import { useLocationContext } from '../../src/context/LocationContext';
 import { color, space, radius, type as t, shadow } from '../../src/theme/tokens';
 import { useScreenTiming } from '../../src/hooks/useScreenTiming';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { _clearSnapshot } from '../../src/hooks/snapshotCacheUtils';
+import { _clearSnapshot } from '../../src/hooks/snapshotCacheUtils'; import { dayWord, formatDate, formatDistance, tr } from '../../src/i18n/index.ts'; import { categoryToShow } from '../../src/lib/tripEventWords.ts';
 
 // ── Date preset helpers ───────────────────────────────────────────────────────
 
@@ -47,25 +47,25 @@ import { _clearSnapshot } from '../../src/hooks/snapshotCacheUtils';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
-const CATEGORIES = ['All', 'Hiking', 'Food', 'Music', 'Art', 'Nightlife', 'Sports', 'Wellness', 'Travel'];
+const CATEGORIES = ['All', 'Hiking', 'Food', 'Music', 'Art', 'Nightlife', 'Sports', 'Wellness', 'Travel']; // i18n-ignore: what the server stores and filters by; categoryToShow() shows them
 
 // Categories shown as dedicated discovery rows (when no date filter is active)
-const FEATURED_CATEGORIES = ['Hiking', 'Food', 'Music', 'Nightlife'];
+const FEATURED_CATEGORIES = ['Hiking', 'Food', 'Music', 'Nightlife']; // i18n-ignore: the same stored values
 
 type DatePreset = 'all' | 'today' | 'tomorrow' | 'weekend' | 'next7';
 const DATE_PRESETS: { key: DatePreset; label: string }[] = [
-  { key: 'all',      label: 'Any time' },
-  { key: 'today',    label: 'Today' },
-  { key: 'tomorrow', label: 'Tomorrow' },
-  { key: 'weekend',  label: 'Weekend' },
-  { key: 'next7',    label: 'Next 7 days' },
+  { key: 'all',      label: tr('events.anyTime') },
+  { key: 'today',    label: tr('common.today') },
+  { key: 'tomorrow', label: dayWord(1) },
+  { key: 'weekend',  label: tr('events.weekend') },
+  { key: 'next7',    label: tr('events.next7Days') },
 ];
 
 const RADIUS_OPTIONS: { label: string; km: number }[] = [
-  { label: '5 km',  km: 5 },
-  { label: '25 km', km: 25 },
-  { label: '50 km', km: 50 },
-  { label: '100 km', km: 100 },
+  { label: formatDistance(5, 'km'),  km: 5 },
+  { label: formatDistance(25, 'km'), km: 25 },
+  { label: formatDistance(50, 'km'), km: 50 },
+  { label: formatDistance(100, 'km'), km: 100 },
 ];
 
 function datePresetToRange(preset: DatePreset): { dateFrom?: string; dateTo?: string } {
@@ -77,15 +77,15 @@ function datePresetToRange(preset: DatePreset): { dateFrom?: string; dateTo?: st
 }
 
 function formatDraftDate(iso: string): string {
-  return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return formatDate(iso, { month: 'short', day: 'numeric' });
 }
 
 const STEP_LABELS_MAP: Record<DatePreset, string> = {
-  all:      'Upcoming',
-  today:    'Today',
-  tomorrow: 'Tomorrow',
-  weekend:  'This Weekend',
-  next7:    'Next 7 Days',
+  all:      tr('events.upcoming'),
+  today:    dayWord(0),
+  tomorrow: dayWord(1),
+  weekend:  tr('events.thisWeekend'),
+  next7:    tr('events.next7Days2'),
 };
 
 type EventsOwner = Required<Pick<OwnedApiContext, 'owner' | 'isCurrent'>>;
@@ -95,7 +95,7 @@ function EventsTabScreen() {
   const { isAuthed, configured, userId } = useSession();
   const { locationState, requestLocation } = useLocationContext();
   const navScrollHandler = useNavBarScrollHandler();
-  const { markFirstContent, epoch } = useScreenTiming('Events');
+  const { markFirstContent, epoch } = useScreenTiming('Events'); // i18n-ignore: the screen's name in the timing log
 
   // A card includes live audience, invitation and availability facts. Retire
   // legacy copies without reading them into this or a later session.
@@ -124,7 +124,7 @@ function EventsTabScreen() {
 
   // ── Filters ────────────────────────────────────────────────────────────────
   const [showFilters, setShowFilters]         = useState(false);
-  const [category, setCategory]               = useState('All');
+  const [category, setCategory]               = useState('All'); // i18n-ignore: stands for no filter; never sent
   const [datePreset, setDatePreset]           = useState<DatePreset>('all');
   const [cityInput, setCityInput]             = useState('');
   const [cityFilter, setCityFilter]           = useState('');
@@ -282,7 +282,7 @@ function EventsTabScreen() {
                 setWithheld(previous => new Set([...previous, ...ids.filter(id => !checked.has(id))]));
               }
               if (!checked || checked.size !== ids.length)
-                setError(previous => previous ?? 'Some bookmarks could not be checked.');
+                setError(previous => previous ?? tr('events.someBookmarksCouldNotChecked'));
               if (!checked?.size) return;
               setSavedIds(previous => {
                 const next = new Set(previous);
@@ -300,8 +300,8 @@ function EventsTabScreen() {
       setCategoryRows({});
       const incomplete = !Array.isArray(saved) || [tomorrowRes, weekendRes, followRes, circleRes, draftsRes, invitesRes]
         .some(result => !result.ok);
-      if (!mainRes.ok) setError('Failed to load events');
-      else if (incomplete) setError('Some event sections could not be checked.');
+      if (!mainRes.ok) setError(tr('events.failedToLoadEvents'));
+      else if (incomplete) setError(tr('events.someEventSectionsCouldNotChecked'));
       // Let the authorized primary sections paint while secondary rows load.
       setLoading(false);
       // What the viewer hosted or went to. "Your events" shows only what is not over.
@@ -310,7 +310,7 @@ function EventsTabScreen() {
         const items = over.ok ? (over.data?.events ?? []).filter(e => !myIds.has(e.id)) : [];
         setPastEvents(items);
         checkBookmarks.current?.(items);
-        if (!over.ok) setError(previous => previous ?? 'Some event sections could not be checked.');
+        if (!over.ok) setError(previous => previous ?? tr('events.someEventSectionsCouldNotChecked'));
       });
       if (datePreset === 'all' && category === 'All') {
         const catResults = await Promise.all(
@@ -324,12 +324,12 @@ function EventsTabScreen() {
         });
         setCategoryRows(rows);
         checkBookmarks.current?.(Object.values(rows).flat());
-        if (catResults.some(r => !r.ok)) setError(previous => previous ?? 'Some event sections could not be checked.');
+        if (catResults.some(r => !r.ok)) setError(previous => previous ?? tr('events.someEventSectionsCouldNotChecked'));
       }
     } catch {
       if (!current()) return;
       clearCards();
-      setError('Failed to load events');
+      setError(tr('events.failedToLoadEvents'));
     } finally {
       if (current()) {
         setLoading(false);
@@ -347,7 +347,7 @@ function EventsTabScreen() {
     if (active?.isCurrent()) void load();
     else {
       setLoading(false);
-      setError(isAuthed ? 'We could not check your session. Please try again.' : null);
+      setError(isAuthed ? tr('events.weCouldNotCheckSessionPleaseTry') : null);
     }
     return () => {
       focused.current = null;
@@ -445,7 +445,7 @@ function EventsTabScreen() {
       const result = await deleteDraft(draft.id, draft.updatedAt, active).catch(() => null);
       if (!active.isCurrent()) return;
       if (!result?.ok || result.data?.ok !== true) {
-        Alert.alert('Draft removal unconfirmed', 'Check the latest version before trying again.');
+        Alert.alert(tr('events.draftRemovalUnconfirmed'), tr('events.checkLatestVersionBeforeTryingAgain'));
         await load(true);
       } else if (page.current !== reviewed) {
         await load(true);
@@ -476,7 +476,7 @@ function EventsTabScreen() {
       if (!active.isCurrent()) return;
       if (!res?.ok || res.data?.ok !== true) {
         show(wasSaved);
-        Alert.alert('Bookmark update unconfirmed', 'Checking your saved events.');
+        Alert.alert(tr('events.bookmarkUpdateUnconfirmed'), tr('events.checkingYourSavedEvents'));
         await load(true);
       } else if (original !== page.current) {
         await load(true);
@@ -527,10 +527,10 @@ function EventsTabScreen() {
             <Pressable
               style={styles.seeAll}
               onPress={onSeeAll}
-              accessibilityLabel={`See all ${title} events`}
+              accessibilityLabel={tr('events.seeAllEvents', { title })}
               accessibilityRole="button"
             >
-              <Text style={styles.seeAllText}>See all</Text>
+              <Text style={styles.seeAllText}>{tr('common.seeAll')}</Text>
               <ChevronRight size={12} color={color.signal} />
             </Pressable>
           )}
@@ -581,12 +581,12 @@ function EventsTabScreen() {
     <View style={[styles.container, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Events</Text>
+        <Text style={styles.headerTitle}>{tr('events.events')}</Text>
         <View style={styles.headerActions}>
           <Pressable
             style={[styles.filterBtn, activeFilters > 0 && styles.filterBtnActive]}
             onPress={() => setShowFilters((v) => !v)}
-            accessibilityLabel={activeFilters > 0 ? `Filters (${activeFilters} active)` : 'Filters'}
+            accessibilityLabel={activeFilters > 0 ? tr('events.filtersActive', { activeFilters }) : tr('events.filters')}
             accessibilityRole="button"
           >
             <Filter size={14} color={activeFilters > 0 ? color.onInk : color.mute} />
@@ -599,11 +599,11 @@ function EventsTabScreen() {
           <Pressable
             style={styles.createBtn}
             onPress={() => router.push('/events/create' as any)}
-            accessibilityLabel="Create event"
+            accessibilityLabel={tr('events.createEvent')}
             accessibilityRole="button"
           >
             <Plus size={16} color={color.onInk} />
-            <Text style={styles.createBtnText}>Create</Text>
+            <Text style={styles.createBtnText}>{tr('common.create')}</Text>
           </Pressable>
         </View>
       </View>
@@ -634,7 +634,7 @@ function EventsTabScreen() {
             <MapPin size={14} color={color.mute} />
             <TextInput
               style={styles.cityInput}
-              placeholder="Filter by city (e.g. Paris)"
+              placeholder={tr('events.filterCityEGParis')}
               placeholderTextColor={color.faint}
               value={cityInput}
               onChangeText={setCityInput}
@@ -645,7 +645,7 @@ function EventsTabScreen() {
               <Pressable
                 onPress={clearCityFilter}
                 hitSlop={8}
-                accessibilityLabel="Clear city filter"
+                accessibilityLabel={tr('events.clearCityFilter')}
                 accessibilityRole="button"
               >
                 <X size={14} color={color.mute} />
@@ -655,10 +655,10 @@ function EventsTabScreen() {
               <Pressable
                 style={styles.citySearchBtn}
                 onPress={handleCitySubmit}
-                accessibilityLabel="Search"
+                accessibilityLabel={tr('common.search')}
                 accessibilityRole="button"
               >
-                <Text style={styles.citySearchBtnText}>Search</Text>
+                <Text style={styles.citySearchBtnText}>{tr('common.search')}</Text>
               </Pressable>
             )}
           </View>
@@ -669,7 +669,7 @@ function EventsTabScreen() {
               horizontal showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.chipRow}
             >
-              <Text style={styles.chipLabel}>Radius:</Text>
+              <Text style={styles.chipLabel}>{tr('events.radius')}</Text>
               {RADIUS_OPTIONS.map((r) => (
                 <Pressable
                   accessibilityRole="button"
@@ -697,7 +697,7 @@ function EventsTabScreen() {
                 style={[styles.chip, category === cat && styles.chipActive]}
                 onPress={() => setCategory(cat)}
               >
-                <Text style={[styles.chipText, category === cat && styles.chipTextActive]}>{cat}</Text>
+                <Text style={[styles.chipText, category === cat && styles.chipTextActive]}>{cat === 'All' ? tr('common.all') : categoryToShow(cat)}</Text>
               </Pressable>
             ))}
           </ScrollView>
@@ -709,12 +709,12 @@ function EventsTabScreen() {
               <Pressable
                 style={styles.clearFilters}
                 onPress={() => {
-                  setCategory('All');
+                  setCategory('All'); // i18n-ignore: stands for no filter
                   setDatePreset('all');
                   clearCityFilter();
                 }}
               >
-                <Text style={styles.clearFiltersText}>Clear all</Text>
+                <Text style={styles.clearFiltersText}>{tr('common.clearAll')}</Text>
               </Pressable>
             )}
           </View>
@@ -729,7 +729,7 @@ function EventsTabScreen() {
           <Pressable
             onPress={clearCityFilter}
             hitSlop={8}
-            accessibilityLabel="Clear active city filter"
+            accessibilityLabel={tr('events.clearActiveCityFilter')}
             accessibilityRole="button"
           >
             <X size={12} color={color.signal} />
@@ -742,14 +742,14 @@ function EventsTabScreen() {
         <Pressable
           style={styles.invitesBanner}
           onPress={() => router.push('/events/invites' as any)}
-          accessibilityLabel={`${pendingInvites.length} pending event ${pendingInvites.length === 1 ? 'invite' : 'invites'}`}
+          accessibilityLabel={tr('events.pendingEventInvites', { count: pendingInvites.length })}
           accessibilityRole="button"
         >
           <Bell size={15} color="#7C3AED" />
           <Text style={styles.invitesBannerText}>
-            {pendingInvites.length === 1
-              ? 'You have 1 pending event invite'
-              : `You have ${pendingInvites.length} pending event invites`}
+            {tr('events.youHavePendingEventInvites', { count: pendingInvites.length }
+
+)}
           </Text>
           <ChevronRight size={14} color="#7C3AED" />
         </Pressable>
@@ -770,7 +770,7 @@ function EventsTabScreen() {
           ))}
         </ScrollView>
       ) : error && !hasContent && drafts.length === 0 ? (
-        <ErrorState message={error ?? 'Failed to load events'} onRetry={retry} />
+        <ErrorState message={error ?? tr('events.failedToLoadEvents')} onRetry={retry} />
       ) : (
         <ScrollView
           testID="events-list"
@@ -788,7 +788,7 @@ function EventsTabScreen() {
               <View style={styles.sectionHeader}>
                 <View style={styles.sectionTitleRow}>
                   <FileEdit size={15} color={color.mute} />
-                  <Text style={styles.sectionTitle}>Your drafts</Text>
+                  <Text style={styles.sectionTitle}>{tr('events.yourDrafts')}</Text>
                 </View>
               </View>
               {drafts.map((d) => (
@@ -796,29 +796,29 @@ function EventsTabScreen() {
                   <Pressable style={{ flex: 1 }} accessibilityRole="button"
                     onPress={() => router.push({ pathname: '/events/create', params: { draftId: d.id } } as any)}
                   >
-                    <Text style={styles.draftTitle} numberOfLines={1}>{d.title ?? 'Untitled draft'}</Text>
-                    <Text style={styles.draftMeta}>Saved {formatDraftDate(d.updatedAt)}</Text>
+                    <Text style={styles.draftTitle} numberOfLines={1}>{d.title ?? tr('events.untitledDraft')}</Text>
+                    <Text style={styles.draftMeta}>{tr('events.saved', { draftDate: formatDraftDate(d.updatedAt) })}</Text>
                   </Pressable>
                   <Pressable
                     hitSlop={12}
                     onPress={() => {
                       const active = focused.current;
                       const reviewed = page.current;
-                      Alert.alert('Discard draft?', 'This draft will be permanently deleted.', [
-                        { text: 'Cancel', style: 'cancel' },
+                      Alert.alert(tr('events.discardDraft'), tr('events.thisDraftWillPermanentlyDeleted'), [
+                        { text: tr('common.cancel'), style: 'cancel' },
                         {
-                          text: 'Discard', style: 'destructive',
+                          text: tr('common.discard'), style: 'destructive',
                           onPress: () => discard(d, active, reviewed),
                         },
                       ]);
                     }}
                     disabled={discarding !== null}
                     accessibilityRole="button"
-                    accessibilityLabel={discarding === d.id ? 'Discarding draft' : 'Discard draft'}
+                    accessibilityLabel={discarding === d.id ? tr('events.discardingDraft') : tr('events.discardDraft2')}
                     accessibilityState={{ busy: discarding === d.id, disabled: discarding !== null }}
                     style={styles.draftDiscardBtn}
                   >
-                    <Text style={styles.draftDiscardText}>{discarding === d.id ? 'Discarding…' : 'Discard'}</Text>
+                    <Text style={styles.draftDiscardText}>{discarding === d.id ? tr('events.discarding') : tr('common.discard')}</Text>
                   </Pressable>
                   <ChevronRight size={14} color={color.mute} />
                 </View>
@@ -845,7 +845,7 @@ function EventsTabScreen() {
           {isAuthed && !loading && (
             myEvents.length > 0
               ? renderSection(
-                  'Your events',
+                  tr('events.yourEvents'),
                   <Users size={15} color={color.signal} />,
                   myEvents,
                   undefined,
@@ -857,20 +857,20 @@ function EventsTabScreen() {
                     <View style={styles.sectionHeader}>
                       <View style={styles.sectionTitleRow}>
                         <Users size={15} color={color.signal} />
-                        <Text style={styles.sectionTitle}>Your events</Text>
+                        <Text style={styles.sectionTitle}>{tr('events.yourEvents')}</Text>
                       </View>
                     </View>
                     <View style={styles.yourEventsErrorRow}>
                       <Text style={styles.yourEventsErrorText}>
-                        Couldn't load your events.
+                        {tr('events.couldntLoadYourEvents')}
                       </Text>
                       <Pressable
                         onPress={() => load()}
-                        accessibilityLabel="Retry loading your events"
+                        accessibilityLabel={tr('events.retryLoadingYourEvents')}
                         accessibilityRole="button"
                         hitSlop={8}
                       >
-                        <Text style={styles.yourEventsRetryText}>Retry</Text>
+                        <Text style={styles.yourEventsRetryText}>{tr('common.retry')}</Text>
                       </Pressable>
                     </View>
                   </View>
@@ -880,11 +880,11 @@ function EventsTabScreen() {
                     <View style={styles.sectionHeader}>
                       <View style={styles.sectionTitleRow}>
                         <Users size={15} color={color.signal} />
-                        <Text style={styles.sectionTitle}>Your events</Text>
+                        <Text style={styles.sectionTitle}>{tr('events.yourEvents')}</Text>
                       </View>
                     </View>
                     <Text style={styles.yourEventsNote}>
-                      Your upcoming events are listed in the sections below.
+                      {tr('events.yourUpcomingEventsListedSectionsBelow')}
                     </Text>
                   </View>
                 )
@@ -892,7 +892,7 @@ function EventsTabScreen() {
 
           {/* Upcoming (or the active date preset) */}
           {renderSection(
-            datePreset === 'all' ? 'Upcoming' : STEP_LABELS_MAP[datePreset] ?? 'Upcoming',
+            STEP_LABELS_MAP[datePreset] ?? tr('events.upcoming'),
             <CalendarX size={15} color={color.mute} />,
             todayEvents,
             () => router.push({
@@ -906,7 +906,7 @@ function EventsTabScreen() {
 
           {/* Tomorrow — only when preset is 'all' */}
           {datePreset === 'all' && renderSection(
-            'Tomorrow',
+            dayWord(1),
             <CalendarX size={15} color={color.mute} />,
             tomorrowEvents,
             () => router.push({
@@ -920,7 +920,7 @@ function EventsTabScreen() {
 
           {/* This Weekend — only shown when preset is 'all' */}
           {datePreset === 'all' && renderSection(
-            'This Weekend',
+            tr('events.thisWeekend'),
             <CalendarX size={15} color={color.mute} />,
             weekendEvents,
             () => router.push({
@@ -935,7 +935,7 @@ function EventsTabScreen() {
           {/* Near Me */}
           {nearMeEvents.length > 0
             ? renderSection(
-                'Near Me',
+                tr('events.nearMe'),
                 <Navigation size={15} color={color.signal} />,
                 nearMeEvents,
               )
@@ -944,14 +944,14 @@ function EventsTabScreen() {
                 <View style={styles.sectionHeader}>
                   <View style={styles.sectionTitleRow}>
                     <Navigation size={15} color={color.mute} />
-                    <Text style={styles.sectionTitle}>Near Me</Text>
+                    <Text style={styles.sectionTitle}>{tr('events.nearMe')}</Text>
                   </View>
                 </View>
                 <Pressable
                   style={styles.nearMePrompt}
                   onPress={() => { void handleNearMeRequest(); }}
                   disabled={nearMeLoading}
-                  accessibilityLabel={nearMeLoading ? 'Looking for events nearby' : 'Find events near you'}
+                  accessibilityLabel={nearMeLoading ? tr('events.lookingForEventsNearby') : tr('events.findEventsNearYou')}
                   accessibilityState={{ busy: nearMeLoading, disabled: nearMeLoading }}
                   accessibilityRole="button"
                 >
@@ -962,17 +962,17 @@ function EventsTabScreen() {
                   )}
                   <View style={{ flex: 1 }}>
                     <Text style={styles.nearMeTitle}>
-                      {nearMeLoading ? 'Looking for events nearby…' : 'Find events near you'}
+                      {nearMeLoading ? tr('events.lookingForEventsNearby2') : tr('events.findEventsNearYou')}
                     </Text>
                     {!nearMeLoading && (
                       <Text style={styles.nearMeSubtitle}>
                         {nearMeOutcome === 'empty'
-                          ? `No events within ${radiusKm} km right now. Try a wider radius, or tap to look again.`
+                          ? tr('events.noEventsWithinRightNowTryWider', { distance: formatDistance(radiusKm, 'km') })
                           : nearMeOutcome === 'failed'
-                            ? "We couldn't load events near you. Tap to try again."
+                            ? tr('events.weCouldntLoadEventsNearTapTry')
                             : nearMeOutcome === 'no_location'
-                              ? 'Location is off for Portava. Turn it on in your device settings, or search by city.'
-                              : "Tap to enable location and see what's happening close by"}
+                              ? tr('events.locationOffPortavaTurnDeviceSettings')
+                              : tr('events.tapEnableLocationSeeWhatsHappeningClose')}
                       </Text>
                     )}
                   </View>
@@ -983,14 +983,14 @@ function EventsTabScreen() {
 
           {/* Following */}
           {renderSection(
-            'From people you follow',
+            tr('events.fromPeopleYouFollow'),
             <Users size={15} color={color.mute} />,
             followingEvents,
           )}
 
           {/* Circle Events */}
           {renderSection(
-            'Circle Events',
+            tr('events.circleEvents'),
             <Users size={15} color={color.signal} />,
             circleEvents,
           )}
@@ -1000,7 +1000,7 @@ function EventsTabScreen() {
             const items = categoryRows[cat] ?? [];
             if (items.length === 0) return null;
             return renderSection(
-              cat,
+              categoryToShow(cat),
               <CalendarX size={15} color={color.mute} />,
               items,
               () => { setCategory(cat); setShowFilters(true); },
@@ -1009,14 +1009,14 @@ function EventsTabScreen() {
 
           {/* Saved */}
           {renderSection(
-            'Saved',
+            tr('events.savedSection'),
             <Bookmark size={15} color={color.mute} />,
             savedEvents,
           )}
 
           {/* What the viewer hosted or went to */}
           {renderSection(
-            'Your past events',
+            tr('events.yourPastEvents'),
             <Users size={15} color={color.mute} />,
             pastEvents,
           )}
@@ -1028,21 +1028,21 @@ function EventsTabScreen() {
             ) : !isAuthed ? (
               <EmptyState
                 icon={CalendarX}
-                title="Sign in to see events"
-                description="Discover events from travellers around you."
+                title={tr('events.signSeeEvents')}
+                description={tr('events.discoverEventsFromTravellersAround')}
               />
             ) : nearMeOutcome === 'no_location' ? (
               <EmptyState
                 icon={MapPin}
-                title="Location not available"
-                description="Enable location in your device settings to find events near you, or browse by city."
+                title={tr('events.locationNotAvailable')}
+                description={tr('events.enableLocationDeviceSettingsFindEvents')}
               />
             ) : (
               <EmptyState
                 icon={CalendarX}
-                title="No events yet"
-                description="Be the first — create an event for your city."
-                primaryAction={{ label: 'Create an event', onPress: () => router.push('/events/create' as any) }}
+                title={tr('events.noEventsYet')}
+                description={tr('events.beFirstCreateEventCity')}
+                primaryAction={{ label: tr('events.createAnEvent'), onPress: () => router.push('/events/create' as any) }}
               />
             )
           )}
@@ -1051,7 +1051,7 @@ function EventsTabScreen() {
             style={styles.browseAllBtn}
             onPress={() => router.push('/events/list' as any)}
           >
-            <Text style={styles.browseAllText}>Browse all events</Text>
+            <Text style={styles.browseAllText}>{tr('events.browseAllEvents')}</Text>
             <ChevronRight size={14} color={color.signal} />
           </Pressable>
 
@@ -1069,7 +1069,7 @@ const styles = StyleSheet.create({
   headerActions:      { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   filterBtn:          { padding: 8, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
   filterBtnActive:    { backgroundColor: color.ink, borderColor: color.ink },
-  filterBadge:        { position: 'absolute', top: 2, right: 2, backgroundColor: color.signal, borderRadius: 6, minWidth: 12, height: 12, alignItems: 'center', justifyContent: 'center' },
+  filterBadge:        { position: 'absolute', top: 2, end: 2, backgroundColor: color.signal, borderRadius: 6, minWidth: 12, height: 12, alignItems: 'center', justifyContent: 'center' },
   filterBadgeText:    { fontSize: 8, color: color.onInk, fontWeight: '700' },
   createBtn:          { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: color.ink, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill },
   createBtnText:      { ...t.small, color: color.onInk, fontWeight: '700' },
@@ -1091,7 +1091,7 @@ const styles = StyleSheet.create({
   activeCityText:     { ...t.stamp, color: color.signal, fontWeight: '600' },
 
   toggleRow:          { flexDirection: 'row', paddingHorizontal: space.lg, gap: space.sm, alignItems: 'center', paddingBottom: space.sm, flexWrap: 'wrap' },
-  clearFilters:       { marginLeft: 'auto' as any, paddingHorizontal: 12, paddingVertical: 6 },
+  clearFilters:       { marginStart: 'auto' as any, paddingHorizontal: 12, paddingVertical: 6 },
   clearFiltersText:   { ...t.small, color: color.signal, fontWeight: '600' },
 
   invitesBanner:      { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md, backgroundColor: '#F3E8FF', borderBottomWidth: 1, borderBottomColor: '#DDD6FE' },
@@ -1110,7 +1110,7 @@ const styles = StyleSheet.create({
   sectionTitle:       { ...t.body, color: color.ink, fontWeight: '700' },
   seeAll:             { flexDirection: 'row', alignItems: 'center', gap: 2 },
   seeAllText:         { ...t.small, color: color.signal, fontWeight: '600' },
-  hList:              { paddingHorizontal: space.lg, gap: space.md, paddingRight: space.lg },
+  hList:              { paddingHorizontal: space.lg, gap: space.md, paddingEnd: space.lg },
   hCard:              { width: 280 },
 
   draftCard:          { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingVertical: space.md, borderBottomWidth: 1, borderBottomColor: color.haze, gap: space.md },

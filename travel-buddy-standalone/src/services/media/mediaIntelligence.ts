@@ -24,10 +24,10 @@
  *
  * Pure — no imports beyond types — safe for node:test.
  */
-import type { ConfidenceState } from '../../features/media/types/media.ts';
+import type { ConfidenceState } from '../../features/media/types/media.ts'; import { tr } from '../../i18n/index.ts';
 
 /** §18's copy, verbatim — the fallback when a `mixed` consensus arrives without its label. */
-export const MIXED_REPORTS_LABEL = 'Mixed reports — conditions may be changing';
+export const MIXED_REPORTS_LABEL = tr('intel.mixedReportsConditionsMayChanging');
 
 export type ConsensusState = 'insufficient' | 'corroborated' | 'mixed';
 export type CorroborationLevel = 'none' | 'single_source' | 'corroborated' | 'well_corroborated';

@@ -35,7 +35,7 @@ import { tellOwnDeparture } from "../domain/trips/policies/trailPaymentNotice.js
 import { tripHasEnded } from "../domain/trips/invariants/tripStatus.js";
 import { executeTripCommand, isTripKernelEnabled, readCommandEnvelope, sendKernelRejection, setTripVersionHeader } from "../domain/trips/commands/tripKernel.js";
 import { dispatchStoredNotice } from "../services/notifications/NotificationDispatch.js";
-import { NotificationService } from "../services/notifications/NotificationService.js";
+import { NotificationService } from "../services/notifications/NotificationService.js"; import { nameOrSomeone, noticeLocale } from "../services/notifications/noticeLanguage.js"; import { tr } from "../i18n/index.js";
 import { tripMemberEventId } from "../services/notifications/causalEvents.js";
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -111,18 +111,18 @@ async function storeOrganizerNotice(sc: SupabaseClient, tripId: string, userId: 
   if (!place) return "the place could not be read";
   const { trip, seat } = place, organizer = trip?.owner_id;
   if (!organizer || seat?.status !== "left" || seat.joined_at === null || !sameMembership(seat.created_at, joined)) return null;
-  const [person, owner, named] = await Promise.all([
+  const [person, owner, named, locale] = await Promise.all([
     sc.from("profiles").select("display_name, handle").eq("id", userId).maybeSingle(),
     sc.from("profiles").select("expo_push_token").eq("id", organizer).maybeSingle(),
-    nameVisibleFor(sc, userId),
+    nameVisibleFor(sc, userId), noticeLocale(sc, organizer),
   ]);
   if (person.error || owner.error) return person.error ?? owner.error; const across = await identityWithheldAcrossBlocks(sc, organizer, [userId]); // across a block the organizer hears that someone left, not who
-  const p = person.data as { display_name?: string; handle?: string } | null, handle = p?.handle && !across.withhold(userId) ? `@${p.handle}` : "Someone";
+  const p = person.data as { display_name?: string; handle?: string } | null, handle = p?.handle && !across.withhold(userId) ? `@${p.handle}` : "";
   const name = truncateDisplayName(named && !across.withhold(userId) ? p?.display_name ?? handle : handle);
   const eventType = "trip.member_left", sourceId = `${tripId}:${userId}:${Date.parse(joined)}`;
   // In durable mode the inbox insert and its dispatch request commit together.
   const made = await new NotificationService(sc).createDetailed({
-    userId: organizer, eventType, sourceType: "trip_departure", sourceId,
+    userId: organizer, locale, eventType, sourceType: "trip_departure", sourceId,
     causalEventId: tripMemberEventId(tripId, userId, `left:${Date.parse(joined)}`), params: { actor: name, tripId },
   }, durableNotices() ? "send" : "store");
   const { row, refusal } = made;
@@ -137,8 +137,8 @@ async function storeOrganizerNotice(sc: SupabaseClient, tripId: string, userId: 
     await dispatchStoredNotice(sc, row, {});
     return null;
   }
-  await sendTripPush(sc, { userId: organizer, tokens: [(owner.data as { expo_push_token?: string } | null)?.expo_push_token] }, {
-    title: trip.title ?? "Your trip", body: `${name} left your trip.`, data: { type: "trip_member_left", tripId, notificationId: row.id, actionUrl: `/trip/${tripId}` },
+  await sendTripPush(sc, { userId: organizer, tokens: [(owner.data as { expo_push_token?: string } | null)?.expo_push_token], locale }, {
+    title: trip.title ?? tr(locale, "tripNotices.yourTripFirst"), body: tr(locale, "tripNotices.leftBody", { actor: nameOrSomeone(locale, name) }), data: { type: "trip_member_left", tripId, notificationId: row.id, actionUrl: `/trip/${tripId}` },
   }).catch((err: unknown) => logger.warn({ err, tripId }, "leave trip: the organizer's push was not sent"));
   return null;
 }

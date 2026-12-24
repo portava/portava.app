@@ -106,7 +106,7 @@ it('a cancelled request asks the caller to re-read', async () => {
 
 it('a closed request is reported without guessing who closed it, and the caller re-reads', async () => {
   const onCancelled = jest.fn();
-  mockCancel.mockResolvedValueOnce({ ok: false, data: null, errorKind: 'invalid_payload', message: 'Request is no longer pending' });
+  mockCancel.mockResolvedValueOnce({ ok: false, data: null, errorKind: 'invalid_payload', reason: 'request_closed', message: 'Yêu cầu không còn chờ phản hồi' });
   await render(<CancelRequestButton requestId="req-7" onCancelled={onCancelled} />);
   await confirm();
   await waitFor(() => expect(onCancelled).toHaveBeenCalledTimes(1));
@@ -167,7 +167,7 @@ it.each([{ok:true,data:{status:'cancelled',requestId:'other'}},{ok:false,errorKi
   });
 it('reports a confirmed recipient answer and reloads', async () => {
   const reload=jest.fn();
-  mockCancel.mockResolvedValueOnce({ok:false,errorKind:'invalid_payload',message:'Request is already accepted'});
+  mockCancel.mockResolvedValueOnce({ok:false,errorKind:'invalid_payload',reason:'request_answered',message:'Yêu cầu đã được chấp nhận rồi'});
   await render(<CancelRequestButton requestId="req-7" onCancelled={reload} />);
   await confirm();
   await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
@@ -244,7 +244,7 @@ describe('held answers, duplicates and stale outcomes (button callbacks; parent 
 
   it.each([
     ['cancelled', cancelled()],
-    ['already accepted', { ok: false, data: null, errorKind: 'invalid_payload', message: 'Request is already accepted' }],
+    ['already accepted', { ok: false, data: null, errorKind: 'invalid_payload', reason: 'request_answered', message: 'Request is already accepted' }],
     ['lost reply', { ok: false, data: null, errorKind: 'network_unreachable' }],
   ])('drops a held %s answer after the same account signs out and back in', async (_label, answer) => {
     const reply = hold();
@@ -281,7 +281,7 @@ describe('held answers, duplicates and stale outcomes (button callbacks; parent 
       onCancelled={onCancelled} onRecheck={onRecheck} />);
     await confirm();
     current = false;
-    await release(reply, { ok: false, data: null, errorKind: 'invalid_payload', message: 'Request is already declined' });
+    await release(reply, { ok: false, data: null, errorKind: 'invalid_payload', reason: 'request_answered', message: 'Request is already declined' });
     expect(onCancelled).not.toHaveBeenCalled();
     expect(onRecheck).not.toHaveBeenCalled();
     expect(titles()).toEqual(['Cancel request?']);
@@ -304,7 +304,7 @@ describe('held answers, duplicates and stale outcomes (button callbacks; parent 
 
   it.each([
     ['cancelled', cancelled(), 'onCancelled', ['Cancel request?']],
-    ['closed', { ok: false, data: null, errorKind: 'invalid_payload', message: 'Request is no longer pending' }, 'onCancelled', ['Cancel request?', 'Request closed']],
+    ['closed', { ok: false, data: null, errorKind: 'invalid_payload', reason: 'request_closed', message: 'Request is no longer pending' }, 'onCancelled', ['Cancel request?', 'Request closed']],
     ['lost', { ok: false, data: null, errorKind: 'network_unreachable' }, 'onRecheck', ['Cancel request?', 'Cancellation not confirmed']],
   ])('stays pending until the caller has re-read a %s outcome', async (_label, answer, callback, alerts) => {
     const reread = hold();

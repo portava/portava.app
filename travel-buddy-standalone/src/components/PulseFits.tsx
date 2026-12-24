@@ -10,7 +10,7 @@ import { HighlightRing } from './HighlightRing.tsx';
 import { HighlightViewer } from './HighlightViewer.tsx';
 import { useHighlightRingState } from '../hooks/useHighlightRingState.ts';
 import { useVisibleEvent } from '../features/eventMenu/useVisibleEvent.ts';
-import { eventHref } from '../lib/feedAttribution.ts';
+import { eventHref } from '../lib/feedAttribution.ts'; import { codeText, formatTime, tr } from '../i18n/index.ts';
 
 /* avatar stack for attendees — shows count without fixture data */
 function AvatarStack({ count }: { count: number }) {
@@ -25,8 +25,8 @@ function AvatarStack({ count }: { count: number }) {
 }
 
 const VIBE: Partial<Record<string, string>> = {
-  food: 'Food', nightlife: 'Nightlife', beach: 'Beach', adventure: 'Adventure',
-  culture: 'Culture', wellness: 'Wellness', events: 'Live Music',
+  food: tr('posts.food'), nightlife: tr('posts.nightlife'), beach: tr('posts.beach'), adventure: tr('posts.adventure'),
+  culture: tr('posts.culture'), wellness: tr('posts.wellness'), events: tr('posts.event'),
 };
 
 /** Host avatar with HighlightRing support. */
@@ -42,7 +42,7 @@ function HostAvatar({ host }: { host: NonNullable<CityEvent['host']> }) {
         size={20}
         ringWidth={1.5}
         gap={1.5}
-        accessibilityLabel={host.name ? `Open highlights for ${host.name}` : undefined}
+        accessibilityLabel={host.name ? tr('posts.openHighlightsFor', { name: host.name }) : undefined}
         onPress={ringState?.hasActive ? () => setViewerOpen(true) : undefined}
       >
         <Avatar uri={host.avatarUrl} name={host.name} size={20} />
@@ -73,8 +73,8 @@ export function FitsCard({
   sessionId?: string | null;
 }) {
   const visibleRef=useVisibleEvent(ev.id,ev.evidenceResponse);
-  const time = new Date(ev.startAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  const joinLabel = ev.capacity != null && (ev.attendeeCount ?? 0) >= ev.capacity ? 'Full' : 'View event';
+  const time = formatTime(ev.startAt, { hour: 'numeric', minute: '2-digit' });
+  const full = ev.capacity != null && (ev.attendeeCount ?? 0) >= ev.capacity; const joinLabel = full ? tr('posts.full') : tr('posts.viewEvent');
   return (
     <Pressable ref={visibleRef} accessible={false} collapsable={false} style={styles.card} onPress={() => router.push(eventHref(ev.id, sessionId, ev.evidenceResponse) as any)}>
       <View style={styles.media}>
@@ -90,7 +90,7 @@ export function FitsCard({
           numberOfLines={2}
           accessible
           accessibilityRole="button"
-          accessibilityLabel={`${ev.title}, ${time}, ${ev.city}, ${joinLabel}`}
+          accessibilityLabel={tr('posts.eventTimeCityAction', { title: ev.title, time, city: ev.city, action: joinLabel })}
           accessibilityActions={[{ name: 'activate' }]}
           onAccessibilityAction={({ nativeEvent }) => {
             if (nativeEvent.actionName === 'activate') router.push(eventHref(ev.id, sessionId, ev.evidenceResponse) as any);
@@ -99,19 +99,19 @@ export function FitsCard({
         {ev.host && (
           <View style={styles.hostRow}>
             <HostAvatar host={ev.host} />
-            <Text style={styles.host}>Hosted by {ev.host.name.split(' ')[0]}</Text>
+            <Text style={styles.host}>{tr('posts.hostedBy', { name: ev.host.name })}</Text>
           </View>
         )}
         <View style={styles.metaRow}>
           <AvatarStack count={ev.attendeeCount ?? 0} />
           <View style={{ flex: 1 }} />
-          <Text style={styles.going}>{ev.attendeeCount ?? 0} going</Text>
+          <Text style={styles.going}>{tr('posts.going', { count: ev.attendeeCount ?? 0 })}</Text>
         </View>
         <View style={styles.vibes}>
-          <View style={styles.vibe}><Text style={styles.vibeText}>{VIBE[ev.category] ?? ev.category}</Text></View>
+          <View style={styles.vibe}><Text style={styles.vibeText}>{VIBE[ev.category] ?? codeText(ev.category)}</Text></View>
         </View>
-        <View style={[styles.joinBtn, joinLabel === 'Full' && styles.joinBtnFull]}>
-          <Text style={[styles.joinText, joinLabel === 'Full' && styles.joinTextFull]}>{joinLabel}</Text>
+        <View style={[styles.joinBtn, full && styles.joinBtnFull]}>
+          <Text style={[styles.joinText, full && styles.joinTextFull]}>{joinLabel}</Text>
         </View>
       </View>
     </Pressable>
@@ -122,7 +122,7 @@ export function FlexibleStrip({ events, sessionId }: { events: CityEvent[]; sess
   if (!events.length) return null;
   return (
     <View style={fx.wrap}>
-      <View style={fx.head}><Text style={fx.title}>When you’re flexible</Text></View>
+      <View style={fx.head}><Text style={fx.title}>{tr('posts.whenYoureFlexible')}</Text></View>
       <EventMenuScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={fx.strip}>
         {events.map(event => <FitsCard key={event.id} ev={event} sessionId={sessionId} />)}
       </EventMenuScrollView>
@@ -140,7 +140,7 @@ const styles = StyleSheet.create({
   loc: { ...t.small, color: color.mute },
   title: { ...t.heading, color: color.ink, fontSize: 16 },
   hostRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  host: { ...t.small, color: color.mute },
+  host: { ...t.small, color: color.mute, flexShrink: 1 },
   metaRow: { flexDirection: 'row', alignItems: 'center', marginTop: 2 },
   stack: { flexDirection: 'row', alignItems: 'center' },
   stackImg: { width: icon.s24, height: icon.s24, borderRadius: icon.s24 / 2, borderWidth: 2, borderColor: color.paperRaised, backgroundColor: color.haze },

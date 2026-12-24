@@ -105,7 +105,7 @@ function detectTrigger(text: string, cursor: number): ActiveTrigger | null {
   return null;
 }
 
-import { editedMentions, mentionEdit } from './mentionPositions.ts';
+import { editedMentions, mentionEdit } from './mentionPositions.ts'; import { tr } from '../i18n/index.ts';
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
@@ -151,7 +151,7 @@ export const MentionInput = forwardRef<MentionInputHandle, MentionInputProps>(
         const end = trigger.startIndex + trigger.query.length + 1;
         if (value.slice(trigger.startIndex, end) !== trigger.char + trigger.query) return;
         const after = value.slice(end);
-        const newText = `${before}${displayText} ${after}`;
+        const newText = `${before}${displayText} ${after}`; // i18n-ignore: what the person typed, with the name put in
 
         const newTag: TagSpan = { type: suggestion.type, id: suggestion.id, displayText,
           startChar: before.length, endChar: before.length + displayText.length };
@@ -282,7 +282,7 @@ export const MentionInput = forwardRef<MentionInputHandle, MentionInputProps>(
       <View style={styles.wrapper}>
         {capWarning && (
           <Text style={styles.capWarning} numberOfLines={1}>
-            Max {cap} hashtag{cap === 1 ? '' : 's'} reached
+            {tr('ui.maxHashtagsReached', { count: cap })}
           </Text>
         )}
         <TextInput

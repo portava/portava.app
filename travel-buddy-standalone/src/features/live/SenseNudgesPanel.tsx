@@ -20,7 +20,7 @@ import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { normalizeNotificationRoute } from '../../lib/notificationRoute.ts';
 import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange, type DiscoveryScope } from '../../services/discoveryViewerScope.ts';
 import { failureLine } from './liveApi.ts';
-import { fetchSenseNudges, runSenseCheck, checkSummary, partialLine, sourceNames, SUPPRESSION_WORDS, type SenseCheck, type SenseNudge, type SenseRead } from './senseNudges.ts';
+import { fetchSenseNudges, runSenseCheck, checkSummary, partialLine, sourceNames, SUPPRESSION_WORDS, type SenseCheck, type SenseNudge, type SenseRead } from './senseNudges.ts'; import { codeText, formatAgo, tr } from '../../i18n/index.ts';
 
 interface Props {
   /** Test seams — the real service by default. */
@@ -32,9 +32,9 @@ function when(iso: string): string {
   const ms = Date.now() - Date.parse(iso);
   if (!Number.isFinite(ms)) return '';
   const m = Math.round(ms / 60_000);
-  if (m < 60) return `${Math.max(1, m)} min ago`;
+  if (m < 60) return formatAgo(Math.max(1, m), 'minute', 'short');
   const h = Math.round(m / 60);
-  return h < 24 ? `${h} h ago` : `${Math.round(h / 24)} d ago`;
+  return h < 24 ? formatAgo(h, 'hour', 'short') : formatAgo(Math.round(h / 24), 'day', 'short');
 }
 
 interface Op { read: number; check: number; scope: DiscoveryScope }
@@ -69,7 +69,7 @@ export function SenseNudgesPanel({ load = fetchSenseNudges, check = runSenseChec
     setList(undefined);
     let read: SenseRead<SenseNudge[]>;
     try { read = await loadRef.current(); } catch (e) {
-      read = { state: 'unavailable', call: { kind: 'unavailable', status: null, detail: e instanceof Error ? e.message : 'Network error' } };
+      read = { state: 'unavailable', call: { kind: 'unavailable', status: null, detail: e instanceof Error ? e.message : tr('common.networkError') } };
     }
     if (!owns(op, 'read')) return;
     if (read.state === 'off') { retire(); setLast(null); }
@@ -96,7 +96,7 @@ export function SenseNudgesPanel({ load = fetchSenseNudges, check = runSenseChec
     const op: Op = { read: readSeq.current, check: ++checkSeq.current, scope: currentDiscoveryScope() };
     let r: SenseRead<SenseCheck>;
     try { r = await checkRef.current(); } catch (e) {
-      r = { state: 'unavailable', call: { kind: 'unavailable', status: null, detail: e instanceof Error ? e.message : 'Network error' } };
+      r = { state: 'unavailable', call: { kind: 'unavailable', status: null, detail: e instanceof Error ? e.message : tr('common.networkError') } };
     }
     if (!owns(op, 'check')) return;
     busy.current = false;
@@ -111,10 +111,10 @@ export function SenseNudgesPanel({ load = fetchSenseNudges, check = runSenseChec
   return (
     <View style={s.wrap} testID="sense-nudges-panel">
       <View style={s.headRow}>
-        <Text style={s.label}>Recent nudges</Text>
+        <Text style={s.label}>{tr('intel.recentNudges')}</Text>
         <Pressable style={s.checkBtn} onPress={() => void checkNow()} disabled={checking} testID="sense-check-now" accessibilityRole="button" accessibilityState={{ disabled: checking, busy: checking }}>
           {checking ? <ActivityIndicator size="small" color={color.signal} /> : <RefreshCw size={12} color={color.signal} />}
-          <Text style={s.checkText}>Check now</Text>
+          <Text style={s.checkText}>{tr('intel.checkNow')}</Text>
         </Pressable>
       </View>
 
@@ -122,7 +122,7 @@ export function SenseNudgesPanel({ load = fetchSenseNudges, check = runSenseChec
         <View testID="sense-check-result">
           <Text style={s.detail}>{checkSummary(last.value)}</Text>
           {last.value.suppressed.map((x, i) => (
-            <Text key={`${x.type}-${i}`} style={s.sub}>• {x.type.replace(/_/g, ' ')} held back — {SUPPRESSION_WORDS[x.reason] ?? x.reason}</Text>
+            <Text key={`${x.type}-${i}`} style={s.sub}>{'• '}{tr('intel.heldBack2', { type: codeText(x.type), suppressionWord: SUPPRESSION_WORDS[x.reason] ?? x.reason })}</Text>
           ))}
           {last.value.failedSources.length > 0 ? (
             <Text style={s.error} testID="sense-check-partial">{partialLine(last.value)}</Text>
@@ -130,12 +130,12 @@ export function SenseNudgesPanel({ load = fetchSenseNudges, check = runSenseChec
         </View>
       ) : last?.state === 'unavailable' ? (
         <View testID="sense-check-failed">
-          <Text style={s.error}>{failureLine(last.call, 'the Sense check')}</Text>
+          <Text style={s.error}>{failureLine(last.call, tr('intel.theSenseCheck'))}</Text>
           {last.failedSources && last.failedSources.length > 0 ? (
-            <Text style={s.sub}>{`Couldn't run: ${sourceNames(last.failedSources)}.`}</Text>
+            <Text style={s.sub}>{tr('intel.couldntRun', { sourceNames: sourceNames(last.failedSources) })}</Text>
           ) : null}
           <Pressable onPress={() => void checkNow()} disabled={checking} testID="sense-check-retry" accessibilityRole="button">
-            <Text style={s.checkText}>Try again</Text>
+            <Text style={s.checkText}>{tr('common.tryAgain')}</Text>
           </Pressable>
         </View>
       ) : null}
@@ -144,11 +144,11 @@ export function SenseNudgesPanel({ load = fetchSenseNudges, check = runSenseChec
         <ActivityIndicator size="small" color={color.signal} style={{ marginVertical: space.sm }} testID="sense-nudges-loading" />
       ) : list.read.state === 'unavailable' ? (
         <View testID="sense-nudges-unavailable">
-          <Text style={s.error}>{failureLine(list.read.call, 'your nudges')}</Text>
-          <Pressable onPress={() => void reload()} testID="sense-nudges-retry" accessibilityRole="button"><Text style={s.checkText}>Try again</Text></Pressable>
+          <Text style={s.error}>{failureLine(list.read.call, tr('intel.yourNudges'))}</Text>
+          <Pressable onPress={() => void reload()} testID="sense-nudges-retry" accessibilityRole="button"><Text style={s.checkText}>{tr('common.tryAgain')}</Text></Pressable>
         </View>
       ) : list.read.state === 'ok' && list.read.value.length === 0 ? (
-        <Text style={s.sub} testID="sense-nudges-empty">Sense hasn't sent you a nudge in the last 7 days.</Text>
+        <Text style={s.sub} testID="sense-nudges-empty">{tr('intel.senseHasntSentNudgeLast7Days')}</Text>
       ) : list.read.state === 'ok' ? (
         list.read.value.map((n) => {
           const route = normalizeNotificationRoute(n.actionUrl);
@@ -158,8 +158,8 @@ export function SenseNudgesPanel({ load = fetchSenseNudges, check = runSenseChec
               <View style={{ flex: 1 }}>
                 <Text style={s.title}>{n.title}</Text>
                 <Text style={s.sub}>{n.body}</Text>
-                <Text style={s.meta}>{n.category.replace(/_/g, ' ')} · {when(n.createdAt)}</Text>
-                {route ? null : <Text style={s.meta} testID={`sense-nudge-${n.id}-inert`}>This nudge has no screen to open.</Text>}
+                <Text style={s.meta}>{codeText(n.category)} · {when(n.createdAt)}</Text>
+                {route ? null : <Text style={s.meta} testID={`sense-nudge-${n.id}-inert`}>{tr('intel.thisNudgeHasNoScreenOpen')}</Text>}
               </View>
             </>
           );

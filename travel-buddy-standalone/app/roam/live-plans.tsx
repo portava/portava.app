@@ -35,11 +35,11 @@ import {
 import {
   AssistancePanel,
   HostAssistance,
-} from "../../src/features/roam/AssistedOffers.tsx";
+} from "../../src/features/roam/AssistedOffers.tsx"; import { formatDateTime, isolate, plainNumber, tr } from '../../src/i18n/index.ts'; import { failureWords } from '../../src/lib/failureWords.ts'; import { roamWord } from '../../src/features/roam/roamWords.ts';
 export default function LivePlans() {
   const { userId } = useSession();
   const { isEnabled } = useFeatureFlags();
-  if (!userId) return <Text>Live Plans are unavailable.</Text>;
+  if (!userId) return <Text>{tr('gems.livePlansAreUnavailable')}</Text>;
   // People can withdraw from what they already joined while Live Plans are off.
   if (
     !isEnabled("shared_moments_enabled") ||
@@ -47,7 +47,7 @@ export default function LivePlans() {
   )
     return (
       <View>
-        <Text>Live Plans are unavailable.</Text>
+        <Text>{tr('gems.livePlansAreUnavailable')}</Text>
         <InterruptedRoamActions />
       </View>
     );
@@ -107,7 +107,7 @@ function Panel({ assisted }: { assisted: boolean }) {
       setRows([]);
       setCards(null);
       setMessage(
-        err instanceof Error ? err.message : "Refresh to check the outcome.",
+        err instanceof Error ? failureWords(err.message) : tr('gems.refreshCheckOutcome'),
       );
     } finally {
       pending.current = false;
@@ -133,20 +133,20 @@ function Panel({ assisted }: { assisted: boolean }) {
       if (!isCurrent()) return;
       setMessage(
         receipt.party
-          ? `Booking result: ${receipt.outcome} for ${receipt.party}.`
-          : `Outing result: ${receipt.outcome}.`,
+          ? tr('gems.bookingResultFor', { outcome: roamWord(receipt.outcome), count: receipt.party })
+          : tr('gems.outingResult', { outcome: roamWord(receipt.outcome) }),
       );
     });
   }
-  const invalidSelection = busy || !city.trim() || !Number.isSafeInteger(Number(qty)) || Number(qty) < 1;
+  const travelers = Number(plainNumber(qty)), invalidSelection = busy || !city.trim() || !Number.isSafeInteger(travelers) || travelers < 1;
   function showPlans(upcoming: boolean) {
     void run(async () => {
       const stamp = ++revision.current;
       setCards(null);
       const venueId = place.trim() || undefined;
       const panel = upcoming
-        ? await openUpcomingPlans(city, Number(qty), venueId)
-        : await openLivePlans(city, Number(qty), venueId, prefer);
+        ? await openUpcomingPlans(city, travelers, venueId)
+        : await openLivePlans(city, travelers, venueId, prefer);
       if (isCurrent() && stamp === revision.current) setCards(panel.cards);
     });
   }
@@ -165,16 +165,16 @@ function Panel({ assisted }: { assisted: boolean }) {
       setPublishing(false);
       await refresh();
       if (!isCurrent()) return;
-      setMessage("Live Plan published.");
+      setMessage(tr('gems.livePlanPublished'));
     });
   }
   return (
     <ScrollView contentContainerStyle={{ padding: 20, gap: 12 }}>
-      <Stack.Screen options={{ title: "Live Plans", headerShown: true }} />
+      <Stack.Screen options={{ title: tr('gems.livePlans'), headerShown: true }} />
       <InterruptedRoamActions />
       <CohostInvitations changed={refresh} revision={inviteRevision} />
       <Input
-        label="City"
+        label={tr('gems.city2')}
         value={city}
         set={(v) => {
           setPlace("");
@@ -182,14 +182,14 @@ function Panel({ assisted }: { assisted: boolean }) {
         }}
       />
       <Input
-        label="Party size"
+        label={tr('gems.partySize')}
         number
         value={qty}
         set={(v) => edit(setQty, v)}
       />
       <VenueChoice key={city} city={city} select={(v) => edit(setPlace, v)} />
       <Button
-        label={prefer ? "Availability sort on" : "Prefer available outings"}
+        label={prefer ? tr('gems.availabilitySortOn') : tr('gems.preferAvailableOutings')}
         run={() => {
           revision.current++;
           setCards(null);
@@ -197,36 +197,36 @@ function Panel({ assisted }: { assisted: boolean }) {
         }}
       />
       <Button
-        label="Show outings happening now"
+        label={tr('gems.showOutingsHappeningNow')}
         disabled={invalidSelection}
         run={() => showPlans(false)}
       />
       <Button
-        label="Show upcoming outings"
+        label={tr('gems.showUpcomingOutings')}
         disabled={invalidSelection}
         run={() => showPlans(true)}
       />
       {cards?.length === 0 && (
-        <Text>No outing fits this selection.</Text>
+        <Text>{tr('gems.noOutingFitsSelection')}</Text>
       )}
       {cards?.map((c) => (
         <View key={c.card}>
           <Text>
-            {c.activity} · {c.place}
+            {isolate(String(c.activity))} · {isolate(c.place)}
           </Text>
           <Text>
-            {c.upcoming && c.startsAt ? `Starts ${new Date(c.startsAt).toLocaleString()}. ` : ""}
-            {c.remaining} places available. Meet at {c.meeting} before{" "}
-            {new Date(c.meetUntil).toLocaleString()}.
+            {c.upcoming && c.startsAt ? tr('gems.startsPlacesAvailableMeetBefore', { start: formatDateTime(c.startsAt), count: c.remaining, meeting: c.meeting, until: formatDateTime(c.meetUntil) }) : tr('gems.placesAvailableMeetBefore', { count: c.remaining, meeting: c.meeting, until: formatDateTime(c.meetUntil) })
+
+}
           </Text>
-          <Button label="View outing details" run={() => router.push(("/roam/outing/" + c.id) as any)} />
+          <Button label={tr('gems.viewOutingDetails')} run={() => router.push(("/roam/outing/" + c.id) as any)} />
           <Button
-            label="Open outing recap"
+            label={tr('gems.openOutingRecap')}
             run={() => router.push(("/roam/recap/" + c.id) as any)}
           />
           <DeadlineButton
-            label={c.waitlist ? `Join waitlist for ${c.party}` : `Request ${c.party} places`}
-            closedLabel="Requests closed"
+            label={tr(c.waitlist ? 'gems.joinWaitlistFor' : 'gems.requestPlaces2', { count: c.party })}
+            closedLabel={tr('gems.requestsClosed')}
             until={Math.min(Date.parse(c.requestUntil), Date.parse(c.meetUntil))}
             busy={busy}
             run={() =>
@@ -236,7 +236,7 @@ function Panel({ assisted }: { assisted: boolean }) {
         </View>
       ))}
       <Button
-        label="Refresh my outings"
+        label={tr('gems.refreshMyOutings')}
         disabled={busy}
         run={() => void run(refresh)}
       />
@@ -258,7 +258,7 @@ function Panel({ assisted }: { assisted: boolean }) {
       ))}
       {assisted && <AssistancePanel key={epoch} />}
       <Button
-        label={publishing ? "Close publishing" : "Publish a Live Plan"}
+        label={publishing ? tr('gems.closePublishing') : tr('gems.publishALivePlan')}
         disabled={busy}
         run={() =>
           void run(async () => {
@@ -281,12 +281,12 @@ function Panel({ assisted }: { assisted: boolean }) {
       {publishing && (
         <>
           {!sources.length && (
-            <Text>No eligible public posts with a canonical venue.</Text>
+            <Text>{tr('gems.noEligiblePublicPostsCanonicalVenue')}</Text>
           )}
           {sources.map((s) => (
             <Button
               key={s.id}
-              label={`${post === s.id ? "Selected · " : ""}${s.title || "Public post"} · ${s.place}`}
+              label={`${post === s.id ? `${tr('common.selected')} · ` : ""}${isolate(s.title || tr('gems.publicPost'))} · ${isolate(s.place)}`}
               run={() => {
                 setPost(s.id);
                 setVenue(s.venue);
@@ -296,18 +296,18 @@ function Panel({ assisted }: { assisted: boolean }) {
           <Button
             label={
               publicMedia
-                ? "Public contributions allowed"
-                : "Allow public contributions"
+                ? tr('gems.publicContributionsAllowed')
+                : tr('gems.allowPublicContributions')
             }
             run={() => setPublicMedia(!publicMedia)}
           />
-          <Input label="Activity" value={activity} set={setActivity} />
-          <Input label="Venue time zone" value={zone} set={setZone} />
+          <Input label={tr('gems.activity')} value={activity} set={setActivity} />
+          <Input label={tr('gems.venueTimeZone')} value={zone} set={setZone} />
           <Button
             label={
               allow
-                ? "Availability ranking allowed"
-                : "Allow inventory in availability ranking"
+                ? tr('gems.availabilityRankingAllowed')
+                : tr('gems.allowInventoryAvailabilityRanking')
             }
             run={() => setAllow(!allow)}
           />

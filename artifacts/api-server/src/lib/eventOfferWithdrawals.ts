@@ -3,7 +3,7 @@ import { eligibleWithdrawals, WITHDRAWAL_PUSH } from "./eventOfferPushAudience.j
 import { logger } from "./logger.js";
 import { registeredTokenOwners } from "./pushRetryQueue.js";
 import { deviceAddressesOf } from "./pushRetrySafety.js";
-import { sendPushWithRetry } from "./pushWithRetry.js";
+import { sendPushWithRetry } from "./pushWithRetry.js"; import { tr } from "../i18n/index.js";
 
 type Claim = { notification_id: string; holder: string; outcome: string; queue_since: string };
 
@@ -31,8 +31,8 @@ async function deliver(db: SupabaseClient, eventId: string, claims: Claim[]) {
     .filter(r => r.tokens.length);
   if (!recipients.length) return 0;
   const result = await sendPushWithRetry(db, recipients, {
-    title: "Spot no longer available",
-    body: "The host reduced the number of spots. You keep your place on the waitlist.",
+    title: (l) => tr(l, "eventNotices.spotWithdrawnTitle"),
+    body: (l) => tr(l, "eventNotices.spotWithdrawnBody"),
     data: { type: WITHDRAWAL_PUSH, eventId, actionUrl: "/event/" + eventId },
   });
   return result.sent;

@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import { X, Navigation, Clock } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../../theme/tokens.ts';
-import type { CrewMemberCard, ShareDuration, startLiveShare } from './tripCrewLocation.ts';
+import type { CrewMemberCard, ShareDuration, startLiveShare } from './tripCrewLocation.ts'; import { formatSpan, tr } from '../../../i18n/index.ts';
 
 interface Props {
   visible: boolean;
@@ -20,15 +20,15 @@ interface Props {
 }
 
 const DURATIONS: { value: ShareDuration; label: string; ms: number }[] = [
-  { value: '15m', label: '15 minutes', ms: 15 * 60_000 },
-  { value: '30m', label: '30 minutes', ms: 30 * 60_000 },
-  { value: '1h', label: '1 hour', ms: 60 * 60_000 },
+  { value: '15m', label: formatSpan(15, 'minute', 'long'), ms: 15 * 60_000 },
+  { value: '30m', label: formatSpan(30, 'minute', 'long'), ms: 30 * 60_000 },
+  { value: '1h', label: formatSpan(1, 'hour', 'long'), ms: 60 * 60_000 },
 ];
 
 const VISIBILITY_OPTIONS = [
-  { value: 'city_only' as const, label: 'City only' },
-  { value: 'neighborhood' as const, label: 'Neighborhood' },
-  { value: 'nearby' as const, label: 'Nearby (approx.)' },
+  { value: 'city_only' as const, label: tr('tripLive.cityOnly') },
+  { value: 'neighborhood' as const, label: tr('tripLive.neighborhood') },
+  { value: 'nearby' as const, label: tr('tripLive.nearbyApprox') },
 ];
 
 export function LiveShareSheet({ visible, members, onDismiss, onStart }: Props) {
@@ -40,7 +40,7 @@ export function LiveShareSheet({ visible, members, onDismiss, onStart }: Props) 
   const [error, setError] = useState<string | null>(null);
 
   const eligibleMembers = members.filter((m) => m.canReceiveLiveShare === true && !m.ghostMode && m.statusLabel !== 'location_hidden');
-  const audienceLabel = `Share with all ${eligibleMembers.length} crew member${eligibleMembers.length === 1 ? '' : 's'}`;
+  const audienceLabel = tr('tripLive.shareAllCrewMembers', { count: eligibleMembers.length });
 
   function toggleMember(userId: string) {
     setSelectedIds((prev) => {
@@ -60,7 +60,7 @@ export function LiveShareSheet({ visible, members, onDismiss, onStart }: Props) 
       : eligibleMembers.filter((m) => selectedIds.has(m.userId)).map((m) => m.userId);
 
     if (allowedIds.length === 0) {
-      setError(shareWithAll ? 'No crew members to share with' : 'Select at least one crew member');
+      setError(shareWithAll ? tr('tripLive.noCrewMembersShare') : tr('tripLive.selectLeastOneCrewMember'));
       return;
     }
 
@@ -81,17 +81,17 @@ export function LiveShareSheet({ visible, members, onDismiss, onStart }: Props) 
         {/* Header */}
         <View style={s.head}>
           <Navigation size={18} color={color.signal} />
-          <Text style={s.title}>Share location temporarily</Text>
+          <Text style={s.title}>{tr('tripLive.shareLocationTemporarily')}</Text>
           <View style={{ flex: 1 }} />
-          <Pressable accessibilityRole="button" accessibilityLabel="Close live sharing settings" onPress={onDismiss} hitSlop={8}><X size={20} color={color.ink} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('tripLive.closeLiveSharingSettings')} onPress={onDismiss} hitSlop={8}><X size={20} color={color.ink} /></Pressable>
         </View>
 
         <Text style={s.note}>
-          Choose the area label selected crew members can see and when sharing ends.
+          {tr('tripLive.chooseAreaLabelSelectedCrewMembersCan')}
         </Text>
 
         {/* Duration picker */}
-        <Text style={s.sectionLabel}>DURATION</Text>
+        <Text style={s.sectionLabel}>{tr('tripLive.duration')}</Text>
         <View style={s.options}>
           {DURATIONS.map((d) => (
             <Pressable
@@ -110,7 +110,7 @@ export function LiveShareSheet({ visible, members, onDismiss, onStart }: Props) 
         </View>
 
         {/* Visibility picker */}
-        <Text style={s.sectionLabel}>PRECISION</Text>
+        <Text style={s.sectionLabel}>{tr('tripLive.precision')}</Text>
         <View style={s.options}>
           {VISIBILITY_OPTIONS.map((v) => (
             <Pressable
@@ -131,7 +131,7 @@ export function LiveShareSheet({ visible, members, onDismiss, onStart }: Props) 
         <View style={s.toggleRow}>
           <View style={{ flex: 1 }}>
             <Text style={s.toggleLabel}>{audienceLabel}</Text>
-            <Text style={s.toggleSub}>Turn off to choose specific crew members</Text>
+            <Text style={s.toggleSub}>{tr('tripLive.turnOffChooseSpecificCrewMembers')}</Text>
           </View>
           <Switch
             accessibilityLabel={audienceLabel}
@@ -146,7 +146,7 @@ export function LiveShareSheet({ visible, members, onDismiss, onStart }: Props) 
           <View style={s.memberList}>
             {eligibleMembers.map((m) => {
               const on = selectedIds.has(m.userId);
-              const label = m.name ?? (m.handle ? `@${m.handle}` : 'Crew member');
+              const label = m.name ?? (m.handle ? `@${m.handle}` : tr('tripLive.crewMember'));
               return (
                 <Pressable
                   key={m.userId}
@@ -154,7 +154,7 @@ export function LiveShareSheet({ visible, members, onDismiss, onStart }: Props) 
                   onPress={() => toggleMember(m.userId)}
                   accessibilityRole="checkbox"
                   accessibilityState={{ checked: on }}
-                  accessibilityLabel={`Share with ${label}`}
+                  accessibilityLabel={tr('tripLive.shareWith', { label })}
                 >
                   <View style={[s.memberCheck, on && s.memberCheckOn]}>
                     {on ? <Text style={s.memberCheckMark}>✓</Text> : null}
@@ -170,7 +170,7 @@ export function LiveShareSheet({ visible, members, onDismiss, onStart }: Props) 
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Start sharing"
+          accessibilityLabel={tr('tripLive.startSharing')}
           accessibilityState={{ busy: Boolean(loading) }}
           style={[s.cta, loading && s.ctaDisabled]} onPress={() => { void handleStart(); }} disabled={loading}>
           {loading ? (
@@ -178,7 +178,7 @@ export function LiveShareSheet({ visible, members, onDismiss, onStart }: Props) 
           ) : (
             <>
               <Navigation size={16} color={color.onInk} />
-              <Text style={s.ctaText}>Start sharing</Text>
+              <Text style={s.ctaText}>{tr('tripLive.startSharing')}</Text>
             </>
           )}
         </Pressable>

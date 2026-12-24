@@ -14,11 +14,11 @@ import { firstParam } from '../../../src/lib/routeParams.ts';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft } from 'lucide-react-native';
+import { ArrowLeft } from '../../../src/components/icons/directional';
 import { color, radius, space, type as t } from '../../../src/theme/tokens.ts';
 import { MemoryCollection } from '../../../src/features/memories/social/MemoryCollection.tsx';
 import type { MemoryDetailAccess } from '../../../src/services/memoryOwnerRequest.ts';
-import { getTripMemoryRecap, type TripRecapRow } from '../../../src/services/memorySocial.ts';
+import { getTripMemoryRecap, type TripRecapRow } from '../../../src/services/memorySocial.ts'; import { formatDate, placeWithCountry, tr } from '../../../src/i18n/index.ts';
 
 type State =
   | { kind: 'loading' }
@@ -28,7 +28,7 @@ type State =
 
 function when(iso: string): string {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  return Number.isNaN(d.getTime()) ? '' : formatDate(d, { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
 export default function TripRecapRoute() {
@@ -59,28 +59,28 @@ function TripRecap({ tripId, access }: { tripId:string; access:MemoryDetailAcces
   return (
     <View style={s.screen}>
       <View style={[s.topBar, { paddingTop: insets.top + space.sm }]}>
-        <Pressable onPress={() => router.back()} hitSlop={10} accessibilityRole="button" accessibilityLabel="Go back">
+        <Pressable onPress={() => router.back()} hitSlop={10} accessibilityRole="button" accessibilityLabel={tr('common.goBack')}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
-        <Text style={s.title}>Trip recap</Text>
+        <Text style={s.title}>{tr('trips.tripRecap')}</Text>
         <View style={s.spacer} />
       </View>
       {state.kind === 'loading' ? (
         <View style={s.center}><ActivityIndicator color={color.signal} /></View>
       ) : state.kind === 'unavailable' ? (
         <View style={s.center} testID="trip-recap-unavailable">
-          <Text style={s.strong}>No recap for you on this trip</Text>
-          <Text style={s.body}>A trip recap is shared with the people who were on the trip.</Text>
+          <Text style={s.strong}>{tr('trips.noRecapTrip')}</Text>
+          <Text style={s.body}>{tr('trips.aTripRecapSharedPeopleWhoWere')}</Text>
         </View>
       ) : state.kind === 'error' ? (
         <View style={s.center}>
           <Text style={s.body}>{state.message}</Text>
-          <Pressable onPress={load} style={s.retry} accessibilityRole="button" testID="trip-recap-retry"><Text style={s.retryText}>Try again</Text></Pressable>
+          <Pressable onPress={load} style={s.retry} accessibilityRole="button" testID="trip-recap-retry"><Text style={s.retryText}>{tr('common.tryAgain')}</Text></Pressable>
         </View>
       ) : state.rows.length === 0 ? (
         <View style={s.center} testID="trip-recap-empty">
-          <Text style={s.strong}>No memories from this trip yet</Text>
-          <Text style={s.body}>Memories from this trip that you can see will appear here, in order.</Text>
+          <Text style={s.strong}>{tr('trips.noMemoriesFromTripYet')}</Text>
+          <Text style={s.body}>{tr('trips.memoriesFromTripCanSeeWillAppear')}</Text>
         </View>
       ) : (
         <FlatList
@@ -90,11 +90,11 @@ function TripRecap({ tripId, access }: { tripId:string; access:MemoryDetailAcces
           renderItem={({ item }) => {
             const people = item.people?.length ?? 0;
             const photos = item.media_count ?? 0;
-            const place = [item.location_city, item.location_country].filter(Boolean).join(', ');
-            const meta = [when(item.occurred_at), photos ? `${photos} photo${photos === 1 ? '' : 's'}` : null, people ? `with ${people} ${people === 1 ? 'person' : 'people'}` : null].filter(Boolean).join(' · ');
+            const place = placeWithCountry(item.location_city, item.location_country);
+            const meta = [when(item.occurred_at), photos ? tr('trips.photoCount', { count: photos }) : null, people ? tr('trips.withPeople', { count: people }) : null].filter(Boolean).join(' · ');
             return (
               <Pressable style={s.card} onPress={() => { if (access.isCurrent()) router.push(`/memory/${item.memory_id}` as never); }} accessibilityRole="button" testID={`trip-recap-row-${item.memory_id}`}>
-                <Text style={s.strong} numberOfLines={1}>{item.title || 'Untitled memory'}</Text>
+                <Text style={s.strong} numberOfLines={1}>{item.title || tr('trips.untitledMemory2')}</Text>
                 {place ? <Text style={s.body} numberOfLines={1}>{place}</Text> : null}
                 {meta ? <Text style={s.caption}>{meta}</Text> : null}
               </Pressable>

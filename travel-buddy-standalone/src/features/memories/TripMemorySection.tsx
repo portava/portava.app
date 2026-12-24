@@ -14,7 +14,7 @@ import { router } from 'expo-router';
 import { BookImage } from 'lucide-react-native';
 import { CachedImage } from '../../components/CachedImage.tsx';
 import { getTripMemory, createTripMemory, type Memory } from '../../services/memories.ts';
-import { color, space, type as t } from '../../theme/tokens.ts';
+import { color, space, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 type TripMemoryProps = { tripId: string; isOwner: boolean; tripStatus?: string; ownerId?: string };
 
@@ -46,11 +46,11 @@ function TripMemoryCard({ tripId, isOwner, ownerId, tripStatus, access }: TripMe
       if (cancelled || !access.isCurrent()) return;
       if (res.ok) setMemory(res.memory);
       else if (res.kind === 'not_found') setMemory(null);
-      else setLoadError(res.message || 'Could not load this trip’s memory.');
+      else setLoadError(res.message || tr('trips.couldNotLoadTripsMemory'));
       setMemLoading(false);
     }).catch(() => {
       if (cancelled || !access.isCurrent()) return;
-      setLoadError('Could not load this trip’s memory.');
+      setLoadError(tr('trips.couldNotLoadTripsMemory'));
       setMemLoading(false);
     });
     return () => { cancelled = true; };
@@ -68,10 +68,10 @@ function TripMemoryCard({ tripId, isOwner, ownerId, tripStatus, access }: TripMe
         setMemory(res.memory);
         router.push(`/memory/${res.memory.id}` as any);
       } else {
-        showAlert('Error', res.message ?? 'Could not create memory');
+        showAlert(tr('common.error'), res.message ?? tr('trips.couldNotCreateMemory'));
       }
     } catch {
-      if (access.isCurrent()) showAlert('Error', 'Could not confirm this Memory. Please try again.');
+      if (access.isCurrent()) showAlert(tr('common.error'), tr('trips.couldNotConfirmMemoryPleaseTryAgain'));
     } finally {
       pending.current = false;
       if (access.isCurrent()) setCreating(false);
@@ -83,7 +83,7 @@ function TripMemoryCard({ tripId, isOwner, ownerId, tripStatus, access }: TripMe
   if (loadError) {
     return (
       <View style={tm.wrap}>
-        <Text style={tm.title}>Trip Memory</Text>
+        <Text style={tm.title}>{tr('trips.tripMemory')}</Text>
         <View style={tm.empty} testID="trip-memory-error">
           <Text style={tm.emptyText}>{loadError}</Text>
           <Pressable
@@ -92,7 +92,7 @@ function TripMemoryCard({ tripId, isOwner, ownerId, tripStatus, access }: TripMe
             accessibilityRole="button"
             hitSlop={6}
           >
-            <Text style={tmRecap.link}>Try again</Text>
+            <Text style={tmRecap.link}>{tr('common.tryAgain')}</Text>
           </Pressable>
         </View>
       </View>
@@ -101,7 +101,7 @@ function TripMemoryCard({ tripId, isOwner, ownerId, tripStatus, access }: TripMe
 
   return (
     <View style={tm.wrap}>
-      <View style={tmRecap.row}><Text style={tm.title}>Trip Memory</Text>{memory ? <Pressable testID="trip-open-recap" onPress={() => { if (access.isCurrent()) router.push(`/trip/${tripId}/recap` as any); }} accessibilityRole="button" hitSlop={6}><Text style={tmRecap.link}>View trip recap</Text></Pressable> : null}</View>
+      <View style={tmRecap.row}><Text style={tm.title}>{tr('trips.tripMemory')}</Text>{memory ? <Pressable testID="trip-open-recap" onPress={() => { if (access.isCurrent()) router.push(`/trip/${tripId}/recap` as any); }} accessibilityRole="button" hitSlop={6}><Text style={tmRecap.link}>{tr('trips.viewTripRecap')}</Text></Pressable> : null}</View>
       {memory ? (
         <Pressable style={tm.card} onPress={() => { if (access.isCurrent()) router.push(`/memory/${memory.id}` as any); }}>
           {memory.cover?.mediaType === POST_REFERENCE_MEDIA_TYPE ? <View style={tm.cover}><PostReferenceCover uri={memory.cover?.mediaUrl} /></View> : memory.cover?.mediaUrl && !memoryCoverFailed ? (
@@ -113,12 +113,12 @@ function TripMemoryCard({ tripId, isOwner, ownerId, tripStatus, access }: TripMe
           )}
           <View style={tm.cardBody}>
             <Text style={tm.cardTitle} numberOfLines={1}>
-              {memory.title ?? 'Untitled Memory'}
+              {memory.title ?? tr('trips.untitledMemory')}
             </Text>
             {memory.caption ? (
               <Text style={tm.cardCaption} numberOfLines={2}>{memory.caption}</Text>
             ) : null}
-            <Text style={tm.cardState}>{memory.state === 'published' ? '✓ Published' : 'Draft'}</Text>
+            <Text style={tm.cardState}>{memory.state === 'published' ? tr('trips.published') : tr('trips.draft')}</Text>
           </View>
         </Pressable>
       ) : isOwner && tripStatus === 'completed' ? (
@@ -134,13 +134,13 @@ function TripMemoryCard({ tripId, isOwner, ownerId, tripStatus, access }: TripMe
             <BookImage size={16} color={color.signal} />
           )}
           <Text style={tm.createBtnText}>
-            {creating ? 'Creating…' : 'Create a memory from this trip'}
+            {creating ? tr('trips.creating') : tr('trips.createMemoryFromTrip')}
           </Text>
         </Pressable>
       ) : (
         <View style={tm.empty}>
           <BookImage size={22} color={color.faint} />
-          <Text style={tm.emptyText}>No memory for this trip yet</Text>
+          <Text style={tm.emptyText}>{tr('trips.noMemoryTripYet')}</Text>
         </View>
       )}
     </View>

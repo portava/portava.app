@@ -29,19 +29,19 @@ import {
   type AppealTargetType,
   type AppealState,
   type MyRestriction,
-} from '../src/services/appeals';
+} from '../src/services/appeals'; import { ltrInput } from '../src/i18n/direction';
 import { restrictionUntilLabel } from '../src/services/appealRestrictions';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
 import { PlainBottomFiller } from '../src/hooks/useBottomInset';
-import { KeyboardSafeView } from '../src/components/ui/KeyboardSafeView';
+import { KeyboardSafeView } from '../src/components/ui/KeyboardSafeView'; import { appLocale, codeText, formatDate, tr } from '../src/i18n/index.ts';
 
 // ── State badge ───────────────────────────────────────────────────────────────
 
 const STATE_CONFIG: Record<AppealState, { label: string; color: string; bg: string }> = {
-  submitted:    { label: 'Submitted',    color: '#92400E', bg: '#FEF3C7' },
-  under_review: { label: 'Under Review', color: '#1E40AF', bg: '#DBEAFE' },
-  approved:     { label: 'Approved',     color: '#065F46', bg: '#D1FAE5' },
-  denied:       { label: 'Denied',       color: '#991B1B', bg: '#FEE2E2' },
+  submitted:    { label: tr('profile.submitted'),    color: '#92400E', bg: '#FEF3C7' },
+  under_review: { label: tr('profile.underReview'), color: '#1E40AF', bg: '#DBEAFE' },
+  approved:     { label: tr('profile.approved'),     color: '#065F46', bg: '#D1FAE5' },
+  denied:       { label: tr('profile.denied'),       color: '#991B1B', bg: '#FEE2E2' },
 };
 
 function StateBadge({ state }: { state: AppealState }) {
@@ -59,17 +59,17 @@ function AppealCard({ appeal }: { appeal: Appeal }) {
   return (
     <View style={s.card}>
       <View style={s.cardHeader}>
-        <Text style={s.cardType}>{appeal.targetType.replace(/_/g, ' ')}</Text>
+        <Text style={s.cardType}>{targetText(appeal.targetType)}</Text>
         <StateBadge state={appeal.state} />
       </View>
       <Text style={s.cardReason} numberOfLines={3}>{appeal.reason}</Text>
       {appeal.resolutionNote && (
         <View style={s.resolution}>
-          <Text style={s.resolutionLabel}>Moderator note</Text>
+          <Text style={s.resolutionLabel}>{tr('profile.moderatorNote')}</Text>
           <Text style={s.resolutionText}>{appeal.resolutionNote}</Text>
         </View>
       )}
-      <Text style={s.cardDate}>{new Date(appeal.createdAt).toLocaleDateString()}</Text>
+      <Text style={s.cardDate}>{formatDate(appeal.createdAt)}</Text>
     </View>
   );
 }
@@ -105,7 +105,7 @@ export default function AppealsScreen() {
     setLoading(true);
     try {
       const res = await getMyAppeals();
-      if (!Array.isArray(res.appeals)) throw new Error('Appeal history unavailable');
+      if (!Array.isArray(res.appeals)) throw new Error('Appeal history unavailable'); // i18n-ignore: caught below, never shown
       setAppeals(res.appeals);
       setAppealsFailed(false);
     } catch {
@@ -129,11 +129,11 @@ export default function AppealsScreen() {
 
   const submit = async () => {
     if (reason.trim().length < 10) {
-      Alert.alert('Too short', 'Please explain your appeal in at least 10 characters.');
+      Alert.alert(tr('profile.tooShort'), tr('profile.pleaseExplainAppealLeast10Characters'));
       return;
     }
     if (!targetId) {
-      Alert.alert('Error', 'No target specified. Please go back and try again.');
+      Alert.alert(tr('common.error'), tr('profile.noTargetSpecifiedPleaseGoBackTry'));
       return;
     }
 
@@ -148,18 +148,18 @@ export default function AppealsScreen() {
       setReason('');
       setEvidenceUrl('');
       setShowForm(false);
-      Alert.alert('Appeal submitted', 'We will review your appeal and notify you of the outcome.');
+      Alert.alert(tr('profile.appealSubmitted'), tr('profile.weWillReviewAppealNotifyOutcome'));
       await load();
     } catch (e: any) {
       const code = (e as any).code;
       if (code === 'appeal_target_unavailable') {
-        Alert.alert('Not available yet', e?.message ?? 'Appealing a restriction is not available yet. Please try again later.');
+        Alert.alert(tr('profile.notAvailableYet'), e?.message ?? tr('profile.appealingRestrictionNotAvailableYet'));
       } else if (code === 'appeal_already_active') {
-        Alert.alert('Already appealed', 'You already have an active appeal for this. Check below for its status.');
+        Alert.alert(tr('profile.alreadyAppealed'), tr('profile.youAlreadyHaveActiveAppealCheckBelow'));
         setShowForm(false);
         await load();
       } else {
-        Alert.alert('Error', e?.message ?? 'Could not submit appeal. Please try again.');
+        Alert.alert(tr('common.error'), e?.message ?? tr('profile.couldNotSubmitAppealPleaseTryAgain'));
       }
     } finally {
       setSubmitting(false);
@@ -176,11 +176,11 @@ export default function AppealsScreen() {
       {/* Header */}
       <View style={s.header}>
         <TouchableOpacity onPress={() => router.back()} style={s.backBtn}>
-          <Text style={s.backText}>‹ Back</Text>
+          <Text style={s.backText}>{tr('profile.back')}</Text>
         </TouchableOpacity>
-        <Text style={s.title}>Appeals</Text>
+        <Text style={s.title}>{tr('profile.appeals')}</Text>
         <Text style={s.subtitle}>
-          Appeal a moderation decision — we review every appeal carefully.
+          {tr('profile.appealModerationDecisionWeReviewEvery')}
         </Text>
       </View>
 
@@ -188,11 +188,11 @@ export default function AppealsScreen() {
       {showForm ? (
         <View style={s.form}>
           <Text style={s.formTitle}>
-            Submit Appeal
-            {targetType ? ` · ${targetType.replace(/_/g, ' ')}` : ''}
+            {tr('profile.submitAppealAbout', { target: targetText(targetType) })
+}
           </Text>
 
-          <Text style={s.fieldLabel}>Explanation *</Text>
+          <Text style={s.fieldLabel}>{tr('profile.explanation')}</Text>
           <TextInput
             style={s.textArea}
             value={reason}
@@ -200,15 +200,15 @@ export default function AppealsScreen() {
             multiline
             numberOfLines={6}
             maxLength={3000}
-            placeholder="Explain why you believe this decision was incorrect. Include any relevant context or details."
+            placeholder={tr('profile.explainWhyBelieveDecisionIncorrectInclude')}
             placeholderTextColor="#9CA3AF"
             textAlignVertical="top"
           />
           <Text style={s.charCount}>{reason.length}/3000</Text>
 
-          <Text style={[s.fieldLabel, { marginTop: 12 }]}>Evidence URL (optional)</Text>
+          <Text style={[s.fieldLabel, { marginTop: 12 }]}>{tr('profile.evidenceUrlOptional')}</Text>
           <TextInput
-            style={s.input}
+            style={[s.input, ltrInput()]}
             value={evidenceUrl}
             onChangeText={setEvidenceUrl}
             placeholder="https://…"
@@ -219,7 +219,7 @@ export default function AppealsScreen() {
 
           <TouchableOpacity
             accessibilityRole="button"
-            accessibilityLabel="Submit Appeal"
+            accessibilityLabel={tr('profile.submitAppeal2')}
             accessibilityState={{ busy: Boolean(submitting) }}
             style={[s.submitBtn, (submitting || reason.trim().length < 10) && s.submitBtnDisabled]}
             onPress={submit}
@@ -228,29 +228,29 @@ export default function AppealsScreen() {
             {submitting ? (
               <ActivityIndicator color="#FAF9F6" />
             ) : (
-              <Text style={s.submitBtnText}>Submit Appeal</Text>
+              <Text style={s.submitBtnText}>{tr('profile.submitAppeal2')}</Text>
             )}
           </TouchableOpacity>
 
           <TouchableOpacity style={s.cancelFormBtn} onPress={() => setShowForm(false)}>
-            <Text style={s.cancelFormText}>Cancel</Text>
+            <Text style={s.cancelFormText}>{tr('common.cancel')}</Text>
           </TouchableOpacity>
         </View>
       ) : (
         <TouchableOpacity style={s.newAppealBtn} onPress={() => setShowForm(true)}>
-          <Text style={s.newAppealBtnText}>+ New Appeal</Text>
+          <Text style={s.newAppealBtnText}>{tr('profile.newAppeal')}</Text>
         </TouchableOpacity>
       )}
 
       {/* Active Trust restrictions: what is restricted, for how long, and how to appeal (OD-TRUST-4) */}
       {restrictionsFailed ? (
         <View style={s.historySection}>
-          <Text style={s.sectionTitle}>Your restrictions</Text>
-          <Text style={s.emptyBody}>We couldn't load your restrictions right now. Please try again shortly.</Text>
+          <Text style={s.sectionTitle}>{tr('profile.yourRestrictions')}</Text>
+          <Text style={s.emptyBody}>{tr('profile.weCouldntLoadRestrictionsRightNowPlease')}</Text>
         </View>
       ) : restrictions && restrictions.length > 0 ? (
         <View style={s.historySection}>
-          <Text style={s.sectionTitle}>Your restrictions</Text>
+          <Text style={s.sectionTitle}>{tr('profile.yourRestrictions')}</Text>
           {restrictions.map((r) => (
             <View key={r.id} style={s.card}>
               <Text style={s.cardReason}>{r.summary}</Text>
@@ -258,9 +258,9 @@ export default function AppealsScreen() {
               <TouchableOpacity
                 style={[s.newAppealBtn, { marginTop: 10, marginBottom: 0 }]}
                 onPress={() => { setFormTarget({ type: 'trust_restriction', id: r.id }); setShowForm(true); }}
-                accessibilityLabel="Appeal this restriction"
+                accessibilityLabel={tr('profile.appealThisRestriction')}
               >
-                <Text style={s.newAppealBtnText}>Appeal this restriction</Text>
+                <Text style={s.newAppealBtnText}>{tr('profile.appealThisRestriction')}</Text>
               </TouchableOpacity>
             </View>
           ))}
@@ -269,23 +269,23 @@ export default function AppealsScreen() {
 
       {/* Appeal history */}
       <View style={s.historySection}>
-        <Text style={s.sectionTitle}>Your Appeals</Text>
+        <Text style={s.sectionTitle}>{tr('profile.yourAppeals')}</Text>
 
         {loading ? (
           <ActivityIndicator color="#11110F" style={{ marginTop: 24 }} />
         ) : appealsFailed ? (
           <View style={s.emptyState}>
-            <Text style={s.emptyBody}>We couldn't load your appeals right now.</Text>
-            <TouchableOpacity style={s.newAppealBtn} onPress={loadAppeals} accessibilityLabel="Retry appeal history">
-              <Text style={s.newAppealBtnText}>Try again</Text>
+            <Text style={s.emptyBody}>{tr('profile.weCouldntLoadAppealsRightNow')}</Text>
+            <TouchableOpacity style={s.newAppealBtn} onPress={loadAppeals} accessibilityLabel={tr('profile.retryAppealHistory')}>
+              <Text style={s.newAppealBtnText}>{tr('common.tryAgain')}</Text>
             </TouchableOpacity>
           </View>
         ) : appeals.length === 0 ? (
           <View style={s.emptyState}>
             <Text style={s.emptyIcon}>📋</Text>
-            <Text style={s.emptyTitle}>No appeals yet</Text>
+            <Text style={s.emptyTitle}>{tr('profile.noAppealsYet')}</Text>
             <Text style={s.emptyBody}>
-              If you believe a moderation action was made in error, you can submit an appeal above.
+              {tr('profile.ifBelieveModerationActionMadeErrorCan')}
             </Text>
           </View>
         ) : (
@@ -380,7 +380,7 @@ const s = StyleSheet.create({
     elevation: 1,
   },
   cardHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
-  cardType:   { fontSize: 13, fontWeight: '600', color: '#11110F', textTransform: 'capitalize' },
+  cardType:   { fontSize: 13, fontWeight: '600', color: '#11110F', textTransform: appLocale() === 'en' ? 'capitalize' : 'none' }, // Vietnamese does not write every word with a capital
   cardReason: { fontSize: 13, color: '#374151', lineHeight: 18, marginBottom: 8 },
   cardDate:   { fontSize: 11, color: '#9CA3AF', marginTop: 4 },
 
@@ -405,3 +405,15 @@ const s = StyleSheet.create({
   emptyTitle: { fontSize: 16, fontWeight: '700', color: '#11110F', marginBottom: 6 },
   emptyBody:  { fontSize: 13, color: '#6B7280', textAlign: 'center', lineHeight: 18, maxWidth: 280 },
 });
+
+/** What an appeal is about, as a person reads it. A kind that this version does not know is shown by its own name. */
+const TARGETS: Record<string, string> = {
+  post: tr('profile.appealPost'), memory: tr('profile.appealMemory'), highlight: tr('profile.appealHighlight'),
+  account_warning: tr('profile.appealAccountWarning'), trust_score_event: tr('profile.appealTrustScoreEvent'),
+  no_show: tr('profile.appealNoShow'), event: tr('profile.appealEvent'), event_membership: tr('profile.appealEventMembership'),
+  trip: tr('profile.appealTrip'), trip_membership: tr('profile.appealTripMembership'), review: tr('profile.appealReview'),
+  trust_restriction: tr('profile.appealTrustRestriction'),
+};
+function targetText(type: string): string {
+  return TARGETS[type] ?? codeText(type);
+}

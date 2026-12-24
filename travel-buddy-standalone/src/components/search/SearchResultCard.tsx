@@ -23,24 +23,24 @@ import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { VerifiedStamp } from '../ui/VerifiedStamp.tsx';
 import { TypeIcon, resolveRoute } from './searchNav.tsx';
 // Straight from the pure module: component tests stub searchNav with resolveRoute only.
-import { taxonomySearchTerm } from './searchRoute.ts';
+import { taxonomySearchTerm } from './searchRoute.ts'; import { codeText, countryName, formatDecimal, tr } from '../../i18n/index.ts'; import { shownPlace } from '../../lib/location/shownPlace.ts';
 
 export type { UnifiedSearchResult };
 
 const TYPE_LABELS: Record<string, string> = {
-  travelers: 'Traveler',
-  buddies: 'Buddy',
-  events: 'Event',
-  trips: 'Trip',
-  plans: 'Plan',
-  places: 'Place',
-  hidden_gems: 'Hidden Gem',
-  hashtags: 'Hashtag',
-  posts: 'Post',
-  circles: 'Circle',
-  cities: 'City',
-  countries: 'Country',
-  stamps: 'Stamp',
+  travelers: tr('discovery.traveler'),
+  buddies: tr('discovery.buddy'),
+  events: tr('discovery.event'),
+  trips: tr('discovery.trip'),
+  plans: tr('discovery.plan'),
+  places: tr('discovery.place'),
+  hidden_gems: tr('discovery.hiddenGem'),
+  hashtags: tr('discovery.hashtag'),
+  posts: tr('discovery.post'),
+  circles: tr('discovery.circle'),
+  cities: tr('discovery.cityResult'),
+  countries: tr('discovery.country'),
+  stamps: tr('discovery.stamp'),
 };
 
 const TYPE_BADGE_BG: Record<string, string> = {
@@ -117,7 +117,7 @@ function PlaceImageThumbnail({ imageUrl, imageSource, imageSourceType, disclaime
     disclaimerRequired: resolved?.disclaimerRequired ?? disclaimerRequired,
     disclaimerText: resolved?.disclaimerText ?? disclaimerText,
     isRepresentation: resolved?.isRepresentation,
-    altText: category,
+    altText: codeText(category),
   });
 
   if (resolvedUrl && !imgFailed) {
@@ -137,10 +137,10 @@ function PlaceImageThumbnail({ imageUrl, imageSource, imageSourceType, disclaime
             disclaimerText={placeImage.disclaimerText}
             placeId={placeId}
             imageUrl={resolvedUrl}
-            style={{ position: 'absolute', bottom: 2, left: 2, transform: [{ scale: 0.75 }] }}
+            style={{ position: 'absolute', bottom: 2, start: 2, transform: [{ scale: 0.75 }] }}
           />
         ) : placeImage.isRepresentation ? (
-          <AiRepresentationLabel style={{ position: 'absolute', bottom: 2, left: 2, transform: [{ scale: 0.75 }] }} />
+          <AiRepresentationLabel style={{ position: 'absolute', bottom: 2, start: 2, transform: [{ scale: 0.75 }] }} />
         ) : null}
       </View>
     );
@@ -232,7 +232,7 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
   const placeRating = result.metadata?.rating != null ? Number(result.metadata.rating) : null;
   const placeIsOpen = result.metadata?.isOpenNow as boolean | undefined;
 
-  const label = TYPE_LABELS[result.type] ?? result.type;
+  const label = TYPE_LABELS[result.type] ?? codeText(result.type); const title = result.type === 'countries' && result.title ? countryName(result.title) : result.title;
   const badgeBg = TYPE_BADGE_BG[result.type] ?? color.haze;
   const badgeTextColor = TYPE_BADGE_TEXT[result.type] ?? color.mute;
 
@@ -282,7 +282,7 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
     try {
       const res = await rsvpEvent(result.id, 'going');
       if (!res.ok) {
-        Alert.alert('Could not RSVP', res.message ?? 'Refresh the event before trying again.');
+        Alert.alert(tr('discovery.couldNotRsvp'), res.message ?? tr('discovery.refreshEventBeforeTryingAgain'));
         return;
       }
       if (res.data && (res.data as any).status === 'waitlisted') {
@@ -294,7 +294,7 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
         onActionStateChange?.(result.id, { isAttending: true });
       }
     } catch {
-      Alert.alert('Could not RSVP', 'Refresh the event before trying again.');
+      Alert.alert(tr('discovery.couldNotRsvp'), tr('discovery.refreshEventBeforeTryingAgain'));
     } finally {
       joining.current = false;
       setRsvpToggling(false);
@@ -347,9 +347,9 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
         </View>
         <View style={{ flex: 1 }}>
           <Text style={[styles.title, styles.unavailableText]} numberOfLines={1}>
-            {result.title ?? 'Unavailable'}
+            {title ?? tr('discovery.unavailable')}
           </Text>
-          <Text style={styles.unavailableHint}>No longer available</Text>
+          <Text style={styles.unavailableHint}>{tr('discovery.noLongerAvailable')}</Text>
         </View>
       </View>
     );
@@ -390,10 +390,10 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
       </Pressable>
 
       {/* Centre — text */}
-      <Pressable style={styles.content} accessibilityRole="link" accessibilityLabel={result.title} onPress={navigate}>
+      <Pressable style={styles.content} accessibilityRole="link" accessibilityLabel={title} onPress={navigate}>
         <View style={styles.titleRow}>
           <Text style={styles.title} numberOfLines={1} ellipsizeMode="tail">
-            {result.title}
+            {title}
           </Text>
           {result.verified && (result.type === 'travelers' || result.type === 'buddies') ? (
             <VerifiedStamp size="sm" />
@@ -404,13 +404,13 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
         </View>
 
         {!!result.subtitle && (
-          <Text style={styles.subtitle} numberOfLines={1}>{result.subtitle}</Text>
+          <Text style={styles.subtitle} numberOfLines={1}>{result.type === 'cities' || result.type === 'trips' ? shownPlace(result.subtitle) : result.subtitle}</Text>
         )}
 
         {!!result.locationPreview && (
           <View style={styles.locationRow}>
             <MapPin size={10} color={color.faint} />
-            <Text style={styles.locationText} numberOfLines={1}>{result.locationPreview}</Text>
+            <Text style={styles.locationText} numberOfLines={1}>{shownPlace(result.locationPreview)}</Text>
           </View>
         )}
 
@@ -420,12 +420,12 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
             {placeRating != null && (
               <>
                 <Star size={10} color="#F59E0B" fill="#F59E0B" />
-                <Text style={styles.placeRatingText}>{placeRating.toFixed(1)}</Text>
+                <Text style={styles.placeRatingText}>{formatDecimal(placeRating.toFixed(1))}</Text>
               </>
             )}
             {placeIsOpen != null && (
               <Text style={[styles.placeOpenBadge, { color: placeIsOpen ? '#047857' : '#B91C1C' }]}>
-                {placeIsOpen ? 'Open' : 'Closed'}
+                {placeIsOpen ? tr('discovery.open2') : tr('discovery.closed')}
               </Text>
             )}
           </View>
@@ -439,7 +439,7 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
   );
 
   if (isSaveable) {
-    const action = (saveToggling ? !isSaved : isSaved) ? 'Unsave' : 'Save';
+    const action = tr((saveToggling ? !isSaved : isSaved) ? 'discovery.unsave' : 'discovery.save', { name: result.title });
     return (
       <View style={styles.row}>
         <View style={styles.resultLink}>{details}</View>
@@ -447,7 +447,7 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
           <Pressable
             style={[styles.saveBtn, isSaved && styles.saveBtnActive]}
             accessibilityRole="button"
-            accessibilityLabel={saveUnavailable ? 'Bookmark status unavailable' : `${action} ${result.title}`}
+            accessibilityLabel={saveUnavailable ? tr('discovery.bookmarkStatusUnavailable') : action}
             accessibilityState={{ busy: saveToggling, disabled: saveToggling || saveUnavailable }}
             onPress={handleSaveToggle}
             disabled={saveToggling || saveUnavailable}
@@ -463,7 +463,7 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
           </Pressable>
           {(saveFailed || saveUnavailable) && (
             <Text style={styles.unavailableHint} accessibilityLiveRegion="polite">
-              {saveUnavailable ? 'Unavailable' : 'Try again'}
+              {saveUnavailable ? tr('discovery.unavailable') : tr('common.tryAgain')}
             </Text>
           )}
         </View>
@@ -481,7 +481,7 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
         <Pressable
           style={[styles.actionBtn, isFollowing && styles.actionBtnActive]}
           accessibilityRole="button"
-          accessibilityLabel={isFollowing ? 'Unfollow' : 'Follow'}
+          accessibilityLabel={isFollowing ? tr('common.unfollow') : tr('common.follow')}
           accessibilityState={{ busy: followToggling, disabled: followToggling }}
           onPress={() => { void handleFollowToggle(); }}
           disabled={followToggling}
@@ -492,12 +492,12 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
           ) : isFollowing ? (
             <>
               <UserCheck size={12} color={color.mute} />
-              <Text style={styles.actionBtnActiveText}>Following</Text>
+              <Text style={styles.actionBtnActiveText}>{tr('common.following')}</Text>
             </>
           ) : (
             <>
               <UserPlus size={12} color={color.onInk} />
-              <Text style={styles.actionBtnText}>Follow</Text>
+              <Text style={styles.actionBtnText}>{tr('common.follow')}</Text>
             </>
           )}
         </Pressable>
@@ -508,7 +508,7 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
         <Pressable
           style={[styles.actionBtn, isRequestSent && styles.actionBtnActive]}
           accessibilityRole="button"
-          accessibilityLabel={isRequestSent ? 'Requested' : 'Request to follow'}
+          accessibilityLabel={isRequestSent ? tr('discovery.requested') : tr('discovery.requestToFollow')}
           accessibilityState={{ busy: followToggling, disabled: followToggling || isRequestSent }}
           onPress={isRequestSent ? undefined : () => { void handleFollowToggle(); }}
           disabled={followToggling || isRequestSent}
@@ -519,10 +519,10 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
           ) : isRequestSent ? (
             <>
               <Clock size={12} color={color.mute} />
-              <Text style={styles.actionBtnActiveText}>Requested</Text>
+              <Text style={styles.actionBtnActiveText}>{tr('discovery.requested')}</Text>
             </>
           ) : (
-            <Text style={styles.actionBtnText}>Request</Text>
+            <Text style={styles.actionBtnText}>{tr('discovery.request')}</Text>
           )}
         </Pressable>
       )}
@@ -531,7 +531,7 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
       {showRequestAccess && (
         <Pressable accessibilityRole="button" style={styles.actionBtnOutline} onPress={navigate} hitSlop={8}>
           <Lock size={11} color={color.mute} />
-          <Text style={styles.actionBtnOutlineText}>Request</Text>
+          <Text style={styles.actionBtnOutlineText}>{tr('discovery.request')}</Text>
         </Pressable>
       )}
 
@@ -544,7 +544,7 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
           ]}
           onPress={handleEventJoin}
           accessibilityRole="button"
-          accessibilityLabel={rsvpToggling ? 'Confirming RSVP' : isAttending ? 'Attending' : isWaitlisted ? 'Waitlisted' : 'Join'}
+          accessibilityLabel={rsvpToggling ? tr('discovery.confirmingRsvp') : isAttending ? tr('discovery.attending') : isWaitlisted ? tr('discovery.waitlisted') : tr('common.join')}
           accessibilityState={{ busy: rsvpToggling, disabled: rsvpToggling }}
           disabled={rsvpToggling}
           hitSlop={8}
@@ -556,7 +556,7 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
             />
           ) : (
             <Text style={(isAttending || isWaitlisted) ? styles.actionBtnActiveText : styles.actionBtnText}>
-              {isAttending ? 'Attending' : isWaitlisted ? 'Waitlisted' : 'Join'}
+              {isAttending ? tr('discovery.attending') : isWaitlisted ? tr('discovery.waitlisted') : tr('common.join')}
             </Text>
           )}
         </Pressable>
@@ -573,7 +573,7 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
           hitSlop={8}
         >
           <Text style={isTripMember ? styles.actionBtnActiveText : styles.actionBtnOutlineText}>
-            {isTripMember ? 'Joined' : 'Join'}
+            {isTripMember ? tr('discovery.joined') : tr('common.join')}
           </Text>
         </Pressable>
       )}

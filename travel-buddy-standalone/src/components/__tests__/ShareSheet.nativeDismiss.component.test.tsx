@@ -3,6 +3,8 @@ import { Alert, Platform, Share } from 'react-native';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import { ShareSheet } from '../ShareSheet.tsx';
 import { router } from 'expo-router';
+import { canonicalUrl } from '../../constants/canonicalUrl.ts';
+import { speaking } from '../../i18n/testing/speaking.ts';
 import { setDiscoveryViewerFromSession, _resetDiscoveryViewerScopeForTests } from '../../services/discoveryViewerScope.ts';
 
 const mockModal = jest.fn();
@@ -49,7 +51,21 @@ it('waits for iOS native dismissal and presents exactly once', async () => {
   await view.rerender(<ShareSheet visible={false} postId="post" onClose={onClose} onShareSuccess={onShareSuccess} />);
   await dismiss(); await dismiss();
   expect(Share.share).toHaveBeenCalledTimes(1);
+  // The link once: an iPhone sends it beside the message.
+  expect(Share.share).toHaveBeenCalledWith({ message: 'Check out this post on Portava!', url: expect.stringMatching(/^https:.+\/posts\/post$/) });
   expect(onShareSuccess).toHaveBeenCalledWith('external');
+});
+
+it.each([
+  ['en', 'Check out this post on Portava!'],
+  ['vi', 'Xem bài viết này trên Portava nhé!'],
+  ['ar', 'إليك هذا المنشور على Portava!'],
+] as const)('the text behind the link is in the language of the person who shares (%s)', async (locale, text) => {
+  const view = await render(<ShareSheet visible postId="post" onClose={jest.fn()} />);
+  await fireEvent.press(view.getAllByText('Share Post')[1]);
+  await speaking(locale, dismiss);
+  const url = canonicalUrl('/posts/post');
+  expect(Share.share).toHaveBeenCalledWith({ message: text, url });
 });
 
 it('reports presentation failure and does not count cancellation as a share', async () => {

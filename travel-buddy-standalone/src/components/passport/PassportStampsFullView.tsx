@@ -7,12 +7,12 @@ import {
   View, Text, Pressable, StyleSheet, Modal,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ArrowLeft } from 'lucide-react-native';
+import { ArrowLeft } from '../icons/directional.tsx';
 import { StampsTab } from '../StampsTab.tsx';
 import { PassportSecurityPattern } from './PassportSecurityPattern.tsx';
 import { PP, PP_LABEL } from '../../theme/passportTokens.ts';
 import type { PassportStamp } from '../../types/models.ts';
-import { PassportScrollView } from './PassportScrollView.tsx';
+import { PassportScrollView } from './PassportScrollView.tsx'; import { tr } from '../../i18n/index.ts';
 interface Props {
   visible: boolean;
   onClose: () => void;
@@ -43,14 +43,14 @@ export function PassportStampsFullView({
 
         {/* Header */}
         <View style={s.header}>
-          <Pressable style={s.backBtn} onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close stamps">
+          <Pressable style={s.backBtn} onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel={tr('stamps.closeStamps')}>
             <ArrowLeft size={20} color={PP.ink} />
-            <Text style={s.backText}>Back</Text>
+            <Text style={s.backText}>{tr('common.back')}</Text>
           </Pressable>
           <View style={s.titleBlock}>
-            <Text style={s.title}>MY PASSPORT STAMPS</Text>
+            <Text style={s.title}>{tr('stamps.myPassportStamps')}</Text>
             {totalCount != null && totalCount > 0 ? (
-              <Text style={s.count}>{totalCount} collected</Text>
+              <Text style={s.count}>{tr('stamps.collected', { totalCount })}</Text>
             ) : null}
           </View>
           <View style={{ width: 60 }} />
@@ -87,7 +87,7 @@ export function PassportStampsFullView({
         {/* Bottom collectible tagline */}
         <View style={s.footer}>
           <View style={s.footerRule} />
-          <Text style={s.footerText}>✦  COLLECT MORE STAMPS ON YOUR TRAVELS  ✦</Text>
+          <Text style={s.footerText}>{tr('stamps.collectMoreStampsTravels')}</Text>
           <View style={s.footerRule} />
         </View>
       </SafeAreaView>

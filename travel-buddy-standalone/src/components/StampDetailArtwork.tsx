@@ -14,7 +14,7 @@ import type { PassportStamp } from '../types/models.ts';
 import { resolveArtwork } from '../lib/stampArtworkResolver.ts';
 import { STAMP_RARITY_LABELS, STAMP_RARITY_COLORS } from '../types/stampArtwork.ts';
 import { StampSvgFrame } from './StampSvgFrame.tsx';
-import { color, space, type as t, dot } from '../theme/tokens.ts';
+import { color, space, type as t, dot } from '../theme/tokens.ts'; import { tr } from '../i18n/index.ts';
 
 interface StampDetailArtworkProps {
   stamp: PassportStamp;
@@ -152,7 +152,7 @@ export function StampDetailArtwork({ stamp, size = 148 }: StampDetailArtworkProp
 
       {/* Locked message */}
       {art.locked && (
-        <Text style={styles.lockedMsg}>Keep traveling to unlock</Text>
+        <Text style={styles.lockedMsg}>{tr('stamps.keepTravelingToUnlock')}</Text>
       )}
     </View>
   );
@@ -167,7 +167,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     borderWidth: 3,
     top: -12,
-    left: -12,
+    start: -12,
   },
   content: {
     ...StyleSheet.absoluteFillObject,

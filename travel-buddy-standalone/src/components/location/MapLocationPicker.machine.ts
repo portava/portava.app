@@ -95,12 +95,12 @@ export async function resolveMapPickerResult(opts: {
   }
 
   // Stage 3: static fallback.
-  return { lat, lng, label: label ?? 'Selected location' };
+  return { lat, lng, label: label ?? withoutMarks(tr('map.selectedLocation')) };
 }
 
 // ── Place-based confirm flow (universal location system) ──────────────────────
 
-import type { Place } from '../../lib/location/placeTypes.ts';
+import type { Place } from '../../lib/location/placeTypes.ts'; import { tr, withoutMarks } from '../../i18n/index.ts';
 
 /**
  * Pure async flow behind MapLocationPicker's handleConfirm.

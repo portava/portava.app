@@ -21,7 +21,7 @@ import {
   Platform,
   Animated,
 } from 'react-native';
-import { Compass, Send, X } from 'lucide-react-native';
+import { Compass, X } from 'lucide-react-native'; import { Send } from '../icons/directional.tsx';
 import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
 import {
   fetchCompassRecommendations,
@@ -37,14 +37,14 @@ import {
   emitMapEvent,
 } from '../../features/map/telemetry/mapTelemetry.ts';
 import { useOptionalMapStore } from '../../stores/mapStore.tsx';
-import { intentToRankingContext } from '../../features/map/intent/intentModel.ts';
+import { intentToRankingContext } from '../../features/map/intent/intentModel.ts'; import { tr } from '../../i18n/index.ts';
 
 // ── Prompt chips ──────────────────────────────────────────────────────────────
 
 const PROMPT_CHIPS = [
   'Live events near me',
   'Find a Buddy',
-  'Where are my friends?',
+  tr('compass.whereAreMyFriends'),
   'Hidden gems nearby',
   'Trips this weekend',
 ];
@@ -182,7 +182,7 @@ export function AskCompassBar({
     setLoading(false);
 
     if (!res.ok || !res.data) {
-      setErrorMsg("Couldn't reach Compass — check connection");
+      setErrorMsg(tr('compass.couldntReachCompassCheckConnection'));
       // Leave existing markers unchanged (do NOT call onResults)
       return;
     }
@@ -258,7 +258,7 @@ export function AskCompassBar({
             style={s.input}
             value={query}
             onChangeText={setQuery}
-            placeholder="Ask Compass…"
+            placeholder={tr('compass.askCompass2')}
             placeholderTextColor="rgba(255,255,255,0.5)"
             onSubmitEditing={() => submit(query)}
             returnKeyType="search"

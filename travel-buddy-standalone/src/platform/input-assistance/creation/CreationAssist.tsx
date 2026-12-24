@@ -26,7 +26,7 @@ import { EntitySuggestionRow } from '../components/EntitySuggestionRow.tsx';
 import { DisambiguationSheet } from '../components/DisambiguationSheet.tsx';
 import type { InputSuggestion } from '../types/inputSuggestion.ts';
 import type { DuplicateCandidate } from './duplicateDetection.ts';
-import type { CreationValidationView } from './creationValidation.ts';
+import type { CreationValidationView } from './creationValidation.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface CreationAssistProps {
   /** Existing-entity candidates surfaced for the current name/title (§20/§55). */
@@ -119,7 +119,7 @@ function CreationAssistBase({
           <View style={styles.dupHeader}>
             <Copy size={iconToken.s16} color={color.deep} />
             <Text style={styles.dupHeaderText} numberOfLines={2}>
-              {`Did you mean an existing ${noun}?`}
+              {tr('input.didMeanExisting', { noun })}
             </Text>
           </View>
 
@@ -140,9 +140,9 @@ function CreationAssistBase({
                 onPress={() => setSheetOpen(true)}
                 style={styles.dupAction}
                 accessibilityRole="button"
-                accessibilityLabel={`See all ${duplicates.length} matches`}
+                accessibilityLabel={tr('input.seeAllMatches', { count: duplicates.length })}
               >
-                <Text style={styles.dupActionText}>{`See all ${duplicates.length}`}</Text>
+                <Text style={styles.dupActionText}>{tr('input.seeAll', { count: duplicates.length })}</Text>
               </Pressable>
             ) : (
               <View />
@@ -151,10 +151,10 @@ function CreationAssistBase({
               onPress={() => setDismissedDupKey(dupKey)}
               style={styles.dupAction}
               accessibilityRole="button"
-              accessibilityLabel="Not a duplicate, keep creating"
+              accessibilityLabel={tr('input.notDuplicateKeepCreating')}
               hitSlop={6}
             >
-              <Text style={styles.dupDismissText}>Keep creating</Text>
+              <Text style={styles.dupDismissText}>{tr('input.keepCreating')}</Text>
             </Pressable>
           </View>
         </View>
@@ -170,7 +170,7 @@ function CreationAssistBase({
           setDismissedDupKey(dupKey);
         }}
         onClose={() => setSheetOpen(false)}
-        title={`Existing ${noun}s`}
+        title={tr('input.existingS', { noun })}
       />
     </View>
   );

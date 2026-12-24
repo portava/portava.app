@@ -892,7 +892,7 @@ router.get("/trips/:tripId/daily-brief", async (req, res) => {
       const activeTripForStaleCheck = cachedActiveTripId ?? tripId;
       const lastModified = await getLastModifiedTs(client, activeTripForStaleCheck, user.id);
       const isStale = lastModified > cached.builtAt;
-      res.json({ access: "full", brief: await applyDismissals(client, user.id, date, { ...cached.brief, isStale, generatedAt: cached.builtAt }), fromCache: true });
+      res.json({ access: "full", brief: briefForReader(requestLocale(req), await applyDismissals(client, user.id, date, { ...cached.brief, isStale, generatedAt: cached.builtAt })), fromCache: true });
       return;
     }
   }
@@ -915,7 +915,7 @@ router.get("/trips/:tripId/daily-brief", async (req, res) => {
       // DB brief may be stale — warm L1 preserving original generatedAt so
       // subsequent L1 hits compare against the real generation time, not now.
       setCachedBrief(user.id, date, stored.brief, stored.generatedAt);
-      res.json({ access: "full", brief: await applyDismissals(client, user.id, date, { ...stored.brief, isStale, generatedAt: stored.generatedAt }), fromCache: true });
+      res.json({ access: "full", brief: briefForReader(requestLocale(req), await applyDismissals(client, user.id, date, { ...stored.brief, isStale, generatedAt: stored.generatedAt })), fromCache: true });
       return;
     }
   }
@@ -948,7 +948,7 @@ router.get("/trips/:tripId/daily-brief", async (req, res) => {
   setCachedBrief(user.id, date, briefWithMeta);
   await storeBriefInDB(client, user.id, tripId, date, ctx.briefType, briefWithMeta);
 
-  res.json({ access: "full", brief: await applyDismissals(client, user.id, date, { ...briefWithMeta, isStale: false, generatedAt: nowMs }) });
+  res.json({ access: "full", brief: briefForReader(requestLocale(req), await applyDismissals(client, user.id, date, { ...briefWithMeta, isStale: false, generatedAt: nowMs })) });
 });
 
 /* ===========================================================================
@@ -1004,7 +1004,7 @@ router.post("/trips/:tripId/daily-brief/refresh", async (req, res) => {
   setCachedBrief(user.id, date, briefWithMeta);
   await storeBriefInDB(client, user.id, tripId, date, ctx.briefType, briefWithMeta);
 
-  res.json({ access: "full", brief: await applyDismissals(client, user.id, date, { ...briefWithMeta, isStale: false, generatedAt: refreshedAt }), refreshed: true });
+  res.json({ access: "full", brief: briefForReader(requestLocale(req), await applyDismissals(client, user.id, date, { ...briefWithMeta, isStale: false, generatedAt: refreshedAt })), refreshed: true });
 });
 
 /* ===========================================================================
@@ -1148,3 +1148,6 @@ async function meetupsThatMayAgeTheBrief(client: any, viewerId: string, rows: an
   const mayOpen = new Set((open ?? []).map((m) => m.id));
   return rows.filter((m) => m.visibility === "trip" || mayOpen.has(m.id));
 }
+
+import { requestLocale } from "../i18n/index.js";
+import { briefForReader } from "../lib/dailyBriefTexts.js";

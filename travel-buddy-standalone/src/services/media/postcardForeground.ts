@@ -2,7 +2,7 @@
 // pick these up. Only an explicit action in the original login resumes them.
 import { identifier, publicationCheckpoint } from './publicationCheckpoint.ts';
 import { captureObservedOwnerSnapshot } from '../observedOwnerSnapshot.ts';
-import type { CreatePostcardParams, CompleteUploadParams } from '../postcards.ts';
+import type { CreatePostcardParams, CompleteUploadParams } from '../postcards.ts'; import { tr } from '../../i18n/index.ts';
 
 export interface PreparedPostcardMedia {
   uri: string;
@@ -19,7 +19,7 @@ export type ForegroundPostcard =
   | { stage: 'create'; id: string; draft: CreatePostcardParams; media: PreparedPostcardMedia; overlay?: CompleteUploadParams['stampOverlay'] }
   | { stage: 'confirm'; id: string; args: [string, string, CompleteUploadParams] };
 
-const failure = () => new Error('Could not verify saved postcard progress.');
+const failure = () => new Error(tr('memories.couldNotVerifySavedPostcardProgress'));
 
 export function foregroundPostcard(tripId: string | null, layoverId: string | null) {
   const owner = captureObservedOwnerSnapshot();

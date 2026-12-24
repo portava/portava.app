@@ -27,14 +27,14 @@ import {
 } from './discoveryCategoryTabNearest.ts';
 import { usePopularCities } from '../../hooks/usePopularCities.ts';
 import { POPULAR } from '../selectors/GlobalPlacePicker.tsx';
-import type { Place } from '../../lib/location/placeTypes.ts';
+import type { Place } from '../../lib/location/placeTypes.ts'; import { formatDecimal, formatDistance, tr } from '../../i18n/index.ts';
 
 // ── Sort labels ───────────────────────────────────────────────────────────────
 
 const SORT_NAMES: Record<string, string> = {
-  rating: 'Top rated',
-  nearest: 'Nearest',
-  popular: 'Most popular',
+  rating: tr('discovery.topRated'),
+  nearest: tr('discovery.nearest'),
+  popular: tr('discovery.mostPopular'),
 };
 
 export const SORT_LABELS: Record<string, string> = {
@@ -46,17 +46,17 @@ export const SORT_LABELS: Record<string, string> = {
 // ── Radius chips ──────────────────────────────────────────────────────────────
 
 const RADIUS_OPTIONS: { label: string; km: number }[] = [
-  { label: '5 km',  km: 5  },
-  { label: '10 km', km: 10 },
-  { label: '25 km', km: 25 },
-  { label: '50 km', km: 50 },
+  { label: formatDistance(5, 'km'),  km: 5  },
+  { label: formatDistance(10, 'km'), km: 10 },
+  { label: formatDistance(25, 'km'), km: 25 },
+  { label: formatDistance(50, 'km'), km: 50 },
 ];
 
 const MIN_RATING_OPTIONS: { label: string; value: number | null }[] = [
-  { label: 'Any',  value: null },
+  { label: tr('common.any'),  value: null },
   { label: '3+',   value: 3   },
   { label: '4+',   value: 4   },
-  { label: '4.5+', value: 4.5 },
+  { label: `${formatDecimal(4.5)}+`, value: 4.5 },
 ];
 
 interface FilterStripProps {
@@ -98,9 +98,9 @@ export function FilterStrip({
 }: FilterStripProps) {
   let nearestLabel = SORT_NAMES.nearest;
   if (!hasUserLocation) {
-    if (nearestLocating) nearestLabel = 'Nearest, locating';
-    else if (locationPermissionDenied) nearestLabel = 'Nearest, location permission denied';
-    else nearestLabel = 'Nearest, location required';
+    if (nearestLocating) nearestLabel = tr('discovery.nearestLocating');
+    else if (locationPermissionDenied) nearestLabel = tr('discovery.nearestLocationPermissionDenied');
+    else nearestLabel = tr('discovery.nearestLocationRequired');
   }
 
   return (
@@ -113,7 +113,7 @@ export function FilterStrip({
             <Pressable
               key={opt.km}
               accessibilityRole="button"
-              accessibilityLabel={`Within ${opt.km} kilometers`}
+              accessibilityLabel={tr('discovery.withinKilometers', { km: opt.km })}
               accessibilityState={{ selected: active }}
               style={[fs.chip, active && fs.chipActive]}
               onPress={() => onChange({ ...filters, radiusKm: opt.km })}
@@ -128,25 +128,25 @@ export function FilterStrip({
       <View style={fs.row2}>
         <View style={fs.toggleRow}>
           <Switch
-            accessibilityLabel="Open now (estimated)"
+            accessibilityLabel={tr('discovery.openNowEstimated')}
             value={filters.openNow}
             onValueChange={(v) => onChange({ ...filters, openNow: v })}
             trackColor={{ false: color.haze, true: color.signal + '60' }}
             thumbColor={filters.openNow ? color.signal : color.faint}
             style={{ transform: [{ scaleX: 0.8 }, { scaleY: 0.8 }] }}
           />
-          <Text style={fs.toggleLabel}>Open now (est.)</Text>
+          <Text style={fs.toggleLabel}>{tr('discovery.openNowEst')}</Text>
         </View>
 
         <View style={fs.ratingRow}>
-          <Text style={fs.ratingLabel}>Rating (limited data):</Text>
+          <Text style={fs.ratingLabel}>{tr('discovery.ratingLimitedData')}</Text>
           {MIN_RATING_OPTIONS.map((opt) => {
             const active = filters.minRating === opt.value;
             return (
               <Pressable
                 key={String(opt.value)}
                 accessibilityRole="button"
-                accessibilityLabel={opt.value === null ? 'Any rating' : `${opt.value} stars or higher`}
+                accessibilityLabel={opt.value === null ? tr('discovery.anyRating') : tr('discovery.starsOrHigher', { value: formatDecimal(opt.value) })}
                 accessibilityState={{ selected: active }}
                 style={[fs.chip, active && fs.chipActive]}
                 onPress={() => onChange({ ...filters, minRating: opt.value })}
@@ -160,7 +160,7 @@ export function FilterStrip({
 
       {/* Sort order */}
       <View style={fs.row2}>
-        <Text style={fs.ratingLabel}>Sort:</Text>
+        <Text style={fs.ratingLabel}>{tr('discovery.sort')}</Text>
         {Object.entries(SORT_LABELS).map(([key, label]) => {
           const isActive = filters.sortBy === key;
           const isNearest = key === 'nearest';
@@ -192,7 +192,7 @@ export function FilterStrip({
                 nearestPending && fs.chipTextPending,
                 nearestLocked && fs.chipTextLocked,
               ]}>
-                {nearestPending ? '📍 Locating…' : label}
+                {nearestPending ? tr('discovery.locating') : label}
               </Text>
               {nearestLocked && (
                 <Text style={fs.chipLockIcon}> 🔒</Text>
@@ -205,7 +205,7 @@ export function FilterStrip({
       {/* Inline hint shown when location permission is permanently denied */}
       {locationPermissionDenied && (
         <Text style={fs.locationDeniedHint}>
-          📍 Location is off — enable it in your device Settings to sort by nearest
+          {tr('discovery.locationOffEnableDeviceSettingsSort')}
         </Text>
       )}
     </View>
@@ -225,7 +225,7 @@ const fs = StyleSheet.create({
     gap: space.sm,
   },
   row2: {
-    flexDirection: 'row',
+    flexDirection: 'row', flexWrap: 'wrap',
     alignItems: 'center',
     gap: space.lg,
   },
@@ -321,8 +321,8 @@ function NoDestinationView({ onPickPlace, userLat, userLng }: NoDestinationProps
   return (
     <View style={nd.wrap}>
       <Search size={32} color={color.faint} />
-      <Text style={nd.title}>Pick a destination</Text>
-      <Text style={nd.sub}>Tap the city bar above, or choose a popular one:</Text>
+      <Text style={nd.title}>{tr('discovery.pickADestination')}</Text>
+      <Text style={nd.sub}>{tr('discovery.tapCityBarAboveChoosePopularOne')}</Text>
       <View style={nd.chips}>
         {chips.map((place) => (
           <Pressable key={place.id} style={nd.chip} onPress={() => onPickPlace(place)}>
@@ -578,7 +578,7 @@ export function DiscoveryCategoryTab({
     // and is rendered. And this is page-1 only — a refused "load more" must not
     // replace a page of genuine results already on screen with a failure card.
     if (nextPage === 1 && res.data.refusal?.coverage === 'nothing') {
-      setError("We couldn't load places just now — this is on our side, not your filters.");
+      setError(tr('discovery.weCouldntLoadPlacesJustNowOur'));
       setPlaces([]);
       setTotal(0); setPartial(false); setLiveUnchecked(false);
       return;
@@ -699,7 +699,7 @@ export function DiscoveryCategoryTab({
       {liveUnchecked && places.length > 0 ? <Text style={[styles.endText, { paddingHorizontal: 16, paddingTop: 8 }]} testID="discovery-live-unchecked">{LIVE_UNCHECKED_NOTICE}</Text> : null}
       {locationNudge && (
         <Animated.View style={[nudge.bar, { opacity: nudgeOpacity }]} pointerEvents="none">
-          <Text style={nudge.text}>📍 Location updated — re-sorting nearest places</Text>
+          <Text style={nudge.text}>{tr('discovery.locationUpdatedReSortingNearestPlaces')}</Text>
         </Animated.View>
       )}
 
@@ -709,17 +709,17 @@ export function DiscoveryCategoryTab({
         <PlaceSkeletonList count={6} />
       ) : error && places.length === 0 ? (
         <View style={styles.center}>
-          <Text style={styles.emptyTitle}>Couldn't load places</Text>
+          <Text style={styles.emptyTitle}>{tr('discovery.couldntLoadPlaces')}</Text>
           <Text style={styles.emptyDesc}>{error}</Text>
           <Pressable style={styles.retryBtn} onPress={() => load(1, filters, true)}>
-            <Text style={styles.retryText}>Try again</Text>
+            <Text style={styles.retryText}>{tr('common.tryAgain')}</Text>
           </Pressable>
         </View>
-      ) : places.length === 0 && partial ? (<View style={styles.center} testID="discovery-category-partial-empty"><Text style={styles.emptyTitle}>{listPartialEmptyTitle('places')}</Text><Text style={styles.emptyDesc}>{LIST_PARTIAL_EMPTY_BODY}</Text><Pressable style={styles.retryBtn} onPress={() => load(1, filters, true)}><Text style={styles.retryText}>Try again</Text></Pressable></View>) : places.length === 0 ? (
+      ) : places.length === 0 && partial ? (<View style={styles.center} testID="discovery-category-partial-empty"><Text style={styles.emptyTitle}>{listPartialEmptyTitle('places')}</Text><Text style={styles.emptyDesc}>{LIST_PARTIAL_EMPTY_BODY}</Text><Pressable style={styles.retryBtn} onPress={() => load(1, filters, true)}><Text style={styles.retryText}>{tr('common.tryAgain')}</Text></Pressable></View>) : places.length === 0 ? (
         <View style={styles.center}>
-          <Text style={styles.emptyTitle}>No places found</Text>
+          <Text style={styles.emptyTitle}>{tr('discovery.noPlacesFound')}</Text>
           <Text style={styles.emptyDesc}>
-            Try increasing the search radius or adjust the filters.
+            {tr('discovery.tryIncreasingSearchRadiusAdjustFilters')}
           </Text>
         </View>
       ) : (
@@ -773,13 +773,13 @@ export function DiscoveryCategoryTab({
           ListFooterComponent={
             moreRefused ? (
               <View style={styles.moreRefused} testID="discovery-category-more-refused">
-                <Text style={styles.emptyDesc}>We couldn't load places just now — this is on our side, not your filters.</Text>
+                <Text style={styles.emptyDesc}>{tr('discovery.weCouldntLoadPlacesJustNowOur')}</Text>
                 <Pressable style={styles.retryBtn} onPress={handleLoadMore}>
-                  <Text style={styles.retryText}>Try again</Text>
+                  <Text style={styles.retryText}>{tr('common.tryAgain')}</Text>
                 </Pressable>
               </View>
             ) : reachedEnd && places.length > 0 ? (
-              <Text style={styles.endText}>{places.length} places found</Text>
+              <Text style={styles.endText}>{tr('discovery.placesFound', { count: places.length })}</Text>
             ) : null
           }
         />

@@ -48,7 +48,7 @@ import {
 import { useMapTravelers } from '../../hooks/useMapTravelers.ts';
 import { TravelerClusterMarkers } from './TravelerMapLayer.tsx';
 import { TravelerPreviewCard } from './TravelerPreviewCard.tsx';
-import type { MapTraveler } from '../../services/mapTravelers.ts';
+import type { MapTraveler } from '../../services/mapTravelers.ts'; import { tr } from '../../i18n/index.ts'; import { ltrBox } from '../../i18n/direction.ts';
 export type { MapFilter } from './discoverMapFilterStorage.ts';
 
 /** AsyncStorage key for the travelers-layer toggle ('1' on / '0' off). */
@@ -239,22 +239,22 @@ function isDbPlace(id: string): boolean {
 // ── Legend entries — order determines display order in the panel ───────────────
 
 const LEGEND_ENTRIES: { key: string; color: string; label: string }[] = [
-  { key: 'food',       color: CAT_COLOR.food,       label: 'Food & Drink' },
-  { key: 'nightlife',  color: CAT_COLOR.nightlife,  label: 'Nightlife' },
-  { key: 'places',     color: CAT_COLOR.places,     label: 'Places' },
-  { key: 'activities', color: CAT_COLOR.activities, label: 'Activities' },
-  { key: 'events',     color: CAT_COLOR.events,     label: 'Events' },
-  { key: 'beaches',    color: CAT_COLOR.beaches,    label: 'Beaches' },
-  { key: 'transport',  color: CAT_COLOR.transport,  label: 'Transport' },
-  { key: 'for_you',    color: CAT_COLOR.for_you,    label: 'For You' },
+  { key: 'food',       color: CAT_COLOR.food,       label: tr('map.foodDrink') },
+  { key: 'nightlife',  color: CAT_COLOR.nightlife,  label: tr('map.nightlife') },
+  { key: 'places',     color: CAT_COLOR.places,     label: tr('map.placesTitle') },
+  { key: 'activities', color: CAT_COLOR.activities, label: tr('map.activities') },
+  { key: 'events',     color: CAT_COLOR.events,     label: tr('map.eventsTitle') },
+  { key: 'beaches',    color: CAT_COLOR.beaches,    label: tr('map.beaches') },
+  { key: 'transport',  color: CAT_COLOR.transport,  label: tr('map.transport') },
+  { key: 'for_you',    color: CAT_COLOR.for_you,    label: tr('map.forYou') },
 ];
 
 // ── Filter options + persistence ───────────────────────────────────────────────
 
 const FILTER_OPTIONS: { key: MapFilter; label: string }[] = [
-  { key: 'all',      label: 'All' },
-  { key: 'traveler', label: '⭐ Picks' },
-  { key: 'osm',      label: '📍 Venues' },
+  { key: 'all',      label: tr('common.all') },
+  { key: 'traveler', label: tr('map.picks') },
+  { key: 'osm',      label: tr('map.venues') },
 ];
 
 // ── Viewport helper ───────────────────────────────────────────────────────────
@@ -572,8 +572,8 @@ export function DiscoveryMapView({
     return (
       <View style={s.empty}>
         <View style={s.emptyIcon}><MapPin size={28} color={color.faint} /></View>
-        <Text style={s.emptyTitle}>No location set</Text>
-        <Text style={s.emptyBody}>Pick a city to see it on the map.</Text>
+        <Text style={s.emptyTitle}>{tr('map.noLocationSet')}</Text>
+        <Text style={s.emptyBody}>{tr('map.pickCitySeeMap')}</Text>
       </View>
     );
   }
@@ -582,7 +582,7 @@ export function DiscoveryMapView({
     <View style={s.root} ref={mapFrame} collapsable={false}>
       <EventViewport viewportRef={mapFrame}>
       <Map
-        style={StyleSheet.absoluteFill}
+        style={[StyleSheet.absoluteFill, ltrBox()]}
         mapStyle={mapStyle === PORTAVA_DARK_MAP_STYLE ? portavaBaseMapStyle({ transport: transportLayerOn === true }) : mapStyle} // M122: the Transport layer is base-map styling; the failure ladder below still keys on the state, so a failing transport style steps down exactly as the plain one does
         onDidFailLoadingMap={() => {
           // dark object -> verified keyless dark URL -> demotiles (last resort).
@@ -626,7 +626,7 @@ export function DiscoveryMapView({
               <VisibleProjectedRecommendation recommendation={place.recommendationId
                 ? {item:place.recommendationItemId ?? place.id,token:place.recommendationId} : undefined}>
               <Pressable
-                accessibilityRole="button" accessibilityLabel={place.name?.trim() || "Open place"} testID={`place-pin-${place.id}`}
+                accessibilityRole="button" accessibilityLabel={place.name?.trim() || tr('map.openPlace')} testID={`place-pin-${place.id}`}
                 onPress={() => {
                   // Suppress the onPress React Native fires after onLongPress —
                   // the same guard the filter row below already carries.
@@ -747,7 +747,7 @@ export function DiscoveryMapView({
       {/* ── Reset toast ────────────────────────────────────────────────────── */}
       {resetToast && (
         <View style={[s.resetToast, { top: 62 + topInset }]} pointerEvents="none">
-          <Text style={s.resetToastText}>Filter reset</Text>
+          <Text style={s.resetToastText}>{tr('map.filterReset')}</Text>
         </View>
       )}
 
@@ -756,54 +756,54 @@ export function DiscoveryMapView({
         <View style={s.badge}>
           <MapPin size={10} color="#fff" />
           <Text style={s.badgeText}>
-            {placesError ? 'Places did not load' : placesLoading ? 'Loading places…'
-              : `${visiblePlaces.length} ${visiblePlaces.length === 1 ? 'place' : 'places'}${placesPartial ? ' · Some unavailable' : ''}`}
+            {placesError ? tr('map.placesDidNotLoad') : placesLoading ? tr('map.loadingPlaces')
+              : `${tr('map.placeCount', { count: visiblePlaces.length })}${placesPartial ? ` · ${tr('map.someUnavailable')}` : ''}`}
           </Text>
         </View>
         {placesError && onRetryPlaces && (
-          <Pressable style={s.badge} onPress={onRetryPlaces} accessibilityRole="button" accessibilityLabel="Retry loading places">
-            <Text style={s.badgeText}>Try again</Text>
+          <Pressable style={s.badge} onPress={onRetryPlaces} accessibilityRole="button" accessibilityLabel={tr('map.retryLoadingPlaces')}>
+            <Text style={s.badgeText}>{tr('common.tryAgain')}</Text>
           </Pressable>
         )}
         {travelerCount > 0 && filter !== 'osm' && (
           <View style={[s.badge, s.dbBadge]}>
             <Star size={10} color="#fff" fill="#fff" />
             <Text style={s.badgeText}>
-              {filter === 'traveler' ? visiblePlaces.length : travelerCount}{' '}
-              traveler {(filter === 'traveler' ? visiblePlaces.length : travelerCount) === 1 ? 'pick' : 'picks'}
+              {tr('map.travelerPicks', { count: (filter === 'traveler' ? visiblePlaces.length : travelerCount) })
+}
             </Text>
           </View>
         )}
         {travelersOn && travelersLoading && (
           <View style={s.badge}>
             <Users size={10} color="#fff" />
-            <Text style={s.badgeText}>Finding travelers…</Text>
+            <Text style={s.badgeText}>{tr('map.findingTravelers')}</Text>
           </View>
         )}
         {travelersOn && !travelersLoading && travelers.length > 0 && (
           <View style={s.badge}>
             <Users size={10} color="#fff" />
             <Text style={s.badgeText}>
-              {travelers.length} {travelers.length === 1 ? 'traveler' : 'travelers'}
+              {tr('map.travelerCount', { count: travelers.length })}
             </Text>
           </View>
         )}
         {travelersOn && !travelersLoading && travelers.length === 0 && emptyHint && (
           <View style={s.badge}>
             <Users size={10} color="#fff" />
-            <Text style={s.badgeText}>No travelers sharing here yet</Text>
+            <Text style={s.badgeText}>{tr('map.noTravelersSharingHereYet')}</Text>
           </View>
         )}
       </View>
 
       {hasUser && (
-        <Pressable accessibilityRole="button" accessibilityLabel="Center map on my location" testID="discovery-map-recenter" style={[s.recenterBtn, { bottom: bottomInset + 14 }]} onPress={recenterOnMe} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('map.centerMapMyLocation')} testID="discovery-map-recenter" style={[s.recenterBtn, { bottom: bottomInset + 14 }]} onPress={recenterOnMe} hitSlop={8}>
           <Navigation size={18} color={color.signal} />
         </Pressable>
       )}
 
       {/* ── Legend button ───────────────────────────────────────────────────── */}
-      <Pressable accessibilityRole="button" accessibilityLabel="Map legend" accessibilityState={{ expanded: legendOpen }}
+      <Pressable accessibilityRole="button" accessibilityLabel={tr('map.mapLegend')} accessibilityState={{ expanded: legendOpen }}
         style={[s.legendBtn, { top: 14 + topInset }]}
         onPress={() => setLegendOpen((o) => !o)}
         hitSlop={8}
@@ -816,7 +816,7 @@ export function DiscoveryMapView({
         style={[s.travelersBtn, { top: 58 + topInset }]}
         onPress={() => setTravelersOn(!travelersOn)}
         hitSlop={8}
-        accessibilityLabel={travelersOn ? 'Hide travelers on map' : 'Show travelers on map'}
+        accessibilityLabel={travelersOn ? tr('map.hideTravelersOnMap') : tr('map.showTravelersOnMap')}
       >
         <Users size={18} color={travelersOn ? color.signal : color.faint} />
       </Pressable>
@@ -833,13 +833,13 @@ export function DiscoveryMapView({
               <View style={[s.legendDot, { backgroundColor: DB_PIN_COLOR }]}>
                 <Star size={8} color="#fff" fill="#fff" />
               </View>
-              <Text style={s.legendLabel}>⭐ Traveler picks</Text>
+              <Text style={s.legendLabel}>{tr('map.travelerPicks2')}</Text>
             </View>
             <View style={s.legendRow}>
               <View style={[s.legendDot, { backgroundColor: color.deep }]}>
                 <Users size={8} color="#fff" />
               </View>
-              <Text style={s.legendLabel}>Travelers sharing location</Text>
+              <Text style={s.legendLabel}>{tr('map.travelersSharingLocation')}</Text>
             </View>
             {LEGEND_ENTRIES.map((entry) => (
               <View key={entry.key} style={s.legendRow}>
@@ -882,7 +882,7 @@ const s = StyleSheet.create({
   },
   recenterBtn: {
     position: 'absolute',
-    right: 14,
+    end: 14,
     bottom: 14,
     width: avatar.s44, height: avatar.s44,
     borderRadius: avatar.s44 / 2,
@@ -980,8 +980,8 @@ const s = StyleSheet.create({
   },
   badgeRow: {
     position: 'absolute',
-    left: 14,
-    right: 70,
+    start: 14,
+    end: 70,
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
@@ -1009,7 +1009,7 @@ const s = StyleSheet.create({
   legendBtn: {
     position: 'absolute',
     top: 14,
-    right: 14,
+    end: 14,
     width: avatar.s36, height: avatar.s36,
     borderRadius: avatar.s36 / 2,
     backgroundColor: '#fff',
@@ -1024,7 +1024,7 @@ const s = StyleSheet.create({
   travelersBtn: {
     position: 'absolute',
     top: 58,
-    right: 14,
+    end: 14,
     width: avatar.s36, height: avatar.s36,
     borderRadius: avatar.s36 / 2,
     backgroundColor: '#fff',
@@ -1039,7 +1039,7 @@ const s = StyleSheet.create({
   legendPanel: {
     position: 'absolute',
     top: 58,
-    right: 14,
+    end: 14,
     backgroundColor: 'rgba(255,255,255,0.97)',
     borderRadius: 12,
     paddingVertical: 10,

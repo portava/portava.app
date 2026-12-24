@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { color, radius, space, type as typography } from '../../theme/tokens.ts';
 import { getMemoryNarrative } from '../../services/memoryNarrative.ts';
-import type { MemoryOwnerRequest } from '../../services/memoryOwnerRequest.ts';
+import type { MemoryOwnerRequest } from '../../services/memoryOwnerRequest.ts'; import { tr } from '../../i18n/index.ts';
 
 export function MemoryNarrativeDraft({ request, disabled, onUse }: {
   request: MemoryOwnerRequest;
@@ -42,30 +42,30 @@ export function MemoryNarrativeDraft({ request, disabled, onUse }: {
 
   return (
     <View style={styles.section}>
-      <Text style={styles.label}>Draft from saved details</Text>
-      <Text style={styles.help}>A template-based draft, not AI. Review it for accuracy. It uses saved details, not unsaved edits.</Text>
-      <Text style={styles.help}>Use draft replaces your caption here. You can edit it before choosing Save. Nothing is saved automatically.</Text>
+      <Text style={styles.label}>{tr('memories.draftFromSavedDetails')}</Text>
+      <Text style={styles.help}>{tr('memories.aTemplateBasedDraftNotAiReview')}</Text>
+      <Text style={styles.help}>{tr('memories.useDraftReplacesCaptionHereCanEdit')}</Text>
       {!loading && summary === null && (
         <Pressable accessibilityRole="button" disabled={disabled} onPress={() => { void preview(); }} style={styles.action}>
-          <Text style={styles.actionText}>Preview draft</Text>
+          <Text style={styles.actionText}>{tr('memories.previewDraft')}</Text>
         </Pressable>
       )}
-      {loading && <ActivityIndicator color={color.signal} accessibilityLabel="Loading draft" />}
-      {failed && <Text style={styles.help} accessibilityRole="alert">Could not load a draft. Your caption has not changed.</Text>}
+      {loading && <ActivityIndicator color={color.signal} accessibilityLabel={tr('memories.loadingDraft')} />}
+      {failed && <Text style={styles.help} accessibilityRole="alert">{tr('memories.couldNotLoadDraftCaptionHasNot')}</Text>}
       {summary !== null && <Text style={styles.preview}>{summary}</Text>}
       {summary !== null && summary.length > 2000 && (
-        <Text style={styles.help}>This draft is too long for a caption. Keep editing your caption instead.</Text>
+        <Text style={styles.help}>{tr('memories.thisDraftTooLongCaptionKeepEditing')}</Text>
       )}
       {summary !== null && summary.length <= 2000 && (
         <Pressable accessibilityRole="button" disabled={disabled} style={styles.action} onPress={() => {
           if (!request.signal.aborted && request.isCurrent()) { onUse(summary); cancel(); }
         }}>
-          <Text style={styles.actionText}>Use draft</Text>
+          <Text style={styles.actionText}>{tr('memories.useDraft')}</Text>
         </Pressable>
       )}
       {(loading || summary !== null) && (
         <Pressable accessibilityRole="button" onPress={cancel} style={styles.action}>
-          <Text style={styles.actionText}>Cancel preview</Text>
+          <Text style={styles.actionText}>{tr('memories.cancelPreview')}</Text>
         </Pressable>
       )}
     </View>

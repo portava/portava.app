@@ -7,7 +7,7 @@ import { View, Pressable, StyleSheet } from 'react-native';
 import {
   Mic, MicOff, Video, VideoOff, SwitchCamera, Volume2, Phone, Minimize2,
 } from 'lucide-react-native';
-import { color, avatar } from '../../theme/tokens.ts';
+import { color, avatar } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 export function CallControls({
   micMuted, cameraOn, speakerOn, showVideoControls, muteDisabled,
@@ -30,7 +30,7 @@ export function CallControls({
   return (
     <View style={s.row}>
       <Ctl
-        label={micMuted ? 'Unmute microphone' : 'Mute microphone'}
+        label={micMuted ? tr('calls.unmuteMicrophone') : tr('calls.muteMicrophone')}
         active={micMuted}
         disabled={muteDisabled}
         onPress={onToggleMute}
@@ -40,7 +40,7 @@ export function CallControls({
 
       {showVideoControls ? (
         <Ctl
-          label={cameraOn ? 'Turn camera off' : 'Turn camera on'}
+          label={cameraOn ? tr('calls.turnCameraOff') : tr('calls.turnCameraOn')}
           active={!cameraOn}
           onPress={onToggleCamera}
         >
@@ -49,13 +49,13 @@ export function CallControls({
       ) : null}
 
       {showVideoControls && cameraOn ? (
-        <Ctl label="Flip camera" onPress={onFlipCamera}>
+        <Ctl label={tr('calls.flipCamera')} onPress={onFlipCamera}>
           <SwitchCamera size={22} color="#fff" />
         </Ctl>
       ) : null}
 
       <Ctl
-        label={speakerOn ? 'Speaker off' : 'Speaker on'}
+        label={speakerOn ? tr('calls.speakerOff') : tr('calls.speakerOn')}
         active={speakerOn}
         onPress={onToggleSpeaker}
       >
@@ -63,7 +63,7 @@ export function CallControls({
       </Ctl>
 
       {onMinimize ? (
-        <Ctl label="Minimize call" onPress={onMinimize}>
+        <Ctl label={tr('calls.minimizeCall')} onPress={onMinimize}>
           <Minimize2 size={22} color="#fff" />
         </Ctl>
       ) : null}
@@ -72,7 +72,7 @@ export function CallControls({
         style={s.endBtn}
         onPress={onHangUp}
         accessibilityRole="button"
-        accessibilityLabel="End call"
+        accessibilityLabel={tr('calls.endCall')}
       >
         <Phone size={24} color="#fff" style={{ transform: [{ rotate: '135deg' }] }} />
       </Pressable>

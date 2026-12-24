@@ -1173,4 +1173,17 @@ export const GUARDS: readonly GuardEntry[] = [
       seams: ["--candidate-engine", "--previous-engine", "--replay-engine", "--deployment-record", "split", "combine"],
     },
   },
+  {
+    checker: "src/scripts/checkErrorTranslations.ts",
+    inspects: {
+      countPattern: "(\\d+) sentence\\(s\\) for people checked",
+      unit: "English sentences that a failure answer can carry to a person",
+    },
+    responsibility:
+      "Every refusal a person can read is translated into every language of the app: a new sentence without a " +
+      "translation, one answered with another sentence's translation, and a translation no route sends any more are red. " +
+      "The baseline of sentences that stay English only shrinks.",
+    // The rules are proved on a small tree of their own in src/test/errorTranslation.test.ts; this entry is about the real one.
+    reach: { kind: "check-all", script: "check:error-translations" },
+  },
 ];

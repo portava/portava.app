@@ -12,7 +12,7 @@
  *                           the primary text is already the handle (no dupes)
  */
 
-import { truncateDisplayName } from '../utils/identity.ts';
+import { truncateDisplayName } from '../utils/identity.ts'; import { tr } from '../i18n/index.ts';
 
 export interface DisplayIdentity {
   displayName?: string | null;
@@ -46,7 +46,7 @@ export function primaryIdentityText(id: DisplayIdentity | null | undefined): str
   // stored; cap at render time so no surface overflows or wraps badly.
   if (real) return truncateDisplayName(real);
   const h = identityHandle(id);
-  return h ? `@${h}` : 'Traveler';
+  return h ? `@${h}` : tr('profile.traveler');
 }
 
 /**

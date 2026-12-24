@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import { googleMapContent, type LayoverGoogleMapProps } from '../../lib/layoverGoogleMap.ts';
-import { color, space, type as t } from '../../theme/tokens.ts';
+import { color, space, type as t } from '../../theme/tokens.ts'; import { appLocale, formatSpan, tr } from '../../i18n/index.ts';
 type GoogleApi = { maps: {
   Map: new (host: HTMLElement, options: Record<string, unknown>) => { fitBounds(b: unknown): void };
   Data: new (options: Record<string, unknown>) => { addGeoJson(v: unknown): void; setStyle(v: unknown): void; setMap(v: unknown): void };
@@ -14,7 +14,7 @@ function googleMaps(key: string): Promise<GoogleApi> {
   if (loading) return loading;
   loading = new Promise<GoogleApi>((resolve, reject) => {
     const script = document.createElement('script');
-    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&v=quarterly`;
+    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&v=quarterly${appLocale() === 'en' ? '' : `&language=${appLocale()}`}`; // without it Google writes in the browser's language
     script.async = true;
     script.onload = () => { const api = (window as unknown as { google?: GoogleApi }).google; api?.maps ? resolve(api) : reject(new Error('google_maps_unavailable')); };
     script.onerror = () => { script.remove(); reject(new Error('google_maps_load_failed')); };
@@ -37,7 +37,7 @@ export function LayoverGoogleRouteMap(props: LayoverGoogleMapProps) {
       const centre = { lat: props.airport.lat!, lng: props.airport.lng! };
       const map = new api.maps.Map(host.current, { center: centre, zoom: 12, streetViewControl: false, mapTypeControl: false, fullscreenControl: true });
       layer = new api.maps.Data({ map });
-      const features: Array<Record<string, unknown>> = [{ type: 'Feature', properties: { kind: 'airport', title: `${props.airport.iataCode} airport` }, geometry: { type: 'Point', coordinates: [centre.lng, centre.lat] } }];
+      const features: Array<Record<string, unknown>> = [{ type: 'Feature', properties: { kind: 'airport', title: tr('layover.airport', { iataCode: props.airport.iataCode }) }, geometry: { type: 'Point', coordinates: [centre.lng, centre.lat] } }];
       for (const line of content.lines) features.push({ type: 'Feature', properties: { kind: line.direction, title: line.label }, geometry: line.value.geometry });
       if (content.coverage) features.push({ type: 'Feature', properties: { kind: 'coverage' }, geometry: content.coverage.geometry });
       layer.addGeoJson({ type: 'FeatureCollection', features });
@@ -49,12 +49,12 @@ export function LayoverGoogleRouteMap(props: LayoverGoogleMapProps) {
     }).catch(() => { if (!cancelled) setError(true); });
     return () => { cancelled = true; layer?.setMap(null); };
   }, [key, hasContent, contentKey, props.airport.lat, props.airport.lng, props.airport.iataCode]);
-  if (!hasContent) return <Text style={{ ...t.small, color: color.mute }}>Street route geometry is unavailable. Your return timetable remains below.</Text>;
-  if (!key || error) return <Text testID="layover-google-map-unavailable" style={{ ...t.small, color: color.mute }}>Google route map is unavailable. Your return timetable remains below.</Text>;
+  if (!hasContent) return <Text style={{ ...t.small, color: color.mute }}>{tr('layover.streetRouteGeometryUnavailableReturn')}</Text>;
+  if (!key || error) return <Text testID="layover-google-map-unavailable" style={{ ...t.small, color: color.mute }}>{tr('layover.googleRouteMapUnavailableReturnTimetable')}</Text>;
   return <View style={{ gap: space.sm }} testID="layover-google-route-map">
-    <Text style={{ ...t.bodyStrong, color: color.ink }}>{content?.title ? `Routes for ${content.title}` : 'Walking area'}</Text>
-    {React.createElement('div', { ref: host, style: { height: 260, width: '100%' }, 'aria-label': 'Google Maps route and airport return map' })}
-    <Text style={{ ...t.small, color: color.mute }}>Google Maps · orange line returns to the airport. {content?.planRoute ? 'Blue lines follow the reviewed stop order.' : content?.multiStop ? 'Between-stop navigation is not shown.' : 'Blue line is the outward route.'}</Text>
-    {content?.coverage ? <Text style={{ ...t.small, color: color.mute }}>Walking network estimate with {content.coverage.dwellMinutes} min for a visit. A place still needs its own available recommendation.</Text> : null}
+    <Text style={{ ...t.bodyStrong, color: color.ink }}>{content?.title ? tr('layover.routesFor', { title: content.title }) : tr('layover.walkingArea')}</Text>
+    {React.createElement('div', { ref: host, style: { height: 260, width: '100%' }, 'aria-label': tr('layover.googleRouteMapLabel') })}
+    <Text style={{ ...t.small, color: color.mute }}>{tr('layover.googleMapsOrangeLineReturnsAirport', { value: content?.planRoute ? tr('layover.blueLinesFollowReviewedStopOrder') : content?.multiStop ? tr('layover.betweenStopNavigationNotShown') : tr('layover.blueLineOutwardRoute') })}</Text>
+    {content?.coverage ? <Text style={{ ...t.small, color: color.mute }}>{tr('layover.walkingNetworkEstimateVisitPlaceStill', { span: formatSpan(content.coverage.dwellMinutes, 'minute', 'short') })}</Text> : null}
   </View>;
 }

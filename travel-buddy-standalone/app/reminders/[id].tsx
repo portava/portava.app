@@ -12,8 +12,8 @@ import {
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ArrowLeft, Trash2, CheckCircle2, RotateCcw, Clock, MapPin, Plane, CalendarClock, Bookmark, Sparkles,
-} from 'lucide-react-native';
+  Trash2, CheckCircle2, RotateCcw, Clock, MapPin, Plane, CalendarClock, Bookmark, Sparkles,
+} from 'lucide-react-native'; import { ArrowLeft } from '../../src/components/icons/directional';
 import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView.tsx';
 import { DatePickerField } from '../../src/components/DateTimePickerField.tsx';
 import { lookupSavedPlaceKind } from '../../src/services/savedPlaces.ts';
@@ -25,7 +25,7 @@ import { color, space, radius, type as t, shadow } from '../../src/theme/tokens'
 import {
   getReminder, editReminder, snoozeReminder, completeReminder, reopenReminder, deleteReminder,
   type Reminder, type ReminderTargetType,
-} from '../../src/services/reminders.ts';
+} from '../../src/services/reminders.ts'; import { formatDate, formatTime, formatSpan, tr } from '../../src/i18n/index.ts';
 
 const TARGET_ICON: Record<ReminderTargetType, typeof Sparkles> = {
   custom: Sparkles,
@@ -41,8 +41,8 @@ const TARGET_ROUTE: Record<Exclude<ReminderTargetType, 'custom'>, (r: Reminder) 
 };
 
 const SNOOZE_OPTIONS: Array<{ label: string; minutes: number }> = [
-  { label: '1 hour', minutes: 60 },
-  { label: '1 day', minutes: 60 * 24 },
+  { label: formatSpan(1, 'hour', 'long'), minutes: 60 },
+  { label: formatSpan(1, 'day', 'long'), minutes: 60 * 24 },
 ];
 
 function combineDateAndTime(date: Date, time: Date): Date {
@@ -114,10 +114,10 @@ function OpenedScreen({ current }: { current: () => boolean }) {
       setReminder(result);
       setEditing(false);
       if (result.status === 'upcoming' && !result.notificationId) {
-        Alert.alert('Reminder saved without an alert', 'Check notification permissions and choose a future time.');
+        Alert.alert(tr('ui.reminderSavedWithoutAlert'), tr('ui.checkNotificationPermissionsChooseFuture'));
       }
     } catch {
-      if (current()) Alert.alert('Could not update reminder', 'Check the reminder and try again.');
+      if (current()) Alert.alert(tr('ui.couldNotUpdateReminder'), tr('ui.checkReminderTryAgain'));
     } finally {
       inFlight.current = false;
       if (current()) setBusy(false);
@@ -127,16 +127,16 @@ function OpenedScreen({ current }: { current: () => boolean }) {
   async function handleSaveEdit() {
     if (!reminder || !current() || busy) return;
     if (!title.trim()) {
-      Alert.alert('Add a title', 'This reminder needs a title.');
+      Alert.alert(tr('ui.addATitle'), tr('ui.thisReminderNeedsTitle'));
       return;
     }
     if (!date || !time) {
-      Alert.alert('Pick a date and time', 'Choose when this reminder should fire.');
+      Alert.alert(tr('ui.pickDateTime'), tr('ui.chooseWhenReminderShouldFire'));
       return;
     }
     const remindAt = combineDateAndTime(date, time);
     if (remindAt.getTime() <= Date.now() && reminder.status === 'upcoming') {
-      Alert.alert('That time has passed', 'Pick a date and time in the future.');
+      Alert.alert(tr('ui.thatTimeHasPassed'), tr('ui.pickDateTimeFuture'));
       return;
     }
     await update(() => editReminder(reminder.id, {
@@ -163,12 +163,12 @@ function OpenedScreen({ current }: { current: () => boolean }) {
     if (!reminder || !current() || busy) return;
     const doDelete = () => update(() => deleteReminder(reminder.id));
     if (Platform.OS === 'web') {
-      if (typeof window !== 'undefined' && window.confirm('Delete this reminder? This cannot be undone.')) doDelete();
+      if (typeof window !== 'undefined' && window.confirm(tr('ui.deleteReminderCannotUndone'))) doDelete();
       return;
     }
-    Alert.alert('Delete reminder', 'This cannot be undone.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: doDelete },
+    Alert.alert(tr('ui.deleteReminder'), tr('ui.thisCannotBeUndone'), [
+      { text: tr('common.cancel'), style: 'cancel' },
+      { text: tr('common.delete'), style: 'destructive', onPress: doDelete },
     ]);
   }
 
@@ -187,9 +187,9 @@ function OpenedScreen({ current }: { current: () => boolean }) {
       if (!current() || controller.signal.aborted) return;
       const destination = kind === 'ambiguous' ? null : savedPlacePath(item.targetId, kind);
       if (destination) router.push(destination as never);
-      else setTargetError('More than one match. Open Saved Places to choose.');
+      else setTargetError(tr('ui.moreThanOneMatchOpenSavedPlaces'));
     } catch {
-      if (current() && !controller.signal.aborted) setTargetError('Could not check this place. Tap the name to retry.');
+      if (current() && !controller.signal.aborted) setTargetError(tr('ui.couldNotCheckPlaceTapNameRetry'));
     } finally {
       if (lookup.current === controller) {
         lookup.current = null;
@@ -201,7 +201,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
   if (!configured || !isAuthed) {
     return (
       <View style={[styles.container, styles.center, { paddingTop: insets.top }]}>
-        <Text style={styles.emptyText}>Sign in to view this reminder.</Text>
+        <Text style={styles.emptyText}>{tr('ui.signViewReminder')}</Text>
       </View>
     );
   }
@@ -221,9 +221,9 @@ function OpenedScreen({ current }: { current: () => boolean }) {
           <Pressable style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
             <ArrowLeft size={22} color={color.ink} />
           </Pressable>
-          <Text style={styles.headerTitle}>Reminder</Text>
+          <Text style={styles.headerTitle}>{tr('ui.reminder')}</Text>
         </View>
-        <View style={styles.center}><Text style={styles.emptyText}>This reminder no longer exists.</Text></View>
+        <View style={styles.center}><Text style={styles.emptyText}>{tr('ui.thisReminderNoLongerExists')}</Text></View>
       </View>
     );
   }
@@ -262,15 +262,15 @@ function OpenedScreen({ current }: { current: () => boolean }) {
         {reminder.status === 'completed' && (
           <View style={styles.completedBanner}>
             <CheckCircle2 size={16} color={color.success} />
-            <Text style={styles.completedBannerText}>Completed</Text>
+            <Text style={styles.completedBannerText}>{tr('ui.completed')}</Text>
           </View>
         )}
 
         {editing ? (
           <>
-            <Text style={styles.label}>Title</Text>
+            <Text style={styles.label}>{tr('common.title')}</Text>
             <TextInput style={styles.input} value={title} onChangeText={setTitle} placeholderTextColor={color.faint} />
-            <Text style={styles.label}>Note</Text>
+            <Text style={styles.label}>{tr('ui.note')}</Text>
             <TextInput
               style={[styles.input, styles.noteInput]}
               value={note}
@@ -278,16 +278,16 @@ function OpenedScreen({ current }: { current: () => boolean }) {
               multiline
               placeholderTextColor={color.faint}
             />
-            <Text style={styles.label}>Date</Text>
-            <DatePickerField value={date} onChange={setDate} minimumDate={new Date()} placeholder="Pick a date" mode="date" />
-            <Text style={styles.label}>Time</Text>
-            <DatePickerField value={time} onChange={setTime} placeholder="Pick a time" mode="time" />
+            <Text style={styles.label}>{tr('ui.date2')}</Text>
+            <DatePickerField value={date} onChange={setDate} minimumDate={new Date()} placeholder={tr('ui.pickADate')} mode="date" />
+            <Text style={styles.label}>{tr('ui.time2')}</Text>
+            <DatePickerField value={time} onChange={setTime} placeholder={tr('ui.pickATime')} mode="time" />
             <View style={styles.editActions}>
               <Pressable style={styles.secondaryBtn} onPress={() => setEditing(false)} disabled={busy}>
-                <Text style={styles.secondaryBtnText}>Cancel</Text>
+                <Text style={styles.secondaryBtnText}>{tr('common.cancel')}</Text>
               </Pressable>
               <Pressable style={styles.primaryBtn} onPress={handleSaveEdit} disabled={busy}>
-                {busy ? <ActivityIndicator color={color.onInk} /> : <Text style={styles.primaryBtnText}>Save</Text>}
+                {busy ? <ActivityIndicator color={color.onInk} /> : <Text style={styles.primaryBtnText}>{tr('common.save')}</Text>}
               </Pressable>
             </View>
           </>
@@ -296,22 +296,22 @@ function OpenedScreen({ current }: { current: () => boolean }) {
             <View style={styles.whenRow}>
               <Clock size={16} color={color.mute} />
               <Text style={styles.whenText}>
-                {new Date(reminder.remindAt).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}
+                {formatDate(reminder.remindAt, { weekday: 'long', month: 'long', day: 'numeric' })}
                 {' · '}
-                {new Date(reminder.remindAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                {formatTime(reminder.remindAt, { hour: '2-digit', minute: '2-digit' })}
               </Text>
             </View>
             {reminder.note ? <Text style={styles.noteText}>{reminder.note}</Text> : null}
 
             <Pressable style={styles.secondaryBtn} onPress={() => setEditing(true)}>
-              <Text style={styles.secondaryBtnText}>Edit</Text>
+              <Text style={styles.secondaryBtnText}>{tr('common.edit')}</Text>
             </Pressable>
 
             {reminder.status === 'upcoming' && (
               <View style={styles.snoozeRow}>
                 {SNOOZE_OPTIONS.map((opt) => (
                   <Pressable key={opt.minutes} style={styles.snoozeChip} onPress={() => handleSnooze(opt.minutes)} disabled={busy}>
-                    <Text style={styles.snoozeChipText}>Snooze {opt.label}</Text>
+                    <Text style={styles.snoozeChipText}>{tr('ui.snooze', { label: opt.label })}</Text>
                   </Pressable>
                 ))}
               </View>
@@ -321,12 +321,12 @@ function OpenedScreen({ current }: { current: () => boolean }) {
               {busy ? <ActivityIndicator color={color.onInk} /> : (
                 <>
                   {reminder.status === 'upcoming' ? <CheckCircle2 size={16} color={color.onInk} /> : <RotateCcw size={16} color={color.onInk} />}
-                  <Text style={styles.primaryBtnText}>{reminder.status === 'upcoming' ? 'Mark complete' : 'Reopen'}</Text>
+                  <Text style={styles.primaryBtnText}>{reminder.status === 'upcoming' ? tr('ui.markComplete') : tr('ui.reopen')}</Text>
                 </>
               )}
             </Pressable>
 
-            <Text style={styles.disclaimer}>Device-local reminder — not synced to your account.</Text>
+            <Text style={styles.disclaimer}>{tr('ui.deviceLocalReminderNotSyncedAccount')}</Text>
           </>
         )}
       </KeyboardSafeView>

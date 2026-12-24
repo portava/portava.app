@@ -3,7 +3,7 @@ import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { useBlockedIds } from '../../context/BlockedIdsContext.tsx';
 import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
 import { primaryIdentityText, secondaryIdentityText } from '../../lib/displayIdentity.ts';
-import { AvatarImage } from '../ui/DisplayMediaImage.tsx';
+import { AvatarImage } from '../ui/DisplayMediaImage.tsx'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   senderId: string;
@@ -49,10 +49,10 @@ export function MessageRequestCard({
       </View>
       <View style={s.actions}>
         <Pressable style={[s.btn, s.accept, loading && s.btnDisabled]} onPress={onAccept} disabled={loading}>
-          <Text style={s.acceptText}>Accept</Text>
+          <Text style={s.acceptText}>{tr('common.accept')}</Text>
         </Pressable>
         <Pressable style={[s.btn, s.decline, loading && s.btnDisabled]} onPress={onDecline} disabled={loading}>
-          <Text style={s.declineText}>Decline</Text>
+          <Text style={s.declineText}>{tr('common.decline')}</Text>
         </Pressable>
       </View>
     </View>

@@ -16,7 +16,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchQuickMedia } from '../services/wallApi.ts';
 import type { QuickMediaEntry } from '../components/QuickMediaRow.tsx';
-import type { QuickMediaItem } from '../types/wallProjection.ts';
+import type { QuickMediaItem } from '../types/wallProjection.ts'; import { tr } from '../../../i18n/index.ts';
 
 const DEFAULT_LIMIT = 40;
 
@@ -54,7 +54,7 @@ export function foldQuickMedia(items: QuickMediaItem[], nowMs = Date.now()): {
     }
     byOwner.set(item.ownerUserId, {
       id: item.ownerUserId,
-      label: item.actor?.displayName ?? 'Someone',
+      label: item.actor?.displayName ?? tr('common.someone'),
       avatarUrl: item.actor?.avatarUrl ?? null,
       postId: item.postId,
       mediaCount: 1,

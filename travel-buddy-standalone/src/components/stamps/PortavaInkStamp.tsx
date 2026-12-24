@@ -18,7 +18,7 @@ import Svg, {
   Text as SvgText,
   TextPath,
 } from 'react-native-svg';
-import { color } from '../../theme/tokens.ts';
+import { color } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -46,52 +46,52 @@ interface ThemeConfig {
 
 const THEMES: Record<StampTheme, ThemeConfig> = {
   Default: {
-    ringText: 'PORTAVA · STAMPED · 2026',
+    ringText: tr('stamps.portavaStamped2026'),
     // 5-pointed star centered at 80,80
     centerPath:
       'M80 65L83.5 75.7H95L85.7 81.7L89.2 92.4L80 86.4L70.8 92.4L74.3 81.7L65 75.7H76.5Z',
   },
   Beach: {
-    ringText: 'PORTAVA · BEACH · 2026',
+    ringText: tr('stamps.portavaBeach2026'),
     // Sun + wave: circle top + wave below
     centerPath:
       'M80 68A6 6 0 1 0 80 80A6 6 0 0 0 80 68Z ' +
       'M66 84C70 79 74 89 78 84S86 79 90 84S94 89 94 84',
   },
   Mountain: {
-    ringText: 'PORTAVA · SUMMIT · 2026',
+    ringText: tr('stamps.portavaSummit2026'),
     // Mountain peak with snow cap
     centerPath:
       'M80 66L95 90H65Z M73 82L80 70L87 82Z',
   },
   Food: {
-    ringText: 'PORTAVA · FOODIE · 2026',
+    ringText: tr('stamps.portavaFoodie2026'),
     // Fork (left) + knife (right)
     centerPath:
       'M74 68V88 M72 68V73C72 75 76 75 76 73V68 M74 75V88 ' +
       'M86 68V88 M86 68C88 68 90 70 90 73C90 76 86 77 86 77',
   },
   Nightlife: {
-    ringText: 'PORTAVA · NIGHT · 2026',
+    ringText: tr('stamps.portavaNight2026'),
     // Crescent moon
     centerPath:
       'M86 69A13 13 0 1 0 86 91A9 9 0 1 1 86 69Z',
   },
   Festival: {
-    ringText: 'PORTAVA · FIESTA · 2026',
+    ringText: tr('stamps.portavaFiesta2026'),
     // Sparkle / burst: cross + diagonal lines
     centerPath:
       'M80 67V93 M67 80H93 M71 71L89 89 M89 71L71 89',
   },
   Landmark: {
-    ringText: 'PORTAVA · LANDMARK · 2026',
+    ringText: tr('stamps.portavaLandmark2026'),
     // Classical arch / monument
     centerPath:
       'M68 90V74H92V90 M74 74V90 M86 74V90 M68 78H92 ' +
       'M75 90V82A5 5 0 0 1 85 82V90Z',
   },
   Adventure: {
-    ringText: 'PORTAVA · ADVENTURE · 2026',
+    ringText: tr('stamps.portavaAdventure2026'),
     // Compass rose: 4-point with needle
     centerPath:
       'M80 67V93 M67 80H93 ' +

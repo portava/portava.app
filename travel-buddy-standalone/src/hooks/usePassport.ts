@@ -23,7 +23,7 @@ import { getMyProfile, getMyPassportPostcards } from '../services/profile.ts';
 import { getMyPassportMemories, getMyPassportSuggestions, getMyPassportStamps } from '../services/passportStamps.ts';
 import { toLegacyStamp } from '../services/passportStampMappers.ts';
 import { isSupabaseConfigured } from '../lib/supabase.ts';
-import { mockPassport } from '../data/passport.ts';
+import { mockPassport } from '../data/passport.ts'; import { tr } from '../i18n/index.ts';
 
 /**
  * QA round 2, bug 8 — cross-screen profile staleness signal.
@@ -270,7 +270,7 @@ export function usePassport(): PassportState {
         dobVerified: false,
         // Mock-only: no backend available. Real score is computed server-side.
         trustScore: mock.user.verified ? 65 : 20,
-        trustLabel: mock.user.verified ? 'Community Member' : 'New Explorer',
+        trustLabel: mock.user.verified ? tr('passport.communityMember') : tr('passport.newExplorer'),
         verificationLevel: mock.user.verified ? 'trusted_traveler' : 'none',
         idVerifiedAt: mock.user.verified ? '2026-06-01T00:00:00Z' : null,
         selfieVerifiedAt: mock.user.verified ? '2026-06-01T00:00:00Z' : null,
@@ -304,7 +304,7 @@ export function usePassport(): PassportState {
 
     // The profile controls the first paint. Slow sections and recommendations
     // must not hold the whole page behind a spinner.
-    const profileRead = getMyProfile().catch(() => ({ ok: false, data: null, message: 'Failed to load passport' })).then((pRes) => {
+    const profileRead = getMyProfile().catch(() => ({ ok: false, data: null, message: tr('passport.failedToLoadPassport') })).then((pRes) => {
       if (!alive) return pRes;
       if (pRes.ok && pRes.data) {
         hadErrorRef.current = false;
@@ -312,7 +312,7 @@ export function usePassport(): PassportState {
         setProfile(pRes.data as OwnProfile);
       } else {
         hadErrorRef.current = true;
-        setError(pRes.message ?? 'Could not load profile');
+        setError(pRes.message ?? tr('passport.couldNotLoadProfile'));
       }
       setLoading(false);
       return pRes;

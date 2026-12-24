@@ -420,7 +420,7 @@ export async function createMemory(
     const json = await res.json();
     return { ok: true, memory: json.memory, operationId };
   } catch (e: any) {
-    return { ok: false, message: e?.message ?? 'Network error', kind: thrownKind(e), operationId };
+    return { ok: false, message: thrownMessage(e), kind: thrownKind(e), operationId };
   }
 }
 
@@ -432,7 +432,7 @@ export async function getMemory(
   request?: MemoryOwnerRequest,
   access?: MemoryDetailAccess,
 ): Promise<{ ok: true; memory: Memory } | { ok: false; message: string; tagLookup?: boolean }> {
-  const unavailable = { ok: false, message: 'Could not verify this Memory. Please try again.' } as const;
+  const unavailable = { ok: false, message: tr('memories.couldNotVerifyMemoryPleaseTryAgain') } as const;
   try {
     if (!request) {
       if (!memoryUuid.test(id)) return unavailable;
@@ -440,7 +440,7 @@ export async function getMemory(
       if (!owner) return unavailable;
       const res = await fetchOwnedApi(`/api/memories/${id}`, { owner, signal: access?.signal, isCurrent: access?.isCurrent });
       if (!res.ok) return res.status === 404
-        ? { ok: false, message: 'Memory not found', tagLookup: true } : unavailable;
+        ? { ok: false, message: tr('memories.memoryNotFound'), tagLookup: true } : unavailable;
       const memory = (await res.json())?.memory;
       if (typeof memory?.id !== 'string' || typeof memory.ownerId !== 'string'
           || !memoryUuid.test(memory.id) || !memoryUuid.test(memory.ownerId)
@@ -462,7 +462,7 @@ export async function getMemory(
     assertMemoryOwnerResponse(json?.memory, request);
     return { ok: true, memory: json.memory };
   } catch (e: any) {
-    return request ? { ok: false, message: e?.message ?? 'Network error' } : unavailable;
+    return request ? { ok: false, message: thrownMessage(e) } : unavailable;
   }
 }
 
@@ -489,7 +489,7 @@ export async function getMemoryFeed(
       const target = readMemoryPlaceTarget({
         canonicalLocationId: filter.canonicalLocationId, city: filter.city, country: filter.country,
       });
-      if (!target) return { ok: false, message: 'Choose a place to see its Memories.' };
+      if (!target) return { ok: false, message: tr('memories.choosePlaceSeeMemories') };
       if (target.canonicalLocationId) params.set('canonicalLocationId', target.canonicalLocationId);
       else if (target.city)           params.set('city', target.city);
       if (target.country)             params.set('country', target.country);
@@ -502,13 +502,13 @@ export async function getMemoryFeed(
       headers,
       ...(access ? { signal: access.signal, redirect: 'error' as const, credentials: 'omit' as const } : {}),
     });
-    if (access && !access.isCurrent()) return { ok: false, message: 'This view changed. Reopen it.' };
+    if (access && !access.isCurrent()) return { ok: false, message: tr('memories.thisViewChangedReopen') };
     if (!res.ok) return { ok: false, message: `HTTP ${res.status}` };
     const json = await res.json();
-    if (access && !access.isCurrent()) return { ok: false, message: 'This view changed. Reopen it.' };
+    if (access && !access.isCurrent()) return { ok: false, message: tr('memories.thisViewChangedReopen') };
     return { ok: true, memories: json.memories ?? [], nextCursor: json.nextCursor ?? null };
   } catch (e: any) {
-    return { ok: false, message: e?.message ?? 'Network error' };
+    return { ok: false, message: thrownMessage(e) };
   }
 }
 
@@ -531,7 +531,7 @@ export async function createTripMemory(
   // Use the same key while resolving an uncertain write within this sign-in.
   const opId = operationIdFor(operationId, 'CREATE_MEMORY_FROM_TRIP', tripId,
     { tripId, viewer:owner?.ownerId, session:owner?.sessionId });
-  const unavailable = 'Could not confirm this trip’s Memory. Please try again.';
+  const unavailable = tr('memories.couldNotConfirmTripsMemoryPleaseTry');
   try {
     if (!owner || !memoryUuid.test(tripId) || (access && access.viewerId !== owner.ownerId)) {
       return { ok:false, kind:'unauthenticated', message:unavailable, operationId:opId };
@@ -558,7 +558,7 @@ export async function createTripMemory(
 export async function getTripMemory(
   tripId: string, access?: MemoryDetailAccess, expectedOwner?: string,
 ): Promise<{ ok: true; memory: Memory } | { ok: false; message: string; kind: MemoryWriteErrorKind }> {
-  const unavailable = 'Could not load this trip’s Memory. Please try again.';
+  const unavailable = tr('memories.couldNotLoadTripsMemoryPleaseTry');
   try {
     const owner = access ? detailSession(access) : captureMessagingOwnerRequest();
     if (!owner || !memoryUuid.test(tripId)) return { ok:false, message:unavailable, kind:'unauthenticated' };
@@ -567,10 +567,10 @@ export async function getTripMemory(
     });
     const json = await res.json().catch(() => null);
     if (!res.ok) {
-      // Crew and older callers can display an empty state. A screen that
-      // might offer creation needs the current owner's explicit absence code.
+      // Crew and older callers can display an empty state: their 404 has a reason
+      // only when it is not about the Memory. Offering creation needs the owner's explicit absence code.
       const absent = res.status === 404 && json?.error === 'not_found'
-        && (json.reason === 'trip_memory_absent' || (json.reason == null && (!access || (expectedOwner && expectedOwner !== owner.ownerId)) && json.message === 'No memory for this trip'));
+        && (json.reason === 'trip_memory_absent' || (json.reason == null && (!access || (expectedOwner && expectedOwner !== owner.ownerId))));
       const kind = writeErrorKind(res.status,json);
       return { ok:false, message:!access && typeof json?.message === 'string' ? json.message : unavailable,
         kind:kind === 'not_found' && !absent ? 'db_error' : kind };
@@ -591,7 +591,7 @@ export async function getUserMemories(
   cursor?: string | null,
   access?: MemoryDetailAccess,
 ): Promise<{ ok: true; memories: Memory[]; nextCursor: string | null } | { ok: false; message: string }> {
-  const unavailable = { ok: false, message: 'Memories could not be verified. Please try again.' } as const;
+  const unavailable = { ok: false, message: tr('memories.memoriesCouldNotVerifiedPleaseTryAgain') } as const;
   try {
     const owner = access ? detailSession(access) : captureMessagingOwnerRequest();
     if (!owner || !memoryUuid.test(userId)) return unavailable;
@@ -647,7 +647,7 @@ export async function addMemoryItemFromUrl(
       'Content-Type': 'application/json',
       [IDEMPOTENCY_KEY_HEADER]: operationId,
     };
-    if (opts?.access && !opts.access.isCurrent()) throw new Error('Reopen this Memory.');
+    if (opts?.access && !opts.access.isCurrent()) throw new Error(tr('memories.reopenThisMemory'));
     const res = await fetch(`${apiBase()}/api/memories/${memoryId}/items`, {
       method: 'POST',
       headers,
@@ -666,7 +666,7 @@ export async function addMemoryItemFromUrl(
     const json = await res.json();
     return { ok: true, item: json.item, operationId };
   } catch (e: any) {
-    return { ok: false, message: e?.message ?? 'Network error', kind: thrownKind(e), operationId };
+    return { ok: false, message: thrownMessage(e), kind: thrownKind(e), operationId };
   }
 }
 
@@ -685,7 +685,7 @@ export async function addMemoryItem(
     // other refusal and a caller can retry under one id.
     return {
       ok: false,
-      message: 'Upload failed. Check your connection and try again.',
+      message: tr('memories.uploadFailedCheckConnectionTryAgain'),
       kind: 'network_unreachable',
       operationId: operationIdFor(opts?.operationId, 'ADD_MEDIA', memoryId, { localUri, mediaType }),
     };
@@ -705,7 +705,7 @@ export async function deleteMemoryItem(
   const operationId = operationIdFor(opts?.operationId, 'REMOVE_MEDIA', `${memoryId}/${itemId}`, null);
   try {
     const headers = { ...(await authHeader(opts?.access)), [IDEMPOTENCY_KEY_HEADER]: operationId };
-    if (opts?.access && !opts.access.isCurrent()) throw new Error('Reopen this Memory.');
+    if (opts?.access && !opts.access.isCurrent()) throw new Error(tr('memories.reopenThisMemory'));
     const res = await fetch(`${apiBase()}/api/memories/${memoryId}/items/${itemId}`, {
       method: 'DELETE',
       headers,
@@ -720,7 +720,7 @@ export async function deleteMemoryItem(
       operationId,
     };
   } catch (e: any) {
-    return { ok: false, message: e?.message ?? 'Network error', kind: thrownKind(e), operationId };
+    return { ok: false, message: thrownMessage(e), kind: thrownKind(e), operationId };
   }
 }
 
@@ -786,7 +786,7 @@ export async function updateMemory(
     }
     return { ok: true, memory: json.memory, operationId };
   } catch (e: any) {
-    return { ok: false, message: e?.message ?? 'Network error', kind: thrownKind(e), operationId };
+    return { ok: false, message: thrownMessage(e), kind: thrownKind(e), operationId };
   }
 }
 
@@ -799,7 +799,7 @@ export async function deleteMemory(
   const operationId = operationIdFor(opts?.operationId, 'DELETE_MEMORY', id, null);
   try {
     const headers = { ...(await authHeader(opts?.access)), [IDEMPOTENCY_KEY_HEADER]: operationId };
-    if (opts?.access && !opts.access.isCurrent()) throw new Error('Reopen this Memory.');
+    if (opts?.access && !opts.access.isCurrent()) throw new Error(tr('memories.reopenThisMemory'));
     const res = await fetch(`${apiBase()}/api/memories/${id}`, {
       method: 'DELETE',
       headers,
@@ -843,7 +843,7 @@ export function unlikeMemory(id: string, access?: MemoryDetailAccess): Promise<{
 // background. Imported at the TAIL so no line above moves; ESM hoists it.
 import { attachPosterInBackground } from './media/generalVideoPoster.ts';
 // §37 MD282 (census-media §37): the device compression seam. At the TAIL for the same reason.
-import { videoUriForUpload } from './media/videoCompression.ts';
+import { videoUriForUpload } from './media/videoCompression.ts'; import { tr } from '../i18n/index.ts'; import { thrownMessage } from '../lib/thrownMessage.ts';
 // HM-F08 (census-highlights-memories §AA): the §10 location precision ladder, the
 // values `routes/memories.ts` createMemorySchema accepts. At the TAIL so no line
 // above moves; a type alias is visible to the whole module wherever it sits.

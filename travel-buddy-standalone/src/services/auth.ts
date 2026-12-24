@@ -9,7 +9,7 @@ import { captureMessagingOwnerRequest, messagingOwnerToken, messagingSessionIden
 import { freshToken as freshApiToken, isCurrentSessionToken } from './apiToken.ts';
 import { diagnosticError, diagnosticUserId } from '../lib/sentryPrivacy.ts';
 import { getSentry } from '../lib/sentry.ts';
-import { timeoutSignal } from '../lib/timeoutSignal.ts';
+import { timeoutSignal } from '../lib/timeoutSignal.ts'; import { appLocale, tr } from '../i18n/index.ts';
 
 /**
  * Report a silent ensureProfile failure to Sentry. Observability only — never
@@ -55,7 +55,7 @@ function authMessage(error: { message: string }): string {
 
 function networkMessage(e: unknown): string {
   const retryable = isAuthRetryableFetchError(e);
-  if (retryable && e.status) return 'The server is temporarily unavailable. Please try again.';
+  if (retryable && e.status) return tr('auth.theServerTemporarilyUnavailablePlease');
   const msg = e instanceof Error ? e.message : String(e);
   if (
     retryable || msg.includes('Network request failed') ||
@@ -63,9 +63,9 @@ function networkMessage(e: unknown): string {
     msg.includes('ERR_NAME_NOT_RESOLVED') ||
     msg.includes('ENOTFOUND')
   ) {
-    return 'Cannot reach the server. Check your internet connection and try again.';
+    return tr('auth.cannotReachServerCheckInternetConnection');
   }
-  return msg || 'Something went wrong. Please try again.';
+  return (appLocale() === 'en' && msg) || tr('common.somethingWentWrongPleaseTryAgain'); // what the phone or the library says is English
 }
 
 /**
@@ -118,16 +118,16 @@ async function fetchSignupStatus(): Promise<SignupStatus> {
 }
 
 export async function signUp(email: string, password: string, meta?: { name?: string; handle?: string }): Promise<AuthResult> {
-  if (!isSupabaseConfigured) return { userId: null, error: 'Supabase not configured' };
+  if (!isSupabaseConfigured) return { userId: null, error: tr('auth.supabaseNotConfigured') };
   if (__DEV__) console.log('[Auth] signUp');
 
   // Kill switch: check before creating the account, not after.
   const status = await fetchSignupStatus();
   if (!status.signupsEnabled) {
-    return { userId: null, error: 'New sign-ups are temporarily closed. Please check back soon.' };
+    return { userId: null, error: tr('auth.newSignUpsTemporarilyClosedPleaseCheck') };
   }
   if (status.inviteOnly) {
-    return { userId: null, error: 'Portava is invite-only right now. You need an invite to create an account.' };
+    return { userId: null, error: tr('auth.portavaInviteOnlyRightNowNeedInvite') };
   }
 
   let data: any, error: any;
@@ -241,7 +241,7 @@ async function writeProfile(
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw new Error(
-      `ensureProfile: API returned ${res.status} — ${(body as any)?.message ?? 'unknown error'}`,
+      `ensureProfile: API returned ${res.status} — ${(body as any)?.message ?? 'unknown error'}`, // i18n-ignore: only in crash reports
     );
   }
   const receipt = await res.json().catch(() => null);
@@ -249,7 +249,7 @@ async function writeProfile(
 }
 
 export async function signIn(email: string, password: string, rememberMe = true): Promise<AuthResult> {
-  if (!isSupabaseConfigured) return { userId: null, error: 'Supabase not configured' };
+  if (!isSupabaseConfigured) return { userId: null, error: tr('auth.supabaseNotConfigured') };
   if (__DEV__) console.log('[Auth] signIn');
   let data: any, error: any;
   try {
@@ -292,7 +292,7 @@ export function onAuthChange(cb: (userId: string | null, sessionId?: string) => 
 
 /** Send a password-reset email via Supabase Auth. */
 export async function requestPasswordReset(email: string): Promise<{ error?: string }> {
-  if (!isSupabaseConfigured) return { error: 'Backend not configured.' };
+  if (!isSupabaseConfigured) return { error: tr('auth.backendNotConfigured') };
   let error: any;
   try {
     ({ error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
@@ -316,11 +316,11 @@ export async function changePassword(
   newPassword: string,
   auth: Pick<typeof supabase.auth, 'updateUser'> = supabase.auth,
 ): Promise<{ error?: string; userId?: string }> {
-  if (!isSupabaseConfigured) return { error: 'Backend not configured.' };
+  if (!isSupabaseConfigured) return { error: tr('auth.backendNotConfigured') };
   try {
     const { data, error } = await auth.updateUser({ password: newPassword });
-    if (error) return { error: authMessage(error) };
-    if (!data?.user?.id) return { error: 'The password update was not confirmed.' };
+    if (error) return { error: passwordRefusal(error) };
+    if (!data?.user?.id) return { error: tr('auth.thePasswordUpdateNotConfirmed') };
     return { userId: data.user.id };
   } catch (e) {
     return { error: networkMessage(e) };
@@ -330,7 +330,7 @@ export async function changePassword(
 /** Ask the API server to look up the @handle associated with an email address. */
 export async function lookupUsernameByEmail(email: string): Promise<{ handle?: string; error?: string }> {
   const apiBase = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
-  if (!apiBase) return { error: 'Backend not configured.' };
+  if (!apiBase) return { error: tr('auth.backendNotConfigured') };
   try {
     if (__DEV__) console.log('[Auth] lookupUsername POST →', `${apiBase}/api/auth/lookup-username`);
     const res = await fetch(`${apiBase}/api/auth/lookup-username`, {
@@ -339,7 +339,7 @@ export async function lookupUsernameByEmail(email: string): Promise<{ handle?: s
       body: JSON.stringify({ email: email.trim().toLowerCase() }),
     });
     const data = await res.json();
-    if (!res.ok) return { error: data?.error ?? 'Could not find an account with that email.' };
+    if (!res.ok) return { error: data?.error ?? tr('auth.couldNotFindAccountEmail') };
     return { handle: data.handle };
   } catch (e) {
     return { error: networkMessage(e) };
@@ -378,4 +378,14 @@ async function endSession(): Promise<void> {
   await storage.removeItem(storageKey).catch(() => {});
   // With nothing saved this asks no server; it clears the helper keys and tells subscribers. A late attempt still holds the lock.
   if (ended !== 'late' && await savedLogin(storage, storageKey) === null) await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+}
+
+/**
+ * Why Supabase refused a new password. It says so in English only, and those words stay where the app is in English. In
+ * other languages the reasons that a person can do something about have a text of ours.
+ */
+function passwordRefusal(error: { message: string; code?: string }): string {
+  if (appLocale() === 'en' || isAuthRetryableFetchError(error)) return authMessage(error);
+  if (error.code === 'same_password') return tr('auth.newPasswordMustDiffer');
+  return error.code === 'weak_password' ? tr('auth.passwordTooWeak') : tr('common.somethingWentWrongPleaseTryAgain');
 }

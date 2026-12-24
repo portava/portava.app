@@ -20,7 +20,7 @@
  * single-request upload) and does not probe again for the rest of the app run,
  * so a deployment with the flag OFF pays one extra request per app run at most.
  */
-import { uploadSlotResumable, abandonSlotSession, type FileLike, type ResumableEnv, type ResumableTransport } from './resumableUpload.ts';
+import { uploadSlotResumable, abandonSlotSession, type FileLike, type ResumableEnv, type ResumableTransport } from './resumableUpload.ts'; import { tr } from '../../i18n/index.ts';
 
 export const MESSAGE_UPLOAD_SESSION_PATH = '/api/media/upload-session';
 
@@ -66,7 +66,7 @@ export async function uploadMessageMediaResumable(
   if (r.ok) {
     const b = (r.assembled ?? {}) as Record<string, unknown>;
     const url = typeof b.url === 'string' ? b.url : null;
-    if (!url) return { kind: 'failed', retryable: false, message: 'Upload finished but no media URL came back.' };
+    if (!url) return { kind: 'failed', retryable: false, message: tr('telegraph.uploadFinishedButNoMediaUrlCame') };
     return {
       kind: 'stored',
       resumedFromBytes: r.resumedFromBytes,

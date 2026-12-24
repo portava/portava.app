@@ -20,7 +20,7 @@ import { color, radius, space, type as t } from '../../../theme/tokens.ts';
 import { prepareMemoryShare, type MemoryShareReference } from '../../../services/memorySocial.ts';
 import { getMyThreads, type ThreadSummary } from '../../../services/messaging.ts'; import { ChatsNotLoaded } from '../../../components/ChatsNotLoaded.tsx';
 import { CHAT_NOT_CHECKED, chatIsEncrypted, sendSharedCard, sendSharedReference } from '../../telegraph/sharing/sendSharedCard.ts'; import { tellAlreadyThere, tellNotSent } from '../../telegraph/sharing/tellNotSent.ts'; import { listedEncryption } from '../../telegraph/sharing/listedEncryption.ts'; import { accountShareAttempts } from '../../telegraph/sharing/shareAttempts.ts'; import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts';
-import { canonicalUrl } from '../../../constants/canonicalUrl.ts';
+import { canonicalUrl } from '../../../constants/canonicalUrl.ts'; import { tr } from '../../../i18n/index.ts'; import { nameList } from './nameList.ts'; import { withLink } from '../../../lib/shareLink.ts';
 
 type Phase =
   | { kind: 'loading' }
@@ -30,7 +30,7 @@ type Phase =
 function threadLabel(th: ThreadSummary): string {
   if (th.title) return th.title;
   const names = th.otherMembers.map((m) => m.name || m.handle).filter(Boolean);
-  return names.length ? names.join(', ') : 'Chat';
+  return names.length ? nameList(names) : tr('memories.chat');
 }
 
 export function MemoryShareSheet({ memoryId, access, onClose }: {
@@ -76,10 +76,10 @@ export function MemoryShareSheet({ memoryId, access, onClose }: {
     const gate = await prepareMemoryShare(memoryId, session);
     if (!session.isCurrent()) return;
     if (!gate.ok) {
-      setPhase({ kind: 'refused', message: 'Sharing is unavailable. Check access and try again.' });
+      setPhase({ kind: 'refused', message: tr('memories.sharingUnavailableCheckAccessTryAgain') });
       return;
     }
-    let ready: Phase = { kind: 'ready', share: gate.share, threads: null, threadsError: 'Your chats could not be loaded.' };
+    let ready: Phase = { kind: 'ready', share: gate.share, threads: null, threadsError: tr('memories.yourChatsCouldNotLoaded') };
     // Another try that fails takes the chats that came before not away.
     if (before?.kind === 'ready' && before.threads?.length) ready = { ...before, share: gate.share, someMissing: true };
     try {
@@ -119,7 +119,7 @@ export function MemoryShareSheet({ memoryId, access, onClose }: {
     const account = currentAccountKey();
     /** Nothing has left the phone. That is said unless the person took the share back, or is no longer the one using the phone. */
     const stoppedBeforeSending = () => {
-      if (thread && !dismissed.current && currentAccountKey() === account) showAlert('Could not send', 'Nothing was sent. Please try again.');
+      if (thread && !dismissed.current && currentAccountKey() === account) showAlert(tr('memories.couldNotSend'), tr('memories.nothingSentPleaseTryAgain'));
     };
     try {
       // A previously public Memory may have been narrowed while the sheet was open.
@@ -128,12 +128,12 @@ export function MemoryShareSheet({ memoryId, access, onClose }: {
       if (!gate.ok || gate.share.public !== phase.share.public) {
         current.current = null;
         setNote('');
-        setPhase({ kind: 'refused', message: 'Sharing access changed. Check again before sharing.' });
+        setPhase({ kind: 'refused', message: tr('memories.sharingAccessChangedCheckAgainBefore') });
         return;
       }
       if (!thread) {
         const url = canonicalUrl(gate.share.deepLink);
-        await Share.share({ message: url, url });
+        await Share.share(withLink('', url));
         return;
       }
       // The share route reads what it is given, so an encrypted chat gets an encrypted link or nothing.
@@ -145,14 +145,14 @@ export function MemoryShareSheet({ memoryId, access, onClose }: {
       }
       if (encrypted) {
         if (!gate.share.public) {
-          showAlert("Couldn't share", 'This chat is encrypted. Only a public memory can be shared there, as a link. Nothing was sent.');
+          showAlert(tr('memories.couldntShare'), tr('memories.thisChatEncryptedOnlyPublicMemoryCan'));
           return;
         }
         const link = [note.trim(), canonicalUrl(gate.share.deepLink)].filter(Boolean).join('\n');
         const sent = await sendSharedCard(thread.id, link, {}, { encrypted });
         if (session.isCurrent() && (sent.state === 'sent' || sent.state === 'waiting')) close();
         if (sent.state !== 'sent') tellNotSent(sent, thread.id); // also after the sheet was closed
-        else if (!dismissed.current) showAlert('Shared', `Memory link shared to ${threadLabel(thread)}.`);
+        else if (!dismissed.current) showAlert(tr('memories.shared'), tr('memories.memoryLinkSharedTo', { threadLabel: threadLabel(thread) }));
         return;
       }
       detailSession(session); // throws when the login is not the one this sheet was opened with
@@ -160,12 +160,12 @@ export function MemoryShareSheet({ memoryId, access, onClose }: {
       // another try from a new one must carry the same id, so the tries are kept outside of it.
       const sent = await sendSharedReference(thread.id, { objectType: 'MEMORY', objectId: memoryId }, note.trim() || null, accountShareAttempts(account));
       if (session.isCurrent()) close();
-      if (sent.state === 'unconfirmed') tellNotSent({ ...sent, title: 'Sharing unconfirmed', message: 'Check the chat before trying again.' }, thread.id);
+      if (sent.state === 'unconfirmed') tellNotSent({ ...sent, title: tr('memories.sharingUnconfirmed'), message: tr('memories.checkChatBeforeTryingAgain') }, thread.id);
       else if (sent.state !== 'sent') tellNotSent(sent, thread.id);
       else if (sent.earlier) tellAlreadyThere(sent.earlier);
-      else if (!dismissed.current) showAlert('Shared', `Memory shared to ${threadLabel(thread)}.`);
+      else if (!dismissed.current) showAlert(tr('memories.shared'), tr('memories.memorySharedTo', { threadLabel: threadLabel(thread) }));
     } catch {
-      if (session.isCurrent()) showAlert('Could not open sharing', 'Please try again.');
+      if (session.isCurrent()) showAlert(tr('memories.couldNotOpenSharing'), tr('common.pleaseTryAgain'));
     } finally {
       sending.current = false;
       if (session.isCurrent()) setSendingTo(null);
@@ -173,44 +173,44 @@ export function MemoryShareSheet({ memoryId, access, onClose }: {
   }
 
   return (
-    <PortavaSheet visible onClose={dismiss} avoidKeyboard accessibilityLabel="Share memory" testID="memory-share-sheet">
-      <Text style={s.title}>Share memory</Text>
+    <PortavaSheet visible onClose={dismiss} avoidKeyboard accessibilityLabel={tr('memories.shareMemory')} testID="memory-share-sheet">
+      <Text style={s.title}>{tr('memories.shareMemory')}</Text>
       {phase.kind === 'loading' ? (
         <ActivityIndicator color={color.signal} style={s.pad} />
       ) : phase.kind === 'refused' ? (
         <View style={s.pad}>
           <Text style={s.body} testID="memory-share-refused" accessibilityRole="alert">{phase.message}</Text>
-          <Pressable onPress={load} style={s.retry} accessibilityRole="button"><Text style={s.retryText}>Try again</Text></Pressable>
+          <Pressable onPress={load} style={s.retry} accessibilityRole="button"><Text style={s.retryText}>{tr('common.tryAgain')}</Text></Pressable>
         </View>
       ) : (
         <View style={s.content}>
           {phase.share.public ? (
             <Pressable onPress={() => { void share(); }} disabled={sendingTo !== null} accessibilityState={{ busy: sendingTo === 'link' }} style={s.linkRow} accessibilityRole="button" testID="memory-share-link">
               <LinkIcon size={18} color={color.ink} />
-              <Text style={s.bodyStrong}>Share link</Text>
+              <Text style={s.bodyStrong}>{tr('memories.shareLink')}</Text>
             </Pressable>
           ) : (
-            <Text style={s.caption}>This memory is not public, so it can be shared into a chat but not as a link.</Text>
+            <Text style={s.caption}>{tr('memories.thisMemoryNotPublicSoCanShared')}</Text>
           )}
           <TextInput
             editable={sendingTo === null}
             value={note}
             onChangeText={setNote}
-            placeholder="Add a note (optional)"
+            placeholder={tr('memories.addANoteOptional')}
             placeholderTextColor={color.faint}
             style={s.input}
             maxLength={500}
           />
-          <Text style={s.section}>Send in a chat</Text>
-          <Text style={s.caption}>People in the chat see it only if they are allowed to see this memory.</Text>
+          <Text style={s.section}>{tr('memories.sendInAChat')}</Text>
+          <Text style={s.caption}>{tr('memories.peopleChatSeeOnlyIfTheyAllowed')}</Text>
           {phase.someMissing && <ChatsNotLoaded onRetry={() => { void load(); }} />}
           {phase.threads === null ? (
             <View>
               <Text style={s.body}>{phase.threadsError}</Text>
-              <Pressable onPress={load} style={s.retry} accessibilityRole="button"><Text style={s.retryText}>Try again</Text></Pressable>
+              <Pressable onPress={load} style={s.retry} accessibilityRole="button"><Text style={s.retryText}>{tr('common.tryAgain')}</Text></Pressable>
             </View>
           ) : phase.threads.length === 0 ? phase.someMissing ? null : (
-            <Text style={s.body}>You have no chats yet.</Text>
+            <Text style={s.body}>{tr('memories.youHaveNoChatsYet')}</Text>
           ) : (
             <FlatList
               data={phase.threads}
@@ -225,7 +225,7 @@ export function MemoryShareSheet({ memoryId, access, onClose }: {
                   testID={`memory-share-thread-${item.id}`}
                 >
                   <Text style={s.bodyStrong} numberOfLines={1}>{threadLabel(item)}</Text>
-                  {sendingTo === item.id ? <ActivityIndicator size="small" color={color.signal} /> : <Text style={s.send}>Send</Text>}
+                  {sendingTo === item.id ? <ActivityIndicator size="small" color={color.signal} /> : <Text style={s.send}>{tr('common.send')}</Text>}
                 </Pressable>
               )}
             />

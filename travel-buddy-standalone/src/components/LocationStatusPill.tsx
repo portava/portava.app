@@ -8,14 +8,14 @@ import React from 'react';
 import { Pressable, Text, StyleSheet, ActivityIndicator } from 'react-native';
 import { MapPin, ChevronDown } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../theme/tokens.ts';
-import { useLocationContext } from '../context/LocationContext.tsx';
+import { useLocationContext } from '../context/LocationContext.tsx'; import { tr } from '../i18n/index.ts';
 
 interface Props {
   fallbackLabel?: string;
   compact?: boolean;
 }
 
-export function LocationStatusPill({ fallbackLabel = 'Choose city', compact = false }: Props) {
+export function LocationStatusPill({ fallbackLabel = tr('discovery.chooseCity'), compact = false }: Props) {
   const { locationState, isLoading, openCityPicker, requireLocation } = useLocationContext();
 
   const city = locationState.place.city;

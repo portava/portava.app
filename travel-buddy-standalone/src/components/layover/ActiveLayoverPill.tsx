@@ -12,12 +12,12 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ChevronRight, Plane } from 'lucide-react-native';
+import { Plane } from 'lucide-react-native'; import { ChevronRight } from '../icons/directional.tsx';
 import { color, space, type as t, dot} from '../../theme/tokens.ts';
 import { useLayoverSessionContext } from '../../context/LayoverSessionContext.tsx';
 import { fmtClock } from './layoverFormat.ts';
 import { floatingTabBarMetrics } from '../navigation/floatingTabBarGeometry.ts';
-import { LAYOVER_PILL_BOTTOM_OFFSET } from './layoverPillGeometry.ts';
+import { LAYOVER_PILL_BOTTOM_OFFSET } from './layoverPillGeometry.ts'; import { tr } from '../../i18n/index.ts';
 
 export function ActiveLayoverPill() {
   const router = useRouter();
@@ -26,7 +26,7 @@ export function ActiveLayoverPill() {
   const { fontScale } = useWindowDimensions();
 
   if (!session) return null;
-  const label = airport?.iataCode ?? session.manualIata ?? 'Layover';
+  const label = airport?.iataCode ?? session.manualIata;
   const depLocal = fmtClock(session.departureTime, airport?.timezone);
 
   return (
@@ -35,7 +35,7 @@ export function ActiveLayoverPill() {
         <View style={styles.pulseDot} />
         <Plane size={14} color={color.onInk} />
         <Text style={styles.text} numberOfLines={1}>
-          {label} layover · flight at {depLocal}
+          {label ? tr('layover.layoverFlightAt', { label, depLocal }) : tr('layover.layoverFlightAtNoAirport', { depLocal })}
         </Text>
         <ChevronRight size={15} color={color.onInkMute} />
       </Pressable>

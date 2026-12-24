@@ -25,7 +25,7 @@
  * Pure module — no React, no network — unit-testable under node:test.
  */
 import type { InputSuggestion } from '../types/inputSuggestion.ts';
-import type { SuggestionActionType } from '../types/suggestionAction.ts';
+import type { SuggestionActionType } from '../types/suggestionAction.ts'; import { tr, withoutMarks } from '../../../i18n/index.ts';
 
 /**
  * The closed set of `SuggestionAction` types this client renders as a tappable
@@ -118,7 +118,7 @@ export function getAddToTripTarget(s: InputSuggestion): AddToTripActionTarget | 
   const entityId = a.entityId || sv.entityId || s.entityId || '';
   if (!entityId) return null;
 
-  const city = (sv.city || s.label || '').trim() || 'Destination';
+  const city = (sv.city || s.label || '').trim() || withoutMarks(tr('discovery.destination')); // becomes the name in the person's own list
   const country = s.subtitle?.trim() || null;
   return { entityId, city, country };
 }

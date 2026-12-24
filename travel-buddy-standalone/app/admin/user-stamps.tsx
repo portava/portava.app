@@ -37,7 +37,7 @@ import {
   AdminHeader,
   AdminLoading,
   adminStyles as a,
-} from '../../src/components/admin/AdminConsoleParts';
+} from '../../src/components/admin/AdminConsoleParts'; import { formatDate } from '../../src/i18n/index.ts';
 
 type Load = { state: 'idle' } | { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; rows: AdminUserStamp[]; total: number };
 
@@ -221,7 +221,7 @@ function StampSearch({ operator }: { operator: MessagingOwnerRequest }) {
             {data.state === 'ready' && data.rows.map((st) => (
               <View key={st.id} style={a.card} testID={`stamp-${st.id}`}>
                 <Text style={a.cardTitle}>{st.stamp_definitions?.name ?? st.stamp_definitions?.slug ?? 'Unknown stamp'}{st.is_revoked ? ' — revoked' : ''}</Text>
-                <Text style={a.meta}>{[st.stamp_definitions?.stamp_type, [st.city, st.country].filter(Boolean).join(', '), new Date(st.earned_at).toLocaleDateString()].filter(Boolean).join(' · ')}</Text>
+                <Text style={a.meta}>{[st.stamp_definitions?.stamp_type, [st.city, st.country].filter(Boolean).join(', '), formatDate(st.earned_at)].filter(Boolean).join(' · ')}</Text>
                 {st.is_revoked && !!st.revoked_reason && <Text style={a.meta}>Revoked: {st.revoked_reason}</Text>}
                 <Text style={a.mono} selectable>{st.id}</Text>
                 <View style={a.row}>

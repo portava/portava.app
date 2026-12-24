@@ -34,7 +34,7 @@
  *
  * Pure, so `pnpm test` (node:test) exercises it without react-native.
  */
-import { fmtDur } from './layoverDuration.ts'; // pure: the api-server's suite loads this file, and layoverFormat.ts carries react-native types
+import { fmtDur } from './layoverDuration.ts'; import { tr } from '../../i18n/index.ts'; // pure: the api-server's suite loads this file, and layoverFormat.ts carries react-native types
 
 /** The server's `experience`, as much of it as this reads. Every member is checked, not trusted. */
 export interface ExperienceWire {
@@ -51,25 +51,25 @@ export interface ExperienceWire {
 
 /** The thirteen §9 types, and how a card names one. */
 export const EXPERIENCE_KIND: Readonly<Record<string, string>> = {
-  EAT: 'a meal',
-  SEE: 'sightseeing',
-  MEET: 'a meetup',
-  DRINK: 'a drink',
-  SHOP: 'shopping',
-  WALK: 'a walk',
-  REST: 'resting',
-  PHOTO: 'a photo stop',
-  EXPLORE: 'exploring',
-  PLAY: 'entertainment',
-  LEARN: 'a class or tour',
-  NIGHTLIFE: 'a night out',
-  TRANSIT: 'a transit leg',
+  EAT: tr('layover.kindMeal'),
+  SEE: tr('layover.kindSightseeing'),
+  MEET: tr('layover.kindMeetup'),
+  DRINK: tr('layover.kindDrink'),
+  SHOP: tr('layover.kindShopping'),
+  WALK: tr('layover.kindWalk'),
+  REST: tr('layover.kindResting'),
+  PHOTO: tr('layover.kindPhotoStop'),
+  EXPLORE: tr('layover.kindExploring'),
+  PLAY: tr('layover.kindEntertainment'),
+  LEARN: tr('layover.kindClassOrTour'),
+  NIGHTLIFE: tr('layover.kindNightOut'),
+  TRANSIT: tr('layover.kindTransitLeg'),
 };
 
-export const TRAIT_HARD_TO_LEAVE = 'hard to leave partway';
-export const TRAIT_BOOKING = 'usually needs booking';
-export const TRAIT_WEATHER = 'weather-dependent';
-export const TRAIT_HIGH_ENERGY = 'high energy';
+export const TRAIT_HARD_TO_LEAVE = tr('layover.traitHardToLeave');
+export const TRAIT_BOOKING = tr('layover.traitNeedsBooking');
+export const TRAIT_WEATHER = tr('layover.traitWeatherDependent');
+export const TRAIT_HIGH_ENERGY = tr('layover.traitHighEnergy');
 
 function minutes(v: unknown): number | null {
   return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null;
@@ -94,10 +94,10 @@ export function typicalExperienceLine(e: ExperienceWire | null | undefined): str
   if (e.interruptibility === 'low') parts.push(TRAIT_HARD_TO_LEAVE);
   if (e.reservationRequirement === 'required') parts.push(TRAIT_BOOKING);
   if (e.weatherCompatibility === 'fair_weather') parts.push(TRAIT_WEATHER);
-  return `Typical for ${kind}: ${parts.join(' · ')}`;
+  return tr('layover.typicalFor', { kind, parts: parts.join(' · ') });
 }
 
 /** What a screen reader hears: the same line, with the caveat the eye gets from "Typical". */
 export function typicalExperienceA11y(line: string): string {
-  return `${line}. Typical for this kind of place, not measured for this one.`;
+  return tr('layover.typicalKindPlaceNotMeasuredOne', { line });
 }

@@ -12,14 +12,14 @@
  * city) can later extend StampMotif without touching callers.
  */
 import type { PassportStamp, StampKind, StampMotif } from '../types/models.ts';
-import { knowledgeFor } from '../data/knowledge.ts';
+import { knowledgeFor } from '../data/knowledge.ts'; import { tr } from '../i18n/index.ts';
 
 /* City slug -> signature icon + accent. Hand-seeded, provisional. */
 const CITY_MOTIF: Record<string, { iconKey: string; accent: string; caption: string }> = {
-  cebu: { iconKey: 'Fish', accent: '#0A3D4A', caption: 'DIVING' },
-  manila: { iconKey: 'Landmark', accent: '#7A4DBF', caption: 'HISTORY' },
-  tokyo: { iconKey: 'TorusIcon', accent: '#C0392B', caption: 'TEMPLES' },
-  bangkok: { iconKey: 'Soup', accent: '#C8851A', caption: 'STREET FOOD' },
+  cebu: { iconKey: 'Fish', accent: '#0A3D4A', caption: tr('stamps.diving') },
+  manila: { iconKey: 'Landmark', accent: '#7A4DBF', caption: tr('stamps.history') },
+  tokyo: { iconKey: 'TorusIcon', accent: '#C0392B', caption: tr('stamps.temples') },
+  bangkok: { iconKey: 'Soup', accent: '#C8851A', caption: tr('stamps.streetFood') },
 };
 
 /* Category fallback motif by stamp kind. Never provisional. */

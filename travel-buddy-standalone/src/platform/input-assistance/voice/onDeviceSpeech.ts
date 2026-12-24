@@ -1,6 +1,6 @@
 import type { SpeechRecognizerPort } from './speechRecognizer.ts';
 import type { TranscriptionOutcome } from './transcriptionPort.ts';
-import type { TranscriptionResult, VoiceUnavailableReason } from './types.ts';
+import type { TranscriptionResult, VoiceUnavailableReason } from './types.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface OnDeviceSpeechModule {
   capabilities(language: string): Promise<{ available: boolean; onDeviceOnly: true }>;
@@ -18,8 +18,8 @@ function defaultLanguage(): string {
 }
 function failure(reason: VoiceUnavailableReason): TranscriptionOutcome {
   return { ok: false, unavailable: reason === 'on_device_unavailable' || reason === 'permission_denied', reason,
-    error: reason === 'permission_denied' ? 'Microphone and speech permissions are required.'
-      : reason === 'on_device_unavailable' ? 'On-device speech is unavailable for this language.' : 'Speech input could not finish. Try again.' };
+    error: reason === 'permission_denied' ? tr('input.microphoneSpeechPermissionsRequired')
+      : reason === 'on_device_unavailable' ? tr('input.onDeviceSpeechUnavailableLanguage') : tr('input.speechInputCouldNotFinishTryAgain') };
 }
 async function available(module: OnDeviceSpeechModule, language: string): Promise<boolean> {
   if (!LANGUAGE.test(language)) return false;

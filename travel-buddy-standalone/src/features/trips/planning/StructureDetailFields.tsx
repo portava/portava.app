@@ -24,9 +24,9 @@ import { View, Text, TextInput, Pressable, StyleSheet } from 'react-native';
 import { color, space, radius, type as t } from '../../../theme/tokens.ts';
 import { ZonedTimeField } from '../shared/ZonedTimeField.tsx';
 import { CONFIDENCE_STEPS } from './tripStructureDetails.ts';
-import { stageBoundsDraft, commitmentDetailsDraft, type StageBoundsValue, type CommitmentDetailsValue } from './structureDetailDrafts.ts';
+import { stageBoundsDraft, commitmentDetailsDraft, type StageBoundsValue, type CommitmentDetailsValue } from './structureDetailDrafts.ts'; import { tr } from '../../../i18n/index.ts';
 
-const ZONE_NOTE: Record<string, string> = { stage: " (the stage's)", city: " (the city's)", trip: " (the trip's)", device: " (this phone's)" };
+const ZONE_NOTE: Record<string, string> = { stage: ` ${tr('tripPayments.theStages')}`, city: ` ${tr('tripPayments.theCitys')}`, trip: ` ${tr('tripPayments.theTrips')}`, device: ` ${tr('tripPayments.thisPhones')}` };
 
 export function StageBoundsFields({ value, onChange, zone, zoneFrom }: {
   value: StageBoundsValue; onChange: (v: StageBoundsValue) => void; zone: string | null; zoneFrom: string | null;
@@ -35,9 +35,9 @@ export function StageBoundsFields({ value, onChange, zone, zoneFrom }: {
   const note = zoneFrom ? ZONE_NOTE[zoneFrom] ?? '' : '';
   return (
     <View testID="stage-bounds-fields">
-      <Text style={s.detail}>Dates (optional)</Text>
-      <ZonedTimeField label="Starts" zone={zone} zoneNote={note} value={value.starts} onChange={(starts) => onChange({ ...value, starts })} testID="stage-starts" />
-      <ZonedTimeField label="Ends" zone={zone} zoneNote={note} value={value.ends} onChange={(ends) => onChange({ ...value, ends })} testID="stage-ends" />
+      <Text style={s.detail}>{tr('tripPayments.datesOptional')}</Text>
+      <ZonedTimeField label={tr('tripPayments.starts')} zone={zone} zoneNote={note} value={value.starts} onChange={(starts) => onChange({ ...value, starts })} testID="stage-starts" />
+      <ZonedTimeField label={tr('tripPayments.ends')} zone={zone} zoneNote={note} value={value.ends} onChange={(ends) => onChange({ ...value, ends })} testID="stage-ends" />
       {draft.where === 'group' ? (
         <Text style={[s.detail, { color: color.signalStrong }]} testID="stage-bounds-problem">{draft.problem}</Text>
       ) : null}
@@ -45,16 +45,16 @@ export function StageBoundsFields({ value, onChange, zone, zoneFrom }: {
   );
 }
 
-const CONFIDENCE_LABEL: Record<number, string> = { 0.25: 'Unlikely (25%)', 0.5: 'Maybe (50%)', 0.75: 'Likely (75%)', 1: 'Certain (100%)' };
+const CONFIDENCE_LABEL: Record<number, string> = { 0.25: tr('tripPayments.unlikely25'), 0.5: tr('tripPayments.maybe50'), 0.75: tr('tripPayments.likely75'), 1: tr('tripPayments.certain100') };
 
 function MinutesField({ label, value, onChange, testID }: { label: string; value: string; onChange: (v: string) => void; testID: string }) {
   return (
     <View style={s.row}>
       <TextInput
         value={value} onChangeText={onChange} keyboardType="number-pad" maxLength={5} placeholder="—" placeholderTextColor={color.mute}
-        style={[s.input, { minWidth: 56 }]} testID={testID} accessibilityLabel={`${label}, in minutes`}
+        style={[s.input, { minWidth: 56 }]} testID={testID} accessibilityLabel={tr('tripPayments.inMinutes', { label })}
       />
-      <Text style={[s.detail, { marginTop: 0 }]}>{label} (minutes)</Text>
+      <Text style={[s.detail, { marginTop: 0 }]}>{tr('tripPayments.minutes', { label })}</Text>
     </View>
   );
 }
@@ -69,26 +69,26 @@ export function CommitmentDetailsFields({ value, onChange, zone, zoneFrom, phone
   const note = zoneFrom ? ZONE_NOTE[zoneFrom] ?? '' : '';
   return (
     <View testID="commitment-details-fields">
-      <Text style={s.detail}>Timing (optional)</Text>
+      <Text style={s.detail}>{tr('tripPayments.timingOptional')}</Text>
       {zone === null ? (
         <View testID="commitment-zone-missing">
-          <Text style={[s.detail, { color: color.signalStrong }]}>No time zone is known for this trip or stage, so times can&apos;t be set yet.</Text>
+          <Text style={[s.detail, { color: color.signalStrong }]}>{tr('tripPayments.noTimeZoneKnownTripStageSo')}</Text>
           {phoneZone ? (
-            <Pressable onPress={onUsePhoneZone} style={s.chip} testID="commitment-zone-device" accessibilityRole="button" accessibilityLabel={`Use this phone's time zone, ${phoneZone}`}>
-              <Text style={s.chipText}>Use this phone&apos;s: {phoneZone}</Text>
+            <Pressable onPress={onUsePhoneZone} style={s.chip} testID="commitment-zone-device" accessibilityRole="button" accessibilityLabel={tr('tripPayments.usePhonesTimeZone2', { phoneZone })}>
+              <Text style={s.chipText}>{tr('tripPayments.useThisPhones2', { phoneZone })}</Text>
             </Pressable>
           ) : null}
         </View>
       ) : null}
-      <ZonedTimeField label="Starts" zone={zone} zoneNote={note} value={value.starts} onChange={(starts) => onChange({ ...value, starts })} testID="commitment-starts" />
-      <ZonedTimeField label="Be there by" zone={zone} zoneNote={note} value={value.arriveBy} onChange={(arriveBy) => onChange({ ...value, arriveBy })} testID="commitment-arrive-by" />
-      <MinutesField label="Still fine if late by" value={value.lateness} onChange={(lateness) => onChange({ ...value, lateness })} testID="commitment-lateness" />
-      <MinutesField label="Time needed to get ready" value={value.prep} onChange={(prep) => onChange({ ...value, prep })} testID="commitment-prep" />
+      <ZonedTimeField label={tr('tripPayments.starts')} zone={zone} zoneNote={note} value={value.starts} onChange={(starts) => onChange({ ...value, starts })} testID="commitment-starts" />
+      <ZonedTimeField label={tr('tripPayments.beThereBy')} zone={zone} zoneNote={note} value={value.arriveBy} onChange={(arriveBy) => onChange({ ...value, arriveBy })} testID="commitment-arrive-by" />
+      <MinutesField label={tr('tripPayments.stillFineIfLate')} value={value.lateness} onChange={(lateness) => onChange({ ...value, lateness })} testID="commitment-lateness" />
+      <MinutesField label={tr('tripPayments.timeNeededGetReady')} value={value.prep} onChange={(prep) => onChange({ ...value, prep })} testID="commitment-prep" />
       {draft.where === 'group' ? <Text style={[s.detail, { color: color.signalStrong }]} testID="commitment-details-problem">{draft.problem}</Text> : null}
-      <Text style={s.detail}>How sure is it?</Text>
+      <Text style={s.detail}>{tr('tripPayments.howSureIsIt')}</Text>
       <View style={s.row}>
-        <Pressable onPress={() => onChange({ ...value, confidence: null })} style={[s.chip, value.confidence === null && s.chipOn]} testID="commitment-confidence-none" accessibilityRole="button" accessibilityState={{ selected: value.confidence === null }} accessibilityLabel="Not stated">
-          <Text style={[s.chipText, value.confidence === null && s.chipTextOn]}>Not stated</Text>
+        <Pressable onPress={() => onChange({ ...value, confidence: null })} style={[s.chip, value.confidence === null && s.chipOn]} testID="commitment-confidence-none" accessibilityRole="button" accessibilityState={{ selected: value.confidence === null }} accessibilityLabel={tr('tripPayments.notStated')}>
+          <Text style={[s.chipText, value.confidence === null && s.chipTextOn]}>{tr('tripPayments.notStated')}</Text>
         </Pressable>
         {CONFIDENCE_STEPS.map((c) => (
           <Pressable key={c} onPress={() => onChange({ ...value, confidence: c })} style={[s.chip, value.confidence === c && s.chipOn]} testID={`commitment-confidence-${c}`} accessibilityRole="button" accessibilityState={{ selected: value.confidence === c }} accessibilityLabel={CONFIDENCE_LABEL[c]}>

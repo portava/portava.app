@@ -20,7 +20,7 @@ import {
   type StampOverlayData,
   type StampOverlayStyle,
 } from '../lib/stampOverlay.ts';
-import { color, font } from '../theme/tokens.ts';
+import { color, font } from '../theme/tokens.ts'; import { ltrBox } from '../i18n/direction.ts';
 
 const INK_WHITE = '#FFFFFF';
 
@@ -58,7 +58,7 @@ export function StampOverlayBadge({
         {
           width: size,
           height: size,
-          left,
+          left, // rtl-ok: the spot on the photo the author chose; every caller gives an ltrBox
           top,
           opacity,
           transform: [{ rotate }],
@@ -169,7 +169,7 @@ export function MediaStampOverlay({ raw }: { raw: unknown }) {
   if (!overlay) return null;
   return (
     <View
-      style={[StyleSheet.absoluteFill, { overflow: 'hidden' }]}
+      style={[StyleSheet.absoluteFill, { overflow: 'hidden' }, ltrBox()]}
       pointerEvents="none"
       onLayout={(e) => {
         const { width, height } = e.nativeEvent.layout;

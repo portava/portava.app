@@ -4,12 +4,12 @@
  */
 import React from 'react';
 import { SettingsScreen } from './SettingsUI.tsx';
-import { ErrorState } from '../ui/ErrorState.tsx';
+import { ErrorState } from '../ui/ErrorState.tsx'; import { tr } from '../../i18n/index.ts';
 
 export function SettingsLoadFailed({ title, onRetry }: { title: string; onRetry: () => void }) {
   return (
     <SettingsScreen title={title}>
-      <ErrorState message="This page could not be loaded. Nothing you saved was changed." onRetry={onRetry} />
+      <ErrorState message={tr('settings.thisPageCouldNotLoadedNothingSaved')} onRetry={onRetry} />
     </SettingsScreen>
   );
 }

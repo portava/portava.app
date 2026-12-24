@@ -46,7 +46,7 @@ import { z } from "zod";
 import { requireUser, sendError } from "../lib/http";
 import { nameVisibilitySet, presentedName } from "../lib/publicIdentity";
 import { getServiceClient } from "../lib/supabase"; import { whoIsSeenThere } from "../lib/circleAccessGuard.js"; import { readBlockDirections } from "../lib/exclusionSet.js"; // census-telegraph T220; on this line so no cited line moves
-import { stampOverlayCol } from "../lib/postMediaOverlay";
+import { stampOverlayCol } from "../lib/postMediaOverlay"; import { requestLocale, tr, type MessageKey } from "../i18n/index.js"; import { trName } from "../i18n/names.js";
 import { getDisplayTrustScores } from "../services/trust/TrustScoreService.js";
 import {
   gemIdentityFilter, mayDiscloseGemIdentity,
@@ -1041,7 +1041,7 @@ export interface LivePulseItem {
   id: string;
   item_type: LivePulseItemType;
   item_id: string;
-  status_label: StatusLabel;
+  status_label: StatusLabel; // compared by the app, so always English; status_text is the same in the reader's language
   title: string;
   subtitle: string | null;
   city: string | null;
@@ -1160,7 +1160,7 @@ router.get("/pulse/live", async (req, res) => {
   res.set("Cache-Control", "private, no-store");
   const auth = await requireUser(req, res);
   if (!auth) return;
-  const { user } = auth;
+  const { user } = auth; const locale = requestLocale(req);
   // Every poll gets its own receipt namespace. The client echoes the load
   // session and the issued recommendation id for visibility and conversion.
   const sessionId = randomUUID();
@@ -1286,14 +1286,14 @@ router.get("/pulse/live", async (req, res) => {
         const layoverId = linked.ok ? linked.link?.layover_session_id : undefined;
         const unavailable = !linked.ok || (!!linked.link && !z.string().uuid().safeParse(layoverId).success);
         const active = session.status === 'active';
-        const subtitle = unavailable ? 'Return details unavailable' : !active ? 'Timer has not started'
-          : minutesLeft !== null ? `Check-in in ${minutesLeft} min` : 'Check-in required';
+        const subtitle = unavailable ? tr(locale, 'pulse.returnUnavailable') : !active ? tr(locale, 'pulse.timerNotStarted')
+          : minutesLeft !== null ? tr(locale, 'pulse.checkInMinutes', { count: minutesLeft }) : tr(locale, 'pulse.checkInRequired');
         addItem({
           id:                `safe_return:${session.id as string}`,
           item_type:         'safe_return',
           item_id:           session.id as string,
           status_label:      'Action Needed',
-          title:             active ? 'Safe Return Active' : 'Safe Return Pending',
+          title:             tr(locale, active ? 'pulse.safeReturnActive' : 'pulse.safeReturnPending'),
           subtitle,
           city:              null,
           starts_at:         null,
@@ -1302,11 +1302,11 @@ router.get("/pulse/live", async (req, res) => {
           user_relationship: 'joined',
           // Only the Layover dashboard can record airport reentry. It owns the certified deadline.
           timer_status:      active ? 'active' : 'pending',
-          primary_action:    unavailable ? { label: 'Retry', type: 'refresh_safe_return' }
-            : layoverId ? { label: 'Open Layover', type: 'open_safe_return_layover', layoverId }
-            : { label: 'Check In Safe', type: 'confirm_safe_return' },
-          secondary_action:  linked.ok && !linked.link && active ? { label: 'Extend Timer', type: 'extend_safe_return' } : null,
-          reason_labels:     ['Safety'],
+          primary_action:    unavailable ? { label: tr(locale, 'pulse.retry'), type: 'refresh_safe_return' }
+            : layoverId ? { label: tr(locale, 'pulse.openLayover'), type: 'open_safe_return_layover', layoverId }
+            : { label: tr(locale, 'pulse.checkInSafe'), type: 'confirm_safe_return' },
+          secondary_action:  linked.ok && !linked.link && active ? { label: tr(locale, 'pulse.extendTimer'), type: 'extend_safe_return' } : null,
+          reason_labels:     [tr(locale, 'pulse.safety')],
           expires_at:        (session.timer_end_at as string | null) ?? null,
           is_joinable:       false,
           _urgency:          0,
@@ -1347,15 +1347,15 @@ router.get("/pulse/live", async (req, res) => {
         item_id:           ev.id as string,
         status_label:      sl,
         title:             ev.title as string,
-        subtitle:          ev.city ? `Hosted · ${ev.city as string}` : 'Hosted',
+        subtitle:          ev.city ? tr(locale, 'pulse.hostedIn', { city: ev.city as string }) : tr(locale, 'pulse.hosted'),
         city:              (ev.city as string | null) ?? null,
         starts_at:         (ev.starts_at as string | null) ?? null,
         ends_at:           (ev.ends_at as string | null) ?? null,
         people_count:      goingCount,
         user_relationship: 'host',
-        primary_action:    { label: 'Manage', type: 'navigate_event' },
+        primary_action:    { label: tr(locale, 'pulse.manage'), type: 'navigate_event' },
         secondary_action:  null,
-        reason_labels:     atCapacity ? ['Your event', 'Full'] : ['Your event'],
+        reason_labels:     atCapacity ? [tr(locale, 'pulse.yourEvent'), tr(locale, 'pulse.full')] : [tr(locale, 'pulse.yourEvent')],
         expires_at:        eventCardExpiry(ev),
         is_joinable:       !atCapacity,
         // No _urgency override — let urgency() derive from status_label + user_relationship='host'
@@ -1397,9 +1397,9 @@ router.get("/pulse/live", async (req, res) => {
           ends_at:           (ev.ends_at as string | null) ?? null,
           people_count:      goingCount,
           user_relationship: 'joined',
-          primary_action:    { label: 'View', type: 'navigate_event' },
-          secondary_action:  atCapacity ? null : { label: 'Invite', type: 'share_event' },
-          reason_labels:     ["You're going"],
+          primary_action:    { label: tr(locale, 'pulse.view'), type: 'navigate_event' },
+          secondary_action:  atCapacity ? null : { label: tr(locale, 'pulse.invite'), type: 'share_event' },
+          reason_labels:     [tr(locale, 'pulse.youreGoing')],
           expires_at:        eventCardExpiry(ev),
           is_joinable:       !atCapacity,
         });
@@ -1465,9 +1465,9 @@ router.get("/pulse/live", async (req, res) => {
             ends_at:           (trip.end_date as string | null) ?? null,
             people_count:      null,
             user_relationship: isHost ? 'host' : 'joined',
-            primary_action:    { label: 'View plan', type: 'navigate_trip' },
-            secondary_action:  trip.owner_id === user.id ? { label: 'Invite', type: 'invite_to_trip' } : null,
-            reason_labels:     [isHost ? 'Your trip' : 'Trip member'],
+            primary_action:    { label: tr(locale, 'pulse.viewPlan'), type: 'navigate_trip' },
+            secondary_action:  trip.owner_id === user.id ? { label: tr(locale, 'pulse.invite'), type: 'invite_to_trip' } : null,
+            reason_labels:     [tr(locale, isHost ? 'pulse.yourTrip' : 'pulse.tripMember')],
             expires_at:        tripExpiryInstant(trip.end_date, trip.timezone),
             is_joinable:       false,
           });
@@ -1526,16 +1526,16 @@ router.get("/pulse/live", async (req, res) => {
           item_type:         'circle',
           item_id:           circTripId,
           status_label:      'Ongoing',
-          title:             'Circle Active',
-          subtitle:          city ?? 'Your trip circle is gathering',
+          title:             tr(locale, 'pulse.circleActive'),
+          subtitle:          city ?? tr(locale, 'pulse.circleGathering'),
           city,
           starts_at:         null,
           ends_at:           null,
           people_count:      memberCount,
           user_relationship: 'joined',
-          primary_action:    { label: 'Open Circle', type: 'navigate_circle' },
+          primary_action:    { label: tr(locale, 'pulse.openCircle'), type: 'navigate_circle' },
           secondary_action:  null,
-          reason_labels:     [`${memberCount} member${memberCount !== 1 ? 's' : ''} present`],
+          reason_labels:     [tr(locale, 'pulse.membersPresent', { count: memberCount })],
           expires_at:        null,
           is_joinable:       false,
           _urgency:          5,
@@ -1592,16 +1592,16 @@ router.get("/pulse/live", async (req, res) => {
         item_type:         'buddy_request',
         item_id:           bk.id as string,
         status_label:      'Action Needed',
-        title:             'Buddy Request Pending',
+        title:             tr(locale, 'pulse.buddyRequestPending'),
         subtitle:          (bk.city as string | null) ?? null,
         city:              (bk.city as string | null) ?? null,
         starts_at:         bk.rab_starts_at ?? bk.booking_date ?? null,
         ends_at:           null,
         people_count:      null,
         user_relationship: 'pending',
-        primary_action:    { label: 'View Request', type: 'navigate_buddy_booking' },
-        secondary_action:  { label: 'Cancel', type: 'cancel_buddy_booking' }, // both awaiting statuses are cancellable (CANCELLABLE_STATUSES)
-        reason_labels:     ['Awaiting response'],
+        primary_action:    { label: tr(locale, 'pulse.viewRequest'), type: 'navigate_buddy_booking' },
+        secondary_action:  { label: tr(locale, 'pulse.cancel'), type: 'cancel_buddy_booking' }, // both awaiting statuses are cancellable (CANCELLABLE_STATUSES)
+        reason_labels:     [tr(locale, 'pulse.awaitingResponse')],
         expires_at:        buddyCardExpiry(bk),
         is_joinable:       false,
         _urgency:          3,
@@ -1624,7 +1624,7 @@ router.get("/pulse/live", async (req, res) => {
           item_type:         'buddy_request',
           item_id:           bk.id as string,
           status_label:      'Action Needed',
-          title:             'New Booking Request',
+          title:             tr(locale, 'pulse.newBookingRequest'),
           subtitle:          (bk.city as string | null) ?? null,
           city:              (bk.city as string | null) ?? null,
           starts_at:         bk.rab_starts_at ?? bk.booking_date ?? null,
@@ -1633,9 +1633,9 @@ router.get("/pulse/live", async (req, res) => {
           user_relationship: 'pending',
           // "pending" is live (rebook still writes it) and the accept and decline
           // routes answer both statuses, so both get the dashboard's actions.
-          primary_action:    { label: 'Respond', type: 'navigate_buddy_booking' },
-          secondary_action:  { label: 'Decline', type: 'decline_buddy_booking' },
-          reason_labels:     ['Action needed'],
+          primary_action:    { label: tr(locale, 'pulse.respond'), type: 'navigate_buddy_booking' },
+          secondary_action:  { label: tr(locale, 'pulse.decline'), type: 'decline_buddy_booking' },
+          reason_labels:     [tr(locale, 'pulse.actionNeeded')],
           expires_at:        buddyCardExpiry(bk),
           is_joinable:       false,
           _urgency:          3,
@@ -1765,16 +1765,16 @@ router.get("/pulse/live", async (req, res) => {
           status_label:      'My Plan',
           title:             gem.name as string,
           subtitle:          distKm !== null
-            ? `${distKm < 1 ? '<1' : Math.round(distKm)} km away`
-            : ((gem.category as string | null) ?? null),
+            ? tr(locale, 'pulse.distanceAway', { distance: distKm < 1 ? '<1' : Math.round(distKm) })
+            : (gem.category ? trName(locale, 'gemCategory', gem.category as string, gem.category as string) : null),
           city:              (gem.city as string | null) ?? null,
           starts_at:         null,
           ends_at:           null,
           people_count:      (gem.save_count as number | null) ?? null,
           user_relationship: 'available',
-          primary_action:    { label: 'Explore', type: 'navigate_gem' },
-          secondary_action:  { label: 'Save', type: 'save_gem' },
-          reason_labels:     distKm !== null ? ['Near You'] : ['Hidden Gem'],
+          primary_action:    { label: tr(locale, 'pulse.explore'), type: 'navigate_gem' },
+          secondary_action:  { label: tr(locale, 'pulse.save'), type: 'save_gem' },
+          reason_labels:     [tr(locale, distKm !== null ? 'pulse.nearYou' : 'pulse.hiddenGem')],
           expires_at:        null,
           is_joinable:       false,
           _urgency:          9,
@@ -1838,9 +1838,9 @@ router.get("/pulse/live", async (req, res) => {
             ends_at:           null,
             people_count:      (gem.save_count as number | null) ?? null,
             user_relationship: 'available',
-            primary_action:    { label: 'Explore', type: 'navigate_gem' },
-            secondary_action:  { label: 'Save', type: 'save_gem' },
-            reason_labels:     ['Compass Pick'],
+            primary_action:    { label: tr(locale, 'pulse.explore'), type: 'navigate_gem' },
+            secondary_action:  { label: tr(locale, 'pulse.save'), type: 'save_gem' },
+            reason_labels:     [tr(locale, 'pulse.compassPick')],
             expires_at:        null,
             is_joinable:       false,
             _urgency:          9,
@@ -1881,18 +1881,18 @@ router.get("/pulse/live", async (req, res) => {
           // namespace — see buildLivePulseServeRows in lib/rankLog.
           _rankItemId:       (bp.user_id as string | null) ?? undefined,
           status_label:      'My Plan',
-          title:             'Buddy Available',
+          title:             tr(locale, 'pulse.buddyAvailable'),
           subtitle:          (bp.city as string | null) ?? null,
           city:              (bp.city as string | null) ?? null,
           starts_at:         null,
           ends_at:           null,
           people_count:      null,
           user_relationship: 'available',
-          primary_action:    { label: 'View Profile', type: 'navigate_buddy_profile' },
+          primary_action:    { label: tr(locale, 'pulse.viewProfile'), type: 'navigate_buddy_profile' },
           // 'request_buddy' navigates to /(rent-a-buddy)/request-buddy?buddyId=<profile-id>
           // (not navigate_buddy_booking which expects an existing booking ID)
-          secondary_action:  { label: 'Request', type: 'request_buddy' },
-          reason_labels:     ['Available in your city'],
+          secondary_action:  { label: tr(locale, 'pulse.request'), type: 'request_buddy' },
+          reason_labels:     [tr(locale, 'pulse.availableInYourCity')],
           expires_at:        null,
           is_joinable:       true,
           _urgency:          8,
@@ -1947,9 +1947,9 @@ router.get("/pulse/live", async (req, res) => {
           ends_at:           (ev.ends_at as string | null) ?? null,
           people_count:      goingCount,
           user_relationship: 'saved',
-          primary_action:    { label: 'View', type: 'navigate_event' },
-          secondary_action:  { label: 'RSVP Going', type: 'rsvp_event_going' },
-          reason_labels:     atCapacity ? ['Saved', 'Full'] : ['Saved'],
+          primary_action:    { label: tr(locale, 'pulse.view'), type: 'navigate_event' },
+          secondary_action:  { label: tr(locale, 'pulse.rsvpGoing'), type: 'rsvp_event_going' },
+          reason_labels:     atCapacity ? [tr(locale, 'pulse.saved'), tr(locale, 'pulse.full')] : [tr(locale, 'pulse.saved')],
           expires_at:        eventCardExpiry(ev),
           is_joinable:       !atCapacity,
           // No _urgency override — let urgency() derive from status_label + user_relationship='saved'
@@ -1996,16 +1996,16 @@ router.get("/pulse/live", async (req, res) => {
           item_type:         'trip_request',
           item_id:           tripId,
           status_label:      'Action Needed',
-          title:             dest ? `Join request for ${dest}` : 'Trip join request',
-          subtitle:          count === 1 ? '1 request pending' : `${count} requests pending`,
+          title:             dest ? tr(locale, 'pulse.joinRequestFor', { destination: dest }) : tr(locale, 'pulse.joinRequest'),
+          subtitle:          tr(locale, 'pulse.requestsPending', { count }),
           city:              dest ?? null,
           starts_at:         earliest,
           ends_at:           null,
           people_count:      count,
           user_relationship: 'pending',
-          primary_action:    { label: 'Review', type: 'navigate_trip' },
+          primary_action:    { label: tr(locale, 'pulse.review'), type: 'navigate_trip' },
           secondary_action:  null,
-          reason_labels:     ['Action Needed'],
+          reason_labels:     [tr(locale, 'pulse.actionNeededStatus')],
           expires_at:        null,
           is_joinable:       false,
           _urgency:          3,
@@ -2053,7 +2053,7 @@ router.get("/pulse/live", async (req, res) => {
   const receipts = new Map<LivePulseItem, string>();
   const rows = buildLivePulseServeRows(items, user.id, sessionId, now, receipts);
   const responseItems = items.map(item => {
-    const { _urgency, _rankItemId, ...card } = item;
+    const { _urgency, _rankItemId, ...served } = item; const card = { ...served, status_text: tr(locale, STATUS_TEXT[item.status_label]) };
     const recommendationId = receipts.get(item);
     return recommendationId ? { ...card, recommendationId } : card;
   });
@@ -2141,3 +2141,9 @@ export function eventCardExpiry(ev: { starts_at?: string | null; ends_at?: strin
   const startMs = ev.starts_at ? Date.parse(ev.starts_at) : NaN;
   return Number.isNaN(startMs) ? null : new Date(startMs + EVENT_CHECKIN_ASSUMED_DURATION_MS).toISOString();
 }
+
+/** What each status is called on screen. */
+const STATUS_TEXT: Readonly<Record<StatusLabel, MessageKey>> = {
+  'Starting Soon': 'pulse.startingSoon', 'Ongoing': 'pulse.ongoing', 'Ends Soon': 'pulse.endsSoon', 'Tonight': 'pulse.tonight',
+  'Tomorrow': 'pulse.tomorrow', 'Upcoming': 'pulse.upcoming', 'Action Needed': 'pulse.actionNeededStatus', 'My Plan': 'pulse.myPlan',
+};

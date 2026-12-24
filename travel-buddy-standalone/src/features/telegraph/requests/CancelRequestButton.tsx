@@ -17,7 +17,7 @@
 import React, { useLayoutEffect, useRef, useState } from 'react'; import { showAlert } from '../../../lib/showAlert.ts';
 import { captureObservedOwnerSnapshot } from '../../../services/observedOwnerSnapshot.ts';
 import { Alert, Pressable, Text, ActivityIndicator, StyleSheet } from 'react-native';
-import { cancelMessageRequest } from '../../../services/messaging.ts'; import { useTelegraphTheme, type TelegraphPalette } from '../theme/telegraphTheme.ts';
+import { cancelMessageRequest } from '../../../services/messaging.ts'; import { useTelegraphTheme, type TelegraphPalette } from '../theme/telegraphTheme.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface CancelRequestButtonProps {
   requestId: string;
@@ -54,7 +54,7 @@ export function CancelRequestButton({ requestId, refreshing = false, onCancelled
       if (prompt.current !== question || isCurrent?.() === false || !owner?.isCurrent() || running.current) return;
       prompt.current = null;
       if (question.refreshed) {
-        showAlert('Check request status', 'The app started checking this request again. No cancellation was sent. If the request is still pending, tap Cancel again.');
+        showAlert(tr('telegraph.checkRequestStatus'), tr('telegraph.theAppStartedCheckingRequestAgainNo'));
         return;
       }
       const key = Symbol();
@@ -78,21 +78,21 @@ export function CancelRequestButton({ requestId, refreshing = false, onCancelled
         return onCancelled();
       }
       if (result && !result.ok && result.errorKind === 'invalid_payload'
-        && /^Request is already (accepted|declined)$/.test(result.message ?? '')) {
-        showAlert('Already answered', 'They responded to your request before it was cancelled.');
+        && result.reason === 'request_answered') {
+        showAlert(tr('telegraph.alreadyAnswered'), tr('telegraph.theyRespondedRequestBeforeCancelled'));
         return onCancelled();
       }
       if (result && !result.ok && result.errorKind === 'invalid_payload'
-        && ['Request is no longer pending','Request is already cancelled'].includes(result.message ?? '')) {
-        showAlert('Request closed', 'This request is no longer pending.');
+        && result.reason === 'request_closed') {
+        showAlert(tr('telegraph.requestClosed'), tr('telegraph.thisRequestNoLongerPending'));
         return onCancelled();
       }
-      showAlert('Cancellation not confirmed', 'Check the latest request status before trying again.');
+      showAlert(tr('telegraph.cancellationNotConfirmed'), tr('telegraph.checkLatestRequestStatusBeforeTrying'));
       return onRecheck?.();
     }
-    Alert.alert('Cancel request?', 'Your message request will be withdrawn from their requests.', [
-      { text: 'Keep waiting', style: 'cancel', onPress: () => { if (prompt.current === question) prompt.current = null; } },
-      { text: 'Cancel request', style: 'destructive', onPress: () => { void confirm(); } },
+    Alert.alert(tr('telegraph.cancelRequest'), tr('telegraph.yourMessageRequestWillWithdrawnFrom'), [
+      { text: tr('telegraph.keepWaiting'), style: 'cancel', onPress: () => { if (prompt.current === question) prompt.current = null; } },
+      { text: tr('telegraph.cancelRequest2'), style: 'destructive', onPress: () => { void confirm(); } },
     ]);
   }
 
@@ -103,11 +103,11 @@ export function CancelRequestButton({ requestId, refreshing = false, onCancelled
       accessibilityState={{ disabled: pending, busy: pending }}
       hitSlop={8}
       accessibilityRole="button"
-      accessibilityLabel="Cancel message request"
+      accessibilityLabel={tr('telegraph.cancelMessageRequest')}
       testID="telegraph-cancel-request"
       onPress={ask}
     >
-      {pending ? <ActivityIndicator size="small" color={amberFor(palette)} /> : <Text style={s.label}>Cancel</Text>}
+      {pending ? <ActivityIndicator size="small" color={amberFor(palette)} /> : <Text style={s.label}>{tr('common.cancel')}</Text>}
     </Pressable>
   );
 }
@@ -115,7 +115,7 @@ export function CancelRequestButton({ requestId, refreshing = false, onCancelled
 // Same amber as the banner it sits in (app/messages/[id].tsx `waitingBanner`), per scheme (census T123).
 const amberFor = (p: TelegraphPalette) => (p.scheme === 'dark' ? '#F2C66D' : '#92400E');
 const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
-  btn: { marginLeft: 'auto', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, borderWidth: 1, borderColor: amberFor(p) },
+  btn: { marginStart: 'auto', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, borderWidth: 1, borderColor: amberFor(p) },
   label: { fontSize: 12, fontWeight: '700', color: amberFor(p) },
 });
 

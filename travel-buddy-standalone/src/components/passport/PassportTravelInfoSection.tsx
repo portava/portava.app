@@ -15,14 +15,14 @@
  */
 import React, { useEffect, useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
-import { ChevronRight, Zap, Car, Phone } from 'lucide-react-native';
+import { Zap, Car, Phone } from 'lucide-react-native'; import { ChevronRight } from '../icons/directional.tsx';
 import { router } from 'expo-router';
 import type { TripRow } from '../../services/trips.ts';
 import { fetchTripEntryRequirements } from '../../services/entryRequirements.ts';
 import { getTripEssentials, type TripEssentialsItem, type CountryEssentials } from '../../services/countryEssentials.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { PP, PP_LABEL } from '../../theme/passportTokens.ts';
-import { fromISODate } from '../../lib/dateTime/formatters.ts';
+import { fromISODate } from '../../lib/dateTime/formatters.ts'; import { tr as trText } from '../../i18n/index.ts';
 
 // ── Inline StatusChip logic (mirrors TripEntrySection) ─────────────────────────
 
@@ -37,13 +37,13 @@ type StatusKey =
 
 function normalizeStatus(raw: string): StatusKey {
   const up = raw.toUpperCase().trim();
-  if (up === 'VISA_FREE' || up === 'VISA-FREE' || up === 'VISA FREE') return 'VISA-FREE';
-  if (up === 'VISA_ON_ARRIVAL' || up === 'VISA ON ARRIVAL') return 'VISA ON ARRIVAL';
-  if (up === 'EVISA' || up === 'E_VISA' || up === 'E-VISA') return 'EVISA';
-  if (up === 'VISA_REQUIRED' || up === 'VISA REQUIRED') return 'VISA REQUIRED';
-  if (up === 'SPECIAL_AUTHORIZATION' || up === 'ADDITIONAL_APPROVAL' || up === 'ADDITIONAL APPROVAL') return 'ADDITIONAL APPROVAL'; // the server's enum (entryRequirements.ts corridor schema) says special_authorization — it used to fall through to a grey UNKNOWN
-  if (up === 'ENTRY_RESTRICTED' || up === 'RESTRICTED') return 'RESTRICTED'; // entry_restricted: a traveller barred from entry was shown UNKNOWN
-  return 'UNKNOWN';
+  if (up === 'VISA_FREE' || up === 'VISA-FREE' || up === 'VISA FREE') return 'VISA-FREE'; // i18n-ignore: an id, shown through STATUS_TEXT
+  if (up === 'VISA_ON_ARRIVAL' || up === 'VISA ON ARRIVAL') return 'VISA ON ARRIVAL'; // i18n-ignore: an id, shown through STATUS_TEXT
+  if (up === 'EVISA' || up === 'E_VISA' || up === 'E-VISA') return 'EVISA'; // i18n-ignore: an id, shown through STATUS_TEXT
+  if (up === 'VISA_REQUIRED' || up === 'VISA REQUIRED') return 'VISA REQUIRED'; // i18n-ignore: an id, shown through STATUS_TEXT
+  if (up === 'SPECIAL_AUTHORIZATION' || up === 'ADDITIONAL_APPROVAL' || up === 'ADDITIONAL APPROVAL') return 'ADDITIONAL APPROVAL'; // i18n-ignore: an id, shown through STATUS_TEXT; the server's enum (entryRequirements.ts corridor schema) says special_authorization — it used to fall through to a grey UNKNOWN
+  if (up === 'ENTRY_RESTRICTED' || up === 'RESTRICTED') return 'RESTRICTED'; // i18n-ignore: an id, shown through STATUS_TEXT; entry_restricted: a traveller barred from entry was shown UNKNOWN
+  return 'UNKNOWN'; // i18n-ignore: an id, shown through STATUS_TEXT
 }
 
 function chipColors(status: StatusKey): { bg: string; text: string } {
@@ -67,7 +67,7 @@ function StatusChip({ rawStatus }: { rawStatus: string }) {
   const { bg, text } = chipColors(status);
   return (
     <View style={[s.chip, { backgroundColor: bg }]}>
-      <Text style={[s.chipLabel, { color: text }]}>{status}</Text>
+      <Text style={[s.chipLabel, { color: text }]}>{STATUS_TEXT[status]}</Text>
     </View>
   );
 }
@@ -109,7 +109,7 @@ function TripCard({ info }: { info: TripInfo }) {
     <Pressable
       style={s.card}
       onPress={() => router.push(`/trip/${trip.id}` as any)}
-      accessibilityLabel={`${trip.title} — view trip details`}
+      accessibilityLabel={trText('passport.viewTripDetails', { title: trip.title })}
       accessibilityRole="button"
     >
       {/* Destination + visa chip */}
@@ -135,7 +135,7 @@ function TripCard({ info }: { info: TripInfo }) {
             <View style={s.essItem}>
               <Car size={12} color={color.mute} />
               <Text style={s.essText}>
-                {e.driveSide === 'left' ? 'Left-hand drive' : 'Right-hand drive'}
+                {e.driveSide === 'left' ? trText('passport.drivesOnTheLeft') : trText('passport.drivesOnTheRight')}
               </Text>
             </View>
           ) : null}
@@ -143,7 +143,7 @@ function TripCard({ info }: { info: TripInfo }) {
             <View style={s.essItem}>
               <Zap size={12} color={color.mute} />
               <Text style={s.essText}>
-                {`Type ${e.plugTypes.slice(0, 2).join(', ')}`}
+                {trText('passport.type', { plugTypes: e.plugTypes.slice(0, 2).join(', ') })}
               </Text>
             </View>
           ) : null}
@@ -167,7 +167,7 @@ function TripCard({ info }: { info: TripInfo }) {
 
       {/* View trip row */}
       <View style={s.viewRow}>
-        <Text style={s.viewLabel}>View trip</Text>
+        <Text style={s.viewLabel}>{trText('passport.viewTrip')}</Text>
         <ChevronRight size={14} color={color.mute} />
       </View>
     </Pressable>
@@ -226,7 +226,7 @@ export function PassportTravelInfoSection({ trips }: Props) {
   return (
     <View style={s.section}>
       <View style={s.sectionHead}>
-        <Text style={s.sectionTitle}>BEFORE YOU GO</Text>
+        <Text style={s.sectionTitle}>{trText('passport.beforeYouGo')}</Text>
         <View style={s.sectionRule} />
       </View>
       {cards.map((info) => (
@@ -343,3 +343,14 @@ const s = StyleSheet.create({
     fontSize: 11,
   },
 });
+
+/** What the chip says. The status itself only decides the colour. */
+const STATUS_TEXT: Record<StatusKey, string> = {
+  'VISA-FREE': trText('passport.visaFree'),
+  'VISA ON ARRIVAL': trText('passport.visaOnArrival'),
+  'EVISA': trText('passport.visaElectronic'),
+  'VISA REQUIRED': trText('passport.visaRequired'),
+  'ADDITIONAL APPROVAL': trText('passport.visaAdditionalApproval'),
+  'RESTRICTED': trText('passport.visaRestricted'),
+  'UNKNOWN': trText('passport.visaUnknown'),
+};

@@ -15,7 +15,7 @@
  * as "couldn't load", never as "nothing remembered".
  */
 import { detailSession, type MemoryDetailAccess } from './memoryOwnerRequest.ts';
-import { fetchOwnedApi } from './ownedApiRequest.ts';
+import { fetchOwnedApi } from './ownedApiRequest.ts'; import { tr } from '../i18n/index.ts';
 
 export type MemorySurfaceError = 'not_configured' | 'unauthenticated' | 'network' | 'server' | 'invalid';
 
@@ -35,7 +35,7 @@ async function call<T>(
     if (!res.ok) {
       const error = res.status === 401 ? 'unauthenticated' : res.status === 400 ? 'invalid' : 'server';
       return { ok: false, error, status: res.status, message: res.status === 409
-        ? 'Could not confirm this change. Reopen your memories before trying again.' : undefined };
+        ? tr('compass.couldNotConfirmChangeReopenMemories') : undefined };
     }
     const raw = obj(await res.json());
     if (!access.isCurrent() || access.signal.aborted) return { ok: false, error: 'unauthenticated' };
@@ -43,7 +43,7 @@ async function call<T>(
       || !Array.isArray(raw.unavailable) || !Array.isArray(raw.notes))) return { ok: false, error: 'server' };
     const data = map(raw);
     if (!data) return { ok: false, error: 'server', message: method === 'POST'
-      ? 'Could not confirm this change. Reopen your memories and check again.' : undefined };
+      ? tr('compass.couldNotConfirmChangeReopenMemories2') : undefined };
     return { ok: true, data };
   } catch {
     return { ok: false, error: 'network' };
@@ -175,14 +175,14 @@ export function forgetRemembered(item: RememberedItem, access: MemoryDetailAcces
   return call('POST', '/api/compass/me/passport/remembers/forget', access, raw =>
     raw.forgotten === true && raw.corrected !== true && raw.sourceDeleted !== true
       && (raw.behavior == null || raw.behavior === behavior)
-      ? { message: str(raw.message) ?? 'Removed from this view.' } : null, targetOf(item));
+      ? { message: str(raw.message) ?? tr('compass.removedFromThisView') } : null, targetOf(item));
 }
 
 export function correctRemembered(item: RememberedItem, correctedValue: string, access: MemoryDetailAccess): Promise<MemorySurfaceResult<MemoryActionAck>> {
   if (!item.canCorrect || item.group !== 'derived_memory' || !correctedValue.trim()) return Promise.resolve({ ok: false, error: 'invalid' });
   return call('POST', '/api/compass/me/passport/remembers/correct', access, raw =>
     raw.corrected === true && raw.correctedValue === correctedValue && raw.forgotten !== true
-      ? { message: str(raw.message) ?? 'Correction recorded.' } : null, { ...targetOf(item), correctedValue });
+      ? { message: str(raw.message) ?? tr('compass.correctionRecorded') } : null, { ...targetOf(item), correctedValue });
 }
 
 // ── §5 Personal Recaps + On This Day ─────────────────────────────────────────
@@ -293,11 +293,11 @@ export function fetchOnThisDay(now: Date, access: MemoryDetailAccess): Promise<M
 
 /** Owner-facing names for the sources a surface may report unavailable. */
 export const SOURCE_LABELS: Record<string, string> = {
-  derived_memory: 'What Portava figured out',
-  profile: 'About you',
-  preferences: 'Your interests',
-  saved_content: 'Saved & created',
-  saved_compass_memory: 'Saved Compass memories',
-  shared_moment: 'Shared Moments',
+  derived_memory: tr('compass.whatPortavaFiguredOut'),
+  profile: tr('compass.aboutYou'),
+  preferences: tr('compass.yourInterests'),
+  saved_content: tr('compass.savedCreated'),
+  saved_compass_memory: tr('compass.savedCompassMemories'),
+  shared_moment: tr('compass.sharedMoments'),
   availability: 'Availability',
 };

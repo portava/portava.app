@@ -138,7 +138,7 @@ describe('PrivateTripCard', () => {
     await mountCard();
     await waitFor(() => {
       expect(screen.getByText('Marco Explorer')).toBeTruthy();
-      expect(screen.getByText('Organized by ')).toBeTruthy();
+      expect(screen.getByText('Organized by Marco Explorer')).toBeTruthy();
     });
   });
 

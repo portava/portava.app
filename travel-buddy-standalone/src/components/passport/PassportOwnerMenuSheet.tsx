@@ -19,13 +19,13 @@ import {
   Stamp, MapPin, Home, Globe, Heart, Calendar,
   ShieldCheck, Shield, LayoutGrid, Film, BookOpen,
   Briefcase, Bookmark, Users, UserPlus, UserCheck, UserX,
-  VolumeX, Settings, Lock, Bell, HelpCircle, LogOut,
-  ChevronRight, X, MoreHorizontal, Edit2, Compass, PlusCircle,
+  VolumeX, Settings, Lock, Bell,
+  X, MoreHorizontal, Edit2, Compass, PlusCircle,
   BarChart2, Archive,
-} from 'lucide-react-native';
+} from 'lucide-react-native'; import { HelpCircle, LogOut, ChevronRight } from '../icons/directional.tsx';
 import { closeThenNavigate, closeThenRun } from '../../lib/deferredNavigate.ts'; import { useMenuFocusReturn } from '../../hooks/useMenuFocusReturn.ts';
 import { PP, PP_LABEL } from '../../theme/passportTokens.ts';
-import { space, radius, avatar } from '../../theme/tokens.ts';
+import { space, radius, avatar } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -79,11 +79,11 @@ function close(props: PassportOwnerMenuSheetProps) {
 
 const SECTIONS: Section[] = [
   {
-    title: 'Profile',
+    title: tr('passport.profile'),
     items: [
       {
         key: 'edit-profile',
-        label: 'Edit Profile',
+        label: tr('passport.editProfile'),
         Icon: PenLine,
         iconColor: '#3B7DED',
         live: true,
@@ -91,7 +91,7 @@ const SECTIONS: Section[] = [
       },
       {
         key: 'change-photo',
-        label: 'Change Profile Photo',
+        label: tr('passport.changeProfilePhoto'),
         Icon: Camera,
         iconColor: '#1A9CB0',
         live: true,
@@ -99,7 +99,7 @@ const SECTIONS: Section[] = [
       },
       {
         key: 'change-cover',
-        label: 'Change Passport Cover',
+        label: tr('passport.changePassportCover'),
         Icon: Image,
         iconColor: '#7B5CE5',
         live: true,
@@ -107,7 +107,7 @@ const SECTIONS: Section[] = [
       },
       {
         key: 'edit-bio',
-        label: 'Edit Bio',
+        label: tr('passport.editBio'),
         Icon: FileText,
         iconColor: '#059669',
         live: true,
@@ -115,7 +115,7 @@ const SECTIONS: Section[] = [
       },
       {
         key: 'reorder-tabs',
-        label: 'Reorder Passport Tabs',
+        label: tr('passport.reorderPassportTabs'),
         Icon: Columns,
         iconColor: '#4F46E5',
         live: true,
@@ -123,7 +123,7 @@ const SECTIONS: Section[] = [
       },
       {
         key: 'highlights',
-        label: 'Manage Highlights',
+        label: tr('passport.manageHighlights'),
         Icon: Star,
         iconColor: '#D97706',
         live: true,
@@ -135,7 +135,7 @@ const SECTIONS: Section[] = [
         // back to one, and without it Archive would be irreversible from
         // inside the app — which is Delete, under a kinder name.
         key: 'archived-highlights',
-        label: 'Archived Highlights',
+        label: tr('passport.archivedHighlights'),
         Icon: Archive,
         iconColor: '#8A7E6E',
         live: true,
@@ -143,7 +143,7 @@ const SECTIONS: Section[] = [
       },
       {
         key: 'preview-public',
-        label: 'Preview Public Profile',
+        label: tr('passport.previewPublicProfile'),
         Icon: Eye,
         iconColor: '#27AE71',
         live: true,
@@ -151,7 +151,7 @@ const SECTIONS: Section[] = [
       },
       {
         key: 'analytics',
-        label: 'Profile Analytics',
+        label: tr('passport.profileAnalytics'),
         Icon: BarChart2,
         iconColor: '#7B5CE5',
         live: true,
@@ -160,11 +160,11 @@ const SECTIONS: Section[] = [
     ],
   },
   {
-    title: 'Travel Identity',
+    title: tr('passport.travelIdentity'),
     items: [
       {
         key: 'my-stamps',
-        label: 'My Stamps',
+        label: tr('passport.myStamps'),
         Icon: Stamp,
         iconColor: '#D97706',
         live: true,
@@ -172,7 +172,7 @@ const SECTIONS: Section[] = [
       },
       {
         key: 'travel-history',
-        label: 'Travel History',
+        label: tr('passport.travelHistory'),
         Icon: MapPin,
         iconColor: '#2563EB',
         live: true,
@@ -180,7 +180,7 @@ const SECTIONS: Section[] = [
       },
       {
         key: 'home-base',
-        label: 'Home Base',
+        label: tr('passport.homeBase'),
         Icon: Home,
         iconColor: '#059669',
         live: true,
@@ -188,7 +188,7 @@ const SECTIONS: Section[] = [
       },
       {
         key: 'languages',
-        label: 'Languages',
+        label: tr('passport.languages'),
         Icon: Globe,
         iconColor: '#7C3AED',
         live: true,
@@ -196,7 +196,7 @@ const SECTIONS: Section[] = [
       },
       {
         key: 'interests',
-        label: 'Interests',
+        label: tr('passport.interests'),
         Icon: Heart,
         iconColor: '#DB2777',
         live: true,
@@ -204,7 +204,7 @@ const SECTIONS: Section[] = [
       },
       {
         key: 'availability',
-        label: 'Availability',
+        label: tr('passport.availability'),
         Icon: Calendar,
         iconColor: '#059669',
         live: true,
@@ -212,7 +212,7 @@ const SECTIONS: Section[] = [
       },
       {
         key: 'verification',
-        label: 'Verification',
+        label: tr('passport.verification'),
         Icon: ShieldCheck,
         iconColor: '#2563EB',
         live: true,
@@ -220,7 +220,7 @@ const SECTIONS: Section[] = [
       },
       {
         key: 'trust-safety',
-        label: 'Trust and Safety',
+        label: tr('passport.trustAndSafety'),
         Icon: Shield,
         iconColor: '#D94040',
         live: true,
@@ -229,11 +229,11 @@ const SECTIONS: Section[] = [
     ],
   },
   {
-    title: 'Content',
+    title: tr('passport.content'),
     items: [
       {
         key: 'create',
-        label: 'Create',
+        label: tr('common.create'),
         Icon: PlusCircle,
         iconColor: '#3B7DED',
         live: true,
@@ -241,7 +241,7 @@ const SECTIONS: Section[] = [
       },
       {
         key: 'my-posts',
-        label: 'My Posts',
+        label: tr('passport.myPosts'),
         Icon: LayoutGrid,
         iconColor: '#3B7DED',
         live: true,
@@ -249,7 +249,7 @@ const SECTIONS: Section[] = [
       },
       {
         key: 'my-stories',
-        label: 'My Stories',
+        label: tr('passport.myStories'),
         Icon: Film,
         iconColor: '#7B5CE5',
         live: true,
@@ -258,7 +258,7 @@ const SECTIONS: Section[] = [
       },
       {
         key: 'story-archive',
-        label: 'Story Archive',
+        label: tr('passport.storyArchive'),
         Icon: Archive,
         iconColor: '#7B5CE5',
         live: true,
@@ -266,7 +266,7 @@ const SECTIONS: Section[] = [
       },
       {
         key: 'my-memories',
-        label: 'My Memories',
+        label: tr('passport.myMemories'),
         Icon: BookOpen,
         iconColor: '#27AE71',
         live: true,
@@ -274,7 +274,7 @@ const SECTIONS: Section[] = [
       },
       {
         key: 'my-events',
-        label: 'My Events',
+        label: tr('passport.myEvents'),
         Icon: Calendar,
         iconColor: '#D97706',
         live: true,
@@ -284,7 +284,7 @@ const SECTIONS: Section[] = [
       },
       {
         key: 'my-trips',
-        label: 'My Trips',
+        label: tr('passport.myTrips'),
         Icon: Briefcase,
         iconColor: '#7C3AED',
         live: true,
@@ -292,7 +292,7 @@ const SECTIONS: Section[] = [
       },
       {
         key: 'saved-places',
-        label: 'My Saved Places',
+        label: tr('passport.mySavedPlaces'),
         Icon: Bookmark,
         iconColor: '#D4A017',
         live: true,
@@ -301,11 +301,11 @@ const SECTIONS: Section[] = [
     ],
   },
   {
-    title: 'Connections',
+    title: tr('passport.connections'),
     items: [
       {
         key: 'followers',
-        label: 'Followers',
+        label: tr('common.followers'),
         Icon: Users,
         iconColor: '#DB2777',
         live: true,
@@ -313,7 +313,7 @@ const SECTIONS: Section[] = [
       },
       {
         key: 'following',
-        label: 'Following',
+        label: tr('passport.followingLabel'),
         Icon: UserPlus,
         iconColor: '#059669',
         live: true,
@@ -321,7 +321,7 @@ const SECTIONS: Section[] = [
       },
       {
         key: 'follow-requests',
-        label: 'Follow Requests',
+        label: tr('passport.followRequests'),
         Icon: UserCheck,
         iconColor: '#2563EB',
         live: true,
@@ -329,7 +329,7 @@ const SECTIONS: Section[] = [
       },
       {
         key: 'blocked',
-        label: 'Blocked Accounts',
+        label: tr('passport.blockedAccounts'),
         Icon: UserX,
         iconColor: '#D94040',
         live: true,
@@ -340,7 +340,7 @@ const SECTIONS: Section[] = [
       },
       {
         key: 'muted',
-        label: 'Muted Accounts',
+        label: tr('passport.mutedAccounts'),
         Icon: VolumeX,
         iconColor: '#6B6862',
         live: true,
@@ -349,11 +349,11 @@ const SECTIONS: Section[] = [
     ],
   },
   {
-    title: 'Account',
+    title: tr('passport.account'),
     items: [
       {
         key: 'settings',
-        label: 'Settings',
+        label: tr('common.settings'),
         Icon: Settings,
         iconColor: '#4A4A48',
         live: true,
@@ -361,7 +361,7 @@ const SECTIONS: Section[] = [
       },
       {
         key: 'privacy',
-        label: 'Privacy',
+        label: tr('passport.privacy'),
         Icon: Lock,
         iconColor: '#3B7DED',
         live: true,
@@ -369,7 +369,7 @@ const SECTIONS: Section[] = [
       },
       {
         key: 'notifications',
-        label: 'Notifications',
+        label: tr('passport.notifications'),
         Icon: Bell,
         iconColor: '#D97706',
         live: true,
@@ -377,7 +377,7 @@ const SECTIONS: Section[] = [
       },
       {
         key: 'help',
-        label: 'Help',
+        label: tr('passport.help'),
         Icon: HelpCircle,
         iconColor: '#27AE71',
         live: false,
@@ -385,7 +385,7 @@ const SECTIONS: Section[] = [
       },
       {
         key: 'explore-portava',
-        label: 'Explore Portava',
+        label: tr('passport.explorePortava'),
         Icon: Compass,
         iconColor: '#3B7DED',
         live: true,
@@ -393,18 +393,18 @@ const SECTIONS: Section[] = [
       },
       {
         key: 'sign-out',
-        label: 'Sign Out',
+        label: tr('passport.signOut'),
         Icon: LogOut,
         iconColor: '#D94040',
         live: true,
         action: (p) => {
           Alert.alert(
-            'Sign Out',
-            'Are you sure you want to sign out?',
+            tr('passport.signOut'),
+            tr('passport.areSureWantSignOut'),
             [
-              { text: 'Cancel', style: 'cancel' },
+              { text: tr('common.cancel'), style: 'cancel' },
               {
-                text: 'Sign Out',
+                text: tr('passport.signOut'),
                 style: 'destructive',
                 onPress: () => { close(p); p.onSignOut?.(); },
               },
@@ -480,7 +480,7 @@ function MenuRow({
       </Text>
       {!live ? (
         <View style={mr.soonBadge}>
-          <Text style={mr.soonText}>Soon</Text>
+          <Text style={mr.soonText}>{tr('passport.soon')}</Text>
         </View>
       ) : (
         <ChevronRight size={16} color={PP.inkMuted} strokeWidth={1.5} />
@@ -556,8 +556,8 @@ export function PassportOwnerMenuSheet(props: PassportOwnerMenuSheetProps) {
           <View style={s.handle} />
         </View>
         <View style={s.titleRow}>
-          <Text style={s.title}>My Passport</Text>
-          <Pressable style={s.closeBtn} onPress={dismiss} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close menu">
+          <Text style={s.title}>{tr('passport.myPassport')}</Text>
+          <Pressable style={s.closeBtn} onPress={dismiss} hitSlop={10} accessibilityRole="button" accessibilityLabel={tr('passport.closeMenu')}>
             <X size={18} color={PP.inkMuted} strokeWidth={2} />
           </Pressable>
         </View>

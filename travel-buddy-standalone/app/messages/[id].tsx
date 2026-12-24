@@ -28,11 +28,11 @@ import { useLocalSearchParams, router, useFocusEffect } from 'expo-router';
 import { PortavaTripShareSheet, usePortavaTripComposer } from '../../src/features/telegraph/composer/PortavaTripShareSheet.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ArrowLeft, Zap, Send, Users, Globe, Check, CalendarClock, ArrowRight,
+  Zap, Users, Globe, Check, CalendarClock,
   CheckCircle, MoreVertical, Info, VolumeX, Languages, Paperclip, Compass,
-  Bot, Reply, Copy, Trash2, Flag, CheckCheck, AlertCircle, Search, BookmarkPlus,
+  Bot, Copy, Trash2, Flag, CheckCheck, AlertCircle, Search, BookmarkPlus,
   RefreshCw, Clock, ChevronDown, X, Phone, Video, Lock, Sparkles, Pencil, History,
-} from 'lucide-react-native';
+} from 'lucide-react-native'; import { ArrowLeft, Send, ArrowRight, Reply } from '../../src/components/icons/directional';
 import { resolveCircleCardNav } from '../../src/lib/circleCardNavigation.ts';
 import { useCallState, useCallActions } from '../../src/context/CallContext';
 import { useBlockedIds } from '../../src/context/BlockedIdsContext';
@@ -119,7 +119,7 @@ import { RentABuddyThreadHeader } from '../../src/components/rentabuddy/BookingT
 import { MessageEntrance, useMessageEntranceGate } from '../../src/components/MessageEntrance';
 import { BookingMilestoneMessage } from '../../src/components/rentabuddy/BookingMilestoneMessage'; import { latestBookingTransitionKey } from '../../src/features/telegraph/booking/bookingTransition.ts'; // census-telegraph T320
 import { E2EE_VERIFICATION_UI_ENABLED, E2EE_CLAIM_UI_ENABLED } from '../../src/lib/e2ee/verificationGate';
-import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
+import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts'; import { formatDate, dayWord, ltrText, tr } from '../../src/i18n/index.ts';
 
 // ── Day label helpers ─────────────────────────────────────────────────────────
 
@@ -128,9 +128,9 @@ function formatDayLabel(isoDay: string): string {
   // mislabels dividers by a day for most of the world and permanently in scrollback.
   const today = localTodayKey();
   const yest = localDateKey(new Date(Date.now() - 86400000));
-  if (isoDay === today) return 'Today';
-  if (isoDay === yest) return 'Yesterday';
-  return new Date(isoDay + 'T12:00:00').toLocaleDateString(undefined, {
+  if (isoDay === today) return dayWord(0);
+  if (isoDay === yest) return dayWord(-1);
+  return formatDate(isoDay + 'T12:00:00', {
     weekday: 'long', month: 'long', day: 'numeric',
   });
 }
@@ -189,7 +189,7 @@ function LongPressActionSheet({
   return (
     <>
       <Modal visible={!!message} animationType="slide" transparent onRequestClose={onCancel} onDismiss={onDismiss}>
-        <Pressable style={las.overlay} onPress={onCancel} accessibilityRole="button" accessibilityLabel="Close message actions" />
+        <Pressable style={las.overlay} onPress={onCancel} accessibilityRole="button" accessibilityLabel={tr('telegraph.closeMessageActions')} />
         {message && <View style={[las.sheet, { paddingBottom: plainInsetForSheets }]} onAccessibilityEscape={onCancel}>
           <View style={las.handle} />
           {text.length > 0 && (
@@ -198,12 +198,12 @@ function LongPressActionSheet({
           {([
             // 'translate' removed — translations are automatic per language
             // settings; a menu item that only explained that was a dead end.
-            ['reply',     'Reply',         Reply        ],
-            ...(!preview && text ? [['copy', 'Copy text', Copy]] : []),
-            ['save',      'Save message',  BookmarkPlus ], ...(canEdit ? [['edit', 'Edit', Pencil]] : []), ...(threadId && canViewEditHistory(message) ? [['history', 'Edit history', History]] : []),
-            ...(onForward ? [['forward', 'Forward', ArrowRight]] : []),
-            ...(mine && onForwardPermission ? [['permission', 'Forwarding permission', Lock]] : []),
-            ...(!mine ? [['report', 'Report', Flag]] : []),
+            ['reply',     tr('common.reply'), Reply     ],
+            ...(!preview && text ? [['copy', tr('telegraph.copyText'), Copy]] : []),
+            ['save', tr('telegraph.saveMessage'), BookmarkPlus ], ...(canEdit ? [['edit', tr('common.edit'), Pencil]] : []), ...(threadId && canViewEditHistory(message) ? [['history', tr('telegraph.editHistory'), History]] : []),
+            ...(onForward ? [['forward', tr('telegraph.forward'), ArrowRight]] : []),
+            ...(mine && onForwardPermission ? [['permission', tr('telegraph.forwardingPermission'), Lock]] : []),
+            ...(!mine ? [['report', tr('common.report'), Flag]] : []),
           ] as [string, string, React.ComponentType<{ size: number; color: string }>][]).map(([key, label, Icon]) => (
             <Pressable
               key={key} accessibilityRole="button" accessibilityLabel={label}
@@ -212,7 +212,7 @@ function LongPressActionSheet({
                 if (key === 'copy') {
                   onClose();
                   await Clipboard.setStringAsync(text);
-                  Alert.alert('Copied', 'Message copied to clipboard.');
+                  Alert.alert(tr('common.copied'), tr('telegraph.messageCopiedToClipboard'));
                 } else if (key === 'report') {
                   setShowReport(true);
                 } else if (key === 'forward') {
@@ -226,7 +226,7 @@ function LongPressActionSheet({
                   onSave(message);
                 } else {
                   onClose();
-                  if (key === 'edit') onEdit?.(message); else if (key === 'history') onHistory?.(message); else Alert.alert(label, 'This feature is coming soon.');
+                  if (key === 'edit') onEdit?.(message); else if (key === 'history') onHistory?.(message); else Alert.alert(label, tr('telegraph.thisFeatureComingSoon'));
                 }
               }}
             >
@@ -248,14 +248,14 @@ function LongPressActionSheet({
               onClose();
               if (r.ok) {
                 // Read back from the server, not asserted here.
-                Alert.alert('Saved to Memory', draftSavedMessage(r.data.draft));
+                Alert.alert(tr('telegraph.savedToMemory'), draftSavedMessage(r.data.draft));
               } else {
-                Alert.alert('Not saved', r.message ?? 'We could not save that. Nothing was created.');
+                Alert.alert(tr('common.notSaved'), r.message ?? tr('telegraph.weCouldNotSaveNothingCreated'));
               }
             }}
           >
             <Sparkles size={18} color={palette.recvText} />
-            <Text style={las.rowLabel}>Save to Memory</Text>
+            <Text style={las.rowLabel}>{tr('telegraph.saveToMemory')}</Text>
           </Pressable>
 
           {/* Telegraph §7.4 — unsend, offered ONLY while nobody has seen it.
@@ -269,7 +269,7 @@ function LongPressActionSheet({
             <View style={las.row}>
               <RefreshCw size={18} color={palette.faint} />
               <Text style={[las.rowLabel, { color: palette.mute }]}>
-                {receiptLabel(receipt)} — too late to unsend
+                {tr('telegraph.tooLateToUnsend', { receiptLabel: receiptLabel(receipt) })}
               </Text>
             </View>
           ) : null}
@@ -287,14 +287,14 @@ function LongPressActionSheet({
                 if (r.ok) onUnsent(message.id);
                 else {
                   Alert.alert(
-                    'Not unsent',
-                    r.message ?? 'That message could no longer be unsent.',
+                    tr('telegraph.notUnsent'),
+                    r.message ?? tr('telegraph.thatMessageCouldNoLongerUnsent'),
                   );
                 }
               }}
             >
               <RefreshCw size={18} color={palette.recvText} />
-              <Text style={las.rowLabel}>Unsend</Text>
+              <Text style={las.rowLabel}>{tr('telegraph.unsend')}</Text>
             </Pressable>
           )}
 
@@ -303,14 +303,14 @@ function LongPressActionSheet({
               style={las.row} accessibilityRole="button" testID="telegraph-delete-for-everyone"
               onPress={() => {
                 onClose();
-                Alert.alert('Delete for everyone', 'Delete this message for everyone in this conversation? It disappears from their screens too, and they will see that a message was deleted.', [
-                  { text: 'Cancel', style: 'cancel' },
-                  { text: 'Delete for everyone', style: 'destructive', onPress: () => onDeleteForMe(message.id) },
+                Alert.alert(tr('telegraph.deleteForEveryone'), tr('telegraph.deleteMessageEveryoneConversationDisappears'), [
+                  { text: tr('common.cancel'), style: 'cancel' },
+                  { text: tr('telegraph.deleteForEveryone'), style: 'destructive', onPress: () => onDeleteForMe(message.id) },
                 ]);
               }}
             >
               <Trash2 size={18} color="#EF4444" />
-              <Text style={[las.rowLabel, { color: '#EF4444' }]}>Delete for everyone</Text>
+              <Text style={[las.rowLabel, { color: '#EF4444' }]}>{tr('telegraph.deleteForEveryone')}</Text>
             </Pressable>
           )}
         </View>}
@@ -449,7 +449,7 @@ function MessageBubble({
         delayLongPress={300}
       >
         <Text style={[styles.bubbleText, { fontStyle: 'italic', color: mine ? palette.sentText + 'AA' : palette.mute }]}>
-          This message was deleted.
+          {tr('telegraph.thisMessageWasDeleted')}
         </Text>
       </Pressable>
     );
@@ -459,8 +459,8 @@ function MessageBubble({
 
   const metadata = (
     <View style={{ alignSelf: mine ? 'flex-end' : 'flex-start' }}>{mine && deliveryStatus === 'failed' && <FailedCardControls sendFailure={sendFailure} onRetry={onRetry} onCancelPending={onCancelPending} textStyle={styles.deliveryFailed} />}<View style={{ flexDirection: 'row', alignItems: 'center', alignSelf: mine ? 'flex-end' : 'flex-start' }}>
-      {timestamp}{mine && deliveryStatus === 'sending' && <Text style={styles.deliverySending}>Sending…</Text>}
-      {openActions && <Pressable ref={actionsRef} accessibilityRole="button" accessibilityLabel="Message actions"
+      {timestamp}{mine && deliveryStatus === 'sending' && <Text style={styles.deliverySending}>{tr('common.sending')}</Text>}
+      {openActions && <Pressable ref={actionsRef} accessibilityRole="button" accessibilityLabel={tr('telegraph.messageActions2')}
         style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }} onPress={onLongPress}>
         <MoreVertical size={16} color={palette.mute} />
       </Pressable>}
@@ -587,7 +587,7 @@ function MessageBubble({
                 })}
               onSave={() => {
               sendFeedback(recPayload.id ?? '', recPayload.category ?? '', 'save').catch(() => {});
-              Alert.alert('Saved', `"${recPayload.title}" saved to your ideas.`);
+              Alert.alert(tr('telegraph.saved'), tr('telegraph.savedToYourIdeas', { title: recPayload.title }));
             }}
             onShare={() => {
               sendFeedback(recPayload.id ?? '', recPayload.category ?? '', 'share').catch(() => {});
@@ -632,7 +632,7 @@ function MessageBubble({
       {isGroupThread && !mine && item.senderName && groupStart && (
         <Text style={styles.senderLabel}>
           {item.senderName}
-          {item.senderHandle ? ` @${item.senderHandle}` : ''}
+          {item.senderHandle ? ` ${ltrText(`@${item.senderHandle}`)}` : ''}
         </Text>
       )}
       <Pressable
@@ -681,13 +681,13 @@ function MessageBubble({
           <View style={styles.translationRow}>
             {isPending ? (
               <Text style={[styles.transLabel, mine && styles.transLabelMine]}>
-                Translating…
+                {tr('telegraph.translating')}
               </Text>
             ) : isTranslated ? (
               <View style={[styles.transPill, mine && styles.transPillMine]}>
                 <Languages size={9} color={mine ? palette.sentText : palette.mute} />
                 <Text style={[styles.transLabel, mine && styles.transLabelMine]}>
-                  {item.translationLabel ?? 'Translated'}
+                  {item.translationLabel ?? tr('telegraph.translated')}
                 </Text>
               </View>
             ) : null}
@@ -695,7 +695,7 @@ function MessageBubble({
             {item.canShowOriginal && autoTranslate && (
               <Pressable accessibilityRole="button" onPress={() => setShowOriginal((v) => !v)} hitSlop={8}>
                 <Text style={[styles.transToggle, mine && styles.transToggleMine]}>
-                  {showOriginal ? 'Show translation' : 'Show original'}
+                  {showOriginal ? tr('telegraph.showTranslation') : tr('telegraph.showOriginal')}
                 </Text>
               </Pressable>
             )}
@@ -706,11 +706,11 @@ function MessageBubble({
         {!mine && item.translationStatus === 'failed' && autoTranslate && (
           <View style={styles.transRetryRow}>
             <Text style={styles.transUnavailable} accessibilityLiveRegion="polite">
-              {translationRetry === 'pending' ? 'Requesting translation…' : translationRetry === 'failed' ? 'Couldn’t confirm the retry.' : 'Translation unavailable.'}
+              {translationRetry === 'pending' ? tr('telegraph.requestingTranslation') : translationRetry === 'failed' ? tr('telegraph.couldntConfirmTheRetry') : tr('telegraph.translationUnavailable')}
             </Text>
             {onRetryTranslation && translationRetry !== 'pending' && (
-              <Pressable accessibilityRole="button" accessibilityLabel="Retry translation" onPress={onRetryTranslation} hitSlop={8}>
-                <Text style={styles.transRetry}>Retry</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel={tr('telegraph.retryTranslation')} onPress={onRetryTranslation} hitSlop={8}>
+                <Text style={styles.transRetry}>{tr('common.retry')}</Text>
               </Pressable>
             )}
           </View>
@@ -721,7 +721,7 @@ function MessageBubble({
       {mine && deliveryStatus === 'sending' && (
         <View style={styles.deliveryRow}>
           <Clock size={11} color={palette.mute} />
-          <Text style={styles.deliverySending}>Sending…</Text>
+          <Text style={styles.deliverySending}>{tr('common.sending')}</Text>
         </View>
       )}
       {/* The plain "Sent" row that stood here is one of OwnMessageStatusRow's states now (below):
@@ -737,8 +737,8 @@ function MessageBubble({
         </Pressable>
       )}
       {mine && deliveryStatus === 'failed' && onCancelPending && (
-        <Pressable accessibilityRole="button" accessibilityLabel="Stop retrying this message" onPress={onCancelPending} style={styles.deliveryRow} hitSlop={8}>
-          <Text style={styles.deliveryFailed}>Stop retrying</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('telegraph.stopRetryingThisMessage')} onPress={onCancelPending} style={styles.deliveryRow} hitSlop={8}>
+          <Text style={styles.deliveryFailed}>{tr('telegraph.stopRetrying')}</Text>
         </Pressable>
       )}
 
@@ -811,7 +811,7 @@ function AddToPlanSheet({
   function handleConfirm() {
     if (!intent.isCurrent()) return;
     if (!selectedTripId || !choices?.some(trip => trip.id === selectedTripId)) {
-      Alert.alert('Select a trip', 'Please choose a trip to add this to.');
+      Alert.alert(tr('telegraph.selectATrip'), tr('telegraph.pleaseChooseTripAdd'));
       return;
     }
     onConfirm(selectedTripId);
@@ -823,15 +823,15 @@ function AddToPlanSheet({
       <Pressable style={sheetStyles.overlay} onPress={onClose} />
       <View style={[sheetStyles.sheet, { paddingBottom: plainInsetForSheets }]}>
         <View style={sheetStyles.handle} />
-        <Text style={sheetStyles.title}>Add to Trip Plan</Text>
+        <Text style={sheetStyles.title}>{tr('telegraph.addToTripPlan')}</Text>
         <Text style={sheetStyles.subtitle} numberOfLines={2}>
           {suggestion.title}
         </Text>
 
-        <Text style={sheetStyles.sectionLabel}>Choose your trip</Text>
+        <Text style={sheetStyles.sectionLabel}>{tr('telegraph.chooseYourTrip')}</Text>
         {failure ? <Text accessibilityRole="alert" style={sheetStyles.hint}>{failure}</Text>
-          : !choices ? <ActivityIndicator accessibilityLabel="Loading your trips" />
-          : !choices.length ? <Text style={sheetStyles.hint}>No trips you own are available.</Text>
+          : !choices ? <ActivityIndicator accessibilityLabel={tr('telegraph.loadingYourTrips')} />
+          : !choices.length ? <Text style={sheetStyles.hint}>{tr('telegraph.noTripsOwnAvailable')}</Text>
           : <FlatList data={choices} style={{maxHeight:240}} keyExtractor={item => item.id}
               renderItem={({item}) => (
                 <Pressable accessibilityRole="radio" accessibilityState={{selected:item.id === selectedTripId}}
@@ -843,10 +843,10 @@ function AddToPlanSheet({
                 </Pressable>
               )} />}
         <Pressable style={sheetStyles.confirmBtn} accessibilityRole="button" onPress={handleConfirm} disabled={!selectedTripId}>
-          <Text style={sheetStyles.confirmLabel}>Add to Plan</Text>
+          <Text style={sheetStyles.confirmLabel}>{tr('telegraph.addToPlan2')}</Text>
         </Pressable>
         <Pressable style={sheetStyles.cancelBtn} accessibilityRole="button" onPress={onClose}>
-          <Text style={sheetStyles.cancelLabel}>Cancel</Text>
+          <Text style={sheetStyles.cancelLabel}>{tr('common.cancel')}</Text>
         </Pressable>
       </View>
     </Modal>
@@ -958,19 +958,19 @@ function ThreadContent({ params, userId, sessionRevision }: {
   function handleBlockPress() {
     if (!otherUserId || blockingUser) return;
     Alert.alert(
-      'Block user?',
-      'They won\'t be able to message you or see your profile. You can manage blocks in Settings → Blocked accounts.',
+      tr('telegraph.blockUser'),
+      tr('telegraph.theyWontAbleMessageSeeProfileCan'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Block',
+          text: tr('common.block'),
           style: 'destructive',
           onPress: async () => {
             if (!telegraphHeader.isCurrent()) return;
             setBlockingUser(true);
             const blocked = await blockUser(otherUserId); if (!activeRoute.current) return; // a block that failed must not look like one
             setBlockingUser(false);
-            if (blocked.ok) router.replace('/messages'); else Alert.alert('Could not block', blockFailedCopy(blocked.error));
+            if (blocked.ok) router.replace('/messages'); else Alert.alert(tr('telegraph.couldNotBlock'), blockFailedCopy(blocked.error));
           },
         },
       ],
@@ -1085,7 +1085,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
   const checkingRequest = isDirect && !!otherUserId && hasOutgoingRequest == null;
   const isWaitingForReply = isDirect && (checkingRequest || hasOutgoingRequest === true);
 
-  const headerTitle = title && title.trim() ? title : 'Chat';
+  const headerTitle = title && title.trim() ? title : tr('telegraph.chat');
 
   // ── Calling (Phases 2–3) — Telegraph DM + Rent a Buddy entry points ────────
   // Buttons appear on eligible DMs and call-eligible RAB booking threads;
@@ -1137,17 +1137,17 @@ function ThreadContent({ params, userId, sessionRevision }: {
     };
     if (callState.phase === 'idle') return start();
 
-    Alert.alert("You're already in a call.", 'What would you like to do?', [
-      { text: 'Return to current call', onPress: () => { if (current()) callActions.setMinimized(false); } },
+    Alert.alert(tr('telegraph.youreAlreadyCall'), tr('telegraph.whatWouldLikeDo'), [
+      { text: tr('telegraph.returnToCurrentCall'), onPress: () => { if (current()) callActions.setMinimized(false); } },
       {
-        text: 'Leave and join new call', style: 'destructive',
+        text: tr('telegraph.leaveJoinNewCall'), style: 'destructive',
         onPress: async () => {
           if (!current()) return;
           await callActions.hangUp();
           await start();
         },
       },
-      { text: 'Cancel', style: 'cancel' },
+      { text: tr('common.cancel'), style: 'cancel' },
     ]);
   }, [id, userId, otherUserId, callState.phase, callActions, callContextType, canShowCallButtons,
     dmProfile?.name, dmProfile?.handle, dmProfile?.avatarUrl, headerTitle, telegraphHeader.isCurrent]);
@@ -1188,7 +1188,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
   useFocusEffect(useCallback(() => () => { requestedJump.current = null; }, []));
   const unavailable = () => {
     requestedJump.current = null;
-    Alert.alert('Message unavailable', 'This message is not in the loaded conversation.');
+    Alert.alert(tr('telegraph.messageUnavailable'), tr('telegraph.thisMessageNotLoadedConversation'));
   };
   function jumpToDrawerMessage(messageId: string) {
     const index = currentRows.current.findIndex(row => row._t === 'msg' && row.data.threadId === id &&
@@ -1343,7 +1343,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
 
   // Handle delete for me from the action sheet
   const handleDeleteForMe = useCallback(async (msgId: string) => {
-    const deleted = await deleteMessage(msgId); if (!deleted.ok) Alert.alert('Not deleted', deleted.message ?? 'That message could not be deleted. Everyone in this conversation can still see it.'); // a refused delete used to close the sheet in silence, as if it had worked
+    const deleted = await deleteMessage(msgId); if (!deleted.ok) Alert.alert(tr('telegraph.notDeleted'), deleted.message ?? tr('telegraph.thatMessageCouldNotDeletedEveryoneConversation')); // a refused delete used to close the sheet in silence, as if it had worked
     reload();
   }, [reload]);
 
@@ -1354,7 +1354,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
       return; // said by the check; the words stay in the field
     }
     if (mediaPicker.media !== null && encrypted) {
-      Alert.alert('Media unavailable in encrypted chats', 'This message was not uploaded. You can send encrypted text in this conversation.');
+      Alert.alert(tr('telegraph.mediaUnavailableEncryptedChats'), tr('telegraph.thisMessageNotUploadedCanSendEncrypted'));
       return;
     }
 
@@ -1453,8 +1453,8 @@ function ThreadContent({ params, userId, sessionRevision }: {
       suggestion.title,
       suggestion.reason + (suggestion.location_context ? `\n\n📍 ${suggestion.location_context}` : ''),
       [
-        { text: 'Explore in Discovery', onPress: () => router.push('/(tabs)/discovery' as any) },
-        { text: 'OK', style: 'cancel' },
+        { text: tr('telegraph.exploreInDiscovery'), onPress: () => router.push('/(tabs)/discovery' as any) },
+        { text: tr('common.ok'), style: 'cancel' },
       ],
     );
   }, []);
@@ -1477,14 +1477,14 @@ function ThreadContent({ params, userId, sessionRevision }: {
     // (census-telegraph T295 §45c): no server identity projection carries it.
     const directSubtitle = isDmBlocked ? null : headerSubtitle(telegraphHeader.other, []);
     const subtitle = threadType === 'trip'
-      ? (memberCount !== null ? `${memberCount} members` : 'Trip Chat')
+      ? (memberCount !== null ? tr('telegraph.members', { count: memberCount }) : tr('telegraph.tripChat'))
       : threadType === 'circle'
-        ? (memberCount !== null ? `${memberCount} members` : 'Trusted Circle')
+        ? (memberCount !== null ? tr('telegraph.members', { count: memberCount }) : tr('telegraph.trustedCircle'))
         : directSubtitle;
 
     return (
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-        <Pressable style={styles.backBtn} onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Back" hitSlop={8}>
+        <Pressable style={styles.backBtn} onPress={() => router.back()} accessibilityRole="button" accessibilityLabel={tr('common.back')} hitSlop={8}>
           <ArrowLeft size={20} color={palette.recvText} />
         </Pressable>
 
@@ -1515,7 +1515,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
           </View>
         )}
 
-        <Pressable accessibilityRole={isDirect && dmProfile?.handle && !isDmBlocked ? "button" : "header"} accessibilityLabel={displayName || "Conversation"}
+        <Pressable accessibilityRole={isDirect && dmProfile?.handle && !isDmBlocked ? "button" : "header"} accessibilityLabel={displayName || tr('telegraph.conversation')}
           style={styles.headerMeta}
           onPress={isDirect && dmProfile?.handle && !isDmBlocked ? () => router.push(`/u/${dmProfile!.handle}` as any) : undefined}
           disabled={!isDirect || !dmProfile?.handle || isDmBlocked}
@@ -1544,7 +1544,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
               E2EE_VERIFICATION_UI_ENABLED ? (
                 <Pressable
                   hitSlop={8}
-                  accessibilityLabel="End-to-end encrypted. Tap to verify safety number."
+                  accessibilityLabel={tr('telegraph.endEndEncryptedTapVerifySafetyNumber')}
                   onPress={() => {
                     router.push({
                       pathname: '/safety-number',
@@ -1555,7 +1555,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
                   <Lock size={13} color={palette.operational} />
                 </Pressable>
               ) : (
-                <Lock size={13} color={palette.operational} accessibilityLabel="End-to-end encrypted" />
+                <Lock size={13} color={palette.operational} accessibilityLabel={tr('telegraph.endToEndEncrypted')} />
               )
             )}
           </View>
@@ -1563,7 +1563,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
             {compact ? (
               <>
                 <Zap size={9} color={palette.operational} fill={palette.operational} />
-                <Text style={styles.headerTag}>Telegraph</Text>
+                <Text style={styles.headerTag}>{tr('telegraph.telegraph')}</Text>
               </>
             ) : (
               subtitle ? (
@@ -1590,7 +1590,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
                 hitSlop={8}
                 style={styles.headerIconBtn}
                 accessibilityRole="button"
-                accessibilityLabel="Look back on this night"
+                accessibilityLabel={tr('telegraph.lookBackNight')}
                 testID="telegraph-open-recap"
                 onPress={() => setShowRecap(true)}
               >
@@ -1601,7 +1601,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
               hitSlop={8}
               style={styles.headerIconBtn}
               accessibilityRole="button"
-              accessibilityLabel="Shared content and search"
+              accessibilityLabel={tr('telegraph.sharedContentAndSearch')}
               testID="telegraph-open-content-drawer"
               onPress={() => setShowContentDrawer(true)}
             >
@@ -1613,7 +1613,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
                   hitSlop={8}
                   style={styles.headerIconBtn}
                   accessibilityRole="button"
-                  accessibilityLabel="Start voice call"
+                  accessibilityLabel={tr('telegraph.startVoiceCall')}
                   onPress={() => { void startThreadCall('voice'); }}
                 >
                   <Phone size={18} color={palette.operational} />
@@ -1622,31 +1622,31 @@ function ThreadContent({ params, userId, sessionRevision }: {
                   hitSlop={8}
                   style={styles.headerIconBtn}
                   accessibilityRole="button"
-                  accessibilityLabel="Start video call"
+                  accessibilityLabel={tr('telegraph.startVideoCall')}
                   onPress={() => { void startThreadCall('video'); }}
                 >
                   <Video size={18} color={palette.operational} />
                 </Pressable>
               </>
             )}
-            <Pressable hitSlop={8} style={styles.headerIconBtn} onPress={() => setShowTranslationSheet(true)} accessibilityRole="button" accessibilityLabel="Translation settings">
+            <Pressable hitSlop={8} style={styles.headerIconBtn} onPress={() => setShowTranslationSheet(true)} accessibilityRole="button" accessibilityLabel={tr('telegraph.translationSettings')}>
               <Languages size={18} color={autoTranslate ? palette.operational : palette.mute} />
             </Pressable>
             <Pressable
               hitSlop={8}
               style={styles.headerIconBtn}
-              accessibilityLabel={threadIsMuted ? 'Unmute thread' : 'Mute thread'}
-              accessibilityHint="Long press for notification options"
+              accessibilityLabel={threadIsMuted ? tr('telegraph.unmuteThread') : tr('telegraph.muteThread')}
+              accessibilityHint={tr('telegraph.longPressNotificationOptions')}
               onLongPress={() => setShowNotificationSheet(true)}
               onPress={async () => {
                 const next = !threadIsMuted;
                 const r = await muteThread(id ?? '', next); // the icon shows what the server holds, not what was asked
-                if (r.ok) setThreadIsMuted(next); else Alert.alert(next ? 'Could not mute' : 'Could not unmute', r.message ?? 'Nothing was changed. Please try again.');
+                if (r.ok) setThreadIsMuted(next); else Alert.alert(next ? tr('telegraph.couldNotMute') : tr('telegraph.couldNotUnmute'), r.message ?? tr('telegraph.nothingChangedPleaseTryAgain'));
               }}
             >
               <VolumeX size={18} color={threadIsMuted ? palette.operational : palette.mute} />
             </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel="Conversation safety and settings" style={styles.headerIconBtn} onPress={() => setShowSafetySheet(true)} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('telegraph.conversationSafetyAndSettings')} style={styles.headerIconBtn} onPress={() => setShowSafetySheet(true)} hitSlop={8}>
               <MoreVertical size={18} color={palette.mute} />
             </Pressable>
           </View>
@@ -1662,11 +1662,11 @@ function ThreadContent({ params, userId, sessionRevision }: {
         <View style={styles.quickBar}>
           <Pressable style={styles.quickBtn} onPress={() => router.push(`/trip/${contextId}` as any)}>
             <Globe size={12} color={palette.operational} />
-            <Text style={styles.quickBtnText}>View Trip</Text>
+            <Text style={styles.quickBtnText}>{tr('telegraph.viewTrip')}</Text>
           </Pressable>
           <Pressable style={styles.quickBtn} onPress={handlePlanMeetupButton}>
             <CalendarClock size={12} color={palette.operational} />
-            <Text style={styles.quickBtnText}>Add Plan</Text>
+            <Text style={styles.quickBtnText}>{tr('telegraph.addPlan')}</Text>
           </Pressable>
         </View>
       );
@@ -1677,7 +1677,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
           {/* /circle/<id> is not a route — the circle screen is /circle (beta-audit fix) */}
           <Pressable style={styles.quickBtn} onPress={() => router.push('/circle' as any)}>
             <Users size={12} color={palette.operational} />
-            <Text style={styles.quickBtnText}>View Circle</Text>
+            <Text style={styles.quickBtnText}>{tr('telegraph.viewCircle2')}</Text>
           </Pressable>
           {/* Share Discovery hidden until the picker flow is built (beta-audit) */}
         </View>
@@ -1708,9 +1708,9 @@ function ThreadContent({ params, userId, sessionRevision }: {
             }}
             onPress={reload}
             accessibilityRole="button"
-            accessibilityLabel="Retry loading messages"
+            accessibilityLabel={tr('telegraph.retryLoadingMessages')}
           >
-            <Text style={{ ...t.bodyStrong, color: palette.operational }}>Try again</Text>
+            <Text style={{ ...t.bodyStrong, color: palette.operational }}>{tr('common.tryAgain')}</Text>
           </Pressable>
         </View>
       </View>
@@ -1721,9 +1721,9 @@ function ThreadContent({ params, userId, sessionRevision }: {
     <KeyboardSafeScrollView style={styles.screen}>
       <ThreadHeader />
       {!telegraphHeader.loading && !threadType && (
-        <Pressable accessibilityRole="button" accessibilityLabel="Retry conversation details"
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('telegraph.retryConversationDetails')}
           onPress={telegraphHeader.retry} style={styles.waitingBanner}>
-          <Text style={styles.waitingBannerText}>Conversation details unavailable. Tap to retry.</Text>
+          <Text style={styles.waitingBannerText}>{tr('telegraph.conversationDetailsUnavailableTapRetry')}</Text>
         </Pressable>
       )}
       {threadType === 'rent_buddy_booking' && contextId && (
@@ -1738,14 +1738,14 @@ function ThreadContent({ params, userId, sessionRevision }: {
       {/* Telegraph §2.2 / §3: the Shared Context Rail sits between the header
           and the message stream. It renders nothing when there is no mutual
           canonical state, and nothing when the read failed. */}
-      {id ? <SafetyModeBar threadId={id} refreshKey={messages[messages.length - 1]?.id ?? null} onCall={canShowCallButtons ? () => { void startThreadCall('voice'); } : undefined} onBlockOrReport={() => setShowSafetySheet(true)} onLocationScope={() => setTypedCompose('LOCATION_SCOPE')} onModeChange={(s) => setSafetyQuiet(s.deprioritizeEntertainment)} senderLabel={(uid) => senderLabelFor(messages, uid, userId ?? null)} onUnconfirmed={() => void reload()} /> : null}{id ? <SharedContextRail threadId={id} key={bookingTransitionKey ?? 'rail'} scrolled={railCollapsed} onOpenObject={item => void openSharedContextItem(item)} onSeeAll={() => setShowConversationContext(true)} /> : null}<TelegraphConnectionBanner />{/* §30A.15: says when messages cannot arrive; nothing while fine */}
+      {id ? <SafetyModeBar threadId={id} viewerId={userId ?? null} refreshKey={messages[messages.length - 1]?.id ?? null} onCall={canShowCallButtons ? () => { void startThreadCall('voice'); } : undefined} onBlockOrReport={() => setShowSafetySheet(true)} onLocationScope={() => setTypedCompose('LOCATION_SCOPE')} onModeChange={(s) => setSafetyQuiet(s.deprioritizeEntertainment)} senderLabel={(uid) => senderLabelFor(messages, uid, userId ?? null)} onUnconfirmed={() => void reload()} /> : null}{id ? <SharedContextRail threadId={id} key={bookingTransitionKey ?? 'rail'} scrolled={railCollapsed} onOpenObject={item => void openSharedContextItem(item)} onSeeAll={() => setShowConversationContext(true)} /> : null}<TelegraphConnectionBanner />{/* §30A.15: says when messages cannot arrive; nothing while fine */}
       {id ? <ConversationContext threadId={id} expanded={showConversationContext} onExpanded={setShowConversationContext} onOpenObject={item => void openSharedContextItem(item)} actions={{
-        CREATE_PLAN: { label: 'Plan a meetup', run: handlePlanMeetupButton },
-        ADD_TO_TRIP: { label: 'Plan a trip meetup', run: handlePlanMeetupButton },
-        MEET_HERE: { label: 'Choose a meeting point', run: () => setTypedCompose('LOCATION') },
-        SHARE_LOCATION: { label: 'Share a timed location', run: () => setTypedCompose('LOCATION_SCOPE') },
-        SHARE_AVAILABILITY: { label: 'Manage availability', run: () => router.push('/messages/nearby' as never) },
-        SHARE_PLACE: { label: 'Find a place to share', run: () => router.push('/(tabs)/discovery' as never) },
+        CREATE_PLAN: { label: tr('telegraph.planAMeetup'), run: handlePlanMeetupButton },
+        ADD_TO_TRIP: { label: tr('telegraph.planATripMeetup'), run: handlePlanMeetupButton },
+        MEET_HERE: { label: tr('telegraph.chooseAMeetingPoint'), run: () => setTypedCompose('LOCATION') },
+        SHARE_LOCATION: { label: tr('telegraph.shareATimedLocation'), run: () => setTypedCompose('LOCATION_SCOPE') },
+        SHARE_AVAILABILITY: { label: tr('telegraph.manageAvailability'), run: () => router.push('/messages/nearby' as never) },
+        SHARE_PLACE: { label: tr('telegraph.findPlaceShare'), run: () => router.push('/(tabs)/discovery' as never) },
       }} /> : null}
 
       {/* Telegraph §2.2's optional coordination panel / §9's coordination
@@ -1768,7 +1768,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
         contentContainerStyle={styles.list}
         ListEmptyComponent={
           <View style={styles.center}>
-            <Text style={styles.emptyText}>No messages yet. Say hello!</Text>
+            <Text style={styles.emptyText}>{tr('telegraph.noMessagesYetSayHello')}</Text>
           </View>
         }
         onScroll={(e) => {
@@ -1789,7 +1789,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
               <MessageEntrance animate={shouldAnimateMessage(m.clientId ?? m.id, m.createdAt)}>
                 <CallHistoryMessage
                   subtype={m.subtype}
-                  body={m.body ?? null}
+                  body={m.body ?? null} kind={m.callKind}
                   mine={mine}
                   onCallBack={
                     m.subtype === 'call_missed' && !mine && canShowCallButtons
@@ -1893,7 +1893,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
                 onDismissAiCard={(msgId) => setDismissedAiMsgIds((prev) => new Set([...prev, msgId]))}
                 deliveryStatus={mine ? (m.deliveryStatus ?? null) : null} sendFailure={mine ? (m.sendFailure ?? null) : null}
                 onRetry={mine && m.clientId ? () => retrySend(m.clientId!) : undefined}
-                onCancelPending={mine && m.clientId ? () => { void cancelSend(m.clientId!).catch(() => Alert.alert('Could not stop retrying', 'Try again when secure storage is available.')); } : undefined}
+                onCancelPending={mine && m.clientId ? () => { void cancelSend(m.clientId!).catch(() => Alert.alert(tr('telegraph.couldNotStopRetrying'), tr('telegraph.tryAgainWhenSecureStorageAvailable'))); } : undefined}
                 translationRetry={translationRetryState(m)}
                 onRetryTranslation={!mine && m.id ? () => { void retry(m.id); } : undefined}
                 currentUserId={userId ?? undefined}
@@ -1924,12 +1924,12 @@ function ThreadContent({ params, userId, sessionRevision }: {
           style={styles.jumpFab}
           onPress={viewport.jumpToLatest}
           accessibilityRole="button"
-          accessibilityLabel={viewport.newMessageCount ? `${viewport.newMessageCount} new messages. Jump to latest` : 'Jump to latest message'}
+          accessibilityLabel={viewport.newMessageCount ? tr('telegraph.newMessagesJumpLatest', { count: viewport.newMessageCount }) : tr('telegraph.jumpToLatestMessage')}
           testID="chat-new-messages"
           hitSlop={8}
         >
           <ChevronDown size={18} color={palette.recvText} />
-          {viewport.newMessageCount > 0 ? <Text style={{ color: palette.recvText }}>{viewport.newMessageCount} new</Text> : null}
+          {viewport.newMessageCount > 0 ? <Text style={{ color: palette.recvText }}>{tr('telegraph.new', { newMessageCount: viewport.newMessageCount })}</Text> : null}
         </Pressable>
       )}
 
@@ -1938,8 +1938,8 @@ function ThreadContent({ params, userId, sessionRevision }: {
         <View style={styles.typingRow} testID="chat-typing" accessibilityLiveRegion="polite">
           <Text style={styles.typingText}>
             {typingUserIds.length === 1 && dmProfile?.name
-              ? `${dmProfile.name} is typing…`
-              : 'Someone is typing…'}
+              ? tr('telegraph.isTyping', { name: dmProfile.name })
+              : tr('telegraph.someoneIsTyping')}
           </Text>
         </View>
       )}
@@ -1949,9 +1949,9 @@ function ThreadContent({ params, userId, sessionRevision }: {
         <View style={styles.waitingBanner}>
           <Clock size={14} color={palette.scheme === 'dark' ? '#F2C66D' : '#92400E'} />
           <Text style={styles.waitingBannerText}>
-            {checkingRequest ? requestError ?? 'Checking request status…' : 'Waiting for reply — your message is in their requests.'}
+            {checkingRequest ? requestError ?? tr('telegraph.checkingRequestStatus') : tr('telegraph.waitingReplyMessageTheirRequests')}
           </Text>
-          {requestError ? <Pressable accessibilityRole="button" onPress={reloadOutgoingRequest}><Text style={styles.waitingBannerText}>Retry</Text></Pressable> : null}
+          {requestError ? <Pressable accessibilityRole="button" onPress={reloadOutgoingRequest}><Text style={styles.waitingBannerText}>{tr('common.retry')}</Text></Pressable> : null}
           {outgoingRequestId ? <CancelRequestButton requestId={outgoingRequestId} refreshing={refreshingRequest} isCurrent={currentRequest}
             onCancelled={reloadOutgoingRequest} onRecheck={reloadOutgoingRequest} /> : null}
         </View>
@@ -1962,7 +1962,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
         <View style={styles.failedBanner}>
           <AlertCircle size={14} color="#EF4444" />
           <Text style={styles.failedBannerText} numberOfLines={1}>
-            Failed to send: "{lastSentMessage}"
+            {tr('telegraph.failedToSend', { lastSentMessage })}
           </Text>
           <Pressable
             style={styles.failedRetryBtn}
@@ -1973,7 +1973,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
             }}
           >
             <RefreshCw size={12} color="#EF4444" />
-            <Text style={styles.failedRetryText}>Retry</Text>
+            <Text style={styles.failedRetryText}>{tr('common.retry')}</Text>
           </Pressable>
         </View>
       )}
@@ -2021,13 +2021,13 @@ function ThreadContent({ params, userId, sessionRevision }: {
             )}
             <Text style={styles.attachPreviewLabel} numberOfLines={1}>
               {mediaPicker.state === 'uploading'
-                ? `Uploading… ${Math.round((mediaPicker.uploadProgress ?? 0) * 100)}%`
+                ? tr('telegraph.uploading', { uploadProgress: Math.round((mediaPicker.uploadProgress ?? 0) * 100) })
                 : mediaPicker.state === 'failed'
-                ? (mediaPicker.uploadError ?? 'Upload failed — tap retry')
-                : mediaPicker.media.mediaType === 'video' ? 'Video attached' : 'Image attached'}
+                ? (mediaPicker.uploadError ?? tr('telegraph.uploadFailedTapRetry'))
+                : mediaPicker.media.mediaType === 'video' ? tr('telegraph.videoAttached') : tr('telegraph.imageAttached')}
             </Text>
           </View>
-          <Pressable onPress={mediaPicker.clearMedia} accessibilityRole="button" accessibilityLabel="Remove attachment" hitSlop={8}>
+          <Pressable onPress={mediaPicker.clearMedia} accessibilityRole="button" accessibilityLabel={tr('telegraph.removeAttachment')} hitSlop={8}>
             <X size={16} color={palette.mute} />
           </Pressable>
         </View>
@@ -2038,13 +2038,13 @@ function ThreadContent({ params, userId, sessionRevision }: {
           <View style={styles.replyBarAccent} />
           <View style={{ flex: 1 }}>
             <Text style={styles.replyBarSender} numberOfLines={1}>
-              {replyingTo.senderName ?? 'Someone'}
+              {replyingTo.senderName ?? tr('common.someone')}
             </Text>
             <Text style={styles.replyBarBody} numberOfLines={1}>
               {actionPreview(replyingTo) ?? replyingTo.displayBody ?? replyingTo.body ?? ''}
             </Text>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="Cancel reply" onPress={() => setReplyingTo(null)} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('telegraph.cancelReply')} onPress={() => setReplyingTo(null)} hitSlop={8}>
             <X size={16} color={palette.mute} />
           </Pressable>
         </View>
@@ -2058,7 +2058,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
         visible={showPlusMenu} deprioritizeEntertainment={safetyQuiet} // §15.2: GIF is put away while safety mode is raised
         portavaTrips={{ available: tripComposer.available, onSelect: () => {
           setShowPlusMenu(false);
-          if (!tripComposer.open()) Alert.alert('Trip sharing unavailable', 'Reopen this conversation after signing in to share a trip.');
+          if (!tripComposer.open()) Alert.alert(tr('telegraph.tripSharingUnavailable'), tr('telegraph.reopenConversationAfterSigningShare'));
         } }}
         onClose={() => setShowPlusMenu(false)}
         onSelect={async (entryId) => {
@@ -2098,7 +2098,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
           const res = await sendTypedFromChat(id, kind, payload, chatEncrypted, cancelled); const ok = res.state === 'sent'; if (servedByMeetAt) reportMeetAtSend(ok); reportThreadSend(id, ok); // §45 G320 (no-op without consent)
           // One without a confirmation may be in the chat already.
           if (res.state === 'sent' || res.state === 'unconfirmed') void reload();
-          if (res.state === 'sent') { if (res.earlier) { showAlert('Already in the chat', res.earlier, [{ text: 'OK', onPress: () => tellOtherShares(res.otherShares, () => void reload(), false) }]); return false; } if (res.anyway) tellSentAnyway({ ...res, anyway: res.anyway }, kind, payload, () => void reload()); else tellOtherShares(res.otherShares, () => void reload()); return true; }
+          if (res.state === 'sent') { if (res.earlier) { showAlert(tr('telegraph.alreadyInTheChat'), res.earlier, [{ text: tr('common.ok'), onPress: () => tellOtherShares(res.otherShares, () => void reload(), false) }]); return false; } if (res.anyway) tellSentAnyway({ ...res, anyway: res.anyway }, kind, payload, () => void reload()); else tellOtherShares(res.otherShares, () => void reload()); return true; }
           tellNotSent(res, id);
           return res.state === 'ended'; // false: the sheet stays open and keeps the words
         }}
@@ -2136,7 +2136,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
           onPress={() => setShowPlusMenu(true)}
           hitSlop={6}
           accessibilityRole="button"
-          accessibilityLabel="Add to this message"
+          accessibilityLabel={tr('telegraph.addToThisMessage')}
           testID="telegraph-composer-plus"
         >
           <Paperclip size={18} color={mediaPicker.media ? palette.operational : palette.mute} />
@@ -2144,7 +2144,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
 
         {/* Plan meetup button */}
         {isAcceptedMember && (
-          <Pressable style={styles.composeIconBtn} onPress={handlePlanMeetupButton} accessibilityRole="button" accessibilityLabel="Plan a meetup" hitSlop={6}>
+          <Pressable style={styles.composeIconBtn} onPress={handlePlanMeetupButton} accessibilityRole="button" accessibilityLabel={tr('telegraph.planAMeetup')} hitSlop={6}>
             <CalendarClock size={18} color={palette.operational} />
           </Pressable>
         )}
@@ -2160,7 +2160,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
             style={styles.composeIconBtn}
             onPress={() => setShowCompassTray(true)}
             hitSlop={6}
-            accessibilityLabel="Ask Compass for recommendations"
+            accessibilityLabel={tr('telegraph.askCompassForRecommendations')}
           >
             <Bot size={18} color={palette.operational} />
           </Pressable>
@@ -2169,7 +2169,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
         <MentionInput
           ref={mentionRef}
           style={[styles.inputField, isWaitingForReply && { opacity: 0.45 }]}
-          placeholder={checkingRequest ? 'Request status unavailable' : isWaitingForReply ? 'Waiting for reply…' : 'Write a Telegraph…'}
+          placeholder={checkingRequest ? tr('telegraph.requestStatusUnavailable') : isWaitingForReply ? tr('telegraph.waitingForReply') : tr('telegraph.writeATelegraph')}
           placeholderTextColor={palette.faint}
           value={input}
           onChangeText={(text) => { setInput(text); notifyTyping(text.trim().length > 0 && dataSaver.mayLoad('typing')); }}
@@ -2194,7 +2194,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
           <Pressable
             style={[styles.sendBtn, (hasInput && !sendBusy && !isWaitingForReply) ? styles.sendBtnActive : styles.sendBtnDisabled]}
             onPress={handleSend}
-            accessibilityRole="button" accessibilityLabel="Send message"
+            accessibilityRole="button" accessibilityLabel={tr('telegraph.sendMessage')}
             accessibilityState={{ busy: sendBusy }}
             disabled={!hasInput || sendBusy || isWaitingForReply}
           >
@@ -2248,7 +2248,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
         onToggleMute={async () => {
           const next = !threadIsMuted;
           const r = await muteThread(id ?? '', next); // the toggle shows what the server holds, not what was asked
-          if (r.ok) setThreadIsMuted(next); else Alert.alert(next ? 'Could not mute' : 'Could not unmute', r.message ?? 'Nothing was changed. Please try again.');
+          if (r.ok) setThreadIsMuted(next); else Alert.alert(next ? tr('telegraph.couldNotMute') : tr('telegraph.couldNotUnmute'), r.message ?? tr('telegraph.nothingChangedPleaseTryAgain'));
         }}
         hideAiSuggestions={hideAiSuggestions}
         onToggleHideAi={toggleHideAiSuggestions}
@@ -2258,7 +2258,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
           setBlockingUser(true);
           const blocked = await blockUser(otherUserId); if (!activeRoute.current) return; // a block that failed must not look like one
           setBlockingUser(false);
-          if (blocked.ok) router.replace('/messages'); else Alert.alert('Could not block', blockFailedCopy(blocked.error));
+          if (blocked.ok) router.replace('/messages'); else Alert.alert(tr('telegraph.couldNotBlock'), blockFailedCopy(blocked.error));
         } : undefined}
         onLeave={isGroupThread ? async () => {
           if (!telegraphHeader.isCurrent()) return;
@@ -2266,7 +2266,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
           if (!telegraphHeader.isCurrent()) return;
           const left = await leaveThread(id ?? '');
           if (!telegraphHeader.isCurrent()) return; // leave the screen only once the server has let you go
-          if (left.ok) router.replace('/messages'); else Alert.alert(...leaveFailedCopy(left, 'Could not leave', 'You are still in this conversation.'));
+          if (left.ok) router.replace('/messages'); else Alert.alert(...leaveFailedCopy(left, tr('telegraph.couldNotLeave'), tr('telegraph.youStillConversation')));
         } : undefined}
         onDeleteForMe={isDirect ? async () => {
           // Direct threads only: leaving a DM removes it from your inbox
@@ -2277,10 +2277,10 @@ function ThreadContent({ params, userId, sessionRevision }: {
           if (!telegraphHeader.isCurrent()) return;
           const left = await leaveThread(id ?? '');
           if (!telegraphHeader.isCurrent()) return; // remove it only once the server has
-          if (left.ok) router.replace('/messages'); else Alert.alert(...leaveFailedCopy(left, 'Could not delete', 'The conversation is still in your inbox.'));
+          if (left.ok) router.replace('/messages'); else Alert.alert(...leaveFailedCopy(left, tr('telegraph.couldNotDelete'), tr('telegraph.theConversationStillInbox')));
         } : undefined}
         onReport={async (reason: string) => {
-          const r = await reportThread(id ?? '', reason); Alert.alert(r.ok ? 'Report submitted' : 'Report not sent', r.ok ? 'Thank you — our team will review this conversation.' : (r.message ?? 'Nothing was filed. Please try again.'));
+          const r = await reportThread(id ?? '', reason); Alert.alert(r.ok ? tr('telegraph.reportSubmitted') : tr('telegraph.reportNotSent'), r.ok ? tr('telegraph.thankOurTeamWillReviewConversation') : (r.message ?? tr('telegraph.nothingFiledPleaseTryAgain')));
         }}
       />
 
@@ -2300,11 +2300,11 @@ function ThreadContent({ params, userId, sessionRevision }: {
         onSave={(msg) => {
           if (!id) return;
           saveMessage(id, msg.id).then((r) => {
-            if (r.ok) Alert.alert('Saved', 'Message saved to your collection.', [{ text: 'OK' }, { text: 'View saved', onPress: () => router.push('/messages/saved' as never) }]);
-            else Alert.alert('Error', r.message ?? 'Could not save message.');
+            if (r.ok) Alert.alert(tr('telegraph.saved'), tr('telegraph.messageSavedCollection'), [{ text: tr('common.ok') }, { text: tr('telegraph.viewSaved'), onPress: () => router.push('/messages/saved' as never) }]);
+            else Alert.alert(tr('common.error'), r.message ?? tr('telegraph.couldNotSaveMessage'));
           });
         }}
-        onUnsent={() => { void reload(); }} onEdit={(m) => setEditingMsg(m)} onHistory={(m) => setHistoryMsg(m)} canEdit={canEditMessage(actionMsg, actionMsgMine, treatAsE2eeForEdit(conversationProjection))} blockLabel={isDirect && otherUserId ? 'Block this person' : undefined} onBlockSender={isDirect && otherUserId ? () => { void (async () => { if (!telegraphHeader.isCurrent()) return; setBlockingUser(true); const blocked = await blockUser(otherUserId); if (!activeRoute.current) return; setBlockingUser(false); if (blocked.ok) router.replace('/messages'); else Alert.alert('Could not block', blockFailedCopy(blocked.error)); })(); } : undefined}
+        onUnsent={() => { void reload(); }} onEdit={(m) => setEditingMsg(m)} onHistory={(m) => setHistoryMsg(m)} canEdit={canEditMessage(actionMsg, actionMsgMine, treatAsE2eeForEdit(conversationProjection))} blockLabel={isDirect && otherUserId ? tr('telegraph.blockThisPerson2') : undefined} onBlockSender={isDirect && otherUserId ? () => { void (async () => { if (!telegraphHeader.isCurrent()) return; setBlockingUser(true); const blocked = await blockUser(otherUserId); if (!activeRoute.current) return; setBlockingUser(false); if (blocked.ok) router.replace('/messages'); else Alert.alert(tr('telegraph.couldNotBlock'), blockFailedCopy(blocked.error)); })(); } : undefined}
         onForward={flagEnabled('telegraph_forwarding_enabled') && actionMsg && !actionMsg.deleted && actionMsg.deliveryStatus !== 'sending' && actionMsg.deliveryStatus !== 'failed' && !isE2ee ? (msg) => closeThenNavigate(() => setActionMsg(null), { pathname: '/messages/conversation-tools', params: { threadId: id, messageId: msg.id, mode: 'forward' } } as never) : undefined}
         onForwardPermission={flagEnabled('telegraph_forwarding_enabled') && actionMsg && !actionMsg.deleted && actionMsg.deliveryStatus !== 'sending' && actionMsg.deliveryStatus !== 'failed' && !isE2ee ? (msg) => closeThenNavigate(() => setActionMsg(null), { pathname: '/messages/conversation-tools', params: { threadId: id, messageId: msg.id, mode: 'permission' } } as never) : undefined}
         receipt={actionMsgMine && actionMsg ? receiptForLongPress(actionMsg) : null}
@@ -2389,7 +2389,7 @@ const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
     fontSize: 11,
     fontFamily: 'Courier',
     marginBottom: 2,
-    marginLeft: 2,
+    marginStart: 2,
   },
 
   list: { paddingHorizontal: space.lg, paddingVertical: space.md },
@@ -2402,12 +2402,12 @@ const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
     backgroundColor: p.recvBubble,
     borderWidth: 1,
     borderColor: p.recvBorder,
-    borderBottomLeftRadius: TG_SPACING.bubbleTail,
+    borderBottomStartRadius: TG_SPACING.bubbleTail,
   },
-  bubbleMine: { backgroundColor: p.sentBubble, borderBottomRightRadius: TG_SPACING.bubbleTail },
+  bubbleMine: { backgroundColor: p.sentBubble, borderBottomEndRadius: TG_SPACING.bubbleTail },
   // Middle-of-group bubbles keep fully rounded corners (no tail)
-  bubbleOtherMid: { borderBottomLeftRadius: TG_SPACING.bubbleRadius },
-  bubbleMineMid: { borderBottomRightRadius: TG_SPACING.bubbleRadius },
+  bubbleOtherMid: { borderBottomStartRadius: TG_SPACING.bubbleRadius },
+  bubbleMineMid: { borderBottomEndRadius: TG_SPACING.bubbleRadius },
 
   bubbleText: { ...t.body, color: p.recvText, lineHeight: 21, flexShrink: 1, flexWrap: 'wrap' },
   bubbleTextMine: { color: p.sentText },
@@ -2436,7 +2436,7 @@ const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
 
   jumpFab: {
     position: 'absolute',
-    right: space.lg,
+    end: space.lg,
     bottom: 130,
     minWidth: avatar.s40, height: avatar.s40, paddingHorizontal: space.sm, flexDirection: 'row', gap: 4,
     borderRadius: avatar.s40 / 2,
@@ -2608,13 +2608,13 @@ const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
   quickBtnText: { ...t.small, color: p.operational, fontSize: 11, fontWeight: '600' },
 
   // Read receipt
-  receiptRow: { flexDirection: 'row', alignItems: 'center', gap: 3, alignSelf: 'flex-end', marginTop: 2, paddingRight: 2 },
-  readerAvatarRow: { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-end', marginTop: 2, paddingRight: 2 },
+  receiptRow: { flexDirection: 'row', alignItems: 'center', gap: 3, alignSelf: 'flex-end', marginTop: 2, paddingEnd: 2 },
+  readerAvatarRow: { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-end', marginTop: 2, paddingEnd: 2 },
   receiptSent: { fontSize: 10, color: p.operational, fontFamily: 'Courier' },
   receiptFailRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   receiptFail: { fontSize: 10, color: '#EF4444', fontFamily: 'Courier' },
 
-  deliveryRow: { flexDirection: 'row', alignItems: 'center', gap: 3, alignSelf: 'flex-end', marginTop: 2, paddingRight: 2 },
+  deliveryRow: { flexDirection: 'row', alignItems: 'center', gap: 3, alignSelf: 'flex-end', marginTop: 2, paddingEnd: 2 },
   deliverySending: { fontSize: 10, color: p.mute, fontFamily: 'Courier' },
   deliverySent: { fontSize: 10, color: p.operational, fontFamily: 'Courier' },
   deliveryFailed: { fontSize: 10, color: '#EF4444', fontFamily: 'Courier', fontWeight: '600' },

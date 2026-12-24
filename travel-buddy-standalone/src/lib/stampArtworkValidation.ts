@@ -38,7 +38,7 @@ export function validateSvgContent(svgString: string): ValidationResult {
   const errors: string[] = [];
   for (const pattern of UNSAFE_SVG_PATTERNS) {
     if (pattern.test(svgString)) {
-      errors.push(`Unsafe SVG pattern detected: ${pattern.toString()}`);
+      errors.push(tr('stamps.unsafeSvgPatternDetected', { pattern: pattern.toString() }));
       break; // one error is sufficient — fail fast
     }
   }
@@ -70,7 +70,7 @@ export function validateArtworkImageUrl(
   if (mimeType) {
     if (!ALLOWED_MIME_TYPES.has(mimeType.toLowerCase())) {
       errors.push(
-        `Unrecognized file type "${mimeType}". Allowed: ${[...ALLOWED_MIME_TYPES].join(', ')}`,
+        tr('stamps.unrecognizedFileTypeAllowed', { mimeType, value: [...ALLOWED_MIME_TYPES].join(', ') }),
       );
     }
   } else {
@@ -78,8 +78,8 @@ export function validateArtworkImageUrl(
     const allowed = ALLOWED_EXTENSIONS.some((ext) => clean.endsWith(ext));
     if (!allowed) {
       errors.push(
-        `Cannot determine file type from URL "${url}". ` +
-        `Allowed extensions: ${ALLOWED_EXTENSIONS.join(', ')}`,
+        tr('stamps.cannotDetermineFileTypeFromUrlAllowed', { url, allowedExtensions: ALLOWED_EXTENSIONS.join(', ') }
+),
       );
     }
   }
@@ -99,10 +99,10 @@ export function validateAccessibilityLabel(
 ): ValidationResult {
   const errors: string[] = [];
   if (!label || label.trim().length === 0) {
-    errors.push('Stamp artwork must have a non-empty accessibility label');
+    errors.push(tr('stamps.stampArtworkMustHaveNonEmptyAccessibility'));
   } else if (label.trim().length < MIN_LABEL_LENGTH) {
     errors.push(
-      `Accessibility label is too short (minimum ${MIN_LABEL_LENGTH} characters, got ${label.trim().length})`,
+      tr('stamps.accessibilityLabelTooShortMinimumCharacters', { minLabelLength: MIN_LABEL_LENGTH, count: label.trim().length }),
     );
   }
   return { valid: errors.length === 0, errors };
@@ -129,11 +129,11 @@ export const ALLOWED_ICON_NAMES = new Set([
 export function validateIconName(iconName: string | undefined | null): ValidationResult {
   const errors: string[] = [];
   if (!iconName || !iconName.trim()) {
-    errors.push('Icon name is required');
+    errors.push(tr('stamps.iconNameIsRequired'));
   } else if (!ALLOWED_ICON_NAMES.has(iconName.trim())) {
     errors.push(
-      `Icon "${iconName}" is not in the allowed set. ` +
-      `Allowed: ${[...ALLOWED_ICON_NAMES].sort().join(', ')}`,
+      tr('stamps.iconNotAllowedSetAllowed', { iconName, sort: [...ALLOWED_ICON_NAMES].sort().join(', ') }
+),
     );
   }
   return { valid: errors.length === 0, errors };
@@ -181,3 +181,5 @@ export function validateArtworkAsset(input: ArtworkAssetInput): ValidationResult
 
   return { valid: allErrors.length === 0, errors: allErrors };
 }
+
+import { tr } from '../i18n/index.ts';

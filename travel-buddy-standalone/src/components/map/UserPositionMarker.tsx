@@ -60,7 +60,7 @@ const _ml: any = (() => { try { return require('@maplibre/maplibre-react-native'
 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
 const { Marker, UserLocation } = _ml as typeof import('@maplibre/maplibre-react-native');
 
-import { dot, icon } from '../../theme/tokens.ts';
+import { dot, icon } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 /**
  * §6's blue dot, as ONE literal.
@@ -91,7 +91,7 @@ export const USER_POSITION_TEST_ID = 'user-position-marker';
 export const USER_POSITION_DOT_TEST_ID = 'user-position-dot';
 
 /** Human-readable name for the same node. §39: every object answers something. */
-export const USER_POSITION_LABEL = 'Your position';
+export const USER_POSITION_LABEL = tr('map.yourPosition');
 
 export interface UserPositionMarkerProps {
   /** The viewer's latitude. */

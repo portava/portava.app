@@ -26,12 +26,12 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   X, Pencil, Clock, Users, EyeOff, Eye,
-  Repeat2, Archive, Trash2, ChevronRight,
-} from 'lucide-react-native';
+  Repeat2, Archive, Trash2,
+} from 'lucide-react-native'; import { ChevronRight } from './icons/directional.tsx';
 import { PortavaShareIcon } from './icons/PortavaShareIcon.tsx';
 import { color, space, shadow } from '../theme/tokens.ts';
 import { updatePostSettings, archivePost, deletePost } from '../services/postEngagement.ts';
-import { EditHistorySheet } from './EditHistorySheet.tsx';
+import { EditHistorySheet } from './EditHistorySheet.tsx'; import { tr } from '../i18n/index.ts';
 
 export interface PostSettings {
   commentsSetting: 'everyone' | 'friends' | 'circle' | 'trip_crew' | 'verified' | 'disabled';
@@ -56,12 +56,12 @@ const AUDIENCE_OPTIONS: PostSettings['commentsSetting'][] = [
 ];
 
 const AUDIENCE_LABELS: Record<PostSettings['commentsSetting'], string> = {
-  everyone: 'Everyone',
-  friends: 'Friends only',
-  circle: 'Circle members',
-  trip_crew: 'Trip crew',
-  verified: 'Verified accounts',
-  disabled: 'No one (disabled)',
+  everyone: tr('posts.everyone'),
+  friends: tr('posts.friendsOnly'),
+  circle: tr('posts.circleMembers'),
+  trip_crew: tr('posts.tripCrew'),
+  verified: tr('posts.verifiedAccounts'),
+  disabled: tr('posts.noOneDisabled'),
 };
 
 function showAudiencePicker(
@@ -74,8 +74,8 @@ function showAudiencePicker(
   if (Platform.OS === 'ios') {
     ActionSheetIOS.showActionSheetWithOptions(
       {
-        title: 'Who can comment?',
-        options: [...options, 'Cancel'],
+        title: tr('posts.whoCanComment'),
+        options: [...options, tr('common.cancel')],
         cancelButtonIndex: cancelIndex,
         destructiveButtonIndex: AUDIENCE_OPTIONS.indexOf('disabled'),
       },
@@ -90,9 +90,9 @@ function showAudiencePicker(
         onPress: () => onSelect(k),
         style: k === 'disabled' ? ('destructive' as const) : undefined,
       })),
-      { text: 'Cancel', style: 'cancel' as const },
+      { text: tr('common.cancel'), style: 'cancel' as const },
     ];
-    Alert.alert('Who can comment?', undefined, buttons);
+    Alert.alert(tr('posts.whoCanComment'), undefined, buttons);
   }
 }
 
@@ -119,7 +119,7 @@ export function PostOwnerMenu({
       if (ok) {
         onSettingsChange(next);
       } else {
-        Alert.alert('Error', 'Could not update setting. Please try again.');
+        Alert.alert(tr('common.error'), tr('posts.couldNotUpdateSettingPleaseTryAgain'));
       }
       setBusy(false);
     },
@@ -136,7 +136,7 @@ export function PostOwnerMenu({
         if (ok) {
           onSettingsChange(next);
         } else {
-          Alert.alert('Error', 'Could not update comment audience. Please try again.');
+          Alert.alert(tr('common.error'), tr('posts.couldNotUpdateCommentAudiencePlease'));
         }
         setBusy(false);
       });
@@ -150,19 +150,19 @@ export function PostOwnerMenu({
 
   const handleArchive = useCallback(async () => {
     Alert.alert(
-      'Archive post?',
-      'This post will be hidden from your feed and others. You can unarchive it later.',
+      tr('posts.archivePost'),
+      tr('posts.thisPostWillHiddenFromFeedOthers'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Archive',
+          text: tr('posts.archive'),
           onPress: async () => {
             onClose();
             const ok = await archivePost(postId);
             if (ok) {
               onArchived();
             } else {
-              Alert.alert('Error', 'Could not archive post. Please try again.');
+              Alert.alert(tr('common.error'), tr('posts.couldNotArchivePostPleaseTryAgain'));
             }
           },
         },
@@ -172,12 +172,12 @@ export function PostOwnerMenu({
 
   const handleDelete = useCallback(async () => {
     Alert.alert(
-      'Delete post?',
-      'This cannot be undone.',
+      tr('posts.deletePost2'),
+      tr('posts.thisCannotBeUndone'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Delete',
+          text: tr('common.delete'),
           style: 'destructive',
           onPress: async () => {
             onClose();
@@ -185,7 +185,7 @@ export function PostOwnerMenu({
             if (ok) {
               onDeleted();
             } else {
-              Alert.alert('Error', 'Could not delete post. Please try again.');
+              Alert.alert(tr('common.error'), tr('posts.couldNotDeletePostPleaseTryAgain'));
             }
           },
         },
@@ -205,7 +205,7 @@ export function PostOwnerMenu({
         <Pressable style={s.backdrop} onPress={onClose} />
         <View style={[s.sheet, { paddingBottom: insets.bottom + space.md }]}>
           <View style={s.header}>
-            <Text style={s.title}>Post Options</Text>
+            <Text style={s.title}>{tr('posts.postOptions')}</Text>
             <Pressable onPress={onClose} hitSlop={10}>
               <X size={20} color={color.ink} />
             </Pressable>
@@ -220,14 +220,14 @@ export function PostOwnerMenu({
           {onEdit && (
             <MenuRow
               icon={<Pencil size={20} color={color.ink} />}
-              label="Edit Post"
+              label={tr('posts.editPost2')}
               onPress={() => { onClose(); onEdit(); }}
             />
           )}
 
           <MenuRow
             icon={<Clock size={20} color={color.ink} />}
-            label="Edit History"
+            label={tr('posts.editHistory')}
             onPress={handleEditHistory}
           />
 
@@ -235,7 +235,7 @@ export function PostOwnerMenu({
 
           <MenuRow
             icon={<Users size={20} color={color.ink} />}
-            label="Who can comment"
+            label={tr('posts.whoCanComment2')}
             value={AUDIENCE_LABELS[settings.commentsSetting]}
             onPress={handleAudiencePicker}
             showChevron
@@ -247,19 +247,19 @@ export function PostOwnerMenu({
                 ? <Eye size={20} color={color.ink} />
                 : <EyeOff size={20} color={color.ink} />
             }
-            label={settings.likesHidden ? 'Show Like Count' : 'Hide Like Count'}
+            label={settings.likesHidden ? tr('posts.showLikeCount') : tr('posts.hideLikeCount')}
             onPress={() => toggle({ likesHidden: !settings.likesHidden })}
           />
 
           <MenuRow
             icon={<PortavaShareIcon size={20} color={color.ink} />}
-            label={settings.sharingDisabled ? 'Allow Sharing' : 'Disable Sharing'}
+            label={settings.sharingDisabled ? tr('posts.allowSharing') : tr('posts.disableSharing')}
             onPress={() => toggle({ sharingDisabled: !settings.sharingDisabled })}
           />
 
           <MenuRow
             icon={<Repeat2 size={20} color={color.ink} />}
-            label={settings.repostingDisabled ? 'Allow Reposts' : 'Disable Reposts'}
+            label={settings.repostingDisabled ? tr('posts.allowReposts') : tr('posts.disableReposts')}
             onPress={() => toggle({ repostingDisabled: !settings.repostingDisabled })}
           />
 
@@ -267,14 +267,14 @@ export function PostOwnerMenu({
 
           <MenuRow
             icon={<Archive size={20} color={color.mute} />}
-            label="Archive Post"
+            label={tr('posts.archivePost2')}
             labelColor={color.mute}
             onPress={handleArchive}
           />
 
           <MenuRow
             icon={<Trash2 size={20} color={color.signal} />}
-            label="Delete Post"
+            label={tr('posts.deletePost3')}
             labelColor={color.signal}
             onPress={handleDelete}
           />
@@ -312,7 +312,7 @@ function MenuRow({
         {label}
       </Text>
       {value != null && (
-        <Text style={s.rowValue} numberOfLines={1}>{value}</Text>
+        <Text style={s.rowValue} numberOfLines={2}>{value}</Text>
       )}
       {showChevron && <ChevronRight size={16} color={color.faint} />}
     </Pressable>

@@ -85,6 +85,21 @@ describe('Trail — reachable from Quick Signal, which passes no city', () => {
   });
 });
 
+describe('Trail — an area the server has its own name for', () => {
+  it('is shown in the reader\'s language and sent by the name the server knows', async () => {
+    mockGps.mockResolvedValue(FIX);
+    mockReverse.mockResolvedValue({ city: 'Da Nang' });
+    mockAreas.mockResolvedValue({ areas: [{ name: 'West area', nameText: 'Khu vực phía tây' }, { name: 'Hai Chau' }] });
+    mockSubmit.mockResolvedValue({ ok: true });
+    const r = await render(<TrailScreen />);
+    fireEvent.press(await r.findByText('Khu vực phía tây'));
+    await waitFor(() => expect(mockSubmit).toHaveBeenCalledWith(expect.objectContaining({ destinationArea: 'West area' })));
+    await r.findByText(/Khu vực phía tây\W/); // and in the thank-you
+    expect(r.queryByText(/West area/)).toBeNull();
+    expect(r.getByText('Hai Chau')).toBeTruthy();
+  });
+});
+
 describe('Trail — what is shown when there are no areas to pick', () => {
   it('location OFF says so — it is not "no areas"', async () => {
     mockGps.mockResolvedValue({ granted: false, lat: null, lng: null, accuracyMeters: null, error: 'permission_denied' });

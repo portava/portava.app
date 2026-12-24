@@ -9,8 +9,8 @@
  * chat screens. An older server sends neither field and gets the preview it
  * always got — the client does not invent a translation state it was not told.
  */
-export const TRANSLATED_PREVIEW_PREFIX = 'Translated · ';
-export const ORIGINAL_PREVIEW_SEPARATOR = ' · Original: ';
+const translatedLine = (shown: string): string => `${tr('telegraph.translated')} · ${isolate(shown)}`;
+const originalLine = (original: string): string => tr('telegraph.originalWas', { original });
 
 export interface TranslatedPreviewInput {
   body: string;
@@ -28,7 +28,9 @@ export function translatedPreviewLines(p: TranslatedPreviewInput): string[] {
   if (p.translated !== true) return [shown];
   const original = (p.body ?? '').trim();
   if (p.showOriginalAlongside === true && original !== '' && original !== shown.trim()) {
-    return [`${TRANSLATED_PREVIEW_PREFIX}${shown}`, `Original: ${original}`];
+    return [translatedLine(shown), originalLine(original)];
   }
-  return [`${TRANSLATED_PREVIEW_PREFIX}${shown}`];
+  return [translatedLine(shown)];
 }
+
+import { isolate, tr } from '../../../i18n/index.ts';

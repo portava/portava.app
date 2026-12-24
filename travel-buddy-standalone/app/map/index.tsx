@@ -57,7 +57,7 @@ import {
 } from '../../src/features/map/state/mapMachine.ts';
 import { useTemporalProducerProbe } from '../../src/hooks/useTemporalProducerProbe.ts';
 import { resolveBack } from '../../src/features/map/state/mapMachine.ts';
-import { activeIntent } from '../../src/features/map/intent/intentModel.ts';
+import { activeIntent, MAP_INTENT_LABELS } from '../../src/features/map/intent/intentModel.ts';
 import {
   pulseQueryForMap,
   reconcileOrDrop,
@@ -163,7 +163,7 @@ import {
   type MapObjectKind,
   type MapAction,
 } from '../../src/types/mapObjects.ts';
-import { canonicalUrl } from '../../src/constants/canonicalUrl.ts';
+import { canonicalUrl } from '../../src/constants/canonicalUrl.ts'; import { tr, withoutMarks } from '../../src/i18n/index.ts'; import { commaList } from '../../src/features/map/commaList.ts';
 import { rsvpEvent } from '../../src/services/events.ts';
 import { openDirectThread } from '../../src/services/messaging.ts'; import { chatNotOpened } from '../../src/features/telegraph/sharing/chatNotOpened.ts'; import { forThisAccount } from '../../src/services/forThisAccount.ts';
 import { followUser } from '../../src/services/follows.ts';
@@ -189,7 +189,7 @@ import { toTemporalObjects, offsetsEqual } from '../../src/features/map/time/tim
 import { buildTemporalView } from '../../src/features/map/time/temporalView.ts';
 import { useTemporalEntities } from '../../src/hooks/useTemporalEntities.ts';
 import type { DiscoveryMapViewProps } from '../../src/components/discovery/DiscoveryMapView.tsx';
-import { useFeatureFlags } from '../../src/context/FeatureFlagsContext.tsx';
+import { useFeatureFlags } from '../../src/context/FeatureFlagsContext.tsx'; import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx';
 
 // ── Lazy-load native map component only on native ─────────────────────────────
 // This avoids importing MapLibre on web where it would crash.
@@ -380,7 +380,7 @@ async function shareMapObject(obj: MapObject): Promise<void> {
   if (!path) return;
   try {
     await Share.share({
-      message: `Check out ${obj.title} on Portava!\n${canonicalUrl(path)}`,
+      message: `${withoutMarks(tr('system.shareNamed', { name: obj.title }))}\n${canonicalUrl(path)}`,
     });
   } catch {
     // Cancelled, or sharing unavailable — silent, exactly as the action row.
@@ -411,23 +411,23 @@ async function joinMapObject(
   if (obj.kind !== 'event') return;
   const telemetryOwner = captureMapTelemetryOwner();
   if (!telemetryOwner) {
-    Alert.alert('Sign in required', 'Sign in to join this event.');
+    Alert.alert(tr('map.signInRequired'), tr('map.signJoinEvent'));
     return;
   }
   const res = await rsvpEvent(rawObjectId(obj.id), 'going');
   if (!telemetryOwner.isCurrent()) return;
   if (!res.ok) {
-    Alert.alert('Could not RSVP', (res as { message?: string }).message ?? 'Please try again.');
+    Alert.alert(tr('map.couldNotRsvp'), (res as { message?: string }).message ?? tr('common.pleaseTryAgain'));
     return;
   }
   const data = res.data as { status?: string; position?: number } | null;
   if (data?.status === 'waitlisted') {
     // A waitlist placement is not a join, and must not be reported as one —
     // hence the early return BEFORE the emit below.
-    const posText = data.position != null ? ` You are #${data.position} on the waitlist.` : '';
+    const place = data.position;
     Alert.alert(
-      "You're on the waitlist",
-      `The event is full.${posText} We'll notify you if a spot opens up.`,
+      tr('map.youreOnTheWaitlist'),
+      place != null ? tr('map.eventFullWaitlistPlace', { place }) : tr('map.eventFullWaitlist'),
     );
     return;
   }
@@ -439,7 +439,7 @@ async function joinMapObject(
     participants: countBucket(1),
     discovery,
   });
-  Alert.alert("You're going!", 'Your RSVP has been confirmed.');
+  Alert.alert(tr('map.youreGoing'), tr('map.yourRsvpHasBeenConfirmed'));
 }
 
 // ── §25 person-subject actions ────────────────────────────────────────
@@ -481,7 +481,7 @@ function moderationSubjectOf(obj: MapObject): ModerationSubjectType {
 
 /** Display name for a confirmation prompt. Never an id — the user did not pick an id. */
 function displayNameOf(obj: MapObject): string {
-  return obj.title && obj.title !== '' ? obj.title : 'this person';
+  return obj.title && obj.title !== '' ? obj.title : tr('map.thisPerson');
 }
 
 /**
@@ -494,7 +494,7 @@ async function messageMapObject(obj: MapObject): Promise<void> {
   if (!userId) return;
   const res = await openDirectThread(userId);
   if (!res.ok || !res.data?.threadId) {
-    Alert.alert('Could not open conversation', chatNotOpened(res));
+    Alert.alert(tr('map.couldNotOpenConversation'), chatNotOpened(res));
     return;
   }
   router.push(
@@ -515,16 +515,16 @@ async function followMapObject(obj: MapObject): Promise<void> {
   if (!userId) return;
   const res = await followUser(userId);
   if (!res.ok) {
-    Alert.alert('Could not follow', res.message ?? 'Please try again.');
+    Alert.alert(tr('map.couldNotFollow'), res.message ?? tr('common.pleaseTryAgain'));
     return;
   }
   // A private account answers a follow with a REQUEST, not a follow. Saying
   // "Following" there would claim access the user does not have yet.
   Alert.alert(
-    res.data?.following ? 'Following' : 'Request sent',
+    res.data?.following ? tr('common.following') : tr('map.requestSent'),
     res.data?.following
-      ? `You now follow ${displayNameOf(obj)}.`
-      : 'They will see your request and can approve it.',
+      ? tr('map.youNowFollow', { nameOf: displayNameOf(obj) })
+      : tr('map.theyWillSeeRequestCanApprove'),
   );
 }
 
@@ -536,15 +536,15 @@ async function followMapObject(obj: MapObject): Promise<void> {
 function blockMapObject(obj: MapObject): void {
   const userId = personUserId(obj);
   if (!userId) return;
-  Alert.alert(`Block ${displayNameOf(obj)}?`, 'They will no longer be able to contact you.', [
-    { text: 'Cancel', style: 'cancel' },
+  Alert.alert(tr('map.block', { nameOf: displayNameOf(obj) }), tr('map.theyWillNoLongerAbleContact'), [
+    { text: tr('common.cancel'), style: 'cancel' },
     {
-      text: 'Block',
+      text: tr('common.block'),
       style: 'destructive',
       onPress: forThisAccount(() => {
         void (async () => {
           const res = await blockUser(userId);
-          if (!res.ok) Alert.alert('Could not block', res.error ?? 'Please try again.');
+          if (!res.ok) Alert.alert(tr('map.couldNotBlock'), res.error ?? tr('common.pleaseTryAgain'));
         })();
       }),
     },
@@ -560,12 +560,12 @@ function WebPlaceholder() {
       <View style={p.iconCircle}>
         <MapPin size={28} color={color.faint} />
       </View>
-      <Text style={p.title}>Full-screen map is not available in the browser</Text>
+      <Text style={p.title}>{tr('map.fullScreenMapNotAvailableBrowser')}</Text>
       <Text style={p.body}>
-        Open the Portava app on your phone to explore the interactive map.
+        {tr('map.openPortavaAppPhoneExploreInteractive')}
       </Text>
       <Pressable style={p.backBtn} onPress={() => router.back()}>
-        <Text style={p.backBtnText}>Go back</Text>
+        <Text style={p.backBtnText}>{tr('common.goBack')}</Text>
       </Pressable>
     </View>
   );
@@ -640,7 +640,7 @@ function PermissionPrompt({ onBrowse }: { onBrowse: () => void }) {
       const current = generation.current;
       void refreshLocation().catch(() => {
         if (current !== generation.current) return;
-        setError('Could not refresh your location. Try again or browse without location.');
+        setError(tr('map.couldNotRefreshLocationTryAgainBrowse'));
       });
     });
     return () => {
@@ -660,7 +660,7 @@ function PermissionPrompt({ onBrowse }: { onBrowse: () => void }) {
       clearTimeout(pending.current.timer);
       pending.current = null;
       setOpening(false);
-      setError('Could not open Settings. Try again or browse without location.');
+      setError(tr('map.couldNotOpenSettingsTryAgainBrowse'));
     }
     pending.current = { left: false, timer: setTimeout(failed, 5000) };
     setOpening(true);
@@ -673,15 +673,15 @@ function PermissionPrompt({ onBrowse }: { onBrowse: () => void }) {
       <View style={pp.iconCircle}>
         <MapPin size={28} color={color.signal} />
       </View>
-      <Text style={pp.title} accessibilityRole="header">Explore the map</Text>
-      <Text style={pp.body}>To see your position, allow location access in Settings. You can also browse and search without it.</Text>
+      <Text style={pp.title} accessibilityRole="header">{tr('map.exploreTheMap')}</Text>
+      <Text style={pp.body}>{tr('map.toSeePositionAllowLocationAccessSettings')}</Text>
       {!!error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={pp.body}>{error}</Text>}
       <Pressable style={pp.btn} onPress={openSettings} accessibilityRole="button"
         accessibilityState={{ busy: opening || !!isLoading }} disabled={opening || isLoading}>
-        <Text style={pp.btnText}>Open location settings</Text>
+        <Text style={pp.btnText}>{tr('map.openLocationSettings')}</Text>
       </Pressable>
       <Pressable style={pp.skip} onPress={onBrowse} accessibilityRole="button" hitSlop={8}>
-        <Text style={pp.skipText}>Browse without location</Text>
+        <Text style={pp.skipText}>{tr('map.browseWithoutLocation')}</Text>
       </Pressable>
     </View>
   );
@@ -799,7 +799,7 @@ function FullScreenMapScreenInner() {
   const pickContributionMedia = useCallback( // offered to the sheet only when photo evidence is covered — see `requestContributionMedia` below
     async (kind: MediaKind): Promise<MapMediaAsset | null> => {
       const assets = await pickMedia({
-        title: kind === 'video' ? 'Add video' : 'Add photo',
+        title: kind === 'video' ? tr('map.addVideo') : tr('map.addPhoto'),
         mediaTypes: kind === 'video' ? ['videos'] : ['images'],
       });
       const asset = assets?.[0];
@@ -991,13 +991,13 @@ function FullScreenMapScreenInner() {
         setPassportEntities(buildPassportEntities(res.data.markers));
         setPassportError(null);
       } else {
-        setPassportError(res.message ?? 'Could not load your stamps');
+        setPassportError(res.message ?? tr('map.couldNotLoadStamps'));
       }
     }).catch((e: unknown) => {
       clearTimeout(loadingTimer);
       if (cancelled) return;
       setPassportLoading(false);
-      setPassportError(e instanceof Error ? e.message : 'Network error');
+      setPassportError(e instanceof Error ? e.message : tr('common.networkError'));
     });
     return () => {
       cancelled = true;
@@ -1084,15 +1084,15 @@ function FullScreenMapScreenInner() {
     const epoch = privacyEpoch.current;
     const point = { lat: liveCamera.lat, lng: liveCamera.lng };
     const current = () => epoch === privacyEpoch.current && isCurrentDiscoveryScope(owner);
-    Alert.alert('Protect this area?', 'Only the rounded map center and protective radius will be stored. No address is saved.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Protect', onPress: () => {
+    Alert.alert(tr('map.protectThisArea'), tr('map.onlyRoundedMapCenterProtectiveRadius'), [
+      { text: tr('common.cancel'), style: 'cancel' },
+      { text: tr('map.protect'), onPress: () => {
         if (!current() || savingArea.current) return;
         savingArea.current = true;
         setProtectBusy(true);
         void saveProtectedPlace(protectArea, point)
           .then(() => { if (current()) router.back(); })
-          .catch(() => { if (current()) Alert.alert('Protection not confirmed', 'Please try again.'); })
+          .catch(() => { if (current()) Alert.alert(tr('map.protectionNotConfirmed'), tr('common.pleaseTryAgain')); })
           .finally(() => { savingArea.current = false; setProtectBusy(false); });
       } },
     ]);
@@ -1268,20 +1268,20 @@ function FullScreenMapScreenInner() {
       // real, and drawing them beats refusing them.
       if (res.ok && (res.data?.refusal?.coverage === 'nothing' || isPartialEmpty(res.data?.refusal, res.data?.places))) { setPlacesPartial(false); // §80: a partial with no places is not a zero-results map either
         setPlaces([]);
-        setPlacesError('Could not read nearby places — this is not a statement about what is here.');
+        setPlacesError(tr('map.couldNotReadNearbyPlacesNotStatement'));
       } else if (res.ok && Array.isArray(res.data?.places)) {
         setPlaces(res.data.places); setPlacesPartial(res.data.refusal?.coverage === 'partial');
         setPlacesError(null);
       } else {
         setPlaces([]); setPlacesPartial(false);
-        setPlacesError((!res.ok && res.error) ? res.error : 'Could not load nearby places');
+        setPlacesError((!res.ok && res.error) ? res.error : tr('map.couldNotLoadNearbyPlaces'));
       }
     }).catch((e: unknown) => {
       if (cancelled) return;
       placesFetchedRef.current = true;
       setPlaces([]); setPlacesPartial(false); // clear any stale pins so the error card is visible
       setPlacesLoading(false);
-      setPlacesError(e instanceof Error ? e.message : 'Network error');
+      setPlacesError(e instanceof Error ? e.message : tr('common.networkError'));
     });
 
     return () => { cancelled = true; };
@@ -1560,7 +1560,7 @@ function FullScreenMapScreenInner() {
         `https://nominatim.openstreetmap.org/search` +
         `?q=${encodeURIComponent(query)}&format=json&limit=1`;
       const res = await fetch(url, {
-        headers: { 'User-Agent': 'TravelBuddyApp/1.0 (map-search)' },
+        headers: { 'User-Agent': 'TravelBuddyApp/1.0 (map-search)' }, // i18n-ignore: a request header
       });
       if (!res.ok) {
         console.debug('[Map] geocode: HTTP', res.status);
@@ -1606,7 +1606,7 @@ function FullScreenMapScreenInner() {
         id: rawObjectId(e.id),
         // AskCompassBar projects its results now, so `obj` is always present
         // here and the raw-payload fallback this used to carry is unreachable.
-        title: obj?.title ?? 'Suggestion',
+        title: obj?.title ?? tr('map.suggestion'),
         subtitle: obj?.subtitle,
         lat: e.lat,
         lng: e.lng,
@@ -2387,14 +2387,14 @@ function FullScreenMapScreenInner() {
     async (target: LongPressTarget) => {
       if (!locateSessionId) return;
       const label = describeTarget(target);
-      const res = await publishManualCheckpoint({ sessionId: locateSessionId, label }).catch(
+      const res = await publishManualCheckpoint({ sessionId: locateSessionId, label: withoutMarks(label) }).catch(
         () => null,
       );
       if (!res || !res.ok || !res.data.stored) {
-        Alert.alert('Could not drop the checkpoint', 'Please try again.');
+        Alert.alert(tr('map.couldNotDropCheckpoint'), tr('common.pleaseTryAgain'));
         return;
       }
-      Alert.alert('Checkpoint dropped', `Your group can see “${label}”.`);
+      Alert.alert(tr('map.checkpointDropped'), tr('map.yourGroupCanSee', { label }));
     },
     [locateSessionId],
   );
@@ -2526,7 +2526,7 @@ function FullScreenMapScreenInner() {
           // disables the row with this reason, and the sheet has no disabled
           // state, so it is said here rather than failing silently.
           if (!locateSessionId) {
-            Alert.alert('No group map active', 'Join a group or event map to drop a checkpoint.');
+            Alert.alert(tr('map.noGroupMapActive'), tr('map.joinGroupEventMapDropCheckpoint2'));
             return;
           }
           void dropCheckpoint(objectTarget(obj));
@@ -2707,7 +2707,7 @@ function FullScreenMapScreenInner() {
   const MapComponent = DiscoveryMapView!;
 
   return (
-    <View style={s.root}>
+    <View style={s.root}><FrontStatusBar style="light" />
       {/* Full-screen map — externalCameraRef wires MapTopControls' recenter
           button to the Camera element rendered inside DiscoveryMapView.
           Entity layers (Buddies, Events, Gems, Trips, Friends) are injected
@@ -2823,7 +2823,7 @@ function FullScreenMapScreenInner() {
         <View style={[s.cityBanner, { top: mapNoticeTop(insets.top) }]} pointerEvents="none">
           <AlertTriangle size={12} color="#fff" />
           <Text style={s.cityBannerText}>
-            Using city location — enable location for better results
+            {tr('map.usingCityLocationEnableLocationBetter')}
           </Text>
         </View>
       ) : null}
@@ -2831,11 +2831,11 @@ function FullScreenMapScreenInner() {
       {/* Passport mode banner */}
       {mode === 'passport' ? (
         <View style={[s.modeBanner, { top: mapNoticeTop(insets.top) + 2 * MAP_NOTICE_RUNG }]} pointerEvents="none">
-          <Text style={s.modeBannerText}>🗺 Passport map · your travel stamps</Text>
+          <Text style={s.modeBannerText}>{tr('map.passportMapTravelStamps')}</Text>
         </View>
       ) : mode === 'circle' ? (
         <View style={[s.modeBanner, { top: mapNoticeTop(insets.top) + 2 * MAP_NOTICE_RUNG }]} pointerEvents="none">
-          <Text style={s.modeBannerText}>👥 Circle map · friends nearby</Text>
+          <Text style={s.modeBannerText}>{tr('map.circleMapFriendsNearby')}</Text>
         </View>
       ) : null}
 
@@ -2848,7 +2848,7 @@ function FullScreenMapScreenInner() {
           {compassQuery ? (
             <View style={s.filterLabel}>
               <Text style={s.filterLabelText} numberOfLines={1}>
-                Showing: {compassQuery}
+                {tr('map.showing2', { compassQuery })}
               </Text>
               <Pressable
                 style={s.filterClearBtn}
@@ -2867,10 +2867,10 @@ function FullScreenMapScreenInner() {
             style={s2.intentChip}
             onPress={() => dispatchMapEvent({ type: 'OPEN_OVERLAY', overlay: 'INTENT' })}
             accessibilityRole="button"
-            accessibilityLabel="Set what you want right now"
+            accessibilityLabel={tr('map.setWhatWantRightNow')}
           >
             <Text style={s2.intentChipText} numberOfLines={1}>
-              {activeIntent(intent) ? `Intent: ${activeIntent(intent)!.kind}` : 'What do you want right now?'}
+              {activeIntent(intent) ? tr('map.intent', { kind: MAP_INTENT_LABELS[activeIntent(intent)!.kind] }) : tr('map.whatDoWantRightNow')}
             </Text>
           </Pressable>
 
@@ -2944,7 +2944,7 @@ function FullScreenMapScreenInner() {
           on screen is claiming to be live — this says WHY it looks quiet. */}
       {staleness ? (
         <View style={[s2.cacheBanner, { top: insets.top + 116 }]} pointerEvents="none">
-          <Text style={s2.cacheBannerText}>{staleness.label} · showing saved data</Text>
+          <Text style={s2.cacheBannerText}>{tr('map.showingSavedData', { label: staleness.label })}</Text>
         </View>
       ) : null}{atTemporalOffset ? null : <MapUnreadNotice failed={!!entitiesError} layers={unreadLayers} onRetry={refreshEntities} top={mapNoticeTop(insets.top) + MAP_NOTICE_RUNG * (mode === 'passport' || mode === 'circle' ? 3 : Number(showCityLocationBanner) + Number(legacyPlacesActive && placesPartial && places.length > 0))} />}
 
@@ -2975,9 +2975,9 @@ function FullScreenMapScreenInner() {
             }
           }}
           accessibilityRole="button"
-          accessibilityLabel={`${hiddenByCollision} more nearby — zoom in to see them`}
+          accessibilityLabel={tr('map.moreNearbyZoomSeeThem', { count: hiddenByCollision })}
         >
-          <Text style={s2.moreChipText}>+{hiddenByCollision} more nearby</Text>
+          <Text style={s2.moreChipText}>{tr('map.moreNearby', { count: hiddenByCollision })}</Text>
         </Pressable>
       ) : null}
 
@@ -3117,9 +3117,9 @@ function FullScreenMapScreenInner() {
             )
           }
           accessibilityRole="button"
-          accessibilityLabel="Optimize today's plan"
+          accessibilityLabel={tr('map.optimizeTodaysPlan')}
         >
-          <Text style={s2.optimizeChipText}>Optimize today</Text>
+          <Text style={s2.optimizeChipText}>{tr('map.optimizeToday')}</Text>
         </Pressable>
       ) : null}
 
@@ -3247,15 +3247,15 @@ function FullScreenMapScreenInner() {
               .then((res) => {
                 if (res.ok && res.data.stored) {
                   Alert.alert(
-                    'Location shared with your group',
-                    'They can see it until the session ends. Leave the session to stop sharing.',
+                    tr('map.locationSharedGroup'),
+                    tr('map.theyCanSeeUntilSessionEndsLeave'),
                   );
                 } else {
-                  Alert.alert('Could not share your location', 'Please try again.');
+                  Alert.alert(tr('map.couldNotShareLocation'), tr('common.pleaseTryAgain'));
                 }
               })
               .catch(() => {
-                Alert.alert('Could not share your location', 'Please try again.');
+                Alert.alert(tr('map.couldNotShareLocation'), tr('common.pleaseTryAgain'));
               });
             return;
           }
@@ -3271,13 +3271,13 @@ function FullScreenMapScreenInner() {
         <>
           <View pointerEvents="none" style={s2.protectCenter} />
           <View style={[s2.ttlChooser, s2.protectPanel, { bottom: insets.bottom + 80 }]}>
-            <Text style={s2.ttlChooserTitle}>Protect your {protectArea} area</Text>
-            <Text style={s2.optimizeChipText}>Move the map under the dot. We protect a 1.5 km radius around the rounded center.</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Protect this area"
+            <Text style={s2.ttlChooserTitle}>{tr(({ home: 'map.protectHomeArea', work: 'map.protectWorkArea', school: 'map.protectSchoolArea' } as const)[protectArea])}</Text>
+            <Text style={s2.optimizeChipText}>{tr('map.moveMapUnderDotWeProtect1')}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('map.protectThisArea2')}
               accessibilityState={{ busy: protectBusy, disabled: protectBusy || moving || !liveCamera }}
               disabled={protectBusy || moving || !liveCamera}
               style={[s2.optimizeChip, s2.protectButton]} onPress={confirmProtectedArea}>
-              <Text style={s2.optimizeChipText}>{protectBusy ? 'Saving…' : moving || !liveCamera ? 'Waiting for map…' : 'Protect this area'}</Text>
+              <Text style={s2.optimizeChipText}>{protectBusy ? tr('common.saving') : moving || !liveCamera ? tr('map.waitingForMap') : tr('map.protectThisArea2')}</Text>
             </Pressable>
           </View>
         </>
@@ -3300,7 +3300,7 @@ function FullScreenMapScreenInner() {
         // never defaulted on the wire, so the consent stamp on the membership
         // row is always a stamp on a bounded session.
         <View style={[s2.ttlChooser, { bottom: insets.bottom + 200 }]}>
-          <Text style={s2.ttlChooserTitle}>Locate my friends · for how long?</Text>
+          <Text style={s2.ttlChooserTitle}>{tr('map.locateMyFriendsHowLong')}</Text>
           <View style={s2.ttlChooserRow}>
             {LOCATE_FRIENDS_TTL_OPTIONS.map((opt) => {
               const selected = opt.minutes === locateTtlMinutes;
@@ -3326,10 +3326,10 @@ function FullScreenMapScreenInner() {
             disabled={locateStarting}
             onPress={() => void startLocateFriends({ kind: 'trip', id: tripId }, locateTtlMinutes)}
             accessibilityRole="button"
-            accessibilityLabel="Start locating friends"
+            accessibilityLabel={tr('map.startLocatingFriends')}
           >
             <Text style={s2.optimizeChipText}>
-              {locateStarting ? 'Starting…' : 'Start'}
+              {locateStarting ? tr('map.starting') : tr('map.start')}
             </Text>
           </Pressable>
         </View>
@@ -3390,9 +3390,9 @@ function FullScreenMapScreenInner() {
             void flyToCompassQuery(compassQuery, cameraRef, geocodeAndFly);
           }}
           accessibilityRole="button"
-          accessibilityLabel="Show me something else"
+          accessibilityLabel={tr('map.showMeSomethingElse')}
         >
-          <Text style={s2.altChipText}>Show me something else</Text>
+          <Text style={s2.altChipText}>{tr('map.showMeSomethingElse')}</Text>
         </Pressable>
       ) : null}
 
@@ -3525,8 +3525,8 @@ const s2 = StyleSheet.create({
     backgroundColor: 'rgba(14,18,22,0.88)',
   },
   protectCenter: {
-    position: 'absolute', left: '50%', top: '50%',
-    marginLeft: -icon.s16 / 2, marginTop: -icon.s16 / 2,
+    position: 'absolute', start: '50%', top: '50%',
+    marginStart: -icon.s16 / 2, marginTop: -icon.s16 / 2,
     width: icon.s16, height: icon.s16, borderRadius: icon.s16 / 2, borderWidth: 3,
     borderColor: '#FAF9F6', backgroundColor: '#0A3D4A',
   },
@@ -3736,10 +3736,10 @@ function MapUnreadNotice({ failed, layers, onRetry, top }: {
     <View style={[s.cityBanner, { top }]} testID="map-unread-notice" accessibilityLiveRegion="polite">
       <AlertTriangle size={12} color="#fff" />
       <Text style={[s.cityBannerText, { flexShrink: 1 }]} numberOfLines={1}>
-        {failed ? 'The map could not be updated.' : `Not loaded: ${layers!.map((l) => MAP_LAYER_CONFIG[l].label).join(', ')}.`}
+        {failed ? tr('map.theMapCouldNotUpdated') : tr('map.notLoaded', { layers: commaList(layers!.map((l) => MAP_LAYER_CONFIG[l].label)) })}
       </Text>
-      <Pressable accessibilityRole="button" accessibilityLabel="Try loading the map again" onPress={onRetry} hitSlop={16}>
-        <Text style={[s.cityBannerText, { textDecorationLine: 'underline' }]}>Try again</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel={tr('map.tryLoadingMapAgain')} onPress={onRetry} hitSlop={16}>
+        <Text style={[s.cityBannerText, { textDecorationLine: 'underline' }]}>{tr('common.tryAgain')}</Text>
       </Pressable>
     </View>
   );

@@ -22,7 +22,7 @@ import { onFriendsChanged, emitFriendsChanged } from '../lib/friendEvents.ts';
 import { bumpSocialVersion } from './useSocialVersion.ts';
 import { useInputAccountEpoch } from '../platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import { noteAccessReduced } from '../services/accessRevocation.ts';
-import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/discoveryViewerScope.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/discoveryViewerScope.ts'; import { tr } from '../i18n/index.ts';
 
 /** Friend status for a single user (e.g., on their profile page). */
 export function useFriendStatus(userId: string | null | undefined) {
@@ -47,11 +47,11 @@ export function useFriendStatus(userId: string | null | undefined) {
       if (res.ok && res.data) {
         setState({ context, status: res.data.status, requestId: res.data.requestId, loading: false, error: null });
       } else {
-        setState((prev) => ({ ...prev, loading: false, error: res.message ?? 'Failed to load friend status' }));
+        setState((prev) => ({ ...prev, loading: false, error: res.message ?? tr('ui.failedLoadFriendStatus') }));
       }
     } catch {
       if (current() && revision === context.revision) {
-        setState((prev) => ({ ...prev, loading: false, error: 'Failed to load friend status. Please try again.' }));
+        setState((prev) => ({ ...prev, loading: false, error: tr('ui.failedLoadFriendStatusPleaseTryAgain') }));
       }
     }
   }, [userId, context, current]);
@@ -68,24 +68,24 @@ export function useFriendStatus(userId: string | null | undefined) {
     operation: () => Promise<FriendResult<any>>,
     success: (data: any) => { status: FriendStatus; requestId?: string; notify?: boolean; social?: boolean },
   ): Promise<FriendResult<any>> => {
-    if (!current() || context.mutating) return { ok: false, data: null, errorKind: 'config_error', message: 'Please wait and try again.' };
+    if (!current() || context.mutating) return { ok: false, data: null, errorKind: 'config_error', message: tr('ui.pleaseWaitTryAgain') };
     context.mutating = true;
     const revision = ++context.revision; // A read started before this write cannot undo it.
     setState((prev) => ({ ...prev, context, loading: false, error: null }));
     try {
       const res = await operation();
-      if (!current() || revision !== context.revision) return { ok: false, data: null, errorKind: 'config_error', message: 'The profile or account changed. Please try again.' };
+      if (!current() || revision !== context.revision) return { ok: false, data: null, errorKind: 'config_error', message: tr('ui.theProfileAccountChangedPleaseTryAgain') };
       if (res.ok) {
         const next = success(res.data);
         setState({ context, status: next.status, requestId: next.requestId, loading: false, error: null });
         if (next.social) bumpSocialVersion();
         if (next.notify) emitFriendsChanged();
       } else {
-        setState((prev) => ({ ...prev, error: res.message ?? 'Could not update friendship. Please try again.' }));
+        setState((prev) => ({ ...prev, error: res.message ?? tr('ui.couldNotUpdateFriendshipPleaseTryAgain') }));
       }
       return res;
     } catch {
-      const message = 'Could not update friendship. Please try again.';
+      const message = tr('ui.couldNotUpdateFriendshipPleaseTryAgain');
       if (current() && revision === context.revision) setState((prev) => ({ ...prev, error: message }));
       return { ok: false, data: null, errorKind: 'network_unreachable', message };
     } finally {
@@ -130,7 +130,7 @@ export function useIncomingFriendRequests() {
     setError(null);
     const res = await getIncomingFriendRequests();
     if (res.ok) setData((res.data as any)?.requests ?? []);
-    else setError(res.message ?? 'Failed to load requests');
+    else setError(res.message ?? tr('ui.failedToLoadRequests'));
     setLoading(false);
   }, []);
 
@@ -173,7 +173,7 @@ export function useMyFriends() {
     setError(null);
     const res = await getMyFriends();
     if (res.ok) setData((res.data as any)?.friends ?? []);
-    else setError(res.message ?? 'Failed to load friends');
+    else setError(res.message ?? tr('ui.failedToLoadFriends'));
     setLoading(false);
   }, []);
 

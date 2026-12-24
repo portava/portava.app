@@ -10,7 +10,7 @@
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
 import { captureMessagingLogin, captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts'; import { mayHaveRun } from '../../../services/mayHaveRun.ts'; import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts'; import { typedAttempt, type TypedAttempt } from './typedAttempts.ts';
 import { fetchOwnedApi, requestNotSent } from '../../../services/ownedApiRequest.ts'; import { signInMissing } from '../../../services/signInMissing.ts';
-import { telegraphIndexHeaders } from '../negotiation/clientCapabilities.ts';
+import { telegraphIndexHeaders } from '../negotiation/clientCapabilities.ts'; import { tr } from '../../../i18n/index.ts'; import { failureWords } from '../lib/failureWords.ts';
 
 export const DRAWER_TABS = ['MEDIA', 'PLACES', 'PORTAVA', 'VOICE', 'GIFS', 'LINKS', 'FILES'] as const;
 export type DrawerTab = (typeof DRAWER_TABS)[number];
@@ -105,7 +105,7 @@ async function call<T>(path: string, init?: {method?:string;body?:object;mayLeav
     }
     return { ok:true, data:(await res.json()) as T };
   } catch(e) {
-    return { ok:false, error:owner.isCurrent() && !signInMissing(e) ? 'network' : 'unauthenticated', message:e instanceof Error ? e.message : undefined, ...(requestNotSent(e) ? {} : lost) };
+    return { ok:false, error:owner.isCurrent() && !signInMissing(e) ? 'network' : 'unauthenticated', message: failureWords(e), ...(requestNotSent(e) ? {} : lost) };
   }
 }
 
@@ -159,7 +159,7 @@ async function sendTry(
   }); if (attempt.cancelled === cancelled) delete attempt.cancelled; // answered
   if (sent.ok) {
     if (sent.data.deleted) end(); else confirmed();
-    return sent.data.deleted ? { ok: false, error: 'removed', message: 'This was sent here before and then removed from the chat, so nothing was sent now. To send it as a new message, send it again.' } : sent;
+    return sent.data.deleted ? { ok: false, error: 'removed', message: tr('telegraph.thisSentHereBeforeThenRemovedFrom') } : sent;
   }
   if (sent.reason === 'share_over' && !asNew && currentAccountKey() === account) {
     end();
@@ -220,15 +220,15 @@ export function parseKindEnvelope(
 
 
 /** Both marks: `error` for the safety bar, `unconfirmed` as every other typed message says it. */
-const SAFETY_UNCERTAIN = {ok:false, error:'unconfirmed', unconfirmed:true, message:'We could not confirm your status. Check the conversation before sending again.'} as const;
+const SAFETY_UNCERTAIN = {ok:false, error:'unconfirmed', unconfirmed:true, message:tr('telegraph.weCouldNotConfirmStatusCheckConversation')} as const;
 
 /** What is sent, and to which door: a SAFETY message, or a quick state of the coordination panel. `said` begins the sentence "… was not sent". */
 export interface CarefulSend { kind: 'SAFETY' | 'COORDINATION'; subtype: unknown; schema?: string; said: string }
 
 /** A repetition carries the same `clientId`, so a second press after a lost answer is not a second call for help. */
 export async function sendSafety(path: string, threadId: string, payload: unknown, clientId: string, mayLeave: () => boolean,
-  {kind, subtype, schema, said}: CarefulSend = {kind:'SAFETY', subtype:(payload as {kind?: unknown} | null)?.kind, said:'Your status'}): Promise<KindsResult<SentTyped & { deleted?: boolean }>> {
-  const unsent = {ok:false, error:'not_sent', message:`${said} was not sent. Check your sign-in and try again.`} as const;
+  {kind, subtype, schema, said}: CarefulSend = {kind:'SAFETY', subtype:(payload as {kind?: unknown} | null)?.kind, said:tr('telegraph.yourStatus')}): Promise<KindsResult<SentTyped & { deleted?: boolean }>> {
+  const unsent = {ok:false, error:'not_sent', message:tr('telegraph.wasNotSentCheckSignTryAgain', { said })} as const;
   const uncertain = SAFETY_UNCERTAIN;
   if (!isSupabaseConfigured || !apiBase()) return unsent;
   // The login alone: a failed token refresh in Discovery, or a block, must not refuse a call for help.
@@ -252,7 +252,7 @@ export async function sendSafety(path: string, threadId: string, payload: unknow
         continue;
       }
       if (mayHaveRun(res.status, receipt?.error)) return uncertain;
-      if (!res.ok) return {ok:false, error:String(receipt?.error ?? res.status), message:`${said} was not sent.${typeof receipt?.message === 'string' ? ` ${receipt.message}` : ''}`};
+      if (!res.ok) return {ok:false, error:String(receipt?.error ?? res.status), message:tr('telegraph.wasNotSent', { said, value: typeof receipt?.message === 'string' ? ` ${receipt.message}` : '' })};
       if (typeof receipt?.id !== 'string' || !receipt.id.trim() || receipt.msgType !== kind.toLowerCase() ||
           receipt.kind !== kind || receipt.threadId !== threadId || receipt.senderId !== owner.ownerId ||
           receipt.subtype !== subtype || !owner.isCurrent()) return uncertain;

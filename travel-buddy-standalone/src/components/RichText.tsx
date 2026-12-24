@@ -45,7 +45,7 @@ import {
   type RichTextHashtag,
   type Segment,
 } from './richTextSegments.ts';
-import { errorCopy } from '../lib/errorCopy.ts';
+import { errorCopy } from '../lib/errorCopy.ts'; import { tr } from '../i18n/index.ts';
 
 // Re-export public types so consumers can import from 'RichText' as before.
 export type { RichTextEntityType, RichTextTag, RichTextHashtag };
@@ -159,23 +159,23 @@ export function RichText({
         ? () => {
             const tagRowId = seg.tag.tagRowId!;
             Alert.alert(
-              'Tag options',
+              tr('ui.tagOptions'),
               undefined,
               [
                 {
-                  text: 'Remove this tag',
+                  text: tr('ui.removeThisTag'),
                   style: 'destructive',
                   onPress: async () => {
                     const res = await removeSelfTag(tagRowId);
                     if (res.ok) {
                       setRemovedTagRowIds((prev) => new Set(prev).add(tagRowId));
                     } else {
-                      Alert.alert('Could not remove tag', errorCopy(res.error, 'Please try again.'));
+                      Alert.alert(tr('ui.couldNotRemoveTag'), errorCopy(res.error, tr('common.pleaseTryAgain')));
                     }
                   },
                 },
-                { text: 'View profile', onPress: () => setPreview({ kind: 'tag', tag: seg.tag }) },
-                { text: 'Cancel', style: 'cancel' },
+                { text: tr('common.viewProfile'), onPress: () => setPreview({ kind: 'tag', tag: seg.tag }) },
+                { text: tr('common.cancel'), style: 'cancel' },
               ],
               { cancelable: true },
             );

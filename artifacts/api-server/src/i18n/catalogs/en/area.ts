@@ -1,0 +1,52 @@
+/** Where to stay in a city, and what is known about a place (routes/neighborhoods.ts, routes/placeRecaps.ts, routes/mapObservations.ts, routes/placeLiving.ts). */
+export const area = {
+  disclaimer: "Scores derived from OpenStreetMap data density — verify neighborhoods before booking.",
+  noData: "No neighborhood data could be derived from OpenStreetMap for this city yet — try again later.",
+  limitedData: "Limited data for this area",
+  // What stands out in an area. {category} is one of the five below, {strength} one of the four.
+  factor: "{strength} {category} ({score}/100)",
+  strong: "Strong",
+  good: "Good",
+  moderate: "Moderate",
+  limited: "Limited",
+  nightlife: "nightlife",
+  food: "food scene",
+  culture: "culture",
+  shopping: "shopping",
+  quiet: "quiet surroundings",
+  highest: "{name} ranks highest for you ({score}/100) based on {factors}.",
+  highestWeak: "{name} ranks highest for you ({score}/100), but no category stood out — treat this as a weak signal.",
+  // By day and by night
+  life_lively: "lively",
+  life_moderate: "moderate",
+  life_quieter: "quieter",
+  // Our names for the parts of a city that OpenStreetMap has no named areas for. The English one is stored, and sent back by the app.
+  southwest: "Southwest area",
+  south: "South area",
+  southeast: "Southeast area",
+  west: "West area",
+  center: "City center",
+  east: "East area",
+  northwest: "Northwest area",
+  north: "North area",
+  northeast: "Northeast area",
+  // Checking one place to stay. Outside English a distance brings its unit (i18n/format.ts).
+  savedPlace: "Saved place",
+  incomplete: "Some places of your trip could not be read, so this answer is not complete.",
+  thresholds: "good_fit ≤ {near} km from the center of gravity of your {count} located trip points; consider_alternatives > {far} km; insufficient_data below {least} located points.",
+  // A place: its summary, its weather today (lib/weatherCache.ts), a recap of a day there
+  aiSummary: "AI-generated summary based on community posts and official information. May not reflect current conditions.",
+  weatherRain: "Rainy weather expected throughout — pack rain gear and plan indoor activities.",
+  weatherSun: "Sunny skies throughout with highs around {high}°C — great conditions for outdoor activities.",
+  weatherDay: "{sky} expected, with temperatures {low}–{high}°C.",
+  recapReview: "Compass suggestions require review before publication.",
+  recapNewDraft: "New draft created; published history was not changed.",
+  recapFirst: "The day begins",
+  recapNext: "Shared highlight {number}",
+  recapMoment: "A shared moment from this recap.",
+  // What a contribution to the map does, and what it does not do
+  observation: "Recorded as an observation. It does not change the live map on its own.",
+  evidence: "Attached as evidence to your observation. It supports that observation; it makes no claim of its own and does not change the live map.",
+  momentSuggestion: "Suggestion — no one is joined or added automatically.",
+  momentNoChat: "Chat is not available for Shared Moments yet.",
+} as const;

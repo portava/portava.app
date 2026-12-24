@@ -42,5 +42,7 @@ export function layoverPostcardParam(raw: unknown): string | null {
 }
 
 export function layoverPostcardPlaceLabel(layover: LayoverPostcardSource): string {
-  return layover.city ? `Layover in ${layover.city}` : 'Your layover';
+  return layover.city ? tr('layover.layoverIn', { city: layover.city }) : tr('layover.yourLayover');
 }
+
+import { tr } from '../../i18n/index.ts';

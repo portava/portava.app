@@ -12,7 +12,7 @@
  * classifyIdentitySaveFailure to additionally route username/DOB failures
  * to their field-level banners without ever swallowing partial_save.
  */
-import type { ProfileResult } from './profile.ts';
+import type { ProfileResult } from './profile.ts'; import { tr } from '../i18n/index.ts';
 
 export type ProfileSaveOutcome =
   | { kind: 'saved' }
@@ -25,16 +25,16 @@ export type ProfileSaveOutcome =
  */
 export function resolveProfileSaveOutcome<T>(
   res: Pick<ProfileResult<T>, 'ok' | 'message'>,
-  fallbackMessage = 'Failed to save profile',
+  fallbackMessage = tr('profile.failedToSaveProfile'),
 ): ProfileSaveOutcome {
   if (res.ok) return { kind: 'saved' };
   return { kind: 'error', message: res.message ?? fallbackMessage };
 }
 
 /** Alert copy for the onboarding finish step. */
-export const ONBOARDING_SAVE_ALERT_TITLE = 'Could not save profile';
+export const ONBOARDING_SAVE_ALERT_TITLE = tr('profile.couldNotSaveProfile');
 export const ONBOARDING_SAVE_FALLBACK_MESSAGE =
-  "Your profile couldn't be saved right now. You can update it in Settings.";
+  tr('profile.yourProfileCouldntSavedRightNowCan');
 
 /**
  * Build the onboarding save-failure alert. Surfaces the server's specific
@@ -46,7 +46,7 @@ export function buildOnboardingSaveAlert(
   res: Pick<ProfileResult<unknown>, 'ok' | 'message'>,
 ): { title: string; message: string } {
   const message = res.message
-    ? `${res.message}\n\nYou can update your profile in Settings.`
+    ? tr('profile.youCanUpdateProfileSettings', { message: res.message })
     : ONBOARDING_SAVE_FALLBACK_MESSAGE;
   return { title: ONBOARDING_SAVE_ALERT_TITLE, message };
 }
@@ -64,22 +64,22 @@ export type IdentitySaveFailure =
  * general form-level save error so the message is always shown.
  */
 export function classifyIdentitySaveFailure(
-  res: Pick<ProfileResult<unknown>, 'errorKind' | 'message'>,
+  res: Pick<ProfileResult<unknown>, 'errorKind' | 'message' | 'reason'>,
 ): IdentitySaveFailure {
   const kind = res.errorKind ?? '';
   const msg = res.message ?? '';
-  const msgLower = msg.toLowerCase();
+  // The server names the field by a code; its words come in the reader's language.
   if (kind === 'rate_limited') {
-    return { field: 'username', status: 'cooldown', message: msg || 'Username cannot be changed yet' };
+    return { field: 'username', status: 'cooldown', message: msg || tr('profile.usernameCannotChangedYet') };
   }
-  if ((kind === 'invalid_payload' || kind === 'conflict') && msgLower.includes('username')) {
-    return { field: 'username', status: 'taken', message: msg || 'Username not available' };
+  if ((kind === 'invalid_payload' || kind === 'conflict') && res.reason === 'username_refused') {
+    return { field: 'username', status: 'taken', message: msg || tr('profile.usernameNotAvailable') };
   }
   if (
     kind === 'invalid_payload' &&
-    (msgLower.includes('dateofbirth') || msgLower.includes('13 years') || msgLower.includes('date of birth'))
+    res.reason === 'date_of_birth_refused'
   ) {
-    return { field: 'dob', message: msg || 'Invalid date of birth' };
+    return { field: 'dob', message: msg || tr('profile.invalidDateOfBirth') };
   }
-  return { field: 'form', message: msg || 'Failed to save profile' };
+  return { field: 'form', message: msg || tr('profile.failedToSaveProfile') };
 }

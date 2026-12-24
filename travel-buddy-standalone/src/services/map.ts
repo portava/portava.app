@@ -10,7 +10,7 @@
  * have been removed pending proper migrations.
  */
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
-import { freshToken as freshApiToken } from './apiToken.ts'; import { answerWithin, CHANGE_ANSWER_MS } from '../lib/answerWithin.ts'; import { isDefiniteRefusal } from '../lib/refreshFailure.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { answerWithin, CHANGE_ANSWER_MS } from '../lib/answerWithin.ts'; import { isDefiniteRefusal } from '../lib/refreshFailure.ts'; import { tr } from '../i18n/index.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -167,7 +167,7 @@ export async function listNearbyUsers(city: string, excludeUserId: string): Prom
   if (error || !data) return [];
   return (data as any[]).map((r) => ({
     id: r.id as string,
-    name: r.handle ? `@${r.handle as string}` : 'Traveler',
+    name: r.handle ? `@${r.handle as string}` : tr('map.traveler'),
     avatarUrl: (r.avatar_url as string | null) ?? null,
   }));
 }

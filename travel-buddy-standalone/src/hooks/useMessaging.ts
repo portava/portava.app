@@ -46,7 +46,7 @@ import {
   type TelegraphEvent,
 } from '../services/telegraphRealtimeService.ts';
 import { useSession } from '../context/SessionContext.tsx';
-import { useSnapshotCache } from './useSnapshotCache.ts'; import { sendFailureFrom } from '../features/telegraph/lifecycle/readState.ts';
+import { useSnapshotCache } from './useSnapshotCache.ts'; import { failureWords } from '../features/telegraph/lib/failureWords.ts'; import { sendFailureFrom } from '../features/telegraph/lifecycle/readState.ts'; import { tr } from '../i18n/index.ts';
 
 // When realtime is connected we lean on pushed events and poll only as a slow
 // safety net. When realtime is unavailable the service reports 'polling' and
@@ -65,7 +65,7 @@ function makeClientId(): string {
 // Request pages belong to one viewer, session and destination. Keep the observed
 // owner through the entire interaction, including any delayed confirmation.
 const unavailableRequest = { ok: false, data: null, errorKind: 'unauthenticated' } as const;
-const uncertainRequest = { ok: false, data: null, errorKind: 'db_error', message: 'Request status not confirmed.' } as const;
+const uncertainRequest = { ok: false, data: null, errorKind: 'db_error', message: tr('telegraph.requestStatusNotConfirmed') } as const;
 
 function useRequestPage<T>(target: string | null | undefined, read: (id: string) => Promise<MsgResult<T>>,
   auto = true, pendingId?: (rows: T) => string | null) {
@@ -104,8 +104,8 @@ function useRequestPage<T>(target: string | null | undefined, read: (id: string)
     const result = await read(target).catch(() => uncertainRequest);
     if (!scope.current() || gen !== scope.generation) return;
     scope.refused = !!pendingId && requestRefused(result); scope.unchecked = signInUnchecked(result);
-    if (result.ok && result.data) publish(result.data); else if (signInUnchecked(result)) publish(scope.rows, scope.rows && !pendingId ? null : result.message ?? 'Could not check message requests. Try again.'); // nothing was asked: what is known stays
-    else publish(null, 'Could not check message requests. Try again.');
+    if (result.ok && result.data) publish(result.data); else if (signInUnchecked(result)) publish(scope.rows, scope.rows && !pendingId ? null : result.message ?? tr('telegraph.couldNotCheckMessageRequestsTryAgain')); // nothing was asked: what is known stays
+    else publish(null, tr('telegraph.couldNotCheckMessageRequestsTryAgain'));
   }, [scope, target, read, publish, pendingId]);
   // HTTP confirmation and the sender's own stream can arrive in either order.
   const recheckWithdrawal = useCallback((id: string) => {
@@ -140,7 +140,7 @@ function useRequestPage<T>(target: string | null | undefined, read: (id: string)
   }, [auto, reload, scope, target, pendingId, recheckWithdrawal]); useRequestPoll(scope, target, read, publish, pendingId);
   const current = page.scope === scope && scope.current();
   return { scope, publish, reload, recheckWithdrawal, data: current ? page.data : null, loading: current && page.loading,
-    error: current ? page.error : target ? 'Message requests are unavailable.' : null };
+    error: current ? page.error : target ? tr('telegraph.messageRequestsAreUnavailable') : null };
 }
 
 export function useMessagePermission(userId: string | null | undefined) {
@@ -272,10 +272,10 @@ export function useMyThreads() {
       scope.signature = '';
       clearRef.current();
       setData([]); setIncomplete(false);
-      setError('Inbox unavailable.'); setUnchecked(null);
+      setError(tr('telegraph.inboxUnavailable')); setUnchecked(null);
     } else if (mode !== 'poll') {
       scope.signature = '';
-      (signInUnchecked(res) ? setUnchecked : setError)(res.message ?? 'Failed to load threads');
+      (signInUnchecked(res) ? setUnchecked : setError)(res.message ?? tr('telegraph.failedToLoadThreads'));
     } else return;
     pending.current = false;
     setLoading(false);
@@ -365,7 +365,7 @@ export function useThreadMessages(threadId: string | null) {
     setAccessLost(true);
     setMessages([]);
     setLoading(false);
-    setError('Conversation unavailable.'); setUnchecked(null);
+    setError(tr('telegraph.conversationUnavailable')); setUnchecked(null);
     sendingRef.current = false;
     setSending(false);
   }, [clearRetries]);
@@ -415,7 +415,7 @@ export function useThreadMessages(threadId: string | null) {
       // Only cache confirmed server messages — exclude optimistic entries.
       saveSnapshot(offlineHistory(msgs));
     } else {
-      (signInUnchecked(res) ? setUnchecked : setError)(res.message ?? 'Failed to load messages'); if (isAccessLoss(res) || res.errorKind === 'unauthenticated') denyHistory();
+      (signInUnchecked(res) ? setUnchecked : setError)(res.message ?? tr('telegraph.failedToLoadMessages')); if (isAccessLoss(res) || res.errorKind === 'unauthenticated') denyHistory();
     }
     if (!signInUnchecked(res)) networkFetchedRef.current = true; // the stored copy may still be on its way
     setLoading(false);
@@ -595,7 +595,7 @@ export function useThreadMessages(threadId: string | null) {
 
       let res: MsgResult<Message>;
       try { res = await sendMessage(threadId, trimmed, { ...opts, clientId }); }
-      catch (error) { res = { ok: false, data: null, errorKind: 'db_error', message: error instanceof Error ? error.message : 'The message could not be sent.' }; }
+      catch (error) { res = { ok: false, data: null, errorKind: 'db_error', message: failureWords(error) ?? tr('telegraph.theMessageCouldNotSent') }; }
       if (readScope.current !== scope || scope.epoch !== epoch || activeThreadIdRef.current !== threadId || activeOwnerIdRef.current !== userId) return { ...res, clientId };
       if (res.ok && res.data) {
         const server = res.data as Message;
@@ -645,7 +645,7 @@ export function useThreadMessages(threadId: string | null) {
       try { res = await sendMessage(threadId, failed.body, {
         msgType: failed.msgType, subtype: failed.subtype ?? undefined,
         clientId, replyToId: failed.replyToId ?? undefined, isE2ee: failed.pendingIsE2ee === true,
-      }); } catch (error) { res = { ok: false, data: null, errorKind: 'db_error', message: error instanceof Error ? error.message : 'The message could not be sent.' }; }
+      }); } catch (error) { res = { ok: false, data: null, errorKind: 'db_error', message: failureWords(error) ?? tr('telegraph.theMessageCouldNotSent') }; }
       if (readScope.current !== scope || scope.epoch !== epoch || activeThreadIdRef.current !== threadId || activeOwnerIdRef.current !== userId) return res;
       sendingRef.current = false; setSending(false);
       if (res.ok && res.data) {
@@ -812,11 +812,11 @@ export function useLanguageSettings() {
     setLoading(true);
     setError(null);
     const res = await (patch ? updateMyLanguageSettings(patch, reader) : getMyLanguageSettings(reader))
-      .catch(() => ({ ok: false, data: null, message: 'Could not load language settings.' }));
+      .catch(() => ({ ok: false, data: null, message: tr('telegraph.couldNotLoadLanguageSettings') }));
     if (!reader.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
     if (sequence === scope.sequence) {
       if (res.ok && res.data) setSettings({ scope, data: res.data });
-      else setError(res.message ?? 'Could not load language settings.');
+      else setError(res.message ?? tr('telegraph.couldNotLoadLanguageSettings'));
       setLoading(false);
     }
     return res;
@@ -872,7 +872,7 @@ function useRequestPoll<T>(scope: RequestPollScope<T>, target: string | null | u
         if (waited || pendingId(result.data) !== known) publish(result.data);
       } else if (isAccessLoss(result) || result.errorKind === 'unauthenticated') {
         scope.refused = requestRefused(result); scope.unchecked = false;
-        publish(null, 'Could not check message requests. Try again.');
+        publish(null, tr('telegraph.couldNotCheckMessageRequestsTryAgain'));
       }
     }, INBOX_POLL_MS);
     return () => clearInterval(timer);

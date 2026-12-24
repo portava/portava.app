@@ -5,7 +5,7 @@ import {
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Search, Sparkles, MapPin, SlidersHorizontal } from 'lucide-react-native';
+import { Search, Sparkles, MapPin, SlidersHorizontal } from 'lucide-react-native'; import { ArrowLeft } from '../../src/components/icons/directional';
 import { color, space, radius, type as t, layout } from '../../src/theme/tokens';
 import { TravelErrorState, TravelLoadingState } from '../../src/components/primitives';
 import { BuddyCard } from '../../src/components/BuddyCard';
@@ -18,47 +18,47 @@ import {
 } from '../../src/services/rentABuddy';
 import { isTemporaryFailure } from '../../src/lib/refreshFailure';
 import { StaleNote } from '../../src/components/rentabuddy/StaleNote';
-import { bookingErrorCopy } from '../../src/services/rentABuddyBookingErrors';
+import { bookingErrorCopy } from '../../src/services/rentABuddyBookingErrors'; import { formatDecimal, formatUsd, ltrText, tr } from '../../src/i18n/index.ts'; import { storedLanguage } from '../../src/lib/typedNames';
 
 type SessionMode = 'any' | 'in_person' | 'remote';
 
 const CATEGORIES: { key: BuddyCategory | 'all'; label: string }[] = [
-  { key: 'all',       label: 'All' },
-  { key: 'city',      label: 'City Tour' },
-  { key: 'arrival',   label: 'Arrival' },
-  { key: 'nightlife', label: 'Nightlife' },
-  { key: 'food',      label: 'Food' },
-  { key: 'language',  label: 'Language' },
-  { key: 'content',   label: 'Content' },
+  { key: 'all',       label: tr('common.all') },
+  { key: 'city',      label: tr('buddy.cityTour') },
+  { key: 'arrival',   label: tr('buddy.arrival') },
+  { key: 'nightlife', label: tr('buddyHost.nightlife') },
+  { key: 'food',      label: tr('buddy.food') },
+  { key: 'language',  label: tr('buddy.language') },
+  { key: 'content',   label: tr('buddy.content') },
 ];
 
 const SORT_OPTIONS: { key: BuddySortBy; label: string }[] = [
-  { key: 'best_match',    label: 'Best Match' },
-  { key: 'highest_rated', label: 'Top Rated' },
-  { key: 'available_soon', label: 'Available Soon' },
-  { key: 'price_low',     label: 'Price ↑' },
-  { key: 'price_high',    label: 'Price ↓' },
-  { key: 'response_time', label: 'Fastest Reply' },
-  { key: 'newest',        label: 'Newest' },
+  { key: 'best_match',    label: tr('buddy.bestMatch') },
+  { key: 'highest_rated', label: tr('buddy.topRated2') },
+  { key: 'available_soon', label: tr('buddy.availableSoon') },
+  { key: 'price_low',     label: tr('buddy.price2') },
+  { key: 'price_high',    label: tr('buddy.price3') },
+  { key: 'response_time', label: tr('buddy.fastestReply') },
+  { key: 'newest',        label: tr('buddy.newest') },
 ];
 
 const BUDGET_OPTS: { label: string; max: number | undefined }[] = [
-  { label: 'Any',     max: undefined },
-  { label: '≤$20/hr', max: 20 },
-  { label: '≤$40/hr', max: 40 },
-  { label: '≤$70/hr', max: 70 },
+  { label: tr('common.any'),     max: undefined },
+  { label: tr('buddy.upToPerHour', { price: formatUsd(20) }), max: 20 },
+  { label: tr('buddy.upToPerHour', { price: formatUsd(40) }), max: 40 },
+  { label: tr('buddy.upToPerHour', { price: formatUsd(70) }), max: 70 },
 ];
 
 const RATING_OPTS: { label: string; min: number | undefined }[] = [
-  { label: 'Any rating', min: undefined },
-  { label: '4.0+ ⭐',    min: 4.0 },
-  { label: '4.5+ ⭐',    min: 4.5 },
+  { label: tr('buddy.anyRating'), min: undefined },
+  { label: `${ltrText(`${formatDecimal('4.0')}+`)} ⭐`,    min: 4.0 },
+  { label: `${ltrText(`${formatDecimal('4.5')}+`)} ⭐`,    min: 4.5 },
 ];
 
 const SESSION_MODES: { key: SessionMode; label: string }[] = [
-  { key: 'any',       label: 'Any' },
-  { key: 'in_person', label: 'In-person' },
-  { key: 'remote',    label: 'Remote' },
+  { key: 'any',       label: tr('common.any') },
+  { key: 'in_person', label: tr('buddy.inPerson') },
+  { key: 'remote',    label: tr('buddy.remote') },
 ];
 
 const PER_PAGE = 10;
@@ -112,7 +112,7 @@ export default function Marketplace() {
       ...(category !== 'all' ? { category: category as BuddyCategory } : {}),
       sortBy,
       verifiedOnly: verifiedOnly || undefined,
-      ...(language.trim() ? { language: language.trim() } : {}),
+      ...(language.trim() ? { language: storedLanguage(language) } : {}),
       ...(budget.max != null ? { maxBudgetUsd: budget.max } : {}),
       ...(rating.min != null ? { minRating: rating.min } : {}),
       ...(sessionMode !== 'any' ? { sessionMode } : {}),
@@ -132,7 +132,7 @@ export default function Marketplace() {
       if (res.error === 'city_not_available' || res.error === 'city_not_launched') {
         setCityNotLaunched(true);
       } else {
-        setError(bookingErrorCopy(res.error, 'Please try again.'));
+        setError(bookingErrorCopy(res.error, tr('common.pleaseTryAgain')));
       }
       if (pg === 1) setBuddies([]);
       return;
@@ -159,12 +159,12 @@ export default function Marketplace() {
       {/* Header */}
       <View style={s.header}>
         <View style={s.titleRow}>
-          <Pressable onPress={() => router.back()} hitSlop={8} style={{ padding: 4, marginRight: 4 }}>
+          <Pressable onPress={() => router.back()} hitSlop={8} style={{ padding: 4, marginEnd: 4 }}>
             <ArrowLeft size={22} color={color.ink} />
           </Pressable>
-          <Text style={s.title}>Find a Buddy</Text>
+          <Text style={s.title}>{tr('buddy.findABuddy')}</Text>
           {fromQuiz === '1' && (
-            <View style={s.quizBadge}><Text style={s.quizBadgeText}>Quiz matched</Text></View>
+            <View style={s.quizBadge}><Text style={s.quizBadgeText}>{tr('buddy.quizMatched')}</Text></View>
           )}
         </View>
 
@@ -173,7 +173,7 @@ export default function Marketplace() {
           <MapPin size={15} color={color.signal} />
           <Pressable style={{ flex: 1 }} onPress={() => setCityPickerOpen(true)}>
             <Text style={[s.cityInput, !city && { color: color.mute }]} numberOfLines={1}>
-              {city || 'City (e.g. Cebu)'}
+              {city || tr('buddy.cityEGCebu')}
             </Text>
           </Pressable>
           <Pressable style={s.searchBtn} onPress={onSearch}>
@@ -191,7 +191,7 @@ export default function Marketplace() {
             setCity(place.city ?? place.name);
           }}
           mode="city"
-          title="Find Buddies in…"
+          title={tr('buddy.findBuddiesIn')}
           usedFor="buddy_search"
         />
 
@@ -234,17 +234,17 @@ export default function Marketplace() {
         >
           <SlidersHorizontal size={13} color={filtersOpen ? color.signal : color.mute} />
           <Text style={[s.filterToggleText, filtersOpen && { color: color.signal }]}>
-            {filtersOpen ? 'Hide filters' : 'More filters'}
+            {filtersOpen ? tr('buddy.hideFilters') : tr('buddy.moreFilters')}
           </Text>
         </Pressable>
 
         {filtersOpen && (
           <View style={s.filterPanel}>
             {/* Language */}
-            <Text style={s.filterLabel}>Language needed</Text>
+            <Text style={s.filterLabel}>{tr('buddy.languageNeeded')}</Text>
             <TextInput
               style={s.filterInput}
-              placeholder="e.g. English, Spanish…"
+              placeholder={tr('buddy.eGEnglishSpanish')}
               placeholderTextColor={color.mute}
               value={language}
               onChangeText={setLanguage}
@@ -253,7 +253,7 @@ export default function Marketplace() {
             />
 
             {/* Rating */}
-            <Text style={s.filterLabel}>Minimum rating</Text>
+            <Text style={s.filterLabel}>{tr('buddy.minimumRating')}</Text>
             <View style={s.budgetRow}>
               {RATING_OPTS.map((r, i) => (
                 <Pressable
@@ -267,7 +267,7 @@ export default function Marketplace() {
             </View>
 
             {/* Session mode */}
-            <Text style={s.filterLabel}>Session type</Text>
+            <Text style={s.filterLabel}>{tr('buddy.sessionType')}</Text>
             <View style={s.budgetRow}>
               {SESSION_MODES.map((m) => (
                 <Pressable
@@ -281,7 +281,7 @@ export default function Marketplace() {
             </View>
 
             {/* Budget */}
-            <Text style={s.filterLabel}>Max budget</Text>
+            <Text style={s.filterLabel}>{tr('buddy.maxBudget')}</Text>
             <View style={s.budgetRow}>
               {BUDGET_OPTS.map((b, i) => (
                 <Pressable
@@ -296,7 +296,7 @@ export default function Marketplace() {
 
             {/* Verified only */}
             <View style={s.verifiedRow}>
-              <Text style={s.filterLabel}>Verified buddies only</Text>
+              <Text style={s.filterLabel}>{tr('buddy.verifiedBuddiesOnly')}</Text>
               <Switch
                 value={verifiedOnly}
                 onValueChange={setVerifiedOnly}
@@ -311,11 +311,11 @@ export default function Marketplace() {
         <View style={s.quickActions}>
           <Pressable style={s.qaBtn} onPress={() => router.push('/(rent-a-buddy)/match-quiz' as any)}>
             <Sparkles size={14} color={color.deep} />
-            <Text style={s.qaLabel}>Match Quiz</Text>
+            <Text style={s.qaLabel}>{tr('buddy.matchQuiz')}</Text>
           </Pressable>
           <Pressable style={s.qaBtn} onPress={() => router.push('/(rent-a-buddy)/request-buddy' as any)}>
             <MapPin size={14} color={color.deep} />
-            <Text style={s.qaLabel}>Open Request</Text>
+            <Text style={s.qaLabel}>{tr('buddy.openRequest')}</Text>
           </Pressable>
         </View>
       </View>
@@ -324,27 +324,27 @@ export default function Marketplace() {
       {!city.trim() ? (
         <View style={s.empty}>
           <Text style={s.emptyIcon}>🌍</Text>
-          <Text style={s.emptyText}>Enter a city to find available Buddies nearby.</Text>
+          <Text style={s.emptyText}>{tr('buddy.enterCityFindAvailableBuddiesNearby')}</Text>
         </View>
       ) : loading ? (
-        <TravelLoadingState label="Searching buddies…" />
+        <TravelLoadingState label={tr('buddy.searchingBuddies')} />
       ) : error ? (
-        <TravelErrorState title="Search failed" sub={error} onRetry={() => load(1)} />
+        <TravelErrorState title={tr('buddy.searchFailed')} sub={error} onRetry={() => load(1)} />
       ) : cityNotLaunched ? (
         <View style={s.notLaunched}>
           <Text style={s.notLaunchedIcon}>🛫</Text>
-          <Text style={s.notLaunchedTitle}>Not available in {city}</Text>
+          <Text style={s.notLaunchedTitle}>{tr('buddy.notAvailableIn', { city })}</Text>
           <Text style={s.notLaunchedSub}>
-            Rent a Buddy hasn't launched in this city yet. Post an open request and we'll notify you when Buddies become available.
+            {tr('buddy.rentBuddyHasntLaunchedCityYetPost')}
           </Text>
           <Pressable style={s.waitlistBtn} onPress={() => router.push('/(rent-a-buddy)/request-buddy' as any)}>
-            <Text style={s.waitlistBtnText}>Post an Open Request</Text>
+            <Text style={s.waitlistBtnText}>{tr('buddy.postAnOpenRequest')}</Text>
           </Pressable>
         </View>
       ) : buddies.length === 0 ? (
         <View style={s.empty}>
           <Text style={s.emptyIcon}>😔</Text>
-          <Text style={s.emptyText}>No Buddies found. Try a different category or city.</Text>
+          <Text style={s.emptyText}>{tr('buddy.noBuddiesFoundTryDifferentCategoryCity')}</Text>
         </View>
       ) : (
         <ScrollView
@@ -353,7 +353,7 @@ export default function Marketplace() {
           contentContainerStyle={[s.list, { paddingBottom: plainInset }]}
         >
           <StaleNote show={stale} onRetry={onRefresh} />
-          <Text ref={resultCount} style={s.resultCount}>{total} Buddies in {city}</Text>
+          <Text ref={resultCount} style={s.resultCount}>{tr('buddy.buddiesIn', { count: total, city })}</Text>
           <MenuFocusScope order={buddies.map(buddy => buddy.id)} fallback={resultCount}>
           {buddies.map(buddy => (
             <BuddyCard
@@ -368,7 +368,7 @@ export default function Marketplace() {
             <Pressable style={s.loadMoreBtn} onPress={onLoadMore} disabled={loadingMore}>
               {loadingMore
                 ? <ActivityIndicator size="small" color={color.signal} />
-                : <Text style={s.loadMoreText}>Load more</Text>}
+                : <Text style={s.loadMoreText}>{tr('common.loadMore')}</Text>}
             </Pressable>
           )}
         </ScrollView>
@@ -402,7 +402,7 @@ const s = StyleSheet.create({
   },
 
   chipsScroll: { marginBottom: space.sm },
-  chipsContent: { gap: space.sm, paddingRight: space.md },
+  chipsContent: { gap: space.sm, paddingEnd: space.md },
   chip: {
     borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze,
     paddingHorizontal: space.md, paddingVertical: 6, backgroundColor: color.paperRaised,
@@ -412,7 +412,7 @@ const s = StyleSheet.create({
   chipTextActive: { color: color.onInk },
 
   sortScroll: { marginBottom: space.xs },
-  sortContent: { gap: space.xs, paddingRight: space.md },
+  sortContent: { gap: space.xs, paddingEnd: space.md },
   sortChip: {
     borderRadius: radius.sm, borderWidth: 1, borderColor: color.haze,
     paddingHorizontal: space.sm, paddingVertical: 4, backgroundColor: color.paperRaised,
@@ -437,7 +437,7 @@ const s = StyleSheet.create({
     ...t.body, color: color.ink, backgroundColor: color.haze,
     borderRadius: radius.sm, padding: space.sm,
   },
-  budgetRow: { flexDirection: 'row', gap: space.xs },
+  budgetRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
   budgetChip: {
     borderRadius: radius.sm, borderWidth: 1, borderColor: color.haze,
     paddingHorizontal: space.sm, paddingVertical: 4, backgroundColor: color.paperRaised,

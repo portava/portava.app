@@ -2,11 +2,11 @@ import React from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import {
-  MapPin, Moon, Utensils, Users, Gem, ShieldCheck, Plane, Lock, ChevronRight,
-} from 'lucide-react-native';
+  MapPin, Moon, Utensils, Users, Gem, ShieldCheck, Plane, Lock,
+} from 'lucide-react-native'; import { ChevronRight } from './icons/directional.tsx';
 import type { ComponentType } from 'react';
 import type { PassportStamp } from '../types/models.ts';
-import { color, space, radius, type as t } from '../theme/tokens.ts';
+import { color, space, radius, type as t } from '../theme/tokens.ts'; import { formatDate, tr } from '../i18n/index.ts';
 
 type LucideIcon = ComponentType<{ size?: number; color?: string; strokeWidth?: number }>;
 
@@ -44,7 +44,7 @@ function toView(s: PassportStamp): StampView {
   // status / date — never fabricated
   let status: string;
   if (s.locked) status = 'LOCKED';
-  else if (s.earnedAt) status = new Date(s.earnedAt).toLocaleDateString(undefined, { month: 'short', year: 'numeric' }).toUpperCase();
+  else if (s.earnedAt) status = formatDate(s.earnedAt, { month: 'short', year: 'numeric' }).toUpperCase();
   else status = 'EARNED';
   return { city, category, status, Icon, locked: !!s.locked };
 }
@@ -80,14 +80,14 @@ export function PassportStampStrip({ stamps }: { stamps: PassportStamp[] }) {
     <View style={sc.stripWrap}>
       <Pressable style={sc.head} onPress={() => router.push('/stamps')}>
         <Plane size={14} color={color.deep} />
-        <Text style={sc.headTitle}>PASSPORT STAMPS</Text>
-        <Text style={sc.headCount}>{earned.length} earned</Text>
+        <Text style={sc.headTitle}>{tr('stamps.passportStamps2')}</Text>
+        <Text style={sc.headCount}>{tr('stamps.earned2', { count: earned.length })}</Text>
         <View style={{ flex: 1 }} />
-        <Text style={sc.viewAll}>View all</Text>
+        <Text style={sc.viewAll}>{tr('common.viewAll')}</Text>
         <ChevronRight size={15} color={color.mute} />
       </Pressable>
       {earned.length === 0 ? (
-        <View style={sc.empty}><Text style={sc.emptyText}>No stamps yet — join a plan or visit a city to earn your first.</Text></View>
+        <View style={sc.empty}><Text style={sc.emptyText}>{tr('stamps.noStampsYetJoinPlanVisitCity')}</Text></View>
       ) : (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={sc.strip}>
           {featured.map((s, i) => (

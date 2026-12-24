@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type PropsWithChildren } from 'react';
+import '../src/i18n/readingAlignment'; import { useCallback, useEffect, useState, type PropsWithChildren } from 'react'; // first: it changes what `Text` is
 import { Stack, router, usePathname, useRootNavigationState } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as Sentry from '@sentry/react-native';
@@ -55,7 +55,7 @@ import { color } from '../src/theme/tokens';
 import { NotificationToastProvider } from '../src/components/NotificationToast';
 import { StampEarnedToastProvider } from '../src/components/stamps/StampEarnedToast';
 import { StampAnimationProvider } from '../src/context/StampAnimationContext';
-import { setNotificationHandler } from '../src/lib/safeNotifications'; import { registerCallNotificationChannel } from '../src/lib/callNotificationChannel'; // the call channel (id, importance, legacy-id deletion) — on this line so no cited line moves
+import { setNotificationHandler } from '../src/lib/safeNotifications'; import { registerCallNotificationChannel } from '../src/lib/callNotificationChannel'; import { giveAndroidOurTexts } from '../src/lib/androidTexts'; // the call channel (id, importance, legacy-id deletion) — on this line so no cited line moves
 import { BlockedIdsProvider } from '../src/context/BlockedIdsContext';
 import { CallProvider } from '../src/context/CallContext';
 import { TrailHistoryProvider } from '../src/context/TrailHistoryContext';
@@ -282,7 +282,7 @@ function PushSetup() {
     // importance (expo's AndroidImportance.MAX, from the enum — a literal 5
     // was expo's DEFAULT) and the deletion of the old `incoming_calls` id that
     // earlier builds created at DEFAULT all live in callNotificationChannel.ts.
-    void registerCallNotificationChannel();
+    void registerCallNotificationChannel(); void giveAndroidOurTexts(); // names of channels and the upload notice, in the language of this run
     // Android fixes a channel's importance when the channel is first created,
     // so raising it under the old id would change nothing on any install that
     // already ran the app: the channel moved to a new id instead, and the
@@ -334,7 +334,7 @@ function RootLayoutApp() { // the app; RootLayout (at the foot) renders it only 
                       <AgeGate>
                       <CallProvider bridge={livekitBridge}>
                       <CallRealtimeBinding />
-                      <PushSetup />
+                      <PushSetup /><AppLanguageSetup />
                       <CryptoSetup />
                       <PassportTelemetrySetup />
                       <InputPolicySyncSetup />
@@ -350,9 +350,9 @@ function RootLayoutApp() { // the app; RootLayout (at the foot) renders it only 
                       <Stack
                         screenOptions={{
                           headerShown: false,
-                          freezeOnBlur: Platform.OS !== 'web',
+                          freezeOnBlur: false, // on a phone either: see hiddenPages.test.ts, frozen pages made the whole app hang
                           contentStyle: { backgroundColor: color.paper },
-                          animation: 'slide_from_right',
+                          animation: Platform.OS === 'android' && isRTL() ? 'slide_from_left' : 'slide_from_right', // an iPhone turns this one round by itself
                         }}
                       >
                         <Stack.Screen name="(tabs)" />
@@ -432,7 +432,7 @@ function PlaybackAudioModeSetup() {
   useEffect(() => { void applyPlaybackAudioMode(); void sweepRecordings(Date.now()); }, []); // and voice messages that a stopped app left behind go
   return null;
 }
-import { applyPlaybackAudioMode } from '../src/services/audio/playbackAudioMode'; import { sweepRecordings } from '../src/features/telegraph/voice/recordingFiles';
+import { applyPlaybackAudioMode } from '../src/services/audio/playbackAudioMode'; import { sweepRecordings } from '../src/features/telegraph/voice/recordingFiles'; import { AppLanguageSetup } from '../src/components/AppLanguageSetup';
 
 // ── Deployment consistency gate ─────────────────────────────────────────────
 // Appended at the foot so every line the censuses cite keeps its number; ES
@@ -483,5 +483,8 @@ function RecoveryNavigation({ request }: { request: number }) {
 // app, "I need help" and block among them, was silent there. This puts a dialog in its place;
 // RootLayout above draws it outside every gate. On a phone both do nothing. At the foot, as above.
 import { installWebAlert } from '../src/lib/webAlert';
-import { WebAlertHost } from '../src/components/WebAlertHost';
+import { WebAlertHost } from '../src/components/WebAlertHost'; import { isRTL } from '../src/i18n/core';
 installWebAlert();
+// Android's own dialog shows only three buttons of a question (src/lib/androidAlert.ts). Elsewhere this does nothing.
+import { installAndroidAlert } from '../src/lib/androidAlert';
+installAndroidAlert();

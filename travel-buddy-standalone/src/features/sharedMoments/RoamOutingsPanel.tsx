@@ -30,7 +30,7 @@ import {
   space,
   typography,
   type as typeStyle,
-} from "../../theme/tokens.ts";
+} from "../../theme/tokens.ts"; import { formatDateTime, latinDigits, ltrText, plainNumber, tr } from '../../i18n/index.ts'; import { ltrInput } from '../../i18n/direction.ts'; import { failureWords } from '../../lib/failureWords.ts'; import { roamWord } from '../roam/roamWords.ts';
 
 export function Button({
   label,
@@ -107,12 +107,12 @@ export function Input({
   label,
   value,
   set,
-  number = false,
+  number = false, moment = false,
 }: {
   label: string;
   value: string;
   set: (v: string) => void;
-  number?: boolean;
+  number?: boolean; /** A date typed as "2027-01-20T14:00-05:00", in every language from left to right. */ moment?: boolean;
 }) {
   return (
     <View>
@@ -120,10 +120,10 @@ export function Input({
       <TextInput
         accessibilityLabel={label}
         value={value}
-        onChangeText={set}
+        onChangeText={moment ? (v) => set(latinDigits(v)) : set}
         autoCapitalize="none"
         keyboardType={number ? "number-pad" : "default"}
-        style={s.input}
+        style={[s.input, moment && ltrInput()]}
       />
     </View>
   );
@@ -140,13 +140,13 @@ const initial = {
   meetUntil: "",
 };
 const dateLabels = {
-  startsAt: "Start",
-  endsAt: "End",
-  requestUntil: "Requests close",
-  decisionUntil: "Host decisions close",
-  meetUntil: "Meeting deadline",
+  startsAt: tr('gems.startTime'),
+  endsAt: tr('gems.endTime'),
+  requestUntil: tr('gems.requestsClose'),
+  decisionUntil: tr('gems.hostDecisionsClose'),
+  meetUntil: tr('gems.meetingDeadline'),
 };
-const display = (time: string | number) => new Date(time).toLocaleString();
+const display = (time: string | number) => formatDateTime(time);
 
 const scheduleDraft = z.object({
   form: z.object({
@@ -208,14 +208,14 @@ export function Schedule({
           cohosts,
           publication,
         });
-        setDraftMessage("Draft saved on this device.");
+        setDraftMessage(tr('gems.draftSavedDevice'));
         return;
       }
       const result = scheduleDraft.safeParse(
         await readRoamDraft(userId, draftScope),
       );
       if (!result.success) {
-        setDraftMessage("No saved draft for this outing.");
+        setDraftMessage(tr('gems.noSavedDraftOuting'));
         return;
       }
       const saved = result.data;
@@ -229,14 +229,14 @@ export function Schedule({
       );
       if (saved.publication) restorePublication?.(saved.publication);
       setDraftMessage(
-        "Draft restored. Review the meeting, audience and dates before submitting.",
+        tr('gems.draftRestoredReviewMeetingAudienceDates'),
       );
     } catch {
-      setDraftMessage("The local draft could not be read or saved.");
+      setDraftMessage(tr('gems.theLocalDraftCouldNotReadSaved'));
     }
   }
   function submit() {
-    const capacity = Number(form.capacity);
+    const capacity = Number(plainNumber(form.capacity));
     const times = Object.fromEntries(
       Object.keys(dateLabels).map((k) => {
         const text = form[k as keyof typeof dateLabels].trim();
@@ -246,8 +246,8 @@ export function Schedule({
         return [k, Number.isFinite(time) ? new Date(time).toISOString() : ""];
       }),
     ) as Record<keyof typeof dateLabels, string>;
-    const holdSeconds = Number(form.holdSeconds),
-      reconfirmSeconds = Number(form.reconfirmSeconds);
+    const holdSeconds = Number(plainNumber(form.holdSeconds)),
+      reconfirmSeconds = Number(plainNumber(form.reconfirmSeconds));
     if (
       !form.meeting.trim() ||
       [capacity, holdSeconds, reconfirmSeconds].some(
@@ -261,7 +261,7 @@ export function Schedule({
       Date.parse(times.endsAt) <= Date.now()
     ) {
       setError(
-        "Enter a meeting, positive guest capacity and hold durations, and ordered dates with a time zone.",
+        tr('gems.enterMeetingPositiveGuestCapacityHold'),
       );
       return;
     }
@@ -280,24 +280,24 @@ export function Schedule({
   return (
     <View style={s.group}>
       <Input
-        label="Meeting point"
+        label={tr('gems.meetingPoint')}
         value={form.meeting}
         set={(meeting) => setForm({ ...form, meeting })}
       />
       <Input
-        label="Guest places"
+        label={tr('gems.guestPlaces')}
         value={form.capacity}
         set={(capacity) => setForm({ ...form, capacity })}
         number
       />
       <Input
-        label="Waitlist offer hold (seconds)"
+        label={tr('gems.waitlistOfferHoldSeconds')}
         number
         value={form.holdSeconds}
         set={(holdSeconds) => setForm({ ...form, holdSeconds })}
       />
       <Input
-        label="Changed meeting hold (seconds)"
+        label={tr('gems.changedMeetingHoldSeconds')}
         number
         value={form.reconfirmSeconds}
         set={(reconfirmSeconds) => setForm({ ...form, reconfirmSeconds })}
@@ -305,26 +305,26 @@ export function Schedule({
       <Button
         label={
           allowLate
-            ? "Late admission allowed · Turn off"
-            : "Late admission closed · Turn on"
+            ? tr('gems.lateAdmissionAllowedTurnOff')
+            : tr('gems.lateAdmissionClosedTurn')
         }
         run={() => setAllowLate(!allowLate)}
       />
       <Button
         label={
           waitlistEnabled
-            ? "Waitlist enabled · Turn off"
-            : "Waitlist closed · Turn on"
+            ? tr('gems.waitlistEnabledTurnOff')
+            : tr('gems.waitlistClosedTurnOn')
         }
         run={() => setWaitlistEnabled(!waitlistEnabled)}
       />
       {!!members.length && (
-        <Text style={s.body}>Choose any cohosts who may approve parties.</Text>
+        <Text style={s.body}>{tr('gems.chooseAnyCohostsWhoMayApproveParties')}</Text>
       )}
       {members.map(({ id, handle }) => (
         <Button
           key={id}
-          label={`${cohosts.includes(id) ? "Remove" : "Add"} cohost ${handle ? "@" + handle : id}`}
+          label={cohosts.includes(id) ? tr('gems.removeCohost', { id: handle ? "@" + handle : id }) : tr('gems.addCohost', { id: handle ? "@" + handle : id })}
           run={() =>
             setCohosts((prior) =>
               prior.includes(id)
@@ -335,26 +335,26 @@ export function Schedule({
         />
       ))}
       <Text style={s.body}>
-        Use a date and time with its UTC offset, for example
-        2027-01-20T14:00-05:00.
+        {tr('gems.useDateTimeUtcOffsetExample2027')
+}
       </Text>
       {(Object.keys(dateLabels) as Array<keyof typeof dateLabels>).map((k) => (
         <Input
           key={k}
           label={dateLabels[k]}
           value={form[k]}
-          set={(v) => setForm({ ...form, [k]: v })}
+          set={(v) => setForm({ ...form, [k]: v })} moment
         />
       ))}
       {!!error && <Text accessibilityLiveRegion="polite">{error}</Text>}
       {!!draftScope && (
         <>
           <Button
-            label="Save draft on this device"
+            label={tr('gems.saveDraftDevice')}
             run={() => void draft("save")}
           />
           <Button
-            label="Restore saved draft"
+            label={tr('gems.restoreSavedDraft')}
             run={() => void draft("restore")}
           />
         </>
@@ -362,41 +362,41 @@ export function Schedule({
       {!!draftMessage && (
         <Text accessibilityLiveRegion="polite">{draftMessage}</Text>
       )}
-      <Button label="Schedule outing" run={submit} disabled={busy} />
+      <Button label={tr('gems.scheduleOuting')} run={submit} disabled={busy} />
     </View>
   );
 }
 
 const receiptMessage: Record<string, string> = {
-  moved: "The meeting was updated.",
-  ended: "The outing has ended.",
-  invalid_meeting_time: "Choose a future meeting deadline within the outing.",
-  checked_in: "Your party checked in.",
-  started: "The outing started.",
-  paused: "Admissions are paused.",
-  open: "Admissions are open.",
-  waitlist_enabled: "New waitlist requests are open.",
-  waitlist_disabled: "New waitlist requests are closed.",
-  pending: "The host received the party request.",
-  approved: "The approval was recorded.",
-  withdrawn: "The withdrawal was recorded.",
-  waitlisted: "The party joined the waitlist.",
-  held: "The places are held until the offer expires.",
+  moved: tr('gems.theMeetingWasUpdated'),
+  ended: tr('gems.theOutingHasEnded'),
+  invalid_meeting_time: tr('gems.chooseFutureMeetingDeadlineWithinOuting'),
+  checked_in: tr('gems.yourPartyCheckedIn'),
+  started: tr('gems.theOutingStarted'),
+  paused: tr('gems.admissionsArePaused'),
+  open: tr('gems.admissionsAreOpen'),
+  waitlist_enabled: tr('gems.newWaitlistRequestsOpen'),
+  waitlist_disabled: tr('gems.newWaitlistRequestsClosed'),
+  pending: tr('gems.theHostReceivedPartyRequest'),
+  approved: tr('gems.theApprovalWasRecorded'),
+  withdrawn: tr('gems.theWithdrawalWasRecorded'),
+  waitlisted: tr('gems.thePartyJoinedWaitlist'),
+  held: tr('gems.thePlacesHeldUntilOfferExpires'),
   waitlist:
-    "There are too few places for this party. You can join the waitlist.",
-  request: "Places are available. You can request them now.",
-  full: "There are too few places for the whole party.",
-  party_mismatch: "The party size changed. Review the current request.",
-  request_changed: "This request changed. Review its current state.",
-  refresh_checkpoint: "The meeting changed. Review the new meeting point.",
+    tr('gems.thereTooFewPlacesPartyCanJoin'),
+  request: tr('gems.placesAvailableCanRequestThemNow'),
+  full: tr('gems.thereTooFewPlacesWholeParty'),
+  party_mismatch: tr('gems.thePartySizeChangedReviewCurrentRequest'),
+  request_changed: tr('gems.thisRequestChangedReviewCurrentState'),
+  refresh_checkpoint: tr('gems.theMeetingChangedReviewNewMeetingPoint'),
   traveler_must_confirm_change:
-    "The traveler must accept the changed meeting first.",
-  approval_closed: "Approval is closed for this request.",
-  joining_closed: "The outing is closed to new requests.",
-  no_active_change: "The meeting confirmation window has closed.",
-  active_parties: "This outing still has active parties.",
-  unpublished: "The outing was removed from public Live Plans.",
-  cohost_removed: "Cohost approval access has been removed.",
+    tr('gems.theTravelerMustAcceptChangedMeeting'),
+  approval_closed: tr('gems.approvalClosedRequest'),
+  joining_closed: tr('gems.theOutingClosedNewRequests'),
+  no_active_change: tr('gems.theMeetingConfirmationWindowHasClosed'),
+  active_parties: tr('gems.thisOutingStillHasActiveParties'),
+  unpublished: tr('gems.theOutingRemovedFromPublicLivePlans'),
+  cohost_removed: tr('gems.cohostApprovalAccessHasBeenRemoved'),
 };
 
 function HostMeetingControls({
@@ -425,7 +425,7 @@ function HostMeetingControls({
     return (
       <View>
         <Button
-          label="Move meeting"
+          label={tr('gems.moveMeeting')}
           disabled={busy}
           run={() => {
             setMeeting(row.meeting);
@@ -433,25 +433,25 @@ function HostMeetingControls({
             setMode("move");
           }}
         />
-        <Button label="End outing" disabled={busy} run={() => setMode("end")} />
+        <Button label={tr('gems.endOuting')} disabled={busy} run={() => setMode("end")} />
       </View>
     );
   return (
     <View style={s.group}>
       {mode === "move" ? (
         <>
-          <Input label="New meeting point" value={meeting} set={setMeeting} />
+          <Input label={tr('gems.newMeetingPoint')} value={meeting} set={setMeeting} />
           <Input
-            label="Meeting deadline with UTC offset"
+            label={tr('gems.meetingDeadlineUtcOffset')}
             value={until}
-            set={setUntil}
+            set={setUntil} moment
           />
           <Text style={s.body}>
-            Approved guests will need to reconfirm. Checked-in guests keep their
-            attendance.
+            {tr('gems.approvedGuestsWillNeedReconfirmChecked')
+}
           </Text>
           <Button
-            label="Confirm meeting change"
+            label={tr('gems.confirmMeetingChange')}
             disabled={busy || !valid}
             run={() => {
               submit(row, {
@@ -466,11 +466,11 @@ function HostMeetingControls({
       ) : (
         <>
           <Text style={s.body}>
-            End the outing at {row.meeting}? This closes admissions and releases
-            active reservations.
+            {tr('gems.endOutingClosesAdmissionsReleasesActive', { meeting: row.meeting })
+}
           </Text>
           <Button
-            label="Confirm end outing"
+            label={tr('gems.confirmEndOuting')}
             disabled={busy}
             run={() => {
               submit(row, { action: "end" });
@@ -479,7 +479,7 @@ function HostMeetingControls({
           />
         </>
       )}
-      <Button label="Cancel" disabled={busy} run={() => setMode(null)} />
+      <Button label={tr('common.cancel')} disabled={busy} run={() => setMode(null)} />
     </View>
   );
 }
@@ -496,7 +496,7 @@ export function Outing({
   busy: boolean;
 }) {
   "use no memo"; const [size, setSize] = useState("1");
-  const qty = Number(size),
+  const qty = Number(plainNumber(size)),
     valid = Number.isSafeInteger(qty) && qty > 0 && qty <= row.capacity,
     mine = row.mine;
   const current =
@@ -521,29 +521,29 @@ export function Outing({
     <View style={s.card}>
       <Text style={s.title}>{row.meeting}</Text>
       <Button
-        label="Outing recap"
+        label={tr('gems.outingRecap2')}
         run={() => router.push(("/roam/recap/" + row.id) as any)}
       />
       <Text style={s.body}>
         {display(row.startsAt)} – {display(row.endsAt)}
       </Text>
       <Text style={s.body}>
-        {row.active
-          ? `${row.remaining} of ${row.capacity} guest places available`
-          : "Outing ended"}{" "}
-        · Meeting revision {row.checkpoint}
+        {row.active ? tr('gems.ofGuestPlacesAvailableMeetingRevision', { remaining: row.remaining, capacity: row.capacity, checkpoint: row.checkpoint }) : tr('gems.outingEndedMeetingRevision', { checkpoint: row.checkpoint })
+
+
+}
       </Text>
       {row.active && (
         <Text style={s.body}>
-          Requests close {display(row.requestUntil)}. Host decisions close{" "}
-          {display(row.decisionUntil)}. Meet by {display(row.meetUntil)}.
+          {tr('gems.requestsCloseHostDecisionsCloseMeet', { display: display(row.requestUntil), display2: display(row.decisionUntil), display3: display(row.meetUntil) })
+}
         </Text>
       )}
       {mine && ["held", "reconfirm"].includes(mine.state) && (
         <Text style={s.body}>
           {Number.isFinite(responseDeadline)
-            ? `Party response deadline ${display(responseDeadline)}.`
-            : "Refresh to check the party deadline."}
+            ? tr('gems.partyResponseDeadline', { display: display(responseDeadline) })
+            : tr('gems.refreshCheckPartyDeadline')}
         </Text>
       )}
       {mine && ["approved", "expired"].includes(mine.state) && (
@@ -555,21 +555,21 @@ export function Outing({
       )}
       {row.approvers?.map((a) => (
         <Text key={a.id} style={s.body}>
-          {a.role === "host" ? "Host" : "Cohost"} ·{" "}
-          {a.handle ? "@" + a.handle : a.id}
+          {a.role === "host" ? tr('gems.host') : tr('gems.cohost')} ·{" "}
+          {ltrText(a.handle ? "@" + a.handle : a.id)}
         </Text>
       ))}
       {row.host && (
         <Text style={s.body}>
           {row.myRole === "host"
-            ? "You host this outing."
-            : "You cohost this outing."}
+            ? tr('gems.youHostThisOuting')
+            : tr('gems.youCohostThisOuting')}
         </Text>
       )}
       {row.myRole === "host" &&
         row.published &&
         row.active &&
-        apply("Remove from public Live Plans", { action: "unpublish" })}
+        apply(tr('gems.removeFromPublicLivePlans'), { action: "unpublish" })}
       {row.host && row.active && (
         <HostMeetingControls
           key={row.checkpoint}
@@ -582,17 +582,17 @@ export function Outing({
         <View>
           {!row.started &&
             apply(
-              "Start outing",
+              tr('gems.startOuting'),
               { action: "start" },
               Date.now() < Date.parse(row.startsAt),
             )}
-          {apply(row.open ? "Pause admissions" : "Reopen admissions", {
+          {apply(row.open ? tr('gems.pauseAdmissions') : tr('gems.reopenAdmissions'), {
             action: row.open ? "pause" : "open",
           })}
           {apply(
             row.waitlistEnabled
-              ? "Close new waitlisting"
-              : "Allow new waitlisting",
+              ? tr('gems.closeNewWaitlisting')
+              : tr('gems.allowNewWaitlisting'),
             {
               action: row.waitlistEnabled
                 ? "disable_waitlist"
@@ -606,7 +606,7 @@ export function Outing({
         !mine.heldUntil &&
         row.started &&
         Date.now() < Date.parse(row.meetUntil) &&
-        apply("Check in party", {
+        apply(tr('gems.checkInParty'), {
           action: "checkin",
           requestId: mine.requestId,
         })}
@@ -614,7 +614,7 @@ export function Outing({
         row.cohosts?.map((id) => (
           <View key={id}>
             {apply(
-              `Remove cohost ${row.approvers?.find((p) => p.id === id)?.handle ?? id}`,
+              tr('gems.removeCohost2', { handle: row.approvers?.find((p) => p.id === id)?.handle ?? id }),
               {
                 action: "revoke_cohost",
                 cohostId: id,
@@ -624,30 +624,30 @@ export function Outing({
         ))}
       {mine && (
         <Text style={s.title}>
-          {mine.state === "held"
-            ? "Last reported seat hold"
+          {tr('gems.stateFor', { state: mine.state === "held"
+            ? tr('gems.lastReportedSeatHold')
             : mine.state === "checked_in"
-              ? "Checked in"
+              ? tr('gems.checkedIn')
               : partyState(mine).charAt(0).toUpperCase() +
-                partyState(mine).slice(1)}{" "}
-          for {mine.party}
+                partyState(mine).slice(1), count: mine.party })
+}
         </Text>
       )}
       {row.active && !row.host && (
         <>
           {row.canRequest &&
             ((allowNewRequest && !current) || mine?.state === "pending") && (
-              <Input label="Party size" number value={size} set={setSize} />
+              <Input label={tr('gems.partySize')} number value={size} set={setSize} />
             )}
           {row.canRequest &&
             allowNewRequest &&
             !current &&
             apply(
               qty <= row.remaining
-                ? "Request places"
+                ? tr('gems.requestPlaces')
                 : row.waitlistEnabled
-                  ? "Join waitlist"
-                  : "Full for this party",
+                  ? tr('gems.joinWaitlist')
+                  : tr('gems.fullForThisParty'),
               {
                 action: qty <= row.remaining ? "request" : "waitlist",
                 party: qty,
@@ -658,8 +658,8 @@ export function Outing({
             mine.state !== "checked_in" &&
             mine.checkpoint !== row.checkpoint && (
               <DeadlineButton
-                label="Accept changed meeting"
-                closedLabel="Meeting confirmation expired"
+                label={tr('gems.acceptChangedMeeting')}
+                closedLabel={tr('gems.meetingConfirmationExpired')}
                 until={responseDeadline}
                 busy={busy}
                 run={() =>
@@ -675,7 +675,7 @@ export function Outing({
             mine.state === "pending" &&
             row.canRequest &&
             apply(
-              "Change pending party size",
+              tr('gems.changePendingPartySize'),
               {
                 action: "resize",
                 party: qty,
@@ -688,8 +688,8 @@ export function Outing({
             mine.checkpoint === row.checkpoint &&
             mine.state === "held" && (
               <DeadlineButton
-                label={`Take offer for ${mine.party}`}
-                closedLabel="Seat hold expired"
+                label={tr('gems.takeOfferFor', { count: mine.party })}
+                closedLabel={tr('gems.seatHoldExpired')}
                 until={responseDeadline}
                 busy={busy}
                 run={() =>
@@ -702,7 +702,7 @@ export function Outing({
               />
             )}
           {current &&
-            apply("Withdraw party", {
+            apply(tr('gems.withdrawParty'), {
               action: "withdraw",
               requestId: mine.requestId,
             })}
@@ -711,15 +711,15 @@ export function Outing({
       {row.queue?.map((q) => (
         <View key={q.requestId}>
           <Text style={s.body}>
-            {q.bookerHandle
-              ? "@" + q.bookerHandle
-              : "Request " + q.requestId.slice(0, 8)}{" "}
-            · {q.party} guests · {q.state}
+            {q.bookerHandle ? tr('gems.guests', { handle: "@" + q.bookerHandle, count: q.party, state: roamWord(q.state) }) : tr('gems.requestGuests', { requestId: q.requestId.slice(0, 8), count: q.party, state: roamWord(q.state) })
+
+
+}
           </Text>
           {apply(
             q.state === "waitlisted"
-              ? `Offer ${q.party} places`
-              : `Approve party of ${q.party}`,
+              ? tr('gems.offerPlaces', { count: q.party })
+              : tr('gems.approvePartyOf', { count: q.party }),
             {
               action: q.state === "waitlisted" ? "offer" : "approve",
               requestId: q.requestId,
@@ -778,7 +778,7 @@ function OutingsForMember({ momentId, canSchedule }: PanelProps) {
         setRows([]);
         setMembers([]);
         setMessage(
-          err instanceof Error ? err.message : "Refresh to check this outing.",
+          err instanceof Error ? failureWords(err.message) : tr('gems.refreshCheckOuting'),
         );
       }
     } finally {
@@ -796,7 +796,7 @@ function OutingsForMember({ momentId, canSchedule }: PanelProps) {
       const r = await actOnOuting(row, cmd);
       return (
         receiptMessage[r.outcome] ??
-        "Refresh the outing to review its current status."
+        tr('gems.refreshOutingReviewCurrentStatus')
       );
     });
   }
@@ -805,13 +805,13 @@ function OutingsForMember({ momentId, canSchedule }: PanelProps) {
     void run(async () => {
       await createOuting(momentId, id, terms);
       if (alive.current) setSchedule(false);
-      return "Outing scheduled.";
+      return tr('gems.outingScheduled');
     });
   }
   if (!open)
     return (
       <Button
-        label="View dated outings"
+        label={tr('gems.viewDatedOutings')}
         run={() => {
           setOpen(true);
           void run();
@@ -821,7 +821,7 @@ function OutingsForMember({ momentId, canSchedule }: PanelProps) {
   return (
     <View style={s.group}>
       <InterruptedRoamActions />
-      <Text style={s.title}>Dated outings</Text>
+      <Text style={s.title}>{tr('gems.datedOutings')}</Text>
       {busy && <ActivityIndicator />}
       {!!message && (
         <Text accessibilityLiveRegion="polite" style={s.body}>
@@ -829,15 +829,15 @@ function OutingsForMember({ momentId, canSchedule }: PanelProps) {
         </Text>
       )}
       {!busy && !message && !rows.length && (
-        <Text style={s.body}>No outings scheduled.</Text>
+        <Text style={s.body}>{tr('gems.noOutingsScheduled')}</Text>
       )}
       {rows.map((row) => (
         <Outing key={row.id} row={row} submit={act} busy={busy} />
       ))}
-      <Button label="Refresh outings" run={() => void run()} disabled={busy} />
+      <Button label={tr('gems.refreshOutings')} run={() => void run()} disabled={busy} />
       {canSchedule && (
         <Button
-          label={schedule ? "Close scheduling" : "Schedule a dated outing"}
+          label={schedule ? tr('gems.closeScheduling') : tr('gems.scheduleADatedOuting')}
           run={() => setSchedule(!schedule)}
           disabled={busy}
         />

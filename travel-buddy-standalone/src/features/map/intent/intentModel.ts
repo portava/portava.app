@@ -44,7 +44,7 @@
  */
 
 // ── Intent kinds (spec §13) ────────────────────────────────────────────────────
-
+import { formatHoursMinutes, formatSpan } from '../../../i18n/format.ts'; import { tr } from '../../../i18n/index.ts';
 /**
  * The nine primary intents, in the spec's own order:
  * "I'm Bored, Eat, Party, Explore, Meet People, Date Night, Chill, Local,
@@ -66,28 +66,28 @@ export type MapIntentKind = (typeof MAP_INTENT_KINDS)[number];
 
 /** Display labels, verbatim from §13. */
 export const MAP_INTENT_LABELS: Record<MapIntentKind, string> = {
-  bored: "I'm Bored",
-  eat: 'Eat',
-  party: 'Party',
-  explore: 'Explore',
-  meet_people: 'Meet People',
-  date_night: 'Date Night',
-  chill: 'Chill',
-  local: 'Local',
-  surprise_me: 'Surprise Me',
+  bored: tr('map.imBored'),
+  eat: tr('map.intentEat'),
+  party: tr('map.intentParty'),
+  explore: tr('map.intentExplore'),
+  meet_people: tr('map.meetPeople'),
+  date_night: tr('map.dateNight'),
+  chill: tr('map.intentChill'),
+  local: tr('map.intentLocal'),
+  surprise_me: tr('map.surpriseMe'),
 };
 
 /** One-line hint shown under each tile so the nine choices read distinctly. */
 export const MAP_INTENT_HINTS: Record<MapIntentKind, string> = {
-  bored: 'Anything happening right now',
-  eat: 'Food, close and open now',
-  party: 'Nightlife and high energy',
-  explore: 'Walkable discovery nearby',
-  meet_people: 'Places people gather',
-  date_night: 'Somewhere worth the evening',
-  chill: 'Quiet, low-key spots',
-  local: 'Where locals actually go',
-  surprise_me: 'One unexpected pick',
+  bored: tr('map.anythingHappeningRightNow'),
+  eat: tr('map.foodCloseOpenNow'),
+  party: tr('map.nightlifeAndHighEnergy'),
+  explore: tr('map.walkableDiscoveryNearby'),
+  meet_people: tr('map.placesPeopleGather'),
+  date_night: tr('map.somewhereWorthTheEvening'),
+  chill: tr('map.quietLowKeySpots'),
+  local: tr('map.whereLocalsActuallyGo'),
+  surprise_me: tr('map.oneUnexpectedPick'),
 };
 
 export function isMapIntentKind(value: unknown): value is MapIntentKind {
@@ -447,14 +447,14 @@ export function remainingMs(
  * preference change from the user's side of the screen.
  */
 export function formatRemaining(ms: number): string {
-  if (!Number.isFinite(ms) || ms <= 0) return 'expired';
+  if (!Number.isFinite(ms) || ms <= 0) return tr('map.expired');
   const totalMinutes = Math.floor(ms / MS_PER_MINUTE);
-  if (totalMinutes < 1) return 'under a minute';
+  if (totalMinutes < 1) return tr('map.underAMinute');
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
-  if (hours === 0) return `${minutes}m`;
-  if (minutes === 0) return `${hours}h`;
-  return `${hours}h ${minutes}m`;
+  if (hours === 0) return formatSpan(minutes, 'minute');
+  if (minutes === 0) return formatSpan(hours, 'hour');
+  return formatHoursMinutes(hours, minutes);
 }
 
 // ── Describing an intent (spec §14) ────────────────────────────────────────────
@@ -462,21 +462,21 @@ export function formatRemaining(ms: number): string {
 /** Band labels for the Energy axis, low → high. */
 export function energyLabel(energy: number): string {
   const v = clampScale(energy);
-  if (v < 0.2) return 'Very low energy';
-  if (v < 0.4) return 'Low energy';
-  if (v <= 0.6) return 'Balanced energy';
-  if (v <= 0.8) return 'High energy';
-  return 'Very high energy';
+  if (v < 0.2) return tr('map.veryLowEnergy');
+  if (v < 0.4) return tr('map.lowEnergy');
+  if (v <= 0.6) return tr('map.balancedEnergy');
+  if (v <= 0.8) return tr('map.highEnergy');
+  return tr('map.veryHighEnergy');
 }
 
 /** Band labels for the Novelty axis, familiar → adventurous. */
 export function noveltyLabel(novelty: number): string {
   const v = clampScale(novelty);
-  if (v < 0.2) return 'Very familiar';
-  if (v < 0.4) return 'Familiar';
-  if (v <= 0.6) return 'Balanced novelty';
-  if (v <= 0.8) return 'Adventurous';
-  return 'Very adventurous';
+  if (v < 0.2) return tr('map.veryFamiliar');
+  if (v < 0.4) return tr('map.familiar');
+  if (v <= 0.6) return tr('map.balancedNovelty');
+  if (v <= 0.8) return tr('map.adventurous');
+  return tr('map.veryAdventurous');
 }
 
 /**
@@ -494,7 +494,7 @@ export function describeIntent(
   const live = activeIntent(intent, now);
   if (!live) return null;
   return [
-    `Matches current ${MAP_INTENT_LABELS[live.kind]} intent`,
+    tr('map.matchesCurrentIntentNamed', { label: MAP_INTENT_LABELS[live.kind] }),
     energyLabel(live.energy),
     noveltyLabel(live.novelty),
   ].join(' · ');

@@ -27,7 +27,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { NotificationService, type CreateNotificationInput, type NotificationRow } from "../services/notifications/NotificationService.js";
+import { NotificationService, type CreateNotificationInput, type NotificationRow } from "../services/notifications/NotificationService.js"; import { renderTemplate } from "../services/notifications/NotificationTemplateService.js";
 import {
   SAFETY_ALERT_EVENT,
   SAFETY_ALL_CLEAR_EVENT,
@@ -163,7 +163,7 @@ describe("a transient outage longer than the door's retries no longer loses the 
     for (const c of w.created) {
       assert.equal(c.eventType, SAFETY_ALERT_EVENT);
       assert.equal(c.causalEventId, `MESSAGE:${MSG}`);
-      assert.deepEqual(c.params, { actor: "@alice", signal: "asked for help", threadId: THREAD }, "fixed words only");
+      assert.deepEqual(c.params, { actor: "@alice", signal: "need_help", threadId: THREAD }, "a fixed signal only"); assert.equal(said(c), "@alice asked for help");
       assert.deepEqual(c.metadata, { cause: "SAFETY", signal: "need_help", originalEventAt: new Date(T0).toISOString() },
         "a re-drive must retain the original request time so retries cannot extend the alert lifetime");
       assert.equal("senderId" in c, false);
@@ -200,7 +200,7 @@ describe("a transient outage longer than the door's retries no longer loses the 
     delete sc.fail.message_thread_members;
     await pass(sc, 10_000, w.deps);
     assert.deepEqual(sorted(w.created.map((c) => c.userId)), TOLD);
-    assert.ok(w.created.every((c) => c.eventType === SAFETY_ALERT_EVENT && c.params!.signal === "asked for help"));
+    assert.ok(w.created.every((c) => c.eventType === SAFETY_ALERT_EVENT && said(c) === "@alice asked for help"));
   });
 
   it("a heads-up is re-driven in its own words", async () => {
@@ -211,7 +211,7 @@ describe("a transient outage longer than the door's retries no longer loses the 
     delete sc.fail.blocks;
     await pass(sc, 10_000, w.deps);
     assert.deepEqual(sorted(w.created.map((c) => c.userId)), TOLD);
-    assert.ok(w.created.every((c) => c.params!.signal === "raised a safety heads-up"));
+    assert.ok(w.created.every((c) => said(c) === "@alice raised a safety heads-up"));
   });
 });
 
@@ -418,7 +418,7 @@ describe("an ALL CLEAR posted after the help request answers it: the SOS is NOT 
     const { sc, w } = await outage([needHelpQuick("h1", ALICE, -60_000), safetyRow(MSG, ALICE, 0, "all_clear")], "all_clear");
     await pass(sc, 30_000, w.deps);
     assert.deepEqual(sorted(aboutMsg(w).map((c) => c.userId)), TOLD);
-    assert.ok(aboutMsg(w).every((c) => c.eventType === SAFETY_ALL_CLEAR_EVENT && c.params!.signal === "posted ALL CLEAR"));
+    assert.ok(aboutMsg(w).every((c) => c.eventType === SAFETY_ALL_CLEAR_EVENT && said(c) === "@alice posted ALL CLEAR"));
   });
 
   it("…but not once a NEW help request came after it (a late ALL CLEAR would read as clearing that one)", async () => {
@@ -828,7 +828,7 @@ describe("pass 4: a create the layer COALESCED is `deduped` (counted as told) on
     // (1) The layer. Bob already holds an SOS for this thread, just written, carrying this very message's causal id.
     const sc = fakeSafetyDb(world());
     const ns = new NotificationService(sc as any);
-    const input: CreateNotificationInput = { userId: BOB, eventType: SAFETY_ALERT_EVENT, actorId: ALICE, sourceType: "thread_safety_alert", sourceId: THREAD, params: { actor: "@alice", signal: "asked for help", threadId: THREAD }, metadata: { cause: "SAFETY", signal: "need_help" }, causalEventId: `MESSAGE:${MSG}` };
+    const input: CreateNotificationInput = { userId: BOB, eventType: SAFETY_ALERT_EVENT, actorId: ALICE, sourceType: "thread_safety_alert", sourceId: THREAD, params: { actor: "@alice", signal: "need_help", threadId: THREAD }, metadata: { cause: "SAFETY", signal: "need_help" }, causalEventId: `MESSAGE:${MSG}` };
     for (let i = 1; i <= 3; i++) {
       const c = await ns.createDetailed(input);
       assert.ok(c.row !== null && c.refusal === null, `create ${i}: ${JSON.stringify(c.refusal)}`);
@@ -931,3 +931,6 @@ describe("pass 4: a create the layer COALESCED is `deduped` (counted as told) on
     assert.deepEqual(await heldAged(60_001), NOT_EVIDENCE, "just past the window");
   }));
 });
+
+/** What the member reads of a created notice, in English. */
+function said(c: CreateNotificationInput): string { return renderTemplate(c.eventType, c.params as Record<string, string>)!.body; }

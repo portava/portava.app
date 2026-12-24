@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { X, Check } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
-import type { VisualStyle } from '../../hooks/useVisualGeneration.ts';
+import type { VisualStyle } from '../../hooks/useVisualGeneration.ts'; import { tr } from '../../i18n/index.ts';
 
 // ── Style catalogue (IDs only — no server-side instruction text) ──────────────
 
@@ -22,16 +22,16 @@ interface StyleEntry {
 }
 
 export const VISUAL_STYLES: StyleEntry[] = [
-  { id: 'portava_editorial',   label: 'Portava Editorial',   emoji: '📸', desc: 'Premium travel-lifestyle photography, natural light' },
-  { id: 'cinematic_travel',    label: 'Cinematic Travel',    emoji: '🎬', desc: 'Dramatic lighting, wide anamorphic feel' },
-  { id: 'premium_nightlife',   label: 'Premium Nightlife',   emoji: '🥂', desc: 'Warm ambient & neon accents, elegant crowd energy' },
-  { id: 'tropical_social',     label: 'Tropical Social',     emoji: '🌴', desc: 'Bright coastal mood, golden-hour warmth' },
-  { id: 'urban_explorer',      label: 'Urban Explorer',      emoji: '🏙️', desc: 'Modern city energy, clean architectural lines' },
-  { id: 'food_and_dining',     label: 'Food & Dining',       emoji: '🍽️', desc: 'Appetizing editorial, warm interior light' },
-  { id: 'outdoor_adventure',   label: 'Outdoor Adventure',   emoji: '🏔️', desc: 'Expansive landscapes, crisp natural light' },
-  { id: 'minimal_illustration',label: 'Minimal Illustration',emoji: '🎨', desc: 'Clean vector-style, flat cohesive palette' },
-  { id: 'passport_poster',     label: 'Passport Poster',     emoji: '🗺️', desc: 'Vintage travel-poster, bold retro palette' },
-  { id: 'colorful_festival',   label: 'Colorful Festival',   emoji: '🎉', desc: 'Vibrant atmosphere, saturated celebration' },
+  { id: 'portava_editorial',   label: tr('ui.portavaEditorial'),   emoji: '📸', desc: tr('ui.premiumTravelLifestylePhotographyNatural') },
+  { id: 'cinematic_travel',    label: tr('ui.cinematicTravel'),    emoji: '🎬', desc: tr('ui.dramaticLightingWideAnamorphicFeel') },
+  { id: 'premium_nightlife',   label: tr('ui.premiumNightlife'),   emoji: '🥂', desc: tr('ui.warmAmbientNeonAccentsElegantCrowdEnergy') },
+  { id: 'tropical_social',     label: tr('ui.tropicalSocial'),     emoji: '🌴', desc: tr('ui.brightCoastalMoodGoldenHourWarmth') },
+  { id: 'urban_explorer',      label: tr('ui.urbanExplorer'),      emoji: '🏙️', desc: tr('ui.modernCityEnergyCleanArchitecturalLines') },
+  { id: 'food_and_dining',     label: tr('ui.foodDining'),       emoji: '🍽️', desc: tr('ui.appetizingEditorialWarmInteriorLight') },
+  { id: 'outdoor_adventure',   label: tr('ui.outdoorAdventure'),   emoji: '🏔️', desc: tr('ui.expansiveLandscapesCrispNaturalLight') },
+  { id: 'minimal_illustration',label: tr('ui.minimalIllustration'),emoji: '🎨', desc: tr('ui.cleanVectorStyleFlatCohesivePalette') },
+  { id: 'passport_poster',     label: tr('ui.passportPoster'),     emoji: '🗺️', desc: tr('ui.vintageTravelPosterBoldRetroPalette') },
+  { id: 'colorful_festival',   label: tr('ui.colorfulFestival'),   emoji: '🎉', desc: tr('ui.vibrantAtmosphereSaturatedCelebration') },
 ];
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -56,8 +56,8 @@ export function StylePickerSheet({ visible, currentStyle, onSelect, onClose }: P
       <View style={s.sheet}>
         <View style={s.handle} />
         <View style={s.header}>
-          <Text style={s.title}>Choose a style</Text>
-          <Pressable onPress={onClose} hitSlop={10} accessibilityLabel="Close style picker">
+          <Text style={s.title}>{tr('ui.chooseAStyle')}</Text>
+          <Pressable onPress={onClose} hitSlop={10} accessibilityLabel={tr('ui.closeStylePicker')}>
             <X size={20} color={color.mute} />
           </Pressable>
         </View>
@@ -85,7 +85,7 @@ export function StylePickerSheet({ visible, currentStyle, onSelect, onClose }: P
                 <Text style={s.emoji}>{style.emoji}</Text>
                 <View style={s.rowBody}>
                   <Text style={[s.label, active && s.labelActive]}>{style.label}</Text>
-                  <Text style={s.desc} numberOfLines={1}>{style.desc}</Text>
+                  <Text style={s.desc} numberOfLines={2}>{style.desc}</Text>
                 </View>
                 {active && <Check size={16} color={color.signal} />}
               </Pressable>

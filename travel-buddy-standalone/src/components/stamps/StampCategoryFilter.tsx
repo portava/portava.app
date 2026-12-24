@@ -4,7 +4,7 @@
  */
 import React from 'react';
 import { ScrollView, Pressable, Text, StyleSheet, View } from 'react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 export type StampCategory =
   | ''
@@ -17,12 +17,12 @@ export type StampCategory =
 
 const CATEGORIES: { value: StampCategory; label: string }[] = [
   { value: '',           label: 'All' },
-  { value: 'location',   label: 'Location' },
+  { value: 'location',   label: tr('stamps.location') },
   { value: 'trips',      label: 'Trips' },
   { value: 'events',     label: 'Events' },
-  { value: 'social',     label: 'Social' },
-  { value: 'safety',     label: 'Safety' },
-  { value: 'rent_buddy', label: 'Rent a Buddy' },
+  { value: 'social',     label: tr('stamps.social') },
+  { value: 'safety',     label: tr('stamps.safety') },
+  { value: 'rent_buddy', label: tr('stamps.rentABuddy') },
 ];
 
 interface Props {

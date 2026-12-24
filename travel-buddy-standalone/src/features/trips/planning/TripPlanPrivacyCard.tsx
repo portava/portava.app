@@ -35,7 +35,7 @@ import { freshToken, isCurrentSessionToken } from '../../../services/apiToken.ts
 import {
   readOwnPlanScopes, setPlanItemPrivacyScope, isOvertaken, SCOPE_WRITE_LIMIT_MS, OFFERED_PRIVACY_SCOPES, PRIVACY_SCOPE_LABEL,
   type OwnPlanItem, type ScopeWrite, type SharedPlanRead, type TripPlanPrivacyScope,
-} from './tripPlanPrivacy.ts';
+} from './tripPlanPrivacy.ts'; import { tr } from '../../../i18n/index.ts';
 
 interface Props {
   tripId: string;
@@ -159,7 +159,7 @@ function ViewerPlanPrivacy({ view, tripId, currentUserId, loadPlans, load = read
       const left = openAfterRead(openIn(view), due, result.data);
       if (left.length < openIn(view).length) setOpenIn(view, left, thisCard.current);
     }, () => {
-      if (current()) setRead({ state: 'unavailable', detail: 'Please check your connection.' });
+      if (current()) setRead({ state: 'unavailable', detail: tr('tripPayments.pleaseCheckYourConnection') });
     }).finally(() => { readsUnderWay.current -= 1; });
   }, [view, beginRead, readScopes]);
   useEffect(() => { void reload(); }, [reload]);
@@ -199,7 +199,7 @@ function ViewerPlanPrivacy({ view, tripId, currentUserId, loadPlans, load = read
       try {
         return await (seenAt ? setScope(tripId, itemId, scope, seenAt) : setScope(tripId, itemId, scope));
       } catch {
-        return { state: 'unavailable', detail: 'No reply received.' };
+        return { state: 'unavailable', detail: tr('tripPayments.noReplyReceived') };
       }
     };
     let result = await send(updatedAt);
@@ -240,34 +240,34 @@ function ViewerPlanPrivacy({ view, tripId, currentUserId, loadPlans, load = read
       <View style={s.row}>
         <Eye size={14} color={color.deep} />
         <View style={{ flex: 1 }}>
-          <Text style={s.title}>Who can see your plans</Text>
+          <Text style={s.title}>{tr('tripPayments.whoCanSeePlans')}</Text>
           {unconfirmed ? (
             <Text accessibilityRole="alert" style={[s.detail, { color: color.signalStrong }]}>
-              {settling && !lastLost ? 'We could not confirm an earlier change.' : 'We could not confirm your change.'} {settling
-                ? `It may still take effect.${checkPlanned ? ' We are checking again.' : ''}`
+              {settling && !lastLost ? tr('tripPayments.weCouldNotConfirmEarlierChange') : tr('tripPayments.weCouldNotConfirmChange')} {settling
+                ? (checkPlanned ? tr('tripPayments.itMayStillTakeEffectWeChecking') : tr('tripPayments.itMayStillTakeEffect'))
                 : read?.state === 'ok'
-                ? 'The current settings are shown below.'
-                : 'Check who can see your plans before changing them again.'}
+                ? tr('tripPayments.theCurrentSettingsShownBelow')
+                : tr('tripPayments.checkWhoCanSeePlansBeforeChanging')}
             </Text>
           ) : null}
           {lastOvertaken && read?.state !== 'ok' ? (
             <Text accessibilityRole="alert" style={s.detail} testID="plan-privacy-not-saved">
-              Your change was not saved, because the plan was changed after you last saw it.
+              {tr('tripPayments.yourChangeNotSavedBecausePlanChanged')}
             </Text>
           ) : null}
           {read === undefined ? (
-            <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID="plan-privacy-reading" accessibilityLabel="Reading your plans" />
+            <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID="plan-privacy-reading" accessibilityLabel={tr('tripPayments.readingYourPlans')} />
           ) : read.state !== 'ok' ? (
             <View testID="plan-privacy-read-failed">
               <Text style={[s.detail, { color: color.signalStrong }]}>
-                Couldn&apos;t read this trip&apos;s plan — {read.state === 'off' ? 'not signed in' : read.detail}
+                {tr('tripPayments.couldntReadTripsPlan', { detail: read.state === 'off' ? tr('tripPayments.notSignedIn') : read.detail })}
               </Text>
-              <Pressable onPress={() => { setRead(undefined); void reload(); }} style={s.button} testID="plan-privacy-reread" accessibilityRole="button" accessibilityLabel="Read your plans again">
-                <Text style={s.buttonText}>Try again</Text>
+              <Pressable onPress={() => { setRead(undefined); void reload(); }} style={s.button} testID="plan-privacy-reread" accessibilityRole="button" accessibilityLabel={tr('tripPayments.readYourPlansAgain')}>
+                <Text style={s.buttonText}>{tr('common.tryAgain')}</Text>
               </Pressable>
             </View>
           ) : read.data.length === 0 ? (
-            <Text style={s.detail} testID="plan-privacy-empty">You haven&apos;t added any plans to this trip.</Text>
+            <Text style={s.detail} testID="plan-privacy-empty">{tr('tripPayments.youHaventAddedAnyPlansTrip')}</Text>
           ) : read.data.map((item) => {
             const change = changes[item.id];
             const res = change && change.result !== 'pending' ? change.result : null;
@@ -278,9 +278,9 @@ function ViewerPlanPrivacy({ view, tripId, currentUserId, loadPlans, load = read
               && (item.scope === res.scope || (res.scope === null && item.scope === change.scope));
             return (
               <View key={item.id} style={s.item} testID={`plan-privacy-${item.id}`}>
-                <Text style={s.itemTitle} numberOfLines={1}>{item.title || 'Untitled plan'}</Text>
+                <Text style={s.itemTitle} numberOfLines={1}>{item.title || tr('tripPayments.untitledPlan')}</Text>
                 <Text style={s.detail} testID={`plan-privacy-scope-${item.id}`}>
-                  Seen by: {known ? PRIVACY_SCOPE_LABEL[known] : 'not known'}
+                  {tr('tripPayments.seenBy', { privacyScopeLabel: known ? PRIVACY_SCOPE_LABEL[known] : tr('tripPayments.notKnown') })}
                 </Text>
                 <View style={s.buttons}>
                   {OFFERED_PRIVACY_SCOPES.map((scope) => {
@@ -293,7 +293,7 @@ function ViewerPlanPrivacy({ view, tripId, currentUserId, loadPlans, load = read
                         style={[s.button, on && s.buttonOn, pending && { opacity: 0.5 }]}
                         testID={`plan-privacy-set-${item.id}-${scope}`}
                         accessibilityRole="button"
-                        accessibilityLabel={`${item.title || 'Untitled plan'}: ${PRIVACY_SCOPE_LABEL[scope]}`}
+                        accessibilityLabel={`${item.title || tr('tripPayments.untitledPlan')}: ${PRIVACY_SCOPE_LABEL[scope]}`}
                         accessibilityState={{ selected: on, disabled: pending }}
                       >
                         <Text style={[s.buttonText, on && s.buttonTextOn]}>{PRIVACY_SCOPE_LABEL[scope]}</Text>
@@ -301,13 +301,13 @@ function ViewerPlanPrivacy({ view, tripId, currentUserId, loadPlans, load = read
                     );
                   })}
                 </View>
-                {pending ? <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID={`plan-privacy-saving-${item.id}`} accessibilityLabel="Saving" /> : null}
+                {pending ? <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID={`plan-privacy-saving-${item.id}`} accessibilityLabel={tr('tripPayments.saving')} /> : null}
                 {kept ? (
-                  <Text style={[s.detail, { color: color.success }]} testID={`plan-privacy-saved-${item.id}`}>Saved</Text>
+                  <Text style={[s.detail, { color: color.success }]} testID={`plan-privacy-saved-${item.id}`}>{tr('tripPayments.saved')}</Text>
                 ) : res?.state === 'saved' && known ? (
-                  <Text accessibilityRole="alert" style={s.detail} testID={`plan-privacy-replaced-${item.id}`}>Changed again after your choice</Text>
+                  <Text accessibilityRole="alert" style={s.detail} testID={`plan-privacy-replaced-${item.id}`}>{tr('tripPayments.changedAgainAfterChoice')}</Text>
                 ) : res?.state === 'refused' ? (
-                  <Text style={[s.detail, { color: color.signalStrong }]} testID={`plan-privacy-refused-${item.id}`}>Not changed — {res.detail}</Text>
+                  <Text style={[s.detail, { color: color.signalStrong }]} testID={`plan-privacy-refused-${item.id}`}>{tr('tripPayments.notChanged', { detail: res.detail })}</Text>
                 ) : null}
               </View>
             );

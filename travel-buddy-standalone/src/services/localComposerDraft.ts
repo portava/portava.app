@@ -23,7 +23,7 @@ export function readComposerDraft<T>(storage: DraftStorage, key: string, validat
         const value: unknown = JSON.parse(raw);
         // Invalid/unreadable storage is not an empty draft; never overwrite it on mount.
         if (!validate(value))
-            throw new Error('Draft could not be restored on this device.');
+            throw new Error(tr('posts.draftCouldNotRestoredDevice'));
         return value;
     });
 }
@@ -49,3 +49,5 @@ export function isCommentDraft(value: unknown): value is CommentDraft {
         (draft.replyingTo === null || !!draft.replyingTo && typeof draft.replyingTo.id === 'string' &&
             draft.replyingTo.id.length <= 128 && typeof draft.replyingTo.authorName === 'string' && draft.replyingTo.authorName.length <= 200);
 }
+
+import { tr } from '../i18n/index.ts';

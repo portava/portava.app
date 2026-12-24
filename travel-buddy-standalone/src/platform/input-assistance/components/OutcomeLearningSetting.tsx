@@ -38,7 +38,7 @@ import {
   writeOutcomeConsent as defaultWrite,
   type OutcomeConsentRead,
   type OutcomeConsentWrite,
-} from '../services/outcomeLearningTransport.ts';
+} from '../services/outcomeLearningTransport.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface OutcomeLearningSettingProps {
   read?: () => Promise<OutcomeConsentRead>;
@@ -70,7 +70,7 @@ export function OutcomeLearningSetting({ read = defaultRead, write = defaultWrit
       setView({ kind: 'ready', state: r.state });
       const pending = hasOutcomeWithdrawalHold(scope.account) && r.state.enabled;
       setPendingWithdrawal(pending);
-      if (pending) setNote('Learning is paused on this device. Retry to turn it off for your account.');
+      if (pending) setNote(tr('buddyHost.learningPausedDeviceRetryTurnOffAccount'));
       applyOutcomeConsent(scope.account, stateGrantsOutcomes(r.state), r.state.consentedAt);
     } else {
       setView({ kind: 'unreadable' });
@@ -112,25 +112,25 @@ export function OutcomeLearningSetting({ read = defaultRead, write = defaultWrit
         if (!enabled) {
           setNote(
             w.countersErased === true
-              ? 'Turned off. What we kept has been deleted.'
+              ? tr('buddyHost.turnedOffWhatWeKeptHasBeen')
               : w.countersErased === false
-                ? 'Turned off. What we kept will be deleted within 30 days.'
-                : 'Turned off. We couldn’t confirm whether what we kept was deleted.',
+                ? tr('buddyHost.turnedOffWhatWeKeptWillDeleted')
+                : tr('buddyHost.turnedOffWeCouldntConfirmWhetherWhat'),
           );
         }
         return;
       }
       if (w.status === 'stale_disclosure') {
-        setNote('This explanation has changed. Please read it again.');
+        setNote(tr('buddyHost.thisExplanationHasChangedPleaseRead'));
         void load();
         return;
       }
       if (w.status === 'unavailable') {
-        setNote('This setting isn’t available yet.');
+        setNote(tr('buddyHost.thisSettingIsntAvailableYet'));
         return;
       }
-      setNote(enabled ? 'Your change couldn’t be saved. Please try again.'
-        : 'Learning is paused on this device. Turning it off for your account couldn’t be saved. Please retry.');
+      setNote(enabled ? tr('buddyHost.yourChangeCouldntSavedPleaseTryAgain')
+        : tr('buddyHost.learningPausedDeviceTurningOffAccount'));
     },
     [write, load],
   );
@@ -141,9 +141,9 @@ export function OutcomeLearningSetting({ read = defaultRead, write = defaultWrit
     return (
       <View style={styles.card} testID="outcome-learning-unreadable">
         <Text style={styles.title}>{OUTCOME_DISCLOSURE_TITLE}</Text>
-        <Text style={styles.body}>This setting couldn’t be loaded.</Text>
+        <Text style={styles.body}>{tr('buddyHost.thisSettingCouldntLoaded')}</Text>
         <Pressable accessibilityRole="button" onPress={() => void load()} testID="outcome-learning-retry">
-          <Text style={styles.link}>Try again</Text>
+          <Text style={styles.link}>{tr('common.tryAgain')}</Text>
         </Pressable>
       </View>
     );
@@ -174,10 +174,10 @@ export function OutcomeLearningSetting({ read = defaultRead, write = defaultWrit
           testID="outcome-learning-switch"
         />
       </View>
-      <Text style={styles.small}>Your suggestions work the same either way.</Text>
+      <Text style={styles.small}>{tr('buddyHost.yourSuggestionsWorkSameEitherWay')}</Text>
       {pendingWithdrawal ? <Pressable accessibilityRole="button" disabled={busy}
         onPress={() => void commit(false)} testID="outcome-learning-retry-withdrawal">
-        <Text style={styles.link}>Retry withdrawal</Text>
+        <Text style={styles.link}>{tr('buddyHost.retryWithdrawal')}</Text>
       </Pressable> : null}
       {reviewing ? (
         <View style={styles.review} testID="outcome-learning-disclosure">
@@ -189,7 +189,7 @@ export function OutcomeLearningSetting({ read = defaultRead, write = defaultWrit
               onPress={() => setReviewing(false)}
               testID="outcome-learning-decline"
             >
-              <Text style={styles.link}>Not now</Text>
+              <Text style={styles.link}>{tr('common.notNow')}</Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
@@ -197,7 +197,7 @@ export function OutcomeLearningSetting({ read = defaultRead, write = defaultWrit
               onPress={() => void commit(true)}
               testID="outcome-learning-allow"
             >
-              <Text style={styles.primary}>Allow</Text>
+              <Text style={styles.primary}>{tr('buddyHost.allow')}</Text>
             </Pressable>
           </View>
         </View>

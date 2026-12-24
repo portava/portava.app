@@ -19,7 +19,7 @@
  * codes as they are and any other text by size, before returning copy.
  */
 import { errorCopy } from '../lib/errorCopy.ts';
-import { logServiceError } from '../lib/serviceErrorLog.ts';
+import { logServiceError } from '../lib/serviceErrorLog.ts'; import { tr } from '../i18n/index.ts';
 
 /**
  * Failure copy for a non-OK response.
@@ -46,7 +46,7 @@ export function serviceFailure(
 export function thrownFailure(
   service: string,
   err: unknown,
-  fallback = 'Could not reach the server. Please check your connection and try again.',
+  fallback = tr('ui.couldNotReachServerPleaseCheckConnection'),
 ): string {
   logServiceError(`${service}.threw`, { raw: err });
   const message = err instanceof Error ? err.message : typeof err === 'string' ? err : null;

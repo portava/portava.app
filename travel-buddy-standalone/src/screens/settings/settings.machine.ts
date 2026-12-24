@@ -11,7 +11,7 @@
  * component, tests will catch the mismatch.
  */
 
-import type { ProfileResult } from '../../services/profile.ts';
+import type { ProfileResult } from '../../services/profile.ts'; import { tr } from '../../i18n/index.ts';
 
 /** Which account-management button the Settings screen should render. */
 export type AccountButtonMode = 'reactivate' | 'deactivate';
@@ -42,7 +42,7 @@ export function applyReactivateResult(
   }
   const message =
     res.errorKind === 'forbidden'
-      ? 'This account cannot be self-reactivated. Please contact support.'
-      : (res.message ?? 'Could not reactivate. Try again.');
+      ? tr('settings.reactivateRefused')
+      : (res.message ?? tr('settings.reactivateFailed'));
   return { type: 'error', message };
 }

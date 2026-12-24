@@ -32,7 +32,7 @@ import { Bookmark } from 'lucide-react-native';
 import { AppHeader } from '../../../components/ui/AppHeader.tsx';
 import { NavBarFiller, useNavBarScrollHandler } from '../../../hooks/useNavBarCollapse.ts';
 import { color, radius, space, type as t } from '../../../theme/tokens.ts';
-import { getSavedMessages, unsaveSavedMessage, type SavedMessageItem } from '../../../services/messaging.ts'; import { SIGN_IN_UNCHECKED, signInUncheckedCopy } from '../../../services/signInMissing.ts';
+import { getSavedMessages, unsaveSavedMessage, type SavedMessageItem } from '../../../services/messaging.ts'; import { SIGN_IN_UNCHECKED, signInUncheckedCopy } from '../../../services/signInMissing.ts'; import { formatDate, tr } from '../../../i18n/index.ts';
 
 type Phase = 'loading' | 'error' | 'ready';
 
@@ -42,20 +42,20 @@ export function savedPreview(item: SavedMessageItem): string {
     const b = item.body.trim();
     // Structured envelopes (voice, places, plans) are JSON in `body`; never
     // print the raw envelope — it can carry a private storage key.
-    if (b.startsWith('{') && b.includes('"kind"')) return 'Shared item';
+    if (b.startsWith('{') && b.includes('"kind"')) return tr('telegraph.sharedItem');
     return b;
   }
-  if (item.mediaType?.startsWith('image')) return 'Photo';
-  if (item.mediaType?.startsWith('video')) return 'Video';
-  if (item.mediaType?.startsWith('audio')) return 'Voice message';
-  if (item.body === null && !item.mediaUrl) return 'Encrypted message — open the conversation to read it';
-  return 'Message';
+  if (item.mediaType?.startsWith('image')) return tr('telegraph.photo');
+  if (item.mediaType?.startsWith('video')) return tr('telegraph.video');
+  if (item.mediaType?.startsWith('audio')) return tr('telegraph.voiceMessage');
+  if (item.body === null && !item.mediaUrl) return tr('telegraph.encryptedMessageOpenConversationRead');
+  return tr('telegraph.aMessage');
 }
 
 export function savedErrorCopy(code: string | undefined): string {
-  if (code === 'network_unreachable') return 'You appear to be offline. Your saved messages were not loaded.';
-  if (code === 'unauthenticated') return 'Please sign in again to see your saved messages.'; if (code === SIGN_IN_UNCHECKED) return signInUncheckedCopy('loaded');
-  return 'We could not load your saved messages right now.';
+  if (code === 'network_unreachable') return tr('telegraph.youAppearOfflineSavedMessagesWereNot');
+  if (code === 'unauthenticated') return tr('telegraph.pleaseSignAgainSeeSavedMessages'); if (code === SIGN_IN_UNCHECKED) return signInUncheckedCopy('loaded');
+  return tr('telegraph.weCouldNotLoadSavedMessagesRight');
 }
 
 export function SavedMessagesScreen() {
@@ -86,12 +86,12 @@ export function SavedMessagesScreen() {
     const r = await unsaveSavedMessage(item.messageId);
     setRemoving(null);
     if (r.ok) setItems((prev) => prev.filter((m) => m.messageId !== item.messageId));
-    else showAlert('Not removed', r.message ?? 'We could not remove that saved message. It is still saved.');
+    else showAlert(tr('telegraph.notRemoved'), r.message ?? tr('telegraph.weCouldNotRemoveSavedMessageStill'));
   }, []);
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <AppHeader variant="detail" title="Saved messages" onBack={router.back} />
+      <AppHeader variant="detail" title={tr('telegraph.savedMessages')} onBack={router.back} />
 
       {phase === 'loading' ? (
         <View style={s.center} testID="saved-messages-loading">
@@ -101,15 +101,15 @@ export function SavedMessagesScreen() {
         <View style={s.center} testID="saved-messages-error">
           <Text style={s.empty}>{error}</Text>
           <Pressable style={s.btn} onPress={() => { void load(); }} accessibilityRole="button" testID="saved-messages-retry">
-            <Text style={s.btnText}>Try again</Text>
+            <Text style={s.btnText}>{tr('common.tryAgain')}</Text>
           </Pressable>
         </View>
       ) : items.length === 0 && !incomplete ? (
         <View style={s.center} testID="saved-messages-empty">
           <Bookmark size={32} color={color.haze} />
-          <Text style={s.empty}>No saved messages</Text>
+          <Text style={s.empty}>{tr('telegraph.noSavedMessages')}</Text>
           <Text style={s.emptySub}>
-            Long-press a message and choose Save message. Only you can see what you save.
+            {tr('telegraph.longPressMessageChooseSaveMessageOnly')}
           </Text>
         </View>
       ) : (
@@ -119,7 +119,7 @@ export function SavedMessagesScreen() {
           contentContainerStyle={{ padding: space.lg, gap: space.sm }}
           onScroll={navBarScrollHandler}
           scrollEventThrottle={16}
-          ListFooterComponent={<NavBarFiller />} ListHeaderComponent={incomplete ? <Text style={s.empty} testID="saved-messages-incomplete">Some saved messages could not be loaded. They are still saved.</Text> : null}
+          ListFooterComponent={<NavBarFiller />} ListHeaderComponent={incomplete ? <Text style={s.empty} testID="saved-messages-incomplete">{tr('telegraph.someSavedMessagesCouldNotLoadedThey')}</Text> : null}
           testID="saved-messages-list"
           renderItem={({ item }) => (
             <View style={s.row}>
@@ -127,11 +127,11 @@ export function SavedMessagesScreen() {
                 style={s.info}
                 onPress={() => router.push(`/messages/${item.threadId}` as never)}
                 accessibilityRole="button"
-                accessibilityLabel="Open the conversation"
+                accessibilityLabel={tr('telegraph.openTheConversation')}
                 testID={`saved-message-${item.messageId}`}
               >
                 <Text style={s.body} numberOfLines={3}>{savedPreview(item)}</Text>
-                <Text style={s.meta}>Saved {new Date(item.savedAt).toLocaleDateString()}</Text>
+                <Text style={s.meta}>{tr('telegraph.saved3', { date: formatDate(item.savedAt) })}</Text>
               </Pressable>
               <Pressable
                 style={s.removeBtn}
@@ -139,12 +139,12 @@ export function SavedMessagesScreen() {
                 disabled={removing === item.messageId}
                 hitSlop={8}
                 accessibilityRole="button"
-                accessibilityLabel="Remove from saved"
+                accessibilityLabel={tr('telegraph.removeFromSaved')}
                 testID={`saved-message-remove-${item.messageId}`}
               >
                 {removing === item.messageId
                   ? <ActivityIndicator size="small" color={color.mute} />
-                  : <Text style={s.removeText}>Remove</Text>}
+                  : <Text style={s.removeText}>{tr('common.remove')}</Text>}
               </Pressable>
             </View>
           )}

@@ -4,7 +4,7 @@ import { recoveryLinkAction, routeOf, RECOVERY_ROUTE } from '../lib/recoveryLink
 import { messagingSessionIdentity as identity } from './messagingOwnerRequest.ts';
 import { matchesCurrentSession, sessionBoundAuth } from './apiToken.ts';
 import { changePassword } from './auth.ts';
-import { unregisterPushDeviceOnSignOut, requestPushRegistration } from './pushTokenService.ts';
+import { unregisterPushDeviceOnSignOut, requestPushRegistration } from './pushTokenService.ts'; import { tr } from '../i18n/index.ts';
 
 type Identity = NonNullable<ReturnType<typeof identity>>;
 type Recovery = Identity & { readonly expiresAt: number };
@@ -147,11 +147,11 @@ export async function submitRecovery(grant: Recovery, password: string) {
     if (!bound || Date.now() >= grant.expiresAt) return publish('expired');
     const result = await changePassword(password, bound);
     if (snapshot.grant !== grant) return;
-    if (result.error) return publish('ready', grant, 'The password update was not confirmed. Please try again.');
+    if (result.error) return publish('ready', grant, tr('auth.thePasswordUpdateNotConfirmedPlease'));
     if (result.userId !== grant.ownerId) return publish('expired');
     publish('retrySignOut', grant);
     await endRecovery(grant);
   } catch {
-    if (snapshot.grant === grant) publish('ready', grant, 'Could not verify this session. Please try again.');
+    if (snapshot.grant === grant) publish('ready', grant, tr('auth.couldNotVerifySessionPleaseTryAgain'));
   }
 }

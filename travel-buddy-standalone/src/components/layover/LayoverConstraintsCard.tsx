@@ -41,7 +41,7 @@
  */
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, ActivityIndicator } from 'react-native';
-import { Luggage, RefreshCw, HelpCircle } from 'lucide-react-native';
+import { Luggage, RefreshCw } from 'lucide-react-native'; import { HelpCircle } from '../icons/directional.tsx';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import {
   getLayoverConstraints,
@@ -64,7 +64,7 @@ import {
   storageNote,
   unsavedNote,
 } from './layoverConstraintFacts.ts';
-import { describeCautions, describeLandsideBadge } from './layoverVerdictFacts.ts';
+import { describeCautions, describeLandsideBadge } from './layoverVerdictFacts.ts'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   sessionId: string;
@@ -93,7 +93,7 @@ type LoadState =
   | { kind: 'unsupported' }
   | { kind: 'ready'; answer: LayoverConstraintsAnswer };
 
-const READ_FAILED = 'Your bag and connection details could not be loaded.';
+const READ_FAILED = tr('layover.yourBagConnectionDetailsCouldNotLoaded2');
 
 const STATE_TONE_FG: Record<string, string> = {
   ask: color.warn,
@@ -185,7 +185,7 @@ function SessionConstraintsCard({ sessionId, canEdit, refreshKey = 0, onChanged,
     try {
       outcome = await updateLayoverConstraints(sessionId, patch);
     } catch {
-      outcome = { ok: false, reason: 'unreachable', message: 'Your details could not be saved. Please try again.', retryable: true };
+      outcome = { ok: false, reason: 'unreachable', message: tr('layover.yourDetailsCouldNotSavedPleaseTry'), retryable: true };
     }
     if (!mounted.current || !editScope.active || pendingDeclaration.current !== operation) return;
     pendingDeclaration.current = null;
@@ -224,12 +224,12 @@ function SessionConstraintsCard({ sessionId, canEdit, refreshKey = 0, onChanged,
         <Pressable
           onPress={() => { setState({ kind: 'loading' }); void load(); }}
           accessibilityRole="button"
-          accessibilityLabel="Retry loading your bag and connection details"
+          accessibilityLabel={tr('layover.retryLoadingBagConnectionDetails')}
           style={styles.retry}
           testID="layover-constraints-retry"
         >
           <RefreshCw size={13} color={color.deep} />
-          <Text style={styles.retryText}>Try again</Text>
+          <Text style={styles.retryText}>{tr('common.tryAgain')}</Text>
         </Pressable>
       </View>
     );
@@ -267,7 +267,7 @@ function SessionConstraintsCard({ sessionId, canEdit, refreshKey = 0, onChanged,
             // LANDSIDE_AVAILABLE that this build declines to draw green must
             // not be findable as if it had been.
             testID={`layover-badge-${lifecycle.tone}`}
-            accessibilityLabel={`Status: ${lifecycle.label}`}
+            accessibilityLabel={tr('layover.status2', { label: lifecycle.label })}
           >
             {lifecycle.label}
           </Text>
@@ -322,7 +322,7 @@ function SessionConstraintsCard({ sessionId, canEdit, refreshKey = 0, onChanged,
       {/* What closed landside, in the server's order. Absent when it is open. */}
       {closures.length > 0 && !question ? (
         <View style={styles.closedBox} testID="layover-landside-closed">
-          <Text style={styles.closedTitle}>Why we are not suggesting anything outside the airport</Text>
+          <Text style={styles.closedTitle}>{tr('layover.whyWeNotSuggestingAnythingOutsideAirport')}</Text>
           {closures.map((c) => (
             <Text key={c.code} style={styles.closedLine} testID={`layover-landside-closed-${c.code}`}>·  {c.sentence}</Text>
           ))}
@@ -333,7 +333,7 @@ function SessionConstraintsCard({ sessionId, canEdit, refreshKey = 0, onChanged,
           amber as the verdict above, never left to read as a yes. */}
       {cautions.length > 0 && closures.length === 0 && !question ? (
         <View style={styles.closedBox} testID="layover-landside-caution">
-          <Text style={[styles.closedTitle, { color: color.warn }]}>Why this is not a clear yes</Text>
+          <Text style={[styles.closedTitle, { color: color.warn }]}>{tr('layover.whyNotClearYes')}</Text>
           {cautions.map((c) => (
             <Text key={c.code} style={styles.closedLine} testID={`layover-landside-caution-${c.code}`}>·  {c.sentence}</Text>
           ))}
@@ -342,7 +342,7 @@ function SessionConstraintsCard({ sessionId, canEdit, refreshKey = 0, onChanged,
 
       {/* Bags */}
       <View style={styles.block}>
-        <Text style={styles.blockTitle}>Your bags</Text>
+        <Text style={styles.blockTitle}>{tr('layover.yourBags')}</Text>
         {selectedMode ? (
           <Text style={styles.current} testID="layover-constraints-baggage-current">
             {BAGGAGE_MODE_COPY[selectedMode].label} — {BAGGAGE_MODE_COPY[selectedMode].blurb}
@@ -365,7 +365,7 @@ function SessionConstraintsCard({ sessionId, canEdit, refreshKey = 0, onChanged,
                   onPress={() => { void declare(key, { baggageMode: mode }); }}
                   disabled={busy}
                   accessibilityRole="button"
-                  accessibilityLabel={`Bags: ${BAGGAGE_MODE_COPY[mode].label}`}
+                  accessibilityLabel={tr('layover.bags', { label: BAGGAGE_MODE_COPY[mode].label })}
                   accessibilityState={{ disabled: busy, busy: saving === key, selected: active }}
                   style={[styles.chip, active ? styles.chipActive : null, busy && saving !== key ? styles.chipDim : null]}
                   testID={`layover-constraints-baggage-${mode}`}
@@ -432,7 +432,7 @@ function Header() {
   return (
     <View style={styles.titleRow}>
       <Luggage size={18} color={color.ink} />
-      <Text style={styles.heading}>Your bags and connection</Text>
+      <Text style={styles.heading}>{tr('layover.yourBagsAndConnection')}</Text>
     </View>
   );
 }
@@ -448,8 +448,8 @@ const styles = StyleSheet.create({
   },
   headRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexShrink: 1 },
-  heading: { ...t.heading, color: color.ink },
-  stateBadge: { ...t.small, fontWeight: '700' },
+  heading: { ...t.heading, color: color.ink, flexShrink: 1 },
+  stateBadge: { ...t.small, fontWeight: '700', flexShrink: 1 },
   body: { ...t.small, color: color.ink, marginTop: space.xs },
   questionBox: {
     backgroundColor: 'rgba(200,133,26,0.10)',

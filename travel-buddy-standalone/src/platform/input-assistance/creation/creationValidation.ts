@@ -20,7 +20,7 @@
  * Pure module — no React, no network — unit-testable under node:test.
  */
 import type { InputSuggestion } from '../types/inputSuggestion.ts';
-import type { ValidationRule } from '../types/fieldPolicy.ts';
+import type { ValidationRule } from '../types/fieldPolicy.ts'; import { tr } from '../../../i18n/index.ts';
 
 /** The semantic §23 validation kinds a creation flow surfaces. */
 export type CreationValidationKind =
@@ -48,13 +48,13 @@ export interface CreationValidationView {
 
 /** Default, §23-faithful copy per kind when the projection carries no message. */
 const DEFAULT_MESSAGE: Record<CreationValidationKind, string> = {
-  duplicate: 'This may already exist — check the matches below.',
-  city_country_mismatch: 'That city may not be in that country.',
-  date_conflict: 'These dates overlap another trip.',
-  unresolved_address: "We couldn't pin that address.",
-  invalid_hashtag: "Hashtags can't contain spaces or symbols.",
-  invalid_handle: 'That handle isn’t available or is reserved.',
-  generic: 'Double-check this entry.',
+  duplicate: tr('input.thisMayAlreadyExistCheckMatchesBelow'),
+  city_country_mismatch: tr('input.thatCityMayNotCountry'),
+  date_conflict: tr('input.theseDatesOverlapAnotherTrip'),
+  unresolved_address: tr('input.weCouldntPinAddress'),
+  invalid_hashtag: tr('input.hashtagsCantContainSpacesSymbols'),
+  invalid_handle: tr('input.thatHandleIsntAvailableReserved'),
+  generic: tr('input.doubleCheckThisEntry'),
 };
 
 /** Map a §6 `ValidationRule.kind` to the creation-facing validation kind. */
@@ -153,8 +153,8 @@ export function suggestionToValidation(s: InputSuggestion): CreationValidationVi
   const acceptLabel =
     correctionText && kind !== 'unresolved_address'
       ? kind === 'city_country_mismatch'
-        ? 'Use canonical'
-        : 'Use this'
+        ? tr('input.useCanonical')
+        : tr('input.useThis')
       : null;
 
   return { kind, tone, message, correctionText, acceptLabel, suggestion: s };

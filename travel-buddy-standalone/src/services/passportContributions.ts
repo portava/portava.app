@@ -25,7 +25,7 @@
  *
  * Use the same session-bound reader as the Passport projection.
  */
-import { fetchOwnedApi } from './ownedApiRequest.ts';
+import { fetchOwnedApi } from './ownedApiRequest.ts'; import { tr } from '../i18n/index.ts';
 
 export interface VerifiedServiceReviews { asBuddy:number; asTraveler:number; averageAsBuddy:number|null; averageAsTraveler:number|null }
 
@@ -173,9 +173,9 @@ export async function getPassportContributions(
 ): Promise<ApiResult<ContributionProjection | null>> {
   try {
     const res = await fetchOwnedApi(`/api/passport/${encodeURIComponent(userId)}/contributions`);
-    const restricted = { ok: false, message: 'Access changed', restricted: true } as const;
+    const restricted = { ok: false, message: tr('passport.accessChanged'), restricted: true } as const;
     if (res.status === 401 || res.status === 403) return restricted;
-    if (!res.ok) return { ok: false, message: 'Contributions unavailable' };
+    if (!res.ok) return { ok: false, message: tr('passport.contributionsUnavailable') };
     const json = await res.json();
     if (json?.restricted || (json?.userId != null && json.userId !== userId)
         || (json != null && expectedAudience && json.viewerContext !== expectedAudience)) return restricted;
@@ -191,6 +191,6 @@ export async function getPassportContributions(
     }
     return result;
   } catch {
-    return { ok: false, message: 'Contributions unavailable' };
+    return { ok: false, message: tr('passport.contributionsUnavailable') };
   }
 }

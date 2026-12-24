@@ -105,7 +105,7 @@ export function groupByDestination(
     // the display label for legacy stamps that only carry a label.
     // Labels can diverge from the city name (definition names, title overrides),
     // so `city` is the authoritative match key when present.
-    const candidates = [s.city, s.label].filter(Boolean) as string[];
+    const candidates = [s.city, s.city ? null : s.country, s.label].filter(Boolean) as string[]; // a country's label is in the reader's language
     outer: for (const candidate of candidates) {
       for (const group of map.values()) {
         if (normCity(group.city) === normCity(candidate)) {

@@ -24,7 +24,7 @@ import {
   reputationDisplayDimensions,
   REPUTATION_TRUST_CAPTION,
 } from '../services/viewRequest.ts';
-import type { ContributorReputation, ReputationDimension } from '../types/viewRequest.ts';
+import type { ContributorReputation, ReputationDimension } from '../types/viewRequest.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface ContributorTrustChipsProps {
   /** The contributor's user id (a UUID). Required. */
@@ -65,13 +65,13 @@ export function ContributorTrustChips({ contributorId, subjectId = null }: Contr
   if (dimensions.length === 0) return null;
 
   return (
-    <View style={s.wrap} accessibilityRole="summary" accessibilityLabel="Intelligence trust context">
+    <View style={s.wrap} accessibilityRole="summary" accessibilityLabel={tr('intel.intelligenceTrustContext')}>
       <View style={s.rows}>
         {dimensions.map((d) => (
           <View key={d.key} style={s.row}>
             <View style={s.labelCol}>
               <Text style={s.label} numberOfLines={1}>{d.label}</Text>
-              <Text style={s.desc} numberOfLines={1}>{d.description}</Text>
+              <Text style={s.desc} numberOfLines={2}>{d.description}</Text>
             </View>
             <View style={s.meterCol}>
               <View style={s.track}>

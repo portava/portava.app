@@ -42,7 +42,7 @@ import type {
   SharedContextItem,
   SharedContextResponse,
   TelegraphSharedContextProjection,
-} from './types.ts';
+} from './types.ts'; import { codeLabel, tr } from '../../../i18n/index.ts';
 
 export interface SharedContextRailProps {
   threadId: string;
@@ -168,7 +168,7 @@ function ScopedSharedContextRail({
 
   if (loading && !response) {
     return (
-      <View style={styles.loadingWrap} accessibilityLabel="Loading shared context">
+      <View style={styles.loadingWrap} accessibilityLabel={tr('telegraph.loadingSharedContext')}>
         <ActivityIndicator size="small" color={palette.operational} />
       </View>
     );
@@ -196,7 +196,7 @@ function ScopedSharedContextRail({
           testID="telegraph-rail-change-card"
           style={[styles.changeCard, reduceMotion ? null : styles.changeCardEmphasis]}
           accessibilityRole="alert"
-          accessibilityLabel={`${changeWord(change)}: ${change.title}`}
+          accessibilityLabel={tr('telegraph.objectNamed', { type: changeWord(change), title: change.title })}
         >
           <Text style={styles.changeWord}>{changeWord(change)}</Text>
           <Text style={styles.changeTitle} numberOfLines={1}>
@@ -204,11 +204,11 @@ function ScopedSharedContextRail({
           </Text>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Acknowledge change"
+            accessibilityLabel={tr('telegraph.acknowledgeChange')}
             onPress={() => acknowledge(change.changeKey)}
             style={styles.ackButton}
           >
-            <Text style={styles.ackText}>Got it</Text>
+            <Text style={styles.ackText}>{tr('common.gotIt')}</Text>
           </Pressable>
         </View>
       ) : null}
@@ -217,12 +217,12 @@ function ScopedSharedContextRail({
         <Pressable
           testID="telegraph-rail-minimized"
           accessibilityRole="button"
-          accessibilityLabel={`Shared context: ${presentation.summary || 'shared plans'}`}
+          accessibilityLabel={tr('telegraph.sharedContext', { summary: presentation.summary || tr('telegraph.sharedPlans') })}
           onPress={() => { if (isCurrent()) onSeeAll?.(response.sharedContext); }}
           style={styles.minimized}
         >
           <Text style={styles.minimizedText} numberOfLines={1}>
-            {presentation.summary || 'Shared context'}
+            {presentation.summary || tr('telegraph.sharedContext2')}
           </Text>
         </Pressable>
       ) : null}
@@ -231,7 +231,7 @@ function ScopedSharedContextRail({
         <Pressable
           testID="telegraph-rail-summary"
           accessibilityRole="button"
-          accessibilityLabel={`Shared context: ${presentation.summary}`}
+          accessibilityLabel={tr('telegraph.sharedContext', { summary: presentation.summary })}
           onPress={() => { if (isCurrent()) onSeeAll?.(response.sharedContext); }}
           style={styles.summary}
         >
@@ -262,11 +262,11 @@ function ScopedSharedContextRail({
             <Pressable
               testID="telegraph-rail-see-all"
               accessibilityRole="button"
-              accessibilityLabel={`See all shared context, ${presentation.seeAllCount} more`}
+              accessibilityLabel={tr('telegraph.seeAllSharedContextMore', { count: presentation.seeAllCount })}
               onPress={() => { if (isCurrent()) onSeeAll?.(response.sharedContext); }}
               style={styles.seeAll}
             >
-              <Text style={styles.seeAllText}>See all · {presentation.seeAllCount}</Text>
+              <Text style={styles.seeAllText}>{tr('telegraph.seeAll', { seeAllCount: presentation.seeAllCount })}</Text>
             </Pressable>
           ) : null}
         </ScrollView>
@@ -274,7 +274,7 @@ function ScopedSharedContextRail({
 
       {presentation.incomplete ? (
         <Text style={styles.incomplete} testID="telegraph-rail-incomplete">
-          Some shared context could not be loaded
+          {tr('telegraph.someSharedContextCouldNotLoaded')}
         </Text>
       ) : null}
     </View>
@@ -282,7 +282,7 @@ function ScopedSharedContextRail({
 }
 
 function changeWord(change: CriticalChange): string {
-  return change.reason === 'CANCELLED' ? 'Cancelled' : 'Time changed';
+  return change.reason === 'CANCELLED' ? tr('telegraph.cancelled2') : tr('telegraph.timeChanged');
 }
 
 function eventAttendanceLabel(item: SharedContextItem): string | null {
@@ -290,9 +290,9 @@ function eventAttendanceLabel(item: SharedContextItem): string | null {
   const attendance = item.eventAttendance;
   if (!Array.isArray(attendance) || attendance.some((person) =>
     !person || typeof person.userId !== 'string' || !person.userId.trim() ||
-    typeof person.label !== 'string' || !person.label.trim())) return 'Attendance unavailable';
-  if (attendance.length === 0) return 'No visible Going members from this conversation';
-  return `Going from this conversation: ${attendance.map((person) => person.label).join(', ')}`;
+    typeof person.label !== 'string' || !person.label.trim())) return tr('telegraph.attendanceUnavailable');
+  if (attendance.length === 0) return tr('telegraph.noVisibleGoingMembersFromConversation');
+  return tr('telegraph.goingFromThisConversation', { attendance: attendance.map((person) => person.label).join(', ') });
 }
 
 function RailCard({
@@ -308,13 +308,13 @@ function RailCard({
   styles: ReturnType<typeof makeStyles>;
   onPress: () => void;
 }) {
-  const cancelled = isCancelledItem(item); const bandWord = cancelled ? 'Cancelled' : statusLabelFor(item.orderBand);
+  const cancelled = isCancelledItem(item); const bandWord = cancelled ? tr('telegraph.cancelled2') : statusLabelFor(item.orderBand);
   const attendance = eventAttendanceLabel(item);
   return (
     <Pressable
       accessibilityState={{ expanded: Boolean(expanded) }}
       accessibilityRole="button"
-      accessibilityLabel={`${bandWord}: ${item.title}${attendance ? `. ${attendance}` : ''}`}
+      accessibilityLabel={`${tr('telegraph.objectNamed', { type: bandWord, title: item.title })}${attendance ? `. ${attendance}` : ''}`}
       onPress={onPress}
       style={[styles.card, expanded ? styles.cardExpanded : null]}
       testID={`telegraph-rail-card-${item.objectId}`}
@@ -335,13 +335,7 @@ function RailCard({
   );
 }
 
-function prettyAction(a: string): string {
-  return a
-    .toLowerCase()
-    .split('_')
-    .map((w, i) => (i === 0 ? w.charAt(0).toUpperCase() + w.slice(1) : w))
-    .join(' ');
-}
+const prettyAction = (a: string): string => codeLabel(a.toLowerCase());
 
 function makeStyles(p: TelegraphPalette) {
   return StyleSheet.create({
@@ -403,7 +397,7 @@ function makeStyles(p: TelegraphPalette) {
     changeWord: { ...t.small, color: p.attention, fontWeight: '800' },
     changeTitle: { ...t.small, color: p.recvText, flexShrink: 1 },
     ackButton: {
-      marginLeft: 'auto',
+      marginStart: 'auto',
       paddingHorizontal: space.sm,
       paddingVertical: 4,
       borderRadius: radius.pill,

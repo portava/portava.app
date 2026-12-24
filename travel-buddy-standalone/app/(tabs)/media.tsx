@@ -41,7 +41,7 @@ import { MediaQuickCreateSheet } from '../../src/components/media/MediaQuickCrea
 import { mediaEvents } from '../../src/lib/mediaEvents';
 import { color, shadow, avatar } from '../../src/theme/tokens';
 import { AppHeader, getOverlayHeaderTotalHeight } from '../../src/components/ui/AppHeader';
-import { useLayoverAwareBottomInset } from '../../src/hooks/useBottomInset';
+import { useLayoverAwareBottomInset } from '../../src/hooks/useBottomInset'; import { tr } from '../../src/i18n/index.ts';
 
 // ── Mode definitions ──────────────────────────────────────────────────────────
 
@@ -52,10 +52,10 @@ interface ModeItem {
   flagKey: string;
 }
 
-const ALL_MODES: ModeItem[] = [{ key: 'world', label: 'World', flagKey: 'MEDIA_TAB_WORLD_DEFAULT_ENABLED' }, // census-media §34 (F1): first, so the tab opens on it whenever it is listed, and listed only while MEDIA_WORLD_SHELL_ENABLED is on too (both filters below read it through resolveMediaSurfaceDecisions). Off (the seed): filtered out, and the tab is exactly as before.
-  { key: 'watch', label: 'Watch', flagKey: 'MEDIA_VIEW_MODE_FULLSCREEN_ENABLED' },
-  { key: 'grid',  label: 'Grid',  flagKey: 'MEDIA_VIEW_MODE_GRID_ENABLED' },
-  { key: 'gems',  label: 'Gems',  flagKey: 'MEDIA_VIEW_MODE_HIDDEN_GEMS_ENABLED' },
+const ALL_MODES: ModeItem[] = [{ key: 'world', label: tr('media.world'), flagKey: 'MEDIA_TAB_WORLD_DEFAULT_ENABLED' }, // census-media §34 (F1): first, so the tab opens on it whenever it is listed, and listed only while MEDIA_WORLD_SHELL_ENABLED is on too (both filters below read it through resolveMediaSurfaceDecisions). Off (the seed): filtered out, and the tab is exactly as before.
+  { key: 'watch', label: tr('media.watch'), flagKey: 'MEDIA_VIEW_MODE_FULLSCREEN_ENABLED' },
+  { key: 'grid',  label: tr('media.grid'),  flagKey: 'MEDIA_VIEW_MODE_GRID_ENABLED' },
+  { key: 'gems',  label: tr('media.gems'),  flagKey: 'MEDIA_VIEW_MODE_HIDDEN_GEMS_ENABLED' },
 ];
 
 // ── Inner screen (reads store after provider is mounted) ──────────────────────
@@ -132,11 +132,11 @@ function MediaScreenInner() {
       {isImmersive && selectedMode !== 'world' && (
         <AppHeader
           variant="overlay" overlayTint="rgba(17,17,15,0.58)" rightActions={[
-            ...(isEnabled('roam_v2_for_you_enabled') ? [{ icon: <Users size={20} color="#fff" />, onPress: () => router.push('/roam/communities' as never), accessibilityLabel: 'Manage community follows' }] : []),
-            ...(isEnabled('shared_moments_enabled') && isEnabled('roam_public_live_plans_enabled') ? [{ icon: <CalendarDays size={20} color="#fff" />, onPress: () => router.push('/roam/live-plans' as any), accessibilityLabel: 'Open public Live Plans' }] : []),
-            ...(isEnabled('MEDIA_WORLD_SHELL_ENABLED') && !enabledModes.some(({ key }) => key === 'world') ? [{ icon: <Globe size={20} color="#fff" strokeWidth={2.2} />, onPress: () => router.push('/media-world'), accessibilityLabel: 'Open the World media shell' }] : []),
+            ...(isEnabled('roam_v2_for_you_enabled') ? [{ icon: <Users size={20} color="#fff" />, onPress: () => router.push('/roam/communities' as never), accessibilityLabel: tr('media.manageCommunityFollows') }] : []),
+            ...(isEnabled('shared_moments_enabled') && isEnabled('roam_public_live_plans_enabled') ? [{ icon: <CalendarDays size={20} color="#fff" />, onPress: () => router.push('/roam/live-plans' as any), accessibilityLabel: tr('media.openPublicLivePlans') }] : []),
+            ...(isEnabled('MEDIA_WORLD_SHELL_ENABLED') && !enabledModes.some(({ key }) => key === 'world') ? [{ icon: <Globe size={20} color="#fff" strokeWidth={2.2} />, onPress: () => router.push('/media-world'), accessibilityLabel: tr('media.openWorldMediaShell') }] : []),
           ]}
-          title={selectedMode === 'watch' ? 'Watch' : 'Gems'}
+          title={selectedMode === 'watch' ? tr('media.watch') : tr('media.gems')}
         />
       )}
 
@@ -169,7 +169,7 @@ function MediaScreenInner() {
         ]}
         onPress={handleFabPress}
         accessibilityRole="button"
-        accessibilityLabel={isGemsMode ? 'Add a Gem' : 'Create a post'}
+        accessibilityLabel={isGemsMode ? tr('media.addAGem') : tr('media.createAPost')}
         hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
       >
         {isGemsMode ? (
@@ -194,11 +194,11 @@ function MediaScreenInner() {
           ]}
           onPress={() => router.push('/media-world')}
           accessibilityRole="button"
-          accessibilityLabel="Open the World media shell"
+          accessibilityLabel={tr('media.openWorldMediaShell')}
           hitSlop={8}
         >
           <Globe size={15} color={color.ink} strokeWidth={2.2} />
-          <Text style={[styles.worldEntryText, { color: color.ink }]}>World</Text>
+          <Text style={[styles.worldEntryText, { color: color.ink }]}>{tr('media.world')}</Text>
         </Pressable>
       )}
 
@@ -263,7 +263,7 @@ const styles = StyleSheet.create({
   },
   fab: {
     position: 'absolute',
-    right: 20,
+    end: 20,
     width: avatar.s52, height: avatar.s52,
     borderRadius: avatar.s52 / 2,
     backgroundColor: color.signal,
@@ -279,7 +279,7 @@ const styles = StyleSheet.create({
   // World shell entry pill — top-left, subtle; additive (flag-gated).
   worldEntryBtn: {
     position: 'absolute',
-    left: 16,
+    start: 16,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,

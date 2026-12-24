@@ -57,7 +57,7 @@ import {
   AlertTriangle,
 } from 'lucide-react-native';
 import { router } from 'expo-router';
-import { CachedImage } from '../../CachedImage.tsx'; import { avatarImageUri } from '../../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
+import { isRTL, ltrText } from '../../../i18n/index.ts'; import { scrolledFromStart } from '../../../i18n/direction.ts'; import { CachedImage } from '../../CachedImage.tsx'; import { avatarImageUri } from '../../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
 import { ContentMedia } from '../../ui/ContentMedia.tsx';
 import { color, space, radius, type as t, shadow, typography, icon, aspect, dot} from '../../../theme/tokens.ts';
 import { getPlaceTimeline } from '../../../services/places.ts';
@@ -73,7 +73,7 @@ import type {
   LivingDedupGroup,
   TimelineSlice,
 } from '../../../types/placeLiving.ts';
-import type { CanonicalPlace } from '../../../types/canonicalPlace.ts';
+import type { CanonicalPlace } from '../../../types/canonicalPlace.ts'; import { codeLabel, formatDecimal, tr } from '../../../i18n/index.ts';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -86,12 +86,12 @@ const PREFERRED_MAPS_APP_KEY = 'preferredMapsApp';
 type MapsApp = 'apple_maps' | 'google_maps' | 'waze';
 
 const BUCKET_LABELS: Record<string, string> = {
-  night:          'Night',
-  drone:          'Drone',
-  underwater:     'Underwater',
-  adventure:      'Adventure',
-  hidden_angles:  'Hidden Angles',
-  tips:           'Tips',
+  night:          tr('discovery.bucketNight'),
+  drone:          tr('discovery.bucketDrone'),
+  underwater:     tr('discovery.bucketUnderwater'),
+  adventure:      tr('discovery.bucketAdventure'),
+  hidden_angles:  tr('discovery.hiddenAngles'),
+  tips:           tr('discovery.bucketTips'),
 };
 
 const CROWD_COLORS: Record<string, string> = {
@@ -144,7 +144,7 @@ function PlaceHeroCarousel({ living, place }: PlaceHeroCarouselProps) {
         pagingEnabled
         showsHorizontalScrollIndicator={false}
         onMomentumScrollEnd={(e) => {
-          const index = Math.round(e.nativeEvent.contentOffset.x / SCREEN_WIDTH);
+          const index = Math.round(scrolledFromStart(e.nativeEvent, isRTL(), Platform.OS === 'web') / SCREEN_WIDTH);
           setActiveIndex(index);
         }}
         renderItem={({ item }) => (
@@ -163,7 +163,7 @@ function PlaceHeroCarousel({ living, place }: PlaceHeroCarouselProps) {
             {item.type === 'video' && (
               <View style={hero.playBadge}>
                 <PlayCircle size={20} color="#fff" />
-                <Text style={hero.playText}>Video</Text>
+                <Text style={hero.playText}>{tr('discovery.video')}</Text>
               </View>
             )}
           </View>
@@ -179,7 +179,7 @@ function PlaceHeroCarousel({ living, place }: PlaceHeroCarouselProps) {
       <View style={hero.nameOverlay} pointerEvents="none">
         <Text style={hero.placeName} numberOfLines={2}>{place.name}</Text>
         {place.category ? (
-          <Text style={hero.placeCategory}>{capitalize(place.category)}</Text>
+          <Text style={hero.placeCategory}>{codeLabel(place.category)}</Text>
         ) : null}
       </View>
 
@@ -221,7 +221,7 @@ const hero = StyleSheet.create({
   playBadge: {
     position: 'absolute',
     top: 12,
-    right: 12,
+    end: 12,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
@@ -331,7 +331,7 @@ function PlaceInfoStrip({ living, placeName, category }: PlaceInfoStripProps) {
       <View key="rating" style={strip.chip}>
         <Star size={13} color="#F59E0B" fill="#F59E0B" />
         <Text style={strip.chipText}>
-          {living.rating.score != null ? living.rating.score.toFixed(1) : '—'}
+          {living.rating.score != null ? formatDecimal(living.rating.score.toFixed(1)) : '—'}
           <Text style={strip.chipSub}> ({living.rating.voteCount})</Text>
         </Text>
       </View>,
@@ -344,7 +344,7 @@ function PlaceInfoStrip({ living, placeName, category }: PlaceInfoStripProps) {
       <View key="besttime" style={[strip.chip, strip.chipBestTime]}>
         <Clock size={13} color={color.deep} />
         <Text style={[strip.chipText, { color: color.deep }]}>
-          Best: {living.bestTime}
+          {tr('discovery.best', { bestTime: living.bestTime })}
         </Text>
       </View>,
     );
@@ -357,7 +357,7 @@ function PlaceInfoStrip({ living, placeName, category }: PlaceInfoStripProps) {
       <View key="crowd" style={[strip.chip, { borderColor: crowdColor + '44' }]}>
         <Users size={13} color={crowdColor} />
         <Text style={[strip.chipText, { color: crowdColor }]}>
-          {capitalize(living.crowdLevel)} crowd
+          {tr('discovery.crowd', { crowdLevel: crowdWord(living.crowdLevel) })}
         </Text>
       </View>,
     );
@@ -405,13 +405,13 @@ function PlaceInfoStrip({ living, placeName, category }: PlaceInfoStripProps) {
           <Pressable
             testID="intel-conflict-reask-entry"
             accessibilityRole="button"
-            accessibilityLabel="Reports differ here. Share what it's like now"
+            accessibilityLabel={tr('discovery.reportsDifferHereShareWhatLikeNow')}
             onPress={openConflictReask}
             style={({ pressed }) => [strip.shareBtn, strip.reaskBtn, pressed && { opacity: 0.85 }]}
           >
             <AlertTriangle size={14} color={color.warn} />
-            <Text style={strip.shareText}>Reports differ — what’s it like now?</Text>
-            <Text style={strip.shareHint}>· 5 seconds, private</Text>
+            <Text style={strip.shareText}>{tr('discovery.reportsDifferWhatsLikeNow')}</Text>
+            <Text style={strip.shareHint}>{'· '}{tr('discovery.n5SecondsPrivate')}</Text>
           </Pressable>
         </View>
       ) : null}
@@ -422,7 +422,7 @@ function PlaceInfoStrip({ living, placeName, category }: PlaceInfoStripProps) {
           <Pressable
             testID="intel-share-signal"
             accessibilityRole="button"
-            accessibilityLabel="Share a live signal about this place"
+            accessibilityLabel={tr('discovery.shareLiveSignalAboutPlace')}
             onPress={() =>
               router.push({
                 pathname: '/intel/quick-signal' as any,
@@ -436,8 +436,8 @@ function PlaceInfoStrip({ living, placeName, category }: PlaceInfoStripProps) {
             style={({ pressed }) => [strip.shareBtn, pressed && { opacity: 0.85 }]}
           >
             <Radio size={14} color={color.signal} />
-            <Text style={strip.shareText}>Share a signal</Text>
-            <Text style={strip.shareHint}>· 5 seconds, private</Text>
+            <Text style={strip.shareText}>{tr('discovery.shareASignal')}</Text>
+            <Text style={strip.shareHint}>{'· '}{tr('discovery.n5SecondsPrivate')}</Text>
           </Pressable>
         </View>
       ) : null}
@@ -556,7 +556,7 @@ function PlaceDirectionsRow({ directionsUrl }: PlaceDirectionsRowProps) {
         onPress={handlePress}
       >
         <Navigation size={18} color={color.onInk} />
-        <Text style={dr.btnText}>Get Directions</Text>
+        <Text style={dr.btnText}>{tr('discovery.getDirections')}</Text>
       </Pressable>
 
       {/* Map app picker sheet */}
@@ -569,21 +569,21 @@ function PlaceDirectionsRow({ directionsUrl }: PlaceDirectionsRowProps) {
         <Pressable style={dr.backdrop} onPress={() => setMapsSheet(false)} />
         <View style={dr.sheet}>
           <View style={dr.handle} />
-          <Text style={dr.sheetTitle}>Open in Maps</Text>
+          <Text style={dr.sheetTitle}>{tr('discovery.openInMaps3')}</Text>
 
           {Platform.OS === 'ios' && (
             <Pressable style={dr.appRow} onPress={() => openWithApp('apple_maps')}>
               <MapPin size={20} color={color.deep} />
-              <Text style={dr.appName}>Apple Maps</Text>
+              <Text style={dr.appName}>{tr('discovery.appleMaps')}</Text>
             </Pressable>
           )}
           <Pressable style={dr.appRow} onPress={() => openWithApp('google_maps')}>
             <Navigation size={20} color={color.deep} />
-            <Text style={dr.appName}>Google Maps</Text>
+            <Text style={dr.appName}>{tr('discovery.googleMaps')}</Text>
           </Pressable>
           <Pressable style={dr.appRow} onPress={() => openWithApp('waze')}>
             <Wind size={20} color={color.deep} />
-            <Text style={dr.appName}>Waze</Text>
+            <Text style={dr.appName}>{tr('discovery.waze')}</Text>
           </Pressable>
         </View>
       </Modal>
@@ -672,12 +672,12 @@ function PlaceOfficialInfoCard({ info }: PlaceOfficialInfoCardProps) {
   return (
     <View style={oc.card}>
       <Pressable style={oc.header} onPress={() => setExpanded((e) => !e)}>
-        <Text style={oc.title}>Official Info</Text>
+        <Text style={oc.title}>{tr('discovery.officialInfo')}</Text>
         <View style={oc.openBadgeRow}>
           {info.isOpenNow != null && (
             <View style={[oc.openBadge, info.isOpenNow ? oc.openBadgeOpen : oc.openBadgeClosed]}>
               <Text style={[oc.openBadgeText, info.isOpenNow ? oc.openTextOpen : oc.openTextClosed]}>
-                {info.isOpenNow ? 'Open' : 'Closed'}
+                {info.isOpenNow ? tr('discovery.open2') : tr('discovery.closed')}
               </Text>
             </View>
           )}
@@ -696,7 +696,7 @@ function PlaceOfficialInfoCard({ info }: PlaceOfficialInfoCardProps) {
           {priceTier ? (
             <View style={oc.row}>
               <Text style={oc.priceLabel}>{priceTier}</Text>
-              <Text style={oc.rowText}>Price level</Text>
+              <Text style={oc.rowText}>{tr('discovery.priceLevel')}</Text>
             </View>
           ) : null}
           {info.phone ? (
@@ -705,7 +705,7 @@ function PlaceOfficialInfoCard({ info }: PlaceOfficialInfoCardProps) {
               onPress={() => Linking.openURL(`tel:${info.phone}`).catch(() => {})}
             >
               <Phone size={14} color={color.deep} />
-              <Text style={[oc.rowText, oc.link]}>{info.phone}</Text>
+              <Text style={[oc.rowText, oc.link]}>{ltrText(info.phone)}</Text>
             </Pressable>
           ) : null}
           {info.website ? (
@@ -714,7 +714,7 @@ function PlaceOfficialInfoCard({ info }: PlaceOfficialInfoCardProps) {
               onPress={() => info.website && Linking.openURL(info.website).catch(() => {})}
             >
               <Globe size={14} color={color.deep} />
-              <Text style={[oc.rowText, oc.link]} numberOfLines={1}>Website</Text>
+              <Text style={[oc.rowText, oc.link]} numberOfLines={1}>{tr('discovery.website')}</Text>
             </Pressable>
           ) : null}
           {typeof info.hours === 'string' && info.hours ? (
@@ -805,7 +805,7 @@ function PlaceAiSummaryCard({ summary }: PlaceAiSummaryCardProps) {
     <View style={ai.card}>
       <View style={ai.header}>
         <Sparkles size={15} color={color.signal} />
-        <Text style={ai.title}>AI Summary</Text>
+        <Text style={ai.title}>{tr('discovery.aiSummary')}</Text>
       </View>
       <Text
         style={ai.body}
@@ -814,11 +814,11 @@ function PlaceAiSummaryCard({ summary }: PlaceAiSummaryCardProps) {
         {summary}
       </Text>
       <Pressable onPress={() => setExpanded((e) => !e)} style={ai.toggleBtn}>
-        <Text style={ai.toggleText}>{expanded ? 'Show less' : 'Read more'}</Text>
+        <Text style={ai.toggleText}>{expanded ? tr('common.showLess') : tr('common.readMore')}</Text>
         {expanded ? <ChevronUp size={13} color={color.deep} /> : <ChevronDown size={13} color={color.deep} />}
       </Pressable>
       <Text style={ai.disclaimer}>
-        AI-generated · based on Portava community + official data
+        {tr('discovery.aiGeneratedBasedPortavaCommunityOfficial')}
       </Text>
     </View>
   );
@@ -886,7 +886,7 @@ function PostThumb({ post, onPress }: { post: GridPost; onPress?: () => void }) 
   return (
     <Pressable
       style={({ pressed }) => [pg.thumb, pressed && { opacity: 0.85 }]}
-      accessibilityRole="button" accessibilityLabel="Open place post"
+      accessibilityRole="button" accessibilityLabel={tr('discovery.openPlacePost')}
       onPress={onPress ?? (() => router.push(`/post/${encodeURIComponent(post.id)}`))}
     >
       {url && !imgFailed ? (
@@ -915,7 +915,7 @@ function DedupGroupCard({ group }: { group: LivingDedupGroup }) {
           <Users size={18} color={color.mute} />
         </View>
         <Text style={pg.dedupText}>
-          Similar community photos
+          {tr('discovery.similarCommunityPhotos')}
         </Text>
         {expanded
           ? <ChevronUp size={14} color={color.mute} />
@@ -930,7 +930,7 @@ function DedupGroupCard({ group }: { group: LivingDedupGroup }) {
           {(group.samples ?? []).slice(0, 3).map((sample) => (
             <ContentMedia key={sample.mediaId} uri={sample.mediaUrl} thumbnailUri={sample.thumbnailUrl}
               mediaType={sample.mediaType} photos={(group.samples ?? []).map(item => item.mediaUrl)}
-              style={pg.dedupThumb} alt="Similar community photo" />
+              style={pg.dedupThumb} alt={tr('discovery.similarCommunityPhoto')} />
           ))}
         </ScrollView>
       )}
@@ -1053,15 +1053,15 @@ function PlaceBeFirstCard({ placeName, bucketLabel, onPress }: PlaceBeFirstCardP
   return (
     <View style={bef.card}>
       <Camera size={32} color={color.faint} />
-      <Text style={bef.title}>Be the first</Text>
+      <Text style={bef.title}>{tr('discovery.beTheFirst')}</Text>
       <Text style={bef.body}>
-        No one has shared {bucketLabel.toLowerCase()} shots of {placeName} yet.
+        {tr('discovery.noOneHasSharedShotsYet', { bucketLabel: bucketLabel.toLowerCase(), placeName })}
       </Text>
       <Pressable
         style={({ pressed }) => [bef.cta, pressed && { opacity: 0.75 }]}
         onPress={onPress}
       >
-        <Text style={bef.ctaText}>Share your {bucketLabel}</Text>
+        <Text style={bef.ctaText}>{tr('discovery.shareYour', { bucketLabel })}</Text>
       </Pressable>
     </View>
   );
@@ -1147,10 +1147,10 @@ function PlaceBucketTabs({ living, placeName, placeId }: PlaceBucketTabsProps) {
   ];
 
   const getTabLabel = (tab: ContentTab): string => {
-    if (tab.type === 'featured') return 'Featured';
-    if (tab.type === 'latest')   return 'Latest';
-    if (tab.type === 'top_week') return 'Top This Week';
-    return BUCKET_LABELS[tab.bucket] ?? capitalize(tab.bucket.replace(/_/g, ' '));
+    if (tab.type === 'featured') return tr('discovery.featured');
+    if (tab.type === 'latest')   return tr('discovery.latest');
+    if (tab.type === 'top_week') return tr('discovery.topThisWeek');
+    return BUCKET_LABELS[tab.bucket] ?? codeLabel(tab.bucket);
   };
 
   const isActive = (tab: ContentTab): boolean => {
@@ -1232,12 +1232,12 @@ function PlaceBucketTabs({ living, placeName, placeId }: PlaceBucketTabsProps) {
           <ActivityIndicator size="small" color={color.mute} />
         </View>
       ) : activeTab.type === 'top_week' && weekError ? (
-        <View style={bt.emptyWrap}><Text style={bt.emptyText}>This week's posts are temporarily unavailable.</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Retry week posts" onPress={() => setWeekRetry(value => value + 1)}><Text style={bt.tabText}>Try again</Text></Pressable>
+        <View style={bt.emptyWrap}><Text style={bt.emptyText}>{tr('discovery.thisWeeksPostsTemporarilyUnavailable')}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('discovery.retryWeekPosts')} onPress={() => setWeekRetry(value => value + 1)}><Text style={bt.tabText}>{tr('common.tryAgain')}</Text></Pressable>
         </View>
       ) : (
         <>
-          {living.dedupStatus === 'unavailable' ? <Text style={pg.caption}>Similar photos are temporarily unavailable. Reopen this place to retry.</Text> : null}
+          {living.dedupStatus === 'unavailable' ? <Text style={pg.caption}>{tr('discovery.similarPhotosTemporarilyUnavailable')}</Text> : null}
           {/* Grid */}
           <PlacePostGrid
             posts={activePosts}
@@ -1248,7 +1248,7 @@ function PlaceBucketTabs({ living, placeName, placeId }: PlaceBucketTabsProps) {
           {activeBucket?.isThin && (
             <PlaceBeFirstCard
               placeName={placeName}
-              bucketLabel={BUCKET_LABELS[activeBucket.bucket] ?? capitalize(activeBucket.bucket.replace(/_/g, ' '))}
+              bucketLabel={BUCKET_LABELS[activeBucket.bucket] ?? codeLabel(activeBucket.bucket)}
               onPress={() =>
                 router.push({
                   pathname: '/create',
@@ -1264,7 +1264,7 @@ function PlaceBucketTabs({ living, placeName, placeId }: PlaceBucketTabsProps) {
 
           {activePosts.length === 0 && !activeBucket?.isThin && (
             <View style={bt.emptyWrap}>
-              <Text style={bt.emptyText}>No posts yet.</Text>
+              <Text style={bt.emptyText}>{tr('discovery.noPostsYet')}</Text>
             </View>
           )}
         </>
@@ -1335,7 +1335,7 @@ function PlaceLiveStatusBar({ crowdLevel, weatherBrief }: PlaceLiveStatusBarProp
       {crowdLevel ? (
         <View style={ls.item}>
           <Users size={13} color={crowdColor} />
-          <Text style={[ls.text, { color: crowdColor }]}>{capitalize(crowdLevel)} crowd now</Text>
+          <Text style={[ls.text, { color: crowdColor }]}>{tr('discovery.crowdNow', { crowdLevel: crowdWord(crowdLevel) })}</Text>
         </View>
       ) : null}
       {weatherBrief ? (
@@ -1373,12 +1373,12 @@ const ls = StyleSheet.create({
 // ── PlaceTimelinePicker ───────────────────────────────────────────────────────
 
 const TIMELINE_SLICES: { slice: TimelineSlice; label: string }[] = [
-  { slice: 'today',       label: 'Today' },
-  { slice: 'week',        label: 'This Week' },
-  { slice: 'month',       label: 'This Month' },
-  { slice: 'year',        label: 'Last Year' },
-  { slice: 'dry_season',  label: 'Dry Season' },
-  { slice: 'rainy_season', label: 'Rainy Season' },
+  { slice: 'today',       label: tr('common.today') },
+  { slice: 'week',        label: tr('discovery.thisWeek') },
+  { slice: 'month',       label: tr('discovery.thisMonth') },
+  { slice: 'year',        label: tr('discovery.lastYear') },
+  { slice: 'dry_season',  label: tr('discovery.drySeason') },
+  { slice: 'rainy_season', label: tr('discovery.rainySeason') },
 ];
 
 interface PlaceTimelinePickerProps {
@@ -1423,7 +1423,7 @@ function PlaceTimelinePicker({ placeId, initial }: PlaceTimelinePickerProps) {
     <View>
       {/* Section header */}
       <View style={tp.sectionHeader}>
-        <Text style={tp.sectionTitle}>Timeline</Text>
+        <Text style={tp.sectionTitle}>{tr('discovery.timeline')}</Text>
       </View>
 
       {/* Slice pills */}
@@ -1460,8 +1460,8 @@ function PlaceTimelinePicker({ placeId, initial }: PlaceTimelinePickerProps) {
           <ActivityIndicator size="small" color={color.signal} />
         </View>
       ) : readError ? (
-        <View style={bt.emptyWrap}><Text style={bt.emptyText}>Posts for this period are temporarily unavailable.</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Retry timeline posts" onPress={() => void selectSlice(activeSlice, true)}><Text style={bt.tabText}>Try again</Text></Pressable>
+        <View style={bt.emptyWrap}><Text style={bt.emptyText}>{tr('discovery.postsPeriodTemporarilyUnavailable')}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('discovery.retryTimelinePosts')} onPress={() => void selectSlice(activeSlice, true)}><Text style={bt.tabText}>{tr('common.tryAgain')}</Text></Pressable>
         </View>
       ) : (
         <PlacePostGrid posts={posts} />
@@ -1545,7 +1545,7 @@ function PlaceBestOfShelf({ title, items, onItemPress }: PlaceBestOfShelfProps) 
               <Pressable
                 style={({ pressed }) => [shelf.card, pressed && { opacity: 0.85 }]}
                 accessibilityRole="button"
-                accessibilityLabel="Open featured place post"
+                accessibilityLabel={tr('discovery.openFeaturedPlacePost')}
                 disabled={!onItemPress && !item.postId && !item.id}
                 onPress={() => onItemPress ? onItemPress(item) : router.push(`/post/${encodeURIComponent(String(item.postId ?? item.id))}` as never)}
               >
@@ -1620,7 +1620,7 @@ interface PlaceTopContributorChipProps {
 }
 
 function PlaceTopContributorChip({ contributor }: PlaceTopContributorChipProps) {
-  const name = contributor.displayName ?? 'Traveler';
+  const name = contributor.displayName ?? tr('discovery.traveler');
 
   return (
     <View style={tc.wrap}>
@@ -1636,7 +1636,7 @@ function PlaceTopContributorChip({ contributor }: PlaceTopContributorChipProps) 
             <Award size={12} color={color.onInk} />
           </View>
         )}
-        <Text style={tc.label}>Top contributor · {name}</Text>
+        <Text style={tc.label}>{tr('discovery.topContributor', { name })}</Text>
       </View>
     </View>
   );
@@ -1737,8 +1737,8 @@ function LivingDestinationForViewer({ place, living, placeDaysEnabled = false }:
           >
             <CalendarDays size={18} color={color.deep} />
             <View style={{ flex: 1 }}>
-              <Text style={ld.placeDayEntryTitle}>Today at this place</Text>
-              <Text style={ld.placeDayEntryBody}>See community posts from this local day.</Text>
+              <Text style={ld.placeDayEntryTitle}>{tr('discovery.todayAtThisPlace')}</Text>
+              <Text style={ld.placeDayEntryBody}>{tr('discovery.seeCommunityPostsFromLocalDay')}</Text>
             </View>
             <ChevronDown size={18} color={color.mute} />
           </Pressable>
@@ -1749,16 +1749,16 @@ function LivingDestinationForViewer({ place, living, placeDaysEnabled = false }:
 
         {/* ── AI summary ── */}
         {living.aiSummary ? (
-          <PlaceAiSummaryCard summary={living.aiSummary} />
+          <PlaceAiSummaryCard summary={typeof living.aiSummary === 'string' ? living.aiSummary : living.aiSummary.text} />
         ) : null}
 
         {/* ── Sparse mode: Be-first CTA ── */}
         {sparseMode ? (
           <View style={ld.beFirstWrap}>
             <Camera size={32} color={color.faint} />
-            <Text style={ld.beFirstTitle}>Be the first to share {place.name}</Text>
+            <Text style={ld.beFirstTitle}>{tr('discovery.beFirstShare', { name: place.name })}</Text>
             <Text style={ld.beFirstBody}>
-              Help future travelers by sharing photos, tips, or a quick review.
+              {tr('discovery.helpFutureTravelersSharingPhotosTips')}
             </Text>
             <Pressable
               style={({ pressed }) => [ld.beFirstBtn, pressed && { opacity: 0.75 }]}
@@ -1769,16 +1769,16 @@ function LivingDestinationForViewer({ place, living, placeDaysEnabled = false }:
                 } as any)
               }
             >
-              <Text style={ld.beFirstBtnText}>Share a moment here</Text>
+              <Text style={ld.beFirstBtnText}>{tr('discovery.shareAMomentHere')}</Text>
             </Pressable>
           </View>
         ) : (
           <>
             {/* ── Community content tabs ── */}
             <View style={ld.sectionHeader}>
-              <Text style={ld.sectionTitle}>Community</Text>
+              <Text style={ld.sectionTitle}>{tr('discovery.community')}</Text>
             </View>
-            {living.communityStatus === 'unavailable' ? <Text style={pg.caption}>Community posts are temporarily unavailable. Reopen this place to retry.</Text> : null}
+            {living.communityStatus === 'unavailable' ? <Text style={pg.caption}>{tr('discovery.communityPostsTemporarilyUnavailable')}</Text> : null}
             <PlaceBucketTabs living={living} placeName={place.name} placeId={living.placeId} />
 
             {/* ── Timeline ── */}
@@ -1790,25 +1790,25 @@ function LivingDestinationForViewer({ place, living, placeDaysEnabled = false }:
             {/* ── Best-of shelves ── */}
             {living.bestOf && living.bestOf.videos.length > 0 && (
               <PlaceBestOfShelf
-                title="Top Videos"
+                title={tr('discovery.topVideos')}
                 items={living.bestOf.videos.slice(0, 15)}
               />
             )}
             {living.bestOf && living.bestOf.photos.length > 0 && (
               <PlaceBestOfShelf
-                title="Top Photos"
+                title={tr('discovery.topPhotos')}
                 items={living.bestOf.photos.slice(0, 15)}
               />
             )}
             {living.bestOf && living.bestOf.viewpoints.length > 0 && (
               <PlaceBestOfShelf
-                title="Viewpoints"
+                title={tr('discovery.viewpoints')}
                 items={living.bestOf.viewpoints}
               />
             )}
             {living.bestOf && living.bestOf.foodNearby.length > 0 && (
               <PlaceBestOfShelf
-                title="Nearby Food"
+                title={tr('discovery.nearbyFood')}
                 items={living.bestOf.foodNearby}
               />
             )}
@@ -1922,7 +1922,10 @@ const ld = StyleSheet.create({
 
 // ── Utilities ─────────────────────────────────────────────────────────────────
 
-function capitalize(s: string): string {
-  if (!s) return s;
-  return s.charAt(0).toUpperCase() + s.slice(1);
-}
+/** The server's levels for how full a place is. Their own words: "packed" is a travel pace elsewhere. */
+const CROWD_WORDS: Record<string, string> = {
+  dead: tr('discovery.crowdDead'), quiet: tr('discovery.crowdQuiet'), moderate: tr('discovery.crowdModerate'),
+  busy: tr('discovery.crowdBusy'), packed: tr('discovery.crowdPacked'), unsafe_density: tr('discovery.crowdUnsafe'),
+  low: tr('discovery.crowdLow'), medium: tr('discovery.crowdMedium'), high: tr('discovery.crowdHigh'),
+};
+const crowdWord = (level: string): string => CROWD_WORDS[level.toLowerCase()] ?? codeLabel(level);

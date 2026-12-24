@@ -58,7 +58,7 @@ import { groupSuggestions, SuggestionSectionHeader, type SuggestionSection } fro
 import { SuggestionRow } from './SuggestionList.tsx';
 import { ZeroStatePanel } from './ZeroStatePanel.tsx';
 import { degradedNotice } from './degradedNotice.ts';
-import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
+import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts'; import { tr } from '../../../i18n/index.ts';
 
 /**
  * §33 "stable layout under the mobile keyboard" / §27 "safe-area behaviour".
@@ -234,16 +234,16 @@ export function SuggestionOverlay({
   // list and never learned it was device-local (G13). Loading still wins, since
   // "we are asking" is the only one of the three that is about to change.
   const status = loading
-    ? 'Loading suggestions'
+    ? tr('input.loadingSuggestions')
     : degraded
       ? total > 0
-        ? `${degraded.a11y} ${total} suggestion${total === 1 ? '' : 's'}.`
+        ? tr('input.suggestions', { count: total, a11y: degraded.a11y })
         : degraded.a11y
       : total > 0
-        ? `${total} suggestion${total === 1 ? '' : 's'}`
+        ? tr('input.suggestions2', { count: total })
         : zeroState
-          ? 'No suggestions yet'
-          : 'No suggestions';
+          ? tr('input.noSuggestionsYet')
+          : tr('input.noSuggestions');
 
   // §33 "virtualize large suggestion groups". This used to be a ScrollView,
   // which mounts every row in the group no matter how many there are. The cap
@@ -308,7 +308,7 @@ export function SuggestionOverlay({
       {loading && total === 0 ? (
         <View style={styles.loadingRow}>
           <ActivityIndicator size="small" color={color.deep} />
-          <Text style={styles.loadingText}>Finding suggestions…</Text>
+          <Text style={styles.loadingText}>{tr('input.findingSuggestions')}</Text>
         </View>
       ) : null}
 
@@ -335,7 +335,7 @@ export function SuggestionOverlay({
         list
       ) : !loading && !degraded ? (
         <View style={styles.empty}>
-          {emptyState ?? <Text style={styles.emptyText}>No matches yet.</Text>}
+          {emptyState ?? <Text style={styles.emptyText}>{tr('input.noMatchesYet')}</Text>}
         </View>
       ) : null}
     </View>

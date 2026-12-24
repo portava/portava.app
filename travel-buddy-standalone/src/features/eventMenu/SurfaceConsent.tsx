@@ -6,7 +6,7 @@ import {
   type MessagingOwnerRequest,
 } from '../../services/messagingOwnerRequest.ts';
 import { readConsent, saveConsent, type Consent, type Surface } from './api.ts';
-import { Button, ui } from './controls.tsx';
+import { Button, ui } from './controls.tsx'; import { formatDateTime, formatSpan, tr } from '../../i18n/index.ts';
 
 type ConsentControls = { historyEnabled: boolean; disabled: boolean; runDecision: RunCompassDecision };
 
@@ -29,7 +29,7 @@ function ConsentRow({
   disabled,
   runDecision,
 }: ConsentControls & { surface: Surface }) {
-  'use no memo'; const title = surface === 'pulse' ? 'Pulse' : 'Trips/Plan';
+  'use no memo'; const title = surface === 'pulse' ? tr('events.pulse') : tr('events.tripsPlan');
   const [data, setData] = useState<Consent | null>(null),
     [days, setDays] = useState<number | null>(null);
   const [message, setMessage] = useState(''),
@@ -44,7 +44,7 @@ function ConsentRow({
     setDays(null);
     setMessage('');
     if (!identity) {
-      setMessage('Sign in to manage consent.');
+      setMessage(tr('events.signManageConsent'));
       return;
     }
     readConsent(surface, identity)
@@ -52,7 +52,7 @@ function ConsentRow({
         if (ticket === generation.current && identity.isCurrent()) setData(value);
       })
       .catch(() => {
-        if (ticket === generation.current) setMessage('Consent status unavailable.');
+        if (ticket === generation.current) setMessage(tr('events.consentStatusUnavailable'));
       });
     return () => {
       owner.current = null;
@@ -99,58 +99,58 @@ function ConsentRow({
       return true;
     });
     if (confirmed === false)
-      Alert.alert('Check ' + title + ' consent', 'We could not confirm the change. Review the refreshed status.');
+      Alert.alert(tr('events.checkConsent', { title }), tr('events.weCouldNotConfirmChangeReviewRefreshed'));
   }
   return (
     <View testID={'event-consent-' + surface} style={ui.card}>
-      <Text style={ui.title}>{title} event suggestions</Text>
+      <Text style={ui.title}>{tr('events.eventSuggestions', { title })}</Text>
       {data && (
         <>
           <Text style={ui.note}>{data.disclosure.text}</Text>
           <Text accessibilityLiveRegion="polite" style={ui.label}>
             {active
-              ? 'Allowed until ' + new Date(data.grant!.until_s * 1000).toLocaleString()
-              : 'History sharing is off'}
+              ? tr('events.allowedUntil', { dateTime: formatDateTime(data.grant!.until_s * 1000) })
+              : tr('events.historySharingIsOff')}
           </Text>
           {active ? (
             <Button
-              label={'Withdraw ' + title + ' consent'}
+              label={tr('events.withdrawConsent', { title })}
               disabled={disabled}
               onPress={() => decide(false)}
             />
           ) : historyEnabled && data.historyEnabled ? (
             <>
-              <Text style={ui.label}>Allow history for</Text>
+              <Text style={ui.label}>{tr('events.allowHistoryFor')}</Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
                 {[1, 7, 30].map((n) => (
                   <Button
                     key={n}
                     selected={days === n}
-                    label={n === 1 ? '1 day' : n + ' days'}
+                    label={formatSpan(n, 'day', 'long')}
                     onPress={() => setDays(n)}
                     disabled={disabled}
                   />
                 ))}
               </View>
               <Button
-                label={'Allow ' + title + ' history'}
+                label={tr('events.allowHistory', { title })}
                 onPress={() => decide(true)}
                 disabled={disabled || !days}
               />
             </>
           ) : (
-            <Text style={ui.note}>Enable event and trip history to grant consent.</Text>
+            <Text style={ui.note}>{tr('events.enableEventTripHistoryGrantConsent')}</Text>
           )}
         </>
       )}
-      {!data && !message && <Text style={ui.note}>Checking consent…</Text>}
+      {!data && !message && <Text style={ui.note}>{tr('events.checkingConsent')}</Text>}
       {!!message && (
         <Text style={ui.label} accessibilityLiveRegion="polite">
           {message}
         </Text>
       )}
       {!data && !!message && (
-        <Button label={'Reload ' + title + ' consent'} onPress={() => refresh((v) => v + 1)} />
+        <Button label={tr('events.reloadConsent', { title })} onPress={() => refresh((v) => v + 1)} />
       )}
     </View>
   );

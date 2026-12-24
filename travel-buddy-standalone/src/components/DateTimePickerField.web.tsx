@@ -7,7 +7,7 @@
 import React from 'react';
 import { View, Pressable, StyleSheet } from 'react-native';
 import { CalendarClock, X } from 'lucide-react-native';
-import { color, space, radius } from '../theme/tokens.ts';
+import { color, space, radius } from '../theme/tokens.ts'; import { tr } from '../i18n/index.ts';
 
 interface Props {
   value: Date | null;
@@ -62,11 +62,11 @@ export function DatePickerField({
             if (!isNaN(d.getTime())) onChange(d);
           }}
           style={inputStyle}
-          aria-label={mode === 'time' ? 'Select time' : 'Select date'}
+          aria-label={mode === 'time' ? tr('ui.selectTime') : tr('ui.selectDate')}
         />
       </View>
       {value && onClear ? (
-        <Pressable hitSlop={8} onPress={onClear} accessibilityRole="button" accessibilityLabel="Clear" style={s.clearBtn}>
+        <Pressable hitSlop={8} onPress={onClear} accessibilityRole="button" accessibilityLabel={tr('common.clear')} style={s.clearBtn}>
           <X size={15} color={color.mute} />
         </Pressable>
       ) : null}

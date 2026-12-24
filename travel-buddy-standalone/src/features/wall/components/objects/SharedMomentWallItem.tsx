@@ -19,7 +19,7 @@ import {
   formatRelative,
 } from './wallItemShared.tsx';
 import { ContextThreadView } from '../ContextThreadView.tsx';
-import type { SharedMomentProjection } from '../../types/wallProjection.ts';
+import type { SharedMomentProjection } from '../../types/wallProjection.ts'; import { formatAgo, tr } from '../../../../i18n/index.ts';
 
 export function SharedMomentWallItem({ projection }: { projection: SharedMomentProjection }) {
   'use no memo'; const media = projection.media?.[0];
@@ -27,23 +27,23 @@ export function SharedMomentWallItem({ projection }: { projection: SharedMomentP
   const names = people.map((p) => p.displayName);
   const who =
     names.length === 0
-      ? 'You and someone'
+      ? tr('memories.youAndSomeone')
       : names.length <= 2
-        ? names.join(' & ')
-        : `${names.slice(0, 2).join(', ')} +${names.length - 2}`;
+        ? names.length === 1 ? names[0] : tr('memories.twoPeople', { first: names[0], second: names[1] })
+        : tr('memories.twoPeopleAndMore', { first: names[0], second: names[1], count: names.length - 2 });
   const when = projection.experienceAt ?? projection.publishedAt;
 
   return (
     <View style={s.card} testID={`wall-item-${projection.objectType}`}>
       <View style={s.tagRow}>
         <Sparkles size={icon.s14} color={color.deep} />
-        <Text style={s.tag}>Shared moment</Text>
+        <Text style={s.tag}>{tr('memories.sharedMoment')}</Text>
       </View>
       <Text style={s.headline} numberOfLines={2}>
         {who}
       </Text>
       <Text style={s.sub} numberOfLines={1}>
-        {`Crossed paths ${formatRelative(when)}`}
+        {tr('memories.crossedPaths', { relative: agoOrDate(when) })}
       </Text>
       {media ? (
         <View style={s.media}>
@@ -75,3 +75,11 @@ const s = StyleSheet.create({
   sub: { ...t.small, color: color.mute, marginTop: 2 },
   media: { marginTop: space.md },
 });
+
+/** formatRelative with the "ago" that a sentence needs: "Crossed paths 5m ago". Older days stay a date. */
+function agoOrDate(iso: string): string {
+  const minutes = Math.floor((Date.now() - Date.parse(iso)) / 60_000);
+  if (!(minutes >= 1 && minutes < 7 * 24 * 60)) return formatRelative(iso);
+  if (minutes < 60) return formatAgo(minutes, 'minute');
+  return minutes < 24 * 60 ? formatAgo(Math.floor(minutes / 60), 'hour') : formatAgo(Math.floor(minutes / (24 * 60)), 'day');
+}

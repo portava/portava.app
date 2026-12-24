@@ -43,7 +43,7 @@ import {
   type MapObjectKind,
   type PrivacyClass,
 } from '../../../types/mapObjects.ts';
-import type { ToggleableEntityType } from '../../../types/mapTypes.ts';
+import type { ToggleableEntityType } from '../../../types/mapTypes.ts'; import { formatStoredDay, tr, inOrder, codeText, placeWithCountry } from '../../../i18n/index.ts';
 
 // ── The place_intel cache identity (§28, §33) ───────────────────────────
 //
@@ -201,7 +201,7 @@ export function projectBuddy(buddy: any): MapObject | null {
     // `tagline`, not `headline`: the buddy DTO has never carried a `headline`,
     // so this subtitle silently collapsed to the city alone. There is no
     // `handle` on the DTO either — the fallback must be generic.
-    title: buddy.displayName ?? 'Buddy',
+    title: buddy.displayName ?? tr('map.buddy'),
     subtitle: joinParts([buddy.city, buddy.tagline], ' · '),
     privacyClass: BUDDY_PRIVACY_CLASS,
     renderingPriority: KIND_DEFAULT_PRIORITY.buddy_zone,
@@ -250,7 +250,7 @@ export function projectTrip(trip: any, now = Date.now()): MapObject | null {
     // only ever carried `destinationCity`, so the old read was undefined every
     // time — the subtitle silently lost its city and kept only the dates. This
     // is the field the server's projectTrip reads.
-    title: trip.title ?? trip.destinationCity ?? 'Trip',
+    title: trip.title ?? trip.destinationCity ?? tr('map.trip'),
     subtitle: joinParts([trip.destinationCity, dateRange(trip.startDate, trip.endDate)], ' · '),
     privacyClass: TRIP_PRIVACY_CLASS,
     renderingPriority: KIND_DEFAULT_PRIORITY.trip_stop,
@@ -301,11 +301,11 @@ export function projectFriend(loc: any): MapObject | null {
     // fallback must therefore be generic, and must never reach for a handle
     // the server deliberately withheld. MapCarousel and MapEntityPreviewCard
     // already read it this way; this projector was the outlier.
-    title: loc.name ?? 'Circle member',
+    title: loc.name ?? tr('map.circleMember'),
     // City AND country, joined with ', ' — the server's projectCircleMember
     // subtitle. This read the city alone, so the same member was labelled
     // differently depending on which transport happened to serve them.
-    subtitle: joinParts([loc.city, loc.country], ', '),
+    subtitle: joinParts([placeWithCountry(loc.city, loc.country)], ''),
     privacyClass: FRIEND_PRIVACY_CLASS,
     renderingPriority: KIND_DEFAULT_PRIORITY.crew_member,
     interaction: {
@@ -433,7 +433,7 @@ export function projectCompassResult(rec: CompassResultLike): MapObject | null {
   const lng = numberOrNull(rec.data?.lng);
   if (lat == null || lng == null) return null;
 
-  const title = firstNonEmpty([rec.title, rec.category]) ?? 'Suggestion';
+  const title = firstNonEmpty([rec.title, rec.category ? codeText(rec.category) : null]) ?? tr('map.suggestion');
 
   const obj: MapObject<CompassIntentMatchPayload> = {
     id: rec.id,
@@ -498,8 +498,8 @@ export function projectGemLocal(gem: any): MapObject | null {
     ...(typeof gem.recommendationId === 'string' ? { recommendation: { item: gem.id, token: gem.recommendationId } } : {}),
     kind: 'hidden_gem',
     geometry: point(Number(gem.lat), Number(gem.lng)),
-    title: gem.name ?? 'Hidden gem',
-    subtitle: joinParts([gem.category, gem.city], ' · '),
+    title: gem.name ?? tr('map.hiddenGem'),
+    subtitle: joinParts([gem.category ? codeText(gem.category) : null, gem.city], ' · '),
     // Fails closed to `approximate` exactly like the server: only an explicit
     // 'exact' from the privacy guard earns `place_level`.
     privacyClass: gem.coordsPrecision === 'exact' ? 'place_level' : 'approximate',
@@ -541,8 +541,8 @@ export function projectEventLocal(ev: any, now: number = Date.now()): MapObject 
     id: `event:${ev.id}`,
     kind: 'event',
     geometry: point(Number(lat), Number(lng)),
-    title: ev.title ?? 'Event',
-    subtitle: joinParts([ev.locationName, ev.startsAt ? String(ev.startsAt).slice(0, 10) : null], ' · '),
+    title: ev.title ?? tr('map.event'),
+    subtitle: joinParts([ev.locationName, ev.startsAt ? formatStoredDay(String(ev.startsAt).slice(0, 10)) : null], ' · '),
     expiresAt: ev.endsAt ? String(ev.endsAt) : undefined,
     privacyClass: 'place_level',
     renderingPriority: active
@@ -576,7 +576,7 @@ function joinParts(parts: (string | null | undefined)[], sep: string): string | 
 
 function dateRange(from: string | null | undefined, to: string | null | undefined): string | null {
   if (!from && !to) return null;
-  const a = from ? String(from).slice(0, 10) : '?';
-  const b = to ? String(to).slice(0, 10) : '?';
-  return `${a} → ${b}`;
+  const a = from ? formatStoredDay(String(from).slice(0, 10)) : '?';
+  const b = to ? formatStoredDay(String(to).slice(0, 10)) : '?';
+  return inOrder(a, b);
 }

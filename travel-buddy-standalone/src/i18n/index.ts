@@ -1,7 +1,11 @@
-export { tr, isRTL, appLocale, isolate, withoutMarks, type MessageKey } from './core.ts';
-export { trx } from './rich.ts';
+// No React in here: the API server's tests load app modules where React is not installed. trx() is in rich.ts.
+export { tr, isRTL, appLocale, isolate, ltrText, inOrder, forwardArrow, forwardChevron, withoutMarks, type MessageKey } from './core.ts';
 export { codeLabel, codeText } from './codes.ts';
 export { countryName, placeWithCountry } from './countries.ts';
 export {
-  formatDate, formatDateTime, formatTime, formatNumber, formatMoney, formatList, monthName, weekdayName, intlLocale, clockOptions,
+  formatDate, formatDateTime, formatTime, formatHour, formatHours, formatDateRange, formatStoredDay, formatStoredClock, formatStoredInstant, formatClock, formatDayFirst, formatUtc, formatNumber, formatMoney, formatList, monthName, weekdayName, intlLocale, clockOptions,
+  dayWord, monthTitle, firstWeekday, weekdayOrder, weekdayColumn, daysBefore, inWeekOrder, uses24HourClock, pickerLocale, type DateParts,
+  formatSpan, formatSpanRange, formatAgo, formatAhead, formatMinutesAway, joinDateTime, formatLeft, formatHoursMinutes, formatCountdown, justNow,
+  formatDecimal, formatPercent, formatCompact, formatDistance, formatAway, formatUsd, formatAmount, formatWithCode, currencyDecimals, formatMinorUnits,
 } from './format.ts';
+export { latinDigits, asTyped, plainNumber, parseTypedNumber, parseTypedInteger, parseTypedCoordinate } from './typedNumbers.ts';

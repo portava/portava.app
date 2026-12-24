@@ -13,7 +13,7 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { color, radius, space, type as t } from '../../../theme/tokens.ts';
-import { fetchMemoryTypes, MEMORY_TYPE_LABELS, type MemoryType } from './memoryCanonical.ts';
+import { fetchMemoryTypes, MEMORY_TYPE_LABELS, type MemoryType } from './memoryCanonical.ts'; import { tr } from '../../../i18n/index.ts';
 
 /** `enabled` once the server has said so; `types` in the server's order. */
 export function useMemoryTypes(): { enabled: boolean; types: MemoryType[]; defaultType: MemoryType | null } {
@@ -42,7 +42,7 @@ export function MemoryTypePicker({
   if (!enabled) return null;
   return (
     <View style={s.section} testID="memory-type-picker">
-      <Text style={s.label}>What kind of memory is this?</Text>
+      <Text style={s.label}>{tr('memories.whatKindMemory')}</Text>
       <View style={s.row}>
         {types.map((type) => {
           const active = value === type;
@@ -65,8 +65,8 @@ export function MemoryTypePicker({
       {value === null ? (
         <Text style={s.hint} testID="memory-type-hint">
           {mode === 'create' && defaultType
-            ? `Not chosen: it will be saved as ${MEMORY_TYPE_LABELS[defaultType]}.`
-            : 'Not chosen.'}
+            ? tr('memories.notChosenWillSaved', { memoryTypeLabel: MEMORY_TYPE_LABELS[defaultType] })
+            : tr('memories.notChosen')}
         </Text>
       ) : null}
     </View>

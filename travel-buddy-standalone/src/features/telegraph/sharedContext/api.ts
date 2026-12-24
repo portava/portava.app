@@ -13,7 +13,7 @@
 import { supabase, isSupabaseConfigured } from '../../../lib/supabase.ts';
 import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
 import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts'; import { SIGN_IN_UNCHECKED, signInMissing, signInUncheckedCopy } from '../../../services/signInMissing.ts'; import { whySignedOut } from '../../../services/whySignedOut.ts';
-import type { ConversationHeaderResponse, SharedContextResponse } from './types.ts';
+import type { ConversationHeaderResponse, SharedContextResponse } from './types.ts'; import { failureWords } from '../lib/failureWords.ts';
 
 export type TelegraphFetchError =
   | 'unconfigured'
@@ -51,11 +51,11 @@ async function get<T>(path: string): Promise<TelegraphResult<T>> {
     return { ok: true, data: (await res.json()) as T };
   } catch (e) {
     if (!owner.isCurrent() || signInMissing(e)) return unsigned(owner, signInMissing(e));
-    const msg = e instanceof Error ? e.message : 'Unknown';
+    const msg = e instanceof Error ? e.message : '';
     if (msg.includes('Network request failed') || msg.includes('fetch')) {
       return { ok: false, error: 'network' };
     }
-    return { ok: false, error: 'server', message: msg };
+    return { ok: false, error: 'server', message: failureWords(e) };
   }
 }
 

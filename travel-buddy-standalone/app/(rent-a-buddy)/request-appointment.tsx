@@ -2,14 +2,14 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View, StyleSheet } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/useInputAccountEpoch';
+import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/useInputAccountEpoch'; import { ltrInput } from '../../src/i18n/direction';
 import { GlobalPlacePicker } from '../../src/components/selectors/GlobalPlacePicker';
 import { GlobalCalendarPicker } from '../../src/components/selectors/GlobalCalendarPicker';
 import { GlobalTimePicker } from '../../src/components/selectors/GlobalTimePicker';
 import type { Place } from '../../src/lib/location/placeTypes';
 import { appointmentCriteria, requestAppointmentInventory } from '../../src/services/rentABuddy';
 import { noReply, REPEAT_IS_SAFE } from '../../src/services/rentABuddyBookingErrors';
-import { color, space, radius, type as typography } from '../../src/theme/tokens';
+import { color, space, radius, type as typography } from '../../src/theme/tokens'; import { codeText, formatStoredClock, formatStoredDay, plainNumber, tr } from '../../src/i18n/index.ts';
 
 const categories = ['city', 'language', 'shopping', 'arrival', 'content', 'adventure', 'nightlife', 'other'];
 function Choice({
@@ -88,35 +88,35 @@ function AppointmentForm() {
   const [stepMinutes, setStepMinutes] = useState('30');
   const numericFields: Array<[string, string, (v: string) => void]> = [
     ...(flexible ? [
-      ['Latest start, minutes after the first', windowMinutes, setWindowMinutes],
-      ['Minutes between possible starts', stepMinutes, setStepMinutes],
+      [tr('buddyBooking.latestStartMinutesAfterFirst'), windowMinutes, setWindowMinutes],
+      [tr('buddyBooking.minutesBetweenPossibleStarts'), stepMinutes, setStepMinutes],
     ] as Array<[string, string, (v:string)=>void]> : []),
-    ['Duration in hours', duration, setDuration],
-    ['Travelers', party, setParty],
-    ['Service radius in metres', radiusM, setRadius],
-    ['Maximum party total in USD (optional)', budget, setBudget],
+    [tr('buddyBooking.durationInHours'), duration, setDuration],
+    [tr('buddyBooking.numberOfTravelers'), party, setParty],
+    [tr('buddyBooking.serviceRadiusInMetres'), radiusM, setRadius],
+    [tr('buddyBooking.maximumPartyTotalInUsd'), budget, setBudget],
   ];
   async function submit() {
-    if (busy) return;
+    if (busy) return; const [hours, travelers, metres, limit, latest, step] = [duration, party, radiusM, budget, windowMinutes, stepMinutes].map(plainNumber) as [string, string, string, string, string, string];
     if (
       !place?.canonicalId ||
       !date ||
       !time ||
       !zone ||
       !market.trim() ||
-      !/^\d+(\.\d)?$/.test(duration) ||
-      Number(duration) <= 0 ||
-      !/^[1-9]\d*$/.test(party) ||
-      !/^\d+$/.test(radiusM) ||
-      (budget !== '' && !/^\d+(\.\d{1,2})?$/.test(budget))
+      !/^\d+(\.\d)?$/.test(hours) ||
+      Number(hours) <= 0 ||
+      !/^[1-9]\d*$/.test(travelers) ||
+      !/^\d+$/.test(metres) ||
+      (limit !== '' && !/^\d+(\.\d{1,2})?$/.test(limit))
     ) {
-      setMessage('Choose a verified public place, local date and time, and check the appointment amounts.');
+      setMessage(tr('buddyBooking.chooseVerifiedPublicPlaceLocalDateTime'));
       return;
     }
-    if(flexible && (!/^[1-9]\d*$/.test(windowMinutes) || !/^[1-9]\d*$/.test(stepMinutes) ||
-      Number(stepMinutes)>Number(windowMinutes) || Number(windowMinutes)>10080 ||
-      Math.floor(Number(windowMinutes)/Number(stepMinutes))>=48)){
-      setMessage('Choose a window of up to seven days with 2 to 48 possible starts.');return;
+    if(flexible && (!/^[1-9]\d*$/.test(latest) || !/^[1-9]\d*$/.test(step) ||
+      Number(step)>Number(latest) || Number(latest)>10080 ||
+      Math.floor(Number(latest)/Number(step))>=48)){
+      setMessage(tr('buddyBooking.chooseWindowUpSevenDays248'));return;
     }
     setBusy(true);
     const r = await requestAppointmentInventory({
@@ -124,20 +124,20 @@ function AppointmentForm() {
         market: market.trim(),
         service,
         place_id: place.canonicalId,
-        party: Number(party),
-        radius_m: Number(radiusM),
+        party: Number(travelers),
+        radius_m: Number(metres),
         currency: 'USD',
         required,
         preferred,
-        budget_minor: budget === '' ? null : Math.round(Number(budget) * 100),
+        budget_minor: limit === '' ? null : Math.round(Number(limit) * 100),
         require_eta: requireEta,
       },
-      flexible: flexible ? { minutes: Number(windowMinutes), stepMinutes: Number(stepMinutes) } : undefined,
+      flexible: flexible ? { minutes: Number(latest), stepMinutes: Number(step) } : undefined,
       bookingDate: date,
       startTime: time,
       timeZone: zone,
       fold,
-      durationSeconds: Math.round(Number(duration) * 3600),
+      durationSeconds: Math.round(Number(hours) * 3600),
       meetingPlace: place.name,
     });
     if(!mounted.current)return;
@@ -146,8 +146,8 @@ function AppointmentForm() {
       setShowFold(r.error === 'invalid_appointment_time');
       setMessage(
         r.error === 'invalid_appointment_time'
-          ? 'Check the date and local time. If this hour repeats, choose the intended occurrence.'
-          : noReply(r) ? REPEAT_IS_SAFE : 'The request could not be recorded. Check the details and try again.',
+          ? tr('buddyBooking.checkDateLocalTimeIfHourRepeats')
+          : noReply(r) ? REPEAT_IS_SAFE : tr('buddyBooking.theRequestCouldNotRecordedCheckDetails'),
       );
       return;
     }
@@ -162,25 +162,25 @@ function AppointmentForm() {
       style={{ backgroundColor: color.paper }}
       contentContainerStyle={{ padding: space.lg, paddingTop: insets.top + space.md, gap: space.sm }}
     >
-      <Choice label="Back" onPress={() => router.back()} />
-      <Text style={typography.heading}>{flexible ? 'Search flexible appointment times' : 'Request a fixed appointment'}</Text>
-      <Choice selected={flexible} label="Flexible start times" onPress={() => setFlexible(!flexible)} />
-      {flexible && <Text>Choose the first possible start and how often to check. You can review each verified offer separately.</Text>}
-      <Choice label={place?.name ?? 'Select public meeting place'} onPress={() => setDialog('place')} />
-      <Text>Market</Text>
-      <TextInput style={s.choice} accessibilityLabel="Market" value={market} onChangeText={setMarket} />
-      <Text>Service</Text>
+      <Choice label={tr('common.back')} onPress={() => router.back()} />
+      <Text style={typography.heading}>{flexible ? tr('buddyBooking.searchFlexibleAppointmentTimes') : tr('buddyBooking.requestAFixedAppointment')}</Text>
+      <Choice selected={flexible} label={tr('buddyBooking.flexibleStartTimes')} onPress={() => setFlexible(!flexible)} />
+      {flexible && <Text>{tr('buddyBooking.chooseFirstPossibleStartHowOftenCheck')}</Text>}
+      <Choice label={place?.name ?? tr('buddyBooking.selectPublicMeetingPlace')} onPress={() => setDialog('place')} />
+      <Text>{tr('buddyBooking.market')}</Text>
+      <TextInput style={s.choice} accessibilityLabel={tr('buddyBooking.market')} value={market} onChangeText={setMarket} />
+      <Text>{tr('buddyBooking.service')}</Text>
       <View style={s.row}>
         {categories.map((c) => (
-          <Choice key={c} label={c} selected={c === service} onPress={() => setService(c)} />
+          <Choice key={c} label={codeText(c)} selected={c === service} onPress={() => setService(c)} />
         ))}
       </View>
-      <Choice label={date || 'Select date'} onPress={() => setDialog('date')} />
-      <Choice label={time || 'Select local time'} onPress={() => setDialog('time')} />
-      <Text>Meeting time zone</Text>
+      <Choice label={formatStoredDay(date) || tr('buddyBooking.selectDate')} onPress={() => setDialog('date')} />
+      <Choice label={formatStoredClock(time) || tr('buddyBooking.selectLocalTime')} onPress={() => setDialog('time')} />
+      <Text>{tr('buddyBooking.meetingTimeZone')}</Text>
       <TextInput
-        style={s.choice}
-        accessibilityLabel="Meeting time zone"
+        style={[s.choice, ltrInput()]}
+        accessibilityLabel={tr('buddyBooking.meetingTimeZone')}
         value={zone}
         onChangeText={setZone}
         autoCapitalize="none"
@@ -191,7 +191,7 @@ function AppointmentForm() {
             <Choice
               key={v}
               selected={fold === v}
-              label={v ? 'Second occurrence' : 'First occurrence'}
+              label={v ? tr('buddyBooking.secondOccurrence') : tr('buddyBooking.firstOccurrence')}
               onPress={() => setFold(v)}
             />
           ))}
@@ -211,16 +211,16 @@ function AppointmentForm() {
       ))}
       <Choice
         selected={requireEta}
-        label={requireEta ? 'Arrival estimate required' : 'Require a fresh arrival estimate'}
+        label={requireEta ? tr('buddyBooking.arrivalEstimateRequired') : tr('buddyBooking.requireFreshArrivalEstimate')}
         onPress={() => setEta(!requireEta)}
       />
       {catalog.map(({ key, label }) => (
         <View key={key}>
-          <Text>{label}</Text>
+          <Text>{codeText(label)}</Text>
           <View style={s.row}>
             {[
-              ['Required', required, setRequired],
-              ['Preferred', preferred, setPreferred],
+              [tr('common.required'), required, setRequired],
+              [tr('buddyBooking.preferred'), preferred, setPreferred],
             ].map((entry) => {
               const [title, levels, setLevels] = entry as [
                 string,
@@ -231,7 +231,7 @@ function AppointmentForm() {
               return (
                 <Choice
                   key={title}
-                  label={`${title} · ${value ? value + '/5' : 'off'}`}
+                  label={`${title} · ${value ? value + '/5' : tr('buddyBooking.off2')}`}
                   selected={value > 0}
                   onPress={() =>
                     setLevels((old) => {
@@ -249,12 +249,12 @@ function AppointmentForm() {
         </View>
       ))}
       {!!message && <Text accessibilityRole="alert">{message}</Text>}
-      <Choice label={busy ? 'Sending…' : 'Request matching offers'} onPress={submit} />
+      <Choice label={busy ? tr('common.sending') : tr('buddyBooking.requestMatchingOffers')} onPress={submit} />
       <GlobalPlacePicker
         visible={dialog === 'place'}
         usedFor="buddy_meeting"
         allowGPS={false}
-        title="Public meeting place"
+        title={tr('buddyBooking.publicMeetingPlace')}
         onClose={() => setDialog(null)}
         onSelect={(p) => {
           setPlace(p);
@@ -273,7 +273,7 @@ function AppointmentForm() {
           setDialog(null);
         }}
         onCancel={() => setDialog(null)}
-        title="Appointment date"
+        title={tr('buddyBooking.appointmentDate')}
       />
       <GlobalTimePicker
         visible={dialog === 'time'}
@@ -283,7 +283,7 @@ function AppointmentForm() {
           setDialog(null);
         }}
         onClose={() => setDialog(null)}
-        title="Meeting time"
+        title={tr('buddyBooking.meetingTime')}
       />
     </ScrollView>
   );

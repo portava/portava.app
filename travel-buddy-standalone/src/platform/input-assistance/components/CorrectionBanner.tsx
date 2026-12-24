@@ -10,7 +10,7 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { AlertCircle, X } from 'lucide-react-native';
-import { color, space, radius, type as t, icon as iconToken } from '../../../theme/tokens.ts';
+import { color, space, radius, type as t, icon as iconToken } from '../../../theme/tokens.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface CorrectionBannerProps {
   /** The message, e.g. "Did you mean Phu Quoc?" or "Username unavailable". */
@@ -29,7 +29,7 @@ export interface CorrectionBannerProps {
 function CorrectionBannerBase({
   message,
   onAccept,
-  acceptLabel = 'Use this',
+  acceptLabel = tr('input.useThis'),
   onDismiss,
   tone = 'warning', dismissColor,
   testID,
@@ -61,7 +61,7 @@ function CorrectionBannerBase({
           onPress={onDismiss}
           style={styles.dismiss}
           accessibilityRole="button"
-          accessibilityLabel="Dismiss"
+          accessibilityLabel={tr('common.dismiss')}
           hitSlop={8}
         >
           <X size={iconToken.s16} color={dismissColor ?? color.faint} />

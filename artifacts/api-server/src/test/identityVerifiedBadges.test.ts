@@ -135,10 +135,10 @@ describe("readVerifiedBadges — the defined CURRENT verification, for viewers",
   });
 
   it("PARITY: the app shows the server's criteria and statement word for word", () => {
-    const here = path.dirname(fileURLToPath(import.meta.url));
-    const client = fs.readFileSync(path.resolve(here, "../../../../travel-buddy-standalone/src/components/trust/VerifiedBadge.tsx"), "utf8");
-    for (const c of VERIFIED_BADGE_PUBLIC_CRITERIA) assert.ok(client.includes(`'${c}'`), `client lacks: ${c}`);
-    assert.ok(client.includes(`'${VERIFIED_BADGE_PUBLIC_STATEMENT}'`));
+    const app = (file: string) => fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../travel-buddy-standalone/src", file), "utf8");
+    const badge = app("components/trust/VerifiedBadge.tsx"); // names the texts; the app's language file holds them
+    const shown = [...app("i18n/catalogs/en/intel.ts").matchAll(/^ {2}(\w+): (['"])(.*)\2,$/gm)].filter(([, key]) => badge.includes(`tr('intel.${key}')`)).map(([, , , text]) => text);
+    for (const c of [...VERIFIED_BADGE_PUBLIC_CRITERIA, VERIFIED_BADGE_PUBLIC_STATEMENT]) assert.ok(shown.includes(c), `client lacks: ${c}`);
   });
 });
 
@@ -258,7 +258,7 @@ for (const endpoint of ["/users/search?q=traveler", "/users/suggestions"]) {
       }
       assert.equal(badgeReads.length, 2, "one batched attempt read and one batched level read");
       const fields = ["id", "displayName", "username", "avatarUrl", "followerCount", "isFollowing", "isPrivate", "friendRequestPending", "reason", "verified", "isOfficial", "identityBadge"];
-      if (endpoint === "/users/suggestions") fields.push("mutualCount");
+      if (endpoint === "/users/suggestions") fields.push("mutualCount", "reasonSignals");
       for (const traveler of body.users) {
         assert.deepEqual(Object.keys(traveler).sort(), [...fields].sort(), "no private verification facts leave the route");
         assert.equal(traveler.displayName, null);

@@ -14,7 +14,7 @@ import { useEntityHeaderImage } from '../../hooks/useEntityHeaderImage.ts';
 import { useHydratedMedia } from '../../services/mediaUrl.ts';
 import { usePlaceImage } from '../../hooks/usePlaceImage.ts';
 import { ImageSourceBadge } from '../visuals/ImageSourceBadge.tsx';
-import { color, space, radius, shadow, typography, layout } from '../../theme/tokens.ts';
+import { color, space, radius, shadow, typography, layout } from '../../theme/tokens.ts'; import { formatDate as dateText, formatTime, tr } from '../../i18n/index.ts'; import { categoryToShow } from '../../lib/tripEventWords.ts';
 
 export interface EventCardProps {
   id: string;
@@ -39,12 +39,12 @@ export interface EventCardProps {
 }
 
 function formatDate(iso: string | null): string {
-  if (!iso) return 'Date TBD';
+  if (!iso) return tr('events.dateTbd');
   const d = new Date(iso);
   return (
-    d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) +
+    dateText(d, { weekday: 'short', month: 'short', day: 'numeric' }) +
     ' · ' +
-    d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    formatTime(d, { hour: '2-digit', minute: '2-digit' })
   );
 }
 
@@ -123,7 +123,7 @@ export function EventCard({
           accessibilityLabel={`${title}${location ? `, ${location}` : ''}`}
         >
           {category ? (
-            <Text style={styles.category} numberOfLines={1}>{category}</Text>
+            <Text style={styles.category} numberOfLines={1}>{categoryToShow(category)}</Text>
           ) : null}
           <Text style={styles.title} numberOfLines={2}>{title}</Text>
 
@@ -143,7 +143,7 @@ export function EventCard({
           <View style={styles.metaRow}>
             <Users size={11} color={color.mute} />
             <Text style={styles.meta}>
-              {goingCount} going{maxAttendees ? `/${maxAttendees}` : ''}
+              {maxAttendees ? tr('events.goingOfMax', { going: goingCount, max: maxAttendees }) : tr('events.goingCount', { count: goingCount })}
             </Text>
           </View>
           <View style={{ flex: 1 }} />
@@ -152,7 +152,7 @@ export function EventCard({
               style={({ pressed }) => [styles.saveBtn, pressed && { opacity: 0.6 }]}
               onPress={() => { onToggleSave(); }}
               accessibilityRole="button"
-              accessibilityLabel={isSaved ? 'Unsave event' : 'Save event'}
+              accessibilityLabel={isSaved ? tr('events.unsaveEvent') : tr('events.saveEvent')}
               hitSlop={8}
             >
               <Bookmark
@@ -167,13 +167,13 @@ export function EventCard({
               style={({ pressed }) => [styles.rsvpBtn, pressed && { opacity: 0.7 }]}
               onPress={() => { onRsvp(); }}
               accessibilityRole="button"
-              accessibilityLabel="RSVP to event"
+              accessibilityLabel={tr('events.rsvpToEvent')}
             >
-              <Text style={styles.rsvpBtnText}>RSVP</Text>
+              <Text style={styles.rsvpBtnText}>{tr('events.rsvp')}</Text>
             </Pressable>
           ) : isOpen && myRsvp ? (
             <Text style={[styles.meta, { color: stateColor, fontWeight: '700' }]}>
-              {myRsvp === 'going' ? 'Going ✅' : 'Maybe 🤔'}
+              {myRsvp === 'going' ? tr('events.going2') : tr('events.maybe')}
             </Text>
           ) : null}
         </View>
@@ -205,7 +205,7 @@ const styles = StyleSheet.create({
   footer: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: 2 },
   saveBtn: {
     padding: 2,
-    marginRight: 4,
+    marginEnd: 4,
   },
   rsvpBtn: {
     backgroundColor: color.signal,

@@ -13,9 +13,9 @@ import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator, StyleSheet, Text, TextInput, TouchableOpacity, View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { DarkPage } from '../../src/components/ui/DarkPage.tsx';
 import { useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons'; import { ionicon } from '../../src/components/icons/directional';
 import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView';
 import { applyForGuide, getGuideProfile } from '../../src/services/hiddenGems';
 import { useSession } from '../../src/context/SessionContext';
@@ -26,7 +26,7 @@ import {
   guideApplyErrorCopy,
   parseCityList,
   type GuideApplicationOutcome,
-} from '../../src/lib/gems/guideApplication.ts';
+} from '../../src/lib/gems/guideApplication.ts'; import { tr } from '../../src/i18n/index.ts';
 
 export default function BecomeGuideScreen() {
   const router = useRouter();
@@ -73,40 +73,40 @@ export default function BecomeGuideScreen() {
 
   const header = (
     <View style={styles.header}>
-      <TouchableOpacity onPress={() => router.back()} style={styles.headerBack} accessibilityRole="button" accessibilityLabel="Back">
-        <Ionicons name="arrow-back" size={22} color="#E8F0FE" />
+      <TouchableOpacity onPress={() => router.back()} style={styles.headerBack} accessibilityRole="button" accessibilityLabel={tr('common.back')}>
+        <Ionicons name={ionicon('arrow-back')} size={22} color="#E8F0FE" />
       </TouchableOpacity>
-      <Text style={styles.headerTitle}>Become a Local Guide</Text>
+      <Text style={styles.headerTitle}>{tr('gems.becomeALocalGuide')}</Text>
       <View style={{ width: 30 }} />
     </View>
   );
 
   if (checking) {
     return (
-      <SafeAreaView style={styles.root} edges={['top']}>
+      <DarkPage style={styles.root} edges={['top']}>
         {header}
         <View style={styles.center}><ActivityIndicator size="large" color="#4C8BF5" /></View>
-      </SafeAreaView>
+      </DarkPage>
     );
   }
 
   if (!userId) {
     return (
-      <SafeAreaView style={styles.root} edges={['top']}>
+      <DarkPage style={styles.root} edges={['top']}>
         {header}
-        <View style={styles.center}><Text style={styles.body}>Sign in to apply.</Text></View>
-      </SafeAreaView>
+        <View style={styles.center}><Text style={styles.body}>{tr('gems.signInToApply')}</Text></View>
+      </DarkPage>
     );
   }
 
   if (outcome) {
     const done = {
-      active: { icon: 'ribbon', title: "You're a Local Guide", body: 'Your gems carry the guide badge, and your profile lists the cities you know.' },
-      pending: { icon: 'time-outline', title: 'Application sent', body: 'A Portava reviewer looks at every application. Keep adding gems in the meantime; they count toward your guide level.' },
-      paused: { icon: 'pause-circle-outline', title: 'Your guide profile is paused', body: 'Your Local Guide profile is not active right now, so it is not shown to travellers. A Portava reviewer can make it active again.' },
+      active: { icon: 'ribbon', title: tr('gems.youreALocalGuide'), body: tr('gems.yourGemsCarryGuideBadgeProfileLists') },
+      pending: { icon: 'time-outline', title: tr('gems.applicationSent'), body: tr('gems.aPortavaReviewerLooksEveryApplication') },
+      paused: { icon: 'pause-circle-outline', title: tr('gems.yourGuideProfilePaused'), body: tr('gems.yourLocalGuideProfileNotActiveRight') },
     }[outcome];
     return (
-      <SafeAreaView style={styles.root} edges={['top']}>
+      <DarkPage style={styles.root} edges={['top']}>
         {header}
         <View style={styles.center} testID={`guide-apply-${outcome}`}>
           <Ionicons name={done.icon as any} size={48} color="#4C8BF5" />
@@ -114,51 +114,51 @@ export default function BecomeGuideScreen() {
           <Text style={[styles.body, { textAlign: 'center' }]}>{done.body}</Text>
           {outcome === 'active' ? (
             <TouchableOpacity style={styles.secondaryBtn} onPress={() => router.replace(`/gems/guide?userId=${userId}` as any)}>
-              <Text style={styles.secondaryBtnText}>View your guide profile</Text>
+              <Text style={styles.secondaryBtnText}>{tr('gems.viewYourGuideProfile')}</Text>
             </TouchableOpacity>
           ) : (
             <TouchableOpacity style={styles.secondaryBtn} onPress={() => router.replace('/gems/submit')}>
-              <Text style={styles.secondaryBtnText}>Add a gem</Text>
+              <Text style={styles.secondaryBtnText}>{tr('gems.addAGem')}</Text>
             </TouchableOpacity>
           )}
         </View>
-      </SafeAreaView>
+      </DarkPage>
     );
   }
 
   return (
-    <SafeAreaView style={styles.root} edges={['top']}>
+    <DarkPage style={styles.root} edges={['top']}>
       {header}
       <KeyboardSafeView style={{ flex: 1 }} contentContainerStyle={styles.scroll}>
         <Text style={styles.body}>
-          Local Guides are travellers who know a city well. Their gems carry a guide badge, and their profile shows the
-          cities they know. A Portava reviewer looks at every application.
+          {tr('gems.localGuidesTravellersWhoKnowCityWell')
+}
         </Text>
 
-        <Text style={styles.label}>Cities you know well</Text>
+        <Text style={styles.label}>{tr('gems.citiesYouKnowWell')}</Text>
         <TextInput
           style={styles.input}
           value={citiesText}
           onChangeText={setCitiesText}
-          placeholder="Cebu, Manila"
+          placeholder={tr('gems.cebuManila')}
           placeholderTextColor="#5A6B85"
           autoCapitalize="words"
-          accessibilityLabel="Cities you know well"
+          accessibilityLabel={tr('gems.citiesYouKnowWell')}
         />
         <Text style={styles.hint}>
-          Separate cities with commas, up to {MAX_GUIDE_CITIES}.{cities.length > 0 ? ` ${cities.length} added.` : ''}
+          {cities.length > 0 ? tr('gems.separateCitiesCommasUpAdded', { maxGuideCities: MAX_GUIDE_CITIES, count: cities.length }) : tr('gems.separateCitiesCommasUp', { maxGuideCities: MAX_GUIDE_CITIES })}
         </Text>
 
-        <Text style={styles.label}>About you (optional)</Text>
+        <Text style={styles.label}>{tr('gems.aboutYouOptional')}</Text>
         <TextInput
           style={[styles.input, styles.bio]}
           value={bio}
           onChangeText={(v) => setBio(v.slice(0, MAX_GUIDE_BIO))}
-          placeholder="How do you know these places? What do you like to recommend?"
+          placeholder={tr('gems.howDoKnowThesePlacesWhatDo')}
           placeholderTextColor="#5A6B85"
           multiline
           textAlignVertical="top"
-          accessibilityLabel="About you"
+          accessibilityLabel={tr('gems.aboutYou')}
         />
         <Text style={styles.hint}>{bio.length} / {MAX_GUIDE_BIO}</Text>
 
@@ -169,13 +169,13 @@ export default function BecomeGuideScreen() {
           onPress={submit}
           disabled={!canSend}
           accessibilityRole="button"
-          accessibilityLabel="Send application"
+          accessibilityLabel={tr('gems.sendApplication')}
           accessibilityState={{ disabled: !canSend }}
         >
-          {sending ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryBtnText}>Send application</Text>}
+          {sending ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryBtnText}>{tr('gems.sendApplication')}</Text>}
         </TouchableOpacity>
       </KeyboardSafeView>
-    </SafeAreaView>
+    </DarkPage>
   );
 }
 

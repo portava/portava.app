@@ -5,7 +5,7 @@ import {z} from 'zod';
 import {Button, ui} from '../../eventMenu/controls.tsx';
 import {captureMessagingOwnerRequest} from '../../../services/messagingOwnerRequest.ts';
 import {fetchOwnedApi} from '../../../services/ownedApiRequest.ts';
-import {trailPaymentNotice, type TrailPaymentNotice} from '../shared/trailPaymentNotice.ts';
+import {trailPaymentNotice, type TrailPaymentNotice} from '../shared/trailPaymentNotice.ts'; import { formatDateTime, tr } from '../../../i18n/index.ts'; import {inOrder} from '../../../i18n/index.ts'; import {commaList, dotted} from '../../../lib/inLine.ts';
 
 const id = z.string().uuid();
 const member = z.object({id, name:z.string().nullable()});
@@ -26,25 +26,25 @@ function Parties({option, send, self}: {option:Choice;self:string;send:(body:obj
   const attendees = [...new Set([...stops.flat(),...legs.flat()])].sort();
   const ready = attendees.includes(self) && attendees.length===option.party && new Set([...attendees,...payers]).size<=16 &&
     stops.every(row=>row.length>0);
-  const names = option.stops.map(s=>s.name ?? 'Place');
-  const sections = [...names,...legs.map((_,i)=>(names[i-1] ?? 'Origin')+' → '+(names[i] ?? 'Return')),'Proposed payers'];
+  const names = option.stops.map(s=>s.name ?? tr('tripPayments.place'));
+  const sections = [...names,...legs.map((_,i)=>inOrder(names[i-1] ?? tr('tripPayments.origin'),names[i] ?? tr('tripPayments.returnPlace'))),tr('tripPayments.proposedPayers')];
   const rows = [...stops,...legs,payers];
   const prior = option.previous ? [...option.previous.stops,...option.previous.legs,option.previous.payers] : null;
-  const label = (person:z.infer<typeof member>) => person.name ? person.name+' ('+person.id.slice(-6)+')' : person.id;
+  const label = (person:z.infer<typeof member>) => person.name ? tr('tripPayments.nameWithCode', { name: person.name, code: person.id.slice(-6) }) : person.id;
   function change(i:number,person:string) {
     if(i<stops.length) setStops(old=>old.map((s,j)=>j===i?toggle(s,person):s));
     else if(i<stops.length+legs.length) setLegs(old=>old.map((s,j)=>j===i-stops.length?toggle(s,person):s));
     else setPayers(old=>toggle(old,person));
   }
   return <View>
-    <Text style={ui.note}>Choose the {option.party} distinct travelers in this session, including yourself. Payers can sponsor without attending.</Text>
-    <Text style={ui.note}>Leave a leg empty when nobody travels it together. The route review can quote separate connections from each traveler’s previous stop.</Text>
+    <Text style={ui.note}>{tr('tripPayments.chooseDistinctTravelersSessionIncluding', { count: option.party })}</Text>
+    <Text style={ui.note}>{tr('tripPayments.leaveLegEmptyWhenNobodyTravelsTogether')}</Text>
     {sections.map((name,i)=><View key={i}>
       <Text style={ui.title}>{name}</Text>
-      {prior && <Text style={ui.note}>Previously selected: {option.members.filter(m=>prior[i]?.includes(m.id)).map(label).join(', ') || 'None'}</Text>}
-      {option.members.map(m=><Button key={m.id} label={name+' · '+label(m)} selected={rows[i]?.includes(m.id)} onPress={()=>change(i,m.id)}/>)}
+      {prior && <Text style={ui.note}>{tr('tripPayments.previouslySelected', { members: commaList(option.members.filter(m=>prior[i]?.includes(m.id)).map(label)) || tr('common.none') })}</Text>}
+      {option.members.map(m=><Button key={m.id} label={dotted(name,label(m))} selected={rows[i]?.includes(m.id)} onPress={()=>change(i,m.id)}/>)}
     </View>)}
-    <Button label={option.replaces?'Propose revised party':'Propose party for review'} disabled={!ready} onPress={()=>send({
+    <Button label={option.replaces?tr('tripPayments.proposeRevisedParty'):tr('tripPayments.proposePartyForReview')} disabled={!ready} onPress={()=>send({
       id:uuid.v4(),context:option.context,layout:option.layout,plan:option.plan,replaces:option.replaces,
       attendees,payers,stop_attendees:stops,leg_passengers:legs,
     })}/>
@@ -66,7 +66,7 @@ export function TrailPartyProposal({base,done}:{base:string;done:(previousPaymen
       if(!res.ok) throw new Error();
       const next=choices.parse(await res.json());
       if(current.isCurrent()) setData(next);
-    })().catch(()=>{if(current.isCurrent())setMessage('Could not read current Trail and route choices.');});
+    })().catch(()=>{if(current.isCurrent())setMessage(tr('tripPayments.couldNotReadCurrentTrailRouteChoices'));});
     return ()=>{current.invalidate();owner.current=null;};
   },[base]);
   async function submit(body:object) {
@@ -82,21 +82,21 @@ export function TrailPartyProposal({base,done}:{base:string;done:(previousPaymen
     } catch {
       if(current.isCurrent()){
         setIndex(null);setData(null);
-        setMessage('Reopen reviews to check the current proposal and source terms before trying again.');
+        setMessage(tr('tripPayments.reopenReviewsCheckCurrentProposalSource'));
       }
     } finally {if(current.isCurrent()) setBusy(false);lock.current=false;}
   }
   const selected=index===null?null:data?.choices[index];
-  if(busy) return <Text style={ui.note}>Submitting proposed party…</Text>;
+  if(busy) return <Text style={ui.note}>{tr('tripPayments.submittingProposedParty')}</Text>;
   return <View>
-    {!data && !message && <Text style={ui.note}>Finding your current Trail and route options…</Text>}
+    {!data && !message && <Text style={ui.note}>{tr('tripPayments.findingCurrentTrailRouteOptions')}</Text>}
     {message ? <Text accessibilityLiveRegion="polite">{message}</Text> : null}
-    {data && !data.choices.length && <Text style={ui.note}>This trip needs a current planning session and a matching ordered Trail route with a return leg.</Text>}
-    {data?.truncated && <Text style={ui.note}>Showing the first 20 matching routes.</Text>}
-    {data && !selected && data.choices.map((c,i)=><Button key={c.context+c.layout+c.plan} label={(c.title ?? 'Trail')+' · '+(c.surface==='pulse'?'Pulse':'Trips')+
-      ' · '+c.stops.map(s=>s.name).join(' → ')+' · '+new Date(c.starts_s*1000).toLocaleString()+' · route '+(i+1)}
+    {data && !data.choices.length && <Text style={ui.note}>{tr('tripPayments.thisTripNeedsCurrentPlanningSession')}</Text>}
+    {data?.truncated && <Text style={ui.note}>{tr('tripPayments.showingFirst20MatchingRoutes')}</Text>}
+    {data && !selected && data.choices.map((c,i)=><Button key={c.context+c.layout+c.plan} label={c.surface==='pulse' ? tr('tripPayments.pulseRoute', { title: c.title ?? tr('tripPayments.trail'), stops: inOrder(...c.stops.map(s=>s.name ?? '')), time: formatDateTime(c.starts_s*1000), number: i+1 }) : tr('tripPayments.tripsRoute', { title: c.title ?? tr('tripPayments.trail'), stops: inOrder(...c.stops.map(s=>s.name ?? '')), time: formatDateTime(c.starts_s*1000), number: i+1 }
+)}
       onPress={()=>setIndex(i)}/>)}
     {selected && owner.current && <Parties option={selected} self={owner.current.ownerId} send={body=>void submit(body)}/>}
-    <Button label="Back to current reviews" onPress={()=>done()}/>
+    <Button label={tr('tripPayments.backToCurrentReviews')} onPress={()=>done()}/>
   </View>;
 }

@@ -6,7 +6,7 @@
 
 import { supabase } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
-import { serviceFailure, thrownFailure } from './serviceFailure.ts';
+import { serviceFailure, thrownFailure } from './serviceFailure.ts'; import { codeText, tr } from '../i18n/index.ts';
 
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -22,7 +22,7 @@ async function freshToken(): Promise<string | null> {
 
 async function apiGet<T>(path: string, signal?: AbortSignal): Promise<{ ok: boolean; data?: T; error?: string }> {
   const token = await freshToken();
-  if (!token) return { ok: false, error: 'Not authenticated' };
+  if (!token) return { ok: false, error: tr('ui.notAuthenticated') };
   try {
     const res = await fetch(`${apiBase()}${path}`, {
       headers: { Authorization: `Bearer ${token}` },
@@ -30,7 +30,7 @@ async function apiGet<T>(path: string, signal?: AbortSignal): Promise<{ ok: bool
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, error: serviceFailure('tagging', res, (body as any).message, 'Could not complete that request.') };
+      return { ok: false, error: serviceFailure('tagging', res, (body as any).message, tr('ui.couldNotCompleteRequest')) };
     }
     const data = await res.json();
     return { ok: true, data };
@@ -41,7 +41,7 @@ async function apiGet<T>(path: string, signal?: AbortSignal): Promise<{ ok: bool
 
 async function apiPatch<T>(path: string, body: unknown): Promise<{ ok: boolean; data?: T; error?: string }> {
   const token = await freshToken();
-  if (!token) return { ok: false, error: 'Not authenticated' };
+  if (!token) return { ok: false, error: tr('ui.notAuthenticated') };
   try {
     const res = await fetch(`${apiBase()}${path}`, {
       method: 'PATCH',
@@ -50,7 +50,7 @@ async function apiPatch<T>(path: string, body: unknown): Promise<{ ok: boolean; 
     });
     if (!res.ok) {
       const b = await res.json().catch(() => ({}));
-      return { ok: false, error: serviceFailure('tagging', res, (b as any)?.message, 'Could not complete that request.') };
+      return { ok: false, error: serviceFailure('tagging', res, (b as any)?.message, tr('ui.couldNotCompleteRequest')) };
     }
     return { ok: true, data: (await res.json()) as T };
   } catch (e: any) {
@@ -60,7 +60,7 @@ async function apiPatch<T>(path: string, body: unknown): Promise<{ ok: boolean; 
 
 async function apiDelete<T>(path: string): Promise<{ ok: boolean; data?: T; error?: string }> {
   const token = await freshToken();
-  if (!token) return { ok: false, error: 'Not authenticated' };
+  if (!token) return { ok: false, error: tr('ui.notAuthenticated') };
   try {
     const res = await fetch(`${apiBase()}${path}`, {
       method: 'DELETE',
@@ -68,7 +68,7 @@ async function apiDelete<T>(path: string): Promise<{ ok: boolean; data?: T; erro
     });
     if (!res.ok) {
       const b = await res.json().catch(() => ({}));
-      return { ok: false, error: serviceFailure('tagging', res, (b as any)?.message, 'Could not complete that request.') };
+      return { ok: false, error: serviceFailure('tagging', res, (b as any)?.message, tr('ui.couldNotCompleteRequest')) };
     }
     return { ok: true, data: (await res.json()) as T };
   } catch (e: any) {
@@ -81,10 +81,10 @@ async function apiDelete<T>(path: string): Promise<{ ok: boolean; data?: T; erro
 export type TagPermission = 'anyone' | 'interacted' | 'friends_only' | 'nobody' | 'approval_required';
 
 export const TAG_PERMISSION_OPTIONS: { key: TagPermission; label: string; desc: string }[] = [
-  { key: 'anyone',       label: 'Anyone',                       desc: 'Anyone can @mention you in posts and messages' },
-  { key: 'interacted',   label: "People I've interacted with",  desc: "Only people you've followed or messaged" },
-  { key: 'friends_only', label: 'Friends & circle members',     desc: 'Only mutual follows and circle members' },
-  { key: 'nobody',       label: 'Nobody',                       desc: "Your name won't appear in @ suggestions" },
+  { key: 'anyone',       label: tr('ui.anyone'),                       desc: tr('ui.anyoneCanMentionPostsMessages') },
+  { key: 'interacted',   label: tr('ui.peopleIveInteractedWith'),  desc: tr('ui.onlyPeopleYouveFollowedMessaged') },
+  { key: 'friends_only', label: tr('ui.friendsCircleMembers'),     desc: tr('ui.onlyMutualFollowsCircleMembers') },
+  { key: 'nobody',       label: tr('ui.nobody'),                       desc: tr('ui.yourNameWontAppearSuggestions') },
 ];
 
 // ── Tag suggestion types ───────────────────────────────────────────────────────
@@ -148,8 +148,8 @@ export async function fetchEntitySuggestions(
 function buildSubtitle(s: any): string | null {
   if (s.type === 'user') return s.handle ? `@${s.handle}` : null;
   if (s.type === 'trip') return s.destination ?? null;
-  if (s.type === 'circle') return 'Circle';
-  if (s.type === 'place') return s.placeType ?? s.city ?? null;
+  if (s.type === 'circle') return tr('ui.circle');
+  if (s.type === 'place') return s.placeType ? codeText(s.placeType) : s.city ?? null;
   if (s.type === 'event') return s.location ?? null;
   return null;
 }
@@ -223,7 +223,7 @@ export async function removeSelfTag(tagRowId: string) {
 // owner's consent question (D-W10S2-9), and its flag stays FALSE.
 
 export const ASK_ME_FIRST_OPTION: { key: TagPermission; label: string; desc: string } =
-  { key: 'approval_required', label: 'Ask me first', desc: 'Tags of you wait for your approval' };
+  { key: 'approval_required', label: tr('ui.askMeFirst'), desc: tr('ui.tagsWaitApproval') };
 
 /** The settings list: the four options, plus "Ask me first" when the server offers it or it is already the stored choice. */
 export function tagPermissionOptions(
@@ -263,10 +263,10 @@ async function request(method: 'GET' | 'POST', path: string): Promise<{ status: 
 /** The caller's pending tags — and, through `disabled`, whether "Ask me first" exists at all. */
 export async function fetchPendingTags(): Promise<PendingTagsResult> {
   const r = await request('GET', '/api/me/tags/pending');
-  if (!r) return { status: 'error', error: 'Could not load tags waiting for you.' };
+  if (!r) return { status: 'error', error: tr('ui.couldNotLoadTagsWaiting') };
   if (r.status === 404 && r.json?.error === 'feature_disabled') return { status: 'disabled' };
   if (r.status !== 200 || !Array.isArray(r.json?.tags)) {
-    return { status: 'error', error: typeof r.json?.message === 'string' ? r.json.message : 'Could not load tags waiting for you.' };
+    return { status: 'error', error: typeof r.json?.message === 'string' ? r.json.message : tr('ui.couldNotLoadTagsWaiting') };
   }
   const tags: PendingTag[] = [];
   for (const t of r.json.tags as any[]) {
@@ -287,13 +287,13 @@ export async function fetchPendingTags(): Promise<PendingTagsResult> {
 export async function approvePendingTag(tagId: string): Promise<{ ok: boolean; error?: string }> {
   const r = await request('POST', `/api/tags/${encodeURIComponent(tagId)}/approve`);
   if (r && r.status === 200 && r.json?.ok === true) return { ok: true };
-  return { ok: false, error: typeof r?.json?.message === 'string' ? r.json.message : 'Could not approve that tag.' };
+  return { ok: false, error: typeof r?.json?.message === 'string' ? r.json.message : tr('ui.couldNotApproveTag') };
 }
 
 /** Decline one pending tag of you: the existing self-removal, which the server keeps as a suppression. */
 export async function declinePendingTag(tagId: string): Promise<{ ok: boolean; error?: string }> {
   const r = await removeSelfTag(tagId);
-  return r.ok ? { ok: true } : { ok: false, error: r.error ?? 'Could not decline that tag.' };
+  return r.ok ? { ok: true } : { ok: false, error: r.error ?? tr('ui.couldNotDeclineTag') };
 }
 
 /** The inbox after one tag was answered: that tag is gone, the rest keep their order. */
@@ -303,9 +303,9 @@ export function withoutPendingTag(tags: readonly PendingTag[], tagId: string): P
 
 /** "@ana tagged you in a post" — the tagger by handle, never a guessed name. */
 export function pendingTagLine(t: PendingTag): string {
-  const who = t.taggerHandle ? `@${t.taggerHandle}` : 'Someone';
-  const where = t.sourceType === 'comment' ? 'a comment' : t.sourceType === 'message' ? 'a message' : 'a post';
-  return `${who} tagged you in ${where}`;
+  const who = t.taggerHandle ? `@${t.taggerHandle}` : tr('common.someone');
+  if (t.sourceType === 'comment') return tr('ui.taggedYouInComment', { who });
+  return t.sourceType === 'message' ? tr('ui.taggedYouInMessage', { who }) : tr('ui.taggedYouInPost', { who });
 }
 
 

@@ -5,7 +5,7 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { AlertTriangle } from 'lucide-react-native';
-import { color, space, radius, typography, layout, avatar } from '../../theme/tokens.ts';
+import { color, space, radius, typography, layout, avatar } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 interface ErrorStateProps {
   message: string;
@@ -14,20 +14,20 @@ interface ErrorStateProps {
 
 export function ErrorState({ message, onRetry }: ErrorStateProps) {
   return (
-    <View style={styles.container} accessibilityRole="none" accessibilityLabel={`Error: ${message}`}>
+    <View style={styles.container} accessibilityRole="none" accessibilityLabel={tr('ui.error', { message })}>
       <View style={styles.iconWrap}>
         <AlertTriangle size={32} color={color.warn} strokeWidth={1.5} />
       </View>
-      <Text style={styles.title}>Something went wrong</Text>
+      <Text style={styles.title}>{tr('common.somethingWentWrong')}</Text>
       <Text style={styles.message}>{message}</Text>
       {onRetry ? (
         <Pressable
           style={({ pressed }) => [styles.btn, pressed && { opacity: layout.pressedOpacity }]}
           onPress={onRetry}
           accessibilityRole="button"
-          accessibilityLabel="Retry"
+          accessibilityLabel={tr('common.retry')}
         >
-          <Text style={styles.btnText}>Try again</Text>
+          <Text style={styles.btnText}>{tr('common.tryAgain')}</Text>
         </Pressable>
       ) : null}
     </View>

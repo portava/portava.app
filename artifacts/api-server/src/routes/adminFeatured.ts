@@ -473,7 +473,7 @@ router.post("/admin/featured/approve/:postId", asyncHandler(async (req, res) => 
     const notifRow = await notifSvc.create({
       userId:     (post as any).author_id,
       eventType:  "featured.permission_request",
-      params:     { categoryLabel, postId },
+      params:     { category, categoryLabel, postId }, // a category without a translation is named by its label
       sourceType: "portava_featured",
       sourceId:   (featured as any).id,
       metadata:   { featuredId: (featured as any).id, postId, category },

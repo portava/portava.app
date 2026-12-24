@@ -19,7 +19,7 @@ import { useCallback, useRef, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import type { SharedContextProjection } from '../../services/passportSharedContext.ts';
-import { getPassportProjection } from '../../services/passportProjection.ts';
+import { getPassportProjection } from '../../services/passportProjection.ts'; import { tr } from '../../i18n/index.ts';
 
 export interface UseSharedContextResult {
   /** The viewer↔owner overlap, or null (own passport / no relationship). */
@@ -61,7 +61,7 @@ export function useSharedContext(userId: string | undefined): UseSharedContextRe
     const request = ++generation.current;
     const empty = { data: null, reason: null, canMakePlan: false, loading: false, error: null };
     const operator = captureMessagingOwnerRequest();
-    const fail = () => setState({ ...empty, error: 'This shared context could not be verified. Try again.' });
+    const fail = () => setState({ ...empty, error: tr('passport.thisSharedContextCouldNotVerifiedTry') });
     if (!operator || !userId) { fail(); return; }
     setState({ ...empty, loading: true });
     try {

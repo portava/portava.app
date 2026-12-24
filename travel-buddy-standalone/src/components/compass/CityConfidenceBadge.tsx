@@ -13,16 +13,16 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Radar } from 'lucide-react-native';
 import { color, space, radius } from '../../theme/tokens.ts';
-import { fetchCityConfidence, type CityConfidence } from '../../services/compass.ts';
+import { fetchCityConfidence, type CityConfidence } from '../../services/compass.ts'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   city?: string | null;
 }
 
 const TIER_LABELS: Record<CityConfidence['tier'], string> = {
-  deep:     'Deep local data',
-  moderate: 'Growing local data',
-  thin:     'Still learning this city',
+  deep:     tr('compass.deepLocalData'),
+  moderate: tr('compass.growingLocalData'),
+  thin:     tr('compass.stillLearningThisCity'),
 };
 
 const TIER_COLORS: Record<CityConfidence['tier'], string> = {

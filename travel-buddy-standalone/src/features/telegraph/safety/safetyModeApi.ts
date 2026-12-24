@@ -10,7 +10,7 @@
  * deciding urgency for itself.
  */
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
-import { freshToken } from '../../../services/apiToken.ts';
+import { freshToken } from '../../../services/apiToken.ts'; import { failureWords } from '../lib/failureWords.ts';
 
 export type SafetyMode = 'NORMAL' | 'SAFETY_ATTENTION' | 'SAFETY_EVENT';
 
@@ -56,7 +56,7 @@ export async function fetchSafetyMode(threadId: string): Promise<SafetyModeResul
     }
     return { ok: true, data: (await res.json()) as SafetyModeResponse };
   } catch (e) {
-    return { ok: false, error: 'network', message: e instanceof Error ? e.message : undefined };
+    return { ok: false, error: 'network', message: failureWords(e) };
   }
 }
 

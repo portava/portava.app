@@ -34,16 +34,16 @@ import Animated, {
   Easing,
   cancelAnimation,
 } from 'react-native-reanimated';
-import { color, space, type as t, font, dot} from '../../theme/tokens.ts';
+import { color, space, type as t, font, dot} from '../../theme/tokens.ts'; import { ltrBox } from '../../i18n/direction.ts'; import { tr } from '../../i18n/index.ts';
 
 const AnimatedG = Animated.createAnimatedComponent(G);
 
 const DEFAULT_MESSAGES = [
-  'Compass is finding the best fit…',
-  'Ranking nearby options…',
-  'Building your route…',
-  'Checking your travel vibe…',
-  'Finding the best flow…',
+  tr('compass.compassFindingBestFit'),
+  tr('compass.rankingNearbyOptions'),
+  tr('compass.buildingYourRoute'),
+  tr('compass.checkingYourTravelVibe'),
+  tr('compass.findingTheBestFlow'),
 ];
 
 // One full loop: spin → lock → sparkle → hold → reset.
@@ -67,7 +67,7 @@ export function CompassLockLoader({
   compact = false,
   size = 120,
   style,
-  accessibilityLabel = 'Finding recommendations',
+  accessibilityLabel = tr('compass.findingRecommendations'),
 }: CompassLockLoaderProps) {
   const [reduceMotion, setReduceMotion] = useState(false);
   const [msgIndex, setMsgIndex] = useState(0);
@@ -146,7 +146,7 @@ export function CompassLockLoader({
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ busy: true }}
     >
-      <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+      <View style={[{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }, ltrBox()]}>
         <Svg viewBox="0 0 100 100" width={size} height={size}>
           {/* Glow + face */}
           <Circle cx={50} cy={50} r={46} fill={color.deep} opacity={0.12} />
@@ -179,7 +179,7 @@ export function CompassLockLoader({
         </Svg>
 
         {/* Sparkle — pops on lock */}
-        <Animated.View style={[styles.sparkle, { left: size * 0.62, top: size * 0.18 }, sparkleStyle]}>
+        <Animated.View style={[styles.sparkle, { left: size * 0.62 /* rtl-ok: on the compass, which never mirrors */, top: size * 0.18 }, sparkleStyle]}>
           <Svg viewBox="0 0 16 16" width={size * 0.16} height={size * 0.16}>
             <Path d="M8 0 L 9.5 6.5 L 16 8 L 9.5 9.5 L 8 16 L 6.5 9.5 L 0 8 L 6.5 6.5 Z" fill={color.signal} />
           </Svg>

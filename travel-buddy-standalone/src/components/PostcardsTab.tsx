@@ -14,7 +14,7 @@ import { MediaGridSkeleton } from './loading/MediaGridSkeleton.tsx';
 import { EmptyState } from './ui/EmptyState.tsx';
 import type { usePostcardActions } from '../hooks/usePostcardActions.ts';
 import type { PostcardsWallNotice } from '../services/profile.ts';
-import { color, space, radius, type as t, avatar, icon } from '../theme/tokens.ts';
+import { color, space, radius, type as t, avatar, icon } from '../theme/tokens.ts'; import { placeWithCountry, tr } from '../i18n/index.ts';
 
 /* ────────────────────────────────────────────────────────── */
 /* Sentinel state views (private / blocked / unavailable)     */
@@ -22,20 +22,20 @@ import { color, space, radius, type as t, avatar, icon } from '../theme/tokens.t
 const SENTINEL_COPY: Record<PostcardsWallNotice, { Icon: React.ComponentType<any>; title: string; body: string }> = {
   private: {
     Icon: Lock,
-    title: 'Private passport',
-    body: 'This passport is private. Follow this traveler to see their postcards.',
+    title: tr('memories.privatePassport'),
+    body: tr('memories.thisPassportPrivateFollowTravelerSee'),
   },
   blocked: {
     Icon: Ban,
-    title: 'Content unavailable',
-    body: 'Postcard content is not available.',
+    title: tr('memories.contentUnavailable'),
+    body: tr('memories.postcardContentNotAvailable'),
   },
   unavailable: {
     Icon: EyeOff,
-    title: 'Account unavailable',
-    body: 'This account is no longer available.',
+    title: tr('memories.accountUnavailable'),
+    body: tr('memories.thisAccountNoLongerAvailable'),
   },
-  load_failed: { Icon: CloudOff, title: "Postcards didn't load", body: 'Something went wrong loading these postcards. Open this passport again to retry.' },
+  load_failed: { Icon: CloudOff, title: tr('memories.postcardsDidntLoad'), body: tr('memories.somethingWentWrongLoadingThesePostcards') },
 };
 
 function PostcardSentinelView({ kind }: { kind: PostcardsWallNotice }) {
@@ -69,10 +69,10 @@ const sv = StyleSheet.create({
 });
 
 const INTEREST_LABEL: Record<string, string> = {
-  nightlife: 'Nightlife', food: 'Food', beach: 'Beach', luxury: 'Luxury',
-  culture: 'Culture', adventure: 'Adventure', wellness: 'Wellness',
-  photography: 'Photography', backpacking: 'Backpacking', shopping: 'Shopping',
-  business: 'Business', dating: 'Social', events: 'Events',
+  nightlife: 'Nightlife', food: 'Food', beach: 'Beach', luxury: 'Luxury', // i18n-ignore: nothing shows this table
+  culture: 'Culture', adventure: 'Adventure', wellness: 'Wellness', // i18n-ignore: nothing shows this table
+  photography: 'Photography', backpacking: 'Backpacking', shopping: 'Shopping', // i18n-ignore: nothing shows this table
+  business: 'Business', dating: 'Social', events: 'Events', // i18n-ignore: nothing shows this table
 };
 
 type Actions = ReturnType<typeof usePostcardActions>;
@@ -105,16 +105,16 @@ function CardMenu({
   const doClearNote = async () => { await actions.clearNote(card.id); setNoteMode(false); onClose(); };
   const doRemove = () => {
     onClose();
-    Alert.alert('Remove from Passport', 'This hides the postcard from your Passport but keeps the original post.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Remove', style: 'destructive', onPress: () => actions.remove(card.id) },
+    Alert.alert(tr('memories.removeFromPassport'), tr('memories.thisHidesPostcardFromPassportButKeeps'), [
+      { text: tr('common.cancel'), style: 'cancel' },
+      { text: tr('common.remove'), style: 'destructive', onPress: () => actions.remove(card.id) },
     ]);
   };
   const doDelete = () => {
     onClose();
-    Alert.alert('Delete post', 'This permanently deletes the original post and removes it from your Passport.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => actions.deletePostAndCard(card.id, card.postId) },
+    Alert.alert(tr('memories.deletePost'), tr('memories.thisPermanentlyDeletesOriginalPostRemoves'), [
+      { text: tr('common.cancel'), style: 'cancel' },
+      { text: tr('common.delete'), style: 'destructive', onPress: () => actions.deletePostAndCard(card.id, card.postId) },
     ]);
   };
 
@@ -124,50 +124,50 @@ function CardMenu({
       <View style={mn.sheet}>
         {noteMode ? (
           <>
-            <Text style={mn.sheetTitle}>Edit note</Text>
+            <Text style={mn.sheetTitle}>{tr('memories.editNote')}</Text>
             <TextInput
               style={mn.noteInput}
               value={noteText}
               onChangeText={setNoteText}
-              placeholder="Add a note to this postcard…"
+              placeholder={tr('memories.addNotePostcard')}
               placeholderTextColor={color.faint}
               multiline
               maxLength={500}
               autoFocus
             />
             <View style={mn.noteActions}>
-              <Pressable style={mn.noteBtn} onPress={() => setNoteMode(false)}><Text style={mn.noteBtnText}>Cancel</Text></Pressable>
-              <Pressable style={[mn.noteBtn, mn.noteSave]} onPress={doSaveNote}><Text style={[mn.noteBtnText, { color: color.onInk }]}>Save</Text></Pressable>
+              <Pressable style={mn.noteBtn} onPress={() => setNoteMode(false)}><Text style={mn.noteBtnText}>{tr('common.cancel')}</Text></Pressable>
+              <Pressable style={[mn.noteBtn, mn.noteSave]} onPress={doSaveNote}><Text style={[mn.noteBtnText, { color: color.onInk }]}>{tr('common.save')}</Text></Pressable>
             </View>
             {card.note && (
-              <Pressable style={mn.clearNote} onPress={doClearNote}><Text style={mn.clearNoteText}>Clear note</Text></Pressable>
+              <Pressable style={mn.clearNote} onPress={doClearNote}><Text style={mn.clearNoteText}>{tr('memories.clearNote')}</Text></Pressable>
             )}
           </>
         ) : (
           <>
             <View style={mn.handle} />
-            <Text style={mn.sheetTitle}>Postcard options</Text>
+            <Text style={mn.sheetTitle}>{tr('memories.postcardOptions')}</Text>
             {isDeleting && <ActivityIndicator style={{ marginVertical: space.sm }} color={color.signal} />}
             <Pressable style={mn.item} onPress={() => setNoteMode(true)}>
-              <Text style={mn.itemText}>{card.note ? 'Edit note' : 'Add note'}</Text>
+              <Text style={mn.itemText}>{card.note ? tr('memories.editNote') : tr('memories.addNote')}</Text>
             </Pressable>
             {card.note ? (
               <Pressable style={mn.item} onPress={doClearNote}>
-                <Text style={mn.itemText}>Clear note</Text>
+                <Text style={mn.itemText}>{tr('memories.clearNote')}</Text>
               </Pressable>
             ) : null}
             <Pressable style={mn.item} onPress={doPin}>
-              <Text style={mn.itemText}>{isPinned ? 'Unpin postcard' : 'Pin to top'}</Text>
+              <Text style={mn.itemText}>{isPinned ? tr('memories.unpinPostcard') : tr('memories.pinToTop')}</Text>
             </Pressable>
             <View style={mn.divider} />
             <Pressable style={mn.item} onPress={doRemove}>
-              <Text style={[mn.itemText, mn.danger]}>Remove from Passport</Text>
+              <Text style={[mn.itemText, mn.danger]}>{tr('memories.removeFromPassport')}</Text>
             </Pressable>
             <Pressable style={mn.item} onPress={doDelete}>
-              <Text style={[mn.itemText, mn.danger]}>Delete post</Text>
+              <Text style={[mn.itemText, mn.danger]}>{tr('memories.deletePost')}</Text>
             </Pressable>
             <Pressable style={[mn.item, mn.cancelItem]} onPress={onClose}>
-              <Text style={mn.itemText}>Cancel</Text>
+              <Text style={mn.itemText}>{tr('common.cancel')}</Text>
             </Pressable>
           </>
         )}
@@ -240,8 +240,8 @@ function PostcardTile({
     ? withStorageParams(hydratedUri, 'width=400&quality=80')
     : null;
 
-  const location = [card.locationCity ?? card.locationName, card.locationCountry]
-    .filter(Boolean).join(', ');
+  const location =
+    placeWithCountry(card.locationCity ?? card.locationName, card.locationCountry);
 
   // Suppress MediaCard's built-in badge when we're showing our own state badge
   const hideBadge = hasPending || hasFailed;
@@ -283,7 +283,7 @@ function PostcardTile({
             onPress={() => setMenuOpen(true)}
             hitSlop={10}
             accessibilityRole="button"
-            accessibilityLabel="Postcard options"
+            accessibilityLabel={tr('memories.postcardOptions')}
           >
             <MoreHorizontal size={14} color="#fff" />
           </Pressable>
@@ -293,12 +293,12 @@ function PostcardTile({
         {hasPending ? (
           <View style={pc.stateBadge}>
             <Clock size={12} color="#fff" />
-            <Text style={pc.stateBadgeText}>Processing…</Text>
+            <Text style={pc.stateBadgeText}>{tr('memories.processing')}</Text>
           </View>
         ) : hasFailed ? (
           <View style={[pc.stateBadge, pc.stateBadgeFailed]}>
             <AlertCircle size={12} color="#fff" />
-            <Text style={pc.stateBadgeText}>Failed</Text>
+            <Text style={pc.stateBadgeText}>{tr('memories.failed')}</Text>
           </View>
         ) : isCarousel ? (
           <View style={pc.typeBadge}>
@@ -309,7 +309,7 @@ function PostcardTile({
         {/* Owner-only visibility chip (non-public; yields to processing badges) */}
         {isOwner && card.visibility !== 'public' && !hasPending && !hasFailed && (
           <View style={pc.visChip}>
-            <Text style={pc.visChipText}>{card.visibility === 'trip_only' ? 'Trip' : 'Private'}</Text>
+            <Text style={pc.visChipText}>{card.visibility === 'trip_only' ? tr('memories.visibleToTripCrew') : tr('common.private')}</Text>
           </View>
         )}
       </View>
@@ -382,15 +382,15 @@ export function PostcardsTab({
     return (
       <EmptyState
         icon={ImageIcon}
-        title={isOwner ? 'Your adventure starts here' : 'No postcards yet'}
+        title={isOwner ? tr('memories.yourAdventureStartsHere') : tr('memories.noPostcardsYet')}
         description={
           isOwner
-            ? 'Every journey has a first moment. Share a place to start your story.'
-            : "This traveler hasn't shared a public postcard yet."
+            ? tr('memories.everyJourneyHasFirstMomentSharePlace')
+            : tr('memories.thisTravelerHasntSharedPublicPostcard')
         }
         primaryAction={
           isOwner && onAddPostcard
-            ? { label: 'Post your first postcard', onPress: onAddPostcard }
+            ? { label: tr('memories.postYourFirstPostcard'), onPress: onAddPostcard }
             : undefined
         }
       />
@@ -407,16 +407,16 @@ export function PostcardsTab({
         {isOwner && onAddPostcard ? (
           <Pressable style={pc.addBtn} onPress={onAddPostcard}>
             <Plus size={16} color={color.onInk} />
-            <Text style={pc.addBtnText}>Add Postcard</Text>
+            <Text style={pc.addBtnText}>{tr('memories.addPostcard')}</Text>
           </Pressable>
         ) : <View />}
         <Pressable
           style={pc.sortBtn}
           onPress={() => setSort((s) => (s === 'newest' ? 'oldest' : 'newest'))}
           accessibilityRole="button"
-          accessibilityLabel={`Sorted by ${sort}. Tap to change`}
+          accessibilityLabel={sort === 'newest' ? tr('memories.sortedNewestTapChange') : tr('memories.sortedOldestTapChange')}
         >
-          <Text style={pc.sortText}>{sort === 'newest' ? 'Newest' : 'Oldest'}</Text>
+          <Text style={pc.sortText}>{sort === 'newest' ? tr('memories.newest') : tr('memories.oldest')}</Text>
           <ChevronDown size={14} color={color.mute} />
         </Pressable>
       </View>
@@ -439,9 +439,9 @@ export function PostcardsTab({
           style={pc.moreBtn}
           onPress={() => setVisibleCount((c) => c + PAGE_SIZE)}
           accessibilityRole="button"
-          accessibilityLabel="Show more postcards"
+          accessibilityLabel={tr('memories.showMorePostcards')}
         >
-          <Text style={pc.moreText}>Show more</Text>
+          <Text style={pc.moreText}>{tr('common.showMore')}</Text>
         </Pressable>
       )}
     </View>
@@ -470,7 +470,7 @@ const pc = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', paddingTop: space.sm },
 
   locChip: {
-    position: 'absolute', top: space.sm, left: space.sm, maxWidth: '78%',
+    position: 'absolute', top: space.sm, start: space.sm, maxWidth: '78%',
     minHeight: 24, paddingHorizontal: space.sm, borderRadius: radius.pill,
     backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'center',
   },
@@ -479,15 +479,15 @@ const pc = StyleSheet.create({
     position: 'absolute', width: icon.s26, height: icon.s26, borderRadius: icon.s26 / 2,
     backgroundColor: 'rgba(0,0,0,0.48)', alignItems: 'center', justifyContent: 'center',
   },
-  pinBadge: { top: space.sm, right: space.xl + space.sm },
-  menuBtn: { top: space.sm, right: space.sm },
+  pinBadge: { top: space.sm, end: space.xl + space.sm },
+  menuBtn: { top: space.sm, end: space.sm },
   typeBadge: {
-    position: 'absolute', bottom: space.sm, right: space.sm,
+    position: 'absolute', bottom: space.sm, end: space.sm,
     width: icon.s26, height: icon.s26, borderRadius: icon.s26 / 2,
     backgroundColor: 'rgba(0,0,0,0.48)', alignItems: 'center', justifyContent: 'center',
   },
   stateBadge: {
-    position: 'absolute', bottom: space.sm, left: space.sm,
+    position: 'absolute', bottom: space.sm, start: space.sm,
     flexDirection: 'row', alignItems: 'center', gap: 4,
     backgroundColor: 'rgba(0,0,0,0.55)', borderRadius: radius.pill,
     paddingHorizontal: space.sm, paddingVertical: 4,
@@ -495,7 +495,7 @@ const pc = StyleSheet.create({
   stateBadgeFailed: { backgroundColor: 'rgba(200,30,30,0.75)' },
   stateBadgeText: { ...t.small, color: '#fff', fontSize: 10, fontWeight: '600' },
   visChip: {
-    position: 'absolute', bottom: space.sm, left: space.sm,
+    position: 'absolute', bottom: space.sm, start: space.sm,
     paddingHorizontal: 7, paddingVertical: 3, borderRadius: radius.pill,
     backgroundColor: 'rgba(0,0,0,0.55)',
   },

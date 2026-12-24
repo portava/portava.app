@@ -11,7 +11,7 @@ import {
 import { Sparkles, X } from 'lucide-react-native';
 import { color, space, radius, type as t, dot} from '../../theme/tokens.ts';
 import { useMenuFocusReturn } from '../../hooks/useMenuFocusReturn.ts';
-import { useCompassWhyExplanation } from '../../hooks/compass/useCompassWhyExplanation.ts';
+import { useCompassWhyExplanation } from '../../hooks/compass/useCompassWhyExplanation.ts'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   session?: import('../../services/messagingOwnerRequest.ts').MessagingOwnerRequest;
@@ -57,11 +57,11 @@ export function CompassWhySheet({ visible, recommendationId, onClose, session, r
           <View style={styles.header}>
             <View style={styles.headerLeft}>
               <Sparkles size={18} color={color.signal} />
-              <Text style={styles.title}>Why am I seeing this?</Text>
+              <Text style={styles.title}>{tr('compass.whyAmISeeing')}</Text>
             </View>
             {/* 4 points of padding, taken back by the margin, bring the target
                 to 44 without moving the X or the header. */}
-            <Pressable style={styles.closeBtn} onPress={dismiss} hitSlop={8} accessibilityRole="button" accessibilityLabel="Close">
+            <Pressable style={styles.closeBtn} onPress={dismiss} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr('common.close')}>
               <X size={20} color={color.mute} />
             </Pressable>
           </View>
@@ -74,7 +74,7 @@ export function CompassWhySheet({ visible, recommendationId, onClose, session, r
           ) : (
             <View style={styles.body}>
               <Text style={styles.explanation}>
-                {explanation ?? 'Based on your travel preferences and recent activity.'}
+                {explanation ?? tr('compass.basedTravelPreferencesRecentActivity')}
               </Text>
 
               {/* Phase 7 — two independent signals */}
@@ -83,13 +83,13 @@ export function CompassWhySheet({ visible, recommendationId, onClose, session, r
                   {compassMatch != null && (
                     <View style={styles.scorePill} testID="compass-match-pill">
                       <Text style={styles.scoreValue}>{compassMatch}</Text>
-                      <Text style={styles.scoreLabel}>Compass Match</Text>
+                      <Text style={styles.scoreLabel}>{tr('compass.compassMatch')}</Text>
                     </View>
                   )}
                   {communityScore != null && (
                     <View style={styles.scorePill} testID="community-score-pill">
                       <Text style={styles.scoreValue}>{communityScore}</Text>
-                      <Text style={styles.scoreLabel}>Community Score</Text>
+                      <Text style={styles.scoreLabel}>{tr('compass.communityScore')}</Text>
                     </View>
                   )}
                 </View>
@@ -111,14 +111,14 @@ export function CompassWhySheet({ visible, recommendationId, onClose, session, r
               )}
 
               <Text style={styles.sub}>
-                Tap "Show more like this" or "Show less like this" from the ⋯ menu to
-                teach Compass what you prefer.
+                {tr('compass.tapShowMoreLikeShowLessLike')
+}
               </Text>
             </View>
           )}
 
           <Pressable style={styles.dismissBtn} onPress={dismiss} accessibilityRole="button">
-            <Text style={styles.dismissText}>Got it</Text>
+            <Text style={styles.dismissText}>{tr('common.gotIt')}</Text>
           </Pressable>
         </View>
       </Pressable>

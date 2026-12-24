@@ -6,7 +6,7 @@
  * regardless of runtime timezone (bare `YYYY-MM-DD` parses as UTC
  * midnight and shifts a day back in negative-UTC zones).
  */
-
+import { formatDateRange } from '../i18n/index.ts';
 export type AwayRange = {
   startDate: string; // ISO YYYY-MM-DD
   endDate: string;   // ISO YYYY-MM-DD (same as startDate for single-day blocks)
@@ -16,12 +16,12 @@ export type AwayRange = {
 export function formatAwayRange(range: AwayRange): string {
   const start = new Date(`${range.startDate}T00:00:00`);
   const end = new Date(`${range.endDate}T00:00:00`);
-  const fmt = (d: Date) => d.toLocaleDateString('en', { month: 'short', day: 'numeric' });
-  if (range.startDate === range.endDate) return fmt(start);
-  if (start.getMonth() === end.getMonth() && start.getFullYear() === end.getFullYear()) {
-    return `${fmt(start)}–${end.getDate()}`;
-  }
-  return `${fmt(start)} – ${fmt(end)}`;
+  // The language decides where the month stands ("1–5 thg 8"), so the text is made in one
+  // piece and never put together from days and months here.
+  return formatDateRange(start, end, {
+    month: 'short',
+    day: 'numeric',
+  });
 }
 
 /**

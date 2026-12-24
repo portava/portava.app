@@ -1,14 +1,14 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { color, space, type as t } from '../theme/tokens.ts';
+import { color, space, type as t } from '../theme/tokens.ts'; import { tr } from '../i18n/index.ts';
 
 /** Above a list of chats that is not the whole list. The server names what it left out in `degraded`; "no chats" is then not a fact. */
-export function ChatsNotLoaded({ onRetry, text = 'Some chats could not be loaded.' }: { onRetry: () => void; text?: string }) {
+export function ChatsNotLoaded({ onRetry, text = tr('telegraph.someChatsCouldNotLoaded') }: { onRetry: () => void; text?: string }) {
   return (
     <View style={s.row}>
       <Text accessibilityRole="alert" style={s.text}>{text}</Text>
-      <Pressable onPress={onRetry} accessibilityRole="button" accessibilityLabel="Retry loading chats" style={s.retry}>
-        <Text style={s.retryText}>Try again</Text>
+      <Pressable onPress={onRetry} accessibilityRole="button" accessibilityLabel={tr('telegraph.retryLoadingChats')} style={s.retry}>
+        <Text style={s.retryText}>{tr('common.tryAgain')}</Text>
       </Pressable>
     </View>
   );

@@ -24,17 +24,17 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
 import { History, MapPin, Bookmark, Users, Sparkles } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
-import { fetchRediscover, type RediscoverMemory, type RediscoverReason } from '../../services/compass.ts';
+import { fetchRediscover, type RediscoverMemory, type RediscoverReason } from '../../services/compass.ts'; import { tr } from '../../i18n/index.ts';
 
 // Display order + label + icon for each reason bucket. `relevant` is the
 // catch-all the server falls back to and sorts last.
 const REASON_ORDER: RediscoverReason[] = ['been_here_before', 'you_saved', 'you_know', 'relevant'];
 
 const REASON_META: Record<RediscoverReason, { label: string; Icon: React.ComponentType<{ size: number; color: string }> }> = {
-  been_here_before: { label: "You've been here before", Icon: MapPin },
-  you_saved:        { label: 'You saved these',          Icon: Bookmark },
-  you_know:         { label: 'People you know here',     Icon: Users },
-  relevant:         { label: 'Still relevant',           Icon: Sparkles },
+  been_here_before: { label: tr('compass.youveBeenHereBefore'), Icon: MapPin },
+  you_saved:        { label: tr('compass.youSavedThese'),          Icon: Bookmark },
+  you_know:         { label: tr('compass.peopleYouKnowHere'),     Icon: Users },
+  relevant:         { label: tr('compass.stillRelevant'),           Icon: Sparkles },
 };
 
 export interface CompassRediscoverProps {
@@ -93,22 +93,22 @@ export function CompassRediscover({ city, collapseWhenEmpty = false }: CompassRe
     <View style={s.card} testID="compass-rediscover">
       <View style={s.head}>
         <History size={14} color={color.signal} />
-        <Text style={s.headText}>Rediscover {city}</Text>
+        <Text style={s.headText}>{tr('compass.rediscover', { city })}</Text>
       </View>
 
       {loading && !hasData ? (
         <ActivityIndicator size="small" color={color.signal} style={{ marginVertical: space.md }} testID="rediscover-loading" />
       ) : error ? (
         <View style={s.stateBlock} testID="rediscover-error">
-          <Text style={s.stateText}>Couldn't load your memories just now.</Text>
+          <Text style={s.stateText}>{tr('compass.couldntLoadMemoriesJustNow')}</Text>
           <Pressable onPress={() => void load()} testID="rediscover-retry" hitSlop={8}>
-            <Text style={s.retry}>Try again</Text>
+            <Text style={s.retry}>{tr('common.tryAgain')}</Text>
           </Pressable>
         </View>
       ) : !hasData ? (
         <Text style={s.stateText} testID="rediscover-empty">
-          Nothing to resurface yet — as you explore {city}, the moments and places
-          worth remembering will show up here.
+          {tr('compass.nothingResurfaceYetExploreMomentsPlaces', { city })
+}
         </Text>
       ) : (
         <View style={{ gap: space.md }}>
@@ -141,7 +141,7 @@ const s = StyleSheet.create({
   headText:   { ...t.stamp, fontFamily: 'Courier', color: color.signal },
   groupHead:  { flexDirection: 'row', alignItems: 'center', gap: 5 },
   groupLabel: { ...t.small, fontWeight: '700', color: color.deep },
-  memRow:     { paddingVertical: 4, paddingLeft: space.md, borderLeftWidth: 2, borderLeftColor: color.haze },
+  memRow:     { paddingVertical: 4, paddingStart: space.md, borderStartWidth: 2, borderStartColor: color.haze },
   memContent: { ...t.body, color: color.ink },
   stateBlock: { gap: 4 },
   stateText:  { ...t.small, color: color.mute, lineHeight: 19 },

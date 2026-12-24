@@ -31,7 +31,7 @@ import {
   getMyEventPassportShare,
   type EventPassportShare,
 } from './eventPassport.ts';
-import { eventPassportDeepLink, isShareLive, shareRemainingLabel } from './eventPassportShareUtils.ts';
+import { eventPassportDeepLink, isShareLive, shareRemainingLabel } from './eventPassportShareUtils.ts'; import { tr } from '../../i18n/index.ts';
 
 export interface EventPassportShareCardProps {
   eventId: string;
@@ -84,7 +84,7 @@ export function EventPassportShareCard({
     if (!res.enabled) { setAvailable(false); return; }
     if (!res.ok && res.outage) {
       // The server could not mint — not a "no". Keep the card and say so.
-      setError('Could not share right now. Try again.');
+      setError(tr('events.couldNotShareRightNowTryAgain'));
       return;
     }
     if (!res.ok || !res.data) {
@@ -104,7 +104,7 @@ export function EventPassportShareCard({
     const res = await revokeEventPassportShare(eventId);
     setBusy(false);
     if (!res.enabled) { setAvailable(false); return; }
-    if (!res.ok) { setError('Could not stop sharing. Try again.'); return; }
+    if (!res.ok) { setError(tr('events.couldNotStopSharingTryAgain')); return; }
     setShare(null);
   }, [busy, eventId]);
 
@@ -117,16 +117,16 @@ export function EventPassportShareCard({
       <View style={s.card} testID="event-passport-share-card">
         <View style={s.headerRow}>
           <QrIcon size={icon.s18} color={color.ink} />
-          <Text style={s.title}>Event Passport</Text>
+          <Text style={s.title}>{tr('events.eventPassport')}</Text>
         </View>
-        <Text style={s.error}>Couldn't check your event Passport.</Text>
+        <Text style={s.error}>{tr('events.couldntCheckEventPassport')}</Text>
         <Pressable
           style={s.secondaryBtn}
           onPress={() => { setReadFailed(false); setAvailable(null); setReadAttempt((n) => n + 1); }}
           accessibilityRole="button"
-          accessibilityLabel="Try checking my event Passport again"
+          accessibilityLabel={tr('events.tryCheckingMyEventPassportAgain')}
         >
-          <Text style={s.secondaryText}>Try again</Text>
+          <Text style={s.secondaryText}>{tr('common.tryAgain')}</Text>
         </Pressable>
       </View>
     );
@@ -140,7 +140,7 @@ export function EventPassportShareCard({
     <View style={s.card} testID="event-passport-share-card">
       <View style={s.headerRow}>
         <QrIcon size={icon.s18} color={color.ink} />
-        <Text style={s.title}>Event Passport</Text>
+        <Text style={s.title}>{tr('events.eventPassport')}</Text>
       </View>
 
       {live && share ? (
@@ -151,35 +151,35 @@ export function EventPassportShareCard({
             <Text style={s.meta}>{remaining}</Text>
           </View>
           <Text style={s.body}>
-            Anyone at this event can scan this to see your name, photo and what you are up for.
-            It stops working when the event ends.
+            {tr('events.anyoneEventCanScanSeeNamePhoto')
+}
           </Text>
           <Pressable
             style={s.secondaryBtn}
             onPress={onRevoke}
             disabled={busy}
             accessibilityRole="button"
-            accessibilityLabel="Stop sharing my event Passport"
+            accessibilityLabel={tr('events.stopSharingMyEventPassport')}
           >
             {busy ? <ActivityIndicator color={color.ink} /> : <Ban size={icon.s16} color={color.ink} />}
-            <Text style={s.secondaryText}>Stop sharing</Text>
+            <Text style={s.secondaryText}>{tr('events.stopSharing')}</Text>
           </Pressable>
         </>
       ) : (
         <>
           <Text style={s.body}>
-            Share a temporary Passport with people at this event. It expires when the event
-            ends, and you can stop sharing at any time.
+            {tr('events.shareTemporaryPassportPeopleEventExpires')
+}
           </Text>
           <Pressable
             style={s.primaryBtn}
             onPress={onShare}
             disabled={busy}
             accessibilityRole="button"
-            accessibilityLabel="Share my Passport at this event"
+            accessibilityLabel={tr('events.shareMyPassportEvent')}
           >
             {busy ? <ActivityIndicator color={color.onInk} /> : <QrIcon size={icon.s16} color={color.onInk} />}
-            <Text style={s.primaryText}>Share my Passport here</Text>
+            <Text style={s.primaryText}>{tr('events.shareMyPassportHere')}</Text>
           </Pressable>
         </>
       )}

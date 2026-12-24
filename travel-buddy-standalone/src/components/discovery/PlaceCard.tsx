@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, Pressable, StyleSheet, Linking, PixelRatio, useWindowDimensions } from 'react-native';
-import { MapPin, Plus, Check, ChevronRight, Bookmark, Navigation, Route, ListPlus, ThumbsUp, ThumbsDown } from 'lucide-react-native';
+import { MapPin, Plus, Check, Bookmark, Navigation, Route, ThumbsUp, ThumbsDown } from 'lucide-react-native'; import { ChevronRight, ListPlus } from '../icons/directional.tsx';
 import { StampIcon } from '../stamps/StampIcon.tsx';
 import type { DiscoveryPlace, PlaceLiveStatus } from '../../services/discovery.ts';
 import { getPlaceLiveStatusCached } from '../../services/discovery.ts';
-import { placeLiveAnchorOf } from '../../features/discovery/placeLiveAnchor.ts'; import { listedHoursText } from '../../features/discovery/listedHours.ts';
+import { placeLiveAnchorOf } from '../../features/discovery/placeLiveAnchor.ts'; import { listedHoursText } from '../../features/discovery/listedHours.ts'; import { placeKind, placeWord, wordCase } from '../../features/discovery/placeWords.ts';
 import { useFsqPhoto } from '../../hooks/useFsqPhoto.ts';
 import { isFoursquarePhotoUrl } from '../../services/fsqPhotoLookup.ts';
 import { resolveHeaderImage } from '../../lib/visuals/resolveHeaderImage.ts';
@@ -22,7 +22,7 @@ import { color, space, radius, type as t, shadow, layout, avatar } from '../../t
 import { TripWishlistPicker } from './TripWishlistPicker.tsx';
 import { DisplayMediaImage, MediaFallback } from '../ui/DisplayMediaImage.tsx';
 import { getPlaceCategoryFallback } from '../../utils/placeCategoryFallback.ts';
-import { DiscoveryCandidateChips } from './DiscoveryCandidateChips.tsx';
+import { DiscoveryCandidateChips } from './DiscoveryCandidateChips.tsx'; import { formatDecimal, formatDistance, tr } from '../../i18n/index.ts';
 
 /** Raw OpenStreetMap node/way/relation IDs (e.g. "osm:node/123") are internal
  * data and must never be shown to users — filter them out of the tags list.
@@ -290,10 +290,10 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
           <View
             style={[styles.liveOverlay, liveOpenNow ? styles.liveOverlayOpen : styles.liveOverlayClosed]}
             pointerEvents="none" testID={`card-open-now-${place.id}`}
-            accessibilityLabel={liveOpenNow ? 'Open now — verified live' : 'Closed now — verified live'}
+            accessibilityLabel={liveOpenNow ? tr('discovery.openNowVerifiedLive') : tr('discovery.closedNowVerifiedLive')}
           >
             <Text style={[styles.liveOverlayText, { color: liveOpenNow ? '#047857' : '#B91C1C' }]}>
-              {liveOpenNow ? 'Open now' : 'Closed now'}
+              {liveOpenNow ? tr('discovery.openNow') : tr('discovery.closedNow')}
             </Text>
           </View>
         )}
@@ -301,7 +301,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
         {place.rating != null && (
           <View pointerEvents="none" style={styles.ratingOverlay}>
             <Text style={styles.ratingOverlayStar}>★</Text>
-            <Text style={styles.ratingOverlayValue}>{place.rating.toFixed(1)}</Text>
+            <Text style={styles.ratingOverlayValue}>{formatDecimal(place.rating.toFixed(1))}</Text>
           </View>
         )}
 
@@ -315,7 +315,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
           onPress={toggleSaved}
               disabled={savePending}
           accessibilityRole="button"
-          accessibilityLabel={saved ? 'Remove stamp' : 'Stamp this place'}
+          accessibilityLabel={saved ? tr('discovery.removeStamp') : tr('discovery.stampThisPlace')}
           testID={`place-card-stamp-${place.id}`}
         >
           <StampIcon size={18} active={saved} />
@@ -325,7 +325,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
       {/* FSQ photo credit — required by Foursquare API terms when an FSQ photo is displayed */}
       {resolved?.url && isFoursquarePhotoUrl(resolved.url) && (
         <Text style={styles.fsqCredit} testID="fsq-photo-credit" numberOfLines={1}>
-          Powered by Foursquare
+          {tr('discovery.poweredByFoursquare')}
         </Text>
       )}
 
@@ -354,7 +354,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
               {(place.type || place.category) && (
                 <View style={[styles.typePill, { backgroundColor: accent + '22' }]}>
                   <Text style={[styles.typeText, { color: accent }]} numberOfLines={1}>
-                    {capitalize(place.type ?? place.category)}
+                    {capitalize(placeKind(place))}
                   </Text>
                 </View>
               )}
@@ -363,8 +363,8 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
                   <MapPin size={10} color="#0891B2" />
                   <Text style={styles.distBadgeText}>
                     {place.distanceKm < 1
-                      ? `${Math.round(place.distanceKm * 1000)} m`
-                      : `${place.distanceKm} km`}
+                      ? formatDistance(Math.round(place.distanceKm * 1000), 'm')
+                      : formatDistance(place.distanceKm, 'km')}
                   </Text>
                 </View>
               )}
@@ -400,7 +400,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
               <View style={styles.tagRow}>
                 {place.tags.filter((t) => !isInternalTag(t)).map((tag) => (
                   <View key={tag} style={styles.tag}>
-                    <Text style={styles.tagText}>{tag}</Text>
+                    <Text style={styles.tagText}>{placeWord(place, tag)}</Text>
                   </View>
                 ))}
               </View>
@@ -414,7 +414,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
                   <View style={styles.voteBadge}>
                     <Text style={styles.voteStar}>★</Text>
                     <Text style={styles.voteText}>
-                      {place.avgRating.toFixed(1)}
+                      {formatDecimal(place.avgRating.toFixed(1))}
                       {place.reviewCount != null && place.reviewCount > 0
                         ? ` (${place.reviewCount})`
                         : ''}
@@ -424,19 +424,19 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
                 {place.worthItCount != null && place.worthItCount > 0 && (
                   <View style={styles.voteBadge}>
                     <ThumbsUp size={10} color={color.signal} />
-                    <Text style={styles.voteText}>{place.worthItCount} worth it</Text>
+                    <Text style={styles.voteText}>{tr('discovery.worthIt', { count: place.worthItCount })}</Text>
                   </View>
                 )}
               </View>
             )}
 
-            {saveError && <Text accessibilityRole="alert" style={styles.actionText}>Bookmark update could not be confirmed. Tap to try again.</Text>}
+            {saveError && <Text accessibilityRole="alert" style={styles.actionText}>{tr('discovery.bookmarkUpdateCouldNotConfirmedTapTry')}</Text>}
             {/* Saved-to-trips badge */}
             {savedCount > 0 && (
               <View style={styles.savedBadge}>
                 <ListPlus size={11} color={color.deep} />
                 <Text style={styles.savedBadgeText}>
-                  {savedCount === 1 ? 'Saved to 1 trip' : `Saved to ${savedCount} trips`}
+                  {tr('discovery.savedToTrips', { count: savedCount })}
                 </Text>
               </View>
             )}
@@ -468,7 +468,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
                 : <Plus size={14} color={color.signal} />
               }
               <Text style={[styles.actionText, { color: alreadyAdded ? color.deep : color.signal }]}>
-                {alreadyAdded ? 'Added ✓' : 'Plan'}
+                {alreadyAdded ? tr('discovery.added') : tr('discovery.plan')}
               </Text>
             </Pressable>
 
@@ -489,7 +489,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
                 testID={`place-card-route-${place.id}`}
               >
                 <Route size={14} color={color.deep} />
-                <Text style={[styles.actionText, { color: color.deep }]}>Route</Text>
+                <Text style={[styles.actionText, { color: color.deep }]}>{tr('discovery.route')}</Text>
               </Pressable>
             )}
 
@@ -502,7 +502,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
                 testID={`place-card-directions-${place.id}`}
               >
                 <Navigation size={14} color={color.deep} />
-                <Text style={[styles.actionText, { color: color.deep }]}>Directions</Text>
+                <Text style={[styles.actionText, { color: color.deep }]}>{tr('discovery.directions')}</Text>
               </Pressable>
             )}
 
@@ -518,7 +518,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
               disabled={savePending}
               hitSlop={6}
               accessibilityRole="button"
-              accessibilityLabel={saved ? `Remove ${place.name} from saved` : `Save ${place.name}`}
+              accessibilityLabel={saved ? tr('discovery.removeFromSaved', { name: place.name }) : tr('discovery.save', { name: place.name })}
               accessibilityState={{ selected: saved, busy: savePending }}
               testID={`place-card-save-${place.id}`}
             >
@@ -531,7 +531,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
               onPress={() => setPickerVisible(true)}
               hitSlop={6}
               accessibilityRole="button"
-              accessibilityLabel={`Add ${place.name} to a trip wishlist`}
+              accessibilityLabel={tr('discovery.addTripWishlist', { name: place.name })}
               testID={`place-card-wishlist-${place.id}`}
             >
               <ListPlus size={14} color={color.deep} />
@@ -568,7 +568,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
                 disabled={dismissing}
                 hitSlop={6}
                 accessibilityRole="button"
-                accessibilityLabel={`Not interested in ${place.name}`}
+                accessibilityLabel={tr('discovery.notInterestedIn', { name: place.name })}
                 // `disabled` already stops the second press and told nobody: the
                 // control still announced as pressable while the request ran.
                 accessibilityState={{ disabled: dismissing, busy: dismissing }}
@@ -591,7 +591,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
               accessibilityLiveRegion="assertive"
               testID={`place-card-dismiss-failed`}
             >
-              Couldn’t hide this just now — tap again to retry.
+              {tr('discovery.couldntHideJustNowTapAgainRetry')}
             </Text>
           ) : null}
         </View>
@@ -666,7 +666,7 @@ const styles = StyleSheet.create({
   stampOverlay: {
     position: 'absolute',
     top: 8,
-    right: 8,
+    end: 8,
     width: avatar.s30, height: avatar.s30,
     borderRadius: avatar.s30 / 2,
     backgroundColor: 'rgba(255,255,255,0.9)',
@@ -682,7 +682,7 @@ const styles = StyleSheet.create({
   liveOverlay: {
     position: 'absolute',
     top: 8,
-    left: 8,
+    start: 8,
     paddingHorizontal: space.sm,
     paddingVertical: 3,
     borderRadius: radius.pill,
@@ -700,12 +700,12 @@ const styles = StyleSheet.create({
   aiLabel: {
     position: 'absolute',
     bottom: 8,
-    left: 8,
+    start: 8,
   },
   ratingOverlay: {
     position: 'absolute',
     top: 8,
-    right: 8,
+    end: 8,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 2,
@@ -764,7 +764,7 @@ const styles = StyleSheet.create({
   typeText: {
     ...t.stamp,
     fontSize: 10,
-    textTransform: 'capitalize',
+    textTransform: wordCase,
   },
   distBadge: {
     flexDirection: 'row',
@@ -819,7 +819,7 @@ const styles = StyleSheet.create({
     ...t.stamp,
     color: color.mute,
     fontSize: 10,
-    textTransform: 'capitalize',
+    textTransform: wordCase,
   },
   dismissFailedText: {
     ...t.small,
@@ -827,7 +827,7 @@ const styles = StyleSheet.create({
     marginTop: space.xs,
   },
   actionRow: {
-    flexDirection: 'row',
+    flexDirection: 'row', flexWrap: 'wrap',
     alignItems: 'center',
     gap: space.md,
     marginTop: space.xs,
@@ -850,7 +850,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   saveBtn: {
-    marginLeft: 'auto',
+    marginStart: 'auto',
     width: avatar.s28, height: avatar.s28,
     borderRadius: avatar.s28 / 2,
     backgroundColor: color.haze,

@@ -9,7 +9,7 @@ import { SaveToCollectionSheet } from '../src/components/SaveToCollectionSheet';
 import { savedPlacePath } from '../src/lib/savedPlaceDestination.ts';
 import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey';
 import { loadSavedPlaces, fileSavedPlace, type SavedPlaceSummary } from '../src/services/savedPlaces';
-import { color, space, type as t } from '../src/theme/tokens';
+import { color, space, type as t } from '../src/theme/tokens'; import { placeWithCountry, tr } from '../src/i18n/index.ts';
 
 export default function SavedPlacesScreen() {
   return <SavedPlacesList key={usePrivateSurfaceKey()} />;
@@ -43,28 +43,28 @@ function SavedPlacesList() {
     fileInto: async (id: string) => (await fileSavedPlace(selected.placeId, id)).ok,
   } : undefined, [selected]);
   const close = useCallback(() => setSelected(null), []);
-  const notice = result?.state === 'offline' ? 'Could not connect. Showing places saved on this device.'
-    : result?.state === 'unavailable' && result.places.length ? 'Saved places could not be refreshed. Showing places saved on this device.'
-    : result && result.state !== 'ready' ? 'Some saved places could not be loaded.' : null;
+  const notice = result?.state === 'offline' ? tr('discovery.couldNotConnectShowingPlacesSavedDevice')
+    : result?.state === 'unavailable' && result.places.length ? tr('discovery.savedPlacesCouldNotRefreshedShowing')
+    : result && result.state !== 'ready' ? tr('discovery.someSavedPlacesCouldNotLoaded') : null;
   return <View style={s.page}>
-    <AppHeader variant="detail" title="Saved places" onBack={router.back} />
+    <AppHeader variant="detail" title={tr('discovery.savedPlaces2')} onBack={router.back} />
     {!result ? <ActivityIndicator color={color.signal} /> :
       <FlatList data={result.places} keyExtractor={row => row.key} onRefresh={reload} refreshing={refreshing}
         contentContainerStyle={s.list}
         ListHeaderComponent={notice ? <ErrorState message={notice} onRetry={reload} /> : null}
-        ListEmptyComponent={result.state === 'ready' ? <EmptyState icon={Bookmark} title="No saved places yet" description="Bookmark a place on Discovery or the map to find it here." /> : null}
+        ListEmptyComponent={result.state === 'ready' ? <EmptyState icon={Bookmark} title={tr('discovery.noSavedPlacesYet')} description={tr('discovery.bookmarkPlaceDiscoveryMapFindHere')} /> : null}
         renderItem={({item}) => {
           const path = savedPlacePath(item.placeId, item.savedPlaceKind, item);
           return <View style={s.row}>
-          <Pressable style={s.place} accessibilityRole="button" accessibilityLabel={`Open ${item.title}`}
+          <Pressable style={s.place} accessibilityRole="button" accessibilityLabel={tr('discovery.open', { title: item.title })}
             disabled={!path} onPress={() => { if (path) router.push(path as never); }}>
             <MapPin color={color.deep} size={20} />
             <View style={s.label}><Text style={s.title}>{item.title}</Text>
-              {[item.city,item.country].filter(Boolean).length > 0 && <Text style={s.detail}>{[item.city,item.country].filter(Boolean).join(', ')}</Text>}
-              {item.pending && <Text style={s.detail}>Waiting to sync</Text>}
+              {[item.city,item.country].filter(Boolean).length > 0 && <Text style={s.detail}>{placeWithCountry(item.city, item.country)}</Text>}
+              {item.pending && <Text style={s.detail}>{tr('discovery.waitingToSync')}</Text>}
             </View>
           </Pressable>
-          <Pressable style={s.file} accessibilityRole="button" accessibilityLabel={`Organize ${item.title}`} onPress={() => setSelected(item)}>
+          <Pressable style={s.file} accessibilityRole="button" accessibilityLabel={tr('discovery.organize', { title: item.title })} onPress={() => setSelected(item)}>
             <FolderPlus color={color.deep} size={20} />
           </Pressable>
         </View>;

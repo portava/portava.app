@@ -377,7 +377,7 @@ async function sendPushInBatches(all: string[], payload: PushPayload, opts?: { f
   return mergePushResults(parts);
 }
 
-function mergePushResults(parts: Array<{ tokens: string[]; result: PushResult }>): PushResult {
+export function mergePushResults(parts: Array<{ tokens: string[]; result: PushResult }>): PushResult {
   const merged: PushResult = { sent: 0, errors: [] };
   const ticketIds: string[] = [];
   const retryTokens: string[] = [];

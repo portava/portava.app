@@ -35,7 +35,7 @@
  * always shipped keeps its exact behaviour, and the extra reads happen in the
  * window where the numbers move fastest and matter most.
  */
-import type { LayoverReturnState } from '../services/layover.ts';
+import type { LayoverReturnState } from '../services/layover.ts'; import { tr } from '../i18n/index.ts';
 
 /** Coarser than the server's table because this is polling, not positioning. */
 export type LayoverCadence = 'idle' | 'low' | 'moderate' | 'returning';
@@ -180,24 +180,24 @@ function lowPower(p: LiveSensingInput['power']): boolean {
 
 export function layoverLiveSensing(input: LiveSensingInput): LiveSensingDecision {
   const off = (reason: string): LiveSensingDecision => ({ mode: 'off', intervalMs: null, accuracy: null, continuous: false, reason });
-  if (!input.enabled) return off('live return assistance is off — nothing is sensed');
-  if (input.permission !== 'granted') return off('location permission is not granted — nothing is asked from here');
-  if (input.sessionStatus !== 'active' && input.sessionStatus !== 'returning') return off('the layover is not live');
-  if (!input.appActive) return off('the app is in the background — foreground only');
+  if (!input.enabled) return off(tr('layover.sensingOff'));
+  if (input.permission !== 'granted') return off(tr('layover.sensingNoPermission'));
+  if (input.sessionStatus !== 'active' && input.sessionStatus !== 'returning') return off(tr('layover.sensingNotLive'));
+  if (!input.appActive) return off(tr('layover.sensingInBackground'));
   const saving = lowPower(input.power);
   const at = (mode: LiveSensingMode, band: { intervalMs: number; accuracy: LiveSensingAccuracy }, reason: string): LiveSensingDecision => ({
     mode,
     intervalMs: Math.max(LAYOVER_MIN_SAMPLE_MS, saving ? band.intervalMs * 2 : band.intervalMs),
     accuracy: saving ? (band.accuracy === 'high' ? 'balanced' : 'low') : band.accuracy,
     continuous: false,
-    reason: saving ? `${reason}; low power — less often, less precise` : reason,
+    reason: saving ? tr('layover.lowPowerLessOftenLessPrecise', { reason }) : reason,
   });
   if (input.sessionStatus === 'returning' || input.returnState === 'RETURN_NOW' || input.returnState === 'CONNECTION_AT_RISK') {
-    return at('navigation', LAYOVER_SENSING_BANDS.navigation, 'heading back — navigation-appropriate updates');
+    return at('navigation', LAYOVER_SENSING_BANDS.navigation, tr('layover.sensingHeadingBack'));
   }
-  if (input.returnState === 'RETURN_SOON') return at('moderate', LAYOVER_SENSING_BANDS.moderate, 'near the decision boundary');
-  if (input.stationary === true) return at('low', LAYOVER_SENSING_BANDS.lowStationary, 'well before the deadline and not moving');
-  return at('low', LAYOVER_SENSING_BANDS.low, 'well before the deadline');
+  if (input.returnState === 'RETURN_SOON') return at('moderate', LAYOVER_SENSING_BANDS.moderate, tr('layover.sensingNearDecision'));
+  if (input.stationary === true) return at('low', LAYOVER_SENSING_BANDS.lowStationary, tr('layover.sensingFarNotMoving'));
+  return at('low', LAYOVER_SENSING_BANDS.low, tr('layover.sensingFar'));
 }
 
 /** Great-circle metres between two fixes. Local only: a fix never leaves the phone. */

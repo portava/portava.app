@@ -12,7 +12,7 @@ import { View, Text, StyleSheet } from 'react-native';
 import { MapPin } from 'lucide-react-native';
 import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
 import { buildMemoryMap } from './memoryViews.ts';
-import type { MemoriesMapViewProps } from './MemoriesMapView';
+import type { MemoriesMapViewProps } from './MemoriesMapView'; import { tr, placeWithCountry } from '../../i18n/index.ts';
 
 export function MemoriesMapView({ memories, trips = [] }: MemoriesMapViewProps) {
   const { pins, unplotted } = useMemo(() => buildMemoryMap(memories, trips), [memories, trips]);
@@ -23,27 +23,27 @@ export function MemoriesMapView({ memories, trips = [] }: MemoriesMapViewProps) 
         <View style={s.emptyIcon}>
           <MapPin size={26} color={color.faint} />
         </View>
-        <Text style={s.emptyTitle}>Nothing to map yet</Text>
-        <Text style={s.emptyBody}>Memories with a city will appear here.</Text>
+        <Text style={s.emptyTitle}>{tr('map.nothingToMapYet')}</Text>
+        <Text style={s.emptyBody}>{tr('map.memoriesCityWillAppearHere')}</Text>
       </View>
     );
   }
 
   return (
     <View style={s.root} testID="memories-map-view">
-      <Text style={s.note}>The interactive map is available on iOS and Android.</Text>
+      <Text style={s.note}>{tr('map.theInteractiveMapAvailableIosAndroid')}</Text>
       {pins.map((pin) => (
         <View key={pin.key} style={s.row} testID={`memories-map-chip-${pin.key}`}>
           <MapPin size={14} color={color.deep} />
           <Text style={s.city} numberOfLines={1}>
-            {pin.city}{pin.country ? `, ${pin.country}` : ''}
+            {placeWithCountry(pin.city, pin.country)}
           </Text>
           <Text style={s.count}>{pin.memories.length}</Text>
         </View>
       ))}
       {unplotted.length > 0 && (
         <Text style={s.unplotted} testID="memories-map-unplotted">
-          {unplotted.length} {unplotted.length === 1 ? 'memory is' : 'memories are'} not on the map — no known location.
+          {tr('map.memoriesNotMapNoKnownLocation', { count: unplotted.length })}
         </Text>
       )}
     </View>

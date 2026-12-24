@@ -319,8 +319,8 @@ router.post("/route-plans", asyncHandler(async (req, res) => {
   }
 
   res.status(201).json({
-    ...fullPlan,
-    warnings: optimized.warnings,
+    ...routePlanForReader(requestLocale(req), fullPlan),
+    warnings: optimized.warnings.map((warning) => routeNote(requestLocale(req), warning)),
     totalDistanceMeters: optimized.totalDistanceMeters,
     totalDurationSeconds: optimized.totalDurationSeconds,
   });
@@ -350,10 +350,10 @@ router.get("/route-plans/:id", asyncHandler(async (req, res) => {
   }
 
   if (plan.ownerUserId === user.id && process.env.EVENT_MENU_FARE_PRODUCER_SECRET && ['draft','active'].includes(plan.status)) {
-    res.set('Cache-Control', 'private, no-store').json({...fullPlan, quoteRequestsAvailable:true});
+    res.set('Cache-Control', 'private, no-store').json({...routePlanForReader(requestLocale(req), fullPlan), quoteRequestsAvailable:true});
     return;
   }
-  res.json(fullPlan);
+  res.json(routePlanForReader(requestLocale(req), fullPlan));
 }));
 
 // ── GET /api/route-plans/for-trip/:tripId ──────────────────────────────────────
@@ -390,7 +390,7 @@ router.get("/route-plans/for-trip/:tripId", asyncHandler(async (req, res) => {
   if (!chosen) { res.json(null); return; }
 
   const fullPlan = await fetchFullPlan(client, chosen.id, user.id); if (fullPlan === "unread") { sendError(res, "degraded_unavailable", ROUTE_UNREAD); return; }
-  res.json(fullPlan ?? null);
+  res.json(routePlanForReader(requestLocale(req), fullPlan ?? null));
 }));
 
 // ── POST /api/route-plans/:id/accept ──────────────────────────────────────────
@@ -1065,4 +1065,25 @@ function shownStop(stop: Record<string, unknown>, withheld: ReadonlySet<string>)
   return withheld.has(String(stop.id))
     ? { ...stop, title: WITHHELD_PLAN_TITLE, structured_location: {}, notes: null, source_id: null, ...("source_type" in stop ? { source_type: "manual" } : {}), location_withheld: true }
     : stop;
+}
+
+import { requestLocale, type ServerLocale } from "../i18n/index.js";
+import { routeExplanation, routeNote } from "../domain/trips/services/tripTexts.js";
+import { confidenceForReader } from "../compass/readerTexts.js";
+
+/** A route is stored in English and may be read by a whole crew. Names that people gave the route and its stops stay. */
+function routePlanForReader<T>(locale: ServerLocale, full: T): T {
+  if (locale === "en" || !full) return full;
+  const { plan, legs } = full as unknown as { plan: Record<string, unknown>; legs: Array<Record<string, unknown>> };
+  return {
+    ...full,
+    plan: {
+      ...plan, ...(plan.title === "My Route" ? { title: routeNote(locale, plan.title) } : {}),
+      ...(typeof plan.compassExplanation === "string" ? { compassExplanation: routeExplanation(locale, plan.compassExplanation) } : {}),
+    },
+    legs: legs.map((leg) => {
+      const confidence = confidenceForReader(locale, leg.timingConfidence as { dataNote?: string } | undefined);
+      return confidence?.dataNote ? { ...leg, timingConfidence: { ...confidence, dataNote: routeNote(locale, confidence.dataNote) } } : { ...leg, timingConfidence: confidence };
+    }),
+  };
 }

@@ -14,24 +14,33 @@ export interface ProfileInterestOption {
 }
 
 export const PROFILE_INTEREST_OPTIONS: readonly ProfileInterestOption[] = [
-  { key: 'food',          label: 'Food' },
-  { key: 'photography',   label: 'Photography' },
-  { key: 'nightlife',     label: 'Nightlife' },
-  { key: 'wellness',      label: 'Wellness' },
-  { key: 'shopping',      label: 'Shopping' },
-  { key: 'nature',        label: 'Nature' },
-  { key: 'history',       label: 'History' },
-  { key: 'architecture',  label: 'Architecture' },
-  { key: 'music',         label: 'Music' },
-  { key: 'art',           label: 'Art' },
-  { key: 'sport',         label: 'Sport' },
-  { key: 'reading',       label: 'Reading' },
-  { key: 'beach',         label: 'Beach' },
-  { key: 'luxury',        label: 'Luxury' },
-  { key: 'culture',       label: 'Culture' },
-  { key: 'adventure',     label: 'Adventure' },
-  { key: 'backpacking',   label: 'Backpacking' },
-  { key: 'business',      label: 'Business' },
-  { key: 'dating',        label: 'Social' },
-  { key: 'events',        label: 'Events' },
+  { key: 'food',          label: tr('profile.food') },
+  { key: 'photography',   label: tr('profile.photography') },
+  { key: 'nightlife',     label: tr('profile.nightlife') },
+  { key: 'wellness',      label: tr('profile.wellness') },
+  { key: 'shopping',      label: tr('profile.shopping') },
+  { key: 'nature',        label: tr('profile.nature') },
+  { key: 'history',       label: tr('profile.history') },
+  { key: 'architecture',  label: tr('profile.architecture') },
+  { key: 'music',         label: tr('profile.music') },
+  { key: 'art',           label: tr('profile.art') },
+  { key: 'sport',         label: tr('profile.sport') },
+  { key: 'reading',       label: tr('profile.reading') },
+  { key: 'beach',         label: tr('profile.beach') },
+  { key: 'luxury',        label: tr('profile.luxury') },
+  { key: 'culture',       label: tr('profile.culture') },
+  { key: 'adventure',     label: tr('profile.adventure') },
+  { key: 'backpacking',   label: tr('profile.backpacking') },
+  { key: 'business',      label: tr('profile.business') },
+  { key: 'dating',        label: tr('profile.socialInterest') },
+  { key: 'events',        label: tr('profile.eventsInterest') },
 ];
+
+import { appLocale, codeText, tr } from '../../i18n/index.ts';
+
+/** What a stored interest is called ("food", or "Food" from an older screen). One that is not offered is shown as it is. */
+export const interestLabel = (stored: string): string =>
+  PROFILE_INTEREST_OPTIONS.find((o) => o.key === stored.trim().toLowerCase())?.label ?? codeText(stored);
+
+/** The same where English shows the stored word itself: "food · nightlife". */
+export const interestText = (stored: string): string => (appLocale() === 'en' ? codeText(stored) : interestLabel(stored));

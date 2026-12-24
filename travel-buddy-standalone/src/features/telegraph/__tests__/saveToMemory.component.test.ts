@@ -87,7 +87,7 @@ describe('§10.2 — the draft is PRIVATE, and the message reads it back', () =>
   it('a draft that is a draft but not only-me is still not called private', () => {
     const text = draftSavedMessage({ ...privateDraft, visibility: 'friends_only' });
     expect(text).not.toContain('Only you can see it');
-    expect(text).toContain('friends_only');
+    expect(text).toContain('friends only');
   });
 });
 

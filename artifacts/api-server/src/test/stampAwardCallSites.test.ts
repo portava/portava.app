@@ -152,7 +152,7 @@ const REGISTRY: readonly Site[] = [
     args: /definitionSlug: "first_event_hosted"/,
     slugs: ["first_event_hosted"],
     basis: "action_itself",
-    guard: /params: \{ location: "hosting your first event", stampId: r\.userStampId \}/,
+    guard: /params: \{ achievement: "first_event_hosted", stampId: r\.userStampId \}/,
     why: "names publishing an event as host; no place",
   },
   {

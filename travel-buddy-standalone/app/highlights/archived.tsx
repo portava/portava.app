@@ -44,7 +44,7 @@ import {
 } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Archive, RotateCcw } from 'lucide-react-native';
+import { Archive, RotateCcw } from 'lucide-react-native'; import { ArrowLeft } from '../../src/components/icons/directional';
 import { color, space, radius, type as t } from '../../src/theme/tokens';
 import { DisplayMediaImage } from '../../src/components/ui/DisplayMediaImage';
 import { HighlightSourcesDisclosure } from '../../src/components/highlights/HighlightSourcesDisclosure';
@@ -53,7 +53,7 @@ import {
   unarchiveHighlight,
   type Highlight,
   type HighlightErrorKind,
-} from '../../src/services/highlights';
+} from '../../src/services/highlights'; import { tr } from '../../src/i18n/index.ts';
 
 /**
  * What the owner is told, per refusal reason. `degraded_unavailable` is the
@@ -64,15 +64,15 @@ import {
 function messageFor(kind: HighlightErrorKind | undefined, message?: string): string {
   switch (kind) {
     case 'degraded_unavailable':
-      return 'We couldn’t load your archived highlights. Please try again in a moment.';
+      return tr('stories.weCouldntLoadArchivedHighlightsPlease');
     case 'network_unreachable':
-      return 'You appear to be offline, so we couldn’t check your archive.';
+      return tr('stories.youAppearOfflineSoWeCouldntCheck2');
     case 'unauthenticated':
-      return 'Please sign in again to see your archive.';
+      return tr('stories.pleaseSignAgainSeeArchive');
     case 'config_error':
-      return 'Your archive isn’t available on this build.';
+      return tr('stories.yourArchiveIsntAvailableBuild');
     default:
-      return message ?? 'We couldn’t load your archived highlights.';
+      return message ?? tr('stories.weCouldntLoadArchivedHighlights');
   }
 }
 
@@ -107,7 +107,7 @@ export default function ArchivedHighlightsScreen() {
     const r = await unarchiveHighlight(id);
     setBusyId(null);
     if (!r.ok) {
-      Alert.alert('Not restored', messageFor(r.errorKind, r.message));
+      Alert.alert(tr('stories.notRestored'), messageFor(r.errorKind, r.message));
       return;
     }
     // The row leaves this list because the server accepted the write, not
@@ -118,10 +118,10 @@ export default function ArchivedHighlightsScreen() {
   return (
     <View style={s.screen}>
       <View style={[s.topBar, { paddingTop: insets.top + space.sm }]}>
-        <Pressable onPress={() => router.back()} hitSlop={10} accessibilityRole="button" accessibilityLabel="Go back">
+        <Pressable onPress={() => router.back()} hitSlop={10} accessibilityRole="button" accessibilityLabel={tr('common.goBack')}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
-        <Text style={s.title}>Archived highlights</Text>
+        <Text style={s.title}>{tr('stories.archivedHighlights')}</Text>
         <View style={s.spacer} />
       </View>
 
@@ -133,13 +133,13 @@ export default function ArchivedHighlightsScreen() {
         <View style={s.pad} testID="archived-highlights-unavailable">
           <Text style={s.notice}>{error}</Text>
           <Pressable onPress={() => void load()} style={s.retry} accessibilityRole="button" testID="archived-highlights-retry">
-            <Text style={s.retryText}>Try again</Text>
+            <Text style={s.retryText}>{tr('common.tryAgain')}</Text>
           </Pressable>
         </View>
       ) : (highlights ?? []).length === 0 ? (
         <View style={s.pad} testID="archived-highlights-empty">
           <Archive size={22} color={color.mute} />
-          <Text style={s.notice}>Nothing archived. Archived highlights stay here until you restore them.</Text>
+          <Text style={s.notice}>{tr('stories.nothingArchivedArchivedHighlightsStay')}</Text>
         </View>
       ) : (
         <ScrollView contentContainerStyle={s.list} testID="archived-highlights-list">
@@ -151,12 +151,12 @@ export default function ArchivedHighlightsScreen() {
                   width={56}
                   height={56}
                   style={s.thumb}
-                  alt={h.caption ?? 'Archived highlight'}
+                  alt={h.caption ?? tr('stories.archivedHighlight')}
                 />}
                 <View style={s.body}>
-                  <Text style={s.rowTitle} numberOfLines={1}>{h.caption ?? 'Highlight'}</Text>
+                  <Text style={s.rowTitle} numberOfLines={1}>{h.caption ?? tr('stories.highlight')}</Text>
                   <Text style={s.rowNote} numberOfLines={1}>
-                    {[h.locationName, h.locationCity, h.locationCountry].filter(Boolean).join(', ') || 'No location'}
+                    {[h.locationName, h.locationCity, h.locationCountry].filter(Boolean).join(', ') || tr('stories.noLocation')}
                   </Text>
                 </View>
                 {busyId === h.id ? (
@@ -168,10 +168,10 @@ export default function ArchivedHighlightsScreen() {
                     style={s.restore}
                     testID={`archived-highlight-restore-${h.id}`}
                     accessibilityRole="button"
-                    accessibilityLabel="Restore this highlight"
+                    accessibilityLabel={tr('stories.restoreThisHighlight')}
                   >
                     <RotateCcw size={16} color={color.ink} />
-                    <Text style={s.restoreText}>Restore</Text>
+                    <Text style={s.restoreText}>{tr('stories.restore')}</Text>
                   </Pressable>
                 )}
               </View>

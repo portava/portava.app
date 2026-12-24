@@ -1,0 +1,31 @@
+import type { inputPrompt as en } from "../en/inputPrompt.js";
+import type { Translation } from "../../index.js";
+
+export const inputPrompt: Translation<typeof en> = {
+  label_right_now: "Ngay bây giờ",
+  ask_right_now: "Tôi nên làm gì ngay bây giờ?",
+  label_tonight: "Tối nay",
+  ask_tonight: "Tối nay tôi nên làm gì?",
+  label_meet: "Gặp gỡ mọi người",
+  ask_meet: "Giúp tôi gặp gỡ mọi người ở gần: ai đang ở quanh đây và lúc này có hoạt động giao lưu nào?",
+  label_build_day: "Lên kế hoạch cho ngày của tôi",
+  ask_build_day: "Hãy lên kế hoạch cho phần còn lại của ngày hôm nay giúp tôi.",
+  label_surprise: "Làm tôi bất ngờ",
+  ask_surprise: "Hãy làm tôi bất ngờ với điều tôi chưa từng nghĩ tới.",
+  label_my_trip: "Chuyến đi của tôi",
+  ask_my_trip: "Chuyến đi của tôi đang ở tình trạng nào và tôi nên làm gì tiếp theo?",
+  label_eat_nearby: "Ăn ở gần đây",
+  ask_eat_nearby: "Tôi nên ăn ở đâu gần đây?",
+  label_after_this: "Sau chỗ này",
+  ask_after_this: "Sau chỗ này chúng tôi nên đi đâu?",
+  label_hidden_gem: "Viên ngọc ẩn",
+  ask_hidden_gem: "Tìm một viên ngọc ẩn.",
+  label_tonightIn: "Tối nay ở {city}",
+  ask_tonightIn: "Tối nay tôi nên đi đâu ở {city}?",
+  label_eatIn: "Ăn ở {city}",
+  ask_eatIn: "Tôi nên ăn ở đâu tại {city}?",
+  label_nextOnTrip: "Tiếp theo trong chuyến đi",
+  ask_nextOnTrip: "Tôi nên lên kế hoạch gì tiếp theo cho chuyến đi?",
+  label_again: "Đi {city} lần nữa",
+  ask_again: "Lên kế hoạch cho một chuyến đi {city} nữa",
+};

@@ -15,7 +15,7 @@ import type { SupabaseClient } from "@supabase/supabase-js"; import { expectedBa
 import { logger as rootLogger } from "../../lib/logger";
 import { digestId } from "../notifications/buddySafetyAlertNotifier.js";
 import { NotificationService } from "../notifications/NotificationService.js";
-import { NotificationRouter } from "../notifications/NotificationRouter.js";
+import { NotificationRouter } from "../notifications/NotificationRouter.js"; import { noticeLocale, noticeLocales, type LocalText } from "../notifications/noticeLanguage.js"; import type { ServerLocale } from "../../i18n/index.js";
 import type { SafeReturnSession, SafeReturnContact } from "./SafeReturnService";
 
 const logger = rootLogger.child({ service: "SafeReturnNotificationService" });
@@ -101,7 +101,7 @@ async function logNotificationEvent(
 
 // ── Context helpers ───────────────────────────────────────────────────────────
 
-async function fetchDisplayName(db: SupabaseClient, userId: string): Promise<string> {
+/** The name to show, or "": the notice then says "A traveler" in its reader's language. */ async function fetchDisplayName(db: SupabaseClient, userId: string): Promise<string> {
   try {
     const { data, error } = await db
       .from("profiles")
@@ -111,16 +111,16 @@ async function fetchDisplayName(db: SupabaseClient, userId: string): Promise<str
     if (error) {
       logger.warn({ err: error, userId }, "fetchDisplayName: profiles read failed — alert will name 'A traveler'");
     }
-    return (data as any)?.display_name ?? "A traveler";
+    return (data as any)?.display_name ?? "";
   } catch {
-    return "A traveler";
+    return "";
   }
 }
 
 /**
- * Returns city/country from user_location_state. Never returns exact GPS.
+ * Returns city/country from user_location_state, or UNKNOWN_AREA. Never returns exact GPS.
  *
- * "an unknown area" is the honest string for BOTH "we hold no location for this
+ * "an unknown area" (what the notice says for UNKNOWN_AREA) is the honest string for BOTH "we hold no location for this
  * person" and "we could not read it" — the recipient of a missed-check-in alert
  * is told the truth either way, and there is no reassuring reading of it. What
  * was missing is the operator half: an unreadable `user_location_state` looked
@@ -140,14 +140,14 @@ async function fetchAreaLabel(db: SupabaseClient, userId: string): Promise<strin
         { err: error, userId },
         "fetchAreaLabel: user_location_state unreadable — alert will say 'an unknown area'",
       );
-      return "an unknown area";
+      return UNKNOWN_AREA;
     }
     const parts: string[] = [];
     if ((data as any)?.city)    parts.push((data as any).city);
     if ((data as any)?.country) parts.push((data as any).country);
-    return parts.length > 0 ? parts.join(", ") : "an unknown area";
+    return parts.length > 0 ? parts.join(", ") : UNKNOWN_AREA;
   } catch {
-    return "an unknown area";
+    return UNKNOWN_AREA;
   }
 }
 
@@ -238,9 +238,9 @@ async function createAndRoute(
   db: SupabaseClient,
   userId: string,
   eventType: string,
-  params: Record<string, string>,
+  params: Record<string, LocalText>,
   sessionId: string,
-  missedAt?: string | null,
+  missedAt?: string | null, locale?: ServerLocale, // of the recipient, when several are told at once
 ): Promise<boolean> {
   // A timer can be extended after a miss. One recipient may also be both
   // host and crew. Use the persisted miss instant, never the retry clock.
@@ -259,7 +259,7 @@ async function createAndRoute(
     const router = new NotificationRouter(db);
     const notification = await svc.create({
       ...(id ? { idempotentId: id, dedupNotBefore: new Date(instant).toISOString() } : {}),
-      userId,
+      userId, locale,
       eventType,
       params,
       sourceType: "safe_return_session",
@@ -329,22 +329,22 @@ export async function notifyTrustedCircle(
   }
 
   const { planItemId } = session;
-  const [userName, area, planPlace, blocked] = await Promise.all([
+  const [userName, area, planPlace, blocked, locales] = await Promise.all([
     fetchDisplayName(db, session.userId),
     fetchAreaLabel(db, session.userId),
     planItemId ? askAgain<PlanPlace>(() => readPlanPlace(db, planItemId, session.userId), "unchecked") : "none" as const,
-    blocksOf(db, session),
+    blocksOf(db, session), noticeLocales(db, contacts.map((c) => c.contactUserId ?? "")),
   ]);
   if (await checkedInSince(db, session)) return CHECKED_IN;
 
   // Repair 3 (review of 2026-12-19): the traveller's own time zone, named in the text; UTC, named, when none is known.
   // Before: the server's zone with no name (22:30 in Da Nang read "03:30 PM" from a server in UTC).
-  const missedTime = expectedBackTime(session.timerEndAt, await travellerTimeZone(db, session.userId));
+  const zone = await travellerTimeZone(db, session.userId), missedTime: LocalText = (locale) => expectedBackTime(session.timerEndAt, zone, locale);
   const placeUnchecked = planPlace === "unchecked";
-  const locationPhrase = typeof planPlace === "object" ? `around ${planPlace.name} in ${area}`
-    : placeUnchecked ? `${area} ${PLAN_UNCHECKED}` : area;
+  const location: Whereabouts = typeof planPlace === "object" ? { place: planPlace.name, area }
+    : placeUnchecked ? { area, ...PLAN_UNCHECKED } : { area };
   // Whom the place may be told is not known without the blocks: nobody gets it, and a plan is still said to be there.
-  const areaFor = (contactId: string) => (!blocked ? (planPlace === "none" ? UNKNOWN_AREA : `${UNKNOWN_AREA} ${PLAN_UNCHECKED}`) : blocked.has(contactId) ? UNKNOWN_AREA : locationPhrase);
+  const whereFor = (contactId: string): Whereabouts => (!blocked ? (planPlace === "none" ? { area: UNKNOWN_AREA } : { area: UNKNOWN_AREA, ...PLAN_UNCHECKED }) : blocked.has(contactId) ? { area: UNKNOWN_AREA } : location);
   if (placeUnchecked) logger.error({ sessionId: session.id, code: "plan_place_unchecked" }, "notifyTrustedCircle: the place of the traveller's plan could not be checked; the alert goes out and says so");
 
   const inAppContacts = contacts.filter(
@@ -355,9 +355,9 @@ export async function notifyTrustedCircle(
     inAppContacts.map((c) =>
       createAndRoute(db, c.contactUserId!, "safe_return.trusted_circle_alert", {
         travelerName: userName,
-        area: areaFor(c.contactUserId!),
+        ...whereFor(c.contactUserId!),
         missedTime,
-      }, session.id, session.lastPromptAt),
+      }, session.id, session.lastPromptAt, locales.get(c.contactUserId!)),
     ),
   );
 
@@ -435,7 +435,7 @@ export async function notifyHost(
       travelerName: userName,
       area: placeFor(hostId, area),
       // The traveller's own time zone, named (expectedBackTime.ts).
-      missedTime: expectedBackTime(session.timerEndAt, await travellerTimeZone(db, session.userId)),
+      missedTime: await travellerTimeZone(db, session.userId).then((zone): LocalText => (locale) => expectedBackTime(session.timerEndAt, zone, locale)),
       // (line kept)
     }, session.id, session.lastPromptAt);
 
@@ -499,10 +499,10 @@ export async function notifyTripCrew(
       fetchDisplayName(db, session.userId),
       fetchAreaLabel(db, session.userId),
     ]);
-    const memberIds = onTrip.map((m) => m.user_id as string); const placeFor = groupUnread ? () => UNKNOWN_AREA : await placeReader(db, session); if (await checkedInSince(db, session)) return CHECKED_IN;
+    const memberIds = onTrip.map((m) => m.user_id as string); const languages = noticeLocales(db, memberIds); const placeFor = groupUnread ? () => UNKNOWN_AREA : await placeReader(db, session); const locales = await languages; if (await checkedInSince(db, session)) return CHECKED_IN;
 
     // The traveller's own time zone, named (expectedBackTime.ts).
-    const missedTime = expectedBackTime(session.timerEndAt, await travellerTimeZone(db, session.userId));
+    const zone = await travellerTimeZone(db, session.userId), missedTime: LocalText = (locale) => expectedBackTime(session.timerEndAt, zone, locale);
     // (line kept)
 
     const results = await Promise.all(
@@ -511,7 +511,7 @@ export async function notifyTripCrew(
           travelerName: userName,
           area: placeFor(id, area),
           missedTime,
-        }, session.id, session.lastPromptAt),
+        }, session.id, session.lastPromptAt, locales.get(id)),
       ),
     );
 
@@ -562,9 +562,9 @@ async function checkedInSince(db: SupabaseClient, session: SafeReturnSession): P
   }
 }
 
-const UNKNOWN_AREA = "an unknown area";
+/** No area: the notice says "an unknown area" in its reader's language. */ const UNKNOWN_AREA = ""; /** What the alert says of the place; the template chooses the sentence. */ type Whereabouts = { area: string; place?: string; planUnchecked?: string };
 /** Said to a trusted contact when there was a plan and its place could not be checked: the alert must not read like that of a session without one. */
-const PLAN_UNCHECKED = "(they had a plan, but we could not check its place)";
+const PLAN_UNCHECKED = { planUnchecked: "yes" };
 
 /** Everybody in a block with the traveller, in either direction (lib/blocks.ts). null: not read, also not when asked again. */
 async function blocksOf(db: SupabaseClient, session: SafeReturnSession): Promise<Set<string> | null> {
@@ -630,12 +630,12 @@ export async function safeReturnAlertWithoutPlace(db: SupabaseClient, sessionId:
   } catch { /* hidden below */ }
   const allowed = travellerId ? await placeStillAllowed(db, sessionId, travellerId, how, recipientId) : false;
   if (allowed === true) return null;
-  const { renderTemplate } = await import("../notifications/NotificationTemplateService.js");
+  const { renderTemplate } = await import("../notifications/NotificationTemplateService.js"); const languageNow = noticeLocale(db, recipientId);
   const rendered = renderTemplate("safe_return.trusted_circle_alert", {
-    travelerName: travellerId ? await fetchDisplayName(db, travellerId) : "A traveler",
-    area: allowed === "contact, blocks unread" && planItemId && travellerId && (await readPlanPlace(db, planItemId, travellerId)) !== "none" ? `${UNKNOWN_AREA} ${PLAN_UNCHECKED}` : UNKNOWN_AREA,
-    missedTime: expectedBackTime(timerEndAt, await travellerTimeZone(db, travellerId)),
-  });
+    travelerName: travellerId ? await fetchDisplayName(db, travellerId) : "",
+    area: UNKNOWN_AREA, ...(allowed === "contact, blocks unread" && planItemId && travellerId && (await readPlanPlace(db, planItemId, travellerId)) !== "none" ? PLAN_UNCHECKED : {}),
+    missedTime: expectedBackTime(timerEndAt, await travellerTimeZone(db, travellerId), await languageNow),
+  }, await languageNow);
   // The template is registered in this repository; without it the queued text is all there is, and it names the place.
   if (!rendered) throw new Error("safe_return.trusted_circle_alert template missing");
   return { title: rendered.title, body: rendered.body };

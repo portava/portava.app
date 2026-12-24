@@ -20,7 +20,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFeatureFlags } from '../../../context/FeatureFlagsContext.tsx';
 import { SettingsSection, ToggleRow } from '../../../components/settings/SettingsUI.tsx';
 import { REQUEST_A_VIEW_FLAG } from './RequestAViewPrompt.tsx';
-import { setContributorViewOptIn, resolveOptInAfterRequest } from '../services/viewRequest.ts';
+import { setContributorViewOptIn, resolveOptInAfterRequest } from '../services/viewRequest.ts'; import { tr } from '../../../i18n/index.ts';
 
 /** On-device memory of the user's own last opt-in choice (no server read-back). */
 export const OPT_IN_STORAGE_KEY = 'media.viewContributor.optedIn';
@@ -80,12 +80,12 @@ export function ContributorViewOptInToggle({ city = null }: ContributorViewOptIn
 
   return (
     <SettingsSection
-      title="Contributing live views"
-      subtitle="When you’re at a place, you may occasionally be asked to share a current photo so others see what’s happening now. Off by default — turn it off any time."
+      title={tr('media.contributingLiveViews')}
+      subtitle={tr('media.whenYourePlaceMayOccasionallyAskedShare')}
     >
       <ToggleRow
-        title="Offer to share a live view"
-        subtitle={optedIn ? 'You may be asked when you’re near a place that needs a fresh view.' : 'You won’t be asked to contribute views.'}
+        title={tr('media.offerShareLiveView')}
+        subtitle={optedIn ? tr('media.youMayAskedWhenYoureNearPlace') : tr('media.youWontAskedContributeViews')}
         value={optedIn}
         onValueChange={onToggle}
         disabled={busy}

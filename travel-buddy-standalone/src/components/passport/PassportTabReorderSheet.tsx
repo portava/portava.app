@@ -12,7 +12,7 @@ import {
   View, Text, Modal, Pressable, StyleSheet, Animated,
   PanResponder, ActivityIndicator, Alert, ScrollView,
 } from 'react-native';
-import { GripVertical, RotateCcw, ChevronLeft, ChevronRight } from 'lucide-react-native';
+import { GripVertical, RotateCcw } from 'lucide-react-native'; import { ChevronLeft, ChevronRight } from '../icons/directional.tsx'; import { isRTL } from '../../i18n/index.ts';
 import { updateMyProfile } from '../../services/profile.ts';
 import {
   CANONICAL_TAB_ORDER, TAB_LABELS, isCanonicalTabOrder, resolveTabOrder,
@@ -20,7 +20,7 @@ import {
 } from './passportTabs.ts';
 import { PP, PP_LABEL } from '../../theme/passportTokens.ts';
 import { space, radius, type as t } from '../../theme/tokens.ts';
-import { PassportReorderRowIndex } from './PassportReorderRowIndex.tsx';
+import { PassportReorderRowIndex } from './PassportReorderRowIndex.tsx'; import { tr } from '../../i18n/index.ts';
 
 const ROW_HEIGHT = 56;
 
@@ -113,7 +113,7 @@ export function PassportTabReorderSheet({ visible, initialOrder, onClose, onSave
     const res = await updateMyProfile({ passportTabOrder: canonical ? null : order });
     setSaving(false);
     if (!res.ok) {
-      Alert.alert('Could not save tab order', res.message ?? 'Please try again.');
+      Alert.alert(tr('passport.couldNotSaveTabOrder'), res.message ?? tr('common.pleaseTryAgain'));
       return;
     }
     onSaved(order);
@@ -125,9 +125,9 @@ export function PassportTabReorderSheet({ visible, initialOrder, onClose, onSave
       <Pressable style={rs.overlay} onPress={onClose} />
       <View style={rs.sheet}>
         <View style={rs.handle} />
-        <Text style={rs.title}>Arrange your tabs</Text>
+        <Text style={rs.title}>{tr('passport.arrangeYourTabs')}</Text>
         <Text style={rs.subtitle}>
-          Drag or use the arrows to choose the order visitors see your Passport content in.
+          {tr('passport.dragUseArrowsChooseOrderVisitorsSee')}
         </Text>
 
         {/* ── Live tab bar preview ── */}
@@ -172,7 +172,7 @@ export function PassportTabReorderSheet({ visible, initialOrder, onClose, onSave
                   onPress={() => moveTab(key, -1)}
                   disabled={index === 0}
                   hitSlop={8}
-                  accessibilityLabel={`Move ${TAB_LABELS[key]} left`}
+                  accessibilityLabel={isRTL() ? tr('passport.moveRight', { tabLabel: TAB_LABELS[key] }) : tr('passport.moveLeft', { tabLabel: TAB_LABELS[key] })}
                 >
                   <ChevronLeft size={16} color={index === 0 ? PP.borderLight : PP.inkMuted} />
                 </Pressable>
@@ -181,7 +181,7 @@ export function PassportTabReorderSheet({ visible, initialOrder, onClose, onSave
                   onPress={() => moveTab(key, 1)}
                   disabled={index === order.length - 1}
                   hitSlop={8}
-                  accessibilityLabel={`Move ${TAB_LABELS[key]} right`}
+                  accessibilityLabel={isRTL() ? tr('passport.moveLeft', { tabLabel: TAB_LABELS[key] }) : tr('passport.moveRight', { tabLabel: TAB_LABELS[key] })}
                 >
                   <ChevronRight size={16} color={index === order.length - 1 ? PP.borderLight : PP.inkMuted} />
                 </Pressable>
@@ -190,7 +190,7 @@ export function PassportTabReorderSheet({ visible, initialOrder, onClose, onSave
                 <View
                   {...makeResponder(key).panHandlers}
                   style={rs.grip}
-                  accessibilityLabel={`Drag to reorder ${TAB_LABELS[key]}`}
+                  accessibilityLabel={tr('passport.dragToReorder', { tabLabel: TAB_LABELS[key] })}
                 >
                   <GripVertical size={20} color={PP.inkMuted} />
                 </View>
@@ -202,18 +202,18 @@ export function PassportTabReorderSheet({ visible, initialOrder, onClose, onSave
         <View style={rs.footer}>
           <Pressable style={rs.resetBtn} onPress={handleReset} disabled={saving}>
             <RotateCcw size={14} color={PP.inkMuted} />
-            <Text style={rs.resetText}>Reset</Text>
+            <Text style={rs.resetText}>{tr('common.reset')}</Text>
           </Pressable>
           <Pressable
             style={[rs.saveBtn, saving && { opacity: 0.6 }]}
             onPress={handleSave}
             disabled={saving}
             accessibilityRole="button"
-            accessibilityLabel="Save tab order"
+            accessibilityLabel={tr('passport.saveTabOrder')}
           >
             {saving
               ? <ActivityIndicator size="small" color={PP.paper} />
-              : <Text style={rs.saveText}>Save order</Text>}
+              : <Text style={rs.saveText}>{tr('passport.saveOrder')}</Text>}
           </Pressable>
         </View>
       </View>
@@ -273,7 +273,7 @@ const rs = StyleSheet.create({
   arrowBtn: {
     paddingVertical: 10, paddingHorizontal: 4,
   },
-  grip: { paddingVertical: 14, paddingLeft: 8, paddingRight: 0 },
+  grip: { paddingVertical: 14, paddingStart: 8, paddingEnd: 0 },
 
   // Footer
   footer: {

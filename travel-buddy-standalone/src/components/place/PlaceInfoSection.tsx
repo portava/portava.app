@@ -22,13 +22,13 @@
 import React, { useState } from 'react';
 import { View, Text, Pressable, StyleSheet, Linking } from 'react-native';
 import { Phone, Globe, MapPin, Clock, Tag, ChevronDown, ChevronUp, AlertCircle } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
-import type { CanonicalPlace, NormalizedOpeningHours } from '../../types/canonicalPlace.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { ltrText, tr } from '../../i18n/index.ts'; import { chipWord } from '../../features/discovery/placeWords.ts';
+import type { CanonicalPlace, NormalizedOpeningHours } from '../../types/canonicalPlace.ts'; import { formatStoredClock, inWeekOrder, weekdayName } from '../../i18n/index.ts';
 
 // ── Day labels ────────────────────────────────────────────────────────────────
 
-const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+/** The days of the list, 0 for Sunday. */
+const DAYS = [0, 1, 2, 3, 4, 5, 6];
 
 // ── Provisional disclaimer ────────────────────────────────────────────────────
 
@@ -36,7 +36,7 @@ function ProvisionalNote() {
   return (
     <View style={pi.provisionalRow}>
       <AlertCircle size={10} color={color.faint} />
-      <Text style={pi.provisionalText}>Provisional — verify on arrival</Text>
+      <Text style={pi.provisionalText}>{tr('discovery.provisionalVerifyOnArrival')}</Text>
     </View>
   );
 }
@@ -55,13 +55,13 @@ function HoursDisplay({ hours }: { hours: NormalizedOpeningHours }) {
         onPress={() => setExpanded((v) => !v)}
         hitSlop={8}
         accessibilityRole="button"
-        accessibilityLabel={expanded ? 'Collapse opening hours' : 'Expand opening hours'}
+        accessibilityLabel={expanded ? tr('discovery.collapseOpeningHours') : tr('discovery.expandOpeningHours')}
       >
         <Clock size={13} color={color.deep} />
         <Text style={[pi.infoText, pi.infoLink]}>
           {todayEntry
-            ? `${DAY_SHORT[today]}: ${todayEntry.open} – ${todayEntry.close}`
-            : 'Hours not available'}
+            ? `${weekdayName(today)}: ${formatStoredClock(todayEntry.open)} – ${formatStoredClock(todayEntry.close)}`
+            : tr('discovery.hoursNotAvailable')}
         </Text>
         {expanded
           ? <ChevronUp size={13} color={color.mute} />
@@ -70,14 +70,14 @@ function HoursDisplay({ hours }: { hours: NormalizedOpeningHours }) {
 
       {expanded && (
         <View style={pi.fullHoursTable}>
-          {DAY_NAMES.map((dayName, dayIdx) => {
+          {inWeekOrder(DAYS, (d) => d).map((dayIdx) => { const dayName = weekdayName(dayIdx, 'long');
             const entry = hours.find((h) => h.dayOfWeek === dayIdx);
             const isToday = dayIdx === today;
             return (
               <View key={dayIdx} style={[pi.dayRow, isToday && pi.dayRowToday]}>
                 <Text style={[pi.dayName, isToday && pi.dayNameToday]}>{dayName}</Text>
                 <Text style={[pi.dayHours, isToday && pi.dayNameToday]}>
-                  {entry ? `${entry.open} – ${entry.close}` : 'Closed'}
+                  {entry ? `${formatStoredClock(entry.open)} – ${formatStoredClock(entry.close)}` : tr('discovery.closed')}
                 </Text>
               </View>
             );
@@ -119,7 +119,7 @@ export interface PlaceInfoSectionProps {
 
 export function PlaceInfoSection({ place, description, category, supplemental = false, phone: phoneProp, website: websiteProp, openingHours: openingHoursProp }: PlaceInfoSectionProps) {
   const desc    = description ?? place?.description ?? null;
-  const cat     = category ?? (place?.category ? String(place.category).replace(/_/g, ' ') : null);
+  const cat     = category ?? place?.category ? chipWord(String(category ?? place?.category)) : null;
   const phone   = phoneProp ?? place?.phone ?? null;
   const website = websiteProp ?? place?.website ?? null;
   const address = place?.formattedAddress ?? place?.address ?? null;
@@ -131,7 +131,7 @@ export function PlaceInfoSection({ place, description, category, supplemental = 
     if (!hours) return null;
     return (
       <View style={pi.container}>
-        <Text style={pi.sectionLabel}>Opening Hours</Text>
+        <Text style={pi.sectionLabel}>{tr('discovery.openingHours')}</Text>
         <HoursDisplay hours={hours} />
       </View>
     );
@@ -168,7 +168,7 @@ export function PlaceInfoSection({ place, description, category, supplemental = 
             Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${q}`).catch(() => {});
           }}
           accessibilityRole="button"
-          accessibilityLabel={`Open ${address} in maps`}
+          accessibilityLabel={tr('discovery.openInMaps', { address })}
         >
           <MapPin size={13} color={color.deep} />
           <Text style={[pi.infoText, pi.infoLink]} numberOfLines={3}>{address}</Text>
@@ -181,10 +181,10 @@ export function PlaceInfoSection({ place, description, category, supplemental = 
           style={pi.infoRow}
           onPress={() => Linking.openURL(`tel:${phone}`).catch(() => {})}
           accessibilityRole="button"
-          accessibilityLabel={`Call ${phone}`}
+          accessibilityLabel={tr('discovery.call', { phone })}
         >
           <Phone size={13} color={color.deep} />
-          <Text style={[pi.infoText, pi.infoLink]}>{phone}</Text>
+          <Text style={[pi.infoText, pi.infoLink]}>{ltrText(phone)}</Text>
         </Pressable>
       ) : null}
 
@@ -194,7 +194,7 @@ export function PlaceInfoSection({ place, description, category, supplemental = 
           style={pi.infoRow}
           onPress={() => Linking.openURL(website).catch(() => {})}
           accessibilityRole="button"
-          accessibilityLabel="Open website"
+          accessibilityLabel={tr('discovery.openWebsite')}
         >
           <Globe size={13} color={color.deep} />
           <Text style={[pi.infoText, pi.infoLink]} numberOfLines={1}>

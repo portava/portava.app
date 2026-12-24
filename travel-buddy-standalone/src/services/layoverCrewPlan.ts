@@ -13,7 +13,7 @@ import { freshToken } from './apiToken.ts';
 import {
   parseCrewPlanPropose, parseCrewPlanRead,
   type CrewPlanProposal, type CrewPlanProposeOutcome, type CrewPlanRead,
-} from './layoverCrewPlanContract.ts';
+} from './layoverCrewPlanContract.ts'; import { tr } from '../i18n/index.ts';
 export * from './layoverCrewPlanContract.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -36,20 +36,20 @@ async function call(url: string, init: RequestInit = {}): Promise<{ status: numb
 
 export async function getCrewPlan(sessionId: string): Promise<CrewPlanRead> {
   const r = await call(planUrl(sessionId));
-  if (!r) return { ok: false, message: 'Could not reach Portava to load your crew plan.' };
+  if (!r) return { ok: false, message: tr('layover.couldNotReachPortavaLoadCrewPlan') };
   return parseCrewPlanRead(r.status, r.json);
 }
 
 export async function proposeCrewPlan(sessionId: string, proposal: CrewPlanProposal): Promise<CrewPlanProposeOutcome> {
   const r = await call(planUrl(sessionId), { method: 'POST', body: JSON.stringify(proposal) });
-  if (!r) return { ok: false, notCertified: null, message: 'Could not reach Portava. Nothing was saved — try again.' };
+  if (!r) return { ok: false, notCertified: null, message: tr('layover.couldNotReachPortavaNothingSavedTry') };
   return parseCrewPlanPropose(r.status, r.json);
 }
 
 export async function withdrawCrewPlan(sessionId: string): Promise<{ ok: true } | { ok: false; message: string }> {
   const r = await call(planUrl(sessionId), { method: 'DELETE' });
-  if (!r) return { ok: false, message: 'Could not reach Portava. Nothing was changed — try again.' };
+  if (!r) return { ok: false, message: tr('layover.couldNotReachPortavaNothingChangedTry') };
   const j = r.json as { ok?: unknown; message?: unknown } | null;
   if (r.status >= 200 && r.status < 300 && j?.ok === true) return { ok: true };
-  return { ok: false, message: typeof j?.message === 'string' ? j.message : 'The plan could not be withdrawn. Please try again.' };
+  return { ok: false, message: typeof j?.message === 'string' ? j.message : tr('layover.thePlanCouldNotWithdrawnPleaseTry') };
 }

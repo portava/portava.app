@@ -1,6 +1,6 @@
 import type { MessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import { nearbyCommand, gotNoAnswer, nearbyRssiBucket, parseNearbyResult, NEARBY_CONSENT_VERSION, type NearbyPeer } from './tripNearby.ts';
-import { tripNearbyNative, type NearbyNative } from './tripNearbyNative.ts';
+import { tripNearbyNative, type NearbyNative } from './tripNearbyNative.ts'; import { tr } from '../i18n/index.ts';
 export type NearbyRunState='starting'|'active'|'stopped'|'unavailable';
 let currentRun:{stop():Promise<void>}|null=null;
 let acquisitionGeneration=0;
@@ -33,13 +33,13 @@ export function createTripNearbyRun(options:{tripId:string;sessionId:string;owne
   const own=++generation;const requestedAt=Date.now();
   const result=parseNearbyResult(await command(options.tripId,action,{sessionId:options.sessionId,...(action==='start'?{consentVersion:NEARBY_CONSENT_VERSION,durationMinutes:options.durationMinutes}:{})},context()));
   if(!active||own!==generation||!options.owner.isCurrent())return;
-  if(result.state!=='active'||result.sessionId!==options.sessionId||!result.lease)throw new Error('Nearby sharing is no longer available.');
+  if(result.state!=='active'||result.sessionId!==options.sessionId||!result.lease)throw new Error(tr('trips.nearbySharingNoLongerAvailable'));
   const serverNow=Date.parse(result.serverNow);offset=serverNow-requestedAt;
   deadline=Math.min(deadline,requestedAt+Date.parse(result.expiresAt)-serverNow);
   if(!valid())return stop();
   const end=requestedAt+Date.parse(result.lease.expiresAt)-serverNow-500;
   updatePeers(result.peers,serverNow,requestedAt);
-  const renew=()=>{if(!valid()){void stop();return;}void native!.stop().then(()=>refreshLease('renew')).catch(()=>stop('Nearby checkpoints stopped. Try again.'));};
+  const renew=()=>{if(!valid()){void stop();return;}void native!.stop().then(()=>refreshLease('renew')).catch(()=>stop(tr('trips.nearbyCheckpointsStoppedTryAgain')));};
   // Starting a permission prompt in the last seconds of an epoch would hand
   // the module an already expired lease. Wait for the next rotating epoch.
   if(end-Date.now()<9000){rotate=setTimeout(renew,Math.max(100,end-Date.now()+600));return;}
@@ -54,9 +54,9 @@ export function createTripNearbyRun(options:{tripId:string;sessionId:string;owne
   try{
    const result=parseNearbyResult(await command(options.tripId,'read',{sessionId:options.sessionId},context()));
    if(!valid())return;
-   if(result.state!=='active'||result.sessionId!==options.sessionId)throw new Error('Nearby sharing ended.');
+   if(result.state!=='active'||result.sessionId!==options.sessionId)throw new Error(tr('trips.nearbySharingEnded'));
    updatePeers(result.peers,Date.parse(result.serverNow),requestedAt);
-  }catch(e){if(active&&!gotNoAnswer(e))void stop('Nearby checkpoints stopped because the connection could not be checked.');} // without an answer the lease (under a minute) still ends the session: it must be renewed
+  }catch(e){if(active&&!gotNoAnswer(e))void stop(tr('trips.nearbyCheckpointsStoppedBecauseConnection'));} // without an answer the lease (under a minute) still ends the session: it must be renewed
   finally{reading=false;}
  }
  const run={stop:()=>stop(),async start(){
@@ -65,23 +65,23 @@ export function createTripNearbyRun(options:{tripId:string;sessionId:string;owne
   if(currentRun&&currentRun!==run)await currentRun.stop();
   await radioRelease;
   if(acquisition!==acquisitionGeneration||abort.signal.aborted)return;
-  if(!native||!options.owner.isCurrent())throw new Error('Nearby Bluetooth is unavailable on this device.');
+  if(!native||!options.owner.isCurrent())throw new Error(tr('trips.nearbyBluetoothUnavailableDevice'));
   currentRun=run;active=true;deadline=Date.now()+options.durationMinutes*60000;options.onState('starting');
-  subscriptions.push(native.addListener('onState',value=>{if(active&&value?.state==='unavailable')void stop('Bluetooth is unavailable. Check permission and try again.');}));
+  subscriptions.push(native.addListener('onState',value=>{if(active&&value?.state==='unavailable')void stop(tr('trips.bluetoothUnavailableCheckPermission'));}));
   subscriptions.push(native.addListener('onCheckpoint',value=>{
    if(!valid()||observing||!/^[a-f0-9]{64}$/.test(value?.token)||!Number.isFinite(value.observedAtMs)||Math.abs(Date.now()-value.observedAtMs)>10000)return;
    const proximity=nearbyRssiBucket(value.rssi);if(!proximity)return;
    if(Date.now()-(seen.get(value.token)??0)<5000)return;
    if(seen.size>=64)seen.delete(seen.keys().next().value!);seen.set(value.token,Date.now());observing=true;
    void command(options.tripId,'observe',{sessionId:options.sessionId,token:value.token,proximity,observedAt:new Date(value.observedAtMs+offset).toISOString()},context())
-    .catch(e=>{if(active&&!gotNoAnswer(e))void stop('Nearby checkpoint delivery failed. Try again.');}).finally(()=>{observing=false;});
+    .catch(e=>{if(active&&!gotNoAnswer(e))void stop(tr('trips.nearbyCheckpointDeliveryFailedTryAgain'));}).finally(()=>{observing=false;});
   }));
   try{await refreshLease('start');lastRead=Date.now();if(active)poll=setInterval(()=>{
    if(!valid()){void stop();return;}
    const fresh=displayed.filter(p=>p.expires>Date.now());if(fresh.length!==displayed.length){displayed=fresh;options.onPeers(fresh.map(p=>p.peer));}
    if(Date.now()-lastRead>=5000)void read();
   },1000);}
-  catch{await stop('Nearby checkpoints could not start. Check Bluetooth permission and try again.');}
+  catch{await stop(tr('trips.nearbyCheckpointsCouldNotStartCheck'));}
  }};
  return run;
 }

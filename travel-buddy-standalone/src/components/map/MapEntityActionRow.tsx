@@ -39,7 +39,7 @@ import {
 } from 'lucide-react-native';
 import { StampIcon } from '../stamps/StampIcon.tsx';
 import { PortavaShareIcon } from '../icons/PortavaShareIcon.tsx';
-import { canonicalUrl } from '../../constants/canonicalUrl.ts';
+import { canonicalUrl } from '../../constants/canonicalUrl.ts'; import { tr, withoutMarks } from '../../i18n/index.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import type { MapEntity, MapEntityType } from '../../types/mapTypes.ts';
 import type { ModerationSubjectType } from '../../services/moderation.ts';
@@ -187,7 +187,7 @@ function getEntityName(entity: MapEntity): string {
     const country = (p as { country?: unknown }).country;
     if (typeof country === 'string' && country !== '') return country;
   }
-  return 'Place';
+  return tr('map.place');
 }
 
 /**
@@ -430,7 +430,7 @@ function ActionRowInner({
     const detailPath = (entity as any).detailRoute ?? '';
     try {
       await Share.share({
-        message: `Check out ${entityName} on Portava!\n${canonicalUrl(detailPath)}`,
+        message: `${withoutMarks(tr('system.shareNamed', { name: entityName }))}\n${canonicalUrl(detailPath)}`,
       });
     } catch {
       // User cancelled or share unavailable — silent.
@@ -448,20 +448,20 @@ function ActionRowInner({
         `/messages/${res.data.threadId}?threadType=direct&otherUserId=${encodeURIComponent(userId)}` as any,
       );
     } else {
-      Alert.alert('Could not open conversation', chatNotOpened(res));
+      Alert.alert(tr('map.couldNotOpenConversation'), chatNotOpened(res));
     }
   }, [userId, onBeforeNavigate]);
 
   const handleJoin = useCallback(async () => {
     const res = await rsvpEvent(rawEntityId, 'going');
     if (!res.ok) {
-      Alert.alert('Could not RSVP', (res as any).message ?? 'Please try again.');
+      Alert.alert(tr('map.couldNotRsvp'), (res as any).message ?? tr('common.pleaseTryAgain'));
     } else if ((res.data as any)?.status === 'waitlisted') {
       // Event is full — user was placed on the waitlist instead of confirmed.
       setRsvpState('waitlisted');
       const pos: number | undefined = (res.data as any)?.position ?? (res.data as any)?.myWaitlistPosition;
-      const posText = pos != null ? ` You are #${pos} on the waitlist.` : '';
-      Alert.alert("You're on the waitlist", `The event is full.${posText} We'll notify you if a spot opens up.`);
+      const text = pos != null ? tr('map.eventFullWaitlistPlace', { place: pos }) : tr('map.eventFullWaitlist');
+      Alert.alert(tr('map.youreOnTheWaitlist'), text);
       // Remove 'join' from capabilities so the button is hidden on remount.
       mapStore?.updateEntityCapabilities(
         entity.id,
@@ -483,7 +483,7 @@ function ActionRowInner({
           discovery: isRecommendation ? 'compass' : 'map',
         });
       });
-      Alert.alert("You're going!", 'Your RSVP has been confirmed.');
+      Alert.alert(tr('map.youreGoing'), tr('map.yourRsvpHasBeenConfirmed'));
       // Remove 'join' from capabilities so the button is hidden on remount
       // (the user has already RSVPed and shouldn't see the button again).
       mapStore?.updateEntityCapabilities(
@@ -504,10 +504,10 @@ function ActionRowInner({
 
   const handleBlock = useCallback(() => {
     if (!userId) return;
-    Alert.alert('Block user?', 'They will no longer be able to contact you.', [
-      { text: 'Cancel', style: 'cancel' },
+    Alert.alert(tr('map.blockUser'), tr('map.theyWillNoLongerAbleContact'), [
+      { text: tr('common.cancel'), style: 'cancel' },
       {
-        text: 'Block',
+        text: tr('common.block'),
         style: 'destructive',
         onPress: forThisAccount(() => { doBlock(userId); }),
       },
@@ -552,7 +552,7 @@ function ActionRowInner({
           <ActionBtn
             testID="map-action-save"
             icon={<StampIcon size={15} color={color.signal} />}
-            label="Save"
+            label={tr('common.save')}
             onPress={() => setWishlistOpen(true)}
           />
         )}
@@ -560,7 +560,7 @@ function ActionRowInner({
           <ActionBtn
             testID="map-action-share"
             icon={<PortavaShareIcon size={15} color={color.mute} />}
-            label="Share"
+            label={tr('common.share')}
             onPress={handleShare}
           />
         )}
@@ -568,7 +568,7 @@ function ActionRowInner({
           <ActionBtn
             testID="map-action-directions"
             icon={<Navigation size={15} color={color.mute} />}
-            label="Directions"
+            label={tr('map.directions')}
             onPress={() => {
               // §35 `route_started`, emitted BEFORE the handoff. openInMaps
               // hands the route to the platform maps app, so `external` is
@@ -591,7 +591,7 @@ function ActionRowInner({
           <ActionBtn
             testID="map-action-add-to-trip"
             icon={<CalendarPlus size={15} color={color.mute} />}
-            label="Add to plan"
+            label={tr('map.addToPlan')}
             onPress={() => {
               // Arm the confirmation watcher above; the event fires only if the
               // picker actually adds the stop.
@@ -618,10 +618,10 @@ function ActionRowInner({
             }
             label={
               rsvpState === 'going'
-                ? 'Going'
+                ? tr('map.going')
                 : rsvpState === 'waitlisted'
-                  ? 'Waitlisted'
-                  : 'Join'
+                  ? tr('map.waitlisted')
+                  : tr('common.join')
             }
             onPress={handleJoin}
             disabled={rsvpState != null}
@@ -635,7 +635,7 @@ function ActionRowInner({
                 ? <UserMinus size={15} color={color.mute} />
                 : <UserPlus size={15} color={color.mute} />
             }
-            label={followState.isFollowing ? 'Unfollow' : 'Follow'}
+            label={followState.isFollowing ? tr('common.unfollow') : tr('common.follow')}
             onPress={handleFollowToggle}
             disabled={followState.toggling}
           />
@@ -644,7 +644,7 @@ function ActionRowInner({
           <ActionBtn
             testID="map-action-book"
             icon={<Briefcase size={15} color={color.signal} />}
-            label="Book"
+            label={tr('map.book')}
             onPress={() => { onBeforeNavigate?.(); router.push(`/(rent-a-buddy)/buddy/${rawEntityId}` as any); }}
           />
         )}
@@ -652,7 +652,7 @@ function ActionRowInner({
           <ActionBtn
             testID="map-action-message"
             icon={<MessageCircle size={15} color={color.mute} />}
-            label="Message"
+            label={tr('common.message')}
             onPress={handleMessage}
           />
         )}
@@ -660,7 +660,7 @@ function ActionRowInner({
           <ActionBtn
             testID="map-action-report"
             icon={<Flag size={15} color={color.mute} />}
-            label="Report"
+            label={tr('common.report')}
             onPress={() => setReportOpen(true)}
           />
         )}
@@ -668,7 +668,7 @@ function ActionRowInner({
           <ActionBtn
             testID="map-action-block"
             icon={<Ban size={15} color="#DC2626" />}
-            label="Block"
+            label={tr('common.block')}
             onPress={handleBlock}
             destructive
           />

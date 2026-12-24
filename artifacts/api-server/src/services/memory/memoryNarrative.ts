@@ -164,7 +164,7 @@ function fmt(ms: number, opts: Intl.DateTimeFormatOptions, timeZone: string): st
  * else the year, else nothing. A summary that names the wrong day has invented a
  * fact, so it says less rather than guess.
  */
-export function occurrenceDate(m: Pick<NarrativeMemoryRow, "starts_at" | "location_lat" | "location_lng">): OccurrenceDate | null {
+export function occurrenceDate(m: Pick<NarrativeMemoryRow, "starts_at" | "location_lat" | "location_lng">, write: typeof fmt = fmt): OccurrenceDate | null {
   const ms = typeof m.starts_at === "string" ? Date.parse(m.starts_at) : Number.NaN;
   if (!Number.isFinite(ms)) return null;
   const lat = finiteCoordinate(m.location_lat, 90);
@@ -172,7 +172,7 @@ export function occurrenceDate(m: Pick<NarrativeMemoryRow, "starts_at" | "locati
   if (lat !== null && lng !== null) {
     try {
       const zone = tzLookup(lat, lng);
-      return { text: fmt(ms, DAY, zone), granularity: "day", basis: "place_time_zone" };
+      return { text: write(ms, DAY, zone), granularity: "day", basis: "place_time_zone" };
     } catch {
       // An unresolvable zone is "no zone": fall through to the bounded reading.
     }
@@ -180,8 +180,8 @@ export function occurrenceDate(m: Pick<NarrativeMemoryRow, "starts_at" | "locati
   const west = ms - 12 * 3600_000; // UTC−12
   const east = ms + 14 * 3600_000; // UTC+14
   for (const [opts, granularity] of [[DAY, "day"], [MONTH, "month"], [YEAR, "year"]] as const) {
-    const a = fmt(west, opts, "UTC");
-    if (a === fmt(east, opts, "UTC")) return { text: a, granularity, basis: "every_time_zone" };
+    const a = write(west, opts, "UTC");
+    if (a === write(east, opts, "UTC")) return { text: a, granularity, basis: "every_time_zone" };
   }
   return null;
 }

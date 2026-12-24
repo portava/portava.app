@@ -38,7 +38,7 @@ import {
   type DrawerResponse,
   type DrawerTab,
   type SearchResult,
-} from '../kinds/kindsApi.ts';
+} from '../kinds/kindsApi.ts'; import { codeText, tr } from '../../../i18n/index.ts';
 
 export interface ContentDrawerSheetProps {
   visible: boolean;
@@ -131,9 +131,9 @@ export function ContentDrawerSheet({
       <View style={styles.backdrop}>
         <View style={styles.sheet} testID="telegraph-content-drawer">
           <View style={styles.headerRow}>
-            <Text style={styles.heading}>Shared in this conversation</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={8}>
-              <Text style={styles.close}>Done</Text>
+            <Text style={styles.heading}>{tr('telegraph.sharedInThisConversation')}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('common.close')} onPress={onClose} hitSlop={8}>
+              <Text style={styles.close}>{tr('common.done')}</Text>
             </Pressable>
           </View>
 
@@ -141,28 +141,28 @@ export function ContentDrawerSheet({
             value={query}
             onChangeText={value => { resetSearch(); setQuery(value); }}
             onSubmitEditing={runSearch}
-            placeholder="Search this conversation"
+            placeholder={tr('telegraph.searchThisConversation')}
             placeholderTextColor={palette.mute}
             style={styles.search}
-            accessibilityLabel="Search this conversation"
+            accessibilityLabel={tr('telegraph.searchThisConversation')}
             testID="telegraph-drawer-search-input"
             returnKeyType="search"
           />
           {onAsk ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Ask this conversation a question"
+              accessibilityLabel={tr('telegraph.askConversationQuestion')}
               onPress={onAsk}
               testID="telegraph-drawer-ask"
               hitSlop={4}
             >
-              <Text style={styles.close}>Ask this conversation a question →</Text>
+              <Text style={styles.close}>{tr('telegraph.askConversationQuestion2')}</Text>
             </Pressable>
           ) : null}
 
           <View style={styles.tabRow}>
             <TabChip
-              label="ALL"
+              id="ALL" label={tr('telegraph.all')}
               active={tab === null}
               count={null}
               onPress={() => { setTab(null); resetSearch(); }}
@@ -171,7 +171,7 @@ export function ContentDrawerSheet({
             {DRAWER_TABS.map((name) => (
               <TabChip
                 key={name}
-                label={name}
+                id={name} label={TAB_WORDS[name]}
                 active={tab === name}
                 count={counts ? counts[name] : null}
                 onPress={() => { setTab(name); resetSearch(); }}
@@ -181,15 +181,15 @@ export function ContentDrawerSheet({
           </View>
 
           {loading || searching ? (
-            <View style={styles.center} accessibilityLabel="Loading shared content">
+            <View style={styles.center} accessibilityLabel={tr('telegraph.loadingSharedContent')}>
               <ActivityIndicator size="small" color={palette.operational} />
             </View>
           ) : null}
 
           {searchFailed || (failed && !loading && !searching && results === null) ? (
             <View><Text style={styles.empty} testID="telegraph-drawer-failed">
-              We could not read this conversation’s content. Try again.
-            </Text><Pressable accessibilityRole="button" onPress={() => { if (searchFailed) void runSearch(); if (failed) void load(tab); }} hitSlop={8}><Text style={[styles.close, { textAlign: 'center' }]}>Try again</Text></Pressable></View>
+              {tr('telegraph.weCouldNotReadConversationsContentTry')}
+            </Text><Pressable accessibilityRole="button" onPress={() => { if (searchFailed) void runSearch(); if (failed) void load(tab); }} hitSlop={8}><Text style={[styles.close, { textAlign: 'center' }]}>{tr('common.tryAgain')}</Text></Pressable></View>
           ) : null}
 
           {!searchFailed && !searching && results !== null ? (
@@ -197,15 +197,15 @@ export function ContentDrawerSheet({
               testID="telegraph-drawer-results"
               data={results}
               keyExtractor={(r) => r.id}
-              ListEmptyComponent={<Text style={styles.empty}>No matches</Text>}
+              ListEmptyComponent={<Text style={styles.empty}>{tr('telegraph.noMatches')}</Text>}
               renderItem={({ item }) => (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`Open message: ${item.snippet}`}
+                  accessibilityLabel={tr('telegraph.openMessage', { snippet: item.snippet })}
                   onPress={() => onOpenMessage?.(item.id)}
                   style={styles.row}
                 >
-                  <Text style={styles.rowTab}>{item.tab ?? 'TEXT'}</Text>
+                  <Text style={styles.rowTab}>{item.tab ? TAB_WORDS[item.tab] ?? item.tab : tr('telegraph.text')}</Text>
                   <Text style={styles.rowTitle} numberOfLines={2}>{item.snippet}</Text>
                 </Pressable>
               )}
@@ -219,19 +219,19 @@ export function ContentDrawerSheet({
               keyExtractor={(i: DrawerItem) => i.id}
               ListEmptyComponent={
                 <Text style={styles.empty}>
-                  {drawer ? 'Nothing shared here yet' : ''}
+                  {drawer ? tr('telegraph.nothingSharedHereYet') : ''}
                 </Text>
               }
               renderItem={({ item }) => (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`${item.tab}: ${item.title ?? 'item'}`}
+                  accessibilityLabel={tr('telegraph.objectNamed', { type: TAB_WORDS[item.tab] ?? item.tab, title: item.title ?? tr('telegraph.item') })}
                   onPress={() => onOpenMessage?.(item.id)}
                   style={styles.row}
                 >
-                  <Text style={styles.rowTab}>{item.tab}</Text>
+                  <Text style={styles.rowTab}>{TAB_WORDS[item.tab] ?? item.tab}</Text>
                   <Text style={styles.rowTitle} numberOfLines={2}>
-                    {item.links.length > 0 ? item.links[0] : (item.title ?? item.msgType)}
+                    {item.links.length > 0 ? item.links[0] : (item.title ?? codeText(item.msgType))}
                   </Text>
                 </Pressable>
               )}
@@ -240,7 +240,7 @@ export function ContentDrawerSheet({
 
           {drawer?.truncated ? (
             <Text style={styles.empty} testID="telegraph-drawer-truncated">
-              Showing the most recent {drawer.scanned} messages
+              {tr('telegraph.showingMostRecentMessages', { count: drawer.scanned })}
             </Text>
           ) : null}
         </View>
@@ -250,13 +250,13 @@ export function ContentDrawerSheet({
 }
 
 function TabChip({
-  label,
+  id, label,
   active,
   count,
   onPress,
   styles,
 }: {
-  label: string;
+  id: DrawerTab | 'ALL'; label: string;
   active: boolean;
   count: number | null;
   onPress: () => void;
@@ -269,7 +269,7 @@ function TabChip({
       accessibilityLabel={count === null ? label : `${label}, ${count}`}
       onPress={onPress}
       style={[styles.chip, active ? styles.chipActive : null]}
-      testID={`telegraph-drawer-tab-${label}`}
+      testID={`telegraph-drawer-tab-${id}`}
     >
       <Text style={[styles.chipText, active ? styles.chipTextActive : null]}>
         {count === null ? label : `${label} ${count}`}
@@ -329,3 +329,9 @@ function makeStyles(p: TelegraphPalette) {
 }
 
 export default ContentDrawerSheet;
+
+/** The tabs in words: the code of a tab is what the server is asked for. */
+const TAB_WORDS: Record<DrawerTab, string> = {
+  MEDIA: tr('telegraph.tabMedia'), PLACES: tr('telegraph.tabPlaces'), PORTAVA: tr('telegraph.tabPortava'), VOICE: tr('telegraph.tabVoice'),
+  GIFS: tr('telegraph.tabGifs'), LINKS: tr('telegraph.tabLinks'), FILES: tr('telegraph.tabFiles'),
+};

@@ -1,4 +1,4 @@
-import { captureMessagingOwnerRequest, messagingOwnerToken, type MessagingOwnerRequest } from './messagingOwnerRequest.ts'; import { markSignInMissing, signInMissing } from './signInMissing.ts'; import { answeredElsewhere } from '../lib/answerAddress.ts';
+import { captureMessagingOwnerRequest, messagingOwnerToken, type MessagingOwnerRequest } from './messagingOwnerRequest.ts'; import { markSignInMissing, signInMissing } from './signInMissing.ts'; import { answeredElsewhere } from '../lib/answerAddress.ts'; import { tr } from '../i18n/index.ts';
 
 export interface OwnedApiContext {
   owner?: MessagingOwnerRequest;
@@ -8,11 +8,11 @@ export interface OwnedApiContext {
 
 export function ownedApiEndpoint(path:string){
   const raw = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
-  if (!raw || /[\s\\?#@]/.test(raw)) throw new Error('A secure API origin is required.');
+  if (!raw || /[\s\\?#@]/.test(raw)) throw new Error(tr('ui.aSecureApiOriginRequired'));
   const base = new URL(raw);
-  if (base.protocol !== 'https:' || base.username || base.password || base.pathname !== '/' || !path.startsWith('/api/')) throw new Error('Invalid API endpoint.');
+  if (base.protocol !== 'https:' || base.username || base.password || base.pathname !== '/' || !path.startsWith('/api/')) throw new Error(tr('ui.invalidApiEndpoint'));
   const endpoint = new URL(path, base);
-  if (endpoint.origin !== base.origin || endpoint.hash || /[\\]/.test(path)) throw new Error('Invalid API endpoint.');
+  if (endpoint.origin !== base.origin || endpoint.hash || /[\\]/.test(path)) throw new Error(tr('ui.invalidApiEndpoint'));
   return endpoint;
 }
 
@@ -28,19 +28,19 @@ export async function fetchOwnedApi(path: string, options: OwnedApiContext & { m
   const current = () => {
     if (!owner?.isCurrent() || options.isCurrent?.() === false || options.signal?.aborted || controller.signal.aborted || Date.now() >= deadline) {
       controller.abort();
-      throw new Error('This request ended. Reopen the item and try again.');
+      throw new Error(tr('ui.thisRequestEndedReopenItemTryAgain'));
     }
   };
   async function bounded<T>(work: () => Promise<T>): Promise<T> {
     current();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let rejectCancelled: (reason: Error) => void = () => {};
-    const cancel = () => { controller.abort(); rejectCancelled(new Error('Request cancelled.')); };
+    const cancel = () => { controller.abort(); rejectCancelled(new Error(tr('ui.requestCancelled'))); };
     try {
       const cancelled = new Promise<never>((_resolve, reject) => {
         rejectCancelled = reject;
         options.signal?.addEventListener('abort', cancel, { once: true });
-        timer = setTimeout(() => { controller.abort(); reject(new Error('Request timed out. Try again.')); }, Math.max(1, deadline - Date.now()));
+        timer = setTimeout(() => { controller.abort(); reject(Object.assign(new Error(tr('ui.requestTimedOutTryAgain')), { name: 'TimeoutError' })); }, Math.max(1, deadline - Date.now()));
       });
       const result = await Promise.race([cancelled, work()]);
       current();
@@ -73,7 +73,7 @@ export async function fetchOwnedApi(path: string, options: OwnedApiContext & { m
         } catch { /* a missing or unsupported profiler cannot change dispatch */ }
       }
     }
-    if (!token) throw markSignInMissing(new Error('Sign in again to continue.')); if (options.mayLeave?.() === false) throw new Error('Request cancelled.');
+    if (!token) throw markSignInMissing(new Error(tr('ui.signAgainContinue'))); if (options.mayLeave?.() === false) throw new Error(tr('ui.requestCancelled'));
     const init: RequestInit = {
       method: options.method ?? 'GET', redirect: 'error', credentials: 'omit', cache: 'no-store', signal: controller.signal,
       headers: { ...options.headers, Authorization: `Bearer ${token}`, ...(options.body === undefined ? {} : { 'Content-Type': 'application/json' }) },
@@ -85,7 +85,7 @@ export async function fetchOwnedApi(path: string, options: OwnedApiContext & { m
     });
   } catch (error) {
     if (dispatchedAt !== undefined) throw error;
-    const unsent = new RequestNotSentError(error instanceof Error ? error.message : 'Request failed.');
+    const unsent = new RequestNotSentError(error instanceof Error ? error.message : tr('ui.requestFailed')); if (error instanceof Error) unsent.name = error.name; // who asks whether it was a time-out looks at the name, not at the words
     throw signInMissing(error) ? markSignInMissing(unsent) : unsent;
   }
   // Compare the transport's final URL directly with the exact URL we sent; a
@@ -93,6 +93,6 @@ export async function fetchOwnedApi(path: string, options: OwnedApiContext & { m
   // why response.url is never parsed again, stands with the shared check in
   // lib/answerAddress.ts.
   const timeToHeadersMs = Date.now() - dispatchedAt!;
-  if (answeredElsewhere(response, endpoint.href)) throw new Error('API request redirected.');
+  if (answeredElsewhere(response, endpoint.href)) throw new Error(tr('ui.apiRequestRedirected'));
   return { ok: response.ok, status: response.status, headers: response.headers, timeToHeadersMs, json: () => bounded(() => response.json()) };
 }

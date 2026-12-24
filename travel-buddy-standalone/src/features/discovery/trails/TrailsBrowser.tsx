@@ -14,7 +14,7 @@ import { color, space } from '../../../theme/tokens.ts';
 import { ds } from '../shared/discoveryStyles.ts';
 import { listTrails, listMyTrails, type Trail } from './trailsApi.ts';
 import { lifecycleNote, reviewNote, isUnderReview } from './trailModel.ts';
-import type { ApiRead } from '../shared/discoveryApi.ts'; import { useFeatureFlags } from '../../../context/FeatureFlagsContext.tsx';
+import type { ApiRead } from '../shared/discoveryApi.ts'; import { useFeatureFlags } from '../../../context/FeatureFlagsContext.tsx'; import { tr } from '../../../i18n/index.ts'; import { failureDetail } from '../../../lib/failureWords.ts';
 
 interface Props {
   initialDestination?: string | null;
@@ -31,7 +31,7 @@ export function TrailsBrowser({ initialDestination = null, onOpen, onCreate, onR
   const [read, setRead] = useState<ApiRead<Trail[]> | undefined>(undefined);
   // Lead ruling D-66: the person's own Trails under review are in no public list; they are shown here, to them.
   const [mine, setMine] = useState<ApiRead<Trail[]> | undefined>(undefined);
-  useEffect(() => { let live = true; void loadMine().then((r) => { if (live) setMine(r); }).catch(() => { if (live) setMine({ state: 'unavailable', detail: 'Connection interrupted. Please try again.' }); }); return () => { live = false; }; }, [loadMine]);
+  useEffect(() => { let live = true; void loadMine().then((r) => { if (live) setMine(r); }).catch(() => { if (live) setMine({ state: 'unavailable', detail: tr('gems.connectionInterruptedPleaseTryAgain') }); }); return () => { live = false; }; }, [loadMine]);
   const reviewing = mine?.state === 'ok' ? mine.data.filter((t) => isUnderReview(t.review)) : [];
 
   const generation = useRef(0);
@@ -42,7 +42,7 @@ export function TrailsBrowser({ initialDestination = null, onOpen, onCreate, onR
       const answer = await load({ q: query.trim(), destination: dest.trim(), limit: 50 });
       if (request === generation.current) setRead(answer);
     } catch {
-      if (request === generation.current) setRead({ state: 'unavailable', detail: 'Connection interrupted. Please try again.' });
+      if (request === generation.current) setRead({ state: 'unavailable', detail: tr('gems.connectionInterruptedPleaseTryAgain') });
     }
   }, [load]);
 
@@ -51,37 +51,37 @@ export function TrailsBrowser({ initialDestination = null, onOpen, onCreate, onR
   return (
     <KeyboardSafeView scrollViewProps={{ testID: 'trails-browser' }}>
       <TextInput
-        style={ds.input} value={q} onChangeText={setQ} placeholder="Search Trails"
+        style={ds.input} value={q} onChangeText={setQ} placeholder={tr('gems.searchTrails')}
         returnKeyType="search" onSubmitEditing={() => { void run(q, destination); }}
-        accessibilityLabel="Search Trails" testID="trails-search"
+        accessibilityLabel={tr('gems.searchTrails')} testID="trails-search"
       />
       <TextInput
-        style={ds.input} value={destination} onChangeText={setDestination} placeholder="City (optional)"
+        style={ds.input} value={destination} onChangeText={setDestination} placeholder={tr('gems.cityOptional')}
         returnKeyType="search" onSubmitEditing={() => { void run(q, destination); }}
-        accessibilityLabel="City to browse Trails in" testID="trails-destination"
+        accessibilityLabel={tr('gems.cityBrowseTrails')} testID="trails-destination"
       />
       <View style={ds.chips}>
         <Pressable style={ds.ghost} onPress={() => { void run(q, destination); }} accessibilityRole="button" testID="trails-search-go">
-          <Text style={ds.ghostText}>Search</Text>
+          <Text style={ds.ghostText}>{tr('common.search')}</Text>
         </Pressable>
         {creationOn ? <Pressable style={ds.ghost} onPress={() => onCreate(destination.trim() || null)} accessibilityRole="button" testID="trails-create">
-          <Text style={ds.ghostText}>Start a Trail</Text>
+          <Text style={ds.ghostText}>{tr('gems.startATrail')}</Text>
         </Pressable> : null}
       </View>
 
       {onReviewSuggestions ? <Pressable style={ds.button} accessibilityRole="button" testID="trails-review-suggestions" onPress={onReviewSuggestions}>
-        <Text style={ds.buttonText}>Review suggestions for your content</Text>
+        <Text style={ds.buttonText}>{tr('gems.reviewSuggestionsContent')}</Text>
       </Pressable> : null}
 
       {mine?.state === 'unavailable' ? (
-        <Text style={ds.notice} testID="trails-mine-unavailable">Your Trails waiting for review couldn't be loaded — {mine.detail}.</Text>
+        <Text style={ds.notice} testID="trails-mine-unavailable">{tr('gems.yourTrailsWaitingReviewCouldntLoaded', { detail: failureDetail(mine.detail) })}</Text>
       ) : reviewing.length > 0 ? (
         <View style={ds.card} testID="trails-mine-review">
-          <Text style={ds.heading}>Your Trails under review</Text>
+          <Text style={ds.heading}>{tr('gems.yourTrailsUnderReview')}</Text>
           {reviewing.map((trail, i) => (
             <Pressable
               key={trail.id} style={[ds.row, i > 0 && ds.rowDivider]} onPress={() => onOpen(trail.id)}
-              accessibilityRole="button" accessibilityLabel={`Open your Trail ${trail.title}`} testID={`trail-mine-${trail.id}`}
+              accessibilityRole="button" accessibilityLabel={tr('gems.openYourTrail', { title: trail.title })} testID={`trail-mine-${trail.id}`}
             >
               <RouteIcon size={18} color={color.mute} />
               <View style={{ flex: 1 }}>
@@ -96,24 +96,24 @@ export function TrailsBrowser({ initialDestination = null, onOpen, onCreate, onR
       {read === undefined ? (
         <ActivityIndicator style={{ margin: space.xl }} color={color.signal} testID="trails-loading" />
       ) : read.state === 'off' ? (
-        <Text style={ds.notice} testID="trails-off">Trails aren't available yet.</Text>
+        <Text style={ds.notice} testID="trails-off">{tr('gems.trailsArentAvailableYet')}</Text>
       ) : read.state === 'unavailable' ? (
         <View testID="trails-unavailable">
-          <Text style={ds.notice}>Trails couldn't be loaded — {read.detail}.</Text>
+          <Text style={ds.notice}>{tr('gems.trailsCouldntBeLoaded', { detail: failureDetail(read.detail) })}</Text>
           <Pressable onPress={() => { void run(q, destination); }} accessibilityRole="button" testID="trails-retry">
-            <Text style={[ds.link, { textAlign: 'center' }]}>Try again</Text>
+            <Text style={[ds.link, { textAlign: 'center' }]}>{tr('common.tryAgain')}</Text>
           </Pressable>
         </View>
       ) : read.data.length === 0 ? (
         <Text style={ds.notice} testID="trails-empty">
-          {(q.trim() || destination.trim() ? 'No Trails match.' : 'No Trails yet.') + (creationOn ? ' You can start one.' : '')}
+          {[tr(q.trim() || destination.trim() ? 'gems.noTrailsMatch' : 'gems.noTrailsYet'), creationOn && tr('gems.youCanStartOne')].filter(Boolean).join(' ')}
         </Text>
       ) : (
         <View style={ds.card}>
           {read.data.map((trail, i) => (
             <Pressable
               key={trail.id} style={[ds.row, i > 0 && ds.rowDivider]} onPress={() => onOpen(trail.id)}
-              accessibilityRole="button" accessibilityLabel={`Open Trail ${trail.title}`} testID={`trail-row-${trail.id}`}
+              accessibilityRole="button" accessibilityLabel={tr('gems.openTrail', { title: trail.title })} testID={`trail-row-${trail.id}`}
             >
               <RouteIcon size={18} color={color.deep} />
               <View style={{ flex: 1 }}>

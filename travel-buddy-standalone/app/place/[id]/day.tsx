@@ -1,14 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
-import { ChevronLeft, ChevronRight, CalendarDays, UsersRound } from 'lucide-react-native';
+import { CalendarDays, UsersRound } from 'lucide-react-native'; import { ChevronLeft, ChevronRight } from '../../../src/components/icons/directional';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getPlaceDay, getPlaceDayFeed } from '../../../src/services/places.ts';
 import type { PlaceDay, PlaceDayFeedItem } from '../../../src/types/placeLiving.ts';
 import { ContentMedia } from '../../../src/components/ui/ContentMedia.tsx';
 import { color, radius, space, type as t, typography } from '../../../src/theme/tokens.ts';
 import { useFeatureFlags } from '../../../src/context/FeatureFlagsContext.tsx';
-import { createPlaceDayRecap } from '../../../src/services/placeRecaps.ts';
+import { createPlaceDayRecap } from '../../../src/services/placeRecaps.ts'; import { formatStoredDay, formatTime, tr } from '../../../src/i18n/index.ts';
 
 function shiftDate(value: string, days: number): string {
   const date = new Date(`${value}T12:00:00Z`);
@@ -50,22 +50,22 @@ export default function PlaceDayScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['bottom']}>
-      <Stack.Screen options={{ title: day?.placeName ?? 'Place Day', headerShown: true }} />
+      <Stack.Screen options={{ title: day?.placeName ?? tr('discovery.placeDay'), headerShown: true }} />
       <View style={styles.dateBar}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Previous day" testID="place-day-previous" disabled={!navigation.previousDate} onPress={() => navigation.previousDate && setSelectedDate(navigation.previousDate)}><ChevronLeft color={navigation.previousDate ? color.deep : color.haze} /></Pressable>
-        <View style={styles.dateTitle}><CalendarDays size={16} color={color.deep} /><Text style={styles.dateText}>{activeDate}</Text></View>
-        <Pressable accessibilityRole="button" accessibilityLabel="Next day" testID="place-day-next" disabled={!navigation.nextDate} onPress={() => navigation.nextDate && setSelectedDate(navigation.nextDate)}><ChevronRight color={navigation.nextDate ? color.deep : color.haze} /></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('discovery.previousDay')} testID="place-day-previous" disabled={!navigation.previousDate} onPress={() => navigation.previousDate && setSelectedDate(navigation.previousDate)}><ChevronLeft color={navigation.previousDate ? color.deep : color.haze} /></Pressable>
+        <View style={styles.dateTitle}><CalendarDays size={16} color={color.deep} /><Text style={styles.dateText}>{formatStoredDay(activeDate)}</Text></View>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('discovery.nextDay')} testID="place-day-next" disabled={!navigation.nextDate} onPress={() => navigation.nextDate && setSelectedDate(navigation.nextDate)}><ChevronRight color={navigation.nextDate ? color.deep : color.haze} /></Pressable>
       </View>
       {day === undefined ? <View style={styles.center}><ActivityIndicator color={color.signal} /></View> : loadError === 'day' ? (
-        <View style={styles.center} testID="place-day-error"><Text style={styles.emptyTitle}>Couldn’t load this day</Text><Text style={styles.emptyBody}>Check your connection and try again.</Text><Pressable onPress={() => void load()} accessibilityRole="button" hitSlop={8}><Text style={styles.retry}>Try again</Text></Pressable></View>
+        <View style={styles.center} testID="place-day-error"><Text style={styles.emptyTitle}>{tr('discovery.couldntLoadThisDay')}</Text><Text style={styles.emptyBody}>{tr('common.checkConnectionTryAgain')}</Text><Pressable onPress={() => void load()} accessibilityRole="button" hitSlop={8}><Text style={styles.retry}>{tr('common.tryAgain')}</Text></Pressable></View>
       ) : !day ? (
-        <View style={styles.center}><Text style={styles.emptyTitle}>No Place Day yet</Text><Text style={styles.emptyBody}>There’s no eligible activity for this local date.</Text></View>
+        <View style={styles.center}><Text style={styles.emptyTitle}>{tr('discovery.noPlaceDayYet')}</Text><Text style={styles.emptyBody}>{tr('discovery.theresNoEligibleActivityLocalDate')}</Text></View>
       ) : (
         <ScrollView contentContainerStyle={styles.content}>
-          <Text style={styles.status}>{day.status === 'active' ? 'Happening today' : day.status === 'closing' ? 'Day is closing' : 'Archived day'}</Text>
-          {recapsEnabled && day.status !== 'active' ? <Pressable testID="create-place-recap" style={styles.recap} onPress={async () => { const result = await createPlaceDayRecap(day.id); if (result?.recap?.id) router.push(`/recaps/${result.recap.id}` as any); else Alert.alert('Recap not created', 'The travel recap could not be made right now. Try again.'); }}><Text style={styles.recapText}>Create travel recap</Text></Pressable> : null}
-           {momentsEnabled ? <Pressable testID="open-shared-moments" style={styles.moments} onPress={() => router.push({ pathname: '/place/[id]/moments', params: { id: placeId, placeDayId: day.id } } as any)}><UsersRound size={16} color={color.deep} /><Text style={styles.momentsText}>Shared Moments</Text></Pressable> : null}
-          {loadError === 'feed' ? <View style={styles.empty} testID="place-day-feed-error"><Text style={styles.emptyTitle}>Couldn’t load what was shared</Text><Pressable onPress={() => void load()} accessibilityRole="button" hitSlop={8}><Text style={styles.retry}>Try again</Text></Pressable></View> : items.length === 0 ? <View style={styles.empty}><Text style={styles.emptyTitle}>Nothing shared here yet</Text><Text style={styles.emptyBody}>Posts appear here only when they’re already visible to you.</Text></View> : items.map((item) => <DayPost key={item.id} item={item} timezone={day.timezone} />)}
+          <Text style={styles.status}>{day.status === 'active' ? tr('discovery.happeningToday') : day.status === 'closing' ? tr('discovery.dayIsClosing') : tr('discovery.archivedDay')}</Text>
+          {recapsEnabled && day.status !== 'active' ? <Pressable testID="create-place-recap" style={styles.recap} onPress={async () => { const result = await createPlaceDayRecap(day.id); if (result?.recap?.id) router.push(`/recaps/${result.recap.id}` as any); else Alert.alert(tr('discovery.recapNotCreated'), tr('discovery.theTravelRecapCouldNotMadeRight')); }}><Text style={styles.recapText}>{tr('discovery.createTravelRecap')}</Text></Pressable> : null}
+           {momentsEnabled ? <Pressable testID="open-shared-moments" style={styles.moments} onPress={() => router.push({ pathname: '/place/[id]/moments', params: { id: placeId, placeDayId: day.id } } as any)}><UsersRound size={16} color={color.deep} /><Text style={styles.momentsText}>{tr('discovery.sharedMoments')}</Text></Pressable> : null}
+          {loadError === 'feed' ? <View style={styles.empty} testID="place-day-feed-error"><Text style={styles.emptyTitle}>{tr('discovery.couldntLoadWhatShared')}</Text><Pressable onPress={() => void load()} accessibilityRole="button" hitSlop={8}><Text style={styles.retry}>{tr('common.tryAgain')}</Text></Pressable></View> : items.length === 0 ? <View style={styles.empty}><Text style={styles.emptyTitle}>{tr('discovery.nothingSharedHereYet')}</Text><Text style={styles.emptyBody}>{tr('discovery.postsAppearHereOnlyWhenTheyreAlready')}</Text></View> : items.map((item) => <DayPost key={item.id} item={item} timezone={day.timezone} />)}
         </ScrollView>
       )}
     </SafeAreaView>
@@ -74,9 +74,9 @@ export default function PlaceDayScreen() {
 
 function DayPost({ item, timezone }: { item: PlaceDayFeedItem; timezone: string }) {
   return <View style={styles.card}>
-    <ContentMedia uri={item.mediaUrl} thumbnailUri={item.thumbnailUrl} mediaType={item.mediaType} style={styles.image} alt={item.caption ?? 'Place Day photo'} />
-    {item.caption ? <Text style={styles.caption}>{item.caption}</Text> : <Text style={styles.muted}>Shared a moment</Text>}
-    <Text style={styles.muted}>{new Intl.DateTimeFormat(undefined, { timeZone: timezone, hour: 'numeric', minute: '2-digit' }).format(new Date(item.createdAt))}</Text>
+    <ContentMedia uri={item.mediaUrl} thumbnailUri={item.thumbnailUrl} mediaType={item.mediaType} style={styles.image} alt={item.caption ?? tr('discovery.placeDayPhoto')} />
+    {item.caption ? <Text style={styles.caption}>{item.caption}</Text> : <Text style={styles.muted}>{tr('discovery.sharedAMoment')}</Text>}
+    <Text style={styles.muted}>{formatTime(item.createdAt, { timeZone: timezone, hour: 'numeric', minute: '2-digit' })}</Text>
   </View>;
 }
 

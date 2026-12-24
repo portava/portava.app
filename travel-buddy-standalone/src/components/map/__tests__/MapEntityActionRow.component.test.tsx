@@ -17,7 +17,7 @@
  */
 import React from 'react';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react-native';
-import { Alert } from 'react-native';
+import { Alert, Share } from 'react-native';
 import path from 'path';
 import fs from 'fs';
 
@@ -106,6 +106,8 @@ import { openInMaps } from '../../../lib/openInMaps.ts';
 import { openDirectThread } from '../../../services/messaging.ts';
 import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 import { mapObjectToEntity, type MapEntity } from '../../../types/mapTypes.ts';
+import { canonicalUrl } from '../../../constants/canonicalUrl.ts';
+import { speaking } from '../../../i18n/testing/speaking.ts';
 import { tripToMapObjects } from '../../../features/trips/map/tripMapModel.ts';
 import { projectCompassResult } from '../../../features/map/projection/clientProjection.ts';
 import {
@@ -226,6 +228,18 @@ describe('MapEntityActionRow', () => {
   it('shows Share button when share capability present', async () => {
     await render(<MapEntityActionRow entity={makeGemEntity({ actionCapabilities: ['share'] })} />);
     expect(screen.getByTestId('map-action-share')).toBeTruthy();
+  });
+
+  it.each([
+    ['en', 'Check out Museu do Azulejo on Portava!'],
+    ['vi', 'Xem Museu do Azulejo trên Portava nhé!'],
+    ['ar', 'إليك Museu do Azulejo على Portava!'], // without the invisible marks of an Arabic screen
+  ] as const)('Share writes in the language of the person who shares (%s)', async (locale, text) => {
+    const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+    await render(<MapEntityActionRow entity={{ ...makePlaceEntity({ actionCapabilities: ['share'] }), detailRoute: '/place/p1' } as MapEntity} />);
+    await speaking(locale, () => fireEvent.press(screen.getByTestId('map-action-share')));
+    expect(share.mock.calls).toEqual([[{ message: `${text}\n${canonicalUrl('/place/p1')}` }]]);
+    share.mockRestore();
   });
 
   it('shows Directions button when directions capability present', async () => {
@@ -429,7 +443,7 @@ describe('MapEntityActionRow', () => {
   });
 
   it('explains a chat that could not be opened in the words of the app, not of the server', async () => {
-    (openDirectThread as jest.Mock).mockResolvedValueOnce({ ok: false, data: null, errorKind: 'forbidden', message: 'This user requires a message request first. Use POST /api/users/:userId/message-request.' });
+    (openDirectThread as jest.Mock).mockResolvedValueOnce({ ok: false, data: null, errorKind: 'forbidden', reason: 'message_request_required', message: 'This user requires a message request first. Use POST /api/users/:userId/message-request.' });
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     await render(<MapEntityActionRow entity={makeFriendEntity()} />);
     fireEvent.press(screen.getByTestId('map-action-message'));

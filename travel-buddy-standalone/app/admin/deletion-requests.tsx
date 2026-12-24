@@ -24,14 +24,14 @@ import {
   AdminHeader,
   AdminLoading,
   adminStyles as a,
-} from '../../src/components/admin/AdminConsoleParts';
+} from '../../src/components/admin/AdminConsoleParts'; import { formatDate } from '../../src/i18n/index.ts';
 
 type Load = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; rows: DeletionRequest[]; switchedOff?: boolean };
 
 function day(iso: string | null): string {
   if (!iso) return 'unknown';
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? 'unknown' : d.toLocaleDateString();
+  return Number.isNaN(d.getTime()) ? 'unknown' : formatDate(d);
 }
 
 export default function AdminDeletionRequestsScreen() {

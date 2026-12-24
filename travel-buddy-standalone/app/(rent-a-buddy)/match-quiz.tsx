@@ -4,10 +4,10 @@ import {
 } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, ArrowRight, CheckCircle } from 'lucide-react-native';
+import { CheckCircle } from 'lucide-react-native'; import { ArrowLeft, ArrowRight } from '../../src/components/icons/directional';
 import { color, space, radius, type as t } from '../../src/theme/tokens';
 import { saveMatchPreferences, bookingErrorCopy } from '../../src/services/rentABuddy';
-import { changeNotice, REPEAT_IS_SAFE } from '../../src/services/rentABuddyBookingErrors';
+import { changeNotice, REPEAT_IS_SAFE } from '../../src/services/rentABuddyBookingErrors'; import { formatUsd, tr } from '../../src/i18n/index.ts';
 
 interface QuizStep {
   id: string;
@@ -19,76 +19,76 @@ interface QuizStep {
 const STEPS: QuizStep[] = [
   {
     id: 'need',
-    question: "What do you need a Buddy for?",
+    question: tr('buddy.whatDoNeedBuddy'),
     options: [
-      { label: 'City exploration', value: 'city', emoji: '🗺️' },
-      { label: 'Language help', value: 'language', emoji: '🗣️' },
-      { label: 'Nightlife guide', value: 'nightlife', emoji: '🌃' },
-      { label: 'Content & photos', value: 'content', emoji: '📸' },
-      { label: 'Airport arrival', value: 'arrival', emoji: '✈️' },
-      { label: 'Group adventure', value: 'group', emoji: '👥' },
-      { label: 'Custom request', value: 'custom', emoji: '✨' },
+      { label: tr('buddy.cityExploration'), value: 'city', emoji: '🗺️' },
+      { label: tr('buddy.languageHelp'), value: 'language', emoji: '🗣️' },
+      { label: tr('buddy.nightlifeGuide2'), value: 'nightlife', emoji: '🌃' },
+      { label: tr('buddy.contentPhotos'), value: 'content', emoji: '📸' },
+      { label: tr('buddy.airportArrival2'), value: 'arrival', emoji: '✈️' },
+      { label: tr('buddy.groupAdventure'), value: 'group', emoji: '👥' },
+      { label: tr('buddy.customRequest2'), value: 'custom', emoji: '✨' },
     ],
   },
   {
     id: 'vibe',
-    question: "What's your travel vibe?",
+    question: tr('buddy.whatsYourTravelVibe'),
     options: [
-      { label: 'Chill & relaxed', value: 'chill', emoji: '😌' },
-      { label: 'Social & outgoing', value: 'social', emoji: '🎉' },
-      { label: 'Adventurous', value: 'adventurous', emoji: '🏄' },
-      { label: 'Professional', value: 'professional', emoji: '💼' },
-      { label: 'Flexible', value: 'flexible', emoji: '🌊' },
+      { label: tr('buddy.chillRelaxed'), value: 'chill', emoji: '😌' },
+      { label: tr('buddy.socialOutgoing'), value: 'social', emoji: '🎉' },
+      { label: tr('buddy.adventurous'), value: 'adventurous', emoji: '🏄' },
+      { label: tr('buddy.professional'), value: 'professional', emoji: '💼' },
+      { label: tr('buddy.flexible'), value: 'flexible', emoji: '🌊' },
     ],
   },
   {
     id: 'energy',
-    question: "What Buddy energy do you prefer?",
+    question: tr('buddy.whatBuddyEnergyDoPrefer'),
     options: [
-      { label: 'Low-key & calm', value: 'low', emoji: '🌿' },
-      { label: 'Balanced', value: 'medium', emoji: '☯️' },
-      { label: 'High energy', value: 'high', emoji: '⚡' },
+      { label: tr('buddy.lowKeyCalm'), value: 'low', emoji: '🌿' },
+      { label: tr('buddy.balanced'), value: 'medium', emoji: '☯️' },
+      { label: tr('buddy.highEnergy'), value: 'high', emoji: '⚡' },
     ],
   },
   {
     id: 'language',
-    question: "Do you need a specific language?",
+    question: tr('buddy.doNeedSpecificLanguage'),
     options: [
-      { label: 'English only', value: 'English', emoji: '🇬🇧' },
-      { label: 'Spanish', value: 'Spanish', emoji: '🇪🇸' },
-      { label: 'Japanese', value: 'Japanese', emoji: '🇯🇵' },
-      { label: 'French', value: 'French', emoji: '🇫🇷' },
-      { label: 'Mandarin', value: 'Mandarin', emoji: '🇨🇳' },
-      { label: 'Any language is fine', value: '', emoji: '🌍' },
+      { label: tr('buddy.englishOnly'), value: 'English', emoji: '🇬🇧' },
+      { label: tr('buddy.spanish'), value: 'Spanish', emoji: '🇪🇸' },
+      { label: tr('buddy.japanese'), value: 'Japanese', emoji: '🇯🇵' },
+      { label: tr('buddy.french'), value: 'French', emoji: '🇫🇷' },
+      { label: tr('buddy.mandarin'), value: 'Mandarin', emoji: '🇨🇳' }, { label: tr('buddy.vietnamese'), value: 'Vietnamese', emoji: '🇻🇳' }, { label: tr('buddy.arabic'), value: 'Arabic', emoji: '💬' },
+      { label: tr('buddy.anyLanguageIsFine'), value: '', emoji: '🌍' },
     ],
   },
   {
     id: 'budget',
-    question: "What's your hourly budget?",
+    question: tr('buddy.whatsYourHourlyBudget'),
     options: [
-      { label: 'Under $20/hr', value: '0-20', emoji: '💚' },
-      { label: '$20–$40/hr', value: '20-40', emoji: '💛' },
-      { label: '$40–$70/hr', value: '40-70', emoji: '🧡' },
-      { label: 'Flexible', value: 'flexible', emoji: '💸' },
+      { label: tr('buddy.underPerHour', { price: formatUsd(20) }), value: '0-20', emoji: '💚' },
+      { label: tr('buddy.betweenPerHour', { from: formatUsd(20), to: formatUsd(40) }), value: '20-40', emoji: '💛' },
+      { label: tr('buddy.betweenPerHour', { from: formatUsd(40), to: formatUsd(70) }), value: '40-70', emoji: '🧡' },
+      { label: tr('buddy.flexible'), value: 'flexible', emoji: '💸' },
     ],
   },
   {
     id: 'bookingLength',
-    question: "How long will you need them?",
+    question: tr('buddy.howLongWillNeedThem'),
     options: [
-      { label: 'Under 2 hours', value: 'under_2h', emoji: '⏱️' },
-      { label: 'Half day (3–5h)', value: 'half_day', emoji: '🌅' },
-      { label: 'Full day', value: 'full_day', emoji: '☀️' },
+      { label: tr('buddy.under2Hours'), value: 'under_2h', emoji: '⏱️' },
+      { label: tr('buddy.halfDay35h'), value: 'half_day', emoji: '🌅' },
+      { label: tr('buddy.fullDay'), value: 'full_day', emoji: '☀️' },
     ],
   },
   {
     id: 'safety',
-    question: "Any safety preferences?",
+    question: tr('buddy.anySafetyPreferences'),
     options: [
-      { label: 'Public meetups only', value: 'public_only', emoji: '🏙️' },
-      { label: 'Verified Buddies only', value: 'verified_only', emoji: '✅' },
-      { label: 'Female Buddy only', value: 'female_only', emoji: '👩' },
-      { label: 'No specific preferences', value: 'none', emoji: '🤝' },
+      { label: tr('buddy.publicMeetupsOnly'), value: 'public_only', emoji: '🏙️' },
+      { label: tr('buddy.verifiedBuddiesOnly2'), value: 'verified_only', emoji: '✅' },
+      { label: tr('buddy.femaleBuddyOnly'), value: 'female_only', emoji: '👩' },
+      { label: tr('buddy.noSpecificPreferences'), value: 'none', emoji: '🤝' },
     ],
     multi: true,
   },
@@ -162,10 +162,10 @@ export default function MatchQuiz() {
         };
 
         const saved = await saveMatchPreferences(prefs);
-        if (!saved.ok) { Alert.alert(...changeNotice(saved, 'Could not save', 'Your answers were not saved. Please try again.', REPEAT_IS_SAFE)); return; }
+        if (!saved.ok) { Alert.alert(...changeNotice(saved, tr('buddy.couldNotSave'), tr('buddy.yourAnswersWereNotSavedPleaseTry'), REPEAT_IS_SAFE)); return; }
         router.replace({ pathname: '/(rent-a-buddy)/marketplace', params: { fromQuiz: '1' } } as any);
       } catch (err: any) {
-        Alert.alert('Error', bookingErrorCopy(err?.message, 'Something went wrong'));
+        Alert.alert(tr('common.error'), bookingErrorCopy(err?.message, tr('common.somethingWentWrong')));
       } finally {
         setLoading(false);
       }
@@ -180,7 +180,7 @@ export default function MatchQuiz() {
         <Pressable style={s.backBtn} onPress={() => step > 0 ? setStep((prev) => prev - 1) : router.back()}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
-        <Text style={s.stepLabel}>Step {step + 1} of {STEPS.length}</Text>
+        <Text style={s.stepLabel}>{tr('buddy.stepOf', { step: step + 1, count: STEPS.length })}</Text>
       </View>
 
       <View style={s.progressBar}>
@@ -216,7 +216,7 @@ export default function MatchQuiz() {
           disabled={!hasAnswer || loading}
         >
           <Text style={s.continueBtnLabel}>
-            {loading ? 'Saving…' : step < STEPS.length - 1 ? 'Continue' : 'Find My Buddy'}
+            {loading ? tr('common.saving') : step < STEPS.length - 1 ? tr('common.continue') : tr('buddy.findMyBuddy')}
           </Text>
           {!loading && <ArrowRight size={18} color="#fff" />}
         </Pressable>
@@ -228,7 +228,7 @@ export default function MatchQuiz() {
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: color.paper },
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingVertical: space.md },
-  backBtn: { padding: space.sm, marginRight: space.md },
+  backBtn: { padding: space.sm, marginEnd: space.md },
   stepLabel: { ...t.small, color: color.mute },
   progressBar: { height: 4, backgroundColor: color.haze, marginHorizontal: space.lg },
   progressFill: { height: 4, backgroundColor: color.deep, borderRadius: 2 },
@@ -242,7 +242,7 @@ const s = StyleSheet.create({
     backgroundColor: color.paper,
   },
   optionSelected: { borderColor: color.deep, backgroundColor: `${color.deep}12` },
-  emoji: { fontSize: 22, marginRight: space.md },
+  emoji: { fontSize: 22, marginEnd: space.md },
   optionLabel: { ...t.body, color: color.ink, flex: 1 },
   optionLabelSelected: { color: color.deep, fontWeight: '600' },
   footer: { padding: space.lg, backgroundColor: color.paper },

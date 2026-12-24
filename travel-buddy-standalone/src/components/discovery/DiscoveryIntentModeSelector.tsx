@@ -33,7 +33,7 @@ import {
   DISCOVERY_LIVE_RANK_FLAG,
   type DiscoveryIntentMode,
 } from '../../services/discovery.ts';
-import { color, radius, space } from '../../theme/tokens.ts';
+import { color, radius, space } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 /** True only when the server reports that it ranks on the intent mode. */
 export function useDiscoveryIntentModeCapability(): boolean {
@@ -58,7 +58,7 @@ export function DiscoveryIntentModeSelector({ selected, onChange }: Props) {
       showsHorizontalScrollIndicator={false}
       style={styles.bar}
       contentContainerStyle={styles.barContent}
-      accessibilityLabel="Intent mode"
+      accessibilityLabel={tr('discovery.intentMode')}
     >
       {DISCOVERY_INTENT_MODES.map((mode) => {
         const active = mode === selected;

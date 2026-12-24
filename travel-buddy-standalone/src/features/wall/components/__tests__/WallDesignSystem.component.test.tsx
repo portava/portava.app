@@ -172,7 +172,7 @@ describe('§35 / W159 — Wall spacing is the token scale, applied consistently'
    */
   const SCALE = new Set<number>(Object.values(space));
   const SPACING_PROP =
-    /\b(padding|margin|gap|rowGap|columnGap|paddingHorizontal|paddingVertical|paddingTop|paddingBottom|paddingLeft|paddingRight|marginHorizontal|marginVertical|marginTop|marginBottom|marginLeft|marginRight):\s*(\d+)\b/g;
+    /\b(padding|margin|gap|rowGap|columnGap|paddingHorizontal|paddingVertical|paddingTop|paddingBottom|paddingLeft|paddingRight|paddingStart|paddingEnd|marginHorizontal|marginVertical|marginTop|marginBottom|marginLeft|marginRight|marginStart|marginEnd):\s*(\d+)\b/g;
 
   it('the scale is the one the components import', () => {
     expect([...SCALE].sort((a, b) => a - b)).toEqual([4, 8, 12, 16, 24, 32, 48]);

@@ -18,7 +18,7 @@ import type { ApiRead } from '../shared/tripApi.ts';
 import {
   fetchMemoryCandidates, fetchPassportPreview, candidateStatus, unreadLine, draftToMemoryInput, passportLine,
   type TripMemoryProjection, type TripPassportProjection, type MemoryCandidate, type KeepMemoryInput,
-} from './tripPostTrip.ts';
+} from './tripPostTrip.ts'; import { formatDate, tr } from '../../../i18n/index.ts'; import { shownCode } from '../../../lib/shownCode.ts'; import { dotted } from '../../../lib/inLine.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts';
 
 type KeepResult = { ok: true; memoryId: string | null } | { ok: false; message: string };
 type Keeper = (input: KeepMemoryInput) => Promise<KeepResult>;
@@ -38,7 +38,7 @@ interface Props {
 }
 
 const KIND_LABEL: Record<string, string> = {
-  place_visited: 'Place you went', activity_completed: 'Something you did', regroup_met: 'Where the crew met up', people: 'Who you travelled with', stamp: 'Stamp earned',
+  place_visited: tr('tripLive.placeYouWent'), activity_completed: tr('tripLive.somethingYouDid'), regroup_met: tr('tripLive.whereCrewMetUp'), people: tr('tripLive.whoYouTravelledWith'), stamp: tr('tripLive.stampEarned'),
 };
 
 export function TripPostTripCard({ tripId, loadMemory = fetchMemoryCandidates, loadPassport = fetchPassportPreview, keep = keepWithMemories }: Props) {
@@ -49,8 +49,8 @@ export function TripPostTripCard({ tripId, loadMemory = fetchMemoryCandidates, l
   const run = useCallback(async () => {
     setMem(undefined); setPass(undefined);
     const [m, p] = await Promise.all([
-      loadMemory(tripId).catch((e: any) => ({ state: 'unavailable', detail: String(e?.message ?? 'unexpected error') }) as ApiRead<TripMemoryProjection>),
-      loadPassport(tripId).catch((e: any) => ({ state: 'unavailable', detail: String(e?.message ?? 'unexpected error') }) as ApiRead<TripPassportProjection>),
+      loadMemory(tripId).catch((e: any) => ({ state: 'unavailable', detail: failedRequestText(e) }) as ApiRead<TripMemoryProjection>),
+      loadPassport(tripId).catch((e: any) => ({ state: 'unavailable', detail: failedRequestText(e) }) as ApiRead<TripPassportProjection>),
     ]);
     setMem(m); setPass(p);
   }, [tripId, loadMemory, loadPassport]);
@@ -61,7 +61,7 @@ export function TripPostTripCard({ tripId, loadMemory = fetchMemoryCandidates, l
     if (!input) return;
     setKept((k) => ({ ...k, [c.id]: 'pending' }));
     let r: KeepResult;
-    try { r = await keep(input); } catch (e: any) { r = { ok: false, message: String(e?.message ?? 'unexpected error') }; }
+    try { r = await keep(input); } catch (e: any) { r = { ok: false, message: failedRequestText(e) }; }
     setKept((k) => ({ ...k, [c.id]: r }));
   }, [keep]);
 
@@ -72,21 +72,21 @@ export function TripPostTripCard({ tripId, loadMemory = fetchMemoryCandidates, l
 
   return (
     <View style={s.wrap} testID="trip-posttrip-card">
-      <Text style={s.heading}>After the trip</Text>
+      <Text style={s.heading}>{tr('tripLive.afterTheTrip')}</Text>
 
       {pass.state === 'ok' ? (
         <View style={s.row} testID="trip-posttrip-passport">
           <Stamp size={14} color={color.deep} />
           <View style={{ flex: 1 }}>
-            <Text style={s.title}>Your Passport</Text>
+            <Text style={s.title}>{tr('tripLive.yourPassport')}</Text>
             <Text style={s.detail}>{passportLine(pass.data)}</Text>
-            {pass.data.cities.length > 0 ? <Text style={s.detail}>{pass.data.cities.join(' · ')}</Text> : null}
+            {pass.data.cities.length > 0 ? <Text style={s.detail}>{dotted(...pass.data.cities)}</Text> : null}
           </View>
         </View>
       ) : pass.state === 'unavailable' ? (
         <View style={s.row} testID="trip-posttrip-passport-unavailable">
           <CloudOff size={14} color={color.mute} />
-          <Text style={[s.detail, { flex: 1, marginTop: 0 }]}>Couldn&apos;t read what this trip adds to your Passport.</Text>
+          <Text style={[s.detail, { flex: 1, marginTop: 0 }]}>{tr('tripLive.couldntReadWhatTripAddsPassport')}</Text>
         </View>
       ) : null}
 
@@ -94,14 +94,14 @@ export function TripPostTripCard({ tripId, loadMemory = fetchMemoryCandidates, l
         <View style={s.row} testID="trip-posttrip-memory-unavailable">
           <CloudOff size={14} color={color.mute} />
           <View style={{ flex: 1 }}>
-            <Text style={s.detail}>Couldn&apos;t read your memory candidates ({mem.detail}). That isn&apos;t the same as having none.</Text>
-            <Pressable onPress={() => void run()} style={s.button} testID="trip-posttrip-retry" accessibilityRole="button"><Text style={s.buttonText}>Try again</Text></Pressable>
+            <Text style={s.detail}>{tr('tripLive.couldntReadMemoryCandidatesIsntSame', { detail: mem.detail })}</Text>
+            <Pressable onPress={() => void run()} style={s.button} testID="trip-posttrip-retry" accessibilityRole="button"><Text style={s.buttonText}>{tr('common.tryAgain')}</Text></Pressable>
           </View>
         </View>
       ) : mem.state === 'ok' ? (
         <View>
           {mem.data.candidates.length === 0 ? (
-            <Text style={[s.detail, s.pad]} testID="trip-posttrip-empty">Nothing from this trip to turn into a memory yet.</Text>
+            <Text style={[s.detail, s.pad]} testID="trip-posttrip-empty">{tr('tripLive.nothingFromTripTurnIntoMemoryYet')}</Text>
           ) : mem.data.candidates.map((c) => {
             const st = candidateStatus(c);
             const k = kept[c.id];
@@ -110,25 +110,25 @@ export function TripPostTripCard({ tripId, loadMemory = fetchMemoryCandidates, l
                 <Sparkles size={14} color={color.deep} />
                 <View style={{ flex: 1 }}>
                   <Text style={s.title}>{c.title}</Text>
-                  <Text style={s.detail}>{KIND_LABEL[c.kind] ?? c.kind}{c.occurredAt ? ` · ${new Date(c.occurredAt).toLocaleDateString()}` : ''}</Text>
+                  <Text style={s.detail}>{dotted(KIND_LABEL[c.kind] ?? shownCode(c.kind), c.occurredAt && formatDate(c.occurredAt))}</Text>
                   {st === 'kept' ? (
                     <Pressable onPress={() => router.push(`/memory/${c.realized!.memoryId}` as any)} testID={`trip-posttrip-open-${c.id}`} accessibilityRole="link">
-                      <Text style={s.link}>Kept as a memory{c.realized!.mediaCount > 0 ? ` · ${c.realized!.mediaCount} photo${c.realized!.mediaCount === 1 ? '' : 's'}` : ''} — open</Text>
+                      {c.realized!.mediaCount > 0 ? <Text style={s.link}>{tr('tripLive.keptMemoryPhotosOpen', { count: c.realized!.mediaCount })}</Text> : <Text style={s.link}>{tr('tripLive.keptMemoryOpen')}</Text>}
                     </Pressable>
                   ) : st === 'keepable' ? (
                     k === 'pending' ? <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start' }} />
                     : k && k.ok ? (
                       <View style={s.inline} testID={`trip-posttrip-kept-${c.id}`}>
                         <CheckCircle2 size={12} color={color.success} />
-                        <Text style={[s.detail, { marginTop: 0, color: color.success }]}>Saved as a draft memory</Text>
-                        {k.memoryId ? <Pressable onPress={() => router.push(`/memory/${k.memoryId}` as any)} accessibilityRole="link"><Text style={s.link}>Open</Text></Pressable> : null}
+                        <Text style={[s.detail, { marginTop: 0, color: color.success }]}>{tr('tripLive.savedDraftMemory')}</Text>
+                        {k.memoryId ? <Pressable onPress={() => router.push(`/memory/${k.memoryId}` as any)} accessibilityRole="link"><Text style={s.link}>{tr('tripLive.open2')}</Text></Pressable> : null}
                       </View>
                     ) : (
                       <View>
                         <Pressable onPress={() => void onKeep(c)} style={s.button} testID={`trip-posttrip-keep-${c.id}`} accessibilityRole="button">
-                          <Text style={s.buttonText}>{k && !k.ok ? 'Try again' : 'Keep as memory'}</Text>
+                          <Text style={s.buttonText}>{k && !k.ok ? tr('common.tryAgain') : tr('tripLive.keepAsMemory')}</Text>
                         </Pressable>
-                        {k && !k.ok ? <Text style={[s.detail, { color: color.signalStrong }]}>Not saved — {k.message}</Text> : null}
+                        {k && !k.ok ? <Text style={[s.detail, { color: color.signalStrong }]}>{tr('tripLive.notSaved', { message: k.message })}</Text> : null}
                       </View>
                     )
                   ) : null}

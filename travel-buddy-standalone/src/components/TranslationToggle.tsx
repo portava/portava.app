@@ -9,7 +9,7 @@
 import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { color, space, typography } from '../theme/tokens.ts';
-import type { ContentTranslationState } from '../hooks/useContentTranslation.ts';
+import type { ContentTranslationState } from '../hooks/useContentTranslation.ts'; import { tr } from '../i18n/index.ts';
 
 interface Props {
   tx: ContentTranslationState;
@@ -24,7 +24,7 @@ export function TranslationToggle({ tx }: Props) {
     return (
       <View style={styles.row}>
         <ActivityIndicator size="small" color={color.faint} />
-        <Text style={styles.labelText}> Translating…</Text>
+        <Text style={styles.labelText}> {tr('telegraph.translating')}</Text>
       </View>
     );
   }
@@ -37,7 +37,7 @@ export function TranslationToggle({ tx }: Props) {
         ) : null}
         {translationLabel ? <Text style={styles.separator}> · </Text> : null}
         <Pressable accessibilityRole="button" onPress={(event) => { event?.stopPropagation(); toggle(); }} hitSlop={8}>
-          <Text style={styles.toggleText}>See original</Text>
+          <Text style={styles.toggleText}>{tr('telegraph.seeOriginal')}</Text>
         </Pressable>
       </View>
     );
@@ -46,7 +46,7 @@ export function TranslationToggle({ tx }: Props) {
   return (
     <View style={styles.row}>
       <Pressable accessibilityRole="button" onPress={(event) => { event?.stopPropagation(); toggle(); }} hitSlop={8}>
-        <Text style={styles.toggleText}>See translation</Text>
+        <Text style={styles.toggleText}>{tr('telegraph.seeTranslation')}</Text>
       </Pressable>
     </View>
   );

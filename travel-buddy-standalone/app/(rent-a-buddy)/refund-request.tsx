@@ -7,7 +7,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft } from 'lucide-react-native';
+import { ArrowLeft } from '../../src/components/icons/directional';
 import { TravelErrorState, TravelLoadingState } from '../../src/components/primitives';
 import { RabGateRefusalState } from '../../src/components/rentabuddy/RabGateRefusalState';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
@@ -18,22 +18,22 @@ import { buddyCancelledPaymentText, buddyPaymentSettled } from '../../src/lib/bu
 import { bookingErrorCopy, getRefundRequest, submitRefundRequest, type RefundReason, type RefundRequestView } from '../../src/services/rentABuddy';
 import { noReply } from '../../src/services/rentABuddyBookingErrors';
 import { describeGateRefusal, type GateRefusal } from '../../src/services/rentABuddyGates';
-import { color, layout, radius, space, type as t } from '../../src/theme/tokens';
+import { color, layout, radius, space, type as t } from '../../src/theme/tokens'; import { formatDateTime, formatSpan, tr } from '../../src/i18n/index.ts';
 
 const REASONS: readonly { value: RefundReason; label: string }[] = [
-  { value: 'cancelled', label: 'The booking was cancelled' },
-  { value: 'no_show', label: 'The Buddy did not come' },
-  { value: 'not_as_agreed', label: 'The service was not as agreed' },
-  { value: 'wrong_charge', label: 'The amount or the number of payments is wrong' },
-  { value: 'other', label: 'Something else' },
+  { value: 'cancelled', label: tr('buddyBooking.theBookingWasCancelled') },
+  { value: 'no_show', label: tr('buddyBooking.theBuddyDidNotCome') },
+  { value: 'not_as_agreed', label: tr('buddyBooking.theServiceNotAgreed') },
+  { value: 'wrong_charge', label: tr('buddyBooking.theAmountNumberPaymentsWrong') },
+  { value: 'other', label: tr('buddyBooking.somethingElse') },
 ];
 const PROGRESS: Record<string, string> = {
-  waiting: 'We are waiting for the payment provider to confirm. This can take a while, and you do not need to ask again. Until it is confirmed, the payment above is what counts.',
-  support: 'Our support team has your request and will decide on it. Nothing is decided yet.',
-  finished: 'This request is closed. The payment above shows what happened.',
+  waiting: tr('buddyBooking.weWaitingPaymentProviderConfirmCanTake'),
+  support: tr('buddyBooking.ourSupportTeamHasRequestWillDecide'),
+  finished: tr('buddyBooking.thisRequestClosedPaymentAboveShowsWhat'),
 };
 /** With support, after all the money came back or nothing was taken: that much is certain, whatever they still decide. */
-const SUPPORT_SETTLED = 'Our support team has your request. The payment above shows what is certain by now. They will close the request, or answer what is still open.';
+const SUPPORT_SETTLED = tr('buddyBooking.ourSupportTeamHasRequestPaymentAbove');
 const DETAILS_MAX = 2000; // the server's limit
 
 export default function RefundRequest() {
@@ -60,14 +60,14 @@ function RefundRequestFor({ bookingId }: { bookingId: string }) {
     setBusy(null);
     if (res.ok) { setView(res.data); return true; }
     setGate(describeGateRefusal(res.error, res.gate));
-    setError(res.error === 'forbidden' ? 'Only the traveler on this booking can ask for a refund.' : bookingErrorCopy(res.error, 'We could not load the payment of this booking.'));
+    setError(res.error === 'forbidden' ? tr('buddyBooking.onlyTravelerBookingCanAskRefund') : bookingErrorCopy(res.error, tr('buddyBooking.weCouldNotLoadPaymentBooking')));
     return false;
   }, [bookingId]);
   useEffect(() => { void load(); }, [load]);
 
   const refresh = async () => {
     setNotice('');
-    if (!(await load())) setNotice('We could not check again. What you see may be out of date.');
+    if (!(await load())) setNotice(tr('buddyBooking.weCouldNotCheckAgainWhatSee'));
   };
   const send = async () => {
     if (!view || !reason) return;
@@ -77,29 +77,29 @@ function RefundRequestFor({ bookingId }: { bookingId: string }) {
     if (res.ok) {
       setView(res.data);
       // These words are not in the request that is shown, so they stay on the page.
-      if (res.data.received === false) { setNotice(res.data.mayAsk ? 'What you wrote was not sent, because your last request was closed in the meantime. Look at what happened, and send it again if you still need to.' : 'What you wrote could not be added to the request you already have. Contact support if they need to know it.'); return; }
-      setReason(null); setDetails(''); setNotice('Your request was received.'); return;
+      if (res.data.received === false) { setNotice(res.data.mayAsk ? tr('buddyBooking.whatWroteNotSentBecauseLastRequest') : tr('buddyBooking.whatWroteCouldNotAddedRequestAlready')); return; }
+      setReason(null); setDetails(''); setNotice(tr('buddyBooking.yourRequestWasReceived')); return;
     }
     if (noReply(res)) {
       // It may have been stored. The page is read again and shows whether it was. Sending it twice is one request.
-      setNotice(await load() ? 'No reply came back. If your request is not shown here, send it again.' : 'No reply came back. Your request may have been received. Check again before you send it again.');
+      setNotice(await load() ? tr('buddyBooking.noReplyCameBackIfRequestNot') : tr('buddyBooking.noReplyCameBackRequestMayHave'));
     } else if (res.error === 'report_window_expired') await load();
-    else setNotice(bookingErrorCopy(res.error, 'Your request was not sent. Please try again.'));
+    else setNotice(bookingErrorCopy(res.error, tr('buddyBooking.yourRequestNotSentPleaseTryAgain')));
   };
 
   const back = () => router.canGoBack() ? router.back() : router.replace({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bookingId } });
   const header = (
     <View style={[s.header, { paddingTop: insets.top + space.sm }]}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Back" style={s.back} onPress={back}><ArrowLeft size={20} color={color.ink} /></Pressable>
-      <Text accessibilityRole="header" style={s.title}>Ask for a refund</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')} style={s.back} onPress={back}><ArrowLeft size={20} color={color.ink} /></Pressable>
+      <Text accessibilityRole="header" style={s.title}>{tr('buddyBooking.askForARefund')}</Text>
     </View>
   );
   if (!view) {
     return (
       <View style={s.page}>
         {header}
-        {busy ? <TravelLoadingState label="Checking the payment…" /> : gate ? <RabGateRefusalState refusal={gate} onRetry={() => void load()} />
-          : <TravelErrorState title="Couldn't load this page" sub={error ?? undefined} onRetry={() => void load()} />}
+        {busy ? <TravelLoadingState label={tr('buddyBooking.checkingThePayment')} /> : gate ? <RabGateRefusalState refusal={gate} onRetry={() => void load()} />
+          : <TravelErrorState title={tr('buddyBooking.couldntLoadThisPage')} sub={error ?? undefined} onRetry={() => void load()} />}
       </View>
     );
   }
@@ -112,20 +112,20 @@ function RefundRequestFor({ bookingId }: { bookingId: string }) {
     <KeyboardSafeScrollView style={s.page}>
       {header}
       <ScrollView contentContainerStyle={[s.body, { paddingBottom: bottom + space.xl }]} keyboardShouldPersistTaps="handled">
-        <Text accessibilityRole="header" style={s.heading}>Your payment</Text>
+        <Text accessibilityRole="header" style={s.heading}>{tr('buddyBooking.yourPayment')}</Text>
         <Text accessibilityLiveRegion="polite" style={[s.text, s.card, !buddyPaymentSettled(view.payment) && { borderColor: color.warn }]}>{payment}</Text>
 
         {request && <View style={s.card}>
-          <Text accessibilityRole="header" style={s.heading}>{request.progress === 'finished' ? 'Your last request' : 'Your request'}</Text>
-          <Text style={s.small}>Sent {new Date(request.createdAt).toLocaleString()}</Text>
+          <Text accessibilityRole="header" style={s.heading}>{request.progress === 'finished' ? tr('buddyBooking.yourLastRequest') : tr('buddyBooking.yourRequest')}</Text>
+          <Text style={s.small}>{tr('buddyBooking.sent', { dateTime: formatDateTime(request.createdAt) })}</Text>
           {!!request.details && <Text style={s.text}>{request.details}</Text>}
           <Text accessibilityLiveRegion="polite" style={s.text}>{request.progress in PROGRESS && request.progress !== 'support' ? PROGRESS[request.progress] : buddyPaymentSettled(view.payment) ? SUPPORT_SETTLED : PROGRESS['support']}</Text>
         </View>}
         {!!notice && <Text accessibilityRole="alert" style={s.text}>{notice}</Text>}
 
         {mayAsk ? <>
-          <Text accessibilityRole="header" style={s.heading}>{request ? 'Ask again' : 'Why do you want a refund?'}</Text>
-          {view.bookingCancelled === false && <Text style={s.small}>This does not cancel your booking. To cancel it, go back to the booking.</Text>}
+          <Text accessibilityRole="header" style={s.heading}>{request ? tr('buddyBooking.askAgain') : tr('buddyBooking.whyDoWantRefund')}</Text>
+          {view.bookingCancelled === false && <Text style={s.small}>{tr('buddyBooking.thisDoesNotCancelBookingCancelGo')}</Text>}
           <View accessibilityRole="radiogroup" style={s.reasons}>
             {REASONS.map((r) => (
               <Pressable key={r.value} accessibilityRole="radio" accessibilityState={{ checked: reason === r.value, disabled: busy !== null }} disabled={busy !== null}
@@ -134,18 +134,18 @@ function RefundRequestFor({ bookingId }: { bookingId: string }) {
               </Pressable>
             ))}
           </View>
-          <TextInput style={s.input} accessibilityLabel="What happened" value={details} onChangeText={setDetails} editable={busy === null} maxLength={DETAILS_MAX} multiline
-            placeholder={reason === 'other' ? 'Tell us what happened' : 'Tell us what happened (optional)'} placeholderTextColor={color.mute} />
-          <Text style={s.small}>We ask the payment provider to cancel any payment that is still open. If the booking was cancelled before its start, or your Buddy cancelled it, money that was taken is refunded. If your Buddy cancelled and a refund failed or the payment was disputed, our support team checks it first. In all other cases our support team decides.</Text>
+          <TextInput style={s.input} accessibilityLabel={tr('buddyBooking.whatHappened')} value={details} onChangeText={setDetails} editable={busy === null} maxLength={DETAILS_MAX} multiline
+            placeholder={reason === 'other' ? tr('buddyBooking.tellUsWhatHappened') : tr('buddyBooking.tellUsWhatHappenedOptional')} placeholderTextColor={color.mute} />
+          <Text style={s.small}>{tr('buddyBooking.weAskPaymentProviderCancelAnyPayment')}</Text>
           <Pressable accessibilityRole="button" accessibilityState={{ disabled: !ready }} disabled={!ready} style={({ pressed }) => [s.send, !ready && { opacity: 0.4 }, pressed && { opacity: layout.pressedOpacity }]}
             onPress={() => void once(send)}>
-            <Text style={s.sendText}>{busy === 'send' ? 'Sending…' : 'Send request'}</Text>
+            <Text style={s.sendText}>{busy === 'send' ? tr('common.sending') : tr('buddyBooking.sendRequest')}</Text>
           </Pressable>
-          {needsWords && <Text style={s.small}>Please say what happened.</Text>}
-        </> : !(request && request.progress !== 'finished') && <Text style={s.text}>A refund can be asked for until {view.windowHours} hours after the booking was completed.</Text>}
+          {needsWords && <Text style={s.small}>{tr('buddyBooking.pleaseSayWhatHappened')}</Text>}
+        </> : !(request && request.progress !== 'finished') && <Text style={s.text}>{tr('buddyBooking.aRefundCanAskedUntilAfterBooking', { span: formatSpan(view.windowHours, 'hour', 'long') })}</Text>}
 
         <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy !== null }} disabled={busy !== null} style={({ pressed }) => [s.again, pressed && { opacity: layout.pressedOpacity }]} onPress={() => void refresh()}>
-          <Text style={s.againText}>{busy === 'load' ? 'Checking…' : 'Check again'}</Text>
+          <Text style={s.againText}>{busy === 'load' ? tr('buddyBooking.checking') : tr('buddyBooking.checkAgain')}</Text>
         </Pressable>
       </ScrollView>
     </KeyboardSafeScrollView>

@@ -12,13 +12,13 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, ActivityIndicator, StyleSheet, Pressable } from 'react-native';
-import { CheckCircle2, CloudOff, HelpCircle } from 'lucide-react-native';
+import { CheckCircle2, CloudOff } from 'lucide-react-native'; import { HelpCircle } from '../../../components/icons/directional.tsx';
 
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
 import {
   fetchTripCloseout, answerCloseoutQuestion, closeoutSummary, ANSWER_LABEL,
   type CloseoutRead, type CloseoutAnswer, type AnswerResult,
-} from './tripCloseout.ts'; import { useFeatureFlags } from '../../../context/FeatureFlagsContext.tsx';
+} from './tripCloseout.ts'; import { useFeatureFlags } from '../../../context/FeatureFlagsContext.tsx'; import { tr } from '../../../i18n/index.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts';
 
 interface Props {
   tripId: string;
@@ -42,7 +42,7 @@ export function TripCloseoutCard({ tripId, load = fetchTripCloseout, record = an
   const run = useCallback(async () => {
     setRead(undefined);
     try { setRead(await load(tripId)); }
-    catch (e: any) { setRead({ state: 'unavailable', detail: String(e?.message ?? 'unexpected error') }); }
+    catch (e: any) { setRead({ state: 'unavailable', detail: failedRequestText(e) }); }
   }, [tripId, load]);
   useEffect(() => { if (kernelOn) void run(); }, [run, kernelOn]);
 
@@ -63,8 +63,8 @@ export function TripCloseoutCard({ tripId, load = fetchTripCloseout, record = an
         <View style={s.row}>
           <CloudOff size={16} color={color.mute} />
           <View style={{ flex: 1 }}>
-            <Text style={s.title}>Closeout unavailable</Text>
-            <Text style={s.detail}>{read.detail}. Nothing was asked and nothing is answered.</Text>
+            <Text style={s.title}>{tr('tripLive.closeoutUnavailable')}</Text>
+            <Text style={s.detail}>{tr('tripLive.nothingAskedNothingAnswered', { detail: read.detail })}</Text>
           </View>
         </View>
       </View>
@@ -77,7 +77,7 @@ export function TripCloseoutCard({ tripId, load = fetchTripCloseout, record = an
       <View style={s.row}>
         <HelpCircle size={16} color={color.deep} />
         <View style={{ flex: 1 }}>
-          <Text style={s.title}>{c.questions.length === 0 ? 'Nothing left to reconcile' : c.questions.length === 1 ? 'One thing to confirm' : `${c.questions.length} things to confirm`}</Text>
+          <Text style={s.title}>{c.questions.length === 0 ? tr('tripLive.nothingLeftToReconcile') : tr('tripLive.thingsToConfirm', { count: c.questions.length })}</Text>
           <Text style={s.detail}>{closeoutSummary(c)}</Text>
         </View>
       </View>
@@ -100,16 +100,16 @@ export function TripCloseoutCard({ tripId, load = fetchTripCloseout, record = an
               <ActivityIndicator size="small" color={color.signal} />
             ) : o.result.state === 'unavailable' && o.result.sent !== false ? (
               <Text accessibilityRole="alert" style={s.detail} testID={`trip-closeout-unconfirmed-${q.planId}`}>
-                We could not confirm that your answer was recorded. You can answer again.
+                {tr('tripLive.weCouldNotConfirmAnswerRecordedCan')}
               </Text>
             ) : o.result.state === 'recorded' ? (
               <View style={s.recorded} testID={`trip-closeout-recorded-${q.planId}`}>
                 <CheckCircle2 size={14} color={color.success} />
-                <Text style={[s.detail, { color: color.success }]}>{ANSWER_LABEL[o.answer]} — recorded{o.result.duplicate ? ' (already was)' : ''}</Text>
+                <Text style={[s.detail, { color: color.success }]}>{o.result.duplicate ? tr('tripLive.recordedAlreadyWas', { answerLabel: ANSWER_LABEL[o.answer] }) : tr('tripLive.recorded', { answerLabel: ANSWER_LABEL[o.answer] })}</Text>
               </View>
             ) : (
               <Text style={[s.detail, { color: color.signalStrong }]} testID={`trip-closeout-not-recorded-${q.planId}`}>
-                Not recorded — {notRecordedCopy(o.result)}
+                {tr('tripLive.notRecorded', { notRecordedCopy: notRecordedCopy(o.result) })}
               </Text>
             )}
           </View>
@@ -125,9 +125,9 @@ export function TripCloseoutCard({ tripId, load = fetchTripCloseout, record = an
  * screen.
  */
 function notRecordedCopy(result: Exclude<AnswerResult, { state: 'recorded' }>): string {
-  if (result.state === 'refused' && result.reason === 'TRIP_KERNEL_UNAVAILABLE') return "answers can't be saved yet.";
-  if (result.state === 'refused' && result.reason === 'TRIP_AUTH_NOT_CREW') return "only the trip's crew can answer this.";
-  return "your answer couldn't be saved right now.";
+  if (result.state === 'refused' && result.reason === 'TRIP_KERNEL_UNAVAILABLE') return tr('tripLive.answersCantSavedYet');
+  if (result.state === 'refused' && result.reason === 'TRIP_AUTH_NOT_CREW') return tr('tripLive.onlyTripsCrewCanAnswer');
+  return tr('tripLive.yourAnswerCouldntSavedRightNow');
 }
 
 const s = StyleSheet.create({

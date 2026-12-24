@@ -29,14 +29,14 @@
  */
 import type { InputContext } from '../types/inputContext.ts';
 import type { InputTelemetryPolicy } from '../types/fieldPolicy.ts';
-import { emitDownstreamTaskCompleted, type InputTelemetryEvent, type TelemetrySink } from './inputTelemetry.ts';
+import { emitDownstreamTaskCompleted, type InputTelemetryEvent, type TelemetrySink } from './inputTelemetry.ts'; import { tr } from '../../../i18n/index.ts';
 
 // ── The disclosure ────────────────────────────────────────────────────────────
 
 /** Must equal the server's INPUT_OUTCOME_DISCLOSURE_VERSION; bump both with the words. */
 export const OUTCOME_DISCLOSURE_VERSION = 'input_outcome_learning_v1';
 
-export const OUTCOME_DISCLOSURE_TITLE = 'Learn from what you complete';
+export const OUTCOME_DISCLOSURE_TITLE = tr('input.learnFromWhatComplete');
 
 /**
  * ENGINEERING DRAFT of OD-INPUT-1's properties, for the owner to approve before
@@ -48,11 +48,11 @@ export const OUTCOME_DISCLOSURE_TITLE = 'Learn from what you complete';
  * called anonymous.
  */
 export const OUTCOME_DISCLOSURE_BODY =
-  'When you finish something you used a suggestion for — like saving a trip with a destination you picked — ' +
-  'Portava can remember that, so the places you actually use come first in your own suggestions. ' +
-  'We keep this for 30 days, then delete it, and use it only to order your suggestions. ' +
-  'We also note whether the task finished, without your account attached, to check that suggestions help. ' +
-  'Suggestions work the same if you leave this off, and turning it off deletes what we kept.';
+  tr('input.whenFinishSomethingUsedSuggestionLike'
+
+
+
+);
 
 // ── The tasks ─────────────────────────────────────────────────────────────────
 

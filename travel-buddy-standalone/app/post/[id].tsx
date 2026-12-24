@@ -73,29 +73,29 @@ function PostOverflowSheet({
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} onDismiss={() => { const action = pending.current; pending.current = null; action?.(); }}>
       <View style={ov.overlay}>
-        <Pressable style={{ flex: 1 }} accessibilityRole="button" accessibilityLabel="Close post options" onPress={onClose} />
+        <Pressable style={{ flex: 1 }} accessibilityRole="button" accessibilityLabel={tr('posts.closePostOptions')} onPress={onClose} />
         <View style={ov.sheet}>
           <View style={ov.handle} />
           {onEdit && (
             <>
               <Pressable accessibilityRole="button" style={ov.row} onPress={() => dismissWith(onEdit)}>
                 <Pencil size={20} color={color.ink} />
-                <Text style={ov.rowLabel}>Edit post</Text>
+                <Text style={ov.rowLabel}>{tr('posts.editPost')}</Text>
               </Pressable>
               <View style={ov.divider} />
             </>
           )}
           <Pressable accessibilityRole="button" style={ov.row} onPress={() => dismissWith(onShare)}>
             <PortavaShareIcon size={20} color={color.ink} />
-            <Text style={ov.rowLabel}>Share post</Text>
-          </Pressable>{onSaveToMemory && (<><View style={ov.divider} /><Pressable style={ov.row} onPress={() => dismissWith(onSaveToMemory)} testID="overflow-save-to-memory" accessibilityRole="button"><BookmarkPlus size={20} color={color.ink} /><Text style={ov.rowLabel}>Save to a Memory</Text></Pressable></>)}
-          {onImageUnderstanding && <><View style={ov.divider} /><Pressable style={ov.row} onPress={() => dismissWith(onImageUnderstanding)} testID="overflow-image-understanding" accessibilityRole="button"><Text style={ov.rowLabel}>Image understanding</Text></Pressable></>}
+            <Text style={ov.rowLabel}>{tr('posts.sharePost2')}</Text>
+          </Pressable>{onSaveToMemory && (<><View style={ov.divider} /><Pressable style={ov.row} onPress={() => dismissWith(onSaveToMemory)} testID="overflow-save-to-memory" accessibilityRole="button"><BookmarkPlus size={20} color={color.ink} /><Text style={ov.rowLabel}>{tr('posts.saveToAMemory')}</Text></Pressable></>)}
+          {onImageUnderstanding && <><View style={ov.divider} /><Pressable style={ov.row} onPress={() => dismissWith(onImageUnderstanding)} testID="overflow-image-understanding" accessibilityRole="button"><Text style={ov.rowLabel}>{tr('posts.imageUnderstanding')}</Text></Pressable></>}
           {onWrongPlace && (
             <>
               <View style={ov.divider} />
               <Pressable accessibilityRole="button" style={ov.row} onPress={() => dismissWith(onWrongPlace)} testID="overflow-wrong-place">
                 <MapPin size={20} color={color.mute} />
-                <Text style={ov.rowLabel}>Wrong place?</Text>
+                <Text style={ov.rowLabel}>{tr('posts.wrongPlace')}</Text>
               </Pressable>
             </>
           )}
@@ -104,10 +104,10 @@ function PostOverflowSheet({
               <View style={ov.divider} />
               <Pressable accessibilityRole="button" style={ov.row} onPress={() => dismissWith(onReport)}>
                 <Flag size={20} color={color.signal} />
-                <Text style={[ov.rowLabel, { color: color.signal }]}>Report post</Text>
+                <Text style={[ov.rowLabel, { color: color.signal }]}>{tr('posts.reportPost')}</Text>
               </Pressable>
             </>
-          )}{onDelete && (<><View style={ov.divider} /><Pressable style={ov.row} onPress={() => dismissWith(onDelete)} testID="overflow-delete-post" accessibilityRole="button"><Trash2 size={20} color={color.signal} /><Text style={[ov.rowLabel, { color: color.signal }]}>Delete post</Text></Pressable></>)}
+          )}{onDelete && (<><View style={ov.divider} /><Pressable style={ov.row} onPress={() => dismissWith(onDelete)} testID="overflow-delete-post" accessibilityRole="button"><Trash2 size={20} color={color.signal} /><Text style={[ov.rowLabel, { color: color.signal }]}>{tr('posts.deletePost')}</Text></Pressable></>)}
         </View>
       </View>
     </Modal>
@@ -128,11 +128,11 @@ function ReportedBanner({
       <View style={rb.iconWrap}>
         <FlagFill size={28} color={color.signal} />
       </View>
-      <Text style={rb.title}>You reported this post</Text>
-      <Text style={rb.sub}>Thank you. A reviewer will look at it. Showing the post again does not withdraw your report.</Text>
+      <Text style={rb.title}>{tr('posts.youReportedThisPost')}</Text>
+      <Text style={rb.sub}>{tr('posts.thankReviewerWillLookShowingPostAgain')}</Text>
       {undoAvailable && (
-        <Pressable style={rb.undoBtn} onPress={onUndo} hitSlop={8} accessibilityRole="button" accessibilityLabel="Show the post. Your report stays sent.">
-          <Text style={rb.undoLabel}>Show post</Text>{/* was "Undo": no route withdraws a report, so this only shows the post again */}
+        <Pressable style={rb.undoBtn} onPress={onUndo} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr('posts.showPostReportStaysSent')}>
+          <Text style={rb.undoLabel}>{tr('posts.showPost')}</Text>{/* was "Undo": no route withdraws a report, so this only shows the post again */}
         </Pressable>
       )}
     </View>
@@ -167,7 +167,7 @@ function PostDetailCard({ post, commentCount, takeover, onCommentCountChange, in
   const loc = post.locationName ?? post.locationCity ?? null;
   const authorName = primaryIdentityText(post.author ?? undefined);
   const authorAvatar = post.author?.avatarUrl ?? null;
-  const ts = new Date(post.createdAt).toLocaleDateString(undefined, {
+  const ts = formatDate(post.createdAt, {
     month: 'short', day: 'numeric', year: 'numeric',
   });
 
@@ -176,7 +176,7 @@ function PostDetailCard({ post, commentCount, takeover, onCommentCountChange, in
       <Pressable disabled={!post.author?.handle}
         style={card.authorRow}
         accessibilityRole={post.author?.handle ? 'button' : 'text'}
-        accessibilityHint={post.author?.handle ? 'Opens profile' : undefined}
+        accessibilityHint={post.author?.handle ? tr('posts.opensProfile') : undefined}
         onPress={post.author?.handle ? () => navigateToProfile(post.author!.handle, post.author!.id, currentUserId) : undefined}
       >
         {/* AvatarImage, not a bare <Image>: the avatar lives in the private
@@ -195,7 +195,7 @@ function PostDetailCard({ post, commentCount, takeover, onCommentCountChange, in
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <Text style={card.ts}>{ts}</Text>
             {post.updatedAt && post.updatedAt > post.createdAt ? (
-              <Text style={card.ts}>· Edited</Text>
+              <Text style={card.ts}>{'· '}{tr('posts.edited')}</Text>
             ) : null}
           </View>
         </View>
@@ -229,7 +229,7 @@ function PostDetailCard({ post, commentCount, takeover, onCommentCountChange, in
         <View style={[card.media, { height: mediaHeight }, card.mediaPlaceholder]}>
           <MapPin size={28} color={color.onInk} />
           <Text style={card.mediaPlaceholderText} numberOfLines={1}>
-            {(post.locationCity ?? post.locationName ?? 'TRAVEL').toUpperCase()}
+            {(post.locationCity ?? post.locationName ?? tr('posts.travel')).toUpperCase()}
           </Text>
         </View>
       )}
@@ -314,7 +314,7 @@ export function PostDetailContent({ id, onClose, ...playback }: { id: string; on
     const epoch = ++readEpoch.current;
     setLoading(!!id);
     setPost(null);
-    setFetchError(id ? null : 'Post not found.');
+    setFetchError(id ? null : tr('posts.postNotFound'));
     if (id) {
       void getPostById(id)
         .then(result => {
@@ -323,10 +323,10 @@ export function PostDetailContent({ id, onClose, ...playback }: { id: string; on
             setPost(result.data);
             setCommentCount(result.data.commentCount);
           } else {
-            setFetchError(result.errorKind === 'not_found' ? 'Post not found.' : 'Could not load this post.');
+            setFetchError(result.errorKind === 'not_found' ? tr('posts.postNotFound') : tr('posts.couldNotLoadPost'));
           }
         })
-        .catch(() => { if (epoch === readEpoch.current) setFetchError('Could not load this post.'); })
+        .catch(() => { if (epoch === readEpoch.current) setFetchError(tr('posts.couldNotLoadPost')); })
         .finally(() => { if (epoch === readEpoch.current) setLoading(false); });
     }
     return (reason: 'background' | 'blur') => {
@@ -388,10 +388,10 @@ export function PostDetailContent({ id, onClose, ...playback }: { id: string; on
     if (confirmTimer.current) clearTimeout(confirmTimer.current);
     const ask = () => {
       if (!current()) return;
-      Alert.alert('Delete post?', 'This cannot be undone.', [
-        { text: 'Cancel', style: 'cancel' },
+      Alert.alert(tr('posts.deletePost2'), tr('posts.thisCannotBeUndone'), [
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Delete',
+          text: tr('common.delete'),
           style: 'destructive',
           onPress: async () => {
             if (!current() || deleting.current) return;
@@ -401,7 +401,7 @@ export function PostDetailContent({ id, onClose, ...playback }: { id: string; on
               const ok = await deletePost(postId).catch(() => false);
               if (!current()) return;
               if (!ok) {
-                Alert.alert('Error', 'Could not delete post. Please try again.');
+                Alert.alert(tr('common.error'), tr('posts.couldNotDeletePostPleaseTryAgain'));
                 return;
               }
               leavePost();
@@ -429,13 +429,13 @@ export function PostDetailContent({ id, onClose, ...playback }: { id: string; on
     <View style={{ flex: 1, backgroundColor: color.paper }}>
       <AppHeader
         variant={onClose ? "modal" : "detail"}
-        title="Post"
+        title={tr('posts.post')}
         onBack={leavePost}
         rightActions={post && !deletePending ? [
-          { icon: <MoreVertical size={22} color={color.ink} />, onPress: () => setOverflowOpen(true), accessibilityLabel: 'More options' },
+          { icon: <MoreVertical size={22} color={color.ink} />, onPress: () => setOverflowOpen(true), accessibilityLabel: tr('posts.moreOptions') },
         ] : []}
       />
-      {deletePending && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{...t.body, color:color.ink, padding:space.md}}>Deleting post…</Text>}
+      {deletePending && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{...t.body, color:color.ink, padding:space.md}}>{tr('posts.deletingPost')}</Text>}
       <KeyboardSafeScrollView>
         <ScrollView
           ref={scrollRef}
@@ -453,10 +453,10 @@ export function PostDetailContent({ id, onClose, ...playback }: { id: string; on
             <View style={{gap:space.sm}}>
               <Text key={attempt} accessibilityRole="alert" accessibilityLiveRegion="assertive" style={{ ...t.body, color: color.mute }}>{fetchError}</Text>
               {!!id && <Pressable accessibilityRole="button" style={ov.row} onPress={() => { setFetchError(null); beginAttempt(); setRetry(value => value + 1); }}>
-                <Text style={ov.rowLabel}>Try Again</Text>
+                <Text style={ov.rowLabel}>{tr('common.tryAgain2')}</Text>
               </Pressable>}
               <Pressable accessibilityRole="button" style={ov.row} onPress={leavePost}>
-                <Text style={ov.rowLabel}>Go Back</Text>
+                <Text style={ov.rowLabel}>{tr('posts.goBack')}</Text>
               </Pressable>
             </View>
           ) : post ? (
@@ -476,8 +476,8 @@ export function PostDetailContent({ id, onClose, ...playback }: { id: string; on
             <View style={{ gap: space.md }}>
               <Text style={{ ...t.heading, color: color.ink }}>
                 {commentCount > 0
-                  ? `${commentCount} Comment${commentCount !== 1 ? 's' : ''}`
-                  : 'Comments'}
+                  ? tr('posts.comments2', { count: commentCount })
+                  : tr('posts.comments')}
               </Text>
               <CommentsSection
                 postId={post.id}
@@ -495,7 +495,7 @@ export function PostDetailContent({ id, onClose, ...playback }: { id: string; on
           <PostOverflowSheet
             visible={overflowOpen}
             onClose={() => setOverflowOpen(false)}
-            onShare={() => { if (post.canShare) { setShareMounted(true); setShareOpen(true); } else Alert.alert('Sharing unavailable', 'The author has restricted sharing.'); }}
+            onShare={() => { if (post.canShare) { setShareMounted(true); setShareOpen(true); } else Alert.alert(tr('posts.sharingUnavailable'), tr('posts.theAuthorHasRestrictedSharing')); }}
             onEdit={isOwnPost ? () => router.push(`/post/edit/${post.id}` as any) : undefined}
             onDelete={isOwnPost ? confirmDelete : undefined}
             onImageUnderstanding={isOwnPost && post.media?.length ? () => setImageUnderstandingOpen(true) : undefined}
@@ -640,4 +640,4 @@ const ov = StyleSheet.create({
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: color.haze },
 });
 import { refPlaysAsVideo, derivedVideoPosterRef } from '../../src/lib/media/videoPosterRef.ts'; // 2026-10-24 video playback: the one ref rule
-import { useScreenFocused } from '../../src/hooks/useScreenFocused.ts'; // 2026-11-04: autoplay stops while the post is covered
+import { useScreenFocused } from '../../src/hooks/useScreenFocused.ts'; import { formatDate, tr } from '../../src/i18n/index.ts'; // 2026-11-04: autoplay stops while the post is covered

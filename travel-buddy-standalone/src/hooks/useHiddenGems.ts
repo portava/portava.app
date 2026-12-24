@@ -17,7 +17,7 @@ import {
   type HiddenGem,
   type ListGemsOptions,
   type GuideProfile,
-} from '../services/hiddenGems.ts';
+} from '../services/hiddenGems.ts'; import { tr } from '../i18n/index.ts'; import { failureWords } from '../lib/failureWords.ts';
 
 // ── useGemList ─────────────────────────────────────────────────────────────────
 
@@ -37,7 +37,7 @@ function useGemRows(query: string, read: () => Promise<HiddenGem[]>, fallback: s
       if (sequence.current === request) setPage({ key, gems, error: null });
     } catch (error) {
       if (sequence.current === request)
-        setPage({ key, gems: [], error: error instanceof Error ? error.message : fallback });
+        setPage({ key, gems: [], error: error instanceof Error ? failureWords(error.message) : fallback });
     }
     // The query contains every argument to the reader.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -55,9 +55,9 @@ export function useGemList(opts: ListGemsOptions = {}) {
   return useGemRows(JSON.stringify(opts), async () => {
     const gems = await listGems(opts);
     if (opts.submittedBy && gems.some(gem => gem.submittedBy !== opts.submittedBy))
-      throw new Error('Guide contributions could not be verified.');
+      throw new Error(tr('gems.guideContributionsCouldNotVerified'));
     return gems;
-  }, 'Failed to load gems');
+  }, tr('gems.failedToLoadGems'));
 }
 
 // ── useGemDetail ───────────────────────────────────────────────────────────────
@@ -79,7 +79,7 @@ export function useGemDetail(gemId: string, tripId?: string) {
       setSavedByMe(data.savedByMe);
       setGuideProfile(data.guideProfile);
     } catch (e: any) {
-      setError(e.message ?? 'Failed to load gem');
+      setError(e.message ?? tr('gems.failedToLoadGem'));
     } finally {
       setLoading(false);
     }
@@ -119,16 +119,16 @@ export function useGemDetail(gemId: string, tripId?: string) {
 // ── useSavedGems ───────────────────────────────────────────────────────────────
 
 export function useSavedGems() {
-  return useGemRows('saved', getSavedGems, 'Failed to load saved gems');
+  return useGemRows('saved', getSavedGems, tr('gems.failedLoadSavedGems'));
 }
 
 export function useTripCityGems(tripId: string) {
-  return useGemRows(tripId, () => getTripcityGems(tripId), 'Failed to load trip gems', !!tripId);
+  return useGemRows(tripId, () => getTripcityGems(tripId), tr('gems.failedLoadTripGems'), !!tripId);
 }
 
 export function useLayoverGems(availableMinutes: number, city?: string) {
   return useGemRows(JSON.stringify([availableMinutes, city]), () => getLayoverGems(availableMinutes, city),
-    'Failed to load layover gems', availableMinutes > 0);
+    tr('gems.failedLoadLayoverGems'), availableMinutes > 0);
 }
 
 // ── useGemCheckin ──────────────────────────────────────────────────────────────
@@ -137,7 +137,7 @@ export function useLayoverGems(availableMinutes: number, city?: string) {
 function refusedCheckinMessage(e: unknown): string {
   const { status, code, message } = (e ?? {}) as { status?: number; code?: string; message?: string };
   const refused = (status !== undefined && status >= 400 && status < 500) || code === 'degraded_unavailable';
-  return refused && message ? message : 'We could not check you in right now. Please try again.';
+  return refused && message ? message : tr('gems.weCouldNotCheckRightNowPlease');
 }
 
 export function useGemCheckin() {

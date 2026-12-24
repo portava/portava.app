@@ -35,7 +35,7 @@ import {
   type ReviewEntityType,
 } from '../services/reviews.ts';
 import { useSession } from '../context/SessionContext.tsx';
-import { VerifiedBadge } from './trust/VerifiedBadge.tsx'; // census-trust TV-2c
+import { VerifiedBadge } from './trust/VerifiedBadge.tsx'; import { appLocale, codeLabel, formatDate, formatDecimal, tr } from '../i18n/index.ts'; // census-trust TV-2c
 
 // ── Star display ──────────────────────────────────────────────────────────────
 
@@ -72,7 +72,7 @@ function ReviewCard({ review, currentUserId, onReport }: {
       <View style={s.reviewCard}>
         <View style={s.reviewHeader}>
           <Stars rating={review.rating} />
-          <Text style={s.reviewDate}>{new Date(review.createdAt).toLocaleDateString()}</Text>
+          <Text style={s.reviewDate}>{formatDate(review.createdAt)}</Text>
         </View>
         {!review.anonymous && review.reviewer ? (
           <UserIdentityLink groupIdentityText
@@ -82,12 +82,12 @@ function ReviewCard({ review, currentUserId, onReport }: {
             style={s.reviewerRow}
           >
             <Text style={[s.reviewerName, authorTappable && s.reviewerNameTappable]}>
-              {review.reviewer.displayName ?? review.reviewer.handle ?? 'Traveler'}
+              {review.reviewer.displayName ?? review.reviewer.handle ?? tr('posts.traveler')}
             </Text>
             <VerifiedBadge badge={review.reviewer.identityBadge} size={12} />
           </UserIdentityLink>
         ) : (
-          <Text style={s.reviewerName}>Anonymous</Text>
+          <Text style={s.reviewerName}>{tr('posts.anonymous')}</Text>
         )}
         {review.body ? (
           <Text style={s.reviewBody} numberOfLines={4}>{review.body}</Text>
@@ -96,7 +96,7 @@ function ReviewCard({ review, currentUserId, onReport }: {
           <View style={s.tagRow}>
             {review.tags.slice(0, 4).map((tag) => (
               <View key={tag} style={s.tag}>
-                <Text style={s.tagText}>{tag.replace(/_/g, ' ')}</Text>
+                <Text style={s.tagText}>{codeLabel(tag)}</Text>
               </View>
             ))}
           </View>
@@ -207,7 +207,7 @@ export function ReviewsSection({
   if (loading) {
     return (
       <View style={s.container}>
-        <Text style={s.sectionTitle}>Reviews</Text>
+        <Text style={s.sectionTitle}>{tr('posts.reviews')}</Text>
         <ActivityIndicator color="#9CA3AF" style={{ marginTop: 12 }} />
       </View>
     );
@@ -217,11 +217,11 @@ export function ReviewsSection({
     <View style={s.container}>
       {/* Header row */}
       <View style={s.headerRow}>
-        <Text style={s.sectionTitle}>Reviews</Text>
+        <Text style={s.sectionTitle}>{tr('posts.reviews')}</Text>
         {avgRating !== null && (
           <View style={s.avgRow}>
             <Stars rating={avgRating} size={13} />
-            <Text style={s.avgText}>{avgRating.toFixed(1)} ({total})</Text>
+            <Text style={s.avgText}>{formatDecimal(avgRating.toFixed(1))} ({total})</Text>
           </View>
         )}
       </View>
@@ -231,7 +231,7 @@ export function ReviewsSection({
         alreadyReviewed ? (
           <View style={s.ctaRow}>
             <TouchableOpacity style={[s.writeBtn, s.writeBtnEditing]} onPress={openComposer}>
-              <Text style={s.writeBtnTextEditing}>✎ Edit your review</Text>
+              <Text style={s.writeBtnTextEditing}>{tr('posts.editYourReview')}</Text>
             </TouchableOpacity>
             {myReviewId && (
               <TouchableOpacity
@@ -239,12 +239,12 @@ export function ReviewsSection({
                 disabled={deleting}
                 onPress={() => {
                   Alert.alert(
-                    'Remove review',
-                    'Are you sure you want to delete your review?',
+                    tr('posts.removeReview'),
+                    tr('posts.areSureWantDeleteReview'),
                     [
-                      { text: 'Cancel', style: 'cancel' },
+                      { text: tr('common.cancel'), style: 'cancel' },
                       {
-                        text: 'Delete',
+                        text: tr('common.delete'),
                         style: 'destructive',
                         onPress: async () => {
                           const idToDelete = myReviewId;
@@ -266,7 +266,7 @@ export function ReviewsSection({
                             setAlready(false);
                             setMyReviewId(null);
                           } catch {
-                            Alert.alert('Error', 'Could not delete your review. Please try again.');
+                            Alert.alert(tr('common.error'), tr('posts.couldNotDeleteReviewPleaseTryAgain'));
                           } finally {
                             setDeleting(false);
                           }
@@ -276,13 +276,13 @@ export function ReviewsSection({
                   );
                 }}
               >
-                <Text style={s.deleteBtnText}>{deleting ? '…' : 'Remove'}</Text>
+                <Text style={s.deleteBtnText}>{deleting ? '…' : tr('common.remove')}</Text>
               </TouchableOpacity>
             )}
           </View>
         ) : (
           <TouchableOpacity style={s.writeBtn} onPress={openComposer}>
-            <Text style={s.writeBtnText}>★ Write a Review</Text>
+            <Text style={s.writeBtnText}>{tr('posts.writeAReview')}</Text>
           </TouchableOpacity>
         )
       )}
@@ -290,7 +290,7 @@ export function ReviewsSection({
       {/* Review list */}
       {loadError ? (<ReviewsLoadError onRetry={() => { setLoading(true); setReloadKey((k) => k + 1); }} />) : reviews.length === 0 ? (
         <Text style={s.emptyText}>
-          No reviews yet.{canReview && !alreadyReviewed ? ' Be the first to share your experience.' : ''}
+          {canReview && !alreadyReviewed ? tr('posts.noReviewsYetFirstShareExperience') : tr('posts.noReviewsYet')}
         </Text>
       ) : (
         reviews.map((r) => (
@@ -309,7 +309,7 @@ export function ReviewsSection({
       )}
 
       {!loadError && total > 5 && (
-        <Text style={s.moreText}>+ {total - 5} more reviews</Text>
+        <Text style={s.moreText}>{tr('posts.moreReviews', { count: total - 5 })}</Text>
       )}
 
       {reportTarget && (
@@ -337,7 +337,7 @@ const s = StyleSheet.create({
   avgRow:       { flexDirection: 'row', alignItems: 'center', gap: 6 },
   avgText:      { fontSize: 13, color: '#6B7280' },
 
-  ctaRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 14 },
+  ctaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 14 },
   writeBtn: {
     borderWidth: 1,
     borderColor: '#F59E0B',
@@ -390,7 +390,7 @@ const s = StyleSheet.create({
     borderRadius: 6,
     backgroundColor: '#F3F4F6',
   },
-  tagText: { fontSize: 11, color: '#6B7280', textTransform: 'capitalize' },
+  tagText: { fontSize: 11, color: '#6B7280', textTransform: appLocale() === 'en' ? 'capitalize' : 'none' },
 
   emptyText: { fontSize: 13, color: '#9CA3AF', paddingVertical: 8 },
   loadErrorRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
@@ -404,9 +404,9 @@ const s = StyleSheet.create({
 function ReviewsLoadError({ onRetry }: { onRetry: () => void }) {
   return (
     <View style={s.loadErrorRow}>
-      <Text style={s.emptyText}>Couldn't load reviews.</Text>
-      <Pressable onPress={onRetry} accessibilityRole="button" accessibilityLabel="Retry loading reviews" testID="reviews-retry" hitSlop={8}>
-        <Text style={s.retryText}>Try again</Text>
+      <Text style={s.emptyText}>{tr('posts.couldntLoadReviews')}</Text>
+      <Pressable onPress={onRetry} accessibilityRole="button" accessibilityLabel={tr('posts.retryLoadingReviews')} testID="reviews-retry" hitSlop={8}>
+        <Text style={s.retryText}>{tr('common.tryAgain')}</Text>
       </Pressable>
     </View>
   );

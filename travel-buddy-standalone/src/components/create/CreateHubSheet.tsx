@@ -36,7 +36,7 @@ import {
 } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow, avatar } from '../../theme/tokens.ts';
 import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
-import { useIsDesktop } from '../../hooks/useBreakpoint.ts';
+import { useIsDesktop } from '../../hooks/useBreakpoint.ts'; import { tr } from '../../i18n/index.ts';
 
 // ── Entry definitions ──────────────────────────────────────────────────────────
 
@@ -53,32 +53,32 @@ interface HubEntry {
 const SHARE_ENTRIES: HubEntry[] = [
   {
     id: 'post',
-    label: 'Post',
-    sublabel: 'Share a text update, photo or moment',
+    label: tr('posts.post'),
+    sublabel: tr('posts.shareTextUpdatePhotoMoment'),
     icon: PenLine,
     iconColor: color.signal,
     route: '/create',
   },
   {
     id: 'story',
-    label: 'Story',
-    sublabel: 'Disappearing photo or short video',
+    label: tr('posts.story'),
+    sublabel: tr('posts.disappearingPhotoShortVideo'),
     icon: Camera,
     iconColor: color.warn,
     route: '/stories', // testing mode WP-06 (PLAT-F32/F33): the viewer + composer live there
   },
   {
     id: 'memory',
-    label: 'Memory',
-    sublabel: 'A photo gallery from your trip',
+    label: tr('posts.memory'),
+    sublabel: tr('posts.aPhotoGalleryFromTrip'),
     icon: BookImage,
     iconColor: '#8B5CF6',
     route: '/memory/new',
   },
   {
     id: 'gem',
-    label: 'Add a Gem',
-    sublabel: 'Share a hidden gem with the community',
+    label: tr('posts.addAGem'),
+    sublabel: tr('posts.shareHiddenGemCommunity'),
     icon: Gem,
     iconColor: '#10B981',
     route: '/gems/submit',
@@ -88,16 +88,16 @@ const SHARE_ENTRIES: HubEntry[] = [
 const PLAN_ENTRIES: HubEntry[] = [
   {
     id: 'event',
-    label: 'Event',
-    sublabel: 'Invite travelers to meet up',
+    label: tr('posts.event'),
+    sublabel: tr('posts.inviteTravelersMeetUp'),
     icon: CalendarDays,
     iconColor: '#0891B2',
     route: '/events/create',
   },
   {
     id: 'trip',
-    label: 'Trip',
-    sublabel: 'Plan or share a journey',
+    label: tr('posts.trip'),
+    sublabel: tr('posts.planShareJourney'),
     icon: MapPin,
     iconColor: '#059669',
     route: '/trip/new',
@@ -107,16 +107,16 @@ const PLAN_ENTRIES: HubEntry[] = [
 const CONTRIBUTE_ENTRIES: HubEntry[] = [
   {
     id: 'review_place',
-    label: 'Review Place',
-    sublabel: "Find somewhere you've been and rate it",
+    label: tr('posts.reviewPlace'),
+    sublabel: tr('posts.findSomewhereYouveBeenRate'),
     icon: Star,
     iconColor: '#F59E0B',
     route: '/search?type=places',
   },
   {
     id: 'hidden_gem',
-    label: 'Recommend Hidden Gem',
-    sublabel: 'Nominate a hidden spot others should know',
+    label: tr('posts.recommendHiddenGem'),
+    sublabel: tr('posts.nominateHiddenSpotOthersShouldKnow'),
     icon: Gem,
     iconColor: '#10B981',
     route: '/gems/submit',
@@ -158,19 +158,19 @@ export function CreateHubSheet({ visible, onClose }: CreateHubSheetProps) {
       keyboardShouldPersistTaps="handled"
     >
       {/* ── Share ── */}
-      <Text style={styles.sectionLabel}>Share</Text>
+      <Text style={styles.sectionLabel}>{tr('common.share')}</Text>
       {SHARE_ENTRIES.map((entry) => (
         <EntryRow key={entry.id} entry={entry} onPress={() => handleEntry(entry)} />
       ))}
 
       {/* ── Plan ── */}
-      <Text style={styles.sectionLabel}>Plan</Text>
+      <Text style={styles.sectionLabel}>{tr('posts.plan')}</Text>
       {PLAN_ENTRIES.map((entry) => (
         <EntryRow key={entry.id} entry={entry} onPress={() => handleEntry(entry)} />
       ))}
 
       {/* ── Contribute ── */}
-      <Text style={styles.sectionLabel}>Contribute</Text>
+      <Text style={styles.sectionLabel}>{tr('posts.contribute')}</Text>
       {CONTRIBUTE_ENTRIES.map((entry) => (
         <EntryRow key={entry.id} entry={entry} onPress={() => handleEntry(entry)} />
       ))}
@@ -191,8 +191,8 @@ export function CreateHubSheet({ visible, onClose }: CreateHubSheetProps) {
           <View style={styles.dialog}>
             {/* Header */}
             <View style={styles.header}>
-              <Text style={styles.headerTitle}>Create</Text>
-              <Pressable accessibilityRole="button" accessibilityLabel="Close create menu" onPress={onClose} hitSlop={8} style={styles.closeBtn}>
+              <Text style={styles.headerTitle}>{tr('common.create')}</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel={tr('posts.closeCreateMenu')} onPress={onClose} hitSlop={8} style={styles.closeBtn}>
                 <X size={18} color={color.ink} />
               </Pressable>
             </View>
@@ -219,8 +219,8 @@ export function CreateHubSheet({ visible, onClose }: CreateHubSheetProps) {
 
         {/* Header */}
         <View style={styles.header}>
-          <Text style={styles.headerTitle}>Create</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close create menu" onPress={onClose} hitSlop={8} style={styles.closeBtn}>
+          <Text style={styles.headerTitle}>{tr('common.create')}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('posts.closeCreateMenu')} onPress={onClose} hitSlop={8} style={styles.closeBtn}>
             <X size={18} color={color.ink} />
           </Pressable>
         </View>
@@ -269,11 +269,11 @@ function EntryRow({ entry, onPress }: EntryRowProps) {
           </Text>
           {comingSoon && (
             <View style={styles.soonBadge}>
-              <Text style={styles.soonText}>Soon</Text>
+              <Text style={styles.soonText}>{tr('posts.soon')}</Text>
             </View>
           )}
         </View>
-        <Text style={styles.rowSub} numberOfLines={1}>{entry.sublabel}</Text>
+        <Text style={styles.rowSub} numberOfLines={2}>{entry.sublabel}</Text>
       </View>
     </Pressable>
   );

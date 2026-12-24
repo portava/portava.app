@@ -14,7 +14,7 @@ import { PortavaShareIcon } from './icons/PortavaShareIcon.tsx';
 import type { TelegraphActivityRecommendation } from '../types/models.ts';
 import { space, radius, type as t } from '../theme/tokens.ts';
 import { useTelegraphTheme, type TelegraphPalette, type TelegraphScheme } from '../features/telegraph/theme/telegraphTheme.ts';
-import { RichText } from './RichText.tsx';
+import { RichText } from './RichText.tsx'; import { codeText, tr } from '../i18n/index.ts';
 
 // census T123: a category hue is the card's edge, its badge tint AND its badge
 // text, so each scheme has its own — '#333' text on the dark card was unreadable.
@@ -42,7 +42,7 @@ const CATEGORY_COLOR: Readonly<Record<TelegraphScheme, Record<string, string>>> 
 };
 
 const PRICE_LABEL: Record<string, string> = {
-  free: 'Free',
+  free: tr('telegraph.priceFree'),
   '$':  '$',
   '$$': '$$',
   '$$$': '$$$',
@@ -52,11 +52,11 @@ const PRICE_LABEL: Record<string, string> = {
 type CardAction = 'add' | 'save' | 'share' | 'notInterested' | 'dismiss';
 
 const FAILURE_TEXT: Readonly<Record<CardAction, string>> = {
-  add:           'Couldn’t add this to a trip. Try again.',
-  save:          'Couldn’t save this. Try again.',
-  share:         'Couldn’t share this. Try again.',
-  notInterested: 'Couldn’t record that you’re not interested. Try again.',
-  dismiss:       'Couldn’t dismiss this. Try again.',
+  add:           tr('telegraph.couldntAddTripTryAgain'),
+  save:          tr('telegraph.couldntSaveTryAgain'),
+  share:         tr('telegraph.couldntShareTryAgain'),
+  notInterested: tr('telegraph.couldntRecordYoureNotInterestedTryAgain'),
+  dismiss:       tr('telegraph.couldntDismissTryAgain'),
 };
 
 /** Taps of one action closer together than this are one tap, even when its handler returns at once. */
@@ -136,13 +136,13 @@ export function TelegraphRecommendationCard({ rec, onAddToTrip, onDismiss, onSav
   });
 
   return (
-    <View style={[styles.card, { borderLeftColor: accent }]}>
+    <View style={[styles.card, { borderStartColor: accent }]}>
       {/* Header row */}
       <View style={styles.header}>
         <View style={styles.headerLeft}>
           <View style={[styles.zapRow]}>
             <Zap size={11} color={palette.operational} />
-            <Text style={styles.telegraphLabel}>TELEGRAPH</Text>
+            <Text style={styles.telegraphLabel}>{tr('telegraph.telegraph2')}</Text>
           </View>
           <Text style={styles.title} numberOfLines={2}>{rec.title}</Text>
         </View>
@@ -150,7 +150,7 @@ export function TelegraphRecommendationCard({ rec, onAddToTrip, onDismiss, onSav
           <Pressable
             style={[styles.dismissBtn, isBusy('dismiss') && styles.busy]}
             hitSlop={8}
-            accessibilityLabel={`Dismiss ${rec.title}`}
+            accessibilityLabel={tr('telegraph.dismiss', { title: rec.title })}
             {...buttonProps('dismiss', () => onDismiss(rec.id))}
           >
             <X size={14} color={palette.mute} />
@@ -160,7 +160,7 @@ export function TelegraphRecommendationCard({ rec, onAddToTrip, onDismiss, onSav
 
       {/* Category badge */}
       <View style={[styles.badge, { backgroundColor: accent + '22' }]}>
-        <Text style={[styles.badgeText, { color: accent }]}>{rec.category.toUpperCase()}</Text>
+        <Text style={[styles.badgeText, { color: accent }]}>{codeText(rec.category).toLocaleUpperCase()}</Text>
       </View>
 
       {/* Reason — RichText renders tappable @mention and #hashtag spans when present */}
@@ -201,18 +201,18 @@ export function TelegraphRecommendationCard({ rec, onAddToTrip, onDismiss, onSav
           {onAddToTrip && (
             <Pressable
               style={[styles.addBtn, isBusy('add') && styles.busy]}
-              accessibilityLabel="Add to Trip"
+              accessibilityLabel={tr('telegraph.addToTrip')}
               {...buttonProps('add', () => onAddToTrip(rec))}
             >
               <CalendarPlus size={13} color={palette.operationalOn} />
-              <Text style={styles.addBtnText}>Add to Trip</Text>
+              <Text style={styles.addBtnText}>{tr('telegraph.addToTrip')}</Text>
             </Pressable>
           )}
           {onSave && (
             <Pressable
               style={[styles.iconBtn, isBusy('save') && styles.busy]}
               hitSlop={8}
-              accessibilityLabel={`Save ${rec.title}`}
+              accessibilityLabel={tr('telegraph.save', { title: rec.title })}
               {...buttonProps('save', () => onSave(rec))}
             >
               <Bookmark size={15} color={palette.operational} />
@@ -222,7 +222,7 @@ export function TelegraphRecommendationCard({ rec, onAddToTrip, onDismiss, onSav
             <Pressable
               style={[styles.iconBtn, isBusy('share') && styles.busy]}
               hitSlop={8}
-              accessibilityLabel="Share this recommendation"
+              accessibilityLabel={tr('telegraph.shareThisRecommendation')}
               {...buttonProps('share', () => onShare(rec))}
             >
               <PortavaShareIcon size={15} color={palette.mute} />
@@ -232,7 +232,7 @@ export function TelegraphRecommendationCard({ rec, onAddToTrip, onDismiss, onSav
             <Pressable
               style={[styles.iconBtn, isBusy('notInterested') && styles.busy]}
               hitSlop={8}
-              accessibilityLabel={`Not interested in ${rec.title}`}
+              accessibilityLabel={tr('telegraph.notInterestedIn', { title: rec.title })}
               {...buttonProps('notInterested', () => onNotInterested(rec))}
             >
               <ThumbsDown size={15} color={palette.mute} />
@@ -258,7 +258,7 @@ const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
     borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: p.recvBorder,
-    borderLeftWidth: 3,
+    borderStartWidth: 3,
     padding: space.lg,
     gap: space.sm,
     maxWidth: '90%',

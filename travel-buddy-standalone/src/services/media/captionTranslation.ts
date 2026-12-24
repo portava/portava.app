@@ -1,7 +1,7 @@
 import { captureMessagingOwnerRequest, messagingOwnerToken } from '../messagingOwnerRequest.ts';
 import { errorAbortController } from '../../lib/errorAbortController.ts'; import { answeredElsewhere } from '../../lib/answerAddress.ts';
 import type { CaptionSource } from './captions.ts';
-import type { CaptionTranslationStatus, CaptionTranslationEnqueueResponse, CaptionTranslationDraftDto, CaptionTranslationPublishResponse, CaptionTranslationRevokeResponse } from '../../../../artifacts/api-server/src/lib/media/captions/subtitleTranslationContract.ts';
+import type { CaptionTranslationStatus, CaptionTranslationEnqueueResponse, CaptionTranslationDraftDto, CaptionTranslationPublishResponse, CaptionTranslationRevokeResponse } from '../../../../artifacts/api-server/src/lib/media/captions/subtitleTranslationContract.ts'; import { tr } from '../../i18n/index.ts';
 
 export type { CaptionTranslationStatus, CaptionTranslationDraftDto, CaptionTranslationPublishResponse };
 
@@ -11,7 +11,7 @@ const maxVttLength = 262144;
 const states = ['not_requested', 'pending', 'processing', 'retrying', 'completed', 'failed'];
 
 function assertSource(source: CaptionSource) {
-  if (!source.canEdit || !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(source.assetId) || !Number.isSafeInteger(source.version) || source.version < 1 || source.version > 2147483647 || !revision.test(source.revisionKey)) throw new Error('A current creator-owned video is required.');
+  if (!source.canEdit || !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(source.assetId) || !Number.isSafeInteger(source.version) || source.version < 1 || source.version > 2147483647 || !revision.test(source.revisionKey)) throw new Error(tr('telegraph.aCurrentCreatorOwnedVideoRequired'));
 }
 
 function validLanguage(value: unknown): value is string {
@@ -23,7 +23,7 @@ function validEpoch(value: unknown): value is number {
 }
 
 function parseStatus(value: CaptionTranslationStatus): CaptionTranslationStatus {
-  if (!value || typeof value.enabled !== 'boolean' || typeof value.cleanupPending !== 'boolean' || typeof value.canRevoke !== 'boolean' || typeof value.current !== 'boolean' || !Number.isSafeInteger(value.sourceVersion) || value.sourceVersion < 1 || !revision.test(value.revisionKey) || !validEpoch(value.consentEpoch) || !states.includes(value.state) || !Array.isArray(value.allowedPairs) || value.allowedPairs.length > 100 || !value.allowedPairs.every((pair) => pair && validLanguage(pair.source) && validLanguage(pair.target) && pair.source !== pair.target)) throw new Error('Invalid subtitle translation status.');
+  if (!value || typeof value.enabled !== 'boolean' || typeof value.cleanupPending !== 'boolean' || typeof value.canRevoke !== 'boolean' || typeof value.current !== 'boolean' || !Number.isSafeInteger(value.sourceVersion) || value.sourceVersion < 1 || !revision.test(value.revisionKey) || !validEpoch(value.consentEpoch) || !states.includes(value.state) || !Array.isArray(value.allowedPairs) || value.allowedPairs.length > 100 || !value.allowedPairs.every((pair) => pair && validLanguage(pair.source) && validLanguage(pair.target) && pair.source !== pair.target)) throw new Error(tr('telegraph.invalidSubtitleTranslationStatus'));
   return value;
 }
 
@@ -36,16 +36,16 @@ async function call(source: CaptionSource, suffix = '', method = 'GET', body?: u
     const origin = new URL(base);
     if (origin.protocol !== 'https:' || origin.username || origin.password || origin.pathname !== '/' || origin.search || origin.hash) throw new Error();
     endpoint = `${origin.origin}/api/media/caption-translations/${encodeURIComponent(source.assetId)}${suffix}`;
-  } catch { throw new Error('A secure subtitle translation API origin is required.'); }
+  } catch { throw new Error(tr('telegraph.aSecureSubtitleTranslationApiOrigin')); }
   const owner = captureMessagingOwnerRequest();
   const controller = errorAbortController();
-  const abort = () => controller.abort(new Error('Subtitle translation request cancelled.'));
+  const abort = () => controller.abort(new Error(tr('telegraph.subtitleTranslationRequestCancelled')));
   if (signal?.aborted) abort();
   else signal?.addEventListener('abort', abort, { once: true });
-  const timer = setTimeout(() => controller.abort(new Error('Subtitle translation request timed out.')), 10000);
+  const timer = setTimeout(() => controller.abort(new Error(tr('telegraph.subtitleTranslationRequestTimedOut'))), 10000);
   const requireActive = () => {
     if (controller.signal.aborted) throw controller.error();
-    if (!owner?.isCurrent()) throw new Error('Your signed-in session changed. Reopen subtitle translation.');
+    if (!owner?.isCurrent()) throw new Error(tr('telegraph.yourSignedSessionChangedReopenSubtitle'));
   };
   let refuse = () => {};
   const cancelled = new Promise<never>((_resolve, reject) => {
@@ -58,17 +58,17 @@ async function call(source: CaptionSource, suffix = '', method = 'GET', body?: u
       requireActive();
       const token = owner ? await messagingOwnerToken(owner) : null;
       requireActive();
-      if (!token) throw new Error('Sign in to manage subtitle translation.');
+      if (!token) throw new Error(tr('telegraph.signManageSubtitleTranslation'));
       const response = await fetch(endpoint, { method, signal: controller.signal, redirect: 'error', credentials: 'omit', cache: 'no-store',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
       requireActive();
-      if (answeredElsewhere(response, endpoint)) throw new Error('Subtitle translation request redirected.');
-      if (!response.ok) throw new Error(response.status === 409 ? 'Consent, video or captions changed. Close and reopen before trying again.' : 'Subtitle translation unavailable. Check access and reopen to refresh.');
+      if (answeredElsewhere(response, endpoint)) throw new Error(tr('telegraph.subtitleTranslationRequestRedirected'));
+      if (!response.ok) throw new Error(response.status === 409 ? tr('telegraph.consentVideoCaptionsChangedCloseReopen') : tr('telegraph.subtitleTranslationUnavailableCheck'));
       const declared = response.headers.get('content-length');
-      if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > 2_000_000)) throw new Error('Subtitle translation response is too large.');
+      if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > 2_000_000)) throw new Error(tr('telegraph.subtitleTranslationResponseTooLarge'));
       const text = await response.text();
       requireActive();
-      if (text.length > 2_000_000) throw new Error('Subtitle translation response is too large.');
+      if (text.length > 2_000_000) throw new Error(tr('telegraph.subtitleTranslationResponseTooLarge'));
       return JSON.parse(text);
     })()]);
   } finally {
@@ -83,16 +83,16 @@ export async function getCaptionTranslationStatus(source: CaptionSource, signal?
 }
 
 export async function requestCaptionTranslation(source: CaptionSource, sourceLanguage: string, targetLanguage: string, consent: boolean, expectedConsentEpoch: number, signal?: AbortSignal): Promise<CaptionTranslationEnqueueResponse> {
-  if (consent !== true || !validEpoch(expectedConsentEpoch) || !validLanguage(sourceLanguage) || !validLanguage(targetLanguage) || sourceLanguage === targetLanguage) throw new Error('Explicit translation permission and a validated language pair are required.');
+  if (consent !== true || !validEpoch(expectedConsentEpoch) || !validLanguage(sourceLanguage) || !validLanguage(targetLanguage) || sourceLanguage === targetLanguage) throw new Error(tr('telegraph.explicitTranslationPermissionValidated'));
   const response = await call(source, '', 'POST', { version: source.version, revisionKey: source.revisionKey, sourceLanguage, targetLanguage, consent: true, expectedConsentEpoch }, signal);
   parseStatus(response);
-  if (typeof response.jobId !== 'string' || !/^[a-f0-9-]{36}$/i.test(response.jobId)) throw new Error('Invalid subtitle translation job.');
+  if (typeof response.jobId !== 'string' || !/^[a-f0-9-]{36}$/i.test(response.jobId)) throw new Error(tr('telegraph.invalidSubtitleTranslationJob'));
   return response;
 }
 
 export async function revokeCaptionTranslation(source: CaptionSource, signal?: AbortSignal): Promise<CaptionTranslationRevokeResponse> {
   const response = await call(source, '', 'DELETE', undefined, signal);
-  if (!response || response.revoked !== true || !validEpoch(response.consentEpoch) || typeof response.cleanupPending !== 'boolean') throw new Error('Translation withdrawal could not be confirmed.');
+  if (!response || response.revoked !== true || !validEpoch(response.consentEpoch) || typeof response.cleanupPending !== 'boolean') throw new Error(tr('telegraph.translationWithdrawalCouldNotConfirmed'));
   return response;
 }
 
@@ -100,13 +100,13 @@ export async function readCaptionTranslationDraft(source: CaptionSource, signal?
   const response = await call(source, `/draft?version=${source.version}`, 'GET', undefined, signal);
   if (response?.draft === null) return null;
   const draft: CaptionTranslationDraftDto = response?.draft;
-  if (!draft || !revision.test(draft.draftId) || draft.version !== source.version || draft.revisionKey !== source.revisionKey || typeof draft.vtt !== 'string' || !draft.vtt || draft.vtt.length > maxVttLength || !validLanguage(draft.language) || !validLanguage(draft.sourceLanguage) || draft.language === draft.sourceLanguage || draft.aiLabel !== 'AI translation · needs creator review' || typeof draft.modelVersion !== 'string' || !draft.modelVersion || draft.modelVersion.length > 200) throw new Error('Invalid or stale translation draft. Close and reopen to refresh.');
+  if (!draft || !revision.test(draft.draftId) || draft.version !== source.version || draft.revisionKey !== source.revisionKey || typeof draft.vtt !== 'string' || !draft.vtt || draft.vtt.length > maxVttLength || !validLanguage(draft.language) || !validLanguage(draft.sourceLanguage) || draft.language === draft.sourceLanguage || draft.aiLabel !== 'AI translation · needs creator review' || typeof draft.modelVersion !== 'string' || !draft.modelVersion || draft.modelVersion.length > 200) throw new Error(tr('telegraph.invalidStaleTranslationDraftCloseReopen'));
   return draft;
 }
 
 export async function publishCaptionTranslation(source: CaptionSource, draft: CaptionTranslationDraftDto, vtt: string, reviewed: boolean, signal?: AbortSignal): Promise<CaptionTranslationPublishResponse> {
-  if (reviewed !== true || draft.version !== source.version || draft.revisionKey !== source.revisionKey || !revision.test(draft.draftId) || typeof vtt !== 'string' || !vtt || vtt.length > maxVttLength) throw new Error('Review the current translation draft before publishing.');
+  if (reviewed !== true || draft.version !== source.version || draft.revisionKey !== source.revisionKey || !revision.test(draft.draftId) || typeof vtt !== 'string' || !vtt || vtt.length > maxVttLength) throw new Error(tr('telegraph.reviewCurrentTranslationDraftBefore'));
   const response = await call(source, '/draft/publish', 'POST', { version: source.version, revisionKey: source.revisionKey, draftId: draft.draftId, reviewed: true, vtt }, signal);
-  if (!response || response.assetId !== source.assetId || response.version !== source.version || !revision.test(response.revisionKey) || response.revisionKey === source.revisionKey || response.language !== draft.language || response.sourceKind !== 'translation' || response.aiLabel !== 'AI translation · creator reviewed' || typeof response.cleanupPending !== 'boolean' || !Array.isArray(response.availableLanguages) || response.availableLanguages.length > 8 || !response.availableLanguages.every(validLanguage) || !response.availableLanguages.includes(draft.language)) throw new Error('Publication could not be confirmed. Refresh the authoritative captions before retrying.');
+  if (!response || response.assetId !== source.assetId || response.version !== source.version || !revision.test(response.revisionKey) || response.revisionKey === source.revisionKey || response.language !== draft.language || response.sourceKind !== 'translation' || response.aiLabel !== 'AI translation · creator reviewed' || typeof response.cleanupPending !== 'boolean' || !Array.isArray(response.availableLanguages) || response.availableLanguages.length > 8 || !response.availableLanguages.every(validLanguage) || !response.availableLanguages.includes(draft.language)) throw new Error(tr('telegraph.publicationCouldNotConfirmedRefresh'));
   return response;
 }

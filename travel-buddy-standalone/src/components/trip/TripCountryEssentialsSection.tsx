@@ -16,7 +16,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Info, Zap, Car, Phone } from 'lucide-react-native';
 import { getTripEssentials, type TripEssentialsItem, type CountryEssentials } from '../../services/countryEssentials.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { countryName, tr } from '../../i18n/index.ts'; import { trx } from '../../i18n/rich.ts';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -24,12 +24,12 @@ function plugHint(plugTypes: string[]): string {
   if (!plugTypes.length) return '';
   const list = plugTypes.join(', ');
   // Simple adapter hint: if any non-universal type is present, recommend an adapter.
-  return `Type ${list} — bring a universal adapter`;
+  return tr('itinerary.typeBringUniversalAdapter', { list });
 }
 
 function driveLabel(side: string | null): string {
   if (!side) return '';
-  return side === 'left' ? 'Drives on the left' : 'Drives on the right';
+  return side === 'left' ? tr('itinerary.drivesOnTheLeft') : tr('itinerary.drivesOnTheRight');
 }
 
 // ── Sub-components ────────────────────────────────────────────────────────────
@@ -40,10 +40,10 @@ function EssentialsCard({ item }: { item: TripEssentialsItem }) {
   const e: CountryEssentials = essentials;
 
   return (
-    <View style={styles.card} accessibilityLabel={`Good to know — ${country}`}>
+    <View style={styles.card} accessibilityLabel={tr('itinerary.goodToKnow', { country: countryName(country) })}>
       <View style={styles.cardHeader}>
         <Info size={14} color={color.deep} />
-        <Text style={styles.cardTitle}>{country}</Text>
+        <Text style={styles.cardTitle}>{countryName(country)}</Text>
       </View>
 
       {/* Plug / power */}
@@ -70,7 +70,7 @@ function EssentialsCard({ item }: { item: TripEssentialsItem }) {
       {e.driveSide && (
         <View style={styles.row}>
           <Car size={13} color={color.mute} />
-          <Text style={[styles.rowPrimary, { marginLeft: space.xs }]}>
+          <Text style={[styles.rowPrimary, { marginStart: space.xs }]}>
             {driveLabel(e.driveSide)}
           </Text>
         </View>
@@ -81,22 +81,22 @@ function EssentialsCard({ item }: { item: TripEssentialsItem }) {
         <View style={styles.emergencyBlock}>
           <View style={styles.row}>
             <Phone size={13} color="#EF4444" />
-            <Text style={[styles.rowPrimary, { marginLeft: space.xs, color: color.ink }]}>
-              Emergency numbers
+            <Text style={[styles.rowPrimary, { marginStart: space.xs, color: color.ink }]}>
+              {tr('itinerary.emergencyNumbers')}
             </Text>
           </View>
           <View style={styles.emergencyNumbers}>
             {e.emergency.all && (
-              <Text style={styles.emergencyNum}>All: <Text style={styles.emergencyNumBold}>{e.emergency.all}</Text></Text>
+              <Text style={styles.emergencyNum}>{trx('itinerary.all', { all: <Text style={styles.emergencyNumBold}>{e.emergency.all}</Text> })}</Text>
             )}
             {e.emergency.police && (
-              <Text style={styles.emergencyNum}>Police: <Text style={styles.emergencyNumBold}>{e.emergency.police}</Text></Text>
+              <Text style={styles.emergencyNum}>{trx('itinerary.police', { police: <Text style={styles.emergencyNumBold}>{e.emergency.police}</Text> })}</Text>
             )}
             {e.emergency.ambulance && (
-              <Text style={styles.emergencyNum}>Ambulance: <Text style={styles.emergencyNumBold}>{e.emergency.ambulance}</Text></Text>
+              <Text style={styles.emergencyNum}>{trx('itinerary.ambulance', { ambulance: <Text style={styles.emergencyNumBold}>{e.emergency.ambulance}</Text> })}</Text>
             )}
             {e.emergency.fire && (
-              <Text style={styles.emergencyNum}>Fire: <Text style={styles.emergencyNumBold}>{e.emergency.fire}</Text></Text>
+              <Text style={styles.emergencyNum}>{trx('itinerary.fire', { fire: <Text style={styles.emergencyNumBold}>{e.emergency.fire}</Text> })}</Text>
             )}
           </View>
           {/* ALWAYS render disclaimer for emergency sections — safety requirement */}
@@ -141,7 +141,7 @@ export function TripCountryEssentialsSection({ tripId, onLoad }: Props) {
 
   return (
     <View style={styles.section}>
-      <Text style={styles.sectionTitle}>Good to know</Text>
+      <Text style={styles.sectionTitle}>{tr('itinerary.goodToKnow2')}</Text>
       {covered.map((item) => (
         <EssentialsCard key={item.country} item={item} />
       ))}
@@ -204,7 +204,7 @@ const styles = StyleSheet.create({
     marginTop: space.xs,
   },
   emergencyNumbers: {
-    paddingLeft: 21,
+    paddingStart: 21,
     gap: 2,
   },
   emergencyNum: {
@@ -220,6 +220,6 @@ const styles = StyleSheet.create({
     color: color.faint,
     fontStyle: 'italic',
     marginTop: space.xs,
-    paddingLeft: 21,
+    paddingStart: 21,
   },
 });

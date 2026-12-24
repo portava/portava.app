@@ -35,14 +35,16 @@ export function engagesInvisibleMode(p: InvisibleModeInputs): boolean {
 
 /** The "Pause sharing" switch's own line: what pausing does, before it is pressed. */
 export const PAUSE_SHARING_SUBTITLE =
-  "Temporarily hide your location from your trip crews, on the map and in message requests. While paused you're invisible: your availability is hidden from everyone, crew included. A pause does not stop Safe Return and its alerts, Find Your Circle (it has its own pause), locations you send in a chat or share for a Rent a Buddy meeting, or check-ins, arrivals and nearby checks that you make yourself.";
+  tr('telegraph.temporarilyHideLocationFromTripCrews');
 
 /** While the change that hides the person has not been confirmed by the server. */
-export const INVISIBLE_MODE_SAVING = 'Saving. You may still be visible.';
+export const INVISIBLE_MODE_SAVING = tr('telegraph.savingMayStillVisible');
 
 /** When a change got no answer and the settings could not be read again either. */
-export const PAUSE_UNKNOWN = 'Could not check whether sharing is paused. You may be visible.';
+export const PAUSE_UNKNOWN = tr('telegraph.couldNotCheckWhetherSharingPausedMay');
 
 /** Shown while invisible mode is engaged, whichever setting engaged it. */
 export const INVISIBLE_MODE_NOTICE =
-  "You're invisible. Your availability is hidden from everyone, crew included: on your Passport, in conversations, in Compass and on trip and circle lists. Days you've marked on a trip's planner stay visible to that trip. Your own map keeps working.";
+  tr('telegraph.youreInvisibleAvailabilityHiddenFrom');
+
+import { tr } from '../../../i18n/index.ts';

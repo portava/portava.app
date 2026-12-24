@@ -10,17 +10,17 @@ import { useEffect, useState, useRef, useCallback } from 'react';
 import type { DiscoveryItem, TravelerPick } from '../data/discovery.ts';
 import { getCommunityPlaces } from '../services/discovery.ts';
 import type { CommunityPlaceItem, DiscoveryPlace } from '../services/discovery.ts';
-import { communityBylineText } from '../features/discovery/communityByline.ts';
-import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange, type DiscoveryScope } from '../services/discoveryViewerScope.ts';
+import { communityBylineText } from '../features/discovery/communityByline.ts'; import { placeWord } from '../features/discovery/placeWords.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange, type DiscoveryScope } from '../services/discoveryViewerScope.ts'; import { formatAgo, tr } from '../i18n/index.ts';
 function timeAgo(isoString: string): string {
   const diff = Date.now() - new Date(isoString).getTime();
   const mins = Math.floor(diff / 60_000);
-  if (mins < 60) return `${Math.max(1, mins)}m ago`;
+  if (mins < 60) return formatAgo(Math.max(1, mins), 'minute');
   const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
+  if (hrs < 24) return formatAgo(hrs, 'hour');
   const days = Math.floor(hrs / 24);
-  if (days < 7) return `${days}d ago`;
-  return `${Math.floor(days / 7)}w ago`;
+  if (days < 7) return formatAgo(days, 'day');
+  return formatAgo(Math.floor(days / 7), 'week');
 }
 
 /**
@@ -87,7 +87,7 @@ function toTravelerPick(item: CommunityPlaceItem): TravelerPick {
     note:   item.note ?? '',
     city:   item.city,
     rating: item.rating ?? undefined,
-    tag:    item.tag ?? item.category ?? 'Place',
+    tag:    item.tag ?? item.category ?? 'Place', /* i18n-ignore: a value, tagText is what is shown */ tagText: item.tag ?? item.category ? placeWord(item, (item.tag ?? item.category)!) : tr('discovery.place'),
     timeAgo: timeAgo(item.createdAt),
     source:  (item.source ?? 'traveler') as TravelerPick['source'],
     status:  (item.status ?? 'provisional') as TravelerPick['status'],
@@ -110,7 +110,7 @@ function toDiscoveryPlace(item: CommunityPlaceItem): DiscoveryPlace {
     ...(item.recommendationId ? {recommendationId:item.recommendationId,recommendationItemId:item.id} : {}),
     name:         item.name,
     category:     item.placeType === 'traveler_pick' ? 'for_you' : (item.category ?? 'for_you'),
-    type:         item.tag ?? null,
+    type:         item.tag ?? null, words: item.words,
     description:  item.blurb ?? null,
     distanceKm:   null,
     lat:          item.lat ?? null,

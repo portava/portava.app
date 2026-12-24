@@ -18,9 +18,9 @@ import type {
   MediaTimelineProjection,
   TimeBandRenderClass,
   TimeConfidenceBand,
-  TimelineBand,
+  TimelineBand, TimelineBandItem,
 } from '../types/mediaTimeline.ts';
-import { OBSERVATION_COLOR, isForecastClass } from './stateColors.ts';
+import { OBSERVATION_COLOR, isForecastClass } from './stateColors.ts'; import { appLocale, codeText, formatPercent, tr } from '../../../i18n/index.ts';
 
 /**
  * Map the coarse timeline render class onto an ObservationClass so the three
@@ -51,15 +51,15 @@ export function isForecastRenderClass(rc: TimeBandRenderClass): boolean {
  * so the strongest a forecast band ever reads is "High confidence".
  */
 const CONFIDENCE_BAND_LABEL: Record<TimeConfidenceBand, string> = {
-  unverified: 'Unconfirmed',
-  provisional: 'Provisional',
-  likely_current: 'Likely',
-  live: 'High confidence',
-  strong: 'Strong',
+  unverified: tr('media.bandUnconfirmed'),
+  provisional: tr('media.bandProvisional'),
+  likely_current: tr('media.likely'),
+  live: tr('media.highConfidence'),
+  strong: tr('media.bandStrong'),
 };
 
 export function confidenceBandLabel(band: TimeConfidenceBand | null): string {
-  return band ? CONFIDENCE_BAND_LABEL[band] : 'Likely';
+  return band ? CONFIDENCE_BAND_LABEL[band] : tr('media.likely');
 }
 
 /**
@@ -74,7 +74,7 @@ export function confidenceChipLabel(
 ): string {
   const word = confidenceBandLabel(band);
   if (typeof confidence === 'number' && Number.isFinite(confidence) && confidence >= 0 && confidence <= 1) {
-    return `${word} · ${Math.round(confidence * 100)}%`;
+    return `${word} · ${formatPercent(Math.round(confidence * 100))}`;
   }
   return word;
 }
@@ -87,9 +87,9 @@ export function confidenceChipLabel(
  */
 export function nowStateLabel(now: TimelineBand): string {
   const live = now.live && now.items.some((it) => it.live);
-  if (!live) return 'No current read';
+  if (!live) return tr('media.noCurrentRead');
   const labelled = now.items.find((it) => it.live && (it.label ?? '').trim().length > 0);
-  return labelled?.label?.trim() || 'Live now';
+  return (labelled && timelineItemLabel(labelled)?.trim()) || tr('media.liveNow');
 }
 
 /** True when the Now band should render its live treatment (never fabricated). */
@@ -118,4 +118,10 @@ export function earlierPerspectives(timeline: MediaTimelineProjection | null | u
     return Number.isFinite(v) ? v : -Infinity;
   };
   return out.sort((a, b) => t(b) - t(a));
+}
+
+/** The server writes the code of a claim into the label, "Typical pattern · crowd.level". English shows it like that. */
+export function timelineItemLabel({ label, claimType }: Pick<TimelineBandItem, 'label' | 'claimType'>): string | null {
+  if (!claimType || appLocale() === 'en') return label ?? claimType;
+  return (label ?? claimType).replace(claimType, () => codeText(claimType));
 }

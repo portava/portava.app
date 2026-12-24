@@ -16,6 +16,7 @@ test('parseCityList trims, splits on commas and newlines, and drops case-insensi
   assert.deepEqual(parseCityList(' Cebu, Manila,\n  cebu ,, Siargao  Island '), ['Cebu', 'Manila', 'Siargao Island']);
   assert.deepEqual(parseCityList(''), []);
   assert.deepEqual(parseCityList(' , ,\n'), []);
+  assert.deepEqual(parseCityList('الدوحة، دبي ،مسقط'), ['الدوحة', 'دبي', 'مسقط'], 'the comma of an Arabic keyboard');
 });
 
 test('parseCityList keeps at most the number the server keeps', () => {

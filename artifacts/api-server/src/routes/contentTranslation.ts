@@ -472,10 +472,13 @@ router.get('/content/:entityType/:entityId/translation', asyncHandler(async (req
     sourceLanguage: result.sourceLanguage,
     targetLanguage: result.targetLanguage,
     translatedFields: result.fields,
-    translationLabel: `Translated from ${languageDisplayName(result.sourceLanguage)}`,
+    translationLabel: translationLabelForReader(requestLocale(req), `Translated from ${languageDisplayName(result.sourceLanguage)}`),
     provider: result.provider,
     providerVersion: result.providerVersion,
   });
 }));
 
 export default router;
+
+import { requestLocale } from '../i18n/index.js';
+import { translationLabelForReader } from '../services/telegraph/noticeTexts.js';

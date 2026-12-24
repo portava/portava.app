@@ -193,7 +193,7 @@ router.post("/trips/:tripId/reservations/import", asyncHandler(async (req, res) 
   }
   const { text } = parsed.data;
 
-  const extraction = await extractReservations(text);
+  const extraction = await extractReservations(text, requestLocale(req));
   if (extraction.error) {
     // Honest empty import — nothing inserted, nothing guessed.
     res.json({ reservations: [], error: "extraction_failed" });
@@ -817,3 +817,5 @@ async function storeMoments(ctx: { sc: any; userId: string; trip: any }, id: str
     .eq('id',id).eq('trip_id',ctx.trip.id).eq('user_id',ctx.userId).eq('status','confirmed').eq('version',version).select('version').maybeSingle();
   return error?'degraded_unavailable':data?Number(data.version):'conflict';
 }
+
+import { requestLocale } from "../i18n/index.js";

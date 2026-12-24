@@ -10,18 +10,18 @@ import React, { useEffect } from 'react';
 import { View, Text, StyleSheet, ScrollView, Pressable } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons'; import { ionicon } from '../../src/components/icons/directional';
 import { PortavaShareIcon } from '../../src/components/icons/PortavaShareIcon.tsx';
 import { PortavaShareButton } from '../../src/components/share/PortavaShareButton.tsx';
 import { PostEngagementBar } from '../../src/components/PostEngagementBar.tsx';
-import { color, radius, space, type as t } from '../../src/theme/tokens.ts';
+import { color, radius, space, type as t } from '../../src/theme/tokens.ts'; import { tr } from '../../src/i18n/index.ts';
 
 const SIZES: { label: string; size: number }[] = [
-  { label: 'Compact (14px)', size: 14 },
-  { label: 'Feed action (20px)', size: 20 },
-  { label: 'Toolbar (22px)', size: 22 },
-  { label: 'Share-sheet row (24px)', size: 24 },
-  { label: 'Large control (32px)', size: 32 },
+  { label: tr('gems.compact14px'), size: 14 },
+  { label: tr('gems.feedAction20px'), size: 20 },
+  { label: tr('gems.toolbar22px'), size: 22 },
+  { label: tr('gems.shareSheetRow24px'), size: 24 },
+  { label: tr('gems.largeControl32px'), size: 32 },
 ];
 
 function Swatch({ background, iconColor, title }: { background: string; iconColor: string; title: string }) {
@@ -43,9 +43,9 @@ function Swatch({ background, iconColor, title }: { background: string; iconColo
           onPress={() => {}}
           iconSize={20}
           color={iconColor}
-          accessibilityLabel="Share this post (preview)"
+          accessibilityLabel={tr('gems.shareThisPostPreview')}
         />
-        <Text style={[styles.cellLabel, { color: iconColor }]}>PortavaShareButton (44x44 hit target)</Text>
+        <Text style={[styles.cellLabel, { color: iconColor }]}>{tr('gems.portavasharebutton44x44HitTarget')}</Text>
       </View>
     </View>
   );
@@ -68,43 +68,43 @@ export default function ShareIconPreviewScreen() {
             onPress={() => router.back()}
             style={styles.backButton}
             accessibilityRole="button"
-            accessibilityLabel="Back"
+            accessibilityLabel={tr('common.back')}
             hitSlop={8}
           >
-            <Ionicons name="arrow-back" size={22} color={color.ink} />
+            <Ionicons name={ionicon('arrow-back')} size={22} color={color.ink} />
           </Pressable>
           <View style={styles.headerCopy}>
-            <Text style={styles.eyebrow}>INTERNAL PREVIEW</Text>
-            <Text style={styles.title}>Portava share icon</Text>
+            <Text style={styles.eyebrow}>{tr('gems.internalPreview')}</Text>
+            <Text style={styles.title}>{tr('gems.portavaShareIcon')}</Text>
           </View>
         </View>
 
         <Text style={styles.intro}>
-          Modern Open Connected: an almost-complete loop, open at the lower
-          right, flowing into a tapered arrow toward the upper right. Check
-          each size for a clearly visible opening, an unclipped arrowhead,
-          and even weight against Lucide siblings.
+          {tr('gems.modernOpenConnectedAlmostCompleteLoop')
+
+
+}
         </Text>
 
         <View style={[styles.section, { backgroundColor: color.paperRaised, alignItems: 'center' }]}>
-          <Text style={styles.sectionTitle}>Hero (160px)</Text>
+          <Text style={styles.sectionTitle}>{tr('gems.hero160px')}</Text>
           <View style={{ borderWidth: 1, borderColor: '#ccc' }}>
             <PortavaShareIcon size={160} color={color.ink} />
           </View>
         </View>
 
-        <Swatch background={color.paperRaised} iconColor={color.ink} title="Light surface — ink" />
-        <Swatch background={color.ink} iconColor={color.onInk} title="Dark / immersive surface — onInk" />
-        <Swatch background="#000000" iconColor="#FFFFFF" title="Full-bleed media overlay — white" />
+        <Swatch background={color.paperRaised} iconColor={color.ink} title={tr('gems.lightSurfaceInk')} />
+        <Swatch background={color.ink} iconColor={color.onInk} title={tr('gems.darkImmersiveSurfaceOnink')} />
+        <Swatch background="#000000" iconColor="#FFFFFF" title={tr('gems.fullBleedMediaOverlayWhite')} />
 
         <View style={[styles.section, { backgroundColor: color.paperRaised }]}>
           <Text style={styles.sectionTitle}>
-            Real PostEngagementBar (Pulse / Discovery / standard PostCard)
+            {tr('gems.realPostengagementbarPulseDiscovery')}
           </Text>
           <Text style={[styles.intro, { marginBottom: 0 }]}>
-            This is the actual shared component — not a recreation. Its Share
-            slot should render PortavaShareIcon, matching every other
-            post-sharing surface.
+            {tr('gems.thisActualSharedComponentNotRecreation')
+
+}
           </Text>
           <View style={{ backgroundColor: color.paper, borderRadius: radius.md, padding: space.md }}>
             <PostEngagementBar

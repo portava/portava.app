@@ -17,8 +17,8 @@ import { Router, type Response } from "express";
 import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
-import { getServiceClient } from "../lib/supabase.js";
-import { isCompassEnabled } from "../compass/flags.js"; import { withoutClosedReminders } from "../compass/CompassEventAccess.js";
+import { getServiceClient } from "../lib/supabase.js"; import { requestLocale } from "../i18n/index.js";
+import { isCompassEnabled } from "../compass/flags.js"; import { withoutClosedReminders } from "../compass/CompassEventAccess.js"; import { nudgeForReader } from "../compass/readerTexts.js";
 import {
   SENSE_CATEGORIES,
   getSenseSettings,
@@ -112,7 +112,7 @@ router.post("/compass/sense/check", asyncHandler(async (req, res) => {
     compassEnabled: true,
     presenceLevel: result.presenceLevel,
     evaluated: result.evaluated,
-    delivered: result.delivered,
+    delivered: result.delivered.map((nudge) => nudgeForReader(requestLocale(req), nudge)),
     suppressed: result.suppressed, ...(result.failedSources.length > 0 ? { partial: true, failedSources: result.failedSources } : {}),
   });
 }));
@@ -136,7 +136,7 @@ router.get("/compass/sense/nudges", asyncHandler(async (req, res) => {
       .limit(20); if (error) throw error; // DV-83: an unread log is not "no nudges"
     res.json({
       compassEnabled: true,
-      nudges: await withoutClosedReminders(sc, auth.user.id, ((data ?? []) as any[]).map((n) => ({
+      nudges: await withoutClosedReminders(sc, auth.user.id, ((data ?? []) as any[]).map((n) => nudgeForReader(requestLocale(req), {
         id: String(n.id),
         type: String(n.nudge_type),
         category: String(n.category),
@@ -145,7 +145,7 @@ router.get("/compass/sense/nudges", asyncHandler(async (req, res) => {
         actionUrl: (n.action_url as string | null) ?? null,
         confidence: n.confidence ?? null,
         createdAt: String(n.created_at),
-      })), (n) => n.type),
+      })), (n) => n.type, requestLocale(req)),
     });
   } catch (err) {
     req.log.warn({ err, userId: auth.user.id }, "compass/sense/nudges unread"); sendError(res, "degraded_unavailable", "Your recent nudges could not be read right now. Please try again shortly.");

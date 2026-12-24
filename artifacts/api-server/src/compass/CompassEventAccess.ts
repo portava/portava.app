@@ -10,7 +10,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { readEventViewAccess } from "../lib/eventViewAccess.js";
 import { readBlockExclusions } from "../lib/exclusionSet.js";
-import { openEventsTogether } from "../routes/events.js";
+import { openEventsTogether } from "../routes/events.js"; import { SOURCE_LOCALE, tr, type ServerLocale } from "../i18n/index.js";
 
 /** What the row of an event must carry, besides what the caller shows. A row without its host opens nothing. */
 type EventRow = Parameters<typeof readEventViewAccess>[1];
@@ -46,12 +46,12 @@ export async function remindedEventsOpen(sc: SupabaseClient, viewerId: string, e
  * it is, and the pages of a list stay as long as they are counted.
  */
 export async function withoutClosedReminders<T extends { title: string; body: string; actionUrl: string | null }>(
-  sc: SupabaseClient, viewerId: string, rows: T[], typeOf: (row: T) => string,
+  sc: SupabaseClient, viewerId: string, rows: T[], typeOf: (row: T) => string, locale: ServerLocale = SOURCE_LOCALE,
 ): Promise<T[]> {
   const eventOf = (row: T) => /^\/event\/([0-9a-f-]{36})$/i.exec(row.actionUrl ?? "")?.[1]?.toLowerCase() ?? "";
   const reminders = rows.filter((row) => REMINDER.test(typeOf(row)));
   if (reminders.length === 0) return rows;
   const open = await remindedEventsOpen(sc, viewerId, [...new Set(reminders.map(eventOf).filter(Boolean))]) ?? new Set<string>();
   return rows.map((row) => (!REMINDER.test(typeOf(row)) || open.has(eventOf(row)) ? row
-    : { ...row, title: "Reminder about a saved event", body: "The details are not available right now.", actionUrl: null }));
+    : { ...row, title: tr(locale, "nudges.closedReminderTitle"), body: tr(locale, "nudges.closedReminderBody"), actionUrl: null }));
 }

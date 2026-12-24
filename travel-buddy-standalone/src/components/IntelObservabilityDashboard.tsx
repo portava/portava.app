@@ -28,7 +28,7 @@ import {
   View,
 } from 'react-native';
 import { router } from 'expo-router';
-import { ArrowLeft, CircleHelp, TriangleAlert } from 'lucide-react-native';
+import { TriangleAlert } from 'lucide-react-native'; import { ArrowLeft, CircleHelp } from './icons/directional.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { adminGet } from '../services/adminApi.ts';
 import { useSession } from '../context/SessionContext.tsx';
@@ -46,7 +46,7 @@ import {
   type ObservabilityMetric,
   type ObservabilityReport,
   type ObservabilitySectionKey,
-} from '../screens/admin/intelObservability.machine.ts';
+} from '../screens/admin/intelObservability.machine.ts'; import { formatDate, formatTime, tr } from '../i18n/index.ts';
 
 const WINDOW_DAYS = 7;
 
@@ -54,7 +54,7 @@ function formatDateTime(iso: string): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return `${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} ${d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`;
+  return `${formatDate(d, { month: 'short', day: 'numeric' })} ${formatTime(d, { hour: '2-digit', minute: '2-digit' })}`;
 }
 
 // ── Pieces ────────────────────────────────────────────────────────────────────
@@ -121,7 +121,7 @@ function DistributionCard({ distribution }: { distribution: ObservabilityDistrib
         <View style={s.unknownBox}>
           <TriangleAlert size={14} color={color.warn} />
           <Text style={s.unknownText}>
-            Unrecognised value{distribution.unknownValues.length === 1 ? '' : 's'}: {distribution.unknownValues.join(', ')} — the writer emits something this build does not know.
+            {tr('intel.unrecognisedValuesWriterEmitsSomething', { count: distribution.unknownValues.length, unknownValues: distribution.unknownValues.join(', ') })}
           </Text>
         </View>
       )}
@@ -184,7 +184,7 @@ export default function IntelObservabilityDashboard({ section, title }: IntelObs
           style={({ pressed }) => [s.backBtn, pressed && { opacity: 0.6 }]}
           hitSlop={8}
           accessibilityRole="button"
-          accessibilityLabel="Go back"
+          accessibilityLabel={tr('common.goBack')}
         >
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
@@ -210,16 +210,16 @@ export default function IntelObservabilityDashboard({ section, title }: IntelObs
 
           {!!report && !current && !error && (
             <View style={s.errorBox} testID="intel-observability-missing-section">
-              <Text style={s.errorText}>This dashboard&apos;s section was not present in the report.</Text>
+              <Text style={s.errorText}>{tr('intel.thisDashboardsSectionNotPresentReport')}</Text>
             </View>
           )}
 
           {!!current && (
             <>
               <View style={s.meta}>
-                <Text style={s.metaLine}>Table 32 — {current.requiredMetrics}</Text>
+                <Text style={s.metaLine}>{tr('intel.table32', { requiredMetrics: current.requiredMetrics })}</Text>
                 <Text style={s.metaSub}>
-                  {report?.windowDays ?? 0}-day window · generated {formatDateTime(report?.generatedAt ?? '')}
+                  {tr('intel.dayWindowGenerated', { count: report?.windowDays ?? 0, dateTime: formatDateTime(report?.generatedAt ?? '') })}
                 </Text>
                 {!!report && (
                   <Text style={[s.metaSub, !report.densityGate.certifiable && s.metaWarn]} testID="intel-density-gate">
@@ -232,8 +232,8 @@ export default function IntelObservabilityDashboard({ section, title }: IntelObs
                 <View style={s.absentBanner} testID="intel-absent-banner">
                   <CircleHelp size={16} color={color.mute} />
                   <Text style={s.absentText}>
-                    {absentCount} figure{absentCount === 1 ? '' : 's'} on this dashboard {absentCount === 1 ? 'is' : 'are'} not instrumented.
-                    They are shown as &ldquo;{statusLabel('UNINSTRUMENTED')}&rdquo; rather than as zero, because no measurement exists — not because the value is zero.
+                    {tr('intel.figuresDashboardNotInstrumentedThey', { count: absentCount, statusLabel: statusLabel('UNINSTRUMENTED') })
+}
                   </Text>
                 </View>
               )}

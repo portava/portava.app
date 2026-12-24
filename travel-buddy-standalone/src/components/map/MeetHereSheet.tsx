@@ -41,7 +41,7 @@ import {
   type MeetTarget,
   type ReachableMeetAudience,
 } from '../../features/map/meet/meetHereModel.ts';
-import type { PrivacyClass } from '../../types/mapObjects.ts';
+import type { PrivacyClass } from '../../types/mapObjects.ts'; import { tr } from '../../i18n/index.ts';
 
 /**
  * §35's audience vocabulary mapped onto the meetup service's own visibility
@@ -55,14 +55,14 @@ const AUDIENCE_VISIBILITY: Record<ReachableMeetAudience, MeetupVisibility> = {
 };
 
 const AUDIENCE_LABEL: Record<ReachableMeetAudience, string> = {
-  crew: 'Trip crew',
-  friends: 'Friends',
+  crew: tr('map.tripCrew'),
+  friends: tr('common.friends'),
 };
 
 /** How the rung reads to a person, so the disclosure is legible before they commit. */
 const RUNG_NOTE: Partial<Record<PrivacyClass, string>> = {
-  place_level: 'Shared as a named place.',
-  approximate: 'Shared as an approximate area — this spot is only known roughly.',
+  place_level: tr('map.sharedNamedPlace'),
+  approximate: tr('map.sharedApproximateAreaSpotOnlyKnownRoughly'),
 };
 
 type NewMeetup = Parameters<typeof createMeetup>[0];
@@ -88,7 +88,7 @@ const underWay = new Map<string, UnderWay>();
 const LOST_AFTER_MS = 60_000;
 /** For this long a meeting point created while its sheet was gone is what the next press opens. */
 const KEPT_MS = 2 * 60_000;
-const LOOK_FIRST = 'Look under Meetups before you try again.';
+const LOOK_FIRST = tr('map.lookUnderMeetupsBeforeTryAgain');
 
 /** `spot`: two dropped pins have the same name and are two meeting points. */
 function createOnce(account: string | undefined, meetup: NewMeetup, spot: string, press: object): UnderWay {
@@ -191,8 +191,8 @@ export function MeetHereSheet({
     return (
       <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, space.md) }]}>
         <View style={styles.header}>
-          <Text style={styles.title}>Can’t meet here</Text>
-          <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close">
+          <Text style={styles.title}>{tr('map.cantMeetHere')}</Text>
+          <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel={tr('common.close')}>
             <XIcon size={18} color={mapChrome.textOnDarkMute} />
           </Pressable>
         </View>
@@ -239,22 +239,22 @@ export function MeetHereSheet({
     if (stillOpen) setBusy(false);
 
     if (before === 'unknown') {
-      const why = `You created \u201c${effectiveTitle}\u201d here a moment ago, and we could not check whether it is still there. Nothing new was created. ${LOOK_FIRST}`;
+      const why = tr('map.youCreatedHereMomentAgoWeCould', { effectiveTitle, lookFirst: LOOK_FIRST });
       if (stillOpen) { sending.current = false; setError(why); }
-      if (last && !(stillOpen && here())) showAlert('Nothing new was created', why);
+      if (last && !(stillOpen && here())) showAlert(tr('map.nothingNewWasCreated'), why);
       return;
     }
     if (!res || !res.ok) {
       // Without an answer it may have been created, and another try would make a second one.
       const lost = !res || res.reason === NO_ANSWER;
-      const why = res?.message ?? 'Could not create the meeting point.';
+      const why = res?.message ?? tr('map.couldNotCreateMeetingPoint');
       if (stillOpen) {
         sending.current = false;
-        setError(lost ? `We don\u2019t know whether it was created. ${LOOK_FIRST}` : why);
+        setError(lost ? tr('map.weDontKnowWhetherCreated', { lookFirst: LOOK_FIRST }) : why);
       }
       if (last && !(stillOpen && here()) && currentAccountKey() === account) {
-        if (lost) showAlert('Meeting point not confirmed', `We don\u2019t know whether \u201c${effectiveTitle}\u201d was created. ${LOOK_FIRST}`);
-        else showAlert('Meeting point not created', `\u201c${effectiveTitle}\u201d was not created. ${why}`);
+        if (lost) showAlert(tr('map.meetingPointNotConfirmed'), tr('map.weDontKnowWhetherCreated2', { effectiveTitle, lookFirst: LOOK_FIRST }));
+        else showAlert(tr('map.meetingPointNotCreated'), tr('map.wasNotCreated', { effectiveTitle, why }));
       }
       return;
     }
@@ -271,9 +271,9 @@ export function MeetHereSheet({
     }
     const tellCreated = () => {
       if (!last || currentAccountKey() !== account) return;
-      if (before === 'there') showAlert('Already created', `You created \u201c${effectiveTitle}\u201d here a moment ago, so no second one was made. You find it under Meetups.`);
-      else if (before) showAlert('New meeting point created', `The \u201c${effectiveTitle}\u201d you created here a moment ago ${before === 'cancelled' ? 'was cancelled' : 'is not there any more'}, so a new one was created. You find it under Meetups.`);
-      else showAlert('Meeting point created', `\u201c${effectiveTitle}\u201d was created. You find it under Meetups.`);
+      if (before === 'there') showAlert(tr('map.alreadyCreated'), tr('map.youCreatedHereMomentAgoSoNo', { effectiveTitle }));
+      else if (before) showAlert(tr('map.newMeetingPointCreated'), before === 'cancelled' ? tr('map.theCreatedHereMomentAgoCancelledSo', { effectiveTitle }) : tr('map.theCreatedHereMomentAgoNotThere', { effectiveTitle }));
+      else showAlert(tr('map.meetingPointCreated'), tr('map.wasCreatedFindUnderMeetups', { effectiveTitle }));
     };
     if (stillOpen && here()) {
       forget(request);
@@ -294,13 +294,13 @@ export function MeetHereSheet({
     <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, space.md) }]}>
       <View style={styles.header}>
         <View style={styles.headerText}>
-          <Text style={styles.title}>Meet here</Text>
+          <Text style={styles.title}>{tr('map.meetHere2')}</Text>
           <View style={styles.placeRow}>
             <MapPin size={13} color={mapChrome.textOnDarkMute} />
             <Text style={styles.place} numberOfLines={1}>{proposal.title}</Text>
           </View>
         </View>
-        <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close">
+        <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel={tr('common.close')}>
           <XIcon size={18} color={mapChrome.textOnDarkMute} />
         </Pressable>
       </View>
@@ -309,12 +309,12 @@ export function MeetHereSheet({
         style={styles.input}
         value={title}
         onChangeText={setTitle}
-        placeholder={`What’s the plan? (default: ${proposal.title})`}
+        placeholder={tr('map.whatsThePlanDefault', { title: proposal.title })}
         placeholderTextColor={mapChrome.textOnDarkFaint}
-        accessibilityLabel="Meeting title"
+        accessibilityLabel={tr('map.meetingTitle')}
       />
 
-      <Text style={styles.sectionLabel}>WHO</Text>
+      <Text style={styles.sectionLabel}>{tr('map.who')}</Text>
       <View style={styles.audienceRow}>
         {offered.map((a) => (
           <Pressable
@@ -333,10 +333,10 @@ export function MeetHereSheet({
       </View>
 
       <Text style={styles.note}>
-        {audience === null ? 'Choose who may see this meeting point.'
-          : audience === 'friends' ? 'Your friends are not told yet. You choose whom to invite on the next screen.'
-            : crewTripId === tripId ? 'The crew gets a card in the trip chat.'
-              : 'Goes to the crew of the trip this place belongs to, in that trip’s chat.'}
+        {audience === null ? tr('map.chooseWhoMaySeeMeetingPoint')
+          : audience === 'friends' ? tr('map.yourFriendsNotToldYetChooseWhom')
+            : crewTripId === tripId ? tr('map.theCrewGetsCardTripChat')
+              : tr('map.goesCrewTripPlaceBelongsTripsChat')}
       </Text>
 
       {/* The disclosure, stated before the user commits — §23. */}
@@ -352,10 +352,10 @@ export function MeetHereSheet({
         style={[styles.primary, (busy || !audience) && styles.primaryDisabled]}
         accessibilityRole="button"
         accessibilityState={{ disabled: busy || !audience, busy }}
-        accessibilityLabel="Create the meeting point"
+        accessibilityLabel={tr('map.createTheMeetingPoint')}
       >
         {busy ? <ActivityIndicator size="small" color="#fff" /> : (
-          <Text style={styles.primaryText}>Create meeting point</Text>
+          <Text style={styles.primaryText}>{tr('map.createMeetingPoint')}</Text>
         )}
       </Pressable>
     </View>

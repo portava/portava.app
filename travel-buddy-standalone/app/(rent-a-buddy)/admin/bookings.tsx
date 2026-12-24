@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, DollarSign, AlertTriangle } from 'lucide-react-native';
+import { DollarSign, AlertTriangle } from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import { useRentABuddyFlag } from '../../../src/hooks/useRentABuddyFlag';
 import { listAdminBookings, type AdminBooking } from '../../../src/services/rentABuddyAdmin';
@@ -33,7 +33,7 @@ const STATUS_COLORS: Record<string, string> = {
 };
 
 function fmtDate(iso: string) {
-  return formatISODay(iso, undefined, { month: 'short', day: 'numeric', year: '2-digit' });
+  return formatISODay(iso, { month: 'short', day: 'numeric', year: '2-digit' });
 }
 
 function BookingRow({ item, onPress }: { item: AdminBooking; onPress: () => void }) {
@@ -52,7 +52,7 @@ function BookingRow({ item, onPress }: { item: AdminBooking; onPress: () => void
       <Text style={row.city}>{item.city} · {item.category}</Text>
       <Text style={row.date}>{fmtDate(item.bookingDate)}</Text>
       <View style={row.bottom}>
-        <Text style={row.amount}>${item.totalUsd.toFixed(2)}</Text>
+        <Text style={row.amount}>{formatUsd(item.totalUsd.toFixed(2))}</Text>
         {item.paymentMode && <Text style={row.mode}>{item.paymentMode}</Text>}
         {hasCashIssue && (
           <View style={row.warn}>
@@ -71,7 +71,7 @@ function BookingRow({ item, onPress }: { item: AdminBooking; onPress: () => void
   );
 }
 
-import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
+import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin'; import { formatDateTime, formatUsd } from '../../../src/i18n/index.ts';
 
 export default function AdminBookingsScreen() {
   useRequireAdmin();
@@ -232,10 +232,10 @@ export default function AdminBookingsScreen() {
                   <Text style={detail.label}>DATE</Text>
                   <Text style={detail.value}>{fmtDate(selected.bookingDate)}</Text>
                   <Text style={detail.label}>TOTAL</Text>
-                  <Text style={detail.value}>${selected.totalUsd.toFixed(2)} · {selected.paymentMode ?? 'unknown'}</Text>
+                  <Text style={detail.value}>{formatUsd(selected.totalUsd.toFixed(2))} · {selected.paymentMode ?? 'unknown'}</Text>
                   {selected.cashBalanceUsd > 0 && (<>
                     <Text style={detail.label}>CASH BALANCE</Text>
-                    <Text style={detail.value}>${selected.cashBalanceUsd.toFixed(2)} · Buddy: {selected.cashBalanceConfirmedByBuddy == null ? 'pending' : selected.cashBalanceConfirmedByBuddy ? 'confirmed' : 'disputed'} · Traveler: {selected.cashBalanceConfirmedByTraveler == null ? 'pending' : selected.cashBalanceConfirmedByTraveler ? 'confirmed' : 'disputed'}</Text>
+                    <Text style={detail.value}>{formatUsd(selected.cashBalanceUsd.toFixed(2))} · Buddy: {selected.cashBalanceConfirmedByBuddy == null ? 'pending' : selected.cashBalanceConfirmedByBuddy ? 'confirmed' : 'disputed'} · Traveler: {selected.cashBalanceConfirmedByTraveler == null ? 'pending' : selected.cashBalanceConfirmedByTraveler ? 'confirmed' : 'disputed'}</Text>
                   </>)}
                   <BookingRefundPanel key={selected.id} bookingId={selected.id} />
                   <Text style={detail.label}>BUDDY ID</Text>
@@ -247,7 +247,7 @@ export default function AdminBookingsScreen() {
                     <Text style={[detail.value, { color: '#EF4444' }]}>{selected.safetyStatus}</Text>
                   </>)}{selected.safetyStatusHidden ? <><Text style={detail.label}>SAFETY STATUS</Text><Text style={detail.value}>Not shown, whatever it is: you are on this booking, or that could not be checked.</Text></> : null}
                   <Text style={detail.label}>CREATED</Text>
-                  <Text style={detail.value}>{new Date(selected.createdAt).toLocaleString()}</Text>
+                  <Text style={detail.value}>{formatDateTime(selected.createdAt)}</Text>
                   {selected.telegraphThreadId && (
                     <Pressable style={detail.threadBtn}
                       onPress={() => {

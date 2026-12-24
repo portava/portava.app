@@ -23,7 +23,7 @@ const VISIBILITY_LABEL: Record<string, string> = {
 // Re-exported for existing importers — implementation lives in the pure
 // mappers module so hooks can use it without pulling in component code.
 export { toLegacyStamp as toLegacy } from '../../services/passportStampMappers.ts';
-import { toLegacyStamp as toLegacy } from '../../services/passportStampMappers.ts';
+import { toLegacyStamp as toLegacy } from '../../services/passportStampMappers.ts'; import { formatDate, tr } from '../../i18n/index.ts';
 
 interface Props {
   stamp: PassportStampNew;
@@ -78,7 +78,7 @@ export function StampCard({ stamp, isOwner, onPress }: Props) {
       )}
 
       <Text style={styles.date}>
-        {new Date(stamp.earnedAt).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}
+        {formatDate(stamp.earnedAt, { month: 'short', year: 'numeric' })}
       </Text>
 
       {isOwner && isNonPublic && visLabel && (
@@ -88,7 +88,7 @@ export function StampCard({ stamp, isOwner, onPress }: Props) {
       )}
       {isHidden && (
         <View style={[styles.visPill, styles.hiddenPill]}>
-          <Text style={[styles.visText, styles.hiddenText]}>Hidden</Text>
+          <Text style={[styles.visText, styles.hiddenText]}>{tr('stamps.hidden')}</Text>
         </View>
       )}
     </View>
@@ -114,7 +114,7 @@ const styles = StyleSheet.create({
   lockBadge: {
     position: 'absolute',
     top: -3,
-    right: -3,
+    end: -3,
     width: icon.s18, height: icon.s18,
     borderRadius: icon.s18 / 2,
     backgroundColor: '#6B7280',
@@ -152,7 +152,7 @@ const styles = StyleSheet.create({
   hiddenBadge: {
     position: 'absolute',
     bottom: -3,
-    right: -3,
+    end: -3,
     width: icon.s18, height: icon.s18,
     borderRadius: icon.s18 / 2,
     backgroundColor: '#9CA3AF',

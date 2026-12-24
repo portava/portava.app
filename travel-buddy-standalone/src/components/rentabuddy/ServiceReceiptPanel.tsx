@@ -1,4 +1,4 @@
-import { changeNotice, noReply, REPEAT_IS_SAFE } from '../../services/rentABuddyBookingErrors.ts';
+import { changeNotice, noReply, REPEAT_IS_SAFE } from '../../services/rentABuddyBookingErrors.ts'; import { ltrInput } from '../../i18n/direction.ts';
 import { isTemporaryFailure } from '../../lib/refreshFailure.ts';
 import React, { useCallback, useRef, useState } from 'react';
 import { Alert, Button, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -14,7 +14,7 @@ import {
   type ServiceReviewReceipt,
 } from '../../services/rentABuddy.ts';
 import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
-import { color, radius, space } from '../../theme/tokens.ts';
+import { color, radius, space } from '../../theme/tokens.ts'; import { codeText, formatDateTime, latinDigits, tr } from '../../i18n/index.ts';
 
 function ReviewReceipt({ receipt, refresh }: { receipt: ServiceReviewReceipt; refresh: () => void }) {
   const [reason, setReason] = useState('');
@@ -28,7 +28,7 @@ function ReviewReceipt({ receipt, refresh }: { receipt: ServiceReviewReceipt; re
     try {
       const result = await appealServiceReview(receipt.id, reason.trim());
       if (result.ok) refresh();
-      else Alert.alert(...changeNotice(result, 'Appeal could not be filed', undefined, REPEAT_IS_SAFE));
+      else Alert.alert(...changeNotice(result, tr('buddyBooking.appealCouldNotFiled'), undefined, REPEAT_IS_SAFE));
       if (noReply(result)) refresh(); // a review has one appeal: the panel shows whether it was filed
     } finally {
       sending.current = false;
@@ -38,26 +38,26 @@ function ReviewReceipt({ receipt, refresh }: { receipt: ServiceReviewReceipt; re
   return (
     <View style={s.card}>
       <Text>
-        {receipt.authored ? 'Your review' : 'Review of your service'} · {receipt.rating}/5
+        {receipt.authored ? tr('buddyBooking.yourReview') : tr('buddyBooking.reviewOfYourService')} · {receipt.rating}/5
       </Text>
       {receipt.body && <Text>{receipt.body}</Text>}
       {receipt.appeal_state ? (
-        <Text>Appeal · {receipt.appeal_state}</Text>
+        <Text>{appealText(receipt.appeal_state)}</Text>
       ) : editing ? (
         <>
           <TextInput
             style={s.input}
-            accessibilityLabel="Reason for appeal"
-            placeholder="Reason for appeal"
+            accessibilityLabel={tr('buddyBooking.reasonForAppeal')}
+            placeholder={tr('buddyBooking.reasonForAppeal')}
             maxLength={2000}
             multiline
             value={reason}
             onChangeText={setReason}
           />
-          <Button title="Submit appeal" disabled={busy || !reason.trim()} onPress={send} />
+          <Button title={tr('buddyBooking.submitAppeal')} disabled={busy || !reason.trim()} onPress={send} />
         </>
       ) : (
-        <Button title="Appeal this review" onPress={() => setEditing(true)} />
+        <Button title={tr('buddyBooking.appealThisReview')} onPress={() => setEditing(true)} />
       )}
     </View>
   );
@@ -91,7 +91,7 @@ function CashEntry({
         revision: (transfer.mine?.revision ?? 0) + 1,
       });
       if (result.ok) refresh();
-      else Alert.alert(...changeNotice(result, 'Cash report could not be saved', undefined, REPEAT_IS_SAFE));
+      else Alert.alert(...changeNotice(result, tr('buddyBooking.cashReportCouldNotSaved'), undefined, REPEAT_IS_SAFE));
       if (noReply(result)) refresh(); // the report carries its revision, so a repeat never counts twice
     } finally {
       saving.current = false;
@@ -100,10 +100,10 @@ function CashEntry({
   }
   return (
     <View style={s.card}>
-      <Text>{transfer.mine ? 'Update your cash report' : 'Record the cash you exchanged'}</Text>
+      <Text>{transfer.mine ? tr('buddyBooking.updateYourCashReport') : tr('buddyBooking.recordCashExchanged')}</Text>
       <TextInput
-        style={s.input}
-        accessibilityLabel="Cash currency"
+        style={[s.input, ltrInput()]}
+        accessibilityLabel={tr('buddyBooking.cashCurrency')}
         value={code}
         autoCapitalize="characters"
         maxLength={3}
@@ -111,22 +111,22 @@ function CashEntry({
       />
       <TextInput
         style={s.input}
-        accessibilityLabel="Amount in minor units"
-        placeholder="Amount in minor units (USD cents)"
+        accessibilityLabel={tr('buddyBooking.amountInMinorUnits')}
+        placeholder={tr('buddyBooking.amountMinorUnitsUsdCents')}
         keyboardType="number-pad"
         value={amount}
-        onChangeText={setAmount}
+        onChangeText={(v) => setAmount(latinDigits(v))}
       />
       <Button
         title={
           direction === 'to_buddy'
-            ? 'Paid to Buddy · change direction'
-            : 'Returned to traveler · change direction'
+            ? tr('buddyBooking.paidBuddyChangeDirection')
+            : tr('buddyBooking.returnedTravelerChangeDirection')
         }
         onPress={() => setDirection(direction === 'to_buddy' ? 'to_traveler' : 'to_buddy')}
       />
       <Button
-        title="Save my cash report"
+        title={tr('buddyBooking.saveMyCashReport')}
         onPress={save}
         disabled={busy || !/^\d{1,12}$/.test(amount) || !/^[A-Z]{3}$/.test(code)}
       />
@@ -182,7 +182,7 @@ function Receipts({ bookingId }: { bookingId: string }) {
     <View style={s.section}>
       {review?.eligible && (
         <Button
-          title="Leave a review"
+          title={tr('buddyBooking.leaveAReview2')}
           onPress={() => router.push({ pathname: '/(rent-a-buddy)/review', params: { bookingId } })}
         />
       )}
@@ -191,28 +191,28 @@ function Receipts({ bookingId }: { bookingId: string }) {
       ))}
       {statement && (
         <View style={s.card}>
-          <Text style={s.title}>Service settlement</Text>
-          <Text>{statement.state.replace(/_/g, ' ')}</Text>
+          <Text style={s.title}>{tr('buddyBooking.serviceSettlement')}</Text>
+          <Text>{codeText(statement.state)}</Text>
           {statement.currentPaymentState && statement.currentPaymentState !== 'current' && (
-            <Text>Current payment status · {statement.currentPaymentState.replace(/_/g, ' ')}</Text>
+            <Text>{tr('buddyBooking.currentPaymentStatus', { currentPaymentState: codeText(statement.currentPaymentState) })}</Text>
           )}
           {statement.dueMinor != null && (
             <Text>
-              Service amount · {statement.dueMinor} {statement.currency} minor units
+              {tr('buddyBooking.serviceAmountMinorUnits', { dueMinor: statement.dueMinor, currency: statement.currency })}
             </Text>
           )}
           <Text>
-            Current card balance · {statement.currentCardNetMinor ?? statement.cardNetMinor}{' '}
-            {statement.currency} minor units
+            {tr('buddyBooking.currentCardBalanceMinorUnits', { currentCardNetMinor: statement.currentCardNetMinor ?? statement.cardNetMinor, currency: statement.currency })
+}
           </Text>
           <Text>
-            Agreed cash balance · {statement.cashNetMinor} {statement.currency} minor units
+            {tr('buddyBooking.agreedCashBalanceMinorUnits', { cashNetMinor: statement.cashNetMinor, currency: statement.currency })}
           </Text>
           {statement.nextUpdate && (
-            <Text>Next Finance update · {new Date(statement.nextUpdate).toLocaleString()}</Text>
+            <Text>{tr('buddyBooking.nextFinanceUpdate', { dateTime: formatDateTime(statement.nextUpdate) })}</Text>
           )}
           {!!statement.confirmedCorrectionCount && (
-            <Text>Linked payment corrections · {statement.confirmedCorrectionCount}</Text>
+            <Text>{tr('buddyBooking.linkedPaymentCorrections', { confirmedCorrectionCount: statement.confirmedCorrectionCount })}</Text>
           )}
           {statement.state !== 'reconciled' && (
             <>
@@ -236,7 +236,7 @@ function Receipts({ bookingId }: { bookingId: string }) {
               )}
               {transfers.length > 0 && (!extra || transfers.some((t) => t.transferId === extra)) && (
                 <Button
-                  title="Report another completed cash exchange"
+                  title={tr('buddyBooking.reportAnotherCompletedCashExchange')}
                   onPress={async () => {
                     const { uuid } = await import('expo-modules-core');
                     setExtra(uuid.v4());
@@ -245,11 +245,11 @@ function Receipts({ bookingId }: { bookingId: string }) {
               )}
             </>
           )}
-          <Button title="Refresh settlement" onPress={refresh} />
+          <Button title={tr('buddyBooking.refreshSettlement')} onPress={refresh} />
         </View>
       )}
-      {error && (review || settlement) && <Text accessibilityRole="alert">Some of this could not be refreshed and may be out of date.</Text>}
-      {error && <Button title="Retry service receipts" onPress={refresh} />}
+      {error && (review || settlement) && <Text accessibilityRole="alert">{tr('buddyBooking.someCouldNotRefreshedMayOutDate')}</Text>}
+      {error && <Button title={tr('buddyBooking.retryServiceReceipts')} onPress={refresh} />}
     </View>
   );
 }
@@ -259,3 +259,7 @@ const s = StyleSheet.create({
   input: { borderWidth: 1, borderColor: color.mute, borderRadius: radius.md, padding: space.sm },
   title: { fontWeight: '600' },
 });
+
+// The server says it of the review, not of the appeal: `upheld` is a review that stays.
+const APPEALS: Record<string, string> = { pending: tr('buddyBooking.appealPending'), removed: tr('buddyBooking.appealReviewRemoved'), upheld: tr('buddyBooking.appealReviewKept') };
+const appealText = (state: string) => APPEALS[state] ?? tr('buddyBooking.appeal', { appealstate: codeText(state) });

@@ -7,7 +7,7 @@
  * worker then puts the row back without sending and without using an attempt.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { logger } from "./logger.js"; import { withoutBlockedSeats } from "./circleSeat.js"; import { whoMayHearOfEvent } from "./eventViewAccess.js";
+import { logger } from "./logger.js"; import { withoutBlockedSeats } from "./circleSeat.js"; import { whoMayHearOfEvent } from "./eventViewAccess.js"; import { SERVER_LOCALES, SOURCE_LOCALE, tr } from "../i18n/index.js";
 
 /** A read that failed before anything was sent. The row goes back without using up an attempt. */
 export class RetryCheckUnreadable extends Error {}
@@ -299,7 +299,7 @@ const TO_THE_EVENTS_PEOPLE: ReadonlySet<unknown> = new Set(["event_cancelled", "
  * are ended when the event is gone or cancelled, "cancelled" when the event is not cancelled
  * any more. Null to send, also for every other push. Unreadable throws.
  */
-export const WAITLIST_OFFER_BODY = "You're next on the waitlist. Open the event to check the deadline and accept.";
+export const WAITLIST_OFFER_BODY = tr(SOURCE_LOCALE, "eventNotices.spotOpenedBody"); /** What a queued offer says when it is sent: its own words, unless it is an older row whose words no longer hold. */ export const waitlistOfferBody = (queued: unknown): string => SERVER_LOCALES.map((locale) => tr(locale, "eventNotices.spotOpenedBody")).find((body) => body === queued) ?? WAITLIST_OFFER_BODY;
 const OFFER_EVENT_STATES: ReadonlySet<string> = new Set(["open", "full", "waitlist"]);
 /** Whether an offer for this event can still be accepted: it takes people (open, full, waitlist) and has not started (D33-8, D33-9). */
 export function offerEventStands(event: { state?: unknown; starts_at?: unknown } | null | undefined, nowMs: number): boolean {

@@ -80,13 +80,18 @@ describe('fetchTripToday', () => {
 describe('the five answers, in §11.2\'s order', () => {
   before(async () => { mod = await import('../tripToday.ts'); });
   it('now, next, who, canDo, changed — each from the field the projection names', () => {
-    const a = mod.todayAnswers(today() as any);
+    const a = mod.todayAnswers(today() as any, 'UTC');
     assert.deepEqual(a.map((x) => x.key), ['now', 'next', 'who', 'canDo', 'changed']);
     assert.match(a[0]!.answer, /^Free time\. no plan is running/);
     assert.equal(a[1]!.answer, 'event, arrive by 16:00 — leave by 15:20');
     assert.equal(a[2]!.answer, '3 on the crew, 1 sharing live');
     assert.equal(a[3]!.answer, '200 min free until 15:20 (not certified) — 1 thing(s) you could do');
     assert.equal(a[4]!.answer, 'Nothing has changed');
+  });
+  it('the hours are read on the clock of the trip; a zone this phone does not know leaves the clock of the phone', () => {
+    const hours = (zone: string) => mod.todayAnswers(today() as any, zone).map((x) => x.answer).join('\n').match(/\d\d:\d\d/g);
+    assert.deepEqual(hours('Asia/Ho_Chi_Minh'), ['23:00', '22:20', '22:20']);
+    assert.deepEqual(hours('Nowhere/At_All'), hours(Intl.DateTimeFormat().resolvedOptions().timeZone));
   });
   it('a running plan is "now"; no next commitment and no window are said as such; health and unresolved actions are "changed"', () => {
     const a = mod.todayAnswers(today({

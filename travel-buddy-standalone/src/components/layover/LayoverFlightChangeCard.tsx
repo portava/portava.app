@@ -28,15 +28,15 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { PlaneTakeoff } from 'lucide-react-native';
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
-import { updateLayoverSession, type LayoverSession, type ReplanOutcome } from '../../services/layover.ts';
+import { updateLayoverSession, type LayoverSession, type ReplanOutcome } from '../../services/layover.ts'; import { formatSpan, tr } from '../../i18n/index.ts';
 
 /** Offered shifts, in minutes. Negative = the flight was brought forward. */
 const OFFERED_SHIFTS: Array<{ minutes: number; label: string }> = [
-  { minutes: -15, label: '15m earlier' },
-  { minutes: 15, label: '+15m' },
-  { minutes: 30, label: '+30m' },
-  { minutes: 60, label: '+1h' },
-  { minutes: 120, label: '+2h' },
+  { minutes: -15, label: tr('layover.earlier', { span: formatSpan(15, 'minute') }) },
+  { minutes: 15, label: formatSpan('+15', 'minute') },
+  { minutes: 30, label: formatSpan('+30', 'minute') },
+  { minutes: 60, label: formatSpan('+1', 'hour') },
+  { minutes: 120, label: formatSpan('+2', 'hour') },
 ];
 
 /**
@@ -47,16 +47,16 @@ const OFFERED_SHIFTS: Array<{ minutes: number; label: string }> = [
  * "nothing happened" would be the one outcome this card must never produce.
  */
 const REFUSAL_TEXT: Record<string, string> = {
-  window_unchanged: 'That would leave your times exactly as they are.',
-  non_window_fields_changed: 'Only a time change can be replanned right now.',
-  both_ends_moved: 'Arrival and departure moved together — replan one at a time.',
-  boarding_moved_independently: 'Your boarding time no longer lines up with departure.',
-  event_rejected: 'That change could not be read as a flight update.',
-  inputs_diverged: 'Your layover was edited elsewhere — pull to refresh.',
-  session_not_replannable: 'This layover is closed.',
-  airport_unreadable: "Your airport's timings could not be loaded.",
-  plan_unreadable: 'Your plan could not be read, so nothing was replanned.',
-  not_published: 'This server does not report replans yet.',
+  window_unchanged: tr('layover.thatWouldLeaveTimesExactlyThey'),
+  non_window_fields_changed: tr('layover.onlyTimeChangeCanReplannedRightNow'),
+  both_ends_moved: tr('layover.arrivalDepartureMovedTogetherReplan'),
+  boarding_moved_independently: tr('layover.yourBoardingTimeNoLongerLinesUp'),
+  event_rejected: tr('layover.thatChangeCouldNotReadFlightUpdate'),
+  inputs_diverged: tr('layover.yourLayoverEditedElsewherePullRefresh'),
+  session_not_replannable: tr('layover.thisLayoverIsClosed'),
+  airport_unreadable: tr('layover.yourAirportsTimingsCouldNotLoaded'),
+  plan_unreadable: tr('layover.yourPlanCouldNotReadSoNothing'),
+  not_published: tr('layover.thisServerDoesNotReportReplansYet'),
 };
 
 interface Props {
@@ -85,27 +85,27 @@ export function replanLines(replan: Extract<ReplanOutcome, { ran: true }>): stri
   if (d.deadlineDeltaMinutes !== 0) {
     lines.push(
       d.deadlineDeltaMinutes > 0
-        ? `You have ${d.deadlineDeltaMinutes} more minutes before you must head back.`
-        : `You must head back ${Math.abs(d.deadlineDeltaMinutes)} minutes earlier.`,
+        ? tr('layover.youHaveMoreMinutesBeforeMustHead', { count: d.deadlineDeltaMinutes })
+        : tr('layover.youMustHeadBackEarlier', { span: formatSpan(Math.abs(d.deadlineDeltaMinutes), 'minute', 'long') }),
     );
   }
   if (d.usableMinutesDelta !== 0) {
     lines.push(
       d.usableMinutesDelta > 0
-        ? `Usable time went up by ${d.usableMinutesDelta} min.`
-        : `Usable time went down by ${Math.abs(d.usableMinutesDelta)} min.`,
+        ? tr('layover.usableTimeWentUp', { span: formatSpan(d.usableMinutesDelta, 'minute', 'short') })
+        : tr('layover.usableTimeWentDown', { span: formatSpan(Math.abs(d.usableMinutesDelta), 'minute', 'short') }),
     );
   }
   if (d.candidatesLost.length > 0) {
-    lines.push(`${d.candidatesLost.length} planned stop(s) no longer fit your window.`);
+    lines.push(tr('layover.plannedStopSNoLongerFitWindow', { count: d.candidatesLost.length }));
   }
   if (d.candidatesGained.length > 0) {
-    lines.push(`${d.candidatesGained.length} planned stop(s) fit again.`);
+    lines.push(tr('layover.plannedStopSFitAgain', { count: d.candidatesGained.length }));
   }
-  if (d.verdictChanged) lines.push('The can-I-leave answer changed.');
-  if (d.returnStateChanged) lines.push('Your return state changed.');
-  if (d.tierChanged) lines.push('Your layover tier changed.');
-  if (lines.length === 0) lines.push('Nothing you can act on moved.');
+  if (d.verdictChanged) lines.push(tr('layover.theCanILeaveAnswerChanged'));
+  if (d.returnStateChanged) lines.push(tr('layover.yourReturnStateChanged'));
+  if (d.tierChanged) lines.push(tr('layover.yourLayoverTierChanged'));
+  if (lines.length === 0) lines.push(tr('layover.nothingCanActMoved'));
   return lines;
 }
 
@@ -116,7 +116,7 @@ export function LayoverFlightChangeCard({ session, canEdit, onChanged, onError }
   const apply = useCallback(async (minutes: number) => {
     if (busy !== null) return;
     const departureTime = shiftIso(session.departureTime, minutes);
-    if (!departureTime) { onError('Your departure time could not be read.'); return; }
+    if (!departureTime) { onError(tr('layover.yourDepartureTimeCouldNotRead')); return; }
     const boardingTime = shiftIso(session.boardingTime, minutes);
     setBusy(minutes);
     try {
@@ -127,7 +127,7 @@ export function LayoverFlightChangeCard({ session, canEdit, onChanged, onError }
       setReplan(res.replan);
       onChanged();
     } catch {
-      onError('That change could not be saved. Please try again.');
+      onError(tr('layover.thatChangeCouldNotSavedPleaseTry'));
     } finally {
       setBusy(null);
     }
@@ -144,10 +144,10 @@ export function LayoverFlightChangeCard({ session, canEdit, onChanged, onError }
     <View style={styles.card} testID="layover-flight-change-card">
       <View style={styles.head}>
         <PlaneTakeoff size={16} color={color.deep} />
-        <Text style={styles.title}>Flight time changed?</Text>
+        <Text style={styles.title}>{tr('layover.flightTimeChanged')}</Text>
       </View>
       <Text style={styles.sub}>
-        Tell us and we'll recompute your window, your deadline and your plan.
+        {tr('layover.tellUsWellRecomputeWindowDeadlinePlan')}
       </Text>
 
       <View style={styles.row}>
@@ -183,12 +183,12 @@ export function LayoverFlightChangeCard({ session, canEdit, onChanged, onError }
               style={replan.notify.priority === 'high' ? styles.actHigh : styles.actNormal}
               testID="replan-notify"
             >
-              {replan.notify.priority === 'high' ? 'Check your plan — ' : 'Worth knowing — '}
+              {replan.notify.priority === 'high' ? `${tr('layover.checkYourPlan')} — ` : `${tr('layover.worthKnowing')} — `}
               {replan.notify.reason}
             </Text>
           ) : (
             <Text style={styles.noAct} testID="replan-no-notify">
-              Nothing you need to do differently.
+              {tr('layover.nothingNeedDoDifferently')}
             </Text>
           )}
           {lines.map((line) => (
@@ -196,11 +196,11 @@ export function LayoverFlightChangeCard({ session, canEdit, onChanged, onError }
           ))}
           {replan.reasonCodes.includes('RECOMMENDATION_EXPIRED') ? (
             <Text style={styles.expired} testID="replan-recommendation-expired">
-              Some saved options were certified against your old window.
+              {tr('layover.someSavedOptionsWereCertifiedAgainst')}
             </Text>
           ) : null}
           <Text style={styles.cert} testID="replan-certification">
-            {replan.event.eventType} · {replan.certification.engineVersion} · replan {replan.replannerVersion}
+            {tr('layover.replan', { eventType: replan.event.eventType, engineVersion: replan.certification.engineVersion, replannerVersion: replan.replannerVersion })}
           </Text>
         </View>
       ) : null}

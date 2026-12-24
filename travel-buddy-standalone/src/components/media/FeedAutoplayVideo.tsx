@@ -24,7 +24,7 @@ import { VolumeX } from 'lucide-react-native';
 import { useHydratedMedia } from '../../services/mediaUrl.ts';
 import { hydratedMediaSource } from '../../services/mediaRequestSource.ts';
 import { playbackUriState } from '../../services/playbackUri.ts';
-import { avatar } from '../../theme/tokens.ts';
+import { avatar } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 export interface FeedAutoplayVideoHandle { pause: () => Promise<void> }
 type FeedVideoProps = { uri: string; muted?: boolean; initialPositionMillis?: number; onPositionChange?: (position: number) => void };
@@ -81,7 +81,7 @@ const FeedVideoDecoder = forwardRef<FeedAutoplayVideoHandle, FeedVideoProps>(fun
         onError={() => setFailedFor(playbackUri)}
       />
       {shown && muted ? (
-        <View style={s.mutedBadge} accessibilityLabel="Playing without sound. Tap the video to open it full screen.">
+        <View style={s.mutedBadge} accessibilityLabel={tr('media.playingWithoutSoundTapVideoOpenFull')}>
           <VolumeX size={14} color="#fff" />
         </View>
       ) : null}
@@ -94,7 +94,7 @@ const s = StyleSheet.create({
   mutedBadge: {
     position: 'absolute',
     top: 36, // under the card's date mark (top 16, right 14)
-    right: 12,
+    end: 12,
     width: avatar.s28,
     height: avatar.s28,
     borderRadius: avatar.s28 / 2,

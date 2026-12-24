@@ -17,7 +17,7 @@ import { color, space, radius, type as t } from '../src/theme/tokens';
 import { getBlockList, unblockUser } from '../src/services/blocks';
 import type { BlockedUser } from '../src/services/blocks'; import { forThisAccount } from '../src/services/forThisAccount.ts';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../src/hooks/useNavBarCollapse';
+import { NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { tr } from '../src/i18n/index.ts';
 
 export default function BlockedUsersScreen() {
   const [users, setUsers] = useState<BlockedUser[]>([]);
@@ -40,12 +40,12 @@ export default function BlockedUsersScreen() {
 
   function confirmUnblock(user: BlockedUser) {
     Alert.alert(
-      'Unblock user',
-      `Unblock ${user.name ?? user.handle ?? 'this user'}? They will be able to follow you and send messages again.`,
+      tr('profile.unblockUser'),
+      tr('profile.unblockTheyWillAbleFollowSendMessages', { name: user.name ?? user.handle ?? tr('profile.thisUser') }),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Unblock',
+          text: tr('common.unblock'),
           onPress: forThisAccount(async () => {
             setUnblocking(user.id);
             const res = await unblockUser(user.id);
@@ -53,7 +53,7 @@ export default function BlockedUsersScreen() {
             if (res.ok) {
               setUsers((prev) => prev.filter((u) => u.id !== user.id));
             } else {
-              Alert.alert('Error', res.error ?? 'Could not unblock user');
+              Alert.alert(tr('common.error'), res.error ?? tr('profile.couldNotUnblockUser'));
             }
           }),
         },
@@ -63,20 +63,20 @@ export default function BlockedUsersScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <AppHeader variant="detail" title="Blocked accounts" onBack={router.back} />
+      <AppHeader variant="detail" title={tr('profile.blockedAccounts')} onBack={router.back} />
       {loading ? (
         <View style={s.center}>
           <ActivityIndicator color={color.signal} />
         </View>
       ) : loadFailed && users.length === 0 ? (
         <View style={s.center} testID="blocked-users-load-error">
-          <ErrorState message="Your blocked accounts could not be loaded. Everyone you blocked is still blocked." onRetry={() => { void load(); }} />
+          <ErrorState message={tr('profile.yourBlockedAccountsCouldNotLoadedEveryone')} onRetry={() => { void load(); }} />
         </View>
       ) : users.length === 0 ? (
         <View style={s.center}>
           <ShieldOff size={32} color={color.haze} />
-          <Text style={s.empty}>No blocked accounts</Text>
-          <Text style={s.emptySub}>Users you block will appear here.</Text>
+          <Text style={s.empty}>{tr('profile.noBlockedAccounts')}</Text>
+          <Text style={s.emptySub}>{tr('profile.usersBlockWillAppearHere')}</Text>
         </View>
       ) : (
         <FlatList
@@ -96,7 +96,7 @@ export default function BlockedUsersScreen() {
               />
               <View style={{ flex: 1 }}>
                 <Text style={s.name} numberOfLines={1}>
-                  {item.name ?? item.handle ?? 'Unknown'}
+                  {item.name ?? item.handle ?? tr('common.unknown')}
                 </Text>
                 {item.handle ? (
                   <Text style={s.handle} numberOfLines={1}>@{item.handle}</Text>
@@ -104,7 +104,7 @@ export default function BlockedUsersScreen() {
               </View>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Unblock"
+                accessibilityLabel={tr('common.unblock')}
                 accessibilityState={{ busy: Boolean(unblocking === item.id) }}
                 style={[s.unblockBtn, unblocking === item.id && s.unblockBtnDisabled]}
                 onPress={() => confirmUnblock(item)}
@@ -113,7 +113,7 @@ export default function BlockedUsersScreen() {
                 {unblocking === item.id ? (
                   <ActivityIndicator size="small" color={color.signal} />
                 ) : (
-                  <Text style={s.unblockText}>Unblock</Text>
+                  <Text style={s.unblockText}>{tr('common.unblock')}</Text>
                 )}
               </Pressable>
             </View>

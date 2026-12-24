@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, RefreshCw } from 'lucide-react-native';
+import { RefreshCw } from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
 import { color, space, radius, type as t, shadow } from '../../../src/theme/tokens';
 import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
 import { TravelErrorState } from '../../../src/components/primitives';
@@ -43,7 +43,7 @@ function BarRow({ label, count, max }: { label: string; count: number; max: numb
   );
 }
 
-import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
+import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin'; import { formatSpan, formatMoney } from '../../../src/i18n/index.ts';
 
 export default function AdminAnalyticsScreen() {
   useRequireAdmin();
@@ -112,7 +112,7 @@ export default function AdminAnalyticsScreen() {
       <View style={styles.rangeRow}>
         {DATE_RANGES.map((d) => (
           <Pressable key={d} style={[styles.rangeBtn, days === d && styles.rangeBtnActive]} onPress={() => setDays(d)}>
-            <Text style={[styles.rangeText, days === d && styles.rangeTextActive]}>{d}d</Text>
+            <Text style={[styles.rangeText, days === d && styles.rangeTextActive]}>{formatSpan(d, 'day')}</Text>
           </Pressable>
         ))}
         <Text style={styles.estBadge}>Estimated figures</Text>
@@ -134,7 +134,7 @@ export default function AdminAnalyticsScreen() {
           <Text style={styles.section}>Overview</Text>
           <View style={styles.grid}>
             <StatCard label="Total Bookings" value={String(data.totalBookings)} />
-            <StatCard label="Est. Revenue" value={`$${data.totalRevenue.toLocaleString()}`} sub="estimate only" accent={color.deep} />
+            <StatCard label="Est. Revenue" value={formatMoney(data.totalRevenue, 'USD', { minimumFractionDigits: 0, maximumFractionDigits: 3 })} sub="estimate only" accent={color.deep} />
             <StatCard label="Active Buddies" value={String(data.activeBuddies)} />
             <StatCard label="Pending Applications" value={String(data.pendingApplications)} accent={color.warn} />
             <StatCard label="Open Safety Flags" value={String(data.openFlags)} accent={color.signal} />
@@ -188,7 +188,7 @@ const styles = StyleSheet.create({
   rangeBtnActive: { backgroundColor: color.ink, borderColor: color.ink },
   rangeText: { ...t.small, fontWeight: '700', color: color.mute },
   rangeTextActive: { color: color.onInk },
-  estBadge: { marginLeft: 'auto', fontFamily: 'Courier', fontSize: 9, color: color.warn, fontWeight: '700', letterSpacing: 0.5 },
+  estBadge: { marginStart: 'auto', fontFamily: 'Courier', fontSize: 9, color: color.warn, fontWeight: '700', letterSpacing: 0.5 },
   scroll: { padding: space.lg, gap: space.md, paddingBottom: 48 },
   section: { fontFamily: 'Courier', fontSize: 11, fontWeight: '700', color: color.mute, letterSpacing: 1.5, marginTop: space.md, marginBottom: 4 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },

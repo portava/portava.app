@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { readCachedAbortReturnRoute } from '../../lib/layoverPlanCache.ts';
 import type { AbortReturnRoute } from '../../services/layover.ts';
-import { RoutedReturnItinerary } from './LayoverRoutedMapPanel.tsx';
+import { RoutedReturnItinerary } from './LayoverRoutedMapPanel.tsx'; import { tr } from '../../i18n/index.ts';
 
 /** An abort can happen without a selected plan. Keep its actual way back available in that offline state too. */
 export function LayoverCachedAbortRoute({ sessionId, nowMs }: { sessionId: string | undefined; nowMs: number }) {
@@ -14,7 +14,7 @@ export function LayoverCachedAbortRoute({ sessionId, nowMs }: { sessionId: strin
   }, [sessionId]);
   if (!route) return null;
   return <View testID="layover-cached-abort-route">
-    <Text>OFFLINE — last measured return route. Times below are UTC.</Text>
+    <Text>{tr('layover.offlineLastMeasuredReturnRouteTimes')}</Text>
     <RoutedReturnItinerary contract={{ hardReturnBy: route.hardReturnBy, leaveBy: route.leaveBy, route }} timezone="UTC" expiresAt={route.expiresAt} nowMs={nowMs} late={!route.canMeetDeadline} />
   </View>;
 }

@@ -35,7 +35,7 @@ import {
   searchMemories as searchMemoriesApi,
   hitTitle, hitPlace, topDimension,
   type MemorySearchResult, type MemorySearchIntent, type MemorySearchPage,
-} from './memorySearchApi.ts';
+} from './memorySearchApi.ts'; import { codeText, tr } from '../../i18n/index.ts';
 
 interface Props {
   access: MemoryDetailAccess;
@@ -51,13 +51,13 @@ interface Props {
 }
 
 const DIMENSION_LABELS: Record<string, string> = {
-  semantic_relevance: 'matches your words',
-  temporal_relevance: 'close in time',
-  spatial_relevance: 'near that place',
-  person_relevance: 'the people in it',
-  explicit_significance: 'you marked it',
-  confidence: 'well recorded',
-  privacy_eligibility: 'shareable',
+  semantic_relevance: tr('memories.matchesYourWords'),
+  temporal_relevance: tr('memories.closeInTime'),
+  spatial_relevance: tr('memories.nearThatPlace'),
+  person_relevance: tr('memories.thePeopleInIt'),
+  explicit_significance: tr('memories.youMarkedIt'),
+  confidence: tr('memories.wellRecorded'),
+  privacy_eligibility: tr('memories.shareable'),
 };
 
 export function MemorySearchScreen(props: Props) {
@@ -100,7 +100,7 @@ function Query({ access, intent = { kind: 'mine' }, search = searchMemoriesApi, 
         { viewerId: access.viewerId, signal: controller.signal, isCurrent: current });
       if (current()) setResult(answer);
     } catch {
-      if (current()) setResult({ state: 'unavailable', detail: 'Could not search right now. Please try again.' });
+      if (current()) setResult({ state: 'unavailable', detail: tr('memories.couldNotVerifyTheseResultsPleaseTry') });
     } finally {
       if (current()) setBusy(false);
       if (active.current === controller) active.current = null;
@@ -119,15 +119,15 @@ function Query({ access, intent = { kind: 'mine' }, search = searchMemoriesApi, 
           value={text}
           onChangeText={change}
           onSubmitEditing={() => void run()}
-          placeholder="Search your memories"
+          placeholder={tr('memories.searchYourMemories')}
           placeholderTextColor={color.faint}
           style={s.input}
           testID="memory-search-input"
-          accessibilityLabel="Search your memories"
+          accessibilityLabel={tr('memories.searchYourMemories')}
           returnKeyType="search"
         />
         <Pressable disabled={busy} onPress={() => void run()} style={s.go} testID="memory-search-submit" accessibilityRole="button">
-          <Text style={s.goText}>Search</Text>
+          <Text style={s.goText}>{tr('common.search')}</Text>
         </Pressable>
       </View>
 
@@ -153,9 +153,9 @@ function Query({ access, intent = { kind: 'mine' }, search = searchMemoriesApi, 
       {!busy && result?.state === 'unavailable' && (
         <View style={s.notice} testID="memory-search-unavailable">
           <AlertTriangle size={14} color={color.mute} />
-          <Text style={s.noticeText}>We couldn’t search right now. {result.detail}</Text>
+          <Text style={s.noticeText}>{tr('memories.weCouldntSearchRightNow', { detail: result.detail })}</Text>
           <Pressable onPress={() => void run()} style={s.retry} accessibilityRole="button" testID="memory-search-retry">
-            <Text style={s.retryText}>Try again</Text>
+            <Text style={s.retryText}>{tr('common.tryAgain')}</Text>
           </Pressable>
         </View>
       )}
@@ -163,27 +163,27 @@ function Query({ access, intent = { kind: 'mine' }, search = searchMemoriesApi, 
       {!busy && page && (
         <ScrollView contentContainerStyle={s.list} testID="memory-search-results">
           <Text style={s.meta} testID="memory-search-meta">
-            {partial ? `${page.hits.length} shown` : `${page.deterministicMatchCount} matched`}
-            {page.semanticRerankApplied ? ' · reordered by your words' : ''}
+            {partial ? tr('memories.shown', { count: page.hits.length }) : tr('memories.matched', { count: page.deterministicMatchCount })}
+            {page.semanticRerankApplied ? ` · ${tr('memories.reorderedByYourWords')}` : ''}
           </Text>
           {page.capabilities?.semanticIndex === 'none' && (
             // H111, said out loud rather than implied away.
             <Text style={s.metaFaint} testID="memory-search-engine-note">
-              Matching is by exact words and filters — there’s no AI reading your memories.
+              {tr('memories.matchingExactWordsFiltersTheresNoAi')}
             </Text>
           )}
 
           {partial && (
-            <Text style={s.noticeText} testID="memory-search-partial">Some results or people could not be shown.</Text>
+            <Text style={s.noticeText} testID="memory-search-partial">{tr('memories.someResultsPeopleCouldNotShown')}</Text>
           )}
           {page.hits.length === 0 ? (
-            !partial && <Text style={s.empty} testID="memory-search-empty">Nothing matched that search.</Text>
+            !partial && <Text style={s.empty} testID="memory-search-empty">{tr('memories.nothingMatchedThatSearch')}</Text>
           ) : (
             page.hits.map((h) => {
               const top = topDimension(h, page.capabilities?.rankingWeights);
               const place = hitPlace(h);
               return (
-                <Pressable accessibilityLabel={[hitTitle(h), place].filter(Boolean).join(", ") || "Open memory"} disabled={!onOpenMemory}
+                <Pressable accessibilityLabel={[hitTitle(h), place].filter(Boolean).join(", ") || tr('memories.openMemory2')} disabled={!onOpenMemory}
                   key={h.memoryId}
                   onPress={() => access.isCurrent() && onOpenMemory?.(h.memoryId)}
                   style={s.row}
@@ -194,7 +194,7 @@ function Query({ access, intent = { kind: 'mine' }, search = searchMemoriesApi, 
                   {place && <Text style={s.rowSub}>{place}</Text>}
                   {top && (
                     <Text style={s.rowWhy} testID={`memory-search-why-${h.memoryId}`}>
-                      {DIMENSION_LABELS[top.name] ?? top.name}
+                      {DIMENSION_LABELS[top.name] ?? codeText(top.name)}
                     </Text>
                   )}
                 </Pressable>

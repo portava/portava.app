@@ -28,7 +28,7 @@ import {
 } from 'react-native';
 import { MapPin } from 'lucide-react-native';
 import type { GridFilter } from '../../types/media.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 // ── Chip definitions ──────────────────────────────────────────────────────────
 
@@ -40,12 +40,12 @@ interface ChipDef {
 }
 
 const ALL_CHIPS: ChipDef[] = [
-  { key: 'all',       label: 'All' },
-  { key: 'videos',    label: 'Videos' },
-  { key: 'photos',    label: 'Photos' },
-  { key: 'following', label: 'Following' },
-  { key: 'saved',     label: 'Saved' },
-  { key: 'nearby',    label: 'Nearby', requiresLocationPermission: true },
+  { key: 'all',       label: tr('common.all') },
+  { key: 'videos',    label: tr('media.videos') },
+  { key: 'photos',    label: tr('media.photos') },
+  { key: 'following', label: tr('media.followingFeed') },
+  { key: 'saved',     label: tr('media.savedPosts') },
+  { key: 'nearby',    label: tr('media.nearby'), requiresLocationPermission: true },
 ];
 
 // ── Props ─────────────────────────────────────────────────────────────────────
@@ -168,10 +168,10 @@ export function GridFilterBar({ selectedFilter, onFilterChange }: GridFilterBarP
         <View
           style={styles.locationErrorBanner}
           accessibilityLiveRegion="polite"
-          accessibilityLabel="Location unavailable — showing all posts"
+          accessibilityLabel={tr('media.locationUnavailableShowingAllPosts')}
         >
           <Text style={styles.locationErrorText}>
-            Location unavailable — showing all posts
+            {tr('media.locationUnavailableShowingAllPosts')}
           </Text>
         </View>
       )}

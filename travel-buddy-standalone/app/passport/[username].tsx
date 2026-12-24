@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import { Redirect, useLocalSearchParams, router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, MoreVertical } from 'lucide-react-native';
+import { MoreVertical } from 'lucide-react-native'; import { ArrowLeft } from '../../src/components/icons/directional';
 import { getPublicShowcase, type ShowcaseStamp } from '../../src/services/stampShowcase';
 import { blockUser } from '../../src/services/blocks';
 import { openDirectThread } from '../../src/services/messaging'; import { chatNotOpened } from '../../src/features/telegraph/sharing/chatNotOpened.ts';
@@ -50,7 +50,7 @@ import { useCurrentTravelerState } from '../../src/components/passport/TravelerS
 import { PassportScrollView } from '../../src/components/passport/PassportScrollView.tsx';
 // New passport design components
 import { PublicStampShowcaseSection } from '../../src/components/stamps/PublicStampShowcaseSection';
-import { PassportIdentityCard, PassportStatsRow } from '../../src/components/passport/PassportIdentityCard';
+import { PassportIdentityCard, PassportStatsRow, type StatItem } from '../../src/components/passport/PassportIdentityCard';
 import { PassportDivider } from '../../src/components/passport/PassportDivider';
 import { CircleSection } from '../../src/components/profile/CircleSection';
 import { UuidHandleRedirect, isUuidParam } from '../../src/components/profile/UuidHandleRedirect';
@@ -207,7 +207,7 @@ function PassportDocumentScreenInner() {
         });
         router.push(`/messages/${res.data.threadId}?${params.toString()}` as any);
       } else {
-        Alert.alert("Couldn't start conversation", chatNotOpened(res));
+        Alert.alert(tr('passport.couldntStartConversation'), chatNotOpened(res));
       }
     } finally {
       setMessageStarting(false);
@@ -228,12 +228,12 @@ function PassportDocumentScreenInner() {
     if (!profile) return;
     const displayName = truncateDisplayName(resolveDisplayName(profile));
     let confirmed = false;
-    Alert.alert(`Block ${displayName}?`,
-      "They won't be able to message you, follow you, or see your profile.",
+    Alert.alert(tr('passport.block', { displayName }),
+      tr('passport.theyWontAbleMessageFollowSeeProfile'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Block', style: 'destructive',
+          text: tr('common.block'), style: 'destructive',
           onPress: async () => {
             if (confirmed || !menuOwner.active) return;
             confirmed = true;
@@ -241,7 +241,7 @@ function PassportDocumentScreenInner() {
             if (res.ok) {
               if (mounted.current) router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any);
             } else {
-              Alert.alert('Error', res.error ?? 'Could not block user');
+              Alert.alert(tr('common.error'), res.error ?? tr('passport.couldNotBlockUser'));
             }
           },
         },
@@ -253,8 +253,8 @@ function PassportDocumentScreenInner() {
     if (!profile) return;
     const res = await submitReport({ targetUserId: profile.id, reason }).catch(() => ({ ok: false, error: undefined }));
     if (!menuOwner.active) return;
-    if (res.ok) Alert.alert('Report submitted', 'Thank you for helping keep the community safe.');
-    else Alert.alert('Could not submit report', res.error ?? 'Please try again.');
+    if (res.ok) Alert.alert(tr('passport.reportSubmitted'), tr('passport.thankHelpingKeepCommunitySafe'));
+    else Alert.alert(tr('passport.couldNotSubmitReport'), res.error ?? tr('common.pleaseTryAgain'));
   }
 
   // ── Render states ──────────────────────────────────────────────────────────
@@ -263,10 +263,10 @@ function PassportDocumentScreenInner() {
     return (
       <View style={[vs.container, { backgroundColor: PP.paperDeep, paddingTop: insets.top }]}>
         <View style={vs.header}>
-          <Pressable onPress={returnFromPassport} accessibilityRole="button" accessibilityLabel="Back" style={vs.backBtn} hitSlop={8}>
+          <Pressable onPress={returnFromPassport} accessibilityRole="button" accessibilityLabel={tr('common.back')} style={vs.backBtn} hitSlop={8}>
             <ArrowLeft size={22} color={PP.ink} />
           </Pressable>
-          <Text style={vs.headerTitle}>{formatHandle(username) ?? 'Passport'}</Text>
+          <Text style={vs.headerTitle}>{formatHandle(username) ?? tr('passport.passport')}</Text>
           <View style={{ width: 38 }} />
         </View>
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
@@ -280,18 +280,18 @@ function PassportDocumentScreenInner() {
     return (
       <View style={[vs.container, { backgroundColor: PP.paperDeep, paddingTop: insets.top }]}>
         <View style={vs.header}>
-          <Pressable onPress={returnFromPassport} accessibilityRole="button" accessibilityLabel="Back" style={vs.backBtn} hitSlop={8}>
+          <Pressable onPress={returnFromPassport} accessibilityRole="button" accessibilityLabel={tr('common.back')} style={vs.backBtn} hitSlop={8}>
             <ArrowLeft size={22} color={PP.ink} />
           </Pressable>
-          <Text style={vs.headerTitle}>Not Found</Text>
+          <Text style={vs.headerTitle}>{tr('passport.notFound')}</Text>
           <View style={{ width: 38 }} />
         </View>
         <View style={vs.stateCenter}>
           <Text style={vs.stateIcon}>🔍</Text>
-          <Text style={vs.stateTitle}>No one here</Text>
-          <Text style={vs.stateSub}>@{username} doesn't exist.</Text>
+          <Text style={vs.stateTitle}>{tr('passport.noOneHere')}</Text>
+          <Text style={vs.stateSub}>{tr('passport.doesntExist', { handle: `@${username}` })}</Text>
           <Pressable style={vs.homeBtn} accessibilityRole="button" onPress={() => router.replace('/(tabs)/' as any)}>
-            <Text style={vs.homeBtnText}>Go home</Text>
+            <Text style={vs.homeBtnText}>{tr('passport.goHome')}</Text>
           </Pressable>
         </View>
       </View>
@@ -323,10 +323,10 @@ function PassportDocumentScreenInner() {
     return (
       <View style={[vs.container, { backgroundColor: PP.paperDeep, paddingTop: insets.top }]}>
         <View style={vs.header}>
-          <Pressable onPress={returnFromPassport} accessibilityRole="button" accessibilityLabel="Back" style={vs.backBtn} hitSlop={8}>
+          <Pressable onPress={returnFromPassport} accessibilityRole="button" accessibilityLabel={tr('common.back')} style={vs.backBtn} hitSlop={8}>
             <ArrowLeft size={22} color={PP.ink} />
           </Pressable>
-          <Text style={vs.headerTitle}>{formatHandle(username) ?? 'Passport'}</Text>
+          <Text style={vs.headerTitle}>{formatHandle(username) ?? tr('passport.passport')}</Text>
           <View style={{ width: 38 }} />
         </View>
         <View style={vs.headerRule} />
@@ -357,16 +357,16 @@ function PassportDocumentScreenInner() {
     return (
       <View style={[vs.container, { backgroundColor: PP.paperDeep, paddingTop: insets.top }]}>
         <View style={vs.header}>
-          <Pressable onPress={returnFromPassport} accessibilityRole="button" accessibilityLabel="Back" style={vs.backBtn} hitSlop={8}>
+          <Pressable onPress={returnFromPassport} accessibilityRole="button" accessibilityLabel={tr('common.back')} style={vs.backBtn} hitSlop={8}>
             <ArrowLeft size={22} color={PP.ink} />
           </Pressable>
-          <Text style={vs.headerTitle}>{formatHandle(username) ?? 'Passport'}</Text>
+          <Text style={vs.headerTitle}>{formatHandle(username) ?? tr('passport.passport')}</Text>
           <View style={{ width: 38 }} />
         </View>
         <View style={vs.stateCenter}>
           <Text style={vs.stateIcon}>🚫</Text>
-          <Text style={vs.stateTitle}>Passport unavailable</Text>
-          <Text style={vs.stateSub}>This profile isn't available to you.</Text>
+          <Text style={vs.stateTitle}>{tr('passport.passportUnavailable')}</Text>
+          <Text style={vs.stateSub}>{tr('passport.thisProfileIsntAvailable')}</Text>
         </View>
       </View>
     );
@@ -376,15 +376,15 @@ function PassportDocumentScreenInner() {
     return (
       <View style={[vs.container, { backgroundColor: PP.paperDeep, paddingTop: insets.top }]}>
         <View style={vs.header}>
-          <Pressable onPress={returnFromPassport} accessibilityRole="button" accessibilityLabel="Back" style={vs.backBtn} hitSlop={8}>
+          <Pressable onPress={returnFromPassport} accessibilityRole="button" accessibilityLabel={tr('common.back')} style={vs.backBtn} hitSlop={8}>
             <ArrowLeft size={22} color={PP.ink} />
           </Pressable>
-          <Text style={vs.headerTitle}>Error</Text>
+          <Text style={vs.headerTitle}>{tr('common.error')}</Text>
           <View style={{ width: 38 }} />
         </View>
         <View style={vs.stateCenter}>
-          <Text style={vs.stateTitle}>Couldn't load Passport</Text>
-          <Text style={vs.stateSub}>{error ?? 'Unknown error'}</Text>
+          <Text style={vs.stateTitle}>{tr('passport.couldntLoadPassport')}</Text>
+          <Text style={vs.stateSub}>{error ?? tr('passport.unknownError')}</Text>
         </View>
       </View>
     );
@@ -406,11 +406,11 @@ function PassportDocumentScreenInner() {
     ...(showcaseItems ?? []).map((s) => s.city).filter(Boolean),
   ]).size;
 
-  const visitorStats = [
-    { n: postcards.length, label: 'Postcards' },
-    { n: countries,        label: 'Countries' },
-    { n: cities,           label: 'Cities' },
-    { n: follow.followersCount, label: 'Followers' },
+  const visitorStats: StatItem[] = [
+    { n: postcards.length, id: 'Postcards', label: tr('passport.postcards') },
+    { n: countries,        id: 'Countries', label: tr('passport.countriesLabel') },
+    { n: cities,           id: 'Cities',    label: tr('passport.cities') },
+    { n: follow.followersCount, id: 'Followers', label: tr('common.followers') },
   ];
 
   return (
@@ -418,7 +418,7 @@ function PassportDocumentScreenInner() {
       {/* Nav header */}
       <View style={[vs.header, { paddingTop: insets.top + 6 }]}>
         <Pressable
-          onPress={returnFromPassport} accessibilityRole="button" accessibilityLabel="Back"
+          onPress={returnFromPassport} accessibilityRole="button" accessibilityLabel={tr('common.back')}
           style={vs.backBtn}
           hitSlop={8}
         >
@@ -428,7 +428,7 @@ function PassportDocumentScreenInner() {
           {truncateDisplayName(resolveDisplayName(profile))}
         </Text>
         {isAuthed && !isOwner ? (
-          <Pressable ref={menuFocus.opener} accessibilityRole="button" accessibilityState={{ expanded: moreMenuOpen }} style={vs.moreBtn} onPress={handleMorePress} hitSlop={8} accessibilityLabel="More options">
+          <Pressable ref={menuFocus.opener} accessibilityRole="button" accessibilityState={{ expanded: moreMenuOpen }} style={vs.moreBtn} onPress={handleMorePress} hitSlop={8} accessibilityLabel={tr('passport.moreOptions')}>
             <MoreVertical size={20} color={PP.ink} />
           </Pressable>
         ) : (
@@ -466,27 +466,27 @@ function PassportDocumentScreenInner() {
                   onPress={() => presentAfterMenu(() => void doReport(reason))}
                 >
                   <Text style={vs.menuItemText}>
-                    {reason === 'spam' ? 'Spam'
-                      : reason === 'harassment' ? 'Harassment'
-                      : reason === 'fake_account' ? 'Fake account'
-                      : 'Other'}
+                    {reason === 'spam' ? tr('passport.spam')
+                      : reason === 'harassment' ? tr('passport.harassment')
+                      : reason === 'fake_account' ? tr('passport.fakeAccount')
+                      : tr('passport.other')}
                   </Text>
                 </Pressable>
               ))
             ) : (
               <>
                 <Pressable accessibilityRole="button" style={vs.menuItem} onPress={handleReportPress}>
-                  <Text style={vs.menuItemText}>Report</Text>
+                  <Text style={vs.menuItemText}>{tr('common.report')}</Text>
                 </Pressable>
                 <Pressable accessibilityRole="button" style={[vs.menuItem, vs.menuItemBorder]}
                   onPress={() => presentAfterMenu(handleBlockPress)}>
-                  <Text style={[vs.menuItemText, { color: '#B91C1C' }]}>Block</Text>
+                  <Text style={[vs.menuItemText, { color: '#B91C1C' }]}>{tr('common.block')}</Text>
                 </Pressable>
               </>
             )}
             <Pressable accessibilityRole="button" style={[vs.menuItem, vs.menuItemBorder]}
               onPress={dismissMenu}>
-              <Text style={vs.menuItemText}>Cancel</Text>
+              <Text style={vs.menuItemText}>{tr('common.cancel')}</Text>
             </Pressable>
           </View>
         </View>
@@ -657,10 +657,10 @@ function PassportDocumentScreenInner() {
                 <Text style={vs.sheetSecondary}>{currentTravelerState.city}</Text>
               ) : null}
               {projection.data?.availability?.openToPlans ? (
-                <Text style={vs.sheetSecondary}>Open to plans</Text>
+                <Text style={vs.sheetSecondary}>{tr('passport.openToPlans')}</Text>
               ) : null}
             </View>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close traveler status" onPress={() => setAvailStatusSheetOpen(false)} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('passport.closeTravelerStatus')} onPress={() => setAvailStatusSheetOpen(false)} hitSlop={8}>
               <ArrowLeft size={18} color={PP.inkMuted} style={{ transform: [{ rotate: '180deg' }] }} />
             </Pressable>
           </View>
@@ -674,7 +674,7 @@ const vs = StyleSheet.create({
   container: { flex: 1 },
   menuOverlay: {
     flex: 1, backgroundColor: 'rgba(17,17,15,0.3)',
-    alignItems: 'flex-end', paddingTop: 60, paddingRight: 16,
+    alignItems: 'flex-end', paddingTop: 60, paddingEnd: 16,
   },
   menuCard: {
     backgroundColor: PP.paper, borderRadius: radius.md,
@@ -760,4 +760,4 @@ const vs = StyleSheet.create({
 
 // Testing mode WP-06 (HM-F14): the `memories` albums this viewer may see, under the
 // passport entries on the Memories tab. Imported at the TAIL so no line above moves.
-import { ProfileMemoryAlbums } from '../../src/features/memories/social/ProfileMemoryAlbums.tsx';
+import { ProfileMemoryAlbums } from '../../src/features/memories/social/ProfileMemoryAlbums.tsx'; import { tr } from '../../src/i18n/index.ts';

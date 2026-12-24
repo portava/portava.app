@@ -31,8 +31,8 @@ import {
 import { Avatar } from './ui/Avatar.tsx';
 import {
   X, MapPin, CalendarClock, Users, Check, ChevronDown, ChevronUp,
-  Plus, Trash2, Search, ChevronRight,
-} from 'lucide-react-native';
+  Plus, Trash2, Search,
+} from 'lucide-react-native'; import { ChevronRight } from './icons/directional.tsx';
 import { GlobalPlacePicker } from './selectors/GlobalPlacePicker.tsx';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import { DatePickerField } from './DateTimePickerField';
@@ -43,20 +43,20 @@ import {
 import {
   getMyFriends, getTripInvitableUsers, getCircleInvitableUsers, type FriendUser,
 } from '../services/friends.ts';
-import { notInvitedNotice } from '../lib/meetupInvites.ts';
-import { color, space, radius, type as t, icon } from '../theme/tokens.ts';
+import { notInvitedNotice } from '../lib/meetupInvites.ts'; import { showClock } from '../lib/meetupTime.ts'; import { toHHmm } from '../lib/dateTime/formatters.ts';
+import { color, space, radius, type as t, icon } from '../theme/tokens.ts'; import { formatTime, ltrText, parseTypedInteger, tr, formatDate } from '../i18n/index.ts'; import { clauses, commaList } from '../lib/inLine.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 const BLOCKS: { key: TimeBlock; label: string }[] = [
-  { key: 'morning',   label: 'Morning' },
-  { key: 'afternoon', label: 'Afternoon' },
-  { key: 'evening',   label: 'Evening' },
-  { key: 'late',      label: 'Late night' },
+  { key: 'morning',   label: tr('meetups.morning') },
+  { key: 'afternoon', label: tr('meetups.afternoon') },
+  { key: 'evening',   label: tr('meetups.evening') },
+  { key: 'late',      label: tr('meetups.lateNight') },
 ];
 
 interface TimeSlot { date: Date | null; block: TimeBlock | null; proposedTime: Date | null; }
-const slotText = ({ date, block, proposedTime }: TimeSlot) => [date?.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }), proposedTime ? proposedTime.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : BLOCKS.find((b) => b.key === block)?.label].filter(Boolean).join(', ');
+const slotText = ({ date, block, proposedTime }: TimeSlot) => commaList([date && formatDate(date, { weekday: 'short', month: 'short', day: 'numeric' }), proposedTime ? showClock(toHHmm(proposedTime), 'numeric') : BLOCKS.find((b) => b.key === block)?.label].filter((part): part is string => !!part));
 
 interface Props {
   tripId?: string;
@@ -92,7 +92,7 @@ function SelectedChips({
             {locked ? (
               <Check size={11} color={color.signal} />
             ) : (
-              <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${u.name || u.handle || 'guest'} from invitees`} onPress={() => onRemove(u.id)} hitSlop={8}>
+              <Pressable accessibilityRole="button" accessibilityLabel={tr('meetups.removeFromInvitees', { name: u.name || u.handle || tr('meetups.guest') })} onPress={() => onRemove(u.id)} hitSlop={8}>
                 <X size={12} color={color.mute} />
               </Pressable>
             )}
@@ -141,10 +141,10 @@ function TimeSlotRow({
   return (
     <View style={[sub.slotCard, isPast && sub.slotCardPast]}>
       <View style={sub.slotHeader}>
-        <Text style={sub.slotNum}>Slot {index + 1}</Text>
-        {isPast && <Text style={sub.slotPastWarning}>Date is in the past</Text>}
+        <Text style={sub.slotNum}>{tr('meetups.slot', { index: index + 1 })}</Text>
+        {isPast && <Text style={sub.slotPastWarning}>{tr('meetups.datePast')}</Text>}
         {canRemove && (
-          <Pressable accessibilityRole="button" accessibilityLabel={`Remove time slot ${index + 1}`} onPress={onRemove} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('meetups.removeTimeSlot', { index: index + 1 })} onPress={onRemove} hitSlop={8}>
             <Trash2 size={14} color={color.mute} />
           </Pressable>
         )}
@@ -153,7 +153,7 @@ function TimeSlotRow({
         value={slot.date}
         onChange={(d) => onChange({ ...slot, date: d })}
         minimumDate={TODAY_START}
-        placeholder="Pick a date"
+        placeholder={tr('meetups.pickADate')}
       />
       <View style={sub.slotTimeRow}>
         <View style={{ flex: 1 }}>
@@ -162,7 +162,7 @@ function TimeSlotRow({
             value={slot.proposedTime}
             onChange={(t) => onChange({ ...slot, proposedTime: t, block: null })}
             onClear={() => onChange({ ...slot, proposedTime: null })}
-            placeholder="Pick a time (optional)"
+            placeholder={tr('meetups.pickATimeOptional')}
           />
         </View>
       </View>
@@ -174,7 +174,7 @@ function TimeSlotRow({
         />
       </View>
       {slot.proposedTime && (
-        <Text style={sub.slotTimeNote}>Block ignored — exact time set above</Text>
+        <Text style={sub.slotTimeNote}>{tr('meetups.blockIgnoredExactTimeSetAbove')}</Text>
       )}
     </View>
   );
@@ -272,7 +272,7 @@ export function MeetupCreationSheet({
     setChoices((prev) => new Map(prev).set(id, invite));
   }
 
-  const groupLabel = tripId ? 'Trip members' : 'Circle members';
+  const groupLabel = tripId ? tr('meetups.tripMembers') : tr('meetups.circleMembers');
 
   function addSlot() {
     if (slots.length >= 5) return;
@@ -305,11 +305,11 @@ export function MeetupCreationSheet({
 
   async function handleCreate() {
     const trimmed = title.trim();
-    if (!trimmed) { setError('Please enter a title'); return; }
+    if (!trimmed) { setError(tr('meetups.pleaseEnterATitle')); return; }
 
     // Validate: single-date mode — past date check
     if (!proposeMode && approximateDate && approximateDate < TODAY_START) {
-      setError('The selected date is in the past. Please choose a future date.');
+      setError(tr('meetups.theSelectedDatePastPleaseChooseFuture'));
       return;
     }
 
@@ -319,22 +319,22 @@ export function MeetupCreationSheet({
       : [];
 
     if (proposeMode && validSlots.length === 0) {
-      setError('Pick a date for at least one time slot.');
+      setError(tr('meetups.pickDateLeastOneTimeSlot'));
       return;
     }
 
     // Validate: propose mode — no past dates
     const pastSlots = validSlots.filter((s) => s.date! < TODAY_START);
     if (pastSlots.length > 0) {
-      setError(`${pastSlots.length} slot${pastSlots.length > 1 ? 's are' : ' is'} in the past. Remove or update them first.`);
+      setError(tr('meetups.slotsPastRemoveUpdateThemFirst', { count: pastSlots.length }));
       return;
     }
 
     setSaving(true);
     setError(null);
 
-    const minAge = ageLimitEnabled && minAgeStr ? parseInt(minAgeStr) : undefined;
-    const maxAge = ageLimitEnabled && maxAgeStr ? parseInt(maxAgeStr) : undefined;
+    const minAge = ageLimitEnabled ? parseTypedInteger(minAgeStr) ?? undefined : undefined;
+    const maxAge = ageLimitEnabled ? parseTypedInteger(maxAgeStr) ?? undefined : undefined;
 
     const account = currentAccountKey(), res = await createMeetup({
       title: trimmed,
@@ -356,9 +356,9 @@ export function MeetupCreationSheet({
 
     if (!open.current && currentAccountKey() !== account) return; // somebody else uses the phone now
     if (!res.ok || !res.data) {
-      if (!open.current && res.reason === NO_ANSWER) showAlert('Meetup not confirmed', `You closed this while it was being created, and we don\u2019t know whether \u201c${trimmed}\u201d was created. Look under Meetups.`);
+      if (!open.current && res.reason === NO_ANSWER) showAlert(tr('meetups.meetupNotConfirmed'), tr('meetups.youClosedWhileBeingCreatedWeDont', { trimmed }));
       setSaving(false);
-      setError(res.reason === NO_ANSWER ? 'We don\u2019t know whether it was created. Look under Meetups before you try again.' : res.message ?? 'Could not create meetup');
+      setError(res.reason === NO_ANSWER ? tr('meetups.weDontKnowWhetherCreatedLookUnder') : res.message ?? tr('meetups.couldNotCreateMeetup'));
       return;
     }
 
@@ -369,7 +369,7 @@ export function MeetupCreationSheet({
       const person = invitable.find((u) => u.id === id);
       return person && (person.name || (person.handle ? `@${person.handle}` : null));
     });
-    let heading = 'Not everyone was invited', told = notInvited ?? '';
+    let heading = tr('meetups.notEveryoneWasInvited'), told = notInvited ?? '';
     // Post each valid time slot; collect any failures
     if (proposeMode && validSlots.length > 0) {
       const slotResults = await Promise.all(
@@ -385,17 +385,17 @@ export function MeetupCreationSheet({
           }).catch(() => ({ ok: false, reason: NO_ANSWER }));
         }),
       );
-      const those = (unknown: boolean) => validSlots.filter((_, i) => !slotResults[i].ok && (slotResults[i].reason === NO_ANSWER) === unknown).map(slotText).join('; ');
+      const those = (unknown: boolean) => clauses(validSlots.filter((_, i) => !slotResults[i].ok && (slotResults[i].reason === NO_ANSWER) === unknown).map(slotText));
       const refused = those(false), unsure = those(true);
       if (refused || unsure) {
-        const times = [refused && `These times could not be saved: ${refused}.`, unsure && `We don\u2019t know whether these times were saved: ${unsure}.`].filter(Boolean).join(' ');
-        heading = notInvited ? 'Not everything was saved' : refused ? 'Not every time was saved' : 'Check the times';
-        told = `${notInvited ?? 'Your meetup was created.'} ${times} Open the meetup to check its times.`;
+        const times = [refused && tr('meetups.theseTimesCouldNotSaved', { refused }), unsure && tr('meetups.weDontKnowWhetherTheseTimesWere', { unsure })].filter(Boolean).join(' ');
+        heading = notInvited ? tr('meetups.notEverythingWasSaved') : refused ? tr('meetups.notEveryTimeSaved') : tr('meetups.checkTheTimes');
+        told = tr('meetups.openMeetupCheckTimes', { notInvited: notInvited ?? tr('meetups.yourMeetupWasCreated'), times });
       }
     }
     const closed = !open.current;
     if (closed && currentAccountKey() !== account) return;
-    if (closed) showAlert('The meetup was created', `You closed this while \u201c${trimmed}\u201d was being created, but it exists now. You find it under Meetups and can cancel it there.${told && ` ${told}`}`);
+    if (closed) showAlert(tr('meetups.theMeetupWasCreated'), tr('meetups.youClosedWhileBeingCreatedButExists', { trimmed, told: told && ` ${told}` }));
     else if (told) showAlert(heading, told); // one alert, so that a second does not cover the first
 
     // `saving` stays on: the button must not work again while the screen takes this sheet away.
@@ -403,7 +403,7 @@ export function MeetupCreationSheet({
     if (!closed) onDismiss();
   }
 
-  const inviteLabel = tripId ? 'Trip members' : circleOwnerId ? 'Circle members' : 'Friends';
+  const inviteWhom = tripId ? tr('meetups.inviteTripMembers') : circleOwnerId ? tr('meetups.inviteCircleMembers') : tr('meetups.inviteFriends');
 
   return (
     <KeyboardSafeScrollView style={s.kav}>
@@ -412,24 +412,24 @@ export function MeetupCreationSheet({
 
           {/* Header */}
           <View style={s.sheetHead}>
-            <Text style={s.sheetTitle}>New Meetup</Text>
+            <Text style={s.sheetTitle}>{tr('meetups.newMeetup')}</Text>
             {(tripId || circleOwnerId) && (
               <View style={s.scopeBadge}>
                 <Users size={11} color={color.signal} />
-                <Text style={s.scopeText}>{tripId ? 'Trip' : 'Circle'}</Text>
+                <Text style={s.scopeText}>{tripId ? tr('meetups.trip') : tr('meetups.circle')}</Text>
               </View>
             )}
             <View style={{ flex: 1 }} />
-            <Pressable accessibilityRole="button" accessibilityLabel="Close meetup creator" onPress={onDismiss} hitSlop={8}><X size={20} color={color.ink} /></Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('meetups.closeMeetupCreator')} onPress={onDismiss} hitSlop={8}><X size={20} color={color.ink} /></Pressable>
           </View>
 
           <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
 
             {/* ── Details ── */}
-            <Text style={s.label}>Title *</Text>
+            <Text style={s.label}>{tr('meetups.title')}</Text>
             <TextInput
               style={s.input}
-              placeholder="e.g. Sunset drinks at a rooftop bar"
+              placeholder={tr('meetups.eGSunsetDrinksRooftopBar')}
               placeholderTextColor={color.faint}
               value={title}
               onChangeText={setTitle}
@@ -439,7 +439,7 @@ export function MeetupCreationSheet({
 
             <View style={s.labelRow}>
               <MapPin size={12} color={color.mute} />
-              <Text style={s.label}>Location</Text>
+              <Text style={s.label}>{tr('meetups.location')}</Text>
             </View>
             <Pressable
               style={[s.input, s.locationRow]}
@@ -449,14 +449,14 @@ export function MeetupCreationSheet({
                 style={locationName ? s.locationText : s.locationPlaceholder}
                 numberOfLines={1}
               >
-                {locationName || 'e.g. Mango Square, Cebu'}
+                {locationName || tr('meetups.eGMangoSquareCebu')}
               </Text>
               <ChevronRight size={14} color={color.mute} />
             </Pressable>
             <GlobalPlacePicker
               visible={locationPickerVisible}
-              title="Meetup location"
-              placeholder="City, venue or address…"
+              title={tr('meetups.meetupLocation')}
+              placeholder={tr('meetups.cityVenueOrAddress')}
               allowGPS
               usedFor="meetup_location"
               onSelect={(place) => {
@@ -466,10 +466,10 @@ export function MeetupCreationSheet({
               onClose={() => setLocationPickerVisible(false)}
             />
 
-            <Text style={s.label}>Description (optional)</Text>
+            <Text style={s.label}>{tr('meetups.descriptionOptional')}</Text>
             <TextInput
               style={[s.input, { minHeight: 60, textAlignVertical: 'top' }]}
-              placeholder="What's the plan?"
+              placeholder={tr('meetups.whatsThePlan')}
               placeholderTextColor={color.faint}
               value={description}
               onChangeText={setDescription}
@@ -481,7 +481,7 @@ export function MeetupCreationSheet({
             <View style={s.divider} />
             <Pressable style={s.sectionToggle} onPress={() => setInviteOpen((v) => !v)}>
               <Users size={14} color={color.ink} />
-              <Text style={s.sectionToggleText}>Invite {inviteLabel}</Text>
+              <Text style={s.sectionToggleText}>{inviteWhom}</Text>
               {selectedIds.size > 0 && (
                 <View style={s.countBadge}>
                   <Text style={s.countBadgeText}>{selectedIds.size}</Text>
@@ -504,7 +504,7 @@ export function MeetupCreationSheet({
                 {usualInvitees.length > 0 && (
                   <>
                     <View style={s.sectionHeaderRow}>
-                      <Text style={s.sectionHeaderText}>Usually invite</Text>
+                      <Text style={s.sectionHeaderText}>{tr('meetups.usuallyInvite')}</Text>
                     </View>
                     <View style={s.candidateList}>
                       {usualInvitees.map((c) => {
@@ -546,17 +546,17 @@ export function MeetupCreationSheet({
                 ) : candidatesFailed ? (
                   <>
                     <Text style={s.emptyNote}>
-                      We couldn't load who you can invite. You can still create the meetup.
+                      {tr('meetups.weCouldntLoadWhoCanInviteCan')}
                     </Text>
                     <Pressable style={s.addSlotBtn} onPress={() => { setCandidates(null); setCandidatesTry((n) => n + 1); }} accessibilityRole="button">
-                      <Text style={s.addSlotText}>Try again</Text>
+                      <Text style={s.addSlotText}>{tr('common.tryAgain')}</Text>
                     </Pressable>
                   </>
                 ) : invitable.length === 0 ? (
                   <Text style={s.emptyNote}>
                     {hasContext
-                      ? 'No members found. You can still create the meetup.'
-                      : 'No friends yet — connect with travelers first.'}
+                      ? tr('meetups.noMembersFoundCanStillCreateMeetup')
+                      : tr('meetups.noFriendsYetConnectTravelersFirst')}
                   </Text>
                 ) : (
                   <>
@@ -564,7 +564,7 @@ export function MeetupCreationSheet({
                       <Search size={14} color={color.mute} />
                       <TextInput
                         style={s.searchInput}
-                        placeholder="Search…"
+                        placeholder={tr('meetups.search')}
                         placeholderTextColor={color.faint}
                         value={friendSearch}
                         onChangeText={setFriendSearch}
@@ -577,7 +577,7 @@ export function MeetupCreationSheet({
                       <>
                         <View style={s.sectionHeaderRow}>
                           <Text style={s.sectionHeaderText}>{groupLabel}</Text>
-                          <Text style={s.sectionHeaderHint}>Always invited</Text>
+                          <Text style={s.sectionHeaderHint}>{tr('meetups.alwaysInvited')}</Text>
                         </View>
                         <View style={s.candidateList}>
                           {filtered.map((c) => (
@@ -631,7 +631,7 @@ export function MeetupCreationSheet({
 
                     {/* No results at all for this search */}
                     {friendSearch && filtered.length === 0 && (
-                      <Text style={s.emptyNote}>No match for "{friendSearch}"</Text>
+                      <Text style={s.emptyNote}>{tr('meetups.noMatchFor', { friendSearch })}</Text>
                     )}
                   </>
                 )}
@@ -642,10 +642,10 @@ export function MeetupCreationSheet({
             <View style={s.divider} />
             <Pressable style={s.sectionToggle} onPress={() => setAgeLimitOpen((v) => !v)}>
               <Users size={14} color={color.ink} />
-              <Text style={s.sectionToggleText}>Age Limit</Text>
+              <Text style={s.sectionToggleText}>{tr('meetups.ageLimit')}</Text>
               {ageLimitEnabled && (
                 <View style={s.countBadge}>
-                  <Text style={s.countBadgeText}>On</Text>
+                  <Text style={s.countBadgeText}>{tr('common.on')}</Text>
                 </View>
               )}
               <View style={{ flex: 1 }} />
@@ -657,10 +657,10 @@ export function MeetupCreationSheet({
             {ageLimitOpen && (
               <View style={s.ageLimitBody}>
                 <View style={s.ageLimitToggleRow}>
-                  <Text style={s.ageLimitLabel}>Enable age restriction</Text>
+                  <Text style={s.ageLimitLabel}>{tr('meetups.enableAgeRestriction')}</Text>
                   <Pressable
                     accessibilityRole="switch"
-                    accessibilityLabel="Enable age restriction"
+                    accessibilityLabel={tr('meetups.enableAgeRestriction')}
                     accessibilityState={{ checked: ageLimitEnabled }}
                     style={[s.toggle, ageLimitEnabled && s.toggleOn]}
                     onPress={() => setAgeLimitEnabled((v) => !v)}
@@ -672,12 +672,12 @@ export function MeetupCreationSheet({
                 {ageLimitEnabled && (
                   <View style={s.ageRangeRow}>
                     <View style={s.ageRangeField}>
-                      <Text style={s.ageLimitHint}>Min age</Text>
+                      <Text style={s.ageLimitHint}>{tr('meetups.minAge')}</Text>
                       <TextInput
                         style={s.ageInput}
                         value={minAgeStr}
                         onChangeText={setMinAgeStr}
-                        placeholder="e.g. 18"
+                        placeholder={tr('meetups.eGAge', { age: 18 })}
                         placeholderTextColor={color.faint}
                         keyboardType="number-pad"
                         maxLength={3}
@@ -685,12 +685,12 @@ export function MeetupCreationSheet({
                     </View>
                     <Text style={s.ageDash}>–</Text>
                     <View style={s.ageRangeField}>
-                      <Text style={s.ageLimitHint}>Max age</Text>
+                      <Text style={s.ageLimitHint}>{tr('meetups.maxAge')}</Text>
                       <TextInput
                         style={s.ageInput}
                         value={maxAgeStr}
                         onChangeText={setMaxAgeStr}
-                        placeholder="e.g. 35"
+                        placeholder={tr('meetups.eGAge', { age: 35 })}
                         placeholderTextColor={color.faint}
                         keyboardType="number-pad"
                         maxLength={3}
@@ -700,7 +700,7 @@ export function MeetupCreationSheet({
                 )}
                 {ageLimitEnabled && (
                   <Text style={s.ageLimitHint}>
-                    Leave a field blank for no lower / upper bound. Attendees who don't meet the age requirement will be blocked from joining.
+                    {tr('meetups.leaveFieldBlankNoLowerUpperBound')}
                   </Text>
                 )}
               </View>
@@ -710,11 +710,11 @@ export function MeetupCreationSheet({
             <View style={s.divider} />
             <View style={s.proposeHeader}>
               <CalendarClock size={14} color={color.ink} />
-              <Text style={s.sectionToggleText}>Propose times</Text>
+              <Text style={s.sectionToggleText}>{tr('meetups.proposeTimes')}</Text>
               <View style={{ flex: 1 }} />
               <Pressable
                 accessibilityRole="switch"
-                accessibilityLabel="Propose times"
+                accessibilityLabel={tr('meetups.proposeTimes')}
                 accessibilityState={{ checked: proposeMode }}
                 hitSlop={8}
                 style={[s.toggle, proposeMode && s.toggleOn]}
@@ -725,38 +725,38 @@ export function MeetupCreationSheet({
             </View>
             <Text style={s.proposeHint}>
               {proposeMode
-                ? 'Invitees vote on your proposed times — you confirm the winner.'
-                : 'Off — set a single approximate date and time of day.'}
+                ? tr('meetups.inviteesVoteProposedTimesConfirmWinner')
+                : tr('meetups.offSetSingleApproximateDateTimeDay')}
             </Text>
 
             {!proposeMode ? (
               <View style={s.singleDate}>
                 <View style={s.labelRow}>
                   <CalendarClock size={12} color={color.mute} />
-                  <Text style={s.label}>Approximate date</Text>
+                  <Text style={s.label}>{tr('meetups.approximateDate')}</Text>
                 </View>
                 <DatePickerField
                   value={approximateDate}
                   onChange={setApproximateDate}
                   minimumDate={TODAY_START}
-                  placeholder="Pick a date (optional)"
+                  placeholder={tr('meetups.pickADateOptional')}
                 />
                 {approximateDate && approximateDate < TODAY_START && (
-                  <Text style={s.fieldWarning}>This date is in the past</Text>
+                  <Text style={s.fieldWarning}>{tr('meetups.thisDatePast')}</Text>
                 )}
                 <View style={s.timeLabelRow}>
-                  <Text style={s.label}>Exact time</Text>
-                  <Text style={s.labelHint}>(optional)</Text>
+                  <Text style={s.label}>{tr('meetups.exactTime')}</Text>
+                  <Text style={s.labelHint}>{tr('meetups.optional')}</Text>
                 </View>
                 <DatePickerField
                   mode="time"
                   value={exactTime}
                   onChange={(t) => { setExactTime(t); setTimeBlock(null); }}
                   onClear={() => setExactTime(null)}
-                  placeholder="Pick a time"
+                  placeholder={tr('meetups.pickATime')}
                 />
                 <Text style={s.label}>
-                  {exactTime ? 'Time of day (overridden by exact time above)' : 'Time of day'}
+                  {exactTime ? tr('meetups.timeDayOverriddenExactTimeAbove') : tr('meetups.timeOfDay')}
                 </Text>
                 <BlockPicker
                   value={exactTime ? null : timeBlock}
@@ -778,7 +778,7 @@ export function MeetupCreationSheet({
                 {slots.length < 5 && (
                   <Pressable style={s.addSlotBtn} onPress={addSlot}>
                     <Plus size={14} color={color.signal} />
-                    <Text style={s.addSlotText}>Add another time ({slots.length}/5)</Text>
+                    <Text style={s.addSlotText}>{tr('meetups.addAnotherTime5', { progress: ltrText(`${slots.length}/5`) })}</Text>
                   </Pressable>
                 )}
               </View>
@@ -795,10 +795,10 @@ export function MeetupCreationSheet({
               {saving ? <ActivityIndicator size="small" color={color.onInk} /> : null}
               <Text style={s.createBtnText}>
                 {saving
-                  ? 'Creating…'
+                  ? tr('meetups.creating')
                   : selectedIds.size > 0
-                  ? `Create & Invite ${selectedIds.size}`
-                  : 'Create Meetup'}
+                  ? tr('meetups.createInvite', { count: selectedIds.size })
+                  : tr('meetups.createMeetup')}
               </Text>
             </Pressable>
 

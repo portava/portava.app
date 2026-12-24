@@ -16,8 +16,8 @@ import { space, radius, type as t } from '../../../theme/tokens.ts';
 import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts';
 import { parsePortavaObjectBody } from './shareApi.ts';
 import { useShareRevocation, revokedLabel } from './useShareRevocation.ts';
-import { hasSharedMessageMedia, SharedMessageMedia, SharedPostMediaMessage } from './SharedMessageMedia.tsx';
-import { PlaceLiveInformation } from './PlaceLiveInformation.tsx';
+import { hasSharedMessageMedia, SharedMessageMedia, SharedPostMediaMessage } from './SharedMessageMedia.tsx'; import { objectKindLabel } from './legacyCardView.ts';
+import { PlaceLiveInformation } from './PlaceLiveInformation.tsx'; import { tr } from '../../../i18n/index.ts';
 
 const CARD_MAX_WIDTH = 280;
 
@@ -42,7 +42,7 @@ export function PortavaObjectMessage({ body, mine, threadId, messageId }: Portav
   if (!parsed) {
     return (
       <View style={[styles.wrap, { width }]} testID="telegraph-portava-object-unreadable">
-        <Text style={styles.notice}>Shared item</Text>
+        <Text style={styles.notice}>{tr('telegraph.sharedItem')}</Text>
       </View>
     );
   }
@@ -50,7 +50,7 @@ export function PortavaObjectMessage({ body, mine, threadId, messageId }: Portav
   if (revocation.state === 'loading') {
     return (
       <View style={[styles.wrap, { width }]} testID="telegraph-portava-object-loading">
-        <Text style={styles.meta}>Loading…</Text>
+        <Text style={styles.meta}>{tr('common.loading')}</Text>
       </View>
     );
   }
@@ -67,7 +67,7 @@ export function PortavaObjectMessage({ body, mine, threadId, messageId }: Portav
   // `unknown` — the resolve could not run. Render the reference itself, which
   // carries nothing from the source: a type, an id and the sender's caption.
   const projection = revocation.resolved?.available ? revocation.resolved.projection : null;
-  const title = projection?.title ?? prettyType(parsed.objectType);
+  const title = projection?.title ?? objectKindLabel(parsed.objectType);
   const subtitle = projection?.subtitle ?? null;
   const deepLink = projection?.deepLink ?? null;
 
@@ -77,10 +77,10 @@ export function PortavaObjectMessage({ body, mine, threadId, messageId }: Portav
   }
   const hasMediaCard = projection && (parsed.objectType === 'POST' || parsed.objectType === 'MEDIA');
   if (hasMediaCard) return <View style={[styles.wrap, { width }, mine && styles.wrapMine]} testID="telegraph-portava-object-card">
-    <Text style={styles.kind}>{prettyType(parsed.objectType).toUpperCase()}</Text>
+    <Text style={styles.kind}>{objectKindLabel(parsed.objectType).toUpperCase()}</Text>
     {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
     <SharedMessageMedia key={projection.objectId} projection={projection} messageId={messageId} />
-    <Pressable accessibilityRole="button" accessibilityLabel={`View ${prettyType(parsed.objectType)}`} onPress={() => router.push(projection.deepLink as never)}><Text style={styles.title} numberOfLines={3}>{title}</Text></Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel={tr('telegraph.view', { type: objectKindLabel(parsed.objectType) })} onPress={() => router.push(projection.deepLink as never)}><Text style={styles.title} numberOfLines={3}>{title}</Text></Pressable>
     {parsed.caption ? <Text style={styles.caption}>{parsed.caption}</Text> : null}
   </View>;
   return (
@@ -88,13 +88,13 @@ export function PortavaObjectMessage({ body, mine, threadId, messageId }: Portav
       style={[styles.wrap, { width }, mine ? styles.wrapMine : null]}
       testID="telegraph-portava-object-card"
       accessibilityRole="button"
-      accessibilityLabel={`${revocation.resolved?.status === 'cancelled' ? 'Cancelled: ' : ''}${prettyType(parsed.objectType)}: ${title}`}
+      accessibilityLabel={revocation.resolved?.status === 'cancelled' ? tr('telegraph.cancelledObject', { type: objectKindLabel(parsed.objectType), title }) : tr('telegraph.objectNamed', { type: objectKindLabel(parsed.objectType), title })}
       disabled={!deepLink}
       onPress={() => {
         if (deepLink) router.push(deepLink as any);
       }}
     >
-      <Text style={styles.kind}>{prettyType(parsed.objectType).toUpperCase()}</Text>
+      <Text style={styles.kind}>{objectKindLabel(parsed.objectType).toUpperCase()}</Text>
       {messageTreeMediaOrNull(projection?.imageUrl) ? ( // census T446: storage or nothing
         <DisplayMediaImage uri={messageTreeMediaOrNull(projection?.imageUrl)} width={CARD_MAX_WIDTH - space.md * 2} height={110} style={styles.image} />
       ) : null}
@@ -116,13 +116,6 @@ export function PortavaObjectMessage({ body, mine, threadId, messageId }: Portav
   );
 }
 
-function prettyType(objectType: string): string {
-  return objectType
-    .toLowerCase()
-    .split('_')
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(' ');
-}
 
 function makeStyles(p: TelegraphPalette) {
   return StyleSheet.create({

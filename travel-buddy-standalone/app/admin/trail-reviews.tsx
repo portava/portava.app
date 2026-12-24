@@ -6,7 +6,7 @@ import { useRequireAdmin } from '../../src/hooks/useRequireAdmin.ts';
 import { useSession } from '../../src/context/SessionContext.tsx';
 import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import { AdminButton, AdminEmpty, AdminError, AdminHeader, AdminLoading, adminStyles as a } from '../../src/components/admin/AdminConsoleParts.tsx';
-import { decidePendingTrailReview, getPendingTrailReviews, type PendingTrailReview, type TrailReviewCursor } from '../../src/services/trailReviewsAdmin.ts';
+import { decidePendingTrailReview, getPendingTrailReviews, type PendingTrailReview, type TrailReviewCursor } from '../../src/services/trailReviewsAdmin.ts'; import { formatDate } from '../../src/i18n/index.ts';
 
 export default function TrailReviewsScreen() {
   const pending = useRequireAdmin();
@@ -99,7 +99,7 @@ function ReviewQueue() {
     renderItem={({ item }) => <View style={a.card}>
       <Text style={a.cardTitle}>{item.title}</Text>
       {item.description ? <Text style={a.meta}>{item.description}</Text> : null}
-      <Text style={a.meta}>{item.destination ?? 'No destination'} · {new Date(item.createdAt).toLocaleDateString()}</Text>
+      <Text style={a.meta}>{item.destination ?? 'No destination'} · {formatDate(item.createdAt)}</Text>
       <Text style={a.meta}>Status: {item.lifecycle}</Text>
       <View style={a.row}>
         <AdminButton label={`Approve ${item.title}`} disabled={saving} onPress={() => select(item, 'approve')} tone="primary" />

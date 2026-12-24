@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { shareableFor, type TelegraphShareProjection } from "./shareables.js"; import { readEventViewAccess } from "../../lib/eventViewAccess.js"; import { checkEventEligibility } from "../../routes/events.js"; import { isBlockedBetween } from "../../lib/blockGuard.js"; // census-telegraph T264 (readEventCancellation, at the foot); one line so the cited line below keeps its number
+import { shareableFor, type TelegraphShareProjection } from "./shareables.js"; import { SOURCE_LOCALE, tr, type ServerLocale } from "../../i18n/index.js"; import { readEventViewAccess } from "../../lib/eventViewAccess.js"; import { checkEventEligibility } from "../../routes/events.js"; import { isBlockedBetween } from "../../lib/blockGuard.js"; // census-telegraph T264 (readEventCancellation, at the foot); one line so the cited line below keeps its number
 
 export interface EventAttendeeIdentity {
   userId: string;
@@ -14,7 +14,7 @@ export interface EventAttendanceRead {
 export function createEventAttendanceReader(
   client: SupabaseClient,
   viewerId: string,
-  participantIds: string[],
+  participantIds: string[], locale: ServerLocale = SOURCE_LOCALE,
 ) {
   const participants = new Set(participantIds);
   const identities = new Map<string, Promise<TelegraphShareProjection | null>>();
@@ -50,12 +50,12 @@ export function createEventAttendanceReader(
       for (const userId of participantIds) {
         if (!going.has(userId)) continue;
         if (userId === viewerId) {
-          attendance.push({ userId, label: "You" });
+          attendance.push({ userId, label: tr(locale, "conversation.you") });
           continue;
         }
         if (!identities.has(userId)) {
           identities.set(userId, (async () => {
-            const profile = shareableFor(client, "PROFILE", userId);
+            const profile = shareableFor(client, "PROFILE", userId, undefined, { locale });
             if (!profile) return null;
             const state = await profile.getCurrentState(viewerId);
             if (state.reason === "unknown") throw new Error("Event attendee identity unavailable");

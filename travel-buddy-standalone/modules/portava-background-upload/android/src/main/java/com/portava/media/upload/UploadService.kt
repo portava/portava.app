@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
+import android.os.LocaleList
 import android.os.Looper
 
 internal object UploadRuntime {
@@ -29,6 +30,29 @@ internal object UploadRuntime {
   @Synchronized fun engine(context: Context): UploadEngine = instance ?: UploadEngine(listOf(context.cacheDir, context.filesDir)).also { instance = it }
 }
 
+/** The language and the channel of the notice. */
+internal object UploadNotice {
+  const val CHANNEL = "portava_media_uploads"
+  private fun stored(context: Context) = context.getSharedPreferences("portava_upload_notice", Context.MODE_PRIVATE)
+  private fun manager(context: Context) = context.getSystemService(NotificationManager::class.java)
+  /** In the app's own language once the app has told it; until then in the phone's, chosen as the app chooses it. */
+  fun words(context: Context): UploadWords {
+    val app = stored(context).getString("language", null)
+    return UploadWords.of(if (app != null) listOf(app) else LocaleList.getDefault().toLanguageTags().split(','))
+  }
+  /** Of a channel that is there already, only the name changes: what a person has set for it stays. */
+  fun createChannel(context: Context) {
+    if (Build.VERSION.SDK_INT >= 26) manager(context).createNotificationChannel(
+      NotificationChannel(CHANNEL, words(context).channel, NotificationManager.IMPORTANCE_LOW))
+  }
+  /** Told at every start of the app, and kept because this service can also start without JavaScript. */
+  fun setLanguage(context: Context, language: String) {
+    stored(context).edit().putString("language", language).apply()
+    // Android's settings show the name, also while nothing uploads.
+    if (Build.VERSION.SDK_INT >= 26 && manager(context).getNotificationChannel(CHANNEL) != null) createChannel(context)
+  }
+}
+
 /** Visible, bounded dataSync service; never restarts with an old account's signed URLs. */
 class UploadService : Service() {
   private val handler = Handler(Looper.getMainLooper())
@@ -39,10 +63,7 @@ class UploadService : Service() {
   private val engine get() = UploadRuntime.engine(this)
   override fun onCreate() {
     super.onCreate()
-    if (Build.VERSION.SDK_INT >= 26) {
-      getSystemService(NotificationManager::class.java).createNotificationChannel(
-        NotificationChannel(CHANNEL, "Media uploads", NotificationManager.IMPORTANCE_LOW))
-    }
+    UploadNotice.createChannel(this)
     UploadRuntime.running = true
     engine.changed = { handler.removeCallbacks(update); handler.postDelayed(update, 200) }
   }
@@ -72,9 +93,10 @@ class UploadService : Service() {
   }
   private fun notification(): Notification {
     val (count, progress) = engine.snapshot()
-    val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else Notification.Builder(this)
-    builder.setSmallIcon(android.R.drawable.stat_sys_upload).setContentTitle("Uploading media")
-      .setContentText(if (count == 1) "1 transfer in progress" else "$count transfers in progress")
+    val words = UploadNotice.words(this)
+    val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, UploadNotice.CHANNEL) else Notification.Builder(this)
+    builder.setSmallIcon(android.R.drawable.stat_sys_upload).setContentTitle(words.title)
+      .setContentText(words.transfers(count))
       .setOnlyAlertOnce(true).setOngoing(true).setProgress(100, progress, count == 0)
       .setVisibility(Notification.VISIBILITY_PRIVATE)
     engine.ownerKey()?.let { job ->
@@ -83,7 +105,7 @@ class UploadService : Service() {
       val action = Intent(this, UploadService::class.java).setAction(CANCEL)
         .setData(Uri.fromParts(CANCEL_SCHEME, job, null))
       val cancel = PendingIntent.getService(this, 1, action, PendingIntent.FLAG_IMMUTABLE)
-      builder.addAction(Notification.Action.Builder(null, "Cancel", cancel).build())
+      builder.addAction(Notification.Action.Builder(null, words.cancel, cancel).build())
     }
     packageManager.getLaunchIntentForPackage(packageName)?.let {
       builder.setContentIntent(PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
@@ -101,7 +123,6 @@ class UploadService : Service() {
   }
   override fun onBind(intent: Intent?): IBinder? = null
   companion object {
-    private const val CHANNEL = "portava_media_uploads"
     private const val ID = 20741
     private const val CANCEL_SCHEME = "portava-upload"
     const val CANCEL = "com.portava.media.upload.CANCEL"

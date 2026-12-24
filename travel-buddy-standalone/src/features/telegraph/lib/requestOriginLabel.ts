@@ -30,17 +30,17 @@ export interface RequestOrigin {
 const VERIFIED_TEXT: Partial<Record<RequestOriginType, string>> = {
   // Only trip can be verified server-side today. The others are listed nowhere
   // on purpose: an entry here would be a sentence with nothing behind it.
-  trip: 'In your trip crew',
+  trip: tr('telegraph.inYourTripCrew'),
 };
 
 /** What an UNVERIFIED origin says — attributed to the sender, never asserted. */
 const CLAIMED_TEXT: Record<RequestOriginType, string> = {
-  event: 'They say they found you at an event',
-  trip: 'They say you share a trip',
-  nearby: 'They say they found you nearby',
-  bump: 'They say you crossed paths',
-  buddy: 'They say this is about a Buddy booking',
-  profile: 'They say they found your profile',
+  event: tr('telegraph.theySayFoundAtEvent'),
+  trip: tr('telegraph.theySayShareTrip'),
+  nearby: tr('telegraph.theySayTheyFoundNearby'),
+  bump: tr('telegraph.theySayCrossedPaths'),
+  buddy: tr('telegraph.theySayAboutBuddyBooking'),
+  profile: tr('telegraph.theySayTheyFoundProfile'),
 };
 
 export interface OriginLabel {
@@ -71,3 +71,5 @@ export function originLabel(origin: RequestOrigin | null | undefined): OriginLab
   }
   return { text: CLAIMED_TEXT[origin.type], verified: false };
 }
+
+import { tr } from '../../../i18n/index.ts';

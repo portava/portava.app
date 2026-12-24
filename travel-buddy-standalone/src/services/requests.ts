@@ -6,7 +6,7 @@
  * so that notifications.tsx has a single, consistent entry point for all request types.
  */
 import { postTripInvitation } from './tripInvitationResponse.ts';
-import { fetchOwnedApi } from './ownedApiRequest.ts';
+import { fetchOwnedApi } from './ownedApiRequest.ts'; import { tr } from '../i18n/index.ts';
 
 export type RequestType = 'friend_request' | 'circle_invite' | 'trip_invite';
 export type RequestDirection = 'incoming' | 'outgoing';
@@ -49,14 +49,14 @@ export interface RequestResult<T = null> {
 
 // ── Internal helpers ──────────────────────────────────────────────────────────
 
-function mapApiError<T>(status: number, body: any): RequestResult<T> {
+function mapApiError<T>(body: any): RequestResult<T> {
   const code = (body?.error as RequestErrorKind) ?? 'db_error';
   const known: RequestErrorKind[] = ['unauthenticated', 'forbidden', 'not_found', 'invalid_payload', 'db_error'];
   const result: RequestResult<T> = {
     ok: false,
     data: null,
     errorKind: known.includes(code) ? code : 'db_error',
-    message: body?.message ?? `API ${status}`,
+    message: body?.message,
   };
   if (body?.reason != null) result.reason = body.reason as string;
   return result;
@@ -70,11 +70,11 @@ function isNetworkError(e: unknown): boolean {
 async function request<T>(path: string, method: 'GET' | 'POST', body?: Record<string, unknown>): Promise<RequestResult<T>> {
   try {
     const res = await fetchOwnedApi(path, { method, body });
-    if (!res.ok) return mapApiError<T>(res.status, await res.json().catch(() => ({})));
+    if (!res.ok) return mapApiError<T>(await res.json().catch(() => ({})));
     return { ok: true, data: await res.json() };
   } catch (e) {
     return { ok: false, data: null, errorKind: isNetworkError(e) ? 'network_unreachable' : 'db_error',
-      message: 'Unable to confirm this request. Refresh and try again.' };
+      message: tr('ui.unableConfirmRequestRefreshTryAgain') };
   }
 }
 
@@ -97,10 +97,10 @@ async function respondToTrip(id:string, action:'accept'|'decline'|'cancel', opti
   try {
     const res = await postTripInvitation('requests', id, action, options?.invitationRevision,
       options?.isCurrent, options?.inviteeId);
-    return res.ok ? {ok:true,data:res.data} : mapApiError(res.status, res.data);
+    return res.ok ? {ok:true,data:res.data} : mapApiError(res.data);
   } catch (e) {
     return {ok:false,data:null,errorKind:isNetworkError(e)?'network_unreachable':'db_error',
-      message:'Could not confirm this invitation. Refresh or retry.'};
+      message:tr('ui.couldNotConfirmInvitationRefreshRetry')};
   }
 }
 
@@ -143,7 +143,7 @@ export async function cancelRequest(
     const [tripId, guest, extra] = id.split('|');
     const inviteeId = guest ?? opts?.inviteeId;
     if (!tripId || !inviteeId || extra !== undefined || (opts?.inviteeId && inviteeId !== opts.inviteeId)) {
-      return {ok:false,data:null,errorKind:'invalid_payload',message:'Refresh the invitation before cancelling.'};
+      return {ok:false,data:null,errorKind:'invalid_payload',message:tr('ui.refreshInvitationBeforeCancelling')};
     }
     return respondToTrip(tripId, 'cancel', {...opts,inviteeId});
   }

@@ -103,39 +103,39 @@ export interface TruthClassPresentation {
 
 export const TRUTH_CLASS_PRESENTATION: Readonly<Record<DiscoveryTruthClass, TruthClassPresentation>> = {
   corroborated: {
-    label: 'Corroborated',
+    label: tr('discovery.corroborated'),
     kind: 'observation',
-    accessibilityLabel: 'Corroborated — two independent sources observed this',
+    accessibilityLabel: tr('discovery.corroboratedTwoIndependentSourcesObserved'),
   },
   observed: {
-    label: 'Observed',
+    label: tr('discovery.observedLabel'),
     kind: 'observation',
-    accessibilityLabel: 'Observed — one source observed this',
+    accessibilityLabel: tr('discovery.observedOneSourceObserved'),
   },
   stale: {
-    label: 'Last seen earlier',
+    label: tr('discovery.lastSeenEarlier'),
     kind: 'observation',
-    accessibilityLabel: 'Last seen earlier — a real observation whose age is unknown',
+    accessibilityLabel: tr('discovery.lastSeenEarlierRealObservationWhose'),
   },
   unknown: {
-    label: 'Unverified',
+    label: tr('discovery.unverified'),
     kind: 'unknown',
-    accessibilityLabel: 'Unverified — no source class could be established',
+    accessibilityLabel: tr('discovery.unverifiedNoSourceClassCouldEstablished'),
   },
   inferred: {
-    label: 'Inferred',
+    label: tr('discovery.inferred'),
     kind: 'prediction',
-    accessibilityLabel: 'Inferred, not observed — this was derived, not seen',
+    accessibilityLabel: tr('discovery.inferredNotObservedDerivedNotSeen'),
   },
   predicted: {
-    label: 'Predicted',
+    label: tr('discovery.predicted'),
     kind: 'prediction',
-    accessibilityLabel: 'Predicted, not observed — this is a forecast',
+    accessibilityLabel: tr('discovery.predictedNotObservedForecast'),
   },
   conflicting: {
-    label: 'Sources disagree',
+    label: tr('discovery.sourcesDisagree'),
     kind: 'conflict',
-    accessibilityLabel: 'Sources disagree about this',
+    accessibilityLabel: tr('discovery.sourcesDisagreeAboutThis'),
   },
 };
 
@@ -259,7 +259,7 @@ export interface WhyNowPresentation {
  * claim, because a nicer sentence would be a claim this client made up.
  */
 function humaniseClaim(token: string): string {
-  return token.replace(/_/g, ' ').trim();
+  return claimWords(token);
 }
 
 /**
@@ -298,4 +298,14 @@ export function whyNowPresentation(
   if (expiresAtMs === null) return { claims: [], stale: false, expiresAtMs: null };
   if (nowMs >= expiresAtMs) return { claims, stale: true, expiresAtMs: null };
   return { claims, stale: false, expiresAtMs };
+}
+
+import { codeText, formatSpan, tr } from '../../i18n/index.ts';
+
+/** The claim's own words. A queue carries its minutes and a vibe its name, so these two are sentences. */
+function claimWords(token: string): string {
+  const [, minutes] = /^queue_(\d+)m$/.exec(token) ?? [];
+  if (minutes) return tr('discovery.claimQueue', { span: formatSpan(Number(minutes), 'minute') });
+  const [, vibe] = /^reported_vibe_(\w+)$/.exec(token) ?? [];
+  return vibe ? tr('discovery.claimVibe', { vibe: codeText(vibe) }) : codeText(token).trim();
 }

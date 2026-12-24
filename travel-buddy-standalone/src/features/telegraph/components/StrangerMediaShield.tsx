@@ -33,7 +33,7 @@ import React, { useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { EyeOff } from 'lucide-react-native';
 
-import { radius, space, typography } from '../../../theme/tokens.ts'; import { useTelegraphTheme, type TelegraphPalette } from '../theme/telegraphTheme.ts';
+import { radius, space, typography } from '../../../theme/tokens.ts'; import { useTelegraphTheme, type TelegraphPalette } from '../theme/telegraphTheme.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface StrangerMediaShieldProps {
   /** The server's answer. `true` renders children directly. */
@@ -76,24 +76,24 @@ export function StrangerMediaShield({
     <View testID={`stranger-media-shield-${messageId}`} style={s.wrap}>
       <EyeOff size={18} color={palette.mute} />
       <Text style={s.title}>
-        {mediaKind === 'video' ? 'Video hidden' : 'Photo hidden'}
+        {mediaKind === 'video' ? tr('telegraph.videoHidden') : tr('telegraph.photoHidden')}
       </Text>
       <Text testID={`stranger-media-reason-${because}`} style={s.body}>
         {because === 'degraded'
-          ? "We couldn't check how you know this person right now."
+          ? tr('telegraph.weCouldntCheckHowKnowPersonRight')
           : because === 'stranger'
-            ? "You haven't connected with this person yet."
-            : 'Data saver is on, so media loads only when you ask for it.'}
+            ? tr('telegraph.youHaventConnectedPersonYet')
+            : tr('telegraph.dataSaverSoMediaLoadsOnlyWhen')}
       </Text>
       <Pressable
         testID={`stranger-media-reveal-${messageId}`}
         accessibilityRole="button"
-        accessibilityLabel={mediaKind === 'video' ? 'Show video' : 'Show photo'}
+        accessibilityLabel={mediaKind === 'video' ? tr('telegraph.showVideo') : tr('telegraph.showPhoto')}
         onPress={() => setRevealed(true)}
         hitSlop={8}
         style={s.btn}
       >
-        <Text style={s.btnText}>{mediaKind === 'video' ? 'Show video' : 'Show photo'}</Text>
+        <Text style={s.btnText}>{mediaKind === 'video' ? tr('telegraph.showVideo') : tr('telegraph.showPhoto')}</Text>
       </Pressable>
     </View>
   );

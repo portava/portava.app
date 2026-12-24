@@ -49,7 +49,7 @@
  *
  * `deps` is the seam the tests use. Nothing in the app passes it.
  */
-export interface RetentionPolicyDeps {
+import { formatSpan, tr } from '../i18n/index.ts'; export interface RetentionPolicyDeps {
   token: () => Promise<string | null>;
   fetchImpl: typeof fetch;
 }
@@ -166,14 +166,14 @@ export async function fetchStoryRetentionPolicy(
 /** "365 days" / "about a year" — whichever reads better at this magnitude. */
 function days(n: number): string {
   if (n === 365) return 'a year';
-  if (n % 365 === 0) return `${n / 365} years`;
-  if (n % 30 === 0 && n >= 60) return `${n / 30} months`;
-  return `${n} ${n === 1 ? 'day' : 'days'}`;
+  if (n % 365 === 0) return formatSpan(n / 365, 'year', 'long');
+  if (n % 30 === 0 && n >= 60) return formatSpan(n / 30, 'month', 'long');
+  return formatSpan(n, 'day', 'long');
 }
 
 function hours(n: number): string {
-  if (n === 24) return '24 hours';
-  return `${n} ${n === 1 ? 'hour' : 'hours'}`;
+  // 24 stays 24 hours: "a day" could mean until midnight.
+  return formatSpan(n, 'hour', 'long');
 }
 
 /**
@@ -181,7 +181,7 @@ function hours(n: number): string {
  * in that order, because the first is what the user is deciding about right now.
  */
 export function composerRetentionLine(p: StoryRetentionPolicy): string {
-  return `Visible to your audience for ${hours(p.audienceWindowHours)}, then kept in your private archive for ${days(p.archiveRetentionDays)}.`;
+  return tr('stories.visibleAudienceThenKeptPrivateArchive', { hours: hours(p.audienceWindowHours), days: days(p.archiveRetentionDays) });
 }
 
 /**
@@ -192,17 +192,17 @@ export function composerRetentionLine(p: StoryRetentionPolicy): string {
  * does not name a window, because none was established.
  */
 export function retentionUnavailableLine(_reason: RetentionUnavailableReason): string {
-  return "We couldn't load how long this story is kept. You can't post until we can tell you.";
+  return tr('stories.weCouldntLoadHowLongStoryKept');
 }
 
 /** The line shown when the user deletes a story. */
 export function deleteRecoveryLine(p: StoryRetentionPolicy): string {
-  return `You can restore this from your archive for ${days(p.deletedRecoveryDays)}, after which it is permanently deleted.`;
+  return tr('stories.youCanRestoreFromArchiveAfterWhich', { days: days(p.deletedRecoveryDays) });
 }
 
 /** The line shown on an archived story, above its retention date. */
 export function archiveRetentionLine(p: StoryRetentionPolicy): string {
-  return `Only you can see this. It is kept for ${days(p.archiveRetentionDays)} after it expired, then permanently deleted.`;
+  return tr('stories.onlyCanSeeKeptAfterExpiredThen', { days: days(p.archiveRetentionDays) });
 }
 
 /**
@@ -215,5 +215,5 @@ export function archiveRetentionLine(p: StoryRetentionPolicy): string {
  * within the hour.
  */
 export function recoveryImminentPurgeLine(): string {
-  return 'Restored, but this story had already reached the end of its archive, so it will be permanently deleted shortly.';
+  return tr('stories.restoredButStoryHadAlreadyReachedEnd');
 }

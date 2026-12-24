@@ -5,7 +5,7 @@ import {usePrivateSurfaceKey} from '../../../hooks/usePrivateSurfaceKey.ts';
 import {useMediaSurfaceActivity} from '../../../hooks/useMediaSurfaceActivity.ts';
 import {captureMessagingOwnerRequest} from '../../../services/messagingOwnerRequest.ts';
 import {resolveGif,validGifId,type GifItem} from './giphyApi.ts';
-import {GiphyAttribution} from './GiphyAttribution.tsx';
+import {GiphyAttribution} from './GiphyAttribution.tsx'; import { tr } from '../../../i18n/index.ts';
 interface Props {providerId:string;reduceMotion:boolean;dataSaver:boolean;style:StyleProp<ViewStyle>;textStyle:StyleProp<TextStyle>}
 export function ProviderGifMedia(props:Props){const scope=usePrivateSurfaceKey();return <OwnedProviderGif key={`${scope}:${props.providerId}`} {...props}/>;}
 function OwnedProviderGif({providerId,reduceMotion,dataSaver,style,textStyle}:Props){
@@ -22,11 +22,11 @@ function OwnedProviderGif({providerId,reduceMotion,dataSaver,style,textStyle}:Pr
   if(result.ok){setItem(result.data);setPlaying(!reduceMotion&&!dataSaver);}else setError(true);
  }
  const button=(label:string,action:()=>void)=><Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled:busy}} disabled={busy} onPress={()=>{if(current())action();}} style={{minHeight:44,justifyContent:'center',padding:8}}><Text style={textStyle}>{label}</Text></Pressable>;
- if(!activity.active||!owner?.isCurrent()||!validGifId(providerId))return <Text style={textStyle}>GIF unavailable</Text>;
+ if(!activity.active||!owner?.isCurrent()||!validGifId(providerId))return <Text style={textStyle}>{tr('telegraph.gifUnavailable')}</Text>;
  // No recipient contacts a provider merely because a sender posted an id.
- if(!item)return <View style={style}><Text style={textStyle}>{busy?'Loading GIF…':error?'GIF unavailable. Try again.':'Load this GIF from GIPHY.'}</Text>{button(error?'Retry GIF':'Load GIF',()=>void load())}</View>;
+ if(!item)return <View style={style}><Text style={textStyle}>{busy?tr('telegraph.loadingGif'):error?tr('telegraph.gifUnavailableTryAgain'):tr('telegraph.loadGifFromGiphy')}</Text>{button(error?tr('telegraph.retryGif'):tr('telegraph.loadGif'),()=>void load())}</View>;
  const uri=playing?item.url:item.stillUrl;
- return <View>{!full&&<Pressable accessibilityRole="button" accessibilityLabel="View GIF full screen" style={style} onPress={()=>{if(current())setFull(true);}}><Image source={{uri}} cachePolicy="none" contentFit="contain" style={StyleSheet.absoluteFill} accessibilityLabel={item.title}/></Pressable>}
- {button(playing?'Pause GIF':'Play GIF',()=>setPlaying(!playing))}<GiphyAttribution/>
- <Modal visible={full} animationType="fade" onRequestClose={()=>setFull(false)}><View style={{flex:1,backgroundColor:'#000',paddingTop:55,paddingBottom:35}}><Pressable accessibilityRole="button" accessibilityLabel="Close full-screen GIF" onPress={()=>setFull(false)} style={{minHeight:48,padding:16}}><Text style={{color:'#fff'}}>Close</Text></Pressable><Image source={{uri}} cachePolicy="none" contentFit="contain" style={{flex:1}} accessibilityLabel={item.title}/><Pressable accessibilityRole="button" accessibilityLabel={playing?'Pause GIF':'Play GIF'} onPress={()=>{if(current())setPlaying(!playing);}} style={{minHeight:48,padding:16}}><Text style={{color:'#fff'}}>{playing?'Pause GIF':'Play GIF'}</Text></Pressable><GiphyAttribution/></View></Modal></View>;
+ return <View>{!full&&<Pressable accessibilityRole="button" accessibilityLabel={tr('telegraph.viewGifFullScreen')} style={style} onPress={()=>{if(current())setFull(true);}}><Image source={{uri}} cachePolicy="none" contentFit="contain" style={StyleSheet.absoluteFill} accessibilityLabel={item.title}/></Pressable>}
+ {button(playing?tr('telegraph.pauseGif'):tr('telegraph.playGif'),()=>setPlaying(!playing))}<GiphyAttribution/>
+ <Modal visible={full} animationType="fade" onRequestClose={()=>setFull(false)}><View style={{flex:1,backgroundColor:'#000',paddingTop:55,paddingBottom:35}}><Pressable accessibilityRole="button" accessibilityLabel={tr('telegraph.closeFullScreenGif')} onPress={()=>setFull(false)} style={{minHeight:48,padding:16}}><Text style={{color:'#fff'}}>{tr('common.close')}</Text></Pressable><Image source={{uri}} cachePolicy="none" contentFit="contain" style={{flex:1}} accessibilityLabel={item.title}/><Pressable accessibilityRole="button" accessibilityLabel={playing?tr('telegraph.pauseGif'):tr('telegraph.playGif')} onPress={()=>{if(current())setPlaying(!playing);}} style={{minHeight:48,padding:16}}><Text style={{color:'#fff'}}>{playing?tr('telegraph.pauseGif'):tr('telegraph.playGif')}</Text></Pressable><GiphyAttribution/></View></Modal></View>;
 }

@@ -8,7 +8,7 @@ import {
   readMemoryDoNotResurface, writeMemoryDoNotResurface,
   type MemoryResurfacingRequest, type MemoryResurfacingResult,
 } from '../../services/memoryResurfacingControls.ts';
-import { color, radius, space, type as typography } from '../../theme/tokens.ts';
+import { color, radius, space, type as typography } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 interface Props { ownerId: string; memoryId: string }
 
@@ -83,34 +83,34 @@ function OwnerControl({ ownerId, memoryId, isTargetCurrent }: Props & { isTarget
     if (!scope) { setAttempt(value => value + 1); return; }
     void run(scope, pending?.on);
   };
-  let message = 'Return to this Memory to check this setting.';
-  if (busy) message = 'Checking resurfacing setting…';
+  let message = tr('memories.returnMemoryCheckSetting');
+  if (busy) message = tr('memories.checkingResurfacingSetting');
   else if (result && !result.ok) {
-    message = result.kind === 'feature_disabled' ? 'This setting is not available yet.'
-      : result.kind === 'not_found' ? 'This Memory is no longer available.'
-      : result.kind === 'unauthenticated' ? 'Your session changed. Reopen this Memory.'
-      : result.kind === 'conflict' ? 'This change conflicts with an earlier operation. Its current setting is unconfirmed.'
-      : 'The current setting could not be confirmed.';
+    message = result.kind === 'feature_disabled' ? tr('memories.thisSettingNotAvailableYet')
+      : result.kind === 'not_found' ? tr('memories.thisMemoryNoLongerAvailable')
+      : result.kind === 'unauthenticated' ? tr('memories.yourSessionChangedReopenMemory')
+      : result.kind === 'conflict' ? tr('memories.thisChangeConflictsEarlierOperation')
+      : tr('memories.theCurrentSettingCouldNotConfirmed');
   }
   return (
     <View style={styles.container} testID="memory-resurfacing-control">
-      <Text style={styles.title}>Do not resurface</Text>
-      <Text style={styles.explanation}>Keep this Memory in your library; stop proactive resurfacing. Sharing and recap settings are unchanged.</Text>
-      {known && !busy ? <Text style={styles.status}>{`Last checked: ${known.on ? 'On' : 'Off'}.`}</Text> : <Text style={styles.status} accessibilityLiveRegion="polite">{message}</Text>}
-      {known?.intentMatched === false ? <Text style={styles.status}>The current setting differs from that change. Review it before changing it again.</Text> : null}
+      <Text style={styles.title}>{tr('memories.doNotResurface')}</Text>
+      <Text style={styles.explanation}>{tr('memories.keepMemoryLibraryStopProactiveResurfacing')}</Text>
+      {known && !busy ? <Text style={styles.status}>{known.on ? tr('memories.lastCheckedOn') : tr('memories.lastCheckedOff')}</Text> : <Text style={styles.status} accessibilityLiveRegion="polite">{message}</Text>}
+      {known?.intentMatched === false ? <Text style={styles.status}>{tr('memories.theCurrentSettingDiffersFromChangeReview')}</Text> : null}
       {pending && !busy ? <Text style={styles.status}>{pending.acknowledged
-        ? 'The change was acknowledged; its current setting is unconfirmed.'
-        : 'The previous change is unconfirmed. Retry it before changing this setting again.'}</Text> : null}
+        ? tr('memories.theChangeAcknowledgedCurrentSetting')
+        : tr('memories.thePreviousChangeUnconfirmedRetryBefore')}</Text> : null}
       {known && !pending && !busy ? (
-        <Pressable style={styles.button} accessibilityRole="switch" accessibilityLabel="Do not resurface"
+        <Pressable style={styles.button} accessibilityRole="switch" accessibilityLabel={tr('memories.doNotResurface')}
           accessibilityState={{ checked: known.on, disabled: busy }}
           onPress={() => { const scope = scopeRef.current; if (scope) void run(scope, !known.on); }}>
-          <Text style={styles.buttonText}>{known.on ? 'Turn off' : 'Turn on'}</Text>
+          <Text style={styles.buttonText}>{known.on ? tr('common.turnOff') : tr('common.turnOn')}</Text>
         </Pressable>
       ) : null}
       {!busy && result && !terminal && (pending || !result.ok) ? (
         <Pressable style={styles.button} accessibilityRole="button" onPress={retry}>
-          <Text style={styles.buttonText}>{pending ? pending.acknowledged ? 'Check setting' : 'Retry change' : 'Retry'}</Text>
+          <Text style={styles.buttonText}>{pending ? pending.acknowledged ? tr('memories.checkSetting') : tr('memories.retryChange') : tr('common.retry')}</Text>
         </Pressable>
       ) : null}
     </View>

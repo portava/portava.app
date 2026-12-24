@@ -60,7 +60,7 @@ import {
   withScales,
   type MapIntentKind,
   type TemporaryIntent,
-} from '../../features/map/intent/intentModel.ts';
+} from '../../features/map/intent/intentModel.ts'; import { sliderInverted } from '../../i18n/direction.ts'; import { tr } from '../../i18n/index.ts';
 
 // ── Dark map-chrome palette (§4) ──────────────────────────────────────────────
 
@@ -175,7 +175,7 @@ export function IntentSheet({
     [current, onChange],
   );
 
-  const countdown = current ? formatRemaining(remainingMs(current, now())) : null;
+  const countdown = current ? formatRemaining(Math.max(1, remainingMs(current, now()))) : null; // it can run out between two ticks
 
   return (
     <Modal
@@ -185,7 +185,7 @@ export function IntentSheet({
       onRequestClose={onClose}
       statusBarTranslucent
     >
-      <Pressable style={s.backdrop} onPress={onClose} accessibilityLabel="Close intent mode" />
+      <Pressable style={s.backdrop} onPress={onClose} accessibilityLabel={tr('map.closeIntentMode')} />
 
       <View style={[s.sheet, { paddingBottom: Math.max(bottomInset, space.xl) }]} pointerEvents="box-none">
         <View style={s.handle} />
@@ -193,10 +193,10 @@ export function IntentSheet({
         {/* Header */}
         <View style={s.header}>
           <View style={s.headerText}>
-            <Text style={s.title}>What do you want right now?</Text>
+            <Text style={s.title}>{tr('map.whatDoWantRightNow')}</Text>
             <Text style={s.subtitle}>
-              Intent is temporary. It shapes today&apos;s map and never changes your saved
-              preferences.
+              {tr('map.intentTemporaryShapesTodaysMapNever')
+}
             </Text>
           </View>
           <Pressable
@@ -204,7 +204,7 @@ export function IntentSheet({
             hitSlop={8}
             style={s.closeBtn}
             accessibilityRole="button"
-            accessibilityLabel="Close"
+            accessibilityLabel={tr('common.close')}
           >
             <X size={icon.s18} color={ON_DARK_MUTE} />
           </Pressable>
@@ -234,13 +234,13 @@ export function IntentSheet({
                   accessibilityLabel={MAP_INTENT_LABELS[kind]}
                   accessibilityHint={
                     selected
-                      ? 'Currently active. Tap to clear this intent.'
-                      : `${MAP_INTENT_HINTS[kind]}. Clears after ${formatRemaining(
+                      ? tr('map.currentlyActiveTapClearIntent')
+                      : tr('map.clearsAfter', { mapIntentHint: MAP_INTENT_HINTS[kind], remaining: formatRemaining(
                           ttlMinutesFor(kind) * 60_000,
-                        )}.`
+                        ) })
                   }
                 >
-                  <Text style={[s.tileLabel, selected && s.tileLabelSelected]} numberOfLines={1}>
+                  <Text style={[s.tileLabel, selected && s.tileLabelSelected]} numberOfLines={2}>
                     {MAP_INTENT_LABELS[kind]}
                   </Text>
                   <Text style={s.tileHint} numberOfLines={2}>
@@ -254,9 +254,9 @@ export function IntentSheet({
           {/* Energy — Low ↔ High */}
           <ScaleControl
             testID="intent-energy"
-            title="Energy"
-            minLabel="Low"
-            maxLabel="High"
+            title={tr('map.energy')}
+            minLabel={tr('map.scaleLow')}
+            maxLabel={tr('map.scaleHigh')}
             valueLabel={energyLabel(energy)}
             value={energy}
             onValueChange={setEnergy}
@@ -266,9 +266,9 @@ export function IntentSheet({
           {/* Novelty — Familiar ↔ Adventurous */}
           <ScaleControl
             testID="intent-novelty"
-            title="Novelty"
-            minLabel="Familiar"
-            maxLabel="Adventurous"
+            title={tr('map.novelty')}
+            minLabel={tr('map.familiar')}
+            maxLabel={tr('map.adventurous')}
             valueLabel={noveltyLabel(novelty)}
             value={novelty}
             onValueChange={setNovelty}
@@ -281,7 +281,7 @@ export function IntentSheet({
           <View style={s.ttlRow}>
             <Timer size={icon.s14} color={current ? color.signal : ON_DARK_MUTE} />
             <Text style={s.ttlText} testID="intent-ttl" numberOfLines={1}>
-              {current ? `Clears in ${countdown}` : 'No intent set'}
+              {current ? tr('map.clearsIn', { countdown: countdown ?? '' }) : tr('map.noIntentSet')}
             </Text>
           </View>
 
@@ -295,12 +295,12 @@ export function IntentSheet({
               pressed && current && s.tilePressed,
             ]}
             accessibilityRole="button"
-            accessibilityLabel="Clear intent"
+            accessibilityLabel={tr('map.clearIntent')}
             accessibilityState={{ disabled: !current }}
-            accessibilityHint="Removes the temporary intent immediately."
+            accessibilityHint={tr('map.removesTemporaryIntentImmediately')}
           >
             <RotateCcw size={icon.s14} color={current ? ON_DARK : ON_DARK_MUTE} />
-            <Text style={[s.clearLabel, !current && s.clearLabelDisabled]}>Clear</Text>
+            <Text style={[s.clearLabel, !current && s.clearLabelDisabled]}>{tr('common.clear')}</Text>
           </Pressable>
         </View>
       </View>
@@ -337,7 +337,7 @@ function ScaleControl({
         <Text style={s.controlTitle}>{title}</Text>
         <Text style={s.controlValue}>{valueLabel}</Text>
       </View>
-      <Slider
+      <Slider inverted={sliderInverted()}
         style={s.slider}
         minimumValue={INTENT_SCALE_MIN}
         maximumValue={INTENT_SCALE_MAX}

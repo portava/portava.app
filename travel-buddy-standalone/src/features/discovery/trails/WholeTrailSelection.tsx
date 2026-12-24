@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
 import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts';
 import { useInputAccountEpoch } from '../../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
-import { ds } from '../shared/discoveryStyles.ts';
+import { ds } from '../shared/discoveryStyles.ts'; import { formatDateTime, inOrder, tr, formatMinorUnits } from '../../../i18n/index.ts';
 
 const id = z.string().uuid();
 const reviewsSchema = z.object({
@@ -17,9 +17,8 @@ const reviewsSchema = z.object({
 type Choice = z.infer<typeof reviewsSchema>['reviews'][number];
 
 function approvedShare(choice: Choice) {
-  const format = new Intl.NumberFormat(undefined, { style: 'currency', currency: choice.currency, currencyDisplay: 'code' });
-  const digits = format.resolvedOptions().maximumFractionDigits ?? 2;
-  return format.format(choice.my_amount / 10 ** digits);
+  // The amount comes in the smallest unit of its currency.
+  return formatMinorUnits(choice.my_amount, choice.currency, { currencyDisplay: 'code' });
 }
 
 export function WholeTrailSelection({ trailId }: { trailId: string; }) {
@@ -48,7 +47,7 @@ function SessionReviews({ trailId }: { trailId: string; }) {
       if (!res.ok) throw new Error();
       const result = reviewsSchema.parse(await res.json());
       if (current.isCurrent()) setReviews(result.reviews);
-    })().catch(() => { if (current.isCurrent()) setNotice('Could not load itinerary reviews.'); });
+    })().catch(() => { if (current.isCurrent()) setNotice(tr('gems.couldNotLoadItineraryReviews')); });
     return () => { current.invalidate(); owner.current = null; };
   }, [path, refresh]);
 
@@ -63,11 +62,11 @@ function SessionReviews({ trailId }: { trailId: string; }) {
       if (!response.ok) throw new Error();
       const result = await response.json();
       if (result.reviewed !== true || result.quote !== quote || result.version !== version || result.generation !== generation) throw new Error();
-      if (current.isCurrent()) setNotice('Trips checked this itinerary.');
+      if (current.isCurrent()) setNotice(tr('gems.tripsCheckedThisItinerary'));
     } catch {
       if (current.isCurrent()) {
         setReviews([]);
-        setNotice('Refresh to check the current itinerary.');
+        setNotice(tr('gems.refreshCheckCurrentItinerary'));
       }
     } finally {
       if (current.isCurrent()) { pending.current = false; setLoading(false); }
@@ -76,16 +75,16 @@ function SessionReviews({ trailId }: { trailId: string; }) {
   if (!notice && !reviews.length) return null;
   return <View>
     {reviews.map(choice => <View key={choice.version}>
-      <Text style={ds.body}>{choice.stops.map(s => s.name).join(' → ')}</Text>
-      <Text style={ds.detail}>{choice.surface === 'pulse' ? 'Pulse' : 'Trips/Plan'} · Return by {new Date(choice.deadline * 1000).toLocaleString()}</Text>
-      <Text style={ds.detail}>Party of {choice.party} · Your approved share {approvedShare(choice)}</Text>
+      <Text style={ds.body}>{inOrder(...choice.stops.map(s => s.name))}</Text>
+      <Text style={ds.detail}>{choice.surface === 'pulse' ? tr('gems.pulseReturnBy', { dateTime: formatDateTime(choice.deadline * 1000) }) : tr('gems.tripsPlanReturnBy', { dateTime: formatDateTime(choice.deadline * 1000) })}</Text>
+      <Text style={ds.detail}>{tr('gems.partyApprovedShare', { count: choice.party, share: approvedShare(choice) })}</Text>
       <Pressable style={ds.button} accessibilityRole="button" disabled={loading} onPress={() => void select(choice)}>
-        <Text style={ds.buttonText}>Check whole Trail in Trips</Text>
+        <Text style={ds.buttonText}>{tr('gems.checkWholeTrailTrips')}</Text>
       </Pressable>
     </View>)}
     {notice ? <Text style={ds.detail} accessibilityLiveRegion="polite">{notice}</Text> : null}
     {notice && !reviews.length ? <Pressable accessibilityRole="button" onPress={() => setRefresh(x => x + 1)}>
-      <Text style={ds.detail}>Refresh itinerary reviews</Text>
+      <Text style={ds.detail}>{tr('gems.refreshItineraryReviews')}</Text>
     </Pressable> : null}
   </View>;
 }

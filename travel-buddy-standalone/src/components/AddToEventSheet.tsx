@@ -24,7 +24,7 @@ import { color, space, radius, type as t, shadow, layout, avatar } from '../them
 import { listMyEvents, type EventListItem } from '../services/events.ts';
 import { freshToken as freshApiToken } from '../services/apiToken.ts';
 import { isSupabaseConfigured } from '../lib/supabase.ts';
-import type { MapsPlace } from '../lib/maps.ts';
+import type { MapsPlace } from '../lib/maps.ts'; import { formatDate, tr } from '../i18n/index.ts'; import { networkText } from '../lib/tripEventWords.ts';
 
 // ── API helpers ───────────────────────────────────────────────────────────────
 
@@ -73,10 +73,10 @@ async function attachPlaceToEvent(
   eventId: string,
   place: MapsPlace & { id?: string },
 ): Promise<{ ok: boolean; message?: string }> {
-  if (!isSupabaseConfigured) return { ok: false, message: 'Not authenticated' };
+  if (!isSupabaseConfigured) return { ok: false, message: tr('events.notAuthenticated') };
   let token: string | null = null;
   try { token = await freshApiToken(); } catch { /* ignore */ }
-  if (!token) return { ok: false, message: 'Not authenticated' };
+  if (!token) return { ok: false, message: tr('events.notAuthenticated') };
 
   try {
     const r = await fetch(`${BASE}/api/events/${eventId}/agenda-items`, {
@@ -98,7 +98,7 @@ async function attachPlaceToEvent(
     if (!r.ok) return { ok: false, message: json.message ?? json.error ?? `HTTP ${r.status}` };
     return { ok: true };
   } catch (err: any) {
-    return { ok: false, message: err?.message ?? 'Network error' };
+    return { ok: false, message: networkText(err) };
   }
 }
 
@@ -146,10 +146,10 @@ export function AddToEventSheet({ visible, place, onClose }: AddToEventSheetProp
           }
         }
       } else {
-        setError(result.message ?? 'Could not load events');
+        setError(result.message ?? tr('events.couldNotLoadEvents'));
       }
     }).catch(() => {
-      setError('Could not load events');
+      setError(tr('events.couldNotLoadEvents'));
     }).finally(() => setLoading(false));
   }, [visible, place?.id]);
 
@@ -164,7 +164,7 @@ export function AddToEventSheet({ visible, place, onClose }: AddToEventSheetProp
         onClose();
       }, 800);
     } else {
-      setError(result.message ?? 'Could not add to event');
+      setError(result.message ?? tr('events.couldNotAddEvent'));
     }
   }, [place, submitting, onClose]);
 
@@ -187,9 +187,9 @@ export function AddToEventSheet({ visible, place, onClose }: AddToEventSheetProp
         {/* Header */}
         <View style={s.head}>
           <Calendar size={18} color={color.signal} />
-          <Text style={s.title}>Add to Event</Text>
+          <Text style={s.title}>{tr('events.addToEvent')}</Text>
           <View style={{ flex: 1 }} />
-          <Pressable accessibilityRole="button" accessibilityLabel="Close Add to Event" onPress={onClose} hitSlop={layout.hitSlop} style={s.xBtn}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('events.closeAddToEvent')} onPress={onClose} hitSlop={layout.hitSlop} style={s.xBtn}>
             <X size={18} color={color.ink} />
           </Pressable>
         </View>
@@ -217,12 +217,12 @@ export function AddToEventSheet({ visible, place, onClose }: AddToEventSheetProp
           ) : events.length === 0 && !loading ? (
             <View style={s.emptyWrap}>
               <Text style={s.emptyText}>
-                No upcoming events. Create one to attach this place.
+                {tr('events.noUpcomingEventsCreateOneAttachPlace')}
               </Text>
             </View>
           ) : (
             <>
-              <Text style={s.sectionLabel}>Your upcoming events</Text>
+              <Text style={s.sectionLabel}>{tr('events.yourUpcomingEvents')}</Text>
               {events.map((event) => {
                 const isAdded = addedIds.has(event.id);
                 const isSubmitting = submitting === event.id;
@@ -244,7 +244,7 @@ export function AddToEventSheet({ visible, place, onClose }: AddToEventSheetProp
                       <Text style={s.eventTitle} numberOfLines={1}>{event.title}</Text>
                       {event.startsAt ? (
                         <Text style={s.eventMeta} numberOfLines={1}>
-                          {new Date(event.startsAt).toLocaleDateString(undefined, {
+                          {formatDate(event.startsAt, {
                             month: 'short', day: 'numeric', year: 'numeric',
                           })}
                           {event.city ? ` · ${event.city}` : ''}
@@ -272,7 +272,7 @@ export function AddToEventSheet({ visible, place, onClose }: AddToEventSheetProp
             <View style={s.createIcon}>
               <Plus size={14} color={color.onInk} />
             </View>
-            <Text style={s.createText}>Create new event</Text>
+            <Text style={s.createText}>{tr('events.createNewEvent')}</Text>
           </Pressable>
         </ScrollView>
       </View>

@@ -7,14 +7,14 @@
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
+import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx'; import { tr } from '../i18n/index.ts';
 
 export function ReasonPromptModal({
   visible,
   title,
   message,
-  placeholder = 'Reason',
-  confirmLabel = 'Confirm',
+  placeholder = tr('ui.reason'),
+  confirmLabel = tr('common.confirm'),
   requireValue = true,
   destructive = false,
   onCancel,
@@ -65,7 +65,7 @@ export function ReasonPromptModal({
           />
           <View style={styles.btnRow}>
             <Pressable style={[styles.btn, styles.btnCancel]} onPress={onCancel} testID="reason-cancel-btn">
-              <Text style={styles.btnCancelText}>Cancel</Text>
+              <Text style={styles.btnCancelText}>{tr('common.cancel')}</Text>
             </Pressable>
             <Pressable
               style={[styles.btn, destructive ? styles.btnDestructive : styles.btnConfirm, disabled && styles.btnDisabled]}

@@ -7,7 +7,7 @@ import { getBlockList, unblockUser, type BlockedUser } from '../../services/bloc
 import { useBlockedIds } from '../../context/BlockedIdsContext.tsx';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { useNavBarScrollHandler } from '../../hooks/useNavBarCollapse.ts';
-import { PlainBottomFiller } from '../../hooks/useBottomInset.ts';
+import { PlainBottomFiller } from '../../hooks/useBottomInset.ts'; import { ltrText, tr } from '../../i18n/index.ts';
 
 export function SocialSafetyControlsScreen() {
   const { removeBlock } = useBlockedIds();
@@ -37,13 +37,13 @@ export function SocialSafetyControlsScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <AppHeader variant="detail" title="Safety & Privacy" onBack={router.back} />
+      <AppHeader variant="detail" title={tr('safety.safetyPrivacy')} onBack={router.back} />
       <View style={s.section}>
-        <Text style={s.sectionTitle}>Blocked accounts</Text>
+        <Text style={s.sectionTitle}>{tr('safety.blockedAccounts')}</Text>
         {loading ? (
           <ActivityIndicator color={color.signal} style={{ marginTop: space.lg }} />
         ) : blocked.length === 0 ? (
-          <Text style={s.empty}>No blocked accounts</Text>
+          <Text style={s.empty}>{tr('safety.noBlockedAccounts')}</Text>
         ) : (
           <FlatList
             data={blocked}
@@ -55,15 +55,15 @@ export function SocialSafetyControlsScreen() {
               <View style={s.row}>
                 <Avatar uri={item.avatarUrl} name={item.name ?? item.handle} size={40} />
                 <View style={{ flex: 1 }}>
-                  <Text style={s.name} numberOfLines={1}>{item.name ?? item.handle ?? 'Unknown'}</Text>
-                  {item.handle ? <Text style={s.handle}>@{item.handle}</Text> : null}
+                  <Text style={s.name} numberOfLines={1}>{item.name ?? item.handle ?? tr('common.unknown')}</Text>
+                  {item.handle ? <Text style={s.handle}>{ltrText(`@${item.handle}`)}</Text> : null}
                 </View>
                 <Pressable
                   style={[s.unblockBtn, unblocking === item.id && { opacity: 0.5 }]}
                   onPress={() => handleUnblock(item.id)}
                   disabled={unblocking === item.id}
                 >
-                  <Text style={s.unblockText}>{unblocking === item.id ? '…' : 'Unblock'}</Text>
+                  <Text style={s.unblockText}>{unblocking === item.id ? '…' : tr('common.unblock')}</Text>
                 </Pressable>
               </View>
             )}

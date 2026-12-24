@@ -9,27 +9,27 @@ import {
   View, Text, ScrollView, StyleSheet, ActivityIndicator, Pressable,
 } from 'react-native';
 import { router } from 'expo-router';
-import { ChevronLeft, Eye, Users, TrendingUp, Stamp, Award } from 'lucide-react-native';
+import { Eye, Users, TrendingUp, Stamp, Award } from 'lucide-react-native'; import { ChevronLeft } from '../../src/components/icons/directional';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getProfileAnalytics, type ProfileAnalytics } from '../../src/services/profile';
 import { PP, PP_LABEL, fmtMonthYear } from '../../src/theme/passportTokens';
 import { space, type as t, radius, avatar, dot} from '../../src/theme/tokens';
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey';
-import { ProfileViewersSheet } from '../../src/components/ProfileViewersSheet';
+import { ProfileViewersSheet } from '../../src/components/ProfileViewersSheet'; import { formatNumber, formatCompact, formatSpan, tr } from '../../src/i18n/index.ts';
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
 
 function fmtN(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
-  return n.toLocaleString();
+  if (n >= 1_000_000) return formatCompact((n / 1_000_000).toFixed(1), 'M');
+  if (n >= 1_000) return formatCompact((n / 1_000).toFixed(1), 'K');
+  return formatNumber(n);
 }
 
 function milestoneName(level: number): string {
-  if (level >= 10_000) return '10,000 Stamps';
-  if (level >= 1_000) return '1,000 Stamps';
-  if (level >= 100) return '100 Stamps';
-  return `${level} Stamps`;
+  // A level past a round number is named after that number.
+  const reached = [10_000, 1_000, 100].find((round) => level >= round) ?? level;
+  const number = formatNumber(reached);
+  return tr('profile.stampMilestone', { count: reached, number });
 }
 
 // ─── subcomponents ────────────────────────────────────────────────────────────
@@ -60,12 +60,12 @@ function StatCard({
       <View style={s.cardBody}>
         <View style={s.statCell}>
           <Text style={s.statValue}>{fmtN(sevenDay)}</Text>
-          <Text style={s.statPeriod}>7 days</Text>
+          <Text style={s.statPeriod}>{formatSpan(7, 'day', 'long')}</Text>
         </View>
         <View style={s.statDivider} />
         <View style={s.statCell}>
           <Text style={s.statValue}>{fmtN(thirtyDay)}</Text>
-          <Text style={s.statPeriod}>30 days</Text>
+          <Text style={s.statPeriod}>{formatSpan(30, 'day', 'long')}</Text>
         </View>
       </View>
     </View>
@@ -115,10 +115,10 @@ function PrivateAnalytics() {
         if (res.ok && res.data) {
           setData(res.data);
         } else {
-          setError(res.message ?? 'Could not load analytics');
+          setError(res.message ?? tr('profile.couldNotLoadAnalytics'));
         }
       })
-      .catch(() => setError('Could not load analytics'))
+      .catch(() => setError(tr('profile.couldNotLoadAnalytics')))
       .finally(() => setLoading(false));
   }, []);
 
@@ -130,14 +130,14 @@ function PrivateAnalytics() {
           style={s.backBtn}
           onPress={() => router.back()}
           hitSlop={8}
-          accessibilityLabel="Back"
+          accessibilityLabel={tr('common.back')}
           accessibilityRole="button"
         >
           <ChevronLeft size={22} color={PP.ink} strokeWidth={2} />
         </Pressable>
-        <Text style={s.title}>Profile Analytics</Text>
+        <Text style={s.title}>{tr('profile.profileAnalytics')}</Text>
         <Pressable accessibilityRole="button" onPress={() => router.push('/profile/earnings' as never)}>
-          <Text style={s.cardLabel}>My earnings</Text>
+          <Text style={s.cardLabel}>{tr('profile.myEarnings')}</Text>
         </Pressable>
       </View>
 
@@ -156,15 +156,15 @@ function PrivateAnalytics() {
               getProfileAnalytics()
                 .then((res) => {
                   if (res.ok && res.data) setData(res.data);
-                  else setError(res.message ?? 'Could not load analytics');
+                  else setError(res.message ?? tr('profile.couldNotLoadAnalytics'));
                 })
-                .catch(() => setError('Could not load analytics'))
+                .catch(() => setError(tr('profile.couldNotLoadAnalytics')))
                 .finally(() => setLoading(false));
             }}
-            accessibilityLabel="Retry"
+            accessibilityLabel={tr('common.retry')}
             accessibilityRole="button"
           >
-            <Text style={s.retryText}>Try again</Text>
+            <Text style={s.retryText}>{tr('common.tryAgain')}</Text>
           </Pressable>
         </View>
       ) : data ? (
@@ -174,16 +174,16 @@ function PrivateAnalytics() {
           showsVerticalScrollIndicator={false}
         >
           <Text style={s.caption}>
-            All figures are your private owner stats — never visible to other travelers.
+            {tr('profile.allFiguresPrivateOwnerStatsNeverVisible')}
           </Text>
 
           {/* ── Reach ── */}
-          <SectionLabel label="Reach" />
+          <SectionLabel label={tr('profile.reach')} />
 
-          <Pressable onPress={() => setViewersSheetVisible(true)} accessibilityRole="button" accessibilityLabel="Open profile viewers list">
+          <Pressable onPress={() => setViewersSheetVisible(true)} accessibilityRole="button" accessibilityLabel={tr('profile.openProfileViewersList')}>
             <StatCard
               icon={<Eye size={16} color="#3B7DED" strokeWidth={1.8} />}
-              label="Profile Views"
+              label={tr('profile.profileViews')}
               sevenDay={data.profileViews.sevenDay}
               thirtyDay={data.profileViews.thirtyDay}
             />
@@ -191,29 +191,29 @@ function PrivateAnalytics() {
 
           <SingleStatCard
             icon={<TrendingUp size={16} color="#059669" strokeWidth={1.8} />}
-            label="Post Impressions"
+            label={tr('profile.postImpressions')}
             value={fmtN(data.postImpressions7d)}
-            sub="Last 7 days"
+            sub={tr('profile.last7Days')}
           />
 
           {/* ── Audience ── */}
-          <SectionLabel label="Audience" />
+          <SectionLabel label={tr('profile.audience')} />
 
           <StatCard
             icon={<Users size={16} color="#DB2777" strokeWidth={1.8} />}
-            label="New Followers"
+            label={tr('profile.newFollowers')}
             sevenDay={data.followerGrowth.sevenDay}
             thirtyDay={data.followerGrowth.thirtyDay}
           />
 
           {/* ── Stamps ── */}
-          <SectionLabel label="Stamps" />
+          <SectionLabel label={tr('profile.stamps')} />
 
           <SingleStatCard
             icon={<Stamp size={16} color="#D97706" strokeWidth={1.8} />}
-            label="Stamps Earned"
+            label={tr('profile.stampsEarned')}
             value={fmtN(data.stampsEarned)}
-            sub="Lifetime total"
+            sub={tr('profile.lifetimeTotal')}
           />
 
           {data.milestones.length > 0 && (
@@ -222,7 +222,7 @@ function PrivateAnalytics() {
                 <View style={s.cardIcon}>
                   <Award size={16} color="#7B5CE5" strokeWidth={1.8} />
                 </View>
-                <Text style={s.cardLabel}>Milestones</Text>
+                <Text style={s.cardLabel}>{tr('profile.milestones')}</Text>
               </View>
               <View style={s.milestoneList}>
                 {data.milestones

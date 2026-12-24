@@ -1,4 +1,4 @@
-import { memoryEditPatch } from '../../src/services/memoryEditPatch.ts';
+import { memoryEditPatch } from '../../src/services/memoryEditPatch.ts'; import { ltrInput } from '../../src/i18n/direction';
 /**
  * Memory edit screen — /memory/edit?id=<uuid>
  *
@@ -27,7 +27,7 @@ import { WritingAssistControl } from '../../src/platform/input-assistance/compas
 import { AI_WRITING_FIELD_IDS } from '../../src/platform/input-assistance/compass/compassFields.ts';
 import { GlobalPlacePicker } from '../../src/components/selectors/GlobalPlacePicker';
 import { placeToLocationFields } from '../../src/lib/location/locationPayload';
-import type { Place } from '../../src/lib/location/placeTypes'; import { MemoryTypePicker } from '../../src/features/memories/canonical/MemoryTypePicker.tsx'; import { isMemoryType, memoryPlaceLine, occurrenceNameOfPick, type MemoryType } from '../../src/features/memories/canonical/memoryCanonical.ts'; // H40/H71; on this line so no cited line moves
+import type { Place } from '../../src/lib/location/placeTypes'; import { MemoryTypePicker } from '../../src/features/memories/canonical/MemoryTypePicker.tsx'; import { isMemoryType, memoryPlaceLine, occurrenceNameOfPick, shownPlace, type MemoryType } from '../../src/features/memories/canonical/memoryCanonical.ts'; import { latinDigits, tr } from '../../src/i18n/index.ts'; // H40/H71; on this line so no cited line moves
 
 // ── Visibility options ────────────────────────────────────────────────────────
 
@@ -37,10 +37,10 @@ const VISIBILITY_OPTIONS: {
   desc: string;
   icon: React.ReactNode;
 }[] = [
-  { value: 'public',       label: 'Public',    desc: 'Everyone',       icon: <Globe  size={15} color={color.success} /> },
-  { value: 'friends_only', label: 'Friends',   desc: 'Mutual follows', icon: <Users  size={15} color={color.signal} /> },
-  { value: 'trip_crew',    label: 'Trip crew', desc: 'Trip members',   icon: <Eye    size={15} color={color.deep} /> },
-  { value: 'only_me',      label: 'Only me',   desc: 'Private draft',  icon: <Lock   size={15} color={color.mute} /> },
+  { value: 'public',       label: tr('common.public'),    desc: tr('memories.everyone'),       icon: <Globe  size={15} color={color.success} /> },
+  { value: 'friends_only', label: tr('common.friends'),   desc: tr('memories.mutualFollows'), icon: <Users  size={15} color={color.signal} /> },
+  { value: 'trip_crew',    label: tr('memories.tripCrew'), desc: tr('memories.tripMembers'),   icon: <Eye    size={15} color={color.deep} /> },
+  { value: 'only_me',      label: tr('memories.onlyMe'),   desc: tr('memories.privateDraft'),  icon: <Lock   size={15} color={color.mute} /> },
 ];
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -87,7 +87,7 @@ function memoryTimeValue(draft: MemoryTimeDraft, bound: 'start' | 'end'):
     || !/^\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(draft.time)
     || !/^(Z|[+-]\d{2}:?\d{2})$/.test(draft.offset)
     || !memoryTimeSchema.safeParse(value).success || !Number.isFinite(Date.parse(value))) {
-    return { ok: false, message: `Enter a complete ${bound} date (YYYY-MM-DD), time (HH:mm:ss) and UTC offset (Z or ±HH:mm), or choose Clear ${bound}.` };
+    return { ok: false, message: tr('memories.enterCompleteDateYyyyMmDdTime', { bound: boundWord(bound) }) };
   }
   return { ok: true, value: value === draft.original ? undefined : value };
 }
@@ -111,31 +111,31 @@ function memoryTimeBefore(earlier: string, later: string): boolean {
 function MemoryTimeInputs({ bound, value, onChange, disabled }: {
   bound: 'start' | 'end'; value: MemoryTimeDraft; onChange: (next: MemoryTimeDraft) => void; disabled: boolean;
 }) {
-  const label = bound === 'start' ? 'Start' : 'End';
+  const label = bound === 'start' ? tr('memories.start') : tr('memories.end');
   return (
     <View style={s.section}>
-      <Text style={s.sectionLabel}>{label} date and time</Text>
-      {(value.cleared || (!value.original && !value.touched)) && <Text style={s.timeHelp}>{label} not set</Text>}
-      {value.original !== null && <Text style={s.timeHelp}>Saved {bound}: {value.original}</Text>}
-      <Text style={s.timeHelp}>Date (YYYY-MM-DD)</Text>
-      <TextInput testID={`memory-${bound}-date`} accessibilityLabel={`${label} date (YYYY-MM-DD)`}
-        style={s.input} value={value.date} placeholder="YYYY-MM-DD" editable={!disabled} autoCorrect={false} autoCapitalize="none"
-        onChangeText={date => onChange({ ...value, date, touched: true, cleared: false })} />
-      <Text style={s.timeHelp}>Time (24-hour HH:mm:ss; fractional seconds optional)</Text>
-      <TextInput testID={`memory-${bound}-time`} accessibilityLabel={`${label} time (HH:mm:ss)`}
-        style={s.input} value={value.time} placeholder="HH:mm:ss" editable={!disabled} autoCorrect={false} autoCapitalize="none"
-        onChangeText={time => onChange({ ...value, time, touched: true, cleared: false })} />
-      <Text style={s.timeHelp}>UTC offset (Z means UTC; for example +05:45 or -04:00)</Text>
-      <TextInput testID={`memory-${bound}-offset`} accessibilityLabel={`${label} UTC offset`}
-        style={s.input} value={value.offset} placeholder="Z or ±HH:mm" editable={!disabled} autoCorrect={false} autoCapitalize="none"
-        onChangeText={offset => onChange({ ...value, offset, touched: true, cleared: false })} />
-      <Pressable accessibilityRole="button" accessibilityLabel={`Clear ${bound}`} disabled={disabled}
+      <Text style={s.sectionLabel}>{tr('memories.dateAndTime', { label })}</Text>
+      {(value.cleared || (!value.original && !value.touched)) && <Text style={s.timeHelp}>{tr('memories.notSet', { label })}</Text>}
+      {value.original !== null && <Text style={s.timeHelp}>{tr('memories.saved2', { bound: boundWord(bound), original: value.original })}</Text>}
+      <Text style={s.timeHelp}>{tr('memories.dateYyyyMmDd')}</Text>
+      <TextInput testID={`memory-${bound}-date`} accessibilityLabel={tr('memories.dateYyyyMmDd2', { label })}
+        style={[s.input, ltrInput()]} value={value.date} placeholder="YYYY-MM-DD" editable={!disabled} autoCorrect={false} autoCapitalize="none"
+        onChangeText={date => onChange({ ...value, date: latinDigits(date), touched: true, cleared: false })} />
+      <Text style={s.timeHelp}>{tr('memories.time24HourHhMmSsFractional')}</Text>
+      <TextInput testID={`memory-${bound}-time`} accessibilityLabel={tr('memories.timeHhMmSs', { label })}
+        style={[s.input, ltrInput()]} value={value.time} placeholder="HH:mm:ss" editable={!disabled} autoCorrect={false} autoCapitalize="none"
+        onChangeText={time => onChange({ ...value, time: latinDigits(time), touched: true, cleared: false })} />
+      <Text style={s.timeHelp}>{tr('memories.utcOffsetZMeansUtcExample05')}</Text>
+      <TextInput testID={`memory-${bound}-offset`} accessibilityLabel={tr('memories.utcOffset', { label })}
+        style={[s.input, ltrInput()]} value={value.offset} placeholder={tr('memories.zOrHhMm')} editable={!disabled} autoCorrect={false} autoCapitalize="none"
+        onChangeText={offset => onChange({ ...value, offset: latinDigits(offset), touched: true, cleared: false })} />
+      <Pressable accessibilityRole="button" accessibilityLabel={tr('memories.clear', { bound: boundWord(bound) })} disabled={disabled}
         onPress={() => onChange({ ...value, date: '', time: '', offset: '', touched: true, cleared: true })}>
-        <Text style={s.backLinkText}>Clear {bound}</Text>
+        <Text style={s.backLinkText}>{tr('memories.clear', { bound: boundWord(bound) })}</Text>
       </Pressable>
-      {value.touched && <Pressable accessibilityRole="button" accessibilityLabel={`Restore saved ${bound}`} disabled={disabled}
+      {value.touched && <Pressable accessibilityRole="button" accessibilityLabel={tr('memories.restoreSaved', { bound: boundWord(bound) })} disabled={disabled}
         onPress={() => onChange(memoryTimeDraft(value.original))}>
-        <Text style={s.backLinkText}>Restore saved {bound}</Text>
+        <Text style={s.backLinkText}>{tr('memories.restoreSaved', { bound: boundWord(bound) })}</Text>
       </Pressable>}
     </View>
   );
@@ -153,8 +153,8 @@ export default function EditMemoryScreen() {
   if (loading) return <View style={s.centered}><ActivityIndicator color={color.signal} /></View>;
   if (!userId) return (
     <View style={s.centered}>
-      <Text style={s.errorText}>Sign in to edit this Memory.</Text>
-      <Pressable onPress={() => router.back()} style={s.backLink}><Text style={s.backLinkText}>Go back</Text></Pressable>
+      <Text style={s.errorText}>{tr('memories.signEditMemory')}</Text>
+      <Pressable onPress={() => router.back()} style={s.backLink}><Text style={s.backLinkText}>{tr('common.goBack')}</Text></Pressable>
     </View>
   );
   return <OwnerMemoryEditor key={`${userId}:${id}`} id={id} ownerId={userId} isTargetCurrent={isTargetCurrent} />;
@@ -205,7 +205,7 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
       setStartTime(memoryTimeDraft(null)); setEndTime(memoryTimeDraft(null));
       setVisibility('friends_only'); setMemoryType(null); setSaveError(''); setSaving(false);
       lastSave.current = null; loadedBase.current = null;
-      setLoadError('This editing session changed. Reopen the Memory.'); setLoading(false);
+      setLoadError(tr('memories.thisEditingSessionChangedReopenMemory')); setLoading(false);
     };
     const scope: MemoryOwnerRequest = { memoryId: id, ownerId, signal: controller.signal,
       isCurrent: () => !controller.signal.aborted && isTargetCurrent(), acceptsSession, invalidateSession };
@@ -246,7 +246,7 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
     const nextEnd = endResult.value === undefined ? endTime.original : endResult.value;
     if ((startTime.touched || endTime.touched) && nextStart !== null && nextEnd !== null
       && memoryTimeBefore(nextEnd, nextStart)) {
-      setSaveError('End must not be before start. Change or clear a time.'); return;
+      setSaveError(tr('memories.endMustNotBeforeStartChangeClear')); return;
     }
     saveLock.current = true;
     setSaveError('');
@@ -319,7 +319,7 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
       <View style={[s.centered, { paddingTop: insets.top }]}>
         <Text style={s.errorText}>{loadError}</Text>
         <Pressable onPress={() => router.back()} style={s.backLink}>
-          <Text style={s.backLinkText}>Go back</Text>
+          <Text style={s.backLinkText}>{tr('common.goBack')}</Text>
         </Pressable>
       </View>
     );
@@ -329,13 +329,13 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
     <KeyboardSafeScrollView style={{ backgroundColor: color.paper }}>
       {/* Header */}
       <View style={[s.header, { paddingTop: insets.top + space.sm }]}>
-        <Pressable onPress={close} hitSlop={8} style={s.headerClose} accessibilityLabel="Close editor">
+        <Pressable onPress={close} hitSlop={8} style={s.headerClose} accessibilityLabel={tr('memories.closeEditor')}>
           <X size={22} color={color.ink} />
         </Pressable>
-        <Text style={s.headerTitle}>Edit Memory</Text>
+        <Text style={s.headerTitle}>{tr('memories.editMemory')}</Text>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Save"
+          accessibilityLabel={tr('common.save')}
           accessibilityState={{ busy: Boolean(saving) }}
           onPress={() => { void handleSave(); }}
           disabled={saving}
@@ -344,7 +344,7 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
         >
           {saving
             ? <ActivityIndicator size="small" color="#fff" />
-            : <Text style={s.saveBtnText}>Save</Text>}
+            : <Text style={s.saveBtnText}>{tr('common.save')}</Text>}
         </Pressable>
       </View>
 
@@ -356,10 +356,10 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
 
         {/* Title */}
         <View style={s.section}>
-          <Text style={s.sectionLabel}>Title</Text>
+          <Text style={s.sectionLabel}>{tr('common.title')}</Text>
           <TextInput
             style={s.input}
-            placeholder="Give this memory a name…"
+            placeholder={tr('memories.giveMemoryName')}
             placeholderTextColor={color.faint}
             value={title}
             editable={!saving}
@@ -371,10 +371,10 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
 
         {/* Caption */}
         <View style={s.section}>
-          <Text style={s.sectionLabel}>Caption</Text>
+          <Text style={s.sectionLabel}>{tr('memories.caption')}</Text>
           <TextInput
             style={[s.input, s.inputMultiline]}
-            placeholder="What made this moment special?"
+            placeholder={tr('memories.whatMadeMomentSpecial')}
             placeholderTextColor={color.faint}
             value={caption}
             editable={!saving}
@@ -391,9 +391,9 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
           text={caption} disabled={saving} onInsert={setCaption} />}
 
         <View style={s.section}>
-          <Text style={s.sectionLabel}>When it happened</Text>
-          <Text style={s.timeHelp}>Enter only times you know. Nothing changes until you choose Save. Clear removes a time; it does not replace it with today.</Text>
-          <Text style={s.timeHelp}>An offset is not a place or time zone. These fields show the saved offset, not a guessed local time. Include the offset for the date you mean.</Text>
+          <Text style={s.sectionLabel}>{tr('memories.whenItHappened')}</Text>
+          <Text style={s.timeHelp}>{tr('memories.enterOnlyTimesKnowNothingChangesUntil')}</Text>
+          <Text style={s.timeHelp}>{tr('memories.anOffsetNotPlaceTimeZoneThese')}</Text>
           <MemoryTimeInputs bound="start" value={startTime} onChange={setStartTime} disabled={saving} />
           <MemoryTimeInputs bound="end" value={endTime} onChange={setEndTime} disabled={saving} />
         </View>
@@ -403,12 +403,12 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
 
         {/* Location */}
         <View style={s.section}>
-          <Text style={s.sectionLabel}>Location</Text>
+          <Text style={s.sectionLabel}>{tr('memories.location')}</Text>
           <View style={s.locationRow}>
             <Pressable style={s.locationValue}
               onPress={() => setPlacePickerOpen(true)}
               accessibilityRole="button"
-              accessibilityLabel={place ? `Location: ${place.displayName}` : 'Add a location'}
+              accessibilityLabel={place ? tr('memories.location2', { displayName: shownPlace(place) }) : tr('memories.addALocation')}
               testID="memory-edit-location-row"
             >
               <MapPin size={16} color={place ? color.signal : color.mute} />
@@ -416,12 +416,12 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
                 style={[s.locationText, !place && s.locationPlaceholder]}
                 numberOfLines={1}
               >
-                {place ? place.displayName : 'Add a location (optional)'}
+                {place ? shownPlace(place) : tr('memories.addALocationOptional')}
               </Text>
               {!place && <ChevronDown size={16} color={color.mute} />}
             </Pressable>
             {place && (
-              <Pressable accessibilityRole="button" accessibilityLabel="Clear location"
+              <Pressable accessibilityRole="button" accessibilityLabel={tr('memories.clearLocation')}
                 onPress={() => {
                   placeTouched.current = true; setPlace(null);
                 }}
@@ -436,7 +436,7 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
 
         {/* Visibility */}
         <View style={s.section}>
-          <Text style={s.sectionLabel}>Who can see this?</Text>
+          <Text style={s.sectionLabel}>{tr('memories.whoCanSeeThis')}</Text>
           <View style={s.visGrid}>
             {VISIBILITY_OPTIONS.map((opt) => (
               <Pressable
@@ -464,7 +464,7 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
         visible={placePickerOpen}
         onClose={() => setPlacePickerOpen(false)}
         onSelect={(p) => { placeTouched.current = true; setPlace(p); }}
-        title="Tag a Location"
+        title={tr('memories.tagALocation')}
         mode="all"
         usedFor="memory"
       />
@@ -551,3 +551,8 @@ const s = StyleSheet.create({
 
   error: { ...(t.small as object), color: color.signal, textAlign: 'center' },
 });
+
+/** The end of the time that a sentence is about. The code's own 'start' and 'end' are not words for a person. */
+function boundWord(bound: 'start' | 'end'): string {
+  return bound === 'start' ? tr('memories.boundStart') : tr('memories.boundEnd');
+}

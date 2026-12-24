@@ -80,7 +80,7 @@ import {
   type MapObject,
   type PrivacyClass,
 } from "../mapObjects.js";
-import type { BBox } from "../mapAggregation.js";
+import type { BBox } from "../mapAggregation.js"; import { SOURCE_LOCALE, tr, type ServerLocale } from "../../i18n/index.js";
 
 export const MEMORY_PRIVACY_CLASS: PrivacyClass = "approximate";
 
@@ -109,7 +109,7 @@ export interface MemoryPlaceLike {
 export function projectMemoryPin(
   item: RememberItem,
   place: MemoryPlaceLike,
-  viewerId: string,
+  viewerId: string, locale: ServerLocale = SOURCE_LOCALE,
 ): MapObject | null {
   if (!item || item.subjectType !== "place" || !item.subjectId) return null;
   const lat = place?.lat;
@@ -125,7 +125,7 @@ export function projectMemoryPin(
     id: `memory:${item.id}`,
     kind: "memory",
     geometry: point(coarse.lat, coarse.lng),
-    title: place.name && String(place.name).trim() !== "" ? String(place.name) : "A place you remember",
+    title: place.name && String(place.name).trim() !== "" ? String(place.name) : tr(locale, "map.rememberedPlace"),
     subtitle: item.title || undefined,
     // A memory is history, not an observation of current conditions: no
     // observedAt, no freshness, no confidence band (§37). `occurredAt` — when
@@ -184,7 +184,7 @@ export type MemoryReadResult =
 export async function readMemoryPins(
   sc: any,
   viewerId: string,
-  opts: { bbox: BBox },
+  opts: { bbox: BBox; locale?: ServerLocale },
 ): Promise<MemoryReadResult> {
   if (!(await isFlagEnabled(sc, "memory_projection"))) return { ok: false, reason: "flag_off" };
 
@@ -230,7 +230,7 @@ export async function readMemoryPins(
   const pins: MapObject[] = [];
   for (const item of take) {
     const place = byId.get(item.subjectId);
-    const pin = place ? projectMemoryPin(item, place, viewerId) : null;
+    const pin = place ? projectMemoryPin(item, place, viewerId, opts.locale) : null;
     if (!pin) { report.unplaced += 1; continue; }
     // Filter on the COARSE point — the one the client will see.
     const [lng, lat] = (pin.geometry as { coordinates: [number, number] }).coordinates;

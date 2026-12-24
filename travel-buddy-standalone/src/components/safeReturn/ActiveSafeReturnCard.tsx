@@ -19,7 +19,7 @@ import { router as appRouter, useRouter } from 'expo-router';
 // of PortavaShareIcon. Keeping the generic Lucide glyph here is intentional —
 // it visually separates a safety action from an ordinary share affordance.
 // Do not swap these for PortavaShareIcon in a global share-icon audit.
-import { Shield, CheckCircle, Clock, X, PhoneCall, MapPin, ChevronRight, Share2, MessageCircle } from 'lucide-react-native';
+import { Shield, CheckCircle, Clock, X, PhoneCall, MapPin, Share2, MessageCircle } from 'lucide-react-native'; import { ChevronRight } from '../icons/directional.tsx';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import {
   confirmSafe,
@@ -41,7 +41,7 @@ import { SafeReturnPendingReview } from './SafeReturnPendingReview.tsx';
 import { LayoverNote } from './LayoverNote.tsx';
 import { tellTimerAnswer, type TimerAnswer } from './timerAnswers.ts';
 import { ARRIVED, layoverRule, SAFE, useLayoverArrival, withinArrivalLimit, withKnownLayover, type ArrivalResult } from './timerLayover.ts';
-import { readTimerNow, refusalWords } from './timerRefusal.ts';
+import { readTimerNow, refusalWords } from './timerRefusal.ts'; import { formatCountdown, formatSpan, tr } from '../../i18n/index.ts'; import { inARow } from '../../lib/inARow.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -63,12 +63,12 @@ function useCountdown(timerEndAt: string | null): string {
     function tick() {
       if (!timerEndAt) { setDisplay(''); return; }
       const ms = new Date(timerEndAt).getTime() - Date.now();
-      if (ms <= 0) { setDisplay('Expired'); return; }
+      if (ms <= 0) { setDisplay('expired'); return; } // a code, not the text: the card must tell it from a countdown
       const totalSec = Math.floor(ms / 1000);
       const h = Math.floor(totalSec / 3600);
       const m = Math.floor((totalSec % 3600) / 60);
       const s = totalSec % 60;
-      if (h > 0) setDisplay(`${h}h ${String(m).padStart(2, '0')}m`);
+      if (h > 0) setDisplay(formatCountdown(h, 'hour', m));
       else setDisplay(`${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`);
     }
     tick();
@@ -90,16 +90,16 @@ const STATUS_COLOR: Record<string, string> = {
 };
 
 const STATUS_LABEL: Record<string, string> = {
-  pending:   'Setting up',
-  active:    'Active',
-  missed:    'Check-in missed',
-  safe:      'Safe ✓',
-  cancelled: 'Cancelled',
+  pending:   tr('safety.settingUp'),
+  active:    tr('safety.active'),
+  missed:    tr('safety.checkInMissed'),
+  safe:      tr('safety.safe'),
+  cancelled: tr('safety.cancelled'),
 };
 
-const CANCEL_NOT_CONFIRMED = ['Not cancelled', 'Safe Return could not confirm the cancellation. Your timer may still be running. Check it and try again.'] as const;
-const CLOSED_AFTER_ALL = ['Timer closed', 'This timer is closed. There is nothing more to cancel.'] as const;
-const ALREADY_CLOSED = ['Timer already closed', 'This timer was already closed, so there was nothing to cancel.'] as const;
+const CANCEL_NOT_CONFIRMED = [tr('safety.notCancelled'), tr('safety.safeReturnCouldNotConfirmCancellation')] as const;
+const CLOSED_AFTER_ALL = [tr('safety.timerClosed'), tr('safety.thisTimerClosedThereNothingMoreCancel')] as const;
+const ALREADY_CLOSED = [tr('safety.timerAlreadyClosed'), tr('safety.thisTimerAlreadyClosedSoThereNothing')] as const;
 
 /** The server closes a missed timer only by "I'm Safe". A cancellation of it is always refused. */
 const canCancel = (session: SafeReturnSession) => session.status !== 'missed';
@@ -151,7 +151,7 @@ function RunningTimer({ cardKey, ...props }: Props & { cardKey: string }) {
     // Asked for the answer. A token that cannot be had ends `owner`, and the person must still be told.
     const login = captureMessagingLogin();
     if (!owner || !login) {
-      showAlert('Sign in required', 'Reopen Safe Return to check your timer.');
+      showAlert(tr('safety.signInRequired'), tr('safety.reopenSafeReturnCheckTimer'));
       return;
     }
     const isCurrent = () => login.isCurrent();
@@ -206,10 +206,10 @@ function RunningTimer({ cardKey, ...props }: Props & { cardKey: string }) {
     if (now?.id === session.id) {
       if (live.current) onSessionUpdated?.(known);
       tellTimerAnswer(context.owner, { kind: 'open', session: known });
-      if (now.status === 'missed') showAlert('Not cancelled', `The check-in time has passed, so this timer can no longer be cancelled. Press "${answer}" to close it. Until then your contacts may be alerted.`);
-      else showAlert('Not cancelled', 'Your timer is still running. Check it and try again.');
+      if (now.status === 'missed') showAlert(tr('safety.notCancelled'), tr('safety.theCheckTimeHasPassedSoTimer', { answer }));
+      else showAlert(tr('safety.notCancelled'), tr('safety.yourTimerStillRunningCheckTryAgain'));
     } else if (unavailable) {
-      showAlert('Not cancelled', `This timer can no longer be cancelled. If its check-in was missed, press "${answer}" to close it. Until then your contacts may be alerted.`);
+      showAlert(tr('safety.notCancelled'), tr('safety.thisTimerCanNoLongerCancelledIf', { answer }));
     } else {
       closed.current = true;
       if (live.current) { onEnded(); onSessionEnded?.(session.id); }
@@ -225,16 +225,16 @@ function RunningTimer({ cardKey, ...props }: Props & { cardKey: string }) {
     const login = captureMessagingLogin();
     const isCurrent = () => login?.isCurrent() === true;
     showAlert(
-      'Cancel Safe Return?',
-      'Your trusted contacts will not be notified and the session will end.',
+      tr('safety.cancelSafeReturn'),
+      tr('safety.yourTrustedContactsWillNotNotifiedSession'),
       [
-        { text: 'Keep active', style: 'cancel' },
+        { text: tr('safety.keepActive'), style: 'cancel' },
         {
-          text: 'Cancel session', style: 'destructive',
+          text: tr('safety.cancelSession'), style: 'destructive',
           onPress: async () => {
-            if (!owner || !isCurrent()) { showAlert('Sign in required', 'Sign in again to cancel Safe Return.'); return; }
-            if (closed.current) { showAlert('Timer already closed', 'This timer was already closed, so nothing more was sent.'); return; }
-            if (!live.current) { showAlert('Not cancelled', 'This question was out of date, so nothing was sent. Check your timer and try again.'); return; }
+            if (!owner || !isCurrent()) { showAlert(tr('safety.signInRequired'), tr('safety.signAgainCancelSafeReturn')); return; }
+            if (closed.current) { showAlert(tr('safety.timerAlreadyClosed'), tr('safety.thisTimerAlreadyClosedSoNothingMore')); return; }
+            if (!live.current) { showAlert(tr('safety.notCancelled'), tr('safety.thisQuestionOutDateSoNothingSent')); return; }
             let sent = false;
             await timerOnce(async () => {
               sent = true;
@@ -261,7 +261,7 @@ function RunningTimer({ cardKey, ...props }: Props & { cardKey: string }) {
                 if (live.current) setLoading(false);
               }
             });
-            if (!sent) showAlert('Still waiting', 'Your last change to this timer has no answer yet, so nothing more was sent. Check your timer in a moment.');
+            if (!sent) showAlert(tr('safety.stillWaiting'), tr('safety.yourLastChangeTimerHasNoAnswer'));
           },
         },
       ],
@@ -311,10 +311,10 @@ function PendingCard({ session, onSessionEnded, onSessionUpdated, compact = fals
   if (!compact) return review;
   return (
     <>
-      <Pressable accessibilityRole="button" accessibilityLabel="Open Safe Return, monitoring not started" style={[styles.banner, { borderLeftColor: STATUS_COLOR.pending }]} onPress={() => setExpanded(true)}>
+      <Pressable accessibilityRole="button" accessibilityLabel={tr('safety.openSafeReturnMonitoringNotStarted')} style={[styles.banner, { borderStartColor: STATUS_COLOR.pending }]} onPress={() => setExpanded(true)}>
         <Shield size={16} color={STATUS_COLOR.pending} />
         <View style={{ flex: 1 }}>
-          <Text style={[styles.bannerStatus, { color: STATUS_COLOR.pending }]}>Monitoring not started</Text>
+          <Text style={[styles.bannerStatus, { color: STATUS_COLOR.pending }]}>{tr('safety.monitoringNotStarted')}</Text>
         </View>
         <ChevronRight size={16} color={color.mute} />
       </Pressable>
@@ -323,8 +323,8 @@ function PendingCard({ session, onSessionEnded, onSessionUpdated, compact = fals
           <View style={styles.modalRoot}>
             <View style={styles.modalHeader}>
               <Shield size={20} color={STATUS_COLOR.pending} />
-              <Text style={styles.modalTitle}>Safe Return</Text>
-              <Pressable accessibilityRole="button" accessibilityLabel="Close Safe Return" onPress={() => setExpanded(false)} hitSlop={12}><X size={22} color={color.mute} /></Pressable>
+              <Text style={styles.modalTitle}>{tr('safety.safeReturn')}</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel={tr('safety.closeSafeReturn')} onPress={() => setExpanded(false)} hitSlop={12}><X size={22} color={color.mute} /></Pressable>
             </View>
             <ScrollView contentContainerStyle={styles.modalBody}>{review}</ScrollView>
           </View>
@@ -339,7 +339,7 @@ function ActiveCard({ session, compact = false, deadlineLocked = false, onConfir
   const [expanded, setExpanded] = useState(false);
   const [showEmergency, setShowEmergency] = useState(false);
   const [shareLoading, setShareLoading] = useState(false);
-  const countdown = useCountdown(session.timerEndAt);
+  const left = useCountdown(session.timerEndAt); const countdown = left === 'expired' ? tr('safety.expired') : left;
   const collapse = () => setExpanded(false);
   const handleConfirmSafe = () => submitTimer('safe', collapse);
   const handleExtend = () => submitTimer('extend', collapse);
@@ -362,12 +362,12 @@ function ActiveCard({ session, compact = false, deadlineLocked = false, onConfir
   const handleShareLocation = useCallback(async () => {
     if (!focused || sending.current) return;
     if (!session.liveShareEnabled) {
-      Alert.alert('Not configured', 'Enable "Share my approximate area" in Safe Return settings to use this feature.');
+      Alert.alert(tr('safety.notConfigured'), tr('safety.enableShareMyApproximateAreaSafeReturn'));
       return;
     }
     const owner = captureMessagingOwnerRequest();
     if (!owner) {
-      Alert.alert('Sign in required', 'Sign in again to share your approximate area.');
+      Alert.alert(tr('safety.signInRequired'), tr('safety.signAgainShareApproximateArea'));
       return;
     }
     const ticket = ++attempt.current;
@@ -380,13 +380,13 @@ function ActiveCard({ session, compact = false, deadlineLocked = false, onConfir
     sending.current = false;
     setShareLoading(false);
     if (contacts === null) {
-      Alert.alert('Error', "Could not load this session's contacts. Please try again.");
+      Alert.alert(tr('common.error'), tr('safety.couldNotLoadSessionsContactsPleaseTry'));
       return;
     }
 
     const eligible = contacts.filter(c => c.contactUserId && c.canReceiveLiveLocation);
     if (!eligible.length) {
-      Alert.alert('No contacts', 'No contacts in this session have location sharing enabled.');
+      Alert.alert(tr('safety.noContacts'), tr('safety.noContactsSessionHaveLocationSharing'));
       return;
     }
 
@@ -404,25 +404,25 @@ function ActiveCard({ session, compact = false, deadlineLocked = false, onConfir
       // A dropped acknowledgement can still leave a valid grant to withdraw.
       setShareRevision(value => value + 1);
       if (result.error === 'share_changed') {
-        Alert.alert('Check your shares', 'We could not confirm the earlier share. Check who can see your area before starting a new share.');
+        Alert.alert(tr('safety.checkYourShares'), tr('safety.weCouldNotConfirmEarlierShareCheck'));
         return;
       } else if (result.error === 'recipient_changed') {
-        Alert.alert('Contact changed', 'Choose Share Location again to review your current contacts.');
+        Alert.alert(tr('safety.contactChanged'), tr('safety.chooseShareLocationAgainReviewCurrent'));
         return;
       }
       if (result.error === 'not_started') return Alert.alert(...LIVE_SHARE_NOT_STARTED); if (!result.ok) {
-        Alert.alert('Sharing unconfirmed', 'Check your location shares before trying again. Sharing may already be active, and an earlier share to this contact may have ended. They may not have been told.');
+        Alert.alert(tr('safety.sharingUnconfirmed'), tr('safety.checkLocationSharesBeforeTryingAgain'));
         return;
       }
-      const notice = liveShareNoticeCopy(result, contact.contactName ?? 'Your contact');
-      if (notice) Alert.alert(result.replayed ? 'Sharing confirmed' : 'Contact not notified', notice);
-      else Alert.alert('Sharing started', `Your approximate area is now visible to ${contact.contactName ?? 'your contact'} for 1 hour.`);
+      const notice = liveShareNoticeCopy(result, contact.contactName ?? tr('safety.yourContact'));
+      if (notice) Alert.alert(result.replayed ? tr('safety.sharingConfirmed') : tr('safety.contactNotNotified'), notice);
+      else Alert.alert(tr('safety.sharingStarted'), tr('safety.yourApproximateAreaNowVisible1Hour', { contactName: contact.contactName ?? tr('safety.yourContact2') }));
     }
 
     if (eligible.length === 1) return send(eligible[0]!);
-    Alert.alert('Share with…', 'Choose a contact to share your approximate area with.', [
-      ...eligible.map(c => ({ text: c.contactName ?? 'Contact', onPress: () => send(c) })),
-      { text: 'Cancel', style: 'cancel', onPress: () => { if (isCurrent()) ++attempt.current; } },
+    Alert.alert(tr('safety.shareWith'), tr('safety.chooseContactShareApproximateArea'), [
+      ...eligible.map(c => ({ text: c.contactName ?? tr('safety.contact'), onPress: () => send(c) })),
+      { text: tr('common.cancel'), style: 'cancel', onPress: () => { if (isCurrent()) ++attempt.current; } },
     ]);
   }, [session.id, session.liveShareEnabled, focused]);
 
@@ -446,11 +446,11 @@ function ActiveCard({ session, compact = false, deadlineLocked = false, onConfir
   if (compact) {
     return (
       <>
-        <Pressable accessibilityRole="button" accessibilityLabel={`Open Safe Return, ${statusLabel}`} style={[styles.banner, { borderLeftColor: statusColor }]} onPress={() => setExpanded(true)}>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('safety.openSafeReturn', { statusLabel })} style={[styles.banner, { borderStartColor: statusColor }]} onPress={() => setExpanded(true)}>
           <Shield size={16} color={statusColor} />
           <View style={{ flex: 1 }}>
             <Text style={[styles.bannerStatus, { color: statusColor }]}>{statusLabel}</Text>
-            {countdown ? <Text style={styles.bannerCountdown}>{countdown} remaining</Text> : null}
+            {countdown ? <Text style={styles.bannerCountdown}>{left === 'expired' ? countdown : tr('safety.remaining', { countdown })}</Text> : null}
           </View>
           <ChevronRight size={16} color={color.mute} />
         </Pressable>
@@ -509,9 +509,9 @@ function ActiveCard({ session, compact = false, deadlineLocked = false, onConfir
             )}
           </Pressable>
           {!deadlineLocked ? <Pressable style={styles.secondaryBtn} onPress={handleExtend} disabled={loading}>
-            <Text style={styles.secondaryBtnText}>+15 min</Text>
+            <Text style={styles.secondaryBtnText}>{formatSpan('+15', 'minute', 'short')}</Text>
           </Pressable> : null}
-          <Pressable style={styles.emergencyBtn} onPress={() => setShowEmergency(true)} accessibilityRole="button" accessibilityLabel="Emergency help" testID="safe-return-emergency">
+          <Pressable style={styles.emergencyBtn} onPress={() => setShowEmergency(true)} accessibilityRole="button" accessibilityLabel={tr('safety.emergencyHelp2')} testID="safe-return-emergency">
             <PhoneCall size={14} color={color.signal} />
           </Pressable>
         </View>
@@ -519,26 +519,26 @@ function ActiveCard({ session, compact = false, deadlineLocked = false, onConfir
         {layoverNote}
         {/* Quick-action row */}
         <View style={styles.quickActions}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Share Location" accessibilityState={{busy:shareLoading,disabled:shareLoading}}
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('safety.shareLocation')} accessibilityState={{busy:shareLoading,disabled:shareLoading}}
             style={styles.quickBtn} onPress={handleShareLocation} disabled={shareLoading}>
             {shareLoading
               ? <ActivityIndicator size="small" color={color.deep} />
               : <>
                   {/* Safety live-location action — generic glyph on purpose, not PortavaShareIcon. See note at import. */}
                   <Share2 size={13} color={color.deep} />
-                  <Text style={styles.quickBtnText}>Share Location</Text>
+                  <Text style={styles.quickBtnText}>{tr('safety.shareLocation')}</Text>
                 </>
             }
           </Pressable>
           <Pressable style={styles.quickBtn} onPress={handleMessageCircle}>
             <MessageCircle size={13} color={color.deep} />
-            <Text style={styles.quickBtnText}>Message Circle</Text>
+            <Text style={styles.quickBtnText}>{tr('safety.messageCircle')}</Text>
           </Pressable>
         </View>
 
         {shareControls}
         {canCancel(session) ? <Pressable style={styles.cancelLink} onPress={handleCancel} disabled={loading}>
-          <Text style={styles.cancelLinkText}>Cancel Safe Return</Text>
+          <Text style={styles.cancelLinkText}>{tr('safety.cancelSafeReturn2')}</Text>
         </Pressable> : null}
       </View>
       <EmergencyHelpSheet visible={showEmergency} onClose={() => setShowEmergency(false)} tripId={session.tripId} onShareLocation={handleShareLocation} onMessageTrustedCircle={handleMessageCircle} />
@@ -566,17 +566,17 @@ function SafeReturnModal({ session, countdown, statusLabel, statusColor, loading
   children?: React.ReactNode;
 }) {
   const audiences = [
-    session.trustedCircleEnabled && 'trusted contacts',
-    session.notifyHostEnabled && 'trip host',
-    session.notifyTripCrewEnabled && 'trip crew',
-  ].filter(Boolean);
+    session.trustedCircleEnabled && tr('safety.audienceContacts'),
+    session.notifyHostEnabled && tr('safety.audienceHost'),
+    session.notifyTripCrewEnabled && tr('safety.audienceCrew'),
+  ].filter((name): name is string => Boolean(name));
   return (
     <Modal animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <View style={styles.modalRoot}>
         <View style={styles.modalHeader}>
           <Shield size={20} color={statusColor} />
-          <Text style={styles.modalTitle}>Safe Return</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close Safe Return" onPress={onClose} hitSlop={12}><X size={22} color={color.mute} /></Pressable>
+          <Text style={styles.modalTitle}>{tr('safety.safeReturn')}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('safety.closeSafeReturn')} onPress={onClose} hitSlop={12}><X size={22} color={color.mute} /></Pressable>
         </View>
         <ScrollView contentContainerStyle={styles.modalBody}>
           <View style={[styles.statusBox, { borderColor: statusColor }]}>
@@ -587,53 +587,53 @@ function SafeReturnModal({ session, countdown, statusLabel, statusColor, loading
           <View style={styles.infoRow}>
             <MapPin size={14} color={color.mute} />
             <Text style={styles.infoText}>
-              {audiences.length ? `Missed check-in alerts enabled for ${audiences.join(', ')}.` : 'Missed check-in alerts are set for you only.'}
+              {audiences.length ? tr('safety.missedCheckAlertsEnabled', { audiences: inARow(audiences) }) : tr('safety.missedCheckAlertsSetOnly')}
             </Text>
           </View>
           {session.liveShareEnabled && (
             <View style={styles.infoRow}>
               <MapPin size={14} color={color.deep} />
-              <Text style={styles.infoText}>Approximate area sharing enabled</Text>
+              <Text style={styles.infoText}>{tr('safety.approximateAreaSharingEnabled')}</Text>
             </View>
           )}
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={confirmationLabel ?? "I'm Safe"}
+            accessibilityLabel={confirmationLabel ?? tr('safety.imSafe')}
             accessibilityState={{ busy: Boolean(loading) }}
             style={styles.modalPrimaryBtn} onPress={onConfirmSafe} disabled={loading}>
             {loading ? <ActivityIndicator color="#fff" /> : (
               <>
                 <CheckCircle size={18} color="#fff" />
-                <Text style={styles.modalPrimaryBtnText}>{confirmationLabel ?? "I'm Safe"}</Text>
+                <Text style={styles.modalPrimaryBtnText}>{confirmationLabel ?? tr('safety.imSafe')}</Text>
               </>
             )}
           </Pressable>
           {!deadlineLocked ? <Pressable style={styles.modalSecondaryBtn} onPress={onExtend} disabled={loading}>
-            <Text style={styles.modalSecondaryBtnText}>Extend 15 minutes</Text>
+            <Text style={styles.modalSecondaryBtnText}>{tr('safety.extend15Minutes')}</Text>
           </Pressable> : null}
           {layoverNote}
-          <Pressable accessibilityRole="button" accessibilityLabel="Share Location Now" accessibilityState={{busy:shareLoading,disabled:shareLoading}}
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('safety.shareLocationNow')} accessibilityState={{busy:shareLoading,disabled:shareLoading}}
             style={[styles.modalSecondaryBtn, styles.modalActionBtn]} onPress={onShareLocation} disabled={shareLoading}>
             {shareLoading
               ? <ActivityIndicator size="small" color={color.deep} />
               : <>
                   {/* Safety live-location action — generic glyph on purpose, not PortavaShareIcon. See note at import. */}
                   <Share2 size={16} color={color.deep} />
-                  <Text style={[styles.modalSecondaryBtnText, { color: color.deep }]}>Share Location Now</Text>
+                  <Text style={[styles.modalSecondaryBtnText, { color: color.deep }]}>{tr('safety.shareLocationNow')}</Text>
                 </>
             }
           </Pressable>
           <Pressable style={[styles.modalSecondaryBtn, styles.modalActionBtn]} onPress={onMessageCircle}>
             <MessageCircle size={16} color={color.deep} />
-            <Text style={[styles.modalSecondaryBtnText, { color: color.deep }]}>Message Trusted Circle</Text>
+            <Text style={[styles.modalSecondaryBtnText, { color: color.deep }]}>{tr('safety.messageTrustedCircle')}</Text>
           </Pressable>
           <Pressable style={styles.modalSecondaryBtn} onPress={onEmergency}>
-            <Text style={[styles.modalSecondaryBtnText, { color: color.signal }]}>Emergency Help</Text>
+            <Text style={[styles.modalSecondaryBtnText, { color: color.signal }]}>{tr('safety.emergencyHelp')}</Text>
           </Pressable>
           {shareControls}
           {canCancel(session) ? <Pressable style={styles.modalCancelLink} onPress={onCancel} disabled={loading}>
-            <Text style={styles.cancelLinkText}>Cancel Safe Return</Text>
+            <Text style={styles.cancelLinkText}>{tr('safety.cancelSafeReturn2')}</Text>
           </Pressable> : null}
         </ScrollView>
       </View>
@@ -647,7 +647,7 @@ function SafeReturnModal({ session, countdown, statusLabel, statusColor, loading
 const styles = StyleSheet.create({
   banner: {
     flexDirection: 'row', alignItems: 'center', gap: space.sm,
-    backgroundColor: color.paperRaised, borderLeftWidth: 3, borderRadius: radius.md,
+    backgroundColor: color.paperRaised, borderStartWidth: 3, borderRadius: radius.md,
     paddingHorizontal: space.md, paddingVertical: space.sm,
     marginVertical: space.sm,
   },

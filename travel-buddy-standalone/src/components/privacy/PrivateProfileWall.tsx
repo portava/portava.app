@@ -10,7 +10,7 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Lock } from 'lucide-react-native';
 import { PrivateRequestButton } from '../ui/PrivateRequestButton.tsx';
-import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
+import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 /** Minimal safe fields from the private sentinel DTO. */
 export interface PrivateProfilePreview {
@@ -62,14 +62,14 @@ export function PrivateProfileWall({
       {/* Private-account badge */}
       <View style={s.privateBadge}>
         <Lock size={11} color={color.mute} />
-        <Text style={s.privateBadgeText}>Private account</Text>
+        <Text style={s.privateBadgeText}>{tr('profile.privateAccount')}</Text>
       </View>
 
       {/* Lock message */}
       <Text style={s.wallMessage}>
         {friendRequestPending
-          ? 'Your request is pending. The owner must accept before you can view their Passport.'
-          : 'Send a friend request to view this Passport.'}
+          ? tr('profile.yourRequestPendingOwnerMustAcceptBefore')
+          : tr('profile.sendFriendRequestViewPassport')}
       </Text>
 
       {!isOwnProfile ? (

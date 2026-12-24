@@ -36,10 +36,10 @@ import { useThreadPreferences } from '../features/telegraph/translation/useThrea
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import { router, useFocusEffect } from 'expo-router';
 import {
-  ArrowLeft, Send, Users, Globe, Info, VolumeX, Languages, Paperclip,
-  Compass, Bot, Copy, Trash2, Flag, Reply, Search, BookmarkPlus, X,
+  Users, Globe, Info, VolumeX, Languages, Paperclip,
+  Compass, Bot, Copy, Trash2, Flag, Search, BookmarkPlus, X,
   AlertCircle, RefreshCw, CalendarClock, Clock, Pencil, History,
-} from 'lucide-react-native';
+} from 'lucide-react-native'; import { ArrowLeft, Send, Reply } from './icons/directional.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useGroupChat } from '../hooks/useGroupChat.ts';
 import { useSession } from '../context/SessionContext.tsx';
@@ -61,7 +61,7 @@ import { GroupSharedContext } from '../features/telegraph/sharedContext/Conversa
 import { PortavaObjectMessage } from '../features/telegraph/sharing/PortavaObjectMessage.tsx';
 import { TelegraphConnectionBanner } from '../features/telegraph/connection/TelegraphConnectionBanner.tsx'; import { OwnMessageStatusRow, MessageMetadata, MessageTimeActions } from '../features/telegraph/lifecycle/OwnMessageStatusRow.tsx'; import { useReaderAvatars } from '../features/telegraph/lifecycle/useReaderAvatars.ts'; import { failedSendCopy, type OwnMessageStatus, type SendFailure } from '../features/telegraph/lifecycle/readState.ts'; import { SafetyModeBar } from '../features/telegraph/safety/SafetyModeBar.tsx'; import { senderLabelFor } from '../features/telegraph/layers/SemanticLayersStrip.tsx'; // §15.2 on the group surface too
 import { UserIdentityLink } from './interaction/UserIdentityLink.tsx';
-import { localDateKey, localTodayKey } from '../utils/localDate.ts';
+import { localDateKey, localTodayKey } from '../utils/localDate.ts'; import { formatDate, dayWord, tr } from '../i18n/index.ts';
 
 
 function formatDayLabel(isoDay: string): string {
@@ -70,9 +70,9 @@ function formatDayLabel(isoDay: string): string {
   // mislabels scrollback permanently.
   const today = localTodayKey();
   const yest = localDateKey(new Date(Date.now() - 86400000));
-  if (isoDay === today) return 'Today';
-  if (isoDay === yest) return 'Yesterday';
-  return new Date(isoDay + 'T12:00:00').toLocaleDateString(undefined, {
+  if (isoDay === today) return dayWord(0);
+  if (isoDay === yest) return dayWord(-1);
+  return formatDate(isoDay + 'T12:00:00', {
     weekday: 'long', month: 'long', day: 'numeric',
   });
 }
@@ -93,13 +93,13 @@ const makeDayStyles = (p: TelegraphPalette) => StyleSheet.create({
 });
 
 const REPORT_MSG_REASONS: { code: ReasonCode; label: string }[] = [
-  { code: 'spam',           label: 'Spam or misleading' },
-  { code: 'harassment',     label: 'Harassment or bullying' },
-  { code: 'hate_speech',    label: 'Hate speech' },
-  { code: 'violence',       label: 'Violent or dangerous content' },
-  { code: 'nudity',         label: 'Nudity or sexual content' },
-  { code: 'misinformation', label: 'Misinformation' },
-  { code: 'other',          label: 'Something else' },
+  { code: 'spam',           label: tr('telegraph.spamOrMisleading') },
+  { code: 'harassment',     label: tr('telegraph.harassmentOrBullying') },
+  { code: 'hate_speech',    label: tr('telegraph.hateSpeech') },
+  { code: 'violence',       label: tr('telegraph.violentOrDangerousContent') },
+  { code: 'nudity',         label: tr('telegraph.nudityOrSexualContent') },
+  { code: 'misinformation', label: tr('telegraph.misinformation') },
+  { code: 'other',          label: tr('telegraph.somethingElse') },
 ];
 function LongPressActionSheet({
   message,
@@ -136,17 +136,17 @@ function LongPressActionSheet({
     const detail = reportDetail.trim();
     // WP-08 TM-TEL-D4: file through the Telegraph route, which snapshots the
     // message as §22 evidence before it answers; the code sets its severity.
-    const label = REPORT_MSG_REASONS.find((r) => r.code === reportReason)?.label ?? 'Something else';
+    const label = FILED_AS[reportReason] ?? FILED_AS.other;
     const reasonText = (detail ? `${label}: ${detail}` : label).slice(0, 200);
     const sent = await reportMessage(message.id, reasonText, reportReason as MessageReportReasonCode);
-    const result = sent.ok ? { ok: true as const } : { ok: false as const, error: sent.message ?? 'Could not submit report' };
+    const result = sent.ok ? { ok: true as const } : { ok: false as const, error: sent.message ?? tr('telegraph.couldNotSubmitReport') };
     setReportSending(false);
     if (result.ok) {
       setShowReport(false);
       onClose();
-      Alert.alert('Report submitted', 'Thank you. Our team will review this message.');
+      Alert.alert(tr('telegraph.reportSubmitted'), tr('telegraph.thankOurTeamWillReviewMessage'));
     } else {
-      Alert.alert('Error', (result as any).error ?? 'Could not submit report');
+      Alert.alert(tr('common.error'), (result as any).error ?? tr('telegraph.couldNotSubmitReport'));
     }
   }
 
@@ -156,19 +156,19 @@ function LongPressActionSheet({
   const actions: [string, string, React.ComponentType<{ size: number; color: string }>][] = [
     // 'translate' removed — translations are automatic per language settings;
     // a menu item that only explained that was a dead end.
-    ['reply',     'Reply',         Reply        ],
-    ['copy',      'Copy text',     Copy         ],
-    ['save',      'Save message',  BookmarkPlus ], ...(canEdit ? [['edit', 'Edit', Pencil] as [string, string, React.ComponentType<{ size: number; color: string }>]] : []), ...(showHistory ? [['history', 'Edit history', History] as [string, string, React.ComponentType<{ size: number; color: string }>]] : []),
-    ...(!mine ? [['report', 'Report', Flag] as [string, string, React.ComponentType<{ size: number; color: string }>]] : []), // your own message is not yours to report
+    ['reply',     tr('common.reply'),          Reply        ],
+    ['copy',      tr('telegraph.copyText'),    Copy         ],
+    ['save',      tr('telegraph.saveMessage'), BookmarkPlus ], ...(canEdit ? [['edit', tr('common.edit'), Pencil] as [string, string, React.ComponentType<{ size: number; color: string }>]] : []), ...(showHistory ? [['history', tr('telegraph.editHistory'), History] as [string, string, React.ComponentType<{ size: number; color: string }>]] : []),
+    ...(!mine ? [['report', tr('common.report'), Flag] as [string, string, React.ComponentType<{ size: number; color: string }>]] : []), // your own message is not yours to report
   ];
   if (showReport) {
     return (
       <Modal visible animationType="slide" transparent onRequestClose={onCancel} onDismiss={onDismiss}>
-        <Pressable style={las.overlay} accessibilityRole="button" accessibilityLabel="Close message actions" onPress={onCancel} />
+        <Pressable style={las.overlay} accessibilityRole="button" accessibilityLabel={tr('telegraph.closeMessageActions')} onPress={onCancel} />
         <View style={las.sheet} onAccessibilityEscape={onCancel}>
           <View style={las.handle} />
-          <Text style={las.reportTitle}>Report this message</Text>
-          <Text style={las.reportSub}>What's wrong with this message?</Text>
+          <Text style={las.reportTitle}>{tr('telegraph.reportThisMessage')}</Text>
+          <Text style={las.reportSub}>{tr('telegraph.whatsWrongMessage')}</Text>
           {REPORT_MSG_REASONS.map((r) => (
             <Pressable
               key={r.code} accessibilityRole="radio" accessibilityLabel={r.label}
@@ -185,7 +185,7 @@ function LongPressActionSheet({
               style={las.detailInput}
               value={reportDetail}
               onChangeText={setReportDetail}
-              placeholder="Tell us more (optional)"
+              placeholder={tr('telegraph.tellUsMoreOptional')}
               placeholderTextColor={palette.mute}
               multiline
               maxLength={500}
@@ -193,16 +193,16 @@ function LongPressActionSheet({
           )}
           <Pressable
             style={[las.reportBtn, (!reportReason || reportSending) && las.reportBtnDisabled]}
-            accessibilityRole="button" accessibilityLabel="Submit Report" accessibilityState={{ busy: reportSending }}
+            accessibilityRole="button" accessibilityLabel={tr('telegraph.submitReport')} accessibilityState={{ busy: reportSending }}
             onPress={submitReport}
             disabled={!reportReason || reportSending}
           >
             {reportSending
               ? <ActivityIndicator size="small" color={color.onInk} />
-              : <Text style={las.reportBtnLabel}>Submit Report</Text>}
+              : <Text style={las.reportBtnLabel}>{tr('telegraph.submitReport')}</Text>}
           </Pressable>
           <Pressable style={las.backBtn} accessibilityRole="button" onPress={() => setShowReport(false)}>
-            <Text style={las.backLabel}>Back</Text>
+            <Text style={las.backLabel}>{tr('common.back')}</Text>
           </Pressable>
         </View>
       </Modal>
@@ -210,7 +210,7 @@ function LongPressActionSheet({
   }
   return (
     <Modal visible animationType="slide" transparent onRequestClose={onCancel} onDismiss={onDismiss}>
-      <Pressable style={las.overlay} accessibilityRole="button" accessibilityLabel="Close message actions" onPress={onCancel} />
+      <Pressable style={las.overlay} accessibilityRole="button" accessibilityLabel={tr('telegraph.closeMessageActions')} onPress={onCancel} />
       <View style={las.sheet} onAccessibilityEscape={onCancel}>
         <View style={las.handle} />
         {text.length > 0 && (
@@ -224,7 +224,7 @@ function LongPressActionSheet({
               if (key === 'copy') {
                 onClose();
                 await Clipboard.setStringAsync(text);
-                Alert.alert('Copied', 'Message copied to clipboard.');
+                Alert.alert(tr('common.copied'), tr('telegraph.messageCopiedToClipboard'));
               } else if (key === 'report') {
                 setShowReport(true);
               } else if (key === 'reply') {
@@ -235,7 +235,7 @@ function LongPressActionSheet({
                 onSave(message);
               } else {
                 onClose();
-                if (key === 'edit') onEdit?.(message); else if (key === 'history') onHistory?.(message); else Alert.alert(label, 'This feature is coming soon.');
+                if (key === 'edit') onEdit?.(message); else if (key === 'history') onHistory?.(message); else Alert.alert(label, tr('telegraph.thisFeatureComingSoon'));
               }
             }}
           >
@@ -248,10 +248,10 @@ function LongPressActionSheet({
             style={las.row} accessibilityRole="button"
             onPress={() => {
               onClose();
-              Alert.alert('Delete message', 'Remove this message for you? Others will still see it.', [
-                { text: 'Cancel', style: 'cancel' },
+              Alert.alert(tr('telegraph.deleteForEveryone'), tr('telegraph.deleteMessageEveryoneConversationDisappears'), [ // the server empties the one row that everybody reads
+                { text: tr('common.cancel'), style: 'cancel' },
                 {
-                  text: 'Delete',
+                  text: tr('telegraph.deleteForEveryone'),
                   style: 'destructive',
                   onPress: () => onDeleteForMe(message.id),
                 },
@@ -259,7 +259,7 @@ function LongPressActionSheet({
             }}
           >
             <Trash2 size={18} color="#EF4444" />
-            <Text style={[las.rowLabel, { color: '#EF4444' }]}>Delete for me</Text>
+            <Text style={[las.rowLabel, { color: '#EF4444' }]}>{tr('telegraph.deleteForEveryone')}</Text>
           </Pressable>
         )}
       </View>
@@ -339,7 +339,7 @@ function GroupMessageBubble({
         delayLongPress={300}
       >
         <Text style={[styles.bubbleText, { fontStyle: 'italic', color: mine ? palette.sentText + 'AA' : palette.mute }]}>
-          This message was deleted.
+          {tr('telegraph.thisMessageWasDeleted')}
         </Text>
       </Pressable>
     );
@@ -393,14 +393,14 @@ function GroupMessageBubble({
         {showLabel && (
           <View style={styles.translationRow}>
             {isPending ? (
-              <Text style={styles.transLabel}>Translating…</Text>
+              <Text style={styles.transLabel}>{tr('telegraph.translating')}</Text>
             ) : isTranslated && item.translationLabel ? (
               <Text style={styles.transLabel}>{item.translationLabel}</Text>
             ) : null}
             {item.canShowOriginal && autoTranslate && (
               <Pressable accessibilityRole="button" onPress={() => setShowOriginal((v) => !v)} hitSlop={8}>
                 <Text style={styles.transToggle}>
-                  {showOriginal ? 'Show translation' : 'Show original'}
+                  {showOriginal ? tr('telegraph.showTranslation') : tr('telegraph.showOriginal')}
                 </Text>
               </Pressable>
             )}
@@ -409,14 +409,14 @@ function GroupMessageBubble({
 
         {/* Translation unavailable */}
         {isTranslationFailed && (
-          <Text style={styles.transUnavailable}>Translation unavailable.</Text>
+          <Text style={styles.transUnavailable}>{tr('telegraph.translationUnavailable')}</Text>
         )}
       </Pressable>
       {/* Delivery status — sending / sent / failed (tap-to-retry) */}
       {mine && deliveryStatus === 'sending' && (
         <View style={styles.deliveryRow}>
           <Clock size={11} color={palette.mute} />
-          <Text style={styles.deliverySending}>Sending…</Text>
+          <Text style={styles.deliverySending}>{tr('common.sending')}</Text>
         </View>
       )}
       {mine && deliveryStatus === 'failed' && (
@@ -426,8 +426,8 @@ function GroupMessageBubble({
         </Pressable>
       )}
       {mine && deliveryStatus === 'failed' && onCancelPending && (
-        <Pressable accessibilityRole="button" accessibilityLabel="Stop retrying this message" onPress={onCancelPending} style={styles.deliveryRow} hitSlop={8}>
-          <Text style={styles.deliveryFailed}>Stop retrying</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('telegraph.stopRetryingThisMessage')} onPress={onCancelPending} style={styles.deliveryRow} hitSlop={8}>
+          <Text style={styles.deliveryFailed}>{tr('telegraph.stopRetrying')}</Text>
         </Pressable>
       )}
 
@@ -500,7 +500,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
   useFocusEffect(useCallback(() => () => notifyTyping(false), [notifyTyping]));
   const shouldAnimateMessage = useMessageEntranceGate();
 
-  const displayTitle = thread?.title ?? title ?? (type === 'trip' ? 'Trip Chat' : 'Circle Chat');
+  const displayTitle = thread?.title ?? title ?? (type === 'trip' ? tr('telegraph.tripChat') : tr('telegraph.circleChat'));
   const isNoAccess = state === 'no_access' || thread?.memberAccess === 'removed';
 
 
@@ -601,7 +601,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
 
   const Header = (
     <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-      <Pressable style={styles.backBtn} onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Back" hitSlop={8}>
+      <Pressable style={styles.backBtn} onPress={() => router.back()} accessibilityRole="button" accessibilityLabel={tr('common.back')} hitSlop={8}>
         <ArrowLeft size={20} color={palette.recvText} />
       </Pressable>
       <View style={[styles.headerIconBadge, type === 'circle' && { backgroundColor: palette.recvText }]}>
@@ -628,8 +628,8 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
           {memberCount === null && <Users size={9} color={palette.operational} />}
           <Text style={styles.headerMembersChip}>
             {memberCount !== null
-              ? `${memberCount} ${memberCount === 1 ? 'member' : 'members'}`
-              : (memberLabel ?? 'Members')}
+              ? tr('telegraph.members', { count: memberCount })
+              : (memberLabel ?? tr('telegraph.members2'))}
           </Text>
         </View>
       </Pressable>
@@ -638,18 +638,18 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
         <Pressable
           hitSlop={8}
           style={styles.headerIconBtn}
-          onPress={() => setShowTranslationSheet(true)} accessibilityRole="button" accessibilityLabel="Translation settings"
+          onPress={() => setShowTranslationSheet(true)} accessibilityRole="button" accessibilityLabel={tr('telegraph.translationSettings')}
         >
           <Languages size={18} color={autoTranslate ? palette.operational : palette.mute} />
         </Pressable>
         <Pressable
           hitSlop={8}
           style={styles.headerIconBtn}
-          accessibilityLabel={threadMuted ? 'Unmute thread' : 'Mute thread'}
+          accessibilityLabel={threadMuted ? tr('telegraph.unmuteThread') : tr('telegraph.muteThread')}
           onPress={async () => {
             const next = !threadMuted; const tid = thread?.id; // the THREAD id: `id` is the trip/circle id, so this used to mute nothing
-            const res = tid ? await muteThread(tid, next) : { ok: false as const, message: 'This conversation is not open yet.' };
-            if (res.ok) setThreadMuted(next); else Alert.alert(next ? 'Could not mute' : 'Could not unmute', res.message ?? 'Nothing was changed. Please try again.');
+            const res = tid ? await muteThread(tid, next) : { ok: false as const, message: tr('telegraph.thisConversationNotOpenYet') };
+            if (res.ok) setThreadMuted(next); else Alert.alert(next ? tr('telegraph.couldNotMute') : tr('telegraph.couldNotUnmute'), res.message ?? tr('telegraph.nothingChangedPleaseTryAgain'));
           }}
         >
           <VolumeX size={18} color={threadMuted ? palette.operational : palette.mute} />
@@ -675,8 +675,8 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
         {Header}{banner}
         <View style={styles.center}>
           <Text style={styles.stateIcon}>✉️</Text>
-          <Text style={styles.stateTitle}>Invite Pending</Text>
-          <Text style={styles.stateNote}>Accept the invite to join this chat.</Text>
+          <Text style={styles.stateTitle}>{tr('telegraph.invitePending')}</Text>
+          <Text style={styles.stateNote}>{tr('telegraph.acceptInviteJoinChat')}</Text>
         </View>
       </View>
     );
@@ -688,8 +688,8 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
         {Header}{banner}
         <View style={styles.center}>
           <Text style={styles.stateIcon}>🔒</Text>
-          <Text style={styles.stateTitle}>No longer a member</Text>
-          <Text style={styles.stateNote}>You no longer have access to this chat.</Text>
+          <Text style={styles.stateTitle}>{tr('telegraph.noLongerAMember')}</Text>
+          <Text style={styles.stateNote}>{tr('telegraph.youNoLongerHaveAccessChat')}</Text>
         </View>
       </View>
     );
@@ -700,9 +700,9 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
       <View style={styles.screen}>
         {Header}{banner}
         <View style={styles.center}>
-          <Text style={styles.stateNote}>{errorMessage ?? "Couldn't load chat. Try again."}</Text>
+          <Text style={styles.stateNote}>{errorMessage ?? tr('telegraph.couldntLoadChatTryAgain')}</Text>
           <Pressable style={styles.retryBtn} onPress={reload}>
-            <Text style={styles.retryText}>Try again</Text>
+            <Text style={styles.retryText}>{tr('common.tryAgain')}</Text>
           </Pressable>
         </View>
       </View>
@@ -719,7 +719,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
           <>
             <Pressable style={styles.quickBtn} onPress={() => router.push(`/trip/${id}` as any)}>
               <Globe size={12} color={palette.operational} />
-              <Text style={styles.quickBtnText}>View Trip</Text>
+              <Text style={styles.quickBtnText}>{tr('telegraph.viewTrip')}</Text>
             </Pressable>
             {/* Add Plan hidden until the in-chat plan flow is built (beta-audit) */}
           </>
@@ -727,7 +727,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
           <>
             <Pressable style={styles.quickBtn} onPress={() => router.push('/circle' as any)}>
               <Users size={12} color={palette.operational} />
-              <Text style={styles.quickBtnText}>View Circle</Text>
+              <Text style={styles.quickBtnText}>{tr('telegraph.viewCircle2')}</Text>
             </Pressable>
             {/* Share Discovery hidden until the picker flow is built (beta-audit) */}
           </>
@@ -738,7 +738,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
           "at the top of EACH conversation". Renders nothing when the pair (or
           crew) shares no canonical mutual state, and nothing when the read
           failed. */}
-      {thread?.id ? <SafetyModeBar threadId={thread.id} refreshKey={messages[messages.length - 1]?.id ?? null} senderLabel={(uid) => senderLabelFor(messages, uid, userId ?? null)} onModeChange={(m) => setSafetyQuiet(m.deprioritizeEntertainment)} onUnconfirmed={() => { void reload(); }} /> : null}{thread?.id ? <GroupSharedContext threadId={thread.id} /> : null}<TelegraphConnectionBanner />{/* §30A.15 */}
+      {thread?.id ? <SafetyModeBar threadId={thread.id} viewerId={userId ?? null} refreshKey={messages[messages.length - 1]?.id ?? null} senderLabel={(uid) => senderLabelFor(messages, uid, userId ?? null)} onModeChange={(m) => setSafetyQuiet(m.deprioritizeEntertainment)} onUnconfirmed={() => { void reload(); }} /> : null}{thread?.id ? <GroupSharedContext threadId={thread.id} /> : null}<TelegraphConnectionBanner />{/* §30A.15 */}
 
       <FlatList
         viewabilityConfig={CONVERSATION_VIEWABILITY}
@@ -752,11 +752,11 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
         ListEmptyComponent={
           <View style={styles.center}>
             <Text style={styles.emptyIcon}>💬</Text>
-            <Text style={styles.stateTitle}>Start the conversation</Text>
+            <Text style={styles.stateTitle}>{tr('telegraph.startTheConversation')}</Text>
             <Text style={styles.stateNote}>
               {type === 'trip'
-                ? 'Start the trip conversation.'
-                : 'Say something to your circle.'}
+                ? tr('telegraph.startTheTripConversation')
+                : tr('telegraph.saySomethingCircle')}
             </Text>
           </View>
         }
@@ -841,7 +841,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
               style={[styles.bubbleRow, mine && styles.bubbleRowMine]}
             >
               {!mine && (
-                <UserIdentityLink accessibilityLabel={m.senderName?.trim() || m.senderHandle || 'Message sender'}
+                <UserIdentityLink accessibilityLabel={m.senderName?.trim() || m.senderHandle || tr('telegraph.messageSender')}
                   userId={m.senderId}
                   handle={m.senderHandle}
                   currentUserId={userId}
@@ -870,7 +870,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
                 defaultShowOriginal={defaultShowOriginal}
                 deliveryStatus={mine ? (m.deliveryStatus ?? null) : null} sendFailure={mine ? (m.sendFailure ?? null) : null}
                 onRetry={mine && m.clientId ? () => retrySend(m.clientId!) : undefined}
-                onCancelPending={mine && m.clientId ? () => { void cancelSend(m.clientId!).catch(() => Alert.alert('Could not stop retrying', 'Try again when secure storage is available.')); } : undefined} linkPreview={linkPreviews.previewFor(m.id)}
+                onCancelPending={mine && m.clientId ? () => { void cancelSend(m.clientId!).catch(() => Alert.alert(tr('telegraph.couldNotStopRetrying'), tr('telegraph.tryAgainWhenSecureStorageAvailable'))); } : undefined} linkPreview={linkPreviews.previewFor(m.id)}
               />
             </MessageEntrance>
           );
@@ -880,16 +880,16 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
       />
 
       {viewport.away || viewport.newMessageCount > 0 ? <Pressable testID="chat-new-messages" accessibilityRole="button" onPress={viewport.jumpToLatest} style={styles.typingRow}>
-        <Text style={styles.typingText}>{viewport.newMessageCount > 0 ? `${viewport.newMessageCount} new message${viewport.newMessageCount === 1 ? '' : 's'} ↓` : 'Jump to latest ↓'}</Text>
+        <Text style={styles.typingText}>{viewport.newMessageCount > 0 ? tr('telegraph.newMessages', { count: viewport.newMessageCount }) : tr('telegraph.jumpToLatest')}</Text>
       </Pressable> : null}
 
       {/* Typing indicator */}
       {typingUserIds.length > 0 && dataSaver.mayLoad('typing') && (
         <View style={styles.typingRow} testID="chat-typing" accessibilityLiveRegion="polite">
           <Text style={styles.typingText}>
-            {typingUserIds.length === 1
-              ? 'Someone is typing…'
-              : `${typingUserIds.length} people are typing…`}
+            {tr('telegraph.peopleAreTyping', { count: typingUserIds.length }
+
+)}
           </Text>
         </View>
       )}
@@ -899,7 +899,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
         <View style={styles.failedBanner}>
           <AlertCircle size={14} color="#EF4444" />
           <Text style={styles.failedBannerText} numberOfLines={1}>
-            Failed to send: "{lastSentText}"
+            {tr('telegraph.failedToSend2', { lastSentText })}
           </Text>
           <Pressable
             style={styles.failedRetryBtn}
@@ -910,7 +910,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
             }}
           >
             <RefreshCw size={12} color="#EF4444" />
-            <Text style={styles.failedRetryText}>Retry</Text>
+            <Text style={styles.failedRetryText}>{tr('common.retry')}</Text>
           </Pressable>
         </View>
       )}
@@ -932,13 +932,13 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
             </Text>
             <Text style={styles.attachPreviewLabel} numberOfLines={1}>
               {mediaPicker.state === 'uploading'
-                ? `Uploading… ${Math.round((mediaPicker.uploadProgress ?? 0) * 100)}%`
+                ? tr('telegraph.uploading', { uploadProgress: Math.round((mediaPicker.uploadProgress ?? 0) * 100) })
                 : mediaPicker.state === 'failed'
-                ? (mediaPicker.uploadError ?? 'Upload failed — tap retry')
-                : mediaPicker.media.mediaType === 'video' ? 'Video attached' : 'Image attached'}
+                ? (mediaPicker.uploadError ?? tr('telegraph.uploadFailedTapRetry'))
+                : mediaPicker.media.mediaType === 'video' ? tr('telegraph.videoAttached') : tr('telegraph.imageAttached')}
             </Text>
           </View>
-          <Pressable onPress={mediaPicker.clearMedia} accessibilityRole="button" accessibilityLabel="Remove attachment" hitSlop={8}>
+          <Pressable onPress={mediaPicker.clearMedia} accessibilityRole="button" accessibilityLabel={tr('telegraph.removeAttachment')} hitSlop={8}>
             <X size={16} color={palette.mute} />
           </Pressable>
         </View>
@@ -949,13 +949,13 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
           <View style={styles.replyBarAccent} />
           <View style={{ flex: 1 }}>
             <Text style={styles.replyBarSender} numberOfLines={1}>
-              {replyingTo.senderName ?? 'Someone'}
+              {replyingTo.senderName ?? tr('common.someone')}
             </Text>
             <Text style={styles.replyBarBody} numberOfLines={1}>
               {actionPreview(replyingTo) ?? replyingTo.body ?? ''}
             </Text>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="Cancel reply" onPress={() => setReplyingTo(null)} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('telegraph.cancelReply')} onPress={() => setReplyingTo(null)} hitSlop={8}>
             <X size={16} color={palette.mute} />
           </Pressable>
         </View>
@@ -971,21 +971,21 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
         <Pressable style={styles.pickerOverlay} onPress={() => setShowMediaPickerSheet(false)} />
         <View style={[styles.pickerSheet, { paddingBottom: Math.max(insets.bottom, 20) }]}>
           <View style={styles.pickerHandle} />
-          <Text style={styles.pickerTitle}>Attach media</Text>
+          <Text style={styles.pickerTitle}>{tr('telegraph.attachMedia')}</Text>
           <Pressable style={styles.pickerRow} onPress={async () => { setShowMediaPickerSheet(false); await mediaPicker.pickFromLibrary(); }}>
             <Text style={styles.pickerRowIcon}>🖼️</Text>
-            <Text style={styles.pickerRowLabel}>Photo Library</Text>
+            <Text style={styles.pickerRowLabel}>{tr('telegraph.photoLibrary')}</Text>
           </Pressable>
           <Pressable style={styles.pickerRow} onPress={async () => { setShowMediaPickerSheet(false); await mediaPicker.pickFromCamera(); }}>
             <Text style={styles.pickerRowIcon}>📷</Text>
-            <Text style={styles.pickerRowLabel}>Camera</Text>
+            <Text style={styles.pickerRowLabel}>{tr('telegraph.camera')}</Text>
           </Pressable>
           <Pressable style={styles.pickerRow} onPress={async () => { setShowMediaPickerSheet(false); await mediaPicker.pickVideo(); }}>
             <Text style={styles.pickerRowIcon}>🎬</Text>
-            <Text style={styles.pickerRowLabel}>Video Library</Text>
+            <Text style={styles.pickerRowLabel}>{tr('telegraph.videoLibrary')}</Text>
           </Pressable>
           <Pressable style={styles.pickerCancelRow} onPress={() => setShowMediaPickerSheet(false)}>
-            <Text style={styles.pickerCancelLabel}>Cancel</Text>
+            <Text style={styles.pickerCancelLabel}>{tr('common.cancel')}</Text>
           </Pressable>
         </View>
       </Modal>
@@ -993,13 +993,13 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
       <View style={[styles.compose, { paddingBottom: Math.max(insets.bottom, 8) }]}>
         {isNoAccess ? (
           <View style={styles.noAccessBar}>
-            <Text style={styles.noAccessText}>You no longer have access to this chat.</Text>
+            <Text style={styles.noAccessText}>{tr('telegraph.youNoLongerHaveAccessChat')}</Text>
           </View>
         ) : (
           <>
             <Pressable
               style={styles.composeIconBtn}
-              onPress={() => setShowMediaPickerSheet(true)} accessibilityRole="button" accessibilityLabel="Attach media"
+              onPress={() => setShowMediaPickerSheet(true)} accessibilityRole="button" accessibilityLabel={tr('telegraph.attachMedia')}
               hitSlop={6}
             >
               <Paperclip size={18} color={mediaPicker.media ? palette.operational : palette.mute} />
@@ -1008,7 +1008,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
             <MentionInput
               ref={mentionRef}
               style={styles.inputField}
-              placeholder="Write a Telegraph…"
+              placeholder={tr('telegraph.writeATelegraph')}
               placeholderTextColor={palette.faint}
               value={input}
               onChangeText={(text) => { setInput(text); notifyTyping(text.trim().length > 0 && dataSaver.mayLoad('typing')); }}
@@ -1036,7 +1036,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
                   ((input.trim() || mediaPicker.media) && !sending) ? styles.sendBtnActive : styles.sendBtnDisabled,
                 ]}
                 onPress={handleSend}
-                accessibilityRole="button" accessibilityLabel="Send message"
+                accessibilityRole="button" accessibilityLabel={tr('telegraph.sendMessage')}
                 accessibilityState={{ busy: sending }}
                 disabled={(!input.trim() && !mediaPicker.media) || sending}
               >
@@ -1067,9 +1067,9 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
           setActionMsg(null);
           if (!tid) return;
           saveMessage(tid, msg.id).then((r) => {
-            if (r.ok) Alert.alert('Saved', 'Message saved to your collection.', [{ text: 'OK' }, { text: 'View saved', onPress: () => router.push('/messages/saved' as never) }]);
+            if (r.ok) Alert.alert(tr('telegraph.saved'), tr('telegraph.messageSavedCollection'), [{ text: tr('common.ok') }, { text: tr('telegraph.viewSaved'), onPress: () => router.push('/messages/saved' as never) }]);
             // A failed save used to be silent here; the person believed it was kept.
-            else Alert.alert('Not saved', r.message ?? 'We could not save that message. Please try again.');
+            else Alert.alert(tr('common.notSaved'), r.message ?? tr('telegraph.weCouldNotSaveMessagePleaseTry'));
           });
         }}
         // Trip and circle chats are never end-to-end encrypted (only direct threads can be).
@@ -1147,9 +1147,9 @@ const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
   headerTagRow: { flexDirection: 'row', alignItems: 'center', marginTop: 2, gap: 3 },
   headerTag: { ...t.stamp, fontFamily: 'Courier', color: p.mute, fontSize: 10, letterSpacing: 0.4 },
   headerMembersChip: { ...t.stamp, fontFamily: 'Courier', color: p.operational, fontSize: 10, letterSpacing: 0.4 },
-  avatarStack: { flexDirection: 'row', alignItems: 'center', marginRight: 2 },
+  avatarStack: { flexDirection: 'row', alignItems: 'center', marginEnd: 2 },
   stackAvatar: { width: icon.s16, height: icon.s16, borderRadius: icon.s16 / 2, borderWidth: 1, borderColor: p.surfaceRaised },
-  stackAvatarOverlap: { marginLeft: -6 },
+  stackAvatarOverlap: { marginStart: -6 },
   stackAvatarFallback: { backgroundColor: p.haze, alignItems: 'center', justifyContent: 'center' },
   stackAvatarInitial: { fontSize: 8, fontWeight: '700', color: p.recvText },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 2, flexShrink: 0 },
@@ -1191,9 +1191,9 @@ const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
     backgroundColor: p.recvBubble,
     borderWidth: 1,
     borderColor: p.recvBorder,
-    borderBottomLeftRadius: TG_SPACING.bubbleTail,
+    borderBottomStartRadius: TG_SPACING.bubbleTail,
   },
-  bubbleMine: { backgroundColor: p.sentBubble, borderBottomRightRadius: TG_SPACING.bubbleTail },
+  bubbleMine: { backgroundColor: p.sentBubble, borderBottomEndRadius: TG_SPACING.bubbleTail },
 
   senderName: { ...t.stamp, fontFamily: 'Courier', color: p.mute, fontSize: 10, marginBottom: 2, letterSpacing: 0.2 },
 
@@ -1203,10 +1203,10 @@ const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
   bubbleTime: { ...t.stamp, fontFamily: 'Courier', color: p.faint, fontSize: 10, marginTop: 2, textAlign: 'right' },
   bubbleTimeMine: { color: p.sentTextMute },
 
-  receiptRow: { flexDirection: 'row', alignItems: 'center', gap: 3, alignSelf: 'flex-end', marginTop: 2, paddingRight: 2 },
+  receiptRow: { flexDirection: 'row', alignItems: 'center', gap: 3, alignSelf: 'flex-end', marginTop: 2, paddingEnd: 2 },
   receiptSent: { fontSize: 10, color: p.operational, fontFamily: 'Courier' },
 
-  deliveryRow: { flexDirection: 'row', alignItems: 'center', gap: 3, alignSelf: 'flex-end', marginTop: 2, paddingRight: 2 },
+  deliveryRow: { flexDirection: 'row', alignItems: 'center', gap: 3, alignSelf: 'flex-end', marginTop: 2, paddingEnd: 2 },
   deliverySending: { fontSize: 10, color: p.mute, fontFamily: 'Courier' },
   deliverySent: { fontSize: 10, color: p.operational, fontFamily: 'Courier' },
   deliveryFailed: { fontSize: 10, color: '#EF4444', fontFamily: 'Courier', fontWeight: '600' },
@@ -1318,7 +1318,7 @@ const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
     borderColor: p.scheme === 'dark' ? '#6B2B2B' : '#FECACA',
   },
   failedRetryText: { ...t.stamp, color: '#EF4444', fontSize: 10, fontWeight: '600' },
-  readerAvatarRow: { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-end', marginTop: 2, paddingRight: 2 },
+  readerAvatarRow: { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-end', marginTop: 2, paddingEnd: 2 },
   readerAvatar: { width: icon.s14, height: icon.s14, borderRadius: icon.s14 / 2, backgroundColor: p.haze },
 
   replyBar: {
@@ -1400,3 +1400,14 @@ const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
   replyQuoteSender: { ...t.stamp, color: p.operational, fontWeight: '600', marginBottom: 1 },
   replyQuoteBody: { ...t.small, color: p.recvText, fontSize: 12, lineHeight: 16 },
 });
+
+/** The reasons as the moderators read them, whoever reports. The person chooses among REPORT_MSG_REASONS, in their own language. */
+const FILED_AS: Partial<Record<ReasonCode, string>> & { other: string } = {
+  spam: 'Spam or misleading', // i18n-ignore: for the moderators
+  harassment: 'Harassment or bullying', // i18n-ignore: for the moderators
+  hate_speech: 'Hate speech', // i18n-ignore: for the moderators
+  violence: 'Violent or dangerous content', // i18n-ignore: for the moderators
+  nudity: 'Nudity or sexual content', // i18n-ignore: for the moderators
+  misinformation: 'Misinformation', // i18n-ignore: for the moderators
+  other: 'Something else', // i18n-ignore: for the moderators
+};

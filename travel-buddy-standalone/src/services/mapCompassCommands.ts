@@ -29,7 +29,7 @@
  * gateway, and /map/search normalises three (see
  * docs/architecture/mobile-reachability-ledger.md, "The two map leads").
  */
-import { freshToken } from './apiToken.ts';
+import { freshToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts';
 
 export type MapCommand =
   | { type: 'set-viewport'; lat: number; lng: number; radiusKm: number; label?: string }
@@ -93,7 +93,7 @@ export async function requestMapCommands(
   opts?: { fetchImpl?: typeof fetch; baseUrl?: string; token?: string | null },
 ): Promise<MapCommandResult> {
   const base = opts?.baseUrl ?? process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
-  if (!base) return { ok: false, message: 'Not configured' };
+  if (!base) return { ok: false, message: tr('compass.notConfigured') };
   let token: string | null = opts?.token !== undefined ? opts.token : null;
   if (opts?.token === undefined) {
     try { token = await freshToken(); } catch { token = null; }
@@ -118,7 +118,7 @@ export async function requestMapCommands(
       },
     };
   } catch (e) {
-    return { ok: false, message: e instanceof Error ? e.message : 'Network error' };
+    return { ok: false, message: e instanceof Error ? e.message : tr('common.networkError') };
   }
 }
 

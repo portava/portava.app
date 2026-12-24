@@ -3,7 +3,7 @@ import { Pressable, Text } from 'react-native';
 import { usePrivateFocusEffect } from '../../hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import { getTelegraphChatSettings, updateTelegraphChatSettings, type TelegraphChatSettings } from '../../services/telegraphChat.ts';
-import { color, space } from '../../theme/tokens.ts';
+import { color, space } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 type Field = keyof TelegraphChatSettings;
 type State = { settings: TelegraphChatSettings | null; status: 'loading' | 'ready' | 'saving' | 'failed' };
@@ -49,12 +49,12 @@ export function useTelegraphSettings(viewer: string | null) {
   }, [viewer, attempt]));
   const status = state.status === 'failed' ? (
     <Pressable accessibilityRole="button" onPress={() => setAttempt(n => n + 1)} style={{paddingVertical:space.sm}}>
-      <Text accessibilityRole="alert" style={{color:color.ink}}>Couldn’t confirm chat settings.</Text>
-      <Text style={{color:color.deep}}>Check settings again</Text>
+      <Text accessibilityRole="alert" style={{color:color.ink}}>{tr('settings.chatUnconfirmed')}</Text>
+      <Text style={{color:color.deep}}>{tr('settings.chatCheckAgain')}</Text>
     </Pressable>
   ) : state.status === 'ready' ? null : (
     <Text accessibilityLiveRegion="polite" style={{color:color.mute}}>
-      {state.status === 'saving' ? 'Saving chat settings…' : 'Checking chat settings…'}
+      {state.status === 'saving' ? tr('settings.chatSaving') : tr('settings.chatChecking')}
     </Text>
   );
   // Capture the current handler. A retained press from another visit must

@@ -32,14 +32,14 @@ export function checkInWindow(
   endsAt: string | null | undefined,
   now: number = Date.now(),
 ): CheckInWindow {
-  if (!CHECKIN_STATES.has(String(state ?? ''))) return { status: 'closed', reason: 'Check-in is closed for this event' };
+  if (!CHECKIN_STATES.has(String(state ?? ''))) return { status: 'closed', reason: tr('events.checkClosedEvent') };
   const startMs = startsAt ? Date.parse(startsAt) : NaN;
-  if (Number.isNaN(startMs)) return { status: 'closed', reason: 'This event has no start time yet' };
+  if (Number.isNaN(startMs)) return { status: 'closed', reason: tr('events.thisEventHasNoStartTimeYet') };
   const opensAt = startMs - CHECKIN_OPENS_BEFORE_START_MS;
   if (now < opensAt) return { status: 'not_yet', opensAt };
   const endParsed = endsAt ? Date.parse(endsAt) : NaN;
   const endMs = Number.isNaN(endParsed) ? startMs + CHECKIN_ASSUMED_DURATION_MS : endParsed;
-  if (now > endMs + CHECKIN_GRACE_AFTER_END_MS) return { status: 'closed', reason: 'Check-in has closed for this event' };
+  if (now > endMs + CHECKIN_GRACE_AFTER_END_MS) return { status: 'closed', reason: tr('events.checkHasClosedEvent') };
   return { status: 'open' };
 }
 
@@ -91,3 +91,5 @@ export function readAttendanceTimes(state: unknown): {
     noShowAt:    pick('noShowAt', 'no_show_at'),
   };
 }
+
+import { tr } from '../i18n/index.ts';

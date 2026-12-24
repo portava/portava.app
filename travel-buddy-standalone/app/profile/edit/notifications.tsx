@@ -19,23 +19,23 @@ import type { NotificationCategory } from '../../../src/services/notifications';
 import {
   SettingsScreen, SettingsSection, SettingsRow, SettingsDivider, ToggleRow,
 } from '../../../src/components/settings/SettingsUI';
-import { getDeviceTimezone } from '../../../src/services/pushTokenService';
+import { getDeviceTimezone } from '../../../src/services/pushTokenService'; import { formatStoredClock, parseTypedInteger, tr } from '../../../src/i18n/index.ts'; import { ltrBox } from '../../../src/i18n/direction';
 
 const CATEGORY_LABELS: Record<NotificationCategory, { label: string; description: string }> = {
-  plans:       { label: 'Plans',        description: 'Plan items, approvals, check-ins' },
-  trips:       { label: 'Trips',        description: 'Invites, membership changes, reminders' },
-  telegraph:   { label: 'Telegraph',    description: 'Messages and message requests' },
-  safe_return: { label: 'Safe Return',  description: 'Safety check-ins and alerts' },
-  location:    { label: 'Location',     description: 'Arrivals, nearby travelers, live share' },
-  trip_crew:   { label: 'Trip Crew',    description: 'Friend requests, circle invites, nudges' },
-  compass:     { label: 'Compass AI',   description: 'Recommendations, warnings, daily briefs' },
-  pulse:       { label: 'City Pulse',   description: 'Posts, likes, comments, highlights' },
-  passport:    { label: 'Passport',     description: 'Stamps, milestones, profile views' },
-  hidden_gems: { label: 'Hidden Gems',  description: 'Place saves, approvals, nearby gems' },
-  trust:       { label: 'Trust',        description: 'Reliability score changes, reports' },
-  airport:     { label: 'Airport Mode', description: 'Layover tips, nearby travelers' },
-  admin:       { label: 'Admin',        description: 'Account notices and moderation actions' },
-  rent_buddy:  { label: 'Buddy Requests', description: 'New traveler requests matching your buddy profile' },
+  plans:       { label: tr('profile.plans'),        description: tr('profile.planItemsApprovalsCheckIns') },
+  trips:       { label: tr('passport.tripsLabel'),        description: tr('profile.invitesMembershipChangesReminders') },
+  telegraph:   { label: tr('profile.telegraph'),    description: tr('profile.messagesAndMessageRequests') },
+  safe_return: { label: tr('profile.safeReturn'),  description: tr('profile.safetyCheckInsAlerts') },
+  location:    { label: tr('profile.location'),     description: tr('profile.arrivalsNearbyTravelersLiveShare') },
+  trip_crew:   { label: tr('profile.tripCrew'),    description: tr('profile.friendRequestsCircleInvitesNudges') },
+  compass:     { label: tr('profile.compassAi'),   description: tr('profile.recommendationsWarningsDailyBriefs') },
+  pulse:       { label: tr('profile.cityPulse'),   description: tr('profile.postsLikesCommentsHighlights') },
+  passport:    { label: tr('profile.passport'),     description: tr('profile.stampsMilestonesProfileViews') },
+  hidden_gems: { label: tr('profile.hiddenGemsTitle'),  description: tr('profile.placeSavesApprovalsNearbyGems') },
+  trust:       { label: tr('profile.trust'),        description: tr('profile.reliabilityScoreChangesReports') },
+  airport:     { label: tr('profile.airportMode'), description: tr('profile.layoverTipsNearbyTravelers') },
+  admin:       { label: tr('profile.admin'),        description: tr('profile.accountNoticesModerationActions') },
+  rent_buddy:  { label: tr('profile.buddyRequests'), description: tr('profile.newTravelerRequestsMatchingBuddyProfile') },
 };
 
 /**
@@ -44,13 +44,13 @@ const CATEGORY_LABELS: Record<NotificationCategory, { label: string; description
  * dropped and no new categories are invented.
  */
 const CATEGORY_GROUPS: { title: string; categories: NotificationCategory[] }[] = [
-  { title: 'Social activity',      categories: ['pulse', 'trip_crew', 'passport'] },
-  { title: 'Telegraph & messages', categories: ['telegraph'] },
-  { title: 'Trips & Events',       categories: ['trips', 'plans'] },
-  { title: 'Safety alerts',        categories: ['safe_return', 'trust', 'admin'] },
-  { title: 'Buddy marketplace',    categories: ['rent_buddy'] },
-  { title: 'Reminders',            categories: ['location', 'airport'] },
-  { title: 'Marketing',            categories: ['compass', 'hidden_gems'] },
+  { title: tr('profile.socialActivity'),      categories: ['pulse', 'trip_crew', 'passport'] },
+  { title: tr('profile.telegraphMessages'), categories: ['telegraph'] },
+  { title: tr('profile.tripsEvents'),       categories: ['trips', 'plans'] },
+  { title: tr('profile.safetyAlerts'),        categories: ['safe_return', 'trust', 'admin'] },
+  { title: tr('profile.buddyMarketplace'),    categories: ['rent_buddy'] },
+  { title: tr('profile.reminders'),            categories: ['location', 'airport'] },
+  { title: tr('profile.marketing'),            categories: ['compass', 'hidden_gems'] },
 ];
 
 // ── QuietTimePicker (preserved from legacy) ─────────────────────────────────
@@ -67,8 +67,8 @@ function QuietTimePicker({
   const [mm, setMm] = useState(value.split(':')[1] ?? '00');
 
   const handleSave = useCallback(() => {
-    const h = Math.min(23, Math.max(0, parseInt(hh, 10) || 0));
-    const m = Math.min(59, Math.max(0, parseInt(mm, 10) || 0));
+    const h = Math.min(23, Math.max(0, parseTypedInteger(hh) ?? 0));
+    const m = Math.min(59, Math.max(0, parseTypedInteger(mm) ?? 0));
     onSave(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
     onClose();
   }, [hh, mm, onSave, onClose]);
@@ -79,10 +79,10 @@ function QuietTimePicker({
         <Pressable accessible={false} style={pk.overlay} onPress={onClose}>
           <Pressable accessible={false} accessibilityViewIsModal style={pk.sheet} onPress={() => {}}>
             <Text accessibilityRole="header" style={pk.label}>{label}</Text>
-            <View style={pk.inputs}>
+            <View style={[pk.inputs, ltrBox()]}>{/* 22:00 has the hours on the left in every language */}
               <TextInput
                 style={pk.input}
-                accessibilityLabel={`${label}, hours`}
+                accessibilityLabel={tr('profile.hours', { label })}
                 value={hh}
                 onChangeText={setHh}
                 keyboardType="number-pad"
@@ -93,7 +93,7 @@ function QuietTimePicker({
               <Text style={pk.colon}>:</Text>
               <TextInput
                 style={pk.input}
-                accessibilityLabel={`${label}, minutes`}
+                accessibilityLabel={tr('profile.minutes', { label })}
                 value={mm}
                 onChangeText={setMm}
                 keyboardType="number-pad"
@@ -104,10 +104,10 @@ function QuietTimePicker({
             </View>
             <View style={pk.actions}>
               <Pressable accessibilityRole="button" onPress={onClose} style={pk.cancelBtn}>
-                <Text style={pk.cancelText}>Cancel</Text>
+                <Text style={pk.cancelText}>{tr('common.cancel')}</Text>
               </Pressable>
               <Pressable accessibilityRole="button" onPress={handleSave} style={pk.saveBtn}>
-                <Text style={pk.saveText}>Save</Text>
+                <Text style={pk.saveText}>{tr('common.save')}</Text>
               </Pressable>
             </View>
           </Pressable>
@@ -162,10 +162,10 @@ function CategoryRow({
       {expanded && (
         <View style={st.channels}>
           <View style={st.channelRow}>
-            <Text style={st.channelLabel}>In-app</Text>
+            <Text style={st.channelLabel}>{tr('profile.inApp')}</Text>
             <Switch
               accessibilityState={{ checked: catPref?.inAppEnabled ?? true, disabled: saving }}
-              accessibilityLabel={`${info.label}, in-app`}
+              accessibilityLabel={tr('profile.inApp2', { label: info.label })}
               disabled={saving}
               value={catPref?.inAppEnabled ?? true}
               onValueChange={(v) => onChannelToggle('inAppEnabled', v)}
@@ -174,10 +174,10 @@ function CategoryRow({
             />
           </View>
           <View style={st.channelRow}>
-            <Text style={st.channelLabel}>Push</Text>
+            <Text style={st.channelLabel}>{tr('profile.push')}</Text>
             <Switch
               accessibilityState={{ checked: catPref?.pushEnabled ?? true, disabled: saving || !pushEnabled }}
-              accessibilityLabel={`${info.label}, push`}
+              accessibilityLabel={tr('profile.push2', { label: info.label })}
               value={catPref?.pushEnabled ?? true}
               onValueChange={(v) => onChannelToggle('pushEnabled', v)}
               trackColor={{ true: PP.inkLight, false: PP.paperShadow }}
@@ -186,10 +186,10 @@ function CategoryRow({
             />
           </View>
           <View style={st.channelRow}>
-            <Text style={st.channelLabel}>Digest</Text>
+            <Text style={st.channelLabel}>{tr('profile.digest')}</Text>
             <Switch
               accessibilityState={{ checked: catPref?.digestEnabled ?? false, disabled: saving || !digestsEnabled }}
-              accessibilityLabel={`${info.label}, digest`}
+              accessibilityLabel={tr('profile.digest2', { label: info.label })}
               value={catPref?.digestEnabled ?? false}
               onValueChange={(v) => onChannelToggle('digestEnabled', v)}
               trackColor={{ true: PP.inkLight, false: PP.paperShadow }}
@@ -247,7 +247,7 @@ function NotificationSettings({ settings }: { settings: ReturnType<typeof useNot
 
   if (loading) {
     return (
-      <SettingsScreen title="Notifications">
+      <SettingsScreen title={tr('profile.notifications')}>
         <View style={st.center}>
           <ActivityIndicator size="large" color={PP.inkLight} />
         </View>
@@ -259,47 +259,47 @@ function NotificationSettings({ settings }: { settings: ReturnType<typeof useNot
   const feedback = error ? (
     <View style={st.center}>
       <Text accessibilityRole="alert">{error}</Text>
-      <Pressable accessibilityRole="button" onPress={reload} hitSlop={8}><Text>Retry</Text></Pressable>
+      <Pressable accessibilityRole="button" onPress={reload} hitSlop={8}><Text>{tr('common.retry')}</Text></Pressable>
     </View>
   ) : null;
-  if (!prefs) return <SettingsScreen title="Notifications">{feedback}</SettingsScreen>;
+  if (!prefs) return <SettingsScreen title={tr('profile.notifications')}>{feedback}</SettingsScreen>;
 
   return (
     <SettingsScreen
-      title="Notifications"
-      right={saving ? <ActivityIndicator accessibilityLabel="Saving notification settings" size="small" color={PP.inkLight} /> : undefined}
+      title={tr('profile.notifications')}
+      right={saving ? <ActivityIndicator accessibilityLabel={tr('profile.savingNotificationSettings')} size="small" color={PP.inkLight} /> : undefined}
     >
       {feedback}
       {/* Delivery */}
-      <SettingsSection title="Delivery" subtitle="Where notifications reach you.">
+      <SettingsSection title={tr('profile.delivery')} subtitle={tr('profile.whereNotificationsReachYou')}>
         <ToggleRow
           disabled={saving}
-          title="Push notifications"
-          subtitle="Receive alerts on your device"
+          title={tr('profile.pushNotifications')}
+          subtitle={tr('profile.receiveAlertsDevice')}
           value={prefs.pushEnabled}
           onValueChange={(v) => handleGlobalToggle('pushEnabled', v)}
         />
         <SettingsDivider />
         <ToggleRow
           disabled={saving}
-          title="Email notifications"
-          subtitle="Receive alerts via email"
+          title={tr('profile.emailNotifications')}
+          subtitle={tr('profile.receiveAlertsViaEmail')}
           value={prefs.emailEnabled}
           onValueChange={(v) => handleGlobalToggle('emailEnabled', v)}
         />
         <SettingsDivider />
         <ToggleRow
           disabled={saving}
-          title="In-app notifications"
-          subtitle="Show in the Activity Center"
+          title={tr('profile.inAppNotifications')}
+          subtitle={tr('profile.showActivityCenter')}
           value={prefs.inAppEnabled}
           onValueChange={(v) => handleGlobalToggle('inAppEnabled', v)}
         />
         <SettingsDivider />
         <ToggleRow
           disabled={saving}
-          title="Daily digests"
-          subtitle="A once-daily summary instead of individual alerts"
+          title={tr('profile.dailyDigests')}
+          subtitle={tr('profile.aOnceDailySummaryInsteadIndividualAlerts')}
           value={prefs.digestsEnabled}
           onValueChange={(v) => handleGlobalToggle('digestsEnabled', v)}
         />
@@ -307,29 +307,29 @@ function NotificationSettings({ settings }: { settings: ReturnType<typeof useNot
 
       {/* Safety override */}
       <SettingsSection
-        title="Safety override"
-        subtitle="Urgent notifications — like Safe Return alerts and account notices — are always delivered, even when push is off. This keeps you reachable in situations that matter."
+        title={tr('profile.safetyOverride')}
+        subtitle={tr('profile.urgentNotificationsLikeSafeReturnAlerts')}
       >
         <ToggleRow
           disabled={saving}
-          title="Safety override enabled"
+          title={tr('profile.safetyOverrideEnabled')}
           value={prefs.safetyOverride}
           onValueChange={(v) => handleGlobalToggle('safetyOverride', v)}
         />
       </SettingsSection>
 
       {/* Quiet hours */}
-      <SettingsSection title="Quiet hours" subtitle="Suppress push during your quiet window.">
+      <SettingsSection title={tr('profile.quietHours')} subtitle={tr('profile.suppressPushDuringQuietWindow')}>
         <View style={st.tzRow}>
           <Text style={st.tzText}>
-            {`Quiet hours use ${prefs.timezone ? 'your saved timezone' : 'your device timezone'}: ${prefs.timezone ?? getDeviceTimezone() ?? 'unknown'}`}
+            {prefs.timezone ? tr('profile.quietHoursUseSavedTimezone', { timezone: prefs.timezone ?? getDeviceTimezone() ?? tr('profile.unknown') }) : tr('profile.quietHoursUseDeviceTimezone', { timezone: prefs.timezone ?? getDeviceTimezone() ?? tr('profile.unknown') })}
           </Text>
         </View>
         <SettingsDivider />
         <ToggleRow
           disabled={saving}
-          title="Enable quiet hours"
-          subtitle="Suppress push during your quiet window"
+          title={tr('profile.enableQuietHours')}
+          subtitle={tr('profile.suppressPushDuringQuietWindow2')}
           value={prefs.quietHoursEnabled}
           onValueChange={(v) => handleGlobalToggle('quietHoursEnabled', v)}
         />
@@ -337,25 +337,25 @@ function NotificationSettings({ settings }: { settings: ReturnType<typeof useNot
           <>
             <SettingsDivider />
             <SettingsRow
-              title="Start"
+              title={tr('profile.start')}
               disabled={saving}
               onPress={() => setEditingTime('start')}
               right={
                 <View style={st.timeBtn}>
-                  <Text style={st.timeDisplay}>{prefs.quietStart}</Text>
-                  <Text style={st.timeEdit}>Edit</Text>
+                  <Text style={st.timeDisplay}>{formatStoredClock(prefs.quietStart)}</Text>
+                  <Text style={st.timeEdit}>{tr('common.edit')}</Text>
                 </View>
               }
             />
             <SettingsDivider />
             <SettingsRow
-              title="End"
+              title={tr('profile.end')}
               disabled={saving}
               onPress={() => setEditingTime('end')}
               right={
                 <View style={st.timeBtn}>
-                  <Text style={st.timeDisplay}>{prefs.quietEnd}</Text>
-                  <Text style={st.timeEdit}>Edit</Text>
+                  <Text style={st.timeDisplay}>{formatStoredClock(prefs.quietEnd)}</Text>
+                  <Text style={st.timeEdit}>{tr('common.edit')}</Text>
                 </View>
               }
             />
@@ -364,19 +364,19 @@ function NotificationSettings({ settings }: { settings: ReturnType<typeof useNot
       </SettingsSection>
 
       {/* Previews */}
-      <SettingsSection title="Previews" subtitle="What shows inside notification banners.">
+      <SettingsSection title={tr('profile.previews')} subtitle={tr('profile.whatShowsInsideNotificationBanners')}>
         <ToggleRow
           disabled={saving}
-          title="Message previews"
-          subtitle="Show sender name and preview text in push"
+          title={tr('profile.messagePreviews')}
+          subtitle={tr('profile.showSenderNamePreviewTextPush')}
           value={prefs.messagePreviews}
           onValueChange={(v) => handleGlobalToggle('messagePreviews', v)}
         />
         <SettingsDivider />
         <ToggleRow
           disabled={saving}
-          title="Location-sensitive previews"
-          subtitle="Include location context in notifications"
+          title={tr('profile.locationSensitivePreviews')}
+          subtitle={tr('profile.includeLocationContextNotifications')}
           value={prefs.locationPreviews}
           onValueChange={(v) => handleGlobalToggle('locationPreviews', v)}
         />
@@ -407,7 +407,7 @@ function NotificationSettings({ settings }: { settings: ReturnType<typeof useNot
       {editingTime && prefs.quietHoursEnabled && (
         <QuietTimePicker
           key={editingTime}
-          label={editingTime === 'start' ? 'Quiet hours start' : 'Quiet hours end'}
+          label={editingTime === 'start' ? tr('profile.quietHoursStart') : tr('profile.quietHoursEnd')}
           value={editingTime === 'start' ? prefs.quietStart : prefs.quietEnd}
           onClose={() => setEditingTime(null)}
           onSave={(tm) => handleQuietTimeSave(editingTime, tm)}

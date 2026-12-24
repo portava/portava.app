@@ -14,7 +14,7 @@ import type { ShowcaseStamp } from '../../services/stampShowcase.ts';
 import { color, space, radius, type as t, dot} from '../../theme/tokens.ts';
 import { RARITY_COLORS, normalizeRarity, hasGlowRing } from '../../lib/stampRarity.ts';
 import { UniversalStampArtwork } from './UniversalStampArtwork.tsx';
-import type { PassportStamp } from '../../types/models.ts';
+import type { PassportStamp } from '../../types/models.ts'; import { tr } from '../../i18n/index.ts';
 
 const CARD_SIZE = 72;
 
@@ -41,7 +41,7 @@ function toLegacyShowcase(item: ShowcaseStamp): PassportStamp {
   return {
     id: item.userStampId,
     kind,
-    label: item.titleOverride ?? item.definition?.name ?? 'Stamp',
+    label: item.titleOverride ?? item.definition?.name ?? tr('stamps.stamp'),
     earnedAt: item.earnedAt,
     universalArtworkUrl: item.definition?.artworkUrl ?? undefined,
     city: item.city,
@@ -56,7 +56,7 @@ function ShowcaseCard({ item, onPress, anim }: {
 }) {
   const rarity = normalizeRarity(item.definition?.rarity);
   const rarityColor = RARITY_COLORS[rarity].ring;
-  const label = item.titleOverride ?? item.definition?.name ?? 'Stamp';
+  const label = item.titleOverride ?? item.definition?.name ?? tr('stamps.stamp');
   const showGlow = hasGlowRing(rarity);
   const legacy = toLegacyShowcase(item);
 
@@ -78,7 +78,7 @@ function ShowcaseCard({ item, onPress, anim }: {
           {/* Rarity badge dot */}
           <View
             style={[styles.rarityDot, { backgroundColor: rarityColor }]}
-            accessibilityLabel={`${rarity} rarity`}
+            accessibilityLabel={tr('stamps.rarity', { rarity })}
           />
         </View>
       </Pressable>
@@ -101,11 +101,11 @@ export function StampShowcaseEmptyCard({ onEdit }: EmptyCardProps) {
         style={styles.emptyCard}
         onPress={onEdit}
         accessibilityRole="button"
-        accessibilityLabel="Feature your favorite stamps"
+        accessibilityLabel={tr('stamps.featureYourFavoriteStamps')}
       >
         <Text style={styles.emptyIcon}>✦</Text>
-        <Text style={styles.emptyText}>Feature your favorite stamps</Text>
-        <Text style={styles.emptyHint}>Tap to choose up to {8} stamps to showcase</Text>
+        <Text style={styles.emptyText}>{tr('stamps.featureYourFavoriteStamps')}</Text>
+        <Text style={styles.emptyHint}>{tr('stamps.tapChooseUpStampsShowcase', { value: 8 })}</Text>
       </Pressable>
     </View>
   );
@@ -144,10 +144,10 @@ export function StampShowcaseRow({ items, onPress, onEdit }: Props) {
   return (
     <View style={styles.wrap}>
       <View style={styles.headerRow}>
-        <Text style={styles.sectionKicker}>SHOWCASE</Text>
+        <Text style={styles.sectionKicker}>{tr('stamps.showcase')}</Text>
         {onEdit && (
-          <Pressable onPress={onEdit} hitSlop={8} accessibilityRole="button" accessibilityLabel="Edit showcase">
-            <Text style={styles.editLink}>Edit</Text>
+          <Pressable onPress={onEdit} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr('stamps.editShowcase')}>
+            <Text style={styles.editLink}>{tr('common.edit')}</Text>
           </Pressable>
         )}
       </View>
@@ -227,7 +227,7 @@ const styles = StyleSheet.create({
   rarityDot: {
     position: 'absolute',
     bottom: 4,
-    right: 4,
+    end: 4,
     width: dot.s8,
     height: dot.s8,
     borderRadius: dot.s8 / 2,

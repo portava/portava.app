@@ -21,20 +21,20 @@
  * when it skipped them).
  */
 import { liveRequest, type LiveCall } from '../../live/liveApi.ts';
-import { acceptProjection } from '../../../services/tripProjectionEnvelope.ts'; import { signedInAccount } from '../../../services/missingToken.ts';
+import { acceptProjection } from '../../../services/tripProjectionEnvelope.ts'; import { signedInAccount } from '../../../services/missingToken.ts'; import { codeText, formatClock, tr } from '../../../i18n/index.ts'; import { commaList } from '../../../lib/inLine.ts';
 
 type Failure = Exclude<LiveCall<unknown>, { kind: 'ok' }>;
 export type TripRead<T> = { state: 'ok'; value: T } | { state: 'off' } | { state: 'failed'; call: Failure };
 export type TripWrite<T> = { ok: true; value: T } | { ok: false; kind: 'refused' | 'unavailable' | 'off'; reason: string; detail: string };
 
-function read<T>(call: LiveCall<any>, check: (b: any) => boolean, what: string, projection: boolean, map: (b: any) => T): TripRead<T> {
+function read<T>(call: LiveCall<any>, check: (b: any) => boolean, unreadable: string, projection: boolean, map: (b: any) => T): TripRead<T> {
   if (call.kind === 'off') return { state: 'off' };
   if (call.kind !== 'ok') return { state: 'failed', call };
   if (projection) {
     const a = acceptProjection(call.body);
     if (!a.accepted) return { state: 'failed', call: { kind: 'unavailable', status: call.status, detail: `${a.reason}: ${a.message}` } };
   }
-  if (!check(call.body)) return { state: 'failed', call: { kind: 'unavailable', status: call.status, detail: `unreadable ${what}` } };
+  if (!check(call.body)) return { state: 'failed', call: { kind: 'unavailable', status: call.status, detail: unreadable } };
   return { state: 'ok', value: map(call.body) };
 }
 function writeFailure(call: Failure): Extract<TripWrite<never>, { ok: false }> {
@@ -50,7 +50,7 @@ export interface FreedomView { windows: FreedomWindowView[]; conflicts: { kind: 
 
 export async function fetchFreedomWindows(tripId: string): Promise<TripRead<FreedomView>> {
   const call = await liveRequest<any>('GET', `/api/trips/${tripId}/freedom-windows`);
-  return read(call, (b) => Array.isArray(b.windows) && Array.isArray(b.conflicts), 'freedom windows', true,
+  return read(call, (b) => Array.isArray(b.windows) && Array.isArray(b.conflicts), tr('tripLive.unreadableFreedomWindows'), true,
     (b) => ({ windows: b.windows, conflicts: b.conflicts, reading: String(b.reading ?? ''), timezone: typeof b.tripBounds?.timezone === 'string' ? b.tripBounds.timezone : null }));
 }
 
@@ -60,7 +60,7 @@ export interface OpportunitiesView { windows: PortfolioView[]; attentionMode: st
 
 export async function fetchTripOpportunities(tripId: string): Promise<TripRead<OpportunitiesView>> {
   const call = await liveRequest<any>('GET', `/api/trips/${tripId}/opportunities`);
-  return read(call, (b) => Array.isArray(b.windows), 'opportunities', true, (b) => {
+  return read(call, (b) => Array.isArray(b.windows), tr('tripLive.unreadableOpportunities'), true, (b) => {
     const mode = String(b.attention?.mode ?? 'NORMAL');
     return {
       windows: b.windows.map((w: any) => ({ windowId: w.windowId, executable: w.executable ?? [], uncertain: w.uncertain ?? [], notExecutable: Array.isArray(w.notExecutable) ? w.notExecutable.length : Number(w.notExecutable ?? 0) })),
@@ -78,14 +78,14 @@ export interface BoredView {
 
 export async function fetchBored(tripId: string): Promise<TripRead<BoredView>> {
   const call = await liveRequest<any>('GET', `/api/trips/${tripId}/bored`);
-  return read(call, (b) => 'window' in b && 'candidates' in b && b.readings && typeof b.readings.window === 'string', 'bored answer', false,
+  return read(call, (b) => 'window' in b && 'candidates' in b && b.readings && typeof b.readings.window === 'string', tr('tripLive.unreadableBoredAnswer'), false,
     (b) => ({ window: b.window, nextWindow: b.nextWindow ?? null, candidates: b.candidates, readings: b.readings, timezone: typeof b.timezone === 'string' ? b.timezone : null }));
 }
 
 export async function acceptOpportunity(tripId: string, experienceId: string): Promise<TripWrite<{ duplicate: boolean }>> {
   const call = await liveRequest<any>('POST', `/api/trips/${tripId}/opportunities/${encodeURIComponent(experienceId)}/accept`, {});
   if (call.kind !== 'ok') return writeFailure(call);
-  if (call.body.ok !== true) return { ok: false, kind: 'unavailable', reason: 'unavailable', detail: 'the server did not confirm the plan item' };
+  if (call.body.ok !== true) return { ok: false, kind: 'unavailable', reason: 'unavailable', detail: tr('tripLive.theServerDidNotConfirmPlanItem') };
   return { ok: true, value: { duplicate: call.body.duplicate === true } };
 }
 
@@ -95,7 +95,7 @@ export interface TripPulseView { signals: number; dropped: number; unreadSources
 
 export async function fetchTripPulse(tripId: string): Promise<TripRead<TripPulseView>> {
   const call = await liveRequest<any>('GET', `/api/trips/${tripId}/pulse`);
-  return read(call, (b) => Array.isArray(b.signals) && Array.isArray(b.sources), 'trip pulse', true, (b) => ({
+  return read(call, (b) => Array.isArray(b.signals) && Array.isArray(b.sources), tr('tripLive.unreadableTripPulse'), true, (b) => ({
     signals: b.signals.length, dropped: Array.isArray(b.dropped) ? b.dropped.length : 0,
     unreadSources: b.sources.filter((x: any) => x?.status === 'unread').map((x: any) => String(x.name)),
     reading: String(b.reading ?? ''), attentionMode: String(b.attention?.mode ?? 'NORMAL'),
@@ -118,7 +118,7 @@ export async function replanToday(tripId: string, opts: { alternate?:{planId:str
   const call = await liveRequest<any>('POST', `/api/trips/${tripId}/replan`, opts);
   if (call.kind !== 'ok') return writeFailure(call);
   const d = call.body.diff;
-  if (!d || !Array.isArray(d.entries)) return { ok: false, kind: 'unavailable', reason: 'unavailable', detail: 'unreadable replan' };
+  if (!d || !Array.isArray(d.entries)) return { ok: false, kind: 'unavailable', reason: 'unavailable', detail: tr('tripLive.unreadableReplan') };
   return {
     ok: true,
     value: {
@@ -143,7 +143,7 @@ export async function simulateChange(tripId: string, change: Record<string, unkn
   const call = await liveRequest<any>('POST', `/api/trips/${tripId}/simulate`, { change });
   if (call.kind !== 'ok') return writeFailure(call);
   const v = call.body.simulation;
-  if (!v || typeof v.feasibility !== 'string') return { ok: false, kind: 'unavailable', reason: 'unavailable', detail: 'unreadable simulation' };
+  if (!v || typeof v.feasibility !== 'string') return { ok: false, kind: 'unavailable', reason: 'unavailable', detail: tr('tripLive.unreadableSimulation') };
   return { ok: true, value: { feasibility: v.feasibility, reasonCode: v.reasonCode ?? null, conflicts: Array.isArray(v.conflicts) ? v.conflicts.length : 0, explanation: (Array.isArray(v.explanation) ? v.explanation : []).map((line: unknown) => ownHourCount(String(line), v.impact?.safetyImplications, change, zone)), impact: ownHourCount(String(v.impact?.summary ?? ''), v.impact?.safetyImplications, change, zone), safety: safetyWords(v.impact?.safetyImplications, change, zone), unread: unreadWords(call.body.unread) } };
 }
 
@@ -152,7 +152,7 @@ export async function previewChange(tripId: string, change: Record<string, unkno
   const call = await liveRequest<any>('POST', `/api/trips/${tripId}/proposals/preview`, { change });
   if (call.kind !== 'ok') return writeFailure(call);
   const p = call.body.preview;
-  if (!p || typeof p.summary !== 'string') return { ok: false, kind: 'unavailable', reason: 'unavailable', detail: 'unreadable preview' };
+  if (!p || typeof p.summary !== 'string') return { ok: false, kind: 'unavailable', reason: 'unavailable', detail: tr('tripLive.unreadablePreview') };
   return {
     ok: true,
     value: {
@@ -165,14 +165,14 @@ export async function previewChange(tripId: string, change: Record<string, unkno
 }
 
 export const FREE_TIME_REFUSAL_WORDS: Record<string, string> = {
-  TRIP_KERNEL_UNAVAILABLE: "Not added: plan changes are written only through the trip kernel, which isn't on in this build.",
-  not_executable: "That option can't be done in this window any more.",
-  not_found: "That option isn't in the current list any more — refresh.",
-  TRIP_AUTH_NOT_CREW: 'Only accepted crew can do that.',
-  feature_disabled: "This isn't switched on in this build.",
+  TRIP_KERNEL_UNAVAILABLE: tr('tripLive.notAddedPlanChangesWrittenOnlyThrough'),
+  not_executable: tr('tripLive.thatOptionCantDoneWindowAnyMore'),
+  not_found: tr('tripLive.thatOptionIsntCurrentListAnyMore'),
+  TRIP_AUTH_NOT_CREW: tr('tripLive.onlyAcceptedCrewCanDo'),
+  feature_disabled: tr('tripLive.thisIsntSwitchedBuild'),
 };
 export function writeLine(f: Extract<TripWrite<never>, { ok: false }>): string {
-  return FREE_TIME_REFUSAL_WORDS[f.reason] ?? (f.kind === 'unavailable' ? `Couldn't reach Portava — nothing was changed${f.detail ? ` (${f.detail})` : ''}.` : `Refused (${f.reason}${f.detail ? `: ${f.detail}` : ''}).`);
+  return FREE_TIME_REFUSAL_WORDS[f.reason] ?? (f.kind === 'unavailable' ? (f.detail ? tr('tripLive.couldntReachPortavaNothingChangedDetail', { detail: f.detail }) : tr('tripLive.couldntReachPortavaNothingChanged')) : f.detail ? tr('tripLive.refusedWithDetail', { reason: f.reason, detail: f.detail }) : tr('tripLive.refused', { reason: f.reason }));
 }
 
 const deviceZone = (): string | null => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || null; } catch { return null; } };
@@ -184,14 +184,14 @@ export function tripClock(iso: string | null | undefined, zone: string | null | 
   const d = new Date(iso ?? NaN);
   if (!Number.isFinite(d.getTime())) return '?';
   if (zone) {
-    try { return new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d); } catch { /* an unknown zone: the device clock below */ }
+    try { return formatClock(d, { timeZone: zone }); } catch { /* an unknown zone: the device clock below */ }
   }
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return formatClock(d);
 }
 
 /** Names the trip's zone when the phone is in another one; null when they agree or it is unknown. */
 export function tripZoneNote(zone: string | null | undefined): string | null {
-  return zone && zone !== deviceZone() ? `Times are in ${zone.replace(/_/g, ' ')}.` : null;
+  return zone && zone !== deviceZone() ? tr('tripLive.timesAreIn', { zone: zone.replace(/_/g, ' ') }) : null; // i18n-ignore: a time zone's own name
 }
 
 /**
@@ -204,10 +204,10 @@ export function safetyWords(implications: unknown, change: Record<string, unknow
   const words = (Array.isArray(implications) ? implications.map(String) : []).flatMap((line) => {
     if (!/ has an active Safe Return\b/.test(line)) return [];
     return signedInAccount() === `u:${line.split(' ')[0]}`
-      ? 'Your Safe Return is still open. Open it to check it against this change, or to confirm that you are safe.'
-      : 'Somebody on this plan has an open Safe Return. Tell them about the change.';
+      ? tr('tripLive.yourSafeReturnStillOpenOpenCheck')
+      : tr('tripLive.somebodyPlanHasOpenSafeReturnTell');
   });
-  return [...new Set(words), ...(movesToLateNight(change, zone) ? ['The new time is late at night. Check how everybody gets back.'] : [])];
+  return [...new Set(words), ...(movesToLateNight(change, zone) ? [tr('tripLive.theNewTimeLateNightCheckHow')] : [])];
 }
 
 /** Whether a move ends up between 22:00 and 04:59 on the trip's clock. 'UTC' is what the server sends for a trip without a known zone. */
@@ -215,7 +215,7 @@ function movesToLateNight(change: Record<string, unknown>, zone: string | null):
   const at = new Date(typeof change.startsAt === 'string' ? change.startsAt : NaN);
   if (change.kind !== 'move_plan' || !zone || zone === 'UTC' || !Number.isFinite(at.getTime())) return false;
   try {
-    const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', hourCycle: 'h23' }).format(at));
+    const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', hourCycle: 'h23' }).format(at)); // locale-format-ok: the hour is read back as a number
     return hour >= 22 || hour <= 4;
   } catch { return false; }
 }
@@ -228,15 +228,22 @@ function ownHourCount(text: string, implications: unknown, change: Record<string
 }
 
 const PART_WORDS: Record<string, string> = {
-  trip_members: 'the crew', trip_plan_items: 'the plans', trip_plan_participants: 'who is going', trip_subgroups: 'the groups', trip_subgroup_members: 'the groups',
-  trip_reservations: 'the bookings', trip_transport_segments: 'the transport', trip_commitments: 'the commitments',
+  trip_members: tr('tripLive.partCrew'), trip_plan_items: tr('tripLive.partPlans'), trip_plan_participants: tr('tripLive.partWhoIsGoing'), trip_subgroups: tr('tripLive.partGroups'), trip_subgroup_members: tr('tripLive.partGroups'),
+  trip_reservations: tr('tripLive.partBookings'), trip_transport_segments: tr('tripLive.partTransport'), trip_commitments: tr('tripLive.partCommitments'),
 };
 
 /** What a check was made without, in sentences: an answer that leaves it out reads as "nothing found". */
 export function unreadWords(unread: unknown): string[] {
   const tables = Array.isArray(unread) ? unread.map(String) : [];
   // Only the preferences unread: the reader's own Safe Return is known and may be named beside this, another person's is not.
-  const safeReturn = tables.includes('safe_return_sessions') ? 'a Safe Return is open' : tables.includes('trip_crew_location_preferences') ? 'somebody else on the trip has an open Safe Return' : null;
-  const parts = [...new Set(tables.filter((table) => !/^(safe_return_sessions|trip_crew_location_preferences)$/.test(table)).map((table) => PART_WORDS[table] ?? table.replace(/_/g, ' ')))];
-  return [...(parts.length ? [`Worked out without: ${parts.join(', ')} (couldn't be read).`] : []), ...(safeReturn ? [`Could not check whether ${safeReturn}.`] : [])];
+  const safeReturn = tables.includes('safe_return_sessions') ? tr('tripLive.couldNotCheckSafeReturnOpen') : tables.includes('trip_crew_location_preferences') ? tr('tripLive.couldNotCheckSomebodysSafeReturn') : null;
+  const parts = [...new Set(tables.filter((table) => !/^(safe_return_sessions|trip_crew_location_preferences)$/.test(table)).map((table) => PART_WORDS[table] ?? codeText(table)))];
+  return [...(parts.length ? [tr('tripLive.workedOutWithoutCouldntRead', { parts: commaList(parts) })] : []), ...(safeReturn ? [safeReturn] : [])];
+}
+
+/** Why no suggestions come, by the trip's attention mode: a whole sentence for each mode we know. */
+export function heldBackLine({ attentionMode, reading }: Pick<OpportunitiesView, 'attentionMode' | 'reading'>): string {
+  if (attentionMode === 'SAFETY_EVENT') return tr('tripLive.heldBackSafetyEvent', { reading });
+  if (attentionMode === 'AT_RISK_MODE') return tr('tripLive.heldBackAtRisk', { reading });
+  return tr('tripLive.suggestionsHeldBackWhileTrip', { attentionMode: codeText(attentionMode).toLowerCase(), reading });
 }

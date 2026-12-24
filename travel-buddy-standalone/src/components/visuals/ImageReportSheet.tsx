@@ -15,7 +15,7 @@ import {
 import { X, TriangleAlert, CircleCheckBig } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { IMAGE_LABEL_STRINGS } from '../../lib/imageLabelUtils.ts';
-import { freshToken } from '../../services/apiToken.ts';
+import { freshToken } from '../../services/apiToken.ts'; import { tr } from '../../i18n/index.ts';
 
 // ── Session-level dedup store ─────────────────────────────────────────────────
 
@@ -109,7 +109,7 @@ export function ImageReportSheet({
       setStep('done');
     } else {
       // Surface the error but keep the sheet open so the user can retry.
-      setError('Could not submit — please try again.');
+      setError(tr('media.couldNotSubmitPleaseTryAgain'));
     }
   }
 
@@ -129,7 +129,7 @@ export function ImageReportSheet({
             {/* Header */}
             <View style={rs.header}>
               <Text style={rs.title}>{IMAGE_LABEL_STRINGS.report_action_label}</Text>
-              <Pressable accessibilityRole="button" accessibilityLabel="Close image report" onPress={handleClose} hitSlop={8} testID="image-report-close">
+              <Pressable accessibilityRole="button" accessibilityLabel={tr('media.closeImageReport')} onPress={handleClose} hitSlop={8} testID="image-report-close">
                 <X size={20} color={color.ink} />
               </Pressable>
             </View>
@@ -165,7 +165,7 @@ export function ImageReportSheet({
               <Text style={rs.doneBody}>{IMAGE_LABEL_STRINGS.report_confirm_body}</Text>
             </View>
             <Pressable style={rs.doneBtn} onPress={handleClose} testID="image-report-done">
-              <Text style={rs.doneBtnText}>Done</Text>
+              <Text style={rs.doneBtnText}>{tr('common.done')}</Text>
             </Pressable>
           </>
         )}

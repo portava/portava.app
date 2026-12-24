@@ -12,8 +12,8 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, Text, Pressable, Switch, ActivityIndicator, StyleSheet, Alert } from 'react-native';
 import { router } from 'expo-router';
 import {
-  MapPin, Navigation, EyeOff, Users, ChevronRight, PauseCircle, PlayCircle, Eye,
-} from 'lucide-react-native';
+  MapPin, Navigation, EyeOff, Users, PauseCircle, PlayCircle, Eye,
+} from 'lucide-react-native'; import { ChevronRight } from '../../../src/components/icons/directional';
 import {
   SettingsScreen, SettingsSection, SettingsRow, SettingsDivider, ToggleRow,
 } from '../../../src/components/settings/SettingsUI';
@@ -36,47 +36,47 @@ import {
 import { FindYourCircleConsentSheet } from '../../../src/components/FindYourCircleConsentSheet';
 import { engagesInvisibleMode, INVISIBLE_MODE_NOTICE, INVISIBLE_MODE_SAVING, PAUSE_SHARING_SUBTITLE, PAUSE_UNKNOWN } from '../../../src/features/telegraph/presence/invisibleMode'; import { changeLocationPrivacy } from '../../../src/services/changeLocationPrivacy.ts';
 import { useSession } from '../../../src/context/SessionContext'; import { CrewSharesInView } from '../../../src/features/trips/crew/CrewSharesInView';
-import { ScreenErrorBoundary } from '@/components/ScreenErrorBoundary';
+import { ScreenErrorBoundary } from '@/components/ScreenErrorBoundary'; import { tr } from '../../../src/i18n/index.ts';
 
 // ── Location constants (verbatim from settings/location.tsx) ────────────────
 
 const MODE_INFO: Record<LocationMode, { label: string; description: string }> = {
   off: {
-    label: 'Off',
-    description: 'Hides your location as Pause sharing does. Discovery and Pulse show destination content only.',
+    label: tr('common.off'),
+    description: tr('profile.hidesLocationPauseSharingDoesDiscovery'),
   },
   city_only: {
-    label: 'City only',
-    description: 'Only your city is used. Great for discovery without sharing your neighborhood.',
+    label: tr('profile.cityOnly'),
+    description: tr('profile.onlyCityUsedGreatDiscoveryWithoutSharing'),
   },
   nearby: {
-    label: 'Nearby',
-    description: 'Your neighborhood is used for nearby discovery and pulse. No exact location.',
+    label: tr('profile.nearby'),
+    description: tr('profile.yourNeighborhoodUsedNearbyDiscovery'),
   },
   live_during_activity: {
-    label: 'Live during activity',
-    description: 'Approximate location shared while plans or meetups are active.',
+    label: tr('profile.liveDuringActivity'),
+    description: tr('profile.approximateLocationSharedWhilePlans'),
   },
   trusted_circle_live: {
-    label: 'Trusted circle',
-    description: 'Approximate location shared with your trusted circle. You control who sees it.',
+    label: tr('profile.trustedCircle'),
+    description: tr('profile.approximateLocationSharedTrustedCircle'),
   },
 };
 
 const VISIBILITY_LABELS: Record<LocationVisibility, string> = {
-  city_only:    'City only',
-  neighborhood: 'Neighborhood',
-  venue_tagged: 'Venue tagged',
-  exact_hidden: 'Exact hidden',
-  no_location:  'No location',
+  city_only:    tr('profile.cityOnly'),
+  neighborhood: tr('profile.neighborhood'),
+  venue_tagged: tr('profile.venueTagged'),
+  exact_hidden: tr('profile.exactHidden'),
+  no_location:  tr('profile.noLocation'),
 };
 
 const VISIBILITY_DESCRIPTIONS: Record<LocationVisibility, string> = {
-  city_only:    'Only city name is shown on posts.',
-  neighborhood: 'Neighborhood label shown (no exact address).',
-  venue_tagged: 'Venue name shown if tagged.',
-  exact_hidden: 'Location type shown but no specific area.',
-  no_location:  'No location info on posts.',
+  city_only:    tr('profile.onlyCityNameShownPosts'),
+  neighborhood: tr('profile.neighborhoodLabelShownNoExactAddress'),
+  venue_tagged: tr('profile.venueNameShownIfTagged'),
+  exact_hidden: tr('profile.locationTypeShownButNoSpecificArea'),
+  no_location:  tr('profile.noLocationInfoPosts'),
 };
 
 const ORDERED_MODES: LocationMode[] = ['off', 'city_only', 'nearby', 'live_during_activity', 'trusted_circle_live'];
@@ -85,10 +85,10 @@ const ORDERED_VISIBILITY: LocationVisibility[] = ['city_only', 'neighborhood', '
 // ── Find Your Circle constants (verbatim from settings/find-your-circle.tsx) ─
 
 const CONTEXT_OPTIONS: Array<{ value: ContextSharingDefault; label: string; sub: string }> = [
-  { value: 'off', label: 'Off', sub: 'You will not appear in circles for this type' },
-  { value: 'status_only', label: 'Status only', sub: 'Co-travelers see your status (e.g. Active) — no location' },
-  { value: 'approximate_area', label: 'Approximate area', sub: 'Co-travelers see a neighbourhood label you set' },
-  { value: 'venue_checkin', label: 'Venue check-in', sub: 'Co-travelers see your venue name when you check in' },
+  { value: 'off', label: tr('common.off'), sub: tr('profile.youWillNotAppearCirclesType') },
+  { value: 'status_only', label: tr('profile.statusOnly'), sub: tr('profile.coTravelersSeeStatusEGActive') },
+  { value: 'approximate_area', label: tr('profile.approximateArea'), sub: tr('profile.coTravelersSeeNeighbourhoodLabelSet') },
+  { value: 'venue_checkin', label: tr('profile.venueCheckIn'), sub: tr('profile.coTravelersSeeVenueNameWhenCheck') },
 ];
 
 // ── Location prefs hook (verbatim save semantics from settings/location.tsx) ─
@@ -134,8 +134,8 @@ function useLocationPrefs() {
     try {
       const change = await changeLocationPrivacy(prefs, patch); setPrefs(change.prefs); setUnsure(change.prefs ? 'no' : 'lost');
       if (change.shares !== undefined) setSharesInView(change.shares);
-      if (change.outcome === 'refused') Alert.alert('Save failed', 'Could not save preferences. Please try again.');
-      else if (change.outcome === 'unconfirmed' && change.prefs) Alert.alert('Change not confirmed', 'The switches show what is stored now. Look again in a moment, or try again.');
+      if (change.outcome === 'refused') Alert.alert(tr('profile.saveFailed'), tr('profile.couldNotSavePreferencesPleaseTryAgain'));
+      else if (change.outcome === 'unconfirmed' && change.prefs) Alert.alert(tr('profile.changeNotConfirmed'), tr('profile.theSwitchesShowWhatStoredNowLook'));
     } finally {
       saveLock.current = false;
       setSaving(false);
@@ -176,7 +176,7 @@ function OptionSheet({
           </React.Fragment>
         ))}
         <Pressable style={sx.sheetRow} accessibilityRole="button" onPress={onClose}>
-          <Text style={sx.sheetOptionLabel}>Close</Text>
+          <Text style={sx.sheetOptionLabel}>{tr('common.close')}</Text>
         </Pressable>
       </View>
     </View>
@@ -262,7 +262,7 @@ function LocationAvailabilityScreenInner() {
     setCircleSaving(false);
     if (res.ok) setSettings(res.data);
     else if (res.status === 409) loadCircle();
-    else Alert.alert('Error', 'Could not save. Please try again.');
+    else Alert.alert(tr('common.error'), tr('profile.couldNotSavePleaseTryAgain'));
   }
 
   async function handleGlobalToggle(value: boolean) {
@@ -297,7 +297,7 @@ function LocationAvailabilityScreenInner() {
       const res = await pauseAllCircleSharing();
       setCircleSaving(false);
       if (res.ok) setSettings(res.data);
-      else Alert.alert('Error', 'Could not pause sharing. Try again.');
+      else Alert.alert(tr('common.error'), tr('profile.couldNotPauseSharingTryAgain'));
     } else {
       await applyPatch({ isPaused: false });
     }
@@ -309,7 +309,7 @@ function LocationAvailabilityScreenInner() {
 
   if (locLoading || circleLoading) {
     return (
-      <SettingsScreen title="Location & Availability" subtitle="Location sharing, Find Your Circle">
+      <SettingsScreen title={tr('profile.locationAvailability')} subtitle={tr('profile.locationSharingFindCircle')}>
         <View style={{ paddingVertical: space.xxxl, alignItems: 'center' }}>
           <ActivityIndicator color={PP.ink} />
         </View>
@@ -319,22 +319,22 @@ function LocationAvailabilityScreenInner() {
 
   return (
     <SettingsScreen
-      title="Location & Availability"
-      subtitle="Location sharing, Find Your Circle"
+      title={tr('profile.locationAvailability')}
+      subtitle={tr('profile.locationSharingFindCircle')}
       right={savingIndicator}
     >
       {/* Location prefs could not be read. Reuses this screen's own absence
           idiom (see the Find Your Circle branch below) rather than showing
           switch positions the server never asserted. */}
       {!prefs && (
-        <SettingsSection title="Location Sharing">
+        <SettingsSection title={tr('profile.locationSharing')}>
           <View style={{ padding: space.lg, gap: space.md, alignItems: 'center' }}>
             <Text style={sx.errorText}>
-              {unsure === 'lost' ? PAUSE_UNKNOWN : locLoadError ? 'Failed to load settings.' : 'Sign in to manage location sharing.'}
+              {unsure === 'lost' ? PAUSE_UNKNOWN : locLoadError ? tr('profile.failedToLoadSettings') : tr('profile.signManageLocationSharing')}
             </Text>
             {(locLoadError || unsure === 'lost') && (
               <Pressable style={sx.retryBtn} onPress={reloadLocationPrefs}>
-                <Text style={sx.retryText}>Try again</Text>
+                <Text style={sx.retryText}>{tr('common.tryAgain')}</Text>
               </Pressable>
             )}
           </View>
@@ -344,9 +344,9 @@ function LocationAvailabilityScreenInner() {
       {prefs && (
         <>
           {/* Sharing pause */}
-          <SettingsSection title="Sharing">
+          <SettingsSection title={tr('profile.sharing')}>
             <ToggleRow
-              title="Pause sharing"
+              title={tr('profile.pauseSharing')}
               subtitle={PAUSE_SHARING_SUBTITLE}
               value={prefs.sharingPaused}
               onValueChange={(v) => save({ sharingPaused: v })}
@@ -362,7 +362,7 @@ function LocationAvailabilityScreenInner() {
           </SettingsSection>
 
           {/* Location mode */}
-          <SettingsSection title="Location Mode">
+          <SettingsSection title={tr('profile.locationMode')}>
             <SettingsRow
               icon={<ModeIcon mode={prefs.locationMode} />}
               title={MODE_INFO[prefs.locationMode].label}
@@ -373,44 +373,44 @@ function LocationAvailabilityScreenInner() {
 
           {/* Feature visibility overrides */}
           <SettingsSection
-            title="Feature Visibility"
-            subtitle="Override default visibility for specific features"
+            title={tr('profile.featureVisibility')}
+            subtitle={tr('profile.overrideDefaultVisibilitySpecificFeatures')}
           >
             <SettingsRow
-              title="Pulse posts"
-              subtitle={prefs.pulseVisibility ? VISIBILITY_LABELS[prefs.pulseVisibility] : `Default (${VISIBILITY_LABELS['city_only']})`}
+              title={tr('profile.pulsePosts')}
+              subtitle={prefs.pulseVisibility ? VISIBILITY_LABELS[prefs.pulseVisibility] : tr('profile.default', { visibilityLabel: VISIBILITY_LABELS['city_only'] })}
               onPress={() => setShowPulseSheet(true)}
             />
             <SettingsDivider />
             <SettingsRow
-              title="Discovery"
-              subtitle={prefs.discoveryVisibility ? VISIBILITY_LABELS[prefs.discoveryVisibility] : 'Default (City only)'}
+              title={tr('profile.discovery')}
+              subtitle={prefs.discoveryVisibility ? VISIBILITY_LABELS[prefs.discoveryVisibility] : tr('profile.defaultCityOnly')}
               onPress={() => setShowDiscoverySheet(true)}
             />
           </SettingsSection>
 
           {/* Safety */}
-          <SettingsSection title="Safety">
+          <SettingsSection title={tr('profile.safety')}>
             <ToggleRow
-              title="Safe Return"
-              subtitle="Enable location-based safety sessions for meetups"
+              title={tr('profile.safeReturn')}
+              subtitle={tr('profile.enableLocationBasedSafetySessionsMeetups')}
               value={prefs.safeReturnEnabled}
               onValueChange={(v) => save({ safeReturnEnabled: v })}
             />
             <SettingsDivider />
             <ToggleRow
-              title="Privacy blur near stays"
-              subtitle="Auto-cap posts near your accommodation to neighborhood only"
+              title={tr('profile.privacyBlurNearStays')}
+              subtitle={tr('profile.autoCapPostsNearAccommodationNeighborhood')}
               value={prefs.hotelBlurEnabled}
               onValueChange={(v) => save({ hotelBlurEnabled: v })}
             />
           </SettingsSection>
 
           {/* Trusted circle */}
-          <SettingsSection title="Trusted Circle">
+          <SettingsSection title={tr('profile.trustedCircle2')}>
             <ToggleRow
-              title="Live share with trusted circle"
-              subtitle="Share your approximate location with your trusted circle members"
+              title={tr('profile.liveShareTrustedCircle')}
+              subtitle={tr('profile.shareApproximateLocationTrustedCircle')}
               value={prefs.trustedCircleShare}
               onValueChange={(v) => save({ trustedCircleShare: v })}
             />
@@ -419,46 +419,46 @@ function LocationAvailabilityScreenInner() {
             <SettingsDivider />
             <SettingsRow
               icon={<Users size={18} color={PP.ink} />}
-              title="Manage your trusted circle"
-              subtitle="See, invite, or remove the people in your circle"
+              title={tr('profile.manageYourTrustedCircle')}
+              subtitle={tr('profile.seeInviteRemovePeopleCircle')}
               onPress={() => router.push('/circle' as any)}
             />
           </SettingsSection>
 
           <Text style={sx.note}>
-            Your exact GPS coordinates are never shared publicly. All public surfaces show only city,
-            neighborhood, or approximate distance.
+            {tr('profile.yourExactGpsCoordinatesNeverSharedPublicly')
+}
           </Text>
         </>
       )}
 
       {/* Find Your Circle */}
       {!live ? (
-        <SettingsSection title="Find Your Circle">
+        <SettingsSection title={tr('profile.findYourCircle')}>
           <View style={{ padding: space.lg }}>
-            <Text style={sx.errorText}>Sign in to manage Find Your Circle.</Text>
+            <Text style={sx.errorText}>{tr('profile.signManageFindCircle')}</Text>
           </View>
         </SettingsSection>
       ) : circleLoadError || !settings ? (
-        <SettingsSection title="Find Your Circle">
+        <SettingsSection title={tr('profile.findYourCircle')}>
           <View style={{ padding: space.lg, gap: space.md, alignItems: 'center' }}>
-            <Text style={sx.errorText}>Failed to load settings.</Text>
+            <Text style={sx.errorText}>{tr('profile.failedToLoadSettings')}</Text>
             <Pressable style={sx.retryBtn} onPress={loadCircle}>
-              <Text style={sx.retryText}>Try again</Text>
+              <Text style={sx.retryText}>{tr('common.tryAgain')}</Text>
             </Pressable>
           </View>
         </SettingsSection>
       ) : (
         <>
-          <SettingsSection title="Find Your Circle">
+          <SettingsSection title={tr('profile.findYourCircle')}>
             <ToggleRow
-              title="Find Your Circle"
+              title={tr('profile.findYourCircle')}
               subtitle={
                 settings.globalEnabled
                   ? (settings.isPaused
-                    ? 'Paused — no one can see you right now'
-                    : 'On — co-travelers in your trips and events can see you')
-                  : 'Off — no one can see your status in any circle'
+                    ? tr('profile.pausedNoOneCanSeeRightNow')
+                    : tr('profile.onCoTravelersTripsEventsCanSee'))
+                  : tr('profile.offNoOneCanSeeStatusAny')
               }
               value={settings.globalEnabled}
               onValueChange={handleGlobalToggle}
@@ -472,24 +472,24 @@ function LocationAvailabilityScreenInner() {
                 <View style={sx.pauseBanner}>
                   <PauseCircle size={16} color={PP.gold} />
                   <Text style={sx.pauseBannerText}>
-                    All sharing paused. No co-traveler can see you right now.
+                    {tr('profile.allSharingPausedNoCoTravelerCan')}
                   </Text>
                 </View>
               )}
 
-              <SettingsSection title="Sharing Pause">
+              <SettingsSection title={tr('profile.sharingPause')}>
                 <SettingsRow
                   icon={settings.isPaused
                     ? <PlayCircle size={18} color={PP.gold} />
                     : <PauseCircle size={18} color={PP.inkMuted} />}
-                  title={settings.isPaused ? 'Resume sharing' : 'Pause all sharing'}
+                  title={settings.isPaused ? tr('profile.resumeSharing') : tr('profile.pauseAllSharing')}
                   subtitle={settings.isPaused
-                    ? 'Become visible again in all your circles'
-                    : 'Instantly hide yourself from all circles'}
+                    ? tr('profile.becomeVisibleAgainAllCircles')
+                    : tr('profile.instantlyHideYourselfFromAllCircles')}
                   right={
                     <Switch
                       accessibilityState={{ checked: settings.isPaused, disabled: circleSaving }}
-                      accessibilityLabel="Pause sharing in all circles"
+                      accessibilityLabel={tr('profile.pauseSharingAllCircles')}
                       value={settings.isPaused}
                       onValueChange={handlePauseToggle}
                       trackColor={{ true: PP.gold, false: PP.paperShadow }}
@@ -501,8 +501,8 @@ function LocationAvailabilityScreenInner() {
               </SettingsSection>
 
               <SettingsSection
-                title="Trip Sharing Default"
-                subtitle="Default level of detail shared in trip circles. Can be overridden per trip."
+                title={tr('profile.tripSharingDefault')}
+                subtitle={tr('profile.defaultLevelDetailSharedTripCircles')}
               >
                 <View style={{ padding: space.md }}>
                   <DefaultPicker
@@ -514,8 +514,8 @@ function LocationAvailabilityScreenInner() {
               </SettingsSection>
 
               <SettingsSection
-                title="Event Sharing Default"
-                subtitle="Default level of detail shared in event circles. Can be overridden per event."
+                title={tr('profile.eventSharingDefault')}
+                subtitle={tr('profile.defaultLevelDetailSharedEventCircles')}
               >
                 <View style={{ padding: space.md }}>
                   <DefaultPicker
@@ -532,24 +532,24 @@ function LocationAvailabilityScreenInner() {
 
       <MapPrivacySection />
       {/* Who Can See Me — screen stays */}
-      <SettingsSection title="Visibility">
+      <SettingsSection title={tr('profile.visibility')}>
         <SettingsRow
           icon={<Users size={18} color={PP.ink} />}
-          title="Who Can See Me"
-          subtitle="See who in each trip and event can view your status"
+          title={tr('profile.whoCanSeeMe')}
+          subtitle={tr('profile.seeWhoEachTripEventCanView')}
           onPress={() => router.push('/profile/edit/who-can-see-me' as any)}
         />
       </SettingsSection>
 
       <Text style={sx.note}>
-        Your Circle only includes people already in the same trip or event as you.
-        Followers and other users cannot see your status. Your exact GPS coordinates are never shared.
+        {tr('profile.yourCircleOnlyIncludesPeopleAlready')
+}
       </Text>
 
       {/* Sheets */}
       {showModeSheet && (
         <OptionSheet
-          title="Location Mode"
+          title={tr('profile.locationMode')}
           options={ORDERED_MODES.map((m) => ({
             key: m,
             label: MODE_INFO[m].label,
@@ -563,9 +563,9 @@ function LocationAvailabilityScreenInner() {
 
       {showPulseSheet && (
         <OptionSheet
-          title="Pulse Visibility"
+          title={tr('profile.pulseVisibility')}
           options={[
-            { key: '__inherit__', label: 'Default (follow mode)', desc: 'Use your location mode default', selected: !prefs?.pulseVisibility },
+            { key: '__inherit__', label: tr('profile.defaultFollowMode'), desc: tr('profile.useLocationModeDefault'), selected: !prefs?.pulseVisibility },
             ...ORDERED_VISIBILITY.map((v) => ({
               key: v,
               label: VISIBILITY_LABELS[v],
@@ -583,9 +583,9 @@ function LocationAvailabilityScreenInner() {
 
       {showDiscoverySheet && (
         <OptionSheet
-          title="Discovery Visibility"
+          title={tr('profile.discoveryVisibility')}
           options={[
-            { key: '__inherit__', label: 'Default', desc: 'City only for discovery', selected: !prefs?.discoveryVisibility },
+            { key: '__inherit__', label: tr('profile.defaultChoice'), desc: tr('profile.cityOnlyForDiscovery'), selected: !prefs?.discoveryVisibility },
             ...ORDERED_VISIBILITY.slice(0, 3).map((v) => ({
               key: v,
               label: VISIBILITY_LABELS[v],

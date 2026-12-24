@@ -19,7 +19,7 @@ import type { RouteStop, RouteLeg } from '../services/routePlan.ts';
 
 // ── Map tile style ─────────────────────────────────────────────────────────────
 
-import { MAP_STYLE_URL as MAP_STYLE, FALLBACK_MAP_STYLE_URL } from '../constants/mapStyle.ts';
+import { MAP_STYLE_URL as MAP_STYLE, FALLBACK_MAP_STYLE_URL } from '../constants/mapStyle.ts'; import { tr } from '../i18n/index.ts'; import { ltrBox } from '../i18n/direction.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -98,7 +98,7 @@ export function RouteFullMapModal({
       <View style={{ flex: 1, backgroundColor: '#000' }}>
         {viewport ? (
           <Map
-            style={{ flex: 1 }}
+            style={[{ flex: 1 }, ltrBox()]}
             mapStyle={mapStyle}
             logo={false}
             attributionPosition={{ bottom: 4, right: 4 }}
@@ -165,13 +165,13 @@ export function RouteFullMapModal({
           </Map>
         ) : (
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-            <Text style={{ color: '#fff' }}>No location data</Text>
+            <Text style={{ color: '#fff' }}>{tr('itinerary.noLocationData')}</Text>
           </View>
         )}
 
         <Pressable style={fm.closeBtn} onPress={onClose} hitSlop={12}>
           <Minimize2 size={18} color={color.ink} />
-          <Text style={fm.closeBtnText}>Close map</Text>
+          <Text style={fm.closeBtnText}>{tr('itinerary.closeMap')}</Text>
         </Pressable>
 
         <View style={fm.legend}>
@@ -208,7 +208,7 @@ const fm = StyleSheet.create({
   pinNext:    { backgroundColor: color.deep, borderColor: '#fff', shadowColor: color.deep, shadowOpacity: 0.5, shadowRadius: 6, elevation: 6 },
   pinLabel:   { color: '#fff', fontSize: 12, fontWeight: '700' },
   closeBtn: {
-    position: 'absolute', top: 54, right: 16,
+    position: 'absolute', top: 54, end: 16,
     flexDirection: 'row', alignItems: 'center', gap: 6,
     backgroundColor: 'rgba(255,255,255,0.95)', borderRadius: radius.md,
     paddingHorizontal: 14, paddingVertical: 8,
@@ -216,7 +216,7 @@ const fm = StyleSheet.create({
   },
   closeBtnText: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
   legend: {
-    position: 'absolute', bottom: 40, left: 16,
+    position: 'absolute', bottom: 40, start: 16,
     backgroundColor: 'rgba(255,255,255,0.95)', borderRadius: radius.md,
     paddingVertical: space.sm, paddingHorizontal: space.md,
     maxHeight: 200,

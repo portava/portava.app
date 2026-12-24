@@ -21,7 +21,7 @@ import {
 import { router } from 'expo-router';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
 import { useSession } from '../../src/context/SessionContext';
-import { adminDelete, adminGet } from '../../src/services/adminApi';
+import { adminDelete, adminGet } from '../../src/services/adminApi'; import { formatDateTime } from '../../src/i18n/index.ts';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -87,7 +87,7 @@ function statusBadge(postStatus: string): { label: string; bg: string; fg: strin
 
 function fmtDate(iso: string | null): string {
   if (!iso) return '—';
-  return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  return formatDateTime(iso, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
 function fmtCategory(cat: string | null): string {

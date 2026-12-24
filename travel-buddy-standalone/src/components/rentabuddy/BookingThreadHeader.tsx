@@ -7,18 +7,18 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
 import { router } from 'expo-router';
-import { Shield, ExternalLink, Clock, MapPin, Plus, Languages } from 'lucide-react-native';
+import { Shield, Clock, MapPin, Plus, Languages } from 'lucide-react-native'; import { ExternalLink } from '../icons/directional.tsx';
 import { color, space, radius, type as t, dot} from '../../theme/tokens.ts';
 import { getBooking, type BuddyBooking } from '../../services/rentABuddy.ts';
 import { isTemporaryFailure } from '../../lib/refreshFailure.ts';
-import { formatISODay } from '../../lib/dateTime/formatters.ts';
+import { formatISODay } from '../../lib/dateTime/formatters.ts'; import { meetingPlaceText } from '../../lib/rentBuddyPublicZones.ts'; import { codeText, formatStoredClock, tr } from '../../i18n/index.ts';
 
 // Ordered lifecycle stages used by the status progress bar
 const STAGES: Array<{ key: string; label: string }> = [
-  { key: 'requested',   label: 'Requested' },
-  { key: 'scheduled',   label: 'Scheduled' },
-  { key: 'in_progress', label: 'Active' },
-  { key: 'completed',   label: 'Done' },
+  { key: 'requested',   label: tr('buddyBooking.requested') },
+  { key: 'scheduled',   label: tr('buddyBooking.scheduled') },
+  { key: 'in_progress', label: tr('buddyBooking.active') },
+  { key: 'completed',   label: tr('common.done') },
 ];
 
 // Statuses that fall outside the linear lifecycle get a special badge colour
@@ -34,14 +34,14 @@ const STATUS_COLORS: Record<string, string> = {
 };
 
 const STATUS_LABELS: Record<string, string> = {
-  requested:        'Requested',
-  scheduled:        'Scheduled',
-  in_progress:      'In Progress',
-  completed:        'Completed',
-  cancelled:        'Cancelled',
-  disputed:         'Disputed',
-  expired:          'Expired',
-  no_show_pending:  'No-show Pending',
+  requested:        tr('buddyBooking.requested'),
+  scheduled:        tr('buddyBooking.scheduled'),
+  in_progress:      tr('buddyBooking.inProgress'),
+  completed:        tr('buddyBooking.completed'),
+  cancelled:        tr('buddyBooking.cancelled'),
+  disputed:         tr('buddyBooking.disputed'),
+  expired:          tr('buddyBooking.expired'),
+  no_show_pending:  tr('buddyBooking.noShowPending'),
 };
 
 interface Props {
@@ -80,14 +80,14 @@ export function RentABuddyThreadHeader({ bookingId, autoTranslate = true, onTran
   if (!booking && unread) {
     return (
       <Pressable accessibilityRole="button" style={styles.wrap} onPress={() => setTurn((n) => n + 1)}>
-        <Text style={styles.metaText}>This booking could not be loaded. Try again</Text>
+        <Text style={styles.metaText}>{tr('buddyBooking.thisBookingCouldNotLoadedTryAgain')}</Text>
       </Pressable>
     );
   }
   if (!booking) return null;
 
   const statusColor = STATUS_COLORS[booking.status] ?? color.mute;
-  const statusLabel = STATUS_LABELS[booking.status] ?? booking.status;
+  const statusLabel = STATUS_LABELS[booking.status] ?? codeText(booking.status);
   const isActive = booking.status === 'in_progress';
   const showSafety = booking.status === 'scheduled' || isActive;
 
@@ -108,8 +108,8 @@ export function RentABuddyThreadHeader({ bookingId, autoTranslate = true, onTran
           <View style={styles.metaItem}>
             <Clock size={11} color={color.mute} />
             <Text style={styles.metaText}>
-              {formatISODay(booking.bookingDate, undefined, { weekday: 'short', month: 'short', day: 'numeric' })}
-              {booking.startTime ? ` · ${booking.startTime.slice(0, 5)}` : ''}
+              {formatISODay(booking.bookingDate, { weekday: 'short', month: 'short', day: 'numeric' })}
+              {booking.startTime ? ` · ${formatStoredClock(booking.startTime.slice(0, 5))}` : ''}
             </Text>
           </View>
         )}
@@ -118,7 +118,7 @@ export function RentABuddyThreadHeader({ bookingId, autoTranslate = true, onTran
           <View style={styles.metaItem}>
             <MapPin size={11} color={color.mute} />
             <Text style={styles.metaText}>
-              {booking.routePlan?.[0]?.location ?? booking.city}
+              {meetingPlaceText(booking.routePlan?.[0]?.location ?? booking.city)}
             </Text>
           </View>
         )}
@@ -160,7 +160,7 @@ export function RentABuddyThreadHeader({ bookingId, autoTranslate = true, onTran
             onPress={() => router.push({ pathname: '/(rent-a-buddy)/active' as any, params: { bookingId } })}
           >
             <Shield size={13} color={color.onInk} />
-            <Text style={styles.btnSafetyText}>Safety</Text>
+            <Text style={styles.btnSafetyText}>{tr('buddyBooking.safety')}</Text>
           </Pressable>
         )}
 
@@ -169,7 +169,7 @@ export function RentABuddyThreadHeader({ bookingId, autoTranslate = true, onTran
           onPress={() => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bookingId } })}
         >
           <ExternalLink size={13} color={color.ink} />
-          <Text style={styles.btnText}>View Booking</Text>
+          <Text style={styles.btnText}>{tr('buddyBooking.viewBooking2')}</Text>
         </Pressable>
 
         {showSafety && (
@@ -178,7 +178,7 @@ export function RentABuddyThreadHeader({ bookingId, autoTranslate = true, onTran
             onPress={() => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bookingId, action: 'add-time' } })}
           >
             <Plus size={13} color={color.ink} />
-            <Text style={styles.btnText}>Add Time</Text>
+            <Text style={styles.btnText}>{tr('buddyBooking.addTime2')}</Text>
           </Pressable>
         )}
 
@@ -186,11 +186,11 @@ export function RentABuddyThreadHeader({ bookingId, autoTranslate = true, onTran
           <Pressable
             style={[styles.btn, autoTranslate && styles.btnTranslateOn]}
             onPress={() => onTranslateToggle(!autoTranslate)}
-            accessibilityLabel={autoTranslate ? 'Turn off translation' : 'Turn on translation'}
+            accessibilityLabel={autoTranslate ? tr('buddyBooking.turnOffTranslation') : tr('buddyBooking.turnOnTranslation')}
           >
             <Languages size={13} color={autoTranslate ? color.onInk : color.mute} />
             <Text style={[styles.btnText, autoTranslate && styles.btnTranslateOnText]}>
-              {autoTranslate ? 'Translating' : 'Translate'}
+              {autoTranslate ? tr('buddyBooking.translating') : tr('buddyBooking.translate')}
             </Text>
           </Pressable>
         )}

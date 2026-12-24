@@ -5,7 +5,7 @@
  * to DB for beta) so dismissed cards don't reappear within the same session.
  */
 import { onDiscoveryScopeChange, currentDiscoveryScope, isCurrentDiscoveryRequest } from './discoveryViewerScope.ts';
-import { freshToken } from './apiToken.ts';
+import { freshToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -38,7 +38,7 @@ export interface LivePulseItem {
   id: string;
   item_type: LivePulseItemType;
   item_id: string;
-  status_label: LivePulseStatusLabel;
+  status_label: LivePulseStatusLabel; /** The same status in the reader's language; show this one, compare status_label. */ status_text?: string;
   title: string;
   subtitle: string | null;
   city: string | null;
@@ -132,11 +132,11 @@ export async function getLivePulseItems(
   | { ok: false; error: string; accessLost?: boolean }
 > {
   const base = apiBase();
-  if (!base) return { ok: false, error: 'API not configured' };
+  if (!base) return { ok: false, error: tr('posts.apiNotConfigured') };
 
   const scope = currentDiscoveryScope();
   const token = await freshToken();
-  if (!token || !isCurrentDiscoveryRequest(scope, token)) return { ok: false, accessLost: true, error: 'Not authenticated' };
+  if (!token || !isCurrentDiscoveryRequest(scope, token)) return { ok: false, accessLost: true, error: tr('posts.notAuthenticated') };
 
   const qs = new URLSearchParams();
   if (params.context)  qs.set('context', params.context);
@@ -153,7 +153,7 @@ export async function getLivePulseItems(
       return { ok: false, accessLost: res.status === 401 || res.status === 403, error: (body.message as string) ?? `HTTP ${res.status}` };
     }
     const data = (await res.json()) as LivePulseResponse;
-    if (!isCurrentDiscoveryRequest(scope, token)) return { ok: false, accessLost: true, error: 'Account changed' };
+    if (!isCurrentDiscoveryRequest(scope, token)) return { ok: false, accessLost: true, error: tr('posts.accountChanged') };
     // Normalise to `string | null`: an older server build (or a build with the
     // serve-logging disabled) omits the field entirely, and an empty string
     // would be forwarded as a real session and rejected by the outcome route's
@@ -164,7 +164,7 @@ export async function getLivePulseItems(
         : null;
     return { ok: true, items: data.items ?? [], sessionId };
   } catch (err: any) {
-    return { ok: false, error: err?.message ?? 'Network error' };
+    return { ok: false, error: err?.message ?? tr('common.networkError') };
   }
 }
 

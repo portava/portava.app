@@ -34,7 +34,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { Camera, ImageIcon, X } from 'lucide-react-native';
 import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
 import { VideoStoryTrimSheet } from './VideoStoryTrimSheet.tsx';
-import { CAPTURE_QUALITY } from '../../constants/mediaLimits.ts'; import { COMPATIBLE_LIBRARY_OPTIONS, normalizeForUpload } from '../../lib/media/normalizeUpload.ts';
+import { CAPTURE_QUALITY } from '../../constants/mediaLimits.ts'; import { COMPATIBLE_LIBRARY_OPTIONS, normalizeForUpload } from '../../lib/media/normalizeUpload.ts'; import { tr } from '../../i18n/index.ts';
 
 export interface MediaSourceSheetProps {
   recordingStamp?: boolean;
@@ -63,7 +63,7 @@ export function MediaSourceSheet({
   onResult,
   allowsVideo = true,
   videoMaxDuration = 60,
-  title = 'Add media',
+  title = tr('media.addMedia'),
   allowsEditing = false,
   aspect,
   storyVideoTrim = false, recordingStamp = false,
@@ -115,11 +115,11 @@ export function MediaSourceSheet({
       // pick a better-framed file.
       if (storyVideoTrim && isVideo) {
         Alert.alert(
-          'Video will display in 9:16',
-          'Stories are shown in portrait 9:16 format. Your video will be cropped to fit — any content outside the centre frame may be cut off.',
+          tr('media.videoWillDisplay916'),
+          tr('media.storiesShownPortrait916FormatVideo'),
           [
-            { text: 'Choose different file', style: 'cancel', onPress: () => URL.revokeObjectURL(uri) },
-            { text: 'Post anyway', onPress: () => onResult(synth) },
+            { text: tr('media.chooseDifferentFile'), style: 'cancel', onPress: () => URL.revokeObjectURL(uri) },
+            { text: tr('media.postAnyway'), onPress: () => onResult(synth) },
           ],
         );
         return;
@@ -184,12 +184,12 @@ export function MediaSourceSheet({
         // We show the alert after the picker closes so it doesn't fight the sheet.
         setTimeout(() => {
           Alert.alert(
-            'Limited photo access',
-            'You\'ve given access to a limited set of photos. Expand your selection or grant full access in Settings.',
+            tr('media.limitedPhotoAccess'),
+            tr('media.youveGivenAccessLimitedSetPhotosExpand'),
             [
-              { text: 'Select more photos', onPress: () => ImagePicker.requestMediaLibraryPermissionsAsync().catch(() => {}) },
-              { text: 'Allow full access', onPress: () => Linking.openSettings() },
-              { text: 'Continue', style: 'cancel' },
+              { text: tr('media.selectMorePhotos'), onPress: () => ImagePicker.requestMediaLibraryPermissionsAsync().catch(() => {}) },
+              { text: tr('media.allowFullAccess'), onPress: () => Linking.openSettings() },
+              { text: tr('common.continue'), style: 'cancel' },
             ],
           );
         }, 500);
@@ -250,7 +250,7 @@ export function MediaSourceSheet({
     onClose();
   }
 
-  const mediaLabel = allowsVideo ? 'photo or video' : 'photo';
+  // Whole sentences below, one for "photo" and one for "photo or video": in other languages the words around them change too.
 
   return (
     <Modal
@@ -275,7 +275,7 @@ export function MediaSourceSheet({
             onPress={cameraDenied ? () => { void Linking.openSettings(); } : handleCamera}
             disabled={!!busy}
             accessibilityRole="button"
-            accessibilityLabel={cameraDenied ? 'Open camera settings' : `Take ${mediaLabel} with camera`}
+            accessibilityLabel={cameraDenied ? tr('media.openCameraSettings') : allowsVideo ? tr('media.takePhotoOrVideoWithCamera') : tr('media.takePhotoWithCamera')}
           >
             <View style={[s.iconCircle, { backgroundColor: color.signal + '18' }]}>
               {busy === 'camera' ? (
@@ -286,17 +286,17 @@ export function MediaSourceSheet({
             </View>
             <View style={s.rowText}>
               <Text style={[s.rowLabel, cameraDenied && s.rowLabelDenied]}>
-                Camera
+                {tr('media.camera')}
               </Text>
               <Text style={s.rowSub}>
                 {cameraDenied
-                  ? 'Camera access denied — tap to open Settings'
-                  : `Take a new ${mediaLabel}`}
+                  ? tr('media.cameraAccessDeniedTapOpenSettings')
+                  : allowsVideo ? tr('media.takeNewPhotoOrVideo') : tr('media.takeNewPhoto')}
               </Text>
             </View>
             {cameraDenied && (
               <View style={s.settingsBtn}>
-                <Text style={s.settingsBtnText}>Settings</Text>
+                <Text style={s.settingsBtnText}>{tr('common.settings')}</Text>
               </View>
             )}
           </Pressable>
@@ -311,7 +311,7 @@ export function MediaSourceSheet({
           onPress={libraryDenied ? () => { void Linking.openSettings(); } : handleLibrary}
           disabled={!!busy}
           accessibilityRole="button"
-          accessibilityLabel={libraryDenied ? 'Open library settings' : `Choose ${mediaLabel} from library`}
+          accessibilityLabel={libraryDenied ? tr('media.openLibrarySettings') : allowsVideo ? tr('media.choosePhotoOrVideoFromLibrary') : tr('media.choosePhotoFromLibrary')}
         >
           <View style={[s.iconCircle, { backgroundColor: color.deep + '18' }]}>
             {busy === 'library' ? (
@@ -322,19 +322,19 @@ export function MediaSourceSheet({
           </View>
           <View style={s.rowText}>
             <Text style={[s.rowLabel, libraryDenied && s.rowLabelDenied]}>
-              {Platform.OS === 'web' ? 'Choose file' : 'Photo Library'}
+              {Platform.OS === 'web' ? tr('media.chooseFile') : tr('media.photoLibrary')}
             </Text>
             <Text style={s.rowSub}>
               {libraryDenied
-                ? 'Library access denied — tap to open Settings'
+                ? tr('media.libraryAccessDeniedTapOpenSettings')
                 : Platform.OS === 'web'
-                  ? `Select a ${mediaLabel} from your device`
-                  : `Choose an existing ${mediaLabel}`}
+                  ? allowsVideo ? tr('media.selectPhotoOrVideoFromDevice') : tr('media.selectPhotoFromDevice')
+                  : allowsVideo ? tr('media.chooseExistingPhotoOrVideo') : tr('media.chooseExistingPhoto')}
             </Text>
           </View>
           {libraryDenied && (
             <View style={s.settingsBtn}>
-              <Text style={s.settingsBtnText}>Settings</Text>
+              <Text style={s.settingsBtnText}>{tr('common.settings')}</Text>
             </View>
           )}
         </Pressable>
@@ -345,10 +345,10 @@ export function MediaSourceSheet({
           onPress={handleClose}
           disabled={!!busy}
           accessibilityRole="button"
-          accessibilityLabel="Cancel"
+          accessibilityLabel={tr('common.cancel')}
         >
           <X size={16} color={color.mute} />
-          <Text style={s.cancelText}>Cancel</Text>
+          <Text style={s.cancelText}>{tr('common.cancel')}</Text>
         </Pressable>
       </View>
 

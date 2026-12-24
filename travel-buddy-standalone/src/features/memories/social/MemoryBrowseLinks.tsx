@@ -13,23 +13,23 @@ import { router } from 'expo-router';
 import { Bookmark, Clock, MapPin } from 'lucide-react-native';
 import { color, space, type as t } from '../../../theme/tokens.ts';
 import { memoryPlaceHistoryId } from '../../../services/memorySocial.ts';
-import type { Memory } from '../../../services/memories.ts';
+import type { Memory } from '../../../services/memories.ts'; import { placeWithCountry, tr } from '../../../i18n/index.ts';
 
 export function MemoryBrowseLinks({ memory, isOwner }: { memory: Memory; isOwner: boolean }) {
   const placeId = isOwner ? memoryPlaceHistoryId(memory) : null;
-  const placeLabel = [memory.locationCity, memory.locationCountry].filter(Boolean).join(', ') || 'this place';
+  const placeLabel = placeWithCountry(memory.locationCity, memory.locationCountry) || tr('memories.thisPlace2');
   return (
     <View style={s.wrap}>
       {isOwner ? (
         <Pressable testID="memory-open-chapters" style={s.link} onPress={() => router.push('/memory/chapters' as never)} accessibilityRole="button">
           <Clock size={14} color={color.deep} />
-          <Text style={s.text}>Your Life Chapters</Text>
+          <Text style={s.text}>{tr('memories.yourLifeChapters')}</Text>
         </Pressable>
       ) : null}
       {isOwner ? (
         <Pressable testID="memory-open-timeline" style={s.link} onPress={() => router.push('/memory/timeline' as never)} accessibilityRole="button">
           <Clock size={14} color={color.deep} />
-          <Text style={s.text}>Your timeline</Text>
+          <Text style={s.text}>{tr('memories.yourTimeline')}</Text>
         </Pressable>
       ) : null}
       {placeId ? (
@@ -40,12 +40,12 @@ export function MemoryBrowseLinks({ memory, isOwner }: { memory: Memory; isOwner
           accessibilityRole="button"
         >
           <MapPin size={14} color={color.deep} />
-          <Text style={s.text}>Your history at {placeLabel}</Text>
+          <Text style={s.text}>{tr('memories.yourHistoryAt', { placeLabel })}</Text>
         </Pressable>
       ) : null}
       <Pressable testID="memory-open-saved" style={s.link} onPress={() => router.push('/memory/saved' as never)} accessibilityRole="button">
         <Bookmark size={14} color={color.deep} />
-        <Text style={s.text}>Saved memories</Text>
+        <Text style={s.text}>{tr('memories.savedMemories')}</Text>
       </Pressable>
     </View>
   );

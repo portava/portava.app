@@ -1,5 +1,5 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -52,10 +52,10 @@ export async function fetchInteractionContext(
   userId: string,
 ): Promise<InteractionContextResult> {
   if (!isSupabaseConfigured || !apiBase()) {
-    return { ok: false, error: 'Not configured' };
+    return { ok: false, error: tr('ui.notConfigured') };
   }
   const token = await freshToken();
-  if (!token) return { ok: false, error: 'Not authenticated' };
+  if (!token) return { ok: false, error: tr('ui.notAuthenticated') };
 
   try {
     const res = await fetch(`${apiBase()}/api/users/${encodeURIComponent(userId)}/interaction-context`, {
@@ -63,11 +63,11 @@ export async function fetchInteractionContext(
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, error: (body as any).message ?? 'Failed to fetch context' };
+      return { ok: false, error: (body as any).message ?? tr('ui.failedToFetchContext') };
     }
     const body = await res.json();
     return { ok: true, data: body as InteractionContext };
   } catch (e: any) {
-    return { ok: false, error: e.message };
+    return { ok: false, error: errorCopy(e?.message, tr('ui.couldNotReachServerPleaseCheckConnection')) };
   }
 }

@@ -3,7 +3,7 @@ import { captureMessagingOwnerRequest, messagingOwnerToken } from '../../service
 import type { MessagingOwnerRequest } from '../../services/observedOwnerSnapshot.ts';
 import { onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts';
 import type { SharedContextProjection } from '../../services/passportSharedContext.ts';
-import { getPassportProjection } from '../../services/passportProjection.ts';
+import { getPassportProjection } from '../../services/passportProjection.ts'; import { appLocale, formatList, tr, withoutMarks } from '../../i18n/index.ts'; import { interestLabel } from '../../lib/profile/interestOptions.ts'; import { commaList } from '../../lib/profile/factLine.ts';
 
 /**
  * Build the §18 Compass prompt from a shared-context projection. Pure — no I/O.
@@ -15,27 +15,27 @@ export function buildCompassPrompt(
   otherName?: string,
 ): string {
   const h = ctx.compassHandoff;
-  const who = otherName?.trim() ? otherName.trim() : 'this traveler';
+  const who = otherName?.trim() ? otherName.trim() : tr('passport.thisTraveler');
   const clauses: string[] = [];
 
-  if (h.city) clauses.push(`we're both in ${h.city}`);
-  if (h.overlapWindow) clauses.push(`we're both free tonight`);
+  if (h.city) clauses.push(tr('passport.bothInCity', { city: h.city }));
+  if (h.overlapWindow) clauses.push(tr('passport.bothFreeTonight'));
   if (h.sharedIntents.length > 0) {
-    clauses.push(`we both like ${h.sharedIntents.slice(0, 4).join(', ')}`);
+    clauses.push(tr('passport.bothLike', { list: commaList(h.sharedIntents.slice(0, 4).map(intentWord)) }));
   }
 
   const context =
     clauses.length > 0
-      ? `${who} and I have some overlap — ${joinClauses(clauses)}.`
-      : `${who} and I share some travel context.`;
+      ? tr('passport.andIHaveSomeOverlap', { who, joinClauses: formatList(clauses) })
+      : tr('passport.andIShareSomeTravelContext', { who });
 
-  return `${context} What are a few things we could do together that would fit both of us?`;
+  return withoutMarks(tr('passport.whatFewThingsWeCouldDoTogether', { context })); // it is sent as the person's own message
 }
 
-/** Join clauses with commas and a trailing "and" for the last one. */
-function joinClauses(clauses: string[]): string {
-  if (clauses.length <= 1) return clauses.join('');
-  return `${clauses.slice(0, -1).join(', ')} and ${clauses[clauses.length - 1]}`;
+/** What both like, as the server names it: an interest ("food") or an intent ("drinks"). English keeps that word. */
+function intentWord(intent: string): string {
+  if (appLocale() === 'en') return intent;
+  return INTENTS[intent.toLowerCase()] ?? interestLabel(intent);
 }
 
 // The navigation parameter carries only a one-use reference. The actual intent
@@ -70,7 +70,7 @@ export function offerPassportPlan(owner: MessagingOwnerRequest, subject: string,
 
 function planText(name: string | null, context?: SharedContextProjection) {
   return context ? buildCompassPrompt(context, name ?? undefined)
-    : `Help me make a plan to do something with ${name?.trim() || 'this traveler'}.`;
+    : withoutMarks(tr('passport.helpMeMakePlanDoSomething', { name: name?.trim() || tr('passport.thisTraveler') }));
 }
 
 function active(plan: PassportPlan) {
@@ -109,3 +109,8 @@ export function passportDispatch(plan: PassportPlan, mounted: () => boolean) {
     },
   };
 }
+
+/** Intents of the availability editor that are no interests of the profile. */
+const INTENTS: Record<string, string> = {
+  drinks: tr('passport.drinks'), explore: tr('passport.explore'), meettravelers: tr('passport.meetTravelers'),
+};

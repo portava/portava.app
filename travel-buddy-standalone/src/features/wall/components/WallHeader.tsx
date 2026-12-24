@@ -11,14 +11,14 @@
 
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
-import { Bell, Send, Sparkles, X, MapPin } from 'lucide-react-native';
+import { Bell, Sparkles, X, MapPin } from 'lucide-react-native'; import { Send } from '../../../components/icons/directional.tsx';
 import { color, space, radius, type as t, icon } from '../../../theme/tokens.ts';
 import { SmartInput } from '../../../platform/input-assistance/components/SmartInput.tsx';
 import { registerField, isFieldRegistered } from '../../../platform/input-assistance/contexts/fieldRegistry.ts';
 import type { InputSuggestion } from '../../../platform/input-assistance/types/inputSuggestion.ts';
 import { resolveWallIntent, type ResolvedWallIntent } from '../services/wallSessionIntent.ts'; import { WALL_STEER_CAPABILITIES } from '../../../platform/input-assistance/contexts/clientCapabilities.ts';
 import { WallPushToTalk } from './WallPushToTalk.tsx';
-import type { SpeechRecognizerPort } from '../../../platform/input-assistance/voice/speechRecognizer.ts';
+import type { SpeechRecognizerPort } from '../../../platform/input-assistance/voice/speechRecognizer.ts'; import { tr } from '../../../i18n/index.ts';
 
 /**
  * The Wall steer bar joins the platform Global Input Intelligence layer by
@@ -84,7 +84,7 @@ export function WallHeader({
   return (
     <View style={s.container}>
       <View style={s.topRow}>
-        <Text style={s.brand}>Portava</Text>
+        <Text style={s.brand}>{tr('posts.portava')}</Text>
         {city ? (
           <View style={s.cityChip}>
             <MapPin size={icon.s14} color={color.deep} />
@@ -101,7 +101,7 @@ export function WallHeader({
             onPress={onOpenNotifications}
             hitSlop={8}
             accessibilityRole="button"
-            accessibilityLabel="Notifications"
+            accessibilityLabel={tr('posts.notifications')}
             testID="wall-notifications"
           >
             <Bell size={icon.s22} color={color.ink} />
@@ -116,7 +116,7 @@ export function WallHeader({
             onPress={onOpenTelegraph}
             hitSlop={8}
             accessibilityRole="button"
-            accessibilityLabel="Telegraph"
+            accessibilityLabel={tr('posts.telegraph')}
             testID="wall-telegraph"
           >
             <Send size={icon.s22} color={color.ink} />
@@ -129,13 +129,13 @@ export function WallHeader({
         <View style={s.intentChip} testID="wall-intent-chip">
           <Sparkles size={icon.s14} color={color.signal} />
           <Text style={s.intentChipText} numberOfLines={1}>
-            {intentLabel || 'Steering your feed'}
+            {intentLabel || tr('posts.steeringYourFeed')}
           </Text>
           <Pressable
             onPress={clear}
             hitSlop={8}
             accessibilityRole="button"
-            accessibilityLabel="Clear feed steer"
+            accessibilityLabel={tr('posts.clearFeedSteer')}
             testID="wall-intent-clear"
           >
             <X size={icon.s16} color={color.mute} />
@@ -158,11 +158,11 @@ export function WallHeader({
               onSelectSuggestion={onSelectSuggestion} capabilities={WALL_STEER_CAPABILITIES}
               onSubmitEditing={submit}
               style={s.steerInput}
-              placeholder="Steer your feed — try “food” or “Bangkok nightlife”"
+              placeholder={tr('posts.steerFeedTryFoodBangkokNightlife')}
               returnKeyType="search"
               editable={!intentPending}
               testID="wall-intent-input"
-              label="Steer your feed"
+              label={tr('posts.steerYourFeed')}
               overlayMaxHeight={260}
             />
           </View>
@@ -204,12 +204,12 @@ const s = StyleSheet.create({
     flexShrink: 1,
   },
   cityText: { ...t.small, color: color.deep, fontWeight: '700', flexShrink: 1 },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginLeft: 'auto' },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginStart: 'auto' },
   iconBtn: { padding: space.xs },
   badge: {
     position: 'absolute',
     top: -2,
-    right: -4,
+    end: -4,
     minWidth: 16,
     height: 16,
     borderRadius: radius.pill,

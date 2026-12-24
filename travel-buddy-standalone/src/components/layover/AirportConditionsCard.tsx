@@ -48,7 +48,7 @@ import {
   type AirportObservationsResult,
   type AirportObservedFact,
   type TravellerFactType,
-} from '../../services/layover.ts';
+} from '../../services/layover.ts'; import { levelWord } from './layoverWords.ts'; import { formatAgo, formatSpan, justNow, tr } from '../../i18n/index.ts';
 
 /**
  * How each reportable fact is presented and what a traveller may say about it.
@@ -68,38 +68,38 @@ const FACT_UI: Record<TravellerFactType, {
   choices: Array<{ label: string; value: number }>;
 }> = {
   queue_report_minutes: {
-    title: 'Queue right now',
-    blurb: 'How long is the line you are standing in?',
+    title: tr('layover.queueRightNow'),
+    blurb: tr('layover.howLongLineStanding'),
     unit: 'minutes',
     choices: [
-      { label: 'No queue', value: 0 },
-      { label: '5 min', value: 5 },
-      { label: '15 min', value: 15 },
-      { label: '30 min', value: 30 },
-      { label: '45 min', value: 45 },
-      { label: '60 min+', value: 60 },
+      { label: tr('layover.noQueue'), value: 0 },
+      { label: formatSpan(5, 'minute', 'short'), value: 5 },
+      { label: formatSpan(15, 'minute', 'short'), value: 15 },
+      { label: formatSpan(30, 'minute', 'short'), value: 30 },
+      { label: formatSpan(45, 'minute', 'short'), value: 45 },
+      { label: tr('layover.orMore', { span: formatSpan(60, 'minute', 'short') }), value: 60 },
     ],
   },
   checkpoint_timing_minutes: {
-    title: 'Time through the checkpoint',
-    blurb: 'How long did security or immigration actually take you?',
+    title: tr('layover.timeThroughTheCheckpoint'),
+    blurb: tr('layover.howLongDidSecurityImmigrationActually'),
     unit: 'minutes',
     choices: [
-      { label: 'Under 5', value: 5 },
-      { label: '10 min', value: 10 },
-      { label: '20 min', value: 20 },
-      { label: '40 min', value: 40 },
-      { label: '60 min', value: 60 },
-      { label: '90 min+', value: 90 },
+      { label: tr('layover.under5'), value: 5 },
+      { label: formatSpan(10, 'minute', 'short'), value: 10 },
+      { label: formatSpan(20, 'minute', 'short'), value: 20 },
+      { label: formatSpan(40, 'minute', 'short'), value: 40 },
+      { label: formatSpan(60, 'minute', 'short'), value: 60 },
+      { label: tr('layover.orMore', { span: formatSpan(90, 'minute', 'short') }), value: 90 },
     ],
   },
   closure_reported: {
-    title: 'Something closed',
-    blurb: 'Is a checkpoint, gate area or facility shut?',
+    title: tr('layover.somethingClosed'),
+    blurb: tr('layover.isCheckpointGateAreaFacilityShut'),
     unit: 'state',
     choices: [
-      { label: 'All open', value: 0 },
-      { label: 'Something is closed', value: 1 },
+      { label: tr('layover.allOpen'), value: 0 },
+      { label: tr('layover.somethingIsClosed'), value: 1 },
     ],
   },
 };
@@ -123,9 +123,9 @@ function agoLabel(observedAt: string | null, nowMs: number): string | null {
   const ms = Date.parse(observedAt);
   if (!Number.isFinite(ms)) return null;
   const mins = Math.floor((nowMs - ms) / 60000);
-  if (mins <= 0) return 'just now';
-  if (mins === 1) return '1 min ago';
-  return `${mins} min ago`;
+  if (mins <= 0) return justNow();
+  if (mins === 1) return formatAgo(1, 'minute', 'short');
+  return formatAgo(mins, 'minute', 'short');
 }
 
 /**
@@ -134,9 +134,9 @@ function agoLabel(observedAt: string | null, nowMs: number): string | null {
  * be the unit error that makes a whole surface untrustworthy.
  */
 function readingLabel(factType: TravellerFactType, value: number): string {
-  if (factType === 'closure_reported') return value >= 1 ? 'A closure is reported' : 'Nothing reported closed';
+  if (factType === 'closure_reported') return value >= 1 ? tr('layover.aClosureIsReported') : tr('layover.nothingReportedClosed');
   const rounded = Math.round(value);
-  return rounded === 0 ? 'No queue' : `${rounded} min`;
+  return rounded === 0 ? tr('layover.noQueue') : formatSpan(rounded, 'minute', 'short');
 }
 
 interface Props {
@@ -209,11 +209,11 @@ function AirportConditionsSession({ sessionId, refreshKey = 0 }: Props) {
       if (lifetime.current !== owner || activeReport.current !== request) return;
       if (!outcome.ok) { setNotice(outcome.message); return; }
       tokens.current.delete(key);
-      setNotice(outcome.duplicate ? 'Already recorded — thank you.' : 'Thank you — your report is in.');
+      setNotice(outcome.duplicate ? tr('layover.alreadyRecordedThankYou') : tr('layover.thankReport'));
       await load();
     } catch {
       if (lifetime.current === owner && activeReport.current === request) {
-        setNotice('Your report could not be sent. Please try again.');
+        setNotice(tr('layover.yourReportCouldNotSentPleaseTry'));
       }
     } finally {
       if (lifetime.current === owner && activeReport.current === request) {
@@ -226,7 +226,7 @@ function AirportConditionsSession({ sessionId, refreshKey = 0 }: Props) {
   if (state.kind === 'loading') {
     return (
       <View style={styles.card}>
-        <Text style={styles.heading}>Live from the terminal</Text>
+        <Text style={styles.heading}>{tr('layover.liveFromTheTerminal')}</Text>
         <ActivityIndicator color={color.deep} style={{ marginTop: space.md }} />
       </View>
     );
@@ -235,18 +235,18 @@ function AirportConditionsSession({ sessionId, refreshKey = 0 }: Props) {
   if (state.kind === 'unavailable') {
     return (
       <View style={styles.card}>
-        <Text style={styles.heading}>Live from the terminal</Text>
+        <Text style={styles.heading}>{tr('layover.liveFromTheTerminal')}</Text>
         {/* NOT "no reports". An outage is a thing we could not read, and saying
             otherwise would be a claim about the airport we have no basis for. */}
-        <Text style={styles.body}>Reports for this airport could not be loaded.</Text>
+        <Text style={styles.body}>{tr('layover.reportsAirportCouldNotLoaded')}</Text>
         <Pressable
           onPress={() => { void load(); }}
           accessibilityRole="button"
-          accessibilityLabel="Retry loading airport reports"
+          accessibilityLabel={tr('layover.retryLoadingAirportReports')}
           style={styles.retry}
         >
           <RefreshCw size={13} color={color.deep} />
-          <Text style={styles.retryText}>Try again</Text>
+          <Text style={styles.retryText}>{tr('common.tryAgain')}</Text>
         </Pressable>
       </View>
     );
@@ -256,9 +256,9 @@ function AirportConditionsSession({ sessionId, refreshKey = 0 }: Props) {
 
   return (
     <View style={styles.card}>
-      <Text style={styles.heading}>Live from the terminal</Text>
+      <Text style={styles.heading}>{tr('layover.liveFromTheTerminal')}</Text>
       <Text style={styles.subhead}>
-        What other travellers are reporting at {state.data.airportRef}, and your chance to add to it.
+        {tr('layover.whatOtherTravellersReportingChanceAdd', { airportRef: state.data.airportRef })}
       </Text>
 
       {FACT_ORDER.map((factType) => {
@@ -282,9 +282,9 @@ function AirportConditionsSession({ sessionId, refreshKey = 0 }: Props) {
                 <View style={styles.metaRow}>
                   <Users size={11} color={color.mute} />
                   <Text style={styles.meta}>
-                    {voices === 1 ? '1 traveller' : `${voices} travellers`}
+                    {tr('layover.travellers', { count: voices })}
                     {ago ? ` · ${ago}` : ''}
-                    {` · ${truth.confidence.toLowerCase()} confidence`}
+                    {` · ${tr('layover.confidence', { confidence: levelWord(truth.confidence, truth.confidence.toLowerCase()) })}`}
                   </Text>
                 </View>
                 {truth.conflict ? (
@@ -294,7 +294,7 @@ function AirportConditionsSession({ sessionId, refreshKey = 0 }: Props) {
                   <View style={styles.conflictRow}>
                     <AlertTriangle size={12} color={color.warn} />
                     <Text style={styles.conflictText}>
-                      Reports disagree — the more cautious one is shown.
+                      {tr('layover.reportsDisagreeMoreCautiousOneShown')}
                     </Text>
                   </View>
                 ) : null}
@@ -311,11 +311,11 @@ function AirportConditionsSession({ sessionId, refreshKey = 0 }: Props) {
               // is counted and waiting. This is the same distinction the card
               // draws between an outage and an empty airport, one level down.
               <Text style={styles.pending}>
-                {voices === 1 ? '1 traveller has' : `${voices} travellers have`} reported —
-                waiting for one more before we show a figure.
+                {tr('layover.travellersHaveReportedWaitingOneMore', { count: voices })
+}
               </Text>
             ) : (
-              <Text style={styles.noReading}>No reading yet.</Text>
+              <Text style={styles.noReading}>{tr('layover.noReadingYet')}</Text>
             )}
 
             <Text style={styles.blurb}>{ui.blurb}</Text>
@@ -329,7 +329,7 @@ function AirportConditionsSession({ sessionId, refreshKey = 0 }: Props) {
                     onPress={() => { void report(factType, choice.value); }}
                     disabled={busy !== null}
                     accessibilityRole="button"
-                    accessibilityLabel={`Report ${ui.title}: ${choice.label}`}
+                    accessibilityLabel={tr('layover.report', { title: ui.title, label: choice.label })}
                     accessibilityState={{ disabled: busy !== null, busy: isBusy }}
                     style={[styles.chip, busy !== null && !isBusy ? styles.chipDim : null]}
                   >
@@ -347,9 +347,9 @@ function AirportConditionsSession({ sessionId, refreshKey = 0 }: Props) {
       {notice ? <Text style={styles.notice}>{notice}</Text> : null}
 
       <Text style={styles.footnote}>
-        Reports are anonymous and expire on their own. We accept{' '}
-        {state.data.rateLimit.maxPerWindow} of each kind every{' '}
-        {state.data.rateLimit.windowMinutes} minutes.
+        {tr('layover.reportsAnonymousExpireTheirOwnWeAccept', { maxPerWindow: state.data.rateLimit.maxPerWindow, span: formatSpan(state.data.rateLimit.windowMinutes, 'minute', 'long') })
+
+}
       </Text>
     </View>
   );

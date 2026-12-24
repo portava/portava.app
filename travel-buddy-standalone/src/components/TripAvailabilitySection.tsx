@@ -29,7 +29,7 @@ import {
 import { AvailabilityGrid, type CellStatus } from './AvailabilityGrid.tsx';
 import { BestDaysBanner } from './BestDaysBanner.tsx';
 import { color, space, radius, type as t, shadow } from '../theme/tokens.ts';
-import { localDateKey } from '../utils/localDate.ts';
+import { localDateKey } from '../utils/localDate.ts'; import { formatDate, tr } from '../i18n/index.ts';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -59,7 +59,7 @@ function generateTripDays(startDate?: string, endDate?: string): string[] {
 }
 
 function formatShortDate(date: string): string {
-  return new Date(date + 'T12:00:00').toLocaleDateString(undefined, {
+  return formatDate(date + 'T12:00:00', {
     weekday: 'short', month: 'short', day: 'numeric',
   });
 }
@@ -79,9 +79,9 @@ function CellEditSheet({ date, currentStatus, onChoose, onClose }: CellEditSheet
   if (!date) return null;
 
   const options: { key: 'free' | 'busy' | 'clear'; label: string; active: boolean }[] = [
-    { key: 'free',  label: '🟢  Mark as Free',  active: currentStatus === 'free' },
-    { key: 'busy',  label: '⚫  Mark as Busy',  active: currentStatus === 'unknown' },
-    { key: 'clear', label: '✕  Clear',          active: currentStatus === 'nodata' },
+    { key: 'free',  label: tr('trips.markAsFree'),  active: currentStatus === 'free' },
+    { key: 'busy',  label: tr('trips.markAsBusy'),  active: currentStatus === 'unknown' },
+    { key: 'clear', label: tr('trips.clear'),          active: currentStatus === 'nodata' },
   ];
 
   return (
@@ -89,17 +89,17 @@ function CellEditSheet({ date, currentStatus, onChoose, onClose }: CellEditSheet
       <Pressable accessible={false} style={ts.overlay} onPress={onClose}>
         <Pressable accessible={false} style={ts.sheet} onPress={() => {}}>
           <View style={ts.handle} />
-          <Pressable accessibilityRole="button" accessibilityLabel="Close availability editor" style={ts.closeBtn} onPress={onClose} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('trips.closeAvailabilityEditor')} style={ts.closeBtn} onPress={onClose} hitSlop={8}>
             <X size={18} color={color.mute} />
           </Pressable>
 
           <Text style={ts.sheetTitle}>{formatShortDate(date)}</Text>
-          <Text style={ts.sheetSub}>Update your availability for this day</Text>
+          <Text style={ts.sheetSub}>{tr('trips.updateAvailabilityDay')}</Text>
 
           {options.map((opt) => (
             <Pressable
               key={opt.key} accessibilityRole="radio" accessibilityState={{checked:opt.active}}
-              accessibilityLabel={opt.key === 'free' ? 'Mark as Free' : opt.key === 'busy' ? 'Mark as Busy' : 'Clear'}
+              accessibilityLabel={opt.key === 'free' ? tr('trips.markAsFree2') : opt.key === 'busy' ? tr('trips.markAsBusy2') : tr('common.clear')}
               style={[ts.optionRow, opt.active && ts.optionRowActive]}
               onPress={() => { onChoose(opt.key); onClose(); }}
             >
@@ -160,7 +160,7 @@ function TripAvailability({
     setEditSheet(null);
     if (!owner || owner.ownerId !== currentUserId) {
       setLoading(false);
-      setError('Sign in again to view availability.');
+      setError(tr('trips.signAgainViewAvailability'));
       return;
     }
     const res = await getTripAvailability(tripId,{owner,signal:controller.signal});
@@ -171,7 +171,7 @@ function TripAvailability({
       setMembers(ms);
       setBestDays(res.data.bestDays);
       if (ms.length > COLLAPSE_THRESHOLD) setCollapsed(true);
-    } else setError('Could not load trip availability.');
+    } else setError(tr('trips.couldNotLoadTripAvailability'));
   }, [tripId,currentUserId]);
 
   usePrivateFocusEffect(useCallback(() => {
@@ -221,7 +221,7 @@ function TripAvailability({
     const result = await patchTripOpenDays(tripId, newOpenDays, {owner,signal:controller.signal});
     if (controller.signal.aborted || !owner.isCurrent()) return;
     if (!result.ok) {
-      showAlert('Could not confirm the update', 'Checking the saved availability again.');
+      showAlert(tr('trips.couldNotConfirmUpdate'), tr('trips.checkingSavedAvailabilityAgain'));
       await load();
     }
     if (controller.signal.aborted || !owner.isCurrent()) return;
@@ -238,7 +238,7 @@ function TripAvailability({
       <View style={s.wrap}>
         <View style={s.headRow}>
           <CalendarClock size={15} color={color.deep} />
-          <Text style={s.heading}>Member Availability</Text>
+          <Text style={s.heading}>{tr('trips.memberAvailability')}</Text>
         </View>
         <View style={s.center}>
           <ActivityIndicator color={color.signal} />
@@ -251,7 +251,7 @@ function TripAvailability({
     <View style={s.wrap}>
       <Text accessibilityRole="alert" style={s.noDates}>{error}</Text>
       <Pressable accessibilityRole="button" style={s.editBtn} onPress={load}>
-        <Text style={s.editBtnText}>Retry availability</Text>
+        <Text style={s.editBtnText}>{tr('trips.retryAvailability')}</Text>
       </Pressable>
     </View>
   );
@@ -266,12 +266,12 @@ function TripAvailability({
         hitSlop={4}
       >
         <CalendarClock size={15} color={color.deep} />
-        <Text style={s.heading}>Member Availability</Text>
+        <Text style={s.heading}>{tr('trips.memberAvailability')}</Text>
 
         {freeNow > 0 && (
           <View style={s.badge}>
             <Zap size={10} color={color.signal} fill={color.signal} />
-            <Text style={s.badgeText}>{freeNow} free now</Text>
+            <Text style={s.badgeText}>{tr('trips.freeNow', { count: freeNow })}</Text>
           </View>
         )}
 
@@ -311,19 +311,19 @@ function TripAvailability({
             />
           ) : (
             <Text style={s.noDates}>
-              Add trip dates to see the day-by-day availability grid.
+              {tr('trips.addTripDatesSeeDayDayAvailability')}
             </Text>
           )}
 
           <Pressable style={s.editBtn} onPress={() => router.push('/availability')}>
-            <Text style={s.editBtnText}>Update my availability →</Text>
+            <Text style={s.editBtnText}>{tr('trips.updateMyAvailability')}</Text>
           </Pressable>
         </View>
       )}
 
       {canToggle && collapsed && (
         <Pressable onPress={() => setCollapsed(false)}>
-          <Text style={s.showAll}>Show all {members.length} members →</Text>
+          <Text style={s.showAll}>{tr('trips.showAllMembers', { count: members.length })}</Text>
         </Pressable>
       )}
 
@@ -348,7 +348,7 @@ const s = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', gap: 3,
     backgroundColor: '#FEF9C3',
     paddingHorizontal: 8, paddingVertical: 3,
-    borderRadius: radius.pill, marginLeft: space.sm,
+    borderRadius: radius.pill, marginStart: space.sm,
   },
   badgeText: { ...t.small, color: '#A16207', fontWeight: '700', fontSize: 11 },
   card: {
@@ -385,8 +385,8 @@ const ts = StyleSheet.create({
     backgroundColor: color.haze,
     alignSelf: 'center', marginBottom: space.md,
   },
-  closeBtn: { position: 'absolute', top: space.md + 4, right: space.lg, padding: 4 },
-  sheetTitle: { ...t.heading, color: color.ink, marginBottom: 2, paddingRight: 28 },
+  closeBtn: { position: 'absolute', top: space.md + 4, end: space.lg, padding: 4 },
+  sheetTitle: { ...t.heading, color: color.ink, marginBottom: 2, paddingEnd: 28 },
   sheetSub:   { ...t.small, color: color.mute, marginBottom: space.lg },
   optionRow: {
     flexDirection: 'row', alignItems: 'center',

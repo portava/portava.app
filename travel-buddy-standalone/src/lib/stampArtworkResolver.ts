@@ -20,7 +20,7 @@ import type {
   StampShape,
   StampTexture,
 } from '../types/stampArtwork.ts';
-import { STAMP_LOCKED_BG, STAMP_LOCKED_COLOR } from '../types/stampArtwork.ts';
+import { STAMP_LOCKED_BG, STAMP_LOCKED_COLOR } from '../types/stampArtwork.ts'; import { tr } from '../i18n/index.ts';
 
 /* ── Category themes ─────────────────────────────────────────────────────── */
 
@@ -35,10 +35,10 @@ interface CategoryTheme {
 const CATEGORY_THEME: Record<StampKind, CategoryTheme> = {
   city:  { accent: '#0A3D4A', background: '#EFF5F5', iconKey: 'MapPin',      label: 'CITY',  pattern: 'radial'   },
   plan:  { accent: '#FF4D2E', background: '#FFF0F3', iconKey: 'Users',       label: 'PLAN',  pattern: 'diagonal' },
-  gem:   { accent: '#7A4DBF', background: '#F5F0FF', iconKey: 'Gem',         label: 'GEM',   pattern: 'dots'     },
+  gem:   { accent: '#7A4DBF', background: '#F5F0FF', iconKey: 'Gem',         label: tr('stamps.gem'),   pattern: 'dots'     },
   safe:  { accent: '#2E7D5B', background: '#F0F8F5', iconKey: 'ShieldCheck', label: 'SAFE',  pattern: 'grid'     },
-  host:  { accent: '#11110F', background: '#F0F0EE', iconKey: 'Crown',       label: 'HOST',  pattern: 'solid'    },
-  perk:  { accent: '#C8851A', background: '#FFF8F0', iconKey: 'Ticket',      label: 'PERK',  pattern: 'diagonal' },
+  host:  { accent: '#11110F', background: '#F0F0EE', iconKey: 'Crown',       label: tr('stamps.host'),  pattern: 'solid'    },
+  perk:  { accent: '#C8851A', background: '#FFF8F0', iconKey: 'Ticket',      label: tr('stamps.perk'),  pattern: 'diagonal' },
 };
 
 /* ── Rarity mapping ──────────────────────────────────────────────────────── */
@@ -95,13 +95,13 @@ const CITY_CAPTIONS: Record<string, string> = {
   cebu:    'DIVING',
   manila:  'HISTORY',
   tokyo:   'TEMPLES',
-  bangkok: 'STREET FOOD',
+  bangkok: tr('stamps.streetFood'),
   bali:    'CULTURE',
   paris:   'ROMANCE',
   london:  'CULTURE',
   dubai:   'LUXURY',
   seoul:   'K-CULTURE',
-  bkk:     'STREET FOOD',
+  bkk:     tr('stamps.streetFood'),
 };
 
 function cityCaption(stamp: PassportStamp): string | undefined {
@@ -119,10 +119,10 @@ function buildAccessibilityLabel(
   categoryLabel: string,
   locked: boolean,
 ): string {
-  if (locked) return `Locked ${categoryLabel} stamp — not yet earned`;
+  if (locked) return tr('stamps.lockedStampNotYetEarned', { categoryLabel });
   const parts: string[] = [stamp.label];
   if (stamp.sublabel) parts.push(stamp.sublabel);
-  parts.push(`${categoryLabel} stamp`);
+  parts.push(tr('stamps.stamp2', { categoryLabel }));
   return parts.join(' — ');
 }
 

@@ -1,0 +1,55 @@
+/**
+ * What the phone itself shows for the app: names in its settings, reminders at their time, and texts that leave the app
+ * through the share sheet. Someone else reads the shared ones, in the language of the person who sends them. Links are
+ * no part of these texts: the code puts them behind, because in Arabic the marks around a value would become part of
+ * a link.
+ */
+export const system = {
+  channelIncomingCalls: 'Incoming calls',
+  channelLayoverReturn: 'Layover: time to head back',
+  channelOther: 'Miscellaneous',
+
+  reminder: 'Reminder',
+  eventStartsSoon: 'Starting soon',
+  eventStartsSoonAt: 'Starting soon — {place}',
+  headBackTime: 'Time to head back to {airport}',
+  headBackTimeBody: 'Be back at the airport by {time} for your flight.',
+  headBackSoon: 'Head back to the airport soon',
+  headBackSoonTo: 'Head back to {airport} soon',
+  headBackSoonBody: 'Start back now to be at the airport for your flight.',
+  headBackSoonBodyBy: 'Start back now to be at the airport by {time} for your flight.',
+  headBackNow: 'Head back to the airport now',
+  headBackNowTo: 'Head back to {airport} now',
+  headBackNowBody: 'It is your return time. Go to the airport now to make your flight.',
+  headBackNowBodyAt: 'It is your return time ({time}). Go to the airport now to make your flight.',
+
+  shareThis: 'Check this out on Portava!',
+  shareNamed: 'Check out {name} on Portava!',
+  sharePost: 'Check out this post!',
+  sharePostOnPortava: 'Check out this post on Portava!',
+  shareEvent: 'Check out this event on Portava: {title}',
+  shareCaption: '{caption} — via Portava',
+  shareTripTitle: 'Join my trip!',
+  shareTripTitleNamed: 'Join my trip — {trip}!',
+  shareTrip: "I'm planning a trip and I'd love for you to join!",
+  shareTripNamed: "I'm planning {trip} and I'd love for you to join!",
+  sharePassportTitle: "{handle}'s Portava Passport",
+  sharePassport: "Check out {handle}'s Portava Passport! ✈️",
+  shareStampTitle: 'Passport Stamp: {stamp}',
+  shareStampTitleNoName: 'Passport Stamp: Stamp',
+  shareStampNoName: 'a stamp',
+  shareMyStamp: 'I just earned the "{stamp}" passport stamp! 🌍',
+  shareMyStampIn: 'I just earned the "{stamp}" passport stamp in {place}! 🌍',
+  shareStampOf: '{handle} just earned the "{stamp}" passport stamp! 🌍',
+  shareStampOfIn: '{handle} just earned the "{stamp}" passport stamp in {place}! 🌍',
+  shareOpenInApp: 'Open in app:',
+  shareViewOnline: 'View online:',
+  shareSafetyNumber: 'Safety number with {name} (Portava):',
+  shareCompassMemory: 'My Compass memory',
+  shareMyData: 'Your Portava data',
+  sharePlaces: 'Selected public places',
+  shareActivities: 'Selected public activities',
+  shareSnapshotCreated: 'Created {date} · Trip time zone {timeZone}',
+  shareSnapshotNote: 'Places visible at export. Availability and bookings require a new review.',
+  shareSourceUpdated: 'Source updated {date}',
+} as const;

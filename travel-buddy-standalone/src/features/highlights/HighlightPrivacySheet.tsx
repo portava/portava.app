@@ -72,7 +72,7 @@ import {
   type LocationPrecisionRung,
   type PrivacyErrorKind,
   type ConsentValue,
-} from './privacyControlsApi.ts';
+} from './privacyControlsApi.ts'; import { tr } from '../../i18n/index.ts';
 
 /**
  * The four server calls, injectable.
@@ -126,26 +126,26 @@ interface Props {
 function messageFor(kind: PrivacyErrorKind | undefined, message?: string): string {
   switch (kind) {
     case 'feature_disabled':
-      return 'This privacy control is not available on this version of Portava yet.';
+      return tr('stories.thisPrivacyControlNotAvailableVersion');
     case 'degraded_unavailable':
-      return 'We could not save that right now. Please try again in a moment.';
+      return tr('stories.weCouldNotSaveRightNowPlease');
     case 'network_unreachable':
-      return 'You appear to be offline. Nothing was changed.';
+      return tr('stories.youAppearOfflineNothingChanged');
     case 'not_found':
-      return 'This highlight is no longer available.';
+      return tr('stories.thisHighlightNoLongerAvailable');
     case 'unauthenticated':
-      return 'Please sign in again.';
+      return tr('stories.pleaseSignInAgain');
     default:
-      return message ?? 'Something went wrong. Nothing was changed.';
+      return message ?? tr('stories.somethingWentWrongNothingChanged');
   }
 }
 
 /** Plain-language labels. Falls back to the server's own name for anything new. */
 const CONTROL_LABELS: Partial<Record<ResurfacingControl, string>> = {
-  DO_NOT_RESURFACE: 'Don’t resurface this',
-  DO_NOT_INCLUDE_IN_RECAPS: 'Keep out of recaps',
-  KEEP_PRIVATE_FOREVER: 'Keep private forever',
-  RETAIN_BUT_DO_NOT_PERSONALIZE: 'Keep, but don’t personalise from it',
+  DO_NOT_RESURFACE: tr('stories.dontResurfaceThis'),
+  DO_NOT_INCLUDE_IN_RECAPS: tr('stories.keepOutOfRecaps'),
+  KEEP_PRIVATE_FOREVER: tr('stories.keepPrivateForever'),
+  RETAIN_BUT_DO_NOT_PERSONALIZE: tr('stories.keepButDontPersonaliseFrom'),
 };
 
 /**
@@ -157,11 +157,11 @@ const CONTROL_LABELS: Partial<Record<ResurfacingControl, string>> = {
  * of a vocabulary `consentEnforcement` is on the wire to own.
  */
 const CONSENT_LABELS: Record<string, string> = {
-  STORE: 'Storing this memory',
-  RESURFACE: 'Bringing this back to me later',
-  PERSONALIZE: 'Personalising from it',
-  SHARE: 'Showing this to other people',
-  CONTRIBUTE_TO_AGGREGATE_INTEL: 'Contributing to travel insights',
+  STORE: tr('stories.storingThisMemory'),
+  RESURFACE: tr('stories.bringingBackMeLater'),
+  PERSONALIZE: tr('stories.personalisingFromIt'),
+  SHARE: tr('stories.showingOtherPeople'),
+  CONTRIBUTE_TO_AGGREGATE_INTEL: tr('stories.contributingToTravelInsights'),
 };
 
 /** Plain-language names for the surfaces the server names in `bySurface`. */
@@ -177,20 +177,20 @@ function surfaceLabel(surface: string): string {
 }
 
 const PRECISION_LABELS: Record<LocationPrecisionRung, string> = {
-  EXACT: 'Exact spot',
-  VENUE: 'The venue',
+  EXACT: tr('stories.exactSpot'),
+  VENUE: tr('stories.theVenue'),
   NEIGHBORHOOD: 'Neighbourhood',
-  CITY: 'City only',
-  COUNTRY: 'Country only',
-  HIDDEN: 'No location',
+  CITY: tr('stories.cityOnly'),
+  COUNTRY: tr('stories.countryOnly'),
+  HIDDEN: tr('stories.noLocation'),
 };
 
 export function HighlightPrivacySheet({ visible, highlightId, onClose, onChanged, io, confirm, notify }: Props) {
   const api: PrivacySheetIO = { ...REAL_IO, ...io };
   const ask = confirm ?? ((title: string, body: string) => new Promise<boolean>((resolve) => {
     Alert.alert(title, body, [
-      { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
-      { text: 'Turn off', style: 'destructive', onPress: () => resolve(true) },
+      { text: tr('common.cancel'), style: 'cancel', onPress: () => resolve(false) },
+      { text: tr('common.turnOff'), style: 'destructive', onPress: () => resolve(true) },
     ], { onDismiss: () => resolve(false) });
   }));
   const tell = notify ?? ((title: string, body: string) => Alert.alert(title, body));
@@ -231,8 +231,8 @@ export function HighlightPrivacySheet({ visible, highlightId, onClose, onChanged
     if (currentlySet) {
       if (control === 'KEEP_PRIVATE_FOREVER') {
         const confirmed = await ask(
-          'Turn off “Keep private forever”?',
-          'This highlight could be resurfaced and included in recaps again.',
+          tr('stories.turnOffKeepPrivateForever'),
+          tr('stories.thisHighlightCouldResurfacedIncluded'),
         );
         if (!confirmed) { setSaving(null); return; }
       }
@@ -242,7 +242,7 @@ export function HighlightPrivacySheet({ visible, highlightId, onClose, onChanged
     }
     setSaving(null);
     if (!result.ok) {
-      tell('Not saved', messageFor(result.errorKind, result.message));
+      tell(tr('common.notSaved'), messageFor(result.errorKind, result.message));
       return;
     }
     // Re-read rather than patching local state: the server is the only thing
@@ -257,7 +257,7 @@ export function HighlightPrivacySheet({ visible, highlightId, onClose, onChanged
     const result = await api.savePolicy(highlightId, { locationPrecision: rung });
     setSaving(null);
     if (!result.ok) {
-      tell('Not saved', messageFor(result.errorKind, result.message));
+      tell(tr('common.notSaved'), messageFor(result.errorKind, result.message));
       return;
     }
     setPolicy(result.data);
@@ -282,7 +282,7 @@ export function HighlightPrivacySheet({ visible, highlightId, onClose, onChanged
     const result = await api.savePolicy(highlightId, { consent: { [dimension]: next } });
     setSaving(null);
     if (!result.ok) {
-      tell('Not saved', messageFor(result.errorKind, result.message));
+      tell(tr('common.notSaved'), messageFor(result.errorKind, result.message));
       return;
     }
     await load();
@@ -294,13 +294,13 @@ export function HighlightPrivacySheet({ visible, highlightId, onClose, onChanged
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={s.backdrop} onPress={onClose} accessibilityLabel="Close privacy controls" />
+      <Pressable style={s.backdrop} onPress={onClose} accessibilityLabel={tr('stories.closePrivacyControls')} />
       <View style={[s.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
         <View style={s.grab} />
         <View style={s.head}>
-          <Text style={s.title}>Privacy</Text>
+          <Text style={s.title}>{tr('stories.privacy')}</Text>
           <View style={{ flex: 1 }} />
-          <Pressable onPress={onClose} hitSlop={8} style={s.closeBtn} accessibilityRole="button" accessibilityLabel="Close">
+          <Pressable onPress={onClose} hitSlop={8} style={s.closeBtn} accessibilityRole="button" accessibilityLabel={tr('common.close')}>
             <X size={18} color={color.ink} />
           </Pressable>
         </View>
@@ -311,12 +311,12 @@ export function HighlightPrivacySheet({ visible, highlightId, onClose, onChanged
           <View style={s.empty} testID="highlight-privacy-unavailable">
             <Text style={s.emptyText}>{loadError}</Text>
             <Pressable onPress={() => void load()} style={s.retry} accessibilityRole="button">
-              <Text style={s.retryText}>Try again</Text>
+              <Text style={s.retryText}>{tr('common.tryAgain')}</Text>
             </Pressable>
           </View>
         ) : (
           <ScrollView contentContainerStyle={s.list} showsVerticalScrollIndicator={false} testID="highlight-privacy-sheet">
-            <Text style={s.section}>Resurfacing</Text>
+            <Text style={s.section}>{tr('stories.resurfacing')}</Text>
             {offered.map((entry) => {
               const on = isControlSet(controls, entry.control, highlightId);
               const unenforceable = (controls?.unenforceableOnFeed ?? []).includes(entry.control);
@@ -338,8 +338,8 @@ export function HighlightPrivacySheet({ visible, highlightId, onClose, onChanged
                       <View style={s.warnRow} testID={`highlight-privacy-unenforceable-${entry.control}`}>
                         <AlertTriangle size={12} color={color.mute} />
                         <Text style={s.warn}>
-                          This one can’t be applied to a single trip yet — turning it on hides your
-                          whole resurfacing feed instead.
+                          {tr('stories.thisOneCantAppliedSingleTripYet')
+}
                         </Text>
                       </View>
                     )}
@@ -355,10 +355,10 @@ export function HighlightPrivacySheet({ visible, highlightId, onClose, onChanged
               );
             })}
 
-            <Text style={s.section}>Location shown to others</Text>
+            <Text style={s.section}>{tr('stories.locationShownToOthers')}</Text>
             <Text style={s.sectionNote}>
-              Your choice can only make the location less precise than your audience already
-              allows — it never reveals more.
+              {tr('stories.yourChoiceCanOnlyMakeLocationLess')
+}
             </Text>
             {(policy?.locationPrecisionLadder ?? []).map((rung) => {
               const on = policy?.locationPrecision === rung;
@@ -384,7 +384,7 @@ export function HighlightPrivacySheet({ visible, highlightId, onClose, onChanged
             })}
             {policy?.locationPrecision == null && (
               <Text style={s.rowNote}>
-                No choice saved yet — the location follows who you shared this with.
+                {tr('stories.noChoiceSavedYetLocationFollowsWho')}
               </Text>
             )}
 
@@ -396,10 +396,10 @@ export function HighlightPrivacySheet({ visible, highlightId, onClose, onChanged
               * wire and has no fallback to `consentDimensions` for exactly
               * that reason.
               */}
-            <Text style={s.section}>What this highlight may be used for</Text>
+            <Text style={s.section}>{tr('stories.whatHighlightMayUsed')}</Text>
             {consentDimensions.length === 0 ? (
               <Text style={s.rowNote} testID="highlight-privacy-consent-unavailable">
-                These choices aren’t available on this version of Portava yet.
+                {tr('stories.theseChoicesArentAvailableVersionPortava')}
               </Text>
             ) : (
               consentDimensions.map((dimension) => {
@@ -413,7 +413,7 @@ export function HighlightPrivacySheet({ visible, highlightId, onClose, onChanged
                       <Text style={s.rowTitle}>{label}</Text>
                       {surfaces.length > 0 && (
                         <Text style={s.rowNote} testID={`highlight-privacy-consent-surfaces-${dimension}`}>
-                          {`Applies to ${surfaces.join(' and ')}.`}
+                          {tr('stories.appliesTo', { surfaces: surfaces.join(' and ') })}
                         </Text>
                       )}
                       {/* The three states are named, because "no answer" and
@@ -424,10 +424,10 @@ export function HighlightPrivacySheet({ visible, highlightId, onClose, onChanged
                         testID={`highlight-privacy-consent-state-${dimension}-${choice}`}
                       >
                         {choice === 'granted'
-                          ? 'You’ve allowed this.'
+                          ? tr('stories.youveAllowedThis')
                           : choice === 'withheld'
-                            ? 'You’ve said no — this is withheld.'
-                            : 'You haven’t answered yet, so nothing is withheld.'}
+                            ? tr('stories.youveSaidNoWithheld')
+                            : tr('stories.youHaventAnsweredYetSoNothingWithheld')}
                       </Text>
                     </View>
                     {busy ? (
@@ -445,9 +445,9 @@ export function HighlightPrivacySheet({ visible, highlightId, onClose, onChanged
                           testID={`highlight-privacy-consent-allow-${dimension}`}
                           accessibilityRole="radio"
                           accessibilityState={{ selected: choice === 'granted', disabled: saving !== null }}
-                          accessibilityLabel={`Allow: ${label}`}
+                          accessibilityLabel={tr('stories.allow', { label })}
                         >
-                          <Text style={[s.consentBtnText, choice === 'granted' && s.consentBtnTextOn]}>Yes</Text>
+                          <Text style={[s.consentBtnText, choice === 'granted' && s.consentBtnTextOn]}>{tr('common.yes')}</Text>
                         </Pressable>
                         <Pressable
                           onPress={() => void chooseConsent(dimension, choice === 'withheld' ? null : false)}
@@ -456,9 +456,9 @@ export function HighlightPrivacySheet({ visible, highlightId, onClose, onChanged
                           testID={`highlight-privacy-consent-withhold-${dimension}`}
                           accessibilityRole="radio"
                           accessibilityState={{ selected: choice === 'withheld', disabled: saving !== null }}
-                          accessibilityLabel={`Don’t allow: ${label}`}
+                          accessibilityLabel={tr('stories.dontAllow', { label })}
                         >
-                          <Text style={[s.consentBtnText, choice === 'withheld' && s.consentBtnTextOn]}>No</Text>
+                          <Text style={[s.consentBtnText, choice === 'withheld' && s.consentBtnTextOn]}>{tr('common.no')}</Text>
                         </Pressable>
                       </View>
                     )}

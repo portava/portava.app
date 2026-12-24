@@ -100,12 +100,12 @@ describe('classifyIdentitySaveFailure — identity screen routing', () => {
       { field: 'username', status: 'cooldown', message: 'Wait 30 days' },
     );
     assert.deepEqual(
-      classifyIdentitySaveFailure({ errorKind: 'conflict', message: 'Username already taken' }),
-      { field: 'username', status: 'taken', message: 'Username already taken' },
+      classifyIdentitySaveFailure({ errorKind: 'conflict', reason: 'username_refused', message: 'Tên người dùng này đã có người sử dụng' }),
+      { field: 'username', status: 'taken', message: 'Tên người dùng này đã có người sử dụng' },
     );
     assert.deepEqual(
-      classifyIdentitySaveFailure({ errorKind: 'invalid_payload', message: 'dateOfBirth invalid' }),
-      { field: 'dob', message: 'dateOfBirth invalid' },
+      classifyIdentitySaveFailure({ errorKind: 'invalid_payload', reason: 'date_of_birth_refused', message: 'Ngày sinh không hợp lệ' }),
+      { field: 'dob', message: 'Ngày sinh không hợp lệ' },
     );
     assert.deepEqual(
       classifyIdentitySaveFailure({ errorKind: 'db_error', message: undefined }),

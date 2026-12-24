@@ -17,7 +17,7 @@ import {
   View,
 } from 'react-native';
 import { router } from 'expo-router';
-import { ArrowLeft, CheckCircle2, History, Play, TriangleAlert } from 'lucide-react-native';
+import { CheckCircle2, History, Play, TriangleAlert } from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
@@ -25,7 +25,7 @@ import {
   getReconcilerRuns,
   triggerReconcilerRun,
   type ReconcilerRun,
-} from '../../../src/services/adminStamps';
+} from '../../../src/services/adminStamps'; import { formatDateTime } from '../../../src/i18n/index.ts';
 
 const COUNT_FIELDS: Array<{ key: keyof ReconcilerRun; label: string }> = [
   { key: 'resolved', label: 'resolved' },
@@ -98,7 +98,7 @@ export default function ReconcilerRunsScreen() {
         <View style={styles.rowMeta}>
           <View style={styles.rowTopLine}>
             <Text style={styles.rowDate}>
-              {item.ranAt ? new Date(item.ranAt).toLocaleString() : 'Unknown time'}
+              {item.ranAt ? formatDateTime(item.ranAt) : 'Unknown time'}
             </Text>
             {failed ? (
               <View style={styles.fatalBadge} testID="run-fatal-badge">
@@ -179,10 +179,10 @@ export default function ReconcilerRunsScreen() {
 const styles = StyleSheet.create({
   root:       { flex: 1, backgroundColor: color.paper },
   header:     { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.md, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: color.haze },
-  backBtn:    { marginRight: space.sm },
+  backBtn:    { marginEnd: space.sm },
   title:      { ...t.heading, color: color.ink, flex: 1 },
   count:      { ...t.small, color: color.mute },
-  runBtn:     { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: color.ink, borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 6, marginLeft: space.sm },
+  runBtn:     { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: color.ink, borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 6, marginStart: space.sm },
   runBtnDisabled: { opacity: 0.5 },
   runBtnText: { fontSize: 12, fontWeight: '700', color: '#FFFFFF' },
   center:     { flex: 1, justifyContent: 'center', alignItems: 'center' },
@@ -200,7 +200,7 @@ const styles = StyleSheet.create({
   countValue: { fontSize: 12, fontWeight: '700', color: color.ink },
   countLabel: { fontSize: 11, color: color.mute },
   fatalText:  { ...t.small, color: '#DC2626', marginTop: 6 },
-  sep:        { height: 1, backgroundColor: color.haze, marginLeft: space.md },
+  sep:        { height: 1, backgroundColor: color.haze, marginStart: space.md },
   emptyWrap:  { alignItems: 'center', gap: space.xs, padding: space.xl },
   empty:      { color: color.mute, textAlign: 'center' },
 });

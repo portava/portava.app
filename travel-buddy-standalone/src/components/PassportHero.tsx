@@ -12,13 +12,13 @@ import { color, space, radius, type as t, shadow, avatar } from '../theme/tokens
 import { HighlightRing } from './HighlightRing.tsx';
 import { VerifiedStamp } from './ui/VerifiedStamp.tsx';
 import { OfficialBadge } from './OfficialBadge.tsx';
-import { TranslatedContent } from './TranslatedContent.tsx';
+import { TranslatedContent } from './TranslatedContent.tsx'; import { formatDate, placeWithCountry, tr, ltrText } from '../i18n/index.ts'; import { interestLabel, interestText } from '../lib/profile/interestOptions.ts';
 
 const INTEREST_LABEL: Record<string, string> = {
-  nightlife: 'Nightlife', food: 'Food', beach: 'Beach', luxury: 'Luxury',
-  culture: 'Culture', adventure: 'Adventure', wellness: 'Wellness',
-  photography: 'Photography', backpacking: 'Backpacking', shopping: 'Shopping',
-  business: 'Business', dating: 'Social', events: 'Events',
+  nightlife: interestLabel('nightlife'), food: interestLabel('food'), beach: interestLabel('beach'), luxury: interestLabel('luxury'),
+  culture: interestLabel('culture'), adventure: interestLabel('adventure'), wellness: interestLabel('wellness'),
+  photography: interestLabel('photography'), backpacking: interestLabel('backpacking'), shopping: interestLabel('shopping'),
+  business: interestLabel('business'), dating: interestLabel('dating'), events: interestLabel('events'),
 };
 
 const STAMP_NAVY = '#1A3A5C';
@@ -42,7 +42,7 @@ function PhotoBackdrop() {
 function fmtMemberSince(iso: string | null | undefined): string {
   if (!iso) return '';
   try {
-    return new Date(iso).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+    return formatDate(iso, { month: 'short', year: 'numeric' });
   } catch {
     return '';
   }
@@ -129,14 +129,14 @@ export function PassportHero({
       <View style={styles.topRow}>
         <View style={styles.brandRow}>
           <Plane size={16} color={color.ink} />
-          <Text style={styles.brand}>PORTAVA PASSPORT</Text>
+          <Text style={styles.brand}>{tr('passport.portavaPassport')}</Text>
         </View>
         {isOwner && onMenuPress ? (
           <Pressable
             onPress={onMenuPress}
             hitSlop={8}
             style={styles.menuBtn}
-            accessibilityLabel="Profile menu"
+            accessibilityLabel={tr('passport.profileMenu')}
             accessibilityRole="button"
           >
             <MoreHorizontal size={20} color={color.ink} />
@@ -151,16 +151,16 @@ export function PassportHero({
               disabled={followLoading}
               style={styles.followStatusBadge}
               accessibilityRole="button"
-              accessibilityLabel="Send follow request"
+              accessibilityLabel={tr('passport.sendFollowRequest')}
             >
               <Text style={styles.followStatusText}>
-                {followLoading ? '…' : '+ Follow'}
+                {followLoading ? '…' : tr('passport.follow')}
               </Text>
             </Pressable>
           ) : (
             <View style={styles.followStatusBadge}>
               <Text style={styles.followStatusText}>
-                {privatePendingRequest ? 'Pending' : '+ Follow'}
+                {privatePendingRequest ? tr('passport.pending') : tr('passport.follow')}
               </Text>
             </View>
           )
@@ -172,10 +172,10 @@ export function PassportHero({
               disabled={followLoading}
               style={[styles.followBtn, isFollowing && styles.followBtnActive]}
               accessibilityRole="button"
-              accessibilityLabel={isFollowing ? 'Following. Unfollow traveler' : 'Follow traveler'}
+              accessibilityLabel={isFollowing ? tr('passport.followingUnfollowTraveler') : tr('passport.followTraveler')}
             >
               <Text style={[styles.followText, isFollowing && styles.followTextActive]}>
-                {followLoading ? '…' : isFollowing ? 'Following' : '+ Follow'}
+                {followLoading ? '…' : isFollowing ? tr('common.following') : tr('passport.follow')}
               </Text>
             </Pressable>
             {followContext ? (
@@ -214,8 +214,8 @@ export function PassportHero({
             <Pressable
               style={styles.cameraOverlay}
               onPress={onNewHighlightPress}
-              accessibilityLabel="Edit profile photo or highlight"
-              accessibilityHint="Opens a menu to change your display photo or add a new highlight"
+              accessibilityLabel={tr('passport.editProfilePhotoHighlight')}
+              accessibilityHint={tr('passport.opensMenuChangeDisplayPhotoAddNew')}
             >
               <Camera size={14} color={color.onInk} />
             </Pressable>
@@ -234,7 +234,7 @@ export function PassportHero({
             <View style={styles.locRow}>
               <MapPin size={12} color={color.deep} />
               <Text style={styles.loc} numberOfLines={largeText ? 2 : 1}>
-                {[homeCity, homeCountry].filter(Boolean).join(', ')}
+                {placeWithCountry(homeCity, homeCountry)}
               </Text>
             </View>
           ) : null}
@@ -242,12 +242,12 @@ export function PassportHero({
             <View style={styles.interests}>
               {shown.map((i) => (
                 <View key={i} style={styles.chip}>
-                  <Text style={styles.chipText}>{INTEREST_LABEL[i] ?? i}</Text>
+                  <Text style={styles.chipText}>{INTEREST_LABEL[i] ?? interestText(i)}</Text>
                 </View>
               ))}
               {extra > 0 && (
                 <View style={styles.chip}>
-                  <Text style={styles.chipText}>+{extra}</Text>
+                  <Text style={styles.chipText}>{ltrText(`+${extra}`)}</Text>
                 </View>
               )}
             </View>
@@ -260,7 +260,7 @@ export function PassportHero({
                 <View style={styles.memberBadge}>
                   <Calendar size={11} color={color.mute} />
                   <Text style={styles.memberText}>
-                    Member since {fmtMemberSince(profile.createdAt)}
+                    {tr('passport.memberSince', { memberSince: fmtMemberSince(profile.createdAt) })}
                   </Text>
                 </View>
               ) : null}
@@ -269,12 +269,12 @@ export function PassportHero({
                   style={styles.trustBadge}
                   onPress={onTrustInfo}
                   accessibilityRole="button"
-                  accessibilityLabel={`Trust Score ${Math.round(trustScore)} out of 100, ${trustLabel ?? 'Trusted Traveler'}`}
+                  accessibilityLabel={tr('passport.trustScoreOut100', { trustScore: Math.round(trustScore), trustLabel: trustLabel ?? tr('passport.trustedTraveler') })}
                   hitSlop={6}
                 >
                   <ShieldCheck size={12} color="#0D9B6F" strokeWidth={2.5} />
                   <Text style={styles.trustText}>
-                    {`Trust ${Math.round(trustScore)} / 100 · ${trustLabel ?? 'Trusted Traveler'}`}
+                    {tr('passport.trust100', { trustScore: Math.round(trustScore), trustLabel: trustLabel ?? tr('passport.trustedTraveler') })}
                   </Text>
                 </Pressable>
               ) : null}
@@ -296,8 +296,8 @@ export function PassportHero({
           <Text style={styles.mrzChevron}>‹‹‹‹‹</Text>
           <Text style={styles.mrz} numberOfLines={1}>
             {isVerified
-              ? 'PORTAVA · VERIFIED TRAVEL ID · SOCIAL PASSPORT'
-              : 'PORTAVA · SOCIAL PASSPORT'}
+              ? tr('passport.portavaVerifiedTravelIdSocialPassport')
+              : tr('passport.portavaSocialPassport')}
           </Text>
           <Text style={styles.mrzChevron}>›››››</Text>
         </View>
@@ -317,7 +317,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     ...shadow.card,
   },
-  inkStamp: { position: 'absolute', top: 50, right: 12, zIndex: 1 },
+  inkStamp: { position: 'absolute', top: 50, end: 12, zIndex: 1 },
   topRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexShrink: 1, minWidth: 0 },
   brand: { ...t.bodyStrong, color: color.ink, letterSpacing: 0.5, fontSize: 13, flexShrink: 1 },
@@ -338,7 +338,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.md, paddingVertical: 5,
   },
   followBtnActive: { backgroundColor: color.ink },
-  followGroup: { alignItems: 'flex-end', gap: 4, marginLeft: 'auto', maxWidth: '100%' },
+  followGroup: { alignItems: 'flex-end', gap: 4, marginStart: 'auto', maxWidth: '100%' },
   followText: { ...t.small, color: color.ink, fontWeight: '700' },
   followTextActive: { color: color.onInk },
   followContextLabel: { fontSize: 11, color: color.signal, fontWeight: '600' },
@@ -363,7 +363,7 @@ const styles = StyleSheet.create({
   photoEmpty: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#F0EDE8' },
   initials: { fontSize: 26, fontWeight: '700', color: color.mute, letterSpacing: 1 },
   cameraOverlay: {
-    position: 'absolute', bottom: 4, right: 4,
+    position: 'absolute', bottom: 4, end: 4,
     backgroundColor: color.ink, borderRadius: 12, padding: 5,
     borderWidth: 1.5, borderColor: color.paper,
   },

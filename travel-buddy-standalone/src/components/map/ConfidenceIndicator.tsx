@@ -25,10 +25,10 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import { CircleQuestionMark } from 'lucide-react-native';
+import { CircleQuestionMark } from '../icons/directional.tsx';
 import { color, dot, radius, typography } from '../../theme/tokens.ts';
 import { confidenceLabel } from '../../features/map/truth/liveTruth.ts';
-import type { ConfidenceState } from '../../types/mapObjects.ts';
+import type { ConfidenceState } from '../../types/mapObjects.ts'; import { tr } from '../../i18n/index.ts';
 
 /**
  * Per-band colour. Shared with the Why? panel so one band can never read as
@@ -76,7 +76,7 @@ export function ConfidenceIndicator({
 }: ConfidenceIndicatorProps) {
   const band: ConfidenceState = confidence ?? 'unverified';
   const label = confidenceLabel(band);
-  const text = prefixLabel ? `Confidence: ${label}` : label;
+  const text = prefixLabel ? tr('map.confidence2', { label }) : label;
   const tint = CONFIDENCE_COLORS[band];
 
   if (band === 'unverified') {
@@ -84,7 +84,7 @@ export function ConfidenceIndicator({
       <View
         style={[s.row, s.unknownChip, style]}
         accessibilityRole="text"
-        accessibilityLabel={`Confidence: ${label}. Portava has no confirmed evidence for this.`}
+        accessibilityLabel={tr('map.confidencePortavaHasNoConfirmedEvidence', { label })}
       >
         <CircleQuestionMark size={dot.s12} color={tint} />
         {showLabel && <Text style={[s.label, { color: color.onInkMute }]}>{text}</Text>}
@@ -98,7 +98,7 @@ export function ConfidenceIndicator({
     <View
       style={[s.row, style]}
       accessibilityRole="progressbar"
-      accessibilityLabel={`Confidence: ${label}`}
+      accessibilityLabel={tr('map.confidence2', { label })}
       accessibilityValue={{ min: 1, max: SEGMENT_COUNT, now: filled, text: label }}
     >
       <View style={s.meter}>

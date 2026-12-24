@@ -24,7 +24,7 @@ import {
   type PassportWorldTrip,
   type PassportWorldPlace,
   type PassportWorldMemory,
-} from '../../services/passportStamps.ts';
+} from '../../services/passportStamps.ts'; import { countryName, tr as trText } from '../../i18n/index.ts';
 
 /** §26 level 4 — one Trip inside a city, as the server grouped it. */
 export type WorldTrip = PassportWorldTrip;
@@ -88,7 +88,7 @@ export interface PassportWorld {
 }
 
 /** Label for markers the server could not attribute to a named country. */
-export const UNMAPPED_COUNTRY_LABEL = 'Unmapped region';
+export const UNMAPPED_COUNTRY_LABEL = trText('map.unmappedRegion');
 
 /**
  * Re-shape the flat, privacy-safe marker list into the
@@ -165,7 +165,7 @@ export function buildWorld(
   // Named countries first (alphabetical); the unmapped bucket sinks to the end.
   countries.sort((a, b) => {
     if (a.isNamed !== b.isNamed) return a.isNamed ? -1 : 1;
-    return a.country.localeCompare(b.country);
+    return countryName(a.country).localeCompare(countryName(b.country)); // the order of the names on screen
   });
 
   const namedCount = countries.filter((c) => c.isNamed).length;
@@ -210,7 +210,7 @@ export function usePassportWorld(): UsePassportWorldResult {
     if (res.ok) {
       setWorld(buildWorld(res.data));
     } else {
-      setError(res.message ?? 'Could not load your world');
+      setError(res.message ?? trText('map.couldNotLoadWorld'));
       setWorld(null);
     }
     setLoading(false);

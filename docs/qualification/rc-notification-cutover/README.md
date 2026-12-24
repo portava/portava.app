@@ -370,8 +370,8 @@ alert sent another way, is undecided.
 
 **K. What the asker reads when nobody could be alerted.** Today:
 "Your request for help is saved and your circle can see it, but we could not
-alert your host. Please contact them directly." (`NEED_HELP_NOBODY_ALERTED` in
-`routes/circle.ts`). At that time the mobile app showed its own "Alert sent to the host"
+alert your host. Please contact them directly." (`help.nobody` in
+`src/i18n/catalogs/en/help.ts`). At that time the mobile app showed its own "Alert sent to the host"
 text and did not read `hostAlerted`. On the lifetimes branch it reads the answer, and its
 success text is the owner's of 2026-12-19 (table below).
 

@@ -23,7 +23,7 @@ import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
 import { Users, MapPin, CheckCircle } from 'lucide-react-native';
 import { space, radius, type as t } from '../theme/tokens.ts';
 import { useTelegraphTheme, type TelegraphPalette } from '../features/telegraph/theme/telegraphTheme.ts';
-import { resolveCardRenderFromProps } from './CircleStatusCardMessage.logic';
+import { resolveCardRenderFromProps } from './CircleStatusCardMessage.logic'; import { tr } from '../i18n/index.ts';
 
 // ── Component ──────────────────────────────────────────────────────────────
 
@@ -67,7 +67,7 @@ export function CircleStatusCardMessage({
         style={card.spinner}
       />
     ) : (
-      <Text style={[card.link, mine && card.linkMine]}>View Circle →</Text>
+      <Text style={[card.link, mine && card.linkMine]}>{tr('telegraph.viewCircle')}</Text>
     )
   ) : null;
 
@@ -79,7 +79,7 @@ export function CircleStatusCardMessage({
           <View style={[card.badge, mine && card.badgeMine]}>
             <Users size={10} color={mine ? palette.sentText : palette.operationalOn} />
           </View>
-          <Text style={[card.brand, mine && card.brandMine]}>CIRCLE</Text>
+          <Text style={[card.brand, mine && card.brandMine]}>{tr('telegraph.circle2')}</Text>
         </View>
         <Text style={[card.body, mine && card.bodyMine]}>{decision.text}</Text>
         {isLoading ? (
@@ -101,16 +101,16 @@ export function CircleStatusCardMessage({
           <View style={[card.badge, mine && card.badgeMine]}>
             <Users size={10} color={mine ? palette.sentText : palette.operationalOn} />
           </View>
-          <Text style={[card.brand, mine && card.brandMine]}>CIRCLE</Text>
+          <Text style={[card.brand, mine && card.brandMine]}>{tr('telegraph.circle2')}</Text>
           <View style={[card.chip, mine && card.chipMine]}>
-            <Text style={[card.chipText, mine && card.chipTextMine]}>MEETING POINT</Text>
+            <Text style={[card.chipText, mine && card.chipTextMine]}>{tr('telegraph.meetingPoint2')}</Text>
           </View>
         </View>
 
         <View style={card.row}>
           <MapPin size={14} color={mine ? palette.sentText + 'CC' : palette.operational} />
           <Text style={[card.title, mine && card.titleMine]}>
-            {decision.locationText ?? 'Meeting point updated'}
+            {decision.locationText ?? tr('telegraph.meetingPointUpdated')}
           </Text>
         </View>
 
@@ -132,9 +132,9 @@ export function CircleStatusCardMessage({
         <View style={[card.badge, mine && card.badgeMine]}>
           <Users size={10} color={mine ? palette.sentText : palette.operationalOn} />
         </View>
-        <Text style={[card.brand, mine && card.brandMine]}>CIRCLE</Text>
+        <Text style={[card.brand, mine && card.brandMine]}>{tr('telegraph.circle2')}</Text>
         <View style={[card.chip, mine && card.chipMine]}>
-          <Text style={[card.chipText, mine && card.chipTextMine]}>CHECK-IN</Text>
+          <Text style={[card.chipText, mine && card.chipTextMine]}>{tr('telegraph.checkIn')}</Text>
         </View>
       </View>
 
@@ -166,7 +166,7 @@ const makeCardStyles = (p: TelegraphPalette) => StyleSheet.create({
     borderRadius:    radius.lg,
     borderWidth:     1,
     borderColor:     p.haze,
-    borderBottomLeftRadius: 4,
+    borderBottomStartRadius: 4,
     padding:  space.md,
     gap:      6,
     maxWidth: 280,
@@ -174,8 +174,8 @@ const makeCardStyles = (p: TelegraphPalette) => StyleSheet.create({
   wrapMine: {
     backgroundColor:      p.sentBubble,
     borderColor:          p.sentBubble,
-    borderBottomLeftRadius:  radius.lg,
-    borderBottomRightRadius: 4,
+    borderBottomStartRadius:  radius.lg,
+    borderBottomEndRadius: 4,
   },
 
   header: { flexDirection: 'row', alignItems: 'center', gap: 5 },

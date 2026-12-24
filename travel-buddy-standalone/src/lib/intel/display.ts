@@ -24,7 +24,7 @@ import {
   type ConfidenceBand,
   type SourceClass,
 } from './contracts.ts';
-import { CONFLICT_LABEL, normalizeConflictState, type ConflictState } from './conflict.ts';
+import { CONFLICT_LABEL, normalizeConflictState, type ConflictState } from './conflict.ts'; import { codeText, formatAgo, formatSpan, formatSpanRange, justNow, tr } from '../../i18n/index.ts';
 
 /**
  * Coarse cohort-size bucket (mirror of api-server `SourceCountBucket`). The EXACT
@@ -96,11 +96,11 @@ export function confidenceBand(score: number | null | undefined): ConfidenceBand
 }
 
 export const BAND_LABEL: Record<ConfidenceBand, string> = {
-  unverified: 'Unverified',
-  provisional: 'Provisional',
-  likely_current: 'Likely current',
-  live: 'Live',
-  strong: 'Confirmed',
+  unverified: capitalize(tr('intel.bandUnverified')),
+  provisional: capitalize(tr('intel.bandProvisional')),
+  likely_current: capitalize(tr('intel.bandLikelyCurrent')),
+  live: capitalize(tr('intel.bandLive')),
+  strong: tr('intel.bandConfirmed'),
 };
 
 /**
@@ -153,12 +153,12 @@ export function liveStateLabel(state: LiveState, conflictState?: ConflictState |
     return CONFLICT_LABEL;
   }
   return state === 'live'
-    ? 'Live'
+    ? tr('intel.live')
     : state === 'emerging'
-      ? 'Observed'
+      ? tr('intel.stateObserved')
       : state === 'typical'
-        ? 'Typical'
-        : 'Unknown';
+        ? tr('intel.typical')
+        : tr('common.unknown');
 }
 
 /** Colour for a state — vermilion signal is reserved for genuinely live; emerging
@@ -178,28 +178,28 @@ export function liveStateColor(state: LiveState, conflictState?: ConflictState |
 }
 
 // ── Claim value formatting ───────────────────────────────────────────────────
-const CROWD_LABEL: Record<string, string> = {
-  dead: 'Dead', quiet: 'Quiet', moderate: 'Moderate', busy: 'Busy', packed: 'Packed',
+const CROWD_WORDS: Record<string, string> = { // lower case, as they stand inside a line; a chip starts with a capital
+  dead: tr('intel.crowdDead'), quiet: tr('intel.crowdQuiet'), moderate: tr('intel.crowdModerate'), busy: tr('intel.crowdBusy'), packed: tr('intel.crowdPacked'),
 };
-const TRAJECTORY_LABEL: Record<string, string> = {
-  emerging: 'Emerging', building: 'Building', peaking: 'Peaking', stable: 'Holding steady',
-  fragmenting: 'Fragmenting', relocating: 'Moving on', declining: 'Winding down', ending: 'Ending',
-};
+const TRAJECTORY_WORDS: Record<string, string> = {
+  emerging: tr('intel.trendEmerging'), building: tr('intel.trendBuilding'), peaking: tr('intel.trendPeaking'), stable: tr('intel.trendStable'),
+  fragmenting: tr('intel.trendFragmenting'), relocating: tr('intel.trendRelocating'), declining: tr('intel.trendDeclining'), ending: tr('intel.trendEnding'),
+}; const TRAJECTORY_LABEL: Record<string, string> = { stable: tr('intel.holdingSteady'), relocating: tr('intel.movingOn'), declining: tr('intel.windingDown') };
 
 /** A short human title for a claim type (e.g. the chip's leading label). */
 export function claimTypeLabel(claimType: string): string {
   switch (claimType) {
-    case 'crowd.level': return 'Crowd';
-    case 'crowd.trajectory': return 'Trend';
-    case 'queue.wait': return 'Queue';
-    case 'access.walk_in': return 'Walk-in';
-    case 'crowd.mix': return 'Crowd mix';
-    case 'music.current': return 'Music';
-    case 'price.cover': return 'Cover';
-    case 'inventory.status': return 'Availability';
-    case 'service.wait': return 'Service';
-    case 'transit.condition': return 'Route';
-    default: return claimType;
+    case 'crowd.level': return tr('intel.crowd');
+    case 'crowd.trajectory': return tr('intel.trend');
+    case 'queue.wait': return tr('intel.queue');
+    case 'access.walk_in': return tr('intel.walkIn');
+    case 'crowd.mix': return tr('intel.crowdMix');
+    case 'music.current': return tr('intel.music');
+    case 'price.cover': return tr('intel.cover');
+    case 'inventory.status': return tr('intel.availability');
+    case 'service.wait': return tr('intel.service');
+    case 'transit.condition': return tr('intel.route');
+    default: return codeText(claimType);
   }
 }
 
@@ -212,26 +212,26 @@ export function formatClaimValue(claimType: string, value: unknown): string {
   // crowd.level can arrive as a bare string (today's read path) or { level }.
   if (claimType === 'crowd.level') {
     const level = typeof value === 'string' ? value : asRecord(value)?.level;
-    if (typeof level === 'string' && !isSpecialistOnlyCrowd(level)) return CROWD_LABEL[level] ?? capitalize(level);
+    if (typeof level === 'string' && !isSpecialistOnlyCrowd(level)) return capitalize(CROWD_WORDS[level] ?? level);
     return '—';
   }
   if (claimType === 'crowd.trajectory') {
     const traj = asRecord(value)?.trajectory;
-    return typeof traj === 'string' ? (TRAJECTORY_LABEL[traj] ?? capitalize(traj)) : '—';
+    return typeof traj === 'string' ? (TRAJECTORY_LABEL[traj] ?? capitalize(TRAJECTORY_WORDS[traj] ?? traj)) : '—';
   }
   if (claimType === 'queue.wait') {
     const r = asRecord(value);
     const min = typeof r?.minMinutes === 'number' ? r.minMinutes : null;
     const max = r?.maxMinutes;
     if (min == null) return '—';
-    if (max == null) return `${min}+ min`;
-    if (typeof max === 'number') return min === 0 && max === 0 ? 'No wait' : `${min}–${max} min`;
-    return `${min} min`;
+    if (max == null) return formatSpanRange(min, null, 'minute', 'short');
+    if (typeof max === 'number') return min === 0 && max === 0 ? tr('intel.noWait') : formatSpanRange(min, max, 'minute', 'short');
+    return formatSpan(min, 'minute', 'short');
   }
   if (claimType === 'access.walk_in') {
     const accepted = asRecord(value)?.accepted;
-    if (accepted === true) return 'Walk-ins OK';
-    if (accepted === false) return 'Turned away';
+    if (accepted === true) return tr('intel.walkInsOk');
+    if (accepted === false) return tr('intel.turnedAway');
     return '—';
   }
   const r = asRecord(value);
@@ -247,8 +247,8 @@ export function sourceLabel(cls: SourceClass | null): string {
   // paid or unattributed assertion borrow firsthand credibility, and an
   // unlabelled claim reads as the map's own finding — the same borrowing by a
   // quieter route. Matches the server's describeClaim for the same case.
-  if (cls === null) return 'Source not attributed';
-  return SOURCE_CLASS_LABELS[cls] ?? 'Source not attributed';
+  if (cls === null) return tr('intel.sourceNotAttributed');
+  return SOURCE_CLASS_LABELS[cls] ?? tr('intel.sourceNotAttributed');
 }
 
 /**
@@ -259,37 +259,37 @@ export function whyExplanation(claim: LiveIntelClaim): string {
   // The exact contributor count is withheld (privacy); render the coarse bucket
   // honestly. Every published bucket is ≥ the k=15 floor, so none understates.
   const bucket = claim.sourceCountBucket;
-  const reports =
-    bucket === 'many'
-      ? 'over a hundred travelers on the ground'
-      : bucket === 'several'
-        ? 'dozens of travelers on the ground'
-        : bucket === 'few'
-          ? 'more than a dozen travelers on the ground'
-          : 'travelers on the ground';
+  // A whole sentence per bucket: "over a hundred travelers" takes another form in each of them elsewhere.
+  const sentence = (
+    many: string,
+    several: string,
+    few: string,
+    some: string,
+  ): string =>
+    bucket === 'many' ? many : bucket === 'several' ? several : bucket === 'few' ? few : some;
   switch (claim.sourceClass) {
     case 'verified_firsthand':
-      return `Confirmed by ${reports} whose presence was verified. Fades as it ages.`;
+      return sentence(tr('intel.confirmedByMany'), tr('intel.confirmedBySeveral'), tr('intel.confirmedByFew'), tr('intel.confirmedBySome'));
     case 'firsthand_unverified':
-      return `Reported by ${reports}. Not presence-verified, so treat it as a fresh tip.`;
+      return sentence(tr('intel.reportedByMany'), tr('intel.reportedBySeveral'), tr('intel.reportedByFew'), tr('intel.reportedBySome'));
     case 'official_signed':
-      return 'Posted by the venue or an official source — not independent traveler consensus.';
+      return tr('intel.postedVenueOfficialSourceNotIndependent');
     case 'historical_pattern':
-      return 'A typical pattern for this time, not a live observation.';
+      return tr('intel.aTypicalPatternTimeNotLiveObservation');
     case 'portava_prediction':
-      return 'A Portava estimate, not something anyone reported right now.';
+      return tr('intel.aPortavaEstimateNotSomethingAnyoneReported');
     default:
-      return `Based on ${reports}.`;
+      return sentence(tr('intel.basedOnMany'), tr('intel.basedOnSeveral'), tr('intel.basedOnFew'), tr('intel.basedOnSome'));
   }
 }
 
 // ── Time formatting ──────────────────────────────────────────────────────────
-/** "Checked" for observations, "As of" generically. */
-export function observedVerb(cls: SourceClass | null): string {
+/** "Checked 6 min ago" for observations, "As of 6 min ago" generically. */
+export function observedLine(cls: SourceClass | null, observedAt: string, now?: Date): string {
   // An unattributed claim gets the neutral verb. "Checked" asserts somebody
   // went and looked, which is exactly the claim we cannot support here.
-  if (cls === null) return 'As of';
-  return mayRenderAsLive(cls) ? 'Checked' : 'As of';
+  const ago = relativeTime(observedAt, now);
+  return cls !== null && mayRenderAsLive(cls) ? tr('intel.checkedAgo', { ago }) : tr('intel.asOfAgo', { ago });
 }
 
 /** A relative "how fresh" string, e.g. "just now", "6 min ago", "2h ago". */
@@ -298,15 +298,48 @@ export function relativeTime(iso: string | null | undefined, now: Date = new Dat
   const then = new Date(iso).getTime();
   if (!Number.isFinite(then)) return '';
   const secs = Math.max(0, Math.round((now.getTime() - then) / 1000));
-  if (secs < 45) return 'just now';
+  if (secs < 45) return justNow();
   const mins = Math.round(secs / 60);
-  if (mins < 60) return `${mins} min ago`;
+  if (mins < 60) return formatAgo(mins, 'minute', 'short');
   const hrs = Math.round(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
+  if (hrs < 24) return formatAgo(hrs, 'hour');
   const days = Math.round(hrs / 24);
-  return `${days}d ago`;
+  return formatAgo(days, 'day');
 }
 
 function capitalize(s: string): string {
   return s.length ? s.charAt(0).toUpperCase() + s.slice(1) : s;
 }
+
+// ── The server's codes inside a line ─────────────────────────────────────────
+// "crowd level: busy (corroborated, recent)". A code this build has no word for is shown in its own.
+const VALUE_WORDS: Record<string, Record<string, string>> = {
+  'crowd.level': { ...CROWD_WORDS, unsafe_density: tr('intel.crowdUnsafe') },
+  'crowd.trajectory': TRAJECTORY_WORDS,
+  'vibe.state': { dead: tr('intel.vibeDead'), chill: tr('intel.vibeChill'), social: tr('intel.vibeSocial'), high_energy: tr('intel.vibeHighEnergy'), going_off: tr('intel.vibeGoingOff') },
+  'closure.state': { open: tr('intel.closureOpen'), temporarily_closed: tr('intel.closureTemporary'), closed_for_private_event: tr('intel.closurePrivateEvent'), permanently_closed: tr('intel.closurePermanent') },
+};
+const TRUTH_WORDS: Record<string, string> = {
+  observed: tr('intel.truthObserved'), corroborated: tr('intel.truthCorroborated'), inferred: tr('intel.truthInferred'), predicted: tr('intel.truthPredicted'),
+  conflicting: tr('intel.truthConflicting'), stale: tr('intel.truthStale'), unknown: tr('intel.truthUnknown'),
+};
+const FRESHNESS_WORDS: Record<string, string> = {
+  live: tr('intel.freshnessLive'), recent: tr('intel.freshnessRecent'), aging: tr('intel.freshnessAging'), stale: tr('intel.truthStale'),
+  historical: tr('intel.freshnessHistorical'), unknown: tr('intel.truthUnknown'),
+};
+const COVERAGE_WORDS: Record<string, string> = {
+  few: tr('intel.coverageFew'), several: tr('intel.coverageSeveral'), many: tr('intel.coverageMany'), unknown: tr('intel.coverageUnknown'),
+};
+const BAND_WORDS: Record<string, string> = {
+  unverified: tr('intel.bandUnverified'), provisional: tr('intel.bandProvisional'), likely_current: tr('intel.bandLikelyCurrent'),
+  live: tr('intel.bandLive'), strong: tr('intel.bandStrong'),
+};
+const wordFor = (words: Record<string, string> | undefined, code: string | null | undefined): string => words?.[code ?? ''] ?? codeText(code ?? '');
+
+/** "crowd level" for `crowd.level`. */
+export const claimName = (claimType: string): string => codeText(claimType).replace(/\./g, ' ');
+export const valueWord = (claimType: string, code: string): string => wordFor(VALUE_WORDS[claimType], code);
+export const truthWord = (code: string): string => wordFor(TRUTH_WORDS, code);
+export const freshnessWord = (code: string): string => wordFor(FRESHNESS_WORDS, code);
+export const coverageWord = (code: string): string => wordFor(COVERAGE_WORDS, code);
+export const bandWord = (code: string): string => wordFor(BAND_WORDS, code);

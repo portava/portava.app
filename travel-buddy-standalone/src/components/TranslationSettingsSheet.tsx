@@ -17,7 +17,7 @@ import {
 import { X } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../theme/tokens.ts';
 // Telegraph §16.2 — data saver, placed in the sheet a person is already in.
-import { DataSaverRow } from '../features/telegraph/components/DataSaverRow.tsx';
+import { DataSaverRow } from '../features/telegraph/components/DataSaverRow.tsx'; import { tr } from '../i18n/index.ts';
 
 interface Props {
   visible: boolean;
@@ -50,28 +50,28 @@ export function TranslationSettingsSheet({
         <View style={ts.handle} />
 
         <View style={ts.titleRow}>
-          <Text style={ts.title}>Translation</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close translation settings" onPress={onClose} hitSlop={8}>
+          <Text style={ts.title}>{tr('telegraph.translation2')}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('telegraph.closeTranslationSettings')} onPress={onClose} hitSlop={8}>
             <X size={18} color={color.mute} />
           </Pressable>
         </View>
 
         <Text style={ts.subtitle}>
-          These settings apply to this thread only. Your global preference is in
-          Profile → Language Settings.
+          {tr('telegraph.theseSettingsApplyThreadOnlyGlobalPreference')
+}
         </Text>
 
-        {saveFailed && <Text accessibilityLiveRegion="polite" style={ts.subtitle}>Couldn’t save a setting on this device. It applies for this visit only.</Text>}
+        {saveFailed && <Text accessibilityLiveRegion="polite" style={ts.subtitle}>{tr('telegraph.couldntSaveSettingDeviceAppliesVisit')}</Text>}
         {/* Auto-translate toggle */}
         <View style={ts.row}>
           <View style={ts.rowMeta}>
-            <Text style={ts.rowLabel}>Auto-translate messages</Text>
+            <Text style={ts.rowLabel}>{tr('telegraph.autoTranslateMessages')}</Text>
             <Text style={ts.rowHint}>
-              Display incoming messages in your preferred language
+              {tr('telegraph.displayIncomingMessagesPreferredLanguage')}
             </Text>
           </View>
           <Switch
-            accessibilityLabel="Auto-translate messages"
+            accessibilityLabel={tr('telegraph.autoTranslateMessages')}
             value={autoTranslate}
             onValueChange={onChangeAutoTranslate}
             trackColor={{ false: color.haze, true: color.signal }}
@@ -84,15 +84,15 @@ export function TranslationSettingsSheet({
         <View style={[ts.row, !autoTranslate && ts.rowDisabled]}>
           <View style={ts.rowMeta}>
             <Text style={[ts.rowLabel, !autoTranslate && ts.rowLabelMuted]}>
-              Show original by default
+              {tr('telegraph.showOriginalByDefault')}
             </Text>
             <Text style={ts.rowHint}>
-              Show the sender's original text first, with a toggle to see the
-              translation
+              {tr('telegraph.showSendersOriginalTextFirstToggleSee')
+}
             </Text>
           </View>
           <Switch
-            accessibilityLabel="Show original first"
+            accessibilityLabel={tr('telegraph.showOriginalFirst')}
             value={showOriginalFirst}
             onValueChange={onChangeShowOriginalFirst}
             disabled={!autoTranslate}

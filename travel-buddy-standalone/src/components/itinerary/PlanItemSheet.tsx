@@ -5,8 +5,8 @@ import {
   Alert, StyleSheet,
 } from 'react-native';
 import {
-  MapPin, Clock, Tag, FileText, AlertTriangle, Pencil, Trash2, X, CheckCircle2, ChevronDown, Shield, ChevronRight, Gem,
-} from 'lucide-react-native';
+  MapPin, Clock, Tag, FileText, AlertTriangle, Pencil, Trash2, X, CheckCircle2, ChevronDown, Shield, Gem,
+} from 'lucide-react-native'; import { ChevronRight } from '../icons/directional.tsx';
 import type { TripPlanItem, TripPlanItemStatus, TripPlanCategory, TripPlanLockType } from '../../types/models.ts';
 import type { PlanEditBuffer, PlanEditDraft } from '../../features/trips/planning/planEditBuffer.ts';
 import { updatePlanItem, removePlanItem, type UpdatePlanItemPayload } from '../../features/trips/planning/tripPlan.ts';
@@ -15,18 +15,18 @@ import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { DatePickerField } from '../DateTimePickerField';
 import { GlobalPlacePicker } from '../selectors/GlobalPlacePicker.tsx';
 import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
-import { LockTypeSelector, LOCK_LABEL, LOCK_STYLE } from './LockTypeSelector.tsx';
+import { LockTypeSelector, LOCK_LABEL, LOCK_STYLE } from './LockTypeSelector.tsx'; import { codeText, tr, type MessageKey } from '../../i18n/index.ts'; import { trx } from '../../i18n/rich.ts';
 
 // ── Category / status maps ────────────────────────────────────────────────────
 
 const CAT_LABEL: Record<TripPlanCategory, string> = {
-  accommodation: 'Stay',
-  activity:      'Activity',
-  dining:        'Dining',
-  transport:     'Transport',
-  free_time:     'Free time',
-  meeting_point: 'Meetup',
-  other:         'Other',
+  accommodation: tr('itinerary.stay'),
+  activity:      tr('itinerary.activity'),
+  dining:        tr('itinerary.dining'),
+  transport:     tr('itinerary.transport'),
+  free_time:     tr('itinerary.freeTime'),
+  meeting_point: tr('itinerary.meetup'),
+  other:         tr('itinerary.other'),
 };
 
 const CAT_COLOR: Record<TripPlanCategory, { bg: string; fg: string }> = {
@@ -40,10 +40,10 @@ const CAT_COLOR: Record<TripPlanCategory, { bg: string; fg: string }> = {
 };
 
 const STATUS_LABEL: Record<TripPlanItemStatus, string> = {
-  confirmed: 'Confirmed',
-  tentative: 'Tentative',
-  done:      'Done',
-  cancelled: 'Cancelled',
+  confirmed: tr('itinerary.planConfirmed'),
+  tentative: tr('itinerary.planTentative'),
+  done:      tr('itinerary.planDone'),
+  cancelled: tr('itinerary.planCancelled'),
 };
 
 const STATUS_COLOR: Record<TripPlanItemStatus, { bg: string; fg: string }> = {
@@ -54,9 +54,9 @@ const STATUS_COLOR: Record<TripPlanItemStatus, { bg: string; fg: string }> = {
 };
 
 const WARN_LABEL: Record<string, string> = {
-  time_overlap:       '⚠ Time conflict with another item',
-  duplicate:          '⚠ Duplicate source item in plan',
-  outside_trip_dates: '⚠ Scheduled outside trip dates',
+  time_overlap:       tr('itinerary.warnTimeConflict'),
+  duplicate:          tr('itinerary.warnDuplicateSource'),
+  outside_trip_dates: tr('itinerary.warnOutsideTripDates'),
 };
 
 const STATUS_OPTIONS: TripPlanItemStatus[] = ['tentative', 'confirmed', 'done', 'cancelled'];
@@ -64,13 +64,13 @@ const STATUS_OPTIONS: TripPlanItemStatus[] = ['tentative', 'confirmed', 'done', 
 // ── Category options ──────────────────────────────────────────────────────────
 
 const CAT_OPTIONS: { value: TripPlanCategory; label: string }[] = [
-  { value: 'activity',      label: 'Activity' },
-  { value: 'dining',        label: 'Dining' },
-  { value: 'accommodation', label: 'Stay / Accommodation' },
-  { value: 'transport',     label: 'Transport' },
-  { value: 'meeting_point', label: 'Meetup / Meeting point' },
-  { value: 'free_time',     label: 'Free time' },
-  { value: 'other',         label: 'Other' },
+  { value: 'activity',      label: tr('itinerary.activity') },
+  { value: 'dining',        label: tr('itinerary.dining') },
+  { value: 'accommodation', label: tr('itinerary.stayAccommodation') },
+  { value: 'transport',     label: tr('itinerary.transport') },
+  { value: 'meeting_point', label: tr('itinerary.meetupMeetingPoint') },
+  { value: 'free_time',     label: tr('itinerary.freeTime') },
+  { value: 'other',         label: tr('itinerary.other') },
 ];
 
 // ── Edit form ─────────────────────────────────────────────────────────────────
@@ -130,7 +130,7 @@ function EditForm({
 
   const handleSave = async () => {
     if (submitting || onReloadRevision) return;
-    if (!title.trim()) { setErr('Title is required'); return; }
+    if (!title.trim()) { setErr(tr('itinerary.titleIsRequired')); return; }
     if (startsAt && !dayDate) { setErr(DAY_NEEDED); return; }
     // Only what the person changed, or sent before: anything else may be older than what the server holds, or not theirs to state.
     // "Private plan" and an empty place are shown instead of what is withheld: they are never sent back as a choice.
@@ -151,7 +151,7 @@ function EditForm({
       const updated = await updatePlanItem(tripId, item.id, patch);
       if (mounted.current) onSaved(updated);
     } catch (e: any) {
-      setErr(e.message ?? 'Could not save');
+      setErr(e.message ?? tr('itinerary.couldNotSave'));
     } finally {
       setSubmitting(false);
     }
@@ -160,8 +160,8 @@ function EditForm({
   return (
     <View style={ef.wrap}>
       <View style={ef.row}>
-        <Text style={ef.sectionLabel}>Edit Item</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Cancel item editing" onPress={onCancel} hitSlop={8}>
+        <Text style={ef.sectionLabel}>{tr('itinerary.editItem')}</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('itinerary.cancelItemEditing')} onPress={onCancel} hitSlop={8}>
           <X size={18} color={color.mute} />
         </Pressable>
       </View>
@@ -169,18 +169,18 @@ function EditForm({
       {!submitting && onReloadRevision && (
         <View>
           <Text accessibilityRole="alert" style={ef.error}>
-            This stop changed while you were editing. Copy any text you want to keep before reloading. Saving is paused.
+            {tr('itinerary.thisStopChangedWhileWereEditingCopy')}
           </Text>
           <Pressable accessibilityRole="button" onPress={onReloadRevision}>
-            <Text style={ef.sectionLabel}>Discard my edits and reload</Text>
+            <Text style={ef.sectionLabel}>{tr('itinerary.discardMyEditsReload')}</Text>
           </Pressable>
         </View>
       )}
-      <Text style={ef.label}>Title</Text>
-      <TextInput accessibilityLabel="Title" style={ef.input} value={title} onChangeText={setTitle} placeholderTextColor={color.faint} />
+      <Text style={ef.label}>{tr('common.title')}</Text>
+      <TextInput accessibilityLabel={tr('common.title')} style={ef.input} value={title} onChangeText={setTitle} placeholderTextColor={color.faint} />
 
-      <Text style={ef.label}>Category</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Category, ${selectedCat.label}`} accessibilityState={{ expanded: catPickerOpen }} style={ef.picker} onPress={() => setCatPickerOpen(!catPickerOpen)}>
+      <Text style={ef.label}>{tr('itinerary.category')}</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel={tr('itinerary.category2', { label: selectedCat.label })} accessibilityState={{ expanded: catPickerOpen }} style={ef.picker} onPress={() => setCatPickerOpen(!catPickerOpen)}>
         <Text style={ef.pickerText}>{selectedCat.label}</Text>
         <ChevronDown size={15} color={color.mute} />
       </Pressable>
@@ -200,35 +200,35 @@ function EditForm({
         </View>
       )}
 
-      <Text style={ef.label}>Date</Text>
+      <Text style={ef.label}>{tr('itinerary.date2')}</Text>
       <DatePickerField
         value={dayDate}
         onChange={setDayDate}
         onClear={() => { setDayDate(null); setStartsAt(null); }}
-        placeholder="Select a date (optional)"
+        placeholder={tr('itinerary.selectADateOptional')}
       />
 
-      <Text style={ef.label}>Time <Text style={ef.opt}>(optional)</Text></Text>
+      <Text style={ef.label}>{trx('itinerary.time2', { text: <Text style={ef.opt}>{tr('itinerary.optional')}</Text> })}</Text>
       <DatePickerField
         mode="time"
         value={startsAt}
         onChange={setStartsAt}
         onClear={() => setStartsAt(null)}
-        placeholder="Pick a time"
+        placeholder={tr('itinerary.pickATime')}
       />
       {whenNote ? <Text style={ef.opt}>{whenNote}</Text> : null}
 
-      <Text style={ef.label}>Location <Text style={ef.opt}>(optional)</Text></Text>
+      <Text style={ef.label}>{trx('itinerary.location', { text: <Text style={ef.opt}>{tr('itinerary.optional')}</Text> })}</Text>
       <Pressable style={[ef.input, ef.locationRow]} onPress={() => setLocationPickerOpen(true)}>
         <Text style={locationName ? ef.locationText : ef.locationPlaceholder} numberOfLines={1}>
-          {locationName || 'e.g. Ayala Mall, Cebu'}
+          {locationName || tr('itinerary.eGAyalaMallCebu')}
         </Text>
         <ChevronRight size={14} color={color.mute} />
       </Pressable>
       <GlobalPlacePicker
         visible={locationPickerOpen}
-        title="Item location"
-        placeholder="Venue, address or city…"
+        title={tr('itinerary.itemLocation')}
+        placeholder={tr('itinerary.venueAddressOrCity')}
         allowGPS
         usedFor="plan_item_location"
         onSelect={(place) => {
@@ -238,7 +238,7 @@ function EditForm({
         onClose={() => setLocationPickerOpen(false)}
       />
 
-      <Text style={ef.label}>Status</Text>
+      <Text style={ef.label}>{tr('itinerary.status')}</Text>
       <View style={ef.statusRow}>
         {STATUS_OPTIONS.map((s) => (
           <Pressable key={s} accessibilityRole="radio" accessibilityState={{ checked: status === s }} style={[ef.statusChip, status === s && ef.statusChipActive]} onPress={() => setStatus(s)}>
@@ -247,20 +247,20 @@ function EditForm({
         ))}
       </View>
 
-      <Text style={ef.label}>Autopilot handling</Text>
+      <Text style={ef.label}>{tr('itinerary.autopilotHandling')}</Text>
       <LockTypeSelector value={lockType} onChange={setLockType} />
 
-      <Text style={ef.label}>Notes <Text style={ef.opt}>(optional)</Text></Text>
+      <Text style={ef.label}>{trx('itinerary.notes', { text: <Text style={ef.opt}>{tr('itinerary.optional')}</Text> })}</Text>
       <TextInput
-        accessibilityLabel="Notes" style={[ef.input, ef.inputMulti]} value={notes} onChangeText={setNotes}
-        placeholder="Any extra details…" placeholderTextColor={color.faint}
+        accessibilityLabel={tr('itinerary.notes2')} style={[ef.input, ef.inputMulti]} value={notes} onChangeText={setNotes}
+        placeholder={tr('itinerary.anyExtraDetails')} placeholderTextColor={color.faint}
         multiline numberOfLines={3} textAlignVertical="top"
       />
 
       {err ? <Text accessibilityRole="alert" style={ef.error}>{err}</Text> : null}
 
-      <Pressable style={[ef.saveBtn, (submitting || !!onReloadRevision) && ef.saveBtnDim]} accessibilityRole="button" accessibilityLabel="Save changes" accessibilityState={{ disabled: submitting || !!onReloadRevision, busy: submitting }} onPress={() => { void handleSave(); }} disabled={submitting || !!onReloadRevision}>
-        <Text style={ef.saveText}>{submitting ? 'Saving…' : 'Save Changes'}</Text>
+      <Pressable style={[ef.saveBtn, (submitting || !!onReloadRevision) && ef.saveBtnDim]} accessibilityRole="button" accessibilityLabel={tr('itinerary.saveChanges')} accessibilityState={{ disabled: submitting || !!onReloadRevision, busy: submitting }} onPress={() => { void handleSave(); }} disabled={submitting || !!onReloadRevision}>
+        <Text style={ef.saveText}>{submitting ? tr('common.saving') : tr('itinerary.saveChanges2')}</Text>
       </Pressable>
     </View>
   );
@@ -313,17 +313,17 @@ export function PlanItemSheet({
 
   const close = () => { onDiscard?.(); onClose(removing.current === item.id); };
   const handleRemove = () => {
-    Alert.alert('Remove item', 'Remove this item from the trip plan?', [
-      { text: 'Cancel', style: 'cancel' },
+    Alert.alert(tr('itinerary.removeItem'), tr('itinerary.removeItemFromTripPlan'), [
+      { text: tr('common.cancel'), style: 'cancel' },
       {
-        text: 'Remove', style: 'destructive', onPress: async () => {
+        text: tr('common.remove'), style: 'destructive', onPress: async () => {
           removing.current = item.id;
           try {
             await removePlanItem(tripId, item.id);
             onDiscard?.();
             onRemoved(item.id);
           } catch (e: any) {
-            Alert.alert('Error', e.message ?? 'Could not remove item');
+            Alert.alert(tr('common.error'), e.message ?? tr('itinerary.couldNotRemoveItem'));
           } finally {
             if (removing.current === item.id) removing.current = null;
           }
@@ -341,18 +341,18 @@ export function PlanItemSheet({
 
           {/* Header */}
           <View style={sh.header}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close plan item" onPress={close} hitSlop={8} style={sh.closeBtn}>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('itinerary.closePlanItem')} onPress={close} hitSlop={8} style={sh.closeBtn}>
               <X size={20} color={color.mute} />
             </Pressable>
             {canAct && !editing && (
               <View style={sh.actionBtns}>
                 <Pressable style={sh.editBtn} onPress={() => setEditing(true)}>
                   <Pencil size={14} color={color.deep} />
-                  <Text style={sh.editBtnText}>Edit</Text>
+                  <Text style={sh.editBtnText}>{tr('common.edit')}</Text>
                 </Pressable>
                 <Pressable style={sh.removeBtn} onPress={handleRemove}>
                   <Trash2 size={14} color={color.signal} />
-                  <Text style={sh.removeBtnText}>Remove</Text>
+                  <Text style={sh.removeBtnText}>{tr('common.remove')}</Text>
                 </Pressable>
               </View>
             )}
@@ -384,7 +384,7 @@ export function PlanItemSheet({
                     {item.warnings.map((w) => (
                       <View key={w} style={sh.warnRow}>
                         <AlertTriangle size={13} color="#B07000" />
-                        <Text style={sh.warnText}>{WARN_LABEL[w] ?? w}</Text>
+                        <Text style={sh.warnText}>{WARN_LABEL[w] ?? codeText(w)}</Text>
                       </View>
                     ))}
                   </View>
@@ -396,10 +396,10 @@ export function PlanItemSheet({
                 {/* Badges */}
                 <View style={sh.badgeRow}>
                   <View style={[sh.badge, { backgroundColor: cat.bg }]}>
-                    <Text style={[sh.badgeText, { color: cat.fg }]}>{CAT_LABEL[item.category] ?? 'Other'}</Text>
+                    <Text style={[sh.badgeText, { color: cat.fg }]}>{CAT_LABEL[item.category] ?? tr('itinerary.other')}</Text>
                   </View>
                   <View style={[sh.badge, { backgroundColor: st.bg }]}>
-                    <Text style={[sh.badgeText, { color: st.fg }]}>{STATUS_LABEL[item.status] ?? item.status}</Text>
+                    <Text style={[sh.badgeText, { color: st.fg }]}>{STATUS_LABEL[item.status] ?? codeText(item.status)}</Text>
                   </View>
                   {item.lockType && item.lockType !== 'flexible' && (
                     <View style={[sh.badge, { backgroundColor: LOCK_STYLE[item.lockType].bg }]}>
@@ -412,7 +412,7 @@ export function PlanItemSheet({
                     <View style={[sh.badge, { backgroundColor: color.haze }]}>
                       <Tag size={10} color={color.mute} />
                       <Text style={[sh.badgeText, { color: color.mute }]}>
-                        {item.sourceType === 'meetup' ? 'From Meetup' : isGemPlanSource(item.sourceType) ? 'From Hidden Gem' : 'From Place'}
+                        {item.sourceType === 'meetup' ? tr('itinerary.fromMeetup') : isGemPlanSource(item.sourceType) ? tr('itinerary.fromHiddenGem') : tr('itinerary.fromPlace')}
                       </Text>
                     </View>
                   )}
@@ -432,7 +432,7 @@ export function PlanItemSheet({
                     <MapPin size={14} color={color.mute} style={sh.fieldIcon} />
                     <Text style={sh.fieldText}>{item.locationName}</Text>
                     {item.locationIsPrivate && (
-                      <Text style={sh.privateTag}> · Private</Text>
+                      <Text style={sh.privateTag}> {' · '}{tr('common.private')}</Text>
                     )}
                   </View>
                 )}
@@ -442,7 +442,7 @@ export function PlanItemSheet({
                   <View style={sh.notesBox}>
                     <View style={sh.field}>
                       <FileText size={14} color={color.mute} style={sh.fieldIcon} />
-                      <Text style={sh.notesLabel}>Notes</Text>
+                      <Text style={sh.notesLabel}>{tr('itinerary.notes2')}</Text>
                     </View>
                     <Text style={sh.notesText}>{item.notes}</Text>
                   </View>
@@ -450,7 +450,7 @@ export function PlanItemSheet({
 
                 {/* Source ID for non-manual items */}
                 {item.sourceId && !isGemPlanSource(item.sourceType) && (
-                  <Text style={sh.sourceHint}>Source ID: {item.sourceId}</Text>
+                  <Text style={sh.sourceHint}>{tr('itinerary.sourceId', { sourceId: item.sourceId })}</Text>
                 )}
                 {/* A gem opens with this trip: some show their exact place only on it. */}
                 {item.sourceId && isGemPlanSource(item.sourceType) && (
@@ -463,14 +463,14 @@ export function PlanItemSheet({
                     }}
                   >
                     <Gem size={14} color={color.deep} />
-                    <Text style={sh.safeReturnBtnText}>Open this hidden gem</Text>
+                    <Text style={sh.safeReturnBtnText}>{tr('itinerary.openThisHiddenGem')}</Text>
                   </Pressable>
                 )}
 
                 {/* Status quick-change */}
                 {canAct && (
                   <View style={sh.statusSection}>
-                    <Text style={sh.statusLabel}>Status</Text>
+                    <Text style={sh.statusLabel}>{tr('itinerary.status')}</Text>
                     <View style={sh.statusRow}>
                       {STATUS_OPTIONS.filter((s) => s !== item.status).map((s) => {
                         const sc = STATUS_COLOR[s];
@@ -487,7 +487,7 @@ export function PlanItemSheet({
                           >
                             <CheckCircle2 size={11} color={sc.fg} />
                             <Text style={[sh.statusChipText, { color: sc.fg }]}>
-                              Mark {STATUS_LABEL[s]}
+                              {tr(MARK_AS[s])}
                             </Text>
                           </Pressable>
                         );
@@ -503,7 +503,7 @@ export function PlanItemSheet({
                     onPress={() => { close(); onSetupSafeReturn(item); }}
                   >
                     <Shield size={14} color={color.deep} />
-                    <Text style={sh.safeReturnBtnText}>Set up Safe Return for this activity</Text>
+                    <Text style={sh.safeReturnBtnText}>{tr('itinerary.setUpSafeReturnActivity')}</Text>
                   </Pressable>
                 )}
               </>
@@ -523,7 +523,7 @@ const sh = StyleSheet.create({
   handle:        { width: 36, height: 4, borderRadius: 2, backgroundColor: color.haze, alignSelf: 'center', marginTop: 10, marginBottom: 4 },
   header:        { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingVertical: space.sm },
   closeBtn:      { padding: 4 },
-  actionBtns:    { flexDirection: 'row', gap: 8, marginLeft: 'auto' },
+  actionBtns:    { flexDirection: 'row', gap: 8, marginStart: 'auto' },
   editBtn:       { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#E9F0FB', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5 },
   editBtnText:   { ...t.small, color: color.deep, fontWeight: '600' },
   removeBtn:     { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#FDEAEA', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5 },
@@ -587,3 +587,8 @@ const ef = StyleSheet.create({
   saveBtnDim:           { opacity: 0.55 },
   saveText:             { ...t.body, color: '#fff', fontWeight: '700' },
 });
+
+/** One whole text for each status: in other languages the word for it changes behind "mark as". */
+const MARK_AS = {
+  confirmed: 'itinerary.markConfirmed', tentative: 'itinerary.markTentative', done: 'itinerary.markDone', cancelled: 'itinerary.markCancelled',
+} as const satisfies Record<TripPlanItemStatus, MessageKey>;

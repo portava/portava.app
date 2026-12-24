@@ -164,7 +164,7 @@ void CROWD_FLOW_FLAG_PIN;
 /** The same pin for §36 Phase 7's flag (migration 2295). */
 const WORLD_INTELLIGENCE_FLAG_PIN: "map_world_intelligence_enabled" = WORLD_INTELLIGENCE_FLAG;
 void WORLD_INTELLIGENCE_FLAG_PIN;
-import { type MapObject, type MapObjectKind } from "../lib/mapObjects.js";
+import { type MapObject, type MapObjectKind } from "../lib/mapObjects.js"; import { mapObjectsForReader } from "../lib/mapTexts.js"; import { requestLocale } from "../i18n/index.js";
 import {
   FLOW_ZONE_TYPES,
   bboxToCenterRadius,
@@ -694,7 +694,7 @@ router.get(
         (async () => {
           // Participants only: scoped to the trips the viewer belongs to, and
           // expiring at the meeting time (lib/mapProducers/meetingPointProducer).
-          const read = await readMeetingPoints(sc, user.id, { bbox, now: nowMs }).catch(() => null);
+          const read = await readMeetingPoints(sc, user.id, { bbox, now: nowMs, locale: requestLocale(req) }).catch(() => null);
           if (!read) { producers.meeting_point = { refusal: "read_threw", collected: 0 }; return; }
           if (!read.ok) { producers.meeting_point = { refusal: read.reason, collected: 0 }; return; }
           for (const p of read.points) collected.push(p);
@@ -710,7 +710,7 @@ router.get(
           // Owner only, coarse: `user.id` is the SESSION identity — the memory
           // read takes it as the owner and returns that owner's private memory,
           // so it must never come from a query parameter (the 2182 lesson).
-          const read = await readMemoryPins(sc, user.id, { bbox }).catch(() => null);
+          const read = await readMemoryPins(sc, user.id, { bbox, locale: requestLocale(req) }).catch(() => null);
           if (!read) { producers.memory = { refusal: "read_threw", collected: 0 }; return; }
           if (!read.ok) { producers.memory = { refusal: read.reason, collected: 0 }; return; }
           for (const p of read.pins) collected.push(p);
@@ -727,7 +727,7 @@ router.get(
           // §31 ladder and exempt from the §24 gate (lib/protectedLocations
           // PROTECTION_EXEMPT_KINDS) — which is exactly why the producer emits
           // no presence payload.
-          const read = await readSafetyNotices(sc, { bbox, now: nowMs }).catch(() => null);
+          const read = await readSafetyNotices(sc, { bbox, now: nowMs, locale: requestLocale(req) }).catch(() => null);
           if (!read) { producers.safety_notice = { refusal: "read_threw", collected: 0 }; return; }
           if (!read.ok) { producers.safety_notice = { refusal: read.reason, collected: 0 }; return; }
           for (const n of read.notices) collected.push(n);
@@ -741,7 +741,7 @@ router.get(
       tasks.push(
         (async () => {
           // §16 Saved layer: the viewer's own wishlist on public venue geography.
-          const read = await readSavedPlacePins(sc, user.id, { bbox }).catch(() => null);
+          const read = await readSavedPlacePins(sc, user.id, { bbox, locale: requestLocale(req) }).catch(() => null);
           if (!read) { producers.saved_place = { refusal: "read_threw", collected: 0 }; return; }
           if (!read.ok) { producers.saved_place = { refusal: read.reason, collected: 0 }; return; }
           for (const p of read.pins) collected.push(p);
@@ -922,7 +922,7 @@ router.get(
           // `unusual` stay explicitly-flagged facts (the recorded ruling in
           // lib/crowdFlowProducer.ts), and nothing here proposes them.
           const events = await loadEventsOnce();
-          const causes = deriveEventCauseHypotheses(events ?? [], zones, { now: nowMs });
+          const causes = deriveEventCauseHypotheses(events ?? [], zones, { now: nowMs, locale: requestLocale(req) });
           report.inferredCause.events = causes.considered;
           report.inferredCause.eventsReadFailed = events === null;
           report.inferredCause.hypotheses = causes.hypotheses.length;
@@ -1406,7 +1406,7 @@ router.get(
             sc,
             selection.rows,
             user.id,
-            selection.city,
+            selection.city, { locale: requestLocale(req) },
           );
         } catch {
           outcome = null;
@@ -1435,7 +1435,7 @@ router.get(
 
     res.json({
       enabled: true,
-      objects: served,
+      objects: mapObjectsForReader(requestLocale(req), served),
       placeGovernance: { readable: governance.readable && finalGovernance.readable },
       viewport: { bbox, zoom, center: { lat, lng }, radiusKm },
       total: servable.length,

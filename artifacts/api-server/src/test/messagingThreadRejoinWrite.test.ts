@@ -401,7 +401,7 @@ describe('open-thread and a chat that is older than the direct-message setting',
   async function refused(words: RegExp, client?: any) {
     const reply = await ask(client);
     assert.equal(reply.status, 403, JSON.stringify(reply.body));
-    assert.match(reply.body.message, words);
+    assert.match(reply.body.message, words); assert.equal(reply.body.reason, words === REQUEST_FIRST ? 'message_request_required' : undefined);
     assert.equal(reply.body.threadId, undefined);
   }
 

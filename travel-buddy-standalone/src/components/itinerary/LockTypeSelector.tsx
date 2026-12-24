@@ -1,21 +1,21 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import type { TripPlanLockType } from '../../types/models.ts';
-import { color, radius, type as t } from '../../theme/tokens.ts';
+import { color, radius, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 // ── Lock type metadata (shared by selector + badges) ──────────────────────────
 
 export const LOCK_LABEL: Record<TripPlanLockType, string> = {
-  fixed:    'Fixed',
-  flexible: 'Flexible',
-  optional: 'Optional',
+  fixed:    tr('itinerary.lockFixed'),
+  flexible: tr('itinerary.lockFlexible'),
+  optional: tr('itinerary.lockOptional'),
 };
 
 /** Short explanation of what each lock type means for Autopilot. */
 export const LOCK_HINT: Record<TripPlanLockType, string> = {
-  fixed:    'Autopilot never moves or replaces this item.',
-  flexible: 'Autopilot may reschedule this item to fix conflicts.',
-  optional: 'Autopilot may drop or swap this item if plans change.',
+  fixed:    tr('itinerary.autopilotNeverMovesReplacesItem'),
+  flexible: tr('itinerary.autopilotMayRescheduleItemFixConflicts'),
+  optional: tr('itinerary.autopilotMayDropSwapItemIfPlans'),
 };
 
 export const LOCK_STYLE: Record<TripPlanLockType, { bg: string; fg: string }> = {

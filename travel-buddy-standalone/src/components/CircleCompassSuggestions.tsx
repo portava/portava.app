@@ -23,7 +23,7 @@ import { router } from 'expo-router';
 import { Users, Radio, MapPin } from 'lucide-react-native';
 import { getCompassSuggestions, type CompassCircleCard } from '../services/circle.ts';
 import { useSession } from '../context/SessionContext.tsx';
-import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
+import { color, space, radius, type as t, avatar } from '../theme/tokens.ts'; import { tr } from '../i18n/index.ts';
 
 const MAX_CARDS = 3;
 
@@ -46,16 +46,16 @@ function subLabel(card: CompassCircleCard): string {
   switch (card.cardType) {
     case 'circle_active': {
       const n = card.metadata.activeCount ?? 0;
-      return n === 1 ? '1 member sharing now' : `${n} members sharing now`;
+      return tr('circle.membersSharingNow', { count: n });
     }
     case 'turn_on_circle': {
       const n = card.metadata.othersActiveCount ?? 0;
       return n > 0
-        ? `${n} member${n > 1 ? 's' : ''} already active`
-        : 'Enable location sharing with your group';
+        ? tr('circle.membersAlreadyActive', { count: n })
+        : tr('circle.enableLocationSharingGroup');
     }
     case 'set_meeting_point':
-      return 'No meeting point set yet';
+      return tr('circle.noMeetingPointSetYet');
     default:
       return '';
   }
@@ -73,9 +73,9 @@ interface CardRowProps {
  */
 function cardAction(card: CompassCircleCard): { label: string; isHost: boolean } {
   switch (card.cardType) {
-    case 'circle_active': return { label: "See who's here", isHost: false };
-    case 'set_meeting_point': return { label: 'Set meeting point', isHost: true };
-    default: return { label: 'Open Circle', isHost: false };
+    case 'circle_active': return { label: tr('circle.seeWhosHere'), isHost: false };
+    case 'set_meeting_point': return { label: tr('circle.setMeetingPoint'), isHost: true };
+    default: return { label: tr('circle.openCircle'), isHost: false };
   }
 }
 
@@ -95,7 +95,7 @@ function CardRow({ card }: CardRowProps) {
 
   return (
     <Pressable style={styles.row} onPress={handleOpen} accessibilityRole="button"
-      accessibilityLabel={`${action.label}: ${card.contextTitle}`}>
+      accessibilityLabel={tr('ui.labelAndValue', { label: action.label, value: card.contextTitle })}>
       <AvatarIcon cardType={card.cardType} />
       <View style={styles.rowBody}>
         <Text style={styles.rowTitle} numberOfLines={1}>{card.contextTitle}</Text>
@@ -133,9 +133,9 @@ export function CircleCompassSuggestions({ refreshKey = 0 }: { refreshKey?: numb
     <View style={styles.container}>
       <View style={styles.header}>
         <Users size={16} color={color.ink} />
-        <Text style={styles.title}>Suggested for your Circle</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Manage Circle" onPress={() => router.push('/circle' as any)} hitSlop={8}>
-          <Text style={styles.seeAll}>Manage →</Text>
+        <Text style={styles.title}>{tr('circle.suggestedForYourCircle')}</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('circle.manageCircle')} onPress={() => router.push('/circle' as any)} hitSlop={8}>
+          <Text style={styles.seeAll}>{tr('circle.manage')}</Text>
         </Pressable>
       </View>
       <View style={styles.card}>

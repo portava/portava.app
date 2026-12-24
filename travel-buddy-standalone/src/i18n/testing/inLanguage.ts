@@ -1,17 +1,20 @@
 /**
  * Component tests in another language. A run of the app has one language, set before any screen module loads, so the
- * screen under test is loaded anew after setting it. Call this in the body of a `describe`, never inside a test:
+ * screen under test is loaded anew after setting it. Several languages in one file: name the screen as second argument;
+ * it is loaded before the tests of each `describe`, and `app()` gives it together with the test library.
  *
  *   describe.each(['vi', 'ar'] as const)('trip card in %s', (locale) => {
- *     const { render, screen, englishOnScreen } = inLanguage(locale);
- *     const { TripCard } = require('../TripCard.tsx') as typeof import('../TripCard.tsx');
+ *     const app = inLanguage(locale, () => require('../TripCard.tsx') as typeof import('../TripCard.tsx'));
  *     it('shows no English', async () => {
+ *       const { TripCard, render, englishOnScreen } = app();
  *       await render(<TripCard … />);
  *       expect(englishOnScreen('trips')).toEqual([]);
  *
- * Import the screen's types only (`import type`): a normal import at the top would load it in English.
+ * One language in the whole file: `const { render, screen } = inLanguage('ar')`, then `require` the screen.
+ * Import only types of the app at the top: a normal import would load it in English. Other modules that a test needs
+ * from the same run (react-native's Alert, a service it spies on) are required inside the test or added in the function.
  */
-import { jest } from '@jest/globals'; import type * as Rntl from '@testing-library/react-native';
+import { afterEach, beforeAll, jest } from '@jest/globals'; import type * as Rntl from '@testing-library/react-native';
 import type { Catalog, PluralEntry } from '../core.ts';
 import type { AppLocale } from '../locales.ts';
 
@@ -36,13 +39,15 @@ function shownAndSpoken(node: Json, into: string[] = []): string[] {
 const forms = (entry: string | PluralEntry | undefined): string[] => (entry === undefined ? [] : typeof entry === 'string' ? [entry] : Object.values(entry));
 const asPattern = (text: string) => new RegExp(`^${text.split(/\{\w+\}/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\s\\S]*?')}$`);
 
-export function inLanguage(locale: AppLocale): typeof Rntl & { englishOnScreen: (...namespaces: string[]) => string[] } {
+type Drawing = typeof Rntl & { englishOnScreen: (...namespaces: string[]) => string[] };
+
+function start(locale: AppLocale, library: () => typeof Rntl): Drawing {
   jest.resetModules();
   const { setActiveLocale } = require('../core.ts') as typeof import('../core.ts');
   const { en } = require('../catalogs/en/index.ts') as { en: Catalog };
   const catalog = (locale === 'vi' ? require('../catalogs/vi/index.ts').vi : locale === 'ar' ? require('../catalogs/ar/index.ts').ar : {}) as Catalog;
   setActiveLocale(locale, catalog);
-  const rntl = require('@testing-library/react-native') as typeof Rntl;
+  const rntl = library();
 
   /** The English texts of these language files that are on the screen although the language has its own words. */
   const englishOnScreen = (...namespaces: string[]): string[] => {
@@ -60,4 +65,22 @@ export function inLanguage(locale: AppLocale): typeof Rntl & { englishOnScreen: 
   // The library replaces its `screen` at every render; this one stays valid when it is taken apart above.
   const screen = new Proxy({} as typeof rntl.screen, { get: (_, name) => rntl.screen[name as keyof typeof rntl.screen] });
   return { ...rntl, screen, englishOnScreen };
+}
+
+export function inLanguage(locale: AppLocale): Drawing;
+export function inLanguage<Screen extends object>(locale: AppLocale, load: () => Screen): () => Drawing & Screen;
+export function inLanguage(locale: AppLocale, load?: () => object): unknown {
+  if (!load) return start(locale, () => require('@testing-library/react-native') as typeof Rntl);
+  let app: (Drawing & object) | null = null;
+  // Many modules load only when they are first used. Loading inside the hook keeps them all in the run of this describe.
+  beforeAll(() => {
+    // The plain entry adds hooks of its own, which is too late here; "pure" leaves the cleaning up to us.
+    const drawing = start(locale, () => require('@testing-library/react-native/pure') as typeof Rntl);
+    app = { ...load(), ...drawing };
+  });
+  afterEach(async () => { await app?.cleanup(); });
+  return () => {
+    if (!app) throw new Error('The screen is loaded before the tests of this describe: call app() inside a test');
+    return app;
+  };
 }

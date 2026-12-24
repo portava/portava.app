@@ -15,7 +15,7 @@
  */
 import { intentKey } from '../shared/tripApi.ts';
 import type { TripCommandRequest, TripCommandResult } from '../../../services/tripCommands.ts';
-import { attendanceCommand, type AttendanceState, type OfferedAttendance } from './tripAttendancePayloads.ts';
+import { attendanceCommand, type AttendanceState, type OfferedAttendance } from './tripAttendancePayloads.ts'; import { tr } from '../../../i18n/index.ts';
 
 type Issuer = (tripId: string, cmd: TripCommandRequest) => Promise<TripCommandResult>;
 let _testIssuer: Issuer | null = null;
@@ -35,13 +35,13 @@ export type AttendanceResult =
   | { state: 'unavailable'; detail: string };
 
 const REFUSAL_TEXT: Record<string, string> = {
-  TRIP_AUTH_NOT_CREW: 'only the trip crew can join its plans',
-  TRIP_PLAN_NOT_FOUND: 'that plan is no longer on this trip',
-  TRIP_PLAN_ATTENDANCE_NOT_FOUND: "you're not on this plan's list any more — read it again",
-  TRIP_COMMAND_MALFORMED: "the trip didn't accept that",
-  LOCAL_INVALID: 'that plan could not be identified',
-  LOCAL_NO_CHANGE: "that's already your answer",
-  LOCAL_NOT_ON_PLAN: "you're not on this plan",
+  TRIP_AUTH_NOT_CREW: tr('itinerary.onlyCrewJoinsPlans'),
+  TRIP_PLAN_NOT_FOUND: tr('itinerary.planNoLongerOnTrip'),
+  TRIP_PLAN_ATTENDANCE_NOT_FOUND: tr('itinerary.notOnPlanAnyMore'),
+  TRIP_COMMAND_MALFORMED: tr('itinerary.tripDidNotAcceptThat'),
+  LOCAL_INVALID: tr('itinerary.planNotIdentified'),
+  LOCAL_NO_CHANGE: tr('itinerary.alreadyYourAnswer'),
+  LOCAL_NOT_ON_PLAN: tr('itinerary.notOnThisPlan'),
 };
 
 function toResult(r: TripCommandResult): AttendanceResult {

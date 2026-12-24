@@ -18,7 +18,7 @@ import {
   View,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { ArrowLeft, CheckCircle, XCircle, RefreshCw, TriangleAlert } from 'lucide-react-native';
+import { CheckCircle, XCircle, RefreshCw, TriangleAlert } from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
 import { color, space, radius, type as t, aspect } from '../../../src/theme/tokens';
@@ -31,7 +31,7 @@ import {
   type CatalogDetail,
   type ArtworkVersion,
   type CatalogAuditEntry,
-} from '../../../src/services/adminStamps';
+} from '../../../src/services/adminStamps'; import { formatDate, formatDateTime } from '../../../src/i18n/index.ts';
 
 export default function StampCatalogDetail() {
   const insets = useSafeAreaInsets();
@@ -279,7 +279,7 @@ export default function StampCatalogDetail() {
             <Text style={styles.sectionTitle}>Recent Earners</Text>
             {earnSample.map((r) => (
               <Text key={r.id} style={styles.earnRow}>
-                {r.user_id != null ? r.user_id.slice(0, 8) + '…' : '—'} — {r.source_type} — {new Date(r.earned_at).toLocaleDateString()}
+                {r.user_id != null ? r.user_id.slice(0, 8) + '…' : '—'} — {r.source_type} — {formatDate(r.earned_at)}
               </Text>
             ))}
           </View>
@@ -293,7 +293,7 @@ export default function StampCatalogDetail() {
               <View key={a.id} style={styles.auditRow}>
                 <Text style={styles.auditAction}>{a.action}</Text>
                 <Text style={styles.auditNotes} numberOfLines={2}>{a.notes ?? ''}</Text>
-                <Text style={styles.auditDate}>{new Date(a.created_at).toLocaleString()}</Text>
+                <Text style={styles.auditDate}>{formatDateTime(a.created_at)}</Text>
               </View>
             ))}
           </View>
@@ -403,7 +403,7 @@ const styles = StyleSheet.create({
   root:              { flex: 1, backgroundColor: color.paper },
   center:            { justifyContent: 'center', alignItems: 'center' },
   header:            { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.md, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: color.haze, gap: space.sm },
-  backBtn:           { marginRight: space.xs },
+  backBtn:           { marginEnd: space.xs },
   title:             { ...t.heading, color: color.ink, flex: 1 },
   badge:             { paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill },
   badgeText:         { fontSize: 10, fontWeight: '700', color: '#374151' },

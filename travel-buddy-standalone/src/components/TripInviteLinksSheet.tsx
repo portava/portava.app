@@ -20,7 +20,7 @@ import {
   getInviteLinks, revokeInviteLink,
   type InviteLinkUsage, type InviteLinkJoiner,
 } from '../services/trips.ts';
-import { color, space, radius, type as t } from '../theme/tokens.ts';
+import { color, space, radius, type as t } from '../theme/tokens.ts'; import { formatDate as dateText, isRTL, tr } from '../i18n/index.ts';
 
 interface Props {
   tripId: string;
@@ -53,10 +53,10 @@ function statusOf(link: InviteLinkUsage): StatusKind {
 }
 
 const STATUS_LABEL: Record<StatusKind, string> = {
-  active:    'Active',
-  revoked:   'Revoked',
-  expired:   'Expired',
-  exhausted: 'Limit reached',
+  active:    tr('trips.linkActive'),
+  revoked:   tr('trips.linkRevoked'),
+  expired:   tr('trips.linkExpired'),
+  exhausted: tr('trips.limitReached'),
 };
 
 const STATUS_COLOR: Record<StatusKind, string> = {
@@ -67,12 +67,12 @@ const STATUS_COLOR: Record<StatusKind, string> = {
 };
 
 function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  return dateText(iso, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 function useCount(link: InviteLinkUsage): string {
-  if (link.maxUses !== null) return `${link.useCount} / ${link.maxUses} accepted`;
-  return `${link.useCount} accepted all-time`;
+  if (link.maxUses !== null) return tr('trips.accepted', { useCount: link.useCount, maxUses: link.maxUses });
+  return tr('trips.acceptedAllTime', { count: link.useCount });
 }
 
 interface LinkRowProps {
@@ -100,7 +100,7 @@ function LinkRow({ link, onRevoke, onPressJoiner, revoking }: LinkRowProps) {
           </Text>
         </View>
         {status === 'active' && (
-          <Pressable accessibilityRole="button" accessibilityLabel="Revoke invite link"
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('trips.revokeInviteLink')}
             style={s.revokeBtn}
             hitSlop={8}
             disabled={revoking}
@@ -116,12 +116,12 @@ function LinkRow({ link, onRevoke, onPressJoiner, revoking }: LinkRowProps) {
       <View style={s.linkMeta}>
         <Text style={s.metaText}>{useCount(link)}</Text>
         <Text style={s.metaDot}>·</Text>
-        <Text style={s.metaText}>Created {formatDate(link.createdAt)}</Text>
+        <Text style={s.metaText}>{tr('trips.created', { date: formatDate(link.createdAt) })}</Text>
         {link.expiresAt && (
           <>
             <Text style={s.metaDot}>·</Text>
             <Text style={s.metaText}>
-              {status === 'expired' ? 'Expired' : 'Expires'} {formatDate(link.expiresAt)}
+              {status === 'expired' ? tr('trips.expired', { date: formatDate(link.expiresAt) }) : tr('trips.expires', { date: formatDate(link.expiresAt) })}
             </Text>
           </>
         )}
@@ -132,7 +132,7 @@ function LinkRow({ link, onRevoke, onPressJoiner, revoking }: LinkRowProps) {
           <Users size={13} color={color.faint} />
           <View style={s.avatarStack}>
             {visible.map((j, i) => (
-              <View key={j.id} style={[s.avatarStackItem, { zIndex: visible.length - i, marginLeft: i === 0 ? 0 : -8 }]}>
+              <View key={j.id} style={[s.avatarStackItem, { zIndex: visible.length - i, marginStart: i === 0 ? 0 : -8 }]}>
                 <Avatar
                   user={j}
                   size={26}
@@ -144,27 +144,27 @@ function LinkRow({ link, onRevoke, onPressJoiner, revoking }: LinkRowProps) {
           <View style={s.joinersLabelWrap}>
             {visible.map((j, i) => (
               <React.Fragment key={j.id}>
-                {i > 0 && <Text style={s.joinersLabel}>, </Text>}
+                {i > 0 && <Text style={s.joinersLabel}>{isRTL() ? '، ' : ', '}</Text>}
                 <Pressable
                   onPress={j.handle ? () => onPressJoiner(j) : undefined}
                   disabled={!j.handle}
                 >
                   <Text style={[s.joinersLabel, j.handle ? s.joinersLabelTappable : null, j.removed ? s.joinersLabelRemoved : null]}>
-                    {j.name ?? j.handle ?? 'Someone'}
+                    {j.name ?? j.handle ?? tr('common.someone')}
                   </Text>
                 </Pressable>
                 {j.removed && (
                   <View style={s.removedBadge}>
-                    <Text style={s.removedBadgeText}>Removed</Text>
+                    <Text style={s.removedBadgeText}>{tr('trips.removed')}</Text>
                   </View>
                 )}
               </React.Fragment>
             ))}
-            {overflow > 0 && <Text style={s.joinersLabel}> +{overflow} more</Text>}
+            {overflow > 0 && <Text style={s.joinersLabel}> {tr('trips.more', { count: overflow })}</Text>}
           </View>
         </View>
       ) : (
-        <Text style={s.noJoinersText}>No one has joined via this link yet.</Text>
+        <Text style={s.noJoinersText}>{tr('trips.noOneHasJoinedViaLinkYet')}</Text>
       )}
     </View>
   );
@@ -189,12 +189,12 @@ export function TripInviteLinksSheet({ tripId, visible, onDismiss }: Props) {
       data = await getInviteLinks(tripId);
     } catch {
       setLoading(false);
-      setLoadError('Could not load invite links. Tap to retry.');
+      setLoadError(tr('trips.couldNotLoadInviteLinksTapRetry'));
       return;
     }
     setLoading(false);
     if (!Array.isArray(data)) {
-      setLoadError('Could not load invite links. Tap to retry.');
+      setLoadError(tr('trips.couldNotLoadInviteLinksTapRetry'));
       return;
     }
     setLinks(data);
@@ -218,12 +218,12 @@ export function TripInviteLinksSheet({ tripId, visible, onDismiss }: Props) {
 
   function handleRevoke(link: InviteLinkUsage) {
     Alert.alert(
-      'Revoke invite link?',
-      'Anyone who hasn\'t joined yet won\'t be able to use this link. People who already joined will stay on the trip.',
+      tr('trips.revokeInviteLink2'),
+      tr('trips.anyoneWhoHasntJoinedYetWontAble'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Revoke',
+          text: tr('trips.revoke'),
           style: 'destructive',
           onPress: async () => {
             setRevokingId(link.id);
@@ -238,7 +238,7 @@ export function TripInviteLinksSheet({ tripId, visible, onDismiss }: Props) {
                 ),
               );
             } else {
-              showAlert('Could not revoke', 'Something went wrong. Please try again.');
+              showAlert(tr('trips.couldNotRevoke'), tr('common.somethingWentWrongPleaseTryAgain'));
             }
           },
         },
@@ -250,8 +250,8 @@ export function TripInviteLinksSheet({ tripId, visible, onDismiss }: Props) {
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onDismiss}>
       <View style={s.root}>
         <View style={s.header}>
-          <Text style={s.title}>Invite Links</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close invite links" hitSlop={10} onPress={onDismiss} style={s.closeBtn}>
+          <Text style={s.title}>{tr('trips.inviteLinks')}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('trips.closeInviteLinks')} hitSlop={10} onPress={onDismiss} style={s.closeBtn}>
             <X size={20} color={color.ink} />
           </Pressable>
         </View>
@@ -271,9 +271,9 @@ export function TripInviteLinksSheet({ tripId, visible, onDismiss }: Props) {
         {!loading && !loadError && links.length === 0 && (
           <View style={s.center}>
             <Link2 size={36} color={color.haze} />
-            <Text style={s.emptyTitle}>No invite links yet</Text>
+            <Text style={s.emptyTitle}>{tr('trips.noInviteLinksYet')}</Text>
             <Text style={s.emptyBody}>
-              Tap "Share Trip" on the trip page to create an invite link.
+              {tr('trips.tapShareTripTripPageCreateInvite')}
             </Text>
           </View>
         )}
@@ -281,8 +281,8 @@ export function TripInviteLinksSheet({ tripId, visible, onDismiss }: Props) {
         {!loading && !loadError && links.length > 0 && (
           <ScrollView contentContainerStyle={s.list} showsVerticalScrollIndicator={false}>
             <Text style={s.subtitle}>
-              {links.filter((l) => l.isActive).length} active ·{' '}
-              {links.length} total
+              {tr('trips.activeTotal', { count: links.filter((l) => l.isActive).length, count2: links.length })
+}
             </Text>
             {links.map((link) => (
               <LinkRow
@@ -435,7 +435,7 @@ const s = StyleSheet.create({
     borderRadius: radius.pill,
     paddingHorizontal: 5,
     paddingVertical: 1,
-    marginLeft: 3,
+    marginStart: 3,
   },
   removedBadgeText: {
     ...(t.stamp as object),

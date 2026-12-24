@@ -16,7 +16,7 @@
  * so the integration tests cover them end-to-end via addMeetupToCalendar.
  */
 import type { MeetupDetail } from './meetups.ts';
-import { meetupMoment, meetupZone, usableZone, type StageHours } from '../lib/meetupTime.ts';
+import { meetupMoment, meetupZone, usableZone, type StageHours } from '../lib/meetupTime.ts'; import { appLocale, tr } from '../i18n/index.ts';
 
 export type CalendarResult =
   | { ok: true; eventId: string }
@@ -122,7 +122,7 @@ export async function addMeetupToCalendar(
     : (require('react-native') as typeof import('react-native')).Platform.OS;
 
   if (platform === 'web') {
-    return { ok: false, reason: 'error', message: 'Calendar not supported on web' };
+    return { ok: false, reason: 'error', message: tr('ui.calendarNotSupportedWeb') };
   }
 
   try {
@@ -141,7 +141,7 @@ export async function addMeetupToCalendar(
       calendars.find((c) => c.allowsModifications);
 
     if (!defaultCal) {
-      return { ok: false, reason: 'error', message: 'No writable calendar found on this device.' };
+      return { ok: false, reason: 'error', message: tr('ui.noWritableCalendarFoundDevice') };
     }
 
     const meetup = await current();
@@ -150,7 +150,7 @@ export async function addMeetupToCalendar(
     // Date derivation — same rules as calendarUtils.deriveMeetupDates.
     const startDate = meetupMoment(meetup.startsAt, zone);
     if (!startDate) {
-      return { ok: false, reason: 'error', message: 'Meetup has no confirmed start time.' };
+      return { ok: false, reason: 'error', message: tr('ui.meetupHasNoConfirmedStartTime') };
     }
     const endDate = meetupMoment(meetup.endsAt, zone) ?? new Date(startDate.getTime() + 60 * 60 * 1000);
 
@@ -170,7 +170,7 @@ export async function addMeetupToCalendar(
     return {
       ok: false,
       reason: 'error',
-      message: err instanceof Error ? err.message : 'Could not add event to calendar.',
+      message: err instanceof Error && appLocale() === 'en' ? err.message : tr('ui.couldNotAddEventCalendar'), // a phone's own words are English
     };
   }
 }

@@ -67,7 +67,7 @@ const s = StyleSheet.create({
     color: color.mute,
     textTransform: 'uppercase',
   },
-  accessory: { marginLeft: 'auto', paddingLeft: space.sm },
+  accessory: { marginStart: 'auto', paddingStart: space.sm },
 });
 
 export default SectionHeader;

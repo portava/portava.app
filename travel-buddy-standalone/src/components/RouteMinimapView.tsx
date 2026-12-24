@@ -23,7 +23,7 @@ import { computeViewport } from './routeMinimapViewport.ts';
 
 // ── Map tile style ─────────────────────────────────────────────────────────────
 
-import { MAP_STYLE_URL as MAP_STYLE, FALLBACK_MAP_STYLE_URL } from '../constants/mapStyle.ts';
+import { MAP_STYLE_URL as MAP_STYLE, FALLBACK_MAP_STYLE_URL } from '../constants/mapStyle.ts'; import { tr } from '../i18n/index.ts'; import { ltrBox } from '../i18n/direction.ts';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -79,7 +79,7 @@ export function RouteMinimapView({ routePlan, userLat, userLng, onExpand, height
   return (
     <View style={[styles.container, { height }]}>
       <Map
-        style={StyleSheet.absoluteFill}
+        style={[StyleSheet.absoluteFill, ltrBox()]}
         mapStyle={mapStyle}
         logo={false}
         attributionPosition={{ bottom: 4, right: 4 }}
@@ -160,7 +160,7 @@ export function RouteMinimapView({ routePlan, userLat, userLng, onExpand, height
 
       <View style={styles.legend}>
         <Text style={styles.legendText}>
-          {stops.filter((s) => s.checkpointStatus === 'arrived').length}/{stops.length} stops
+          {tr('itinerary.stops2', { count: stops.filter((s) => s.checkpointStatus === 'arrived').length, count2: stops.length })}
         </Text>
       </View>
     </View>
@@ -222,7 +222,7 @@ const styles = StyleSheet.create({
   expandBtn: {
     position: 'absolute',
     top: space.sm,
-    right: space.sm,
+    end: space.sm,
     backgroundColor: 'rgba(255,255,255,0.92)',
     borderRadius: radius.sm,
     padding: 6,
@@ -230,7 +230,7 @@ const styles = StyleSheet.create({
   legend: {
     position: 'absolute',
     bottom: space.sm,
-    left: space.sm,
+    start: space.sm,
     backgroundColor: 'rgba(255,255,255,0.92)',
     borderRadius: radius.pill,
     paddingHorizontal: space.sm,

@@ -32,14 +32,14 @@ import {
   type PasteDestination,
   type PasteExtraction,
   type PasteSelection,
-} from './pasteReview.ts';
+} from './pasteReview.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface PasteReviewSheetProps {
   visible: boolean;
   context: InputContext;
   fieldId: string;
-  /** What the confirm button adds, e.g. "destination". */
-  noun?: string;
+  /** What the confirm button adds: chooses the words of the button and of a failure. */
+  noun?: keyof typeof WORDS;
   onClose: () => void;
   /**
    * Persist exactly the ticked destinations. Resolve with the ones that could
@@ -135,9 +135,9 @@ export function PasteReviewSheet({
     setText((prev) => (prev.trim() ? `${prev.replace(/\s+$/, '')}\n${more}` : more));
   }, []);
 
-  const plural = (n: number) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+  const words = WORDS[noun];
 
-  const confirmLabel = applyFailed > 0 ? 'Try again' : chosen.length === 0 ? 'Tick what to add' : `Add ${plural(chosen.length)}`;
+  const confirmLabel = applyFailed > 0 ? tr('common.tryAgain') : chosen.length === 0 ? tr('posts.tickWhatToAdd') : tr(words.add, { count: chosen.length });
 
   return (
     <Modal
@@ -150,27 +150,27 @@ export function PasteReviewSheet({
       <View style={styles.screen} testID="paste-review-sheet" accessibilityViewIsModal>
         <View style={styles.header}>
           <Text style={styles.title} accessibilityRole="header">
-            {phase === 'review' || phase === 'applying' ? 'Review before adding' : (composeTitle ?? 'Paste a list, link or coordinates')}
+            {phase === 'review' || phase === 'applying' ? tr('posts.reviewBeforeAdding') : (composeTitle ?? tr('posts.pasteListLinkCoordinates'))}
           </Text>
-          <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" hitSlop={8} testID="paste-close">
-            <Text style={styles.link}>Close</Text>
+          <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={tr('common.close')} hitSlop={8} testID="paste-close">
+            <Text style={styles.link}>{tr('common.close')}</Text>
           </Pressable>
         </View>
 
         {phase === 'compose' || phase === 'error' ? (
           <View style={styles.body}>
             <Text style={styles.help}>
-              {composeHelp ?? 'One stop per line, a Google Maps, Apple Maps or OpenStreetMap link, or coordinates. Nothing is added until you review it.'}
+              {composeHelp ?? tr('posts.oneStopPerLineGoogleMapsApple')}
             </Text>
             <View style={styles.inputRow}>
               <TextInput
                 value={text}
                 onChangeText={setText}
                 multiline
-                placeholder={'Da Nang\nHoi An\nhttps://maps.google.com/…'}
+                placeholder={tr('posts.daNangHoiHttpsMapsGoogleCom')}
                 placeholderTextColor={color.faint}
                 style={styles.input}
-                accessibilityLabel="Pasted list, link or coordinates"
+                accessibilityLabel={tr('posts.pastedListLinkCoordinates')}
                 testID="paste-input"
                 autoCorrect={false}
               />
@@ -190,7 +190,7 @@ export function PasteReviewSheet({
               style={[styles.primary, !text.trim() && styles.disabled]}
               testID={phase === 'error' ? 'paste-retry' : 'paste-extract'}
             >
-              <Text style={styles.primaryText}>{phase === 'error' && error?.retryable ? 'Try again' : 'Find places'}</Text>
+              <Text style={styles.primaryText}>{phase === 'error' && error?.retryable ? tr('common.tryAgain') : tr('posts.findPlaces')}</Text>
             </Pressable>
           </View>
         ) : null}
@@ -198,7 +198,7 @@ export function PasteReviewSheet({
         {phase === 'extracting' ? (
           <View style={styles.center} testID="paste-loading">
             <ActivityIndicator color={color.signal} />
-            <Text style={styles.help}>Reading your paste…</Text>
+            <Text style={styles.help}>{tr('posts.readingYourPaste')}</Text>
           </View>
         ) : null}
 
@@ -206,19 +206,19 @@ export function PasteReviewSheet({
           <>
             <ScrollView style={styles.list} contentContainerStyle={{ gap: space.sm, paddingBottom: space.lg }}>
               <Text style={styles.help} testID="paste-summary">
-                {summary.resolved} found
-                {summary.noMatch ? ` · ${summary.noMatch} not matched` : ''}
-                {summary.failed ? ` · ${summary.failed} couldn’t be checked` : ''}
-                {summary.unsupported ? ` · ${summary.unsupported} unreadable link${summary.unsupported === 1 ? '' : 's'}` : ''}
+                {[tr('posts.found', { count: summary.resolved }),
+                  summary.noMatch ? tr('posts.notMatched', { count: summary.noMatch }) : null,
+                  summary.failed ? tr('posts.couldntBeChecked', { count: summary.failed }) : null,
+                  summary.unsupported ? tr('posts.unreadableLinks', { count: summary.unsupported }) : null].filter(Boolean).join(' · ')}
               </Text>
               {extraction.truncated ? (
-                <Text style={styles.warnText} testID="paste-truncated">Only the first {extraction.items.length} items were read.</Text>
+                <Text style={styles.warnText} testID="paste-truncated">{tr('posts.onlyFirstItemsWereRead', { count: extraction.items.length })}</Text>
               ) : null}
               {applyFailed > 0 ? (
                 <View style={styles.errorBox} accessibilityRole="alert" testID="paste-apply-error">
                   <AlertTriangle size={iconToken.s16} color={color.signal} />
                   <Text style={styles.errorText}>
-                    {onPick ? 'That place couldn’t be used. Try again.' : `${plural(applyFailed)} couldn’t be added. The others were saved. Try again for these.`}
+                    {onPick ? tr('posts.thatPlaceCouldntUsedTryAgain') : tr(words.notAdded, { count: applyFailed })}
                   </Text>
                 </View>
               ) : null}
@@ -268,10 +268,10 @@ export function PasteReviewSheet({
             </ScrollView>
             <View style={styles.footer}>
               <Pressable onPress={() => setPhase('compose')} accessibilityRole="button" style={styles.secondary} testID="paste-edit">
-                <Text style={styles.link}>Edit paste</Text>
+                <Text style={styles.link}>{tr('posts.editPaste')}</Text>
               </Pressable>
               <Pressable
-                accessibilityLabel={phase === 'applying' ? 'Adding items' : confirmLabel}
+                accessibilityLabel={phase === 'applying' ? tr('posts.addingItems') : confirmLabel}
                 onPress={confirm}
                 disabled={chosen.length === 0 || phase === 'applying'}
                 accessibilityRole="button"
@@ -378,3 +378,9 @@ async function pickOne(
   const candidate = pickedCandidate(items, selection);
   return candidate && (await onPick(candidate)) ? [] : chosen;
 }
+
+const WORDS = {
+  destination: { add: 'posts.addDestinations', notAdded: 'posts.destinationsNotAdded' },
+  stop: { add: 'posts.addStops', notAdded: 'posts.stopsNotAdded' },
+  place: { add: 'posts.addPlaces', notAdded: 'posts.placesNotAdded' },
+} as const;

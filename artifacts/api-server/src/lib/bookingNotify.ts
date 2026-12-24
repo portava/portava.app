@@ -23,7 +23,7 @@
  */
 
 import { getServiceClient } from "./supabase.js";
-import { logger as rootLogger } from "./logger.js";
+import { logger as rootLogger } from "./logger.js"; import type { ServerLocale } from "../i18n/index.js";
 
 const logger = rootLogger.child({ lib: "bookingNotify" });
 
@@ -32,7 +32,7 @@ export async function notifyBookingParty(
   userId: string,
   eventType: string,
   bookingId: string,
-  params: Record<string, string> = {},
+  params: Record<string, string> = {}, /** The language of `userId`, from a caller that tells several people. */ locale?: ServerLocale,
 ): Promise<void> {
   if (!client || !userId) return;
   try {
@@ -41,7 +41,7 @@ export async function notifyBookingParty(
     const ns = new NotificationService(client);
     const nr = new NotificationRouter(client);
     const row = await ns.create({
-      userId,
+      userId, locale,
       eventType,
       sourceType: "booking",
       sourceId: bookingId,

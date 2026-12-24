@@ -5,7 +5,7 @@ import { useSession } from '../../../context/SessionContext.tsx';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey.ts';
 import { currentSocialVersion, useSocialVersion } from '../../../hooks/useSocialVersion.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
-import type { MemoryDetailAccess } from '../../../services/memoryOwnerRequest.ts';
+import type { MemoryDetailAccess } from '../../../services/memoryOwnerRequest.ts'; import { tr } from '../../../i18n/index.ts';
 
 type Content = (access: MemoryDetailAccess) => React.ReactNode;
 
@@ -22,7 +22,7 @@ export function MemoryCollection({ children }: { children: Content }) {
   if (!viewer?.isCurrent() || userId !== viewer.ownerId || openedBy.current?.ownerId !== userId
     || openedBy.current.sessionId !== viewer.sessionId) {
     return <Pressable accessibilityRole="button" onPress={() => router.back()}>
-      <Text>Go back and reopen Memories with your current account.</Text>
+      <Text>{tr('memories.goBackReopenMemoriesCurrentAccount')}</Text>
     </Pressable>;
   }
   return <FocusedCollection key={JSON.stringify([scope, social])} viewer={viewer} social={social}>

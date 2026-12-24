@@ -18,7 +18,7 @@ const { Map, Camera, Marker } = _ml as typeof import('@maplibre/maplibre-react-n
 import { Maximize2 } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { MAP_STYLE_URL, FALLBACK_MAP_STYLE_URL } from '../../constants/mapStyle.ts';
-import type { CompassMiniMapPoint } from './compassMiniMapShared.ts';
+import type { CompassMiniMapPoint } from './compassMiniMapShared.ts'; import { tr } from '../../i18n/index.ts'; import { ltrBox } from '../../i18n/direction.ts';
 
 // Shared style — see constants/mapStyle.ts. This file carried a second,
 // character-identical copy of the divergent MapTiler URL that DiscoveryMapView
@@ -61,11 +61,11 @@ export function CompassMiniMap({ points, onPress, height = 160, testID }: Compas
       onPress={onPress}
       disabled={!onPress}
       accessibilityRole={onPress ? 'button' : undefined}
-      accessibilityLabel="Open the full map"
+      accessibilityLabel={tr('compass.openTheFullMap')}
       testID={testID}
     >
       <Map
-        style={StyleSheet.absoluteFill}
+        style={[StyleSheet.absoluteFill, ltrBox()]}
         mapStyle={mapStyle}
         onDidFailLoadingMap={() => {
           if (mapStyle !== FALLBACK_MAP_STYLE_URL) setMapStyle(FALLBACK_MAP_STYLE_URL);
@@ -118,7 +118,7 @@ const s = StyleSheet.create({
   expandBadge: {
     position: 'absolute',
     top: space.sm,
-    right: space.sm,
+    end: space.sm,
     backgroundColor: 'rgba(255,255,255,0.92)',
     borderRadius: radius.sm,
     padding: 5,

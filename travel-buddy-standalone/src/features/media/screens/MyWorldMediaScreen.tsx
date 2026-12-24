@@ -41,7 +41,7 @@ import {
 } from '../state/myMediaStore.ts';
 import { clustersFromOwnMedia, type MediaMapCluster } from '../state/mediaMapStore.ts';
 import { MediaMapScreen } from './MediaMapScreen.tsx';
-import { MediaSearchScreen } from './MediaSearchScreen.tsx';
+import { MediaSearchScreen } from './MediaSearchScreen.tsx'; import { tr } from '../../../i18n/index.ts';
 
 export interface MyWorldMediaScreenProps {
   mode: PresentationMode;
@@ -76,12 +76,12 @@ export function MyWorldMediaScreen({ mode, onOpenMedia, center = null, onOpenClu
     return (
       <View style={styles.wrap}>
         <View style={styles.searchHeader}>
-          <Text style={styles.searchTitle}>Search my world</Text>
+          <Text style={styles.searchTitle}>{tr('map.searchMyWorld')}</Text>
           <Pressable
             onPress={() => dispatch({ type: 'close_search' })}
             hitSlop={10}
             accessibilityRole="button"
-            accessibilityLabel="Close search"
+            accessibilityLabel={tr('map.closeSearch')}
             testID="my-world-search-close"
           >
             <X size={20} color={color.onInk} strokeWidth={2} />
@@ -99,11 +99,11 @@ export function MyWorldMediaScreen({ mode, onOpenMedia, center = null, onOpenClu
           style={styles.searchChip}
           onPress={() => dispatch({ type: 'open_search' })}
           accessibilityRole="button"
-          accessibilityLabel="Search my world"
+          accessibilityLabel={tr('map.searchMyWorld')}
           testID="my-world-search-open"
         >
           <Search size={14} color={color.onInk} strokeWidth={2.2} />
-          <Text style={styles.chipText}>Search my world</Text>
+          <Text style={styles.chipText}>{tr('map.searchMyWorld')}</Text>
         </Pressable>
         {buckets.map((b) => {
           const isActive = active?.key === b.key;
@@ -129,16 +129,16 @@ export function MyWorldMediaScreen({ mode, onOpenMedia, center = null, onOpenClu
           center={center}
           loadClusters={loadOwnClusters}
           reloadKey={state.data?.generatedAt ?? String(ownClusters.length)}
-          title="My World"
-          emptyTitle="Your world on the map"
-          emptyMessage="Places you capture gather here — by place, never a precise point. Your library and memory live in Grid and Timeline."
+          title={tr('map.myWorld')}
+          emptyTitle={tr('map.yourWorldMap')}
+          emptyMessage={tr('map.placesCaptureGatherHerePlaceNeverPrecise')}
           onOpenCluster={onOpenCluster}
         />
       ) : state.status !== 'ready' || !state.data ? (
         <LensStateView
           status={state.status === 'idle' ? 'loading' : state.status}
-          title={state.status === 'error' ? undefined : 'Your world is waiting'}
-          message={state.status === 'error' ? undefined : 'Media you capture and are tagged in will gather here as your travel history.'}
+          title={state.status === 'error' ? undefined : tr('map.yourWorldIsWaiting')}
+          message={state.status === 'error' ? undefined : tr('map.mediaCaptureTaggedWillGatherHereTravel')}
           onRetry={reload}
         />
       ) : (
@@ -150,18 +150,18 @@ export function MyWorldMediaScreen({ mode, onOpenMedia, center = null, onOpenClu
           {memory ? <MyWorldMemorySection memory={memory} /> : null}<FailedUploadsSection />
 
           {mode === 'timeline' && media.length > 0 ? (
-            <Text style={styles.modeNote}>Newest first — your captures over time.</Text>
+            <Text style={styles.modeNote}>{tr('map.newestFirstCapturesOverTime')}</Text>
           ) : null}
 
           {media.length > 0 ? (
             <PerspectiveMosaic media={media} onOpen={onOpenMedia} />
           ) : (
             <View style={styles.bucketEmpty}>
-              <Text style={styles.placeholderTitle}>Nothing in {active?.label ?? 'this collection'} yet</Text>
+              <Text style={styles.placeholderTitle}>{tr('map.nothingInYet', { label: active?.label ?? tr('map.thisCollection') })}</Text>
               <Text style={styles.placeholderBody}>
                 {active && active.count > 0
-                  ? `${active.label} lives in its own space — ${active.count} item${active.count === 1 ? '' : 's'} to open there.`
-                  : 'Pick another collection, or add media to fill this one.'}
+                  ? tr('map.livesOwnSpaceItemsOpenThere', { count: active.count, label: active.label })
+                  : tr('map.pickAnotherCollectionAddMediaFillOne')}
               </Text>
             </View>
           )}

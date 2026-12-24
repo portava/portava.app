@@ -11,7 +11,7 @@
 
 import React from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
-import { Radio, ChevronRight, MapPin } from 'lucide-react-native';
+import { Radio, MapPin } from 'lucide-react-native'; import { ChevronRight } from '../../../components/icons/directional.tsx';
 import { color, space, radius, type as t, icon } from '../../../theme/tokens.ts';
 import { trackLiveOpen, trackLiveShown } from '../services/wallAnalytics.ts';
 import { runWallAction } from './objects/wallItemShared.tsx';
@@ -19,7 +19,7 @@ import type { LiveForYouItem } from '../types/liveForYou.ts';
 import type { WallProjection } from '../types/wallProjection.ts';
 import { truthQualifierLabel } from '../types/wallProjection.ts';
 import { CONFLICT_LABEL, normalizeConflictState } from '../../../lib/intel/conflict.ts';
-import { useWallActionOptions } from './WallActionContext.tsx';
+import { useWallActionOptions } from './WallActionContext.tsx'; import { tr } from '../../../i18n/index.ts';
 
 const MAX_ITEMS = 4;
 
@@ -47,7 +47,7 @@ function stateLabel(item: LiveForYouItem): string {
   // Purely a function of the server's value; the client derives no world truth.
   const qualifier = truthQualifierLabel(item.truthClass);
   if (qualifier) return qualifier;
-  return item.state === 'live' ? 'Live now' : 'Emerging';
+  return item.state === 'live' ? tr('trips.liveNow') : tr('trips.emerging');
 }
 
 export function LiveForYouStrip({
@@ -72,17 +72,17 @@ export function LiveForYouStrip({
       <View style={s.head}>
         <View style={s.headLeft} accessible accessibilityRole="header">
           <Radio size={icon.s16} color={color.signal} />
-          <Text style={s.headTitle}>Live for you</Text>
+          <Text style={s.headTitle}>{tr('trips.liveForYou')}</Text>
         </View>
         <Pressable
           onPress={onSeeLive}
           hitSlop={8}
           accessibilityRole="button"
-          accessibilityLabel="See live"
+          accessibilityLabel={tr('trips.seeLive')}
           testID="wall-see-live"
         >
           <View style={s.seeLive}>
-            <Text style={s.seeLiveText}>See Live</Text>
+            <Text style={s.seeLiveText}>{tr('trips.seeLive2')}</Text>
             <ChevronRight size={icon.s14} color={color.mute} />
           </View>
         </Pressable>
@@ -116,10 +116,10 @@ export function LiveForYouStrip({
             // discover that the card is sponsored by exploring past it. It is
             // spoken FIRST, before the state word, for the same reason it is
             // rendered first: it changes how "Live now" should be heard.
-            accessibilityLabel={`${
-              item.promotionLabel ? `${item.promotionLabel}. ` : ''
-            }${item.label}. ${stateLabel(item)}. ${idx + 1} of ${bounded.length}`}
-            accessibilityHint="Opens this live item"
+            accessibilityLabel={tr('trips.of', { value: item.promotionLabel ? `${item.promotionLabel}. ` : '', label: item.label, stateLabel: stateLabel(item), idx: idx + 1, count: bounded.length }
+
+)}
+            accessibilityHint={tr('trips.opensThisLiveItem')}
           >
             {item.promotionLabel ? (
               // §37 label half. The separation half already happened on the

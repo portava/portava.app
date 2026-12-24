@@ -15,7 +15,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { Zap, ChevronDown, ChevronUp, Clock, AlertTriangle, Calendar, Sparkles, RefreshCw, Ticket, Cloud, CloudRain, Sun, MapPin, Globe } from 'lucide-react-native';
 import { color, space, radius, type as t, icon, dot} from '../theme/tokens.ts';
 import { fetchDailyBrief, refreshDailyBrief, dismissBriefRecommendation, executeBriefAction, briefAccessLost, briefAccessUnreadable } from '../services/intelligence.ts';
-import { TelegraphFeedbackMenu } from './TelegraphFeedbackMenu.tsx'; import { currentDiscoveryScope, onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts'; import { useSession } from '../context/SessionContext.tsx'; import { meetupWallDate } from '../lib/meetupTime.ts'; import { planTimeKind, planTimeText } from '../lib/planTime.ts';
+import { TelegraphFeedbackMenu } from './TelegraphFeedbackMenu.tsx'; import { currentDiscoveryScope, onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts'; import { useSession } from '../context/SessionContext.tsx'; import { meetupWallDate } from '../lib/meetupTime.ts'; import { planTimeKind, planTimeText } from '../lib/planTime.ts'; import { formatDate as dateText, formatTime as timeText, formatAgo, formatDecimal, tr } from '../i18n/index.ts';
 
 interface BriefAction {
   id: string;
@@ -32,11 +32,11 @@ interface DailyBriefCardProps {
 }
 
 type BriefReads = ReturnType<typeof useBriefReads>;
-const LOAD_FAILED = "Could not load today's brief";
-const NOT_MEMBER = 'Only accepted trip members can do that.';
+const LOAD_FAILED = tr('compass.couldNotLoadTodaysBrief');
+const NOT_MEMBER = tr('compass.onlyAcceptedTripMembersCanDo');
 // Said while an earlier brief stays up; a later successful read clears them.
-const NOT_REFRESHED = "Couldn't refresh — this is the brief from before.";
-const UNCONFIRMED = "Couldn't confirm your trip access — this is the brief from before.";
+const NOT_REFRESHED = tr('compass.couldntRefreshBriefFromBefore');
+const UNCONFIRMED = tr('compass.couldntConfirmTripAccessBriefFromBefore');
 
 type ReaderProps = DailyBriefCardProps & { expanded: boolean; setExpanded: (next: (open: boolean) => boolean) => void };
 
@@ -60,9 +60,9 @@ function DailyBriefReader({ tripId, date, compact = false, onGapDays, onQuickAct
     if (briefAccessLost(result.status, result.data)) {
       reads.refuse(NOT_MEMBER);
     } else if (!result.ok || result.data?.tripId !== tripId || result.data?.actionId !== action.kind) {
-      setNote(result.status === 403 ? NOT_MEMBER : `Couldn't start "${chipLabelForAction(action)}" — try again.`);
+      setNote(result.status === 403 ? NOT_MEMBER : tr('compass.couldntStartTryAgain', { chipLabelForAction: chipLabelForAction(action) }));
     } else if (onQuickAction) {
-      if (!onQuickAction(action)) setNote('That action isn’t available right now. Check the trip and try again.');
+      if (!onQuickAction(action)) setNote(tr('compass.thatActionIsntAvailableRightNowCheck'));
     } else {
       handleQuickAction(action, tripId);
     }
@@ -73,7 +73,7 @@ function DailyBriefReader({ tripId, date, compact = false, onGapDays, onQuickAct
       <View style={s.wrap}>
         <View style={s.loadRow}>
           <ActivityIndicator size="small" color={color.signal} />
-          <Text style={s.loadText}>Loading today's brief…</Text>
+          <Text style={s.loadText}>{tr('compass.loadingTodaysBrief')}</Text>
         </View>
       </View>
     );
@@ -83,7 +83,7 @@ function DailyBriefReader({ tripId, date, compact = false, onGapDays, onQuickAct
     return (
       <View style={s.wrap}>
         <Text style={s.errorText}>{error}</Text>
-        <Pressable style={s.retryBtn} onPress={load}><Text style={s.retryText}>Retry</Text></Pressable>
+        <Pressable style={s.retryBtn} onPress={load}><Text style={s.retryText}>{tr('common.retry')}</Text></Pressable>
       </View>
     );
   }
@@ -106,7 +106,7 @@ function DailyBriefReader({ tripId, date, compact = false, onGapDays, onQuickAct
       <View style={s.wrap}>
         <View style={s.deniedRow}>
           <Zap size={13} color={color.mute} />
-          <Text style={s.deniedText}>Today's Brief is only available to accepted trip members.</Text>
+          <Text style={s.deniedText}>{tr('compass.todaysBriefOnlyAvailableAcceptedTrip')}</Text>
         </View>
         {note ? <Text testID="daily-brief-note" style={s.warningText}>{note}</Text> : null}
       </View>
@@ -123,7 +123,7 @@ function DailyBriefReader({ tripId, date, compact = false, onGapDays, onQuickAct
       <View style={s.header}>
         <Pressable style={s.headerLeft} onPress={() => setExpanded((e) => !e)}
           accessibilityRole="button" accessibilityState={{ expanded }}
-          accessibilityLabel={brief.destination ? `Today's Brief, ${brief.destination}` : "Today's Brief"}>
+          accessibilityLabel={brief.destination ? tr('compass.todaysBrief', { destination: brief.destination }) : tr('compass.todaysBrief2')}>
           <View style={s.icon}>
             {brief.briefType === 'general'
               ? <Globe size={13} color={color.signal} />
@@ -131,7 +131,7 @@ function DailyBriefReader({ tripId, date, compact = false, onGapDays, onQuickAct
           </View>
           <View>
             <Text style={s.headerTitle}>
-              {brief.briefType === 'general' ? 'Travel Inspiration' : "Today's Brief"}
+              {brief.briefType === 'general' ? tr('compass.travelInspiration') : tr('compass.todaysBrief2')}
             </Text>
             {brief.destination
               ? (
@@ -145,7 +145,7 @@ function DailyBriefReader({ tripId, date, compact = false, onGapDays, onQuickAct
         </Pressable>
         <View style={s.headerRight}>
           <Pressable style={s.refreshBtn} onPress={handleRefresh} hitSlop={8} disabled={refreshing}
-            testID="daily-brief-refresh" accessibilityRole="button" accessibilityLabel="Refresh today's brief" accessibilityState={{ disabled: refreshing, busy: refreshing }}>
+            testID="daily-brief-refresh" accessibilityRole="button" accessibilityLabel={tr('compass.refreshTodaysBrief')} accessibilityState={{ disabled: refreshing, busy: refreshing }}>
             <RefreshCw size={13} color={refreshing ? color.signal : color.mute} />
           </Pressable>
           {/* The same toggle for touch only: a screen reader already has it on the title. */}
@@ -163,21 +163,21 @@ function DailyBriefReader({ tripId, date, compact = false, onGapDays, onQuickAct
       {/* Last-refreshed timestamp + staleness badge */}
       {brief.generatedAt ? (
         <View style={s.generatedAtRow}>
-          <Text style={s.generatedAt}>Updated {formatGeneratedAt(brief.generatedAt)}</Text>
+          <Text style={s.generatedAt}>{tr('compass.updated', { generatedAt: formatGeneratedAt(brief.generatedAt) })}</Text>
           {brief.isStale && (
             <Pressable style={s.staleBadge} onPress={handleRefresh} disabled={refreshing} hitSlop={6} accessibilityRole="button">
               <AlertTriangle size={10} color="#92400E" />
-              <Text style={s.staleBadgeText}>May be outdated — tap to refresh</Text>
+              <Text style={s.staleBadgeText}>{tr('compass.mayOutdatedTapRefresh')}</Text>
             </Pressable>
           )}
         </View>
       ) : null}
 
       {/* Summary */}
-      <Text style={s.summary}>{brief.summaryText}</Text>{note ? <Text testID="daily-brief-note" style={s.warningText}>{note}</Text> : null}{brief.dismissalsApplied === false ? <Text testID="daily-brief-dismissals-unread" style={s.warningText}>Couldn't check what you dismissed today — something you dismissed may show again.</Text> : null}
+      <Text style={s.summary}>{brief.summaryText}</Text>{note ? <Text testID="daily-brief-note" style={s.warningText}>{note}</Text> : null}{brief.dismissalsApplied === false ? <Text testID="daily-brief-dismissals-unread" style={s.warningText}>{tr('compass.couldntCheckWhatDismissedTodaySomething')}</Text> : null}
 
       {/* Weather banner */}
-      {brief.weatherSummary ? <WeatherBanner summary={brief.weatherSummary} /> : null}
+      {brief.weatherSummary ? <WeatherBanner summary={brief.weatherSummary} text={brief.weather_text} /> : null}
 
       {/* Multi-day forecast strip — only when the trip spans more than 1 day */}
       {brief.weatherForecasts?.length > 1 ? (
@@ -197,7 +197,7 @@ function DailyBriefReader({ tripId, date, compact = false, onGapDays, onQuickAct
           {/* Open windows */}
           {brief.openWindows?.length > 0 && (
             <View style={s.section}>
-              <Text style={s.sectionLabel}>FREE TIME TODAY</Text>
+              <Text style={s.sectionLabel}>{tr('compass.freeTimeToday')}</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chipRow}>
                 {brief.openWindows.map((w: any, i: number) => (
                   <View key={i} style={s.chip}>
@@ -212,7 +212,7 @@ function DailyBriefReader({ tripId, date, compact = false, onGapDays, onQuickAct
           {/* Plan preview */}
           {brief.planPreview?.length > 0 && (
             <View style={s.section}>
-              <Text style={s.sectionLabel}>TODAY'S PLAN</Text>
+              <Text style={s.sectionLabel}>{tr('compass.todaysPlan')}</Text>
               {brief.planPreview.map((item: any) => (
                 <PlanRow key={item.id} item={item} />
               ))}
@@ -222,7 +222,7 @@ function DailyBriefReader({ tripId, date, compact = false, onGapDays, onQuickAct
           {/* Gap days */}
           {brief.gapDays?.length > 0 && (
             <View style={s.section}>
-              <Text style={s.sectionLabel}>UNPLANNED DAYS AHEAD</Text>
+              <Text style={s.sectionLabel}>{tr('compass.unplannedDaysAhead')}</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chipRow}>
                 {brief.gapDays.map((d: string) => (
                   <View key={d} style={s.gapChip}>
@@ -237,7 +237,7 @@ function DailyBriefReader({ tripId, date, compact = false, onGapDays, onQuickAct
           {/* Happening nearby — Ticketmaster event suggestions */}
           {(brief.suggestions?.filter((s: any) => s.id?.startsWith('rec_event_')).length > 0) && (
             <View style={s.section}>
-              <Text style={s.sectionLabel}>HAPPENING NEARBY</Text>
+              <Text style={s.sectionLabel}>{tr('compass.happeningNearby')}</Text>
               {brief.suggestions
                 .filter((s: any) => s.id?.startsWith('rec_event_'))
                 .map((sug: any) => (
@@ -257,7 +257,7 @@ function DailyBriefReader({ tripId, date, compact = false, onGapDays, onQuickAct
           {/* Suggestions (non-event) */}
           {(brief.suggestions?.filter((s: any) => !s.id?.startsWith('rec_event_')).length > 0) && (
             <View style={s.section}>
-              <Text style={s.sectionLabel}>SUGGESTIONS</Text>
+              <Text style={s.sectionLabel}>{tr('compass.suggestions')}</Text>
               {brief.suggestions
                 .filter((s: any) => !s.id?.startsWith('rec_event_'))
                 .map((sug: any) => (
@@ -358,7 +358,7 @@ function computeAgeLabel(generatedAt: number | undefined): string | null {
   if (!generatedAt) return null;
   const ageHours = (Date.now() - generatedAt) / 3_600_000;
   if (ageHours < 1) return null;
-  return `Updated ${Math.floor(ageHours)} h ago`;
+  return tr('compass.updated2', { ago: formatAgo(Math.floor(ageHours), 'hour', 'short') });
 }
 
 function CompactBriefCard({ brief, tripId }: { brief: any; tripId: string }) {
@@ -380,7 +380,7 @@ function CompactBriefCard({ brief, tripId }: { brief: any; tripId: string }) {
       </View>
       {brief.planPreview?.[0] && (
         <Text style={sc.next} numberOfLines={1}>
-          {brief.planPreview[0].startsAt && planTimeKind(brief.planPreview[0]) === 'unsettled' ? 'In the plan' : 'Next'}: {brief.planPreview[0].title}
+          {brief.planPreview[0].startsAt && planTimeKind(brief.planPreview[0]) === 'unsettled' ? tr('compass.inThePlan') : tr('common.next')}: {brief.planPreview[0].title}
         </Text>
       )}
       {topSuggestion && (
@@ -391,13 +391,13 @@ function CompactBriefCard({ brief, tripId }: { brief: any; tripId: string }) {
       )}
       {ageLabel && <Text style={sc.ageLabel}>{ageLabel}</Text>}
       <Pressable style={sc.btn} onPress={() => router.push(`/trip/${tripId}`)}>
-        <Text style={sc.btnText}>Full Brief</Text>
+        <Text style={sc.btnText}>{tr('compass.fullBrief')}</Text>
       </Pressable>
     </View>
   );
 }
 
-function WeatherBanner({ summary }: { summary: string }) {
+function WeatherBanner({ summary, text }: { summary: string; /** The same in the reader's language; the icon goes by the English words. */ text?: string }) {
   const lower = summary.toLowerCase();
   const isRainy = lower.includes('rain') || lower.includes('shower') || lower.includes('thunderstorm');
   const isSunny = lower.includes('sunny') || lower.includes('clear sky');
@@ -407,7 +407,7 @@ function WeatherBanner({ summary }: { summary: string }) {
   return (
     <View style={[s.weatherBanner, { backgroundColor: bgColor }]}>
       <Icon size={12} color={iconColor} />
-      <Text style={[s.weatherText, { color: iconColor }]} numberOfLines={2}>{summary}</Text>
+      <Text style={[s.weatherText, { color: iconColor }]} numberOfLines={2}>{text ?? summary}</Text>
     </View>
   );
 }
@@ -434,14 +434,14 @@ function forecastIconColor(code: number): string {
 
 function shortDay(dateStr: string): string {
   const d = new Date(dateStr + 'T12:00:00Z');
-  return d.toLocaleDateString('en', { weekday: 'short' });
+  return dateText(d, { weekday: 'short' });
 }
 
 function WeatherForecastStrip({ forecasts }: { forecasts: ForecastDay[] }) {
   if (forecasts.length === 0) return null;
   return (
     <View style={s.forecastWrap}>
-      <Text style={s.forecastLabel}>TRIP FORECAST</Text>
+      <Text style={s.forecastLabel}>{tr('compass.tripForecast')}</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.forecastRow}>
         {forecasts.map((f) => {
           const Icon = forecastIcon(f.weatherCode);
@@ -450,8 +450,8 @@ function WeatherForecastStrip({ forecasts }: { forecasts: ForecastDay[] }) {
             <View key={f.date} style={s.forecastDay}>
               <Text style={s.forecastDayName}>{shortDay(f.date)}</Text>
               <Icon size={16} color={iconColor} />
-              <Text style={s.forecastHigh}>{f.maxTempC}°</Text>
-              <Text style={s.forecastLow}>{f.minTempC}°</Text>
+              <Text style={s.forecastHigh}>{formatDecimal(f.maxTempC)}°</Text>
+              <Text style={s.forecastLow}>{formatDecimal(f.minTempC)}°</Text>
             </View>
           );
         })}
@@ -548,19 +548,19 @@ function chipLabelForAction(action: any): string {
   // Meal nudge — derive from the meetup's scheduled hour
   const start = meetupWallDate(action.params?.meetupTime); if (start) {
     const h = start.getHours();
-    if (h >= 7 && h < 11) return 'Find breakfast nearby';
-    if (h >= 11 && h < 14) return 'Find lunch spot';
-    if (h >= 17) return 'Find dinner option';
+    if (h >= 7 && h < 11) return tr('compass.findBreakfastNearby');
+    if (h >= 11 && h < 14) return tr('compass.findLunchSpot');
+    if (h >= 17) return tr('compass.findDinnerOption');
   }
   // Specific action kinds → fixed descriptive labels
   switch (action.kind) {
-    case 'view_plan':     return 'View plan';
-    case 'create_meetup': return 'Plan a meetup';
-    case 'add_to_plan':   return 'Add to trip plan';
-    case 'open_poll':     return 'See the poll';
+    case 'view_plan':     return tr('compass.viewPlan');
+    case 'create_meetup': return tr('compass.planAMeetup');
+    case 'add_to_plan':   return tr('compass.addToTripPlan');
+    case 'open_poll':     return tr('compass.seeThePoll');
   }
   // Fall back to server-provided label (e.g. "Fill free time", "Plan today", "Ask Telegraph")
-  return action.label ?? 'Quick action';
+  return action.label ?? tr('compass.quickAction');
 }
 
 function handleQuickAction(action: any, tripId: string) {
@@ -606,20 +606,20 @@ function formatGeneratedAt(ms: number): string {
   const d = new Date(ms);
   const now = new Date();
   const isToday = d.toDateString() === now.toDateString();
-  const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
-  return isToday ? time : `${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} ${time}`;
+  const time = timeText(d);
+  return isToday ? time : `${dateText(d, { month: 'short', day: 'numeric' })} ${time}`;
 }
 
 function formatDate(iso: string): string {
   if (!iso) return '';
   const d = new Date(iso + 'T00:00:00');
-  return d.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
+  return dateText(d, { weekday: 'long', month: 'short', day: 'numeric' });
 }
 
 function formatShortDate(iso: string): string {
   if (!iso) return '';
   const d = new Date(iso + 'T00:00:00Z');
-  return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+  return dateText(d, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
 }
 
 /** The hour as the plan shows it. Null for a date without an hour. */
@@ -629,10 +629,10 @@ function formatTime(item: any): string | null {
 
 function friendlyWarning(w: string): string {
   const map: Record<string, string> = {
-    time_overlap: 'Schedule conflict detected',
-    cancelled_meetup: 'A meetup was cancelled',
-    free_window_unplanned: 'Your day has unplanned windows',
-    late_addition: 'Item added late — check your plan',
+    time_overlap: tr('compass.scheduleConflictDetected'),
+    cancelled_meetup: tr('compass.aMeetupWasCancelled'),
+    free_window_unplanned: tr('compass.yourDayHasUnplannedWindows'),
+    late_addition: tr('compass.itemAddedLateCheckPlan'),
   };
   return map[w] ?? w;
 }
@@ -732,7 +732,7 @@ async function dismissSuggestion(tripId: string, sug: any, reads: BriefReads): P
   const r = await dismissBriefRecommendation(tripId, sug.id, sug.category);
   if (reads.visit.current !== visit) return;
   if (briefAccessLost(r.status, r.data)) { reads.refuse(NOT_MEMBER); return; }
-  if (!r.ok) { reads.setNote(`Couldn't dismiss "${sug.title ?? 'that'}" — try again.`); return; }
+  if (!r.ok) { reads.setNote(tr('compass.couldntDismissTryAgain', { title: sug.title ?? tr('compass.that') })); return; }
   reads.setNote(null);
   reads.drop(sug.id, reads.asked.current);
 }

@@ -19,14 +19,14 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Plus } from 'lucide-react-native';
+import { Plus } from 'lucide-react-native'; import { ArrowLeft } from '../src/components/icons/directional';
 import { color, radius, space, type as t, avatar } from '../src/theme/tokens.ts';
 import { useMediaSurfaceActivity } from '../src/hooks/useMediaSurfaceActivity.ts';
 import { getStory, getStoriesFeed, getMyStories, type StoryFeedUser } from '../src/services/stories.ts';
 import { StoryViewer } from '../src/components/StoryViewer.tsx';
 import { StoryComposer } from '../src/components/StoryComposer.tsx';
 import { AvatarImage } from '../src/components/ui/DisplayMediaImage.tsx';
-import { primaryIdentityText } from '../src/lib/displayIdentity.ts';
+import { primaryIdentityText } from '../src/lib/displayIdentity.ts'; import { tr } from '../src/i18n/index.ts';
 
 type State =
   | { kind: 'loading' }
@@ -56,7 +56,7 @@ function StoriesForViewer() {
     const [mine, feed] = await Promise.all([getMyStories(), getStoriesFeed()]);
     if (request !== revision.current) return;
     if (!mine.ok && mine.disabled) { setState({ kind: 'disabled' }); return; }
-    if (!feed.ok) { setState({ kind: 'error', message: 'Stories could not be loaded right now.' }); return; }
+    if (!feed.ok) { setState({ kind: 'error', message: tr('stories.storiesCouldNotLoadedRightNow') }); return; }
     setState({
       kind: 'ready',
       mine: mine.ok ? mine.user : null,
@@ -100,11 +100,11 @@ function StoriesForViewer() {
   return (
     <View style={s.screen}>
       <View style={[s.topBar, { paddingTop: insets.top + space.sm }]}>
-        <Pressable onPress={() => router.back()} hitSlop={10} accessibilityRole="button" accessibilityLabel="Go back">
+        <Pressable onPress={() => router.back()} hitSlop={10} accessibilityRole="button" accessibilityLabel={tr('common.goBack')}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
-        <Text style={s.title}>Stories</Text>
-        <Pressable onPress={() => setComposerOpen(true)} hitSlop={10} accessibilityRole="button" accessibilityLabel="Post a story" testID="stories-new">
+        <Text style={s.title}>{tr('stories.stories')}</Text>
+        <Pressable onPress={() => setComposerOpen(true)} hitSlop={10} accessibilityRole="button" accessibilityLabel={tr('stories.postAStory')} testID="stories-new">
           <Plus size={22} color={color.ink} />
         </Pressable>
       </View>
@@ -113,12 +113,12 @@ function StoriesForViewer() {
         <View style={s.center}><ActivityIndicator color={color.signal} /></View>
       ) : state.kind === 'disabled' ? (
         <View style={s.center} testID="stories-disabled">
-          <Text style={s.strong}>Stories are not available yet</Text>
+          <Text style={s.strong}>{tr('stories.storiesNotAvailableYet')}</Text>
         </View>
       ) : state.kind === 'error' ? (
         <View style={s.center} testID="stories-error">
           <Text style={s.body}>{state.message}</Text>
-          <Pressable onPress={load} style={s.retry} accessibilityRole="button" testID="stories-retry"><Text style={s.retryText}>Try again</Text></Pressable>
+          <Pressable onPress={load} style={s.retry} accessibilityRole="button" testID="stories-retry"><Text style={s.retryText}>{tr('common.tryAgain')}</Text></Pressable>
         </View>
       ) : (
         <FlatList
@@ -132,33 +132,33 @@ function StoriesForViewer() {
                   <AvatarImage uri={state.mine?.avatarUrl ?? null} size={avatar.s36} />
                 </View>
                 <View style={s.rowText}>
-                  <Text style={s.strong}>Your story</Text>
+                  <Text style={s.strong}>{tr('stories.yourStory')}</Text>
                   <Text style={s.caption}>
-                    {state.mineError ? `${state.mineError} Tap to retry.` : (state.mine && state.mine.stories.length > 0
-                      ? `${state.mine.stories.length} live · tap to view, react to viewers or save to a highlight`
-                      : 'Tap to post a story')}
+                    {state.mineError ? tr('stories.tapToRetry', { mineError: state.mineError }) : (state.mine && state.mine.stories.length > 0
+                      ? tr('stories.liveTapViewReactViewersSaveHighlight', { count: state.mine.stories.length })
+                      : tr('stories.tapPostStory'))}
                   </Text>
                 </View>
               </Pressable>
-              <Text style={s.section}>From people you follow and travel with</Text>
-              {state.others.length > 0 && <Text style={s.caption}>When you watch a story, its author can see your profile in the viewer list.</Text>}
+              <Text style={s.section}>{tr('stories.fromPeopleFollowTravel')}</Text>
+              {state.others.length > 0 && <Text style={s.caption}>{tr('stories.whenWatchStoryAuthorCanSeeProfile')}</Text>}
             </View>
           )}
           ListEmptyComponent={(
             <View style={s.empty} testID="stories-empty">
-              <Text style={s.body}>No stories to see right now.</Text>
+              <Text style={s.body}>{tr('stories.noStoriesSeeRightNow')}</Text>
             </View>
           )}
           renderItem={({ item }) => (
             <Pressable style={s.row} onPress={() => setAuthor(item.userId)} accessibilityRole="button" testID={`stories-user-${item.userId}`}
-              accessibilityLabel={`${primaryIdentityText({ name: item.name, handle: item.handle })}, ${item.stories.length === 1 ? '1 story' : item.stories.length + ' stories'}, ${item.hasUnviewed ? 'unseen' : 'all seen'}`}
-              accessibilityHint="The author can see your profile in the viewer list.">
+              accessibilityLabel={`${primaryIdentityText({ name: item.name, handle: item.handle })}, ${tr('stories.stories2', { count: item.stories.length })}, ${item.hasUnviewed ? tr('stories.unseen') : tr('stories.allSeen')}`}
+              accessibilityHint={tr('stories.theAuthorCanSeeProfileViewerList')}>
               <View style={[s.ring, item.hasUnviewed ? s.ringOn : s.ringOff]}>
                 <AvatarImage uri={item.avatarUrl} size={avatar.s36} />
               </View>
               <View style={s.rowText}>
                 <Text style={s.strong} numberOfLines={1}>{primaryIdentityText({ name: item.name, handle: item.handle })}</Text>
-                <Text style={s.caption}>{item.stories.length === 1 ? '1 story' : `${item.stories.length} stories`}</Text>
+                <Text style={s.caption}>{tr('stories.stories2', { count: item.stories.length })}</Text>
               </View>
             </Pressable>
           )}

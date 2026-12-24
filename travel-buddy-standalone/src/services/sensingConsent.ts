@@ -47,7 +47,7 @@ async function authedFetch(path: string, opts: RequestInit, owner: DiscoveryScop
   return runSensingRequest(async (signal) => {
     const token = await freshApiToken();
     if (signal.aborted || !isCurrentDiscoveryScope(owner) || !token || !owner.viewer?.startsWith('u:')) {
-      throw new Error('Sensing account unavailable');
+      throw new Error('Sensing account unavailable'); // i18n-ignore: caught by both callers below, nobody reads this
     }
     const response = await fetch(`${apiBase()}${path}`, {
       ...opts, signal,
@@ -81,9 +81,9 @@ function parse(body: unknown): SensingConsentState | null {
 }
 
 async function withWithdrawalHolds(state: SensingConsentState, owner: DiscoveryScope): Promise<SensingConsentState> {
-  if (!owner.viewer?.startsWith('u:')) throw new Error('No sensing owner');
+  if (!owner.viewer?.startsWith('u:')) throw new Error('No sensing owner'); // i18n-ignore: caught by both callers below, nobody reads this
   const pending = await readSensingWithdrawalHolds(owner.viewer);
-  if (!isCurrentDiscoveryScope(owner)) throw new Error('Sensing account changed');
+  if (!isCurrentDiscoveryScope(owner)) throw new Error('Sensing account changed'); // i18n-ignore: caught by both callers below, nobody reads this
   const consents = { ...state.consents };
   let blocked = false;
   for (const scope of SENSING_CONSENT_SCOPES) {

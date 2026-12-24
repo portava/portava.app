@@ -13,7 +13,7 @@ import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-nati
 import * as Haptics from 'expo-haptics';
 import { color, space, radius, typography } from '../../theme/tokens.ts';
 import { setIntelConsent, type IntelConsentState } from '../../services/intelConsent.ts';
-import { disclosureFor } from '../../lib/sensing/consentDisclosure.ts';
+import { disclosureFor } from '../../lib/sensing/consentDisclosure.ts'; import { tr } from '../../i18n/index.ts';
 
 export interface IntelConsentGateProps {
   onAllow: (state: IntelConsentState) => void;
@@ -42,7 +42,7 @@ export function IntelConsentGate({ onAllow, onNotNow, disclosureVersion }: Intel
     if (state && state.enabled && !state.withdrawnAt) {
       onAllow(state);
     } else {
-      setError('Could not save that just now — please try again.');
+      setError(tr('intel.couldNotSaveJustNowPleaseTry'));
     }
   }, [onAllow, disclosure]);
 
@@ -58,7 +58,7 @@ export function IntelConsentGate({ onAllow, onNotNow, disclosureVersion }: Intel
         </>
       ) : (
         <Text style={styles.body} testID="intel-consent-unknown-version">
-          The terms for contributing couldn&apos;t be shown on this version of the app. Please update the app to review them.
+          {tr('intel.theTermsContributingCouldntShownVersion')}
         </Text>
       )}
 
@@ -67,25 +67,25 @@ export function IntelConsentGate({ onAllow, onNotNow, disclosureVersion }: Intel
       <Pressable
         testID="intel-consent-allow"
         accessibilityRole="button"
-        accessibilityLabel="Allow and share"
+        accessibilityLabel={tr('intel.allowAndShare')}
         accessibilityState={{ disabled: busy || !disclosure }}
         disabled={busy || !disclosure}
         onPress={allow}
         style={({ pressed }) => [styles.primary, pressed && !busy && styles.primaryPressed, (busy || !disclosure) && styles.primaryBusy]}
       >
         {busy ? <ActivityIndicator size="small" color={color.onInk} /> : null}
-        <Text style={styles.primaryText}>Allow &amp; Share</Text>
+        <Text style={styles.primaryText}>{tr('intel.allowShare')}</Text>
       </Pressable>
 
       <Pressable
         testID="intel-consent-notnow"
         accessibilityRole="button"
-        accessibilityLabel="Not now"
+        accessibilityLabel={tr('common.notNow')}
         disabled={busy}
         onPress={() => { if (!busy) onNotNow(); }}
         style={({ pressed }) => [styles.ghost, pressed && !busy && styles.ghostPressed]}
       >
-        <Text style={styles.ghostText}>Not Now</Text>
+        <Text style={styles.ghostText}>{tr('intel.notNow')}</Text>
       </Pressable>
     </View>
   );

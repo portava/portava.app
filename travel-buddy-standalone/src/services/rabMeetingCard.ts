@@ -24,8 +24,8 @@ async function read(user: string): Promise<MeetingCard | null> {
   if (!value) return null;
   try {
     const c = JSON.parse(value) as MeetingCard;
-    if (typeof c.zone !== 'string' || !c.zone.length) throw new Error('Invalid meeting zone');
-    new Intl.DateTimeFormat('en', { timeZone: c.zone });
+    if (typeof c.zone !== 'string' || !c.zone.length) throw new Error('Invalid meeting zone'); // i18n-ignore: caught below
+    new Intl.DateTimeFormat('en', { timeZone: c.zone }); // locale-format-ok: only asks whether this zone exists
     if (
       typeof c.bookingId === 'string' &&
       typeof c.requestId === 'string' &&

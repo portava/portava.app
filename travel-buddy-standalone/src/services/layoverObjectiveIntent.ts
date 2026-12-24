@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { freshToken } from './apiToken.ts';
+import { freshToken } from './apiToken.ts'; import { asTyped, plainNumber, currencyDecimals } from '../i18n/index.ts';
 const schema = z.object({
   socialPreference: z.enum(['quiet', 'social', 'either']).nullable(), availableEnergy: z.enum(['low', 'medium', 'high']).nullable(),
   budget: z.object({ currency: z.string().regex(/^[A-Z]{3}$/), amountMinor: z.number().int().min(0).max(100_000_000) }).strict().nullable(),
@@ -16,18 +16,18 @@ export async function objectiveIntentRequest(sessionId: string, intent?: Objecti
     const parsed = schema.safeParse(body.intent); return parsed.success ? { ok: true, intent: parsed.data } : { ok: false, reason: 'intent_unreadable' };
   } catch { return { ok: false, reason: 'unavailable' }; }
 }
-export function budgetAmount(currency: string, text: string): { currency: string; amountMinor: number } | null {
+export function budgetAmount(currency: string, typed: string): { currency: string; amountMinor: number } | null { const text = plainNumber(typed);
   if (!/^[A-Z]{3}$/.test(currency) || !/^\d+(?:\.\d+)?$/.test(text)) return null;
   try {
-    const digits = new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits;
-    if (digits === undefined) return null;
+    const digits = currencyDecimals(currency);
+    // More decimals than the currency has: what is meant is not known, so nothing is rounded.
     if ((text.split('.')[1]?.length ?? 0) > digits) return null;
     const amountMinor = Math.round(Number(text) * 10 ** digits);
     return Number.isSafeInteger(amountMinor) && amountMinor >= 0 && amountMinor <= 100_000_000 ? { currency, amountMinor } : null;
   } catch { return null; }
 }
 export function displayBudget(budget: NonNullable<ObjectiveIntent['budget']>): string {
-  const digits = new Intl.NumberFormat('en', { style: 'currency', currency: budget.currency }).resolvedOptions().maximumFractionDigits;
-  if (digits === undefined) return '';
-  return (budget.amountMinor / 10 ** digits).toFixed(digits);
+  const digits = currencyDecimals(budget.currency);
+  // For the field, so the way that budgetAmount() reads it back.
+  return asTyped((budget.amountMinor / 10 ** digits).toFixed(digits));
 }

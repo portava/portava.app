@@ -30,7 +30,7 @@ import { captureMessagingLogin, captureMessagingOwnerRequest } from '../../servi
 import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { runContactLoad } from './SafeReturnSetupSheet.contactLoad';
 import { showAlert } from '../../lib/showAlert.ts';
-import { NEED_HELP_EMERGENCY } from '../circle/needHelpCopy.ts';
+import { NEED_HELP_EMERGENCY } from '../circle/needHelpCopy.ts'; import { formatTime, formatSpan, ltrText, tr } from '../../i18n/index.ts';
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface Props {
@@ -69,18 +69,18 @@ function remainingPlanMinutes(end?: string | null) {
 }
 
 const TIMER_OPTIONS: Array<{ label: string; minutes: number | null }> = [
-  { label: '15 minutes', minutes: 15 },
-  { label: '30 minutes', minutes: 30 },
-  { label: '1 hour', minutes: 60 },
-  { label: '2 hours', minutes: 120 },
-  { label: 'Until I confirm', minutes: null },
+  { label: formatSpan(15, 'minute', 'long'), minutes: 15 },
+  { label: formatSpan(30, 'minute', 'long'), minutes: 30 },
+  { label: formatSpan(1, 'hour', 'long'), minutes: 60 },
+  { label: formatSpan(2, 'hour', 'long'), minutes: 120 },
+  { label: tr('safety.untilIConfirm'), minutes: null },
 ];
 
 const ESCALATION_OPTIONS: Array<{ level: 0 | 1 | 2 | 3; label: string; desc: string }> = [
-  { level: 0, label: 'Notify me only', desc: 'Only you will be reminded. No alerts are sent to anyone else.' },
-  { level: 1, label: 'Alert Trusted Circle', desc: 'Your selected contacts are notified if you miss the check-in.' },
-  { level: 2, label: 'Alert + Share location', desc: 'Contacts are alerted and can see your approximate area.' },
-  { level: 3, label: 'Full escalation', desc: 'Contacts alerted, trip host and crew notified, live area shared.' },
+  { level: 0, label: tr('safety.notifyMeOnly'), desc: tr('safety.onlyWillRemindedNoAlertsSentAnyone') },
+  { level: 1, label: tr('safety.alertTrustedCircle'), desc: tr('safety.yourSelectedContactsNotifiedIfMissCheck') },
+  { level: 2, label: tr('safety.alertShareLocation'), desc: tr('safety.contactsAlertedCanSeeApproximateArea') },
+  { level: 3, label: tr('safety.fullEscalation'), desc: tr('safety.contactsAlertedTripHostCrewNotified') },
 ];
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -170,7 +170,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
   useEffect(() => {
     if (!owner || !login) {
       onCheckingChange?.(false);
-      Alert.alert('Sign in required', 'Please sign in again to set up Safe Return.');
+      Alert.alert(tr('safety.signInRequired'), tr('safety.pleaseSignAgainSetUpSafeReturn'));
       onClose();
       return;
     }
@@ -191,7 +191,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
       onStarted: id => { if (isCurrent()) onStarted?.(id); },
       onClose: () => { if (isCurrent()) onClose(); },
       getActiveSession: () => getActiveSession(request(controller.signal)),
-      onSwitchedOff: () => { if (isCurrent()) showAlert('Safe Return is not available', `Safe Return is switched off right now, so no timer was set up.\n\n${NEED_HELP_EMERGENCY}`); },
+      onSwitchedOff: () => { if (isCurrent()) showAlert(tr('safety.safeReturnNotAvailable'), tr('safety.safeReturnSwitchedOffRightNowSo', { needHelpEmergency: NEED_HELP_EMERGENCY })); },
       onModalShouldOpen: openForm,
       onTimeout: () => {
         if (!isCurrent()) return;
@@ -264,7 +264,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
     if (startLock.current || rechecking || pendingTimer || !isCurrent()) return;
     const remaining = byPlanEnd && !planEndChanged ? remainingPlanMinutes(timerMinutes.end) : null;
     if (!layoverSessionId && byPlanEnd && !remaining) {
-      Alert.alert('Choose another timer', planEndChanged ? 'The end of this plan has changed. Select a check-in time again.' : 'The plan end is outside the available timer range. Select a different check-in time.');
+      Alert.alert(tr('safety.chooseAnotherTimer'), planEndChanged ? tr('safety.theEndPlanHasChangedSelectCheck') : tr('safety.thePlanEndOutsideAvailableTimerRange'));
       return;
     }
     const duration = byPlanEnd ? remaining?.minutes : timerMinutes ?? undefined;
@@ -286,7 +286,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
           })),
       ];
       if (trustedCircleEnabled && !contacts.length && !(notifyTrip && (notifyHostEnabled || notifyTripCrewEnabled))) {
-        Alert.alert('Choose who to alert', 'Select an in-app contact or choose Notify me only.');
+        Alert.alert(tr('safety.chooseWhoToAlert'), tr('safety.selectAppContactChooseNotifyMeOnly'));
         return;
       }
 
@@ -317,20 +317,20 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
       }
       if (outcome === 'conflict') {
         Alert.alert(
-          'Session already active',
-          'You already have an active Safe Return session. Cancel or confirm that one before starting a new one.',
+          tr('safety.sessionAlreadyActive'),
+          tr('safety.youAlreadyHaveActiveSafeReturnSession'),
         );
       } else if (outcome === 'createFailed') {
-        Alert.alert('Error', 'Could not confirm setup. Check Safe Return before trying again.');
+        Alert.alert(tr('common.error'), tr('safety.couldNotConfirmSetupCheckSafeReturn'));
       } else if (outcome === 'startFailed') {
-        Alert.alert('Error', 'Timer start could not be confirmed. Check Safe Return before trying again.');
+        Alert.alert(tr('common.error'), tr('safety.timerStartCouldNotConfirmedCheckSafe'));
       } else if (outcome === 'startedContactsNotSaved') {
         // The server's `trusted_contacts_not_saved` warning used to be dropped: the traveller believed the people
         // they chose would be alerted if the timer ran out, and none would be. The sheet has already closed
         // (runHandleStart), so the alert waits out the dismissal — an alert raised mid-dismissal can be lost on iOS.
         setTimeout(() => login?.isCurrent() && Alert.alert(
-          'Your contacts were NOT saved',
-          'Your Safe Return timer is running, but we could not save your trusted contacts. They will not be alerted if you miss your check-in — please add them again.',
+          tr('safety.yourContactsWereNotSaved'),
+          tr('safety.yourSafeReturnTimerRunningButWe'),
         ), 400);
       }
       // 'started' → onStarted + onClose already fired inside runHandleStart
@@ -347,9 +347,9 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
         <View style={styles.header}>
           <View style={styles.headerLeft}>
             <Shield size={20} color={color.deep} />
-            <Text style={styles.title}>Safe Return</Text>
+            <Text style={styles.title}>{tr('safety.safeReturn')}</Text>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close Safe Return setup" disabled={saving} onPress={onClose} hitSlop={12}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('safety.closeSafeReturnSetup')} disabled={saving} onPress={onClose} hitSlop={12}>
             <X size={22} color={color.mute} />
           </Pressable>
         </View>
@@ -371,10 +371,10 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
             <View style={styles.reasonBanner} testID="safe-return-check-unresolved">
               <Info size={14} color={color.signal} />
               <Text style={[styles.reasonText, { color: color.signal }]}>
-                We couldn&apos;t check whether you already have a Safe Return timer.
+                {tr('safety.weCouldntCheckWhetherAlreadyHaveSafe')}
               </Text>
-              <Pressable accessibilityRole="button" accessibilityLabel="Check again" disabled={rechecking || saving} onPress={checkAgain} hitSlop={8}>
-                {rechecking ? <ActivityIndicator color={color.deep} /> : <Text style={styles.whyLabel}>Check again</Text>}
+              <Pressable accessibilityRole="button" accessibilityLabel={tr('safety.checkAgain')} disabled={rechecking || saving} onPress={checkAgain} hitSlop={8}>
+                {rechecking ? <ActivityIndicator color={color.deep} /> : <Text style={styles.whyLabel}>{tr('safety.checkAgain')}</Text>}
               </Pressable>
             </View>
           ) : null}
@@ -388,20 +388,20 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
 
           {/* Why Safe Return */}
           <Pressable style={styles.whyRow} onPress={() => setShowWhyExpanded((v) => !v)}>
-            <Text style={styles.whyLabel}>Why Safe Return?</Text>
+            <Text style={styles.whyLabel}>{tr('safety.whySafeReturn')}</Text>
             {showWhyExpanded ? <ChevronUp size={16} color={color.mute} /> : <ChevronDown size={16} color={color.mute} />}
           </Pressable>
           {showWhyExpanded && (
             <Text style={styles.whyBody}>
-              Safe Return lets you set a timer for when you expect to be back. If you miss the check-in, we'll prompt you
-              and — based on your settings — can quietly alert your trusted contacts. No emergency services are contacted
-              automatically; all actions are your choice.
+              {tr('safety.safeReturnLetsSetTimerWhenExpect')
+
+}
             </Text>
           )}
 
           {/* Timer picker */}
-          <Text style={styles.sectionLabel}>Check-in timer</Text>
-          {layoverSessionId ? <Text testID="layover-certified-timer">Airport return deadline: {certifiedDeadline ? new Date(certifiedDeadline).toLocaleTimeString() : 'Checked by the server when you start'}. This timer cannot be extended.</Text> : <View style={styles.optionRow}>
+          <Text style={styles.sectionLabel}>{tr('safety.checkInTimer')}</Text>
+          {layoverSessionId ? <Text testID="layover-certified-timer">{certifiedDeadline ? tr('safety.airportReturnDeadlineTimerCannotExtended', { time: formatTime(certifiedDeadline, { hour: 'numeric', minute: '2-digit', second: '2-digit' }) }) : tr('safety.airportReturnDeadlineCheckedAtStart')}</Text> : <View style={styles.optionRow}>
             {TIMER_OPTIONS.map((opt) => (
               <Pressable
                 key={opt.label}
@@ -418,22 +418,22 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
               <Pressable
                 key="plan-ends"
                 style={[styles.chip, byPlanEnd && !planEndChanged && styles.chipActive]}
-                accessibilityRole="radio" accessibilityLabel="Until plan ends"
-                accessibilityHint={`About ${planEndMinutes.minutes} minutes. Recalculated when you start.`}
+                accessibilityRole="radio" accessibilityLabel={tr('safety.untilPlanEnds')}
+                accessibilityHint={tr('safety.aboutRecalculatedWhenStart', { span: formatSpan(planEndMinutes.minutes, 'minute', 'long') })}
                 accessibilityState={{checked:byPlanEnd && !planEndChanged,disabled:saving}}
                 disabled={saving} onPress={() => setTimerMinutes(planEndMinutes)}
               >
                 <Text style={[styles.chipText, byPlanEnd && !planEndChanged && styles.chipTextActive]}>
-                  Until plan ends
+                  {tr('safety.untilPlanEnds')}
                 </Text>
               </Pressable>
             )}
           </View>
 
           }
-          {planEndChanged && !saving ? <Text accessibilityLiveRegion="polite" style={styles.emptyMsg}>The end of this plan has changed. Choose the timer again.</Text> : null}
+          {planEndChanged && !saving ? <Text accessibilityLiveRegion="polite" style={styles.emptyMsg}>{tr('safety.theEndPlanHasChangedChooseTimer')}</Text> : null}
           {/* Escalation level */}
-          <Text style={styles.sectionLabel}>If I miss the check-in…</Text>
+          <Text style={styles.sectionLabel}>{tr('safety.ifIMissCheck')}</Text>
           {ESCALATION_OPTIONS.filter(opt => opt.level !== 3 || tripId).map((opt) => (
             <Pressable
               key={opt.level}
@@ -453,20 +453,20 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
           {/* Trusted contacts (shown when escalation >= 1) */}
           {escalationLevel >= 1 && (
             <>
-              <Text style={styles.sectionLabel}>Contacts to alert</Text>
+              <Text style={styles.sectionLabel}>{tr('safety.contactsToAlert')}</Text>
               {contactsLoading ? (
                 <ActivityIndicator color={color.deep} style={{ marginVertical: space.md }} />
               ) : (
                 <>
-                  <Text style={styles.emptyMsg}>Only in-app contacts can receive Safe Return alerts. SMS and email alerts are unavailable.</Text>
+                  <Text style={styles.emptyMsg}>{tr('safety.onlyAppContactsCanReceiveSafeReturn')}</Text>
                   {/* In-app trusted contacts */}
                   {trustedContacts.length > 0 && (
                     <>
-                      <Text style={styles.contactGroupLabel}>People on this app</Text>
+                      <Text style={styles.contactGroupLabel}>{tr('safety.peopleOnThisApp')}</Text>
                       {trustedContacts.map((c) => (
                         <Pressable
                           key={c.userId}
-                          accessibilityRole="checkbox" accessibilityLabel={c.displayName ?? c.handle ?? 'Traveler'}
+                          accessibilityRole="checkbox" accessibilityLabel={c.displayName ?? c.handle ?? tr('safety.traveler')}
                           accessibilityState={{checked:selectedContacts.has(c.userId), disabled:saving}} disabled={saving}
                           style={[styles.contactRow, selectedContacts.has(c.userId) && styles.contactRowActive]}
                           onPress={() => toggleContact(c.userId)}
@@ -475,8 +475,8 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
                             {selectedContacts.has(c.userId) && <Text style={styles.checkMark}>✓</Text>}
                           </View>
                           <View>
-                            <Text style={styles.contactName}>{c.displayName ?? c.handle ?? 'Traveler'}</Text>
-                            {c.handle ? <Text style={styles.contactHandle}>@{c.handle}</Text> : null}
+                            <Text style={styles.contactName}>{c.displayName ?? c.handle ?? tr('safety.traveler')}</Text>
+                            {c.handle ? <Text style={styles.contactHandle}>{ltrText(`@${c.handle}`)}</Text> : null}
                           </View>
                         </Pressable>
                       ))}
@@ -489,8 +489,8 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
                         // We could not find out. Saying "no contacts saved yet"
                         // here would tell a user setting up a safety timer that
                         // their alert list is empty when it may be full.
-                        ? "Couldn't load your contacts."
-                        : 'No in-app contacts available. Follow people in the app or choose Notify me only.'}
+                        ? tr('safety.couldntLoadYourContacts')
+                        : tr('safety.noAppContactsAvailableFollowPeopleApp')}
                     </Text>
                   )}
                 </>
@@ -499,16 +499,16 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
           )}
 
           {/* Toggles */}
-          <Text style={styles.sectionLabel}>Options</Text>
+          <Text style={styles.sectionLabel}>{tr('safety.options')}</Text>
 
           {escalationLevel >= 2 && (
             <View style={styles.toggleRow}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.toggleLabel}>Share my approximate area</Text>
-                <Text style={styles.toggleSub}>Contacts see city/district only, never exact GPS</Text>
+                <Text style={styles.toggleLabel}>{tr('safety.shareMyApproximateArea')}</Text>
+                <Text style={styles.toggleSub}>{tr('safety.contactsSeeCityDistrictOnlyNeverExact')}</Text>
               </View>
               <Switch
-                accessibilityLabel="Share my approximate area"
+                accessibilityLabel={tr('safety.shareMyApproximateArea')}
                 disabled={saving} accessibilityState={{checked:liveShareEnabled, disabled:saving}} value={liveShareEnabled}
                 onValueChange={setLiveShareEnabled}
                 trackColor={{ true: color.deep }}
@@ -520,11 +520,11 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
             <>
               <View style={styles.toggleRow}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.toggleLabel}>Notify trip host</Text>
-                  <Text style={styles.toggleSub}>Host gets a calm heads-up if you miss check-in</Text>
+                  <Text style={styles.toggleLabel}>{tr('safety.notifyTripHost')}</Text>
+                  <Text style={styles.toggleSub}>{tr('safety.hostGetsCalmHeadsUpIfMiss')}</Text>
                 </View>
                 <Switch
-                  accessibilityLabel="Notify trip host"
+                  accessibilityLabel={tr('safety.notifyTripHost')}
                   disabled={saving} accessibilityState={{checked:notifyHostEnabled, disabled:saving}} value={notifyHostEnabled}
                   onValueChange={setNotifyHostEnabled}
                   trackColor={{ true: color.deep }}
@@ -532,11 +532,11 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
               </View>
               <View style={styles.toggleRow}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.toggleLabel}>Notify trip crew</Text>
-                  <Text style={styles.toggleSub}>Fellow trip members get a calm notification</Text>
+                  <Text style={styles.toggleLabel}>{tr('safety.notifyTripCrew')}</Text>
+                  <Text style={styles.toggleSub}>{tr('safety.fellowTripMembersGetCalmNotification')}</Text>
                 </View>
                 <Switch
-                  accessibilityLabel="Notify trip crew"
+                  accessibilityLabel={tr('safety.notifyTripCrew')}
                   disabled={saving} accessibilityState={{checked:notifyTripCrewEnabled, disabled:saving}} value={notifyTripCrewEnabled}
                   onValueChange={setNotifyTripCrewEnabled}
                   trackColor={{ true: color.deep }}
@@ -546,13 +546,13 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
           )}
 
           {/* Emergency note */}
-          <Text style={styles.sectionLabel}>Emergency note (optional)</Text>
+          <Text style={styles.sectionLabel}>{tr('safety.emergencyNoteOptional')}</Text>
           <TextInput
-            accessibilityLabel="Emergency note" editable={!saving}
+            accessibilityLabel={tr('safety.emergencyNote')} editable={!saving}
             style={styles.noteInput}
             value={emergencyNote}
             onChangeText={setEmergencyNote}
-            placeholder="e.g. I'll be at the night market near Khao San Rd"
+            placeholder={tr('safety.eGIllNightMarketNearKhao')}
             placeholderTextColor={color.mute}
             multiline
             maxLength={500}
@@ -561,22 +561,22 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
           {/* Privacy callout */}
           <View style={styles.privacyBox}>
             <Text style={styles.privacyText}>
-              {trustedCircleEnabled
-                ? 'If you miss check-in, only the contacts and trip alerts you choose can be notified.'
-                : 'Only you will be reminded.'} Exact GPS is never shared. Emergency services are never contacted automatically.
+              {trustedCircleEnabled ? tr('safety.ifMissCheckOnlyContactsTripAlerts') : tr('safety.onlyWillRemindedExactGpsNeverShared')
+
+}
             </Text>
           </View>
 
           {/* Start button */}
           <Pressable
             style={[styles.startBtn, saving && { opacity: 0.6 }]}
-            accessibilityRole="button" accessibilityLabel="Start Safe Return" accessibilityState={{busy:saving, disabled:saving}}
+            accessibilityRole="button" accessibilityLabel={tr('safety.startSafeReturn')} accessibilityState={{busy:saving, disabled:saving}}
             onPress={handleStart}
             disabled={saving}
           >
             {saving
               ? <ActivityIndicator color="#fff" />
-              : <Text style={styles.startBtnText}>Start Safe Return</Text>
+              : <Text style={styles.startBtnText}>{tr('safety.startSafeReturn')}</Text>
             }
           </Pressable>
           </>}

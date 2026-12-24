@@ -377,13 +377,13 @@ router.get(
     if (curation !== undefined) {
       try {
         if (curation === 'people') {
-          choices = { mode: curation, items: [], ...(await recapPeopleChoices(client, user.id, threadId, participantIds)) };
+          choices = { mode: curation, items: [], ...(await recapPeopleChoices(client, user.id, threadId, participantIds, requestLocale(req))) };
         } else {
           const compatible = await negotiateStoredMessageRows(client, windowed, req.headers);
           const supported = compatible.filter(row => !('structured_fallback' in row));
           const liveRecap = buildRecap({ threadId, planId: plan.id, windowStartsAt: plan.starts_at,
             windowEndsAt: plan.ends_at, rows: supported as RecapRow[], participantIds });
-          const items = recapSourceChoices(liveRecap, supported as RecapRow[]);
+          const items = recapSourceChoices(liveRecap, supported as RecapRow[], requestLocale(req));
           choices = { mode: curation, items: curation === 'photos' ? items.filter(item => item.kind !== 'place') : items,
             people: [], truncated: rows?.length === RECAP_SCAN_LIMIT,
             memoryEnabled: await isFlagEnabled(client, 'memory_kernel_enabled'),
@@ -400,7 +400,7 @@ router.get(
     res.status(200).json({
       recap,
       ...(choices ? { choices } : {}),
-      headline: recapHeadline(recap.counts),
+      headline: countsForReader(requestLocale(req), recapHeadline(recap.counts)),
       /**
        * §10.3, said out loud: this endpoint created nothing. Every action in
        * `curateActions` is an offer the user may decline.
@@ -473,3 +473,5 @@ function sendDraftRefusal(req: any, res: any, refused: DraftRefusal): void {
   }
   sendError(res, refused.http.code as any, refused.http.message);
 }
+import { requestLocale } from "../i18n/index.js";
+import { countsForReader } from "../services/telegraph/conversationTexts.js";

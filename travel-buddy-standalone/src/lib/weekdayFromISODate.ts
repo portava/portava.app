@@ -7,7 +7,7 @@
  * reloaded availability grid no longer matches what was saved.
  */
 
-export const WEEKDAY_KEYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
+export const WEEKDAY_KEYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const; // locale-format-ok, i18n-ignore: keys of the saved schedule, not labels
 export type WeekdayKey = (typeof WEEKDAY_KEYS)[number];
 
 /**

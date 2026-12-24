@@ -11,7 +11,7 @@ import { usePrivateFocusEffect, usePrivateSurfaceKey } from './usePrivateSurface
 import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts'; import { captureOwnerWhileAnonymous } from '../services/observedOwnerSnapshot.ts';
 import { getCrewMap, type CrewMemberCard } from '../features/trips/crew/tripCrewLocation.ts'; import { KEEP_LAST_POSITIONS_MS } from '../lib/refreshFailure.ts';
 import { answerWithin } from '../lib/answerWithin.ts';
-import { elapsedMs, moment, type Moment } from '../lib/liveShareTime.ts';
+import { elapsedMs, moment, type Moment } from '../lib/liveShareTime.ts'; import { tr } from '../i18n/index.ts';
 
 export interface UseTripCrewMapResult {
   members: CrewMemberCard[];
@@ -25,7 +25,7 @@ export interface UseTripCrewMapResult {
 const POLL_INTERVAL_MS = 30_000;
 /** A read without an answer counts as failed before the next one starts; otherwise nothing would ever say so. */
 const READ_LIMIT_MS = 20_000;
-const UNANSWERED = { ok: false as const, error: 'Could not refresh crew locations.', temporary: true };
+const UNANSWERED = { ok: false as const, error: tr('trips.couldNotRefreshCrewLocations'), temporary: true };
 
 type Snapshot = Pick<UseTripCrewMapResult, 'members' | 'totalCount' | 'featureEnabled' | 'arrivalsUnknown' | 'loading' | 'error'>;
 const empty: Snapshot = { members: [], totalCount: 0, featureEnabled: true, arrivalsUnknown: false, loading: false, error: null };
@@ -78,7 +78,7 @@ export function useTripCrewMap(tripId: string | null, refreshKey = 0, onPoll?: (
         setSnapshot(old => { const kept = result.temporary ? lastAnswer(old, scope) : null; // a refusal clears everybody at once
           if (!kept) return { scope, state: { ...empty, error: result.temporary ? UNANSWERED.error : result.error } }; // no answer: the server's text, such as one about a missing header, is not about the crew
           const state = removeExpired(kept.state); // a share still ends at its own time
-          return { ...kept, state: { ...state, loading: false, error: state.members.length ? 'Could not refresh crew locations. Showing the last answer.' : UNANSWERED.error } }; });
+          return { ...kept, state: { ...state, loading: false, error: state.members.length ? tr('trips.couldNotRefreshCrewLocationsShowing') : UNANSWERED.error } }; });
         return;
       }
       const { members, totalCount, featureEnabled, checkInsUnreadable } = result.data;

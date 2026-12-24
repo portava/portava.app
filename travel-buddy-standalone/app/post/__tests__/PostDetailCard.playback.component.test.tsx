@@ -10,7 +10,7 @@
  */
 
 import React from 'react';
-import { render, screen, fireEvent, act, waitFor } from '@testing-library/react-native';
+import { render, screen, fireEvent, act, waitFor } from '@testing-library/react-native'; import { coverablePage } from '../../../src/__fixtures__/coverablePage.tsx';
 
 // ── expo-av mock (mirrors SharedVideoPlayer.component.test.tsx) ───────────────
 
@@ -229,13 +229,13 @@ describe('PostDetailCard video playback', () => {
   it('stops while another screen is on top and plays again on return (no sound under the next screen)', async () => {
     mockGetPostById.mockResolvedValue({ ok: true as const, data: makeVideoPost() });
 
-    await render(<PostDetail />);
+    const { Page, front } = coverablePage(); await render(<Page><PostDetail /></Page>);
     await waitFor(() => expect((screen.getByTestId('mock-video') as any).props.shouldPlay).toBe(true));
 
-    await act(async () => { blurScreen(); });
-    expect((screen.getByTestId('mock-video') as any).props.shouldPlay).toBe(false);
+    await act(async () => { front(false); blurScreen(); });
+    expect((screen.queryByTestId('mock-video') as any)?.props.shouldPlay ?? false).toBe(false); // under another page the player may be taken away altogether
 
-    await act(async () => { focusScreen(); });
+    await act(async () => { front(true); focusScreen(); });
     await waitFor(() => expect((screen.getByTestId('mock-video') as any).props.shouldPlay).toBe(true));
   });
 });

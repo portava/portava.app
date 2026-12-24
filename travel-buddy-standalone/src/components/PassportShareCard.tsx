@@ -4,7 +4,7 @@ import { CachedImage } from './CachedImage.tsx'; import { avatarImageUri } from 
 import { Plane, Map, Award } from 'lucide-react-native';
 import { color, space, radius, avatar } from '../theme/tokens.ts';
 import { primaryIdentityText, secondaryIdentityText } from '../lib/displayIdentity.ts';
-import { VerifiedStamp } from './ui/VerifiedStamp.tsx';
+import { VerifiedStamp } from './ui/VerifiedStamp.tsx'; import { tr } from '../i18n/index.ts';
 
 export interface PassportShareCardProps {
   displayName: string | null;
@@ -26,7 +26,7 @@ export const PassportShareCard = React.forwardRef<View, PassportShareCardProps>(
         <View style={styles.header}>
           <View style={styles.brandRow}>
             <Plane size={14} color={color.onInk} />
-            <Text style={styles.brand}>PORTAVA PASSPORT</Text>
+            <Text style={styles.brand}>{tr('passport.portavaPassport')}</Text>
           </View>
         </View>
 
@@ -60,7 +60,7 @@ export const PassportShareCard = React.forwardRef<View, PassportShareCardProps>(
           <View style={styles.statItem}>
             <Map size={16} color={color.onInkMute} />
             <Text style={styles.statNum}>{tripCount}</Text>
-            <Text style={styles.statLabel}>TRIPS</Text>
+            <Text style={styles.statLabel}>{tr('passport.trips')}</Text>
           </View>
           {stampCount === null ? null : (
             <>
@@ -68,7 +68,7 @@ export const PassportShareCard = React.forwardRef<View, PassportShareCardProps>(
               <View style={styles.statItem}>
                 <Award size={16} color={color.onInkMute} />
                 <Text style={styles.statNum}>{stampCount}</Text>
-                <Text style={styles.statLabel}>STAMPS</Text>
+                <Text style={styles.statLabel}>{tr('passport.stamps')}</Text>
               </View>
             </>
           )}
@@ -76,7 +76,7 @@ export const PassportShareCard = React.forwardRef<View, PassportShareCardProps>(
 
         {/* MRZ footer */}
         <View style={styles.footer}>
-          <Text style={styles.mrzText}>PORTAVA · SOCIAL PASSPORT</Text>
+          <Text style={styles.mrzText}>{tr('passport.portavaSocialPassport')}</Text>
         </View>
       </View>
     );

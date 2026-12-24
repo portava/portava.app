@@ -8,7 +8,7 @@ import {
 } from 'react-native';
 import { MapPin, Navigation, X } from 'lucide-react-native';
 import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
-import { useLocationContext } from '../context/LocationContext.tsx';
+import { useLocationContext } from '../context/LocationContext.tsx'; import { tr } from '../i18n/index.ts';
 
 export function LocationPermissionPrompt() {
   const {
@@ -34,7 +34,7 @@ export function LocationPermissionPrompt() {
       <Pressable accessible={false} style={s.overlay} onPress={dismissPermissionPrompt}>
         <Pressable accessible={false} style={s.sheet} onPress={(e) => e.stopPropagation()}>
           {/* Close */}
-          <Pressable accessibilityRole="button" accessibilityLabel="Close location options" style={s.closeBtn} onPress={dismissPermissionPrompt} hitSlop={12}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('discovery.closeLocationOptions')} style={s.closeBtn} onPress={dismissPermissionPrompt} hitSlop={12}>
             <X size={18} color={color.mute} />
           </Pressable>
 
@@ -45,12 +45,12 @@ export function LocationPermissionPrompt() {
 
           {/* Heading */}
           <Text style={s.heading}>
-            {isDenied ? 'Location is off' : 'Turn on location'}
+            {isDenied ? tr('discovery.locationIsOff') : tr('discovery.turnOnLocation')}
           </Text>
           <Text style={s.body}>
             {isDenied
-              ? 'You can still use Portava by choosing a city manually.'
-              : 'Unlock nearby travelers, stamps, postcards, and local discovery.'}
+              ? tr('discovery.youCanStillUsePortavaChoosingCity')
+              : tr('discovery.unlockNearbyTravelersStampsPostcards')}
           </Text>
 
           {/* Why the last attempt failed (timeout, no signal, permission) — it used to fail silently back to the button. */}
@@ -63,25 +63,25 @@ export function LocationPermissionPrompt() {
             {!isDenied && (
               <Pressable
                 style={[s.btn, s.btnPrimary, isLoading && s.btnDisabled]}
-                accessibilityRole="button" accessibilityLabel="Enable Location"
+                accessibilityRole="button" accessibilityLabel={tr('discovery.enableLocation2')}
                 accessibilityState={{busy:isLoading,disabled:isLoading}}
                 onPress={requestLocation}
                 disabled={isLoading}
               >
                 <Navigation size={16} color="#fff" />
                 <Text style={s.btnPrimaryText}>
-                  {isLoading ? 'Detecting…' : 'Enable Location'}
+                  {isLoading ? tr('discovery.detecting') : tr('discovery.enableLocation2')}
                 </Text>
               </Pressable>
             )}
 
             <Pressable accessibilityRole="button" style={[s.btn, s.btnOutline]} onPress={openCityPicker}>
               <MapPin size={16} color={color.ink} />
-              <Text style={s.btnOutlineText}>Choose City Manually</Text>
+              <Text style={s.btnOutlineText}>{tr('discovery.chooseCityManually')}</Text>
             </Pressable>
 
             <Pressable accessibilityRole="button" style={s.notNow} onPress={dismissPermissionPrompt}>
-              <Text style={s.notNowText}>Not Now</Text>
+              <Text style={s.notNowText}>{tr('discovery.notNow')}</Text>
             </Pressable>
           </View>
         </Pressable>
@@ -110,7 +110,7 @@ const s = StyleSheet.create({
   closeBtn: {
     position: 'absolute',
     top: space.md,
-    right: space.md,
+    end: space.md,
     padding: space.sm,
   },
   iconWrap: {

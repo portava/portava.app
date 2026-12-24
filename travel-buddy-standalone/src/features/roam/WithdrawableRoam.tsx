@@ -8,13 +8,13 @@ import {
   myRoamWithdrawals,
   tripPartyAction,
   type RoamWithdrawal,
-} from "../../services/roamOutings.ts";
+} from "../../services/roamOutings.ts"; import { formatDateTime, tr } from '../../i18n/index.ts'; import { failureWords } from '../../lib/failureWords.ts'; import { roamWord } from './roamWords.ts';
 
 const outcomes: Record<string, string> = {
-  withdrawn: "Your request was withdrawn.",
-  ended: "The outing has ended. There was nothing left to withdraw.",
-  no_active_request: "This request was already closed.",
-  request_changed: "This request changed. Nothing was withdrawn.",
+  withdrawn: tr('gems.yourRequestWasWithdrawn'),
+  ended: tr('gems.theOutingHasEndedThereNothingLeft'),
+  no_active_request: tr('gems.thisRequestAlreadyClosed'),
+  request_changed: tr('gems.thisRequestChangedNothingWithdrawn'),
 };
 /** The viewer's request on the open outing. `lapsed`: its places were already released after a hold. */
 export type OwnRequest = RoamWithdrawal & { lapsed?: boolean };
@@ -22,10 +22,10 @@ export type OwnRequest = RoamWithdrawal & { lapsed?: boolean };
 // What withdrawing does, true for every item of that kind. An approval can
 // belong to a draft, a pending, an approved or a checked-in party.
 const effects = {
-  request: "Withdrawing a request gives up its places.",
-  lapsed: "The places of this request are already released. Withdrawing closes it.",
+  request: tr('gems.withdrawingRequestGivesUpPlaces'),
+  lapsed: tr('gems.thePlacesRequestAlreadyReleasedWithdrawing'),
   consent:
-    "Withdrawing your approval frees you at once. Places that are approved and not checked in yet are then held for a short time, and released unless everyone approves again.",
+    tr('gems.withdrawingApprovalFreesOncePlacesApproved'),
 };
 const same = (a: RoamWithdrawal, b?: RoamWithdrawal | null) =>
   a.kind === b?.kind && a.id === b.id;
@@ -92,7 +92,7 @@ export function WithdrawableRoam({ own }: { own?: OwnRequest | null }) {
   }
   async function withdraw(item: RoamWithdrawal) {
     try {
-      let outcome = "Your approval was withdrawn.";
+      let outcome = tr('gems.yourApprovalWasWithdrawn');
       if (item.kind === "consent") {
         await tripPartyAction(item.id, { action: "revoke" });
       } else {
@@ -101,7 +101,7 @@ export function WithdrawableRoam({ own }: { own?: OwnRequest | null }) {
           { action: "withdraw", requestId: item.id },
         );
         outcome =
-          outcomes[receipt.outcome] ?? `Recorded result: ${receipt.outcome}.`;
+          outcomes[receipt.outcome] ?? tr('gems.recordedResult', { outcome: roamWord(receipt.outcome) });
       }
       if (alive.current) setMessage(outcome);
     } catch (err) {
@@ -109,7 +109,7 @@ export function WithdrawableRoam({ own }: { own?: OwnRequest | null }) {
       if (err instanceof RoamResultUnknown) setUnsure(item);
       else
         setMessage(
-          err instanceof Error ? err.message : "Check again before retrying.",
+          err instanceof Error ? failureWords(err.message) : tr('gems.checkAgainBeforeRetrying'),
         );
     } finally {
       if (alive.current) await load();
@@ -124,21 +124,21 @@ export function WithdrawableRoam({ own }: { own?: OwnRequest | null }) {
     else
       setMessage(
         listed.some((other) => same(other, item))
-          ? "Your approval is still in place. You can withdraw it."
-          : "Your approval is no longer listed here. If the outing is open to you again, check it in your trip.",
+          ? tr('gems.yourApprovalStillPlaceCanWithdraw')
+          : tr('gems.yourApprovalNoLongerListedHereIf'),
       );
   }
   const hidden = items.filter((item) => !same(item, own));
   if (!own && !hidden.length && !failed && !message && !unsure) return null;
   const button = (item: RoamWithdrawal) => {
-    const when = new Date(item.startsAt).toLocaleString();
+    const when = formatDateTime(item.startsAt);
     return (
       <Button
         key={item.kind + item.id}
         title={
           item.kind === "consent"
-            ? `Withdraw my approval · ${when}`
-            : `Withdraw this request · ${when}`
+            ? tr('gems.withdrawMyApproval', { when })
+            : tr('gems.withdrawThisRequest', { when })
         }
         disabled={busy}
         onPress={() => void run(() => withdraw(item))}
@@ -153,17 +153,17 @@ export function WithdrawableRoam({ own }: { own?: OwnRequest | null }) {
     <View>
       {own && button(own)}
       {/* The outing itself can still be open: sometimes only the trip changed. */}
-      {hidden.length > 0 && <Text>You can withdraw from these.</Text>}
+      {hidden.length > 0 && <Text>{tr('gems.youCanWithdrawFromThese')}</Text>}
       {hidden.map(button)}
       {shown.size > 0 && (
         <Text>
-          {[...shown].map((kind) => effects[kind]).join(" ")} This does not
-          confirm a refund or a cancelled payment.
+          {[...[...shown].map((kind) => effects[kind]), tr('gems.thisDoesNotConfirmRefundCancelledPayment')].join(" ")
+}
         </Text>
       )}
       {failed && unsure?.kind !== "consent" && (
         <Button
-          title="Check for requests I can withdraw"
+          title={tr('gems.checkRequestsICanWithdraw')}
           disabled={busy}
           onPress={() =>
             void run(async () => {
@@ -175,13 +175,13 @@ export function WithdrawableRoam({ own }: { own?: OwnRequest | null }) {
       {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
       {!!unsure && (
         <Text accessibilityLiveRegion="polite">
-          The answer was lost, so we do not know if this was withdrawn. Check
-          before trying again.
+          {tr('gems.theAnswerLostSoWeDoNot')
+}
         </Text>
       )}
       {unsure?.kind === "consent" && (
         <Button
-          title="Check if my approval was withdrawn"
+          title={tr('gems.checkIfMyApprovalWithdrawn')}
           disabled={busy}
           onPress={() => void run(() => check(unsure))}
         />

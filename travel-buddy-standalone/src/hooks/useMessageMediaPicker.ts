@@ -27,7 +27,7 @@ import { uploadIdFor, abandonMessageMediaUpload } from '../services/media/messag
 import { deviceResumableTransport } from '../services/media/uploadHttp.ts';
 import type { PickedMedia } from '../services/media.ts';
 import { useMediaComposer } from './useMediaComposer.ts'; import { showAlert } from '../lib/showAlert.ts';
-import { CAPTURE_QUALITY } from '../constants/mediaLimits.ts'; import { COMPATIBLE_LIBRARY_OPTIONS, normalizeForUpload } from '../lib/media/normalizeUpload.ts';
+import { CAPTURE_QUALITY } from '../constants/mediaLimits.ts'; import { COMPATIBLE_LIBRARY_OPTIONS, normalizeForUpload } from '../lib/media/normalizeUpload.ts'; import { tr } from '../i18n/index.ts';
 
 export type PickerUploadState = 'idle' | 'picking' | 'previewing' | 'uploading' | 'done' | 'failed';
 
@@ -68,8 +68,8 @@ export interface UseMessageMediaPickerReturn {
 
 /** User-facing messages for upload-specific error kinds in message threads. */
 const MESSAGE_UPLOAD_ERROR_MESSAGES: Record<string, string> = {
-  rate_limited: 'Too many uploads — please wait a moment and try again.',
-  invalid_payload: "This file couldn't be read — try a different photo.",
+  rate_limited: tr('telegraph.tooManyUploadsPleaseWaitMomentTry'),
+  invalid_payload: tr('telegraph.thisFileCouldntReadTryDifferentPhoto'),
 };
 
 export function useMessageMediaPicker(): UseMessageMediaPickerReturn {
@@ -111,7 +111,7 @@ export function useMessageMediaPicker(): UseMessageMediaPickerReturn {
         : null,
     [primaryItem],
   );
-  const held = useRef(media); held.current = media; const onItsWay = useRef<PendingMediaAttachment | null>(null); const uploadFailure = useRef<string | null>(null); const taken = () => { if (held.current && onItsWay.current === held.current) showAlert('Still sending', `Your ${held.current.mediaType === 'video' ? 'video' : 'photo'} is still being sent. Choose the next one when it is in the chat.`); else if (held.current) showAlert('One file at a time', 'Remove the attached photo or video first, then choose another one.'); return held.current !== null; }; // the message field holds one file; a second one was dropped without a word
+  const held = useRef(media); held.current = media; const onItsWay = useRef<PendingMediaAttachment | null>(null); const uploadFailure = useRef<string | null>(null); const taken = () => { if (held.current && onItsWay.current === held.current) showAlert(tr('telegraph.stillSending'), held.current.mediaType === 'video' ? tr('telegraph.yourVideoStillBeingSentChooseNext') : tr('telegraph.yourPhotoStillBeingSentChooseNext')); else if (held.current) showAlert(tr('telegraph.oneFileTime'), tr('telegraph.removeAttachedPhotoVideoFirstThenChoose')); return held.current !== null; }; // the message field holds one file; a second one was dropped without a word
   // Transition to 'previewing' as soon as the composer receives its first item.
   useEffect(() => {
     if (mediaComposer.items.length > 0 && state === 'idle') {
@@ -166,9 +166,9 @@ export function useMessageMediaPicker(): UseMessageMediaPickerReturn {
     }
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
-      Alert.alert('Permission required', 'Allow access to your photo library to attach images.', [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Open Settings', onPress: () => Linking.openSettings() },
+      Alert.alert(tr('telegraph.permissionRequired'), tr('telegraph.allowAccessPhotoLibraryAttachImages'), [
+        { text: tr('common.cancel'), style: 'cancel' },
+        { text: tr('common.openSettings'), onPress: () => Linking.openSettings() },
       ]);
       return;
     }
@@ -191,9 +191,9 @@ export function useMessageMediaPicker(): UseMessageMediaPickerReturn {
     }
     const perm = await ImagePicker.requestCameraPermissionsAsync();
     if (!perm.granted) {
-      Alert.alert('Permission required', 'Allow camera access to take a photo.', [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Open Settings', onPress: () => Linking.openSettings() },
+      Alert.alert(tr('telegraph.permissionRequired'), tr('telegraph.allowCameraAccessTakePhoto'), [
+        { text: tr('common.cancel'), style: 'cancel' },
+        { text: tr('common.openSettings'), onPress: () => Linking.openSettings() },
       ]);
       return;
     }
@@ -216,9 +216,9 @@ export function useMessageMediaPicker(): UseMessageMediaPickerReturn {
     }
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
-      Alert.alert('Permission required', 'Allow access to your photo library to attach a video.', [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Open Settings', onPress: () => Linking.openSettings() },
+      Alert.alert(tr('telegraph.permissionRequired'), tr('telegraph.allowAccessPhotoLibraryAttachVideo'), [
+        { text: tr('common.cancel'), style: 'cancel' },
+        { text: tr('common.openSettings'), onPress: () => Linking.openSettings() },
       ]);
       return;
     }
@@ -285,7 +285,7 @@ export function useMessageMediaPicker(): UseMessageMediaPickerReturn {
       const msg =
         MESSAGE_UPLOAD_ERROR_MESSAGES[result.errorKind ?? ''] ??
         result.message ??
-        'Upload failed. Please try again.';
+        tr('telegraph.uploadFailedPleaseTryAgain');
       setUploadError(msg); uploadFailure.current = msg;
       setState('failed');
       return null;

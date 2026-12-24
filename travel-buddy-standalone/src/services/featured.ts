@@ -69,7 +69,7 @@ export interface FeaturedResult<T> {
 export async function getFeaturedHub(creatorId?: string): Promise<FeaturedResult<FeaturedHubResult>> {
   const base = apiBase();
   if (!base) {
-    return { ok: false, data: null, errorKind: 'config_error', message: 'Backend not configured' };
+    return { ok: false, data: null, errorKind: 'config_error', message: tr('discovery.backendNotConfigured') };
   }
 
   try {
@@ -85,7 +85,7 @@ export async function getFeaturedHub(creatorId?: string): Promise<FeaturedResult
         data: null,
         errorKind,
         message: errorKind === 'db_error'
-          ? 'Featured content is temporarily unavailable. Please try again later.'
+          ? tr('discovery.featuredContentTemporarilyUnavailable')
           : (body as any)?.message ?? `API ${res.status}`,
       };
     }
@@ -93,8 +93,10 @@ export async function getFeaturedHub(creatorId?: string): Promise<FeaturedResult
   } catch (e) {
     const msg = (e instanceof Error ? e.message : String(e)).toLowerCase();
     if (msg.includes('failed to fetch') || msg.includes('network') || msg.includes('load failed')) {
-      return { ok: false, data: null, errorKind: 'network_unreachable', message: 'Network unavailable' };
+      return { ok: false, data: null, errorKind: 'network_unreachable', message: tr('discovery.networkUnavailable') };
     }
-    return { ok: false, data: null, errorKind: 'fetch_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'fetch_error', message: tr('discovery.couldNotLoadFeaturedPosts') };
   }
 }
+
+import { tr } from '../i18n/index.ts';

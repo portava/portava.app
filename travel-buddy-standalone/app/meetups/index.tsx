@@ -14,8 +14,8 @@ import { router, useFocusEffect } from 'expo-router';
 import { FEED_FOCUS_TTL_MS } from '../../src/hooks/usePosts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ArrowLeft, CalendarClock, MapPin, Plus, CalendarX, Inbox,
-} from 'lucide-react-native';
+  CalendarClock, MapPin, Plus, CalendarX, Inbox,
+} from 'lucide-react-native'; import { ArrowLeft } from '../../src/components/icons/directional';
 import { getMyMeetups, type MeetupListItem, type MeetupStatus, type RsvpStatus } from '../../src/services/meetups';
 import { showMeetupDayTime } from '../../src/lib/meetupTime.ts';
 import { meetupIsPast, tripsThatDecide } from '../../src/lib/meetupPast.ts';
@@ -26,7 +26,7 @@ import { useSession } from '../../src/context/SessionContext';
 import { color, space, radius, type as t, shadow } from '../../src/theme/tokens';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
 import { useLayoverAwareBottomInset } from '../../src/hooks/useBottomInset';
-import { LayoverSessionProvider } from '../../src/context/LayoverSessionContext';
+import { LayoverSessionProvider } from '../../src/context/LayoverSessionContext'; import { formatDate as dateText, tr } from '../../src/i18n/index.ts';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -34,25 +34,25 @@ function formatDate(m: MeetupListItem): string {
   const start = showMeetupDayTime(m.startsAt);
   if (start) return start;
   if (m.approximateDate) {
-    return new Date(m.approximateDate + 'T12:00:00').toLocaleDateString(undefined, {
+    return dateText(m.approximateDate + 'T12:00:00', {
       weekday: 'short', month: 'short', day: 'numeric',
     });
   }
-  return 'Date TBD';
+  return tr('meetups.dateTbd2');
 }
 
 const STATUS_BADGE: Record<MeetupStatus, { label: string; bg: string; fg: string }> = {
-  active:    { label: 'Active',     bg: '#E0F2FE', fg: '#0369A1' },
-  confirmed: { label: 'Confirmed',  bg: '#DCFCE7', fg: '#16A34A' },
-  draft:     { label: 'Draft',      bg: color.haze, fg: color.mute },
-  cancelled: { label: 'Cancelled',  bg: '#FEE2E2', fg: '#DC2626' },
+  active:    { label: tr('meetups.active'),     bg: '#E0F2FE', fg: '#0369A1' },
+  confirmed: { label: tr('meetups.confirmed2'),  bg: '#DCFCE7', fg: '#16A34A' },
+  draft:     { label: tr('meetups.draft'),      bg: color.haze, fg: color.mute },
+  cancelled: { label: tr('meetups.cancelled'),  bg: '#FEE2E2', fg: '#DC2626' },
 };
 
 const RSVP_BADGE: Record<string, { label: string; bg: string; fg: string }> = {
-  going:    { label: 'Going ✅',    bg: '#DCFCE7', fg: '#15803D' },
-  maybe:    { label: 'Maybe 🤔',    bg: '#FEF3C7', fg: '#92400E' },
-  declined: { label: "Can't go ❌", bg: '#FEE2E2', fg: '#DC2626' },
-  pending:  { label: 'Invited',     bg: color.haze, fg: color.mute },
+  going:    { label: tr('meetups.going2'),    bg: '#DCFCE7', fg: '#15803D' },
+  maybe:    { label: tr('meetups.maybe2'),    bg: '#FEF3C7', fg: '#92400E' },
+  declined: { label: tr('meetups.cantGo2'), bg: '#FEE2E2', fg: '#DC2626' },
+  pending:  { label: tr('meetups.invited2'),     bg: color.haze, fg: color.mute },
 };
 
 // ── The two answers ───────────────────────────────────────────────────────────
@@ -70,9 +70,9 @@ function mergeHalves(halves: Halves, first: keyof Halves): MeetupListItem[] {
 
 /** What the list lacks after a refusal, in words. */
 function refusalNotice(refused: (keyof Halves)[], before: Halves): string {
-  if (refused.length === 2) return 'This list may be out of date.';
+  if (refused.length === 2) return tr('meetups.thisListMayOutDate');
   const half = refused[0] === 'past' ? 'past' : 'upcoming';
-  return before[half] ? `The ${half} meetups may be out of date.` : `Some ${half} meetups could not be loaded.`;
+  return tr(before[half] ? (half === 'past' ? 'meetups.pastMayBeOutOfDate' : 'meetups.upcomingMayBeOutOfDate') : half === 'past' ? 'meetups.somePastNotLoaded' : 'meetups.someUpcomingNotLoaded');
 }
 
 // ── MeetupRow ─────────────────────────────────────────────────────────────────
@@ -125,7 +125,7 @@ function MeetupRow({ meetup }: { meetup: MeetupListItem }) {
           />
           {meetup.isCreator ? (
             <View style={[styles.badge, { backgroundColor: '#E0F2FE' }]}>
-              <Text style={[styles.badgeText, { color: '#0369A1' }]}>Host</Text>
+              <Text style={[styles.badgeText, { color: '#0369A1' }]}>{tr('meetups.host')}</Text>
             </View>
           ) : myBadge ? (
             <View style={[styles.badge, { backgroundColor: myBadge.bg }]}>
@@ -190,7 +190,7 @@ function MeetupsScreenInner() {
     const refused = [upRes, pastRes].find((r) => !r.ok);
     if (refused) {
       setNotice(refusalNotice([...(upRes.ok ? [] : ['upcoming' as const]), ...(pastRes.ok ? [] : ['past' as const])], before));
-      setError(refused.message ?? 'Failed to load meetups');
+      setError(refused.message ?? tr('meetups.failedToLoadMeetups'));
     } else {
       lastLoadedAt.current = Date.now();
     }
@@ -222,16 +222,16 @@ function MeetupsScreenInner() {
     <View style={[styles.container, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')} style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
-        <Text style={styles.headerTitle}>Meetups</Text><Pressable style={{ padding: 4, marginRight: space.xs }} onPress={() => router.push('/meetups/invites' as any)} hitSlop={6} accessibilityRole="button" accessibilityLabel="Meetup invites" testID="meetups-invites-link"><Inbox size={20} color={color.ink} /></Pressable>
+        <Text style={styles.headerTitle}>{tr('meetups.meetups')}</Text><Pressable style={{ padding: 4, marginEnd: space.xs }} onPress={() => router.push('/meetups/invites' as any)} hitSlop={6} accessibilityRole="button" accessibilityLabel={tr('meetups.meetupInvites')} testID="meetups-invites-link"><Inbox size={20} color={color.ink} /></Pressable>
         <Pressable
           style={styles.createBtn}
           onPress={() => setShowCreate(true)}
         >
           <Plus size={16} color={color.onInk} />
-          <Text style={styles.createBtnText}>Create</Text>
+          <Text style={styles.createBtnText}>{tr('common.create')}</Text>
         </Pressable>
       </View>
 
@@ -244,19 +244,19 @@ function MeetupsScreenInner() {
         <View style={styles.center}>
           <Text style={styles.errorText}>{error}</Text>
           <Pressable accessibilityRole="button" onPress={load} style={styles.retryBtn}>
-            <Text style={styles.retryText}>Retry</Text>
+            <Text style={styles.retryText}>{tr('common.retry')}</Text>
           </Pressable>
         </View>
       ) : meetups.length === 0 ? (
         <View style={styles.emptyState}>
           <CalendarX size={40} color={color.faint} />
-          <Text style={styles.emptyTitle}>No meetups yet</Text>
+          <Text style={styles.emptyTitle}>{tr('meetups.noMeetupsYet')}</Text>
           <Text style={styles.emptySub}>
-            Create a meetup to plan a get-together with friends or trip members.
+            {tr('meetups.createMeetupPlanGetTogetherFriendsTrip')}
           </Text>
           <Pressable style={styles.emptyBtn} onPress={() => setShowCreate(true)}>
             <Plus size={16} color={color.onInk} />
-            <Text style={styles.emptyBtnText}>Create your first meetup</Text>
+            <Text style={styles.emptyBtnText}>{tr('meetups.createYourFirstMeetup')}</Text>
           </Pressable>
         </View>
       ) : (
@@ -272,20 +272,20 @@ function MeetupsScreenInner() {
             <View style={styles.staleNotice}>
               <Text style={styles.staleText}>{`${notice} ${error}`}</Text>
               <Pressable accessibilityRole="button" onPress={load} style={styles.retryBtn}>
-                <Text style={styles.retryText}>Retry</Text>
+                <Text style={styles.retryText}>{tr('common.retry')}</Text>
               </Pressable>
             </View>
           ) : null}
           {upcoming.length > 0 && (
             <>
-              <SectionHeader title="Upcoming" count={upcoming.length} />
+              <SectionHeader title={tr('meetups.upcoming')} count={upcoming.length} />
               {upcoming.map((m) => <MeetupRow key={m.id} meetup={m} />)}
             </>
           )}
 
           {past.length > 0 && (
             <>
-              <SectionHeader title="Past" count={past.length} />
+              <SectionHeader title={tr('meetups.past')} count={past.length} />
               {past.map((m) => <MeetupRow key={m.id} meetup={m} />)}
             </>
           )}

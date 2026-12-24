@@ -38,7 +38,7 @@
  * Supported types: "profile", "event", "trip"
  */
 
-import { Router } from "express";
+import { Router } from "express"; import { visitorLocale, tr, type MessageKey, type ServerLocale } from "../i18n/index.js"; import { isRtlLocale } from "../i18n/locale.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { resolveProfileVisibility, extractBearerToken } from "../lib/profileVisibility.js";
 import { asyncHandler } from "../lib/asyncHandler.js"; import { optionalUserFromToken, rethrowAccountGateRefusal } from "../lib/http.js"; // one line: cited by line
@@ -123,7 +123,7 @@ async function blocked(sc: any, userA: string, userB: string): Promise<boolean> 
 type ImageLayout = "square" | "banner";
 
 function buildOgHtml(opts: {
-  title: string;
+  title: string; locale: ServerLocale;
   description: string;
   url: string;
   imageUrl?: string | null;
@@ -181,7 +181,7 @@ function buildOgHtml(opts: {
   }
 
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="${opts.locale}" dir="${isRtlLocale(opts.locale) ? "rtl" : "ltr"}">
 <head>
   <meta charset="utf-8" />
   <title>${escXml(title)}</title>
@@ -202,18 +202,18 @@ function buildOgHtml(opts: {
 
 // Generic fallback cards — returned whenever the entity is private, locked,
 // or missing.  These are deliberately vague so no information leaks.
-const GENERIC: Record<string, { title: string; description: string }> = {
+const GENERIC: Record<string, { title: MessageKey; description: MessageKey }> = {
   profile: {
-    title: "Private Profile",
-    description: "This profile is private on Portava.",
+    title: "sharePages.privateProfile",
+    description: "sharePages.privateProfileAbout",
   },
   event: {
-    title: "Private Event on Portava",
-    description: "This event is invite-only on Portava.",
+    title: "sharePages.privateEvent",
+    description: "sharePages.privateEventAbout",
   },
   trip: {
-    title: "Private Trip on Portava",
-    description: "This trip is private on Portava.",
+    title: "sharePages.privateTrip",
+    description: "sharePages.privateTripAbout",
   },
 };
 
@@ -256,7 +256,7 @@ async function resolveEntity(
   sc: any,
   type: string,
   idSafe: string,
-  viewerId: string | null,
+  viewerId: string | null, locale: ServerLocale,
 ): Promise<ResolvedEntity> {
   // ── Profile ────────────────────────────────────────────────────────────────
   if (type === "profile") {
@@ -278,13 +278,13 @@ async function resolveEntity(
       return PRIVATE_ENTITY(path);
     }
 
-    const handle = (profile as any).handle ? `@${(profile as any).handle}` : "Traveler";
+    const handle = (profile as any).handle ? `@${(profile as any).handle}` : tr(locale, "sharePages.traveler");
     const bio = ((profile as any).bio as string | null) ?? "";
     return {
       path,
       publicCard: {
-        title: `${handle} on Portava`,
-        description: bio.slice(0, 200) || `Check out ${handle}'s travel passport on Portava.`,
+        title: tr(locale, "sharePages.onPortava", { handle }),
+        description: bio.slice(0, 200) || tr(locale, "sharePages.passportOfAbout", { handle }),
         imageRef: ((profile as any).avatar_url ?? null) as string | null, coverOf: null,
         handle: ((profile as any).handle ?? null) as string | null,
       },
@@ -319,7 +319,7 @@ async function resolveEntity(
       path,
       publicCard: {
         title: `${(ev as any).title} · Portava`,
-        description: rawDesc.slice(0, 200) || `A public event${loc ? ` in ${loc}` : ""} on Portava.`,
+        description: rawDesc.slice(0, 200) || (loc ? tr(locale, "sharePages.publicEventIn", { place: loc }) : tr(locale, "sharePages.publicEvent")),
         imageRef: ((ev as any).cover_url ?? null) as string | null, coverOf: { type: "event", id: (ev as any).id, ownerId: (ev as any).host_id },
         handle: null,
       },
@@ -356,7 +356,7 @@ async function resolveEntity(
       path,
       publicCard: {
         title: `${(trip as any).title} · Portava`,
-        description: loc ? `A trip to ${loc} on Portava.` : "A trip shared on Portava.",
+        description: loc ? tr(locale, "sharePages.tripTo", { place: loc }) : tr(locale, "sharePages.tripShared"),
         imageRef: ((trip as any).cover_url ?? null) as string | null, coverOf: { type: "trip", id: (trip as any).id, ownerId: (trip as any).owner_id },
         handle: null,
       },
@@ -394,9 +394,9 @@ router.get("/og/:type/:id", asyncHandler(async (req, res) => {
   res.type("text/html; charset=utf-8");
 
   const viewerId = await getViewerId(sc, req);
-  const { title: gTitle, description: gDesc } = GENERIC[type]!;
+  const locale = visitorLocale(req); const { title: gTitle, description: gDesc } = GENERIC[type]!; res.vary("Accept-Language");
 
-  const resolved = await resolveEntity(sc, type, idSafe, viewerId);
+  const resolved = await resolveEntity(sc, type, idSafe, viewerId, locale);
 
   /**
    * Fallback (private/missing) card.
@@ -410,8 +410,8 @@ router.get("/og/:type/:id", asyncHandler(async (req, res) => {
   if (!resolved.publicCard) {
     res.setHeader("Cache-Control", "no-store");
     res.send(buildOgHtml({
-      title: gTitle,
-      description: gDesc,
+      title: tr(locale, gTitle), locale,
+      description: tr(locale, gDesc),
       url: `${origin}${resolved.path}`,
       noindex: true,
     }));
@@ -437,7 +437,7 @@ router.get("/og/:type/:id", asyncHandler(async (req, res) => {
     : `${origin}/api/og/${type}/${encodeURIComponent(idSafe)}/image.png`;
 
   res.send(buildOgHtml({
-    title: resolved.publicCard.title,
+    title: resolved.publicCard.title, locale,
     description: resolved.publicCard.description,
     url: `${origin}${resolved.path}`,
     imageUrl,
@@ -487,7 +487,7 @@ router.get("/og/:type/:id/image.png", asyncHandler(async (req, res) => {
 
   try {
     const viewerId = await getViewerId(sc, req);
-    const resolved = await resolveEntity(sc, type, idSafe, viewerId);
+    const resolved = await resolveEntity(sc, type, idSafe, viewerId, visitorLocale(req)); // the picture shows none of the words
     if (!resolved.publicCard) { await sendPng(null); return; }
 
     const { imageRef, coverOf } = resolved.publicCard; await sendPng(await resolveOgImageBytes(sc, coverOf && await shareableCover(sc, coverOf, imageRef))); // only a file that belongs to this event or trip (lib/sharedCover.ts)

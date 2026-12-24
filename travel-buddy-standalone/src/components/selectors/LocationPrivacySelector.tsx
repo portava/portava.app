@@ -8,7 +8,7 @@ import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { Eye, EyeOff, MapPin, Navigation } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
-import type { LocationPrivacy } from '../../lib/location/placeTypes.ts';
+import type { LocationPrivacy } from '../../lib/location/placeTypes.ts'; import { tr } from '../../i18n/index.ts';
 
 interface Option {
   value: LocationPrivacy;
@@ -18,10 +18,10 @@ interface Option {
 }
 
 const OPTIONS: Option[] = [
-  { value: 'hidden', label: 'Hidden', sub: 'No location', Icon: EyeOff },
-  { value: 'city', label: 'City', sub: 'City only', Icon: MapPin },
-  { value: 'neighborhood', label: 'Area', sub: 'Neighborhood', Icon: MapPin },
-  { value: 'exact', label: 'Exact', sub: 'Full place', Icon: Navigation },
+  { value: 'hidden', label: tr('profile.hidden'), sub: tr('profile.noLocation'), Icon: EyeOff },
+  { value: 'city', label: tr('profile.city'), sub: tr('profile.cityOnly'), Icon: MapPin },
+  { value: 'neighborhood', label: tr('profile.area'), sub: tr('profile.neighborhood'), Icon: MapPin },
+  { value: 'exact', label: tr('profile.exact'), sub: tr('profile.fullPlace'), Icon: Navigation },
 ];
 
 interface Props {

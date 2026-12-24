@@ -28,32 +28,32 @@ export type PlaceImageSourceLabel =
 
 export const IMAGE_LABEL_STRINGS = {
   /** Short badge text on compact cards. */
-  official_photo:           'Official photo',
-  venue_provided:           'Venue-provided photo',
-  traveler_photo:           'Traveler photo',
-  reference_ai_short:       'Reference-grounded photo',
-  illustrative_short:       'Illustrative image',
+  official_photo:           tr('media.officialPhoto'),
+  venue_provided:           tr('media.venueProvidedPhoto'),
+  traveler_photo:           tr('media.travelerPhoto'),
+  reference_ai_short:       tr('media.referenceGroundedPhoto'),
+  illustrative_short:       tr('media.illustrativeImage'),
 
   /** Full disclosure text for info sheets and detail pages. */
   reference_ai_full:
-    'Created using verified images of this location. Some presentation details may have been adjusted.',
+    tr('media.createdUsingVerifiedImagesLocationSome'),
   illustrative_full:
-    'Illustrative image — this does not show the actual location.',
+    tr('media.illustrativeImageDoesNotShowActualLocation'),
 
   /** Info sheet */
-  info_sheet_title:         'About this image',
+  info_sheet_title:         tr('media.aboutThisImage'),
 
   /** Report flow */
-  report_action_label:      'Report image',
-  report_reason_label:      'This image does not match the place',
-  report_confirm_title:     "Thanks — we'll review this",
+  report_action_label:      tr('media.reportImage'),
+  report_reason_label:      tr('media.thisImageDoesNotMatchPlace'),
+  report_confirm_title:     tr('media.thanksWellReviewThis'),
   report_confirm_body:
-    "We'll look into whether this image accurately shows the place and take action if needed.",
-  report_cancel:            'Cancel',
-  report_submit:            'Submit report',
+    tr('media.wellLookIntoWhetherImageAccuratelyShows'),
+  report_cancel:            tr('common.cancel'),
+  report_submit:            tr('media.submitReport'),
 
-  /** Accessibility prefix when an image carries a disclaimer. */
-  accessibility_disclaimer_prefix: 'Disclaimer:',
+  // What a screen reader says of an image with a disclaimer is one sentence, media.imageWithDisclaimer
+  // (buildPlaceImageAccessibilityLabel below).
 } as const;
 
 // ── Source label derivation ───────────────────────────────────────────────────
@@ -152,7 +152,9 @@ export function buildPlaceImageAccessibilityLabel(
   disclaimer: string | null,
 ): string {
   if (disclaimerRequired && disclaimer) {
-    return `${altText}. ${IMAGE_LABEL_STRINGS.accessibility_disclaimer_prefix} ${disclaimer}`;
+    return tr('media.imageWithDisclaimer', { description: altText, disclaimer });
   }
   return altText;
 }
+
+import { tr } from '../i18n/index.ts';

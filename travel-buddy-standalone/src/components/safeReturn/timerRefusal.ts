@@ -5,7 +5,7 @@
 import { getActiveSession, type SafeReturnSession } from '../../services/safeReturn.ts';
 import { captureMessagingLogin } from '../../services/messagingOwnerRequest.ts';
 import { tellTimerAnswer } from './timerAnswers.ts';
-import { ARRIVED, layoverRule, SAFE, withKnownLayover } from './timerLayover.ts';
+import { ARRIVED, layoverRule, SAFE, withKnownLayover } from './timerLayover.ts'; import { formatTime, tr } from '../../i18n/index.ts';
 
 export type TimerNow = { state: 'closed' } | { state: 'open'; session: SafeReturnSession } | { state: 'unknown'; session: SafeReturnSession };
 
@@ -42,34 +42,34 @@ export async function readTimerNow(session: SafeReturnSession, isCurrent: () => 
   return { state: 'open', session: now };
 }
 
-const ALERTS = 'Until then your contacts may be alerted.';
+const ALERTS = tr('safety.untilThenContactsMayAlerted');
 
 /** `pressed`: the timer as it was when the button was pressed. */
 export function refusalWords(action: 'safe' | 'extend', now: TimerNow, reason: string | undefined, pressed: SafeReturnSession): [title: string, body: string] {
   if (now.state === 'closed') {
-    return action === 'extend' ? ['Timer already closed', 'This timer is closed, so there is nothing to extend.']
-      : ['Timer closed', 'This timer is closed. There is nothing more to answer.'];
+    return action === 'extend' ? [tr('safety.timerAlreadyClosed'), tr('safety.thisTimerClosedSoThereNothingExtend')]
+      : [tr('safety.timerClosed'), tr('safety.thisTimerClosedThereNothingMoreAnswer')];
   }
   const rule = layoverRule(now.session);
-  const close = rule === 'live' ? `Press "${ARRIVED}" when you are there to close it.`
-    : rule === 'over' ? `That layover is over, so press "${SAFE}" to close it.`
-    : `To close it, open your layover and report that you are back at the airport. If the layover is over, press "${SAFE}".`;
+  const close = rule === 'live' ? tr('safety.pressWhenThereClose', { arrived: ARRIVED })
+    : rule === 'over' ? tr('safety.thatLayoverOverSoPressClose', { safe: SAFE })
+    : tr('safety.toCloseOpenLayoverReportBackAirport', { safe: SAFE });
   switch (reason) {
     case 'layover_deadline_cannot_extend':
-      return ['Timer not extended', `This timer belongs to a layover. It ends when you need to be back at the airport, so it cannot be extended. ${close} ${ALERTS}`];
+      return [tr('safety.timerNotExtended'), `${tr('safety.timerOfLayoverCannotExtended')} ${close} ${ALERTS}`];
     case 'record_airport_arrival_on_layover':
-      return ['Timer not closed', `This timer belongs to your layover. ${close} ${ALERTS}`];
+      return [tr('safety.timerNotClosed'), `${tr('safety.timerOfYourLayover')} ${close} ${ALERTS}`];
     case 'layover_ended':
-      return ['Timer not closed', `This layover has ended, so it takes no arrival report any more. Press "${SAFE}" to close the timer. ${ALERTS}`];
+      return [tr('safety.timerNotClosed'), `${tr('safety.layoverEndedPressToClose', { safe: SAFE })} ${ALERTS}`];
     case 'arrival_saved_timer_open':
-      return ['Timer not closed', `Your arrival at the airport was saved, but the timer is not closed yet. Press "${rule === 'live' ? ARRIVED : SAFE}" again. ${ALERTS}`];
+      return [tr('safety.timerNotClosed'), `${tr('safety.arrivalSavedTimerStillOpen', { button: rule === 'live' ? ARRIVED : SAFE })} ${ALERTS}`];
     case 'layover_unavailable': case 'airport_presence_unavailable': case 'layover_safe_return_unavailable':
-      return [action === 'extend' ? 'Timer not extended' : 'Timer not closed',
-        `We could not check the layover of this timer, so nothing was changed. Try again in a moment. ${ALERTS}`];
+      return [action === 'extend' ? tr('safety.timerNotExtended') : tr('safety.timerNotClosed'),
+        `${tr('safety.couldNotCheckLayoverNothingChanged')} ${ALERTS}`];
     default:
       if (action === 'extend' && now.state === 'open' && pressed.status === 'missed' && now.session.status === 'active' && now.session.timerEndAt) {
-        return ['Timer running again', `This timer is running again. Check in by ${new Date(now.session.timerEndAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`];
+        return [tr('safety.timerRunningAgain'), tr('safety.thisTimerRunningAgainCheck', { time: formatTime(now.session.timerEndAt, { hour: 'numeric', minute: '2-digit' }) })];
       }
-      return ['Timer update not confirmed', 'Check Safe Return before trying again. Your contacts may still be alerted.'];
+      return [tr('safety.timerUpdateNotConfirmed'), tr('safety.checkSafeReturnBeforeTryingAgainContacts')];
   }
 }

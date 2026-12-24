@@ -18,8 +18,8 @@ import EventsTabScreen from './events';
 import { NotificationBell } from '../../src/components/NotificationBell';
 import {
   Plus, Users, CalendarDays, MapPin, CalendarClock,
-  ChevronRight, Check, X, Plane, Briefcase,
-} from 'lucide-react-native';
+  Check, X, Plane, Briefcase,
+} from 'lucide-react-native'; import { ChevronRight } from '../../src/components/icons/directional';
 import { LayoverModeSheet } from '../../src/components/layover/LayoverModeSheet';
 import { AppHeader } from '../../src/components/ui/AppHeader';
 import { Stamp } from '../../src/components/ui';
@@ -32,7 +32,7 @@ import { addEventToTrip, getEvent } from '../../src/services/events';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey';
 import { classifyInviteAcceptError } from '../../src/lib/inviteCardGoneHandler';
 import { formatTripDateRange } from '../../src/lib/tripDateFormat';
-import { useScreenTiming } from '../../src/hooks/useScreenTiming';
+import { useScreenTiming } from '../../src/hooks/useScreenTiming'; import { useIsOnScreen } from '../../src/hooks/useIsOnScreen.ts';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { _clearSnapshot } from '../../src/hooks/snapshotCacheUtils';
 import { CachedImage } from '../../src/components/CachedImage';
@@ -40,7 +40,7 @@ import { AvatarImage } from '../../src/components/ui/DisplayMediaImage';
 import { useBlockedIds } from '../../src/context/BlockedIdsContext';
 import { TripCard } from '../../src/components/cards/TripCard';
 import { TripCardSkeleton } from '../../src/components/loading/TripCardSkeleton';
-import { EmptyState } from '../../src/components/ui/EmptyState';
+import { EmptyState } from '../../src/components/ui/EmptyState'; import { isolate, placeWithCountry, tr as trText } from '../../src/i18n/index.ts'; import { trx } from '../../src/i18n/rich.ts'; import { networkText } from '../../src/lib/tripEventWords.ts';
 
 function MeetupsShortcut({ count }: { count: number }) {
   const label = count > 9 ? '9+' : count > 0 ? String(count) : null;
@@ -48,7 +48,7 @@ function MeetupsShortcut({ count }: { count: number }) {
     <Pressable
       style={styles.meetupsCard}
       onPress={() => router.push('/meetups' as any)}
-      accessibilityLabel={count > 0 ? `Meetups — ${count} upcoming` : 'Meetups'}
+      accessibilityLabel={count > 0 ? trText('trips.meetupsUpcoming', { count }) : trText('trips.meetups')}
       accessibilityRole="button"
     >
       <View>
@@ -62,8 +62,8 @@ function MeetupsShortcut({ count }: { count: number }) {
         ) : null}
       </View>
       <View style={styles.meetupsText}>
-        <Text style={styles.meetupsTitle}>Meetups</Text>
-        <Text style={styles.meetupsSub}>View and plan get-togethers</Text>
+        <Text style={styles.meetupsTitle}>{trText('trips.meetups')}</Text>
+        <Text style={styles.meetupsSub}>{trText('trips.viewPlanGetTogethers')}</Text>
       </View>
       <ChevronRight size={18} color={color.mute} />
     </Pressable>
@@ -77,7 +77,7 @@ function InviteCard({ invite, onDone, isCurrent }: { invite: TripInvite; onDone:
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
-  const current = () => mounted.current && isCurrent();
+  const current = () => mounted.current && isCurrent(); const isOnScreen = useIsOnScreen();
   const [busy, setBusy] = React.useState<'accept' | 'decline' | null>(null);
   const [tripGone, setTripGone] = React.useState(false);
   const [inviteCoverErr, setInviteCoverErr] = React.useState(false);
@@ -86,7 +86,7 @@ function InviteCard({ invite, onDone, isCurrent }: { invite: TripInvite; onDone:
   async function handle(action: 'accept' | 'decline') {
     if (!current() || submitting.current) return;
     if (!invite.invitationRevision) {
-      showAlert('Refresh invitations', 'Pull down to refresh before responding.');
+      showAlert(trText('trips.refreshInvitations'), trText('trips.pullDownRefreshBeforeResponding'));
       return;
     }
     submitting.current = true;
@@ -96,7 +96,7 @@ function InviteCard({ invite, onDone, isCurrent }: { invite: TripInvite; onDone:
         await acceptTripInvite(invite.tripId, invite.invitationRevision, current);
         if (!current()) return;
         onDone();
-        router.push(`/trip/${invite.tripId}` as any);
+        if (isOnScreen()) router.push(`/trip/${invite.tripId}` as any); // the answer can come when the person is on another tab
       } else {
         await declineTripInvite(invite.tripId, invite.invitationRevision, current);
         if (!current()) return;
@@ -110,7 +110,7 @@ function InviteCard({ invite, onDone, isCurrent }: { invite: TripInvite; onDone:
         setBusy(null);
       } else {
         const msg = (e as { message?: string } | null)?.message;
-        showAlert('Error', msg ?? 'Something went wrong. Please try again.');
+        showAlert(action === 'accept' ? trText('trips.invitationNotAccepted') : trText('trips.invitationNotDeclined'), msg ? networkText(e) : trText('common.somethingWentWrongPleaseTryAgain')); // it can come up over another page
         setBusy(null);
       }
     }
@@ -118,9 +118,9 @@ function InviteCard({ invite, onDone, isCurrent }: { invite: TripInvite; onDone:
 
   const dateStr = formatTripDateRange(invite.startDate, invite.endDate);
 
-  const destination = invite.destinationCountry
-    ? `${invite.destinationCity}, ${invite.destinationCountry}`
-    : invite.destinationCity;
+  const destination = placeWithCountry(
+    invite.destinationCity, invite.destinationCountry,
+  );
 
   return (
     <View style={styles.inviteCard}>
@@ -149,8 +149,8 @@ function InviteCard({ invite, onDone, isCurrent }: { invite: TripInvite; onDone:
             style={styles.inviterAvatar}
           />
           <Text style={styles.inviterLabel} numberOfLines={1}>
-            <Text style={styles.inviterName}>{invite.inviter?.name ?? 'Someone'}</Text>
-            {' invited you'}
+            {trx('trips.invitedYou', { name: (
+              <Text style={styles.inviterName}>{isolate(invite.inviter?.name ?? trText('common.someone'))}</Text>) })}
           </Text>
         </Pressable>
         <Text style={styles.inviteTitle} numberOfLines={1}>{invite.tripTitle}</Text>
@@ -166,12 +166,12 @@ function InviteCard({ invite, onDone, isCurrent }: { invite: TripInvite; onDone:
           <View style={styles.inviteMeta}>
             <Users size={12} color={color.mute} />
             <Text style={styles.inviteMetaText} numberOfLines={1}>
-              {invite.memberCount != null ? `${invite.memberCount} member${invite.memberCount !== 1 ? 's' : ''}` : ''}
+              {invite.memberCount != null ? trText('trips.members', { count: invite.memberCount }) : ''}
               {invite.memberCount != null && invite.visibility ? ' · ' : ''}
-              {invite.visibility === 'public' ? 'Public'
-                : invite.visibility === 'buddies' ? 'Buddies only'
-                : invite.visibility === 'invite' ? 'Invite only'
-                : invite.visibility === 'private' ? 'Private'
+              {invite.visibility === 'public' ? trText('common.public')
+                : invite.visibility === 'buddies' ? trText('trips.buddiesOnly')
+                : invite.visibility === 'invite' ? trText('trips.inviteOnly')
+                : invite.visibility === 'private' ? trText('common.private')
                 : ''}
             </Text>
           </View>
@@ -179,7 +179,7 @@ function InviteCard({ invite, onDone, isCurrent }: { invite: TripInvite; onDone:
         {tripGone ? (
           <View style={styles.inviteGoneBanner}>
             <X size={14} color={color.mute} />
-            <Text style={styles.inviteGoneText}>This trip is no longer active.</Text>
+            <Text style={styles.inviteGoneText}>{trText('trips.thisTripNoLongerActive')}</Text>
           </View>
         ) : (
           <View style={styles.inviteActions}>
@@ -187,25 +187,25 @@ function InviteCard({ invite, onDone, isCurrent }: { invite: TripInvite; onDone:
               style={[styles.inviteBtn, styles.inviteBtnDecline]}
               onPress={() => { void handle('decline'); }}
               disabled={busy !== null}
-              accessibilityLabel="Decline trip invite"
+              accessibilityLabel={trText('trips.declineTripInvite')}
               accessibilityRole="button"
             >
               {busy === 'decline'
                 ? <ActivityIndicator size={14} color={color.mute} />
                 : <X size={14} color={color.mute} />}
-              <Text style={styles.inviteBtnDeclineText}>Decline</Text>
+              <Text style={styles.inviteBtnDeclineText}>{trText('common.decline')}</Text>
             </Pressable>
             <Pressable
               style={[styles.inviteBtn, styles.inviteBtnAccept]}
               onPress={() => { void handle('accept'); }}
               disabled={busy !== null}
-              accessibilityLabel="Accept trip invite"
+              accessibilityLabel={trText('trips.acceptTripInvite')}
               accessibilityRole="button"
             >
               {busy === 'accept'
                 ? <ActivityIndicator size={14} color={color.onInk} />
                 : <Check size={14} color={color.onInk} />}
-              <Text style={styles.inviteBtnAcceptText}>Accept</Text>
+              <Text style={styles.inviteBtnAcceptText}>{trText('common.accept')}</Text>
             </Pressable>
           </View>
         )}
@@ -223,7 +223,7 @@ function PendingInvitesSection({ onAccepted, inbox }: {
   const now = useTripWindowClock(invites);
   const currentInvites = invites.filter(invite => !tripWindowEnded(invite, now));
   if (error) return <Pressable accessibilityRole="button" onPress={reload}>
-    <Text>{error} Try again</Text>
+    <Text>{trText('trips.tryAgain', { error })}</Text>
   </Pressable>;
   if (!currentInvites.length) return null;
 
@@ -234,7 +234,7 @@ function PendingInvitesSection({ onAccepted, inbox }: {
 
   return (
     <View style={styles.inviteSection}>
-      <Text style={styles.inviteSectionTitle}>Trip Invites</Text>
+      <Text style={styles.inviteSectionTitle}>{trText('trips.tripInvites')}</Text>
       {currentInvites.map((inv) => (
         <InviteCard key={inv.invitationRevision ?? inv.tripId} invite={inv} isCurrent={isCurrent} onDone={handleDone} />
       ))}
@@ -285,7 +285,7 @@ function TripsScreen() {
         const event = result?.ok ? result.data : null;
         const allowed = event?.id === addTarget.id && !('locked' in event && event.locked) &&
           !('isPrivate' in event && event.isPrivate) && typeof event.title === 'string';
-        setPreview({ target: addTarget, title: allowed ? event.title.trim() || 'Event' : null });
+        setPreview({ target: addTarget, title: allowed ? event.title.trim() || trText('events.event2') : null });
       });
     }
     return () => {
@@ -312,8 +312,8 @@ function TripsScreen() {
       if (res.ok && res.data?.tripId === tripId && res.data.planItemId) {
         const title = eventTitle;
         const message = res.data.alreadyAdded
-          ? `“${title}” is already on this trip’s plan.`
-          : `“${title}” was added to this trip’s plan.`;
+          ? trText('trips.isAlreadyTripsPlan', { title })
+          : trText('trips.wasAddedTripsPlan', { title });
         const viewPlan = () => {
           if (mounted.current) router.push(`/plan/${encodeURIComponent(tripId)}`);
         };
@@ -322,21 +322,21 @@ function TripsScreen() {
         // add silently succeeds with zero visible feedback (looks "broken")
         // on web. window.confirm gives the same View trip / Done choice.
         if (Platform.OS === 'web' && typeof window !== 'undefined') {
-          if (window.confirm(`${message}\n\nView plan?`)) {
+          if (window.confirm(trText('trips.viewPlan', { message }))) {
             viewPlan();
           }
         } else {
-          Alert.alert('Trip plan', message, [
-            { text: 'View plan', onPress: viewPlan },
-            { text: 'Done', style: 'cancel' },
+          Alert.alert(trText('trips.tripPlan'), message, [
+            { text: trText('trips.viewPlan2'), onPress: viewPlan },
+            { text: trText('common.done'), style: 'cancel' },
           ]);
         }
       } else {
-        const msg = res.message ?? 'Please try again.';
+        const msg = res.message ?? trText('common.pleaseTryAgain');
         if (Platform.OS === 'web' && typeof window !== 'undefined') {
-          window.alert(`Could not add event\n\n${msg}`);
+          window.alert(trText('trips.couldNotAddEvent', { msg }));
         } else {
-          showAlert('Could not add event', msg);
+          showAlert(trText('trips.couldNotAddEvent2'), msg);
         }
       }
     } finally {
@@ -348,7 +348,7 @@ function TripsScreen() {
   const bottomInset = useLayoverAwareBottomInset();
   const navScrollHandler = useNavBarScrollHandler();
   const { largeHeaderStyle, compactBarStyle, compactBarInteractive } = useCollapsingHeader();
-  const { markFirstContent, epoch } = useScreenTiming('Trips');
+  const { markFirstContent, epoch } = useScreenTiming('Trips'); // i18n-ignore: the screen's name in the timing log
 
   // Membership can change between sessions. Retire this viewer's legacy copy
   // without reading it. Only the current /trips/me response can supply cards.
@@ -375,13 +375,13 @@ function TripsScreen() {
             style={[styles.compactBar, { paddingTop: insets.top }, compactBarStyle, { pointerEvents: compactBarInteractive ? 'auto' : 'none' }]}
           >
             <View style={styles.compactBarInner}>
-              <Text style={styles.compactBarTitle}>Trips</Text>
+              <Text style={styles.compactBarTitle}>{trText('trips.trips2')}</Text>
               <View style={styles.compactBarActions}>
                 <NotificationBell />
                 <Pressable
                   style={styles.compactBarBtn}
                   onPress={() => router.push('/trip/new')}
-                  accessibilityLabel="New trip"
+                  accessibilityLabel={trText('trips.newTrip')}
                   hitSlop={8}
                 >
                   <Plus size={20} color={color.ink} />
@@ -403,11 +403,11 @@ function TripsScreen() {
           >
             <AppHeader
               variant="primary"
-              title="Trips"
+              title={trText('trips.trips2')}
               animatedStyle={largeHeaderStyle}
               rightActions={[
-                { icon: <NotificationBell />, accessibilityLabel: 'Notifications' },
-                { icon: <Plus size={22} color={color.ink} />, onPress: () => router.push('/trip/new'), accessibilityLabel: 'New trip' },
+                { icon: <NotificationBell />, accessibilityLabel: trText('trips.notifications') },
+                { icon: <Plus size={22} color={color.ink} />, onPress: () => router.push('/trip/new'), accessibilityLabel: trText('trips.newTrip') },
               ]}
             />
 
@@ -418,12 +418,12 @@ function TripsScreen() {
                   key={tab}
                   style={[styles.segBtn, activeTab === tab && styles.segBtnActive]}
                   onPress={() => setActiveTab(tab)}
-                  accessibilityLabel={tab === 'trips' ? 'Trips' : 'Events'}
+                  accessibilityLabel={tab === 'trips' ? trText('trips.trips2') : trText('trips.events')}
                   accessibilityRole="tab"
                   accessibilityState={{ selected: activeTab === tab }}
                 >
                   <Text style={[styles.segLabel, activeTab === tab && styles.segLabelActive]}>
-                    {tab === 'trips' ? 'Trips' : 'Events'}
+                    {tab === 'trips' ? trText('trips.trips2') : trText('trips.events')}
                   </Text>
                 </Pressable>
               ))}
@@ -439,8 +439,8 @@ function TripsScreen() {
                   <Plane size={18} color="#1565C0" />
                 </View>
                 <View style={styles.layoverBannerBody}>
-                  <Text style={styles.layoverBannerTitle}>Layover Mode</Text>
-                  <Text style={styles.layoverBannerSub}>Plan your time, stay safe, find things to do →</Text>
+                  <Text style={styles.layoverBannerTitle}>{trText('trips.layoverMode')}</Text>
+                  <Text style={styles.layoverBannerSub}>{trText('trips.planTimeStaySafeFindThingsDo')}</Text>
                 </View>
               </Pressable>
 
@@ -450,17 +450,17 @@ function TripsScreen() {
                   <Briefcase size={16} color={color.signal} />
                   <View style={{ flex: 1 }}>
                     <Text style={styles.addBannerTitle} numberOfLines={1}>
-                      {eventTitle === undefined ? 'Checking event…' : eventTitle === null ? 'Event unavailable' : `Add “${eventTitle}” to a trip`}
+                      {eventTitle === undefined ? trText('trips.checkingEvent') : eventTitle === null ? trText('trips.eventUnavailable') : trText('trips.addToATrip', { eventTitle })}
                     </Text>
-                    {eventTitle ? <Text style={styles.addBannerSub}>Tap one of your trips below to add it.</Text> : null}
+                    {eventTitle ? <Text style={styles.addBannerSub}>{trText('trips.tapOneTripsBelowAdd')}</Text> : null}
                     {eventTitle === null && <Pressable accessibilityRole="button" onPress={() => setAddTarget({ ...addTarget })}>
-                      <Text style={styles.addBannerSub}>Try again</Text>
+                      <Text style={styles.addBannerSub}>{trText('common.tryAgain')}</Text>
                     </Pressable>}
                   </View>
                   {addBusy
                     ? <ActivityIndicator size="small" color={color.signal} />
                     : (
-                      <Pressable onPress={() => setAddTarget(null)} hitSlop={8} accessibilityLabel="Cancel adding event">
+                      <Pressable onPress={() => setAddTarget(null)} hitSlop={8} accessibilityLabel={trText('trips.cancelAddingEvent')}>
                         <X size={16} color={color.mute} />
                       </Pressable>
                     )}
@@ -475,13 +475,13 @@ function TripsScreen() {
                 />
               ) : (
                 <Pressable style={styles.signInCta} onPress={() => router.push('/(auth)/sign-in' as any)}>
-                  <Text style={styles.signInCtaTitle}>Sign in to see your trips</Text>
-                  <Text style={styles.signInCtaSub}>Log or plan a trip, track destinations, and share your travel story.</Text>
+                  <Text style={styles.signInCtaTitle}>{trText('trips.signSeeTrips')}</Text>
+                  <Text style={styles.signInCtaSub}>{trText('trips.logPlanTripTrackDestinationsShareTravel')}</Text>
                 </Pressable>
               )}
               <Pressable style={styles.empty} onPress={() => router.push('/trip/new')}>
                 <Plus size={20} color={color.deep} />
-                <Text style={styles.emptyText}>Start a new trip</Text>
+                <Text style={styles.emptyText}>{trText('trips.startANewTrip')}</Text>
               </Pressable>
             </View>
           </ScrollView>
@@ -501,12 +501,12 @@ function TripsScreen() {
                   key={tab}
                   style={[styles.segBtn, activeTab === tab && styles.segBtnActive]}
                   onPress={() => setActiveTab(tab)}
-                  accessibilityLabel={tab === 'trips' ? 'Trips' : 'Events'}
+                  accessibilityLabel={tab === 'trips' ? trText('trips.trips2') : trText('trips.events')}
                   accessibilityRole="tab"
                   accessibilityState={{ selected: activeTab === tab }}
                 >
                   <Text style={[styles.segLabel, activeTab === tab && styles.segLabelActive]}>
-                    {tab === 'trips' ? 'Trips' : 'Events'}
+                    {tab === 'trips' ? trText('trips.trips2') : trText('trips.events')}
                   </Text>
                 </Pressable>
               ))}
@@ -550,14 +550,14 @@ function LiveTrips({ trips, loading, error, onPickTrip }: { trips: any[]; loadin
       </>
     );
   }
-  if (error) return <View style={styles.state}><Text style={styles.stateText}>Couldn't load your trips. Pull to retry.</Text></View>;
+  if (error) return <View style={styles.state}><Text style={styles.stateText}>{trText('trips.couldntLoadTripsPullRetry')}</Text></View>;
   if (!trips.length) {
     return (
       <EmptyState
         icon={MapPin}
-        title="No trips yet"
-        description="Create your first trip to start planning, saving places, and meeting travelers."
-        primaryAction={{ label: 'Plan your first trip', onPress: () => router.push('/trip/new') }}
+        title={trText('trips.noTripsYet')}
+        description={trText('trips.createFirstTripStartPlanningSavingPlaces')}
+        primaryAction={{ label: trText('trips.planYourFirstTrip'), onPress: () => router.push('/trip/new') }}
       />
     );
   }
@@ -654,7 +654,7 @@ const styles = StyleSheet.create({
   meetupsBadge: {
     position: 'absolute',
     top: -4,
-    right: -4,
+    end: -4,
     minWidth: 16,
     height: 16,
     borderRadius: 8,

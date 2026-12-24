@@ -5,7 +5,7 @@ import {
 export const SUGGEST_TIMEOUT_MS = 5000;
 
 function abortError() {
-  const error = new Error('Input request cancelled');
+  const error = new Error('Input request cancelled'); // i18n-ignore: never shown, every caller has its own words for a failure
   error.name = 'AbortError';
   return error;
 }
@@ -45,16 +45,16 @@ export function withInputBudget(outer?: AbortSignal) {
     /** Private drafts and learning events stay on the configured API origin. */
     async fetch(base: string, path: string, token: string, init: RequestInit = {}, fetchImpl = fetch): Promise<Response> {
       if (!budget.current(token)) throw abortError();
-      if (!base || /[\s\\?#@]/.test(base)) throw new Error('Invalid API origin');
+      if (!base || /[\s\\?#@]/.test(base)) throw new Error('Invalid API origin'); // i18n-ignore: never shown, every caller has its own words for a failure
       const origin = new URL(base);
       if (origin.protocol !== 'https:' || origin.pathname !== '/' || origin.username || origin.password
-        || !path.startsWith('/api/input-assistance/') || /[\\?#]/.test(path)) throw new Error('Invalid input endpoint');
+        || !path.startsWith('/api/input-assistance/') || /[\\?#]/.test(path)) throw new Error('Invalid input endpoint'); // i18n-ignore: never shown, every caller has its own words for a failure
       const endpoint = `${base.replace(/\/$/, '')}${path}`;
       const response = await budget.wait(() => fetchImpl(endpoint, {
         ...init, redirect: 'error', credentials: 'omit', cache: 'no-store', signal,
         headers: { ...init.headers, Authorization: `Bearer ${token}` },
       }));
-      if (answeredElsewhere(response, endpoint)) throw new Error('Input request redirected');
+      if (answeredElsewhere(response, endpoint)) throw new Error('Input request redirected'); // i18n-ignore: never shown, every caller has its own words for a failure
       return response;
     },
     done() { clearTimeout(timer); unsubscribe(); outer?.removeEventListener('abort', cancel); },

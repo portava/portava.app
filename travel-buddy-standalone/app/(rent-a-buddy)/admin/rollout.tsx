@@ -10,7 +10,7 @@ import {
   Switch, Alert, ActivityIndicator, RefreshControl, TextInput,
 } from 'react-native';
 import { router } from 'expo-router';
-import { ArrowLeft, Shield, Globe, Users, Settings, FileText, ChevronRight, ChevronDown, ChevronUp, CheckCircle, XCircle, AlertCircle, Pause, Play, BarChart3 } from 'lucide-react-native';
+import { Shield, Globe, Users, Settings, FileText, ChevronDown, ChevronUp, CheckCircle, XCircle, AlertCircle, Pause, Play, BarChart3 } from 'lucide-react-native'; import { ArrowLeft, ChevronRight } from '../../../src/components/icons/directional';
 import { color, space, radius, type as t, shadow, dot} from '../../../src/theme/tokens';
 import { ReasonPromptModal } from '../../../src/components/ReasonPromptModal';
 import { supabase } from '../../../src/lib/supabase';
@@ -322,12 +322,12 @@ function CityBoard() {
                     Test: {cityMetrics[city.id].bookings?.test ?? 0}{'  '}
                     Completed: {cityMetrics[city.id].bookings?.completed ?? 0}
                   </Text>
-                  <Text style={mtrStyles.stat}>Revenue: ${(cityMetrics[city.id].revenue?.totalUsd ?? 0).toFixed(2)}</Text>
+                  <Text style={mtrStyles.stat}>Revenue: {formatUsd((cityMetrics[city.id].revenue?.totalUsd ?? 0).toFixed(2))}</Text>
 
                   <Text style={mtrStyles.section}>Quality</Text>
                   <Text style={mtrStyles.stat}>
                     Avg rating: {cityMetrics[city.id].qualityMetrics?.avgRating != null
-                      ? Number(cityMetrics[city.id].qualityMetrics.avgRating).toFixed(1)
+                      ? formatDecimal(Number(cityMetrics[city.id].qualityMetrics.avgRating).toFixed(1))
                       : 'N/A'}{'  '}
                     Repeat rate: {Math.round((cityMetrics[city.id].qualityMetrics?.repeatRate ?? 0) * 100)}%
                   </Text>
@@ -717,12 +717,12 @@ function AuditLogPanel() {
           <View style={{ flex: 1 }}>
             <Text style={auditStyles.action}>{log.action.replace(/_/g, ' ')}</Text>
             {(log.from_status || log.to_status) && (
-              <Text style={auditStyles.status}>{log.from_status} → {log.to_status}</Text>
+              <Text style={auditStyles.status}>{inOrder(log.from_status, log.to_status)}</Text>
             )}
             {log.override_reason && (
               <Text style={auditStyles.override}>Override: {log.override_reason}</Text>
             )}
-            <Text style={auditStyles.ts}>{new Date(log.created_at).toLocaleString()}</Text>
+            <Text style={auditStyles.ts}>{formatDateTime(new Date(log.created_at))}</Text>
           </View>
         </View>
       ))}
@@ -753,7 +753,7 @@ const TABS: { key: Tab; label: string; icon: any }[] = [
 ];
 
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
-import { bookingErrorCopy, changeNotice, noReply } from '../../../src/services/rentABuddyBookingErrors';
+import { bookingErrorCopy, changeNotice, noReply } from '../../../src/services/rentABuddyBookingErrors'; import { formatDateTime, formatUsd, formatDecimal } from '../../../src/i18n/index.ts'; import { inOrder } from '../../../src/i18n';
 
 export default function AdminRolloutDashboard() {
   useRequireAdmin();

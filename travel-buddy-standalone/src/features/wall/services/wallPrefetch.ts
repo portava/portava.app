@@ -327,13 +327,13 @@ export async function prefetchWallMedia(
 /** Human "saved N ago" label for the offline stale banner (§31/§37). */
 export function formatCacheAge(ageMs: number): string {
   const s = Math.max(0, Math.floor(ageMs / 1000));
-  if (s < 60) return 'just now';
+  if (s < 60) return justNow();
   const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m ago`;
+  if (m < 60) return formatAgo(m, 'minute');
   const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ago`;
+  if (h < 24) return formatAgo(h, 'hour');
   const d = Math.floor(h / 24);
-  return `${d}d ago`;
+  return formatAgo(d, 'day');
 }
 
 /**
@@ -352,4 +352,4 @@ function currentWallImageTargetPx(): number {
 // Imported at the TAIL so no cited line above moves; ESM hoists them.
 import { Dimensions } from 'react-native';
 import { drawnWallMediaOf, pickWallImageRef, wallImageTargetPx } from './wallImageVariant.ts';
-import { hydratedMediaSource } from '../../../services/mediaRequestSource.ts';
+import { hydratedMediaSource } from '../../../services/mediaRequestSource.ts'; import { formatAgo, justNow } from '../../../i18n/index.ts';

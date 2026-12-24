@@ -32,7 +32,7 @@ import { color, dot, icon, radius, space, typography } from '../../theme/tokens.
 import { buildWhyPanel } from '../../features/map/truth/liveTruth.ts';
 import { ConfidenceIndicator } from './ConfidenceIndicator.tsx';
 import { FreshnessBadge } from './FreshnessBadge.tsx';
-import type { MapObject } from '../../types/mapObjects.ts';
+import type { MapObject } from '../../types/mapObjects.ts'; import { tr } from '../../i18n/index.ts';
 
 const SHEET = '#141412';
 const HAIRLINE = 'rgba(250,249,246,0.12)';
@@ -62,7 +62,7 @@ export function WhyShownSheet({ visible, object, onClose, now }: WhyShownSheetPr
       <Pressable
         style={s.backdrop}
         onPress={onClose}
-        accessibilityLabel="Dismiss explanation"
+        accessibilityLabel={tr('map.dismissExplanation')}
         accessibilityRole="button"
       />
 
@@ -80,7 +80,7 @@ export function WhyShownSheet({ visible, object, onClose, now }: WhyShownSheetPr
             onPress={onClose}
             hitSlop={8}
             style={s.closeBtn}
-            accessibilityLabel="Close"
+            accessibilityLabel={tr('common.close')}
             accessibilityRole="button"
           >
             <X size={icon.s16} color={color.onInkMute} />

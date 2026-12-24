@@ -47,4 +47,6 @@ export function originalAlongsideText(
 }
 
 /** The words above the original. States the reason without claiming a number. */
-export const ORIGINAL_ALONGSIDE_LABEL = 'Translation may not be exact · original';
+export const ORIGINAL_ALONGSIDE_LABEL = tr('telegraph.translationMayNotExactOriginal');
+
+import { tr } from '../../../i18n/index.ts';

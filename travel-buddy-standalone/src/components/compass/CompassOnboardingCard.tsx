@@ -21,7 +21,7 @@ import React, { useState, useEffect } from 'react';
 import {
   View, Text, Pressable, StyleSheet, ActivityIndicator, Switch, Alert,
 } from 'react-native';
-import { Sparkles, ArrowRight, Check } from 'lucide-react-native';
+import { Sparkles, Check } from 'lucide-react-native'; import { ArrowRight } from '../icons/directional.tsx';
 import { router } from 'expo-router';
 import { color, space, radius, type as t, icon, dot} from '../../theme/tokens.ts';
 import {
@@ -33,7 +33,7 @@ import {
   COMPASS_ENGINE_VERSION,
   type CompassPreferences,
 } from '../../services/compass.ts';
-import { captureMessagingLogin, type MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
+import { captureMessagingLogin, type MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts'; import { tr } from '../../i18n/index.ts';
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
@@ -44,9 +44,9 @@ const INTERESTS = [
 
 type TravelStyle = 'solo' | 'groups' | 'mixed';
 const TRAVEL_STYLES: { value: TravelStyle; label: string }[] = [
-  { value: 'solo',   label: 'Solo'   },
-  { value: 'groups', label: 'Groups' },
-  { value: 'mixed',  label: 'Both'   },
+  { value: 'solo',   label: tr('compass.solo')   },
+  { value: 'groups', label: tr('compass.groups') },
+  { value: 'mixed',  label: tr('compass.both')   },
 ];
 
 // ── Chip ──────────────────────────────────────────────────────────────────────
@@ -167,7 +167,7 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
     setSaving(true);
     if (changed && !(await saveChanges(login, lastAnswered))) {
       setSaving(false);
-      if (login.isCurrent()) Alert.alert('Not saved', 'Your answers could not be saved. Try again.');
+      if (login.isCurrent()) Alert.alert(tr('common.notSaved'), tr('compass.yourAnswersCouldNotSavedTryAgain'));
       return false;
     }
     await persist(login, !lastAnswered && !changed);
@@ -200,8 +200,8 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
   function renderStep0() {
     return (
       <>
-        <Text style={s.stepTitle}>What interests you?</Text>
-        <Text style={s.stepDesc}>Pick at least one — Compass will prioritise these.</Text>
+        <Text style={s.stepTitle}>{tr('compass.whatInterestsYou')}</Text>
+        <Text style={s.stepDesc}>{tr('compass.pickLeastOneCompassWillPrioritiseThese')}</Text>
         <View style={s.chipGrid}>
           {INTERESTS.map((item) => (
             <Chip
@@ -220,13 +220,13 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
         </View>
         <View style={s.footer}>
           <Pressable style={s.secondaryBtn} onPress={skipStep}>
-            <Text style={s.secondaryText}>Skip</Text>
+            <Text style={s.secondaryText}>{tr('common.skip')}</Text>
           </Pressable>
           <Pressable
             style={[s.nextBtn, interests.size === 0 && s.nextBtnDisabled]}
             onPress={() => interests.size > 0 ? setStep(1) : skipStep()}
           >
-            <Text style={s.nextText}>{interests.size > 0 ? 'Next' : 'Skip'}</Text>
+            <Text style={s.nextText}>{interests.size > 0 ? tr('common.next') : tr('common.skip')}</Text>
             <ArrowRight size={14} color={color.onInk} />
           </Pressable>
         </View>
@@ -237,8 +237,8 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
   function renderStep1() {
     return (
       <>
-        <Text style={s.stepTitle}>How do you travel?</Text>
-        <Text style={s.stepDesc}>Choose your typical travel style.</Text>
+        <Text style={s.stepTitle}>{tr('compass.howDoYouTravel')}</Text>
+        <Text style={s.stepDesc}>{tr('compass.chooseTypicalTravelStyle')}</Text>
         <View style={s.optionList}>
           {TRAVEL_STYLES.map(({ value, label }) => (
             <Pressable
@@ -259,16 +259,16 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
         </View>
         <View style={s.footer}>
           <Pressable style={s.secondaryBtn} onPress={() => setStep(0)}>
-            <Text style={s.secondaryText}>Back</Text>
+            <Text style={s.secondaryText}>{tr('common.back')}</Text>
           </Pressable>
           <Pressable style={s.secondaryBtn} onPress={skipStep}>
-            <Text style={s.secondaryText}>Skip</Text>
+            <Text style={s.secondaryText}>{tr('common.skip')}</Text>
           </Pressable>
           <Pressable
             style={[s.nextBtn, !travelStyle && s.nextBtnMuted]}
             onPress={() => travelStyle ? setStep(2) : skipStep()}
           >
-            <Text style={s.nextText}>{travelStyle ? 'Next' : 'Skip'}</Text>
+            <Text style={s.nextText}>{travelStyle ? tr('common.next') : tr('common.skip')}</Text>
             <ArrowRight size={14} color={color.onInk} />
           </Pressable>
         </View>
@@ -279,15 +279,15 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
   function renderStep2() {
     return (
       <>
-        <Text style={s.stepTitle}>Safety preference</Text>
-        <Text style={s.stepDesc}>Should Compass only show verified travellers?</Text>
+        <Text style={s.stepTitle}>{tr('compass.safetyPreference')}</Text>
+        <Text style={s.stepDesc}>{tr('compass.shouldCompassOnlyShowVerifiedTravellers')}</Text>
         <View style={s.toggleRow}>
           <View style={s.toggleText}>
-            <Text style={s.toggleLabel}>Verified users only</Text>
-            <Text style={s.toggleDesc}>Compass will prioritise ID-verified profiles in buddy and people suggestions.</Text>
+            <Text style={s.toggleLabel}>{tr('compass.verifiedUsersOnly')}</Text>
+            <Text style={s.toggleDesc}>{tr('compass.compassWillPrioritiseIdVerifiedProfiles')}</Text>
           </View>
           <Switch
-            accessibilityLabel="Verified users only"
+            accessibilityLabel={tr('compass.verifiedUsersOnly')}
             value={verifiedOnly}
             onValueChange={setVerifiedOnly}
             trackColor={{ false: color.haze, true: color.signal + 'AA' }}
@@ -296,21 +296,21 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
         </View>
         <View style={s.footer}>
           <Pressable style={s.secondaryBtn} onPress={() => setStep(1)}>
-            <Text style={s.secondaryText}>Back</Text>
+            <Text style={s.secondaryText}>{tr('common.back')}</Text>
           </Pressable>
           <Pressable style={s.secondaryBtn} onPress={skipStep}>
-            <Text style={s.secondaryText}>Skip</Text>
+            <Text style={s.secondaryText}>{tr('common.skip')}</Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Done"
+            accessibilityLabel={tr('common.done')}
             accessibilityState={{ busy: Boolean(saving) }}
             style={[s.nextBtn, saving && s.nextBtnDisabled]}
             onPress={handleFinish}
           >
             {saving
               ? <ActivityIndicator size="small" color={color.onInk} />
-              : <Text style={s.nextText}>Done</Text>}
+              : <Text style={s.nextText}>{tr('common.done')}</Text>}
           </Pressable>
         </View>
       </>
@@ -327,9 +327,9 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
         <View style={s.iconWrap}>
           <Sparkles size={16} color={color.signal} />
         </View>
-        <Text style={s.cardTitle}>Personalise Compass</Text>
+        <Text style={s.cardTitle}>{tr('compass.personaliseCompass')}</Text>
         <Pressable style={s.notNowBtn} onPress={handleNotNow} hitSlop={8}>
-          <Text style={s.notNowText}>Not now</Text>
+          <Text style={s.notNowText}>{tr('common.notNow')}</Text>
         </Pressable>
       </View>
 
@@ -435,7 +435,7 @@ const s = StyleSheet.create({
     borderColor: color.ink,
   },
   chipCheck: {
-    marginRight: 1,
+    marginEnd: 1,
   },
   chipText: {
     ...t.small,

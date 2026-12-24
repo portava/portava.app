@@ -47,7 +47,7 @@ import {ReservationLinks} from './ReservationLinks.tsx';
 import {ReservationCalendar} from './ReservationCalendar.tsx';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
-import { bookingDraft, bookingDraftNote, bookingTimeText, bookingZone, bookingZoneNote, reviewedTimes, showsDeadline } from '../../lib/bookingTime.ts';
+import { bookingDraft, bookingDraftNote, bookingTimeText, bookingZone, bookingZoneNote, reviewedTimes, showsDeadline } from '../../lib/bookingTime.ts'; import { forwardArrow, latinDigits, tr } from '../../i18n/index.ts'; import { ltrInput } from '../../i18n/direction.ts';
 
 // ── Type icon map ─────────────────────────────────────────────────────────────
 
@@ -88,7 +88,7 @@ function ReservationCard({ item, zone: tripZone }: { item: TripReservation; zone
           {(item.startsAt || item.endsAt) ? (
             <Text style={s.cardTime}>
               {bookingTimeText(item, 'startsAt', zone)}
-              {item.startsAt && item.endsAt ? ' → ' : ''}
+              {item.startsAt && item.endsAt ? ` ${forwardArrow()} ` : ''}
               {bookingTimeText(item, 'endsAt', zone)}
               {note ? ` · ${note}` : ''}
             </Text>
@@ -96,14 +96,14 @@ function ReservationCard({ item, zone: tripZone }: { item: TripReservation; zone
           {item.locationName ? (
             <Text style={s.cardLocation} numberOfLines={1}>{item.locationName}</Text>
           ) : null}
-          {item.confirmationRef ? <Text style={s.cardLocation} selectable testID="booking-code">Confirmation {item.confirmationRef} · only you see this</Text> : null}
+          {item.confirmationRef ? <Text style={s.cardLocation} selectable testID="booking-code">{tr('itinerary.confirmationOnlySee', { confirmationRef: item.confirmationRef })}</Text> : null}
         </View>
       </View>
       {soon && (
         <View style={s.deadlineChip}>
           <Clock size={11} color={color.warn} />
           <Text style={s.deadlineText}>
-            Cancel by {bookingTimeText(item, 'cancellationDeadlineAt', zone)}
+            {tr('itinerary.cancelBy', { bookingTimeText: bookingTimeText(item, 'cancellationDeadlineAt', zone) })}
           </Text>
         </View>
       )}
@@ -148,7 +148,7 @@ function ReviewRow({
     return (
       <View style={s.reviewRowDone}>
         <Check size={14} color={color.success} />
-        <Text style={[s.reviewRowDoneText, { color: color.success }]}>Added</Text>
+        <Text style={[s.reviewRowDoneText, { color: color.success }]}>{tr('itinerary.added')}</Text>
       </View>
     );
   }
@@ -168,7 +168,7 @@ function ReviewRow({
             >
               <TypeIcon type={tp} size={12} />
               <Text style={[s.typeChipText, row.type === tp && s.typeChipTextActive]}>
-                {tp.charAt(0).toUpperCase() + tp.slice(1)}
+                {TYPE_LABEL[tp]}
               </Text>
             </Pressable>
           ))}
@@ -180,24 +180,24 @@ function ReviewRow({
         style={s.reviewInput}
         value={row.title}
         onChangeText={(v) => onChange(row.id, { title: v })}
-        placeholder="Title" maxLength={300}
+        placeholder={tr('common.title')} maxLength={300}
         placeholderTextColor={color.faint}
       />
 
       {/* Times */}
       <View style={{ flexDirection: 'row', gap: space.sm, marginBottom: space.sm }}>
         <TextInput
-          style={[s.reviewInput, { flex: 1, marginBottom: 0 }]}
+          style={[s.reviewInput, { flex: 1, marginBottom: 0 }, ltrInput()]}
           value={row.startsAt}
-          onChangeText={(v) => onChange(row.id, { startsAt: v })}
-          placeholder="Start (e.g. 2026-08-01 10:00)"
+          onChangeText={(v) => onChange(row.id, { startsAt: latinDigits(v) })}
+          placeholder={tr('itinerary.startEG2026080110')}
           placeholderTextColor={color.faint}
         />
         <TextInput
-          style={[s.reviewInput, { flex: 1, marginBottom: 0 }]}
+          style={[s.reviewInput, { flex: 1, marginBottom: 0 }, ltrInput()]}
           value={row.endsAt}
-          onChangeText={(v) => onChange(row.id, { endsAt: v })}
-          placeholder="End"
+          onChangeText={(v) => onChange(row.id, { endsAt: latinDigits(v) })}
+          placeholder={tr('itinerary.endTime')}
           placeholderTextColor={color.faint}
         />
       </View>
@@ -206,9 +206,9 @@ function ReviewRow({
 
       {/* Add to plan toggle */}
       <View style={s.toggleRow}>
-        <Text style={s.toggleLabel}>Add to plan</Text>
+        <Text style={s.toggleLabel}>{tr('itinerary.addToPlan2')}</Text>
         <Switch
-          accessibilityLabel="Add to plan"
+          accessibilityLabel={tr('itinerary.addToPlan2')}
           value={addToPlan}
           onValueChange={setAddToPlan}
           trackColor={{ true: color.signal, false: color.haze }}
@@ -224,7 +224,7 @@ function ReviewRow({
           disabled={row.confirming}
         >
           <X size={14} color={color.mute} />
-          <Text style={s.dismissText}>Dismiss</Text>
+          <Text style={s.dismissText}>{tr('common.dismiss')}</Text>
         </Pressable>
         <Pressable
           style={[s.confirmBtn, row.confirming && { opacity: 0.6 }]}
@@ -234,7 +234,7 @@ function ReviewRow({
           {row.confirming
             ? <ActivityIndicator size="small" color={color.onInk} />
             : <Check size={14} color={color.onInk} />}
-          <Text style={s.confirmText}>Confirm</Text>
+          <Text style={s.confirmText}>{tr('common.confirm')}</Text>
         </Pressable>
       </View>
       {row.error ? (
@@ -311,15 +311,15 @@ export function ImportSheet({
     abortControllerRef.current = null;
     setLoading(false);
     if (!result) {
-      setExtractionError('Could not reach the server. Check your connection and try again.');
+      setExtractionError(tr('itinerary.couldNotReachServerCheckConnectionTry'));
       return;
     }
     if (result.error) {
-      setExtractionError(`Extraction failed: ${result.error}`);
+      setExtractionError(tr('itinerary.extractionFailed', { error: result.error }));
       return;
     }
     if (!result.reservations || result.reservations.length === 0) {
-      setExtractionError('No reservations were found in the text you pasted. Try including the full confirmation email or booking details.');
+      setExtractionError(tr('itinerary.noReservationsWereFoundTextPastedTry'));
       return;
     }
     setAmbiguous(result.ambiguousReferences??0);
@@ -348,7 +348,7 @@ export function ImportSheet({
     if(!row)return;
     const times=reviewedTimes(row.source,row,bookingZone(row.source,zone));
     if(!times.ok || !row.title.trim()){
-      const error=times.ok?'Check the title.':times.error;
+      const error=times.ok?tr('itinerary.checkTheTitle'):times.error;
       setRows(old=>old.map(r=>r.id===id?{...r,confirming:false,error}:r));return;
     }
     const ok = row.version==null ? await confirmReservation(tripId,id,addToPlan) : await confirmReservation(tripId,id,addToPlan,{version:row.version,title:row.title,type:row.type,startsAt:times.startsAt,endsAt:times.endsAt,...(times.written ? {written:times.written} : {}),...(times.exact ? {exact:times.exact} : {})});
@@ -356,7 +356,7 @@ export function ImportSheet({
       setRows((prev) => prev.map((r) => (r.id === id ? { ...r, confirming: false, confirmed: true } : r)));
       onImported();
     } else {
-      setRows((prev) => prev.map((r) => (r.id === id ? { ...r, confirming: false, error: ok || 'Failed to confirm — try again' } : r)));
+      setRows((prev) => prev.map((r) => (r.id === id ? { ...r, confirming: false, error: ok || tr('itinerary.failedConfirmTryAgain') } : r)));
     }
   }
 
@@ -365,7 +365,7 @@ export function ImportSheet({
     const ok = await dismissReservation(tripId, id);
     if (!ok) {
       // Undo optimistic dismiss and surface the error
-      setRows((prev) => prev.map((r) => (r.id === id ? { ...r, dismissed: false, error: 'Failed to dismiss — try again' } : r)));
+      setRows((prev) => prev.map((r) => (r.id === id ? { ...r, dismissed: false, error: tr('itinerary.failedDismissTryAgain') } : r)));
     } else {
       onImported();
     }
@@ -380,9 +380,9 @@ export function ImportSheet({
           {/* Header */}
           <View style={sh.header}>
             <Text style={sh.title}>
-              {step === 'paste' ? 'Paste a confirmation' : 'Review extracted reservations'}
+              {step === 'paste' ? tr('itinerary.pasteAConfirmation') : tr('itinerary.reviewExtractedReservations')}
             </Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close reservation import" onPress={onDismiss} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('itinerary.closeReservationImport')} onPress={onDismiss} hitSlop={8}>
               <X size={20} color={color.ink} />
             </Pressable>
           </View>
@@ -393,14 +393,14 @@ export function ImportSheet({
           {step === 'paste' ? (
             <ScrollView style={sh.pasteBody} keyboardShouldPersistTaps="handled">
               <Text style={sh.hint}>
-                Paste a confirmation email, booking summary, or text message below. We'll extract the reservation details for you to review.
+                {tr('itinerary.pasteConfirmationEmailBookingSummary')}
               </Text>
               <TextInput
                 style={sh.textArea}
                 value={text}
                 onChangeText={setText}
                 multiline
-                placeholder="Paste confirmation text here…"
+                placeholder={tr('itinerary.pasteConfirmationTextHere')}
                 placeholderTextColor={color.faint}
                 textAlignVertical="top"
                 testID="confirmation-text-input"
@@ -415,7 +415,7 @@ export function ImportSheet({
                 <View style={sh.extractingRow}>
                   <View style={[sh.submitBtn, sh.extractingBtn]}>
                     <ActivityIndicator size="small" color={color.onInk} />
-                    <Text style={sh.submitText}>Extracting…</Text>
+                    <Text style={sh.submitText}>{tr('itinerary.extracting')}</Text>
                   </View>
                   <Pressable
                     style={sh.cancelBtn}
@@ -423,7 +423,7 @@ export function ImportSheet({
                     testID="cancel-extract-button"
                   >
                     <X size={14} color={color.mute} />
-                    <Text style={sh.cancelBtnText}>Cancel</Text>
+                    <Text style={sh.cancelBtnText}>{tr('common.cancel')}</Text>
                   </Pressable>
                 </View>
               ) : (
@@ -434,19 +434,19 @@ export function ImportSheet({
                   testID="extract-button"
                 >
                   <ClipboardPaste size={16} color={color.onInk} />
-                  <Text style={sh.submitText}>Extract reservations</Text>
+                  <Text style={sh.submitText}>{tr('itinerary.extractReservations')}</Text>
                 </Pressable>
               )}
             </ScrollView>
           ) : (
             <ScrollView style={sh.reviewList} contentContainerStyle={{ paddingBottom: space.xl }}>
-              {ambiguous>0 && <Text style={sh.errorText}>{ambiguous} entries share a booking reference. Check each occurrence before confirming.</Text>}
+              {ambiguous>0 && <Text style={sh.errorText}>{tr('itinerary.entriesShareBookingReferenceCheckEach', { count: ambiguous })}</Text>}
               {allDone ? (
                 <View style={sh.allDoneBox}>
                   <Check size={22} color={color.success} />
-                  <Text style={sh.allDoneText}>All done! Your reservations have been processed.</Text>
+                  <Text style={sh.allDoneText}>{tr('itinerary.allDoneReservationsHaveBeenProcessed')}</Text>
                   <Pressable style={sh.submitBtn} onPress={onDismiss}>
-                    <Text style={sh.submitText}>Close</Text>
+                    <Text style={sh.submitText}>{tr('common.close')}</Text>
                   </Pressable>
                 </View>
               ) : (
@@ -471,8 +471,8 @@ export function ImportSheet({
 
 /** Bookings of others that the server left out. */
 const NOT_SHOWN = {
-  more: 'There are more reservations on this trip that are not shown to you.',
-  unchecked: 'We could not check whether others have reservations on this trip. Open this page again in a moment.',
+  more: tr('itinerary.thereMoreReservationsTripNotShown'),
+  unchecked: tr('itinerary.weCouldNotCheckWhetherOthersHave2'),
 } as const;
 
 // ── Main section ──────────────────────────────────────────────────────────────
@@ -511,14 +511,14 @@ export function TripReservationsSection({ tripId, zone }: { tripId: string; zone
     <View style={s.wrap}>
       {/* Section header */}
       <View style={s.head}>
-        <Text style={s.headTitle}>Reservations</Text>
+        <Text style={s.headTitle}>{tr('itinerary.reservations')}</Text>
         <Pressable
           style={s.pasteBtn}
           onPress={() => setImportOpen(true)}
           testID="paste-confirmation-btn"
         >
           <ClipboardPaste size={14} color={color.signal} />
-          <Text style={s.pasteBtnText}>Paste a confirmation</Text>
+          <Text style={s.pasteBtnText}>{tr('itinerary.pasteAConfirmation')}</Text>
         </Pressable>
       </View>
 
@@ -529,19 +529,19 @@ export function TripReservationsSection({ tripId, zone }: { tripId: string; zone
         </View>
       ) : !hasAny ? (
         <View style={s.empty}>
-          <Text style={s.emptyText}>{notShown ? NOT_SHOWN[notShown] : 'No reservations yet. Paste a confirmation to get started.'}</Text>
+          <Text style={s.emptyText}>{notShown ? NOT_SHOWN[notShown] : tr('itinerary.noReservationsYetPasteConfirmationGet')}</Text>
         </View>
       ) : (
         <>
           {pending.length > 0 && (
             <View>
-              <Text style={s.groupLabel}>Awaiting confirmation</Text>
+              <Text style={s.groupLabel}>{tr('itinerary.awaitingConfirmation')}</Text>
               {pending.map((r) => <ReservationCard key={r.id} item={r} zone={zone} />)}
             </View>
           )}
           {confirmed.length > 0 && (
             <View>
-              <Text style={s.groupLabel}>Confirmed</Text>
+              <Text style={s.groupLabel}>{tr('itinerary.confirmed')}</Text>
               {confirmed.map((r) => <View key={r.id}><ReservationCard item={r} zone={zone}/>
                 {r.canReviewCalendar && r.version != null && <ReservationLinks trip={tripId} reservation={{id:r.id,version:r.version}}/>}
                 {r.canReviewCalendar && <ReservationCalendar key={r.id+'/'+r.version} trip={tripId} reservation={r}/>}
@@ -813,3 +813,7 @@ const sh = StyleSheet.create({
   },
   allDoneText: { ...t.bodyStrong, color: color.ink, textAlign: 'center' },
 });
+
+const TYPE_LABEL: Record<ReservationType, string> = {
+  flight: tr('itinerary.flight'), stay: tr('itinerary.stay'), activity: tr('itinerary.activity'), transport: tr('itinerary.transport'), other: tr('itinerary.other'),
+};

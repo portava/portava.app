@@ -35,7 +35,7 @@ import {
   AdminHeader,
   AdminLoading,
   adminStyles as a,
-} from '../../src/components/admin/AdminConsoleParts';
+} from '../../src/components/admin/AdminConsoleParts'; import { formatDate, plainNumber } from '../../src/i18n/index.ts';
 
 type Load = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; rows: LiveScope[] };
 
@@ -84,13 +84,13 @@ export default function AdminLiveScopesScreen() {
   const promote = useCallback(async () => {
     setFormError(null);
     setNotice(null);
-    const built = buildPromoteBody({ zoneId, claimType, horizonDays: Number(horizon), reasoning, assessmentJson: assessment });
+    const built = buildPromoteBody({ zoneId, claimType, horizonDays: Number(plainNumber(horizon)), reasoning, assessmentJson: assessment });
     if (!built.ok) { setFormError(built.error); return; }
     setSubmitting(true);
     const r = await promoteLiveScope(built.body);
     setSubmitting(false);
     if (!r.ok) { setFormError(r.error); return; }
-    setNotice(`${r.data.scopeKey}: ${r.data.action.replace(/_/g, ' ')} until ${new Date(r.data.expiresAt).toLocaleDateString()}.`);
+    setNotice(`${r.data.scopeKey}: ${r.data.action.replace(/_/g, ' ')} until ${formatDate(r.data.expiresAt)}.`);
     void load();
   }, [zoneId, claimType, horizon, reasoning, assessment, load]);
 
@@ -131,8 +131,8 @@ export default function AdminLiveScopesScreen() {
           <View key={sc.scope_key} style={a.card} testID={`scope-${sc.scope_key}`}>
             <Text style={a.cardTitle}>{sc.claim_type} · {sc.zone_id ?? 'all zones'}</Text>
             <Text style={a.meta}>
-              {sc.state} · promoted {new Date(sc.promoted_at).toLocaleDateString()}
-              {sc.expires_at ? ` · review by ${new Date(sc.expires_at).toLocaleDateString()}` : ''}
+              {sc.state} · promoted {formatDate(sc.promoted_at)}
+              {sc.expires_at ? ` · review by ${formatDate(sc.expires_at)}` : ''}
             </Text>
             {!!sc.withdrawn_reason && <Text style={a.meta}>Withdrawn: {sc.withdrawn_reason}</Text>}
             {sc.state === 'active' && (

@@ -84,7 +84,7 @@ import { handleEvent, isLayoverEventType, normalizeEvent, LAYOVER_EVENT_TYPES } 
 import { candidatesFromStops } from "./LayoverReplanService.js";
 import { snapshotIdFor } from "./layoverLedger.js";
 import { explainSnapshot } from "../layover/LayoverDecisionService.js";
-import type { CompassCrewCandidates } from "../layover/LayoverCrewVisibility.js";
+import type { CompassCrewCandidates } from "../layover/LayoverCrewVisibility.js"; import { isolate, SOURCE_LOCALE, tr, type ServerLocale } from "../../i18n/index.js"; import { writeInLanguage } from "../../i18n/ai.js"; import { admitWords, claimsIn, plainText } from "./layoverAssistantWords.js"; import { layoverAnswerText, layoverIdeaText, layoverText } from "./layoverTexts.js";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Configuration — the general chat's model, with tighter bounds
@@ -714,7 +714,7 @@ export async function runLayoverTool(
 
 /** A plan the top-plan test ranks: the stored plan first, then each experience as a one-stop plan, in persisted order. */
 export interface PlanCandidate {
-  ref: string;
+  ref: string; /** The title is one of our own ideas ("Airport Dining"), not the name of a place. */ own?: boolean;
   title: string;
   stops: PlanFitStop[];
 }
@@ -730,7 +730,7 @@ async function planCandidates(ctx: LayoverToolContext): Promise<PlanCandidate[]>
     out.push({ ref: "plan:stored", title: "Your saved plan", stops: stops.value.map((s) => ({ durationMin: s.durationMin, travelMin: s.travelMin, insideAirport: s.insideAirport })) });
   }
   const recs = await ctx.sources.recommendations();
-  if (recs.ok) for (const rec of recs.value) out.push({ ref: `rec:${rec.id}`, title: rec.title, stops: [stopOfRecommendation(rec)] });
+  if (recs.ok) for (const rec of recs.value) out.push({ ref: `rec:${rec.id}`, title: rec.title, stops: [stopOfRecommendation(rec)], own: rec.insideAirport || rec.recType === "quick_city_escape" });
   return out;
 }
 
@@ -791,7 +791,7 @@ export interface EnvelopeContext {
   /** `layoverModelMayAnswer(record, usable)`: the only state in which the certified text says leaving is possible. */
   explicitYes?: boolean;
   /** The certified band is "safe" (explicit yes with 60+ usable minutes). */
-  safeBand?: boolean;
+  safeBand?: boolean; /** The language the model was asked to write in: its claims are looked for beside the English ones. */ locale?: ServerLocale;
   /** The certification instant (for the same-day test). Absent = clocks are not compared, they are refused. */
   nowMs?: number;
 }
@@ -913,8 +913,8 @@ function localDayAndMinute(tz: string, at: Date): { day: string; minute: number 
 }
 
 /** Sentences, each with its own terminator. A fragment with no terminator is one sentence. */
-export function splitSentences(text: string): string[] {
-  return (text.match(/[^.!?]+[.!?]*/g) ?? []).map((x) => x.trim()).filter((x) => x.length > 0);
+export function splitSentences(text: string, locale: ServerLocale = SOURCE_LOCALE): string[] {
+  return (text.match(locale === SOURCE_LOCALE ? /[^.!?]+[.!?]*/g : /[^.!?؟]+[.!?؟]*/g) ?? []).map((x) => x.trim()).filter((x) => x.length > 0);
 }
 
 const NEGATOR = /\b(?:not|never|no|don'?t|do\s+not|doesn'?t|does\s+not|isn'?t|is\s+not|won'?t|wouldn'?t|shouldn'?t|should\s+not|can'?t|cannot|can\s+not|avoid|without|unable)\b/i;
@@ -995,7 +995,7 @@ export function enforceCompassEnvelope(answer: string, ctx: EnvelopeContext): { 
     }
   }
 
-  violations.push(...operationalStateViolations(answer));
+  violations.push(...operationalStateViolations(answer), ...claimsIn(ctx.locale, answer, ctx));
   return { ok: violations.length === 0, text: answer, violations };
 }
 
@@ -1130,8 +1130,8 @@ const ADMISSIBLE_CHARS = /^[A-Za-z\s.,!;:'’()&\u0001-]*$/;
  * it carries no digit and it asks nothing. Anything else is withheld, with the
  * reason — never rewritten.
  */
-export function admitModelSentence(sentence: string, names: readonly string[], forbiddenNames: readonly string[] = []): { ok: true } | { ok: false; reason: string } {
-  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(sentence)) return { ok: false, reason: "unanalysable_character" }; if (mentionsUnavailablePlan(sentence, forbiddenNames)) return { ok: false, reason: "unavailable_plan" }; if (/[?¿]/.test(sentence)) return { ok: false, reason: "question" };
+export function admitModelSentence(sentence: string, names: readonly string[], forbiddenNames: readonly string[] = [], locale: ServerLocale = SOURCE_LOCALE): { ok: true } | { ok: false; reason: string } {
+  if (locale !== SOURCE_LOCALE) return admitSentenceIn(locale, sentence, names, forbiddenNames); if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(sentence)) return { ok: false, reason: "unanalysable_character" }; if (mentionsUnavailablePlan(sentence, forbiddenNames)) return { ok: false, reason: "unavailable_plan" }; if (/[?¿]/.test(sentence)) return { ok: false, reason: "question" };
   let masked = sentence.replace(/[’‘]/g, "'");
   for (const n of [...names].filter((x) => x.trim().length >= 2).sort((a, b) => b.length - a.length)) {
     masked = masked.split(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/[’‘]/g, "'"), "gi")).join("\u0001");
@@ -1146,11 +1146,11 @@ export function admitModelSentence(sentence: string, names: readonly string[], f
   return { ok: true };
 }
 
-export function confineModelText(text: string, names: readonly string[], maxSentences: number, forbiddenNames: readonly string[] = []): { admitted: string[]; dropped: Array<{ sentence: string; reason: string }> } {
+export function confineModelText(text: string, names: readonly string[], maxSentences: number, forbiddenNames: readonly string[] = [], locale: ServerLocale = SOURCE_LOCALE): { admitted: string[]; dropped: Array<{ sentence: string; reason: string }> } {
   const admitted: string[] = [];
   const dropped: Array<{ sentence: string; reason: string }> = [];
-  for (const s of splitSentences(text)) {
-    const verdict = admitModelSentence(s, names, forbiddenNames);
+  for (const s of splitSentences(text, locale)) {
+    const verdict = admitModelSentence(s, names, forbiddenNames, locale);
     if (!verdict.ok) { dropped.push({ sentence: s, reason: verdict.reason }); continue; }
     if (admitted.length >= maxSentences) { dropped.push({ sentence: s, reason: "over_sentence_budget" }); continue; }
     admitted.push(/[.!]$/.test(s) ? s : `${s}.`);
@@ -1215,7 +1215,7 @@ export interface CompassAssistantInput {
   sources: LayoverToolSources; requestRecheck?: () => Promise<void>;
   limits?: Partial<AssistantLimits>;
   /** The certified answer the route already computed for THIS question and instant; recomputed when absent. Its certification must match (checked). */
-  base?: CompassLayoverAnswer;
+  base?: CompassLayoverAnswer; /** The language of the person who asked. Everything certified, compared and read by the tools stays English; the model writes in this one and the answer is put together in it. */ locale?: ServerLocale;
 }
 
 /** The fixed server sentence when the model previews a flight change: the persisted replan is the traveller's report. */
@@ -1264,7 +1264,7 @@ Rules:
 - If the traveller mentions a flight change, call replan with the matching trigger; it only previews.
 Respond with JSON only: {"reply": string, "compare": [{"planRef": string, "why": string}], "clarify": string | null}`;
 
-function userPrompt(input: CompassAssistantInput, record: LayoverFeasibilityRecord, planList: readonly PlanCandidate[]): string {
+function userPrompt(input: CompassAssistantInput, record: LayoverFeasibilityRecord, planList: readonly { ref: string; title: string }[]): string {
   const lines = [
     `Traveller question: ${JSON.stringify(input.question.slice(0, 500))}`,
     `sessionId: ${input.session.id}`,
@@ -1320,11 +1320,11 @@ export async function answerLayoverQuestionWithAssistant(db: SupabaseClient | nu
   // THE SAME record the certified text was read off, or nothing at all.
   const record = input.snapshot?.certifiedRecord ?? input.certifiedRecord ?? certifySessionFeasibility(input.airport, input.session, { nowMs: input.nowMs, entry });
   if (certificationHeader(record).inputHash !== base.certification.inputHash) return fallback("certification_mismatch");
-  const usableMinutes = input.snapshot ? input.snapshot.usableMinutes : record.envelope.usableMinutes;
+  const usableMinutes = input.snapshot ? input.snapshot.usableMinutes : record.envelope.usableMinutes; const locale = input.locale ?? SOURCE_LOCALE;
 
   const ctx: LayoverToolContext = { db, session: input.session, airport: input.airport, record, usableMinutes, entry, nowMs: input.nowMs, sources: toolSources(input.sources), requestRecheck: input.requestRecheck };
 
-  const plans = await planCandidates(ctx);
+  const plans = await planCandidates(ctx); const shown = (p: PlanCandidate): string => planTitle(locale, p); const inTheirWords = (text: string): string => plans.reduce((said, p) => (shown(p) === p.title ? said : said.replaceAll(p.title, shown(p))), text); // a tool gives the model our own ideas by their English titles
   // §12.1: ONE question, the decisive one, measured by re-certification — the
   // model cannot add one (its questions are withheld) or swap in a weaker one.
   const clarifyingQuestion = planAwareClarifications(input.airport, input.session, input.nowMs, entry, plans, record.inputs.liveConditions)[0] ?? null;
@@ -1337,8 +1337,8 @@ export async function answerLayoverQuestionWithAssistant(db: SupabaseClient | nu
   let content = "";
   try {
     const messages: Array<Record<string, unknown>> = [
-      { role: "system", content: SYSTEM_PROMPT },
-      { role: "user", content: userPrompt(input, record, plans) },
+      { role: "system", content: systemPrompt(locale) },
+      { role: "user", content: userPrompt(input, record, plans.map((p) => ({ ref: p.ref, title: shown(p) }))) },
     ];
     for (let round = 0; round <= limits.maxToolRounds; round += 1) {
       const forceFinal = round === limits.maxToolRounds;
@@ -1380,7 +1380,7 @@ export async function answerLayoverQuestionWithAssistant(db: SupabaseClient | nu
   const explicitYes = layoverModelMayAnswer(record, usableMinutes);
   const envelope: EnvelopeContext = {
     airport: input.airport, hardReturnTime: record.deadline.hardReturnTime, usableMinutes,
-    verdict: record.verdict, explicitYes, safeBand: explicitYes && usableMinutes >= 60, nowMs: input.nowMs,
+    verdict: record.verdict, explicitYes, safeBand: explicitYes && usableMinutes >= 60, nowMs: input.nowMs, locale,
   };
   const modelSentenceCount = splitSentences(out.reply).length + out.compare.reduce((n, c) => n + splitSentences(c.why).length, 0);
 
@@ -1395,7 +1395,7 @@ export async function answerLayoverQuestionWithAssistant(db: SupabaseClient | nu
   // airside spa that outlasts the window is still a missed flight), not a
   // landside place the record does not admit, and never other travellers' text
   // (crew titles are theirs to write — the crew card shows them, the model may not relay them).
-  const names = [input.airport.name, ...plans.filter((p) => nameable(record, p)).map((p) => p.title)]; const forbiddenNames = plans.filter((p) => !nameable(record, p)).map((p) => p.title);
+  const titles = (some: readonly PlanCandidate[]): string[] => [...new Set(some.flatMap((p) => [p.title, shown(p)]))]; const names = [input.airport.name, ...titles(plans.filter((p) => nameable(record, p)))]; const forbiddenNames = titles(plans.filter((p) => !nameable(record, p)));
 
   // Comparison: server-rendered from the certified fit of plans the record knows.
   const comparison: PlanComparisonLine[] = [];
@@ -1405,13 +1405,13 @@ export async function answerLayoverQuestionWithAssistant(db: SupabaseClient | nu
     if (!plan) { dropped += splitSentences(c.why).length; continue; } // an invented plan is not compared
     const fit = certifiedPlanFit(record, plan.stops);
     const insideAirport = plan.stops.length > 0 && plan.stops.every((s) => s.insideAirport === true);
-    const note = confineModelText(c.why, names, fit.fitsWindow ? 1 : 0, forbiddenNames);
+    const note = confineModelText(c.why, names, fit.fitsWindow ? 1 : 0, forbiddenNames, locale);
     dropped += note.dropped.length;
-    comparison.push({ planRef: plan.ref, title: plan.title, available: fit.fitsWindow, status: fitStatusText(fit, insideAirport), note: note.admitted[0] ?? null });
+    comparison.push({ planRef: plan.ref, title: shown(plan), available: fit.fitsWindow, status: layoverText(locale, fitStatusText(fit, insideAirport)), note: note.admitted[0] ? inTheirWords(note.admitted[0]) : null });
   }
 
   // Layer 4: sentence by sentence, the closed vocabulary.
-  const reply = confineModelText(out.reply, names, limits.maxReplySentences, forbiddenNames);
+  const reply = confineModelText(out.reply, names, limits.maxReplySentences, forbiddenNames, locale);
   dropped += reply.dropped.length;
 
   // Defence in depth: what is about to be published from the model, re-checked.
@@ -1427,10 +1427,10 @@ export async function answerLayoverQuestionWithAssistant(db: SupabaseClient | nu
   }
 
   // The certified text LEADS; then the server's own replan pointer; then what the model may add.
-  const parts = [base.answer];
-  if (replanFlightPreviewed) parts.push(REPORT_FLIGHT_CHANGE_SENTENCE);
-  if (reply.admitted.length) parts.push(reply.admitted.join(" "));
-  if (comparison.length) parts.push(`Comparing your options: ${comparison.map((l) => `${l.title} — ${l.status}.${l.note ? ` ${l.note}` : ""}`).join(" ")}`);
+  const parts = [base.answer]; parts[0] = layoverAnswerText(locale, base.answer); // the same certified text, in the language of who asked
+  if (replanFlightPreviewed) parts.push(layoverText(locale, REPORT_FLIGHT_CHANGE_SENTENCE));
+  if (reply.admitted.length) parts.push(inTheirWords(reply.admitted.join(" ")));
+  if (comparison.length) parts.push(tr(locale, "layover.comparing", { options: comparison.map((l) => `${isolate(locale, l.title)} — ${l.status}.${l.note ? ` ${l.note}` : ""}`).join(" ") }));
 
   return {
     ...base,
@@ -1498,4 +1498,29 @@ function mentionsUnavailablePlan(sentence: string, names: readonly string[]): bo
   const tokens = (value: string) => value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const text = ` ${tokens(sentence)} `;
   return names.some((name) => { const title = tokens(name); return title.length > 0 && text.includes(` ${title} `); });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// The other languages of the app (layoverAssistantWords.ts holds their words)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** The English request is evaluated and tested word for word, so it stays exactly as it is; another language is asked for after it. */
+function systemPrompt(locale: ServerLocale): string {
+  const language = writeInLanguage(locale);
+  return language === null ? SYSTEM_PROMPT : `${SYSTEM_PROMPT.replace("sentences of plain English", "plain sentences")}\n${language}`;
+}
+
+/** A plan by the name the reader sees on the card. */
+function planTitle(locale: ServerLocale, plan: PlanCandidate): string {
+  return plan.ref === "plan:stored" ? layoverText(locale, plan.title) : plan.own ? layoverIdeaText(locale, "title", plan.title) : plan.title;
+}
+
+/** Layer 4 for a sentence in the reader's language: the same rule, with that language's closed list of words. */
+function admitSentenceIn(locale: Exclude<ServerLocale, "en">, sentence: string, names: readonly string[], forbiddenNames: readonly string[]): { ok: true } | { ok: false; reason: string } {
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(sentence)) return { ok: false, reason: "unanalysable_character" };
+  const plain = plainText(locale, sentence);
+  if (mentionsUnavailablePlan(plain, forbiddenNames.map((name) => plainText(locale, name)))) return { ok: false, reason: "unavailable_plan" };
+  let masked = plain;
+  for (const name of names.map((n) => plainText(locale, n).trim()).filter((n) => n.length >= 2).sort((a, b) => b.length - a.length)) masked = masked.replace(new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "gu"), "\u0001");
+  return admitWords(locale, masked);
 }

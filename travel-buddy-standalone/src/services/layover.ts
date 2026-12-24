@@ -315,8 +315,8 @@ export type OfflineUnavailableReason =
   | 'no_phrase_catalogue' // what bundles cached before §16 L155 carry
   | 'language_not_in_catalogue' | 'plan_stays_airside'; // §16 L155 (lane R, 2026-10-07)
 
-/** §16 L155 — one return phrase: the local sentence to show, and what it says. */
-export interface LayoverPhrase { key: string; english: string; local: string }
+/** §16 L155 — one return phrase: the local sentence to show, and what it says. `meaning` says it in the language of the app; without it (English, an older server or saved plan) `english` does. */
+export interface LayoverPhrase { key: string; english: string; local: string; meaning?: string }
 /** §16 L155 — the return phrases the plan requires, in the airport country's language. */
 export interface LayoverPhraseSet { language: string; languageName: string; phrases: LayoverPhrase[]; reviewStatus?: 'native_review_pending'; languageOptions?: Array<{ language: string; languageName: string; phrases: LayoverPhrase[]; stops: Array<{ stopTitle: string; phrases: LayoverPhrase[] }> }> }
 
@@ -850,7 +850,7 @@ export type AirportSearchResult =
   | { ok: true; airports: AirportProfile[]; featureEnabled: boolean; degraded: boolean }
   | { ok: false; message: string };
 
-const SEARCH_UNREACHABLE = "Airport search couldn't be reached. Check your connection and try again.";
+const SEARCH_UNREACHABLE = tr('layover.airportSearchCouldntReachedCheckConnection');
 
 export async function searchAirports(query: string): Promise<AirportSearchResult> {
   let res: Response;
@@ -902,7 +902,7 @@ export type CreateLayoverOutcome =
   | { ok: true; session: LayoverSession; safeReturnSuggested: boolean; safeReturnReasons: string[]; /** What the server did with the bag/connection answers sent WITH the create — null when it reported nothing (none were sent, or an older server). Was discarded. */ constraints: LayoverCreationConstraints | null }
   | { ok: false; code: string | null; message: string; retryable: boolean };
 
-const CREATE_UNREACHABLE = "We couldn't reach Portava. Check your connection and try again.";
+const CREATE_UNREACHABLE = tr('layover.weCouldntReachPortavaCheckConnection');
 
 export async function createLayoverSession(payload: CreateSessionPayload): Promise<CreateLayoverOutcome> {
   let res: Response;
@@ -920,7 +920,7 @@ export async function createLayoverSession(payload: CreateSessionPayload): Promi
     return {
       ok: false,
       code: typeof json.error === 'string' ? json.error : null,
-      message: typeof json.message === 'string' ? json.message : 'Could not start your layover. Please try again.',
+      message: typeof json.message === 'string' ? json.message : tr('layover.couldNotStartLayoverPleaseTryAgain'),
       retryable: json.retryable === true,
     };
   }
@@ -1011,12 +1011,12 @@ export async function updateLayoverSession(
     method: 'PATCH',
     body: JSON.stringify(updates),
   });
-  if (!res.ok) throw new Error(`Failed to update layover session: ${res.status}`);
+  if (!res.ok) throw new Error(`Failed to update layover session: ${res.status}`); // i18n-ignore: the card that catches it has a text of its own
   const json = await res.json();
   const replan: ReplanOutcome = json.replan ?? {
     ran: false,
     reason: 'not_published',
-    detail: 'this server did not publish a replan decision',
+    detail: 'this server did not publish a replan decision', // i18n-ignore: the card has its own text for "not_published"
   };
   return { session: json.session, replan };
 }
@@ -1033,7 +1033,7 @@ export type LayoverRecsResult =
   | { ok: false; message: string };
 
 /** What a failure says when the server said nothing at all (offline, unparseable). */
-const RECS_UNREACHABLE = 'Layover ideas could not be loaded. Please try again.';
+const RECS_UNREACHABLE = tr('layover.layoverIdeasCouldNotLoadedPleaseTry');
 
 /**
  * THE ROUTE REFUSES RATHER THAN SERVING AN EMPTY LIST, AND THIS PRESERVES THAT.
@@ -1156,7 +1156,7 @@ export async function returnToAirportNow(sessionId: string, opts: { tellCrew?: b
       kind: 'partial',
       message: typeof body.message === 'string' && body.message
         ? body.message
-        : 'Your plan could not be fully cleared. Head to the airport now.',
+        : tr('layover.yourPlanCouldNotFullyClearedHead'),
       returnContract: body.returnContract as ReturnContract,
       posture: body.posture as SafeReturnPosture,
       effects: Array.isArray(body.effects) ? (body.effects as AbortEffect[]) : [], ...(typeof body.buddyNotifiedCount === 'number' ? {buddyNotifiedCount:body.buddyNotifiedCount}:{}), ...(body.buddyNotifyUnavailableReason !== undefined ? {buddyNotifyUnavailableReason:typeof body.buddyNotifyUnavailableReason==='string'?body.buddyNotifyUnavailableReason:null}:{}), ...(typeof body.crewNotifiedCount === 'number' ? { crewNotifiedCount: body.crewNotifiedCount } : {}), ...(body.crewNotifyUnavailableReason !== undefined ? { crewNotifyUnavailableReason: typeof body.crewNotifyUnavailableReason === 'string' ? body.crewNotifyUnavailableReason : null } : {}),
@@ -1169,14 +1169,14 @@ export async function returnToAirportNow(sessionId: string, opts: { tellCrew?: b
   if (res.status === 400) {
     return {
       kind: 'already_ended',
-      message: typeof body?.message === 'string' ? body.message : 'This layover has already ended.',
+      message: typeof body?.message === 'string' ? body.message : tr('layover.thisLayoverHasAlreadyEnded'),
     };
   }
 
   return {
     kind: 'error',
     status: res.status ?? null,
-    message: typeof body?.message === 'string' ? body.message : 'Could not start the return.',
+    message: typeof body?.message === 'string' ? body.message : tr('layover.couldNotStartReturn'),
   };
 }
 
@@ -1267,7 +1267,7 @@ export type LayoverOverviewRead =
   | { ok: false; reason: LayoverOverviewFailure; message: string; retryable: boolean; accessDenied?: boolean };
 
 /** The only sentence in this module not written by the server — see `unreachable`. */
-const OVERVIEW_UNREACHABLE = "We couldn't reach Portava. Check your connection and try again.";
+const OVERVIEW_UNREACHABLE = tr('layover.weCouldntReachPortavaCheckConnection');
 
 /**
  * THE SERVER ALREADY DECIDED WHICH FAILURE THIS IS.
@@ -1317,7 +1317,7 @@ export async function getLayoverOverview(sessionId: string): Promise<LayoverOver
     };
   }
   if (json.session?.id !== sessionId || (json.offlineBundle?.sessionId != null && json.offlineBundle.sessionId !== sessionId)) {
-    return { ok: false, reason: 'unavailable', message: 'Could not verify this layover. Please refresh.', retryable: true };
+    return { ok: false, reason: 'unavailable', message: tr('layover.couldNotVerifyLayoverPleaseRefresh'), retryable: true };
   }
   // The cast below is the only thing standing between this type and the wire.
   // A screen that renders a field ONLY when it is present looks perfectly fine
@@ -1516,7 +1516,7 @@ export async function getLayoverPresence(sessionId: string): Promise<LayoverPres
 }
 
 /** What a failed buddy read says when the server said nothing (offline, unparseable). */
-const BUDDIES_UNREACHABLE = 'Local buddies could not be loaded. Please try again.';
+const BUDDIES_UNREACHABLE = tr('layover.localBuddiesCouldNotLoadedPleaseTry');
 
 /**
  * Resolves in EVERY case — it used to throw on an offline `fetch` into the
@@ -1690,7 +1690,7 @@ export async function submitAirportObservation(
       body: JSON.stringify(input),
     });
   } catch {
-    return { ok: false, message: 'Your report could not be sent. Please try again.', rateLimited: false };
+    return { ok: false, message: tr('layover.yourReportCouldNotSentPleaseTry'), rateLimited: false };
   }
 
   let body: Record<string, unknown> = {};
@@ -1699,7 +1699,7 @@ export async function submitAirportObservation(
   if (!res.ok) {
     const message = typeof body.message === 'string'
       ? body.message
-      : 'That report could not be accepted.';
+      : tr('layover.thatReportCouldNotAccepted');
     return { ok: false, message, rateLimited: res.status === 429 };
   }
   return {
@@ -1859,14 +1859,14 @@ async function crewAction(url: string, body?: unknown): Promise<CrewActionOutcom
   try {
     res = await authedFetch(url, { method: 'POST', ...(body ? { body: JSON.stringify(body) } : {}) });
   } catch {
-    return { ok: false, message: 'That could not be sent. Please try again.' };
+    return { ok: false, message: tr('layover.thatCouldNotSentPleaseTryAgain') };
   }
   let parsed: Record<string, unknown> = {};
   try { parsed = await res.json(); } catch { /* falls through to the status check */ }
   if (!res.ok) {
     return {
       ok: false,
-      message: typeof parsed.message === 'string' ? parsed.message : 'That did not work. Please try again.',
+      message: typeof parsed.message === 'string' ? parsed.message : tr('layover.thatDidNotWorkPleaseTryAgain'),
     };
   }
   return { ok: true, state: parsed as unknown as CrewState };
@@ -1937,7 +1937,7 @@ export type LayoverDiscoveryRead =
     };
 
 /** The only sentence here not written by the server — the device reached nobody. */
-const DISCOVERY_UNREACHABLE = "We couldn't reach Portava. Check your connection and try again.";
+const DISCOVERY_UNREACHABLE = tr('layover.weCouldntReachPortavaCheckConnection');
 
 function toDiscoveryGem(row: Record<string, unknown>): LayoverDiscoveryGem | null {
   const id = typeof row.id === 'string' ? row.id : null;
@@ -2085,7 +2085,7 @@ export async function createMemoryFromLayover(sessionId: string): Promise<Layove
       body: '{}',
     });
   } catch {
-    return { ok: false, reason: 'unreachable', message: 'Could not reach Portava to save the Memory.' };
+    return { ok: false, reason: 'unreachable', message: tr('layover.couldNotReachPortavaSaveMemory') };
   }
   const json = await readJsonRecord(res);
   const serverMessage = stringField(json, 'message');
@@ -2095,13 +2095,13 @@ export async function createMemoryFromLayover(sessionId: string): Promise<Layove
       ? stringField(memory as Record<string, unknown>, 'id')
       : null;
     // A 2xx without the Memory it promises is a contract mismatch, not a saved Memory.
-    if (!memoryId) return { ok: false, reason: 'refused', message: 'The Memory could not be confirmed.' };
+    if (!memoryId) return { ok: false, reason: 'refused', message: tr('layover.theMemoryCouldNotConfirmed') };
     return { ok: true, memoryId, existing: json?.existing === true };
   }
-  if (res.status === 409) return { ok: false, reason: 'not_completed', message: serverMessage ?? 'Only a layover that ended with your flight can be kept as a Memory.' };
-  if (res.status === 404) return { ok: false, reason: 'gone', message: serverMessage ?? 'This layover could not be found.' };
-  if (res.status === 503) return { ok: false, reason: 'unavailable', message: serverMessage ?? 'The Memory could not be saved right now.' };
-  return { ok: false, reason: 'refused', message: serverMessage ?? 'The Memory could not be saved.' };
+  if (res.status === 409) return { ok: false, reason: 'not_completed', message: serverMessage ?? tr('layover.onlyLayoverEndedFlightCanKeptMemory') };
+  if (res.status === 404) return { ok: false, reason: 'gone', message: serverMessage ?? tr('layover.thisLayoverCouldNotFound') };
+  if (res.status === 503) return { ok: false, reason: 'unavailable', message: serverMessage ?? tr('layover.theMemoryCouldNotSavedRightNow') };
+  return { ok: false, reason: 'refused', message: serverMessage ?? tr('layover.theMemoryCouldNotSaved') };
 }
 
 // ── census-layover L30 / L173 — the traveller's own "left / back" reports ──────
@@ -2127,7 +2127,7 @@ export type LayoverCheckpointsRead =
   | { ok: false; reason: 'unavailable' | 'unreachable' | 'refused'; message: string };
 
 const CHECKPOINT_PRESENCES: readonly AirportPresence[] = ['landside', 'airside', 'unreported'];
-const CHECKPOINTS_UNREACHABLE = 'Could not reach Portava to load your check-ins.';
+const CHECKPOINTS_UNREACHABLE = tr('layover.couldNotReachPortavaLoadCheckIns');
 
 /** census L30 — what the store is, or why it could not be read. Never `[]` for a failure. */
 export async function getLayoverCheckpoints(sessionId: string): Promise<LayoverCheckpointsRead> {
@@ -2138,7 +2138,7 @@ export async function getLayoverCheckpoints(sessionId: string): Promise<LayoverC
     return { ok: false, reason: 'unreachable', message: CHECKPOINTS_UNREACHABLE };
   }
   const json = await readJsonRecord(res);
-  const message = stringField(json, 'message') ?? 'Your check-ins could not be loaded.';
+  const message = stringField(json, 'message') ?? tr('layover.yourCheckInsCouldNotLoaded');
   if (!res.ok) return { ok: false, reason: res.status === 503 ? 'unavailable' : 'refused', message };
   if (json?.available === false) return { ok: true, available: false };
   // A 200 that claims the store is on must carry the list and a presence it
@@ -2146,7 +2146,7 @@ export async function getLayoverCheckpoints(sessionId: string): Promise<LayoverC
   const rawList = json?.checkpoints;
   const airportPresence = presenceOf(json?.airportPresence);
   if (json?.available !== true || !Array.isArray(rawList) || airportPresence === null) {
-    return { ok: false, reason: 'refused', message: 'Your check-ins could not be read.' };
+    return { ok: false, reason: 'refused', message: tr('layover.yourCheckInsCouldNotRead') };
   }
   const checkpoints: LayoverCheckpointView[] = [];
   for (const c of rawList as unknown[]) {
@@ -2179,10 +2179,10 @@ export async function reportLayoverCheckpoint(
       body: JSON.stringify({ type, operationId }),
     });
   } catch {
-    return { ok: false, reason: 'unreachable', message: 'Could not reach Portava. Your check-in was not saved — try again.' };
+    return { ok: false, reason: 'unreachable', message: tr('layover.couldNotReachPortavaCheckNotSaved') };
   }
   const json = await readJsonRecord(res);
-  const message = stringField(json, 'message') ?? 'Your check-in was not saved.';
+  const message = stringField(json, 'message') ?? tr('layover.yourCheckNotSaved');
   if (res.ok && json?.ok === true) {
     return { ok: true, duplicate: json.duplicate === true, airportPresence: presenceOf(json.airportPresence), ...(json.safeReturn && typeof json.safeReturn==='object' ? {safeReturn:{ok:(json.safeReturn as Record<string,unknown>).ok===true,closed:(json.safeReturn as Record<string,unknown>).closed===true}} : {}) };
   }
@@ -2296,7 +2296,7 @@ export function toCreationConstraints(raw: unknown): LayoverCreationConstraints 
     return {
       stored: 'not_stored',
       reason: typeof c.reason === 'string' ? c.reason : 'unknown',
-      message: typeof c.message === 'string' ? c.message : 'Your bag and connection details could not be saved yet. Open your layover and set them there.',
+      message: typeof c.message === 'string' ? c.message : tr('layover.yourBagConnectionDetailsCouldNotSaved'),
       retryable: c.retryable === true,
     };
   }
@@ -2372,9 +2372,9 @@ export interface LayoverConstraintPatch {
   airportChangeRequired?: boolean | null;
 }
 
-const CONSTRAINTS_UNREACHABLE = "We couldn't reach Portava. Check your connection and try again.";
-const CONSTRAINTS_UNREADABLE = 'Your bag and connection details could not be loaded. Please try again.';
-const CONSTRAINTS_UNSAVED = 'Your bag and connection details could not be saved. Please try again.';
+const CONSTRAINTS_UNREACHABLE = tr('layover.weCouldntReachPortavaCheckConnection');
+const CONSTRAINTS_UNREADABLE = tr('layover.yourBagConnectionDetailsCouldNotLoaded');
+const CONSTRAINTS_UNSAVED = tr('layover.yourBagConnectionDetailsCouldNotSaved2');
 
 /** A 200 body that is actually the contract, or null. A partial body is not rendered as a full one. */
 function toConstraintsAnswer(json: Record<string, any>): LayoverConstraintsAnswer | null {
@@ -2462,7 +2462,7 @@ export async function updateLayoverConstraints(
     return {
       ok: false,
       reason: 'refused',
-      message: 'Your details may have been saved, but the answer could not be read. Pull to refresh.',
+      message: tr('layover.yourDetailsMayHaveBeenSavedBut'),
       retryable: true,
     };
   }
@@ -2551,7 +2551,7 @@ function intentCountsOf(v: unknown): PresenceIntentCounts | null {
   return out;
 }
 
-const INTENTS_UNREACHABLE = 'Could not reach Portava to load what people are open to.';
+const INTENTS_UNREACHABLE = tr('layover.couldNotReachPortavaLoadWhatPeople');
 
 export async function getPresenceIntents(sessionId: string): Promise<PresenceIntentsRead> {
   let res: Response;
@@ -2561,12 +2561,12 @@ export async function getPresenceIntents(sessionId: string): Promise<PresenceInt
     return { ok: false, reason: 'unreachable', message: INTENTS_UNREACHABLE };
   }
   const json = await readJsonRecord(res);
-  const message = stringField(json, 'message') ?? 'What people are open to could not be loaded.';
+  const message = stringField(json, 'message') ?? tr('layover.whatPeopleOpenCouldNotLoaded');
   if (!res.ok) return { ok: false, reason: res.status === 503 ? 'unavailable' : 'refused', message };
   if (json?.available === false) return { ok: true, available: false };
-  if (json?.available !== true) return { ok: false, reason: 'refused', message: 'What people are open to could not be read.' };
+  if (json?.available !== true) return { ok: false, reason: 'refused', message: tr('layover.whatPeopleOpenCouldNotRead') };
   const counts = json.counts === null ? null : intentCountsOf(json.counts);
-  if (json.counts !== null && counts === null) return { ok: false, reason: 'refused', message: 'What people are open to could not be read.' };
+  if (json.counts !== null && counts === null) return { ok: false, reason: 'refused', message: tr('layover.whatPeopleOpenCouldNotRead') };
   return {
     ok: true, available: true,
     own: json.own === null ? null : ownIntentsOf(json.own),
@@ -2580,10 +2580,10 @@ async function writeIntents(sessionId: string, init: RequestInit): Promise<Prese
   try {
     res = await authedFetch(airportUrl('sessions', sessionId, 'presence', 'intents'), init);
   } catch {
-    return { ok: false, reason: 'unreachable', message: 'Could not reach Portava. Nothing was changed — try again.' };
+    return { ok: false, reason: 'unreachable', message: tr('layover.couldNotReachPortavaNothingChangedTry') };
   }
   const json = await readJsonRecord(res);
-  const message = stringField(json, 'message') ?? 'That did not save.';
+  const message = stringField(json, 'message') ?? tr('layover.thatDidNotSave');
   if (res.ok && json?.ok === true) return { ok: true, own: json.own === null ? null : ownIntentsOf(json.own) };
   if (stringField(json, 'error') === 'feature_disabled') return { ok: false, reason: 'off', message };
   if (res.status === 409 && stringField(json, 'reason')?.startsWith('sharing')) return { ok: false, reason: 'not_sharing', message };
@@ -2689,14 +2689,14 @@ export type MapBudgetSimulationRead =
   | { ok: true; budgetMinutes: number; certifiedUsableMinutes: number; statement: string; stops: PlanStop[]; planFit: PlanFit }
   | { ok: false; reason: 'off' | 'refused' | 'invalid' | 'unavailable' | 'unreachable'; message: string };
 
-const SIMULATION_UNREADABLE = 'That budget could not be simulated, so your certified time is shown.';
+const SIMULATION_UNREADABLE = tr('layover.thatBudgetCouldNotSimulatedSoCertified');
 
 export async function simulateMapBudget(sessionId: string, budgetMinutes: number): Promise<MapBudgetSimulationRead> {
   let res: Response;
   try {
     res = await authedFetch(airportUrl('sessions', sessionId, 'simulate'), { method: 'POST', body: JSON.stringify({ budgetMinutes }) });
   } catch {
-    return { ok: false, reason: 'unreachable', message: 'Could not reach Portava to simulate that budget, so your certified time is shown.' };
+    return { ok: false, reason: 'unreachable', message: tr('layover.couldNotReachPortavaSimulateBudgetSo') };
   }
   const json = await readJsonRecord(res);
   const message = stringField(json, 'message') ?? SIMULATION_UNREADABLE;
@@ -2794,7 +2794,7 @@ export type AddFromRecommendationOutcome =
   | { ok: true; stops: StopsResponse }
   | { ok: false; reason: 'expired' | 'unavailable' | 'refused'; message: string };
 
-const ADD_UNREACHABLE = 'Could not add this idea. Please try again.';
+const ADD_UNREACHABLE = tr('layover.couldNotAddIdeaPleaseTryAgain');
 
 export async function addStopFromRecommendationOutcome(
   sessionId: string,
@@ -2897,7 +2897,7 @@ export type LayoverDecisionReplayRead =
   | { ok: false; kind: 'not_replayed'; reason: string; runningEngineVersion: string | null }
   | LayoverDecisionFailed;
 
-const DECISION_RECORD_UNREACHABLE = 'Could not reach Portava. Nothing was checked.';
+const DECISION_RECORD_UNREACHABLE = tr('layover.couldNotReachPortavaNothingChecked');
 
 function stringList(v: unknown): string[] {
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
@@ -2912,12 +2912,12 @@ async function decisionRead(url: string): Promise<{ ok: true; status: number; js
   }
   let json: Record<string, unknown> = {};
   try { json = (await res.json()) ?? {}; } catch { /* the status decides */ }
-  const message = typeof json.message === 'string' ? json.message : 'Portava could not answer that just now.';
+  const message = typeof json.message === 'string' ? json.message : tr('layover.portavaCouldNotAnswerJustNow');
   if (!res.ok) {
     if (res.status === 404 || json.error === 'not_found') return { ok: false, kind: 'gone', message, retryable: false };
     return { ok: false, kind: 'failed', message, retryable: json.retryable === true || res.status >= 500 };
   }
-  if (json.featureEnabled === false) return { ok: false, kind: 'disabled', message: 'Layover mode is not available right now.', retryable: false };
+  if (json.featureEnabled === false) return { ok: false, kind: 'disabled', message: tr('layover.layoverModeNotAvailableRightNow'), retryable: false };
   return { ok: true, status: res.status, json };
 }
 
@@ -2945,7 +2945,7 @@ export async function explainLayoverDecision(sessionId: string, snapshotId: stri
     return { ok: false, kind: 'not_explained', reason: typeof json.reason === 'string' ? json.reason : 'unknown', detail: stringList(json.detail) };
   }
   if (json.state === 'unavailable') return unavailableOf(json);
-  return { ok: false, kind: 'failed', message: 'Portava answered, but not with anything this version of the app can show.', retryable: false };
+  return { ok: false, kind: 'failed', message: tr('layover.portavaAnsweredButNotAnythingVersion'), retryable: false };
 }
 
 /** census L191 — re-run every stored answer of this layover under `engineVersion` and compare. */
@@ -2970,7 +2970,7 @@ export async function replayLayoverDecisions(sessionId: string, engineVersion: s
     };
   }
   if (json.state === 'unavailable') return unavailableOf(json);
-  return { ok: false, kind: 'failed', message: 'Portava answered, but not with anything this version of the app can show.', retryable: false };
+  return { ok: false, kind: 'failed', message: tr('layover.portavaAnsweredButNotAnythingVersion'), retryable: false };
 }
 
 /** L221: transmitted only after an explicit location-route press; never persisted by the server. */
@@ -2982,12 +2982,12 @@ export interface AbortReturnRoute {
   conveyances: Array<{ mode: string; minutes: number; interruptibility: string; endsAt: string | null }>;
 }
 
-import { routedCardOf, routedEnvelopeOf, type RoutedCardContract, type RoutedSafeEnvelope } from '../lib/layoverRoutedMap.ts';
+import { routedCardOf, routedEnvelopeOf, type RoutedCardContract, type RoutedSafeEnvelope } from '../lib/layoverRoutedMap.ts'; import { tr } from '../i18n/index.ts';
 
 export interface LayoverSafeReturnProductState { available:boolean; reason:string|null; certifiedDeadline:string|null; session:import('./safeReturn.ts').SafeReturnSession|null }
 export async function getLayoverSafeReturnProduct(sessionId:string):Promise<LayoverSafeReturnProductState> {
   const res=await authedFetch(airportUrl('sessions',sessionId,'safe-return'));
-  if (!res.ok) throw new Error('Safe Return could not be checked.');
+  if (!res.ok) throw new Error('Safe Return could not be checked.'); // i18n-ignore: the card that catches it has a text of its own
   return await res.json() as LayoverSafeReturnProductState;
 }
 
@@ -3053,7 +3053,7 @@ export async function getLayoverAnswerChanges(sessionId: string, from: string, t
       reasonCodesRemoved: stringList(diff.reasonCodesRemoved),
     };
   }
-  return { ok: false, kind: 'failed', message: 'Portava answered, but not with anything this version of the app can show.', retryable: false };
+  return { ok: false, kind: 'failed', message: tr('layover.portavaAnsweredButNotAnythingVersion'), retryable: false };
 }
 
 // ── census-layover L153 / L43 — the onward flight, as Trips last recorded it ──

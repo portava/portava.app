@@ -6,7 +6,7 @@
  * dialog, as in a test of one component, the browser's own question is asked.
  */
 import { Alert, Platform, type AlertButton } from 'react-native';
-import { webAlertInstalled, type AccountAlertOptions } from './webAlert.ts';
+import { webAlertInstalled, type AccountAlertOptions } from './webAlert.ts'; import { tr } from '../i18n/index.ts';
 
 /** At most two buttons: a browser's question has only OK and Cancel. */
 type Buttons = [AlertButton] | [AlertButton, AlertButton];
@@ -24,6 +24,6 @@ export function showAlert(...args: [title: string, message?: string, buttons?: B
   // The browser names its buttons itself, and "Cancel" can be the name of the act asked about ("Cancel meetup?").
   const no = buttons[0].style === 'cancel' ? 0 : 1;
   const yes = 1 - no;
-  const agreed = window.confirm?.(`${text}\n\nOK: ${buttons[yes].text}\nCancel: ${buttons[no].text}`);
+  const agreed = window.confirm?.(tr('ui.okCancel', { text, text2: buttons[yes].text ?? '', text3: buttons[no].text ?? '' }));
   buttons[agreed ? yes : no].onPress?.();
 }

@@ -24,7 +24,7 @@ import { searchUsers, type TravelerSearchResult } from '../services/follows.ts';
 import { Avatar } from './ui.tsx';
 import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
 import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx';
-import { GenerateHeaderSheet } from './events/GenerateHeaderSheet.tsx'; import { EventAttendancePanel } from './events/EventAttendancePanel.tsx'; import { EventCohostsPanel } from './events/EventCohostsPanel.tsx'; import { EventCancelControl } from './events/EventCancelControl.tsx';
+import { GenerateHeaderSheet } from './events/GenerateHeaderSheet.tsx'; import { EventAttendancePanel } from './events/EventAttendancePanel.tsx'; import { EventCohostsPanel } from './events/EventCohostsPanel.tsx'; import { EventCancelControl } from './events/EventCancelControl.tsx'; import { codeText, formatTime, tr } from '../i18n/index.ts'; import { trx } from '../i18n/rich.ts';
 
 interface Props {
   event: EventDetail;
@@ -37,7 +37,7 @@ interface Props {
 type Tab = 'requests' | 'attendees' | 'attendance' | 'cohosts' | 'waitlist' | 'invite' | 'controls';
 
 function travelerLabel(person: {displayName: string | null; handle: string | null} | null, index: number) {
-  return person?.displayName?.trim() || person?.handle?.trim() || `Traveler ${index + 1}`;
+  return person?.displayName?.trim() || person?.handle?.trim() || tr('ui.traveler', { index: index + 1 });
 }
 
 export function HostDashboardPanel(props: Props) {
@@ -124,7 +124,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
     try {
       await send();
     } catch {
-      if (mounted.current) Alert.alert(failure, 'Reopen the dashboard to check the result.');
+      if (mounted.current) Alert.alert(failure, tr('ui.reopenDashboardCheckResult'));
     } finally {
       decisionLock.current = false;
       if (mounted.current) setDeciding(null);
@@ -132,11 +132,11 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
   }
 
   function handleReview(userId: string, action: 'approve' | 'deny') {
-    return decide(userId, 'Decision not confirmed', async () => {
+    return decide(userId, tr('ui.decisionNotConfirmed'), async () => {
       const res = await reviewJoinRequest(event.id, userId, action);
       if (!mounted.current) return;
       if (!res.ok || res.data?.ok !== true || res.data.action !== action) {
-        Alert.alert('Decision not confirmed', res.message ?? 'Reopen the dashboard to check the request.');
+        Alert.alert(tr('ui.decisionNotConfirmed'), res.message ?? tr('ui.reopenDashboardCheckRequest'));
         return;
       }
       setRequests((prev) => prev.filter((r) => r.userId !== userId));
@@ -150,17 +150,17 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
       ? current.attendees.some(a => a.id === userId)
       : current.tab === 'waitlist' && role === 'banned' && current.waitlist.some(w => w.userId === userId);
     if (!canAssign || userId === event.hostId || !stillListed) return;
-    return decide(userId, 'Role change not confirmed', async () => {
+    return decide(userId, tr('ui.roleChangeNotConfirmed'), async () => {
       const res = await assignEventRole(event.id, userId, role);
       if (!mounted.current) return;
       if (!res.ok || res.data?.ok !== true || res.data.userId !== userId || res.data.role !== role) {
-        Alert.alert('Role change not confirmed', res.message ?? 'Reopen the dashboard to check this person’s role.');
+        Alert.alert(tr('ui.roleChangeNotConfirmed'), res.message ?? tr('ui.reopenDashboardCheckPersonsRole'));
         return;
       }
       if (role === 'banned') {
         setWaitlist(previous => previous.filter(w => w.userId !== userId));
       } else {
-        Alert.alert('Done', `User promoted to ${role.replace('_', ' ')}`);
+        Alert.alert(tr('common.done'), role === 'co_host' ? tr('ui.userPromotedToCoHost') : tr('ui.userPromotedToModerator'));
       }
       onRefresh();
     });
@@ -173,9 +173,9 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
       : current.attendees.findIndex(a => a.id === userId);
     if (index < 0 || !mounted.current || decisionLock.current) return;
     const person = current.tab === 'waitlist' ? current.waitlist[index].user : current.attendees[index];
-    Alert.alert(`Ban ${travelerLabel(person, index)}?`, 'This will remove them from the event and prevent them from rejoining.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Ban', style: 'destructive', onPress: () => { void changeRole(userId, 'banned'); } },
+    Alert.alert(tr('ui.ban', { travelerLabel: travelerLabel(person, index) }), tr('ui.thisWillRemoveThemFromEventPrevent'), [
+      { text: tr('common.cancel'), style: 'cancel' },
+      { text: tr('ui.ban2'), style: 'destructive', onPress: () => { void changeRole(userId, 'banned'); } },
     ]);
   }
 
@@ -185,7 +185,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
 
   async function handleRemoveRole(userId: string) {
     const res = await removeEventRole(event.id, userId);
-    if (!res.ok) Alert.alert('Error', res.message ?? 'Failed');
+    if (!res.ok) Alert.alert(tr('common.error'), res.message ?? tr('ui.failed'));
     else onRefresh();
   }
 
@@ -194,25 +194,25 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
     setPosting(true);
     const res = await postEventUpdate(event.id, updateBody.trim(), true);
     setPosting(false);
-    if (!res.ok) Alert.alert('Error', res.message ?? 'Failed');
-    else { setUpdateBody(''); Alert.alert('Posted!', 'Your pinned update has been sent to attendees.'); }
+    if (!res.ok) Alert.alert(tr('common.error'), res.message ?? tr('ui.failed'));
+    else { setUpdateBody(''); Alert.alert(tr('ui.posted'), tr('ui.yourPinnedUpdateHasBeenSentAttendees')); }
   }
 
   async function handleStateChange(newState: 'open' | 'started' | 'completed' | 'cancelled') {
     const labels: Record<string, string> = {
-      open: 'Open event to RSVPs',
-      started: 'Mark as started',
-      completed: 'Mark as completed',
-      cancelled: 'Cancel event',
+      open: tr('ui.openEventToRsvps'),
+      started: tr('ui.markAsStarted'),
+      completed: tr('ui.markAsCompleted'),
+      cancelled: tr('ui.cancelEvent'),
     };
-    Alert.alert(labels[newState] ?? 'Change state', 'Are you sure?', [
-      { text: 'No', style: 'cancel' },
+    Alert.alert(labels[newState] ?? tr('ui.changeState'), tr('ui.areYouSure'), [
+      { text: tr('common.no'), style: 'cancel' },
       {
-        text: 'Yes',
+        text: tr('common.yes'),
         style: newState === 'cancelled' ? 'destructive' : 'default',
         onPress: async () => {
           const res = newState === 'completed' ? await completeEvent(event.id) : await updateEvent(event.id, { state: newState }); // POST /complete awards attendance trust, stamps and review prompts; PATCH skipped them
-          if (!res.ok) Alert.alert('Error', res.message ?? 'Failed');
+          if (!res.ok) Alert.alert(tr('common.error'), res.message ?? tr('ui.failed'));
           else onRefresh();
         },
       },
@@ -220,27 +220,27 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
   }
 
   async function handlePostpone() {
-    Alert.alert('Postpone event', 'This will revert the event to draft so you can reschedule it.', [
-      { text: 'Cancel', style: 'cancel' },
+    Alert.alert(tr('ui.postponeEvent'), tr('ui.thisWillRevertEventDraftSoCan'), [
+      { text: tr('common.cancel'), style: 'cancel' },
       {
-        text: 'Postpone',
+        text: tr('ui.postpone'),
         onPress: async () => {
           const res = await postponeEvent(event.id);
-          if (!res.ok) Alert.alert('Error', res.message ?? 'Failed');
-          else { Alert.alert('Postponed', 'Event moved to draft. Update the date and republish.'); onRefresh(); }
+          if (!res.ok) Alert.alert(tr('common.error'), res.message ?? tr('ui.failed'));
+          else { Alert.alert(tr('ui.postponed'), tr('ui.eventMovedDraftUpdateDateRepublish')); onRefresh(); }
         },
       },
     ]);
   }
 
   async function handleArchive() {
-    Alert.alert('Archive event', 'The event will be hidden from all browsing. This cannot be undone.', [
-      { text: 'Cancel', style: 'cancel' },
+    Alert.alert(tr('ui.archiveEvent'), tr('ui.theEventWillHiddenFromAllBrowsing'), [
+      { text: tr('common.cancel'), style: 'cancel' },
       {
-        text: 'Archive', style: 'destructive',
+        text: tr('ui.archive'), style: 'destructive',
         onPress: async () => {
           const res = await archiveEvent(event.id);
-          if (!res.ok) Alert.alert('Error', res.message ?? 'Failed');
+          if (!res.ok) Alert.alert(tr('common.error'), res.message ?? tr('ui.failed'));
           else onRefresh();
         },
       },
@@ -250,7 +250,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
   async function handleToggleRsvp() {
     const isOpen = !event.rsvpClosed;
     const res = isOpen ? await closeRsvps(event.id) : await reopenRsvps(event.id);
-    if (!res.ok) Alert.alert('Error', res.message ?? 'Failed');
+    if (!res.ok) Alert.alert(tr('common.error'), res.message ?? tr('ui.failed'));
     else onRefresh();
   }
 
@@ -267,16 +267,16 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
     setInviteSending(userId);
     const res = await inviteUserToEvent(event.id, userId);
     setInviteSending(null);
-    if (!res.ok) Alert.alert('Error', res.message ?? 'Could not send invite');
+    if (!res.ok) Alert.alert(tr('common.error'), res.message ?? tr('ui.couldNotSendInvite'));
     else setInvitedIds((prev) => new Set([...prev, userId]));
   }
 
   const TABS: { key: Tab; label: string }[] = [
-    { key: 'requests',  label: `Requests${requests.length ? ` (${requests.length})` : ''}` },
-    { key: 'attendees', label: 'Attendees' }, { key: 'attendance', label: 'Attendance' }, { key: 'cohosts', label: 'Co-hosts' },
-    { key: 'waitlist',  label: 'Waitlist' },
-    { key: 'invite',    label: 'Invite' },
-    { key: 'controls',  label: 'Controls' },
+    { key: 'requests',  label: requests.length ? tr('ui.requestsCount', { count: requests.length }) : tr('ui.requests') },
+    { key: 'attendees', label: tr('ui.attendees') }, { key: 'attendance', label: tr('ui.attendance') }, { key: 'cohosts', label: tr('ui.coHosts') },
+    { key: 'waitlist',  label: tr('ui.waitlist') },
+    { key: 'invite',    label: tr('common.invite') },
+    { key: 'controls',  label: tr('ui.controls') },
   ];
 
   return (
@@ -285,8 +285,8 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
         <View style={s.panel}>
           {/* Header */}
           <View style={s.head}>
-            <Text style={s.headTitle}>Host Dashboard</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close host dashboard" onPress={onDismiss} hitSlop={12}><X size={20} color={color.ink} /></Pressable>
+            <Text style={s.headTitle}>{tr('ui.hostDashboard')}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('ui.closeHostDashboard')} onPress={onDismiss} hitSlop={12}><X size={20} color={color.ink} /></Pressable>
           </View>
 
           {/* Tabs */}
@@ -315,12 +315,12 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                 <ActivityIndicator color={color.signal} style={{ marginTop: space.xl }} />
               ) : requestsFailed ? (
                 <View style={s.empty}>
-                  <Text accessibilityRole="alert" style={s.emptyText}>Couldn't load join requests.</Text>
-                  <Pressable accessibilityRole="button" onPress={loadRequests}><Text>Retry join requests</Text></Pressable>
+                  <Text accessibilityRole="alert" style={s.emptyText}>{tr('ui.couldntLoadJoinRequests')}</Text>
+                  <Pressable accessibilityRole="button" onPress={loadRequests}><Text>{tr('ui.retryJoinRequests')}</Text></Pressable>
                 </View>
               ) : requests.length === 0 ? (
                 <View style={s.empty}>
-                  <Text style={s.emptyText}>No pending requests</Text>
+                  <Text style={s.emptyText}>{tr('ui.noPendingRequests')}</Text>
                 </View>
               ) : (
                 requests.map((r, index) => (
@@ -332,13 +332,13 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                     </View>
                     <View style={s.requestActions}>
                       <Pressable style={s.approveBtn}
-                        accessibilityRole="button" accessibilityLabel={`Approve request from ${travelerLabel(r.user, index)}`}
+                        accessibilityRole="button" accessibilityLabel={tr('ui.approveRequestFrom', { travelerLabel: travelerLabel(r.user, index) })}
                         disabled={deciding !== null} accessibilityState={{ disabled: deciding !== null, busy: deciding === r.userId }}
                         onPress={() => handleReview(r.userId, 'approve')}>
                         <Check size={16} color='#16A34A' />
                       </Pressable>
                       <Pressable style={s.denyBtn}
-                        accessibilityRole="button" accessibilityLabel={`Deny request from ${travelerLabel(r.user, index)}`}
+                        accessibilityRole="button" accessibilityLabel={tr('ui.denyRequestFrom', { travelerLabel: travelerLabel(r.user, index) })}
                         disabled={deciding !== null} accessibilityState={{ disabled: deciding !== null, busy: deciding === r.userId }}
                         onPress={() => handleReview(r.userId, 'deny')}>
                         <XIcon size={16} color='#DC2626' />
@@ -353,7 +353,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
             {tab === 'attendees' && (
               <>
                 {event.goingAttendees.length === 0 ? (
-                  <View style={s.empty}><Text style={s.emptyText}>No attendees yet</Text></View>
+                  <View style={s.empty}><Text style={s.emptyText}>{tr('ui.noAttendeesYet')}</Text></View>
                 ) : (
                   event.goingAttendees.map((a, index) => (
                     <View key={a.id} style={s.attendeeRow}>
@@ -363,19 +363,19 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                       </Text>
                       {canAssign && a.id !== event.hostId && <View style={s.attendeeActions}>
                         <Pressable style={s.iconBtn}
-                          accessibilityRole="button" accessibilityLabel={`Make ${travelerLabel(a, index)} a co-host`}
+                          accessibilityRole="button" accessibilityLabel={tr('ui.makeACoHost', { travelerLabel: travelerLabel(a, index) })}
                           disabled={deciding !== null} accessibilityState={{ disabled: deciding !== null, busy: deciding === a.id }}
                           onPress={() => handlePromote(a.id, 'co_host')} hitSlop={6}>
                           <Crown size={15} color='#D97706' />
                         </Pressable>
                         <Pressable style={s.iconBtn}
-                          accessibilityRole="button" accessibilityLabel={`Make ${travelerLabel(a, index)} a moderator`}
+                          accessibilityRole="button" accessibilityLabel={tr('ui.makeAModerator', { travelerLabel: travelerLabel(a, index) })}
                           disabled={deciding !== null} accessibilityState={{ disabled: deciding !== null, busy: deciding === a.id }}
                           onPress={() => handlePromote(a.id, 'moderator')} hitSlop={6}>
                           <Shield size={15} color='#7C3AED' />
                         </Pressable>
                         <Pressable style={s.iconBtn}
-                          accessibilityRole="button" accessibilityLabel={`Ban ${travelerLabel(a, index)} from this event`}
+                          accessibilityRole="button" accessibilityLabel={tr('ui.banFromThisEvent', { travelerLabel: travelerLabel(a, index) })}
                           disabled={deciding !== null} accessibilityState={{ disabled: deciding !== null, busy: deciding === a.id }}
                           onPress={() => handleBan(a.id)} hitSlop={6}>
                           <UserX size={15} color='#DC2626' />
@@ -385,7 +385,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                   ))
                 )}
                 {canAssign && <Text style={s.sectionNote}>
-                  Crown = co-host · Shield = moderator · ✕ = ban
+                  {tr('ui.crownCoHostShieldModeratorBan')}
                 </Text>}
               </>
             )}
@@ -396,17 +396,17 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                 <ActivityIndicator color={color.signal} style={{ marginTop: space.xl }} />
               ) : waitlistFailed ? (
                 <View style={s.empty}>
-                  <Text accessibilityRole="alert" style={s.emptyText}>Couldn't load waitlist.</Text>
-                  <Pressable accessibilityRole="button" onPress={loadWaitlist}><Text>Retry waitlist</Text></Pressable>
+                  <Text accessibilityRole="alert" style={s.emptyText}>{tr('ui.couldntLoadWaitlist')}</Text>
+                  <Pressable accessibilityRole="button" onPress={loadWaitlist}><Text>{tr('ui.retryWaitlist')}</Text></Pressable>
                 </View>
               ) : waitlist.length === 0 ? (
-                <View style={s.empty}><Text style={s.emptyText}>Waitlist is empty</Text></View>
+                <View style={s.empty}><Text style={s.emptyText}>{tr('ui.waitlistIsEmpty')}</Text></View>
               ) : (
                 <>
                   <View style={s.waitlistInfo}>
                     <Clock size={18} color='#2563EB' />
                     <Text style={s.waitlistInfoText}>
-                      When a spot opens, the next person is automatically offered 24 h to accept.
+                      {tr('ui.whenSpotOpensNextPersonAutomatically')}
                     </Text>
                   </View>
                   {waitlist.map((entry, index) => (
@@ -421,12 +421,12 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                         </Text>
                         {entry.offerExpiresAt ? (
                           <Text style={s.waitlistOfferText}>
-                            Offer expires {new Date(entry.offerExpiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            {tr('ui.offerExpires', { time: formatTime(entry.offerExpiresAt, { hour: '2-digit', minute: '2-digit' }) })}
                           </Text>
                         ) : null}
                       </View>
                       {canAssign && entry.userId !== event.hostId && <Pressable style={s.iconBtn}
-                        accessibilityRole="button" accessibilityLabel={`Ban ${travelerLabel(entry.user, index)} from this event`}
+                        accessibilityRole="button" accessibilityLabel={tr('ui.banFromThisEvent', { travelerLabel: travelerLabel(entry.user, index) })}
                         disabled={deciding !== null} accessibilityState={{ disabled: deciding !== null, busy: deciding === entry.userId }}
                         onPress={() => handleBan(entry.userId)} hitSlop={6}>
                         <UserX size={15} color='#DC2626' />
@@ -442,16 +442,16 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
               <>
                 <TextInput
                   style={s.updateInput}
-                  placeholder="Search by name or @handle…"
+                  placeholder={tr('ui.searchNameHandle')}
                   placeholderTextColor={color.faint}
                   value={inviteQuery}
                   onChangeText={handleInviteSearch}
                   autoCapitalize="none"
                   autoCorrect={false}
                 />
-                {inviteSearching && <ActivityIndicator color={color.signal} style={{ marginTop: space.md }} />}{!inviteSearching && inviteFailed && (<View style={s.empty}><Text style={s.emptyText}>We couldn't search travelers just now.</Text><Pressable style={[s.inviteBtn, { marginTop: space.sm }]} onPress={() => { void handleInviteSearch(inviteQuery); }} accessibilityRole="button" accessibilityLabel="Retry"><Text style={s.inviteBtnText}>Try again</Text></Pressable></View>)}
+                {inviteSearching && <ActivityIndicator color={color.signal} style={{ marginTop: space.md }} />}{!inviteSearching && inviteFailed && (<View style={s.empty}><Text style={s.emptyText}>{tr('ui.weCouldntSearchTravelersJustNow')}</Text><Pressable style={[s.inviteBtn, { marginTop: space.sm }]} onPress={() => { void handleInviteSearch(inviteQuery); }} accessibilityRole="button" accessibilityLabel={tr('common.retry')}><Text style={s.inviteBtnText}>{tr('common.tryAgain')}</Text></Pressable></View>)}
                 {!inviteSearching && !inviteFailed && inviteQuery.length >= 2 && inviteResults.length === 0 && (
-                  <View style={s.empty}><Text style={s.emptyText}>No users found</Text></View>
+                  <View style={s.empty}><Text style={s.emptyText}>{tr('ui.noUsersFound')}</Text></View>
                 )}
                 {inviteResults.map((u) => (
                   <View key={u.id} style={s.attendeeRow}>
@@ -462,7 +462,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                     </View>
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={invitedIds.has(u.id) ? 'Sent' : 'Invite'}
+                      accessibilityLabel={invitedIds.has(u.id) ? tr('ui.sent') : tr('common.invite')}
                       accessibilityState={{ busy: Boolean(inviteSending === u.id) }}
                       style={[s.inviteBtn, invitedIds.has(u.id) && s.inviteBtnSent]}
                       onPress={() => !invitedIds.has(u.id) && handleSendInvite(u.id)}
@@ -470,7 +470,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                     >
                       {inviteSending === u.id
                         ? <ActivityIndicator size="small" color={color.onInk} />
-                        : <Text style={s.inviteBtnText}>{invitedIds.has(u.id) ? 'Sent ✓' : 'Invite'}</Text>
+                        : <Text style={s.inviteBtnText}>{invitedIds.has(u.id) ? tr('ui.sent2') : tr('common.invite')}</Text>
                       }
                     </Pressable>
                   </View>
@@ -488,26 +488,26 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                     accessibilityRole="button"
                     testID="host-edit-details"
                   >
-                    <Text style={s.stateBtnText}>Edit details</Text>
+                    <Text style={s.stateBtnText}>{tr('ui.editDetails')}</Text>
                   </Pressable>
                 )}
-                <Text style={s.controlsLabel}>Event state</Text>
-                <Text style={s.stateCurrent}>Current: <Text style={{ fontWeight: '700' }}>{event.state}</Text></Text>
+                <Text style={s.controlsLabel}>{tr('ui.eventState')}</Text>
+                <Text style={s.stateCurrent}>{trx('ui.current', { state: <Text style={{ fontWeight: '700' }}>{EVENT_STATE[event.state] ?? codeText(event.state)}</Text> })}</Text>
 
                 <View style={s.stateButtons}>
                   {event.state === 'draft' && (
                     <Pressable style={s.stateBtn} onPress={() => handleStateChange('open')}>
-                      <Text style={s.stateBtnText}>Publish (Open)</Text>
+                      <Text style={s.stateBtnText}>{tr('ui.publishOpen')}</Text>
                     </Pressable>
                   )}
                   {['open', 'full', 'waitlist'].includes(event.state) && (
                     <Text style={s.sectionNote} testID="host-start-note">{startTransitionOn
-                      ? 'The event switches to Happening now at its start time. Attendance and Mark as completed open then.'
-                      : "Events don't start automatically yet, so attendance marking and completion aren't available."}</Text>
+                      ? tr('ui.theEventSwitchesHappeningNowStartTime')
+                      : tr('ui.eventsDontStartAutomaticallyYetSoAttendance')}</Text>
                   )}
                   {event.state === 'started' && (
                     <Pressable style={s.stateBtn} onPress={() => handleStateChange('completed')}>
-                      <Text style={s.stateBtnText}>Mark as completed</Text>
+                      <Text style={s.stateBtnText}>{tr('ui.markAsCompleted')}</Text>
                     </Pressable>
                   )}
                   {!['cancelled', 'completed', 'archived'].includes(event.state) && (
@@ -517,22 +517,22 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                   )}
                   {['open', 'started'].includes(event.state) && (
                     <Pressable style={s.stateBtn} onPress={handlePostpone}>
-                      <Text style={s.stateBtnText}>Postpone (back to draft)</Text>
+                      <Text style={s.stateBtnText}>{tr('ui.postponeBackToDraft')}</Text>
                     </Pressable>
                   )}
                   {!['archived', 'draft'].includes(event.state) && (
                     <Pressable style={[s.stateBtn, s.stateBtnDanger]} onPress={handleArchive}>
-                      <Text style={[s.stateBtnText, { color: '#DC2626' }]}>Archive event</Text>
+                      <Text style={[s.stateBtnText, { color: '#DC2626' }]}>{tr('ui.archiveEvent')}</Text>
                     </Pressable>
                   )}
                 </View>
 
                 {['open', 'started'].includes(event.state) && (
                   <>
-                    <Text style={[s.controlsLabel, { marginTop: space.lg }]}>RSVPs</Text>
+                    <Text style={[s.controlsLabel, { marginTop: space.lg }]}>{tr('ui.rsvps')}</Text>
                     <Pressable style={[s.stateBtn, event.rsvpClosed ? s.stateBtnActive : {}]} onPress={handleToggleRsvp}>
                       <Text style={s.stateBtnText}>
-                        {event.rsvpClosed ? 'Reopen RSVPs' : 'Close RSVPs'}
+                        {event.rsvpClosed ? tr('ui.reopenRsvps') : tr('ui.closeRsvps')}
                       </Text>
                     </Pressable>
                   </>
@@ -541,30 +541,30 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                 {/* ── AI header image ── */}
                 {aiHeadersEnabled && (
                   <>
-                    <Text style={[s.controlsLabel, { marginTop: space.lg }]}>Header image</Text>
+                    <Text style={[s.controlsLabel, { marginTop: space.lg }]}>{tr('ui.headerImage')}</Text>
                     <Pressable
                       style={[s.stateBtn, s.stateBtnAi]}
                       onPress={() => setGenerateSheetVisible(true)}
                     >
                       <Sparkles size={15} color={color.signal} />
-                      <Text style={[s.stateBtnText, { color: color.signal }]}>Generate header image with AI</Text>
+                      <Text style={[s.stateBtnText, { color: color.signal }]}>{tr('ui.generateHeaderImageAi')}</Text>
                     </Pressable>
                     {event.coverUrl ? (
                       <Text style={s.aiNote}>
-                        Your event already has a header image. Accepting a new AI image will replace it.
+                        {tr('ui.yourEventAlreadyHasHeaderImageAccepting')}
                       </Text>
                     ) : (
                       <Text style={s.aiNote}>
-                        AI will create a header image based on your event title, category, and location.
+                        {tr('ui.aiWillCreateHeaderImageBasedEvent')}
                       </Text>
                     )}
                   </>
                 )}
 
-                <Text style={[s.controlsLabel, { marginTop: space.lg }]}>Post update</Text>
+                <Text style={[s.controlsLabel, { marginTop: space.lg }]}>{tr('ui.postUpdate')}</Text>
                 <TextInput
                   style={s.updateInput}
-                  placeholder="Announce a change, reminder, or note…"
+                  placeholder={tr('ui.announceChangeReminderNote')}
                   placeholderTextColor={color.faint}
                   value={updateBody}
                   onChangeText={setUpdateBody}
@@ -578,7 +578,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                   onPress={handlePostUpdate}
                   disabled={!updateBody.trim() || posting}
                 >
-                  <Text style={s.postBtnText}>{posting ? 'Posting…' : 'Post & notify attendees'}</Text>
+                  <Text style={s.postBtnText}>{posting ? tr('ui.posting') : tr('ui.postNotifyAttendees')}</Text>
                 </Pressable>
               </>
             )}
@@ -648,3 +648,8 @@ const s = StyleSheet.create({
   stateBtnAi:     { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xs, backgroundColor: '#F0F7FF', borderColor: '#BAE0FF' },
   aiNote:         { ...t.small, color: color.faint, textAlign: 'center' },
 });
+
+const EVENT_STATE: Record<EventDetail['state'], string> = {
+  draft: tr('ui.eventStateDraft'), open: tr('ui.eventStateOpen'), full: tr('ui.eventStateFull'), waitlist: tr('ui.eventStateWaitlist'),
+  started: tr('ui.eventStateStarted'), completed: tr('ui.eventStateCompleted'), cancelled: tr('ui.eventStateCancelled'), archived: tr('ui.eventStateArchived'),
+};

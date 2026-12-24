@@ -11,7 +11,7 @@ import {
   groupRecap,
   groupUploads,
   viewGroupUpload,
-} from "../../services/roamOutings.ts";
+} from "../../services/roamOutings.ts"; import { formatDateTime, tr } from '../../i18n/index.ts'; import { failureWords } from '../../lib/failureWords.ts'; import { mediaWord } from './roamWords.ts';
 export function GroupRecapMedia({
   id,
   viewer,
@@ -75,7 +75,7 @@ export function GroupRecapMedia({
       await work(current);
     } catch (e) {
       if (current())
-        setMessage(e instanceof Error ? e.message : "Group media unavailable.");
+        setMessage(e instanceof Error ? failureWords(e.message) : tr('gems.groupMediaUnavailable'));
     } finally {
       locked.current = false;
       setBusy(false);
@@ -89,7 +89,7 @@ export function GroupRecapMedia({
     if (current()) {
       setItems(r.items);
       setUploads(null);
-      setMessage("Added to the outing group.");
+      setMessage(tr('gems.addedOutingGroup'));
     }
   }
   return (
@@ -97,7 +97,7 @@ export function GroupRecapMedia({
       {items.map((item) => (
         <Button
           key={item.id}
-          title={"View group " + item.kind}
+          title={tr('gems.viewGroup', { kind: mediaWord(item.kind) })}
           disabled={busy}
           onPress={() =>
             void run(async (current) => {
@@ -117,7 +117,7 @@ export function GroupRecapMedia({
         (media.kind === "image" ? (
           <Image
             source={{ ...media.source, cache: "reload" }}
-            accessibilityLabel="Group contribution"
+            accessibilityLabel={tr('gems.groupContribution')}
             resizeMode="contain"
             style={{ height: 250 }}
           />
@@ -131,7 +131,7 @@ export function GroupRecapMedia({
         ))}
       {canAttach && (
         <Button
-          title="Add group-only media"
+          title={tr('gems.addGroupOnlyMedia')}
           disabled={busy}
           onPress={() =>
             void run(async (current) => {
@@ -143,7 +143,7 @@ export function GroupRecapMedia({
       )}
       {canAttach && uploads?.uploadEnabled && (
         <Button
-          title="Upload from my library to the group"
+          title={tr('gems.uploadFromMyLibraryGroup')}
           disabled={busy}
           onPress={() =>
             void run(async (current) => {
@@ -163,7 +163,7 @@ export function GroupRecapMedia({
                 );
               if (!current()) return;
               if (!result.ok || !result.url?.startsWith("post-media/"))
-                throw Error(result.message ?? "Upload unavailable.");
+                throw Error(result.message ?? tr('gems.uploadUnavailable'));
               await attach(result.url.slice("post-media/".length), current);
             })
           }
@@ -175,10 +175,10 @@ export function GroupRecapMedia({
             key={a.path}
             disabled={busy}
             title={
-              "Attach my " +
-              a.kind +
-              " · " +
-              new Date(a.created_at).toLocaleString()
+              tr('gems.attachMy', { kind: mediaWord(a.kind), dateTime: formatDateTime(a.created_at) }
+
+
+)
             }
             onPress={() => void run((current) => attach(a.path, current))}
           />

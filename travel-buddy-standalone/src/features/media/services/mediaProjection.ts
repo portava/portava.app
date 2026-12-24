@@ -181,10 +181,10 @@ const TIME_CONFIDENCE_BANDS: readonly TimeConfidenceBand[] = [
 ];
 /** Honest per-band defaults, used when the server omits label / render class. */
 const TIME_BAND_LABEL: Record<TimeBandKind, string> = {
-  earlier: 'Earlier',
-  now: 'Now',
-  typical: 'Typically',
-  likelyNext: 'Likely next',
+  earlier: tr('media.earlier'),
+  now: tr('media.lensNow'),
+  typical: tr('media.bandTypically'),
+  likelyNext: tr('media.likelyNext'),
 };
 const TIME_BAND_RENDER_CLASS: Record<TimeBandKind, TimeBandRenderClass> = {
   earlier: 'observed',
@@ -327,12 +327,12 @@ export function mapMediaProjection(raw: unknown): MediaProjection {
       ? {
           id: asString(co.id) ?? '',
           displayName:
-            asString(co.name) ?? asString(co.displayName) ?? asString(co.username) ?? 'Contributor',
+            asString(co.name) ?? asString(co.displayName) ?? asString(co.username) ?? tr('media.contributor'),
           username: asString(co.username),
           avatarUrl: asString(co.avatarUrl),
           verified: asBool(co.verified),
           // Prefer an explicit trust label; else surface an official badge honestly.
-          trustLabel: asString(co.trustLabel) ?? (asBool(co.isOfficial) ? 'Official' : null),
+          trustLabel: asString(co.trustLabel) ?? (asBool(co.isOfficial) ? tr('media.official') : null),
         }
       : null,
     place: placeId != null || placeName != null ? { id: placeId, name: placeName } : null,
@@ -412,7 +412,7 @@ function mapForYouNow(raw: unknown): ForYouNowItem | null {
   if (!category) return null;
   const count =
     asNumber(raw.count) ?? asNumber(raw.freshPerspectives) ?? asNumber(raw.totalPerspectives) ?? 0;
-  const isGem = category.toLowerCase().includes('gem');
+  const isGem = /gem/i.test(`${asString(raw.category) ?? ''} ${category}`); // the code says it in every language, the label only in English
   return {
     id: asString(raw.id) ?? asString(raw.category) ?? category,
     category,
@@ -441,7 +441,7 @@ function mapChangingNow(raw: unknown): ChangingNowItem | null {
   return {
     id: asString(raw.id) ?? asString(raw.placeId) ?? title,
     title,
-    subtitle: asString(raw.subtitle) ?? crowd,
+    subtitle: asString(raw.subtitle) ?? (crowd && codeText(crowd)),
     state,
     trend: raw.trend != null ? oneOf<ActivityTrend>(raw.trend, TRENDS, 'steady') : null,
     freshness: freshnessClass(raw.freshness),
@@ -610,8 +610,8 @@ export function isPlaceViewEmpty(view: PlaceCurrentView | null): boolean {
 }
 
 function titleCase(s: string): string {
-  const t = s.trim().replace(/_/g, ' ');
-  return t.length === 0 ? t : t.charAt(0).toUpperCase() + t.slice(1);
+  // The crowd level is a code of the server ('winding_down'), looked up in the person's language.
+  return codeLabel(s.trim());
 }
 
 /**
@@ -635,7 +635,7 @@ export function mapExperienceProjection(raw: unknown): MediaExperienceProjection
   if (!id) return null;
   const kind = asString(raw.kind);
   const title =
-    asString(raw.title) ?? (kind === 'trip' ? 'Trip' : kind === 'event' ? 'Event' : 'Experience');
+    asString(raw.title) ?? (kind === 'trip' ? tr('media.trip') : kind === 'event' ? tr('media.event') : tr('media.experience'));
   // Only an explicit lifecycle STRING becomes currentState; the live-claim object does not.
   const currentState =
     typeof raw.currentState === 'string'
@@ -734,11 +734,11 @@ function mapContributor(raw: unknown): MediaContributor | null {
   return {
     id,
     displayName:
-      asString(raw.name) ?? asString(raw.displayName) ?? asString(raw.username) ?? 'Contributor',
+      asString(raw.name) ?? asString(raw.displayName) ?? asString(raw.username) ?? tr('media.contributor'),
     username: asString(raw.username),
     avatarUrl: asString(raw.avatarUrl),
     verified: asBool(raw.verified),
-    trustLabel: asString(raw.trustLabel) ?? (asBool(raw.isOfficial) ? 'Official' : null),
+    trustLabel: asString(raw.trustLabel) ?? (asBool(raw.isOfficial) ? tr('media.official') : null),
   };
 }
 
@@ -1042,7 +1042,7 @@ async function getJson<T>(
 ): Promise<ProjectionResult<T>> {
   const token = await freshToken();
   if (!token) {
-    return { ok: false, data: null, errorKind: 'auth', message: 'Not authenticated' };
+    return { ok: false, data: null, errorKind: 'auth', message: tr('media.notAuthenticated') };
   }
   try {
     const res = await fetch(`${apiBase()}${path}`, {
@@ -1050,11 +1050,11 @@ async function getJson<T>(
       signal: opts?.signal,
     });
     if (res.status === 401 || res.status === 403) {
-      return { ok: false, data: null, errorKind: 'auth', accessDenied: true, message: 'Unauthorized' };
+      return { ok: false, data: null, errorKind: 'auth', accessDenied: true, message: tr('media.unauthorized') };
     }
     if (res.status === 404) {
       // Route not present (parallel backend PR not deployed) → treat as empty.
-      return { ok: false, data: null, errorKind: 'empty', message: 'Not available yet' };
+      return { ok: false, data: null, errorKind: 'empty', message: tr('media.notAvailableYet') };
     }
     if (!res.ok) {
       return { ok: false, data: null, errorKind: 'server', message: `HTTP ${res.status}` };
@@ -1064,7 +1064,7 @@ async function getJson<T>(
       body = await res.json();
     } catch {
       // 200 with a non-JSON / empty body → degrade to empty, don't throw.
-      return { ok: false, data: null, errorKind: 'empty', message: 'Empty response' };
+      return { ok: false, data: null, errorKind: 'empty', message: tr('media.emptyResponse') };
     }
     return { ok: true, data: map(body) };
   } catch (err) {
@@ -1080,7 +1080,7 @@ function classifyFetchError(err: unknown): ProjectionErrorKind {
   return 'unknown';
 }
 function errMessage(err: unknown): string {
-  return err instanceof Error ? err.message : 'Unknown error';
+  return err instanceof Error ? err.message : tr('media.unknownError');
 }
 
 // ── Public fetchers (§43) ─────────────────────────────────────────────────────
@@ -1187,7 +1187,7 @@ export async function fetchExperiencesByIds(
   // id failed at the transport level do we surface the error so the lens can
   // show a retry rather than a misleading "no experiences".
   if (data.length === 0 && firstErr !== null && results.every((r) => !r.ok)) {
-    return { ok: false, data: null, errorKind: firstErr, message: 'Could not load experiences' };
+    return { ok: false, data: null, errorKind: firstErr, message: tr('media.couldNotLoadExperiences') };
   }
   return { ok: true, data };
 }
@@ -1425,7 +1425,7 @@ function zoneUncertainty(rawConsensus: unknown): string | null {
 }
 
 // ── §39 "Map thumbnails": each `/media/map` cluster's cover (census-media §24, MD300) ──
-import type { MediaMapCluster } from '../state/mediaMapStore.ts';
+import type { MediaMapCluster } from '../state/mediaMapStore.ts'; import { codeLabel, codeText, tr } from '../../../i18n/index.ts';
 
 /** A Media Map cluster with the ONE image the server chose for it. */
 export interface MediaMapClusterWithCover extends MediaMapCluster {
@@ -1522,7 +1522,7 @@ function mediaSearchPath(
   if (near && !nearQs) {
     return {
       kind: 'local',
-      answer: { ok: false, data: null, errorKind: 'unknown', message: 'A "near" search needs one center and a radius of 100 m to 5 km' },
+      answer: { ok: false, data: null, errorKind: 'unknown', message: tr('media.aNearSearchNeedsOneCenterRadius') },
     };
   }
   const parts = [queryString, nearQs ? nearQs.toString() : null].filter((p): p is string => !!p);

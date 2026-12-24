@@ -53,7 +53,7 @@ import {
   type MapObjectKind,
   type MapProvenanceLine,
   type TrendState,
-} from '../../../types/mapObjects.ts';
+} from '../../../types/mapObjects.ts'; import { formatAgo, formatSpan, tr } from '../../../i18n/index.ts';
 
 // ── Time arithmetic ────────────────────────────────────────────────────────────
 
@@ -101,13 +101,13 @@ export function relativeObservedLabel(
   if (age == null) return null;
   if (age < HOUR_MS) {
     const minutes = Math.max(1, Math.floor(age / MINUTE_MS));
-    return `${minutes}m ago`;
+    return formatAgo(minutes, 'minute');
   }
   if (age < DAY_MS) {
     const hours = Math.floor(age / HOUR_MS);
-    return `Last confirmed ${hours}h ago`;
+    return tr('map.lastConfirmed', { ago: formatAgo(hours, 'hour') });
   }
-  return 'Historical';
+  return COARSE_FRESHNESS_LABEL.historical;
 }
 
 // ── §7 · Freshness ─────────────────────────────────────────────────────────────
@@ -121,12 +121,12 @@ export function relativeObservedLabel(
  * claim the projection did not make. `'Unknown'` asserts nothing.
  */
 const COARSE_FRESHNESS_LABEL: Record<FreshnessState, string> = {
-  live: 'Live',
-  recent: 'Recently',
-  aging: 'Recently',
-  stale: 'Historical',
-  historical: 'Historical',
-  unknown: 'Unknown',
+  live: tr('map.live'),
+  recent: tr('map.freshnessRecently'),
+  aging: tr('map.freshnessRecently'),
+  stale: tr('map.freshnessHistorical'),
+  historical: tr('map.freshnessHistorical'),
+  unknown: tr('common.unknown'),
 };
 
 /**
@@ -149,7 +149,7 @@ export function freshnessLabel(
   now?: Date | number,
 ): string {
   if (freshness == null) return COARSE_FRESHNESS_LABEL.unknown;
-  if (freshness === 'live') return 'Live';
+  if (freshness === 'live') return tr('map.live');
   if (freshness === 'historical' || freshness === 'unknown') {
     return COARSE_FRESHNESS_LABEL[freshness];
   }
@@ -160,7 +160,7 @@ export function freshnessLabel(
   if (freshness === 'stale') {
     // A stale claim must never render as a bare "12m ago" — that phrasing reads
     // as current. Anything under an hour is re-phrased as "last confirmed".
-    if (relative.endsWith('m ago')) return `Last confirmed ${relative.replace(' ago', '')} ago`;
+    if (ageMsOf(observedAt, now)! < HOUR_MS) return tr('map.lastConfirmed2', { relative });
     return relative;
   }
   return relative;
@@ -259,10 +259,10 @@ export function shouldPulse(
 // ── §9 · Provenance ("WHY PORTAVA SAYS THIS") ──────────────────────────────────
 
 /** The §9 panel heading, in the spec's own words. */
-export const WHY_PANEL_TITLE = 'WHY PORTAVA SAYS THIS';
+export const WHY_PANEL_TITLE = tr('map.whyPortavaSaysThis');
 
 /** Shown when an object carries nothing that could justify a live claim. */
-export const NO_EVIDENCE_LINE = 'No supporting evidence has been recorded yet';
+export const NO_EVIDENCE_LINE = tr('map.noSupportingEvidenceHasBeenRecorded');
 
 /** At most this many bullets; §9's own example shows five. */
 const MAX_WHY_LINES = 6;
@@ -274,8 +274,8 @@ const MAX_WHY_LINES = 6;
  * so. Below `likely_current` we have not earned the first word — this is the
  * mechanism that stops a synthesized line from out-claiming `obj.confidence`.
  */
-function evidenceVerb(confidence: ConfidenceState | null | undefined): 'Observed' | 'Reported' {
-  return confidenceRank(confidence) >= confidenceRank('likely_current') ? 'Observed' : 'Reported';
+function evidenceVerb(confidence: ConfidenceState | null | undefined): 'observed' | 'reported' {
+  return confidenceRank(confidence) >= confidenceRank('likely_current') ? 'observed' : 'reported';
 }
 
 /**
@@ -285,10 +285,10 @@ function evidenceVerb(confidence: ConfidenceState | null | undefined): 'Observed
  * words ("reliable", "trusted"), which would be a certainty claim.
  */
 function sourceCountText(count: number, fresh: boolean): string {
-  const when = fresh ? 'recent' : 'earlier';
-  if (count === 1) return `One ${when} traveler report`;
-  if (count < 5) return `Several ${when} traveler reports`;
-  return `Multiple independent ${when} traveler reports`;
+  // Whole sentences: "recent" takes another form beside each noun in other languages.
+  if (count === 1) return fresh ? tr('map.oneRecentTravelerReport') : tr('map.oneEarlierTravelerReport');
+  if (count < 5) return fresh ? tr('map.severalRecentTravelerReports') : tr('map.severalEarlierTravelerReports');
+  return fresh ? tr('map.multipleIndependentRecentTravelerReports') : tr('map.multipleIndependentEarlierTravelerReports');
 }
 
 /**
@@ -323,7 +323,7 @@ export function buildWhyLines(
 
   // A forecast says so FIRST, before any number that might read as measured.
   if (isForecastKind(obj.kind)) {
-    lines.push({ text: 'Predicted from past patterns, not observed' });
+    lines.push({ text: tr('map.predictedFromPastPatternsNotObserved') });
   }
 
   const refs = Array.isArray(obj.sourceRefs) ? obj.sourceRefs.filter(Boolean) : [];
@@ -333,31 +333,31 @@ export function buildWhyLines(
   }
 
   if (typeof obj.count === 'number' && obj.count > 1) {
-    lines.push({ text: `Aggregated from ${obj.count} nearby objects` });
+    lines.push({ text: tr('map.aggregatedFromNearbyObjects', { count: obj.count }) });
   }
 
   const activity = activityLabel(obj.activity);
-  if (activity) lines.push({ text: `${verb} activity: ${activity}` });
+  if (activity) lines.push({ text: tr(verb === 'observed' ? 'map.observedActivity' : 'map.reportedActivity', { activity }) });
 
   const trend = trendLabel(obj.trend);
-  if (trend) lines.push({ text: `${verb} trend: ${trend}` });
+  if (trend) lines.push({ text: tr(verb === 'observed' ? 'map.observedTrend' : 'map.reportedTrend', { trend }) });
 
   // Freshness is its own evidence line (§7 keeps it a separate axis). It is not
   // the same statement as the panel's "Updated N minutes ago" row, which
   // describes when the EVIDENCE was last touched rather than how current the
   // STATE is.
   if (obj.freshness === 'live') {
-    lines.push({ text: 'Currently live' });
+    lines.push({ text: tr('map.currentlyLive') });
   } else {
     const relative = relativeObservedLabel(obj.observedAt, now);
-    if (relative) lines.push({ text: relative === 'Historical' ? 'Historical observation' : relative });
+    if (relative) lines.push({ text: ageMsOf(obj.observedAt, now)! >= DAY_MS ? tr('map.historicalObservation') : relative });
     else if (obj.freshness != null && obj.freshness !== 'unknown') {
       lines.push({ text: COARSE_FRESHNESS_LABEL[obj.freshness] });
     }
   }
 
   if (obj.privacyClass === 'aggregate_only') {
-    lines.push({ text: 'Aggregated so no individual is identifiable' });
+    lines.push({ text: tr('map.aggregatedSoNoIndividualIdentifiable') });
   }
 
   if (lines.length === 0) return [{ text: NO_EVIDENCE_LINE }];
@@ -377,17 +377,17 @@ export function updatedAtLabel(
   const iso = obj.provenance?.updatedAt ?? obj.observedAt;
   const age = ageMsOf(iso, now);
   if (age == null) return null;
-  if (age < MINUTE_MS) return 'Updated just now';
+  if (age < MINUTE_MS) return tr('map.updatedJustNow');
   if (age < HOUR_MS) {
     const m = Math.floor(age / MINUTE_MS);
-    return `Updated ${m} minute${m === 1 ? '' : 's'} ago`;
+    return tr('map.updated', { ago: formatAgo(m, 'minute', 'long') });
   }
   if (age < DAY_MS) {
     const h = Math.floor(age / HOUR_MS);
-    return `Updated ${h} hour${h === 1 ? '' : 's'} ago`;
+    return tr('map.updated', { ago: formatAgo(h, 'hour', 'long') });
   }
   const d = Math.floor(age / DAY_MS);
-  return `Updated ${d} day${d === 1 ? '' : 's'} ago`;
+  return tr('map.updated', { ago: formatAgo(d, 'day', 'long') });
 }
 
 /** Everything the §9 sheet renders, resolved in one pure call. */
@@ -411,7 +411,7 @@ export function buildWhyPanel(
     lines: buildWhyLines(obj, now),
     updated: updatedAtLabel(obj, now),
     confidence,
-    confidenceText: `Confidence: ${confidenceLabel(confidence)}`,
+    confidenceText: tr('map.confidence', { confidenceLabel: confidenceLabel(confidence) }),
   };
 }
 
@@ -435,14 +435,14 @@ export const CONTRIBUTION_KINDS = [
 export type MapContributionKind = (typeof CONTRIBUTION_KINDS)[number];
 
 export const CONTRIBUTION_PROMPT_LABELS: Record<MapContributionKind, string> = {
-  crowd_level: 'How busy is it?',
-  queue: 'How long is the queue?',
-  entry_access: 'How is entry right now?',
-  vibe: 'What is the vibe?',
-  event_status: 'Has it started?',
-  closure: 'Is it open?',
-  crowd_direction: 'Which way is the crowd moving?',
-  media: 'Show what it looks like',
+  crowd_level: tr('map.howBusyIsIt'),
+  queue: tr('map.howLongQueue'),
+  entry_access: tr('map.howEntryRightNow'),
+  vibe: tr('map.whatIsTheVibe'),
+  event_status: tr('map.hasItStarted'),
+  closure: tr('map.isItOpen'),
+  crowd_direction: tr('map.whichWayCrowdMoving'),
+  media: tr('map.showWhatLooksLike'),
 };
 
 // Option vocabularies. Crowd level reuses the contract's ACTIVITY_LEVELS so a
@@ -451,11 +451,11 @@ export const CONTRIBUTION_PROMPT_LABELS: Record<MapContributionKind, string> = {
 export const QUEUE_LEVELS = ['none', 'under_5m', '5_15m', '15_30m', 'over_30m'] as const;
 export type QueueLevel = (typeof QUEUE_LEVELS)[number];
 export const QUEUE_LABELS: Record<QueueLevel, string> = {
-  none: 'No queue',
-  under_5m: 'Under 5 min',
-  '5_15m': '5-15 min',
-  '15_30m': '15-30 min',
-  over_30m: '30+ min',
+  none: tr('map.noQueue'),
+  under_5m: tr('map.under', { span: formatSpan(5, 'minute', 'short') }),
+  '5_15m': formatSpan('5-15', 'minute', 'short'),
+  '15_30m': formatSpan('15-30', 'minute', 'short'),
+  over_30m: formatSpan('30+', 'minute', 'short'),
 };
 
 export const ENTRY_ACCESS_STATES = [
@@ -467,21 +467,21 @@ export const ENTRY_ACCESS_STATES = [
 ] as const;
 export type EntryAccessState = (typeof ENTRY_ACCESS_STATES)[number];
 export const ENTRY_ACCESS_LABELS: Record<EntryAccessState, string> = {
-  walk_straight_in: 'Walk straight in',
-  line_at_door: 'Line at the door',
-  guest_list_only: 'Guest list only',
-  at_capacity: 'At capacity',
-  entry_closed: 'Entry closed',
+  walk_straight_in: tr('map.walkStraightIn'),
+  line_at_door: tr('map.lineAtTheDoor'),
+  guest_list_only: tr('map.guestListOnly'),
+  at_capacity: tr('map.atCapacity'),
+  entry_closed: tr('map.entryClosed'),
 };
 
 export const VIBE_STATES = ['dead', 'chill', 'social', 'high_energy', 'going_off'] as const;
 export type VibeState = (typeof VIBE_STATES)[number];
 export const VIBE_LABELS: Record<VibeState, string> = {
-  dead: 'Dead',
-  chill: 'Chill',
-  social: 'Social',
-  high_energy: 'High energy',
-  going_off: 'Going off',
+  dead: tr('map.dead'),
+  chill: tr('map.vibeChill'),
+  social: tr('map.vibeSocial'),
+  high_energy: tr('map.highEnergy'),
+  going_off: tr('map.goingOff'),
 };
 
 export const EVENT_STATUS_STATES = [
@@ -494,12 +494,12 @@ export const EVENT_STATUS_STATES = [
 ] as const;
 export type EventStatusState = (typeof EVENT_STATUS_STATES)[number];
 export const EVENT_STATUS_LABELS: Record<EventStatusState, string> = {
-  not_started: 'Not started',
-  starting_soon: 'Starting soon',
-  under_way: 'Under way',
-  winding_down: 'Winding down',
-  ended: 'Ended',
-  cancelled: 'Cancelled',
+  not_started: tr('map.notStarted'),
+  starting_soon: tr('map.startingSoon'),
+  under_way: tr('map.underWay'),
+  winding_down: tr('map.windingDown'),
+  ended: tr('map.ended'),
+  cancelled: tr('map.cancelled'),
 };
 
 export const CLOSURE_STATES = [
@@ -510,19 +510,19 @@ export const CLOSURE_STATES = [
 ] as const;
 export type ClosureState = (typeof CLOSURE_STATES)[number];
 export const CLOSURE_LABELS: Record<ClosureState, string> = {
-  open: 'Open',
-  temporarily_closed: 'Temporarily closed',
-  closed_for_private_event: 'Closed — private event',
-  permanently_closed: 'Permanently closed',
+  open: tr('map.placeOpen'),
+  temporarily_closed: tr('map.temporarilyClosed'),
+  closed_for_private_event: tr('map.closedPrivateEvent'),
+  permanently_closed: tr('map.permanentlyClosed'),
 };
 
 export const CROWD_DIRECTIONS = ['arriving', 'dispersing', 'passing_through', 'holding'] as const;
 export type CrowdDirection = (typeof CROWD_DIRECTIONS)[number];
 export const CROWD_DIRECTION_LABELS: Record<CrowdDirection, string> = {
-  arriving: 'People arriving',
-  dispersing: 'People leaving',
-  passing_through: 'Moving through',
-  holding: 'Staying put',
+  arriving: tr('map.peopleArriving'),
+  dispersing: tr('map.peopleLeaving'),
+  passing_through: tr('map.movingThrough'),
+  holding: tr('map.stayingPut'),
 };
 
 /**
@@ -538,8 +538,8 @@ export const CROWD_DIRECTION_LABELS: Record<CrowdDirection, string> = {
 export const MEDIA_KINDS = ['photo', 'video'] as const;
 export type MediaKind = (typeof MEDIA_KINDS)[number];
 export const MEDIA_LABELS: Record<MediaKind, string> = {
-  photo: 'Photo',
-  video: 'Video',
+  photo: tr('map.photo'),
+  video: tr('map.video'),
 };
 
 /** One selectable answer in the capture sheet. */
@@ -776,11 +776,11 @@ export function createContribution(
  * how they felt about it rather than what is in front of them.
  */
 export const CONTRIBUTION_FRAMING =
-  'This is an observation of right now — not a rating.';
+  tr('map.thisObservationRightNowNotRating');
 
 /**
  * §22 / §37: rewards may drive participation and must never be presented as
  * making a claim more true.
  */
 export const CONTRIBUTION_REWARD_NOTICE =
-  'Contributing earns recognition. It never raises how confident Portava is in a claim.';
+  tr('map.contributingEarnsRecognitionNeverRaises');

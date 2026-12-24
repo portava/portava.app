@@ -6,9 +6,9 @@ import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { isFlagEnabled } from "../lib/featureFlags.js";
 import { compile, getCandidates } from "../services/airport/LayoverExperienceService.js";
-import type { Response } from "express";
+import type { Response } from "express"; import { layoverAnswers } from "../services/airport/layoverTexts.js";
 
-const router = Router();
+const router = Router(); router.use("/airport/sessions", layoverAnswers);
 const body = z.object({ candidateIds: z.array(z.string().min(1).max(200)).min(1).max(6) }).strict();
 function refuse(res: Response, reason: string): void {
   if (reason === "not_found") { sendError(res, "not_found", "Session not found"); return; }

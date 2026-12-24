@@ -10,7 +10,7 @@ import { useEffect, useLayoutEffect, useMemo, useState, useCallback } from 'reac
 import { isSupabaseConfigured } from '../lib/supabase.ts';
 import { getSessionUserId, onAuthChange } from '../services/auth.ts';
 import type { OwnedApiContext } from '../services/ownedApiRequest.ts'; import { onInvitationAnswered } from '../services/tripInvitationResponse.ts';
-import { onTripSaved, listMyTrips, getTrip, type TripRecheck, type TripRow, getPendingTripInvites, type TripInvite } from '../services/trips.ts';
+import { onTripSaved, listMyTrips, getTrip, type TripRecheck, type TripRow, getPendingTripInvites, type TripInvite } from '../services/trips.ts'; import { tr } from '../i18n/index.ts';
 
 export function useSession() {
   const [userId, setUserId] = useState<string | null>(null);
@@ -59,7 +59,7 @@ function useTripRead<T>(
       if (!current()) return;
       const status = (failure as { status?: number } | null)?.status;
       if (status === 401 || status === 403 || status === 404) scope.editBuffer.current = null;
-      setSaved({ scope, error: 'Could not load trip information.' });
+      setSaved({ scope, error: tr('ui.couldNotLoadTripInformation') });
     }
   }, [enabled, scope, read]);
 
@@ -100,7 +100,7 @@ function useTripRead<T>(
     refreshDelayed: visible?.refreshDelayed === true,
     data: visible?.data,
     loading: authorized && !visible,
-    error: enabled && !authorized ? 'Reopen your trip after signing in.' : visible?.error ?? null,
+    error: enabled && !authorized ? tr('ui.reopenTripAfterSigning') : visible?.error ?? null,
     reload,
   };
 }
@@ -117,7 +117,7 @@ export function useTrip(id: string | undefined) {
   const read = useCallback(async (_context: OwnedApiContext, recheck?: TripRecheck) => {
     if (!id) return null;
     const row = recheck ? await getTrip(id, recheck) : await getTrip(id);
-    if (row && row.id !== id) throw new Error('Trip response did not match the request.');
+    if (row && row.id !== id) throw new Error(tr('ui.tripResponseDidNotMatchRequest'));
     return row;
   }, [id]);
   const result = useTripRead(!!id, id, read);
@@ -145,7 +145,7 @@ export function usePendingTripInvites(enabled = true) {
       const invites = await getPendingTripInvites({owner:scope.owner, isCurrent:current});
       if (current()) for (const inbox of inviteInboxes) inbox.adopt(ticket, invites); // every open screen shows the newest list
     } catch {
-      if (current()) setSaved({scope,invites:[],loading:false,error:'Could not load your trip invites.'});
+      if (current()) setSaved({scope,invites:[],loading:false,error:tr('ui.couldNotLoadTripInvites')});
     }
   }, [scope,isCurrent]);
 

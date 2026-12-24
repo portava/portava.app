@@ -102,7 +102,7 @@ const fetchMock = jest.fn(async (input: unknown, init?: { method?: string }) => 
     posts.push(id);
     const override = nextCancel; nextCancel = null;
     if (override) return override(id);
-    if (server.pending !== id) return json(400, { error: 'invalid_payload', message: 'Request is already cancelled' });
+    if (server.pending !== id) return json(400, { error: 'invalid_payload', message: 'Request is already cancelled', reason: 'request_closed' });
     server.pending = null;
     return json(200, { status: 'cancelled', requestId: id });
   }

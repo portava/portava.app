@@ -10,7 +10,7 @@ import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { MapPin, Clock, ThumbsUp } from 'lucide-react-native';
 import { CachedImage } from '../CachedImage.tsx';
 import { useEntityHeaderImage } from '../../hooks/useEntityHeaderImage.ts';
-import { color, space, radius, shadow, typography, layout } from '../../theme/tokens.ts';
+import { color, space, radius, shadow, typography, layout } from '../../theme/tokens.ts'; import { codeText, formatDecimal, isRTL, tr } from '../../i18n/index.ts';
 
 export interface PlaceCardProps {
   id: string;
@@ -54,7 +54,7 @@ export function PlaceCard({
       style={({ pressed }) => [styles.card, pressed && { opacity: layout.pressedOpacity }]}
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${name}, ${category}${subtitle ? `, ${subtitle}` : ''}`}
+      accessibilityLabel={[name, codeText(category), ...(subtitle ? [subtitle] : [])].join(isRTL() ? '، ' : ', ')}
     >
       {/* Cover image — always shown; falls through to bundled fallback asset */}
       {resolvedImageUrl && !imgFailed ? (
@@ -72,7 +72,7 @@ export function PlaceCard({
 
       <View style={styles.body}>
         {/* Category label */}
-        <Text style={styles.category} numberOfLines={1}>{category}</Text>
+        <Text style={styles.category} numberOfLines={1}>{codeText(category)}</Text>
 
         {/* Name */}
         <Text style={styles.name} numberOfLines={2}>{name}</Text>
@@ -92,7 +92,7 @@ export function PlaceCard({
               <View style={styles.metaRow}>
                 <Text style={styles.starChar}>★</Text>
                 <Text style={styles.ratingText}>
-                  {avgRating.toFixed(1)}
+                  {formatDecimal(avgRating.toFixed(1))}
                   {reviewCount != null && reviewCount > 0 ? ` (${reviewCount})` : ''}
                 </Text>
               </View>
@@ -100,7 +100,7 @@ export function PlaceCard({
             {worthItCount != null && worthItCount > 0 ? (
               <View style={styles.metaRow}>
                 <ThumbsUp size={11} color="#047857" strokeWidth={2} />
-                <Text style={styles.worthItText}>{worthItCount} worth it</Text>
+                <Text style={styles.worthItText}>{tr('discovery.worthIt', { count: worthItCount })}</Text>
               </View>
             ) : null}
           </View>
@@ -112,7 +112,7 @@ export function PlaceCard({
             <View style={styles.metaRow}>
               <Clock size={11} color={isOpen ? color.success : color.warn} />
               <Text style={[styles.meta, { color: isOpen ? color.success : color.warn, fontWeight: '600' }]}>
-                {isOpen ? 'Open' : 'Closed'}
+                {isOpen ? tr('discovery.open2') : tr('discovery.closed')}
               </Text>
             </View>
           ) : null}

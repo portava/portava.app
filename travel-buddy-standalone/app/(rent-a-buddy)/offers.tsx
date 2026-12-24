@@ -7,7 +7,7 @@ import {
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Check, X, Clock, DollarSign, MapPin } from 'lucide-react-native';
+import { Check, X, Clock, DollarSign, MapPin } from 'lucide-react-native'; import { ArrowLeft } from '../../src/components/icons/directional';
 import { color, space, radius, type as t } from '../../src/theme/tokens';
 import { TravelLoadingState, TravelErrorState, TravelEmptyState } from '../../src/components/primitives';
 import {
@@ -16,7 +16,7 @@ import {
   type BuddyOffer, getRequest, type BuddyRequest,
 } from '../../src/services/rentABuddy';
 import { deadlinePassed, useDeadlineClock } from '../../src/hooks/useDeadlineClock';
-import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey'; import { isTemporaryFailure } from '../../src/lib/refreshFailure'; import { changeNotice } from '../../src/services/rentABuddyBookingErrors'; import { StaleNote } from '../../src/components/rentabuddy/StaleNote';
+import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey'; import { isTemporaryFailure } from '../../src/lib/refreshFailure'; import { changeNotice } from '../../src/services/rentABuddyBookingErrors'; import { StaleNote } from '../../src/components/rentabuddy/StaleNote'; import { codeText, formatDateTime, formatDecimal, formatUsd, formatSpan, tr } from '../../src/i18n/index.ts'; import { commaList, factsLine } from '../../src/lib/factsLine';
 
 function OfferCard({ offer, requestOpen, onAccept, onDecline, accepting, busy }: {
   offer: BuddyOffer;
@@ -40,29 +40,29 @@ function OfferCard({ offer, requestOpen, onAccept, onDecline, accepting, busy }:
     <View style={[card.wrap, !isActive && card.inactive]}>
       <View style={card.header}>
         <View style={card.buddyInfo}>
-          <Text style={card.buddyName}>{offer.buddy?.displayName ?? 'Buddy'}</Text>
+          <Text style={card.buddyName}>{offer.buddy?.displayName ?? tr('buddyHost.buddy')}</Text>
           {offer.buddy?.verified && (
             <View style={card.verifiedBadge}>
-              <Text style={card.verifiedText}>Verified</Text>
+              <Text style={card.verifiedText}>{tr('buddyHost.verified')}</Text>
             </View>
           )}
           {offer.buddy?.averageRating != null && (
-            <Text style={card.rating}>⭐ {offer.buddy.averageRating.toFixed(1)}</Text>
+            <Text style={card.rating}>⭐ {formatDecimal(offer.buddy.averageRating.toFixed(1))}</Text>
           )}
         </View>
         <Text style={[card.status, { color: statusColors[offer.status] ?? color.mute }]}>
-          {offer.status.toUpperCase()}
+          {(STATUS_LABEL[offer.status] ?? codeText(offer.status)).toUpperCase()}
         </Text>
       </View>
 
       <View style={card.priceRow}>
         <DollarSign size={16} color={color.deep} />
-        <Text style={card.price}>${offer.proposedPriceUsd.toFixed(2)}</Text>
+        <Text style={card.price}>{formatUsd(offer.proposedPriceUsd.toFixed(2))}</Text>
         <Text style={card.priceSub}>
           {offer.depositAmountUsd > 0
-            ? ` · $${offer.depositAmountUsd.toFixed(2)} deposit`
-            : ' · Full in-app'}
-          {offer.cashBalanceUsd > 0 ? ` + $${offer.cashBalanceUsd.toFixed(2)} cash` : ''}
+            ? ` · ${tr('buddyHost.deposit', { usd: formatUsd(offer.depositAmountUsd.toFixed(2)) })}`
+            : ` · ${tr('buddyHost.fullInApp')}`}
+          {offer.cashBalanceUsd > 0 ? ` ${tr('buddyHost.cash', { usd: formatUsd(offer.cashBalanceUsd.toFixed(2)) })}` : ''}
         </Text>
       </View>
 
@@ -73,17 +73,17 @@ function OfferCard({ offer, requestOpen, onAccept, onDecline, accepting, busy }:
         </View>
       ) : null}
 
-      {offer.gapPlan&&<ProductTerms title="Proposed outing" value={offer.gapPlan}/>}
+      {offer.gapPlan&&<ProductTerms title={tr('buddyHost.proposedOuting')} value={offer.gapPlan}/>}
       {offer.message ? <Text style={card.message}>"{offer.message}"</Text> : null}
 
       {offer.includedServices.length > 0 && (
-        <Text style={card.services}>Includes: {offer.includedServices.join(', ')}</Text>
+        <Text style={card.services}>{tr('buddyHost.includes', { includedServices: commaList(offer.includedServices.map(codeText)) })}</Text>
       )}
 
       {offer.expiresAt && isActive ? (
         <View style={card.expiryRow}>
           <Clock size={12} color={color.warn} />
-          <Text style={card.expiryText}>Expires {new Date(offer.expiresAt).toLocaleString()}</Text>
+          <Text style={card.expiryText}>{tr('buddyHost.expires', { dateTime: formatDateTime(offer.expiresAt) })}</Text>
         </View>
       ) : null}
 
@@ -91,7 +91,7 @@ function OfferCard({ offer, requestOpen, onAccept, onDecline, accepting, busy }:
         <View style={card.actions}>
           <Pressable style={[card.btn, card.declineBtn]} onPress={onDecline} disabled={busy}>
             <X size={16} color={color.signal} />
-            <Text style={[card.btnLabel, { color: color.signal }]}>Decline</Text>
+            <Text style={[card.btnLabel, { color: color.signal }]}>{tr('common.decline')}</Text>
           </Pressable>
           <Pressable style={[card.btn, card.acceptBtn]} onPress={onAccept} disabled={busy}>
             {accepting
@@ -99,7 +99,7 @@ function OfferCard({ offer, requestOpen, onAccept, onDecline, accepting, busy }:
               : (
                 <>
                   <Check size={16} color="#fff" />
-                  <Text style={[card.btnLabel, { color: '#fff' }]}>Review appointment</Text>
+                  <Text style={[card.btnLabel, { color: '#fff' }]}>{tr('buddyHost.reviewAppointment')}</Text>
                 </>
               )}
           </Pressable>
@@ -130,7 +130,7 @@ function RequestOffers({ requestId }: { requestId?: string }) {
   const now = useDeadlineClock([request?.expiresAt, ...offers.map((offer) => offer.expiresAt)]);
 
   const load = useCallback(async (silent = false) => {
-    if (!requestId) { setError('No request ID'); setLoading(false); return; }
+    if (!requestId) { setError(tr('buddyHost.noRequestId')); setLoading(false); return; }
     const read = ++reads.current;
     if (!silent) setLoading(true);
 
@@ -145,8 +145,8 @@ function RequestOffers({ requestId }: { requestId?: string }) {
     setError(null);
     const failed = !reqRes.ok ? reqRes : !offersRes.ok ? offersRes : null, unknown = failed ? isTemporaryFailure(failed) : offersRes.ok && offersRes.data.unavailable === true;
     setStale(loaded.current && unknown); if (loaded.current && unknown) return; // the offers that were shown stay
-    if (!reqRes.ok || !offersRes.ok) { setError(bookingErrorCopy(failed!.error, 'Please try again.')); return; }
-    if (offersRes.data.unavailable) { setError('Offers could not be checked. Please try again.'); return; }
+    if (!reqRes.ok || !offersRes.ok) { setError(bookingErrorCopy(failed!.error, tr('common.pleaseTryAgain'))); return; }
+    if (offersRes.data.unavailable) { setError(tr('buddyHost.offersCouldNotCheckedPleaseTryAgain')); return; }
 
     loaded.current = true;
     setRequest(reqRes.data.request);
@@ -170,7 +170,7 @@ function RequestOffers({ requestId }: { requestId?: string }) {
     setAcceptingId(null);
     if (visit !== visits.current) return;
     if(!result.ok){
-      if (isTemporaryFailure(result)) Alert.alert('Could not check this proposal', 'Portava did not answer, so nothing was accepted. Please try again.'); else Alert.alert(isBookingUnavailable(result.error)?'Not available yet':'Proposal unavailable',bookingErrorCopy(result.error));
+      if (isTemporaryFailure(result)) Alert.alert(tr('buddyHost.couldNotCheckProposal'), tr('buddyHost.portavaDidNotAnswerSoNothingAccepted')); else Alert.alert(isBookingUnavailable(result.error)?tr('buddyHost.notAvailableYet'):tr('buddyHost.proposalUnavailable'),bookingErrorCopy(result.error));
       void load(true);
       return;
     }
@@ -200,13 +200,13 @@ function RequestOffers({ requestId }: { requestId?: string }) {
     if (visit !== visits.current) return;
     // Declining is not KYC-gated, but a raw code must not reach a user here
     // either.
-    if (!res.ok && res.error === 'invalid_transition') Alert.alert('Offer already settled', 'This offer was accepted, withdrawn or expired before your answer arrived. Its current status is shown here.');
-    else if (!res.ok) Alert.alert(...changeNotice(res, 'Error'));
+    if (!res.ok && res.error === 'invalid_transition') Alert.alert(tr('buddyHost.offerAlreadySettled'), tr('buddyHost.thisOfferAcceptedWithdrawnExpiredBefore'));
+    else if (!res.ok) Alert.alert(...changeNotice(res, tr('common.error')));
     void load(true); // also after a failure: the answer may have been recorded and only its reply lost
   }, [load]);
 
-  if (loading) return <TravelLoadingState label="Loading offers…" />;
-  if (error) return <TravelErrorState title="Failed to load offers" sub={error} onRetry={() => load()} />;
+  if (loading) return <TravelLoadingState label={tr('buddyHost.loadingOffers')} />;
+  if (error) return <TravelErrorState title={tr('buddyHost.failedToLoadOffers')} sub={error} onRetry={() => load()} />;
 
   const requestOpen = request?.status === 'open' && !deadlinePassed(request.expiresAt, now);
   const shown = offers.map((o) => (o.status === 'pending' && deadlinePassed(o.expiresAt, now) ? { ...o, status: 'expired' as const } : o));
@@ -219,14 +219,14 @@ function RequestOffers({ requestId }: { requestId?: string }) {
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
         <View style={{ flex: 1 }}>
-          <Text style={s.title}>Buddy Offers</Text>
+          <Text style={s.title}>{tr('buddyHost.buddyOffers')}</Text>
           {request && (
-            <Text style={s.sub}>{request.city} · {request.category} · {request.durationMinutes / 60}h</Text>
+            <Text style={s.sub}>{factsLine(request.city, codeText(request.category), formatSpan(request.durationMinutes / 60, 'hour'))}</Text>
           )}
         </View>
         {pendingCount > 0 && (
           <View style={s.badge}>
-            <Text style={s.badgeText}>{pendingCount} pending</Text>
+            <Text style={s.badgeText}>{tr('buddyHost.pending', { pendingCount })}</Text>
           </View>
         )}
       </View>
@@ -237,11 +237,11 @@ function RequestOffers({ requestId }: { requestId?: string }) {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(true); }} />}
       >
         {request && !requestOpen ? (
-          <Text style={s.sub}>This request is no longer open, so its offers can't be reviewed.</Text>
+          <Text style={s.sub}>{tr('buddyHost.thisRequestNoLongerOpenSoOffers')}</Text>
         ) : offers.length === 0 ? (
           <TravelEmptyState
-            title="No offers yet"
-            sub="Eligible Buddies will see your request and can send you offers soon."
+            title={tr('buddyHost.noOffersYet')}
+            sub={tr('buddyHost.eligibleBuddiesWillSeeRequestCanSend')}
           />
         ) : null}
         {shown.map((offer) => (
@@ -296,3 +296,8 @@ const card = StyleSheet.create({
   acceptBtn: { borderColor: color.deep, backgroundColor: color.deep },
   btnLabel: { ...t.body, fontWeight: '700' },
 });
+
+const STATUS_LABEL: Record<string, string> = {
+  pending: tr('buddyHost.offerPending'), accepted: tr('buddyHost.offerAccepted2'), declined: tr('buddyHost.offerDeclined'),
+  expired: tr('buddyHost.offerExpired'), withdrawn: tr('buddyHost.offerWithdrawn2'),
+};

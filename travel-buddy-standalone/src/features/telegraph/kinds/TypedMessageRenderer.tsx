@@ -25,7 +25,7 @@ import { space, radius, type as t } from '../../../theme/tokens.ts';
 import { useReducedMotionSetting } from '../../wall/hooks/useReducedMotionSetting.ts';
 import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts';
 import { parseKindEnvelope, type EnvelopeKind } from './kindsApi.ts'; import { TYPED_RENDERED_MSG_TYPES } from './renderedKinds.ts'; // census-telegraph T431: one list for this dispatch and the capability header
-import { VoiceMessagePlayer } from '../voice/VoiceMessagePlayer.tsx'; import { openMapsNavigation, type MapsPlace } from '../../../lib/maps.ts'; // §8.1 navigate — shares a line so nothing below moves
+import { VoiceMessagePlayer } from '../voice/VoiceMessagePlayer.tsx'; import { openMapsNavigation, type MapsPlace } from '../../../lib/maps.ts'; import { codeLabel, formatStoredDay, tr } from '../../../i18n/index.ts'; import { ownWords } from './ownWords.ts'; // §8.1 navigate — shares a line so nothing below moves
 const CARD_MAX_WIDTH = 280; // census-telegraph cites :33/:65/:129/:164 — the blank line that was here paid for the import above, so nothing below shifts.
 
 /**
@@ -71,15 +71,15 @@ function MessageAlbum({ assets, caption, styles }: { assets: Array<{ url?: strin
   }));
   const photos = safeAssets.filter(asset => asset.uri && !refPlaysAsVideo(asset.uri, { mediaType: asset.mediaType })).map(asset => asset.uri!);
   return <View style={styles.wrap} testID="telegraph-kind-album">
-    <Text style={styles.kindWord}>ALBUM · {assets.length}</Text>
+    <Text style={styles.kindWord}>{tr('telegraph.album', { count: assets.length })}</Text>
     <View style={styles.albumGrid}>
       {(expanded ? safeAssets : safeAssets.slice(0, 4)).map((asset, index) => (
         <ContentMedia key={`${asset.uri}-${index}`} uri={messageTreeMediaOrNull(asset.uri)} thumbnailUri={asset.thumbnail} mediaType={asset.mediaType} photos={photos}
-          style={[styles.albumCell, { width: 110, height: 110 }]} alt={`Album item ${index + 1} of ${assets.length}`} />
+          style={[styles.albumCell, { width: 110, height: 110 }]} alt={tr('telegraph.albumItemOf', { index: index + 1, count: assets.length })} />
       ))}
     </View>
-    {!expanded && assets.length > 4 ? <Pressable accessibilityRole="button" accessibilityLabel={`Show all ${assets.length} album items`} onPress={() => setExpanded(true)}>
-      <Text style={styles.meta}>+{assets.length - 4} more</Text>
+    {!expanded && assets.length > 4 ? <Pressable accessibilityRole="button" accessibilityLabel={tr('telegraph.showAllAlbumItems', { count: assets.length })} onPress={() => setExpanded(true)}>
+      <Text style={styles.meta}>{tr('telegraph.more', { count: assets.length - 4 })}</Text>
     </Pressable> : null}
     {caption ? <Text style={styles.caption}>{caption}</Text> : null}
   </View>;
@@ -102,7 +102,7 @@ export function TypedMessageRenderer({
   if (!envelope) {
     return (
       <View style={styles.wrap} testID="telegraph-typed-unreadable">
-        <Text style={styles.meta}>Message</Text>
+        <Text style={styles.meta}>{tr('telegraph.aMessage')}</Text>
       </View>
     );
   }
@@ -113,20 +113,20 @@ export function TypedMessageRenderer({
     case 'LOCATION':
       return (
         <View style={styles.wrap} testID="telegraph-kind-location">
-          <Text style={styles.kindWord}>LOCATION</Text>
+          <Text style={styles.kindWord}>{tr('telegraph.location')}</Text>
           <Text style={styles.title}>{p.label}</Text>
           {p.approximateLabel ? <Text style={styles.subtitle}>{p.approximateLabel}</Text> : null}
           {/* §4.3: the precision the SENDER chose is shown, not inferred. */}
           <Text style={styles.meta}>{precisionWord(p.precision)}</Text>
-          {p.caption ? <Text style={styles.caption}>{p.caption}</Text> : null}{locationDestination(p) ? (<Pressable accessibilityRole="button" accessibilityLabel={`Directions to ${p.label}`} onPress={() => openMapsNavigation(locationDestination(p)!)} style={styles.actionButton} testID="telegraph-kind-location-directions"><Text style={styles.actionButtonText}>Directions</Text></Pressable>) : null}
+          {p.caption ? <Text style={styles.caption}>{p.caption}</Text> : null}{locationDestination(p) ? (<Pressable accessibilityRole="button" accessibilityLabel={tr('telegraph.directionsTo', { label: p.label })} onPress={() => openMapsNavigation(locationDestination(p)!)} style={styles.actionButton} testID="telegraph-kind-location-directions"><Text style={styles.actionButtonText}>{tr('telegraph.directions')}</Text></Pressable>) : null}
         </View>
       );
 
     case 'ACTION':
       return (
         <View style={styles.wrap} testID="telegraph-kind-action">
-          <Text style={styles.kindWord}>ACTION</Text>
-          <Text style={styles.title}>{p.title}</Text>
+          <Text style={styles.kindWord}>{tr('telegraph.action')}</Text>
+          <Text style={styles.title}>{ownWords(p.title)}</Text>
           <Text style={styles.meta}>{prettyAction(p.action)}</Text>
           {/*
             §8.2: a proposal, never a done deed, until someone confirms — and
@@ -141,16 +141,16 @@ export function TypedMessageRenderer({
           {onPressAction ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Confirm ${prettyAction(p.action)}`}
+              accessibilityLabel={tr('telegraph.confirm', { action: prettyAction(p.action) })}
               onPress={() => onPressAction(p.action, p)}
               style={styles.actionButton}
               testID="telegraph-kind-action-confirm"
             >
-              <Text style={styles.actionButtonText}>Confirm</Text>
+              <Text style={styles.actionButtonText}>{tr('common.confirm')}</Text>
             </Pressable>
           ) : (
             <Text style={styles.caption} testID="telegraph-kind-action-unconfirmable">
-              Confirmation is not available on this screen
+              {tr('telegraph.confirmationNotAvailableScreen')}
             </Text>
           )}
         </View>
@@ -159,12 +159,12 @@ export function TypedMessageRenderer({
     case 'ANNOUNCEMENT':
       return (
         <View style={styles.announcement} testID="telegraph-kind-announcement">
-          <Text style={styles.kindWord}>ANNOUNCEMENT</Text>
+          <Text style={styles.kindWord}>{tr('telegraph.announcement')}</Text>
           <Text style={styles.title}>{p.title}</Text>
           {p.body ? <Text style={styles.caption}>{p.body}</Text> : null}
           {p.requiresAcknowledgement && acknowledged ? (
             <Text style={styles.caption} testID="telegraph-kind-announcement-acked">
-              Acknowledged
+              {tr('telegraph.acknowledged')}
             </Text>
           ) : null}
           {/*
@@ -175,17 +175,17 @@ export function TypedMessageRenderer({
           {p.requiresAcknowledgement && !acknowledged && onAcknowledge ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Acknowledge announcement"
+              accessibilityLabel={tr('telegraph.acknowledgeAnnouncement')}
               onPress={() => onAcknowledge(p)}
               style={styles.actionButton}
               testID="telegraph-kind-announcement-ack"
             >
-              <Text style={styles.actionButtonText}>Got it</Text>
+              <Text style={styles.actionButtonText}>{tr('common.gotIt')}</Text>
             </Pressable>
           ) : null}
           {p.requiresAcknowledgement && !acknowledged && !onAcknowledge ? (
             <Text style={styles.caption} testID="telegraph-kind-announcement-ack-unavailable">
-              Acknowledgement is not available on this screen
+              {tr('telegraph.acknowledgementNotAvailableScreen')}
             </Text>
           ) : null}
         </View>
@@ -196,7 +196,7 @@ export function TypedMessageRenderer({
         <View style={styles.safety} testID="telegraph-kind-safety">
           {/* §11.1: the attention colour is reserved for safety. This is it. */}
           <Text style={styles.safetyWord}>{safetyWord(p.kind)}</Text>
-          <Text style={styles.title}>{p.label}</Text>
+          <Text style={styles.title}>{ownWords(p.label)}</Text>
           {p.approximateLabel ? <Text style={styles.subtitle}>{p.approximateLabel}</Text> : null}
           {p.note ? <Text style={styles.caption}>{p.note}</Text> : null}
         </View>
@@ -205,10 +205,10 @@ export function TypedMessageRenderer({
     case 'GIF': {
       return (
         <View style={styles.wrap} testID="telegraph-kind-gif">
-          <Text style={styles.kindWord}>GIF</Text>
+          <Text style={styles.kindWord}>{tr('telegraph.gif')}</Text>
           {p.provider==='giphy'&&p.providerId?<ProviderGifMedia providerId={p.providerId} reduceMotion={reduceMotion} dataSaver={dataSaver} style={[styles.gif,{width:CARD_MAX_WIDTH-space.md*2,height:160}]} textStyle={styles.meta}/>:<GifMessageMedia url={p.url} stillUrl={p.stillUrl} altText={p.altText} reduceMotion={reduceMotion} dataSaver={dataSaver}
             style={[styles.gif, { width:CARD_MAX_WIDTH - space.md * 2, height:160 }]} textStyle={styles.meta} />}
-          {p.provider ? <Text style={styles.meta}>via {p.provider}</Text> : null}
+          {p.provider ? <Text style={styles.meta}>{tr('telegraph.via', { provider: p.provider })}</Text> : null}
         </View>
       );
     }
@@ -231,11 +231,11 @@ export function TypedMessageRenderer({
     case 'MEMORY_NOTE':
       return (
         <View style={styles.wrap} testID="telegraph-kind-memory-note">
-          <Text style={styles.kindWord}>MEMORY NOTE</Text>
+          <Text style={styles.kindWord}>{tr('telegraph.memoryNote')}</Text>
           {p.text ? <Text style={styles.title}>{p.text}</Text> : null}
-          {p.occurredAt ? <Text style={styles.meta}>{String(p.occurredAt).slice(0, 10)}</Text> : null}
+          {p.occurredAt ? <Text style={styles.meta}>{formatStoredDay(String(p.occurredAt).slice(0, 10))}</Text> : null}
           {Array.isArray(p.mediaAssetIds) && p.mediaAssetIds.length > 0 ? (
-            <Text style={styles.meta}>{p.mediaAssetIds.length} item(s)</Text>
+            <Text style={styles.meta}>{tr('telegraph.itemS', { count: p.mediaAssetIds.length })}</Text>
           ) : null}
         </View>
       );
@@ -243,7 +243,7 @@ export function TypedMessageRenderer({
     default:
       return (
         <View style={styles.wrap} testID="telegraph-typed-unknown">
-          <Text style={styles.meta}>Message</Text>
+          <Text style={styles.meta}>{tr('telegraph.aMessage')}</Text>
         </View>
       );
   }
@@ -277,34 +277,29 @@ export function locationDestination(p: unknown, nowMs: number = Date.now()): Map
 function precisionWord(p: unknown): string {
   switch (p) {
     case 'exact':
-      return 'Exact location';
+      return tr('telegraph.exactLocation');
     case 'venue':
-      return 'Venue';
+      return tr('telegraph.venue');
     default:
-      return 'Approximate area';
+      return tr('telegraph.approximateArea');
   }
 }
 
 function safetyWord(kind: unknown): string {
   switch (kind) {
     case 'need_help':
-      return 'NEEDS HELP';
+      return tr('telegraph.needsHelp');
     case 'all_clear':
-      return 'ALL CLEAR';
+      return tr('telegraph.allClear');
     case 'heads_up':
-      return 'HEADS UP';
+      return tr('telegraph.headsUp');
     default:
-      return 'CHECK-IN';
+      return tr('telegraph.checkIn');
   }
 }
 
 function prettyAction(a: unknown): string {
-  if (typeof a !== 'string') return 'Action';
-  return a
-    .toLowerCase()
-    .split('_')
-    .map((w, i) => (i === 0 ? w.charAt(0).toUpperCase() + w.slice(1) : w))
-    .join(' ');
+  return typeof a === 'string' ? codeLabel(a.toLowerCase()) : tr('telegraph.anAction');
 }
 
 function makeStyles(p: TelegraphPalette) {
@@ -321,8 +316,8 @@ function makeStyles(p: TelegraphPalette) {
     announcement: {
       maxWidth: CARD_MAX_WIDTH,
       borderRadius: radius.md,
-      borderLeftWidth: 3,
-      borderLeftColor: p.operational,
+      borderStartWidth: 3,
+      borderStartColor: p.operational,
       borderWidth: 1,
       borderColor: p.recvBorder,
       backgroundColor: p.surfaceRaised,

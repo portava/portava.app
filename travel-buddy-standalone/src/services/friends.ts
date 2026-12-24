@@ -9,7 +9,7 @@ import { postTripInvitation } from './tripInvitationResponse.ts';
 import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
-import { currentDiscoveryScope, isCurrentDiscoveryScope, viewerKeyForToken } from './discoveryViewerScope.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryScope, viewerKeyForToken } from './discoveryViewerScope.ts'; import { tr } from '../i18n/index.ts';
 
 export type FriendStatus = 'none' | 'outgoing_pending' | 'incoming_pending' | 'friends' | 'self';
 
@@ -63,10 +63,10 @@ async function freshToken(): Promise<string | null> {
   return freshApiToken();
 }
 
-function mapApiError<T>(status: number, body: any): FriendResult<T> {
+function mapApiError<T>(body: any): FriendResult<T> {
   const code = (body?.error as FriendErrorKind) ?? 'db_error';
   const known: FriendErrorKind[] = ['unauthenticated', 'forbidden', 'not_found', 'invalid_payload', 'db_error'];
-  return { ok: false, data: null, errorKind: known.includes(code) ? code : 'db_error', message: body?.message ?? `API ${status}` };
+  return { ok: false, data: null, errorKind: known.includes(code) ? code : 'db_error', message: body?.message };
 }
 
 function isNetworkError(e: unknown): boolean {
@@ -93,14 +93,14 @@ async function request<T>(method: 'GET' | 'POST' | 'DELETE', path: string, body?
     if (!isCurrentDiscoveryScope(scope)) return refused();
     if (!res.ok) {
       const error = await res.json().catch(() => ({}));
-      return isCurrentDiscoveryScope(scope) ? mapApiError<T>(res.status, error) : refused();
+      return isCurrentDiscoveryScope(scope) ? mapApiError<T>(error) : refused();
     }
     const data = await res.json();
     return isCurrentDiscoveryScope(scope) ? { ok: true, data } : refused();
   } catch (e) {
     if (!isCurrentDiscoveryScope(scope)) return refused();
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : undefined };
   }
 }
 
@@ -167,7 +167,7 @@ async function readRoster<T>(path: string, context?: OwnedApiContext): Promise<F
   try {
     const res = await fetchOwnedApi(path, context);
     const data = await res.json();
-    return res.ok ? {ok: true, data} : mapApiError(res.status, data);
+    return res.ok ? {ok: true, data} : mapApiError(data);
   } catch {
     return {ok: false, data: null, errorKind: 'network_unreachable'};
   }
@@ -247,18 +247,18 @@ export async function sendTripInvite(tripId: string, userId: string, isCurrent?:
     const res = await fetchOwnedApi(path, { method: 'POST', body: { userId }, isCurrent,
       headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined });
     const data = await res.json();
-    return res.ok ? { ok: true, data } : mapApiError(res.status, data);
+    return res.ok ? { ok: true, data } : mapApiError(data);
   } catch {
-    return { ok: false, data: null, errorKind: 'network_unreachable', message: 'Check the guest list before retrying.' };
+    return { ok: false, data: null, errorKind: 'network_unreachable', message: tr('ui.checkGuestListBeforeRetrying') };
   }
 }
 
 async function answerTripInvite(tripId: string, action: 'accept'|'decline', revision?: string): Promise<FriendResult<{status:string}>> {
   try {
     const res = await postTripInvitation('trips', tripId, action, revision);
-    return res.ok ? {ok:true,data:res.data} : mapApiError(res.status,res.data);
+    return res.ok ? {ok:true,data:res.data} : mapApiError(res.data);
   } catch {
-    return {ok:false,data:null,errorKind:'network_unreachable',message:'Refresh your invitations and try again.'};
+    return {ok:false,data:null,errorKind:'network_unreachable',message:tr('ui.refreshInvitationsTryAgain')};
   }
 }
 

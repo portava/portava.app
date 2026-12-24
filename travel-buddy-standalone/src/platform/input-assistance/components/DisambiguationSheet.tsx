@@ -17,7 +17,7 @@ import { Search } from 'lucide-react-native';
 import type { InputSuggestion } from '../types/inputSuggestion.ts';
 import { EntitySuggestionRow } from './EntitySuggestionRow.tsx';
 import { usePrefersReducedMotion } from './reducedMotion.ts';
-import { color, space, radius, type as t, icon as iconToken } from '../../../theme/tokens.ts';
+import { color, space, radius, type as t, icon as iconToken } from '../../../theme/tokens.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface DisambiguationSheetProps {
   visible: boolean;
@@ -57,11 +57,11 @@ export function DisambiguationSheet({
       onRequestClose={onClose}
       statusBarTranslucent
     >
-      <Pressable style={styles.scrim} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" />
+      <Pressable style={styles.scrim} onPress={onClose} accessibilityRole="button" accessibilityLabel={tr('common.close')} />
       <View style={styles.sheet} accessibilityViewIsModal>
         <View style={styles.handle} />
         <Text style={styles.title} accessibilityRole="header">
-          {title ?? `Which "${query}"?`}
+          {title ?? tr('input.which', { query })}
         </Text>
 
         <View style={styles.list}>
@@ -74,11 +74,11 @@ export function DisambiguationSheet({
           onPress={() => onSearchInstead(query)}
           style={styles.searchInstead}
           accessibilityRole="button"
-          accessibilityLabel={`Search ${query} instead`}
+          accessibilityLabel={tr('input.searchInstead', { query })}
         >
           <Search size={iconToken.s18} color={color.deep} />
           <Text style={styles.searchInsteadText} numberOfLines={1}>
-            Search “{query}” instead
+            {tr('input.searchInstead2', { query })}
           </Text>
         </Pressable>
       </View>

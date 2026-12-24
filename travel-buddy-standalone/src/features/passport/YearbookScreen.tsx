@@ -40,7 +40,6 @@ import {
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ArrowLeft,
   BookOpen,
   MapPin,
   Route as RouteIcon,
@@ -49,6 +48,7 @@ import {
   Sparkles,
   Info,
 } from 'lucide-react-native';
+import { ArrowLeft } from '../../components/icons/directional.tsx';
 import { color, space, radius, type as t, avatar, icon } from '../../theme/tokens.ts';
 import { useYearbook, type UseYearbookResult } from './useYearbook.ts';
 import type {
@@ -57,7 +57,7 @@ import type {
   YearbookLine,
   YearbookLineKind,
   YearbookYear,
-} from '../../services/passportProjection.ts';
+} from '../../services/passportProjection.ts'; import { countryName, tr } from '../../i18n/index.ts'; import { commaList, factLine } from '../../lib/profile/factLine.ts';
 
 // ── Line presentation ────────────────────────────────────────────────────────
 
@@ -70,11 +70,11 @@ const KIND_ICON: Record<YearbookLineKind, typeof MapPin> = {
 };
 
 const KIND_LABEL: Record<YearbookLineKind, string> = {
-  places: 'Places',
-  journey: 'Journey',
-  stamp_milestone: 'Milestone',
-  memories: 'Memories',
-  dna_shift: 'Travel DNA',
+  places: tr('passport.places2'),
+  journey: tr('passport.journey'),
+  stamp_milestone: tr('passport.milestone'),
+  memories: tr('passport.memories2'),
+  dna_shift: tr('passport.travelDna'),
 };
 
 /**
@@ -88,7 +88,7 @@ function Evidence({ line }: { line: YearbookLine }) {
       <View style={s.evidenceHead}>
         <Info size={icon.s14} color={color.faint} />
         <Text style={s.evidenceLabel}>
-          {inferred ? 'Inferred from' : 'From your records'}
+          {inferred ? tr('passport.inferredFrom') : tr('passport.fromYourRecords')}
         </Text>
       </View>
       {line.evidence.map((e, i) => (
@@ -110,12 +110,12 @@ function LineCard({ line }: { line: YearbookLine }) {
           <Glyph size={icon.s16} color={inferred ? color.warn : color.deep} />
         </View>
         <View style={s.lineTitleWrap}>
-          <Text style={s.lineKind}>{KIND_LABEL[line.kind] ?? 'Detail'}</Text>
+          <Text style={s.lineKind}>{KIND_LABEL[line.kind] ?? tr('passport.detail')}</Text>
           <Text style={s.lineHeadline}>{line.headline}</Text>
         </View>
         {inferred ? (
           <View style={s.inferredPill} testID={`yearbook-inferred-${line.key}`}>
-            <Text style={s.inferredPillText}>Inferred</Text>
+            <Text style={s.inferredPillText}>{tr('passport.inferred')}</Text>
           </View>
         ) : null}
       </View>
@@ -128,7 +128,7 @@ function LineCard({ line }: { line: YearbookLine }) {
 
 /** Coarse place summary chips — country/city names only (§23). */
 function PlaceChips({ year }: { year: YearbookYear }) {
-  const chips = [...year.countries, ...year.cities].slice(0, 12);
+  const chips = [...year.countries.map((country) => countryName(country)), ...year.cities].slice(0, 12);
   if (chips.length === 0) return null;
   return (
     <View style={s.chips}>
@@ -149,13 +149,13 @@ function YearCard({ year }: { year: YearbookYear }) {
       <View style={s.yearHead}>
         <Text style={s.yearNumber}>{year.year}</Text>
         <Text style={s.yearCounts}>
-          {`${year.journeyCount} journeys · ${year.stampCount} stamps · ${year.memoryCount} memories`}
+          {factLine(tr('passport.journeyCount', { count: year.journeyCount }), tr('passport.stampCount', { count: year.stampCount }), tr('passport.memoryCount', { count: year.memoryCount }))}
         </Text>
       </View>
 
       {year.empty || lines.length === 0 ? (
         <Text style={s.yearEmpty} testID={`yearbook-empty-${year.year}`}>
-          {year.emptyMessage ?? `Nothing recorded for ${year.year}.`}
+          {year.emptyMessage ?? tr('passport.nothingRecordedFor', { year: year.year })}
         </Text>
       ) : (
         <>
@@ -177,7 +177,7 @@ function LoadingView() {
   return (
     <View style={s.center}>
       <ActivityIndicator color={color.signal} />
-      <Text style={s.centerText}>Assembling your yearbook…</Text>
+      <Text style={s.centerText}>{tr('passport.assemblingYourYearbook')}</Text>
     </View>
   );
 }
@@ -186,20 +186,20 @@ function ErrorView({ message, onRetry }: { message: string; onRetry: () => void 
   return (
     <View style={s.center}>
       <BookOpen size={icon.s26} color={color.faint} />
-      <Text style={s.centerTitle}>Couldn&apos;t load your yearbook</Text>
+      <Text style={s.centerTitle}>{tr('passport.couldntLoadYourYearbook')}</Text>
       <Text style={s.centerText}>{message}</Text>
       <Pressable style={s.retryBtn} onPress={onRetry} accessibilityRole="button">
-        <Text style={s.retryText}>Tap to retry</Text>
+        <Text style={s.retryText}>{tr('passport.tapToRetry')}</Text>
       </Pressable>
     </View>
   );
 }
 
 const COLLECTION_LABEL: Record<YearbookCollection, string> = {
-  journeys: 'journeys',
-  stamps: 'stamps',
-  memories: 'memories',
-  travelDna: 'Travel DNA',
+  journeys: tr('passport.journeys').toLowerCase(),
+  stamps: tr('passport.stampsLabel').toLowerCase(),
+  memories: tr('passport.memories2').toLowerCase(),
+  travelDna: tr('passport.travelDna'),
 };
 
 /**
@@ -217,17 +217,17 @@ function IncludedNote({ exclusions }: { exclusions: YearbookExclusion[] }) {
   const unavailable = exclusions.filter((e) => e.reason === 'unavailable');
   if (hidden.length === 0 && unavailable.length === 0) return null;
   const names = (list: YearbookExclusion[]) =>
-    list.map((e) => COLLECTION_LABEL[e.collection] ?? e.collection).join(', ');
+    commaList(list.map((e) => COLLECTION_LABEL[e.collection] ?? e.collection));
   return (
     <View testID="yearbook-included-note">
       {hidden.length > 0 ? (
         <Text style={s.includedNote} testID="yearbook-hidden-note">
-          {`Not counted here: ${names(hidden)} — hidden by your passport visibility settings.`}
+          {tr('passport.notCountedHereHiddenPassportVisibility', { names: names(hidden) })}
         </Text>
       ) : null}
       {unavailable.length > 0 ? (
         <Text style={s.includedNote} testID="yearbook-unavailable-note">
-          {`Not counted here: ${names(unavailable)} — couldn't be loaded just now, so this is not the full picture.`}
+          {tr('passport.notCountedHereCouldntLoadedJustNow', { names: names(unavailable) })}
         </Text>
       ) : null}
     </View>
@@ -255,13 +255,13 @@ export default function YearbookScreen({ year }: YearbookScreenProps = {}) {
           onPress={() => router.back()}
           hitSlop={8}
           accessibilityRole="button"
-          accessibilityLabel="Go back"
+          accessibilityLabel={tr('common.goBack')}
         >
           <ArrowLeft size={icon.s20} color={color.ink} />
         </Pressable>
         <View style={s.titleRow}>
           <BookOpen size={icon.s16} color={color.deep} />
-          <Text style={s.title} numberOfLines={1}>Yearbook</Text>
+          <Text style={s.title} numberOfLines={1}>{tr('passport.yearbook')}</Text>
         </View>
         <View style={s.backBtn} />
       </View>
@@ -272,7 +272,7 @@ export default function YearbookScreen({ year }: YearbookScreenProps = {}) {
         showsVerticalScrollIndicator={false}
       >
         <Text style={s.subtitle}>
-          Your travel year by year — every line shows what it was built from
+          {tr('passport.yourTravelYearYearEveryLineShows')}
         </Text>
 
         {loading ? (
@@ -282,18 +282,18 @@ export default function YearbookScreen({ year }: YearbookScreenProps = {}) {
         ) : restricted ? (
           <View style={s.center}>
             <BookOpen size={icon.s26} color={color.faint} />
-            <Text style={s.centerTitle}>Yearbooks are private</Text>
+            <Text style={s.centerTitle}>{tr('passport.yearbooksArePrivate')}</Text>
             <Text style={s.centerText}>
-              A yearbook is only ever shown to the traveller it belongs to.
+              {tr('passport.aYearbookOnlyEverShownTravellerBelongs')}
             </Text>
           </View>
         ) : !yearbook || yearbook.years.length === 0 ? (
           <View style={s.center} testID="yearbook-empty">
             <BookOpen size={icon.s26} color={color.faint} />
-            <Text style={s.centerTitle}>No yearbook yet</Text>
+            <Text style={s.centerTitle}>{tr('passport.noYearbookYet')}</Text>
             <Text style={s.centerText}>
               {yearbook?.emptyMessage ??
-                'Your yearbook fills in as you take trips, earn stamps and save memories.'}
+                tr('passport.yourYearbookFillsTakeTripsEarnStamps')}
             </Text>
           </View>
         ) : (
@@ -301,9 +301,9 @@ export default function YearbookScreen({ year }: YearbookScreenProps = {}) {
             <View style={s.explainer}>
               <Sparkles size={icon.s14} color={color.warn} />
               <Text style={s.explainerText}>
-                Lines marked “Inferred” are readings, not records — they show the activity
-                they were read from. Everything else restates what your Passport already
-                holds.
+                {tr('passport.linesMarkedInferredReadingsNotRecords')
+
+}
               </Text>
             </View>
             <IncludedNote exclusions={yearbook.exclusions ?? []} />
@@ -438,7 +438,7 @@ const s = StyleSheet.create({
   },
   inferredPillText: { ...t.small, color: color.warn, fontSize: 10, fontWeight: '700' },
 
-  evidence: { gap: 2, paddingLeft: avatar.s36 + space.sm },
+  evidence: { gap: 2, paddingStart: avatar.s36 + space.sm },
   evidenceHead: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
   evidenceLabel: {
     ...t.small,

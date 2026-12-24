@@ -7,7 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppHeader } from '../src/components/ui/AppHeader';
 import { color } from '../src/theme/tokens';
 import { PostSaveDestinationPanel } from '../src/components/PostSaveDestinationPanel.tsx';
-import { POST_UUID } from '../src/constants/postReference.ts';
+import { POST_UUID } from '../src/constants/postReference.ts'; import { tr } from '../src/i18n/index.ts';
 
 /**
  * /create — full-screen post composer page.
@@ -51,10 +51,10 @@ export default function Create() {
   }>();
   if (typeof sharePostId === 'string' && POST_UUID.test(sharePostId)) {
     return <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <AppHeader variant="modal" title="Share to my profile" onBack={dismiss} />
+      <AppHeader variant="modal" title={tr('posts.shareToMyProfile')} onBack={dismiss} />
       <SafeAreaView edges={['left', 'right', 'bottom']} style={{ flex: 1 }}>
         <PostSaveDestinationPanel postId={sharePostId} destination="profile" active showTitle={false}
-          onCancel={dismiss} onSaved={() => { dismiss(); Alert.alert('Shared to your profile'); }} />
+          onCancel={dismiss} onSaved={() => { dismiss(); Alert.alert(tr('posts.sharedToYourProfile')); }} />
       </SafeAreaView>
     </View>;
   }

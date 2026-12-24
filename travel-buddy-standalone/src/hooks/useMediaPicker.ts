@@ -20,7 +20,7 @@ import { useCallback } from 'react';
 import { Alert, Linking, Platform } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { CAPTURE_QUALITY } from '../constants/mediaLimits.ts';
-import { COMPATIBLE_LIBRARY_OPTIONS, normalizeAllForUpload } from '../lib/media/normalizeUpload.ts';
+import { COMPATIBLE_LIBRARY_OPTIONS, normalizeAllForUpload } from '../lib/media/normalizeUpload.ts'; import { tr } from '../i18n/index.ts';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -118,20 +118,20 @@ async function requestCamera(): Promise<boolean> {
   if (!perm.granted) {
     if (!perm.canAskAgain) {
       Alert.alert(
-        'Camera access blocked',
-        'Open Settings to enable camera access.',
+        tr('media.cameraAccessBlocked'),
+        tr('media.openSettingsEnableCameraAccess'),
         [
-          { text: 'Open Settings', onPress: () => Linking.openSettings() },
-          { text: 'Cancel', style: 'cancel' },
+          { text: tr('common.openSettings'), onPress: () => Linking.openSettings() },
+          { text: tr('common.cancel'), style: 'cancel' },
         ],
       );
     } else {
       Alert.alert(
-        'Camera access required',
-        'Enable camera access in Settings to take photos.',
+        tr('media.cameraAccessRequired'),
+        tr('media.enableCameraAccessSettingsTakePhotos'),
         [
-          { text: 'Open Settings', onPress: () => Linking.openSettings() },
-          { text: 'Cancel', style: 'cancel' },
+          { text: tr('common.openSettings'), onPress: () => Linking.openSettings() },
+          { text: tr('common.cancel'), style: 'cancel' },
         ],
       );
     }
@@ -145,20 +145,20 @@ async function requestLibrary(): Promise<boolean> {
   if (!perm.granted) {
     if (!perm.canAskAgain) {
       Alert.alert(
-        'Photo access blocked',
-        'Open Settings to enable photo library access.',
+        tr('media.photoAccessBlocked'),
+        tr('media.openSettingsEnablePhotoLibraryAccess'),
         [
-          { text: 'Open Settings', onPress: () => Linking.openSettings() },
-          { text: 'Cancel', style: 'cancel' },
+          { text: tr('common.openSettings'), onPress: () => Linking.openSettings() },
+          { text: tr('common.cancel'), style: 'cancel' },
         ],
       );
     } else {
       Alert.alert(
-        'Photo access required',
-        'Enable photo library access in Settings to choose photos.',
+        tr('media.photoAccessRequired'),
+        tr('media.enablePhotoLibraryAccessSettingsChoose'),
         [
-          { text: 'Open Settings', onPress: () => Linking.openSettings() },
-          { text: 'Cancel', style: 'cancel' },
+          { text: tr('common.openSettings'), onPress: () => Linking.openSettings() },
+          { text: tr('common.cancel'), style: 'cancel' },
         ],
       );
     }
@@ -175,7 +175,7 @@ export function useMediaPicker(): UseMediaPickerReturn {
   const pickMedia = useCallback(
     async (options: UseMediaPickerOptions = {}): Promise<ImagePicker.ImagePickerAsset[] | null> => {
       const {
-        title = 'Add photo',
+        title = tr('media.addPhoto'),
         mediaTypes = ['images'],
         allowsEditing = false,
         aspect,
@@ -193,16 +193,16 @@ export function useMediaPicker(): UseMediaPickerReturn {
         return new Promise((resolve) => {
           Alert.alert(title, undefined, [
             {
-              text: 'Take Photo',
+              text: tr('media.takePhoto'),
               onPress: () =>
                 pickViaFileInputWeb(accept, false, 'environment').then(resolve),
             },
             {
-              text: 'Choose from Library',
+              text: tr('media.chooseFromLibrary2'),
               onPress: () =>
                 pickViaFileInputWeb(accept, allowsMultipleSelection).then(resolve),
             },
-            { text: 'Cancel', style: 'cancel', onPress: () => resolve(null) },
+            { text: tr('common.cancel'), style: 'cancel', onPress: () => resolve(null) },
           ], { onDismiss: () => resolve(null) });
         });
       }
@@ -244,9 +244,9 @@ export function useMediaPicker(): UseMediaPickerReturn {
         };
 
         Alert.alert(title, undefined, [
-          { text: 'Take Photo', onPress: launchCamera },
-          { text: 'Choose from Library', onPress: launchLibrary },
-          { text: 'Cancel', style: 'cancel', onPress: () => resolve(null) },
+          { text: tr('media.takePhoto'), onPress: launchCamera },
+          { text: tr('media.chooseFromLibrary2'), onPress: launchLibrary },
+          { text: tr('common.cancel'), style: 'cancel', onPress: () => resolve(null) },
         ], { onDismiss: () => resolve(null) });
       });
     },

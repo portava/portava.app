@@ -6,7 +6,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { color, space, type as typography } from '../../theme/tokens.ts';
 import type { SentFound } from '../../services/rentABuddy.ts';
-import { findLate } from '../../services/rentABuddyBookingErrors.ts';
+import { findLate } from '../../services/rentABuddyBookingErrors.ts'; import { tr } from '../../i18n/index.ts';
 
 /** `like`: the server has one that may be this one or an earlier one. The person looks; it is never called sent. */
 type SentState = { is: 'checking' | 'unread' | 'absent' } | { is: 'sent'; id: string; form: string } | { is: 'like'; id: string };
@@ -33,23 +33,23 @@ export function useSentCheck(form = ''): SentCheck {
   return { state, locked: state !== null && state.is !== 'absent', look, again, clear };
 }
 
-/** `what` names it in the middle of a sentence: "booking request". `sure`: it was sent, so the form is not needed again. */
-export function SentCheckNotice({ check, what, onOpen }: { check: SentCheck; what: string; onOpen?: (id: string, sure: boolean) => void }) {
-  const { state } = check;
+/** `what` says what was sent; WHAT has the words for the middle of a sentence. `sure`: it was sent, so the form is not needed again. */
+export function SentCheckNotice({ check, what: kind, onOpen }: { check: SentCheck; what: keyof typeof WHAT; onOpen?: (id: string, sure: boolean) => void }) {
+  const { state } = check, what = WHAT[kind];
   if (!state) return null;
   const said = {
-    checking: `Portava did not answer. Checking whether your ${what} was sent. This can take a moment…`,
-    unread: `Your ${what} may or may not have been sent, and that could not be checked. Check again before you send another.`,
-    absent: `Portava does not have your ${what}. You can send it again.`,
-    sent: `Your ${what} was sent. You do not need to send it again.`,
-    like: `It is not known whether your ${what} was sent. Portava has one that looks like it, but that may be an earlier one. Open it and look before you send another.`,
+    checking: tr('buddyBooking.portavaDidNotAnswerCheckingWhetherSent', { what }),
+    unread: tr('buddyBooking.yourMayMayNotHaveBeenSent', { what }),
+    absent: tr('buddyBooking.portavaDoesNotHaveCanSendAgain', { what }),
+    sent: tr('buddyBooking.yourSentDoNotNeedSendAgain', { what }),
+    like: tr('buddyBooking.itNotKnownWhetherSentPortavaHas', { what }),
   }[state.is];
   return (
     <View style={s.wrap} testID="sent-check">
       <Text accessibilityRole="alert" style={s.text}>{said}</Text>
-      {state.is === 'unread' && <Pressable accessibilityRole="button" onPress={check.again} style={s.button}><Text style={s.label}>Check again</Text></Pressable>}
-      {(state.is === 'sent' || state.is === 'like') && onOpen && <Pressable accessibilityRole="button" onPress={() => onOpen(state.id, state.is === 'sent')} style={s.button}><Text style={s.label}>Open it</Text></Pressable>}
-      {state.is === 'like' && <Pressable accessibilityRole="button" onPress={check.clear} style={s.button}><Text style={s.label}>Let me send another one</Text></Pressable>}
+      {state.is === 'unread' && <Pressable accessibilityRole="button" onPress={check.again} style={s.button}><Text style={s.label}>{tr('buddyBooking.checkAgain')}</Text></Pressable>}
+      {(state.is === 'sent' || state.is === 'like') && onOpen && <Pressable accessibilityRole="button" onPress={() => onOpen(state.id, state.is === 'sent')} style={s.button}><Text style={s.label}>{tr('buddyBooking.openIt')}</Text></Pressable>}
+      {state.is === 'like' && <Pressable accessibilityRole="button" onPress={check.clear} style={s.button}><Text style={s.label}>{tr('buddyBooking.letMeSendAnotherOne')}</Text></Pressable>}
     </View>
   );
 }
@@ -60,3 +60,5 @@ const s = StyleSheet.create({
   button: { paddingVertical: space.sm },
   label: { ...typography.bodyStrong, color: color.deep },
 });
+
+const WHAT = { 'booking request': tr('buddyBooking.sentBookingRequest'), request: tr('buddyBooking.sentRequest'), offer: tr('buddyBooking.sentOffer') } as const;

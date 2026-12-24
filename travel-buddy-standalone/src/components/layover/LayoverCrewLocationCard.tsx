@@ -63,12 +63,12 @@ interface Props {
 interface Pick { id: string; label: string; point: GeoPoint }
 
 function durationLabel(minutes: number): string {
-  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 60) return formatSpan(minutes, 'minute', 'short');
   const h = minutes / 60;
-  return h === 1 ? '1 hour' : `${h} hours`;
+  return formatSpan(h, 'hour', 'long');
 }
 
-const WITHHELD_TEXT = 'Some crewmates’ locations could not be checked just now, so they are not shown.';
+const WITHHELD_TEXT = tr('layover.someCrewmatesLocationsCouldNotChecked');
 
 function CrewLocationCard({ sessionId, timezone, refreshKey = 0, onRead, only, account }: Props & { account: string | undefined }) {
   const [read, setRead] = useState<CrewLocationRead | null>(null);
@@ -130,13 +130,13 @@ function CrewLocationCard({ sessionId, timezone, refreshKey = 0, onRead, only, a
     if (!out.ok) { setNotice(out.message); if (out.reason === 'unreachable') { const change = { at: moment(), ms: lateMs.current }; unsure.current = { settle, late: key === 'share' ? null : change }; setLate(change); void refresh(); } else unsure.current = { settle: (now) => (settle(now, true) === null ? null : undefined), late: { at: moment(), ms: 0 } }; /* a refusal goes once a read shows what was asked for */ return; } // it may have been saved, or may still be: only a read that begins now can tell
     after?.(); if (last.current) last.current.changed = true; // what was read before is out of date
     await refresh();
-  }, [refresh, say, memory]); const stop = () => { const over = memory.open.filter((a) => !mayArrive(a)); stopsPressed.current += 1; Object.assign(memory, { arrived: false, stopPressed: true, stopAnsweredAt: null }); void run('stop', () => stopCrewLocation(sessionId), (now) => (now?.mine ? 'You are still sharing. Please press Stop again.' : null), () => { setRead((now) => (now?.ok && now.available && now.inCrew ? { ...now, mine: null } : now)); stopAnswered(memory, over); if (shareMayArrive(memory)) setLate({ ...memory.open.at(-1)! }); }); }, sharing = own !== null && timeLeftMs(own.grant) > 0;
+  }, [refresh, say, memory]); const stop = () => { const over = memory.open.filter((a) => !mayArrive(a)); stopsPressed.current += 1; Object.assign(memory, { arrived: false, stopPressed: true, stopAnsweredAt: null }); void run('stop', () => stopCrewLocation(sessionId), (now) => (now?.mine ? tr('layover.youStillSharingPleasePressStopAgain') : null), () => { setRead((now) => (now?.ok && now.available && now.inCrew ? { ...now, mine: null } : now)); stopAnswered(memory, over); if (shareMayArrive(memory)) setLate({ ...memory.open.at(-1)! }); }); }, sharing = own !== null && timeLeftMs(own.grant) > 0;
 
   const stopped = afterStop(memory), told = [stopped && (stopped !== 'arrived' || (read?.ok && read.available && read.inCrew && read.mine)) ? AFTER_STOP[stopped] : null, ended && ENDED_EARLY, notice].filter(Boolean).join('\n\n'); const unsettled = own ? <UnconfirmedShare busy={busy === 'stop'} onStop={stop} notice={told} /> : stopped ? <Text style={styles.notice} testID="layover-crew-location-notice">{told}</Text> : null; if (only) return <OwnShareOnly share={read?.ok && read.available && read.inCrew && sharing ? read.mine : null} may={own !== null} told={told} timezone={timezone} busy={busy === 'stop'} onStop={stop} />; if (read === null) return unsettled && <View style={styles.block}>{unsettled}</View>;
   if (!read.ok) { if (read.reason === 'refused' && !crewKnown) return null; if (!crewKnown) return <LayoverCrewProximityOffline sessionId={sessionId} timezone={timezone} onlyLiveShares />; // a failed read is not the server saying the feature is on or that this traveller is in a crew: draw nothing, as for feature off; once it has said so, the quiet line below
     return (
       <View style={styles.block}>
-        <Text style={styles.note} testID="layover-crew-location-unavailable">Crew locations are unavailable right now.</Text>{unsettled}{read.reason === 'refused' ? null : <LayoverCrewProximityOffline sessionId={sessionId} timezone={timezone} />}
+        <Text style={styles.note} testID="layover-crew-location-unavailable">{tr('layover.crewLocationsUnavailableRightNow')}</Text>{unsettled}{read.reason === 'refused' ? null : <LayoverCrewProximityOffline sessionId={sessionId} timezone={timezone} />}
       </View>
     );
   }
@@ -150,7 +150,7 @@ function CrewLocationCard({ sessionId, timezone, refreshKey = 0, onRead, only, a
   const maxShareMinutes = read.maxShareMinutes, sendMinutes = read.acceptsMinutes === true; // an older server refuses a field it does not know
   const send = () => {
     const text = label.trim();
-    if (!text) { say('Say where you are first.'); return; }
+    if (!text) { say(tr('layover.sayWhereFirst')); return; }
     const expiresAt = shareExpiryFor(minutes, Date.now(), maxShareMinutes);
     const request = (ms: number, at = moment()) => ({ at, ms, own: ownShare({ endsAt: expiresAt }, at, maxShareMinutes, ms) }), attempt = shareSent(memory, request(CREW_LOCATION_ANSWER_MS + lateMs.current));
     void run('share', async () => {
@@ -165,23 +165,23 @@ function CrewLocationCard({ sessionId, timezone, refreshKey = 0, onRead, only, a
     <View style={styles.block} testID="layover-crew-location">
       <View style={styles.headRow}>
         <MapPin size={14} color={color.deep} />
-        <Text style={styles.heading}>Where the crew is</Text>
+        <Text style={styles.heading}>{tr('layover.whereTheCrewIs')}</Text>
       </View>
       <Text style={styles.note}>
-        Only your crew sees a share, and only until it ends — at most {durationLabel(read.maxShareMinutes)}{lastEnd(read, timezone)}.
+        {whoSeesText(read, timezone)}
       </Text>
 
       <View style={styles.switchRow}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.body}>Allow exact location with this crew</Text>
-          {read.preciseControl ? <Text style={styles.note}>Off by default. Area and venue shares never need it.</Text> : <Text style={styles.note} testID="layover-crew-location-precise-unread">Could not check whether exact location is allowed.</Text>}
+          <Text style={styles.body}>{tr('layover.allowExactLocationCrew')}</Text>
+          {read.preciseControl ? <Text style={styles.note}>{tr('layover.offDefaultAreaVenueSharesNeverNeed')}</Text> : <Text style={styles.note} testID="layover-crew-location-precise-unread">{tr('layover.couldNotCheckWhetherExactLocationAllowed')}</Text>}
         </View>
         {read.preciseControl ? <Switch
           testID="layover-crew-location-precise-switch"
-          accessibilityLabel="Allow exact location with this crew"
+          accessibilityLabel={tr('layover.allowExactLocationCrew')}
           value={precise}
           disabled={busy !== null}
-          onValueChange={(v) => { void run('precise', () => setCrewPreciseControl(sessionId, v), (now, open) => (now && !now.preciseControl ? undefined : !now || now.preciseControl?.enabled === v ? null : open ? undefined : 'Your setting for exact location was not changed. Please try again.')); }}
+          onValueChange={(v) => { void run('precise', () => setCrewPreciseControl(sessionId, v), (now, open) => (now && !now.preciseControl ? undefined : !now || now.preciseControl?.enabled === v ? null : open ? undefined : tr('layover.yourSettingExactLocationNotChangedPlease'))); }}
         /> : null}
       </View>
 
@@ -196,11 +196,11 @@ function CrewLocationCard({ sessionId, timezone, refreshKey = 0, onRead, only, a
         <Pressable
           testID="layover-crew-location-share-open"
           accessibilityRole="button"
-          accessibilityLabel="Share where I am with my crew"
+          accessibilityLabel={tr('layover.shareWhereIAmMyCrew')}
           onPress={() => { void openSheet(); }}
           style={styles.secondaryBtn}
         >
-          <Text style={styles.secondaryText}>Share where I am</Text>
+          <Text style={styles.secondaryText}>{tr('layover.shareWhereIAm')}</Text>
         </Pressable>
       ) : null}
 
@@ -210,14 +210,14 @@ function CrewLocationCard({ sessionId, timezone, refreshKey = 0, onRead, only, a
             testID="layover-crew-location-label"
             value={label}
             onChangeText={(v) => { setLabel(v); if (picked && v !== picked.label) setPicked(null); }}
-            placeholder="Where are you? e.g. Night market, by the north gate"
+            placeholder={tr('layover.whereEGNightMarketNorthGate')}
             placeholderTextColor={color.faint}
             maxLength={200}
-            accessibilityLabel="Where you are"
+            accessibilityLabel={tr('layover.whereYouAre')}
             style={styles.input}
           />
           {picks.length > 0 ? (
-            <View style={styles.row} accessibilityLabel="One of your plan stops">
+            <View style={styles.row} accessibilityLabel={tr('layover.onePlanStops')}>
               {picks.map((p) => (
                 <Pressable
                   key={p.id}
@@ -232,7 +232,7 @@ function CrewLocationCard({ sessionId, timezone, refreshKey = 0, onRead, only, a
               ))}
             </View>
           ) : null}
-          <View style={styles.row} accessibilityLabel="How precisely">
+          <View style={styles.row} accessibilityLabel={tr('layover.howPrecisely')}>
             {offered.map((p) => (
               <Pressable
                 key={p}
@@ -248,15 +248,15 @@ function CrewLocationCard({ sessionId, timezone, refreshKey = 0, onRead, only, a
             ))}
           </View>
           {precision === 'area' && picked ? (
-            <Text style={styles.note}>Approximate area shares the name only — no pin.</Text>
+            <Text style={styles.note}>{tr('layover.approximateAreaSharesNameOnlyNoPin')}</Text>
           ) : null}
-          <View style={styles.row} accessibilityLabel="How long to share">
+          <View style={styles.row} accessibilityLabel={tr('layover.howLongToShare')}>
             {windows.map((m) => (
               <Pressable
                 key={m}
                 testID={`layover-crew-location-duration-${m}`}
                 accessibilityRole="button"
-                accessibilityLabel={`Share for ${durationLabel(m)}`}
+                accessibilityLabel={tr('layover.shareFor', { durationLabel: durationLabel(m) })}
                 accessibilityState={{ selected: minutes === m }}
                 onPress={() => setMinutes(m)}
                 style={[styles.chip, minutes === m ? styles.chipOn : null]}
@@ -265,20 +265,20 @@ function CrewLocationCard({ sessionId, timezone, refreshKey = 0, onRead, only, a
               </Pressable>
             ))}
           </View>
-          <Text style={styles.note}>Ends by itself after {durationLabel(minutes)}{lastEnd(read, timezone) || ' at the latest'}.{read.endsOnAirportReturn ? ' If you report that you left the airport, it also ends when you report that you are back.' : ''}</Text>
+          <Text style={styles.note}>{`${endsText(read, minutes, timezone)}${read.endsOnAirportReturn ? ` ${tr('layover.itAlsoEndsWhenYouReportBack')}` : ''}`}</Text>
           <View style={styles.actions}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Cancel" onPress={reset} style={styles.secondaryBtn}>
-              <Text style={styles.secondaryText}>Cancel</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('common.cancel')} onPress={reset} style={styles.secondaryBtn}>
+              <Text style={styles.secondaryText}>{tr('common.cancel')}</Text>
             </Pressable>
             <Pressable
               testID="layover-crew-location-send"
               accessibilityRole="button"
-              accessibilityLabel="Share with my crew"
+              accessibilityLabel={tr('layover.shareWithMyCrew')}
               disabled={busy !== null}
               onPress={send}
               style={styles.primaryBtn}
             >
-              {busy === 'share' ? <ActivityIndicator size="small" color={color.onInk} /> : <Text style={styles.primaryText}>Share</Text>}
+              {busy === 'share' ? <ActivityIndicator size="small" color={color.onInk} /> : <Text style={styles.primaryText}>{tr('common.share')}</Text>}
             </Pressable>
           </View>
         </View>
@@ -287,19 +287,19 @@ function CrewLocationCard({ sessionId, timezone, refreshKey = 0, onRead, only, a
       {read.crewmates.length > 0 ? (
         <View style={styles.list}>
           {read.crewmates.map((c) => {
-            const who = c.name ?? (c.handle ? `@${c.handle}` : 'A crewmate');
+            const who = c.name ?? (c.handle ? `@${c.handle}` : tr('layover.aCrewmate'));
             return (
               <View key={c.userId} testID={`layover-crew-location-mate-${c.userId}`} style={styles.mate}>
-                <Text style={styles.body}>{who}: {c.label} · {PRECISION_TEXT[c.precision]} · until {fmtClock(c.endsAt, timezone)}</Text>
-                {c.proximity ? <Text style={styles.note}>{who} is {PROXIMITY_TEXT[c.proximity]}.</Text> : null}
+                <Text style={styles.body}>{tr('layover.until2', { who, label: c.label, precisionText: PRECISION_TEXT[c.precision], clock: fmtClock(c.endsAt, timezone) })}</Text>
+                {c.proximity ? <Text style={styles.note}>{tr('layover.is', { who, proximityText: PROXIMITY_TEXT[c.proximity] })}</Text> : null}
               </View>
             );
           })}
         </View>
       ) : read.crewmatesWithheld ? null : (
-        <Text style={styles.note}>Nobody else in your crew is sharing right now.</Text>
+        <Text style={styles.note}>{tr('layover.nobodyElseCrewSharingRightNow')}</Text>
       )}
-      {read.crewmatesWithheld ? <Text style={styles.note} testID="layover-crew-location-withheld">{WITHHELD_TEXT}</Text> : null}{stale ? <Text style={styles.note} testID="layover-crew-location-stale">Could not refresh crew locations. Showing the last answer.</Text> : null}
+      {read.crewmatesWithheld ? <Text style={styles.note} testID="layover-crew-location-withheld">{WITHHELD_TEXT}</Text> : null}{stale ? <Text style={styles.note} testID="layover-crew-location-stale">{tr('layover.couldNotRefreshCrewLocationsShowing')}</Text> : null}
       {told ? <Text style={styles.notice} testID="layover-crew-location-notice">{told}</Text> : null}
     </View>
   );
@@ -338,7 +338,7 @@ export default LayoverCrewLocationCard;
 // Drawn only when the live read FAILED: what the last answered read said about each crewmate's share — a label and a
 // proximity bucket, never a position — for as long as that share's own end has not passed. An expired share is not
 // drawn (readCachedCrewProximity drops it), and the "as of" instant is always shown: this is a memory, not a reading.
-import { cacheCrewProximity, cachedShareEndMs, readCachedCrewProximity, withoutOverShares, type CachedCrewProximity } from '../../lib/layoverPlanCache.ts';
+import { cacheCrewProximity, cachedShareEndMs, readCachedCrewProximity, withoutOverShares, type CachedCrewProximity } from '../../lib/layoverPlanCache.ts'; import { formatSpan, tr } from '../../i18n/index.ts';
 
 export function LayoverCrewProximityOffline({ sessionId, timezone, now = Date.now, onlyLiveShares = false }: { sessionId: string; timezone: string | null; now?: () => number; /** Cold start with no answered read yet: draw only a memory that still holds a running share, never an empty one. */ onlyLiveShares?: boolean }) {
   const [cached, setCached] = useState<CachedCrewProximity | null>(null);
@@ -350,12 +350,12 @@ export function LayoverCrewProximityOffline({ sessionId, timezone, now = Date.no
   if (!cached || cached.sessionId !== sessionId || (onlyLiveShares && cached.crewmates.length === 0)) return null;
   return (
     <View style={styles.block} testID="layover-crew-proximity-offline">
-      <Text style={styles.note}>Offline — as of {fmtClock(cached.cachedAt, timezone)}. Only shares that have not ended are shown.</Text>
+      <Text style={styles.note}>{tr('layover.offlineOnlySharesHaveNotEndedShown', { clock: fmtClock(cached.cachedAt, timezone) })}</Text>
       {cached.crewmates.length === 0 ? (
-        <Text style={styles.note} testID="layover-crew-proximity-offline-none">{cached.someLeftOut ? 'No remembered share can be shown. A crewmate may still be sharing.' : 'No crewmate share is still running.'}</Text>
+        <Text style={styles.note} testID="layover-crew-proximity-offline-none">{cached.someLeftOut ? tr('layover.noRememberedShareCanShownCrewmateMay') : tr('layover.noCrewmateShareStillRunning')}</Text>
       ) : cached.crewmates.map((c) => (
         <Text key={c.userId} style={styles.body} testID={`layover-crew-proximity-offline-${c.userId}`}>
-          {c.name ?? (c.handle ? `@${c.handle}` : 'A crewmate')}: {c.label}{c.proximity ? ` · ${PROXIMITY_TEXT[c.proximity]}` : ''} · until {fmtClock(c.endsAt, timezone)}
+          {rememberedShareText(c, timezone)}
         </Text>
       ))}
     </View>
@@ -471,26 +471,26 @@ function lateMsOf(now: CrewNow): number {
   return now.lateWriteSeconds === undefined ? LATE_UNKNOWN_MS : now.lateWriteSeconds * 1000 + ON_ITS_WAY_MS;
 }
 
-const NO_ANSWER_YET = 'Your request to share has no answer yet, so it may or may not have been saved.';
+const NO_ANSWER_YET = tr('layover.yourRequestShareHasNoAnswerYet');
 /** Told once, when an answered read no longer shows my share, its time was not over and I did not press Stop here. */
-const ENDED_EARLY = 'The location share that was shown here has ended.';
-const BEFORE_START = 'If you asked to share just before Portava was closed, that request';
-const STAY = 'Portava can check only while this screen is open, so please stay until this message goes away, or come back and check.';
+const ENDED_EARLY = tr('layover.theLocationShareShownHereHasEnded');
+/** Stands behind each text below that still waits for something. */
+const STAY = tr('layover.portavaCanCheckOnlyWhileScreenOpen');
 /** Told for as long as `ShareMemory` says so, beside whatever else there is to say. */
 const AFTER_STOP: Record<NonNullable<ReturnType<typeof afterStop>>, string> = {
-  may_arrive: `Sharing was stopped. Your earlier request to share had no answer and may still arrive. ${STAY}`,
-  unchecked: 'Sharing was stopped, but your earlier request to share may have arrived after that. Portava could not check it yet. Please press Stop again.',
-  arrived: 'You are sharing, although you pressed Stop. Your earlier request to share may have arrived after that. If you do not want to share, please press Stop again.',
-  before_start: `${BEFORE_START} may still arrive. ${STAY}`,
-  may_arrive_before_start: `Sharing was stopped. ${BEFORE_START} may still arrive. ${STAY}`,
-  unchecked_before_start: `Sharing was stopped. ${BEFORE_START} may have arrived after that. Portava could not check it yet. Please press Stop again.`,
+  may_arrive: tr('layover.sharingStoppedEarlierRequestShareHad', { stay: STAY }),
+  unchecked: tr('layover.sharingStoppedButEarlierRequestShare'),
+  arrived: tr('layover.youSharingAlthoughPressedStopEarlier'),
+  before_start: tr('layover.mayStillArrive', { stay: STAY }),
+  may_arrive_before_start: tr('layover.sharingStoppedMayStillArrive', { stay: STAY }),
+  unchecked_before_start: tr('layover.sharingStoppedMayHaveArrivedAfterPortava'),
 };
 /**
  * "Not available" while a share of mine runs or may still arrive. An older server says so too when it cannot read its
  * switch. Positions go, as they must if it is really off; my share, its Stop and the reads go on.
  */
 const NOT_SAID: CrewLocationRead = { ok: false, reason: 'refused', message: '' };
-const shareSettle: Settle = (now, open) => (!now || now.mine ? null : open ? undefined : 'Your location is not being shared. Please try again.');
+const shareSettle: Settle = (now, open) => (!now || now.mine ? null : open ? undefined : tr('layover.yourLocationNotBeingSharedPleaseTry'));
 
 /** Asks every few seconds until a read has begun after the last moment the change could arrive. Then the minute's read goes on. */
 function useLateReads(late: LateChange | null, memory: ShareMemory, refresh: () => Promise<void>) {
@@ -536,12 +536,12 @@ function StopSharing({ busy, onStop }: { busy: boolean; onStop: () => void }) {
     <Pressable
       testID="layover-crew-location-stop"
       accessibilityRole="button"
-      accessibilityLabel="Stop sharing my location with the crew"
+      accessibilityLabel={tr('layover.stopSharingMyLocationCrew')}
       disabled={busy}
       onPress={onStop}
       style={styles.secondaryBtn}
     >
-      {busy ? <ActivityIndicator size="small" color={color.deep} /> : <Text style={styles.secondaryText}>Stop sharing</Text>}
+      {busy ? <ActivityIndicator size="small" color={color.deep} /> : <Text style={styles.secondaryText}>{tr('layover.stopSharing')}</Text>}
     </Pressable>
   );
 }
@@ -550,7 +550,7 @@ function StopSharing({ busy, onStop }: { busy: boolean; onStop: () => void }) {
 function UnconfirmedShare({ notice, ...stop }: { busy: boolean; onStop: () => void; notice: string }) {
   return (
     <View style={styles.mine} testID="layover-crew-location-may-share">
-      <Text style={styles.body}>You may still be sharing your location with the crew.</Text>
+      <Text style={styles.body}>{tr('layover.youMayStillSharingLocationCrew')}</Text>
       <StopSharing {...stop} />
       {notice ? <Text style={styles.notice} testID="layover-crew-location-notice">{notice}</Text> : null}
     </View>
@@ -562,7 +562,7 @@ function RunningShare({ share, timezone, ...stop }: { share: CrewShareView; time
   return (
     <View style={styles.mine} testID="layover-crew-location-mine">
       <Text style={styles.body}>
-        You are sharing: {share.label} · {PRECISION_TEXT[share.precision]} · until {fmtClock(share.endsAt, timezone)}
+        {tr('layover.youAreSharingUntil', { label: share.label, precisionText: PRECISION_TEXT[share.precision], clock: fmtClock(share.endsAt, timezone) })}
       </Text>
       <StopSharing {...stop} />
     </View>
@@ -578,19 +578,44 @@ function OwnShareOnly({ share, may, told, timezone, ...stop }: { share: CrewShar
   if (!share && !may && !told) return null;
   return (
     <View style={[styles.block, styles.wide]} testID="layover-own-share">
-      <Text style={styles.heading}>Your location for the crew</Text>
+      <Text style={styles.heading}>{tr('layover.yourLocationCrew')}</Text>
       {share ? <RunningShare share={share} timezone={timezone} {...stop} /> : may ? <UnconfirmedShare notice="" {...stop} /> : null}
       {told ? <Text style={styles.notice} testID="layover-crew-location-notice">{told}</Text> : null}
     </View>
   );
 }
 
-const LAST_END = { boarding: 'your boarding time', departure: 'your scheduled departure', crew_ends: 'when your crew ends' };
 /**
- * The end that no share outlasts, as the server counts it. Empty when an older server does not say what it is, and when
+ * The end that no share outlasts, as the server counts it. Null when an older server does not say what it is, and when
  * the layover lasts longer than the longest share: then only the length counts.
  */
-function lastEnd(now: CrewNow, timezone: string | null): string {
-  const what = now.shareEndsWith && now.shareEndsWith !== 'longest' ? LAST_END[now.shareEndsWith] : null;
-  return what && Number.isFinite(Date.parse(now.shareEndsBy ?? '')) ? `, and at the latest at ${fmtClock(now.shareEndsBy, timezone)}, ${what}` : '';
+function lastEnd(now: CrewNow, timezone: string | null): { clock: string; is: 'boarding' | 'departure' | 'crew_ends' } | null {
+  const is = now.shareEndsWith;
+  return is && is !== 'longest' && Number.isFinite(Date.parse(now.shareEndsBy ?? '')) ? { clock: fmtClock(now.shareEndsBy, timezone), is } : null;
+}
+
+/** Who sees a share, and until when at most. A sentence of its own for each thing that ends every share. */
+function whoSeesText(now: CrewNow, timezone: string | null): string {
+  const length = { durationLabel: durationLabel(now.maxShareMinutes) };
+  const end = lastEnd(now, timezone);
+  if (!end) return tr('layover.onlyCrewSeesShareOnlyUntilEnds', length);
+  const until = { ...length, clock: end.clock };
+  return end.is === 'boarding' ? tr('layover.onlyCrewSeesShareUntilBoarding', until)
+    : end.is === 'departure' ? tr('layover.onlyCrewSeesShareUntilDeparture', until) : tr('layover.onlyCrewSeesShareUntilCrewEnds', until);
+}
+
+/** When the share that is being set up will end by itself. */
+function endsText(now: CrewNow, minutes: number, timezone: string | null): string {
+  const length = { durationLabel: durationLabel(minutes) };
+  const end = lastEnd(now, timezone);
+  if (!end) return tr('layover.endsByItselfAfter', length);
+  const until = { ...length, clock: end.clock };
+  return end.is === 'boarding' ? tr('layover.endsByItselfUntilBoarding', until)
+    : end.is === 'departure' ? tr('layover.endsByItselfUntilDeparture', until) : tr('layover.endsByItselfUntilCrewEnds', until);
+}
+
+/** A crewmate's share as this phone remembers it. */
+function rememberedShareText(c: CachedCrewProximity['crewmates'][number], timezone: string | null): string {
+  const share = { name: c.name ?? (c.handle ? `@${c.handle}` : tr('layover.aCrewmate')), label: c.label, clock: fmtClock(c.endsAt, timezone) };
+  return c.proximity ? tr('layover.untilWithProximity', { ...share, proximity: PROXIMITY_TEXT[c.proximity] }) : tr('layover.until3', share);
 }

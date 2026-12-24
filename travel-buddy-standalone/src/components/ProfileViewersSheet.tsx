@@ -12,7 +12,7 @@ import { Avatar } from './ui/Avatar.tsx';
 import { X, Eye } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, space, radius, type as t, shadow, avatar } from '../theme/tokens.ts';
-import { fetchProfileViewers, type ProfileViewer } from '../services/postViewers.ts';
+import { fetchProfileViewers, type ProfileViewer } from '../services/postViewers.ts'; import { formatDate, justNow, formatAgo, tr } from '../i18n/index.ts';
 
 interface Props {
   visible: boolean;
@@ -41,10 +41,10 @@ export function ProfileViewersSheet({ visible, onClose }: Props) {
         <View style={s.head}>
           <Eye size={16} color={color.signal} />
           <Text style={s.title}>
-            {viewers.length > 0 ? `${viewers.length} profile viewer${viewers.length !== 1 ? 's' : ''} · 7 days` : 'Profile viewers · 7 days'}
+            {viewers.length > 0 ? tr('profile.profileViewers7Days', { count: viewers.length }) : tr('profile.profileViewers7Days2')}
           </Text>
           <View style={{ flex: 1 }} />
-          <Pressable onPress={onClose} hitSlop={8} style={s.closeBtn} accessibilityLabel="Close profile viewers" accessibilityRole="button">
+          <Pressable onPress={onClose} hitSlop={8} style={s.closeBtn} accessibilityLabel={tr('profile.closeProfileViewers')} accessibilityRole="button">
             <X size={18} color={color.ink} />
           </Pressable>
         </View>
@@ -55,7 +55,7 @@ export function ProfileViewersSheet({ visible, onClose }: Props) {
           </View>
         ) : viewers.length === 0 ? (
           <View style={s.empty}>
-            <Text style={s.emptyText}>No profile views in the last 7 days.</Text>
+            <Text style={s.emptyText}>{tr('profile.noProfileViewsLast7Days')}</Text>
           </View>
         ) : (
           <ScrollView contentContainerStyle={s.list} showsVerticalScrollIndicator={false}>
@@ -79,10 +79,10 @@ export function ProfileViewersSheet({ visible, onClose }: Props) {
 function fmtTime(iso: string): string {
   const d = new Date(iso);
   const diff = Math.floor((Date.now() - d.getTime()) / 1000);
-  if (diff < 60) return 'just now';
-  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  if (diff < 60) return justNow();
+  if (diff < 3600) return formatAgo(Math.floor(diff / 60), 'minute');
+  if (diff < 86400) return formatAgo(Math.floor(diff / 3600), 'hour');
+  return formatDate(d, { month: 'short', day: 'numeric' });
 }
 
 const s = StyleSheet.create({

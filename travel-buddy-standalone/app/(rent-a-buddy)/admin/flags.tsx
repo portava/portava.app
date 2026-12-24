@@ -18,7 +18,7 @@ import {
 } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, ShieldAlert, ShieldCheck, ShieldOff } from 'lucide-react-native';
+import { ShieldAlert, ShieldCheck, ShieldOff } from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import { useRentABuddyFlag } from '../../../src/hooks/useRentABuddyFlag';
 import {
@@ -69,7 +69,7 @@ function OffAppCase({ details }: { details: OffAppDetails }) {
         </Text>
         {messages.map((m, n) => (
           <Text key={`${m.at}-${n}`} style={row.excerpt}>
-            “{m.excerpt ?? '(no text kept)'}” · {new Date(m.at).toLocaleString()} · booking {m.bookingId.slice(0, 8)}…
+            “{m.excerpt ?? '(no text kept)'}” · {formatDateTime(m.at)} · booking {m.bookingId.slice(0, 8)}…
           </Text>
         ))}
       </>)}
@@ -102,7 +102,7 @@ function FlagRow({
           <Text style={[row.sevText, { color: sevColor }]}>{item.severity.toUpperCase()}</Text>
         </View>
         <Text style={row.category}>{item.category.replace(/_/g, ' ')}</Text>
-        <Text style={row.date}>{new Date(item.createdAt).toLocaleDateString()}</Text>
+        <Text style={row.date}>{formatDate(item.createdAt)}</Text>
       </View>
       {item.offApp ? <OffAppCase details={item.offApp} /> : null}
       {item.matchedTextExcerpt && !item.offApp && (
@@ -150,7 +150,7 @@ function FlagRow({
 }
 
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
-import { changeNotice, ENTRY_KEPT, noReply } from '../../../src/services/rentABuddyBookingErrors';
+import { changeNotice, ENTRY_KEPT, noReply } from '../../../src/services/rentABuddyBookingErrors'; import { formatDate, formatDateTime } from '../../../src/i18n/index.ts';
 
 export default function AdminFlagsScreen() {
   useRequireAdmin();
@@ -363,7 +363,7 @@ export default function AdminFlagsScreen() {
                   <Text style={detail.value}>{selected.adminNotes}</Text>
                 </>)}
                 <Text style={detail.label}>CREATED</Text>
-                <Text style={detail.value}>{new Date(selected.createdAt).toLocaleString()}</Text>
+                <Text style={detail.value}>{formatDateTime(selected.createdAt)}</Text>
                 {selected.bookingId && (
                   <Pressable style={detail.threadLink}
                     onPress={() => {

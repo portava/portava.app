@@ -11,7 +11,7 @@ import { View, Text, ActivityIndicator, Pressable, Alert, Linking, Platform, Sty
 import { Check, X } from 'lucide-react-native';
 import {
   getMyProfile, updateMyProfile, checkUsername,
-} from '../../../src/services/profile';
+} from '../../../src/services/profile'; import { ltrBox, ltrInput } from '../../../src/i18n/direction';
 import { classifyIdentitySaveFailure } from '../../../src/services/profileSaveFlow';
 import { getCurrentGps, reverseGeocodeToPlace } from '../../../src/services/location';
 import { runIdentityGpsFill } from '../../../src/services/identityGpsFill';
@@ -31,18 +31,18 @@ import {
   SettingsScreen, SettingsSection, SaveButton, useUnsavedGuard, useSavedThenBack,
   FieldLabel, FieldHint, TextField, ChipGrid, type SaveState,
 } from '../../../src/components/settings/SettingsUI';
-import { SettingsLoadFailed } from '../../../src/components/settings/SettingsLoadFailed';
+import { SettingsLoadFailed } from '../../../src/components/settings/SettingsLoadFailed'; import { isRTL, codeText, countryName, tr } from '../../../src/i18n/index.ts';
 
 const BIO_MAX = 300;
 
 const SPOKEN_LANGUAGE_OPTIONS = [
-  'English', 'Spanish', 'French', 'German', 'Portuguese', 'Italian',
-  'Dutch', 'Swedish', 'Polish', 'Russian', 'Turkish', 'Arabic',
-  'Hindi', 'Japanese', 'Korean', 'Mandarin', 'Thai', 'Vietnamese',
-  'Indonesian', 'Filipino',
+  'English', 'Spanish', 'French', 'German', 'Portuguese', 'Italian', // i18n-ignore: stored names, shown through codeText()
+  'Dutch', 'Swedish', 'Polish', 'Russian', 'Turkish', 'Arabic', // i18n-ignore: stored
+  'Hindi', 'Japanese', 'Korean', 'Mandarin', 'Thai', 'Vietnamese', // i18n-ignore: stored
+  'Indonesian', 'Filipino', // i18n-ignore: stored
 ];
 
-const SPOKEN_LANGUAGE_CHIP_OPTIONS = SPOKEN_LANGUAGE_OPTIONS.map((l) => ({ key: l, label: l }));
+const SPOKEN_LANGUAGE_CHIP_OPTIONS = SPOKEN_LANGUAGE_OPTIONS.map((l) => ({ key: l, label: codeText(l) }));
 
 type UsernameStatus = 'idle' | 'checking' | 'available' | 'taken' | 'invalid' | 'cooldown';
 
@@ -169,21 +169,21 @@ export default function IdentityScreen() {
       reverseGeocode: reverseGeocodeToPlace,
       onPermissionDenied: () =>
         Alert.alert(
-          'Location permission is off',
-          'Enable it in settings or choose a city/place from search.',
+          tr('profile.locationPermissionIsOff'),
+          tr('profile.enableSettingsChooseCityPlaceFromSearch'),
           [
-            ...(Platform.OS === 'web' ? [] : [{ text: 'Open Settings', onPress: () => Linking.openSettings() }]), // a browser cannot open them
-            { text: 'Choose from list', onPress: () => setShowHomePicker(true) },
-            { text: 'Cancel', style: 'cancel' },
+            ...(Platform.OS === 'web' ? [] : [{ text: tr('common.openSettings'), onPress: () => Linking.openSettings() }]), // a browser cannot open them
+            { text: tr('profile.chooseFromList'), onPress: () => setShowHomePicker(true) },
+            { text: tr('common.cancel'), style: 'cancel' },
           ],
         ),
       onGpsOrGeocodeFailed: () =>
         Alert.alert(
-          'Could not detect your location',
-          'There was a problem getting your location. You can choose a city from the list instead.',
+          tr('profile.couldNotDetectLocation'),
+          tr('profile.thereProblemGettingLocationCanChoose'),
           [
-            { text: 'Choose from list', onPress: () => setShowHomePicker(true) },
-            { text: 'Cancel', style: 'cancel' },
+            { text: tr('profile.chooseFromList'), onPress: () => setShowHomePicker(true) },
+            { text: tr('common.cancel'), style: 'cancel' },
           ],
         ),
       onSuccess: (city, country) =>
@@ -202,21 +202,21 @@ export default function IdentityScreen() {
       reverseGeocode: reverseGeocodeToPlace,
       onPermissionDenied: () =>
         Alert.alert(
-          'Location permission is off',
-          'Enable it in settings or choose a city/place from search.',
+          tr('profile.locationPermissionIsOff'),
+          tr('profile.enableSettingsChooseCityPlaceFromSearch'),
           [
-            ...(Platform.OS === 'web' ? [] : [{ text: 'Open Settings', onPress: () => Linking.openSettings() }]), // a browser cannot open them
-            { text: 'Choose from list', onPress: () => setShowCurrentPicker(true) },
-            { text: 'Cancel', style: 'cancel' },
+            ...(Platform.OS === 'web' ? [] : [{ text: tr('common.openSettings'), onPress: () => Linking.openSettings() }]), // a browser cannot open them
+            { text: tr('profile.chooseFromList'), onPress: () => setShowCurrentPicker(true) },
+            { text: tr('common.cancel'), style: 'cancel' },
           ],
         ),
       onGpsOrGeocodeFailed: () =>
         Alert.alert(
-          'Could not detect your location',
-          'There was a problem getting your location. You can choose a city from the list instead.',
+          tr('profile.couldNotDetectLocation'),
+          tr('profile.thereProblemGettingLocationCanChoose'),
           [
-            { text: 'Choose from list', onPress: () => setShowCurrentPicker(true) },
-            { text: 'Cancel', style: 'cancel' },
+            { text: tr('profile.chooseFromList'), onPress: () => setShowCurrentPicker(true) },
+            { text: tr('common.cancel'), style: 'cancel' },
           ],
         ),
       onSuccess: (city, _country) =>
@@ -266,14 +266,14 @@ export default function IdentityScreen() {
         const dob = form.dateOfBirth;
         if (dob !== null) {
           if (!/^\d{4}-\d{2}-\d{2}$/.test(dob)) {
-            setSaveError('Date of birth must be in YYYY-MM-DD format');
+            setSaveError(tr('profile.dateBirthMustYyyyMmDdFormat'));
             setSaveState('error');
             saveLockRef.current = false;
             return;
           }
           const d = new Date(dob);
           if (isNaN(d.getTime()) || d >= new Date()) {
-            setSaveError('Date of birth must be a valid past date');
+            setSaveError(tr('profile.dateBirthMustValidPastDate'));
             setSaveState('error');
             saveLockRef.current = false;
             return;
@@ -318,7 +318,7 @@ export default function IdentityScreen() {
 
   if (loading) {
     return (
-      <SettingsScreen title="Identity">
+      <SettingsScreen title={tr('profile.identity')}>
         <View style={st.loadingWrap}>
           <ActivityIndicator color={PP.ink} size="large" />
         </View>
@@ -326,38 +326,38 @@ export default function IdentityScreen() {
     );
   }
 
-  if (!originalForm) return <SettingsLoadFailed title="Identity" onRetry={() => setAttempt((n) => n + 1)} />;
+  if (!originalForm) return <SettingsLoadFailed title={tr('profile.identity')} onRetry={() => setAttempt((n) => n + 1)} />;
 
   return (
     <SettingsScreen
-      title="Identity"
+      title={tr('profile.identity')}
       right={<SaveButton state={saveState} onPress={handleSave} disabled={!canSave || !isDirty} />}
     >
       {saveError ? <FieldHint tone="error">{saveError}</FieldHint> : null}
 
-      <SettingsSection title="Basics">
+      <SettingsSection title={tr('profile.basics')}>
         <View style={st.field}>
-          <FieldLabel right={<Text style={st.charCount}>{form.displayName.length}/30</Text>}>Display Name</FieldLabel>
+          <FieldLabel right={<Text style={st.charCount}>{form.displayName.length}/30</Text>}>{tr('profile.displayName')}</FieldLabel>
           <TextField
             value={form.displayName}
             onChangeText={(text) => setForm((f) => ({ ...f, displayName: text.slice(0, 30) }))}
-            placeholder="Your name"
+            placeholder={tr('profile.yourName')}
             maxLength={30}
             autoCapitalize="words"
             returnKeyType="next"
           />
-          <FieldHint>Maximum 30 characters.</FieldHint>
+          <FieldHint>{tr('profile.maximum30Characters')}</FieldHint>
         </View>
 
         <View style={st.field}>
-          <FieldLabel>Username</FieldLabel>
-          <View style={st.usernameRow}>
+          <FieldLabel>{tr('profile.username')}</FieldLabel>
+          <View style={[st.usernameRow, ltrBox()]}>
             <Text style={st.atSign}>@</Text>
             <TextField
-              style={st.usernameInput}
+              style={[st.usernameInput, ltrInput(), isRTL() && { textAlign: 'left' }]} // next to its @
               value={form.username}
               onChangeText={handleUsernameChange}
-              placeholder="username"
+              placeholder={tr('profile.username2')}
               maxLength={USERNAME_MAX_LENGTH}
               autoCapitalize="none"
               autoCorrect={false}
@@ -374,30 +374,30 @@ export default function IdentityScreen() {
           ) : null}
           {usernameAlternatives.length > 0 ? (
             <View style={st.usernameAltRow} accessibilityRole="list">
-              <Text style={st.usernameAltLead}>Try:</Text>
+              <Text style={st.usernameAltLead}>{tr('profile.try')}</Text>
               {usernameAlternatives.map((alt) => (
                 <Pressable
                   key={alt}
                   onPress={() => handleUsernameChange(alt)}
                   style={st.usernameAltChip}
                   accessibilityRole="button"
-                  accessibilityLabel={`Use the username ${alt}`}
+                  accessibilityLabel={tr('profile.useTheUsername', { alt })}
                 >
                   <Text style={st.usernameAltChipText}>@{alt}</Text>
                 </Pressable>
               ))}
             </View>
           ) : null}
-          <FieldHint>3-24 chars, letters/numbers/underscores/periods</FieldHint>
+          <FieldHint>{tr('profile.n324CharsLettersNumbersUnderscoresPeriods')}</FieldHint>
         </View>
 
         <View style={st.field}>
-          <FieldLabel right={<Text style={st.charCount}>{form.bio.length}/{BIO_MAX}</Text>}>Bio</FieldLabel>
+          <FieldLabel right={<Text style={st.charCount}>{form.bio.length}/{BIO_MAX}</Text>}>{tr('profile.bio')}</FieldLabel>
           <TextField
             style={st.bioInput}
             value={form.bio}
             onChangeText={(text) => setForm((f) => ({ ...f, bio: text.slice(0, BIO_MAX) }))}
-            placeholder="Tell travelers about yourself…"
+            placeholder={tr('profile.tellTravelersAboutYourself')}
             multiline
             numberOfLines={4}
             textAlignVertical="top"
@@ -406,61 +406,61 @@ export default function IdentityScreen() {
         </View>
 
         <View style={st.field}>
-          <FieldLabel>Date of Birth</FieldLabel>
+          <FieldLabel>{tr('profile.dateOfBirth')}</FieldLabel>
           <DatePickerField
             value={form.dateOfBirth ?? ''}
             onChange={(dateStr) => {
               setDobError(null);
               setForm((f) => ({ ...f, dateOfBirth: dateStr || null }));
             }}
-            placeholder="Select your date of birth"
+            placeholder={tr('profile.selectDateBirth')}
           />
           {dobError ? <FieldHint tone="error">{dobError}</FieldHint> : null}
-          <FieldHint>Used to enforce age limits on meetups and circles. Not shown publicly.</FieldHint>
+          <FieldHint>{tr('profile.usedEnforceAgeLimitsMeetupsCirclesNot')}</FieldHint>
         </View>
       </SettingsSection>
 
-      <SettingsSection title="Location">
+      <SettingsSection title={tr('profile.location')}>
         <View style={st.field}>
-          <FieldLabel>Home City</FieldLabel>
+          <FieldLabel>{tr('profile.homeCity')}</FieldLabel>
           <Pressable style={st.locationDisplay} onPress={() => setShowHomePicker(true)}>
             <Text style={form.homeCity ? st.locationText : st.locationPlaceholder}>
-              {form.homeCity || 'Tap to select — or use GPS below'}
+              {form.homeCity || tr('profile.tapSelectUseGpsBelow')}
             </Text>
           </Pressable>
           <View style={st.locationActions}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Use my current location"
+              accessibilityLabel={tr('profile.useMyCurrentLocation')}
               accessibilityState={{ busy: Boolean(gpsLoadingHome) }}
               style={st.locationBtn} onPress={fillHomeFromGps} disabled={gpsLoadingHome}>
               {gpsLoadingHome
                 ? <ActivityIndicator size="small" color={PP.ink} />
-                : <Text style={st.locationBtnText}>⊕ Use my current location</Text>}
+                : <Text style={st.locationBtnText}>{tr('profile.useMyCurrentLocation2')}</Text>}
             </Pressable>
             <Pressable style={st.locationBtn} onPress={() => setShowHomePicker(true)}>
-              <Text style={st.locationBtnText}>≡ Choose from list</Text>
+              <Text style={st.locationBtnText}>{tr('profile.chooseFromList2')}</Text>
             </Pressable>
           </View>
-          <FieldHint>Your precise location is never shown publicly.</FieldHint>
+          <FieldHint>{tr('profile.yourPreciseLocationNeverShownPublicly')}</FieldHint>
         </View>
 
         <View style={st.field}>
-          <FieldLabel>Home Country</FieldLabel>
+          <FieldLabel>{tr('profile.homeCountry')}</FieldLabel>
           <View style={st.locationDisplay}>
             <Text style={form.homeCountry ? st.locationText : st.locationPlaceholder}>
-              {form.homeCountry || 'Auto-filled from city selection above'}
+              {form.homeCountry ? countryName(form.homeCountry) : tr('profile.autoFilledFromCitySelectionAbove')}
             </Text>
           </View>
-          <FieldHint>Set automatically when you pick a home city.</FieldHint>
+          <FieldHint>{tr('profile.setAutomaticallyWhenPickHomeCity')}</FieldHint>
         </View>
 
         <View style={st.field}>
-          <FieldLabel>Current City</FieldLabel>
+          <FieldLabel>{tr('profile.currentCity')}</FieldLabel>
           <TextField
             value={form.currentCity}
             onChangeText={(text) => setForm((f) => ({ ...f, currentCity: text }))}
-            placeholder="Where are you right now?"
+            placeholder={tr('profile.whereRightNow')}
             maxLength={100}
             autoCapitalize="words"
             returnKeyType="next"
@@ -468,22 +468,22 @@ export default function IdentityScreen() {
           <View style={st.locationActions}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Use my current location"
+              accessibilityLabel={tr('profile.useMyCurrentLocation')}
               accessibilityState={{ busy: Boolean(gpsLoadingCurrent) }}
               style={st.locationBtn} onPress={fillCurrentFromGps} disabled={gpsLoadingCurrent}>
               {gpsLoadingCurrent
                 ? <ActivityIndicator size="small" color={PP.ink} />
-                : <Text style={st.locationBtnText}>⊕ Use my current location</Text>}
+                : <Text style={st.locationBtnText}>{tr('profile.useMyCurrentLocation2')}</Text>}
             </Pressable>
             <Pressable style={st.locationBtn} onPress={() => setShowCurrentPicker(true)}>
-              <Text style={st.locationBtnText}>≡ Choose from list</Text>
+              <Text style={st.locationBtnText}>{tr('profile.chooseFromList2')}</Text>
             </Pressable>
           </View>
-          <FieldHint>Shown on your profile when enabled in privacy settings.</FieldHint>
+          <FieldHint>{tr('profile.shownProfileWhenEnabledPrivacySettings')}</FieldHint>
         </View>
       </SettingsSection>
 
-      <SettingsSection title="Languages" subtitle="Languages I speak">
+      <SettingsSection title={tr('profile.languages')} subtitle={tr('profile.languagesISpeak')}>
         <View style={st.field}>
           <ChipGrid
             options={SPOKEN_LANGUAGE_CHIP_OPTIONS}

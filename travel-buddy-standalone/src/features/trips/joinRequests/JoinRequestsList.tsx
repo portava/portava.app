@@ -17,7 +17,7 @@ import { intentKey, writeFailureText, type ApiRead, type ApiWrite } from '../sha
 import {
   fetchJoinRequests, approveJoinRequest, declineJoinRequest, requestsForTrip, requesterLabel,
   type JoinRequest,
-} from './tripJoinRequests.ts';
+} from './tripJoinRequests.ts'; import { tr } from '../../../i18n/index.ts';
 
 interface Props {
   /** Scope to one trip (the trip page). Omit on the review screen. */
@@ -48,7 +48,7 @@ export function JoinRequestsList({
   const run = useCallback(async () => {
     setRead(undefined);
     try { setRead(await load()); }
-    catch (e: any) { setRead({ state: 'unavailable', detail: String(e?.message ?? 'unexpected error') }); }
+    catch (e: any) { setRead({ state: 'unavailable', detail: String(e?.message ?? tr('itinerary.unexpectedError')) }); }
   }, [load]);
   useEffect(() => { void run(); }, [run]);
 
@@ -75,10 +75,10 @@ export function JoinRequestsList({
         <View style={s.row}>
           <CloudOff size={14} color={color.mute} />
           <View style={{ flex: 1 }}>
-            <Text style={s.title}>Join requests unavailable</Text>
-            <Text style={s.detail}>We couldn&apos;t read who has asked to join. That isn&apos;t the same as nobody.</Text>
+            <Text style={s.title}>{tr('itinerary.joinRequestsUnavailable')}</Text>
+            <Text style={s.detail}>{tr('itinerary.weCouldntReadWhoHasAskedJoin')}</Text>
             <Pressable onPress={() => void run()} style={s.button} testID="join-requests-retry" accessibilityRole="button">
-              <Text style={s.buttonText}>Try again</Text>
+              <Text style={s.buttonText}>{tr('common.tryAgain')}</Text>
             </Pressable>
           </View>
         </View>
@@ -94,7 +94,7 @@ export function JoinRequestsList({
       <View style={s.wrap} testID="join-requests-empty">
         <View style={s.row}>
           <UserPlus size={14} color={color.mute} />
-          <Text style={[s.detail, { flex: 1, marginTop: 0 }]}>No one is waiting to join your trips.</Text>
+          <Text style={[s.detail, { flex: 1, marginTop: 0 }]}>{tr('itinerary.noOneWaitingJoinTrips')}</Text>
         </View>
       </View>
     );
@@ -104,13 +104,13 @@ export function JoinRequestsList({
   return (
     <View style={s.wrap} testID="join-requests-card">
       <View style={s.headRow}>
-        <Text style={s.heading}>{list.length === 1 ? '1 request to join' : `${list.length} requests to join`}</Text>
+        <Text style={s.heading}>{tr('itinerary.requestsToJoin', { count: list.length })}</Text>
         {onOpenAll ? (
-          <Pressable onPress={onOpenAll} testID="join-requests-open-all" accessibilityRole="link"><Text style={s.link}>Review all</Text></Pressable>
+          <Pressable onPress={onOpenAll} testID="join-requests-open-all" accessibilityRole="link"><Text style={s.link}>{tr('itinerary.reviewAll')}</Text></Pressable>
         ) : null}
       </View>
       {list.map((r) => {
-        const header = !tripId && r.tripId !== lastTrip ? (tripTitles?.[r.tripId] ?? 'One of your trips') : null;
+        const header = !tripId && r.tripId !== lastTrip ? (tripTitles?.[r.tripId] ?? tr('itinerary.oneOfYourTrips')) : null;
         lastTrip = r.tripId;
         const o = outcomes[r.id];
         const busy = o?.result === 'pending';
@@ -122,21 +122,21 @@ export function JoinRequestsList({
               <UserPlus size={14} color={color.deep} />
               <View style={{ flex: 1 }}>
                 <Text style={s.title}>{requesterLabel(r)}</Text>
-                {r.message ? <Text style={s.detail}>&ldquo;{r.message}&rdquo;</Text> : null}
+                {r.message ? <Text style={s.detail}>{tr('itinerary.quoted', { text: r.message })}</Text> : null}
                 {res?.state === 'done' ? (
                   <View style={s.inline} testID={`join-request-${o!.decision}d-${r.id}`}>
                     {o!.decision === 'approve' ? <UserCheck size={12} color={color.success} /> : <UserX size={12} color={color.mute} />}
                     <Text style={[s.detail, { marginTop: 0, color: o!.decision === 'approve' ? color.success : color.mute }]}>
-                      {o!.decision === 'approve' ? 'Approved — they are on the crew' : 'Declined'}
+                      {o!.decision === 'approve' ? tr('itinerary.approvedTheyCrew') : tr('itinerary.declined')}
                     </Text>
                   </View>
                 ) : (
                   <View style={s.buttons}>
                     <Pressable disabled={busy} onPress={() => void decide(r, 'approve')} style={[s.button, s.approve, busy && { opacity: 0.5 }]} testID={`join-request-approve-${r.id}`} accessibilityRole="button">
-                      <Text style={[s.buttonText, { color: '#fff' }]}>{res?.state === 'unavailable' && o!.decision === 'approve' ? 'Try approving again' : 'Approve'}</Text>
+                      <Text style={[s.buttonText, { color: '#fff' }]}>{res?.state === 'unavailable' && o!.decision === 'approve' ? tr('itinerary.tryApprovingAgain') : tr('common.approve')}</Text>
                     </Pressable>
                     <Pressable disabled={busy} onPress={() => void decide(r, 'decline')} style={[s.button, busy && { opacity: 0.5 }]} testID={`join-request-decline-${r.id}`} accessibilityRole="button">
-                      <Text style={s.buttonText}>Decline</Text>
+                      <Text style={s.buttonText}>{tr('common.decline')}</Text>
                     </Pressable>
                     {busy ? <ActivityIndicator size="small" color={color.signal} /> : null}
                   </View>

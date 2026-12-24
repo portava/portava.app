@@ -51,7 +51,7 @@ export const MAP_STYLE_URL = PRIMARY_MAP_STYLE_URL;
  * ──────────────────────────────────────────────────────────────────────────── */
 
 import type { LayerSpecification, StyleSpecification } from '@maplibre/maplibre-react-native';
-import { mapBase } from '../theme/mapChrome.ts';
+import { mapBase } from '../theme/mapChrome.ts'; import { appLocale } from '../i18n/index.ts';
 
 /**
  * OpenFreeMap's own dark style. Keyless, verified HTTP 200 (2026-08-31).
@@ -99,11 +99,11 @@ const OFM_VECTOR_TILES = 'https://tiles.openfreemap.org/planet';
  */
 const OFM_GLYPHS = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf';
 
-const FONT_REGULAR = ['Noto Sans Regular'];
-const FONT_BOLD = ['Noto Sans Bold'];
+const FONT_REGULAR = ['Noto Sans Regular']; // i18n-ignore: a font
+const FONT_BOLD = ['Noto Sans Bold']; // i18n-ignore: a font
 
 /**
- * Label text: prefer the English/local latin name, fall back to the raw name.
+ * Label text: prefer the reader's language, then the English/local latin name, fall back to the raw name.
  * Lifted from the OpenFreeMap styles so multi-script places behave the same.
  */
 /**
@@ -115,7 +115,7 @@ type TextFieldSpec = NonNullable<
   NonNullable<Extract<LayerSpecification, { type: 'symbol' }>['layout']>['text-field']
 >;
 
-const NAME_FIELD: TextFieldSpec = ['coalesce', ['get', 'name_en'], ['get', 'name']];
+const NAME_FIELD: TextFieldSpec = appLocale() === 'en' ? ['coalesce', ['get', 'name_en'], ['get', 'name']] : ['coalesce', ['get', `name:${appLocale()}`], ['get', 'name_en'], ['get', 'name']];
 
 /**
  * Portava Dark — the map spec §4 base style.

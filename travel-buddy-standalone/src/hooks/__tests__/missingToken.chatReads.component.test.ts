@@ -478,3 +478,12 @@ describe('a shared card in an open chat', () => {
     expect(result.current).toMatchObject({ state: 'unavailable', reason: 'unauthorized' });
   });
 });
+
+it.each([
+  ['an open invitation', { reason: 'pending_invite', message: 'Lời mời của bạn đang chờ phản hồi. Hãy chấp nhận lời mời để vào cuộc trò chuyện này.' }, 'pending_invite'],
+  ['any other refusal, also one whose words speak of an invite', { message: 'You must be an accepted trip member; the invite is over.' }, 'no_access'],
+])('a trip chat refused for %s: the reason decides, not the words', async (_name, body, state) => {
+  fetchMock.mockImplementation(async () => reply(403, { error: 'forbidden', ...body }));
+  const { result } = await renderHook(() => useGroupChat('trip', 'trip-1')); await pass(0);
+  expect(result.current).toMatchObject({ state, thread: null, messages: [] });
+});

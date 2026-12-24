@@ -5,7 +5,7 @@
  */
 import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
 import { z } from 'zod';
-import { captureMessagingOwnerRequest, messagingOwnerToken, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
+import { captureMessagingOwnerRequest, messagingOwnerToken, type MessagingOwnerRequest } from './messagingOwnerRequest.ts'; import { tr } from '../i18n/index.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -51,7 +51,7 @@ const queuePage = z.object({
 async function readPage<T>(path: string, page: number, limit: number, statuses: readonly string[],
   context: OwnedApiContext, facts: typeof displayFacts | typeof legacyFacts, allView = false): Promise<T> {
   const response = await fetchOwnedApi(path, context);
-  if (!response.ok) throw new Error('Unable to load reports. Check your access and retry.');
+  if (!response.ok) throw new Error(tr('posts.unableLoadReportsCheckAccessRetry'));
   const body: unknown = await response.json().catch(() => null);
   const parsed = queuePage.safeParse(body);
   // Older servers ignore view=all and silently return only open reports.
@@ -60,7 +60,7 @@ async function readPage<T>(path: string, page: number, limit: number, statuses: 
     || parsed.data.reports.length !== Math.min(limit, Math.max(0, parsed.data.total - (page - 1) * limit))
     || parsed.data.reports.some(row => !statuses.includes(row.status) || !facts.safeParse(row).success)
     || new Set(parsed.data.reports.map(row => row.id)).size !== parsed.data.reports.length) {
-    throw new Error('The report page was incomplete. Reload before reviewing.');
+    throw new Error(tr('posts.theReportPageIncompleteReloadBefore'));
   }
   return body as T;
 }
@@ -87,12 +87,12 @@ const skippedAudits = ['skipped_no_owner', 'skipped_owner_lookup_failed'] as con
 
 async function submitDecision<S extends string>(id: string, expected: S, path: string, body: object,
   context: OwnedApiContext, legacy = false) {
-  if (!removalId.safeParse(id).success) throw new Error('Invalid report identifier.');
+  if (!removalId.safeParse(id).success) throw new Error(tr('posts.invalidReportIdentifier'));
   const response = await fetchOwnedApi(path, { ...context, method: 'POST', body });
   if (response.status !== 200 || !response.ok) {
     const message = response.status === 409
-      ? 'This report changed while you were reviewing it. Refresh the queue.'
-      : 'The decision could not be confirmed. Reload before reviewing.';
+      ? tr('posts.thisReportChangedWhileWereReviewing')
+      : tr('posts.theDecisionCouldNotConfirmedReloadBefore');
     throw new ModerationReviewError(message, response.status);
   }
   const receipt = z.object({
@@ -100,7 +100,7 @@ async function submitDecision<S extends string>(id: string, expected: S, path: s
     audit: expected === 'reviewing' ? z.null() :
       legacy ? z.enum(['recorded', ...skippedAudits]) : z.literal('recorded'),
   }).safeParse(await response.json());
-  if (!receipt.success) throw new Error('The report decision receipt did not match.');
+  if (!receipt.success) throw new Error(tr('posts.theReportDecisionReceiptDidNotMatch'));
   return receipt.data;
 }
 
@@ -243,11 +243,11 @@ export interface ReportedReviewRequest {
 
 export class ReportedReviewRemovalError extends Error {
   constructor(readonly status: number) {
-    super(status === 409 ? 'The review or report changed. Reload its context before confirming a new removal.'
-      : status === 400 ? 'A reason of 1–1000 characters and a valid confirmation are required.'
-      : status === 401 || status === 403 ? 'The current account cannot remove this review.'
-      : status === 404 ? 'This review or report is no longer available.'
-      : 'Audited removal is unavailable. A sent request may have committed; retry the same operation to recover its result.');
+    super(status === 409 ? tr('posts.theReviewReportChangedReloadContext')
+      : status === 400 ? tr('posts.aReason11000CharactersValidConfirmation')
+      : status === 401 || status === 403 ? tr('posts.theCurrentAccountCannotRemoveReview')
+      : status === 404 ? tr('posts.thisReviewReportNoLongerAvailable')
+      : tr('posts.auditedRemovalUnavailableSentRequest'));
     this.name = 'ReportedReviewRemovalError';
   }
 }

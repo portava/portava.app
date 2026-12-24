@@ -4,8 +4,8 @@ import {
   TextInput, ScrollView, Switch,
 } from 'react-native';
 import { router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Plus, Edit2, Trash2, X, Save, Minus } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
+import { Plus, Edit2, Trash2, X, Save, Minus } from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
 import {
   TravelButton, TravelCard, TravelChip, TravelLoadingState,
   TravelErrorState, TravelEmptyState,
@@ -15,17 +15,17 @@ import { KeyboardSafeView } from '../../../src/components/ui/KeyboardSafeView';
 import { color, space, radius, type as t, avatar } from '../../../src/theme/tokens';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyPackage, BuddyCategory } from '../../../src/services/rentABuddy';
-import { bookingErrorCopy, changeNotice, findLate, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors';
+import { bookingErrorCopy, changeNotice, findLate, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors'; import { codeText, formatSpan, formatUsd, tr } from '../../../src/i18n/index.ts'; import { AmountInput } from '../../../src/components/ui/AmountInput';
 
 const CATEGORIES: { value: string; label: string }[] = [
-  { value: 'arrival', label: 'Arrival Support' },
-  { value: 'city', label: 'City Tour' },
-  { value: 'nightlife', label: 'Nightlife' },
-  { value: 'food', label: 'Food & Markets' },
-  { value: 'content', label: 'Content & Photo' },
-  { value: 'nature', label: 'Nature & Adventure' },
-  { value: 'culture', label: 'Culture & Arts' },
-  { value: 'shopping', label: 'Shopping' },
+  { value: 'arrival', label: tr('buddyHost.arrivalSupport') },
+  { value: 'city', label: tr('buddyHost.cityTour') },
+  { value: 'nightlife', label: tr('buddyHost.nightlife') },
+  { value: 'food', label: tr('buddyHost.foodMarkets') },
+  { value: 'content', label: tr('buddyHost.contentPhoto') },
+  { value: 'nature', label: tr('buddyHost.natureAdventure') },
+  { value: 'culture', label: tr('buddyHost.cultureArts') },
+  { value: 'shopping', label: tr('buddyHost.shopping') },
 ];
 
 interface PackageForm {
@@ -81,7 +81,7 @@ function EditSheet({
     <Modal animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose} visible>
       <View style={{ flex: 1, backgroundColor: color.paper }}>
         <View style={[sh.header, { paddingTop: insets.top + space.md }]}>
-          <Text style={sh.title}>Package details</Text>
+          <Text style={sh.title}>{tr('buddyHost.packageDetails')}</Text>
           <Pressable onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
             <X size={20} color={color.mute} />
           </Pressable>
@@ -91,15 +91,15 @@ function EditSheet({
           contentContainerStyle={{ padding: space.lg, paddingBottom: insets.bottom + 120 }}
         >
           {/* Title */}
-          <FieldLabel label="Package title" />
-          <TextInput style={[fi.input, { marginBottom: space.lg }]} value={form.title} onChangeText={(v) => update({ title: v })} placeholder="e.g. Bangkok Night Market Tour" placeholderTextColor={color.haze} />
+          <FieldLabel label={tr('buddyHost.packageTitle')} />
+          <TextInput style={[fi.input, { marginBottom: space.lg }]} value={form.title} onChangeText={(v) => update({ title: v })} placeholder={tr('buddyHost.eGBangkokNightMarketTour')} placeholderTextColor={color.haze} />
 
           {/* Description */}
-          <FieldLabel label="Description" optional />
-          <TextInput style={[fi.input, fi.multi, { marginBottom: space.lg }]} value={form.description} onChangeText={(v) => update({ description: v })} placeholder="What's special about this package?" placeholderTextColor={color.haze} multiline />
+          <FieldLabel label={tr('common.description')} optional />
+          <TextInput style={[fi.input, fi.multi, { marginBottom: space.lg }]} value={form.description} onChangeText={(v) => update({ description: v })} placeholder={tr('buddyHost.whatsSpecialAboutPackage')} placeholderTextColor={color.haze} multiline />
 
           {/* Category */}
-          <FieldLabel label="Category" />
+          <FieldLabel label={tr('buddyHost.category')} />
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: space.lg }}>
             <View style={{ flexDirection: 'row', gap: space.sm }}>
               {CATEGORIES.map((c) => (
@@ -111,24 +111,24 @@ function EditSheet({
           {/* Duration + Price */}
           <View style={{ flexDirection: 'row', gap: space.sm, marginBottom: space.lg }}>
             <View style={{ flex: 1 }}>
-              <FieldLabel label="Duration (hours)" />
+              <FieldLabel label={tr('buddyHost.durationHours')} />
               <View style={num.row}>
                 <Pressable style={num.btn} onPress={() => update({ durationH: Math.max(0.5, form.durationH - 0.5) })}>
                   <Minus size={14} color={color.ink} />
                 </Pressable>
-                <Text style={num.val}>{form.durationH}h</Text>
+                <Text style={num.val}>{formatSpan(form.durationH, 'hour')}</Text>
                 <Pressable style={num.btn} onPress={() => update({ durationH: Math.min(24, form.durationH + 0.5) })}>
                   <Plus size={14} color={color.ink} />
                 </Pressable>
               </View>
             </View>
             <View style={{ flex: 1 }}>
-              <FieldLabel label="Price (USD)" />
-              <TextInput
+              <FieldLabel label={tr('buddyHost.priceUsd')} />
+              <AmountInput
                 style={fi.input}
-                value={form.priceUsd > 0 ? String(form.priceUsd) : ''}
-                onChangeText={(v) => update({ priceUsd: parseFloat(v) || 0 })}
-                placeholder="e.g. 60"
+                value={form.priceUsd}
+                onChange={(priceUsd) => update({ priceUsd })}
+                placeholder={tr('buddyHost.forExample', { value: 60 })}
                 placeholderTextColor={color.haze}
                 keyboardType="numeric"
               />
@@ -136,7 +136,7 @@ function EditSheet({
           </View>
 
           {/* Max group */}
-          <FieldLabel label="Max group size" />
+          <FieldLabel label={tr('buddyHost.maxGroupSize')} />
           <View style={[num.row, { marginBottom: space.lg, alignSelf: 'flex-start' }]}>
             <Pressable style={num.btn} onPress={() => update({ maxGroup: Math.max(1, form.maxGroup - 1) })}>
               <Minus size={14} color={color.ink} />
@@ -148,7 +148,7 @@ function EditSheet({
           </View>
 
           {/* Stops */}
-          <FieldLabel label="Included stops" optional />
+          <FieldLabel label={tr('buddyHost.includedStops')} optional />
           {form.stops.map((stop, i) => (
             <View key={i} style={stop_.row}>
               <TextInput
@@ -159,7 +159,7 @@ function EditSheet({
                   next[i] = v;
                   update({ stops: next });
                 }}
-                placeholder={`Stop ${i + 1}`}
+                placeholder={tr('buddyHost.stop', { i: i + 1 })}
                 placeholderTextColor={color.haze}
               />
               {form.stops.length > 1 && (
@@ -171,18 +171,18 @@ function EditSheet({
           ))}
           <Pressable style={addBtn.row} onPress={() => update({ stops: [...form.stops, ''] })}>
             <Plus size={13} color={color.signal} />
-            <Text style={addBtn.text}>Add stop</Text>
+            <Text style={addBtn.text}>{tr('buddyHost.addStop')}</Text>
           </Pressable>
 
           {/* Meetup rules */}
-          <FieldLabel label="Meetup rules" optional />
-          <TextInput style={[fi.input, fi.multi, { marginBottom: space.lg }]} value={form.meetupRules} onChangeText={(v) => update({ meetupRules: v })} placeholder="e.g. Meet at BTS Asok exit 3. I'll hold a sign." placeholderTextColor={color.haze} multiline />
+          <FieldLabel label={tr('buddyHost.meetupRules')} optional />
+          <TextInput style={[fi.input, fi.multi, { marginBottom: space.lg }]} value={form.meetupRules} onChangeText={(v) => update({ meetupRules: v })} placeholder={tr('buddyHost.eGMeetBtsAsokExit3')} placeholderTextColor={color.haze} multiline />
 
           {/* Active */}
           <View style={sh.toggleRow}>
             <View style={{ flex: 1 }}>
-              <Text style={sh.toggleLabel}>Active</Text>
-              <Text style={sh.toggleSub}>Travellers can see and book this package</Text>
+              <Text style={sh.toggleLabel}>{tr('buddyHost.active')}</Text>
+              <Text style={sh.toggleSub}>{tr('buddyHost.travellersCanSeeBookPackage')}</Text>
             </View>
             <Switch value={form.isActive} onValueChange={(v) => update({ isActive: v })} trackColor={{ false: color.haze, true: color.success }} thumbColor={color.onInk} />
           </View>
@@ -190,7 +190,7 @@ function EditSheet({
 
         <View style={[sh.footer, { paddingBottom: insets.bottom + space.md }]}>
           <TravelButton
-            label={busy ?? 'Save package'}
+            label={busy ?? tr('buddyHost.savePackage')}
             onPress={busy ? undefined : () => onSave(form)}
             variant={canSave() && !busy ? 'primary' : 'ghost'}
             full
@@ -216,15 +216,15 @@ function PackageCard({
       <View style={pc.row}>
         <View style={{ flex: 1 }}>
           <Text style={pc.title}>{pkg.title}</Text>
-          <Text style={pc.meta}>{pkg.category} · {pkg.durationH}h · up to {pkg.maxGroup} pax</Text>
+          <Text style={pc.meta}>{tr('buddyHost.upToPax', { category: codeText(pkg.category), span: formatSpan(pkg.durationH, 'hour'), count: pkg.maxGroup })}</Text>
         </View>
-        <Text style={pc.price}>${pkg.priceUsd}</Text>
+        <Text style={pc.price}>{formatUsd(pkg.priceUsd)}</Text>
       </View>
       {pkg.description ? <Text style={pc.desc} numberOfLines={2}>{pkg.description}</Text> : null}
       <View style={pc.footer}>
         <View style={[pc.status, { backgroundColor: pkg.isActive ? '#E6F4ED' : color.haze }]}>
           <Text style={[pc.statusText, { color: pkg.isActive ? color.success : color.mute }]}>
-            {pkg.isActive ? 'ACTIVE' : 'INACTIVE'}
+            {pkg.isActive ? tr('buddyHost.active2') : tr('buddyHost.inactive')}
           </Text>
         </View>
         <View style={{ flexDirection: 'row', gap: space.md }}>
@@ -252,7 +252,7 @@ export default function BuddyPackages() {
     setLoading(true);
     const res = await rentABuddy.getDashboardPackages();
     setLoading(false);
-    setError(res.ok ? null : bookingErrorCopy(res.error, 'Please try again.'));
+    setError(res.ok ? null : bookingErrorCopy(res.error, tr('common.pleaseTryAgain')));
     if (res.ok) setPackages(res.data.packages);
   }, []);
 
@@ -262,7 +262,7 @@ export default function BuddyPackages() {
     if (!editing) return;
     if (saveLockRef.current) return;
     saveLockRef.current = true;
-    setBusy('Saving…');
+    setBusy(tr('common.saving'));
     const mine = editing, done = () => setEditing((shown) => (shown === mine ? null : shown)); // what comes back closes only the form it was sent from
     const payload = {
       title: form.title,
@@ -278,25 +278,25 @@ export default function BuddyPackages() {
     try {
       if (editing.pkg) {
         const res = await rentABuddy.updatePackage(editing.pkg.id, payload);
-        if (!res.ok) { Alert.alert(...changeNotice(res, 'Error', undefined, REPEAT_IS_SAFE)); return; }
+        if (!res.ok) { Alert.alert(...changeNotice(res, tr('common.error'), undefined, REPEAT_IS_SAFE)); return; }
         setPackages((prev) => prev.map((p) => p.id === editing.pkg!.id ? { ...p, ...payload } : p));
       } else {
         const res = await rentABuddy.createPackage(payload as any);
         if (noReply(res)) {
           // The server adds one each time: look for it before it can be saved again.
-          setBusy('Checking whether it was saved…');
+          setBusy(tr('buddyHost.checkingWhetherSaved'));
           const added = await findLate(async () => {
             const now = await rentABuddy.getDashboardPackages();
             if (!now.ok) return undefined;
             setPackages(now.data.packages);
             return now.data.packages.find((p) => p.title === payload.title && !packages.some((was) => was.id === p.id)) ?? null;
           }, Date.now());
-          if (!added) { Alert.alert('No reply yet', added === null ? 'Portava does not have this package. You can save it again.' : 'This package may or may not have been saved, and that could not be checked. Close this and look at your list before you save it again.'); return; }
+          if (!added) { Alert.alert(tr('buddyHost.noReplyYet'), added === null ? tr('buddyHost.portavaDoesNotHavePackageCanSave') : tr('buddyHost.thisPackageMayMayNotHaveBeen')); return; }
           done();
           return;
         }
-        if (!res.ok) { Alert.alert('Error', bookingErrorCopy(res.error)); return; }
-        if (!res.data.pkg) { Alert.alert('Error', 'Could not create package'); return; }
+        if (!res.ok) { Alert.alert(tr('common.error'), bookingErrorCopy(res.error)); return; }
+        if (!res.data.pkg) { Alert.alert(tr('common.error'), tr('buddyHost.couldNotCreatePackage')); return; }
         setPackages((prev) => [...prev, res.data.pkg!]);
       }
       done();
@@ -307,29 +307,29 @@ export default function BuddyPackages() {
   }
 
   async function handleDelete(id: string) {
-    Alert.alert('Delete package?', 'This cannot be undone.', [
-      { text: 'Cancel', style: 'cancel' },
+    Alert.alert(tr('buddyHost.deletePackage'), tr('buddyHost.thisCannotBeUndone'), [
+      { text: tr('common.cancel'), style: 'cancel' },
       {
-        text: 'Delete', style: 'destructive',
+        text: tr('common.delete'), style: 'destructive',
         onPress: async () => {
           const res = await rentABuddy.deletePackage(id);
           if (res.ok) setPackages((prev) => prev.filter((p) => p.id !== id));
-          else { Alert.alert(...changeNotice(res, 'Error')); if (noReply(res)) void load(); }
+          else { Alert.alert(...changeNotice(res, tr('common.error'))); if (noReply(res)) void load(); }
         },
       },
     ]);
   }
 
-  if (loading) return <TravelLoadingState label="Loading packages…" />;
-  if (error) return <TravelErrorState title="Couldn't load packages" sub={error} onRetry={load} />;
+  if (loading) return <TravelLoadingState label={tr('buddyHost.loadingPackages')} />;
+  if (error) return <TravelErrorState title={tr('buddyHost.couldntLoadPackages')} sub={error} onRetry={load} />;
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <View style={[s.header, { paddingTop: insets.top + space.md }]}>
+      <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
         <Pressable onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <ArrowLeft size={20} color={color.onInk} />
         </Pressable>
-        <Text style={s.headerTitle}>Packages</Text>
+        <Text style={s.headerTitle}>{tr('buddyHost.packages')}</Text>
         <Pressable style={s.addBtn} onPress={() => setEditing({ pkg: null, form: emptyForm() })}>
           <Plus size={18} color={color.onInk} />
         </Pressable>
@@ -362,9 +362,9 @@ export default function BuddyPackages() {
         showsVerticalScrollIndicator={false}
         ListEmptyComponent={
           <TravelEmptyState
-            title="No packages yet"
-            sub="Create your first package to let travellers book a fixed experience."
-            action="Add package"
+            title={tr('buddyHost.noPackagesYet')}
+            sub={tr('buddyHost.createFirstPackageLetTravellersBook')}
+            action={tr('buddyHost.addPackage')}
             onAction={() => setEditing({ pkg: null, form: emptyForm() })}
           />
         }
@@ -448,7 +448,7 @@ function FieldLabel({ label, optional }: { label: string; optional?: boolean }) 
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: space.xs }}>
       <Text style={{ ...t.bodyStrong, color: color.ink, fontSize: 13 }}>{label}</Text>
-      {optional && <Text style={{ ...t.small, color: color.haze }}>(optional)</Text>}
+      {optional && <Text style={{ ...t.small, color: color.haze }}>{tr('buddyHost.optional')}</Text>}
     </View>
   );
 }

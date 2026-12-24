@@ -3,8 +3,8 @@ import {
   View, Text, ScrollView, StyleSheet, Pressable, RefreshControl, Alert,
 } from 'react-native';
 import { router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, AlertCircle, DollarSign, Clock, TrendingUp, Flag } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { DarkTop } from '../../../src/components/ui/DarkPage.tsx';
+import { AlertCircle, DollarSign, Clock, TrendingUp, Flag } from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
 import {
   TravelCard, TravelSectionHeader, TravelLoadingState, TravelErrorState,
   TravelEmptyState,
@@ -16,15 +16,15 @@ import type { BuddyEarnings, BuddyBooking } from '../../../src/services/rentABud
 import { bookingErrorCopy, changeNotice } from '../../../src/services/rentABuddyBookingErrors';
 import { isTemporaryFailure } from '../../../src/lib/refreshFailure';
 import { StaleNote } from '../../../src/components/rentabuddy/StaleNote'; import { formatISODay } from '../../../src/lib/dateTime/formatters';
-import { usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey'; import { signedUsd } from '../../../src/lib/signedUsd';
+import { usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey'; import { signedUsd } from '../../../src/lib/signedUsd'; import { appLocale, codeText, formatSpan, formatUsd, monthTitle, tr } from '../../../src/i18n/index.ts'; import { factsLine } from '../../../src/lib/factsLine';
 
 function EarningBanner() {
   return (
     <View style={banner.wrap}>
       <AlertCircle size={16} color={color.warn} />
       <Text style={banner.text}>
-        Bookings paid in app count what was credited to you; all others are estimates.
-        Cash balance is tracked but not processed.
+        {tr('buddyHost.bookingsPaidAppCountWhatCreditedAll')
+}
       </Text>
     </View>
   );
@@ -41,7 +41,7 @@ function StatBlock({ label, value, sub, accent }: { label: string; value: string
 }
 
 function BookingRow({ booking }: { booking: BuddyBooking }) {
-  const date = formatISODay(booking.bookingDate, 'en-US', {
+  const date = formatISODay(booking.bookingDate, {
     month: 'short', day: 'numeric', year: 'numeric',
   });
   const statusColor: Record<string, string> = {
@@ -56,19 +56,19 @@ function BookingRow({ booking }: { booking: BuddyBooking }) {
     <View style={bk.row}>
       <View style={{ flex: 1 }}>
         <Text style={bk.date}>{date}</Text>
-        <Text style={bk.meta}>{booking.category} · {booking.durationH}h · {booking.city}</Text>
+        <Text style={bk.meta}>{factsLine(codeText(booking.category), formatSpan(booking.durationH, 'hour'), booking.city)}</Text>
       </View>
       <View style={{ alignItems: 'flex-end' }}>
-        <Text style={bk.amount}>${booking.totalUsd.toFixed(2)}</Text>
+        <Text style={bk.amount}>{formatUsd(booking.totalUsd.toFixed(2))}</Text>
         <Text style={[bk.status, { color: statusColor[booking.status] ?? color.mute }]}>
-          {booking.status.toUpperCase()}
+          {codeText(booking.status).toUpperCase()}
         </Text>
       </View>
     </View>
   );
 }
 
-const FILTER_OPTIONS = ['All time', 'This month', 'Last 3 months', 'This year'];
+const FILTER_OPTIONS = { all: tr('buddyHost.allTime'), month: tr('buddyHost.thisMonth'), quarter: tr('buddyHost.last3Months'), year: tr('buddyHost.thisYear') };
 
 /** One person's money: another account on this phone starts from an empty screen. */
 export default function BuddyEarningsScreen() {
@@ -81,7 +81,7 @@ function EarningsView() {
   const [error, setError] = useState<string | null>(null);
   const [earnings, setEarnings] = useState<BuddyEarnings | null>(null);
   const [bookings, setBookings] = useState<BuddyBooking[]>([]);
-  const [filter, setFilter] = useState('This month');
+  const [filter, setFilter] = useState('month');
   const [refreshing, setRefreshing] = useState(false);
   const loaded = useRef(false);
   const [stale, setStale] = useState(false);
@@ -100,7 +100,7 @@ function EarningsView() {
     if (!failed.length) loaded.current = true;
     const kept = loaded.current && failed.every(isTemporaryFailure);
     setStale(kept && failed.length > 0);
-    if (failed.length && !kept) setError(bookingErrorCopy(failed[0].error, 'Please try again.'));
+    if (failed.length && !kept) setError(bookingErrorCopy(failed[0].error, tr('common.pleaseTryAgain')));
   }, []);
 
   useEffect(() => { load(); }, [load]);
@@ -111,17 +111,17 @@ function EarningsView() {
     setRefreshing(false);
   }, [load]);
 
-  if (loading) return <TravelLoadingState label="Loading earnings…" />;
-  if (error) return <TravelErrorState title="Couldn't load earnings" sub={error} onRetry={() => load()} />;
+  if (loading) return <TravelLoadingState label={tr('buddyHost.loadingEarnings')} />;
+  if (error) return <TravelErrorState title={tr('buddyHost.couldntLoadEarnings')} sub={error} onRetry={() => load()} />;
 
   // Completed list honors the date-range filter chips (previously a no-op).
   const filterCutoff = (() => {
     const now = new Date();
     switch (filter) {
-      case 'This month': return new Date(now.getFullYear(), now.getMonth(), 1).getTime();
-      case 'Last 3 months': return new Date(now.getFullYear(), now.getMonth() - 3, 1).getTime();
-      case 'This year': return new Date(now.getFullYear(), 0, 1).getTime();
-      default: return 0; // 'All time'
+      case 'month': return new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+      case 'quarter': return new Date(now.getFullYear(), now.getMonth() - 3, 1).getTime();
+      case 'year': return new Date(now.getFullYear(), 0, 1).getTime();
+      default: return 0; // all of them
     }
   })();
   const completed = bookings.filter((b) => {
@@ -135,7 +135,7 @@ function EarningsView() {
 
   const estimatedWeek = (earnings?.thisMonthUsd ?? 0) / 4;
 
-  return (
+  return (<View style={{ flex: 1 }}>
     <ScrollView
       style={{ flex: 1, backgroundColor: color.paper }}
       contentContainerStyle={{ paddingBottom: insets.bottom + 48 }}
@@ -148,8 +148,8 @@ function EarningsView() {
           <ArrowLeft size={20} color={color.onInk} />
         </Pressable>
         <View style={{ flex: 1 }}>
-          <Stamp label="ESTIMATED ONLY" tone="onInk" rotate={-1} style={{ marginBottom: 4 }} />
-          <Text style={s.headerTitle}>Earnings</Text>
+          <Stamp label={tr('buddyHost.estimatedOnly')} tone="onInk" rotate={-1} style={{ marginBottom: 4 }} />
+          <Text style={s.headerTitle}>{tr('buddyHost.earnings')}</Text>
         </View>
       </View>
       <StaleNote show={stale} onRetry={() => { void load(true); }} />
@@ -162,33 +162,33 @@ function EarningsView() {
       {/* Summary grid */}
       <View style={s.grid}>
         <StatBlock
-          label="Est. this week"
+          label={tr('buddyHost.estThisWeek')}
           value={signedUsd(estimatedWeek)}
-          sub="Estimate only"
+          sub={tr('buddyHost.estimateOnly')}
           accent={color.success}
         />
         <StatBlock
-          label="Est. this month"
+          label={tr('buddyHost.estThisMonth')}
           value={signedUsd(earnings?.thisMonthUsd ?? 0)}
-          sub="Estimate only"
+          sub={tr('buddyHost.estimateOnly')}
           accent={color.success}
         />
         <StatBlock
-          label="All-time est."
+          label={tr('buddyHost.allTimeEst')}
           value={signedUsd(earnings?.totalUsd ?? 0)}
-          sub="Estimate only"
+          sub={tr('buddyHost.estimateOnly')}
         />
         <StatBlock
-          label="Completed"
+          label={tr('buddyHost.completed')}
           value={String(earnings?.completedBookings ?? 0)}
-          sub="bookings"
+          sub={tr('buddyHost.bookingsUnderNumber')}
         />
       </View>
 
       {/* Pending earnings */}
-      <TravelSectionHeader title="Pending clearance" kicker="AWAITING" />
+      <TravelSectionHeader title={tr('buddyHost.pendingClearance')} kicker={tr('buddyHost.awaiting')} />
       {pending.length === 0 ? (
-        <TravelEmptyState title="No pending earnings" sub="Earnings from confirmed bookings appear here." />
+        <TravelEmptyState title={tr('buddyHost.noPendingEarnings')} sub={tr('buddyHost.earningsFromConfirmedBookingsAppear')} />
       ) : (
         <View style={s.cardList}>
           {pending.map((b) => (
@@ -200,39 +200,39 @@ function EarningsView() {
       )}
 
       {/* Cash balance */}
-      <TravelSectionHeader title="Cash balance due" kicker="COLLECT IN PERSON" />
+      <TravelSectionHeader title={tr('buddyHost.cashBalanceDue')} kicker={tr('buddyHost.collectInPerson')} />
       <View style={{ paddingHorizontal: space.lg }}>
-        <TravelCard style={{ padding: space.lg, borderLeftWidth: 4, borderLeftColor: color.warn }}>
+        <TravelCard style={{ padding: space.lg, borderStartWidth: 4, borderStartColor: color.warn }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.xs }}>
             <DollarSign size={18} color={color.warn} />
-            <Text style={{ ...t.bodyStrong, color: color.warn }}>Cash-payment bookings</Text>
+            <Text style={{ ...t.bodyStrong, color: color.warn }}>{tr('buddyHost.cashPaymentBookings')}</Text>
           </View>
           <Text style={{ ...t.small, color: color.mute, lineHeight: 17 }}>
-            Some travellers pay in cash at the time of booking. These amounts are tracked here but are not processed through the app.
-            Mark as collected in each booking's detail screen once received.
+            {tr('buddyHost.someTravellersPayCashTimeBookingThese')
+}
           </Text>
         </TravelCard>
       </View>
 
       {/* Completed bookings */}
-      <TravelSectionHeader title="Completed bookings" kicker="HISTORY" />
+      <TravelSectionHeader title={tr('buddyHost.completedBookings')} kicker={tr('buddyHost.history')} />
       {/* Filter chips */}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ paddingHorizontal: space.lg, marginBottom: space.sm }}>
         <View style={{ flexDirection: 'row', gap: space.sm }}>
-          {FILTER_OPTIONS.map((f) => (
+          {Object.entries(FILTER_OPTIONS).map(([f, shown]) => (
             <Pressable
               key={f}
               style={[chip.base, filter === f && chip.active]}
               onPress={() => setFilter(f)}
             >
-              <Text style={[chip.text, filter === f && chip.textActive]}>{f}</Text>
+              <Text style={[chip.text, filter === f && chip.textActive]}>{shown}</Text>
             </Pressable>
           ))}
         </View>
       </ScrollView>
 
       {completed.length === 0 ? (
-        <TravelEmptyState title="No completed bookings" sub="Your completed booking history will appear here." />
+        <TravelEmptyState title={tr('buddyHost.noCompletedBookings')} sub={tr('buddyHost.yourCompletedBookingHistoryWillAppear')} />
       ) : (
         <View style={s.cardList}>
           {completed.map((b) => { const net = earnings?.bookings?.find((e) => e.bookingId === b.id)?.netUsd; return (
@@ -240,9 +240,9 @@ function EarningsView() {
               <BookingRow booking={b} />
               <View style={bk.breakdown}>
                 {[
-                  { label: 'Gross', value: `$${b.totalUsd.toFixed(2)}` },
-                  { label: 'Commission, refunds and disputes', value: net === undefined ? '—' : signedUsd(net - b.totalUsd) },
-                  { label: 'You keep (est.)', value: net === undefined ? '—' : signedUsd(net), bold: true },
+                  { label: tr('buddyHost.gross'), value: formatUsd(b.totalUsd.toFixed(2)) },
+                  { label: tr('buddyHost.commissionRefundsAndDisputes'), value: net === undefined ? '—' : signedUsd(net - b.totalUsd) },
+                  { label: tr('buddyHost.youKeepEst'), value: net === undefined ? '—' : signedUsd(net), bold: true },
                 ].map(({ label, value, bold }) => (
                   <View key={label} style={bk.breakRow}>
                     <Text style={[bk.breakLabel, bold && { fontWeight: '600' }]}>{label}</Text>
@@ -258,7 +258,7 @@ function EarningsView() {
       {/* Disputed */}
       {disputed.length > 0 && (
         <>
-          <TravelSectionHeader title="Disputed earnings" kicker="NEEDS ATTENTION" />
+          <TravelSectionHeader title={tr('buddyHost.disputedEarnings')} kicker={tr('buddyHost.needsAttention')} />
           <View style={s.cardList}>
             {disputed.map((b) => (
               <TravelCard key={b.id} style={{ padding: space.md }}>
@@ -267,21 +267,21 @@ function EarningsView() {
                   style={disp.btn}
                   onPress={() => {
                     // File a real report on the disputed booking — no fake tickets.
-                    Alert.alert('Flag for review', 'Send this disputed booking to our team for review?', [
-                      { text: 'Cancel', style: 'cancel' },
+                    Alert.alert(tr('buddyHost.flagForReview'), tr('buddyHost.sendDisputedBookingOurTeamReview'), [
+                      { text: tr('common.cancel'), style: 'cancel' },
                       {
-                        text: 'Send',
+                        text: tr('common.send'),
                         onPress: async () => {
-                          const res = await rentABuddy.reportBooking(b.id, { reason: 'Earnings dispute', details: 'Flagged from the earnings screen.' });
-                          if (res.ok) Alert.alert('Sent for review', 'Our team will look at this booking.');
-                          else Alert.alert(...changeNotice(res, 'Could not send', 'Please try again.', 'Portava did not answer, so this may or may not have arrived. If you send it again, our team may see it twice. That does no harm.'));
+                          const res = await rentABuddy.reportBooking(b.id, { reason: 'Earnings dispute', details: 'Flagged from the earnings screen.' }); // i18n-ignore: our team reads both
+                          if (res.ok) Alert.alert(tr('buddyHost.sentForReview'), tr('buddyHost.ourTeamWillLookBooking'));
+                          else Alert.alert(...changeNotice(res, tr('buddyHost.couldNotSend'), tr('common.pleaseTryAgain'), tr('buddyHost.portavaDidNotAnswerSoMayMay2')));
                         },
                       },
                     ]);
                   }}
                 >
                   <Flag size={13} color={color.signal} />
-                  <Text style={disp.btnText}>Flag for review</Text>
+                  <Text style={disp.btnText}>{tr('buddyHost.flagForReview')}</Text>
                 </Pressable>
               </TravelCard>
             ))}
@@ -292,7 +292,7 @@ function EarningsView() {
       {/* Monthly breakdown */}
       {earnings?.breakdown && earnings.breakdown.length > 0 && (
         <>
-          <TravelSectionHeader title="Monthly breakdown" kicker="ESTIMATES" />
+          <TravelSectionHeader title={tr('buddyHost.monthlyBreakdown')} kicker={tr('buddyHost.estimates')} />
           <View style={s.cardList}>
             <TravelCard padded={false}>
               {earnings.breakdown.map((m, i) => (
@@ -300,16 +300,16 @@ function EarningsView() {
                   key={m.month}
                   style={[month.row, i < earnings.breakdown.length - 1 && month.divider]}
                 >
-                  <Text style={month.label}>{m.month}</Text>
-                  <Text style={month.bookings}>{m.bookingCount} booking{m.bookingCount !== 1 ? 's' : ''}</Text>
-                  <Text style={month.amount}>${m.totalUsd.toFixed(0)}</Text>
+                  <Text style={month.label}>{monthText(m.month)}</Text>
+                  <Text style={month.bookings}>{tr('buddyHost.bookings', { count: m.bookingCount })}</Text>
+                  <Text style={month.amount}>{formatUsd(m.totalUsd.toFixed(0))}</Text>
                 </View>
               ))}
             </TravelCard>
           </View>
         </>
       )}
-    </ScrollView>
+    </ScrollView><DarkTop /></View>
   );
 }
 
@@ -374,7 +374,7 @@ const month = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingVertical: space.md },
   divider: { borderBottomWidth: 1, borderBottomColor: color.haze },
   label: { ...t.bodyStrong, color: color.ink, flex: 1 },
-  bookings: { ...t.small, color: color.mute, marginRight: space.lg },
+  bookings: { ...t.small, color: color.mute, marginEnd: space.lg },
   amount: { ...t.bodyStrong, color: color.success },
 });
 
@@ -386,3 +386,7 @@ const disp = StyleSheet.create({
   },
   btnText: { ...t.small, color: color.signal, fontWeight: '700' },
 });
+
+/** "2026-03" stays as it is in English. The other languages name the month. */
+const monthText = (stored: string): string =>
+  (appLocale() !== 'en' && /^\d{4}-\d{2}$/.test(stored) ? monthTitle(Number(stored.slice(0, 4)), Number(stored.slice(5)) - 1) : stored);

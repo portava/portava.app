@@ -10,8 +10,8 @@ import {
   ScrollView, ActivityIndicator, Alert, Switch, Image, Platform,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons'; import { ionicon } from '../../src/components/icons/directional';
+import { DarkPage } from '../../src/components/ui/DarkPage.tsx';
 import { submitGem, type GemCategory, type GemSensitivity } from '../../src/services/hiddenGems';
 import { useMediaPicker } from '../../src/hooks/useMediaPicker.ts';
 import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView';
@@ -37,7 +37,7 @@ import {
 import { GEO_FIELD_IDS } from '../../src/platform/input-assistance/geographic/geoFields.ts';
 import { SmartInput } from '../../src/platform/input-assistance/components/SmartInput.tsx';
 import type { ApproximateAreaPick } from '../../src/platform/input-assistance/geographic/geoSuggestions.ts';
-import type { InputSuggestion } from '../../src/platform/input-assistance/types/inputSuggestion.ts';
+import type { InputSuggestion } from '../../src/platform/input-assistance/types/inputSuggestion.ts'; import { countryName, formatSpan, placeWithCountry, tr, plainNumber } from '../../src/i18n/index.ts'; import { failureWords } from '../../src/lib/failureWords.ts'; import { priceRangeText } from '../../src/lib/gems/priceRangeText.ts'; import { storedCountry } from '../../src/lib/gems/storedCountry.ts';
 
 /**
  * G136 — "Use approximate area": the Gem is placed by its city, never a point.
@@ -49,7 +49,7 @@ export function applyApproximateArea(
   update: (k: 'city' | 'country' | 'sensitivityLevel', v: string) => void,
 ): void {
   update('city', area.city);
-  if (area.country) update('country', area.country);
+  if (area.country) update('country', countryName(area.country));
   update('sensitivityLevel', 'approximate');
 }
 
@@ -112,31 +112,31 @@ const INITIAL: FormState = {
 };
 
 const CATEGORIES: Array<{ key: GemCategory; label: string; icon: string }> = [
-  { key: 'food',         label: 'Food',        icon: 'restaurant-outline' },
-  { key: 'drink',        label: 'Drink',       icon: 'wine-outline' },
-  { key: 'nature',       label: 'Nature',      icon: 'leaf-outline' },
-  { key: 'culture',      label: 'Culture',     icon: 'library-outline' },
-  { key: 'adventure',    label: 'Adventure',   icon: 'compass-outline' },
-  { key: 'nightlife',    label: 'Nightlife',   icon: 'moon-outline' },
-  { key: 'wellness',     label: 'Wellness',    icon: 'heart-outline' },
-  { key: 'local_secret', label: 'Local Secret',icon: 'key-outline' },
-  { key: 'market',       label: 'Market',      icon: 'storefront-outline' },
-  { key: 'viewpoint',    label: 'Viewpoint',   icon: 'eye-outline' },
-  { key: 'transport',    label: 'Transport',   icon: 'bus-outline' },
-  { key: 'other',        label: 'Other',       icon: 'apps-outline' },
+  { key: 'food',         label: tr('gems.foodName'),        icon: 'restaurant-outline' },
+  { key: 'drink',        label: tr('gems.drink'),       icon: 'wine-outline' },
+  { key: 'nature',       label: tr('gems.nature2'),      icon: 'leaf-outline' },
+  { key: 'culture',      label: tr('gems.culture2'),     icon: 'library-outline' },
+  { key: 'adventure',    label: tr('gems.adventureName'),   icon: 'compass-outline' },
+  { key: 'nightlife',    label: tr('gems.nightlifeName'),   icon: 'moon-outline' },
+  { key: 'wellness',     label: tr('gems.wellness2'),    icon: 'heart-outline' },
+  { key: 'local_secret', label: tr('gems.localSecret'),icon: 'key-outline' },
+  { key: 'market',       label: tr('gems.market'),      icon: 'storefront-outline' },
+  { key: 'viewpoint',    label: tr('gems.viewpoint'),   icon: 'eye-outline' },
+  { key: 'transport',    label: tr('gems.transport'),   icon: 'bus-outline' },
+  { key: 'other',        label: tr('gems.otherCategory'),       icon: 'apps-outline' },
 ];
 
 const SENSITIVITY_OPTIONS: Array<{ key: GemSensitivity; label: string; desc: string; icon: string }> = [
-  { key: 'public',               label: 'Public',              desc: 'Exact location visible to everyone',          icon: 'globe-outline' },
-  { key: 'approximate',          label: 'Approximate',         desc: 'Neighbourhood area only — exact hidden',      icon: 'navigate-circle-outline' },
-  { key: 'reveal_after_save',    label: 'Save to Reveal',      desc: 'Location revealed only after someone saves',  icon: 'bookmark-outline' },
-  { key: 'reveal_after_acceptance', label: 'Trip Members Only', desc: 'Exact location only in trips where you add it to the plan yourself', icon: 'people-outline' },
-  { key: 'protected',            label: 'Protected',           desc: 'Location never shared — name + city only',   icon: 'lock-closed-outline' },
+  { key: 'public',               label: tr('common.public'),              desc: tr('gems.exactLocationVisibleEveryone'),          icon: 'globe-outline' },
+  { key: 'approximate',          label: tr('gems.approximate'),         desc: tr('gems.neighbourhoodAreaOnlyExactHidden'),      icon: 'navigate-circle-outline' },
+  { key: 'reveal_after_save',    label: tr('gems.saveToReveal'),      desc: tr('gems.locationRevealedOnlyAfterSomeoneSaves'),  icon: 'bookmark-outline' },
+  { key: 'reveal_after_acceptance', label: tr('gems.tripMembersOnly'), desc: tr('gems.exactLocationOnlyTripsWhereAddPlan'), icon: 'people-outline' },
+  { key: 'protected',            label: tr('gems.protected'),           desc: tr('gems.locationNeverSharedNameCityOnly'),   icon: 'lock-closed-outline' },
 ];
 
 const PRICE_OPTIONS = ['free', '$', '$$', '$$$', '$$$$'];
 
-const STEPS = ['Location', 'Details', 'Photo', 'Privacy', 'Review'];
+const STEPS = [tr('gems.location'), tr('gems.stepDetails'), tr('gems.photo'), tr('gems.privacy'), tr('gems.stepReview')];
 
 // ── Step components ────────────────────────────────────────────────────────────
 
@@ -171,10 +171,10 @@ function LocationStep({ form, update }: { form: FormState; update: (k: keyof For
   const handlePlacePicked = useCallback((place: Place) => {
     setPlacePickerOpen(false);
     const { fill, conflict, coords, hasConflict } = resolvePickedPlace(place, {
-      city: form.city, country: form.country, neighborhood: form.neighborhood,
+      city: form.city, country: storedCountry(form.country), neighborhood: form.neighborhood,
     });
     if (fill.city) update('city', fill.city);
-    if (fill.country) update('country', fill.country);
+    if (fill.country) update('country', countryName(fill.country));
     if (fill.neighborhood) update('neighborhood', fill.neighborhood);
     if (coords && form.gpsLat == null && form.gpsLng == null) {
       update('gpsLat', coords.lat);
@@ -183,15 +183,15 @@ function LocationStep({ form, update }: { form: FormState; update: (k: keyof For
     }
     if (!hasConflict) return;
     Alert.alert(
-      'Replace what you typed?',
-      `${place.displayName} is linked. Replace the location details you entered with its own?`,
+      tr('gems.replaceWhatYouTyped'),
+      tr('gems.isLinkedReplaceLocationDetailsEntered', { displayName: place.displayName }),
       [
-        { text: 'Keep mine', style: 'cancel' },
+        { text: tr('gems.keepMine'), style: 'cancel' },
         {
-          text: 'Use this place',
+          text: tr('gems.useThisPlace'),
           onPress: () => {
             if (conflict.city) update('city', conflict.city);
-            if (conflict.country) update('country', conflict.country);
+            if (conflict.country) update('country', countryName(conflict.country));
             if (conflict.neighborhood) update('neighborhood', conflict.neighborhood);
           },
         },
@@ -201,8 +201,8 @@ function LocationStep({ form, update }: { form: FormState; update: (k: keyof For
 
   return (
     <KeyboardSafeView style={{ flex: 1 }} contentContainerStyle={styles.stepContent}>
-      <Text style={styles.stepHeading}>Where is it?</Text>
-      <Text style={styles.stepSub}>Tell us where the gem is located</Text>
+      <Text style={styles.stepHeading}>{tr('gems.whereIsIt')}</Text>
+      <Text style={styles.stepSub}>{tr('gems.tellUsWhereGemLocated')}</Text>
 
       <TouchableOpacity
         testID="gem-pick-place"
@@ -210,30 +210,30 @@ function LocationStep({ form, update }: { form: FormState; update: (k: keyof For
         onPress={() => setPlacePickerOpen(true)}
       >
         <Ionicons name="search" size={14} color="#2F6F8F" />
-        <Text style={styles.pickPlaceText}>Search for a place</Text>
+        <Text style={styles.pickPlaceText}>{tr('gems.searchForAPlace')}</Text>
       </TouchableOpacity>
 
-      <Field label="City *">
+      <Field label={tr('gems.city')}>
         <TextInput ref={cityRef}
           style={styles.input}
           value={form.city}
           onChangeText={(v) => update('city', v)}
-          placeholder="e.g. Tokyo"
+          placeholder={tr('gems.eGTokyo')}
           placeholderTextColor="#8A9BB5"
         />
       </Field>
 
-      <Field label="Country">
+      <Field label={tr('gems.country')}>
         <TextInput
           style={styles.input}
           value={form.country}
           onChangeText={(v) => update('country', v)}
-          placeholder="e.g. Japan"
+          placeholder={tr('gems.eGJapan')}
           placeholderTextColor="#8A9BB5"
         />
       </Field>
 
-      <Field label="Neighbourhood">
+      <Field label={tr('gems.neighbourhood')}>
         <SmartInput
           fieldId={GEO_FIELD_IDS.neighborhoodPicker}
           context="neighborhood_picker"
@@ -244,14 +244,14 @@ function LocationStep({ form, update }: { form: FormState; update: (k: keyof For
             applyNeighbourhoodPick(sg, form.city, update);
             return false;
           }}
-          placeholder="e.g. Shimokitazawa"
+          placeholder={tr('gems.eGShimokitazawa')}
           placeholderTextColor="#8A9BB5"
-          label="Neighbourhood"
+          label={tr('gems.neighbourhood')}
           testID="gem-neighborhood-input"
         />
       </Field>
 
-      <Field label="GPS Location (optional — helps with GPS verification)">
+      <Field label={tr('gems.gpsLocationOptionalHelpsGpsVerification')}>
         <GpsLocationCapture
           onCapture={handleCapture} openMapRequest={mapRequest}
           initialLabel={form.gpsLabel}
@@ -265,8 +265,8 @@ function LocationStep({ form, update }: { form: FormState; update: (k: keyof For
       {placePickerOpen && (
       <GlobalPlacePicker
         visible={placePickerOpen}
-        title="Where is this gem?"
-        placeholder="City, area or venue…"
+        title={tr('gems.whereIsThisGem')}
+        placeholder={tr('gems.cityAreaOrVenue')}
         allowGPS
         usedFor="gem_location"
         assistContext="hidden_gem_location"
@@ -275,7 +275,7 @@ function LocationStep({ form, update }: { form: FormState; update: (k: keyof For
         onSelect={handlePlacePicked}
         onClose={() => setPlacePickerOpen(false)}
       />
-      )}{addNewAsked && !form.city.trim() ? <Text style={styles.stepSub} testID="gem-add-new-hint">Not listed yet? Type its City above (and Country), or pin it on the map.</Text> : null}
+      )}{addNewAsked && !form.city.trim() ? <Text style={styles.stepSub} testID="gem-add-new-hint">{tr('gems.notListedYetTypeCityAboveCountry')}</Text> : null}
     </KeyboardSafeView>
   );
 }
@@ -292,7 +292,7 @@ function DetailsStep({ form, update }: { form: FormState; update: (k: keyof Form
     text: form.name,
     sessionContext: { surface: 'gem_create' },
     // §23 G149 — the city and country the location step filled, for the server's city-country check.
-    draft: { city: form.city, country: form.country },
+    draft: { city: form.city, country: storedCountry(form.country) },
   });
 
   const handlePickExisting = useCallback(
@@ -306,15 +306,15 @@ function DetailsStep({ form, update }: { form: FormState; update: (k: keyof Form
 
   return (
     <KeyboardSafeView style={{ flex: 1 }} contentContainerStyle={styles.stepContent}>
-      <Text style={styles.stepHeading}>Tell us about it</Text>
-      <Text style={styles.stepSub}>The more detail, the more helpful it is for others</Text>
+      <Text style={styles.stepHeading}>{tr('gems.tellUsAboutIt')}</Text>
+      <Text style={styles.stepSub}>{tr('gems.theMoreDetailMoreHelpfulOthers')}</Text>
 
-      <Field label="Name *">
+      <Field label={tr('gems.name')}>
         <TextInput
           style={styles.input}
           value={form.name}
           onChangeText={(v) => update('name', v)}
-          placeholder="What locals call it"
+          placeholder={tr('gems.whatLocalsCallIt')}
           placeholderTextColor="#8A9BB5"
           maxLength={200}
         />
@@ -326,7 +326,7 @@ function DetailsStep({ form, update }: { form: FormState; update: (k: keyof Form
         onPickExisting={handlePickExisting}
       />
 
-      <Field label="Category *">
+      <Field label={tr('gems.category')}>
         <View style={styles.categoryGrid}>
           {CATEGORIES.map((c) => (
             <TouchableOpacity
@@ -345,52 +345,52 @@ function DetailsStep({ form, update }: { form: FormState; update: (k: keyof Form
         </View>
       </Field>
 
-      <Field label="Description">
+      <Field label={tr('common.description')}>
         <TextInput
           style={[styles.input, styles.textArea]}
           value={form.description}
           onChangeText={(v) => update('description', v)}
-          placeholder="What makes this place special?"
+          placeholder={tr('gems.whatMakesPlaceSpecial')}
           placeholderTextColor="#8A9BB5"
           multiline
           maxLength={2000}
         />
       </Field>
 
-      <Field label="Best Time to Go">
+      <Field label={tr('gems.bestTimeToGo')}>
         <TextInput
           style={styles.input}
           value={form.bestTimeToGo}
           onChangeText={(v) => update('bestTimeToGo', v)}
-          placeholder="e.g. Sunday mornings, sunset"
+          placeholder={tr('gems.eGSundayMorningsSunset')}
           placeholderTextColor="#8A9BB5"
           maxLength={300}
         />
       </Field>
 
-      <Field label="Safety Notes">
+      <Field label={tr('gems.safetyNotes')}>
         <TextInput
           style={[styles.input, styles.textArea]}
           value={form.safetyNotes}
           onChangeText={(v) => update('safetyNotes', v)}
-          placeholder="Any safety tips, warnings, or local advice?"
+          placeholder={tr('gems.anySafetyTipsWarningsLocalAdvice')}
           placeholderTextColor="#8A9BB5"
           multiline
           maxLength={1000}
         />
       </Field>
 
-      <Field label="Vibe Tags (comma-separated)">
+      <Field label={tr('gems.vibeTagsCommaSeparated')}>
         <TextInput
           style={styles.input}
           value={form.vibeTags}
           onChangeText={(v) => update('vibeTags', v)}
-          placeholder="e.g. chill, instagram, hidden, locals-only"
+          placeholder={tr('gems.eGChillInstagramHiddenLocalsOnly')}
           placeholderTextColor="#8A9BB5"
         />
       </Field>
 
-      <Field label="Price Range">
+      <Field label={tr('gems.priceRange')}>
         <View style={styles.priceRow}>
           {PRICE_OPTIONS.map((p) => (
             <TouchableOpacity
@@ -400,29 +400,29 @@ function DetailsStep({ form, update }: { form: FormState; update: (k: keyof Form
               style={[styles.priceBtn, form.priceRange === p && styles.priceBtnActive]}
               onPress={() => update('priceRange', form.priceRange === p ? '' : p)}
             >
-              <Text style={[styles.priceBtnText, form.priceRange === p && styles.priceBtnTextActive]}>{p}</Text>
+              <Text style={[styles.priceBtnText, form.priceRange === p && styles.priceBtnTextActive]}>{priceRangeText(p)}</Text>
             </TouchableOpacity>
           ))}
         </View>
       </Field>
 
-      <Field label="Layover-Friendly">
+      <Field label={tr('gems.layoverFriendly')}>
         <View style={styles.switchRow}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.switchLabel}>Good for airport layovers</Text>
+            <Text style={styles.switchLabel}>{tr('gems.goodForAirportLayovers')}</Text>
             {form.layoverSafe && (
               <TextInput
                 style={[styles.input, { marginTop: 8 }]}
                 value={form.minimumLayoverMinutes}
                 onChangeText={(v) => update('minimumLayoverMinutes', v)}
-                placeholder="Min layover time (minutes)"
+                placeholder={tr('gems.minLayoverTimeMinutes')}
                 placeholderTextColor="#8A9BB5"
                 keyboardType="numeric"
               />
             )}
           </View>
           <Switch
-            accessibilityLabel="Good for airport layovers"
+            accessibilityLabel={tr('gems.goodForAirportLayovers')}
             value={form.layoverSafe}
             onValueChange={(v) => update('layoverSafe', v)}
             trackColor={{ false: '#1E2D45', true: '#4C8BF5' }}
@@ -450,7 +450,7 @@ function PhotoStep({
 
   const pickAndUpload = useCallback(async () => {
     setUploadError(null);
-    const assets = await pickMedia({ title: 'Add gem photo', mediaTypes: ['images'], quality: 0.85 });
+    const assets = await pickMedia({ title: tr('gems.addGemPhoto'), mediaTypes: ['images'], quality: 0.85 });
     if (!assets || !assets[0]) return;
 
     const asset = assets[0];
@@ -470,12 +470,12 @@ function PhotoStep({
 
       if (run !== uploadRun.current) return; // removed or replaced while it was pending
       if (!uploaded.ok || !uploaded.url) {
-        setUploadError(uploaded.message ?? 'Upload failed. Please try again.');
+        setUploadError(uploaded.message ? failureWords(uploaded.message) : tr('gems.uploadFailedPleaseTryAgain'));
       } else {
         update('imageUrl', uploaded.url);
       }
     } catch (e: any) {
-      if (run === uploadRun.current) setUploadError(e.message ?? 'Upload failed. Please try again.');
+      if (run === uploadRun.current) setUploadError(e.message ? failureWords(e.message) : tr('gems.uploadFailedPleaseTryAgain'));
     } finally {
       if (run === uploadRun.current) setUploading(false);
     }
@@ -490,22 +490,22 @@ function PhotoStep({
 
   return (
     <KeyboardSafeView style={{ flex: 1 }} contentContainerStyle={styles.stepContent}>
-      <Text style={styles.stepHeading}>Add a photo</Text>
+      <Text style={styles.stepHeading}>{tr('gems.addAPhoto')}</Text>
       <Text style={styles.stepSub}>
-        A representative photo helps others recognise this gem. Optional — you can skip this step.
+        {tr('gems.aRepresentativePhotoHelpsOthersRecognise')}
       </Text>
 
       {form.imageUrl ? (
         <View style={styles.photoPreviewWrapper}>
           <Image source={{ uri: form.imageUrl }} style={styles.photoPreview} resizeMode="cover" />
-          <TouchableOpacity style={styles.photoRemoveBtn} onPress={removePhoto} accessibilityRole="button" accessibilityLabel="Remove photo">
+          <TouchableOpacity style={styles.photoRemoveBtn} onPress={removePhoto} accessibilityRole="button" accessibilityLabel={tr('gems.removePhoto')}>
             <Ionicons name="close-circle" size={28} color="#fff" />
           </TouchableOpacity>
         </View>
       ) : (
         <TouchableOpacity
           accessibilityRole="button"
-          accessibilityLabel="Choose a photo, JPEG or PNG, up to 10 MB"
+          accessibilityLabel={tr('gems.choosePhotoJpegPngUp10Mb')}
           accessibilityState={{ busy: Boolean(uploading) }}
           style={styles.photoPickerBtn}
           onPress={pickAndUpload}
@@ -516,8 +516,8 @@ function PhotoStep({
           ) : (
             <>
               <Ionicons name="camera-outline" size={36} color="#4C8BF5" />
-              <Text style={styles.photoPickerText}>Choose a photo</Text>
-              <Text style={styles.photoPickerSub}>JPEG or PNG, up to 10 MB</Text>
+              <Text style={styles.photoPickerText}>{tr('gems.chooseAPhoto')}</Text>
+              <Text style={styles.photoPickerSub}>{tr('gems.jpegPngUp10Mb')}</Text>
             </>
           )}
         </TouchableOpacity>
@@ -532,7 +532,7 @@ function PhotoStep({
 
       {form.imageUrl && (
         <TouchableOpacity style={styles.photoReplaceBtn} onPress={pickAndUpload} disabled={uploading}>
-          <Text style={styles.photoReplaceBtnText}>Replace photo</Text>
+          <Text style={styles.photoReplaceBtnText}>{tr('gems.replacePhoto')}</Text>
         </TouchableOpacity>
       )}
     </KeyboardSafeView>
@@ -542,9 +542,9 @@ function PhotoStep({
 function PrivacyStep({ form, update }: { form: FormState; update: (k: keyof FormState, v: any) => void }) {
   return (
     <KeyboardSafeView style={{ flex: 1 }} contentContainerStyle={styles.stepContent}>
-      <Text style={styles.stepHeading}>Who can see the location?</Text>
+      <Text style={styles.stepHeading}>{tr('gems.whoCanSeeLocation')}</Text>
       <Text style={styles.stepSub}>
-        You can control exactly how much location detail is shared with others
+        {tr('gems.youCanControlExactlyHowMuchLocation')}
       </Text>
 
       {SENSITIVITY_OPTIONS.map((opt) => (
@@ -576,12 +576,12 @@ function ReviewStep({ form }: { form: FormState }) {
 
   return (
     <KeyboardSafeView style={{ flex: 1 }} contentContainerStyle={styles.stepContent}>
-      <Text style={styles.stepHeading}>Review your gem</Text>
-      <Text style={styles.stepSub}>Double-check everything before submitting</Text>
+      <Text style={styles.stepHeading}>{tr('gems.reviewYourGem')}</Text>
+      <Text style={styles.stepSub}>{tr('gems.doubleCheckEverythingBeforeSubmitting')}</Text>
 
       {hasCoords && (
         <View style={styles.mapPreviewSection}>
-          <Text style={styles.mapPreviewLabel}>Pinned location</Text>
+          <Text style={styles.mapPreviewLabel}>{tr('gems.pinnedLocation')}</Text>
           <GemLocationPreview lat={form.gpsLat as number} lng={form.gpsLng as number} />
           {form.gpsLabel && (
             <Text style={styles.mapPreviewLocationText}>
@@ -594,29 +594,29 @@ function ReviewStep({ form }: { form: FormState }) {
 
       {form.imageUrl && (
         <View style={styles.reviewPhotoSection}>
-          <Text style={styles.mapPreviewLabel}>Photo</Text>
+          <Text style={styles.mapPreviewLabel}>{tr('gems.photo')}</Text>
           <Image source={{ uri: form.imageUrl }} style={styles.reviewPhoto} resizeMode="cover" />
         </View>
       )}
 
       <View style={styles.reviewCard}>
-        <ReviewRow label="Name"        value={form.name} />
-        <ReviewRow label="Category"    value={form.category} />
-        <ReviewRow label="City"        value={[form.neighborhood, form.city, form.country].filter(Boolean).join(', ')} />
-        {!hasCoords && form.gpsLabel && <ReviewRow label="Location detected" value={form.gpsLabel} />}
-        {form.description    && <ReviewRow label="Description"  value={form.description} />}
-        {form.bestTimeToGo   && <ReviewRow label="Best Time"    value={form.bestTimeToGo} />}
-        {form.safetyNotes    && <ReviewRow label="Safety Notes" value={form.safetyNotes} />}
-        {form.priceRange     && <ReviewRow label="Price Range"  value={form.priceRange} />}
-        {form.vibeTags       && <ReviewRow label="Vibe Tags"    value={form.vibeTags} />}
-        {form.layoverSafe    && <ReviewRow label="Layover Safe" value={`Yes — ${form.minimumLayoverMinutes || '?'} min min`} />}
-        <ReviewRow label="Privacy"     value={form.sensitivityLevel} />
+        <ReviewRow label={tr('common.name')}        value={form.name} />
+        <ReviewRow label={tr('gems.category2')}    value={CATEGORIES.find((c) => c.key === form.category)?.label ?? form.category} />
+        <ReviewRow label={tr('gems.city2')}        value={placeWithCountry([form.neighborhood, form.city].filter(Boolean).join(', '), form.country)} />
+        {!hasCoords && form.gpsLabel && <ReviewRow label={tr('gems.locationDetected')} value={form.gpsLabel} />}
+        {form.description    && <ReviewRow label={tr('common.description')}  value={form.description} />}
+        {form.bestTimeToGo   && <ReviewRow label={tr('gems.bestTime')}    value={form.bestTimeToGo} />}
+        {form.safetyNotes    && <ReviewRow label={tr('gems.safetyNotes')} value={form.safetyNotes} />}
+        {form.priceRange     && <ReviewRow label={tr('gems.priceRange')}  value={priceRangeText(form.priceRange)} />}
+        {form.vibeTags       && <ReviewRow label={tr('gems.vibeTags')}    value={form.vibeTags} />}
+        {form.layoverSafe    && <ReviewRow label={tr('gems.layoverSafe')} value={tr('gems.yesFrom', { span: formatSpan(plainNumber(form.minimumLayoverMinutes) || '?', 'minute', 'short') })} />}
+        <ReviewRow label={tr('gems.privacy')}     value={SENSITIVITY_OPTIONS.find((o) => o.key === form.sensitivityLevel)?.label ?? form.sensitivityLevel} />
       </View>
 
       <View style={styles.submissionNote}>
         <Ionicons name="information-circle-outline" size={18} color="#4C8BF5" />
         <Text style={styles.submissionNoteText}>
-          Your gem will be submitted for review. Once approved it'll appear for the community.
+          {tr('gems.yourGemWillSubmittedReviewOnceApproved')}
         </Text>
       </View>
     </KeyboardSafeView>
@@ -663,19 +663,19 @@ export default function SubmitGemScreen() {
     void (async () => {
       const payload = buildSubmitPayload(form);
       if (!payload) {
-        Alert.alert('Required', 'Name, category, and city are required.'); return;
+        Alert.alert(tr('common.required'), tr('gems.nameCategoryCityRequired')); return;
       }
       setSub(true);
       try {
         await submitGem(payload, submissionKeys.current);
 
         Alert.alert(
-          'Gem Submitted!',
-          'Thanks for sharing! Your gem will appear once it is reviewed by the community.',
-          [{ text: 'Back to Gems', onPress: () => router.dismissTo('/gems') }],
+          tr('gems.gemSubmitted'),
+          tr('gems.thanksSharingGemWillAppearOnceReviewed'),
+          [{ text: tr('gems.backToGems'), onPress: () => router.dismissTo('/gems') }],
         );
       } catch (e: any) {
-        Alert.alert('Error', e.message ?? 'Failed to submit gem. Please try again.');
+        Alert.alert(tr('common.error'), e.message ? failureWords(e.message) : tr('gems.failedSubmitGemPleaseTryAgain'));
       } finally {
         setSub(false);
       }
@@ -683,13 +683,13 @@ export default function SubmitGemScreen() {
   }, [step, form, router]);
 
   return (
-    <SafeAreaView style={styles.root} edges={['top']}>
+    <DarkPage style={styles.root} edges={['top']}>
       {/* Header */}
       <View style={styles.wizardHeader}>
-        <TouchableOpacity testID="gem-wizard-back" onPress={() => step > 0 ? setStep((s) => s - 1) : router.back()} accessibilityRole="button" accessibilityLabel={step > 0 ? `Back to ${STEPS[step - 1]}` : 'Go back'}>
-          <Ionicons name="arrow-back" size={22} color="#E8F0FE" />
+        <TouchableOpacity testID="gem-wizard-back" onPress={() => step > 0 ? setStep((s) => s - 1) : router.back()} accessibilityRole="button" accessibilityLabel={step > 0 ? tr('gems.backTo', { step: STEPS[step - 1] }) : tr('common.goBack')}>
+          <Ionicons name={ionicon('arrow-back')} size={22} color="#E8F0FE" />
         </TouchableOpacity>
-        <Text style={styles.wizardTitle}>Submit a Hidden Gem</Text>
+        <Text style={styles.wizardTitle}>{tr('gems.submitAHiddenGem')}</Text>
         <View style={{ width: 22 }} />
       </View>
 
@@ -723,7 +723,7 @@ export default function SubmitGemScreen() {
       <View style={styles.footer}>
         <TouchableOpacity
           accessibilityRole="button"
-          accessibilityLabel={step === STEPS.length - 1 ? 'Submit Gem' : 'Next'}
+          accessibilityLabel={step === STEPS.length - 1 ? tr('gems.submitGem') : tr('common.next')}
           accessibilityState={{ busy: Boolean(submitting) }}
           style={[styles.nextBtn, (!canNext() || submitting) && styles.btnDisabled]}
           onPress={handleNext}
@@ -732,11 +732,11 @@ export default function SubmitGemScreen() {
           {submitting
             ? <ActivityIndicator color="#fff" />
             : <Text style={styles.nextBtnText}>
-                {step === STEPS.length - 1 ? 'Submit Gem' : 'Next'}
+                {step === STEPS.length - 1 ? tr('gems.submitGem') : tr('common.next')}
               </Text>}
         </TouchableOpacity>
       </View>
-    </SafeAreaView>
+    </DarkPage>
   );
 }
 
@@ -794,7 +794,7 @@ const styles = StyleSheet.create({
   catBtnText: { color: '#8A9BB5', fontSize: 13, fontWeight: '500' },
   catBtnTextActive: { color: '#fff', fontWeight: '700' },
 
-  priceRow: { flexDirection: 'row', gap: 8 },
+  priceRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   priceBtn: {
     borderRadius: 10, borderWidth: 1, borderColor: '#2A3D5E',
     paddingHorizontal: 14, paddingVertical: 8,
@@ -818,7 +818,7 @@ const styles = StyleSheet.create({
   photoPreviewWrapper: { position: 'relative', borderRadius: 16, overflow: 'hidden', marginBottom: 12 },
   photoPreview: { width: '100%', height: 220, borderRadius: 16 },
   photoRemoveBtn: {
-    position: 'absolute', top: 8, right: 8,
+    position: 'absolute', top: 8, end: 8,
     backgroundColor: 'rgba(0,0,0,0.5)', borderRadius: 20,
   },
   photoReplaceBtn: { alignItems: 'center', paddingVertical: 10 },

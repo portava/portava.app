@@ -33,7 +33,7 @@ import Animated, {
   Easing,
   cancelAnimation,
 } from 'react-native-reanimated';
-import { color, space, radius, type as t, font, shadow, dot, icon } from '../../theme/tokens.ts';
+import { color, space, radius, type as t, font, shadow, dot, icon } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts'; import { readingSign } from '../../i18n/direction.ts';
 
 export interface RouteStop {
   label: string;
@@ -41,17 +41,17 @@ export interface RouteStop {
 }
 
 const DEFAULT_STOPS: RouteStop[] = [
-  { label: 'Sunset Café', detail: '6:30 PM · coffee' },
-  { label: 'Mactan Beach', detail: '7:45 PM · walk' },
-  { label: 'Rooftop Bar', detail: '9:00 PM · drinks' },
+  { label: tr('itinerary.sunsetCafe'), detail: tr('itinerary.n630PmCoffee') },
+  { label: tr('itinerary.mactanBeach'), detail: tr('itinerary.n745PmWalk') },
+  { label: tr('itinerary.rooftopBar'), detail: tr('itinerary.n900PmDrinks') },
 ];
 
 const DEFAULT_MESSAGES = [
-  'Finding the best walking path…',
-  'Optimizing your night flow…',
-  'Ordering your stops…',
-  'Checking route safety…',
-  'Building your checkpoint map…',
+  tr('itinerary.findingBestWalkingPath'),
+  tr('itinerary.optimizingYourNightFlow'),
+  tr('itinerary.orderingYourStops'),
+  tr('itinerary.checkingRouteSafety'),
+  tr('itinerary.buildingYourCheckpointMap'),
 ];
 
 // Per-stop reveal stagger and the full loop length.
@@ -71,10 +71,10 @@ export interface RoutePathLoaderProps {
 
 export function RoutePathLoader({
   stops = DEFAULT_STOPS,
-  title = 'Day 1 · Tonight',
+  title = tr('itinerary.day1Tonight'),
   messages = DEFAULT_MESSAGES,
   style,
-  accessibilityLabel = 'Building your route',
+  accessibilityLabel = tr('itinerary.buildingYourRoute'),
 }: RoutePathLoaderProps) {
   const [reduceMotion, setReduceMotion] = useState(false);
   const [msgIndex, setMsgIndex] = useState(0);
@@ -109,7 +109,7 @@ export function RoutePathLoader({
       <View style={styles.card}>
         <View style={styles.cardHeader}>
           <Text style={styles.eyebrow}>{title.toUpperCase()}</Text>
-          <Text style={styles.stopCount}>{stops.length} stops</Text>
+          <Text style={styles.stopCount}>{tr('itinerary.stops4', { count: stops.length })}</Text>
         </View>
 
         <View>
@@ -151,7 +151,7 @@ function Stop({
   isLast: boolean;
   reduceMotion: boolean;
 }) {
-  const progress = useSharedValue(reduceMotion ? 1 : 0);
+  const progress = useSharedValue(reduceMotion ? 1 : 0); const side = readingSign();
 
   useEffect(() => {
     if (reduceMotion) { progress.value = 1; return; }
@@ -170,9 +170,9 @@ function Stop({
     opacity: progress.value,
     transform: [{ scale: 0.4 + progress.value * 0.6 }],
   }));
-  const bodyStyle = useAnimatedStyle(() => ({
+  const fromStart = -6 * readingSign(); const bodyStyle = useAnimatedStyle(() => ({
     opacity: progress.value,
-    transform: [{ translateX: (1 - progress.value) * -6 }],
+    transform: [{ translateX: (1 - progress.value) * fromStart * side }],
   }));
   const connectorStyle = useAnimatedStyle(() => ({
     opacity: progress.value * 0.6,

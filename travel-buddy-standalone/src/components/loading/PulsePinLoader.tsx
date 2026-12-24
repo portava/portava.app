@@ -32,14 +32,14 @@ import Animated, {
   Easing,
   cancelAnimation,
 } from 'react-native-reanimated';
-import { color, space, type as t, font, dot} from '../../theme/tokens.ts';
+import { color, space, type as t, font, dot} from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
 const DEFAULT_MESSAGES = [
-  'Finding your location…',
-  'Checking nearby plans…',
-  'Looking around this area…',
+  tr('posts.findingYourLocation'),
+  tr('posts.checkingNearbyPlans'),
+  tr('posts.lookingAroundThisArea'),
 ];
 
 const RING_MS = 2200;
@@ -61,7 +61,7 @@ export function PulsePinLoader({
   compact = false,
   size = 80,
   style,
-  accessibilityLabel = 'Finding location',
+  accessibilityLabel = tr('posts.findingLocation'),
 }: PulsePinLoaderProps) {
   const [reduceMotion, setReduceMotion] = useState(false);
   const [msgIndex, setMsgIndex] = useState(0);

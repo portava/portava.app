@@ -23,7 +23,7 @@ import { CheckCircle2, MessageSquarePlus } from 'lucide-react-native';
 
 import { color, space, radius, type as t } from '../../../theme/tokens.ts';
 import { OFFERED_PROPOSAL_TYPES, DECISION_RULES, PROPOSAL_TITLE_MAX, PROPOSAL_TEXT_MAX, type OfferedProposalType, type DecisionRule, type ProposalInput } from './tripProposalPayloads.ts';
-import { createProposal, proposalKey, type ProposalResult } from './tripProposals.ts';
+import { createProposal, proposalKey, type ProposalResult } from './tripProposals.ts'; import { tr } from '../../../i18n/index.ts';
 
 interface Props {
   tripId: string;
@@ -32,8 +32,8 @@ interface Props {
   propose?: typeof createProposal;
 }
 
-const TYPE_LABEL: Record<OfferedProposalType, string> = { stage_change: 'A stage change', add_commitment: 'A new commitment', other: 'Something else' };
-const RULE_LABEL: Record<DecisionRule, string> = { host: 'The host decides', majority: 'Majority of the crew', unanimous: 'Everyone must agree', anyone: 'Anyone may decide' };
+const TYPE_LABEL: Record<OfferedProposalType, string> = { stage_change: tr('tripPayments.aStageChange'), add_commitment: tr('tripPayments.aNewCommitment'), other: tr('tripPayments.somethingElse') };
+const RULE_LABEL: Record<DecisionRule, string> = { host: tr('tripPayments.theHostDecides'), majority: tr('tripPayments.majorityOfTheCrew'), unanimous: tr('tripPayments.everyoneMustAgree'), anyone: tr('tripPayments.anyoneMayDecide') };
 
 type Attempt = { input: ProposalInput; key: string; result: ProposalResult | 'pending' };
 
@@ -71,64 +71,64 @@ export function TripProposalComposer({ tripId, onProposed, propose = createPropo
   return (
     <View style={s.block} testID="proposal-composer">
       {!open ? (
-        <Pressable onPress={() => { setOpen(true); setAttempt(null); }} style={s.button} testID="proposal-compose-open" accessibilityRole="button" accessibilityLabel="Propose a change for the crew to decide">
-          <View style={s.inline}><MessageSquarePlus size={12} color={color.deep} /><Text style={[s.buttonText, { marginLeft: 2 }]}>Propose a change</Text></View>
+        <Pressable onPress={() => { setOpen(true); setAttempt(null); }} style={s.button} testID="proposal-compose-open" accessibilityRole="button" accessibilityLabel={tr('tripPayments.proposeChangeCrewDecide')}>
+          <View style={s.inline}><MessageSquarePlus size={12} color={color.deep} /><Text style={[s.buttonText, { marginStart: 2 }]}>{tr('tripPayments.proposeAChange')}</Text></View>
         </Pressable>
       ) : (
         <View testID="proposal-compose-form">
-          <Text style={s.title}>Propose a change</Text>
+          <Text style={s.title}>{tr('tripPayments.proposeAChange')}</Text>
           <TextInput
             value={title} onChangeText={setTitle} maxLength={PROPOSAL_TITLE_MAX}
-            placeholder="What are you proposing?" placeholderTextColor={color.mute}
-            style={s.input} testID="proposal-title" accessibilityLabel="What you are proposing"
+            placeholder={tr('tripPayments.whatAreYouProposing')} placeholderTextColor={color.mute}
+            style={s.input} testID="proposal-title" accessibilityLabel={tr('tripPayments.whatYouAreProposing')}
           />
-          <Text style={s.detail}>What kind of change?</Text>
+          <Text style={s.detail}>{tr('tripPayments.whatKindOfChange')}</Text>
           <View style={s.buttons}>
             {OFFERED_PROPOSAL_TYPES.map((v) => <Chip key={v} label={TYPE_LABEL[v]} on={proposalType === v} onPress={() => setProposalType(v)} testID={`proposal-type-${v}`} />)}
           </View>
-          <Text style={s.detail}>How is it decided?</Text>
+          <Text style={s.detail}>{tr('tripPayments.howIsItDecided')}</Text>
           <View style={s.buttons}>
             {DECISION_RULES.map((v) => <Chip key={v} label={RULE_LABEL[v]} on={rule === v} onPress={() => setRule(v)} testID={`proposal-rule-${v}`} />)}
           </View>
           <TextInput
             value={rationale} onChangeText={setRationale} maxLength={PROPOSAL_TEXT_MAX}
-            placeholder="Why? (optional)" placeholderTextColor={color.mute}
-            style={s.input} testID="proposal-rationale" accessibilityLabel="Why you are proposing it"
+            placeholder={tr('tripPayments.whyOptional')} placeholderTextColor={color.mute}
+            style={s.input} testID="proposal-rationale" accessibilityLabel={tr('tripPayments.whyProposing')}
           />
           <TextInput
             value={impact} onChangeText={setImpact} maxLength={PROPOSAL_TEXT_MAX}
-            placeholder="What would it change? (optional)" placeholderTextColor={color.mute}
-            style={s.input} testID="proposal-impact" accessibilityLabel="What it would change"
+            placeholder={tr('tripPayments.whatWouldChangeOptional')} placeholderTextColor={color.mute}
+            style={s.input} testID="proposal-impact" accessibilityLabel={tr('tripPayments.whatItWouldChange')}
           />
-          <Text style={s.detail} testID="proposal-effect-note">Accepting it records the crew&apos;s decision. It doesn&apos;t change the trip by itself.</Text>
+          <Text style={s.detail} testID="proposal-effect-note">{tr('tripPayments.acceptingRecordsCrewsDecisionDoesnt')}</Text>
           <View style={s.buttons}>
             <Pressable
               disabled={!ready || busy}
               onPress={() => { if (proposalType) void send({ proposalType, decisionRule: rule, title, rationale, impactSummary: impact }, proposalKey()); }}
               style={[s.button, (!ready || busy) && { opacity: 0.5 }]}
-              testID="proposal-compose-submit" accessibilityRole="button" accessibilityLabel="Propose it" accessibilityState={{ disabled: !ready || busy }}
+              testID="proposal-compose-submit" accessibilityRole="button" accessibilityLabel={tr('tripPayments.proposeIt')} accessibilityState={{ disabled: !ready || busy }}
             >
-              <Text style={s.buttonText}>Propose</Text>
+              <Text style={s.buttonText}>{tr('tripPayments.propose')}</Text>
             </Pressable>
-            <Pressable onPress={() => { setOpen(false); setAttempt(null); }} style={s.button} testID="proposal-compose-close" accessibilityRole="button" accessibilityLabel="Close the proposal form">
-              <Text style={s.buttonText}>Close</Text>
+            <Pressable onPress={() => { setOpen(false); setAttempt(null); }} style={s.button} testID="proposal-compose-close" accessibilityRole="button" accessibilityLabel={tr('tripPayments.closeTheProposalForm')}>
+              <Text style={s.buttonText}>{tr('common.close')}</Text>
             </Pressable>
           </View>
         </View>
       )}
-      {busy ? <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID="proposal-compose-busy" accessibilityLabel="Proposing" /> : null}
+      {busy ? <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID="proposal-compose-busy" accessibilityLabel={tr('tripPayments.proposing')} /> : null}
       {res?.state === 'recorded' ? (
         <View style={s.inline} testID="proposal-compose-recorded">
           <CheckCircle2 size={12} color={color.success} />
-          <Text style={[s.detail, { color: color.success, marginTop: 0 }]}>Proposed{res.duplicate ? ' (already was)' : ''} — it&apos;s in the open votes.</Text>
+          <Text style={[s.detail, { color: color.success, marginTop: 0 }]}>{res.duplicate ? tr('tripPayments.proposedAlreadyOpenVotes') : tr('tripPayments.proposedOpenVotes')}</Text>
         </View>
       ) : res?.state === 'refused' ? (
-        <Text style={[s.detail, { color: color.signalStrong }]} testID="proposal-compose-refused">Not proposed — {res.detail}</Text>
+        <Text style={[s.detail, { color: color.signalStrong }]} testID="proposal-compose-refused">{tr('tripPayments.notProposed', { detail: res.detail })}</Text>
       ) : res?.state === 'unavailable' ? (
         <View testID="proposal-compose-unavailable">
-          <Text style={[s.detail, { color: color.signalStrong }]}>Couldn&apos;t reach the trip — {res.detail}. Nothing was proposed.</Text>
-          <Pressable onPress={() => attempt && void send(attempt.input, attempt.key)} style={s.button} testID="proposal-compose-retry" accessibilityRole="button" accessibilityLabel="Try proposing it again">
-            <Text style={s.buttonText}>Try again</Text>
+          <Text style={[s.detail, { color: color.signalStrong }]}>{tr('tripPayments.couldntReachTripNothingProposed', { detail: res.detail })}</Text>
+          <Pressable onPress={() => attempt && void send(attempt.input, attempt.key)} style={s.button} testID="proposal-compose-retry" accessibilityRole="button" accessibilityLabel={tr('tripPayments.tryProposingItAgain')}>
+            <Text style={s.buttonText}>{tr('common.tryAgain')}</Text>
           </Pressable>
         </View>
       ) : null}

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Modal, ScrollView, Text, Pressable, StyleSheet } from 'react-native';
-import { getCaptionAsrStatus, requestCaptionAsr, revokeCaptionAsr, type CaptionSource, type CaptionAsrStatus } from '../../services/media/captions.ts';
+import { getCaptionAsrStatus, requestCaptionAsr, revokeCaptionAsr, type CaptionSource, type CaptionAsrStatus } from '../../services/media/captions.ts'; import { codeText, tr } from '../../i18n/index.ts'; import { shownError } from '../../lib/shownError.ts';
 
 export function CaptionAsrSheet({ source, onClose, onRevoked }: { source: CaptionSource; onClose: () => void; onRevoked: () => void }) {
   const [status, setStatus] = useState<CaptionAsrStatus | null>(null);
@@ -8,7 +8,7 @@ export function CaptionAsrSheet({ source, onClose, onRevoked }: { source: Captio
   const [language, setLanguage] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirmRevoke, setConfirmRevoke] = useState(false);
-  const [message, setMessage] = useState('Checking transcription availability…');
+  const [message, setMessage] = useState(tr('media.checkingTranscriptionAvailability'));
   const mounted = useRef(false);
   const pending = useRef(false);
   const sourceEpoch = useRef(0);
@@ -25,10 +25,10 @@ export function CaptionAsrSheet({ source, onClose, onRevoked }: { source: Captio
     setLanguage('');
     setBusy(false);
     setConfirmRevoke(false);
-    setMessage('Checking transcription availability…');
+    setMessage(tr('media.checkingTranscriptionAvailability'));
     getCaptionAsrStatus(source, abort.signal).then((value) => {
-      if (!abort.signal.aborted && request === statusRequest.current) { setConsent(false); setStatus(value); setMessage(value.enabled ? `Transcription: ${value.state.replace(/_/g, ' ')}` : 'Transcription is unavailable until its model and languages are validated.'); }
-    }).catch(() => { if (!abort.signal.aborted && request === statusRequest.current) setMessage('Transcription status unavailable. You can still stop transcription and erase drafts.'); });
+      if (!abort.signal.aborted && request === statusRequest.current) { setConsent(false); setStatus(value); setMessage(value.enabled ? tr('media.transcription', { state: codeText(value.state) }) : tr('media.transcriptionUnavailableUntilModelLanguages')); }
+    }).catch(() => { if (!abort.signal.aborted && request === statusRequest.current) setMessage(tr('media.transcriptionStatusUnavailableCanStill')); });
     return () => { sourceEpoch.current += 1; mounted.current = false; abort.abort(); action.current?.abort(); };
   }, [source.assetId, source.version, source.revisionKey]);
 
@@ -49,13 +49,13 @@ export function CaptionAsrSheet({ source, onClose, onRevoked }: { source: Captio
           setConsent(false);
           setConfirmRevoke(false);
           setStatus(null);
-          setMessage(result.cleanupPending ? 'Consent revoked and processing stopped. Draft storage cleanup needs retry.' : 'Consent revoked. Generated drafts deleted. Published captions are unchanged.');
+          setMessage(result.cleanupPending ? tr('media.consentRevokedProcessingStoppedDraft') : tr('media.consentRevokedGeneratedDraftsDeleted'));
           onRevoked();
           try {
             const refreshed = await getCaptionAsrStatus(source, controller.signal);
             if (isCurrent()) setStatus(refreshed);
           } catch {
-            if (isCurrent()) setMessage((value) => `${value} Reopen to refresh consent status before requesting another draft.`);
+            if (isCurrent()) setMessage((value) => tr('media.reopenRefreshConsentStatusBeforeRequesting', { value }));
           }
         }
       } else {
@@ -63,39 +63,39 @@ export function CaptionAsrSheet({ source, onClose, onRevoked }: { source: Captio
         if (isCurrent()) {
           setStatus(result);
           setConsent(false);
-          setMessage(`Transcription: ${result.state.replace(/_/g, ' ')}. Review the generated draft before publishing; captions are not automatic.`);
+          setMessage(tr('media.transcriptionReviewGeneratedDraftBefore', { state: codeText(result.state) }));
         }
       }
     } catch (error) {
       if (isCurrent()) {
         setConsent(false);
         setStatus(null);
-        setMessage(error instanceof Error ? error.message : 'Transcription action could not be confirmed. Reopen to refresh consent status.');
+        setMessage(shownError(error, tr('media.transcriptionActionCouldNotConfirmed')));
       }
     } finally { if (action.current === controller) action.current = null; if (isCurrent()) { pending.current = false; setBusy(false); } }
   }
 
   const managed = status?.processing?.provider === 'deepgram';
-  const permissionLabel = managed ? "I have permission to send this video's audio to Deepgram for transcription" : "I have permission to transcribe this video's audio locally";
-  const requestLabel = managed ? 'Request caption draft with Deepgram' : 'Request local caption draft';
+  const permissionLabel = managed ? tr('media.iHavePermissionSendVideosAudioDeepgram') : tr('media.iHavePermissionTranscribeVideosAudio');
+  const requestLabel = managed ? tr('media.requestCaptionDraftDeepgram') : tr('media.requestLocalCaptionDraft');
   const canRequest = status?.enabled && !stale && consent && !busy;
   return <Modal visible animationType="slide" onRequestClose={onClose}>
     <ScrollView contentContainerStyle={styles.sheet}>
-      <Text accessibilityRole="header" style={styles.title}>Generate a caption draft</Text>
+      <Text accessibilityRole="header" style={styles.title}>{tr('media.generateACaptionDraft')}</Text>
       <Text style={styles.copy}>{managed
-        ? "With your permission, Portava sends this video's audio to Deepgram for AI transcription, with model-improvement use disabled. Deepgram processes the audio and returns a private draft. Its usage metadata may be retained. The original video and published captions are unchanged."
-        : "Portava's self-hosted worker processes this video's audio for AI transcription. No managed transcription provider receives it. The original video and published captions are unchanged."}</Text>
-      <Text style={styles.copy}>You must have permission from the people speaking. Review every cue before publishing; speech and language accuracy are not guaranteed.</Text>
-      <Text accessibilityRole="alert" style={styles.copy}>{stale ? 'The video or captions changed. Close and reopen this video before requesting transcription.' : message}</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Transcription language: ${language || 'Detect language'}`} disabled={busy || !status?.enabled} onPress={() => {
+        ? tr('media.withPermissionPortavaSendsVideosAudio')
+        : tr('media.portavasSelfHostedWorkerProcessesVideos')}</Text>
+      <Text style={styles.copy}>{tr('media.youMustHavePermissionFromPeopleSpeaking')}</Text>
+      <Text accessibilityRole="alert" style={styles.copy}>{stale ? tr('media.theVideoCaptionsChangedCloseReopenVideo') : message}</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel={tr('media.transcriptionLanguage', { language: language || tr('media.detectLanguage') })} disabled={busy || !status?.enabled} onPress={() => {
         const languages = ['', ...(status?.languages ?? [])];
         setLanguage(languages[(languages.indexOf(language) + 1) % languages.length]);
         setConsent(false);
-      }} style={styles.button}><Text style={styles.buttonText}>Language: {language || 'Detect language'}</Text></Pressable>
+      }} style={styles.button}><Text style={styles.buttonText}>{tr('media.language', { language: language || tr('media.detectLanguage') })}</Text></Pressable>
       <Pressable accessibilityRole="checkbox" accessibilityLabel={permissionLabel} accessibilityState={{ checked: consent, disabled: busy || !status?.enabled }} disabled={busy || !status?.enabled} onPress={() => setConsent(!consent)} style={styles.button}><Text style={styles.buttonText}>{consent ? '☑' : '☐'} {permissionLabel}.</Text></Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel={requestLabel} accessibilityState={{ disabled: !canRequest, busy }} disabled={!canRequest} onPress={() => void submit(false)} style={styles.button}><Text style={styles.buttonText}>{requestLabel}</Text></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel={confirmRevoke ? 'Confirm stop transcription and delete drafts' : 'Stop transcription and delete drafts'} accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => confirmRevoke ? void submit(true) : setConfirmRevoke(true)} style={styles.button}><Text style={styles.buttonText}>{confirmRevoke ? 'Confirm stop and delete drafts' : 'Stop transcription and delete drafts'}</Text></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="Close transcription request" onPress={onClose} style={styles.button}><Text style={styles.buttonText}>Close</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={confirmRevoke ? tr('media.confirmStopTranscriptionDeleteDrafts') : tr('media.stopTranscriptionDeleteDrafts')} accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => confirmRevoke ? void submit(true) : setConfirmRevoke(true)} style={styles.button}><Text style={styles.buttonText}>{confirmRevoke ? tr('media.confirmStopDeleteDrafts') : tr('media.stopTranscriptionDeleteDrafts')}</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={tr('media.closeTranscriptionRequest')} onPress={onClose} style={styles.button}><Text style={styles.buttonText}>{tr('common.close')}</Text></Pressable>
     </ScrollView>
   </Modal>;
 }

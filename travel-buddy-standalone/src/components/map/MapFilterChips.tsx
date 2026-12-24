@@ -52,7 +52,7 @@ import { mapChrome } from '../../theme/mapChrome.ts';
 import {
   HOME_FILTERS,
   type HomeFilterId,
-} from '../../features/map/home/homeFilters.ts';
+} from '../../features/map/home/homeFilters.ts'; import { commaList } from '../../features/map/commaList.ts'; import { ltrText } from '../../i18n/index.ts';
 
 /** The row's own height, so the screen can stack whatever floats beneath it. */
 export const MAP_FILTER_CHIPS_HEIGHT = 36;
@@ -100,7 +100,7 @@ function Chip({
       hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
       accessibilityRole="button"
       accessibilityState={{ selected: isActive }}
-      accessibilityLabel={count == null ? label : `${label}, ${count}`}
+      accessibilityLabel={count == null ? label : commaList([label, String(count)])}
       accessibilityHint={hint}
       style={({ pressed }) => [
         s.chip,
@@ -114,7 +114,7 @@ function Chip({
       {count != null ? (
         <View style={[s.badge, isActive && s.badgeActive]}>
           <Text style={[s.badgeText, isActive && s.badgeTextActive]} numberOfLines={1}>
-            {count > 99 ? '99+' : String(count)}
+            {count > 99 ? ltrText('99+') : String(count)}
           </Text>
         </View>
       ) : null}

@@ -15,7 +15,7 @@ import { stampPlaceLiveInformation } from './placeLiveInformation.ts';
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts'; import { mayHaveRun } from '../../../services/mayHaveRun.ts'; import { captureObservedOwnerSnapshot } from '../../../services/observedOwnerSnapshot.ts';
 import { fetchOwnedApi, requestNotSent, type OwnedApiContext } from '../../../services/ownedApiRequest.ts'; import { signInMissing } from '../../../services/signInMissing.ts'; import { whySignedOut } from '../../../services/whySignedOut.ts';
-import type { TelegraphAction, TelegraphObjectType as ContextObjectType } from '../sharedContext/types.ts'; import { shareProjectionHeaders } from '../negotiation/clientCapabilities.ts'; // census-telegraph T431
+import type { TelegraphAction, TelegraphObjectType as ContextObjectType } from '../sharedContext/types.ts'; import { shareProjectionHeaders } from '../negotiation/clientCapabilities.ts'; import { tr } from '../../../i18n/index.ts'; // census-telegraph T431
 
 type TelegraphObjectType = ContextObjectType | 'MEDIA';
 
@@ -258,7 +258,7 @@ export function compassCardRef(
 }
 
 /** The one sentence a card the server could not vouch for may say. Names nothing from the source. */
-export const SHARED_CARD_UNVERIFIABLE_COPY = 'This shared item can’t be shown right now.';
+export const SHARED_CARD_UNVERIFIABLE_COPY = tr('telegraph.thisSharedItemCantShownRightNow');
 
 /**
  * Fix round 1 (verifier F1) — a legacy card's source id in its canonical form,

@@ -13,13 +13,13 @@
  * (`transportPolicy`): null there means the gate is off and nothing can be
  * read — which is not "every mode allowed".
  */
-import { sendTripWrite, type ApiWrite } from '../shared/tripApi.ts';
+import { sendTripWrite, type ApiWrite } from '../shared/tripApi.ts'; import { tr } from '../../../i18n/index.ts';
 
 /** Mirrors POLICY_MODES in api-server domain/trips/policies/TripTransportPolicy.ts. */
 export const POLICY_MODES = ['walk', 'drive', 'transit'] as const;
 export type PolicyMode = (typeof POLICY_MODES)[number];
 
-export const MODE_LABEL: Record<PolicyMode, string> = { walk: 'Walking', drive: 'Driving', transit: 'Public transit' };
+export const MODE_LABEL: Record<PolicyMode, string> = { walk: tr('tripPayments.walking'), drive: tr('tripPayments.driving'), transit: tr('tripPayments.publicTransit') };
 
 export interface TransportPolicy { disallowedModes: PolicyMode[]; note: string | null; updatedAt: string | null }
 
@@ -51,6 +51,6 @@ export async function setTransportPolicy(tripId: string, disallowedModes: readon
   );
   if (w.state !== 'done') return w;
   const policy = policyFromReport(w.data ?? {});
-  if (!policy) return { state: 'unavailable', detail: 'unreadable response' };
+  if (!policy) return { state: 'unavailable', detail: tr('tripPayments.unreadableResponse') };
   return { state: 'done', data: policy, status: w.status };
 }

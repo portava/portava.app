@@ -32,7 +32,7 @@ import { currentSocialVersion, useSocialVersion } from '../../hooks/useSocialVer
 import { VOLATILE_TTL_MS } from '../../hooks/passportProjectionCache.ts';
 import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import { useSession } from '../../context/SessionContext.tsx';
-import { readPassportProjection } from '../../services/passportProjection.ts';
+import { readPassportProjection } from '../../services/passportProjection.ts'; import { tr } from '../../i18n/index.ts';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Backend projection contract (the subset the Trust surface consumes).
@@ -257,7 +257,7 @@ export interface TrustView {
 }
 
 /** Sentinel standing for out-of-scope domains — deliberately neutral (§10). */
-export const NOT_APPLICABLE = 'Not applicable';
+export const NOT_APPLICABLE = tr('intel.notApplicable');
 
 /**
  * Standing shown when the server sent no word for this domain at all. It is not
@@ -265,7 +265,7 @@ export const NOT_APPLICABLE = 'Not applicable';
  * client cannot tell an old server from a dropped field, and neither is a fact
  * about the traveler.
  */
-const STANDING_UNKNOWN = 'Not available';
+const STANDING_UNKNOWN = tr('intel.notAvailable');
 
 /**
  * Confidence copy is intentionally non-stigmatizing for new users (§10): the
@@ -279,16 +279,16 @@ const STANDING_UNKNOWN = 'Not available';
 // two not-measured cases are worded by the pair of constants below instead.
 const CONFIDENCE_META: Record<TrustConfidence, { label: string; copy: string }> = {
   high: {
-    label: 'High confidence',
-    copy: 'Backed by a substantial travel and contribution history.',
+    label: tr('intel.highConfidence'),
+    copy: tr('intel.backedSubstantialTravelContribution'),
   },
   medium: {
-    label: 'Growing confidence',
-    copy: 'Backed by a growing history — it strengthens as you travel and contribute.',
+    label: tr('intel.growingConfidence'),
+    copy: tr('intel.backedGrowingHistoryStrengthensTravel'),
   },
   low: {
-    label: 'Early days',
-    copy: 'New accounts start here. Trust builds naturally as you travel and contribute.',
+    label: tr('intel.earlyDays'),
+    copy: tr('intel.newAccountsStartHereTrustBuildsNaturally'),
   },
 };
 
@@ -299,22 +299,22 @@ const CONFIDENCE_META: Record<TrustConfidence, { label: string; copy: string }> 
  * the hero and the domain rows say the same thing about the same state.
  */
 const CONFIDENCE_UNMEASURED = {
-  label: 'Not yet measured',
-  copy: 'Not yet measured — confidence appears once there is recorded history to measure.',
+  label: tr('intel.notYetMeasured'),
+  copy: tr('intel.notYetMeasuredConfidenceAppearsOnce'),
 };
 const CONFIDENCE_UNAVAILABLE = {
-  label: 'Not available',
-  copy: 'Trust records are unavailable right now.',
+  label: tr('intel.notAvailable'),
+  copy: tr('intel.trustRecordsUnavailableRightNow'),
 };
 
 /** Positive capability flags → chip labels (TABLE 14). Order is intentional. */
 const CAPABILITY_LABELS: ReadonlyArray<{ key: keyof PassportPositiveCapabilities; label: string }> = [
-  { key: 'canJoinPublicTrip', label: 'Join public trips' },
-  { key: 'canHostTrip', label: 'Host trips' },
-  { key: 'canCreateLargePlan', label: 'Create large plans' },
-  { key: 'canUseCrewLocation', label: 'Share crew location' },
-  { key: 'canContributeLiveIntel', label: 'Contribute live intel' },
-  { key: 'canBecomeBuddy', label: 'Become a Buddy' },
+  { key: 'canJoinPublicTrip', label: tr('intel.joinPublicTrips') },
+  { key: 'canHostTrip', label: tr('intel.hostTrips') },
+  { key: 'canCreateLargePlan', label: tr('intel.createLargePlans') },
+  { key: 'canUseCrewLocation', label: tr('intel.shareCrewLocation') },
+  { key: 'canContributeLiveIntel', label: tr('intel.contributeLiveIntel') },
+  { key: 'canBecomeBuddy', label: tr('intel.becomeABuddy') },
 ];
 
 const EMPTY_CAPS: PassportPositiveCapabilities = {
@@ -341,7 +341,7 @@ const EMPTY_CAPS: PassportPositiveCapabilities = {
  */
 export const BASIS_NOTE: Record<DomainTrustBasis, string | null> = {
   measured: null,
-  partial: 'Based on part of the record so far.',
+  partial: tr('intel.basedPartRecordSoFar'),
   /**
    * UNSCORED, and the sentence must not describe a value being stood in for.
    *
@@ -354,9 +354,9 @@ export const BASIS_NOTE: Record<DomainTrustBasis, string | null> = {
    * second-client-vocabulary defect as the band table this file's header
    * describes, in the same place, one mechanism change later.
    */
-  substituted: 'Not yet measured — there’s no recorded history in this area yet.',
+  substituted: tr('intel.notYetMeasuredTheresNoRecordedHistory'),
   not_applicable: null,
-  unavailable: 'Trust records are unavailable right now.',
+  unavailable: tr('intel.trustRecordsUnavailableRightNow'),
   client_derived: null,
 };
 
@@ -437,7 +437,7 @@ export function deriveTrustView(p: TrustProjectionEnvelope): TrustView {
     applicable: true,
     standing: STANDING_UNKNOWN,
     basis: 'client_derived',
-    basisNote: 'This traveler\u2019s standing could not be loaded.',
+    basisNote: tr('intel.thisTravelersStandingCouldNotLoaded'),
   });
 
   // An EMPTY array is treated the same as an absent one. The server never emits
@@ -456,12 +456,12 @@ export function deriveTrustView(p: TrustProjectionEnvelope): TrustView {
   const domains: TrustDomainRow[] = serverDomains
     ? domainsFromServer(serverDomains)
     : [
-        unknown('overall', 'Overall'),
-        unknown('traveler', 'Traveler'),
-        unknown('trip_guest', 'Trip Guest'),
-        unknown('trip_host', 'Trip Host'),
-        unknown('contributor', 'Contributor'),
-        unknown('buddy', 'Buddy'),
+        unknown('overall', tr('intel.trustOverall')),
+        unknown('traveler', tr('intel.trustTraveler')),
+        unknown('trip_guest', tr('intel.tripGuest')),
+        unknown('trip_host', tr('intel.tripHost')),
+        unknown('contributor', tr('intel.trustContributor')),
+        unknown('buddy', tr('intel.trustBuddy')),
       ];
 
   // Owner-only, server-gated (§9/§10). The client passes the strings through
@@ -496,7 +496,7 @@ export function deriveTrustView(p: TrustProjectionEnvelope): TrustView {
   return {
     hasTrust,
     degraded,
-    label: trust?.label ?? 'Trust summary unavailable',
+    label: trust?.label ?? tr('intel.trustSummaryUnavailable'),
     score: hasScore ? (trust!.score as number) : null,
     hasScore,
     confidence,
@@ -526,7 +526,7 @@ export async function getPassportProjection(userId: string): Promise<ApiResult<T
     return { userId, viewerContext, trust, credentials, capabilities, stats };
   });
   return result.ok && result.data ? { ok: true, data: result.data }
-    : { ok: false, message: 'Trust summary unavailable' };
+    : { ok: false, message: tr('intel.trustSummaryUnavailable') };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -560,7 +560,7 @@ export function useTrustProjection(userId?: string): UseTrustProjectionResult {
     const owner = captureMessagingOwnerRequest();
     const empty = { key, projection: null, error: null, loading: false };
     if (!targetId || !owner || owner.ownerId !== viewer) {
-      setState({ ...empty, error: 'Sign in to view your trust summary' });
+      setState({ ...empty, error: tr('intel.signViewTrustSummary') });
       return;
     }
     setState({ ...empty, loading: true });

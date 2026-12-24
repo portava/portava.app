@@ -19,7 +19,7 @@ import {
   decideSegmentCase,
   type SegmentCase,
   type ReviewAppealCase,
-} from '../../../src/services/rentABuddy';
+} from '../../../src/services/rentABuddy'; import { formatDateTime, latinDigits } from '../../../src/i18n/index.ts';
 
 const REREAD = 'Portava did not answer, so this may or may not have been saved. The payment evidence is read again now. Check it before you save this again.';
 
@@ -123,7 +123,7 @@ function Settlement({ item, refresh, locked }: { item: SegmentCase; refresh: () 
     <View style={c.card}>
       <Text style={c.title}>Booking {item.id}</Text>
       <Text>
-        {new Date(served.began_at).toLocaleString()} – {new Date(served.ended_at).toLocaleString()}
+        {formatDateTime(served.began_at)} – {formatDateTime(served.ended_at)}
       </Text>
       <Text>
         Reviewed booking total · {item.reviewed_total_minor} {served.currency} minor units
@@ -152,7 +152,7 @@ function Settlement({ item, refresh, locked }: { item: SegmentCase; refresh: () 
         onPress={() => void follow({ nextUpdate: deadline })}
       />
       {evidence?.followup && (
-        <Text>Next update · {new Date(evidence.followup.nextUpdate).toLocaleString()}</Text>
+        <Text>Next update · {formatDateTime(evidence.followup.nextUpdate)}</Text>
       )}
       {evidence?.allocation?.state === 'calculated' && (
         <Text>Verified service {evidence.allocation.deliveredServiceMinor} · undelivered {evidence.allocation.undeliveredServiceMinor}
@@ -218,7 +218,7 @@ function Settlement({ item, refresh, locked }: { item: SegmentCase; refresh: () 
           onPress={()=>setDelivered(ids=>ids.includes(m.id)?ids.filter(id=>id!==m.id):[...ids,m.id])}/>)}
         {tax && tax.taxMinor>0 && <>
           <Text>Original tax · {tax.taxMinor} {served.currency} minor units · {tax.references.join(', ')}</Text>
-          <TextInput accessibilityLabel="Tax credit in minor units" placeholder="Tax credit in minor units" value={taxCredit} keyboardType="number-pad" onChangeText={setTaxCredit}/>
+          <TextInput accessibilityLabel="Tax credit in minor units" placeholder="Tax credit in minor units" value={taxCredit} keyboardType="number-pad" onChangeText={(v) => setTaxCredit(latinDigits(v))}/>
           <TextInput accessibilityLabel="Tax credit receipt reference" placeholder="Tax credit receipt reference" value={taxReference} maxLength={500} onChangeText={setTaxReference}/>
         </>}
       </View>}
@@ -228,7 +228,7 @@ function Settlement({ item, refresh, locked }: { item: SegmentCase; refresh: () 
         value={due}
         keyboardType="number-pad"
         editable={!recorded && !milestones.length && (served.agreed_minor == null || !!item.internal_hold)}
-        onChangeText={setAmount}
+        onChangeText={(v) => setAmount(latinDigits(v))}
       />
       <TextInput
         accessibilityLabel="Finance decision reference"

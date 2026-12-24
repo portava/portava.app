@@ -12,7 +12,7 @@ import { Mic, MicOff, Square } from 'lucide-react-native';
 import { color, icon as iconToken, radius, space, type as t } from '../../../theme/tokens.ts';
 import type { InputContext } from '../types/inputContext.ts';
 import { useVoiceDictation } from '../hooks/useVoiceDictation.ts';
-import type { SpeechRecognizerPort } from './speechRecognizer.ts';
+import type { SpeechRecognizerPort } from './speechRecognizer.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface VoiceDictationButtonProps {
   fieldId: string;
@@ -37,8 +37,8 @@ export function VoiceDictationButton({ fieldId, context, onTranscript, language,
 
   const message =
     state.phase === 'unavailable' ? (explain ? state.message : null)
-      : state.phase === 'listening' ? (state.partial ? `“${state.partial}”` : 'Listening…')
-        : state.phase === 'heard' ? 'Added what you said.'
+      : state.phase === 'listening' ? (state.partial ? `“${state.partial}”` : tr('input.listening'))
+        : state.phase === 'heard' ? tr('input.addedWhatYouSaid')
           : state.phase === 'refused' || state.phase === 'error' ? state.message
             : null;
 
@@ -47,7 +47,7 @@ export function VoiceDictationButton({ fieldId, context, onTranscript, language,
       <Pressable
         onPress={onPress}
         accessibilityRole="button"
-        accessibilityLabel={listening ? 'Stop dictation' : unavailable ? 'Voice input unavailable' : 'Dictate'}
+        accessibilityLabel={listening ? tr('input.stopDictation') : unavailable ? tr('input.voiceInputUnavailable') : tr('input.dictate')}
         accessibilityState={{ disabled: unavailable || state.phase === 'checking', busy: listening }}
         style={[styles.btn, listening && styles.btnOn, unavailable && styles.btnOff]}
         hitSlop={6}

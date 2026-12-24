@@ -30,14 +30,14 @@
  * every Android install has today.
  */
 import { AndroidImportance } from 'expo-notifications/build/NotificationChannelManager.types';
-import { deleteNotificationChannelAsync, setNotificationChannelAsync } from './safeNotifications.ts';
+import { deleteNotificationChannelAsync, setNotificationChannelAsync } from './safeNotifications.ts'; import { tr } from '../i18n/index.ts';
 
 export const CALL_CHANNEL_ID = 'incoming_calls_v2';
 /** Ids an earlier build created at the wrong importance. Deleted on start-up. */
 export const LEGACY_CALL_CHANNEL_IDS: readonly string[] = ['incoming_calls'];
 
 export const CALL_CHANNEL = {
-  name: 'Incoming calls',
+  name: tr('system.channelIncomingCalls'),
   // Heads-up overlay with sound on Android 8+.
   importance: AndroidImportance.MAX,
   // no `sound` key: absent = the default sound; a boolean here is a silent channel

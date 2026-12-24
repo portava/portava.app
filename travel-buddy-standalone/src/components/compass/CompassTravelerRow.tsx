@@ -44,7 +44,7 @@ import {
 } from '../../services/compass.ts';
 import { confirmedFollowStatus, followUser } from '../../services/follows.ts';
 import { reportContent } from '../../services/reports.ts'; import { forThisAccount } from '../../services/forThisAccount.ts';
-import { blockUser } from '../../services/blocks.ts';
+import { blockUser } from '../../services/blocks.ts'; import { codeText, tr } from '../../i18n/index.ts';
 
 interface Props {
   city?: string | null;
@@ -91,7 +91,7 @@ function presenceLineFrom(card: CompassPersonCard | null): string | null {
   if (!card) return null;
   const stateLabel = card.travelerState?.label?.trim();
   if (stateLabel) return stateLabel;
-  if (card.availability?.openToPlans === true) return 'Open to plans';
+  if (card.availability?.openToPlans === true) return tr('circle.openToPlans');
   return null;
 }
 
@@ -135,7 +135,7 @@ function TravelerCard({ item }: { item: CompassTravelerResult }) {
 
   const displayName = d.displayName
     ? primaryIdentityText({ displayName: d.displayName })
-    : (d.isPrivate ? 'Private Traveler' : primaryIdentityText({ username: d.username }));
+    : (d.isPrivate ? tr('circle.privateTraveler') : primaryIdentityText({ username: d.username }));
   const usernameSubline = secondaryIdentityText({ displayName: d.displayName, username: d.username });
   const initials = displayName.replace(/^@/, '').slice(0, 2).toUpperCase();
 
@@ -161,7 +161,7 @@ function TravelerCard({ item }: { item: CompassTravelerResult }) {
     } else {
       pending.current = false;
       setFailed(true);
-      AccessibilityInfo.announceForAccessibility?.(`${displayName}. Could not confirm. Try again.`);
+      AccessibilityInfo.announceForAccessibility?.(tr('circle.couldNotConfirmTryAgain', { displayName }));
     }
   };
 
@@ -174,10 +174,10 @@ function TravelerCard({ item }: { item: CompassTravelerResult }) {
   const submitReport = async (reason_code: 'spam' | 'harassment' | 'impersonation' | 'other') => {
     const res = await reportContent({ target_type: 'user', target_id: d.userId, reason_code });
     Alert.alert(
-      res.ok ? 'Report submitted' : 'Could not submit report',
+      res.ok ? tr('circle.reportSubmitted') : tr('circle.couldNotSubmitReport'),
       res.ok
-        ? 'Thanks for helping keep the community safe.'
-        : 'Something went wrong. Please try again later.',
+        ? tr('circle.thanksHelpingKeepCommunitySafe')
+        : tr('circle.somethingWentWrongPleaseTryAgainLater'),
     );
   };
 
@@ -187,56 +187,56 @@ function TravelerCard({ item }: { item: CompassTravelerResult }) {
       undefined,
       [
         {
-          text: 'Report',
+          text: tr('common.report'),
           onPress: forThisAccount(() => {
             Alert.alert(
-              'Report this traveler',
-              'Why are you reporting this person?',
+              tr('circle.reportThisTraveler'),
+              tr('circle.whyReportingPerson'),
               [
-                { text: 'Spam',          onPress: forThisAccount(() => submitReport('spam')) },
-                { text: 'Harassment',    onPress: forThisAccount(() => submitReport('harassment')) },
-                { text: 'Impersonation', onPress: forThisAccount(() => submitReport('impersonation')) },
-                { text: 'Other',         onPress: forThisAccount(() => submitReport('other')) },
-                { text: 'Cancel', style: 'cancel' as const },
+                { text: tr('circle.spam'),          onPress: forThisAccount(() => submitReport('spam')) },
+                { text: tr('circle.harassment'),    onPress: forThisAccount(() => submitReport('harassment')) },
+                { text: tr('circle.impersonation'), onPress: forThisAccount(() => submitReport('impersonation')) },
+                { text: tr('circle.other'),         onPress: forThisAccount(() => submitReport('other')) },
+                { text: tr('common.cancel'), style: 'cancel' as const },
               ],
             );
           }),
         },
         {
-          text: 'Block',
+          text: tr('common.block'),
           style: 'destructive' as const,
           onPress: forThisAccount(() => {
             Alert.alert(
-              `Block ${displayName}?`,
-              'They will not be able to see your profile or contact you.',
+              tr('circle.block', { displayName }),
+              tr('circle.theyWillNotAbleSeeProfileContact'),
               [
                 {
-                  text: 'Block',
+                  text: tr('common.block'),
                   style: 'destructive' as const,
                   onPress: forThisAccount(async () => {
                     const res = await blockUser(d.userId);
                     if (res.ok) setHidden(true);
                   }),
                 },
-                { text: 'Cancel', style: 'cancel' as const },
+                { text: tr('common.cancel'), style: 'cancel' as const },
               ],
             );
           }),
         },
-        { text: 'Cancel', style: 'cancel' as const },
+        { text: tr('common.cancel'), style: 'cancel' as const },
       ],
     );
   };
 
-  const btnLabel = friends ? 'Friends' : followed ? 'Following' : requested ? 'Requested' : d.isPrivate ? 'Request' : 'Follow';
+  const btnLabel = friends ? tr('common.friends') : followed ? tr('common.following') : requested ? tr('circle.requested') : d.isPrivate ? tr('circle.request') : tr('common.follow');
   const btnDisabled = relationship !== null || inFlight;
   // What each control says: only what the card shows, never an id.
   const canOpenProfile = !d.isPrivate || followed;
-  const identity = d.verified ? `${displayName}, verified` : displayName;
-  const followA11yLabel = friends ? `Friends with ${displayName}`
-    : followed ? `Following ${displayName}`
-    : requested ? `Requested to follow ${displayName}`
-    : d.isPrivate ? `Request to follow ${displayName}` : `Follow ${displayName}`;
+  const identity = d.verified ? tr('circle.verified', { displayName }) : displayName;
+  const followA11yLabel = friends ? tr('circle.friendsWith', { displayName })
+    : followed ? tr('circle.following2', { displayName })
+    : requested ? tr('circle.requestedToFollow', { displayName })
+    : d.isPrivate ? tr('circle.requestToFollow', { displayName }) : tr('circle.follow', { displayName });
 
   if (hidden) return null;
 
@@ -265,7 +265,7 @@ function TravelerCard({ item }: { item: CompassTravelerResult }) {
         numberOfLines={1}
         accessible
         accessibilityRole={canOpenProfile ? 'button' : undefined}
-        accessibilityLabel={canOpenProfile ? `Open ${displayName}'s profile${d.verified ? ', verified' : ''}` : identity}
+        accessibilityLabel={canOpenProfile ? (d.verified ? tr('circle.openSProfileVerified', { displayName }) : tr('circle.openSProfile2', { displayName })) : identity}
         accessibilityActions={canOpenProfile ? [{ name: 'activate' }] : undefined}
         onAccessibilityAction={(e) => { if (e.nativeEvent.actionName === 'activate') handlePress(); }}
       >{displayName}</Text>
@@ -295,7 +295,7 @@ function TravelerCard({ item }: { item: CompassTravelerResult }) {
         <View style={s.interestRow}>
           <Sparkles size={8} color={color.signal} />
           <Text style={s.interestText} numberOfLines={1}>
-            {d.sharedInterests.slice(0, 2).join(', ')}
+            {d.sharedInterests.length > 1 ? tr('circle.twoInterests', { first: codeText(d.sharedInterests[0]), second: codeText(d.sharedInterests[1]) }) : codeText(d.sharedInterests[0])}
           </Text>
         </View>
       ) : (
@@ -324,7 +324,7 @@ function TravelerCard({ item }: { item: CompassTravelerResult }) {
         </Text>
       </Pressable>
 
-      {failed ? <Text style={s.followError}>Could not confirm. Try again.</Text> : null}
+      {failed ? <Text style={s.followError}>{tr('circle.couldNotConfirmTryAgain2')}</Text> : null}
 
       {/* Overflow — report / block */}
       <Pressable
@@ -332,7 +332,7 @@ function TravelerCard({ item }: { item: CompassTravelerResult }) {
         hitSlop={12}
         onPress={handleOverflow}
         accessibilityRole="button"
-        accessibilityLabel={`More options for ${displayName}`}
+        accessibilityLabel={tr('circle.moreOptionsFor', { displayName })}
       >
         <MoreHorizontal size={14} color={color.faint} />
       </Pressable>
@@ -376,7 +376,7 @@ function TravelerMatches({ city, limit }: Props) {
       <View style={s.wrap}>
         <View style={s.header}>
           <Users size={13} color={color.signal} />
-          <Text style={s.headerText}>Travelers You May Vibe With</Text>
+          <Text style={s.headerText}>{tr('circle.travelersMayVibe')}</Text>
         </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.strip}>
           <TravelerSkeleton />
@@ -393,7 +393,7 @@ function TravelerMatches({ city, limit }: Props) {
     <View style={s.wrap}>
       <View style={s.header}>
         <Users size={13} color={color.signal} />
-        <Text style={s.headerText}>Travelers You May Vibe With</Text>
+        <Text style={s.headerText}>{tr('circle.travelersMayVibe')}</Text>
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.strip}>
         {items.map((item) => (
@@ -450,7 +450,7 @@ const s = StyleSheet.create({
   verifiedBadge: {
     position: 'absolute',
     bottom: -1,
-    right: -1,
+    end: -1,
     backgroundColor: color.paper,
     borderRadius: 8,
     padding: 1,
@@ -523,7 +523,7 @@ const s = StyleSheet.create({
     ...t.small,
     fontSize: 11,
     color: color.onInk,
-    fontWeight: '600',
+    fontWeight: '600', textAlign: 'center',
   },
   followError: {
     ...t.small,
@@ -536,7 +536,7 @@ const s = StyleSheet.create({
   overflowBtn: {
     position: 'absolute',
     top: space.xs,
-    right: space.xs,
+    end: space.xs,
     padding: 3,
   },
 });

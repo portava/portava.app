@@ -19,7 +19,7 @@ export function diagnosticFrames(stack?: string): string {
 }
 
 export function diagnosticError(input: unknown): Error {
-  const copy = new Error('Application error');
+  const copy = new Error('Application error'); // i18n-ignore: one name in all languages, or one error becomes several in the crash service
   copy.stack = undefined;
   try {
     if (input instanceof Error) {
@@ -60,7 +60,7 @@ function protect<T extends Event>(event: T): T {
   delete event.extra;
   delete event.message;
   for (const error of event.exception?.values ?? []) {
-    error.value = 'Application error';
+    error.value = 'Application error'; // i18n-ignore: as above
     if (error.mechanism) delete error.mechanism.data;
   }
   if (event.transaction && (event.transaction_info?.source !== 'route' || /[?#]/.test(event.transaction))) {

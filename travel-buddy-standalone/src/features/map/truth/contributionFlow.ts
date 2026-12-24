@@ -58,7 +58,7 @@ import {
   type MapContributionKind,
   type MediaKind,
 } from './liveTruth.ts';
-import type { MapObject } from '../../../types/mapObjects.ts';
+import type { MapObject } from '../../../types/mapObjects.ts'; import { tr } from '../../../i18n/index.ts';
 
 // ── Transport ─────────────────────────────────────────────────────────────────
 
@@ -202,7 +202,7 @@ export async function submitObservation(
     // Accepted, but with no id to attach to. Reported as a refusal of the
     // EVIDENCE arrow rather than swallowed: the observation stands, and the
     // caller must not pretend it can hang a photo off nothing.
-    return { ok: false, reason: 'refused', detail: 'The server recorded no observation id to attach media to.' };
+    return { ok: false, reason: 'refused', detail: tr('map.theServerRecordedNoObservationIdAttach') };
   }
   return { ok: true, observationId, deduped: read.result.deduped === true };
 }
@@ -247,7 +247,7 @@ export async function attachMediaEvidence(
     return {
       ok: false,
       reason: 'not_constructible',
-      detail: 'A photo attaches to an observation. There is no observation to attach it to.',
+      detail: tr('map.aPhotoAttachesObservationThereNoObservation'),
     };
   }
   if (!input.asset || typeof input.asset.uri !== 'string' || input.asset.uri.trim() === '') {
@@ -276,7 +276,7 @@ export async function attachMediaEvidence(
     return {
       ok: false,
       reason: 'not_constructible',
-      detail: 'This is not something a photo can be attached to.',
+      detail: tr('map.thisNotSomethingPhotoCanAttached'),
     };
   }
 
@@ -321,7 +321,7 @@ export function answerSummary(kind: MapContributionKind, value: string): string 
   return `${CONTRIBUTION_PROMPT_LABELS[kind]} · ${label}`;
 }
 
-const MEDIA_NOUN: Record<MediaKind, string> = { photo: 'photo', video: 'video' };
+const ATTACHING: Record<MediaKind, string> = { photo: tr('map.attachingYourPhoto'), video: tr('map.attachingYourVideo') };
 
 /**
  * The sentence for a failed leg.
@@ -330,18 +330,18 @@ const MEDIA_NOUN: Record<MediaKind, string> = { photo: 'photo', video: 'video' }
  * capability is switched off — but it is also not phrased as a success, because
  * nothing was stored.
  */
-function failureText(reason: ContributionFailureReason, what: string): string {
+function failureText(reason: ContributionFailureReason, what: 'report' | MediaKind): string {
   switch (reason) {
     case 'not_enabled':
-      return `Reporting is not switched on here yet, so ${what} was not recorded.`;
+      return tr(({ report: 'map.reportNotSwitchedOn', photo: 'map.photoNotSwitchedOn', video: 'map.videoNotSwitchedOn' } as const)[what]);
     case 'refused':
-      return `${what} was not recorded.`;
+      return tr(({ report: 'map.reportNotRecorded', photo: 'map.photoNotRecorded', video: 'map.videoNotRecorded' } as const)[what]);
     case 'upload_failed':
-      return `${what} could not be uploaded.`;
+      return tr(({ report: 'map.reportNotSent', photo: 'map.photoNotUploaded', video: 'map.videoNotUploaded' } as const)[what]);
     case 'transport_failed':
-      return `${what} could not be sent.`;
+      return tr(({ report: 'map.reportNotSent', photo: 'map.photoNotSent', video: 'map.videoNotSent' } as const)[what]);
     case 'not_constructible':
-      return `${what} could not be sent.`;
+      return tr(({ report: 'map.reportNotSent', photo: 'map.photoNotSent', video: 'map.videoNotSent' } as const)[what]);
   }
 }
 
@@ -351,7 +351,7 @@ export function beginObservation(kind: MapContributionKind, value: string): Cont
     phase: 'submitting',
     observationId: null,
     answer: answerSummary(kind, value),
-    status: 'Recording your report…',
+    status: tr('map.recordingYourReport'),
     detail: null,
     busy: true,
     retry: null,
@@ -368,7 +368,7 @@ export function settleObservation(
       ...prev,
       phase: 'observation_failed',
       observationId: null,
-      status: failureText(outcome.reason, 'Your report'),
+      status: failureText(outcome.reason, 'report'),
       detail: outcome.detail,
       busy: false,
       // Nothing was stored, so re-running step 1 cannot duplicate anything.
@@ -379,7 +379,7 @@ export function settleObservation(
     ...prev,
     phase: 'observed',
     observationId: outcome.observationId,
-    status: outcome.deduped ? 'Already recorded.' : 'Report recorded.',
+    status: outcome.deduped ? tr('map.alreadyRecorded') : tr('map.reportRecorded'),
     detail: null,
     busy: false,
     retry: null,
@@ -391,7 +391,7 @@ export function beginMedia(prev: ContributionFlowState, kind: MediaKind): Contri
   return {
     ...prev,
     phase: 'attaching',
-    status: `Attaching your ${MEDIA_NOUN[kind]}…`,
+    status: ATTACHING[kind],
     detail: null,
     busy: true,
     retry: null,
@@ -417,8 +417,8 @@ export function settleMedia(
       ...prev,
       phase: 'attached',
       status: outcome.deduped
-        ? `That ${MEDIA_NOUN[kind]} is already attached to your report.`
-        : `${MEDIA_NOUN[kind] === 'photo' ? 'Photo' : 'Video'} attached to your report.`,
+        ? (kind === 'photo' ? tr('map.photoAlreadyAttached') : tr('map.videoAlreadyAttached'))
+        : (kind === 'photo' ? tr('map.photoAttachedReport') : tr('map.videoAttachedReport')),
       detail: null,
       busy: false,
       retry: null,
@@ -427,12 +427,12 @@ export function settleMedia(
   if (outcome.reason === 'cancelled') {
     // Backing out of the picker is not a failure and leaves the act where it
     // was: an observation, recorded, with no artifact attached.
-    return { ...prev, phase: 'observed', status: 'Report recorded.', detail: null, busy: false, retry: null };
+    return { ...prev, phase: 'observed', status: tr('map.reportRecorded'), detail: null, busy: false, retry: null };
   }
   return {
     ...prev,
     phase: 'attach_failed',
-    status: `Your report was recorded. ${failureText(outcome.reason, `The ${MEDIA_NOUN[kind]}`)}`,
+    status: tr('map.yourReportWasRecorded', { failureText: failureText(outcome.reason, kind) }),
     detail: outcome.detail,
     busy: false,
     // Only ever the media leg. The observation is stored; re-running it would

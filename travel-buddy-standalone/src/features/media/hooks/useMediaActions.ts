@@ -16,7 +16,7 @@ import { supabase, isSupabaseConfigured } from '../../../lib/supabase.ts';
 import { onDiscoveryScopeChange } from '../../../services/discoveryViewerScope.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
 import { fetchMediaActions, postMediaIntent, deleteMediaIntent, resolveWantedAfterRequest } from '../services/mediaActions.ts';
-import type { MediaAction, MediaEntityRef, MediaIntentKind } from '../types/mediaActions.ts';
+import type { MediaAction, MediaEntityRef, MediaIntentKind } from '../types/mediaActions.ts'; import { tr } from '../../../i18n/index.ts';
 
 export type MediaActionsStatus = 'idle' | 'loading' | 'ready' | 'empty' | 'error';
 export interface UseMediaActionsResult {
@@ -112,7 +112,7 @@ export function useMediaActions(mediaId: string | null | undefined, enabled: boo
       if (!current() || controller.signal.aborted || lifetime.mutation !== controller) return;
       lifetime.mutation = null;
       lifetime.wanted = resolveWantedAfterRequest(optimistic, prior, ok);
-      update({ wanted: lifetime.wanted, wantPending: false, wantError: ok ? null : 'Couldn’t update your interest. Try again.' });
+      update({ wanted: lifetime.wanted, wantPending: false, wantError: ok ? null : tr('media.couldntUpdateInterestTryAgain') });
     };
     void request.then(result => settle(result.ok), () => settle(false));
   }, [current, lifetime, mediaId, update]);

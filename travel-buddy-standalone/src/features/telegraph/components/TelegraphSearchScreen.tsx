@@ -35,7 +35,7 @@ import { Search as SearchIcon, X } from 'lucide-react-native';
 
 import { color, radius, space, typography } from '../../../theme/tokens.ts'; import { useTelegraphTheme, type TelegraphPalette } from '../theme/telegraphTheme.ts';
 import { SEARCH_BUCKETS, type SearchBucket, type SearchHit, type SearchResult } from '../types/index.ts';
-import { searchTelegraph, type TelegraphSearchError } from '../services/telegraphSearch.ts'; import { SIGN_IN_UNCHECKED, signInUncheckedCopy } from '../../../services/signInMissing.ts';
+import { searchTelegraph, type TelegraphSearchError } from '../services/telegraphSearch.ts'; import { SIGN_IN_UNCHECKED, signInUncheckedCopy } from '../../../services/signInMissing.ts'; import { formatDate, tr } from '../../../i18n/index.ts';
 
 const MIN_QUERY = 2;
 const DEBOUNCE_MS = 300;
@@ -133,7 +133,7 @@ export function TelegraphSearchScreen({
             onPress={() => pickBucket(bucket === b ? null : b)}
             style={[s.countChip, bucket === b && s.countChipActive]}
           >
-            <Text style={[s.countLabel, bucket === b && s.countLabelActive]}>{b}</Text>
+            <Text style={[s.countLabel, bucket === b && s.countLabelActive]}>{BUCKET_WORDS[b] ?? b}</Text>
             <Text style={[s.countValue, bucket === b && s.countLabelActive]}>{counts[b] ?? 0}</Text>
           </Pressable>
         ))}
@@ -147,10 +147,10 @@ export function TelegraphSearchScreen({
         <SearchIcon size={16} color={palette.mute} />
         <TextInput
           testID="telegraph-search-input"
-          accessibilityLabel="Search conversations"
+          accessibilityLabel={tr('telegraph.searchConversations')}
           value={query}
           onChangeText={onChange}
-          placeholder={conversationId ? 'Search this conversation' : 'Search your conversations'}
+          placeholder={conversationId ? tr('telegraph.searchThisConversation') : tr('telegraph.searchYourConversations')}
           placeholderTextColor={palette.faint}
           style={s.input}
           autoCorrect={false}
@@ -158,7 +158,7 @@ export function TelegraphSearchScreen({
           onSubmitEditing={() => { if (query.trim().length >= MIN_QUERY) void run(query, bucket); }}
         />
         {onClose && (
-          <Pressable testID="telegraph-search-close" accessibilityLabel="Close search" onPress={onClose} hitSlop={10}>
+          <Pressable testID="telegraph-search-close" accessibilityLabel={tr('telegraph.closeSearch')} onPress={onClose} hitSlop={10}>
             <X size={16} color={palette.mute} />
           </Pressable>
         )}
@@ -171,35 +171,35 @@ export function TelegraphSearchScreen({
       {/* Three distinct empty states — see the header. */}
       {!busy && query.trim().length < MIN_QUERY && (
         <Text testID="telegraph-search-hint" style={s.empty}>
-          Type at least {MIN_QUERY} characters to search.
+          {tr('telegraph.typeLeastCharactersSearch', { minQuery: MIN_QUERY })}
         </Text>
       )}
 
       {!busy && error !== null && (
         <Text testID="telegraph-search-error" style={s.empty}>
           {error === 'network_unreachable'
-            ? "You're offline, so this searched nothing. Try again when you have a connection."
-            : error === SIGN_IN_UNCHECKED ? signInUncheckedCopy('searched') : "Search isn't available right now."}
+            ? tr('telegraph.youreOfflineSoSearchedNothingTryAgain')
+            : error === SIGN_IN_UNCHECKED ? signInUncheckedCopy('searched') : tr('telegraph.searchIsntAvailableRightNow')}
         </Text>
       )}
 
       {!busy && error === null && result !== null && result.degraded && (
         <Text testID="telegraph-search-degraded" style={s.degraded}>
-          Some conversations couldn&apos;t be searched just now, so this list may be incomplete.
+          {tr('telegraph.someConversationsCouldntSearchedJust')}
         </Text>
       )}
 
       {!busy && error === null && result !== null && !result.degraded && hits.length === 0 && (
         <Text testID="telegraph-search-no-results" style={s.empty}>
-          Nothing matched &ldquo;{result.query}&rdquo;.
+          {tr('telegraph.nothingMatched', { query: result.query })}
         </Text>
       )}
 
       {!busy && result !== null && result.conversationsBounded > 0 && (
         <Text testID="telegraph-search-bounded-note" style={s.note}>
-          {result.conversationsBounded === 1
-            ? 'One conversation only shows messages from after you joined.'
-            : `${result.conversationsBounded} conversations only show messages from after you joined.`}
+          {tr('telegraph.conversationsOnlyShowMessagesFromAfter', {
+            count: result.conversationsBounded,
+          })}
         </Text>
       )}
 
@@ -215,8 +215,8 @@ export function TelegraphSearchScreen({
             style={s.hit}
           >
             <View style={s.hitHeader}>
-              <Text style={s.hitBucket}>{item.bucket}</Text>
-              <Text style={s.hitDate}>{new Date(item.createdAt).toLocaleDateString()}</Text>
+              <Text style={s.hitBucket}>{BUCKET_WORDS[item.bucket] ?? item.bucket}</Text>
+              <Text style={s.hitDate}>{formatDate(item.createdAt)}</Text>
             </View>
             {item.objectTitle && <Text style={s.hitTitle} numberOfLines={1}>{item.objectTitle}</Text>}
             <Text style={s.hitSnippet} numberOfLines={2}>{item.snippet}</Text>
@@ -260,3 +260,9 @@ const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
 });
 
 export default TelegraphSearchScreen;
+
+/** What people call the server's groups of results. */
+const BUCKET_WORDS: Record<SearchBucket, string> = {
+  MESSAGES: tr('telegraph.tabMessages'), PLACES: tr('telegraph.tabPlaces'), MEDIA: tr('telegraph.tabMedia'),
+  PLANS: tr('telegraph.tabPlans'), MEMORIES: tr('telegraph.tabMemories'),
+};

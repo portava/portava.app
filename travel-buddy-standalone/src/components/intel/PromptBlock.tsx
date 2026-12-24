@@ -26,7 +26,7 @@ import {
   type ObservationEnvelope,
 } from '../../services/intelCapture.ts';
 import type { PromptQuestion, Visibility, PartySizeBucket, CommercialDisclosure } from '../../lib/intel/contracts.ts';
-import { intelWriteErrorCopy } from '../../lib/intel/captureErrors.ts';
+import { intelWriteErrorCopy } from '../../lib/intel/captureErrors.ts'; import { tr } from '../../i18n/index.ts';
 
 export interface PromptBlockProps {
   subjectId: string;
@@ -105,7 +105,7 @@ export function PromptBlock({ subjectId, question, visibility, zoneId, partySize
         {sentOption ? (
           <View style={styles.sentTag}>
             <Check size={12} color={color.success} />
-            <Text style={styles.sentTagText}>Sent</Text>
+            <Text style={styles.sentTagText}>{tr('intel.sent')}</Text>
           </View>
         ) : null}
       </View>
@@ -119,7 +119,7 @@ export function PromptBlock({ subjectId, question, visibility, zoneId, partySize
         testIDPrefix={`intel-q-${question.id}`}
       />
       {!question.phase1 ? (
-        <Text style={styles.plannedNote}>Planned — this signal will collect as capture expands.</Text>
+        <Text style={styles.plannedNote}>{tr('intel.plannedSignalWillCollectCaptureExpands')}</Text>
       ) : null}
       {error ? (
         <View style={styles.errorRow}>

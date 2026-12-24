@@ -19,7 +19,7 @@
  *      criteria, trips, posts, hidden_gems, a place-contributor worker call),
  *      a non-presence award writes NULL city/country/lat/lng even when the
  *      caller passed a place; a presence award keeps it (positive control).
- *   3. THE WORDING — `stampEarnedLocationText` never names the passed city for
+ *   3. THE WORDING — `stampEarnedFor` never names the passed city for
  *      a non-presence stamp and uses the achievement copy for the four known
  *      planning/contribution slugs.
  *
@@ -40,12 +40,12 @@ import { awardStamp } from "../services/passport/StampAwardEngine.js";
 import {
   PRESENCE_STAMP_SLUGS,
   isPresenceStamp,
-  stampEarnedLocationText,
-  TRIP_CREATION_STAMP_LOCATION_TEXT,
-  GEM_APPROVAL_STAMP_LOCATION_TEXT,
-  FIRST_POSTCARD_STAMP_LOCATION_TEXT,
+  stampEarnedFor,
+  TRIP_CREATION_STAMP_ACHIEVEMENT,
+  GEM_APPROVAL_STAMP_ACHIEVEMENT,
+  FIRST_POSTCARD_STAMP_ACHIEVEMENT,
 } from "../services/passport/nonPresenceStampAwards.js";
-import { makeEngineFake } from "./stampEngineFake.js";
+import { makeEngineFake } from "./stampEngineFake.js"; import { renderTemplate } from "../services/notifications/NotificationTemplateService.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MIGRATION_2970 = path.resolve(HERE, "..", "migrations", "2970_stamp_definitions_evidences_presence.sql");
@@ -183,28 +183,31 @@ describe("StampAwardEngine strips the place from every non-presence award, on ev
 
 describe("stamp-earned notification wording describes the achievement", () => {
   it("the four known planning/contribution slugs use their achievement copy, never the passed place", () => {
-    const cases: Array<[string, string]> = [
-      ["first_trip_created", TRIP_CREATION_STAMP_LOCATION_TEXT],
-      ["trip_planner", TRIP_CREATION_STAMP_LOCATION_TEXT],
-      ["hidden_gem_explorer", GEM_APPROVAL_STAMP_LOCATION_TEXT],
-      ["first_postcard", FIRST_POSTCARD_STAMP_LOCATION_TEXT],
+    const cases: Array<[string, string, string]> = [
+      ["first_trip_created", TRIP_CREATION_STAMP_ACHIEVEMENT, "planning your trip"],
+      ["trip_planner", TRIP_CREATION_STAMP_ACHIEVEMENT, "planning your trip"],
+      ["hidden_gem_explorer", GEM_APPROVAL_STAMP_ACHIEVEMENT, "sharing a hidden gem"],
+      ["first_postcard", FIRST_POSTCARD_STAMP_ACHIEVEMENT, "your first postcard"],
     ];
-    for (const [slug, text] of cases) {
-      assert.equal(stampEarnedLocationText(slug, { city: "Paris", country: "France" }, "Some Name"), text, slug);
+    for (const [slug, achievement, text] of cases) {
+      const params = stampEarnedFor(slug, { city: "Paris", country: "France" }, "Some Name"); assert.deepEqual([params, bodyWith(params)], [{ achievement }, `You earned a stamp for ${text}`], slug);
     }
   });
 
   it("any other non-presence slug uses its definition name, never the passed city/country", () => {
-    const t = stampEarnedLocationText("verified_traveler", { city: "Paris", country: "France" }, "Verified Traveler");
-    assert.equal(t, "Verified Traveler");
-    const u = stampEarnedLocationText("danang_city", { city: "Da Nang", country: "Vietnam" }, undefined);
+    const t = bodyWith(stampEarnedFor("verified_traveler", { city: "Paris", country: "France" }, "Verified Traveler"));
+    assert.equal(t, "You earned a stamp for Verified Traveler");
+    const u = bodyWith(stampEarnedFor("danang_city", { city: "Da Nang", country: "Vietnam" }, undefined));
     assert.ok(!/Da Nang|Vietnam/.test(u), `unknown non-presence slug named the place: ${u}`);
-    assert.ok(u.length > 0);
+    assert.equal(u, "You earned a stamp for a new achievement");
   });
 
   it("POSITIVE CONTROL — a presence slug names its city, then country, then its name", () => {
-    assert.equal(stampEarnedLocationText("city_explorer", { city: "Kyoto", country: "Japan" }, "City Explorer"), "Kyoto");
-    assert.equal(stampEarnedLocationText("world_citizen", { country: "Japan" }, "World Citizen"), "Japan");
-    assert.equal(stampEarnedLocationText("first_trip_completed", {}, "First Trip"), "First Trip");
+    assert.equal(bodyWith(stampEarnedFor("city_explorer", { city: "Kyoto", country: "Japan" }, "City Explorer")), "You earned a stamp for Kyoto");
+    assert.equal(bodyWith(stampEarnedFor("world_citizen", { country: "Japan" }, "World Citizen")), "You earned a stamp for Japan");
+    assert.equal(bodyWith(stampEarnedFor("first_trip_completed", {}, "First Trip")), "You earned a stamp for First Trip");
   });
 });
+
+/** What the person reads, in English. */
+function bodyWith(params: ReturnType<typeof stampEarnedFor>): string { return renderTemplate("passport.stamp_earned", params)!.body; }

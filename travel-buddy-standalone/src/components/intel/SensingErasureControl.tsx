@@ -2,7 +2,7 @@ import React from 'react';
 import { Alert } from 'react-native';
 import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../../services/discoveryViewerScope.ts';
 import { eraseRecentSensingContributions, isSensingErasurePending, onSensingErasureChange } from '../../services/sensing/sensingErasure.ts';
-import { FieldHint, SettingsRow } from '../settings/SettingsUI.tsx';
+import { FieldHint, SettingsRow } from '../settings/SettingsUI.tsx'; import { tr } from '../../i18n/index.ts';
 
 /** Separate explicit device erasure; ordinary consent withdrawal never calls it. */
 export function SensingErasureControl() {
@@ -27,17 +27,17 @@ export function SensingErasureControl() {
     if (!current()) return;
     setBusy(false);
     setFeedback(result.ok
-      ? { failed: false, text: result.nothingStored ? 'No recent contributions were stored from this device.' : 'Recent contributions from this device were removed. Previously published anonymous aggregates may remain until they expire. Future contributions follow your current settings.' }
-      : { failed: true, text: 'Deletion could not be confirmed. Area sensing stays paused on this device. Retry when connected.' });
+      ? { failed: false, text: result.nothingStored ? tr('intel.noRecentContributionsWereStoredFrom') : tr('intel.recentContributionsFromDeviceWereRemoved') }
+      : { failed: true, text: tr('intel.deletionCouldNotConfirmedAreaSensing') });
   };
   return <>
-    <SettingsRow title={busy ? 'Deleting recent contributions…' : pending ? 'Retry deleting contributions' : 'Delete recent contributions'}
-      subtitle="Remove the last 72 hours of contributions from this device."
+    <SettingsRow title={busy ? tr('intel.deletingRecentContributions') : pending ? tr('intel.retryDeletingContributions') : tr('intel.deleteRecentContributions')}
+      subtitle={tr('intel.removeLast72HoursContributionsFromDevice')}
       disabled={busy} chevron={false} testID="sensing-erase-recent"
-      onPress={() => Alert.alert('Delete recent contributions?', 'This removes recent area-sensing contributions from this device. Previously published anonymous aggregates may remain until expiry. Your consent settings stay the same.', [
-        { text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: () => { void erase(); } },
+      onPress={() => Alert.alert(tr('intel.deleteRecentContributions2'), tr('intel.thisRemovesRecentAreaSensingContributions'), [
+        { text: tr('common.cancel'), style: 'cancel' }, { text: tr('common.delete'), style: 'destructive', onPress: () => { void erase(); } },
       ])} />
-    {pending && !busy ? <FieldHint>Area sensing is paused on this device until deletion is confirmed.</FieldHint> : null}
+    {pending && !busy ? <FieldHint>{tr('intel.areaSensingPausedDeviceUntilDeletion')}</FieldHint> : null}
     {feedback ? <FieldHint tone={feedback.failed ? 'error' : undefined}>{feedback.text}</FieldHint> : null}
   </>;
 }

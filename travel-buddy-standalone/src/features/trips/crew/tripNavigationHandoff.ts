@@ -33,7 +33,7 @@
  * told which, rather than the handoff quietly doing half of its job.
  */
 import type { setMyPresence } from './tripPresence.ts';
-import type { TripCommandResult } from '../../../services/tripCommands.ts';
+import type { TripCommandResult } from '../../../services/tripCommands.ts'; import { appLocale, formatStoredInstant, tr } from '../../../i18n/index.ts';
 
 /** Where the traveller is going. One of `lat`/`lng` or `locationName` is required. */
 export interface NavigationTarget {
@@ -143,7 +143,7 @@ export async function startNavigation(
   if (!url) {
     return {
       state: 'refused', reason: 'NO_DESTINATION',
-      detail: `${target.title ?? 'this plan'} has neither coordinates nor a place name; there is nowhere to navigate to and no journey to report`,
+      detail: tr('tripLive.hasNeitherCoordinatesNorPlaceNameThere', { title: target.title ?? tr('tripLive.thisPlan') }),
     };
   }
   const now = opts.now?.() ?? Date.now();
@@ -151,7 +151,7 @@ export async function startNavigation(
   try {
     await openUrl(url);
   } catch (e: any) {
-    return { state: 'refused', reason: 'LINK_UNAVAILABLE', detail: String(e?.message ?? 'the maps app could not be opened') };
+    return { state: 'refused', reason: 'LINK_UNAVAILABLE', detail: (appLocale() === 'en' && e?.message) || tr('tripLive.theMapsAppCouldNotOpened') }; // the phone says why in English only
   }
   const pending: PendingHandoff = { tripId, planItemId: target.planItemId, startedAt, startsAt: target.startsAt ?? null, url };
   const s = await store();
@@ -193,7 +193,7 @@ export async function resolveNavigationReturn(
   if (Number.isFinite(startsAt) && now < startsAt) {
     return {
       state: 'still_transiting', planItemId: pending.planItemId,
-      detail: `back in the app before ${pending.startsAt} — still on the way, and nothing is claimed about arriving`,
+      detail: tr('tripLive.backAppBeforeStillWayNothingClaimed', { startsAt: formatStoredInstant(pending.startsAt ?? '') }),
     };
   }
   const observedAt = new Date(now).toISOString();

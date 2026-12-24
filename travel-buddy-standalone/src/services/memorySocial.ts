@@ -18,7 +18,7 @@
 import { detailSession, type MemoryDetailAccess } from './memoryOwnerRequest.ts';
 import { fetchOwnedApi } from './ownedApiRequest.ts';
 import { freshToken } from './apiToken.ts';
-import { newMemoryOperationId, type Memory, type MemoryWriteErrorKind } from './memories.ts';
+import { newMemoryOperationId, type Memory, type MemoryWriteErrorKind } from './memories.ts'; import { tr } from '../i18n/index.ts';
 
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -48,15 +48,15 @@ function kindOf(status: number, body: unknown): MemorySocialErrorKind {
 }
 
 const FALLBACK_MESSAGE: Record<MemorySocialErrorKind, string> = {
-  conflict: 'This changed while you were looking at it. Reload and try again.',
-  not_found: 'This is not available.',
-  forbidden: 'You cannot do that here.',
-  invalid_payload: 'That request was not valid.',
-  unauthenticated: 'Please sign in again.',
-  degraded_unavailable: 'This could not be loaded right now. Please try again.',
-  feature_disabled: 'This is not available yet.',
-  db_error: 'Something went wrong. Please try again.',
-  network_unreachable: 'You appear to be offline. Check your connection and try again.',
+  conflict: tr('memories.thisChangedWhileWereLookingReloadTry'),
+  not_found: tr('memories.thisIsNotAvailable'),
+  forbidden: tr('memories.youCannotDoHere'),
+  invalid_payload: tr('memories.thatRequestNotValid'),
+  unauthenticated: tr('memories.pleaseSignInAgain'),
+  degraded_unavailable: tr('memories.thisCouldNotLoadedRightNowPlease'),
+  feature_disabled: tr('memories.thisNotAvailableYet'),
+  db_error: tr('common.somethingWentWrongPleaseTryAgain'),
+  network_unreachable: tr('memories.youAppearOfflineCheckConnectionTryAgain'),
 };
 
 function fail(kind: MemorySocialErrorKind, message?: unknown): { ok: false; kind: MemorySocialErrorKind; message: string } {
@@ -85,7 +85,7 @@ async function call<T extends object>(
     const json = await res.json().catch(() => null);
     if (!res.ok) return fail(kindOf(res.status, json), access ? undefined : (json as { message?: unknown } | null)?.message);
     const picked = json === null ? null : pick(json);
-    if (picked === null) return fail('db_error', 'The server answered in a shape this app does not understand.');
+    if (picked === null) return fail('db_error', tr('memories.theServerAnsweredShapeAppDoesNot'));
     return { ok: true, ...picked };
   } catch (e) {
     const m = (e instanceof Error ? e.message : String(e)).toLowerCase();

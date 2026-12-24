@@ -65,7 +65,7 @@ export function resolveCircleCardNav(
       action: 'push-presence',
       contextType: ctxType,
       contextId,
-      contextLabel: contextLabel ?? 'Circle',
+      contextLabel: contextLabel ?? tr('circle.circle'),
     };
   }
 
@@ -77,7 +77,9 @@ export function resolveCircleCardNav(
   // Membership explicitly false → fail-closed alert.
   return {
     action: 'alert',
-    title: 'Circle members only',
-    message: 'Only Circle members can view the live presence for this group.',
+    title: tr('circle.circleMembersOnly'),
+    message: tr('circle.onlyCircleMembersCanViewLivePresence'),
   };
 }
+
+import { tr } from '../i18n/index.ts';

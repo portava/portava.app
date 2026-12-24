@@ -31,7 +31,7 @@
  * there in time".
  */
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
-import { freshToken } from '../../../services/apiToken.ts';
+import { freshToken } from '../../../services/apiToken.ts'; import { formatSpan, tr } from '../../../i18n/index.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -131,11 +131,11 @@ export async function fetchTripFeasibility(tripId: string): Promise<FeasibilityR
       // answer, it is one this client cannot interpret.
       || !body.consistency || !Array.isArray(body.consistency.findings)
     ) {
-      return { state: 'unavailable', detail: 'unreadable response' };
+      return { state: 'unavailable', detail: tr('tripPayments.unreadableResponse') };
     }
     return { state: 'ok', report: body };
   } catch (e: any) {
-    return { state: 'unavailable', detail: String(e?.message ?? 'network error') };
+    return { state: 'unavailable', detail: failedRequestText(e) };
   }
 }
 
@@ -145,14 +145,14 @@ export function feasibilityHeadline(report: FeasibilityReport): string {
     case 'INFEASIBLE': {
       const short = report.worstSlackMinutes;
       return short === null || short >= 0
-        ? "This schedule doesn't work"
-        : `This schedule doesn't work — you're ${Math.abs(short)} min short`;
+        ? tr('tripPayments.thisScheduleDoesntWork')
+        : tr('tripPayments.thisScheduleDoesntWorkYoureShort', { span: formatSpan(Math.abs(short), 'minute', 'short') });
     }
     case 'FEASIBLE_UNVERIFIED':
-      return 'Nothing here is impossible on paper';
+      return tr('tripPayments.nothingHereImpossiblePaper');
     case 'UNKNOWN':
     default:
-      return "We can't check this schedule yet";
+      return tr('tripPayments.weCantCheckScheduleYet');
   }
 }
 
@@ -179,14 +179,14 @@ export function consistencyUnchecked(report: FeasibilityReport): number {
 export function feasibilityUnknownDetail(report: FeasibilityReport): string {
   if (report.evaluatedHops === 0) {
     return report.commitmentCount === 0
-      ? 'This trip has no timed commitments to check.'
-      : 'None of this trip\'s commitments have times to check against each other.';
+      ? tr('tripPayments.thisTripHasNoTimedCommitmentsCheck')
+      : tr('tripPayments.noneTripsCommitmentsHaveTimesCheckAgainst');
   }
   const reasons = new Set(report.hops.map((h) => h.unknownReason).filter(Boolean) as string[]);
   if (reasons.has('NO_COORDINATES')) {
-    return 'Some commitments have no location, so travel time between them cannot be estimated.';
+    return tr('tripPayments.someCommitmentsHaveNoLocationSoTravel');
   }
-  if (reasons.has('NO_DEADLINE')) return 'Some commitments have no time to be there by.';
-  if (reasons.has('PROVIDER_UNAVAILABLE')) return 'Travel times could not be estimated just now.';
-  return 'Not enough information to check this schedule.';
+  if (reasons.has('NO_DEADLINE')) return tr('tripPayments.someCommitmentsHaveNoTimeThere');
+  if (reasons.has('PROVIDER_UNAVAILABLE')) return tr('tripPayments.travelTimesCouldNotEstimatedJustNow');
+  return tr('tripPayments.notEnoughInformationCheckSchedule');
 }

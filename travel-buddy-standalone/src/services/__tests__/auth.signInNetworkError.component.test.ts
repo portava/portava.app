@@ -14,6 +14,7 @@
 
 import { AuthApiError, AuthRetryableFetchError } from '@supabase/supabase-js';
 import { signIn, signUp, requestPasswordReset, changePassword } from '../auth.ts';
+import { speaking } from '../../i18n/testing/speaking.ts';
 
 const OFFLINE = 'Cannot reach the server. Check your internet connection and try again.';
 
@@ -93,4 +94,24 @@ it('also distinguishes returned transport failures during reset and update', asy
   mockUpdate.mockResolvedValueOnce({ data: {}, error });
   expect(await requestPasswordReset('traveler@example.invalid')).toEqual({ error: OFFLINE });
   expect(await changePassword('synthetic')).toEqual({ error: OFFLINE });
+});
+
+// Supabase gives its reasons in English only. They stay as they are for an English reader, and nobody else reads them.
+it('says in the language of the app why a new password was refused', async () => {
+  const same = new AuthApiError('New password should be different from the old password.', 422, 'same_password');
+  const weak = new AuthApiError('Password is known to be weak and easy to guess, please choose a different one.', 422, 'weak_password');
+  const other = new AuthApiError('User from sub claim in JWT does not exist', 403, 'user_not_found');
+  const answers = async () => {
+    const said = [];
+    for (const error of [same, weak, other]) {
+      mockUpdate.mockResolvedValueOnce({ data: {}, error });
+      said.push((await changePassword('synthetic')).error);
+    }
+    mockUpdate.mockRejectedValueOnce(new Error('storage is locked'));
+    return [...said, (await changePassword('synthetic')).error];
+  };
+  expect(await answers()).toEqual([same.message, weak.message, other.message, 'storage is locked']);
+  expect(await speaking('vi', answers)).toEqual([
+    'Mật khẩu mới phải khác mật khẩu cũ.', 'Mật khẩu này quá dễ đoán. Hãy chọn mật khẩu khác.', 'Đã xảy ra lỗi. Vui lòng thử lại.', 'Đã xảy ra lỗi. Vui lòng thử lại.',
+  ]);
 });

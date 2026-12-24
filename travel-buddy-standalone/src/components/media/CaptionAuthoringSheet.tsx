@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Modal, View, Text, TextInput, Pressable, ScrollView, StyleSheet } from 'react-native';
-import { saveCaptionTrack, deleteCaptionTrack, publishCaptionDraft, type CaptionSource, type CaptionTrackResult } from '../../services/media/captions.ts';
+import { saveCaptionTrack, deleteCaptionTrack, publishCaptionDraft, type CaptionSource, type CaptionTrackResult } from '../../services/media/captions.ts'; import { formatSpan, tr, isRTL } from '../../i18n/index.ts'; import { ltrInput } from '../../i18n/direction.ts'; import { shownError } from '../../lib/shownError.ts';
 
 export function CaptionAuthoringSheet({ source, initialVtt, initialLanguage = 'und', draftId, onClose, onSaved }: {
   source: CaptionSource;
@@ -32,7 +32,7 @@ export function CaptionAuthoringSheet({ source, initialVtt, initialLanguage = 'u
       const result = deleting ? await deleteCaptionTrack(source, controller.signal) : draftId ? await publishCaptionDraft(source, draftId, vtt, consent, controller.signal) : await saveCaptionTrack(source, vtt, consent, language, controller.signal);
       if (mounted.current) onSaved(result);
     } catch (error) {
-      if (mounted.current) setMessage(error instanceof Error ? error.message : 'Captions could not be saved.');
+      if (mounted.current) setMessage(shownError(error, tr('media.captionsCouldNotSaved')));
     } finally {
       if (action.current === controller) action.current = null;
       pending.current = false;
@@ -42,19 +42,19 @@ export function CaptionAuthoringSheet({ source, initialVtt, initialLanguage = 'u
 
   return <Modal visible animationType="slide" onRequestClose={onClose}>
     <ScrollView contentContainerStyle={styles.sheet} keyboardShouldPersistTaps="handled">
-      <Text accessibilityRole="header" style={styles.title}>Timed captions</Text>
-      {draftId ? <Text style={styles.copy}>AI transcription — review every cue before publishing. Language and speech accuracy are not guaranteed.</Text> : null}
-      <Text style={styles.copy}>Type or paste WebVTT for this video. Captions share the video's audience. No audio is sent to a transcription provider.</Text>
-      <Text style={styles.copy}>Measured video length: {(source.durationMs / 1000).toFixed(1)} seconds.</Text>
-      <TextInput accessibilityLabel="Caption language code" value={language} onChangeText={setLanguage} editable={!busy && !draftId} maxLength={35} autoCapitalize="none" autoCorrect={false} style={styles.language} />
-      <TextInput accessibilityLabel="WebVTT timed captions" multiline textAlignVertical="top" value={vtt} onChangeText={setVtt} editable={!busy} maxLength={262144} style={styles.input} autoCorrect={false} autoCapitalize="none" />
-      <Pressable accessibilityRole="checkbox" accessibilityLabel="I have permission to share these captions with this video's audience" accessibilityState={{ checked: consent, disabled: busy }} disabled={busy} onPress={() => setConsent(!consent)} style={styles.button}>
-        <Text style={styles.buttonText}>{consent ? '☑' : '☐'} I have permission to share these captions with this video's audience.</Text>
+      <Text accessibilityRole="header" style={styles.title}>{tr('media.timedCaptions')}</Text>
+      {draftId ? <Text style={styles.copy}>{tr('media.aiTranscriptionReviewEveryCueBefore')}</Text> : null}
+      <Text style={styles.copy}>{tr('media.typePasteWebvttVideoCaptionsShareVideos')}</Text>
+      <Text style={styles.copy}>{tr('media.measuredVideoLength', { span: formatSpan((source.durationMs / 1000).toFixed(1), 'second', 'long') })}</Text>
+      <TextInput accessibilityLabel={tr('media.captionLanguageCode')} value={language} onChangeText={setLanguage} editable={!busy && !draftId} maxLength={35} autoCapitalize="none" autoCorrect={false} style={[styles.language, ltrInput()]} />
+      <TextInput accessibilityLabel={tr('media.webvttTimedCaptions')} multiline textAlignVertical="top" value={vtt} onChangeText={setVtt} editable={!busy} maxLength={262144} style={[styles.input, ltrInput(), isRTL() && { textAlign: 'left' }]} autoCorrect={false} autoCapitalize="none" />
+      <Pressable accessibilityRole="checkbox" accessibilityLabel={tr('media.iHavePermissionShareTheseCaptionsVideos')} accessibilityState={{ checked: consent, disabled: busy }} disabled={busy} onPress={() => setConsent(!consent)} style={styles.button}>
+        <Text style={styles.buttonText}>{tr('media.iHavePermissionShareTheseCaptionsVideos2', { value: consent ? '☑' : '☐' })}</Text>
       </Pressable>
       {message ? <Text accessibilityRole="alert" style={styles.copy}>{message}</Text> : null}
-      <Pressable accessibilityRole="button" accessibilityLabel="Save timed captions" accessibilityState={{ disabled: !consent || busy, busy }} disabled={!consent || busy} onPress={() => void submit(false)} style={styles.button}><Text style={styles.buttonText}>{busy ? 'Saving…' : 'Save timed captions'}</Text></Pressable>
-      {initialVtt !== null && !draftId ? <Pressable accessibilityRole="button" accessibilityLabel={confirmDelete ? 'Confirm delete captions' : 'Delete captions'} accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => confirmDelete ? void submit(true) : setConfirmDelete(true)} style={styles.button}><Text style={styles.buttonText}>{confirmDelete ? 'Confirm delete captions' : 'Delete all caption tracks'}</Text></Pressable> : null}
-      <Pressable accessibilityRole="button" accessibilityLabel="Close caption editor" onPress={onClose} style={styles.button}><Text style={styles.buttonText}>Close</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={tr('media.saveTimedCaptions')} accessibilityState={{ disabled: !consent || busy, busy }} disabled={!consent || busy} onPress={() => void submit(false)} style={styles.button}><Text style={styles.buttonText}>{busy ? tr('common.saving') : tr('media.saveTimedCaptions')}</Text></Pressable>
+      {initialVtt !== null && !draftId ? <Pressable accessibilityRole="button" accessibilityLabel={confirmDelete ? tr('media.confirmDeleteCaptions') : tr('media.deleteCaptions')} accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => confirmDelete ? void submit(true) : setConfirmDelete(true)} style={styles.button}><Text style={styles.buttonText}>{confirmDelete ? tr('media.confirmDeleteCaptions') : tr('media.deleteAllCaptionTracks')}</Text></Pressable> : null}
+      <Pressable accessibilityRole="button" accessibilityLabel={tr('media.closeCaptionEditor')} onPress={onClose} style={styles.button}><Text style={styles.buttonText}>{tr('common.close')}</Text></Pressable>
     </ScrollView>
   </Modal>;
 }

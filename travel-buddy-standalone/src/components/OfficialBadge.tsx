@@ -12,7 +12,7 @@
  *   size  — 'sm' (14 px) for inline name rows, 'md' (22 px) for profile headers.
  */
 import React from 'react';
-import Svg, { Path, Text as SvgText } from 'react-native-svg';
+import Svg, { Path, Text as SvgText } from 'react-native-svg'; import { tr } from '../i18n/index.ts';
 
 interface OfficialBadgeProps {
   /** Badge size variant. sm = 14 px, md = 22 px. Default 'sm'. */
@@ -35,9 +35,9 @@ export function OfficialBadge({ size = 'sm' }: OfficialBadgeProps) {
       width={px}
       height={px}
       viewBox="0 0 30 32"
-      accessibilityLabel="Portava Official"
+      accessibilityLabel={tr('ui.portavaOfficial')}
       accessibilityRole="image"
-      style={{ marginLeft: 2 }}
+      style={{ marginStart: 2 }}
     >
       {/* Shield body — classic heraldic shield shape */}
       <Path

@@ -345,24 +345,24 @@ const CROWD_PROGRESSIVE =
 /** Split into sentences so a hedge on one sentence does not excuse another. */
 function sentencesOf(answer: string): string[] {
   return answer
-    .split(/(?<=[.!?\n])\s+/)
+    .split(/(?<=[.!?؟\n])\s+/)
     .map((s) => s.trim())
     .filter(Boolean);
 }
 
-const NOTE_PREFIX = "Grounding note:";
+/** The sentence for each kind; the note is one paragraph of them after "Grounding note:". */
 
-const NOTE_FOR: Record<GroundingViolationKind, string> = {
+const NOTE_FOR: Record<GroundingViolationKind, MessageKey> = {
   live_claim_without_verified_source:
-    "no source checked live in this turn, so treat anything above about conditions right now as last-known rather than checked just now.",
+    "compassChecks.live_claim_without_verified_source",
   wait_time_without_source:
-    "no wait or queue reading was returned by any tool in this turn, so any wait figure above is not a measurement.",
+    "compassChecks.wait_time_without_source",
   crowd_claim_without_observation:
-    "no crowd reading was returned by any tool in this turn, so any statement above about how busy a place is right now is not a measurement.",
+    "compassChecks.crowd_claim_without_observation",
   travel_duration_without_route:
-    "no route or travel time was returned by any tool in this turn, so any journey time above is an estimate rather than a measured route.",
+    "compassChecks.travel_duration_without_route",
   truth_class_not_qualified:
-    "the evidence behind at least one place above is not an observation (a prediction, an inference, disagreeing reports, stale data, or no current evidence), so any state asserted about it above carries that qualification even where the sentence dropped it.",
+    "compassChecks.truth_class_not_qualified",
 };
 
 export interface GroundingResult {
@@ -498,15 +498,15 @@ export function mergeGroundingEvidence(
  */
 export function enforceCompassGroundingEnvelope(
   answer: string,
-  turnEvidence: GroundingEvidence,
+  turnEvidence: GroundingEvidence, locale: ServerLocale = "en", // the reader's; English words are always checked
 ): GroundingResult {
-  const violations: GroundingViolation[] = [];
+  const violations: GroundingViolation[] = []; let noteLanguage: ServerLocale = "en";
   const availableBand = turnEvidence.sourceClasses.length > 0
     ? turnEvidence.sourceClasses.join(", ")
     : "no source class in any tool result";
 
-  for (const s of sentencesOf(answer)) {
-    if (HEDGE.test(s)) continue;
+  for (const [language, words] of checkedIn(locale)) for (const s of sentencesOf(answer)) {
+    const plain = withoutVowelMarks(s); if (words.hedge.test(plain)) continue; const before = violations.length;
 
     // CCL-12 — `evidence` is the band THIS SENTENCE may be checked against,
     // not the turn's pooled one. A sentence that names subjects is checked
@@ -515,14 +515,14 @@ export function enforceCompassGroundingEnvelope(
     // the claim covers all of them.
     const evidence = bandForSentence(s, turnEvidence);
 
-    if (!evidence.hasVerifiedLive && NOW_MARKER.test(s) && LIVE_STATE.test(s)) {
+    if (!evidence.hasVerifiedLive && words.now.test(plain) && words.state.test(plain)) {
       violations.push({
         kind: "live_claim_without_verified_source",
         stated: s.slice(0, 200),
         available: availableBand,
       });
     }
-    const wait = WAIT_CLAIM.exec(s);
+    const wait = words.wait.exec(plain);
     if (!evidence.hasWaitDatum && wait) {
       violations.push({
         kind: "wait_time_without_source",
@@ -530,7 +530,7 @@ export function enforceCompassGroundingEnvelope(
         available: "no wait or queue datum",
       });
     }
-    if (!evidence.hasCrowdDatum && CROWD_PROGRESSIVE.test(s)) {
+    if (!evidence.hasCrowdDatum && words.crowd.test(plain)) {
       violations.push({
         kind: "crowd_claim_without_observation",
         stated: s.slice(0, 200),
@@ -539,7 +539,7 @@ export function enforceCompassGroundingEnvelope(
     }
     // CCL-11 — the fifth of the five classes the spec names. A journey time is
     // a measurement only when some tool returned a travel term for a route.
-    if (!evidence.hasRouteDatum && DURATION_FIGURE.test(s) && TRAVEL_MODE.test(s)) {
+    if (!evidence.hasRouteDatum && words.duration.test(plain) && words.travel.test(plain)) {
       violations.push({
         kind: "travel_duration_without_route",
         stated: s.slice(0, 200),
@@ -554,15 +554,15 @@ export function enforceCompassGroundingEnvelope(
     if (
       evidence.truthClass !== null &&
       !truthClassMayRenderAsObservation(evidence.truthClass) &&
-      LIVE_STATE.test(s) &&
-      !TRUTH_QUALIFIER.test(s)
+      words.state.test(plain) &&
+      !words.qualifier.test(plain)
     ) {
       violations.push({
         kind: "truth_class_not_qualified",
         stated: s.slice(0, 200),
         available: `truth class ${evidence.truthClass}`,
       });
-    }
+    } if (violations.length > before) noteLanguage = language; // the note follows the language of the sentence it is about
   }
 
   if (violations.length === 0) return { ok: true, text: answer, correction: null, violations };
@@ -577,8 +577,20 @@ export function enforceCompassGroundingEnvelope(
     "truth_class_not_qualified",
   ];
   const seen = new Set(violations.map((v) => v.kind));
-  const parts = kinds.filter((k) => seen.has(k)).map((k) => NOTE_FOR[k]);
-  const correction = `${NOTE_PREFIX} ${parts.join(" ")}`;
+  const parts = kinds.filter((k) => seen.has(k)).map((k) => tr(noteLanguage, NOTE_FOR[k]));
+  const correction = `${tr(noteLanguage, "compassChecks.note")} ${parts.join(" ")}`;
   const text = answer.trim().length > 0 ? `${answer.trimEnd()}\n\n${correction}` : correction;
   return { ok: false, text, correction, violations };
 }
+
+import { CLAIM_WORDS, withoutVowelMarks, type ClaimWords } from "./answerWords.js";
+import { tr, type MessageKey, type ServerLocale } from "../i18n/index.js";
+
+const ENGLISH: ClaimWords = {
+  hedge: HEDGE, qualifier: TRUTH_QUALIFIER, now: NOW_MARKER, state: LIVE_STATE,
+  wait: WAIT_CLAIM, duration: DURATION_FIGURE, travel: TRAVEL_MODE, crowd: CROWD_PROGRESSIVE,
+};
+
+/** An answer in Vietnamese may still quote English, so the English words are checked for everybody. */
+const checkedIn = (locale: ServerLocale): [ServerLocale, ClaimWords][] =>
+  locale === "en" ? [["en", ENGLISH]] : [["en", ENGLISH], [locale, CLAIM_WORDS[locale]]];

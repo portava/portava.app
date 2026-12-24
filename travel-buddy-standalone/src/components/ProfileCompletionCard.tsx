@@ -4,16 +4,16 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { X } from 'lucide-react-native';
 import type { OwnProfile } from '../types/models.ts';
 import { color, space, radius, type as t } from '../theme/tokens.ts';
-import { resolveProfileCompletionDismissedKey } from '../services/profileCompletionDismissal.ts';
+import { resolveProfileCompletionDismissedKey } from '../services/profileCompletionDismissal.ts'; import { tr } from '../i18n/index.ts';
 
 interface CheckItem { label: string; done: boolean; }
 
 function checks(profile: OwnProfile): CheckItem[] {
   return [
-    { label: 'Add profile photo', done: Boolean(profile.avatarUrl) },
-    { label: 'Choose username', done: Boolean(profile.username) },
-    { label: 'Add bio', done: Boolean(profile.bio?.trim()) },
-    { label: 'Add home base', done: Boolean(profile.homeCity) },
+    { label: tr('profile.addProfilePhoto'), done: Boolean(profile.avatarUrl) },
+    { label: tr('profile.chooseUsername'), done: Boolean(profile.username) },
+    { label: tr('profile.addBio'), done: Boolean(profile.bio?.trim()) },
+    { label: tr('profile.addHomeBase'), done: Boolean(profile.homeCity) },
   ];
 }
 
@@ -56,10 +56,10 @@ export function ProfileCompletionCard({
     <View style={cc.card}>
       <View style={cc.top}>
         <View style={{ flex: 1 }}>
-          <Text style={cc.title}>Complete your Passport</Text>
-          <Text style={cc.sub}>{done}/{total} done</Text>
+          <Text style={cc.title}>{tr('profile.completeYourPassport')}</Text>
+          <Text style={cc.sub}>{tr('profile.done', { done, total })}</Text>
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel="Dismiss Passport completion reminder" onPress={dismiss} hitSlop={8}><X size={16} color={color.mute} /></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('profile.dismissPassportCompletionReminder')} onPress={dismiss} hitSlop={8}><X size={16} color={color.mute} /></Pressable>
       </View>
       <View style={cc.track}>
         <View style={[cc.fill, { width: `${(done / total) * 100}%` }]} />
@@ -70,7 +70,7 @@ export function ProfileCompletionCard({
         ))}
       </View>
       <Pressable style={cc.btn} onPress={onOpenSettings}>
-        <Text style={cc.btnText}>Finish setup</Text>
+        <Text style={cc.btnText}>{tr('profile.finishSetup')}</Text>
       </Pressable>
     </View>
   );

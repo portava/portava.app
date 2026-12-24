@@ -29,11 +29,11 @@ import { useCircleFlag } from '../../src/hooks/useCircleFlag';
 import { CircleCompassSuggestions } from '../../src/components/CircleCompassSuggestions';
 import { PeopleYouMayKnow } from '../../src/components/PeopleYouMayKnow';
 
-import { EventSession } from '../../src/features/eventMenu/EventSession';
+import { EventSession } from '../../src/features/eventMenu/EventSession'; import { tr } from '../../src/i18n/index.ts';
 
 const buddyCategories = [
-  ['Arrival Help', 'arrival'], ['City Tour', 'city'], ['Nightlife', 'nightlife'],
-  ['Language', 'language'], ['Content', 'content'],
+  [tr('posts.arrivalHelp'), 'arrival'], [tr('posts.cityTour'), 'city'], [tr('posts.nightlife'), 'nightlife'],
+  [tr('posts.language'), 'language'], [tr('posts.content'), 'content'],
 ] as const satisfies ReadonlyArray<readonly [string, BuddyCategory]>;
 
 function Pulse() {
@@ -44,7 +44,7 @@ function Pulse() {
   const { enabled: rentBuddyEnabled } = useRentABuddyFlag();
 
   const bottomInset = useLayoverAwareBottomInset();
-  const { markFirstContent, epoch } = useScreenTiming('Pulse');
+  const { markFirstContent, epoch } = useScreenTiming('Pulse'); // i18n-ignore: the name of a measurement
   const { locationState, openCityPicker } = useLocationContext();
   const focused = useScreenFocused();
   const activeCity = locationState.place.city ?? null;
@@ -121,14 +121,14 @@ function Pulse() {
       >
         <AppHeader
           variant="primary"
-          title="Pulse"
+          title={tr('posts.pulse')}
           rightActions={[
-            { icon: <NotificationBell />, accessibilityLabel: 'Notifications' },
-            { icon: <MessageCircle size={22} color={color.ink} />, onPress: () => router.push('/(tabs)/messages' as any), accessibilityLabel: 'Messages' },
+            { icon: <NotificationBell />, accessibilityLabel: tr('posts.notifications') },
+            { icon: <MessageCircle size={22} color={color.ink} />, onPress: () => router.push('/(tabs)/messages' as any), accessibilityLabel: tr('posts.messages') },
           ]}
         />
         {activeCity && (
-          <Pressable style={styles.cityCta} accessibilityRole="button" accessibilityLabel="Change city" onPress={openCityPicker}>
+          <Pressable style={styles.cityCta} accessibilityRole="button" accessibilityLabel={tr('posts.changeCity')} onPress={openCityPicker}>
             <MapPin size={16} color={color.signal} />
             <Text style={styles.cityCtaText}>{activeCity}</Text>
           </Pressable>
@@ -136,11 +136,11 @@ function Pulse() {
         <View style={styles.planLinks}>
           <Pressable style={styles.planLink} accessibilityRole="button" onPress={() => router.push('/(tabs)/trips')}>
             <Plane size={18} color={color.ink} />
-            <Text style={styles.planLinkText}>Trips and plans</Text>
+            <Text style={styles.planLinkText}>{tr('posts.tripsAndPlans')}</Text>
           </Pressable>
           <Pressable style={styles.planLink} accessibilityRole="button" onPress={() => router.push('/(tabs)/events')}>
             <CalendarDays size={18} color={color.ink} />
-            <Text style={styles.planLinkText}>Events</Text>
+            <Text style={styles.planLinkText}>{tr('posts.events')}</Text>
           </Pressable>
         </View>
         {activeCity && <EventSession scope={{surface:"pulse",city:activeCity}} onPublished={refreshCity}/>}
@@ -149,10 +149,10 @@ function Pulse() {
         {activeCity ? (
           cityError ? (
             <Pressable style={styles.empty} accessibilityRole="button" onPress={refreshCity}>
-              <Text style={styles.emptyTitle}>City events unavailable · Retry</Text>
+              <Text style={styles.emptyTitle}>{tr('posts.cityEventsUnavailableRetry')}</Text>
             </Pressable>
           ) : cityLoading && !events.length ? (
-            <Text style={styles.emptySub}>Loading city events…</Text>
+            <Text style={styles.emptySub}>{tr('posts.loadingCityEvents')}</Text>
           ) : status === 'not_set' ? (
             // ── Explore Today — user has no availability set ─────────────────
             // Availability improves personalisation but must not gate Pulse's
@@ -163,12 +163,12 @@ function Pulse() {
             <>
               {/* Fits your time — only visible when availability is set */}
               <View style={styles.fitsHead}>
-                <Text style={styles.sectionTitle}>Fits your time</Text>
-                <View style={styles.insideBadge}><Text style={styles.insideText}>Inside your availability</Text></View>
+                <Text style={styles.sectionTitle}>{tr('posts.fitsYourTime')}</Text>
+                <View style={styles.insideBadge}><Text style={styles.insideText}>{tr('posts.insideYourAvailability')}</Text></View>
               </View>
               {fits.length === 0 ? (
                 <View style={styles.empty}>
-                  <Text style={styles.emptyTitle}>No plans fit your availability yet.</Text>
+                  <Text style={styles.emptyTitle}>{tr('posts.noPlansFitAvailabilityYet')}</Text>
                 </View>
               ) : (
                 <EventMenuScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.fitsStrip}>
@@ -178,7 +178,7 @@ function Pulse() {
 
               {nearby.length > 0 && (
                 <>
-                  <View style={styles.fitsHead}><Text style={styles.sectionTitle}>Also nearby</Text></View>
+                  <View style={styles.fitsHead}><Text style={styles.sectionTitle}>{tr('posts.alsoNearby')}</Text></View>
                   <EventMenuScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.fitsStrip}>
                     {nearby.map(event => <FitsCard key={event.id} ev={event} sessionId={cityPulseSessionId} />)}
                   </EventMenuScrollView>
@@ -190,7 +190,7 @@ function Pulse() {
         ) : (
           <Pressable style={styles.cityCta} onPress={openCityPicker}>
             <MapPin size={16} color={color.signal} />
-            <Text style={styles.cityCtaText}>Choose a city to see local events</Text>
+            <Text style={styles.cityCtaText}>{tr('posts.chooseCitySeeLocalEvents')}</Text>
           </Pressable>
         )}
 
@@ -200,8 +200,8 @@ function Pulse() {
             <Plane size={18} color="#1565C0" />
           </View>
           <View style={styles.layoverBannerBody}>
-            <Text style={styles.layoverBannerTitle}>Layover Mode</Text>
-            <Text style={styles.layoverBannerSubText}>Plan your time, stay safe, find things to do →</Text>
+            <Text style={styles.layoverBannerTitle}>{tr('posts.layoverMode')}</Text>
+            <Text style={styles.layoverBannerSubText}>{tr('posts.planTimeStaySafeFindThingsDo')}</Text>
           </View>
         </Pressable>
 
@@ -213,20 +213,20 @@ function Pulse() {
               <View style={{ flex: 1 }}>
                 <Text style={styles.buddyModuleTitle}>
                   {buddyAvailableCount && buddyAvailableCount > 0
-                    ? `Available Buddies in ${activeCity ?? 'your city'}`
-                    : `Rent a Buddy in ${activeCity ?? 'your city'}`}
+                    ? tr('posts.availableBuddiesIn', { activeCity: activeCity ?? tr('posts.yourCity') })
+                    : tr('posts.rentABuddyIn', { activeCity: activeCity ?? tr('posts.yourCity') })}
                 </Text>
                 <Text style={styles.buddyModuleCount}>
                   {buddyAvailableCount === undefined
-                    ? 'Checking availability…'
-                    : buddyAvailableCount === null ? 'Availability unavailable'
+                    ? tr('posts.checkingAvailability')
+                    : buddyAvailableCount === null ? tr('posts.availabilityUnavailable')
                     : buddyAvailableCount > 0
-                      ? 'Local buddies available'
-                      : `No buddies online right now in ${activeCity} — check back soon`}
+                      ? tr('posts.localBuddiesAvailable')
+                      : tr('posts.noBuddiesOnlineRightNowCheckBack', { activeCity })}
                 </Text>
               </View>
               <Pressable onPress={() => router.push((buddySearch + '&mode=results') as any)}>
-                <Text style={styles.buddyModuleViewAll}>View all →</Text>
+                <Text style={styles.buddyModuleViewAll}>{tr('posts.viewAll')}</Text>
               </Pressable>
             </View>
             {/* Top category chips */}
@@ -247,7 +247,7 @@ function Pulse() {
               onPress={() => router.push(buddySearch as any)}
             >
               <Users size={16} color="#E53935" />
-              <Text style={styles.buddyBrowseBtnText}>Browse local buddies in {activeCity}</Text>
+              <Text style={styles.buddyBrowseBtnText}>{tr('posts.browseLocalBuddiesIn', { activeCity })}</Text>
             </Pressable>
           </View>
         )}
@@ -294,7 +294,7 @@ const styles = StyleSheet.create({
   buddyCategoryChip: { borderWidth: 1.5, borderColor: '#E53935', borderRadius: 999, paddingHorizontal: space.md, paddingVertical: 5, backgroundColor: '#fff' },
   buddyCategoryText: { ...t.small, fontWeight: '700', color: '#E53935', fontSize: 11 },
   buddyBrowseBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: '#fff', borderWidth: 1.5, borderColor: '#E53935', borderRadius: 10, paddingVertical: 12 },
-  buddyBrowseBtnText: { ...t.small, fontWeight: '700', color: '#E53935', fontSize: 13 },
+  buddyBrowseBtnText: { ...t.small, fontWeight: '700', color: '#E53935', fontSize: 13, flexShrink: 1, textAlign: 'center' },
   cityCta: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -37,13 +37,13 @@ import {
   DEFAULT_VISIBILITY,
   PARTY_SIZE_BUCKETS,
   PARTY_SIZE_LABELS,
-  PARTY_SIZE_PROMPT,
+  PARTY_SIZE_PROMPT, optionLabel,
   type QuickSignalContext,
   type VenueCategory,
   type PromptQuestion,
   type PartySizeBucket,
   type CommercialDisclosure,
-} from '../../src/lib/intel/contracts';
+} from '../../src/lib/intel/contracts'; import { formatTime, tr } from '../../src/i18n/index.ts';
 
 function asContext(v: string | undefined): QuickSignalContext {
   return (QUICK_SIGNAL_CONTEXTS as readonly string[]).includes(v ?? '') ? (v as QuickSignalContext) : 'arrival';
@@ -61,7 +61,7 @@ function contextQuestion(context: QuickSignalContext): PromptQuestion {
     prompt: QUICK_SIGNAL_PROMPTS[context].prompt,
     kind: 'context',
     context,
-    options: QUICK_SIGNAL_PROMPTS[context].options,
+    options: QUICK_SIGNAL_PROMPTS[context].options, labelFor: optionLabel,
     phase1,
   };
 }
@@ -104,7 +104,7 @@ export default function QuickSignalScreen() {
   const [consentAttempt, setConsentAttempt] = useState(0);
   const [lastObservation, setLastObservation] = useState<{ id: string; claimType: string; value: unknown } | null>(null);
   const timeLabel = useMemo(
-    () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    () => formatTime(new Date(), { hour: '2-digit', minute: '2-digit' }),
     [],
   );
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -160,12 +160,12 @@ export default function QuickSignalScreen() {
     }
   }
 
-  const title = venue ? `${VENUE_LABELS[venue]} · Quick Signal` : 'Quick Signal';
+  const title = venue ? tr('intel.quickSignal', { venueLabel: VENUE_LABELS[venue] }) : tr('intel.quickSignal2');
   // §10 re-ask: say WHY we are asking again — recent reports disagree — so the
   // prompt reads as a request to settle a difference, not a random nudge.
   const subtitle = conflictReask
-    ? `${subjectName ? `${subjectName} · ` : ''}Reports differ right now — what do you see?`
-    : (subjectName ?? 'Share what it’s like right now');
+    ? (subjectName ? tr('intel.reportsDifferAtPlace', { place: subjectName }) : tr('intel.reportsDifferRightNowWhatDoSee'))
+    : (subjectName ?? tr('intel.shareWhatLikeRightNow'));
 
   // ── Suppression / guards ────────────────────────────────────────────────
   let body: React.ReactNode;
@@ -176,20 +176,20 @@ export default function QuickSignalScreen() {
   } else if (!subjectId) {
     body = (
       <View style={styles.emptyCard}>
-        <Text style={styles.emptyTitle}>Open this from a place</Text>
+        <Text style={styles.emptyTitle}>{tr('intel.openFromPlace')}</Text>
         <Text style={styles.emptyBody}>
-          Quick Signals attach to the place you’re at. Open a place, then tap “Share a signal”.
+          {tr('intel.quickSignalsAttachPlaceYoureOpenPlace')}
         </Text>
       </View>
     );
   } else if (sent) {
     body = (
       <View style={{ gap: space.lg }}>
-        <SentToast label="Thanks — signal sent" />
-        <Text style={styles.thanksNote}>Kept private. It helps other travelers read the room.</Text>
+        <SentToast label={tr('intel.thanksSignalSent')} />
+        <Text style={styles.thanksNote}>{tr('intel.keptPrivateHelpsOtherTravelersReadRoom')}</Text>
         {lastObservation ? (
           <TravelButton
-            label="Turn it into a Moment"
+            label={tr('intel.turnIntoMoment')}
             variant="secondary"
             icon={<Sparkles size={16} color={color.ink} />}
             onPress={() =>
@@ -206,7 +206,7 @@ export default function QuickSignalScreen() {
           />
         ) : null}
         <TravelButton
-          label="Done"
+          label={tr('common.done')}
           variant="ghost"
           onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)' as any))}
         />
@@ -221,15 +221,15 @@ export default function QuickSignalScreen() {
     body = (
       <View style={styles.emptyCard} testID="intel-consent-unreadable">
         <Text style={styles.emptyTitle}>
-          {consentRead.reason === 'not_configured' ? 'Not connected' : 'Couldn’t check your sharing setting'}
+          {consentRead.reason === 'not_configured' ? tr('intel.notConnected2') : tr('intel.couldntCheckSharingSetting')}
         </Text>
         <Text style={styles.emptyBody}>
           {consentRead.reason === 'not_configured'
-            ? 'This build isn’t connected to Portava, so signals can’t be sent.'
-            : 'We couldn’t reach Portava to see whether you’ve turned on Intelligence Contributions. Nothing has been sent.'}
+            ? tr('intel.thisBuildIsntConnectedPortavaSoSignals')
+            : tr('intel.weCouldntReachPortavaSeeWhetherYouve')}
         </Text>
         {consentRead.reason === 'not_configured' ? null : (
-          <TravelButton label="Try again" variant="secondary" onPress={() => setConsentAttempt((n) => n + 1)} />
+          <TravelButton label={tr('common.tryAgain')} variant="secondary" onPress={() => setConsentAttempt((n) => n + 1)} />
         )}
       </View>
     );
@@ -258,7 +258,7 @@ export default function QuickSignalScreen() {
               testIDPrefix="intel-party"
             />
             <Text style={styles.partyHint}>
-              Optional — it lets your report count toward how busy a place really is, never who you are with.
+              {tr('intel.optionalLetsReportCountTowardHowBusy')}
             </Text>
           </View>
         ) : null}
@@ -285,7 +285,7 @@ export default function QuickSignalScreen() {
             advertise signals nobody can send. */}
 
         <Text style={styles.privacyFootnote}>
-          Sent as a structured report — no free text. Kept private by default; your exact location is never shared.
+          {tr('intel.sentStructuredReportNoFreeTextKept')}
         </Text>
       </>
     );
@@ -294,7 +294,7 @@ export default function QuickSignalScreen() {
   const footer =
     venue && trailEnabled && subjectId && !sent ? (
       <TravelButton
-        label="Leaving soon? Share your exit"
+        label={tr('intel.leavingSoonShareExit')}
         variant="secondary"
         icon={<Signpost size={16} color={color.ink} />}
         onPress={() =>

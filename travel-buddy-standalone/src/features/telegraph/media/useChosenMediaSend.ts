@@ -4,7 +4,7 @@ import { showAlert } from '../../../lib/showAlert.ts';
 import { newClientEventId } from '../../../services/clientEventId.ts';
 import { sendMediaMessage } from '../../../services/messaging.ts';
 import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts';
-import { UNCONFIRMED, type SharedCardSend } from '../sharing/sendSharedCard.ts';
+import { UNCONFIRMED, type SharedCardSend } from '../sharing/sendSharedCard.ts'; import { tr } from '../../../i18n/index.ts';
 
 /** `why` is for tellNotSent. `removed`: it went out although it was taken out of the field, and these words say so; what is in the field now is another file. */
 export type ChosenMediaSend = { ok: true; removed?: { title: string; message: string } } | { ok: false; why: Exclude<SharedCardSend, { state: 'sent' }> };
@@ -54,8 +54,8 @@ export function useChosenMediaSend({ media, uploadResult, upload, onItsWay, uplo
     if (!kept?.unconfirmed || kept.file === media || onItsWay.current === kept.file) return;
     attempt.current = null;
     if (currentAccountKey() !== kept.account) return;
-    const what = kept.upload.mediaType === 'video' ? 'video' : 'photo';
-    showAlert(`The ${what} may still arrive`, `You removed this ${what}, but it had already left your phone. It may be in the chat or still arrive. To take it back, delete the message there.`);
+    const what = wordFor(kept.upload.mediaType);
+    showAlert(tr('telegraph.theMayStillArrive', { what }), tr('telegraph.youRemovedButHadAlreadyLeftPhone', { what }));
   }, [media, onItsWay]);
 
   const sendOnce = async (file: PendingMediaAttachment, threadId: string, caption: string, chat: ChatOnScreen): Promise<ChosenMediaSend | null> => {
@@ -65,9 +65,9 @@ export function useChosenMediaSend({ media, uploadResult, upload, onItsWay, uplo
     if (currentAccountKey() !== account) return { ok: false, why: { state: 'ended' } };
     if (!uploaded) {
       if (mounted.current && chat.open?.() !== false) return null; // the field says it
-      const it = file.mediaType === 'video' ? 'video' : 'photo';
-      const where = chat.name ? `to the chat "${chat.name}"` : 'to the chat you left';
-      return { ok: false, why: { state: 'failed', title: it === 'video' ? 'Video not sent' : 'Photo not sent', message: `This ${it} was not uploaded, so nothing was sent ${where}. ${uploadFailure?.current ?? 'Please try again.'}` } };
+      const it = wordFor(file.mediaType);
+      const where = chat.name ? tr('telegraph.toTheChatNamed', { name: chat.name }) : tr('telegraph.toTheChatYouLeft');
+      return { ok: false, why: { state: 'failed', title: file.mediaType === 'video' ? tr('telegraph.videoNotSent') : tr('telegraph.photoNotSent'), message: tr('telegraph.thisNotUploadedSoNothingSent', { it, where, current: uploadFailure?.current ?? tr('common.pleaseTryAgain') }) } };
     }
     if (attempt.current?.upload !== uploaded || attempt.current.threadId !== threadId) attempt.current = { file, account, upload: uploaded, threadId, clientId: newClientEventId() };
     const now = attempt.current;
@@ -82,35 +82,35 @@ export function useChosenMediaSend({ media, uploadResult, upload, onItsWay, uplo
       clientId: now.clientId,
     }, () => chosen.current === file && currentAccountKey() === account);
     if (currentAccountKey() !== account) return { ok: false, why: { state: 'ended' } };
-    const what = uploaded.mediaType === 'video' ? 'video' : 'photo';
-    const title = what === 'video' ? 'Video not sent' : 'Photo not sent';
+    const what = wordFor(uploaded.mediaType);
+    const title = uploaded.mediaType === 'video' ? tr('telegraph.videoNotSent') : tr('telegraph.photoNotSent');
     const removed = chosen.current !== file;
     const wentOut: ChosenMediaSend = { ok: true, removed: {
-      title: what === 'video' ? 'The video was sent' : 'The photo was sent',
-      message: `You removed this ${what} while it was being sent, but it had already gone out and is in the chat. To take it back, delete the message there.`,
+      title: uploaded.mediaType === 'video' ? tr('telegraph.theVideoWasSent') : tr('telegraph.thePhotoWasSent'),
+      message: tr('telegraph.youRemovedWhileBeingSentButHad', { what }),
     } };
     if (sent.ok) {
       over();
       if (removed) return sent.data?.deleted ? null : wentOut;
       return sent.data?.deleted
-        ? { ok: false, why: { state: 'refused', title, message: `This ${what} was sent here before and then removed from the chat, so nothing was sent now. To send it as a new message, press Send again.` } }
+        ? { ok: false, why: { state: 'refused', title, message: tr('telegraph.thisSentHereBeforeThenRemovedFrom2', { what }) } }
         : { ok: true };
     }
     // A repetition that is refused says nothing about the try before it, whose answer was lost.
     if (sent.unconfirmed) now.unconfirmed = true;
     if (sent.reason === 'other_words') { // the first try did arrive; only its caption was another one
       over();
-      return removed ? wentOut : { ok: false, why: { state: 'refused', title, message: `This ${what} is already in the chat with the earlier words, so nothing was sent now. To send it once more with these words, press Send again.` } };
+      return removed ? wentOut : { ok: false, why: { state: 'refused', title, message: tr('telegraph.thisAlreadyChatEarlierWordsSoNothing', { what }) } };
     }
     if (now.unconfirmed) {
       if (removed) over();
       return { ok: false, why: { ...UNCONFIRMED, message: removed
-        ? `You removed this ${what} while it was being sent, and we could not confirm whether it arrived. It may be in the chat or still arrive. To take it back, delete the message there.`
-        : `We could not confirm it. This ${what} may be in the chat or still arrive. Look in the chat before sending again.` } };
+        ? tr('telegraph.youRemovedWhileBeingSentWeCould', { what })
+        : tr('telegraph.weCouldNotConfirmMayChatStill', { what }) } };
     }
     over();
     if (removed) return null; // it did not arrive, as the person wants it
-    return { ok: false, why: { state: 'failed', title, message: sent.message && !/^API \d+$/.test(sent.message) ? sent.message : 'Please try again.' } };
+    return { ok: false, why: { state: 'failed', title, message: sent.message && !/^API \d+$/.test(sent.message) ? sent.message : tr('common.pleaseTryAgain') } };
   };
   const latest = useRef(sendOnce);
   latest.current = sendOnce;
@@ -129,3 +129,6 @@ export function useChosenMediaSend({ media, uploadResult, upload, onItsWay, uplo
 
   return { sending: busyWith !== null && busyWith === media, send };
 }
+
+/** The word for the file inside the sentences above. */
+const wordFor = (mediaType: string): string => (mediaType === 'video' ? tr('telegraph.wordVideo') : tr('telegraph.wordPhoto'));

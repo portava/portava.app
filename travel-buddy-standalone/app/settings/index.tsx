@@ -5,7 +5,7 @@ import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerR
 import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, ScrollView, Pressable, Switch, StyleSheet, TextInput, Alert, ActivityIndicator } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
-import { Zap, Brain } from 'lucide-react-native';
+import { Zap, Brain, Globe } from 'lucide-react-native';
 import { ScreenHeader } from '../../src/components/ScreenHeader';
 import { ErrorState } from '../../src/components/ui/ErrorState';
 import { useSession } from '../../src/context/SessionContext';
@@ -21,7 +21,7 @@ import { resolveAccountButton, applyReactivateResult } from '../../src/screens/s
 import { useRentABuddyFlag } from '../../src/hooks/useRentABuddyFlag';
 import { useFeatureFlags } from '../../src/context/FeatureFlagsContext';
 import { InputAssistanceSettings } from '../../src/platform/input-assistance/components/InputAssistanceSettings';
-import { KILL_SWITCH_FLAGS } from '../../src/screens/admin/featureFlags.machine';
+import { KILL_SWITCH_FLAGS } from '../../src/screens/admin/featureFlags.machine'; import { tr, formatDate, appLocale, type MessageKey } from '../../src/i18n/index.ts'; import { LOCALES } from '../../src/i18n/locales.ts';
 
 export default function Settings() {
   const scope = usePrivateSurfaceKey();
@@ -119,12 +119,12 @@ function ViewerSettings() {
 
   async function handleDeactivate() {
     Alert.alert(
-      'Deactivate account?',
-      'Your profile will be hidden. You can sign in and choose Reactivate account within one year of deactivating. After that, contact an admin for help.',
+      tr('settings.deactivateTitle'),
+      tr('settings.deactivateBody'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Deactivate', style: 'destructive',
+          text: tr('settings.deactivate'), style: 'destructive',
           onPress: async () => {
             if (!owner || !current()) return;
             const res = await deactivateAccount(owner);
@@ -133,7 +133,7 @@ function ViewerSettings() {
               await signOut();
               if (currentDiscoveryScope().viewer === ANONYMOUS_VIEWER) router.replace('/(auth)/sign-in');
             } else {
-              Alert.alert('Error', res.message ?? 'Could not deactivate. Try again.');
+              Alert.alert(tr('common.error'), res.message ?? tr('settings.deactivateFailed'));
             }
           },
         },
@@ -143,12 +143,12 @@ function ViewerSettings() {
 
   async function handleReactivate() {
     Alert.alert(
-      'Reactivate account?',
-      'Your profile will become visible to other users again.',
+      tr('settings.reactivateTitle'),
+      tr('settings.reactivateBody'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Reactivate',
+          text: tr('settings.reactivate'),
           onPress: async () => {
             if (!owner || !current()) return;
             const res = await reactivateAccount(owner);
@@ -156,9 +156,9 @@ function ViewerSettings() {
             const directive = applyReactivateResult(res);
             if (directive.type === 'success') {
               setAccountStatus(directive.nextStatus);
-              Alert.alert('Account reactivated', 'Your account is active again. Your privacy settings still apply.');
+              Alert.alert(tr('settings.reactivatedTitle'), tr('settings.reactivatedBody'));
             } else {
-              Alert.alert('Error', directive.message);
+              Alert.alert(tr('common.error'), directive.message);
             }
           },
         },
@@ -168,12 +168,12 @@ function ViewerSettings() {
 
   async function handleRequestDeletion() {
     Alert.alert(
-      'Request account deletion?',
-      'Your profile will be hidden. You can recover it for 90 days, unless an admin permanently deletes it. Admin recovery remains available after 90 days until permanent deletion.',
+      tr('settings.deletionTitle'),
+      tr('settings.deletionBody'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Request deletion', style: 'destructive',
+          text: tr('settings.requestDeletion'), style: 'destructive',
           onPress: async () => {
             if (!owner || !current()) return;
             const res = await requestAccountDeletion(owner);
@@ -185,11 +185,11 @@ function ViewerSettings() {
               setDeletionScheduledAt(scheduledAt ?? '');
               setSelfRecoverableUntil(res.data?.selfRecoverableUntil ?? null);
               Alert.alert(
-                'Profile deleted',
-                'Your profile is hidden. You can recover it here for 90 days while it remains available. It is retained until an admin permanently deletes it.',
+                tr('settings.deletedTitle'),
+                tr('settings.deletedBody'),
               );
             } else {
-              Alert.alert('Error', res.message ?? 'Could not submit request. Try again.');
+              Alert.alert(tr('common.error'), res.message ?? tr('settings.deletionFailed'));
             }
           },
         },
@@ -199,12 +199,12 @@ function ViewerSettings() {
 
   async function handleCancelDeletion() {
     Alert.alert(
-      'Recover your profile?',
-      'Restore your profile to its previous state. Existing moderation restrictions still apply.',
+      tr('settings.recoverTitle'),
+      tr('settings.recoverBody'),
       [
-        { text: 'Keep deletion', style: 'cancel' },
+        { text: tr('settings.keepDeletion'), style: 'cancel' },
         {
-          text: 'Recover profile',
+          text: tr('settings.recoverProfile'),
           onPress: async () => {
             if (!owner || !current()) return;
             const res = await cancelAccountDeletion(owner);
@@ -213,9 +213,9 @@ function ViewerSettings() {
               setDeletionScheduledAt(null);
               setAccountStatus(res.data?.accountStatus ?? 'deactivated');
               setSelfRecoverableUntil(null);
-              Alert.alert('Profile recovered', 'Your profile has been restored to its previous state.');
+              Alert.alert(tr('settings.recoveredTitle'), tr('settings.recoveredBody'));
             } else {
-              Alert.alert('Error', res.message ?? 'Could not cancel the deletion. Try again.');
+              Alert.alert(tr('common.error'), res.message ?? tr('settings.recoverFailed'));
             }
           },
         },
@@ -229,23 +229,23 @@ function ViewerSettings() {
     const res = await patchPreferences(patch);
     setPrefSaving(false);
     if (res.ok) return;
-    Alert.alert('Not saved', 'Your travel preferences could not be saved. Check your connection and try again.');
+    Alert.alert(tr('settings.notSaved'), tr('settings.preferencesNotSaved'));
     void loadPrefs(); // back to what is stored
   }
 
   async function handleResetLearned() {
     if (!live) return;
     Alert.alert(
-      'Reset learned preferences?',
-      'Portava will forget what it learned from your saves and dismissals. Your explicit preferences (interests, pace, avoid list) are kept.',
+      tr('settings.resetTitle'),
+      tr('settings.resetBody'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Reset', style: 'destructive',
+          text: tr('settings.reset'), style: 'destructive',
           onPress: forThisAccount(async () => {
             const { ok } = await resetLearnedPreferences();
-            if (ok) Alert.alert('Done', 'Learned preferences have been reset.');
-            else Alert.alert('Not reset', 'Learned preferences could not be reset. Check your connection and try again.');
+            if (ok) Alert.alert(tr('common.done'), tr('settings.resetDoneBody'));
+            else Alert.alert(tr('settings.resetFailedTitle'), tr('settings.resetFailedBody'));
           }),
         },
       ],
@@ -293,98 +293,98 @@ function ViewerSettings() {
 
   const { isEnabled } = useFeatureFlags();
 
-  async function onItem(label: string) {
-    if (label === 'Log out') {
+  async function onItem(row: Row) {
+    if (row === 'settings.logOut') {
       if (!current() || !(await mayLogOut()) || !current()) return;
       await signOut();
       if (currentDiscoveryScope().viewer === ANONYMOUS_VIEWER) router.replace('/(auth)/sign-in');
-    } else if (label === 'Close Friends') {
+    } else if (row === 'closeFriends') {
       router.push('/close-friends' as any);
-    } else if (label === 'Blocked accounts') {
+    } else if (row === 'settings.blockedAccounts') {
       router.push('/blocked-users');
-    } else if (label === 'Muted accounts') {
+    } else if (row === 'settings.mutedAccounts') {
       router.push('/muted-users' as any);
-    } else if (label === 'Restricted accounts') {
+    } else if (row === 'settings.restrictedAccounts') {
       router.push('/restricted-users' as any);
-    } else if (label === 'Safety & Privacy') {
+    } else if (row === 'settings.safetyPrivacy') {
       router.push('/profile/edit/safety' as any);
-    } else if (label === 'Edit profile') {
+    } else if (row === 'settings.editProfile') {
       router.push('/profile/edit');
-    } else if (label === 'Change password') {
+    } else if (row === 'settings.changePassword') {
       router.push('/profile/change-password' as any);
-    } else if (label === 'Notifications') {
+    } else if (row === 'settings.notifications') {
       router.push('/profile/edit/notifications' as any);
-    } else if (label === 'Location settings') {
+    } else if (row === 'settings.locationSettings') {
       router.push('/profile/edit/location' as any);
-    } else if (label === 'Hide current location') {
+    } else if (row === 'hideCurrentLocation') {
       router.push('/profile/edit/location' as any);
-    } else if (label === 'Nearby visibility') {
+    } else if (row === 'nearbyVisibility') {
       router.push('/profile/edit/location' as any);
-    } else if (label === 'Message permissions') { router.push('/settings/messages' as any); /* WP-08 TM-TEL-D6 */ } else if (label === 'Private account' || label === 'Hide upcoming trips') {
+    } else if (row === 'messagePermissions') { router.push('/settings/messages' as any); /* WP-08 TM-TEL-D6 */ } else if (row === 'privateAccount' || row === 'hideUpcomingTrips') {
       router.push('/profile/edit/privacy' as any);
-    } else if (label === 'Safe Return history') {
+    } else if (row === 'settings.safeReturnHistory') {
       router.push('/safety-history' as any);
-    } else if (label === 'Emergency Contacts') {
+    } else if (row === 'settings.emergencyContacts') {
       router.push('/profile/edit/emergency-contacts' as any);
-    } else if (label === 'Compass Preferences') {
+    } else if (row === 'settings.compassPreferences') {
       router.push('/compass-preferences' as any);
-    } else if (label === 'Compass Settings') {
+    } else if (row === 'settings.compassSettings') {
       router.push('/compass-settings' as any);
-    } else if (label === 'My Appeals') {
+    } else if (row === 'settings.myAppeals') {
       router.push('/appeals' as any);
-    } else if (label === 'Reminders') {
+    } else if (row === 'settings.reminders') {
       router.push('/reminders' as any);
-    } else if (label === 'Live intel prompts') {
+    } else if (row === 'settings.liveIntelPrompts') {
       router.push('/settings/intel-prompts' as any);
     }
   }
 
-  const SAFETY_ITEMS = ['Blocked accounts', 'Muted accounts', 'Restricted accounts', 'Safety & Privacy', 'Safe Return history', 'Emergency Contacts'];
-  const ACCOUNT_ITEMS = ['Edit profile', 'Change password', 'Notifications', 'Location settings', 'Reminders', 'Compass Preferences', 'Compass Settings', 'My Appeals',
+  const SAFETY_ITEMS = ['settings.blockedAccounts', 'settings.mutedAccounts', 'settings.restrictedAccounts', 'settings.safetyPrivacy', 'settings.safeReturnHistory', 'settings.emergencyContacts'] as const;
+  const ACCOUNT_ITEMS = ['settings.editProfile', 'settings.changePassword', 'settings.notifications', 'settings.locationSettings', 'settings.reminders', 'settings.compassPreferences', 'settings.compassSettings', 'settings.myAppeals',
     // Intelligence Gathering prompt-pause controls — only surfaced when capture is enabled (flag off by default).
-    ...(isEnabled('intel_capture_quick_signal') ? ['Live intel prompts'] : [])];
+    ...(isEnabled('intel_capture_quick_signal') ? ['settings.liveIntelPrompts'] as const : [])] as const;
 
-  const INTERESTS_OPTIONS = ['beach', 'food', 'nightlife', 'adventure', 'culture', 'wellness', 'photography', 'shopping', 'luxury', 'backpacking'];
-  const FOOD_OPTIONS = ['street food', 'seafood', 'vegetarian', 'vegan', 'local cuisine', 'fine dining', 'coffee'];
-  const NIGHTLIFE_OPTIONS = ['bars', 'clubs', 'live music', 'rooftop', 'night markets'];
+  const INTERESTS_OPTIONS = ['beach', 'food', 'nightlife', 'adventure', 'culture', 'wellness', 'photography', 'shopping', 'luxury', 'backpacking'] as const;
+  const FOOD_OPTIONS = ['street food', 'seafood', 'vegetarian', 'vegan', 'local cuisine', 'fine dining', 'coffee'] as const;
+  const NIGHTLIFE_OPTIONS = ['bars', 'clubs', 'live music', 'rooftop', 'night markets'] as const;
   const PACE_OPTIONS: Array<{ value: 'relaxed' | 'balanced' | 'packed'; label: string; sub: string }> = [
-    { value: 'relaxed', label: 'Relaxed', sub: 'Slow down, soak it in' },
-    { value: 'balanced', label: 'Balanced', sub: 'Mix of plans + free time' },
-    { value: 'packed', label: 'Packed', sub: 'Make the most of every day' },
+    { value: 'relaxed', label: tr('settings.relaxed'), sub: tr('settings.relaxedHint') },
+    { value: 'balanced', label: tr('settings.balanced'), sub: tr('settings.balancedHint') },
+    { value: 'packed', label: tr('settings.packed'), sub: tr('settings.packedHint') },
   ];
   const GROUP_OPTIONS: Array<{ value: 'solo' | 'small' | 'group' | 'mixed'; label: string }> = [
-    { value: 'solo', label: 'Solo' },
-    { value: 'small', label: 'Small group (2–4)' },
-    { value: 'group', label: 'Large group (5+)' },
-    { value: 'mixed', label: 'Mixed / flexible' },
+    { value: 'solo', label: tr('settings.solo') },
+    { value: 'small', label: tr('settings.smallGroup') },
+    { value: 'group', label: tr('settings.largeGroup') },
+    { value: 'mixed', label: tr('settings.mixedGroup') },
   ];
-  const TIME_OPTIONS = ['morning', 'afternoon', 'evening', 'late_night'];
-  const TIME_LABELS: Record<string, string> = { morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening', late_night: 'Late night' };
+  const TIME_OPTIONS = ['morning', 'afternoon', 'evening', 'late_night'] as const;
+  const TIME_LABELS = { morning: tr('settings.morning'), afternoon: tr('settings.afternoon'), evening: tr('settings.evening'), late_night: tr('settings.lateNight') };
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <ScreenHeader title="Settings" back />
+      <ScreenHeader title={tr('settings.title')} back />
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.xl, paddingBottom: space.xxxl }}>
-
+        <LanguageRow />
         {/* Telegraph suggestions section */}
         <View style={{ gap: space.sm }}>
           <View style={styles.sectionHeader}>
             <Zap size={13} color={color.signal} fill={color.signal} />
-            <Text style={styles.h}>Telegraph</Text>
+            <Text style={styles.h}>{tr('settings.telegraph')}</Text>
           </View>
           <Text style={styles.sectionDesc}>
-            Smart suggestions appear above the composer when Telegraph detects travel planning in your chats.
+            {tr('settings.telegraphHint')}
           </Text>
 
           {chat.status}
           {chat.settings && <>
             <View style={styles.toggleRow}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.toggleLabel}>Direct messages</Text>
-                <Text style={styles.toggleSub}>Show suggestions in 1-on-1 chats</Text>
+                <Text style={styles.toggleLabel}>{tr('settings.directMessages')}</Text>
+                <Text style={styles.toggleSub}>{tr('settings.directMessagesHint')}</Text>
               </View>
               <Switch
-                accessibilityLabel="Suggestions in direct messages"
+                accessibilityLabel={tr('settings.directMessagesSwitch')}
                 value={chat.settings.show_telegraph_dm}
                 disabled={chat.disabled}
                 onValueChange={(v) => chat.change?.('show_telegraph_dm', v)}
@@ -395,11 +395,11 @@ function ViewerSettings() {
 
             <View style={styles.toggleRow}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.toggleLabel}>Trip chats</Text>
-                <Text style={styles.toggleSub}>Show suggestions in trip group chats</Text>
+                <Text style={styles.toggleLabel}>{tr('settings.tripChats')}</Text>
+                <Text style={styles.toggleSub}>{tr('settings.tripChatsHint')}</Text>
               </View>
               <Switch
-                accessibilityLabel="Suggestions in trip chats"
+                accessibilityLabel={tr('settings.tripChatsSwitch')}
                 value={chat.settings.show_telegraph_trip}
                 disabled={chat.disabled}
                 onValueChange={(v) => chat.change?.('show_telegraph_trip', v)}
@@ -410,11 +410,11 @@ function ViewerSettings() {
 
             <View style={styles.toggleRow}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.toggleLabel}>Circle chats</Text>
-                <Text style={styles.toggleSub}>Show suggestions in circle group chats</Text>
+                <Text style={styles.toggleLabel}>{tr('settings.circleChats')}</Text>
+                <Text style={styles.toggleSub}>{tr('settings.circleChatsHint')}</Text>
               </View>
               <Switch
-                accessibilityLabel="Suggestions in circle chats"
+                accessibilityLabel={tr('settings.circleChatsSwitch')}
                 value={chat.settings.show_telegraph_circle}
                 disabled={chat.disabled}
                 onValueChange={(v) => chat.change?.('show_telegraph_circle', v)}
@@ -430,29 +430,29 @@ function ViewerSettings() {
         <View style={{ gap: space.md }}>
           <View style={styles.sectionHeader}>
             <Brain size={13} color={color.deep} />
-            <Text style={styles.h}>Travel Preferences</Text>
+            <Text style={styles.h}>{tr('settings.travelPreferences')}</Text>
             {prefSaving && <ActivityIndicator size="small" color={color.mute} />}
           </View>
           <Text style={styles.sectionDesc}>
-            Portava learns from what you save, dismiss, and add to trips so suggestions get better over time.
+            {tr('settings.travelPreferencesHint')}
           </Text>
 
           {prefLoading ? (
-            <View style={styles.loadRow}><ActivityIndicator color={color.signal} /><Text style={styles.loadText}>Loading…</Text></View>
+            <View style={styles.loadRow}><ActivityIndicator color={color.signal} /><Text style={styles.loadText}>{tr('common.loading')}</Text></View>
           ) : prefUnread ? (
-            <ErrorState message="Your travel preferences could not be loaded. Nothing you saved was changed." onRetry={() => { void loadPrefs(); }} />
+            <ErrorState message={tr('settings.preferencesUnread')} onRetry={() => { void loadPrefs(); }} />
           ) : (
             <>
               {/* Interests */}
               <View style={{ gap: space.sm }}>
-                <Text style={styles.prefLabel}>Interests</Text>
+                <Text style={styles.prefLabel}>{tr('settings.interests')}</Text>
                 <View style={styles.chipGrid}>
                   {INTERESTS_OPTIONS.map((i) => (
                     <Pressable
                       accessibilityRole="button"
                       accessibilityState={{ selected: Boolean(interests.includes(i)) }}
                       key={i} style={[styles.chip, interests.includes(i) && styles.chipActive]} onPress={() => toggleInterest(i)}>
-                      <Text style={[styles.chipText, interests.includes(i) && styles.chipTextActive]}>{i}</Text>
+                      <Text style={[styles.chipText, interests.includes(i) && styles.chipTextActive]}>{tr(OPTION_LABELS[i])}</Text>
                     </Pressable>
                   ))}
                 </View>
@@ -460,14 +460,14 @@ function ViewerSettings() {
 
               {/* Food preferences */}
               <View style={{ gap: space.sm }}>
-                <Text style={styles.prefLabel}>Food preferences</Text>
+                <Text style={styles.prefLabel}>{tr('settings.foodPreferences')}</Text>
                 <View style={styles.chipGrid}>
                   {FOOD_OPTIONS.map((f) => (
                     <Pressable
                       accessibilityRole="button"
                       accessibilityState={{ selected: Boolean(foodPreferences.includes(f)) }}
                       key={f} style={[styles.chip, foodPreferences.includes(f) && styles.chipActive]} onPress={() => toggleFoodPref(f)}>
-                      <Text style={[styles.chipText, foodPreferences.includes(f) && styles.chipTextActive]}>{f}</Text>
+                      <Text style={[styles.chipText, foodPreferences.includes(f) && styles.chipTextActive]}>{tr(OPTION_LABELS[f])}</Text>
                     </Pressable>
                   ))}
                 </View>
@@ -475,14 +475,14 @@ function ViewerSettings() {
 
               {/* Nightlife preferences */}
               <View style={{ gap: space.sm }}>
-                <Text style={styles.prefLabel}>Nightlife preferences</Text>
+                <Text style={styles.prefLabel}>{tr('settings.nightlifePreferences')}</Text>
                 <View style={styles.chipGrid}>
                   {NIGHTLIFE_OPTIONS.map((n) => (
                     <Pressable
                       accessibilityRole="button"
                       accessibilityState={{ selected: Boolean(nightlifePreferences.includes(n)) }}
                       key={n} style={[styles.chip, nightlifePreferences.includes(n) && styles.chipActive]} onPress={() => toggleNightlifePref(n)}>
-                      <Text style={[styles.chipText, nightlifePreferences.includes(n) && styles.chipTextActive]}>{n}</Text>
+                      <Text style={[styles.chipText, nightlifePreferences.includes(n) && styles.chipTextActive]}>{tr(OPTION_LABELS[n])}</Text>
                     </Pressable>
                   ))}
                 </View>
@@ -490,7 +490,7 @@ function ViewerSettings() {
 
               {/* Travel pace */}
               <View style={{ gap: space.sm }}>
-                <Text style={styles.prefLabel}>Travel pace</Text>
+                <Text style={styles.prefLabel}>{tr('settings.travelPace')}</Text>
                 {PACE_OPTIONS.map((p) => (
                   <Pressable
                     accessibilityRole="button"
@@ -510,7 +510,7 @@ function ViewerSettings() {
 
               {/* Group style */}
               <View style={{ gap: space.sm }}>
-                <Text style={styles.prefLabel}>Who do you travel with?</Text>
+                <Text style={styles.prefLabel}>{tr('settings.travelWith')}</Text>
                 <View style={styles.chipGrid}>
                   {GROUP_OPTIONS.map((g) => (
                     <Pressable
@@ -528,7 +528,7 @@ function ViewerSettings() {
 
               {/* Preferred activity times */}
               <View style={{ gap: space.sm }}>
-                <Text style={styles.prefLabel}>Preferred activity times</Text>
+                <Text style={styles.prefLabel}>{tr('settings.activityTimes')}</Text>
                 <View style={styles.chipGrid}>
                   {TIME_OPTIONS.map((tm) => (
                     <Pressable
@@ -543,19 +543,19 @@ function ViewerSettings() {
 
               {/* Avoid list */}
               <View style={{ gap: space.sm }}>
-                <Text style={styles.prefLabel}>Avoid list</Text>
+                <Text style={styles.prefLabel}>{tr('settings.avoidList')}</Text>
                 <View style={styles.avoidInput}>
                   <TextInput
                     style={styles.avoidField}
                     value={avoidInput}
                     onChangeText={setAvoidInput}
-                    placeholder="e.g. gambling, crowded places…"
+                    placeholder={tr('settings.avoidPlaceholder')}
                     placeholderTextColor={color.faint}
                     onSubmitEditing={addAvoid}
                     returnKeyType="done"
                     maxLength={50}
                   />
-                  <Pressable style={styles.avoidAdd} onPress={addAvoid}><Text style={styles.avoidAddText}>Add</Text></Pressable>
+                  <Pressable style={styles.avoidAdd} onPress={addAvoid}><Text style={styles.avoidAddText}>{tr('settings.avoidAdd')}</Text></Pressable>
                 </View>
                 {avoidList.length > 0 && (
                   <View style={styles.chipGrid}>
@@ -570,9 +570,9 @@ function ViewerSettings() {
 
               {/* Reset learned */}
               <Pressable style={styles.resetBtn} onPress={handleResetLearned}>
-                <Text style={styles.resetText}>Reset learned preferences</Text>
+                <Text style={styles.resetText}>{tr('settings.resetLearned')}</Text>
               </Pressable>
-              <Text style={styles.resetSub}>Clears what Telegraph learned from your behaviour. Your explicit settings above are kept.</Text>
+              <Text style={styles.resetSub}>{tr('settings.resetLearnedHint')}</Text>
             </>
           )}
         </View>
@@ -580,16 +580,16 @@ function ViewerSettings() {
         {/* Admin section — visible to users with role = 'admin' */}
         {isAdmin && (
           <View style={{ gap: space.sm }}>
-            <Text style={styles.h}>Admin</Text>
+            <Text style={styles.h}>{tr('settings.admin')}</Text>
             <Pressable
               style={({ pressed }) => [styles.row, styles.rowInline, pressed && { opacity: layout.pressedOpacity }]}
               onPress={() => router.push('/admin/feature-flags' as any)}
             >
-              <Text style={styles.item}>Feature Flags</Text>
+              <Text style={styles.item}>{tr('settings.featureFlags')}</Text>
               {killSwitchCount > 0 && (
                 <View style={styles.killPill}>
                   <View style={styles.killDot} />
-                  <Text style={styles.killCount}>{killSwitchCount} active</Text>
+                  <Text style={styles.killCount}>{tr('settings.killSwitchesOn', { count: killSwitchCount })}</Text>
                 </View>
               )}
             </Pressable>
@@ -598,7 +598,7 @@ function ViewerSettings() {
                 style={({ pressed }) => [styles.row, pressed && { opacity: layout.pressedOpacity }]}
                 onPress={() => router.push('/(rent-a-buddy)/admin' as any)}
               >
-                <Text style={styles.item}>Rent a Buddy Admin</Text>
+                <Text style={styles.item}>{tr('settings.buddyAdmin')}</Text>
               </Pressable>
             )}
           </View>
@@ -606,60 +606,60 @@ function ViewerSettings() {
 
         {/* Find Your Circle section */}
         <View style={{ gap: space.sm }}>
-          <Text style={styles.h}>Find Your Circle</Text>
+          <Text style={styles.h}>{tr('settings.findYourCircle')}</Text>
           <Pressable
             style={({ pressed }) => [styles.row, pressed && { opacity: layout.pressedOpacity }]}
             onPress={() => router.push('/profile/edit/location' as any)}
           >
-            <Text style={styles.item}>Find Your Circle settings</Text>
+            <Text style={styles.item}>{tr('settings.findYourCircleSettings')}</Text>
           </Pressable>
         </View>
 
         {/* Privacy section */}
         <View style={{ gap: space.sm }}>
-          <Text style={styles.h}>Privacy</Text>
+          <Text style={styles.h}>{tr('settings.privacy')}</Text>
           <Pressable
             style={({ pressed }) => [styles.row, pressed && { opacity: layout.pressedOpacity }]}
             onPress={() => router.push('/profile/edit/privacy' as any)}
           >
-            <Text style={styles.item}>Privacy settings</Text>
+            <Text style={styles.item}>{tr('settings.privacySettings')}</Text>
           </Pressable>
           <Pressable
             accessibilityRole="link"
-            accessibilityLabel="Privacy information"
-            accessibilityHint="Opens identity-check information, not an approved privacy policy."
+            accessibilityLabel={tr('settings.privacyInformation')}
+            accessibilityHint={tr('settings.privacyInformationHint')}
             style={({ pressed }) => [styles.row, pressed && { opacity: layout.pressedOpacity }]}
             onPress={() => router.push('/settings/privacy-policy')}
           >
-            <Text style={styles.item}>Privacy information</Text>
-            <Text style={styles.sectionDesc}>Identity-check data flow · Policy approval pending</Text>
+            <Text style={styles.item}>{tr('settings.privacyInformation')}</Text>
+            <Text style={styles.sectionDesc}>{tr('settings.privacyInformationState')}</Text>
           </Pressable>
         </View>
 
         {/* Safety section */}
         <View style={{ gap: space.sm }}>
-          <Text style={styles.h}>Safety</Text>
+          <Text style={styles.h}>{tr('settings.safety')}</Text>
           {SAFETY_ITEMS.map((i) => (
             <Pressable
               key={i}
               style={({ pressed }) => [styles.row, pressed && { opacity: layout.pressedOpacity }]}
               onPress={() => onItem(i)}
             >
-              <Text style={styles.item}>{i}</Text>
+              <Text style={styles.item}>{tr(i)}</Text>
             </Pressable>
           ))}
         </View>
 
         {/* Account section */}
         <View style={{ gap: space.sm }}>
-          <Text style={styles.h}>Account</Text>
+          <Text style={styles.h}>{tr('settings.account')}</Text>
           {ACCOUNT_ITEMS.map((i) => (
             <Pressable
               key={i}
               style={({ pressed }) => [styles.row, pressed && { opacity: layout.pressedOpacity }]}
               onPress={() => onItem(i)}
             >
-              <Text style={styles.item}>{i}</Text>
+              <Text style={styles.item}>{tr(i)}</Text>
             </Pressable>
           ))}
 
@@ -675,7 +675,7 @@ function ViewerSettings() {
                   style={({ pressed }) => [styles.row, pressed && { opacity: layout.pressedOpacity }]}
                   onPress={handleReactivate}
                 >
-                  <Text style={[styles.item, { color: color.success }]}>Reactivate account</Text>
+                  <Text style={[styles.item, { color: color.success }]}>{tr('settings.reactivateAccount')}</Text>
                 </Pressable>
               )}
               {deletionScheduledAt === null && statusUnread && (
@@ -684,7 +684,7 @@ function ViewerSettings() {
                   onPress={() => setStatusAttempt((n) => n + 1)}
                   accessibilityRole="button"
                 >
-                  <Text style={[styles.item, { color: color.mute }]}>Account status not loaded. Tap to try again.</Text>
+                  <Text style={[styles.item, { color: color.mute }]}>{tr('settings.accountStatusUnread')}</Text>
                 </Pressable>
               )}
               {deletionScheduledAt === null && !statusUnread && resolveAccountButton(accountStatus) === 'deactivate' && (
@@ -692,7 +692,7 @@ function ViewerSettings() {
                   style={({ pressed }) => [styles.row, pressed && { opacity: layout.pressedOpacity }]}
                   onPress={handleDeactivate}
                 >
-                  <Text style={[styles.item, { color: color.mute }]}>Deactivate account</Text>
+                  <Text style={[styles.item, { color: color.mute }]}>{tr('settings.deactivateAccount')}</Text>
                 </Pressable>
               )}
               {deletionScheduledAt !== null ? (
@@ -701,13 +701,13 @@ function ViewerSettings() {
                   onPress={handleCancelDeletion}
                   disabled={!selfRecoverableUntil || Date.parse(selfRecoverableUntil) <= Date.now()}
                   accessibilityRole="button"
-                  accessibilityLabel="Recover deleted profile"
+                  accessibilityLabel={tr('settings.recoverDeleted')}
                 >
-                  <Text style={[styles.item, { color: color.success }]}>Recover deleted profile</Text>
+                  <Text style={[styles.item, { color: color.success }]}>{tr('settings.recoverDeleted')}</Text>
                   <Text style={styles.sectionDesc}>
                     {selfRecoverableUntil && Date.parse(selfRecoverableUntil) > Date.now()
-                      ? `Recover your profile until ${formatDeletionDate(selfRecoverableUntil)}, unless it is permanently deleted by an admin.`
-                      : 'Contact an admin about recovery. Only an admin can permanently delete your retained profile.'}
+                      ? tr('settings.recoverUntil', { date: formatDeletionDate(selfRecoverableUntil) })
+                      : tr('settings.recoverAskAdmin')}
                   </Text>
                 </Pressable>
               ) : (
@@ -715,14 +715,14 @@ function ViewerSettings() {
                   style={({ pressed }) => [styles.row, pressed && { opacity: layout.pressedOpacity }]}
                   onPress={handleRequestDeletion}
                 >
-                  <Text style={[styles.item, { color: color.signal }]}>Delete account</Text>
+                  <Text style={[styles.item, { color: color.signal }]}>{tr('settings.deleteAccount')}</Text>
                 </Pressable>
               )}
               <Pressable
                 style={({ pressed }) => [styles.row, pressed && { opacity: layout.pressedOpacity }]}
-                onPress={() => onItem('Log out')}
+                onPress={() => onItem('settings.logOut')}
               >
-                <Text style={[styles.item, styles.logout]}>Log out</Text>
+                <Text style={[styles.item, styles.logout]}>{tr('settings.logOut')}</Text>
               </Pressable>
             </>
           )}
@@ -734,8 +734,8 @@ function ViewerSettings() {
 
 function formatDeletionDate(iso: string): string {
   const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return 'the scheduled date';
-  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
+  if (Number.isNaN(d.getTime())) return tr('settings.scheduledDate');
+  return formatDate(d, { day: 'numeric', month: 'long', year: 'numeric' });
 }
 
 const styles = StyleSheet.create({
@@ -797,7 +797,7 @@ const styles = StyleSheet.create({
   item: { ...t.body, color: color.ink },
   logout: { color: color.signal, fontWeight: '700' },
   langRow: {
-    flexDirection: 'row', alignItems: 'center',
+    flexDirection: 'row', alignItems: 'center', gap: space.md,
     backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze,
     borderRadius: radius.md, paddingHorizontal: space.lg, paddingVertical: space.md,
   },
@@ -805,3 +805,36 @@ const styles = StyleSheet.create({
   langRowValue: { ...t.small, color: color.mute, fontSize: 12, marginTop: 2 },
   langChevron: { fontSize: 22, color: color.mute, lineHeight: 26 },
 });
+
+/** A row is known by the key of its label, whatever the language. The others are rows that no list shows at the moment. */
+type Row = Extract<MessageKey, `settings.${string}`>
+  | 'closeFriends' | 'hideCurrentLocation' | 'nearbyVisibility' | 'messagePermissions' | 'privateAccount' | 'hideUpcomingTrips';
+
+/** The words on the left are stored on the server and stay English; only what is shown follows the language. */
+const OPTION_LABELS = {
+  beach: 'settings.beach', food: 'settings.food', nightlife: 'settings.nightlife', adventure: 'settings.adventure', culture: 'settings.culture',
+  wellness: 'settings.wellness', photography: 'settings.photography', shopping: 'settings.shopping', luxury: 'settings.luxury', backpacking: 'settings.backpacking',
+  'street food': 'settings.streetFood', seafood: 'settings.seafood', vegetarian: 'settings.vegetarian', vegan: 'settings.vegan',
+  'local cuisine': 'settings.localCuisine', 'fine dining': 'settings.fineDining', coffee: 'settings.coffee',
+  bars: 'settings.bars', clubs: 'settings.clubs', 'live music': 'settings.liveMusic', rooftop: 'settings.rooftop', 'night markets': 'settings.nightMarkets',
+} as const;
+
+/** First on the page, with a globe and the language's own name: somebody who cannot read the rest must find it. */
+function LanguageRow() {
+  const language = LOCALES[appLocale()].nativeName;
+  return (
+    <Pressable
+      style={({ pressed }) => [styles.langRow, pressed && { opacity: layout.pressedOpacity }]}
+      onPress={() => router.push('/settings/language')}
+      accessibilityRole="button"
+      accessibilityLabel={tr('settings.appLanguageIs', { language })}
+      testID="settings-app-language"
+    >
+      <Globe size={icon.s18} color={color.ink} />
+      <View style={{ flex: 1 }}>
+        <Text style={styles.langRowLabel}>{tr('settings.appLanguage')}</Text>
+        <Text style={styles.langRowValue}>{language}</Text>
+      </View>
+    </Pressable>
+  );
+}

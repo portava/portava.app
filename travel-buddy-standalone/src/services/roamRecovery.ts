@@ -3,7 +3,7 @@ import { uuid } from "expo-modules-core";
 import {
   captureObservedOwnerSnapshot,
   type MessagingOwnerRequest,
-} from "./observedOwnerSnapshot.ts";
+} from "./observedOwnerSnapshot.ts"; import { tr } from '../i18n/index.ts';
 
 const draftSlot = (owner: string, scope: string) =>
   "roam.drafts.v1/" +
@@ -60,17 +60,17 @@ export async function submitReviewed<T>(
 ) {
   const owner = pendingRoamOwner(viewer),
     slot = submissionPrefix(owner.ownerId) + submissionKey(submission);
-  if (inFlight.has(slot)) throw Error("This submission is in progress.");
+  if (inFlight.has(slot)) throw Error(tr('gems.thisSubmissionProgress'));
   inFlight.add(slot);
   try {
     const saved = await AsyncStorage.getItem(slot);
     if (retry && saved !== JSON.stringify(submission))
-      throw Error("This saved submission has changed.");
+      throw Error(tr('gems.thisSavedSubmissionHasChanged'));
     if (!retry && saved)
-      throw Error("Review your interrupted submission before sending another.");
-    if (!owner.isCurrent()) throw Error("Sign in again to submit.");
+      throw Error(tr('gems.reviewInterruptedSubmissionBeforeSending'));
+    if (!owner.isCurrent()) throw Error(tr('gems.signAgainSubmit'));
     if (!retry) await AsyncStorage.setItem(slot, JSON.stringify(submission));
-    if (!owner.isCurrent()) throw Error("Sign in again to submit.");
+    if (!owner.isCurrent()) throw Error(tr('gems.signAgainSubmit'));
     const result = await send(submission, owner);
     await AsyncStorage.removeItem(slot);
     return result;
@@ -82,7 +82,7 @@ export async function submitReviewed<T>(
 export async function forgetSubmission(viewer: string, s: RoamSubmission) {
   const owner = pendingRoamOwner(viewer),
     slot = submissionPrefix(viewer) + submissionKey(s);
-  if (inFlight.has(slot)) throw Error("This submission is in progress.");
+  if (inFlight.has(slot)) throw Error(tr('gems.thisSubmissionProgress'));
   inFlight.add(slot);
   try {
     if (
@@ -109,7 +109,7 @@ export function watchRoamRecovery(listener: () => void) {
 export function pendingRoamOwner(expected?: string) {
   const owner = captureObservedOwnerSnapshot();
   if (!owner?.isCurrent() || (expected && expected !== owner.ownerId))
-    throw new Error("Sign in to check this outing.");
+    throw new Error(tr('gems.signCheckOuting'));
   return owner;
 }
 export async function pendingRoamOutings(viewer: string) {
@@ -130,20 +130,20 @@ async function perform<T>(
   const owner = pendingRoamOwner(viewer),
     slot = prefix(owner.ownerId) + outing;
   if (inFlight.has(slot))
-    throw new Error("This outing request is still being checked.");
+    throw new Error(tr('gems.thisOutingRequestStillBeingChecked'));
   inFlight.add(slot);
   try {
     const saved = await AsyncStorage.getItem(slot);
-    if (!owner.isCurrent()) throw new Error("Sign in to check this outing.");
+    if (!owner.isCurrent()) throw new Error(tr('gems.signCheckOuting'));
     if (resolve && !saved)
-      throw new Error("This interruption has already been checked.");
+      throw new Error(tr('gems.thisInterruptionHasAlreadyBeenChecked'));
     if (!resolve && saved)
       throw new Error(
-        "Check the interrupted request before sending another action.",
+        tr('gems.checkInterruptedRequestBeforeSending'),
       );
     const key = saved ?? uuid.v4();
     if (!resolve) await AsyncStorage.setItem(slot, key);
-    if (!owner.isCurrent()) throw new Error("Sign in to check this outing.");
+    if (!owner.isCurrent()) throw new Error(tr('gems.signCheckOuting'));
     const result = await work(key, owner);
     await AsyncStorage.removeItem(slot);
     return result;

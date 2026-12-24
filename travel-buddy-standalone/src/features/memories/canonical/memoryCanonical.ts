@@ -18,7 +18,7 @@
  * absent field is "not available", null is "unknown" (a legacy Memory). The
  * screens never guess one.
  */
-import { freshToken } from '../../../services/apiToken.ts';
+import { freshToken } from '../../../services/apiToken.ts'; import { countryName, isolate, placeWithCountry, tr } from '../../../i18n/index.ts';
 
 /** Spec §4, in the spec's order. The server's MEMORY_TYPES holds the same thirteen. */
 export const MEMORY_TYPES = [
@@ -28,9 +28,9 @@ export const MEMORY_TYPES = [
 export type MemoryType = (typeof MEMORY_TYPES)[number];
 
 export const MEMORY_TYPE_LABELS: Readonly<Record<MemoryType, string>> = {
-  PLACE: 'Place', PERSON: 'Person', MOMENT: 'Moment', EPISODE: 'Episode', TRIP: 'Trip',
-  EVENT: 'Event', MILESTONE: 'Milestone', CREW: 'Crew', DISCOVERY: 'Discovery', ROUTE: 'Route',
-  EXPERIENCE: 'Experience', FIRST: 'A first', REUNION: 'Reunion',
+  PLACE: tr('memories.typePlace'), PERSON: tr('memories.typePerson'), MOMENT: tr('memories.typeMoment'), EPISODE: tr('memories.typeEpisode'), TRIP: tr('memories.trip'),
+  EVENT: tr('memories.typeEvent'), MILESTONE: tr('memories.typeMilestone'), CREW: tr('memories.typeCrew'), DISCOVERY: tr('memories.typeDiscovery'), ROUTE: tr('memories.typeRoute'),
+  EXPERIENCE: tr('memories.typeExperience'), FIRST: tr('memories.aFirst'), REUNION: tr('memories.typeReunion'),
 };
 
 export function isMemoryType(v: unknown): v is MemoryType {
@@ -63,7 +63,7 @@ export async function fetchMemoryTypes(): Promise<MemoryTypesAvailability> {
       return { ok: false, message: m };
     }
     if (typeof json.enabled !== 'boolean' || !Array.isArray(json.types)) {
-      return { ok: false, message: 'The server answered in a shape this app does not understand.' };
+      return { ok: false, message: tr('memories.theServerAnsweredShapeAppDoesNot') };
     }
     const types = (json.types as unknown[]).filter(isMemoryType);
     return { ok: true, enabled: json.enabled, types, defaultType: isMemoryType(json.defaultType) ? json.defaultType : null };
@@ -90,8 +90,14 @@ export function memoryPlaceLine(m: {
   locationCity?: string | null;
   locationCountry?: string | null;
 }): string {
-  const where = [m.locationCity, m.locationCountry].filter(Boolean).join(', ');
+  const where = placeWithCountry(m.locationCity, m.locationCountry); const stored = [m.locationCity, m.locationCountry].filter(Boolean).join(', '); // compared as stored: `where` is in the person's language
   const name = (m.placeDisplayNameAtOccurrence ?? '').trim();
-  if (!name) return where;
-  return where && where !== name ? `${name} · ${where}` : name;
+  if (!name || name === stored) return where;
+  return where ? `${isolate(name)} · ${isolate(where)}` : name;
+}
+
+/** A picked place as the person reads it: the country at its end in their language. For the screen only, the place itself is what is stored. */
+export function shownPlace({ displayName, country }: { displayName: string; country?: string | null }): string {
+  if (country && displayName === country) return countryName(country);
+  return country && displayName.endsWith(`, ${country}`) ? `${displayName.slice(0, -country.length)}${countryName(country)}` : displayName;
 }

@@ -56,7 +56,7 @@ import {
 import {
   MAP_OBJECT_KINDS,
   type MapObjectKind,
-} from '../../../types/mapObjects.ts';
+} from '../../../types/mapObjects.ts'; import { tr } from '../../../i18n/index.ts';
 
 // ── Layer identity (§16) ───────────────────────────────────────────────────────
 
@@ -323,36 +323,36 @@ function resolveContextual(
     case 'people': {
       // §12 Locate My Friends is the mode built for this layer.
       if (ctx.mode === 'LOCATE_FRIENDS') {
-        return { visible: true, reason: 'Locate My Friends is active' };
+        return { visible: true, reason: tr('map.locateMyFriendsActive') };
       }
       // §17: World and City render neighbourhoods and zones, not individuals.
       const sharing = ctx.sharingPresenceCount ?? 0;
       if (sharing > 0 && (ctx.zoomBand === 'district' || ctx.zoomBand === 'street' || ctx.zoomBand === 'venue')) {
-        return { visible: true, reason: 'People are sharing presence nearby' };
+        return { visible: true, reason: tr('map.peopleSharingPresenceNearby') };
       }
       if (sharing > 0) {
-        return { visible: false, reason: 'Zoom in to see people sharing presence' };
+        return { visible: false, reason: tr('map.zoomSeePeopleSharingPresence') };
       }
-      return { visible: false, reason: 'Nobody is sharing presence here' };
+      return { visible: false, reason: tr('map.nobodySharingPresenceHere') };
     }
 
     case 'trip': {
-      if (ctx.mode === 'TRIP') return { visible: true, reason: 'Trip Map is active' };
-      if (ctx.tripActive) return { visible: true, reason: 'Trip in progress' };
-      return { visible: false, reason: 'No active trip' };
+      if (ctx.mode === 'TRIP') return { visible: true, reason: tr('map.tripMapIsActive') };
+      if (ctx.tripActive) return { visible: true, reason: tr('map.tripInProgress') };
+      return { visible: false, reason: tr('map.noActiveTrip') };
     }
 
     case 'crowd_flow': {
-      if (ctx.mode === 'CROWD_FLOW') return { visible: true, reason: 'Crowd Flow mode is active' };
+      if (ctx.mode === 'CROWD_FLOW') return { visible: true, reason: tr('map.crowdFlowModeActive') };
       // §17 City band: "major flow". Flow arrows are noise when nothing moves,
       // and unreadable at street/venue scale, so they earn their place only in
       // a crowded city/district viewport.
       const crowded = ctx.density === 'dense' || ctx.density === 'very_dense';
       if (crowded && (ctx.zoomBand === 'city' || ctx.zoomBand === 'district')) {
-        return { visible: true, reason: 'Heavy movement in this area' };
+        return { visible: true, reason: tr('map.heavyMovementArea') };
       }
-      if (crowded) return { visible: false, reason: 'Flow is shown at city and district zoom' };
-      return { visible: false, reason: 'Not enough movement to show flow' };
+      if (crowded) return { visible: false, reason: tr('map.flowShownCityDistrictZoom') };
+      return { visible: false, reason: tr('map.notEnoughMovementShowFlow') };
     }
 
     case 'world_intelligence': {
@@ -361,14 +361,14 @@ function resolveContextual(
       // activity zones, major events, major flow". A continent-scale pulse cell
       // and a city→city edge belong to exactly those two bands and are
       // meaningless below them — a district viewport is smaller than one cell.
-      if (ctx.zoomBand === 'world') return { visible: true, reason: 'Zoomed out to the world view' };
-      if (ctx.zoomBand === 'city') return { visible: true, reason: 'City view — city rhythm and movement' };
-      return { visible: false, reason: 'Zoom out to see world activity' };
+      if (ctx.zoomBand === 'world') return { visible: true, reason: tr('map.zoomedOutWorldView') };
+      if (ctx.zoomBand === 'city') return { visible: true, reason: tr('map.cityViewCityRhythmMovement') };
+      return { visible: false, reason: tr('map.zoomOutSeeWorldActivity') };
     }
 
     default:
       // Unreachable for the declared defaults; fail closed rather than guess.
-      return { visible: false, reason: 'No automatic rule for this layer' };
+      return { visible: false, reason: tr('map.noAutomaticRuleLayer') };
   }
 }
 
@@ -400,7 +400,7 @@ export function resolveLayers(
         visible: true,
         source: 'forced',
         defaultState,
-        reason: 'Safety always takes precedence and cannot be switched off',
+        reason: tr('map.safetyAlwaysTakesPrecedenceCannotSwitched'),
       };
       continue;
     }
@@ -412,7 +412,7 @@ export function resolveLayers(
         visible: choice === 'on',
         source: 'user',
         defaultState,
-        reason: choice === 'on' ? 'You turned this on' : 'You turned this off',
+        reason: choice === 'on' ? tr('map.youTurnedThisOn') : tr('map.youTurnedThisOff'),
       };
       continue;
     }
@@ -428,7 +428,7 @@ export function resolveLayers(
       visible: defaultState === 'on',
       source: 'default',
       defaultState,
-      reason: defaultState === 'on' ? 'On by default' : 'Off by default',
+      reason: defaultState === 'on' ? tr('map.onByDefault') : tr('map.offByDefault'),
     };
   }
 
@@ -542,21 +542,21 @@ export type LegendGlyph = (typeof LEGEND_GLYPHS)[number];
 
 /** §6's own words for what each visual means. */
 export const LEGEND_MEANINGS: Record<LegendGlyph, string> = {
-  soft_fill: 'Current aggregate activity',
-  pulsing_outline: 'Meaningful recent change',
-  dashed_boundary: 'Predicted state or forecast zone',
-  arrows: 'Aggregate crowd flow',
-  marker: 'Place',
-  star: 'Compass Pick / high-value recommendation',
-  gem: 'Hidden Gem',
-  event_icon: 'Time-bound event',
-  group_icon: 'Aggregate social opportunity',
-  avatar: 'Permitted identified presence only',
-  ring: 'Approximate location',
-  checkpoint_pin: 'Meeting point',
-  shield: 'Safety context',
-  gold_marker: 'Saved / Passport / Memory',
-  blue_dot: 'Current user',
+  soft_fill: tr('map.currentAggregateActivity'),
+  pulsing_outline: tr('map.meaningfulRecentChange'),
+  dashed_boundary: tr('map.predictedStateForecastZone'),
+  arrows: tr('map.aggregateCrowdFlow'),
+  marker: tr('map.place'),
+  star: tr('map.compassPickHighValueRecommendation'),
+  gem: tr('map.hiddenGem2'),
+  event_icon: tr('map.timeBoundEvent'),
+  group_icon: tr('map.aggregateSocialOpportunity'),
+  avatar: tr('map.permittedIdentifiedPresenceOnly'),
+  ring: tr('map.approximateLocation'),
+  checkpoint_pin: tr('map.meetingPoint'),
+  shield: tr('map.safetyContext'),
+  gold_marker: tr('map.savedPassportMemory'),
+  blue_dot: tr('map.currentUser'),
 };
 
 export interface LayerMeta {
@@ -573,99 +573,99 @@ export interface LayerMeta {
 export const LAYER_META: Record<MapLayerId, LayerMeta> = {
   live_activity: {
     id: 'live_activity',
-    label: 'Live Activity',
-    description: 'Activity zones and what is changing right now',
+    label: tr('map.liveActivity'),
+    description: tr('map.activityZonesWhatChangingRightNow'),
     accent: '#FF4D2E',
     glyphs: ['soft_fill', 'pulsing_outline', 'dashed_boundary'],
   },
   people: {
     id: 'people',
-    label: 'People',
-    description: 'Permitted presence — approximate unless shared precisely',
+    label: tr('map.people'),
+    description: tr('map.permittedPresenceApproximateUnlessShared'),
     accent: '#22C55E',
     glyphs: ['group_icon', 'avatar', 'ring'],
   },
   events: {
     id: 'events',
-    label: 'Events',
-    description: 'Time-bound events happening in view',
+    label: tr('map.eventsTitle'),
+    description: tr('map.timeBoundEventsHappeningView'),
     accent: '#FB923C',
     glyphs: ['event_icon'],
   },
   trip: {
     id: 'trip',
-    label: 'Trip',
-    description: 'Your itinerary, stops, crew and meeting points',
+    label: tr('map.trip'),
+    description: tr('map.yourItineraryStopsCrewMeetingPoints'),
     accent: '#60A5FA',
     glyphs: ['checkpoint_pin', 'marker'],
   },
   buddies: {
     id: 'buddies',
-    label: 'Buddies',
-    description: 'Areas where local buddies are available',
+    label: tr('map.buddiesTitle'),
+    description: tr('map.areasWhereLocalBuddiesAvailable'),
     accent: '#2DD4BF',
     glyphs: ['group_icon'],
   },
   saved: {
     id: 'saved',
-    label: 'Saved',
-    description: 'Places you saved and Passport entries',
+    label: tr('map.savedTitle'),
+    description: tr('map.placesSavedPassportEntries'),
     accent: '#D4A017',
     glyphs: ['gold_marker'],
   },
   crowd_flow: {
     id: 'crowd_flow',
-    label: 'Crowd Flow',
-    description: 'Where people are moving, in aggregate',
+    label: tr('map.crowdFlow'),
+    description: tr('map.wherePeopleMovingAggregate'),
     accent: '#38BDF8',
     glyphs: ['arrows'],
   },
   hidden_gems: {
     id: 'hidden_gems',
-    label: 'Hidden Gems',
-    description: 'Community gems, at the precision their sharer allowed',
+    label: tr('map.hiddenGemsTitle'),
+    description: tr('map.communityGemsPrecisionTheirSharerAllowed'),
     accent: '#A78BFA',
     glyphs: ['gem'],
   },
   safety: {
     id: 'safety',
-    label: 'Safety',
-    description: 'Safety and access context — always shown',
+    label: tr('map.safety'),
+    description: tr('map.safetyAccessContextAlwaysShown'),
     accent: '#F87171',
     glyphs: ['shield'],
   },
   transport: {
     id: 'transport',
-    label: 'Transport',
-    description: 'Transit and transport context on the base map',
+    label: tr('map.transport'),
+    description: tr('map.transitTransportContextBaseMap'),
     accent: '#94A3B8',
     glyphs: ['marker'],
   },
   memories: {
     id: 'memories',
-    label: 'Memories',
-    description: 'Your own moments, pinned where they happened',
+    label: tr('map.memories'),
+    description: tr('map.yourOwnMomentsPinnedWhereTheyHappened'),
     accent: '#F0A6C6',
     glyphs: ['gold_marker'],
   },
   relevant_places: {
     id: 'relevant_places',
-    label: 'Relevant Places',
-    description: 'Places Portava thinks are relevant to you now',
+    label: tr('map.relevantPlaces'),
+    description: tr('map.placesPortavaThinksRelevantNow'),
     accent: '#F59E0B',
     glyphs: ['marker', 'star'],
   },
   world_intelligence: {
     id: 'world_intelligence',
-    label: 'World Pulse',
-    description: 'Where the world is active, how travellers move between cities, and a city\u2019s rhythm \u2014 aggregate only',
+    label: tr('map.worldPulse'),
+    description: tr('map.whereWorldActiveHowTravellersMoveBetween'),
     accent: '#38BDF8',
     glyphs: ['soft_fill', 'arrows'],
   },
   my_cities: {
     id: 'my_cities',
-    label: 'My Cities',
-    description: 'Your own history in the cities you have been to \u2014 only you can see this',
+    label: tr('map.myCities'),
+    description: tr('map.yourOwnHistoryCitiesHaveBeenOnly'),
     accent: '#FBBF24',
     glyphs: ['gold_marker'],
   },

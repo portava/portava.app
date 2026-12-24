@@ -14,7 +14,7 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { MapPin, Navigation, EyeOff, Lock } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../theme/tokens.ts';
+import { color, space, radius, type as t } from '../theme/tokens.ts'; import { tr } from '../i18n/index.ts';
 
 export type LocationChipVariant =
   | 'current_city'
@@ -77,7 +77,7 @@ function resolveAppearance(
     case 'current_city':
       return {
         Icon: MapPin,
-        text: label ?? 'Unknown city',
+        text: label ?? tr('discovery.unknownCity'),
         iconColor: muted ? color.faint : color.signal,
         textColor: muted ? color.faint : color.mute,
       };
@@ -85,7 +85,7 @@ function resolveAppearance(
     case 'neighborhood':
       return {
         Icon: MapPin,
-        text: sublabel && label ? `${sublabel}, ${label}` : (label ?? sublabel ?? 'Neighborhood'),
+        text: sublabel && label ? `${sublabel}, ${label}` : (label ?? sublabel ?? tr('discovery.neighborhood')),
         iconColor: muted ? color.faint : color.deep,
         textColor: muted ? color.faint : color.mute,
       };
@@ -93,7 +93,7 @@ function resolveAppearance(
     case 'near_me':
       return {
         Icon: Navigation,
-        text: 'Near me',
+        text: tr('discovery.nearMe'),
         iconColor: muted ? color.faint : color.signal,
         textColor: muted ? color.faint : color.mute,
       };
@@ -101,7 +101,7 @@ function resolveAppearance(
     case 'trip_city':
       return {
         Icon: MapPin,
-        text: label ? `Going to ${label}` : 'Trip destination',
+        text: label ? tr('discovery.goingTo', { label }) : tr('discovery.tripDestination'),
         iconColor: muted ? color.faint : color.deep,
         textColor: muted ? color.faint : color.mute,
       };
@@ -109,7 +109,7 @@ function resolveAppearance(
     case 'approx_distance':
       return {
         Icon: Navigation,
-        text: label ?? 'Nearby',
+        text: label ?? tr('discovery.nearby'),
         iconColor: muteColor,
         textColor: muteColor,
       };
@@ -117,7 +117,7 @@ function resolveAppearance(
     case 'location_hidden':
       return {
         Icon: EyeOff,
-        text: 'Location hidden',
+        text: tr('discovery.locationHidden'),
         iconColor: color.faint,
         textColor: color.faint,
       };
@@ -125,7 +125,7 @@ function resolveAppearance(
     case 'exact_private':
       return {
         Icon: Lock,
-        text: 'Exact location private',
+        text: tr('discovery.exactLocationPrivate'),
         iconColor: color.faint,
         textColor: color.faint,
       };

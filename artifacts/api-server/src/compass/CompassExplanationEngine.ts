@@ -33,7 +33,7 @@
  */
 
 import { createHmac } from "node:crypto";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { tr, type MessageKey, type ServerLocale } from "../i18n/index.js"; import { placeWord } from "../lib/placeWords.js";
 
 // ── Explanation key constants ─────────────────────────────────────────────────
 // Use these instead of raw string literals to avoid typos and enable
@@ -186,11 +186,11 @@ function fillTemplate(
 export async function resolveExplanation(
   explanationKey: string,
   db:             SupabaseClient | null = null,
-  city:           string | null        = null,
+  city:           string | null        = null, locale: ServerLocale = "en",
 ): Promise<string> {
   // Privacy rule — never reveal the real reason for sensitive keys
   if (isSensitiveKey(explanationKey)) {
-    return GENERIC_INELIGIBLE;
+    return tr(locale, "compassWhy.ineligible");
   }
 
   // DB override lookup (non-fatal)
@@ -203,15 +203,15 @@ export async function resolveExplanation(
         .maybeSingle();
 
       if (data) {
-        if ((data as any).is_sensitive) return GENERIC_INELIGIBLE;
-        const tpl = (data as any).template as string;
+        if ((data as any).is_sensitive) return tr(locale, "compassWhy.ineligible");
+        const tpl = (data as any).template as string; if (locale !== "en") return explanationForReader(locale, explanationKey, city); // a template from the database exists in English only
         const { section, itemType } = extractParts(explanationKey);
         return fillTemplate(tpl, itemType, section, city ?? undefined);
       }
     } catch { /* non-fatal — fall through to built-in map */ }
   }
 
-  const { section, itemType, modifier } = extractParts(explanationKey);
+  const { section, itemType, modifier } = extractParts(explanationKey); if (locale !== "en") return explanationForReader(locale, explanationKey, city);
 
   // 1. Try full modifier suffix match (e.g. ":fair_exposure")
   if (modifier) {
@@ -325,4 +325,22 @@ export function decodeRecommendationToken(
   } catch {
     return null;
   }
+}
+
+const TYPE_KEYS: Record<string, MessageKey> = {
+  user: "compassWhy.typeUser", traveler: "compassWhy.typeUser", buddy: "compassWhy.typeBuddy", event: "compassWhy.typeEvent",
+  post: "compassWhy.typePost", suggestion: "compassWhy.typeSuggestion", stamp: "compassWhy.typeStamp", guide: "compassWhy.typeGuide",
+};
+const WITHOUT_CITY: Record<string, string> = { local: "localYourCity", returning_creator_active: "returningYourCity" };
+
+/** The built-in templates in another language, looked up the same way: what set the pick apart, then its section. */
+function explanationForReader(locale: ServerLocale, explanationKey: string, city: string | null): string {
+  const { section, itemType, modifier } = extractParts(explanationKey);
+  const type = TYPE_KEYS[itemType] ? tr(locale, TYPE_KEYS[itemType]!) : placeWord(locale, itemType);
+  for (const part of [modifier, section]) {
+    const key = `compassWhy.${(!city && WITHOUT_CITY[part]) || part}` as MessageKey;
+    const text = tr(locale, key, { type, city });
+    if (text !== key) return text;
+  }
+  return tr(locale, "compassWhy.generic");
 }

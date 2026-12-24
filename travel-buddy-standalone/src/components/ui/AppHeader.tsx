@@ -27,8 +27,8 @@ import Animated from 'react-native-reanimated';
 import type { AnimatedStyle } from 'react-native-reanimated';
 import type { ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ChevronLeft, X, MoreHorizontal } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { X, MoreHorizontal } from 'lucide-react-native'; import { ChevronLeft } from '../icons/directional.tsx';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 /** Exported so overlay consumers (e.g. media mode selector) can offset content. */
 export const OVERLAY_HEADER_HEIGHT = 44;
@@ -140,7 +140,7 @@ export function AppHeader({
             style={[s.sheetItem, s.sheetCancel]}
             onPress={() => setOverflowOpen(false)}
           >
-            <Text style={s.sheetCancelLabel}>Cancel</Text>
+            <Text style={s.sheetCancelLabel}>{tr('common.cancel')}</Text>
           </TouchableOpacity>
         </View>
       </Pressable>
@@ -172,7 +172,7 @@ export function AppHeader({
           onPress={() => setOverflowOpen(true)}
           hitSlop={8}
           accessibilityRole="button"
-          accessibilityLabel="More options"
+          accessibilityLabel={tr('ui.moreOptions')}
         >
           <MoreHorizontal size={22} color={overflowIconColor} />
         </Pressable>
@@ -223,7 +223,7 @@ export function AppHeader({
                   onPress={onBack}
                   hitSlop={8}
                   style={s.backBtn}
-                  accessibilityLabel="Back"
+                  accessibilityLabel={tr('common.back')}
                   accessibilityRole="button"
                 >
                   <ChevronLeft size={26} color={color.ink} />
@@ -253,7 +253,7 @@ export function AppHeader({
             style={s.searchInput}
             value={searchProps?.value ?? ''}
             onChangeText={searchProps?.onChangeText}
-            placeholder={searchProps?.placeholder ?? 'Search…'}
+            placeholder={searchProps?.placeholder ?? tr('ui.search')}
             placeholderTextColor={color.faint}
             returnKeyType="search"
             autoCorrect={false}
@@ -264,9 +264,9 @@ export function AppHeader({
           <Pressable
             style={s.cancelBtn}
             onPress={searchProps?.onCancel}
-            accessibilityLabel="Cancel search"
+            accessibilityLabel={tr('ui.cancelSearch')}
           >
-            <Text style={s.cancelText}>Cancel</Text>
+            <Text style={s.cancelText}>{tr('common.cancel')}</Text>
           </Pressable>
         </View>
       </View>
@@ -285,7 +285,7 @@ export function AppHeader({
                 <Pressable
                   onPress={onBack}
                   hitSlop={8}
-                  accessibilityLabel="Close"
+                  accessibilityLabel={tr('common.close')}
                   accessibilityRole="button"
                 >
                   <X size={24} color={color.ink} />
@@ -316,7 +316,7 @@ export function AppHeader({
               <Pressable
                 onPress={onBack}
                 hitSlop={8}
-                accessibilityLabel="Back"
+                accessibilityLabel={tr('common.back')}
                 accessibilityRole="button"
               >
                 <ChevronLeft size={26} color="#fff" />
@@ -383,7 +383,7 @@ const s = StyleSheet.create({
     justifyContent: 'center',
   },
   backBtn: {
-    marginLeft: -6,
+    marginStart: -6,
   },
   barTitleWrap: {
     flex: 1,

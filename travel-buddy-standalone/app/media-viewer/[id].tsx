@@ -34,7 +34,7 @@ import {
   Platform,
   type ViewToken,
 } from 'react-native';
-import { Avatar } from '../../src/components/ui/Avatar';
+import { Avatar } from '../../src/components/ui/Avatar'; import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx';
 import { CachedImage } from '../../src/components/CachedImage';
 import { useLocalSearchParams, router } from 'expo-router';
 import { Video, ResizeMode } from 'expo-av';
@@ -45,17 +45,17 @@ import {
   MapPin,
   Volume2,
   VolumeX,
-  ChevronLeft,
   Zap,
   Compass,
 } from 'lucide-react-native';
+import { ChevronLeft } from '../../src/components/icons/directional';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { fetchMediaFeedItemById } from '../../src/services/mediaFeed.ts';
 import { VerifiedLocationStamp } from '../../src/components/media/VerifiedLocationStamp.tsx';
 import { useMediaSave } from '../../src/hooks/useMediaSave.ts';
 import { SaveToCollectionSheet } from '../../src/components/SaveToCollectionSheet.tsx';
-import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
+import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts'; import { useOnScreen } from '../../src/hooks/useIsOnScreen.ts';
 import { StampButton } from '../../src/components/stamps/StampButton.tsx';
 import { recordMediaShare } from '../../src/services/mediaInteractions.ts'; import { UNREAD_COUNT_MARK, unreadCountLabel } from '../../src/lib/unreadCount.ts';
 import { MediaCommentSheet } from '../../src/components/media/MediaCommentSheet.tsx';
@@ -65,7 +65,7 @@ import {
   type ViewerContextItem,
 } from '../../src/lib/viewerContext.ts';
 import { formatLocationLabel } from '../../src/lib/formatPlaceLabel.ts';
-import { PortavaShareIcon } from '../../src/components/icons/PortavaShareIcon.tsx';
+import { PortavaShareIcon } from '../../src/components/icons/PortavaShareIcon.tsx'; import { tr, withoutMarks } from '../../src/i18n/index.ts';
 import { color, space, type as t, radius, avatar, dot} from '../../src/theme/tokens.ts';
 import { useSession } from '../../src/context/SessionContext.tsx';
 import { PlaceQuickActions } from '../../src/components/PlaceQuickActions.tsx';
@@ -133,8 +133,8 @@ function mapMediaFeedItem(item: import('../../src/types/media.ts').MediaFeedItem
 
 function fmtCount(n: number): string {
   if (n < 1000) return String(n);
-  if (n < 1_000_000) return `${(n / 1000).toFixed(1).replace(/\.0$/, '')}K`;
-  return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+  if (n < 1_000_000) return formatCompact((n / 1000).toFixed(1).replace(/\.0$/, ''), 'K');
+  return formatCompact((n / 1_000_000).toFixed(1).replace(/\.0$/, ''), 'M');
 }
 
 // ── Viewer overlay ────────────────────────────────────────────────────────────
@@ -201,7 +201,7 @@ function ViewerOverlay({
           style={ov.iconBtn}
           onPress={onClose}
           accessibilityRole="button"
-          accessibilityLabel="Close"
+          accessibilityLabel={tr('common.close')}
           hitSlop={8}
         >
           <ChevronLeft size={22} color="#fff" strokeWidth={2.5} />
@@ -212,7 +212,7 @@ function ViewerOverlay({
             style={ov.iconBtn}
             onPress={onMuteToggle}
             accessibilityRole="button"
-            accessibilityLabel={isMuted ? 'Unmute' : 'Mute'}
+            accessibilityLabel={isMuted ? tr('media.soundOn') : tr('media.soundOff')}
             hitSlop={8}
           >
             {isMuted
@@ -316,33 +316,33 @@ function ViewerOverlay({
           ) : null}
 
           {/* Comment */}
-          <Pressable style={ov.actionBtn} onPress={onComment} hitSlop={6} accessibilityRole="button" accessibilityLabel="Comment">
+          <Pressable style={ov.actionBtn} onPress={onComment} hitSlop={6} accessibilityRole="button" accessibilityLabel={tr('common.comment')}>
             <MessageCircle size={28} color="#fff" strokeWidth={1.8} />
-            {commentCount === null ? <Text style={ov.actionCount} accessibilityLabel={unreadCountLabel('Comment')}>{UNREAD_COUNT_MARK}</Text> : commentCount > 0 ? <Text style={ov.actionCount}>{fmtCount(commentCount)}</Text> : null}
+            {commentCount === null ? <Text style={ov.actionCount} accessibilityLabel={unreadCountLabel(tr('common.comment'))}>{UNREAD_COUNT_MARK}</Text> : commentCount > 0 ? <Text style={ov.actionCount}>{fmtCount(commentCount)}</Text> : null}
           </Pressable>
 
           {/* Save */}
-          <Pressable style={ov.actionBtn} onPress={onSave} hitSlop={6} accessibilityRole="button" accessibilityLabel={isSaved ? 'Unsave' : 'Save'}>
+          <Pressable style={ov.actionBtn} onPress={onSave} hitSlop={6} accessibilityRole="button" accessibilityLabel={isSaved ? tr('media.unsave') : tr('common.save')}>
             <Bookmark size={28} color={isSaved ? color.signal : '#fff'} fill={isSaved ? color.signal : 'transparent'} strokeWidth={isSaved ? 0 : 1.8} />
-            {saveCount === null ? <Text style={ov.actionCount} accessibilityLabel={unreadCountLabel('Save')}>{UNREAD_COUNT_MARK}</Text> : saveCount > 0 ? <Text style={ov.actionCount}>{fmtCount(saveCount)}</Text> : null}
+            {saveCount === null ? <Text style={ov.actionCount} accessibilityLabel={unreadCountLabel(tr('common.save'))}>{UNREAD_COUNT_MARK}</Text> : saveCount > 0 ? <Text style={ov.actionCount}>{fmtCount(saveCount)}</Text> : null}
           </Pressable>
 
           {/* Stamp count — creator-only analytics signal */}
           {isOwner && stampItCount !== null && stampItCount > 0 ? ( /* unread (§47): the creator-only vanity count is not drawn, as at 0 */
-            <View style={ov.actionBtn} pointerEvents="none" accessibilityLabel={`${stampItCount} stamps`}>
+            <View style={ov.actionBtn} pointerEvents="none" accessibilityLabel={tr('media.stampCount', { count: stampItCount })}>
               <Zap size={26} color="rgba(255,220,80,0.9)" fill="rgba(255,220,80,0.9)" strokeWidth={0} />
               <Text style={ov.actionCount}>{fmtCount(stampItCount)}</Text>
             </View>
           ) : null}
 
           {/* Share */}
-          <Pressable style={ov.actionBtn} onPress={onShare} hitSlop={6} accessibilityRole="button" accessibilityLabel="Share this media">
+          <Pressable style={ov.actionBtn} onPress={onShare} hitSlop={6} accessibilityRole="button" accessibilityLabel={tr('media.shareThisMedia')}>
             <PortavaShareIcon size={26} color="#fff" />
           </Pressable>
 
           {/* Media v2 action rail entry — additive, only when the World shell is on */}
           {showActions && onActions ? (
-            <Pressable style={ov.actionBtn} onPress={onActions} hitSlop={6} accessibilityRole="button" accessibilityLabel="More actions">
+            <Pressable style={ov.actionBtn} onPress={onActions} hitSlop={6} accessibilityRole="button" accessibilityLabel={tr('media.moreActions')}>
               <Compass size={28} color="#fff" strokeWidth={1.8} />
             </Pressable>
           ) : null}
@@ -390,7 +390,7 @@ const ov = StyleSheet.create({
   leftCol: {
     flex: 1,
     gap: 6,
-    paddingRight: space.sm, padding: space.sm, borderRadius: radius.md, backgroundColor: 'rgba(17,17,15,0.71)', // census-media §31.13: an ink backing under the left column (the gradient is kept, and not relied on); 0.71 is set by the handle in onInkMute
+    paddingEnd: space.sm, padding: space.sm, borderRadius: radius.md, backgroundColor: 'rgba(17,17,15,0.71)', // census-media §31.13: an ink backing under the left column (the gradient is kept, and not relied on); 0.71 is set by the handle in onInkMute
   },
   authorRow: {
     flexDirection: 'row',
@@ -471,20 +471,20 @@ interface ViewerPageProps {
 }
 
 function ViewerPage({ item, isActive, isMuted, postData, unread, onRetry }: ViewerPageProps) {
-  const videoRef = useRef<InstanceType<typeof Video>>(null);
+  const videoRef = useRef<InstanceType<typeof Video>>(null); const inFront = useOnScreen(); // under a page that was opened from here it waits, without a sound, where it is
   const [showPoster, setShowPoster] = useState(true);
 
   // Autoplay/pause based on active state
   useEffect(() => {
     if (item.mediaType !== 'video') return;
     if (isActive) {
-      videoRef.current?.playAsync().catch(() => {});
+      (inFront ? videoRef.current?.playAsync() : videoRef.current?.pauseAsync())?.catch(() => {});
     } else {
       videoRef.current?.pauseAsync().catch(() => {});
       videoRef.current?.setPositionAsync(0).catch(() => {});
       setShowPoster(true);
     }
-  }, [isActive, item.mediaType]);
+  }, [isActive, inFront, item.mediaType]);
 
   // Media URL: from full post data when available, thumbnail for images
   const mediaUrl = postData?.mediaUrl
@@ -512,7 +512,7 @@ function ViewerPage({ item, isActive, isMuted, postData, unread, onRetry }: View
             source={{ uri: mediaUrl }}
             style={pg.video}
             resizeMode={ResizeMode.CONTAIN}
-            shouldPlay={isActive}
+            shouldPlay={isActive && inFront}
             isLooping
             isMuted={isMuted}
             useNativeControls={false}
@@ -553,7 +553,7 @@ const pg = StyleSheet.create({
   video: {
     position: 'absolute',
     top: 0,
-    left: 0,
+    start: 0,
     width: SCREEN_W,
     height: SCREEN_H,
   },
@@ -674,7 +674,7 @@ function MediaViewerForSession() {
     const item = items[activeIndex];
     if (!item) return;
     try {
-      await Share.share({ message: 'Check this out on Portava!' });
+      await Share.share({ message: withoutMarks(tr('system.shareThis')) });
       recordMediaShare(item.id, 'native').catch(() => {});
     } catch { /* dismissed */ }
   }, [activeIndex, items]);
@@ -695,8 +695,8 @@ function MediaViewerForSession() {
 
   if (items.length === 0) {
     return (
-      <View style={ms.screen}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Close media viewer"
+      <View style={ms.screen}><FrontStatusBar style="light" />
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('media.closeMediaViewer')}
           style={[ms.closeBtn, { top: insets.top + 12 }]}
           onPress={handleClose}
           hitSlop={8}
@@ -705,7 +705,7 @@ function MediaViewerForSession() {
             <X size={20} color={color.onInk} strokeWidth={2.5} />
           </View>
         </Pressable>
-        <Text style={ms.errText}>Media not available</Text>
+        <Text style={ms.errText}>{tr('media.mediaNotAvailable')}</Text>
       </View>
     );
   }
@@ -721,7 +721,7 @@ function MediaViewerForSession() {
   const activeIsOwner      = Boolean(activePost && currentUserId && activePost.authorId === currentUserId);
 
   return (
-    <View style={ms.screen}>
+    <View style={ms.screen}><FrontStatusBar style="light" />
       {/* ── Horizontal pager ──────────────────────────────────────── */}
       <FlatList<ViewerContextItem>
         ref={flatListRef}
@@ -827,7 +827,7 @@ const ms = StyleSheet.create({
   },
   closeBtn: {
     position: 'absolute',
-    left: 16,
+    start: 16,
     zIndex: 20,
   },
   closeBtnInner: {
@@ -907,17 +907,17 @@ function pageDotWindow(i: number, active: number, count: number) {
   if ((i === start && start > 0) || (i === end - 1 && end < count)) return PAGE_DOT_EDGE;
   return null;
 }
-import { isVideoRef, derivedVideoPosterRef } from '../../src/lib/media/videoPosterRef.ts'; import { isLoadablePlaybackUri } from '../../src/services/playbackUri.ts'; // 2026-10-24 video playback: the one ref rule
+import { isVideoRef, derivedVideoPosterRef } from '../../src/lib/media/videoPosterRef.ts'; import { isLoadablePlaybackUri } from '../../src/services/playbackUri.ts'; import { formatCompact } from '../../src/i18n/index.ts'; // 2026-10-24 video playback: the one ref rule
 
 // A post that could not be read: said on the page, with a way to try again, instead of a spinner that never ends.
 type UnreadPost = 'gone' | 'failed';
 function UnreadNote({ reason, onRetry }: { reason: UnreadPost; onRetry?: () => void }) {
   return (
     <View style={noteStyles.box} testID="mv-unread">
-      <Text style={noteStyles.text}>{reason === 'gone' ? 'This is not available.' : 'This could not be loaded.'}</Text>
+      <Text style={noteStyles.text}>{reason === 'gone' ? tr('media.thisIsNotAvailable') : tr('media.thisCouldNotLoaded')}</Text>
       {reason === 'failed' && onRetry ? (
-        <Pressable onPress={onRetry} hitSlop={8} accessibilityRole="button" accessibilityLabel="Try again">
-          <Text style={noteStyles.retry}>Try again</Text>
+        <Pressable onPress={onRetry} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr('common.tryAgain')}>
+          <Text style={noteStyles.retry}>{tr('common.tryAgain')}</Text>
         </Pressable>
       ) : null}
     </View>

@@ -21,7 +21,7 @@ import { color, radius, space, type as t } from '../../theme/tokens.ts';
 import {
   endSharedExperience, getSharedExperience, inviteToRememberTogether, leaveSharedExperience, personLabel, withdrawInvitation,
   type SharedExperienceView,
-} from '../../services/memorySharedExperiences.ts';
+} from '../../services/memorySharedExperiences.ts'; import { tr } from '../../i18n/index.ts'; import { nameList } from './social/nameList.ts';
 
 type State = { s: 'loading' } | { s: 'hidden' } | { s: 'error'; message: string } | { s: 'ok'; view: SharedExperienceView };
 
@@ -54,7 +54,7 @@ export function RememberTogetherPanel({ memoryId, viewerId, access }: { memoryId
       <View style={s.box} testID="remember-together-error">
         <Text style={s.body}>{state.message}</Text>
         <Pressable testID="remember-together-retry" style={s.button} accessibilityRole="button" onPress={() => void load()}>
-          <Text style={s.buttonText}>Try again</Text>
+          <Text style={s.buttonText}>{tr('common.tryAgain')}</Text>
         </Pressable>
       </View>
     );
@@ -63,24 +63,24 @@ export function RememberTogetherPanel({ memoryId, viewerId, access }: { memoryId
   const v = state.view;
   const others = v.members.filter((m) => m.userId !== viewerId);
   const confirmThen = (title: string, message: string, action: string, work: () => void) =>
-    Alert.alert(title, message, [{ text: 'Cancel', style: 'cancel' }, { text: action, style: 'destructive', onPress: work }]);
+    Alert.alert(title, message, [{ text: tr('common.cancel'), style: 'cancel' }, { text: action, style: 'destructive', onPress: work }]);
 
   return (
     <View style={s.box} testID="remember-together">
-      <Text style={s.title}>Remember this together</Text>
-      {pending ? <ActivityIndicator accessibilityLabel="Saving decision" testID="remember-together-pending" /> : null}
+      <Text style={s.title}>{tr('memories.rememberThisTogether')}</Text>
+      {pending ? <ActivityIndicator accessibilityLabel={tr('memories.savingDecision')} testID="remember-together-pending" /> : null}
       {v.viewerRole === 'host' ? (
-        <Text style={s.body}>Invite people tagged here. Each of you keeps your own Memory, and nothing is shared until someone accepts.</Text>
+        <Text style={s.body}>{tr('memories.invitePeopleTaggedHereEachKeepsOwn')}</Text>
       ) : null}
       {others.length > 0 ? (
-        <Text style={s.body} testID="remember-together-members">{`Remembered together with ${others.map(personLabel).join(', ')}`}</Text>
+        <Text style={s.body} testID="remember-together-members">{tr('memories.rememberedTogetherWith', { others: nameList(others.map(personLabel)) })}</Text>
       ) : null}
       {v.pending.map((p) => (
         <View key={`pending-${p.userId}`} style={s.row} testID={`remember-together-pending-${p.userId}`}>
-          <Text style={s.body}>{`${personLabel(p)} — invited`}</Text>
+          <Text style={s.body}>{tr('memories.invited', { personLabel: personLabel(p) })}</Text>
           <Pressable disabled={pending} testID={`remember-together-withdraw-${p.userId}`} style={s.linkButton} accessibilityRole="button"
-            onPress={() => void run(() => withdrawInvitation(v.hostMemoryId, p.userId, access), `Invitation to ${personLabel(p)} withdrawn.`)}>
-            <Text style={s.link}>Withdraw</Text>
+            onPress={() => void run(() => withdrawInvitation(v.hostMemoryId, p.userId, access), tr('memories.invitationToWithdrawn', { personLabel: personLabel(p) }))}>
+            <Text style={s.link}>{tr('memories.withdraw')}</Text>
           </Pressable>
         </View>
       ))}
@@ -88,23 +88,23 @@ export function RememberTogetherPanel({ memoryId, viewerId, access }: { memoryId
         <View key={`invitable-${p.userId}`} style={s.row} testID={`remember-together-invitable-${p.userId}`}>
           <Text style={s.body}>{personLabel(p)}</Text>
           <Pressable disabled={pending} testID={`remember-together-invite-${p.userId}`} style={s.linkButton} accessibilityRole="button"
-            onPress={() => void run(() => inviteToRememberTogether(v.hostMemoryId, p.userId, access), `${personLabel(p)} was invited. Nothing is shared unless they accept.`)}>
-            <Text style={s.link}>Invite</Text>
+            onPress={() => void run(() => inviteToRememberTogether(v.hostMemoryId, p.userId, access), tr('memories.wasInvitedNothingSharedUnlessTheyAccept', { personLabel: personLabel(p) }))}>
+            <Text style={s.link}>{tr('common.invite')}</Text>
           </Pressable>
         </View>
       ))}
       {v.viewerRole === 'host' && (v.experienceId !== null || v.pending.length > 0) ? (
         <Pressable disabled={pending} testID="remember-together-end" style={s.button} accessibilityRole="button"
-          onPress={() => confirmThen('End for everyone?', 'Everyone keeps their own Memory. The shared link and every invitation are removed.', 'End',
-            () => void run(() => endSharedExperience(v.hostMemoryId, access), 'Ended. Everyone keeps their own Memory.'))}>
-          <Text style={s.buttonText}>End for everyone</Text>
+          onPress={() => confirmThen(tr('memories.endForEveryone'), tr('memories.everyoneKeepsTheirOwnMemorySharedLink'), tr('memories.endShared'),
+            () => void run(() => endSharedExperience(v.hostMemoryId, access), tr('memories.endedEveryoneKeepsTheirOwnMemory')))}>
+          <Text style={s.buttonText}>{tr('memories.endForEveryone2')}</Text>
         </Pressable>
       ) : null}
       {v.viewerRole === 'participant' && v.experienceId ? (
         <Pressable disabled={pending} testID="remember-together-leave" style={s.button} accessibilityRole="button"
-          onPress={() => confirmThen('Leave?', 'You keep your own Memory. You will no longer be shown as remembering this together.', 'Leave',
-            () => void run(() => leaveSharedExperience(v.experienceId as string, access), 'You left. Your own Memory is unchanged.'))}>
-          <Text style={s.buttonText}>Leave</Text>
+          onPress={() => confirmThen(tr('memories.leaveQuestion'), tr('memories.youKeepOwnMemoryWillNoLonger'), tr('common.leave'),
+            () => void run(() => leaveSharedExperience(v.experienceId as string, access), tr('memories.youLeftOwnMemoryUnchanged')))}>
+          <Text style={s.buttonText}>{tr('common.leave')}</Text>
         </Pressable>
       ) : null}
       {notice ? <Text style={s.notice} accessibilityLiveRegion="polite" testID="remember-together-notice">{notice}</Text> : null}

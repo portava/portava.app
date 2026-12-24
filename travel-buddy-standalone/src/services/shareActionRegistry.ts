@@ -35,7 +35,7 @@
  *
  * `evidence` cites either the §8 line or the production call site.
  */
-import type { ShareActionId, ShareDestination, ShareEntityType } from '../types/models.ts';
+import type { ShareActionId, ShareDestination, ShareEntityType } from '../types/models.ts'; import { tr } from '../i18n/index.ts';
 
 /** Where an action sits relative to the recipient picker in the sheet. */
 export type ShareActionGroup =
@@ -106,11 +106,11 @@ const DESCRIPTORS: ShareActionDescriptor[] = [
   {
     id: 'send_to_traveler',
     tier: 'contextual',
-    label: 'Send to Traveler',
+    label: tr('posts.sendToTraveler'),
     labelByEntity: {
       // §8 gives this action different copy on three entities.
-      profile:  'Send Profile',
-      postcard: 'Send through Telegraph',
+      profile:  tr('posts.sendProfile'),
+      postcard: tr('posts.sendThroughTelegraph'),
     },
     icon: 'TelegraphSendIcon',
     group: 'send',
@@ -124,7 +124,7 @@ const DESCRIPTORS: ShareActionDescriptor[] = [
   {
     id: 'send_to_circle',
     tier: 'contextual',
-    label: 'Send to Circle',
+    label: tr('posts.sendToCircle'),
     icon: 'Users',
     group: 'send',
     order: 20,
@@ -137,7 +137,7 @@ const DESCRIPTORS: ShareActionDescriptor[] = [
   {
     id: 'send_to_trip_crew',
     tier: 'contextual',
-    label: 'Send to Trip Crew',
+    label: tr('posts.sendToTripCrew'),
     icon: 'Users',
     group: 'send',
     order: 30,
@@ -152,7 +152,7 @@ const DESCRIPTORS: ShareActionDescriptor[] = [
   {
     id: 'share_to_pulse',
     tier: 'contextual',
-    label: 'Share to Pulse',
+    label: tr('posts.shareToPulse'),
     icon: 'Radio',
     group: 'collect',
     order: 10,
@@ -164,7 +164,7 @@ const DESCRIPTORS: ShareActionDescriptor[] = [
   {
     id: 'add_to_trip',
     tier: 'contextual',
-    label: 'Add to Trip',
+    label: tr('posts.addToTrip'),
     icon: 'CalendarPlus',
     group: 'collect',
     order: 20,
@@ -176,7 +176,7 @@ const DESCRIPTORS: ShareActionDescriptor[] = [
   {
     id: 'save_to_trip',
     tier: 'contextual',
-    label: 'Save to Trip',
+    label: tr('posts.saveToTrip'),
     icon: 'Bookmark',
     group: 'collect',
     order: 30,
@@ -188,7 +188,7 @@ const DESCRIPTORS: ShareActionDescriptor[] = [
   {
     id: 'add_to_shared_moment',
     tier: 'contextual',
-    label: 'Add to Shared Moment',
+    label: tr('posts.addToSharedMoment'),
     icon: 'Images',
     group: 'collect',
     order: 40,
@@ -202,7 +202,7 @@ const DESCRIPTORS: ShareActionDescriptor[] = [
   {
     id: 'invite_to_trip',
     tier: 'contextual',
-    label: 'Invite to Trip',
+    label: tr('posts.inviteToTrip'),
     icon: 'UserPlus',
     group: 'invite',
     order: 10,
@@ -214,7 +214,7 @@ const DESCRIPTORS: ShareActionDescriptor[] = [
   {
     id: 'invite_to_plan',
     tier: 'contextual',
-    label: 'Invite to Plan',
+    label: tr('posts.inviteToPlan'),
     icon: 'CalendarPlus',
     group: 'invite',
     order: 20,
@@ -226,7 +226,7 @@ const DESCRIPTORS: ShareActionDescriptor[] = [
   {
     id: 'invite_traveler',
     tier: 'contextual',
-    label: 'Invite Traveler',
+    label: tr('posts.inviteTraveler'),
     icon: 'UserPlus',
     group: 'invite',
     order: 30,
@@ -240,10 +240,10 @@ const DESCRIPTORS: ShareActionDescriptor[] = [
   {
     id: 'recommend_to_traveler',
     tier: 'contextual',
-    label: 'Recommend to someone',
+    label: tr('posts.recommendToSomeone'),
     labelByEntity: {
-      profile:       'Recommend Buddy',
-      buddy_profile: 'Recommend Buddy',
+      profile:       tr('posts.recommendBuddy'),
+      buddy_profile: tr('posts.recommendBuddy'),
     },
     icon: 'ThumbsUp',
     group: 'send',
@@ -265,8 +265,8 @@ const DESCRIPTORS: ShareActionDescriptor[] = [
   {
     id: 'copy_link',
     tier: 'destination',
-    label: 'Copy link',
-    labelByEntity: { trip: 'Copy Trip Link' },
+    label: tr('common.copyLink'),
+    labelByEntity: { trip: tr('posts.copyTripLink') },
     icon: 'Link',
     group: 'direct',
     order: 10,
@@ -278,7 +278,7 @@ const DESCRIPTORS: ShareActionDescriptor[] = [
   {
     id: 'share_external',
     tier: 'destination',
-    label: 'Share',
+    label: tr('common.share'),
     icon: 'PortavaShareIcon',
     group: 'direct',
     order: 20,
@@ -290,7 +290,7 @@ const DESCRIPTORS: ShareActionDescriptor[] = [
   {
     id: 'share_image',
     tier: 'contextual',
-    label: 'Share as image',
+    label: tr('posts.shareAsImage'),
     icon: 'Image',
     group: 'direct',
     order: 30,
@@ -303,21 +303,21 @@ const DESCRIPTORS: ShareActionDescriptor[] = [
   {
     id: 'share_file',
     tier: 'contextual',
-    label: 'Save to device',
+    label: tr('posts.saveToDevice'),
     icon: 'Download',
     group: 'direct',
     order: 40,
     requiresRecipient: false,
     requiresUrl: false,
     source: 'production',
-    evidence: 'HighlightViewer.tsx:520 Sharing.shareAsync (audit §1a #18)',
+    evidence: 'HighlightViewer.tsx:520 Sharing.shareAsync (audit §1a #18)', // i18n-ignore: for developers
   },
 
   // ── Acts on the entity ─────────────────────────────────────────────────────
   {
     id: 'save',
     tier: 'contextual',
-    label: 'Save',
+    label: tr('common.save'),
     icon: 'Bookmark',
     group: 'secondary',
     order: 10,
@@ -329,7 +329,7 @@ const DESCRIPTORS: ShareActionDescriptor[] = [
   {
     id: 'report',
     tier: 'contextual',
-    label: 'Report',
+    label: tr('common.report'),
     icon: 'Flag',
     group: 'secondary',
     order: 20,

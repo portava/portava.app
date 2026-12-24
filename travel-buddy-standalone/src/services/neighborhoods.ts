@@ -20,7 +20,7 @@ async function authedFetch(url: string, opts: RequestInit = {}): Promise<Respons
 }
 
 export interface NeighborhoodArea {
-  name: string;
+  name: string; /** What to show instead of `name`: the server's own name for a part of the city, in the reader's language. Send `name` back. */ nameText?: string;
   matchScore?: number;
   factors?: Array<{ key: string; label: string; contribution: number }>;
   categoryScores: Record<string, number>;

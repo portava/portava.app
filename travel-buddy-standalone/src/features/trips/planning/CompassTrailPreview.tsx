@@ -3,9 +3,9 @@ import {Text, View} from 'react-native';
 import {z} from 'zod';
 import {Button, ui} from '../../eventMenu/controls.tsx';
 import {tripInstantLabel} from '../shared/tripLocalTime.ts';
-import {displayAmount} from '../../eventMenu/api.ts';
+import {moneyText} from '../../eventMenu/api.ts';
 import {captureMessagingOwnerRequest} from '../../../services/messagingOwnerRequest.ts';
-import {fetchOwnedApi} from '../../../services/ownedApiRequest.ts';
+import {fetchOwnedApi} from '../../../services/ownedApiRequest.ts'; import { formatSpan, tr } from '../../../i18n/index.ts'; import { shownCode } from '../../../lib/shownCode.ts'; import {inOrder} from '../../../i18n/index.ts'; import {dotted, fromTo} from '../../../lib/inLine.ts';
 
 const n=z.number().int().nonnegative().safe();
 const id=z.string().uuid();
@@ -38,9 +38,9 @@ export function CompassTrailPreview({head,names,departures,zone,paying,attending
 }) {
   const time=(s:number)=>{
     const instant=new Date(s*1000);
-    return Number.isFinite(instant.getTime()) ? tripInstantLabel(instant.toISOString(),zone) : 'Time unavailable';
+    return Number.isFinite(instant.getTime()) ? tripInstantLabel(instant.toISOString(),zone) : tr('tripPayments.timeUnavailable');
   };
-  const [value,setValue]=useState<z.infer<typeof preview>|null>(null);
+  const reviewed=(w:z.infer<typeof personalRoute>)=>({ mode: shownCode(w.mode ?? 'walk'), from: w.from_name, to: w.to_name, span: formatSpan(Math.ceil(w.seconds/60), 'minute', 'short'), time: time(w.until) }); const [value,setValue]=useState<z.infer<typeof preview>|null>(null);
   const [message,setMessage]=useState('');
   const owner=useRef<ReturnType<typeof captureMessagingOwnerRequest>>(null);
   useEffect(()=>()=>{owner.current?.invalidate();},[]);
@@ -49,7 +49,7 @@ export function CompassTrailPreview({head,names,departures,zone,paying,attending
     let timeout: ReturnType<typeof setTimeout>;
     function expire() {
       const remaining=value!.valid_until*1000-Date.now();
-      if (remaining<=0) {setValue(null);setMessage('This review expired. Refresh the Trips proposal.');}
+      if (remaining<=0) {setValue(null);setMessage(tr('tripPayments.thisReviewExpiredRefreshTripsProposal'));}
       else timeout=setTimeout(expire,Math.min(remaining,2_000_000_000));
     }
     expire();
@@ -61,7 +61,7 @@ export function CompassTrailPreview({head,names,departures,zone,paying,attending
     owner.current=current;
     setValue(null);
     if (!current) {onStale();return;}
-    setMessage('Reading your current Trail proposal…');
+    setMessage(tr('tripPayments.readingCurrentTrailProposal'));
     const query=new URLSearchParams({version:head.version,quote:head.quote,generation:String(head.generation),revision:String(head.revision)});
     try {
       const res=await fetchOwnedApi('/api/compass/trips/'+encodeURIComponent(head.tripId)+'/trail-reviews/'+encodeURIComponent(head.request)+'?'+query,{owner:current});
@@ -77,29 +77,29 @@ export function CompassTrailPreview({head,names,departures,zone,paying,attending
         !answer.personal_window_reviewed || answer.commitment!=='confirmed' || answer.funding!=='confirmed' ||
         answer.private_connection_unavailable || answer.private_start===null || answer.return_by*1000<=Date.now())) throw new Error();
       if(current.isCurrent()){setValue(answer);setMessage('');}
-    } catch {if(current.isCurrent())setMessage('Could not verify this Compass view. Refresh the Trips review.');}
+    } catch {if(current.isCurrent())setMessage(tr('tripPayments.couldNotVerifyCompassViewRefreshTrips'));}
   }
   return <View>
-    <Button label="View my Trail in Compass" onPress={()=>void read()}/>
+    <Button label={tr('tripPayments.viewMyTrailCompass')} onPress={()=>void read()}/>
     {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
     {value && <>
-      <Text style={ui.title}>Your proposed Trail</Text>
-      {value.stops.map(s=><Text key={s.stop}>{s.name}{s.end_name ? ' → '+s.end_name : ''} · {s.attending?'Attending':'Sponsoring'} · {time(s.start)} – {time(s.end)} · {value.currency} {displayAmount(s.share,value.currency)}</Text>)}
-      {value.private_connection_unavailable && <Text accessibilityLiveRegion="polite">Your personal connection is no longer available. Review your private constraints to remove it or choose a current route. Existing bookings and payments keep their receipts.</Text>}
-      {!value.private_connection_unavailable && value.private_start !== undefined && <Text>{value.private_start===null?'Your selected starting place needs a current route quote.':'Your reviewed starting place is '+value.private_start+'.'}</Text>}
-      {value.private_walks?.map((w,i)=><Text key={i}>Your reviewed {w.mode ?? 'walk'} from {w.from_name} to {w.to_name} · {Math.ceil(w.seconds/60)} min{w.fare !== undefined && w.currency ? ' · '+w.currency+' '+displayAmount(w.fare,w.currency) : ''} · Valid until {time(w.until)}</Text>)}
-      {value.legs.map((l,i)=><Text key={i}>{value.stops.find(s=>s.stop===l.from_stop)?.end_name ?? departures.get(l.from_stop) ?? 'Origin'} → {names.get(l.to_stop) ?? 'Return'} · {l.riding?l.mode:'Sponsoring fare'} ·
-        {' '}{time(l.depart_from)} – {time(l.depart_until)} · {value.currency} {displayAmount(l.share,value.currency)}</Text>)}
-      <Text>Proposed total {value.currency} {displayAmount(value.proposed_total,value.currency)} · Return by {time(value.return_by)}</Text>
-      {value.personal_window_reviewed && value.ready_at !== undefined && <Text>Your reviewed window starts {time(value.ready_at)}. Allow {Math.ceil((value.endpoint_prep ?? 0)/60)} {Math.ceil((value.endpoint_prep ?? 0)/60) === 1 ? 'minute' : 'minutes'} to prepare at the return point.</Text>}
-      {value.personal_window_reviewed === false && <Text>Your personal availability has yet to be shared.</Text>}
+      <Text style={ui.title}>{tr('tripPayments.yourProposedTrail')}</Text>
+      {value.stops.map(s=><Text key={s.stop}>{dotted(s.end_name ? inOrder(s.name,s.end_name) : s.name, s.attending?tr('tripPayments.attending'):tr('tripPayments.sponsoring'), fromTo(time(s.start),time(s.end)), moneyText(s.share,value.currency))}</Text>)}
+      {value.private_connection_unavailable && <Text accessibilityLiveRegion="polite">{tr('tripPayments.yourPersonalConnectionNoLongerAvailable')}</Text>}
+      {!value.private_connection_unavailable && value.private_start !== undefined && <Text>{value.private_start===null?tr('tripPayments.yourSelectedStartingPlaceNeedsCurrent'):tr('tripPayments.yourReviewedStartingPlace', { place: value.private_start })}</Text>}
+      {value.private_walks?.map((w,i)=><Text key={i}>{w.fare !== undefined && w.currency ? tr('tripPayments.reviewedPaidRoute', { ...reviewed(w), money: moneyText(w.fare,w.currency) }) : tr('tripPayments.reviewedRoute', reviewed(w))}</Text>)}
+      {value.legs.map((l,i)=><Text key={i}>{dotted(inOrder(value.stops.find(s=>s.stop===l.from_stop)?.end_name ?? departures.get(l.from_stop) ?? tr('tripPayments.origin'),names.get(l.to_stop) ?? tr('tripPayments.returnPlace')), l.riding?shownCode(l.mode):tr('tripPayments.sponsoringFare'),
+        fromTo(time(l.depart_from),time(l.depart_until)), moneyText(l.share,value.currency))}</Text>)}
+      <Text>{tr('tripPayments.proposedTotalReturnBy', { money: moneyText(value.proposed_total,value.currency), time: time(value.return_by) })}</Text>
+      {value.personal_window_reviewed && value.ready_at !== undefined && <Text>{tr('tripPayments.yourReviewedWindowStartsAllowPrepare', { time: time(value.ready_at), span: formatSpan(Math.ceil((value.endpoint_prep ?? 0)/60), 'minute', 'long') })}</Text>}
+      {value.personal_window_reviewed === false && <Text>{tr('tripPayments.yourPersonalAvailabilityHasYetShared')}</Text>}
       {value.fare_processor_exposure?.map(({currency,amount_minor})=><Text key={currency}>
-        Your trip fares collected or potentially outstanding · {currency} {displayAmount(amount_minor,currency)}
+        {tr('tripPayments.yourTripFaresCollectedPotentiallyOutstanding', { money: moneyText(amount_minor,currency) })}
       </Text>)}
-      {value.fare_budget && <Text>After your proposed share, protected reserve and known fare obligations · {value.fare_budget.currency} {
-        displayAmount(value.fare_budget.remaining_minor,value.fare_budget.currency)} remaining</Text>}
-      {value.additional_fare_budgets?.map(b=><Text key={b.currency}>After your reserve and existing obligations · {b.currency} {displayAmount(b.remaining_minor,b.currency)} remaining</Text>)}
-      <Text style={ui.note}>{value.departure_ready?'Ready to depart with current bookings, funding and private calendar.':'Departure still needs confirmed bookings, funding and a feasible private day.'}</Text>
+      {value.fare_budget && <Text>{tr('tripPayments.afterProposedShareProtectedReserveKnown', { money: moneyText(value.fare_budget.remaining_minor,value.fare_budget.currency) })
+}</Text>}
+      {value.additional_fare_budgets?.map(b=><Text key={b.currency}>{tr('tripPayments.afterReserveExistingObligationsRemaining', { money: moneyText(b.remaining_minor,b.currency) })}</Text>)}
+      <Text style={ui.note}>{value.departure_ready?tr('tripPayments.readyDepartCurrentBookingsFundingPrivate'):tr('tripPayments.departureStillNeedsConfirmedBookings')}</Text>
     </>}
   </View>;
 }

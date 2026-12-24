@@ -178,7 +178,7 @@ export function sanitizeSuggestedText(raw: unknown): string | null {
   // high/critical-severity policy content.
   if (isPrivateLocation(t)) return null;
   const worst = worstSeverity(scanText(t));
-  if (worst && (worst.severity === 'critical' || worst.severity === 'high')) return null;
+  if (worst && (worst.severity === 'critical' || worst.severity === 'high')) return null; if (heldBackInOtherWords(t)) return null;
   return t;
 }
 
@@ -205,7 +205,7 @@ const SYSTEM_RULES =
 
 function buildMessages(
   context: InputContext,
-  permitted: PermittedWritingContext,
+  permitted: PermittedWritingContext, locale?: ServerLocale,
 ): Array<{ role: 'system' | 'user'; content: string }> {
   const task = WRITING_TASK[context] ?? 'Suggest one short piece of editable text.';
   const contextLines: string[] = [];
@@ -213,7 +213,7 @@ function buildMessages(
   const ctxBlock = contextLines.length > 0 ? contextLines.join('\n') : '(no additional context)';
 
   return [
-    { role: 'system', content: `${SYSTEM_RULES}\n\nTask: ${task}` },
+    { role: 'system', content: `${SYSTEM_RULES}\n\nTask: ${task}${ownLanguage(locale)}` },
     {
       role: 'user',
       content:
@@ -280,7 +280,7 @@ export interface AiWritingParams {
   text: string;
   draft?: CreationDraft;
   sessionContext?: SuggestSessionContext;
-  city: string | null;
+  city: string | null; /** The language the app is in; a person who writes in another one is helped in that one. */ locale?: ServerLocale;
   policyVersion: string;
   max: number;
 }
@@ -315,7 +315,7 @@ export async function buildAiAssistedWriting(
       model: providerModel("openai", "gpt-5-mini"),
       max_completion_tokens: 240,
       reasoning_effort: 'low',
-      messages: buildMessages(p.context, permitted),
+      messages: buildMessages(p.context, permitted, p.locale),
     } as any, { signal, timeout: 2_500, maxRetries: 0 }), 2_500, p.signal);
     content = String(completion?.choices?.[0]?.message?.content ?? '');
   } catch {
@@ -337,3 +337,13 @@ export async function buildAiAssistedWriting(
   }
   return rows;
 }
+
+/** An English request stays word for word as it was: there the model already follows the language of the partial text. */
+function ownLanguage(locale: ServerLocale = SOURCE_LOCALE): string {
+  const rule = writeInLanguage(locale);
+  return rule === null ? '' : `\n\n${rule} But if the traveler's partial text is clearly written in another language, write in that language instead.`;
+}
+
+import { writeInLanguage } from '../../i18n/ai';
+import { SOURCE_LOCALE, type ServerLocale } from '../../i18n/index';
+import { heldBackInOtherWords } from './writingGuardWords';

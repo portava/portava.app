@@ -19,12 +19,12 @@ import {
 } from '../../src/lib/invitePreviewMapper';
 import { mapAcceptResultToAction } from '../../src/lib/acceptResultMapper';
 import { color, space, radius, type as t } from '../../src/theme/tokens';
-import { clearPostAuthRedirect, setPostAuthRedirect } from '../../src/lib/postAuthRedirect.ts'; import { formatISODay } from '../../src/lib/dateTime/formatters.ts';
+import { clearPostAuthRedirect, setPostAuthRedirect } from '../../src/lib/postAuthRedirect.ts'; import { formatISODay } from '../../src/lib/dateTime/formatters.ts'; import { placeWithCountry, tr } from '../../src/i18n/index.ts';
 
 function formatDateRange(start: string | null, end: string | null): string {
   if (!start) return '';
   const fmt = (d: string) =>
-    formatISODay(d, 'en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    formatISODay(d, { month: 'short', day: 'numeric', year: 'numeric' });
   return end ? `${fmt(start)} – ${fmt(end)}` : fmt(start);
 }
 
@@ -43,10 +43,10 @@ export default function InviteLinkScreen() {
   if (opened.current.viewer && (opened.current.viewer !== viewer || activeViewer !== viewerKeyForUser(viewer))) {
     return (
       <View style={styles.center}>
-        <Text style={styles.heading}>Account changed</Text>
-        <Text style={styles.bodyText}>Open the invitation again to review it with this account.</Text>
+        <Text style={styles.heading}>{tr('ui.accountChanged')}</Text>
+        <Text style={styles.bodyText}>{tr('ui.openInvitationAgainReviewAccount')}</Text>
         <Pressable accessibilityRole="button" style={styles.ghostBtn} onPress={() => router.replace('/')}>
-          <Text style={styles.ghostBtnText}>Go back</Text>
+          <Text style={styles.ghostBtnText}>{tr('common.goBack')}</Text>
         </Pressable>
       </View>
     );
@@ -76,7 +76,7 @@ function InviteContent({ token, userId, configured, loading }: {
     if (loading) return;
     if (!configured) { setScreen({ kind: 'error' }); return; }
     if (!userId) { setScreen({ kind: 'not_authed' }); return; }
-    if (!token) { setScreen({ kind: 'gone', message: 'Invalid invite link.' }); return; }
+    if (!token) { setScreen({ kind: 'gone', message: tr('ui.invalidInviteLink') }); return; }
     // Signed in and on the invite: the sign-in detour (if any) is finished.
     clearPostAuthRedirect();
     setScreen({ kind: 'loading' });
@@ -135,23 +135,23 @@ function InviteContent({ token, userId, configured, loading }: {
 
   return (
     <View style={[styles.root, { paddingTop: pt, paddingBottom: pb }]}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Close invitation" style={styles.closeBtn} hitSlop={12} onPress={handleClose}>
+      <Pressable accessibilityRole="button" accessibilityLabel={tr('ui.closeInvitation')} style={styles.closeBtn} hitSlop={12} onPress={handleClose}>
         <X size={20} color={color.ink} />
       </Pressable>
 
       {screen.kind === 'loading' && (
         <View style={styles.center}>
           <ActivityIndicator size="large" color={color.signal} />
-          <Text style={styles.hint}>Loading invite…</Text>
+          <Text style={styles.hint}>{tr('ui.loadingInvite')}</Text>
         </View>
       )}
 
       {screen.kind === 'not_authed' && (
         <View style={styles.center}>
           <Plane size={44} color={color.deep} />
-          <Text style={styles.heading}>Sign in to join</Text>
+          <Text style={styles.heading}>{tr('ui.signInToJoin')}</Text>
           <Text style={styles.bodyText}>
-            You need a Portava account to accept this invite.
+            {tr('ui.youNeedPortavaAccountAcceptInvite')}
           </Text>
           <Pressable
             style={styles.primaryBtn}
@@ -161,17 +161,17 @@ function InviteContent({ token, userId, configured, loading }: {
               router.replace('/(auth)/sign-in' as Parameters<typeof router.replace>[0]);
             }}
           >
-            <Text style={styles.primaryBtnText}>Sign in</Text>
+            <Text style={styles.primaryBtnText}>{tr('common.signIn')}</Text>
           </Pressable>
         </View>
       )}
 
       {screen.kind === 'gone' && (
         <View style={styles.center}>
-          <Text style={styles.heading}>Link unavailable</Text>
+          <Text style={styles.heading}>{tr('ui.linkUnavailable')}</Text>
           <Text style={styles.bodyText}>{screen.message}</Text>
           <Pressable style={styles.ghostBtn} onPress={handleClose}>
-            <Text style={styles.ghostBtnText}>Go back</Text>
+            <Text style={styles.ghostBtnText}>{tr('common.goBack')}</Text>
           </Pressable>
         </View>
       )}
@@ -195,23 +195,23 @@ function InviteContent({ token, userId, configured, loading }: {
 
           <View style={styles.warningBanner}>
             <AlertTriangle size={16} color={color.warn} />
-            <Text style={styles.warningText}>This trip is no longer active.</Text>
+            <Text style={styles.warningText}>{tr('ui.thisTripNoLongerActive')}</Text>
           </View>
 
           {screen.tombstone && (
             <View style={[styles.cardBody, styles.cardBodyDimmed]}>
-              <Text style={styles.label}>THIS TRIP HAS ENDED</Text>
+              <Text style={styles.label}>{tr('ui.thisTripHasEnded')}</Text>
               <Text style={styles.tripTitle}>
-                {screen.tombstone.title ?? screen.tombstone.destinationCity ?? 'a trip'}
+                {screen.tombstone.title ?? screen.tombstone.destinationCity ?? tr('ui.aTrip')}
               </Text>
 
               {Boolean(screen.tombstone.destinationCity) && (
                 <View style={styles.metaRow}>
                   <MapPin size={14} color={color.faint} />
                   <Text style={styles.metaText}>
-                    {[screen.tombstone.destinationCity, screen.tombstone.destinationCountry]
-                      .filter(Boolean)
-                      .join(', ')}
+                    {placeWithCountry(
+                      screen.tombstone.destinationCity, screen.tombstone.destinationCountry,
+                    )}
                   </Text>
                 </View>
               )}
@@ -228,17 +228,17 @@ function InviteContent({ token, userId, configured, loading }: {
           )}
 
           <Pressable style={styles.ghostBtn} onPress={handleClose}>
-            <Text style={styles.ghostBtnText}>Go back</Text>
+            <Text style={styles.ghostBtnText}>{tr('common.goBack')}</Text>
           </Pressable>
         </ScrollView>
       )}
 
       {screen.kind === 'error' && (
         <View style={styles.center}>
-          <Text style={styles.heading}>Something went wrong</Text>
-          <Text style={styles.bodyText}>We couldn't load this invite. Try again.</Text>
+          <Text style={styles.heading}>{tr('common.somethingWentWrong')}</Text>
+          <Text style={styles.bodyText}>{tr('ui.weCouldntLoadInviteTryAgain')}</Text>
           <Pressable accessibilityRole="button" style={styles.primaryBtn} onPress={load}>
-            <Text style={styles.primaryBtnText}>Retry</Text>
+            <Text style={styles.primaryBtnText}>{tr('common.retry')}</Text>
           </Pressable>
         </View>
       )}
@@ -246,14 +246,14 @@ function InviteContent({ token, userId, configured, loading }: {
       {screen.kind === 'already_member' && (
         <View style={styles.center}>
           <CheckCircle2 size={44} color={color.success} />
-          <Text style={styles.heading}>You're already on this trip!</Text>
+          <Text style={styles.heading}>{tr('ui.youreAlreadyTrip')}</Text>
           <Pressable
             style={styles.primaryBtn}
             onPress={() =>
               router.replace(`/trip/${screen.tripId}` as Parameters<typeof router.replace>[0])
             }
           >
-            <Text style={styles.primaryBtnText}>View Trip</Text>
+            <Text style={styles.primaryBtnText}>{tr('ui.viewTrip')}</Text>
           </Pressable>
         </View>
       )}
@@ -277,22 +277,22 @@ function InviteContent({ token, userId, configured, loading }: {
 
           <View style={styles.warningBanner}>
             <AlertTriangle size={16} color={color.warn} />
-            <Text style={styles.warningText}>This trip is full.</Text>
+            <Text style={styles.warningText}>{tr('ui.thisTripIsFull')}</Text>
           </View>
 
           <View style={[styles.cardBody, styles.cardBodyDimmed]}>
-            <Text style={styles.label}>YOU'VE BEEN INVITED TO</Text>
+            <Text style={styles.label}>{tr('ui.youveBeenInvitedTo')}</Text>
             <Text style={styles.tripTitle}>
-              {screen.preview.tripTitle ?? screen.preview.destinationCity ?? 'a trip'}
+              {screen.preview.tripTitle ?? screen.preview.destinationCity ?? tr('ui.aTrip')}
             </Text>
 
             {Boolean(screen.preview.destinationCity) && (
               <View style={styles.metaRow}>
                 <MapPin size={14} color={color.faint} />
                 <Text style={styles.metaText}>
-                  {[screen.preview.destinationCity, screen.preview.destinationCountry]
-                    .filter(Boolean)
-                    .join(', ')}
+                  {placeWithCountry(
+                    screen.preview.destinationCity, screen.preview.destinationCountry,
+                  )}
                 </Text>
               </View>
             )}
@@ -311,13 +311,13 @@ function InviteContent({ token, userId, configured, loading }: {
             style={[styles.primaryBtn, styles.primaryBtnFull, styles.btnDisabled]}
             disabled
             accessibilityState={{ disabled: true }}
-            accessibilityHint="This trip has reached its maximum number of members"
+            accessibilityHint={tr('ui.thisTripHasReachedMaximumNumberMembers')}
           >
-            <Text style={styles.primaryBtnText}>Trip Is Full</Text>
+            <Text style={styles.primaryBtnText}>{tr('ui.tripIsFull')}</Text>
           </Pressable>
 
           <Pressable style={styles.ghostBtn} onPress={handleClose}>
-            <Text style={styles.ghostBtnText}>Go back</Text>
+            <Text style={styles.ghostBtnText}>{tr('common.goBack')}</Text>
           </Pressable>
         </ScrollView>
       )}
@@ -340,18 +340,18 @@ function InviteContent({ token, userId, configured, loading }: {
           )}
 
           <View style={styles.cardBody}>
-            <Text style={styles.label}>YOU'VE BEEN INVITED TO</Text>
+            <Text style={styles.label}>{tr('ui.youveBeenInvitedTo')}</Text>
             <Text style={styles.tripTitle}>
-              {screen.preview.tripTitle ?? screen.preview.destinationCity ?? 'a trip'}
+              {screen.preview.tripTitle ?? screen.preview.destinationCity ?? tr('ui.aTrip')}
             </Text>
 
             {Boolean(screen.preview.destinationCity) && (
               <View style={styles.metaRow}>
                 <MapPin size={14} color={color.mute} />
                 <Text style={styles.metaText}>
-                  {[screen.preview.destinationCity, screen.preview.destinationCountry]
-                    .filter(Boolean)
-                    .join(', ')}
+                  {placeWithCountry(
+                    screen.preview.destinationCity, screen.preview.destinationCountry,
+                  )}
                 </Text>
               </View>
             )}
@@ -369,18 +369,18 @@ function InviteContent({ token, userId, configured, loading }: {
           <Pressable
             style={[styles.primaryBtn, styles.primaryBtnFull, joining && styles.btnDisabled]}
             accessibilityRole="button"
-            accessibilityLabel={joining ? 'Joining trip' : 'Accept Invite'}
+            accessibilityLabel={joining ? tr('ui.joiningTrip') : tr('ui.acceptInvite')}
             accessibilityState={{ busy: joining, disabled: joining }}
             disabled={joining}
             onPress={() => handleAccept(screen.preview)}
           >
             {joining
               ? <ActivityIndicator size="small" color={color.onInk} />
-              : <Text style={styles.primaryBtnText}>Accept Invite</Text>}
+              : <Text style={styles.primaryBtnText}>{tr('ui.acceptInvite')}</Text>}
           </Pressable>
 
           <Pressable style={styles.ghostBtn} onPress={handleClose}>
-            <Text style={styles.ghostBtnText}>Not now</Text>
+            <Text style={styles.ghostBtnText}>{tr('common.notNow')}</Text>
           </Pressable>
         </ScrollView>
       )}

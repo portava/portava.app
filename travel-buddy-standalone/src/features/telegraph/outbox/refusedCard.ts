@@ -1,11 +1,11 @@
 import { showAlert } from '../../../lib/showAlert.ts';
 import { cancelPendingMessage } from '../../../services/messaging.ts';
-import type { OutboxEntry } from './types.ts';
+import type { OutboxEntry } from './types.ts'; import { tr } from '../../../i18n/index.ts';
 
 /** The server's reason for a card the chat will never take. */
 export const CARD_REFUSED = 'card_source_required';
-export const CARD_REFUSED_TITLE = "Couldn't share";
-export const CARD_REFUSED_MESSAGE = "This can't be shared in a chat yet.";
+export const CARD_REFUSED_TITLE = tr('telegraph.couldntShare');
+export const CARD_REFUSED_MESSAGE = tr('telegraph.thisCantSharedChatYet');
 
 /** Entries stored by an older app version carry no reason and stay ordinary failed messages. */
 export function isRefusedCard(entry: OutboxEntry): boolean {

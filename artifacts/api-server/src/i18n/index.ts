@@ -13,7 +13,7 @@ import { vi } from "./catalogs/vi/index.js";
 import { ar } from "./catalogs/ar/index.js";
 import { SOURCE_LOCALE, isRtlLocale, type ServerLocale } from "./locale.js";
 
-export { localeForUser, localesForUsers, requestLocale, supportedLocale, SERVER_LOCALES, SOURCE_LOCALE, type ServerLocale } from "./locale.js";
+export { localeForUser, localesForUsers, requestLocale, supportedLocale, visitorLocale, SERVER_LOCALES, SOURCE_LOCALE, type ServerLocale } from "./locale.js";
 
 export type PluralEntry = Partial<Record<Intl.LDMLPluralRule, string>> & { other: string };
 /** A translated file: the keys of the English one. A missing key is written in English. */
@@ -28,14 +28,14 @@ export type MessageParams = Record<string, string | number | null | undefined>;
 const catalogs: Record<ServerLocale, Catalog> = { en, vi, ar };
 const pluralRules = new Map<ServerLocale, Intl.PluralRules>();
 
-function pluralForm(locale: ServerLocale, count: number): Intl.LDMLPluralRule {
+export function pluralForm(locale: ServerLocale, count: number): Intl.LDMLPluralRule {
   let rules = pluralRules.get(locale);
   if (!rules) pluralRules.set(locale, rules = new Intl.PluralRules(locale));
   return rules.select(count);
 }
 
 /** A Latin name inside an Arabic sentence would drag its neighbours to the wrong side; these invisible marks prevent it. */
-const isolate = (locale: ServerLocale, value: string) => (value && isRtlLocale(locale) ? `\u2068${value}\u2069` : value);
+export const isolate = (locale: ServerLocale, value: string) => (value && isRtlLocale(locale) ? `\u2068${value}\u2069` : value);
 
 export function render(catalogByLocale: Record<ServerLocale, Catalog>, locale: ServerLocale, key: string, params: MessageParams = {}): string {
   const dot = key.indexOf(".");

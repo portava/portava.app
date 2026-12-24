@@ -59,12 +59,12 @@ export function normalizeDisplay(input: string): string {
  * use only — the server is authoritative when online.
  */
 const LOCAL_ALIASES: Record<string, string> = {
-  'da nang': 'Đà Nẵng',
-  danang: 'Đà Nẵng',
-  hcmc: 'Ho Chi Minh City',
-  saigon: 'Ho Chi Minh City',
-  'phu qouc': 'Phu Quoc',
-  'phu quoc': 'Phu Quoc',
+  'da nang': tr('input.aNang'),
+  danang: tr('input.aNang'),
+  hcmc: tr('input.hoChiMinhCity'),
+  saigon: tr('input.hoChiMinhCity'),
+  'phu qouc': tr('input.phuQuoc'),
+  'phu quoc': tr('input.phuQuoc'),
   bkk: 'Bangkok',
 };
 
@@ -108,3 +108,5 @@ export function matchesGeographicQuery(query: string, candidateDisplay: string):
   if (alias && isFoldedPrefix(alias, candidateDisplay)) return true;
   return false;
 }
+
+import { tr } from '../../../i18n/index.ts';

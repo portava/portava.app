@@ -15,7 +15,7 @@
  * NOT drawn — the client must not become the leak the server stopped being.
  */
 import { readTripJson, sendTripWrite, type ApiRead, type ApiWrite } from '../shared/tripApi.ts';
-import type { TripMapProjection } from '../map/tripMapProjection.ts';
+import type { TripMapProjection } from '../map/tripMapProjection.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface PrivatePlace {
   id: string;
@@ -91,5 +91,5 @@ export function toggleAllowed(shares: AnchorShares, memberId: string): 'grant' |
 }
 
 export function placeLabel(p: PrivatePlace): string {
-  return p.label?.trim() ? p.label.trim() : 'Private place';
+  return p.label?.trim() ? p.label.trim() : tr('itinerary.privatePlace');
 }

@@ -5,7 +5,7 @@ import type { MessagingOwnerRequest } from '../services/observedOwnerSnapshot.ts
 import {
   cryptoOwner, serializedCrypto, readCryptoSecret, readNativeSession, readNativeBody,
   commitNativeSession, destroyNativeSession, pendingWasConsumed,
-} from './e2ee/nativeSessionStore.ts';
+} from './e2ee/nativeSessionStore.ts'; import { tr } from '../i18n/index.ts';
 
 type Native = typeof import('../../vendor/expo-openmls/src/index.ts');
 function nativeModule(): Native { return require('expo-openmls') as Native; }
@@ -29,7 +29,7 @@ export async function destroyGroupSession(threadId: string, request?: MessagingO
 export async function initGroupAsInitiator(threadId: string, userId: string, recipientKeyPackageB64: string, assertCurrent?: () => void, request?: MessagingOwnerRequest): Promise<{ welcomeB64: string } | null> {
   if (!isNative()) return null;
   const owner = cryptoOwner(request); check(owner, assertCurrent);
-  if (userId !== owner.ownerId) throw new Error('Encrypted-message identity does not match the signed-in account.');
+  if (userId !== owner.ownerId) throw new Error(tr('telegraph.encryptedMessageIdentityDoesNotMatch'));
   return serializedCrypto(owner, threadId, async () => {
     const keys = await loadPrivKeys(owner); check(owner, assertCurrent);
     if (!keys) return null;
@@ -50,7 +50,7 @@ export async function initGroupAsRecipient(threadId: string, welcomeB64: string,
     check(owner, assertCurrent);
     const state = await nativeModule().processWelcome(welcomeB64, pendingStateB64); check(owner, assertCurrent);
     const memberOwner = await nativeModule().sessionOwnerId(state); check(owner, assertCurrent);
-    if (memberOwner !== owner.ownerId) throw new Error('The Welcome belongs to another encrypted-message identity.');
+    if (memberOwner !== owner.ownerId) throw new Error(tr('telegraph.theWelcomeBelongsAnotherEncryptedMessage'));
     await commitNativeSession(owner, threadId, state, undefined, pendingStateB64); check(owner, assertCurrent);
     return true;
   }));

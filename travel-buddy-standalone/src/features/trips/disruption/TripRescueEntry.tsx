@@ -13,7 +13,7 @@ import { View, Text, ActivityIndicator, StyleSheet, Pressable } from 'react-nati
 import { LifeBuoy, CloudOff } from 'lucide-react-native';
 
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
-import { requestRescue, declaredLine, RESCUE_PROBLEMS, PROBLEM_LABEL, type RescueProblem, type RescueResult } from './tripRescue.ts';
+import { requestRescue, declaredLine, RESCUE_PROBLEMS, PROBLEM_LABEL, rescueWord, type RescueProblem, type RescueResult } from './tripRescue.ts'; import { codeText, tr } from '../../../i18n/index.ts';
 
 interface Props {
   tripId: string;
@@ -30,7 +30,7 @@ export function TripRescueEntry({ tripId, attentionMode, request = requestRescue
   const ask = useCallback(async (p: RescueProblem) => {
     setChosen(p); setResult('pending');
     try { setResult(await request(tripId, p)); }
-    catch (e: any) { setResult({ state: 'unavailable', detail: String(e?.message ?? 'unexpected error') }); }
+    catch (e: any) { setResult({ state: 'unavailable', detail: String(e?.message ?? tr('itinerary.unexpectedError')) }); }
   }, [tripId, request]);
 
   if (!attentionMode || attentionMode === 'NORMAL') return null;
@@ -40,8 +40,8 @@ export function TripRescueEntry({ tripId, attentionMode, request = requestRescue
       <View style={s.row}>
         <LifeBuoy size={16} color={color.signal} />
         <View style={{ flex: 1 }}>
-          <Text style={[s.title, { color: color.signalStrong }]}>Need help right now?</Text>
-          <Text style={s.detail}>Name the problem and get a plan: who does what, and where to escalate.</Text>
+          <Text style={[s.title, { color: color.signalStrong }]}>{tr('itinerary.needHelpRightNow')}</Text>
+          <Text style={s.detail}>{tr('itinerary.nameProblemGetPlanWhoDoesWhat')}</Text>
         </View>
       </View>
       {result === null ? (
@@ -55,20 +55,20 @@ export function TripRescueEntry({ tripId, attentionMode, request = requestRescue
       ) : result === 'pending' ? (
         <ActivityIndicator size="small" color={color.signal} style={{ margin: space.md }} />
       ) : result.state === 'off' ? (
-        <Text style={[s.detail, s.pad]} testID="trip-rescue-off">Rescue plans are not available here.</Text>
+        <Text style={[s.detail, s.pad]} testID="trip-rescue-off">{tr('itinerary.rescuePlansNotAvailableHere')}</Text>
       ) : result.state === 'unavailable' ? (
         <View style={[s.row]} testID="trip-rescue-unavailable">
           <CloudOff size={14} color={color.mute} />
-          <Text style={s.detail}>Could not get a plan: {result.detail}. Call local emergency services if you are unsafe.</Text>
+          <Text style={s.detail}>{tr('itinerary.couldNotGetPlanCallLocalEmergency', { detail: result.detail })}</Text>
         </View>
       ) : (
         <View style={s.plan} testID="trip-rescue-plan">
-          <Text style={s.planTitle}>{chosen ? PROBLEM_LABEL[chosen] : result.response.plan.problem} — {result.response.plan.severity}</Text>
+          <Text style={s.planTitle}>{chosen ? PROBLEM_LABEL[chosen] : codeText(result.response.plan.problem)} — {rescueWord(result.response.plan.severity)}</Text>
           {result.response.plan.steps.map((st) => (
-            <Text key={st.order} style={s.step}>{st.order}. {st.action} <Text style={s.who}>({st.who})</Text> — {st.detail}</Text>
+            <Text key={st.order} style={s.step}>{st.order}. {st.action} <Text style={s.who}>({rescueWord(st.who)})</Text> — {st.detail}</Text>
           ))}
           {result.response.plan.escalation.map((e, i) => (
-            <Text key={`${e.to}-${i}`} style={s.detail}>Escalate to {e.to.replace(/_/g, ' ')} {e.when.replace(/_/g, ' ')}: {e.why}</Text>
+            <Text key={`${e.to}-${i}`} style={s.detail}>{tr('itinerary.escalateTo', { to: rescueWord(e.to), when: rescueWord(e.when), why: e.why })}</Text>
           ))}
           <Text style={[s.detail, result.response.declared.ok ? { color: color.success } : { color: color.warn }]} testID="trip-rescue-declared">
             {declaredLine(result.response)}

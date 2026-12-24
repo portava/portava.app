@@ -86,7 +86,7 @@ jest.mock('../../hooks/useRankOutcome.ts', () => ({
   useRankOutcome: (...args: unknown[]) => mockUseRankOutcome(...(args as [])),
 }));
 
-const mockAddPlaceToPlan = jest.fn(async () => ({ id: 'item-1' }));
+const mockAddPlaceToPlan = jest.fn(async () => ({ id: 'item-1' })); const mockCreatePlanItem = jest.fn(async () => ({ id: 'item-1' }));
 jest.mock('../../features/trips/planning/tripPlan.ts', () => ({
   ...jest.requireActual('../../features/trips/planning/tripPlan.ts'),
   fetchPlanEditableTrips: jest.fn(async () => [
@@ -94,7 +94,7 @@ jest.mock('../../features/trips/planning/tripPlan.ts', () => ({
   ]),
   addPlaceToPlan:  (...a: unknown[]) => mockAddPlaceToPlan(...(a as [])),
   addMeetupToPlan: jest.fn(async () => ({ id: 'item-1' })),
-  createPlanItem:  jest.fn(async () => ({ id: 'item-1' })),
+  createPlanItem:  (...a: unknown[]) => mockCreatePlanItem(...(a as [])),
 }));
 
 // NOTE: intentional stub — auth state is a precondition here, not the subject.
@@ -192,9 +192,18 @@ it('a failed add reports nothing — there is no commitment to record', async ()
 });
 
 it('a duplicate add reports nothing — the intent was recorded the first time', async () => {
-  mockAddPlaceToPlan.mockImplementation(async () => { throw new Error('409 duplicate plan item'); });
-  await addToTrip(DISCOVERY_SOURCE);
-
-  await waitFor(() => expect(mockAddPlaceToPlan).toHaveBeenCalledTimes(1));
+  // The sentence comes in the reader's language; the code says what happened.
+  mockAddPlaceToPlan.mockImplementation(async () => { throw Object.assign(new Error('Địa điểm này đã có trong kế hoạch chuyến đi của bạn'), { status: 409, code: 'duplicate' }); });
+  const view = await addToTrip(DISCOVERY_SOURCE);
+  await view.findByText('Already in "Tokyo, October" — no duplicate added');
   expect(mockReportTripAdd).not.toHaveBeenCalled();
+});
+
+it('a place the server does not keep is added as an item of its own', async () => {
+  // An id such as node/12345 meets no route: the answer has a status and no code.
+  mockAddPlaceToPlan.mockImplementation(async () => { throw Object.assign(new Error('addPlaceToPlan'), { status: 404 }); });
+  const view = await addToTrip(DISCOVERY_SOURCE);
+
+  await view.findByText('Added to "Tokyo, October"');
+  expect(mockCreatePlanItem).toHaveBeenCalledWith('trip-1', expect.objectContaining({ title: 'Test Ramen Shop', sourceId: 'node/12345' }));
 });

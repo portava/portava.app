@@ -13,7 +13,7 @@ import { useVoiceRoomPresence } from '../../hooks/useVoiceRoomPresence.ts';
 import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
 import { Radio } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow } from '../../theme/tokens.ts';
-import { useCallActions, useCallState } from '../../context/CallContext.tsx';
+import { useCallActions, useCallState } from '../../context/CallContext.tsx'; import { tr } from '../../i18n/index.ts';
 
 
 export function EventVoiceRoomCard({ eventId, viewerId }: { eventId: string; viewerId: string | null | undefined }) {
@@ -33,17 +33,17 @@ export function EventVoiceRoomCard({ eventId, viewerId }: { eventId: string; vie
   if (!isLive && justEnded) {
     return (
       <View style={s.card}>
-        <Text style={s.ended}>The voice room has ended.</Text>
+        <Text style={s.ended}>{tr('events.theVoiceRoomHasEnded')}</Text>
       </View>
     );
   }
 
   const count = live.count;
   const label = inThisRoom
-    ? "You're in this Voice Room"
+    ? tr('events.youreVoiceRoom')
     : isLive
-      ? `Live Voice Room · ${count} listening`
-      : 'Start Voice Room';
+      ? tr('events.liveVoiceRoomListening', { count })
+      : tr('events.startVoiceRoom');
 
   const onPress = () => {
     if (inThisRoom) { actions.setMinimized(false); return; }
@@ -69,9 +69,9 @@ export function EventVoiceRoomCard({ eventId, viewerId }: { eventId: string; vie
         )}
         <Text style={s.btnText}>{label}</Text>
       </Pressable>
-      {failed && !inThisRoom ? <Text accessibilityRole="alert" style={s.hint}>Could not connect. Please try again.</Text> : null}
+      {failed && !inThisRoom ? <Text accessibilityRole="alert" style={s.hint}>{tr('events.couldNotConnectPleaseTryAgain')}</Text> : null}
       {isLive && !inThisRoom ? (
-        <Text style={s.hint}>Join to listen — raise your hand to speak.</Text>
+        <Text style={s.hint}>{tr('events.joinListenRaiseHandSpeak')}</Text>
       ) : null}
     </View>
   );

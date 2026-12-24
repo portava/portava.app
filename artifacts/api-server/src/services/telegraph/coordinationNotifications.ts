@@ -36,7 +36,7 @@
  * guard, persist) and NotificationRouter.route (preferences, push).
  *
  * ── WHAT A LOCK SCREEN CAN SAY ──────────────────────────────────────────────
- * Fixed words per act (`COORDINATION_ACT_PHRASES`) — never the sender's note or
+ * Fixed words per act (`COORDINATION_ACT_KINDS`) — never the sender's note or
  * approximate label. The actor is their shown name only when they show their
  * real name (`profile_privacy_settings.show_real_name`), else their @handle,
  * else "Someone".
@@ -55,22 +55,22 @@ import { nameVisibleFor, presentedName } from "../../lib/publicIdentity.js";
 import { decideThreadNotification } from "../../domain/telegraph/policies/threadNotificationPolicy.js";
 import { NO_THREAD_CHOICE, readThreadNotificationStates } from "./threadNotificationState.js";
 import type { CreateNotificationInput, NotificationRow } from "../notifications/NotificationService.js";
-import { causalEventIdOf } from "../notifications/NotificationDeduplicationService.js"; import { withoutBlockedSeats } from "../../lib/circleSeat.js";
+import { causalEventIdOf } from "../notifications/NotificationDeduplicationService.js"; import { withoutBlockedSeats } from "../../lib/circleSeat.js"; import { noticeLocales } from "../notifications/noticeLanguage.js";
 
 export const COORDINATION_NOTIFICATION_EVENT = "telegraph.coordination" as const;
 export const COORDINATION_NOTIFICATION_SOURCE = "telegraph_coordination" as const;
 
-/** The words each act puts on a lock screen. Closed: nothing the sender typed. */
-export const COORDINATION_ACT_PHRASES = {
-  SESSION_STARTED: "started coordinating",
-  ON_MY_WAY: "is on the way",
-  ARRIVED: "has arrived",
-  RUNNING_LATE: "is running late",
-  CANT_MAKE_IT: "can't make it",
-  START_WITHOUT_ME: "says to start without them",
-  HEADING_BACK: "is heading back",
-} as const;
-export type CoordinationAct = keyof typeof COORDINATION_ACT_PHRASES;
+/** The acts a lock screen can name. The words for each are the template's (COORDINATION_ACTS). Closed: nothing the sender typed. */
+export const COORDINATION_ACT_KINDS = [
+  "SESSION_STARTED",
+  "ON_MY_WAY",
+  "ARRIVED",
+  "RUNNING_LATE",
+  "CANT_MAKE_IT",
+  "START_WITHOUT_ME",
+  "HEADING_BACK",
+] as const;
+export type CoordinationAct = (typeof COORDINATION_ACT_KINDS)[number];
 
 /** The act a coordination write is, or null when this cause does not report it. */
 export function coordinationActOf(kind: string, payload: unknown): CoordinationAct | null {
@@ -78,7 +78,7 @@ export function coordinationActOf(kind: string, payload: unknown): CoordinationA
   if (kind !== "COORDINATION") return null;
   const state = payload && typeof payload === "object" ? (payload as { state?: unknown }).state : undefined;
   if (typeof state !== "string" || state === "NEED_HELP" || state === "SESSION_STARTED") return null;
-  return Object.prototype.hasOwnProperty.call(COORDINATION_ACT_PHRASES, state) ? (state as CoordinationAct) : null;
+  return (COORDINATION_ACT_KINDS as readonly string[]).includes(state) ? (state as CoordinationAct) : null;
 }
 
 export interface CoordinationNotifyDeps {
@@ -102,15 +102,15 @@ async function defaultDeps(sc: SupabaseClient): Promise<CoordinationNotifyDeps> 
   return { create: (input) => ns.create(input), route: (row) => nr.route(row) };
 }
 
-/** The actor as a lock screen may name them. A failed read names nobody. */
+/** The actor as a lock screen may name them, or "": the notice then says "Someone" in its reader's language. A failed read names nobody. */
 export async function actorLabel(sc: SupabaseClient, actorId: string): Promise<string> {
   const { data, error } = await sc.from("profiles").select("handle, username, display_name, name").eq("id", actorId).maybeSingle();
-  if (error || !data) return "Someone";
+  if (error || !data) return "";
   const row = data as { handle?: string | null; username?: string | null; display_name?: string | null; name?: string | null };
   const shown = presentedName(row, await nameVisibleFor(sc, actorId));
   if (shown) return shown;
   const handle = typeof row.handle === "string" && row.handle.length > 0 ? row.handle : (typeof row.username === "string" && row.username.length > 0 ? row.username : null);
-  return handle ? `@${handle}` : "Someone";
+  return handle ? `@${handle}` : "";
 }
 
 export interface CoordinationNotifyInput { threadId: string; actorId: string; act: CoordinationAct; messageId: string; nowMs: number }
@@ -171,20 +171,20 @@ async function tellMembers(
   });
   if (deliverTo.length === 0) return { status: "notified", notified: [], withheld };
 
-  const actor = await actorLabel(sc, actorId);
+  const [actor, locales] = await Promise.all([actorLabel(sc, actorId), noticeLocales(sc, deliverTo)]);
   const deps = opts.deps ?? (await defaultDeps(sc));
   const causalEventId = causalEventIdOf({ objectType: "MESSAGE", objectId: messageId }) ?? undefined;
   const notified: string[] = [];
   await Promise.all(deliverTo.map(async (userId) => {
     try {
       const row = await deps.create({
-        userId,
+        userId, locale: locales.get(userId),
         eventType: COORDINATION_NOTIFICATION_EVENT,
         actorId,
         senderId: actorId,
         sourceType: COORDINATION_NOTIFICATION_SOURCE,
         sourceId: `${threadId}:${actorId}:${act}`,
-        params: { actor, act: COORDINATION_ACT_PHRASES[act], threadId },
+        params: { actor, act, threadId },
         ...(causalEventId ? { causalEventId } : {}),
       });
       if (!row) { withheld.push({ userId, reason: "not_created" }); return; }

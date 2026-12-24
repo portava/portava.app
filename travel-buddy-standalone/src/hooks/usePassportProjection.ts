@@ -18,7 +18,7 @@ import {
   resolveCached,
   writeMemoryCache,
   type CachedProjection,
-} from './passportProjectionCache.ts';
+} from './passportProjectionCache.ts'; import { tr } from '../i18n/index.ts';
 
 export interface UsePassportProjectionResult {
   data: PassportProjectionView | null;
@@ -61,7 +61,7 @@ export function usePassportProjection(
   useEffect(() => {
     const viewer = captureObservedOwnerSnapshot();
     if (!id || !viewer) {
-      setState({ key, data: null, loading: false, error: id ? 'Sign in to see this Passport.' : null });
+      setState({ key, data: null, loading: false, error: id ? tr('passport.signSeePassport') : null });
       return;
     }
     let cancelled = false;
@@ -102,7 +102,7 @@ export function usePassportProjection(
       clearTimeout(expiry);
       forgetProjection(id);
       if (own) void AsyncStorage.removeItem(projectionStorageKey(id)).catch(() => {});
-      setState({ key, data: null, loading: false, error: 'Could not verify this Passport. Try again.' });
+      setState({ key, data: null, loading: false, error: tr('passport.couldNotVerifyPassportTryAgain') });
     };
     void getPassportProjection(id).then(res => {
       if (!active()) return;

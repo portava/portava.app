@@ -1,5 +1,6 @@
 package com.portava.media.upload
 
+import android.app.Notification
 import android.app.NotificationManager
 import android.content.Intent
 import androidx.test.platform.app.InstrumentationRegistry
@@ -23,7 +24,7 @@ class UploadServiceTest {
   private lateinit var engine: UploadEngine
   private lateinit var file: File
   @Before fun setup() {
-    context.getSharedPreferences("portava_upload_cancellations", 0).edit().clear().commit()
+    listOf("portava_upload_cancellations", "portava_upload_notice").forEach { context.getSharedPreferences(it, 0).edit().clear().commit() }
     val certificate = HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
     val serverTls = HandshakeCertificates.Builder().heldCertificate(certificate).build()
     val clientTls = HandshakeCertificates.Builder().addTrustedCertificate(certificate.certificate).build()
@@ -135,6 +136,25 @@ class UploadServiceTest {
     assertEquals(UploadPolicy.MAX_TASKS, cancelled)
     assertEquals(0, engine.snapshot().first)
     assertEquals(0, server.requestCount)
+  }
+  @Test fun noticeAndChannelNameFollowTheLanguageOfTheApp() {
+    val manager = context.getSystemService(NotificationManager::class.java)
+    fun notice() = manager.activeNotifications.first { it.id == 20741 }.notification.let {
+      listOf(it.extras.getCharSequence(Notification.EXTRA_TITLE).toString(), it.extras.getCharSequence(Notification.EXTRA_TEXT).toString(), it.actions.first().title.toString())
+    }
+    fun channelName() = manager.getNotificationChannel(UploadNotice.CHANNEL).name.toString()
+    server.enqueue(MockResponse().setResponseCode(200).setHeadersDelay(5, TimeUnit.SECONDS))
+    UploadNotice.setLanguage(context, "vi")
+    enqueue {}
+    assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+    assertEquals(listOf("Đang tải ảnh và video lên", "Đang có 1 lượt tải lên", "Hủy"), notice())
+    assertEquals("Tải ảnh và video lên", channelName())
+    // The app was started again in Arabic: the name changes at once, the notice with its next update.
+    UploadNotice.setLanguage(context, "ar")
+    assertEquals("رفع الوسائط", channelName())
+    engine.changed?.invoke()
+    Thread.sleep(500)
+    assertEquals(listOf("جارٍ رفع الوسائط", "عملية رفع واحدة جارية", "إلغاء"), notice())
   }
 
 }

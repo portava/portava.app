@@ -12,7 +12,7 @@ import { Avatar } from './ui/Avatar.tsx';
 import { X, Bookmark } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, space, radius, type as t, shadow, avatar } from '../theme/tokens.ts';
-import { fetchPostSavers, type PostSaver } from '../services/postViewers.ts';
+import { fetchPostSavers, type PostSaver } from '../services/postViewers.ts'; import { formatDate, justNow, formatAgo, tr } from '../i18n/index.ts';
 
 interface Props {
   visible: boolean;
@@ -43,11 +43,11 @@ export function PostSaversSheet({ visible, postId, onClose }: Props) {
           <Bookmark size={16} color={color.signal} />
           <Text style={s.title}>
             {savers.length > 0
-              ? `Saved by ${savers.length}`
-              : 'Saved by'}
+              ? tr('posts.savedBy', { count: savers.length })
+              : tr('posts.savedBy2')}
           </Text>
           <View style={{ flex: 1 }} />
-          <Pressable accessibilityRole="button" accessibilityLabel="Close post savers" onPress={onClose} hitSlop={8} style={s.closeBtn}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('posts.closePostSavers')} onPress={onClose} hitSlop={8} style={s.closeBtn}>
             <X size={18} color={color.ink} />
           </Pressable>
         </View>
@@ -58,7 +58,7 @@ export function PostSaversSheet({ visible, postId, onClose }: Props) {
           </View>
         ) : savers.length === 0 ? (
           <View style={s.empty}>
-            <Text style={s.emptyText}>No saves yet.</Text>
+            <Text style={s.emptyText}>{tr('posts.noSavesYet')}</Text>
           </View>
         ) : (
           <ScrollView contentContainerStyle={s.list} showsVerticalScrollIndicator={false}>
@@ -82,10 +82,10 @@ export function PostSaversSheet({ visible, postId, onClose }: Props) {
 function fmtTime(iso: string): string {
   const d = new Date(iso);
   const diff = Math.floor((Date.now() - d.getTime()) / 1000);
-  if (diff < 60) return 'just now';
-  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  if (diff < 60) return justNow();
+  if (diff < 3600) return formatAgo(Math.floor(diff / 60), 'minute');
+  if (diff < 86400) return formatAgo(Math.floor(diff / 3600), 'hour');
+  return formatDate(d, { month: 'short', day: 'numeric' });
 }
 
 const s = StyleSheet.create({

@@ -6,10 +6,10 @@ import {
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
-  ArrowLeft, Search, MapPin, Users, Shield, ChevronRight,
+  Search, MapPin, Users, Shield,
   ChevronDown, ChevronUp, Star, Plane, ShoppingBag,
-  Globe, Camera, Music, BookOpen, HelpCircle, AlertCircle, Bell,
-} from 'lucide-react-native';
+  Globe, Camera, Music, BookOpen, AlertCircle, Bell,
+} from 'lucide-react-native'; import { ArrowLeft, ChevronRight, HelpCircle } from '../../src/components/icons/directional';
 import { color, space, radius, type as t, shadow, layout, avatar } from '../../src/theme/tokens';
 import {
   TravelSectionHeader, HorizontalScrollStrip,
@@ -24,35 +24,35 @@ import { afterWindowReturns } from '../../src/hooks/androidWindowReturn.ts';
 import { useIsOnScreen } from '../../src/hooks/useIsOnScreen.ts';
 import { holdAnnouncements, holdForWindowReturn } from '../../src/components/interaction/menuAnnouncements.ts';
 import { moveAccessibilityFocusTo } from '../../src/platform/input-assistance/components/a11yFocus.ts';
-import type { Place } from '../../src/lib/location/placeTypes';
+import type { Place } from '../../src/lib/location/placeTypes'; import { tr } from '../../src/i18n/index.ts'; import { trx } from '../../src/i18n/rich.ts';
 
 const CATEGORIES = [
-  { key: 'city', label: 'City Explorer', icon: MapPin, desc: 'Navigate like a local' },
-  { key: 'nightlife', label: 'Nightlife Guide', icon: Music, desc: 'Safe & fun nights out' },
-  { key: 'language', label: 'Language Bridge', icon: Globe, desc: 'Overcome language barriers' },
-  { key: 'shopping', label: 'Shopping Helper', icon: ShoppingBag, desc: 'Find the best local deals' },
-  { key: 'arrival', label: 'Airport Arrival', icon: Plane, desc: 'Smooth arrival support' },
-  { key: 'content', label: 'Content Creator', icon: Camera, desc: 'Film & explore together' },
-  { key: 'adventure', label: 'Group Adventures', icon: BookOpen, desc: 'Explore together as a group' },
-  { key: 'other', label: 'Custom Request', icon: HelpCircle, desc: 'Build your own experience' },
+  { key: 'city', label: tr('buddy.cityExplorer'), icon: MapPin, desc: tr('buddy.navigateLikeALocal') },
+  { key: 'nightlife', label: tr('buddy.nightlifeGuide'), icon: Music, desc: tr('buddy.safeFunNightsOut') },
+  { key: 'language', label: tr('buddy.languageBridge'), icon: Globe, desc: tr('buddy.overcomeLanguageBarriers') },
+  { key: 'shopping', label: tr('buddy.shoppingHelper'), icon: ShoppingBag, desc: tr('buddy.findBestLocalDeals') },
+  { key: 'arrival', label: tr('buddy.airportArrival'), icon: Plane, desc: tr('buddy.smoothArrivalSupport') },
+  { key: 'content', label: tr('buddy.contentCreator'), icon: Camera, desc: tr('buddy.filmExploreTogether') },
+  { key: 'adventure', label: tr('buddy.groupAdventures'), icon: BookOpen, desc: tr('buddy.exploreTogetherGroup') },
+  { key: 'other', label: tr('buddy.customRequest'), icon: HelpCircle, desc: tr('buddy.buildYourOwnExperience') },
 ] as const;
 
 const SAFETY_ITEMS = [
   {
-    q: 'How are Buddies verified?',
-    a: 'All Buddies complete ID verification, a video call, and a background screening before being approved. Verified badges are reviewed every 6 months.',
+    q: tr('buddy.howAreBuddiesVerified'),
+    a: tr('buddy.allBuddiesCompleteIdVerificationVideo'),
   },
   {
-    q: 'What is the Trust Score?',
-    a: 'Trust Score combines verified identity, response time, booking completion rate, traveler reviews, and community standing into a single safety signal.',
+    q: tr('buddy.whatTrustScore'),
+    a: tr('buddy.trustScoreCombinesVerifiedIdentityResponse'),
   },
   {
-    q: 'Are meetups always in public?',
-    a: 'By default, all meetups start in public locations. Buddies suggest pre-approved public zones. You control where you go at all times.',
+    q: tr('buddy.areMeetupsAlwaysPublic'),
+    a: tr('buddy.byDefaultAllMeetupsStartPublicLocations'),
   },
   {
-    q: 'What if something goes wrong?',
-    a: 'Every booking includes in-app reporting to our safety team. In immediate danger, call the local emergency services first. Trusted Circle sharing lets a contact follow your meetup in real time.',
+    q: tr('buddy.whatIfSomethingGoesWrong'),
+    a: tr('buddy.everyBookingIncludesAppReportingOur'),
   },
 ];
 
@@ -61,7 +61,7 @@ function SafetyAccordion() {
   const [open, setOpen] = useState<number | null>(null);
   return (
     <View style={acc.wrap}>
-      <Text style={acc.heading}>Your Safety Comes First</Text>
+      <Text style={acc.heading}>{tr('buddy.yourSafetyComesFirst')}</Text>
       {SAFETY_ITEMS.map((item, i) => (
         <Pressable key={i} style={acc.item} onPress={() => setOpen(open === i ? null : i)}>
           <View style={acc.row}>
@@ -96,7 +96,7 @@ function CityAvailabilityBanner({
   if (loading) return (
     <View style={bannerStyles.loading}>
       <ActivityIndicator size="small" color={color.signal} />
-      <Text style={bannerStyles.loadingText}>Checking availability…</Text>
+      <Text style={bannerStyles.loadingText}>{tr('buddy.checkingAvailability')}</Text>
     </View>
   );
   if (!info) return null;
@@ -124,9 +124,9 @@ function CityAvailabilityBanner({
   let effectiveMessage: string;
   if (hasNoBuddiesRightNow) {
     if (info.suggestedCity) {
-      effectiveMessage = `No Buddies in ${city} right now — available in ${info.suggestedCity} below.`;
+      effectiveMessage = tr('buddy.noBuddiesRightNowAvailableBelow', { city, suggestedCity: info.suggestedCity });
     } else {
-      effectiveMessage = `Rent a Buddy is live in ${city} — no buddies are online right now. Check back soon.`;
+      effectiveMessage = tr('buddy.rentBuddyLiveNoBuddiesOnlineRight', { city });
     }
   } else {
     effectiveMessage = info.message;
@@ -163,7 +163,7 @@ function CityAvailabilityBanner({
           onPress={() => router.push({ pathname: '/(rent-a-buddy)/waitlist' as any, params: { city } })}
         >
           <Bell size={10} color={textColor} />
-          <Text style={[bannerStyles.pillText, { color: textColor }]}>Join waitlist</Text>
+          <Text style={[bannerStyles.pillText, { color: textColor }]}>{tr('buddy.joinWaitlist')}</Text>
         </Pressable>
       )}
       {isBeta && (
@@ -171,7 +171,7 @@ function CityAvailabilityBanner({
           style={[bannerStyles.pill, { borderColor }]}
           onPress={() => router.push({ pathname: '/(rent-a-buddy)/waitlist' as any, params: { city } })}
         >
-          <Text style={[bannerStyles.pillText, { color: textColor }]}>Request beta access</Text>
+          <Text style={[bannerStyles.pillText, { color: textColor }]}>{tr('buddy.requestBetaAccess')}</Text>
         </Pressable>
       )}
     </View>
@@ -313,7 +313,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
     >
       {/* Back nav */}
       <View style={[styles.backRow, { paddingTop: insets.top + 8 }]}>
-        {tabBottomInset === undefined && <Pressable ref={back} accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.canGoBack() ? router.back() : router.push('/(tabs)/' as any)} hitSlop={8} style={{ padding: 4 }}>
+        {tabBottomInset === undefined && <Pressable ref={back} accessibilityRole="button" accessibilityLabel={tr('common.back')} onPress={() => router.canGoBack() ? router.back() : router.push('/(tabs)/' as any)} hitSlop={8} style={{ padding: 4 }}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>}
       </View>
@@ -321,16 +321,16 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
       {/* Hero */}
       <View style={styles.hero}>
         <View style={styles.stampRow}>
-          <Stamp label="Rent a Buddy" tone="signal" rotate={-1} />
+          <Stamp label={tr('buddy.rentABuddy')} tone="signal" rotate={-1} />
         </View>
         <OfflineMeetingCard/>
-        <Text style={styles.heroTitle}>Connect with a{'\n'}trusted local Buddy</Text>
+        <Text style={styles.heroTitle}>{tr('buddy.connectTrustedLocalBuddy')}</Text>
         <Text style={styles.heroSub}>
-          Verified locals who help you navigate, explore, and experience your destination — safely.
+          {tr('buddy.verifiedLocalsWhoHelpNavigateExplore')}
         </Text>
 
-        <Pressable accessibilityRole="button" style={{paddingVertical:space.sm}} onPress={()=>router.push('/(rent-a-buddy)/marketplace-tools?mode=gaps' as any)}><Text>Book into a Trips gap</Text></Pressable>
-        <Pressable accessibilityRole="button" style={{paddingVertical:space.sm}} onPress={()=>router.push('/(rent-a-buddy)/marketplace-tools?mode=introductions' as any)}><Text>Review next-city introductions</Text></Pressable>
+        <Pressable accessibilityRole="button" style={{paddingVertical:space.sm}} onPress={()=>router.push('/(rent-a-buddy)/marketplace-tools?mode=gaps' as any)}><Text>{tr('buddy.bookIntoTripsGap')}</Text></Pressable>
+        <Pressable accessibilityRole="button" style={{paddingVertical:space.sm}} onPress={()=>router.push('/(rent-a-buddy)/marketplace-tools?mode=introductions' as any)}><Text>{tr('buddy.reviewNextCityIntroductions')}</Text></Pressable>
         <View style={styles.searchBox}>
           <Search size={16} color={color.mute} />
           <Pressable style={{ flex: 1 }} onPress={() => setCityPickerOpen(true)}>
@@ -338,7 +338,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
               style={[styles.searchInput, !city && { color: color.haze }]}
               numberOfLines={1}
             >
-              {city || 'Enter city or destination…'}
+              {city || tr('buddy.enterCityOrDestination')}
             </Text>
           </Pressable>
           {city.trim().length > 0 && (
@@ -352,7 +352,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
                 },
               })}
             >
-              <Text style={styles.searchBtnText}>Go</Text>
+              <Text style={styles.searchBtnText}>{tr('buddy.go')}</Text>
             </Pressable>
           )}
         </View>
@@ -367,7 +367,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
           setCityCoords(place.lat != null && place.lng != null ? { lat: place.lat, lng: place.lng } : null);
         }}
         mode="city"
-        title="Where do you need a Buddy?"
+        title={tr('buddy.whereDoNeedBuddy')}
         usedFor="buddy_search"
       />
 
@@ -382,8 +382,8 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
 
       {/* Available Now */}
       <TravelSectionHeader
-        kicker="LIVE NOW"
-        title="Available Now"
+        kicker={tr('buddy.liveNow')}
+        title={tr('buddy.availableNow')}
         onAction={() => router.push('/(rent-a-buddy)/search' as any)}
       />
       {availableNow.length > 0 ? (
@@ -412,7 +412,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
           <View style={styles.suggestedCityLabel}>
             <MapPin size={13} color={color.mute} />
             <Text style={styles.suggestedCityLabelText}>
-              {`No Buddies in ${city} right now — available in ${suggestedCity}`}
+              {tr('buddy.noBuddiesRightNowAvailable', { city, suggestedCity })}
             </Text>
           </View>
           <ScrollView
@@ -435,7 +435,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
             style={{ paddingHorizontal: space.lg, paddingTop: space.xs, paddingBottom: space.sm }}
             onPress={() => router.push({ pathname: '/(rent-a-buddy)/search' as any, params: { city: suggestedCity } })}
           >
-            <Text style={styles.suggestedCityLink}>{`See all Buddies in ${suggestedCity} →`}</Text>
+            <Text style={styles.suggestedCityLink}>{tr('buddy.seeAllBuddiesIn', { suggestedCity })}</Text>
           </Pressable>
         </View>
       ) : (
@@ -443,8 +443,8 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
         <View style={{ paddingHorizontal: space.lg, paddingVertical: space.sm }}>
           <Text style={{ color: color.mute, fontSize: 14, lineHeight: 20 }}>
             {availableNowCity
-              ? `No Buddies available right now in ${availableNowCity} — check back soon.`
-              : 'Enter a city above to see who\'s available right now.'}
+              ? tr('buddy.noBuddiesAvailableRightNowCheckBack', { availableNowCity })
+              : tr('buddy.enterCityAboveSeeWhosAvailableRight')}
           </Text>
         </View>
       )}
@@ -452,15 +452,15 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
       {/* Match Me CTA */}
       <View style={styles.matchCard}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.matchTitle}>Not sure where to start?</Text>
-          <Text style={styles.matchSub}>Answer 5 quick questions and we'll match you with the right Buddy.</Text>
+          <Text style={styles.matchTitle}>{tr('buddy.notSureWhereStart')}</Text>
+          <Text style={styles.matchSub}>{tr('buddy.answer5QuickQuestionsWellMatchRight')}</Text>
         </View>
         <Pressable
           style={styles.matchBtn}
           onPress={() => router.push({ pathname: '/(rent-a-buddy)/search' as any, params: { mode: 'quiz' } })}
         >
           <Users size={14} color={color.onInk} />
-          <Text style={styles.matchBtnText}>Match Me</Text>
+          <Text style={styles.matchBtnText}>{tr('buddy.matchMe')}</Text>
         </Pressable>
       </View>
 
@@ -471,7 +471,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
         onPress={() => router.push('/(rent-a-buddy)/saved' as any)}
       >
         <Star size={16} color={color.signal} />
-        <Text style={styles.savedRowText}>Saved Buddies</Text>
+        <Text style={styles.savedRowText}>{tr('buddy.savedBuddies')}</Text>
         <ChevronRight size={16} color={color.mute} />
       </Pressable>
 
@@ -479,8 +479,8 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
       {city.trim().length > 2 && (
         <>
           <TravelSectionHeader
-            kicker="TOP RATED"
-            title={`Top Buddies in ${city}`}
+            kicker={tr('buddy.topRated')}
+            title={tr('buddy.topBuddiesIn', { city })}
             onAction={() => router.push({ pathname: '/(rent-a-buddy)/search' as any, params: { city } })}
           />
           <View style={{ paddingHorizontal: space.lg }}>
@@ -496,14 +496,14 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
               ))}</MenuFocusScope>
             ) : topUnread ? (
               <View style={styles.noCity}>
-                <Text style={styles.noCityText}>Buddies in {city} could not be loaded.</Text>
-                <Pressable onPress={() => { void loadTopBuddies(city); }}><Text style={styles.noCityLink}>Try again</Text></Pressable>
+                <Text style={styles.noCityText}>{tr('buddy.buddiesCouldNotLoaded', { city })}</Text>
+                <Pressable onPress={() => { void loadTopBuddies(city); }}><Text style={styles.noCityLink}>{tr('common.tryAgain')}</Text></Pressable>
               </View>
             ) : (
               <View style={styles.noCity}>
-                <Text style={styles.noCityText}>No verified Buddies in {city} yet.</Text>
+                <Text style={styles.noCityText}>{tr('buddy.noVerifiedBuddiesYet', { city })}</Text>
                 <Pressable onPress={() => router.push({ pathname: '/(rent-a-buddy)/waitlist' as any, params: { city } })}>
-                  <Text style={styles.noCityLink}>Join the waitlist →</Text>
+                  <Text style={styles.noCityLink}>{tr('buddy.joinTheWaitlist')}</Text>
                 </Pressable>
               </View>
             )}
@@ -512,7 +512,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
       )}
 
       {/* Category Grid */}
-      <TravelSectionHeader kicker="BROWSE BY TYPE" title="What kind of Buddy do you need?" />
+      <TravelSectionHeader kicker={tr('buddy.browseByType')} title={tr('buddy.whatKindBuddyDoNeed')} />
       <View style={styles.categoryGrid}>
         {CATEGORIES.map(cat => {
           const Icon = cat.icon;
@@ -541,13 +541,13 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
       <View style={styles.disclaimer}>
         <View style={styles.disclaimerRow}>
           <Shield size={14} color={color.mute} />
-          <Text style={styles.disclaimerTitle}>Community Companionship Only</Text>
+          <Text style={styles.disclaimerTitle}>{tr('buddy.communityCompanionshipOnly')}</Text>
         </View>
         <Text style={styles.disclaimerText}>
-          Rent a Buddy is a local guide and travel companionship service. It is <Text style={{ fontWeight: '700' }}>not</Text> a dating,
-          escort, adult-service, romantic, or sexual-service platform. All meetups begin at
-          public locations. Both parties are responsible for their own safety and local law compliance.
-          {'\n\n'}In a genuine emergency, contact local services immediately (112 / 911 / 999).
+          {trx('buddy.rentBuddyLocalGuideTravelCompanionship', { text: <Text style={{ fontWeight: '700' }}>{tr('buddy.not')}</Text> })
+
+
+}
         </Text>
       </View>
 
@@ -555,11 +555,11 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
       <View style={[styles.becomeCTA, { marginHorizontal: space.lg, marginTop: space.md, marginBottom: space.xl }]}>
         <Star size={20} color={color.signal} />
         <View style={{ flex: 1 }}>
-          <Text style={styles.becomeTitle}>Share your city</Text>
-          <Text style={styles.becomeSub}>Earn money helping travelers experience your destination authentically.</Text>
+          <Text style={styles.becomeTitle}>{tr('buddy.shareYourCity')}</Text>
+          <Text style={styles.becomeSub}>{tr('buddy.earnMoneyHelpingTravelersExperience')}</Text>
         </View>
         <Pressable style={styles.becomeBtn} onPress={() => router.push('/(rent-a-buddy)/become' as any)}>
-          <Text style={styles.becomeBtnText}>Apply</Text>
+          <Text style={styles.becomeBtnText}>{tr('buddyHost.apply')}</Text>
           <ChevronRight size={14} color={color.signal} />
         </Pressable>
       </View>
@@ -590,7 +590,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.md, ...shadow.card,
     height: 48,
   },
-  searchInput: { ...t.body, color: color.ink, flex: 1, marginLeft: space.sm },
+  searchInput: { ...t.body, color: color.ink, flex: 1, marginStart: space.sm },
   searchBtn: {
     backgroundColor: color.signal, borderRadius: radius.sm,
     paddingHorizontal: space.md, paddingVertical: space.xs,

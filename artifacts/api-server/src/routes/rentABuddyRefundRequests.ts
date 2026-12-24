@@ -28,7 +28,7 @@ export function createRefundRequestsRouter(
   makeDeps: (sc: any) => PaymentSliceDeps = productionPaymentDeps, makeRequests: (sc: any) => RefundRequestStore = supabaseRefundRequestStore,
 ): Router {
   const router = Router();
-  const path = "/rent-a-buddy/bookings/:bookingId/refund-request";
+  const path = "/rent-a-buddy/bookings/:bookingId/refund-request"; router.use(path, refundRequestInReadersLanguage);
 
   const ctx = async (req: Request, res: Response) => {
     const auth = await requireUser(req, res);
@@ -61,3 +61,5 @@ export function createRefundRequestsRouter(
 }
 
 export default createRefundRequestsRouter();
+
+import { refundRequestInReadersLanguage } from "../services/rentBuddy/buddyTexts.js";

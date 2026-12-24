@@ -20,7 +20,7 @@ import {
   View,
 } from 'react-native';
 import { router } from 'expo-router';
-import { ArrowLeft, ChevronRight, Clock, Search, X } from 'lucide-react-native';
+import { Clock, Search, X } from 'lucide-react-native'; import { ArrowLeft, ChevronRight } from '../../src/components/icons/directional';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { adminGet, adminPatch } from '../../src/services/adminApi';
 import { useSession } from '../../src/context/SessionContext';
@@ -36,14 +36,14 @@ import {
   getActiveKillSwitches,
 } from '../../src/screens/admin/featureFlags.machine';
 import { KILL_SWITCH_LABELS } from '../../src/constants/killSwitches';
-import type { FeatureFlag, FlagHistoryEntry } from '../../src/screens/admin/featureFlags.machine';
+import type { FeatureFlag, FlagHistoryEntry } from '../../src/screens/admin/featureFlags.machine'; import { formatDate, formatTime } from '../../src/i18n/index.ts'; import { forwardArrow } from '../../src/i18n';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function formatDateTime(iso: string): string {
   const d = new Date(iso);
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) +
-    ' ' + d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  return formatDate(d, { month: 'short', day: 'numeric', year: 'numeric' }) +
+    ' ' + formatTime(d, { hour: '2-digit', minute: '2-digit' });
 }
 
 // ── Flag history bottom sheet ─────────────────────────────────────────────────
@@ -70,7 +70,7 @@ function HistoryEntry({ entry }: { entry: FlagHistoryEntry }) {
       </View>
       <View style={sh.pillRow}>
         <EnabledPill value={entry.old_enabled} />
-        <Text style={sh.arrow}>→</Text>
+        <Text style={sh.arrow}>{forwardArrow()}</Text>
         <EnabledPill value={entry.new_enabled} />
       </View>
     </View>
@@ -208,7 +208,7 @@ function FlagRow({
           </Text>
         ) : !!item.updated_at && (
           <Text style={s.flagDate}>
-            Updated {new Date(item.updated_at).toLocaleDateString()}
+            Updated {formatDate(item.updated_at)}
           </Text>
         )}
       </Pressable>
@@ -602,8 +602,8 @@ const s = StyleSheet.create({
   },
   killBanner: {
     backgroundColor: '#FFF0EE',
-    borderLeftWidth: 4,
-    borderLeftColor: '#E03131',
+    borderStartWidth: 4,
+    borderStartColor: '#E03131',
     marginHorizontal: space.md,
     marginTop: space.sm,
     marginBottom: space.xs,
@@ -618,7 +618,7 @@ const s = StyleSheet.create({
   killBannerItem: {
     ...t.small,
     color: '#C0392B',
-    paddingLeft: 4,
+    paddingStart: 4,
   },
 });
 
@@ -666,7 +666,7 @@ const sh = StyleSheet.create({
     fontFamily: 'monospace',
   },
   closeBtn: {
-    marginLeft: space.md,
+    marginStart: space.md,
     paddingTop: 2,
   },
   center: {

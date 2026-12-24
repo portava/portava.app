@@ -27,10 +27,10 @@ import {
   fetchTripToday, todayHeadline, todayAnswers, attentionBanner, sensingLine, unreadPlansLine, type TodayRead,
 } from './tripToday.ts';
 import { startNavigation, resolveNavigationReturn } from '../crew/tripNavigationHandoff.ts';
-import { phaseView } from './tripPhase.ts';
+import { phaseView, PHASE_NAME, SECTION_NAME } from './tripPhase.ts'; import { tr } from '../../../i18n/index.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts';
 
 interface Props {
-  tripId: string;
+  tripId: string; /** The trip's time zone: the hours on the card are the hours there. */ timezone?: string | null;
   /** Test seam — the real fetcher by default. */
   load?: typeof fetchTripToday;
   /** The §17.2 mode after each read (null when Today could not be read), so the screen can mount §17.3's rescue entry under it. */
@@ -40,7 +40,7 @@ interface Props {
   resolveNav?: typeof resolveNavigationReturn;
 }
 
-export function TripTodayCard({ tripId, load = fetchTripToday, onAttention, startNav = startNavigation, resolveNav = resolveNavigationReturn }: Props) {
+export function TripTodayCard({ tripId, timezone, load = fetchTripToday, onAttention, startNav = startNavigation, resolveNav = resolveNavigationReturn }: Props) {
   const [read, setRead] = useState<TodayRead | undefined>(undefined);
   const [navNote, setNavNote] = useState<string | null>(null);
 
@@ -57,7 +57,7 @@ export function TripTodayCard({ tripId, load = fetchTripToday, onAttention, star
       onAttention?.(r.state === 'ok' ? r.today.attention.mode : null);
     } catch (e: any) {
       if (!current()) return;
-      setRead({ state: 'unavailable', detail: String(e?.message ?? 'unexpected error') });
+      setRead({ state: 'unavailable', detail: failedRequestText(e) });
       onAttention?.(null);
     }
   }, [tripId, load, onAttention, begin]);
@@ -73,8 +73,8 @@ export function TripTodayCard({ tripId, load = fetchTripToday, onAttention, star
       try {
         const r = await resolveNav(tripId);
         if (!live) return;
-        if (r.state === 'arrived') setNavNote('Marked you as arrived, from the navigation you started here.');
-        else if (r.state === 'still_transiting') setNavNote('Still on the way — nothing claimed about arriving.');
+        if (r.state === 'arrived') setNavNote(tr('tripLive.markedArrivedFromNavigationStartedHere'));
+        else if (r.state === 'still_transiting') setNavNote(tr('tripLive.stillWayNothingClaimedAboutArriving'));
       } catch { /* the callback is a courtesy; a failure must not take Today down */ }
     })();
     return () => { live = false; };
@@ -87,7 +87,7 @@ export function TripTodayCard({ tripId, load = fetchTripToday, onAttention, star
     const r = await startNav(tripId, {
       planItemId: plan.id, title: plan.title, locationName: plan.locationName, startsAt: plan.startsAt,
     });
-    setNavNote(r.state === 'started' ? 'Opened directions, and told your crew you are on the way.' : r.detail);
+    setNavNote(r.state === 'started' ? tr('tripLive.openedDirectionsToldCrewWay') : r.detail);
   }, [read, tripId, startNav]);
 
   if (read === undefined) {
@@ -105,9 +105,9 @@ export function TripTodayCard({ tripId, load = fetchTripToday, onAttention, star
         <View style={s.row}>
           <CloudOff size={16} color={color.mute} />
           <View style={{ flex: 1 }}>
-            <Text style={s.title}>Today unavailable</Text>
+            <Text style={s.title}>{tr('tripLive.todayUnavailable')}</Text>
             <Text style={s.detail}>
-              {read.reason ? `${read.reason}: ` : ''}{read.detail}. This is not a quiet day; it could not be read.
+              {read.reason ? tr('tripLive.todayUnreadWithReason', { reason: read.reason, detail: read.detail }) : tr('tripLive.thisNotQuietDayCouldNotRead', { detail: read.detail })}
             </Text>
           </View>
         </View>
@@ -117,7 +117,7 @@ export function TripTodayCard({ tripId, load = fetchTripToday, onAttention, star
 
   const today = read.today;
   const banner = attentionBanner(today);
-  const answers = todayAnswers(today);
+  const answers = todayAnswers(today, timezone);
   const alarm = banner !== null || today.health === 'CRITICAL' || today.health === 'AT_RISK';
 
   return (
@@ -142,11 +142,11 @@ export function TripTodayCard({ tripId, load = fetchTripToday, onAttention, star
         // §3.2: the phase decides what this card LEADS with, and in two phases
         // what it withholds. The five answers below are unchanged and still in
         // §11.2's order — a phase reorders the lead, it does not replace them.
-        const pv = phaseView(today);
+        const pv = phaseView(today, timezone);
         if (!pv.phase) return null;
         return (
           <View style={s.phase} testID="trip-today-phase">
-            <Text style={s.phaseTitle} testID="trip-today-phase-name">{pv.phase.replace(/_/g, ' ')}</Text>
+            <Text style={s.phaseTitle} testID="trip-today-phase-name">{PHASE_NAME[pv.phase]}</Text>
             {pv.focus ? <Text style={s.detail} testID="trip-today-phase-focus">{pv.focus}</Text> : null}
             {pv.sections.map((sec) => (
               <View key={sec.key} style={s.answerRow} testID={`trip-today-phase-${sec.key}`}>
@@ -156,7 +156,7 @@ export function TripTodayCard({ tripId, load = fetchTripToday, onAttention, star
             ))}
             {pv.withheld.map((w) => (
               <Text key={w.key} style={s.detail} testID={`trip-today-phase-withheld-${w.key}`}>
-                {w.key} withheld — {w.reason}
+                {tr('tripLive.withheld', { section: SECTION_NAME[w.key], reason: w.reason })}
               </Text>
             ))}
           </View>
@@ -181,9 +181,9 @@ export function TripTodayCard({ tripId, load = fetchTripToday, onAttention, star
       ) : null}
       {today.currentPlan && (today.currentPlan.locationName ?? '').trim().length > 0 ? (
         <Pressable onPress={() => void navigate()} style={s.navButton} testID="trip-today-navigate" accessibilityRole="button"
-          accessibilityLabel={`Navigate to ${today.currentPlan.locationName}`}>
+          accessibilityLabel={tr('tripLive.navigateTo', { locationName: today.currentPlan.locationName ?? '' })}>
           <Navigation size={14} color={color.signal} />
-          <Text style={s.navText}>Navigate to {today.currentPlan.locationName}</Text>
+          <Text style={s.navText}>{tr('tripLive.navigateTo', { locationName: today.currentPlan.locationName ?? '' })}</Text>
         </Pressable>
       ) : null}
       {navNote ? <Text style={s.detail} testID="trip-today-nav-note">{navNote}</Text> : null}

@@ -17,7 +17,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X, Clock } from 'lucide-react-native';
 import { color, space, radius, shadow } from '../theme/tokens.ts';
-import { getEditHistory, type EditHistoryEntry } from '../services/postEngagement.ts';
+import { getEditHistory, type EditHistoryEntry } from '../services/postEngagement.ts'; import { formatDate, tr } from '../i18n/index.ts';
 
 interface Props {
   visible: boolean;
@@ -27,7 +27,7 @@ interface Props {
 
 function timeLabel(iso: string): string {
   const d = new Date(iso);
-  return d.toLocaleDateString(undefined, {
+  return formatDate(d, {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
@@ -45,13 +45,13 @@ function EditItem({ entry }: { entry: EditHistoryEntry }) {
       </View>
       {entry.oldContent != null && (
         <View style={s.block}>
-          <Text style={s.blockLabel}>Before</Text>
+          <Text style={s.blockLabel}>{tr('stories.before')}</Text>
           <Text style={s.blockText} numberOfLines={4}>{entry.oldContent}</Text>
         </View>
       )}
       {entry.newContent != null && (
         <View style={[s.block, s.blockNew]}>
-          <Text style={s.blockLabel}>After</Text>
+          <Text style={s.blockLabel}>{tr('stories.after')}</Text>
           <Text style={s.blockText} numberOfLines={4}>{entry.newContent}</Text>
         </View>
       )}
@@ -86,7 +86,7 @@ export function EditHistorySheet({ visible, postId, onClose }: Props) {
       <Pressable style={s.backdrop} onPress={onClose} />
       <View style={[s.sheet, { paddingBottom: insets.bottom + space.md }]}>
         <View style={s.header}>
-          <Text style={s.title}>Edit History</Text>
+          <Text style={s.title}>{tr('stories.editHistory')}</Text>
           <Pressable onPress={onClose} hitSlop={10}>
             <X size={20} color={color.ink} />
           </Pressable>
@@ -98,7 +98,7 @@ export function EditHistorySheet({ visible, postId, onClose }: Props) {
           </View>
         ) : edits.length === 0 ? (
           <View style={s.center}>
-            <Text style={s.empty}>No edits recorded yet.</Text>
+            <Text style={s.empty}>{tr('stories.noEditsRecordedYet')}</Text>
           </View>
         ) : (
           <FlatList
@@ -183,8 +183,8 @@ const s = StyleSheet.create({
     gap: 4,
   },
   blockNew: {
-    borderLeftWidth: 3,
-    borderLeftColor: color.success,
+    borderStartWidth: 3,
+    borderStartColor: color.success,
   },
   blockLabel: {
     fontSize: 11,

@@ -1,0 +1,38 @@
+/** Discovery: why a place is shown, what a picture does not show, search groups and trends. */
+export const discovery = {
+  // Why a place is shown (lib/discoveryReasonCodes.ts)
+  reasonTrail: "From a trail you follow.",
+  reasonTrending: "Picking up locally this week.",
+  reasonCreator: "From travelers whose posts you follow.",
+  reasonExploration: "Newer here, and worth a look.",
+  reasonSavedSimilar: "Because you saved similar places.",
+  reasonTripMatch: "Fits your trip.",
+  reasonSocial: "Fits how you like to travel with others.",
+  reasonSeason: "What people here do at this time of year.",
+  nearbyAndOpen: "In this area, and open now per its listed hours (estimate).",
+  nearby: "In this area.",
+  openNow: "Open now, per its listed hours (estimate).",
+  stillInTime: "You can still make it or join in.",
+  // Pictures that are not the place itself
+  illustrative: "Illustrative image — this does not show the actual location.",
+  mayNotShowPlace: "This image may not show the actual location.",
+  representative: "Representative image — not a photo of the actual location.",
+  // Search
+  groupTravelers: "Travelers",
+  groupCities: "Cities",
+  groupGems: "Gems",
+  groupEvents: "Events",
+  groupTrips: "Trips",
+  groupBuddies: "Buddies",
+  groupPlaces: "Places",
+  groupHashtags: "Hashtags",
+  groupPosts: "Posts",
+  groupStamps: "Stamps",
+  groupCircles: "Circles",
+  groupPlans: "Plans",
+  groupActivities: "Activities",
+  groupCountries: "Countries",
+  matchedSaved: "Saved",
+  mediaPost: "(media post)",
+  hashtagPosts: { other: "{count} posts" },
+} as const;

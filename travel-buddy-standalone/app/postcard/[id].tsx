@@ -26,20 +26,20 @@ import { FullscreenPhoto } from '../../src/components/ui/FullscreenPhoto.tsx';
 import { SharedVideoPlayer } from '../../src/components/ui/SharedVideoPlayer';
 import { getPostById, type PostRow } from '../../src/services/posts';
 import type { PostcardMediaItem } from '../../src/types/models.ts';
-import { color, space, radius, type as t, font, aspect } from '../../src/theme/tokens';
+import { color, space, radius, type as t, font, aspect } from '../../src/theme/tokens'; import { countryName, tr, formatDate } from '../../src/i18n/index.ts'; import { shownPlace } from '../../src/features/memories/canonical/memoryCanonical.ts';
 
 /** "AUGUST 30, 2026" — a printed-stamp date for the story header. */
 function formatStoryDate(iso: string | null | undefined): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return d
-    .toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })
-    .toUpperCase();
+  return formatDate(d, {
+    month: 'long', day: 'numeric', year: 'numeric',
+  }).toUpperCase();
 }
 
 function placeLabelOf(post: PostRow): string | null {
-  return post.locationName ?? post.locationCity ?? post.locationCountry ?? null;
+  return (post.locationName && shownPlace({ displayName: post.locationName, country: post.locationCountry })) ?? post.locationCity ?? (post.locationCountry && countryName(post.locationCountry)) ?? null;
 }
 
 /** One framed media item in the story (image with stamp overlay, or video). */
@@ -91,7 +91,7 @@ export default function PostcardViewer() {
     useCallback(() => {
       if (!id) {
         setLoading(false);
-        setError('Postcard not found.');
+        setError(tr('memories.postcardNotFound'));
         return;
       }
       let cancelled = false;
@@ -105,13 +105,13 @@ export default function PostcardViewer() {
           } else {
             setError(
               result.errorKind === 'not_found'
-                ? 'Postcard not found.'
-                : 'Could not load this postcard.',
+                ? tr('memories.postcardNotFound')
+                : tr('memories.couldNotLoadPostcard'),
             );
           }
         })
         .catch(() => {
-          if (!cancelled) setError('Could not load this postcard.');
+          if (!cancelled) setError(tr('memories.couldNotLoadPostcard'));
         })
         .finally(() => {
           if (!cancelled) setLoading(false);
@@ -125,11 +125,11 @@ export default function PostcardViewer() {
   const readyMedia = (post?.media ?? []).filter((m) => m.processing_status !== 'failed');
   const place = post ? placeLabelOf(post) : null;
   const experienceDate = formatStoryDate(post?.publishedAt ?? post?.createdAt);
-  const authorName = post?.author?.name ?? 'A traveler';
+  const authorName = post?.author?.name ?? tr('memories.aTraveler');
 
   return (
     <View style={s.root} testID="postcard-viewer">
-      <AppHeader variant="detail" title="Postcard" onBack={router.back} />
+      <AppHeader variant="detail" title={tr('memories.postcard2')} onBack={router.back} />
       {loading ? (
         <View style={s.center} testID="postcard-loading">
           <ActivityIndicator color={color.signal} />
@@ -137,7 +137,7 @@ export default function PostcardViewer() {
       ) : error || !post ? (
         <View style={s.center}>
           <Text style={s.errorText} testID="postcard-error">
-            {error ?? 'Could not load this postcard.'}
+            {error ?? tr('memories.couldNotLoadPostcard')}
           </Text>
         </View>
       ) : (
@@ -169,7 +169,7 @@ export default function PostcardViewer() {
               <View style={[s.mediaFrame, s.mediaPlaceholder]}>
                 <MapPin size={26} color={color.onInk} />
                 <Text style={s.placeholderText} numberOfLines={1}>
-                  {(place ?? 'TRAVEL').toUpperCase()}
+                  {(place ?? tr('memories.travel')).toUpperCase()}
                 </Text>
               </View>
             )}
@@ -193,7 +193,7 @@ export default function PostcardViewer() {
               <View style={s.byline}>
                 <AvatarImage uri={post.author?.avatarUrl ?? null} user={post.author ?? undefined} size={28} />
                 <Text style={s.bylineText} numberOfLines={1}>
-                  Postcard · {authorName}
+                  {tr('memories.postcard', { authorName })}
                 </Text>
               </View>
             </View>

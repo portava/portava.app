@@ -12,14 +12,14 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, ActivityIndicator, StyleSheet, Pressable, Alert, AccessibilityInfo } from 'react-native';
-import { Archive, Ban, Trash2, CheckCircle2, CloudOff, Flag, LogOut } from 'lucide-react-native';
+import { Archive, Ban, Trash2, CheckCircle2, CloudOff, Flag } from 'lucide-react-native'; import { LogOut } from '../../../components/icons/directional.tsx';
 
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
 import { intentKey, writeFailureText, type ApiRead, type ApiWrite } from '../shared/tripApi.ts'; import { TRAIL_PAYMENT_TEXT, TRAIL_PAYMENT_TITLE } from '../shared/trailPaymentNotice.ts';
 import {
   lifecycleActions, runLifecycleAction, fetchTripLifecycle, lifecycleLabel, ACTION_COPY,
   type LifecycleAction, type TripLifecycleRead,
-} from './tripLifecycle.ts';
+} from './tripLifecycle.ts'; import { tr } from '../../../i18n/index.ts';
 
 interface Props {
   tripId: string;
@@ -38,8 +38,8 @@ interface Props {
 function alertConfirm(title: string, body: string, destructive: boolean): Promise<boolean> {
   return new Promise((resolve) => {
     Alert.alert(title, body, [
-      { text: 'Not now', style: 'cancel', onPress: () => resolve(false) },
-      { text: 'Continue', style: destructive ? 'destructive' : 'default', onPress: () => resolve(true) },
+      { text: tr('common.notNow'), style: 'cancel', onPress: () => resolve(false) },
+      { text: tr('common.continue'), style: destructive ? 'destructive' : 'default', onPress: () => resolve(true) },
     ], { cancelable: true, onDismiss: () => resolve(false) });
   });
 }
@@ -58,7 +58,7 @@ export function TripLifecycleCard({
   const run = useCallback(async () => {
     setRead(undefined);
     try { setRead(await load(tripId)); }
-    catch (e: any) { setRead({ state: 'unavailable', detail: String(e?.message ?? 'unexpected error') }); }
+    catch (e: any) { setRead({ state: 'unavailable', detail: String(e?.message ?? tr('itinerary.unexpectedError')) }); }
   }, [tripId, load]);
   useEffect(() => { void run(); }, [run]);
 
@@ -76,7 +76,7 @@ export function TripLifecycleCard({
     setBusy(null);
     setLast({ action, result });
     AccessibilityInfo.announceForAccessibility(result.state === 'done' ? ACTION_COPY[action].done
-      : result.state === 'refused' ? `${ACTION_COPY[action].label} was refused. ${writeFailureText(result)}` : writeFailureText(result));
+      : result.state === 'refused' ? tr('itinerary.wasRefused', { label: ACTION_COPY[action].label, writeFailureText: writeFailureText(result) }) : writeFailureText(result));
     if (result.state === 'done') {
       delete keys.current[action];
       if (result.payment) notify(TRAIL_PAYMENT_TITLE[result.payment], TRAIL_PAYMENT_TEXT[result.payment]);
@@ -94,7 +94,7 @@ export function TripLifecycleCard({
       <View style={s.row}>
         <Flag size={14} color={color.deep} />
         <View style={{ flex: 1 }}>
-          <Text style={s.title}>Trip status</Text>
+          <Text style={s.title}>{tr('itinerary.tripStatus')}</Text>
           {read === undefined ? (
             <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID="trip-lifecycle-loading" />
           ) : read.state === 'ok' ? (
@@ -102,8 +102,8 @@ export function TripLifecycleCard({
           ) : read.state === 'unavailable' ? (
             <View style={s.inline} testID="trip-lifecycle-unavailable">
               <CloudOff size={12} color={color.mute} />
-              <Text style={[s.detail, { marginTop: 0, flex: 1 }]}>Couldn&apos;t read where this trip is in its life.</Text>
-              <Pressable onPress={() => void run()} testID="trip-lifecycle-retry" accessibilityRole="button"><Text style={s.link}>Retry</Text></Pressable>
+              <Text style={[s.detail, { marginTop: 0, flex: 1 }]}>{tr('itinerary.couldntReadWhereTripLife')}</Text>
+              <Pressable onPress={() => void run()} testID="trip-lifecycle-retry" accessibilityRole="button"><Text style={s.link}>{tr('common.retry')}</Text></Pressable>
             </View>
           ) : null}
 
@@ -138,13 +138,13 @@ export function TripLifecycleCard({
             </View>
           ) : last?.result.state === 'refused' ? (
             <Text style={[s.detail, { color: color.signalStrong }]} testID={`trip-lifecycle-refused-${last.action}`}>
-              {ACTION_COPY[last.action].label} was refused — {writeFailureText(last.result)}
+              {tr('itinerary.wasRefused2', { label: ACTION_COPY[last.action].label, writeFailureText: writeFailureText(last.result) })}
             </Text>
           ) : last?.result.state === 'unavailable' ? (
             <View testID={`trip-lifecycle-unreached-${last.action}`}>
               <Text style={[s.detail, { color: color.signalStrong }]}>{writeFailureText(last.result)}</Text>
               <Pressable onPress={() => void send(last.action, true)} style={s.button} testID="trip-lifecycle-action-retry" accessibilityRole="button">
-                <Text style={s.buttonText}>Try again</Text>
+                <Text style={s.buttonText}>{tr('common.tryAgain')}</Text>
               </Pressable>
             </View>
           ) : null}

@@ -31,18 +31,18 @@ import {
   getOutputKindRecommendations, outputKindItemLabel, outputKindItemId,
   type OutputKind, type OutputKindItem,
 } from '../../services/discoveryRecommendations.ts';
-import { listPartialEmptyTitle, LIST_PARTIAL_EMPTY_BODY } from '../../services/discoveryCoverageNotice.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { listPartialEmptyTitle, LIST_PARTIAL_EMPTY_BODY, type ListNoun } from '../../services/discoveryCoverageNotice.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 /** The server's flag, read by name (api-server migration 3483). */
 export const DISCOVERY_OUTPUT_KINDS_FLAG = 'discovery_output_kinds_enabled';
 
 const TITLE: Record<OutputKind, string> = {
-  trails: 'Trails for you',
-  shared_moments: 'Your shared moments',
-  emerging_discoveries: 'Emerging nearby',
+  trails: tr('discovery.trailsForYou'),
+  shared_moments: tr('discovery.yourSharedMoments'),
+  emerging_discoveries: tr('discovery.emergingNearby'),
 };
-const NOUN: Record<OutputKind, string> = {
+const NOUN: Record<OutputKind, ListNoun> = {
   trails: 'trails',
   shared_moments: 'shared moments',
   emerging_discoveries: 'emerging places',
@@ -121,7 +121,7 @@ const styles = StyleSheet.create({
   section: { marginTop: space.xl },
   header: { flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingHorizontal: space.lg, marginBottom: space.sm },
   title: { ...t.bodyStrong, color: color.ink, fontSize: 15 },
-  rail: { paddingHorizontal: space.lg, paddingRight: space.md, gap: space.sm },
+  rail: { paddingHorizontal: space.lg, paddingEnd: space.md, gap: space.sm },
   card: { width: 160, padding: space.md, borderRadius: radius.md, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze },
   cardTitle: { ...t.small, color: color.ink },
   noticeText: { ...t.small, color: color.mute, paddingHorizontal: space.lg, lineHeight: 19 },

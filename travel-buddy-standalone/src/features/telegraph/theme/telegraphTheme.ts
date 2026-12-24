@@ -21,7 +21,7 @@
  * (`__tests__/telegraphPaletteRatchet.component.test.ts`). Light values = old TG.
  */
 import { useColorScheme } from 'react-native';
-import { color } from '../../../theme/tokens.ts';
+import { color } from '../../../theme/tokens.ts'; import { tr } from '../../../i18n/index.ts';
 
 export type TelegraphScheme = 'light' | 'dark';
 
@@ -129,21 +129,21 @@ export function statusLabelFor(
 ): string {
   switch (band) {
     case 'HAPPENING_NOW':
-      return 'Happening now';
+      return tr('telegraph.happeningNow');
     case 'STARTING_SOON':
-      return 'Starting soon';
+      return tr('telegraph.startingSoon');
     case 'TODAY':
-      return 'Today';
+      return tr('common.today');
     case 'UPCOMING':
-      return 'Upcoming';
+      return tr('telegraph.comingUp');
     case 'ACTIVE_TRIP':
-      return 'Active trip';
+      return tr('telegraph.activeTrip');
     case 'UNRESOLVED':
-      return 'Want to do';
+      return tr('telegraph.wantToDo');
     case 'PAST':
-      return 'Past';
+      return tr('telegraph.past');
     default:
-      return 'Shared';
+      return tr('telegraph.shared');
   }
 }
 

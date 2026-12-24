@@ -30,7 +30,7 @@ import type {
   OfflineUnavailableReason,
   ReturnNowStatusCapability,
   SafeReturnPosture,
-} from '../../services/layover.ts';
+} from '../../services/layover.ts'; import { levelWord } from './layoverWords.ts'; import { formatAgo, tr } from '../../i18n/index.ts';
 
 // ── §16 offline bundle freshness ──────────────────────────────────────────────
 
@@ -120,7 +120,7 @@ export function describeDeadline(
       freshness,
       hardReturnTime,
       hardReturnLocal,
-      stalenessNotice: 'Last certified return time — age unknown. Re-check before you rely on it.',
+      stalenessNotice: tr('layover.lastCertifiedReturnTimeAgeUnknownRe'),
     };
   }
   if (freshness.stale) {
@@ -129,7 +129,7 @@ export function describeDeadline(
       freshness,
       hardReturnTime,
       hardReturnLocal,
-      stalenessNotice: `Last certified ${freshness.ageMinutes} min ago — this return time may be out of date.`,
+      stalenessNotice: tr('layover.lastCertifiedReturnTimeMayOutDate', { ago: formatAgo(freshness.ageMinutes, 'minute', 'short') }),
     };
   }
   return { standing: 'live', freshness, hardReturnTime, hardReturnLocal, stalenessNotice: null };
@@ -160,8 +160,8 @@ export function summarizeCertification(cert: LayoverCertification | null | undef
   if (!cert) return null;
   return {
     computedAt: cert.computedAt,
-    versionLine: `engine ${cert.engineVersion} · feasibility ${cert.feasibilityVersion}`,
-    qualityLine: `confidence ${cert.confidence.toLowerCase()} · buffer ${cert.bufferPercentile}`,
+    versionLine: tr('layover.certEngineFeasibility', { engine: cert.engineVersion, feasibility: cert.feasibilityVersion }),
+    qualityLine: tr('layover.certConfidenceBuffer', { confidence: levelWord(cert.confidence, cert.confidence.toLowerCase()), percentile: cert.bufferPercentile }),
     inputHashShort: cert.inputHash.slice(0, 8),
   };
 }
@@ -188,31 +188,31 @@ export function postureHeadline(posture: SafeReturnPosture | null | undefined): 
   switch (state) {
     case 'CONNECTION_AT_RISK':
       return {
-        title: 'Your connection is at risk',
-        body: 'You are past the time you needed to start back. Go to the airport now and talk to your airline.',
+        title: tr('layover.yourConnectionRisk'),
+        body: tr('layover.youPastTimeNeededStartBackGo'),
         tone: 'critical',
-        actionLabel: 'Return to airport',
+        actionLabel: tr('layover.returnToAirport'),
       };
     case 'RETURN_NOW':
       return {
-        title: 'Head back to the airport now',
-        body: 'You are at your hard return time. Anything still on the plan will not fit.',
+        title: tr('layover.headBackAirportNow'),
+        body: tr('layover.youHardReturnTimeAnythingStillPlan'),
         tone: 'urgent',
-        actionLabel: 'Return to airport',
+        actionLabel: tr('layover.returnToAirport'),
       };
     case 'RETURN_SOON':
       return {
-        title: 'Start heading back soon',
-        body: 'You are close to your hard return time. Wrap up what you are doing.',
+        title: tr('layover.startHeadingBackSoon'),
+        body: tr('layover.youCloseHardReturnTimeWrapUp'),
         tone: 'warn',
-        actionLabel: 'Return to airport',
+        actionLabel: tr('layover.returnToAirport'),
       };
     default:
       return {
-        title: 'You have time',
-        body: 'Tap below any time to cancel the landside plan and head straight back.',
+        title: tr('layover.youHaveTime'),
+        body: tr('layover.tapBelowAnyTimeCancelLandsidePlan'),
         tone: 'calm',
-        actionLabel: 'Return to airport',
+        actionLabel: tr('layover.returnToAirport'),
       };
   }
 }
@@ -231,13 +231,13 @@ export function describeAbortEffects(effects: readonly AbortEffect[]): string[] 
   for (const e of effects) {
     switch (e) {
       case 'itinerary_cancel_failed':
-        lines.push('Your landside stops could NOT be cleared — check your plan.');
+        lines.push(tr('layover.yourLandsideStopsCouldNotClearedCheck'));
         break;
       case 'status_write_failed':
-        lines.push('This layover could not be marked as returning.');
+        lines.push(tr('layover.thisLayoverCouldNotMarkedReturning'));
         break;
       case 'ledger_write_failed':
-        lines.push('The abort was not recorded in your layover history.');
+        lines.push(tr('layover.theAbortNotRecordedLayoverHistory'));
         break;
       default:
         break;
@@ -260,7 +260,7 @@ export function statusCapabilityNote(
   switch (capability) {
     case 'flag_off':
     case 'flag_on_readers_not_widened':
-      return 'Your layover stays open so you keep the countdown.';
+      return tr('layover.yourLayoverStaysOpenSoKeepCountdown');
     default:
       return null;
   }
@@ -282,17 +282,17 @@ export function statusCapabilityNote(
  * `crew_unreadable` is said as a failed read, never as "you are not in a crew".
  */
 const OFFLINE_REASON_TEXT: Record<OfflineUnavailableReason, string> = {
-  no_routing_provider: 'no route was cached with it',
-  no_envelope_geometry: 'no map area was cached with it',
-  no_flight_feed: 'no confirmed flight status was cached with it', not_linked_to_a_trip_flight: 'this layover is not linked to a flight on your trip', no_flight_observation: 'no update had been recorded for your flight', flight_unreadable: 'your flight could not be read when this was saved', // §16 L153
-  no_crew_storage: 'none was cached with this layover',
-  crew_not_read: 'none was cached with this layover',
-  not_in_crew: 'you were not in a crew when this was saved',
-  no_meeting_point_set: 'your crew has not set one',
-  crew_unreadable: 'your crew could not be read when this was saved',
-  no_phrase_catalogue: 'no phrases were cached with it',
-  language_not_in_catalogue: 'Portava has no phrases in the language spoken here yet',
-  plan_stays_airside: 'your plan stays inside the airport, so none were needed',
+  no_routing_provider: tr('layover.whyNoRouteCached'),
+  no_envelope_geometry: tr('layover.whyNoMapAreaCached'),
+  no_flight_feed: tr('layover.whyNoFlightStatusCached'), not_linked_to_a_trip_flight: tr('layover.whyNotLinkedToFlight'), no_flight_observation: tr('layover.whyNoFlightUpdate'), flight_unreadable: tr('layover.whyFlightUnreadable'), // §16 L153
+  no_crew_storage: tr('layover.whyNoneCached'),
+  crew_not_read: tr('layover.whyNoneCached'),
+  not_in_crew: tr('layover.whyNotInCrewThen'),
+  no_meeting_point_set: tr('layover.whyCrewHasNotSetOne'),
+  crew_unreadable: tr('layover.whyCrewUnreadableThen'),
+  no_phrase_catalogue: tr('layover.whyNoPhrasesCached'),
+  language_not_in_catalogue: tr('layover.portavaHasNoPhrasesLanguageSpokenHere'),
+  plan_stays_airside: tr('layover.whyPlanStaysInside'),
 };
 
 export interface CrewMeetingPointFacts {
@@ -337,20 +337,20 @@ export function describeCrewMeetingPointCapability(
     return {
       label: null,
       reason: null,
-      sentence: 'No crew meeting point is saved on this device.',
+      sentence: tr('layover.noCrewMeetingPointSavedDevice'),
     };
   }
   const label = typeof cap.value === 'string' ? cap.value.trim() : '';
   if (cap.available && label) {
-    return { label, reason: cap.reason ?? null, sentence: `Meet your crew at ${label}.` };
+    return { label, reason: cap.reason ?? null, sentence: tr('layover.meetYourCrewAt', { label }) };
   }
   const why = cap.reason ? OFFLINE_REASON_TEXT[cap.reason] : null;
   return {
     label: null,
     reason: cap.reason ?? null,
     sentence: why
-      ? `No crew meeting point saved — ${why}.`
-      : 'No crew meeting point is saved on this device.',
+      ? tr('layover.noCrewMeetingPointSaved', { why })
+      : tr('layover.noCrewMeetingPointSavedDevice'),
   };
 }
 
@@ -365,9 +365,9 @@ export function describeCachedPhrases(
   cap: LayoverOfflineBundle['translationPhrases'] | null | undefined,
 ): { set: LayoverOfflineBundle['translationPhrases']['value']; sentence: string | null } {
   if (cap?.available && cap.value && cap.value.phrases.length > 0) return { set: cap.value, sentence: null };
-  if (!cap) return { set: null, sentence: 'No phrases are saved on this device for this layover.' };
+  if (!cap) return { set: null, sentence: tr('layover.noPhrasesSavedDeviceLayover') };
   const why = cap.reason ? OFFLINE_REASON_TEXT[cap.reason] : null;
-  return { set: null, sentence: why ? `No phrases saved — ${why}.` : 'No phrases are saved on this device for this layover.' };
+  return { set: null, sentence: why ? tr('layover.noPhrasesSaved', { why }) : tr('layover.noPhrasesSavedDeviceLayover') };
 }
 
 // ── §15.1 L144 — whether the crew was told ───────────────────────────────────
@@ -382,8 +382,8 @@ export function describeCachedPhrases(
  * inventing one that sounds plausible.
  */
 const CREW_NOTIFY_REASON_TEXT: Record<string, string> = {
-  no_crew_storage: 'there is nothing set up to reach them', crew_notify_not_enabled: 'Portava does not message your crew for you, so let them know yourself', not_requested: 'you did not ask us to', not_in_a_crew: 'you are not in a crew on this layover', no_crewmate_to_tell: 'there is no one in your crew we can reach for you',
-  sharing_not_allowed: 'your location sharing is paused or off', crew_unreadable: 'your crew could not be checked just now', blocks_unreadable: 'your crew could not be checked just now', sharing_preferences_unreadable: 'your crew could not be checked just now', notify_failed: 'the message could not be sent',
+  no_crew_storage: tr('layover.whyNothingSetUpToReachThem'), crew_notify_not_enabled: tr('layover.portavaDoesNotMessageCrewSoLet'), not_requested: tr('layover.whyYouDidNotAskUs'), not_in_a_crew: tr('layover.whyNotInCrew'), no_crewmate_to_tell: tr('layover.whyNoCrewmateToTell'),
+  sharing_not_allowed: tr('layover.whySharingPaused'), crew_unreadable: tr('layover.whyCrewNotChecked'), blocks_unreadable: tr('layover.whyCrewNotChecked'), sharing_preferences_unreadable: tr('layover.whyCrewNotChecked'), notify_failed: tr('layover.whyMessageNotSent'),
 };
 
 /**
@@ -418,16 +418,16 @@ export function describeCrewNotification(input: {
 }): string | null {
   const notified = typeof input.crewNotifiedCount === 'number' ? input.crewNotifiedCount : (input.crewNotified?.length ?? 0);
   if (notified > 0) {
-    const told = notified === 1
-      ? 'One crewmate was told you are heading back.' : `${notified} crewmates were told you are heading back.`;
-    return input.crewNotifyUnavailableReason === 'notify_partially_failed' ? `${told} Not everyone in your crew could be reached.` : told;
+    const told = tr('layover.crewmatesWereToldHeadingBack', { count: notified }
+);
+    return input.crewNotifyUnavailableReason === 'notify_partially_failed' ? tr('layover.notEveryoneCrewCouldReached', { told }) : told;
   }
   const reason = input.crewNotifyUnavailableReason;
-  if (!reason) return null; if (reason === 'notify_timed_out') return 'We could not confirm in time whether your crew was told you are heading back.'; // census-layover L144 fix round 1 (F3): past the abort's bound the server cannot say, so neither does this
+  if (!reason) return null; if (reason === 'notify_timed_out') return tr('layover.weCouldNotConfirmTimeWhetherCrew'); // census-layover L144 fix round 1 (F3): past the abort's bound the server cannot say, so neither does this
   const why = CREW_NOTIFY_REASON_TEXT[reason];
   return why
-    ? `Your crew was not told you are heading back — ${why}.`
-    : 'Your crew was not told you are heading back.';
+    ? tr('layover.yourCrewNotToldHeadingBack', { why })
+    : tr('layover.yourCrewNotToldHeadingBack2');
 }
 
 // ── §2.1 "degrades VISIBLY" · §22 airport maturity, said plainly ─────────────
@@ -467,33 +467,33 @@ export function summarizeAirportIntelligence(
   iataCode: string,
 ): AirportIntelligenceSummary | null {
   if (!intel) return null;
-  const code = iataCode ? iataCode.toUpperCase() : 'this airport';
+  const code = iataCode ? iataCode.toUpperCase() : null;
   const liveLine = intel.liveObserved
-    ? 'A current airport observation is folded into these minutes.'
-    : 'No live airport conditions — queues and traffic today are not measured.';
+    ? tr('layover.aCurrentAirportObservationFoldedInto')
+    : tr('layover.noLiveAirportConditionsQueuesTraffic');
 
   switch (intel.tier) {
     case 'LIVE':
-      return { tone: 'live', title: 'Live airport conditions', detail: `A current observation for ${code} is in these minutes.`, liveLine };
+      return { tone: 'live', title: tr('layover.liveAirportConditions'), detail: code ? tr('layover.aCurrentObservationTheseMinutes', { code }) : tr('layover.observationForThisAirport'), liveLine };
     case 'VERIFIED_RECORD':
       return {
         tone: 'curated',
-        title: 'Verified airport record',
-        detail: `${code} has a verified record and these minutes come from it.`,
+        title: tr('layover.verifiedAirportRecord'),
+        detail: code ? tr('layover.hasVerifiedRecordTheseMinutesComeFrom', { code }) : tr('layover.thisAirportHasVerifiedRecord'),
         liveLine,
       };
     case 'AIRPORT_RECORD':
       return {
         tone: 'partial',
-        title: 'Unverified airport record',
-        detail: `${code} has a record of its own, but nobody has verified it — these minutes may simply be the defaults.`,
+        title: tr('layover.unverifiedAirportRecord'),
+        detail: code ? tr('layover.hasRecordOwnButNobodyHasVerified', { code }) : tr('layover.thisAirportHasUnverifiedRecord'),
         liveLine,
       };
     default:
       return {
         tone: 'generic',
-        title: 'Generic timings',
-        detail: `Nothing about ${code} went into these minutes. They are this app's standard allowances for any airport.`,
+        title: tr('layover.genericTimings'),
+        detail: code ? tr('layover.nothingAboutWentIntoTheseMinutesThey', { code }) : tr('layover.nothingAboutThisAirport'),
         liveLine,
       };
   }

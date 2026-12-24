@@ -31,7 +31,7 @@ import {
   type TelegraphEvent,
 } from '../services/telegraphRealtimeService.ts';
 import { useReconnectCatchUp } from '../features/telegraph/hooks/useReconnectCatchUp.ts'; import { isAccessLoss, useCompactPlaybackSource } from '../features/telegraph/media/useCompactPlaybackSource.ts'; // §6.3 T62
-import { editErrorCopy } from '../features/telegraph/messageActions/messageActionRules.ts'; import { sendFailureFrom } from '../features/telegraph/lifecycle/readState.ts';
+import { editErrorCopy } from '../features/telegraph/messageActions/messageActionRules.ts'; import { failureWords } from '../features/telegraph/lib/failureWords.ts'; import { sendFailureFrom } from '../features/telegraph/lifecycle/readState.ts'; import { tr } from '../i18n/index.ts';
 
 function makeClientId(): string {
   return `client-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -120,8 +120,8 @@ export function useGroupChat(
     if (!res.ok) {
       if (res.errorKind === SIGN_IN_UNCHECKED && scope.open) { setState('active'); return; } // nothing was asked: an open chat stays, and its poll asks again
       if (isAccessLoss(res) || res.errorKind === 'unauthenticated') {
-        const errMsg = (res as any).message ?? '';
-        if (errMsg.includes('pending') || errMsg.includes('invite')) {
+        // The server's reason, never its words: those come in the reader's language.
+        if (res.reason === 'pending_invite') {
           closeAccess('pending_invite');
         } else {
           closeAccess('no_access');
@@ -129,7 +129,7 @@ export function useGroupChat(
         return;
       }
       setState('error');
-      setErrorMessage(res.message ?? 'Failed to load chat');
+      setErrorMessage(res.message ?? tr('telegraph.failedToLoadChat'));
       return;
     }
 
@@ -175,7 +175,7 @@ export function useGroupChat(
       if (!msgRes.ok || !msgRes.data) { if (msgRes.errorKind === SIGN_IN_UNCHECKED && scope.open) { setState('active'); return; }
         if (isAccessLoss(msgRes) || msgRes.errorKind === 'unauthenticated') { closeAccess('no_access'); return; }
         setState('error');
-        setErrorMessage(msgRes.message ?? 'Failed to load messages');
+        setErrorMessage(msgRes.message ?? tr('telegraph.failedToLoadMessages'));
         return;
       }
       scope.historyRevision = msgRes.data.historyRevision;
@@ -189,7 +189,7 @@ export function useGroupChat(
     }
 
     setState('error');
-    setErrorMessage('Failed to load chat');
+    setErrorMessage(tr('telegraph.failedToLoadChat'));
   }, [type, id, identity, closeAccess]);
 
   useEffect(() => {
@@ -316,7 +316,7 @@ export function useGroupChat(
     setMessages((prev) => [...prev, optimistic]);
     let res: MsgResult<Message>;
     try { res = await sendMessage(thread.id, body.trim(), { clientId, ...(replyToId ? { replyToId } : {}) }); }
-    catch (error) { res = { ok: false, data: null, errorKind: 'db_error', message: error instanceof Error ? error.message : 'Message could not be sent.' }; }
+    catch (error) { res = { ok: false, data: null, errorKind: 'db_error', message: failureWords(error) ?? tr('telegraph.messageCouldNotSent') }; }
     if (!canAct() || identityRef.current !== requestIdentity) return { ok: false, clientId };
     sendingRef.current = false;
     if (res.ok && res.data) {
@@ -357,7 +357,7 @@ export function useGroupChat(
     );
     let res: MsgResult<Message>;
     try { res = await sendMessage(thread.id, failed.body ?? '', { clientId, replyToId: failed.replyToId ?? undefined, msgType: failed.msgType, subtype: failed.subtype ?? undefined }); }
-    catch (error) { res = { ok: false, data: null, errorKind: 'db_error', message: error instanceof Error ? error.message : 'Message could not be sent.' }; }
+    catch (error) { res = { ok: false, data: null, errorKind: 'db_error', message: failureWords(error) ?? tr('telegraph.messageCouldNotSent') }; }
     if (!canAct() || identityRef.current !== requestIdentity) return;
     sendingRef.current = false; setSending(false);
     if (res.ok && res.data) {
@@ -376,7 +376,7 @@ export function useGroupChat(
 
   const edit = useCallback(async (messageId: string, body: string) => {
     const tid = threadIdRef.current;
-    if (!tid || !canAct()) return { ok: false, message: editErrorCopy(undefined, 'This conversation is not open yet.') };
+    if (!tid || !canAct()) return { ok: false, message: editErrorCopy(undefined, tr('telegraph.thisConversationNotOpenYet')) };
     // The canonical edit route: it keeps the previous body as a version and
     // refuses on an end-to-end encrypted thread (WP-08, TM-TEL-D2).
     const key = identityRef.current; const scope = readScope.current; const epoch = scope.epoch;
@@ -409,7 +409,7 @@ export function useGroupChat(
         prev.map((m) => (m.id === messageId ? { ...m, deleted: true, body: null } : m)),
       );
     } else {
-      showAlert('Could not delete message', res.message ?? 'Please try again.');
+      showAlert(tr('telegraph.couldNotDeleteMessage'), res.message ?? tr('common.pleaseTryAgain'));
     }
   }, [canAct]);
 

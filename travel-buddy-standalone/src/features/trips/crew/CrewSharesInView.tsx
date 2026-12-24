@@ -7,13 +7,13 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { color, radius, space, type as t } from '../../../theme/tokens.ts';
 import { moment, timeLeftMs } from '../../../lib/liveShareTime.ts';
 import type { CrewShareInView } from '../../../services/map.ts';
-import { stopShareOn, untilText, whereShared } from './ownShares.ts';
+import { stopShareOn, untilText } from './ownShares.ts'; import { tr } from '../../../i18n/index.ts';
 
 /** `shares`: null when nobody could say whether one is in view. */
 export function CrewSharesInView({ shares }: { shares: CrewShareInView[] | null }) {
   if (shares === null) return (
     <Text style={s.text} accessibilityRole="alert">
-      Could not check your trip crew shares. One that you started earlier may be visible again. To stop it, open the trip and press Stop sharing in its crew section.
+      {tr('tripLive.couldNotCheckTripCrewSharesOne')}
     </Text>
   );
   return <>{shares.map(share => <Share key={share.tripId + share.expiresAt} share={share} />)}</>;
@@ -29,8 +29,8 @@ function Share({ share }: { share: CrewShareInView }) {
     return () => clearTimeout(timer);
   }, [asked, share.secondsRemaining]);
 
-  const where = whereShared(share);
-  if (stop === 'done') return <Text style={s.text} accessibilityRole="alert">{`Your location share ${where} was stopped.`}</Text>;
+  const trip = share.tripTitle, until = untilText(share.expiresAt);
+  if (stop === 'done') return <Text style={s.text} accessibilityRole="alert">{trip ? tr('tripLive.shareStoppedOnTrip', { trip }) : tr('tripLive.shareStoppedOnOneTrip')}</Text>;
   if (over) return null;
   const press = async () => {
     setStop('sent');
@@ -39,11 +39,11 @@ function Share({ share }: { share: CrewShareInView }) {
   return (
     <View style={s.wrap}>
       <Text style={s.text} accessibilityRole="alert">
-        {`The people you chose ${where} can see your location share again until ${untilText(share.expiresAt)}.`}
+        {trip ? tr('tripLive.shareSeenAgainOnTrip', { trip, until }) : tr('tripLive.shareSeenAgainOnOneTrip', { until })}
       </Text>
-      {stop === 'unsure' && <Text style={s.text} accessibilityRole="alert">Could not confirm that sharing stopped. It may still be on. Try again.</Text>}
-      <Pressable style={s.button} accessibilityRole="button" accessibilityLabel={`Stop sharing ${where}`} disabled={stop === 'sent'} onPress={() => { void press(); }}>
-        <Text style={s.buttonText}>{stop === 'sent' ? 'Stopping…' : 'Stop sharing'}</Text>
+      {stop === 'unsure' && <Text style={s.text} accessibilityRole="alert">{tr('tripLive.couldNotConfirmSharingStoppedMayStill')}</Text>}
+      <Pressable style={s.button} accessibilityRole="button" accessibilityLabel={trip ? tr('tripLive.stopSharingOnTrip', { trip }) : tr('tripLive.stopSharingOnOneTrip')} disabled={stop === 'sent'} onPress={() => { void press(); }}>
+        <Text style={s.buttonText}>{stop === 'sent' ? tr('tripLive.stopping') : tr('tripLive.stopSharing')}</Text>
       </Pressable>
     </View>
   );

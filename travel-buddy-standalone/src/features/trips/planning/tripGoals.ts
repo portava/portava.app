@@ -18,7 +18,7 @@
  * mapped to a neighbour, for the reason `reasonText` gives — a value nobody can
  * name is still a value.
  */
-import type { DecisionBoard } from './tripDecisions.ts';
+import type { DecisionBoard } from './tripDecisions.ts'; import { tr } from '../../../i18n/index.ts'; import { dotted } from '../../../lib/inLine.ts';
 
 export type BoardGoal = DecisionBoard['goals'][number];
 
@@ -28,10 +28,10 @@ export type GoalsRead =
   | { state: 'unreadable' };
 
 const TYPE_LABEL: Record<string, string> = {
-  rest: 'Rest', budget: 'Budget', experience: 'Experience', social: 'Social',
-  logistics: 'Logistics', safety: 'Safety', other: 'Other',
+  rest: tr('tripPayments.goalRest'), budget: tr('tripPayments.goalBudget'), experience: tr('tripPayments.goalExperience'), social: tr('tripPayments.goalSocial'),
+  logistics: tr('tripPayments.goalLogistics'), safety: tr('tripPayments.goalSafety'), other: tr('tripPayments.typeOther'),
 };
-const PRIORITY_LABEL: Record<string, string> = { high: 'high priority', normal: 'normal priority', low: 'low priority' };
+const PRIORITY_LABEL: Record<string, string> = { high: tr('tripPayments.highPriority'), normal: tr('tripPayments.normalPriority'), low: tr('tripPayments.lowPriority') }; const STATUS_LABEL: Record<string, string> = { met: tr('tripPayments.goalMet'), abandoned: tr('tripPayments.goalAbandoned') };
 const PRIORITY_RANK: Record<string, number> = { high: 0, normal: 1, low: 2 };
 
 function readable(g: unknown): g is BoardGoal {
@@ -60,7 +60,7 @@ export function goalsOf(board: Pick<DecisionBoard, 'goals'> | null | undefined):
 export function goalLine(g: BoardGoal): string {
   const parts = [TYPE_LABEL[g.type] ?? g.type, PRIORITY_LABEL[g.priority] ?? g.priority];
   // 2783: a personal goal is served only to its owner, so "personal" here means the viewer's.
-  if (g.scope === 'personal') parts.push('just you');
-  if (g.status !== 'open') parts.push(g.status); // 2762: 'met' or 'abandoned', said as stored
-  return parts.join(' · ');
+  if (g.scope === 'personal') parts.push(tr('tripPayments.justYou'));
+  if (g.status !== 'open') parts.push(STATUS_LABEL[g.status] ?? g.status); // 2762: 'met' or 'abandoned'
+  return dotted(...parts);
 }

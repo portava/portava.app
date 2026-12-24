@@ -8,7 +8,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { whoMayHearOfEvent } from "./eventViewAccess.js"; import { logger } from "./logger.js";
-import { everyPushAddressOf, offerEventStands, WAITLIST_OFFER_BODY } from "./pushRetrySafety.js";
+import { everyPushAddressOf, offerEventStands } from "./pushRetrySafety.js"; import { tr, type ServerLocale } from "../i18n/index.js";
 import { registeredTokenOwners } from "./pushRetryQueue.js";
 import { sendPushWithRetry } from "./pushWithRetry.js";
 
@@ -37,8 +37,8 @@ export async function offerStillStands(db: SupabaseClient, eventId: string, user
   return Number.isFinite(made) ? made === stored : true;
 }
 
-/** Returns the number of messages handed to the provider. `offerExpiresAt`: the offer the caller just made. */
-export async function pushWaitlistOffer(db: SupabaseClient, eventId: string, userId: string, log: Log = logger, offerExpiresAt?: string): Promise<number> {
+/** Returns the number of messages handed to the provider. `offerExpiresAt`: the offer the caller just made. `locale`: the holder's, where the caller has read it. */
+export async function pushWaitlistOffer(db: SupabaseClient, eventId: string, userId: string, log: Log = logger, offerExpiresAt?: string, locale?: ServerLocale): Promise<number> {
   try {
     // D33-9: the sweeper offers a freed seat without looking at the event, so an offer can be made for an event that is
     // cancelled, not open any more, or already started. Nothing is announced on the phone for those. Unreadable: no push.
@@ -69,8 +69,8 @@ export async function pushWaitlistOffer(db: SupabaseClient, eventId: string, use
       log.warn({ eventId, userId, offer: stands === false ? "gone or replaced" : "unreadable" }, "waitlist promotion: the offer is no longer the one made, or could not be read — no offer push");
       return 0;
     }
-    const result = await sendPushWithRetry(db, { userId, tokens },
-      { title: "A spot opened up!", body: WAITLIST_OFFER_BODY, data: { type: "event_waitlist_offer", eventId, actionUrl: `/event/${eventId}` } },
+    const result = await sendPushWithRetry(db, { userId, tokens, locale },
+      { title: (l) => tr(l, "eventNotices.spotOpenedTitle"), body: (l) => tr(l, "eventNotices.spotOpenedBody"), data: { type: "event_waitlist_offer", eventId, actionUrl: `/event/${eventId}` } },
       OFFER_PUSH_ABOUT);
     return result.sent;
   } catch (err) {

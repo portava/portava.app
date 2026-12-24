@@ -12,7 +12,7 @@ import { X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StampIcon } from './stamps/StampIcon.tsx';
 import { color, space, radius, type as t, shadow, avatar } from '../theme/tokens.ts';
-import { fetchHighlightViewers, type HighlightViewer } from '../services/highlights.ts';
+import { fetchHighlightViewers, type HighlightViewer } from '../services/highlights.ts'; import { formatDate, justNow, formatAgo, tr } from '../i18n/index.ts';
 
 interface Props {
   visible: boolean;
@@ -54,9 +54,9 @@ export function HighlightViewersSheet({ visible, highlightId, onClose }: Props) 
       <View style={[s.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
         <View style={s.grab} />
         <View style={s.head}>
-          <Text style={s.title}>{failed ? '👁 Viewers' : `👁 ${viewers.length} viewer${viewers.length !== 1 ? 's' : ''}`}</Text>
+          <Text style={s.title}>{failed ? tr('stories.viewers') : tr('stories.viewers2', { count: viewers.length })}</Text>
           <View style={{ flex: 1 }} />
-          <Pressable onPress={onClose} hitSlop={8} style={s.closeBtn} accessibilityRole="button" accessibilityLabel="Close viewers">
+          <Pressable onPress={onClose} hitSlop={8} style={s.closeBtn} accessibilityRole="button" accessibilityLabel={tr('stories.closeViewers')}>
             <X size={18} color={color.ink} />
           </Pressable>
         </View>
@@ -67,19 +67,19 @@ export function HighlightViewersSheet({ visible, highlightId, onClose }: Props) 
           </View>
         ) : failed ? (
           <View style={s.empty} testID="highlight-viewers-error">
-            <Text style={s.emptyText}>Couldn{'’'}t load who viewed this.</Text>
+            <Text style={s.emptyText}>{tr('stories.couldntLoadWhoViewed')}</Text>
             <Pressable
               testID="highlight-viewers-retry"
               onPress={() => setReloadKey((k) => k + 1)}
               accessibilityRole="button"
               hitSlop={8}
             >
-              <Text style={s.retry}>Try again</Text>
+              <Text style={s.retry}>{tr('common.tryAgain')}</Text>
             </Pressable>
           </View>
         ) : viewers.length === 0 ? (
           <View style={s.empty}>
-            <Text style={s.emptyText}>No views yet.</Text>
+            <Text style={s.emptyText}>{tr('stories.noViewsYet')}</Text>
           </View>
         ) : (
           <ScrollView contentContainerStyle={s.list} showsVerticalScrollIndicator={false}>
@@ -106,10 +106,10 @@ function fmtTime(iso: string): string {
   const d = new Date(iso);
   const now = Date.now();
   const diff = Math.floor((now - d.getTime()) / 1000);
-  if (diff < 60) return 'just now';
-  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  if (diff < 60) return justNow();
+  if (diff < 3600) return formatAgo(Math.floor(diff / 60), 'minute');
+  if (diff < 86400) return formatAgo(Math.floor(diff / 3600), 'hour');
+  return formatDate(d, { month: 'short', day: 'numeric' });
 }
 
 const s = StyleSheet.create({

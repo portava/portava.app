@@ -41,8 +41,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { AlertTriangle } from 'lucide-react-native';
-import { color, radius, space, type as t } from '../../theme/tokens.ts';
-import { fmtClock, fmtDur } from './layoverFormat.ts';
+import { color, radius, space, type as t } from '../../theme/tokens.ts'; import { ltrInput } from '../../i18n/direction.ts';
+import { fmtClock, fmtDur } from './layoverFormat.ts'; import { returnStateWord } from './layoverWords.ts';
 import {
   readRememberedDisruption,
   rememberDisruption,
@@ -55,13 +55,13 @@ import {
 
 /** §15.2's states, in a traveller's words. Anything else is shown as its own code. */
 const STATE_LABEL: Record<string, string> = {
-  CONNECTION: 'On schedule',
-  DELAYED: 'Delayed',
-  SEVERE_DELAY: 'Severely delayed',
-  OVERNIGHT: 'Delayed overnight',
-  CANCELLED: 'Cancelled',
-  REBOOKING: 'Rebooking offered',
-  RECOVERY: 'Rebooked',
+  CONNECTION: tr('layover.onSchedule'),
+  DELAYED: tr('layover.delayed'),
+  SEVERE_DELAY: tr('layover.severelyDelayed'),
+  OVERNIGHT: tr('layover.delayedOvernight'),
+  CANCELLED: tr('layover.cancelled'),
+  REBOOKING: tr('layover.rebookingOffered'),
+  RECOVERY: tr('layover.rebooked'),
 };
 
 export function disruptionStateLabel(state: string): string {
@@ -82,32 +82,32 @@ export function offeredReports(state: string | null): OfferedReports {
 
 /** The server's reasons a kind of help is absent, in a traveller's words. */
 const HELP_REASON: Record<string, string> = {
-  no_airline_integration: 'Portava has no connection to any airline, so it cannot rebook you',
-  no_airline_directory: 'Portava has no airline contact directory',
-  no_airport_help_directory: 'Portava has no directory of airport help desks',
+  no_airline_integration: tr('layover.portavaHasNoConnectionAnyAirlineSo'),
+  no_airline_directory: tr('layover.portavaHasNoAirlineContactDirectory'),
+  no_airport_help_directory: tr('layover.portavaHasNoDirectoryAirportHelpDesks'),
 };
 
 const HELP_ROWS: Array<{ key: 'rebooking' | 'airlineContact' | 'airportHelp'; label: string }> = [
-  { key: 'rebooking', label: 'Rebooking' },
-  { key: 'airlineContact', label: 'Airline contact' },
-  { key: 'airportHelp', label: 'Airport help desk' },
+  { key: 'rebooking', label: tr('layover.rebooking') },
+  { key: 'airlineContact', label: tr('layover.airlineContact') },
+  { key: 'airportHelp', label: tr('layover.airportHelpDesk') },
 ];
 
 function helpSentence(label: string, help: RecoveryHelp): string {
   if (help.available) {
     // Never on this tree. A future server that lists help this build cannot
     // render must not be shown as help either.
-    return `${label}: listed as available, but this version of the app cannot show it.`;
+    return tr('layover.listedAvailableButVersionAppCannotShow', { label });
   }
-  const why = help.reason ? (HELP_REASON[help.reason] ?? help.reason) : 'no reason was given';
-  return `${label}: unavailable — ${why}.`;
+  const why = help.reason ? (HELP_REASON[help.reason] ?? help.reason) : tr('layover.noReasonWasGiven');
+  return tr('layover.unavailable4', { label, why });
 }
 
 /** A server-supplied minute count with its sign. Formatting, not arithmetic. */
 function signedMin(n: number): string {
-  if (n > 0) return `+${n} min`;
-  if (n < 0) return `−${Math.abs(n)} min`;
-  return '0 min';
+  // Not formatSpan: its Arabic forms for one and two minutes are words, which have no place for the sign.
+  const number = n > 0 ? `+${n}` : n < 0 ? `−${Math.abs(n)}` : 0;
+  return tr('layover.signedMinutes', { number: formatDecimal(number) });
 }
 
 const LOCAL_WALL_TIME = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}$/;
@@ -191,19 +191,19 @@ export function LayoverDisruptionCard({ sessionId, canReport, timezone, departur
   }, [busy, onReported, sessionId, serverDisruption]);
 
   const sendMinutes = useCallback(() => {
-    const raw = minutesText.trim();
+    const raw = plainNumber(minutesText);
     const n = /^\d{1,4}$/.test(raw) ? Number(raw) : NaN;
     if (!Number.isInteger(n) || n > MAX_DELAY_MINUTES) {
-      setError(`Enter the total delay in whole minutes, from 0 to ${MAX_DELAY_MINUTES}.`);
+      setError(tr('layover.enterTotalDelayWholeMinutesFrom0', { maxDelayMinutes: MAX_DELAY_MINUTES }));
       return;
     }
     void send({ kind: 'delay', delayMinutes: n });
   }, [minutesText, send]);
 
   const sendDeparture = useCallback(() => {
-    const raw = departureText.trim();
+    const raw = latinDigits(departureText).trim();
     if (!LOCAL_WALL_TIME.test(raw)) {
-      setError('Enter the new departure as YYYY-MM-DD HH:MM, in airport time.');
+      setError(tr('layover.enterNewDepartureYyyyMmDdHh'));
       return;
     }
     void send({ kind: 'delay', newDepartureLocal: raw });
@@ -218,36 +218,36 @@ export function LayoverDisruptionCard({ sessionId, canReport, timezone, departur
     <View style={styles.card} testID="layover-disruption-card">
       <View style={styles.head}>
         <AlertTriangle size={16} color={color.ink} />
-        <Text style={styles.title}>Flight delayed or cancelled?</Text>
+        <Text style={styles.title}>{tr('layover.flightDelayedOrCancelled')}</Text>
       </View>
       <Text style={styles.sub}>
-        Tell us what the airline announced. Portava has no flight feed, so your report is the source, and your
-        layover is recomputed from it.
+        {tr('layover.tellUsWhatAirlineAnnouncedPortavaHas')
+}
       </Text>
 
       {answer ? (
         <View style={styles.status} testID="layover-disruption-status">
-          <Text style={styles.label}>YOUR FLIGHT</Text>
+          <Text style={styles.label}>{tr('layover.yourFlight2')}</Text>
           <Text style={styles.state} testID={`layover-disruption-state-${answer.state}`}>
             {disruptionStateLabel(answer.state)}
           </Text>
           <Text style={styles.line} testID="layover-disruption-previous">
-            Before this report: {disruptionStateLabel(answer.previousState)}
-            {answer.previousStateSource === 'default' ? ' — nothing had been reported' : ''}
+            {answer.previousStateSource === 'default' ? tr('layover.beforeReportNothingHadBeenReported', { disruptionStateLabel: disruptionStateLabel(answer.previousState) }) : tr('layover.beforeThisReport', { disruptionStateLabel: disruptionStateLabel(answer.previousState) })
+}
           </Text>
           {answer.event.kind === 'delay' && answer.event.delayMinutes != null ? (
             <Text style={styles.line} testID="layover-disruption-total-delay">
-              Total delay counted from your original departure: {fmtDur(answer.event.delayMinutes)}
+              {tr('layover.totalDelayCountedFromOriginalDeparture', { dur: fmtDur(answer.event.delayMinutes) })}
             </Text>
           ) : null}
           <Text style={styles.line} testID="layover-disruption-source">
             {answer.source === 'traveller'
-              ? 'Source: your report. Portava has no flight feed.'
-              : `Source: ${answer.source}.`}
+              ? tr('layover.sourceReportPortavaHasNoFlightFeed')
+              : tr('layover.source', { source: answer.source })}
           </Text>
           {view.from === 'phone' ? (
             <><Text style={styles.line} testID="layover-disruption-remembered">
-              Your last report, saved on this phone at {fmtClock(rememberedAt, timezone)}.
+              {tr('layover.yourLastReportSavedPhone', { clock: fmtClock(rememberedAt, timezone) })}
             </Text>{view.serverUnknown ? <Text style={styles.line} testID="layover-disruption-server-unknown">{serverUnknownSentence(server)}</Text> : null}</>
           ) : null}
           {notRecorded ? (
@@ -261,54 +261,54 @@ export function LayoverDisruptionCard({ sessionId, canReport, timezone, departur
       {/* L149 — the server's recompute, both sides. Nothing here subtracts. */}
       {rc ? (
         <View style={styles.status} testID="layover-disruption-recompute">
-          <Text style={styles.label}>RECOMPUTED FROM YOUR NEW DEPARTURE</Text>
+          <Text style={styles.label}>{tr('layover.recomputedFromNewDeparture')}</Text>
           <Text style={styles.line} testID="layover-disruption-usable">
-            Usable time: {fmtDur(rc.before.usableMinutes)} → {fmtDur(rc.after.usableMinutes)} ({signedMin(rc.usableMinutesDelta)})
+            {tr('layover.usableTime', { dur: fmtDur(rc.before.usableMinutes), dur2: fmtDur(rc.after.usableMinutes), signedMin: signedMin(rc.usableMinutesDelta) })}
           </Text>
           <Text style={styles.line} testID="layover-disruption-hard-return">
-            Be back at the airport by: {fmtClock(rc.before.hardReturnTime, timezone)} → {rc.after.hardReturnLocal ?? fmtClock(rc.after.hardReturnTime, timezone)}
+            {tr('layover.beBackAirport', { clock: fmtClock(rc.before.hardReturnTime, timezone), hardReturnLocal: rc.after.hardReturnLocal ? formatStoredClock(rc.after.hardReturnLocal) : fmtClock(rc.after.hardReturnTime, timezone) })}
           </Text>
           <Text style={styles.line} testID="layover-disruption-return-state">
-            Return state: {rc.before.returnState} → {rc.after.returnState}
+            {tr('layover.returnState', { returnState: returnStateWord(rc.before.returnState, rc.before.returnState), returnState2: returnStateWord(rc.after.returnState, rc.after.returnState) })}
           </Text>
           <Text
             style={styles.line}
             testID={rc.recomputedNotAppended ? 'layover-disruption-recomputed-not-appended' : 'layover-disruption-recomputed-same'}
           >
             {rc.recomputedNotAppended
-              ? `Your flight moved ${signedMin(rc.scheduleDeltaMinutes)}; your usable time moved ${signedMin(rc.usableMinutesDelta)}. It was recomputed, not added on.`
-              : `Your flight moved ${signedMin(rc.scheduleDeltaMinutes)} and the recomputed usable time moved by the same amount.`}
+              ? tr('layover.yourFlightMovedUsableTimeMovedRecomputed', { signedMin: signedMin(rc.scheduleDeltaMinutes), signedMin2: signedMin(rc.usableMinutesDelta) })
+              : tr('layover.yourFlightMovedRecomputedUsableTime', { signedMin: signedMin(rc.scheduleDeltaMinutes) })}
           </Text>
         </View>
       ) : answer && answer.event.kind === 'delay' && !rememberedAt ? (
         <Text style={styles.line} testID="layover-disruption-no-recompute">
-          Your window was not recomputed: only a new departure time moves it. Send the new time below to recompute it.
+          {tr('layover.yourWindowNotRecomputedOnlyNewDeparture')}
         </Text>
       ) : null}
 
       {/* L231 — the recovery posture, as the server states it. */}
       {recovery?.recoveryNeeded ? (
         <View style={styles.status} testID="layover-disruption-recovery">
-          <Text style={styles.label}>HELP WITH RECOVERY</Text>
+          <Text style={styles.label}>{tr('layover.helpWithRecovery')}</Text>
           {HELP_ROWS.map((row) => (
             <Text key={row.key} style={styles.line} testID={`layover-disruption-help-${row.key}`}>
               {helpSentence(row.label, recovery[row.key])}
             </Text>
           ))}
-          <Text style={styles.line}>Rebooking happens with your airline, not in Portava.</Text>
+          <Text style={styles.line}>{tr('layover.rebookingHappensAirlineNotPortava')}</Text>
         </View>
       ) : answer && !answer.recovery && offered === 'rebooking' ? (
         <Text style={styles.line} testID="layover-disruption-recovery-unstated">
-          Portava did not say what recovery help exists, so none is shown.
+          {tr('layover.portavaDidNotSayWhatRecoveryHelp')}
         </Text>
       ) : null}
 
       {canReport && offered === 'rebooking' ? (
         <View style={styles.controls} testID="layover-disruption-next">
-          <Text style={styles.line}>Next: tell us what the airline does.</Text>
+          <Text style={styles.line}>{tr('layover.nextTellUsWhatAirlineDoes')}</Text>
           <View style={styles.row}>
-            <ReportButton testID="layover-disruption-report-rebooking_offered" label="The airline offered a new flight" busy={busy === 'rebooking_offered'} disabled={busy !== null} onPress={() => void send({ kind: 'rebooking_offered' })} />
-            <ReportButton testID="layover-disruption-report-rebooking_confirmed" label="My new flight is confirmed" busy={busy === 'rebooking_confirmed'} disabled={busy !== null} onPress={() => void send({ kind: 'rebooking_confirmed' })} />
+            <ReportButton testID="layover-disruption-report-rebooking_offered" label={tr('layover.theAirlineOfferedNewFlight')} busy={busy === 'rebooking_offered'} disabled={busy !== null} onPress={() => void send({ kind: 'rebooking_offered' })} />
+            <ReportButton testID="layover-disruption-report-rebooking_confirmed" label={tr('layover.myNewFlightConfirmed')} busy={busy === 'rebooking_confirmed'} disabled={busy !== null} onPress={() => void send({ kind: 'rebooking_confirmed' })} />
           </View>
         </View>
       ) : null}
@@ -316,31 +316,31 @@ export function LayoverDisruptionCard({ sessionId, canReport, timezone, departur
       {canReport && offered === 'flight' ? (
         <View style={styles.controls} testID="layover-disruption-controls">
           <View style={styles.row}>
-            <ReportButton testID="layover-disruption-open-delay" label="Delayed" busy={false} disabled={busy !== null} onPress={() => { setConfirmCancel(false); setDelayOpen((v) => !v); }} />
-            <ReportButton testID="layover-disruption-report-cancellation" label="Cancelled" busy={busy === 'cancellation'} disabled={busy !== null} onPress={() => { setDelayOpen(false); setConfirmCancel(true); }} />
-            <ReportButton testID="layover-disruption-report-on_time" label="Back on time" busy={busy === 'on_time'} disabled={busy !== null} onPress={() => void send({ kind: 'on_time' })} />
+            <ReportButton testID="layover-disruption-open-delay" label={tr('layover.delayed')} busy={false} disabled={busy !== null} onPress={() => { setConfirmCancel(false); setDelayOpen((v) => !v); }} />
+            <ReportButton testID="layover-disruption-report-cancellation" label={tr('layover.cancelled')} busy={busy === 'cancellation'} disabled={busy !== null} onPress={() => { setDelayOpen(false); setConfirmCancel(true); }} />
+            <ReportButton testID="layover-disruption-report-on_time" label={tr('layover.backOnTime')} busy={busy === 'on_time'} disabled={busy !== null} onPress={() => void send({ kind: 'on_time' })} />
           </View>
 
           {confirmCancel ? (
             <View style={styles.status} testID="layover-disruption-confirm">
               <Text style={styles.line}>
-                Report this flight as cancelled? Portava keeps a cancellation: a later delay or on-time report will not undo it.
+                {tr('layover.reportFlightCancelledPortavaKeepsCancellation')}
               </Text>
               <View style={styles.row}>
-                <ReportButton testID="layover-disruption-confirm-cancellation" label="Yes, it's cancelled" primary busy={busy === 'cancellation'} disabled={busy !== null} onPress={() => void send({ kind: 'cancellation' })} />
-                <ReportButton testID="layover-disruption-confirm-back" label="Back" busy={false} disabled={busy !== null} onPress={() => setConfirmCancel(false)} />
+                <ReportButton testID="layover-disruption-confirm-cancellation" label={tr('layover.yesItsCancelled')} primary busy={busy === 'cancellation'} disabled={busy !== null} onPress={() => void send({ kind: 'cancellation' })} />
+                <ReportButton testID="layover-disruption-confirm-back" label={tr('common.back')} busy={false} disabled={busy !== null} onPress={() => setConfirmCancel(false)} />
               </View>
             </View>
           ) : null}
 
           {delayOpen ? (
             <View style={styles.status} testID="layover-disruption-delay-form">
-              <Text style={styles.line}>The new departure time, in airport time — this recomputes your window:</Text>
+              <Text style={styles.line}>{tr('layover.theNewDepartureTimeAirportTimeRecomputes')}</Text>
               <View style={styles.inputRow}>
                 <TextInput
                   testID="layover-disruption-new-departure"
-                  accessibilityLabel="New departure, airport time, as year-month-day hours:minutes"
-                  style={styles.input}
+                  accessibilityLabel={tr('layover.newDepartureAirportTimeYearMonthDay')}
+                  style={[styles.input, ltrInput()]}
                   value={departureText}
                   onChangeText={setDepartureText}
                   placeholder="YYYY-MM-DD HH:MM"
@@ -348,21 +348,21 @@ export function LayoverDisruptionCard({ sessionId, canReport, timezone, departur
                   autoCapitalize="none"
                   autoCorrect={false}
                 />
-                <ReportButton testID="layover-disruption-send-new-departure" label="Send" primary busy={busy === 'delay'} disabled={busy !== null} onPress={sendDeparture} />
+                <ReportButton testID="layover-disruption-send-new-departure" label={tr('common.send')} primary busy={busy === 'delay'} disabled={busy !== null} onPress={sendDeparture} />
               </View>
-              <Text style={styles.line}>Or only the total delay in minutes, if there is no new time yet:</Text>
+              <Text style={styles.line}>{tr('layover.orOnlyTotalDelayMinutesIfThere')}</Text>
               <View style={styles.inputRow}>
                 <TextInput
                   testID="layover-disruption-delay-minutes"
-                  accessibilityLabel="Total delay in minutes"
+                  accessibilityLabel={tr('layover.totalDelayInMinutes')}
                   style={styles.input}
                   value={minutesText}
                   onChangeText={setMinutesText}
-                  placeholder="e.g. 90"
+                  placeholder={tr('layover.exampleMinutes')}
                   placeholderTextColor={color.mute}
                   keyboardType="number-pad"
                 />
-                <ReportButton testID="layover-disruption-send-delay-minutes" label="Send" busy={false} disabled={busy !== null} onPress={sendMinutes} />
+                <ReportButton testID="layover-disruption-send-delay-minutes" label={tr('common.send')} busy={false} disabled={busy !== null} onPress={sendMinutes} />
               </View>
             </View>
           ) : null}
@@ -371,7 +371,7 @@ export function LayoverDisruptionCard({ sessionId, canReport, timezone, departur
 
       {canReport && offered === 'none' ? (
         <Text style={styles.line} testID="layover-disruption-nothing-next">
-          Your rebooking is confirmed. There is nothing more to report here.
+          {tr('layover.yourRebookingConfirmedThereNothingMore')}
         </Text>
       ) : null}
 
@@ -439,22 +439,22 @@ const styles = StyleSheet.create({
 function ServerDisruptionStatus({ member, timezone }: { member: KnownLedgerDisruption; timezone: string | null }) {
   return (
     <View style={styles.status} testID="layover-disruption-server-status">
-      <Text style={styles.label}>YOUR FLIGHT</Text>
+      <Text style={styles.label}>{tr('layover.yourFlight2')}</Text>
       <Text style={styles.state} testID={`layover-disruption-state-${member.state}`}>
         {disruptionStateLabel(member.state)}
       </Text>
       <Text style={styles.line} testID="layover-disruption-server-recorded">
         {member.recordedAt
-          ? `Your last report, as Portava recorded it at ${fmtClock(member.recordedAt, timezone)} — from this phone or any other.`
-          : 'Your last report, as Portava recorded it — from this phone or any other.'}
+          ? tr('layover.yourLastReportPortavaRecordedFromPhone', { clock: fmtClock(member.recordedAt, timezone) })
+          : tr('layover.yourLastReportPortavaRecordedFromPhone2')}
       </Text>
       <Text style={styles.line} testID="layover-disruption-source">
         {member.reportedBy === 'traveller'
-          ? 'Source: your report. Portava has no flight feed.'
-          : `Source: ${member.reportedBy ?? 'not stated'}.`}
+          ? tr('layover.sourceReportPortavaHasNoFlightFeed')
+          : tr('layover.source2', { reportedBy: member.reportedBy ?? tr('layover.notStated') })}
       </Text>
     </View>
   );
 }
 
-import { layoverAccountRevision } from '../../lib/layoverOfflineStorage.ts';
+import { layoverAccountRevision } from '../../lib/layoverOfflineStorage.ts'; import { formatDecimal, formatStoredClock, plainNumber, latinDigits, tr } from '../../i18n/index.ts';

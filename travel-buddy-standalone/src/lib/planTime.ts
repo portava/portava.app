@@ -15,7 +15,7 @@
  */
 import { partsInZone } from '../platform/input-assistance/paste/itineraryTimes.ts';
 import { localDateKey } from '../utils/localDate.ts';
-import { meetupMoment, meetupWallDate, meetupWallTime, meetupWallUtc, showMeetupDay, showMeetupTime, usableZone } from './meetupTime.ts';
+import { meetupMoment, meetupWallDate, meetupWallTime, meetupWallUtc, showMeetupDay, showMeetupTime, usableZone } from './meetupTime.ts'; import { formatDate, joinDateTime } from '../i18n/format.ts'; import { tr } from '../i18n/index.ts';
 
 export type PlanTimeKind = 'moment' | 'written' | 'day' | 'unsettled';
 
@@ -92,16 +92,16 @@ export function clockNote(kind: PlanTimeKind, value: string | null | undefined, 
   const at = kind === 'moment' ? storedInstant(value) : null;
   if (at === null) return null;
   const known = usableZone(zone);
-  if (!known) return "your phone's time";
-  return clockAt(at, known) === clockAt(at, null) ? null : `${zoneName(known)} time`;
+  if (!known) return tr('itinerary.yourPhonesTime');
+  return clockAt(at, known) === clockAt(at, null) ? null : tr('itinerary.time', { zoneName: zoneName(known) });
 }
 
-const zoneName = (zone: string) => zone.replace(/_/g, ' ');
+const zoneName = (zone: string) => zone.replace(/_/g, ' '); // i18n-ignore: the name of a time zone is the same in every language
 
 /** In which zone a typed hour of a moment is read. */
 export function typedZone(zone: string | null | undefined): string {
   const known = usableZone(zone);
-  return known ? zoneName(known) : "your phone's time zone";
+  return known ? zoneName(known) : tr('itinerary.yourPhonesTimeZone');
 }
 
 /** The instant of a typed hour, in the zone in which it was shown. */
@@ -162,18 +162,18 @@ function shownDay(item: PlanTimes): string | null {
 export function planTimeText(item: PlanTimes, hour?: '2-digit' | 'numeric'): string | null {
   const wall = shownStart(item);
   if (!wall) return null;
-  const elsewhere = shownDay(item) !== planDay(item) ? `${showMeetupDay(wall)}, ` : '';
+  const time = showMeetupTime(wall, hour), when = shownDay(item) !== planDay(item) ? joinDateTime(showMeetupDay(wall), time) : time;
   const note = clockNote(planTimeKind(item), item.startsAt, item.timeZone);
-  return `${elsewhere}${showMeetupTime(wall, hour)}${note ? ` · ${note}` : ''}`;
+  return `${when}${note ? ` · ${note}` : ''}`;
 }
 
 /** "Sat, May 10, 2031, 07:00 PM", or only the date, or null. */
 export function planDateTimeText(item: PlanTimes): string | null {
   const wall = shownStart(item);
-  const date = meetupWallUtc(shownDay(item))?.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+  const date = formatDate(meetupWallUtc(shownDay(item)) ?? NaN, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
   if (!date) return null;
   const note = clockNote(planTimeKind(item), item.startsAt, item.timeZone);
-  return `${date}${wall ? `, ${showMeetupTime(wall)}` : ''}${note ? ` · ${note}` : ''}`;
+  return `${wall ? joinDateTime(date, showMeetupTime(wall)) : date}${note ? ` · ${note}` : ''}`;
 }
 
 /** The instant the item ends, for a Safe Return timer: null unless the server settled it. Never worked out from endsAt here. */
@@ -221,7 +221,7 @@ export function wallOf({ day, hour }: PlanWhen): string | null {
   return day && hour && `${localDateKey(day)}T${two(hour.getHours())}:${two(hour.getMinutes())}:00`;
 }
 
-export const DAY_NEEDED = 'A time is saved together with its date. Choose a date, or clear the time.';
+export const DAY_NEEDED = tr('itinerary.aTimeSavedTogetherDateChooseDate');
 
 /** The form as it opens on this item: the day and the hour that are shown. */
 export function planWhen(item: PlanTimes): PlanWhen {
@@ -234,12 +234,12 @@ export interface HourZone { zone: string | null; either?: string; unknown?: true
 /** Said beside the hour of a moment that is not on the phone's own clock, also when there is no hour yet; and in which zone a changed one is read, before it is saved: `read` is planHourZone of lib/bookingTime.ts, null when this app does not know the zones of the trip. */
 export function planWhenNote(item: PlanTimes, opened?: PlanWhen, now?: PlanWhen, read: HourZone | null = null): string | null {
   if (opened && now && item.timeKind === 'moment' && wallOf(now) && !same(opened, now)) {
-    if (!item.locationWithheld && !MOMENT_SOURCES.includes(item.sourceType ?? '')) return 'This hour is kept as you write it.'; // a booking, or an accepted proposal
-    if (!read || item.locationWithheld) return 'The time is local time where the trip is on that day.'; // of a private item of another member nobody is told what it is
-    if (read.zone) return `This hour is read in ${typedZone(read.zone)}.`;
-    return read.unknown ? "We do not know the trip's time zone at this hour, so it cannot be saved." : `We cannot tell which time zone this hour is in${read.either ? `: it could be ${read.either}` : ''}. Choose another hour.`;
+    if (!item.locationWithheld && !MOMENT_SOURCES.includes(item.sourceType ?? '')) return tr('itinerary.thisHourKeptWrite'); // a booking, or an accepted proposal
+    if (!read || item.locationWithheld) return tr('itinerary.theTimeLocalTimeWhereTripDay'); // of a private item of another member nobody is told what it is
+    if (read.zone) return tr('itinerary.thisHourRead', { typedZone: typedZone(read.zone) });
+    return read.unknown ? tr('itinerary.weDoNotKnowTripsTimeZone') : (read.either ? tr('itinerary.weCannotTellWhichTimeZoneHour', { either: read.either }) : tr('itinerary.weCannotTellWhichTimeZoneHour2'));
   }
-  return clockNote(planTimeKind(item), item.startsAt ?? new Date().toISOString(), item.timeZone) && `Times are in ${typedZone(item.timeZone)}.`;
+  return clockNote(planTimeKind(item), item.startsAt ?? new Date().toISOString(), item.timeZone) && tr('itinerary.timesAreIn', { typedZone: typedZone(item.timeZone) });
 }
 
 /** `readIn`: the zone that the form named for the hour of a moment, null when it could name none. The server refuses to read it in another one. */

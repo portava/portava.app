@@ -33,7 +33,7 @@ import type {
   OptInResult,
   ContributorReputation,
   ReputationDimension,
-} from '../types/viewRequest.ts';
+} from '../types/viewRequest.ts'; import { formatPercent, tr } from '../../../i18n/index.ts';
 
 // ── Token seam (mirrors services/mediaActions.ts) ─────────────────────────────
 let _testToken: string | null = null;
@@ -141,7 +141,7 @@ export function mapContributorReputation(raw: unknown): ContributorReputation {
 // "popular", "trending", "top", "rank", or "leaderboard" anywhere, and a test
 // pins that so the boundary can't drift.
 
-export const REPUTATION_TRUST_CAPTION = 'Intelligence trust · not popularity';
+export const REPUTATION_TRUST_CAPTION = tr('media.intelligenceTrustNotPopularity');
 
 const DIMENSION_META: {
   key: ReputationDimension['key'];
@@ -150,25 +150,25 @@ const DIMENSION_META: {
 }[] = [
   {
     key: 'contributorReliability',
-    label: 'Contributor reliability',
-    description: 'How often this contributor’s observations hold up',
+    label: tr('media.contributorReliability'),
+    description: tr('media.howOftenContributorsObservationsHold'),
   },
   {
     key: 'placeExpertise',
-    label: 'Place expertise',
-    description: 'Evidence-backed experience at this place',
+    label: tr('media.placeExpertise'),
+    description: tr('media.evidenceBackedExperiencePlace'),
   },
   {
     key: 'liveAccuracy',
-    label: 'Live accuracy',
-    description: 'How often current reads are independently corroborated',
+    label: tr('media.liveAccuracy'),
+    description: tr('media.howOftenCurrentReadsIndependentlyCorroborated'),
   },
 ];
 
 /** "82%" — a calm evidence indicator, never a rank or a raw count. */
 export function percentLabel(value01: number): string {
   const v = clamp01(value01);
-  return `${Math.round(v * 100)}%`;
+  return formatPercent(Math.round(v * 100));
 }
 
 /**
@@ -216,18 +216,18 @@ export function resolveOptInAfterRequest(next: boolean, prior: boolean, ok: bool
 export function refusalMessage(reason: ViewRequestRefusalReason): string {
   switch (reason) {
     case 'disabled':
-      return 'Requesting a view isn’t available here right now.';
+      return tr('media.requestingViewIsntAvailableHereRight');
     case 'rate_limited':
-      return 'Plenty of interest already — give it a little while before asking again.';
+      return tr('media.plentyInterestAlreadyGiveLittleWhile');
     case 'duplicate':
-      return 'Someone already asked for a fresh view here — hang tight.';
+      return tr('media.someoneAlreadyAskedFreshViewHereHang');
     case 'protected_location':
-      return 'A fresh view can’t be requested for this place.'; // not why: "kept quiet" would point at a hidden gem
+      return tr('media.aFreshViewCantRequestedPlace'); // not why: "kept quiet" would point at a hidden gem
     case 'invalid':
-      return 'That request couldn’t be sent. Please try again.';
+      return tr('media.thatRequestCouldntSentPleaseTryAgain');
     case 'server':
     default:
-      return 'Couldn’t ask right now — please try again in a moment.';
+      return tr('media.couldntAskRightNowPleaseTryAgain');
   }
 }
 
@@ -244,11 +244,11 @@ export function refusalMessage(reason: ViewRequestRefusalReason): string {
 export function viewRequestOutcomeLine(outcome: ViewRequestOutcome): string {
   if (!outcome.ok) return outcome.message;
   if (outcome.recipientCount > 0) {
-    return 'Asked nearby contributors — fresh perspectives will appear here as they arrive.';
+    return tr('media.askedNearbyContributorsFreshPerspectives');
   }
   return outcome.recipientsDetermined
-    ? 'Noted. No contributors are nearby yet — we’ll ask as soon as someone can help.'
-    : 'Noted. We couldn’t check who’s nearby just now — we’ll ask as soon as someone can help.';
+    ? tr('media.notedNoContributorsNearbyYetWellAsk')
+    : tr('media.notedWeCouldntCheckWhosNearbyJust');
 }
 
 /**
@@ -291,17 +291,17 @@ async function getJson<T>(
   opts?: { signal?: AbortSignal },
 ): Promise<ProjectionResult<T>> {
   const token = await freshToken();
-  if (!token) return { ok: false, data: null, errorKind: 'auth', message: 'Not authenticated' };
+  if (!token) return { ok: false, data: null, errorKind: 'auth', message: tr('media.notAuthenticated') };
   try {
     const res = await fetch(`${apiBase()}${path}`, {
       headers: { Authorization: `Bearer ${token}` },
       signal: opts?.signal,
     });
     if (res.status === 401 || res.status === 403) {
-      return { ok: false, data: null, errorKind: 'auth', message: 'Unauthorized' };
+      return { ok: false, data: null, errorKind: 'auth', message: tr('media.unauthorized') };
     }
     if (res.status === 404) {
-      return { ok: false, data: null, errorKind: 'empty', message: 'Not available' };
+      return { ok: false, data: null, errorKind: 'empty', message: tr('media.notAvailable') };
     }
     if (!res.ok) {
       return { ok: false, data: null, errorKind: 'server', message: `HTTP ${res.status}` };
@@ -310,7 +310,7 @@ async function getJson<T>(
     try {
       body = await res.json();
     } catch {
-      return { ok: false, data: null, errorKind: 'empty', message: 'Empty response' };
+      return { ok: false, data: null, errorKind: 'empty', message: tr('media.emptyResponse') };
     }
     return { ok: true, data: map(body) };
   } catch (err) {
@@ -318,7 +318,7 @@ async function getJson<T>(
       ok: false,
       data: null,
       errorKind: classifyFetchError(err),
-      message: err instanceof Error ? err.message : 'Unknown error',
+      message: err instanceof Error ? err.message : tr('media.unknownError'),
     };
   }
 }

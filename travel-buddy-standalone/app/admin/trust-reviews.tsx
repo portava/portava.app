@@ -11,10 +11,10 @@ import {
 } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft } from 'lucide-react-native';
+import { ArrowLeft } from '../../src/components/icons/directional';
 import { fetchReviews, type TrustReview } from '../../src/services/trustAdmin';
 import { ReportQueueGate, useReportQueue, type ReportQueueProps } from '../../src/screens/admin/reportQueue.tsx';
-import type { OwnedApiContext } from '../../src/services/ownedApiRequest.ts';
+import type { OwnedApiContext } from '../../src/services/ownedApiRequest.ts'; import { formatDate } from '../../src/i18n/index.ts';
 
 const STATUS_FILTERS = ['all', 'open', 'in_progress', 'resolved', 'dismissed'] as const;
 const TYPE_FILTERS   = ['all', 'gaming_suspected', 'appeal', 'event_review', 'admin_override'] as const;
@@ -43,7 +43,7 @@ function ReviewRow({ item, onPress }: { item: TrustReview; onPress: () => void }
       <View style={styles.rowLeft}>
         <Text style={styles.rowType}>{TYPE_LABELS[item.review_type] ?? item.review_type}</Text>
         <Text style={styles.rowUserId} numberOfLines={1}>{item.user_id}</Text>
-        <Text style={styles.rowDate}>{new Date(item.created_at).toLocaleDateString()}</Text>
+        <Text style={styles.rowDate}>{formatDate(item.created_at)}</Text>
       </View>
       <View style={[styles.statusBadge, { backgroundColor: statusColor + '22', borderColor: statusColor }]}>
         <Text style={[styles.statusText, { color: statusColor }]}>{item.status}</Text>
@@ -172,7 +172,7 @@ const styles = StyleSheet.create({
 
   filters: { marginVertical: 4 },
 
-  chip:          { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20, borderWidth: 1, borderColor: '#D1D5DB', marginRight: 8, backgroundColor: '#fff' },
+  chip:          { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20, borderWidth: 1, borderColor: '#D1D5DB', marginEnd: 8, backgroundColor: '#fff' },
   chipActive:    { backgroundColor: '#3B82F6', borderColor: '#3B82F6' },
   chipText:      { fontSize: 12, color: '#374151' },
   chipTextActive:{ color: '#fff' },

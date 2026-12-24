@@ -3,8 +3,8 @@ import {
   View, Text, ScrollView, StyleSheet, Pressable, Switch, Alert,
 } from 'react-native';
 import { router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Save, Minus, Plus } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
+import { Save, Minus, Plus } from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
 import {
   TravelButton, TravelCard, TravelChip, TravelLoadingState, TravelErrorState, TravelSectionHeader,
 } from '../../../src/components/primitives';
@@ -13,9 +13,9 @@ import * as rentABuddy from '../../../src/services/rentABuddy';
 import { bookingErrorCopy, changeNotice, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors';
 import { GlobalCalendarPicker } from '../../../src/components/selectors/GlobalCalendarPicker';
 import { fromISODate, formatDisplayDate } from '../../../src/lib/dateTime/formatters';
-import { weekdayKeyFromISODate } from '../../../src/lib/weekdayFromISODate';
+import { weekdayKeyFromISODate } from '../../../src/lib/weekdayFromISODate'; import { formatHours, inWeekOrder, weekdayColumn, formatSpan, tr } from '../../../src/i18n/index.ts';
 
-const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']; // locale-format-ok, i18n-ignore: keys of the saved schedule; weekdayColumn() writes the heads
 const WEEKS_AHEAD = 8;
 const DAY_OF_WEEK: Record<string, number> = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 0 };
 
@@ -37,13 +37,13 @@ function nextOccurrences(dayName: string, weeks: number): string[] {
   return dates;
 }
 const TIME_BLOCKS = [
-  { key: 'morning', label: 'Morning', sub: '6am–12pm' },
-  { key: 'afternoon', label: 'Afternoon', sub: '12pm–6pm' },
-  { key: 'evening', label: 'Evening', sub: '6pm–10pm' },
-  { key: 'latenight', label: 'Late Night', sub: '10pm–2am' },
+  { key: 'morning', label: tr('buddyHost.morning'), sub: formatHours('6am–12pm', 6, 12) },
+  { key: 'afternoon', label: tr('buddyHost.afternoon'), sub: formatHours('12pm–6pm', 12, 18) },
+  { key: 'evening', label: tr('buddyHost.evening'), sub: formatHours('6pm–10pm', 18, 22) },
+  { key: 'latenight', label: tr('buddyHost.lateNight'), sub: formatHours('10pm–2am', 22, 2) },
 ];
-const NOTICE_OPTIONS = ['1 hour', '2 hours', '4 hours', '24 hours'];
-const BUFFER_OPTIONS = ['None', '30 min', '1 hour'];
+const NOTICE_OPTIONS = [1, 2, 4, 24].map((hours) => formatSpan(hours, 'hour', 'long'));
+const BUFFER_OPTIONS = [tr('buddyHost.noBuffer'), formatSpan(30, 'minute', 'short'), formatSpan(1, 'hour', 'long')];
 
 export default function BuddyAvailabilityScreen() {
   const insets = useSafeAreaInsets();
@@ -54,8 +54,8 @@ export default function BuddyAvailabilityScreen() {
   const saveLockRef = useRef(false);
   const [availableNow, setAvailableNow] = useState(false);
   const [grid, setGrid] = useState<Record<string, Record<string, boolean>>>({});
-  const [notice, setNotice] = useState('2 hours');
-  const [buffer, setBuffer] = useState('30 min');
+  const [notice, setNotice] = useState(NOTICE_OPTIONS[1]!);
+  const [buffer, setBuffer] = useState(BUFFER_OPTIONS[1]!);
   const [maxPerDay, setMaxPerDay] = useState(3);
   const [vacStart, setVacStart] = useState('');
   const [vacEnd, setVacEnd] = useState('');
@@ -65,7 +65,7 @@ export default function BuddyAvailabilityScreen() {
     setLoading(true);
     const res = await rentABuddy.getDashboardAvailability();
     setLoading(false);
-    setError(res.ok ? null : bookingErrorCopy(res.error, 'Please try again.'));
+    setError(res.ok ? null : bookingErrorCopy(res.error, tr('common.pleaseTryAgain')));
     if (res.ok) {
       const g: Record<string, Record<string, boolean>> = {};
       res.data.availability.forEach((a) => {
@@ -152,12 +152,12 @@ export default function BuddyAvailabilityScreen() {
         }),
       ]);
       if (gridRes.ok && settingsRes.ok) {
-        Alert.alert('Saved', 'Your availability has been updated.', [
-          { text: 'OK', onPress: () => { if (router.canGoBack()) router.back(); } },
+        Alert.alert(tr('buddyHost.saved'), tr('buddyHost.yourAvailabilityHasBeenUpdated'), [
+          { text: tr('common.ok'), onPress: () => { if (router.canGoBack()) router.back(); } },
         ]);
       } else {
         const failed = [gridRes, settingsRes].filter((r) => !r.ok);
-        Alert.alert(...changeNotice(failed.find((r) => !noReply(r)) ?? failed[0], 'Error', 'Could not save availability.', REPEAT_IS_SAFE));
+        Alert.alert(...changeNotice(failed.find((r) => !noReply(r)) ?? failed[0], tr('common.error'), tr('buddyHost.couldNotSaveAvailability'), REPEAT_IS_SAFE));
       }
     } finally {
       saveLockRef.current = false;
@@ -165,21 +165,21 @@ export default function BuddyAvailabilityScreen() {
     }
   }
 
-  if (loading) return <TravelLoadingState label="Loading availability…" />;
+  if (loading) return <TravelLoadingState label={tr('buddyHost.loadingAvailability')} />;
 
   const header = (
-    <View style={[s.header, { paddingTop: insets.top + space.md }]}>
+    <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
       <Pressable onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
         <ArrowLeft size={20} color={color.onInk} />
       </Pressable>
-      <Text style={s.headerTitle}>Availability</Text>
+      <Text style={s.headerTitle}>{tr('buddyHost.availability')}</Text>
     </View>
   );
   if (error) {
     return (
       <View style={{ flex: 1, backgroundColor: color.paper }}>
         {header}
-        <TravelErrorState title="Couldn't load your availability" sub={error} onRetry={() => { void load(); }} />
+        <TravelErrorState title={tr('buddyHost.couldntLoadYourAvailability')} sub={error} onRetry={() => { void load(); }} />
       </View>
     );
   }
@@ -196,8 +196,8 @@ export default function BuddyAvailabilityScreen() {
         <TravelCard style={{ padding: space.lg, marginBottom: space.xl }}>
           <View style={s.availNowRow}>
             <View style={{ flex: 1 }}>
-              <Text style={s.availNowLabel}>Available Right Now</Text>
-              <Text style={s.availNowSub}>Show travellers you can meet today</Text>
+              <Text style={s.availNowLabel}>{tr('buddyHost.availableRightNow')}</Text>
+              <Text style={s.availNowSub}>{tr('buddyHost.showTravellersCanMeetToday')}</Text>
             </View>
             <Switch
               value={availableNow}
@@ -209,15 +209,15 @@ export default function BuddyAvailabilityScreen() {
         </TravelCard>
 
         {/* Weekly grid */}
-        <Text style={s.sectionTitle}>Weekly schedule</Text>
-        <Text style={s.sectionSub}>Tap cells to mark available time blocks. Tap a day name to toggle the whole day.</Text>
+        <Text style={s.sectionTitle}>{tr('buddyHost.weeklySchedule')}</Text>
+        <Text style={s.sectionSub}>{tr('buddyHost.tapCellsMarkAvailableTimeBlocksTap')}</Text>
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: space.xl }}>
           <View>
             {/* Day headers */}
             <View style={grid_.headerRow}>
               <View style={grid_.blockCol} />
-              {DAYS.map((d) => {
+              {inWeekOrder(DAYS, (d) => DAY_OF_WEEK[d]).map((d) => {
                 const dayOn = TIME_BLOCKS.every((b) => grid[d]?.[b.key]);
                 return (
                   <Pressable
@@ -225,7 +225,7 @@ export default function BuddyAvailabilityScreen() {
                     style={grid_.dayHeader}
                     onPress={() => setDayAll(d, !dayOn)}
                   >
-                    <Text style={[grid_.dayText, dayOn && grid_.dayTextOn]}>{d}</Text>
+                    <Text style={[grid_.dayText, dayOn && grid_.dayTextOn]}>{weekdayColumn(DAY_OF_WEEK[d], 3)}</Text>
                   </Pressable>
                 );
               })}
@@ -236,7 +236,7 @@ export default function BuddyAvailabilityScreen() {
                   <Text style={grid_.blockLabel}>{block.label}</Text>
                   <Text style={grid_.blockSub}>{block.sub}</Text>
                 </View>
-                {DAYS.map((d) => {
+                {inWeekOrder(DAYS, (d) => DAY_OF_WEEK[d]).map((d) => {
                   const on = grid[d]?.[block.key] ?? false;
                   return (
                     <Pressable
@@ -252,8 +252,8 @@ export default function BuddyAvailabilityScreen() {
         </ScrollView>
 
         {/* Minimum notice */}
-        <Text style={s.sectionTitle}>Minimum notice</Text>
-        <Text style={s.sectionSub}>How much advance notice do you need before a booking?</Text>
+        <Text style={s.sectionTitle}>{tr('buddyHost.minimumNotice')}</Text>
+        <Text style={s.sectionSub}>{tr('buddyHost.howMuchAdvanceNoticeDoNeedBefore')}</Text>
         <View style={chips.row}>
           {NOTICE_OPTIONS.map((n) => (
             <TravelChip key={n} label={n} active={notice === n} onPress={() => setNotice(n)} />
@@ -261,8 +261,8 @@ export default function BuddyAvailabilityScreen() {
         </View>
 
         {/* Buffer time */}
-        <Text style={[s.sectionTitle, { marginTop: space.xl }]}>Buffer between bookings</Text>
-        <Text style={s.sectionSub}>Time you need between back-to-back bookings.</Text>
+        <Text style={[s.sectionTitle, { marginTop: space.xl }]}>{tr('buddyHost.bufferBetweenBookings')}</Text>
+        <Text style={s.sectionSub}>{tr('buddyHost.timeNeedBetweenBackBackBookings')}</Text>
         <View style={chips.row}>
           {BUFFER_OPTIONS.map((b) => (
             <TravelChip key={b} label={b} active={buffer === b} onPress={() => setBuffer(b)} />
@@ -270,7 +270,7 @@ export default function BuddyAvailabilityScreen() {
         </View>
 
         {/* Max bookings */}
-        <Text style={[s.sectionTitle, { marginTop: space.xl }]}>Max bookings per day</Text>
+        <Text style={[s.sectionTitle, { marginTop: space.xl }]}>{tr('buddyHost.maxBookingsPerDay')}</Text>
         <View style={stepper.wrap}>
           <Pressable
             style={stepper.btn}
@@ -288,22 +288,22 @@ export default function BuddyAvailabilityScreen() {
         </View>
 
         {/* Blocked dates */}
-        <Text style={[s.sectionTitle, { marginTop: space.xl }]}>Vacation / blocked dates</Text>
-        <Text style={s.sectionSub}>Block a date range when you're away.</Text>
+        <Text style={[s.sectionTitle, { marginTop: space.xl }]}>{tr('buddyHost.vacationBlockedDates')}</Text>
+        <Text style={s.sectionSub}>{tr('buddyHost.blockDateRangeWhenYoureAway')}</Text>
         <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.sm }}>
           <View style={{ flex: 1 }}>
-            <Text style={s.inputLabel}>From</Text>
+            <Text style={s.inputLabel}>{tr('buddyHost.from')}</Text>
             <Pressable style={fi.input} onPress={() => setShowVacPicker(true)}>
               <Text style={vacStart ? fi.inputText : fi.inputPlaceholder}>
-                {vacStart ? (() => { const d = fromISODate(vacStart); return d ? formatDisplayDate(d) : vacStart; })() : 'Select date'}
+                {vacStart ? (() => { const d = fromISODate(vacStart); return d ? formatDisplayDate(d) : vacStart; })() : tr('buddyHost.selectDate')}
               </Text>
             </Pressable>
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={s.inputLabel}>To</Text>
+            <Text style={s.inputLabel}>{tr('buddyHost.to')}</Text>
             <Pressable style={fi.input} onPress={() => setShowVacPicker(true)}>
               <Text style={vacEnd ? fi.inputText : fi.inputPlaceholder}>
-                {vacEnd ? (() => { const d = fromISODate(vacEnd); return d ? formatDisplayDate(d) : vacEnd; })() : 'Select date'}
+                {vacEnd ? (() => { const d = fromISODate(vacEnd); return d ? formatDisplayDate(d) : vacEnd; })() : tr('buddyHost.selectDate')}
               </Text>
             </Pressable>
           </View>
@@ -314,14 +314,14 @@ export default function BuddyAvailabilityScreen() {
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             style={{ alignSelf: 'flex-start', marginTop: space.sm }}
           >
-            <Text style={{ ...t.small, color: color.signal, fontWeight: '600' }}>Clear blocked dates</Text>
+            <Text style={{ ...t.small, color: color.signal, fontWeight: '600' }}>{tr('buddyHost.clearBlockedDates')}</Text>
           </Pressable>
         ) : null}
         <GlobalCalendarPicker
           visible={showVacPicker}
           mode="range"
           value={{ start: vacStart || null, end: vacEnd || null }}
-          title="Blocked dates"
+          title={tr('buddyHost.blockedDates')}
           onConfirm={({ start, end }) => {
             setVacStart(start ?? '');
             setVacEnd(end ?? '');
@@ -333,7 +333,7 @@ export default function BuddyAvailabilityScreen() {
 
       <View style={[s.footer, { paddingBottom: insets.bottom + space.md }]}>
         <TravelButton
-          label={saving ? 'Saving…' : 'Save availability'}
+          label={saving ? tr('common.saving') : tr('buddyHost.saveAvailability')}
           onPress={handleSave}
           variant="primary"
           full
@@ -367,7 +367,7 @@ const s = StyleSheet.create({
 const grid_ = StyleSheet.create({
   headerRow: { flexDirection: 'row', marginBottom: 2 },
   row: { flexDirection: 'row', marginBottom: 2 },
-  blockCol: { width: 90, justifyContent: 'center', paddingRight: space.sm },
+  blockCol: { width: 90, justifyContent: 'center', paddingEnd: space.sm },
   blockLabel: { ...t.small, color: color.ink, fontWeight: '600', fontSize: 11 },
   blockSub: { fontFamily: 'Courier', fontSize: 8, color: color.haze, letterSpacing: 0.3 },
   dayHeader: { width: 42, alignItems: 'center', paddingBottom: 4 },

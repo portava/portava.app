@@ -4,7 +4,7 @@ import { newClientEventId } from '../discoveryDwell.ts';
 import type { MessagingOwnerRequest } from '../observedOwnerSnapshot.ts';
 import { storyUploadRef, type CreateStoryInput } from '../stories.ts';
 import { identifier, publicationCheckpoint } from './publicationCheckpoint.ts';
-import { storyCheckStore } from './storyCheckStore.ts';
+import { storyCheckStore } from './storyCheckStore.ts'; import { tr } from '../../i18n/index.ts';
 
 export type StoryCheck = {
   /** Also the operation ID the server uses to publish this share at most once. */
@@ -36,7 +36,7 @@ export function storyForeground(owner: MessagingOwnerRequest, trip: string | nul
         (item.stage !== 'publication' && (item.stage !== 'stamp' || !item.wantsStamp || !identifier(item.storyId))) ||
         (item.seal !== undefined && (!item.wantsStamp || !isNative() || typeof item.seal !== 'string' ||
           !matchesSealedUpload(owner, input.mediaUrl, item.seal)))) {
-      throw new Error('Could not verify saved Story progress.');
+      throw new Error(tr('stories.couldNotVerifySavedStoryProgress'));
     }
   };
   // The web preview has no encrypted store. Its check stays in the tab, for this login only.

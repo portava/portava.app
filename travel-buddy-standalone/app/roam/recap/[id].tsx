@@ -15,7 +15,7 @@ import {
   ownedRoamSources,
   readRoamRecap,
   type PublicationSource,
-} from "../../../src/services/roamOutings.ts";
+} from "../../../src/services/roamOutings.ts"; import { tr } from '../../../src/i18n/index.ts'; import { audienceWord, mediaWord } from '../../../src/features/roam/roamWords.ts';
 export default function Recap() {
   const { id } = useLocalSearchParams<{ id: string }>(),
     { userId } = useSession();
@@ -46,7 +46,7 @@ function Content({ id, viewer }: { id: string; viewer: string }) {
           if (current) setView(r);
         })
         .catch(() => {
-          if (current) setMessage("Recap unavailable.");
+          if (current) setMessage(tr('gems.recapUnavailable'));
         });
       return () => {
         current = false;
@@ -66,7 +66,7 @@ function Content({ id, viewer }: { id: string; viewer: string }) {
       if (current()) {
         setView(null);
         setSources([]);
-        setMessage("Reopen this recap to check current access.");
+        setMessage(tr('gems.reopenRecapCheckCurrentAccess'));
       }
     } finally {
       busy.current = false;
@@ -75,14 +75,14 @@ function Content({ id, viewer }: { id: string; viewer: string }) {
   return (
     <ScrollView contentContainerStyle={{ padding: 20, gap: 12 }}>
       <InterruptedRoamActions />
-      <Stack.Screen options={{ title: "Outing recap", headerShown: true }} />
+      <Stack.Screen options={{ title: tr('gems.outingRecap2'), headerShown: true }} />
       {view && (
         <GroupRecapMedia id={id} viewer={viewer} canAttach={view.canAttach} />
       )}
       {view?.items.map((x) => (
         <Button
           key={x.id}
-          title={`Open ${x.kind} · ${x.audience}`}
+          title={tr('gems.open', { kind: mediaWord(x.kind), audience: audienceWord(x.audience) })}
           onPress={() =>
             void run(async () => {
               const fresh = await readRoamRecap(id);
@@ -94,14 +94,14 @@ function Content({ id, viewer }: { id: string; viewer: string }) {
               if (item && item.post === x.post && item.asset === x.asset &&
                   item.audience === x.audience && item.kind === x.kind)
                 router.push(("/post/" + item.post) as any);
-              else setMessage("This contribution changed. Review the updated recap.");
+              else setMessage(tr('gems.thisContributionChangedReviewUpdated'));
             })
           }
         />
       ))}
       {view?.canAttach && (
         <Button
-          title="Choose my media to contribute"
+          title={tr('gems.chooseMyMediaContribute')}
           onPress={() =>
             void run(async () => {
               const r = await ownedRoamSources();
@@ -112,7 +112,7 @@ function Content({ id, viewer }: { id: string; viewer: string }) {
       )}
       {view?.canAttach && view.publicAllowed && (
         <Button
-          title={sharing ? "Audience: public" : "Audience: outing group"}
+          title={sharing ? tr('gems.audiencePublic') : tr('gems.audienceOutingGroup')}
           onPress={() => setSharing(!sharing)}
         />
       )}
@@ -121,7 +121,7 @@ function Content({ id, viewer }: { id: string; viewer: string }) {
           s.assets.map((a) => (
             <Button
               key={a.id}
-              title={`Attach ${a.kind} from ${s.title || s.place} to ${sharing ? "public recap" : "group recap"}`}
+              title={tr(sharing ? 'gems.attachFromPublicRecap' : 'gems.attachFromGroupRecap', { kind: mediaWord(a.kind), title: s.title || s.place })}
               onPress={() =>
                 void run(async () => {
                   const signature = JSON.stringify([a.id, sharing]);

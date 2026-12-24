@@ -53,7 +53,7 @@ import { StampIcon } from './StampIcon.tsx';
 import { useStampAnimation } from '../../hooks/useStampAnimation.ts';
 import { useStamp, type UseStampReturn } from '../../hooks/useStamp.ts';
 import { useStampAnimationContext } from '../../context/StampAnimationContext.tsx'; import { stepCount, UNREAD_COUNT_MARK } from '../../lib/unreadCount.ts';
-import type { StampTheme } from './PortavaInkStamp.tsx';
+import type { StampTheme } from './PortavaInkStamp.tsx'; import { tr } from '../../i18n/index.ts';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -245,7 +245,7 @@ export function StampButton({
         onPress={handlePress}
         hitSlop={layout.hitSlop}
         accessibilityRole="button"
-        accessibilityLabel={visualIsStamped ? 'Remove stamp' : 'Stamp'}
+        accessibilityLabel={visualIsStamped ? tr('stamps.removeStamp') : tr('stamps.stamp')}
         accessibilityState={{ selected: visualIsStamped }}
         disabled={isLoading || isAnimating}
       >

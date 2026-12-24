@@ -3,48 +3,48 @@ import {Text, View} from 'react-native';
 import {z} from 'zod';
 import {Button} from '../../eventMenu/controls.tsx';
 import {usePrivateSurfaceKey} from '../../../hooks/usePrivateSurfaceKey.ts';
-import {displayAmount} from '../../eventMenu/api.ts';
+import {moneyText} from '../../eventMenu/api.ts';
 import {captureMessagingOwnerRequest} from '../../../services/messagingOwnerRequest.ts';
-import {fetchOwnedApi, requestNotSent} from '../../../services/ownedApiRequest.ts';
+import {fetchOwnedApi, requestNotSent} from '../../../services/ownedApiRequest.ts'; import { formatDateTime, tr } from '../../../i18n/index.ts'; import { shownCode } from '../../../lib/shownCode.ts'; import {inOrder} from '../../../i18n/index.ts'; import {dotted} from '../../../lib/inLine.ts';
 
 const id = z.string().uuid();
 const n = z.number().int().nonnegative().safe();
 const currency = z.string().regex(/^[A-Z]{3}$/);
 const states = {
-  authorized_by_payer:'Permission recorded', withdrawn:'Permission withdrawn', expired:'Permission expired',
-  reconciling:'Checking the payment outcome', pending:'Payment pending', held:'Funds held', captured:'Payment captured',
-  partially_captured:'Payment partially captured', refunded:'Refund confirmed', partially_refunded:'Partial refund confirmed', canceled:'Payment canceled',
+  authorized_by_payer:tr('tripPayments.permissionRecorded'), withdrawn:tr('tripPayments.permissionWithdrawn'), expired:tr('tripPayments.permissionExpired'),
+  reconciling:tr('tripPayments.checkingThePaymentOutcome'), pending:tr('tripPayments.paymentPending'), held:tr('tripPayments.fundsHeld'), captured:tr('tripPayments.paymentCaptured'),
+  partially_captured:tr('tripPayments.paymentPartiallyCaptured'), refunded:tr('tripPayments.refundConfirmed'), partially_refunded:tr('tripPayments.partialRefundConfirmed'), canceled:tr('tripPayments.paymentCanceled'),
 };
 // What the card processor may still reserve. It is not the permission, and it is not money taken.
 const holds = {
-  released:'Hold released. Nothing is reserved for this payment.',
-  releasing:'The hold is not confirmed as released yet. Until then the amount may stay reserved.',
+  released:tr('tripPayments.holdReleasedNothingReservedPayment'),
+  releasing:tr('tripPayments.theHoldNotConfirmedReleasedYetUntil'),
 };
 // Once a payment was sent, ending its permission ends it for good (4395).
-export const endsForGood=(step:string)=>step+' ends the payment you started for these fares. It cannot be started again for them.';
+const ENDS_FOR_GOOD=tr('tripPayments.withdrawingEndsPayment');
 // On hold and not charged yet, because something else has to be ready or settled first (4395). It is never called paid.
 const waits = {
-  share_waiting:'Held, waiting for the others. Nobody is charged before everybody\'s share of this fare is on hold. If a hold runs out first, nobody is charged and booking it takes new fares.',
-  earlier_pending:'Held, waiting for an earlier payment for this activity, yours or somebody else\'s on this trip. Nobody knows yet whether that one goes through. This one can only be paid if that one was not taken, or after it was refunded in full.',
-  earlier_taken:'Held, waiting for a refund. An earlier payment for this activity went through, yours or somebody else\'s on this trip. This one can be paid once that one was refunded in full.',
+  share_waiting:tr('tripPayments.heldWaitingOthersNobodyChargedBefore'),
+  earlier_pending:tr('tripPayments.heldWaitingEarlierPaymentActivityYours'),
+  earlier_taken:tr('tripPayments.heldWaitingRefundEarlierPaymentActivity'),
 };
 const isWait=(why:string|undefined): why is keyof typeof waits=>!!why && why in waits;
 const EARLIER = {
-  pending:'There is an earlier payment for this activity, yours or somebody else\'s on this trip, and nobody knows yet whether it goes through. You can still reserve this fare. You are only charged for it if the earlier one was not taken, or after it was refunded in full.',
-  taken:'An earlier payment for this activity went through, yours or somebody else\'s on this trip. You can still reserve this fare. You are only charged for it once the earlier one was refunded in full.',
+  pending:tr('tripPayments.thereEarlierPaymentActivityYoursSomebody'),
+  taken:tr('tripPayments.anEarlierPaymentActivityWentThrough'),
 };
-const PAUSED = 'You asked to withdraw. Somebody else\'s payment for this fare was already started or taken, so your withdrawal is on hold until our support team has settled it. You are not charged meanwhile. Any hold stays in place.';
+const PAUSED = tr('tripPayments.youAskedWithdrawSomebodyElsesPayment');
 const unsent: readonly string[] = ['authorized_by_payer','expired'];
-// Why a held payment is not offered. Only the first four are for good, as far as anybody knows now.
+// Why a held payment is not offered. Only the first four are for good, as far as anybody knows now. The carrier's release is said with its name.
 const blocked = {
-  terms_changed:'. What was agreed has changed since you approved it.', expired:'. The time for it has passed.',
-  share_ended:'. Somebody else\'s payment for this fare has ended, so it cannot be booked any more. It takes new fares.',
-  released:'.', share_unsettled:'. Somebody else\'s payment for this fare is being cancelled or refunded, and it is not known yet whether that goes through. If their payment stands after all, you can go on.',
-  withdrawal_paused:'. Your withdrawal is on hold.',
-  not_now:' now. An approval may be missing, somebody\'s plans may have changed, the plan may be closed, or the carrier may not confirm this fare at the moment.',
-  unavailable:' right now. Payments are being updated. Try again later.',
+  terms_changed:tr('tripPayments.agreedTermsHaveChanged'), expired:tr('tripPayments.theTimeForItHasPassed'),
+  share_ended:tr('tripPayments.somebodyElsesPaymentFareHasEndedSo'), released:'',
+  share_unsettled:tr('tripPayments.somebodyElsesPaymentMayStillStand'), not_now:tr('tripPayments.whyFareCannotBePaidNow'), unavailable:tr('tripPayments.paymentsBeingUpdated'),
 };
-const blockedReason = z.enum(['terms_changed','expired','share_ended','released','share_unsettled','withdrawal_paused','not_now','unavailable','share_waiting','earlier_pending','earlier_taken']).optional().catch(undefined), earlierPayment = z.enum(['pending','taken']).nullable().optional().catch(undefined), NOTHING_TAKEN = ' Nothing was taken by this.'; // never said while a capture may still land
+const cannot={hold:[tr('tripPayments.cannotPlaceHold'),tr('tripPayments.cannotPlaceHoldNow'),tr('tripPayments.cannotPlaceHoldAtMoment')],
+  pay:[tr('tripPayments.cannotPay'),tr('tripPayments.cannotPayNow'),tr('tripPayments.cannotPayAtMoment')], again:[tr('tripPayments.cannotTryPaymentAgain'),tr('tripPayments.cannotTryPaymentAgainNow'),tr('tripPayments.cannotTryPaymentAgainAtMoment')]};
+/** Whole sentences: what cannot be done, why, and what to do next. */ const refusal=(act:keyof typeof cannot,why:keyof typeof blocked,...next:string[])=>[cannot[act][why==='not_now'?1:why==='unavailable'?2:0]!,blocked[why],...next].filter(Boolean).join(' ');
+const blockedReason = z.enum(['terms_changed','expired','share_ended','released','share_unsettled','withdrawal_paused','not_now','unavailable','share_waiting','earlier_pending','earlier_taken']).optional().catch(undefined), earlierPayment = z.enum(['pending','taken']).nullable().optional().catch(undefined), NOTHING_TAKEN = tr('tripPayments.nothingTaken'); // never said while a capture may still land
 const instruction = z.object({id,request:id,line:n,provider:z.string(),amount:n,currency,withdrawn:z.boolean(),capture_pending:z.boolean().optional(),cancel_requested:z.boolean().optional(),can_request_cancel:z.boolean().optional(),
   hold:z.enum(['none','held','releasing','released','unknown']).optional().catch(undefined),can_void:z.boolean().optional(),void_requested:z.boolean().optional(),
   others_unpaid:z.boolean().optional(),withdrawal_paused:z.boolean().optional(),can_keep:z.boolean().optional(),earlier_payment:earlierPayment,
@@ -59,8 +59,8 @@ const offer = z.object({kind:z.string().optional(),line:n,provider:z.string(),am
 const review = history.extend({request:id,version:id,quote:id,revision:n,generation:n,offers:z.array(offer)});
 type Head = Pick<z.infer<typeof review>,'request'|'version'|'quote'|'revision'|'generation'>;
 type Result = {next?:Cursor|null;instructions:z.infer<typeof instruction>[];offers:z.infer<typeof offer>[]};
-const time = (seconds:number) => new Date(seconds*1000).toLocaleString();
-const money = (value:number,code:string) => code+' '+displayAmount(value,code);
+const time = (seconds:number) => formatDateTime(seconds*1000);
+const money = moneyText;
 
 /** `open`: read them at once, for a screen that shows nothing else. */
 export function TripFareFollowup({tripId,open=false}:{tripId:string;open?:boolean}) {
@@ -97,9 +97,9 @@ export function TrailFarePayments({base,head,names,recoveryOnly=false,open=false
           if(!saved.ok) {
             refused=true;
             const said=z.object({reason:z.literal('already_charged')}).safeParse(await Promise.resolve().then(()=>saved.json()).catch(()=>null));
-            notice=said.success ? 'This payment was already charged, so it cannot be withdrawn. Only a refund can return the money.' : 'The fare decision was refused. Review the current details.';
+            notice=said.success ? tr('tripPayments.thisPaymentAlreadyChargedSoCannotWithdrawn') : tr('tripPayments.theFareDecisionRefusedReviewCurrent');
           }
-        } catch(error) {notice=requestNotSent(error) ? 'Your request was not sent, so nothing was changed. Check the recorded status below before trying again.' : 'The reply was interrupted. Check the recorded status below.';}
+        } catch(error) {notice=requestNotSent(error) ? tr('tripPayments.yourRequestNotSentSoNothingChanged') : tr('tripPayments.theReplyInterruptedCheckRecordedStatus');}
       }
       if(!owner.isCurrent()) return;
       const search=requestedPage?'?'+new URLSearchParams(requestedPage).toString():'';
@@ -116,87 +116,87 @@ export function TrailFarePayments({base,head,names,recoveryOnly=false,open=false
       // Why a withdrawal was refused is read from the payment itself, not from the reply.
       if(refused && change && 'action' in change.body && change.body.action==='withdraw' && 'instruction' in change.body) {
         const asked=change.body.instruction;
-        if(result.instructions.some(row=>row.id===asked && row.withdrawal_paused)) notice='Your withdrawal was recorded and is on hold.';
-        else if(result.instructions.some(row=>row.id===asked && row.capture_pending)) notice='Your withdrawal was not confirmed. This payment was already started.';
+        if(result.instructions.some(row=>row.id===asked && row.withdrawal_paused)) notice=tr('tripPayments.yourWithdrawalRecordedHold');
+        else if(result.instructions.some(row=>row.id===asked && row.capture_pending)) notice=tr('tripPayments.yourWithdrawalNotConfirmedPaymentAlready');
       }
       // The same for a request to cancel: only the payment itself says how it ended.
       if(change && 'action' in change.body && change.body.action==='request_cancel' && 'instruction' in change.body) {
         const asked=change.body.instruction, row=result.instructions.find(row=>row.id===asked);
-        if(row?.state==='canceled') notice='The card processor confirmed it: this payment is cancelled.';
-        else if(row?.captured) notice='This payment went through before it could be cancelled.';
-        else if(row?.withdrawal_paused) notice='Your request was recorded and is on hold.';
-        else if(row?.cancel_requested) notice='Your request was recorded. The payment is not confirmed as cancelled.';
+        if(row?.state==='canceled') notice=tr('tripPayments.theCardProcessorConfirmedPaymentCancelled');
+        else if(row?.captured) notice=tr('tripPayments.thisPaymentWentThroughBeforeCouldCancelled');
+        else if(row?.withdrawal_paused) notice=tr('tripPayments.yourRequestRecordedHold');
+        else if(row?.cancel_requested) notice=tr('tripPayments.yourRequestRecordedPaymentNotConfirmed');
       }
       if(owner.isCurrent()){page.current=requestedPage;setData(result);setMessage(notice);}
     } catch {
-      if(owner.isCurrent()) setMessage('Current fare details are unavailable. Check your fare payment history before trying again.');
+      if(owner.isCurrent()) setMessage(tr('tripPayments.currentFareDetailsUnavailableCheckFare'));
     } finally {
       running.current=false;
       if(owner.isCurrent()) setBusy(false);
     }
   }
   return <View>
-    <Button label={recoveryOnly?'Review my post-trip fares':head?'Review my fare payments':'My fare payment history'} onPress={()=>void update(undefined,null)} disabled={busy}/>
+    <Button label={recoveryOnly?tr('tripPayments.reviewMyPostTripFares'):head?tr('tripPayments.reviewMyFarePayments'):tr('tripPayments.myFarePaymentHistory')} onPress={()=>void update(undefined,null)} disabled={busy}/>
     {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
     {data?.offers.map(o=><View key={o.line}>
-      <Text>{(o.kind ? o.kind+' · '+(names?.get(o.from_stop)??'Service') : (names?.get(o.from_stop)??'Origin')+' → '+(names?.get(o.to_stop)??'Return'))+' · '+o.provider}</Text>
-      <Text>{o.party} riding · Depart {time(o.depart_from)} – {time(o.depart_until)}</Text>
-      <Text>Your fare share {money(o.amount,o.currency)} · Valid until {time(o.until)}</Text>
-      {o.booking && <Text>Booking {o.booking}</Text>}
+      <Text>{o.kind ? dotted(shownCode(o.kind),names?.get(o.from_stop)??tr('tripPayments.service'),o.provider) : dotted(inOrder(names?.get(o.from_stop)??tr('tripPayments.origin'),names?.get(o.to_stop)??tr('tripPayments.returnPlace')),o.provider)}</Text>
+      <Text>{tr('tripPayments.ridingDepart', { count: o.party, time: time(o.depart_from), time2: time(o.depart_until) })}</Text>
+      <Text>{tr('tripPayments.yourFareShareValidUntil', { money: money(o.amount,o.currency), time: time(o.until) })}</Text>
+      {o.booking && <Text>{tr('tripPayments.booking', { booking: o.booking })}</Text>}
       {o.earlier_payment && <Text>{EARLIER[o.earlier_payment]}</Text>}
       {o.token && o.until*1000>Date.now() && head
-        ? <Button label={'Authorize '+money(o.amount,o.currency)+' for fare '+(o.line+1)} onPress={()=>{
+        ? <Button label={tr('tripPayments.authorizeForFare', { money: money(o.amount,o.currency), line: (o.line+1) })} onPress={()=>{
           if(o.until*1000<=Date.now()) {void update();return;}
           void update({request:head.request,body:{action:'authorize',line:o.line,token:o.token}});
         }}/>
-        : <Text>{o.recorded ? 'Your recorded fare decision appears below.' :
-          o.share_ended ? 'Somebody else\'s payment for this fare has ended, so it cannot be booked any more. It takes new fares.' :
-          o.share_unsettled ? 'Somebody else\'s payment for this fare is being cancelled or refunded, and it is not known yet whether that goes through. You can give your permission if their payment stands after all.' :
-          o.terms_changed ? 'The terms are not the ones you gave permission for before. Paying for this takes new fares.' : 'Fare authorization unavailable for these terms.'}</Text>}
+        : <Text>{o.recorded ? tr('tripPayments.yourRecordedFareDecisionAppearsBelow') :
+          o.share_ended ? tr('tripPayments.somebodyElsesPaymentFareHasEndedSo') :
+          o.share_unsettled ? tr('tripPayments.somebodyElsesPaymentFareBeingCancelled') :
+          o.terms_changed ? tr('tripPayments.theTermsNotOnesGavePermissionBefore') : tr('tripPayments.fareAuthorizationUnavailableTheseTerms')}</Text>}
     </View>)}
     {data?.instructions.map(row=><View key={row.id}>
-      <Text>{row.provider} · Fare {row.line+1} · {money(row.amount,row.currency)}</Text>
+      <Text>{tr('tripPayments.fare', { provider: row.provider, line: row.line+1, money: money(row.amount,row.currency) })}</Text>
       <Text>{states[row.state]}</Text>
-      {row.capture_pending && <Text>This payment was started and its outcome is not confirmed yet. It may still go through.</Text>}
-      {row.capture_pending && row.cancel_requested && <Text>A cancellation was requested. It is not confirmed yet.</Text>}
-      <Text>Collected or potentially outstanding {money(row.processorExposure,row.currency)}</Text>
-      {row.state==='reconciling' && row.last_verified && <Text>Last verified {new Date(row.last_verified.at).toLocaleString()} · Collected {
-        money(row.last_verified.captured,row.currency)} · Refunded {money(row.last_verified.refunded,row.currency)}</Text>}
-      {row.captured!==undefined && <Text>Collected {money(row.captured,row.currency)} · Refunded {money(row.refunded??0,row.currency)}</Text>}
-      {row.withdrawn && row.state!=='withdrawn' && <Text>Permission withdrawn</Text>}
+      {row.capture_pending && <Text>{tr('tripPayments.thisPaymentStartedOutcomeNotConfirmed')}</Text>}
+      {row.capture_pending && row.cancel_requested && <Text>{tr('tripPayments.aCancellationRequestedNotConfirmedYet')}</Text>}
+      <Text>{tr('tripPayments.collectedOrPotentiallyOutstanding', { money: money(row.processorExposure,row.currency) })}</Text>
+      {row.state==='reconciling' && row.last_verified && <Text>{tr('tripPayments.lastVerifiedCollectedRefunded', { dateTime: formatDateTime(row.last_verified.at), money: money(row.last_verified.captured,row.currency), money2: money(row.last_verified.refunded,row.currency) })
+}</Text>}
+      {row.captured!==undefined && <Text>{tr('tripPayments.collectedRefunded', { money: money(row.captured,row.currency), money2: money(row.refunded??0,row.currency) })}</Text>}
+      {row.withdrawn && row.state!=='withdrawn' && <Text>{tr('tripPayments.permissionWithdrawn')}</Text>}
       {(row.hold==='released' || row.hold==='releasing') && <Text>{holds[row.hold]}</Text>}
       {row.can_place_hold && row.earlier_payment && <Text>{EARLIER[row.earlier_payment]}</Text>}
-      {row.others_unpaid && <Text>You paid your share, but somebody else's share of this fare cannot be paid any more. Your money was not fully refunded. Our support team has this on its list.</Text>}
+      {row.others_unpaid && <Text>{tr('tripPayments.youPaidShareButSomebodyElsesShare')}</Text>}
       {row.withdrawal_paused && <Text>{PAUSED}</Text>}
-      {row.hold_blocked && row.hold_blocked!=='withdrawal_paused' && !isWait(row.hold_blocked) && <Text>You cannot place this hold{blocked[row.hold_blocked]}{row.hold_blocked==='released' ? ' '+row.provider+' has released it.' : ''}{row.hold_blocked==='unavailable' && !row.capture_pending ? NOTHING_TAKEN : ''}</Text>}
-      {isWait(row.capture_blocked) && <Text>{waits[row.capture_blocked]} You can wait, or withdraw your permission below to release the hold.</Text>}
-      {row.capture_blocked && row.capture_blocked!=='withdrawal_paused' && !isWait(row.capture_blocked) && <Text>You cannot {row.capture_pending?'try this again':'pay this'}{blocked[row.capture_blocked]} {row.can_void
-        ? row.provider+' has released it. Ask for the release below to end the hold.'
-        : row.capture_pending ? row.can_request_cancel ? 'You can ask to cancel this payment below.' : 'It stays pending until its outcome is confirmed.'
-        : row.capture_blocked==='unavailable' ? NOTHING_TAKEN.trim() : row.capture_blocked==='share_unsettled' ? 'You can wait for that, or withdraw your permission below to release the hold.' : row.hold!==undefined ? 'Withdraw your permission below to release the hold.' : 'You can withdraw your permission below.'}</Text>}
-      {row.void_requested && <Text>{(row.captured ?? row.last_verified?.captured) ? 'A release was requested, but the payment was taken.' : 'Release of the uncaptured payment requested'}</Text>}
-      {!!row.refund_rejected_count && <Text>Declined fare refund requests: {row.refund_rejected_count}</Text>}
-      {!!row.refund_pending_minor && <Text>Fare refund awaiting reconciliation {money(row.refund_pending_minor,row.currency)}</Text>}
-      {!recoveryOnly && row.can_place_hold && <Button label={'Place fare hold '+money(row.amount,row.currency)} onPress={()=>void update({
+      {row.hold_blocked && row.hold_blocked!=='withdrawal_paused' && !isWait(row.hold_blocked) && <Text>{refusal('hold',row.hold_blocked,row.hold_blocked==='released' ? tr('tripPayments.hasReleasedBooking', { provider: row.provider }) : row.hold_blocked==='unavailable' && !row.capture_pending ? NOTHING_TAKEN : '')}</Text>}
+      {isWait(row.capture_blocked) && <Text>{tr('tripPayments.youCanWaitWithdrawPermissionBelowRelease', { wait: waits[row.capture_blocked] })}</Text>}
+      {row.capture_blocked && row.capture_blocked!=='withdrawal_paused' && !isWait(row.capture_blocked) && <Text>{refusal(row.capture_pending?'again':'pay',row.capture_blocked,...(row.can_void
+        ? [tr('tripPayments.hasReleasedBooking', { provider: row.provider }), tr('tripPayments.askForReleaseBelow')]
+        : [row.capture_pending ? row.can_request_cancel ? tr('tripPayments.youCanAskCancelPaymentBelow') : tr('tripPayments.itStaysPendingUntilOutcomeConfirmed')
+        : row.capture_blocked==='unavailable' ? NOTHING_TAKEN : row.capture_blocked==='share_unsettled' ? tr('tripPayments.youCanWaitWithdrawPermissionBelowRelease2') : row.hold!==undefined ? tr('tripPayments.withdrawPermissionBelowReleaseHold') : tr('tripPayments.youCanWithdrawPermissionBelow')]))}</Text>}
+      {row.void_requested && <Text>{(row.captured ?? row.last_verified?.captured) ? tr('tripPayments.aReleaseRequestedButPaymentTaken') : tr('tripPayments.releaseUncapturedPaymentRequested')}</Text>}
+      {!!row.refund_rejected_count && <Text>{tr('tripPayments.declinedFareRefundRequests', { number: row.refund_rejected_count })}</Text>}
+      {!!row.refund_pending_minor && <Text>{tr('tripPayments.fareRefundAwaitingReconciliation', { money: money(row.refund_pending_minor,row.currency) })}</Text>}
+      {!recoveryOnly && row.can_place_hold && <Button label={tr('tripPayments.placeFareHold', { money: money(row.amount,row.currency) })} onPress={()=>void update({
         request:row.request,body:{action:'place_hold',instruction:row.id}})}/>}
-      {!recoveryOnly && row.can_capture && <Button label={'Pay held fare '+money(row.amount,row.currency)} onPress={()=>void update({
+      {!recoveryOnly && row.can_capture && <Button label={tr('tripPayments.payHeldFare', { money: money(row.amount,row.currency) })} onPress={()=>void update({
         request:row.request,body:{action:'capture',instruction:row.id}})}/>}
-      {row.refund_offer && <Button label={'Request fare refund '+money(row.refund_offer.amount_minor,row.currency)} onPress={()=>void update({
+      {row.refund_offer && <Button label={tr('tripPayments.requestFareRefund', { money: money(row.refund_offer.amount_minor,row.currency) })} onPress={()=>void update({
         request:row.request,body:{action:'request_refund',instruction:row.id,token:row.refund_offer!.token}})}/>}
-      {row.can_void && <Button label={'Request release of fare hold '+row.id.slice(-6)} onPress={()=>void update({
+      {row.can_void && <Button label={tr('tripPayments.requestReleaseFareHold', { id: row.id.slice(-6) })} onPress={()=>void update({
         request:row.request,body:{action:'request_void',instruction:row.id}})}/>}
       {row.can_request_cancel && <>
-        <Text>Asking to cancel this payment does not cancel your booking with {row.provider}.</Text>
-        <Button label={'Ask to cancel this payment '+row.id.slice(-6)} onPress={()=>void update({
+        <Text>{tr('tripPayments.askingCancelPaymentDoesNotCancelBooking', { provider: row.provider })}</Text>
+        <Button label={tr('tripPayments.askCancelPayment', { id: row.id.slice(-6) })} onPress={()=>void update({
           request:row.request,body:{action:'request_cancel',instruction:row.id}})}/>
       </>}
-      {row.withdrawal_paused && row.can_keep && <Button label={'Keep my payment '+row.id.slice(-6)} onPress={()=>void update({
+      {row.withdrawal_paused && row.can_keep && <Button label={tr('tripPayments.keepMyPayment', { id: row.id.slice(-6) })} onPress={()=>void update({
         request:row.request,body:{action:'keep',instruction:row.id}})}/>}
-      {canWithdraw(row) && !unsent.includes(row.state) && <Text>{endsForGood('Withdrawing')}</Text>}
-      {canWithdraw(row) && <Button label={'Withdraw fare permission '+row.id.slice(-6)} onPress={()=>void update({
+      {canWithdraw(row) && !unsent.includes(row.state) && <Text>{ENDS_FOR_GOOD}</Text>}
+      {canWithdraw(row) && <Button label={tr('tripPayments.withdrawFarePermission', { id: row.id.slice(-6) })} onPress={()=>void update({
         request:row.request,body:{action:'withdraw',instruction:row.id}})}/>}
     </View>)}
-    {!head && data?.next && <Button label="Older fare decisions" onPress={()=>void update(undefined,data.next)}/>}
-    {data && !data.instructions.length && <Text>No fare payment permissions recorded.</Text>}
+    {!head && data?.next && <Button label={tr('tripPayments.olderFareDecisions')} onPress={()=>void update(undefined,data.next)}/>}
+    {data && !data.instructions.length && <Text>{tr('tripPayments.noFarePaymentPermissionsRecorded')}</Text>}
   </View>;
 }

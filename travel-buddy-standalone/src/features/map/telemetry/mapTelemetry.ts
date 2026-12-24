@@ -485,7 +485,7 @@ export interface PlaceOpenedPayload {
 
 export interface LiveStateViewedPayload {
   ref: MapObjectRef;
-  /** The §7 axes as displayed — the four things the sheet actually claimed. */
+  /** The §7 axes as displayed, as codes and not as words — the four things the sheet actually claimed. */
   activity?: string;
   trend?: string;
   /** Sheet detent the live state was read at, for "did they actually see it". */
@@ -727,7 +727,7 @@ const MAX_ARRAY_LENGTH = 50;
 const MAX_STRING_LENGTH = 200;
 const MAX_KEYS = 60;
 
-const GEOMETRY_TYPES = new Set(['Point', 'Polygon', 'LineString', 'MultiPolygon', 'MultiLineString']);
+const GEOMETRY_TYPES = new Set(['Point', 'Polygon', 'LineString', 'MultiPolygon', 'MultiLineString']); // i18n-ignore: GeoJSON types
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -800,8 +800,8 @@ function scrubValue(value: unknown, depth: number): unknown {
 
   // A loose { lat, lng } pair anywhere is coarsened in place: the raw numbers
   // are dropped and a cell is attached alongside the object's other fields.
-  const lat = numberAt(value, ['lat', 'latitude', 'Lat', 'Latitude']);
-  const lng = numberAt(value, ['lng', 'lon', 'long', 'longitude', 'Lng', 'Longitude']);
+  const lat = numberAt(value, ['lat', 'latitude', 'Lat', 'Latitude']); // i18n-ignore: names of fields
+  const lng = numberAt(value, ['lng', 'lon', 'long', 'longitude', 'Lng', 'Longitude']); // i18n-ignore: names of fields
 
   const out: Record<string, unknown> = {};
   let kept = 0;

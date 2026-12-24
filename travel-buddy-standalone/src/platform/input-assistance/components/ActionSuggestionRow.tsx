@@ -9,7 +9,7 @@
  */
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
-import { ChevronRight } from 'lucide-react-native';
+import { ChevronRight } from '../../../components/icons/directional.tsx';
 import type { InputSuggestion } from '../types/inputSuggestion.ts';
 import { AssistanceTypeIcon } from './entityIcon.tsx';
 import { color, space, radius, type as t, avatar, icon as iconToken } from '../../../theme/tokens.ts';

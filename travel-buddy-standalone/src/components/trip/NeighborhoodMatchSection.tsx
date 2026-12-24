@@ -10,7 +10,7 @@ import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-nati
 import { Home } from 'lucide-react-native';
 import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
 import { fetchNeighborhoodMatch } from '../../services/neighborhoods.ts';
-import { NeighborhoodMatchSheet } from './NeighborhoodMatchSheet.tsx';
+import { NeighborhoodMatchSheet } from './NeighborhoodMatchSheet.tsx'; import { tr } from '../../i18n/index.ts';
 
 export interface NeighborhoodMatchSectionProps {
   tripId: string;
@@ -43,14 +43,14 @@ export function NeighborhoodMatchSection({ tripId }: NeighborhoodMatchSectionPro
         style={styles.banner}
         onPress={() => setSheetOpen(true)}
         accessibilityRole="button"
-        accessibilityLabel="Where should I stay? Find neighborhood matches"
+        accessibilityLabel={tr('itinerary.whereShouldIStayFindNeighborhoodMatches')}
       >
         <View style={styles.iconWrap}>
           <Home size={18} color={color.deep} />
         </View>
         <View style={{ flex: 1 }}>
-          <Text style={styles.bannerTitle}>Where should I stay?</Text>
-          <Text style={styles.bannerSub}>Find the best neighborhoods for your trip →</Text>
+          <Text style={styles.bannerTitle}>{tr('itinerary.whereShouldIStay')}</Text>
+          <Text style={styles.bannerSub}>{tr('itinerary.findBestNeighborhoodsTrip')}</Text>
         </View>
       </Pressable>
 

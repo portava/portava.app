@@ -25,7 +25,7 @@ import {
   type GemState,
   type GemConfidence,
 } from '../../lib/gems/gemStateDisplay.ts';
-import { contributeToGem } from '../../services/hiddenGems.ts';
+import { contributeToGem } from '../../services/hiddenGems.ts'; import { tr } from '../../i18n/index.ts';
 
 const TONE_FG: Record<GemContributionTone, string> = {
   positive: '#6FD39A',
@@ -65,16 +65,16 @@ export function GemContributeSection({ gemId, isAuthed, onContributed, originMed
 
   return (
     <View style={styles.card}>
-      <Text style={styles.title}>Been here recently?</Text>
+      <Text style={styles.title}>{tr('gems.beenHereRecently')}</Text>
       <Text style={styles.subtitle}>
-        Share what you found — it helps keep this gem accurate. One update is an
-        observation, not the final word.
+        {tr('gems.shareWhatFoundHelpsKeepGemAccurate')
+}
       </Text>
 
       {!isAuthed ? (
         <View style={styles.signedOut}>
           <Ionicons name="lock-closed-outline" size={15} color="#8A9BB5" />
-          <Text style={styles.signedOutText}>Sign in to share an update.</Text>
+          <Text style={styles.signedOutText}>{tr('gems.signShareUpdate')}</Text>
         </View>
       ) : (
         <>
@@ -115,12 +115,12 @@ export function GemContributeSection({ gemId, isAuthed, onContributed, originMed
           {submit.kind === 'done' ? (
             <Text style={styles.feedback}>
               {submit.already
-                ? "You'd already shared this — thanks for confirming."
-                : 'Thanks — your observation was noted.'}
+                ? tr('gems.youdAlreadySharedThanksConfirming')
+                : tr('gems.thanksObservationNoted')}
             </Text>
           ) : null}
           {submit.kind === 'error' ? (
-            <Text style={styles.feedbackError}>Could not save that just now. Try again.</Text>
+            <Text style={styles.feedbackError}>{tr('gems.couldNotSaveJustNowTryAgain')}</Text>
           ) : null}
         </>
       )}

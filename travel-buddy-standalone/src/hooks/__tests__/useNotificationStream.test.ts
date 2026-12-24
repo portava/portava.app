@@ -30,6 +30,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { _connectOnce } from '../notificationStreamUtils.ts';
+import { setActiveLocale } from '../../i18n/core.ts';
 
 // ── FakeXHR ───────────────────────────────────────────────────────────────────
 
@@ -151,6 +152,15 @@ describe('useNotificationStream._connectOnce — valid token, XHR setup', () => 
     const { factory, instances } = makeFakeXhrFactory();
     _connectOnce(VALID_TOKEN, API_BASE, factory as unknown as () => XMLHttpRequest);
     assert.equal(instances[0].headers['Cache-Control'], 'no-cache');
+  });
+
+  it('says which language the app is in: the stream does not go through fetch, which adds that everywhere else', () => {
+    const { factory, instances } = makeFakeXhrFactory();
+    setActiveLocale('vi', {});
+    try {
+      _connectOnce(VALID_TOKEN, API_BASE, factory as unknown as () => XMLHttpRequest);
+    } finally { setActiveLocale('en', null); }
+    assert.equal(instances[0].headers['Accept-Language'], 'vi');
   });
 
   it('propagates a different valid token into the Authorization header', () => {

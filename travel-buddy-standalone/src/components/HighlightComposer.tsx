@@ -39,19 +39,19 @@ import { VIDEO_MAX_DURATION_SECONDS } from '../constants/mediaLimits.ts';
 const CAPTION_MAX = 500;
 
 const DURATIONS: { hours: number; label: string }[] = [
-  { hours: 3,  label: '3h' },
-  { hours: 6,  label: '6h' },
-  { hours: 12, label: '12h' },
-  { hours: 24, label: '24h' },
-  { hours: 48, label: '48h' },
+  { hours: 3,  label: formatSpan(3, 'hour') },
+  { hours: 6,  label: formatSpan(6, 'hour') },
+  { hours: 12, label: formatSpan(12, 'hour') },
+  { hours: 24, label: formatSpan(24, 'hour') },
+  { hours: 48, label: formatSpan(48, 'hour') },
 ];
 
 const VISIBILITIES: { value: HighlightVisibility; label: string }[] = [
-  { value: 'public',           label: 'Everyone' },
-  { value: 'travelers_nearby', label: 'Nearby travelers' },
-  { value: 'circle_only',      label: 'My circle' },
-  { value: 'trip_only',        label: 'Trip members' },
-  { value: 'private',          label: 'Only me' },
+  { value: 'public',           label: tr('stories.everyone') },
+  { value: 'travelers_nearby', label: tr('stories.nearbyTravelers') },
+  { value: 'circle_only',      label: tr('stories.myCircle') },
+  { value: 'trip_only',        label: tr('stories.tripMembers') },
+  { value: 'private',          label: tr('stories.onlyMe') },
 ];
 
 type LocState =
@@ -140,7 +140,7 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
     const durationSec = a.duration ? a.duration / 1000 : null;
 
     if (asVideo && durationSec != null && durationSec > VIDEO_MAX_DURATION_SECONDS.highlight) {
-      setError(`Highlights can be up to ${VIDEO_MAX_DURATION_SECONDS.highlight}s. Your video is ${durationSec.toFixed(1)}s.`);
+      setError(tr('stories.highlightsCanUpVideo', { span: formatSpan(VIDEO_MAX_DURATION_SECONDS.highlight, 'second'), span2: formatSpan(durationSec.toFixed(1), 'second') }));
       return;
     }
 
@@ -196,7 +196,7 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
     if (!visible || !mediaUri || submitLockRef.current) return;
     const owner = captureMessagingOwnerRequest();
     if (!owner?.isCurrent() || owner.ownerId !== userId) {
-      owner?.invalidate(); setError('Sign in again before sharing this Highlight.'); return;
+      owner?.invalidate(); setError(tr('stories.signAgainBeforeSharingHighlight')); return;
     }
     const request = new AbortController();
     pending.current = request; submitLockRef.current = true;
@@ -210,15 +210,15 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
           { surface: 'highlight', signal: request.signal }, owner);
         if (!current()) return;
         if (!receipt.ok || !receipt.url) {
-          setError(`Upload failed. ${receipt.message ?? 'Please try the upload again.'}`); return;
+          setError(tr('stories.uploadFailed', { message: receipt.message ?? tr('stories.pleaseTryUploadAgain') })); return;
         }
         uploadReceipt.current = { key, value: receipt };
       }
       const duration = isVideo ? receipt.durationSeconds ?? videoDuration : null;
       if (isVideo && (duration == null || !Number.isFinite(duration) || duration <= 0 || duration > VIDEO_MAX_DURATION_SECONDS.highlight)) {
         setError(duration != null && duration > VIDEO_MAX_DURATION_SECONDS.highlight
-          ? `This video is longer than ${VIDEO_MAX_DURATION_SECONDS.highlight}s. Choose a shorter clip.`
-          : 'The duration of this video could not be verified. Choose another clip.');
+          ? tr('stories.thisVideoLongerThanChooseShorterClip', { span: formatSpan(VIDEO_MAX_DURATION_SECONDS.highlight, 'second') })
+          : tr('stories.theDurationVideoCouldNotVerifiedChoose'));
         return;
       }
       const intent = {
@@ -235,13 +235,13 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
       const result = await createHighlight({ ...intent, operationId: publishIntent.current.operationId }, owner, request.signal);
       if (!current()) return;
       if (!result.ok || !result.data) {
-        setError(`Upload complete. Couldn’t publish the Highlight. ${result.message ?? 'Try again.'}`); return;
+        setError(tr('stories.uploadCompleteCouldntPublishHighlight', { message: result.message ?? tr('stories.tryAgain') })); return;
       }
       uploadReceipt.current = null; publishIntent.current = null;
       setMediaUri(null); setMimeType('image/jpeg'); setIsVideo(false); setVideoDuration(null); setFileSize(null);
       onSuccess?.(); onClose();
     } catch (error) {
-      if (current()) setError(uploadReceipt.current ? 'Upload complete. Couldn’t confirm publication. Try again.' : 'Couldn’t upload the selected file. Try again.');
+      if (current()) setError(uploadReceipt.current ? tr('stories.uploadCompleteCouldntConfirmPublication') : tr('stories.couldntUploadSelectedFileTryAgain'));
     } finally {
       owner.invalidate();
       if (pending.current === request) { pending.current = null; submitLockRef.current = false; setSubmitting(false); }
@@ -249,8 +249,8 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
   }
 
   const locLabel =
-    loc.source === 'gps' ? `${loc.name ?? loc.city ?? 'Current location'} · GPS`
-    : loc.source === 'manual' ? `${loc.name} · Manual`
+    loc.source === 'gps' ? tr('stories.gps', { name: loc.name ?? loc.city ?? tr('stories.currentLocation') })
+    : loc.source === 'manual' ? tr('stories.manual', { name: loc.name })
     : null;
 
   const canSubmit = !!mediaUri && !submitting;
@@ -262,8 +262,8 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
         <View style={[s.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
           <View style={s.grab} />
           <View style={s.head}>
-            <Text style={s.headTitle}>New Highlight</Text>
-            <Pressable onPress={close} hitSlop={8} style={s.closeBtn} accessibilityRole="button" accessibilityLabel="Close new highlight">
+            <Text style={s.headTitle}>{tr('stories.newHighlight')}</Text>
+            <Pressable onPress={close} hitSlop={8} style={s.closeBtn} accessibilityRole="button" accessibilityLabel={tr('stories.closeNewHighlight')}>
               <X size={18} color={color.ink} />
             </Pressable>
           </View>
@@ -279,7 +279,7 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
           >
             {/* Media picker */}
             <View style={s.field}>
-              <Text style={s.fieldLabel}>Media <Text style={{ color: color.signal }}>*</Text></Text>
+              <Text style={s.fieldLabel}>{trx('stories.media', { text: <Text style={{ color: color.signal }}>*</Text> })}</Text>
               {mediaUri ? (
                 <View style={s.mediaPreviewWrap}>
                   {isVideo && !isLoadablePlaybackUri(mediaUri) ? null : isVideo ? (
@@ -295,27 +295,27 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
                   ) : (
                     <Image source={{ uri: mediaUri }} style={s.mediaPreview} resizeMode="cover" />
                   )}
-                  <Pressable style={s.mediaRemove} disabled={submitting} onPress={() => { setMediaUri(null); uploadReceipt.current = null; publishIntent.current = null; }} hitSlop={8} accessibilityRole="button" accessibilityLabel="Remove selected media">
+                  <Pressable style={s.mediaRemove} disabled={submitting} onPress={() => { setMediaUri(null); uploadReceipt.current = null; publishIntent.current = null; }} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr('stories.removeSelectedMedia')}>
                     <X size={14} color="#fff" />
                   </Pressable>
                   {isVideo && videoDuration != null && (
                     <View style={s.durationBadge}>
-                      <Text style={s.durationText}>{videoDuration.toFixed(1)}s</Text>
+                      <Text style={s.durationText}>{formatSpan(videoDuration.toFixed(1), 'second')}</Text>
                     </View>
                   )}
                 </View>
               ) : (
                 <MediaPickerButton
                   composer={{ ...mediaComposer, onPickResult: handlePickedAsset }}
-                  sheetTitle="Add Highlight Media"
+                  sheetTitle={tr('stories.addHighlightMedia')}
                 />
               )}
-              <Text style={s.mediaHint}>Photos or videos up to {VIDEO_MAX_DURATION_SECONDS.highlight}s</Text>
+              <Text style={s.mediaHint}>{tr('stories.photosVideosUp', { span: formatSpan(VIDEO_MAX_DURATION_SECONDS.highlight, 'second') })}</Text>
             </View>
 
             {/* Caption */}
             <View style={s.field}>
-              <Text style={s.fieldLabel}>Caption</Text>
+              <Text style={s.fieldLabel}>{tr('stories.caption')}</Text>
               <MentionSuggestionList
                 suggestions={mentionSuggestions}
                 loading={mentionLoading}
@@ -325,7 +325,7 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
               <MentionInput
                 ref={mentionRef}
                 style={[s.input, s.multiline]}
-                placeholder="Add a caption…"
+                placeholder={tr('stories.addACaption')}
                 placeholderTextColor={color.faint}
                 multiline
                 value={caption}
@@ -344,18 +344,18 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
 
             {/* Location */}
             <View style={s.field}>
-              <Text style={s.fieldLabel}>Location</Text>
+              <Text style={s.fieldLabel}>{tr('stories.location')}</Text>
               <View style={[s.locPickerBtn, loc.source !== 'none' && s.locPickerBtnActive]}>
                 <Pressable style={[s.locChoose, loc.source !== 'none' && s.locChooseBesideClear]} onPress={() => setPlacePickerOpen(true)}
                   disabled={submitting}
-                  accessibilityRole="button" accessibilityLabel={locLabel ? `Change location, ${locLabel}` : 'Add a location'}>
+                  accessibilityRole="button" accessibilityLabel={locLabel ? tr('stories.changeLocation', { locLabel }) : tr('stories.addALocation')}>
                   <MapPin size={14} color={loc.source !== 'none' ? color.signal : color.mute} />
                   <Text style={[s.locPickerText, loc.source === 'none' && s.locPickerPlaceholder]} numberOfLines={1}>
-                    {locLabel ?? 'Add a location…'}
+                    {locLabel ?? tr('stories.addALocation2')}
                   </Text>
                 </Pressable>
                 {loc.source !== 'none' && (
-                  <Pressable style={s.locClear} disabled={submitting} hitSlop={8} onPress={() => setLoc({ source: 'none' })} accessibilityRole="button" accessibilityLabel="Clear location">
+                  <Pressable style={s.locClear} disabled={submitting} hitSlop={8} onPress={() => setLoc({ source: 'none' })} accessibilityRole="button" accessibilityLabel={tr('stories.clearLocation')}>
                     <X size={13} color={color.mute} />
                   </Pressable>
                 )}
@@ -364,7 +364,7 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
 
             {/* Visibility */}
             <View style={s.field}>
-              <Text style={s.fieldLabel}>Who can see this?</Text>
+              <Text style={s.fieldLabel}>{tr('stories.whoCanSeeThis')}</Text>
               <View style={s.chipRow}>
                 {VISIBILITIES.map(({ value, label }) => (
                   <Pressable
@@ -384,7 +384,7 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
 
             {/* Duration */}
             <View style={s.field}>
-              <Text style={s.fieldLabel}>Expires in</Text>
+              <Text style={s.fieldLabel}>{tr('stories.expiresIn')}</Text>
               <View style={s.chipRow}>
                 {DURATIONS.map(({ hours, label }) => (
                   <Pressable
@@ -410,7 +410,7 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
           <View style={s.footer}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Share Highlight"
+              accessibilityLabel={tr('stories.shareHighlight')}
               accessibilityState={{ busy: Boolean(submitting) }}
               style={[s.submitBtn, !canSubmit && s.submitDisabled]}
               onPress={handleSubmit}
@@ -418,7 +418,7 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
             >
               {submitting
                 ? <ActivityIndicator size="small" color={color.onInk} />
-                : <Text style={s.submitText}>Share Highlight</Text>}
+                : <Text style={s.submitText}>{tr('stories.shareHighlight')}</Text>}
             </Pressable>
           </View>
         </View>
@@ -427,7 +427,7 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
       {/* Place picker */}
       <GlobalPlacePicker
         visible={placePickerOpen}
-        title="Tag a Location"
+        title={tr('stories.tagALocation')}
         usedFor="highlight_location"
         onSelect={applyPlace}
         onClose={() => setPlacePickerOpen(false)}
@@ -478,8 +478,8 @@ const s = StyleSheet.create({
   mediaPreviewWrap: { position: 'relative' },
   mediaPreview: { width: '100%', height: 220, borderRadius: radius.md, backgroundColor: color.haze },
   videoPlayOverlay: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', borderRadius: radius.md },
-  mediaRemove: { position: 'absolute', top: 8, right: 8, width: avatar.s28, height: avatar.s28, borderRadius: avatar.s28 / 2, backgroundColor: 'rgba(17,17,15,0.6)', alignItems: 'center', justifyContent: 'center' },
-  durationBadge: { position: 'absolute', bottom: 8, left: 8, backgroundColor: 'rgba(17,17,15,0.6)', paddingHorizontal: 6, paddingVertical: 2, borderRadius: radius.sm },
+  mediaRemove: { position: 'absolute', top: 8, end: 8, width: avatar.s28, height: avatar.s28, borderRadius: avatar.s28 / 2, backgroundColor: 'rgba(17,17,15,0.6)', alignItems: 'center', justifyContent: 'center' },
+  durationBadge: { position: 'absolute', bottom: 8, start: 8, backgroundColor: 'rgba(17,17,15,0.6)', paddingHorizontal: 6, paddingVertical: 2, borderRadius: radius.sm },
   durationText: { fontFamily: 'Courier', fontSize: 11, color: '#fff', fontWeight: '700' },
   input: { ...t.body, color: color.ink, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 10 },
   multiline: { height: 80, paddingTop: 10 },
@@ -487,8 +487,8 @@ const s = StyleSheet.create({
   locPickerBtn: { flexDirection: 'row', borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, backgroundColor: color.paperRaised },
   // The row's padding lives in its two actions, so the whole field stays pressable and nothing in it moves.
   locChoose: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: space.md, paddingVertical: 12 },
-  locChooseBesideClear: { paddingRight: 8 },
-  locClear: { justifyContent: 'center', paddingRight: space.md },
+  locChooseBesideClear: { paddingEnd: 8 },
+  locClear: { justifyContent: 'center', paddingEnd: space.md },
   locPickerBtnActive: { borderColor: color.signal },
   locPickerText: { flex: 1, ...t.body, color: color.ink },
   locPickerPlaceholder: { color: color.faint },
@@ -504,4 +504,4 @@ const s = StyleSheet.create({
   submitDisabled: { opacity: 0.4 },
   submitText: { ...t.bodyStrong, color: color.onInk },
 });
-import { isLoadablePlaybackUri } from '../services/playbackUri.ts'; // 2026-10-24 video playback: the one playback rule
+import { isLoadablePlaybackUri } from '../services/playbackUri.ts'; import { formatSpan, tr } from '../i18n/index.ts'; import { trx } from '../i18n/rich.ts'; // 2026-10-24 video playback: the one playback rule

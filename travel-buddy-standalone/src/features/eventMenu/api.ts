@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { fetchOwnedApi } from '../../services/ownedApiRequest.ts';
-import type { MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
+import type { MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts'; import { asTyped, formatAmount, formatWithCode, plainNumber, tr, currencyDecimals } from '../../i18n/index.ts';
 
 export type Surface = 'pulse' | 'trip_planning';
 export type Scope =
@@ -47,19 +47,19 @@ function sessionPath(scope: Scope) {
 const consentPath = (surface: Surface) => `/api/compass/settings/event-menu/${surface}/consent`;
 async function read<T>(path: string, schema: z.ZodType<T>, owner: MessagingOwnerRequest) {
   const r = await fetchOwnedApi(path, { owner });
-  if (!r.ok) throw new Error('Could not load the current settings. Try again.');
+  if (!r.ok) throw new Error(tr('events.couldNotLoadCurrentSettingsTryAgain'));
   return schema.parse(await r.json());
 }
 async function write(path: string, command: string, body: object, owner: MessagingOwnerRequest) {
   const r = await fetchOwnedApi(path, { owner, method: 'POST', body: { ...body, command } });
   if (!r.ok)
     throw new Error(
-      r.status === 409 ? 'The settings changed. Review the current values.' : 'Could not confirm the change.',
+      r.status === 409 ? tr('events.theSettingsChangedReviewCurrentValues') : tr('events.couldNotConfirmChange'),
     );
   const receipt = z
     .object({ command: uuid, status: z.enum(['published', 'replayed']) })
     .parse(await r.json());
-  if (receipt.command !== command) throw new Error('The receipt did not match this change.');
+  if (receipt.command !== command) throw new Error(tr('events.theReceiptDidNotMatchChange'));
 }
 export const readEditor = (s: Scope, query: string, owner: MessagingOwnerRequest) =>
   read(sessionPath(s) + '?' + new URLSearchParams({ city: s.city, search: query }), editor, owner);
@@ -67,7 +67,7 @@ export const saveSession = (s: Scope, command: string, terms: object, owner: Mes
   write(sessionPath(s), command, terms, owner);
 export async function readConsent(surface: Surface, owner: MessagingOwnerRequest) {
   const state = await read(consentPath(surface), consent, owner);
-  if (state.surface !== surface) throw new Error('The consent scope changed.');
+  if (state.surface !== surface) throw new Error(tr('events.theConsentScopeChanged'));
   return state;
 }
 export const saveConsent = (
@@ -78,23 +78,28 @@ export const saveConsent = (
 ) => write(consentPath(surface), command, decision, owner);
 
 function decimals(currency: string) {
-  if (!/^[A-Z]{3}$/.test(currency)) throw new Error('Enter a three-letter currency code.');
-  return (
-    new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2
-  );
+  if (!/^[A-Z]{3}$/.test(currency)) throw new Error(tr('events.enterThreeLetterCurrencyCode'));
+  // Whole cents and whole dong: the amounts here are counted in the smallest unit of the currency, so its
+  // decimals say what the last digits of such an amount mean.
+  return currencyDecimals(currency);
 }
 export function minorAmount(text: string, currency: string) {
   const digits = decimals(currency);
-  const m = /^(\d{1,16})(?:\.(\d+))?$/.exec(text.trim());
-  if (!m || (m[2]?.length ?? 0) > digits) throw new Error('Enter a valid budget in the selected currency.');
+  const m = /^(\d{1,16})(?:\.(\d+))?$/.exec(plainNumber(text));
+  if (!m || (m[2]?.length ?? 0) > digits) throw new Error(tr('events.enterValidBudgetSelectedCurrency'));
   const amount = Number(m[1] + (m[2] ?? '').padEnd(digits, '0'));
-  if (!Number.isSafeInteger(amount)) throw new Error('The budget is too large.');
+  if (!Number.isSafeInteger(amount)) throw new Error(tr('events.theBudgetTooLarge'));
   return amount;
 }
-export function displayAmount(minor: number | string, currency: string) {
+export function displayAmount(minor: number | string, currency: string, point = asTyped('.')) {
   const digits = decimals(currency);
   const value = String(minor);
   const negative = value.startsWith('-');
   const raw = (negative ? value.slice(1) : value).padStart(digits + 1, '0');
-  return (negative ? '-' : '') + (digits ? raw.slice(0, -digits) + '.' + raw.slice(-digits) : raw);
+  return (negative ? '-' : '') + (digits ? raw.slice(0, -digits) + point + raw.slice(-digits) : raw);
 }
+
+/** For reading: "USD 12.50", and "12,50 USD" in other languages. displayAmount() is the text a field starts with. */
+export const moneyText = (minor: number | string, currency: string) => formatWithCode(displayAmount(minor, currency, '.'), currency);
+/** The same where the currency is said elsewhere. */
+export const amountText = (minor: number | string, currency: string) => formatAmount(displayAmount(minor, currency, '.'));

@@ -12,7 +12,7 @@
  */
 import { deleteSecure, getSecure, setSecure } from '../../lib/secureStore.ts';
 import type { MessagingOwnerRequest } from '../observedOwnerSnapshot.ts';
-import { identifier } from './publicationCheckpoint.ts';
+import { identifier } from './publicationCheckpoint.ts'; import { tr } from '../../i18n/index.ts';
 
 interface Database {
   executeSync(sql: string, params?: string[]): { rows: Array<Record<string, unknown>> };
@@ -27,7 +27,7 @@ function serialize<T>(operation: () => Promise<T>): Promise<T> {
   chain = result.catch(() => {});
   return result;
 }
-const failure = () => new Error('Could not verify saved Story progress.');
+const failure = () => new Error(tr('stories.couldNotVerifySavedStoryProgress'));
 
 /** `legacyKey` is where versions before this one kept the check of the current login. */
 export function storyCheckStore<T extends Item>(

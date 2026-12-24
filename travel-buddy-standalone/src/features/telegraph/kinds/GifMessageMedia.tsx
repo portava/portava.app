@@ -3,7 +3,7 @@ import { Pressable, Text, View, type StyleProp, type ViewStyle, type TextStyle }
 import { ContentMedia } from '../../../components/ui/ContentMedia.tsx';
 import { useMediaSurfaceActivity } from '../../../hooks/useMediaSurfaceActivity.ts';
 import { usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey.ts';
-import { messageTreeMediaOrNull } from '../media/messageTreeMedia.ts';
+import { messageTreeMediaOrNull } from '../media/messageTreeMedia.ts'; import { tr } from '../../../i18n/index.ts';
 
 export function isGifAnimated(opts:{reduceMotion:boolean;dataSaver:boolean}):boolean {
   return !opts.reduceMotion && !opts.dataSaver;
@@ -35,15 +35,15 @@ function ScopedGif({url,stillUrl,altText,reduceMotion,dataSaver,style,textStyle}
   const uri = messageTreeMediaOrNull(playing ? source : source ? safeStill : null);
   return <View>
     {uri && activity.active
-      ? <ContentMedia uri={uri} alt={altText ?? 'GIF'} style={style} />
-      : <View style={[style,{alignItems:'center',justifyContent:'center'}]}><Text style={textStyle}>{source ? 'GIF paused' : 'GIF unavailable'}</Text></View>}
+      ? <ContentMedia uri={uri} alt={altText ?? tr('telegraph.gif')} style={style} />
+      : <View style={[style,{alignItems:'center',justifyContent:'center'}]}><Text style={textStyle}>{source ? tr('telegraph.gifPaused') : tr('telegraph.gifUnavailable')}</Text></View>}
     {!playing ? <Text style={textStyle} testID="telegraph-kind-gif-still">
-      {choice === false ? 'Animation paused' : reduceMotion ? 'Reduced motion is on' : 'Data saver is on'}
+      {choice === false ? tr('telegraph.animationPaused') : reduceMotion ? tr('telegraph.reducedMotionIsOn') : tr('telegraph.dataSaverIsOn')}
     </Text> : null}
-    {source ? <Pressable accessibilityRole="button" accessibilityLabel={playing ? 'Pause GIF' : 'Play GIF'}
+    {source ? <Pressable accessibilityRole="button" accessibilityLabel={playing ? tr('telegraph.pauseGif') : tr('telegraph.playGif')}
       disabled={!activity.active} style={{minHeight:44,justifyContent:'center'}}
       onPress={()=>{if(activity.isCurrent()) setChoice(!playing);}}>
-      <Text style={textStyle}>{playing ? 'Pause GIF' : 'Play GIF'}</Text>
+      <Text style={textStyle}>{playing ? tr('telegraph.pauseGif') : tr('telegraph.playGif')}</Text>
     </Pressable> : null}
   </View>;
 }

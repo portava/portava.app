@@ -6,7 +6,7 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { MapPin } from 'lucide-react-native';
-import { color, radius, type as t } from '../../theme/tokens.ts';
+import { color, radius, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 export interface MapMember {
   userId: string;
@@ -34,8 +34,8 @@ export function CircleMapSection({ meetingPoint, meetingPointLabel }: Props) {
       <MapPin size={14} color={color.mute} />
       <Text style={s.bannerText}>
         {label
-          ? `Meeting point: ${label}`
-          : 'Map view is available in the mobile app.'}
+          ? tr('circle.meetingPoint3', { label })
+          : tr('circle.mapViewAvailableMobileApp')}
       </Text>
     </View>
   );

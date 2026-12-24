@@ -6,7 +6,7 @@
  * Always use these functions instead of ad-hoc slicing/coalescing so that
  * every surface shows the same thing for the same user.
  */
-import { avatarImageUri } from '../lib/avatarImageUri.ts'; // PRIV-FIX-3: resolveAvatarUrl below is storage-or-nothing (replaces a blank line, so no cited line moves)
+import { avatarImageUri } from '../lib/avatarImageUri.ts'; import { tr } from '../i18n/index.ts'; // PRIV-FIX-3: resolveAvatarUrl below is storage-or-nothing (replaces a blank line, so no cited line moves)
 export interface IdentityInput {
   displayName?: string | null;
   name?: string | null;
@@ -25,7 +25,7 @@ export function resolveDisplayName(user: IdentityInput): string {
     user.name?.trim() ||
     user.username?.trim() ||
     user.handle?.trim() ||
-    'Traveler'
+    tr('profile.traveler')
   );
 }
 

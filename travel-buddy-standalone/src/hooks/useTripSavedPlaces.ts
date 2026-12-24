@@ -40,7 +40,7 @@ import {
   applyTripSaveToggle, beginRemoval, forgetRemoved, heldIds, idsOfPlace, isCrewSave, isDeleted, removalSince, removalsSoFar, savesLeftAfterRemoval,
   type TripSavedPlace,
   type TripSavesSync,
-} from '../features/trips/savedPlaces/tripSavedPlacesSync.ts'; import { groupByTripPlace } from '../lib/tripPlaceId.ts';
+} from '../features/trips/savedPlaces/tripSavedPlacesSync.ts'; import { groupByTripPlace } from '../lib/tripPlaceId.ts'; import { tr } from '../i18n/index.ts';
 
 export interface UseTripSavedPlacesResult {
   places: BookmarkedPlace[];
@@ -105,16 +105,16 @@ export function useTripSavedPlaces(tripId: string): UseTripSavedPlacesResult {
           .catch((e: any) => ({ state: 'unavailable', detail: String(e?.message ?? 'sync failed') }) as TripSavesSync);
         if (sync.state === 'ok') {
           setPlaces(without(sync.places, []));
-          setSyncLabel(sync.pending > 0 ? `${sync.pending} waiting to sync` : null);
+          setSyncLabel(sync.pending > 0 ? tr('trips.waitingToSync', { count: sync.pending }) : null);
         } else {
           setPlaces(oneLinePerPlace(all.filter((p) => removalSince(readAt, tripId, p.id) !== 'ended')));
-          setSyncLabel(sync.state === 'unavailable' ? 'this device only' : null);
+          setSyncLabel(sync.state === 'unavailable' ? tr('trips.thisDeviceOnly') : null);
         }
         setLoading(false);
       })
       .catch((e: any) => {
         setPlaces([]);
-        setError(e?.message ?? "Couldn't load your saved places.");
+        setError(e?.message ?? tr('trips.couldntLoadSavedPlaces'));
         setLoading(false);
       });
   }, [tripId]);

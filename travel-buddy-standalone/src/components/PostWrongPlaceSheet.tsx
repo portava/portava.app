@@ -9,25 +9,25 @@ import {
 } from 'react-native';
 import { X } from 'lucide-react-native';
 import { color, space, radius, type as t, icon, dot} from '../theme/tokens.ts';
-import { reportWrongPlace } from '../services/posts.ts';
+import { reportWrongPlace } from '../services/posts.ts'; import { tr } from '../i18n/index.ts';
 
 // ── Reason options ─────────────────────────────────────────────────────────────
 
 const REASONS: Array<{ value: string; label: string; sub: string }> = [
   {
     value: 'wrong_location',
-    label: 'Wrong location',
-    sub: 'The place shown is in a different area than this post.',
+    label: tr('discovery.wrongLocation'),
+    sub: tr('discovery.thePlaceShownDifferentAreaThanPost'),
   },
   {
     value: 'not_the_same_place',
-    label: 'Not the same place',
-    sub: 'This tag links to a different venue with a similar name.',
+    label: tr('discovery.notTheSamePlace'),
+    sub: tr('discovery.thisTagLinksDifferentVenueSimilarName'),
   },
   {
     value: 'duplicate',
-    label: 'Duplicate entry',
-    sub: 'The same real place appears twice in the database.',
+    label: tr('discovery.duplicateEntry'),
+    sub: tr('discovery.theSameRealPlaceAppearsTwiceDatabase'),
   },
 ];
 
@@ -79,7 +79,7 @@ export function PostWrongPlaceSheet({
       onReported?.();
       setTimeout(handleClose, 2000);
     } else {
-      setErrorMsg(result.message ?? 'Could not submit report. Please try again.');
+      setErrorMsg(result.message ?? tr('discovery.couldNotSubmitReportPleaseTryAgain'));
     }
   }
 
@@ -97,21 +97,21 @@ export function PostWrongPlaceSheet({
 
         {/* Header */}
         <View style={s.header}>
-          <Text style={s.title}>Wrong place?</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close place correction" onPress={handleClose} hitSlop={8} testID="post-wrong-place-close">
+          <Text style={s.title}>{tr('discovery.wrongPlace')}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('discovery.closePlaceCorrection')} onPress={handleClose} hitSlop={8} testID="post-wrong-place-close">
             <X size={20} color={color.ink} />
           </Pressable>
         </View>
         <Text style={s.subtitle}>
-          Let us know why this location tag seems incorrect. Our team will review it.
+          {tr('discovery.letUsKnowWhyLocationTagSeems')}
         </Text>
 
         {done ? (
           /* Success state */
           <View style={s.doneWrap} testID="post-wrong-place-done">
             <Text style={s.doneIcon}>✓</Text>
-            <Text style={s.doneTitle}>Report submitted</Text>
-            <Text style={s.doneSub}>Thank you — we'll look into this.</Text>
+            <Text style={s.doneTitle}>{tr('discovery.reportSubmitted')}</Text>
+            <Text style={s.doneSub}>{tr('discovery.thankWellLookInto')}</Text>
           </View>
         ) : (
           <>
@@ -145,7 +145,7 @@ export function PostWrongPlaceSheet({
             {/* Submit */}
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Submit report"
+              accessibilityLabel={tr('discovery.submitReport')}
               accessibilityState={{ busy: Boolean(submitting) }}
               style={[s.submitBtn, (!selected || submitting) && s.submitBtnDisabled]}
               onPress={submit}
@@ -155,7 +155,7 @@ export function PostWrongPlaceSheet({
               {submitting ? (
                 <ActivityIndicator size="small" color={color.onInk} />
               ) : (
-                <Text style={s.submitText}>Submit report</Text>
+                <Text style={s.submitText}>{tr('discovery.submitReport')}</Text>
               )}
             </Pressable>
           </>

@@ -25,7 +25,7 @@ import { primaryIdentityText, secondaryIdentityText } from '../lib/displayIdenti
 import { AvatarImage } from './ui/DisplayMediaImage.tsx';
 import { VerifiedStamp } from './ui/VerifiedStamp.tsx';
 import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/discoveryViewerScope.ts';
-import { resolveSuggestedTravelersDismissedKey } from '../services/suggestedTravelersDismissal.ts';
+import { resolveSuggestedTravelersDismissedKey } from '../services/suggestedTravelersDismissal.ts'; import { tr } from '../i18n/index.ts';
 
 const FOLLOWING_THRESHOLD = 10;
 const STRIP_LIMIT = 5;
@@ -97,7 +97,7 @@ async function saveDismissed(key: string | null, map: Map<string, number>): Prom
   }
 }
 
-function signalIcon(signal: string) {
+function signalIcon(signal: string) { // a server code (follows_you, mutuals …), or the English text of an older server
   const lower = signal.toLowerCase();
   if (lower.includes('follow')) return <User size={9} color={color.signal} />;
   if (lower.includes('mutual')) return <Users size={9} color={color.signal} />;
@@ -105,13 +105,13 @@ function signalIcon(signal: string) {
   return <PlaneTakeoff size={9} color={color.signal} />;
 }
 
-function CardReasonLines({ reason }: { reason: string }) {
+function CardReasonLines({ reason, signals }: { reason: string; signals?: string[] }) {
   const parts = reason.split(' · ');
   return (
     <View style={styles.cardReasonMulti}>
       {parts.map((part, i) => (
         <View key={i} style={styles.cardReasonRow}>
-          {signalIcon(part)}
+          {signalIcon(signals?.[i] ?? part)}
           <Text style={styles.cardReasonText} numberOfLines={1}>{part}</Text>
         </View>
       ))}
@@ -130,8 +130,8 @@ function SuggestionCard({ user, onFollowed, onDismiss }: CardProps) {
     user.isFollowing ? 'following' : user.friendRequestPending ? 'outgoing_pending' : 'none',
   );
   const connected = relationship !== 'none';
-  const action = relationship === 'following' ? 'Following' : relationship === 'friends' ? 'Friends'
-    : relationship === 'outgoing_pending' ? 'Pending' : user.isPrivate ? 'Request' : 'Follow';
+  const action = relationship === 'following' ? tr('common.following') : relationship === 'friends' ? tr('common.friends')
+    : relationship === 'outgoing_pending' ? tr('circle.pending') : user.isPrivate ? tr('circle.request') : tr('common.follow');
   const [failed, setFailed] = useState(false);
   const busy = useRef(false);
   const generation = useRef(0);
@@ -196,12 +196,12 @@ function SuggestionCard({ user, onFollowed, onDismiss }: CardProps) {
   const reason = user.reason ?? null;
 
   return (
-    <Animated.View style={{ opacity, transform: [{ scale }], width, marginRight, overflow: 'hidden' }}>
+    <Animated.View style={{ opacity, transform: [{ scale }], width, marginEnd: marginRight, overflow: 'hidden' }}>
       <View style={styles.card}>
         <Pressable
           style={styles.dismissBtn}
           accessibilityRole="button"
-          accessibilityLabel={`Dismiss ${displayName}`}
+          accessibilityLabel={tr('circle.dismiss', { displayName })}
           disabled={toggling}
           onPress={handleDismiss}
           hitSlop={8}
@@ -209,7 +209,7 @@ function SuggestionCard({ user, onFollowed, onDismiss }: CardProps) {
           <X size={11} color={color.mute} />
         </Pressable>
         <Pressable style={styles.profile} onPress={handlePress} disabled={!user.username}
-          accessibilityRole="button" accessibilityLabel={`View profile ${displayName}`}
+          accessibilityRole="button" accessibilityLabel={tr('circle.viewProfile', { displayName })}
           accessibilityHint={reason ?? undefined}>
           <AvatarImage
             uri={user.avatarUrl}
@@ -222,12 +222,12 @@ function SuggestionCard({ user, onFollowed, onDismiss }: CardProps) {
             {user.verified ? <VerifiedStamp size="sm" /> : null}
           </View>
           {handle ? <Text style={styles.cardHandle} numberOfLines={1}>{handle}</Text> : null}
-          {reason ? <CardReasonLines reason={reason} /> : null}
+          {reason ? <CardReasonLines reason={reason} signals={user.reasonSignals} /> : null}
         </Pressable>
         <Pressable
           style={[styles.followBtn, connected && styles.followingBtn]}
           accessibilityRole="button"
-          accessibilityLabel={`${action} ${displayName}`}
+          accessibilityLabel={tr(relationship === 'following' ? 'circle.following2' : relationship === 'friends' ? 'circle.friendsName' : relationship === 'outgoing_pending' ? 'circle.pendingName' : user.isPrivate ? 'circle.requestName' : 'circle.follow', { displayName })}
           accessibilityState={{ busy: toggling, disabled: toggling || connected }}
           onPress={() => { void handleFollow(); }}
           disabled={toggling || connected}
@@ -246,7 +246,7 @@ function SuggestionCard({ user, onFollowed, onDismiss }: CardProps) {
             </>
           )}
         </Pressable>
-        {failed && <Text accessibilityRole="alert" style={styles.cardName}>Could not confirm. Try again.</Text>}
+        {failed && <Text accessibilityRole="alert" style={styles.cardName}>{tr('circle.couldNotConfirmTryAgain2')}</Text>}
       </View>
     </Animated.View>
   );
@@ -284,9 +284,9 @@ function UndoToast({ visible, onUndo }: UndoToastProps) {
       accessibilityElementsHidden={!visible}
       importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
     >
-      <Text style={styles.toastLabel}>Suggestion removed</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel="Undo dismissal" onPress={onUndo} hitSlop={8}>
-        <Text style={styles.toastUndo}>Undo</Text>
+      <Text style={styles.toastLabel}>{tr('circle.suggestionRemoved')}</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel={tr('circle.undoDismissal')} onPress={onUndo} hitSlop={8}>
+        <Text style={styles.toastUndo}>{tr('common.undo')}</Text>
       </Pressable>
     </Animated.View>
   );
@@ -461,7 +461,7 @@ function SuggestionsForViewer({ userId, refreshKey }: PeopleYouMayKnowProps & { 
   if (followingCount !== null && followingCount >= FOLLOWING_THRESHOLD) return null;
   if (readFailed) return (
     <Pressable style={styles.container} accessibilityRole="button" onPress={() => void load()}>
-      <Text style={styles.emptyText}>People suggestions unavailable · Retry</Text>
+      <Text style={styles.emptyText}>{tr('circle.peopleSuggestionsUnavailableRetry')}</Text>
     </Pressable>
   );
   // Hide only if server returned 0 suggestions on first load with no prior interaction
@@ -470,14 +470,14 @@ function SuggestionsForViewer({ userId, refreshKey }: PeopleYouMayKnowProps & { 
   return (
     <View style={styles.container}>
       <View style={styles.header}>
-        <Text style={styles.title}>People you may know</Text>
+        <Text style={styles.title}>{tr('circle.peopleYouMayKnow')}</Text>
         <View style={styles.headerActions}>
           <Pressable
             onPress={handleRefresh}
             hitSlop={8}
             disabled={refreshing || loading}
             accessibilityRole="button"
-            accessibilityLabel="Refresh people suggestions"
+            accessibilityLabel={tr('circle.refreshPeopleSuggestions')}
             accessibilityState={{ busy: refreshing || loading }}
             style={styles.refreshBtn}
           >
@@ -490,17 +490,17 @@ function SuggestionsForViewer({ userId, refreshKey }: PeopleYouMayKnowProps & { 
           {/* "See all" opens Find Travelers, which lists the same "People you
               may know" suggestions in full; the Discovery tab is places. */}
           <Pressable onPress={() => router.push('/discover' as any)} accessibilityRole="button"
-            accessibilityLabel="See all people you may know">
-            <Text style={styles.seeAll}>See all</Text>
+            accessibilityLabel={tr('circle.seeAllPeopleMayKnow')}>
+            <Text style={styles.seeAll}>{tr('common.seeAll')}</Text>
           </Pressable>
         </View>
       </View>
       {suggestions.length === 0 && !toastVisible ? (
         <View style={styles.emptyState}>
-          <Text style={styles.emptyText}>You've seen everyone for now</Text>
+          <Text style={styles.emptyText}>{tr('circle.youveSeenEveryoneNow')}</Text>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="See new faces"
+            accessibilityLabel={tr('circle.seeNewFaces')}
             accessibilityState={{ busy: refreshing || loading }}
             style={[styles.newFacesBtn, (refreshing || loading) && styles.newFacesBtnDisabled]}
             onPress={handleRefresh}
@@ -511,7 +511,7 @@ function SuggestionsForViewer({ userId, refreshKey }: PeopleYouMayKnowProps & { 
             ) : (
               <>
                 <Sparkles size={13} color={color.onInk} />
-                <Text style={styles.newFacesBtnText}>See new faces</Text>
+                <Text style={styles.newFacesBtnText}>{tr('circle.seeNewFaces')}</Text>
               </>
             )}
           </Pressable>
@@ -562,7 +562,7 @@ const styles = StyleSheet.create({
   title: {
     ...t.title,
     color: color.ink,
-    fontSize: 17,
+    fontSize: 17, flexShrink: 1,
   },
   seeAll: {
     ...t.small,
@@ -587,7 +587,7 @@ const styles = StyleSheet.create({
   dismissBtn: {
     position: 'absolute',
     top: 6,
-    right: 6,
+    end: 6,
     width: 20,
     height: 20,
     alignItems: 'center',
@@ -673,12 +673,12 @@ const styles = StyleSheet.create({
   followText: {
     ...t.bodyStrong,
     color: color.onInk,
-    fontSize: 11,
+    fontSize: 11, flexShrink: 1, textAlign: 'center',
   },
   followingText: {
     ...t.bodyStrong,
     color: color.mute,
-    fontSize: 11,
+    fontSize: 11, flexShrink: 1, textAlign: 'center',
   },
   emptyState: {
     flexDirection: 'row',

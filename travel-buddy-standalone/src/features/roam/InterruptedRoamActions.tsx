@@ -13,7 +13,7 @@ import {
   resolveRoamAction,
 } from "../../services/roamOutings.ts";
 import { partyState } from "./HoldNotice.tsx";
-import { WithdrawableRoam, type OwnRequest } from "./WithdrawableRoam.tsx";
+import { WithdrawableRoam, type OwnRequest } from "./WithdrawableRoam.tsx"; import { formatStoredInstant, tr } from '../../i18n/index.ts'; import { failureWords } from '../../lib/failureWords.ts'; import { audienceWord, roamWord } from './roamWords.ts';
 /** `own` is the viewer's request on the outing this screen shows, if any. */
 export function InterruptedRoamActions({ own }: { own?: OwnRequest | null }) {
   const { userId } = useSession();
@@ -62,21 +62,21 @@ function Recovery({ viewer }: { viewer: string }) {
       const { receipt, current } = await resolveRoamAction(viewer, id);
       const result =
         receipt.outcome === "closed_without_effect"
-          ? "The interrupted action had no effect."
-          : `Recorded result: ${receipt.outcome}.`;
+          ? tr('gems.theInterruptedActionHadNoEffect')
+          : tr('gems.recordedResult', { outcome: roamWord(receipt.outcome) });
       if (!current) {
         if (alive.current)
-          setMessage(`${result} This outing is no longer open to you.`);
+          setMessage(`${result} ${tr('gems.thisOutingNoLongerOpen')}`);
         return;
       }
       const state = current.mine
-        ? `Your party of ${current.mine.party} is ${partyState(current.mine)}.`
-        : `Current meeting revision ${current.checkpoint}. ${current.active ? "Outing active." : "Outing ended."}`;
-      if (alive.current) setMessage(`${current.meeting}. ${result} ${state}`);
+        ? tr('gems.yourPartyOfIs', { count: current.mine.party, state: partyState(current.mine) })
+        : (current.active ? tr('gems.currentMeetingRevisionOutingActive', { checkpoint: current.checkpoint }) : tr('gems.currentMeetingRevisionOutingEnded', { checkpoint: current.checkpoint }));
+      if (alive.current) setMessage(tr('gems.interruptedResult', { meeting: current.meeting, result, state }));
     } catch {
       if (alive.current)
         setMessage(
-          "The result is still unavailable. Recheck when connected with access to this outing.",
+          tr('gems.theResultStillUnavailableRecheckWhen'),
         );
     } finally {
       checking.current = false;
@@ -89,25 +89,25 @@ function Recovery({ viewer }: { viewer: string }) {
       {submissions.map((s) => (
         <View key={s.kind + s.parent}>
           <Text>
-            {s.kind === "publish"
-              ? "Live Plan publication"
+            {tr('gems.savedSubmission', { what: s.kind === "publish"
+              ? tr('gems.livePlanPublication')
               : s.kind === "schedule"
-                ? "Scheduled outing"
-                : "Media contribution"}{" "}
-            · {String(s.body.meeting ?? s.body.audience ?? "")} ·{" "}
-            {String(s.body.startsAt ?? s.body.asset ?? s.body.path ?? "")}
+                ? tr('gems.scheduledOuting')
+                : tr('gems.mediaContribution'),
+              where: s.body.meeting != null ? String(s.body.meeting) : audienceWord(String(s.body.audience ?? "")),
+              when: s.body.startsAt != null ? formatStoredInstant(String(s.body.startsAt)) : String(s.body.asset ?? s.body.path ?? "") })}
           </Text>
           <Button
-            title="Retry the original submission"
+            title={tr('gems.retryTheOriginalSubmission')}
             disabled={busy}
             onPress={() => {
               setBusy(true);
               void retryRoamSubmission(viewer, s)
                 .then((r) => {
-                  if (alive.current) setMessage(r.outcome);
+                  if (alive.current) setMessage(roamWord(r.outcome));
                 })
                 .catch((e) => {
-                  if (alive.current) setMessage(String(e.message));
+                  if (alive.current) setMessage(failureWords(String(e.message)));
                 })
                 .finally(() => {
                   if (alive.current) setBusy(false);
@@ -115,11 +115,11 @@ function Recovery({ viewer }: { viewer: string }) {
             }}
           />
           <Button
-            title="Forget local retry"
+            title={tr('gems.forgetLocalRetry')}
             disabled={busy}
             onPress={() => {
               void forgetSubmission(viewer, s).catch(() =>
-                setMessage("Could not clear this retry."),
+                setMessage(tr('gems.couldNotClearRetry')),
               );
             }}
           />
@@ -128,7 +128,7 @@ function Recovery({ viewer }: { viewer: string }) {
       {ids.map((id) => (
         <Button
           key={id}
-          title={`Check interrupted request · ${id.slice(0, 8)}`}
+          title={tr('gems.checkInterruptedRequest', { id: id.slice(0, 8) })}
           disabled={busy}
           onPress={() => void check(id)}
         />

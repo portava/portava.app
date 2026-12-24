@@ -53,7 +53,7 @@ it('hides the row after a confirmed block', async () => {
 });
 
 it('a chat that could not be opened is explained in the words of the app, not of the server', async () => {
-  jest.mocked(openDirectThread).mockResolvedValueOnce({ ok: false, data: null, errorKind: 'forbidden', message: 'This user requires a message request first. Use POST /api/users/:userId/message-request.' });
+  jest.mocked(openDirectThread).mockResolvedValueOnce({ ok: false, data: null, errorKind: 'forbidden', reason: 'message_request_required', message: 'This user requires a message request first. Use POST /api/users/:userId/message-request.' });
   const alert = await mount(true);
   await fireEvent.press(screen.getByLabelText('Message Bea'));
   expect(alert.mock.calls.map((call) => call.slice(0, 2))).toEqual([['Cannot open chat', 'This person takes a message request before a new chat, so nothing was sent. You can send one from their profile. If you already have a chat with them, use that one.']]);

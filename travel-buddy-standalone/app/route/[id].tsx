@@ -20,9 +20,9 @@ import {
 } from 'react-native';
 import { useLocalSearchParams, useRouter, Stack } from 'expo-router';
 import {
-  Route, CheckCircle, SkipForward, StopCircle, ChevronDown, ChevronUp,
+  Route, CheckCircle, StopCircle, ChevronDown, ChevronUp,
   MapPin, Shield, Compass, Maximize2, Users, AlertTriangle,
-} from 'lucide-react-native';
+} from 'lucide-react-native'; import { SkipForward } from '../../src/components/icons/directional';
 import { color, space, radius, type as t, avatar, icon } from '../../src/theme/tokens';
 import { useSession } from '../../src/context/SessionContext';
 import { joinRoutePlan, leaveRoutePlan, requestRoundTripFare, acceptRoutePlan, completeRoutePlan } from '../../src/services/routePlan'; import { forThisAccount } from '../../src/services/forThisAccount.ts';
@@ -35,7 +35,7 @@ import { useSafeReturnSetup } from '../../src/components/safeReturn/useSafeRetur
 import { useLocationContext } from '../../src/context/LocationContext';
 import type { RouteStop, RouteLeg } from '../../src/services/routePlan';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
-import { useStickyBarInset } from '../../src/hooks/useBottomInset';
+import { useStickyBarInset } from '../../src/hooks/useBottomInset'; import { formatDistance as distanceText, formatHoursMinutes, formatSpan, tr, withoutMarks } from '../../src/i18n/index.ts'; import { trx } from '../../src/i18n/rich.ts';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -47,32 +47,32 @@ const FINAL_STOP_WARN_THRESHOLD = 1_500; // metres
  * renderer handles both Compass-driven and fallback chips.
  */
 const STATIC_COMPASS_FALLBACK: Array<{ label: string; kind: string }> = [
-  { label: '⏭ Skip stop',           kind: 'skip'      },
-  { label: '🚗 Long leg: rideshare?', kind: 'rideshare' },
-  { label: '🗺️ About stop order',     kind: 'reorder'   },
+  { label: tr('itinerary.skipStop'),           kind: 'skip'      },
+  { label: tr('itinerary.longLegRideshare'), kind: 'rideshare' },
+  { label: tr('itinerary.aboutStopOrder'),     kind: 'reorder'   },
 ];
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 const MODE_LABEL: Record<string, string> = {
-  walk:      '🚶 Walk',
-  rideshare: '🚗 Rideshare',
-  transit:   '🚌 Transit',
-  bike:      '🚴 Bike',
-  drive:     '🚙 Drive',
+  walk:      tr('itinerary.modeWalk'),
+  rideshare: tr('itinerary.modeRideshare'),
+  transit:   tr('itinerary.modeTransit'),
+  bike:      tr('itinerary.modeBike'),
+  drive:     tr('itinerary.modeDrive'),
 };
 
 function formatDuration(seconds: number): string {
   const m = Math.floor(seconds / 60);
-  if (m < 60) return `~${m} min`;
+  if (m < 60) return `~${formatSpan(m, 'minute', 'short')}`;
   const h   = Math.floor(m / 60);
   const rem = m % 60;
-  return rem > 0 ? `~${h}h ${rem}m` : `~${h}h`;
+  return rem > 0 ? `~${formatHoursMinutes(h, rem)}` : `~${formatSpan(h, 'hour')}`;
 }
 
 function formatDistance(meters: number): string {
-  if (meters < 1000) return `${meters} m`;
-  return `${(meters / 1000).toFixed(1)} km`;
+  if (meters < 1000) return distanceText(meters, 'm');
+  return distanceText((meters / 1000).toFixed(1), 'km');
 }
 
 function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
@@ -106,8 +106,8 @@ function ActiveRoute() {
       else await skipStop(stopId);
     } catch (e) {
       Alert.alert(
-        status === 'arrived' ? 'Could not mark arrived' : 'Could not skip stop',
-        (e as Error)?.message || 'Please try again.',
+        status === 'arrived' ? tr('itinerary.couldNotMarkArrived') : tr('itinerary.couldNotSkipStop'),
+        (e as Error)?.message || tr('common.pleaseTryAgain'),
       );
     }
   }, [markArrived, skipStop]);
@@ -179,7 +179,7 @@ function ActiveRoute() {
     const stopTitles = fullPlan.stops.map((s) => s.title).join(', ');
     const city = fullPlan.plan.startLocation?.label ?? '';
     postCompassAsk(
-      `Suggest route adjustments for these stops in order: ${stopTitles}`,
+      withoutMarks(tr('itinerary.suggestRouteAdjustmentsTheseStopsOrder', { stopTitles })), // in the person's language: Compass answers in the language of the question
       { city: city || undefined },
     )
       .then((res) => {
@@ -198,26 +198,26 @@ function ActiveRoute() {
       case 'skip':
         if (nextStop && nextStop.checkpointStatus !== 'arrived') {
           Alert.alert(
-            'Skip stop?',
-            `Skip "${nextStop.title}"?`,
+            tr('itinerary.skipStop2'),
+            tr('itinerary.skip', { title: nextStop.title }),
             [
-              { text: 'Cancel', style: 'cancel' },
-              { text: 'Skip', style: 'destructive', onPress: () => { void setStopStatus(nextStop.id, 'skipped'); } },
+              { text: tr('common.cancel'), style: 'cancel' },
+              { text: tr('common.skip'), style: 'destructive', onPress: () => { void setStopStatus(nextStop.id, 'skipped'); } },
             ],
           );
         }
         break;
       case 'rideshare':
-        Alert.alert('Rideshare tip', 'One or more legs are over 20 min walk. Consider a rideshare for those segments.');
+        Alert.alert(tr('itinerary.rideshareTip'), tr('itinerary.oneMoreLegsOver20MinWalk'));
         break;
       case 'reorder':
         Alert.alert(
-          'Stop order',
-          'Stops are ordered to minimise total walking distance. To rearrange, edit the route and rebuild.',
+          tr('itinerary.stopOrder'),
+          tr('itinerary.stopsOrderedMinimiseTotalWalkingDistance'),
         );
         break;
       default:
-        Alert.alert('Route tip', label);
+        Alert.alert(tr('itinerary.routeTip'), label);
     }
   }, [nextStop, setStopStatus]);
 
@@ -231,7 +231,7 @@ function ActiveRoute() {
       // button turns into "Leave Route" now, not at the next poll.
       await refreshMembers();
     } catch (e) {
-      Alert.alert('Could not join route', (e as Error).message ?? 'Please try again.');
+      Alert.alert(tr('itinerary.couldNotJoinRoute'), (e as Error).message ?? tr('common.pleaseTryAgain'));
     } finally {
       setMembershipLoading(false);
     }
@@ -239,10 +239,10 @@ function ActiveRoute() {
 
   const handleLeaveRoute = useCallback(async () => {
     if (!id) return;
-    Alert.alert('Leave Route', 'Remove yourself from this route?', [
-      { text: 'Cancel', style: 'cancel' },
+    Alert.alert(tr('itinerary.leaveRoute'), tr('itinerary.removeYourselfFromRoute'), [
+      { text: tr('common.cancel'), style: 'cancel' },
       {
-        text: 'Leave',
+        text: tr('common.leave'),
         style: 'destructive',
         onPress: forThisAccount(async () => {
           setMembershipLoading(true);
@@ -250,7 +250,7 @@ function ActiveRoute() {
             await leaveRoutePlan(id);
             await refreshMembers();
           } catch (e) {
-            Alert.alert('Could not leave route', (e as Error).message ?? 'Please try again.');
+            Alert.alert(tr('itinerary.couldNotLeaveRoute'), (e as Error).message ?? tr('common.pleaseTryAgain'));
           } finally {
             setMembershipLoading(false);
           }
@@ -281,8 +281,8 @@ function ActiveRoute() {
       setRouteStarted(true);
     } catch (e) {
       Alert.alert(
-        "Couldn't start this route",
-        e instanceof Error ? e.message : 'Please try again.',
+        tr('itinerary.couldntStartThisRoute'),
+        e instanceof Error ? e.message : tr('common.pleaseTryAgain'),
       );
     } finally {
       setStartingRoute(false);
@@ -300,19 +300,19 @@ function ActiveRoute() {
   // idempotent so retrying is safe.
   const handleEndSession = useCallback(() => {
     Alert.alert(
-      'End route?',
-      'This will close the active session.',
+      tr('itinerary.endRoute'),
+      tr('itinerary.thisWillCloseActiveSession'),
       [
-        { text: 'Keep going', style: 'cancel' },
+        { text: tr('itinerary.keepGoing'), style: 'cancel' },
         {
-          text: 'End route',
+          text: tr('itinerary.endRoute2'),
           style: 'destructive',
           onPress: () => {
             completeRoutePlan(id)
               .catch((e) => {
                 Alert.alert(
-                  "Couldn't end this route",
-                  e instanceof Error ? e.message : 'It may still show as active.',
+                  tr('itinerary.couldntEndThisRoute'),
+                  e instanceof Error ? e.message : tr('itinerary.itMayStillShowActive'),
                 );
               })
               .finally(() => router.back());
@@ -330,7 +330,7 @@ function ActiveRoute() {
     return (
       <View style={styles.centered}>
         <ActivityIndicator size="large" color={color.deep} />
-        <Text style={styles.loadingText}>Loading route…</Text>
+        <Text style={styles.loadingText}>{tr('itinerary.loadingRoute')}</Text>
       </View>
     );
   }
@@ -338,9 +338,9 @@ function ActiveRoute() {
   if (!fullPlan) {
     return (
       <View style={styles.centered}>
-        <Text style={styles.errorText}>{error ?? 'Route not found'}</Text>
+        <Text style={styles.errorText}>{error ?? tr('itinerary.routeNotFound')}</Text>
         <Pressable onPress={() => router.back()} style={styles.backBtn}>
-          <Text style={styles.backBtnText}>Go back</Text>
+          <Text style={styles.backBtnText}>{tr('common.goBack')}</Text>
         </Pressable>
       </View>
     );
@@ -351,7 +351,7 @@ function ActiveRoute() {
 
   return (
     <>
-      <Stack.Screen options={{ title: plan.title, headerBackTitle: 'Back' }} />
+      <Stack.Screen options={{ title: plan.title, headerBackTitle: tr('common.back') }} />
 
       <View style={styles.root}>
         <ScrollView contentContainerStyle={[styles.content, { paddingBottom: barInset }]} showsVerticalScrollIndicator={false} onScroll={navBarScrollHandler} scrollEventThrottle={16}>
@@ -372,13 +372,13 @@ function ActiveRoute() {
             <View style={styles.progressBg}>
               <View style={[styles.progressFill, { width: `${progressFraction * 100}%` }]} />
             </View>
-            <Text style={styles.progressLabel}>{completedCount}/{totalCount} stops</Text>
-          </View>{refreshFailed && <Text style={styles.refreshFailed} accessibilityLiveRegion="polite">Could not refresh. This is the last version that loaded.</Text>}
+            <Text style={styles.progressLabel}>{tr('itinerary.stops3', { completedCount, totalCount })}</Text>
+          </View>{refreshFailed && <Text style={styles.refreshFailed} accessibilityLiveRegion="polite">{tr('itinerary.couldNotRefreshLastVersionLoaded')}</Text>}
 
           {/* Approximation notice */}
           <View style={styles.approxBanner}>
             <Text style={styles.approxText}>
-              ℹ️ Distances and times are approximate (straight-line). No live routing provider.
+              {tr('itinerary.distancesTimesApproximateStraightLine')}
             </Text>
           </View>
 
@@ -387,9 +387,9 @@ function ActiveRoute() {
             <View style={styles.finalStopWarning}>
               <AlertTriangle size={13} color="#C62828" />
               <Text style={styles.finalStopWarningText}>
-                Your last stop is{' '}
-                <Text style={{ fontWeight: '700' }}>{formatDistance(Math.round(lastStopDistanceToHome!))}</Text>
-                {' '}from your accommodation — consider arranging a rideshare back.
+                {trx('itinerary.yourLastStopFromAccommodationConsider', { distance: <Text style={{ fontWeight: '700' }}>{formatDistance(Math.round(lastStopDistanceToHome!))}</Text> })
+
+}
               </Text>
             </View>
           )}
@@ -398,7 +398,7 @@ function ActiveRoute() {
           {routeStarted && locationState.permissionStatus === 'denied' && (
             <View style={styles.gpsWarning}>
               <Text style={styles.gpsWarningText}>
-                📍 GPS is off — mark stops manually using the "Arrived" button.
+                {tr('itinerary.gpsOffMarkStopsManuallyUsingArrived')}
               </Text>
             </View>
           )}
@@ -408,7 +408,7 @@ function ActiveRoute() {
             <View style={styles.compassCard}>
               <Pressable style={styles.compassHeader} onPress={() => setCompassExpanded((v) => !v)}>
                 <Compass size={15} color={color.deep} />
-                <Text style={styles.compassTitle}>Why this order?</Text>
+                <Text style={styles.compassTitle}>{tr('itinerary.whyThisOrder')}</Text>
                 {compassExpanded ? <ChevronUp size={14} color={color.mute} /> : <ChevronDown size={14} color={color.mute} />}
               </Pressable>
               {compassExpanded ? (
@@ -442,8 +442,8 @@ function ActiveRoute() {
                   <Users size={14} color={color.deep} />
                   <Text style={styles.membersTitle}>
                     {memberProgress.members.length > 0
-                      ? `${memberProgress.members.length} trip member${memberProgress.members.length !== 1 ? 's' : ''}`
-                      : 'Trip route'}
+                      ? tr('itinerary.tripMembers', { count: memberProgress.members.length })
+                      : tr('itinerary.tripRoute')}
                   </Text>
                   {membersExpanded ? <ChevronUp size={13} color={color.mute} /> : <ChevronDown size={13} color={color.mute} />}
                 </Pressable>
@@ -457,11 +457,11 @@ function ActiveRoute() {
                           </Text>
                         </View>
                         <Text style={styles.memberName} numberOfLines={1}>{m.displayName}</Text>
-                        {m.isOwner && <View style={styles.ownerBadge}><Text style={styles.ownerBadgeText}>owner</Text></View>}
+                        {m.isOwner && <View style={styles.ownerBadge}><Text style={styles.ownerBadgeText}>{tr('itinerary.owner')}</Text></View>}
                       </View>
                     ))}
                     <Text style={styles.memberProgressNote}>
-                      {memberProgress.arrivedCount}/{memberProgress.totalStops} checkpoints completed
+                      {tr('itinerary.checkpointsCompleted', { arrivedCount: memberProgress.arrivedCount, totalStops: memberProgress.totalStops })}
                     </Text>
                   </View>
                 )}
@@ -475,7 +475,7 @@ function ActiveRoute() {
                     {membershipLoading
                       ? <ActivityIndicator size="small" color={isJoined ? color.signal : color.deep} />
                       : <Text style={[styles.memberToggleBtnText, isJoined && styles.memberToggleBtnTextLeave]}>
-                          {isJoined ? 'Leave Route' : 'Join Route'}
+                          {isJoined ? tr('itinerary.leaveRoute') : tr('itinerary.joinRoute')}
                         </Text>
                     }
                   </Pressable>
@@ -515,10 +515,10 @@ function ActiveRoute() {
                   </View>
                   <View style={styles.stopCardBody}>
                     <Text style={[styles.stopTitle, isDone && styles.stopTitleDone]}>{stop.title}</Text>
-                    {isSkipped ? <Text style={styles.skippedLabel}>Skipped</Text> : null}
+                    {isSkipped ? <Text style={styles.skippedLabel}>{tr('itinerary.skipped')}</Text> : null}
                     {heldBack === stop.id && !isDone && !isSkipped ? (
                       <Text style={styles.skippedLabel} accessibilityRole="alert">
-                        Not marked by itself: your location sharing is paused or off, or could not be checked. Press Arrived to mark it.
+                        {tr('itinerary.notMarkedItselfLocationSharingPaused')}
                       </Text>
                     ) : null}
                     {loc?.lat != null && loc?.lng != null ? (
@@ -527,16 +527,16 @@ function ActiveRoute() {
                         style={styles.openMapsBtn}
                       >
                         <MapPin size={11} color={color.deep} />
-                        <Text style={styles.openMapsBtnText}>Open in Maps</Text>
+                        <Text style={styles.openMapsBtnText}>{tr('itinerary.openInMaps')}</Text>
                       </Pressable>
                     ) : null}
                   </View>
                   {!isDone && !isSkipped && routeStarted ? (
                     <View style={styles.stopCardActions}>
                       <Pressable style={styles.arrivedBtn} onPress={() => setStopStatus(stop.id, 'arrived')}>
-                        <Text style={styles.arrivedBtnText}>Arrived</Text>
+                        <Text style={styles.arrivedBtnText}>{tr('itinerary.arrived')}</Text>
                       </Pressable>
-                      <Pressable style={styles.skipBtn} onPress={() => setStopStatus(stop.id, 'skipped')} hitSlop={8} accessibilityLabel="Skip stop">
+                      <Pressable style={styles.skipBtn} onPress={() => setStopStatus(stop.id, 'skipped')} hitSlop={8} accessibilityLabel={tr('itinerary.skipStop3')}>
                         <SkipForward size={13} color={color.mute} />
                       </Pressable>
                     </View>
@@ -549,12 +549,12 @@ function ActiveRoute() {
                     onPress={async () => {
                       try {
                         await requestRoundTripFare(plan.id, stops[0].id, stop.id);
-                        Alert.alert('Quote request recorded', `Round trip from ${stops[0].title} to ${stop.title}.`);
+                        Alert.alert(tr('itinerary.quoteRequestRecorded'), tr('itinerary.roundTripFromTo', { title: stops[0].title, title2: stop.title }));
                       } catch (error) {
-                        Alert.alert('Quote unavailable', error instanceof Error ? error.message : 'Please try again.');
+                        Alert.alert(tr('itinerary.quoteUnavailable'), error instanceof Error ? error.message : tr('common.pleaseTryAgain'));
                       }
                     }}>
-                    <Text style={styles.legModeText}>Request round-trip fare from {stops[0].title}</Text>
+                    <Text style={styles.legModeText}>{tr('itinerary.requestRoundTripFareFrom', { title: stops[0].title })}</Text>
                   </Pressable>
                 )}
                 {nextLeg ? (
@@ -566,7 +566,7 @@ function ActiveRoute() {
                         {formatDistance(nextLeg.distanceMeters)} · {formatDuration(nextLeg.durationSeconds)}
                       </Text>
                       {nextLeg.isApproximated ? (
-                        <Text style={styles.legApproxText}>approx.</Text>
+                        <Text style={styles.legApproxText}>{tr('itinerary.approx')}</Text>
                       ) : null}
                     </View>
                   </View>
@@ -581,13 +581,13 @@ function ActiveRoute() {
           {!routeStarted ? (
             <Pressable style={styles.startBtn} onPress={handleStartRoute}>
               <Route size={16} color="#fff" />
-              <Text style={styles.startBtnText}>Start Route</Text>
+              <Text style={styles.startBtnText}>{tr('itinerary.startRoute')}</Text>
             </Pressable>
           ) : (
             <View style={styles.activeActions}>
               <Pressable
                 style={[styles.safeReturnBtn, safeReturnChecking && { opacity: 0.7 }]}
-                accessibilityRole="button" accessibilityLabel="Safe Return"
+                accessibilityRole="button" accessibilityLabel={tr('itinerary.safeReturn2')}
                 accessibilityState={{busy:safeReturnChecking,disabled:safeReturnChecking}}
                 onPress={() => { setSafeReturnOpenedAt(Date.now()); openSafeReturn(); }}
                 disabled={safeReturnChecking}
@@ -596,12 +596,12 @@ function ActiveRoute() {
                   ? <ActivityIndicator size="small" color={color.deep} />
                   : <Shield size={15} color={color.deep} />}
                 <Text style={styles.safeReturnBtnText}>
-                  {safeReturnChecking ? 'Checking…' : 'Safe Return'}
+                  {safeReturnChecking ? tr('itinerary.checking') : tr('itinerary.safeReturn2')}
                 </Text>
               </Pressable>
               <Pressable style={styles.endBtn} onPress={handleEndSession}>
                 <StopCircle size={15} color={color.signal} />
-                <Text style={styles.endBtnText}>End</Text>
+                <Text style={styles.endBtnText}>{tr('itinerary.end')}</Text>
               </Pressable>
             </View>
           )}
@@ -618,7 +618,7 @@ function ActiveRoute() {
             ? new Date(safeReturnOpenedAt + estimatedReturnMinutes * 60_000).toISOString()
             : null
         }
-        suggestionReason={`Your route has ${totalCount} stops — estimated ~${estimatedReturnMinutes} min total.`}
+        suggestionReason={tr('itinerary.yourRouteHasStopsEstimatedTotal', { count: totalCount, span: formatSpan(estimatedReturnMinutes, 'minute', 'short') })}
       />
 
       <RouteFullMapModal
@@ -737,7 +737,7 @@ const styles = StyleSheet.create({
   skipBtn: { padding: 4 },
   legRow: {
     flexDirection: 'row', alignItems: 'center',
-    marginLeft: space.lg + 14, marginRight: space.lg, marginVertical: 2,
+    marginStart: space.lg + 14, marginEnd: space.lg, marginVertical: 2,
   },
   legLine: { width: 2, height: 24, backgroundColor: color.haze, marginHorizontal: 12 },
   legInfo: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },

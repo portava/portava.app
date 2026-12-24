@@ -16,7 +16,7 @@ import {
 } from 'react-native';
 import { CachedImage } from '../CachedImage.tsx';
 import { router } from 'expo-router';
-import { MapPin, List, Map as MapIcon } from 'lucide-react-native';
+import { MapPin, Map as MapIcon } from 'lucide-react-native'; import { List } from '../icons/directional.tsx';
 import type { PassportMemory } from '../../services/passportStamps.ts';
 import type { PassportStamp, PassportPostcard } from '../../types/models.ts';
 import type { TripRow } from '../../services/trips.ts';
@@ -25,7 +25,7 @@ import {
   encodeDestinationKey,
   type DestinationGroup,
 } from '../../utils/destinationGrouping.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { countryName, formatDate, tr } from '../../i18n/index.ts'; import { factLine } from '../../lib/profile/factLine.ts'; import { destinationCount, NO_DESTINATIONS } from './destinationTexts.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -50,11 +50,11 @@ interface FilterBarProps {
 }
 
 const FILTER_OPTIONS: { value: ContentFilter; label: string }[] = [
-  { value: 'all',       label: 'All' },
-  { value: 'memories',  label: 'Memories' },
-  { value: 'stamps',    label: 'Stamps' },
-  { value: 'postcards', label: 'Postcards' },
-  { value: 'trips',     label: 'Trips' },
+  { value: 'all',       label: tr('common.all') },
+  { value: 'memories',  label: tr('passport.memories2') },
+  { value: 'stamps',    label: tr('passport.stampsLabel') },
+  { value: 'postcards', label: tr('passport.postcards') },
+  { value: 'trips',     label: tr('passport.tripsLabel') },
 ];
 
 function FilterBar({ active, onChange, counts }: FilterBarProps) {
@@ -95,15 +95,15 @@ function FilterBar({ active, onChange, counts }: FilterBarProps) {
 // ── Chip helper ───────────────────────────────────────────────────────────────
 
 interface CountChipProps {
-  label: string;
+  text: string;
   count: number;
 }
 
-function CountChip({ label, count }: CountChipProps) {
+function CountChip({ text, count }: CountChipProps) {
   if (count === 0) return null;
   return (
     <View style={s.chip}>
-      <Text style={s.chipText}>{count} {label}</Text>
+      <Text style={s.chipText}>{text}</Text>
     </View>
   );
 }
@@ -138,22 +138,22 @@ function DestinationCard({ group }: CardProps) {
         <View style={s.titleRow}>
           <Text style={s.city} numberOfLines={1}>{group.city}</Text>
           {group.country ? (
-            <Text style={s.country} numberOfLines={1}>{group.country}</Text>
+            <Text style={s.country} numberOfLines={1}>{countryName(group.country)}</Text>
           ) : null}
         </View>
 
         {/* Content-type chips */}
         <View style={s.chips}>
-          <CountChip label="memories" count={group.memories.length} />
-          <CountChip label="stamps" count={group.stamps.length} />
-          <CountChip label="postcards" count={group.postcards.length} />
-          <CountChip label="trips" count={group.trips.length} />
+          <CountChip text={tr('passport.memoryCount', { count: group.memories.length })} count={group.memories.length} />
+          <CountChip text={tr('passport.stampCount', { count: group.stamps.length })} count={group.stamps.length} />
+          <CountChip text={tr('passport.postcardCount', { count: group.postcards.length })} count={group.postcards.length} />
+          <CountChip text={tr('passport.tripCount', { count: group.trips.length })} count={group.trips.length} />
         </View>
 
         {/* Most recent date */}
         <Text style={s.date}>
           {group.mostRecentAt > new Date(0).toISOString()
-            ? new Date(group.mostRecentAt).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
+            ? formatDate(group.mostRecentAt, { month: 'short', year: 'numeric' })
             : null}
         </Text>
       </View>
@@ -195,37 +195,37 @@ function DestinationCallout({ group, activeFilter, onClose, onOpen }: CalloutPro
   // Build meta line reflecting only the filtered content type
   const metaParts: string[] = [];
   if (activeFilter === 'all' || activeFilter === 'memories') {
-    if (group.memories.length > 0) metaParts.push(`${group.memories.length} memory`);
+    if (group.memories.length > 0) metaParts.push(tr('passport.memoryCount', { count: group.memories.length }));
   }
   if (activeFilter === 'all' || activeFilter === 'stamps') {
-    if (group.stamps.length > 0) metaParts.push(`${group.stamps.length} stamp`);
+    if (group.stamps.length > 0) metaParts.push(tr('passport.stampCount', { count: group.stamps.length }));
   }
   if (activeFilter === 'all' || activeFilter === 'postcards') {
-    if (group.postcards.length > 0) metaParts.push(`${group.postcards.length} postcard`);
+    if (group.postcards.length > 0) metaParts.push(tr('passport.postcardCount', { count: group.postcards.length }));
   }
   if (activeFilter === 'all' || activeFilter === 'trips') {
-    if (group.trips.length > 0) metaParts.push(`${group.trips.length} trip`);
+    if (group.trips.length > 0) metaParts.push(tr('passport.tripCount', { count: group.trips.length }));
   }
 
-  const metaStr = metaParts
-    .map((part, i, arr) =>
-      i < arr.length - 1
-        ? `${part}s · `
-        : `${part}${part.endsWith('s') ? '' : 's'}`,
-    )
-    .join('');
+  // Every part is a whole text with its own plural ("3 memories", "1 stamp"):
+  // nothing may be added to it, an "s" at the end belongs to English alone.
+  // factLine leaves out what is empty and puts the parts in the order of
+  // reading.
+  const metaStr = factLine(
+    ...metaParts,
+  );
 
   return (
     <View style={s.callout}>
       <View style={s.calloutLeft}>
         <Text style={s.calloutCity}>{group.city}</Text>
         {group.country ? (
-          <Text style={s.calloutCountry}>{group.country}</Text>
+          <Text style={s.calloutCountry}>{countryName(group.country)}</Text>
         ) : null}
         <Text style={s.calloutMeta}>{metaStr}</Text>
       </View>
       <Pressable onPress={onOpen} style={s.calloutOpen}>
-        <Text style={s.calloutOpenText}>View</Text>
+        <Text style={s.calloutOpenText}>{tr('passport.view')}</Text>
       </Pressable>
       <Pressable onPress={onClose} hitSlop={8} style={s.calloutClose}>
         <Text style={s.calloutCloseText}>✕</Text>
@@ -240,9 +240,9 @@ function EmptyState() {
   return (
     <View style={s.empty}>
       <MapPin size={32} color={color.faint} />
-      <Text style={s.emptyTitle}>No destinations yet</Text>
+      <Text style={s.emptyTitle}>{tr('passport.noDestinationsYet')}</Text>
       <Text style={s.emptySub}>
-        Add memories, postcards, or trips to see your destinations here.
+        {tr('passport.addMemoriesPostcardsTripsSeeDestinations')}
       </Text>
     </View>
   );
@@ -315,8 +315,8 @@ export function DestinationsTab({ memories, stamps, postcards, trips }: Props) {
   const toggleHeader = (
     <View style={s.toggleRow}>
       <Text style={s.toggleLabel}>
-        {filteredGroups.length}{activeFilter !== 'all' ? `/${groups.length}` : ''}{' '}
-        {filteredGroups.length === 1 ? 'destination' : 'destinations'}
+        {destinationCount(filteredGroups.length, groups.length, activeFilter)
+}
       </Text>
       <View style={s.toggleBtns}>
         <Pressable
@@ -326,7 +326,7 @@ export function DestinationsTab({ memories, stamps, postcards, trips }: Props) {
         >
           <List size={15} color={viewMode === 'list' ? color.paper : color.mute} />
           <Text style={[s.toggleBtnText, viewMode === 'list' && s.toggleBtnTextActive]}>
-            List
+            {tr('passport.list')}
           </Text>
         </Pressable>
         <Pressable
@@ -336,7 +336,7 @@ export function DestinationsTab({ memories, stamps, postcards, trips }: Props) {
         >
           <MapIcon size={15} color={viewMode === 'map' ? color.paper : color.mute} />
           <Text style={[s.toggleBtnText, viewMode === 'map' && s.toggleBtnTextActive]}>
-            Map
+            {tr('passport.map')}
           </Text>
         </Pressable>
       </View>
@@ -393,7 +393,7 @@ export function DestinationsTab({ memories, stamps, postcards, trips }: Props) {
 
         <View style={s.unmappedNote}>
           <Text style={s.unmappedText}>
-            The interactive destination map is available in the mobile app.
+            {tr('passport.theInteractiveDestinationMapAvailable')}
           </Text>
         </View>
       </View>
@@ -416,7 +416,7 @@ export function DestinationsTab({ memories, stamps, postcards, trips }: Props) {
         ListEmptyComponent={
           <View style={s.filterEmpty}>
             <Text style={s.filterEmptyText}>
-              No destinations with {activeFilter} yet.
+              {NO_DESTINATIONS[activeFilter]}
             </Text>
           </View>
         }

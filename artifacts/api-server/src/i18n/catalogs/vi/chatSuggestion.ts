@@ -1,0 +1,31 @@
+import type { chatSuggestion as en } from "../en/chatSuggestion.js";
+import type { Translation } from "../../index.js";
+
+export const chatSuggestion: Translation<typeof en> = {
+  food: "Tìm món ngon ở {place}",
+  foodWhy: "Telegraph thấy bạn đang bàn chuyện ăn uống.",
+  nightlife: "Điểm vui chơi về đêm gần {place}",
+  nightlifeWhy: "Telegraph thấy bạn đang định đi chơi tối.",
+  beach: "Bãi biển đẹp nhất gần {place}",
+  beachWhy: "Telegraph thấy bạn đang định đi biển.",
+  attraction: "Việc nên làm ở {place}",
+  attractionWhy: "Telegraph thấy bạn đang tìm hoạt động.",
+  transport: "Đi lại ở {place}",
+  transportWhy: "Telegraph thấy bạn đang hỏi về việc đi lại.",
+  meetup: "Hẹn buổi gặp mặt",
+  meetupWhy: "Telegraph thấy bạn đang định gặp mặt.",
+  timePoll: "Tạo bình chọn thời gian",
+  timePollWhy: "Telegraph thấy bạn đang bàn về thời gian rảnh — hãy tìm giờ phù hợp cho mọi người.",
+  addToPlan: "Thêm ý tưởng vào kế hoạch chuyến đi",
+  addToPlanWhy: "Telegraph thấy có thể bạn muốn lưu điều gì đó vào lịch trình.",
+  ideas: "Gợi ý hoạt động ở {place}",
+  ideasWhy: "Telegraph thấy bạn đang lên kế hoạch du lịch.",
+  makeItMeetup: "Biến thành buổi gặp mặt",
+  makeItMeetupWhy: "Chốt giờ và mời nhóm của bạn.",
+  timePollFirst: "Tạo bình chọn thời gian trước",
+  timePollFirstWhy: "Chưa chắc khi nào? Hãy để mọi người bình chọn giờ phù hợp.",
+  yourDestination: "điểm đến của bạn",
+  evening: "Buổi tối",
+  fallbackTitle: "Gợi ý của Telegraph",
+  pollQuestion: "Khi nào thì mọi người đều rảnh? ({title})",
+};

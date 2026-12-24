@@ -93,7 +93,7 @@ export async function withRetry<T>(
     try {
       outcome = await op(attempt);
     } catch (err) {
-      outcome = { kind: 'retry', reason: err instanceof Error ? err.message : 'request failed' };
+      outcome = { kind: 'retry', reason: shownError(err, tr('media.requestFailed')) };
     }
     if (outcome.kind === 'done') return { ok: true, value: outcome.value, attempts: attempt };
     if (outcome.kind === 'fail') {
@@ -109,3 +109,5 @@ export async function withRetry<T>(
   // paused — a later run (next foreground, next launch) may resume it.
   return { ok: false, reason: lastReason, attempts: opts.maxAttempts, retryable: true };
 }
+
+import { shownError } from '../../lib/shownError.ts'; import { tr } from '../../i18n/index.ts';

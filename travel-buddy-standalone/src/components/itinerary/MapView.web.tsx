@@ -9,7 +9,7 @@ import { View, Text, Pressable, ScrollView, StyleSheet, ActivityIndicator } from
 import { MapPin, Navigation } from 'lucide-react-native';
 import type { TripPlanItem, TripPlanCategory } from '../../types/models.ts';
 import { filterByDay } from '../../utils/planUtils.ts';
-import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
+import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 export interface MapViewProps {
   items: TripPlanItem[];
@@ -43,8 +43,8 @@ export function ItineraryMapView({ items, onItemPress, selectedDay, loading }: M
     return (
       <View style={s.empty}>
         <View style={s.emptyIcon}><Navigation size={28} color={color.faint} /></View>
-        <Text style={s.emptyTitle}>No items for this day</Text>
-        <Text style={s.emptyBody}>Add places or activities to see them here.</Text>
+        <Text style={s.emptyTitle}>{tr('itinerary.noItemsDay')}</Text>
+        <Text style={s.emptyBody}>{tr('itinerary.addPlacesActivitiesSeeThemHere')}</Text>
       </View>
     );
   }
@@ -53,7 +53,7 @@ export function ItineraryMapView({ items, onItemPress, selectedDay, loading }: M
     <ScrollView contentContainerStyle={s.list} showsVerticalScrollIndicator={false}>
       <View style={s.banner}>
         <Navigation size={14} color={color.mute} />
-        <Text style={s.bannerText}>Map view is available in the mobile app.</Text>
+        <Text style={s.bannerText}>{tr('itinerary.mapViewAvailableMobileApp')}</Text>
       </View>
       {filtered.map((item) => {
         const pinColor = CAT_PIN[item.category] ?? '#888';

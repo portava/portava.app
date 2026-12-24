@@ -24,7 +24,7 @@ import {
   unadmireStamp,
 } from '../../services/stampAdmire.ts';
 import type { StampAdmirer } from '../../services/stampAdmire.ts';
-import { StampAdmirersSheet } from './StampAdmirersSheet.tsx';
+import { StampAdmirersSheet } from './StampAdmirersSheet.tsx'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   userStampId: string;
@@ -110,7 +110,7 @@ export function StampAdmireBlock({ userStampId, isOwner }: Props) {
         <Pressable
           style={styles.countOnlyBtn}
           onPress={() => setSheetOpen(true)}
-          accessibilityLabel={`${count} admirer${count === 1 ? '' : 's'}`}
+          accessibilityLabel={tr('stamps.admirers2', { count })}
         >
           <Sparkles size={14} color={color.mute} />
           <Text style={styles.countText}>{count}</Text>
@@ -134,7 +134,7 @@ export function StampAdmireBlock({ userStampId, isOwner }: Props) {
             style={[styles.admireBtn, admiredByMe && styles.admireBtnActive]}
             onPress={handleToggle}
             disabled={toggling}
-            accessibilityLabel={admiredByMe ? 'Remove admire' : 'Admire this stamp'}
+            accessibilityLabel={admiredByMe ? tr('stamps.removeAdmire') : tr('stamps.admireThisStamp')}
           >
             {toggling ? (
               <ActivityIndicator size="small" color={admiredByMe ? color.signal : color.mute} />
@@ -145,7 +145,7 @@ export function StampAdmireBlock({ userStampId, isOwner }: Props) {
               />
             )}
             <Text style={[styles.admireBtnText, admiredByMe && styles.admireBtnTextActive]}>
-              {admiredByMe ? 'Admired' : 'Admire'}
+              {admiredByMe ? tr('stamps.admired') : tr('stamps.admire')}
             </Text>
           </Pressable>
         </Animated.View>
@@ -155,7 +155,7 @@ export function StampAdmireBlock({ userStampId, isOwner }: Props) {
           <Pressable
             style={styles.countBtn}
             onPress={() => setSheetOpen(true)}
-            accessibilityLabel={`${count} admirer${count === 1 ? '' : 's'}`}
+            accessibilityLabel={tr('stamps.admirers2', { count })}
           >
             <Text style={styles.countText}>{count}</Text>
           </Pressable>

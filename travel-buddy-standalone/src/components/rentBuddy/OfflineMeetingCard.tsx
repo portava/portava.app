@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Button, Text, View } from 'react-native';
 import { useSession } from '../../context/SessionContext.tsx';
-import { readMeetingCard, forgetMeetingCard, type MeetingCard } from '../../services/rabMeetingCard.ts';
+import { readMeetingCard, forgetMeetingCard, type MeetingCard } from '../../services/rabMeetingCard.ts'; import { meetingPlaceText } from '../../lib/rentBuddyPublicZones.ts'; import { formatDateTime, tr } from '../../i18n/index.ts';
 
 export function OfflineMeetingCard({ bookingId }: { bookingId?: string }) {
   const { userId, accountStatus } = useSession();
@@ -28,17 +28,17 @@ function SavedCard({ user, booking }: { user: string; booking?: string }) {
     };
   }, [user, booking]);
   if (!card || Date.now() >= card.expiresAt) return null;
-  const when = new Date(card.startsAt).toLocaleString(undefined, { timeZone: card.zone });
+  const when = formatDateTime(card.startsAt, { timeZone: card.zone });
   return (
-    <View accessibilityLabel="Saved offline meeting card" style={{ padding: 16, gap: 6 }}>
-      <Text>Saved meeting details</Text>
-      <Text>{card.place}</Text>
+    <View accessibilityLabel={tr('buddyBooking.savedOfflineMeetingCard')} style={{ padding: 16, gap: 6 }}>
+      <Text>{tr('buddyBooking.savedMeetingDetails')}</Text>
+      <Text>{meetingPlaceText(card.place)}</Text>
       <Text>
         {when} ({card.zone})
       </Text>
-      <Text>Last checked {new Date(card.checkedAt).toLocaleString()}. Reconnect to verify changes.</Text>
+      <Text>{tr('buddyBooking.lastCheckedReconnectVerifyChanges', { dateTime: formatDateTime(card.checkedAt) })}</Text>
       <Button
-        title="Remove saved card"
+        title={tr('buddyBooking.removeSavedCard')}
         onPress={() => {
           void forgetMeetingCard(user, card.bookingId)
             .then(() => setCard(null))

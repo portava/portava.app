@@ -29,7 +29,7 @@ import type { LayoverReturnState } from '../../services/layover.ts';
 
 /** Inside this distance of the airport's point the traveller is told they are back at the airport. */
 export const LIVE_RETURN_AT_AIRPORT_METERS = 1_500;
-import { useLayoverPowerState } from '../../lib/layoverPowerState.ts';
+import { useLayoverPowerState } from '../../lib/layoverPowerState.ts'; import { formatDistance, formatSpan, tr } from '../../i18n/index.ts';
 
 interface Fix { lat: number; lng: number; atMs: number }
 
@@ -72,7 +72,7 @@ export function LayoverLiveReturnCard({ sessionStatus, returnState, airport, pow
       void sampleLiveReturnFix(accuracy).then((f) => {
         if (mine !== generation.current) return;
         if (f.ok) setFixes((xs) => [...xs.slice(-1), { lat: f.lat, lng: f.lng, atMs: f.atMs }]);
-        else if (f.reason === 'permission_not_granted') { setPermission('denied'); setNote('Location permission was turned off, so live return assistance stopped.'); }
+        else if (f.reason === 'permission_not_granted') { setPermission('denied'); setNote(tr('layover.locationPermissionTurnedOffSoLiveReturn')); }
         setAttempts((n) => n + 1);
       });
     }, decision.intervalMs);
@@ -82,7 +82,7 @@ export function LayoverLiveReturnCard({ sessionStatus, returnState, airport, pow
   async function turnOnLiveReturn() {
     setNote(null);
     const r = await requestLocationForUserAction(USER_PRESS_LIVE_RETURN);
-    if (!r.granted) { setPermission('denied'); setNote('Location permission was not given, so nothing is sensed.'); return; }
+    if (!r.granted) { setPermission('denied'); setNote(tr('layover.locationPermissionNotGivenSoNothing')); return; }
     setPermission('granted');
     setEnabled(true);
     if (typeof r.lat === 'number' && typeof r.lng === 'number') setFixes([{ lat: r.lat, lng: r.lng, atMs: Date.now() }]);
@@ -97,31 +97,31 @@ export function LayoverLiveReturnCard({ sessionStatus, returnState, airport, pow
     <View style={styles.card} testID="layover-live-return">
       <View style={styles.headerRow}>
         <Navigation size={14} color={color.deep} />
-        <Text style={styles.heading}>Live return assistance</Text>
+        <Text style={styles.heading}>{tr('layover.liveReturnAssistance')}</Text>
       </View>
       {!enabled ? (
         <>
           <Text style={styles.note}>
-            Uses your location to show how far you are from {airport.name}, more often as your return gets closer. Off until you turn it on; your position stays on this phone.
+            {tr('layover.usesLocationShowHowFarFromMore', { name: airport.name })}
           </Text>
-          <Pressable testID="layover-live-return-enable" onPress={turnOnLiveReturn} accessibilityRole="button" accessibilityLabel="Turn on live return assistance" style={styles.btn}>
-            <Text style={styles.btnText}>Turn on live return assistance</Text>
+          <Pressable testID="layover-live-return-enable" onPress={turnOnLiveReturn} accessibilityRole="button" accessibilityLabel={tr('layover.turnLiveReturnAssistance')} style={styles.btn}>
+            <Text style={styles.btnText}>{tr('layover.turnLiveReturnAssistance')}</Text>
           </Pressable>
         </>
       ) : (
         <>
           {toAirport !== null ? (
             toAirport <= LIVE_RETURN_AT_AIRPORT_METERS
-              ? <Text style={styles.body} testID="layover-live-return-at-airport">You are at {airport.name}.</Text>
-              : <Text style={styles.body} testID="layover-live-return-distance">About {(toAirport / 1000).toFixed(1)} km from {airport.name}, in a straight line — not a route or a travel time.</Text>
+              ? <Text style={styles.body} testID="layover-live-return-at-airport">{tr('layover.youAreAt', { name: airport.name })}</Text>
+              : <Text style={styles.body} testID="layover-live-return-distance">{tr('layover.aboutFromStraightLineNotRouteTravel', { distance: formatDistance((toAirport / 1000).toFixed(1), 'km'), name: airport.name })}</Text>
           ) : (
-            <Text style={styles.note}>{hasAirportPoint ? 'Waiting for your first position.' : 'This airport has no position on file, so distance cannot be shown.'}</Text>
+            <Text style={styles.note}>{hasAirportPoint ? tr('layover.waitingFirstPosition') : tr('layover.thisAirportHasNoPositionFileSo')}</Text>
           )}
           <Text style={styles.note} testID="layover-live-return-cadence">
-            {decision.intervalMs === null ? `Paused: ${decision.reason}.` : `Checking every ${decision.intervalMs >= 60_000 ? `${Math.round(decision.intervalMs / 60_000)} min` : `${Math.round(decision.intervalMs / 1000)} s`} — ${decision.reason}.`}
+            {decision.intervalMs === null ? tr('layover.paused', { reason: decision.reason }) : tr('layover.checkingEvery', { span: decision.intervalMs >= 60_000 ? formatSpan(Math.round(decision.intervalMs / 60_000), 'minute', 'short') : formatSpan(Math.round(decision.intervalMs / 1000), 'second', 'short'), reason: decision.reason })}
           </Text>
-          <Pressable testID="layover-live-return-disable" onPress={() => { setEnabled(false); setFixes([]); }} accessibilityRole="button" accessibilityLabel="Turn off live return assistance" style={styles.btnSecondary}>
-            <Text style={styles.btnSecondaryText}>Turn off</Text>
+          <Pressable testID="layover-live-return-disable" onPress={() => { setEnabled(false); setFixes([]); }} accessibilityRole="button" accessibilityLabel={tr('layover.turnOffLiveReturnAssistance')} style={styles.btnSecondary}>
+            <Text style={styles.btnSecondaryText}>{tr('common.turnOff')}</Text>
           </Pressable>
         </>
       )}

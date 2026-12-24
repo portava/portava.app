@@ -13,7 +13,7 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Lock, MapPin, Map as MapIcon } from 'lucide-react-native';
-import { avatar } from '../../theme/tokens.ts';
+import { avatar } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 export interface GemMapPreviewProps {
   lat: number | null;
@@ -29,9 +29,9 @@ export function GemMapPreview({ lat, lng, coordsPrecision, locationLabel }: GemM
         <View style={[s.iconCircle, s.iconProtected]}>
           <Lock size={22} color="#FF6B6B" />
         </View>
-        <Text style={s.placeholderTitle}>Location protected</Text>
+        <Text style={s.placeholderTitle}>{tr('map.locationProtected')}</Text>
         <Text style={s.placeholderBody}>
-          This hidden gem's exact location is hidden until it is approved or shared by the host.
+          {tr('map.thisHiddenGemsExactLocationHiddenUntil')}
         </Text>
       </View>
     );
@@ -43,9 +43,9 @@ export function GemMapPreview({ lat, lng, coordsPrecision, locationLabel }: GemM
         <View style={[s.iconCircle, s.iconMissing]}>
           <MapIcon size={22} color="#8A9BB5" />
         </View>
-        <Text style={s.placeholderTitle}>Map unavailable</Text>
+        <Text style={s.placeholderTitle}>{tr('map.mapUnavailable')}</Text>
         <Text style={s.placeholderBody}>
-          We don't have enough location data for this gem yet.
+          {tr('map.weDontHaveEnoughLocationDataGem')}
         </Text>
       </View>
     );
@@ -61,11 +61,11 @@ export function GemMapPreview({ lat, lng, coordsPrecision, locationLabel }: GemM
       {locationLabel ? (
         <Text style={s.locationLabel} numberOfLines={1}>{locationLabel}</Text>
       ) : null}
-      <Text style={s.placeholderTitle}>Map preview on mobile</Text>
+      <Text style={s.placeholderTitle}>{tr('map.mapPreviewOnMobile')}</Text>
       <Text style={s.placeholderBody}>
         {isApprox
-          ? 'Open Portava on your phone to see the approximate area on the map.'
-          : 'Open Portava on your phone to see this gem on the map.'}
+          ? tr('map.openPortavaPhoneSeeApproximateAreaMap')
+          : tr('map.openPortavaPhoneSeeGemMap')}
       </Text>
     </View>
   );

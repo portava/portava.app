@@ -58,16 +58,16 @@ export type CrewLocationRead =
 
 /** How each proximity bucket reads. Never a number of metres. */
 export const PROXIMITY_TEXT: Record<CrewProximity, string> = {
-  together: 'right by you',
-  close: 'close by (under 1.5 km)',
-  same_area: 'in the same part of town (under 5 km)',
-  far: 'further away',
+  together: tr('layover.proximityTogether'),
+  close: tr('layover.proximityClose'),
+  same_area: tr('layover.proximitySameArea'),
+  far: tr('layover.proximityFar'),
 };
 
 export const PRECISION_TEXT: Record<CrewSharePrecision, string> = {
-  area: 'Approximate area',
-  venue: 'Venue',
-  exact: 'Exact',
+  area: tr('layover.approximateArea'),
+  venue: tr('layover.precisionVenue'),
+  exact: tr('layover.precisionExact'),
 };
 
 const PRECISIONS: readonly CrewSharePrecision[] = ['area', 'venue', 'exact'];
@@ -122,14 +122,14 @@ function shareOf(v: unknown): CrewShareView | null {
 export function parseCrewLocation(status: number, json: unknown): CrewLocationRead {
   const r = isRecord(json) ? json : null;
   if (status === 404 && (!r || r.available === undefined)) return { ok: true, available: false };
-  const message = (r && str(r, 'message')) ?? 'Crew locations could not be loaded.';
+  const message = (r && str(r, 'message')) ?? tr('layover.crewLocationsCouldNotLoaded');
   if (status >= 500 || status === 408 || status === 429) return { ok: false, reason: 'unavailable', message }; // no answer about this traveller, unlike a refusal
   if (status < 200 || status >= 300 || !r) return { ok: false, reason: 'refused', message };
   if (r.available === false) return { ok: true, available: false };
-  if (r.available !== true) return { ok: false, reason: 'refused', message: 'Crew locations could not be read.' };
+  if (r.available !== true) return { ok: false, reason: 'refused', message: tr('layover.crewLocationsCouldNotRead') };
   if (r.inCrew === false) return { ok: true, available: true, inCrew: false };
   if (r.inCrew !== true || !Array.isArray(r.crewmates) || typeof r.crewId !== 'string') {
-    return { ok: false, reason: 'refused', message: 'Crew locations could not be read.' };
+    return { ok: false, reason: 'refused', message: tr('layover.crewLocationsCouldNotRead') };
   }
   const crewmates: CrewmateShare[] = [];
   for (const c of r.crewmates as unknown[]) {
@@ -168,3 +168,4 @@ export function shareExpiryFor(minutes: number, nowMs: number, maxShareMinutes: 
   return new Date(nowMs + Math.min(minutes, maxShareMinutes) * 60_000).toISOString();
 }
 
+import { tr } from '../i18n/index.ts';

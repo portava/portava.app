@@ -11,7 +11,7 @@ import {
 import { MoreHorizontal, ThumbsUp, ThumbsDown, X, EyeOff } from 'lucide-react-native';
 import { StampIcon } from './stamps/StampIcon.tsx';
 import { color, space, radius, type as t } from '../theme/tokens.ts';
-import { sendFeedback, type FeedbackSignal } from '../services/intelligence.ts';
+import { sendFeedback, type FeedbackSignal } from '../services/intelligence.ts'; import { tr } from '../i18n/index.ts';
 
 interface FeedbackMenuProps {
   recommendationId: string;
@@ -29,11 +29,11 @@ interface FeedbackOption {
 }
 
 const OPTIONS: FeedbackOption[] = [
-  { label: 'More like this', signal: 'more_like_this', icon: ThumbsUp, tint: color.deep },
-  { label: 'Less like this', signal: 'less_like_this', icon: ThumbsDown, tint: color.mute },
-  { label: 'Not for me', signal: 'not_for_me', icon: X, tint: color.signal },
-  { label: 'Save', signal: 'save', icon: StampIcon, tint: color.success ?? color.deep },
-  { label: 'Dismiss', signal: 'dismiss', icon: EyeOff, tint: color.mute },
+  { label: tr('telegraph.moreLikeThis'), signal: 'more_like_this', icon: ThumbsUp, tint: color.deep },
+  { label: tr('telegraph.lessLikeThis'), signal: 'less_like_this', icon: ThumbsDown, tint: color.mute },
+  { label: tr('telegraph.notForMe'), signal: 'not_for_me', icon: X, tint: color.signal },
+  { label: tr('common.save'), signal: 'save', icon: StampIcon, tint: color.success ?? color.deep },
+  { label: tr('common.dismiss'), signal: 'dismiss', icon: EyeOff, tint: color.mute },
 ];
 
 export function TelegraphFeedbackMenu({
@@ -58,14 +58,14 @@ export function TelegraphFeedbackMenu({
 
   return (
     <View>
-      <Pressable style={s.trigger} onPress={() => setOpen(true)} hitSlop={8} testID={`feedback-menu-${recommendationId}`} accessibilityRole="button" accessibilityLabel="Feedback options">
+      <Pressable style={s.trigger} onPress={() => setOpen(true)} hitSlop={8} testID={`feedback-menu-${recommendationId}`} accessibilityRole="button" accessibilityLabel={tr('telegraph.feedbackOptions')}>
         <MoreHorizontal size={16} color={sent ? color.signal : color.mute} />
       </Pressable>
 
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
         <Pressable accessible={false} style={s.overlay} onPress={() => setOpen(false)}>
           <View style={s.sheet}>
-            <Text style={s.sheetTitle}>Feedback</Text>
+            <Text style={s.sheetTitle}>{tr('telegraph.feedback')}</Text>
             {OPTIONS.map((opt) => {
               const Icon = opt.icon;
               return (
@@ -80,7 +80,7 @@ export function TelegraphFeedbackMenu({
               );
             })}
             <Pressable accessibilityRole="button" style={s.cancelBtn} onPress={() => setOpen(false)}>
-              <Text style={s.cancelText}>Cancel</Text>
+              <Text style={s.cancelText}>{tr('common.cancel')}</Text>
             </Pressable>
           </View>
         </Pressable>

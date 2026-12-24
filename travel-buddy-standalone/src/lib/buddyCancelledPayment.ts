@@ -15,20 +15,20 @@
 export type BuddyCancelledPayment = 'none' | 'ended' | 'returned' | 'pending' | 'captured' | 'captured_and_pending' | 'returned_and_pending' | 'unknown';
 
 const TEXT: Record<BuddyCancelledPayment, string> = {
-  none: 'No payment was started in the app for this booking.',
-  ended: 'The payment for this booking was cancelled by the payment provider. No money was taken.',
-  returned: 'The payment for this booking was taken and the money was returned.',
-  pending: 'Your payment for this booking is still pending and may still go through. It was not cancelled or refunded.',
-  captured: 'Your payment for this booking was taken and has not been fully refunded.',
-  captured_and_pending: 'A payment for this booking was taken and has not been fully refunded. Another payment for it is still pending and may also go through.',
-  returned_and_pending: 'A payment for this booking was taken and the money was returned. Another payment for it is still pending and may still go through.',
-  unknown: 'We could not check the payment for this booking. One that was already started may still go through.',
+  none: tr('buddyBooking.noPaymentStartedAppBooking'),
+  ended: tr('buddyBooking.thePaymentBookingCancelledPaymentProvider'),
+  returned: tr('buddyBooking.thePaymentBookingTakenMoneyReturned'),
+  pending: tr('buddyBooking.yourPaymentBookingStillPendingMayStill'),
+  captured: tr('buddyBooking.yourPaymentBookingTakenHasNotBeen'),
+  captured_and_pending: tr('buddyBooking.aPaymentBookingTakenHasNotBeen'),
+  returned_and_pending: tr('buddyBooking.aPaymentBookingTakenMoneyReturnedAnother'),
+  unknown: tr('buddyBooking.weCouldNotCheckPaymentBookingOne'),
 };
 /** Said after it when the Buddy cancelled and the server says what becomes of the money that was taken. */
 export type BuddyMoneyBack = 'by_itself' | 'support';
 const BACK: Record<BuddyMoneyBack, string> = {
-  by_itself: 'Your Buddy cancelled, so the money that was taken is being returned to you. You do not need to ask for it.',
-  support: 'Your Buddy cancelled. Our support team checks this payment before any money is returned. You do not need to ask for it.',
+  by_itself: tr('buddyBooking.yourBuddyCancelledSoMoneyTakenBeing'),
+  support: tr('buddyBooking.yourBuddyCancelledOurSupportTeamChecks'),
 };
 /** Nothing for a word this version does not know, and nothing when the server says nothing. */
 export const buddyCancelledPaymentText = (value: unknown, moneyBack?: unknown): string | undefined => {
@@ -39,3 +39,5 @@ export const buddyCancelledPaymentText = (value: unknown, moneyBack?: unknown): 
 
 /** The provider confirmed it, or there is nothing: no money is held and none can be taken any more. */
 export const buddyPaymentSettled = (value: unknown): boolean => value === 'none' || value === 'ended' || value === 'returned';
+
+import { tr } from '../i18n/index.ts';

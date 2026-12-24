@@ -18,7 +18,7 @@ import {
   AccessibilityInfo,
 } from 'react-native';
 import { Gem, MapPinned, Megaphone, SearchCheck } from 'lucide-react-native';
-import { radius, type as t, avatar, dot} from '../../theme/tokens.ts';
+import { radius, type as t, avatar, dot} from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get('window');
 
@@ -34,28 +34,28 @@ const ARC_ITEMS: Array<{
 }> = [
   {
     key: 'gem',
-    label: 'Save Gem',
+    label: tr('media.saveGem'),
     angleDeg: 210,
     bgColor: '#8558EC', // census-media §31.12: #8B5CF6 x 0.96, the lightest same-hue fill under which the white 8 px label reads 4.5:1
     icon: (sz, col) => <Gem size={sz} color={col} />,
   },
   {
     key: 'trip',
-    label: 'Add to Trip',
+    label: tr('media.addToTrip'),
     angleDeg: 255,
     bgColor: '#D64127', // census-media §31.12: `signal` x 0.84, likewise (a Media-local colour; the token is unchanged)
     icon: (sz, col) => <MapPinned size={sz} color={col} />,
   },
   {
     key: 'telegraph',
-    label: 'Telegraph',
+    label: tr('media.telegraph'),
     angleDeg: 300,
     bgColor: '#0B7DB1', // census-media §31.12: #0EA5E9 x 0.76, likewise
     icon: (sz, col) => <Megaphone size={sz} color={col} />,
   },
   {
     key: 'find',
-    label: 'Find here',
+    label: tr('media.findHere'),
     angleDeg: 345,
     bgColor: '#0C875E', // census-media §31.12: #10B981 x 0.73, likewise
     icon: (sz, col) => <SearchCheck size={sz} color={col} />,
@@ -167,7 +167,7 @@ export function WatchRadialMenu({
     <View testID="watch-radial-menu" style={StyleSheet.absoluteFill} accessibilityViewIsModal
       onAccessibilityEscape={() => dismiss(true)}>
       <Pressable style={StyleSheet.absoluteFill} onPress={() => dismiss(true)}
-        accessibilityRole="button" accessibilityLabel="Close menu" />
+        accessibilityRole="button" accessibilityLabel={tr('media.closeMenu')} />
       <Animated.View
         style={[
           s.container,
@@ -179,7 +179,7 @@ export function WatchRadialMenu({
         <View
           style={[
             s.hub,
-            { left: anchorX - 22, top: anchorY - 22 },
+            { start: anchorX - 22, top: anchorY - 22 },
           ]}
         >
           <View style={s.hubInner} />
@@ -195,7 +195,7 @@ export function WatchRadialMenu({
               key={item.key}
               style={[
                 s.arcBtn,
-                { left: x, top: y, backgroundColor: item.bgColor },
+                { start: x, top: y, backgroundColor: item.bgColor },
               ]}
               onPress={() => {
                 if (closing.current) return;

@@ -12,7 +12,7 @@ import { color, radius, space, type as t, icon } from '../theme/tokens.ts';
 import { HighlightRing } from './HighlightRing.tsx';
 import { useSession } from '../context/SessionContext.tsx';
 import { getStoriesFeed, type StoryFeedUser, type Story } from '../services/stories.ts';
-import { AvatarImage } from './ui/DisplayMediaImage.tsx';
+import { AvatarImage } from './ui/DisplayMediaImage.tsx'; import { tr } from '../i18n/index.ts';
 
 const RING_SIZE = 64;
 const RING_GAP = space.md;
@@ -82,7 +82,7 @@ export function StoriesStrip({ onTapUser, onTapSelf, style }: Props) {
                   <Text style={s.plusText}>+</Text>
                 </View>
               </View>
-              <Text style={s.label} numberOfLines={1}>Your story</Text>
+              <Text style={s.label} numberOfLines={1}>{tr('trips.yourStory')}</Text>
             </Pressable>
           );
         }
@@ -104,7 +104,7 @@ export function StoriesStrip({ onTapUser, onTapSelf, style }: Props) {
                 style={s.avatarCircle}
               />
             </HighlightRing>
-            <Text style={s.label} numberOfLines={1}>{item.name ?? item.handle ?? 'Traveler'}</Text>
+            <Text style={s.label} numberOfLines={1}>{item.name ?? item.handle ?? tr('trips.traveler')}</Text>
           </Pressable>
         );
       }}
@@ -118,7 +118,7 @@ const s = StyleSheet.create({
   selfRing: { position: 'relative' },
   avatarCircle: { backgroundColor: color.haze },
   plusBadge: {
-    position: 'absolute', bottom: 0, right: 0,
+    position: 'absolute', bottom: 0, end: 0,
     width: icon.s20, height: icon.s20, borderRadius: icon.s20 / 2,
     backgroundColor: color.signal, alignItems: 'center', justifyContent: 'center',
     borderWidth: 2, borderColor: color.paper,

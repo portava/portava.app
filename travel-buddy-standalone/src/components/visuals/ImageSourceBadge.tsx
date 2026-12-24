@@ -21,7 +21,7 @@ import { View, Text, Pressable, Modal, StyleSheet } from 'react-native';
 import { Info, CheckCircle, Camera, User, Sparkles, TriangleAlert, X } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { IMAGE_LABEL_STRINGS, shortLabelText, type PlaceImageSourceLabel } from '../../lib/imageLabelUtils.ts';
-import { ImageReportSheet } from './ImageReportSheet.tsx';
+import { ImageReportSheet } from './ImageReportSheet.tsx'; import { tr } from '../../i18n/index.ts';
 
 // ── Props ─────────────────────────────────────────────────────────────────────
 
@@ -113,7 +113,7 @@ export function ImageSourceBadge({
         ]}
         hitSlop={8}
         accessibilityRole="button"
-        accessibilityLabel={`Image source: ${displayText}. Tap for details.`}
+        accessibilityLabel={tr('media.imageSourceTapDetails', { displayText })}
         testID={testID ?? 'image-source-badge'}
       >
         <LabelIcon label={sourceLabel} size={10} col={scheme.text} />
@@ -138,7 +138,7 @@ export function ImageSourceBadge({
           <View style={bs.sheetHead}>
             <LabelIcon label={sourceLabel} size={18} col={color.ink} />
             <Text style={bs.sheetTitle}>{IMAGE_LABEL_STRINGS.info_sheet_title}</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close image information" onPress={() => setInfoOpen(false)} hitSlop={8} testID="image-info-close">
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('media.closeImageInformation')} onPress={() => setInfoOpen(false)} hitSlop={8} testID="image-info-close">
               <X size={18} color={color.mute} />
             </Pressable>
           </View>

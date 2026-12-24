@@ -7,7 +7,7 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { MapPin } from 'lucide-react-native';
 import { color, space, type as t, avatar } from '../theme/tokens.ts';
-import type { SavedPlacesMapViewProps } from './SavedPlacesMapView';
+import type { SavedPlacesMapViewProps } from './SavedPlacesMapView'; import { tr } from '../i18n/index.ts';
 
 export function SavedPlacesMapView({ places }: SavedPlacesMapViewProps) {
   return (
@@ -15,10 +15,10 @@ export function SavedPlacesMapView({ places }: SavedPlacesMapViewProps) {
       <View style={s.icon}>
         <MapPin size={28} color={color.faint} />
       </View>
-      <Text style={s.title}>Map is available on mobile</Text>
+      <Text style={s.title}>{tr('map.mapAvailableMobile')}</Text>
       <Text style={s.body}>
-        Open Portava on your iOS or Android device to see your{' '}
-        {places.length} saved place{places.length === 1 ? '' : 's'} on the map.
+        {tr('map.openPortavaIosAndroidDeviceSeeSaved', { count: places.length })
+}
       </Text>
     </View>
   );

@@ -16,7 +16,7 @@ import {
   type TripOutingChoice,
   type TripPartyReview,
 } from "../../services/roamOutings.ts";
-import { Button, DeadlineButton } from "../sharedMoments/RoamOutingsPanel.tsx";
+import { Button, DeadlineButton } from "../sharedMoments/RoamOutingsPanel.tsx"; import { codeText, formatDateTime, ltrText, tr } from '../../i18n/index.ts'; import { listed } from './shared/tripWords.ts';
 
 // Match 4384. These request outcomes never created a party. Unknown receipts
 // and admitted parties (including a later withdrawal) keep their reservation.
@@ -92,7 +92,7 @@ export function TripRoamPanel({
       ]);
       if (!isCurrent()) return;
       if (!crew.ok || !crew.data)
-        throw new Error("The trip roster could not be checked.");
+        throw new Error(tr('itinerary.theTripRosterCouldNotChecked'));
       const reviews = await Promise.all(
         panel.links.map((link) => tripPartyAction(link, { action: "read" })),
       );
@@ -128,11 +128,11 @@ export function TripRoamPanel({
         ) {
           setProposal({ ...terms, link: reviewLink });
         } else {
-          setMessage("The meeting or party changed. Review the current details.");
+          setMessage(tr('itinerary.theMeetingPartyChangedReviewCurrent'));
         }
       }
       if (!panel.choices.length && !reviews.length)
-        setMessage("No eligible outings for these dated stops.");
+        setMessage(tr('itinerary.noEligibleOutingsTheseDatedStops'));
     } catch (err) {
       if (!isCurrent()) return;
       setSelected([viewer]);
@@ -142,7 +142,7 @@ export function TripRoamPanel({
       setAgain([]);
       setMembers([]);
       setMessage(
-        err instanceof Error ? err.message : "Refresh to check the trip.",
+        err instanceof Error ? err.message : tr('itinerary.refreshCheckTrip'),
       );
     } finally {
       pending.current = false;
@@ -150,13 +150,13 @@ export function TripRoamPanel({
     }
   }
   function travelerName(id: string) {
-    return id === viewer ? "You" : primaryIdentityText(members.find((m) => m.id === id));
+    return id === viewer ? tr('itinerary.youYourself') : primaryIdentityText(members.find((m) => m.id === id));
   }
   function coordinatorName(c: { id: string; handle: string | null }) {
-    if (c.id === viewer) return "You";
+    if (c.id === viewer) return tr('itinerary.youYourself');
     const name = members.find((m) => m.id === c.id)?.name;
-    if (name) return c.handle ? `${name} (@${c.handle})` : name;
-    return c.handle ? `@${c.handle}` : "someone whose name isn’t available";
+    if (name) return c.handle ? `${name} (${ltrText(`@${c.handle}`)})` : name;
+    return c.handle ? ltrText(`@${c.handle}`) : tr('itinerary.someoneWithoutName');
   }
   function propose(c: TripOutingChoice, previous?: string) {
     if (pending.current || !isCurrent()) return;
@@ -181,22 +181,22 @@ export function TripRoamPanel({
     <View>
       <InterruptedRoamActions />
       <Button
-        label="Review Roam outings for this trip"
+        label={tr('itinerary.reviewRoamOutingsTrip')}
         run={() => void refresh()}
         disabled={busy}
       />
       {choices.length > 0 && (
         <>
           <Text>
-            Choose the travelers for this outing. Each traveler confirms
-            separately.
+            {tr('itinerary.chooseTravelersOutingEachTravelerConfirms')
+}
           </Text>
           {members
             .filter((m) => m.id !== viewer)
             .map((m) => (
               <Button
                 key={m.id}
-                label={`${selected.includes(m.id) ? "Remove" : "Include"} ${travelerName(m.id)}`}
+                label={tr(selected.includes(m.id) ? 'itinerary.removeName' : 'itinerary.includeName', { name: travelerName(m.id) })}
                 disabled={busy}
                 run={() => {
                   reviewChange(null);
@@ -233,45 +233,45 @@ export function TripRoamPanel({
           <View key={c.stop + c.outing}>
             <Text>
               {c.title} · {c.activity} · {c.meeting} ·{" "}
-              {new Date(c.starts_at).toLocaleString()}
+              {formatDateTime(c.starts_at)}
             </Text>
             {earlier && (
               <Text>
-                Your group already has a review for this outing. Confirm the
-                changed meeting there.
+                {tr('itinerary.yourGroupAlreadyHasReviewOutingConfirm')
+}
               </Text>
             )}
             {!existing && !earlier && (
               <Button
-                label={`Propose for ${selected.length}`}
+                label={tr('itinerary.proposeFor', { count: selected.length })}
                 disabled={busy}
                 run={() => propose(c)}
               />
             )}
             {editable && draftChange !== key && (
               <Button
-                label="Change draft travelers"
+                label={tr('itinerary.changeDraftTravelers')}
                 disabled={busy}
                 run={() => reviewChange(key)}
               />
             )}
             {editable && draftChange === key && (
               <>
-                <Text>Previous group · {existing.attendees.map(travelerName).join(", ")}</Text>
-                <Text>New group · {selected.map(travelerName).join(", ")}</Text>
+                <Text>{tr('itinerary.previousGroup', { attendees: listed(existing.attendees.map(travelerName)) })}</Text>
+                <Text>{tr('itinerary.newGroup', { selected: listed(selected.map(travelerName)) })}</Text>
                 <Text>
-                  This replaces the draft and withdraws coordinator permission.
-                  Everyone must confirm again.
+                  {tr('itinerary.thisReplacesDraftWithdrawsCoordinator')
+}
                 </Text>
                 <Button
-                  label={`Replace draft for ${selected.length}`}
+                  label={tr('itinerary.replaceDraftFor', { count: selected.length })}
                   disabled={busy}
                   run={() => {
                     if (displayedChange.current === key) propose(c, existing.id);
                   }}
                 />
                 <Button
-                  label="Keep current draft"
+                  label={tr('itinerary.keepCurrentDraft')}
                   disabled={busy}
                   run={() => reviewChange(null)}
                 />
@@ -283,25 +283,25 @@ export function TripRoamPanel({
       {links.map((l) => (
         <View key={l.id}>
           <Text>
-            {l.title} · {l.meeting} · revision {l.checkpoint}. Meet by{" "}
-            {new Date(l.meetUntil).toLocaleString()}.
+            {tr('itinerary.revisionMeetBy', { title: l.title, meeting: l.meeting, checkpoint: l.checkpoint, dateTime: formatDateTime(l.meetUntil) })
+}
           </Text>
           <Text>
-            {l.attendees
+            {tr('itinerary.ofConfirmed', { attendees: listed(l.attendees
               .map(travelerName)
-              .join(", ")}{" "}
-            · {l.consentCount} of {l.attendees.length} confirmed.
+              ), consentCount: l.consentCount, count: l.attendees.length })
+}
           </Text>
           {refusedReview(l) ? (
             <Text>
-              Request receipt: {l.receipt?.outcome}. No places were reserved.
-              A new proposal needs everyone’s confirmation.
+              {tr('itinerary.requestReceiptNoPlacesWereReservedNew', { outcome: outcomeWord(l.receipt?.outcome ?? '') })
+}
             </Text>
           ) : l.receipt && (
             <Text>
-              Request receipt: {l.receipt.outcome}. Current booking:{" "}
-              {partyState(withdrawalHold(l))}.{" "}
-              {l.wholePartyApproved ? "Whole party approved." : ""}
+              {tr(l.wholePartyApproved ? 'itinerary.requestReceiptCurrentBookingWholeParty' : 'itinerary.requestReceiptCurrentBooking', {
+                outcome: outcomeWord(l.receipt.outcome), partyState: codeText(partyState(withdrawalHold(l))),
+              })}
             </Text>
           )}
           {["approved", "expired"].includes(l.currentState ?? "") && (
@@ -310,29 +310,29 @@ export function TripRoamPanel({
           {!l.receipt && canReview(l) && l.coordinator !== undefined && (
             <Text>
               {l.coordinator
-                ? `Coordinator: ${coordinatorName(l.coordinator)}. They can request places once everyone has confirmed and the booker hands over, until ${new Date(l.coordinator.expiresAt).toLocaleString()}.`
-                : "This trip has no coordinator who can request places right now."}
+                ? tr('itinerary.coordinatorTheyCanRequestPlacesOnce', { coordinatorName: coordinatorName(l.coordinator), dateTime: formatDateTime(l.coordinator.expiresAt) })
+                : tr('itinerary.thisTripHasNoCoordinatorWhoCan')}
             </Text>
           )}
           {!!l.approvalEndedAt && (
             <Text accessibilityRole="alert">
-              Your earlier approval ended because the trip’s coordinator, or
-              their permission, changed. Approvals are given for one
-              coordinator arrangement and don’t carry over. Confirm again if
-              you still want to join.
+              {tr('itinerary.yourEarlierApprovalEndedBecauseTrips')
+
+
+}
             </Text>
           )}
           {!l.approvalEndedAt && !l.myConsent && !l.receipt && l.currentState == null && again.includes(l.id) && (
             <Text accessibilityRole="alert">
-              Approvals given before a Roam update no longer count. Places
-              are requested only when everyone in this group has confirmed.
-              Confirm your place if you still want to join.
+              {tr('itinerary.approvalsGivenBeforeRoamUpdateNoLonger')
+
+}
             </Text>
           )}
           {canReview(l) && l.currentState !== "checked_in" &&
             (!l.myConsent || l.checkpoint !== l.reviewedCheckpoint) && (
               <Button
-                label="Confirm my place at this meeting"
+                label={tr('itinerary.confirmMyPlaceMeeting')}
                 disabled={busy}
                 run={() =>
                   void refresh(() =>
@@ -347,14 +347,14 @@ export function TripRoamPanel({
             )}
           {l.currentState === "checked_in" && (
             <Text>
-              Checked in at revision {l.memberCheckpoint}. Current meeting
-              revision {l.checkpoint}.
+              {tr('itinerary.checkedRevisionCurrentMeetingRevision', { memberCheckpoint: l.memberCheckpoint ?? '', checkpoint: l.checkpoint })
+}
             </Text>
           )}
           {viewer === l.booker &&
             (activeParty(l) || lapsedHold(withdrawalHold(l))) && (
               <Button
-                label="Withdraw this party request"
+                label={tr('itinerary.withdrawThisPartyRequest')}
                 disabled={busy}
                 run={() =>
                   void refresh(() =>
@@ -368,7 +368,7 @@ export function TripRoamPanel({
             )}
           {(l.myConsent || l.stillCounted) && (
             <Button
-              label={l.myConsent ? "Revoke my consent" : "Leave this party"}
+              label={l.myConsent ? tr('itinerary.revokeMyConsent') : tr('itinerary.leaveThisParty')}
               disabled={busy}
               run={() =>
                 void refresh(() => tripPartyAction(l.id, { action: "revoke" }))
@@ -383,11 +383,11 @@ export function TripRoamPanel({
               l.currentState ?? "",
             ) && (
               <DeadlineButton
-                label="Accept the revised meeting for this party"
+                label={tr('itinerary.acceptRevisedMeetingParty')}
                 closedLabel={
                   l.memberDeadline
-                    ? "Meeting confirmation expired"
-                    : "Refresh to check the party deadline"
+                    ? tr('itinerary.meetingConfirmationExpired')
+                    : tr('itinerary.refreshCheckPartyDeadline')
                 }
                 until={Date.parse(l.memberDeadline ?? "")}
                 busy={busy}
@@ -405,10 +405,10 @@ export function TripRoamPanel({
             <Text>
               {
                 {
-                  queued: "The coordinator request is queued.",
-                  submitted: "Roam recorded the party request.",
-                  fenced: "The coordinator operation is closed.",
-                  needs_review: "The coordinator needs a fresh review.",
+                  queued: tr('itinerary.theCoordinatorRequestQueued'),
+                  submitted: tr('itinerary.roamRecordedPartyRequest'),
+                  fenced: tr('itinerary.theCoordinatorOperationClosed'),
+                  needs_review: tr('itinerary.theCoordinatorNeedsFreshReview'),
                 }[l.coordinatorState]
               }
             </Text>
@@ -418,14 +418,14 @@ export function TripRoamPanel({
               {canReview(l) && (proposal?.link === l.id ? (
                 <>
                   <Text>
-                    {proposal.handle || proposal.principal} can submit for{" "}
-                    {proposal.attendees.length} travelers at {proposal.meeting},
-                    revision {proposal.checkpoint}. Permission expires{" "}
-                    {new Date(proposal.expiresAt).toLocaleString()}.
+                    {tr('itinerary.canSubmitTravelersRevisionPermission', { handle: proposal.handle || proposal.principal, count: proposal.attendees.length, meeting: proposal.meeting, checkpoint: proposal.checkpoint, dateTime: formatDateTime(proposal.expiresAt) })
+
+
+}
                   </Text>
                   <DeadlineButton
-                    label="Authorize coordinator and request this party"
-                    closedLabel="Coordinator permission expired"
+                    label={tr('itinerary.authorizeCoordinatorRequestParty')}
+                    closedLabel={tr('itinerary.coordinatorPermissionExpired')}
                     until={Date.parse(proposal.expiresAt)}
                     busy={
                       busy ||
@@ -445,13 +445,13 @@ export function TripRoamPanel({
                 </>
               ) : (
                 <Button
-                  label="Review coordinator permission"
+                  label={tr('itinerary.reviewCoordinatorPermission')}
                   disabled={busy || l.consentCount !== l.attendees.length}
                   run={() => void refresh(undefined, l.id)}
                 />
               ))}
               <Button
-                label="Withdraw coordinator permission"
+                label={tr('itinerary.withdrawCoordinatorPermission')}
                 disabled={busy}
                 run={() =>
                   void refresh(() =>
@@ -463,7 +463,7 @@ export function TripRoamPanel({
           )}
           {viewer === l.booker && !l.receipt && (
             <Button
-              label="Request places for this party"
+              label={tr('itinerary.requestPlacesParty')}
               disabled={busy || l.consentCount !== l.attendees.length}
               run={() =>
                 void refresh(() => tripPartyAction(l.id, { action: "submit" }))
@@ -476,3 +476,10 @@ export function TripRoamPanel({
     </View>
   );
 }
+
+/** Why the owner of an outing's places said no (refusedReview). Every other outcome is a state the party is in. */
+const REFUSED: Record<string, string> = {
+  joining_closed: tr('itinerary.refusedJoiningClosed'), party_unavailable: tr('itinerary.refusedPartyUnavailable'),
+  full: tr('itinerary.refusedFull'), waitlist: tr('itinerary.refusedWaitlist'),
+};
+const outcomeWord = (outcome: string): string => REFUSED[outcome] ?? codeText(outcome);

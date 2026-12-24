@@ -22,7 +22,7 @@ import {
   fetchRecap, fetchOnThisDay, SOURCE_LABELS,
   type RecapView, type OnThisDayView, type RecapRequest, type RecapItem, type MemorySurfaceResult,
 } from '../../services/compassMemorySurfaces.ts';
-import { MemoryHeader, MemoryLoading, MemoryError, UnavailableNotice, errorCopy, ms } from './memorySurfaceParts.tsx';
+import { MemoryHeader, MemoryLoading, MemoryError, UnavailableNotice, errorCopy, ms } from './memorySurfaceParts.tsx'; import { codeText, tr } from '../../i18n/index.ts'; import { nameList } from '../memories/social/nameList.ts';
 
 type Load<T> = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; data: T };
 
@@ -31,14 +31,14 @@ function settle<T>(r: MemorySurfaceResult<T>): Load<T> {
 }
 
 const unavailableText = (sources: string[]) =>
-  `Couldn't load ${sources.map((x) => SOURCE_LABELS[x] ?? x).join(', ')} right now, so this may be incomplete.`;
+  tr('memories.couldntLoadRightNowSoMayIncomplete', { sources: nameList(sources.map((x) => SOURCE_LABELS[x] ?? codeText(x))) });
 
 /** The recap windows offered: this month, this year, last year. */
 function windows(now: Date): Array<{ key: string; label: string; req: RecapRequest }> {
   const y = now.getUTCFullYear();
   return [
-    { key: 'month', label: 'This month', req: { kind: 'month', year: y, month: now.getUTCMonth() + 1 } },
-    { key: 'year', label: 'This year', req: { kind: 'year', year: y } },
+    { key: 'month', label: tr('memories.thisMonth'), req: { kind: 'month', year: y, month: now.getUTCMonth() + 1 } },
+    { key: 'year', label: tr('memories.thisYear'), req: { kind: 'year', year: y } },
     { key: 'last-year', label: String(y - 1), req: { kind: 'year', year: y - 1 } },
   ];
 }
@@ -48,7 +48,7 @@ function ItemRow({ item }: { item: RecapItem }) {
     <View style={s.item}>
       <Text style={s.itemTitle}>{item.title}</Text>
       <Text style={ms.sectionText}>{[item.label, item.occurredAt ? new Date(item.occurredAt).getUTCFullYear() : null].filter(Boolean).join(' · ')}</Text>
-      {item.isInferred ? <Text style={s.inferred}>Inferred by Portava</Text> : null}
+      {item.isInferred ? <Text style={s.inferred}>{tr('memories.inferredByPortava')}</Text> : null}
     </View>
   );
 }
@@ -104,27 +104,27 @@ function RecapVisit({ access, initialDate }: { access: MemoryDetailAccess; initi
 
   return (
     <View style={[ms.root, { paddingTop: insets.top }]}>
-      <MemoryHeader title="Recaps & On this day" Icon={History} />
+      <MemoryHeader title={tr('memories.recapsOnThisDay')} Icon={History} />
       <ScrollView contentContainerStyle={[ms.scrollContent, { paddingBottom: insets.bottom + space.xxl }]}>
-        <Text style={ms.subtitle}>Private to you. Rebuilt every time you open it, and never posted anywhere.</Text>
+        <Text style={ms.subtitle}>{tr('memories.privateRebuiltEveryTimeOpenNeverPosted')}</Text>
 
         <View style={ms.card} testID="otd-card">
-          <Text style={ms.sectionTitle}>On this day</Text>
-          {otd.state === 'loading' ? <MemoryLoading label="Loading On this day" />
-            : otd.state === 'error' ? <MemoryError testID="otd-error" title="Couldn't load On this day" message={otd.message} onRetry={loadOnThisDay} />
-            : !otd.data.enabled ? <Text style={ms.note} testID="otd-disabled">{otd.data.notes[0] ?? 'On this day is not turned on yet.'}</Text>
+          <Text style={ms.sectionTitle}>{tr('memories.onThisDay')}</Text>
+          {otd.state === 'loading' ? <MemoryLoading label={tr('memories.loadingOnThisDay')} />
+            : otd.state === 'error' ? <MemoryError testID="otd-error" title={tr('memories.couldntLoadDay')} message={otd.message} onRetry={loadOnThisDay} />
+            : !otd.data.enabled ? <Text style={ms.note} testID="otd-disabled">{otd.data.notes[0] ?? tr('memories.onDayNotTurnedYet')}</Text>
             : (
               <>
                 {otd.data.unavailable.length > 0 ? <UnavailableNotice testID="otd-partial" text={unavailableText(otd.data.unavailable)} onRetry={loadOnThisDay} /> : null}
                 {otd.data.items.length === 0
-                  ? <Text style={ms.note} testID="otd-empty">Nothing from this day in earlier years{otd.data.unavailable.length > 0 ? ' that could be loaded' : ''}.</Text>
+                  ? <Text style={ms.note} testID="otd-empty">{otd.data.unavailable.length > 0 ? tr('memories.nothingFromDayEarlierYearsCouldLoaded') : tr('memories.nothingFromDayEarlierYears')}</Text>
                   : otd.data.items.map((i) => <ItemRow key={i.id} item={i} />)}
               </>
             )}
         </View>
 
         <View style={ms.card} testID="recap-card">
-          <Text style={ms.sectionTitle}>Recap</Text>
+          <Text style={ms.sectionTitle}>{tr('memories.recap')}</Text>
           <View style={s.chips}>
             {options.map((o) => (
               <Pressable key={o.key} onPress={() => choose(o.key)} style={[s.chip, o.key === windowKey && s.chipOn]} accessibilityRole="button" accessibilityState={{ selected: o.key === windowKey }} testID={`recap-window-${o.key}`}>
@@ -132,14 +132,14 @@ function RecapVisit({ access, initialDate }: { access: MemoryDetailAccess; initi
               </Pressable>
             ))}
           </View>
-          {recap.state === 'loading' ? <MemoryLoading label="Loading your recap" />
-            : recap.state === 'error' ? <MemoryError testID="recap-error" title="Couldn't build your recap" message={recap.message} onRetry={() => void loadRecap(windowKey)} />
-            : !recap.data.enabled ? <Text style={ms.note} testID="recap-disabled">{recap.data.notes[0] ?? 'Personal recaps are not turned on yet.'}</Text>
+          {recap.state === 'loading' ? <MemoryLoading label={tr('memories.loadingYourRecap')} />
+            : recap.state === 'error' ? <MemoryError testID="recap-error" title={tr('memories.couldntBuildYourRecap')} message={recap.message} onRetry={() => void loadRecap(windowKey)} />
+            : !recap.data.enabled ? <Text style={ms.note} testID="recap-disabled">{recap.data.notes[0] ?? tr('memories.personalRecapsNotTurnedYet')}</Text>
             : (
               <>
                 {recap.data.unavailable.length > 0 ? <UnavailableNotice testID="recap-partial" text={unavailableText(recap.data.unavailable)} onRetry={() => void loadRecap(windowKey)} /> : null}
                 {recap.data.sections.length === 0
-                  ? <Text style={ms.note} testID="recap-empty">No memories in {recap.data.windowLabel || current.label}{recap.data.unavailable.length > 0 ? ' that could be loaded' : ''}.</Text>
+                  ? <Text style={ms.note} testID="recap-empty">{recap.data.unavailable.length > 0 ? tr('memories.noMemoriesCouldLoaded', { windowLabel: recap.data.windowLabel || current.label }) : tr('memories.noMemoriesIn', { windowLabel: recap.data.windowLabel || current.label })}</Text>
                   : recap.data.sections.map((sec) => (
                     <View key={sec.group} style={s.section}>
                       <Text style={s.sectionLabel}>{sec.label}</Text>

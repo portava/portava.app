@@ -18,12 +18,12 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, ActivityIndicator } from 'react-native';
 import { GitBranch, CheckCircle2, AlertTriangle } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
-import { fmtClock } from './layoverFormat.ts';
+import { fmtClock } from './layoverFormat.ts'; import { listed } from './layoverWords.ts';
 import { getLayoverCrew, type CrewMemberCard } from '../../services/layover.ts';
 import {
   crewPlanReasonText, getCrewPlan, proposeCrewPlan, withdrawCrewPlan,
   type CrewPlan, type CrewPlanBranch,
-} from '../../services/layoverCrewPlan.ts';
+} from '../../services/layoverCrewPlan.ts'; import { ltrText, tr } from '../../i18n/index.ts';
 
 interface Props {
   sessionId: string;
@@ -44,7 +44,7 @@ type Load =
 
 function roundUp(ms: number): number { return Math.ceil(ms / CREW_PLAN_STEP_MS) * CREW_PLAN_STEP_MS; }
 
-function memberLabel(m: CrewMemberCard): string { return m.name ?? (m.handle ? `@${m.handle}` : 'A crewmate'); }
+function memberLabel(m: CrewMemberCard): string { return m.name ?? (m.handle ? `@${m.handle}` : tr('layover.aCrewmate')); }
 
 export function LayoverCrewPlanCard({ sessionId, timezone, refreshKey = 0, now = Date.now }: Props) {
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
@@ -75,7 +75,7 @@ export function LayoverCrewPlanCard({ sessionId, timezone, refreshKey = 0, now =
   const startComposing = useCallback(async () => {
     setNotice(null); setRefused(null);
     const crew = await getLayoverCrew(sessionId);
-    if (!crew || !crew.inCrew) { setNotice('Your crew could not be loaded. Please try again.'); return; }
+    if (!crew || !crew.inCrew) { setNotice(tr('layover.yourCrewCouldNotLoadedPleaseTry')); return; }
     setMates(crew.members);
     const base = roundUp(now());
     setT1(base + 60 * 60_000);
@@ -86,7 +86,7 @@ export function LayoverCrewPlanCard({ sessionId, timezone, refreshKey = 0, now =
 
   const propose = useCallback(async () => {
     const ids = [...leaving].filter((id) => id !== 'me');
-    if (leaving.size === 0) { setNotice('Choose who heads back first.'); return; }
+    if (leaving.size === 0) { setNotice(tr('layover.chooseWhoHeadsBackFirst')); return; }
     setBusy(true); setNotice(null); setRefused(null);
     const out = await proposeCrewPlan(sessionId, {
       branches: [{ memberIds: ids, includeMe: leaving.has('me'), returnBy: new Date(t1).toISOString() }],
@@ -127,36 +127,36 @@ export function LayoverCrewPlanCard({ sessionId, timezone, refreshKey = 0, now =
             {plan.feasible ? <CheckCircle2 size={13} color={color.deep} /> : <AlertTriangle size={13} color={color.warn} />}
             <Text style={styles.body}>
               {plan.feasible
-                ? 'Certified against every crewmate’s own layover.'
-                : 'Not certified right now — at least one group no longer fits someone’s layover.'}
+                ? tr('layover.certifiedAgainstEveryCrewmatesOwnLayover')
+                : tr('layover.notCertifiedRightNowLeastOneGroup')}
             </Text>
           </View>
           {plan.branches.map((b) => <BranchRow key={b.key} b={b} timezone={timezone} />)}
-          {plan.certifiedAt ? <Text style={styles.footnote}>Checked {fmtClock(plan.certifiedAt, timezone)}. Each crewmate still checks their own gate.</Text> : null}
-          <Pressable onPress={() => { void withdraw(); }} disabled={busy} accessibilityRole="button" accessibilityLabel="Withdraw the split plan" style={styles.secondaryBtn}>
-            <Text style={styles.secondaryBtnText}>Withdraw plan</Text>
+          {plan.certifiedAt ? <Text style={styles.footnote}>{tr('layover.checkedEachCrewmateStillChecksTheir', { clock: fmtClock(plan.certifiedAt, timezone) })}</Text> : null}
+          <Pressable onPress={() => { void withdraw(); }} disabled={busy} accessibilityRole="button" accessibilityLabel={tr('layover.withdrawTheSplitPlan')} style={styles.secondaryBtn}>
+            <Text style={styles.secondaryBtnText}>{tr('layover.withdrawPlan')}</Text>
           </Pressable>
         </View>
       ) : !composing ? (
         <View style={{ gap: space.sm }}>
-          <Text style={styles.body}>No split. Everyone follows the crew’s shared deadline.</Text>
-          <Pressable onPress={() => { void startComposing(); }} accessibilityRole="button" accessibilityLabel="Propose a split" style={styles.secondaryBtn}>
-            <Text style={styles.secondaryBtnText}>Propose a split</Text>
+          <Text style={styles.body}>{tr('layover.noSplitEveryoneFollowsCrewsSharedDeadline')}</Text>
+          <Pressable onPress={() => { void startComposing(); }} accessibilityRole="button" accessibilityLabel={tr('layover.proposeASplit')} style={styles.secondaryBtn}>
+            <Text style={styles.secondaryBtnText}>{tr('layover.proposeASplit')}</Text>
           </Pressable>
         </View>
       ) : null}
 
       {composing ? (
         <View style={styles.composer} testID="layover-crew-plan-composer">
-          <Text style={styles.label}>Who heads back first?</Text>
-          {[{ id: 'me', label: 'You' }, ...(mates ?? []).map((m) => ({ id: m.id, label: memberLabel(m) }))].map((o) => {
+          <Text style={styles.label}>{tr('layover.whoHeadsBackFirst')}</Text>
+          {[{ id: 'me', label: tr('layover.you') }, ...(mates ?? []).map((m) => ({ id: m.id, label: memberLabel(m) }))].map((o) => {
             const on = leaving.has(o.id);
             return (
               <Pressable
                 key={o.id}
                 onPress={() => { const next = new Set(leaving); if (on) next.delete(o.id); else next.add(o.id); setLeaving(next); }}
                 accessibilityRole="checkbox"
-                accessibilityLabel={`${o.label} heads back first`}
+                accessibilityLabel={o.id === 'me' ? tr('layover.youHeadBackFirst') : tr('layover.headsBackFirst', { label: o.label })}
                 accessibilityState={{ checked: on }}
                 style={[styles.choice, on ? styles.choiceOn : null]}
               >
@@ -164,14 +164,14 @@ export function LayoverCrewPlanCard({ sessionId, timezone, refreshKey = 0, now =
               </Pressable>
             );
           })}
-          <TimeStepper label="First group back at the airport by" value={t1} timezone={timezone} onChange={setT1} testID="layover-crew-plan-t1" />
-          <TimeStepper label="Everyone else back by" value={t2} timezone={timezone} onChange={setT2} testID="layover-crew-plan-t2" />
+          <TimeStepper label={tr('layover.firstGroupBackAirport')} value={t1} timezone={timezone} onChange={setT1} testID="layover-crew-plan-t1" />
+          <TimeStepper label={tr('layover.everyoneElseBackBy')} value={t2} timezone={timezone} onChange={setT2} testID="layover-crew-plan-t2" />
           <View style={styles.actions}>
-            <Pressable onPress={() => { setComposing(false); setRefused(null); setNotice(null); }} accessibilityRole="button" accessibilityLabel="Cancel the split" style={styles.secondaryBtn}>
-              <Text style={styles.secondaryBtnText}>Cancel</Text>
+            <Pressable onPress={() => { setComposing(false); setRefused(null); setNotice(null); }} accessibilityRole="button" accessibilityLabel={tr('layover.cancelTheSplit')} style={styles.secondaryBtn}>
+              <Text style={styles.secondaryBtnText}>{tr('common.cancel')}</Text>
             </Pressable>
-            <Pressable onPress={() => { void propose(); }} disabled={busy} accessibilityRole="button" accessibilityLabel="Propose this split" accessibilityState={{ busy }} style={styles.primaryBtn}>
-              {busy ? <ActivityIndicator size="small" color={color.onInk} /> : <Text style={styles.primaryBtnText}>Propose</Text>}
+            <Pressable onPress={() => { void propose(); }} disabled={busy} accessibilityRole="button" accessibilityLabel={tr('layover.proposeThisSplit')} accessibilityState={{ busy }} style={styles.primaryBtn}>
+              {busy ? <ActivityIndicator size="small" color={color.onInk} /> : <Text style={styles.primaryBtnText}>{tr('layover.propose')}</Text>}
             </Pressable>
           </View>
         </View>
@@ -188,14 +188,14 @@ export function LayoverCrewPlanCard({ sessionId, timezone, refreshKey = 0, now =
 }
 
 function BranchRow({ b, timezone }: { b: CrewPlanBranch; timezone: string | null }) {
-  const who = [b.includesYou ? 'You' : null, b.memberIds.length - (b.includesYou ? 1 : 0) > 0 ? `${b.memberIds.length - (b.includesYou ? 1 : 0)} crewmate${b.memberIds.length - (b.includesYou ? 1 : 0) === 1 ? '' : 's'}` : null, b.hiddenMemberCount > 0 ? `${b.hiddenMemberCount} not showing a profile` : null].filter(Boolean).join(', ');
+  const others = b.memberIds.length - (b.includesYou ? 1 : 0), who = listed([...(b.includesYou ? [tr('layover.you')] : []), ...(others > 0 ? [tr('layover.crewmatesCount', { count: others })] : []), ...(b.hiddenMemberCount > 0 ? [tr('layover.notShowingProfileCount', { count: b.hiddenMemberCount })] : [])], ', ');
   return (
     <View style={styles.branch} testID={`layover-crew-plan-branch-${b.key}`}>
-      <Text style={styles.branchTitle}>{b.key === 'rest' ? 'Everyone else' : 'Heads back first'} — back by {fmtClock(b.returnBy, timezone)}</Text>
-      <Text style={styles.footnote}>{who || 'Nobody'}</Text>
-      {b.feasible && b.landside === 'caution' ? <Text style={styles.footnote} testID={`layover-crew-plan-branch-${b.key}-caution`}>Leaves the airport: each crewmate checks their own entry before going.</Text> : null}
+      <Text style={styles.branchTitle}>{b.key === 'rest' ? tr('layover.everyoneElseBackBy2', { clock: fmtClock(b.returnBy, timezone) }) : tr('layover.headsBackFirstBack', { clock: fmtClock(b.returnBy, timezone) })}</Text>
+      <Text style={styles.footnote}>{who || tr('layover.nobody')}</Text>
+      {b.feasible && b.landside === 'caution' ? <Text style={styles.footnote} testID={`layover-crew-plan-branch-${b.key}-caution`}>{tr('layover.leavesAirportEachCrewmateChecksTheir')}</Text> : null}
       {b.feasible
-        ? <Text style={styles.ok} testID={`layover-crew-plan-branch-${b.key}-ok`}>Fits everyone in this group.</Text>
+        ? <Text style={styles.ok} testID={`layover-crew-plan-branch-${b.key}-ok`}>{tr('layover.fitsEveryoneGroup')}</Text>
         : (b.reasons.length > 0 ? b.reasons : ['not_certified']).map((r) => <Text key={r} style={styles.warnText}>{crewPlanReasonText(r)}</Text>)}
     </View>
   );
@@ -206,9 +206,9 @@ function TimeStepper({ label, value, timezone, onChange, testID }: { label: stri
     <View style={styles.stepper} testID={testID}>
       <Text style={styles.label}>{label}</Text>
       <View style={styles.actions}>
-        <Pressable onPress={() => onChange(value - CREW_PLAN_STEP_MS)} accessibilityRole="button" accessibilityLabel={`${label}: 15 minutes earlier`} style={styles.stepBtn}><Text style={styles.secondaryBtnText}>−15</Text></Pressable>
+        <Pressable onPress={() => onChange(value - CREW_PLAN_STEP_MS)} accessibilityRole="button" accessibilityLabel={tr('layover.n15MinutesEarlier', { label })} style={styles.stepBtn}><Text style={styles.secondaryBtnText}>{ltrText('−15')}</Text></Pressable>
         <Text style={styles.stepValue}>{fmtClock(new Date(value).toISOString(), timezone)}</Text>
-        <Pressable onPress={() => onChange(value + CREW_PLAN_STEP_MS)} accessibilityRole="button" accessibilityLabel={`${label}: 15 minutes later`} style={styles.stepBtn}><Text style={styles.secondaryBtnText}>+15</Text></Pressable>
+        <Pressable onPress={() => onChange(value + CREW_PLAN_STEP_MS)} accessibilityRole="button" accessibilityLabel={tr('layover.n15MinutesLater', { label })} style={styles.stepBtn}><Text style={styles.secondaryBtnText}>{ltrText('+15')}</Text></Pressable>
       </View>
     </View>
   );
@@ -218,7 +218,7 @@ function Header() {
   return (
     <View style={styles.headerRow}>
       <GitBranch size={15} color={color.deep} />
-      <Text style={styles.heading}>Crew plan</Text>
+      <Text style={styles.heading}>{tr('layover.crewPlan')}</Text>
     </View>
   );
 }

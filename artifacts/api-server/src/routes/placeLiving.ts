@@ -482,12 +482,12 @@ router.get("/places/:id/living", asyncHandler(async (req, res) => {
 
     if (ageMs < ttl) {
       res.setHeader("X-Cache", "HIT");
-      res.json(await projectLivingDedup(sc, await projectLivingCommunity(sc, livingPayloadForViewer(payload, livingViewer?.user.id), livingViewer?.user.id), livingViewer?.user.id));
+      res.json(await projectLivingDedup(sc, await livingForReader(requestLocale(req), sc, await projectLivingCommunity(sc, livingPayloadForViewer(payload, livingViewer?.user.id), livingViewer?.user.id)), livingViewer?.user.id));
       return;
     }
     // Stale — serve stale immediately, enqueue background revalidation
     res.setHeader("X-Cache", "STALE");
-    res.json(await projectLivingDedup(sc, await projectLivingCommunity(sc, livingPayloadForViewer(payload, livingViewer?.user.id), livingViewer?.user.id), livingViewer?.user.id));
+    res.json(await projectLivingDedup(sc, await livingForReader(requestLocale(req), sc, await projectLivingCommunity(sc, livingPayloadForViewer(payload, livingViewer?.user.id), livingViewer?.user.id)), livingViewer?.user.id));
     // Best-effort background revalidation (don't await)
     void (async () => {
       try {
@@ -535,7 +535,7 @@ router.get("/places/:id/living", asyncHandler(async (req, res) => {
   void enqueueLivingCacheInvalidation(id, sc);
 
   res.setHeader("X-Cache", "MISS");
-  res.json(await projectLivingDedup(sc, await projectLivingCommunity(sc, livingPayloadForViewer(payload, livingViewer?.user.id), livingViewer?.user.id), livingViewer?.user.id));
+  res.json(await projectLivingDedup(sc, await livingForReader(requestLocale(req), sc, await projectLivingCommunity(sc, livingPayloadForViewer(payload, livingViewer?.user.id), livingViewer?.user.id)), livingViewer?.user.id));
 }));
 
 // ── GET /api/places/:id/living/timeline ───────────────────────────────────────
@@ -651,7 +651,7 @@ router.get("/places/:id/living/timeline", asyncHandler(async (req, res) => {
     posts:       freshPosts,
     total:       freshPosts.length,
     crowdLevel,
-    weatherBrief,
+    weatherBrief: placeWeatherText(requestLocale(req), weatherBrief),
   });
 }));
 
@@ -715,3 +715,6 @@ export function livingPayloadForViewer(payload: any, viewerId: string | null | u
   }
   return out;
 }
+
+import { requestLocale } from "../i18n/index.js";
+import { livingForReader, placeWeatherText } from "../lib/places/placeLivingTexts.js";

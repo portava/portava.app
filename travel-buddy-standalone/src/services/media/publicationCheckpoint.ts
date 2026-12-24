@@ -1,5 +1,5 @@
 import { deleteSecure, getSecure, isNative, setSecure } from '../../lib/secureStore.ts';
-import type { MessagingOwnerRequest } from '../observedOwnerSnapshot.ts';
+import type { MessagingOwnerRequest } from '../observedOwnerSnapshot.ts'; import { tr } from '../../i18n/index.ts';
 
 // Serialize the read/compare/write so an old screen cannot erase the next
 // publication. Native writes must survive a read-back, with no memory fallback.
@@ -14,7 +14,7 @@ export const identifier = (v: unknown): v is string => typeof v === 'string' && 
 export function publicationCheckpoint<T extends { id: string; stage: string }>(
   owner: MessagingOwnerRequest, key: string, initial: T['stage'], validate: (item: T) => void,
 ) {
-  const failure = () => new Error('Could not verify saved publication progress.');
+  const failure = () => new Error(tr('tripLive.couldNotVerifySavedPublicationProgress'));
   const read = () => isNative() ? getSecure(key) : sessionStorage.getItem(key);
   const check = () => { if (!owner.isCurrent()) throw failure(); };
 

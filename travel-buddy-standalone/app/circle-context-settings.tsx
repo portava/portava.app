@@ -15,7 +15,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { ArrowLeft, PauseCircle } from 'lucide-react-native';
+import { PauseCircle } from 'lucide-react-native'; import { ArrowLeft } from '../src/components/icons/directional';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, space, radius, type as t, icon } from '../src/theme/tokens';
 import {
@@ -26,28 +26,28 @@ import {
   type CircleContextSettings,
   type VisibilityMode,
 } from '../src/services/circle';
-import { useSession } from '../src/context/SessionContext';
+import { useSession } from '../src/context/SessionContext'; import { formatTime, tr } from '../src/i18n/index.ts';
 
 const VISIBILITY_OPTIONS: Array<{ value: VisibilityMode | 'off'; label: string; sub: string }> = [
   {
     value: 'off',
-    label: 'Off for this context',
-    sub: 'You will not appear in this trip or event\'s circle',
+    label: tr('circle.offForThisContext'),
+    sub: tr('circle.youWillNotAppearTripEventsCircle'),
   },
   {
     value: 'status_only',
-    label: 'Status only',
-    sub: 'Co-travelers see your status (e.g. Active, Arrived) — no location',
+    label: tr('circle.statusOnly'),
+    sub: tr('circle.coTravelersSeeStatusEGActive'),
   },
   {
     value: 'approximate_area',
-    label: 'Approximate area',
-    sub: 'Co-travelers see a neighbourhood or district label you set',
+    label: tr('circle.approximateArea'),
+    sub: tr('circle.coTravelersSeeNeighbourhoodDistrict'),
   },
   {
     value: 'venue_checkin',
-    label: 'Venue check-in',
-    sub: 'Co-travelers see your venue name when you actively check in',
+    label: tr('circle.venueCheckIn'),
+    sub: tr('circle.coTravelersSeeVenueNameWhenActively'),
   },
 ];
 
@@ -118,7 +118,7 @@ export default function CircleContextSettingsScreen() {
     if (res.ok) {
       setSettings((prev) => prev ? { ...prev, paused: res.data.paused } : prev);
     } else {
-      showAlert('Error', 'Could not update pause. Try again.');
+      showAlert(tr('common.error'), tr('circle.couldNotUpdatePauseTryAgain'));
     }
   }
 
@@ -136,18 +136,18 @@ export default function CircleContextSettingsScreen() {
     } else if (res.status === 403 && res.error === 'not_supported') {
       // Backend doesn't support precise mode in this version — see the
       // disabled option UI; this alert stays as a backstop only.
-      showAlert('Not available', 'Precise live mode is not available in this version.');
+      showAlert(tr('circle.notAvailable'), tr('circle.preciseLiveModeNotAvailableVersion'));
     } else {
-      showAlert('Error', 'Could not save. Please try again.');
+      showAlert(tr('common.error'), tr('circle.couldNotSavePleaseTryAgain'));
     }
   }
 
   const current = effectiveMode();
-  const title = contextLabel || (contextType === 'trip' ? 'Trip' : 'Event');
+  const onTrip = contextType === 'trip'; const title = contextLabel || (contextType === 'trip' ? tr('circle.trip') : tr('circle.event'));
 
   const pageHeader = (
     <View style={s.header}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Back"
+      <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')}
         onPress={() => {
           if (router.canGoBack()) {
             router.back();
@@ -165,7 +165,7 @@ export default function CircleContextSettingsScreen() {
         <ArrowLeft size={22} color={color.ink} />
       </Pressable>
       <View style={{ flex: 1 }}>
-        <Text style={s.headerTitle}>Circle sharing</Text>
+        <Text style={s.headerTitle}>{tr('circle.circleSharing')}</Text>
         <Text style={s.headerSub} numberOfLines={1}>{title}</Text>
       </View>
       {saving && <ActivityIndicator size="small" color={color.deep} />}
@@ -186,11 +186,11 @@ export default function CircleContextSettingsScreen() {
           {pageHeader}
           <View style={s.center}>
             <Text style={s.errorText}>
-              {live ? 'Failed to load settings.' : 'Sign in to manage Circle settings.'}
+              {live ? tr('circle.failedToLoadSettings') : tr('circle.signManageCircleSettings')}
             </Text>
             {live && loadError && (
               <Pressable style={s.retryBtn} onPress={load}>
-                <Text style={s.retryText}>Try again</Text>
+                <Text style={s.retryText}>{tr('common.tryAgain')}</Text>
               </Pressable>
             )}
           </View>
@@ -203,24 +203,24 @@ export default function CircleContextSettingsScreen() {
             <View style={s.pauseBanner}>
               <PauseCircle size={16} color={color.warn} />
               <Text style={s.pauseBannerText}>
-                Sharing is paused for this {contextType}.
-                {settings.pausedUntil
-                  ? ` Until ${new Date(settings.pausedUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`
-                  : ''}
+                {settings.pausedUntil ? tr(onTrip ? 'circle.sharingPausedUntilTrip' : 'circle.sharingPausedUntilEvent', { time: formatTime(settings.pausedUntil, { hour: '2-digit', minute: '2-digit' }) }) : tr(onTrip ? 'circle.sharingIsPausedTrip' : 'circle.sharingIsPausedEvent')
+
+
+}
               </Text>
             </View>
           )}
 
           <View style={s.section}>
-            <Text style={s.sectionLabel}>SHARING LEVEL</Text>
+            <Text style={s.sectionLabel}>{tr('circle.sharingLevel')}</Text>
             <Text style={s.sectionSub}>
-              Override your global default for this {contextType} only.
-              {current === 'default' ? ' Currently using your global default.' : ''}
+              {current === 'default' ? tr(onTrip ? 'circle.overrideDefaultInUseTrip' : 'circle.overrideDefaultInUseEvent') : tr(onTrip ? 'circle.overrideDefaultTrip' : 'circle.overrideDefaultEvent')
+}
             </Text>
 
             {current === 'default' && (
               <View style={s.defaultNotice}>
-                <Text style={s.defaultNoticeText}>Using global default — no override set</Text>
+                <Text style={s.defaultNoticeText}>{tr('circle.usingGlobalDefaultNoOverrideSet')}</Text>
               </View>
             )}
 
@@ -243,27 +243,27 @@ export default function CircleContextSettingsScreen() {
 
             {current !== 'default' && (
               <Pressable style={s.resetLink} onPress={handleResetToDefault} disabled={saving}>
-                <Text style={s.resetLinkText}>Reset to global default</Text>
+                <Text style={s.resetLinkText}>{tr('circle.resetToGlobalDefault')}</Text>
               </Pressable>
             )}
           </View>
 
           <View style={s.section}>
-            <Text style={s.sectionLabel}>PAUSE SHARING</Text>
+            <Text style={s.sectionLabel}>{tr('circle.pauseSharing')}</Text>
             <View style={s.toggleRow}>
               <View style={{ flex: 1 }}>
                 <Text style={s.toggleLabel}>
-                  {settings.paused ? 'Resume sharing' : 'Pause sharing'}
+                  {settings.paused ? tr('circle.resumeSharing') : tr('circle.pauseSharing2')}
                 </Text>
                 <Text style={s.toggleSub}>
                   {settings.paused
-                    ? 'Tap to become visible again in this circle'
-                    : 'Temporarily hide yourself from this circle without turning it off'}
+                    ? tr('circle.tapBecomeVisibleAgainCircle')
+                    : tr('circle.temporarilyHideYourselfFromCircleWithout')}
                 </Text>
               </View>
               <Switch
                 accessibilityState={{ checked: settings.paused, disabled: saving }}
-                accessibilityLabel="Pause sharing in this circle"
+                accessibilityLabel={tr('circle.pauseSharingCircle')}
                 value={settings.paused}
                 onValueChange={handlePauseToggle}
                 trackColor={{ true: color.warn }}
@@ -275,9 +275,9 @@ export default function CircleContextSettingsScreen() {
 
           <View style={s.footerNote}>
             <Text style={s.footerText}>
-              This override applies to this {contextType} only.
-              Your global default is used for all other circles.
-              Your exact GPS coordinates are never shared.
+              {tr(onTrip ? 'circle.overrideAppliesOnlyTrip' : 'circle.overrideAppliesOnlyEvent')
+
+}
             </Text>
           </View>
         </ScrollView>
@@ -302,7 +302,7 @@ const s = StyleSheet.create({
   },
   backBtn: {
     padding: space.xs,
-    marginLeft: -space.xs,
+    marginStart: -space.xs,
   },
   headerTitle: {
     ...t.bodyStrong,

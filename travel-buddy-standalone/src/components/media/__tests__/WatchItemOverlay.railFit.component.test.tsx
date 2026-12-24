@@ -137,7 +137,7 @@ describe('WatchItemOverlay — the rail clears the Media tab FAB', () => {
     const src = readFileSync(join(__dirname, '../../../../app/(tabs)/media.tsx'), 'utf8');
     expect(src).toContain('const bottomInset = useLayoverAwareBottomInset();');
     expect(src).toContain('{ bottom: bottomInset + 16 },');
-    expect(src).toMatch(/fab: \{\s*position: 'absolute',\s*right: 20,\s*width: avatar\.s52, height: avatar\.s52,/);
+    expect(src).toMatch(/fab: \{\s*position: 'absolute',\s*end: 20,\s*width: avatar\.s52, height: avatar\.s52,/);
   });
 });
 

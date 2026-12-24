@@ -29,7 +29,7 @@ import {
   SaveBar, ChipGrid, useUnsavedGuard, type SaveState,
 } from '../../../src/components/settings/SettingsUI';
 import { TrailOpenHistorySettings } from '../../../src/components/privacy/TrailOpenHistorySettings';
-import { ContributorViewOptInToggle } from '../../../src/features/media/components/ContributorViewOptInToggle';
+import { ContributorViewOptInToggle } from '../../../src/features/media/components/ContributorViewOptInToggle'; import { tr } from '../../../src/i18n/index.ts';
 
 /**
  * The five Passport visibility preferences, saved as one batch. Held as a
@@ -45,10 +45,10 @@ interface PassportPrefs {
 }
 
 const VIS_OPTIONS = [
-  { key: 'public', label: 'Public' },
-  { key: 'circle_only', label: 'Circle only' },
-  { key: 'trip_crew', label: 'Trip crew' },
-  { key: 'private', label: 'Private' },
+  { key: 'public', label: tr('common.public') },
+  { key: 'circle_only', label: tr('profile.circleOnly') },
+  { key: 'trip_crew', label: tr('profile.tripCrew2') },
+  { key: 'private', label: tr('common.private') },
 ];
 
 export default function PrivacyVisibilityScreen() {
@@ -89,7 +89,7 @@ export default function PrivacyVisibilityScreen() {
       void applyPrivacyChange(privacy, key, value, {
         setPrivacy,
         setSaving,
-        onError: (msg) => Alert.alert('Error', msg),
+        onError: (msg) => Alert.alert(tr('common.error'), msg),
       }, updatePrivacySettings).finally(() => {
         saveLock.current = false;
       });
@@ -208,7 +208,7 @@ export default function PrivacyVisibilityScreen() {
       });
       if (!profRes.ok) {
         setPassportSave('error');
-        setPassportError(profRes.message ?? 'Save failed');
+        setPassportError(profRes.message ?? tr('profile.saveFailed'));
         return;
       }
       // Visibility prefs → PATCH
@@ -234,7 +234,7 @@ export default function PrivacyVisibilityScreen() {
       if (userId) _clearSnapshot(AsyncStorage, 'passport-v2', userId);
     } catch (e) {
       setPassportSave('error');
-      setPassportError(e instanceof Error ? e.message : 'Save failed');
+      setPassportError(e instanceof Error ? e.message : tr('profile.saveFailed'));
     }
   }, [apiBase, passport, userId]);
 
@@ -242,7 +242,7 @@ export default function PrivacyVisibilityScreen() {
 
   if (loading || passportLoading) {
     return (
-      <SettingsScreen title="Privacy & Visibility">
+      <SettingsScreen title={tr('profile.privacyVisibility')}>
         <View style={st.center}>
           <ActivityIndicator color={PP.inkLight} />
         </View>
@@ -252,9 +252,9 @@ export default function PrivacyVisibilityScreen() {
 
   if (!live) {
     return (
-      <SettingsScreen title="Privacy & Visibility">
+      <SettingsScreen title={tr('profile.privacyVisibility')}>
         <SettingsSection>
-          <SettingsRow title="Sign in to manage privacy settings." chevron={false} />
+          <SettingsRow title={tr('profile.signManagePrivacySettings')} chevron={false} />
         </SettingsSection>
       </SettingsScreen>
     );
@@ -262,11 +262,11 @@ export default function PrivacyVisibilityScreen() {
 
   if (!privacy) {
     return (
-      <SettingsScreen title="Privacy & Visibility">
+      <SettingsScreen title={tr('profile.privacyVisibility')}>
         <TrailOpenHistorySettings />
-        <SettingsSection subtitle={loadError ? 'Failed to load settings.' : undefined}>
+        <SettingsSection subtitle={loadError ? tr('profile.failedToLoadSettings') : undefined}>
           <SettingsRow
-            title="Try again"
+            title={tr('common.tryAgain')}
             onPress={loadSettings}
             chevron={false}
           />
@@ -276,36 +276,36 @@ export default function PrivacyVisibilityScreen() {
   }
 
   const profileVisOptions = [
-    { value: 'public' as const, label: 'Public', sub: 'Anyone can view your profile' },
-    { value: 'followers_only' as const, label: 'Followers only', sub: 'Only followers can view' },
-    { value: 'private' as const, label: 'Private', sub: 'Only you can view' },
+    { value: 'public' as const, label: tr('common.public'), sub: tr('profile.anyoneCanViewProfile') },
+    { value: 'followers_only' as const, label: tr('profile.followersOnly'), sub: tr('profile.onlyFollowersCanView') },
+    { value: 'private' as const, label: tr('common.private'), sub: tr('profile.onlyYouCanView') },
   ];
 
   const visibilityToggles: Array<{ key: keyof PrivacySettings; label: string; sub: string }> = [
-    { key: 'show_profile_picture_publicly', label: 'Show profile photo to everyone', sub: 'When off, only followers and friends can see your profile photo' },
-    { key: 'show_real_name', label: 'Show my real name', sub: 'Show your name to other travelers instead of just your @handle' },
-    { key: 'show_stamps', label: 'Show stamps', sub: 'Others can see your collected stamps' },
-    { key: 'show_current_city', label: 'Show current city', sub: 'Display your current city on your profile' },
-    { key: 'show_upcoming_trips', label: 'Show upcoming trips', sub: 'Others can see your travel plans' },
-    { key: 'show_friends', label: 'Show friends list', sub: 'Others can see who you are friends with' },
+    { key: 'show_profile_picture_publicly', label: tr('profile.showProfilePhotoEveryone'), sub: tr('profile.whenOffOnlyFollowersFriendsCanSee') },
+    { key: 'show_real_name', label: tr('profile.showMyRealName'), sub: tr('profile.showNameOtherTravelersInsteadJustHandle') },
+    { key: 'show_stamps', label: tr('profile.showStamps'), sub: tr('profile.othersCanSeeCollectedStamps') },
+    { key: 'show_current_city', label: tr('profile.showCurrentCity'), sub: tr('profile.displayCurrentCityProfile') },
+    { key: 'show_upcoming_trips', label: tr('profile.showUpcomingTrips'), sub: tr('profile.othersCanSeeTravelPlans') },
+    { key: 'show_friends', label: tr('profile.showFriendsList'), sub: tr('profile.othersCanSeeWhoFriends') },
   ];
 
   const interactionToggles: Array<{ key: keyof PrivacySettings; label: string; sub: string }> = [
-    { key: 'allow_friend_requests', label: 'Allow friend requests', sub: 'People can send you friend requests' },
-    { key: 'allow_follow', label: 'Allow follows', sub: 'People can follow you' },
-    { key: 'allow_tagging', label: 'Allow tagging', sub: 'Others can @mention you in posts' },
-    { key: 'allow_profile_discovery', label: 'Discoverable', sub: 'Appear in search and suggestions' },
+    { key: 'allow_friend_requests', label: tr('profile.allowFriendRequests'), sub: tr('profile.peopleCanSendFriendRequests') },
+    { key: 'allow_follow', label: tr('profile.allowFollows'), sub: tr('profile.peopleCanFollowYou') },
+    { key: 'allow_tagging', label: tr('profile.allowTagging'), sub: tr('profile.othersCanMentionPosts') },
+    { key: 'allow_profile_discovery', label: tr('profile.discoverable'), sub: tr('profile.appearSearchSuggestions') },
   ];
 
   return (
     <SettingsScreen
-      title="Privacy & Visibility"
+      title={tr('profile.privacyVisibility')}
       right={saving ? <ActivityIndicator size="small" color={PP.inkLight} /> : undefined}
     >
       {/* Profile visibility */}
       <SettingsSection
-        title="Who can see your profile"
-        subtitle="Controls who can open and view your full profile."
+        title={tr('profile.whoCanSeeProfile')}
+        subtitle={tr('profile.controlsWhoCanOpenViewFullProfile')}
       >
         {profileVisOptions.map((opt, idx) => {
           const checked = privacy.profile_visibility === opt.value;
@@ -330,8 +330,8 @@ export default function PrivacyVisibilityScreen() {
 
       {/* Visibility toggles */}
       <SettingsSection
-        title="Visibility"
-        subtitle="Choose which parts of your profile other travelers can see."
+        title={tr('profile.visibility')}
+        subtitle={tr('profile.chooseWhichPartsProfileOtherTravelers')}
       >
         {visibilityToggles.map((toggle, idx) => (
           <React.Fragment key={String(toggle.key)}>
@@ -348,8 +348,8 @@ export default function PrivacyVisibilityScreen() {
 
       {/* Interaction permissions */}
       <SettingsSection
-        title="Interactions"
-        subtitle="Decide how other people can connect with you."
+        title={tr('profile.interactions')}
+        subtitle={tr('profile.decideHowOtherPeopleCanConnect')}
       >
         {interactionToggles.map((toggle, idx) => (
           <React.Fragment key={String(toggle.key)}>
@@ -372,12 +372,12 @@ export default function PrivacyVisibilityScreen() {
           the Message settings screen, so this row goes there instead of
           offering a control that could not keep its promise. */}
       <SettingsSection
-        title="Who can message you"
-        subtitle="Limit who's able to start a Telegraph conversation with you."
+        title={tr('profile.whoCanMessageYou')}
+        subtitle={tr('profile.limitWhosAbleStartTelegraphConversation')}
       >
         <SettingsRow
-          title="Message settings"
-          subtitle="Who can message you, message requests, and read receipts"
+          title={tr('profile.messageSettings')}
+          subtitle={tr('profile.whoCanMessageMessageRequestsReadReceipts')}
           onPress={() => router.push('/settings/messages' as any)}
           testID="privacy-message-settings-link"
         />
@@ -385,11 +385,11 @@ export default function PrivacyVisibilityScreen() {
 
       {/* Lists */}
       <SettingsSection
-        title="Lists"
-        subtitle="Curate a smaller circle for content you only want a few people to see."
+        title={tr('profile.lists')}
+        subtitle={tr('profile.curateSmallerCircleContentOnlyWantFew')}
       >
         <SettingsRow
-          title="Close Friends"
+          title={tr('profile.closeFriends')}
           onPress={() => router.push('/close-friends' as any)}
         />
       </SettingsSection>
@@ -401,11 +401,11 @@ export default function PrivacyVisibilityScreen() {
           asserted — which the batched Save would then write back. */}
       {!passport ? (
         <SettingsSection
-          title="Passport"
-          subtitle={passportLoadError ? 'Failed to load settings.' : undefined}
+          title={tr('profile.passport')}
+          subtitle={passportLoadError ? tr('profile.failedToLoadSettings') : undefined}
         >
           <SettingsRow
-            title="Try again"
+            title={tr('common.tryAgain')}
             onPress={loadPassport}
             chevron={false}
           />
@@ -413,12 +413,12 @@ export default function PrivacyVisibilityScreen() {
       ) : (
         <>
           <SettingsSection
-            title="Passport"
-            subtitle="Control how your Passport, stamps, and memories appear to others. Saved together with the button below."
+            title={tr('profile.passport')}
+            subtitle={tr('profile.controlHowPassportStampsMemoriesAppear')}
           >
             <ToggleRow
-              title="Public Passport"
-              subtitle="Anyone with your profile link can view your Passport"
+              title={tr('profile.publicPassport')}
+              subtitle={tr('profile.anyoneProfileLinkCanViewPassport')}
               value={passport.passportPublic}
               onValueChange={(v) => markPassport({ passportPublic: v })}
             />
@@ -426,15 +426,15 @@ export default function PrivacyVisibilityScreen() {
               <>
                 <SettingsDivider />
                 <View style={st.infoBox}>
-                  <Text style={st.infoText}>🔒 Your Passport is private. Only you can see it.</Text>
+                  <Text style={st.infoText}>{tr('profile.yourPassportPrivateOnlyCanSee')}</Text>
                 </View>
               </>
             )}
           </SettingsSection>
 
           <SettingsSection
-            title="Default stamp visibility"
-            subtitle="Stamps you earn default to this visibility (city stamps are always public)."
+            title={tr('profile.defaultStampVisibility')}
+            subtitle={tr('profile.stampsEarnDefaultVisibilityCityStamps')}
           >
             <View style={st.chipWrap}>
               <ChipGrid
@@ -447,8 +447,8 @@ export default function PrivacyVisibilityScreen() {
           </SettingsSection>
 
           <SettingsSection
-            title="Default memory visibility"
-            subtitle="Memories you add manually default to this visibility."
+            title={tr('profile.defaultMemoryVisibility')}
+            subtitle={tr('profile.memoriesAddManuallyDefaultVisibility')}
           >
             <View style={st.chipWrap}>
               <ChipGrid
@@ -460,17 +460,17 @@ export default function PrivacyVisibilityScreen() {
             </View>
           </SettingsSection>
 
-          <SettingsSection title="Passport display">
+          <SettingsSection title={tr('profile.passportDisplay')}>
             <ToggleRow
-              title="Show City Map"
-              subtitle="Display a world map of cities you've visited"
+              title={tr('profile.showCityMap')}
+              subtitle={tr('profile.displayWorldMapCitiesYouveVisited')}
               value={passport.showCityMap}
               onValueChange={(v) => markPassport({ showCityMap: v })}
             />
             <SettingsDivider />
             <ToggleRow
-              title="Show Plan Stamps"
-              subtitle="Show stamps earned from trip check-ins on your Passport"
+              title={tr('profile.showPlanStamps')}
+              subtitle={tr('profile.showStampsEarnedFromTripCheckIns')}
               value={passport.showPlanStamps}
               onValueChange={(v) => markPassport({ showPlanStamps: v })}
             />
@@ -481,13 +481,13 @@ export default function PrivacyVisibilityScreen() {
             error={passportError}
             disabled={!passportDirty}
             onPress={savePassport}
-            label="Save passport settings"
+            label={tr('profile.savePassportSettings')}
           />
         </>
       )}
 
       <Text style={st.footerNote}>
-        Your exact GPS coordinates are never shared publicly. All public surfaces show only city, neighborhood, or approximate distance.
+        {tr('profile.yourExactGpsCoordinatesNeverSharedPublicly')}
       </Text>
 
       {/* Media v2 Phase 10 (§19): opt in/out of being asked to contribute a live

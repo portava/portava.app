@@ -1,4 +1,4 @@
-import { fetchOwnedApi, type OwnedApiContext } from '../../../services/ownedApiRequest.ts';
+import { fetchOwnedApi, type OwnedApiContext } from '../../../services/ownedApiRequest.ts'; import { tr } from '../../../i18n/index.ts';
 
 export type Audience = 'crew_only' | 'mutual_follow_and_crew' | 'public';
 export type Proximity = 'HIDDEN' | 'NEARBY' | 'DISTANCE_BUCKET' | 'ETA_IF_MUTUAL';
@@ -14,7 +14,7 @@ export interface NearbyPerson {
   privacy: { availabilityPublished: boolean; proximityPublished: boolean };
 }
 export interface ReachablePeople { enabled: boolean; people: NearbyPerson[]; generatedAt: string | null }
-export class NearbyUnavailable extends Error { constructor() { super('Nearby sharing is not available yet.'); } }
+export class NearbyUnavailable extends Error { constructor() { super(tr('telegraph.nearbySharingNotAvailableYet')); } }
 
 function validRead(path: string, data: any): boolean {
   const id = (value: unknown) => typeof value === 'string' && value.length > 0;
@@ -33,9 +33,9 @@ export async function nearbyRequest<T>(path: string, context: OwnedApiContext, m
   const data = await response.json();
   if (!response.ok) {
     if (data?.error === 'feature_disabled') throw new NearbyUnavailable();
-    throw new Error(typeof data?.message === 'string' ? data.message : 'Could not load or save Nearby. Try again.');
+    throw new Error(typeof data?.message === 'string' ? data.message : tr('telegraph.couldNotLoadSaveNearbyTryAgain'));
   }
-  if (method === 'GET' && !validRead(path, data)) throw new Error('Nearby returned incomplete information. Try again.');
+  if (method === 'GET' && !validRead(path, data)) throw new Error(tr('telegraph.nearbyReturnedIncompleteInformation'));
   return data as T;
 }
 
@@ -46,7 +46,7 @@ export async function loadWindowSignal(windowId: string, context: OwnedApiContex
     nearbyRequest<{ policies: AudiencePolicy[] }>('/me/availability-audience-policies', context),
   ]);
   const audience = signal.audiencePolicyId === null ? 'mutual_follow_and_crew' : policies.policies.find(p => p.id === signal.audiencePolicyId)?.audience;
-  if (!audience || !['HIDDEN', 'NEARBY', 'DISTANCE_BUCKET', 'ETA_IF_MUTUAL'].includes(signal.proximityVisibility)) throw new Error('Your current sharing rules could not be read. Try again.');
+  if (!audience || !['HIDDEN', 'NEARBY', 'DISTANCE_BUCKET', 'ETA_IF_MUTUAL'].includes(signal.proximityVisibility)) throw new Error(tr('telegraph.yourCurrentSharingRulesCouldNotRead'));
   return { signal, audience: audience as Audience };
 }
 
@@ -56,7 +56,7 @@ export async function saveWindowSignal(windowId: string, audience: Audience, pro
   if (audience !== 'mutual_follow_and_crew') {
     const { policies } = await nearbyRequest<{ policies: AudiencePolicy[] }>('/me/availability-audience-policies', context);
     const policy = policies.find(p => p.audience === audience) ?? await nearbyRequest<AudiencePolicy>('/me/availability-audience-policies', context, 'POST', { audience });
-    if (!policy.id || policy.audience !== audience) throw new Error('The audience could not be saved. Try again.');
+    if (!policy.id || policy.audience !== audience) throw new Error(tr('telegraph.theAudienceCouldNotSavedTryAgain'));
     audiencePolicyId = policy.id;
   }
   return nearbyRequest<WindowSignal>(`/me/availability-windows/${encodeURIComponent(windowId)}/signal`, context, 'PATCH', { audiencePolicyId, proximityVisibility, geographyScope });
@@ -65,6 +65,6 @@ export async function saveWindowSignal(windowId: string, audience: Audience, pro
 /** Identity is resolved through the existing privacy-filtered profile route. */
 export async function nearbyIdentity(userId: string, context: OwnedApiContext): Promise<string> {
   const profile = await nearbyRequest<{ id: string; name?: string | null; handle?: string | null }>(`/users/${encodeURIComponent(userId)}`, context);
-  if (profile.id !== userId) throw new Error('This traveler is unavailable.');
-  return profile.handle ? `@${profile.handle.replace(/^@/, '')}` : profile.name || 'Traveler';
+  if (profile.id !== userId) throw new Error(tr('telegraph.thisTravelerIsUnavailable'));
+  return profile.handle ? `@${profile.handle.replace(/^@/, '')}` : profile.name || tr('telegraph.traveler');
 }

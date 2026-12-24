@@ -15,7 +15,7 @@
  * for exactly this reason; throwing that distinction away on the client would
  * waste it.
  */
-function apiBase(): string {
+import { formatSpan, tr } from '../i18n/index.ts'; function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 }
 
@@ -93,21 +93,21 @@ export type ArchiveResult =
 async function list(path: string, limit: number): Promise<ArchiveResult> {
   try {
     const headers = await authHeader();
-    if (!headers.Authorization) return { ok: false, message: 'You are signed out.' };
+    if (!headers.Authorization) return { ok: false, message: tr('stories.youAreSignedOut') };
     const res = await http()(`${apiBase()}${path}?limit=${limit}`, { headers });
     const body = await res.json().catch(() => null);
     if (!res.ok) {
-      return { ok: false, message: body?.message ?? `Could not open your archive (${res.status}).` };
+      return { ok: false, message: body?.message ?? tr('stories.couldNotOpenArchive', { status: res.status }) };
     }
     // A 200 whose body is not the shape we asked for is not an empty archive
     // either — it is a response we cannot read, and saying "nothing here" for it
     // is the same lie as saying it for a 500.
     if (!Array.isArray(body?.stories)) {
-      return { ok: false, message: 'Could not read your archive.' };
+      return { ok: false, message: tr('stories.couldNotReadArchive') };
     }
     return { ok: true, stories: body.stories as ArchivedStory[] };
   } catch (e: any) {
-    return { ok: false, message: e?.message ?? 'Network error' };
+    return { ok: false, message: e?.message ?? tr('common.networkError') };
   }
 }
 
@@ -146,11 +146,11 @@ export async function recoverStory(id: string): Promise<RecoverResult> {
       return {
         ok: false,
         windowClosed: true,
-        message: body?.message ?? 'This story can no longer be restored.',
+        message: body?.message ?? tr('stories.thisStoryCanNoLongerRestored'),
       };
     }
     if (!res.ok) {
-      return { ok: false, windowClosed: false, message: body?.message ?? 'Could not restore this story.' };
+      return { ok: false, windowClosed: false, message: body?.message ?? tr('stories.couldNotRestoreStory') };
     }
     return {
       ok: true,
@@ -160,7 +160,7 @@ export async function recoverStory(id: string): Promise<RecoverResult> {
       purgeImminent: body?.purgeImminent === true,
     };
   } catch (e: any) {
-    return { ok: false, windowClosed: false, message: e?.message ?? 'Network error' };
+    return { ok: false, windowClosed: false, message: e?.message ?? tr('common.networkError') };
   }
 }
 
@@ -174,10 +174,10 @@ export async function repostStory(id: string): Promise<RepostResult> {
     const headers = await authHeader();
     const res = await http()(`${apiBase()}/api/stories/${id}/repost`, { method: 'POST', headers });
     const body = await res.json().catch(() => null);
-    if (!res.ok) return { ok: false, message: body?.message ?? 'Could not re-post this story.' };
+    if (!res.ok) return { ok: false, message: body?.message ?? tr('stories.couldNotRePostStory') };
     return { ok: true, expiresAt: body?.expiresAt ?? '' };
   } catch (e: any) {
-    return { ok: false, message: e?.message ?? 'Network error' };
+    return { ok: false, message: e?.message ?? tr('common.networkError') };
   }
 }
 
@@ -203,13 +203,13 @@ export function archiveRowRetentionLabel(
 ): string | null {
   const days = dayDiff(retention.purgeAt, nowMs);
   if (days === null) return null;
-  if (days <= 0) return 'Being deleted now';
-  if (days === 1) return 'Deleted tomorrow';
-  if (days < 30) return `Deleted in ${days} days`;
+  if (days <= 0) return tr('stories.beingDeletedNow');
+  if (days === 1) return tr('stories.deletedTomorrow');
+  if (days < 30) return tr('stories.deletedIn', { span: formatSpan(days, 'day', 'long') });
   const months = Math.round(days / 30);
-  if (months < 12) return `Deleted in about ${months} ${months === 1 ? 'month' : 'months'}`;
+  if (months < 12) return tr('stories.deletedInAbout', { span: formatSpan(months, 'month', 'long') });
   const years = Math.round(days / 365);
-  return `Deleted in about ${years === 1 ? 'a year' : `${years} years`}`;
+  return tr('stories.deletedInAbout', { span: years === 1 ? tr('stories.aYear') : formatSpan(years, 'year', 'long') });
 }
 
 /** What the row says about how long it can still be restored. */
@@ -218,8 +218,8 @@ export function recoveryRowLabel(
   nowMs: number = Date.now(),
 ): string {
   const days = dayDiff(retention.recoverableUntil, nowMs);
-  if (days === null) return 'Deleted';
-  if (days <= 0) return 'Being deleted now';
-  if (days === 1) return 'Restore within a day';
-  return `Restore within ${days} days`;
+  if (days === null) return tr('stories.deleted');
+  if (days <= 0) return tr('stories.beingDeletedNow');
+  if (days === 1) return tr('stories.restoreWithinADay');
+  return tr('stories.restoreWithin', { span: formatSpan(days, 'day', 'long') });
 }

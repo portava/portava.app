@@ -18,7 +18,7 @@
 import { Router } from "express";
 import { requireUser, sendError } from "../lib/http.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
-import { getServiceClient } from "../lib/supabase.js";
+import { getServiceClient } from "../lib/supabase.js"; import { requestLocale } from "../i18n/index.js";
 import {
   startPhoneVerification,
   confirmPhoneVerification,
@@ -38,7 +38,7 @@ router.post("/me/phone/verify/start", asyncHandler(async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client unavailable"); return; }
 
-  const result = await startPhoneVerification(sc, user.id, req.body?.phone);
+  const result = await startPhoneVerification(sc, user.id, req.body?.phone, requestLocale(req));
 
   if (!result.ok) {
     switch (result.failure) {

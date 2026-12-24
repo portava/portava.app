@@ -95,6 +95,12 @@ function enclosingFunctionName(node) {
 }
 const TEXT_FUNCTION = /(label|text|title|copy|message|describe|description|caption|hint|subtitle|summary|headline|sentence|wording|phrase|reason|explain|status)/i;
 
+const isSum = (node) => ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken;
+function wholeSum(node) {
+  while (isSum(node.parent) || (ts.isParenthesizedExpression(node.parent) && isSum(node.parent.parent))) node = node.parent;
+  return node;
+}
+
 /**
  * Where a string expression ends up. 'shown': people read it. 'maybe': only its looks say so. null: not a text.
  * `why` names the place, for the report.
@@ -117,12 +123,13 @@ export function placeOf(expression) {
   const shown = (why) => ({ certainty: 'shown', why });
   const named = (name, why) => (name === null ? byLooks(why) : TEXT_NAMES.has(name) ? shown(why) : NOT_TEXT_NAMES.has(name) ? null : byLooks(why));
 
-  if (ts.isTemplateSpan(parent)) {
+  const inSum = isSum(parent);
+  if (ts.isTemplateSpan(parent) || inSum) {
     // `/trips/${id ?? 'new'}`: a word is a text only inside a text. `${city} · ${mood ?? 'Quiet'}` has no words of
     // its own, so there the place decides, or the looks of the word.
-    const outer = parent.parent;
+    const outer = inSum ? wholeSum(parent) : parent.parent;
     const place = placeOf(outer);
-    const pattern = stringPattern(outer);
+    const pattern = stringPattern(outer) ?? '{}{}';
     if (!place || MACHINE.test(pattern) || /\/\{\}|\{\}\/|=\{\}|\{\}[:_#-]|[:_#-]\{\}/.test(pattern.replace(/: \{\}/g, ''))) return null;
     if (isTextIn(place, pattern) || (place.certainty === 'shown' && !hasWords(pattern.replace(/\{\}/g, ' ')))) return shown('inside a text');
     return /\s/.test(pattern.trim()) || !hasWords(pattern.replace(/\{\}/g, ' ')) ? { certainty: 'piece', why: 'inside what may be a text' } : null;

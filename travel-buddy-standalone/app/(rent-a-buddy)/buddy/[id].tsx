@@ -1,13 +1,13 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  View, Text, ScrollView, Pressable, StyleSheet, Alert,
+  View, Text, Pressable, StyleSheet, Alert,
 } from 'react-native';
-import { CachedImage } from '../../../src/components/CachedImage';
+import { CachedImage } from '../../../src/components/CachedImage'; import { PhotoScroll } from '../../../src/components/ui/DarkPage.tsx';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import {
-  ArrowLeft, Star, Shield, CheckCircle, Globe, Clock,
+  Star, Shield, CheckCircle, Globe, Clock,
   Bookmark, Flag, ChevronDown, ChevronUp, MapPin,
-} from 'lucide-react-native';
+} from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
 import { StampButton } from '../../../src/components/stamps/StampButton';
 import { color, space, radius, type as t, shadow, layout, avatar } from '../../../src/theme/tokens';
 import { TravelLoadingState, TravelErrorState, TravelCard } from '../../../src/components/primitives';
@@ -26,7 +26,7 @@ import { useStickyBarInset } from '../../../src/hooks/useBottomInset';
 import { UserOverflowMenu } from '../../../src/components/interaction/UserOverflowMenu';
 import { MeetupAreaPreview } from '../../../src/components/location/MeetupAreaPreview';
 import { formatAwayRange, upcomingAwayRanges } from '../../../src/lib/awayDates';
-import { formatISODay } from '../../../src/lib/dateTime/formatters';
+import { formatISODay } from '../../../src/lib/dateTime/formatters'; import { codeText, formatDate, formatDecimal, formatSpan, formatStoredClock, formatUsd, placeWithCountry, tr, ltrText } from '../../../src/i18n/index.ts'; import { addonText } from '../../../src/lib/addonTexts';
 
 function ReviewSection({ buddyId, initialReviews, total, avgRating }: {
   buddyId: string;
@@ -55,9 +55,9 @@ function ReviewSection({ buddyId, initialReviews, total, avgRating }: {
   return (
     <View style={{ paddingHorizontal: space.lg, marginTop: space.xl }}>
       <View style={styles.reviewsHeader}>
-        <Text style={styles.heading}>Reviews</Text>
+        <Text style={styles.heading}>{tr('buddy.reviews2')}</Text>
         <Text style={styles.reviewsAvg}>
-          {avgRating > 0 ? avgRating.toFixed(1) : '—'} · {total} reviews
+          {tr('buddy.reviews3', { decimal: avgRating > 0 ? formatDecimal(avgRating.toFixed(1)) : '—', count: total })}
         </Text>
       </View>
       {reviews.map(r => (
@@ -68,19 +68,19 @@ function ReviewSection({ buddyId, initialReviews, total, avgRating }: {
                 <Star key={i} size={12} color={color.warn} fill={i <= r.rating ? color.warn : 'none'} />
               ))}
             </View>
-            <Text style={styles.reviewDate}>{new Date(r.createdAt).toLocaleDateString()}</Text>
+            <Text style={styles.reviewDate}>{formatDate(r.createdAt)}</Text>
           </View>
           {r.body && <Text style={styles.reviewBody}>{r.body}</Text>}
         </View>
       ))}
-      {failed && <Text accessibilityRole="alert" style={styles.reviewBody}>More reviews could not be loaded. Please try again.</Text>}
+      {failed && <Text accessibilityRole="alert" style={styles.reviewBody}>{tr('buddy.moreReviewsCouldNotLoadedPleaseTry')}</Text>}
       {hasMore && (
         <Pressable
           style={[styles.loadMoreBtn, loading && { opacity: 0.5 }]}
           onPress={loadMore}
           disabled={loading}
         >
-          <Text style={styles.loadMoreText}>{loading ? 'Loading…' : `Load more reviews (${total - reviews.length} remaining)`}</Text>
+          <Text style={styles.loadMoreText}>{loading ? tr('common.loading') : tr('buddy.loadMoreReviewsRemaining', { total: total - reviews.length })}</Text>
         </Pressable>
       )}
     </View>
@@ -88,9 +88,9 @@ function ReviewSection({ buddyId, initialReviews, total, avgRating }: {
 }
 
 const CATEGORY_LABELS: Record<string, string> = {
-  city: 'City', nightlife: 'Nightlife', language: 'Language', shopping: 'Shopping',
-  arrival: 'Arrival', content: 'Content', adventure: 'Group Adventures', culture: 'Culture',
-  food: 'Food', nature: 'Nature', wellness: 'Wellness', other: 'Custom',
+  city: tr('buddy.city'), nightlife: tr('buddyHost.nightlife'), language: tr('buddy.language'), shopping: tr('buddyHost.shopping'),
+  arrival: tr('buddy.arrival'), content: tr('buddy.content'), adventure: tr('buddy.groupAdventures'), culture: tr('buddy.culture'),
+  food: tr('buddy.food'), nature: tr('buddy.nature'), wellness: tr('buddyHost.wellness'), other: tr('buddy.custom'),
 };
 
 function StarRow({ rating, size = 14 }: { rating: number; size?: number }) {
@@ -111,10 +111,10 @@ function PackageCard({ pkg, onBook }: { pkg: BuddyPackage; onBook: () => void })
         <View style={styles.pkgHeader}>
           <View style={{ flex: 1 }}>
             <Text style={styles.pkgTitle}>{pkg.title}</Text>
-            <Text style={styles.pkgMeta}>{pkg.durationH}h · Up to {pkg.maxGroup} people</Text>
+            <Text style={styles.pkgMeta}>{tr('buddy.upToPeople', { span: formatSpan(pkg.durationH, 'hour'), count: pkg.maxGroup })}</Text>
           </View>
           <View style={styles.pkgPrice}>
-            <Text style={styles.pkgPriceText}>${pkg.priceUsd}</Text>
+            <Text style={styles.pkgPriceText}>{formatUsd(pkg.priceUsd)}</Text>
           </View>
           {expanded ? <ChevronUp size={16} color={color.mute} /> : <ChevronDown size={16} color={color.mute} />}
         </View>
@@ -123,7 +123,7 @@ function PackageCard({ pkg, onBook }: { pkg: BuddyPackage; onBook: () => void })
         ) : null}
       </Pressable>
       <Pressable style={styles.bookPkgBtn} onPress={onBook}>
-        <Text style={styles.bookPkgBtnText}>Book This Package</Text>
+        <Text style={styles.bookPkgBtnText}>{tr('buddy.bookThisPackage')}</Text>
       </Pressable>
     </TravelCard>
   );
@@ -155,7 +155,7 @@ export default function BuddyProfileScreen() {
       getBuddyBlockedDates(id),
     ]);
     setLoading(false);
-    if (!res.ok) { setError(bookingErrorCopy(res.error, 'Please try again.')); return; }
+    if (!res.ok) { setError(bookingErrorCopy(res.error, tr('common.pleaseTryAgain'))); return; }
     setData(res.data);
     setSaved(res.data.savedByMe);
     // Blocked dates are supplementary — a failure here shouldn't block the profile.
@@ -188,16 +188,16 @@ export default function BuddyProfileScreen() {
       // Without an answer the button shows what the server holds, where that can be read.
       const now = noReply(res) ? await getBuddyProfile(id) : null;
       if (now?.ok) setSaved(now.data.savedByMe);
-      else Alert.alert(...changeNotice(res, 'Could not save', 'Please try again.', REPEAT_IS_SAFE));
+      else Alert.alert(...changeNotice(res, tr('buddy.couldNotSave'), tr('common.pleaseTryAgain'), REPEAT_IS_SAFE));
     }
     setSavingToggle(false);
   };
 
-  if (loading) return <TravelLoadingState label="Loading Buddy profile…" />;
+  if (loading) return <TravelLoadingState label={tr('buddy.loadingBuddyProfile')} />;
   if (error || !data?.buddy) return (
     <TravelErrorState
-      title="Couldn't load profile"
-      sub={error ?? 'Profile not found'}
+      title={tr('buddy.couldntLoadProfile')}
+      sub={error ?? tr('buddy.profileNotFound')}
       onRetry={load}
     />
   );
@@ -208,7 +208,7 @@ export default function BuddyProfileScreen() {
 
   return (
     <View style={styles.page}>
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: barInset }}>
+      <PhotoScroll photoHeight={HERO_HEIGHT} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: barInset }}>
         {/* Hero */}
         <View style={styles.heroBox}>
           {buddy.coverPhotoUrl ? (
@@ -222,7 +222,7 @@ export default function BuddyProfileScreen() {
           <View style={[styles.heroNav, { top: insets.top + space.sm }]}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Back"
+              accessibilityLabel={tr('common.back')}
               style={({ pressed }) => [styles.navBtn, pressed && { opacity: layout.pressedOpacity }]}
               onPress={() => router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/' as any)}
             >
@@ -237,7 +237,7 @@ export default function BuddyProfileScreen() {
             />
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={saved ? 'Remove saved Buddy' : 'Save Buddy'}
+              accessibilityLabel={saved ? tr('buddy.removeSavedBuddy2') : tr('buddy.saveBuddy2')}
               style={({ pressed }) => [styles.navBtn, pressed && { opacity: layout.pressedOpacity }]}
               onPress={toggleSave}
             >
@@ -245,18 +245,18 @@ export default function BuddyProfileScreen() {
             </Pressable>
             <UserOverflowMenu
               userId={buddy.userId}
-              displayName={buddy.displayName ?? 'Local Buddy'}
+              displayName={buddy.displayName ?? tr('buddy.localBuddy')}
               onBlockSuccess={leaveAfterBlock}
             />
           </View>
 
           {/* Hero info */}
           <View style={styles.heroInfo}>
-            <Text style={styles.heroName}>{buddy.displayName ?? 'Local Buddy'}</Text>
-            <Text style={styles.heroCity}>{buddy.city}{buddy.country ? `, ${buddy.country}` : ''}</Text>
+            <Text style={styles.heroName}>{buddy.displayName ?? tr('buddy.localBuddy')}</Text>
+            <Text style={styles.heroCity}>{placeWithCountry(buddy.city, buddy.country)}</Text>
             <View style={styles.heroTags}>
               {buddy.categories.map(cat => (
-                <Stamp key={cat} label={CATEGORY_LABELS[cat] ?? cat} tone="onInk" rotate={0} />
+                <Stamp key={cat} label={CATEGORY_LABELS[cat] ?? codeText(cat)} tone="onInk" rotate={0} />
               ))}
             </View>
           </View>
@@ -266,20 +266,20 @@ export default function BuddyProfileScreen() {
         <View style={styles.trustRow}>
           <View style={styles.trustItem}>
             <Shield size={18} color={buddy.verified ? color.success : color.mute} />
-            <Text style={styles.trustLabel}>{buddy.verified ? 'Verified' : 'Unverified'}</Text>
+            <Text style={styles.trustLabel}>{buddy.verified ? tr('buddy.verified') : tr('buddy.unverified')}</Text>
           </View>
           <View style={styles.trustDivider} />
           <View style={styles.trustItem}>
             <Star size={18} color={color.warn} fill={color.warn} />
             <Text style={styles.trustLabel}>
-              {avgRating > 0 ? avgRating.toFixed(1) : '—'} ({buddy.reviewCount})
+              {avgRating > 0 ? formatDecimal(avgRating.toFixed(1)) : '—'} ({buddy.reviewCount})
             </Text>
           </View>
           <View style={styles.trustDivider} />
           <View style={styles.trustItem}>
             <Clock size={18} color={color.deep} />
             <Text style={styles.trustLabel}>
-              {buddy.responseTimeH != null ? `~${buddy.responseTimeH}h reply` : 'Response varies'}
+              {buddy.responseTimeH != null ? tr('buddy.reply', { span: formatSpan(buddy.responseTimeH, 'hour') }) : tr('buddy.responseVaries')}
             </Text>
           </View>
         </View>
@@ -296,7 +296,7 @@ export default function BuddyProfileScreen() {
         <View style={styles.section}>
           <View style={styles.sectionRow}>
             <Shield size={16} color={color.success} />
-            <Text style={styles.sectionTitle}>Trust Score</Text>
+            <Text style={styles.sectionTitle}>{tr('buddy.trustScore')}</Text>
             {buddy.trustLabel ? (
               <View style={styles.trustLabelBadge}>
                 <Text style={styles.trustLabelBadgeText}>{buddy.trustLabel}</Text>
@@ -325,7 +325,7 @@ export default function BuddyProfileScreen() {
                       {f.label}
                       {f.points !== 0 ? (
                         <Text style={styles.trustFactorPts}>
-                          {f.points > 0 ? ` +${f.points}` : ` ${f.points}`}
+                          {f.points > 0 ? ` ${ltrText(`+${f.points}`)}` : ` ${ltrText(String(f.points))}`}
                         </Text>
                       ) : null}
                     </Text>
@@ -334,9 +334,9 @@ export default function BuddyProfileScreen() {
               }) ?? (
                 // Fallback when breakdown is absent (API didn't return it yet)
                 [
-                  { label: 'ID verified', ok: buddy.verified },
-                  { label: `${buddy.reviewCount} verified reviews`, ok: buddy.reviewCount > 0 },
-                  { label: `${avgRating > 0 ? avgRating.toFixed(1) : '—'} average rating`, ok: avgRating >= 4.0 },
+                  { label: tr('buddy.idVerified'), ok: buddy.verified },
+                  { label: tr('buddy.verifiedReviews', { count: buddy.reviewCount }), ok: buddy.reviewCount > 0 },
+                  { label: tr('buddy.averageRating', { decimal: avgRating > 0 ? formatDecimal(avgRating.toFixed(1)) : '—' }), ok: avgRating >= 4.0 },
                 ].map(f => (
                   <View key={f.label} style={styles.trustFactor}>
                     <CheckCircle size={12} color={f.ok ? color.success : color.haze} fill={f.ok ? color.success : color.haze} />
@@ -353,12 +353,12 @@ export default function BuddyProfileScreen() {
           <View style={styles.section}>
             <View style={styles.sectionRow}>
               <Globe size={16} color={color.deep} />
-              <Text style={styles.sectionTitle}>Languages</Text>
+              <Text style={styles.sectionTitle}>{tr('buddy.languages')}</Text>
             </View>
             <View style={styles.tagWrap}>
               {buddy.languages.map(lang => (
                 <View key={lang} style={styles.langTag}>
-                  <Text style={styles.langTagText}>{lang}</Text>
+                  <Text style={styles.langTagText}>{codeText(lang)}</Text>
                 </View>
               ))}
             </View>
@@ -368,7 +368,7 @@ export default function BuddyProfileScreen() {
         <Pressable accessibilityRole="button" style={styles.section} onPress={() => router.push({
           pathname: '/(rent-a-buddy)/appointments' as any, params: { market: buddy.city, buddyId: buddy.id },
         })}>
-          <Text style={styles.sectionTitle}>Compare appointment times for this Buddy</Text>
+          <Text style={styles.sectionTitle}>{tr('buddy.compareAppointmentTimesBuddy')}</Text>
         </Pressable>
 
         {/* Availability calendar */}
@@ -376,27 +376,27 @@ export default function BuddyProfileScreen() {
           <View style={styles.section}>
             <View style={styles.sectionRow}>
               <Clock size={16} color={color.deep} />
-              <Text style={styles.sectionTitle}>Availability</Text>
+              <Text style={styles.sectionTitle}>{tr('buddy.availability')}</Text>
             </View>
             {upcomingAway.length > 0 && (
               <View style={styles.awayWrap}>
                 {upcomingAway.map(r => (
                   <View key={r.id} style={styles.awayChip}>
-                    <Text style={styles.awayChipText}>Away {formatAwayRange(r)}</Text>
+                    <Text style={styles.awayChipText}>{tr('buddy.away', { awayRange: formatAwayRange(r) })}</Text>
                   </View>
                 ))}
               </View>
             )}
             <View style={styles.availGrid}>
               {data.availability.slice(0, 14).map(av => {
-                const dayName = formatISODay(av.date, 'en', { weekday: 'short' });
-                const dayNum = formatISODay(av.date, 'en', { day: 'numeric' });
+                const dayName = formatISODay(av.date, { weekday: 'short' });
+                const dayNum = formatISODay(av.date, { day: 'numeric' });
                 return (
                   <View key={av.id} style={[styles.availCell, av.isAvailable && styles.availCellActive]}>
                     <Text style={[styles.availDay, av.isAvailable && styles.availDayActive]}>{dayName}</Text>
                     <Text style={[styles.availDate, av.isAvailable && styles.availDateActive]}>{dayNum}</Text>
                     {av.isAvailable && av.timeSlots.length > 0 && (
-                      <Text style={styles.availSlots}>{av.timeSlots[0]}</Text>
+                      <Text style={styles.availSlots}>{formatStoredClock(codeText(av.timeSlots[0]))}</Text>
                     )}
                   </View>
                 );
@@ -409,7 +409,7 @@ export default function BuddyProfileScreen() {
         <View style={styles.section}>
           <View style={styles.sectionRow}>
             <MapPin size={16} color={color.signal} />
-            <Text style={styles.sectionTitle}>Public meetup locations</Text>
+            <Text style={styles.sectionTitle}>{tr('buddy.publicMeetupLocations')}</Text>
           </View>
           {buddy.meetupBaseLat != null && buddy.meetupBaseLng != null && (
             <View style={{ marginBottom: space.sm }}>
@@ -417,7 +417,7 @@ export default function BuddyProfileScreen() {
             </View>
           )}
           <Text style={styles.safetySub}>
-            All first meetups must take place in a busy, well-lit public space of your choosing — a hotel lobby, busy café, or transit hub. Never agree to a private location for your first meeting.
+            {tr('buddy.allFirstMeetupsMustTakePlaceBusy')}
           </Text>
         </View>
 
@@ -425,9 +425,9 @@ export default function BuddyProfileScreen() {
         <View style={[styles.safetyBanner, { marginHorizontal: space.lg, marginTop: space.lg }]}>
           <CheckCircle size={16} color={color.success} />
           <View style={{ flex: 1 }}>
-            <Text style={styles.safetyTitle}>Safety-first meetups</Text>
+            <Text style={styles.safetyTitle}>{tr('buddy.safetyFirstMeetups')}</Text>
             <Text style={styles.safetySub}>
-              All meetups begin at public, pre-approved locations. You set the boundaries.
+              {tr('buddy.allMeetupsBeginPublicPreApprovedLocations')}
             </Text>
           </View>
         </View>
@@ -435,7 +435,7 @@ export default function BuddyProfileScreen() {
         {/* Packages */}
         {data.packages.length > 0 && (
           <View style={{ paddingHorizontal: space.lg, marginTop: space.xl }}>
-            <Text style={styles.heading}>Packages</Text>
+            <Text style={styles.heading}>{tr('buddy.packages')}</Text>
             {data.packages.map(pkg => (
               <PackageCard
                 key={pkg.id}
@@ -449,14 +449,14 @@ export default function BuddyProfileScreen() {
         {/* Add-ons */}
         {data.addons.length > 0 && (
           <View style={{ paddingHorizontal: space.lg, marginTop: space.lg }}>
-            <Text style={styles.heading}>Add-ons</Text>
+            <Text style={styles.heading}>{tr('buddy.addOns')}</Text>
             {data.addons.map(addon => (
               <View key={addon.id} style={styles.addonRow}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.addonTitle}>{addon.title}</Text>
-                  {addon.description && <Text style={styles.addonDesc}>{addon.description}</Text>}
+                  <Text style={styles.addonTitle}>{addonText(addon.title)}</Text>
+                  {addon.description && <Text style={styles.addonDesc}>{addonText(addon.description)}</Text>}
                 </View>
-                <Text style={styles.addonPrice}>+${addon.priceUsd}</Text>
+                <Text style={styles.addonPrice}>{ltrText(`+${formatUsd(addon.priceUsd)}`)}</Text>
               </View>
             ))}
           </View>
@@ -478,9 +478,9 @@ export default function BuddyProfileScreen() {
           onPress={() => setReportSheetVisible(true)}
         >
           <Flag size={12} color={color.mute} />
-          <Text style={styles.reportText}>Report this listing</Text>
+          <Text style={styles.reportText}>{tr('buddy.reportThisListing')}</Text>
         </Pressable>
-      </ScrollView>
+      </PhotoScroll>
 
       {/* Report listing sheet */}
       <ReportSheet
@@ -489,31 +489,31 @@ export default function BuddyProfileScreen() {
         subjectType="buddy_listing"
         subjectId={buddy.id}
         subjectUserId={buddy.userId}
-        subjectName={buddy.displayName ?? 'Local Buddy'}
+        subjectName={buddy.displayName ?? tr('buddy.localBuddy')}
       />
 
       {/* Sticky Book */}
       <View style={[styles.stickyBottom, { paddingBottom: insets.bottom + space.md }]} onLayout={onBarLayout}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.priceLabel}>Starting from</Text>
+          <Text style={styles.priceLabel}>{tr('buddy.startingFrom')}</Text>
           <Text style={styles.priceValue}>
-            {buddy.hourlyRateUsd != null ? `$${buddy.hourlyRateUsd}/hr` : 'Price on request'}
+            {buddy.hourlyRateUsd != null ? tr('buddy.pricePerHour', { price: formatUsd(buddy.hourlyRateUsd) }) : tr('buddy.priceOnRequest')}
           </Text>
         </View>
         <Pressable
           style={({ pressed }) => [styles.bookBtn, pressed && { opacity: layout.pressedOpacity }]}
           onPress={() => router.push({ pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: buddy.id } })}
         >
-          <Text style={styles.bookBtnText}>Book Now</Text>
+          <Text style={styles.bookBtnText}>{tr('buddy.bookNow')}</Text>
         </Pressable>
       </View>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const HERO_HEIGHT = 300; const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: color.paper },
-  heroBox: { position: 'relative', height: 300 },
+  heroBox: { position: 'relative', height: HERO_HEIGHT },
   heroImage: { width: '100%', height: '100%' },
   heroFallback: { backgroundColor: color.deep, alignItems: 'center', justifyContent: 'center' },
   heroInitial: { fontSize: 80, fontWeight: '700', color: color.onInk, opacity: 0.7 },
@@ -606,7 +606,7 @@ const styles = StyleSheet.create({
   availDayActive: { color: color.success },
   availDate: { fontSize: 16, fontWeight: '700', color: color.haze },
   availDateActive: { color: color.ink },
-  availSlots: { fontSize: 8, color: color.success, fontFamily: 'Courier', marginTop: 2 },
+  availSlots: { fontSize: 8, color: color.success, fontFamily: 'Courier', marginTop: 2, textAlign: 'center' },
   zoneRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: color.haze },
   zoneText: { ...t.small, color: color.ink, flex: 1 },
   loadMoreBtn: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md, alignItems: 'center', marginTop: space.md },

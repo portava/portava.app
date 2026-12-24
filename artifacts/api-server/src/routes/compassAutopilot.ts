@@ -165,7 +165,7 @@ router.get("/trips/:tripId/heartbeat", asyncHandler(async (req, res) => {
   const heartbeat = await computeHeartbeat(sc, req.params.tripId, auth.user.id, {
     nowMs: _testNowMs ?? undefined,
   });
-  res.json({ compassEnabled: true, heartbeat });
+  res.json({ compassEnabled: true, heartbeat: heartbeatForReader(requestLocale(req), heartbeat) });
 }));
 
 // ── Proposals list ────────────────────────────────────────────────────────────
@@ -192,7 +192,7 @@ router.get("/trips/:tripId/autopilot/proposals", asyncHandler(async (req, res) =
       id: p.id,
       issueType: p.issue_type,
       severity: p.severity,
-      reason: p.reason,
+      reason: heartbeatText(requestLocale(req), p.reason),
       changes: p.changes ?? [],
       status: p.status,
       createdAt: p.created_at,
@@ -289,7 +289,7 @@ router.post("/autopilot/proposals/:id/confirm", asyncHandler(async (req, res) =>
     .update({ status, resolved_at: new Date().toISOString() })
     .eq("id", proposal.id);
 
-  res.json({ compassEnabled: true, status, applied, blocked, evidence });
+  res.json({ compassEnabled: true, status, applied, blocked: blocked.map((line) => heartbeatText(requestLocale(req), line)), evidence });
 }));
 
 router.post("/autopilot/proposals/:id/decline", asyncHandler(async (req, res) => {
@@ -310,3 +310,6 @@ router.post("/autopilot/proposals/:id/decline", asyncHandler(async (req, res) =>
 }));
 
 export default router;
+
+import { requestLocale } from "../i18n/index.js";
+import { heartbeatForReader, heartbeatText } from "../compass/readerTexts.js";

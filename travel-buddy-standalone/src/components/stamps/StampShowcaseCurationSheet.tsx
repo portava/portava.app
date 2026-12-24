@@ -17,7 +17,7 @@ import { toLegacyStamp } from '../../services/passportStampMappers.ts';
 import { UniversalStampArtwork } from './UniversalStampArtwork.tsx';
 import { color, space, radius, type as t, dot, icon } from '../../theme/tokens.ts';
 
-import { RARITY_COLORS, normalizeRarity } from '../../lib/stampRarity.ts';
+import { RARITY_COLORS, normalizeRarity } from '../../lib/stampRarity.ts'; import { tr } from '../../i18n/index.ts';
 
 const ROW_HEIGHT = 60;
 
@@ -161,9 +161,9 @@ export function StampShowcaseCurationSheet({
       <Pressable style={cs.overlay} onPress={onClose} />
       <View style={cs.sheet}>
         <View style={cs.handle} />
-        <Text style={cs.title}>Feature your stamps</Text>
+        <Text style={cs.title}>{tr('stamps.featureYourStamps')}</Text>
         <Text style={cs.subtitle}>
-          Select up to {MAX_SHOWCASE} stamps — drag to reorder.
+          {tr('stamps.selectUpStampsDragReorder', { maxShowcase: MAX_SHOWCASE })}
         </Text>
 
         <ScrollView
@@ -176,7 +176,7 @@ export function StampShowcaseCurationSheet({
           {selectedIds.length > 0 && (
             <View style={cs.sectionHeader}>
               <Text style={cs.sectionLabel}>
-                FEATURED ({selectedIds.length}/{MAX_SHOWCASE})
+                {tr('stamps.featured', { count: selectedIds.length, maxShowcase: MAX_SHOWCASE })}
               </Text>
             </View>
           )}
@@ -226,7 +226,7 @@ export function StampShowcaseCurationSheet({
                     style={cs.checkBox}
                     onPress={() => toggleStamp(id)}
                     accessibilityRole="checkbox"
-                    accessibilityLabel={`Remove ${name} from showcase`}
+                    accessibilityLabel={tr('stamps.removeFromShowcase', { name })}
                     accessibilityState={{ checked: true }}
                   >
                     <Check size={14} color="#fff" strokeWidth={3} />
@@ -238,10 +238,10 @@ export function StampShowcaseCurationSheet({
                     style={cs.grip}
                     accessible
                     accessibilityRole="adjustable"
-                    accessibilityLabel={`Reorder ${name}`}
+                    accessibilityLabel={tr('stamps.reorder', { name })}
                     accessibilityValue={{ min: 1, max: selectedIds.length, now: index + 1 }}
                     accessibilityState={{ disabled: saving || selectedIds.length < 2 }}
-                    accessibilityActions={[{ name: 'decrement', label: 'Move up' }, { name: 'increment', label: 'Move down' }]}
+                    accessibilityActions={[{ name: 'decrement', label: tr('stamps.moveUp') }, { name: 'increment', label: tr('stamps.moveDown') }]}
                     onAccessibilityAction={({ nativeEvent }) => {
                       if (nativeEvent.actionName === 'decrement') moveStamp(id, -1);
                       if (nativeEvent.actionName === 'increment') moveStamp(id, 1);
@@ -258,7 +258,7 @@ export function StampShowcaseCurationSheet({
           {unselected.length > 0 && (
             <>
               <View style={cs.sectionHeader}>
-                <Text style={cs.sectionLabel}>YOUR STAMPS</Text>
+                <Text style={cs.sectionLabel}>{tr('stamps.yourStamps')}</Text>
               </View>
               {unselected.map((stamp) => {
                 const legacy = toLegacyStamp(stamp);
@@ -274,7 +274,7 @@ export function StampShowcaseCurationSheet({
                     onPress={() => toggleStamp(stamp.id)}
                     disabled={atCap}
                     accessibilityRole="checkbox"
-                    accessibilityLabel={`Add ${name} to showcase`}
+                    accessibilityLabel={tr('stamps.addToShowcase', { name })}
                     accessibilityState={{ checked: false }}
                   >
                     <View style={cs.artFrame}>
@@ -304,21 +304,21 @@ export function StampShowcaseCurationSheet({
         </ScrollView>
 
         {/* ── Footer ────────────────────────────────────────────────────── */}
-        {saveFailed && <Text accessibilityRole="alert">Could not save your showcase. Please try again.</Text>}
+        {saveFailed && <Text accessibilityRole="alert">{tr('stamps.couldNotSaveShowcasePleaseTryAgain')}</Text>}
         <View style={cs.footer}>
           <Pressable style={cs.cancelBtn} onPress={onClose} disabled={saving}>
-            <Text style={cs.cancelText}>Cancel</Text>
+            <Text style={cs.cancelText}>{tr('common.cancel')}</Text>
           </Pressable>
           <Pressable
             style={[cs.saveBtn, saving && { opacity: 0.6 }]}
             onPress={handleSave}
             disabled={saving}
             accessibilityRole="button"
-            accessibilityLabel="Save showcase"
+            accessibilityLabel={tr('stamps.saveShowcase')}
           >
             {saving
               ? <ActivityIndicator size="small" color="#fff" />
-              : <Text style={cs.saveText}>Save</Text>}
+              : <Text style={cs.saveText}>{tr('common.save')}</Text>}
           </Pressable>
         </View>
       </View>
@@ -389,7 +389,7 @@ const cs = StyleSheet.create({
   },
   artImg: { width: ART_SIZE, height: ART_SIZE },
   rarityDot: {
-    position: 'absolute', bottom: 3, right: 3,
+    position: 'absolute', bottom: 3, end: 3,
     width: dot.s7, height: dot.s7, borderRadius: dot.s7 / 2,
     borderWidth: 1.5, borderColor: '#fff',
   },
@@ -408,7 +408,7 @@ const cs = StyleSheet.create({
     borderWidth: 1.5, borderColor: color.haze,
     flexShrink: 0,
   },
-  grip: { paddingVertical: 14, paddingLeft: 8, paddingRight: 4, flexShrink: 0 },
+  grip: { paddingVertical: 14, paddingStart: 8, paddingEnd: 4, flexShrink: 0 },
 
   footer: {
     flexDirection: 'row', alignItems: 'center', gap: space.sm,

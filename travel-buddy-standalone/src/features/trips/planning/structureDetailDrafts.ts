@@ -13,7 +13,7 @@
  * Pure: no React, no network.
  */
 import { readTypedTime, typedTimeProblem, type TypedTime, type TypedTimeReading, EMPTY_TYPED_TIME } from '../shared/tripLocalTime.ts';
-import { stageBoundsPayload, commitmentDetailsPayload, type StageBounds, type CommitmentFields } from './tripStructureDetails.ts';
+import { stageBoundsPayload, commitmentDetailsPayload, type StageBounds, type CommitmentFields } from './tripStructureDetails.ts'; import { plainNumber, tr } from '../../../i18n/index.ts';
 
 export interface StageBoundsValue { starts: TypedTime; ends: TypedTime }
 export const EMPTY_STAGE_BOUNDS: StageBoundsValue = { starts: EMPTY_TYPED_TIME, ends: EMPTY_TYPED_TIME };
@@ -46,13 +46,13 @@ export function stageBoundsDraft(v: StageBoundsValue, zone: string | null): Draf
   if (problem) return notReady(problem, 'field');
   const bounds: StageBounds = { ...(iso(s) ? { startsAt: iso(s) } : {}), ...(iso(e) ? { endsAt: iso(e) } : {}) };
   const checked = stageBoundsPayload(bounds);
-  if (!checked.ok) return notReady('The stage would end before it starts.', 'group');
+  if (!checked.ok) return notReady(tr('tripPayments.theStageWouldEndBeforeStarts'), 'group');
   return { ready: true, value: bounds, problem: null, where: null };
 }
 
 /** Whole minutes as typed, or 'bad'. '' is not stated. */
 function minutes(text: string): number | null | 'bad' {
-  const t = text.trim();
+  const t = plainNumber(text);
   if (!t) return null;
   return /^\d{1,5}$/.test(t) ? Number(t) : 'bad';
 }
@@ -63,7 +63,7 @@ export function commitmentDetailsDraft(v: CommitmentDetailsValue, zone: string |
   const problem = typedTimeProblem(s, zone) ?? typedTimeProblem(a, zone);
   if (problem) return notReady(problem, 'field');
   const lateness = minutes(v.lateness); const prep = minutes(v.prep);
-  if (lateness === 'bad' || prep === 'bad') return notReady('Enter minutes as a whole number, for example 15.', 'group');
+  if (lateness === 'bad' || prep === 'bad') return notReady(tr('tripPayments.enterMinutesWholeNumberExample15'), 'group');
   const details: CommitmentFields = {
     ...(iso(s) ? { startsAt: iso(s) } : {}),
     ...(iso(a) ? { requiredArrivalAt: iso(a) } : {}),
@@ -73,7 +73,7 @@ export function commitmentDetailsDraft(v: CommitmentDetailsValue, zone: string |
   };
   const checked = commitmentDetailsPayload(details);
   if (!checked.ok) {
-    return notReady(checked.reason === 'LOCAL_ARRIVAL_AFTER_START' ? 'The arrival time is after it starts — you need to be there by the start or earlier.' : "One of these can't be saved as typed.", 'group');
+    return notReady(checked.reason === 'LOCAL_ARRIVAL_AFTER_START' ? tr('tripPayments.theArrivalTimeAfterStartsNeedThere') : tr('tripPayments.oneTheseCantSavedTyped'), 'group');
   }
   return { ready: true, value: details, problem: null, where: null };
 }

@@ -205,7 +205,7 @@ describe('Telegraph realtime attempt lifetime with the real token helper', () =>
     const { listener } = subscribe();
     await flush();
     const current = instances[0];
-    expect(current.headers).toEqual({ Authorization: 'Bearer current-token', Accept: 'text/event-stream', 'X-Telegraph-Sequence-Cursors': 'thread-one:12' });
+    expect(current.headers).toEqual({ Authorization: 'Bearer current-token', Accept: 'text/event-stream', 'Accept-Language': 'en', 'X-Telegraph-Sequence-Cursors': 'thread-one:12' });
     const message = frame('message.created', 'current');
     current.state(3, message.slice(0, 16));
     expect(listener).not.toHaveBeenCalled();

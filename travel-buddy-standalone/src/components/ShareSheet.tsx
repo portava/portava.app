@@ -37,7 +37,6 @@ import { router } from 'expo-router';
 import {
   Link,
   MessageCircle,
-  Send,
   Globe,
   Users,
   PlusCircle,
@@ -46,9 +45,10 @@ import {
   Bookmark,
   Star,
 } from 'lucide-react-native';
+import { Send } from './icons/directional.tsx';
 import { PortavaShareIcon } from './icons/PortavaShareIcon.tsx';
 import { closeThenNavigate } from '../lib/deferredNavigate.ts';
-import { canonicalUrl, canonicalOrigin } from '../constants/canonicalUrl.ts';
+import { canonicalUrl, canonicalOrigin } from '../constants/canonicalUrl.ts'; import { withLink } from '../lib/shareLink.ts'; import { tr, withoutMarks } from '../i18n/index.ts';
 import { color, space, radius, shadow, avatar, icon } from '../theme/tokens.ts';
 import { PortavaSheet } from './ui/PortavaSheet.tsx';
 import { Avatar } from './ui/Avatar.tsx';
@@ -100,7 +100,7 @@ function targetForThread(threadType: ThreadSummary['threadType']): ShareTarget {
 
 export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onShareSuccess, telegraphObject }: Props) {
   const linkOnly = canonicalLink !== undefined;
-  const shareTitle = canonicalLink?.title ?? 'Share Post';
+  const shareTitle = canonicalLink?.title ?? tr('posts.sharePost');
   const shareUrl = useMemo(() => {
     if (!canonicalLink) return postPermalink(postId);
     try {
@@ -305,7 +305,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
 
   /** Search and Back are locked during a send, so while the sheet is open nothing the person did explains the stop: a mute elsewhere, or a sign-in that could not be renewed. */
   function stoppedBeforeSending() {
-    if (opening.stillHere()) showAlert('Could not send', 'Nothing was sent. Please try again.');
+    if (opening.stillHere()) showAlert(tr('posts.couldNotSend'), tr('posts.nothingSentPleaseTryAgain'));
   }
 
   async function sendToChat(threadId: string, knownEncryption: boolean | undefined, source: ReturnType<typeof prepareShare>): Promise<SharedCardSend> {
@@ -341,7 +341,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
       const threadRes = await openDirectThread(user.id);
       if (!isCurrentAction() || !source.current()) { stoppedBeforeSending(); return; }
       if (!threadRes.ok || !threadRes.data) {
-        showAlert('Could not send', chatNotOpened(threadRes, { inList: hasListedChat(threads, user.id) }));
+        showAlert(tr('posts.couldNotSend'), chatNotOpened(threadRes, { inList: hasListedChat(threads, user.id) }));
         return;
       }
       const threadId = threadRes.data.threadId;
@@ -350,11 +350,11 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
       if (here && msgRes.state === 'sent') {
         onShareSuccess?.('dm');
         closeOpening();
-        if (!msgRes.earlier) showAlert('Sent!', linkOnly ? 'Link shared to your chat.' : 'Post shared to your chat.');
+        if (!msgRes.earlier) showAlert(tr('posts.sent'), linkOnly ? tr('posts.linkSharedChat') : tr('posts.postSharedChat'));
       } else if (here && msgRes.state === 'waiting') closeOpening();
       if (msgRes.state !== 'sent') tellNotSent(msgRes, threadId); else if (msgRes.earlier) tellAlreadyThere(msgRes.earlier); // also after the sheet was closed
     } catch {
-      if (opening.stillHere()) showAlert('Could not send', 'Something went wrong. Please try again.');
+      if (opening.stillHere()) showAlert(tr('posts.couldNotSend'), tr('common.somethingWentWrongPleaseTryAgain'));
     } finally {
       if (endSend()) {
         sendingRef.current = false;
@@ -374,13 +374,10 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
       }
       if (!source.current()) return;
       try {
-        const result = await Share.share({
-          message: linkOnly ? shareUrl : `Check out this post on Portava!\n${shareUrl}`,
-          ...(Platform.OS === 'ios' ? { url: shareUrl } : {}),
-        });
+        const result = await Share.share(withLink(linkOnly ? '' : withoutMarks(tr('system.sharePostOnPortava')), shareUrl));
         if (source.current() && result.action === Share.sharedAction) onShareSuccess?.('external');
       } catch {
-        if (source.current()) showAlert('Could not open sharing', 'Please try again, or use Copy Link.');
+        if (source.current()) showAlert(tr('posts.couldNotOpenSharing'), tr('posts.pleaseTryAgainUseCopyLink'));
       }
     };
     // UIKit cannot present a second controller while this sheet is dismissing.
@@ -427,12 +424,12 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
       if (!source.current()) return;
       onShareSuccess?.('copy_link');
       if (Platform.OS === 'android') {
-        ToastAndroid.show('Link copied', ToastAndroid.SHORT);
+        ToastAndroid.show(tr('common.linkCopied'), ToastAndroid.SHORT);
       } else {
-        showAlert('Copied', linkOnly ? 'Link copied to clipboard.' : 'Post link copied to clipboard.');
+        showAlert(tr('common.copied'), linkOnly ? tr('posts.linkCopiedToClipboard') : tr('posts.postLinkCopiedClipboard'));
       }
     } catch (_) {
-      if (source.current()) showAlert('Error', 'Could not copy link. Please try again.');
+      if (source.current()) showAlert(tr('common.error'), tr('posts.couldNotCopyLinkPleaseTryAgain'));
     }
   }
 
@@ -450,11 +447,11 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
       if (here && res.state === 'sent') {
         onShareSuccess?.(targetForThread(thread.threadType));
         closeOpening();
-        if (!res.earlier) showAlert('Sent!', linkOnly ? 'Link shared to your chat.' : 'Post shared to your chat.');
+        if (!res.earlier) showAlert(tr('posts.sent'), linkOnly ? tr('posts.linkSharedChat') : tr('posts.postSharedChat'));
       } else if (here && res.state === 'waiting') closeOpening();
       if (res.state !== 'sent') tellNotSent(res, selectedId); else if (res.earlier) tellAlreadyThere(res.earlier); // also after the sheet was closed
     } catch {
-      if (opening.stillHere()) showAlert('Could not send', 'Something went wrong. Please try again.');
+      if (opening.stillHere()) showAlert(tr('posts.couldNotSend'), tr('common.somethingWentWrongPleaseTryAgain'));
     } finally {
       if (endSend()) {
         sendingRef.current = false;
@@ -469,8 +466,8 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
       onClose={handleClose}
       onDismiss={handleDismiss}
       avoidKeyboard={mode !== 'menu'}
-      accessibilityLabel={linkOnly ? shareTitle : 'Share post'}
-      closeAccessibilityLabel="Close share sheet"
+      accessibilityLabel={linkOnly ? shareTitle : tr('posts.sharePost2')}
+      closeAccessibilityLabel={tr('posts.closeShareSheet')}
       testID="share-sheet"
     >
         {(mode === 'memory' || mode === 'highlight') && !linkOnly ? <PostSaveDestinationPanel
@@ -481,18 +478,18 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
           onCancel={() => { if (isCurrent()) setMode('menu'); }}
           onSaved={(result) => {
             if (!isCurrent()) return;
-            const destination = mode === 'memory' ? 'Memory' : 'Highlight';
+            const added = mode === 'memory' ? tr('posts.addedToYourMemory') : tr('posts.addedToYourHighlight');
             const scope = context.scope;
             const confirm = () => {
               if (!mounted.current || !isCurrentDiscoveryScope(scope)) return;
               if (result.memoryId) {
-                Alert.alert('Saved', 'Added to your Memory.', [
-                  { text: 'Done', style: 'cancel' },
-                  { text: 'Open Memory', onPress: () => {
+                Alert.alert(tr('posts.isSaved'), tr('posts.addedToYourMemory'), [
+                  { text: tr('common.done'), style: 'cancel' },
+                  { text: tr('posts.openMemory'), onPress: () => {
                     if (mounted.current && isCurrentDiscoveryScope(scope)) router.push(`/memory/${result.memoryId}` as never);
                   } },
                 ]);
-              } else showAlert('Saved', `Added to your ${destination}.`);
+              } else showAlert(tr('posts.isSaved'), added);
             };
             if (Platform.OS === 'ios') nativeSharePending.current = confirm;
             handleClose();
@@ -502,7 +499,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
           <>
             <View style={s.header}>
               <Text style={s.title}>{shareTitle}</Text>
-              <Pressable onPress={handleClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close">
+              <Pressable onPress={handleClose} hitSlop={10} accessibilityRole="button" accessibilityLabel={tr('common.close')}>
                 <X size={20} color={color.ink} />
               </Pressable>
             </View>
@@ -512,75 +509,75 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
               bounces={false}
               contentContainerStyle={s.scrollContent}
             >
-              {shareUrl === null ? <Text style={s.emptyLabel}>This link is unavailable.</Text> : <ShareOption
+              {shareUrl === null ? <Text style={s.emptyLabel}>{tr('posts.thisLinkIsUnavailable')}</Text> : <ShareOption
                 iconBg="#EEF1FF"
                 icon={<PortavaShareIcon size={20} color="#4A6CF7" />}
-                label={linkOnly ? 'Share Link' : 'Share Post'}
-                sub="Open share menu"
+                label={linkOnly ? tr('posts.shareLink') : tr('posts.sharePost')}
+                sub={tr('posts.openShareMenu')}
                 onPress={handleNativeShare}
               />}
 
               <ShareOption
                 iconBg="#EDF7EE"
                 icon={<Link size={20} color={color.success} />}
-                label="Copy Link"
-                sub={linkOnly ? 'Copy the link' : 'Share the post URL'}
+                label={tr('posts.copyLink')}
+                sub={linkOnly ? tr('posts.copyTheLink') : tr('posts.shareThePostUrl')}
                 onPress={handleCopyLink}
               />
 
-              <SectionHeader>Share in app</SectionHeader>
+              <SectionHeader>{tr('posts.shareInApp')}</SectionHeader>
 
               {!linkOnly && <ShareOption
                 iconBg="#EEF1FF"
                 icon={<Globe size={20} color="#4A6CF7" />}
-                label="Share to my profile"
-                sub="Repost with your own note and audience"
+                label={tr('posts.shareToMyProfile')}
+                sub={tr('posts.repostOwnNoteAudience')}
                 onPress={openProfileComposer}
               />}
 
               {!linkOnly && <ShareOption
                 iconBg="#EDF7EE"
                 icon={<Bookmark size={20} color={color.success} />}
-                label="Add to Memories"
-                sub="Choose a Memory or create one"
+                label={tr('posts.addToMemories')}
+                sub={tr('posts.chooseMemoryCreateOne')}
                 onPress={() => { if (isCurrent()) setMode('memory'); }}
               />}
               {!linkOnly && <ShareOption
                 iconBg="#FFF3EE"
                 icon={<Star size={20} color="#F97316" />}
-                label="Add to Highlights"
-                sub="Choose who can see it"
+                label={tr('posts.addToHighlights')}
+                sub={tr('posts.chooseWhoCanSee')}
                 onPress={() => { if (isCurrent()) setMode('highlight'); }}
               />}
 
               <ShareOption
                 iconBg="#FFF3EE"
                 icon={<MessageCircle size={20} color="#F97316" />}
-                label="Send in a chat"
-                sub={linkOnly ? 'Send the link to a Telegraph chat, trip crew, or circle' : 'Send this post to a Telegraph chat, trip crew, or circle'}
+                label={tr('posts.sendInAChat')}
+                sub={linkOnly ? tr('posts.sendLinkTelegraphChatTripCrewCircle') : tr('posts.sendPostTelegraphChatTripCrewCircle')}
                 onPress={openPicker}
               />
             </ScrollView>
 
             <Pressable style={s.cancel} onPress={handleClose}>
-              <Text style={s.cancelText}>Cancel</Text>
+              <Text style={s.cancelText}>{tr('common.cancel')}</Text>
             </Pressable>
           </>
         ) : (
           <>
             <View style={s.header}>
               <Pressable onPress={closePicker} hitSlop={10}>
-                <Text style={s.backText}>‹ Back</Text>
+                <Text style={s.backText}>{tr('posts.back2')}</Text>
               </Pressable>
-              <Text style={s.title}>Send to</Text>
-              <Pressable onPress={handleClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close">
+              <Text style={s.title}>{tr('posts.sendTo')}</Text>
+              <Pressable onPress={handleClose} hitSlop={10} accessibilityRole="button" accessibilityLabel={tr('common.close')}>
                 <X size={20} color={color.ink} />
               </Pressable>
             </View>
 
             <TextInput
               style={s.captionInput}
-              placeholder="Add a note (optional)…"
+              placeholder={tr('posts.addANoteOptional')}
               placeholderTextColor={color.mute}
               value={caption}
               onChangeText={setCaption}
@@ -588,14 +585,14 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
               multiline
             />
 
-            <Text style={s.chooseLabel}>CHOOSE A CHAT OR PERSON</Text>
+            <Text style={s.chooseLabel}>{tr('posts.chooseChatPerson')}</Text>
 
             {someMissing && !loadingThreads && <ChatsNotLoaded onRetry={() => { void loadThreads(); }} />}
             {threadsFailed && !someMissing && (
               <View style={s.loadingRow}>
-                <Text style={s.emptyLabel}>Couldn't load your chats.</Text>
-                <Pressable onPress={() => { void loadThreads(); }} accessibilityRole="button" accessibilityLabel="Retry loading chats" hitSlop={8}>
-                  <Text style={s.startChatText}>Try again</Text>
+                <Text style={s.emptyLabel}>{tr('posts.couldntLoadYourChats')}</Text>
+                <Pressable onPress={() => { void loadThreads(); }} accessibilityRole="button" accessibilityLabel={tr('posts.retryLoadingChats')} hitSlop={8}>
+                  <Text style={s.startChatText}>{tr('common.tryAgain')}</Text>
                 </Pressable>
               </View>
             )}
@@ -605,7 +602,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
               <Search size={14} color={color.mute} style={{ flexShrink: 0 }} />
               <TextInput
                 style={s.searchInput}
-                placeholder="Search chats or find someone…"
+                placeholder={tr('posts.searchChatsFindSomeone')}
                 placeholderTextColor={color.mute}
                 value={threadSearch}
                 onChangeText={handleSearchChange}
@@ -615,7 +612,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
                 returnKeyType="search"
               />
               {threadSearch.length > 0 && (
-                <Pressable onPress={() => handleSearchChange('')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Clear search">
+                <Pressable onPress={() => handleSearchChange('')} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr('posts.clearSearch')}>
                   <X size={13} color={color.mute} />
                 </Pressable>
               )}
@@ -634,8 +631,8 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
                   <PlusCircle size={16} color={color.signal} />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={s.newThreadLabel}>New Telegraph</Text>
-                  <Text style={s.newThreadSub}>Start a new conversation</Text>
+                  <Text style={s.newThreadLabel}>{tr('posts.newTelegraph')}</Text>
+                  <Text style={s.newThreadSub}>{tr('posts.startANewConversation')}</Text>
                 </View>
               </Pressable>
             )}
@@ -668,7 +665,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
                   return (
                     <View style={s.loadingRow}>
                       <MessageCircle size={24} color={color.faint} />
-                      <Text style={s.emptyLabel}>No existing chats yet.</Text>
+                      <Text style={s.emptyLabel}>{tr('posts.noExistingChatsYet')}</Text>
                     </View>
                   );
                 }
@@ -697,8 +694,8 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
                 return (
                   <View style={s.loadingRow}>
                     <MessageCircle size={24} color={color.faint} />
-                    <Text style={s.emptyLabel}>{someMissing || threadsFailed ? `No people found for "${threadSearch.trim()}". Not all of your chats could be searched.` : `No people or chats found for "${threadSearch.trim()}".`}</Text>
-                    <Text style={s.emptyLabel}>Try another name or @username. Your own account is not included.</Text>
+                    <Text style={s.emptyLabel}>{someMissing || threadsFailed ? tr('posts.noPeopleFoundNotAllChatsCould', { threadSearch: threadSearch.trim() }) : tr('posts.noPeopleChatsFound', { threadSearch: threadSearch.trim() })}</Text>
+                    <Text style={s.emptyLabel}>{tr('posts.tryAnotherNameUsernameOwnAccountNot')}</Text>
                   </View>
                 );
               }
@@ -719,13 +716,13 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
                   ))}
                   {filteredThreads.length > 0 && <View style={{ height: 1, backgroundColor: color.haze }} />}
                   <View style={s.peopleDividerRow}>
-                    <Text style={s.peopleDividerText}>PEOPLE</Text>
+                    <Text style={s.peopleDividerText}>{tr('posts.people')}</Text>
                   </View>
                   {searchingUsers ? (
                     <View style={s.loadingRow}>
                       <ActivityIndicator size="small" color={color.signal} />
                     </View>
-                  ) : userSearchFailed ? (<View style={s.loadingRow}><Text style={s.emptyLabel}>We couldn't search people just now.</Text><Pressable onPress={() => handleSearchChange(threadSearch)} accessibilityRole="button" accessibilityLabel="Retry" hitSlop={8}><Text style={s.startChatText}>Try again</Text></Pressable></View>) : userResults.length > 0 ? (
+                  ) : userSearchFailed ? (<View style={s.loadingRow}><Text style={s.emptyLabel}>{tr('posts.weCouldntSearchPeopleJustNow')}</Text><Pressable onPress={() => handleSearchChange(threadSearch)} accessibilityRole="button" accessibilityLabel={tr('common.retry')} hitSlop={8}><Text style={s.startChatText}>{tr('common.tryAgain')}</Text></Pressable></View>) : userResults.length > 0 ? (
                     userResults.map((user, i) => (
                       <View key={user.id}>
                         <UserResultRow user={user} onPress={() => handleUserResultPress(user)} />
@@ -737,7 +734,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
                   ) : (
                     <View style={s.loadingRow}>
                       <MessageCircle size={20} color={color.faint} />
-                      <Text style={s.emptyLabel}>No people found.</Text>
+                      <Text style={s.emptyLabel}>{tr('posts.noPeopleFound')}</Text>
                     </View>
                   )}
                 </ScrollView>
@@ -746,7 +743,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
 
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Send"
+              accessibilityLabel={tr('common.send')}
               accessibilityState={{ busy: Boolean(sending) }}
               style={[s.sendBtn, (!selectedId || sending) && s.sendBtnDisabled]}
               onPress={handleSend}
@@ -757,7 +754,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
               ) : (
                 <>
                   <Send size={15} color={color.onInk} />
-                  <Text style={s.sendLabel}>Send</Text>
+                  <Text style={s.sendLabel}>{tr('common.send')}</Text>
                 </>
               )}
             </Pressable>
@@ -778,11 +775,11 @@ function ThreadRow({
 }) {
   const isDirect = thread.threadType === 'direct' || thread.threadType === 'rent_buddy_booking';
   const other = thread.otherMembers[0];
-  const displayName = thread.title ?? (isDirect && other ? other.name : 'Chat');
+  const displayName = thread.title ?? (isDirect && other ? other.name : tr('posts.chat'));
   const avatarUrl = isDirect && other ? other.avatarUrl : null;
 
   return (
-    <Pressable style={[s.threadRow, selected && s.threadRowSelected]} onPress={onPress} accessibilityRole="button" accessibilityLabel={`Select ${displayName}`} accessibilityState={{ selected }}>
+    <Pressable style={[s.threadRow, selected && s.threadRowSelected]} onPress={onPress} accessibilityRole="button" accessibilityLabel={tr('posts.select', { displayName })} accessibilityState={{ selected }}>
       <Avatar
         uri={avatarUrl}
         name={displayName}
@@ -796,14 +793,14 @@ function ThreadRow({
         </Text>
         <Text style={s.threadSub} numberOfLines={1}>
           {thread.threadType === 'trip'
-            ? 'Trip chat'
+            ? tr('posts.tripChat')
             : thread.threadType === 'circle'
-            ? 'Circle'
+            ? tr('posts.circle')
             : thread.threadType === 'group'
-            ? 'Group chat'
+            ? tr('posts.groupChat')
             : thread.threadType === 'rent_buddy_booking'
-            ? 'Travel partner chat'
-            : 'Direct message'}
+            ? tr('posts.travelPartnerChat')
+            : tr('posts.directMessage')}
         </Text>
       </View>
       {selected && (
@@ -823,7 +820,7 @@ function UserResultRow({
   onPress: () => void;
 }) {
   const handle = user.username ? `@${user.username}` : null;
-  const displayName = user.displayName ?? handle ?? 'Unknown';
+  const displayName = user.displayName ?? handle ?? tr('common.unknown');
 
   return (
     <Pressable style={s.threadRow} onPress={onPress}>
@@ -833,7 +830,7 @@ function UserResultRow({
         {handle ? <Text style={s.threadSub} numberOfLines={1}>{handle}</Text> : null}
       </View>
       <View style={s.startChatBadge}>
-        <Text style={s.startChatText}>Send</Text>
+        <Text style={s.startChatText}>{tr('common.send')}</Text>
       </View>
     </Pressable>
   );
@@ -1051,4 +1048,4 @@ const s = StyleSheet.create({
   startChatText: { fontSize: 12, fontWeight: '700', color: color.signalStrong },
 });
 
-const UNAVAILABLE = { title: 'Sharing unavailable', message: 'This post could not be shared. Check your connection or reopen the post.' };
+const UNAVAILABLE = { title: tr('posts.sharingUnavailable'), message: tr('posts.thisPostCouldNotSharedCheckConnection') };

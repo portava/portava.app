@@ -2,7 +2,7 @@ import { EventMenuFlatList, EventMenuScrollView } from '../src/features/eventMen
 import {VisibleRecommendation} from '../src/components/discovery/VisibleRecommendation.tsx';
 import { tripSearchType, useTripSearchMinute } from '../src/hooks/useTripSearchMinute.ts';
 import { RoamMediaMatches } from '../src/features/roam/RoamMediaMatches';
-import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey.ts';
+import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey.ts'; import { useOnScreen } from '../src/hooks/useIsOnScreen.ts';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   View, Text, TextInput, Pressable, StyleSheet,
@@ -35,23 +35,23 @@ import { SEARCH_FIELD_IDS } from '../src/platform/input-assistance/search/search
 import type { InputSuggestion } from '../src/platform/input-assistance/types/inputSuggestion';
 import { TripWishlistPicker, type AddToTripPayload } from '../src/components/discovery/TripWishlistPicker';
 import { usePlainBottomInset } from '../src/hooks/useBottomInset';
-import { resolveRoute, taxonomySearchTerm } from '../src/components/search/searchNav';
-import { color, space, radius, type as t } from '../src/theme/tokens';
+import { resolveRoute, taxonomySearchTerm } from '../src/components/search/searchNav'; import { searchWords, shownSearch } from '../src/components/search/searchWords';
+import { color, space, radius, type as t } from '../src/theme/tokens'; import { codeText, tr } from '../src/i18n/index.ts';
 
 type TabKey = 'all' | 'travelers' | 'events' | 'trips' | 'places' | 'hashtags';
 
 const TABS: { key: TabKey; label: string }[] = [
-  { key: 'all', label: 'All' },
-  { key: 'travelers', label: 'Travelers' },
-  { key: 'events', label: 'Events' },
-  { key: 'trips', label: 'Trips' },
-  { key: 'places', label: 'Places' },
-  { key: 'hashtags', label: 'Hashtags' },
+  { key: 'all', label: tr('common.all') },
+  { key: 'travelers', label: tr('discovery.travelers') },
+  { key: 'events', label: tr('discovery.events') },
+  { key: 'trips', label: tr('discovery.trips') },
+  { key: 'places', label: tr('discovery.places') },
+  { key: 'hashtags', label: tr('discovery.hashtags') },
 ];
 
 const VALID_TAB_KEYS = new Set<string>(TABS.map((tb) => tb.key));
 
-const RECOVERY_CHIPS_BASE = [
+const RECOVERY_CHIPS_BASE = [ // searched in English, shown by shownSearch()
   'beach events',
   'hiking spots',
   'food & restaurants',
@@ -71,12 +71,12 @@ interface FollowUpChip {
 }
 
 const FOLLOW_UP_CHIPS: FollowUpChip[] = [
-  { key: 'verified',  label: 'Only verified',      params: { intentSafety: 'true' } },
-  { key: 'social',    label: 'More social',         params: { intentSocial: 'group' } },
-  { key: 'tonight',   label: 'Tonight only',        params: { intentTime: 'tonight' } },
-  { key: 'solo',      label: 'Good for solo',       params: { intentSocial: 'solo' } },
-  { key: 'cheaper',   label: 'Cheaper options',     params: { intentBudget: 'budget' } },
-  { key: 'buddies',   label: 'Show me buddies',     params: {}, switchTab: 'travelers' },
+  { key: 'verified',  label: tr('discovery.onlyVerified'),      params: { intentSafety: 'true' } },
+  { key: 'social',    label: tr('discovery.moreSocial'),         params: { intentSocial: 'group' } },
+  { key: 'tonight',   label: tr('discovery.tonightOnly'),        params: { intentTime: 'tonight' } },
+  { key: 'solo',      label: tr('discovery.goodForSolo'),       params: { intentSocial: 'solo' } },
+  { key: 'cheaper',   label: tr('discovery.cheaperOptions'),     params: { intentBudget: 'budget' } },
+  { key: 'buddies',   label: tr('discovery.showMeBuddies'),     params: {}, switchTab: 'travelers' },
 ];
 
 // Build the merged intentParams for a given detectedIntent + active chips
@@ -104,11 +104,11 @@ export default function SearchScreen() {
   // A deep link belongs to its initial audience. Never re-submit a private
   // search under the next account, including history and Compass signals.
   const initial = initialScope.current === scope;
-  const previousScope = useRef(scope);
+  const previousScope = useRef(scope); const inFront = useOnScreen(); // router.setParams changes the page in front, so a covered one waits
   useEffect(() => {
-    if (previousScope.current !== scope && params.q) router.setParams({ q: undefined, type: undefined });
+    if (previousScope.current !== scope && params.q) { if (!inFront) return; router.setParams({ q: undefined, type: undefined }); }
     previousScope.current = scope;
-  }, [scope, params.q]);
+  }, [scope, params.q, inFront]);
   return <SearchForViewer key={scope} params={initial ? params : {}} />;
 }
 
@@ -116,7 +116,7 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
   const plainInset = usePlainBottomInset();
   const { locationState, requestLocation } = useActiveLocation();
 
-  const [query, setQuery] = useState(params.q ?? '');
+  const [query, setQuery] = useState(params.q ?? ''); const [typed, setTyped] = useState(''); // `query` is what is searched; the field shows what was typed, or the label of a ready-made search
   const [activeTab, setActiveTab] = useState<TabKey>(
     VALID_TAB_KEYS.has(params.type ?? '') ? (params.type as TabKey) : 'all',
   );
@@ -272,7 +272,7 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
       // carries are real, and showing them beats refusing them.
       if (res.data.refusal?.coverage === 'nothing') {
         if (isFirstPage) {
-          setError('Search is unavailable right now — nothing was searched, so this is not a statement about what exists.');
+          setError(tr('discovery.searchUnavailableRightNowNothingSearched'));
         }
         return;
       }
@@ -336,7 +336,7 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
       }
       setNextCursor(newCursor);
     } catch {
-      if (isFirstPage) setError('Something went wrong. Tap to retry.');
+      if (isFirstPage) setError(tr('discovery.somethingWentWrongTapRetry'));
     } finally {
       if (isFirstPage) setLoading(false);
       else setLoadingMore(false);
@@ -426,7 +426,7 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
   }
 
   function handleQueryChange(text: string) {
-    setQuery(text);
+    setQuery(searchWords(text)); setTyped(text);
     setSubmitted(false);
     // Invalidate any in-flight full search: its response guard compares
     // against activeQueryRef, so blanking it prevents a superseded request
@@ -610,7 +610,7 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
 
   return (
     <KeyboardSafeScrollView style={{ backgroundColor: color.paper }}>
-      <ScreenHeader title="Search" back />
+      <ScreenHeader title={tr('common.search')} back />
 
       {/* Search bar */}
       <View style={styles.searchBar}>
@@ -618,11 +618,11 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
         <TextInput
           ref={inputRef}
           style={styles.searchInput}
-          value={query}
+          value={searchWords(typed) === query ? typed : shownSearch(query)}
           onChangeText={handleQueryChange}
           onSubmitEditing={() => submitSearch(query)}
-          accessibilityLabel="Search travelers, trips, events and places"
-          placeholder="Search travelers, trips, events, places…"
+          accessibilityLabel={tr('discovery.searchTravelersTripsEventsPlaces')}
+          placeholder={tr('discovery.searchTravelersTripsEventsPlaces2')}
           placeholderTextColor={color.faint}
           autoFocus
           returnKeyType="search"
@@ -630,7 +630,7 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
           autoCorrect={false}
         />
         {query.length > 0 && (
-          <Pressable accessibilityRole="button" accessibilityLabel="Clear search query" onPress={clearQuery} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('discovery.clearSearchQuery')} onPress={clearQuery} hitSlop={8}>
             <X size={16} color={color.mute} />
           </Pressable>
         )}
@@ -666,7 +666,7 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
         <View style={styles.intentRow}>
           <View style={styles.intentPill}>
             <Sparkles size={10} color={color.signal} />
-            <Text style={styles.intentText}>Compass understood: {compassUnderstood}</Text>
+            <Text style={styles.intentText}>{tr('discovery.compassUnderstood', { compassUnderstood })}</Text>
           </View>
         </View>
       )}
@@ -675,7 +675,7 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
       {showTabs && timeLabel && !needsLocationForNearby && !compassUnderstood && (
         <View style={styles.timeLabelRow}>
           <View style={styles.timeLabelPill}>
-            <Text style={styles.timeLabelText}>Showing · {timeLabel}</Text>
+            <Text style={styles.timeLabelText}>{tr('discovery.showing', { timeLabel: codeText(timeLabel) })}</Text>
           </View>
         </View>
       )}
@@ -685,9 +685,9 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
         <Pressable style={styles.locationBanner} onPress={requestLocation}>
           <AlertCircle size={14} color={color.warn} />
           <Text style={styles.locationBannerText}>
-            Enable location to find nearby results
+            {tr('discovery.enableLocationFindNearbyResults')}
           </Text>
-          <Text style={styles.locationBannerAction}>Enable</Text>
+          <Text style={styles.locationBannerAction}>{tr('discovery.enable')}</Text>
         </Pressable>
       )}
 
@@ -741,7 +741,7 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
       ) : error ? (
         <Pressable style={styles.center} onPress={() => runSearch(query, activeTab)}>
           <Text style={styles.errorText}>{error}</Text>
-          <Text style={styles.retryHint}>Tap to retry</Text>
+          <Text style={styles.retryHint}>{tr('discovery.tapToRetry')}</Text>
         </Pressable>
       ) : isEmpty ? (
         /* No results — show Compass fallback + recovery chips */
@@ -751,18 +751,18 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
         >
           {partialSources ? (
             <>
-              <Text style={styles.emptyTitle}>Some of this search could not run.</Text>
+              <Text style={styles.emptyTitle}>{tr('discovery.someSearchCouldNotRun')}</Text>
               <Text style={styles.emptySub}>
-                {`Part of the search failed, so this is not a statement about what exists. Try again in a moment.`}
+                {tr('discovery.partSearchFailedSoNotStatementAbout')}
               </Text>
             </>
           ) : (
             <>
-              <Text style={styles.emptyTitle}>No results found.</Text>
+              <Text style={styles.emptyTitle}>{tr('discovery.noResultsFound')}</Text>
               <Text style={styles.emptySub}>
                 {timeLabel && !needsLocationForNearby
-                  ? `Nothing matched "${query.trim()}" · ${timeLabel}. Try a different term or filter.`
-                  : `Nothing matched "${query.trim()}". Try a different search term or filter.`}
+                  ? tr('discovery.nothingMatchedTryDifferentTermFilter', { query: shownSearch(query.trim()), timeLabel: codeText(timeLabel) })
+                  : tr('discovery.nothingMatchedTryDifferentSearchTerm', { query: shownSearch(query.trim()) })}
               </Text>
             </>
           )}
@@ -772,7 +772,7 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
             <View style={styles.compassFallbackSection}>
               <View style={styles.compassFallbackHeader}>
                 <Sparkles size={13} color={color.signal} />
-                <Text style={styles.compassFallbackTitle}>Compass Suggestions</Text>
+                <Text style={styles.compassFallbackTitle}>{tr('discovery.compassSuggestions')}</Text>
               </View>
               {compassFallbackLoading ? (
                 <ActivityIndicator size="small" color={color.signal} style={{ marginVertical: space.lg }} />
@@ -780,10 +780,10 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
                 compassFallback.map((rec) => (
                   <View key={rec.id} style={styles.compassFallbackCard}>
                     <View style={styles.compassFallbackTypeRow}>
-                      <Text style={styles.compassFallbackType}>{rec.category || rec.type}</Text>
+                      <Text style={styles.compassFallbackType}>{codeText(rec.category || rec.type)}</Text>
                     </View>
                     <Text style={styles.compassFallbackCardTitle} numberOfLines={2}>
-                      {rec.title ?? rec.type}
+                      {rec.title ?? codeText(rec.type)}
                     </Text>
                     {rec.reason ? (
                       <Text style={styles.compassFallbackReason} numberOfLines={2}>{rec.reason}</Text>
@@ -793,28 +793,28 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
               )}
 
               {/* Create Instead chips */}
-              <Text style={styles.createInsteadLabel}>Create Instead</Text>
+              <Text style={styles.createInsteadLabel}>{tr('discovery.createInstead')}</Text>
               <View style={styles.chipsRow}>
                 <Pressable
                   style={styles.chip}
                   accessibilityRole="button" onPress={() => router.push('/events/create')}
                 >
                   <PlusCircle size={12} color={color.signal} />
-                  <Text style={styles.chipText}>Create Event</Text>
+                  <Text style={styles.chipText}>{tr('discovery.createEvent')}</Text>
                 </Pressable>
                 <Pressable
                   style={styles.chip}
                   accessibilityRole="button" onPress={() => router.push('/create')}
                 >
                   <Sparkles size={12} color={color.signal} />
-                  <Text style={styles.chipText}>Post in Pulse</Text>
+                  <Text style={styles.chipText}>{tr('discovery.postInPulse')}</Text>
                 </Pressable>
                 <Pressable
                   style={styles.chip}
                   onPress={() => handleTabChange('travelers')}
                 >
                   <Zap size={12} color={color.signal} />
-                  <Text style={styles.chipText}>Find Buddies</Text>
+                  <Text style={styles.chipText}>{tr('discovery.findBuddies')}</Text>
                 </Pressable>
                 <Pressable
                   style={styles.chip}
@@ -826,7 +826,7 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
                   }}
                 >
                   <MapPin size={12} color={color.signal} />
-                  <Text style={styles.chipText}>Choose Another City</Text>
+                  <Text style={styles.chipText}>{tr('discovery.chooseAnotherCity')}</Text>
                 </Pressable>
               </View>
             </View>
@@ -841,7 +841,7 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
                   onPress={() => submitSearch('travelers nearby')}
                 >
                   <MapPin size={12} color={color.onInk} />
-                  <Text style={[styles.chipText, { color: color.onInk }]}>Search nearby</Text>
+                  <Text style={[styles.chipText, { color: color.onInk }]}>{tr('discovery.searchNearby')}</Text>
                 </Pressable>
               )}
               {!locationGranted && (
@@ -850,7 +850,7 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
                   onPress={requestLocation}
                 >
                   <MapPin size={12} color={color.onInk} />
-                  <Text style={[styles.chipText, { color: color.onInk }]}>Enable location</Text>
+                  <Text style={[styles.chipText, { color: color.onInk }]}>{tr('discovery.enableLocation')}</Text>
                 </Pressable>
               )}
               <Pressable
@@ -858,14 +858,14 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
                 onPress={() => router.push('/(tabs)/ai' as any)}
               >
                 <Zap size={12} color={color.signal} />
-                <Text style={styles.chipText}>Ask Compass</Text>
+                <Text style={styles.chipText}>{tr('discovery.askCompass')}</Text>
               </Pressable>
             </View>
           )}
 
           {compassFallback.length === 0 && !compassFallbackLoading && (
             <>
-              <Text style={[styles.chipsLabel, { marginTop: space.xl }]}>Try searching for</Text>
+              <Text style={[styles.chipsLabel, { marginTop: space.xl }]}>{tr('discovery.trySearchingFor')}</Text>
               <View style={styles.chipsRow}>
                 {recoveryChips.slice(0, 4).map((chip) => (
                   <Pressable
@@ -873,7 +873,7 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
                     style={styles.chip}
                     onPress={() => submitSearch(chip)}
                   >
-                    <Text style={styles.chipText}>{chip}</Text>
+                    <Text style={styles.chipText}>{shownSearch(chip)}</Text>
                   </Pressable>
                 ))}
               </View>
@@ -889,9 +889,9 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
           {historyLoaded && recentSearches.length > 0 && (
             <View style={styles.historySection}>
               <View style={styles.historyHeader}>
-                <Text style={styles.historyTitle}>Recent</Text>
-                <Pressable accessibilityRole="button" accessibilityLabel="Clear all recent searches" onPress={handleClearAllHistory} hitSlop={8}>
-                  <Text style={styles.clearAll}>Clear all</Text>
+                <Text style={styles.historyTitle}>{tr('discovery.recent')}</Text>
+                <Pressable accessibilityRole="button" accessibilityLabel={tr('discovery.clearAllRecentSearches')} onPress={handleClearAllHistory} hitSlop={8}>
+                  <Text style={styles.clearAll}>{tr('common.clearAll')}</Text>
                 </Pressable>
               </View>
               {recentSearches.map((item) => (
@@ -899,16 +899,16 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
                   <Pressable
                     style={styles.repeatSearch}
                     accessibilityRole="button"
-                    accessibilityLabel={`Search again for ${item.query}`}
+                    accessibilityLabel={tr('discovery.searchAgainFor', { query: shownSearch(item.query) })}
                     onPress={() => handlePickRecent(item)}
                   >
                     <Clock size={14} color={color.mute} />
-                    <Text style={styles.historyRowText} numberOfLines={1}>{item.query}</Text>
+                    <Text style={styles.historyRowText} numberOfLines={1}>{shownSearch(item.query)}</Text>
                   </Pressable>
                   <Pressable
                     style={styles.removeSearch}
                     accessibilityRole="button"
-                    accessibilityLabel={`Remove ${item.query} from recent searches`}
+                    accessibilityLabel={tr('discovery.removeFromRecentSearches', { query: shownSearch(item.query) })}
                     onPress={() => handleClearOneHistory(item.id)}
                   >
                     <X size={14} color={color.faint} />
@@ -922,25 +922,25 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
             <View style={[styles.center, { paddingVertical: space.xl, gap: space.sm }]}>
               <Search size={36} color={color.haze} />
               <Text style={{ ...t.small, color: color.mute, textAlign: 'center' }}>
-                No search history yet — try searching for a traveler, trip, or place.
+                {tr('discovery.noSearchHistoryYetTrySearchingTraveler')}
               </Text>
             </View>
           )}
 
           {recentSearches.length > 0 && (
             <View style={styles.historySection}>
-              <Text style={styles.historyTitle}>Try searching for</Text>
+              <Text style={styles.historyTitle}>{tr('discovery.trySearchingFor')}</Text>
               <View style={[styles.chipsRow, { marginTop: space.sm }]}>
                 {locationGranted && (
                   <Pressable style={[styles.chip, styles.chipPrimary]} onPress={() => submitSearch('travelers nearby')}>
                     <MapPin size={12} color={color.onInk} />
-                    <Text style={[styles.chipText, { color: color.onInk }]}>Travelers nearby</Text>
+                    <Text style={[styles.chipText, { color: color.onInk }]}>{tr('discovery.travelersNearby')}</Text>
                   </Pressable>
                 )}
                 {recoveryChips.map((chip) => (
                   <Pressable key={chip} style={styles.chip} onPress={() => submitSearch(chip)}>
                     <Zap size={12} color={color.signal} />
-                    <Text style={styles.chipText}>{chip}</Text>
+                    <Text style={styles.chipText}>{shownSearch(chip)}</Text>
                   </Pressable>
                 ))}
               </View>
@@ -973,7 +973,7 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
             ) : results.length > 0 ? (
               /* Follow-up filter chips — re-query backend when toggled */
               <View style={styles.followUpSection}>
-                <Text style={styles.followUpLabel}>Refine results</Text>
+                <Text style={styles.followUpLabel}>{tr('discovery.refineResults')}</Text>
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}

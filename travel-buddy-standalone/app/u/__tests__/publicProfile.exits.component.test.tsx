@@ -316,7 +316,7 @@ it('a block acknowledged under another screen exits only when the profile is in 
 it('a chat that could not be opened is explained in the words of the app, not of the server', async () => {
   mockNav.stack = [HERE];
   const { openDirectThread } = jest.requireMock('../../../src/services/messaging');
-  openDirectThread.mockResolvedValueOnce({ ok: false, data: null, errorKind: 'forbidden', message: 'This user requires a message request first. Use POST /api/users/:userId/message-request.' });
+  openDirectThread.mockResolvedValueOnce({ ok: false, data: null, errorKind: 'forbidden', reason: 'message_request_required', message: 'This user requires a message request first. Use POST /api/users/:userId/message-request.' });
   mockUsePublicPassport.mockReturnValue(hookState(profile({})));
   await render(<PublicPassportScreen />);
   await fireEvent.press(await screen.findByText('Message'));

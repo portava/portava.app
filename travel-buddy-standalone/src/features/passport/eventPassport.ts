@@ -21,7 +21,7 @@
  *     re-checks expiry on every resolve regardless of what the client believes.
  */
 import { isSupabaseConfigured } from '../../lib/supabase.ts';
-import { freshToken as freshApiToken } from '../../services/apiToken.ts';
+import { freshToken as freshApiToken } from '../../services/apiToken.ts'; import { tr } from '../../i18n/index.ts'; import { networkText } from '../../lib/tripEventWords.ts';
 
 function apiBase(): string { return process.env.EXPO_PUBLIC_API_BASE_URL ?? ''; }
 
@@ -102,7 +102,7 @@ async function call<T>(
 ): Promise<EventPassportResult<T>> {
   if (!isSupabaseConfigured || !apiBase()) return disabled<T>();
   const token = await freshApiToken();
-  if (!token) return failed<T>('Not signed in', false);
+  if (!token) return failed<T>(tr('events.notSignedIn'), false);
   try {
     const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
     if (init.body !== undefined) headers['Content-Type'] = 'application/json';
@@ -116,10 +116,10 @@ async function call<T>(
     // The server's explicit "capability is off" envelope.
     if (body && body.enabled === false) return disabled<T>();
     const data = pick(body);
-    if (data === BAD_SHAPE) return failed<T>('Unexpected response', true);
+    if (data === BAD_SHAPE) return failed<T>('Unexpected response', true); // i18n-ignore: the screens say this in their own words
     return { ok: true, enabled: true, data };
   } catch (e) {
-    return failed<T>(e instanceof Error ? e.message : 'Network error', true);
+    return failed<T>(networkText(e), true);
   }
 }
 

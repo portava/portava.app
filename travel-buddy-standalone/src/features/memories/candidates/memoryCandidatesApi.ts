@@ -12,7 +12,7 @@
  * said with Try again. A failed read is never "no suggestions".
  */
 import { detailSession, type MemoryDetailAccess } from '../../../services/memoryOwnerRequest.ts';
-import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts';
+import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface MemoryCandidate {
   id: string;
@@ -44,21 +44,21 @@ async function send<T extends object>(method: 'GET' | 'POST', path: string, pick
       headers: opts?.headers, body: opts?.body,
     });
     const json = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-    const message = typeof json?.message === 'string' && json.message ? json.message : 'Something went wrong. Please try again.';
+    const message = typeof json?.message === 'string' && json.message ? json.message : tr('common.somethingWentWrongPleaseTryAgain');
     if (!res.ok) {
       if (json?.error === 'feature_disabled') return { ok: false, kind: 'not_deployed', message };
-      if (res.status === 401 || res.status === 403) return { ok: false, kind: 'access_lost', message: 'Reopen your Memories to check access.' };
+      if (res.status === 401 || res.status === 403) return { ok: false, kind: 'access_lost', message: tr('memories.reopenMemoriesCheckAccess') };
       if (res.status === 404) return { ok: false, kind: 'not_found', message };
       if (res.status === 409) return { ok: false, kind: 'conflict', message };
       return { ok: false, kind: 'unavailable', message };
     }
     const picked = json && typeof json === 'object' ? pick(json) : null;
-    if (!picked) return { ok: false, kind: 'unavailable', message: 'The server answered in a shape this app does not understand.' };
+    if (!picked) return { ok: false, kind: 'unavailable', message: tr('memories.theServerAnsweredShapeAppDoesNot') };
     return { ok: true, ...picked };
   } catch (e) {
     const m = (e instanceof Error ? e.message : String(e)).toLowerCase();
     const offline = m.includes('network request failed') || m.includes('failed to fetch') || m.includes('networkerror') || m.includes('load failed');
-    return { ok: false, kind: offline ? 'network_unreachable' : 'unavailable', message: offline ? 'You appear to be offline.' : 'Something went wrong. Please try again.' };
+    return { ok: false, kind: offline ? 'network_unreachable' : 'unavailable', message: offline ? tr('memories.youAppearOffline') : tr('common.somethingWentWrongPleaseTryAgain') };
   }
 }
 

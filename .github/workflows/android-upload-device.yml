@@ -2,7 +2,7 @@ name: Android upload (device)
 
 # Builds the COMPLETE Expo Android app (prebuild, Expo Gradle plugin, C++ and
 # Rust) and runs the background upload module on an emulator:
-#   1. the module's six instrumentation tests,
+#   1. the module's seven instrumentation tests,
 #   2. a launch of the real app entry,
 #   3. JavaScript → bridge → service → a real Supabase Storage server.
 # Storage runs inside the job. No repository secret or hosted project is used.
@@ -188,7 +188,7 @@ jobs:
             sleep 3
           done
           "$adb" -s emulator-5554 shell input keyevent 82
-      - name: Six instrumentation tests
+      - name: Seven instrumentation tests
         run: |
           set -euo pipefail
           curl -fsSL -o "$RUNNER_TEMP/gradle.zip" https://services.gradle.org/distributions/gradle-8.13-bin.zip

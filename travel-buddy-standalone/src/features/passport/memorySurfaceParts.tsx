@@ -7,19 +7,19 @@
 import React from 'react';
 import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
-import { ArrowLeft, AlertTriangle } from 'lucide-react-native';
+import { AlertTriangle } from 'lucide-react-native'; import { ArrowLeft } from '../../components/icons/directional.tsx';
 import { color, space, radius, type as t, avatar, icon } from '../../theme/tokens.ts';
-import type { MemorySurfaceError } from '../../services/compassMemorySurfaces.ts';
+import type { MemorySurfaceError } from '../../services/compassMemorySurfaces.ts'; import { tr } from '../../i18n/index.ts';
 
 export function MemoryHeader({ title, Icon }: { title: string; Icon: React.ComponentType<{ size?: number; color?: string }> }) {
   return (
     <View style={ms.header}>
-      <Pressable style={ms.backBtn} onPress={() => router.back()} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
+      <Pressable style={ms.backBtn} onPress={() => router.back()} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr('common.goBack')}>
         <ArrowLeft size={icon.s20} color={color.ink} />
       </Pressable>
       <View style={ms.titleRow}>
         <Icon size={icon.s16} color={color.deep} />
-        <Text style={ms.title} numberOfLines={1}>{title}</Text>
+        <Text style={ms.title} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{title}</Text>
       </View>
       <View style={ms.backBtn} />
     </View>
@@ -37,10 +37,10 @@ export function MemoryLoading({ label }: { label: string }) {
 /** Copy for a failed request. A failure is never shown as an empty surface. */
 export function errorCopy(error: MemorySurfaceError, message?: string): string {
   switch (error) {
-    case 'network': return 'Check your connection and try again.';
-    case 'unauthenticated': return 'Sign in again to see this.';
-    case 'not_configured': return 'This build is not connected to the Portava server.';
-    default: return message ?? 'Portava could not load this right now. Please try again.';
+    case 'network': return tr('common.checkConnectionTryAgain');
+    case 'unauthenticated': return tr('memories.signAgainSee');
+    case 'not_configured': return tr('memories.thisBuildNotConnectedPortavaServer');
+    default: return message ?? tr('memories.portavaCouldNotLoadRightNowPlease');
   }
 }
 
@@ -51,8 +51,8 @@ export function MemoryError({ title, message, onRetry, testID }: { title: string
       <Text style={ms.centerTitle}>{title}</Text>
       <Text style={ms.centerText}>{message}</Text>
       {onRetry ? (
-        <Pressable style={ms.retryBtn} onPress={onRetry} accessibilityRole="button" accessibilityLabel="Try again">
-          <Text style={ms.retryText}>Try again</Text>
+        <Pressable style={ms.retryBtn} onPress={onRetry} accessibilityRole="button" accessibilityLabel={tr('common.tryAgain')}>
+          <Text style={ms.retryText}>{tr('common.tryAgain')}</Text>
         </Pressable>
       ) : null}
     </View>
@@ -66,8 +66,8 @@ export function UnavailableNotice({ text, onRetry, testID }: { text: string; onR
       <AlertTriangle size={icon.s14} color={color.warn} />
       <Text style={ms.noticeText}>{text}</Text>
       {onRetry ? (
-        <Pressable onPress={onRetry} hitSlop={8} accessibilityRole="button" accessibilityLabel="Try again">
-          <Text style={ms.noticeAction}>Retry</Text>
+        <Pressable onPress={onRetry} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr('common.tryAgain')}>
+          <Text style={ms.noticeAction}>{tr('common.retry')}</Text>
         </Pressable>
       ) : null}
     </View>

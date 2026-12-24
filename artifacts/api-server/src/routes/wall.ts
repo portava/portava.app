@@ -1501,9 +1501,9 @@ router.get(
 
     const body: WallResponse = {
       mode,
-      sessionIntent,
-      liveForYou: wallLiveStripForViewer(liveForYou, items.map((it) => it.place ?? merged.placeByObject.get(it.canonicalObjectId)), user.id), // census-media §43: built as before, then a strip item about a place ONLY withheld posts on this page point at is dropped
-      items: wallItemsForViewer(items, user.id), // census-media §43: ranked, diversified and threaded as before; only then does a non-owner lose a withheld post's place, its place actions and its place-anchored thread
+      sessionIntent: intentForReader(requestLocale(req), sessionIntent),
+      liveForYou: liveStripForReader(requestLocale(req), wallLiveStripForViewer(liveForYou, items.map((it) => it.place ?? merged.placeByObject.get(it.canonicalObjectId)), user.id)), // census-media §43: built as before, then a strip item about a place ONLY withheld posts on this page point at is dropped
+      items: wallItemsForReader(requestLocale(req), wallItemsForViewer(items, user.id)), // census-media §43: ranked, diversified and threaded as before; only then does a non-owner lose a withheld post's place, its place actions and its place-anchored thread
       nextCursor,
       resumeCursor:catalogPage?.resumeCursor,
       caughtUp,
@@ -1577,7 +1577,7 @@ router.get(
     // the same empty array is the worst possible place for the two to be
     // indistinguishable. `degraded` is omitted when nothing failed (§34).
     res.status(200).json({
-      liveForYou: wallLiveStripForViewer(liveStrip.items, liveRefs, user.id), // census-media §43: as on GET /wall
+      liveForYou: liveStripForReader(requestLocale(req), wallLiveStripForViewer(liveStrip.items, liveRefs, user.id)), // census-media §43: as on GET /wall
       degraded: liveStrip.failed ? (["live"] satisfies WallLane[]) : undefined,
       generatedAt: new Date().toISOString(),
     });
@@ -1619,7 +1619,7 @@ router.post(
     const viewer = await loadViewerContext(sc, user.id);
     const intent = await parseIntent(sc, user.id, parsed.data.text, { city: viewer.currentCity });
     await setStoredIntent(sc, user.id, intent, parsed.data.text);
-    res.status(200).json({ sessionIntent: intent, intentResolution: intent.resolution }); // W71: see IntentResolution
+    res.status(200).json({ sessionIntent: intentForReader(requestLocale(req), intent), intentResolution: intent.resolution }); // W71: see IntentResolution
   }),
 );
 
@@ -1762,7 +1762,7 @@ router.get(
     // §34 still returns the empty row; it just no longer PRETENDS the row is
     // empty because nobody posted. An absent `degraded` is the positive claim.
     res.status(200).json({
-      items: row.items,
+      items: quickMediaForReader(requestLocale(req), row.items),
       degraded: row.failed ? (["quick_media"] satisfies WallLane[]) : undefined,
       generatedAt: new Date().toISOString(),
     });
@@ -2071,3 +2071,5 @@ async function readFollowedSpine(
       everyAuthorRead && pages.every((p) => p.length < CANDIDATE_FETCH) && merged.length <= CANDIDATE_FETCH,
   };
 }
+import { requestLocale } from "../i18n/index.js";
+import { intentForReader, liveStripForReader, quickMediaForReader, wallItemsForReader } from "../services/wall/wallTexts.js";

@@ -5,16 +5,16 @@
  * other. The screen says what is wrong and what to do; it names no secret.
  */
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native'; import { tr } from '../i18n/index.ts';
 
 export function DeploymentMisconfiguredScreen({ problem }: { problem: string }) {
   return (
     <View style={s.root} accessibilityRole="alert" testID="deployment-misconfigured">
-      <Text style={s.title}>This build is misconfigured</Text>
+      <Text style={s.title}>{tr('ui.thisBuildIsMisconfigured')}</Text>
       <Text style={s.body}>{problem}</Text>
       <Text style={s.body}>
-        Portava will not start, so nothing is sent to the wrong place. Please install the correct build, or tell
-        the Portava team which build you have.
+        {tr('ui.portavaWillNotStartSoNothingSent')
+}
       </Text>
     </View>
   );

@@ -24,7 +24,7 @@ import { listMyTrips, type TripRow } from '../../../services/trips.ts';
 import {
   listMemoryCandidates, detectMemoryCandidates, confirmMemoryCandidate, rejectMemoryCandidate,
   type MemoryCandidate, type CandidatesFailure,
-} from './memoryCandidatesApi.ts';
+} from './memoryCandidatesApi.ts'; import { formatDate, formatTime, joinDateTime, placeWithCountry, tr as trText } from '../../../i18n/index.ts';
 
 type State =
   | { s: 'loading' }
@@ -35,9 +35,9 @@ type State =
 type Trips = { s: 'closed' } | { s: 'loading' } | { s: 'error' } | { s: 'ok'; trips: TripRow[] };
 
 function range(c: MemoryCandidate): string {
-  const d = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-  const tm = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  return c.endedAt ? `${d(c.startedAt)}, ${tm(c.startedAt)}–${tm(c.endedAt)}` : `${d(c.startedAt)}, ${tm(c.startedAt)}`;
+  const d = (iso: string) => formatDate(iso, { month: 'short', day: 'numeric', year: 'numeric' });
+  const tm = (iso: string) => formatTime(iso, { hour: 'numeric', minute: '2-digit' });
+  return joinDateTime(d(c.startedAt), c.endedAt ? `${tm(c.startedAt)}–${tm(c.endedAt)}` : tm(c.startedAt));
 }
 
 export function CandidateInbox({ access }: { access: MemoryDetailAccess }) {
@@ -94,11 +94,11 @@ export function CandidateInbox({ access }: { access: MemoryDetailAccess }) {
     if (!access.isCurrent()) return;
     inFlight.current = null;
     setBusy(null);
-    if (!r.ok) { retire(r); Alert.alert('Could not look through that trip', r.message); return; }
+    if (!r.ok) { retire(r); Alert.alert(trText('memories.couldNotLookThroughTrip'), r.message); return; }
     setTrips({ s: 'closed' });
     const fresh = r.report.candidates.filter((c) => c.created).length;
     const undated = r.report.capturesWithoutTime;
-    setFound(`${fresh === 0 ? 'No new suggestions' : `${fresh} new suggestion${fresh === 1 ? '' : 's'}`} from that trip.${undated > 0 ? ` ${undated} photo${undated === 1 ? ' has' : 's have'} no capture time and could not be placed.` : ''}`);
+    setFound([fresh === 0 ? trText('memories.noNewSuggestionsFromThatTrip') : trText('memories.newSuggestionsFromThatTrip', { count: fresh }), undated > 0 && trText('memories.photosHaveNoCaptureTimeCouldNot', { count: undated })].filter(Boolean).join(' '));
     await load();
   }, [load, access, retire]);
 
@@ -110,7 +110,7 @@ export function CandidateInbox({ access }: { access: MemoryDetailAccess }) {
     if (!access.isCurrent()) return;
     inFlight.current = null;
     setBusy(null);
-    if (!r.ok) { retire(r, c.id); Alert.alert('Could not keep this', r.message); return; }
+    if (!r.ok) { retire(r, c.id); Alert.alert(trText('memories.couldNotKeepThis'), r.message); return; }
     setState(prev => prev.s === 'ok' ? { ...prev, candidates: prev.candidates.filter(x => x.id !== c.id) } : prev);
     router.push(`/memory/${r.memoryId}` as never);
   }, [access, retire]);
@@ -123,7 +123,7 @@ export function CandidateInbox({ access }: { access: MemoryDetailAccess }) {
     if (!access.isCurrent()) return;
     inFlight.current = null;
     setBusy(null);
-    if (!r.ok) { retire(r, c.id); Alert.alert('Could not dismiss this', r.message); return; }
+    if (!r.ok) { retire(r, c.id); Alert.alert(trText('memories.couldNotDismissThis'), r.message); return; }
     setState((prev) => (prev.s === 'ok' ? { s: 'ok', candidates: prev.candidates.filter((x) => x.id !== c.id) } : prev));
   }, [access, retire]);
 
@@ -132,9 +132,9 @@ export function CandidateInbox({ access }: { access: MemoryDetailAccess }) {
   if (state.s === 'error') {
     return (
       <View style={s.wrap} testID="candidates-error">
-        <Text style={s.note}>Could not check for memory suggestions. {state.message}</Text>
-        <Pressable onPress={load} testID="candidates-retry" accessibilityRole="button" accessibilityLabel="Try again">
-          <Text style={s.link}>Try again</Text>
+        <Text style={s.note}>{trText('memories.couldNotCheckMemorySuggestions', { message: state.message })}</Text>
+        <Pressable onPress={load} testID="candidates-retry" accessibilityRole="button" accessibilityLabel={trText('common.tryAgain')}>
+          <Text style={s.link}>{trText('common.tryAgain')}</Text>
         </Pressable>
       </View>
     );
@@ -144,25 +144,25 @@ export function CandidateInbox({ access }: { access: MemoryDetailAccess }) {
     <View style={s.wrap} testID="candidates">
       <View style={s.headRow}>
         <Sparkles size={16} color={color.deep} />
-        <Text style={s.heading}>Memories to review</Text>
+        <Text style={s.heading}>{trText('memories.memoriesToReview')}</Text>
       </View>
-      <Text style={s.note}>Only you see these. Nothing becomes a Memory until you keep it.</Text>
+      <Text style={s.note}>{trText('memories.onlySeeTheseNothingBecomesMemoryUntil')}</Text>
       {state.candidates.map((c) => (
         <View key={c.id} style={s.card} testID={`candidate-${c.id}`}>
           <Text style={s.body}>{range(c)}</Text>
-          {c.state === 'interrupted' ? <Text style={s.note} testID={`candidate-interrupted-${c.id}`}>You kept this and it did not finish saving. Keep finishes it.</Text> : null}
-          <Text style={s.note}>{[c.city, c.country].filter(Boolean).join(', ') || 'Place not known'} · {c.captureCount} photo{c.captureCount === 1 ? '' : 's'}</Text>
+          {c.state === 'interrupted' ? <Text style={s.note} testID={`candidate-interrupted-${c.id}`}>{trText('memories.youKeptDidNotFinishSavingKeep')}</Text> : null}
+          <Text style={s.note}>{trText('memories.photos2', { count: c.captureCount, value: placeWithCountry(c.city, c.country) || trText('memories.placeNotKnown') })}</Text>
           {c.previewUrls.length > 0 ? (
             <View style={s.previews}>
               {c.previewUrls.map((u) => <CachedImage key={u} source={{ uri: u }} style={s.thumb} resizeMode="cover" />)}
             </View>
           ) : null}
           <View style={s.row}>
-            <Pressable style={s.primary} onPress={() => { void keep(c); }} disabled={busy !== null} testID={`candidate-keep-${c.id}`} accessibilityRole="button" accessibilityLabel="Keep as a Memory">
-              {busy === c.id ? <ActivityIndicator size="small" color={color.onInk} /> : <Text style={s.primaryText}>Keep</Text>}
+            <Pressable style={s.primary} onPress={() => { void keep(c); }} disabled={busy !== null} testID={`candidate-keep-${c.id}`} accessibilityRole="button" accessibilityLabel={trText('memories.keepAsAMemory')}>
+              {busy === c.id ? <ActivityIndicator size="small" color={color.onInk} /> : <Text style={s.primaryText}>{trText('memories.keep')}</Text>}
             </Pressable>
-            <Pressable style={s.secondary} onPress={() => { void dismiss(c); }} disabled={busy !== null} testID={`candidate-dismiss-${c.id}`} accessibilityRole="button" accessibilityLabel="Dismiss this suggestion">
-              <Text style={s.secondaryText}>Dismiss</Text>
+            <Pressable style={s.secondary} onPress={() => { void dismiss(c); }} disabled={busy !== null} testID={`candidate-dismiss-${c.id}`} accessibilityRole="button" accessibilityLabel={trText('memories.dismissThisSuggestion')}>
+              <Text style={s.secondaryText}>{trText('common.dismiss')}</Text>
             </Pressable>
           </View>
         </View>
@@ -170,22 +170,22 @@ export function CandidateInbox({ access }: { access: MemoryDetailAccess }) {
       {found ? <Text style={s.note} testID="candidates-found">{found}</Text> : null}
       {trips.s === 'closed' ? (
         <Pressable onPress={() => { void openTrips(); }} disabled={busy !== null} testID="candidates-find" accessibilityRole="button">
-          <Text style={s.link}>Find memories from a trip</Text>
+          <Text style={s.link}>{trText('memories.findMemoriesFromTrip')}</Text>
         </Pressable>
       ) : trips.s === 'loading' ? (
         <ActivityIndicator size="small" color={color.signal} />
       ) : trips.s === 'error' ? (
         <View testID="candidates-trips-error">
-          <Text style={s.note}>Your trips could not be loaded.</Text>
-          <Pressable onPress={() => { void openTrips(); }} accessibilityRole="button"><Text style={s.link}>Try again</Text></Pressable>
+          <Text style={s.note}>{trText('memories.yourTripsCouldNotLoaded')}</Text>
+          <Pressable onPress={() => { void openTrips(); }} accessibilityRole="button"><Text style={s.link}>{trText('common.tryAgain')}</Text></Pressable>
         </View>
       ) : trips.trips.length === 0 ? (
-        <Text style={s.note} testID="candidates-no-trips">You have no trips with dates to look through.</Text>
+        <Text style={s.note} testID="candidates-no-trips">{trText('memories.youHaveNoTripsDatesLookThrough')}</Text>
       ) : (
         <View testID="candidates-trips">
           {trips.trips.map((tr) => (
             <Pressable key={tr.id} onPress={() => { void detect(tr.id); }} disabled={busy !== null} testID={`candidates-trip-${tr.id}`} accessibilityRole="button">
-              <Text style={s.link}>{busy === `detect:${tr.id}` ? 'Looking…' : tr.title}</Text>
+              <Text style={s.link}>{busy === `detect:${tr.id}` ? trText('memories.looking') : tr.title}</Text>
             </Pressable>
           ))}
         </View>

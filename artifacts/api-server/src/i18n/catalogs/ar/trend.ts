@@ -1,0 +1,33 @@
+import type { trend as en } from "../en/trend.js";
+import type { Translation } from "../../index.js";
+
+export const trend: Translation<typeof en> = {
+  emerging: "جديد هنا وبدأ يلفت الانتباه.",
+  emergingTrips: "جديد هنا ويضيفه إلى رحلاتهم عدة أشخاص لا صلة بينهم.",
+  emergingTripsIn: "جديد في {area} ويضيفه إلى رحلاتهم عدة أشخاص لا صلة بينهم.",
+  emergingSaves: "جديد هنا ويحفظه عدة أشخاص لا صلة بينهم.",
+  emergingSavesIn: "جديد في {area} ويحفظه عدة أشخاص لا صلة بينهم.",
+  emergingGroups: "بدأ يبرز لدى عدة مجموعات مستقلة من الناس.",
+  emergingGroupsIn: "بدأ يبرز في {area} لدى عدة مجموعات مستقلة من الناس.",
+  trending: "ازداد الإقبال عليه محليًا في اليومين الأخيرين.",
+  trendingTrips: "أُضيف كثيرًا إلى الرحلات في اليومين الأخيرين.",
+  trendingTripsIn: "أُضيف كثيرًا إلى الرحلات في {area} في اليومين الأخيرين.",
+  trendingSaves: "حُفظ أكثر من المعتاد في اليومين الأخيرين.",
+  trendingSavesIn: "حُفظ أكثر من المعتاد في {area} في اليومين الأخيرين.",
+  trendingGroups: "ازداد الإقبال عليه لدى مجموعات مستقلة في اليومين الأخيرين.",
+  trendingGroupsIn: "ازداد الإقبال عليه في {area} لدى مجموعات مستقلة في اليومين الأخيرين.",
+  establishedTrips: "يُضاف باستمرار إلى الرحلات، وليس هذا الأسبوع فقط.",
+  establishedTripsIn: "يُضاف باستمرار إلى الرحلات في {area}، وليس هذا الأسبوع فقط.",
+  establishedSaves: "يُحفظ باستمرار، وليس هذا الأسبوع فقط.",
+  establishedSavesIn: "يُحفظ باستمرار في {area}، وليس هذا الأسبوع فقط.",
+  established: "مزدحم هنا باستمرار، وليس هذا الأسبوع فقط.",
+  establishedIn: "مزدحم باستمرار في {area}، وليس هذا الأسبوع فقط.",
+  cooling: "أهدأ مما كان عليه مؤخرًا.",
+  coolingIn: "أهدأ في {area} مما كان عليه مؤخرًا.",
+  rediscoveredTrips: "عاد يُضاف إلى الرحلات بعد فترة هدوء.",
+  rediscoveredTripsIn: "عاد يُضاف إلى الرحلات في {area} بعد فترة هدوء.",
+  rediscoveredSaves: "عاد يُحفظ بعد فترة هدوء.",
+  rediscoveredSavesIn: "عاد يُحفظ في {area} بعد فترة هدوء.",
+  rediscovered: "عاد يلفت الانتباه بعد فترة هدوء.",
+  rediscoveredIn: "عاد يلفت الانتباه في {area} بعد فترة هدوء.",
+};

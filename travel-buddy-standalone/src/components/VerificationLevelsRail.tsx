@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, ScrollView, StyleSheet, Pressable } from 'react-native';
 import { ShieldCheck, Shield } from 'lucide-react-native';
 import { color, space, radius, dot } from '../theme/tokens.ts';
-import { VERIFY_TEAL, VERIFY_TEAL_DIM, VERIFY_TEAL_BG } from './PassportVerificationStamp.tsx';
+import { VERIFY_TEAL, VERIFY_TEAL_DIM, VERIFY_TEAL_BG } from './PassportVerificationStamp.tsx'; import { tr } from '../i18n/index.ts';
 
 export interface VerificationLevelStatus {
   basicVerified: boolean;
@@ -25,7 +25,7 @@ function LevelCard({ icon, label, subtitle, statusLabel, active }: LevelCardProp
       <View style={[s.iconWrap, active && s.iconWrapActive]}>
         {icon}
       </View>
-      <Text style={s.label} numberOfLines={1}>{label}</Text>
+      <Text style={s.label} numberOfLines={2}>{label}</Text>
       <Text style={s.subtitle} numberOfLines={2}>{subtitle}</Text>
       <View style={s.statusRow}>
         <View style={[s.statusDot, active && s.statusDotActive]} />
@@ -46,10 +46,10 @@ export function VerificationLevelsRail({ levels, onLearnMore }: Props) {
   return (
     <View style={s.section}>
       <View style={s.header}>
-        <Text style={s.sectionTitle}>Verification Levels</Text>
+        <Text style={s.sectionTitle}>{tr('intel.verificationLevels')}</Text>
         {onLearnMore ? (
           <Pressable onPress={onLearnMore} hitSlop={8}>
-            <Text style={s.learnMore}>Learn more</Text>
+            <Text style={s.learnMore}>{tr('common.learnMore')}</Text>
           </Pressable>
         ) : null}
       </View>
@@ -60,30 +60,30 @@ export function VerificationLevelsRail({ levels, onLearnMore }: Props) {
       >
         <LevelCard
           icon={<ShieldCheck size={18} color={levels.basicVerified ? VERIFY_TEAL : color.mute} strokeWidth={1.5} />}
-          label="Basic Verified"
-          subtitle="ID & selfie verified"
-          statusLabel={levels.basicVerified ? 'Verified' : 'Not started'}
+          label={tr('intel.basicVerified')}
+          subtitle={tr('intel.idSelfieVerified')}
+          statusLabel={levels.basicVerified ? tr('intel.verified') : tr('intel.notStarted')}
           active={levels.basicVerified}
         />
         <LevelCard
           icon={<ShieldCheck size={18} color={levels.trustedTraveler ? VERIFY_TEAL : color.mute} strokeWidth={1.5} />}
-          label="Trusted Traveler"
-          subtitle="Home country locked"
-          statusLabel={levels.trustedTraveler ? 'All good' : 'Locked'}
+          label={tr('intel.trustedTraveler')}
+          subtitle={tr('intel.homeCountryLocked')}
+          statusLabel={levels.trustedTraveler ? tr('intel.allGood') : tr('intel.locked')}
           active={levels.trustedTraveler}
         />
         <LevelCard
           icon={<Shield size={18} color={levels.hostVerified ? '#8B5CF6' : color.mute} strokeWidth={1.5} />}
-          label="Host Verified"
-          subtitle="For event hosts"
-          statusLabel={levels.hostVerified ? 'Verified' : 'Not active'}
+          label={tr('intel.hostVerified')}
+          subtitle={tr('intel.forEventHosts')}
+          statusLabel={levels.hostVerified ? tr('intel.verified') : tr('intel.notActive')}
           active={levels.hostVerified}
         />
         <LevelCard
           icon={<Shield size={18} color={levels.buddyVerified ? color.warn : color.mute} strokeWidth={1.5} />}
-          label="Buddy Verified"
-          subtitle="For Rent a Buddy"
-          statusLabel={levels.buddyVerified ? 'Verified' : 'Not active'}
+          label={tr('intel.buddyVerified')}
+          subtitle={tr('intel.forRentABuddy')}
+          statusLabel={levels.buddyVerified ? tr('intel.verified') : tr('intel.notActive')}
           active={levels.buddyVerified}
         />
       </ScrollView>

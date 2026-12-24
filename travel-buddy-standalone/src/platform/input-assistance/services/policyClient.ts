@@ -27,7 +27,7 @@ export type {
   PolicyFetchFail,
   PolicyFetchResult,
 } from './policySync.ts';
-import type { PolicyFetchResult } from './policySync.ts';
+import type { PolicyFetchResult } from './policySync.ts'; import { tr } from '../../../i18n/index.ts';
 
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -48,13 +48,13 @@ function isUnavailableStatus(status: number): boolean {
  */
 export async function fetchInputPolicies(signal?: AbortSignal): Promise<PolicyFetchResult> {
   const base = apiBase();
-  if (!base) return { ok: false, unavailable: true, error: 'API not configured' };
+  if (!base) return { ok: false, unavailable: true, error: tr('input.apiNotConfigured') };
 
   const budget = withInputBudget(signal);
   try {
     const token = await budget.wait(freshApiToken);
-    if (!token) return { ok: false, unavailable: true, error: 'Not signed in' };
-    if (!budget.current(token)) return { ok: false, unavailable: false, error: 'Account changed' };
+    if (!token) return { ok: false, unavailable: true, error: tr('input.notSignedIn') };
+    if (!budget.current(token)) return { ok: false, unavailable: false, error: tr('input.accountChanged') };
 
     const res = await budget.fetch(base, '/api/input-assistance/policies', token, {
       method: 'GET',
@@ -77,13 +77,13 @@ export async function fetchInputPolicies(signal?: AbortSignal): Promise<PolicyFe
       // A 200 whose body is not the contract. Reported as unavailable rather
       // than as an error the UI could surface: from the field's point of view
       // there is no policy, which is the same situation as a 404.
-      return { ok: false, unavailable: true, error: 'Malformed policy payload' };
+      return { ok: false, unavailable: true, error: tr('input.malformedPolicyPayload') };
     }
     return { ok: true, policyVersion: version, contexts };
   } catch (e) {
-    if (budget.timedOut()) return { ok: false, unavailable: true, error: 'Policy request timed out' };
+    if (budget.timedOut()) return { ok: false, unavailable: true, error: tr('input.policyRequestTimedOut') };
     const aborted = (e as { name?: string } | null)?.name === 'AbortError';
-    return { ok: false, unavailable: !aborted, error: aborted ? 'Aborted' : 'Network error' };
+    return { ok: false, unavailable: !aborted, error: aborted ? 'Aborted' : tr('common.networkError') };
   } finally {
     budget.done();
   }

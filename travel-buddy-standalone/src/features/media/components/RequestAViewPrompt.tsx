@@ -41,10 +41,10 @@ interface QuestionPreset {
 }
 
 // The §19 example ("Is the entrance still busy?") plus one general prompt. Each
-// maps to a real claim family the intel layer already understands.
+// maps to a real claim family the intel layer already understands. The question is stored with the request and read by others: it is the same in every language.
 const QUESTION_PRESETS: QuestionPreset[] = [
-  { key: 'now', label: 'Show what’s happening', question: 'Show me what’s happening here right now', claimFamily: 'crowd.level' },
-  { key: 'busy', label: 'Is it busy?', question: 'Is the entrance still busy?', claimFamily: 'crowd.level' },
+  { key: 'now', label: tr('media.showWhatsHappening'), question: 'Show me what’s happening here right now', claimFamily: 'crowd.level' }, // i18n-ignore: sent and stored
+  { key: 'busy', label: tr('media.isItBusy'), question: 'Is the entrance still busy?', claimFamily: 'crowd.level' }, // i18n-ignore: sent and stored
 ];
 
 export interface RequestAViewPromptProps {
@@ -121,8 +121,8 @@ export function RequestAViewPrompt({ placeId, city = null, coverageScore = null,
 
   const cov = coverage as VisualCoverage;
   const freshnessLine = cov.noCoverage || !cov.lastUpdateLabel
-    ? 'No recent visual update'
-    : `Last visual update ${cov.lastUpdateLabel}`;
+    ? tr('media.noRecentVisualUpdate')
+    : tr('media.lastVisualUpdate', { lastUpdateLabel: (cov.ageMinutes === 0 ? justNow() : relativeAgeLabel(cov.ageMinutes)) ?? cov.lastUpdateLabel });
   const st = tone === 'ink' ? ink : s;
   const showMission = Boolean(onTakePhoto) || canAnswer;
 
@@ -136,13 +136,13 @@ export function RequestAViewPrompt({ placeId, city = null, coverageScore = null,
       {showMission ? (
         // §19's mission: the viewer who is THERE shows what is happening.
         <>
-          <Text style={st.prompt}>Show what’s happening?</Text>
+          <Text style={st.prompt}>{tr('media.showWhatsHappening2')}</Text>
           <View style={s.chipRow}>
             {onTakePhoto ? (
-              <MissionChip label="Take a photo" testID="mission-take-photo" onPress={onTakePhoto} tone={tone} />
+              <MissionChip label={tr('media.takeAPhoto')} testID="mission-take-photo" onPress={onTakePhoto} tone={tone} />
             ) : null}
             {canAnswer && onAnswerNow ? (
-              <MissionChip label="Say how busy it is" testID="mission-answer-now" onPress={onAnswerNow} tone={tone} />
+              <MissionChip label={tr('media.sayHowBusy')} testID="mission-answer-now" onPress={onAnswerNow} tone={tone} />
             ) : null}
           </View>
         </>
@@ -154,8 +154,8 @@ export function RequestAViewPrompt({ placeId, city = null, coverageScore = null,
         <>
           <Text style={st.prompt}>
             {showMission
-              ? 'Not there? Ask nearby contributors for a fresh view.'
-              : 'Want a current perspective? Ask nearby contributors for a fresh view.'}
+              ? tr('media.notThereAskNearbyContributorsFreshView')
+              : tr('media.wantCurrentPerspectiveAskNearbyContributors')}
           </Text>
           <View style={s.chipRow}>
             {QUESTION_PRESETS.map((p) => (
@@ -233,7 +233,7 @@ const s = StyleSheet.create({
   },
   chipPressed: { opacity: 0.7 },
   chipText: { ...t.small, color: color.deep, fontWeight: '700' },
-  spinner: { marginLeft: space.xs },
+  spinner: { marginStart: space.xs },
   resultOk: { ...t.small, color: color.success },
   resultMuted: { ...t.small, color: color.mute },
 });
@@ -314,4 +314,4 @@ export function shouldShowMissionPrompt(
 }
 
 import { useSafeReturnActive } from '../../../hooks/useSafeReturnActive.ts';
-import { INTEL_FLAGS } from '../../../lib/intel/contracts.ts';
+import { INTEL_FLAGS } from '../../../lib/intel/contracts.ts'; import { justNow, tr } from '../../../i18n/index.ts'; import { relativeAgeLabel } from '../state/freshness.ts';

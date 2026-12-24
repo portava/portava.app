@@ -10,40 +10,40 @@ import type { Weekday, TimeBlock } from '../src/types/models';
 import type { QuickStatus } from '../src/services/availability';
 import { color, space, radius, type as t, shadow, layout, avatar, icon } from '../src/theme/tokens';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../src/hooks/useNavBarCollapse';
+import { NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { appLocale, formatList, formatStoredClock, formatStoredDay, inWeekOrder, weekdayColumn, weekdayName, tr } from '../src/i18n/index.ts'; import { commaList } from '../src/lib/profile/factLine.ts'; import { travelWord } from '../src/lib/profile/travelWords.ts';
 
-const DAYS: { key: Weekday; label: string }[] = [
-  { key: 'mon', label: 'Mon' }, { key: 'tue', label: 'Tue' }, { key: 'wed', label: 'Wed' },
-  { key: 'thu', label: 'Thu' }, { key: 'fri', label: 'Fri' }, { key: 'sat', label: 'Sat' }, { key: 'sun', label: 'Sun' },
-];
+const DAYS: { key: Weekday; label: string }[] = inWeekOrder([
+  { key: 'mon', label: weekdayColumn(1, 3) }, { key: 'tue', label: weekdayColumn(2, 3) }, { key: 'wed', label: weekdayColumn(3, 3) },
+  { key: 'thu', label: weekdayColumn(4, 3) }, { key: 'fri', label: weekdayColumn(5, 3) }, { key: 'sat', label: weekdayColumn(6, 3) }, { key: 'sun', label: weekdayColumn(0, 3) },
+], (d) => ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].indexOf(d.key));
 const BLOCKS: { key: TimeBlock; label: string; time: string }[] = [
-  { key: 'morning', label: 'Morning', time: '08:00–12:00' },
-  { key: 'afternoon', label: 'Afternoon', time: '12:00–17:00' },
-  { key: 'evening', label: 'Evening', time: '17:00–22:00' },
-  { key: 'late', label: 'Late', time: '22:00–02:00' },
+  { key: 'morning', label: tr('profile.morning'), time: `${formatStoredClock('08:00')}–${formatStoredClock('12:00')}` },
+  { key: 'afternoon', label: tr('profile.afternoon'), time: `${formatStoredClock('12:00')}–${formatStoredClock('17:00')}` },
+  { key: 'evening', label: tr('profile.evening'), time: `${formatStoredClock('17:00')}–${formatStoredClock('22:00')}` },
+  { key: 'late', label: tr('profile.late'), time: `${formatStoredClock('22:00')}–${formatStoredClock('02:00')}` },
 ];
 
 const PRESETS: { label: string; build: () => Partial<Record<Weekday, TimeBlock[]>> }[] = [
-  { label: 'Weeknights', build: () => Object.fromEntries((['mon','tue','wed','thu','fri'] as Weekday[]).map((d) => [d, ['evening'] as TimeBlock[]])) },
-  { label: 'Weekends', build: () => ({ sat: ['morning','afternoon','evening','late'], sun: ['morning','afternoon','evening'] }) },
-  { label: 'Evenings', build: () => Object.fromEntries(DAYS.map((d) => [d.key, ['evening'] as TimeBlock[]])) },
-  { label: 'Late nights', build: () => Object.fromEntries((['fri','sat'] as Weekday[]).map((d) => [d, ['evening','late'] as TimeBlock[]])) },
-  { label: 'Flexible', build: () => Object.fromEntries(DAYS.map((d) => [d.key, ['morning','afternoon','evening','late'] as TimeBlock[]])) },
+  { label: tr('profile.weeknights'), build: () => Object.fromEntries((['mon','tue','wed','thu','fri'] as Weekday[]).map((d) => [d, ['evening'] as TimeBlock[]])) },
+  { label: tr('profile.weekends'), build: () => ({ sat: ['morning','afternoon','evening','late'], sun: ['morning','afternoon','evening'] }) },
+  { label: tr('profile.evenings'), build: () => Object.fromEntries(DAYS.map((d) => [d.key, ['evening'] as TimeBlock[]])) },
+  { label: tr('profile.lateNights'), build: () => Object.fromEntries((['fri','sat'] as Weekday[]).map((d) => [d, ['evening','late'] as TimeBlock[]])) },
+  { label: tr('profile.flexible'), build: () => Object.fromEntries(DAYS.map((d) => [d.key, ['morning','afternoon','evening','late'] as TimeBlock[]])) },
 ];
 
 const QUICK_PILLS: { key: QuickStatus; label: string; emoji: string }[] = [
-  { key: 'free_now',     label: 'Free now',      emoji: '🟢' },
-  { key: 'free_tonight', label: 'Free tonight',  emoji: '🌙' },
-  { key: 'open_to_plans',label: 'Open to plans', emoji: '✨' },
-  { key: 'busy',         label: 'Busy',          emoji: '🔴' },
+  { key: 'free_now',     label: tr('profile.freeNow'),      emoji: '🟢' },
+  { key: 'free_tonight', label: tr('profile.freeTonight'),  emoji: '🌙' },
+  { key: 'open_to_plans',label: tr('profile.openToPlans'), emoji: '✨' },
+  { key: 'busy',         label: tr('profile.busy'),          emoji: '🔴' },
 ];
 
 function summarize(days: Partial<Record<Weekday, TimeBlock[]>>): string {
   const active = DAYS.filter((d) => (days[d.key]?.length ?? 0) > 0);
-  if (active.length === 0) return 'No weekly availability set yet.';
-  const labels = active.map((d) => d.label).join('/');
+  if (active.length === 0) return tr('profile.noWeeklyAvailabilitySetYet');
+  const labels = appLocale() === 'en' ? active.map((d) => d.label).join('/') : formatList(active.map((d) => dayName(d.key)));
   const eveningish = active.every((d) => (days[d.key] ?? []).every((b) => b === 'evening' || b === 'late'));
-  return `Usually free ${labels}${eveningish ? ' evenings' : ''}.`;
+  return eveningish ? tr('profile.usuallyFreeEvenings', { labels }) : tr('profile.usuallyFree', { labels });
 }
 
 export default function AvailabilityScreen() {
@@ -84,16 +84,16 @@ export default function AvailabilityScreen() {
     setQuickError(null);
     const ok = await setQuickStatus(key);
     setSettingQuick(null);
-    if (!ok) setQuickError("Couldn't update your status. Check your connection and try again.");
+    if (!ok) setQuickError(tr('profile.couldntUpdateStatusCheckConnectionTry'));
   }
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <AppHeader variant="detail" title="Availability" onBack={router.back} />
+      <AppHeader variant="detail" title={tr('profile.availability')} onBack={router.back} />
       {loading ? (
-        <ActivityIndicator style={s.waiting} color={color.signal} accessibilityLabel="Loading your availability" />
+        <ActivityIndicator style={s.waiting} color={color.signal} accessibilityLabel={tr('profile.loadingYourAvailability')} />
       ) : loadFailed ? (
-        <ErrorState message="Your availability could not be loaded. Nothing you saved was changed." onRetry={() => { void refresh(); }} />
+        <ErrorState message={tr('profile.yourAvailabilityCouldNotLoadedNothing')} onRetry={() => { void refresh(); }} />
       ) : (
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.xl, paddingBottom: space.xxxl }} showsVerticalScrollIndicator={false} onScroll={navBarScrollHandler} scrollEventThrottle={16}>
 
@@ -101,22 +101,22 @@ export default function AvailabilityScreen() {
         <View style={s.statusCard}>
           <View style={s.statusIcon}><CalendarClock size={20} color={color.deep} /></View>
           <View style={{ flex: 1 }}>
-            <Text style={s.statusLabel}>Current status</Text>
+            <Text style={s.statusLabel}>{tr('profile.currentStatus')}</Text>
             <Text style={s.statusValue}>{STATUS_LABEL[status]}</Text>
           </View>
-          <Pressable style={[s.toggle, availability.openToMeet && s.toggleOn]} accessibilityRole="switch" accessibilityLabel="Open to meet" accessibilityState={{ checked: availability.openToMeet }} onPress={() => setOpenToMeet(!availability.openToMeet)}>
+          <Pressable style={[s.toggle, availability.openToMeet && s.toggleOn]} accessibilityRole="switch" accessibilityLabel={tr('profile.openToMeet')} accessibilityState={{ checked: availability.openToMeet }} onPress={() => setOpenToMeet(!availability.openToMeet)}>
             <View style={[s.knob, availability.openToMeet && s.knobOn]} />
           </Pressable>
         </View>
-        <Text style={s.toggleHint}>{availability.openToMeet ? 'Open to meet — shown on your Passport.' : 'Turn on "Open to meet" to let travelers know you\'re around.'}</Text>
+        <Text style={s.toggleHint}>{availability.openToMeet ? tr('profile.openMeetShownPassport') : tr('profile.turnOpenMeetLetTravelersKnowYoure')}</Text>
 
         {/* Quick status pills */}
         <View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: space.sm }}>
             <Zap size={13} color={color.signal} fill={color.signal} />
-            <Text style={s.h2}>Quick status</Text>
+            <Text style={s.h2}>{tr('profile.quickStatus')}</Text>
           </View>
-          <Text style={s.sub}>Tap to set a status that expires automatically.</Text>
+          <Text style={s.sub}>{tr('profile.tapSetStatusExpiresAutomatically')}</Text>
           <View style={s.quickRow}>
             {QUICK_PILLS.map((p) => {
               const isActive = quickStatus === p.key;
@@ -144,8 +144,8 @@ export default function AvailabilityScreen() {
 
         {/* Weekly rhythm */}
         <View>
-          <Text style={s.h2}>Weekly rhythm</Text>
-          <Text style={s.sub}>Tap to mark when you're usually free. Approximate — not exact scheduling.</Text>
+          <Text style={s.h2}>{tr('profile.weeklyRhythm')}</Text>
+          <Text style={s.sub}>{tr('profile.tapMarkWhenYoureUsuallyFreeApproximate')}</Text>
 
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.presets}>
             {PRESETS.map((p) => (
@@ -154,7 +154,7 @@ export default function AvailabilityScreen() {
               </Pressable>
             ))}
             <Pressable style={[s.preset, s.presetClear]} onPress={clearWeekly}>
-              <Text style={[s.presetText, { color: color.signal }]}>Clear</Text>
+              <Text style={[s.presetText, { color: color.signal }]}>{tr('common.clear')}</Text>
             </Pressable>
           </ScrollView>
 
@@ -169,7 +169,7 @@ export default function AvailabilityScreen() {
                 {BLOCKS.map((b) => {
                   const on = (days[d.key] ?? []).includes(b.key);
                   return (
-                    <Pressable key={b.key} style={[s.cell, on && s.cellOn]} accessibilityRole="checkbox" accessibilityLabel={`${d.label} ${b.label.toLowerCase()}`} accessibilityState={{ checked: on }} onPress={() => toggleBlock(d.key, b.key)}>
+                    <Pressable key={b.key} style={[s.cell, on && s.cellOn]} accessibilityRole="checkbox" accessibilityLabel={tr('profile.dayBlock', { day: appLocale() === 'en' ? d.label : dayName(d.key), block: b.label.toLowerCase() })} accessibilityState={{ checked: on }} onPress={() => toggleBlock(d.key, b.key)}>
                       {on ? <Check size={14} color={color.onInk} /> : null}
                     </Pressable>
                   );
@@ -188,17 +188,17 @@ export default function AvailabilityScreen() {
         {/* Trip windows */}
         <View>
           <View style={s.tripHead}>
-            <Text style={s.h2}>Trip windows</Text>
+            <Text style={s.h2}>{tr('profile.tripWindows')}</Text>
             <View style={{ flex: 1 }} />
             <Pressable style={s.addTrip} onPress={() => router.push('/trip/new')}>
-              <Plus size={14} color={color.signal} /><Text style={s.addTripText}>Add</Text>
+              <Plus size={14} color={color.signal} /><Text style={s.addTripText}>{tr('common.add')}</Text>
             </Pressable>
           </View>
-          <Text style={s.sub}>Availability tied to a trip's city + dates — overrides your weekly rhythm while you're there.</Text>
+          <Text style={s.sub}>{tr('profile.availabilityTiedTripsCityDatesOverrides')}</Text>
 
           {availability.trips.length === 0 ? (
             <View style={s.tripEmpty}>
-              <Text style={s.tripEmptyText}>No trip windows yet. Add one when you're planning a trip — e.g. "Cebu, Jun 20–27, evenings."</Text>
+              <Text style={s.tripEmptyText}>{tr('profile.noTripWindowsYetAddOneWhen')}</Text>
             </View>
           ) : (
             <View style={{ gap: space.sm }}>
@@ -207,7 +207,7 @@ export default function AvailabilityScreen() {
                   <View style={s.tripIcon}><MapPin size={16} color={color.deep} /></View>
                   <View style={{ flex: 1 }}>
                     <Text style={s.tripCity}>{w.citySlug}</Text>
-                    <Text style={s.tripMeta}>{(w.startDate ?? '').slice(0, 10)} – {(w.endDate ?? '').slice(0, 10)} · {w.blocks.join(', ') || 'flexible'}</Text>
+                    <Text style={s.tripMeta}>{formatStoredDay((w.startDate ?? '').slice(0, 10))} – {formatStoredDay((w.endDate ?? '').slice(0, 10))} · {commaList(w.blocks.map(travelWord)) || tr('profile.flexible2')}</Text>
                   </View>
                   <Pressable hitSlop={layout.hitSlop} onPress={() => removeTripWindow(w.id)}><Trash2 size={17} color={color.mute} /></Pressable>
                 </View>
@@ -219,13 +219,13 @@ export default function AvailabilityScreen() {
         {/* Save */}
         {saveError ? <Text style={s.errorText}>{saveError}</Text> : null}
         <View style={s.saveRow}>
-          <Pressable style={s.cancel} onPress={() => router.back()}><Text style={s.cancelText}>Cancel</Text></Pressable>
+          <Pressable style={s.cancel} onPress={() => router.back()}><Text style={s.cancelText}>{tr('common.cancel')}</Text></Pressable>
           <Pressable style={[s.save, saving && { opacity: 0.6 }]} onPress={onSave} disabled={saving}>
             {saving
               ? <ActivityIndicator size="small" color={color.onInk} />
               : saved ? <Check size={16} color={color.onInk} /> : null
             }
-            <Text style={s.saveText}>{saved ? 'Saved!' : 'Save'}</Text>
+            <Text style={s.saveText}>{saved ? tr('profile.saved') : tr('common.save')}</Text>
           </Pressable>
         </View>
         <NavBarFiller />
@@ -292,3 +292,8 @@ const s = StyleSheet.create({
   save: { flex: 2, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: color.signal, borderRadius: radius.md, paddingVertical: space.md },
   saveText: { ...t.bodyStrong, color: color.onInk },
 });
+
+/** The day in full ("Thứ Hai"), for a sentence and for a screen reader: a column shows a letter or two. */
+function dayName(day: Weekday): string {
+  return weekdayName(['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].indexOf(day), 'long');
+}

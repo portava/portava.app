@@ -1600,7 +1600,7 @@ router.post("/admin/users/:userId/verify", async (req, res) => {
           eventType:  "passport.stamp_earned",
           sourceType: "admin",
           sourceId:   userId,
-          params:     { location: "Verified Traveler" },
+          params:     { achievement: "verification" },
         });
         if (row) await notifRouter.route(row);
       }

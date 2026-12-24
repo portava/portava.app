@@ -8,10 +8,10 @@ import React from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft } from 'lucide-react-native';
+import { ArrowLeft } from '../icons/directional.tsx';
 import { color, space, radius, type as t, layout } from '../../theme/tokens.ts';
 import { TravelLoadingState, TravelErrorState, TravelEmptyState } from '../primitives.tsx';
-import { bookingErrorCopy } from '../../services/rentABuddyBookingErrors.ts';
+import { bookingErrorCopy } from '../../services/rentABuddyBookingErrors.ts'; import { tr } from '../../i18n/index.ts';
 
 export function RabAdminScaffold({
   title,
@@ -36,12 +36,12 @@ export function RabAdminScaffold({
           onPress={() => (router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/admin' as any))}
           style={({ pressed }) => [s.back, pressed && { opacity: layout.pressedOpacity }]}
           hitSlop={8}
-          accessibilityLabel="Back" accessibilityRole="button"
+          accessibilityLabel={tr('common.back')} accessibilityRole="button"
         >
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <View style={{ flex: 1 }}>
-          <Text style={s.stamp}>ADMIN · RENT A BUDDY</Text>
+          <Text style={s.stamp}>{tr('buddyBooking.adminRentABuddy')}</Text>
           <Text style={s.title}>{title}</Text>
           {subtitle ? <Text style={s.subtitle}>{subtitle}</Text> : null}
         </View>
@@ -81,13 +81,13 @@ export function adminListState(opts: {
 }): React.ReactNode | null {
   if (opts.loading) return <TravelLoadingState label={opts.loadingLabel} />;
   if (opts.error === 'forbidden') {
-    return <TravelErrorState title="Admin only" sub="This account is not an admin, so the server refused the read." />;
+    return <TravelErrorState title={tr('buddyBooking.adminOnly')} sub={tr('buddyBooking.thisAccountNotAdminSoServerRefused')} />;
   }
   if (opts.error) {
     return (
       <TravelErrorState
-        title="Couldn't load this list"
-        sub={bookingErrorCopy(opts.error, 'The read failed — this is not an empty list. Try again.')}
+        title={tr('buddyBooking.couldntLoadThisList')}
+        sub={bookingErrorCopy(opts.error, tr('buddyBooking.theReadFailedNotEmptyListTry'))}
         onRetry={opts.onRetry}
       />
     );

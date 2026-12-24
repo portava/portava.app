@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSession } from '../../context/SessionContext.tsx';
 import { onAuthChange } from '../../services/auth.ts';
 import { getLifeChapters, type LifeChaptersResult } from '../../services/memoryChapters.ts';
-import { color, radius, space, type as typography } from '../../theme/tokens.ts';
+import { color, radius, space, type as typography } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 type State = { ownerId: string; result: LifeChaptersResult; current: () => boolean } | null;
 
@@ -57,31 +57,31 @@ export function LifeChaptersScreen() {
   return (
     <View style={[styles.screen, { paddingTop: insets.top + space.md }]} testID="life-chapters-screen">
       <View style={styles.heading}>
-        <Pressable onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Go back"><Text style={styles.link}>Back</Text></Pressable>
-        <Text style={styles.title} accessibilityRole="header">Life Chapters</Text>
+        <Pressable onPress={() => router.back()} accessibilityRole="button" accessibilityLabel={tr('common.goBack')}><Text style={styles.link}>{tr('common.back')}</Text></Pressable>
+        <Text style={styles.title} accessibilityRole="header">{tr('memories.lifeChapters')}</Text>
       </View>
-      <Text style={styles.note}>Private to you. Chapters connect existing memories across trips and visits; they do not make copies.</Text>
-      {!ownerId ? <Text style={styles.note}>Sign in to see your Life Chapters.</Text>
-        : !result ? <ActivityIndicator accessibilityLabel="Loading Life Chapters" color={color.signal} />
+      <Text style={styles.note}>{tr('memories.privateChaptersConnectExistingMemories')}</Text>
+      {!ownerId ? <Text style={styles.note}>{tr('memories.signSeeLifeChapters')}</Text>
+        : !result ? <ActivityIndicator accessibilityLabel={tr('memories.loadingLifeChapters')} color={color.signal} />
           : !result.ok ? <View style={styles.message}>
             <Text style={styles.note}>{result.message}</Text>
-            <Pressable onPress={() => setReload((previous) => previous + 1)} accessibilityRole="button" testID="chapters-retry"><Text style={styles.link}>Try again</Text></Pressable>
+            <Pressable onPress={() => setReload((previous) => previous + 1)} accessibilityRole="button" testID="chapters-retry"><Text style={styles.link}>{tr('common.tryAgain')}</Text></Pressable>
           </View>
             : <FlatList
               data={result.chapters}
               keyExtractor={(chapter) => chapter.id}
               contentContainerStyle={{ paddingBottom: insets.bottom + space.lg, gap: space.md }}
-              ListHeaderComponent={result.recordedTimeCount > 0 ? <Text style={styles.note}>Some dates reflect when memories were recorded, not when they happened.</Text> : null}
-              ListEmptyComponent={<Text style={styles.note}>No chapters yet. Recurring places and people will connect your memories here.</Text>}
-              ListFooterComponent={result.truncated ? <Text style={styles.note}>Built from part of your history, not your complete lifetime.</Text> : null}
+              ListHeaderComponent={result.recordedTimeCount > 0 ? <Text style={styles.note}>{tr('memories.someDatesReflectWhenMemoriesWereRecorded')}</Text> : null}
+              ListEmptyComponent={<Text style={styles.note}>{tr('memories.noChaptersYetRecurringPlacesPeopleWill')}</Text>}
+              ListFooterComponent={result.truncated ? <Text style={styles.note}>{tr('memories.builtFromPartHistoryNotCompleteLifetime')}</Text> : null}
               renderItem={({ item, index }) => <View style={styles.card}>
                 <Pressable onPress={() => setExpanded((current) => current === item.id ? null : item.id)} accessibilityRole="button" accessibilityState={{ expanded: expanded === item.id }} testID={`chapter-${index}`}>
-                  <Text style={styles.title}>{item.kind === 'place' ? 'A place you return to' : 'A companion across visits'}</Text>
-                  <Text style={styles.note}>{item.memoryIds.length} memories · {new Date(item.startedAt).getUTCFullYear()}–{new Date(item.endedAt).getUTCFullYear()}</Text>
-                  <Text style={styles.link}>{expanded === item.id ? 'Hide memories' : 'Explore memories'}</Text>
+                  <Text style={styles.title}>{item.kind === 'place' ? tr('memories.aPlaceReturn') : tr('memories.aCompanionAcrossVisits')}</Text>
+                  <Text style={styles.note}>{tr('memories.memories2', { count: item.memoryIds.length, from: new Date(item.startedAt).getUTCFullYear(), to: new Date(item.endedAt).getUTCFullYear() })}</Text>
+                  <Text style={styles.link}>{expanded === item.id ? tr('memories.hideMemories') : tr('memories.exploreMemories')}</Text>
                 </Pressable>
                 {expanded === item.id ? item.memoryIds.map((memoryId, memoryIndex) => <Pressable key={memoryId} style={styles.memory} accessibilityRole="button" onPress={() => { if (state?.current()) router.push(`/memory/${memoryId}` as never); }}>
-                  <Text style={styles.link}>Open memory {memoryIndex + 1}</Text>
+                  <Text style={styles.link}>{tr('memories.openMemory', { memoryIndex: memoryIndex + 1 })}</Text>
                 </Pressable>) : null}
               </View>}
             />}

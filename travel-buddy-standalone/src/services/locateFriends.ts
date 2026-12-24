@@ -95,7 +95,7 @@ import {
 import {
   eventCachedSignal,
   type EventCheckInCache,
-} from '../features/map/presence/eventCachedLocation.ts';
+} from '../features/map/presence/eventCachedLocation.ts'; import { tr } from '../i18n/index.ts'; import { inOurWords } from '../lib/errorCopy.ts';
 
 // ── Cadence ───────────────────────────────────────────────────────────────────
 
@@ -199,10 +199,10 @@ async function call<T>(opts: CallOptions): Promise<LocateFriendsResult<T>> {
   if (!current()) return { ok: false, error: 'aborted' };
   try {
   const t = await resolveTransport(opts.transport);
-  if (!t.baseUrl) return { ok: false, error: 'API is not configured' };
+  if (!t.baseUrl) return { ok: false, error: tr('ui.apiIsNotConfigured') };
   const token = await t.token();
   if (!current()) return { ok: false, error: 'aborted' };
-  if (!token) return { ok: false, error: 'Not authenticated' };
+  if (!token) return { ok: false, error: tr('ui.notAuthenticated') };
 
     const res = await t.fetch(`${t.baseUrl}/api/locate-friends${opts.path}`, {
       method: opts.method,
@@ -218,14 +218,14 @@ async function call<T>(opts: CallOptions): Promise<LocateFriendsResult<T>> {
       const detail = await res.json().catch(() => ({}) as any);
       return {
         ok: false,
-        error: (detail as any)?.message ?? `Request failed (${res.status})`,
+        error: (detail as any)?.message ?? tr('ui.requestFailed2', { status: res.status }),
       };
     }
     const data = (await res.json()) as T;
     return current() ? { ok: true, data } : { ok: false, error: 'aborted' };
   } catch (err: any) {
     if (err?.name === 'AbortError') return { ok: false, error: 'aborted' };
-    return { ok: false, error: err?.message ?? 'Network error' };
+    return { ok: false, error: inOurWords(err?.message ?? tr('common.networkError')) };
   }
 }
 
@@ -1124,7 +1124,7 @@ export function createLocateFriendsSync(
     const request = new AbortController(); reading = request;
     let res: Awaited<ReturnType<typeof readLocateFriendsSession>>;
     try { res = await readLocateFriendsSession(options.sessionId, options.transport, request.signal); }
-    catch { res = { ok: false, error: 'Could not refresh the group. Please try again.' }; }
+    catch { res = { ok: false, error: tr('ui.couldNotRefreshGroupPleaseTryAgain') }; }
     finally { if (reading === request) reading = null; }
     if (expected !== generation || request.signal.aborted) return;
 

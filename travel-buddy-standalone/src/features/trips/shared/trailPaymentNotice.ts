@@ -8,13 +8,15 @@
 export type TrailPaymentNotice = 'pending' | 'unknown';
 
 export const TRAIL_PAYMENT_TITLE: Record<TrailPaymentNotice, string> = {
-  pending: 'Trail payment still pending',
-  unknown: 'Trail payments not checked',
+  pending: tr('itinerary.trailPaymentStillPending'),
+  unknown: tr('itinerary.trailPaymentsNotChecked'),
 };
 export const TRAIL_PAYMENT_TEXT: Record<TrailPaymentNotice, string> = {
-  pending: 'Your Trail payment is still pending and may still go through. It was not cancelled or refunded.',
-  unknown: 'We could not check your Trail payments. One that was already started may still go through. This did not cancel or refund any payment.',
+  pending: tr('itinerary.yourTrailPaymentStillPendingMayStill'),
+  unknown: tr('itinerary.weCouldNotCheckTrailPaymentsOne'),
 };
 /** Only the two words the server uses. Anything else says nothing. */
 export const trailPaymentNotice = (value: unknown): TrailPaymentNotice | undefined =>
   value === 'pending' || value === 'unknown' ? value : undefined;
+
+import { tr } from '../../../i18n/index.ts';

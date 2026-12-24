@@ -18,7 +18,7 @@ import { color, radius, space } from '../../../theme/tokens.ts';
 import {
   fetchFailedUploads, retryFailedUpload, retryErrorCopy,
   type FailedUpload,
-} from '../../../services/mediaUploadRetry.ts';
+} from '../../../services/mediaUploadRetry.ts'; import { formatDate, tr } from '../../../i18n/index.ts';
 
 type Load =
   | { state: 'loading' }
@@ -28,7 +28,7 @@ type Load =
 function when(iso: string | null): string {
   if (!iso) return '';
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString();
+  return Number.isNaN(d.getTime()) ? '' : formatDate(d);
 }
 
 export function FailedUploadsSection() {
@@ -91,9 +91,9 @@ function OwnerUploads() {
   if (load.state === 'error') {
     return (
       <View style={styles.section} testID="failed-uploads-error">
-        <Text style={styles.body}>Couldn&apos;t check for failed uploads right now.</Text>
-        <Pressable onPress={() => void reload()} accessibilityRole="button" accessibilityLabel="Check failed uploads again">
-          <Text style={styles.action}>Try again</Text>
+        <Text style={styles.body}>{tr('media.couldntCheckFailedUploadsRightNow')}</Text>
+        <Pressable onPress={() => void reload()} accessibilityRole="button" accessibilityLabel={tr('media.checkFailedUploadsAgain')}>
+          <Text style={styles.action}>{tr('common.tryAgain')}</Text>
         </Pressable>
       </View>
     );
@@ -101,25 +101,25 @@ function OwnerUploads() {
   if (load.items.length === 0) {
     return queued > 0 ? (
       <View style={styles.section} testID="failed-uploads-queued">
-        <Text style={styles.body}>Queued for processing again. It will appear in your world when it is ready.</Text>
+        <Text style={styles.body}>{tr('media.queuedProcessingAgainWillAppearWorld')}</Text>
       </View>
     ) : null;
   }
   return (
     <View style={styles.section} testID="failed-uploads">
-      <Text style={styles.title}>{load.items.length === 1 ? '1 upload failed' : `${load.items.length} uploads failed`}</Text>
+      <Text style={styles.title}>{tr('media.uploadsFailed', { count: load.items.length })}</Text>
       <Text style={styles.body}>
         {load.retryAvailable
-          ? 'Processing did not finish for these. Retry to process them again.'
-          : 'Processing did not finish for these. Retrying is not available right now — they are kept, not lost.'}
+          ? tr('media.processingDidNotFinishTheseRetryProcess')
+          : tr('media.processingDidNotFinishTheseRetrying')}
       </Text>
       {load.items.map((item) => (
         <View key={item.id} style={styles.row} testID={`failed-upload-${item.id}`}>
-          <Text style={styles.rowText}>{item.mediaType === 'video' ? 'Video' : 'Photo'}{when(item.createdAt) ? ` · ${when(item.createdAt)}` : ''}</Text>
+          <Text style={styles.rowText}>{item.mediaType === 'video' ? tr('media.video') : tr('media.photo')}{when(item.createdAt) ? ` · ${when(item.createdAt)}` : ''}</Text>
           {load.retryAvailable ? (
-            busy === item.id ? <ActivityIndicator color={color.onInk} accessibilityLabel="Requesting upload retry" accessibilityState={{ busy: true }} /> : (
-              <Pressable disabled={busy !== null} accessibilityState={{ disabled: busy !== null }} onPress={() => void retry(item)} accessibilityRole="button" accessibilityLabel="Retry this upload" testID={`failed-upload-retry-${item.id}`}>
-                <Text style={styles.action}>Retry</Text>
+            busy === item.id ? <ActivityIndicator color={color.onInk} accessibilityLabel={tr('media.requestingUploadRetry')} accessibilityState={{ busy: true }} /> : (
+              <Pressable disabled={busy !== null} accessibilityState={{ disabled: busy !== null }} onPress={() => void retry(item)} accessibilityRole="button" accessibilityLabel={tr('media.retryThisUpload')} testID={`failed-upload-retry-${item.id}`}>
+                <Text style={styles.action}>{tr('common.retry')}</Text>
               </Pressable>
             )
           ) : null}

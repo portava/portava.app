@@ -24,7 +24,7 @@ import { useRef, useState, useCallback } from 'react';
 import { View, Share, Platform } from 'react-native';
 import * as ExpoSharing from 'expo-sharing';
 import { captureRef } from 'react-native-view-shot';
-import { makeDeepLink, makeWebFallback, toFileUri } from '../services/passportShareUtils.ts';
+import { makeDeepLink, makeWebFallback, toFileUri } from '../services/passportShareUtils.ts'; import { tr, withoutMarks } from '../i18n/index.ts';
 
 export interface PassportShareState {
   sharing: boolean;
@@ -42,14 +42,14 @@ export function usePassportShare(username: string | null) {
 
     const deepLink = makeDeepLink(username);
     const webFallback = makeWebFallback(username);
-    const message = [
-      `Check out @${username}'s Portava Passport! ✈️`,
+    const message = withoutMarks([ // it leaves the app
+      tr('system.sharePassport', { handle: `@${username}` }),
       '',
-      `Open in app: ${deepLink}`,
-      `View online: ${webFallback}`,
-    ].join('\n');
+      `${tr('system.shareOpenInApp')} ${deepLink}`,
+      `${tr('system.shareViewOnline')} ${webFallback}`,
+    ].join('\n'));
 
-    const title = `@${username}'s Portava Passport`;
+    const title = withoutMarks(tr('system.sharePassportTitle', { handle: `@${username}` }));
 
     try {
       let imageUri: string | null = null;
@@ -97,7 +97,7 @@ export function usePassportShare(username: string | null) {
     } catch (e: any) {
       const msg = e?.message ?? '';
       if (!msg.includes('cancelled') && !msg.includes('User did not share')) {
-        setState((s) => ({ ...s, error: 'Could not open share sheet' }));
+        setState((s) => ({ ...s, error: tr('passport.couldNotOpenShareSheet') }));
       }
     } finally {
       setState((s) => ({ ...s, sharing: false }));

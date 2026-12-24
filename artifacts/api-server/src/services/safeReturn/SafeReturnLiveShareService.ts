@@ -429,7 +429,7 @@ export async function readCurrentGrant(
 export async function getRecipientView(
   db: SupabaseClient,
   shareId: string,
-  callerUserId: string,
+  callerUserId: string, locale: ServerLocale = SOURCE_LOCALE,
 ): Promise<{ view: RecipientLiveShareView } | GrantRefusal> {
   try {
     const opening = await readCurrentGrant(db, shareId, callerUserId);
@@ -451,7 +451,7 @@ export async function getRecipientView(
     });
     if (locErr) {
       logger.error({ err: locErr, shareId, userId: sharerId }, "getRecipientView: location state unreadable");
-      approximateArea = "location temporarily unavailable";
+      approximateArea = tr(locale, "help.areaUnavailable");
       areaStatus = "unavailable";
     } else {
       const parts: string[] = [];
@@ -461,14 +461,14 @@ export async function getRecipientView(
         approximateArea = parts.join(", ");
         areaStatus = "known";
       } else {
-        approximateArea = "location unknown";
+        approximateArea = tr(locale, "help.areaUnknown");
         areaStatus = "none_recorded";
       }
     }
 
     // Sharer name — @handle unless they opted in to a real name (lib/publicIdentity.ts),
     // the same rule the notice that links here already follows.
-    let sharingUserName = "A traveler";
+    let sharingUserName = tr(locale, "help.aTraveler");
     try {
       const { data: profile, error: profErr } = await db
         .from("profiles")
@@ -482,7 +482,7 @@ export async function getRecipientView(
         const allowed = await nameVisibilitySet(db, [sharerId]);
         const handle = resolveHandle(profile as any);
         sharingUserName =
-          presentedName(profile as any, allowed.has(sharerId)) ?? (handle ? `@${handle}` : "A traveler");
+          presentedName(profile as any, allowed.has(sharerId)) ?? (handle ? `@${handle}` : sharingUserName);
       }
     } catch { /* non-fatal */ }
 
@@ -633,3 +633,5 @@ async function askForReceipt(db: SupabaseClient, input: Parameters<typeof startS
     return { outcome: "lost" };
   }
 }
+
+import { SOURCE_LOCALE, tr, type ServerLocale } from "../../i18n/index.js";

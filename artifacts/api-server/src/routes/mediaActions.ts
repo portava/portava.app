@@ -34,7 +34,7 @@ import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
-import { checkRateLimit } from "../lib/rateLimit.js";
+import { checkRateLimit } from "../lib/rateLimit.js"; import { requestLocale } from "../i18n/index.js"; import { mediaActionsForReader } from "../services/media/mediaTexts.js";
 import { resolveViewer } from "../services/media/MediaProjectionService.js";
 import {
   resolveMediaActions,
@@ -329,7 +329,7 @@ router.get(
       return;
     }
     const viewer = await resolveViewer(sc, auth.user.id, { needFollows: true });
-    const result = await resolveMediaActions(sc, viewer, id, nowMs);
+    const result = await resolveMediaActions(sc, viewer, id, nowMs, requestLocale(req));
     if (!result) {
       // Not visible to this viewer (private / blocked / ineligible) or missing —
       // a probe-safe not_found, identical to GET /media/:id.
@@ -341,7 +341,7 @@ router.get(
       sendError(res, "db_error", "Could not read media interest. Please retry.", { exposeDetail: false });
       return;
     }
-    res.json({ ...result, wanted, generatedAt: new Date(nowMs).toISOString() });
+    res.json({ ...mediaActionsForReader(requestLocale(req), result), wanted, generatedAt: new Date(nowMs).toISOString() });
   }),
 );
 
@@ -492,7 +492,7 @@ router.get(
       const source = req.query.source === "trail" ? "trail" : "experience";
       const dayRaw = typeof req.query.day === "string" ? req.query.day : "";
       const day = /^\d{4}-\d{2}-\d{2}$/.test(dayRaw) ? dayRaw : new Date(nowMs).toISOString().slice(0, 10);
-      const compiled = await compileExperiencePlan(sc, viewer, { kind: source, id: experienceId }, { day, nowMs });
+      const compiled = await compileExperiencePlan(sc, viewer, { kind: source, id: experienceId }, { day, nowMs, locale: requestLocale(req) });
       if (!compiled.ok) {
         if (compiled.reason === "source_unreadable") {
           sendError(res, "db_error", "The experience could not be read");
@@ -507,7 +507,7 @@ router.get(
       return;
     }
 
-    const proposal = await buildDoThisExperiencePlan(sc, viewer, experienceId, nowMs);
+    const proposal = await buildDoThisExperiencePlan(sc, viewer, experienceId, nowMs, requestLocale(req));
     if (!proposal) {
       // Experience not visible to this viewer (private / blocked / missing).
       sendError(res, "not_found", "Experience not available");

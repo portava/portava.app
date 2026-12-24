@@ -23,7 +23,7 @@ import { peopleOffline } from '../../../services/media/mediaOffline.ts'; // §39
 import { useOfflineLens } from '../../../services/media/useOfflineLens.ts';
 import { PerspectiveMosaic } from '../components/PerspectiveMosaic.tsx';
 import { FreshnessBadge } from '../components/FreshnessBadge.tsx';
-import { LensStateView } from '../components/LensStateView.tsx';
+import { LensStateView } from '../components/LensStateView.tsx'; import { tr } from '../../../i18n/index.ts';
 
 export interface MediaPeopleScreenProps {
   onOpenMedia?: (media: MediaProjection) => void; /** §14 People entry context — preferred over onOpenMedia (census-media §19). */ onOpenPerson?: (group: PeopleLensGroup, media: MediaProjection) => void;
@@ -41,8 +41,8 @@ export function MediaPeopleScreen({ onOpenMedia, onOpenPerson }: MediaPeopleScre
     return (
       <LensStateView
         status={state.status === 'idle' ? 'loading' : state.status}
-        title={state.status === 'error' ? undefined : 'Nothing from your people yet'}
-        message={state.status === 'error' ? undefined : 'Perspectives from people you follow, your Trip Crew, and Shared Moments will appear here.'}
+        title={state.status === 'error' ? undefined : tr('circle.nothingFromPeopleYet')}
+        message={state.status === 'error' ? undefined : tr('circle.perspectivesFromPeopleFollowTripCrew')}
         onRetry={reload}
       />
     );
@@ -50,10 +50,10 @@ export function MediaPeopleScreen({ onOpenMedia, onOpenPerson }: MediaPeopleScre
 
   return (
     <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-      {cachedLabel ? <Text style={styles.intro}>{cachedLabel} — your Trip Crew only</Text> : null}
+      {cachedLabel ? <Text style={styles.intro}>{tr('circle.yourTripCrewOnly', { cachedLabel })}</Text> : null}
       <Text style={styles.intro}>
-        From people you follow and your Trip Crew. Sharing a photo never reveals someone&apos;s precise
-        live location.
+        {tr('circle.fromPeopleFollowTripCrewSharingPhoto')
+}
       </Text>
       {state.data.people.map((group) => (
         <PeopleGroupSection
@@ -77,7 +77,7 @@ function PeopleGroupSection({
 }) {
   const { contributor: c, perspectiveCount, relation } = group;
   const relationLabel =
-    relation === 'trip_crew' ? 'Trip Crew' : relation === 'shared_moment' ? 'Shared Moment' : null;
+    relation === 'trip_crew' ? tr('circle.tripCrew') : relation === 'shared_moment' ? tr('circle.sharedMoment') : null;
   return (
     <View style={styles.group}>
       <View style={styles.header}>
@@ -96,7 +96,7 @@ function PeopleGroupSection({
           <Text style={styles.meta} numberOfLines={1}>
             {relationLabel ??
               c.trustLabel ??
-              `${perspectiveCount} ${perspectiveCount === 1 ? 'perspective' : 'perspectives'}`}
+              tr('circle.perspectives', { count: perspectiveCount })}
           </Text>
         </View>
         <FreshnessBadge freshness={group.freshness} />

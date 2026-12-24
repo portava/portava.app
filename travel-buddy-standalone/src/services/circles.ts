@@ -3,7 +3,7 @@
  * Each user owns one circle (their inner travel circle). Circles have their own
  * UUID and name; the owner_id links back to the user's profile.
  */
-import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
+import { supabase, isSupabaseConfigured } from '../lib/supabase.ts'; import { tr } from '../i18n/index.ts';
 
 export interface CircleRow {
   id: string;
@@ -23,7 +23,7 @@ export async function getMyCircles(options: { strict?: boolean; signal?: AbortSi
   function unavailable(): CircleRow[] {
     // Event creation historically treats an unavailable picker as empty.
     // A memory draft must retain its audience when access cannot be checked.
-    if (options.strict) throw new Error('Could not load circles');
+    if (options.strict) throw new Error(tr('circle.couldNotLoadCircles'));
     return [];
   }
   if (!isSupabaseConfigured) return unavailable();

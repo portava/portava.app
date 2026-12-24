@@ -1,0 +1,31 @@
+import type { chatSuggestion as en } from "../en/chatSuggestion.js";
+import type { Translation } from "../../index.js";
+
+export const chatSuggestion: Translation<typeof en> = {
+  food: "ابحث عن طعام رائع في {place}",
+  foodWhy: "لاحظ تلغراف أنكم تخططون لتناول الطعام.",
+  nightlife: "أماكن السهر قرب {place}",
+  nightlifeWhy: "لاحظ تلغراف أنكم تخططون لسهرة.",
+  beach: "أفضل الشواطئ قرب {place}",
+  beachWhy: "لاحظ تلغراف أنكم تخططون للذهاب إلى الشاطئ.",
+  attraction: "أنشطة في {place}",
+  attractionWhy: "لاحظ تلغراف أنكم تبحثون عن أنشطة.",
+  transport: "التنقل في {place}",
+  transportWhy: "لاحظ تلغراف سؤالًا عن المواصلات في محادثتكم.",
+  meetup: "تحديد موعد لقاء",
+  meetupWhy: "لاحظ تلغراف أنكم تخططون للقاء.",
+  timePoll: "بدء تصويت على الوقت",
+  timePollWhy: "لاحظ تلغراف نقاشًا حول المواعيد — اختاروا الوقت الأنسب للجميع.",
+  addToPlan: "إضافة الفكرة إلى خطة رحلتك",
+  addToPlanWhy: "لاحظ تلغراف أنك قد ترغب في حفظ شيء في خط سير رحلتك.",
+  ideas: "أفكار أنشطة في {place}",
+  ideasWhy: "لاحظ تلغراف أنكم تخططون للسفر.",
+  makeItMeetup: "حوّلها إلى لقاء",
+  makeItMeetupWhy: "حدّد وقتًا وادعُ طاقم رحلتك.",
+  timePollFirst: "بدء تصويت على الوقت أولًا",
+  timePollFirstWhy: "غير متأكد من الموعد؟ دع الجميع يصوّت على الوقت الأنسب.",
+  yourDestination: "وجهتك",
+  evening: "المساء",
+  fallbackTitle: "اقتراح من تلغراف",
+  pollQuestion: "ما الموعد المناسب للجميع؟ ({title})",
+};

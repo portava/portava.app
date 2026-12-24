@@ -12,7 +12,7 @@
  * and the same 503 and reason come back for that. Answering again is safe: the
  * server keys an answer by plan and answer.
  */
-import { isConfigured, apiBase, bearerToken } from '../shared/auth.ts';
+import { isConfigured, apiBase, bearerToken } from '../shared/auth.ts'; import { tr } from '../../../i18n/index.ts'; import { dotted } from '../../../lib/inLine.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts';
 
 export type CloseoutAnswer = 'completed' | 'skipped';
 export interface CloseoutQuestion { planId: string; question: string; answers: readonly CloseoutAnswer[] }
@@ -49,10 +49,10 @@ export async function fetchTripCloseout(tripId: string): Promise<CloseoutRead> {
       return { state: 'unavailable', detail: body?.message ?? `HTTP ${res.status}`, reason: body?.reason };
     }
     const body: unknown = await res.json().catch(() => null);
-    if (!looksLikeCloseout(body)) return { state: 'unavailable', detail: 'unreadable response' };
+    if (!looksLikeCloseout(body)) return { state: 'unavailable', detail: tr('tripLive.unreadableResponse') };
     return { state: 'ok', closeout: body };
   } catch (e: any) {
-    return { state: 'unavailable', detail: String(e?.message ?? 'network error') };
+    return { state: 'unavailable', detail: failedRequestText(e) };
   }
 }
 
@@ -64,9 +64,9 @@ export type AnswerResult =
   | { state: 'unavailable'; detail: string; sent?: false };
 
 export async function answerCloseoutQuestion(tripId: string, planId: string, answer: CloseoutAnswer, opts: { idempotencyKey?: string } = {}): Promise<AnswerResult> {
-  if (!isConfigured() || !apiBase()) return { state: 'unavailable', detail: 'not configured', sent: false };
+  if (!isConfigured() || !apiBase()) return { state: 'unavailable', detail: tr('tripLive.notConfigured'), sent: false };
   const token = await bearerToken();
-  if (!token) return { state: 'unavailable', detail: 'not signed in', sent: false };
+  if (!token) return { state: 'unavailable', detail: tr('tripLive.notSignedIn'), sent: false };
   try {
     const res = await fetch(`${apiBase()}/api/trips/${tripId}/closeout/answers`, {
       method: 'POST',
@@ -78,7 +78,7 @@ export async function answerCloseoutQuestion(tripId: string, planId: string, ans
     if (!res.ok) return { state: 'refused', reason: body?.reason ?? `HTTP_${res.status}`, detail: body?.detail ?? body?.message ?? `HTTP ${res.status}` };
     return { state: 'recorded', planId, answer, duplicate: body?.kernel?.duplicate === true };
   } catch (e: any) {
-    return { state: 'unavailable', detail: String(e?.message ?? 'network error') };
+    return { state: 'unavailable', detail: failedRequestText(e) };
   }
 }
 
@@ -88,13 +88,13 @@ export async function answerCloseoutQuestion(tripId: string, planId: string, ans
 export function closeoutSummary(c: TripCloseout): string {
   const n = (s: CloseoutStep['status']) => c.steps.filter((x) => x.status === s).length;
   const parts: string[] = [];
-  if (n('performed') > 0) parts.push(`${n('performed')} step(s) performed`);
-  if (n('actionable') > 0) parts.push(`${n('actionable')} step(s) would act on completion`);
-  if (n('deferred') > 0) parts.push(`${n('deferred')} deferred here`);
-  if (n('failed') > 0) parts.push(`${n('failed')} failed`);
-  if (c.unread.length > 0) parts.push(`${c.unread.length} input(s) not read`);
-  return parts.length > 0 ? parts.join(' · ') : 'Nothing to do at closeout';
+  if (n('performed') > 0) parts.push(tr('tripLive.stepSPerformed', { count: n('performed') }));
+  if (n('actionable') > 0) parts.push(tr('tripLive.stepSWouldActCompletion', { count: n('actionable') }));
+  if (n('deferred') > 0) parts.push(tr('tripLive.deferredHere', { count: n('deferred') }));
+  if (n('failed') > 0) parts.push(tr('tripLive.failed', { count: n('failed') }));
+  if (c.unread.length > 0) parts.push(tr('tripLive.inputSNotRead', { count: c.unread.length }));
+  return parts.length > 0 ? dotted(...parts) : tr('tripLive.nothingDoCloseout');
 }
 
 /** The answer words for the two outcomes, in the spec's register. */
-export const ANSWER_LABEL: Record<CloseoutAnswer, string> = { completed: 'Yes, made it', skipped: "No, skipped it" };
+export const ANSWER_LABEL: Record<CloseoutAnswer, string> = { completed: tr('tripLive.yesMadeIt'), skipped: tr('tripLive.noSkippedIt') };

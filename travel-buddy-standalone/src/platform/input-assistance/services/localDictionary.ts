@@ -78,7 +78,7 @@ import { offlineSurfaceAllowed } from '../contexts/policyFallback.ts';
 import { inputPolicyVersion } from '../contexts/inputContexts.ts';
 import { isCacheablePrivacyClass } from './suggestionCache.ts';
 import { foldForMatch } from './queryNormalization.ts';
-import { capSuggestions } from './suggestionRanking.ts';
+import { capSuggestions } from './suggestionRanking.ts'; import { tr } from '../../../i18n/index.ts';
 
 /** The policy facts this module needs. A subset, so tests need no registry. */
 export interface LocalDictionaryPolicy {
@@ -313,7 +313,7 @@ function rawQueryRow(context: InputContext, query: string): InputSuggestion {
     id: `local:${context}:completion:${query}`,
     type: 'completion',
     context,
-    label: `Search "${query}"`,
+    label: tr('input.search', { query }),
     replacementText: query,
     action: { type: 'submit_search', query },
     source: 'local',

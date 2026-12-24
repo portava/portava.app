@@ -3,7 +3,7 @@ import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { MessageCircle, UserPlus, UserMinus, Bookmark, BookmarkCheck } from 'lucide-react-native';
 import type { InteractionContext } from '../../services/interactionContext.ts';
 import { useSavedProfileActions } from '../../hooks/useSavedProfileActions.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   userId: string;
@@ -24,19 +24,19 @@ export function ProfileActionBar({ userId, context, onMessage, onFollow, onUnfol
       {canMessage && (
         <Pressable style={[s.btn, s.primary]} onPress={onMessage}>
           <MessageCircle size={16} color={color.onInk} />
-          <Text style={s.primaryText}>Message</Text>
+          <Text style={s.primaryText}>{tr('common.message')}</Text>
         </Pressable>
       )}
       {canFollow && (
         <Pressable style={[s.btn, s.secondary]} onPress={onFollow}>
           <UserPlus size={16} color={color.signal} />
-          <Text style={s.secondaryText}>Follow</Text>
+          <Text style={s.secondaryText}>{tr('common.follow')}</Text>
         </Pressable>
       )}
       {isFollowing && (
         <Pressable style={[s.btn, s.secondary]} onPress={onUnfollow}>
           <UserMinus size={16} color={color.mute} />
-          <Text style={[s.secondaryText, { color: color.mute }]}>Unfollow</Text>
+          <Text style={[s.secondaryText, { color: color.mute }]}>{tr('common.unfollow')}</Text>
         </Pressable>
       )}
       <Pressable style={[s.btn, s.icon]} onPress={toggleSave} disabled={saveLoading}>

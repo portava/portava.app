@@ -1,4 +1,4 @@
-import type { AcceptInviteResult } from '../services/trips.ts';
+import type { AcceptInviteResult } from '../services/trips.ts'; import { tr } from '../i18n/index.ts';
 
 /**
  * Possible actions the invite-accept handler can take after receiving a result
@@ -36,15 +36,15 @@ export function mapAcceptResultToAction(
   }
   if (result.error === 'gone' && result.reason === 'trip_inactive') {
     // The trip ended between preview and accept. A new link would not help.
-    return { kind: 'set_gone', message: 'This trip is no longer active.' };
+    return { kind: 'set_gone', message: tr('map.thisTripNoLongerActive') };
   }
   if (result.error === 'gone') {
     // Cancelled, expired or used-up link. A server older than the reason says this for an ended trip too.
-    return { kind: 'set_gone', message: 'This invite link no longer works. Please ask the trip owner for a new one.' };
+    return { kind: 'set_gone', message: tr('map.thisInviteLinkNoLongerWorksPlease') };
   }
   const message =
     result.error === 'not_authenticated'
-      ? 'Please sign in and try again.'
-      : 'The invite link may have expired. Please ask the trip owner for a new one.';
-  return { kind: 'alert', title: 'Could not join', message };
+      ? tr('map.pleaseSignTryAgain')
+      : tr('map.theInviteLinkMayHaveExpiredPlease');
+  return { kind: 'alert', title: tr('map.couldNotJoin'), message };
 }

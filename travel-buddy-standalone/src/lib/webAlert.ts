@@ -5,11 +5,11 @@
  *
  * `installWebAlert` is called once, by app/_layout.tsx. From then on Alert.alert
  * puts the question into this queue and components/WebAlertHost.tsx, mounted at the
- * root, draws it. On a phone nothing is replaced.
+ * root, draws it. On a phone this replaces nothing; for Android see androidAlert.ts.
  */
 import { Alert, Platform, type AlertButton, type AlertOptions } from 'react-native';
 import { ANONYMOUS_VIEWER, onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts';
-import { currentAccountKey, onObservedLoginChange } from '../services/observedOwnerSnapshot.ts';
+import { currentAccountKey, onObservedLoginChange } from '../services/observedOwnerSnapshot.ts'; import { tr } from '../i18n/index.ts';
 
 /**
  * `account`: whose notice it is, as currentAccountKey() named them when the act began. For an answer that comes after
@@ -47,7 +47,7 @@ const ask = (title: string, message?: string, buttons?: AlertButton[], options?:
     title: title ?? '',
     message: message ?? '',
     // As on a phone: without buttons of its own a notice has one, "OK".
-    buttons: buttons?.length ? buttons : [{ text: 'OK' }],
+    buttons: buttons?.length ? buttons : [{ text: tr('common.ok') }],
     options: options ?? {},
     account: options?.account === undefined ? signedIn() : known(options.account),
   }]);

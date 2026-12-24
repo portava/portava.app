@@ -16,7 +16,7 @@ import {
   View,
 } from 'react-native';
 import { router } from 'expo-router';
-import { ArrowLeft, RefreshCw, TriangleAlert, XCircle } from 'lucide-react-native';
+import { RefreshCw, TriangleAlert, XCircle } from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
 import { ErrorState } from '../../../src/components/ui/ErrorState'; import { ListNotRefreshed } from '../../../src/components/ui/ListNotRefreshed';
@@ -26,7 +26,7 @@ import {
   requeueFailedJob,
   clearCleanupError,
   type GenerationQueueJob,
-} from '../../../src/services/adminStamps';
+} from '../../../src/services/adminStamps'; import { formatDateTime } from '../../../src/i18n/index.ts';
 
 export default function FailedJobsScreen() {
   const insets = useSafeAreaInsets();
@@ -125,7 +125,7 @@ export default function FailedJobsScreen() {
             <Text style={styles.rowSub}>{cat.stamp_type} · {cat.country_code}</Text>
           ) : null}
           <Text style={styles.rowSub}>
-            {item.attempts}/{item.max_attempts} attempts · failed {new Date(item.updated_at).toLocaleString()}
+            {item.attempts}/{item.max_attempts} attempts · failed {formatDateTime(item.updated_at)}
           </Text>
           {item.last_error ? (
             <Text style={styles.rowError} numberOfLines={2}>{item.last_error}</Text>
@@ -219,7 +219,7 @@ export default function FailedJobsScreen() {
 const styles = StyleSheet.create({
   root:        { flex: 1, backgroundColor: color.paper },
   header:      { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.md, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: color.haze },
-  backBtn:     { marginRight: space.sm },
+  backBtn:     { marginEnd: space.sm },
   title:       { ...t.heading, color: color.ink, flex: 1 },
   count:       { ...t.small, color: color.mute },
   center:      { flex: 1, justifyContent: 'center', alignItems: 'center' },
@@ -236,7 +236,7 @@ const styles = StyleSheet.create({
   requeueText:      { fontSize: 12, fontWeight: '700', color: color.onInk },
   cleanedBtn:       { borderWidth: 1, borderColor: '#D97706', borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 6 },
   cleanedText:      { fontSize: 12, fontWeight: '700', color: '#92400E' },
-  sep:              { height: 1, backgroundColor: color.haze, marginLeft: space.md },
+  sep:              { height: 1, backgroundColor: color.haze, marginStart: space.md },
   emptyWrap:        { alignItems: 'center', gap: space.xs, padding: space.xl },
   empty:            { color: color.mute },
   cleanupBadge:     { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#FEF3C7', borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 3, marginTop: 4, alignSelf: 'flex-start' },

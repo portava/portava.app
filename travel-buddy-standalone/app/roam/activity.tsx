@@ -4,30 +4,30 @@ import { mediaReturnHeader } from "../../src/components/ui/RouteBackButton.tsx";
 import { Stack, router, useFocusEffect } from "expo-router";
 import { useFeatureFlags } from "../../src/context/FeatureFlagsContext";
 import { useSession } from "../../src/context/SessionContext";
-import { fetchOwnedApi } from "../../src/services/ownedApiRequest";
+import { fetchOwnedApi } from "../../src/services/ownedApiRequest"; import { formatDateTime, tr } from '../../src/i18n/index.ts'; import { failureWords } from '../../src/lib/failureWords.ts'; import { roamWord } from '../../src/features/roam/roamWords.ts';
 
 const labels = {
-  meeting_point: "Meeting updated",
-  join_decision: "Party decision",
-  mention: "Mention",
-  reply: "Reply",
-  album: "Outing album updated",
+  meeting_point: tr('gems.meetingUpdated'),
+  join_decision: tr('gems.partyDecision'),
+  mention: tr('gems.mentionNotice'),
+  reply: tr('gems.replyNotice'),
+  album: tr('gems.outingAlbumUpdated'),
   // The two notices the owner added on 2026-12-22 (texts decided 2026-12-23).
-  hosts_changed: "Hosts changed: confirm again",
-  request_expired: "Request not sent",
-  request_revoked: "Request stopped",
-  request_unfinished: "Request not completed",
-  request_review: "Request needs a check",
-  group_request_stopped: "Group request stopped",
+  hosts_changed: tr('gems.hostsChangedConfirmAgain'),
+  request_expired: tr('gems.requestNotSent'),
+  request_revoked: tr('gems.requestStopped'),
+  request_unfinished: tr('gems.requestNotCompleted'),
+  request_review: tr('gems.requestNeedsACheck'),
+  group_request_stopped: tr('gems.groupRequestStopped'),
 };
 /** The one line under a label that says what happened and what to do. Older topics have none. */
 const explanations: Partial<Record<keyof typeof labels, string>> = {
-  hosts_changed: "The hosts of this outing changed. Everyone in your group must confirm again. The outing allows a limited time for this; after it your group is no longer on the outing.",
-  request_expired: "Your request to join was not sent in time, so nothing was requested or charged. Send it again from your trip.",
-  request_revoked: "The hosts or your trip's coordinator changed before your request was sent, so nothing was requested or charged. Everyone in your group needs to approve again.",
-  request_review: "Your request to join stopped part-way and we could not confirm how it ended. Do not send it again yet. Check the outing and your payment in your trip; if something is wrong, contact support.",
-  request_unfinished: "Your request to join was not completed. Open the outing to see where it stands before you send it again.",
-  group_request_stopped: "Your group's request to join this outing was stopped. Open the outing to see whether you need to approve again.",
+  hosts_changed: tr('gems.theHostsOutingChangedEveryoneGroupMust'),
+  request_expired: tr('gems.yourRequestJoinNotSentTimeSo'),
+  request_revoked: tr('gems.theHostsTripsCoordinatorChangedBefore'),
+  request_review: tr('gems.yourRequestJoinStoppedPartWayWe'),
+  request_unfinished: tr('gems.yourRequestJoinNotCompletedOpenOuting'),
+  group_request_stopped: tr('gems.yourGroupsRequestJoinOutingStoppedOpen'),
 };
 type Notice = {
   id: string;
@@ -45,8 +45,8 @@ export default function Activity() {
     <Inbox key={userId} />
   ) : (
     <View style={{ padding: 18 }}>
-      <Stack.Screen options={mediaReturnHeader("Roam activity")} />
-      <Text>Roam activity is unavailable.</Text>
+      <Stack.Screen options={mediaReturnHeader(tr('gems.roamActivity'))} />
+      <Text>{tr('gems.roamActivityIsUnavailable')}</Text>
     </View>
   );
 }
@@ -81,8 +81,8 @@ function Inbox() {
       if (!res.ok)
         throw Error(
           res.status === 404
-            ? "This activity is no longer available."
-            : "Could not check activity. Refresh to try again.",
+            ? tr('gems.thisActivityNoLongerAvailable')
+            : tr('gems.couldNotCheckActivityRefreshTryAgain'),
         );
       const data = await res.json();
       if (ctl.signal.aborted) return;
@@ -100,7 +100,7 @@ function Inbox() {
         setItems([]);
         setCursor(null);
         setMessage(
-          err instanceof Error ? err.message : "Could not check activity.",
+          err instanceof Error ? failureWords(err.message) : tr('gems.couldNotCheckActivity'),
         );
       }
     } finally {
@@ -117,23 +117,23 @@ function Inbox() {
   );
   return (
     <ScrollView contentContainerStyle={{ padding: 18, gap: 14 }}>
-      <Stack.Screen options={mediaReturnHeader("Roam activity")} />
+      <Stack.Screen options={mediaReturnHeader(tr('gems.roamActivity'))} />
       <Pressable accessibilityRole="button" onPress={() => router.push("/roam/calendar" as never)}>
-        <Text>Open Roam calendar</Text>
+        <Text>{tr('gems.openRoamCalendar')}</Text>
       </Pressable>
-      {busy && <Text>Checking activity…</Text>}
+      {busy && <Text>{tr('gems.checkingActivity')}</Text>}
       {message && <Text accessibilityRole="alert">{message}</Text>}
       {!busy && !message && items.length === 0 && (
         <Text>
-          {cursor ? "No current notices on this page." : "No current activity."}
+          {cursor ? tr('gems.noCurrentNoticesPage') : tr('gems.noCurrentActivity')}
         </Text>
       )}
       {detail && (
         <View>
           <Text>{detail.meeting}</Text>
           <Text>
-            Meeting revision {detail.checkpoint}
-            {detail.state ? " · " + detail.state.replaceAll("_", " ") : ""}
+            {detail.state ? tr('gems.meetingRevisionState', { checkpoint: detail.checkpoint, state: roamWord(detail.state) }) : tr('gems.meetingRevision', { checkpoint: detail.checkpoint })
+}
           </Text>
         </View>
       )}
@@ -144,9 +144,9 @@ function Inbox() {
           disabled={busy}
           onPress={() => void read(null, item.id)}
         >
-          <Text>{labels[item.topic] ?? "Roam activity"}</Text>
+          <Text>{labels[item.topic] ?? tr('gems.roamActivity')}</Text>
           {explanations[item.topic] ? <Text>{explanations[item.topic]}</Text> : null}
-          <Text>{new Date(item.sent).toLocaleString()}</Text>
+          <Text>{formatDateTime(item.sent)}</Text>
         </Pressable>
       ))}
       {cursor && (
@@ -155,7 +155,7 @@ function Inbox() {
           disabled={busy}
           onPress={() => void read(cursor)}
         >
-          <Text>Next activity</Text>
+          <Text>{tr('gems.nextActivity')}</Text>
         </Pressable>
       )}
       <Pressable
@@ -163,7 +163,7 @@ function Inbox() {
         disabled={busy}
         onPress={() => void read()}
       >
-        <Text>Refresh</Text>
+        <Text>{tr('common.refresh')}</Text>
       </Pressable>
     </ScrollView>
   );

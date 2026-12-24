@@ -25,7 +25,7 @@ import {
 } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Bell, BellRing, Navigation, Plane, Power, Send } from 'lucide-react-native'; import { openDirectionsTo } from '../../src/lib/maps'; // census-layover L120 — directions by the OS maps app
+import { Bell, BellRing, Navigation, Plane, Power } from 'lucide-react-native'; import { ArrowLeft, Send } from '../../src/components/icons/directional'; import { openDirectionsTo } from '../../src/lib/maps'; // census-layover L120 — directions by the OS maps app
 import { color, space, radius, type as t, avatar } from '../../src/theme/tokens';
 import { ConfirmSheet } from '../../src/components/ui/ConfirmSheet';
 import {
@@ -49,10 +49,10 @@ import {
   cancelScheduledNotification,
   notificationPromptWouldAppear,
   scheduleLocalNotificationAt,
-} from '../../src/lib/safeNotifications';
+} from '../../src/lib/safeNotifications'; import { formatSpan, formatStoredClock, formatStoredInstant, tr, withoutMarks } from '../../src/i18n/index.ts';
 import { AirportEssentialsCard } from '../../src/components/layover/AirportEssentialsCard';
 import { AirportConditionsCard } from '../../src/components/layover/AirportConditionsCard';
-import { LayoverHero } from '../../src/components/layover/LayoverHero';
+import { LayoverHero } from '../../src/components/layover/LayoverHero'; import { endedStatusWord } from '../../src/components/layover/layoverWords.ts';
 import { CanILeaveCard } from '../../src/components/layover/CanILeaveCard'; import { LayoverConstraintsCard } from '../../src/components/layover/LayoverConstraintsCard';
 import { LayoverPlanSection } from '../../src/components/layover/LayoverPlanSection'; import { LayoverExperiencePlanCard } from '../../src/components/layover/LayoverExperiencePlanCard.tsx';
 import { LayoverRecsSection } from '../../src/components/layover/LayoverRecsSection';
@@ -90,7 +90,7 @@ import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView
  * into this state — the service reporting `unreachable`, and this screen's own
  * catch — read identically to a traveller.
  */
-const UNREACHABLE_COPY = "We couldn't reach Portava. Check your connection and try again.";
+const UNREACHABLE_COPY = tr('layover.weCouldntReachPortavaCheckConnection');
 
 export default function LayoverDashboardScreen() {
   const { id, constraints: constraintsAtStart } = useLocalSearchParams<{ id: string; constraints?: string }>(); // `constraints`: what the start sheet learned about the answers it sent (`not_stored` | `unsaved`) — see LayoverModeSheet
@@ -462,8 +462,8 @@ export default function LayoverDashboardScreen() {
     setAddingRecId(recId);
     try {
       const res = await addStopFromRecommendation(id, recId);
-      if (res) { onStopsChanged(res); showToast('Added to your plan'); }
-      else showToast('Could not add this idea. Check the ideas list and try again.'); // census L296: a refused add is a refreshed list, an outage or a refusal, never "plans may be full"
+      if (res) { onStopsChanged(res); showToast(tr('layover.addedToYourPlan')); }
+      else showToast(tr('layover.couldNotAddIdeaCheckIdeasList')); // census L296: a refused add is a refreshed list, an outage or a refusal, never "plans may be full"
     } finally {
       setAddingRecId(null);
     }
@@ -485,7 +485,7 @@ export default function LayoverDashboardScreen() {
           degraded: false, degradedReasons: [], withheld: [],
         });
       } else {
-        showToast('Could not update sharing');
+        showToast(tr('layover.couldNotUpdateSharing'));
       }
     } finally {
       setShareBusy(false);
@@ -547,13 +547,13 @@ export default function LayoverDashboardScreen() {
       await cancelScheduledNotification(notifIdRef.current);
       notifIdRef.current = null;
       const res = await setReturnDeadline(id, 30);
-      if (!res) { showToast('Could not set the reminder'); return; }
+      if (!res) { showToast(tr('layover.couldNotSetReminder')); return; }
       setOverview((prev) => prev ? { ...prev, returnReminderAt: res.reminderAt ?? prev.returnReminderAt } : prev);
       let scheduled = false;
       if (res.reminderAt) {
         const notifId = await scheduleLocalNotificationAt(new Date(res.reminderAt), {
-          title: `Time to head back to ${overview.airport.iataCode}`,
-          body: `Be back at the airport by ${fmtClock(res.hardReturnTime, overview.airport.timezone)} for your flight.`,
+          title: tr('system.headBackTime', { airport: overview.airport.iataCode }),
+          body: tr('system.headBackTimeBody', { time: fmtClock(res.hardReturnTime, overview.airport.timezone) }),
           data: { actionUrl: `/layover/${id}`, url: `/layover/${id}` },
         });
         if (notifId) { notifIdRef.current = notifId; scheduled = true; }
@@ -568,8 +568,8 @@ export default function LayoverDashboardScreen() {
         scheduled = true;
       }
       showToast(scheduled
-        ? '30-minute heads-up scheduled'
-        : 'Reminder saved — keep an eye on the countdown');
+        ? tr('layover.n30MinuteHeadsUpScheduled')
+        : tr('layover.reminderSavedKeepEyeCountdown'));
     } finally {
       setReminderBusy(false);
     }
@@ -596,10 +596,10 @@ export default function LayoverDashboardScreen() {
    */
   const handleTelegraph = useCallback(async () => {
     if (!id || !overview) return;
-    const msg = `On a layover in ${city ?? 'town'} with about ${Math.round(overview.window.usableMinutes / 60)}h to spare — any quick tips?`;
+    const hours = Math.round(overview.window.usableMinutes / 60); const msg = withoutMarks(city ? tr('layover.onLayoverAboutSpareAnyQuickTips', { city, count: hours }) : tr('layover.onLayoverInTownAnyQuickTips', { count: hours }));
     const res = await sendLayoverTelegraph(id, msg);
     if (!res) {
-      showToast('Telegraph is unavailable right now');
+      showToast(tr('layover.telegraphUnavailableRightNow'));
     } else if (res.posted && overview.session.tripId) {
       router.push(`/trip/chat?id=${overview.session.tripId}` as any);
     } else if (res.threadId && !res.posted) {
@@ -607,8 +607,8 @@ export default function LayoverDashboardScreen() {
       // there would show them an absence they cannot explain.
       showToast(
         res.postFailure === 'e2ee'
-          ? 'That chat is end-to-end encrypted — send this from the chat itself'
-          : 'Could not post to your trip chat. Please try again.',
+          ? tr('layover.thatChatEndEndEncryptedSendFrom')
+          : tr('layover.couldNotPostTripChatPleaseTry'),
       );
     } else {
       router.push({ pathname: '/ai', params: { prefillMessage: msg } } as any);
@@ -638,7 +638,7 @@ export default function LayoverDashboardScreen() {
         // ↑ census L19/L162 (the stamp) and L275 (the Memory): ONE sentence from both of the server's answers.
         if (choice.makePostcard === true && result.outcome === 'completed') router.replace(layoverPostcardHref(id) as any); else router.back(); // census-layover L275 / LP-2 — only a layover the SERVER recorded as completed hands off to Passport's composer, by route, with the id only
       } else {
-        showToast('Could not end the layover');
+        showToast(tr('layover.couldNotEndLayover'));
       }
     } finally {
       setEndBusy(false);
@@ -661,7 +661,7 @@ export default function LayoverDashboardScreen() {
       <View style={styles.centerFill}>
         <Stack.Screen options={{ headerShown: false }} />
         <ActivityIndicator size="large" color={color.signal} />
-        <Text style={styles.centerText}>Loading your layover…</Text>{id ? <LayoverCrewLocationCard sessionId={id} timezone={null} only="known" /> : null}{/* a share of mine that may run keeps its Stop: while the page loads, */}
+        <Text style={styles.centerText}>{tr('layover.loadingYourLayover')}</Text>{id ? <LayoverCrewLocationCard sessionId={id} timezone={null} only="known" /> : null}{/* a share of mine that may run keeps its Stop: while the page loads, */}
       </View>
     );
   }
@@ -738,20 +738,20 @@ export default function LayoverDashboardScreen() {
       <ScrollView style={styles.failureScroll} contentContainerStyle={styles.failureContent} testID="layover-load-error">
         <Stack.Screen options={{ headerShown: false }} />
         <Text style={styles.centerTitle}>
-          {gone ? 'This layover is no longer here' : "Couldn't load this layover"}
+          {gone ? tr('layover.thisLayoverNoLongerHere') : tr('layover.couldntLoadThisLayover')}
         </Text>
         <Text style={styles.centerText}>
           {gone
-            ? 'It may have been removed, or it belongs to another account.'
+            ? tr('layover.itMayHaveBeenRemovedBelongsAnother')
             : (loadFailure?.message ?? UNREACHABLE_COPY)}
         </Text>{id ? <LayoverCrewLocationCard sessionId={id} timezone={plan?.airport.timezone ?? null} only={gone ? 'known' : 'mine'} /> : null}{/* when it cannot be loaded, */}
         {cached && cachedTruth && (
           <View style={styles.cachedDeadline} testID="layover-cached-deadline">
             <Text style={styles.cachedDeadlineLabel}>
-              {cachedTruth.standing === 'live' ? 'Be back by' : 'Last certified return time'}
+              {cachedTruth.standing === 'live' ? tr('layover.beBackBy2') : tr('layover.lastCertifiedReturnTime')}
             </Text>
             <Text style={styles.cachedDeadlineTime} testID="layover-cached-deadline-time">
-              {cachedTruth.hardReturnLocal ?? cachedTruth.hardReturnTime}
+              {cachedTruth.hardReturnLocal ? formatStoredClock(cachedTruth.hardReturnLocal) : formatStoredInstant(cachedTruth.hardReturnTime)}
             </Text>
             {cachedTruth.stalenessNotice ? (
               <Text style={styles.cachedDeadlineStale} testID="layover-cached-deadline-staleness">
@@ -766,11 +766,11 @@ export default function LayoverDashboardScreen() {
         <LayoverOfflinePlanCard plan={plan} replan={replanDecision} nowMs={nowMs} />{allowOffline ? <LayoverCachedExperience sessionId={id} nowMs={nowMs} /> : null}{plan ? <View style={styles.offlineMap}><LayoverMapCard cached={plan} cachedReturn={cached} nowMs={nowMs} /></View> : loadFailure?.reason !== 'gone' ? <LayoverCachedAbortRoute sessionId={id} nowMs={nowMs} /> : null}{/* census-layover L126 — §13 offline state: the MAP card itself, drawn from the cached plan with its last-certified instant and stale badge */}
         {retryable && (
           <Pressable style={styles.retryBtn} onPress={() => load()} testID="layover-load-retry">
-            <Text style={styles.retryBtnText}>Try again</Text>
+            <Text style={styles.retryBtnText}>{tr('common.tryAgain')}</Text>
           </Pressable>
         )}
         <Pressable style={styles.backLink} onPress={() => router.back()}>
-          <Text style={styles.backLinkText}>Go back</Text>
+          <Text style={styles.backLinkText}>{tr('common.goBack')}</Text>
         </Pressable>
       </ScrollView>
     );
@@ -827,7 +827,7 @@ export default function LayoverDashboardScreen() {
         <Pressable style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
-        <Text style={styles.topTitle}>Layover</Text>
+        <Text style={styles.topTitle}>{tr('layover.layover')}</Text>
         <View style={{ width: 36 }} />
       </View>
 
@@ -842,8 +842,8 @@ export default function LayoverDashboardScreen() {
         {!canEdit && (
           <View style={styles.endedBanner}>
             <Text style={styles.endedText}>
-              This layover is {session.status}. You're viewing a snapshot.
-            </Text>{layoverPostcardOffered(session.status) ? (<Pressable onPress={() => router.push(layoverPostcardHref(session.id) as any)} accessibilityRole="button" testID="layover-make-postcard"><Text style={[styles.endedText, styles.endedAction]}>Make a postcard of this layover</Text></Pressable>) : null}{/* census-layover L275: offered for a COMPLETED layover only */}
+              {tr('layover.thisLayoverYoureViewingSnapshot', { status: endedStatusWord(session.status) })}
+            </Text>{layoverPostcardOffered(session.status) ? (<Pressable onPress={() => router.push(layoverPostcardHref(session.id) as any)} accessibilityRole="button" testID="layover-make-postcard"><Text style={[styles.endedText, styles.endedAction]}>{tr('layover.makePostcardLayover2')}</Text></Pressable>) : null}{/* census-layover L275: offered for a COMPLETED layover only */}
           </View>
         )}
 
@@ -869,13 +869,13 @@ export default function LayoverDashboardScreen() {
           >
             <Text style={styles.driftTitle} testID="reminder-drift-title">
               {reminderDrift.action === 'cancel'
-                ? 'Your reminder can no longer warn you'
-                : 'Your reminder is out of date'}
+                ? tr('layover.yourReminderCanNoLongerWarn')
+                : tr('layover.yourReminderOutDate')}
             </Text>
             <Text style={styles.driftBody} testID="reminder-drift-body">
               {reminderDrift.action === 'cancel'
-                ? 'Your flight moved and the moment it was set for has passed. Watch the countdown above.'
-                : `Your flight moved by ${Math.abs(reminderDrift.driftMinutes)} min. Tap to set it for ${fmtClock(reminderDrift.firesAt, airport.timezone)} instead.`}
+                ? tr('layover.yourFlightMovedMomentSetHasPassed')
+                : tr('layover.yourFlightMovedTapSetInstead', { span: formatSpan(Math.abs(reminderDrift.driftMinutes), 'minute', 'short'), clock: fmtClock(reminderDrift.firesAt, airport.timezone) })}
             </Text>
           </Pressable>
         ) : null}
@@ -891,7 +891,7 @@ export default function LayoverDashboardScreen() {
                 onPress={handleReminder}
                 disabled={reminderBusy}
               >
-                <Text style={styles.driftTitle}>Turn on return alerts</Text>
+                <Text style={styles.driftTitle}>{tr('layover.turnOnReturnAlerts')}</Text>
               </Pressable>
             ) : null}
           </View>
@@ -946,19 +946,19 @@ export default function LayoverDashboardScreen() {
           <View style={styles.collapsedNotice} testID="layover-exploration-collapsed">
             <Text style={styles.collapsedTitle} testID="layover-exploration-collapsed-title">
               {overview.safeReturn?.returnState === 'CONNECTION_AT_RISK'
-                ? 'Your connection is at risk'
-                : "It's time to head back"}
+                ? tr('layover.yourConnectionRisk')
+                : tr('layover.itsTimeHeadBack')}
             </Text>
             <Text style={styles.collapsedBody}>
-              Ideas, the map and people nearby are collapsed while you return. The
-              return card above has your deadline.
+              {tr('layover.ideasMapPeopleNearbyCollapsedWhileReturn')
+}
             </Text>
             <Pressable
               style={styles.collapsedBtn}
               onPress={() => setShowExploration(true)}
               testID="layover-exploration-show-anyway"
             >
-              <Text style={styles.collapsedBtnText}>Show them anyway</Text>
+              <Text style={styles.collapsedBtnText}>{tr('layover.showThemAnyway')}</Text>
             </Pressable>
           </View></>
         ) : (
@@ -1071,7 +1071,7 @@ export default function LayoverDashboardScreen() {
           {returnCardFirst ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Return to airport now"
+              accessibilityLabel={tr('layover.returnToAirportNow')}
               accessibilityState={{ disabled: returnAbort.busy }}
               style={[styles.footerBtn, styles.footerReturn, returnAbort.busy && styles.footerBtnDim]}
               onPress={returnAbort.run}
@@ -1081,7 +1081,7 @@ export default function LayoverDashboardScreen() {
               {returnAbort.busy
                 ? <ActivityIndicator size="small" color={color.signal} />
                 : <Plane size={17} color={color.signal} />}
-              <Text style={[styles.footerBtnText, { color: color.signal }]}>Return to airport</Text>
+              <Text style={[styles.footerBtnText, { color: color.signal }]}>{tr('layover.returnToAirport')}</Text>
             </Pressable>
           ) : (
             <Pressable
@@ -1099,8 +1099,8 @@ export default function LayoverDashboardScreen() {
                 : <Bell size={17} color={reminderStale ? color.signal : color.ink} />}
               <Text style={[styles.footerBtnText, reminderStale && { color: color.signal }]}>
                 {reminderStale
-                  ? 'Reminder out of date'
-                  : overview.returnReminderAt ? 'Reminder set' : 'Remind me'}
+                  ? tr('layover.reminderOutOfDate')
+                  : overview.returnReminderAt ? tr('layover.reminderSet') : tr('layover.remindMe')}
               </Text>
             </Pressable>
           )}
@@ -1114,18 +1114,18 @@ export default function LayoverDashboardScreen() {
           {returnCardFirst && airportPoint ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Directions to ${overview.airport.iataCode ?? 'the airport'}`}
+              accessibilityLabel={overview.airport.iataCode ? tr('layover.directionsTo', { iataCode: overview.airport.iataCode }) : tr('layover.directionsToAirport')}
               style={styles.footerBtn}
               onPress={() => openDirectionsTo(airportPoint.lat, airportPoint.lng)}
               testID="layover-footer-directions"
             >
               <Navigation size={17} color={color.signal} />
-              <Text style={[styles.footerBtnText, { color: color.signal }]}>Directions</Text>
+              <Text style={[styles.footerBtnText, { color: color.signal }]}>{tr('layover.directions')}</Text>
             </Pressable>
           ) : (
             <Pressable style={styles.footerBtn} onPress={handleTelegraph} testID="layover-footer-ask-locals">
               <Send size={17} color={color.ink} />
-              <Text style={styles.footerBtnText}>Ask locals</Text>
+              <Text style={styles.footerBtnText}>{tr('layover.askLocals')}</Text>
             </Pressable>
           )}
           <Pressable
@@ -1135,7 +1135,7 @@ export default function LayoverDashboardScreen() {
             testID="layover-end-open"
           >
             <Power size={17} color={color.signalDim} />
-            <Text style={[styles.footerBtnText, { color: color.signalDim }]}>End</Text>
+            <Text style={[styles.footerBtnText, { color: color.signalDim }]}>{tr('layover.end')}</Text>
           </Pressable>
         </View>
       )}
@@ -1146,15 +1146,15 @@ export default function LayoverDashboardScreen() {
           the OS remembers the second answer and not the first. */}
       <ConfirmSheet
         visible={notifRationaleOpen}
-        title="Let us warn you when to head back"
+        title={tr('layover.letUsWarnWhenHeadBack')}
         body={
-          `Your safe return time can move while you're out — a longer security queue, ` +
-          `traffic, or a flight change. A notification is the only way we can tell you ` +
-          `once you've put your phone away. Your phone will ask next; we only use it for ` +
-          `this layover's return warnings.`
+          tr('layover.yourSafeReturnTimeCanMoveWhile'
+
+
+)
         }
-        confirmLabel="Continue"
-        cancelLabel="Not now"
+        confirmLabel={tr('common.continue')}
+        cancelLabel={tr('common.notNow')}
         onConfirm={() => { setNotifRationaleOpen(false); void scheduleReminder(); }}
         onCancel={() => setNotifRationaleOpen(false)}
       />
@@ -1217,7 +1217,7 @@ const styles = StyleSheet.create({
   footerBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingVertical: space.md },
   footerEnd: { borderColor: 'rgba(255,77,46,0.35)' },
   footerBtnDim: { opacity: 0.55 },
-  footerBtnText: { ...t.small, fontWeight: '700', color: color.ink },
+  footerBtnText: { ...t.small, fontWeight: '700', color: color.ink, flexShrink: 1, textAlign: 'center' },
 
   driftCard:  { backgroundColor: '#FFF4E5', borderRadius: radius.md, padding: space.md, marginHorizontal: space.xl, marginBottom: space.md, gap: 4 },
   driftTitle: { ...t.small, fontWeight: '700', color: color.ink },

@@ -33,11 +33,11 @@ import { AvailabilityChip } from './AvailabilityChip.tsx';
 import type { AvailabilityChipState } from '../../lib/availabilityChip.ts';
 import { TravelerStateChip } from './TravelerStateChip.tsx';
 import type { TravelerStateView } from '../../services/passportProjection.ts';
-import { avatar } from '../../theme/tokens.ts';
+import { avatar } from '../../theme/tokens.ts'; import { formatCompact, placeWithCountry, tr } from '../../i18n/index.ts'; import { centredLine } from './stampLettering.ts'; import { factLine } from '../../lib/profile/factLine.ts'; import { interestText } from '../../lib/profile/interestOptions.ts';
 
 type AnyProfile = OwnProfile | PublicProfile;
 
-export interface StatItem { n: number | string; label: string; onPress?: () => void }
+export type StatId = 'Trips' | 'Followers' | 'Following' | 'Countries' | 'Stamps' | 'Postcards' | 'Cities'; /** The id decides the colours and the tap; the label is only read. */ export interface StatItem { n: number | string; id: StatId; label: string; onPress?: () => void }
 
 interface Props {
   profile: AnyProfile;
@@ -123,9 +123,9 @@ function PortavaBrandStamp() {
     <Svg width={56} height={34} viewBox="0 0 110 72">
       <Rect x={2} y={2} width={106} height={68} rx={6} stroke={GOLD} strokeWidth={2} strokeDasharray="3 2" fill="none" />
       <Rect x={6} y={6} width={98} height={60} rx={4} stroke={GOLD} strokeWidth={1} fill="none" opacity={0.4} />
-      <SvgText x="55" y="19" textAnchor="middle" fill={GOLD} fontSize="6.5" fontWeight="700">PORTAVA PASSPORT</SvgText>
+      <SvgText {...centredLine(55, 98)} y="19" fill={GOLD} fontSize="6.5" fontWeight="700">{tr('passport.portavaPassport')}</SvgText>
       <Path d="M40 44 L50 34 L53 37 L47 43 L58 46 L55 49 L44 46 L46 52 L43 54 Z" fill={GOLD} opacity={0.65} />
-      <SvgText x="55" y="61" textAnchor="middle" fill={GOLD} fontSize="6" fontWeight="700">★  EXPLORE MORE  ★</SvgText>
+      <SvgText {...centredLine(55, 98)} y="61" fill={GOLD} fontSize="6" fontWeight="700">{tr('passport.exploreMore')}</SvgText>
     </Svg>
   );
 }
@@ -163,12 +163,12 @@ function TrustScoreBar({
       testID="passport-trust-bar"
       accessibilityRole={onPress ? 'button' : undefined}
       accessibilityLabel={
-        score != null ? `Trust score ${Math.round(score)} of 100` : label ? `Trust: ${label}` : 'Trust score not yet rated'
+        score != null ? tr('passport.trustScoreOf100', { score: Math.round(score) }) : label ? tr('passport.trust2', { label }) : tr('passport.trustScoreNotYetRated')
       }
     >
       <View style={s.trustCardRow}>
         <ShieldCheck size={14} color={GREEN_STAMP} strokeWidth={2.5} />
-        <Text style={s.trustCardLabel}>{score != null ? 'TRUST SCORE' : 'TRUST'}</Text>
+        <Text style={s.trustCardLabel}>{score != null ? tr('passport.trustScore') : tr('passport.trust3')}</Text>
         {score != null ? (
           <>
             <Text style={s.trustCardScore}>{Math.round(score)}</Text>
@@ -177,7 +177,7 @@ function TrustScoreBar({
         ) : label ? (
           <Text style={s.trustCardScore} numberOfLines={1} testID="passport-trust-label">{label}</Text>
         ) : (
-          <Text style={s.trustCardTotal}>Not yet rated</Text>
+          <Text style={s.trustCardTotal}>{tr('passport.notYetRated')}</Text>
         )}
       </View>
       {score != null ? (
@@ -197,16 +197,16 @@ export const WORLD_TRAVELER_MIN_COUNTRIES = 5;
 
 function WorldTravelerStamp() {
   return (
-    <View style={s.worldStamp} pointerEvents="none" accessibilityLabel="World Traveler stamp — 5 or more countries visited">
+    <View style={s.worldStamp} pointerEvents="none" accessibilityLabel={tr('passport.worldTravelerStamp5MoreCountriesVisited')}>
       <Svg width={78} height={78} viewBox="0 0 80 80">
         <Circle cx={40} cy={40} r={37} stroke={GREEN_STAMP} strokeWidth={2.5} strokeDasharray="4 2" fill="none" />
         <Circle cx={40} cy={40} r={29.5} stroke={GREEN_STAMP} strokeWidth={1} fill="none" opacity={0.7} />
-        <SvgText x="40" y="27" textAnchor="middle" fill={GREEN_STAMP} fontSize="8" fontWeight="800" letterSpacing="1">★ WORLD ★</SvgText>
+        <SvgText {...centredLine(40, 60, 1)} y="27" fill={GREEN_STAMP} fontSize="8" fontWeight="800">{tr('passport.world')}</SvgText>
         <Circle cx={40} cy={39} r={8} stroke={GREEN_STAMP} strokeWidth={1.4} fill="none" />
         <Path d="M32 39 H48" stroke={GREEN_STAMP} strokeWidth={1.1} />
         <Path d="M40 31 C36.5 34.5 36.5 43.5 40 47 C43.5 43.5 43.5 34.5 40 31 Z" stroke={GREEN_STAMP} strokeWidth={1.1} fill="none" />
-        <SvgText x="40" y="59" textAnchor="middle" fill={GREEN_STAMP} fontSize="8" fontWeight="800" letterSpacing="1">TRAVELER</SvgText>
-        <SvgText x="40" y="68" textAnchor="middle" fill={GREEN_STAMP} fontSize="5.5" fontWeight="700" letterSpacing="0.5">5+ COUNTRIES</SvgText>
+        <SvgText {...centredLine(40, 60, 1)} y="59" fill={GREEN_STAMP} fontSize="8" fontWeight="800">{tr('passport.traveler')}</SvgText>
+        <SvgText {...centredLine(40, 60, 0.5)} y="68" fill={GREEN_STAMP} fontSize="5.5" fontWeight="700">{tr('passport.n5Countries')}</SvgText>
       </Svg>
     </View>
   );
@@ -216,8 +216,8 @@ function WorldTravelerStamp() {
 // iconOnly=true  → icon bg + number, no label text  (scrolled / compact)
 // iconOnly=false → label text + number, no icon bg  (expanded, default)
 
-export function StatTicket({ n, label, onPress, iconOnly, loading }: StatItem & { iconOnly?: boolean; loading?: boolean }) {
-  const cfg = STAT_CFG[label] ?? STAT_FALLBACK;
+export function StatTicket({ n, id, label, onPress, iconOnly, loading }: StatItem & { iconOnly?: boolean; loading?: boolean }) {
+  const cfg = STAT_CFG[id] ?? STAT_FALLBACK;
   const { Icon, color, bg } = cfg;
   return (
     <Pressable style={st.statTicket} onPress={onPress} disabled={!onPress} hitSlop={6}>
@@ -227,9 +227,9 @@ export function StatTicket({ n, label, onPress, iconOnly, loading }: StatItem & 
         </View>
       ) : null}
       {loading ? (
-        <View testID={`passport-stat-skeleton-${label}`} style={st.statSkeleton} />
+        <View testID={`passport-stat-skeleton-${id}`} style={st.statSkeleton} />
       ) : (
-        <Text style={[st.statN, { color }]} testID={`passport-stat-n-${label}`}>{n}</Text>
+        <Text style={[st.statN, { color }]} testID={`passport-stat-n-${id}`}>{n}</Text>
       )}
       {!iconOnly ? (
         <Text style={st.statL}>{label}</Text>
@@ -243,7 +243,7 @@ export function StatTicket({ n, label, onPress, iconOnly, loading }: StatItem & 
 
 export function formatStatN(n: number | string): string {
   if (typeof n === 'string') return n;
-  if (n >= 1000) return `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}K`;
+  if (n >= 1000) return formatCompact((n / 1000).toFixed(n >= 10000 ? 0 : 1), 'K');
   return String(n);
 }
 
@@ -253,7 +253,7 @@ interface StatsRowProps {
   profile: AnyProfile;
   isOwner: boolean;
   overrideStats?: StatItem[];
-  onStatPress?: (label: string) => void;
+  onStatPress?: (id: StatId) => void;
   /** When true: show icon + count, hide label. When false/undefined: show label + count, hide icon. */
   iconOnly?: boolean;
   /** Reports loaded owner stats up to the screen (e.g. for the World
@@ -290,11 +290,11 @@ export function PassportStatsRow({ profile, isOwner, overrideStats, onStatPress,
   // (/api/me/profile) until it resolves or when the flag is off. Countries/Stamps exist ONLY in the stats
   // read, so a failed or `readFailed` read shows "—" there, never a confident 0.
   const ownStats: StatItem[] = [
-    { n: formatStatN(liveStats?.tripCount      ?? ('tripCount'      in profile ? (profile.tripCount      ?? 0) : 0)), label: 'Trips',     onPress: () => onStatPress?.('Trips')     },
-    { n: formatStatN(liveStats?.followersCount ?? ('followersCount' in profile ? (profile.followersCount ?? 0) : 0)), label: 'Followers', onPress: () => onStatPress?.('Followers') },
-    { n: formatStatN(liveStats?.followingCount ?? ('followingCount' in profile ? (profile.followingCount ?? 0) : 0)), label: 'Following', onPress: () => onStatPress?.('Following') },
-    { n: statsFailed ? '—' : (liveStats?.countries   ?? 0),                                                          label: 'Countries', onPress: () => onStatPress?.('Countries') },
-    { n: statsFailed ? '—' : (liveStats?.totalStamps ?? 0),                                                          label: 'Stamps',    onPress: () => onStatPress?.('Stamps')    },
+    { n: formatStatN(liveStats?.tripCount      ?? ('tripCount'      in profile ? (profile.tripCount      ?? 0) : 0)), id: 'Trips',     label: tr('passport.tripsLabel'),     onPress: () => onStatPress?.('Trips')     }, // i18n-ignore: ids
+    { n: formatStatN(liveStats?.followersCount ?? ('followersCount' in profile ? (profile.followersCount ?? 0) : 0)), id: 'Followers', label: tr('common.followers'),        onPress: () => onStatPress?.('Followers') }, // i18n-ignore: ids
+    { n: formatStatN(liveStats?.followingCount ?? ('followingCount' in profile ? (profile.followingCount ?? 0) : 0)), id: 'Following', label: tr('passport.followingLabel'), onPress: () => onStatPress?.('Following') }, // i18n-ignore: ids
+    { n: statsFailed ? '—' : (liveStats?.countries   ?? 0),                                                          id: 'Countries', label: tr('passport.countriesLabel'), onPress: () => onStatPress?.('Countries') }, // i18n-ignore: ids
+    { n: statsFailed ? '—' : (liveStats?.totalStamps ?? 0),                                                          id: 'Stamps',    label: tr('passport.stampsLabel'),    onPress: () => onStatPress?.('Stamps')    }, // i18n-ignore: ids
   ];
   const stats = overrideStats ?? ownStats;
   const showStatsLoading = isOwner && !overrideStats && statsLoading;
@@ -303,7 +303,7 @@ export function PassportStatsRow({ profile, isOwner, overrideStats, onStatPress,
     <View style={st.section}>
       <View style={st.statsRow}>
         {stats.map((item) => (
-          <StatTicket key={item.label} {...item} iconOnly={iconOnly} loading={showStatsLoading} />
+          <StatTicket key={item.id} {...item} iconOnly={iconOnly} loading={showStatsLoading} />
         ))}
       </View>
     </View>
@@ -341,7 +341,7 @@ export function PassportIdentityCard({
   const homeCity    = 'homeCity'    in profile ? (profile.homeCity    ?? null) : null;
   const homeCountry = 'homeCountry' in profile ? (profile.homeCountry ?? null) : null;
   const currentCity = 'currentCity' in profile ? (profile.currentCity ?? null) : null;
-  const locationLine = currentCity ?? (homeCity && homeCountry ? `${homeCity}, ${homeCountry}` : homeCity ?? homeCountry ?? null);
+  const locationLine = currentCity ?? (placeWithCountry(homeCity, homeCountry) || null);
 
   // Interests as pill tags
   const interests: string[] = 'interests' in profile && Array.isArray(profile.interests)
@@ -358,7 +358,7 @@ export function PassportIdentityCard({
         {/* ── Left spine ──────────────────────────────────────── */}
         <View style={s.spine}>
           <View style={s.spineTextWrap}>
-            <Text style={s.spineText}>PORTAVA PASSPORT</Text>
+            <Text style={s.spineText}>{tr('passport.portavaPassport')}</Text>
           </View>
           <View style={s.spineIcon}>
             <Svg width={14} height={14} viewBox="0 0 24 24">
@@ -381,7 +381,7 @@ export function PassportIdentityCard({
               ref={menuButtonRef} style={s.menuBtn}
               onPress={onMenuPress}
               hitSlop={10} accessibilityRole="button"
-              accessibilityLabel={isOwner ? 'Passport menu' : 'More options'}
+              accessibilityLabel={isOwner ? tr('passport.passportMenu') : tr('passport.moreOptions')}
             >
               <MoreHorizontal size={20} color={INK} strokeWidth={2} />
             </Pressable>
@@ -402,7 +402,7 @@ export function PassportIdentityCard({
                     gap={2}
                     onPress={onHighlightRingPress}
                   >
-                    <Pressable accessibilityRole={onAvatarPress ? "button" : "image"} accessibilityLabel="Profile photo"
+                    <Pressable accessibilityRole={onAvatarPress ? "button" : "image"} accessibilityLabel={tr('passport.profilePhoto')}
                       style={s.avatarPressable}
                       onPress={onAvatarPress}
                       disabled={!onAvatarPress}
@@ -423,7 +423,7 @@ export function PassportIdentityCard({
                     style={s.cameraBtn}
                     onPress={onChangeCover}
                     hitSlop={12}
-                    accessibilityLabel="Change profile photo"
+                    accessibilityLabel={tr('passport.changeProfilePhoto2')}
                   >
                     {coverUploading ? (
                       <ActivityIndicator size="small" color="#fff" />
@@ -437,7 +437,7 @@ export function PassportIdentityCard({
 
             {/* RIGHT COLUMN — identity info */}
             <View style={s.rightCol}>
-              <Text style={s.travelerLabel}>TRAVELER ★</Text>
+              <Text style={s.travelerLabel}>{tr('passport.traveler2')}</Text>
 
               {/* Name row — verified stamp replaces CheckCircle2.
                   Mixed case per the approved identity design. */}
@@ -485,7 +485,7 @@ export function PassportIdentityCard({
                 <View style={s.tagsRow}>
                   <Globe size={14} color={MUTED} strokeWidth={1.8} />
                   <Text style={s.tagsText} numberOfLines={1}>
-                    {interests.join(' · ')}
+                    {factLine(...interests.map(interestText))}
                   </Text>
                 </View>
               ) : null}
@@ -512,7 +512,7 @@ export function PassportIdentityCard({
                   {onFollowPress !== undefined ? (
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={isFollowing ? 'Following' : 'Follow'}
+                      accessibilityLabel={isFollowing ? tr('common.following') : tr('common.follow')}
                       accessibilityState={{ busy: Boolean(followLoading) }}
                       style={[s.followPill, isFollowing && s.followPillActive]}
                       onPress={onFollowPress}
@@ -525,12 +525,12 @@ export function PassportIdentityCard({
                       ) : isFollowing ? (
                         <>
                           <UserCheck size={14} color="#fff" strokeWidth={2} />
-                          <Text style={s.followPillText}>Following</Text>
+                          <Text style={s.followPillText}>{tr('common.following')}</Text>
                         </>
                       ) : (
                         <>
                           <UserPlus size={14} color="#fff" strokeWidth={2} />
-                          <Text style={s.followPillText}>Follow</Text>
+                          <Text style={s.followPillText}>{tr('common.follow')}</Text>
                         </>
                       )}
                     </Pressable>
@@ -540,11 +540,11 @@ export function PassportIdentityCard({
                       style={s.messagePill}
                       onPress={onMessagePress}
                       hitSlop={8}
-                      accessibilityLabel="Message"
+                      accessibilityLabel={tr('common.message')}
                       testID="passport-message-pill"
                     >
                       <MessageCircle size={14} color={PP.ink} strokeWidth={2} />
-                      <Text style={s.messagePillText}>Message</Text>
+                      <Text style={s.messagePillText}>{tr('common.message')}</Text>
                     </Pressable>
                   ) : null}
                   {onInviteTripPress ? (
@@ -553,11 +553,11 @@ export function PassportIdentityCard({
                       onPress={onInviteTripPress}
                       hitSlop={8}
                       accessibilityRole="button"
-                      accessibilityLabel="Invite to trip"
+                      accessibilityLabel={tr('passport.inviteToTrip')}
                       testID="passport-invite-trip-pill"
                     >
                       <CalendarPlus size={14} color={PP.ink} strokeWidth={2} />
-                      <Text style={s.messagePillText}>Invite to trip</Text>
+                      <Text style={s.messagePillText}>{tr('passport.inviteToTrip')}</Text>
                     </Pressable>
                   ) : null}
                 </View>
@@ -579,10 +579,10 @@ export function PassportIdentityCard({
                   onPress={onEditBio}
                   disabled={!onEditBio}
                   hitSlop={8}
-                  accessibilityLabel="Add a bio"
+                  accessibilityLabel={tr('passport.addABio')}
                 >
                   <PenLine size={13} color={MUTED} strokeWidth={1.8} />
-                  <Text style={s.addBioText}>Add a bio</Text>
+                  <Text style={s.addBioText}>{tr('passport.addABio')}</Text>
                 </Pressable>
               ) : null}
             </View>
@@ -594,10 +594,10 @@ export function PassportIdentityCard({
               style={s.editProfileBtn}
               onPress={onEditProfile}
               accessibilityRole="button"
-              accessibilityLabel="Edit Profile"
+              accessibilityLabel={tr('passport.editProfile')}
             >
               <PenLine size={14} color={CREAM} strokeWidth={2} />
-              <Text style={s.editProfileText}>Edit Profile</Text>
+              <Text style={s.editProfileText}>{tr('passport.editProfile')}</Text>
             </Pressable>
           ) : null}
 
@@ -660,7 +660,7 @@ const s = StyleSheet.create({
   menuBtn: {
     position: 'absolute',
     top: 8,
-    right: 8,
+    end: 8,
     width: avatar.s34, height: avatar.s34,
     borderRadius: avatar.s34 / 2,
     backgroundColor: 'rgba(255,255,255,0.72)',
@@ -716,7 +716,7 @@ const s = StyleSheet.create({
   cameraBtn: {
     position: 'absolute',
     bottom: -2,
-    right: -2,
+    end: -2,
     width: avatar.s28, height: avatar.s28,
     borderRadius: avatar.s28 / 2,
     backgroundColor: INK,
@@ -731,7 +731,7 @@ const s = StyleSheet.create({
     flex: 1,
     gap: 4,
     paddingTop: 2,
-    paddingRight: 44,
+    paddingEnd: 44,
   },
   travelerLabel: {
     fontSize: 10,
@@ -907,7 +907,7 @@ const s = StyleSheet.create({
   worldStamp: {
     position: 'absolute',
     top: 40,
-    right: 12,
+    end: 12,
     opacity: 0.3,
     transform: [{ rotate: '-14deg' }],
     zIndex: 0,
@@ -950,7 +950,7 @@ const st = StyleSheet.create({
     paddingHorizontal: 4,
   },
   statTicket: {
-    alignItems: 'center',
+    alignItems: 'center', flexShrink: 1,
     gap: 2,
     minWidth: 44,
   },
@@ -974,7 +974,7 @@ const st = StyleSheet.create({
     backgroundColor: '#E7E1D8',
   },
   statL: {
-    fontSize: 11,
+    fontSize: 11, textAlign: 'center',
     color: MUTED,
     fontWeight: '500',
     textTransform: 'uppercase',

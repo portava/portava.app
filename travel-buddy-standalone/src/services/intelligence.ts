@@ -7,7 +7,7 @@
  */
 import { Platform } from 'react-native';
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { appLocale } from '../i18n/index.ts';
 
 import { currentDiscoveryScope, onDiscoveryScopeChange, viewerKeyForToken } from './discoveryViewerScope.ts';
 // AsyncStorage v2.x needs TurboModules, so it is lazy-required on native only; requiring it on web crashes the bundle.
@@ -54,9 +54,9 @@ export async function fetchDailyBrief(
     } else if (res.ok && data?.brief) { // the server nests it: { access, brief: { weatherSummary } }
       const about = JSON.stringify([owner, data.brief.date ?? date, data.brief.activeTripId, data.brief.destination]); // the server picks the active trip, which may not be :tripId
       if (data.brief.weatherSummary) { // persisted so it survives Open-Meteo downtime
-        if (owner && weatherRefusals.get(tripId) === refusals) saveWeather(tripId, about, data.brief.weatherSummary);
+        if (owner && weatherRefusals.get(tripId) === refusals) saveWeather(tripId, about, data.brief.weatherSummary, data.brief.weather_text);
       } else if (owner) { // Open-Meteo unavailable — restore the last known summary for exactly this brief
-        data.brief.weatherSummary = await lastKnownWeather(tripId, about);
+        Object.assign(data.brief, await lastKnownWeather(tripId, about));
       }
     }
     return { ok: res.ok, data };
@@ -276,20 +276,20 @@ async function briefRequest(path: string, opts: RequestInit = {}): Promise<{ res
 /** Bumped per trip by a refusal, so a success already on its way cannot save again. */
 const weatherRefusals = new Map<string, number>();
 
-function saveWeather(tripId: string, about: string, summary: string): void {
-  getStorage()?.setItem(weatherKey(tripId), JSON.stringify({ about, summary })).catch(() => {});
+function saveWeather(tripId: string, about: string, summary: string, text?: string): void { // `text`: the same in the language the app is in; English has none
+  getStorage()?.setItem(weatherKey(tripId), JSON.stringify({ about, summary, ...(text ? { text, language: appLocale() } : {}) })).catch(() => {});
 }
 
 /** The saved summary if it describes exactly this brief. A value with no owner (the old bare text) is removed. */
-async function lastKnownWeather(tripId: string, about: string): Promise<string | null> {
+async function lastKnownWeather(tripId: string, about: string): Promise<{ weatherSummary: string | null; weather_text?: string }> {
   const raw = await getStorage()?.getItem(weatherKey(tripId)).catch(() => null);
-  if (!raw) return null;
+  if (!raw) return { weatherSummary: null };
   try {
     const saved = JSON.parse(raw);
-    if (typeof saved?.about === 'string') return saved.about === about ? saved.summary : null;
+    if (typeof saved?.about === 'string') return saved.about === about ? { weatherSummary: saved.summary, ...(saved.text && saved.language === appLocale() ? { weather_text: saved.text } : {}) } : { weatherSummary: null };
   } catch { /* the old bare text */ }
   getStorage()?.removeItem(weatherKey(tripId)).catch(() => {});
-  return null;
+  return { weatherSummary: null };
 }
 
 function retireWeather(tripId: string): void {

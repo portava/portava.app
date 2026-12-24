@@ -45,166 +45,166 @@ export interface GateRefusal {
 
 const KILL_SWITCHES = new Set(['disable_rent_buddy_booking', 'disable_rab_bookings', 'rab_booking_kill_switch']);
 
-const ROLLOUT_ADMIN = 'An admin changes the city in Admin → Rent a Buddy → Rollout Dashboard.';
+const ROLLOUT_ADMIN = tr('buddy.anAdminChangesCityAdminRentBuddy');
 
 function masterSwitch(): GateRefusal {
   return {
     gate: 'rent_buddy_enabled',
-    title: 'Rent a Buddy is switched off',
-    body: 'The rent_buddy_enabled feature flag is off for this app (or could not be read), so the server refuses every Rent a Buddy action.',
-    unblock: 'An admin turns rent_buddy_enabled on in Admin → Feature flags. Switching it on is an owner decision for this deployment.',
+    title: tr('buddy.rentBuddySwitchedOff'),
+    body: tr('buddy.theRentBuddyEnabledFeatureFlagOff'),
+    unblock: tr('buddy.anAdminTurnsRentBuddyEnabledAdmin'),
   };
 }
 
 function killSwitch(name: string): GateRefusal {
-  const which = name === 'rab_booking_kill_switch' ? 'A booking kill switch' : name;
+  const which = name === 'rab_booking_kill_switch' ? tr('buddy.aBookingKillSwitch') : name;
   return {
     gate: name,
-    title: 'New bookings are stopped by a kill switch',
-    body: `${which} is engaged (or its state could not be read, which counts as engaged), so the server refuses new bookings. Bookings that already exist keep working.`,
-    unblock: `An admin turns ${name === 'rab_booking_kill_switch' ? 'disable_rent_buddy_booking and disable_rab_bookings' : name} off in Admin → Feature flags, once whatever it was pulled for is resolved.`,
+    title: tr('buddy.newBookingsStoppedKillSwitch'),
+    body: tr('buddy.isEngagedStateCouldNotReadWhich', { which }),
+    unblock: tr('buddy.anAdminTurnsOffAdminFeatureFlags', { name: name === 'rab_booking_kill_switch' ? formatList(['disable_rent_buddy_booking', 'disable_rab_bookings']) : name }),
   };
 }
 
 const BY_CODE: Record<string, (gate?: string) => GateRefusal> = {
   verification_unavailable: () => ({
     gate: 'identity-verification readiness (lib/rentBuddyKycGate.ts)',
-    title: 'Bookings wait on identity verification',
-    body: 'No real identity-verification provider is operational in this deployment, so the server refuses new bookings between strangers. Bookings require real identity verification for both people; there is no override.',
-    unblock: 'A certified identity-verification provider with a live key is configured on the server. No flag, test key or tester bypass opens bookings without one.',
+    title: tr('buddy.bookingsWaitIdentityVerification'),
+    body: tr('buddy.noRealIdentityVerificationProviderOperational'),
+    unblock: tr('buddy.aCertifiedIdentityVerificationProvider'),
   }),
   globally_paused: () => ({
     gate: 'rent_buddy_global_controls.all_bookings_paused',
-    title: 'All bookings are paused',
-    body: 'The platform-wide "pause all bookings" control is on, so the server refuses new bookings everywhere. Existing bookings keep working.',
-    unblock: 'An admin clears "All bookings paused" in Admin → Rent a Buddy → Rollout Dashboard → Global controls.',
+    title: tr('buddy.allBookingsArePaused'),
+    body: tr('buddy.thePlatformWidePauseAllBookingsControl'),
+    unblock: tr('buddy.anAdminClearsAllBookingsPausedAdmin'),
   }),
   applications_paused: () => ({
     gate: 'rent_buddy_global_controls.applications_paused',
-    title: 'Buddy applications are paused',
-    body: 'The platform-wide "pause applications" control is on.',
-    unblock: 'An admin clears "Applications paused" in Admin → Rent a Buddy → Rollout Dashboard → Global controls.',
+    title: tr('buddy.buddyApplicationsArePaused'),
+    body: tr('buddy.thePlatformWidePauseApplicationsControl'),
+    unblock: tr('buddy.anAdminClearsApplicationsPausedAdmin'),
   }),
   admin_only: () => ({
     gate: 'RENT_BUDDY_ADMIN_ONLY_MODE',
-    title: 'Rent a Buddy is in admin-only mode',
-    body: 'RENT_BUDDY_ADMIN_ONLY_MODE is on, so only admins can use Rent a Buddy right now.',
-    unblock: 'An admin turns RENT_BUDDY_ADMIN_ONLY_MODE off in Admin → Feature flags.',
+    title: tr('buddy.rentBuddyAdminOnlyMode'),
+    body: tr('buddy.onlyAdminsWhileFlagOn', { flag: 'RENT_BUDDY_ADMIN_ONLY_MODE' }),
+    unblock: tr('buddy.anAdminTurnsFlagOff', { flag: 'RENT_BUDDY_ADMIN_ONLY_MODE' }),
   }),
   city_not_available: () => ({
     gate: 'rent_buddy_city_rollouts',
-    title: "This city isn't rolled out",
-    body: 'This city has no rollout, or its rollout is disabled or suspended, so the server refuses bookings here.',
-    unblock: `${ROLLOUT_ADMIN} Until then you can join the waitlist for it.`,
+    title: tr('buddy.thisCityIsntRolledOut'),
+    body: tr('buddy.thisCityHasNoRolloutRolloutDisabled'),
+    unblock: tr('buddy.untilThenCanJoinWaitlist', { rolloutAdmin: ROLLOUT_ADMIN }),
   }),
   city_not_launched: () => ({
     gate: 'rent_buddy_city_rollouts',
-    title: "This city hasn't launched",
-    body: 'This city has no active rollout, so the server refuses bookings here.',
-    unblock: `${ROLLOUT_ADMIN} Until then you can join the waitlist for it.`,
+    title: tr('buddy.thisCityHasntLaunched'),
+    body: tr('buddy.thisCityHasNoActiveRolloutSo'),
+    unblock: tr('buddy.untilThenCanJoinWaitlist', { rolloutAdmin: ROLLOUT_ADMIN }),
   }),
   waitlist_only: () => ({
     gate: 'rent_buddy_city_rollouts / rent_buddy_launch_controls (waitlist only)',
-    title: 'This location is waitlist-only',
-    body: "This city's rollout stage, or the launch control for this location, is set to waitlist-only, so bookings are refused.",
-    unblock: `${ROLLOUT_ADMIN} or edits the location's launch control in Admin → Rent a Buddy → Launch controls. You can join the waitlist meanwhile.`,
+    title: tr('buddy.thisLocationWaitlistOnly'),
+    body: tr('buddy.thisCitysRolloutStageLaunchControlLocation'),
+    unblock: tr('buddy.orEditsLocationsLaunchControlAdminRent', { rolloutAdmin: ROLLOUT_ADMIN }),
   }),
   not_open_for_bookings: () => ({
     gate: 'rent_buddy_city_rollouts (buddy_applications_open)',
-    title: 'This city is recruiting buddies, not taking bookings',
-    body: "The city's rollout is at the buddy-applications stage, so traveller bookings are refused.",
-    unblock: `${ROLLOUT_ADMIN} It must be advanced past buddy_applications_open.`,
+    title: tr('buddy.thisCityRecruitingBuddiesNotTakingBookings'),
+    body: tr('buddy.theCitysRolloutBuddyApplicationsStage'),
+    unblock: tr('buddy.itMustAdvancedPastBuddyApplications', { rolloutAdmin: ROLLOUT_ADMIN }),
   }),
   internal_testing: () => ({
     gate: 'rent_buddy_city_rollouts (internal_testing)',
-    title: 'This city is in internal testing',
-    body: "The city's rollout is at the internal-testing stage, which only admin test accounts can use.",
-    unblock: `${ROLLOUT_ADMIN} It must be advanced to beta or public.`,
+    title: tr('buddy.thisCityInternalTesting'),
+    body: tr('buddy.theCitysRolloutInternalTestingStage'),
+    unblock: tr('buddy.itMustAdvancedBetaPublic', { rolloutAdmin: ROLLOUT_ADMIN }),
   }),
   city_paused: () => ({
     gate: 'rent_buddy_city_rollouts (paused)',
-    title: 'Bookings in this city are paused',
-    body: "The city's rollout is paused, so new bookings are refused. Existing bookings keep working.",
-    unblock: `${ROLLOUT_ADMIN} It must be resumed.`,
+    title: tr('buddy.bookingsCityPaused'),
+    body: tr('buddy.theCitysRolloutPausedSoNewBookings'),
+    unblock: tr('buddy.itMustBeResumed', { rolloutAdmin: ROLLOUT_ADMIN }),
   }),
   city_beta_access_required: () => ({
     gate: 'rent_buddy_beta_access',
-    title: 'This city is in beta',
-    body: "The city's rollout is at the beta stage and your account has no active beta access for it.",
-    unblock: 'An admin grants your account beta access for this city in Admin → Rent a Buddy → Rollout Dashboard → Beta access.',
+    title: tr('buddy.thisCityBeta'),
+    body: tr('buddy.theCitysRolloutBetaStageAccountHas'),
+    unblock: tr('buddy.anAdminGrantsAccountBetaAccessCity'),
   }),
   beta_access_required: () => ({
     gate: 'RENT_BUDDY_BETA_ONLY_MODE + rent_buddy_beta_access',
-    title: 'Rent a Buddy is beta-only',
-    body: 'RENT_BUDDY_BETA_ONLY_MODE is on and your account has no active beta access.',
-    unblock: 'An admin grants your account beta access in Admin → Rent a Buddy → Rollout Dashboard → Beta access, or turns RENT_BUDDY_BETA_ONLY_MODE off.',
+    title: tr('buddy.rentBuddyBetaOnly'),
+    body: tr('buddy.betaOnlyNoAccess', { flag: 'RENT_BUDDY_BETA_ONLY_MODE' }),
+    unblock: tr('buddy.anAdminGrantsBetaOrTurnsFlagOff', { flag: 'RENT_BUDDY_BETA_ONLY_MODE' }),
   }),
   location_unavailable: () => ({
     gate: 'rent_buddy_launch_controls',
-    title: 'No launch control covers this booking',
-    body: 'Launch controls are deny-by-default: there is no enabled control for this city, country and category, so the server refuses the booking.',
-    unblock: 'An admin adds or enables a launch control for this location in Admin → Rent a Buddy → Launch controls.',
+    title: tr('buddy.noLaunchControlCoversBooking'),
+    body: tr('buddy.launchControlsDenyDefaultThereNoEnabled'),
+    unblock: tr('buddy.anAdminAddsEnablesLaunchControlLocation'),
   }),
   restrictions_unavailable: () => ({
     gate: 'rent_buddy_launch_controls (unreadable)',
-    title: "Availability here couldn't be checked",
-    body: 'The launch-control table could not be read, and an unknown gate refuses rather than lets a booking through.',
-    unblock: 'Try again shortly. If it persists, the database needs looking at.',
+    title: tr('buddy.availabilityHereCouldntChecked'),
+    body: tr('buddy.theLaunchControlTableCouldNotRead'),
+    unblock: tr('buddy.tryAgainShortlyIfPersistsDatabaseNeeds'),
   }),
   verification_required: () => ({
     gate: 'rent_buddy_launch_controls.require_id_verification / RENT_BUDDY_MVP_MODE',
-    title: 'Your ID needs verifying first',
-    body: 'This location (or the MVP launch phase) requires a verified ID before a booking can go through.',
-    unblock: 'Verify your ID once and come straight back.',
-    action: { label: 'Verify my ID', route: '/profile/verification' },
+    title: tr('buddy.yourIdNeedsVerifyingFirst'),
+    body: tr('buddy.thisLocationMvpLaunchPhaseRequiresVerified'),
+    unblock: tr('buddy.verifyIdOnceComeStraightBack'),
+    action: { label: tr('buddy.verifyMyId'), route: '/profile/verification' },
   }),
   age_verification_required: () => ({
     gate: 'rent_buddy_launch_controls (age)',
-    title: 'Your date of birth is needed',
-    body: 'The launch control for this location checks age, and your profile has no date of birth on it.',
-    unblock: 'Add your date of birth to your profile, then try again.',
+    title: tr('buddy.yourDateBirthNeeded'),
+    body: tr('buddy.theLaunchControlLocationChecksAgeProfile'),
+    unblock: tr('buddy.addDateBirthProfileThenTryAgain'),
   }),
   age_requirement: () => ({
     gate: 'rent_buddy_launch_controls.min_age / nightlife_min_age',
-    title: "You're under this location's minimum age",
-    body: 'The launch control for this location sets a minimum age your profile does not meet.',
-    unblock: 'Only an admin can change the minimum age, in Admin → Rent a Buddy → Launch controls.',
+    title: tr('buddy.youreUnderLocationsMinimumAge'),
+    body: tr('buddy.theLaunchControlLocationSetsMinimum'),
+    unblock: tr('buddy.onlyAdminCanChangeMinimumAgeAdmin'),
   }),
   access_limited: () => ({
     gate: 'rent_buddy_user_limits',
-    title: 'Your Rent a Buddy access is limited',
-    body: 'An admin has placed a limit on this account (for example while a report is reviewed).',
-    unblock: 'Contact support. An admin lifts account limits.',
+    title: tr('buddy.yourRentBuddyAccessLimited'),
+    body: tr('buddy.anAdminHasPlacedLimitAccountExample'),
+    unblock: tr('buddy.contactSupportAdminLiftsAccountLimits'),
   }),
   offers_unavailable: () => ({
     gate: 'RENT_BUDDY_OFFERS_ENABLED',
-    title: 'Offer bookings are off',
-    body: 'RENT_BUDDY_MVP_MODE is on and RENT_BUDDY_OFFERS_ENABLED is off, so accepting an offer cannot create a booking.',
-    unblock: 'An admin turns RENT_BUDDY_OFFERS_ENABLED on in Admin → Feature flags.',
+    title: tr('buddy.offerBookingsAreOff'),
+    body: tr('buddy.offersOffDuringMvp', { mvp: 'RENT_BUDDY_MVP_MODE', flag: 'RENT_BUDDY_OFFERS_ENABLED' }),
+    unblock: tr('buddy.anAdminTurnsFlagOn', { flag: 'RENT_BUDDY_OFFERS_ENABLED' }),
   }),
   packages_unavailable: () => ({
     gate: 'RENT_BUDDY_PACKAGES_ENABLED',
-    title: 'Package bookings are off',
-    body: 'RENT_BUDDY_MVP_MODE is on and RENT_BUDDY_PACKAGES_ENABLED is off.',
-    unblock: 'An admin turns RENT_BUDDY_PACKAGES_ENABLED on in Admin → Feature flags.',
+    title: tr('buddy.packageBookingsAreOff'),
+    body: tr('buddy.packagesOffDuringMvp', { mvp: 'RENT_BUDDY_MVP_MODE', flag: 'RENT_BUDDY_PACKAGES_ENABLED' }),
+    unblock: tr('buddy.anAdminTurnsFlagOn', { flag: 'RENT_BUDDY_PACKAGES_ENABLED' }),
   }),
   category_not_available: () => ({
     gate: 'RENT_BUDDY_MVP_MODE (category list)',
-    title: "This category isn't open in the MVP phase",
-    body: 'RENT_BUDDY_MVP_MODE limits bookings to city, language, arrival, shopping and content.',
-    unblock: 'Choose one of those categories, or an admin turns RENT_BUDDY_MVP_MODE off.',
+    title: tr('buddy.thisCategoryIsntOpenMvpPhase'),
+    body: tr('buddy.mvpLimitsCategories', { mvp: 'RENT_BUDDY_MVP_MODE' }),
+    unblock: tr('buddy.chooseThoseCategoriesOrFlagOff', { mvp: 'RENT_BUDDY_MVP_MODE' }),
   }),
   nightlife_disabled: () => ({
     gate: 'RENT_BUDDY_NIGHTLIFE_ENABLED / rent_buddy_global_controls.nightlife_paused',
-    title: 'Nightlife bookings are off',
-    body: 'Either RENT_BUDDY_NIGHTLIFE_ENABLED is off or nightlife is paused in global controls.',
-    unblock: 'An admin turns RENT_BUDDY_NIGHTLIFE_ENABLED on in Admin → Feature flags and clears the nightlife pause.',
+    title: tr('buddy.nightlifeBookingsAreOff'),
+    body: tr('buddy.nightlifeFlagOffOrPaused', { flag: 'RENT_BUDDY_NIGHTLIFE_ENABLED' }),
+    unblock: tr('buddy.anAdminTurnsNightlifeOn', { flag: 'RENT_BUDDY_NIGHTLIFE_ENABLED' }),
   }),
   group_bookings_unavailable: () => ({
     gate: 'RENT_BUDDY_GROUP_BOOKINGS_ENABLED',
-    title: 'Group bookings are off',
-    body: 'RENT_BUDDY_MVP_MODE is on and RENT_BUDDY_GROUP_BOOKINGS_ENABLED is off, so groups over 4 are refused.',
-    unblock: 'Book for 4 or fewer, or an admin turns RENT_BUDDY_GROUP_BOOKINGS_ENABLED on.',
+    title: tr('buddy.groupBookingsAreOff'),
+    body: tr('buddy.groupsOver4Refused', { mvp: 'RENT_BUDDY_MVP_MODE', flag: 'RENT_BUDDY_GROUP_BOOKINGS_ENABLED' }),
+    unblock: tr('buddy.bookFor4OrFlagOn', { flag: 'RENT_BUDDY_GROUP_BOOKINGS_ENABLED' }),
   }),
 };
 
@@ -235,3 +235,5 @@ export function isGateRefusal(code: string | null | undefined, gate?: string | n
 export function masterSwitchOffRefusal(): GateRefusal {
   return masterSwitch();
 }
+
+import { formatList, tr } from '../i18n/index.ts';

@@ -15,7 +15,7 @@ import { TrendingUp, TrendingDown } from 'lucide-react-native';
 import { color, radius, space, dot, typography } from '../../../theme/tokens.ts';
 import type { CityVisualZone } from '../types/mediaContext.ts';
 import { ZONE_COLOR } from '../state/stateColors.ts';
-import { zoneStateLabel, zoneGlyph, zoneIntensity } from '../state/cityPulse.ts';
+import { zoneStateLabel, zoneGlyph, zoneIntensity } from '../state/cityPulse.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface CityVisualPulseProps {
   zones: CityVisualZone[];
@@ -27,7 +27,7 @@ const NEUTRAL_ACCENT = 'rgba(250,249,246,0.45)';
 export function CityVisualPulse({ zones, onSelectZone }: CityVisualPulseProps) {
   return (
     <View style={styles.card}>
-      <Text style={styles.heading}>City visual state</Text>
+      <Text style={styles.heading}>{tr('discovery.cityVisualState')}</Text>
       {zones.map((z) => {
         // A qualitative state is present ONLY when a gated live claim resolved it.
         // With no live claim we show a neutral row (name + coverage) and NEVER a

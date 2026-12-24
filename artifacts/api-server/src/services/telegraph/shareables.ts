@@ -52,7 +52,7 @@ import { sequenceStateEnabled, applySequenceWindow, withinSequenceWindow } from 
 import { applyHistoryWindow, historyBoundEnabled, visibleFromOf } from "../groupChatHistoryBound.js"; import { bookingStartText } from "../../server/trips/planItemTimes.js"; import { isUnsettledBooking } from "../../server/trips/bookingAnswer.js"; // the hour without a zone it does not have
 import { decideHighlightViewAccess } from "../../routes/highlights.js";
 import { checkEventEligibility } from "../../routes/events.js"; import { readEventViewAccess } from "../../lib/eventViewAccess.js"; import { withoutBlockedSeats } from "../../lib/circleSeat.js";
-import { isFlagEnabled } from "../../lib/featureFlags.js"; import { storageImageOrNull } from "./messageTreeImages.js"; // census-telegraph T446 (B58 TM-1): on this line so no cited line moves
+import { isFlagEnabled } from "../../lib/featureFlags.js"; import { storageImageOrNull } from "./messageTreeImages.js"; import { SOURCE_LOCALE, type ServerLocale } from "../../i18n/index.js"; import { bookingTitle, buddyCategoryWord, cardCode, cardWord, hourlyRate } from "./cardWords.js"; import { stampName } from "../passport/passportTexts.js"; // census-telegraph T446 (B58 TM-1): on this line so no cited line moves
 import { absenceDisclosure } from "../../lib/privacy/absenceDisclosure.js"; import { actionsWhileLive } from "./actionLiveness.js"; // census-telegraph T320/T411; on this line so no cited line moves
 import { nameVisibilitySet, presentedName, resolveHandle } from "../../lib/publicIdentity.js"; import { readPairDirections } from "../../lib/exclusionSet.js"; // census-telegraph T220; on this line so no cited line moves
 import { resolveAccountRestriction } from "../../lib/accountStateGate.js"; import { readStampPresenceView, type StampPresenceRow } from "../passport/stampPresenceView.js"; // census-highlights-memories H4: the STAMP card's place
@@ -262,7 +262,7 @@ export interface ShareLog {
  */
 export interface ShareLoadContext {
   log?: ShareLog;
-  conversationId?: string | null;
+  conversationId?: string | null; /** Whoever reads the card, when the answer goes to them: the words of ours on it are in this language. English otherwise. */ locale?: ServerLocale;
 }
 
 type Loader = (
@@ -332,7 +332,7 @@ function proj(
 }
 
 /** Social — a post. Deleted or non-public degrades unless the viewer authored it. */
-const loadPost: Loader = async (client, id, viewerId) => {
+const loadPost: Loader = async (client, id, viewerId, { locale }) => {
   try {
     const source = await readSharedPostSource(client, id, viewerId);
     if (!source.available) return { state: UNAVAILABLE(source.reason), projection: null };
@@ -342,7 +342,7 @@ const loadPost: Loader = async (client, id, viewerId) => {
     });
     const lead = media[0];
     const poster = lead?.thumbnailUri ?? (lead?.type === "image" ? lead.uri : null);
-    const projection = proj("POST", id, source.text.slice(0, 80) || "Post", source.author, poster,
+    const projection = proj("POST", id, source.text.slice(0, 80) || cardWord(locale, "post"), source.author, poster,
       source.version);
     return { state: AVAILABLE("active"), projection: { ...projection, media } };
   } catch {
@@ -367,7 +367,7 @@ const loadPost: Loader = async (client, id, viewerId) => {
  * A `buddies` trip stays refused here (the route previews it for a mutual
  * follow) — narrower than the route, never wider.
  */
-const loadTrip: Loader = async (client, id, viewerId) => {
+const loadTrip: Loader = async (client, id, viewerId, { locale }) => {
   const { data, error } = await client
     .from("trips")
     .select(
@@ -406,7 +406,7 @@ const loadTrip: Loader = async (client, id, viewerId) => {
     projection: proj(
       "TRIP",
       id,
-      (r.title as string) ?? "Trip",
+      (r.title as string) ?? cardWord(locale, "trip"),
       [city, start].filter(Boolean).join(" · ") || null,
       cover,
       (r.updated_at as string) ?? null,
@@ -426,7 +426,7 @@ const loadTrip: Loader = async (client, id, viewerId) => {
  * loader's own narrower attendee rule — never wider than either. An
  * eligibility read that could not be performed is `unknown`.
  */
-const loadEvent: Loader = async (client, id, viewerId) => {
+const loadEvent: Loader = async (client, id, viewerId, { locale }) => {
   const { data, error } = await client
     .from("events")
     .select(
@@ -471,7 +471,7 @@ const loadEvent: Loader = async (client, id, viewerId) => {
     projection: proj(
       "EVENT",
       id,
-      (r.title as string) ?? "Event",
+      (r.title as string) ?? cardWord(locale, "event"),
       [r.city, r.starts_at].filter(Boolean).join(" · ") || null,
       (r.cover_url as string) ?? null,
       (r.updated_at as string) ?? null,
@@ -480,7 +480,7 @@ const loadEvent: Loader = async (client, id, viewerId) => {
 };
 
 /** Travel — a meetup. Whoever may open GET /meetups/:id, and nobody else: both ask lib/meetupTripAccess.ts. */
-const loadMeetup: Loader = async (client, id, viewerId) => {
+const loadMeetup: Loader = async (client, id, viewerId, { locale }) => {
   const { data, error } = await client
     .from("meetups")
     .select("id, creator_id, title, location_name, starts_at, status, visibility, updated_at, trip_id, circle_owner_id")
@@ -507,8 +507,8 @@ const loadMeetup: Loader = async (client, id, viewerId) => {
     projection: proj(
       "MEETUP",
       id,
-      (r.title as string) ?? "Meetup",
-      [r.status === "cancelled" ? "Cancelled" : null, r.location_name, r.starts_at].filter(Boolean).join(" · ") || null,
+      (r.title as string) ?? cardWord(locale, "meetup"),
+      [r.status === "cancelled" ? cardWord(locale, "cancelled") : null, r.location_name, r.starts_at].filter(Boolean).join(" · ") || null,
       null,
       (r.updated_at as string) ?? null,
     ),
@@ -516,7 +516,7 @@ const loadMeetup: Loader = async (client, id, viewerId) => {
 };
 
 /** Places — a canonical place. Public by nature; a merged/duplicate row degrades. */
-const loadPlace: Loader = async (client, id) => withPlaceLiveIntelligence(client, id, await loadPlaceRow(client, id)); const loadPlaceRow = async (client: SupabaseClient, id: string): Promise<Loaded> => { // T265 (wave 5): the row read is unchanged; the live layer is added at the file foot
+const loadPlace: Loader = async (client, id, _viewerId, { locale }) => withPlaceLiveIntelligence(client, id, await loadPlaceRow(client, id, locale)); const loadPlaceRow = async (client: SupabaseClient, id: string, locale?: ServerLocale): Promise<Loaded> => { // T265 (wave 5): the row read is unchanged; the live layer is added at the file foot
   const { data, error } = await client
     .from("places")
     .select("id, name, city, neighborhood, primary_category, status, updated_at")
@@ -533,7 +533,7 @@ const loadPlace: Loader = async (client, id) => withPlaceLiveIntelligence(client
     projection: proj(
       "PLACE",
       id,
-      (r.name as string) ?? "Place",
+      (r.name as string) ?? cardWord(locale, "place"),
       [r.neighborhood, r.city].filter(Boolean).join(", ") || null,
       null,
       (r.updated_at as string) ?? null,
@@ -542,7 +542,7 @@ const loadPlace: Loader = async (client, id) => withPlaceLiveIntelligence(client
 };
 
 /** Places — a Hidden Gem. Only an APPROVED, unmerged gem is shareable. Any other answers like one that does not exist: why it is closed would say that it is there. */
-const loadHiddenGem: Loader = async (client, id, viewerId) => {
+const loadHiddenGem: Loader = async (client, id, viewerId, { locale }) => {
   const { data, error } = await client
     .from("hidden_gems")
     .select("id, name, city, neighborhood, category, status, sensitivity_level, visibility, moderation_status, submitted_by, merged_into, canonical_place_id, updated_at")
@@ -588,7 +588,7 @@ const loadHiddenGem: Loader = async (client, id, viewerId) => {
     projection: proj(
       "HIDDEN_GEM",
       id,
-      (r.name as string) ?? "Hidden gem",
+      (r.name as string) ?? cardWord(locale, "hiddenGem"),
       [r.neighborhood, r.city].filter(Boolean).join(", ") || null,
       null,
       (r.updated_at as string) ?? null,
@@ -611,7 +611,7 @@ const MEMORY_CARD_COLUMNS =
 const MEMORY_CARD_COLUMNS_WITH_PRECISION =
   "id, owner_id, title, caption, visibility, allowed_user_ids, hidden_user_ids, state, location_city, location_precision, updated_at";
 
-const loadMemory: Loader = async (client, id, viewerId) => {
+const loadMemory: Loader = async (client, id, viewerId, { locale }) => {
   // §10: the card's city is a publication of the Memory's location, so it takes
   // the owner's rung through the routes' three-state gate. The column is named
   // only when the gate is definitely on (it exists only where 2338 is applied);
@@ -665,7 +665,7 @@ const loadMemory: Loader = async (client, id, viewerId) => {
     projection: proj(
       "MEMORY",
       id,
-      (r.title as string) ?? (r.caption as string) ?? "Memory",
+      (r.title as string) ?? (r.caption as string) ?? cardWord(locale, "memory"),
       city,
       null,
       (r.updated_at as string) ?? null,
@@ -696,7 +696,7 @@ const loadMemory: Loader = async (client, id, viewerId) => {
  *     The route shows it to an accepted friend; this card does not, which is
  *     narrower, never wider.
  */
-const loadProfile: Loader = async (client, id, viewerId) => {
+const loadProfile: Loader = async (client, id, viewerId, { locale }) => {
   const { data, error } = await client
     .from("profiles")
     .select("id, handle, name, avatar_url, account_status, is_private, passport_visibility, updated_at")
@@ -727,7 +727,7 @@ const loadProfile: Loader = async (client, id, viewerId) => {
     projection: proj(
       "PROFILE",
       id,
-      name ?? (handle ? `@${handle}` : "Traveler"),
+      name ?? (handle ? `@${handle}` : cardWord(locale, "traveler")),
       name !== null && handle ? `@${handle}` : null,
       own || !isPrivate ? ((r.avatar_url as string) ?? null) : null,
       (r.updated_at as string) ?? null,
@@ -736,7 +736,7 @@ const loadProfile: Loader = async (client, id, viewerId) => {
 };
 
 /** Services — a Rent-a-Buddy booking; only its two parties may see it. */
-const loadBooking: Loader = async (client, id, viewerId) => {
+const loadBooking: Loader = async (client, id, viewerId, { locale }) => {
   const { data, error } = await client
     .from("rent_buddy_bookings")
     .select("id, buddy_id, traveler_id, city, category, booking_date, status, updated_at")
@@ -753,7 +753,7 @@ const loadBooking: Loader = async (client, id, viewerId) => {
     projection: proj(
       "BOOKING",
       id,
-      `${r.category ?? "Buddy"} in ${r.city ?? "town"}`,
+      bookingTitle(locale, r.category, r.city),
       (r.booking_date as string) ?? null,
       null,
       (r.updated_at as string) ?? null,
@@ -855,7 +855,7 @@ const loadHighlight: Loader = async (client, id, viewerId, ctx) => {
     projection: proj(
       "HIGHLIGHT",
       id,
-      (r.caption as string) || "Highlight",
+      (r.caption as string) || cardWord(ctx.locale, "highlight"),
       [loc.location_name, loc.location_city].filter(Boolean).join(", ") || null,
       (r.media_url as string) ?? null,
       (r.updated_at as string) ?? null,
@@ -876,7 +876,7 @@ const loadHighlight: Loader = async (client, id, viewerId, ctx) => {
  * = false` is the owner having hidden it from their own passport, so it is not
  * something a third party may be handed either.
  */
-const loadStamp: Loader = async (client, id, viewerId) => {
+const loadStamp: Loader = async (client, id, viewerId, { locale }) => {
   const { data, error } = await client
     .from("user_stamps")
     .select(
@@ -912,7 +912,7 @@ const loadStamp: Loader = async (client, id, viewerId) => {
     if (dErr) return { state: UNAVAILABLE("unknown"), projection: null };
     const d = (def ?? null) as Row | null;
     if (d) {
-      title = title ?? ((d.name as string) ?? null);
+      title = title ?? (d.name ? stampName(locale ?? SOURCE_LOCALE, r.stamp_definitions?.slug, d.name as string) : (d.name as string) ?? null);
       icon = ((d.icon_url as string) ?? (d.universal_artwork_url as string)) ?? null;
     }
   }
@@ -921,7 +921,7 @@ const loadStamp: Loader = async (client, id, viewerId) => {
     projection: proj(
       "STAMP",
       id,
-      title ?? "Stamp",
+      title ?? cardWord(locale, "stamp"),
       [place.city, place.country].filter(Boolean).join(", ") || null, // H4: the evidenced place, or none
       icon,
       (r.earned_at as string) ?? null,
@@ -944,7 +944,7 @@ const loadStamp: Loader = async (client, id, viewerId) => {
  * subtitle rather than being dropped: a `low`-confidence grid cell and a `high`
  * confidence OSM polygon are different claims about the same shape.
  */
-const loadNeighborhood: Loader = async (client, id) => {
+const loadNeighborhood: Loader = async (client, id, _viewerId, { locale }) => {
   const { data, error } = await client
     .from("neighborhood_areas")
     .select("id, name, city_name, country, confidence, source, computed_at")
@@ -958,7 +958,7 @@ const loadNeighborhood: Loader = async (client, id) => {
     projection: proj(
       "NEIGHBORHOOD",
       id,
-      (r.name as string) ?? "Neighborhood",
+      (r.name as string) ?? cardWord(locale, "neighborhood"),
       [r.city_name, r.country].filter(Boolean).join(", ") || null,
       null,
       (r.computed_at as string) ?? null,
@@ -977,7 +977,7 @@ const loadNeighborhood: Loader = async (client, id) => {
  * route. It is, though, REQUIRED as well: `GET /route-plans/:id` admits a
  * non-owner only as an accepted member of the plan's trip (see below).
  */
-const loadRoute: Loader = async (client, id, viewerId) => {
+const loadRoute: Loader = async (client, id, viewerId, { locale }) => {
   const { data, error } = await client
     .from("route_plans")
     .select("id, owner_user_id, trip_id, title, route_style, status, is_approximated, updated_at")
@@ -1019,8 +1019,8 @@ const loadRoute: Loader = async (client, id, viewerId) => {
     projection: proj(
       "ROUTE",
       id,
-      (r.title as string) ?? "Route",
-      [r.route_style, r.is_approximated === true ? "approximate" : null].filter(Boolean).join(" · ") || null,
+      (r.title as string) ?? cardWord(locale, "route"),
+      [cardCode(locale, "route", r.route_style), r.is_approximated === true ? cardWord(locale, "approximate") : null].filter(Boolean).join(" · ") || null,
       null,
       (r.updated_at as string) ?? null,
     ),
@@ -1041,7 +1041,7 @@ const loadRoute: Loader = async (client, id, viewerId) => {
  * and the test asserts the absence against a fixture row that HAS them — so a
  * later "just add the ref, it's useful" edit fails rather than shipping.
  */
-const loadReservation: Loader = async (client, id, viewerId) => {
+const loadReservation: Loader = async (client, id, viewerId, { locale }) => {
   const { data, error } = await client
     .from("trip_reservations")
     .select("id, trip_id, user_id, type, title, starts_at, ends_at, location_name, status, updated_at")
@@ -1075,8 +1075,8 @@ const loadReservation: Loader = async (client, id, viewerId) => {
     projection: proj(
       "RESERVATION",
       id,
-      (r.title as string) ?? "Reservation",
-      [r.type, r.location_name, r.starts_at && await bookingStartText(client, String(r.trip_id), id)].filter(Boolean).join(" · ") || null,
+      (r.title as string) ?? cardWord(locale, "reservation"),
+      [cardCode(locale, "reservation", r.type), r.location_name, r.starts_at && await bookingStartText(client, String(r.trip_id), id, locale)].filter(Boolean).join(" · ") || null,
       null,
       (r.updated_at as string) ?? null,
     ),
@@ -1135,7 +1135,7 @@ const loadLayoverPlan: Loader = async (client, id, viewerId, ctx) => {
     projection: proj(
       "LAYOVER_PLAN",
       id,
-      where ? `Layover in ${where}` : "Layover",
+      where ? cardWord(ctx.locale, "layoverIn", { where }) : cardWord(ctx.locale, "layover"),
       [r.arrival_time, r.departure_time].filter(Boolean).join(" → ") || null,
       null,
       (r.updated_at as string) ?? null,
@@ -1225,7 +1225,7 @@ async function ownerSharedIntoThread(
  * `pending` one is under review and is not something a third party may be
  * handed while that is true, even if it is public.
  */
-const loadMedia: Loader = async (client, id, viewerId) => {
+const loadMedia: Loader = async (client, id, viewerId, { locale }) => {
   const { data, error } = await client
     .from("media_assets")
     .select(
@@ -1268,7 +1268,7 @@ const loadMedia: Loader = async (client, id, viewerId) => {
   const thumbnail = stored(r.thumbnail_url);
   const author = await client.from("profiles").select("handle, account_status").eq("id", r.owner_user_id).maybeSingle();
   const handle = !author.error && author.data?.account_status === "active" && typeof author.data.handle === "string" ? `@${author.data.handle}` : null;
-  const projection = proj("MEDIA", id, (r.caption as string) || (r.alt_text as string) || (type === "video" ? "Video" : "Photo"),
+  const projection = proj("MEDIA", id, (r.caption as string) || (r.alt_text as string) || cardWord(locale, type === "video" ? "video" : "photo"),
     handle, thumbnail ?? (type === "image" ? original : null), (r.updated_at as string) ?? null);
   return { state: AVAILABLE(String(r.media_type ?? "image")), projection: { ...projection,
     media: original && type ? [{type, uri: original, thumbnailUri: thumbnail}] : [] } };
@@ -1289,7 +1289,7 @@ const loadMedia: Loader = async (client, id, viewerId) => {
  * and a listing that has lost either is exactly §5.3's case: the card in the
  * thread must stop offering it.
  */
-const loadBuddyService: Loader = async (client, id, viewerId) => {
+const loadBuddyService: Loader = async (client, id, viewerId, { locale }) => {
   const { data, error } = await client
     .from("buddy_services")
     .select("id, buddy_id, category, title, description, hourly_rate_usd, is_active, approved, updated_at")
@@ -1303,14 +1303,14 @@ const loadBuddyService: Loader = async (client, id, viewerId) => {
     if (r.approved !== true) return { state: UNAVAILABLE("unauthorized"), projection: null };
     if (r.is_active !== true) return { state: UNAVAILABLE("deleted"), projection: null };
   }
-  const rate = r.hourly_rate_usd == null ? null : `$${r.hourly_rate_usd}/hr`;
+  const rate = r.hourly_rate_usd == null ? null : hourlyRate(locale, r.hourly_rate_usd);
   return {
     state: AVAILABLE(r.is_active === true ? "active" : "paused"),
     projection: proj(
       "BUDDY_SERVICE",
       id,
-      (r.title as string) ?? "Buddy service",
-      [r.category, rate].filter(Boolean).join(" · ") || null,
+      (r.title as string) ?? cardWord(locale, "buddyService"),
+      [r.category && buddyCategoryWord(locale, r.category), rate].filter(Boolean).join(" · ") || null,
       null,
       (r.updated_at as string) ?? null,
     ),
@@ -1476,13 +1476,13 @@ export async function resolveShareProjections(
   viewerId: string,
   conversationId: string,
   refs: ShareRef[],
-  log?: ShareLog,
+  log?: ShareLog, locale?: ServerLocale,
 ): Promise<ResolvedShare[]> {
   const out: ResolvedShare[] = [];
   for (const ref of refs) {
     const deepLink = deepLinkFor(ref.objectType, ref.objectId);
     const shareable = shareableForRead(client, ref.objectType, ref.objectId,
-      shareActionsFor(ref.objectType), { log, conversationId }, viewerId);
+      shareActionsFor(ref.objectType), { log, conversationId, locale }, viewerId);
     if (!shareable) {
       out.push({
         objectType: ref.objectType,

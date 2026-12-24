@@ -49,23 +49,23 @@ export type CrewPlanRead =
 
 /** Each server reason in a traveller's words. An unknown one is shown as "not certified", never dropped. */
 export const CREW_PLAN_REASON_TEXT: Record<CrewPlanReason, string> = {
-  no_members: 'This group has nobody in it.',
-  member_without_certified_feasibility: 'Someone’s layover could not be certified, so this group is not either.',
-  member_unassigned: 'Someone in the crew is not in any group.',
-  member_assigned_twice: 'Someone is in two groups.',
-  unknown_member_in_branch: 'A group names someone who is no longer in the crew.',
-  empty_branch: 'A group has nobody in it.',
-  plan_exceeds_usable_minutes: 'The stops need more time than someone in this group has.',
-  plan_ends_after_shared_return: 'The stops would finish after someone in this group has to be back.',
-  landside_closed_for_member: 'This group leaves the airport, and someone in it may not.',
-  branch_returns_after_member_deadline: 'This group would be back later than someone in it must be.',
-  branch_return_time_passed: 'This group’s return time has already passed.',
-  stops_do_not_fit_before_branch_return: 'The stops do not fit before this group’s return time.',
-  member_must_return_now: 'Someone in this group must head back now, so it cannot leave the airport.',
+  no_members: tr('layover.thisGroupHasNobody'),
+  member_without_certified_feasibility: tr('layover.someonesLayoverCouldNotCertifiedSoGroup'),
+  member_unassigned: tr('layover.someoneCrewNotAnyGroup'),
+  member_assigned_twice: tr('layover.someoneTwoGroups'),
+  unknown_member_in_branch: tr('layover.aGroupNamesSomeoneWhoNoLonger'),
+  empty_branch: tr('layover.aGroupHasNobody'),
+  plan_exceeds_usable_minutes: tr('layover.theStopsNeedMoreTimeThanSomeone'),
+  plan_ends_after_shared_return: tr('layover.theStopsWouldFinishAfterSomeoneGroup'),
+  landside_closed_for_member: tr('layover.thisGroupLeavesAirportSomeoneMayNot'),
+  branch_returns_after_member_deadline: tr('layover.thisGroupWouldBackLaterThanSomeone'),
+  branch_return_time_passed: tr('layover.thisGroupsReturnTimeHasAlreadyPassed'),
+  stops_do_not_fit_before_branch_return: tr('layover.theStopsDoNotFitBeforeGroups'),
+  member_must_return_now: tr('layover.someoneGroupMustHeadBackNowSo'),
 };
 
 export function crewPlanReasonText(r: string): string {
-  return (CREW_PLAN_REASON_TEXT as Record<string, string>)[r] ?? 'This group is not certified right now.';
+  return (CREW_PLAN_REASON_TEXT as Record<string, string>)[r] ?? tr('layover.thisGroupNotCertifiedRightNow');
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> { return v !== null && typeof v === 'object' && !Array.isArray(v); }
@@ -114,17 +114,17 @@ export function parseCrewPlan(v: unknown): CrewPlan | null {
 
 export function parseCrewPlanRead(status: number, json: unknown): CrewPlanRead {
   const r = isRecord(json) ? json : null;
-  const message = (r && str(r.message)) ?? 'Your crew plan could not be loaded.';
+  const message = (r && str(r.message)) ?? tr('layover.yourCrewPlanCouldNotLoaded');
   // A 404 that is not the feature answering (an older server without the route) is "not available", never a failure.
   if (status === 404 && (!r || r.available === undefined)) return { ok: true, available: false };
   if (status < 200 || status >= 300 || !r || r.ok !== true) return { ok: false, message };
   if (r.available === false) return { ok: true, available: false };
-  if (r.available !== true) return { ok: false, message: 'Your crew plan could not be read.' };
+  if (r.available !== true) return { ok: false, message: tr('layover.yourCrewPlanCouldNotRead') };
   if (r.inCrew === false) return { ok: true, available: true, inCrew: false };
-  if (r.inCrew !== true) return { ok: false, message: 'Your crew plan could not be read.' };
+  if (r.inCrew !== true) return { ok: false, message: tr('layover.yourCrewPlanCouldNotRead') };
   if (r.plan === null) return { ok: true, available: true, inCrew: true, plan: null };
   const plan = parseCrewPlan(r.plan);
-  if (!plan) return { ok: false, message: 'Your crew plan could not be read.' };
+  if (!plan) return { ok: false, message: tr('layover.yourCrewPlanCouldNotRead') };
   return { ok: true, available: true, inCrew: true, plan };
 }
 
@@ -141,11 +141,13 @@ export type CrewPlanProposeOutcome =
 export function parseCrewPlanPropose(status: number, json: unknown): CrewPlanProposeOutcome {
   const r = isRecord(json) ? json : null;
   if (status === 409 && r && r.reason === 'crew_plan_not_certified') {
-    return { ok: false, notCertified: parseCrewPlan({ ...(isRecord(r.certification) ? r.certification : {}), id: 'draft' }), message: str(r.message) ?? 'That split does not fit everyone’s layover. Nothing was saved.' };
+    return { ok: false, notCertified: parseCrewPlan({ ...(isRecord(r.certification) ? r.certification : {}), id: 'draft' }), message: str(r.message) ?? tr('layover.thatSplitDoesNotFitEveryonesLayover') };
   }
   if (status >= 200 && status < 300 && r && r.ok === true) {
     const plan = r.plan === null || r.plan === undefined ? null : parseCrewPlan(r.plan);
     return { ok: true, plan };
   }
-  return { ok: false, notCertified: null, message: (r && str(r.message)) ?? 'Your crew plan was not saved. Please try again.' };
+  return { ok: false, notCertified: null, message: (r && str(r.message)) ?? tr('layover.yourCrewPlanNotSavedPleaseTry') };
 }
+
+import { tr } from '../i18n/index.ts';

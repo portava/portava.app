@@ -10,23 +10,22 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
 import { listBookingPayments, refundBookingPayment, refundIsAnswered, type AdminBookingPayment } from '../../services/rentABuddyAdmin.ts';
-import { closeOpenRefund, keepOpenRefund, readOpenRefund, type OpenRefund } from '../../services/openRefund.ts';
+import { closeOpenRefund, keepOpenRefund, readOpenRefund, type OpenRefund } from '../../services/openRefund.ts'; import { codeLabel, formatDateTime, tr, currencyDecimals, formatMinorUnits } from '../../i18n/index.ts';
 
-const format = (currency: string) => new Intl.NumberFormat('en', { style: 'currency', currency });
-const digitsOf = (currency: string) => format(currency).resolvedOptions().maximumFractionDigits ?? 2;
-const money = (minor: number, currency: string) => format(currency).format(minor / 10 ** digitsOf(currency));
+// The server counts in the smallest unit of the currency, and VND has none below the dong.
+const money = (minor: number, currency: string) => formatMinorUnits(minor, currency);
 
 /** What was typed, in minor units, with a point or a comma before the decimals. Null where it is no amount of this currency. */
 export function toMinor(text: string, currency: string): number | null {
-  const digits = digitsOf(currency), m = /^(\d{1,9})(?:[.,](\d+))?$/.exec(text.trim());
+  const digits = currencyDecimals(currency), m = /^(\d{1,9})(?:[.,](\d+))?$/.exec(text.trim());
   if (!m || (m[2]?.length ?? 0) > digits) return null;
   const minor = Number(m[1] + (m[2] ?? '').padEnd(digits, '0'));
   return minor > 0 ? minor : null;
 }
 
-const words = (code: string) => code.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
-const methodOf = (p: AdminBookingPayment) => (!p.method ? 'Payment method not known' : p.method.brand ? `${words(p.method.brand)} ${p.method.kind}` : words(p.method.kind));
-const whenOf = (p: AdminBookingPayment) => (p.paidAt ? `Paid ${new Date(p.paidAt).toLocaleString()}` : `Started ${new Date(p.startedAt).toLocaleString()}, time of payment not known`);
+/** The server names a brand only for a card. */
+const methodOf = (p: AdminBookingPayment) => (!p.method ? tr('buddyBooking.paymentMethodNotKnown') : p.method.brand ? tr('buddyBooking.cardOf', { brand: codeLabel(p.method.brand) }) : codeLabel(p.method.kind));
+const whenOf = (p: AdminBookingPayment) => (p.paidAt ? tr('buddyBooking.paid', { dateTime: formatDateTime(p.paidAt) }) : tr('buddyBooking.startedTimePaymentNotKnown', { dateTime: formatDateTime(p.startedAt) }));
 const newKey = () => `refund-${globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`}`;
 
 export function BookingRefundPanel({ bookingId }: { bookingId: string }) {
@@ -50,7 +49,7 @@ export function BookingRefundPanel({ bookingId }: { bookingId: string }) {
     const r = await listBookingPayments(bookingId);
     if (r.ok) { setPayments(r.data.payments); setOwn(r.data.ownBooking); }
     else if (r.error === 'forbidden') setPayments(null);
-    if (!r.ok) setFailed(r.error === 'forbidden' ? 'You may not see the payments of this booking.' : r.error);
+    if (!r.ok) setFailed(r.error === 'forbidden' ? tr('buddyBooking.youMayNotSeePaymentsBooking') : r.error);
   }, [bookingId]);
   useEffect(() => { void load(); }, [load]);
 
@@ -67,12 +66,12 @@ export function BookingRefundPanel({ bookingId }: { bookingId: string }) {
     try {
       // Before it leaves: the app may be closed, or the panel, before an answer arrives.
       let kept: OpenRefund;
-      try { kept = await keepOpenRefund(bookingId, asked); } catch { setSaid('The refund could not be noted on this device, so it was not sent. Nothing was refunded.'); return; }
-      if (kept.requestKey !== asked.requestKey) { setSaid('Another refund of this booking has no answer yet. Ask about that one first. Nothing else was refunded.'); return; }
+      try { kept = await keepOpenRefund(bookingId, asked); } catch { setSaid(tr('buddyBooking.theRefundCouldNotNotedDeviceSo')); return; }
+      if (kept.requestKey !== asked.requestKey) { setSaid(tr('buddyBooking.anotherRefundBookingHasNoAnswerYet')); return; }
       const r = await refundBookingPayment(bookingId, kept);
       if (refundIsAnswered(r, again)) {
         await closeOpenRefund(bookingId, kept.requestKey).catch(() => undefined);
-        setSaid(r.ok ? r.data?.message ?? 'The refund was asked for.' : r.error);
+        setSaid(r.ok ? r.data?.message ?? tr('buddyBooking.theRefundAsked') : r.error);
       } else setSaid(r.ok ? null : r.error);
       if (r.ok) {
         setChosen(null);
@@ -87,19 +86,19 @@ export function BookingRefundPanel({ bookingId }: { bookingId: string }) {
   };
   const confirm = () => {
     if (!payment || minor === null) return;
-    const warning = failures.map((f) => ` A refund of ${money(f.amountMinor, f.currency)} failed before and may still be owed${f.refundedElsewhereSinceMinor > 0 ? `, and ${money(f.refundedElsewhereSinceMinor, f.currency)} was refunded on another payment since, perhaps in its place` : ''}.`).join('');
+    const warning = failures.map((f) => (f.refundedElsewhereSinceMinor > 0 ? ` ${tr('buddyBooking.aRefundFailedBeforeMayStillOwed', { money: money(f.amountMinor, f.currency), money2: money(f.refundedElsewhereSinceMinor, f.currency) })}` : ` ${tr('buddyBooking.aRefundFailedBeforeMayStillOwed2', { money: money(f.amountMinor, f.currency) })}`)).join('');
     const asked = { paymentId: payment.paymentId, amountMinor: minor, currency: payment.currency, seenRemainingMinor: payment.remainingMinor, seenFailedRefundIds: failures.map((f) => f.refundId), requestKey: newKey() };
-    Alert.alert('Refund this payment?', `${money(minor, payment.currency)} of the payment of ${money(payment.amountMinor, payment.currency)}. ${methodOf(payment)}. ${whenOf(payment)}.${warning}`, [
-      { text: 'Cancel', style: 'cancel' }, { text: 'Refund', style: 'destructive', onPress: () => { void send(asked, false); } },
+    Alert.alert(tr('buddyBooking.refundThisPayment'), tr('buddyBooking.ofThePaymentOf', { money: money(minor, payment.currency), money2: money(payment.amountMinor, payment.currency), methodOf: methodOf(payment), whenOf: whenOf(payment), warning }), [
+      { text: tr('common.cancel'), style: 'cancel' }, { text: tr('buddyBooking.refund'), style: 'destructive', onPress: () => { void send(asked, false); } },
     ]);
   };
 
   return (
     <View style={s.root}>
-      <Text style={s.label}>PAYMENTS</Text>
+      <Text style={s.label}>{tr('buddyBooking.payments')}</Text>
       {failed ? (
-        <Pressable onPress={() => { void load(); }} accessibilityRole="button"><Text style={s.error}>{failed}{payments?.length ? ' Below is what was read before, and nothing can be refunded from it.' : ''} Tap to try again.</Text></Pressable>
-      ) : !payments ? <ActivityIndicator color={color.signal} /> : payments.length === 0 ? <Text style={s.small}>No payment was taken.</Text> : null}
+        <Pressable onPress={() => { void load(); }} accessibilityRole="button"><Text style={s.error}>{payments?.length ? tr('buddyBooking.belowWhatReadBeforeNothingCanRefunded', { failed }) : tr('buddyBooking.tapToTryAgain', { failed })}</Text></Pressable>
+      ) : !payments ? <ActivityIndicator color={color.signal} /> : payments.length === 0 ? <Text style={s.small}>{tr('buddyBooking.noPaymentWasTaken')}</Text> : null}
       {payments?.map((p) => {
         const on = p.paymentId === chosen, can = p.remainingMinor > 0 && !p.refundUnderWay && !open && !unread && !own && !failed;
         return (
@@ -107,29 +106,29 @@ export function BookingRefundPanel({ bookingId }: { bookingId: string }) {
             onPress={() => { setChosen(p.paymentId); setAmount(''); setSaid(null); }} style={[s.payment, on && s.on, !can && s.off]}>
             <Text style={s.amount}>{money(p.amountMinor, p.currency)} · {methodOf(p)}</Text>
             <Text style={s.small}>{whenOf(p)}</Text>
-            <Text style={s.small}>Refunded {money(p.refundedMinor, p.currency)}{p.refundNotReportedMinor > 0 ? ` (${money(p.refundNotReportedMinor, p.currency)} of it not booked yet)` : ''}</Text>
-            {p.paidOutsideMinor > 0 && <Text style={s.small}>Repaid another way: {money(p.confirmedOutsideMinor ?? 0, p.currency)} confirmed, {money(p.paidOutsideMinor - (p.confirmedOutsideMinor ?? 0), p.currency)} entered but not confirmed</Text>}
-            {p.failedRefunds.map((f) => <Text key={f.refundId} style={s.error}>A refund of {money(f.amountMinor, p.currency)} failed and may still be owed.{f.refundedElsewhereSinceMinor > 0 ? ` ${money(f.refundedElsewhereSinceMinor, p.currency)} was refunded on another payment since.` : ''}</Text>)}
-            <Text style={s.small}>Can still be refunded: {money(p.remainingMinor, p.currency)}{p.refundUnderWay ? ` · A refund of ${money(p.underWayMinor, p.currency)} is under way` : ''}{p.inPayout ? ' · In a payout to the Buddy' : ''}</Text>
+            <Text style={s.small}>{p.refundNotReportedMinor > 0 ? tr('buddyBooking.refundedNotBookedYet', { money: money(p.refundedMinor, p.currency), money2: money(p.refundNotReportedMinor, p.currency) }) : tr('buddyBooking.refunded', { money: money(p.refundedMinor, p.currency) })}</Text>
+            {p.paidOutsideMinor > 0 && <Text style={s.small}>{tr('buddyBooking.repaidAnotherWayConfirmedEnteredBut', { money: money(p.confirmedOutsideMinor ?? 0, p.currency), money2: money(p.paidOutsideMinor - (p.confirmedOutsideMinor ?? 0), p.currency) })}</Text>}
+            {p.failedRefunds.map((f) => <Text key={f.refundId} style={s.error}>{f.refundedElsewhereSinceMinor > 0 ? tr('buddyBooking.aRefundFailedMayStillOwedRefunded', { money: money(f.amountMinor, p.currency), money2: money(f.refundedElsewhereSinceMinor, p.currency) }) : tr('buddyBooking.aRefundFailedMayStillOwed', { money: money(f.amountMinor, p.currency) })}</Text>)}
+            <Text style={s.small}>{p.refundUnderWay ? p.inPayout ? tr('buddyBooking.canStillRefundedRefundUnderWayPayout', { money: money(p.remainingMinor, p.currency), money2: money(p.underWayMinor, p.currency) }) : tr('buddyBooking.canStillRefundedRefundUnderWay', { money: money(p.remainingMinor, p.currency), money2: money(p.underWayMinor, p.currency) }) : p.inPayout ? tr('buddyBooking.canStillRefundedPayoutBuddy', { money: money(p.remainingMinor, p.currency) }) : tr('buddyBooking.canStillBeRefunded', { money: money(p.remainingMinor, p.currency) })}</Text>
           </Pressable>
         );
       })}
       {payment && (
         <>
-          <TextInput style={s.input} value={amount} onChangeText={setAmount} editable={!sending} keyboardType="decimal-pad" placeholder={`Amount in ${payment.currency}`} placeholderTextColor={color.faint} accessibilityLabel="Amount to refund" />
-          {amount !== '' && (minor === null || minor > payment.remainingMinor) && <Text style={s.error}>Enter an amount up to {money(payment.remainingMinor, payment.currency)}.</Text>}
+          <TextInput style={s.input} value={amount} onChangeText={setAmount} editable={!sending} keyboardType="decimal-pad" placeholder={tr('buddyBooking.amountIn', { currency: payment.currency })} placeholderTextColor={color.faint} accessibilityLabel={tr('buddyBooking.amountToRefund')} />
+          {amount !== '' && (minor === null || minor > payment.remainingMinor) && <Text style={s.error}>{tr('buddyBooking.enterAmountUp', { money: money(payment.remainingMinor, payment.currency) })}</Text>}
           <Pressable testID="refund-payment" disabled={!ready} onPress={confirm} accessibilityRole="button" accessibilityState={{ disabled: !ready }} style={[s.button, !ready && s.off]}>
-            <Text style={s.buttonText}>{sending ? 'Refunding…' : 'Refund this payment'}</Text>
+            <Text style={s.buttonText}>{sending ? tr('buddyBooking.refunding') : tr('buddyBooking.refundThisPayment2')}</Text>
           </Pressable>
         </>
       )}
-      {!failed && payments && own && <Text style={s.small}>This is a booking of your own. Another administrator has to refund it.</Text>}
-      {!failed && unread && <Pressable onPress={() => { void load(); }} accessibilityRole="button"><Text style={s.error}>This device cannot say whether a refund of this booking is still open, so nothing can be refunded here. Tap to try again.</Text></Pressable>}
+      {!failed && payments && own && <Text style={s.small}>{tr('buddyBooking.thisBookingOwnAnotherAdministratorHas')}</Text>}
+      {!failed && unread && <Pressable onPress={() => { void load(); }} accessibilityRole="button"><Text style={s.error}>{tr('buddyBooking.thisDeviceCannotSayWhetherRefundBooking')}</Text></Pressable>}
       {open && !unread && (
         <>
-          <Text style={s.error}>It is not known whether the refund of {money(open.amountMinor, open.currency)} was made. {own ? 'Another administrator has to ask again about it.' : 'Ask again about it before anything else is refunded. Asking again does not refund it twice.'}</Text>
+          <Text style={s.error}>{own ? tr('buddyBooking.itNotKnownWhetherRefundMadeAnother', { money: money(open.amountMinor, open.currency) }) : tr('buddyBooking.itNotKnownWhetherRefundMadeAsk', { money: money(open.amountMinor, open.currency) })}</Text>
           {!own && <Pressable testID="ask-again" disabled={sending} onPress={() => { void send(open, true); }} accessibilityRole="button" accessibilityState={{ disabled: sending }} style={[s.button, sending && s.off]}>
-            <Text style={s.buttonText}>{sending ? 'Asking…' : 'Ask again'}</Text>
+            <Text style={s.buttonText}>{sending ? tr('buddyBooking.asking') : tr('buddyBooking.askServerAgain')}</Text>
           </Pressable>}
         </>
       )}

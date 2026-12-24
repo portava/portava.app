@@ -14,7 +14,7 @@ import React from 'react';
 import { View, Text, TextInput, Pressable, StyleSheet } from 'react-native';
 
 import { color, space, radius, type as t } from '../../../theme/tokens.ts';
-import { readTypedTime, typedTimeProblem, offsetWords, dateWords, type TypedTime } from './tripLocalTime.ts';
+import { readTypedTime, typedTimeProblem, offsetWords, dateWords, type TypedTime } from './tripLocalTime.ts'; import { formatStoredClock, joinDateTime, latinDigits, tr } from '../../../i18n/index.ts'; import { ltrInput } from '../../../i18n/direction.ts';
 
 interface Props {
   label: string;
@@ -29,7 +29,7 @@ interface Props {
 export function ZonedTimeField({ label, zone, zoneNote = '', value, onChange, testID }: Props) {
   const r = readTypedTime(value, zone);
   const problem = typedTimeProblem(r, zone);
-  const open = zone !== null;
+  const open = zone !== null; const clock = formatStoredClock(latinDigits(value.time).trim());
   return (
     <View testID={testID}>
       <Text style={s.detail}>{label}{zone ? ` — ${zone}${zoneNote}` : ''}</Text>
@@ -37,21 +37,21 @@ export function ZonedTimeField({ label, zone, zoneNote = '', value, onChange, te
         <TextInput
           value={value.date} editable={open} onChangeText={(date) => onChange({ ...value, date, pick: null })}
           placeholder="YYYY-MM-DD" placeholderTextColor={color.mute} maxLength={10} autoCorrect={false}
-          style={[s.input, s.date, !open && s.closed]} testID={`${testID}-date`} accessibilityLabel={`${label}: date, as year-month-day`}
+          style={[s.input, s.date, !open && s.closed, ltrInput()]} testID={`${testID}-date`} accessibilityLabel={tr('itinerary.dateYearMonthDay', { label })}
         />
         <TextInput
           value={value.time} editable={open} onChangeText={(time) => onChange({ ...value, time, pick: null })}
           placeholder="HH:MM" placeholderTextColor={color.mute} maxLength={5} autoCorrect={false}
-          style={[s.input, s.time, !open && s.closed]} testID={`${testID}-time`} accessibilityLabel={`${label}: time, 24-hour`}
+          style={[s.input, s.time, !open && s.closed, ltrInput()]} testID={`${testID}-time`} accessibilityLabel={tr('itinerary.time24Hour', { label })}
         />
         {value.date || value.time ? (
-          <Pressable onPress={() => onChange({ date: '', time: '', pick: null })} style={s.clear} testID={`${testID}-clear`} accessibilityRole="button" accessibilityLabel={`Clear ${label.toLowerCase()}`}>
-            <Text style={s.clearText}>Clear</Text>
+          <Pressable onPress={() => onChange({ date: '', time: '', pick: null })} style={s.clear} testID={`${testID}-clear`} accessibilityRole="button" accessibilityLabel={tr('itinerary.clear', { label: label.toLowerCase() })}>
+            <Text style={s.clearText}>{tr('common.clear')}</Text>
           </Pressable>
         ) : null}
       </View>
       {r.kind === 'ok' ? (
-        <Text style={s.detail} testID={`${testID}-reads`}>{dateWords(value.date.trim())}, {value.time.trim()} ({offsetWords(r.iso)})</Text>
+        <Text style={s.detail} testID={`${testID}-reads`}>{joinDateTime(dateWords(value.date.trim()), `${clock} (${offsetWords(r.iso)})`)}</Text>
       ) : problem ? (
         <Text style={[s.detail, { color: color.signalStrong }]} testID={`${testID}-problem`}>{problem}</Text>
       ) : null}
@@ -61,9 +61,9 @@ export function ZonedTimeField({ label, zone, zoneNote = '', value, onChange, te
             <Pressable
               key={which} onPress={() => onChange({ ...value, pick: which })} style={s.chip}
               testID={`${testID}-pick-${which}`} accessibilityRole="button"
-              accessibilityLabel={`The ${which === 'earlier' ? 'first' : 'second'} ${value.time.trim()}, ${offsetWords(which === 'earlier' ? r.earlier : r.later)}`}
+              accessibilityLabel={which === 'earlier' ? tr('itinerary.theFirst', { storedClock: clock, offsetWords: offsetWords(r.earlier) }) : tr('itinerary.theSecond', { storedClock: clock, offsetWords: offsetWords(r.later) })}
             >
-              <Text style={s.chipText}>{which === 'earlier' ? 'First' : 'Second'} ({offsetWords(which === 'earlier' ? r.earlier : r.later)})</Text>
+              <Text style={s.chipText}>{which === 'earlier' ? tr('itinerary.first') : tr('itinerary.second')} ({offsetWords(which === 'earlier' ? r.earlier : r.later)})</Text>
             </Pressable>
           ))}
         </View>

@@ -10,7 +10,7 @@ import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { getSenderShares, stopLiveShare, type SenderPage } from '../../services/safeReturn.ts';
 
 import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
-import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
+import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts'; import { formatDateTime, formatCountdown, tr } from '../../i18n/index.ts';
 
 interface Props {
   shareId: string;
@@ -29,10 +29,10 @@ function useCountdown(expiresAt: string | null): string {
     function tick() {
       if (!expiresAt) { setDisplay(''); return; }
       const ms = new Date(expiresAt).getTime() - Date.now();
-      if (ms <= 0) { setDisplay('Expired'); return; }
+      if (ms <= 0) { setDisplay('expired'); return; } // a code, not the text
       const m = Math.floor(ms / 60_000);
       const s = Math.floor((ms % 60_000) / 1000);
-      setDisplay(`${m}m ${String(s).padStart(2, '0')}s`);
+      setDisplay(formatCountdown(m, 'minute', s));
     }
     tick();
     if (!expiresAt) return;
@@ -84,19 +84,19 @@ export function SessionShares({ sessionId, after, offset = 0 }: { sessionId: str
             setPage(current => current && {...current, shares:current.shares.filter(s => s.id !== row.id)});
           }} />
       ))}
-      {reading && <ActivityIndicator accessibilityLabel="Checking location shares" color={color.deep} />}
+      {reading && <ActivityIndicator accessibilityLabel={tr('safety.checkingLocationShares')} color={color.deep} />}
       {!reading && !page && (
         <View>
-          <Text accessibilityRole="alert" style={styles.sub}>Could not check who can see your area. Sharing may still be active.</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Retry shares" style={styles.action} onPress={refresh}>
-            <Text style={styles.label}>Retry shares</Text>
+          <Text accessibilityRole="alert" style={styles.sub}>{tr('safety.couldNotCheckWhoCanSeeArea')}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('safety.retryShares')} style={styles.action} onPress={refresh}>
+            <Text style={styles.label}>{tr('safety.retryShares')}</Text>
           </Pressable>
         </View>
       )}
       {page?.next && (more
         ? <SessionShares key={page.next} sessionId={sessionId} after={page.next} offset={offset + (rows?.length ?? 0)} />
-        : <Pressable accessibilityRole="button" accessibilityLabel="More shares" style={styles.action} onPress={() => setMore(true)}>
-            <Text style={styles.label}>More shares</Text>
+        : <Pressable accessibilityRole="button" accessibilityLabel={tr('safety.moreShares')} style={styles.action} onPress={() => setMore(true)}>
+            <Text style={styles.label}>{tr('safety.moreShares')}</Text>
           </Pressable>
       )}
     </View>
@@ -118,10 +118,10 @@ function ShareStatus({ shareId, sessionId, expiresAt, recipientName, onStopped, 
     if (!owner) { setFailed(true); return; }
     const ticket = ++revision.current;
     const isCurrent = () => revision.current === ticket && owner.isCurrent();
-    Alert.alert('Stop sharing?', 'This will end this location share.', [
-      { text: 'Keep sharing', style: 'cancel' },
+    Alert.alert(tr('safety.stopSharing'), tr('safety.thisWillEndLocationShare'), [
+      { text: tr('safety.keepSharing'), style: 'cancel' },
       {
-        text: 'Stop sharing', style: 'destructive',
+        text: tr('safety.stopSharing2'), style: 'destructive',
         onPress: async () => {
           if (!isCurrent() || pending.current) return;
           pending.current = true;
@@ -144,18 +144,18 @@ function ShareStatus({ shareId, sessionId, expiresAt, recipientName, onStopped, 
       <View style={styles.left}>
         <MapPin size={16} color={color.deep} />
         <View style={{flex:1}}>
-          <Text style={styles.label}>{ordinal ? `Location share ${ordinal}` : 'Sharing approximate area'}</Text>
-          {startedAt && <Text style={styles.sub}>Started {new Date(startedAt).toLocaleString()}</Text>}
+          <Text style={styles.label}>{ordinal ? tr('safety.locationShare', { ordinal }) : tr('safety.sharingApproximateArea')}</Text>
+          {startedAt && <Text style={styles.sub}>{tr('safety.started', { dateTime: formatDateTime(startedAt) })}</Text>}
           {recipientName ? (
-            <Text style={styles.sub}>with {recipientName}</Text>
+            <Text style={styles.sub}>{tr('safety.with', { recipientName })}</Text>
           ) : null}
-          {failed && <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" style={styles.sub}>Could not confirm the stop. This share may still be active. Try again.</Text>}
+          {failed && <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" style={styles.sub}>{tr('safety.couldNotConfirmStopShareMayStill')}</Text>}
           {countdown ? (
-            <Text style={styles.countdown}>{countdown === 'Expired' ? 'Scheduled end reached' : `Stops in ${countdown}`}</Text>
+            <Text style={styles.countdown}>{countdown === 'expired' ? tr('safety.scheduledEndReached') : tr('safety.stopsIn', { countdown })}</Text>
           ) : null}
         </View>
       </View>
-      <Pressable accessibilityRole="button" accessibilityLabel={ordinal ? `Stop sharing · ${ordinal}${recipientName ? ' · ' + recipientName : ''}` : 'Stop sharing'} accessibilityState={{busy:stopping,disabled:stopping}} style={styles.stopBtn} onPress={handleStop} disabled={stopping}>
+      <Pressable accessibilityRole="button" accessibilityLabel={!ordinal ? tr('safety.stopSharing2') : recipientName ? tr('safety.stopSharingNamed', { ordinal, name: recipientName }) : tr('safety.stopSharing3', { ordinal })} accessibilityState={{busy:stopping,disabled:stopping}} style={styles.stopBtn} onPress={handleStop} disabled={stopping}>
         {stopping ? <ActivityIndicator size="small" color={color.signal} /> : <X size={16} color={color.signal} />}
       </Pressable>
     </View>

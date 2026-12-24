@@ -31,16 +31,16 @@ import type { TripRow } from '../services/trips.ts';
 import { groupMemoriesByTrip, groupMemoriesByPlace } from './passport/memoryViews.ts';
 import { MemoriesMapView } from './passport/MemoriesMapView';
 import { OwnMemoryAlbums } from '../features/memories/social/OwnMemoryAlbums.tsx';
-import { MemoryPeopleView } from './passport/MemoryPeopleView.tsx';
+import { MemoryPeopleView } from './passport/MemoryPeopleView.tsx'; import { formatDate, placeWithCountry, tr } from '../i18n/index.ts'; import { shownPlace } from '../features/memories/canonical/memoryCanonical.ts';
 
 const CATEGORIES = [
-  { key: 'city', label: '🏙 City' },
-  { key: 'plan', label: '📅 Plan' },
-  { key: 'food', label: '🍜 Food' },
-  { key: 'adventure', label: '🧗 Adventure' },
-  { key: 'culture', label: '🏛 Culture' },
-  { key: 'hidden_gem', label: '💎 Gem' },
-  { key: 'safe_return', label: '🛡 Safe Return' },
+  { key: 'city', label: tr('memories.city2') },
+  { key: 'plan', label: tr('memories.plan') },
+  { key: 'food', label: tr('memories.food') },
+  { key: 'adventure', label: tr('memories.adventure') },
+  { key: 'culture', label: tr('memories.culture') },
+  { key: 'hidden_gem', label: tr('memories.gem') },
+  { key: 'safe_return', label: tr('memories.safeReturn') },
 ];
 
 function verificationBadge(level: string): string {
@@ -60,10 +60,10 @@ function visibilityIcon(vis: MemoryVisibility) {
 }
 
 function visibilityLabel(vis: MemoryVisibility): string {
-  if (vis === 'public') return 'Public';
-  if (vis === 'circle_only') return 'Circle';
-  if (vis === 'trip_crew') return 'Crew';
-  return 'Private';
+  if (vis === 'public') return tr('common.public');
+  if (vis === 'circle_only') return tr('memories.circle');
+  if (vis === 'trip_crew') return tr('memories.crew');
+  return tr('common.private');
 }
 
 // ── Edit Memory Modal ─────────────────────────────────────────────────────────
@@ -116,12 +116,12 @@ function usePlacePicker(
     if (fill.country) setCountry(fill.country);
     if (!hasConflict) return;
     Alert.alert(
-      'Replace what you typed?',
-      `${place.displayName} is linked. Replace the city and country you entered with its own?`,
+      tr('memories.replaceWhatYouTyped'),
+      tr('memories.isLinkedReplaceCityCountryEnteredOwn', { displayName: shownPlace(place) }),
       [
-        { text: 'Keep mine', style: 'cancel' },
+        { text: tr('memories.keepMine'), style: 'cancel' },
         {
-          text: 'Use this place',
+          text: tr('memories.useThisPlace'),
           onPress: () => {
             if (conflict.city) setCity(conflict.city);
             if (conflict.country) setCountry(conflict.country);
@@ -142,7 +142,7 @@ function PickPlaceRow({ onPress, testID, disabled }: { onPress: () => void; test
   return (
     <Pressable testID={testID} style={cm.pickPlaceBtn} onPress={onPress} disabled={disabled}>
       <MapPin size={13} color={color.signal} />
-      <Text style={cm.pickPlaceText}>Search for a place</Text>
+      <Text style={cm.pickPlaceText}>{tr('memories.searchForAPlace')}</Text>
     </Pressable>
   );
 }
@@ -213,7 +213,7 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
 
   async function handleSave() {
     const trimTitle = title.trim();
-    if (!trimTitle) { setError('Title is required'); return; }
+    if (!trimTitle) { setError(tr('memories.titleIsRequired')); return; }
 
     setSaving(true);
     setError('');
@@ -244,9 +244,9 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
       setUploading(false);
       if (!up.ok || !up.url) {
         const uploadMsg =
-          up.errorKind === 'rate_limited' ? 'Too many uploads — please wait a moment and try again.' :
-          up.errorKind === 'invalid_payload' ? "This file couldn't be read — try a different photo." :
-          (up.message ?? 'Photo upload failed. You can save without a photo or try again.');
+          up.errorKind === 'rate_limited' ? tr('memories.tooManyUploadsPleaseWaitMomentTry') :
+          up.errorKind === 'invalid_payload' ? tr('memories.thisFileCouldntReadTryDifferentPhoto') :
+          (up.message ?? tr('memories.photoUploadFailedCanSaveWithoutPhoto'));
         setUploadError(uploadMsg);
         setSaving(false);
         return;
@@ -274,29 +274,29 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <KeyboardSafeView>
         <View style={cm.header}>
-          <Text style={cm.title}>Edit Memory</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close memory editor" onPress={onClose} hitSlop={8} disabled={isBusy}>
+          <Text style={cm.title}>{tr('memories.editMemory')}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('memories.closeMemoryEditor')} onPress={onClose} hitSlop={8} disabled={isBusy}>
             <X size={22} color={color.ink} />
           </Pressable>
         </View>
         <ScrollView style={{ flex: 1 }} contentContainerStyle={cm.body} keyboardShouldPersistTaps="handled">
-          <Text style={cm.label}>Title *</Text>
+          <Text style={cm.label}>{tr('memories.title')}</Text>
           <TextInput
             style={cm.input}
             value={title}
             onChangeText={setTitle}
-            placeholder="A memorable moment…"
+            placeholder={tr('memories.aMemorableMoment')}
             placeholderTextColor={color.faint}
             maxLength={200}
             editable={!isBusy}
           />
 
-          <Text style={cm.label}>Description</Text>
+          <Text style={cm.label}>{tr('common.description')}</Text>
           <TextInput
             style={[cm.input, cm.multiline]}
             value={description}
             onChangeText={setDescription}
-            placeholder="Tell the story…"
+            placeholder={tr('memories.tellTheStory')}
             placeholderTextColor={color.faint}
             multiline
             maxLength={1000}
@@ -308,12 +308,12 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
 
           <View style={cm.row}>
             <View style={{ flex: 1 }}>
-              <Text style={cm.label}>City</Text>
+              <Text style={cm.label}>{tr('memories.city')}</Text>
               <TextInput
                 style={cm.input}
                 value={city}
                 onChangeText={setCity}
-                placeholder="City"
+                placeholder={tr('memories.city')}
                 placeholderTextColor={color.faint}
                 maxLength={100}
                 editable={!isBusy}
@@ -321,12 +321,12 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
             </View>
             <View style={{ width: space.md }} />
             <View style={{ flex: 1 }}>
-              <Text style={cm.label}>Country</Text>
+              <Text style={cm.label}>{tr('memories.country')}</Text>
               <TextInput
                 style={cm.input}
                 value={country}
                 onChangeText={setCountry}
-                placeholder="Country"
+                placeholder={tr('memories.country')}
                 placeholderTextColor={color.faint}
                 maxLength={100}
                 editable={!isBusy}
@@ -334,36 +334,36 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
             </View>
           </View>
 
-          <Text style={cm.label}>Photo</Text>
+          <Text style={cm.label}>{tr('memories.photo')}</Text>
           {previewUri ? (
             <View style={cm.photoPreviewWrap}>
               <Image source={{ uri: previewUri }} style={cm.photoPreview} resizeMode="cover" />
               {uploading && (
                 <View style={cm.photoUploadingOverlay}>
                   <ActivityIndicator color="#fff" size="small" />
-                  <Text style={cm.photoUploadingText}>Uploading…</Text>
+                  <Text style={cm.photoUploadingText}>{tr('memories.uploading2')}</Text>
                 </View>
               )}
               {!uploading && (
-                <Pressable accessibilityRole="button" accessibilityLabel="Remove memory photo" style={cm.photoRemoveBtn} onPress={handleRemovePhoto} hitSlop={8} disabled={isBusy}>
+                <Pressable accessibilityRole="button" accessibilityLabel={tr('memories.removeMemoryPhoto')} style={cm.photoRemoveBtn} onPress={handleRemovePhoto} hitSlop={8} disabled={isBusy}>
                   <X size={14} color="#fff" />
                 </Pressable>
               )}
               <Pressable style={cm.photoChangeBtn} onPress={() => setPhotoSheetOpen(true)} disabled={isBusy}>
-                <Text style={cm.photoChangeBtnText}>Change</Text>
+                <Text style={cm.photoChangeBtnText}>{tr('common.change')}</Text>
               </Pressable>
             </View>
           ) : removePhoto ? (
             <View style={ep.removedState}>
-              <Text style={ep.removedText}>Photo will be removed</Text>
+              <Text style={ep.removedText}>{tr('memories.photoWillBeRemoved')}</Text>
               <Pressable onPress={handleUndoRemovePhoto} hitSlop={8}>
-                <Text style={ep.undoText}>Undo</Text>
+                <Text style={ep.undoText}>{tr('common.undo')}</Text>
               </Pressable>
             </View>
           ) : (
             <Pressable style={cm.photoPickerBtn} onPress={() => setPhotoSheetOpen(true)} disabled={isBusy}>
               <Camera size={18} color={color.signal} />
-              <Text style={cm.photoPickerText}>Add photo</Text>
+              <Text style={cm.photoPickerText}>{tr('memories.addPhoto')}</Text>
             </Pressable>
           )}
 
@@ -372,14 +372,14 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
             onClose={() => setPhotoSheetOpen(false)}
             onResult={handleEditPhotoResult}
             allowsVideo={false}
-            title="Add memory photo"
+            title={tr('memories.addMemoryPhoto')}
           />
 
           {uploadError ? (
             <View style={cm.uploadErrorBox}>
               <Text style={cm.uploadErrorText}>{uploadError}</Text>
               <Pressable onPress={() => setUploadError('')} hitSlop={8}>
-                <Text style={cm.uploadErrorDismiss}>Dismiss</Text>
+                <Text style={cm.uploadErrorDismiss}>{tr('common.dismiss')}</Text>
               </Pressable>
             </View>
           ) : null}
@@ -388,12 +388,12 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Save"
+            accessibilityLabel={tr('common.save')}
             accessibilityState={{ busy: Boolean(isBusy) }}
             style={[cm.saveBtn, isBusy && cm.saveBtnDisabled]} onPress={handleSave} disabled={isBusy}>
             {isBusy
               ? <ActivityIndicator color="#fff" size="small" />
-              : <Text style={cm.saveBtnText}>Save</Text>}
+              : <Text style={cm.saveBtnText}>{tr('common.save')}</Text>}
           </Pressable>
         </ScrollView>
       </KeyboardSafeView>
@@ -405,8 +405,8 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
       {placePickerOpen && (
       <GlobalPlacePicker
         visible={placePickerOpen}
-        title="Where was this?"
-        placeholder="City, area or country…"
+        title={tr('memories.whereWasThis')}
+        placeholder={tr('memories.cityAreaOrCountry')}
         allowGPS
         usedFor="memory_edit_location"
         onSelect={handlePlacePicked}
@@ -433,7 +433,7 @@ function MemoryCard({ memory, onVisibilityChange, onEdit, onViewVideo }: MemoryC
   const saving = React.useRef(false);
   function openMenu() {
     const owner = captureMessagingOwnerRequest();
-    if (!owner) { Alert.alert('Sign in again', 'Sign in to change who can see this memory.'); return; }
+    if (!owner) { Alert.alert(tr('memories.signInAgain'), tr('memories.signChangeWhoCanSeeMemory')); return; }
     setFailed(false);
     setMenuOwner(owner);
   }
@@ -460,26 +460,26 @@ function MemoryCard({ memory, onVisibilityChange, onEdit, onViewVideo }: MemoryC
   return (
     <View style={mc.card}>
       {isVideo && memory.photoUrl ? (
-        <Pressable accessibilityRole="button" accessibilityLabel={`Play memory video, ${memory.title || 'Untitled memory'}`}
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('memories.playMemoryVideo', { title: memory.title || tr('memories.untitledMemory') })}
           onPress={() => onViewVideo?.(memory)} style={mc.photoWrap}>
           <VideoThumbnail posterUri={memory.photoUrl} style={mc.photo} />
           <View style={mc.videoBadge}>
             <Video size={10} color="#fff" />
-            <Text style={mc.videoBadgeText}>Video</Text>
+            <Text style={mc.videoBadgeText}>{tr('memories.video')}</Text>
           </View>
         </Pressable>
       ) : memory.photoUrl ? (
-        <Pressable onPress={() => onEdit(memory)} style={mc.photoWrap} accessibilityRole="button" accessibilityLabel="Edit Memory photo">
+        <Pressable onPress={() => onEdit(memory)} style={mc.photoWrap} accessibilityRole="button" accessibilityLabel={tr('memories.editMemoryPhoto')}>
           <CachedImage source={{ uri: memory.photoUrl }} style={mc.photo} resizeMode="cover" />
           <View style={mc.photoEditBadge}>
             <Camera size={13} color="#fff" />
           </View>
-          <FullscreenPhoto uri={memory.photoUrl} style={{ position: 'absolute', top: 0, left: 0, width: 64, height: 64 }}>{null}</FullscreenPhoto>
+          <FullscreenPhoto uri={memory.photoUrl} style={{ position: 'absolute', top: 0, start: 0, width: 64, height: 64 }}>{null}</FullscreenPhoto>
         </Pressable>
       ) : (
         <Pressable style={mc.addPhotoBanner} onPress={() => onEdit(memory)}>
           <Camera size={14} color={color.signal} />
-          <Text style={mc.addPhotoText}>Add photo</Text>
+          <Text style={mc.addPhotoText}>{tr('memories.addPhoto')}</Text>
         </Pressable>
       )}
       <View style={mc.body}>
@@ -489,9 +489,9 @@ function MemoryCard({ memory, onVisibilityChange, onEdit, onViewVideo }: MemoryC
               {cat && <Text style={mc.catLabel}>{cat.label}</Text>}
               {badge ? <Text style={mc.badge}>{badge}</Text> : null}
             </View>
-            <Text style={mc.title} numberOfLines={2}>{memory.title ?? 'Untitled memory'}</Text>
+            <Text style={mc.title} numberOfLines={2}>{memory.title ?? tr('memories.untitledMemory')}</Text>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel={`Edit memory, ${memory.title || 'Untitled memory'}`}
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('memories.editMemory2', { title: memory.title || tr('memories.untitledMemory') })}
             onPress={() => onEdit(memory)} hitSlop={8} style={mc.editBtn}>
             <Pencil size={14} color={color.mute} />
           </Pressable>
@@ -500,7 +500,7 @@ function MemoryCard({ memory, onVisibilityChange, onEdit, onViewVideo }: MemoryC
           <View style={mc.locationRow}>
             <MapPin size={12} color={color.mute} />
             <Text style={mc.locationText}>
-              {[memory.city, memory.country].filter(Boolean).join(', ')}
+              {placeWithCountry(memory.city, memory.country)}
             </Text>
           </View>
         )}
@@ -509,11 +509,11 @@ function MemoryCard({ memory, onVisibilityChange, onEdit, onViewVideo }: MemoryC
         ) : null}
         <View style={mc.footer}>
           <Text style={mc.date}>
-            {new Date(memory.earnedAt).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}
+            {formatDate(memory.earnedAt, { month: 'short', year: 'numeric' })}
           </Text>
           <Pressable style={mc.visBadge} onPress={openMenu} disabled={pending !== null}
             accessibilityRole="button" accessibilityState={{busy:!!pending,disabled:!!pending}}
-            accessibilityLabel={`Memory visibility, ${memory.title || 'Memory'}, ${visibilityLabel(memory.visibility)}`}>
+            accessibilityLabel={tr('memories.memoryVisibility', { title: memory.title || tr('memories.memory'), visibilityLabel: visibilityLabel(memory.visibility) })}>
             {visibilityIcon(memory.visibility)}
             <Text style={mc.visText}>{visibilityLabel(memory.visibility)}</Text>
           </Pressable>
@@ -525,7 +525,7 @@ function MemoryCard({ memory, onVisibilityChange, onEdit, onViewVideo }: MemoryC
       <Modal visible={!!menuOwner} transparent animationType="fade" onRequestClose={closeMenu}>
         <Pressable accessible={false} style={mc.overlay} onPress={closeMenu}>
           <View style={mc.menuBox}>
-            <Text style={mc.menuTitle}>Memory visibility</Text>
+            <Text style={mc.menuTitle}>{tr('memories.memoryVisibility2')}</Text>
             {(['public', 'circle_only', 'trip_crew', 'private'] as MemoryVisibility[]).map((v) => (
               <Pressable
                 key={v}
@@ -539,9 +539,9 @@ function MemoryCard({ memory, onVisibilityChange, onEdit, onViewVideo }: MemoryC
                 {pending === v && <ActivityIndicator color={color.deep} />}
               </Pressable>
             ))}
-            {failed && <Text accessibilityRole="alert" style={mc.menuItemText}>Could not confirm visibility. Check the audience and try again.</Text>}
+            {failed && <Text accessibilityRole="alert" style={mc.menuItemText}>{tr('memories.couldNotConfirmVisibilityCheckAudience')}</Text>}
             <Pressable style={mc.menuItem} accessibilityRole="button" onPress={closeMenu}>
-              <Text style={mc.menuItemText}>{pending ? 'Close' : 'Cancel visibility change'}</Text>
+              <Text style={mc.menuItemText}>{pending ? tr('common.close') : tr('memories.cancelVisibilityChange')}</Text>
             </Pressable>
           </View>
         </Pressable>
@@ -611,7 +611,7 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
   }
 
   const handleSave = async () => {
-    if (!title.trim()) { setError('Title is required'); return; }
+    if (!title.trim()) { setError(tr('memories.titleIsRequired')); return; }
     setSaving(true);
     setError('');
     setUploadError('');
@@ -628,9 +628,9 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
       setUploading(false);
       if (!up.ok || !up.url) {
         const uploadMsg =
-          up.errorKind === 'rate_limited' ? 'Too many uploads — please wait a moment and try again.' :
-          up.errorKind === 'invalid_payload' ? "This file couldn't be read — try a different photo." :
-          (up.message ?? 'Upload failed. You can save without media or try again.');
+          up.errorKind === 'rate_limited' ? tr('memories.tooManyUploadsPleaseWaitMomentTry') :
+          up.errorKind === 'invalid_payload' ? tr('memories.thisFileCouldntReadTryDifferentPhoto') :
+          (up.message ?? tr('memories.uploadFailedCanSaveWithoutMediaTry'));
         setUploadError(uploadMsg);
         setSaving(false);
         return;
@@ -666,31 +666,31 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={handleClose}>
       <KeyboardSafeView>
         <View style={cm.header}>
-          <Text style={cm.title}>New Memory</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close new memory" onPress={handleClose} hitSlop={8}><X size={22} color={color.ink} /></Pressable>
+          <Text style={cm.title}>{tr('memories.newMemory')}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('memories.closeNewMemory')} onPress={handleClose} hitSlop={8}><X size={22} color={color.ink} /></Pressable>
         </View>
         <View style={cm.body}>
-          <Text style={cm.label}>Title *</Text>
-          <TextInput style={cm.input} value={title} onChangeText={setTitle} placeholder="A memorable moment…" placeholderTextColor={color.faint} maxLength={200} editable={!isBusy} />
+          <Text style={cm.label}>{tr('memories.title')}</Text>
+          <TextInput style={cm.input} value={title} onChangeText={setTitle} placeholder={tr('memories.aMemorableMoment')} placeholderTextColor={color.faint} maxLength={200} editable={!isBusy} />
 
-          <Text style={cm.label}>Description</Text>
-          <TextInput style={[cm.input, cm.multiline]} value={description} onChangeText={setDescription} placeholder="Tell the story…" placeholderTextColor={color.faint} multiline maxLength={1000} textAlignVertical="top" editable={!isBusy} />
+          <Text style={cm.label}>{tr('common.description')}</Text>
+          <TextInput style={[cm.input, cm.multiline]} value={description} onChangeText={setDescription} placeholder={tr('memories.tellTheStory')} placeholderTextColor={color.faint} multiline maxLength={1000} textAlignVertical="top" editable={!isBusy} />
 
           <PickPlaceRow testID="memory-create-pick-place" disabled={isBusy} onPress={() => setPlacePickerOpen(true)} />
 
           <View style={cm.row}>
             <View style={{ flex: 1 }}>
-              <Text style={cm.label}>City</Text>
-              <TextInput style={cm.input} value={city} onChangeText={setCity} placeholder="City" placeholderTextColor={color.faint} maxLength={100} editable={!isBusy} />
+              <Text style={cm.label}>{tr('memories.city')}</Text>
+              <TextInput style={cm.input} value={city} onChangeText={setCity} placeholder={tr('memories.city')} placeholderTextColor={color.faint} maxLength={100} editable={!isBusy} />
             </View>
             <View style={{ width: space.md }} />
             <View style={{ flex: 1 }}>
-              <Text style={cm.label}>Country</Text>
-              <TextInput style={cm.input} value={country} onChangeText={setCountry} placeholder="Country" placeholderTextColor={color.faint} maxLength={100} editable={!isBusy} />
+              <Text style={cm.label}>{tr('memories.country')}</Text>
+              <TextInput style={cm.input} value={country} onChangeText={setCountry} placeholder={tr('memories.country')} placeholderTextColor={color.faint} maxLength={100} editable={!isBusy} />
             </View>
           </View>
 
-          <Text style={cm.label}>Category</Text>
+          <Text style={cm.label}>{tr('memories.category')}</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={cm.chips}>
             {CATEGORIES.map((c) => (
               <Pressable
@@ -706,7 +706,7 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
             ))}
           </ScrollView>
 
-          <Text style={cm.label}>Visibility</Text>
+          <Text style={cm.label}>{tr('memories.visibility')}</Text>
           <View style={cm.visRow}>
             {(['public', 'circle_only', 'trip_crew', 'private'] as MemoryVisibility[]).map((v) => (
               <Pressable
@@ -726,7 +726,7 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
           </View>
 
           {/* Media picker */}
-          <Text style={cm.label}>Photo or Video</Text>
+          <Text style={cm.label}>{tr('memories.photoOrVideo')}</Text>
           {photoUri ? (
             <View style={cm.photoPreviewWrap}>
               {mediaType === 'video' ? (
@@ -737,28 +737,28 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
               {mediaType === 'video' && videoDuration ? (
                 <View style={cm.videoBadge} pointerEvents="none">
                   <Video size={10} color="#fff" />
-                  <Text style={cm.videoBadgeText}>Video · {Math.floor(videoDuration / 60)}:{String(videoDuration % 60).padStart(2, '0')}</Text>
+                  <Text style={cm.videoBadgeText}>{tr('memories.video2', { duration: `${Math.floor(videoDuration / 60)}:${String(videoDuration % 60).padStart(2, '0')}` })}</Text>
                 </View>
               ) : null}
               {uploading && (
                 <View style={cm.photoUploadingOverlay}>
                   <ActivityIndicator color="#fff" size="small" />
-                  <Text style={cm.photoUploadingText}>Uploading…</Text>
+                  <Text style={cm.photoUploadingText}>{tr('memories.uploading2')}</Text>
                 </View>
               )}
               {!uploading && (
-                <Pressable accessibilityRole="button" accessibilityLabel="Remove selected media" style={cm.photoRemoveBtn} onPress={removeMedia} hitSlop={8} disabled={isBusy}>
+                <Pressable accessibilityRole="button" accessibilityLabel={tr('memories.removeSelectedMedia')} style={cm.photoRemoveBtn} onPress={removeMedia} hitSlop={8} disabled={isBusy}>
                   <X size={14} color="#fff" />
                 </Pressable>
               )}
               <Pressable style={cm.photoChangeBtn} onPress={() => setMediaSheetOpen(true)} disabled={isBusy}>
-                <Text style={cm.photoChangeBtnText}>Change</Text>
+                <Text style={cm.photoChangeBtnText}>{tr('common.change')}</Text>
               </Pressable>
             </View>
           ) : (
             <Pressable style={cm.photoPickerBtn} onPress={() => setMediaSheetOpen(true)} disabled={isBusy}>
               <Camera size={18} color={color.signal} />
-              <Text style={cm.photoPickerText}>Add photo or video</Text>
+              <Text style={cm.photoPickerText}>{tr('memories.addPhotoOrVideo')}</Text>
             </Pressable>
           )}
 
@@ -768,14 +768,14 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
             onResult={handleCreateMediaResult}
             allowsVideo
             videoMaxDuration={VIDEO_MAX_DURATION_SECONDS.memory}
-            title="Add photo or video"
+            title={tr('memories.addPhotoOrVideo')}
           />
 
           {uploadError ? (
             <View style={cm.uploadErrorBox}>
               <Text style={cm.uploadErrorText}>{uploadError}</Text>
               <Pressable onPress={() => setUploadError('')} hitSlop={8}>
-                <Text style={cm.uploadErrorDismiss}>Dismiss</Text>
+                <Text style={cm.uploadErrorDismiss}>{tr('common.dismiss')}</Text>
               </Pressable>
             </View>
           ) : null}
@@ -783,12 +783,12 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
           {error ? <Text style={cm.error}>{error}</Text> : null}
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Save Memory"
+            accessibilityLabel={tr('memories.saveMemory')}
             accessibilityState={{ busy: Boolean(isBusy) }}
             style={[cm.saveBtn, isBusy && cm.saveBtnDisabled]} onPress={handleSave} disabled={isBusy}>
             {isBusy
               ? <ActivityIndicator color="#fff" size="small" />
-              : <Text style={cm.saveBtnText}>Save Memory</Text>}
+              : <Text style={cm.saveBtnText}>{tr('memories.saveMemory')}</Text>}
           </Pressable>
         </View>
       </KeyboardSafeView>
@@ -800,8 +800,8 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
       {placePickerOpen && (
       <GlobalPlacePicker
         visible={placePickerOpen}
-        title="Where was this?"
-        placeholder="City, area or country…"
+        title={tr('memories.whereWasThis')}
+        placeholder={tr('memories.cityAreaOrCountry')}
         allowGPS
         usedFor="memory_create_location"
         onSelect={handlePlacePicked}
@@ -824,12 +824,12 @@ export type MemoriesViewMode = 'all' | 'trips' | 'places' | 'people' | 'timeline
 
 /** Tab order: the grid first, then §15's views in the order §15 names them. */
 const MEMORY_VIEW_TABS: ReadonlyArray<readonly [MemoriesViewMode, string]> = [
-  ['all', 'All'],
-  ['trips', 'Trips'],
-  ['places', 'Places'],
-  ['people', 'People'],
-  ['timeline', 'Timeline'],
-  ['map', 'Map'],
+  ['all', tr('common.all')],
+  ['trips', tr('memories.viewTrips')],
+  ['places', tr('memories.viewPlaces')],
+  ['people', tr('memories.viewPeople')],
+  ['timeline', tr('memories.viewTimeline')],
+  ['map', tr('memories.viewMap')],
 ] as const;
 
 interface MemoriesTabProps {
@@ -940,7 +940,7 @@ function MemoryList({ memories, loading, onReload, collapsed, trips, unreadable 
     return (
       <View style={mt.collapsedWrap}>
         <Pressable style={mt.collapsedHeader} onPress={() => setExpanded((v) => !v)}>
-          <Text style={mt.collapsedTitle}>Memories{localMemories.length > 0 ? ` (${localMemories.length})` : ''}</Text>
+          <Text style={mt.collapsedTitle}>{localMemories.length > 0 ? tr('memories.memoriesWithCount', { count: localMemories.length }) : tr('memories.memories4')}</Text>
           <Text style={mt.collapsedChevron}>{expanded ? '▲' : '▼'}</Text>
         </Pressable>
         {expanded && (
@@ -949,17 +949,17 @@ function MemoryList({ memories, loading, onReload, collapsed, trips, unreadable 
             {localMemories.length === 0 && unreadable ? (
               // §28.11 — same rule as the expanded branch below.
               <View style={mt.collapsedEmpty} testID="memories-unreadable-collapsed">
-                <Text style={mt.emptySub}>We could not load your memories. This is a read problem, not an empty passport.</Text>
+                <Text style={mt.emptySub}>{tr('memories.weCouldNotLoadMemoriesReadProblem')}</Text>
                 <Pressable style={mt.addBtn} onPress={onReload} testID="memories-unreadable-collapsed-retry">
-                  <Text style={mt.addBtnText}>Try again</Text>
+                  <Text style={mt.addBtnText}>{tr('common.tryAgain')}</Text>
                 </Pressable>
               </View>
             ) : localMemories.length === 0 ? (
               <View style={mt.collapsedEmpty}>
-                <Text style={mt.emptySub}>No travel memories yet. Memories are added when you check in or complete a Safe Return.</Text>
+                <Text style={mt.emptySub}>{tr('memories.noTravelMemoriesYetMemoriesAddedWhen')}</Text>
                 <Pressable style={mt.addBtn} onPress={() => setCreateOpen(true)}>
                   <Plus size={14} color="#fff" />
-                  <Text style={mt.addBtnText}>Add memory</Text>
+                  <Text style={mt.addBtnText}>{tr('memories.addMemory')}</Text>
                 </Pressable>
               </View>
             ) : (
@@ -969,12 +969,12 @@ function MemoryList({ memories, loading, onReload, collapsed, trips, unreadable 
                 ))}
                 {localMemories.length > 5 && (
                   <Pressable style={mt.addBtnLarge} onPress={() => setCreateOpen(true)}>
-                    <Text style={mt.addBtnLargeText}>+{localMemories.length - 5} more memories</Text>
+                    <Text style={mt.addBtnLargeText}>{tr('memories.moreMemories', { count: localMemories.length - 5 })}</Text>
                   </Pressable>
                 )}
                 <Pressable style={mt.addBtn} onPress={() => setCreateOpen(true)}>
                   <Plus size={14} color="#fff" />
-                  <Text style={mt.addBtnText}>Add memory</Text>
+                  <Text style={mt.addBtnText}>{tr('memories.addMemory')}</Text>
                 </Pressable>
               </View>
             )}
@@ -995,8 +995,8 @@ function MemoryList({ memories, loading, onReload, collapsed, trips, unreadable 
               <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setViewVideoMemory(null)}>
                 <View style={vv.container}>
                   <View style={vv.header}>
-                    <Text style={vv.title} numberOfLines={1}>{viewVideoMemory.title ?? 'Memory'}</Text>
-                    <Pressable accessibilityRole="button" accessibilityLabel="Close memory video" onPress={() => setViewVideoMemory(null)} hitSlop={8}>
+                    <Text style={vv.title} numberOfLines={1}>{viewVideoMemory.title ?? tr('memories.memory')}</Text>
+                    <Pressable accessibilityRole="button" accessibilityLabel={tr('memories.closeMemoryVideo')} onPress={() => setViewVideoMemory(null)} hitSlop={8}>
                       <X size={22} color={color.ink} />
                     </Pressable>
                   </View>
@@ -1014,10 +1014,10 @@ function MemoryList({ memories, loading, onReload, collapsed, trips, unreadable 
     <View style={mt.wrap}>
       <OwnMemoryAlbums />
       <View style={mt.headerRow}>
-        <Text style={mt.heading}>Travel memories</Text>
+        <Text style={mt.heading}>{tr('memories.travelMemories')}</Text>
         <Pressable style={mt.addBtn} onPress={() => setCreateOpen(true)}>
           <Plus size={16} color="#fff" />
-          <Text style={mt.addBtnText}>Add</Text>
+          <Text style={mt.addBtnText}>{tr('common.add')}</Text>
         </Pressable>
       </View>
 
@@ -1026,24 +1026,24 @@ function MemoryList({ memories, loading, onReload, collapsed, trips, unreadable 
         // the onboarding empty state, which asserts something we did not read.
         <View style={mt.empty} testID="memories-unreadable">
           <Text style={mt.emptyIcon}>⚠️</Text>
-          <Text style={mt.emptyTitle}>We could not load your memories</Text>
+          <Text style={mt.emptyTitle}>{tr('memories.weCouldNotLoadMemories')}</Text>
           <Text style={mt.emptySub}>
-            This is a problem reading them, not an empty passport. Nothing has been lost.
+            {tr('memories.thisProblemReadingThemNotEmptyPassport')}
           </Text>
           <Pressable style={mt.addBtnLarge} onPress={onReload} testID="memories-unreadable-retry">
-            <Text style={mt.addBtnLargeText}>Try again</Text>
+            <Text style={mt.addBtnLargeText}>{tr('common.tryAgain')}</Text>
           </Pressable>
         </View>
       ) : localMemories.length === 0 ? (
         <View style={mt.empty}>
           <Text style={mt.emptyIcon}>📖</Text>
-          <Text style={mt.emptyTitle}>No travel memories yet</Text>
+          <Text style={mt.emptyTitle}>{tr('memories.noTravelMemoriesYet')}</Text>
           <Text style={mt.emptySub}>
-            Memories are created when you check in, complete a Safe Return, or visit a new city.
-            You can also add them manually.
+            {tr('memories.memoriesCreatedWhenCheckCompleteSafe')
+}
           </Text>
           <Pressable style={mt.addBtnLarge} onPress={() => setCreateOpen(true)}>
-            <Text style={mt.addBtnLargeText}>Add first memory</Text>
+            <Text style={mt.addBtnLargeText}>{tr('memories.addFirstMemory')}</Text>
           </Pressable>
         </View>
       ) : (
@@ -1155,8 +1155,8 @@ function MemoryList({ memories, loading, onReload, collapsed, trips, unreadable 
         <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setViewVideoMemory(null)}>
           <View style={vv.container}>
             <View style={vv.header}>
-              <Text style={vv.title} numberOfLines={1}>{viewVideoMemory.title ?? 'Memory'}</Text>
-              <Pressable accessibilityRole="button" accessibilityLabel="Close memory video" onPress={() => setViewVideoMemory(null)} hitSlop={8}>
+              <Text style={vv.title} numberOfLines={1}>{viewVideoMemory.title ?? tr('memories.memory')}</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel={tr('memories.closeMemoryVideo')} onPress={() => setViewVideoMemory(null)} hitSlop={8}>
                 <X size={22} color={color.ink} />
               </Pressable>
             </View>
@@ -1179,7 +1179,7 @@ const mc = StyleSheet.create({
   photoWrap: { position: 'relative' },
   photo: { width: '100%', aspectRatio: aspect.portrait, backgroundColor: color.haze },
   photoEditBadge: {
-    position: 'absolute', bottom: 8, right: 8,
+    position: 'absolute', bottom: 8, end: 8,
     width: avatar.s28, height: avatar.s28, borderRadius: avatar.s28 / 2,
     backgroundColor: 'rgba(17,17,15,0.6)',
     alignItems: 'center', justifyContent: 'center',
@@ -1193,7 +1193,7 @@ const mc = StyleSheet.create({
   addPhotoText: { ...t.small, color: color.signal, fontWeight: '700' },
   body: { padding: space.md },
   titleRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 4 },
-  titleMeta: { flex: 1, marginRight: space.sm },
+  titleMeta: { flex: 1, marginEnd: space.sm },
   editBtn: { padding: 4, marginTop: 2 },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginBottom: 4 },
   catLabel: { fontFamily: 'Courier', fontSize: 10, color: color.mute, fontWeight: '700', letterSpacing: 0.5, textTransform: 'uppercase' },
@@ -1214,7 +1214,7 @@ const mc = StyleSheet.create({
   menuItemActive: { backgroundColor: color.haze },
   menuItemText: { ...t.body, color: color.ink },
   videoBadge: {
-    position: 'absolute', bottom: 8, left: 8,
+    position: 'absolute', bottom: 8, start: 8,
     flexDirection: 'row', alignItems: 'center', gap: 4,
     backgroundColor: 'rgba(17,17,15,0.65)',
     paddingHorizontal: 7, paddingVertical: 3, borderRadius: radius.pill,
@@ -1249,8 +1249,8 @@ const cm = StyleSheet.create({
   photoPreview: { width: '100%', height: 160, backgroundColor: color.haze },
   photoUploadingOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center', gap: 8 },
   photoUploadingText: { ...t.small, color: '#fff', fontWeight: '600' },
-  photoRemoveBtn: { position: 'absolute', top: 8, right: 8, width: avatar.s28, height: avatar.s28, borderRadius: avatar.s28 / 2, backgroundColor: 'rgba(17,17,15,0.6)', alignItems: 'center', justifyContent: 'center' },
-  photoChangeBtn: { position: 'absolute', bottom: 8, right: 8, backgroundColor: 'rgba(17,17,15,0.6)', borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 4 },
+  photoRemoveBtn: { position: 'absolute', top: 8, end: 8, width: avatar.s28, height: avatar.s28, borderRadius: avatar.s28 / 2, backgroundColor: 'rgba(17,17,15,0.6)', alignItems: 'center', justifyContent: 'center' },
+  photoChangeBtn: { position: 'absolute', bottom: 8, end: 8, backgroundColor: 'rgba(17,17,15,0.6)', borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 4 },
   photoChangeBtnText: { ...t.small, color: '#fff', fontWeight: '700' },
   uploadErrorBox: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#FEF2F2', borderRadius: radius.md, padding: space.md, marginTop: space.sm, gap: space.sm },
   uploadErrorText: { ...t.small, color: color.signal, fontWeight: '600', flex: 1 },
@@ -1260,7 +1260,7 @@ const cm = StyleSheet.create({
   saveBtnDisabled: { opacity: 0.5 },
   saveBtnText: { ...t.bodyStrong, color: '#fff' },
   videoBadge: {
-    position: 'absolute', bottom: 8, left: 8,
+    position: 'absolute', bottom: 8, start: 8,
     flexDirection: 'row', alignItems: 'center', gap: 4,
     backgroundColor: 'rgba(17,17,15,0.65)',
     paddingHorizontal: 7, paddingVertical: 3, borderRadius: radius.pill,
@@ -1332,6 +1332,6 @@ const vv = StyleSheet.create({
     paddingHorizontal: space.lg, paddingTop: space.lg, paddingBottom: space.md,
     backgroundColor: color.paper,
   },
-  title: { ...t.bodyStrong, color: color.ink, flex: 1, marginRight: space.md },
+  title: { ...t.bodyStrong, color: color.ink, flex: 1, marginEnd: space.md },
   player: { flex: 1 },
 });

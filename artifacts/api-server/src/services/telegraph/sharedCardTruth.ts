@@ -59,7 +59,7 @@ import {
 } from "./shareables.js";
 import type { TelegraphAction, TelegraphObjectType } from "./vocabulary.js";
 import { coalescingClient, type CoalescingStats } from "./coalescedReads.js";
-import { decodeObjectReference } from './objectReference.js';
+import { decodeObjectReference } from './objectReference.js'; import { SOURCE_LOCALE, type ServerLocale } from '../../i18n/index.js'; import { ownSentence } from './noticeTexts.js';
 
 // ── the registry ─────────────────────────────────────────────────────────────
 
@@ -371,13 +371,13 @@ function pick(body: Body | null, fields: readonly string[]): Body {
 /**
  * The body a reader may serve for this card under this truth. Never a field the
  * sender serialised from the source: only the reference, the sender's caption,
- * and — when live — the server's projection in the card's own shape.
+ * and — when live — the server's projection in the card's own shape. `locale`: the reader's language, for the sentences that are ours.
  */
-export function servedCardBody(kind: SharedCardKind, body: Body | null, truth: SharedCardTruth): string {
-  const spec = SHARED_CARD_REGISTRY[kind];
-  const kept = { ...pick(body, spec.referenceFields), ...pick(body, spec.senderFields), cardSchemaVersion: 1 };
-  if (spec.textForm !== undefined) return spec.textForm; /* T409 (wave 5) */ if (truth.state === "live") return spec.calledOffText?.(truth.projection, truth.status) ?? JSON.stringify({ ...kept, ...spec.liveFields(truth.projection, truth.status) });
-  return spec.withheldLabel ?? JSON.stringify({ ...kept, withheld: true }); // fix round 1: a plain neutral sentence where an installed client would otherwise print the withheld JSON
+export function servedCardBody(kind: SharedCardKind, body: Body | null, truth: SharedCardTruth, locale: ServerLocale = SOURCE_LOCALE): string {
+  const spec = SHARED_CARD_REGISTRY[kind], say = (sentence: string) => ownSentence(locale, sentence);
+  const kept = { ...pick(body, spec.referenceFields), ...pick(body, spec.senderFields), ...fixedCopy(body, spec, say), cardSchemaVersion: 1 };
+  if (spec.textForm !== undefined) return say(spec.textForm); /* T409 (wave 5) */ if (truth.state === "live") { const off = spec.calledOffText?.(truth.projection, truth.status) ?? null; return off !== null ? say(off) : JSON.stringify({ ...kept, ...spec.liveFields(truth.projection, truth.status) }); }
+  return spec.withheldLabel !== undefined ? say(spec.withheldLabel) : JSON.stringify({ ...kept, withheld: true }); // fix round 1: a plain neutral sentence where an installed client would otherwise print the withheld JSON
 }
 
 /**
@@ -386,10 +386,10 @@ export function servedCardBody(kind: SharedCardKind, body: Body | null, truth: S
  * an old version in edit history (a past body is not current state). Returns
  * null for a row that is not a shared card.
  */
-export function withheldCardBody(row: CardRowLike): string | null {
+export function withheldCardBody(row: CardRowLike, locale: ServerLocale = SOURCE_LOCALE): string | null {
   const kind = sharedCardKindOf(row);
   if (!kind || typeof row.body !== "string") return null;
-  return servedCardBody(kind, parseCardBody(row.body), { kind, state: "withheld", reason: "no_source" });
+  return servedCardBody(kind, parseCardBody(row.body), { kind, state: "withheld", reason: "no_source" }, locale);
 }
 
 /** Text a search index may hold for a card: the live projection and the sender's caption, nothing else. */
@@ -433,7 +433,7 @@ export async function resolveSharedCards(
   viewerId: string,
   entries: readonly CardEntry[],
   log?: ShareLog,
-  stats?: CoalescingStats,
+  stats?: CoalescingStats, locale: ServerLocale = SOURCE_LOCALE,
 ): Promise<Map<string, SharedCardTruth>> {
   const out = new Map<string, SharedCardTruth>();
   type Job = { threadId: string; ref: ShareRef; waiting: Array<{ id: string; kind: SharedCardKind }> };
@@ -479,7 +479,7 @@ export async function resolveSharedCards(
     [...jobs.values()].map(async (job) => {
       let resolved: ResolvedShare | null = null;
       try {
-        [resolved] = await resolveShareProjections(batched, viewerId, job.threadId, [job.ref], log);
+        [resolved] = await resolveShareProjections(batched, viewerId, job.threadId, [job.ref], log, locale);
       } catch (err) {
         log?.error({ err, objectType: job.ref.objectType }, "shared card: source resolve threw — served as unavailable/unknown");
       }
@@ -513,21 +513,21 @@ export async function applySharedCardTruth<R extends CardRowLike>(
   client: SupabaseClient,
   viewerId: string,
   rows: readonly R[],
-  opts: { threadId?: string | null; log?: ShareLog; stats?: CoalescingStats } = {},
+  opts: { threadId?: string | null; log?: ShareLog; stats?: CoalescingStats; /** The reader's language, only where the answer goes to that reader: English otherwise. */ locale?: ServerLocale } = {},
 ): Promise<{ rows: R[]; truth: Map<string, SharedCardTruth> }> {
   const truth = await resolveSharedCards(
     client,
     viewerId,
     rows.map((row) => ({ row, threadId: opts.threadId ?? null })),
     opts.log,
-    opts.stats,
+    opts.stats, opts.locale,
   );
   if (truth.size === 0) return { rows: [...rows], truth };
   return {
     rows: rows.map((row) => {
       const t = truth.get(String(row.id ?? ""));
       if (!t) return row;
-      return { ...row, body: servedCardBody(t.kind, parseCardBody(row.body), t) };
+      return { ...row, body: servedCardBody(t.kind, parseCardBody(row.body), t, opts.locale) };
     }),
     truth,
   };
@@ -605,3 +605,9 @@ function highlightReplyCard(): SharedCardSpec {
 
 /** The one sentence a highlight-reply row ever shows as its body — the producer writes nothing else a client prints. */
 export const HIGHLIGHT_REPLY_TEXT: string = SHARED_CARD_REGISTRY.highlight_reply.textForm!;
+
+/** The sentences of ours that a stored card carries whole: a booking card's two. */
+function fixedCopy(body: Body | null, spec: SharedCardSpec, say: (sentence: string) => string): Body {
+  const ours = spec.referenceFields.filter((field) => field === "cancellation_policy" || field === "safety_reminder");
+  return Object.fromEntries(Object.entries(pick(body, ours)).map(([field, value]) => [field, typeof value === "string" ? say(value) : value]));
+}

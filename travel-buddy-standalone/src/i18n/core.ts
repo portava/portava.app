@@ -56,6 +56,23 @@ function lookup(catalog: Catalog | null, key: string): string | PluralEntry | un
   return catalog?.[key.slice(0, dot)]?.[key.slice(dot + 1)];
 }
 
+// The letters of our languages and of names in others, with the invisible mark that counts as a letter of each side.
+const RTL_LETTER = '\\u200F\\u0590-\\u08FF\\uFB1D-\\uFEFC';
+const LTR_LETTER = '\\u200EA-Za-z\\u00AA\\u00B5\\u00BA\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u024F\\u1E00-\\u1EFF';
+const HAS_RTL_LETTER = new RegExp(`[${RTL_LETTER}]`);
+const STARTS_RTL = new RegExp(`^[^${LTR_LETTER}${RTL_LETTER}]*[${RTL_LETTER}]`);
+const STARTS_LTR = new RegExp(`^[^${LTR_LETTER}${RTL_LETTER}]*[${LTR_LETTER}]`);
+/**
+ * A phone and a browser give a line the direction of its first letter. So an Arabic line that starts with "Portava", or
+ * that has no letter of its own ("{from} ← {to}"), would run left to right as a whole. It gets an invisible mark in front.
+ */
+function inItsDirection(text: string): string {
+  const own = text.replace(PLACEHOLDER, '');
+  return STARTS_RTL.test(own) || (own === text && !HAS_RTL_LETTER.test(own)) ? text : `${RTL_MARK}${text}`;
+}
+/** Whether the first letter of a text runs left to right. A value held by isolate() or ltrText() does not count. */
+export const startsLeftToRight = (text: string): boolean => STARTS_LTR.test(text.replace(/[\u2066-\u2068][^\u2069]*\u2069/g, ''));
+
 /** A plain text from the active language only; undefined in English and for what nobody translated. For codes.ts and countries.ts. */
 export function translationOf(namespace: string, key: string): string | undefined {
   const entry = activeCatalog?.[namespace]?.[key];
@@ -67,8 +84,8 @@ export function messageTemplate(key: string, count: unknown): string {
   const translated = lookup(activeCatalog, key);
   const entry = translated ?? lookup(en as unknown as Catalog, key);
   if (entry === undefined) return key;
-  if (typeof entry === 'string') return entry;
-  return entry[pluralForm(translated === undefined ? SOURCE_LOCALE : activeLocale, Number(count))] ?? entry.other;
+  const text = typeof entry === 'string' ? entry : entry[pluralForm(translated === undefined ? SOURCE_LOCALE : activeLocale, Number(count))] ?? entry.other;
+  return translated !== undefined && isRTL() ? inItsDirection(text) : text;
 }
 
 // A Latin name inside an Arabic sentence would drag its neighbours to the wrong side. These two invisible
@@ -77,9 +94,32 @@ const ISOLATE = '\u2068';
 const END_ISOLATE = '\u2069';
 // Not around a web address: apps that turn addresses into links may take the mark behind it for a part of it.
 const ADDRESS = /:\/\/|^www\./;
-export const isolate = (value: string): string => (value && isRTL() && !ADDRESS.test(value) ? `${ISOLATE}${value}${END_ISOLATE}` : value);
+// What a value brings along to join it to the words around it: "/20", ", Vietnam", " · 3 km". It belongs to the sentence;
+// inside the marks it would end up on the far side of the value.
+const JOINTS = /^((?:[\s,/·•|:;]|[–—](?=\s))*)(.*?)((?:[\s,·•|:;–—])*)$/s;
+export function isolate(value: string): string {
+  if (!value || !isRTL() || ADDRESS.test(value)) return value;
+  const [, before, own, after] = JOINTS.exec(value) as unknown as string[];
+  return own ? `${before}${ISOLATE}${own}${END_ISOLATE}${after}` : value;
+}
 /** A text of ours that leaves the screen, because it is sent, stored, copied or used as a name: without those marks. */
 export const withoutMarks = (text: string): string => text.replace(/[\u200e\u200f\u2066-\u2069]/g, '');
+const LTR_ISOLATE = '\u2066';
+/**
+ * For text that reads left to right in every language: a phone number, an e-mail, a code, a web address, an @handle,
+ * coordinates, a flight number, "+3". Most of these have no letter to take a direction from, so in Arabic their parts would
+ * change places. Not for "18:05 – 19:30", which Arabic reads from the right. `isolate` is for names and other free text.
+ */
+export const ltrText = (value: string): string => (value && isRTL() ? `${LTR_ISOLATE}${value}${END_ISOLATE}` : value);
+
+/** An invisible letter that runs right to left. */
+const RTL_MARK = '\u200F';
+/** Values in the order of reading with an arrow between them: "Hanoi → Hue". */
+export const inOrder = (...values: string[]): string =>
+  isRTL() && values.length > 0 ? `${RTL_MARK}${values.map(isolate).join(' ← ')}` : values.join(' → ');
+/** Arrows that stand alone and mean "forward". The second one would be turned round by the text itself in some lines, so it is held. */
+export const forwardArrow = (): string => (isRTL() ? '←' : '→');
+export const forwardChevron = (): string => (isRTL() ? ltrText('‹') : '›');
 
 export const PLACEHOLDER = /\{(\w+)\}/g;
 

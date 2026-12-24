@@ -31,44 +31,44 @@ import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { ShieldAlert, X } from 'lucide-react-native';
 
 import { color, radius, space, typography } from '../../../theme/tokens.ts'; import { useTelegraphTheme, type TelegraphPalette } from '../theme/telegraphTheme.ts';
-import type { MessageSafetySignals, ScamFamily, SignalSeverity } from '../types/index.ts';
+import type { MessageSafetySignals, ScamFamily, SignalSeverity } from '../types/index.ts'; import { formatList, tr } from '../../../i18n/index.ts';
 
 /** What each family is, in one line a traveller can act on. */
 const FAMILY_COPY: Record<ScamFamily, { title: string; advice: string }> = {
   OFF_PLATFORM_PAYMENT: {
-    title: 'Asks to pay outside Portava',
-    advice: 'Payments made outside the app have no booking record and no protection.',
+    title: tr('telegraph.asksPayOutsidePortava'),
+    advice: tr('telegraph.paymentsMadeOutsideAppHaveNoBooking'),
   },
   FAKE_TAXI: {
-    title: 'Unofficial ride offer',
-    advice: 'Use the official rank or a metered app. Agree the price before you get in.',
+    title: tr('telegraph.unofficialRideOffer'),
+    advice: tr('telegraph.useOfficialRankMeteredAppAgreePrice'),
   },
   VISA_HELP: {
-    title: 'Visa help that promises an outcome',
-    advice: 'No one can guarantee a visa. Check the official embassy site before paying anyone.',
+    title: tr('telegraph.visaHelpPromisesOutcome'),
+    advice: tr('telegraph.noOneCanGuaranteeVisaCheckOfficial'),
   },
   TICKET_RESALE: {
-    title: 'Private ticket resale',
-    advice: 'A transferred screenshot is not a ticket. Buy through the venue or the official reseller.',
+    title: tr('telegraph.privateTicketResale'),
+    advice: tr('telegraph.aTransferredScreenshotNotTicketBuyThrough'),
   },
   FAKE_HOTEL: {
-    title: 'Asks to book or deposit directly',
-    advice: 'Book through the platform you found them on, so there is a record if the room is not there.',
+    title: tr('telegraph.asksBookDepositDirectly'),
+    advice: tr('telegraph.bookThroughPlatformFoundThemSoThere'),
   },
   URGENT_MONEY_REQUEST: {
-    title: 'Urgent request for money',
-    advice: 'Contact this person another way — a call or a different app — before sending anything.',
+    title: tr('telegraph.urgentRequestForMoney'),
+    advice: tr('telegraph.contactPersonAnotherWayCallDifferent'),
   },
 };
 
 const LINK_COPY: Record<string, string> = {
-  SHORTENER: 'a shortened link that hides where it goes',
-  PUNYCODE_HOST: 'a web address using look-alike characters',
-  MIXED_SCRIPT_HOST: 'a web address mixing alphabets',
-  IP_LITERAL_HOST: 'a link to a bare IP address',
-  CREDENTIALS_IN_URL: 'a link with a username and password in it',
-  LOOKALIKE_OFFICIAL_HOST: 'a link that looks like Portava but is not',
-  NON_HTTPS: 'an unencrypted link',
+  SHORTENER: tr('telegraph.linkShortener'),
+  PUNYCODE_HOST: tr('telegraph.linkLookAlikeCharacters'),
+  MIXED_SCRIPT_HOST: tr('telegraph.linkMixedAlphabets'),
+  IP_LITERAL_HOST: tr('telegraph.linkBareIpAddress'),
+  CREDENTIALS_IN_URL: tr('telegraph.linkWithPassword'),
+  LOOKALIKE_OFFICIAL_HOST: tr('telegraph.linkLooksLikePortava'),
+  NON_HTTPS: tr('telegraph.linkUnencrypted'),
 };
 
 const severityStyle = (p: TelegraphPalette, dark = p.scheme === 'dark'): Record<SignalSeverity, { bg: string; border: string; fg: string }> => ({ // census T123/T124: each tone per scheme; a scam WARNING is safety, so the vermilion family, at a shade that reads as text (#C43B23 is the app's AA vermilion; the old #E5391C was 3.6:1)
@@ -111,11 +111,11 @@ export function MessageSafetyBanner({ messageId, signals, onReport }: MessageSaf
         <Text style={[s.heading, { color: tone.fg }]} numberOfLines={2}>
           {signals.scam.length > 0
             ? FAMILY_COPY[signals.scam[0]!.family].title
-            : 'Check this link before you tap it'}
+            : tr('telegraph.checkLinkBeforeTap')}
         </Text>
         <Pressable
           testID={`safety-banner-dismiss-${messageId}`}
-          accessibilityLabel="Dismiss safety note"
+          accessibilityLabel={tr('telegraph.dismissSafetyNote')}
           hitSlop={10}
           onPress={() => setDismissed(true)}
           style={s.dismiss}
@@ -132,7 +132,7 @@ export function MessageSafetyBanner({ messageId, signals, onReport }: MessageSaf
 
       {linkNotes.length > 0 && (
         <Text testID={`safety-link-note-${messageId}`} style={s.advice}>
-          {`This message contains ${linkNotes.join(' and ')}.`}
+          {tr('telegraph.thisMessageContains', { linkNotes: formatList(linkNotes) })}
         </Text>
       )}
 
@@ -144,7 +144,7 @@ export function MessageSafetyBanner({ messageId, signals, onReport }: MessageSaf
           hitSlop={8}
           style={s.reportBtn}
         >
-          <Text style={[s.reportText, { color: tone.fg }]}>Report this message</Text>
+          <Text style={[s.reportText, { color: tone.fg }]}>{tr('telegraph.reportThisMessage')}</Text>
         </Pressable>
       )}
     </View>

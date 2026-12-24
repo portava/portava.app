@@ -11,13 +11,13 @@ import {
   ScrollView,
 } from 'react-native';
 import { router } from 'expo-router';
-import { useAuthAnnouncement } from '../../src/hooks/useAuthAnnouncement.ts';
+import { useAuthAnnouncement } from '../../src/hooks/useAuthAnnouncement.ts'; import { ltrInput } from '../../src/i18n/direction';
 import { Lock, Eye, EyeOff, CheckCircle } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   dismissRecovery, endRecovery, recoverySnapshot, submitRecovery, subscribeRecovery,
 } from '../../src/services/passwordRecovery.ts';
-import { color, space, radius, typography } from '../../src/theme/tokens';
+import { color, space, radius, typography } from '../../src/theme/tokens'; import { tr } from '../../src/i18n/index.ts';
 
 const MIN_PASSWORD_LENGTH = 8;
 /** How long to wait for a recovery session before showing the expiry error. */
@@ -45,13 +45,13 @@ export default function UpdatePassword() {
     return (
       <View style={[styles.center, { paddingTop: insets.top }]}>
         <CheckCircle size={56} color={color.success} />
-        <Text style={styles.successTitle}>Password updated!</Text>
+        <Text style={styles.successTitle}>{tr('auth.passwordUpdated')}</Text>
         {phase === 'retrySignOut' && grant ? (
           <Pressable accessibilityRole="button" style={styles.btn} onPress={() => endRecovery(grant)}>
-            <Text style={styles.btnText}>Retry sign out</Text>
+            <Text style={styles.btnText}>{tr('auth.retrySignOut')}</Text>
           </Pressable>
         ) : (
-          <Text style={styles.successSub}>{phase === 'done' ? 'Redirecting you to sign in…' : 'Signing out…'}</Text>
+          <Text style={styles.successSub}>{phase === 'done' ? tr('auth.redirectingSign') : tr('auth.signingOut')}</Text>
         )}
       </View>
     );
@@ -61,7 +61,7 @@ export default function UpdatePassword() {
     return (
       <View style={[styles.center, { paddingTop: insets.top }]}>
         <ActivityIndicator size="large" color={color.ink} />
-        <Text style={styles.checkingText}>Verifying your reset link…</Text>
+        <Text style={styles.checkingText}>{tr('auth.verifyingYourResetLink')}</Text>
       </View>
     );
   }
@@ -69,25 +69,25 @@ export default function UpdatePassword() {
   if (phase === 'expired' || !grant) {
     return (
       <View style={[styles.center, { paddingTop: insets.top, paddingHorizontal: space.xl }]}>
-        <Text style={styles.expiredTitle}>Link expired</Text>
+        <Text style={styles.expiredTitle}>{tr('auth.linkExpired')}</Text>
         <Text style={styles.expiredBody}>
-          Your reset link has expired. Please request a new one.
+          {tr('auth.yourResetLinkHasExpiredPleaseRequest')}
         </Text>
         <Pressable
           style={styles.btn}
           onPress={() => router.replace({ pathname: '/(auth)/sign-in', params: { mode: 'forgot-password' } })}
           accessibilityRole="button"
-          accessibilityLabel="Go to forgot password"
+          accessibilityLabel={tr('auth.goToForgotPassword')}
         >
-          <Text style={styles.btnText}>Request a new link</Text>
+          <Text style={styles.btnText}>{tr('auth.requestANewLink')}</Text>
         </Pressable>
         <Pressable
           style={styles.cancelBtn}
           onPress={() => router.replace('/(auth)/sign-in')}
           accessibilityRole="button"
-          accessibilityLabel="Back to sign in"
+          accessibilityLabel={tr('auth.backToSignIn')}
         >
-          <Text style={styles.cancelText}>Back to sign in</Text>
+          <Text style={styles.cancelText}>{tr('auth.backToSignIn')}</Text>
         </Pressable>
       </View>
     );
@@ -111,11 +111,11 @@ function PasswordForm({ state }: { state: ReturnType<typeof recoverySnapshot> })
     if (busy || !state.grant) return;
     beginAttempt();
     if (password.length < MIN_PASSWORD_LENGTH) {
-      setValidation(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
+      setValidation(tr('auth.passwordMustLeastCharacters', { minPasswordLength: MIN_PASSWORD_LENGTH }));
       return;
     }
     if (password !== confirm) {
-      setValidation('Passwords do not match.');
+      setValidation(tr('auth.passwordsDoNotMatch'));
       return;
     }
     setValidation(null);
@@ -130,30 +130,30 @@ function PasswordForm({ state }: { state: ReturnType<typeof recoverySnapshot> })
       ]}
       keyboardShouldPersistTaps="handled"
     >
-      <Text style={styles.title}>Set a new password</Text>
+      <Text style={styles.title}>{tr('auth.setANewPassword')}</Text>
       <Text style={styles.subtitle}>
-        Choose a strong password of at least {MIN_PASSWORD_LENGTH} characters.
+        {tr('auth.chooseStrongPasswordLeastCharacters', { minPasswordLength: MIN_PASSWORD_LENGTH })}
       </Text>
 
       {/* New password field */}
       <View style={styles.field}>
         <Lock size={16} color={color.faint} />
         <TextInput
-          style={styles.input}
-          placeholder="New password"
+          style={[styles.input, ltrInput()]}
+          placeholder={tr('auth.newPassword')}
           placeholderTextColor={color.faint}
           value={password}
           onChangeText={setPassword}
           secureTextEntry={!showPw}
           autoCapitalize="none"
           autoCorrect={false}
-          accessibilityLabel="New password"
+          accessibilityLabel={tr('auth.newPassword')}
         />
         <Pressable
           onPress={() => setShowPw(v => !v)}
           style={styles.visibilityBtn}
           accessibilityRole="button"
-          accessibilityLabel={showPw ? 'Hide password' : 'Show password'}
+          accessibilityLabel={showPw ? tr('auth.hidePassword') : tr('auth.showPassword')}
         >
           {showPw
             ? <EyeOff size={16} color={color.faint} />
@@ -165,21 +165,21 @@ function PasswordForm({ state }: { state: ReturnType<typeof recoverySnapshot> })
       <View style={styles.field}>
         <Lock size={16} color={color.faint} />
         <TextInput
-          style={styles.input}
-          placeholder="Confirm new password"
+          style={[styles.input, ltrInput()]}
+          placeholder={tr('auth.confirmNewPassword')}
           placeholderTextColor={color.faint}
           value={confirm}
           onChangeText={setConfirm}
           secureTextEntry={!showConfirm}
           autoCapitalize="none"
           autoCorrect={false}
-          accessibilityLabel="Confirm new password"
+          accessibilityLabel={tr('auth.confirmNewPassword')}
         />
         <Pressable
           onPress={() => setShowConfirm(v => !v)}
           style={styles.visibilityBtn}
           accessibilityRole="button"
-          accessibilityLabel={showConfirm ? 'Hide confirm password' : 'Show confirm password'}
+          accessibilityLabel={showConfirm ? tr('auth.hideConfirmPassword') : tr('auth.showConfirmPassword')}
         >
           {showConfirm
             ? <EyeOff size={16} color={color.faint} />
@@ -196,11 +196,11 @@ function PasswordForm({ state }: { state: ReturnType<typeof recoverySnapshot> })
         disabled={busy}
         accessibilityRole="button"
         accessibilityState={{ busy, disabled: busy }}
-        accessibilityLabel="Update password"
+        accessibilityLabel={tr('auth.updatePassword')}
       >
         {busy
           ? <ActivityIndicator color={color.onInk} />
-          : <Text style={styles.btnText}>Update password</Text>}
+          : <Text style={styles.btnText}>{tr('auth.updatePassword')}</Text>}
       </Pressable>
 
       <Pressable
@@ -208,9 +208,9 @@ function PasswordForm({ state }: { state: ReturnType<typeof recoverySnapshot> })
         disabled={busy}
         onPress={() => { dismissRecovery(state); router.replace('/(auth)/sign-in'); }}
         accessibilityRole="button"
-        accessibilityLabel="Back to sign in"
+        accessibilityLabel={tr('auth.backToSignIn')}
       >
-        <Text style={styles.cancelText}>Back to sign in</Text>
+        <Text style={styles.cancelText}>{tr('auth.backToSignIn')}</Text>
       </Pressable>
     </ScrollView>
   );
@@ -251,7 +251,7 @@ const styles = StyleSheet.create({
     gap: space.sm,
     backgroundColor: color.paperRaised,
   },
-  visibilityBtn: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', marginRight: -space.sm },
+  visibilityBtn: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', marginEnd: -space.sm },
   input: {
     flex: 1,
     ...typography.body,

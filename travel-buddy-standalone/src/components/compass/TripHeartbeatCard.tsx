@@ -20,13 +20,13 @@ import {
   type TripHeartbeat,
   type AutopilotProposal,
   type AutopilotSettings,
-} from '../../services/compass.ts';
+} from '../../services/compass.ts'; import { tr } from '../../i18n/index.ts';
 
 const STATUS_META: Record<TripHeartbeat['status'], { label: string; color: string; bg: string }> = {
-  healthy: { label: 'On track', color: '#16a34a', bg: '#f0fdf4' },
-  attention: { label: 'Needs attention', color: '#d97706', bg: '#fffbeb' },
-  at_risk: { label: 'At risk', color: '#dc2626', bg: '#fef2f2' },
-  unknown: { label: 'Could not check', color: '#64748b', bg: '#f1f5f9' },
+  healthy: { label: tr('trips.onTrack'), color: '#16a34a', bg: '#f0fdf4' },
+  attention: { label: tr('trips.needsAttention'), color: '#d97706', bg: '#fffbeb' },
+  at_risk: { label: tr('trips.atRisk'), color: '#dc2626', bg: '#fef2f2' },
+  unknown: { label: tr('trips.couldNotCheck'), color: '#64748b', bg: '#f1f5f9' },
 };
 
 export function TripHeartbeatCard({ tripId }: { tripId: string }) {
@@ -114,7 +114,7 @@ export function TripHeartbeatCard({ tripId }: { tripId: string }) {
       <View style={styles.headerRow}>
         <View style={styles.titleRow}>
           <HeartPulse size={16} color={meta.color} />
-          <Text style={styles.title}>Trip Heartbeat</Text>
+          <Text style={styles.title}>{tr('trips.tripHeartbeat')}</Text>
         </View>
         <View style={styles.titleRow}>
           <View style={[styles.badge, { backgroundColor: meta.bg }]} testID="trip-heartbeat-status">
@@ -124,7 +124,7 @@ export function TripHeartbeatCard({ tripId }: { tripId: string }) {
             onPress={() => setShowSettings((v) => !v)}
             hitSlop={8}
             testID="autopilot-settings-toggle"
-            accessibilityLabel="Autopilot permissions"
+            accessibilityLabel={tr('trips.autopilotPermissions')}
           >
             <Settings2 size={16} color="#64748b" />
           </Pressable>
@@ -133,13 +133,13 @@ export function TripHeartbeatCard({ tripId }: { tripId: string }) {
 
       {showSettings && settings ? (
         <View style={styles.settingsPanel} testID="autopilot-settings-panel">
-          <Text style={styles.settingsTitle}>What Autopilot may touch</Text>
+          <Text style={styles.settingsTitle}>{tr('trips.whatAutopilotMayTouch')}</Text>
           {(
             [
-              { key: 'enabled', label: 'Autopilot on', hint: 'Watch this trip and suggest fixes' },
-              { key: 'allowMoveFlexible', label: 'Move flexible plans', hint: 'May propose new times for Flexible items' },
-              { key: 'allowMoveOptional', label: 'Move optional plans', hint: 'May propose new times for Optional items' },
-              { key: 'allowRemoveOptional', label: 'Remove optional plans', hint: 'May propose dropping Optional items' },
+              { key: 'enabled', label: tr('trips.autopilotOn'), hint: tr('trips.watchTripSuggestFixes') },
+              { key: 'allowMoveFlexible', label: tr('trips.moveFlexiblePlans'), hint: tr('trips.mayProposeNewTimesFlexibleItems') },
+              { key: 'allowMoveOptional', label: tr('trips.moveOptionalPlans'), hint: tr('trips.mayProposeNewTimesOptionalItems') },
+              { key: 'allowRemoveOptional', label: tr('trips.removeOptionalPlans'), hint: tr('trips.mayProposeDroppingOptionalItems') },
             ] as { key: keyof AutopilotSettings; label: string; hint: string }[]
           ).map(({ key, label, hint }) => {
             const grantDisabled = key !== 'enabled' && !settings.enabled;
@@ -161,19 +161,19 @@ export function TripHeartbeatCard({ tripId }: { tripId: string }) {
             );
           })}
           <Text style={styles.settingsFootnote}>
-            Fixed plans are never touched. Autopilot only proposes — nothing changes without your confirm.
+            {tr('trips.fixedPlansNeverTouchedAutopilotOnly')}
           </Text>
         </View>
       ) : null}
 
       {incomplete ? (
         <Text style={styles.issueText} testID="trip-heartbeat-incomplete">
-          Some trip information could not be read. This check is incomplete.
+          {tr('trips.someTripInformationCouldNotReadCheck')}
         </Text>
       ) : null}
 
       {heartbeat.status === 'healthy' && !incomplete && heartbeat.issues.length === 0 && heartbeat.risks.length === 0 ? (
-        <Text style={styles.okText}>No conflicts or risks detected. Everything looks workable.</Text>
+        <Text style={styles.okText}>{tr('trips.noConflictsRisksDetectedEverythingLooks')}</Text>
       ) : null}
 
       {heartbeat.issues.map((issue, idx) => (
@@ -203,7 +203,7 @@ export function TripHeartbeatCard({ tripId }: { tripId: string }) {
               testID={`autopilot-confirm-${p.id}`}
             >
               <Check size={14} color="#fff" />
-              <Text style={styles.confirmText}>Apply</Text>
+              <Text style={styles.confirmText}>{tr('common.apply')}</Text>
             </Pressable>
             <Pressable
               style={[styles.actionBtn, styles.declineBtn]}
@@ -212,7 +212,7 @@ export function TripHeartbeatCard({ tripId }: { tripId: string }) {
               testID={`autopilot-decline-${p.id}`}
             >
               <X size={14} color="#64748b" />
-              <Text style={styles.declineText}>Keep as is</Text>
+              <Text style={styles.declineText}>{tr('trips.keepAsIs')}</Text>
             </Pressable>
           </View>
         </View>
@@ -226,12 +226,12 @@ export function TripHeartbeatCard({ tripId }: { tripId: string }) {
 
       {settings?.enabled === false ? (
         <Text style={styles.autopilotOffText} testID="autopilot-off-note">
-          Autopilot is off for this trip. You still see honest health above — no new proposals will be created.
+          {tr('trips.autopilotOffTripStillSeeHonestHealth')}
         </Text>
       ) : (
         <Pressable style={styles.checkBtn} onPress={onCheckNow} disabled={checking} testID="trip-heartbeat-check">
           <RefreshCw size={13} color="#0f172a" />
-          <Text style={styles.checkText}>{checking ? 'Checking…' : 'Check my trip now'}</Text>
+          <Text style={styles.checkText}>{checking ? tr('trips.checking') : tr('trips.checkMyTripNow')}</Text>
         </Pressable>
       )}
     </View>
@@ -241,13 +241,13 @@ export function TripHeartbeatCard({ tripId }: { tripId: string }) {
 /** What to tell somebody whose answer to a suggestion was not carried out, or only in part. */
 function whatWasNotDone(action: 'confirm' | 'decline', result: Awaited<ReturnType<typeof resolveAutopilotProposal>>): string[] {
   if (!result.ok) {
-    if (result.error === 'http_404' || result.error === 'http_409') return ['This suggestion is no longer open.'];
-    if (result.error === 'http_403') return ['You cannot change this plan at the moment.'];
-    return ['This could not be finished right now. Please try again in a moment.'];
+    if (result.error === 'http_404' || result.error === 'http_409') return [tr('trips.thisSuggestionNoLongerOpen')];
+    if (result.error === 'http_403') return [tr('trips.youCannotChangePlanMoment')];
+    return [tr('trips.thisCouldNotFinishedRightNowPlease')];
   }
   if (action === 'decline') return [];
-  if (result.expired) return ['This is no longer needed.'];
-  return (result.blocked ?? []).map((line) => line.replace(/\bTRIP_[A-Z_]+/, 'this could not be changed'));
+  if (result.expired) return [tr('trips.thisNoLongerNeeded')];
+  return (result.blocked ?? []).map((line) => line.replace(/\bTRIP_[A-Z_]+/, tr('trips.thisCouldNotBeChanged')));
 }
 
 const styles = StyleSheet.create({

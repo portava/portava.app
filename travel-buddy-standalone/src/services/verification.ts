@@ -7,7 +7,7 @@
  *   GET  /api/verification/status
  */
 
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts'; import { failedRequestText } from '../lib/failedRequestText.ts';
 
 const API_BASE = (process.env['EXPO_PUBLIC_API_BASE_URL'] ?? '').replace(/\/$/, '');
 
@@ -95,7 +95,7 @@ export async function createVerificationSession(
   testHint?: TestHint,
 ): Promise<{ ok: true; result: CreateSessionResult } | { ok: false; error: string }> {
   const token = await authHeader();
-  if (!token) return { ok: false, error: 'Not authenticated' };
+  if (!token) return { ok: false, error: tr('intel.notAuthenticated') };
 
   const body: Record<string, unknown> = { level };
   if (testHint && __DEV__) body.testHint = testHint;
@@ -107,7 +107,7 @@ export async function createVerificationSession(
       body: JSON.stringify(body),
     });
     const json = await res.json();
-    if (!res.ok) return { ok: false, error: json?.message ?? 'Server error' };
+    if (!res.ok) return { ok: false, error: json?.message ?? tr('intel.serverError') };
     return {
       ok: true,
       result: {
@@ -119,7 +119,7 @@ export async function createVerificationSession(
       },
     };
   } catch (e: any) {
-    return { ok: false, error: e.message ?? 'Network error' };
+    return { ok: false, error: failedRequestText(e) };
   }
 }
 
@@ -131,14 +131,14 @@ export async function getVerificationStatus(): Promise<
   { ok: true; result: VerificationStatusResult } | { ok: false; error: string }
 > {
   const token = await authHeader();
-  if (!token) return { ok: false, error: 'Not authenticated' };
+  if (!token) return { ok: false, error: tr('intel.notAuthenticated') };
 
   try {
     const res = await fetch(`${API_BASE}/api/verification/status`, {
       headers: { 'Authorization': token },
     });
     const json = await res.json();
-    if (!res.ok) return { ok: false, error: json?.message ?? 'Server error' };
+    if (!res.ok) return { ok: false, error: json?.message ?? tr('intel.serverError') };
     return {
       ok: true,
       result: {
@@ -149,7 +149,7 @@ export async function getVerificationStatus(): Promise<
       },
     };
   } catch (e: any) {
-    return { ok: false, error: e.message ?? 'Network error' };
+    return { ok: false, error: failedRequestText(e) };
   }
 }
 

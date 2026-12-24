@@ -26,7 +26,7 @@ import { ChangingNowCard } from '../components/ChangingNowCard.tsx';
 import { MediaTimelineScreen } from './MediaTimelineScreen.tsx';
 import { LensStateView } from '../components/LensStateView.tsx';
 import { MediaMapScreen } from './MediaMapScreen.tsx';
-import type { MediaMapCluster } from '../state/mediaMapStore.ts'; import { NowCrowdFlowSection } from '../components/CrowdFlowCard.tsx'; // §22 "where the night is moving" (census-media MD162 §51): imported on this line so no cited line below moves
+import type { MediaMapCluster } from '../state/mediaMapStore.ts'; import { NowCrowdFlowSection } from '../components/CrowdFlowCard.tsx'; import { tr } from '../../../i18n/index.ts'; // §22 "where the night is moving" (census-media MD162 §51): imported on this line so no cited line below moves
 
 export interface MediaWorldScreenProps {
   state: WorldViewState;
@@ -62,11 +62,11 @@ export function MediaWorldScreen({
     emptyState = (
       <LensStateView
         status={state.status === 'idle' ? 'loading' : state.status}
-        title={state.status === 'error' ? 'World couldn’t load' : 'No recent posts here'}
+        title={state.status === 'error' ? tr('map.worldCouldntLoad') : tr('map.noRecentPostsHere')}
         message={
           state.status === 'error'
-            ? 'Try again to load recent activity.'
-            : 'Photos and videos shared around this area will appear here.'
+            ? tr('map.tryAgainLoadRecentActivity')
+            : tr('map.photosVideosSharedAroundAreaWillAppear')
         }
         onRetry={onReload}
       />
@@ -117,7 +117,7 @@ export function MediaWorldScreen({
 
       {world.changingNow.length > 0 ? (
         <View style={styles.section}>
-          <Text style={styles.heading}>Changing now</Text>
+          <Text style={styles.heading}>{tr('map.changingNow')}</Text>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -148,5 +148,5 @@ const styles = StyleSheet.create({
     letterSpacing: 1.2,
     textTransform: 'uppercase',
   },
-  changingStrip: { gap: space.md, paddingRight: space.lg, paddingVertical: 2 },
+  changingStrip: { gap: space.md, paddingEnd: space.lg, paddingVertical: 2 },
 });

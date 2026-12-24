@@ -8,7 +8,7 @@ import { UserNameButton } from './UserNameButton.tsx';
 import { RelationshipBadge } from './RelationshipBadge.tsx';
 import { KnownFromRow } from './KnownFromRow.tsx';
 import { UserOverflowMenu } from './UserOverflowMenu.tsx';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   userId: string;
@@ -38,7 +38,7 @@ export function UserMiniProfileCard({
   if (blockedIds.has(userId)) return null;
   if (context?.theyBlockedMe) return null;
 
-  const name = displayName ?? handle ?? 'Traveler';
+  const name = displayName ?? handle ?? tr('profile.traveler');
 
   return (
     <View style={s.card}>

@@ -399,7 +399,7 @@ describe("Trip Memory creation permission", () => {
     assert.equal(owner.body.reason, "trip_memory_absent");
     const crew = await call(app, "GET", path, CREW);
     assert.equal(crew.status, 404);
-    assert.equal(crew.body.reason, undefined);
+    assert.equal(crew.body.reason, undefined); assert.equal((await call(app, "GET", "/api/trips/dddddddd-dddd-4ddd-8ddd-dddddddddddd/memory", CREW)).body.reason, "trip_not_found"); // so that no reason means: no Memory you may see
     app.store.trips[0].owner_id = CREW;
     const former = await call(app, "GET", path, OWNER);
     assert.equal(former.status, 404);

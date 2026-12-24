@@ -1,6 +1,6 @@
-import { assistance } from "../../services/roamOutings.ts";
+import { assistance } from "../../services/roamOutings.ts"; import { tr } from '../../i18n/index.ts';
 
-const unverified = "This application could not be verified.";
+const unverified = tr('gems.thisApplicationCouldNotVerified');
 
 /** Checking a receipt must never send a filing. An earlier application
  * outcome is history. Only the current party can confirm admission. */
@@ -15,21 +15,21 @@ export async function offerApplication(
       (party !== undefined && result.party !== party) ||
       ((action === "status" || result.token !== undefined) && result.token !== token) ||
       (result.outcome !== "requested" && result.outcome !== "filed")) return unverified;
-  const places = result.party === 1 ? "1 place" : result.party + " places";
+  const places = { count: result.party };
   if (OVER.has(result.current ?? "")) over?.(); switch (result.current) {
-    case "approved": return "Approved for " + places + ".";
-    case "checked_in": return "Checked in for " + places + ".";
-    case "requested": return "Waiting for host approval for " + places + ".";
-    case "filed": return "Backup application received for " + places + ".";
-    case "reconfirm": return "The meeting changed. Review the outing to reconfirm.";
-    case "ended": return "This outing has ended.";
-    case "withdrawn": return "This application was withdrawn.";
-    case "expired": return "This application expired.";
-    case "waitlisted": return "On the waiting list for " + places + ".";
-    case "held": return "Places are on hold. Review the outing to accept.";
+    case "approved": return tr('gems.approvedFor', places);
+    case "checked_in": return tr('gems.checkedInFor', places);
+    case "requested": return tr('gems.waitingHostApproval', places);
+    case "filed": return tr('gems.backupApplicationReceivedFor', places);
+    case "reconfirm": return tr('gems.theMeetingChangedReviewOutingReconfirm');
+    case "ended": return tr('gems.thisOutingHasEnded');
+    case "withdrawn": return tr('gems.thisApplicationWasWithdrawn');
+    case "expired": return tr('gems.thisApplicationExpired');
+    case "waitlisted": return tr('gems.onWaitingList', places);
+    case "held": return tr('gems.placesHoldReviewOutingAccept');
     case "superseded":
     case "closed":
-    case "revoked": return "This application is no longer current."; case "declined": return "The host did not select this application."; case "unavailable": return "These places are no longer available.";
+    case "revoked": return tr('gems.thisApplicationNoLongerCurrent'); case "declined": return tr('gems.theHostDidNotSelectApplication'); case "unavailable": return tr('gems.thesePlacesNoLongerAvailable');
     default: return unverified;
   }
 }

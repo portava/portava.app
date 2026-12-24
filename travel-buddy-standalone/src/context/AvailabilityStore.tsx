@@ -6,7 +6,7 @@ import {
   patchMyQuickStatus,
   type QuickStatus,
 } from '../services/availability.ts';
-import { useSession } from './SessionContext.tsx';
+import { useSession } from './SessionContext.tsx'; import { tr } from '../i18n/index.ts';
 
 interface AvailabilityContextValue {
   availability: Availability;
@@ -136,7 +136,7 @@ export function AvailabilityProvider({ children }: { children: React.ReactNode }
 
   const save = useCallback(async (): Promise<boolean> => {
     if (account !== null && !now.current.known) {
-      setSaveError('Your saved availability has not been loaded, so nothing was changed.');
+      setSaveError(tr('profile.yourSavedAvailabilityHasNotBeenLoaded'));
       return false;
     }
     now.current.change += 1;
@@ -155,7 +155,7 @@ export function AvailabilityProvider({ children }: { children: React.ReactNode }
       });
       if (now.current.account !== account) return false;
       if (!res.ok) {
-        setSaveError(res.message ?? 'Save failed');
+        setSaveError(res.message ?? tr('profile.saveFailed'));
         // Revert in-memory state to the server-confirmed value so the chip stays honest.
         setAvailability((prev) => ({ ...prev, openToMeet: snapshotOpenToMeet }));
         return false;

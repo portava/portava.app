@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { useInputAccountEpoch } from '../../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
 import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts';
-import { ds } from '../shared/discoveryStyles.ts';
+import { ds } from '../shared/discoveryStyles.ts'; import { isolate, tr } from '../../../i18n/index.ts';
 
 const stop = z.object({ id: z.string().uuid(), name: z.string() });
 const layout = z.object({
@@ -35,7 +35,7 @@ function StopSearch({ path, owner, choose, close }: {
   async function search() {
     const request = ++generation.current;
     setHits([]);
-    setMessage('Finding public places…');
+    setMessage(tr('gems.findingPublicPlaces'));
     const isCurrent = () => request === generation.current && owner.isCurrent();
     try {
       const result = await fetchOwnedApi(path + '/stops?q=' + encodeURIComponent(query.trim()), { owner, isCurrent });
@@ -43,18 +43,18 @@ function StopSearch({ path, owner, choose, close }: {
       const { stops } = foundStops.parse(await result.json());
       if (!isCurrent()) return;
       setHits(stops);
-      setMessage(stops.length === 20 ? 'Showing up to 20 places. Refine the name to narrow the list.' : stops.length ? '' : 'No matching public places.');
+      setMessage(stops.length === 20 ? tr('gems.showingUp20PlacesRefineNameNarrow') : stops.length ? '' : tr('gems.noMatchingPublicPlaces'));
     } catch {
-      if (isCurrent()) setMessage('Could not read the public places. Try again.');
+      if (isCurrent()) setMessage(tr('gems.couldNotReadPublicPlacesTryAgain'));
     }
   }
   return <View>
-    <TextInput style={ds.input} accessibilityLabel="Public place name" placeholder="Public place name" maxLength={100} value={query}
+    <TextInput style={ds.input} accessibilityLabel={tr('gems.publicPlaceName')} placeholder={tr('gems.publicPlaceName')} maxLength={100} value={query}
       onChangeText={value => { generation.current++; setHits([]); setMessage(''); setQuery(value); }}/>
-    <Action label="Find public places" disabled={query.trim().length < 2} run={() => void search()}/>
+    <Action label={tr('gems.findPublicPlaces')} disabled={query.trim().length < 2} run={() => void search()}/>
     {!!message && <Text accessibilityLiveRegion="polite" style={ds.detail}>{message}</Text>}
     {hits.map(hit => <Action key={hit.id} label={hit.city ? hit.name + ', ' + hit.city : hit.name} run={() => choose(hit)}/>)}
-    <Action label="Cancel place search" run={close}/>
+    <Action label={tr('gems.cancelPlaceSearch')} run={close}/>
   </View>;
 }
 
@@ -90,10 +90,10 @@ function Editor({ trailId, onPublished }: { trailId: string; onPublished: () => 
       const result = layout.parse(body);
       setHead(result);
       if (submitted.current) {
-        setNotice(result.layout === submitted.current && result.editable_stops !== null ? 'Trail stops published.' : 'Review the current stops before editing again.');
+        setNotice(result.layout === submitted.current && result.editable_stops !== null ? tr('gems.trailStopsPublished') : tr('gems.reviewCurrentStopsBeforeEditingAgain'));
         submitted.current = null;
       }
-    })().catch(() => { if (current.isCurrent()) setNotice('The current Trail itinerary could not be read.'); });
+    })().catch(() => { if (current.isCurrent()) setNotice(tr('gems.theCurrentTrailItineraryCouldNotRead')); });
     return () => { current.invalidate(); owner.current = null; };
   }, [path, refresh]);
 
@@ -106,7 +106,7 @@ function Editor({ trailId, onPublished }: { trailId: string; onPublished: () => 
     setHead(null);
     setDraft(null);
     setPicking(false);
-    setNotice('Publishing Trail stops…');
+    setNotice(tr('gems.publishingTrailStops'));
     try {
       await fetchOwnedApi(path, { owner: current, method: 'POST', body: {
         id, replaces: head.layout, trail_version: head.trail_version, places: draft.map(s => s.id),
@@ -131,24 +131,24 @@ function Editor({ trailId, onPublished }: { trailId: string; onPublished: () => 
     });
   }
   if (!head) return notice ? <View><Text accessibilityLiveRegion="polite">{notice}</Text>
-    {!working.current && <Action label="Reload Trail itinerary" run={() => setRefresh(value => value + 1)}/>}
+    {!working.current && <Action label={tr('gems.reloadTrailItinerary')} run={() => setRefresh(value => value + 1)}/>}
   </View> : null;
   return <View>
     {!!notice && <Text style={ds.detail} accessibilityLiveRegion="polite">{notice}</Text>}
-    {draft === null ? <Action label="Edit Trail stops" run={() => { setDraft(head.editable_stops ?? []); setNotice(''); }}/> : <>
-      <Text style={ds.title}>Trail stops in visit order</Text>
-      {!!head.layout && head.editable_stops === null && <Text style={ds.detail}>The previous itinerary needs a new selection of public places.</Text>}
+    {draft === null ? <Action label={tr('gems.editTrailStops')} run={() => { setDraft(head.editable_stops ?? []); setNotice(''); }}/> : <>
+      <Text style={ds.title}>{tr('gems.trailStopsVisitOrder')}</Text>
+      {!!head.layout && head.editable_stops === null && <Text style={ds.detail}>{tr('gems.thePreviousItineraryNeedsNewSelection')}</Text>}
       {draft.map((s, i) => <View key={i + '/' + s.id}>
-        <Text style={ds.body}>{i + 1}. {s.name}</Text>
+        <Text style={ds.body}>{i + 1}. {isolate(s.name)}</Text>
         <View style={ds.chips}>
-          {i > 0 && <Action label={'Move stop ' + (i + 1) + ' earlier'} run={() => move(i, -1)}/>}
-          {i + 1 < draft.length && <Action label={'Move stop ' + (i + 1) + ' later'} run={() => move(i, 1)}/>}
-          <Action label={'Remove stop ' + (i + 1)} run={() => setDraft(old => old?.filter((_, n) => n !== i) ?? null)}/>
+          {i > 0 && <Action label={tr('gems.moveStopEarlier', { i: (i + 1) })} run={() => move(i, -1)}/>}
+          {i + 1 < draft.length && <Action label={tr('gems.moveStopLater', { i: (i + 1) })} run={() => move(i, 1)}/>}
+          <Action label={tr('gems.removeStop', { i: (i + 1) })} run={() => setDraft(old => old?.filter((_, n) => n !== i) ?? null)}/>
         </View>
       </View>)}
-      {draft.length < 16 && <Action label="Add a public place" run={() => setPicking(true)}/>}
-      <Action label="Publish Trail stops" disabled={draft.length < 2} run={() => void publish()}/>
-      <Action label="Discard edits" run={() => { setPicking(false); setDraft(null); setNotice(''); }}/>
+      {draft.length < 16 && <Action label={tr('gems.addAPublicPlace')} run={() => setPicking(true)}/>}
+      <Action label={tr('gems.publishTrailStops')} disabled={draft.length < 2} run={() => void publish()}/>
+      <Action label={tr('gems.discardEdits')} run={() => { setPicking(false); setDraft(null); setNotice(''); }}/>
       {picking && owner.current && <StopSearch path={path} owner={owner.current} close={() => setPicking(false)}
         choose={place => {
           if (!owner.current?.isCurrent()) return;

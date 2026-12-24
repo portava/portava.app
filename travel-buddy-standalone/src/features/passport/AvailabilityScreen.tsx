@@ -37,7 +37,6 @@ import {
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ArrowLeft,
   CalendarClock,
   Users,
   MapPin,
@@ -47,6 +46,7 @@ import {
   Sparkles,
   ShieldCheck,
 } from 'lucide-react-native';
+import { ArrowLeft } from '../../components/icons/directional.tsx';
 import { color, space, radius, type as t, avatar, icon } from '../../theme/tokens.ts';
 import {
   useAvailabilityEditor,
@@ -60,81 +60,81 @@ import type {
   SocialAvailability,
   Weekday,
   TimeBlock,
-} from '../../services/availability.ts';
+} from '../../services/availability.ts'; import { appLocale, formatHour, formatSpan, inWeekOrder, isRTL, weekdayName, tr } from '../../i18n/index.ts';
 
 // ── Option tables (§8 / TABLE 9 / TABLE 10) ────────────────────────────────────
 
 const INTENT_OPTIONS: { value: IntentType; label: string }[] = [
-  { value: 'Food', label: 'Food' },
-  { value: 'Drinks', label: 'Drinks' },
-  { value: 'Nightlife', label: 'Nightlife' },
-  { value: 'Explore', label: 'Explore' },
-  { value: 'Events', label: 'Events' },
-  { value: 'MeetTravelers', label: 'Meet Travelers' },
+  { value: 'Food', label: tr('profile.food') },
+  { value: 'Drinks', label: tr('passport.drinks') },
+  { value: 'Nightlife', label: tr('profile.nightlife') },
+  { value: 'Explore', label: tr('passport.explore') },
+  { value: 'Events', label: tr('passport.events') },
+  { value: 'MeetTravelers', label: tr('passport.meetTravelers') },
 ];
 
 const GROUP_OPTIONS: { value: GroupPreference; label: string }[] = [
-  { value: 'solo', label: 'Solo' },
-  { value: 'one_on_one', label: 'One-on-one' },
-  { value: 'small_group', label: 'Small group' },
-  { value: 'crew_only', label: 'Crew only' },
-  { value: 'large_group', label: 'Large group' },
-  { value: 'any', label: 'Any' },
+  { value: 'solo', label: tr('passport.solo') },
+  { value: 'one_on_one', label: tr('passport.oneOnOne') },
+  { value: 'small_group', label: tr('passport.smallGroup') },
+  { value: 'crew_only', label: tr('passport.crewOnly') },
+  { value: 'large_group', label: tr('passport.largeGroup') },
+  { value: 'any', label: tr('common.any') },
 ];
 
 const TRAVEL_OPTIONS: { value: number | null; label: string }[] = [
-  { value: 10, label: '10 min' },
-  { value: 20, label: '20 min' },
-  { value: 30, label: '30 min' },
-  { value: 60, label: '1 hr' },
-  { value: null, label: 'Any distance' },
+  { value: 10, label: formatSpan(10, 'minute', 'short') },
+  { value: 20, label: formatSpan(20, 'minute', 'short') },
+  { value: 30, label: formatSpan(30, 'minute', 'short') },
+  { value: 60, label: formatSpan(1, 'hour', 'medium') },
+  { value: null, label: tr('passport.anyDistance') },
 ];
 
 const SOCIAL_OPTIONS: { value: SocialAvailability; label: string; desc: string }[] = [
-  { value: 'open', label: 'Open', desc: 'Anyone can reach out' },
-  { value: 'maybe', label: 'Maybe', desc: 'Open to the right plan' },
-  { value: 'crew_only', label: 'Crew only', desc: 'Just my crew' },
-  { value: 'following_only', label: 'Following only', desc: 'People I follow' },
-  { value: 'not_open', label: 'Not open', desc: 'Not looking right now' },
+  { value: 'open', label: tr('passport.open'), desc: tr('passport.anyoneCanReachOut') },
+  { value: 'maybe', label: tr('passport.maybe'), desc: tr('passport.openRightPlan') },
+  { value: 'crew_only', label: tr('passport.crewOnly'), desc: tr('passport.justMyCrew') },
+  { value: 'following_only', label: tr('passport.followingOnly'), desc: tr('passport.peopleIFollow') },
+  { value: 'not_open', label: tr('passport.notOpen'), desc: tr('passport.notLookingRightNow') },
 ];
 
-const WEEKDAYS: { value: Weekday; label: string }[] = [
-  { value: 'mon', label: 'Mon' },
-  { value: 'tue', label: 'Tue' },
-  { value: 'wed', label: 'Wed' },
-  { value: 'thu', label: 'Thu' },
-  { value: 'fri', label: 'Fri' },
-  { value: 'sat', label: 'Sat' },
-  { value: 'sun', label: 'Sun' },
-];
+const WEEKDAYS: { value: Weekday; label: string }[] = inWeekOrder([
+  { value: 'mon', label: weekdayName(1) },
+  { value: 'tue', label: weekdayName(2) },
+  { value: 'wed', label: weekdayName(3) },
+  { value: 'thu', label: weekdayName(4) },
+  { value: 'fri', label: weekdayName(5) },
+  { value: 'sat', label: weekdayName(6) },
+  { value: 'sun', label: weekdayName(0) },
+], (day) => ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].indexOf(day.value));
 
 const BLOCKS: { value: TimeBlock; label: string }[] = [
-  { value: 'morning', label: 'Morning' },
-  { value: 'afternoon', label: 'Afternoon' },
-  { value: 'evening', label: 'Evening' },
-  { value: 'late', label: 'Late' },
+  { value: 'morning', label: tr('passport.morning') },
+  { value: 'afternoon', label: tr('passport.afternoon') },
+  { value: 'evening', label: tr('passport.evening') },
+  { value: 'late', label: tr('passport.late') },
 ];
 
 // ── Time formatting ────────────────────────────────────────────────────────────
 
-/** 12-hour clock label, e.g. "8 PM" or "8:30 PM". Deterministic (no Intl). */
+/**
+ * "8 PM" or "8:30 PM", and "20:00" on a phone with a 24-hour clock. The minutes are left out of a full hour only
+ * where the text still reads as a time without them.
+ *
+ *   8 PM – 1 AM
+ *   20:00 – 01:00
+ *   20:00 – 01:30
+ */
 function formatClock(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  let h = d.getHours();
-  const m = d.getMinutes();
-  const ampm = h < 12 ? 'AM' : 'PM';
-  h = h % 12;
-  if (h === 0) h = 12;
-  return m === 0 ? `${h} ${ampm}` : `${h}:${String(m).padStart(2, '0')} ${ampm}`;
+  return formatHour(iso);
 }
 
 /** "8 PM – 1 AM" for a window's start/end. */
 function formatWindowRange(startAt: string, endAt: string): string {
   const s = formatClock(startAt);
   const e = formatClock(endAt);
-  if (!s || !e) return 'Custom window';
-  return `${s} – ${e}`;
+  if (!s || !e) return tr('passport.customWindow');
+  return tr('passport.timeRange', { start: s, end: e });
 }
 
 // ── Selectable chip ─────────────────────────────────────────────────────────────
@@ -192,7 +192,7 @@ function LoadingView() {
   return (
     <View style={s.center}>
       <ActivityIndicator color={color.signal} />
-      <Text style={s.centerText}>Loading your availability…</Text>
+      <Text style={s.centerText}>{tr('passport.loadingYourAvailability')}</Text>
     </View>
   );
 }
@@ -201,10 +201,10 @@ function ErrorView({ message, onRetry }: { message: string; onRetry: () => void 
   return (
     <View style={s.center}>
       <CalendarClock size={icon.s26} color={color.faint} />
-      <Text style={s.centerTitle}>Couldn&apos;t load your availability</Text>
+      <Text style={s.centerTitle}>{tr('passport.couldntLoadYourAvailability')}</Text>
       <Text style={s.centerText}>{message}</Text>
       <Pressable style={s.retryBtn} onPress={onRetry} accessibilityRole="button">
-        <Text style={s.retryText}>Tap to retry</Text>
+        <Text style={s.retryText}>{tr('passport.tapToRetry')}</Text>
       </Pressable>
     </View>
   );
@@ -258,7 +258,7 @@ export function AvailabilityView({ editor }: AvailabilityViewProps) {
     const wasOpenToPlans = currentWindow?.openToPlans === true;
     const res = await save();
     if (!res.ok) {
-      setSavedNote(res.message ?? 'Could not save — try again');
+      setSavedNote(res.message ?? tr('passport.couldNotSaveTryAgain'));
       return;
     }
     // §32 telemetry — the EXPLICIT answer was persisted (§7). Ids/enums/counts
@@ -273,9 +273,9 @@ export function AvailabilityView({ editor }: AvailabilityViewProps) {
       trackOpenToPlansEnabled(draft.intents.length);
     }
     if (!res.enabled) {
-      setSavedNote('Weekly availability saved. Open to Plans is rolling out soon.');
+      setSavedNote(tr('passport.weeklyAvailabilitySavedOpenPlansRolling'));
     } else {
-      setSavedNote('Availability set');
+      setSavedNote(tr('passport.availabilitySet'));
     }
   }
 
@@ -288,14 +288,14 @@ export function AvailabilityView({ editor }: AvailabilityViewProps) {
           onPress={() => router.back()}
           hitSlop={8}
           accessibilityRole="button"
-          accessibilityLabel="Go back"
+          accessibilityLabel={tr('common.goBack')}
         >
           <ArrowLeft size={icon.s20} color={color.ink} />
         </Pressable>
         <View style={s.titleRow}>
           <CalendarClock size={icon.s16} color={color.deep} />
           <Text style={s.title} numberOfLines={1}>
-            My Availability
+            {tr('passport.myAvailability')}
           </Text>
         </View>
         <View style={s.backBtn} />
@@ -315,30 +315,30 @@ export function AvailabilityView({ editor }: AvailabilityViewProps) {
           <View style={s.privacyNote}>
             <ShieldCheck size={icon.s14} color={color.success} />
             <Text style={s.privacyText}>
-              Only what you set here is shared. Portava never turns a guess into a
-              public status.
+              {tr('passport.onlyWhatSetHereSharedPortavaNever')
+}
             </Text>
           </View>
 
           {/* §7 inferred prompt — PRIVATE, never a public status. */}
           {inferredPrompt ? (
-            <View style={s.promptCard} accessibilityLabel="Private availability prompt">
+            <View style={s.promptCard} accessibilityLabel={tr('passport.privateAvailabilityPrompt')}>
               <Sparkles size={icon.s16} color={color.deep} />
               <Text style={s.promptText}>
-                Free tonight? Set it below to let people plan with you.
+                {tr('passport.freeTonightSetBelowLetPeoplePlan')}
               </Text>
             </View>
           ) : null}
 
           {/* ── Open to Plans ──────────────────────────────────────────── */}
-          <Section title="Open to Plans" icon={Compass}>
+          <Section title={tr('passport.openToPlans2')} icon={Compass}>
             <View style={s.toggleRow}>
               <View style={s.toggleTextWrap}>
                 <Text style={s.toggleLabel}>
-                  {draft.openToPlans ? 'On' : 'Off'}
+                  {draft.openToPlans ? tr('common.on') : tr('common.off')}
                 </Text>
                 <Text style={s.toggleHint}>
-                  Do you want social invitations right now?
+                  {tr('passport.doWantSocialInvitationsRightNow')}
                 </Text>
               </View>
               <Switch
@@ -347,7 +347,7 @@ export function AvailabilityView({ editor }: AvailabilityViewProps) {
                 trackColor={{ true: color.deep, false: color.haze }}
                 thumbColor={color.paper}
                 accessibilityRole="switch"
-                accessibilityLabel="Open to Plans"
+                accessibilityLabel={tr('passport.openToPlans2')}
               />
             </View>
 
@@ -355,26 +355,26 @@ export function AvailabilityView({ editor }: AvailabilityViewProps) {
             <View style={s.windowRow}>
               <Clock size={icon.s16} color={color.deep} />
               <Text style={s.windowLabel}>
-                Available Tonight · {formatWindowRange(draft.startAt, draft.endAt)}
+                {tr('passport.availableTonight', { windowRange: formatWindowRange(draft.startAt, draft.endAt) })}
               </Text>
             </View>
             {currentWindow ? (
               <Text style={s.windowMeta}>
-                Live now — expires when this window ends.
+                {tr('passport.liveNowExpiresWhenWindowEnds')}
               </Text>
             ) : (
-              <Text style={s.windowMeta}>Not set yet — press Set Availability.</Text>
+              <Text style={s.windowMeta}>{tr('passport.notSetYetPressSetAvailability')}</Text>
             )}
             <Text style={s.windowMeta} testID="availability-audience">
-              Who sees it: {WINDOW_AUDIENCE_LABEL[draft.visibility] ?? 'Only you'}
+              {tr('passport.whoSeesIt', { windowAudienceLabel: WINDOW_AUDIENCE_LABEL[draft.visibility] ?? tr('passport.onlyYou') })}
             </Text>
           </Section>
 
           {/* ── Interested In (temporary intent, §8) ──────────────────── */}
-          <Section title="Interested In" icon={Sparkles}>
+          <Section title={tr('passport.interestedIn')} icon={Sparkles}>
             <Text style={s.sectionHint}>
-              Temporary intent for this window — weighted over your long-term
-              interests.
+              {tr('passport.temporaryIntentWindowWeightedOverLong')
+}
             </Text>
             <View style={s.chipWrap}>
               {INTENT_OPTIONS.map((o) => (
@@ -389,7 +389,7 @@ export function AvailabilityView({ editor }: AvailabilityViewProps) {
           </Section>
 
           {/* ── Group Preference (§8 / TABLE 9) ───────────────────────── */}
-          <Section title="Group Preference" icon={Users}>
+          <Section title={tr('passport.groupPreference')} icon={Users}>
             <View style={s.chipWrap}>
               {GROUP_OPTIONS.map((o) => (
                 <Chip
@@ -405,7 +405,7 @@ export function AvailabilityView({ editor }: AvailabilityViewProps) {
           </Section>
 
           {/* ── Travel Distance (maxTravelMinutes, §8 / TABLE 9) ──────── */}
-          <Section title="Travel Distance" icon={MapPin}>
+          <Section title={tr('passport.travelDistance')} icon={MapPin}>
             <View style={s.chipWrap}>
               {TRAVEL_OPTIONS.map((o) => (
                 <Chip
@@ -419,9 +419,9 @@ export function AvailabilityView({ editor }: AvailabilityViewProps) {
           </Section>
 
           {/* ── Weekly recurring grid (§6 / TABLE 9) ──────────────────── */}
-          <Section title="Weekly" icon={CalendarClock}>
+          <Section title={tr('passport.weekly')} icon={CalendarClock}>
             <Text style={s.sectionHint}>
-              Your recurring free time. Tap the blocks you&apos;re usually free.
+              {tr('passport.yourRecurringFreeTimeTapBlocksYoure')}
             </Text>
             <View style={s.weekly}>
               {WEEKDAYS.map((day) => {
@@ -439,7 +439,7 @@ export function AvailabilityView({ editor }: AvailabilityViewProps) {
                             onPress={() => toggleWeeklyBlock(day.value, b.value)}
                             accessibilityRole="button"
                             accessibilityState={{ selected: on }}
-                            accessibilityLabel={`${day.label} ${b.label}`}
+                            accessibilityLabel={tr('profile.dayBlock', { day: spokenDay(day), block: b.label })}
                           >
                             <Text style={[s.blockText, on && s.blockTextOn]}>
                               {b.label}
@@ -455,9 +455,9 @@ export function AvailabilityView({ editor }: AvailabilityViewProps) {
           </Section>
 
           {/* ── Social Availability (TABLE 10) ────────────────────────── */}
-          <Section title="Who can reach out" icon={Users}>
+          <Section title={tr('passport.whoCanReachOut')} icon={Users}>
             <Text style={s.sectionHint}>
-              Available doesn&apos;t mean open to strangers.
+              {tr('passport.availableDoesntMeanOpenStrangers')}
             </Text>
             <View style={s.socialList}>
               {SOCIAL_OPTIONS.map((o) => {
@@ -487,8 +487,8 @@ export function AvailabilityView({ editor }: AvailabilityViewProps) {
           {/* Rollout note when the §8 window feature is flag-off server-side. */}
           {!windowsEnabled ? (
             <Text style={s.flagNote}>
-              Open to Plans windows are rolling out. Your weekly availability still
-              saves now.
+              {tr('passport.openPlansWindowsRollingOutWeeklyAvailability')
+}
             </Text>
           ) : null}
 
@@ -504,14 +504,14 @@ export function AvailabilityView({ editor }: AvailabilityViewProps) {
             onPress={onSave}
             disabled={saving}
             accessibilityRole="button"
-            accessibilityLabel="Set Availability"
+            accessibilityLabel={tr('passport.setAvailability2')}
           >
             {saving ? (
               <ActivityIndicator color={color.paper} />
             ) : (
               <>
                 <Check size={icon.s16} color={color.paper} />
-                <Text style={s.saveBtnText}>Set Availability</Text>
+                <Text style={s.saveBtnText}>{tr('passport.setAvailability2')}</Text>
               </>
             )}
           </Pressable>
@@ -702,7 +702,7 @@ const s = StyleSheet.create({
     ...t.small,
     color: color.mute,
     fontFamily: 'Courier',
-    width: 40,
+    width: isRTL() ? 68 : 40, // Arabic has no short names for the days
     textTransform: 'uppercase',
   },
   weekdayBlocks: {
@@ -833,3 +833,8 @@ const s = StyleSheet.create({
     fontSize: 14,
   },
 });
+
+/** The day as a screen reader says it: in full, where the short name is only letters and a number ("Th 2"). */
+function spokenDay(day: { value: Weekday; label: string }): string {
+  return appLocale() === 'en' ? day.label : weekdayName(['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].indexOf(day.value), 'long');
+}

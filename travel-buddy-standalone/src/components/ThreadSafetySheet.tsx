@@ -28,15 +28,15 @@ import {
   Volume2,
   UserX,
   Flag,
-  LogOut,
   Trash2,
   X,
   ShieldCheck,
 } from 'lucide-react-native';
+import { LogOut } from './icons/directional.tsx';
 import { color, space, radius, type as t } from '../theme/tokens.ts'; import { forThisAccount } from '../services/forThisAccount.ts';
 import { SafetyNumberScreen } from '../screens/SafetyNumberScreen.tsx';
 import { ReportSheet } from './ReportSheet.tsx';
-import { E2EE_VERIFICATION_UI_ENABLED } from '../lib/e2ee/verificationGate.ts';
+import { E2EE_VERIFICATION_UI_ENABLED } from '../lib/e2ee/verificationGate.ts'; import { tr } from '../i18n/index.ts';
 
 interface Props {
   visible: boolean;
@@ -99,11 +99,11 @@ export function ThreadSafetySheet({
   function handleBlock() {
     onClose();
     Alert.alert(
-      'Block user?',
-      "They won't be able to message you or see your profile.",
+      tr('telegraph.blockUser'),
+      tr('telegraph.theyWontAbleMessageSeeProfile'),
       [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Block', style: 'destructive', onPress: forThisAccount(onBlock) },
+        { text: tr('common.cancel'), style: 'cancel' },
+        { text: tr('common.block'), style: 'destructive', onPress: forThisAccount(onBlock) },
       ],
     );
   }
@@ -111,11 +111,11 @@ export function ThreadSafetySheet({
   function handleLeave() {
     onClose();
     Alert.alert(
-      'Leave group?',
-      'You will no longer have access to this chat.',
+      tr('telegraph.leaveGroup'),
+      tr('telegraph.youWillNoLongerHaveAccessChat'),
       [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Leave', style: 'destructive', onPress: forThisAccount(onLeave) },
+        { text: tr('common.cancel'), style: 'cancel' },
+        { text: tr('common.leave'), style: 'destructive', onPress: forThisAccount(onLeave) },
       ],
     );
   }
@@ -123,11 +123,11 @@ export function ThreadSafetySheet({
   function handleDeleteForMe() {
     onClose();
     Alert.alert(
-      'Delete for me?',
-      'This conversation will be removed from your inbox. This only affects your view.',
+      tr('telegraph.deleteForMe'),
+      tr('telegraph.thisConversationWillRemovedFromInbox'),
       [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Delete', style: 'destructive', onPress: forThisAccount(onDeleteForMe) },
+        { text: tr('common.cancel'), style: 'cancel' },
+        { text: tr('common.delete'), style: 'destructive', onPress: forThisAccount(onDeleteForMe) },
       ],
     );
   }
@@ -137,7 +137,7 @@ export function ThreadSafetySheet({
     return (
       <Modal visible={visible} animationType="slide" onRequestClose={() => setShowSafetyNumber(false)}>
         <SafetyNumberScreen
-          peerName={peerName ?? 'Contact'}
+          peerName={peerName ?? tr('telegraph.aContact')}
           threadId={threadId}
           onDismiss={() => setShowSafetyNumber(false)}
         />
@@ -155,23 +155,23 @@ export function ThreadSafetySheet({
         <View style={sh.sheet}>
           <View style={sh.handle} />
           <View style={sh.headerRow}>
-            <Text style={sh.title}>Chat settings</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close chat settings" onPress={onClose} hitSlop={8}><X size={18} color={color.mute} /></Pressable>
+            <Text style={sh.title}>{tr('telegraph.chatSettings')}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('telegraph.closeChatSettings')} onPress={onClose} hitSlop={8}><X size={18} color={color.mute} /></Pressable>
           </View>
 
-          {onAddPeople && <Pressable accessibilityRole="button" style={sh.row} onPress={onAddPeople}><Text style={sh.rowLabel}>Start a group with more people</Text></Pressable>}
-          {onManageGroup && <Pressable accessibilityRole="button" style={sh.row} onPress={onManageGroup}><Text style={sh.rowLabel}>Group settings and members</Text></Pressable>}
+          {onAddPeople && <Pressable accessibilityRole="button" style={sh.row} onPress={onAddPeople}><Text style={sh.rowLabel}>{tr('telegraph.startGroupMorePeople')}</Text></Pressable>}
+          {onManageGroup && <Pressable accessibilityRole="button" style={sh.row} onPress={onManageGroup}><Text style={sh.rowLabel}>{tr('telegraph.groupSettingsAndMembers')}</Text></Pressable>}
           {/* Hide AI suggestions toggle */}
           <View style={sh.toggleRow}>
             <View style={sh.toggleLeft}>
               <Bot size={18} color={color.ink} />
               <View>
-                <Text style={sh.rowLabel}>Hide AI suggestions</Text>
-                <Text style={sh.rowSub}>Don't show Compass AI cards above composer</Text>
+                <Text style={sh.rowLabel}>{tr('telegraph.hideAiSuggestions')}</Text>
+                <Text style={sh.rowSub}>{tr('telegraph.dontShowCompassAiCardsAboveComposer')}</Text>
               </View>
             </View>
             <Switch
-              accessibilityLabel="Hide AI suggestions"
+              accessibilityLabel={tr('telegraph.hideAiSuggestions')}
               value={hideAiSuggestions}
               onValueChange={onToggleHideAi}
               trackColor={{ false: color.haze, true: color.signal }}
@@ -186,15 +186,15 @@ export function ThreadSafetySheet({
                 ? <Volume2 size={18} color={color.ink} />
                 : <VolumeX size={18} color={color.ink} />}
               <View>
-                <Text style={sh.rowLabel}>{isMuted ? 'Unmute notifications' : 'Mute notifications'}</Text>
-                <Text style={sh.rowSub}>{isMuted ? 'Re-enable push alerts for this chat' : 'Silence push alerts for this chat'}</Text>
+                <Text style={sh.rowLabel}>{isMuted ? tr('telegraph.unmuteNotifications') : tr('telegraph.muteNotifications')}</Text>
+                <Text style={sh.rowSub}>{isMuted ? tr('telegraph.reEnablePushAlertsChat') : tr('telegraph.silencePushAlertsChat')}</Text>
               </View>
             </View>
             {mutingBusy ? (
               <ActivityIndicator size="small" color={color.signal} />
             ) : (
               <Switch
-                accessibilityLabel="Mute notifications"
+                accessibilityLabel={tr('telegraph.muteNotifications')}
                 value={isMuted}
                 onValueChange={handleToggleMute}
                 trackColor={{ false: color.haze, true: color.signal }}
@@ -208,8 +208,8 @@ export function ThreadSafetySheet({
             <Pressable style={sh.row} onPress={() => setShowSafetyNumber(true)}>
               <ShieldCheck size={18} color="#2A7A4B" />
               <View style={sh.rowTextBlock}>
-                <Text style={[sh.rowLabel, { color: '#2A7A4B' }]}>Verify safety number</Text>
-                <Text style={sh.rowSub}>Confirm this conversation is end-to-end encrypted</Text>
+                <Text style={[sh.rowLabel, { color: '#2A7A4B' }]}>{tr('telegraph.verifySafetyNumber')}</Text>
+                <Text style={sh.rowSub}>{tr('telegraph.confirmConversationEndEndEncrypted')}</Text>
               </View>
             </Pressable>
           )}
@@ -223,24 +223,24 @@ export function ThreadSafetySheet({
             } else if (onReport) {
               // Group thread fallback — keep existing behavior
               onClose();
-              Alert.alert('Report conversation', 'Flag this conversation for review?', [
-                { text: 'Cancel', style: 'cancel' },
+              Alert.alert(tr('telegraph.reportConversation'), tr('telegraph.flagConversationReview'), [
+                { text: tr('common.cancel'), style: 'cancel' },
                 {
-                  text: 'Report', style: 'destructive',
-                  onPress: forThisAccount(() => onReport('Inappropriate conversation').catch(() => {})),
+                  text: tr('common.report'), style: 'destructive',
+                  onPress: forThisAccount(() => onReport('Inappropriate conversation').catch(() => {})), // i18n-ignore: the reason goes to the moderators, in English whoever reports
                 },
               ]);
             }
           }}>
             <Flag size={18} color={color.ink} />
-            <Text style={sh.rowLabel}>Report conversation</Text>
+            <Text style={sh.rowLabel}>{tr('telegraph.reportConversation')}</Text>
           </Pressable>
 
           {/* Block — DM or Buddy booking */}
           {canUseReportSheet && (
             <Pressable style={sh.row} onPress={handleBlock}>
               <UserX size={18} color="#EF4444" />
-              <Text style={[sh.rowLabel, sh.destructive]}>Block user</Text>
+              <Text style={[sh.rowLabel, sh.destructive]}>{tr('telegraph.blockUser2')}</Text>
             </Pressable>
           )}
 
@@ -248,7 +248,7 @@ export function ThreadSafetySheet({
           {(threadType === 'trip' || threadType === 'circle' || threadType === 'group') && onLeave && (
             <Pressable style={sh.row} onPress={handleLeave}>
               <LogOut size={18} color="#EF4444" />
-              <Text style={[sh.rowLabel, sh.destructive]}>Leave group</Text>
+              <Text style={[sh.rowLabel, sh.destructive]}>{tr('telegraph.leaveGroup2')}</Text>
             </Pressable>
           )}
 
@@ -256,7 +256,7 @@ export function ThreadSafetySheet({
           {onDeleteForMe && (
             <Pressable style={sh.row} onPress={handleDeleteForMe}>
               <Trash2 size={18} color="#EF4444" />
-              <Text style={[sh.rowLabel, sh.destructive]}>Delete for me</Text>
+              <Text style={[sh.rowLabel, sh.destructive]}>{tr('telegraph.deleteForMe2')}</Text>
             </Pressable>
           )}
         </View>
@@ -299,7 +299,7 @@ const sh = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: color.haze,
   },
-  toggleLeft: { flexDirection: 'row', alignItems: 'center', gap: space.md, flex: 1, paddingRight: space.md },
+  toggleLeft: { flexDirection: 'row', alignItems: 'center', gap: space.md, flex: 1, paddingEnd: space.md },
 
   divider: { height: 8, marginHorizontal: -space.lg, backgroundColor: color.paper, marginVertical: space.sm },
 

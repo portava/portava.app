@@ -45,7 +45,7 @@ import type {
   ContributionSubmitOk,
   ContributionSubmitRejected,
   ContributionSubmitResult,
-} from '../features/map/truth/contributionFlow.ts';
+} from '../features/map/truth/contributionFlow.ts'; import { tr, appLocale } from '../i18n/index.ts';
 
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -75,9 +75,9 @@ export async function submitMapObservation(
   objectKind: string,
   contribution: MapContribution,
 ): Promise<MapObservationResult> {
-  if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'Not configured', errorCode: null };
+  if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: tr('map.notConfigured'), errorCode: null };
   const token = await freshToken();
-  if (!token) return { ok: false, error: 'Not authenticated', errorCode: null };
+  if (!token) return { ok: false, error: tr('map.notAuthenticated'), errorCode: null };
 
   const subjectId = objectId.includes(':')
     ? objectId.slice(objectId.indexOf(':') + 1)
@@ -112,7 +112,7 @@ export async function submitMapObservation(
     if (!res.ok) {
       return {
         ok: false,
-        error: String(parsed.message ?? `Request failed (${res.status})`),
+        error: String(parsed.message ?? tr('map.requestFailed', { status: res.status })),
         // The server ANSWERED, so this is a refusal rather than a lost request,
         // and the flow renders it as one. `error` is the stable code
         // (invalid_payload / forbidden / not_found / rate_limited).
@@ -139,6 +139,6 @@ export async function submitMapObservation(
   } catch (e: any) {
     // No answer at all — not a refusal. `errorCode: null` is what tells the
     // flow to say "could not be sent" rather than "was not recorded".
-    return { ok: false, error: e?.message ?? 'Network error', errorCode: null };
+    return { ok: false, error: (appLocale() === 'en' && e?.message) || tr('common.networkError'), errorCode: null }; // the phone's own words are English
   }
 }

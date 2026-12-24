@@ -11,7 +11,7 @@ import {
   View, Text, Modal, ScrollView, Pressable, TextInput,
   StyleSheet, ActivityIndicator, AccessibilityInfo, Platform,
 } from 'react-native';
-import { X, Route, Trash2, MapPin, ChevronRight, Plus } from 'lucide-react-native';
+import { X, Route, Trash2, MapPin, Plus } from 'lucide-react-native'; import { ChevronRight } from './icons/directional.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, space, radius, type as t, icon } from '../theme/tokens.ts';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
@@ -19,7 +19,7 @@ import { createRoutePlan, isStopNotInPlan, type CandidateStopInput, type RouteSt
 import { showAlert } from '../lib/showAlert.ts';
 import { fetchTripPlan } from '../features/trips/planning/tripPlan.ts';
 import { GlobalPlacePicker } from './selectors/GlobalPlacePicker.tsx';
-import type { Place } from '../lib/location/placeTypes.ts';
+import type { Place } from '../lib/location/placeTypes.ts'; import { codeText, tr } from '../i18n/index.ts';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -50,17 +50,17 @@ interface Props {
 // ── Style options ─────────────────────────────────────────────────────────────
 
 const STYLE_OPTIONS: Array<{ value: RouteStyle; label: string; emoji: string; desc: string }> = [
-  { value: 'nightlife',    label: 'Night Out',   emoji: '🎉', desc: 'Bars & clubs later in the evening' },
-  { value: 'scenic',       label: 'Scenic',       emoji: '🏛️', desc: 'Landmarks & attractions first' },
-  { value: 'foodie',       label: 'Food Crawl',   emoji: '🍜', desc: 'Restaurants & cafés optimized' },
-  { value: 'low_walking',  label: 'Low Walking',  emoji: '🚗', desc: 'Flag long legs for rideshare' },
-  { value: 'custom',       label: 'Custom',       emoji: '🗺️', desc: 'Nearest-neighbor, no adjustments' },
+  { value: 'nightlife',    label: tr('itinerary.nightOut'),   emoji: '🎉', desc: tr('itinerary.barsClubsLaterEvening') },
+  { value: 'scenic',       label: tr('itinerary.scenic'),       emoji: '🏛️', desc: tr('itinerary.landmarksAttractionsFirst') },
+  { value: 'foodie',       label: tr('itinerary.foodCrawl'),   emoji: '🍜', desc: tr('itinerary.restaurantsCafesOptimized') },
+  { value: 'low_walking',  label: tr('itinerary.lowWalking'),  emoji: '🚗', desc: tr('itinerary.flagLongLegsRideshare') },
+  { value: 'custom',       label: tr('itinerary.custom'),       emoji: '🗺️', desc: tr('itinerary.nearestNeighborNoAdjustments') },
 ];
 
 /** Says that stops are gone, never which ones, where, or through whom. One read of the plan can miss a stop, so it does not say for good. */
-const withdrawnNotice = (count: number) => (count === 1
-  ? 'A stop was removed from this route because it is not available in the plan right now. If it becomes available again, it goes back in its place.'
-  : `${count} stops were removed from this route because they are not available in the plan right now. Any that become available again go back in their places.`);
+const withdrawnNotice = (count: number) => (tr('itinerary.stopsWereRemovedFromRouteBecauseThey', { count }
+
+));
 
 const PLAN_REREAD_MS = 10_000;
 
@@ -206,17 +206,17 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
 
   const handleGenerate = useCallback(async () => {
     if (stops.length < 2) {
-      showAlert('Not enough stops', 'Add at least 2 stops to create a route.');
+      showAlert(tr('itinerary.notEnoughStops'), tr('itinerary.addLeast2StopsCreateRoute'));
       return;
     }
 
     const validStops = stops.filter((s) => s.lat != null && s.lng != null);
     const skipped    = stops.length - validStops.length;
     if (skipped > 0) {
-      showAlert('Missing locations', `${skipped} stop(s) are missing coordinates and will be skipped.`);
+      showAlert(tr('itinerary.missingLocations'), tr('itinerary.stopSMissingCoordinatesWillSkipped', { count: skipped }));
     }
     if (validStops.length < 2) {
-      showAlert('Not enough stops', 'At least 2 stops must have coordinates to create a route.');
+      showAlert(tr('itinerary.notEnoughStops'), tr('itinerary.atLeast2StopsMustHaveCoordinates'));
       return;
     }
 
@@ -246,20 +246,20 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
 
       if (route.warnings && route.warnings.length > 0) {
         showAlert(
-          'Route created',
-          route.warnings.join('\n') + '\n\nAll distances are approximate.',
-          [{ text: 'Got it', onPress: () => onRouteCreated(route) }],
+          tr('itinerary.routeCreated'),
+          tr('itinerary.allDistancesAreApproximate', { warnings: route.warnings.join('\n') }),
+          [{ text: tr('common.gotIt'), onPress: () => onRouteCreated(route) }],
         );
       } else {
         onRouteCreated(route);
       }
     } catch (e: unknown) {
       if (isStopNotInPlan(e)) {
-        showAlert('Route not created', (e as Error).message);
+        showAlert(tr('itinerary.routeNotCreated'), (e as Error).message);
         void dropStopsNotInPlan();
         return;
       }
-      showAlert('Error', e instanceof Error ? e.message : 'Failed to create route. Please try again.');
+      showAlert(tr('common.error'), e instanceof Error ? e.message : tr('itinerary.failedCreateRoutePleaseTryAgain'));
     } finally {
       setGenerating(false);
     }
@@ -272,9 +272,9 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
           <View style={styles.header}>
             <View style={styles.headerLeft}>
               <Route size={20} color={color.deep} />
-              <Text style={styles.headerTitle}>Build Route</Text>
+              <Text style={styles.headerTitle}>{tr('itinerary.buildRoute')}</Text>
             </View>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close route builder" onPress={onClose} hitSlop={12}>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('itinerary.closeRouteBuilder')} onPress={onClose} hitSlop={12}>
               <X size={22} color={color.mute} />
             </Pressable>
           </View>
@@ -283,46 +283,46 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
           </View>
 
           <ScrollView style={styles.body} contentContainerStyle={{ paddingBottom: 48 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-            <Text style={styles.sectionLabel}>Route name (optional)</Text>
+            <Text style={styles.sectionLabel}>{tr('itinerary.routeNameOptional')}</Text>
             <TextInput
               style={styles.nameInput}
               value={title}
               onChangeText={setTitle}
-              placeholder="e.g. Saturday Night Out"
+              placeholder={tr('itinerary.eGSaturdayNightOut')}
               placeholderTextColor={color.mute}
               maxLength={80}
             />
 
             {/* Start / End pins */}
-            <Text style={styles.sectionLabel}>Start point (optional)</Text>
+            <Text style={styles.sectionLabel}>{tr('itinerary.startPointOptional')}</Text>
             <Pressable style={styles.pinRow} disabled={generating} onPress={() => setStartPickerOpen(true)}>
               <MapPin size={15} color={startPin ? color.deep : color.mute} />
               <Text style={[styles.pinLabel, !startPin && styles.pinLabelPlaceholder]} numberOfLines={1}>
-                {startPin ? startPin.label : 'Set starting location'}
+                {startPin ? startPin.label : tr('itinerary.setStartingLocation')}
               </Text>
               <ChevronRight size={14} color={color.mute} />
             </Pressable>
             {startPin ? (
-              <Pressable accessibilityRole="button" accessibilityLabel="Clear start point" style={styles.clearPin} onPress={() => setStartPin(null)}>
-                <Text style={styles.clearPinText}>✕ Clear start point</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel={tr('itinerary.clearStartPoint')} style={styles.clearPin} onPress={() => setStartPin(null)}>
+                <Text style={styles.clearPinText}>{tr('itinerary.clearStartPoint2')}</Text>
               </Pressable>
             ) : null}
 
-            <Text style={styles.sectionLabel}>End point (optional)</Text>
+            <Text style={styles.sectionLabel}>{tr('itinerary.endPointOptional')}</Text>
             <Pressable style={styles.pinRow} disabled={generating} onPress={() => setEndPickerOpen(true)}>
               <MapPin size={15} color={endPin ? color.signal : color.mute} />
               <Text style={[styles.pinLabel, !endPin && styles.pinLabelPlaceholder]} numberOfLines={1}>
-                {endPin ? endPin.label : 'Set ending location'}
+                {endPin ? endPin.label : tr('itinerary.setEndingLocation')}
               </Text>
               <ChevronRight size={14} color={color.mute} />
             </Pressable>
             {endPin ? (
-              <Pressable accessibilityRole="button" accessibilityLabel="Clear end point" style={styles.clearPin} onPress={() => setEndPin(null)}>
-                <Text style={styles.clearPinText}>✕ Clear end point</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel={tr('itinerary.clearEndPoint')} style={styles.clearPin} onPress={() => setEndPin(null)}>
+                <Text style={styles.clearPinText}>{tr('itinerary.clearEndPoint2')}</Text>
               </Pressable>
             ) : null}
 
-            <Text style={styles.sectionLabel}>Route style</Text>
+            <Text style={styles.sectionLabel}>{tr('itinerary.routeStyle')}</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.styleRow}>
               {STYLE_OPTIONS.map((opt) => (
                 <Pressable
@@ -342,13 +342,13 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
             </ScrollView>
 
             <View style={styles.stopHeader}>
-              <Text style={styles.sectionLabel}>Stops ({stops.length})</Text>
-              <Text style={styles.stopHint}>Tap arrows to reorder</Text>
+              <Text style={styles.sectionLabel}>{tr('itinerary.stops', { count: stops.length })}</Text>
+              <Text style={styles.stopHint}>{tr('itinerary.tapArrowsToReorder')}</Text>
             </View>
 
             {stops.length === 0 && (
               <View style={styles.emptyStops}>
-                <Text style={styles.emptyStopsText}>No stops added. Come back from a place card or Discovery.</Text>
+                <Text style={styles.emptyStopsText}>{tr('itinerary.noStopsAddedComeBackFromPlace')}</Text>
               </View>
             )}
 
@@ -359,11 +359,11 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
                 </View>
                 <View style={styles.stopInfo}>
                   <Text style={styles.stopTitle} numberOfLines={1}>{stop.title}</Text>
-                  {stop.category ? <Text style={styles.stopCategory}>{stop.category}</Text> : null}
+                  {stop.category ? <Text style={styles.stopCategory}>{codeText(stop.category)}</Text> : null}
                 </View>
                 <View style={styles.stopActions}>
                   <Pressable
-                    accessibilityRole="button" accessibilityLabel={`Move stop ${idx + 1}, ${stop.title}, up`} accessibilityState={{ disabled: idx === 0 }} onPress={() => moveStop(idx, 'up')}
+                    accessibilityRole="button" accessibilityLabel={tr('itinerary.moveStopUp', { idx: idx + 1, title: stop.title })} accessibilityState={{ disabled: idx === 0 }} onPress={() => moveStop(idx, 'up')}
                     style={[styles.arrowBtn, idx === 0 && styles.arrowBtnDisabled]}
                     disabled={idx === 0}
                     hitSlop={6}
@@ -371,14 +371,14 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
                     <Text style={styles.arrowText}>▲</Text>
                   </Pressable>
                   <Pressable
-                    accessibilityRole="button" accessibilityLabel={`Move stop ${idx + 1}, ${stop.title}, down`} accessibilityState={{ disabled: idx === stops.length - 1 }} onPress={() => moveStop(idx, 'down')}
+                    accessibilityRole="button" accessibilityLabel={tr('itinerary.moveStopDown', { idx: idx + 1, title: stop.title })} accessibilityState={{ disabled: idx === stops.length - 1 }} onPress={() => moveStop(idx, 'down')}
                     style={[styles.arrowBtn, idx === stops.length - 1 && styles.arrowBtnDisabled]}
                     disabled={idx === stops.length - 1}
                     hitSlop={6}
                   >
                     <Text style={styles.arrowText}>▼</Text>
                   </Pressable>
-                  <Pressable accessibilityRole="button" accessibilityLabel={`Remove stop ${idx + 1}: ${stop.title}`} onPress={() => removeStop(stop.id)} hitSlop={8} style={styles.removeBtn}>
+                  <Pressable accessibilityRole="button" accessibilityLabel={tr('itinerary.removeStop', { idx: idx + 1, title: stop.title })} onPress={() => removeStop(stop.id)} hitSlop={8} style={styles.removeBtn}>
                     <Trash2 size={14} color={color.signal} />
                   </Pressable>
                 </View>
@@ -388,23 +388,23 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
             {/* Add a stop from search */}
             <Pressable style={styles.addStopBtn} disabled={generating} onPress={() => setAddStopPickerOpen(true)}>
               <Plus size={15} color={color.deep} />
-              <Text style={styles.addStopBtnText}>Add a stop</Text>
+              <Text style={styles.addStopBtnText}>{tr('itinerary.addAStop')}</Text>
             </Pressable>
 
             <View style={styles.approxNotice}>
               <Text style={styles.approxText}>
-                ℹ️ All walking distances and times are approximate (straight-line). No live routing provider is used.
+                {tr('itinerary.allWalkingDistancesTimesApproximate')}
               </Text>
             </View>
 
             <Pressable
               style={[styles.generateBtn, (generating || stops.length < 2) && styles.generateBtnDisabled]}
-              accessibilityRole="button" accessibilityLabel="Generate Route" accessibilityState={{ busy: generating, disabled: generating || stops.length < 2 }} onPress={handleGenerate}
+              accessibilityRole="button" accessibilityLabel={tr('itinerary.generateRoute')} accessibilityState={{ busy: generating, disabled: generating || stops.length < 2 }} onPress={handleGenerate}
               disabled={generating || stops.length < 2}
             >
               {generating
                 ? <ActivityIndicator color="#fff" />
-                : <Text style={styles.generateBtnText}>Generate Route</Text>
+                : <Text style={styles.generateBtnText}>{tr('itinerary.generateRoute')}</Text>
               }
             </Pressable>
           </ScrollView>
@@ -415,34 +415,34 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
         {startPickerOpen && (
           <GlobalPlacePicker
             visible
-            title="Set start point"
+            title={tr('itinerary.setStartPoint')}
             onSelect={handleSelectStart}
             onClose={() => setStartPickerOpen(false)}
             allowGPS
             usedFor="route_start"
-            placeholder="Search city or landmark…"
+            placeholder={tr('itinerary.searchCityOrLandmark')}
           />
         )}
         {endPickerOpen && (
           <GlobalPlacePicker
             visible
-            title="Set end point"
+            title={tr('itinerary.setEndPoint')}
             onSelect={handleSelectEnd}
             onClose={() => setEndPickerOpen(false)}
             allowGPS
             usedFor="route_end"
-            placeholder="Search city or landmark…"
+            placeholder={tr('itinerary.searchCityOrLandmark')}
           />
         )}
         {addStopPickerOpen && (
           <GlobalPlacePicker
             visible
-            title="Add a stop"
+            title={tr('itinerary.addAStop')}
             onSelect={handleAddStop}
             onClose={() => setAddStopPickerOpen(false)}
             allowGPS={false}
             usedFor="route_stop"
-            placeholder="Search restaurants, museums, bars…"
+            placeholder={tr('itinerary.searchRestaurantsMuseumsBars')}
           />
         )}
       </Modal>
@@ -479,7 +479,7 @@ const styles = StyleSheet.create({
   pinLabelPlaceholder: { color: color.mute },
   clearPin: { marginTop: 4 },
   clearPinText: { ...t.small, color: color.mute, fontSize: 12 },
-  styleRow: { gap: space.sm, paddingRight: space.md },
+  styleRow: { gap: space.sm, paddingEnd: space.md },
   styleChip: {
     minWidth: 90, borderRadius: radius.md, borderWidth: 1.5, borderColor: color.haze,
     backgroundColor: color.paperRaised, padding: space.md, alignItems: 'center',
@@ -513,7 +513,7 @@ const styles = StyleSheet.create({
   arrowBtn: { padding: 4 },
   arrowBtnDisabled: { opacity: 0.3 },
   arrowText: { fontSize: 12, color: color.ink },
-  removeBtn: { padding: 4, marginLeft: 4 },
+  removeBtn: { padding: 4, marginStart: 4 },
   addStopBtn: {
     flexDirection: 'row', alignItems: 'center', gap: space.sm,
     borderWidth: 1.5, borderColor: color.deep, borderStyle: 'dashed',

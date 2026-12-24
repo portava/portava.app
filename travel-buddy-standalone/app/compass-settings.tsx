@@ -17,15 +17,15 @@ import {
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ArrowLeft, MapPin, Compass, Bookmark, Clock,
+  MapPin, Compass, Bookmark, Clock,
   Users, Bell, RotateCcw, Building2,
-} from 'lucide-react-native';
+} from 'lucide-react-native'; import { ArrowLeft } from '../src/components/icons/directional';
 import { color, space, radius, type as t } from '../src/theme/tokens';
 import { useCompassSettings } from '../src/hooks/compass/useCompassSettings';
 import { SurfaceConsent } from '../src/features/eventMenu/SurfaceConsent';
 import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey';
 import { useMediaSurfaceActivity } from '../src/hooks/useMediaSurfaceActivity';
-import type { CompassSettings } from '../src/services/compass';
+import type { CompassSettings } from '../src/services/compass'; import { tr } from '../src/i18n/index.ts';
 
 // ── Setting row definition ────────────────────────────────────────────────────
 
@@ -39,50 +39,50 @@ interface SettingDef {
 const SETTINGS: SettingDef[] = [
   {
     key:         'use_location',
-    label:       'Use current location',
-    description: 'Compass uses your GPS to surface nearby picks.',
+    label:       tr('compass.useCurrentLocation'),
+    description: tr('compass.compassUsesGpsSurfaceNearbyPicks'),
     Icon:        MapPin,
   },
   {
     key:         'use_chosen_city',
-    label:       'Use chosen city',
-    description: 'Compass ranks picks based on the city you have selected.',
+    label:       tr('compass.useChosenCity'),
+    description: tr('compass.compassRanksPicksBasedCityHaveSelected'),
     Icon:        Building2,
   },
   {
     key:         'use_trip_data',
-    label:       'Use trip data',
-    description: 'Your upcoming and past trips inform which picks are relevant.',
+    label:       tr('compass.useTripData'),
+    description: tr('compass.yourUpcomingPastTripsInformWhichPicks'),
     Icon:        Compass,
   },
   {
     key:         'use_saved_items',
-    label:       'Use saved items',
-    description: 'Saved places and events help Compass understand your taste.',
+    label:       tr('compass.useSavedItems'),
+    description: tr('compass.savedPlacesEventsHelpCompassUnderstand'),
     Icon:        Bookmark,
   },
   {
     key:         'use_history',
-    label:       'Use event & trip history',
-    description: 'Places and events you have visited are excluded from picks.',
+    label:       tr('compass.useEventTripHistory'),
+    description: tr('compass.placesEventsHaveVisitedExcludedFrom'),
     Icon:        Clock,
   },
   {
     key:         'show_buddy_recommendations',
-    label:       'Show buddy recommendations',
-    description: 'Compass may suggest travel buddies that match your profile.',
+    label:       tr('compass.showBuddyRecommendations'),
+    description: tr('compass.compassMaySuggestTravelBuddiesMatch'),
     Icon:        Users,
   },
   {
     key:         'show_people_recommendations',
-    label:       'Show people recommendations',
-    description: 'Compass may suggest travellers to follow.',
+    label:       tr('compass.showPeopleRecommendations'),
+    description: tr('compass.compassMaySuggestTravellersFollow'),
     Icon:        Users,
   },
   {
     key:         'allow_smart_notifications',
-    label:       'Smart notifications',
-    description: 'Compass can send a nudge when a time-sensitive pick appears.',
+    label:       tr('compass.smartNotifications'),
+    description: tr('compass.compassCanSendNudgeWhenTimeSensitive'),
     Icon:        Bell,
   },
 ];
@@ -104,27 +104,27 @@ function CompassSettingsContent({ isVisible }: { isVisible: () => boolean }) {
   const handleToggle = useCallback(
     async (key: keyof CompassSettings, value: boolean) => {
       if (await updateSetting(key, value) === false)
-        Alert.alert('Check your settings', 'We could not confirm the change. Review the refreshed settings before trying again.');
+        Alert.alert(tr('compass.checkYourSettings'), tr('compass.weCouldNotConfirmChangeReviewRefreshed'));
     },
     [updateSetting],
   );
 
   async function handleReset() {
     Alert.alert(
-      'Reset personalisation',
-      'Clear recent context, learned category weights and ignored items? Your interests, data settings and feedback history will stay as they are.',
+      tr('compass.resetPersonalisation'),
+      tr('compass.clearRecentContextLearnedCategoryWeights'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Reset',
+          text: tr('common.reset'),
           style: 'destructive',
           onPress: async () => {
             const r = await resetPersonalisation();
             if (r === undefined) return;
             if (r) {
-              Alert.alert('Done', 'Compass personalisation has been reset.');
+              Alert.alert(tr('common.done'), tr('compass.compassPersonalisationHasBeenReset'));
             } else {
-              Alert.alert('Reset incomplete', 'Some data may already be cleared. Try resetting again.');
+              Alert.alert(tr('compass.resetIncomplete'), tr('compass.someDataMayAlreadyClearedTryResetting'));
             }
           },
         },
@@ -140,35 +140,35 @@ function CompassSettingsContent({ isVisible }: { isVisible: () => boolean }) {
           style={s.backBtn}
           onPress={() => router.back()}
           hitSlop={8}
-          accessibilityLabel="Back"
+          accessibilityLabel={tr('common.back')}
         >
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
-        <Text style={s.headerTitle}>Compass Settings</Text>
-        {saving && <ActivityIndicator accessibilityLabel="Saving changes" size="small" color={color.signal} style={s.spinner} />}
+        <Text style={s.headerTitle}>{tr('compass.compassSettings')}</Text>
+        {saving && <ActivityIndicator accessibilityLabel={tr('compass.savingChanges2')} size="small" color={color.signal} style={s.spinner} />}
       </View>
 
       <ScrollView
         contentContainerStyle={[s.content, { paddingBottom: insets.bottom + 32 }]}
         showsVerticalScrollIndicator={false}
       >
-        <Text style={s.sectionLabel}>Data use</Text>
+        <Text style={s.sectionLabel}>{tr('compass.dataUse')}</Text>
         <Text style={s.sectionDesc}>
-          Choose which signals Compass can use to personalise your recommendations.
-          All signals are processed on our servers — nothing is sold to third parties.
+          {tr('compass.chooseWhichSignalsCompassCanUsePersonalise')
+}
         </Text>
 
         <View style={s.card}>
           {loading ? (
             <View style={s.loadingRow}>
               <ActivityIndicator size="small" color={color.signal} />
-              <Text style={s.loadingText}>Loading settings…</Text>
+              <Text style={s.loadingText}>{tr('compass.loadingSettings')}</Text>
             </View>
           ) : !settings ? (
             <View style={s.loadingRow}>
-              <Text accessibilityLiveRegion="polite" style={s.loadingText}>Settings unavailable.</Text>
+              <Text accessibilityLiveRegion="polite" style={s.loadingText}>{tr('compass.settingsUnavailable')}</Text>
               <Pressable accessibilityRole="button" onPress={retry} disabled={saving} style={s.resetRow}>
-                <Text style={s.rowLabel}>Retry settings</Text>
+                <Text style={s.rowLabel}>{tr('compass.retrySettings')}</Text>
               </Pressable>
             </View>
           ) : (
@@ -202,14 +202,14 @@ function CompassSettingsContent({ isVisible }: { isVisible: () => boolean }) {
           <Pressable accessibilityRole="button" disabled={saving} style={s.resetRow}
             onPress={() => handleToggle('use_history', true)}>
             <View style={s.rowText}>
-              <Text style={s.rowLabel}>Confirm history setting</Text>
-              <Text style={s.rowDesc}>Save this default before choosing whether to share history with Pulse or Trips.</Text>
+              <Text style={s.rowLabel}>{tr('compass.confirmHistorySetting')}</Text>
+              <Text style={s.rowDesc}>{tr('compass.saveDefaultBeforeChoosingWhetherShare')}</Text>
             </View>
           </Pressable>
         )}
         {!loading && <SurfaceConsent historyEnabled={settings?.use_history === true && stored !== false}
           disabled={saving} runDecision={runDecision} />}
-        <Text style={s.sectionLabel}>Personalisation data</Text>
+        <Text style={s.sectionLabel}>{tr('compass.personalisationData')}</Text>
 
         <View style={s.card}>
           <Pressable accessibilityRole="button" disabled={saving || loading || !settings} style={s.resetRow} onPress={handleReset}>
@@ -217,10 +217,10 @@ function CompassSettingsContent({ isVisible }: { isVisible: () => boolean }) {
               <RotateCcw size={16} color={color.warn} />
             </View>
             <View style={s.rowText}>
-              <Text style={[s.rowLabel, { color: color.warn }]}>Reset personalisation</Text>
+              <Text style={[s.rowLabel, { color: color.warn }]}>{tr('compass.resetPersonalisation')}</Text>
               <Text style={s.rowDesc}>
-                Clears recent context, learned category weights and ignored items.
-                Keeps your interests, data settings and feedback history.
+                {tr('compass.clearsRecentContextLearnedCategoryWeights')
+}
               </Text>
             </View>
           </Pressable>
@@ -254,7 +254,7 @@ const s = StyleSheet.create({
     fontSize: 16,
   },
   spinner: {
-    marginLeft: space.sm,
+    marginStart: space.sm,
   },
   content: {
     paddingTop: space.xl,

@@ -181,7 +181,7 @@
  * Agenda items                   | events.ts GET+POST /events/:id/agenda-items | event_agenda_items                       | complete      | Host/cohost or RSVP'd attendee; GET lists ordered items
  */
 
-import { insertInAppNotice } from "../services/notifications/insertInAppNotice.js";
+import { insertInAppNotice } from "../services/notifications/insertInAppNotice.js"; import { noticeLocale, noticeLocales } from "../services/notifications/noticeLanguage.js"; import { SOURCE_LOCALE, requestLocale, tr, type ServerLocale } from "../i18n/index.js"; import type { StampAchievement } from "../services/notifications/NotificationTemplateService.js";
 import { readCountryScope, countryPatterns } from "../lib/destinationScope.js";
 import { sessionIdFromAccessToken } from "../lib/deviceSessionGate.js";
 import { legacyPage, recordCardAction, evidenceResponse, menuWriteContext } from "../lib/masterRanking/legacyEvidence.js";
@@ -215,7 +215,7 @@ import { readVerifiedAgeSignal } from "../lib/travelerVerification.js";
 import { tripKernelClient, executeTripCommand, TRIP_VERSION_RESPONSE_HEADER } from "../domain/trips/commands/tripKernel.js";
 import { isExcluded, readBlockExclusions, sendExclusionsUnavailable, readPairExclusion, type ExclusionSet } from "../lib/exclusionSet.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js"; // a person across a block keeps their row in an event list, without handle, name and photo
 import { appStorageUrlInfo } from "../lib/mediaUrl.js"; import { namesAnotherPersonsFile, isOwnStoredRef, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js"; import { COHOST_COVER_ACTION } from "../lib/sharedCover.js"; import { postMediaModerationHold, postMediaHoldRefusal } from "../lib/media/postMediaModerationHold.js"; // census-media MD269 (a), lead ruling D-82
-import { pushOfferWithdrawals } from "../lib/eventOfferWithdrawals.js"; import { sendPushWithRetry } from "../lib/pushWithRetry.js"; import { WAITLIST_OFFER_BODY, offerEventStands } from "../lib/pushRetrySafety.js"; import { pushWaitlistOffer } from "../lib/eventOfferPush.js"; import { readEveryRow } from "../lib/moderationCounts.js"; const ATTENDEE_ID_CHUNK = 100; // getAttendeeRecipients pages every RSVP (wave 5); same line: events.ts is cited by line
+import { pushOfferWithdrawals } from "../lib/eventOfferWithdrawals.js"; import { sendPushWithRetry } from "../lib/pushWithRetry.js"; import { offerEventStands } from "../lib/pushRetrySafety.js"; import { pushWaitlistOffer } from "../lib/eventOfferPush.js"; import { readEveryRow } from "../lib/moderationCounts.js"; const ATTENDEE_ID_CHUNK = 100; // getAttendeeRecipients pages every RSVP (wave 5); same line: events.ts is cited by line
 import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js";
 import {
   recordTrustEvent,
@@ -713,7 +713,7 @@ async function promoteNextWaitlisted(sc: any, eventId: string, req?: any): Promi
   }
 
   // Notify them — only now, because only now do they actually hold the offer.
-  await notifyWaitlistOffer(sc, eventId, userId, offerExpiresAt, req);
+  const locale = await noticeLocale(sc, userId); await notifyWaitlistOffer(sc, eventId, userId, offerExpiresAt, req, locale);
   // The push. It lives in lib/eventOfferPush.ts, so that the sweeper's two paths send the same one
   // (47-item check, D33-4; they used to send none). It goes to every phone that is still registered
   // to this person and to nobody else (D33-2, D33-6), and it honours their "plans" mute, push switch
@@ -724,7 +724,7 @@ async function promoteNextWaitlisted(sc: any, eventId: string, req?: any): Promi
   //
   //
   //
-  await pushWaitlistOffer(sc, eventId, userId, req?.log ?? logger, offerExpiresAt);
+  await pushWaitlistOffer(sc, eventId, userId, req?.log ?? logger, offerExpiresAt, locale);
   return { outcome: "promoted", userId };
 }
 
@@ -1771,7 +1771,7 @@ router.get("/events/joined", async (req, res) => {
   // cut into pages after that, so that a page that is not full is still the last one.
   const events = await openGoingEvents(req, res, sc, user, ids, null);
   if (!events) return; // the refusal is sent
-  const opened = new Set(events.map((e: any) => e.id as string)), rows = [...events.map((e: any) => formatEvent(e, user.id, { goingRsvp: true })), ...await closedButSharing(sc, user.id, ids.filter((id) => !opened.has(id)))];
+  const opened = new Set(events.map((e: any) => e.id as string)), rows = [...events.map((e: any) => formatEvent(e, user.id, { goingRsvp: true })), ...await closedButSharing(sc, user.id, ids.filter((id) => !opened.has(id)), requestLocale(req))];
   res.json({ events: rows.slice(offset, offset + limit), page, limit });
 });
 
@@ -2808,8 +2808,8 @@ router.patch("/events/:id", async (req, res) => {
         const recipients = await getAttendeeRecipients(sc, id);
         if (recipients.length > 0) {
           await sendPushWithRetry(sc, recipients, {
-            title: "Event updated",
-            body: `"${(updated as any).title}" has been updated — check the details.`,
+            title: (l) => tr(l, "eventNotices.updatedTitle"),
+            body: (l) => tr(l, "eventNotices.updatedBody", { event: eventName(l, updated) }),
             data: { eventId: id, type: "event_updated" },
           });
         }
@@ -2833,16 +2833,16 @@ router.patch("/events/:id", async (req, res) => {
           .not("confirmed_at", "is", null); if (confErr) { req.log?.warn({ err: confErr, eventId: id }, "review prompt: confirmed attendees unreadable — nobody was prompted"); return; }
         const mayHear = await whoMayHearOfEvent(sc, id, ((all as any[]) ?? []).map((r: any) => String(r.user_id))), confirmed = ((all as any[]) ?? []).filter((r: any) => mayHear.has(String(r.user_id)));
         if (confirmed.length > 0) {
-          const recipients = (confirmed as any[])
-            .map((r: any) => ({ userId: r.user_id as string, tokens: [r.profiles?.expo_push_token] }))
+          const locales = await noticeLocales(sc, confirmed.map((r: any) => String(r.user_id))), recipients = (confirmed as any[])
+            .map((r: any) => ({ userId: r.user_id as string, tokens: [r.profiles?.expo_push_token], locale: locales.get(r.user_id) }))
             .filter((r: any) => r.tokens[0]);
 
-          const eventTitle = (updated as any).title ?? "your event";
+          const eventTitle = (updated as any).title ?? "your event"; const title = (l: ServerLocale) => tr(l, "eventNotices.reviewTitle"), body = (l: ServerLocale) => tr(l, "eventNotices.reviewBody", { event: (updated as any).title ?? tr(l, "eventNotices.yourEvent") });
 
           if (recipients.length > 0) {
             await sendPushWithRetry(sc, recipients, {
-              title: "How was the event?",
-              body: `Leave a review for "${eventTitle}" — your feedback helps the community.`,
+              title,
+              body,
               data: {
                 type:       "review_prompt",
                 entityType: "event",
@@ -2860,8 +2860,8 @@ router.patch("/events/:id", async (req, res) => {
                 actor_id:   user.id,
                 event_type: "event.review_prompt",
                 category:   "plans",
-                title:      "How was the event?",
-                body:       `Leave a review for "${eventTitle}" — your feedback helps the community.`,
+                title:      title(locales.get(r.user_id) ?? SOURCE_LOCALE),
+                body:       body(locales.get(r.user_id) ?? SOURCE_LOCALE),
                 metadata: {
                   entityType: "event",
                   entityId:   id,
@@ -2933,8 +2933,8 @@ router.delete("/events/:id", async (req, res) => {
       const recipients = await getAttendeeRecipients(sc, id);
       if (recipients.length > 0) {
         await sendPushWithRetry(sc, recipients, {
-          title: "Event cancelled",
-          body: `"${(ev as any).title}" has been cancelled by the host.`,
+          title: (l) => tr(l, "eventNotices.cancelledTitle"),
+          body: (l) => tr(l, "eventNotices.cancelledBodyByHost", { event: eventName(l, ev) }),
           data: { eventId: id, type: "event_cancelled" },
         });
       }
@@ -3014,7 +3014,7 @@ router.post("/events/:id/rsvp", async (req, res) => {
       await offerSeatFreedBeforeQueueing(sc, id, req);
     }
 
-    res.status(202).json({ status: "waitlisted", message: "Event is full — you have been added to the waitlist" }); return;
+    res.status(202).json({ status: "waitlisted", message: tr(requestLocale(req), "checkIn.waitlisted") }); return;
   }
 
   const { error } = await sc.from("event_rsvps").upsert(
@@ -3105,13 +3105,13 @@ router.post("/events/:id/rsvp", async (req, res) => {
         const notifSvc = new NotificationService(sc);
         const notifRouter = new NotificationRouter(sc);
 
-        const notifyEarned = async (userStampId: string, location: string) => {
+        let language: Promise<ServerLocale> | undefined; const notifyEarned = async (userStampId: string, achievement: StampAchievement) => {
           const row = await notifSvc.create({
-            userId: user.id,
+            userId: user.id, locale: await (language ??= noticeLocale(sc, user.id)),
             eventType: "passport.stamp_earned",
             sourceType: "events",
             sourceId: id,
-            params: { location, stampId: userStampId },
+            params: { achievement, stampId: userStampId },
           });
           if (row) await notifRouter.route(row);
         };
@@ -3122,7 +3122,7 @@ router.post("/events/:id/rsvp", async (req, res) => {
           sourceType: "events",
           sourceId: id,
         });
-        if (r.awarded && r.userStampId) await notifyEarned(r.userStampId, "joining your first event");
+        if (r.awarded && r.userStampId) await notifyEarned(r.userStampId, "first_event_joined");
 
         // Event-category criteria stamps (data-driven; engine-flag + active gated).
         const { evaluateAndAwardCriteria } = await import("../lib/stamps/criteria/index.js");
@@ -3137,12 +3137,12 @@ router.post("/events/:id/rsvp", async (req, res) => {
         });
         for (const o of outcomes) {
           if (o.awarded && o.userStampId) {
-            const label =
-              o.slug === "event_regular" ? "being an event regular" :
-              o.slug === "foodie_explorer" ? "exploring food events" :
-              o.slug === "music_lover" ? "loving live music" :
-              o.slug === "outdoor_adventurer" ? "your outdoor adventures" : "joining an event";
-            await notifyEarned(o.userStampId, label);
+            const achievement =
+              o.slug === "event_regular" ? "event_regular" :
+              o.slug === "foodie_explorer" ? "food_events" :
+              o.slug === "music_lover" ? "live_music" :
+              o.slug === "outdoor_adventurer" ? "outdoors" : "event";
+            await notifyEarned(o.userStampId, achievement);
           }
         }
       } catch {}
@@ -3250,7 +3250,7 @@ router.post("/events/:id/join", async (req, res) => {
       await sc.from("events").update({ waitlist_count: seated.position }).eq("id", id);
       await offerSeatFreedBeforeQueueing(sc, id, req);
     }
-    res.status(202).json({ status: "waitlisted", message: "Event is full — you have been added to the waitlist" }); return;
+    res.status(202).json({ status: "waitlisted", message: tr(requestLocale(req), "checkIn.waitlisted") }); return;
   }
 
   // Check that adding this user won't exceed capacity (race-condition guard)
@@ -3267,7 +3267,7 @@ router.post("/events/:id/join", async (req, res) => {
         await recountEventWaitlist(sc, id, req);
         await offerSeatFreedBeforeQueueing(sc, id, req);
       }
-      res.status(202).json({ status: "waitlisted", message: "Event is full — you have been added to the waitlist" }); return;
+      res.status(202).json({ status: "waitlisted", message: tr(requestLocale(req), "checkIn.waitlisted") }); return;
     }
   }
 
@@ -3482,7 +3482,7 @@ router.post("/events/:id/waitlist", async (req, res) => {
   if (await isGoingAttendee(sc, id, user.id)) { sendError(res, "conflict", "You already have a place at this event."); return; }
   const seated = await addToEventWaitlist(sc, id, user.id);
   if (!seated.ok) { sendWaitlistFailure(req, res, id, "waitlist", seated); return; }
-  if (seated.alreadyPresent) { res.json({ position: seated.position, message: "Already on waitlist" }); return; }
+  if (seated.alreadyPresent) { res.json({ position: seated.position, message: tr(requestLocale(req), "checkIn.alreadyWaitlisted") }); return; }
 
   await sc.from("events").update({ waitlist_count: seated.position }).eq("id", id);
 
@@ -3703,8 +3703,8 @@ router.post("/events/:id/requests", async (req, res) => {
       const { data: hp, error: hpErr } = await sc.from("profiles").select("expo_push_token").eq("id", (ev as any).host_id).maybeSingle(); if (hpErr) req.log?.warn({ err: hpErr, eventId: id }, "join-request push: host token unreadable — not sent");
       if ((hp as any)?.expo_push_token) {
         await sendPushWithRetry(sc, { userId: (ev as any).host_id, tokens: [(hp as any).expo_push_token] }, {
-          title: "New join request",
-          body: `Someone wants to join "${(ev as any).title}"`,
+          title: (l) => tr(l, "eventNotices.joinRequestTitle"),
+          body: (l) => tr(l, "eventNotices.joinRequestBody", { event: eventName(l, ev) }),
           data: { eventId: id, type: "event_join_request" },
         });
       }
@@ -3879,10 +3879,10 @@ router.patch("/events/:id/requests/:userId", async (req, res) => {
       const { data: hp, error: hpErr } = await sc.from("profiles").select("expo_push_token").eq("id", userId).maybeSingle(); if (hpErr) req.log?.warn({ err: hpErr, eventId: id }, "request-decision push: requester token unreadable — not sent");
       if ((hp as any)?.expo_push_token && await mayStillHear(sc, id, userId) === true) { // not across a block with the host, nor out of the circle or trip the event is for by now
         await sendPushWithRetry(sc, { userId, tokens: [(hp as any).expo_push_token] }, {
-          title: action === "approve" ? "You're in! 🎉" : "Join request declined",
-          body: action === "approve"
-            ? `Your request to join "${(evData as any)?.title}" was approved.`
-            : `Your request to join "${(evData as any)?.title}" was declined.`,
+          title: (l) => tr(l, action === "approve" ? "eventNotices.joinApprovedTitle" : "eventNotices.joinDeclinedTitle"),
+          body: (l) => action === "approve"
+            ? tr(l, "eventNotices.joinApprovedBody", { event: eventName(l, evData) })
+            : tr(l, "eventNotices.joinDeclinedBody", { event: eventName(l, evData) }),
           data: { eventId: id, type: "event_request_decision", decision: action },
         });
       }
@@ -4421,7 +4421,7 @@ router.post("/events/:id/updates", async (req, res) => {
         if (recipients.length > 0) {
           const { data: ev, error: evErr } = await sc.from("events").select("title").eq("id", id).maybeSingle(); if (evErr) req.log?.warn({ err: evErr, eventId: id }, "event-update push: title unreadable — sent as \"Event\"");
           await sendPushWithRetry(sc, recipients, {
-            title: `Update: ${(ev as any)?.title ?? "Event"}`,
+            title: (l) => tr(l, "eventNotices.announcementTitle", { event: (ev as any)?.title ?? tr(l, "eventNotices.eventFirst") }),
             body,
             data: { eventId: id, type: "event_update" },
           });
@@ -5015,7 +5015,7 @@ router.post("/events/:id/publish", async (req, res) => {
           eventType: "passport.stamp_earned",
           sourceType: "events",
           sourceId: id,
-          params: { location: "hosting your first event", stampId: r.userStampId },
+          params: { achievement: "first_event_hosted", stampId: r.userStampId },
         });
         if (row) await notifRouter.route(row);
       }
@@ -5067,8 +5067,8 @@ router.post("/events/:id/cancel", async (req, res) => {
       const recipients = await getAttendeeRecipients(sc, id);
       if (recipients.length > 0) {
         await sendPushWithRetry(sc, recipients, {
-          title: "Event cancelled",
-          body: `"${(ev as any).title}" has been cancelled.`,
+          title: (l) => tr(l, "eventNotices.cancelledTitle"),
+          body: (l) => tr(l, "eventNotices.cancelledBody", { event: eventName(l, ev) }),
           data: { eventId: id, type: "event_cancelled" },
         });
       }
@@ -5116,8 +5116,8 @@ router.post("/events/:id/postpone", async (req, res) => {
       const recipients = await getAttendeeRecipients(sc, id);
       if (recipients.length > 0) {
         await sendPushWithRetry(sc, recipients, {
-          title: "Event postponed",
-          body: `"${(ev as any).title}" has been postponed. Stay tuned for updates.`,
+          title: (l) => tr(l, "eventNotices.postponedTitle"),
+          body: (l) => tr(l, "eventNotices.postponedBody", { event: eventName(l, ev) }),
           data: { eventId: id, type: "event_postponed" },
         });
       }
@@ -5212,8 +5212,8 @@ router.post("/events/:id/complete", async (req, res) => {
             .filter((r: any) => r.tokens[0]);
           if (recipients.length > 0) {
             await sendPushWithRetry(sc, recipients, {
-              title: "How was the event?",
-              body: `Leave a review for "${evData.title ?? "the event"}"`,
+              title: (l) => tr(l, "eventNotices.reviewTitle"),
+              body: (l) => tr(l, "eventNotices.reviewBodyShort", { event: eventName(l, evData) }),
               data: { eventId: id, type: "event_review_prompt" },
             });
           }
@@ -5254,12 +5254,12 @@ router.post("/events/:id/complete", async (req, res) => {
           stampsByUser.get(userId)!.push(slug);
         }
       }
-      await Promise.allSettled(
+      const locales = await noticeLocales(sc, [...stampsByUser.keys()]); await Promise.allSettled(
         [...stampsByUser.entries()].map(async ([uid, slugs]) => {
           const notifSvc    = new NotificationService(sc);
           const notifRouter = new NotificationRouter(sc);
           const row = await notifSvc.create({
-            userId:     uid,
+            userId:     uid, locale: locales.get(uid),
             eventType:  "passport.stamp_earned",
             sourceType: "events",
             sourceId:   id,
@@ -5475,8 +5475,8 @@ router.post("/events/:id/join-request", async (req, res) => {
       const { data: hp, error: hpErr } = await sc.from("profiles").select("expo_push_token").eq("id", (ev as any).host_id).maybeSingle(); if (hpErr) req.log?.warn({ err: hpErr, eventId: id }, "join-request push: host token unreadable — not sent");
       if ((hp as any)?.expo_push_token) {
         await sendPushWithRetry(sc, { userId: (ev as any).host_id, tokens: [(hp as any).expo_push_token] }, {
-          title: "New join request",
-          body: `Someone wants to join "${(ev as any).title}"`,
+          title: (l) => tr(l, "eventNotices.joinRequestTitle"),
+          body: (l) => tr(l, "eventNotices.joinRequestBody", { event: eventName(l, ev) }),
           data: { eventId: id, type: "event_join_request" },
         });
       }
@@ -5661,18 +5661,18 @@ router.post("/events/:id/invite", async (req, res) => {
   if (!await logEventActivity(sc, id, user.id, "user_invited", { inviteeId })) { sendError(res, "degraded_unavailable", "The invitation was not finished. Please invite this person again."); return; } // without its record the invitation does not count (inviterHadAuthority)
   void (async () => {
     try {
-      const [mayHear, inviteeProfile, inviterProfile] = await Promise.all([
+      const [mayHear, inviteeProfile, inviterProfile, locale] = await Promise.all([
         mayStillHear(sc, id, inviteeId), // not across a block with the host (a co-host may invite), nor out of the circle or trip of the event
         sc.from("profiles").select("expo_push_token").eq("id", inviteeId).maybeSingle(),
-        sc.from("profiles").select("handle").eq("id", user.id).maybeSingle(),
+        sc.from("profiles").select("handle").eq("id", user.id).maybeSingle(), noticeLocale(sc, inviteeId),
       ]);
       if (mayHear !== true) { if (mayHear) req.log?.warn({ eventId: id }, "invite: whether the invitee may hear of the event is unreadable — not told"); return; } if ((inviteeProfile as any).error) req.log?.warn({ err: (inviteeProfile as any).error, eventId: id }, "invite push: invitee token unreadable — not sent"); if ((inviteeProfile as any).data?.expo_push_token) {
-        await sendPushWithRetry(sc, { userId: inviteeId, tokens: [(inviteeProfile as any).data.expo_push_token] }, {
-          title: "You're invited!",
+        await sendPushWithRetry(sc, { userId: inviteeId, tokens: [(inviteeProfile as any).data.expo_push_token], locale }, {
+          title: tr(locale, "eventNotices.inviteTitle"),
           // Privacy: do not expose the event name on the lock screen — the
           // invitee has not yet accepted and the event may be invite-only.
           // Full detail loads after the user opens the app and re-fetches.
-          body: "You received an event invitation.",
+          body: tr(locale, "eventNotices.inviteBody"),
           data: { eventId: id, type: "event_invite", inviteId: (invite as any).id },
         });
       }
@@ -5682,9 +5682,9 @@ router.post("/events/:id/invite", async (req, res) => {
       const { NotificationService } = await import("../services/notifications/NotificationService.js");
       const notifSvc = new NotificationService(sc);
       if ((inviterProfile as any).error) req.log?.warn({ err: (inviterProfile as any).error, eventId: id }, "invite notification: inviter handle unreadable — named \"Someone\""); const inviterHandle = (inviterProfile as any).data?.handle;
-      const actorName = inviterHandle ? `@${inviterHandle}` : "Someone";
+      const actorName = inviterHandle ? `@${inviterHandle}` : tr(locale, "common.someone"); // without a name the template would not say that somebody invited them
       await notifSvc.create({
-        userId:     inviteeId,
+        userId:     inviteeId, locale,
         eventType:  "event.invite_received",
         sourceType: "events",
         sourceId:   id,
@@ -6399,7 +6399,7 @@ router.post("/events/:id/report", async (req, res) => {
     req.log.error({ err: error }, "report event"); sendError(res, "db_error", error.message); return;
   }
 
-  res.status(201).json({ ok: true, message: "Report submitted" });
+  res.status(201).json({ ok: true, message: tr(requestLocale(req), "checkIn.reported") });
 });
 
 // ── POST /api/events/:id/report-user/:userId ──────────────────────────────────
@@ -6442,7 +6442,7 @@ router.post("/events/:id/report-user/:userId", async (req, res) => {
     req.log.error({ err: error }, "report user in event"); sendError(res, "db_error", error.message); return;
   }
 
-  res.status(201).json({ ok: true, message: "Report submitted" });
+  res.status(201).json({ ok: true, message: tr(requestLocale(req), "checkIn.reported") });
 });
 
 // ── POST /api/events/:id/block-user/:userId ───────────────────────────────────
@@ -7599,17 +7599,17 @@ async function readWaitlistFlagForFreedSeat(sc: any, eventId: string, req?: any)
  * event_waitlist: the claim is the record, and a notice that cannot be written
  * neither undoes nor repeats the offer — it is logged at warn.
  */
-export async function notifyWaitlistOffer(sc: any, eventId: string, userId: string, offerExpiresAt: string, req?: any): Promise<boolean> {
+export async function notifyWaitlistOffer(sc: any, eventId: string, userId: string, offerExpiresAt: string, req?: any, locale?: ServerLocale): Promise<boolean> {
   const log = req?.log ?? logger;
   try {
     const { NotificationService } = await import("../services/notifications/NotificationService.js");
     const out = await new NotificationService(sc).createDetailed({
-      userId,
+      userId, locale,
       eventType: "event.waitlist_offer",
       category: "plans",
       priority: "important",
-      title: "A spot opened up!",
-      body: WAITLIST_OFFER_BODY,
+      title: (l) => tr(l, "eventNotices.spotOpenedTitle"),
+      body: (l) => tr(l, "eventNotices.spotOpenedBody"),
       actionUrl: `/event/${eventId}`,
       metadata: { eventId, offerExpiresAt },
       expiresAt: offerExpiresAt,
@@ -8145,7 +8145,7 @@ async function openGoingEvents(
  * installed apps too, and it leads nowhere: the event page stays closed. Left out are those that are over, as that screen
  * leaves out all that are over (a postponed one is not, whatever its old date), and those where the person has turned the sharing off.
  * One that was called off without an end is over as long after its start as in the lists. If the page still opens it to them, the row has its name. */
-async function closedButSharing(sc: any, userId: string, ids: string[]): Promise<Array<{ id: string; title: string }>> {
+async function closedButSharing(sc: any, userId: string, ids: string[], locale: ServerLocale): Promise<Array<{ id: string; title: string }>> {
   const at = Date.now(), rows: Array<{ id: string; title: string }> = [];
   for (let i = 0; i < ids.length; i += ATTENDEE_ID_CHUNK) {
     const some = ids.slice(i, i + ATTENDEE_ID_CHUNK);
@@ -8158,7 +8158,7 @@ async function closedButSharing(sc: any, userId: string, ids: string[]): Promise
       if (read.error || !Array.isArray(read.data)) throw new EventAccessUnavailableError(table, read.error ?? "no rows answered");
     }
     const shared = new Set(seats.data.map((r: any) => r.event_id)), turnedOff = new Set(off.data.map((r: any) => r.context_id));
-    const left = stored.data.filter((e: any) => shared.has(e.id) && !turnedOff.has(e.id) && !(e.state !== "draft" && isOver(e, at))), named = await calledOffButOpen(sc, userId, left); for (const e of left) rows.push({ id: e.id, title: named.has(e.id) ? e.title : "An event that is not open to you" });
+    const left = stored.data.filter((e: any) => shared.has(e.id) && !turnedOff.has(e.id) && !(e.state !== "draft" && isOver(e, at))), named = await calledOffButOpen(sc, userId, left); for (const e of left) rows.push({ id: e.id, title: named.has(e.id) ? e.title : tr(locale, "checkIn.closedEvent") });
   }
   return rows.sort((a, b) => (a.id < b.id ? -1 : 1)); // by id: the order says nothing about when the event is
 }
@@ -8203,3 +8203,6 @@ function isOver(e: any, at: number): boolean {
 /** For the host or a helper. It is the same for a block, an age or a missing check, so that it tells nothing about the person. */
 const approvalRefusal = (refused: EligibilityFail) => refused.unavailable
   ? "We could not check whether this person can join. Please try again." : "This request cannot be approved, because this person cannot join the event.";
+
+/** The title its host gave the event; without one the notice says "the event". */
+const eventName = (l: ServerLocale, event: unknown): string => (event as { title?: string | null } | null)?.title ?? tr(l, "eventNotices.theEvent");

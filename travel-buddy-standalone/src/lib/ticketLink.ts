@@ -12,9 +12,9 @@
  *      but never taken out. It now sends `null` — an explicit "no link" — in
  *      both cases.
  *   2. HOW A REFUSAL IS RECOGNISED. Every refusal about the link is 400
- *      `invalid_payload` with a message that begins "Ticket URL". The composer
- *      shows that message at the link field, with a way to remove the link,
- *      rather than as a general failure at the bottom of the sheet.
+ *      `invalid_payload` like many others, so its message tells it, in each
+ *      language the server answers in. The composer shows it at the link
+ *      field, with a way to remove the link, not at the bottom of the sheet.
  *   3. WHAT IS EVER OPENED. A link stored before the rule existed, or by
  *      another client, may carry any scheme. Only an https link is handed to
  *      the operating system: `javascript:` would run in the web build's own
@@ -23,12 +23,12 @@
  * Import-free so it runs under node:test.
  */
 
-/** Every link refusal the server sends begins with this (checkTicketUrl's messages). */
-export const TICKET_LINK_REFUSAL_PREFIX = 'Ticket URL';
+/** How the server's link refusals begin: checkTicketUrl's messages and their translations. ticketLink.test.ts compares them with the server's. */
+const TICKET_LINK_REFUSALS = ['Ticket URL', 'Liên kết vé', 'Trang bán vé', 'رابط التذاكر', 'موقع رابط التذاكر', 'يجب أن يكون رابط التذاكر']; // i18n-ignore: compared with the server's answer, never shown
 
 /** True when a failed save was refused because of the ticket link. */
 export function isTicketLinkRefusal(message: string | null | undefined): boolean {
-  return typeof message === 'string' && message.startsWith(TICKET_LINK_REFUSAL_PREFIX);
+  return typeof message === 'string' && TICKET_LINK_REFUSALS.some((start) => message.startsWith(start));
 }
 
 /**

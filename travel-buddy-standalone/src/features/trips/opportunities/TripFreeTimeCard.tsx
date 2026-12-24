@@ -24,9 +24,9 @@ import { color, space, radius, type as t, shadow } from '../../../theme/tokens.t
 import { failureLine } from '../../live/liveApi.ts';
 import {
   fetchFreedomWindows, fetchTripOpportunities, fetchBored, acceptOpportunity, writeLine,
-  tripClock, tripZoneNote,
+  tripClock, tripZoneNote, heldBackLine,
   type TripRead, type FreedomView, type OpportunitiesView, type BoredView, type TripExperience,
-} from './tripFreeTime.ts';
+} from './tripFreeTime.ts'; import { formatSpan, tr } from '../../../i18n/index.ts'; import { dotted, fromTo } from '../../../lib/inLine.ts';
 
 export function TripFreeTimeCard({ tripId }: { tripId: string }) {
   const [pilot,setPilot]=useState<Record<string,string>>({});
@@ -34,7 +34,7 @@ export function TripFreeTimeCard({ tripId }: { tripId: string }) {
   const [opps, setOpps] = useState<TripRead<OpportunitiesView> | undefined>(undefined);
   const [bored, setBored] = useState<TripRead<BoredView> | null>(null);
   const [asking, setAsking] = useState(false);
-  const [added, setAdded] = useState<Record<string, string>>({});
+  const [added, setAdded] = useState<Record<string, { text: string; /** In the plan now: nothing left to press. */ done: boolean }>>({});
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -65,7 +65,7 @@ export function TripFreeTimeCard({ tripId }: { tripId: string }) {
     setBusy(true);
     const r = await acceptOpportunity(tripId, e.id);
     setBusy(false);
-    setAdded((m) => ({ ...m, [e.id]: r.ok ? (r.value.duplicate ? 'Already in your plan.' : 'Added to your plan (tentative).') : writeLine(r) }));
+    setAdded((m) => ({ ...m, [e.id]: { text: r.ok ? (r.value.duplicate ? tr('tripLive.alreadyInYourPlan') : tr('tripLive.addedPlanTentative')) : writeLine(r), done: r.ok && !r.value.duplicate } }));
   }, [busy, tripId]);
 
   if (free?.state === 'off' && opps?.state !== 'ok') return null;
@@ -79,38 +79,38 @@ export function TripFreeTimeCard({ tripId }: { tripId: string }) {
     <View key={e.id} style={s.option} testID={`trip-${where}-option-${e.id}`}>
       <View style={{ flex: 1 }}>
         <Text style={s.optTitle}>{e.name}</Text>
-        <Text style={s.meta}>{hhmm(e.arriveAt)}–{hhmm(e.leaveBy)}{e.stayMinutes ? ` · ${e.stayMinutes} min there` : ''}</Text>
+        <Text style={s.meta}>{dotted(fromTo(hhmm(e.arriveAt), hhmm(e.leaveBy), '–'), !!e.stayMinutes && tr('tripLive.there', { span: formatSpan(e.stayMinutes, 'minute', 'short') }))}</Text>
         {e.explanation.slice(0, 1).map((x) => <Text key={x} style={s.meta}>{x}</Text>)}
-        {added[e.id] ? <Text style={s.note} testID={`trip-${where}-option-${e.id}-result`}>{added[e.id]}</Text> : null}
+        {added[e.id] ? <Text style={s.note} testID={`trip-${where}-option-${e.id}-result`}>{added[e.id].text}</Text> : null}
       </View>
-      {!added[e.id] || !added[e.id].startsWith('Added') ? (
-        <Pressable style={s.chip} disabled={busy} onPress={() => void add(e)} testID={`trip-${where}-option-${e.id}-add`}><Text style={s.chipText}>Add to plan</Text></Pressable>
+      {!added[e.id]?.done ? (
+        <Pressable style={s.chip} disabled={busy} onPress={() => void add(e)} testID={`trip-${where}-option-${e.id}-add`}><Text style={s.chipText}>{tr('tripLive.addToPlan')}</Text></Pressable>
       ) : null}
     </View>
   );
 
   return (
     <View style={s.wrap} testID="trip-free-time-card">
-      <View style={s.headRow}><Clock size={16} color={color.deep} /><Text style={s.title}>Free time</Text></View>
+      <View style={s.headRow}><Clock size={16} color={color.deep} /><Text style={s.title}>{tr('tripLive.freeTime')}</Text></View>
 
       {free === undefined ? <ActivityIndicator size="small" color={color.signal} testID="trip-free-loading" />
         : free.state === 'failed' ? (
           <View testID="trip-free-failed">
-            <Text style={s.error}>{failureLine(free.call, 'your free time')}</Text>
-            <Pressable onPress={() => void load()} testID="trip-free-retry"><Text style={s.action}>Try again</Text></Pressable>
+            <Text style={s.error}>{failureLine(free.call, tr('tripLive.yourFreeTime'))}</Text>
+            <Pressable onPress={() => void load()} testID="trip-free-retry"><Text style={s.action}>{tr('common.tryAgain')}</Text></Pressable>
           </View>
         ) : free.state === 'ok' ? (
           <>
-            {free.value.windows.length === 0 ? <Text style={s.detail} testID="trip-free-none">{free.value.reading || 'No free windows on this timeline.'}</Text> : null}
-            {free.value.conflicts.length > 0 ? <Text style={s.error} testID="trip-free-conflicts">{free.value.conflicts.length} timing conflict{free.value.conflicts.length === 1 ? '' : 's'} on this trip — free time around them may be wrong.</Text> : null}
+            {free.value.windows.length === 0 ? <Text style={s.detail} testID="trip-free-none">{free.value.reading || tr('tripLive.noFreeWindowsTimeline')}</Text> : null}
+            {free.value.conflicts.length > 0 ? <Text style={s.error} testID="trip-free-conflicts">{tr('tripLive.timingConflictsTripFreeTimeAroundThem', { count: free.value.conflicts.length })}</Text> : null}
             {zoneNote && free.value.windows.length > 0 ? <Text style={s.meta} testID="trip-free-zone">{zoneNote}</Text> : null}
             {free.value.windows.slice(0, 4).map((w) => {
               const p = byWindow.get(w.id);
               return (
                 <View key={w.id} style={s.window} testID={`trip-window-${w.id}`}>
-                  {pilot[w.id]&&<Pressable accessibilityRole="button" onPress={()=>router.push(pilot[w.id]==='gap'?{pathname:'/(rent-a-buddy)/marketplace-tools',params:{mode:'gaps',trip:tripId,window:w.id}} as any:'/(rent-a-buddy)/search' as any)}><Text style={s.action}>{pilot[w.id]==='gap'?'Plan a Buddy outing with a firm return':'Browse Buddies'}</Text></Pressable>}
-                  <Text style={s.optTitle}>{hhmm(w.beginsAt)}–{hhmm(w.endsAt)} · {w.durationMinutes} min{w.certified ? '' : ' (estimate)'}</Text>
-                  {w.requiredDestination ? <Text style={s.meta}>then be at your next commitment by {hhmm(w.requiredDestination.arriveBy)}</Text> : null}
+                  {pilot[w.id]&&<Pressable accessibilityRole="button" onPress={()=>router.push(pilot[w.id]==='gap'?{pathname:'/(rent-a-buddy)/marketplace-tools',params:{mode:'gaps',trip:tripId,window:w.id}} as any:'/(rent-a-buddy)/search' as any)}><Text style={s.action}>{pilot[w.id]==='gap'?tr('tripLive.planBuddyOutingFirmReturn'):tr('tripLive.browseBuddies')}</Text></Pressable>}
+                  <Text style={s.optTitle}>{dotted(fromTo(hhmm(w.beginsAt), hhmm(w.endsAt), '–'), `${formatSpan(w.durationMinutes, 'minute', 'short')}${w.certified ? '' : ` ${tr('tripLive.estimate')}`}`)}</Text>
+                  {w.requiredDestination ? <Text style={s.meta}>{tr('tripLive.thenNextCommitment', { hhmm: hhmm(w.requiredDestination.arriveBy) })}</Text> : null}
                   {opps?.state === 'ok' && opps.value.suppressed ? null : p ? p.executable.slice(0, 2).map(option('window')) : null}
                 </View>
               );
@@ -118,17 +118,17 @@ export function TripFreeTimeCard({ tripId }: { tripId: string }) {
           </>
         ) : null}
 
-      {opps?.state === 'failed' ? <Text style={s.error} testID="trip-opps-failed">{failureLine(opps.call, 'options for your free time')}</Text> : null}
+      {opps?.state === 'failed' ? <Text style={s.error} testID="trip-opps-failed">{failureLine(opps.call, tr('tripLive.optionsForYourFreeTime'))}</Text> : null}
       {opps?.state === 'ok' && opps.value.suppressed ? (
-        <Text style={s.detail} testID="trip-opps-suppressed">Suggestions are held back while the trip is in {opps.value.attentionMode.replace(/_/g, ' ').toLowerCase()} — {opps.value.reading}</Text>
+        <Text style={s.detail} testID="trip-opps-suppressed">{heldBackLine(opps.value)}</Text>
       ) : null}
 
       <Pressable style={s.goBtn} disabled={asking} onPress={() => void askBored()} testID="trip-bored">
-        <Sparkles size={12} color={color.onInk} /><Text style={s.goText}>I'm bored</Text>
+        <Sparkles size={12} color={color.onInk} /><Text style={s.goText}>{tr('tripLive.imBored')}</Text>
       </Pressable>
       {asking ? <ActivityIndicator size="small" color={color.signal} /> : null}
-      {bored?.state === 'failed' ? <Text style={s.error} testID="trip-bored-failed">{failureLine(bored.call, 'what you could do now')}</Text> : null}
-      {bored?.state === 'off' ? <Text style={s.detail} testID="trip-bored-off">This isn't switched on in this build.</Text> : null}
+      {bored?.state === 'failed' ? <Text style={s.error} testID="trip-bored-failed">{failureLine(bored.call, tr('tripLive.whatYouCouldDoNow'))}</Text> : null}
+      {bored?.state === 'off' ? <Text style={s.detail} testID="trip-bored-off">{tr('tripLive.thisIsntSwitchedBuild')}</Text> : null}
       {bored?.state === 'ok' ? (
         <View testID="trip-bored-answer">
           <Text style={s.detail}>{bored.value.readings.window}</Text>

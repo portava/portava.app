@@ -15,14 +15,14 @@ import { isResumableMediaUploadEnabled } from './uploadTransportFlag.ts';
 import { newClientEventId } from '../clientEventId.ts';
 import { captureObservedOwnerSnapshot } from '../observedOwnerSnapshot.ts';
 import { onDiscoveryScopeChange } from '../discoveryViewerScope.ts';
-import { createUploadLifetime, type UploadLifetime } from './uploadLifetime.ts';
+import { createUploadLifetime, type UploadLifetime } from './uploadLifetime.ts'; import { tr } from '../../i18n/index.ts'; import { readableError } from '../postcards.ts'; import { thrownMessage } from '../../lib/thrownMessage.ts';
 
-function messageOf(body: unknown, status: number): string {
-  const b = body as { message?: unknown; error?: unknown } | null;
-  if (typeof b?.message === 'string' && b.message && b.message !== b.error) return b.message;
-  if (typeof b?.error === 'string') return b.error;
-  return `Something went wrong (HTTP ${status}). Please try again.`;
-}
+/**
+ * What the composer shows for a refused step: the server's own sentence. A bare code
+ * ("rate_limited"), or an answer without words, gets one of the postcards service's
+ * own sentences instead.
+ */
+const messageOf = readableError;
 
 /** 2xx → data; no answer / 5xx / 408 / 429 → retryable; anything else → a refusal. */
 async function call<T>(
@@ -36,7 +36,7 @@ async function call<T>(
   try {
     r = await apiCall(method, path, body, lifetime);
   } catch (e) {
-    return { ok: false, retryable: true, message: e instanceof Error ? e.message : 'Network error' };
+    return { ok: false, retryable: true, message: thrownMessage(e) };
   }
   if (path.endsWith('/complete') && !acknowledgedPostcard(r.status, r.body)) {
     const b = r.body as Record<string, unknown> | null;
@@ -46,7 +46,7 @@ async function call<T>(
     const data = map((r.body ?? {}) as Record<string, unknown>);
     // A malformed 2xx from an idempotent step (the keyed shell, publication)
     // may still have committed: retry it rather than fail and withdraw it.
-    return data ? { ok: true, data } : { ok: false, retryable: path === '/api/postcards' || path.endsWith('/publish'), message: 'Unexpected response from the server.' };
+    return data ? { ok: true, data } : { ok: false, retryable: path === '/api/postcards' || path.endsWith('/publish'), message: tr('memories.unexpectedServerResponse') };
   }
   const wait = path.endsWith('/publish') && publicationWait(r.status, r.body);
   if (wait) return { ok: false, retryable: true, message: wait };
@@ -84,20 +84,20 @@ async function putWholeFile(
         (p) => onProgress(p.totalBytesExpectedToSend > 0 ? p.totalBytesSent / p.totalBytesExpectedToSend : 0),
       );
       const res = await task.uploadAsync();
-      if (!res) return { ok: false, status: null, message: 'Upload interrupted' };
-      return { ok: res.status >= 200 && res.status < 300, status: res.status, message: `Upload failed (HTTP ${res.status})` };
+      if (!res) return { ok: false, status: null, message: tr('memories.uploadInterrupted') };
+      return { ok: res.status >= 200 && res.status < 300, status: res.status, message: tr('memories.uploadFailedHttp', { status: res.status }) };
     }
     const r = await putPart(uploadUrl, file.slice(0, file.size), mimeType, (bytes) => onProgress(bytes / file.size), lifetime);
-    return { ok: r.status >= 200 && r.status < 300, status: r.status, message: `Upload failed (HTTP ${r.status})` };
+    return { ok: r.status >= 200 && r.status < 300, status: r.status, message: tr('memories.uploadFailedHttp', { status: r.status }) };
   } catch (e) {
-    return { ok: false, status: null, message: e instanceof Error ? e.message : 'Network error during upload' };
+    return { ok: false, status: null, message: e instanceof Error ? thrownMessage(e) : tr('memories.networkErrorDuringUpload') };
   }
 }
 
 async function deviceDeps(accountId?: string, jobId?: string): Promise<Omit<PipelineDeps, 'persist'>> {
   // Capture before any lazy import. Never let a refresh attach a new account.
   const owner = captureObservedOwnerSnapshot();
-  if (!owner || owner.ownerId !== accountId) throw new Error('Upload session unavailable');
+  if (!owner || owner.ownerId !== accountId) throw new Error('Upload session unavailable'); // i18n-ignore: ends the run of the queue, nobody reads it
   const lifetime = createUploadLifetime(owner, onDiscoveryScopeChange, jobId);
   const { supabase } = await import('../../lib/supabase.ts');
   const { data } = supabase.auth.onAuthStateChange(() => { if (!owner.isCurrent()) lifetime.cancel(); });
@@ -152,7 +152,7 @@ async function deviceDeps(accountId?: string, jobId?: string): Promise<Omit<Pipe
     publish: postId => call('POST', `/api/postcards/${encodeURIComponent(postId)}/publish`, {}, b => b.ok === true ? {} : null, lifetime),
     discardShell: async (postId) => {
       const result = await apiCall('DELETE', `/api/postcards/${encodeURIComponent(postId)}/draft`, undefined, cleanupLifetime);
-      if (result.status < 200 || result.status >= 300) throw new Error('Draft cleanup pending');
+      if (result.status < 200 || result.status >= 300) throw new Error('Draft cleanup pending'); // i18n-ignore: the pipeline catches it and tries again later
     },
     recordOutcome: async event => { const { deliverComposerOutcome } = await import('../composerOutcomeDelivery.ts'); return deliverComposerOutcome(owner, () => owner.isCurrent(), event); },
     finishLocalDraft: async job => {

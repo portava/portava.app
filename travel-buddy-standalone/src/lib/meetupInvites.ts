@@ -18,11 +18,11 @@ export interface InviteResultLike {
 export function summarizeInviteResult(r: InviteResultLike): string {
   const n = (a?: string[] | null) => (Array.isArray(a) ? a.length : 0);
   const parts: string[] = [];
-  parts.push(n(r.invited) > 0 ? `${n(r.invited)} invited` : 'Nobody new was invited');
-  if (n(r.skipped) > 0) parts.push(`${n(r.skipped)} already invited`);
-  if (n(r.ineligible) > 0) parts.push(`${n(r.ineligible)} can't be invited to this meetup`);
-  if (n(r.ageIneligible) > 0) parts.push(`${n(r.ageIneligible)} outside the age limit`);
-  return parts.join(' · ');
+  parts.push(n(r.invited) > 0 ? tr('meetups.invited', { count: n(r.invited) }) : tr('meetups.nobodyNewWasInvited'));
+  if (n(r.skipped) > 0) parts.push(tr('meetups.alreadyInvited', { count: n(r.skipped) }));
+  if (n(r.ineligible) > 0) parts.push(tr('meetups.cantInvitedMeetup', { count: n(r.ineligible) }));
+  if (n(r.ageIneligible) > 0) parts.push(tr('meetups.outsideTheAgeLimit', { count: n(r.ageIneligible) }));
+  return dotted(...parts);
 }
 
 export type InviteCandidateSource = 'trip' | 'circle' | 'friends';
@@ -71,12 +71,14 @@ export function notInvitedNotice(
   r: { inviteErrors?: string[] | null; ineligible?: string[] | null; ageIneligible?: string[] | null },
   nameOf: (id: string) => string | null | undefined,
 ): string | null {
-  if (r.inviteErrors?.length) return 'Your meetup was created, but no invitation was sent. Open the meetup to try again.';
+  if (r.inviteErrors?.length) return tr('meetups.yourMeetupCreatedButNoInvitationSent');
   const ids = [...new Set([...(r.ineligible ?? []), ...(r.ageIneligible ?? [])])];
   if (ids.length === 0) return null;
   const names = ids.map(nameOf).filter((n): n is string => Boolean(n));
   const unnamed = ids.length - names.length;
-  if (unnamed > 0) names.push(names.length === 0 ? `${unnamed} of the people you chose` : unnamed === 1 ? '1 other person' : `${unnamed} other people`);
-  const listed = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-  return `Your meetup was created, but ${listed} could not be invited to it.`;
+  if (unnamed > 0) names.push(names.length === 0 ? tr('meetups.ofPeopleChose', { count: unnamed }) : tr('meetups.otherPeople', { count: unnamed }));
+  const listed = formatList(names.map(isolate));
+  return tr('meetups.yourMeetupCreatedButCouldNotInvited', { listed });
 }
+
+import { formatList, isolate, tr } from '../i18n/index.ts'; import { dotted } from './inLine.ts';

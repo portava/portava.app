@@ -16,7 +16,7 @@ import React, { useState } from 'react';
 import { View, Text, Pressable, StyleSheet, Alert, ActivityIndicator } from 'react-native';
 import {
   approvePendingTag, declinePendingTag, pendingTagLine, type PendingTag,
-} from '../services/tagging.ts';
+} from '../services/tagging.ts'; import { tr } from '../i18n/index.ts';
 
 interface Props {
   tags: readonly PendingTag[];
@@ -33,20 +33,20 @@ export function PendingTagInbox({ tags, onAnswered }: Props) {
     const res = approve ? await approvePendingTag(tag.id) : await declinePendingTag(tag.id);
     setBusy(null);
     if (res.ok) onAnswered(tag.id);
-    else Alert.alert(approve ? 'Could not approve' : 'Could not decline', res.error ?? 'Please try again.');
+    else Alert.alert(approve ? tr('ui.couldNotApprove') : tr('ui.couldNotDecline'), res.error ?? tr('common.pleaseTryAgain'));
   };
 
   if (tags.length === 0) {
     return (
       <View style={styles.wrap} testID="pending-tag-inbox-empty">
-        <Text style={styles.empty}>No tags are waiting for your approval.</Text>
+        <Text style={styles.empty}>{tr('ui.noTagsWaitingApproval')}</Text>
       </View>
     );
   }
 
   return (
     <View style={styles.wrap} testID="pending-tag-inbox">
-      <Text style={styles.heading}>Waiting for your approval</Text>
+      <Text style={styles.heading}>{tr('ui.waitingForYourApproval')}</Text>
       {tags.map((t) => (
         <View key={t.id} style={styles.row} testID={`pending-tag-${t.id}`}>
           <Text style={styles.line} numberOfLines={2}>{pendingTagLine(t)}</Text>
@@ -58,21 +58,21 @@ export function PendingTagInbox({ tags, onAnswered }: Props) {
                 onPress={() => answer(t, true)}
                 disabled={busy !== null}
                 accessibilityRole="button"
-                accessibilityLabel={`Approve: ${pendingTagLine(t)}`}
+                accessibilityLabel={tr('ui.approve', { pendingTagLine: pendingTagLine(t) })}
                 testID={`pending-tag-approve-${t.id}`}
                 style={styles.btn}
               >
-                <Text style={styles.btnText}>Approve</Text>
+                <Text style={styles.btnText}>{tr('common.approve')}</Text>
               </Pressable>
               <Pressable
                 onPress={() => answer(t, false)}
                 disabled={busy !== null}
                 accessibilityRole="button"
-                accessibilityLabel={`Decline: ${pendingTagLine(t)}`}
+                accessibilityLabel={tr('ui.decline', { pendingTagLine: pendingTagLine(t) })}
                 testID={`pending-tag-decline-${t.id}`}
                 style={styles.btn}
               >
-                <Text style={styles.btnText}>Decline</Text>
+                <Text style={styles.btnText}>{tr('common.decline')}</Text>
               </Pressable>
             </View>
           )}

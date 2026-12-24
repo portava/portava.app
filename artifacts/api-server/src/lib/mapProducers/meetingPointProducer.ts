@@ -71,7 +71,7 @@ import {
   type MapObject,
   type PrivacyClass,
 } from "../mapObjects.js";
-import type { BBox } from "../mapAggregation.js";
+import type { BBox } from "../mapAggregation.js"; import { SOURCE_LOCALE, tr, type ServerLocale } from "../../i18n/index.js";
 import { planScopeAdmitsCrew } from "../../domain/trips/policies/privateAnchorAccess.js"; import { closedGemCopies } from "../../services/hiddenGems/gemPlanItems.js"; import { withPlanTimesOfTrips } from "../../server/trips/planItemTimes.js"; import { canBegin, type ItemTime } from "../../domain/trips/services/PlanItemTime.js";
 
 export const MEETING_POINT_PRIVACY_CLASS: PrivacyClass = "place_level";
@@ -149,7 +149,7 @@ function joinParts(parts: (string | null | undefined)[], sep: string): string | 
  */
 export function projectMeetingPoint(
   item: MeetingPointItemLike,
-  opts: { now: number },
+  opts: { now: number; locale?: ServerLocale },
 ): { object: MapObject; skipped?: undefined } | { object?: undefined; skipped: MeetingPointSkipReason } {
   if (!item || item.category !== "meeting_point") return { skipped: "not_meeting_point" };
   if (item.removed_at != null) return { skipped: "removed" };
@@ -178,7 +178,7 @@ export function projectMeetingPoint(
       id: `meeting_point:${item.id}`,
       kind: "meeting_point",
       geometry: point(lat, lng),
-      title: item.title && String(item.title).trim() !== "" ? String(item.title) : "Meeting point",
+      title: item.title && String(item.title).trim() !== "" ? String(item.title) : tr(opts.locale ?? SOURCE_LOCALE, "map.meetingPoint"),
       subtitle: joinParts([item.location_name, whenLabel(item.starts_at)], " · ") ?? undefined,
       // A plan is not an observation of conditions at the place: no observedAt,
       // no freshness, no confidence (§37). The TTL is the plan's own clock.
@@ -274,7 +274,7 @@ async function loadParticipantTripIds(sc: any, viewerId: string): Promise<string
 export async function readMeetingPoints(
   sc: any,
   viewerId: string,
-  opts: { bbox: BBox; now: number },
+  opts: { bbox: BBox; now: number; locale?: ServerLocale },
 ): Promise<MeetingPointReadResult> {
   const report = emptyReport();
 
@@ -343,7 +343,7 @@ export async function readMeetingPoints(
         continue;
       }
     }
-    const projected = projectMeetingPoint(item, { now: opts.now });
+    const projected = projectMeetingPoint(item, { now: opts.now, locale: opts.locale });
     if (projected.skipped) { report.skipped[projected.skipped] += 1; continue; }
     points.push(projected.object);
   }

@@ -2,11 +2,11 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Platform } from 'react-native';
 import { router } from 'expo-router';
 import { showAlert } from '../../lib/showAlert.ts';
-import { currentAccountKey } from '../../services/observedOwnerSnapshot.ts';
+import { currentAccountKey } from '../../services/observedOwnerSnapshot.ts'; import { tr } from '../../i18n/index.ts';
 
 /** For the sign shown while `checking`. */
-export const SAFE_RETURN_CHECKING = 'Checking Safe Return…';
-const SAFE_RETURN_STILL_CHECKING = 'Still checking…';
+export const SAFE_RETURN_CHECKING = tr('safety.checkingSafeReturn');
+const SAFE_RETURN_STILL_CHECKING = tr('safety.stillChecking');
 
 /** iOS can lose an alert that is raised while the setup form is still closing. */
 const AFTER_FORM_MS = 400;
@@ -15,8 +15,8 @@ const AFTER_FORM_MS = 400;
 function tellTimer(title: string, message: string, onAnswered: () => void) {
   // Not `setup=1`: that would check for a timer again.
   showAlert(title, message, [
-    { text: 'Close', style: 'cancel', onPress: onAnswered },
-    { text: 'View timer', onPress: () => { onAnswered(); router.push('/safety-history' as any); } },
+    { text: tr('common.close'), style: 'cancel', onPress: onAnswered },
+    { text: tr('safety.viewTimer'), onPress: () => { onAnswered(); router.push('/safety-history' as any); } },
   ]);
 }
 
@@ -81,13 +81,13 @@ export function useSafeReturnSetup(onTimer?: () => void) {
       const answered = () => { telling.current = false; };
       telling.current = true;
       if (checkingNow.current) {
-        tellTimer('You already have a Safe Return timer', 'It is running, or its check-in was missed. No new timer was set up.', answered);
+        tellTimer(tr('safety.youAlreadyHaveSafeReturnTimer'), tr('safety.itRunningCheckMissedNoNewTimer'), answered);
         return;
       }
       // Also called for an older timer that a repeated check in the open form found, so nothing says "new".
       const account = currentAccountKey();
       setTimeout(() => {
-        if (currentAccountKey() === account) tellTimer('You have a Safe Return timer', 'It was started now or earlier. View it to check its current status.', answered);
+        if (currentAccountKey() === account) tellTimer(tr('safety.youHaveSafeReturnTimer'), tr('safety.itStartedNowEarlierViewCheckCurrent'), answered);
         else answered();
       }, AFTER_FORM_MS);
     },

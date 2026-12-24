@@ -14,7 +14,7 @@ import {
   respondToFollowRequest,
 } from '../src/services/follows';
 import type { FollowRequest } from '../src/services/follows';
-import { useNavBarScrollHandler, NavBarFiller } from '../src/hooks/useNavBarCollapse';
+import { useNavBarScrollHandler, NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { tr } from '../src/i18n/index.ts';
 
 export default function FollowRequestsScreen() {
   const [requests, setRequests] = useState<FollowRequest[]>([]);
@@ -40,7 +40,7 @@ export default function FollowRequestsScreen() {
     const res = await respondToFollowRequest(requester.requestId, action);
     setResponding(null);
     if (!res.ok) {
-      Alert.alert('Error', `Could not ${action} request. Please try again.`);
+      Alert.alert(tr('common.error'), action === 'accept' ? tr('circle.couldNotAcceptRequest') : tr('circle.couldNotDeclineRequest'));
       return;
     }
     // Remove the handled request from the list
@@ -49,20 +49,20 @@ export default function FollowRequestsScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <AppHeader variant="detail" title="Follow Requests" onBack={router.back} />
+      <AppHeader variant="detail" title={tr('circle.followRequests')} onBack={router.back} />
       {loading ? (
         <View style={s.center}>
           <ActivityIndicator color={color.signal} />
         </View>
       ) : loadFailed && requests.length === 0 ? (
         <View style={s.center} testID="follow-requests-load-error">
-          <ErrorState message="Your follow requests could not be loaded." onRetry={() => { void load(); }} />
+          <ErrorState message={tr('circle.yourFollowRequestsCouldNotLoaded')} onRetry={() => { void load(); }} />
         </View>
       ) : requests.length === 0 ? (
         <View style={s.center}>
           <UserCheck size={32} color={color.haze} />
-          <Text style={s.empty}>No pending requests</Text>
-          <Text style={s.emptySub}>When someone requests to follow you, they'll appear here.</Text>
+          <Text style={s.empty}>{tr('circle.noPendingRequests')}</Text>
+          <Text style={s.emptySub}>{tr('circle.whenSomeoneRequestsFollowTheyllAppear')}</Text>
         </View>
       ) : (
         <FlatList
@@ -90,7 +90,7 @@ export default function FollowRequestsScreen() {
                   />
                   <View style={{ flex: 1 }}>
                     <Text style={s.name} numberOfLines={1}>
-                      {item.name ?? item.handle ?? 'Unknown'}
+                      {item.name ?? item.handle ?? tr('common.unknown')}
                     </Text>
                     {item.handle ? (
                       <Text style={s.handle} numberOfLines={1}>@{item.handle}</Text>
@@ -102,21 +102,21 @@ export default function FollowRequestsScreen() {
                     style={[s.btn, s.acceptBtn, isResponding && s.btnDisabled]}
                     onPress={() => handleRespond(item, 'accept')}
                     disabled={isResponding}
-                    accessibilityLabel={`Accept follow request from ${item.handle ?? item.name}`}
+                    accessibilityLabel={tr('circle.acceptFollowRequestFrom', { handle: (item.handle ?? item.name) ?? '' })}
                   >
                     {isResponding ? (
                       <ActivityIndicator size="small" color="#fff" />
                     ) : (
-                      <Text style={s.acceptText}>Accept</Text>
+                      <Text style={s.acceptText}>{tr('common.accept')}</Text>
                     )}
                   </Pressable>
                   <Pressable
                     style={[s.btn, s.declineBtn, isResponding && s.btnDisabled]}
                     onPress={() => handleRespond(item, 'decline')}
                     disabled={isResponding}
-                    accessibilityLabel={`Decline follow request from ${item.handle ?? item.name}`}
+                    accessibilityLabel={tr('circle.declineFollowRequestFrom', { handle: (item.handle ?? item.name) ?? '' })}
                   >
-                    <Text style={s.declineText}>Decline</Text>
+                    <Text style={s.declineText}>{tr('common.decline')}</Text>
                   </Pressable>
                 </View>
               </View>

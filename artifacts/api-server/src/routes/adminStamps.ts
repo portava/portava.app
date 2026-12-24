@@ -23,7 +23,7 @@ import { logAdminAccess, accessReason } from "../lib/adminAudit.js";  import { a
 import { z } from "zod";
 import { sendError } from "../lib/http.js";
 import { awardStamp, revokeStamp, restoreStamp } from "../services/passport/StampAwardEngine.js";
-import { stampEarnedLocationText } from "../services/passport/nonPresenceStampAwards.js"; import { decidePresenceAward, presenceEvidenceSchema, refusePresenceAward } from "../services/passport/presenceAwardEvidence.js";
+import { stampEarnedFor } from "../services/passport/nonPresenceStampAwards.js"; import { decidePresenceAward, presenceEvidenceSchema, refusePresenceAward } from "../services/passport/presenceAwardEvidence.js";
 import { NotificationService } from "../services/notifications/NotificationService.js";
 import { NotificationRouter as NotifRouter } from "../services/notifications/NotificationRouter.js";
 import { queryStampWorkerHealth, evaluateCurrentWorkerHealth } from "../lib/stamps/generationWorker.js";
@@ -230,7 +230,7 @@ router.post("/admin/stamps/award", async (req, res) => {
             // OD-1012-STAMP-3: describe the achievement. A planning or
             // contribution stamp never names the place it was handed (the
             // engine did not store it either); a presence stamp still does.
-            location: stampEarnedLocationText(
+            ...stampEarnedFor(
               parsed.data.definitionSlug,
               { city: decided.input.city, country: decided.input.country },
               result.definitionName,

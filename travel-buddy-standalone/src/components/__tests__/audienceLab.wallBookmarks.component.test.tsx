@@ -88,6 +88,6 @@ it('retires a mounted card and ignores the old save while the new traveler saves
   expect(mockSaves).toEqual(['pending']);
   await act(async () => resolveFirst({ ok: true }));
   expect(screen.getAllByText('Saved')).toHaveLength(1);
-  expect(screen.getByText('Saved by 1 travelers')).toBeTruthy();
+  expect(screen.getByText('Saved by 1 traveler')).toBeTruthy();
   await view.unmount();
 });

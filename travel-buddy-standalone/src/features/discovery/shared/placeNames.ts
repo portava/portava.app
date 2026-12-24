@@ -8,7 +8,7 @@
  * links), and one the server does not know is `missing`.
  */
 import { useEffect, useState } from 'react';
-import { readDiscoveryJson, type ApiRead } from './discoveryApi.ts';
+import { readDiscoveryJson, type ApiRead } from './discoveryApi.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface PlaceName { name: string; category: string | null }
 
@@ -28,10 +28,10 @@ export type PlaceNameState = { state: 'loading' } | Awaited<ReturnType<typeof fe
 export function placeLabel(s: PlaceNameState): string {
   switch (s.state) {
     case 'ok': return s.data.name;
-    case 'loading': return 'Loading place…';
-    case 'missing': return 'A place that is no longer listed';
-    case 'off': return 'Place';
-    default: return 'Place (name unavailable)';
+    case 'loading': return tr('discovery.loadingPlace');
+    case 'missing': return tr('discovery.aPlaceNoLongerListed');
+    case 'off': return tr('discovery.place');
+    default: return tr('discovery.placeNameUnavailable');
   }
 }
 

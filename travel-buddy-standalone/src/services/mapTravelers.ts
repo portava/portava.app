@@ -6,7 +6,7 @@
  * here are already safe to render as-is.
  */
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts'; import { inOurWords } from '../lib/errorCopy.ts';
 
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -38,9 +38,9 @@ export async function getMapTravelers(
   lng: number,
   radiusKm = 50,
 ): Promise<{ ok: true; data: MapTraveler[] } | { ok: false; error: string }> {
-  if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'Not configured' };
+  if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: tr('circle.notConfigured') };
   const token = await freshToken();
-  if (!token) return { ok: false, error: 'Not authenticated' };
+  if (!token) return { ok: false, error: tr('ui.notAuthenticated') };
 
   const params = new URLSearchParams({
     lat: String(lat),
@@ -54,11 +54,11 @@ export async function getMapTravelers(
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, error: (body as any).message ?? `Request failed (${res.status})` };
+      return { ok: false, error: (body as any).message ?? tr('circle.requestFailed', { status: res.status }) };
     }
     const body = (await res.json()) as { travelers?: MapTraveler[] };
     return { ok: true, data: Array.isArray(body.travelers) ? body.travelers : [] };
   } catch (e: any) {
-    return { ok: false, error: e?.message ?? 'Network error' };
+    return { ok: false, error: inOurWords(e?.message ?? tr('common.networkError')) };
   }
 }

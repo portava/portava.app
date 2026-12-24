@@ -191,7 +191,7 @@ async function apiGet<T>(path: string, context?: OwnedApiContext): Promise<ApiRe
       const res = await fetchOwnedApi('/api' + path, context);
       if (res.ok) return {ok:true, data:await res.json() as T};
     } catch { /* The account or the request may have ended. */ }
-    return {ok:false, message:'Could not verify this read.'};
+    return {ok:false, message:tr('stamps.couldNotVerifyRead')};
   }
   const token = await freshToken();
   if (!token) return { ok: false, message: 'Not authenticated' };
@@ -205,7 +205,7 @@ async function apiGet<T>(path: string, context?: OwnedApiContext): Promise<ApiRe
     }
     return { ok: true, data: await res.json() };
   } catch (e) {
-    return { ok: false, message: e instanceof Error ? e.message : 'Network error' };
+    return { ok: false, message: e instanceof Error ? e.message : tr('common.networkError') };
   }
 }
 
@@ -225,7 +225,7 @@ async function apiPost<T>(path: string, body: unknown): Promise<ApiResult<T>> {
     if (res.status === 204) return { ok: true, data: {} as T };
     return { ok: true, data: await res.json() };
   } catch (e) {
-    return { ok: false, message: e instanceof Error ? e.message : 'Network error' };
+    return { ok: false, message: e instanceof Error ? e.message : tr('common.networkError') };
   }
 }
 
@@ -253,13 +253,13 @@ async function apiPatch<T>(path: string, body: object, context?: OwnedApiContext
     if (res.status === 204) return { ok: true, data: {} as T };
     return { ok: true, data: await res.json() };
   } catch (e) {
-    return { ok: false, message: e instanceof Error ? e.message : 'Network error' };
+    return { ok: false, message: e instanceof Error ? e.message : tr('common.networkError') };
   }
 }
 
 export { mapStamp, mapDefinition } from './passportStampMappers.ts';
 import { mapStamp } from './passportStampMappers.ts';
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts';
 
 function mapMemory(r: any): PassportMemory {
   return {
@@ -309,7 +309,7 @@ export async function getMyPassportStamps(filters?: {
   if (context) {
     const rows = res.data?.stamps;
     const seen = new Set<string>();
-    const invalid = {ok:false as const, message:'Could not verify stamp visibility.'};
+    const invalid = {ok:false as const, message:tr('stamps.couldNotVerifyStampVisibility')};
     if (!Array.isArray(rows) || rows.length > 100) return invalid;
     for (const row of rows) {
       if (typeof row?.id !== 'string' || !row.id.trim() || seen.has(row.id) ||

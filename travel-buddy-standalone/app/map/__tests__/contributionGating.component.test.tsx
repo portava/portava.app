@@ -11,7 +11,7 @@ jest.mock('@react-navigation/native', () => ({ ...jest.requireActual('@react-nav
  * (2216_map_observations.sql), and capture additionally requires
  * `intel_capture_quick_signal` — with either off, `POST /api/map/observations`
  * answers HTTP 200 `{ ok: true, accepted: 0, enabled: false }` and the client
- * prints "Reporting is not switched on here yet, so Your report was not
+ * prints "Reporting is not switched on here yet, so your report was not
  * recorded." AFTER the user has already answered the prompt.
  *
  * ## What this file pins

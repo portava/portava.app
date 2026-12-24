@@ -16,7 +16,7 @@ import {
 import { CachedImage } from '../CachedImage.tsx';
 import { Lock, Calendar, Clock } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow } from '../../theme/tokens.ts';
-import { requestToJoinEvent } from '../../services/events.ts';
+import { requestToJoinEvent } from '../../services/events.ts'; import { isolate, tr } from '../../i18n/index.ts'; import { trx } from '../../i18n/rich.ts';
 
 /** Minimal safe fields returned by the private-event sentinel. */
 export interface PrivateEventPreview {
@@ -51,7 +51,7 @@ export function PrivateEventCard({ event, onRequestSent }: Props) {
   const [pending, setPending] = useState(event.myJoinRequestStatus === 'pending');
   const [busy, setBusy] = useState(false);
 
-  const hostLine = event.hostDisplayName ?? (event.hostHandle ? `@${event.hostHandle}` : 'Unknown host');
+  const hostLine = event.hostDisplayName ?? (event.hostHandle ? `@${event.hostHandle}` : tr('events.unknownHost'));
   const hostHandle = event.hostHandle ? `@${event.hostHandle}` : null;
 
   async function handleRequest() {
@@ -76,7 +76,7 @@ export function PrivateEventCard({ event, onRequestSent }: Props) {
           <CachedImage
             source={{ uri: event.coverImageUrl }}
             style={s.coverImage}
-            accessibilityLabel="Event cover"
+            accessibilityLabel={tr('events.eventCover')}
           />
         ) : (
           <View style={[s.coverImage, s.coverFallback]}>
@@ -86,20 +86,20 @@ export function PrivateEventCard({ event, onRequestSent }: Props) {
         {/* Private event badge overlaid on cover */}
         <View style={s.coverBadge}>
           <Lock size={11} color="#fff" />
-          <Text style={s.coverBadgeText}>Private Event</Text>
+          <Text style={s.coverBadgeText}>{tr('events.privateEvent')}</Text>
         </View>
       </View>
 
       <View style={s.body}>
         {/* Event title */}
         <Text style={s.title} numberOfLines={2}>
-          {event.title ?? 'Private Event'}
+          {event.title ?? tr('events.privateEvent')}
         </Text>
 
         {/* Host info */}
         <View style={s.hostRow}>
-          <Text style={s.hostLabel}>Hosted by </Text>
-          <Text style={s.hostName} numberOfLines={1}>{hostLine}</Text>
+          <Text style={[s.hostLabel, { flexShrink: 1 }]} numberOfLines={1}>
+            {trx('events.hostedBy', { hostName: <Text style={s.hostName}>{isolate(hostLine)}</Text> })}</Text>
           {hostHandle ? (
             <Text style={s.hostHandle} numberOfLines={1}> {hostHandle}</Text>
           ) : null}
@@ -108,15 +108,15 @@ export function PrivateEventCard({ event, onRequestSent }: Props) {
         {/* Wall message */}
         <Text style={s.wallText}>
           {pending
-            ? 'Your request is pending. The host must approve you before you can see event details.'
-            : 'This is a private event. Request to join to see times, location, and details.'}
+            ? tr('events.yourRequestPendingHostMustApproveBefore')
+            : tr('events.thisPrivateEventRequestJoinSeeTimes')}
         </Text>
 
         {/* CTA */}
         {pending ? (
           <View style={[s.btn, s.btnPending]}>
             <Clock size={15} color={color.mute} />
-            <Text style={[s.btnText, s.btnTextPending]}>Request sent</Text>
+            <Text style={[s.btnText, s.btnTextPending]}>{tr('events.requestSent')}</Text>
           </View>
         ) : (
           <Pressable
@@ -124,14 +124,14 @@ export function PrivateEventCard({ event, onRequestSent }: Props) {
             onPress={handleRequest}
             disabled={busy}
             accessibilityRole="button"
-            accessibilityLabel="Request to join this event"
+            accessibilityLabel={tr('events.requestJoinEvent')}
           >
             {busy
-              ? <ActivityIndicator size="small" color="#fff" style={{ marginRight: 4 }} />
+              ? <ActivityIndicator size="small" color="#fff" style={{ marginEnd: 4 }} />
               : <Lock size={15} color="#fff" />
             }
             <Text style={[s.btnText, s.btnTextRequest]}>
-              {busy ? 'Sending…' : 'Request to Join'}
+              {busy ? tr('common.sending') : tr('events.requestToJoin')}
             </Text>
           </Pressable>
         )}
@@ -166,7 +166,7 @@ const s = StyleSheet.create({
   coverBadge: {
     position: 'absolute' as const,
     top: space.md,
-    right: space.md,
+    end: space.md,
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
     gap: 5,

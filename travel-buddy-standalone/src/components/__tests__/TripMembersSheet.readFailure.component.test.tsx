@@ -95,7 +95,7 @@ describe('TripMembersSheet — failed reads', () => {
 
   it('getTrip throwing (a failed trip read) ends the spinner in the same honest state', async () => {
     mockGetTripMembers.mockResolvedValue({ ok: true, data: { members: [CARL], invited: [] } });
-    mockGetTrip.mockRejectedValue(new TripsReadUnavailableError('This trip', null));
+    mockGetTrip.mockRejectedValue(new TripsReadUnavailableError('trip', null));
     await open();
     expect(screen.getByText("Couldn't load the members.")).toBeTruthy();
   });

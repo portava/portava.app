@@ -6,7 +6,7 @@
  * the entity identifiers and an optional style preference.
  */
 import { freshToken as freshApiToken, isCurrentSessionToken, matchesCurrentSession } from './apiToken.ts';
-import { isSupabaseConfigured } from '../lib/supabase.ts';
+import { isSupabaseConfigured } from '../lib/supabase.ts'; import { tr } from '../i18n/index.ts'; import { inOurWords } from '../lib/errorCopy.ts';
 
 const BASE = (() => {
   const domain = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -85,7 +85,7 @@ async function freshToken(): Promise<string | null> {
 }
 
 const REQUEST_TIMEOUT_MS = 20_000;
-const SESSION_CHANGED = 'Your session changed. Close this and open it again.';
+const SESSION_CHANGED = tr('ui.yourSessionChangedCloseOpenAgain');
 
 function unconfirmed(message: string): { ok: false; message: string; failure: VisualFailure } {
   return { ok: false, message, failure: 'unconfirmed' };
@@ -110,11 +110,11 @@ async function apiCall<T>(
 ): Promise<VisualApiResult<T>> {
   const { viewerId, signal } = context;
   const token = await freshToken();
-  if (!token) return { ok: false, message: 'Not authenticated' };
+  if (!token) return { ok: false, message: tr('ui.notAuthenticated') };
   if (!viewerId || !(await isCurrentSessionToken(viewerId, token))) {
     return { ok: false, message: SESSION_CHANGED, failure: 'refused' };
   }
-  if (signal?.aborted) return unconfirmed('Request cancelled');
+  if (signal?.aborted) return unconfirmed(tr('ui.requestCancelled2'));
 
   const controller = new AbortController();
   const cancel = () => controller.abort();
@@ -137,16 +137,16 @@ async function apiCall<T>(
     if (!r.ok) {
       return {
         ok: false,
-        message: json?.message ?? json?.error ?? `HTTP ${r.status}`,
+        message: json?.message ?? tr('ui.couldNotCompleteRequest'),
         failure: failureForStatus(r.status),
       };
     }
     return (json && typeof json === 'object' ? read(json) : null)
-      ?? unconfirmed('The server sent an unexpected reply. Please try again.');
+      ?? unconfirmed(tr('ui.theServerSentUnexpectedReplyPleaseTry'));
   } catch (err: any) {
     return unconfirmed(controller.signal.aborted
-      ? 'The request took too long. Please try again.'
-      : err?.message ?? 'Network error');
+      ? tr('ui.theRequestTookTooLongPleaseTry')
+      : inOurWords(err?.message ?? tr('common.networkError')));
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', cancel);
@@ -161,7 +161,7 @@ function skippedGeneration(body: any): VisualApiResult<never> | null {
   return {
     ok: false,
     failure: 'refused',
-    message: typeof body.message === 'string' ? body.message : 'An image cannot be generated for this place.',
+    message: typeof body.message === 'string' ? body.message : tr('ui.anImageCannotGeneratedPlace'),
   };
 }
 
@@ -230,7 +230,7 @@ export async function acceptVisual(
     { method: 'POST' },
     (body) => (body.ok === true
       ? { ok: true, data: { ok: true } }
-      : unconfirmed('Could not confirm that this image was applied. Please try again.')),
+      : unconfirmed(tr('ui.couldNotConfirmImageAppliedPleaseTry'))),
   );
 }
 

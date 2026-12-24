@@ -3,7 +3,7 @@ import { Button, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import { recurringDates } from '../../lib/rentBuddyRecurrence.ts';
 import { appointmentCivilTime } from '../../lib/rentBuddyAppointmentTime.ts';
-import type { BuddyBooking } from '../../services/rentABuddy.ts';
+import type { BuddyBooking } from '../../services/rentABuddy.ts'; import { formatStoredClock, formatStoredDay, formatWithCode, plainNumber, tr } from '../../i18n/index.ts';
 
 export function RecurringDatesPanel({
   anchor,
@@ -22,7 +22,7 @@ export function RecurringDatesPanel({
   const zone = anchor.timeZone,
     civil = appointmentCivilTime(Date.parse(anchor.startsAt) / 1000, zone);
   if (!civil) return null;
-  const dates = recurringDates(civil.date, unit, Number(count), Number(step));
+  const dates = recurringDates(civil.date, unit, Number(plainNumber(count)), Number(plainNumber(step)));
   const items = dates.slice(1).map((date) => {
     const offers = choices.filter((b) => {
       if (
@@ -46,22 +46,22 @@ export function RecurringDatesPanel({
   return (
     <View style={{ gap: 8 }}>
       <Text>
-        Recurring service · {civil.time} in {zone}
+        {tr('buddyBooking.recurringServiceIn', { storedClock: formatStoredClock(civil.time), zone })}
       </Text>
       <Button
-        title={unit === 'week' ? 'Repeat by week' : 'Repeat by day'}
+        title={unit === 'week' ? tr('buddyBooking.repeatByWeek') : tr('buddyBooking.repeatByDay')}
         onPress={() => setUnit(unit === 'week' ? 'day' : 'week')}
       />
-      <Text>Repeat every {unit === 'week' ? 'number of weeks' : 'number of days'}</Text>
+      <Text>{unit === 'week' ? tr('buddyBooking.repeatEveryNumberWeeks') : tr('buddyBooking.repeatEveryNumberDays')}</Text>
       <TextInput
-        accessibilityLabel="Recurrence interval"
+        accessibilityLabel={tr('buddyBooking.recurrenceInterval')}
         value={step}
         keyboardType="number-pad"
         onChangeText={setStep}
       />
-      <Text>Number of dates, including {civil.date}</Text>
+      <Text>{tr('buddyBooking.numberOfDatesIncluding', { storedDay: formatStoredDay(civil.date) })}</Text>
       <TextInput
-        accessibilityLabel="Number of service dates"
+        accessibilityLabel={tr('buddyBooking.numberOfServiceDates')}
         value={count}
         keyboardType="number-pad"
         onChangeText={setCount}
@@ -69,23 +69,23 @@ export function RecurringDatesPanel({
       {items.map(({ date, offers, picked }) => (
         <View key={date}>
           <Text>
-            {date} · {civil.time}
+            {formatStoredDay(date)} · {formatStoredClock(civil.time)}
           </Text>
           {offers.map((b) => (
             <Button
               key={b.id}
               title={
-                (picked?.id === b.id ? 'Selected · ' : '') +
-                ('Buddy ' + b.buddyId) +
-                ' · USD ' +
-                ((b.totalMinor ?? Math.round(b.totalUsd * 100)) / 100).toFixed(2)
+                picked?.id === b.id ? tr('buddyBooking.selectedBuddy', { buddyId: b.buddyId, withCode: formatWithCode(((b.totalMinor ?? Math.round(b.totalUsd * 100)) / 100).toFixed(2), 'USD') }) : tr('buddyBooking.buddy2', { buddyId: b.buddyId, withCode: formatWithCode(((b.totalMinor ?? Math.round(b.totalUsd * 100)) / 100).toFixed(2), 'USD') }
+
+
+)
               }
               onPress={() => setSelected((s) => ({ ...s, [date]: b.id }))}
             />
           ))}
           {offers.length === 0 && (
             <Button
-              title={'Find an exact offer for ' + date}
+              title={tr('buddyBooking.findExactOffer', { date: formatStoredDay(date) })}
               onPress={() =>
                 router.push({
                   pathname: '/(rent-a-buddy)/checkout',
@@ -107,7 +107,7 @@ export function RecurringDatesPanel({
         </View>
       ))}
       <Button
-        title="Review these dated offers"
+        title={tr('buddyBooking.reviewTheseDatedOffers')}
         disabled={!items.length || items.some((x) => !x.picked)}
         onPress={() => onSelect(items.map((x) => x.picked!.id))}
       />

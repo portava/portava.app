@@ -16,7 +16,7 @@
  */
 
 import { freshToken as freshApiToken, isCurrentSessionToken } from './apiToken.ts';
-import { cursorHeaderValue } from '../features/telegraph/connection/sequenceCursorStore.ts';
+import { cursorHeaderValue } from '../features/telegraph/connection/sequenceCursorStore.ts'; import { appLocale } from '../i18n/index.ts';
 
 export type TelegraphEventType =
   | 'thread.updated'
@@ -196,7 +196,7 @@ class TelegraphRealtime {
     try {
       xhr.open('GET', `${base}/api/telegraph/stream`);
       xhr.setRequestHeader('Authorization', `Bearer ${token}`);
-      xhr.setRequestHeader('Accept', 'text/event-stream');
+      xhr.setRequestHeader('Accept', 'text/event-stream'); xhr.setRequestHeader('Accept-Language', appLocale());
       // §71 (T233): the per-thread sequences this device acknowledged — the server replays exactly what came after each.
       const seqCursors = cursorHeaderValue(); if (seqCursors) xhr.setRequestHeader('X-Telegraph-Sequence-Cursors', seqCursors);
 

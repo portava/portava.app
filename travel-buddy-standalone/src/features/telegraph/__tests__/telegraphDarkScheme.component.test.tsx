@@ -85,7 +85,7 @@ function drawn(): Drawn {
     flatten(node.props?.style, st);
     if (st.backgroundColor) d.fills.push(norm(st.backgroundColor));
     if (st.color) d.inks.push(norm(st.color));
-    for (const k of ['borderColor', 'borderTopColor', 'borderBottomColor', 'borderLeftColor']) if (st[k]) d.borders.push(norm(st[k]));
+    for (const k of ['borderColor', 'borderTopColor', 'borderBottomColor', 'borderLeftColor', 'borderStartColor']) if (st[k]) d.borders.push(norm(st[k]));
     // icons (lucide mock) and spinners carry their colour as a prop
     if (typeof node.props?.color === 'string') d.inks.push(norm(node.props.color));
     visit(node.children);

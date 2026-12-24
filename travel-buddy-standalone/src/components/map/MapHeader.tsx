@@ -46,7 +46,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ChevronDown, Layers, Menu, Search } from 'lucide-react-native';
 import { dot, icon, radius, space, type as t } from '../../theme/tokens.ts';
-import { mapChrome } from '../../theme/mapChrome.ts';
+import { mapChrome } from '../../theme/mapChrome.ts'; import { tr } from '../../i18n/index.ts';
 
 /**
  * The bar's own height, excluding the safe-area inset and the gap beneath it.
@@ -66,7 +66,7 @@ export function mapHeaderStackOffset(safeAreaTop: number): number {
 }
 
 /** Shown in place of the city name when nothing has resolved yet. */
-export const CITY_PLACEHOLDER_LABEL = 'Choose a city';
+export const CITY_PLACEHOLDER_LABEL = tr('map.chooseACity');
 
 export interface MapHeaderProps {
   /**
@@ -144,7 +144,7 @@ export function MapHeader({
     <View style={[s.container, { top: topInset }]} pointerEvents="box-none">
       <View style={s.bar}>
         {/* ☰ Menu */}
-        <IconButton label="Open menu" onPress={onMenuPress}>
+        <IconButton label={tr('map.openMenu')} onPress={onMenuPress}>
           <Menu size={icon.s20} color={mapChrome.textOnDark} />
         </IconButton>
 
@@ -154,7 +154,7 @@ export function MapHeader({
           hitSlop={6}
           accessibilityRole="button"
           accessibilityLabel={
-            hasCity ? `Current area: ${cityLabel}. Change city or area` : 'Choose a city or area'
+            hasCity ? tr('map.currentAreaChangeCityArea', { cityLabel }) : tr('map.chooseCityArea')
           }
           style={({ pressed }) => [s.citySelector, pressed && s.pressed]}
         >
@@ -175,13 +175,13 @@ export function MapHeader({
         </Pressable>
 
         {/* Search */}
-        <IconButton label="Search the map" onPress={onSearchPress}>
+        <IconButton label={tr('map.searchTheMap')} onPress={onSearchPress}>
           <Search size={icon.s20} color={mapChrome.textOnDark} />
         </IconButton>
 
         {/* Layers */}
         <IconButton
-          label="Layers and legend"
+          label={tr('map.layersAndLegend')}
           onPress={onLayersPress}
           badge={customisedLayerCount > 0}
         >
@@ -256,7 +256,7 @@ const s = StyleSheet.create({
   badgeDot: {
     position: 'absolute',
     top: 9,
-    right: 10,
+    end: 10,
     width: dot.s7,
     height: dot.s7,
     borderRadius: dot.s7 / 2,

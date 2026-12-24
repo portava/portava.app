@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getSecure, setSecure, deleteSecure, isNative } from '../../../lib/secureStore.ts';
 import { webStorage } from './webStorage.ts';
 import { validate } from './validate.ts';
-import type { OutboxEntry, OutboxScope, OutboxStorage } from './types.ts';
+import type { OutboxEntry, OutboxScope, OutboxStorage } from './types.ts'; import { tr } from '../../../i18n/index.ts';
 
 // Native: message content lives only in Keychain/Keystore. The AsyncStorage
 // index contains identifiers and chunk counts, never message text or keys.
@@ -23,7 +23,7 @@ async function readIndex(ownerId: string): Promise<NativeRef[]> {
   const raw = await AsyncStorage.getItem(indexKey(ownerId));
   if (!raw) return [];
   const refs: unknown = JSON.parse(raw);
-  if (!Array.isArray(refs) || refs.some((r) => !r || typeof r.key !== 'string' || !r.key.startsWith(`telegraph.outbox.${hex(ownerId)}.`) || !Number.isInteger(r.count) || r.count < 1 || r.count > 200 || typeof r.sessionId !== 'string' || typeof r.clientId !== 'string')) throw new Error('The pending-message index is damaged.');
+  if (!Array.isArray(refs) || refs.some((r) => !r || typeof r.key !== 'string' || !r.key.startsWith(`telegraph.outbox.${hex(ownerId)}.`) || !Number.isInteger(r.count) || r.count < 1 || r.count > 200 || typeof r.sessionId !== 'string' || typeof r.clientId !== 'string')) throw new Error(tr('telegraph.thePendingMessageIndexDamaged'));
   return refs;
 }
 async function removeChunks(ref: NativeRef) {
@@ -34,16 +34,16 @@ const nativeStorage: OutboxStorage = {
     const refs = (await readIndex(scope.ownerId)).filter((r) => r.sessionId === scope.sessionId && !r.staging);
     return Promise.all(refs.map(async (ref) => {
       const chunks = await Promise.all(Array.from({ length: ref.count }, (_, i) => getSecure(`${ref.key}.${i}`)));
-      if (chunks.some((chunk) => chunk === null)) throw new Error('A pending message could not be recovered from secure storage.');
+      if (chunks.some((chunk) => chunk === null)) throw new Error(tr('telegraph.aPendingMessageCouldNotRecoveredFrom'));
       return validate(JSON.parse(chunks.join('')), scope, ref.clientId);
     }));
   }),
   put: (entry, onlyIfPresent) => serialized(entry.ownerId, async () => {
     const refs = await readIndex(entry.ownerId);
-    if (onlyIfPresent && !refs.some((r) => r.clientId === entry.clientId && r.sessionId === entry.sessionId && !r.staging)) throw new Error('Pending message was removed.');
+    if (onlyIfPresent && !refs.some((r) => r.clientId === entry.clientId && r.sessionId === entry.sessionId && !r.staging)) throw new Error(tr('telegraph.pendingMessageWasRemoved'));
     const raw = JSON.stringify(entry);
     const count = Math.ceil(raw.length / CHUNK_SIZE);
-    if (count > 200 || refs.length >= 200 && !refs.some((ref) => ref.clientId === entry.clientId && ref.sessionId === entry.sessionId)) throw new Error('Pending-message storage is full.');
+    if (count > 200 || refs.length >= 200 && !refs.some((ref) => ref.clientId === entry.clientId && ref.sessionId === entry.sessionId)) throw new Error(tr('telegraph.pendingMessageStorageFull'));
     const key = `telegraph.outbox.${hex(entry.ownerId)}.${Date.now().toString(36)}.${Math.random().toString(36).slice(2)}`;
     const ref: NativeRef = { clientId: entry.clientId, sessionId: entry.sessionId, key, count };
     try {
@@ -52,7 +52,7 @@ const nativeStorage: OutboxStorage = {
       for (let i = 0; i < count; i++) {
         const chunk = raw.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
         await setSecure(`${key}.${i}`, chunk);
-        if (await getSecure(`${key}.${i}`) !== chunk) throw new Error('Secure storage is unavailable. Message was not sent.');
+        if (await getSecure(`${key}.${i}`) !== chunk) throw new Error(tr('telegraph.secureStorageUnavailableMessageNotSent'));
       }
       const previous = refs.find((r) => r.clientId === entry.clientId && r.sessionId === entry.sessionId);
       const next = refs.filter((r) => r !== previous);

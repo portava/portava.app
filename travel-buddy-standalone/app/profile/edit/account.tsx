@@ -10,7 +10,7 @@ import { captureMessagingOwnerRequest } from '../../../src/services/messagingOwn
 import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, Pressable, Alert, ActivityIndicator, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
-import { LogOut, Mail, Download } from 'lucide-react-native';
+import { Mail, Download } from 'lucide-react-native'; import { LogOut } from '../../../src/components/icons/directional';
 import { supabase } from '../../../src/lib/supabase';
 import { useSession } from '../../../src/context/SessionContext';
 import {
@@ -22,7 +22,7 @@ import {
   getAccountStatus, deactivateAccount, reactivateAccount, requestAccountDeletion,
   type AccountStatus,
 } from '../../../src/services/profile';
-import { downloadMyData, dataExportErrorMessage } from '../../../src/services/dataExport';
+import { downloadMyData, dataExportErrorMessage } from '../../../src/services/dataExport'; import { tr } from '../../../src/i18n/index.ts';
 
 export default function AccountScreen() {
   const scope = usePrivateSurfaceKey();
@@ -64,12 +64,12 @@ function ViewerSettings() {
 
   const handleDeactivate = useCallback(() => {
     Alert.alert(
-      'Deactivate account?',
-      'Your profile will be hidden. You can sign in and choose Reactivate account within one year of deactivating. After that, contact an admin for help.',
+      tr('profile.deactivateAccount'),
+      tr('profile.yourProfileWillHiddenCanSignChoose'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Deactivate', style: 'destructive',
+          text: tr('profile.deactivate'), style: 'destructive',
           onPress: async () => {
             if (!owner || !current()) return;
             const res = await deactivateAccount(owner);
@@ -78,7 +78,7 @@ function ViewerSettings() {
               await signOut();
               if (currentDiscoveryScope().viewer === ANONYMOUS_VIEWER) router.replace('/(auth)/sign-in');
             } else {
-              Alert.alert('Error', res.message ?? 'Could not deactivate. Try again.');
+              Alert.alert(tr('common.error'), res.message ?? tr('profile.couldNotDeactivateTryAgain'));
             }
           },
         },
@@ -88,24 +88,24 @@ function ViewerSettings() {
 
   const handleReactivate = useCallback(() => {
     Alert.alert(
-      'Reactivate account?',
-      'Your profile will become visible to other users again.',
+      tr('profile.reactivateAccount'),
+      tr('profile.yourProfileWillBecomeVisibleOtherUsers'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Reactivate',
+          text: tr('profile.reactivate'),
           onPress: async () => {
             if (!owner || !current()) return;
             const res = await reactivateAccount(owner);
             if (!current()) return;
             if (res.ok) {
               setAccountStatus('active');
-              Alert.alert('Account reactivated', 'Your account is active again. Your privacy settings still apply.');
+              Alert.alert(tr('profile.accountReactivated'), tr('profile.yourAccountActiveAgainPrivacySettings'));
             } else {
               const msg = res.errorKind === 'forbidden'
-                ? 'This account cannot be self-reactivated. Please contact support.'
-                : (res.message ?? 'Could not reactivate. Try again.');
-              Alert.alert('Error', msg);
+                ? tr('profile.thisAccountCannotSelfReactivatedPlease')
+                : (res.message ?? tr('profile.couldNotReactivateTryAgain'));
+              Alert.alert(tr('common.error'), msg);
             }
           },
         },
@@ -117,29 +117,29 @@ function ViewerSettings() {
   // hitting requestAccountDeletion (whose success flow is copied verbatim).
   const handleRequestDeletion = useCallback(() => {
     Alert.alert(
-      'Request account deletion?',
-      'Your profile will be hidden. You can recover it in Settings for 90 days while it remains available.',
+      tr('profile.requestAccountDeletion'),
+      tr('profile.yourProfileWillHiddenCanRecoverSettings'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Continue', style: 'destructive',
+          text: tr('common.continue'), style: 'destructive',
           onPress: () => {
             if (!current()) return;
             Alert.alert(
-              'Are you absolutely sure?',
-              'Your profile is retained until an admin permanently deletes it. Admin recovery remains available after your 90-day recovery window.',
+              tr('profile.areYouAbsolutelySure'),
+              tr('profile.yourProfileRetainedUntilAdminPermanently'),
               [
-                { text: 'Keep my account', style: 'cancel' },
+                { text: tr('profile.keepMyAccount'), style: 'cancel' },
                 {
-                  text: 'Delete my account', style: 'destructive',
+                  text: tr('profile.deleteMyAccount'), style: 'destructive',
                   onPress: async () => {
                     if (!owner || !current()) return;
                     const res = await requestAccountDeletion(owner);
                     if (!current()) return;
                     if (res.ok) {
-                      Alert.alert('Request submitted', 'Your profile is hidden. You can recover it in Settings for 90 days unless an admin permanently deletes it.');
+                      Alert.alert(tr('profile.requestSubmitted'), tr('profile.yourProfileHiddenCanRecoverSettings'));
                     } else {
-                      Alert.alert('Error', res.message ?? 'Could not submit request. Try again.');
+                      Alert.alert(tr('common.error'), res.message ?? tr('profile.couldNotSubmitRequestTryAgain'));
                     }
                   },
                 },
@@ -159,8 +159,8 @@ function ViewerSettings() {
     try {
       const res = await downloadMyData(undefined, owner);
       if (!current()) return;
-      if (!res.ok) Alert.alert('Could not download your data', dataExportErrorMessage(res.error));
-      else if (!res.complete) Alert.alert('Your data is ready', 'One or more sections were too large to include in full; the file marks which ones.');
+      if (!res.ok) Alert.alert(tr('profile.couldNotDownloadData'), dataExportErrorMessage(res.error));
+      else if (!res.complete) Alert.alert(tr('profile.yourDataIsReady'), tr('profile.oneMoreSectionsWereTooLargeInclude'));
     } finally {
       setExporting(false);
     }
@@ -174,30 +174,30 @@ function ViewerSettings() {
 
   if (loading) {
     return (
-      <SettingsScreen title="Account">
+      <SettingsScreen title={tr('profile.account')}>
         <View style={styles.loading}><ActivityIndicator color={PP.ink} size="large" /></View>
       </SettingsScreen>
     );
   }
 
   return (
-    <SettingsScreen title="Account" subtitle="Email, status & danger zone">
-      <SettingsSection title="Sign In">
+    <SettingsScreen title={tr('profile.account')} subtitle={tr('profile.emailStatusDangerZone')}>
+      <SettingsSection title={tr('profile.signIn')}>
         <SettingsRow
           icon={<Mail size={18} color={PP.ink} />}
-          title="Email"
-          subtitle={email ?? 'Not available'}
+          title={tr('profile.email')}
+          subtitle={email ?? tr('profile.noEmailAddress')}
           chevron={false}
         />
       </SettingsSection>
 
       {live && (
         <>
-          <SettingsSection title="Your Data">
+          <SettingsSection title={tr('profile.yourData')}>
             <SettingsRow
               icon={<Download size={18} color={PP.ink} />}
-              title="Download your data"
-              subtitle="A copy of your profile, posts, trips, follows and settings, as a file"
+              title={tr('profile.downloadYourData')}
+              subtitle={tr('profile.aCopyProfilePostsTripsFollowsSettings')}
               onPress={handleDownloadData}
               disabled={exporting}
               right={exporting ? <ActivityIndicator size="small" color={PP.ink} /> : undefined}
@@ -206,32 +206,32 @@ function ViewerSettings() {
             />
           </SettingsSection>
 
-          <SettingsSection title="Account Status">
+          <SettingsSection title={tr('profile.accountStatus')}>
             {statusUnread ? (
               <SettingsRow
-                title="Account status not loaded"
-                subtitle="It could not be read. Tap to try again."
+                title={tr('profile.accountStatusNotLoaded')}
+                subtitle={tr('profile.itCouldNotReadTapTryAgain')}
                 onPress={() => setAttempt((n) => n + 1)}
                 chevron={false}
                 testID="account-status-retry"
               />
             ) : accountStatus === 'deactivated' ? (
               <SettingsRow
-                title="Reactivate account"
-                subtitle="Your profile is currently hidden from other users"
+                title={tr('profile.reactivateAccount2')}
+                subtitle={tr('profile.yourProfileCurrentlyHiddenFromOther')}
                 onPress={handleReactivate}
               />
             ) : (
               <SettingsRow
-                title="Deactivate account"
-                subtitle="Hide your profile from other users"
+                title={tr('profile.deactivateAccount2')}
+                subtitle={tr('profile.hideProfileFromOtherUsers')}
                 onPress={handleDeactivate}
               />
             )}
             <SettingsDivider />
             <SettingsRow
               icon={<LogOut size={18} color={PP.seal} />}
-              title="Log out"
+              title={tr('profile.logOut')}
               danger
               onPress={handleLogout}
               chevron={false}
@@ -239,17 +239,17 @@ function ViewerSettings() {
           </SettingsSection>
 
           <View style={styles.dangerCard}>
-            <Text style={styles.dangerTitle}>Danger Zone</Text>
+            <Text style={styles.dangerTitle}>{tr('profile.dangerZone')}</Text>
             <Text style={styles.dangerDesc}>
-              Your profile will be hidden. You can recover it in Settings for 90 days, unless an admin permanently deletes it.
+              {tr('profile.yourProfileWillHiddenCanRecoverSettings2')}
             </Text>
             <Pressable
               style={({ pressed }) => [styles.dangerBtn, pressed && { opacity: 0.8 }]}
               onPress={handleRequestDeletion}
               accessibilityRole="button"
-              accessibilityLabel="Delete account"
+              accessibilityLabel={tr('profile.deleteAccount')}
             >
-              <Text style={styles.dangerBtnText}>Delete account</Text>
+              <Text style={styles.dangerBtnText}>{tr('profile.deleteAccount')}</Text>
             </Pressable>
           </View>
         </>

@@ -17,7 +17,7 @@ import { callsWebhookHandler, callsWebhookRawParser } from "./routes/callsWebhoo
 import { generationWebhookHandler, generationWebhookRawParser } from "./routes/mediaGenerationWebhook.js";
 import { webhookHandler as verificationWebhookHandler, webhookRawParser as verificationWebhookRawParser } from "./routes/verification.js";
 import wellKnownShareRouter from "./routes/wellKnownShare.js";
-import { telegraphObservability } from "./middlewares/telegraphObservability.js";
+import { telegraphObservability } from "./middlewares/telegraphObservability.js"; import { varyJsonByLanguage } from "./i18n/vary.js";
 import telegraphDiagnosticsRouter from "./routes/telegraphDiagnostics.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -35,7 +35,7 @@ if (process.env.EVENT_MENU_RANKING_MODE === "shadow") {
 
 // ── Security headers ──────────────────────────────────────────────────────────
 // Helmet must be the very first middleware so headers are set on every response.
-app.use(helmet()); app.use(layoverServiceAuditContext);
+app.use(helmet()); app.use(layoverServiceAuditContext); app.use(translateFailureAnswers); // before everything that can refuse: a refusal is read in the app's language (src/i18n/errors)
 
 // ── CORS allowlist ────────────────────────────────────────────────────────────
 // Reads from ALLOWED_ORIGINS (comma-separated).  Requests with no Origin header
@@ -190,7 +190,7 @@ app.use("/api/static", express.static(path.join(__dirname, "../static"), {
 // content: the recorder's signature has no parameter a message body could
 // travel in. See src/middlewares/telegraphObservability.ts for why a refusal is
 // deliberately not counted as an availability failure.
-app.use(telegraphObservability());
+app.use(telegraphObservability()); app.use("/api", varyJsonByLanguage);
 
 // §30A.17 internal support tooling: admin-gated, purpose-scoped, audit-logged
 // delivery and projection diagnostics. Mounted alongside the main router rather
@@ -265,3 +265,6 @@ import { layoverServiceAuditContext } from './lib/layoverServiceAudit.js';
 import { trustProxyFromEnv } from "./lib/clientIp.js";
 import { publicRateLimit } from "./lib/publicRateLimit.js";
 import { replitDevOriginAllowed } from "./lib/corsOrigins.js";
+
+// ── Refusals in the app's language — appended at the foot so every cited line keeps its number ──
+import { translateFailureAnswers } from "./i18n/errors/failureAnswers.js";

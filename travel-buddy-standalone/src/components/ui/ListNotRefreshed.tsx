@@ -4,14 +4,14 @@
  */
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
-import { color, space, typography } from '../../theme/tokens.ts';
+import { color, space, typography } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 export function ListNotRefreshed({ onRetry }: { onRetry: () => void }) {
   return (
     <View style={styles.row}>
-      <Text style={styles.text}>The last request failed. These rows were read before it.</Text>
-      <Pressable onPress={onRetry} hitSlop={12} accessibilityRole="button" accessibilityLabel="Retry">
-        <Text style={styles.retry}>Try again</Text>
+      <Text style={styles.text}>{tr('ui.theLastRequestFailedTheseRowsWere')}</Text>
+      <Pressable onPress={onRetry} hitSlop={12} accessibilityRole="button" accessibilityLabel={tr('common.retry')}>
+        <Text style={styles.retry}>{tr('common.tryAgain')}</Text>
       </Pressable>
     </View>
   );

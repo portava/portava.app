@@ -2,7 +2,7 @@
  * Passport palette — clean white/cream paper, black ink, red seal.
  * Minimalist, Instagram-calm profile style.
  */
-import type { TextStyle } from 'react-native';
+import type { TextStyle } from 'react-native'; import { formatDate } from '../i18n/index.ts';
 
 export const PP = {
   paper:        '#FFFFFF',
@@ -75,7 +75,7 @@ export function countryFlag(countryName: string | null | undefined): { flag: str
 export function fmtMonthYear(iso: string | null | undefined): string {
   if (!iso) return '';
   try {
-    return new Date(iso).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+    return formatDate(iso, { month: 'short', year: 'numeric' });
   } catch {
     return '';
   }

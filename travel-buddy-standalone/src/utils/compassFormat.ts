@@ -6,7 +6,7 @@
  * defensive: they accept null/undefined values and fall back to empty strings
  * or generic labels only when no real data is present.
  */
-
+import { formatDate, formatTime, tr } from '../i18n/index.ts';
 /**
  * Minimal shape shared by every Compass payload the UI handles.
  * Concrete types (CompassFeedItem, CompassRecommendation, etc.) may have extra
@@ -30,12 +30,12 @@ function itemData(item: CompassItemLike): Record<string, unknown> {
 const DEFAULT_TYPE_LABEL: Record<string, string> = {
   event: 'Event',
   place: 'Place',
-  hidden_gem: 'Hidden Gem',
+  hidden_gem: tr('compass.hiddenGem'),
   traveler: 'Traveler',
   buddy: 'Buddy',
   post: 'Post',
   trip: 'Trip',
-  suggestion: 'Compass Suggestion',
+  suggestion: tr('compass.compassSuggestion'),
 };
 
 /** Resolve a human-readable title from the item and its embedded data. */
@@ -71,13 +71,13 @@ function parseIso(value: unknown): Date | null {
 /** Format an event date range compactly: "Mon, Jan 1 · 18:00". */
 export function formatCompassEventDateRange(startsAt?: string | null, endsAt?: string | null): string {
   const start = parseIso(startsAt);
-  if (!start) return 'Date TBD';
+  if (!start) return tr('compass.dateTbd');
   const end = parseIso(endsAt);
-  const datePart = start.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-  const timePart = start.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  const datePart = formatDate(start, { weekday: 'short', month: 'short', day: 'numeric' });
+  const timePart = formatTime(start, { hour: '2-digit', minute: '2-digit' });
   if (!end || end.getTime() <= start.getTime()) return `${datePart} · ${timePart}`;
-  const endDatePart = end.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-  const endTimePart = end.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  const endDatePart = formatDate(end, { weekday: 'short', month: 'short', day: 'numeric' });
+  const endTimePart = formatTime(end, { hour: '2-digit', minute: '2-digit' });
   if (start.toDateString() === end.toDateString()) {
     return `${datePart} · ${timePart} – ${endTimePart}`;
   }
@@ -94,10 +94,10 @@ export function formatCompassEventStatus(startsAt?: string | null, endsAt?: stri
   const endMs = end.getTime();
   const oneHour = 60 * 60 * 1000;
   if (now < startMs - oneHour) return 'Upcoming';
-  if (now < startMs) return 'Starting soon';
+  if (now < startMs) return tr('compass.startingSoon');
   if (now < endMs - oneHour) return 'Ongoing';
-  if (now < endMs) return 'Ends soon';
-  return 'Ended';
+  if (now < endMs) return tr('compass.endsSoon');
+  return tr('compass.ended');
 }
 
 /** Build a compact subtitle for a Compass item: event shows date/time + status + city; others show category + city. */
@@ -126,7 +126,7 @@ export function formatCompassSubtitle(item: CompassItemLike): string {
 /** Build a compact "why" context line from the reason and item type. */
 export function formatCompassContext(item: CompassItemLike): string {
   const reason = (item.reason ?? '').trim();
-  return reason || 'Recommended for you';
+  return reason || tr('compass.recommendedForYou');
 }
 
 /**
@@ -155,9 +155,9 @@ export function resolveCompassImageUrl(item: CompassItemLike): string | null {
 /** Format the event date + status for a single-line chip label. */
 export function formatCompassEventChip(startsAt?: string | null, endsAt?: string | null): string {
   const start = parseIso(startsAt);
-  if (!start) return 'Date TBD';
+  if (!start) return tr('compass.dateTbd');
   const status = formatCompassEventStatus(startsAt, endsAt);
-  const datePart = start.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  const timePart = start.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  const datePart = formatDate(start, { month: 'short', day: 'numeric' });
+  const timePart = formatTime(start, { hour: '2-digit', minute: '2-digit' });
   return status && status !== 'Upcoming' ? `${status} · ${datePart} · ${timePart}` : `${datePart} · ${timePart}`;
 }

@@ -8,21 +8,21 @@ import {
   View, Text, ScrollView, Pressable, ActivityIndicator, StyleSheet, Linking, Alert,
 } from 'react-native';
 import { router } from 'expo-router';
-import { ArrowLeft, ShieldCheck, ShieldAlert, Shield, Clock, CheckCircle, XCircle, RefreshCw } from 'lucide-react-native';
+import { ShieldCheck, ShieldAlert, Shield, Clock, CheckCircle, XCircle, RefreshCw } from 'lucide-react-native'; import { ArrowLeft } from '../../src/components/icons/directional';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   getVerificationStatus, createVerificationSession,
   type VerificationStatusResult, type VerificationLevel, type NormalizedVerificationStatus,
 } from '../../src/services/verification';
 import { PP, PP_LABEL } from '../../src/theme/passportTokens';
-import { space } from '../../src/theme/tokens'; import { verificationFailureCopy, verificationRetryAllowed, VERIFICATION_NEVER_STORED, VERIFICATION_KEPT, AGE_POLICY_ROUTE } from '../../src/lib/verificationDisclosure'; // one line: census-trust cites this file by line
+import { space } from '../../src/theme/tokens'; import { verificationFailureCopy, verificationRetryAllowed, VERIFICATION_NEVER_STORED, VERIFICATION_KEPT, AGE_POLICY_ROUTE } from '../../src/lib/verificationDisclosure'; import { formatDate, tr } from '../../src/i18n/index.ts'; // one line: census-trust cites this file by line
 
 // ── Status helpers ────────────────────────────────────────────────────────────
 
 const LEVEL_LABELS: Record<VerificationLevel, string> = {
-  none:             'Not Verified',
-  id_verified:      'ID Verified',
-  id_selfie_verified: 'ID + Selfie Verified',
+  none:             tr('intel.notVerified'),
+  id_verified:      tr('intel.idVerified'),
+  id_selfie_verified: tr('intel.idSelfieVerified2'),
 };
 
 const LEVEL_COLORS: Record<VerificationLevel, string> = {
@@ -32,13 +32,13 @@ const LEVEL_COLORS: Record<VerificationLevel, string> = {
 };
 
 const STATUS_LABELS: Record<NormalizedVerificationStatus, string> = {
-  created:    'Session created',
-  pending:    'Pending review',
-  processing: 'Processing',
-  verified:   'Verified',
-  failed:     'Verification failed',
-  expired:    'Session expired',
-  canceled:   'Canceled',
+  created:    tr('intel.sessionCreated'),
+  pending:    tr('intel.pendingReview'),
+  processing: tr('intel.processing'),
+  verified:   tr('intel.verified'),
+  failed:     tr('intel.verificationFailed'),
+  expired:    tr('intel.sessionExpired'),
+  canceled:   tr('intel.canceled'),
 };
 
 const POLL_INTERVAL_MS = 4_000;
@@ -100,7 +100,7 @@ export default function VerificationScreen() {
     try {
       const res = await createVerificationSession(level);
       if (!res.ok) {
-        Alert.alert('Could not start verification', res.error);
+        Alert.alert(tr('intel.couldNotStartVerification'), res.error);
         return;
       }
       const { redirectUrl } = res.result;
@@ -110,7 +110,7 @@ export default function VerificationScreen() {
         if (canOpen) {
           await Linking.openURL(redirectUrl);
         } else {
-          Alert.alert('Verification started', 'Your verification request has been submitted. Check back shortly for a status update.');
+          Alert.alert(tr('intel.verificationStarted'), tr('intel.yourVerificationRequestHasBeenSubmitted'));
         }
       }
       // Reload status after kicking off
@@ -135,17 +135,17 @@ export default function VerificationScreen() {
           onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/passport' as any))}
           hitSlop={10}
           accessibilityRole="button"
-          accessibilityLabel="Go back"
+          accessibilityLabel={tr('common.goBack')}
         >
           <ArrowLeft size={22} color={PP.ink} />
         </Pressable>
-        <Text style={v.headerTitle}>Verification</Text>
+        <Text style={v.headerTitle}>{tr('intel.verification')}</Text>
         <Pressable
           style={v.refreshBtn}
           onPress={() => loadStatus()}
           disabled={refreshing || loading}
           hitSlop={8}
-          accessibilityLabel="Refresh verification status"
+          accessibilityLabel={tr('intel.refreshVerificationStatus')}
         >
           {refreshing ? (
             <ActivityIndicator size="small" color={PP.inkMuted} />
@@ -164,7 +164,7 @@ export default function VerificationScreen() {
           <ShieldAlert size={40} color={PP.seal} />
           <Text style={v.errorText}>{fetchError}</Text>
           <Pressable style={v.retryBtn} onPress={() => loadStatus()}>
-            <Text style={v.retryBtnText}>Retry</Text>
+            <Text style={v.retryBtnText}>{tr('common.retry')}</Text>
           </Pressable>
         </View>
       ) : (
@@ -177,7 +177,7 @@ export default function VerificationScreen() {
             </Text>
             {isVerified && status?.verifiedAt ? (
               <Text style={v.verifiedAt}>
-                Verified {new Date(status.verifiedAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}
+                {tr('intel.verified2', { date: formatDate(status.verifiedAt, { month: 'long', day: 'numeric', year: 'numeric' }) })}
               </Text>
             ) : null}
           </View>
@@ -185,7 +185,7 @@ export default function VerificationScreen() {
           {/* Current session row */}
           {row ? (
             <View style={v.section}>
-              <Text style={v.sectionTitle}>LATEST REQUEST</Text>
+              <Text style={v.sectionTitle}>{tr('intel.latestRequest')}</Text>
               <View style={v.card}>
                 <View style={v.sessionRow}>
                   {isActive ? (
@@ -205,12 +205,12 @@ export default function VerificationScreen() {
                       </Text>
                     ) : null}
                     {isActive ? (
-                      <Text style={v.sessionHint}>Checking for updates…</Text>
+                      <Text style={v.sessionHint}>{tr('intel.checkingForUpdates')}</Text>
                     ) : null}
                     <Text style={v.sessionDate}>
-                      Submitted {new Date(row.createdAt).toLocaleDateString('en-US', {
+                      {tr('intel.submitted', { date: formatDate(row.createdAt, {
                         month: 'short', day: 'numeric', year: 'numeric',
-                      })}
+                      }) })}
                     </Text>
                   </View>
                 </View>
@@ -220,12 +220,12 @@ export default function VerificationScreen() {
 
           {/* What verification unlocks */}
           <View style={v.section}>
-            <Text style={v.sectionTitle}>WHAT YOU GET</Text>
+            <Text style={v.sectionTitle}>{tr('intel.whatYouGet')}</Text>
             <View style={v.card}>
               {[
-                { icon: '🛡️', text: 'Verified badge on your passport' },
-                { icon: '🤝', text: 'Higher trust score for meetups' },
-                { icon: '🌍', text: 'Access to verified-only features' },
+                { icon: '🛡️', text: tr('intel.verifiedBadgePassport') },
+                { icon: '🤝', text: tr('intel.higherTrustScoreMeetups') },
+                { icon: '🌍', text: tr('intel.accessVerifiedOnlyFeatures') },
               ].map((item, i, arr) => (
                 <View key={item.text}>
                   <View style={v.benefitRow}>
@@ -241,13 +241,13 @@ export default function VerificationScreen() {
           {/* CTA */}
           {!isActive && (!isVerified || isFailed) && retryAllowed ? (
             <View style={v.section}>
-              <Text style={v.sectionTitle}>GET VERIFIED</Text>
+              <Text style={v.sectionTitle}>{tr('intel.getVerified')}</Text>
               <Text style={v.ctaHint}>
-                Choose a verification level. A basic ID check is quick; adding a selfie provides the highest trust level.
+                {tr('intel.chooseVerificationLevelBasicIdCheck')}
               </Text>
               <View style={v.ctaRow}>
                 <Pressable
-                  accessibilityLabel="ID Verification"
+                  accessibilityLabel={tr('intel.idVerification')}
                   accessibilityState={{ busy: Boolean(submitting) }}
                   style={[v.ctaBtn, submitting && v.ctaBtnDisabled]}
                   onPress={() => handleStartVerification('id')}
@@ -256,10 +256,10 @@ export default function VerificationScreen() {
                 >
                   {submitting
                     ? <ActivityIndicator size="small" color={PP.paper} />
-                    : <Text style={v.ctaBtnText}>ID Verification</Text>}
+                    : <Text style={v.ctaBtnText}>{tr('intel.idVerification')}</Text>}
                 </Pressable>
                 <Pressable
-                  accessibilityLabel="ID + Selfie"
+                  accessibilityLabel={tr('intel.idSelfie')}
                   accessibilityState={{ busy: Boolean(submitting) }}
                   style={[v.ctaBtn, v.ctaBtnPrimary, submitting && v.ctaBtnDisabled]}
                   onPress={() => handleStartVerification('id_selfie')}
@@ -268,7 +268,7 @@ export default function VerificationScreen() {
                 >
                   {submitting
                     ? <ActivityIndicator size="small" color={PP.paper} />
-                    : <Text style={v.ctaBtnText}>ID + Selfie</Text>}
+                    : <Text style={v.ctaBtnText}>{tr('intel.idSelfie')}</Text>}
                 </Pressable>
               </View>
             </View>
@@ -276,16 +276,16 @@ export default function VerificationScreen() {
 
           {!retryAllowed && !isActive ? (
             <View style={v.section}>
-              <Text style={v.sectionTitle}>AGE REQUIREMENT</Text>
+              <Text style={v.sectionTitle}>{tr('intel.ageRequirement')}</Text>
               <Text style={v.ctaHint}>
-                Running the check again won't change this result, so it isn't offered here.
+                {tr('intel.runningCheckAgainWontChangeResultSo')}
               </Text>
               <Pressable
                 style={v.ctaBtn}
                 onPress={() => router.push(AGE_POLICY_ROUTE as any)}
                 accessibilityRole="button"
               >
-                <Text style={v.ctaBtnText}>See age requirements</Text>
+                <Text style={v.ctaBtnText}>{tr('intel.seeAgeRequirements')}</Text>
               </Pressable>
             </View>
           ) : null}
@@ -293,10 +293,10 @@ export default function VerificationScreen() {
           {isVerified && !isActive && retryAllowed ? (
             <View style={v.section}>
               <Text style={v.ctaHint}>
-                Your identity is verified. You can re-verify to upgrade your verification level.
+                {tr('intel.yourIdentityVerifiedCanReVerifyUpgrade')}
               </Text>
               <Pressable
-                accessibilityLabel="Re-verify (ID + Selfie)"
+                accessibilityLabel={tr('intel.reVerifyIdSelfie')}
                 accessibilityState={{ busy: Boolean(submitting) }}
                 style={[v.ctaBtn, submitting && v.ctaBtnDisabled]}
                 onPress={() => handleStartVerification('id_selfie')}
@@ -305,13 +305,13 @@ export default function VerificationScreen() {
               >
                 {submitting
                   ? <ActivityIndicator size="small" color={PP.paper} />
-                  : <Text style={v.ctaBtnText}>Re-verify (ID + Selfie)</Text>}
+                  : <Text style={v.ctaBtnText}>{tr('intel.reVerifyIdSelfie')}</Text>}
               </Pressable>
             </View>
           ) : null}
 
           <Text style={v.disclaimer}>
-            Verification is handled securely. No document images are stored on our servers.
+            {tr('intel.verificationHandledSecurelyNoDocument')}
           </Text>
         </ScrollView>
       )}
@@ -330,7 +330,7 @@ function PrivacyDisclosure() {
   return (
     <>
       <View style={v.section}>
-        <Text style={v.sectionTitle}>WHAT WE NEVER STORE</Text>
+        <Text style={v.sectionTitle}>{tr('intel.whatWeNeverStore')}</Text>
         <View style={v.card}>
           {VERIFICATION_NEVER_STORED.map((item, i, arr) => (
             <View key={item.label}>
@@ -344,7 +344,7 @@ function PrivacyDisclosure() {
         </View>
       </View>
       <View style={v.section}>
-        <Text style={v.sectionTitle}>WHAT WE KEEP</Text>
+        <Text style={v.sectionTitle}>{tr('intel.whatWeKeep')}</Text>
         <View style={v.card}>
           {VERIFICATION_KEPT.map((item, i, arr) => (
             <View key={item.label}>

@@ -17,7 +17,7 @@
 import React, { useEffect, useState } from 'react';
 import { Modal, Pressable, Text, TextInput, View, ActivityIndicator } from 'react-native';
 // census T123: colours come from the scheme's palette (useMessageActionSheet), not the static tokens.
-import { useMessageActionSheet } from './sheetStyles.ts';
+import { useMessageActionSheet } from './sheetStyles.ts'; import { tr } from '../../../i18n/index.ts';
 
 export const EDIT_MAX_CHARS = 4000;
 
@@ -53,7 +53,7 @@ export function EditMessageSheet({ visible, initialBody, onClose, onSubmit }: Ed
     const r = await onSubmit(draft.trim());
     setSaving(false);
     if (r.ok) onClose();
-    else setError(r.message ?? 'Your edit was not saved. The message is unchanged.');
+    else setError(r.message ?? tr('telegraph.yourEditNotSavedMessageUnchanged'));
   }
 
   return (
@@ -61,8 +61,8 @@ export function EditMessageSheet({ visible, initialBody, onClose, onSubmit }: Ed
       <Pressable style={sheet.overlay} onPress={saving ? undefined : onClose} />
       <View style={sheet.sheet} testID="telegraph-edit-sheet">
         <View style={sheet.handle} />
-        <Text style={sheet.title}>Edit message</Text>
-        <Text style={sheet.sub}>Everyone in the conversation sees that it was edited, and can see what it said before.</Text>
+        <Text style={sheet.title}>{tr('telegraph.editMessage')}</Text>
+        <Text style={sheet.sub}>{tr('telegraph.everyoneConversationSeesEditedCanSee')}</Text>
         <TextInput
           value={draft}
           onChangeText={setDraft}
@@ -71,12 +71,12 @@ export function EditMessageSheet({ visible, initialBody, onClose, onSubmit }: Ed
           maxLength={EDIT_MAX_CHARS}
           editable={!saving}
           style={sheet.input}
-          accessibilityLabel="Message text"
+          accessibilityLabel={tr('telegraph.messageText')}
           testID="telegraph-edit-input"
         />
         {error ? <Text style={sheet.error} testID="telegraph-edit-error">{error}</Text> : null}
         <Pressable
-          accessibilityLabel="Save edit"
+          accessibilityLabel={tr('telegraph.saveEdit')}
           style={[sheet.primaryBtn, !allowed && sheet.btnDisabled]}
           disabled={!allowed}
           onPress={() => { void save(); }}
@@ -84,10 +84,10 @@ export function EditMessageSheet({ visible, initialBody, onClose, onSubmit }: Ed
           accessibilityState={{ busy: Boolean(saving), disabled: !allowed }}
           testID="telegraph-edit-save"
         >
-          {saving ? <ActivityIndicator color={palette.operationalOn} /> : <Text style={sheet.btnLabel}>Save edit</Text>}
+          {saving ? <ActivityIndicator color={palette.operationalOn} /> : <Text style={sheet.btnLabel}>{tr('telegraph.saveEdit')}</Text>}
         </Pressable>
         <Pressable style={sheet.secondaryBtn} onPress={onClose} disabled={saving} accessibilityRole="button">
-          <Text style={sheet.secondaryLabel}>Cancel</Text>
+          <Text style={sheet.secondaryLabel}>{tr('common.cancel')}</Text>
         </Pressable>
       </View>
     </Modal>

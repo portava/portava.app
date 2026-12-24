@@ -42,7 +42,7 @@ import { color, space, radius, type as t, shadow, avatar } from '../theme/tokens
 import { VerifiedStamp } from './ui/VerifiedStamp.tsx';
 import { getLikers, type LikeTargetType, type LikerUser } from '../services/engagementLikers.ts';
 import { followUser, unfollowUser } from '../services/follows.ts';
-import { primaryIdentityText, secondaryIdentityText } from '../lib/displayIdentity.ts';
+import { primaryIdentityText, secondaryIdentityText } from '../lib/displayIdentity.ts'; import { isolate, ltrText, tr } from '../i18n/index.ts'; import { commaList } from '../lib/commaList.ts';
 
 // ── Liker row ─────────────────────────────────────────────────────────────────
 
@@ -94,13 +94,13 @@ function LikerRow({ user, onClose }: LikerRowProps) {
   const secondary = secondaryIdentityText(identity);
   const showsFollowsYou = user.followsYou && !isFollowing;
   // Only what the row shows: name, verified mark, handle and "Follows you".
-  const profileLabel = [user.handle ? `Open ${name}'s profile` : name, user.verified ? 'Verified traveler' : null, secondary, showsFollowsYou ? 'Follows you' : null]
-    .filter(Boolean).join(', ');
-  const followLabel = relationship === 'friends' ? `Friends with ${name}`
-    : relationship === 'outgoing_pending' ? `Request sent to ${name}`
-    : isFollowing ? `Unfollow ${name}`
-    : user.isPrivate ? `Request to connect with ${name}`
-    : user.followsYou ? `Follow ${name} back` : `Follow ${name}`;
+  const profileLabel = commaList([user.handle ? tr('gems.openProfileOf', { name }) : name, user.verified ? tr('gems.verifiedTraveler') : null, secondary, showsFollowsYou ? tr('gems.followsYou') : null]
+    .filter((part): part is string => Boolean(part)));
+  const followLabel = relationship === 'friends' ? tr('gems.friendsWith', { name })
+    : relationship === 'outgoing_pending' ? tr('gems.requestSentTo', { name })
+    : isFollowing ? tr('gems.unfollow', { name })
+    : user.isPrivate ? tr('gems.requestToConnectWith', { name })
+    : user.followsYou ? tr('gems.followBack', { name }) : tr('gems.follow', { name });
 
   return (
     // The row keeps its whole-row touch target and ripple, but is not itself an
@@ -122,14 +122,14 @@ function LikerRow({ user, onClose }: LikerRowProps) {
 
         <View style={s.info}>
           <View style={s.nameRow}>
-            <Text style={s.name} numberOfLines={1}>{name}</Text>
+            <Text style={s.name} numberOfLines={1}>{isolate(name)}</Text>
             {user.verified ? <VerifiedStamp size="sm" /> : null}
           </View>
           <View style={s.handleRow}>
-            {secondary ? <Text style={s.handle} numberOfLines={1}>{secondary}</Text> : null}
+            {secondary ? <Text style={s.handle} numberOfLines={1}>{ltrText(secondary)}</Text> : null}
             {showsFollowsYou && (
               <View style={s.followsYouBadge}>
-                <Text style={s.followsYouText}>Follows you</Text>
+                <Text style={s.followsYouText}>{tr('gems.followsYou')}</Text>
               </View>
             )}
           </View>
@@ -152,11 +152,11 @@ function LikerRow({ user, onClose }: LikerRowProps) {
           />
         ) : connected || isFollowing ? (
           <Text style={s.followingText}>
-            {relationship === 'friends' ? 'Friends' : isFollowing ? 'Following' : 'Requested'}
+            {relationship === 'friends' ? tr('common.friends') : isFollowing ? tr('common.following') : tr('gems.requested')}
           </Text>
         ) : (
           <Text style={s.followText}>
-            {user.isPrivate ? 'Request' : user.followsYou ? 'Follow back' : 'Follow'}
+            {user.isPrivate ? tr('gems.request') : user.followsYou ? tr('common.followBack') : tr('common.follow')}
           </Text>
         )}
       </Pressable>
@@ -247,7 +247,7 @@ export function EngagementUserListSheet({
     setLoadingMore(false);
   }, [visible, hasMore, nextCursor, loadingMore, targetType, targetId, reactionType]);
 
-  const displayTitle = title ?? (targetType === 'post_reaction' ? 'Reactions' : 'Likes');
+  const displayTitle = title ?? (targetType === 'post_reaction' ? tr('gems.reactionsTitle') : tr('gems.likes'));
   const titleWithCount =
     initialTotal !== undefined && initialTotal > 0
       ? `${displayTitle} · ${initialTotal}`
@@ -267,7 +267,7 @@ export function EngagementUserListSheet({
 
         <View style={s.head}>
           <Text style={s.title}>{titleWithCount}</Text>
-          <Pressable onPress={onClose} hitSlop={8} style={s.closeBtn} accessibilityRole="button" accessibilityLabel="Close list">
+          <Pressable onPress={onClose} hitSlop={8} style={s.closeBtn} accessibilityRole="button" accessibilityLabel={tr('gems.closeList')}>
             <X size={18} color={color.ink} />
           </Pressable>
         </View>
@@ -278,14 +278,14 @@ export function EngagementUserListSheet({
           </View>
         ) : error ? (
           <View style={s.center}>
-            <Text style={s.emptyText}>Couldn't load. Tap to retry.</Text>
+            <Text style={s.emptyText}>{tr('gems.couldntLoadTapRetry')}</Text>
             <Pressable style={s.retryBtn} onPress={loadFirst}>
-              <Text style={s.retryText}>Retry</Text>
+              <Text style={s.retryText}>{tr('common.retry')}</Text>
             </Pressable>
           </View>
         ) : users.length === 0 ? (
           <View style={s.center}>
-            <Text style={s.emptyText}>No results yet.</Text>
+            <Text style={s.emptyText}>{tr('gems.noResultsYet')}</Text>
           </View>
         ) : (
           <FlatList

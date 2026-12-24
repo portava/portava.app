@@ -8,7 +8,7 @@ import { SharedVideoPlayer } from '../src/components/ui/SharedVideoPlayer.tsx';
 import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest } from '../src/services/messagingOwnerRequest.ts';
 import { color } from '../src/theme/tokens.ts';
-import { createGenerationDraft, deleteGenerationDraft, generationRequestId, getGenerationDrafts, previewGenerationDraft, subscribeGenerationDrafts, type GeneratedDraft, type GenerationAvailability, type GenerationRequest } from '../src/services/media/generation.ts';
+import { createGenerationDraft, deleteGenerationDraft, generationRequestId, getGenerationDrafts, previewGenerationDraft, subscribeGenerationDrafts, type GeneratedDraft, type GenerationAvailability, type GenerationRequest } from '../src/services/media/generation.ts'; import { formatDate, formatUsd, tr } from '../src/i18n/index.ts';
 
 export default function CreateAiPage() {
   const scope = usePrivateSurfaceKey();
@@ -22,7 +22,7 @@ function CreationStudio() {
   const [prompt, setPrompt] = useState('');
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('Checking availability…');
+  const [message, setMessage] = useState(tr('compass.checkingAvailability'));
   const [preview, setPreview] = useState<(GeneratedDraft & { url: string }) | null>(null);
   const [uncertain, setUncertain] = useState(false);
   const pendingIntent = useRef<GenerationRequest | null>(null);
@@ -44,7 +44,7 @@ function CreationStudio() {
         const result = await createGenerationDraft(pendingIntent.current, controller.signal);
         if (!valid()) return;
         pendingIntent.current = null; setUncertain(false); setConsent(false); setPrompt('');
-        setMessage('Draft queued. You can leave this screen while it generates.');
+        setMessage(tr('compass.draftQueuedCanLeaveScreenWhileGenerates'));
         setAvailability(value => value ? { ...value, jobs: [result, ...value.jobs.filter(j => j.id !== result.id)].slice(0, 20) } : value);
       } else if (action === 'refresh') {
         const next = await getGenerationDrafts(controller.signal);
@@ -52,13 +52,13 @@ function CreationStudio() {
         setAvailability(next);
         if (pendingIntent.current && next.jobs.some(j => j.requestId === pendingIntent.current?.requestId)) {
           pendingIntent.current = null; setUncertain(false); setConsent(false); setPrompt('');
-          setMessage('Your request was received. Its draft is listed below.');
-        } else setMessage(next.enabled ? '' : 'AI creation is not available yet. Existing drafts remain private.');
+          setMessage(tr('compass.yourRequestReceivedDraftListedBelow'));
+        } else setMessage(next.enabled ? '' : tr('compass.aiCreationNotAvailableYetExistingDrafts'));
       } else if (action === 'delete' && id) {
         await deleteGenerationDraft(id, controller.signal);
         if (!valid()) return;
         setPreview(null); setAvailability(value => value ? { ...value, jobs: value.jobs.map(j => j.id === id ? { ...j, state: 'deleting' } : j) } : value);
-        setMessage('Removal requested. Generation already in progress may finish before provider cleanup completes.');
+        setMessage(tr('compass.removalRequestedGenerationAlreadyProgress'));
       } else if (id) {
         const result = await previewGenerationDraft(id, controller.signal);
         if (!valid()) return;
@@ -69,7 +69,7 @@ function CreationStudio() {
       if (valid()) {
         if (action === 'create') setUncertain(true);
         if (action === 'refresh') setAvailability(null);
-        setMessage(error instanceof Error ? error.message : 'Could not confirm the action. Refresh to check your drafts.');
+        setMessage(error instanceof Error ? error.message : tr('compass.couldNotConfirmActionRefreshCheckDrafts'));
       }
     } finally { if (pending.current === controller) {
       pending.current = null; if (mounted.current) setBusy(false);
@@ -78,7 +78,7 @@ function CreationStudio() {
   };
   useEffect(() => {
     mounted.current = true; void run('refresh');
-    const connect = () => subscribeGenerationDrafts(() => { if (current()) void run('refresh'); }, () => { if (current()) setMessage('Live updates are disconnected. Reconnect or refresh to check your drafts.'); });
+    const connect = () => subscribeGenerationDrafts(() => { if (current()) void run('refresh'); }, () => { if (current()) setMessage(tr('compass.liveUpdatesDisconnectedReconnectRefresh')); });
     let disconnect = connect();
     const subscription = AppState.addEventListener('change', state => {
       if (state === 'active') { disconnect(); disconnect = connect(); void run('refresh'); return; }
@@ -97,27 +97,27 @@ function CreationStudio() {
   const locked = busy || uncertain;
   const canCreate = !busy && consent && availability?.[kind] === true && prompt.trim().length >= 3;
   return <SafeAreaView edges={['bottom']} style={styles.screen}>
-    <AppHeader variant="detail" title="AI creation" onBack={() => router.back()} />
+    <AppHeader variant="detail" title={tr('compass.aiCreation')} onBack={() => router.back()} />
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <Text style={styles.title}>Imagine something new</Text>
-      <Text style={styles.copy}>Create an image or a silent 5-second video. Preview it privately, then save it when you’re happy with it.</Text>
-      <View style={styles.row}>{(['image', 'video'] as const).map(value => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: kind === value, disabled: locked }} disabled={locked} onPress={() => { setKind(value); setConsent(false); }} style={[styles.choice, kind === value && styles.selected]}><Text style={styles.copy}>{value === 'image' ? 'Image' : 'Video · 5s'}</Text></Pressable>)}</View>
-      <TextInput accessibilityLabel="Describe your AI creation" style={styles.input} placeholder="A playful illustrated beach picnic at sunset…" placeholderTextColor={color.mute} multiline maxLength={2000} value={prompt} editable={!locked} onChangeText={text => { setPrompt(text); setConsent(false); }} />
+      <Text style={styles.title}>{tr('compass.imagineSomethingNew')}</Text>
+      <Text style={styles.copy}>{tr('compass.createImageSilent5SecondVideoPreview')}</Text>
+      <View style={styles.row}>{(['image', 'video'] as const).map(value => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: kind === value, disabled: locked }} disabled={locked} onPress={() => { setKind(value); setConsent(false); }} style={[styles.choice, kind === value && styles.selected]}><Text style={styles.copy}>{value === 'image' ? tr('compass.image') : tr('compass.video5s')}</Text></Pressable>)}</View>
+      <TextInput accessibilityLabel={tr('compass.describeYourAiCreation')} style={styles.input} placeholder={tr('compass.aPlayfulIllustratedBeachPicnicSunset')} placeholderTextColor={color.mute} multiline maxLength={2000} value={prompt} editable={!locked} onChangeText={text => { setPrompt(text); setConsent(false); }} />
       <View style={styles.row}>{(['16:9', '9:16', '1:1'] as const).map(value => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: ratio === value, disabled: locked }} disabled={locked} style={[styles.choice, ratio === value && styles.selected]} onPress={() => setRatio(value)}><Text style={styles.copy}>{value}</Text></Pressable>)}</View>
-      <Text style={styles.copy}>{availability?.disclosure ?? 'Your prompt will be processed by Higgsfield. Generated media is illustrative and does not verify a real place or visit.'}</Text>
-      {availability && <Text style={styles.copy}>{availability.models[kind].label} · estimated provider cost ${availability.models[kind].estimateUsd.toFixed(4)} per draft, within Portava’s creation allowance.</Text>}
-      <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: consent, disabled: busy || !availability?.[kind] }} disabled={busy || !availability?.[kind]} style={styles.choice} onPress={() => setConsent(v => !v)}><Text style={styles.copy}>{consent ? '✓ ' : '○ '}I agree to send this prompt for AI generation.</Text></Pressable>
-      <Pressable accessibilityRole="button" disabled={!canCreate} accessibilityState={{ disabled: !canCreate }} style={[styles.primary, !canCreate && styles.disabled]} onPress={() => void run('create')}><Text style={styles.primaryText}>{uncertain ? 'Retry same request' : 'Create private draft'}</Text></Pressable>
+      <Text style={styles.copy}>{availability?.disclosure ?? tr('compass.yourPromptWillProcessedHiggsfieldGenerated')}</Text>
+      {availability && <Text style={styles.copy}>{tr('compass.estimatedProviderCostPerDraftWithin', { label: availability.models[kind].label, usd: formatUsd(availability.models[kind].estimateUsd.toFixed(4)) })}</Text>}
+      <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: consent, disabled: busy || !availability?.[kind] }} disabled={busy || !availability?.[kind]} style={styles.choice} onPress={() => setConsent(v => !v)}><Text style={styles.copy}>{tr('compass.iAgreeSendPromptAiGeneration', { value: consent ? '✓ ' : '○ ' })}</Text></Pressable>
+      <Pressable accessibilityRole="button" disabled={!canCreate} accessibilityState={{ disabled: !canCreate }} style={[styles.primary, !canCreate && styles.disabled]} onPress={() => void run('create')}><Text style={styles.primaryText}>{uncertain ? tr('compass.retrySameRequest') : tr('compass.createPrivateDraft')}</Text></Pressable>
       {!!message && <Text accessibilityLiveRegion="polite" style={styles.copy}>{message}</Text>}
-      <View style={styles.row}><Text style={styles.title}>Your drafts</Text><Pressable accessibilityRole="button" disabled={busy} style={styles.choice} onPress={() => void run('refresh')}><Text style={styles.copy}>Refresh</Text></Pressable></View>
-      {availability?.jobs.length === 0 && <Text style={styles.copy}>Your generated drafts will appear here.</Text>}
+      <View style={styles.row}><Text style={styles.title}>{tr('compass.yourDrafts')}</Text><Pressable accessibilityRole="button" disabled={busy} style={styles.choice} onPress={() => void run('refresh')}><Text style={styles.copy}>{tr('common.refresh')}</Text></Pressable></View>
+      {availability?.jobs.length === 0 && <Text style={styles.copy}>{tr('compass.yourGeneratedDraftsWillAppearHere')}</Text>}
       {availability?.jobs.map(job => <View key={job.id} style={styles.card}>
-        <Text style={styles.copy}>AI {job.kind} · {job.state}</Text>
-        <Text style={styles.copy}>Expires {new Date(job.expiresAt).toLocaleDateString()}</Text>
-        {preview?.id === job.id && (job.kind === 'image' ? <DisplayMediaImage uri={preview.url} width={Math.max(1, width - 74)} height={280} style={styles.preview} resizeMode="contain" alt="AI-generated image preview" /> : <SharedVideoPlayer uri={preview.url} autoplay={false} style={styles.preview} />)}
+        <Text style={styles.copy}>{tr('compass.ai', { kind: job.kind, state: job.state })}</Text>
+        <Text style={styles.copy}>{tr('compass.expires', { date: formatDate(job.expiresAt) })}</Text>
+        {preview?.id === job.id && (job.kind === 'image' ? <DisplayMediaImage uri={preview.url} width={Math.max(1, width - 74)} height={280} style={styles.preview} resizeMode="contain" alt={tr('compass.aiGeneratedImagePreview')} /> : <SharedVideoPlayer uri={preview.url} autoplay={false} style={styles.preview} />)}
         <View style={styles.row}>
-          {job.state === 'ready' && <><Pressable accessibilityRole="button" disabled={busy} style={styles.choice} onPress={() => void run('preview', job.id)}><Text style={styles.copy}>Preview</Text></Pressable><Pressable accessibilityRole="button" disabled={busy} style={styles.choice} onPress={() => void run('save', job.id)}><Text style={styles.copy}>Open to save</Text></Pressable></>}
-          {job.state !== 'deleting' && <Pressable accessibilityRole="button" disabled={busy} style={styles.choice} onPress={() => void run('delete', job.id)}><Text style={styles.copy}>Delete</Text></Pressable>}
+          {job.state === 'ready' && <><Pressable accessibilityRole="button" disabled={busy} style={styles.choice} onPress={() => void run('preview', job.id)}><Text style={styles.copy}>{tr('compass.preview')}</Text></Pressable><Pressable accessibilityRole="button" disabled={busy} style={styles.choice} onPress={() => void run('save', job.id)}><Text style={styles.copy}>{tr('compass.openToSave')}</Text></Pressable></>}
+          {job.state !== 'deleting' && <Pressable accessibilityRole="button" disabled={busy} style={styles.choice} onPress={() => void run('delete', job.id)}><Text style={styles.copy}>{tr('common.delete')}</Text></Pressable>}
         </View>
       </View>)}
     </ScrollView>

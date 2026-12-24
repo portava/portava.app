@@ -20,7 +20,7 @@
  */
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
 import { readTripPanel } from '../shared/tripPanelRead.ts';
-import { acceptProjection, type TripProjectionEnvelope } from '../../../services/tripProjectionEnvelope.ts';
+import { acceptProjection, type TripProjectionEnvelope } from '../../../services/tripProjectionEnvelope.ts'; import { tr } from '../../../i18n/index.ts';
 
 export const LAYER_STATUSES = ['ok', 'unread', 'no_source'] as const;
 export type LayerStatus = (typeof LAYER_STATUSES)[number];
@@ -71,7 +71,7 @@ export async function fetchTripMapProjection(tripId: string): Promise<Projection
   // one this client cannot interpret, and drawing eight layers from it while
   // believing it drew ten is the failure the envelope exists to prevent.
   if (!body || PROJECTION_LAYERS.some((k) => !body[k] || typeof body[k].status !== 'string')) {
-    return { state: 'unavailable', detail: 'unreadable response' };
+    return { state: 'unavailable', detail: tr('itinerary.unreadableResponse') };
   }
   // §19.1: the envelope decides before the layers are read. A schema this
   // client does not read, or a projection that says it is stale, is refused
@@ -123,16 +123,16 @@ export function isAttributable(p: TripMapProjection): boolean {
 
 /** Layer keys in words, for a message naming what is missing. */
 export const LAYER_LABEL: Record<ProjectionLayer, string> = {
-  stage: 'stages',
-  privateAnchors: 'private locations',
-  activePlans: 'plans',
-  confirmedCommitments: 'commitments',
-  savedIdeas: 'saved places',
-  crewPresenceSummaries: 'crew presence',
-  routeChains: 'routes',
-  meetupPoints: 'meeting points',
-  liveOpportunities: 'opportunities',
-  safetyPoints: 'safety points',
+  stage: tr('itinerary.layerStages'),
+  privateAnchors: tr('itinerary.layerPrivateLocations'),
+  activePlans: tr('itinerary.layerPlans'),
+  confirmedCommitments: tr('itinerary.layerCommitments'),
+  savedIdeas: tr('itinerary.layerSavedPlaces'),
+  crewPresenceSummaries: tr('itinerary.layerCrewPresence'),
+  routeChains: tr('itinerary.layerRoutes'),
+  meetupPoints: tr('itinerary.layerMeetingPoints'),
+  liveOpportunities: tr('itinerary.layerOpportunities'),
+  safetyPoints: tr('itinerary.layerSafetyPoints'),
 };
 
 // ── §14.1 stage: what the layer did NOT draw, and what it drew coarsely (census-trips wave-5 follow-up) ──

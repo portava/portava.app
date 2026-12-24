@@ -14,12 +14,12 @@ import {
   telegraphRealtime, type TelegraphEvent, type RealtimeStatus,
 } from '../../services/telegraphRealtimeService.ts';
 import { useCallActions, useCallState, type IncomingCallInfo } from '../../context/CallContext.tsx';
-import type { CallSessionDto } from '../../services/calls.ts';
+import type { CallSessionDto } from '../../services/calls.ts'; import { tr } from '../../i18n/index.ts';
 
 /** Outcome copy for a remote termination of OUR outgoing/active call. */
 function outcomeNotice(evtType: string, phase: string): string | null {
-  if (evtType === 'call.declined') return 'Call declined';
-  if (evtType === 'call.missed') return phase === 'outgoing_ringing' ? 'No answer' : null;
+  if (evtType === 'call.declined') return tr('calls.callDeclined');
+  if (evtType === 'call.missed') return phase === 'outgoing_ringing' ? tr('calls.noAnswer') : null;
   return null; // canceled / ended — the other side simply hung up
 }
 

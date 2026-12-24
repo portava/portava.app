@@ -13,13 +13,13 @@ import {
 } from 'react-native';
 import { CachedImage } from '../../src/components/CachedImage';
 import { useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons'; import { ionicon } from '../../src/components/icons/directional';
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { useGemList, useSavedGems, useLayoverGems } from '../../src/hooks/useHiddenGems';
 import { getCurrentGps } from '../../src/services/location';
 import { verificationBadge, sensitivityLabel, type HiddenGem, type GemCategory } from '../../src/services/hiddenGems';
 import { GemStateBadge } from '../../src/components/gems/GemStateBadge';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { DarkPage } from '../../src/components/ui/DarkPage.tsx';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
 import { NavBarFiller } from '../../src/hooks/useNavBarCollapse';
 import { useFeatureFlags } from '../../src/context/FeatureFlagsContext';
@@ -27,21 +27,21 @@ import { useFeatureFlags } from '../../src/context/FeatureFlagsContext';
 // ── Category filter chips ─────────────────────────────────────────────────────
 
 const CATEGORIES: Array<{ key: GemCategory | 'all'; label: string; icon: string }> = [
-  { key: 'all',          label: 'All',       icon: 'apps-outline' },
-  { key: 'food',         label: 'Food',      icon: 'restaurant-outline' },
-  { key: 'drink',        label: 'Drink',     icon: 'wine-outline' },
-  { key: 'nature',       label: 'Nature',    icon: 'leaf-outline' },
-  { key: 'culture',      label: 'Culture',   icon: 'library-outline' },
-  { key: 'adventure',    label: 'Adventure', icon: 'compass-outline' },
-  { key: 'viewpoint',    label: 'Views',     icon: 'eye-outline' },
-  { key: 'local_secret', label: 'Local',     icon: 'key-outline' },
-  { key: 'market',       label: 'Market',    icon: 'storefront-outline' },
-  { key: 'wellness',     label: 'Wellness',  icon: 'heart-outline' },
+  { key: 'all',          label: tr('common.all'),       icon: 'apps-outline' },
+  { key: 'food',         label: tr('gems.foodName'),      icon: 'restaurant-outline' },
+  { key: 'drink',        label: tr('gems.drink'),     icon: 'wine-outline' },
+  { key: 'nature',       label: tr('gems.nature2'),    icon: 'leaf-outline' },
+  { key: 'culture',      label: tr('gems.culture2'),   icon: 'library-outline' },
+  { key: 'adventure',    label: tr('gems.adventureName'), icon: 'compass-outline' },
+  { key: 'viewpoint',    label: tr('gems.views2'),     icon: 'eye-outline' },
+  { key: 'local_secret', label: tr('gems.local'),     icon: 'key-outline' },
+  { key: 'market',       label: tr('gems.market'),    icon: 'storefront-outline' },
+  { key: 'wellness',     label: tr('gems.wellness2'),  icon: 'heart-outline' },
 ];
 
 // ── Gem card ──────────────────────────────────────────────────────────────────
 
-import { VisibleRecommendation } from '../../src/components/discovery/VisibleRecommendation.tsx';
+import { VisibleRecommendation } from '../../src/components/discovery/VisibleRecommendation.tsx'; import { codeText, formatSpan, isolate, tr } from '../../src/i18n/index.ts'; import { priceRangeText } from '../../src/lib/gems/priceRangeText.ts';
 
 function GemCard({ gem, onPress }: { gem: HiddenGem; onPress: () => void }) {
   const isProtected   = gem.sensitivityLevel === 'protected';
@@ -61,12 +61,12 @@ function GemCard({ gem, onPress }: { gem: HiddenGem; onPress: () => void }) {
       <View style={styles.cardBody}>
         <View style={styles.cardHeader}>
           <View style={[styles.categoryBadge, { backgroundColor: categoryColor(gem.category) }]}>
-            <Text style={styles.categoryText}>{gem.category}</Text>
+            <Text style={styles.categoryText}>{gem.category && codeText(gem.category)}</Text>
           </View>
           {isProtected && (
             <View style={styles.protectedBadge}>
               <Ionicons name="lock-closed" size={11} color="#fff" />
-              <Text style={styles.protectedText}>Protected</Text>
+              <Text style={styles.protectedText}>{tr('gems.protected')}</Text>
             </View>
           )}
         </View>
@@ -90,7 +90,7 @@ function GemCard({ gem, onPress }: { gem: HiddenGem; onPress: () => void }) {
           />
           <Text style={styles.locationText}>
             {gem.neighborhood ? `${gem.neighborhood}, ` : ''}{gem.city}
-            {isApproximate ? '  (approx)' : ''}
+            {isApproximate ? `  ${tr('gems.approx')}` : ''}
           </Text>
         </View>
 
@@ -104,7 +104,7 @@ function GemCard({ gem, onPress }: { gem: HiddenGem; onPress: () => void }) {
             <Text style={styles.verText}>{verificationBadge(gem.verificationLevel)}</Text>
           </View>
           <View style={styles.statsRow}>
-            {gem.priceRange ? <Text style={styles.price}>{gem.priceRange}</Text> : null}
+            {gem.priceRange ? <Text style={styles.price}>{priceRangeText(gem.priceRange)}</Text> : null}
             <Ionicons name="bookmark-outline" size={13} color="#8A9BB5" />
             <Text style={styles.statNum}>{gem.saveCount}</Text>
           </View>
@@ -114,7 +114,7 @@ function GemCard({ gem, onPress }: { gem: HiddenGem; onPress: () => void }) {
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tagScroll}>
             {gem.vibeTags.slice(0, 5).map((t) => (
               <View key={t} style={styles.tag}>
-                <Text style={styles.tagText}>#{t}</Text>
+                <Text style={styles.tagText}>{isolate(`#${t}`)}</Text>
               </View>
             ))}
           </ScrollView>
@@ -146,7 +146,7 @@ function DiscoverTab({ viewMode = 'list' }: { viewMode?: 'list' | 'map' }) {
     if (nearMe) { setNearMe(false); return; }
     const fix = await getCurrentGps();
     if (!fix.granted || fix.lat == null || fix.lng == null) {
-      Alert.alert('Location unavailable', 'Allow location access to see gems near you.');
+      Alert.alert(tr('gems.locationUnavailable'), tr('gems.allowLocationAccessSeeGemsNear'));
       return;
     }
     setMyCoords({ lat: fix.lat, lng: fix.lng });
@@ -179,19 +179,19 @@ function DiscoverTab({ viewMode = 'list' }: { viewMode?: 'list' | 'map' }) {
             style={styles.searchInput}
             value={city}
             onChangeText={setCity}
-            placeholder="Filter by city…"
+            placeholder={tr('gems.filterByCity')}
             placeholderTextColor="#8A9BB5"
             returnKeyType="search"
             onSubmitEditing={applySearch}
           />
           {city.length > 0 && (
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Clear city filter" onPress={() => { setCity(''); setApplied(''); }}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={tr('gems.clearCityFilter')} onPress={() => { setCity(''); setApplied(''); }}>
               <Ionicons name="close-circle" size={16} color="#8A9BB5" />
             </TouchableOpacity>
           )}
         </View>
         <TouchableOpacity style={styles.searchBtn} onPress={applySearch}>
-          <Text style={styles.searchBtnText}>Go</Text>
+          <Text style={styles.searchBtnText}>{tr('gems.go')}</Text>
         </TouchableOpacity>
       </View>
 
@@ -203,7 +203,7 @@ function DiscoverTab({ viewMode = 'list' }: { viewMode?: 'list' | 'map' }) {
           onPress={handleNearMe}
         >
           <Ionicons name="navigate-outline" size={14} color={nearMe ? '#fff' : '#8A9BB5'} />
-          <Text style={[styles.chipText, nearMe && styles.chipTextActive]}>Near Me</Text>
+          <Text style={[styles.chipText, nearMe && styles.chipTextActive]}>{tr('gems.nearMe')}</Text>
         </TouchableOpacity>
         {CATEGORIES.map((c) => (
           <TouchableOpacity
@@ -234,14 +234,14 @@ function DiscoverTab({ viewMode = 'list' }: { viewMode?: 'list' | 'map' }) {
           <View style={styles.center}>
             <Text style={styles.errorText}>{error}</Text>
             <TouchableOpacity onPress={refresh} style={styles.retryBtn}>
-              <Text style={styles.retryText}>Retry</Text>
+              <Text style={styles.retryText}>{tr('common.retry')}</Text>
             </TouchableOpacity>
           </View>
         ) : gems.length === 0 ? (
           <View style={styles.center}>
             <Ionicons name="diamond-outline" size={48} color="#8A9BB5" />
-            <Text style={styles.emptyTitle}>No hidden gems found</Text>
-            <Text style={styles.emptySubtitle}>Try a different city or category</Text>
+            <Text style={styles.emptyTitle}>{tr('gems.noHiddenGemsFound')}</Text>
+            <Text style={styles.emptySubtitle}>{tr('gems.tryDifferentCityCategory')}</Text>
           </View>
         ) : (
           <EventMenuFlatList
@@ -284,8 +284,8 @@ function SavedTab() {
     return (
       <View style={styles.center}>
         <Ionicons name="bookmark-outline" size={48} color="#8A9BB5" />
-        <Text style={styles.emptyTitle}>No saved gems yet</Text>
-        <Text style={styles.emptySubtitle}>Save gems you want to revisit</Text>
+        <Text style={styles.emptyTitle}>{tr('gems.noSavedGemsYet')}</Text>
+        <Text style={styles.emptySubtitle}>{tr('gems.saveGemsWantRevisit')}</Text>
       </View>
     );
   }
@@ -310,11 +310,11 @@ function SavedTab() {
 // ── Layover tab ───────────────────────────────────────────────────────────────
 
 const LAYOVER_OPTIONS = [
-  { label: '1 h',   minutes: 60 },
-  { label: '2 h',   minutes: 120 },
-  { label: '3 h',   minutes: 180 },
-  { label: '5 h',   minutes: 300 },
-  { label: '8 h',   minutes: 480 },
+  { label: formatSpan(1, 'hour', 'short'),   minutes: 60 },
+  { label: formatSpan(2, 'hour', 'short'),   minutes: 120 },
+  { label: formatSpan(3, 'hour', 'short'),   minutes: 180 },
+  { label: formatSpan(5, 'hour', 'short'),   minutes: 300 },
+  { label: formatSpan(8, 'hour', 'short'),   minutes: 480 },
 ];
 
 function LayoverTab() {
@@ -326,7 +326,7 @@ function LayoverTab() {
   return (
     <View style={{ flex: 1 }}>
       <View style={styles.layoverHeader}>
-        <Text style={styles.layoverTitle}>How long is your layover?</Text>
+        <Text style={styles.layoverTitle}>{tr('gems.howLongLayover')}</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll}>
           {LAYOVER_OPTIONS.map((o) => (
             <TouchableOpacity
@@ -348,13 +348,13 @@ function LayoverTab() {
         <View style={styles.center}><ActivityIndicator color="#4C8BF5" /></View>
       ) : error ? (
         <TouchableOpacity accessibilityRole="button" style={styles.center} onPress={refresh}>
-          <Text style={styles.errorText}>Couldn’t check this layover. Tap to retry.</Text>
+          <Text style={styles.errorText}>{tr('gems.couldntCheckLayoverTapRetry')}</Text>
         </TouchableOpacity>
       ) : gems.length === 0 ? (
         <View style={styles.center}>
           <Ionicons name="airplane-outline" size={48} color="#8A9BB5" />
-          <Text style={styles.emptyTitle}>No quick gems nearby</Text>
-          <Text style={styles.emptySubtitle}>Try a longer window</Text>
+          <Text style={styles.emptyTitle}>{tr('gems.noQuickGemsNearby')}</Text>
+          <Text style={styles.emptySubtitle}>{tr('gems.tryALongerWindow')}</Text>
         </View>
       ) : (
         <EventMenuFlatList
@@ -376,8 +376,8 @@ function LayoverTab() {
 
 // ── Main screen ───────────────────────────────────────────────────────────────
 
-const TABS = ['Discover', 'Saved', 'Layover'] as const;
-type Tab = typeof TABS[number];
+const TABS = ['discover', 'saved', 'layover'] as const;
+type Tab = typeof TABS[number]; const TAB_NAMES: Record<Tab, string> = { discover: tr('gems.discoverTab'), saved: tr('gems.savedTab'), layover: tr('gems.layover') };
 
 type ViewMode = 'list' | 'map';
 
@@ -388,27 +388,27 @@ export default function GemsScreen() {
 
 function GemsForViewer() {
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState<Tab>('Discover');
+  const [activeTab, setActiveTab] = useState<Tab>('discover');
   const [viewMode, setViewMode]   = useState<ViewMode>('list');
   // Local Guide applications (2026-11-04): the apply route existed with no
   // caller, so nobody could become a guide. Offered while the feature is on.
   const guidesOn = useFeatureFlags().isEnabled('local_guides_enabled');
 
   return (
-    <SafeAreaView style={styles.root} edges={['top']}>
+    <DarkPage style={styles.root} edges={['top']}>
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={styles.backBtn} hitSlop={8}>
-          <Ionicons name="arrow-back" size={22} color="#E8F0FE" />
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel={tr('common.back')} onPress={() => router.back()} style={styles.backBtn} hitSlop={8}>
+          <Ionicons name={ionicon('arrow-back')} size={22} color="#E8F0FE" />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Hidden Gems</Text>
+        <Text style={styles.headerTitle}>{tr('gems.hiddenGems2')}</Text>
         <View style={styles.headerActions}>
           {/* Map / List toggle — only shown on Discover tab */}
-          {activeTab === 'Discover' && (
+          {activeTab === 'discover' && (
             <TouchableOpacity
               style={styles.viewToggle}
               onPress={() => router.push('/map?entityTypes=gems&entry=gems' as any)}
-              accessibilityLabel="View gems on the map"
+              accessibilityLabel={tr('gems.viewGemsMap')}
             >
               <Ionicons name="map-outline" size={20} color="#4C8BF5" />
             </TouchableOpacity>
@@ -418,7 +418,7 @@ function GemsForViewer() {
             onPress={() => router.push('/gems/submit')}
           >
             <Ionicons name="add" size={20} color="#fff" />
-            <Text style={styles.submitBtnText}>Submit</Text>
+            <Text style={styles.submitBtnText}>{tr('common.submit')}</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -433,31 +433,31 @@ function GemsForViewer() {
             style={[styles.tab, activeTab === t && styles.tabActive]}
             onPress={() => setActiveTab(t)}
           >
-            <Text style={[styles.tabText, activeTab === t && styles.tabTextActive]}>{t}</Text>
+            <Text style={[styles.tabText, activeTab === t && styles.tabTextActive]}>{TAB_NAMES[t]}</Text>
           </TouchableOpacity>
         ))}
       </View>
 
-      {activeTab === 'Discover' && guidesOn && (
+      {activeTab === 'discover' && guidesOn && (
         <TouchableOpacity
           style={styles.guideRow}
           onPress={() => router.push('/gems/become-guide' as any)}
           accessibilityRole="button"
-          accessibilityLabel="Become a Local Guide"
+          accessibilityLabel={tr('gems.becomeALocalGuide')}
         >
           <Ionicons name="ribbon-outline" size={18} color="#4C8BF5" />
-          <Text style={styles.guideRowText}>Know a city well? Become a Local Guide</Text>
-          <Ionicons name="chevron-forward" size={16} color="#8A9BB5" />
+          <Text style={styles.guideRowText}>{tr('gems.knowCityWellBecomeLocalGuide')}</Text>
+          <Ionicons name={ionicon('chevron-forward')} size={16} color="#8A9BB5" />
         </TouchableOpacity>
       )}
 
       {/* Content */}
       <View style={{ flex: 1 }}>
-        {activeTab === 'Discover' && <DiscoverTab viewMode={viewMode} />}
-        {activeTab === 'Saved'    && <SavedTab />}
-        {activeTab === 'Layover'  && <LayoverTab />}
+        {activeTab === 'discover' && <DiscoverTab viewMode={viewMode} />}
+        {activeTab === 'saved'    && <SavedTab />}
+        {activeTab === 'layover'  && <LayoverTab />}
       </View>
-    </SafeAreaView>
+    </DarkPage>
   );
 }
 
@@ -493,7 +493,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 14,
   },
-  backBtn: { padding: 4, marginRight: 4 },
+  backBtn: { padding: 4, marginEnd: 4 },
   headerTitle: { fontSize: 24, fontWeight: '700', color: '#E8F0FE' },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   viewToggle: { padding: 8, borderRadius: 20, backgroundColor: '#1E2D45' },
@@ -563,7 +563,7 @@ const styles = StyleSheet.create({
     borderColor: '#2A3D5E',
     paddingHorizontal: 12,
     paddingVertical: 6,
-    marginRight: 8,
+    marginEnd: 8,
     gap: 5,
   },
   chipActive: { backgroundColor: '#4C8BF5', borderColor: '#4C8BF5' },
@@ -609,7 +609,7 @@ const styles = StyleSheet.create({
   verBadge: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   verText: { color: '#4CAF7D', fontSize: 12, fontWeight: '600' },
   statsRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  price: { color: '#8A9BB5', fontSize: 13, marginRight: 4 },
+  price: { color: '#8A9BB5', fontSize: 13, marginEnd: 4 },
   statNum: { color: '#8A9BB5', fontSize: 12 },
 
   tagScroll: { marginTop: 10 },
@@ -618,7 +618,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingHorizontal: 10,
     paddingVertical: 4,
-    marginRight: 6,
+    marginEnd: 6,
   },
   tagText: { color: '#8A9BB5', fontSize: 12 },
 

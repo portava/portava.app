@@ -22,10 +22,10 @@ import {
   getTrail, getTrailModules, getRelatedTrails, getTrailFollow, setTrailFollow, followAfter, reportTrail, getMoreTrailContent,
   TRAIL_REPORT_REASONS, type TrailDetail, type TrailModule, type RelatedTrail, type TrailModuleItem, type TrailReportReason,
 } from './trailsApi.ts';
-import { moduleLabel, hrefForItem, SOURCE_LABEL, REPORT_REASON_LABEL, lifecycleNote, reviewNote, isUnderReview } from './trailModel.ts';
+import { moduleLabel, hrefForItem, SOURCE_LABEL, REPORT_REASON_LABEL, lifecycleNote, reviewNote, isUnderReview, trailStatusText } from './trailModel.ts';
 import { useDiscoveryTrailOpen } from '../../../hooks/useDiscoveryTrailOpen.ts';
 import { KeyboardSafeView } from '../../../components/ui/KeyboardSafeView.tsx';
-import { TrailContributionForm } from './TrailContributionForm.tsx';
+import { TrailContributionForm } from './TrailContributionForm.tsx'; import { tr } from '../../../i18n/index.ts'; import { failureDetail } from '../../../lib/failureWords.ts';
 
 export interface TrailDetailDeps {
   loadTrail?: typeof getTrail;
@@ -81,7 +81,7 @@ function TrailDetailContent({
     const read = async <T,>(load: () => Promise<ApiRead<T>>, apply: (answer: ApiRead<T>) => void) => {
       let answer: ApiRead<T>;
       try { answer = await load(); }
-      catch { answer = { state: 'unavailable', detail: 'Connection interrupted. Please try again.' }; }
+      catch { answer = { state: 'unavailable', detail: tr('gems.connectionInterruptedPleaseTryAgain') }; }
       if (request === generation.current) apply(answer);
     };
     // A slow related/follow read must not hold the Trail and its places off screen.
@@ -99,10 +99,10 @@ function TrailDetailContent({
   if (detail.state !== 'ok') {
     return (
       <View testID="trail-unavailable">
-        <Text style={ds.notice}>{detail.state === 'off' ? "Trails aren't available yet." : `This Trail couldn't be loaded — ${detail.detail}.`}</Text>
+        <Text style={ds.notice}>{detail.state === 'off' ? tr('gems.trailsArentAvailableYet') : tr('gems.thisTrailCouldntLoaded', { detail: failureDetail(detail.detail) })}</Text>
         {detail.state === 'unavailable' ? (
           <Pressable onPress={() => { void run(); }} accessibilityRole="button" testID="trail-retry">
-            <Text style={[ds.link, { textAlign: 'center' }]}>Try again</Text>
+            <Text style={[ds.link, { textAlign: 'center' }]}>{tr('common.tryAgain')}</Text>
           </Pressable>
         ) : null}
       </View>
@@ -121,10 +121,10 @@ function TrailDetailContent({
       const w = await follow(trailId, !following);
       if (request !== generation.current) return;
       const after = followAfter(w);
-      if (after === null) setFollowError(w.state === 'done' ? 'The answer could not be read. Open the Trail again to check.' : writeFailureText(w));
+      if (after === null) setFollowError(w.state === 'done' ? tr('gems.theAnswerCouldNotReadOpenTrail') : writeFailureText(w));
       else setFollowing(after);
     } catch {
-      if (request === generation.current) setFollowError('Following could not be updated. Please try again.');
+      if (request === generation.current) setFollowError(tr('gems.followingCouldNotUpdatedPleaseTryAgain'));
     } finally {
       followPending.current = false;
       if (request === generation.current) setFollowBusy(false);
@@ -140,7 +140,7 @@ function TrailDetailContent({
       const w = await report(trailId, reason);
       if (request === generation.current) setReportState(w.state === 'done' ? 'sent' : writeFailureText(w));
     } catch {
-      if (request === generation.current) setReportState('The report could not be sent. Please try again.');
+      if (request === generation.current) setReportState(tr('gems.theReportCouldNotSentPleaseTry'));
     } finally { reportPending.current = false; }
   };
 
@@ -151,8 +151,8 @@ function TrailDetailContent({
     try {
       const answer = await loadMore(trailId, moreCursor ?? null);
       if (request !== generation.current) return;
-      if (answer.state !== 'ok') { setMoreError('More Trail content could not be loaded. Please try again.'); return; }
-      if (moreCursor && answer.data.next === moreCursor) { setMoreError('More Trail content could not be loaded. Please try again.'); return; }
+      if (answer.state !== 'ok') { setMoreError(tr('gems.moreTrailContentCouldNotLoadedPlease')); return; }
+      if (moreCursor && answer.data.next === moreCursor) { setMoreError(tr('gems.moreTrailContentCouldNotLoadedPlease')); return; }
       const batch = answer.data.lists.flatMap((list) => [...list.unplaced, ...Object.values(list.byPlace).flat()]);
       setMoreItems((previous) => {
         const seen = new Set([...(modules?.state === 'ok' ? modules.data.flatMap((m) => m.items.map((item) => item.id)) : []), ...previous.map((item) => item.id)]);
@@ -160,7 +160,7 @@ function TrailDetailContent({
       });
       setMoreCursor(answer.data.next);
     } catch {
-      if (request === generation.current) setMoreError('More Trail content could not be loaded. Please try again.');
+      if (request === generation.current) setMoreError(tr('gems.moreTrailContentCouldNotLoadedPlease'));
     } finally {
       if (request === generation.current) { morePending.current = false; setMoreBusy(false); }
     }
@@ -172,7 +172,7 @@ function TrailDetailContent({
         <Text style={[ds.title, { fontSize: 20 }]}>{trail.title}</Text>
         {trail.destination ? <Text style={ds.detail}>{trail.destination}</Text> : null}
         {trail.description ? <Text style={[ds.body, { marginTop: space.sm }]}>{trail.description}</Text> : null}
-        {status ? <Text style={ds.detail} testID="trail-status">{status.charAt(0).toUpperCase() + status.slice(1)}</Text> : null}
+        {status ? <Text style={ds.detail} testID="trail-status">{trailStatusText(status)}</Text> : null}
         {lifecycleNote(trail.lifecycle) && !underReview ? <Text style={ds.detail}>{lifecycleNote(trail.lifecycle)}</Text> : null}
         {underReview ? (
           <Text style={trail.review?.state === 'rejected' ? ds.warn : ds.detail} testID={`trail-review-${trail.review?.state ?? 'unknown'}`}>{reviewNote(trail.review)}</Text>
@@ -185,28 +185,28 @@ function TrailDetailContent({
           {following === undefined ? (
             <ActivityIndicator size="small" color={color.signal} />
           ) : following === 'unknown' ? (
-            <Text style={ds.detail} testID="trail-follow-unknown">Whether you follow this Trail couldn't be checked.</Text>
+            <Text style={ds.detail} testID="trail-follow-unknown">{tr('gems.whetherFollowTrailCouldntChecked')}</Text>
           ) : (
             <Pressable
               style={[ds.ghost, following && ds.ghostOn]} onPress={() => { void toggleFollow(); }} disabled={followBusy}
               accessibilityRole="button" accessibilityState={{ selected: following, busy: followBusy }}
-              accessibilityLabel={following ? 'Unfollow this Trail' : 'Follow this Trail'} testID="trail-follow"
+              accessibilityLabel={following ? tr('gems.unfollowThisTrail') : tr('gems.followThisTrail')} testID="trail-follow"
             >
-              <Text style={[ds.ghostText, following && ds.ghostTextOn]}>{following ? 'Following' : 'Follow'}</Text>
+              <Text style={[ds.ghostText, following && ds.ghostTextOn]}>{following ? tr('common.following') : tr('common.follow')}</Text>
             </Pressable>
           )}
-          <Pressable style={ds.ghost} onPress={() => setReporting((v) => !v)} accessibilityRole="button" accessibilityLabel="Report a problem with this Trail" testID="trail-report-open">
+          <Pressable style={ds.ghost} onPress={() => setReporting((v) => !v)} accessibilityRole="button" accessibilityLabel={tr('gems.reportProblemTrail')} testID="trail-report-open">
             <Flag size={14} color={color.ink} />
           </Pressable>
         </View>}
         {!underReview ? <Pressable style={ds.button} accessibilityRole="button" testID="trail-contribute" onPress={() => setContributing((value) => !value)}>
-          <Text style={ds.buttonText}>Add to Trail</Text>
+          <Text style={ds.buttonText}>{tr('gems.addToTrail')}</Text>
         </Pressable> : null}
         {followError ? <Text style={ds.warn} testID="trail-follow-error">{followError}</Text> : null}
         {reporting ? (
           <View testID="trail-report-menu" style={{ marginTop: space.sm }}>
             {reportState === 'sent' ? (
-              <Text style={ds.detail} testID="trail-report-sent">Thanks — your report was sent.</Text>
+              <Text style={ds.detail} testID="trail-report-sent">{tr('gems.thanksReportSent')}</Text>
             ) : (
               TRAIL_REPORT_REASONS.map((r) => (
                 <Pressable key={r} onPress={() => { void sendReport(r); }} disabled={reportState === 'busy'} accessibilityRole="button" testID={`trail-report-${r}`} style={{ paddingVertical: space.sm }}>
@@ -224,12 +224,12 @@ function TrailDetailContent({
       {modules === undefined ? <ActivityIndicator color={color.signal} testID="trail-modules-loading" /> : modules.state !== 'ok' ? (
         <View>
         <Text style={ds.notice} testID="trail-modules-unavailable">
-          {modules.state === 'off' ? "This Trail's sections aren't available yet." : `This Trail's places and posts couldn't be loaded — ${modules.detail}.`}
+          {modules.state === 'off' ? tr('gems.thisTrailsSectionsArentAvailableYet') : tr('gems.thisTrailsPlacesPostsCouldntLoaded', { detail: failureDetail(modules.detail) })}
         </Text>
-        {modules.state === 'unavailable' ? <Pressable accessibilityRole="button" testID="trail-modules-retry" onPress={() => { void run(); }}><Text style={ds.link}>Try again</Text></Pressable> : null}
+        {modules.state === 'unavailable' ? <Pressable accessibilityRole="button" testID="trail-modules-retry" onPress={() => { void run(); }}><Text style={ds.link}>{tr('common.tryAgain')}</Text></Pressable> : null}
         </View>
       ) : modules.data.every((m) => m.items.length === 0) ? (
-        <Text style={ds.notice} testID="trail-modules-empty">Nothing has been added to this Trail yet.</Text>
+        <Text style={ds.notice} testID="trail-modules-empty">{tr('gems.nothingHasBeenAddedTrailYet')}</Text>
       ) : (
         modules.data.filter((m) => m.items.length > 0).map((m) => (
           <View key={m.key} style={ds.card} testID={`trail-module-${m.key}`}>
@@ -242,21 +242,21 @@ function TrailDetailContent({
       )}
 
       {moreItems.length > 0 ? <View style={ds.card} testID="trail-more-content">
-        <Text style={ds.heading}>More from this Trail</Text>
+        <Text style={ds.heading}>{tr('gems.moreFromThisTrail')}</Text>
         {moreItems.map((item, i) => <TrailItemRow key={item.id} item={item} first={i === 0} onNavigate={onNavigate} loadPlaceName={loadPlaceName} />)}
       </View> : null}
       {moreError ? <Text style={ds.warn} testID="trail-more-error">{moreError}</Text> : null}
       {modules?.state === 'ok' && moreCursor !== null ? <Pressable style={ds.ghost} accessibilityRole="button" disabled={moreBusy}
         accessibilityState={{ busy: moreBusy }} testID="trail-more" onPress={() => { void showMore(); }}>
-        <Text style={ds.ghostText}>{moreBusy ? 'Loading…' : moreError ? 'Try again' : 'More from this Trail'}</Text>
+        <Text style={ds.ghostText}>{moreBusy ? tr('common.loading') : moreError ? tr('common.tryAgain') : tr('gems.moreFromThisTrail')}</Text>
       </Pressable> : null}
       {!underReview && related?.state === 'unavailable' ? <View testID="trail-related-unavailable">
-        <Text style={ds.notice}>Related Trails couldn't be loaded.</Text>
-        <Pressable accessibilityRole="button" testID="trail-related-retry" onPress={() => { void run(); }}><Text style={ds.link}>Try again</Text></Pressable>
+        <Text style={ds.notice}>{tr('gems.relatedTrailsCouldntLoaded')}</Text>
+        <Pressable accessibilityRole="button" testID="trail-related-retry" onPress={() => { void run(); }}><Text style={ds.link}>{tr('common.tryAgain')}</Text></Pressable>
       </View> : null}
       {!underReview && related?.state === 'ok' && related.data.length > 0 ? (
         <View style={ds.card} testID="trail-related">
-          <Text style={ds.heading}>Related Trails</Text>
+          <Text style={ds.heading}>{tr('gems.relatedTrails')}</Text>
           {related.data.map((r, i) => (
             <Pressable key={`${r.trail.id}:${r.edgeType}`} style={[ds.row, i > 0 && ds.rowDivider]} onPress={() => onNavigate(`/trails/${encodeURIComponent(r.trail.id)}`)} accessibilityRole="button" testID={`trail-related-${r.trail.id}`}>
               <RouteIcon size={16} color={color.deep} />
@@ -275,7 +275,7 @@ function TrailItemRow({ item, first, onNavigate, loadPlaceName }: {
 }) {
   const href = hrefForItem(item);
   const Icon = item.sourceType === 'place' ? MapPin : item.sourceType === 'event' ? Calendar : item.sourceType === 'route' ? RouteIcon : FileText;
-  const label = item.sourceType === 'place' ? <PlaceLabel id={item.sourceId} load={loadPlaceName} /> : <Text style={ds.title}>{SOURCE_LABEL[item.sourceType] ?? 'Item'}</Text>;
+  const label = item.sourceType === 'place' ? <PlaceLabel id={item.sourceId} load={loadPlaceName} /> : <Text style={ds.title}>{SOURCE_LABEL[item.sourceType] ?? tr('gems.item')}</Text>;
   return (
     <Pressable
       style={[ds.row, !first && ds.rowDivider]} onPress={href ? () => onNavigate(href) : undefined} disabled={!href}
@@ -283,7 +283,7 @@ function TrailItemRow({ item, first, onNavigate, loadPlaceName }: {
     >
       <Icon size={16} color={color.mute} />
       <View style={{ flex: 1 }}>{label}</View>
-      {!href ? <Text style={ds.detail}>Not viewable in the app</Text> : null}
+      {!href ? <Text style={ds.detail}>{tr('gems.notViewableApp')}</Text> : null}
     </Pressable>
   );
 }

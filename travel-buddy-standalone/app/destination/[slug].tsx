@@ -21,7 +21,7 @@ import {
 } from 'react-native';
 import { CachedImage } from '../../src/components/CachedImage';
 import { router, useLocalSearchParams } from 'expo-router';
-import { ChevronLeft, MapPin, Gem, CalendarDays, Compass } from 'lucide-react-native';
+import { MapPin, Gem, CalendarDays, Compass } from 'lucide-react-native'; import { ChevronLeft } from '../../src/components/icons/directional';
 import { listGems, type HiddenGem } from '../../src/services/hiddenGems';
 import { listEvents, type EventListItem } from '../../src/services/events';
 import { getPulseData, type PulsePost } from '../../src/services/pulse';
@@ -30,14 +30,14 @@ import { usePlainBottomInset } from '../../src/hooks/useBottomInset';
 import { CityConfidenceBadge } from '../../src/components/compass/CityConfidenceBadge';
 import { TripFsqPlacesSection } from '../../src/components/trip/TripFsqPlacesSection';
 import { toFsqCityKey } from '../../src/utils/fsqCityKey';
-import { parseDestinationParams, type DestinationTarget } from '../../src/components/search/searchRoute.ts';
+import { parseDestinationParams, type DestinationTarget } from '../../src/components/search/searchRoute.ts'; import { countryName, formatDate, tr } from '../../src/i18n/index.ts';
 
 type SectionState<T> = { status: 'loading' | 'ready' | 'error'; items: T[] };
 
 function fmtEventDate(iso: string | null): string {
   if (!iso) return '';
   try {
-    return new Date(iso).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+    return formatDate(iso, { weekday: 'short', month: 'short', day: 'numeric' });
   } catch { return ''; }
 }
 
@@ -57,7 +57,7 @@ function DestinationForViewer({ target }: { target: DestinationTarget }) {
   const requests = useRef({ gems: 0, events: 0, posts: 0, refresh: 0 });
   const isCountry = target.kind === 'country';
   const slug = target.slug;
-  const cityName = target.name; // the page's display name (a country's name on a country guide)
+  const cityName = target.name; const shownName = isCountry ? countryName(cityName) : cityName; // the page's name (a country's name on a country guide); requests keep it as it came
   const countryCode = target.kind === 'country' ? target.countryCode : null;
   // A country guide with no authoritative code cannot be scoped: it asks for
   // nothing (and says so) rather than fall back to the city path or the world.
@@ -132,7 +132,7 @@ function DestinationForViewer({ target }: { target: DestinationTarget }) {
 
   const SectionError = ({ onRetry }: { onRetry: () => void }) => (
     <Pressable style={s.sectionError} onPress={onRetry} accessibilityRole="button">
-      <Text style={s.sectionErrorText}>Couldn't load — tap to retry</Text>
+      <Text style={s.sectionErrorText}>{tr('discovery.couldntLoadTapRetry')}</Text>
     </Pressable>
   );
 
@@ -140,10 +140,10 @@ function DestinationForViewer({ target }: { target: DestinationTarget }) {
     <View style={{ flex: 1, backgroundColor: color.paper }}>
       {/* Header */}
       <View style={s.header}>
-        <Pressable onPress={() => router.back()} hitSlop={8} style={s.back} accessibilityLabel="Back">
+        <Pressable onPress={() => router.back()} hitSlop={8} style={s.back} accessibilityLabel={tr('common.back')}>
           <ChevronLeft size={24} color={color.ink} />
         </Pressable>
-        <Text style={s.title} numberOfLines={1}>{cityName}</Text>
+        <Text style={s.title} numberOfLines={1}>{shownName}</Text>
         <View style={{ width: 32 }} />
       </View>
 
@@ -158,7 +158,7 @@ function DestinationForViewer({ target }: { target: DestinationTarget }) {
         {/* City hero strip */}
         <View style={s.hero}>
           <MapPin size={16} color={color.deep} />
-          <Text style={s.heroText}>Traveler guide to {cityName}</Text>
+          <Text style={s.heroText}>{tr('discovery.travelerGuideTo', { cityName: shownName })}</Text>
         </View>
 
         {/* Local data depth honesty signal */}
@@ -167,17 +167,17 @@ function DestinationForViewer({ target }: { target: DestinationTarget }) {
         {/* ── Hidden Gems ── */}
         {gems.status === 'error' ? (
           <View style={s.section}>
-            <Text style={s.sectionTitle}>Hidden Gems</Text>
+            <Text style={s.sectionTitle}>{tr('discovery.hiddenGems2')}</Text>
             <SectionError onRetry={loadGems} />
           </View>
         ) : gems.status === 'loading' ? (
           <View style={s.section}>
-            <Text style={s.sectionTitle}>Hidden Gems</Text>
+            <Text style={s.sectionTitle}>{tr('discovery.hiddenGems2')}</Text>
             <ActivityIndicator size="small" color={color.signal} style={{ marginVertical: space.md }} />
           </View>
         ) : gems.items.length > 0 ? (
           <View style={s.section}>
-            <Text style={s.sectionTitle}>Hidden Gems</Text>
+            <Text style={s.sectionTitle}>{tr('discovery.hiddenGems2')}</Text>
             <EventMenuScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.rail}>
               {gems.items.map((g) => (
                 <VisibleRecommendation key={g.id} item={g.id} token={g.recommendationId}>
@@ -185,7 +185,7 @@ function DestinationForViewer({ target }: { target: DestinationTarget }) {
                   style={s.gemCard}
                   onPress={() => router.push(`/gems/${g.id}` as any)}
                   accessibilityRole="button"
-                  accessibilityLabel={`Hidden gem: ${g.name}`}
+                  accessibilityLabel={tr('discovery.hiddenGem3', { name: g.name })}
                 >
                   {g.imageUrl ? (
                     <CachedImage source={{ uri: g.imageUrl }} style={s.gemThumb} resizeMode="cover" fallbackLabel="" />
@@ -204,24 +204,24 @@ function DestinationForViewer({ target }: { target: DestinationTarget }) {
         {/* ── Upcoming events ── */}
         {events.status === 'error' ? (
           <View style={s.section}>
-            <Text style={s.sectionTitle}>Events</Text>
+            <Text style={s.sectionTitle}>{tr('discovery.events')}</Text>
             <SectionError onRetry={loadEvents} />
           </View>
         ) : events.status === 'loading' ? (
           <View style={s.section}>
-            <Text style={s.sectionTitle}>Events</Text>
+            <Text style={s.sectionTitle}>{tr('discovery.events')}</Text>
             <ActivityIndicator size="small" color={color.signal} style={{ marginVertical: space.md }} />
           </View>
         ) : events.items.length > 0 ? (
           <View style={s.section}>
-            <Text style={s.sectionTitle}>Events</Text>
+            <Text style={s.sectionTitle}>{tr('discovery.events')}</Text>
             {events.items.slice(0, 6).map((ev) => (
               <Pressable
                 key={ev.id}
                 style={s.eventRow}
                 onPress={() => router.push(`/event/${ev.id}` as any)}
                 accessibilityRole="button"
-                accessibilityLabel={`Event: ${ev.title}`}
+                accessibilityLabel={tr('discovery.event2', { title: ev.title })}
               >
                 {ev.coverUrl ? (
                   <CachedImage source={{ uri: ev.coverUrl }} style={s.eventThumb} fallbackLabel="" />
@@ -244,17 +244,17 @@ function DestinationForViewer({ target }: { target: DestinationTarget }) {
         {/* ── Recent traveler posts ── */}
         {posts.status === 'error' ? (
           <View style={s.section}>
-            <Text style={s.sectionTitle}>From Travelers</Text>
+            <Text style={s.sectionTitle}>{tr('discovery.fromTravelers')}</Text>
             <SectionError onRetry={loadPosts} />
           </View>
         ) : posts.status === 'loading' ? (
           <View style={s.section}>
-            <Text style={s.sectionTitle}>From Travelers</Text>
+            <Text style={s.sectionTitle}>{tr('discovery.fromTravelers')}</Text>
             <ActivityIndicator size="small" color={color.signal} style={{ marginVertical: space.md }} />
           </View>
         ) : posts.items.length > 0 ? (
           <View style={s.section}>
-            <Text style={s.sectionTitle}>From Travelers</Text>
+            <Text style={s.sectionTitle}>{tr('discovery.fromTravelers')}</Text>
             <View style={s.postGrid}>
               {posts.items.filter((p) => p.mediaUrls?.[0] || p.media?.[0]).slice(0, 6).map((p) => {
                 const uri = p.media?.[0]?.thumbnail_url ?? p.media?.[0]?.url ?? p.mediaUrls?.[0];
@@ -264,7 +264,7 @@ function DestinationForViewer({ target }: { target: DestinationTarget }) {
                     style={s.postTile}
                     onPress={() => router.push(`/post/${p.id}` as any)}
                     accessibilityRole="button"
-                    accessibilityLabel="Traveler post"
+                    accessibilityLabel={tr('discovery.travelerPost')}
                   >
                     {uri ? <CachedImage source={{ uri }} style={s.postImg} fallbackLabel="" /> : null}
                   </Pressable>
@@ -281,15 +281,15 @@ function DestinationForViewer({ target }: { target: DestinationTarget }) {
         {unscoped ? (
           <View style={s.empty}>
             <View style={s.emptyIcon}><MapPin size={30} color={color.deep} /></View>
-            <Text style={s.emptyTitle}>{cityName} isn't matched to a country yet</Text>
-            <Text style={s.emptySub}>We can't tell which gems, events or posts belong to {cityName}, so we're not guessing.</Text>
+            <Text style={s.emptyTitle}>{tr('discovery.isntMatchedCountryYet', { cityName: shownName })}</Text>
+            <Text style={s.emptySub}>{tr('discovery.weCantTellWhichGemsEventsPosts', { cityName: shownName })}</Text>
           </View>
         ) : allEmpty ? (
           <View style={s.empty}>
             <View style={s.emptyIcon}><MapPin size={30} color={color.deep} /></View>
-            <Text style={s.emptyTitle}>Quiet in {cityName} — for now</Text>
+            <Text style={s.emptyTitle}>{tr('discovery.quietInForNow', { cityName: shownName })}</Text>
             <Text style={s.emptySub}>
-              No gems, events, or traveler posts here yet. Be the first to put {cityName} on the map.
+              {tr('discovery.noGemsEventsTravelerPostsHereYet', { cityName: shownName })}
             </Text>
           </View>
         ) : null}
@@ -299,10 +299,10 @@ function DestinationForViewer({ target }: { target: DestinationTarget }) {
           style={s.discoverBtn}
           onPress={() => router.push('/(tabs)/discovery' as any)}
           accessibilityRole="button"
-          accessibilityLabel="Explore more in Discover"
+          accessibilityLabel={tr('discovery.exploreMoreInDiscover')}
         >
           <Compass size={16} color={color.onInk} />
-          <Text style={s.discoverText}>Explore more in Discover</Text>
+          <Text style={s.discoverText}>{tr('discovery.exploreMoreInDiscover')}</Text>
         </Pressable>
       </EventMenuScrollView>
     </View>

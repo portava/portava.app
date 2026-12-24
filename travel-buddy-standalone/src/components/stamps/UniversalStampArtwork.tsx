@@ -27,7 +27,7 @@ import { View, Text, StyleSheet } from 'react-native';
 import { Image } from 'expo-image';
 import { StampArtwork } from '../StampArtwork.tsx';
 import { resolveArtwork } from '../../lib/stampArtworkResolver.ts';
-import type { PassportStamp } from '../../types/models.ts';
+import type { PassportStamp } from '../../types/models.ts'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   activeArtworkUrl?: string | null;
@@ -70,7 +70,7 @@ export function UniversalStampArtwork({
 
   // Build accessibility label from resolved artwork descriptor.
   const art = resolveArtwork(stamp);
-  const artLabel = `${stamp.label ?? art.categoryLabel} — ${art.rarity} stamp${stamp.locked ? ', locked' : ''}`;
+  const artLabel = stamp.locked ? tr('stamps.stampLocked', { label: stamp.label ?? art.categoryLabel, rarity: art.rarity }) : tr('stamps.stamp4', { label: stamp.label ?? art.categoryLabel, rarity: art.rarity });
 
   if (hasArtwork) {
     return (
@@ -95,7 +95,7 @@ export function UniversalStampArtwork({
       <StampArtwork stamp={stamp} size={size} rotate={rotate} />
       {showPendingLabel && !stamp.locked && (
         <Text style={[styles.pendingLabel, { fontSize: Math.max(8, Math.round(size * 0.1)) }]}>
-          ✦ artwork being prepared
+          {tr('stamps.artworkBeingPrepared')}
         </Text>
       )}
     </View>

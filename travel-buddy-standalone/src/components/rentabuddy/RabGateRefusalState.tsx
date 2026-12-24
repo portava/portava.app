@@ -15,7 +15,7 @@ import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { ShieldOff } from 'lucide-react-native';
 import { color, space, radius, type as t, layout } from '../../theme/tokens.ts';
-import type { GateRefusal } from '../../services/rentABuddyGates.ts';
+import type { GateRefusal } from '../../services/rentABuddyGates.ts'; import { tr } from '../../i18n/index.ts';
 
 export function RabGateRefusalState({
   refusal,
@@ -37,10 +37,10 @@ export function RabGateRefusalState({
       </View>
       <Text style={s.body}>{refusal.body}</Text>
       <View style={s.gateRow}>
-        <Text style={s.gateKicker}>REFUSED BY</Text>
+        <Text style={s.gateKicker}>{tr('buddyBooking.refusedBy')}</Text>
         <Text style={s.gateName} testID={`${testID}-gate`}>{refusal.gate}</Text>
       </View>
-      <Text style={s.unblockKicker}>WHAT UNBLOCKS IT</Text>
+      <Text style={s.unblockKicker}>{tr('buddyBooking.whatUnblocksIt')}</Text>
       <Text style={s.body} testID={`${testID}-unblock`}>{refusal.unblock}</Text>
       <View style={s.actions}>
         {refusal.action ? (
@@ -59,7 +59,7 @@ export function RabGateRefusalState({
             accessibilityRole="button"
             testID={`${testID}-retry`}
           >
-            <Text style={s.secondaryText}>Check again</Text>
+            <Text style={s.secondaryText}>{tr('buddyBooking.checkAgain')}</Text>
           </Pressable>
         ) : null}
       </View>

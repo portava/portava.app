@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState } from 'react-native';
-import { composerDraftKey, readComposerDraft, writeComposerDraft, deleteComposerDraft } from '../services/localComposerDraft.ts';
+import { composerDraftKey, readComposerDraft, writeComposerDraft, deleteComposerDraft } from '../services/localComposerDraft.ts'; import { tr } from '../i18n/index.ts';
 /** Account/composer-keyed local recovery. One-shot saves; no network or polling.
  * Callers remount on account/composer changes, and keep this data out of telemetry.
  */
@@ -42,7 +42,7 @@ export function useLocalComposerDraft<T>({ accountId, composer, initial, validat
         }
         catch {
             if (live.current)
-                setError('Draft could not be saved on this device. Keep this screen open and try again.');
+                setError(tr('posts.draftCouldNotSavedDeviceKeepScreen'));
             return false;
         }
     }, [key, stopTimer]);
@@ -75,7 +75,7 @@ export function useLocalComposerDraft<T>({ accountId, composer, initial, validat
                 void persist();
         }).catch(() => { if (!cancelled) {
             setReady(true);
-            setError('Draft could not be restored. Your saved copy has been kept.');
+            setError(tr('posts.draftCouldNotRestoredSavedCopyHas'));
         } });
         return () => { cancelled = true; live.current = false; leave(); stopTimer(); };
     }, [key, validate, persist, leave, stopTimer]);
@@ -116,7 +116,7 @@ export function useLocalComposerDraft<T>({ accountId, composer, initial, validat
             }
             catch {
                 if (live.current)
-                    setError('Draft could not be cleared on this device. Try again.');
+                    setError(tr('posts.draftCouldNotClearedDeviceTryAgain'));
                 return false;
             }
         }

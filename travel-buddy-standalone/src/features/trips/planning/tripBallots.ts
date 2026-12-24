@@ -23,7 +23,7 @@
  */
 import { intentKey } from '../shared/tripApi.ts';
 import type { DecisionBoard } from './tripDecisions.ts';
-import type { TripCommandRequest, TripCommandResult } from '../../../services/tripCommands.ts';
+import type { TripCommandRequest, TripCommandResult } from '../../../services/tripCommands.ts'; import { codeLabel, tr } from '../../../i18n/index.ts';
 
 export type Ballot = 'yes' | 'no' | 'abstain';
 export const BALLOTS: readonly Ballot[] = ['yes', 'no', 'abstain'];
@@ -47,11 +47,11 @@ export type BallotResult =
   | { state: 'unavailable'; detail: string };
 
 const REFUSAL_TEXT: Record<string, string> = {
-  TRIP_PROPOSAL_NOT_PENDING: 'this vote has already been decided',
-  TRIP_PROPOSAL_NOT_FOUND: 'this proposal is no longer on the trip',
-  TRIP_AUTH_NOT_CREW: 'only the trip crew can vote',
-  TRIP_AUTH_NOT_HOST: 'only the host can decide this one',
-  TRIP_PROPOSAL_VOTE_NOT_MET: 'the vote has not carried yet',
+  TRIP_PROPOSAL_NOT_PENDING: tr('tripPayments.voteAlreadyDecided'),
+  TRIP_PROPOSAL_NOT_FOUND: tr('tripPayments.proposalNoLongerOnTrip'),
+  TRIP_AUTH_NOT_CREW: tr('tripPayments.onlyCrewCanVote'),
+  TRIP_AUTH_NOT_HOST: tr('tripPayments.onlyHostCanDecide'),
+  TRIP_PROPOSAL_VOTE_NOT_MET: tr('tripPayments.voteHasNotCarried'),
 };
 
 function toResult(r: TripCommandResult): BallotResult {
@@ -101,16 +101,16 @@ export function proposalTitle(p: BoardProposal): string {
     const v = k === 'rationale' ? (p.rationale ?? payload[k]) : payload[k]; // TR153: the server lifts `rationale` out of the payload
     if (typeof v === 'string' && v.trim()) return v.trim();
   }
-  const words = p.type.replace(/_/g, ' ');
-  return words.charAt(0).toUpperCase() + words.slice(1);
+  // Nobody wrote a word about it: the kind of change stands in for a title.
+  return codeLabel(p.type);
 }
 
 /** The tally as the server computed it. Null is "could not count", never 0/0. */
 export function tallyLine(p: BoardProposal): string {
   const t = p.tally;
-  if (!t || t.found !== true) return "We couldn't count the votes";
+  if (!t || t.found !== true) return tr('tripPayments.weCouldntCountVotes');
   const n = (v: number | undefined) => (typeof v === 'number' ? v : 0);
   const cast = typeof t.cast === 'number' ? t.cast : n(t.yes) + n(t.no) + n(t.abstain);
-  const of = typeof t.electorate === 'number' ? ` — ${cast} of ${t.electorate} voted` : '';
-  return `${n(t.yes)} yes · ${n(t.no)} no · ${n(t.abstain)} abstain${of}`;
+  const ballots = { yes: n(t.yes), no: n(t.no), abstain: n(t.abstain) };
+  return typeof t.electorate === 'number' ? tr('tripPayments.tallyOf', { ...ballots, cast, electorate: t.electorate }) : tr('tripPayments.tally', ballots);
 }

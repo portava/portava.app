@@ -7,7 +7,7 @@ import {z} from 'zod';
 import {Button} from '../../eventMenu/controls.tsx';
 import {usePrivateSurfaceKey} from '../../../hooks/usePrivateSurfaceKey.ts';
 import {captureMessagingOwnerRequest} from '../../../services/messagingOwnerRequest.ts';
-import {fetchOwnedApi} from '../../../services/ownedApiRequest.ts';
+import {fetchOwnedApi} from '../../../services/ownedApiRequest.ts'; import {formatStoredInstant,tr,withoutMarks} from '../../../i18n/index.ts'; import {dotted} from '../../../lib/inLine.ts';
 
 const id=z.string().uuid();
 const place=z.object({item:id,name:z.string()});
@@ -76,36 +76,36 @@ function Continuity({tripId,onChanged}:{tripId:string;onChanged:()=>void}) {
       if(action==='copy'){setCopied(id.parse(result.trip));return;}
       if(action==='export'){
         const data=snapshot.parse(result);
-        setDocument([data.scope==='selected_public_places'?'Selected public places':'Selected public activities','Created '+data.created_at+' · Trip time zone '+data.timezone,
-          'Places visible at export. Availability and bookings require a new review.',
-          ...data.places.map(p=>p.name+(p.city?' · '+p.city:'')+(p.source_updated?' · Source updated '+p.source_updated:''))].join('\n'));return;
+        setDocument([data.scope==='selected_public_places'?tr('system.sharePlaces'):tr('system.shareActivities'),tr('system.shareSnapshotCreated',{date:formatStoredInstant(data.created_at),timeZone:data.timezone}),
+          tr('system.shareSnapshotNote'),
+          ...data.places.map(p=>dotted(p.name,p.city,p.source_updated && tr('system.shareSourceUpdated',{date:formatStoredInstant(p.source_updated)})))].join('\n'));return;
       }
-      setView(null);select([]);tell(action==='offer'?'Offer sent. The current organizer stays in charge until acceptance.':
-        action==='accept'?'Organizer handover accepted.':'Offer closed.');onChanged();
+      setView(null);select([]);tell(action==='offer'?tr('tripPayments.offerSentCurrentOrganizerStaysCharge'):
+        action==='accept'?tr('tripPayments.organizerHandoverAccepted'):tr('tripPayments.offerClosed'));onChanged();
     } catch {
-      if(owner.isCurrent()){setView(null);select([]);tell('Read the current trip before trying again.');}
+      if(owner.isCurrent()){setView(null);select([]);tell(tr('tripPayments.readCurrentTripBeforeTryingAgain'));}
     } finally {running.current=false;if(owner.isCurrent())setBusy(false);}
   }
   const me=account.current?.ownerId;
   return <View>
-    <Button label={view?'Refresh trip options':'Copy, export or hand over this trip'} disabled={busy} onPress={()=>void run('read')}/>
+    <Button label={view?tr('tripPayments.refreshTripOptions'):tr('tripPayments.copyExportHandOverTrip')} disabled={busy} onPress={()=>void run('read')}/>
     {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
     {view && <>
-      <Text>Select public places, events, outings and Trails for a new private draft or a dated snapshot.</Text>
+      <Text>{tr('tripPayments.selectPublicPlacesEventsOutingsTrails')}</Text>
       {view.places.map(p=><Button key={p.item} label={p.name} selected={selected.includes(p.item)} disabled={busy || (selected.length>=100 && !selected.includes(p.item))}
         onPress={()=>{select(old=>old.includes(p.item)?old.filter(x=>x!==p.item):[...old,p.item].slice(0,100));setDocument('');setCopied('');}}/>)}
-      {view.next && <Button label="More places" disabled={busy} onPress={()=>void run('more')}/>}
-      {selected.length>0 && <><Button label="Create private draft" disabled={busy} onPress={()=>void run('copy')}/>
-        <Button label="Preview dated export" disabled={busy} onPress={()=>void run('export')}/></>}
-      {!!copied && <Button label="Open copied trip" onPress={()=>router.push(('/trip/'+copied) as never)}/>}
-      {!!document && <><Text>{document}</Text><Button label="Share this snapshot" onPress={()=>{
-        if(account.current?.isCurrent())void Share.share({message:document}).catch(()=>tell('The share sheet could not open.'));}}/></>}
+      {view.next && <Button label={tr('tripPayments.morePlaces')} disabled={busy} onPress={()=>void run('more')}/>}
+      {selected.length>0 && <><Button label={tr('tripPayments.createPrivateDraft')} disabled={busy} onPress={()=>void run('copy')}/>
+        <Button label={tr('tripPayments.previewDatedExport')} disabled={busy} onPress={()=>void run('export')}/></>}
+      {!!copied && <Button label={tr('tripPayments.openCopiedTrip')} onPress={()=>router.push(('/trip/'+copied) as never)}/>}
+      {!!document && <><Text>{document}</Text><Button label={tr('tripPayments.shareThisSnapshot')} onPress={()=>{
+        if(account.current?.isCurrent())void Share.share({message:withoutMarks(document)}).catch(()=>tell(tr('tripPayments.theShareSheetCouldNotOpen')));}}/></>}
       {!['completed','archived','cancelled'].includes(view.status) && (view.pending?
-        <><Text>The current organizer stays responsible until the invited traveler accepts.</Text>
-          {view.pending.successor===me && <><Button label="Accept organizer role" disabled={busy} onPress={()=>void run('accept')}/>
-          <Button label="Decline organizer role" disabled={busy} onPress={()=>void run('decline')}/></>}
-          {view.organizer===me && <Button label="Withdraw handover offer" disabled={busy} onPress={()=>void run('withdraw')}/>}</>:
-        view.successors.map(s=><Button key={s.id} label={'Offer organizer role to '+(s.name||s.id)} disabled={busy} onPress={()=>void run('offer',s.id)}/>))}
+        <><Text>{tr('tripPayments.theCurrentOrganizerStaysResponsible')}</Text>
+          {view.pending.successor===me && <><Button label={tr('tripPayments.acceptOrganizerRole')} disabled={busy} onPress={()=>void run('accept')}/>
+          <Button label={tr('tripPayments.declineOrganizerRole')} disabled={busy} onPress={()=>void run('decline')}/></>}
+          {view.organizer===me && <Button label={tr('tripPayments.withdrawHandoverOffer')} disabled={busy} onPress={()=>void run('withdraw')}/>}</>:
+        view.successors.map(s=><Button key={s.id} label={tr('tripPayments.offerOrganizerRoleTo', { name: (s.name||s.id) })} disabled={busy} onPress={()=>void run('offer',s.id)}/>))}
     </>}
   </View>;
 }

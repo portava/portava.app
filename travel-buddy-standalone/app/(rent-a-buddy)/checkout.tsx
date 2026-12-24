@@ -1,4 +1,4 @@
-import {ProductTerms} from "../../src/components/rentabuddy/ProductTerms";
+import {ProductTerms} from "../../src/components/rentabuddy/ProductTerms"; import { ltrInput } from "../../src/i18n/direction";
 import { appointmentCivilTime } from '../../src/lib/rentBuddyAppointmentTime';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
@@ -8,9 +8,9 @@ import {
 import { makeIdempotencyKey } from '../../src/services/intelCapture';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
-  ArrowLeft, Shield, CheckCircle, Info, ChevronDown, ChevronUp,
-  AlertTriangle, MapPin, CalendarCheck, Calendar, Clock, ChevronRight,
-} from 'lucide-react-native';
+  Shield, CheckCircle, Info, ChevronDown, ChevronUp,
+  AlertTriangle, MapPin, CalendarCheck, Calendar, Clock,
+} from 'lucide-react-native'; import { ArrowLeft, ChevronRight } from '../../src/components/icons/directional';
 import { color, space, radius, type as t, shadow, layout, avatar } from '../../src/theme/tokens';
 import { TravelLoadingState, TravelErrorState } from '../../src/components/primitives';
 import { Stamp } from '../../src/components/ui';
@@ -23,14 +23,14 @@ import {
 import { bookingErrorCopy, noReply } from '../../src/services/rentABuddyBookingErrors'; import { findSentBooking } from '../../src/services/rentABuddy'; import { SentCheckNotice, useSentCheck } from '../../src/components/rentabuddy/SentCheck';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { isTemporaryFailure } from '../../src/lib/refreshFailure';
 import { useStickyBarInset } from '../../src/hooks/useBottomInset';
-import { useOneAtATime } from '../../src/hooks/useOneAtATime';
+import { useOneAtATime } from '../../src/hooks/useOneAtATime'; import { PUBLIC_ZONES, meetingPlaceText } from '../../src/lib/rentBuddyPublicZones';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
 import { GlobalCalendarPicker } from '../../src/components/selectors/GlobalCalendarPicker';
 import { GlobalTimePicker } from '../../src/components/selectors/GlobalTimePicker';
 import { DurationPicker, type DurationOption } from '../../src/components/selectors/DurationPicker';
 import {
   fromISODate, fromHHmm, formatDisplayDate, formatDisplayTime, toISODate,
-} from '../../src/lib/dateTime/formatters';
+} from '../../src/lib/dateTime/formatters'; import { formatDateTime, formatSpan, formatUsd, formatWithCode, formatStoredDay, formatStoredClock, formatStoredInstant, formatUtc, formatDistance, codeText, isolate, placeWithCountry, plainNumber, tr } from '../../src/i18n/index.ts'; import { trx } from '../../src/i18n/rich.ts';
 
 type AsyncStorageStub = { setItem(k: string, v: string): Promise<void>; getItem(k: string): Promise<string | null> };
 const getStorage = (): AsyncStorageStub | null => {
@@ -46,35 +46,35 @@ function SafetyTutorialModal({ visible, onAcknowledge }: { visible: boolean; onA
           <View style={tut.iconRow}>
             <Shield size={28} color={color.success} />
           </View>
-          <Text style={tut.title}>Before you book</Text>
-          <Text style={tut.sub}>Please review these important safety guidelines.</Text>
+          <Text style={tut.title}>{tr('buddyBooking.beforeYouBook')}</Text>
+          <Text style={tut.sub}>{tr('buddyBooking.pleaseReviewTheseImportantSafetyGuidelines')}</Text>
 
           <View style={tut.rule}>
             <AlertTriangle size={14} color={color.warn} />
             <View style={{ flex: 1 }}>
-              <Text style={tut.ruleTitle}>Not a dating service</Text>
-              <Text style={tut.ruleSub}>Rent a Buddy is a social travel companion service. Romantic or sexual expectations are strictly prohibited.</Text>
+              <Text style={tut.ruleTitle}>{tr('buddyBooking.notADatingService')}</Text>
+              <Text style={tut.ruleSub}>{tr('buddyBooking.rentBuddySocialTravelCompanionService')}</Text>
             </View>
           </View>
 
           <View style={tut.rule}>
             <AlertTriangle size={14} color={color.warn} />
             <View style={{ flex: 1 }}>
-              <Text style={tut.ruleTitle}>No upfront cash payments</Text>
-              <Text style={tut.ruleSub}>In-app payment is coming soon. Payment is agreed directly with your Buddy after they confirm your booking — never pay cash to anyone before your session begins.</Text>
+              <Text style={tut.ruleTitle}>{tr('buddyBooking.noUpfrontCashPayments')}</Text>
+              <Text style={tut.ruleSub}>{tr('buddyBooking.inAppPaymentComingSoonPaymentAgreed')}</Text>
             </View>
           </View>
 
           <View style={tut.rule}>
             <Shield size={14} color={color.success} />
             <View style={{ flex: 1 }}>
-              <Text style={tut.ruleTitle}>Safe Return is always on</Text>
-              <Text style={tut.ruleSub}>Your session has built-in safety check-ins. Share your location with your Trusted Circle and use the SOS button if needed.</Text>
+              <Text style={tut.ruleTitle}>{tr('buddyBooking.safeReturnAlways')}</Text>
+              <Text style={tut.ruleSub}>{tr('buddyBooking.yourSessionHasBuiltSafetyCheckIns')}</Text>
             </View>
           </View>
 
           <Pressable style={tut.btn} onPress={onAcknowledge}>
-            <Text style={tut.btnText}>I understand — continue to book</Text>
+            <Text style={tut.btnText}>{tr('buddyBooking.iUnderstandContinueBook')}</Text>
           </Pressable>
         </View>
       </View>
@@ -83,41 +83,41 @@ function SafetyTutorialModal({ visible, onAcknowledge }: { visible: boolean; onA
 }
 
 const CATEGORIES: { key: BuddyCategory; label: string }[] = [
-  { key: 'city', label: 'City Explorer' },
-  { key: 'nightlife', label: 'Nightlife Guide' },
-  { key: 'language', label: 'Language Bridge' },
-  { key: 'shopping', label: 'Shopping Helper' },
-  { key: 'arrival', label: 'Airport Arrival' },
-  { key: 'content', label: 'Content Creator' },
-  { key: 'adventure', label: 'Group Adventures' },
-  { key: 'other', label: 'Custom' },
+  { key: 'city', label: tr('buddyBooking.cityExplorer') },
+  { key: 'nightlife', label: tr('buddyBooking.nightlifeGuide') },
+  { key: 'language', label: tr('buddyBooking.languageBridge') },
+  { key: 'shopping', label: tr('buddyBooking.shoppingHelper') },
+  { key: 'arrival', label: tr('buddyBooking.airportArrival') },
+  { key: 'content', label: tr('buddyBooking.contentCreator') },
+  { key: 'adventure', label: tr('buddyBooking.groupAdventures') },
+  { key: 'other', label: tr('buddyBooking.custom') },
 ];
 
-const PUBLIC_ZONES = [
-  'Main train / central station entrance',
-  'Hotel lobby (your accommodation)',
-  'Tourist information centre',
-  'Main square / city centre',
-  'Airport arrivals hall',
-  'Museum / gallery main entrance',
-  'Public park main gate',
-];
+/** From when until when an airport visit can be booked, on the airport's own clock. */
+function layoverBookingWindowCopy(startsAt?: string, endsBy?: string, timezone?: string): string {
+  const unknown = tr('buddyBooking.returnLayoverRefreshCertifiedBooking');
+  if (!startsAt || !endsBy || !timezone) return unknown;
+  try {
+    const options: Intl.DateTimeFormatOptions = { timeZone: timezone, month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' };
+    return tr('buddyBooking.airportLocalTimeStartAfterFinishBefore', { timezone, dateTime: formatDateTime(startsAt, options), dateTime2: formatDateTime(endsBy, options) });
+  } catch { return unknown; }
+}
 
 const BUDDY_DURATION_OPTIONS: DurationOption[] = [
-  { label: '1 h', seconds: 3600 },
-  { label: '2 h', seconds: 7200 },
-  { label: '3 h', seconds: 10800 },
-  { label: '4 h', seconds: 14400 },
-  { label: '6 h', seconds: 21600 },
-  { label: '8 h', seconds: 28800 },
-  { label: '10 h', seconds: 36000 },
-  { label: '12 h', seconds: 43200 },
+  { label: formatSpan(1, 'hour', 'short'), seconds: 3600 },
+  { label: formatSpan(2, 'hour', 'short'), seconds: 7200 },
+  { label: formatSpan(3, 'hour', 'short'), seconds: 10800 },
+  { label: formatSpan(4, 'hour', 'short'), seconds: 14400 },
+  { label: formatSpan(6, 'hour', 'short'), seconds: 21600 },
+  { label: formatSpan(8, 'hour', 'short'), seconds: 28800 },
+  { label: formatSpan(10, 'hour', 'short'), seconds: 36000 },
+  { label: formatSpan(12, 'hour', 'short'), seconds: 43200 },
 ];
 
 const SAFETY_PREFS = [
-  { key: 'safeReturn', label: 'Safe Return check-in', sub: 'Get a check-in reminder at the end of your session' },
-  { key: 'shareLocation', label: 'Share location with Trusted Circle', sub: 'Your circle sees your location during the meetup' },
-  { key: 'publicOnly', label: 'Public zones only', sub: 'Restrict all meetup locations to public, open spaces' },
+  { key: 'safeReturn', label: tr('buddyBooking.safeReturnCheckIn'), sub: tr('buddyBooking.getCheckReminderEndSession') },
+  { key: 'shareLocation', label: tr('buddyBooking.shareLocationTrustedCircle'), sub: tr('buddyBooking.yourCircleSeesLocationDuringMeetup') },
+  { key: 'publicOnly', label: tr('buddyBooking.publicZonesOnly'), sub: tr('buddyBooking.restrictAllMeetupLocationsPublicOpen') },
 ];
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -135,12 +135,12 @@ function PolicyAccordion() {
     <Pressable style={pol.box} onPress={() => setOpen(o => !o)}>
       <View style={pol.row}>
         <Info size={14} color={color.deep} />
-        <Text style={pol.title}>Cancellation policy</Text>
+        <Text style={pol.title}>{tr('buddyBooking.cancellationPolicy')}</Text>
         {open ? <ChevronUp size={14} color={color.mute} /> : <ChevronDown size={14} color={color.mute} />}
       </View>
       {open && (
         <Text style={pol.body}>
-          If you cancel before the service starts, or your Buddy cancels, any payment collected through the app qualifies for a full refund. We also ask the payment provider to stop a payment that is still open. One that was already started may still go through, and money taken after the cancellation is returned automatically. If your Buddy cancels, money you paid before is returned without a request too, unless a refund of it failed or the payment was disputed: then our support team checks it first. If you cancel, ask for money you paid before on the booking's page. If you cancel after the service has started, you can ask there too, and our support team decides. If a direct payment is disputed, contact support.
+          {tr('buddyBooking.ifCancelBeforeServiceStartsBuddyCancels')}
         </Text>
       )}
     </Pressable>
@@ -200,7 +200,7 @@ export default function RentABuddyCheckout() {
   const [actionableRefusal, setActionableRefusal] =
     useState<{ body: string; action: BookingRefusalAction } | null>(null); const [ineligibleRefusal, setIneligibleRefusal] = useState<{ context: string; body: string } | null>(null);
   const ageRequestContext = JSON.stringify([buddy?.id, buddy?.city, buddy?.country, category]); useEffect(() => { if (filed) forget(); /* another time is another booking */ }, [date, time, forget]); // eslint-disable-line react-hooks/exhaustive-deps
-  const location = zoneIndex != null ? PUBLIC_ZONES[zoneIndex] : customZone;
+  const location = zoneIndex != null ? PUBLIC_ZONES[zoneIndex].value : customZone;
   const ineligibleReason = ineligibleRefusal?.context === ageRequestContext ? ineligibleRefusal.body : null;
   const load = useCallback(async (preferredPackageId?: string) => {
     if (!buddyId) return;
@@ -210,14 +210,14 @@ export default function RentABuddyCheckout() {
     if (params.replacesId) {
       const previous=await getBooking(params.replacesId);
       if (!previous.ok || !previous.data.booking?.viewerIsTraveler || !previous.data.booking.quoteVersion) {
-        setLoading(false); setError('The original appointment could not be read.'); return;
+        setLoading(false); setError(tr('buddyBooking.theOriginalAppointmentCouldNotRead')); return;
       }
       const b=previous.data.booking;
       if (!['requested', 'declined', 'expired', 'cancelled_by_buddy'].includes(b.status) ||
           (params.expectedQuote !== undefined && String(b.quoteVersion) !== params.expectedQuote) ||
           (params.expectedGeneration !== undefined && String(b.generation) !== params.expectedGeneration)) {
         setLoading(false);
-        setError('The appointment changed. Return to the booking to review current offers.');
+        setError(tr('buddyBooking.theAppointmentChangedReturnBookingReview'));
         return;
       }
       const civil = b.startsAt && b.timeZone ? appointmentCivilTime(Date.parse(b.startsAt) / 1000, b.timeZone) : null;
@@ -227,13 +227,13 @@ export default function RentABuddyCheckout() {
       setCategory(b.category as BuddyCategory); setCustomZone(b.meetingPlace ?? ''); setZoneIndex(null);
     }
     setLoading(false);
-    if (!res.ok) { setError(bookingErrorCopy(res.error, 'The Buddy could not be loaded. Please try again.')); return; }
+    if (!res.ok) { setError(bookingErrorCopy(res.error, tr('buddyBooking.theBuddyCouldNotLoadedPleaseTry'))); return; }
     setBuddy(res.data.buddy);
     setPackages(res.data.packages);
     const packageId = preferredPackageId ?? params.packageId;
     if (packageId) {
       const pkg = res.data.packages.find(p => p.id === packageId);
-      if (!pkg) { setSelectedPackage(null); setError("This package is no longer available."); return; }
+      if (!pkg) { setSelectedPackage(null); setError(tr('buddyBooking.thisPackageNoLongerAvailable')); return; }
       setSelectedPackage(pkg);
       setDuration(pkg.durationH * 3600);
       setCategory(pkg.category as BuddyCategory);
@@ -276,7 +276,7 @@ export default function RentABuddyCheckout() {
   const reviewedCard = !!time && !params.layoverSessionId && params.rescueCash !== '1' &&
     (!params.marketOfferId || params.marketPayment === 'full_in_app');
   const fixedPrice = !!bookingPackage || !!params.marketOfferId;
-  const minor = (amount: string) => /^\d{1,7}(?:\.\d{1,2})?$/.test(amount) ? Math.round(Number(amount)*100) : -1;
+  const minor = (typed: string) => { const amount = plainNumber(typed); return /^\d{1,7}(?:\.\d{1,2})?$/.test(amount) ? Math.round(Number(amount)*100) : -1; };
   const settlementTerms = reviewedCard && buddy && reviewedTotalMinor !== null ? {
     buddyId:buddy.id, currency:'USD' as const, serviceMinor:reviewedTotalMinor, tipMinor:minor(tip || '0'),
     milestones:fixedPrice ? milestones.map((m,i)=>({id:'m'+(i+1), label:m.label.trim(), amountMinor:minor(m.price)})) : [],
@@ -286,16 +286,16 @@ export default function RentABuddyCheckout() {
     if (!buddy || reviewedTotalMinor === null || submitting || unavailableReason || ineligibleReason) return; if (sent.locked) return;
     if (settlementTerms && (settlementTerms.tipMinor < 0 || settlementTerms.milestones.some(m=>!m.label || m.amountMinor<0) ||
         (settlementTerms.milestones.length>0 && settlementTerms.milestones.reduce((sum,m)=>sum+m.amountMinor,0)!==reviewedTotalMinor))) {
-      Alert.alert('Check the amounts', 'Enter USD amounts to the cent. The named milestones must add up to the service price.');
+      Alert.alert(tr('buddyBooking.checkTheAmounts'), tr('buddyBooking.enterUsdAmountsCentNamedMilestonesMust'));
       return;
     }
     const pinned = params.exactPriceMinor !== undefined || params.exactSourceVersion !== undefined;
     if (pinned && (!params.exactDigest || !time || params.exactPriceMinor !== String(reviewedTotalMinor) ||
         !/^[1-9]\d*$/.test(params.exactSourceVersion ?? '') || (!!offer && String(offer.sourceVersion) !== params.exactSourceVersion))) {
-      Alert.alert('Appointment changed', 'Return to the appointment list to review the current time and price.');
+      Alert.alert(tr('buddyBooking.appointmentChanged'), tr('buddyBooking.returnAppointmentListReviewCurrentTime'));
       return;
     }
-    if(params.marketOfferId && !time){Alert.alert('Choose an exact appointment time');return;}
+    if(params.marketOfferId && !time){Alert.alert(tr('buddyBooking.chooseExactAppointmentTime'));return;}
     setSubmitting(true); setActionableRefusal(null);
     if (time && !params.layoverSessionId && !offer) {
       const result = await checkoutAppointmentOptions({ buddyId: buddy.id, market: params.marketCity ?? buddy.city,
@@ -305,10 +305,10 @@ export default function RentABuddyCheckout() {
       const options = result.ok ? result.data.options.filter(o =>
         (!params.exactDigest || o.termsDigest === params.exactDigest) &&
         (!pinned || String(o.sourceVersion) === params.exactSourceVersion)) : [];
-      if (!result.ok || !options.length) { if (!result.ok && isTemporaryFailure(result)) Alert.alert('Could not check this appointment', 'Portava did not answer, so nothing was sent. Please try again.');
-        else Alert.alert('Appointment unavailable', !result.ok && result.error === 'invalid_appointment_time'
-          ? 'Check the local time and choose an occurrence if the hour repeats.'
-          : 'There is no verified offer for this meeting place, time, party and price.');
+      if (!result.ok || !options.length) { if (!result.ok && isTemporaryFailure(result)) Alert.alert(tr('buddyBooking.couldNotCheckAppointment'), tr('buddyBooking.portavaDidNotAnswerSoNothingSent'));
+        else Alert.alert(tr('buddyBooking.appointmentUnavailable'), !result.ok && result.error === 'invalid_appointment_time'
+          ? tr('buddyBooking.checkLocalTimeChooseOccurrenceIfHour')
+          : tr('buddyBooking.thereNoVerifiedOfferMeetingPlaceTime'));
         return;
       }
       setOffers({ options, acceptSafety });
@@ -352,18 +352,18 @@ export default function RentABuddyCheckout() {
 
     if (!res.ok) {
       if (noReply(res)) {
-        Alert.alert('No reply yet', openKey
-          ? 'Your request may have been sent. You can send this offer again: it will not book twice.'
-          : 'Your request may have been sent. Check your bookings before you send it again.'); if (!openKey) await sent.look(() => findSentBooking({ ...asked, packageId: asked.packageId ?? null, tripId: asked.tripId ?? null, notes: params.layoverSessionId ? undefined : asked.notes ?? null /* the server adds the meeting place to those of a layover */ }, sentAt));
+        Alert.alert(tr('buddyBooking.noReplyYet'), openKey
+          ? tr('buddyBooking.yourRequestMayHaveBeenSentCan')
+          : tr('buddyBooking.yourRequestMayHaveBeenSentCheck')); if (!openKey) await sent.look(() => findSentBooking({ ...asked, packageId: asked.packageId ?? null, tripId: asked.tripId ?? null, notes: params.layoverSessionId ? undefined : asked.notes ?? null /* the server adds the meeting place to those of a layover */ }, sentAt));
         return;
       }
       if (res.error === 'invalid_appointment_time') {
-        Alert.alert('Check the meeting time', 'Choose a future time in the meeting time zone. For a repeated clock hour, select the first or second occurrence.');
+        Alert.alert(tr('buddyBooking.checkTheMeetingTime'), tr('buddyBooking.chooseFutureTimeMeetingTimeZoneRepeated'));
         return;
       }
       if (res.error === 'booking_terms_changed') {
         await load(selectedPackage?.id);
-        Alert.alert('Review updated booking', 'The booking details changed. Check the current terms before sending a new request.');
+        Alert.alert(tr('buddyBooking.reviewUpdatedBooking'), tr('buddyBooking.theBookingDetailsChangedCheckCurrent'));
         return;
       }
       // The three-way decision lives in `rentABuddyBookingErrors.ts` and is
@@ -383,7 +383,7 @@ export default function RentABuddyCheckout() {
       }
       if (refusal.kind === 'ineligible') { setIneligibleRefusal({ context: ageRequestContext, body: refusal.body }); return; } // census-trust §31 (TV-5b)
       // Genuine failure — routed through the classifier so no raw error code can reach the user.
-      Alert.alert('Booking failed', refusal.body);
+      Alert.alert(tr('buddyBooking.bookingFailed'), refusal.body);
       return;
     }
     const bookingId = res.data.booking?.id;
@@ -395,12 +395,12 @@ export default function RentABuddyCheckout() {
 
   const handleBook = async () => {
     if (!buddy || !policyAccepted || submitting || unavailableReason || ineligibleReason) return;
-    if (!date.trim()) { Alert.alert('Missing date', 'Please select a booking date.'); return; } if (params.layoverSessionId && !time) { Alert.alert('Missing start time', 'Choose a start time in the airport’s local time.'); return; }
+    if (!date.trim()) { Alert.alert(tr('buddyBooking.missingDate'), tr('buddyBooking.pleaseSelectBookingDate')); return; } if (params.layoverSessionId && !time) { Alert.alert(tr('buddyBooking.missingStartTime'), tr('buddyBooking.chooseStartTimeAirportsLocalTime')); return; }
     if (blockedDates.includes(date)) {
-      Alert.alert('Date unavailable', 'This Buddy is not available on that date. Please pick another date.');
+      Alert.alert(tr('buddyBooking.dateUnavailable'), tr('buddyBooking.thisBuddyNotAvailableDatePleasePick'));
       return;
     }
-    if (!location.trim()) { Alert.alert('Missing location', 'Please enter a meetup location.'); return; }
+    if (!location.trim()) { Alert.alert(tr('buddyBooking.missingLocation'), tr('buddyBooking.pleaseEnterMeetupLocation')); return; }
 
     const storage = getStorage();
     if (storage) {
@@ -414,8 +414,8 @@ export default function RentABuddyCheckout() {
     await submitBooking(false);
   };
 
-  if (loading) return <TravelLoadingState label="Loading…" />;
-  if (error || !buddy) return <TravelErrorState title="Couldn't load" sub={error ?? undefined} onRetry={() => load(selectedPackage?.id)} />;
+  if (loading) return <TravelLoadingState label={tr('common.loading')} />;
+  if (error || !buddy) return <TravelErrorState title={tr('buddyBooking.couldntLoad')} sub={error ?? undefined} onRetry={() => load(selectedPackage?.id)} />;
 
   return (
     <KeyboardSafeScrollView style={styles.page}>
@@ -423,7 +423,7 @@ export default function RentABuddyCheckout() {
         <Pressable style={styles.backBtn} onPress={() => router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/' as any)}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
-        <Text style={styles.headerTitle}>Book a Buddy</Text>
+        <Text style={styles.headerTitle}>{tr('buddyBooking.bookABuddy')}</Text>
       </View>
 
       <ScrollView contentContainerStyle={{ paddingBottom: barInset }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
@@ -432,7 +432,7 @@ export default function RentABuddyCheckout() {
           <View style={styles.unavailableBanner} accessibilityRole="alert" testID="booking-unavailable-banner">
             <Info size={15} color={color.deep} />
             <View style={{ flex: 1 }}>
-              <Text style={styles.unavailableTitle}>Not available yet</Text>
+              <Text style={styles.unavailableTitle}>{tr('buddyBooking.notAvailableYet')}</Text>
               <Text style={styles.unavailableBody}>{unavailableReason}</Text>
             </View>
           </View>
@@ -443,7 +443,7 @@ export default function RentABuddyCheckout() {
           <View style={styles.unavailableBanner} accessibilityRole="alert" testID="booking-action-banner">
             <Shield size={15} color={color.deep} />
             <View style={{ flex: 1 }}>
-              <Text style={styles.unavailableTitle}>Verification needed</Text>
+              <Text style={styles.unavailableTitle}>{tr('buddyBooking.verificationNeeded')}</Text>
               <Text style={styles.unavailableBody}>{actionableRefusal.body}</Text>
               <Pressable
                 style={({ pressed }) => [styles.refusalActionBtn, pressed && { opacity: layout.pressedOpacity }]}
@@ -465,7 +465,7 @@ export default function RentABuddyCheckout() {
           <View style={styles.unavailableBanner} accessibilityRole="alert" testID="booking-ineligible-banner">
             <Info size={15} color={color.deep} />
             <View style={{ flex: 1 }}>
-              <Text style={styles.unavailableTitle}>Age requirement</Text>
+              <Text style={styles.unavailableTitle}>{tr('buddyBooking.ageRequirement')}</Text>
               <Text style={styles.unavailableBody}>{ineligibleReason}</Text>
             </View>
           </View>
@@ -477,26 +477,26 @@ export default function RentABuddyCheckout() {
             <Text style={styles.buddyInitial}>{buddy.displayName?.[0]?.toUpperCase() ?? '?'}</Text>
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.buddyName}>{buddy.displayName ?? 'Local Buddy'}</Text>
-            <Text style={styles.buddyCity}>{buddy.city}{buddy.country ? `, ${buddy.country}` : ''}</Text>
+            <Text style={styles.buddyName}>{buddy.displayName ?? tr('buddyBooking.localBuddy')}</Text>
+            <Text style={styles.buddyCity}>{placeWithCountry(buddy.city, buddy.country)}</Text>
           </View>
           {buddy.verified && (
             <View style={styles.verifiedPill}>
               <CheckCircle size={12} color={color.success} />
-              <Text style={styles.verifiedText}>Verified</Text>
+              <Text style={styles.verifiedText}>{tr('buddyBooking.verified')}</Text>
             </View>
           )}
         </View>
 
         {/* Package selector */}
         {!params.layoverSessionId && packages.length > 0 && (
-          <Section title="Package">
+          <Section title={tr('buddyBooking.package')}>
             <View style={styles.pkgList}>
               <Pressable
                 style={[styles.pkgOption, !selectedPackage && styles.pkgOptionActive]}
                 onPress={() => { setSelectedPackage(null); }}
               >
-                <Text style={[styles.pkgOptionText, !selectedPackage && styles.pkgOptionTextActive]}>{hourlyRate == null ? 'Hourly price unavailable' : `Hourly rate ($${hourlyRate}/hr)`}</Text>
+                <Text style={[styles.pkgOptionText, !selectedPackage && styles.pkgOptionTextActive]}>{hourlyRate == null ? tr('buddyBooking.hourlyPriceUnavailable') : tr('buddyBooking.hourlyRateHr', { usd: formatUsd(hourlyRate) })}</Text>
               </Pressable>
               {packages.map(pkg => (
                 <Pressable
@@ -505,7 +505,7 @@ export default function RentABuddyCheckout() {
                   onPress={() => { setSelectedPackage(pkg); setDuration(pkg.durationH * 3600); setCategory(pkg.category as BuddyCategory); }}
                 >
                   <Text style={[styles.pkgOptionText, selectedPackage?.id === pkg.id && styles.pkgOptionTextActive]}>
-                    {pkg.title} · ${pkg.priceUsd} · {pkg.durationH}h
+                    {isolate(pkg.title)} · {formatUsd(pkg.priceUsd)} · {formatSpan(pkg.durationH, 'hour')}
                   </Text>
                 </Pressable>
               ))}
@@ -515,7 +515,7 @@ export default function RentABuddyCheckout() {
 
         {/* Category */}
         {!params.layoverSessionId && !selectedPackage && (
-          <Section title="Type of experience">
+          <Section title={tr('buddyBooking.typeOfExperience')}>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingVertical: space.xs }}>
               {CATEGORIES.map(c => (
                 <Pressable
@@ -530,40 +530,40 @@ export default function RentABuddyCheckout() {
           </Section>
         )}
 
-        {params.previousOuting && <ProductTerms title="Previously accepted outing" value={params.previousOuting}/>}
-        {params.gapPreview && <ProductTerms value={params.gapPreview} title="Outing and firm return" />}
-        {params.marketOfferId && <Section title="Marketplace proposal">
-          {!!params.marketStartsAt && <Text>Proposed start · {params.marketStartsAt}</Text>}
+        {params.previousOuting && <ProductTerms title={tr('buddyBooking.previouslyAcceptedOuting')} value={params.previousOuting}/>}
+        {params.gapPreview && <ProductTerms value={params.gapPreview} title={tr('buddyBooking.outingAndFirmReturn')} />}
+        {params.marketOfferId && <Section title={tr('buddyBooking.marketplaceProposal')}>
+          {!!params.marketStartsAt && <Text>{tr('buddyBooking.proposedStart', { marketStartsAt: formatStoredInstant(params.marketStartsAt) })}</Text>}
           {!!params.marketMessage && <Text>{params.marketMessage}</Text>}
-          {!!params.marketServices && <ProductTerms value={params.marketServices} title="Included services" />}
-          {!!params.marketAddons && <ProductTerms value={params.marketAddons} title="Offered add-ons" />}
-          <Text>Payment · {params.marketPayment==='full_in_app'?'In app':'Cash balance'}</Text>
+          {!!params.marketServices && <ProductTerms value={params.marketServices} title={tr('buddyBooking.includedServices')} />}
+          {!!params.marketAddons && <ProductTerms value={params.marketAddons} title={tr('buddyBooking.offeredAddOns')} />}
+          <Text>{params.marketPayment==='full_in_app' ? tr('buddyBooking.paymentInApp') : tr('buddyBooking.paymentCashBalance')}</Text>
         </Section>}
-        {params.layoverSessionId ? <Section title="Layover specialist"><Text testID="layover-booking-window">{layoverBookingWindowCopy(params.bookingStartsAt, params.bookingEndsBy, params.timezone)} Your chosen slot will be checked again before booking. Choose a public meeting place.</Text></Section> : null}
-        {bookingPackage?.studioContent && <ProductTerms value={bookingPackage.studioContent} title={`Experience edition ${bookingPackage.studioEdition}`} />}
-        <Section title="Date & time">
+        {params.layoverSessionId ? <Section title={tr('buddyBooking.layoverSpecialist')}><Text testID="layover-booking-window">{tr('buddyBooking.yourChosenSlotWillCheckedAgainBefore', { layoverBookingWindowCopy: layoverBookingWindowCopy(params.bookingStartsAt, params.bookingEndsBy, params.timezone) })}</Text></Section> : null}
+        {bookingPackage?.studioContent && <ProductTerms value={bookingPackage.studioContent} title={tr('buddyBooking.experienceEdition', { studioEdition: bookingPackage.studioEdition ?? '' })} />}
+        <Section title={tr('buddyBooking.dateTime')}>
           <View style={styles.row}>
             <View style={[styles.inputWrap, { flex: 1 }]}>
-              <Text style={styles.inputLabel}>Date</Text>
+              <Text style={styles.inputLabel}>{tr('buddyBooking.date')}</Text>
               <Pressable
                 style={[styles.input, styles.inputTrigger]}
                 onPress={() => setShowDatePicker(true)}
               >
                 <Calendar size={14} color={date ? color.ink : color.haze} />
                 <Text style={date ? styles.inputTriggerText : styles.inputPlaceholder} numberOfLines={1}>
-                  {date ? formatDisplayDate(fromISODate(date) ?? new Date()) : 'Select date'}
+                  {date ? formatDisplayDate(fromISODate(date) ?? new Date()) : tr('buddyBooking.selectDate')}
                 </Text>
               </Pressable>
             </View>
             <View style={[styles.inputWrap, { flex: 1 }]}>
-              <Text style={styles.inputLabel}>{params.layoverSessionId ? `Start time (${params.timezone ?? 'airport local time'})` : 'Start time (optional)'}</Text>
+              <Text style={styles.inputLabel}>{params.layoverSessionId ? tr('buddyBooking.startTime', { timezone: params.timezone ?? tr('buddyBooking.airportLocalTime') }) : tr('buddyBooking.startTimeOptional')}</Text>
               <Pressable
                 style={[styles.input, styles.inputTrigger]}
                 onPress={() => setShowTimePicker(true)}
               >
                 <Clock size={14} color={time ? color.ink : color.haze} />
                 <Text style={time ? styles.inputTriggerText : styles.inputPlaceholder} numberOfLines={1}>
-                  {time ? (fromHHmm(time) ? formatDisplayTime(fromHHmm(time)!) : time) : 'Select (optional)'}
+                  {time ? (fromHHmm(time) ? formatDisplayTime(fromHHmm(time)!) : time) : tr('buddyBooking.selectOptional')}
                 </Text>
               </Pressable>
             </View>
@@ -571,12 +571,12 @@ export default function RentABuddyCheckout() {
         </Section>
 
         {!!time && !params.layoverSessionId && (
-          <Section title="Meeting time zone">
-            <TextInput style={styles.input} accessibilityLabel="Meeting time zone" value={timeZone}
+          <Section title={tr('buddyBooking.meetingTimeZone')}>
+            <TextInput style={[styles.input, ltrInput()]} accessibilityLabel={tr('buddyBooking.meetingTimeZone')} value={timeZone}
               autoCapitalize="none" autoCorrect={false} onChangeText={setTimeZone} />
-            <Text style={styles.inputLabel}>For a repeated hour when clocks change</Text>
+            <Text style={styles.inputLabel}>{tr('buddyBooking.forRepeatedHourWhenClocksChange')}</Text>
             <View style={{ flexDirection: 'row', gap: space.sm }}>
-              {(['First occurrence', 'Second occurrence'] as const).map((label, i) => (
+              {[tr('buddyBooking.firstOccurrence'), tr('buddyBooking.secondOccurrence')].map((label, i) => (
                 <Pressable key={label} accessibilityRole="radio" accessibilityState={{ checked: fold === i }}
                   style={[styles.pkgOption, fold === i && styles.pkgOptionActive]} onPress={() => setFold(i as 0 | 1)}>
                   <Text style={styles.pkgOptionText}>{label}</Text>
@@ -588,12 +588,12 @@ export default function RentABuddyCheckout() {
 
         {params.tripId && time && !priorOffer && !params.rescueId && <Pressable style={styles.pkgOption} accessibilityRole="checkbox"
           accessibilityState={{checked:linkTrip}} disabled={!!params.gapPreview} onPress={()=>setLinkTrip(v=>!v)}>
-          <Text>{linkTrip?'✓ ':''}Link the service time and booking status to my trip after confirmation</Text>
+          <Text>{tr('buddyBooking.linkServiceTimeBookingStatusMyTrip', { value: linkTrip?'✓ ':'' })}</Text>
         </Pressable>}
 
         {/* Duration */}
         {!selectedPackage && (
-          <Section title="Duration">
+          <Section title={tr('buddyBooking.duration')}>
             <DurationPicker
               showChips
               visible={true}
@@ -606,12 +606,12 @@ export default function RentABuddyCheckout() {
         )}
 
         {/* Group size */}
-        <Section title="Group size">
+        <Section title={tr('buddyBooking.groupSize')}>
           <View style={styles.stepper}>
             <Pressable style={styles.stepBtn} onPress={() => setGroupSize(g => Math.max(1, g - 1))}>
               <Text style={styles.stepBtnText}>−</Text>
             </Pressable>
-            <Text style={styles.stepValue}>{groupSize} person{groupSize !== 1 ? 's' : ''}</Text>
+            <Text style={styles.stepValue}>{tr('buddyBooking.persons', { count: groupSize })}</Text>
             <Pressable style={styles.stepBtn} onPress={() => setGroupSize(g => Math.min(20, g + 1))}>
               <Text style={styles.stepBtnText}>+</Text>
             </Pressable>
@@ -619,35 +619,35 @@ export default function RentABuddyCheckout() {
         </Section>
 
         {/* Meetup location */}
-        <Section title="Meetup location">
+        <Section title={tr('buddyBooking.meetupLocation')}>
           <View style={styles.locationNotice}>
             <Shield size={13} color={color.success} />
-            <Text style={styles.locationNoticeText}>All initial meetups must be in public, accessible locations.</Text>
+            <Text style={styles.locationNoticeText}>{tr('buddyBooking.allInitialMeetupsMustPublicAccessible')}</Text>
           </View>
-          <Text style={[styles.inputLabel, { marginTop: space.sm }]}>Suggested public zones</Text>
+          <Text style={[styles.inputLabel, { marginTop: space.sm }]}>{tr('buddyBooking.suggestedPublicZones')}</Text>
           {PUBLIC_ZONES.map((zone, i) => (
             <Pressable
-              key={zone}
+              key={zone.value}
               style={[styles.zoneOption, zoneIndex === i && styles.zoneOptionActive]}
               onPress={() => { setZoneIndex(i); setCustomZone(''); }}
             >
               <MapPin size={12} color={zoneIndex === i ? color.signal : color.mute} />
-              <Text style={[styles.zoneOptionText, zoneIndex === i && styles.zoneOptionTextActive]}>{zone}</Text>
+              <Text style={[styles.zoneOptionText, zoneIndex === i && styles.zoneOptionTextActive]}>{zone.label}</Text>
               {zoneIndex === i && <CheckCircle size={14} color={color.signal} />}
             </Pressable>
           ))}
-          <Text style={[styles.inputLabel, { marginTop: space.md }]}>Or describe a specific spot</Text>
+          <Text style={[styles.inputLabel, { marginTop: space.md }]}>{tr('buddyBooking.orDescribeSpecificSpot')}</Text>
           <TextInput
             style={styles.input}
-            value={customZone}
+            value={meetingPlaceText(customZone)}
             onChangeText={v => { setCustomZone(v); setZoneIndex(null); }}
-            placeholder="e.g. Louvre main entrance, near the pyramid"
+            placeholder={tr('buddyBooking.eGLouvreMainEntranceNearPyramid')}
             placeholderTextColor={color.haze}
           />
         </Section>
 
         {/* Safety preferences */}
-        <Section title="Safety preferences">
+        <Section title={tr('buddyBooking.safetyPreferences')}>
           {SAFETY_PREFS.map(pref => (
             <Pressable
               key={pref.key}
@@ -660,7 +660,7 @@ export default function RentABuddyCheckout() {
               </View>
               <View style={[styles.safeToggle, safetyPrefs[pref.key] && styles.safeToggleOn]}>
                 <Text style={[styles.safeToggleText, safetyPrefs[pref.key] && styles.safeToggleTextOn]}>
-                  {safetyPrefs[pref.key] ? 'ON' : 'OFF'}
+                  {safetyPrefs[pref.key] ? tr('buddyBooking.on') : tr('buddyBooking.off')}
                 </Text>
               </View>
             </Pressable>
@@ -668,41 +668,41 @@ export default function RentABuddyCheckout() {
         </Section>
 
         {/* Notes */}
-        <Section title="Notes (optional)">
+        <Section title={tr('buddyBooking.notesOptional')}>
           <TextInput
             style={[styles.input, styles.notesInput]}
             value={notes}
             onChangeText={setNotes}
-            placeholder="Tell your Buddy what you're hoping to experience…"
+            placeholder={tr('buddyBooking.tellBuddyWhatYoureHopingExperience')}
             placeholderTextColor={color.haze}
             multiline
             numberOfLines={3}
           />
         </Section>
 
-        {reviewedCard && <Section title="Payment terms">
-          <Text>Tip for {buddy.displayName || 'your Buddy'} (USD)</Text>
-          <TextInput style={styles.input} accessibilityLabel="Designated tip in USD" keyboardType="decimal-pad" value={tip} onChangeText={setTip} placeholder="0.00" />
+        {reviewedCard && <Section title={tr('buddyBooking.paymentTerms')}>
+          <Text>{tr('buddyBooking.tipForUsd', { displayName: buddy.displayName || tr('buddyBooking.yourBuddy') })}</Text>
+          <TextInput style={styles.input} accessibilityLabel={tr('buddyBooking.designatedTipInUsd')} keyboardType="decimal-pad" value={tip} onChangeText={setTip} placeholder="0.00" />
           {fixedPrice && <>
             {milestones.map((m,i)=><View key={i}>
-              <TextInput style={styles.input} accessibilityLabel={`Milestone ${i+1} name`} placeholder="Service milestone" maxLength={120} value={m.label}
+              <TextInput style={styles.input} accessibilityLabel={tr('buddyBooking.milestoneName', { i: i+1 })} placeholder={tr('buddyBooking.serviceMilestone')} maxLength={120} value={m.label}
                 onChangeText={label=>setMilestones(rows=>rows.map((r,n)=>i===n?{...r,label}:r))} />
-              <TextInput style={styles.input} accessibilityLabel={`Milestone ${i+1} price in USD`} placeholder="USD" keyboardType="decimal-pad" value={m.price}
+              <TextInput style={styles.input} accessibilityLabel={tr('buddyBooking.milestonePriceInUsd', { i: i+1 })} placeholder={tr('buddyBooking.usd')} keyboardType="decimal-pad" value={m.price}
                 onChangeText={price=>setMilestones(rows=>rows.map((r,n)=>i===n?{...r,price}:r))} />
-              <Pressable accessibilityRole="button" onPress={()=>setMilestones(rows=>rows.filter((_,n)=>n!==i))}><Text>Remove milestone {i+1}</Text></Pressable>
+              <Pressable accessibilityRole="button" onPress={()=>setMilestones(rows=>rows.filter((_,n)=>n!==i))}><Text>{tr('buddyBooking.removeMilestone', { i: i+1 })}</Text></Pressable>
             </View>)}
-            {milestones.length<32 && <Pressable accessibilityRole="button" onPress={()=>setMilestones(rows=>[...rows,{label:'',price:''}])}><Text>Add a priced milestone</Text></Pressable>}
+            {milestones.length<32 && <Pressable accessibilityRole="button" onPress={()=>setMilestones(rows=>[...rows,{label:'',price:''}])}><Text>{tr('buddyBooking.addAPricedMilestone')}</Text></Pressable>}
           </>}
         </Section>}
-        <Section title="Booking total">
-          <Text style={styles.pkgOptionText}>{reviewedTotalMinor === null ? 'Price unavailable' : `USD ${(reviewedTotalMinor / 100).toFixed(2)} for your group`}</Text>
+        <Section title={tr('buddyBooking.bookingTotal')}>
+          <Text style={styles.pkgOptionText}>{reviewedTotalMinor === null ? tr('buddyBooking.priceUnavailable') : tr('buddyBooking.forYourGroup', { withCode: formatWithCode((reviewedTotalMinor / 100).toFixed(2), 'USD') })}</Text>
         </Section>
 
         {/* Payment explanation */}
         <View style={[styles.paymentNotice, { marginHorizontal: space.lg, marginTop: space.xl }]}>
           <Info size={13} color={color.deep} />
           <Text style={styles.paymentNoticeText}>
-            Sending a booking request does not collect payment. Review the full party price before you confirm.
+            {tr('buddyBooking.sendingBookingRequestDoesNotCollect')}
           </Text>
         </View>
 
@@ -710,7 +710,7 @@ export default function RentABuddyCheckout() {
         <View style={styles.confirmNotice}>
           <AlertTriangle size={14} color={color.warn} />
           <Text style={styles.confirmNoticeText}>
-            {time && !params.layoverSessionId ? 'Your Buddy reviews the offer first. Return to this booking to confirm the appointment after they accept.' : 'Your request is sent to the Buddy for review. Booking is confirmed only after they accept.'}
+            {time && !params.layoverSessionId ? tr('buddyBooking.yourBuddyReviewsOfferFirstReturnBooking') : tr('buddyBooking.yourRequestSentBuddyReviewBookingConfirmed')}
           </Text>
         </View>
 
@@ -723,13 +723,13 @@ export default function RentABuddyCheckout() {
         <View style={styles.legalDisclaimer}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs, marginBottom: space.xs }}>
             <Shield size={13} color={color.mute} />
-            <Text style={styles.legalTitle}>Community Companionship Only</Text>
+            <Text style={styles.legalTitle}>{tr('buddyBooking.communityCompanionshipOnly')}</Text>
           </View>
           <Text style={styles.legalBody}>
-            Rent a Buddy is a local guide and travel companionship service only. It is{' '}
-            <Text style={{ fontWeight: '700' }}>not</Text> a dating, escort, adult-service, romantic,
-            or sexual-service platform. All meetups begin at public locations. In an emergency, call
-            local services immediately (112 / 911 / 999).
+            {trx('buddyBooking.rentBuddyLocalGuideTravelCompanionship', { text: <Text style={{ fontWeight: '700' }}>{tr('buddyBooking.not')}</Text> })
+
+
+}
           </Text>
         </View>
 
@@ -742,7 +742,7 @@ export default function RentABuddyCheckout() {
             {policyAccepted && <Text style={styles.checkmark}>✓</Text>}
           </View>
           <Text style={styles.policyText}>
-            I confirm this booking is for cultural, social, or practical travel support only. This platform does not facilitate dating or adult services.
+            {tr('buddyBooking.iConfirmBookingCulturalSocialPractical')}
           </Text>
         </Pressable>
       </ScrollView>
@@ -763,8 +763,8 @@ export default function RentABuddyCheckout() {
           <CalendarCheck size={16} color={color.onInk} />
           <Text style={styles.confirmBtnText}>
             {unavailableReason
-              ? 'Not available yet'
-              : ineligibleReason ? 'Age requirement not met' : submitting ? 'Sending request…' : 'Request Booking'}
+              ? tr('buddyBooking.notAvailableYet')
+              : ineligibleReason ? tr('buddyBooking.ageRequirementNotMet') : submitting ? tr('buddyBooking.sendingRequest') : tr('buddyBooking.requestBooking')}
           </Text>
         </Pressable>
       </View>
@@ -775,10 +775,10 @@ export default function RentABuddyCheckout() {
         value={date || null}
         allowPast={false}
         disabledDates={blockedDates}
-        disabledDatesNote="Crossed-out dates are unavailable — this Buddy is away or fully blocked."
+        disabledDatesNote={tr('buddyBooking.crossedOutDatesUnavailableBuddyAway')}
         onConfirm={(v) => { setDate(v ?? ''); setShowDatePicker(false); }}
         onCancel={() => setShowDatePicker(false)}
-        title="Select booking date"
+        title={tr('buddyBooking.selectBookingDate')}
       />
       <GlobalTimePicker
         visible={showTimePicker}
@@ -786,30 +786,30 @@ export default function RentABuddyCheckout() {
         allowClear
         onChange={(v) => { setTime(v ?? ''); setShowTimePicker(false); }}
         onClose={() => setShowTimePicker(false)}
-        title="Select start time"
+        title={tr('buddyBooking.selectStartTime')}
       />
 
       <Modal visible={offers !== null} onRequestClose={() => setOffers(null)} animationType="slide">
         <ScrollView contentContainerStyle={{ padding: space.lg, paddingTop: insets.top + space.lg }}>
-          <Text style={styles.headerTitle}>Review appointment offer</Text>
+          <Text style={styles.headerTitle}>{tr('buddyBooking.reviewAppointmentOffer')}</Text>
           {(offers?.options ?? []).map(option => (
             <View key={option.termsDigest} style={{ paddingVertical: space.md, gap: space.sm }}>
-              <Text style={styles.inputLabel}>{option.meetingPlace} · {date} at {time} ({timeZone})</Text>
-              <Text>{option.startsAt ? new Date(option.startsAt).toUTCString() : null}</Text>
-              <Text>{durationH} hours · {groupSize} travelers · USD {totalUsd?.toFixed(2)}</Text>
-              {settlementTerms && <Text>Designated tip for {buddy.displayName || 'your Buddy'} · USD {(settlementTerms.tipMinor/100).toFixed(2)}</Text>}
-              {settlementTerms?.milestones.map(m=><Text key={m.id}>{m.label} · USD {(m.amountMinor/100).toFixed(2)}</Text>)}
-              <Text>Service radius {option.radiusM} m{option.requireEta ? ' · Verified arrival required' : ''}</Text>
-              {option.budgetMinor !== null && <Text>Budget USD {(option.budgetMinor/100).toFixed(2)}</Text>}
-              {Object.entries(option.required).map(([key,level]) => <Text key={key}>Required {key} · {level}/5</Text>)}
-              {Object.entries(option.preferred).map(([key,level]) => <Text key={key}>Preferred {key} · {level}/5</Text>)}
+              <Text style={styles.inputLabel}>{tr('buddyBooking.at', { meetingPlace: meetingPlaceText(option.meetingPlace), storedDay: formatStoredDay(date), storedClock: formatStoredClock(time), timeZone })}</Text>
+              <Text>{option.startsAt ? formatUtc(option.startsAt) : null}</Text>
+              <Text>{tr('buddyBooking.travelers', { span: formatSpan(durationH, 'hour', 'long'), count: groupSize, withCode: totalUsd == null ? tr('buddyBooking.usd') : formatWithCode(totalUsd.toFixed(2), 'USD') })}</Text>
+              {settlementTerms && <Text>{tr('buddyBooking.designatedTipFor', { displayName: buddy.displayName || tr('buddyBooking.yourBuddy'), withCode: formatWithCode((settlementTerms.tipMinor/100).toFixed(2), 'USD') })}</Text>}
+              {settlementTerms?.milestones.map(m=><Text key={m.id}>{isolate(m.label)} · {formatWithCode((m.amountMinor/100).toFixed(2), 'USD')}</Text>)}
+              <Text>{option.requireEta ? tr('buddyBooking.serviceRadiusVerifiedArrivalRequired', { distance: formatDistance(option.radiusM, 'm') }) : tr('buddyBooking.serviceRadius', { distance: formatDistance(option.radiusM, 'm') })}</Text>
+              {option.budgetMinor !== null && <Text>{tr('buddyBooking.budget', { withCode: formatWithCode((option.budgetMinor/100).toFixed(2), 'USD') })}</Text>}
+              {Object.entries(option.required).map(([key,level]) => <Text key={key}>{tr('buddyBooking.required5', { key: codeText(key), level })}</Text>)}
+              {Object.entries(option.preferred).map(([key,level]) => <Text key={key}>{tr('buddyBooking.preferred5', { key: codeText(key), level })}</Text>)}
               <Pressable accessibilityRole="button" style={styles.pkgOption} disabled={submitting}
                 onPress={() => void once(() => submitBooking(offers!.acceptSafety,option))}>
-                <Text style={styles.pkgOptionText}>Request this offer</Text>
+                <Text style={styles.pkgOptionText}>{tr('buddyBooking.requestThisOffer')}</Text>
               </Pressable>
             </View>
           ))}
-          <Pressable accessibilityRole="button" style={styles.pkgOption} onPress={() => setOffers(null)}><Text>Edit appointment</Text></Pressable>
+          <Pressable accessibilityRole="button" style={styles.pkgOption} onPress={() => setOffers(null)}><Text>{tr('buddyBooking.editAppointment')}</Text></Pressable>
         </ScrollView>
       </Modal>
       <SafetyTutorialModal
@@ -879,7 +879,7 @@ const styles = StyleSheet.create({
   catChipActive: { backgroundColor: color.signal, borderColor: color.signal },
   catChipText: { ...t.small, fontWeight: '600', color: color.ink },
   catChipTextActive: { color: color.onInk },
-  row: { flexDirection: 'row', gap: space.md },
+  row: { flexDirection: 'row', alignItems: 'flex-end', gap: space.md },
   inputWrap: {},
   inputLabel: { ...t.small, fontWeight: '600', color: color.mute, marginBottom: 4 },
   input: {
@@ -1003,7 +1003,3 @@ const pol = StyleSheet.create({
   title: { ...t.bodyStrong, color: color.ink, flex: 1 },
   body: { ...t.body, color: color.mute, marginTop: space.sm, lineHeight: 20 },
 });
-
-function layoverBookingWindowCopy(startsAt?:string,endsBy?:string,timezone?:string):string {
- try { if(!startsAt||!endsBy||!timezone)return 'Return to your layover to refresh the certified booking window.';const options:Intl.DateTimeFormatOptions={timeZone:timezone,month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'};return `Airport local time (${timezone}): start after ${new Date(startsAt).toLocaleString(undefined,options)} and finish before ${new Date(endsBy).toLocaleString(undefined,options)}.`; } catch { return 'Return to your layover to refresh the certified booking window.'; }
-}

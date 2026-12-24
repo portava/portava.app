@@ -16,11 +16,11 @@ import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts';
 import { useHostAlert } from '../../../components/circle/hostAlert.tsx';
 import { NEED_HELP_EMERGENCY } from '../../../components/circle/needHelpCopy.ts';
 import { alreadyThere } from '../kinds/otherShares.ts';
-import { postQuickState, type CoordinationResult, type SentState } from './coordinationApi.ts';
+import { postQuickState, type CoordinationResult, type SentState } from './coordinationApi.ts'; import { tr } from '../../../i18n/index.ts';
 
-const TITLE = 'Request for help';
-const SENT = 'Your request for help was sent to the conversation. If you don’t hear back soon, contact someone you trust directly.';
-const UNCONFIRMED = 'We could not confirm your request for help. Check the conversation to see whether it was sent, or contact someone you trust directly.';
+const TITLE = tr('telegraph.requestForHelp');
+const SENT = tr('telegraph.yourRequestHelpSentConversationIfDont');
+const UNCONFIRMED = tr('telegraph.weCouldNotConfirmRequestHelpCheck3');
 
 /** `isCovered`: whether a sheet or dialog hides the panel now. `ask` answers whether the panel is still there and the request was sent. */
 export function useHelpRequest(threadId: string, isCovered: () => boolean, onUnconfirmed?: () => void) {
@@ -58,10 +58,10 @@ export function useHelpRequest(threadId: string, isCovered: () => boolean, onUnc
     const unconfirmed = !result.ok && result.unconfirmed === true;
     // The server's reason stays in its own conversation; the dialog can open over another one.
     const sent = !result.ok ? null : result.data.idempotentReplay
-      ? `Your request for help was already in the conversation. ${alreadyThere(result.data.createdAt, '“Need help”')}` : SENT;
+      ? tr('telegraph.yourRequestHelpAlreadyConversation2', { alreadyThere: alreadyThere(result.data.createdAt, tr('telegraph.needHelp2')) }) : SENT;
     const [here, elsewhere] = sent ? [sent, sent] : unconfirmed ? [UNCONFIRMED, UNCONFIRMED] : [
-      `${(!result.ok && result.message) || 'Your request for help was not sent.'}\n\nYou can also contact someone you trust directly.`,
-      'Your request for help was not sent. Go back to the conversation to try again, or contact someone you trust directly.',
+      tr('telegraph.youCanAlsoContactSomeoneTrustDirectly', { ok: (!result.ok && result.message) || tr('telegraph.yourRequestHelpNotSent') }),
+      tr('telegraph.yourRequestHelpNotSentGoBack'),
     ];
     const shown = showFailure({ title: TITLE, body: `${here}\n\n${NEED_HELP_EMERGENCY}`, retry: false });
     if (!shown || !result.ok) showAlert(TITLE, `${shown ? here : elsewhere}\n\n${NEED_HELP_EMERGENCY}`, undefined, { account: account ?? null });

@@ -30,14 +30,14 @@
  * The card says so: a reminder set on another device shows in the list but
  * rings only where it was set.
  */
-import { readTripJson, sendTripWrite, type ApiRead, type ApiWrite } from '../shared/tripApi.ts';
+import { readTripJson, sendTripWrite, type ApiRead, type ApiWrite } from '../shared/tripApi.ts'; import { codeText, tr } from '../../../i18n/index.ts';
 
 // ── documents ───────────────────────────────────────────────────────────────
 
 export const DOCUMENT_TYPES = ['note', 'itinerary', 'packing_list', 'visa', 'insurance', 'other'] as const;
 export type DocumentType = (typeof DOCUMENT_TYPES)[number];
 export const DOCUMENT_TYPE_LABEL: Record<DocumentType, string> = {
-  note: 'Note', itinerary: 'Ticket / itinerary', packing_list: 'Packing list', visa: 'Visa', insurance: 'Insurance', other: 'Other',
+  note: tr('itinerary.note'), itinerary: tr('itinerary.ticketItinerary'), packing_list: tr('itinerary.packingList'), visa: tr('itinerary.visa'), insurance: tr('itinerary.insurance'), other: tr('itinerary.other'),
 };
 
 export interface TripDocument {
@@ -105,7 +105,7 @@ export async function fetchChecklists(tripId: string): Promise<ApiRead<Checklist
 }
 
 export function checklistProgress(c: Checklist): string {
-  return `${c.items.filter((i) => i.is_done).length} of ${c.items.length} done`;
+  return tr('itinerary.ofDone', { count: c.items.filter((i) => i.is_done).length, count2: c.items.length });
 }
 
 export function createChecklist(tripId: string, title: string): Promise<ApiWrite<Checklist>> {
@@ -213,20 +213,20 @@ export async function fetchActivity(tripId: string, limit = 50): Promise<ApiRead
 }
 
 const ACTIVITY_TEXT: Record<string, string> = {
-  trip_updated: 'The trip was edited',
-  trip_cancelled: 'The trip was cancelled',
-  trip_completed: 'The trip was completed',
-  trip_archived: 'The trip was archived',
-  trip_deleted: 'The trip was deleted',
-  join_request_created: 'Someone asked to join',
-  join_request_approved: 'A join request was approved',
-  join_request_declined: 'A join request was declined',
-  joined_via_invite_link: 'Someone joined with an invite link',
-  destination_added: 'A destination was added',
-  destination_removed: 'A destination was removed',
+  trip_updated: tr('itinerary.theTripWasEdited'),
+  trip_cancelled: tr('itinerary.theTripWasCancelled'),
+  trip_completed: tr('itinerary.theTripWasCompleted'),
+  trip_archived: tr('itinerary.theTripWasArchived'),
+  trip_deleted: tr('itinerary.theTripWasDeleted'),
+  join_request_created: tr('itinerary.someoneAskedToJoin'),
+  join_request_approved: tr('itinerary.aJoinRequestApproved'),
+  join_request_declined: tr('itinerary.aJoinRequestDeclined'),
+  joined_via_invite_link: tr('itinerary.someoneJoinedInviteLink'),
+  destination_added: tr('itinerary.aDestinationWasAdded'),
+  destination_removed: tr('itinerary.aDestinationWasRemoved'),
 };
 
 /** An unknown event type is shown as its words, never dropped. */
 export function activityText(a: TripActivity): string {
-  return ACTIVITY_TEXT[a.event_type] ?? a.event_type.replace(/_/g, ' ');
+  return ACTIVITY_TEXT[a.event_type] ?? codeText(a.event_type);
 }

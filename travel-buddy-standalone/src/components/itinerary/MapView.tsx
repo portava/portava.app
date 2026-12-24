@@ -16,7 +16,7 @@ import { color, radius, type as t, avatar } from '../../theme/tokens.ts';
 
 // ── Map tile style ─────────────────────────────────────────────────────────────
 
-import { MAP_STYLE_URL as MAP_STYLE, FALLBACK_MAP_STYLE_URL } from '../../constants/mapStyle.ts';
+import { MAP_STYLE_URL as MAP_STYLE, FALLBACK_MAP_STYLE_URL } from '../../constants/mapStyle.ts'; import { tr } from '../../i18n/index.ts'; import { ltrBox } from '../../i18n/direction.ts';
 
 // ── Category pin colours ──────────────────────────────────────────────────────
 
@@ -97,8 +97,8 @@ export function ItineraryMapView({ items, onItemPress, selectedDay, loading }: M
     return (
       <View style={mv.empty}>
         <View style={mv.emptyIcon}><Navigation size={28} color={color.faint} /></View>
-        <Text style={mv.emptyTitle}>No items for this day</Text>
-        <Text style={mv.emptyBody}>Add places or activities to see them here.</Text>
+        <Text style={mv.emptyTitle}>{tr('itinerary.noItemsDay')}</Text>
+        <Text style={mv.emptyBody}>{tr('itinerary.addPlacesActivitiesSeeThemHere')}</Text>
       </View>
     );
   }
@@ -109,10 +109,10 @@ export function ItineraryMapView({ items, onItemPress, selectedDay, loading }: M
     <ScrollView contentContainerStyle={mv.wrap} showsVerticalScrollIndicator={false}>
       {coordItems.length > 0 && viewport ? (
         <View style={mv.mapSection}>
-          <Text style={mv.sectionLabel}>On the map</Text>
+          <Text style={mv.sectionLabel}>{tr('itinerary.onTheMap')}</Text>
           <View style={mv.mapSurface}>
             <Map
-              style={StyleSheet.absoluteFill}
+              style={[StyleSheet.absoluteFill, ltrBox()]}
               mapStyle={mapStyle}
               logo={false}
               attributionPosition={{ bottom: 4, right: 4 }}
@@ -129,7 +129,7 @@ export function ItineraryMapView({ items, onItemPress, selectedDay, loading }: M
                   key={item.id}
                   lngLat={[item.lng!, item.lat!]}
                 >
-                  <Pressable accessibilityRole="button" accessibilityLabel={item.title?.trim() || "Open itinerary item"} onPress={() => onItemPress(item)}>
+                  <Pressable accessibilityRole="button" accessibilityLabel={item.title?.trim() || tr('itinerary.openItineraryItem')} onPress={() => onItemPress(item)}>
                     <View style={[mv.pin, { backgroundColor: CAT_PIN[item.category] ?? '#888' }]}>
                       <MapPin size={10} color="#fff" />
                     </View>
@@ -142,14 +142,14 @@ export function ItineraryMapView({ items, onItemPress, selectedDay, loading }: M
       ) : (
         <View style={mv.noMapBanner}>
           <Navigation size={16} color={color.mute} />
-          <Text style={mv.noMapText}>Add places with public locations to see them on the map.</Text>
+          <Text style={mv.noMapText}>{tr('itinerary.addPlacesPublicLocationsSeeThemMap')}</Text>
         </View>
       )}
 
       {noCoordItems.length > 0 && (
         <View style={mv.listSection}>
           <Text style={mv.sectionLabel}>
-            {coordItems.length > 0 ? 'Other items' : 'All items'}
+            {coordItems.length > 0 ? tr('itinerary.otherItems') : tr('itinerary.allItems')}
           </Text>
           {noCoordItems.map((item) => (
             <PinListCard key={item.id} item={item} onPress={() => onItemPress(item)} />

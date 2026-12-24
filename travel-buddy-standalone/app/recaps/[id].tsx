@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from 'expo-router';
 import { getPlaceRecap, recapAction, type PlaceRecapDetail } from '../../src/services/placeRecaps.ts';
 import { CachedImage } from '../../src/components/CachedImage.tsx';
-import { color, radius, space, type as t, typography } from '../../src/theme/tokens.ts';
+import { color, radius, space, type as t, typography } from '../../src/theme/tokens.ts'; import { tr } from '../../src/i18n/index.ts'; import { recapStatusLabel } from '../../src/features/placeRecaps/PlaceRecapsSection.tsx';
 
 export default function RecapDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>(); const recapId = Array.isArray(id) ? id[0] : id;
@@ -27,27 +27,27 @@ export default function RecapDetailScreen() {
     setActing(true);
     const result = await recapAction(recapId, action);
     setActing(false);
-    if (!result) { Alert.alert('Couldn’t update recap', 'Please try again.'); return; } void load();
+    if (!result) { Alert.alert(tr('memories.couldntUpdateRecap'), tr('common.pleaseTryAgain')); return; } void load();
   };
   // The header (and its back button) shows in every state: the loading and
   // unavailable screens used to have none, so the only way out was a gesture.
-  const header = <Stack.Screen options={{ title: 'Travel recap', headerShown: true }} />;
+  const header = <Stack.Screen options={{ title: tr('memories.travelRecap'), headerShown: true }} />;
   if (detail === undefined) return <SafeAreaView style={styles.safe} edges={['bottom']}>{header}<ActivityIndicator color={color.signal} style={styles.loader} /></SafeAreaView>;
   if (!detail || !detail.version) {
-    const message = loadError === 'disabled' ? 'Recaps are not enabled for this place yet.'
-      : loadError === 'removed' ? 'This recap was removed from your archive.'
-        : loadError === 'network' ? 'Check your connection and try again.'
-          : 'This recap is unavailable right now.';
-    return <SafeAreaView style={styles.safe} edges={['bottom']}>{header}<View style={styles.center}><Text style={styles.title}>This recap is unavailable</Text><Text style={styles.body}>{message}</Text>{loadError === 'network' || loadError === 'server' ? <Button label="Try again" onPress={() => void load()} /> : null}</View></SafeAreaView>;
+    const message = loadError === 'disabled' ? tr('memories.recapsNotEnabledPlaceYet')
+      : loadError === 'removed' ? tr('memories.thisRecapRemovedFromArchive')
+        : loadError === 'network' ? tr('common.checkConnectionTryAgain')
+          : tr('memories.thisRecapUnavailableRightNow');
+    return <SafeAreaView style={styles.safe} edges={['bottom']}>{header}<View style={styles.center}><Text style={styles.title}>{tr('memories.thisRecapIsUnavailable')}</Text><Text style={styles.body}>{message}</Text>{loadError === 'network' || loadError === 'server' ? <Button label={tr('common.tryAgain')} onPress={() => void load()} /> : null}</View></SafeAreaView>;
   }
   const version = detail.version; const canReview = version.status === 'draft'; const canPublish = version.status === 'reviewed';
   return <SafeAreaView style={styles.safe} edges={['bottom']}>{header}<ScrollView contentContainerStyle={styles.content}>
-    <Text style={styles.eyebrow}>VERSION {version.version_number} · {version.status.toUpperCase()}</Text><Text style={styles.heading}>{version.title}</Text>
-    <Text style={styles.body}>{version.summary || 'Draft recap — review the suggested chapters before publishing.'}</Text>
-    {detail.chapters.map((chapter) => <View key={chapter.id} style={styles.card}><Text style={styles.title}>{chapter.title}</Text><Text style={styles.body}>{chapter.body}</Text>{chapter.origin === 'compass_suggested' ? <Text style={styles.note}>Compass suggestion grounded in selected sources</Text> : null}</View>)}
-    {detail.snapshots.filter((s) => s.snapshot_kind === 'post').map((source) => <View key={`${source.source_id}-snapshot`} style={styles.card}>{source.payload.thumbnailUrl ?? source.payload.mediaUrl ? <CachedImage source={{ uri: source.payload.thumbnailUrl ?? source.payload.mediaUrl! }} style={styles.image} /> : null}<Text style={styles.body}>{source.payload.caption ?? 'Archived source snapshot'}</Text></View>)}
-    <Text style={styles.note}>Published versions preserve their captured place and media details. Regenerating creates a new draft; it never changes published history.</Text>
-    <View style={styles.actions}>{canReview ? <Button label="Review suggestions" disabled={acting} onPress={() => act('review')} /> : null}{canPublish ? <Button label="Publish recap" disabled={acting} onPress={() => act('publish')} /> : null}<Button label="Create new version" disabled={acting} muted onPress={() => act('regenerate')} />{detail.recap.status === 'archived' ? <Button label="Restore recap" disabled={acting} muted onPress={() => act('restore')} /> : <Button label="Archive recap" disabled={acting} muted onPress={() => act('archive')} />}</View>
+    <Text style={styles.eyebrow}>{tr('memories.version', { versionnumber: version.version_number, status: recapStatusLabel(version.status).toUpperCase() })}</Text><Text style={styles.heading}>{version.title}</Text>
+    <Text style={styles.body}>{version.summary || tr('memories.draftRecapReviewSuggestedChaptersBefore')}</Text>
+    {detail.chapters.map((chapter) => <View key={chapter.id} style={styles.card}><Text style={styles.title}>{chapter.title}</Text><Text style={styles.body}>{chapter.body}</Text>{chapter.origin === 'compass_suggested' ? <Text style={styles.note}>{tr('memories.compassSuggestionGroundedSelectedSources')}</Text> : null}</View>)}
+    {detail.snapshots.filter((s) => s.snapshot_kind === 'post').map((source) => <View key={`${source.source_id}-snapshot`} style={styles.card}>{source.payload.thumbnailUrl ?? source.payload.mediaUrl ? <CachedImage source={{ uri: source.payload.thumbnailUrl ?? source.payload.mediaUrl! }} style={styles.image} /> : null}<Text style={styles.body}>{source.payload.caption ?? tr('memories.archivedSourceSnapshot')}</Text></View>)}
+    <Text style={styles.note}>{tr('memories.publishedVersionsPreserveTheirCaptured')}</Text>
+    <View style={styles.actions}>{canReview ? <Button label={tr('memories.reviewSuggestions')} disabled={acting} onPress={() => act('review')} /> : null}{canPublish ? <Button label={tr('memories.publishRecap')} disabled={acting} onPress={() => act('publish')} /> : null}<Button label={tr('memories.createNewVersion')} disabled={acting} muted onPress={() => act('regenerate')} />{detail.recap.status === 'archived' ? <Button label={tr('memories.restoreRecap')} disabled={acting} muted onPress={() => act('restore')} /> : <Button label={tr('memories.archiveRecap')} disabled={acting} muted onPress={() => act('archive')} />}</View>
   </ScrollView></SafeAreaView>;
 }
 function Button({ label, onPress, muted = false, disabled = false }: { label: string; onPress: () => void; muted?: boolean; disabled?: boolean }) { return <Pressable disabled={disabled} onPress={onPress} style={[styles.button, muted && styles.muted, disabled && styles.disabled]}><Text style={[styles.buttonText, muted && styles.mutedText]}>{label}</Text></Pressable>; }

@@ -13,13 +13,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, FlatList, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
 import { useFocusEffect, router } from 'expo-router';
-import { BookmarkX, ChevronLeft, ChevronRight, FolderPlus, Image as ImageIcon } from 'lucide-react-native';
+import { BookmarkX, FolderPlus, Image as ImageIcon } from 'lucide-react-native'; import { ChevronLeft, ChevronRight } from './icons/directional.tsx';
 import { EmptyState } from './ui/EmptyState.tsx';
 import { ErrorState } from './ui/ErrorState.tsx';
 import { getMySavedPostIds } from '../services/collections.ts';
 import { getPostById, type PostRow } from '../services/posts.ts';
 import { useNavBarScrollHandler, NavBarFiller } from '../hooks/useNavBarCollapse.ts';
-import { color, space, radius, type as t } from '../theme/tokens.ts';
+import { color, space, radius, type as t } from '../theme/tokens.ts'; import { tr } from '../i18n/index.ts';
 
 type RowState =
   | { state: 'loading' }
@@ -59,13 +59,13 @@ function SavedPostRow({ postId, onOrganize }: { postId: string; onOrganize?: (po
         >
           <View style={s.icon}><ImageIcon size={15} color={color.mute} /></View>
           <View style={s.body}>
-            <Text style={s.title} numberOfLines={1}>{firstLine || 'Post'}</Text>
-            <Text style={s.meta} numberOfLines={1}>{handle ? `@${handle}` : 'Post'}</Text>
+            <Text style={s.title} numberOfLines={1}>{firstLine || tr('posts.post')}</Text>
+            <Text style={s.meta} numberOfLines={1}>{handle ? `@${handle}` : tr('posts.post')}</Text>
           </View>
           <ChevronRight size={14} color={color.faint} />
         </Pressable>
         {onOrganize ? (
-          <Pressable onPress={() => onOrganize(postId)} style={{ padding: space.sm }} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Add ${firstLine || 'post'} to collection`}>
+          <Pressable onPress={() => onOrganize(postId)} style={{ padding: space.sm }} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr('posts.addToCollection', { firstLine: firstLine || tr('posts.post2') })}>
             <FolderPlus size={20} color={color.deep} />
           </Pressable>
         ) : null}
@@ -73,11 +73,11 @@ function SavedPostRow({ postId, onOrganize }: { postId: string; onOrganize?: (po
     );
   }
 
-  const title = row.state === 'loading' ? 'Loading…'
-    : row.state === 'gone' ? 'Post unavailable'
-    : 'Couldn’t load this post';
-  const meta = row.state === 'gone' ? 'Deleted or no longer visible to you'
-    : row.state === 'error' ? 'Tap to try again'
+  const title = row.state === 'loading' ? tr('common.loading')
+    : row.state === 'gone' ? tr('posts.postUnavailable')
+    : tr('posts.couldntLoadThisPost');
+  const meta = row.state === 'gone' ? tr('posts.deletedNoLongerVisible')
+    : row.state === 'error' ? tr('posts.tapToTryAgain')
     : '';
   const content = (
     <>
@@ -130,12 +130,12 @@ export function SavedPostsList({ onBack, onOrganize, revision = 0 }: { onBack: (
   const count = list.state === 'ok' ? list.postIds.length : null;
   const header = (
     <View style={s.header}>
-      <Pressable onPress={onBack} style={s.backBtn} hitSlop={8} accessibilityLabel="Back">
+      <Pressable onPress={onBack} style={s.backBtn} hitSlop={8} accessibilityLabel={tr('common.back')}>
         <ChevronLeft size={22} color={color.ink} />
       </Pressable>
-      <Text style={s.headerTitle} numberOfLines={1}>Saved posts</Text>
+      <Text style={s.headerTitle} numberOfLines={1}>{tr('posts.savedPosts')}</Text>
       {count !== null ? (
-        <Text style={s.headerMeta}>{count} {count === 1 ? 'post' : 'posts'}</Text>
+        <Text style={s.headerMeta}>{tr('posts.posts', { count })}</Text>
       ) : null}
     </View>
   );
@@ -147,12 +147,12 @@ export function SavedPostsList({ onBack, onOrganize, revision = 0 }: { onBack: (
         {list.state === 'loading' ? (
           <View style={s.center} testID="saved-posts-loading"><ActivityIndicator color={color.signal} /></View>
         ) : list.state === 'error' ? (
-          <ErrorState message="We couldn't load your saved posts." onRetry={() => { void fetchIds(); }} />
+          <ErrorState message={tr('posts.weCouldntLoadSavedPosts')} onRetry={() => { void fetchIds(); }} />
         ) : (
           <EmptyState
             icon={BookmarkX}
-            title="No saved posts yet"
-            description="Tap the bookmark on a post to keep it here."
+            title={tr('posts.noSavedPostsYet')}
+            description={tr('posts.tapBookmarkPostKeepHere')}
           />
         )}
       </View>

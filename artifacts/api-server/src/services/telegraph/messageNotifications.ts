@@ -72,7 +72,7 @@ import { decideThreadNotification, type NotificationCause } from "../../domain/t
 import { NO_THREAD_CHOICE, readThreadNotificationStates } from "./threadNotificationState.js";
 import { projectSafetyMode, type SafetyInputRow, type SafetyModeProjection } from "./safetyMode.js";
 import { ABSENT_PARTNER, absentBookingPartner } from "./absentBookingPartner.js"; import { actorLabel, coordinationActOf, notifyCoordinationAct } from "./coordinationNotifications.js";
-import type { CreateNotificationInput, NotificationRow } from "../notifications/NotificationService.js"; import { withoutBlockedSeats } from "../../lib/circleSeat.js";
+import type { CreateNotificationInput, NotificationRow } from "../notifications/NotificationService.js"; import { withoutBlockedSeats } from "../../lib/circleSeat.js"; import { noticeLocales } from "../notifications/noticeLanguage.js";
 import { causalEventIdOf } from "../notifications/NotificationDeduplicationService.js"; import { isNeedHelpQuickState, notifySafetySignal, safetySignalOfRow, type SafetyNotifyOutcome } from "./safetyNotifications.js"; // wave 5 safety lane
 
 export const MESSAGE_NOTIFICATION_EVENT = "telegraph.message" as const;
@@ -227,14 +227,14 @@ async function tellMembers(
   });
   if (deliverTo.length === 0) return { status: "notified", cause: filed.cause, safety, notified: [], withheld };
 
-  const actor = await actorLabel(sc, senderId);
+  const [actor, locales] = await Promise.all([actorLabel(sc, senderId), noticeLocales(sc, deliverTo)]);
   const deps = opts.deps ?? (await defaultDeps(sc));
   const causalEventId = messageCausalEventId(messageId);
   const notified: string[] = [];
   await Promise.all(deliverTo.map(async (userId) => {
     try {
       const row = await deps.create({
-        userId,
+        userId, locale: locales.get(userId),
         eventType: filed.eventType,
         actorId: senderId,
         // The privacy guard's sender key. A LOCATION the sender chose to send in a chat is told even when the sender is otherwise hidden (owner, 2026-12-22, N50/N51); only location.nearby_traveler is held.

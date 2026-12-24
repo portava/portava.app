@@ -1,6 +1,6 @@
 import { detailSession, type MemoryDetailAccess } from './memoryOwnerRequest.ts';
 import { fetchOwnedApi } from './ownedApiRequest.ts';
-import { freshToken } from './apiToken.ts';
+import { freshToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts';
 
 export interface LifeChapter {
   id: string;
@@ -14,13 +14,13 @@ export type LifeChaptersResult =
   | { ok: true; chapters: LifeChapter[]; truncated: boolean; recordedTimeCount: number }
   | { ok: false; message: string };
 
-const unavailable = (): LifeChaptersResult => ({ ok: false, message: 'Life Chapters could not be loaded. Please try again.' });
+const unavailable = (): LifeChaptersResult => ({ ok: false, message: tr('memories.lifeChaptersCouldNotLoadedPleaseTry') });
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function getLifeChapters(signal?: AbortSignal, access?: MemoryDetailAccess): Promise<LifeChaptersResult> {
   try {
     const token = access ? null : await freshToken();
-    if (!access && !token) return { ok: false, message: 'Please sign in to see your Life Chapters.' };
+    if (!access && !token) return { ok: false, message: tr('memories.pleaseSignSeeLifeChapters') };
     if (signal?.aborted) return unavailable();
     const response = access
       ? await fetchOwnedApi('/api/memories/graph', { owner:detailSession(access), signal:access.signal, isCurrent:access.isCurrent })

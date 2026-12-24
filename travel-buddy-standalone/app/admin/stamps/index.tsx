@@ -14,7 +14,7 @@ import {
   View,
 } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
-import { ArrowLeft, Image as ImageIcon, Clock, CheckCircle, AlertTriangle, XCircle, Activity, MapPin, Copy, History } from 'lucide-react-native';
+import { Image as ImageIcon, Clock, CheckCircle, AlertTriangle, XCircle, Activity, MapPin, Copy, History } from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
 import { AdminError } from '../../../src/components/admin/AdminConsoleParts';
@@ -24,7 +24,7 @@ import {
   getStampWorkerHealth,
   type WorkerHealthWarning,
   type StampWorkerHealth,
-} from '../../../src/services/adminStamps';
+} from '../../../src/services/adminStamps'; import { formatAgo, justNow } from '../../../src/i18n/index.ts';
 
 type StatusCounts = {
   pending_artwork: number;
@@ -198,7 +198,7 @@ export default function StampStudioIndex() {
             {STATUS_TILES.map(({ label, key, tileColor, icon: Icon }) => (
               <Pressable
                 key={key}
-                style={[styles.tile, { borderLeftColor: tileColor }]}
+                style={[styles.tile, { borderStartColor: tileColor }]}
                 onPress={() => router.push(`/admin/stamps/queue?status=${key}` as any)}
               >
                 <Icon size={18} color={tileColor} strokeWidth={2} />
@@ -281,14 +281,14 @@ function warningSummary(w: WorkerHealthWarning): string {
 
 function timeAgo(iso: string): string {
   const diffMs = Date.now() - new Date(iso).getTime();
-  if (!Number.isFinite(diffMs) || diffMs < 0) return 'just now';
+  if (!Number.isFinite(diffMs) || diffMs < 0) return justNow();
   const mins = Math.floor(diffMs / 60000);
-  if (mins < 1) return 'just now';
-  if (mins < 60) return `${mins}m ago`;
+  if (mins < 1) return justNow();
+  if (mins < 60) return formatAgo(mins, 'minute');
   const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
+  if (hours < 24) return formatAgo(hours, 'hour');
   const days = Math.floor(hours / 24);
-  return `${days}d ago`;
+  return formatAgo(days, 'day');
 }
 
 function statusBg(status: string) {
@@ -303,7 +303,7 @@ function statusBg(status: string) {
 const styles = StyleSheet.create({
   root:         { flex: 1, backgroundColor: color.paper },
   header:       { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.md, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: color.haze },
-  backBtn:      { marginRight: space.sm },
+  backBtn:      { marginEnd: space.sm },
   title:        { ...t.heading, color: color.ink },
   center:       { flex: 1, justifyContent: 'center', alignItems: 'center' },
   content:      { padding: space.md, gap: space.sm },
@@ -317,7 +317,7 @@ const styles = StyleSheet.create({
   warnTitle:    { ...t.body, color: '#92400E', fontWeight: '700' },
   warnText:     { ...t.small, color: '#92400E' },
   tilesRow:     { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  tile:         { flex: 1, minWidth: 140, backgroundColor: color.paperRaised, borderRadius: radius.md, padding: space.md, borderLeftWidth: 4, gap: 4, shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 4, elevation: 2 },
+  tile:         { flex: 1, minWidth: 140, backgroundColor: color.paperRaised, borderRadius: radius.md, padding: space.md, borderStartWidth: 4, gap: 4, shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 4, elevation: 2 },
   tileCount:    { fontSize: 28, fontWeight: '800', fontFamily: 'Courier' },
   tileLabel:    { ...t.small, color: color.mute },
   linksCol:     { gap: space.xs },

@@ -1,6 +1,6 @@
 import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts';
 import type { MessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
-import type { CarryForwardSelection } from '../../../services/messaging.ts';
+import type { CarryForwardSelection } from '../../../services/messaging.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface CarryForwardCandidate extends CarryForwardSelection { title: string }
 export interface CarryForwardCursor { createdAt: string; sequence?: number }
@@ -38,22 +38,22 @@ export async function fetchCarryForwardPage(threadId: string, owner: MessagingOw
     if (before.sequence !== undefined) params.set('beforeSequence', String(before.sequence));
   }
   const response = await fetchOwnedApi(`${path}/messages?${params}`, { owner, signal });
-  if (!response.ok) throw new Error('Plans and places could not be loaded. Try again.');
+  if (!response.ok) throw new Error(tr('telegraph.plansPlacesCouldNotLoadedTryAgain'));
   const page = record(await response.json());
-  if (!page || page.threadId !== threadId || !Array.isArray(page.messages)) throw new Error('Conversation content is unavailable. Try again.');
+  if (!page || page.threadId !== threadId || !Array.isArray(page.messages)) throw new Error(tr('telegraph.conversationContentUnavailableTryAgain'));
   const messages = page.messages.slice(0, 50);
   const refs = messages.flatMap(message => { const ref = reference(message); return ref ? [ref] : []; });
   const items: CarryForwardCandidate[] = [];
   if (refs.length) {
     const resolved = await fetchOwnedApi(`${path}/share-projections`, { owner, signal, method: 'POST', body: { refs } });
-    if (!resolved.ok) throw new Error('The current sharing rules could not be checked. Try again.');
+    if (!resolved.ok) throw new Error(tr('telegraph.theCurrentSharingRulesCouldNotChecked'));
     const body = record(await resolved.json());
-    if (body?.threadId !== threadId || !Array.isArray(body.projections)) throw new Error('Current plans and places are unavailable. Try again.');
+    if (body?.threadId !== threadId || !Array.isArray(body.projections)) throw new Error(tr('telegraph.currentPlansPlacesUnavailableTryAgain'));
     const requested = new Set(refs.map(ref => key(ref.objectType, ref.objectId)));
     const seen = new Set<string>();
     for (const value of body.projections) {
       const result = record(value);
-      if (result?.available === false && result.reason === 'unknown') throw new Error('The current sharing rules could not be checked. Try again.');
+      if (result?.available === false && result.reason === 'unknown') throw new Error(tr('telegraph.theCurrentSharingRulesCouldNotChecked'));
       if (!result || result.available !== true || (result.objectType !== 'PLAN' && result.objectType !== 'PLACE') || typeof result.objectId !== 'string') continue;
       const id = key(result.objectType, result.objectId);
       const projection = record(result.projection);
@@ -71,6 +71,6 @@ export async function fetchCarryForwardPage(threadId: string, owner: MessagingOw
   const sequence = sequences.length === rows.length && rows.length ? Math.min(...sequences) : undefined;
   const next = oldest && (before?.sequence !== undefined && sequence !== undefined ? sequence < before.sequence : !before || String(oldest.createdAt) < before.createdAt)
     ? { createdAt: String(oldest.createdAt), ...(sequence === undefined ? {} : { sequence }) } : null;
-  if (!owner.isCurrent() || signal.aborted) throw new Error('This conversation changed. Reopen it to continue.');
+  if (!owner.isCurrent() || signal.aborted) throw new Error(tr('telegraph.thisConversationChangedReopenContinue'));
   return { items, next };
 }

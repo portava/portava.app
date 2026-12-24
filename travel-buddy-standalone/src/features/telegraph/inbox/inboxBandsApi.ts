@@ -6,7 +6,7 @@
  * independently: one band's outage does not take the other three with it.
  */
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
-import { freshToken } from '../../../services/apiToken.ts'; import { meetupMoment, meetupWallTime, meetupZone } from '../../../lib/meetupTime.ts'; import { meetupIsPast, tripsThatDecide } from '../../../lib/meetupPast.ts'; import { readTripZones, type TripZones } from '../../../services/calendar.ts'; import type { MeetupListItem } from '../../../services/meetups.ts';
+import { freshToken } from '../../../services/apiToken.ts'; import { meetupMoment, meetupWallTime, meetupZone } from '../../../lib/meetupTime.ts'; import { meetupIsPast, tripsThatDecide } from '../../../lib/meetupPast.ts'; import { readTripZones, type TripZones } from '../../../services/calendar.ts'; import type { MeetupListItem } from '../../../services/meetups.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface InboxBandsData {
   /** The person's own quick status; null when the read failed. */
@@ -83,7 +83,7 @@ export function openSessions(raw: unknown, nowMs: number = Date.now()): InboxBan
       if (Number.isFinite(at) && (!Number.isFinite(last) || at > last)) last = at;
     }
     if (!Number.isFinite(last) || nowMs - last > NOW_WINDOW_MINUTES * 60_000) continue;
-    out.push({ sessionId, threadId, title: str(s.title) ?? 'Coordination', state: str(s.state) });
+    out.push({ sessionId, threadId, title: str(s.title) ?? tr('telegraph.coordination'), state: str(s.state) });
   }
   return out;
 }
@@ -99,7 +99,7 @@ export function upcomingPlans(raw: unknown, nowMs: number, trips: PlanZones = ne
     // A plan the viewer DECLINED (or cancelled) is not their upcoming plan: /me/meetups
     // returns every invitation with `myRsvp` (verifier F5).
     if (!m || !id || !chosen || m.myRsvp === 'declined' || m.myRsvp === 'cancelled' || meetupIsPast(row, trip, nowMs + 1)) continue; // + 1: at its own hour it has started
-    const zone = trip?.stages ? meetupZone(chosen, trip.zone, trip.stages) : null; const at = meetupMoment(chosen, zone)!; out.push({ id, title: str(m.title) ?? 'Plan', startsAt: row.tripId && !zone ? null : at.toISOString(), chosen, chatThreadId: str(m.chatThreadId), at: at.getTime() });
+    const zone = trip?.stages ? meetupZone(chosen, trip.zone, trip.stages) : null; const at = meetupMoment(chosen, zone)!; out.push({ id, title: str(m.title) ?? tr('telegraph.plan'), startsAt: row.tripId && !zone ? null : at.toISOString(), chosen, chatThreadId: str(m.chatThreadId), at: at.getTime() });
   }
   return out.sort((a, b) => a.at - b.at).map(({ at: _at, ...plan }) => plan);
 }

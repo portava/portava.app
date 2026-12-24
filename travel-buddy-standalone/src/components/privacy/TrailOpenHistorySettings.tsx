@@ -1,20 +1,20 @@
 import React, { useEffect } from 'react';
 import { useTrailHistory } from '../../context/TrailHistoryContext.tsx';
-import { SettingsDivider, SettingsRow, SettingsSection, ToggleRow } from '../settings/SettingsUI.tsx';
+import { SettingsDivider, SettingsRow, SettingsSection, ToggleRow } from '../settings/SettingsUI.tsx'; import { tr } from '../../i18n/index.ts';
 
 export function TrailOpenHistorySettings() {
   const { preference, busy, error, update } = useTrailHistory();
   useEffect(() => { void update('get'); },[update]);
-  return <SettingsSection title="Trail open history" subtitle="If you turn this on, Rumazi remembers which Trails you open for up to 30 days to improve your recommendations. You can pause or clear this history in Privacy Settings.">
+  return <SettingsSection title={tr('gems.trailOpenHistory')} subtitle={tr('gems.ifTurnRumaziRemembersWhichTrailsOpen')}>
     {preference ? <>
-      <ToggleRow title="Remember Trails I open" value={preference.enabled}
+      <ToggleRow title={tr('gems.rememberTrailsIOpen')} value={preference.enabled}
         disabled={busy || (!preference.available && !preference.enabled)}
-        subtitle={!preference.available ? 'Collection is currently off.' : undefined}
+        subtitle={!preference.available ? tr('gems.collectionIsCurrentlyOff') : undefined}
         onValueChange={on => { void update(on ? 'enable' : 'pause'); }} switchTestID="trail-history-switch" />
       <SettingsDivider />
-      <SettingsRow title="Clear Trail history" chevron={false} onPress={!busy ? () => { void update('clear'); } : undefined}
-        subtitle={preference.hasHistory ? undefined : 'No saved Trail opens.'} />
-    </> : <SettingsRow title={error ? 'Retry Trail history settings' : 'Loading Trail history settings…'}
+      <SettingsRow title={tr('gems.clearTrailHistory')} chevron={false} onPress={!busy ? () => { void update('clear'); } : undefined}
+        subtitle={preference.hasHistory ? undefined : tr('gems.noSavedTrailOpens')} />
+    </> : <SettingsRow title={error ? tr('gems.retryTrailHistorySettings') : tr('gems.loadingTrailHistorySettings')}
       chevron={false} onPress={error ? () => { void update('get'); } : undefined} />}
   </SettingsSection>;
 }

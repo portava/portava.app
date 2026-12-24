@@ -18,34 +18,34 @@ import { space } from '../../../src/theme/tokens';
 import { getMyProfile, updateMyProfile } from '../../../src/services/profile';
 import { resolveProfileSaveOutcome } from '../../../src/services/profileSaveFlow';
 import { fetchPreferences, patchPreferences } from '../../../src/services/intelligence';
-import type { OwnProfile } from '../../../src/types/models';
+import type { OwnProfile } from '../../../src/types/models'; import { tr } from '../../../src/i18n/index.ts'; import { interestText } from '../../../src/lib/profile/interestOptions.ts'; import { travelWord } from '../../../src/lib/profile/travelWords.ts';
 
 // ── Option lists — copied verbatim from the legacy monolith ─────────────────
 
 const TRAVEL_PACE_OPTIONS: { key: string; label: string }[] = [
-  { key: 'slow', label: 'Slow & relaxed' },
-  { key: 'balanced', label: 'Balanced' },
-  { key: 'packed', label: 'Action-packed' },
+  { key: 'slow', label: tr('profile.slowRelaxed') },
+  { key: 'balanced', label: tr('profile.balanced') },
+  { key: 'packed', label: tr('profile.actionPacked') },
 ];
 
 const BUDGET_STYLE_OPTIONS: { key: string; label: string }[] = [
-  { key: 'budget', label: 'Budget' },
-  { key: 'mid-range', label: 'Mid-range' },
-  { key: 'luxury', label: 'Luxury' },
-  { key: 'flexible', label: 'Flexible' },
+  { key: 'budget', label: tr('profile.budget') },
+  { key: 'mid-range', label: tr('profile.midRange') },
+  { key: 'luxury', label: tr('profile.luxury') },
+  { key: 'flexible', label: tr('profile.flexible') },
 ];
 
 const COMFORT_LEVEL_OPTIONS: { key: string; label: string }[] = [
-  { key: 'chill', label: 'Chill' },
-  { key: 'social', label: 'Social' },
-  { key: 'adventurous', label: 'Adventurous' },
-  { key: 'anything_goes', label: 'Anything goes' },
+  { key: 'chill', label: tr('profile.chill') },
+  { key: 'social', label: tr('profile.social') },
+  { key: 'adventurous', label: tr('profile.adventurous') },
+  { key: 'anything_goes', label: tr('profile.anythingGoes') },
 ];
 
 const PLANNING_STYLE_OPTIONS: { key: string; label: string }[] = [
-  { key: 'planner', label: 'Planner' },
-  { key: 'flexible', label: 'Flexible' },
-  { key: 'spontaneous', label: 'Spontaneous' },
+  { key: 'planner', label: tr('profile.planner') },
+  { key: 'flexible', label: tr('profile.flexible') },
+  { key: 'spontaneous', label: tr('profile.spontaneous') },
 ];
 
 const LOOKING_FOR_OPTIONS = [
@@ -54,30 +54,30 @@ const LOOKING_FOR_OPTIONS = [
 ];
 
 const LOOKING_FOR_LABELS: Record<string, string> = {
-  friends: 'Friends',
-  activities: 'Activities',
-  nightlife: 'Nightlife',
-  food: 'Food & drink',
-  culture: 'Culture',
-  sightseeing: 'Sightseeing',
-  hidden_gems: 'Hidden gems',
-  local_help: 'Local help',
+  friends: tr('common.friends'),
+  activities: tr('profile.activities'),
+  nightlife: tr('profile.nightlife'),
+  food: tr('profile.foodDrink'),
+  culture: tr('profile.culture'),
+  sightseeing: tr('profile.sightseeing'),
+  hidden_gems: tr('profile.hiddenGems'),
+  local_help: tr('profile.localHelp'),
 };
 
 const TRAVEL_GROUP_OPTIONS: { key: string; label: string }[] = [
-  { key: 'solo', label: 'Solo' },
-  { key: 'couple', label: 'Couple' },
-  { key: 'small_group', label: 'Small group' },
-  { key: 'big_group', label: 'Big group' },
-  { key: 'open_to_any', label: 'Open to any' },
+  { key: 'solo', label: tr('profile.solo') },
+  { key: 'couple', label: tr('profile.couple') },
+  { key: 'small_group', label: tr('profile.smallGroup') },
+  { key: 'big_group', label: tr('profile.bigGroup') },
+  { key: 'open_to_any', label: tr('profile.openToAny') },
 ];
 
 // Availability tags — from PassportSettingsSheet (availabilityTags field).
 const AVAILABILITY_OPTIONS = [
-  { key: 'Morning', label: 'Morning' },
-  { key: 'Afternoon', label: 'Afternoon' },
-  { key: 'Evening', label: 'Evening' },
-  { key: 'Late night', label: 'Late night' },
+  { key: 'Morning', label: tr('profile.morning') },
+  { key: 'Afternoon', label: tr('profile.afternoon') },
+  { key: 'Evening', label: tr('profile.evening') },
+  { key: 'Late night', label: tr('profile.lateNight') },
 ];
 
 // AI Trip Preferences — copied verbatim from app/settings/index.tsx.
@@ -85,18 +85,18 @@ const INTERESTS_OPTIONS = ['beach', 'food', 'nightlife', 'adventure', 'culture',
 const FOOD_OPTIONS = ['street food', 'seafood', 'vegetarian', 'vegan', 'local cuisine', 'fine dining', 'coffee'];
 const NIGHTLIFE_OPTIONS = ['bars', 'clubs', 'live music', 'rooftop', 'night markets'];
 const AI_PACE_OPTIONS: Array<{ value: 'relaxed' | 'balanced' | 'packed'; label: string }> = [
-  { value: 'relaxed', label: 'Relaxed' },
-  { value: 'balanced', label: 'Balanced' },
-  { value: 'packed', label: 'Packed' },
+  { value: 'relaxed', label: tr('profile.relaxed') },
+  { value: 'balanced', label: tr('profile.balanced') },
+  { value: 'packed', label: tr('profile.packed') },
 ];
 const AI_GROUP_OPTIONS: Array<{ value: 'solo' | 'small' | 'group' | 'mixed'; label: string }> = [
-  { value: 'solo', label: 'Solo' },
-  { value: 'small', label: 'Small group (2–4)' },
-  { value: 'group', label: 'Large group (5+)' },
-  { value: 'mixed', label: 'Mixed / flexible' },
+  { value: 'solo', label: tr('profile.solo') },
+  { value: 'small', label: tr('profile.smallGroup24') },
+  { value: 'group', label: tr('profile.largeGroup5') },
+  { value: 'mixed', label: tr('profile.mixedFlexible') },
 ];
 const TIME_OPTIONS = ['morning', 'afternoon', 'evening', 'late_night'];
-const TIME_LABELS: Record<string, string> = { morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening', late_night: 'Late night' };
+const TIME_LABELS: Record<string, string> = { morning: tr('profile.morning'), afternoon: tr('profile.afternoon'), evening: tr('profile.evening'), late_night: tr('profile.lateNight') };
 
 // ── Profile (updateMyProfile) form ──────────────────────────────────────────
 
@@ -270,10 +270,10 @@ export default function TravelProfileScreen() {
       if (failed) {
         const outcome = resolveProfileSaveOutcome(
           { ok: false, message: failed.message },
-          'Failed to save. Try again.',
+          tr('profile.failedSaveTryAgain'),
         );
         setSaveState('error');
-        setSaveError(outcome.kind === 'error' ? outcome.message : 'Failed to save. Try again.');
+        setSaveError(outcome.kind === 'error' ? outcome.message : tr('profile.failedSaveTryAgain'));
         return;
       }
 
@@ -282,25 +282,25 @@ export default function TravelProfileScreen() {
       savedThenBack();
     } catch (e) {
       setSaveState('error');
-      setSaveError(e instanceof Error ? e.message : 'Failed to save. Try again.');
+      setSaveError(e instanceof Error ? e.message : tr('profile.failedSaveTryAgain'));
     }
   }, [form, ai, profileDirty, aiDirty, originalForm, originalAi]);
 
-  if (!loading && (!form || !ai)) return <SettingsLoadFailed title="Travel Profile" onRetry={() => setAttempt((n) => n + 1)} />;
+  if (!loading && (!form || !ai)) return <SettingsLoadFailed title={tr('profile.travelProfile')} onRetry={() => setAttempt((n) => n + 1)} />;
 
   if (loading || !form || !ai) {
     return (
-      <SettingsScreen title="Travel Profile">
+      <SettingsScreen title={tr('profile.travelProfile')}>
         <View style={styles.loading}><ActivityIndicator color={PP.ink} size="large" /></View>
       </SettingsScreen>
     );
   }
 
   return (
-    <SettingsScreen title="Travel Profile" subtitle="Pace, budget, meetups & AI">
-      <SettingsSection title="Travel Style">
+    <SettingsScreen title={tr('profile.travelProfile')} subtitle={tr('profile.paceBudgetMeetupsAi')}>
+      <SettingsSection title={tr('profile.travelStyle')}>
         <View style={styles.group}>
-          <FieldLabel>Travel Pace</FieldLabel>
+          <FieldLabel>{tr('profile.travelPace')}</FieldLabel>
           <ChipGrid
             options={TRAVEL_PACE_OPTIONS}
             selected={form.travelPace ? [form.travelPace] : []}
@@ -308,7 +308,7 @@ export default function TravelProfileScreen() {
           />
         </View>
         <View style={styles.group}>
-          <FieldLabel>Budget Style</FieldLabel>
+          <FieldLabel>{tr('profile.budgetStyle')}</FieldLabel>
           <ChipGrid
             options={BUDGET_STYLE_OPTIONS}
             selected={form.budgetStyle ? [form.budgetStyle] : []}
@@ -316,7 +316,7 @@ export default function TravelProfileScreen() {
           />
         </View>
         <View style={styles.group}>
-          <FieldLabel>Vibe (Comfort Level)</FieldLabel>
+          <FieldLabel>{tr('profile.vibeComfortLevel')}</FieldLabel>
           <ChipGrid
             options={COMFORT_LEVEL_OPTIONS}
             selected={form.comfortLevel ? [form.comfortLevel] : []}
@@ -324,7 +324,7 @@ export default function TravelProfileScreen() {
           />
         </View>
         <View style={styles.group}>
-          <FieldLabel>Planning Style</FieldLabel>
+          <FieldLabel>{tr('profile.planningStyle')}</FieldLabel>
           <ChipGrid
             options={PLANNING_STYLE_OPTIONS}
             selected={form.planningStyle ? [form.planningStyle] : []}
@@ -333,9 +333,9 @@ export default function TravelProfileScreen() {
         </View>
       </SettingsSection>
 
-      <SettingsSection title="Meeting People">
+      <SettingsSection title={tr('profile.meetingPeople')}>
         <View style={styles.group}>
-          <FieldLabel>Looking For</FieldLabel>
+          <FieldLabel>{tr('profile.lookingFor')}</FieldLabel>
           <ChipGrid
             options={LOOKING_FOR_OPTIONS.map((k) => ({ key: k, label: LOOKING_FOR_LABELS[k] ?? k }))}
             selected={form.lookingFor}
@@ -343,7 +343,7 @@ export default function TravelProfileScreen() {
           />
         </View>
         <View style={styles.group}>
-          <FieldLabel>I travel as</FieldLabel>
+          <FieldLabel>{tr('profile.iTravelAs')}</FieldLabel>
           <ChipGrid
             options={TRAVEL_GROUP_OPTIONS}
             selected={form.travelGroupStyle}
@@ -352,15 +352,15 @@ export default function TravelProfileScreen() {
         </View>
         <View style={styles.toggleWrap}>
           <ToggleRow
-            title="Open to meet"
-            subtitle="Show that you're open to meeting other travelers"
+            title={tr('profile.openToMeet')}
+            subtitle={tr('profile.showYoureOpenMeetingOtherTravelers')}
             value={form.openToMeet}
             onValueChange={(v) => setForm((f) => (f ? { ...f, openToMeet: v } : f))}
           />
         </View>
       </SettingsSection>
 
-      <SettingsSection title="Availability" subtitle="When you're typically free to meet up.">
+      <SettingsSection title={tr('profile.availability')} subtitle={tr('profile.whenYoureTypicallyFreeMeetUp')}>
         <View style={styles.group}>
           <ChipGrid
             options={AVAILABILITY_OPTIONS}
@@ -371,35 +371,35 @@ export default function TravelProfileScreen() {
       </SettingsSection>
 
       <SettingsSection
-        title="AI Trip Preferences"
-        subtitle="Portava uses these to tailor its trip suggestions."
+        title={tr('profile.aiTripPreferences')}
+        subtitle={tr('profile.portavaUsesTheseTailorTripSuggestions')}
       >
         <View style={styles.group}>
-          <FieldLabel>Interests</FieldLabel>
+          <FieldLabel>{tr('profile.interests')}</FieldLabel>
           <ChipGrid
-            options={INTERESTS_OPTIONS.map((k) => ({ key: k, label: k }))}
+            options={INTERESTS_OPTIONS.map((k) => ({ key: k, label: interestText(k) }))}
             selected={ai.interests}
             onToggle={toggleAiMulti('interests')}
           />
         </View>
         <View style={styles.group}>
-          <FieldLabel>Food preferences</FieldLabel>
+          <FieldLabel>{tr('profile.foodPreferences')}</FieldLabel>
           <ChipGrid
-            options={FOOD_OPTIONS.map((k) => ({ key: k, label: k }))}
+            options={FOOD_OPTIONS.map((k) => ({ key: k, label: travelWord(k) }))}
             selected={ai.foodPreferences}
             onToggle={toggleAiMulti('foodPreferences')}
           />
         </View>
         <View style={styles.group}>
-          <FieldLabel>Nightlife preferences</FieldLabel>
+          <FieldLabel>{tr('profile.nightlifePreferences')}</FieldLabel>
           <ChipGrid
-            options={NIGHTLIFE_OPTIONS.map((k) => ({ key: k, label: k }))}
+            options={NIGHTLIFE_OPTIONS.map((k) => ({ key: k, label: travelWord(k) }))}
             selected={ai.nightlifePreferences}
             onToggle={toggleAiMulti('nightlifePreferences')}
           />
         </View>
         <View style={styles.group}>
-          <FieldLabel>Travel pace</FieldLabel>
+          <FieldLabel>{tr('profile.travelPace2')}</FieldLabel>
           <ChipGrid
             options={AI_PACE_OPTIONS.map((o) => ({ key: o.value, label: o.label }))}
             selected={[ai.pace]}
@@ -407,7 +407,7 @@ export default function TravelProfileScreen() {
           />
         </View>
         <View style={styles.group}>
-          <FieldLabel>Who do you travel with?</FieldLabel>
+          <FieldLabel>{tr('profile.whoDoTravel')}</FieldLabel>
           <ChipGrid
             options={AI_GROUP_OPTIONS.map((o) => ({ key: o.value, label: o.label }))}
             selected={[ai.groupStyle]}
@@ -415,7 +415,7 @@ export default function TravelProfileScreen() {
           />
         </View>
         <View style={styles.group}>
-          <FieldLabel>Preferred activity times</FieldLabel>
+          <FieldLabel>{tr('profile.preferredActivityTimes')}</FieldLabel>
           <ChipGrid
             options={TIME_OPTIONS.map((k) => ({ key: k, label: TIME_LABELS[k] }))}
             selected={ai.preferredActivityTimes}

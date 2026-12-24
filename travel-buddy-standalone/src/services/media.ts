@@ -124,12 +124,12 @@ export function validateMedia(
   const isImage = (ACCEPTED_IMAGE_TYPES as readonly string[]).includes(mime);
   const isVideo = (ACCEPTED_VIDEO_TYPES as readonly string[]).includes(mime);
   if (!isImage && !isVideo) {
-    return { ok: false, kind: 'invalid_type', message: `Unsupported media type: ${mime}` };
+    return { ok: false, kind: 'invalid_type', message: tr('media.unsupportedMediaType', { mime }) };
   }
   if (media.fileSize != null) {
     const max = isVideo ? VIDEO_MAX_SIZE_BYTES : IMAGE_MAX_SIZE_BYTES;
     if (media.fileSize > max) {
-      return { ok: false, kind: 'too_large', message: `File too large (${Math.round(media.fileSize / 1024 / 1024)}MB; max ${Math.round(max / 1024 / 1024)}MB)` };
+      return { ok: false, kind: 'too_large', message: tr('media.fileTooLargeMbMaxMb', { fileSize: Math.round(media.fileSize / 1024 / 1024), max: Math.round(max / 1024 / 1024) }) };
     }
   }
   if (isVideo) {
@@ -144,7 +144,7 @@ export function validateMedia(
       return {
         ok: false,
         kind: 'too_large',
-        message: `Video can be up to ${maxDuration} seconds for this surface.`,
+        message: tr('media.videoCanUpSurface', { span: formatSpan(maxDuration, 'second', 'long') }),
       };
     }
   }
@@ -161,14 +161,14 @@ export function validateMedia(
  *   When omitted, the legacy highlight limit (10 s) is applied for backward compatibility.
  */
 export async function uploadMedia(media: PickedMedia, validateOpts?: ValidateMediaOptions, owner?: MessagingOwnerRequest): Promise<MediaUploadResult> {
-  const staleOwner = (): MediaUploadResult => ({ ok: false, url: null, mediaType: null, errorKind: 'unauthenticated', message: 'Your signed-in session changed. Reopen the uploader.' });
+  const staleOwner = (): MediaUploadResult => ({ ok: false, url: null, mediaType: null, errorKind: 'unauthenticated', message: tr('media.yourSignedSessionChangedReopenUploader') });
   if (owner && !owner.isCurrent()) return staleOwner();
   if (!(_testConfiguredOverride ?? isSupabaseConfigured)) {
-    return { ok: false, url: null, mediaType: null, errorKind: 'config_error', message: 'Backend not configured' };
+    return { ok: false, url: null, mediaType: null, errorKind: 'config_error', message: tr('media.backendNotConfigured') };
   }
   const base = apiBase();
   if (!base) {
-    return { ok: false, url: null, mediaType: null, errorKind: 'config_error', message: 'API base URL not configured' };
+    return { ok: false, url: null, mediaType: null, errorKind: 'config_error', message: tr('media.apiBaseUrlNotConfigured') };
   }
 
   const v = validateMedia(media, validateOpts);
@@ -187,7 +187,7 @@ export async function uploadMedia(media: PickedMedia, validateOpts?: ValidateMed
     token = await freshApiToken();
   }
   if (!token) {
-    return { ok: false, url: null, mediaType: null, errorKind: 'unauthenticated', message: 'Please sign in to upload media' };
+    return { ok: false, url: null, mediaType: null, errorKind: 'unauthenticated', message: tr('media.pleaseSignUploadMedia') };
   }
 
   const mime = media.mimeType ?? (media.type === 'video' ? 'video/mp4' : 'image/jpeg');
@@ -196,7 +196,7 @@ export async function uploadMedia(media: PickedMedia, validateOpts?: ValidateMed
   try {
     const recording = validateOpts?.recording;
     if (recording && (!captureCanUpload(recording, media.uri) || owner !== recording.session.owner)) {
-      throw new Error('Recording stamp expired. Record another video or turn off the stamp.');
+      throw new Error(tr('media.recordingStampExpiredRecordAnotherVideo'));
     }
     // A stamped recording must send the unmodified camera file.
     const uploadUri = recording ? media.uri : await videoUriForUpload(media.uri, media.type === 'video', media.fileSize);
@@ -205,7 +205,7 @@ export async function uploadMedia(media: PickedMedia, validateOpts?: ValidateMed
   } catch (error) {
     if (owner && !owner.isCurrent()) return staleOwner();
     return { ok: false, url: null, mediaType: null, errorKind: error instanceof LocalMediaReadError ? 'read_failed' : 'upload_failed',
-      message: error instanceof Error ? error.message : 'Could not upload this file.' };
+      message: shownError(error, tr('media.couldNotUploadFile')) };
   }
   if (owner && !owner.isCurrent()) return staleOwner();
   if (!apiRes.ok) {
@@ -213,25 +213,25 @@ export async function uploadMedia(media: PickedMedia, validateOpts?: ValidateMed
     // 401 means the session is invalid (expired, revoked, or user deleted).
     // Surface it as 'unauthenticated' so the composer can redirect to sign-in.
     if (apiRes.status === 401) {
-      return { ok: false, url: null, mediaType: null, errorKind: 'unauthenticated', message: 'Session expired — please sign in again.' };
+      return { ok: false, url: null, mediaType: null, errorKind: 'unauthenticated', message: tr('media.sessionExpiredPleaseSignAgain') };
     }
     // 429 or explicit rate_limited code from the server.
     if (apiRes.status === 429 || (body as any)?.error === 'rate_limited') {
       return {
         ok: false, url: null, mediaType: null, errorKind: 'rate_limited',
-        message: (body as any)?.message ?? 'Too many uploads — please wait a moment and try again.',
+        message: (body as any)?.message ?? tr('media.tooManyUploadsPleaseWaitMomentTry'),
       };
     }
     // invalid_payload: the file was unreadable or malformed on the server side.
     if ((body as any)?.error === 'invalid_payload') {
       return {
         ok: false, url: null, mediaType: null, errorKind: 'invalid_payload',
-        message: (body as any)?.message ?? "This file couldn't be read — try a different photo.",
+        message: (body as any)?.message ?? tr('media.thisFileCouldntReadTryDifferentPhoto'),
       };
     }
     return {
       ok: false, url: null, mediaType: null, errorKind: 'upload_failed',
-      message: (body as any)?.message ?? `Upload failed (HTTP ${apiRes.status})`,
+      message: (body as any)?.message ?? tr('media.uploadFailedHttp', { status: apiRes.status }),
       detail: { status: apiRes.status, mimeType: mime, fileSize: media.fileSize ?? null },
     };
   }
@@ -240,7 +240,7 @@ export async function uploadMedia(media: PickedMedia, validateOpts?: ValidateMed
   if (owner && !owner.isCurrent()) return staleOwner();
   const url: string | null = (body as any)?.url ?? null;
   if (typeof url !== 'string' || !url.trim()) {
-    return { ok: false, url: null, mediaType: null, errorKind: 'upload_failed', message: 'Upload succeeded but no URL returned' };
+    return { ok: false, url: null, mediaType: null, errorKind: 'upload_failed', message: tr('media.uploadSucceededButNoUrlReturned') };
   }
 
   // The API server has no video transcoder in this tier (see mediaProcessing.ts),
@@ -315,7 +315,7 @@ import { videoUriForUpload } from './media/videoCompression.ts';
 
 // census-telegraph T223 (§16.2): resumable MESSAGE-media upload. At the TAIL so no cited line above moves; ESM hoists the imports.
 import { uploadMessageMediaResumable } from './media/messageMediaResumable.ts';
-import { deviceResumableTransport } from './media/uploadHttp.ts';
+import { deviceResumableTransport } from './media/uploadHttp.ts'; import { formatSpan, tr } from '../i18n/index.ts'; import { shownError } from '../lib/shownError.ts';
 
 /**
  * uploadMedia, resumable: the same validation, the same device-side compression
@@ -335,13 +335,13 @@ export async function uploadMediaResumable(
   const v = validateMedia(media, validateOpts);
   if (!v.ok) return { ok: false, url: null, mediaType: null, errorKind: v.kind, message: v.message };
   const token = _testTokenProvider ? await _testTokenProvider() : await freshApiToken();
-  if (!token) return { ok: false, url: null, mediaType: null, errorKind: 'unauthenticated', message: 'Please sign in to upload media' };
+  if (!token) return { ok: false, url: null, mediaType: null, errorKind: 'unauthenticated', message: tr('media.pleaseSignUploadMedia') };
   const mime = media.mimeType ?? (media.type === 'video' ? 'video/mp4' : 'image/jpeg');
   let blob: Blob;
   try {
     blob = await (await fetch(await videoUriForUpload(media.uri, media.type === 'video', media.fileSize))).blob();
   } catch (e) {
-    return { ok: false, url: null, mediaType: null, errorKind: 'read_failed', message: e instanceof Error ? e.message : 'Failed to read media file' };
+    return { ok: false, url: null, mediaType: null, errorKind: 'read_failed', message: shownError(e, tr('media.failedReadMediaFile')) };
   }
   const out = await uploadMessageMediaResumable(
     blob as unknown as { size: number; slice(start: number, end: number): unknown },
@@ -352,7 +352,7 @@ export async function uploadMediaResumable(
   );
   if (out.kind === 'unsupported') return uploadMedia(media, validateOpts);
   if (out.kind === 'failed') {
-    return { ok: false, url: null, mediaType: null, errorKind: 'upload_failed', message: out.cancelled ? 'Upload cancelled' : out.message, detail: { retryable: out.retryable, resumable: true } };
+    return { ok: false, url: null, mediaType: null, errorKind: 'upload_failed', message: out.cancelled ? tr('media.uploadCancelled2') : out.message, detail: { retryable: out.retryable, resumable: true } };
   }
   let thumbnailUrl = out.media.thumbnailUrl;
   if (!thumbnailUrl && media.type === 'video') thumbnailUrl = await extractAndUploadVideoThumbnail(media.uri, token, out.media.path);

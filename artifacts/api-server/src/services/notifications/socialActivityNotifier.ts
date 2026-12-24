@@ -31,7 +31,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../lib/logger.js";
 import { isExcluded, readPairExclusion } from "../../lib/exclusionSet.js";
 import { NotificationService } from "./NotificationService.js";
-import { NotificationRouter } from "./NotificationRouter.js";
+import { NotificationRouter } from "./NotificationRouter.js"; import { tr, type ServerLocale } from "../../i18n/index.js";
 
 const logger = rootLogger.child({ service: "socialActivityNotifier" });
 
@@ -58,8 +58,8 @@ interface Delivery {
   sourceType: string;
   sourceId: string;
   params: Record<string, string>;
-  /** Overrides the template's title; given the actor's @handle. */
-  title?: (actor: string) => string;
+  /** Overrides the template's title; given the actor's @handle and the recipient's language. */
+  title?: (actor: string, locale: ServerLocale) => string;
   actionUrl?: string;
 }
 
@@ -83,7 +83,7 @@ export async function deliverSocialNotification(sc: SupabaseClient | null, d: De
       sourceType: d.sourceType,
       sourceId: d.sourceId,
       params: { actor, ...d.params },
-      ...(d.title ? { title: d.title(actor) } : {}),
+      ...(d.title ? { title: (locale: ServerLocale) => d.title!(actor, locale) } : {}),
       ...(d.actionUrl ? { actionUrl: d.actionUrl } : {}),
     });
     if (!row) return false;
@@ -155,7 +155,7 @@ export async function notifyCommentReplied(
       sourceType: "comment",
       sourceId: a.replyId,
       params,
-      title: (actor) => `${actor} replied to your comment`,
+      title: (actor, locale) => tr(locale, "notifications.commentReplyTitle", { actor }),
     }).then(() => undefined);
   }
   if (a.postAuthorId && !sent.has(a.postAuthorId)) {

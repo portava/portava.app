@@ -12,7 +12,7 @@ import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { checkRateLimit } from "../lib/rateLimit.js";
-import { buildPersonalDataExport, ExportReadError } from "../lib/personalDataExport.js";
+import { buildPersonalDataExport, ExportReadError } from "../lib/personalDataExport.js"; import { requestLocale } from "../i18n/index.js"; import { exportForReader } from "../lib/personalDataExportTexts.js";
 
 /** Building the file reads ~40 tables; five an hour is plenty for one person. */
 export const EXPORT_HOURLY_LIMIT = 5;
@@ -38,7 +38,7 @@ router.get("/me/export", asyncHandler(async (req: Request, res: Response) => {
     const day = file.generatedAt.slice(0, 10);
     res.setHeader("Cache-Control", "private, no-store");
     res.setHeader("Content-Disposition", `attachment; filename="portava-data-${day}.json"`);
-    res.json(file);
+    res.json(exportForReader(requestLocale(req), file));
   } catch (err) {
     const section = err instanceof ExportReadError ? err.section : "unknown";
     req.log.error({ err, userId: auth.user.id, section }, "me/export failed");

@@ -27,7 +27,7 @@
  *
  * Pure module — no React, no network, no RN. node:test-safe.
  */
-
+import { appLocale } from '../../../i18n/core.ts'; import { formatDayFirst, formatStoredClock, formatTime } from '../../../i18n/format.ts';
 export interface ClockTime { hour: number; minute: number }
 
 export type ClockReading =
@@ -170,7 +170,7 @@ function formatterFor(zone: string): Intl.DateTimeFormat | null {
   if (formatters.has(zone)) return formatters.get(zone) ?? null;
   let dtf: Intl.DateTimeFormat | null = null;
   try {
-    dtf = new Intl.DateTimeFormat('en-US', {
+    dtf = new Intl.DateTimeFormat('en-US', { // locale-format-ok: read back as numbers in wallAt()
       timeZone: zone, hourCycle: 'h23',
       year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
     });
@@ -257,28 +257,28 @@ export function wallTimeToInstant(date: string, time: ClockTime, zone: string | 
   return { kind: 'twice', earlier: at(hits[0]!), later: at(hits[hits.length - 1]!) };
 }
 
-// ── Words for the review screen (fixed English, so a test can read them) ─────
+// ── Words for the review screen (English is the same on every phone, so a test can read it) ─────
 
-const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// The other languages write the day and the clock their own way, and follow the 12 or 24 hours of the phone. In
+// English only the choice between morning and evening does, where a 24-hour phone reads '07:00' or '19:00'.
 
 /** '2026-10-23' → 'Fri 23 Oct'. */
 export function dayWords(date: string): string {
   const ms = dateMs(date);
   if (ms === null) return date;
-  const d = new Date(ms);
-  return `${WEEKDAY_SHORT[d.getUTCDay()]} ${d.getUTCDate()} ${MONTH_SHORT[d.getUTCMonth()]}`;
+  // Read back on the clock of UTC, where dateMs() put the day.
+  return formatDayFirst(ms, { weekday: 'short', timeZone: 'UTC' });
 }
 
 /** { hour: 19, minute: 5 } → '19:05'. */
 export function clockWords(time: ClockTime): string {
-  return `${String(time.hour).padStart(2, '0')}:${String(time.minute).padStart(2, '0')}`;
+  return formatStoredClock(`${String(time.hour).padStart(2, '0')}:${String(time.minute).padStart(2, '0')}`);
 }
 
 /** { hour: 19, minute: 0 } → '7:00 pm'; for the morning-or-evening choice. */
 export function meridiemWords(time: ClockTime): string {
-  const h = time.hour % 12 === 0 ? 12 : time.hour % 12;
-  return `${h}:${String(time.minute).padStart(2, '0')} ${time.hour < 12 ? 'am' : 'pm'}`;
+  const text = formatTime(Date.UTC(2000, 0, 1, time.hour, time.minute), { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' });
+  return appLocale() === 'en' ? text.toLowerCase() : text;
 }
 
 /** The UTC offset an ISO instant carries, as 'GMT+7' / 'GMT-3:30' / 'GMT'. */

@@ -18,7 +18,7 @@ import { Camera, ImageIcon } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { MediaSourceSheet } from './MediaSourceSheet.tsx';
 import type { UseMediaComposerReturn } from '../../hooks/useMediaComposer.ts';
-import { policyAllowsVideo } from '../../lib/contentMediaPolicy.ts';
+import { policyAllowsVideo } from '../../lib/contentMediaPolicy.ts'; import { tr } from '../../i18n/index.ts';
 
 // ---------------------------------------------------------------------------
 // Props
@@ -75,14 +75,14 @@ export function MediaPickerButton({
           disabled={isDisabled}
           testID={testID ?? 'media-picker-button'}
           accessibilityRole="button"
-          accessibilityLabel={label ?? 'Add media'}
+          accessibilityLabel={label ?? tr('media.addMedia')}
         >
           <View style={s.areaIconRow}>
             <ImageIcon size={20} color={isDisabled ? color.faint : color.signal} />
             <Camera size={20} color={isDisabled ? color.faint : color.signal} />
           </View>
           <Text style={[s.areaLabel, isDisabled && s.areaLabelDisabled]}>
-            {label ?? (allowsVideo ? 'Add photos or videos' : 'Add photos')}
+            {label ?? (allowsVideo ? tr('media.addPhotosOrVideos') : tr('media.addPhotos'))}
           </Text>
         </Pressable>
       ) : (
@@ -93,7 +93,7 @@ export function MediaPickerButton({
             disabled={isDisabled}
             testID={testID ?? 'media-picker-button'}
             accessibilityRole="button"
-            accessibilityLabel={label ?? 'Add media'}
+            accessibilityLabel={label ?? tr('media.addMedia')}
           >
             <ImageIcon size={22} color={isDisabled ? color.faint : color.ink} />
           </Pressable>
@@ -110,7 +110,7 @@ export function MediaPickerButton({
         }}
         allowsVideo={allowsVideo}
         videoMaxDuration={policy.videoMaxDuration ?? 60}
-        title={sheetTitle ?? (allowsVideo ? 'Add photo or video' : 'Add photo')}
+        title={sheetTitle ?? (allowsVideo ? tr('media.addPhotoOrVideo') : tr('media.addPhoto'))}
         allowsEditing={policy.allowsEditing}
         aspect={policy.editAspect}
         storyVideoTrim={policy.requireStoryVideoCrop}

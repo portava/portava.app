@@ -28,7 +28,7 @@ import {
   type EntityTagSuggestion,
   type HashtagSuggestion,
 } from '../services/tagging.ts';
-import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
+import { color, space, radius, type as t, avatar } from '../theme/tokens.ts'; import { formatCompact, tr } from '../i18n/index.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -43,12 +43,12 @@ interface MentionSuggestionListProps {
 
 function typeLabel(type: string): string {
   switch (type) {
-    case 'user': return 'User';
-    case 'trip': return 'Trip';
-    case 'circle': return 'Circle';
-    case 'place': return 'Place';
-    case 'event': return 'Event';
-    case 'hashtag': return 'Hashtag';
+    case 'user': return tr('ui.user');
+    case 'trip': return tr('ui.trip');
+    case 'circle': return tr('ui.circle');
+    case 'place': return tr('ui.place');
+    case 'event': return tr('ui.event');
+    case 'hashtag': return tr('ui.hashtag');
     default: return type;
   }
 }
@@ -67,8 +67,8 @@ function TypeIcon({ type, size = 12 }: { type: string; size?: number }) {
 }
 
 function formatUsageCount(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
+  if (n >= 1_000_000) return formatCompact((n / 1_000_000).toFixed(1), 'M');
+  if (n >= 1_000) return formatCompact((n / 1_000).toFixed(1), 'K');
   return String(n);
 }
 
@@ -123,12 +123,12 @@ function HashtagRow({
       <View style={styles.rowText}>
         <Text style={styles.rowName} numberOfLines={1}>#{item.slug}</Text>
         <Text style={styles.rowSub} numberOfLines={1}>
-          {formatUsageCount(item.usageCount)} post{item.usageCount === 1 ? '' : 's'}
-          {item.isFollowing ? ' · Following' : ''}
+          {item.isFollowing ? tr('ui.postsFollowing', { count: item.usageCount, usageCount: formatUsageCount(item.usageCount) }) : tr('ui.posts', { count: item.usageCount, usageCount: formatUsageCount(item.usageCount) })
+}
         </Text>
       </View>
       <View style={[styles.chip, styles.hashtagChip]}>
-        <Text style={[styles.chipText, { color: color.signalStrong }]}>Hashtag</Text>
+        <Text style={[styles.chipText, { color: color.signalStrong }]}>{tr('ui.hashtag')}</Text>
       </View>
     </Pressable>
   );
@@ -152,7 +152,7 @@ export function MentionSuggestionList({
         </View>
       ) : suggestions.length === 0 ? (
         <View style={styles.emptyRow}>
-          <Text style={styles.emptyText}>No results</Text>
+          <Text style={styles.emptyText}>{tr('ui.noResults')}</Text>
         </View>
       ) : (
         <FlatList
@@ -254,6 +254,6 @@ const styles = StyleSheet.create({
   separator: {
     height: StyleSheet.hairlineWidth,
     backgroundColor: color.haze,
-    marginLeft: 52 + space.md,
+    marginStart: 52 + space.md,
   },
 });

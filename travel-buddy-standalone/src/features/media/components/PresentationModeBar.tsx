@@ -10,7 +10,7 @@ import { ChevronDown } from 'lucide-react-native';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { color, radius, space } from '../../../theme/tokens.ts';
 import type { PresentationMode } from '../types/mediaContext.ts';
-import { MODE_LABELS } from '../state/lens.ts';
+import { MODE_LABELS } from '../state/lens.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface PresentationModeBarProps {
   modes: PresentationMode[];
@@ -23,9 +23,9 @@ export function PresentationModeBar({ modes, active, onSelect }: PresentationMod
   if (modes.length <= 1) return null;
   return (
     <View style={styles.container}>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Change view, currently ${MODE_LABELS[active]}`}
+      <Pressable accessibilityRole="button" accessibilityLabel={tr('media.changeViewCurrently', { modeLabel: MODE_LABELS[active] })}
         accessibilityState={{expanded}} onPress={() => setExpanded(value => !value)} style={styles.trigger}>
-        <Text style={styles.triggerLabel}>View · {MODE_LABELS[active]}</Text>
+        <Text style={styles.triggerLabel}>{tr('media.view', { modeLabel: MODE_LABELS[active] })}</Text>
         <ChevronDown size={15} color={color.onInk} />
       </Pressable>
       {expanded && <View style={styles.bar}>

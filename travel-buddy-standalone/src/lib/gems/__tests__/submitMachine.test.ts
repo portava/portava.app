@@ -139,6 +139,7 @@ test('vibe tags split on commas, trim, and drop empties', () => {
   );
   assert.ok(payload);
   assert.deepEqual(payload.vibeTags, ['cozy', 'romantic', 'hidden']);
+  assert.deepEqual(buildSubmitPayload(validForm({ vibeTags: 'هادئ، رومانسي' }))?.vibeTags, ['هادئ', 'رومانسي'], 'the comma of an Arabic keyboard');
 });
 
 test('empty or whitespace-only vibe tags become undefined', () => {

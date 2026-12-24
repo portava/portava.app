@@ -4,7 +4,7 @@
  */
 import { supabase } from '../lib/supabase.ts';
 import type { PulseFeedItem } from '../types/models.ts';
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { formatAgo, justNow, tr } from '../i18n/index.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -18,12 +18,12 @@ async function freshToken(): Promise<string | null> {
 
 function timeAgo(iso: string): string {
   const s = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
-  if (s < 60) return 'just now';
+  if (s < 60) return justNow();
   const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m ago`;
+  if (m < 60) return formatAgo(m, 'minute');
   const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ago`;
-  return `${Math.floor(h / 24)}d ago`;
+  if (h < 24) return formatAgo(h, 'hour');
+  return formatAgo(Math.floor(h / 24), 'day');
 }
 
 export interface PulsePlaceCard {
@@ -107,10 +107,10 @@ export async function getPulseData(opts: {
   | { ok: false; error: string; errorKind: 'unauthenticated' | 'not_configured' | 'http' | 'network' }
 > {
   const base = apiBase();
-  if (!base) return { ok: false, error: 'API not configured', errorKind: 'not_configured' };
+  if (!base) return { ok: false, error: tr('posts.apiNotConfigured'), errorKind: 'not_configured' };
 
   const token = await freshToken();
-  if (!token) return { ok: false, error: 'Not signed in', errorKind: 'unauthenticated' };
+  if (!token) return { ok: false, error: tr('posts.notSignedIn'), errorKind: 'unauthenticated' };
 
   const params = new URLSearchParams({
     tab: opts.tab ?? 'all',
@@ -138,7 +138,7 @@ export async function getPulseData(opts: {
     const data = (await res.json()) as PulseResponse;
     return { ok: true, data: { ...data, placeCards: data.placeCards ?? [] } };
   } catch {
-    return { ok: false, error: 'Network error', errorKind: 'network' };
+    return { ok: false, error: tr('common.networkError'), errorKind: 'network' };
   }
 }
 
@@ -149,10 +149,10 @@ export function pulsePostToFeedItem(p: PulsePost): PulseFeedItem {
   return {
     id: p.id,
     type: 'post',
-    city: p.locationCity ?? 'Traveler Post',
+    city: p.locationCity ?? tr('posts.travelerPost'),
     author: {
       id: p.authorId,
-      name: p.author?.name ?? 'Traveler',
+      name: p.author?.name ?? tr('posts.traveler'),
       avatarUrl: p.author?.avatarUrl ?? '',
       username: p.author?.username ?? null,
       isOfficial: p.author?.isOfficial ?? false,

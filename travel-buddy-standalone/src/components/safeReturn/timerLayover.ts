@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SafeReturnSession } from '../../services/safeReturn.ts';
-import { getActiveLayoverSession, getLayoverSafeReturnProduct, reportLayoverCheckpoint } from '../../services/layover.ts';
+import { getActiveLayoverSession, getLayoverSafeReturnProduct, reportLayoverCheckpoint } from '../../services/layover.ts'; import { tr } from '../../i18n/index.ts';
 
 export type LayoverRule = 'none' | 'live' | 'over' | 'unknown';
 
@@ -15,8 +15,8 @@ export function layoverRule(session: SafeReturnSession): LayoverRule {
   return session.layover === null || session.tripId || session.planItemId ? 'none' : 'unknown';
 }
 
-export const ARRIVED = "I'm back at the airport";
-export const SAFE = "I'm Safe";
+export const ARRIVED = tr('layover.imBackAirport');
+export const SAFE = tr('layover.imSafe');
 
 /** An answer that does not say it keeps what was known: a timer is tied to its layover when it is set up. */
 export function withKnownLayover(next: SafeReturnSession, before: SafeReturnSession | null | undefined): SafeReturnSession {

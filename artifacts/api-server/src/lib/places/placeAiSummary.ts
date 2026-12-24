@@ -146,7 +146,7 @@ export async function generateAiSummary(
     const prompt = buildPrompt(placeName, topPosts, officialInfo);
 
     const response = await getOpenAI().chat.completions.create({
-      model:       providerModel("openai", "gpt-5.4-mini"),
+      model:       SUMMARY_MODEL,
       messages:    [{ role: "user", content: prompt }],
       max_completion_tokens: 400,
       reasoning_effort:      "none",
@@ -187,3 +187,114 @@ export async function generateAiSummary(
     return null;
   }
 }
+
+// ── The summary in another language ───────────────────────────────────────────
+
+/** How long a page waits for a translation. If it takes longer, this reader gets the English text and the next one the translation. */
+const TRANSLATION_WAIT_MS = 5_000;
+/** After an attempt nothing is paid for the same summary and language for this long, whatever became of the attempt. */
+const TRANSLATION_REST_MS = 60 * 60 * 1_000;
+const MOST_ATTEMPTS_KEPT = 1_000;
+const attempts = new Map<string, { at: number; text: Promise<string | null> }>();
+
+/**
+ * The same summary in the reader's language.
+ *
+ * The page of a place is built once and kept for every reader, with the summary in English. The finished English text is
+ * translated the first time somebody opens the page in another language, and kept in content_translations, whose key has
+ * the language. The row names the summary it was made from: a new summary is translated anew, and one that may not be
+ * shown any more (placeLivingCommunity.ts) takes its translations with it.
+ *
+ * More languages do not loosen the brake on paid calls. A place gets a new summary at most once a day, and each summary
+ * is translated once per language we write in. After a failed attempt nothing is paid for an hour, and nothing at all
+ * while the table cannot be read. `attempts` holds the same when nothing can be stored, and when many people open one
+ * place at once.
+ */
+export async function summaryInLanguage(
+  locale: ServerLocale, placeId: string, summary: AiSummary, sc: SupabaseClient, waitMs = TRANSLATION_WAIT_MS,
+): Promise<AiSummary> {
+  if (locale === SOURCE_LOCALE) return summary;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), waitMs); });
+  const text = await Promise.race([translationOf(locale, placeId, summary, sc).catch(() => null), late]);
+  clearTimeout(timer);
+  return { ...summary, text: text ?? summary.text, disclaimer: tr(locale, "area.aiSummary") };
+}
+
+async function translationOf(locale: Translated, placeId: string, summary: AiSummary, sc: SupabaseClient): Promise<string | null> {
+  const madeFrom = Date.parse(summary.generatedAt);
+  const key = `${placeId} ${locale} ${madeFrom}`;
+  const attempt = () => { const last = attempts.get(key); return last && Date.now() - last.at < TRANSLATION_REST_MS ? last.text : null; };
+  const known = attempt();
+  if (known) return known;
+  const { data: kept, error } = await sc.from("content_translations").select("translated_fields, status, updated_at")
+    .eq("entity_type", TRANSLATED_ENTITY).eq("entity_id", placeId).eq("target_language", locale).maybeSingle();
+  if (error) {
+    console.warn("placeAiSummary: translation read failed:", error.message);
+    return null;
+  }
+  const fields = (kept as { translated_fields?: { text?: unknown; generatedAt?: unknown } } | null)?.translated_fields;
+  if (kept && Date.parse(String(fields?.generatedAt)) === madeFrom) {
+    if (kept.status === "translated" && typeof fields?.text === "string") return fields.text;
+    if (Date.now() - Date.parse(String(kept.updated_at)) < TRANSLATION_REST_MS) return null;
+  }
+  const begunMeanwhile = attempt();
+  if (begunMeanwhile) return begunMeanwhile;
+  const text = translateSummary(locale, placeId, summary, sc);
+  attempts.delete(key); // so that the order of the map is the order of the attempts
+  attempts.set(key, { at: Date.now(), text });
+  if (attempts.size > MOST_ATTEMPTS_KEPT) attempts.delete(attempts.keys().next().value!);
+  return text;
+}
+
+async function translateSummary(locale: Translated, placeId: string, summary: AiSummary, sc: SupabaseClient): Promise<string | null> {
+  let text: string | null = null;
+  try {
+    const response = await getOpenAI().chat.completions.create({
+      model: SUMMARY_MODEL,
+      messages: [
+        { role: "system", content: `Translate this short summary of what travelers say about a place. Keep its meaning exactly: add nothing, leave nothing out, and keep every doubt and condition. Answer with the translation only. ${writeInLanguage(locale)}` },
+        { role: "user", content: summary.text },
+      ],
+      max_completion_tokens: 1_200,
+      reasoning_effort: "none",
+    });
+    const answer = response.choices[0]?.message?.content?.trim().normalize("NFC") ?? "";
+    if (validateTranslation(summary.text, answer, locale).valid && isWrittenIn(locale, answer)) text = answer;
+    else console.warn("placeAiSummary: the model did not answer with a translation");
+  } catch (err) {
+    console.warn("placeAiSummary: translation failed:", err instanceof Error ? err.message : String(err));
+  }
+  try {
+    const { error } = await sc.from("content_translations").upsert({
+      entity_type: TRANSLATED_ENTITY, entity_id: placeId, source_language: SOURCE_LOCALE, target_language: locale,
+      translated_fields: { ...(text === null ? {} : { text }), generatedAt: summary.generatedAt },
+      status: text === null ? "failed" : "translated", provider: "openai", error_message: text === null ? "not_translated" : null,
+      updated_at: new Date().toISOString(),
+    }, { onConflict: "entity_type,entity_id,target_language" });
+    if (error) console.warn("placeAiSummary: translation could not be stored:", error.message);
+  } catch (err) {
+    console.warn("placeAiSummary: translation could not be stored:", err instanceof Error ? err.message : String(err));
+  }
+  return text;
+}
+
+/** Writes the summaries, and translates them. */
+const SUMMARY_MODEL = providerModel("openai", "gpt-5.4-mini");
+
+type Translated = Exclude<ServerLocale, "en">;
+/** `entity_type` of these rows in content_translations; `entity_id` is the place. */
+const TRANSLATED_ENTITY = "place_summary";
+
+/** The letters only this language has. Names of places alone do not make up a third of the words. */
+const OWN_LETTERS: Record<Translated, RegExp> = { vi: /[\u00C0-\u024F\u1E00-\u1EFF]/, ar: /\p{Script=Arabic}/u };
+
+/** A model asked for Vietnamese or Arabic sometimes answers in English all the same. */
+function isWrittenIn(locale: Translated, text: string): boolean {
+  const words = text.split(/\s+/);
+  return words.filter((word) => OWN_LETTERS[locale].test(word)).length * 3 >= words.length;
+}
+
+import { writeInLanguage } from "../../i18n/ai.js";
+import { SOURCE_LOCALE, tr, type ServerLocale } from "../../i18n/index.js";
+import { validateTranslation } from "../translation.js";

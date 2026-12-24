@@ -8,15 +8,15 @@ import {
   View, Text, StyleSheet, Pressable, TextInput, Switch, ActivityIndicator,
 } from 'react-native';
 import {
-  ArrowDown, ArrowUp, ListChecks, Plane, Plus, Trash2, X,
-} from 'lucide-react-native';
+  ArrowDown, ArrowUp, Plane, Plus, Trash2, X,
+} from 'lucide-react-native'; import { ListChecks } from '../icons/directional.tsx';
 import { color, space, radius, type as t, icon } from '../../theme/tokens.ts';
 import { fmtClock, fmtDur } from './layoverFormat.ts';
 import { describePlanFit, type PlanFitTone } from './layoverConstraintFacts.ts';
 import {
   addPlanStop, deletePlanStop, reorderPlanStops,
   type PlanFit, type PlanStop, type StopsResponse,
-} from '../../services/layover.ts';
+} from '../../services/layover.ts'; import { formatSpan, tr } from '../../i18n/index.ts'; import { trx } from '../../i18n/rich.ts';
 
 interface Props {
   sessionId: string;
@@ -105,13 +105,13 @@ function LayoverPlanEditor({
 
   const handleAdd = () => {
     const name = title.trim();
-    if (!name) { onError('Give the stop a name first.'); return; }
+    if (!name) { onError(tr('layover.giveStopNameFirst')); return; }
     const revision = draftRevision.current;
     void run(
       () => addPlanStop(sessionId, {
         title: name, durationMin, travelMin: insideAirport ? 0 : travelMin, insideAirport,
       }),
-      'Could not add the stop.',
+      tr('layover.couldNotAddStop'),
       () => {
         if (draftRevision.current !== revision) return;
         setTitle('');
@@ -125,11 +125,11 @@ function LayoverPlanEditor({
     const j = index + dir;
     if (j < 0 || j >= next.length) return;
     [next[index], next[j]] = [next[j], next[index]];
-    run(() => reorderPlanStops(sessionId, next.map((s) => s.id)), 'Could not reorder.');
+    run(() => reorderPlanStops(sessionId, next.map((s) => s.id)), tr('layover.couldNotReorder'));
   };
 
   const handleDelete = (stopId: string) =>
-    run(() => deletePlanStop(sessionId, stopId), 'Could not remove the stop.');
+    run(() => deletePlanStop(sessionId, stopId), tr('layover.couldNotRemoveStop'));
 
   const pct = planFit.usableMinutes > 0
     ? Math.min(100, (planFit.neededMin / planFit.usableMinutes) * 100)
@@ -140,7 +140,7 @@ function LayoverPlanEditor({
     <View style={styles.card}>
       <View style={styles.headRow}>
         <ListChecks size={18} color={color.ink} />
-        <Text style={styles.heading}>Your mini-plan</Text>
+        <Text style={styles.heading}>{tr('layover.yourMiniPlan')}</Text>
         {busy && <ActivityIndicator size="small" color={color.deep} />}
       </View>
 
@@ -168,7 +168,7 @@ function LayoverPlanEditor({
 
       {stops.length === 0 && (
         <Text style={styles.empty}>
-          No stops yet. Add one below or tap “Add to plan” on a recommendation.
+          {tr('layover.noStopsYetAddOneBelowTap')}
         </Text>
       )}
 
@@ -182,9 +182,9 @@ function LayoverPlanEditor({
             <View style={styles.stopMeta}>
               <Text style={styles.metaStamp}>{fmtDur(s.durationMin)}</Text>
               {!s.insideAirport && s.travelMin > 0 && (
-                <Text style={styles.metaStamp}>+{s.travelMin}m travel</Text>
+                <Text style={styles.metaStamp}>{tr('layover.travel', { span: formatSpan(`+${s.travelMin}`, 'minute') })}</Text>
               )}
-              {s.insideAirport && <Text style={[styles.metaStamp, { color: color.deep }]}>in airport</Text>}
+              {s.insideAirport && <Text style={[styles.metaStamp, { color: color.deep }]}>{tr('layover.inAirport')}</Text>}
               {s.locationLabel ? <Text style={styles.metaStamp} numberOfLines={1}>{s.locationLabel}</Text> : null}
             </View>
           </View>
@@ -209,7 +209,7 @@ function LayoverPlanEditor({
         <View style={styles.terminalRow}>
           <Plane size={14} color={color.signal} />
           <Text style={styles.terminalText}>
-            Back at {`the airport`} by <Text style={styles.terminalTime}>{fmtClock(planFit.backByTime, timezone)}</Text> — no exceptions
+            {trx('layover.backAirportNoExceptions', { clock: <Text style={styles.terminalTime}>{fmtClock(planFit.backByTime, timezone)}</Text> })}
           </Text>
         </View>
       )}
@@ -218,24 +218,24 @@ function LayoverPlanEditor({
       {canEdit && !adding && (
         <Pressable style={styles.addBtn} onPress={() => updateDraft(() => setAdding(true))}>
           <Plus size={15} color={color.deep} />
-          <Text style={styles.addBtnText}>Add a stop</Text>
+          <Text style={styles.addBtnText}>{tr('layover.addAStop')}</Text>
         </Pressable>
       )}
 
       {canEdit && adding && (
         <View style={styles.form}>
           <View style={styles.formHead}>
-            <Text style={styles.formTitle}>New stop</Text>
+            <Text style={styles.formTitle}>{tr('layover.newStop')}</Text>
             <Pressable hitSlop={8} onPress={() => updateDraft(() => setAdding(false))}><X size={16} color={color.mute} /></Pressable>
           </View>
           <TextInput
             style={styles.input}
-            placeholder="e.g. Ramen at the old market"
+            placeholder={tr('layover.eGRamenOldMarket')}
             placeholderTextColor={color.faint}
             value={title}
             onChangeText={(value) => updateDraft(() => setTitle(value))}
           />
-          <Text style={styles.formLabel}>How long there?</Text>
+          <Text style={styles.formLabel}>{tr('layover.howLongThere')}</Text>
           <View style={styles.chipRow}>
             {DUR_CHOICES.map((d) => (
               <Pressable key={d} style={[styles.chip, durationMin === d && styles.chipActive]} onPress={() => updateDraft(() => setDurationMin(d))}>
@@ -245,22 +245,22 @@ function LayoverPlanEditor({
           </View>
           {!insideAirport && (
             <>
-              <Text style={styles.formLabel}>Travel time (one way)</Text>
+              <Text style={styles.formLabel}>{tr('layover.travelTimeOneWay')}</Text>
               <View style={styles.chipRow}>
                 {TRAVEL_CHOICES.map((d) => (
                   <Pressable key={d} style={[styles.chip, travelMin === d && styles.chipActive]} onPress={() => updateDraft(() => setTravelMin(d))}>
-                    <Text style={[styles.chipText, travelMin === d && styles.chipTextActive]}>{`${d}m`}</Text>
+                    <Text style={[styles.chipText, travelMin === d && styles.chipTextActive]}>{formatSpan(d, 'minute')}</Text>
                   </Pressable>
                 ))}
               </View>
             </>
           )}
           <View style={styles.switchRow}>
-            <Text style={styles.formLabel}>Inside the airport</Text>
-            <Switch accessibilityLabel="Inside the airport" value={insideAirport} onValueChange={(value) => updateDraft(() => setInsideAirport(value))} trackColor={{ true: color.deep, false: color.haze }} />
+            <Text style={styles.formLabel}>{tr('layover.insideTheAirport')}</Text>
+            <Switch accessibilityLabel={tr('layover.insideTheAirport')} value={insideAirport} onValueChange={(value) => updateDraft(() => setInsideAirport(value))} trackColor={{ true: color.deep, false: color.haze }} />
           </View>
           <Pressable style={[styles.saveBtn, busy && { opacity: 0.6 }]} onPress={handleAdd} disabled={busy}>
-            <Text style={styles.saveBtnText}>Add to plan</Text>
+            <Text style={styles.saveBtnText}>{tr('layover.addToPlan')}</Text>
           </Pressable>
         </View>
       )}

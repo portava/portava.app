@@ -32,7 +32,7 @@ import { gemLensReadState, isGemLensEmpty, sectionGemLens } from '../state/gemLe
 import type { MediaMapCluster } from '../state/mediaMapStore.ts';
 import { HiddenGemCard } from '../components/HiddenGemCard.tsx';
 import { LensStateView } from '../components/LensStateView.tsx';
-import { MediaMapScreen } from './MediaMapScreen.tsx';
+import { MediaMapScreen } from './MediaMapScreen.tsx'; import { tr } from '../../../i18n/index.ts';
 
 export interface HiddenGemsMediaScreenProps {
   mode: PresentationMode;
@@ -63,11 +63,11 @@ export function HiddenGemsMediaScreen({ mode, city = null, center = null, onOpen
     return (
       <LensStateView
         status={unreadable ? 'error' : state.status === 'idle' ? 'loading' : state.status}
-        title={unreadable ? 'Hidden gems could not be read' : 'No hidden gems here yet'}
+        title={unreadable ? tr('gems.hiddenGemsCouldNotRead') : tr('gems.noHiddenGemsHereYet')}
         message={
           unreadable
-            ? 'We could not read gem conditions right now. That is not the same as there being none here.'
-            : 'Hidden gems appear here once they are confirmed and safe to share. Protected places never do.'
+            ? tr('gems.weCouldNotReadGemConditionsRight')
+            : tr('gems.hiddenGemsAppearHereOnceTheyConfirmed')
         }
         onRetry={reload}
       />
@@ -83,9 +83,9 @@ export function HiddenGemsMediaScreen({ mode, city = null, center = null, onOpen
         includeGems
         allowGemIds={gemIds}
         reloadKey={lens.generatedAt ?? ''}
-        title="Hidden Gems"
-        emptyTitle="No hidden gems on the map yet"
-        emptyMessage="Gems appear as contoured areas once the map can place them — never as an exact point."
+        title={tr('gems.hiddenGems2')}
+        emptyTitle={tr('gems.noHiddenGemsMapYet')}
+        emptyMessage={tr('gems.gemsAppearContouredAreasOnceMapCan')}
         onOpenGem={onOpenGem}
       />
     );
@@ -94,7 +94,7 @@ export function HiddenGemsMediaScreen({ mode, city = null, center = null, onOpen
   const partial =
     readState === 'state_partial' ? (
       <Text style={styles.partial} testID="gem-lens-partial">
-        Some gem conditions could not be read just now — states shown may be incomplete.
+        {tr('gems.someGemConditionsCouldNotReadJust')}
       </Text>
     ) : null;
 
@@ -125,7 +125,7 @@ export function HiddenGemsMediaScreen({ mode, city = null, center = null, onOpen
   const sections = sectionGemLens(lens.gems);
   return (
     <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} testID="gem-lens-overview">
-      <Text style={styles.intro}>Protected discovery — shown by current condition, never by popularity.</Text>{cachedLabel ? <Text style={styles.partial} testID="gem-lens-cached">{cachedLabel}</Text> : null}
+      <Text style={styles.intro}>{tr('gems.protectedDiscoveryShownCurrentCondition')}</Text>{cachedLabel ? <Text style={styles.partial} testID="gem-lens-cached">{cachedLabel}</Text> : null}
       {partial}
       {sections.map((section) => (
         <View key={section.key} style={styles.section} testID={`gem-section-${section.key}`}>

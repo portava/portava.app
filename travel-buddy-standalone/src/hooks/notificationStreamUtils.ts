@@ -5,7 +5,7 @@
  * Kept in a separate file so they can be imported in node:test without
  * pulling in React Native (AppState etc.) through useNotifications.ts.
  */
-
+import { appLocale } from '../i18n/index.ts';
 /**
  * _connectOnce — core of `useNotificationStream`'s connect logic.
  *
@@ -27,7 +27,7 @@ export function _connectOnce(
   const xhr = factory();
   xhr.open('GET', `${base}/api/me/notifications/stream`, true);
   xhr.setRequestHeader('Authorization', `Bearer ${token}`);
-  xhr.setRequestHeader('Accept', 'text/event-stream');
+  xhr.setRequestHeader('Accept', 'text/event-stream'); xhr.setRequestHeader('Accept-Language', appLocale());
   xhr.setRequestHeader('Cache-Control', 'no-cache');
   return xhr;
 }

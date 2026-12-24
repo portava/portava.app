@@ -236,7 +236,7 @@ export interface SharedRide {
 export function projectSharedRides(
   proposals: readonly RideProposalRow[],
   responses: readonly RideResponseRow[],
-  activeMemberIds: ReadonlySet<string> | null,
+  activeMemberIds: ReadonlySet<string> | null, untitled = "Shared ride",
 ): SharedRide[] {
   const inRoster = (id: string) => activeMemberIds === null || activeMemberIds.has(id);
   const rides: SharedRide[] = [];
@@ -266,7 +266,7 @@ export function projectSharedRides(
       proposalId: p.id,
       proposedBy: p.sender_id,
       proposedAt: p.created_at,
-      title: text(p.payload?.title) ?? "Shared ride",
+      title: text(p.payload?.title) ?? untitled,
       detail: text(p.payload?.detail),
       riders,
       declined,

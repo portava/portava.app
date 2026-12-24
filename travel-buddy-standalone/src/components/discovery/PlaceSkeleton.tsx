@@ -96,7 +96,7 @@ const styles = StyleSheet.create({
     width: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    borderLeftWidth: 1,
-    borderLeftColor: color.haze,
+    borderStartWidth: 1,
+    borderStartColor: color.haze,
   },
 });

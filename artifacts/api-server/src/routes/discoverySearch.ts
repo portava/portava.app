@@ -98,7 +98,7 @@ import {
   mergeCitySuggestions,
   type SearchResult,
   type SearchType,
-} from "../lib/inputAssistance/searchCandidates.js";
+} from "../lib/inputAssistance/searchCandidates.js"; import { searchResultForReader } from "../lib/placeWords.js"; import { requestLocale, tr, type MessageKey } from "../i18n/index.js";
 
 const router = Router();
 const logger = rootLogger.child({ route: "discoverySearch" });
@@ -243,7 +243,7 @@ router.get("/discovery/search", async (req, res) => {
     if (!blockedSet || !ageRestrictedSet) {
       sendDiscoveryRefusal(
         res,
-        { results: [], nextCursor: null, hasMore: false, query: effectiveQ, type, timeLabel: ctx.timeLabel },
+        { results: [], nextCursor: null, hasMore: false, query: effectiveQ, type, timeLabel: timeLabelForReader(requestLocale(req), ctx.timeLabel ?? null) },
         discoveryRefusal("transient_db", "visibility_state_unreadable", "GET /discovery/search"),
       );
       return;
@@ -266,7 +266,7 @@ router.get("/discovery/search", async (req, res) => {
       const { results, hasMore, nextCursor, unreadableSources } =
         await protectSearchPage(sc, await searchAll(sc, effectiveQ, user.id, blockedSet, ageRestrictedSet, offset, limit, ctx));
       await hydrateGemSaves(sc, user.id, results);
-      const body = { results: stampServedRecommendations(results, exposure), nextCursor, hasMore, query: effectiveQ, type, timeLabel: ctx.timeLabel };
+      const body = { results: stampServedRecommendations(results, exposure).map((r) => searchResultForReader(requestLocale(req), r)), nextCursor, hasMore, query: effectiveQ, type, timeLabel: timeLabelForReader(requestLocale(req), ctx.timeLabel ?? null) };
       if (unreadableSources.length > 0) {
         // "partial" as long as ANY source answered, even when this page happens
         // to be empty: the buckets that were read are a real result, and their
@@ -298,7 +298,7 @@ router.get("/discovery/search", async (req, res) => {
       const results = await protectSearchResults(sc, raw.slice(0, limit));
       const nextCursor = hasMore ? encodeCursor(offset + limit) : null;
       await hydrateGemSaves(sc, user.id, results);
-      const body = { results: stampServedRecommendations(results, exposure), nextCursor, hasMore, query: effectiveQ, type, timeLabel: ctx.timeLabel };
+      const body = { results: stampServedRecommendations(results, exposure).map((r) => searchResultForReader(requestLocale(req), r)), nextCursor, hasMore, query: effectiveQ, type, timeLabel: timeLabelForReader(requestLocale(req), ctx.timeLabel ?? null) };
       if (degradedSources.length > 0) {
         // INTRA-TYPE PARTIAL. The `type=all` branch above has carried this since
         // 2026-09-14 for a whole bucket that failed; this is the same statement
@@ -358,21 +358,21 @@ router.get("/discovery/search", async (req, res) => {
 // below. Fail-soft: any internal error returns empty groups with 200 —
 // typeahead must never surface an error state mid-keystroke.
 
-const SUGGEST_PLAN: Array<{ type: Exclude<SearchType, "all">; label: string; limit: number }> = [
-  { type: "travelers",   label: "Travelers",  limit: 4 },
-  { type: "cities",      label: "Cities",     limit: 4 },
-  { type: "hidden_gems", label: "Gems",       limit: 3 },
-  { type: "events",      label: "Events",     limit: 3 },
-  { type: "trips",       label: "Trips",      limit: 3 },
-  { type: "buddies",     label: "Buddies",    limit: 3 },
-  { type: "places",      label: "Places",     limit: 3 },
-  { type: "hashtags",    label: "Hashtags",   limit: 3 },
-  { type: "posts",       label: "Posts",      limit: 2 },
-  { type: "stamps",      label: "Stamps",     limit: 2 },
-  { type: "circles",     label: "Circles",    limit: 2 },
-  { type: "plans",       label: "Plans",      limit: 2 },
-  { type: "activities",  label: "Activities", limit: 2 },
-  { type: "countries",   label: "Countries",  limit: 2 },
+const SUGGEST_PLAN: Array<{ type: Exclude<SearchType, "all">; label: MessageKey; limit: number }> = [
+  { type: "travelers",   label: "discovery.groupTravelers",  limit: 4 },
+  { type: "cities",      label: "discovery.groupCities",     limit: 4 },
+  { type: "hidden_gems", label: "discovery.groupGems",       limit: 3 },
+  { type: "events",      label: "discovery.groupEvents",     limit: 3 },
+  { type: "trips",       label: "discovery.groupTrips",      limit: 3 },
+  { type: "buddies",     label: "discovery.groupBuddies",    limit: 3 },
+  { type: "places",      label: "discovery.groupPlaces",     limit: 3 },
+  { type: "hashtags",    label: "discovery.groupHashtags",   limit: 3 },
+  { type: "posts",       label: "discovery.groupPosts",      limit: 2 },
+  { type: "stamps",      label: "discovery.groupStamps",     limit: 2 },
+  { type: "circles",     label: "discovery.groupCircles",    limit: 2 },
+  { type: "plans",       label: "discovery.groupPlans",      limit: 2 },
+  { type: "activities",  label: "discovery.groupActivities", limit: 2 },
+  { type: "countries",   label: "discovery.groupCountries",  limit: 2 },
 ];
 
 const MAX_SUGGEST_GROUPS = 8;
@@ -516,12 +516,12 @@ router.get("/discovery/suggest", async (req, res) => {
         seenIds.add(it.id);
         return true;
       }).slice(0, p.limit);
-      if (items.length > 0) groups.push({ type: p.type, label: p.label, items });
+      if (items.length > 0) groups.push({ type: p.type, label: tr(requestLocale(req), p.label), items });
     });
 
     const servedGroups = orderSuggestGroups(await protectSuggestGroups(sc, groups), q).slice(0, MAX_SUGGEST_GROUPS);
     const unreadableTypes = unreadableAt.filter((t): t is string => t !== null);
-    const exposure = mintServeExposure(user.id), body = { query: q, groups: stampSuggestGroupsServed(servedGroups, exposure) };
+    const exposure = mintServeExposure(user.id), body = { query: q, groups: stampSuggestGroupsServed(servedGroups, exposure).map((g) => ({ ...g, items: g.items.map((r) => searchResultForReader(requestLocale(req), r)) })) };
     if (unreadableTypes.length > 0) {
       // "partial" while ANY type answered: those groups are real, and
       // `useSearchSuggestions` renders and caches a partial for exactly that
@@ -601,7 +601,7 @@ router.get("/discovery/people/:userId/passport", async (req, res) => {
   try {
     const passport = await buildConsumerProjection(sc, "discovery_card", userId, user.id);
     if (!passport) { sendError(res, "not_found", "User not found"); return; }
-    res.status(200).json({ passport });
+    res.status(200).json({ passport: passportForReader(requestLocale(req), passport) });
   } catch (err) {
     logger.warn({ err, userId }, "discovery person card projection failed");
     sendError(res, "db_error", "Could not load person card");
@@ -700,3 +700,6 @@ async function hydrateGemSaves(sc: NonNullable<ReturnType<typeof getServiceClien
     gem.actionState = saved ? { isSaved: saved.has(gem.id) } : { saveUnavailable: true };
   }
 }
+import { passportForReader } from "../services/passport/passportTexts.js";
+
+import { timeLabelForReader } from "../lib/inputAssistance/readerTexts.js";

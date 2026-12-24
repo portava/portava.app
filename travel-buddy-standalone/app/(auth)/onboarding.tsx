@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, TextInput, ScrollView, Pressable, StyleSheet, ActivityIndicator, Alert, Linking, Platform } from 'react-native';
 import { router } from 'expo-router';
 import { useSession } from '../../src/context/SessionContext.tsx';
-import { Stamp, Chip } from '../../src/components/ui';
+import { Stamp, Chip } from '../../src/components/ui'; import { ltrInput } from '../../src/i18n/direction';
 import type { Interest, TravelStyle } from '../../src/types/models';
 import { color, space, radius, type as t, dot } from '../../src/theme/tokens';
 import { getMyProfile } from '../../src/services/profile';
@@ -20,10 +20,10 @@ import { postAuthDestination } from '../../src/lib/postAuthRedirect.ts';
 import {
   sanitizeUsername,
   USERNAME_MAX_LENGTH,
-} from '../../src/platform/input-assistance/social/usernameValidation';
+} from '../../src/platform/input-assistance/social/usernameValidation'; import { codeText, countryName, tr } from '../../src/i18n/index.ts';
 
 const INTERESTS: Interest[] = ['nightlife','beach','food','luxury','backpacking','culture','adventure','shopping','photography','business','dating','wellness','events'];
-const STYLES: TravelStyle[] = ['solo','couple','group','business'];
+const STYLES: [TravelStyle, string][] = [['solo', tr('auth.styleSolo')], ['couple', tr('auth.styleCouple')], ['group', tr('auth.styleGroup')], ['business', tr('auth.styleBusiness')]];
 const TOTAL_STEPS = 5;
 const DISPLAY_NAME_MAX = 30;
 
@@ -45,7 +45,7 @@ export default function Onboarding() {
     if (!loading && !userId) router.replace('/(auth)/sign-in');
   }, [loading, userId]);
   if (loading || !userId) {
-    return <View style={styles.center}><ActivityIndicator accessibilityLabel="Checking sign-in" color={color.signal} /></View>;
+    return <View style={styles.center}><ActivityIndicator accessibilityLabel={tr('auth.checkingSignIn')} color={color.signal} /></View>;
   }
   return <SignedInOnboarding key={userId} />;
 }
@@ -98,22 +98,22 @@ function SignedInOnboarding() {
         reverseGeocodeDetailed: reverseGeocodeToPlace,
         onPermissionDenied: () => {
           Alert.alert(
-            'Location permission is off',
-            'Enable it in settings or choose a city/place from search.',
+            tr('auth.locationPermissionIsOff'),
+            tr('auth.enableSettingsChooseCityPlaceFromSearch'),
             [
-              ...(Platform.OS === 'web' ? [] : [{ text: 'Open Settings', onPress: () => Linking.openSettings() }]), // a browser cannot open them
-              { text: 'Choose from list', onPress: () => setShowHomePicker(true) },
-              { text: 'Cancel', style: 'cancel' },
+              ...(Platform.OS === 'web' ? [] : [{ text: tr('common.openSettings'), onPress: () => Linking.openSettings() }]), // a browser cannot open them
+              { text: tr('auth.chooseFromList'), onPress: () => setShowHomePicker(true) },
+              { text: tr('common.cancel'), style: 'cancel' },
             ],
           );
         },
         onGpsOrGeocodeFailed: () => {
           Alert.alert(
-            'Could not detect location',
-            'GPS or reverse-geocoding failed. Choose a city manually instead.',
+            tr('auth.couldNotDetectLocation'),
+            tr('auth.gpsReverseGeocodingFailedChooseCity'),
             [
-              { text: 'Choose from list', onPress: () => setShowHomePicker(true) },
-              { text: 'Cancel', style: 'cancel' },
+              { text: tr('auth.chooseFromList'), onPress: () => setShowHomePicker(true) },
+              { text: tr('common.cancel'), style: 'cancel' },
             ],
           );
         },
@@ -152,7 +152,7 @@ function SignedInOnboarding() {
   async function handleFinish() {
     const trimmedName = displayName.trim();
     if (trimmedName.length > DISPLAY_NAME_MAX) {
-      Alert.alert('Display name too long', `Please shorten your display name to ${DISPLAY_NAME_MAX} characters or fewer.`);
+      Alert.alert(tr('auth.displayNameTooLong'), tr('auth.pleaseShortenDisplayNameCharactersFewer', { displayNameMax: DISPLAY_NAME_MAX }));
       return;
     }
     setSaving(true);
@@ -172,8 +172,8 @@ function SignedInOnboarding() {
           alert.message,
           [
             // "Continue anyway" also bumps so mounted hooks pick up @Portava.
-            { text: 'Continue anyway', onPress: () => { bumpSocialVersion(); router.replace(postAuthDestination() as any); } },
-            { text: 'Retry', onPress: handleFinish },
+            { text: tr('auth.continueAnyway'), onPress: () => { bumpSocialVersion(); router.replace(postAuthDestination() as any); } },
+            { text: tr('common.retry'), onPress: handleFinish },
           ],
         );
       },
@@ -188,16 +188,16 @@ function SignedInOnboarding() {
     // Validate DOB step before advancing
     if (step === 1) {
       if (!dateOfBirth) {
-        setDobError('Please enter your date of birth.');
+        setDobError(tr('auth.pleaseEnterDateBirth'));
         return;
       }
       const age = computeAge(dateOfBirth);
       if (age === null) {
-        setDobError('Please enter a valid date.');
+        setDobError(tr('auth.pleaseEnterValidDate'));
         return;
       }
       if (age < 18) {
-        setDobError('You must be at least 18 years old to use this app.');
+        setDobError(tr('auth.youMustLeast18YearsOldUse'));
         return;
       }
       setDobError(null);
@@ -241,21 +241,21 @@ function SignedInOnboarding() {
         {step === 0 && (
           <View style={{ gap: space.xl }}>
             <View>
-              <Stamp label="step 1 of 5" tone="signal" />
-              <Text style={styles.title}>What should{'\n'}we call you?</Text>
-              <Text style={styles.sub}>Your name and handle appear on your passport.</Text>
+              <Stamp label={tr('auth.step1Of5')} tone="signal" />
+              <Text style={styles.title}>{tr('auth.whatShouldWeCall')}</Text>
+              <Text style={styles.sub}>{tr('auth.yourNameHandleAppearPassport')}</Text>
             </View>
             <View style={{ gap: space.md }}>
               <View>
                 <View style={styles.labelRow}>
-                  <Text style={styles.label}>Display name *</Text>
+                  <Text style={styles.label}>{tr('auth.displayName')}</Text>
                   <Text style={styles.charCount}>{displayName.length}/{DISPLAY_NAME_MAX}</Text>
                 </View>
                 <TextInput
                   style={styles.input}
                   value={displayName}
                   onChangeText={(text) => setDisplayName(text.slice(0, DISPLAY_NAME_MAX))}
-                  placeholder="e.g. Drae Torres"
+                  placeholder={tr('auth.eGDraeTorres')}
                   placeholderTextColor={color.faint}
                   autoCapitalize="words"
                   autoFocus
@@ -263,15 +263,15 @@ function SignedInOnboarding() {
                   returnKeyType="next"
                   testID="display-name-input"
                 />
-                <Text style={styles.hint}>Maximum 30 characters.</Text>
+                <Text style={styles.hint}>{tr('auth.maximum30Characters')}</Text>
               </View>
               <View>
-                <Text style={styles.label}>Username *</Text>
+                <Text style={styles.label}>{tr('auth.username')}</Text>
                 <TextInput
-                  style={styles.input}
+                  style={[styles.input, ltrInput()]}
                   value={handle}
                   onChangeText={(v) => setHandle(sanitizeUsername(v))}
-                  placeholder="@yourhandle"
+                  placeholder={tr('auth.yourHandleExample')}
                   placeholderTextColor={color.faint}
                   autoCapitalize="none"
                   autoCorrect={false}
@@ -282,7 +282,7 @@ function SignedInOnboarding() {
                 {usernameStatus === 'checking' ? (
                   <View style={styles.usernameStatusRow}>
                     <ActivityIndicator size="small" color={color.signal} />
-                    <Text style={styles.hint}>Checking availability…</Text>
+                    <Text style={styles.hint}>{tr('auth.checkingAvailability')}</Text>
                   </View>
                 ) : usernameMessage ? (
                   <Text
@@ -294,20 +294,20 @@ function SignedInOnboarding() {
                     {usernameMessage}
                   </Text>
                 ) : usernameStatus === 'available' ? (
-                  <Text style={[styles.hint, styles.hintSuccess]}>Username available</Text>
+                  <Text style={[styles.hint, styles.hintSuccess]}>{tr('auth.usernameAvailable')}</Text>
                 ) : (
-                  <Text style={styles.hint}>Letters, numbers, . and _ only. Can be changed later.</Text>
+                  <Text style={styles.hint}>{tr('auth.lettersNumbersOnlyCanChangedLater')}</Text>
                 )}
                 {usernameAlternatives.length > 0 ? (
                   <View style={styles.usernameAltRow}>
-                    <Text style={styles.hint}>Try:</Text>
+                    <Text style={styles.hint}>{tr('auth.try')}</Text>
                     {usernameAlternatives.map((alt) => (
                       <Pressable
                         key={alt}
                         onPress={() => setHandle(sanitizeUsername(alt))}
                         style={styles.usernameAltChip}
                         accessibilityRole="button"
-                        accessibilityLabel={`Use the username ${alt}`}
+                        accessibilityLabel={tr('auth.useTheUsername', { alt })}
                         testID={`onboarding-username-alt-${alt}`}
                       >
                         <Text style={styles.usernameAltChipText}>@{alt}</Text>
@@ -323,21 +323,21 @@ function SignedInOnboarding() {
         {step === 1 && (
           <View style={{ gap: space.xl }}>
             <View>
-              <Stamp label="step 2 of 5" tone="signal" />
-              <Text style={styles.title}>How old{'\n'}are you?</Text>
-              <Text style={styles.sub}>You must be 18 or older to use this app.</Text>
+              <Stamp label={tr('auth.step2Of5')} tone="signal" />
+              <Text style={styles.title}>{tr('auth.howOldAreYou')}</Text>
+              <Text style={styles.sub}>{tr('auth.youMust18OlderUseApp')}</Text>
             </View>
             <View style={{ gap: space.md }}>
               <View>
-                <Text style={styles.label}>Date of birth *</Text>
+                <Text style={styles.label}>{tr('auth.dateOfBirth2')}</Text>
                 <DatePickerField
                   value={dateOfBirth}
                   onChange={(v) => { setDateOfBirth(v); setDobError(null); }}
-                  placeholder="Select your date of birth"
+                  placeholder={tr('auth.selectDateBirth')}
                 />
                 {dobError
                   ? <Text style={styles.dobErrorText}>{dobError}</Text>
-                  : <Text style={styles.hint}>Your date of birth is kept private and never shown publicly.</Text>
+                  : <Text style={styles.hint}>{tr('auth.yourDateBirthKeptPrivateNeverShown')}</Text>
                 }
               </View>
             </View>
@@ -347,25 +347,25 @@ function SignedInOnboarding() {
         {step === 2 && (
           <View style={{ gap: space.xl }}>
             <View>
-              <Stamp label="step 3 of 5" tone="signal" />
-              <Text style={styles.title}>Where are{'\n'}you from?</Text>
-              <Text style={styles.sub}>Helps us surface relevant places and travelers.</Text>
+              <Stamp label={tr('auth.step3Of5')} tone="signal" />
+              <Text style={styles.title}>{tr('auth.whereAreYouFrom')}</Text>
+              <Text style={styles.sub}>{tr('auth.helpsUsSurfaceRelevantPlacesTravelers')}</Text>
             </View>
             <View style={{ gap: space.md }}>
               <View>
-                <Text style={styles.label}>Home city (optional)</Text>
+                <Text style={styles.label}>{tr('auth.homeCityOptional')}</Text>
                 <Pressable
                   style={[styles.input, styles.locationDisplay]}
                   onPress={() => setShowHomePicker(true)}
                 >
                   <Text style={homeCity ? styles.locationText : styles.locationPlaceholder}>
-                    {homeCity || 'Tap to select — or use GPS below'}
+                    {homeCity || tr('auth.tapSelectUseGpsBelow')}
                   </Text>
                 </Pressable>
                 <View style={styles.locationActions}>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="Use my current location"
+                    accessibilityLabel={tr('auth.useMyCurrentLocation')}
                     accessibilityState={{ busy: Boolean(gpsLoadingHome) }}
                     style={styles.locationBtn}
                     onPress={fillHomeFromGps}
@@ -373,23 +373,23 @@ function SignedInOnboarding() {
                   >
                     {gpsLoadingHome
                       ? <ActivityIndicator size="small" color={color.signal} />
-                      : <Text style={styles.locationBtnText}>⊕ Use my current location</Text>
+                      : <Text style={styles.locationBtnText}>{tr('auth.useMyCurrentLocation2')}</Text>
                     }
                   </Pressable>
                   <Pressable style={styles.locationBtn} onPress={() => setShowHomePicker(true)}>
-                    <Text style={styles.locationBtnText}>≡ Choose from list</Text>
+                    <Text style={styles.locationBtnText}>{tr('auth.chooseFromList2')}</Text>
                   </Pressable>
                 </View>
-                <Text style={styles.hint}>We'll use GPS to detect your location. Your precise location is never shown publicly.</Text>
+                <Text style={styles.hint}>{tr('auth.wellUseGpsDetectLocationPreciseLocation')}</Text>
               </View>
               <View>
-                <Text style={styles.label}>Country (optional)</Text>
+                <Text style={styles.label}>{tr('auth.countryOptional')}</Text>
                 <View style={[styles.input, styles.locationDisplay]}>
                   <Text style={homeCountry ? styles.locationText : styles.locationPlaceholder}>
-                    {homeCountry || 'Auto-filled from city selection above'}
+                    {countryName(homeCountry) || tr('auth.autoFilledFromCitySelectionAbove')}
                   </Text>
                 </View>
-                <Text style={styles.hint}>Set automatically when you pick a home city.</Text>
+                <Text style={styles.hint}>{tr('auth.setAutomaticallyWhenPickHomeCity')}</Text>
               </View>
             </View>
           </View>
@@ -398,12 +398,12 @@ function SignedInOnboarding() {
         {step === 3 && (
           <View style={{ gap: space.xl }}>
             <View>
-              <Stamp label="step 4 of 5" tone="signal" />
-              <Text style={styles.title}>How do you{'\n'}travel?</Text>
-              <Text style={styles.sub}>We'll connect you with compatible travelers.</Text>
+              <Stamp label={tr('auth.step4Of5')} tone="signal" />
+              <Text style={styles.title}>{tr('auth.howDoYouTravel')}</Text>
+              <Text style={styles.sub}>{tr('auth.wellConnectCompatibleTravelers')}</Text>
             </View>
             <View style={styles.wrap}>
-              {STYLES.map((s) => <Chip key={s} label={s} active={s === style} onPress={() => setStyle(s)} />)}
+              {STYLES.map(([s, label]) => <Chip key={s} label={label} active={s === style} onPress={() => setStyle(s)} />)}
             </View>
           </View>
         )}
@@ -411,12 +411,12 @@ function SignedInOnboarding() {
         {step === 4 && (
           <View style={{ gap: space.xl }}>
             <View>
-              <Stamp label="step 5 of 5" tone="signal" />
-              <Text style={styles.title}>What are{'\n'}you into?</Text>
-              <Text style={styles.sub}>We'll tune your feed and who you meet.</Text>
+              <Stamp label={tr('auth.step5Of5')} tone="signal" />
+              <Text style={styles.title}>{tr('auth.whatAreYouInto')}</Text>
+              <Text style={styles.sub}>{tr('auth.wellTuneFeedWhoMeet')}</Text>
             </View>
             <View style={styles.wrap}>
-              {INTERESTS.map((i) => <Chip key={i} label={i} active={picked.includes(i)} onPress={() => toggle(i)} />)}
+              {INTERESTS.map((i) => <Chip key={i} label={codeText(i)} active={picked.includes(i)} onPress={() => toggle(i)} />)}
             </View>
           </View>
         )}
@@ -425,14 +425,14 @@ function SignedInOnboarding() {
       <View style={styles.navRow}>
         {step > 0 ? (
           <Pressable style={styles.backBtn} onPress={handleBack}>
-            <Text style={styles.backBtnText}>Back</Text>
+            <Text style={styles.backBtnText}>{tr('common.back')}</Text>
           </Pressable>
         ) : (
           <View style={{ flex: 1 }} />
         )}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={isLastStep ? 'Enter Portava' : 'Next'}
+          accessibilityLabel={isLastStep ? tr('auth.enterPortava') : tr('common.next')}
           accessibilityState={{ busy: Boolean(saving) }}
           style={[styles.nextBtn, nextDisabled && styles.nextBtnDisabled]}
           onPress={handleNext}
@@ -441,7 +441,7 @@ function SignedInOnboarding() {
         >
           {saving
             ? <ActivityIndicator color={color.onInk} />
-            : <Text style={styles.nextBtnText}>{isLastStep ? 'Enter Portava' : 'Next →'}</Text>
+            : <Text style={styles.nextBtnText}>{isLastStep ? tr('auth.enterPortava') : tr('auth.next')}</Text>
           }
         </Pressable>
       </View>

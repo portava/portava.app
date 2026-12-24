@@ -75,7 +75,7 @@ export interface DiscoveryLease {
 }
 
 /** Why a Discovery answer was withheld from the screen: it was fetched for another viewer. */
-export const VIEWER_CHANGED_ERROR = 'The signed-in account changed while this loaded.';
+export const VIEWER_CHANGED_ERROR = tr('discovery.theSignedAccountChangedWhileLoaded');
 
 let _viewer: DiscoveryViewerKey | undefined;
 let _epoch = 0;
@@ -192,3 +192,5 @@ export function _resetDiscoveryViewerScopeForTests(): void {
   moveScope();
   _epoch = 0;
 }
+
+import { tr } from '../i18n/index.ts';

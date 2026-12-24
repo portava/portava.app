@@ -24,7 +24,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { categoryStorageKey, resolveCategoryStorageKey, type StorageLike } from '../components/savedPlacesMapFilterStorage.ts';
 import { isAccountScopedStorageEnabled } from '../config/accountScopedStorageFlag.ts';
 import { getCurrentAccountId } from './accountId.ts';
-import { answerWithin, CHANGE_ANSWER_MS, READ_ANSWER_MS } from '../lib/answerWithin.ts';
+import { answerWithin, CHANGE_ANSWER_MS, READ_ANSWER_MS } from '../lib/answerWithin.ts'; import { tr } from '../i18n/index.ts';
 
 const STORAGE_KEY = 'discovery_bookmarks_v1';
 
@@ -254,7 +254,7 @@ async function writePair(token: string, place: BookmarkedPlace, add: boolean): P
     ...(add ? {body:JSON.stringify({placeId:place.id,placeData:place,listId:list})} : {}),
     signal,
   }), null);
-  if (!res) throw new Error('The wishlist did not answer in time.');
+  if (!res) throw new Error(tr('discovery.theWishlistDidNotAnswerTime'));
   return res.ok;
 }
 
@@ -319,7 +319,7 @@ export function toggleSave(place: BookmarkedPlace, listId = 'global'): Promise<T
   const owner = knownOwner();
   const scope = currentDiscoveryScope();
   return withWriteLock(async () => {
-    if (!isCurrentDiscoveryScope(scope)) throw new Error('The account changed.');
+    if (!isCurrentDiscoveryScope(scope)) throw new Error(tr('discovery.theAccountChanged'));
     // 1. Update AsyncStorage first — fast, works offline
     const all = await readAll();
     const idx = all.findIndex((b) => b.id === place.id && (b.listId ?? 'global') === listId);
@@ -389,7 +389,7 @@ export async function listSaved(listId?: string): Promise<BookmarkedPlace[]> {
         return res.ok ? (await res.json()) as { places: BookmarkedPlace[] } : null;
       }, null);
       if (json) {
-        if (!Array.isArray(json.places) || !isCurrentDiscoveryScope(scope)) throw new Error('Wishlist unavailable');
+        if (!Array.isArray(json.places) || !isCurrentDiscoveryScope(scope)) throw new Error('Wishlist unavailable'); // i18n-ignore: caught below, the places kept on the phone are shown
         const places = await withWriteLock(async () => {
           if (!isCurrentDiscoveryScope(scope)) return [];
           if (request < appliedReadVersion) return readAll();
@@ -504,7 +504,7 @@ export async function removeSavedFromList(id: string, listId: string): Promise<v
     // contract (see doc comment above) rather than the silent-catch used by
     // readAll/writeAll — an optimistic-UI caller must know the write did not
     // happen so it can roll back.
-    throw new Error('Cannot remove saved place: account-scoped storage is enabled but no account is signed in.');
+    throw new Error(tr('discovery.cannotRemoveSavedPlaceAccountScoped'));
   }
   const raw = await _storage.getItem(key);
   const all: BookmarkedPlace[] = raw ? (JSON.parse(raw) as BookmarkedPlace[]) : [];
@@ -535,7 +535,7 @@ export async function removeSaved(id: string): Promise<void> {
   // rollback and error toast.
   const key = await resolveKey();
   if (key === null) {
-    throw new Error('Cannot remove saved place: account-scoped storage is enabled but no account is signed in.');
+    throw new Error(tr('discovery.cannotRemoveSavedPlaceAccountScoped'));
   }
   const raw = await _storage.getItem(key);
   const all: BookmarkedPlace[] = raw ? (JSON.parse(raw) as BookmarkedPlace[]) : [];

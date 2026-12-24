@@ -4,8 +4,8 @@ import {
   TextInput, Switch, ScrollView,
 } from 'react-native';
 import { router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Plus, Edit2, Trash2, X, Save } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
+import { Plus, Edit2, Trash2, X, Save } from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
 import {
   TravelButton, TravelCard, TravelLoadingState,
   TravelErrorState, TravelEmptyState,
@@ -14,16 +14,16 @@ import { KeyboardSafeView } from '../../../src/components/ui/KeyboardSafeView';
 import { color, space, radius, type as t, avatar } from '../../../src/theme/tokens';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyAddon } from '../../../src/services/rentABuddy';
-import { bookingErrorCopy, changeNotice, findLate, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors';
+import { bookingErrorCopy, changeNotice, findLate, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors'; import { formatUsd, tr } from '../../../src/i18n/index.ts'; import { trx } from '../../../src/i18n/rich.ts'; import { AmountInput } from '../../../src/components/ui/AmountInput'; import { addonStored, addonText } from '../../../src/lib/addonTexts';
 
 const PRESET_ADDONS: Array<{ title: string; description: string; defaultPrice: number }> = [
-  { title: 'Extra Hour', description: 'Extend the booking by one additional hour', defaultPrice: 25 },
-  { title: 'Photo Package', description: 'Dedicated photo stops and guided photography', defaultPrice: 20 },
-  { title: 'Translation Support', description: 'Real-time translation at restaurants, shops, and venues', defaultPrice: 15 },
-  { title: 'Reservation Help', description: 'Restaurant or venue reservations made on your behalf', defaultPrice: 10 },
-  { title: 'Arrival Setup', description: 'SIM card, transport card, and local cash exchange', defaultPrice: 15 },
-  { title: 'Custom Itinerary', description: 'Personalised itinerary prepared before your arrival', defaultPrice: 30 },
-  { title: 'Group Upgrade', description: 'Accommodate an additional 2 people beyond the standard group', defaultPrice: 35 },
+  { title: 'Extra Hour', description: 'Extend the booking by one additional hour', defaultPrice: 25 }, // i18n-ignore: stored in English, addonText() shows it
+  { title: 'Photo Package', description: 'Dedicated photo stops and guided photography', defaultPrice: 20 }, // i18n-ignore: the same
+  { title: 'Translation Support', description: 'Real-time translation at restaurants, shops, and venues', defaultPrice: 15 }, // i18n-ignore: the same
+  { title: 'Reservation Help', description: 'Restaurant or venue reservations made on your behalf', defaultPrice: 10 }, // i18n-ignore: the same
+  { title: 'Arrival Setup', description: 'SIM card, transport card, and local cash exchange', defaultPrice: 15 }, // i18n-ignore: the same
+  { title: 'Custom Itinerary', description: 'Personalised itinerary prepared before your arrival', defaultPrice: 30 }, // i18n-ignore: the same
+  { title: 'Group Upgrade', description: 'Accommodate an additional 2 people beyond the standard group', defaultPrice: 35 }, // i18n-ignore: the same
 ];
 
 interface AddonForm {
@@ -59,7 +59,7 @@ function EditSheet({
     <Modal animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose} visible>
       <View style={{ flex: 1, backgroundColor: color.paper }}>
         <View style={[sh.header, { paddingTop: insets.top + space.md }]}>
-          <Text style={sh.title}>Add-on details</Text>
+          <Text style={sh.title}>{tr('buddyHost.addOnDetails')}</Text>
           <Pressable onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
             <X size={20} color={color.mute} />
           </Pressable>
@@ -71,7 +71,7 @@ function EditSheet({
           {/* Preset picker (only for new items) */}
           {!form.isCustom && (
             <View style={{ marginBottom: space.xl }}>
-              <Text style={sh.presetLabel}>Pick a preset</Text>
+              <Text style={sh.presetLabel}>{tr('buddyHost.pickAPreset')}</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                 <View style={{ flexDirection: 'row', gap: space.sm }}>
                   {PRESET_ADDONS.map((p) => (
@@ -80,47 +80,47 @@ function EditSheet({
                       style={[preset.card, form.title === p.title && preset.cardActive]}
                       onPress={() => update({ title: p.title, description: p.description, priceUsd: p.defaultPrice })}
                     >
-                      <Text style={[preset.text, form.title === p.title && preset.textActive]}>{p.title}</Text>
-                      <Text style={preset.price}>${p.defaultPrice}</Text>
+                      <Text style={[preset.text, form.title === p.title && preset.textActive]}>{addonText(p.title)}</Text>
+                      <Text style={preset.price}>{formatUsd(p.defaultPrice)}</Text>
                     </Pressable>
                   ))}
                 </View>
               </ScrollView>
               <Pressable style={addBtn.row} onPress={() => update({ isCustom: true, title: '', description: '' })}>
                 <Plus size={13} color={color.signal} />
-                <Text style={addBtn.text}>Create custom add-on</Text>
+                <Text style={addBtn.text}>{tr('buddyHost.createCustomAddOn')}</Text>
               </Pressable>
             </View>
           )}
 
           {/* Title */}
-          <Text style={sh.fieldLabel}>Title</Text>
+          <Text style={sh.fieldLabel}>{tr('common.title')}</Text>
           <TextInput
             style={[fi.input, { marginBottom: space.lg }]}
-            value={form.title}
-            onChangeText={(v) => update({ title: v })}
-            placeholder="e.g. VIP Club Access"
+            value={addonText(form.title)}
+            onChangeText={(v) => update({ title: addonStored(v) })}
+            placeholder={tr('buddyHost.eGVipClubAccess')}
             placeholderTextColor={color.haze}
           />
 
           {/* Description */}
-          <Text style={sh.fieldLabel}>Description <Text style={{ color: color.haze, fontWeight: '400' }}>(optional)</Text></Text>
+          <Text style={sh.fieldLabel}>{trx('buddyHost.description', { text: <Text style={{ color: color.haze, fontWeight: '400' }}>{tr('buddyHost.optional')}</Text> })}</Text>
           <TextInput
             style={[fi.input, fi.multi, { marginBottom: space.lg }]}
-            value={form.description}
-            onChangeText={(v) => update({ description: v })}
-            placeholder="What does this add-on include?"
+            value={addonText(form.description)}
+            onChangeText={(v) => update({ description: addonStored(v) })}
+            placeholder={tr('buddyHost.whatDoesAddInclude')}
             placeholderTextColor={color.haze}
             multiline
           />
 
           {/* Price */}
-          <Text style={sh.fieldLabel}>Price (USD)</Text>
-          <TextInput
+          <Text style={sh.fieldLabel}>{tr('buddyHost.priceUsd')}</Text>
+          <AmountInput
             style={[fi.input, { marginBottom: space.lg }]}
-            value={form.priceUsd > 0 ? String(form.priceUsd) : ''}
-            onChangeText={(v) => update({ priceUsd: parseFloat(v) || 0 })}
-            placeholder="e.g. 20"
+            value={form.priceUsd}
+            onChange={(priceUsd) => update({ priceUsd })}
+            placeholder={tr('buddyHost.forExample', { value: 20 })}
             placeholderTextColor={color.haze}
             keyboardType="numeric"
           />
@@ -128,8 +128,8 @@ function EditSheet({
           {/* Active */}
           <View style={sh.toggleRow}>
             <View style={{ flex: 1 }}>
-              <Text style={sh.toggleLabel}>Active</Text>
-              <Text style={sh.toggleSub}>Travellers can add this to their booking</Text>
+              <Text style={sh.toggleLabel}>{tr('buddyHost.active')}</Text>
+              <Text style={sh.toggleSub}>{tr('buddyHost.travellersCanAddTheirBooking')}</Text>
             </View>
             <Switch
               value={form.isActive}
@@ -141,7 +141,7 @@ function EditSheet({
         </KeyboardSafeView>
         <View style={[sh.footer, { paddingBottom: insets.bottom + space.md }]}>
           <TravelButton
-            label={busy ?? 'Save add-on'}
+            label={busy ?? tr('buddyHost.saveAddOn')}
             onPress={busy ? undefined : () => onSave(form)}
             variant={canSave() && !busy ? 'primary' : 'ghost'}
             full
@@ -158,15 +158,15 @@ function AddonCard({ addon, onEdit, onDelete }: { addon: BuddyAddon; onEdit: () 
     <TravelCard style={{ padding: space.lg }}>
       <View style={ac.row}>
         <View style={{ flex: 1 }}>
-          <Text style={ac.title}>{addon.title}</Text>
-          {addon.description ? <Text style={ac.desc}>{addon.description}</Text> : null}
+          <Text style={ac.title}>{addonText(addon.title)}</Text>
+          {addon.description ? <Text style={ac.desc}>{addonText(addon.description)}</Text> : null}
         </View>
-        <Text style={ac.price}>${addon.priceUsd}</Text>
+        <Text style={ac.price}>{formatUsd(addon.priceUsd)}</Text>
       </View>
       <View style={ac.footer}>
         <View style={[ac.status, { backgroundColor: addon.isActive ? '#E6F4ED' : color.haze }]}>
           <Text style={[ac.statusText, { color: addon.isActive ? color.success : color.mute }]}>
-            {addon.isActive ? 'ACTIVE' : 'INACTIVE'}
+            {addon.isActive ? tr('buddyHost.active2') : tr('buddyHost.inactive')}
           </Text>
         </View>
         <View style={{ flexDirection: 'row', gap: space.md }}>
@@ -194,7 +194,7 @@ export default function BuddyAddons() {
     setLoading(true);
     const res = await rentABuddy.getDashboardAddons();
     setLoading(false);
-    setError(res.ok ? null : bookingErrorCopy(res.error, 'Please try again.'));
+    setError(res.ok ? null : bookingErrorCopy(res.error, tr('common.pleaseTryAgain')));
     if (res.ok) setAddons(res.data.addons);
   }, []);
 
@@ -204,7 +204,7 @@ export default function BuddyAddons() {
   async function handleSave(form: AddonForm) {
     if (!editing || saveLockRef.current) return;
     saveLockRef.current = true;
-    setBusy('Saving…');
+    setBusy(tr('common.saving'));
     try { await save(form, editing); } finally { saveLockRef.current = false; setBusy(null); }
   }
 
@@ -213,54 +213,54 @@ export default function BuddyAddons() {
     const payload = { title: form.title, description: form.description || null, priceUsd: form.priceUsd, isActive: form.isActive };
     if (mine.addon) {
       const res = await rentABuddy.updateAddon(mine.addon.id, payload);
-      if (!res.ok) { Alert.alert(...changeNotice(res, 'Error', undefined, REPEAT_IS_SAFE)); return; }
+      if (!res.ok) { Alert.alert(...changeNotice(res, tr('common.error'), undefined, REPEAT_IS_SAFE)); return; }
       setAddons((prev) => prev.map((a) => a.id === mine.addon!.id ? { ...a, ...payload } : a));
     } else {
       const res = await rentABuddy.createAddon({ title: form.title, description: form.description || null, priceUsd: form.priceUsd });
       if (noReply(res)) {
         // The server adds one each time: look for it before it can be saved again.
-        setBusy('Checking whether it was saved…');
+        setBusy(tr('buddyHost.checkingWhetherSaved'));
         const added = await findLate(async () => {
           const now = await rentABuddy.getDashboardAddons();
           if (!now.ok) return undefined;
           setAddons(now.data.addons);
           return now.data.addons.find((a) => a.title === form.title && !addons.some((was) => was.id === a.id)) ?? null;
         }, Date.now());
-        if (!added) { Alert.alert('No reply yet', added === null ? 'Portava does not have this add-on. You can save it again.' : 'This add-on may or may not have been saved, and that could not be checked. Close this and look at your list before you save it again.'); return; }
+        if (!added) { Alert.alert(tr('buddyHost.noReplyYet'), added === null ? tr('buddyHost.portavaDoesNotHaveAddCanSave') : tr('buddyHost.thisAddMayMayNotHaveBeen')); return; }
         done();
         return;
       }
-      if (!res.ok) { Alert.alert('Error', bookingErrorCopy(res.error)); return; }
-      if (!res.data.addon) { Alert.alert('Error', 'Could not create add-on'); return; }
+      if (!res.ok) { Alert.alert(tr('common.error'), bookingErrorCopy(res.error)); return; }
+      if (!res.data.addon) { Alert.alert(tr('common.error'), tr('buddyHost.couldNotCreateAdd')); return; }
       setAddons((prev) => [...prev, res.data.addon!]);
     }
     done();
   }
 
   async function handleDelete(id: string) {
-    Alert.alert('Delete add-on?', 'This cannot be undone.', [
-      { text: 'Cancel', style: 'cancel' },
+    Alert.alert(tr('buddyHost.deleteAddOn'), tr('buddyHost.thisCannotBeUndone'), [
+      { text: tr('common.cancel'), style: 'cancel' },
       {
-        text: 'Delete', style: 'destructive',
+        text: tr('common.delete'), style: 'destructive',
         onPress: async () => {
           const res = await rentABuddy.deleteAddon(id);
           if (res.ok) setAddons((prev) => prev.filter((a) => a.id !== id));
-          else { Alert.alert(...changeNotice(res, 'Error')); if (noReply(res)) void load(); }
+          else { Alert.alert(...changeNotice(res, tr('common.error'))); if (noReply(res)) void load(); }
         },
       },
     ]);
   }
 
-  if (loading) return <TravelLoadingState label="Loading add-ons…" />;
-  if (error) return <TravelErrorState title="Couldn't load add-ons" sub={error} onRetry={load} />;
+  if (loading) return <TravelLoadingState label={tr('buddyHost.loadingAddOns')} />;
+  if (error) return <TravelErrorState title={tr('buddyHost.couldntLoadAddOns')} sub={error} onRetry={load} />;
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <View style={[s.header, { paddingTop: insets.top + space.md }]}>
+      <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
         <Pressable onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <ArrowLeft size={20} color={color.onInk} />
         </Pressable>
-        <Text style={s.headerTitle}>Add-ons</Text>
+        <Text style={s.headerTitle}>{tr('buddyHost.addOns')}</Text>
         <Pressable style={s.addBtn} onPress={() => setEditing({ addon: null, form: emptyForm() })}>
           <Plus size={18} color={color.onInk} />
         </Pressable>
@@ -289,9 +289,9 @@ export default function BuddyAddons() {
         showsVerticalScrollIndicator={false}
         ListEmptyComponent={
           <TravelEmptyState
-            title="No add-ons yet"
-            sub="Add extras that travellers can include in any booking — like extra hours or a photo package."
-            action="Add first add-on"
+            title={tr('buddyHost.noAddOnsYet')}
+            sub={tr('buddyHost.addExtrasTravellersCanIncludeAnyBooking')}
+            action={tr('buddyHost.addFirstAddOn')}
             onAction={() => setEditing({ addon: null, form: emptyForm() })}
           />
         }

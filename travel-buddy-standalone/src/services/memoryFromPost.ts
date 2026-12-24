@@ -12,7 +12,7 @@
  * the action only on one's own post as a courtesy, not as the guard.
  */
 import { freshToken as freshApiToken } from './apiToken.ts';
-import { newMemoryOperationId } from './memories.ts';
+import { newMemoryOperationId } from './memories.ts'; import { tr } from '../i18n/index.ts';
 
 /** The client flag, read through FeatureFlagsContext (`isEnabled`). Off: nothing shows. */
 export const MEMORY_FROM_OWN_MEDIA_FLAG = 'memory_from_own_media_enabled';
@@ -44,14 +44,14 @@ export type SaveFromPostResult =
 
 /** The sentence a person sees for each outcome. The server's own words are kept where it sent them. */
 export const SAVE_FROM_POST_COPY: Readonly<Record<SaveFromPostRefusal, string>> = {
-  disabled: 'Saving a post to a Memory is turned off right now.',
-  not_found: 'This post can’t be saved to a Memory — it may have been removed.',
-  forbidden: 'That Memory isn’t yours, so nothing was added to it.',
-  no_media: 'This post has no photo or video to save.',
-  already_saved: 'That photo is already in this Memory.',
-  unavailable: 'Saving to a Memory isn’t available right now. Nothing was saved — try again.',
-  network: 'You’re offline. Nothing was saved — try again when you’re connected.',
-  failed: 'Something went wrong. Nothing was saved — try again.',
+  disabled: tr('memories.savingPostMemoryTurnedOffRightNow'),
+  not_found: tr('memories.thisPostCantSavedMemoryMayHave'),
+  forbidden: tr('memories.thatMemoryIsntYoursSoNothingAdded'),
+  no_media: tr('memories.thisPostHasNoPhotoVideoSave'),
+  already_saved: tr('memories.thatPhotoAlreadyMemory'),
+  unavailable: tr('memories.savingMemoryIsntAvailableRightNowNothing'),
+  network: tr('memories.youreOfflineNothingSavedTryAgainWhen'),
+  failed: tr('memories.somethingWentWrongNothingSavedTryAgain'),
 };
 
 /** Retryable outcomes get a Try again; the rest are final. */
@@ -145,14 +145,14 @@ export async function saveOwnPostToMemory(input: { memoryId: string; postId: str
 
 /** The sentence for a finished copy. */
 export function describeSavePostReport(report: SavePostReport, memoryTitle: string | null): string {
-  const where = memoryTitle ? `“${memoryTitle}”` : 'your Memory';
+  const where = memoryTitle ? tr('memories.titleInQuotes', { title: memoryTitle }) : tr('memories.yourMemory');
   const done = report.saved + report.alreadyThere;
   if (report.refusal) {
     if (done === 0) return SAVE_FROM_POST_COPY[report.refusal];
     return isRetryable(report.refusal)
-      ? `${done} of ${report.total} saved to ${where}. The rest weren’t — try again.`
-      : `${done} of ${report.total} saved to ${where}. ${SAVE_FROM_POST_COPY[report.refusal]}`;
+      ? tr('memories.ofSavedRestWerentTryAgain', { done, total: report.total, where })
+      : tr('memories.ofSavedTo', { done, total: report.total, where, saveFromPostCopy: SAVE_FROM_POST_COPY[report.refusal] });
   }
-  if (report.saved === 0 && report.alreadyThere > 0) return `Already in ${where}.`;
-  return report.total === 1 ? `Saved to ${where}.` : `All ${report.total} saved to ${where}.`;
+  if (report.saved === 0 && report.alreadyThere > 0) return tr('memories.alreadyIn', { where });
+  return tr('memories.allSavedTo', { count: report.total, where });
 }

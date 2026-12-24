@@ -1,7 +1,7 @@
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
 import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts';
 import { apiBase } from './auth.ts';
-import type { ApiRead } from './tripApi.ts';
+import type { ApiRead } from './tripApi.ts'; import { tr } from '../../../i18n/index.ts';
 
 // The detail screen mounts multiple readers of the same private projection.
 // Only synchronous siblings may join. An edit, retry or later focus starts
@@ -26,10 +26,10 @@ export async function readTripPanel(tripId: string, panel: 'structure' | 'map-pr
           if (res.status === 404 && body?.error === 'feature_disabled') return { state: 'off' };
           return { state: 'unavailable', detail: `HTTP ${res.status}` };
         }
-        if (body?.tripId !== tripId) return { state: 'unavailable', detail: 'unreadable response' };
+        if (body?.tripId !== tripId) return { state: 'unavailable', detail: tr('itinerary.unreadableResponse') };
         return { state: 'ok', data: body };
       } catch {
-        return { state: 'unavailable', detail: 'Could not load trip information.' };
+        return { state: 'unavailable', detail: tr('itinerary.couldNotLoadTripInformation') };
       }
     })();
     entry = { owner, result };

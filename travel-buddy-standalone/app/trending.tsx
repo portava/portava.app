@@ -11,13 +11,13 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { AppHeader } from '../src/components/ui/AppHeader';
 import { firstParam } from '../src/lib/routeParams.ts';
 import { TrendingView } from '../src/features/discovery/trending/TrendingView.tsx';
-import { color } from '../src/theme/tokens';
+import { color } from '../src/theme/tokens'; import { tr } from '../src/i18n/index.ts';
 
 export default function TrendingScreen() {
   const params = useLocalSearchParams<{ destination?: string | string[] }>();
   return (
     <View style={s.root}>
-      <AppHeader variant="detail" title="Trending" onBack={router.back} />
+      <AppHeader variant="detail" title={tr('discovery.trending')} onBack={router.back} />
       <TrendingView initialDestination={firstParam(params.destination) ?? null} onNavigate={(href) => router.push(href as never)} />
     </View>
   );

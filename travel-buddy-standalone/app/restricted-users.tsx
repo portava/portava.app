@@ -7,7 +7,7 @@ import { Avatar } from '../src/components/ui/Avatar';
 import { getRestrictList, unrestrictUser, type RestrictedUser } from '../src/services/restrict';
 import { color, space, radius, type as t } from '../src/theme/tokens';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../src/hooks/useNavBarCollapse';
+import { NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { tr } from '../src/i18n/index.ts';
 
 export default function RestrictedUsersScreen() {
   const [restricted, setRestricted] = useState<RestrictedUser[]>([]);
@@ -33,24 +33,24 @@ export default function RestrictedUsersScreen() {
     const res = await unrestrictUser(userId);
     setUnrestricting(null);
     if (res.ok) setRestricted((prev) => prev.filter((u) => u.id !== userId));
-    else Alert.alert('Could not unrestrict', 'This account is still restricted. Please try again.');
+    else Alert.alert(tr('profile.couldNotUnrestrict'), tr('profile.thisAccountStillRestrictedPleaseTry'));
   }
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <AppHeader variant="detail" title="Restricted Accounts" onBack={router.back} />
+      <AppHeader variant="detail" title={tr('profile.restrictedAccounts')} onBack={router.back} />
       <View style={s.content}>
         {loading ? (
           <ActivityIndicator color={color.signal} style={{ marginTop: space.xl }} />
         ) : loadFailed && restricted.length === 0 ? (
           <View testID="restricted-users-load-error">
-            <ErrorState message="Your restricted accounts could not be loaded. Everyone you restricted is still restricted." onRetry={() => { void load(); }} />
+            <ErrorState message={tr('profile.yourRestrictedAccountsCouldNotLoaded')} onRetry={() => { void load(); }} />
           </View>
         ) : restricted.length === 0 ? (
           <View style={{ alignItems: 'center' }}>
-            <Text style={s.empty}>No restricted accounts</Text>
+            <Text style={s.empty}>{tr('profile.noRestrictedAccounts')}</Text>
             <Text style={[s.empty, { fontSize: 12, marginTop: 4 }]}>
-              Restricting someone limits what they can see on your profile without blocking them.
+              {tr('profile.restrictingSomeoneLimitsWhatTheyCan')}
             </Text>
           </View>
         ) : (
@@ -68,7 +68,7 @@ export default function RestrictedUsersScreen() {
                   size={40}
                 />
                 <View style={{ flex: 1 }}>
-                  <Text style={s.name} numberOfLines={1}>{item.name ?? item.handle ?? 'Unknown'}</Text>
+                  <Text style={s.name} numberOfLines={1}>{item.name ?? item.handle ?? tr('common.unknown')}</Text>
                   {item.handle ? <Text style={s.handle}>@{item.handle}</Text> : null}
                 </View>
                 <Pressable
@@ -76,7 +76,7 @@ export default function RestrictedUsersScreen() {
                   onPress={() => handleUnrestrict(item.id)}
                   disabled={unrestricting === item.id}
                 >
-                  <Text style={s.actionText}>{unrestricting === item.id ? '…' : 'Unrestrict'}</Text>
+                  <Text style={s.actionText}>{unrestricting === item.id ? '…' : tr('profile.unrestrict')}</Text>
                 </Pressable>
               </View>
             )}

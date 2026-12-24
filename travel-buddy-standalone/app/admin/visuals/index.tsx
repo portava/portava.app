@@ -23,7 +23,6 @@ import {
 import { CachedImage } from '../../../src/components/CachedImage';
 import { router, useFocusEffect } from 'expo-router';
 import {
-  ArrowLeft,
   CheckCircle,
   XCircle,
   AlertTriangle,
@@ -39,6 +38,7 @@ import {
   Search,
   X,
 } from 'lucide-react-native';
+import { ArrowLeft } from '../../../src/components/icons/directional';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
 import { ErrorState } from '../../../src/components/ui/ErrorState'; import { ListNotRefreshed } from '../../../src/components/ui/ListNotRefreshed';
@@ -55,36 +55,36 @@ import {
   toggleVisualFlag,
   type VisualStats,
   type AdminVisual,
-} from '../../../src/services/adminVisuals';
+} from '../../../src/services/adminVisuals'; import { formatDate, formatNumber, formatTime, formatSpan, formatAgo, formatUsd, formatPercent } from '../../../src/i18n/index.ts';
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
 function fmt(n: number): string {
-  return n.toLocaleString();
+  return formatNumber(n);
 }
 
 function fmtDuration(ms: number | null): string {
   if (ms === null) return '—';
   if (ms < 1000) return `${ms}ms`;
-  return `${(ms / 1000).toFixed(1)}s`;
+  return formatSpan((ms / 1000).toFixed(1), 'second');
 }
 
 function fmtDate(iso: string | null | undefined): string {
   if (!iso) return '—';
   const d = new Date(iso);
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) +
-    ' ' + d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  return formatDate(d, { month: 'short', day: 'numeric', year: 'numeric' }) +
+    ' ' + formatTime(d, { hour: '2-digit', minute: '2-digit' });
 }
 
 function timeAgo(iso: string): string {
   const ms = Date.now() - new Date(iso).getTime();
   const s  = Math.floor(ms / 1000);
-  if (s < 60) return `${s}s ago`;
+  if (s < 60) return formatAgo(s, 'second');
   const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m ago`;
+  if (m < 60) return formatAgo(m, 'minute');
   const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ago`;
-  return `${Math.floor(h / 24)}d ago`;
+  if (h < 24) return formatAgo(h, 'hour');
+  return formatAgo(Math.floor(h / 24), 'day');
 }
 
 type TabKey = 'overview' | 'pending' | 'history';
@@ -557,8 +557,8 @@ function OverviewTab({
         />
         <StatCard
           label="Est. cost"
-          value={`$${(stats?.estimatedCostThisMonth ?? 0).toFixed(2)}`}
-          sub={`this month · $${(stats?.costPerImage ?? 0.04).toFixed(2)}/img`}
+          value={formatUsd((stats?.estimatedCostThisMonth ?? 0).toFixed(2))}
+          sub={`this month · ${formatUsd((stats?.costPerImage ?? 0.04).toFixed(2))}/img`}
         />
         <StatCard
           label="Avg duration"
@@ -566,7 +566,7 @@ function OverviewTab({
         />
         <StatCard
           label="Regen rate"
-          value={`${((stats?.regenerationRate ?? 0) * 100).toFixed(1)}%`}
+          value={formatPercent(((stats?.regenerationRate ?? 0) * 100).toFixed(1))}
         />
       </View>
 
@@ -1058,12 +1058,12 @@ const sc = StyleSheet.create({
   rowSub:     { ...t.small, color: color.mute ?? '#6B7280', fontSize: 12 },
   statusDot:  { width: dot.s10, height: dot.s10, borderRadius: dot.s10 / 2 },
   statusBadge:{ ...t.small, fontWeight: '600', fontSize: 12 },
-  sep:        { height: StyleSheet.hairlineWidth, backgroundColor: color.haze, marginLeft: space.md },
+  sep:        { height: StyleSheet.hairlineWidth, backgroundColor: color.haze, marginStart: space.md },
 
   // History filter bar
   filterBar:  { backgroundColor: color.paper ?? '#fff', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.haze, paddingVertical: space.xs ?? 4 },
   chipScroll: { paddingHorizontal: space.md, paddingVertical: space.xs ?? 4 },
-  chip:       { paddingHorizontal: space.md, paddingVertical: 4, borderRadius: radius.pill ?? 999, backgroundColor: color.paperRaised, marginRight: space.xs ?? 4 },
+  chip:       { paddingHorizontal: space.md, paddingVertical: 4, borderRadius: radius.pill ?? 999, backgroundColor: color.paperRaised, marginEnd: space.xs ?? 4 },
   chipActive: { backgroundColor: color.ink },
   chipText:   { ...t.small, color: color.mute ?? '#6B7280', fontSize: 12 },
   chipTextActive: { color: '#fff' },

@@ -1,0 +1,48 @@
+/** What Compass says about going to a place, sentence by sentence (lib/compassDecision.ts summariseDecision builds the English; lib/compassDecisionTexts.ts puts it together in the reader's language). */
+export const placeDecision = {
+  decide_GO_NOW: "Go now.",
+  decide_GO_SOON: "Go soon.",
+  decide_WAIT: "Wait.",
+  decide_STAY: "Stay.",
+  decide_SWITCH: "Switch.",
+  decide_SKIP: "Skip.",
+  decide_RETURN: "Return.",
+  // {truth} says how the reading came about, {fresh} how old it is
+  crowd: "Crowd {level} ({truth}, {fresh}).",
+  noCrowd: "No current crowd reading ({truth}).",
+  vibe: "Vibe reported as {vibe}.",
+  mayHaveChanged: "The reading may have changed before you arrive ({min} min past its horizon).",
+  safetyFirst: "A safety reading outranks any opportunity here.",
+  notWorseHere: "Where you are is not clearly worse.",
+  nothingSaysWorse: "Nothing says where you are is worse.",
+  buildingNotLive: "It is building, below the live floor.",
+  notObservation: "What is served here is not an observation.",
+  // How full a place is, by crowd level
+  crowd_dead: "empty",
+  crowd_quiet: "quiet",
+  crowd_moderate: "moderately busy",
+  crowd_busy: "busy",
+  crowd_packed: "packed",
+  crowd_unsafe_density: "at an unsafe density",
+  // How a place feels, as people reported it
+  vibe_dead: "dead",
+  vibe_chill: "chill",
+  vibe_social: "social",
+  vibe_high_energy: "high energy",
+  vibe_going_off: "going off",
+  // How the reading came about
+  truth_observed: "observed",
+  truth_corroborated: "corroborated by several",
+  truth_inferred: "inferred",
+  truth_predicted: "predicted",
+  truth_conflicting: "reports differ",
+  truth_stale: "stale",
+  truth_unknown: "no current evidence",
+  // How old it is
+  fresh_live: "live",
+  fresh_recent: "recent",
+  fresh_aging: "aging",
+  fresh_stale: "stale",
+  fresh_historical: "historical",
+  fresh_unknown: "unknown",
+} as const;

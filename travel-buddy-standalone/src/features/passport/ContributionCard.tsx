@@ -25,7 +25,7 @@ import { color, space, radius, type as t, avatar, icon } from '../../theme/token
 import {
   hasContributionSignal,
   type ContributionProjection,
-} from '../../services/passportContributions.ts';
+} from '../../services/passportContributions.ts'; import { codeText, tr } from '../../i18n/index.ts';
 
 export interface ContributionCardProps {
   /** Already-normalised, privacy-filtered contribution reputation, or null. */
@@ -45,7 +45,7 @@ function Metric({
   label: string;
 }) {
   return (
-    <View style={s.metric} accessibilityLabel={`${count} ${label}`}>
+    <View style={s.metric} accessibilityLabel={tr('passport.numberOf', { number: count, label })}>
       <View style={s.metricIcon}>{glyph}</View>
       <Text style={s.metricValue}>{count}</Text>
       <Text style={s.metricLabel} numberOfLines={2}>
@@ -72,7 +72,7 @@ export function ContributionCard({ data, testID }: ContributionCardProps) {
       // TABLE 21 "accepted reports" = accepted intel contributions. Labelled
       // "Accepted tips" for travelers so it reads as a positive contribution
       // metric, never confusable with moderation reports.
-      label: 'Accepted tips',
+      label: tr('passport.acceptedTips'),
     });
   }
   if ((c.confirmations ?? 0) > 0) {
@@ -80,7 +80,7 @@ export function ContributionCard({ data, testID }: ContributionCardProps) {
       key: 'confirmations',
       glyph: <Sparkles size={icon.s16} color={color.deep} />,
       count: c.confirmations as number,
-      label: 'Confirmations',
+      label: tr('passport.confirmations'),
     });
   }
   if ((c.hiddenGems ?? 0) > 0) {
@@ -88,26 +88,26 @@ export function ContributionCard({ data, testID }: ContributionCardProps) {
       key: 'hidden',
       glyph: <MapPin size={icon.s16} color={color.warn} />,
       count: c.hiddenGems as number,
-      label: 'Hidden gems',
+      label: tr('passport.hiddenGems'),
     });
   }
 
   return (
-    <View style={s.card} testID={testID ?? 'contribution-card'} accessibilityLabel="Contributions">
+    <View style={s.card} testID={testID ?? 'contribution-card'} accessibilityLabel={tr('passport.contributions')}>
       {/* Header — level + title */}
       <View style={s.header}>
         <View style={s.headerIcon}>
           <Award size={icon.s18} color={color.warn} />
         </View>
         <View style={s.headerText}>
-          <Text style={s.title}>Contributions</Text>
+          <Text style={s.title}>{tr('passport.contributions')}</Text>
           {c.level ? (
             <Text style={s.levelText} numberOfLines={1}>
               {c.level}
             </Text>
           ) : (
             <Text style={s.subtitle} numberOfLines={1}>
-              What you&apos;ve added to Portava
+              {tr('passport.whatYouveAddedPortava')}
             </Text>
           )}
         </View>
@@ -125,12 +125,12 @@ export function ContributionCard({ data, testID }: ContributionCardProps) {
       {/* Top expertise */}
       {c.topExpertise.length > 0 ? (
         <View style={s.expertise}>
-          <Text style={s.expertiseTitle}>Top expertise</Text>
+          <Text style={s.expertiseTitle}>{tr('passport.topExpertise')}</Text>
           <View style={s.chips}>
             {c.topExpertise.slice(0, 6).map((area) => (
-              <View key={area} style={s.chip} accessibilityLabel={`Expertise: ${area}`}>
+              <View key={area} style={s.chip} accessibilityLabel={tr('passport.expertise', { area: codeText(area) })}>
                 <Text style={s.chipText} numberOfLines={1}>
-                  {area}
+                  {codeText(area)}
                 </Text>
               </View>
             ))}

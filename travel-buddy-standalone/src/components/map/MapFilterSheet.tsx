@@ -22,7 +22,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { X } from 'lucide-react-native';
 import { color, radius, space, type as t, shadow, avatar, icon } from '../../theme/tokens.ts';
 import { MAP_LAYER_CONFIG, TOGGLEABLE_LAYERS } from '../../types/mapTypes.ts';
-import type { ToggleableEntityType } from '../../types/mapTypes.ts';
+import type { ToggleableEntityType } from '../../types/mapTypes.ts'; import { tr } from '../../i18n/index.ts';
 
 const STORAGE_KEY = 'map_entity_layers_v1';
 
@@ -56,11 +56,11 @@ export async function saveEnabledLayers(layers: ToggleableEntityType[]): Promise
 // ── Layer descriptions ─────────────────────────────────────────────────────────
 
 const LAYER_DESCRIPTION: Record<ToggleableEntityType, string> = {
-  buddies: 'Local guides available for hire',
-  events:  'Live & upcoming events (next 24 h)',
-  gems:    'Community hidden gems',
-  trips:   'Your public & friends-visible trips',
-  friends: 'Circle members sharing their location',
+  buddies: tr('map.localGuidesAvailableHire'),
+  events:  tr('map.liveUpcomingEventsNext24H'),
+  gems:    tr('map.communityHiddenGems'),
+  trips:   tr('map.yourPublicFriendsVisibleTrips'),
+  friends: tr('map.circleMembersSharingTheirLocation'),
 };
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -114,14 +114,14 @@ export function MapFilterSheet({
 
         {/* Header */}
         <View style={s.header}>
-          <Text style={s.title}>Map Layers</Text>
+          <Text style={s.title}>{tr('map.mapLayers')}</Text>
           <Pressable onPress={onClose} hitSlop={8} style={s.closeBtn}>
             <X size={18} color={color.mute} />
           </Pressable>
         </View>
 
         <Text style={s.subtitle}>
-          Toggle which types of pins appear on the map.
+          {tr('map.toggleWhichTypesPinsAppearMap')}
         </Text>
 
         <ScrollView
@@ -137,7 +137,7 @@ export function MapFilterSheet({
                 <View style={[s.swatch, { backgroundColor: cfg.color }]} />
                 <View style={s.rowText}>
                   <Text style={s.rowLabel}>{cfg.label}</Text>
-                  <Text style={s.rowDesc} numberOfLines={1}>
+                  <Text style={s.rowDesc} numberOfLines={2}>
                     {LAYER_DESCRIPTION[layer]}
                   </Text>
                 </View>

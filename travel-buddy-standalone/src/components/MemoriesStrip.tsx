@@ -9,7 +9,7 @@ import { memoryPlaceTarget, placeRouteParams } from '../features/memories/memory
 import { BookImage, MapPin } from 'lucide-react-native';
 import { getMemoryFeed, type Memory } from '../services/memories.ts';
 import { color, space, radius, type as t } from '../theme/tokens.ts';
-import { DisplayMediaImage } from './ui/DisplayMediaImage.tsx';
+import { DisplayMediaImage } from './ui/DisplayMediaImage.tsx'; import { placeWithCountry, tr } from '../i18n/index.ts';
 
 interface MemoriesStripProps {
   limit?: number;
@@ -45,7 +45,7 @@ export function MemoriesStrip({ limit = 8 }: MemoriesStripProps) {
     <View style={styles.wrap}>
       <View style={styles.headerRow}>
         <BookImage size={13} color={color.signal} />
-        <Text style={styles.header}>Traveler Memories</Text>
+        <Text style={styles.header}>{tr('trips.travelerMemories')}</Text>
       </View>
       <ScrollView
         horizontal
@@ -65,11 +65,11 @@ export function MemoriesStrip({ limit = 8 }: MemoriesStripProps) {
               style={styles.cover}
               fallbackIcon={<BookImage size={22} color={color.onInk} />}
               fallbackBg={color.deep}
-              alt={m.title ?? 'Memory'}
+              alt={m.title ?? tr('trips.memory')}
             />}
             <View style={styles.cardBody}>
               <Text style={styles.cardTitle} numberOfLines={1}>
-                {m.title ?? 'Untitled Memory'}
+                {m.title ?? tr('trips.untitledMemory')}
               </Text>
               {m.owner?.name ? (
                 <Text style={styles.cardOwner} numberOfLines={1}>
@@ -78,7 +78,7 @@ export function MemoriesStrip({ limit = 8 }: MemoriesStripProps) {
               ) : null}
               {(() => {
                 const placeTarget = memoryPlaceTarget(m);
-                const placeText = [m.locationCity, m.locationCountry].filter(Boolean).join(', ');
+                const placeText = placeWithCountry(m.locationCity, m.locationCountry);
                 if (!placeText) return null;
                 return placeTarget ? (
                   <Pressable

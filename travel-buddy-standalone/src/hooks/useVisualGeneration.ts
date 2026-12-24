@@ -15,7 +15,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx';
-import { freshToken } from '../services/apiToken.ts';
+import { freshToken } from '../services/apiToken.ts'; import { tr } from '../i18n/index.ts'; import { inOurWords } from '../lib/errorCopy.ts';
 
 // ── Client-side type mirrors (no server import) ───────────────────────────────
 
@@ -109,7 +109,7 @@ async function apiReq<T>(
   body?: object,
 ): Promise<ApiResult<T>> {
   const token = await freshToken();
-  if (!token) return { ok: false, message: 'Not authenticated' };
+  if (!token) return { ok: false, message: tr('ui.notAuthenticated') };
   try {
     const r = await fetch(`${BASE}${path}`, {
       method,
@@ -120,10 +120,10 @@ async function apiReq<T>(
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
     const json = await r.json().catch(() => ({}));
-    if (!r.ok) return { ok: false, message: json.message ?? json.error ?? `HTTP ${r.status}` };
+    if (!r.ok) return { ok: false, message: json.message ?? tr('ui.couldNotCompleteRequest') };
     return { ok: true, data: json as T };
   } catch (e: any) {
-    return { ok: false, message: e?.message ?? 'Network error' };
+    return { ok: false, message: inOurWords(e?.message ?? tr('common.networkError')) };
   }
 }
 
@@ -176,7 +176,7 @@ export function useVisualGeneration(
   const startPolling = useCallback((visualId: string) => {
     if (pollRef.current) clearInterval(pollRef.current);
     let polls = 0; let failures = 0; pollRef.current = setInterval(async () => {
-      if (!mountedRef.current) { if (pollRef.current) clearInterval(pollRef.current); return; } if (++polls > POLL_MAX_ATTEMPTS || failures >= POLL_MAX_CONSECUTIVE_FAILURES) { if (pollRef.current) clearInterval(pollRef.current); pollRef.current = null; setError('This image is taking longer than expected. Check back in a little while.'); return; }
+      if (!mountedRef.current) { if (pollRef.current) clearInterval(pollRef.current); return; } if (++polls > POLL_MAX_ATTEMPTS || failures >= POLL_MAX_CONSECUTIVE_FAILURES) { if (pollRef.current) clearInterval(pollRef.current); pollRef.current = null; setError(tr('ui.thisImageTakingLongerThanExpectedCheck')); return; }
       const res = await apiReq<{ visual: Record<string, unknown> }>('GET', `/api/visuals/${visualId}`);
       if (!mountedRef.current) return;
       if (!res.ok || !res.data?.visual) { failures++; return; } failures = 0;
@@ -239,7 +239,7 @@ export function useVisualGeneration(
     setIsLoading(false);
 
     if (!res.ok || !res.data) {
-      setError(res.message ?? 'Generation failed');
+      setError(res.message ?? tr('ui.generationFailed'));
       setStatus('failed');
       return;
     }
@@ -275,7 +275,7 @@ export function useVisualGeneration(
     );
     if (!mountedRef.current) return;
     setIsLoading(false);
-    if (!res.ok || !res.data) { setError(res.message ?? 'Regeneration failed'); setStatus('failed'); return; }
+    if (!res.ok || !res.data) { setError(res.message ?? tr('ui.regenerationFailed')); setStatus('failed'); return; }
 
     const nextStatus = res.data.status as GenerationStatus;
     const visual: GeneratedVisual = {
@@ -293,14 +293,14 @@ export function useVisualGeneration(
     if (!generatedVisual || status !== 'ready') return;
     const res = await apiReq('POST', `/api/visuals/${generatedVisual.id}/accept`);
     if (!mountedRef.current) return;
-    if (!res.ok) setError(res.message ?? 'Accept failed');
+    if (!res.ok) setError(res.message ?? tr('ui.acceptFailed'));
   }, [generatedVisual, status]);
 
   const remove = useCallback(async () => {
     if (!generatedVisual) return;
     const res = await apiReq('DELETE', `/api/visuals/${generatedVisual.id}`);
     if (!mountedRef.current) return;
-    if (!res.ok) { setError(res.message ?? 'Remove failed'); return; }
+    if (!res.ok) { setError(res.message ?? tr('ui.removeFailed')); return; }
     if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
     setStatus('not_requested');
     setGeneratedVisual(null);

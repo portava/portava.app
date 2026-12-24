@@ -67,6 +67,13 @@ it('shows the title, the message and every button with its own words, and does w
   expect(dialog()).toBeNull();
 });
 
+it('lets each paragraph run its own way, because the question about the language comes in two languages', async () => {
+  await ask('Change to العربية?', 'Portava restarts.\n\nسيُعاد تشغيل Portava.');
+  const message = document.getElementById(dialog()!.getAttribute('aria-describedby')!)!;
+  expect(getComputedStyle(message).getPropertyValue('unicode-bidi')).toBe('plaintext');
+  await press('OK');
+});
+
 it('a notice without buttons has "OK", and Escape closes it', async () => {
   await ask('Report sent');
   expect(words()).toEqual(['OK']);

@@ -38,20 +38,20 @@ import type { ShareableEntity } from '../../types/models.ts';
 import { appRouteFor } from '../../services/shareAdapters.ts';
 import { ShareEntityPreview } from './ShareEntityPreview.tsx';
 import { MIN_TOUCH_TARGET } from '../ui/PortavaSheet.tsx';
-import { color, space, radius } from '../../theme/tokens.ts';
+import { color, space, radius } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
-/** Human wording for the "opens…" hint a screen reader reads out. */
+/** The "opens…" hint a screen reader reads out, one sentence for each kind. */
 const OPENS: Record<string, string> = {
-  postcard: 'post',
-  trip: 'trip',
-  place: 'place',
-  profile: 'profile',
-  event: 'event',
-  memory: 'memory',
-  stamp: 'stamp',
-  shared_moment: 'shared moment',
-  compass_recommendation: 'recommendation',
-  buddy_profile: 'buddy profile',
+  postcard: tr('posts.opensThisPost'),
+  trip: tr('posts.opensThisTrip'),
+  place: tr('posts.opensThisPlace'),
+  profile: tr('posts.opensThisProfile'),
+  event: tr('posts.opensThisEvent'),
+  memory: tr('posts.opensThisMemory'),
+  stamp: tr('posts.opensThisStamp'),
+  shared_moment: tr('posts.opensThisSharedMoment'),
+  compass_recommendation: tr('posts.opensThisRecommendation'),
+  buddy_profile: tr('posts.opensThisBuddyProfile'),
 };
 
 export interface SharedEntityCardProps {
@@ -88,7 +88,7 @@ export function SharedEntityCard({
     if (route) router.push(route as never);
   }, [onPress, route, entity]);
 
-  const noun = OPENS[entity.entityType] ?? 'item';
+  const opens = OPENS[entity.entityType] ?? tr('posts.opensThisItem');
   const body = (
     <>
       <ShareEntityPreview
@@ -116,7 +116,7 @@ export function SharedEntityCard({
       style={({ pressed }) => [s.card, mine && s.cardMine, pressed && s.cardPressed, style]}
       accessibilityRole="button"
       // The preview already speaks the content; this adds only the affordance.
-      accessibilityHint={`Opens this ${noun}`}
+      accessibilityHint={opens}
       testID={testID}
     >
       {body}

@@ -10,8 +10,8 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { router } from 'expo-router';
-import { Send, MapPin } from 'lucide-react-native';
-import { color, space, radius, type as t, dot } from '../theme/tokens.ts';
+import { Send, MapPin } from 'lucide-react-native'; import { ltrBox, readingBox } from '../i18n/direction.ts'; // rtl-ok: Send is the paper plane of the drawing
+import { color, space, radius, type as t, dot } from '../theme/tokens.ts'; import { tr } from '../i18n/index.ts';
 
 /* ── Local palette ─────────────────────────────────────────── */
 const p = {
@@ -91,7 +91,7 @@ function PostmarkCancel({ size }: { size: number }) {
             borderRadius: size * 0.36,
             borderColor: p.cancelInk,
             top: size * 0.14,
-            left: size * 0.14,
+            start: size * 0.14,
           },
         ]}
       />
@@ -102,7 +102,7 @@ function PostmarkCancel({ size }: { size: number }) {
           {
             width: size * 0.65,
             top: size * 0.49,
-            left: size * 0.175,
+            start: size * 0.175,
             backgroundColor: p.cancelInk,
             transform: [{ rotate: '20deg' }],
           },
@@ -114,7 +114,7 @@ function PostmarkCancel({ size }: { size: number }) {
           {
             width: size * 0.65,
             top: size * 0.52,
-            left: size * 0.175,
+            start: size * 0.175,
             backgroundColor: p.cancelInk,
             transform: [{ rotate: '-20deg' }],
           },
@@ -142,7 +142,7 @@ function MountainTriangle({
     <View
       style={{
         position: 'absolute',
-        left,
+        left, // rtl-ok: part of the drawing
         bottom,
         width: 0,
         height: 0,
@@ -242,9 +242,9 @@ export function PostcardEmptyState({
 
         {/* Stamps row */}
         <View style={es.stampsRow}>
-          <StampCell bg={p.stampBlue} emoji="✈️" label="AIR MAIL" size={stampSz} />
-          <StampCell bg={p.stampRed} emoji="🗺️" label="TRAVEL" size={stampSz} />
-          <StampCell bg={p.stampGreen} emoji="📍" label="PLACES" size={stampSz} />
+          <StampCell bg={p.stampBlue} emoji="✈️" label={tr('memories.airMail')} size={stampSz} />
+          <StampCell bg={p.stampRed} emoji="🗺️" label={tr('memories.travel')} size={stampSz} />
+          <StampCell bg={p.stampGreen} emoji="📍" label={tr('memories.places')} size={stampSz} />
           <PostmarkCancel size={postmarkSz} />
         </View>
 
@@ -257,7 +257,7 @@ export function PostcardEmptyState({
               backgroundColor: p.sky,
               marginHorizontal: 12,
               borderRadius: 6,
-            },
+            }, ltrBox(),
           ]}
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
@@ -287,7 +287,7 @@ export function PostcardEmptyState({
                 height: sceneH * 0.22,
                 borderRadius: sceneH * 0.11,
                 backgroundColor: p.sun,
-                right: cardWidth * 0.12,
+                right: cardWidth * 0.12, // rtl-ok: part of the drawing
                 top: sceneH * 0.08,
               },
             ]}
@@ -342,9 +342,9 @@ export function PostcardEmptyState({
           </View>
 
           {/* Location pin chip — bottom centre */}
-          <View style={es.pinChip}>
+          <View style={[es.pinChip, readingBox()]}>
             <MapPin size={10} color={color.signal} strokeWidth={2.2} />
-            <Text style={es.pinChipText}>Your journey</Text>
+            <Text style={es.pinChipText}>{tr('memories.yourJourney')}</Text>
           </View>
 
           {/* Paper-plane route dashes */}
@@ -354,7 +354,7 @@ export function PostcardEmptyState({
               {
                 width: cardWidth * 0.22,
                 top: sceneH * 0.22,
-                left: cardWidth * 0.08,
+                left: cardWidth * 0.08, // rtl-ok: part of the drawing
                 transform: [{ rotate: '-18deg' }],
               },
             ]}
@@ -365,12 +365,12 @@ export function PostcardEmptyState({
               {
                 width: cardWidth * 0.18,
                 top: sceneH * 0.14,
-                left: cardWidth * 0.29,
+                left: cardWidth * 0.29, // rtl-ok: part of the drawing
                 transform: [{ rotate: '-12deg' }],
               },
             ]}
           />
-          <View style={[es.planIcon, { top: sceneH * 0.08, left: cardWidth * 0.46 }]}>
+          <View style={[es.planIcon, { top: sceneH * 0.08, left: cardWidth * 0.46 /* rtl-ok: part of the drawing */ }]}>
             <Send size={14} color={p.doodleInk} strokeWidth={1.8} style={{ transform: [{ rotate: '-30deg' }] }} />
           </View>
         </View>
@@ -394,7 +394,7 @@ export function PostcardEmptyState({
                 style={[es.stickyRule, { backgroundColor: p.stickyLine, marginTop: i === 0 ? 4 : 5 }]}
               />
             ))}
-            <Text style={es.stickyText}>wish you{'\n'}were here</Text>
+            <Text style={es.stickyText}>{tr('memories.wishYouWereHere')}</Text>
           </View>
 
           {/* Mini photo strip */}
@@ -417,15 +417,15 @@ export function PostcardEmptyState({
           style={es.headline}
           accessibilityRole="header"
         >
-          {isOwner ? 'Your adventure starts here' : 'No postcards yet'}
+          {isOwner ? tr('memories.yourAdventureStartsHere') : tr('memories.noPostcardsYet')}
         </Text>
         <Text style={es.subtext}>
           {isOwner
-            ? 'No postcards yet. Every journey has a first moment.'
-            : "This traveler hasn't shared a public postcard yet."}
+            ? tr('memories.noPostcardsYetEveryJourneyHasFirst')
+            : tr('memories.thisTravelerHasntSharedPublicPostcard')}
         </Text>
         {isOwner && (
-          <Text style={es.tagline}>Share a place. Start a story. Inspire others.</Text>
+          <Text style={es.tagline}>{tr('memories.sharePlaceStartStoryInspireOthers')}</Text>
         )}
       </View>
 
@@ -434,10 +434,10 @@ export function PostcardEmptyState({
           style={es.cta}
           onPress={handleCTA}
           accessibilityRole="button"
-          accessibilityLabel="Post your first postcard"
+          accessibilityLabel={tr('memories.postYourFirstPostcard')}
           hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
         >
-          <Text style={es.ctaText}>Post your first postcard</Text>
+          <Text style={es.ctaText}>{tr('memories.postYourFirstPostcard')}</Text>
         </Pressable>
       )}
     </Animated.View>
@@ -508,7 +508,7 @@ const es = StyleSheet.create({
     position: 'absolute',
     borderWidth: 1.2,
     top: 0,
-    left: 0,
+    start: 0,
   },
   dash: {
     position: 'absolute',
@@ -552,7 +552,7 @@ const es = StyleSheet.create({
   cameraChip: {
     position: 'absolute',
     top: 7,
-    left: 7,
+    left: 7, // rtl-ok: part of the drawing
     backgroundColor: 'rgba(255,255,255,0.72)',
     borderRadius: 4,
     paddingHorizontal: 5,
@@ -704,6 +704,6 @@ const st = StyleSheet.create({
   stampEmoji: {},
   stampLabel: { fontWeight: '700', color: '#9E8B7A', letterSpacing: 0.4 },
   postmark: { position: 'relative' },
-  ring: { position: 'absolute', borderWidth: 1.2, top: 0, left: 0 },
+  ring: { position: 'absolute', borderWidth: 1.2, top: 0, start: 0 },
   dash: { position: 'absolute', height: 1.5, borderRadius: 1 },
 });

@@ -21,7 +21,7 @@ import {
   WallImage,
 } from './wallItemShared.tsx';
 import { ContextThreadView } from '../ContextThreadView.tsx';
-import type { DiscoveryProjection } from '../../types/wallProjection.ts';
+import type { DiscoveryProjection } from '../../types/wallProjection.ts'; import { tr } from '../../../../i18n/index.ts';
 
 export function DiscoveryWallItem({ projection }: { projection: DiscoveryProjection }) {
   const media = projection.media?.[0];
@@ -30,7 +30,7 @@ export function DiscoveryWallItem({ projection }: { projection: DiscoveryProject
       <View style={s.ribbon} accessible accessibilityRole="text">
         <Compass size={icon.s14} color={color.deep} />
         <Text style={s.ribbonText} numberOfLines={1}>
-          Discovered for you
+          {tr('discovery.discoveredForYou')}
         </Text>
       </View>
       <Text style={s.reason} numberOfLines={2}>

@@ -24,7 +24,7 @@ import {
   tripToMapObjects,
 } from '../tripMapModel.ts';
 import type { TripMapSource, TripStop } from '../tripMapModel.ts';
-import { RENDERING_PRIORITY, isRenderable, precisionRank } from '../../../../types/mapObjects.ts';
+import { RENDERING_PRIORITY, isRenderable, precisionRank } from '../../../../types/mapObjects.ts'; import { setActiveLocale } from '../../../../i18n/core.ts';
 
 const NOW = '2026-08-31T18:00:00.000Z';
 
@@ -247,6 +247,21 @@ test('a saved idea on the path is PROPOSED, capped, and flagged as an insertion'
 
   const change = acceptProposal(proposal, NOW);
   assert.deepEqual(change.insertions.map((s) => s.id), ['idea-near']);
+});
+
+test('the map names the kind of a saved place in the language of the app, and an accepted one is stored by its code', () => {
+  setActiveLocale('vi', { codes: { coffee_shop: 'quán cà phê' } });
+  try {
+    const stops = [stop({ id: 'a', orderIndex: 0, lng: 108.200 }), stop({ id: 'b', orderIndex: 1, lng: 108.210 })];
+    const savedIdeas = [{ id: 'idea', title: 'Cộng', lat: 16.06, lng: 108.2051, subtitle: 'coffee_shop' }];
+    const shown = tripToMapObjects({ tripId: 't1', stops, savedIdeas }).find((o) => o.payload.role === 'saved_idea');
+    assert.equal(shown?.subtitle, 'quán cà phê');
+    // The Trip map writes the subtitle of an accepted idea into the plan item (app/map/index.tsx).
+    const accepted = acceptProposal(optimizeToday(stops, { now: NOW, origin: { lat: 16.06, lng: 108.199 }, savedIdeas }), NOW);
+    assert.deepEqual(accepted.insertions.map((s) => s.subtitle), ['coffee_shop']);
+  } finally {
+    setActiveLocale('en', null);
+  }
 });
 
 test('arrived stops are a frozen prefix and skipped stops are excluded untouched', () => {

@@ -12,7 +12,7 @@ import { CachedImage } from '../CachedImage.tsx';
 import { useEntityHeaderImage } from '../../hooks/useEntityHeaderImage.ts';
 import { color, space, radius, shadow, typography, layout } from '../../theme/tokens.ts';
 import { tripStatusColor, tripStatusLabel, deriveTripDisplayStatus } from '../../lib/tripStatus.ts';
-import { formatTripDateRange } from '../../lib/tripDateFormat.ts';
+import { formatTripDateRange } from '../../lib/tripDateFormat.ts'; import { placeWithCountry, tr } from '../../i18n/index.ts';
 
 export interface TripCardProps {
   id: string;
@@ -36,9 +36,9 @@ export function TripCard({
   const displayStatus = deriveTripDisplayStatus(status, endDate, timezone);
   const statusColor = tripStatusColor(displayStatus);
   const statusLabel = tripStatusLabel(displayStatus);
-  const destination = destinationCountry
-    ? `${destinationCity}, ${destinationCountry}`
-    : destinationCity;
+  const destination = placeWithCountry(
+    destinationCity, destinationCountry,
+  );
   const dateRange = formatTripDateRange(startDate, endDate);
 
   // Resolves: coverUrl → landmark category fallback (bundled asset).
@@ -93,7 +93,7 @@ export function TripCard({
         {memberCount != null && memberCount > 0 ? (
           <View style={styles.metaRow}>
             <Users size={12} color={color.mute} />
-            <Text style={styles.meta}>{memberCount} member{memberCount !== 1 ? 's' : ''}</Text>
+            <Text style={styles.meta}>{tr('trips.members', { count: memberCount })}</Text>
           </View>
         ) : null}
       </View>
@@ -129,7 +129,7 @@ const styles = StyleSheet.create({
   statusBadge: {
     position: 'absolute',
     top: space.sm,
-    right: space.sm,
+    end: space.sm,
     borderRadius: radius.pill,
     paddingHorizontal: space.sm,
     paddingVertical: 3,

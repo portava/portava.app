@@ -46,7 +46,7 @@ import { ReasonPromptModal } from '../../src/components/ReasonPromptModal';
 import { reportModerationHandoff } from '../../src/services/adminUsers';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../src/services/messagingOwnerRequest';
 import { onDiscoveryScopeChange } from '../../src/services/discoveryViewerScope';
-import { supabase } from '../../src/lib/supabase';
+import { supabase } from '../../src/lib/supabase'; import { formatDateTime } from '../../src/i18n/index.ts';
 
 const STATUS_FILTERS = ['open', 'reviewing', 'actioned', 'dismissed', 'all'] as const;
 type StatusFilter = (typeof STATUS_FILTERS)[number];
@@ -444,7 +444,7 @@ function ModerationQueue({ operator }: ReportQueueProps) {
                   {snapshotState(r.subject_type, r.subject_snapshot)}
                 </Text>
               ) : null}
-              <Text style={s.meta}>{new Date(r.created_at).toLocaleString()}</Text>
+              <Text style={s.meta}>{formatDateTime(r.created_at)}</Text>
               {canInspectReviewRemoval(r) ? (
                 <Pressable style={s.actionBtn} accessibilityRole="button" testID={`modq-review-removal-context-${r.id}`}
                   onPress={() => { void openRemoval(r); }}>
@@ -575,7 +575,7 @@ const s = StyleSheet.create({
   rowTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   reason: { fontSize: 15, fontWeight: '600', color: '#111827', textTransform: 'capitalize' },
   meta: { fontSize: 12, color: '#6B7280' },
-  status: { marginLeft: 'auto', fontSize: 12, fontWeight: '600', color: '#374151' },
+  status: { marginStart: 'auto', fontSize: 12, fontWeight: '600', color: '#374151' },
   details: { fontSize: 13, color: '#374151' },
   snapshot: { fontSize: 13, color: '#111827' },
   snapshotBad: { color: '#B45309' },

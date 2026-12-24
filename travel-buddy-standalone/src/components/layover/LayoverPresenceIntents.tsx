@@ -25,10 +25,10 @@ import {
   setPresenceIntents,
   type PresenceIntentKey,
   type PresenceIntentsRead,
-} from '../../services/layover.ts';
+} from '../../services/layover.ts'; import { tr } from '../../i18n/index.ts';
 
 const LABEL: Record<PresenceIntentKey, string> = {
-  food: 'Food', nightlife: 'Nightlife', shopping: 'Shopping', culture: 'Culture', meetups: 'Meetups',
+  food: tr('layover.intentFood'), nightlife: tr('layover.intentNightlife'), shopping: tr('layover.intentShopping'), culture: tr('layover.intentCulture'), meetups: tr('layover.intentMeetups'),
 };
 
 /**
@@ -39,15 +39,15 @@ const LABEL: Record<PresenceIntentKey, string> = {
 export function describeIntentCounts(counts: Record<PresenceIntentKey, number | null> | null): string | null {
   if (!counts) return null;
   const shown = (k: PresenceIntentKey) => { const n = counts[k]; return typeof n === 'number' && n >= PRESENCE_INTENT_MIN_K; };
-  const parts = PRESENCE_INTENT_KEYS.filter(shown).map((k) => `${counts[k]} open to ${LABEL[k].toLowerCase()}`);
+  const parts = PRESENCE_INTENT_KEYS.filter(shown).map((k) => tr('layover.openTo', { count: counts[k] ?? 0, label: LABEL[k].toLowerCase() }));
   return parts.length > 0 ? parts.join(' · ') : null;
 }
 
 /** What the "others" line says when there are no counts to show. */
 function othersFallback(read: { counts: unknown; countsWithheld: string | null }): string {
-  if (read.counts !== null) return `Fewer than ${PRESENCE_INTENT_MIN_K} people here have said they’re open to any of these.`;
-  if (read.countsWithheld === 'roster_visible') return 'What others are open to isn’t shown while the people here are listed by name.';
-  return 'Share your city to see what others here are open to.';
+  if (read.counts !== null) return tr('layover.fewerThanPeopleHereHaveSaidTheyre', { presenceIntentMinK: PRESENCE_INTENT_MIN_K });
+  if (read.countsWithheld === 'roster_visible') return tr('layover.whatOthersOpenIsntShownWhilePeople');
+  return tr('layover.shareCitySeeWhatOthersHereOpen');
 }
 
 interface Props {
@@ -91,7 +91,7 @@ export function LayoverPresenceIntents({ sessionId, canEdit }: Props) {
       <View style={styles.box} testID="layover-intents-unavailable">
         <Text style={styles.body}>{read.message}</Text>
         <Pressable onPress={() => void load()} accessibilityRole="button" testID="layover-intents-retry">
-          <Text style={styles.link}>Try again</Text>
+          <Text style={styles.link}>{tr('common.tryAgain')}</Text>
         </Pressable>
       </View>
     );
@@ -103,8 +103,8 @@ export function LayoverPresenceIntents({ sessionId, canEdit }: Props) {
 
   return (
     <View style={styles.box} testID="layover-intents">
-      <Text style={styles.head}>What are you open to?</Text>
-      <Text style={styles.hint}>Others here see only how many people are open to each — never who.</Text>
+      <Text style={styles.head}>{tr('layover.whatOpen')}</Text>
+      <Text style={styles.hint}>{tr('layover.othersHereSeeOnlyHowManyPeople')}</Text>
       {canEdit ? (
         <View style={styles.chipRow}>
           {PRESENCE_INTENT_KEYS.map((k) => {
@@ -126,7 +126,7 @@ export function LayoverPresenceIntents({ sessionId, canEdit }: Props) {
       ) : null}
       {canEdit && dirty ? (
         <Pressable style={[styles.btn, busy && styles.btnBusy]} onPress={() => void save()} disabled={busy} accessibilityRole="button" testID="layover-intents-save">
-          <Text style={styles.btnText}>{busy ? 'Saving…' : picked.length === 0 ? 'Stop sharing what I’m open to' : 'Share what I’m open to'}</Text>
+          <Text style={styles.btnText}>{busy ? tr('common.saving') : picked.length === 0 ? tr('layover.stopSharingWhatImOpen') : tr('layover.shareWhatImOpen')}</Text>
         </Pressable>
       ) : null}
       {notice ? <Text style={styles.notice} testID="layover-intents-notice">{notice}</Text> : null}

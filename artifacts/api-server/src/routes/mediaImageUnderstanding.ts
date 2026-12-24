@@ -2,7 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
-import { checkRateLimit } from "../lib/rateLimit.js";
+import { checkRateLimit } from "../lib/rateLimit.js"; import { requestLocale } from "../i18n/index.js"; import { disclosureForReader } from "../services/media/mediaTexts.js";
 import { readFlagState } from "../lib/capability/schemaCapability.js";
 import { imageUnderstandingPolicy, withImageUnderstandingSignal } from "../lib/media/vendors/imageUnderstandingContract.js";
 import { createImageUnderstandingProvider, readImageUnderstandingArtifact, sourceForImageUnderstandingAttachment } from "../lib/media/vendors/imageUnderstandingProvider.js";
@@ -38,7 +38,7 @@ export function createMediaImageUnderstandingRouter(env: NodeJS.ProcessEnv = pro
     if (!auth) return;
     res.setHeader("Cache-Control", "private, no-store");
     try {
-      res.json(await withImageUnderstandingSignal(() => availableProcessing(auth.client, env, auth.user.id), AbortSignal.timeout(10000)));
+      res.json(disclosureForReader(requestLocale(req), await withImageUnderstandingSignal(() => availableProcessing(auth.client, env, auth.user.id), AbortSignal.timeout(10000))));
     } catch { sendError(res, "degraded_unavailable", "Image understanding status is unavailable."); }
   }));
   router.get("/media/image-understanding/:postMediaId/consent", asyncHandler(async (req, res) => {
@@ -66,7 +66,7 @@ export function createMediaImageUnderstandingRouter(env: NodeJS.ProcessEnv = pro
         return { postMediaId: id.data, sourceVersion: source.sourceVersion, mediaType: source.mediaType, processing, consent };
       }, AbortSignal.timeout(10000));
       if (!status) return sendError(res, "not_found");
-      res.json(status);
+      res.json({ ...status, processing: disclosureForReader(requestLocale(req), status.processing) });
     } catch { sendError(res, "degraded_unavailable", "Image understanding status is unavailable."); }
   }));
   router.get("/media/image-understanding/:postMediaId", asyncHandler(async (req, res) => {

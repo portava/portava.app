@@ -16,7 +16,7 @@ import { navigateToProfile } from '../src/lib/navigateToProfile';
 import { getMyFollowers, getUserFollowers } from '../src/services/follows';
 import type { FollowUser } from '../src/services/follows';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../src/hooks/useNavBarCollapse';
+import { NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { tr } from '../src/i18n/index.ts';
 
 export default function FollowersScreen() {
   const { userId, title } = useLocalSearchParams<{ userId?: string; title?: string }>();
@@ -52,23 +52,23 @@ function FollowersList({userId,title}: {userId?: string;title?: string}) {
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <AppHeader variant="detail" title={title ? `${title}'s Followers` : 'Followers'} onBack={router.back} />
+      <AppHeader variant="detail" title={title ? tr('circle.sFollowers', { title }) : tr('common.followers')} onBack={router.back} />
       {loading ? (
         <View style={s.center}>
           <ActivityIndicator color={color.signal} />
         </View>
       ) : loadError ? (
         <View style={s.center} testID="followers-error">
-          <Text style={s.empty}>Followers could not be loaded</Text>
-          <Pressable onPress={() => void load()} accessibilityRole="button" accessibilityLabel="Try loading followers again">
-            <Text style={s.retry}>Try again</Text>
+          <Text style={s.empty}>{tr('circle.followersCouldNotLoaded')}</Text>
+          <Pressable onPress={() => void load()} accessibilityRole="button" accessibilityLabel={tr('circle.tryLoadingFollowersAgain2')}>
+            <Text style={s.retry}>{tr('common.tryAgain')}</Text>
           </Pressable>
         </View>
       ) : users.length === 0 ? (
         <View style={s.center}>
           <Users size={32} color={color.haze} />
-          <Text style={s.empty}>No followers yet</Text>
-          <Text style={s.emptySub}>{userId ? 'People who follow them will appear here.' : 'People who follow you will appear here.'}</Text>
+          <Text style={s.empty}>{tr('circle.noFollowersYet')}</Text>
+          <Text style={s.emptySub}>{userId ? tr('circle.peopleWhoFollowThemWillAppearHere') : tr('circle.peopleWhoFollowWillAppearHere')}</Text>
         </View>
       ) : (
         <FlatList
@@ -92,7 +92,7 @@ function FollowersList({userId,title}: {userId?: string;title?: string}) {
                 <View style={{ flex: 1 }}>
                   <View style={s.nameRow}>
                     <Text style={s.name} numberOfLines={1}>
-                      {shown ?? 'Unknown'}
+                      {shown ?? tr('common.unknown')}
                     </Text>
                     {item.isOfficial ? <OfficialBadge size="sm" /> : null}
                   </View>

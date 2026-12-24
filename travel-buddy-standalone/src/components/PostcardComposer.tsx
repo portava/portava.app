@@ -60,7 +60,7 @@ import {
   STAMP_OVERLAY_SCALE_STEP,
   STAMP_OVERLAY_STYLES,
   type StampOverlayDraft,
-} from '../lib/stampOverlay.ts';
+} from '../lib/stampOverlay.ts'; import { ltrBox } from '../i18n/direction.ts';
 
 type Phase = 'pick' | 'uploading';
 
@@ -78,9 +78,9 @@ interface PickedAsset {
 }
 
 const VISIBILITIES: { key: PostcardVisibility; label: string }[] = [
-  { key: 'public',   label: 'Public' },
-  { key: 'trip_only', label: 'Trip crew only' }, // offered only with a tripId — see `visibilities` below
-  { key: 'private',  label: 'Only me' },
+  { key: 'public',   label: tr('common.public') },
+  { key: 'trip_only', label: tr('memories.tripCrewOnly') }, // offered only with a tripId — see `visibilities` below
+  { key: 'private',  label: tr('memories.onlyMe') },
 ];
 
 interface Props {
@@ -175,13 +175,13 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
       if (!assetRecoveryActive.current || !owner?.isCurrent()) { releaseDraftPreview(uri); return; }
       restoredPreview.current = uri;
       draft.setValue(previous => previous.asset === saved ? { ...previous, asset: { ...saved, uri } } : previous);
-    }).catch(() => setError('Saved media could not be restored. Your caption is kept; select the media again.'));
+    }).catch(() => setError(tr('memories.savedMediaCouldNotRestoredCaptionKept')));
   }, [draft.ready, draft.value.asset, draft.setValue, userId, owner, visible, recoveringUpload, phase]);
 
   async function pickPostcardMedia() {
     const version = ++selectionVersion.current;
     const assets = await pickMedia({
-      title: asset ? 'Replace media' : 'Add media',
+      title: asset ? tr('memories.replaceMedia') : tr('memories.addMedia'),
       mediaTypes: ['images', 'videos'],
       videoMaxDuration: 60,
     });
@@ -259,19 +259,19 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
     const uploadJob = discarded.uploadJobId ? (await (await getPostcardUploadQueue()).list()).find(job => job.id === discarded.uploadJobId) : null;
     record(uploadJob?.bytesUploaded ? 'post_discarded_after_upload' : 'discarded_draft');
     if (owner) await discardDraftAsset(discarded.asset?.recoveryUri ?? discarded.asset?.uri, owner.ownerId).catch(() => {
-      setError('Draft text was discarded. Its local media could not be removed yet.');
+      setError(tr('memories.draftTextDiscardedLocalMediaCouldNot'));
     });
     resetUpload(); onClose();
-    } catch { setError('Draft could not be discarded. Your saved copy is kept; try again.'); }
+    } catch { setError(tr('memories.draftCouldNotDiscardedSavedCopyKept')); }
     finally { discarding.current = false; }
   }
   function handleClose() {
     selectionVersion.current++;
     if (phase === 'uploading') {
-      Alert.alert('Upload in progress', 'Keep your draft or continue posting.', [
-        { text: 'Keep uploading', style: 'cancel' },
-        ...(isResumableMediaUploadEnabled() ? [{ text: 'Continue in background', onPress: () => { draft.leave(); stopWatchingQueue(); onClose(); } }] : []),
-        { text: 'Cancel upload and keep draft', onPress: () => { void cancelUpload().then(() => { draft.leave(); onClose(); }); } },
+      Alert.alert(tr('memories.uploadInProgress'), tr('memories.keepDraftContinuePosting'), [
+        { text: tr('memories.keepUploading'), style: 'cancel' },
+        ...(isResumableMediaUploadEnabled() ? [{ text: tr('memories.continueInBackground'), onPress: () => { draft.leave(); stopWatchingQueue(); onClose(); } }] : []),
+        { text: tr('memories.cancelUploadKeepDraft'), onPress: () => { void cancelUpload().then(() => { draft.leave(); onClose(); }); } },
       ]);
       return;
     }
@@ -291,7 +291,7 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
     // Always validate MIME type — reject unsupported formats immediately.
     const mimeValidation = validatePostcardMedia(mimeType, fileSizeBytes > 0 ? fileSizeBytes : 1);
     if (!mimeValidation.ok && mimeValidation.reason === 'mime') {
-      Alert.alert('Cannot use this file', mimeValidation.message);
+      Alert.alert(tr('memories.cannotUseThisFile'), mimeValidation.message);
       return;
     }
 
@@ -300,7 +300,7 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
     if (fileSizeBytes > 0) {
       const sizeValidation = validatePostcardMedia(mimeType, fileSizeBytes);
       if (!sizeValidation.ok) {
-        Alert.alert('Cannot use this file', sizeValidation.message);
+        Alert.alert(tr('memories.cannotUseThisFile'), sizeValidation.message);
         return;
       }
     }
@@ -317,14 +317,14 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
         { surface: 'postcard' },
       );
       if (!durationValidation.ok) {
-        Alert.alert('Cannot use this video', durationValidation.message);
+        Alert.alert(tr('memories.cannotUseThisVideo'), durationValidation.message);
         return;
       }
     }
 
     if (!owner?.isCurrent()) return;
     let localUri: string;
-    try { localUri = await preserveDraftAsset(picked.uri, owner); } catch { setError('Media could not be saved on this device. Free some storage and try again.'); return; }
+    try { localUri = await preserveDraftAsset(picked.uri, owner); } catch { setError(tr('memories.mediaCouldNotSavedDeviceFreeSome')); return; }
     if (version !== selectionVersion.current || !assetRecoveryActive.current || !owner.isCurrent()) {
       await discardDraftAsset(localUri, owner.ownerId).catch(() => {});
       return;
@@ -368,7 +368,7 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
       if (attempt !== uploadAttempt.current || !owner.isCurrent()) return;
       publicationRequested.current = false;
       record('upload_failed', 'storage');
-      setError('Could not save this upload on your device. Check available storage and try again.');
+      setError(tr('memories.couldNotSaveUploadDeviceCheckAvailable'));
       setPhase('pick');
     }
   }
@@ -452,13 +452,13 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
     if (!job) {
       if (attempt !== uploadAttempt.current || !owner.isCurrent()) return;
       publicationRequested.current = false;
-      setError('Please sign in to continue');
+      setError(tr('memories.pleaseSignContinue2'));
       setPhase('pick');
       return;
     }
     if (attempt !== uploadAttempt.current || !owner.isCurrent()) { await queue.cancel(job.id); return; }
     draft.setValue(previous => ({ ...previous, uploadJobId: job.id }));
-    if (!await draft.persist()) { await queue.cancel(job.id); throw new Error('Draft save failed'); }
+    if (!await draft.persist()) { await queue.cancel(job.id); throw new Error('Draft save failed'); } // i18n-ignore: caught in handlePost, which says it in its own words
     if (attempt !== uploadAttempt.current || !owner.isCurrent()) { await queue.cancel(job.id); return; }
     if (!screenActive.current) {
       // The app owns this queued job. Only a visible visit can consume its result.
@@ -496,7 +496,7 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
           // Reconcile an already finished job without replaying a previous visit's success.
           if (!reopening || !snapshot) {
             onSuccess();
-            if (warning) Alert.alert('Posted without stamp', warning);
+            if (warning) Alert.alert(tr('memories.postedWithoutStamp'), warning);
           }
         });
         return;
@@ -507,13 +507,13 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
         stopWatchingQueue();
         publicationRequested.current = false;
         resetUpload();
-        setError(e.job.lastError ?? 'Upload failed');
+        setError(e.job.lastError ?? tr('memories.uploadFailed'));
         return;
       }
       publicationRequested.current = true;
       setPhase('uploading');
       if (typeof e.progress === 'number') setProgress(e.progress);
-      if (e.paused || e.job.retryable) setError(e.job.lastError ?? 'Upload paused. Reopen this draft to retry.');
+      if (e.paused || e.job.retryable) setError(e.job.lastError ?? tr('memories.uploadPausedReopenDraftRetry'));
     };
     const unsubscribe = queue.subscribe(receive);
     queueUnsubRef.current = unsubscribe;
@@ -530,7 +530,7 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
     }
     if (!current() || settled) return;
     void queue.resumePending().catch(() => {
-      if (current() && !settled) setError('Upload paused. Reopen this draft to retry.');
+      if (current() && !settled) setError(tr('memories.uploadPausedReopenDraftRetry'));
     });
   }
 
@@ -538,12 +538,12 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
     stopWatchingQueue();
     setPhase('pick');
     setRecoveringUpload(true);
-    setError('Saved upload could not be read. Check it again before editing.');
+    setError(tr('memories.savedUploadCouldNotReadCheckAgain'));
   }
 
   const checkingJob = phase === 'pick' && recoveringUpload && !!draft.value.uploadJobId;
-  const visLabel = VISIBILITIES.find((v) => v.key === visibility)?.label ?? 'Public';
-  const cityLabel = place?.country ? `${place.name}, ${place.country}` : place?.name ?? 'Search for a city';
+  const visLabel = VISIBILITIES.find((v) => v.key === visibility)?.label ?? tr('common.public');
+  const cityLabel = (place && placeWithCountry(place.name, place.country)) || tr('memories.searchForACity');
   const progressPct = Math.round(progress * 100);
   const editorLayout =
     stampOverlay && previewSize
@@ -560,19 +560,19 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
       <View style={[s.root, { paddingTop: insets.top }]}>
         {/* Header */}
         <View style={s.header}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close postcard composer" style={s.headerBtn} onPress={handleClose} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('memories.closePostcardComposer')} style={s.headerBtn} onPress={handleClose} hitSlop={8}>
             <X size={22} color={color.ink} />
           </Pressable>
-          <Text style={s.headerTitle}>New Postcard</Text>
+          <Text style={s.headerTitle}>{tr('memories.newPostcard')}</Text>
           {phase === 'pick' && !checkingJob && asset ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Publish postcard"
+              accessibilityLabel={tr('memories.publishPostcard')}
               style={s.postBtn}
               onPress={handlePost}
               disabled={!asset || !draft.ready || recoveringUpload}
             >
-              <Text style={s.postBtnText}>Post</Text>
+              <Text style={s.postBtnText}>{tr('memories.post')}</Text>
             </Pressable>
           ) : (
             <View style={{ width: 60 }} />
@@ -580,7 +580,7 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
         </View>
 
         {draft.error ? <Text accessibilityRole="alert">{draft.error}</Text> : null}
-        {phase === 'pick' && !checkingJob && draft.ready && postcardDraftNonempty(draft.value) ? <Pressable accessibilityRole="button" accessibilityLabel="Discard postcard draft" onPress={() => void discardDraft()}><Text>Discard draft</Text></Pressable> : null}
+        {phase === 'pick' && !checkingJob && draft.ready && postcardDraftNonempty(draft.value) ? <Pressable accessibilityRole="button" accessibilityLabel={tr('memories.discardPostcardDraft')} onPress={() => void discardDraft()}><Text>{tr('memories.discardDraft')}</Text></Pressable> : null}
         {checkingJob && (
           <View style={s.uploadingWrap}>
             {error ? (
@@ -590,10 +590,10 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
                   setError(null);
                   setRecoveryAttempt(attempt => attempt + 1);
                 }}>
-                  <Text style={s.stampAddText}>Check saved upload again</Text>
+                  <Text style={s.stampAddText}>{tr('memories.checkSavedUploadAgain')}</Text>
                 </Pressable>
               </>
-            ) : <Text accessibilityLiveRegion="polite" style={s.uploadingTitle}>Checking saved upload…</Text>}
+            ) : <Text accessibilityLiveRegion="polite" style={s.uploadingTitle}>{tr('memories.checkingSavedUpload')}</Text>}
           </View>
         )}
         {phase === 'pick' && !checkingJob && (
@@ -612,7 +612,7 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
             {/* Preview or picker */}
             {asset ? (
               <View
-                style={s.previewWrap}
+                style={[s.previewWrap, ltrBox()]}
                 onLayout={(e) => {
                   const { width, height } = e.nativeEvent.layout;
                   setPreviewSize((prev) =>
@@ -645,7 +645,7 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
                         {...panResponder.panHandlers}
                         style={{
                           position: 'absolute',
-                          left: editorLayout.left - 10,
+                          left: editorLayout.left - 10, // rtl-ok: on the photo
                           top: editorLayout.top - 10,
                           width: editorLayout.size + 20,
                           height: editorLayout.size + 20,
@@ -655,20 +655,20 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
                   </>
                 )}
                 <Pressable style={s.changeBtn} onPress={pickPostcardMedia} hitSlop={8}>
-                  <Text style={s.changeBtnText}>Change</Text>
+                  <Text style={s.changeBtnText}>{tr('common.change')}</Text>
                 </Pressable>
               </View>
             ) : (
               <View style={s.pickerArea}>
-                <Text style={s.pickerHint}>Photo or video (up to 100 MB)</Text>
+                <Text style={s.pickerHint}>{tr('memories.photoVideoUp100Mb')}</Text>
                 <View style={s.pickerBtns}>
                   <Pressable style={s.pickerBtn} onPress={pickPostcardMedia}>
                     <Camera size={28} color={color.signal} />
-                    <Text style={s.pickerBtnText}>Camera</Text>
+                    <Text style={s.pickerBtnText}>{tr('memories.camera')}</Text>
                   </Pressable>
                   <Pressable style={s.pickerBtn} onPress={pickPostcardMedia}>
                     <ImageIcon size={28} color={color.signal} />
-                    <Text style={s.pickerBtnText}>Library</Text>
+                    <Text style={s.pickerBtnText}>{tr('memories.library')}</Text>
                   </Pressable>
                 </View>
               </View>
@@ -678,7 +678,7 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
             {asset && (
               <View style={s.form}>
                 {/* Caption */}
-                <Text style={s.label}>Caption</Text>
+                <Text style={s.label}>{tr('memories.caption')}</Text>
                 <MentionSuggestionList
                   suggestions={mentionSuggestions}
                   loading={mentionLoading}
@@ -690,7 +690,7 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
                   style={s.captionInput}
                   value={caption}
                   onChangeText={setCaption}
-                  placeholder="Where did you go? What did you do?"
+                  placeholder={tr('memories.whereDidGoWhatDidDo')}
                   placeholderTextColor={color.faint}
                   multiline
                   maxLength={2000}
@@ -706,7 +706,7 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
                   text={caption} onInsert={setCaption} maxLength={2000} disabled={!visible || phase !== 'pick'} />
 
                 {/* City — universal canonical location picker */}
-                <Text style={s.label}>City</Text>
+                <Text style={s.label}>{tr('memories.city')}</Text>
                 {layover ? (
                   <View style={s.visSelector} testID="postcard-layover-place" accessible accessibilityRole="text">
                     <View style={s.cityValue}>
@@ -721,7 +721,7 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
                     <Pressable
                       style={s.cityPicker}
                       accessibilityRole="button"
-                      accessibilityLabel={place ? `Change city, ${cityLabel}` : cityLabel}
+                      accessibilityLabel={place ? tr('memories.changeCity', { cityLabel }) : cityLabel}
                       onPress={() => setCityPickerOpen(true)}
                     >
                       <View style={s.cityValue}>
@@ -733,7 +733,7 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
                       {!place && <ChevronDown size={16} color={color.mute} />}
                     </Pressable>
                     {place && (
-                      <Pressable style={s.cityClear} accessibilityRole="button" accessibilityLabel="Clear city" onPress={() => setPlace(null)}>
+                      <Pressable style={s.cityClear} accessibilityRole="button" accessibilityLabel={tr('memories.clearCity')} onPress={() => setPlace(null)}>
                         <X size={16} color={color.mute} />
                       </Pressable>
                     )}
@@ -743,11 +743,11 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
                 {/* Passport stamp — optional overlay placed on the photo */}
                 {!asset.isVideo && (
                   <>
-                    <Text style={s.label}>Passport stamp</Text>
+                    <Text style={s.label}>{tr('memories.passportStamp')}</Text>
                     {!stampOverlay ? (
                       <Pressable style={s.stampAddBtn} accessibilityRole="button" onPress={() => setStampPickerOpen(true)}>
                         <StampIcon size={16} color={color.signal} />
-                        <Text style={s.stampAddText}>Add a stamp (optional)</Text>
+                        <Text style={s.stampAddText}>{tr('memories.addAStampOptional')}</Text>
                       </Pressable>
                     ) : (
                       <View style={s.stampControls}>
@@ -756,13 +756,13 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
                             style={s.stampName}
                             numberOfLines={1}
                             accessible
-                            accessibilityLabel={`${stampOverlay.label}, stamp position`}
-                            accessibilityValue={{ text: `${Math.round(stampOverlay.x * 100)}% from left, ${Math.round(stampOverlay.y * 100)}% from top` }}
+                            accessibilityLabel={tr('memories.stampPosition', { label: stampOverlay.label })}
+                            accessibilityValue={{ text: tr('memories.fromLeftFromTop', { x: Math.round(stampOverlay.x * 100), y: Math.round(stampOverlay.y * 100) }) }}
                             accessibilityActions={[
-                              { name: 'left', label: 'Move stamp left' },
-                              { name: 'right', label: 'Move stamp right' },
-                              { name: 'up', label: 'Move stamp up' },
-                              { name: 'down', label: 'Move stamp down' },
+                              { name: 'left', label: tr('memories.moveStampLeft') },
+                              { name: 'right', label: tr('memories.moveStampRight') },
+                              { name: 'up', label: tr('memories.moveStampUp') },
+                              { name: 'down', label: tr('memories.moveStampDown') },
                             ]}
                             onAccessibilityAction={({ nativeEvent: { actionName } }) => {
                               const dx = actionName === 'left' ? -1 : actionName === 'right' ? 1 : 0;
@@ -773,11 +773,11 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
                               }));
                             }}
                           >{stampOverlay.label}</Text>
-                          <Pressable accessibilityRole="button" accessibilityLabel="Replace stamp" onPress={() => setStampPickerOpen(true)} hitSlop={6}>
-                            <Text style={s.stampAction}>Replace</Text>
+                          <Pressable accessibilityRole="button" accessibilityLabel={tr('memories.replaceStamp')} onPress={() => setStampPickerOpen(true)} hitSlop={6}>
+                            <Text style={s.stampAction}>{tr('memories.replace')}</Text>
                           </Pressable>
-                          <Pressable accessibilityRole="button" accessibilityLabel="Remove stamp" onPress={() => setStampOverlay(null)} hitSlop={6}>
-                            <Text style={[s.stampAction, { color: color.mute }]}>Remove</Text>
+                          <Pressable accessibilityRole="button" accessibilityLabel={tr('memories.removeStamp')} onPress={() => setStampOverlay(null)} hitSlop={6}>
+                            <Text style={[s.stampAction, { color: color.mute }]}>{tr('common.remove')}</Text>
                           </Pressable>
                         </View>
                         <View style={s.stampChipRow}>
@@ -799,8 +799,8 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
                           <Pressable
                             style={s.stampTool}
                             accessibilityRole="button"
-                            accessibilityLabel="Decrease stamp size"
-                            accessibilityValue={{ text: `${Math.round(stampOverlay.scale * 100)}%` }}
+                            accessibilityLabel={tr('memories.decreaseStampSize')}
+                            accessibilityValue={{ text: formatPercent(Math.round(stampOverlay.scale * 100)) }}
                             disabled={stampOverlay.scale <= STAMP_OVERLAY_MIN_SCALE}
                             onPress={() => resizeStamp(-1)}
                             hitSlop={6}
@@ -810,8 +810,8 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
                           <Pressable
                             style={s.stampTool}
                             accessibilityRole="button"
-                            accessibilityLabel="Increase stamp size"
-                            accessibilityValue={{ text: `${Math.round(stampOverlay.scale * 100)}%` }}
+                            accessibilityLabel={tr('memories.increaseStampSize')}
+                            accessibilityValue={{ text: formatPercent(Math.round(stampOverlay.scale * 100)) }}
                             disabled={stampOverlay.scale >= STAMP_OVERLAY_MAX_SCALE}
                             onPress={() => resizeStamp(1)}
                             hitSlop={6}
@@ -822,9 +822,9 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
                           {STAMP_OVERLAY_CORNERS.map((c) => (
                             <Pressable
                               key={c.key}
-                              style={s.stampCorner}
+                              style={[s.stampCorner, ltrBox()]}
                               accessibilityRole="button"
-                              accessibilityLabel={`Move stamp, ${c.label}`}
+                              accessibilityLabel={tr('memories.moveStamp', { label: c.label })}
                               accessibilityState={{ selected: stampOverlay.x === c.x && stampOverlay.y === c.y }}
                               onPress={() => setStampOverlay({ ...stampOverlay, x: c.x, y: c.y })}
                               hitSlop={4}
@@ -833,14 +833,14 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
                             </Pressable>
                           ))}
                         </View>
-                        <Text style={s.stampHint}>Drag the stamp on the photo or choose a corner.</Text>
+                        <Text style={s.stampHint}>{tr('memories.dragStampPhotoChooseCorner')}</Text>
                       </View>
                     )}
                   </>
                 )}
 
                 {/* Visibility */}
-                <Text style={s.label}>Visibility</Text>
+                <Text style={s.label}>{tr('memories.visibility')}</Text>
                 <Pressable
                   style={s.visSelector}
                   onPress={() => setShowVis((v) => !v)}
@@ -874,7 +874,7 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
           <View style={s.uploadingWrap}>
             <ActivityIndicator size="large" color={color.signal} />
             <Text style={s.uploadingTitle}>
-              {progressPct < 5 ? 'Preparing upload…' : `Uploading ${progressPct}%`}
+              {progressPct < 5 ? tr('memories.preparingUpload') : tr('memories.uploading', { progressPct })}
             </Text>
 
             {/* Progress bar */}
@@ -887,7 +887,7 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
               style={s.cancelUploadBtn}
               onPress={() => { void cancelUpload(); }}
             >
-              <Text style={s.cancelUploadText}>Cancel</Text>
+              <Text style={s.cancelUploadText}>{tr('common.cancel')}</Text>
             </Pressable>
           </View>
         )}
@@ -895,7 +895,7 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
             Nearby / Recent suggestions. Renders its own transparent Modal. */}
         <GlobalPlacePicker
           visible={cityPickerOpen}
-          title="Where was this?"
+          title={tr('memories.whereWasThis')}
           mode="city"
           usedFor="postcard_location"
           onSelect={(selected) => {
@@ -927,10 +927,10 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
 /** Dot position inside the little corner-preset buttons. */
 function cornerDotPos(key: string): { top?: number; bottom?: number; left?: number; right?: number } {
   switch (key) {
-    case 'tl': return { top: 3, left: 3 };
-    case 'tr': return { top: 3, right: 3 };
-    case 'bl': return { bottom: 3, left: 3 };
-    default: return { bottom: 3, right: 3 };
+    case 'tl': return { top: 3, left: 3 }; // rtl-ok: the photo's corners
+    case 'tr': return { top: 3, right: 3 }; // rtl-ok: the photo's corners
+    case 'bl': return { bottom: 3, left: 3 }; // rtl-ok: the photo's corners
+    default: return { bottom: 3, right: 3 }; // rtl-ok: the photo's corners
   }
 }
 
@@ -938,14 +938,14 @@ function cornerDotPos(key: string): { top?: number; bottom?: number; left?: numb
 function stampOverlayErrorMessage(code?: string): string {
   switch (code) {
     case 'stamp_not_eligible':
-      return "You haven't earned that stamp for this location yet, so the postcard was posted without it.";
+      return tr('memories.youHaventEarnedStampLocationYetSo');
     case 'stamp_unavailable':
-      return 'That stamp is no longer available, so the postcard was posted without it.';
+      return tr('memories.thatStampNoLongerAvailableSoPostcard');
     case 'stamp_overlay_images_only':
     case 'stamp_overlay_not_supported':
-      return 'Stamps can only be placed on photos, so the postcard was posted without one.';
+      return tr('memories.stampsCanOnlyPlacedPhotosSoPostcard');
     default:
-      return 'The stamp could not be added, so the postcard was posted without it.';
+      return tr('memories.theStampCouldNotAddedSoPostcard');
   }
 }
 
@@ -981,7 +981,7 @@ const s = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.25)',
   },
   changeBtn: {
-    position: 'absolute', top: 10, right: 10,
+    position: 'absolute', top: 10, right: 10, // rtl-ok: on the photo
     backgroundColor: 'rgba(0,0,0,0.55)',
     borderRadius: radius.pill, paddingHorizontal: 14, paddingVertical: 6,
   },
@@ -1016,7 +1016,7 @@ const s = StyleSheet.create({
   visSelectorText: { ...t.body, color: color.ink },
   cityPicker: { flex: 1, height: '100%', flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.md },
   cityClear: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  cityValue: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flex: 1, marginRight: space.sm },
+  cityValue: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flex: 1, marginEnd: space.sm },
   cityValueText: { flexShrink: 1 },
   cityPlaceholder: { color: color.faint },
   visDropdown: {
@@ -1082,4 +1082,4 @@ const s = StyleSheet.create({
 
 // §37 MD282 (census-media §37): device video compression seam. Imported at the TAIL so the
 // lines census-media cites in this file do not move; ESM hoists imports.
-import { compressVideoForUpload } from '../services/media/videoCompression.ts';
+import { compressVideoForUpload } from '../services/media/videoCompression.ts'; import { formatPercent, placeWithCountry, tr } from '../i18n/index.ts';

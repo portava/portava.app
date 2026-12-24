@@ -13,7 +13,7 @@ import { OpenPostStop } from './OpenPostStop.tsx';
 import { color, space, radius, shadow, typography, layout } from '../../theme/tokens.ts';
 import { VerifiedStamp } from '../ui/VerifiedStamp.tsx';
 import { OfficialBadge } from '../OfficialBadge.tsx';
-import { FeaturedBadge } from '../FeaturedBadge.tsx';
+import { FeaturedBadge } from '../FeaturedBadge.tsx'; import { codeText, isolate, tr } from '../../i18n/index.ts';
 
 export type PostCardType = 'post' | 'question' | 'hidden_gem' | 'itinerary' | 'plan' | 'discovery_message';
 
@@ -80,10 +80,10 @@ export interface PostCardProps {
 
 const TYPE_BADGE: Record<PostCardType, { label: string; bg: string; fg: string } | null> = {
   post:              null,
-  question:          { label: 'QUESTION',    bg: '#EFE7FA', fg: '#7A4DBF' },
-  hidden_gem:        { label: 'HIDDEN GEM',  bg: '#E3F1EA', fg: '#2E7D5B' },
-  itinerary:         { label: 'ITINERARY',   bg: '#E2EDF0', fg: '#0A3D4A' },
-  plan:              { label: 'OPEN PLAN',   bg: '#E3F1EA', fg: '#2E7D5B' },
+  question:          { label: tr('memories.question'),    bg: '#EFE7FA', fg: '#7A4DBF' },
+  hidden_gem:        { label: tr('memories.hiddenGem'),  bg: '#E3F1EA', fg: '#2E7D5B' },
+  itinerary:         { label: tr('memories.itinerary'),   bg: '#E2EDF0', fg: '#0A3D4A' },
+  plan:              { label: tr('memories.openPlan'),   bg: '#E3F1EA', fg: '#2E7D5B' },
   discovery_message: null,
 };
 
@@ -118,7 +118,7 @@ export function PostCard({
       ) : null}
 
       <View style={styles.body}>
-        {captionNode || displayText ? null : <OpenPostStop label="Open post" onOpen={onPress} />}
+        {captionNode || displayText ? null : <OpenPostStop label={tr('memories.openPost')} onOpen={onPress} />}
         {/* Featured by Portava badge — rendered above the type badge */}
         {featuredByPortava ? (
           <FeaturedBadge category={featuredByPortava} size="sm" />
@@ -140,7 +140,7 @@ export function PostCard({
             ) : null}
             {authorIsOfficial ? <OfficialBadge size="sm" /> : authorVerified ? <VerifiedStamp size="sm" /> : null}
             {timeAgo ? <Text style={styles.timeAgo}>{timeAgo}</Text> : null}
-            {city ? <Text style={styles.city}>· {city}</Text> : null}
+            {city ? <Text style={styles.city}>· {isolate(city)}</Text> : null}
           </View>
         ) : null)}
 
@@ -149,7 +149,7 @@ export function PostCard({
             with no text has nothing to wrap: its stop is drawn first in the body. */}
         {captionNode || displayText ? (
           <View>
-            <OpenPostStop label={displayText ?? 'Post'} onOpen={onPress} />
+            <OpenPostStop label={displayText ?? tr('memories.postWithoutText')} onOpen={onPress} />
             {captionNode ?? <Text accessible={false} style={styles.text} numberOfLines={4}>{displayText}</Text>}
           </View>
         ) : null}
@@ -162,7 +162,7 @@ export function PostCard({
           <View style={styles.tags}>
             {tags.slice(0, 3).map((tag) => (
               <View key={tag} style={styles.tag}>
-                <Text style={styles.tagText}>{tag}</Text>
+                <Text style={styles.tagText}>{codeText(tag)}</Text>
               </View>
             ))}
           </View>
@@ -173,14 +173,14 @@ export function PostCard({
           <View style={styles.engagementBar}>
             {onLike ? (
               <Pressable style={styles.engagementBtn} onPress={(e) => { e.stopPropagation?.(); onLike(); }} hitSlop={POST_ACTION_TOUCH_PAD}
-                accessibilityRole="button" accessibilityLabel="Stamp" accessibilityState={{ selected: !!likedByMe }}>
+                accessibilityRole="button" accessibilityLabel={tr('memories.stamp')} accessibilityState={{ selected: !!likedByMe }}>
                 <ActionStampIcon active={likedByMe} />
                 {likeCount != null ? <Text style={styles.engagementCount}>{likeCount}</Text> : null}
               </Pressable>
             ) : null}
             {onComment ? (
               <Pressable style={styles.engagementBtn} onPress={(e) => { e.stopPropagation?.(); onComment(); }} hitSlop={POST_ACTION_TOUCH_PAD}
-                accessibilityRole="button" accessibilityLabel="Comment">
+                accessibilityRole="button" accessibilityLabel={tr('common.comment')}>
                 <MessageCircle size={POST_ACTION_ICON_SIZE} color={color.mute} />
                 {commentCount != null ? <Text style={styles.engagementCount}>{commentCount}</Text> : null}
               </Pressable>
@@ -188,7 +188,7 @@ export function PostCard({
             <View style={{ flex: 1 }} />
             {onSave ? (
               <Pressable style={styles.engagementBtn} onPress={(e) => { e.stopPropagation?.(); onSave(); }} hitSlop={POST_ACTION_TOUCH_PAD}
-                accessibilityRole="button" accessibilityLabel={savedByMe ? 'Saved' : 'Save'} accessibilityState={{ selected: !!savedByMe }}>
+                accessibilityRole="button" accessibilityLabel={savedByMe ? tr('memories.saved') : tr('common.save')} accessibilityState={{ selected: !!savedByMe }}>
                 <Bookmark size={POST_ACTION_ICON_SIZE} color={savedByMe ? color.signal : color.mute} fill={savedByMe ? color.signal : 'none'} />
               </Pressable>
             ) : null}

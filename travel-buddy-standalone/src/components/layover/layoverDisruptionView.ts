@@ -34,7 +34,7 @@
  *
  * Pure, so the rule is pinned without a renderer.
  */
-import type { DisruptionAnswer, DisruptionRecovery, RecoveryHelp } from '../../services/layoverDisruption.ts';
+import type { DisruptionAnswer, DisruptionRecovery, RecoveryHelp } from '../../services/layoverDisruption.ts'; import { tr } from '../../i18n/index.ts';
 
 /** The overview member as this client reads it. `null` from the parser = the server sent none. */
 export type OverviewDisruption =
@@ -172,5 +172,5 @@ export function chooseDisruptionView(
 /** The sentence for a server that could not read its own memory. Never "nothing reported". */
 export function serverUnknownSentence(member: OverviewDisruption | null): string {
   const said = member && member.status === 'unknown' ? member.message : null;
-  return said ?? 'Portava could not read this flight\'s disruption history just now, so it cannot say whether a delay or cancellation was reported.';
+  return said ?? tr('layover.portavaCouldNotReadFlightsDisruption');
 }

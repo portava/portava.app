@@ -19,7 +19,7 @@ import {
 } from '../services/livePulse.ts';
 
 import { usePrivateSurfaceKey } from './usePrivateSurfaceKey.ts';
-import { useTripWindowClock } from './useTripWindowClock.ts';
+import { useTripWindowClock } from './useTripWindowClock.ts'; import { tr } from '../i18n/index.ts';
 
 const EMPTY_ITEMS: LivePulseItem[] = [];
 const AUTO_REFRESH_MS = 3 * 60 * 1000; // 3 minutes
@@ -95,7 +95,7 @@ export function useLivePulse(opts: UseLivePulseOptions = {}): UseLivePulseResult
       } else if (result.accessLost) setBatch(undefined);
       setRequest({ scope, loading: false, error: result.ok ? null : result.error });
     } catch {
-      if (active.current === scope && sequence.current === id) setRequest({ scope, loading: false, error: 'Live plans unavailable' });
+      if (active.current === scope && sequence.current === id) setRequest({ scope, loading: false, error: tr('posts.livePlansUnavailable') });
     }
   }, [scope, context, citySlug, lat, lng]);
 

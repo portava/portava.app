@@ -25,7 +25,7 @@
  */
 import { ShieldCheck, PenLine, Sparkles } from 'lucide-react-native';
 import type { StampVerification } from '../../types/models.ts';
-import { PP } from '../../theme/passportTokens.ts';
+import { PP } from '../../theme/passportTokens.ts'; import { tr } from '../../i18n/index.ts';
 
 export interface VerificationPresentation {
   /** The word shown to a person, and spoken by a screen reader. */
@@ -40,9 +40,9 @@ export interface VerificationPresentation {
  * three-way split, and it is asserted rather than left to the reader.
  */
 export const VERIFICATION_META: Record<StampVerification, VerificationPresentation> = {
-  verified: { label: 'Verified', color: '#2E7D5B', Icon: ShieldCheck },
-  reported: { label: 'Self-reported', color: '#B4791F', Icon: PenLine },
-  decorative: { label: 'Decorative', color: PP.inkMuted, Icon: Sparkles },
+  verified: { label: tr('intel.verified'), color: '#2E7D5B', Icon: ShieldCheck },
+  reported: { label: tr('intel.selfReported'), color: '#B4791F', Icon: PenLine },
+  decorative: { label: tr('intel.decorative'), color: PP.inkMuted, Icon: Sparkles },
 };
 
 /**

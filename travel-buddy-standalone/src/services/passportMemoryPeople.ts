@@ -1,5 +1,5 @@
 import { fetchOwnedApi } from './ownedApiRequest.ts';
-import type { MessagingOwnerRequest } from './messagingOwnerRequest.ts';
+import type { MessagingOwnerRequest } from './messagingOwnerRequest.ts'; import { tr } from '../i18n/index.ts';
 
 export type MemoryPeople = { state: 'unlinked' } | { state: 'unavailable'; sourceId?: string } | {
   state: 'ready'; sourceId: string; resolvedSourceId: string;
@@ -23,19 +23,19 @@ async function request(path:string, owner:MessagingOwnerRequest, body?:object): 
   try {
     const response=await fetchOwnedApi(`/api${path}`,{owner,method:body?'POST':'GET',...(body?{body}:{})});
     const data=await response.json();
-    if(!owner.isCurrent())return {ok:false,message:'Your signed-in session changed. Reopen People.'};
-    if(!response.ok)return {ok:false,message:typeof data?.message==='string'?data.message:'People could not be loaded. Try again.'};
+    if(!owner.isCurrent())return {ok:false,message:tr('circle.yourSignedSessionChangedReopenPeople')};
+    if(!response.ok)return {ok:false,message:typeof data?.message==='string'?data.message:tr('circle.peopleCouldNotLoadedTryAgain')};
     return {ok:true,data};
-  }catch{return {ok:false,message:'The result could not be confirmed. Refresh before trying again.'};}
+  }catch{return {ok:false,message:tr('circle.theResultCouldNotConfirmedRefreshBefore')};}
 }
 export async function loadPassportPeople(owner:MessagingOwnerRequest):Promise<Result<PeopleMemory[]>> {
   const result=await request('/me/passport/memories/people',owner);
   if(!result.ok)return result;
-  if(!Array.isArray(result.data?.memories)||result.data.memories.some((r:any)=>!uuid(r?.id)))return {ok:false,message:'People could not be loaded. Try again.'};
+  if(!Array.isArray(result.data?.memories)||result.data.memories.some((r:any)=>!uuid(r?.id)))return {ok:false,message:tr('circle.peopleCouldNotLoadedTryAgain')};
   return {ok:true,data:result.data.memories.map((r:any)=>({id:r.id,title:typeof r.title==='string'?r.title:null,people:parseMemoryPeople(r.people)}))};
 }
 export async function setPassportMemorySource(owner:MessagingOwnerRequest, id:string, memoryId:string|null, expectedMemoryId:string|null):Promise<Result<null>> {
   const result=await request(`/me/passport/memories/${encodeURIComponent(id)}/source`,owner,{memoryId,expectedMemoryId});
   if(!result.ok)return result;
-  return result.data?.memoryId===memoryId ? {ok:true,data:null} : {ok:false,message:'The link could not be confirmed. Refresh before trying again.'};
+  return result.data?.memoryId===memoryId ? {ok:true,data:null} : {ok:false,message:tr('circle.theLinkCouldNotConfirmedRefreshBefore')};
 }

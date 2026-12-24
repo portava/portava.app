@@ -24,7 +24,7 @@ import { MapPin } from 'lucide-react-native';
 import { color, radius, space, typography, avatar, icon } from '../../theme/tokens.ts';
 import { AvatarImage } from '../ui/DisplayMediaImage.tsx';
 import { mayRenderIdentity, type PrivacyClass } from '../../types/mapObjects.ts';
-import type { LocateMemberState } from '../../features/map/presence/locateFriends.ts';
+import type { LocateMemberState } from '../../features/map/presence/locateFriends.ts'; import { tr } from '../../i18n/index.ts';
 
 /** §4: the map chrome is near-black/navy so Portava overlays read above it. */
 const CHROME = '#0B1017';
@@ -80,7 +80,7 @@ export function CheckpointPin({
       onPress={onPress}
       hitSlop={space.md}
       accessibilityRole="button"
-      accessibilityLabel={`Checkpoint: ${label}`}
+      accessibilityLabel={tr('tripLive.checkpoint', { label })}
     >
       {body}
     </Pressable>
@@ -118,7 +118,7 @@ export function ApproximateRing({
   return (
     <View
       testID={testID}
-      accessibilityLabel="Approximate location"
+      accessibilityLabel={tr('tripLive.approximateLocation')}
       style={[
         s.ring,
         {
@@ -189,7 +189,7 @@ export function MemberPresenceMarker({
       onPress={onPress}
       hitSlop={space.sm}
       accessibilityRole="button"
-      accessibilityLabel={member.displayName ?? 'Group member'}
+      accessibilityLabel={member.displayName ?? tr('tripLive.groupMember')}
     >
       {body}
     </Pressable>

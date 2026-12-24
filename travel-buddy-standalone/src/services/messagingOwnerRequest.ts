@@ -2,7 +2,7 @@ import type { Session } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken } from './apiToken.ts';
 import { viewerKeyForToken } from './discoveryViewerScope.ts';
-import { captureObservedOwnerSnapshot, noteObservedLoginChange, type MessagingOwnerRequest } from './observedOwnerSnapshot.ts';
+import { captureObservedOwnerSnapshot, noteObservedLoginChange, type MessagingOwnerRequest } from './observedOwnerSnapshot.ts'; import { tr } from '../i18n/index.ts';
 export type { MessagingOwnerRequest } from './observedOwnerSnapshot.ts';
 
 interface OwnerIdentity {
@@ -86,7 +86,7 @@ export function captureMessagingOwnerRequest(): MessagingOwnerRequest | null {
 }
 
 export function assertMessagingOwnerRequest(request: MessagingOwnerRequest): void {
-  if (!request.isCurrent()) throw new Error('The signed-in messaging session changed.');
+  if (!request.isCurrent()) throw new Error(tr('telegraph.theSignedMessagingSessionChanged'));
 }
 
 /**

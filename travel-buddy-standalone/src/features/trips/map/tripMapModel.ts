@@ -58,7 +58,7 @@ import type {
   TrendState,
 } from '../../../types/mapObjects.ts';
 import { carryLiveState } from '../../map/compass/compassMapModel.ts';
-import type { LatLng } from '../../map/pulse/pulseMapBridge.ts';
+import type { LatLng } from '../../map/pulse/pulseMapBridge.ts'; import { codeText, formatDistance, tr } from '../../../i18n/index.ts';
 
 // ── Shared shapes ──────────────────────────────────────────────────────────────
 
@@ -669,7 +669,7 @@ function buildRationale(
     return [
       {
         factor: 'distance',
-        text: 'Today already reads as the best order — nothing to change.',
+        text: tr('itinerary.todayAlreadyReadsBestOrderNothingChange'),
         stopIds: [],
       },
     ];
@@ -688,7 +688,7 @@ function buildRationale(
         if (saved <= 1e-6) break;
         lines.push({
           factor,
-          text: `Saves about ${saved.toFixed(1)} km of moving around.`,
+          text: tr('itinerary.savesAboutMovingAround', { distance: formatDistance(saved.toFixed(1), 'km') }),
           stopIds,
         });
         break;
@@ -696,42 +696,42 @@ function buildRationale(
       case 'reservation_times':
         lines.push({
           factor,
-          text: `Keeps ${stopIds.length} booked time${stopIds.length === 1 ? '' : 's'} exactly where ${stopIds.length === 1 ? 'it is' : 'they are'}.`,
+          text: tr('itinerary.keepsBookedTimesExactlyWhereThey', { count: stopIds.length }),
           stopIds,
         });
         break;
       case 'event_schedules':
         lines.push({
           factor,
-          text: `Works around ${stopIds.length} scheduled event${stopIds.length === 1 ? '' : 's'}.`,
+          text: tr('itinerary.worksAroundScheduledEvents', { count: stopIds.length }),
           stopIds,
         });
         break;
       case 'live_conditions':
         lines.push({
           factor,
-          text: 'Moves around what is busy right now, based on current observations.',
+          text: tr('itinerary.movesAroundWhatBusyRightNowBased'),
           stopIds,
         });
         break;
       case 'closing_times':
         lines.push({
           factor,
-          text: 'Puts places that close earlier before the ones that stay open.',
+          text: tr('itinerary.putsPlacesCloseEarlierBeforeOnesStay'),
           stopIds,
         });
         break;
       case 'crew_position':
         lines.push({
           factor,
-          text: 'Brings stops near your crew forward.',
+          text: tr('itinerary.bringsStopsNearCrewForward'),
           stopIds,
         });
         break;
       case 'saved_ideas':
         lines.push({
           factor,
-          text: `Suggests adding ${info.insertions.length} saved idea${info.insertions.length === 1 ? '' : 's'} that is barely a detour.`,
+          text: tr('itinerary.suggestsAddingSavedIdeasBarelyDetour', { count: info.insertions.length }),
           stopIds,
         });
         break;
@@ -739,8 +739,8 @@ function buildRationale(
         lines.push({
           factor,
           text: info.weather?.summary
-            ? `Shifts outdoor stops later — ${info.weather.summary}.`
-            : 'Shifts outdoor stops away from the worst of the weather.',
+            ? tr('itinerary.shiftsOutdoorStopsLater', { summary: info.weather.summary })
+            : tr('itinerary.shiftsOutdoorStopsAwayFromWorstWeather'),
           stopIds,
         });
         break;
@@ -750,7 +750,7 @@ function buildRationale(
   if (lines.length === 0) {
     lines.push({
       factor: 'distance',
-      text: 'Reorders the day without changing any fixed time.',
+      text: tr('itinerary.reordersDayWithoutChangingAnyFixedTime'),
       stopIds: [],
     });
   }
@@ -925,7 +925,7 @@ export function tripToMapObjects(
       kind: 'trip_stop',
       geometry: point(l.lat, l.lng),
       title: l.title,
-      subtitle: l.subtitle ?? 'Home base',
+      subtitle: l.subtitle ?? tr('itinerary.homeBase'),
       privacyClass: narrow(l.privacyClass, 'place_level'),
       renderingPriority: RENDERING_PRIORITY.selected_destination,
       interaction: { actions: ['navigate', 'meet_here'], opensSheet: true },
@@ -982,7 +982,7 @@ export function tripToMapObjects(
       },
       payload: { tripId: source.tripId, sourceId: idea.id, role: 'saved_idea' },
     };
-    if (idea.subtitle != null) obj.subtitle = idea.subtitle;
+    if (idea.subtitle != null) obj.subtitle = codeText(idea.subtitle); // the idea itself keeps the code: an accepted one is stored with it
     applyLive(obj, idea.live);
     out.push(obj);
   }
@@ -1043,8 +1043,8 @@ export function tripToMapObjects(
       id: `route:${r.id}`,
       kind: TRIP_ROUTE_MAP_KIND,
       geometry,
-      title: r.title ?? 'Route',
-      subtitle: r.isApproximated ? 'Estimated route' : undefined,
+      title: r.title ?? tr('itinerary.route'),
+      subtitle: r.isApproximated ? tr('itinerary.estimatedRoute') : undefined,
       privacyClass: narrow(undefined, 'place_level'),
       renderingPriority: r.active
         ? RENDERING_PRIORITY.active_navigation

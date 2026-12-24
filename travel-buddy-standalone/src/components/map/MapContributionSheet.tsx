@@ -85,7 +85,7 @@ import {
   CONTRIBUTION_OPTIONS,
   CONTRIBUTION_PROMPT_LABELS,
   CONTRIBUTION_REWARD_NOTICE,
-  MEDIA_LABELS,
+  MEDIA_KINDS,
   contributionPromptsFor,
   createContribution,
   type MapContribution,
@@ -105,7 +105,7 @@ import {
 } from '../../features/map/truth/contributionFlow.ts';
 import { submitMapObservation } from '../../services/mapObservations.ts';
 import { uploadMedia } from '../../services/media.ts';
-import type { MapObject } from '../../types/mapObjects.ts';
+import type { MapObject } from '../../types/mapObjects.ts'; import { tr } from '../../i18n/index.ts';
 
 const SHEET = '#141412';
 const HAIRLINE = 'rgba(250,249,246,0.12)';
@@ -343,7 +343,7 @@ export function MapContributionSheet({
       <Pressable
         style={s.backdrop}
         onPress={onClose}
-        accessibilityLabel="Dismiss"
+        accessibilityLabel={tr('common.dismiss')}
         accessibilityRole="button"
       />
 
@@ -352,7 +352,7 @@ export function MapContributionSheet({
 
         <View style={s.header}>
           <View style={s.headerText}>
-            <Text style={s.eyebrow}>REPORT WHAT YOU SEE</Text>
+            <Text style={s.eyebrow}>{tr('map.reportWhatYouSee')}</Text>
             {object?.title ? (
               <Text style={s.subject} numberOfLines={1}>{object.title}</Text>
             ) : null}
@@ -361,7 +361,7 @@ export function MapContributionSheet({
             onPress={onClose}
             hitSlop={8}
             style={s.closeBtn}
-            accessibilityLabel="Close"
+            accessibilityLabel={tr('common.close')}
             accessibilityRole="button"
           >
             <X size={icon.s16} color={color.onInkMute} />
@@ -376,7 +376,7 @@ export function MapContributionSheet({
             between an order the contributor understands and a refusal they
             walk into. */}
         {!flow && mediaOffered && prompts.length > 0 ? (
-          <Text style={s.framing}>Answer one of these, then you can add a photo to it.</Text>
+          <Text style={s.framing}>{tr('map.answerOneTheseThenCanAddPhoto')}</Text>
         ) : null}
 
         {flow ? (
@@ -386,7 +386,7 @@ export function MapContributionSheet({
              was recorded with a photo that was not. */
           <View style={s.act} testID="map-contribution-act">
             <View style={s.answerCard}>
-              <Text style={s.answerEyebrow}>YOU REPORTED</Text>
+              <Text style={s.answerEyebrow}>{tr('map.youReported')}</Text>
               <Text style={s.answerText}>{flow.answer}</Text>
             </View>
 
@@ -406,18 +406,18 @@ export function MapContributionSheet({
                 observation it would support now exists. */}
             {mediaOffered && flow.observationId && !flow.busy && flow.retry !== 'media' ? (
               <View style={s.mediaRow}>
-                {CONTRIBUTION_OPTIONS.media.map((option) => {
-                  const noun = MEDIA_LABELS[option.value as MediaKind].toLowerCase();
+                {MEDIA_KINDS.map((mediaKind) => {
+                  const photo = mediaKind === 'photo';
                   return (
                     <Pressable
-                      key={option.value}
+                      key={mediaKind}
                       style={({ pressed }) => [s.mediaBtn, pressed && s.optionPressed]}
-                      onPress={() => void runMedia(option.value as MediaKind)}
+                      onPress={() => void runMedia(mediaKind)}
                       accessibilityRole="button"
-                      accessibilityLabel={`Add a ${noun} to this report`}
+                      accessibilityLabel={photo ? tr('map.addPhotoToReport') : tr('map.addVideoToReport')}
                     >
                       <Camera size={icon.s16} color={color.onInk} />
-                      <Text style={s.optionText}>{`Add a ${noun}`}</Text>
+                      <Text style={s.optionText}>{photo ? tr('map.addAPhoto') : tr('map.addAVideo')}</Text>
                     </Pressable>
                   );
                 })}
@@ -431,11 +431,11 @@ export function MapContributionSheet({
                   onPress={handleRetry}
                   accessibilityRole="button"
                   accessibilityLabel={
-                    flow.retry === 'media' ? 'Try attaching it again' : 'Try again'
+                    flow.retry === 'media' ? tr('map.tryAttachingItAgain') : tr('common.tryAgain')
                   }
                 >
                   <Text style={s.optionText}>
-                    {flow.retry === 'media' ? 'Try attaching it again' : 'Try again'}
+                    {flow.retry === 'media' ? tr('map.tryAttachingItAgain') : tr('common.tryAgain')}
                   </Text>
                 </Pressable>
               ) : null}
@@ -445,16 +445,16 @@ export function MapContributionSheet({
                 disabled={flow.busy}
                 accessibilityRole="button"
                 accessibilityState={{ disabled: flow.busy }}
-                accessibilityLabel="Done"
+                accessibilityLabel={tr('common.done')}
               >
-                <Text style={[s.optionText, flow.busy && s.optionTextDim]}>Done</Text>
+                <Text style={[s.optionText, flow.busy && s.optionTextDim]}>{tr('common.done')}</Text>
               </Pressable>
             </View>
           </View>
         ) : prompts.length === 0 ? (
           <View style={s.empty}>
             <Text style={s.emptyText}>
-              There is nothing to report about this on the map.
+              {tr('map.thereNothingReportAboutMap')}
             </Text>
           </View>
         ) : (

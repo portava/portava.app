@@ -22,14 +22,14 @@ import { directionsUrl } from '../../lib/maps.ts';
 import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../../services/discoveryViewerScope.ts';
 import { useRouter, useFocusEffect } from 'expo-router';
 import {
-  MapPin, CalendarClock, ChevronRight, Users, Map as MapIcon, Plus, Star, Sparkles, Navigation,
-} from 'lucide-react-native';
+  MapPin, CalendarClock, Users, Map as MapIcon, Plus, Star, Sparkles, Navigation,
+} from 'lucide-react-native'; import { ChevronRight } from '../icons/directional.tsx';
 import {
   reportCompassViewed,
   type CompassUiBlock, type CompassUiPlace, type CompassUiEvent, type CompassUiPerson,
   type CompassComparisonRow, type CompassAskPayload, type CompassUiConfidence,
 } from '../../services/compass.ts';
-import { getPlaceCategoryFallback } from '../../utils/placeCategoryFallback.ts';
+import { getPlaceCategoryFallback } from '../../utils/placeCategoryFallback.ts'; import { placeWord } from '../../features/discovery/placeWords.ts';
 import { resolveHeaderImage } from '../../lib/visuals/resolveHeaderImage.ts';
 import type { HeaderCandidate } from '../../lib/visuals/resolveHeaderImage.ts';
 import { fallbackUriFor } from '../../lib/visuals/fallbackAssets.ts';
@@ -40,7 +40,7 @@ import { CompassWhySheet } from './CompassWhySheet.tsx';
 import {
   haversineKm, formatDistanceKm, type CompassMiniMapPoint,
 } from './compassMiniMapShared.ts';
-import { color, space, radius, type as t, dot} from '../../theme/tokens.ts';
+import { color, space, radius, type as t, dot} from '../../theme/tokens.ts'; import { formatDateTime, formatDecimal, tr } from '../../i18n/index.ts';
 
 export interface CompassChatBlocksProps {
   blocks?: CompassUiBlock[];
@@ -134,18 +134,18 @@ export function usePlaceNavigation() {
 //   historical → "Historical", ai_inference → "AI".
 
 const CONFIDENCE_STYLE: Record<string, { text: string; fg: string; bg: string }> = {
-  verified_live:      { text: 'Live',       fg: '#047857', bg: '#04785716' },
-  community_reported: { text: 'Community',  fg: '#1D4ED8', bg: '#1D4ED816' },
-  historical:         { text: 'Historical', fg: '#6B7280', bg: '#6B728016' },
-  ai_inference:       { text: 'AI',         fg: '#7C3AED', bg: '#7C3AED16' },
+  verified_live:      { text: tr('telegraph.live'),       fg: '#047857', bg: '#04785716' },
+  community_reported: { text: tr('telegraph.community'),  fg: '#1D4ED8', bg: '#1D4ED816' },
+  historical:         { text: tr('telegraph.historical'), fg: '#6B7280', bg: '#6B728016' },
+  ai_inference:       { text: tr('telegraph.ai'),         fg: '#7C3AED', bg: '#7C3AED16' },
 };
 
 /** Plain-language explanation for each source class (tap-to-explain sheet). */
 const CONFIDENCE_EXPLANATION: Record<string, string> = {
-  verified_live:      'This info was checked against a live source, so it reflects what\u2019s happening right now.',
-  community_reported: 'This info comes from reports by travelers in the community. It\u2019s usually reliable, but hasn\u2019t been verified live.',
-  historical:         'This info is based on past records. Things like hours or availability may have changed since it was last checked.',
-  ai_inference:       'This info was inferred by AI from general knowledge, not confirmed by a live source or the community. Double-check before relying on it.',
+  verified_live:      tr('telegraph.thisInfoCheckedAgainstLiveSourceSo'),
+  community_reported: tr('telegraph.thisInfoComesFromReportsTravelersCommunity'),
+  historical:         tr('telegraph.thisInfoBasedPastRecordsThingsLike'),
+  ai_inference:       tr('telegraph.thisInfoInferredAiFromGeneralKnowledge'),
 };
 
 /** "Checked Jul 21, 10:30 AM" — falls back to null when the date is invalid. */
@@ -154,11 +154,11 @@ function formatCheckedAt(iso?: string): string | null {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return null;
   try {
-    return `Checked ${d.toLocaleString(undefined, {
+    return tr('telegraph.checked', { dateTime: formatDateTime(d, {
       month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
-    })}`;
+    }) });
   } catch {
-    return `Checked ${d.toISOString()}`;
+    return tr('telegraph.checked2', { d: d.toISOString() });
   }
 }
 
@@ -178,7 +178,7 @@ function ConfidencePill({ confidence, testID }: {
         onPress={() => setOpen(true)}
         hitSlop={6}
         accessibilityRole="button"
-        accessibilityLabel={`Data confidence: ${confidence.label}. Tap to learn what this means.`}
+        accessibilityLabel={tr('telegraph.dataConfidenceTapLearnWhatMeans', { label: confidence.label })}
         testID={testID}
       >
         <Text style={[s.confidencePill, { color: c.fg, backgroundColor: c.bg }]}>
@@ -227,10 +227,10 @@ function ConfidencePill({ confidence, testID }: {
               style={({ pressed }) => [s.confidenceSheetBtn, pressed && s.pressed]}
               onPress={() => setOpen(false)}
               accessibilityRole="button"
-              accessibilityLabel="Close data confidence explanation"
+              accessibilityLabel={tr('telegraph.closeDataConfidenceExplanation')}
               testID={`${testID}-sheet-close`}
             >
-              <Text style={s.confidenceSheetBtnText}>Got it</Text>
+              <Text style={s.confidenceSheetBtnText}>{tr('common.gotIt')}</Text>
             </Pressable>
           </Pressable>
         </View>
@@ -262,11 +262,11 @@ function PlaceBlockCard({ place, onAddToPlan }: {
     setOpening(true);
     setDirectionsFailed(false);
     try {
-      if (await Linking.openURL(mapLink) === false) throw new Error('Directions unavailable');
+      if (await Linking.openURL(mapLink) === false) throw new Error('Directions unavailable'); // i18n-ignore: caught below, which says it in its own words
     } catch {
       if (activeLink.current === attempt && isCurrentDiscoveryScope(attempt)) {
         setDirectionsFailed(true);
-        AccessibilityInfo.announceForAccessibility?.('Could not open directions. Try again.');
+        AccessibilityInfo.announceForAccessibility?.(tr('telegraph.couldNotOpenDirectionsTryAgain'));
       }
     } finally {
       if (activeLink.current === attempt) {
@@ -348,7 +348,7 @@ function PlaceBlockCard({ place, onAddToPlan }: {
             style={s.titleRow}
             accessible
             accessibilityRole="button"
-            accessibilityLabel={`View ${place.name}`}
+            accessibilityLabel={tr('telegraph.view2', { name: place.name })}
             accessibilityActions={[{ name: 'activate' }]}
             onAccessibilityAction={(e) => { if (e.nativeEvent.actionName === 'activate') openPlace(place); }}
             testID={`compass-block-place-open-${place.id}`}
@@ -357,7 +357,7 @@ function PlaceBlockCard({ place, onAddToPlan }: {
             <ChevronRight size={14} color={color.faint} />
           </View>
           <View style={s.metaRow}>
-            {place.category ? <Text style={s.metaChip}>{place.category}</Text> : null}
+            {place.category ? <Text style={s.metaChip}>{placeWord(place, place.category)}</Text> : null}
             <ConfidencePill confidence={place.confidence} testID={`compass-confidence-${place.id}`} />
             {place.openNow != null ? (
               <Text style={[s.confidencePill, place.openNow
@@ -365,13 +365,13 @@ function PlaceBlockCard({ place, onAddToPlan }: {
                 : { color: '#B91C1C', backgroundColor: '#B91C1C16' }]}
                 testID={`compass-open-now-${place.id}`}
               >
-                {place.openNow ? 'Open now' : 'Closed now'}
+                {place.openNow ? tr('telegraph.openNow') : tr('telegraph.closedNow')}
               </Text>
             ) : null}
             {place.rating != null ? (
               <View style={s.inlineMeta}>
                 <Star size={10} color="#F59E0B" fill="#F59E0B" />
-                <Text style={s.metaText}>{place.rating.toFixed(1)}</Text>
+                <Text style={s.metaText}>{formatDecimal(place.rating.toFixed(1))}</Text>
               </View>
             ) : null}
             {(place.neighborhood || place.city) ? (
@@ -389,11 +389,11 @@ function PlaceBlockCard({ place, onAddToPlan }: {
                 onPress={() => onAddToPlan(place)}
                 hitSlop={6}
                 accessibilityRole="button"
-                accessibilityLabel={`Add ${place.name} to plan`}
+                accessibilityLabel={tr('telegraph.addToPlan', { name: place.name })}
                 testID={`compass-block-place-plan-${place.id}`}
               >
                 <Plus size={12} color={color.signal} />
-                <Text style={s.planBtnText}>Plan</Text>
+                <Text style={s.planBtnText}>{tr('telegraph.plan')}</Text>
               </Pressable>
             ) : null}
             {/* Honest coordinates only — no name-only fallback. Mirrors PlaceCard/PlaceDetailSheet. */}
@@ -404,11 +404,11 @@ function PlaceBlockCard({ place, onAddToPlan }: {
                 accessibilityState={{ busy: opening, disabled: opening }}
                 hitSlop={6}
                 accessibilityRole="button"
-                accessibilityLabel={`Directions to ${place.name}`}
+                accessibilityLabel={tr('telegraph.directionsTo3', { name: place.name })}
                 testID={`compass-block-place-directions-${place.id}`}
               >
                 <Navigation size={12} color={color.deep} />
-                <Text style={[s.planBtnText, { color: color.deep }]}>Directions</Text>
+                <Text style={[s.planBtnText, { color: color.deep }]}>{tr('telegraph.directions')}</Text>
               </Pressable>
             ) : null}
             {place.recommendationToken ? (
@@ -418,15 +418,15 @@ function PlaceBlockCard({ place, onAddToPlan }: {
                 onPress={() => setWhyOpen(true)}
                 hitSlop={6}
                 accessibilityRole="button"
-                accessibilityLabel={`Why am I seeing ${place.name}?`}
+                accessibilityLabel={tr('telegraph.whyAmISeeing', { name: place.name })}
                 testID={`compass-block-place-why-${place.id}`}
               >
                 <Sparkles size={12} color={color.mute} />
-                <Text style={s.whyBtnText}>Why this?</Text>
+                <Text style={s.whyBtnText}>{tr('telegraph.whyThis')}</Text>
               </Pressable>
             ) : null}
           </View>
-          {directionsFailed ? <Text style={s.blurb}>Could not open directions. Try again.</Text> : null}
+          {directionsFailed ? <Text style={s.blurb}>{tr('telegraph.couldNotOpenDirectionsTryAgain')}</Text> : null}
         </View>
       </Pressable>
       {place.recommendationToken ? (
@@ -466,7 +466,7 @@ function EventBlockCard({ event }: { event: CompassUiEvent }) {
             style={s.titleRow}
             accessible
             accessibilityRole="button"
-            accessibilityLabel={`View event ${event.title}`}
+            accessibilityLabel={tr('telegraph.viewEvent', { title: event.title })}
             accessibilityActions={[{ name: 'activate' }]}
             onAccessibilityAction={(e) => { if (e.nativeEvent.actionName === 'activate') openEvent(); }}
             testID={`compass-block-event-open-${event.id}`}
@@ -509,11 +509,11 @@ function EventBlockCard({ event }: { event: CompassUiEvent }) {
                 }}
                 hitSlop={6}
                 accessibilityRole="button"
-                accessibilityLabel={`View ${event.title} on map`}
+                accessibilityLabel={tr('telegraph.viewOnMap', { title: event.title })}
                 testID={`compass-block-event-map-${event.id}`}
               >
                 <MapPin size={12} color={color.signal} />
-                <Text style={s.planBtnText}>Map</Text>
+                <Text style={s.planBtnText}>{tr('telegraph.map')}</Text>
               </Pressable>
             ) : null}
             {event.recommendationToken ? (
@@ -523,11 +523,11 @@ function EventBlockCard({ event }: { event: CompassUiEvent }) {
                 onPress={() => setWhyOpen(true)}
                 hitSlop={6}
                 accessibilityRole="button"
-                accessibilityLabel={`Why am I seeing ${event.title}?`}
+                accessibilityLabel={tr('telegraph.whyAmISeeing2', { title: event.title })}
                 testID={`compass-block-event-why-${event.id}`}
               >
                 <Sparkles size={12} color={color.mute} />
-                <Text style={s.whyBtnText}>Why this?</Text>
+                <Text style={s.whyBtnText}>{tr('telegraph.whyThis')}</Text>
               </Pressable>
             ) : null}
           </View>
@@ -591,7 +591,7 @@ function PersonBlockCard({ person }: { person: CompassUiPerson }) {
       style={({ pressed }) => [s.card, pressed && s.pressed]}
       onPress={() => router.push(`/u/${encodeURIComponent(person.handle)}` as any)}
       accessibilityRole="button"
-      accessibilityLabel={`View profile @${person.handle}`}
+      accessibilityLabel={tr('telegraph.viewProfile', { handle: `@${person.handle}` })}
       testID={`compass-block-person-${person.handle}`}
     >
       <View style={[s.strip, { backgroundColor: color.deep }]} />
@@ -627,7 +627,7 @@ function MapBlock({ places }: { places: CompassUiPlace[] }) {
     <View style={s.mapBlock}>
       <View style={s.mapHead}>
         <MapIcon size={12} color={color.signal} />
-        <Text style={s.mapHeadText}>ON THE MAP</Text>
+        <Text style={s.mapHeadText}>{tr('telegraph.onTheMap')}</Text>
       </View>
       {points.length > 0 ? (
         <CompassMiniMap
@@ -642,7 +642,7 @@ function MapBlock({ places }: { places: CompassUiPlace[] }) {
           style={({ pressed }) => [s.mapRow, pressed && s.pressed]}
           onPress={() => openPlace(p)}
           accessibilityRole="button"
-          accessibilityLabel={`Show ${p.name} on the map`}
+          accessibilityLabel={tr('telegraph.showOnTheMap', { name: p.name })}
           testID={`compass-block-map-${p.id}`}
         >
           <MapPin size={12} color={color.signal} />
@@ -720,7 +720,7 @@ function ComparisonBlock({ columns, rows }: { columns: string[]; rows: CompassCo
           style={({ pressed }) => [s.tableRow, pressed && s.pressed]}
           onPress={() => openRow(r)}
           accessibilityRole="button"
-          accessibilityLabel={`Open ${r.label}`}
+          accessibilityLabel={tr('telegraph.open', { label: r.label })}
           testID={`compass-block-compare-${r.id}`}
         >
           <Text style={[s.tableLabelCell, s.tableLabelText]} numberOfLines={2}>{r.label}</Text>
@@ -809,8 +809,8 @@ const s = StyleSheet.create({
   tableRow:     { flexDirection: 'row', alignItems: 'center', paddingVertical: space.sm, paddingHorizontal: space.sm, borderTopWidth: 1, borderTopColor: color.haze },
   tableHead:    { borderTopWidth: 0, backgroundColor: color.haze + '55' },
   tableHeadCell:{ ...t.stamp, fontSize: 9, fontWeight: '700', color: color.mute, textTransform: 'uppercase', letterSpacing: 0.4 },
-  tableLabelCell:{ flex: 1.2, paddingRight: space.xs },
-  tableCell:    { flex: 1, paddingRight: space.xs },
+  tableLabelCell:{ flex: 1.2, paddingEnd: space.xs },
+  tableCell:    { flex: 1, paddingEnd: space.xs },
   tableLabelText:{ ...t.small, fontSize: 11, fontWeight: '700', color: color.ink },
   tableCellText:{ ...t.small, fontSize: 11, color: color.mute },
 

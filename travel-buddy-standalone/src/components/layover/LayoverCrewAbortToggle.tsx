@@ -25,7 +25,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Square, SquareCheck } from 'lucide-react-native';
 import { color, space, type as t } from '../../theme/tokens.ts';
 import type { LayoverOverview } from '../../services/layover.ts';
-import type { SafeReturnAbortController } from './useSafeReturnAbort.ts';
+import type { SafeReturnAbortController } from './useSafeReturnAbort.ts'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   overview: LayoverOverview;
@@ -44,8 +44,8 @@ export function LayoverCrewAbortToggle({ overview, controller }: Props) {
     <Pressable
       accessibilityRole="checkbox"
       accessibilityState={{ checked: on, disabled: controller.busy }}
-      accessibilityLabel="Tell my crew I'm heading back to the airport"
-      accessibilityHint="Your crewmates will see only that you are heading back to the airport."
+      accessibilityLabel={tr('layover.tellMyCrewImHeadingBackAirport')}
+      accessibilityHint={tr('layover.yourCrewmatesWillSeeOnlyHeadingBack')}
       testID="abort-tell-crew-toggle"
       style={styles.row}
       disabled={controller.busy}
@@ -53,9 +53,9 @@ export function LayoverCrewAbortToggle({ overview, controller }: Props) {
     >
       {on ? <SquareCheck size={18} color={color.ink} /> : <Square size={18} color={color.mute} />}
       <View style={styles.text}>
-        <Text style={styles.label}>Tell my crew I'm heading back</Text>
+        <Text style={styles.label}>{tr('layover.tellMyCrewImHeadingBack')}</Text>
         <Text style={styles.sub} testID="abort-tell-crew-disclosure">
-          They will see only that you are heading back to the airport — no place, time or reason.
+          {tr('layover.theyWillSeeOnlyHeadingBackAirport')}
         </Text>
       </View>
     </Pressable>

@@ -29,7 +29,7 @@ import { useBlockedIds } from '../context/BlockedIdsContext.tsx';
 import { useMediaComposer } from '../hooks/useMediaComposer.ts';
 import { MediaPickerButton } from './ui/MediaPickerButton.tsx';
 import { MediaAttachmentTray } from './ui/MediaAttachmentTray.tsx';
-import { errorCopy } from '../lib/errorCopy.ts';
+import { errorCopy } from '../lib/errorCopy.ts'; import { tr } from '../i18n/index.ts';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -122,7 +122,7 @@ export function ReportSheet({
       if (!imageUrl) {
         opening.finish();
         setSubmitting(false);
-        Alert.alert('Photo not uploaded', 'Retry or remove the photo before submitting your report.');
+        Alert.alert(tr('posts.photoNotUploaded'), tr('posts.retryRemovePhotoBeforeSubmittingReport'));
         return;
       }
     }
@@ -135,7 +135,7 @@ export function ReportSheet({
       details: details.trim() || undefined,
       threadId: threadId ?? undefined,
       imageUrl,
-    }, opening.canSend).catch(() => ({ ok: false, error: 'Could not submit report' }));
+    }, opening.canSend).catch(() => ({ ok: false, error: tr('posts.couldNotSubmitReport') }));
     opening.finish();
     if (!opening.active()) {
       if (res.ok && opening.same()) onReported?.();
@@ -146,7 +146,7 @@ export function ReportSheet({
       setStep(3);
       onReported?.();
     } else {
-      Alert.alert('Error', errorCopy(res.error, 'Could not submit report'));
+      Alert.alert(tr('common.error'), errorCopy(res.error, tr('posts.couldNotSubmitReport')));
     }
   }
 
@@ -159,7 +159,7 @@ export function ReportSheet({
       if (res.ok) {
         removeBlock(subjectUserId);
       } else {
-        Alert.alert('Error', errorCopy(res.error, 'Could not unblock user'));
+        Alert.alert(tr('common.error'), errorCopy(res.error, tr('posts.couldNotUnblockUser')));
       }
     } else {
       const res = await blockUser(subjectUserId);
@@ -167,13 +167,13 @@ export function ReportSheet({
       if (res.ok) {
         addBlock(subjectUserId);
       } else {
-        Alert.alert('Error', errorCopy(res.error, 'Could not block user'));
+        Alert.alert(tr('common.error'), errorCopy(res.error, tr('posts.couldNotBlockUser')));
       }
     }
   }
 
   const charCount = details.length;
-  const displayName = subjectName ?? 'this person';
+  const displayName = subjectName ?? tr('posts.thisPerson');
 
   return (
     <Modal
@@ -191,12 +191,12 @@ export function ReportSheet({
           {step === 1 && (
             <>
               <View style={rs.header}>
-                <Text style={rs.title}>Report</Text>
-                <Pressable onPress={handleClose} hitSlop={8} testID="report-sheet-close" accessibilityRole="button" accessibilityLabel="Close report">
+                <Text style={rs.title}>{tr('common.report')}</Text>
+                <Pressable onPress={handleClose} hitSlop={8} testID="report-sheet-close" accessibilityRole="button" accessibilityLabel={tr('posts.closeReport')}>
                   <X size={20} color={color.ink} />
                 </Pressable>
               </View>
-              <Text style={rs.sub}>What's the issue?</Text>
+              <Text style={rs.sub}>{tr('posts.whatsTheIssue')}</Text>
               <ScrollView showsVerticalScrollIndicator={false}>
                 {CATEGORIES.map((cat) => (
                   <Pressable
@@ -222,7 +222,7 @@ export function ReportSheet({
                 onPress={() => setStep(2)}
                 disabled={!category}
               >
-                <Text style={rs.primaryBtnLabel}>Next</Text>
+                <Text style={rs.primaryBtnLabel}>{tr('common.next')}</Text>
               </Pressable>
             </>
           )}
@@ -231,22 +231,22 @@ export function ReportSheet({
           {step === 2 && (
             <>
               <View style={rs.header}>
-                <Pressable accessibilityRole="button" accessibilityLabel="Back"
+                <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')}
                   disabled={submitting} onPress={() => setStep(1)} hitSlop={8} style={rs.backBtn}>
-                  <Text style={rs.backLabel}>← Back</Text>
+                  <Text style={rs.backLabel}>{tr('posts.back')}</Text>
                 </Pressable>
-                <Pressable onPress={handleClose} hitSlop={8} testID="report-sheet-close-2" accessibilityRole="button" accessibilityLabel="Close report">
+                <Pressable onPress={handleClose} hitSlop={8} testID="report-sheet-close-2" accessibilityRole="button" accessibilityLabel={tr('posts.closeReport')}>
                   <X size={20} color={color.ink} />
                 </Pressable>
               </View>
-              <Text style={rs.title}>Additional details</Text>
-              <Text style={rs.sub}>Optional — helps our team understand the issue.</Text>
+              <Text style={rs.title}>{tr('posts.additionalDetails')}</Text>
+              <Text style={rs.sub}>{tr('posts.optionalHelpsOurTeamUnderstandIssue')}</Text>
               <TextInput
                 testID="report-sheet-details"
-                accessibilityLabel="Additional report details (optional)"
+                accessibilityLabel={tr('posts.additionalReportDetailsOptional')}
                 editable={!submitting}
                 style={rs.detailInput}
-                placeholder="Describe what happened…"
+                placeholder={tr('posts.describeWhatHappened')}
                 placeholderTextColor={color.mute}
                 value={details}
                 onChangeText={setDetails}
@@ -259,11 +259,11 @@ export function ReportSheet({
               {/* Optional photo evidence — shown only for safety concerns */}
               {category === 'safety_concern' && (
                 <View style={rs.photoRow}>
-                  <Text style={rs.photoLabel}>Photo evidence (optional)</Text>
+                  <Text style={rs.photoLabel}>{tr('posts.photoEvidenceOptional')}</Text>
                   <MediaPickerButton
                     disabled={submitting}
                     composer={safetyPhotoComposer}
-                    label={safetyPhotoComposer.items.length > 0 ? 'Replace photo' : 'Add photo'}
+                    label={safetyPhotoComposer.items.length > 0 ? tr('posts.replacePhoto') : tr('posts.addPhoto')}
                   />
                   <MediaAttachmentTray composer={safetyPhotoComposer} testID="safety-photo-tray" />
                 </View>
@@ -273,14 +273,14 @@ export function ReportSheet({
                 testID="report-sheet-submit"
                 style={[rs.primaryBtn, submitting && rs.btnDisabled]}
                 accessibilityRole="button"
-                accessibilityLabel="Submit report"
+                accessibilityLabel={tr('posts.submitReport')}
                 accessibilityState={{ busy: submitting, disabled: submitting }}
                 onPress={handleSubmit}
                 disabled={submitting}
               >
                 {submitting
                   ? <ActivityIndicator size="small" color={color.onInk} />
-                  : <Text style={rs.primaryBtnLabel}>Submit report</Text>}
+                  : <Text style={rs.primaryBtnLabel}>{tr('posts.submitReport')}</Text>}
               </Pressable>
             </>
           )}
@@ -289,15 +289,15 @@ export function ReportSheet({
           {step === 3 && (
             <>
               <View style={rs.header}>
-                <Text style={rs.title}>Report submitted</Text>
-                <Pressable onPress={handleClose} hitSlop={8} testID="report-sheet-done-close" accessibilityRole="button" accessibilityLabel="Close report">
+                <Text style={rs.title}>{tr('posts.reportSubmitted')}</Text>
+                <Pressable onPress={handleClose} hitSlop={8} testID="report-sheet-done-close" accessibilityRole="button" accessibilityLabel={tr('posts.closeReport')}>
                   <X size={20} color={color.ink} />
                 </Pressable>
               </View>
               <View style={rs.doneRow}>
                 <Text style={rs.doneIcon}>✓</Text>
                 <Text style={rs.doneSub}>
-                  Thanks — our team will review this.
+                  {tr('posts.thanksOurTeamWillReview')}
                 </Text>
               </View>
 
@@ -306,12 +306,12 @@ export function ReportSheet({
                 <View style={rs.safetyBanner}>
                   <ShieldAlert size={16} color="#B45309" />
                   <View style={{ flex: 1 }}>
-                    <Text style={rs.safetyTitle}>If you or someone is in immediate danger</Text>
+                    <Text style={rs.safetyTitle}>{tr('posts.ifSomeoneImmediateDanger')}</Text>
                     <Text style={rs.safetySub}>
-                      Contact local emergency services (911 / 999 / 112) or reach out via Safe Return in your settings.
+                      {tr('posts.contactLocalEmergencyServices')}
                     </Text>
                     <Pressable accessibilityRole="link" onPress={() => Linking.openURL('https://www.travel.state.gov/content/travel/en/international-travel/emergencies.html')}>
-                      <Text style={rs.safetyLink}>Emergency resources →</Text>
+                      <Text style={rs.safetyLink}>{tr('posts.emergencyResources')}</Text>
                     </Pressable>
                   </View>
                 </View>
@@ -323,7 +323,7 @@ export function ReportSheet({
                   testID="report-sheet-block-cta"
                   style={[rs.blockBtn, blockBusy && rs.btnDisabled]}
                   accessibilityRole="button"
-                  accessibilityLabel={isBlocked ? `Unblock ${displayName}` : `Also block ${displayName}`}
+                  accessibilityLabel={isBlocked ? tr('posts.unblock', { displayName }) : tr('posts.alsoBlock', { displayName })}
                   accessibilityState={{ busy: blockBusy, disabled: blockBusy }}
                   onPress={handleBlock}
                   disabled={blockBusy}
@@ -331,13 +331,13 @@ export function ReportSheet({
                   {blockBusy
                     ? <ActivityIndicator size="small" color={color.signal} />
                     : <Text style={rs.blockBtnLabel}>
-                        {isBlocked ? `Unblock ${displayName}` : `Also block ${displayName}`}
+                        {isBlocked ? tr('posts.unblock', { displayName }) : tr('posts.alsoBlock', { displayName })}
                       </Text>}
                 </Pressable>
               )}
 
               <Pressable accessibilityRole="button" style={rs.doneBtn} onPress={handleClose}>
-                <Text style={rs.doneBtnLabel}>Done</Text>
+                <Text style={rs.doneBtnLabel}>{tr('common.done')}</Text>
               </Pressable>
             </>
           )}

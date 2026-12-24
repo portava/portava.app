@@ -21,7 +21,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../lib/logger.js";
 import { NotificationService } from "../notifications/NotificationService.js";
-import { NotificationRouter } from "../notifications/NotificationRouter.js";
+import { NotificationRouter } from "../notifications/NotificationRouter.js"; import { SOURCE_LOCALE, tr, type MessageKey, type ServerLocale } from "../../i18n/index.js"; import { MATERIALITY, type ActionUniverseDiff } from "./LayoverEventReplanner.js"; import { layoverCodesText, layoverText } from "./layoverTexts.js";
 import type { ReplanPublication } from "./LayoverReplanService.js"; import { returnEscalationRung, returnRequiredAction, returnActionIsEssential, returnWarningEventType, returnWarningSourceId, RETURN_ESCALATION_LADDER, type ReturnActionChange, type ReturnRequiredAction } from "./LayoverReturnEscalation.js"; import type { NotificationPriority } from "../notifications/NotificationTemplateService.js";
 
 const logger = rootLogger.child({ service: "LayoverOpportunityNotifier" });
@@ -35,16 +35,16 @@ export type LayoverOpportunityOutcome =
   | { emitted: true; notificationId: string; /** OD-1012-LAY-1: set when what went out is a return WARNING, not an opportunity. */ returnWarning?: ReturnRequiredAction }
   | { emitted: false; reason: "no_opportunity" | "not_notify_worthy" | "create_failed" | "duplicate_or_refused" | /** the row could not be written — not "already sent" */ "insert_failed" };
 
-export function layoverOpportunityPayload(sessionId: string, publication: ReplanPublication): {
+export function layoverOpportunityPayload(sessionId: string, publication: ReplanPublication, locale: ServerLocale = SOURCE_LOCALE): {
   title: string; body: string; priority: "important" | "normal"; attention: Record<string, unknown>;
 } | null {
   if (!publication.opportunity || !publication.notify.notify) return null;
   // The replanner says `high`; the notification vocabulary's word for it is `important`.
   const priority = publication.notify.priority === "high" ? "important" : "normal";
-  const why = publication.opportunity.why.slice(0, 3).join("; ");
+  const why = whyIn(locale, publication.opportunity.why, publication.diff).slice(0, 3).join(locale === "ar" ? "؛ " : "; ");
   return {
-    title: priority === "important" ? "Your layover options changed" : "Your layover window moved",
-    body: why.length > 0 ? why : publication.notify.reason,
+    title: tr(locale, priority === "important" ? "nudges.layoverChangedTitle" : "nudges.layoverMovedTitle"),
+    body: why.length > 0 ? why : layoverText(locale, publication.notify.reason),
     priority,
     attention: {
       relevance: "trip_stop",
@@ -67,8 +67,8 @@ export async function notifyLayoverOpportunity(
     const row = await new NotificationService(db).create({
       userId,
       eventType: LAYOVER_OPPORTUNITY_EVENT_TYPE,
-      title: payload.title,
-      body: payload.body,
+      title: (locale) => layoverOpportunityPayload(sessionId, publication, locale)?.title ?? payload.title,
+      body: (locale) => layoverOpportunityPayload(sessionId, publication, locale)?.body ?? payload.body,
       category: "compass",
       priority: payload.priority,
       actionUrl: `/airport/sessions/${sessionId}`,
@@ -97,11 +97,11 @@ export async function notifyLayoverOpportunity(
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** What the traveller reads, per required action. No time and no place: those come from the certified screen. */
-const RETURN_WARNING_TITLE: Readonly<Record<ReturnRequiredAction, string>> = Object.freeze({
-  explore: "You have more time on your layover",
-  start_heading_back: "Start heading back to the airport",
-  leave_now: "Head back to the airport now",
-  get_help: "Your connection is at risk",
+const RETURN_WARNING_WORDS: Readonly<Record<ReturnRequiredAction, { title: MessageKey; /** In English the ladder's own label. */ body: MessageKey }>> = Object.freeze({
+  explore: { title: "safety.returnTitle_explore", body: "safety.returnBody_explore" },
+  start_heading_back: { title: "safety.returnTitle_start_heading_back", body: "safety.returnBody_start_heading_back" },
+  leave_now: { title: "safety.returnTitle_leave_now", body: "safety.returnBody_leave_now" },
+  get_help: { title: "safety.returnTitle_get_help", body: "safety.returnBody_get_help" },
 });
 
 export interface LayoverReturnWarningPayload {
@@ -137,7 +137,7 @@ export function layoverReturnWarningPayload(sessionId: string, publication: Repl
     eventType: returnWarningEventType(change.to),
     action: change.to,
     from: change.from,
-    title: RETURN_WARNING_TITLE[change.to],
+    title: tr(SOURCE_LOCALE, RETURN_WARNING_WORDS[change.to].title),
     body: rung.label,
     priority: rung.priority,
     essential: rung.priority === "urgent",
@@ -168,8 +168,8 @@ async function emitReturnWarning(
     const { row, refusal } = await new NotificationService(db).createDetailed({
       userId,
       eventType: w.eventType,
-      title: w.title,
-      body: w.body,
+      title: (locale) => tr(locale, RETURN_WARNING_WORDS[w.action].title),
+      body: (locale) => tr(locale, RETURN_WARNING_WORDS[w.action].body),
       category: "airport",
       priority: w.priority,
       actionUrl: `/airport/sessions/${sessionId}`,
@@ -233,7 +233,7 @@ async function unsentEssentialWarning(
     eventType: returnWarningEventType(action),
     action,
     from: action,
-    title: RETURN_WARNING_TITLE[action],
+    title: tr(SOURCE_LOCALE, RETURN_WARNING_WORDS[action].title),
     body: rung.label,
     priority: rung.priority,
     essential: true,
@@ -316,4 +316,29 @@ export async function returnWarningSupersededSince(
     logger.warn({ err, sourceId }, "layover return warning: superseding-notice read threw — unknown");
     return "unknown";
   }
+}
+
+/**
+ * What changed, one clause for each, in the reader's language. In English these are the replanner's own sentences
+ * (`why`, opportunityEventFor); for another language the same clauses are made from the diff that `why` was made from,
+ * in the same order and with the same limits.
+ */
+function whyIn(locale: ServerLocale, why: string[], diff: ActionUniverseDiff | undefined): string[] {
+  if (locale === SOURCE_LOCALE || !diff) return why;
+  return changesOf(diff, locale).map(([key, params]) => tr(locale, key, params));
+}
+
+/** Exported for the test that holds it to the replanner's `why`. */
+export function changesOf(diff: ActionUniverseDiff, locale: ServerLocale = SOURCE_LOCALE): Array<[MessageKey, Record<string, string>?]> {
+  const changes: Array<[MessageKey, Record<string, string>?]> = [];
+  if (diff.verdictChanged) changes.push(["nudges.layoverVerdict"]);
+  if (diff.returnStateChanged) changes.push(["nudges.layoverReturnState"]);
+  if (diff.tierChanged) changes.push(["nudges.layoverTier"]);
+  if (diff.candidatesLost.length > 0) changes.push(["nudges.layoverOptionsLost", { count: String(diff.candidatesLost.length) }]);
+  if (diff.candidatesGained.length > 0) changes.push(["nudges.layoverOptionsGained", { count: String(diff.candidatesGained.length) }]);
+  // As text, so that in Arabic the minus sign of a shorter time stays on the left of its number.
+  if (Math.abs(diff.usableMinutesDelta) >= MATERIALITY.usableMinutes) changes.push(["nudges.layoverUsableTime", { count: String(diff.usableMinutesDelta) }]);
+  if (Math.abs(diff.deadlineDeltaMinutes) >= MATERIALITY.deadlineMinutes) changes.push(["nudges.layoverDeadline", { count: String(diff.deadlineDeltaMinutes) }]);
+  if (diff.reasonCodesAdded.length > 0) changes.push(["nudges.layoverReasonCodes", { codes: layoverCodesText(locale, diff.reasonCodesAdded) }]);
+  return changes;
 }

@@ -16,7 +16,7 @@ import { useSession } from '../../src/context/SessionContext';
 import { listMyTrips } from '../../src/services/trips';
 import { JoinRequestsList } from '../../src/features/trips/joinRequests/JoinRequestsList.tsx';
 import { color, space, radius, type as t } from '../../src/theme/tokens';
-import { usePlainBottomInset } from '../../src/hooks/useBottomInset';
+import { usePlainBottomInset } from '../../src/hooks/useBottomInset'; import { tr } from '../../src/i18n/index.ts';
 
 export default function TripJoinRequestsScreen() {
   const { isAuthed } = useSession();
@@ -30,7 +30,7 @@ export default function TripJoinRequestsScreen() {
       .then((rows) => {
         if (cancelled) return;
         const m: Record<string, string> = {};
-        for (const r of rows) m[r.id] = r.title ?? r.destinationCity ?? 'Your trip';
+        for (const r of rows) m[r.id] = r.title ?? r.destinationCity ?? tr('trips.yourTrip');
         setTitles(m);
       })
       .catch(() => { /* headings fall back to a neutral label */ });
@@ -39,12 +39,12 @@ export default function TripJoinRequestsScreen() {
 
   return (
     <View style={s.root}>
-      <AppHeader variant="detail" title="Join requests" onBack={router.back} />
+      <AppHeader variant="detail" title={tr('trips.joinRequests')} onBack={router.back} />
       {!isAuthed ? (
         <View style={s.center}>
-          <Text style={s.body}>Sign in to review who has asked to join your trips.</Text>
+          <Text style={s.body}>{tr('trips.signReviewWhoHasAskedJoinTrips')}</Text>
           <Pressable style={s.button} onPress={() => router.back()} accessibilityRole="button">
-            <Text style={s.buttonText}>Go back</Text>
+            <Text style={s.buttonText}>{tr('common.goBack')}</Text>
           </Pressable>
         </View>
       ) : (

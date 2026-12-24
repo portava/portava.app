@@ -27,17 +27,17 @@ import {
   type CompassHomeResponse,
   type CompassHomeEvent,
 } from '../../services/compass.ts';
-import { CompassRediscover } from './CompassRediscover.tsx';
+import { CompassRediscover } from './CompassRediscover.tsx'; import { formatTime, tr } from '../../i18n/index.ts';
 
 // ── Six core actions — each prefills a grounded intent into the chat flow ─────
 
 export const CORE_ACTIONS: Array<{ key: string; label: string; prompt: string }> = [
-  { key: 'right_now',  label: 'What should I do right now', prompt: 'What should I do right now?' },
-  { key: 'tonight',    label: 'Tonight',                    prompt: 'What should I do tonight?' },
-  { key: 'meet',       label: 'Meet People',                prompt: 'Help me meet people nearby — who\'s around and what\'s social right now?' },
-  { key: 'build_day',  label: 'Build My Day',               prompt: 'Build my day — plan out the rest of today for me.' },
-  { key: 'surprise',   label: 'Surprise Me',                prompt: 'Surprise me with something I wouldn\'t have thought of.' },
-  { key: 'my_trip',    label: 'My Trip',                    prompt: 'What\'s the status of my trip and what should I do next on it?' },
+  { key: 'right_now',  label: tr('compass.whatShouldIDoRightNow'), prompt: tr('compass.whatShouldIDoRightNow2') },
+  { key: 'tonight',    label: 'Tonight',                    prompt: tr('compass.whatShouldIDoTonight') },
+  { key: 'meet',       label: tr('compass.meetPeople'),                prompt: tr('compass.helpMeMeetPeopleNearbyWhosAround') },
+  { key: 'build_day',  label: tr('compass.buildMyDay'),               prompt: tr('compass.buildMyDayPlanOutRestToday') },
+  { key: 'surprise',   label: tr('compass.surpriseMe'),                prompt: tr('compass.surpriseMeSomethingIWouldntHaveThought') },
+  { key: 'my_trip',    label: 'My Trip',                    prompt: tr('compass.whatsStatusMyTripWhatShouldI') },
 ];
 
 const ACTION_ICONS: Record<string, React.ReactNode> = {
@@ -51,11 +51,11 @@ const ACTION_ICONS: Record<string, React.ReactNode> = {
 
 function timeGreeting(timeOfDay?: string): string {
   switch (timeOfDay) {
-    case 'morning':   return 'Good morning';
-    case 'afternoon': return 'Good afternoon';
-    case 'evening':   return 'Good evening';
-    case 'night':     return 'Late night';
-    default:          return 'Welcome back';
+    case 'morning':   return tr('compass.goodMorning');
+    case 'afternoon': return tr('compass.goodAfternoon');
+    case 'evening':   return tr('compass.goodEvening');
+    case 'night':     return tr('compass.lateNight');
+    default:          return tr('compass.welcomeBack');
   }
 }
 
@@ -63,7 +63,7 @@ function eventTimeLabel(iso: string | null): string | null {
   if (!iso) return null;
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return null;
-  return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return formatTime(d, { hour: 'numeric', minute: '2-digit' });
 }
 
 // ── Section shells ────────────────────────────────────────────────────────────
@@ -83,7 +83,7 @@ function EventRow({ ev }: { ev: CompassHomeEvent }) {
     <Pressable
       style={({ pressed }) => [s.eventRow, pressed && { opacity: 0.8 }]}
       onPress={() => router.push(`/event/${ev.id}` as any)}
-      accessibilityLabel={`Event ${ev.title}`}
+      accessibilityLabel={tr('compass.event', { title: ev.title })}
     >
       <View style={{ flex: 1 }}>
         <Text style={s.eventTitle} numberOfLines={1}>{ev.title}</Text>
@@ -91,7 +91,7 @@ function EventRow({ ev }: { ev: CompassHomeEvent }) {
           {[time, ev.city, ev.category].filter(Boolean).join(' · ')}
         </Text>
       </View>
-      <Text style={s.eventGo}>View</Text>
+      <Text style={s.eventGo}>{tr('compass.view')}</Text>
     </Pressable>
   );
 }
@@ -163,7 +163,7 @@ export function CompassHome({
     else if (move.type === 'place')                     router.push(compassPlaceRoute(move) as any);
     else if (move.type === 'traveler' || move.type === 'user') router.push('/(tabs)/discovery' as any);
     else if (move.type === 'post')                      router.push(`/post/${move.id}` as any);
-    else onAsk(`Tell me more about ${move.title ?? 'your top pick for me'}.`);
+    else onAsk(tr('compass.tellMeMoreAbout', { title: move.title ?? tr('compass.yourTopPickMe') }));
   }
 
   const showData = !!home && home.compassEnabled && !home.fallback;
@@ -174,9 +174,9 @@ export function CompassHome({
       <View style={s.hero}>
         <Compass size={22} color={color.signal} />
         <Text style={s.heroTitle}>
-          {timeGreeting(home?.timeOfDay)}{home?.city ? ` in ${home.city}` : ''}
+          {timeGreeting(home?.timeOfDay)}{home?.city ? ` ${tr('compass.in2', { city: home.city })}` : ''}
         </Text>
-        <Text style={s.heroSub}>Ask Compass, or start from where you are.</Text>
+        <Text style={s.heroSub}>{tr('compass.askCompassStartFromWhere')}</Text>
       </View>
 
       <CompassRoamOutings />
@@ -202,9 +202,9 @@ export function CompassHome({
       {/* Best next move */}
       {showData && home?.bestNextMove ? (
         <Pressable style={({ pressed }) => [s.card, pressed && { opacity: 0.85 }]} onPress={bestMoveTap}>
-          <SectionTitle icon={<Sparkles size={13} color={color.signal} />} label="Best next move" />
+          <SectionTitle icon={<Sparkles size={13} color={color.signal} />} label={tr('compass.bestNextMove')} />
           <Text style={s.cardTitle} numberOfLines={2}>
-            {home.bestNextMove.title ?? 'Your top pick'}
+            {home.bestNextMove.title ?? tr('compass.yourTopPick')}
           </Text>
           <Text style={s.cardMeta} numberOfLines={1}>
             {[home.bestNextMove.category, home.bestNextMove.city].filter(Boolean).join(' · ')}
@@ -222,9 +222,9 @@ export function CompassHome({
       {showData && home?.circleActivity?.people?.length ? (
         <Pressable
           style={({ pressed }) => [s.card, pressed && { opacity: 0.85 }]}
-          onPress={() => onAsk("Who's around from my circles right now, and what could we do together?")}
+          onPress={() => onAsk(tr('compass.whosAroundFromMyCirclesRightNow'))}
         >
-          <SectionTitle icon={<Users size={13} color={color.signal} />} label="Your circle" />
+          <SectionTitle icon={<Users size={13} color={color.signal} />} label={tr('compass.yourCircle')} />
           {home.circleActivity.people.slice(0, 3).map((p, i) => (
             <Text key={`${p.handle ?? p.label}_${i}`} style={s.personLine} numberOfLines={1}>
               {p.label}
@@ -238,7 +238,7 @@ export function CompassHome({
       {/* Starting soon */}
       {showData && home?.startingSoon?.length ? (
         <View style={s.card}>
-          <SectionTitle icon={<CalendarClock size={13} color={color.signal} />} label="Starting soon" />
+          <SectionTitle icon={<CalendarClock size={13} color={color.signal} />} label={tr('compass.startingSoon')} />
           {home.startingSoon.slice(0, 3).map((ev) => <EventRow key={ev.id} ev={ev} />)}
         </View>
       ) : null}
@@ -246,7 +246,7 @@ export function CompassHome({
       {/* Tonight's vibe (evening/night only, server-gated) */}
       {showData && home?.tonightVibe ? (
         <View style={s.card}>
-          <SectionTitle icon={<Moon size={13} color={color.signal} />} label="Tonight's vibe" />
+          <SectionTitle icon={<Moon size={13} color={color.signal} />} label={tr('compass.tonightsVibe')} />
           <Text style={s.cardMeta}>{home.tonightVibe.headline}</Text>
           {home.tonightVibe.events.slice(0, 3).map((ev) => <EventRow key={`tv_${ev.id}`} ev={ev} />)}
         </View>
@@ -257,12 +257,12 @@ export function CompassHome({
         <Pressable
           style={({ pressed }) => [s.card, pressed && { opacity: 0.85 }]}
           onPress={() =>
-            onAsk(`Tomorrow looks like ${home!.weatherWindow!.summary.toLowerCase()} in ${home!.weatherWindow!.city} — what should I plan?`)
+            onAsk(tr('compass.tomorrowLooksLikeWhatShouldIPlan', { summary: home!.weatherWindow!.summary.toLowerCase(), city: home!.weatherWindow!.city }))
           }
         >
           <SectionTitle
             icon={home.weatherWindow.precipMm > 2 ? <CloudSun size={13} color={color.signal} /> : <Sun size={13} color={color.signal} />}
-            label="Tomorrow's window"
+            label={tr('compass.tomorrowsWindow')}
           />
           <Text style={s.cardTitle}>{home.weatherWindow.headline}</Text>
           <Text style={s.cardMeta}>
@@ -274,7 +274,7 @@ export function CompassHome({
       {/* Ask Compass — chat stays one tap away */}
       <View style={s.askHint}>
         <Sparkles size={12} color={color.mute} />
-        <Text style={s.askHintText}>Or ask Compass anything below.</Text>
+        <Text style={s.askHintText}>{tr('compass.orAskCompassAnythingBelow')}</Text>
       </View>
     </View>
   );

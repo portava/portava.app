@@ -34,7 +34,7 @@ import {
 } from '../state/mediaMapStore.ts';
 import { MediaMapCanvas, isMediaMapCanvasAvailable } from '../components/MediaMapCanvas.tsx';
 import { FreshnessBadge } from '../components/FreshnessBadge.tsx';
-import { LensStateView } from '../components/LensStateView.tsx';
+import { LensStateView } from '../components/LensStateView.tsx'; import { tr } from '../../../i18n/index.ts'; import { commaList } from '../../map/commaList.ts';
 
 export interface MediaMapScreenProps {
   /** Coarse city label — the scope `GET /media/map` reads. */
@@ -74,9 +74,9 @@ export function MediaMapScreen({
   includeGems = false,
   allowGemIds = null,
   reloadKey = '',
-  title = 'Media Map',
-  emptyTitle = 'No perspectives on the map yet',
-  emptyMessage = 'As people share perspectives from places around you, they gather here — by place, never by precise location.',
+  title = tr('map.mediaMap'),
+  emptyTitle = tr('map.noPerspectivesMapYet'),
+  emptyMessage = tr('map.asPeopleSharePerspectivesFromPlaces'),
   onOpenCluster,
   onOpenGem,
 }: MediaMapScreenProps) {
@@ -98,10 +98,10 @@ export function MediaMapScreen({
     return (
       <LensStateView
         status={state.status === 'idle' ? 'loading' : state.status}
-        title={state.status === 'error' ? 'The Media Map could not load' : emptyTitle}
+        title={state.status === 'error' ? tr('map.theMediaMapCouldNotLoad') : emptyTitle}
         message={
           state.status === 'error'
-            ? 'We could not read perspective counts right now. Nothing here means "no one is out" — try again.'
+            ? tr('map.weCouldNotReadPerspectiveCountsRight')
             : emptyMessage
         }
         onRetry={reload}
@@ -124,7 +124,7 @@ export function MediaMapScreen({
         <Text style={styles.title}>{city ? `${city} · ${title}` : title}</Text>
         {state.totalPerspectives > 0 ? (
           <Text style={styles.total}>
-            {state.totalPerspectives} {state.totalPerspectives === 1 ? 'perspective' : 'perspectives'}
+            {tr('map.perspectiveCount', { count: state.totalPerspectives })}
           </Text>
         ) : null}
       </View>{cachedLabel ? <Text style={tailStyles.cached} accessibilityRole="text" testID="media-map-cached">{cachedLabel}</Text> : null}
@@ -146,15 +146,15 @@ export function MediaMapScreen({
       ) : null}
 
       {model.gemZones.some((z) => z.treatment === 'approximate_zone') ? (
-        <Text style={styles.legend}>Shaded areas are hidden gems shown only approximately — never a doorstep.</Text>
+        <Text style={styles.legend}>{tr('map.shadedAreasHiddenGemsShownOnlyApproximately')}</Text>
       ) : null}
 
       {model.selected ? (
         <View style={styles.selected} testID="media-map-selected">
           <Text style={styles.selectedTitle}>{model.selected.label}</Text>
           <Text style={styles.selectedMeta}>
-            {model.selected.perspectiveCount}{' '}
-            {model.selected.perspectiveCount === 1 ? 'perspective' : 'perspectives'} here
+            {tr('map.perspectivesHere', { count: model.selected.perspectiveCount })
+}
           </Text>
           {onOpenCluster ? (
             <Pressable
@@ -163,7 +163,7 @@ export function MediaMapScreen({
               accessibilityRole="button"
               testID="media-map-open-cluster"
             >
-              <Text style={styles.openBtnText}>See these perspectives</Text>
+              <Text style={styles.openBtnText}>{tr('map.seeThesePerspectives')}</Text>
             </Pressable>
           ) : null}
         </View>
@@ -174,13 +174,13 @@ export function MediaMapScreen({
           const firstUnpositioned = i === model.positioned.length && model.unpositioned.length > 0 && canDraw;
           return (
             <React.Fragment key={c.placeId}>
-              {firstUnpositioned ? <Text style={styles.subhead}>Not on this map view</Text> : null}
+              {firstUnpositioned ? <Text style={styles.subhead}>{tr('map.notMapView')}</Text> : null}
               <Pressable
                 accessibilityState={{ selected: Boolean(state.selectedPlaceId === c.placeId) }}
                 style={[styles.row, state.selectedPlaceId === c.placeId && styles.rowSelected]}
                 onPress={() => onSelect(c.placeId)}
                 accessibilityRole="button"
-                accessibilityLabel={`${c.label}, ${c.perspectiveCount} ${c.perspectiveCount === 1 ? 'perspective' : 'perspectives'}`}
+                accessibilityLabel={commaList([c.label, tr('map.perspectiveCount', { count: c.perspectiveCount })])}
                 testID={`media-map-row-${c.placeId}`}
               >
                 <ClusterRowMark placeId={c.placeId} cover={clusterCoverImage(c)} />
@@ -188,7 +188,7 @@ export function MediaMapScreen({
                   {c.label}
                 </Text>
                 <Text style={styles.rowCount}>
-                  {c.perspectiveCount} {c.perspectiveCount === 1 ? 'perspective' : 'perspectives'}
+                  {tr('map.perspectiveCount', { count: c.perspectiveCount })}
                 </Text>
                 {c.freshness ? <FreshnessBadge freshness={c.freshness} /> : null}
               </Pressable>
@@ -207,7 +207,7 @@ export function MediaMapScreen({
             <Text style={styles.rowLabel} numberOfLines={1}>
               {g.label}
             </Text>
-            <Text style={styles.rowCount}>{g.treatment === 'approximate_zone' ? 'Approximate area' : 'Hidden gem'}</Text>
+            <Text style={styles.rowCount}>{g.treatment === 'approximate_zone' ? tr('map.approximateArea') : tr('map.hiddenGem')}</Text>
           </Pressable>
         ))}
       </View>

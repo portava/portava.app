@@ -17,7 +17,7 @@
  * same action is retried after a failure, so a retry is one command, not two
  * (the kernel's receipt returns `duplicate: true`). See `actionKey`.
  */
-import { liveRequest, type LiveCall } from '../../live/liveApi.ts';
+import { liveRequest, type LiveCall } from '../../live/liveApi.ts'; import { tr } from '../../../i18n/index.ts';
 
 type Failure = Exclude<LiveCall<unknown>, { kind: 'ok' }>;
 
@@ -47,7 +47,7 @@ export async function fetchCheckpoints(tripId: string): Promise<RegroupRead<Meet
   const call = await liveRequest<any>('GET', `/api/trips/${tripId}/meeting-checkpoints?status=open`);
   if (call.kind === 'off') return { state: 'off' };
   if (call.kind !== 'ok') return { state: 'failed', call };
-  if (!Array.isArray(call.body.checkpoints)) return { state: 'failed', call: { kind: 'unavailable', status: call.status, detail: 'unreadable checkpoints' } };
+  if (!Array.isArray(call.body.checkpoints)) return { state: 'failed', call: { kind: 'unavailable', status: call.status, detail: tr('tripLive.unreadableCheckpoints') } };
   return { state: 'ok', value: call.body.checkpoints };
 }
 
@@ -55,7 +55,7 @@ export async function previewMeetingPoint(tripId: string): Promise<RegroupWrite<
   const call = await liveRequest<any>('POST', `/api/trips/${tripId}/meeting-point`, {});
   if (call.kind !== 'ok') return writeFailure(call);
   const mp = call.body.meetingPoint;
-  if (!mp || !Array.isArray(mp.alternatives)) return { ok: false, kind: 'unavailable', reason: 'unavailable', detail: 'unreadable meeting point' };
+  if (!mp || !Array.isArray(mp.alternatives)) return { ok: false, kind: 'unavailable', reason: 'unavailable', detail: tr('tripLive.unreadableMeetingPoint') };
   return { ok: true, value: { recommended: mp.recommended ?? null, alternatives: mp.alternatives, unplaced: mp.unplaced ?? [], explanation: mp.explanation ?? [] } };
 }
 
@@ -64,42 +64,42 @@ export async function callRegroup(tripId: string, opts: { candidateId?: string |
   if (opts.candidateId) body.candidateId = opts.candidateId;
   const call = await liveRequest<any>('POST', `/api/trips/${tripId}/regroup`, body);
   if (call.kind !== 'ok') return writeFailure(call);
-  if (call.body.ok !== true) return { ok: false, kind: 'unavailable', reason: 'unavailable', detail: 'the server did not confirm the regroup' };
+  if (call.body.ok !== true) return { ok: false, kind: 'unavailable', reason: 'unavailable', detail: tr('tripLive.theServerDidNotConfirmRegroup') };
   return { ok: true, value: { checkpointId: typeof call.body.checkpoint?.id === 'string' ? call.body.checkpoint.id : null, duplicate: call.body.kernel?.duplicate === true } };
 }
 
 export async function setArrival(tripId: string, checkpointId: string, arrivalState: ArrivalState, idempotencyKey: string): Promise<RegroupWrite<{ duplicate: boolean }>> {
   const call = await liveRequest<any>('POST', `/api/trips/${tripId}/meeting-checkpoints/${checkpointId}/arrival`, { arrivalState, idempotencyKey });
   if (call.kind !== 'ok') return writeFailure(call);
-  if (call.body.ok !== true) return { ok: false, kind: 'unavailable', reason: 'unavailable', detail: 'the server did not confirm the arrival' };
+  if (call.body.ok !== true) return { ok: false, kind: 'unavailable', reason: 'unavailable', detail: tr('tripLive.theServerDidNotConfirmArrival') };
   return { ok: true, value: { duplicate: call.body.kernel?.duplicate === true } };
 }
 
 export async function closeCheckpoint(tripId: string, checkpointId: string, outcome: 'met' | 'cancelled', idempotencyKey: string): Promise<RegroupWrite<{ duplicate: boolean }>> {
   const call = await liveRequest<any>('POST', `/api/trips/${tripId}/meeting-checkpoints/${checkpointId}/close`, { outcome, idempotencyKey });
   if (call.kind !== 'ok') return writeFailure(call);
-  if (call.body.ok !== true) return { ok: false, kind: 'unavailable', reason: 'unavailable', detail: 'the server did not confirm the close' };
+  if (call.body.ok !== true) return { ok: false, kind: 'unavailable', reason: 'unavailable', detail: tr('tripLive.theServerDidNotConfirmClose') };
   return { ok: true, value: { duplicate: call.body.kernel?.duplicate === true } };
 }
 
 /** The server's refusal reasons for these routes, in words. */
 export const REGROUP_REFUSAL_WORDS: Record<string, string> = {
-  TRIP_KERNEL_UNAVAILABLE: "Not written: regroups are recorded only through the trip kernel, which isn't on in this build.",
-  TRIP_MEETING_NOT_PARTICIPANT: "You're not one of the people this checkpoint is for.",
-  TRIP_AUTH_NOT_HOST: 'Only the person who called it, or the trip host, can close it.',
-  TRIP_AUTH_NOT_CREW: 'Only accepted crew can do that.',
-  TRIP_MEETING_INVALID_TRANSITION: 'That checkpoint has already moved on — refresh to see where it is.',
-  TRIP_MEETING_NO_CANDIDATE: 'No meeting point could be worked out for the crew right now.',
-  TRIP_MEETING_NOT_FOUND: 'That checkpoint no longer exists.',
-  TRIP_VERSION_CONFLICT: 'The trip changed under you — refresh and try again.',
-  feature_disabled: "Regroups aren't switched on in this build.",
+  TRIP_KERNEL_UNAVAILABLE: tr('tripLive.notWrittenRegroupsRecordedOnlyThrough'),
+  TRIP_MEETING_NOT_PARTICIPANT: tr('tripLive.youreNotOnePeopleCheckpoint'),
+  TRIP_AUTH_NOT_HOST: tr('tripLive.onlyPersonWhoCalledTripHostCan'),
+  TRIP_AUTH_NOT_CREW: tr('tripLive.onlyAcceptedCrewCanDo'),
+  TRIP_MEETING_INVALID_TRANSITION: tr('tripLive.thatCheckpointHasAlreadyMovedRefresh'),
+  TRIP_MEETING_NO_CANDIDATE: tr('tripLive.noMeetingPointCouldWorkedOutCrew'),
+  TRIP_MEETING_NOT_FOUND: tr('tripLive.thatCheckpointNoLongerExists'),
+  TRIP_VERSION_CONFLICT: tr('tripLive.theTripChangedUnderRefreshTryAgain'),
+  feature_disabled: tr('tripLive.regroupsArentSwitchedBuild'),
 };
 
 export function refusalLine(f: Extract<RegroupWrite<never>, { ok: false }>): string {
-  return REGROUP_REFUSAL_WORDS[f.reason] ?? (f.kind === 'unavailable' ? `Couldn't reach Portava — nothing was written${f.detail ? ` (${f.detail})` : ''}.` : `Refused (${f.reason}${f.detail ? `: ${f.detail}` : ''}).`);
+  return REGROUP_REFUSAL_WORDS[f.reason] ?? (f.kind === 'unavailable' ? (f.detail ? tr('tripLive.couldntReachPortavaNothingWrittenDetail', { detail: f.detail }) : tr('tripLive.couldntReachPortavaNothingWritten')) : f.detail ? tr('tripLive.refusedWithDetail', { reason: f.reason, detail: f.detail }) : tr('tripLive.refused', { reason: f.reason }));
 }
 
-export const ARRIVAL_WORDS: Record<string, string> = { pending: 'not yet', en_route: 'on the way', arrived: 'arrived', late: 'running late', no_show: "didn't come" };
+export const ARRIVAL_WORDS: Record<string, string> = { en_route: tr('tripLive.arrivalOnTheWay'), arrived: tr('tripLive.arrivalArrived'), late: tr('tripLive.arrivalLate') };
 
 /** A fresh key for one user action; the card reuses it on a retry of the same action. */
 export function actionKey(action: string): string {

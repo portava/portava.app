@@ -25,7 +25,7 @@ import { View, Text, Pressable, Modal, ScrollView, ActivityIndicator, StyleSheet
 import { X, Check, CalendarPlus, AlertCircle } from 'lucide-react-native';
 import { listMyTrips, type TripRow } from '../../services/trips.ts';
 import { addGemToPlan } from '../../services/hiddenGems.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { placeWithCountry, tr } from '../../i18n/index.ts';
 
 export type GemPlanOutcome = 'added' | 'duplicate' | 'forbidden' | 'not_found' | 'failed';
 
@@ -39,11 +39,11 @@ export function gemPlanOutcomeFromError(e: unknown): GemPlanOutcome {
 }
 
 const OUTCOME_COPY: Record<GemPlanOutcome, string> = {
-  added: 'Added to plan',
-  duplicate: 'Already in plan',
-  forbidden: "You can't edit this trip's plan",
-  not_found: 'This trip or gem is no longer available',
-  failed: "Couldn't add — tap to try again",
+  added: tr('itinerary.addedToPlan'),
+  duplicate: tr('itinerary.alreadyInPlan'),
+  forbidden: tr('itinerary.youCantEditTripsPlan'),
+  not_found: tr('itinerary.thisTripGemNoLongerAvailable'),
+  failed: tr('itinerary.couldntAddTapTryAgain'),
 };
 
 interface Props {
@@ -93,12 +93,12 @@ export function GemTripPlanPicker({ gemId, gemName, visible, onClose, onOpenWish
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={s.backdrop} onPress={onClose} accessibilityLabel="Close" />
+      <Pressable style={s.backdrop} onPress={onClose} accessibilityLabel={tr('common.close')} />
       <View style={s.sheet} testID="gem-plan-picker">
         <View style={s.head}>
           <CalendarPlus size={18} color={color.ink} />
-          <Text style={s.title} numberOfLines={1}>Add {gemName} to a trip plan</Text>
-          <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" hitSlop={8}>
+          <Text style={s.title} numberOfLines={1}>{tr('itinerary.addTripPlan', { gemName })}</Text>
+          <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={tr('common.close')} hitSlop={8}>
             <X size={18} color={color.mute} />
           </Pressable>
         </View>
@@ -107,13 +107,13 @@ export function GemTripPlanPicker({ gemId, gemName, visible, onClose, onOpenWish
           <ActivityIndicator color={color.signal} style={{ marginVertical: space.lg }} testID="gem-plan-loading" />
         ) : trips.state === 'error' ? (
           <View style={s.stateBox}>
-            <Text style={s.stateText}>Couldn't load your trips.</Text>
+            <Text style={s.stateText}>{tr('itinerary.couldntLoadYourTrips')}</Text>
             <Pressable onPress={() => { void load(); }} accessibilityRole="button" testID="gem-plan-retry">
-              <Text style={s.link}>Try again</Text>
+              <Text style={s.link}>{tr('common.tryAgain')}</Text>
             </Pressable>
           </View>
         ) : trips.trips.length === 0 ? (
-          <Text style={s.stateText}>You have no upcoming trips to plan into.</Text>
+          <Text style={s.stateText}>{tr('itinerary.youHaveNoUpcomingTripsPlanInto')}</Text>
         ) : (
           <ScrollView style={{ maxHeight: 360 }} contentContainerStyle={{ gap: space.xs }}>
             {trips.trips.map((trip) => {
@@ -127,7 +127,7 @@ export function GemTripPlanPicker({ gemId, gemName, visible, onClose, onOpenWish
                   onPress={() => { void pick(trip); }}
                   disabled={busy !== null}
                   accessibilityRole="button"
-                  accessibilityLabel={`Add to ${trip.title || trip.destinationCity}`}
+                  accessibilityLabel={tr('itinerary.addTo', { title: trip.title || trip.destinationCity })}
                   testID={`gem-plan-trip-${trip.id}`}
                 >
                   <View style={{ flex: 1 }}>
@@ -137,7 +137,7 @@ export function GemTripPlanPicker({ gemId, gemName, visible, onClose, onOpenWish
                         {OUTCOME_COPY[outcome]}
                       </Text>
                     ) : (
-                      <Text style={s.sub} numberOfLines={1}>{[trip.destinationCity, trip.destinationCountry].filter(Boolean).join(', ')}</Text>
+                      <Text style={s.sub} numberOfLines={1}>{placeWithCountry(trip.destinationCity, trip.destinationCountry)}</Text>
                     )}
                   </View>
                   {busy === trip.id ? <ActivityIndicator size="small" color={color.signal} />
@@ -152,7 +152,7 @@ export function GemTripPlanPicker({ gemId, gemName, visible, onClose, onOpenWish
 
         {onOpenWishlist ? (
           <Pressable style={s.footer} onPress={onOpenWishlist} accessibilityRole="button" testID="gem-plan-wishlist">
-            <Text style={s.link}>Save to a trip wishlist instead</Text>
+            <Text style={s.link}>{tr('itinerary.saveTripWishlistInstead')}</Text>
           </Pressable>
         ) : null}
       </View>

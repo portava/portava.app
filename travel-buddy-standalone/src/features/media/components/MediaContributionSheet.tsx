@@ -22,7 +22,7 @@ import {
   type ContributionAction,
   type ContributionDraft,
   type ContributionPrecision,
-} from '../state/mediaContribution.ts';
+} from '../state/mediaContribution.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface MediaContributionSheetProps {
   placeName: string;
@@ -48,24 +48,24 @@ export function MediaContributionSheet({
 }: MediaContributionSheetProps) {
   return (
     <ScrollView contentContainerStyle={styles.content} testID="media-contribution-sheet" keyboardShouldPersistTaps="handled">
-      <Text style={styles.title}>Add your view of {placeName}</Text>
-      <Text style={styles.sub}>A current photo or clip becomes a perspective of this place. Location data inside the file is removed on upload.</Text>
+      <Text style={styles.title}>{tr('media.addYourViewOf', { placeName })}</Text>
+      <Text style={styles.sub}>{tr('media.aCurrentPhotoClipBecomesPerspective')}</Text>
 
       <Pressable
         style={styles.mediaSlot}
         onPress={onPickMedia}
         accessibilityRole="button"
-        accessibilityLabel={draft.media ? 'Change photo or clip' : 'Add a photo or clip'}
+        accessibilityLabel={draft.media ? tr('media.changePhotoOrClip') : tr('media.addPhotoClip')}
         testID="media-contribution-pick"
       >
         {draft.media ? (
           <CachedImage source={{ uri: draft.media.uri }} style={styles.preview} resizeMode="cover" fallbackBg={color.mute} />
         ) : (
-          <Text style={styles.mediaHint}>Add a photo or clip from here</Text>
+          <Text style={styles.mediaHint}>{tr('media.addPhotoClipFromHere2')}</Text>
         )}
       </Pressable>
 
-      <Text style={styles.label}>What does it show?</Text>
+      <Text style={styles.label}>{tr('media.whatDoesItShow')}</Text>
       <View style={styles.chips}>
         {CONTRIBUTION_CATEGORIES.map((c) => (
           <Chip
@@ -80,7 +80,7 @@ export function MediaContributionSheet({
 
       {contributionVantages(draft.category, { offered: vantageOffered }).length > 0 ? (
         <>
-          <Text style={styles.label}>Where in the place?</Text>
+          <Text style={styles.label}>{tr('media.whereInThePlace')}</Text>
           <View style={styles.chips}>
             {contributionVantages(draft.category, { offered: vantageOffered }).map((v) => (
               <Chip
@@ -95,13 +95,13 @@ export function MediaContributionSheet({
         </>
       ) : null}
 
-      <Text style={styles.label}>Who can see it?</Text>
+      <Text style={styles.label}>{tr('media.whoCanSeeIt')}</Text>
       <View style={styles.chips}>
-        <Chip label="Everyone" active={draft.audience === 'public'} testID="media-contribution-audience-public" onPress={() => dispatch({ type: 'set_audience', audience: 'public' })} />
-        <Chip label="Only me" active={draft.audience === 'private'} testID="media-contribution-audience-private" onPress={() => dispatch({ type: 'set_audience', audience: 'private' })} />
+        <Chip label={tr('media.everyone')} active={draft.audience === 'public'} testID="media-contribution-audience-public" onPress={() => dispatch({ type: 'set_audience', audience: 'public' })} />
+        <Chip label={tr('media.onlyMe')} active={draft.audience === 'private'} testID="media-contribution-audience-private" onPress={() => dispatch({ type: 'set_audience', audience: 'private' })} />
       </View>
 
-      <Text style={styles.label}>How precisely is the place shown?</Text>
+      <Text style={styles.label}>{tr('media.howPreciselyPlaceShown')}</Text>
       <View style={styles.chips}>
         {precisionsFor(neighborhoodOffered).map((p) => (
           <Chip
@@ -119,7 +119,7 @@ export function MediaContributionSheet({
         style={styles.note}
         value={draft.note}
         onChangeText={(note) => dispatch({ type: 'set_note', note })}
-        placeholder="What's it like right now? (optional)"
+        placeholder={tr('media.whatsLikeRightNowOptional')}
         placeholderTextColor={color.faint}
         multiline
         maxLength={280}
@@ -132,11 +132,11 @@ export function MediaContributionSheet({
         disabled={blocker != null || busy}
         onPress={onSubmit}
         accessibilityRole="button"
-        accessibilityLabel="Share this perspective"
+        accessibilityLabel={tr('media.shareThisPerspective')}
         accessibilityState={{ disabled: blocker != null || busy, busy }}
         testID="media-contribution-submit"
       >
-        {busy ? <ActivityIndicator color={color.ink} /> : <Text style={styles.submitText}>Share this perspective</Text>}
+        {busy ? <ActivityIndicator color={color.ink} /> : <Text style={styles.submitText}>{tr('media.shareThisPerspective')}</Text>}
       </Pressable>
     </ScrollView>
   );

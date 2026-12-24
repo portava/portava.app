@@ -35,16 +35,18 @@ export function isConsentRefusal(f: IntelWriteFailure): boolean {
 
 export type IntelWriteAction = 'send' | 'propose' | 'record' | 'submit';
 
-const PAST: Record<IntelWriteAction, string> = { send: 'sent', propose: 'proposed', record: 'recorded', submit: 'submitted' };
+const REFUSED: Record<IntelWriteAction, string> = { send: tr('intel.thisCantBeSent'), propose: tr('intel.thisCantBeProposed'), record: tr('intel.thisCantBeRecorded'), submit: tr('intel.thisCantBeSubmitted') }; const FAILED: Record<IntelWriteAction, string> = { send: tr('intel.couldntSendTapTryAgain'), propose: tr('intel.couldntProposeTapTryAgain'), record: tr('intel.couldntRecordTapTryAgain'), submit: tr('intel.couldntSubmitTapTryAgain') };
 
 export function intelWriteErrorCopy(f: IntelWriteFailure, action: IntelWriteAction): IntelWriteErrorCopy {
-  if (f.code === 'feature_disabled') return { message: 'Capture is turned off right now.', retryable: false };
-  if (f.error === 'not_configured') return { message: 'Not connected.', retryable: false };
+  if (f.code === 'feature_disabled') return { message: tr('intel.captureTurnedOffRightNow'), retryable: false };
+  if (f.error === 'not_configured') return { message: tr('intel.notConnected'), retryable: false };
   if (isConsentRefusal(f)) {
-    return { message: 'Turn on Intelligence Contributions in Settings → Live intel prompts to share.', retryable: false };
+    return { message: tr('intel.turnIntelligenceContributionsSettings'), retryable: false };
   }
-  if (f.code === 'forbidden') return { message: 'Only a Portava reviewer can do this.', retryable: false };
-  if (f.code === 'invalid_payload') return { message: `This can’t be ${PAST[action]} as it is.`, retryable: false };
-  if (f.code === 'not_found') return { message: 'We couldn’t find this any more.', retryable: false };
-  return { message: `Couldn’t ${action} — tap to try again.`, retryable: true };
+  if (f.code === 'forbidden') return { message: tr('intel.onlyPortavaReviewerCanDo'), retryable: false };
+  if (f.code === 'invalid_payload') return { message: REFUSED[action], retryable: false };
+  if (f.code === 'not_found') return { message: tr('intel.weCouldntFindAnyMore'), retryable: false };
+  return { message: FAILED[action], retryable: true };
 }
+
+import { tr } from '../../i18n/index.ts';

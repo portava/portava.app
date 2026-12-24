@@ -24,7 +24,7 @@
  *
  * Pure module — no React, no network, no RN. node:test-safe.
  */
-import type { TranscriptionResult, VoiceUnavailableReason } from './types.ts';
+import type { TranscriptionResult, VoiceUnavailableReason } from './types.ts'; import { tr } from '../../../i18n/index.ts';
 
 /**
  * A captured audio clip handed to a provider. Either a file URI (what
@@ -114,7 +114,7 @@ export const NO_TRANSCRIPTION_PROVIDER: TranscriptionPort = {
       ok: false,
       unavailable: true,
       reason: 'no_provider',
-      error: 'No speech-to-text provider is installed on this build.',
+      error: tr('input.noSpeechTextProviderInstalledBuild'),
     };
   },
 };
@@ -154,7 +154,7 @@ const CLOUD_CONSENT_REQUIRED: TranscriptionOutcome = {
   ok: false,
   unavailable: true,
   reason: 'cloud_consent_required',
-  error: 'This voice option would send your recording to an online service, which needs your separate permission. Nothing was sent.',
+  error: tr('input.thisVoiceOptionWouldSendRecordingOnline'),
 };
 
 /** The guard every installed port is wrapped in. */

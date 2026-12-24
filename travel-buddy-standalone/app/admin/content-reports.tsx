@@ -16,7 +16,7 @@ import {
 import { router } from 'expo-router';
 import { fetchAdminReports, resolveReport, dismissReport, type ContentReport } from '../../src/services/reportsAdmin';
 import { ReportQueueGate, useReportQueue, type ReportQueueProps } from '../../src/screens/admin/reportQueue.tsx';
-import { ReasonPromptModal } from '../../src/components/ReasonPromptModal';
+import { ReasonPromptModal } from '../../src/components/ReasonPromptModal'; import { formatDate } from '../../src/i18n/index.ts';
 
 const ACTIONABLE_STATUSES = new Set(['open', 'in_review']);
 
@@ -129,7 +129,7 @@ function ContentQueue({ operator }: ReportQueueProps) {
                 {r.reason_detail ? (
                   <Text style={s.detail} numberOfLines={2}>{r.reason_detail}</Text>
                 ) : null}
-                <Text style={s.meta}>{new Date(r.created_at).toLocaleDateString()} · {r.status} · reporter: {r.reporter_id?.slice(0, 8) ?? 'unknown'}…</Text>
+                <Text style={s.meta}>{formatDate(r.created_at)} · {r.status} · reporter: {r.reporter_id?.slice(0, 8) ?? 'unknown'}…</Text>
                 {ACTIONABLE_STATUSES.has(r.status) && (
                   <View style={s.rowActions}>
                     {actioningId === r.id ? (

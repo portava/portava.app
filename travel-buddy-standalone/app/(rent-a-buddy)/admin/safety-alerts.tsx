@@ -26,7 +26,7 @@ import {
   type SafetyAlert, type SafetyAlertPerson, type SafetyAlertStatus, type SafetyAlertStep,
 } from '../../../src/services/rentABuddyAdmin';
 import { bookingErrorCopy, noReply } from '../../../src/services/rentABuddyBookingErrors';
-import { RabAdminScaffold, adminListState, adminCard as c } from '../../../src/components/rentabuddy/RabAdminScaffold';
+import { RabAdminScaffold, adminListState, adminCard as c } from '../../../src/components/rentabuddy/RabAdminScaffold'; import { formatDateTime, formatTime, formatStoredDay, formatStoredClock, justNow, formatAgo, formatSpan } from '../../../src/i18n/index.ts';
 
 const TABS: ReadonlyArray<{ key: SafetyAlertStatus; label: string }> = [
   { key: 'open', label: 'Open' },
@@ -71,7 +71,7 @@ function noted(item: SafetyAlert): string | null {
   /** Person and date, or the id when the server gave neither. */
   const which = (id: unknown) => {
     const n = item.noted?.find((x) => x.booking_id === id);
-    return n?.booking_date ? `${n.person?.name ?? 'somebody without a name'}, ${n.booking_date}${n.start_time ? ` at ${n.start_time.slice(0, 5)}` : ''}` : String(id);
+    return n?.booking_date ? `${n.person?.name ?? 'somebody without a name'}, ${formatStoredDay(n.booking_date)}${n.start_time ? ` at ${formatStoredClock(n.start_time.slice(0, 5))}` : ''}` : String(id);
   };
   const others = (Array.isArray(about?.others) ? about.others : []).filter((o) => o?.booking_id && o.booking_id !== about?.named_booking_id)
     .map((o) => `${which(o.booking_id)}${KIND_THEN[o.kind] ? ` (${KIND_THEN[o.kind]})` : ''}`).join('; ');
@@ -117,9 +117,9 @@ function words(metadata: Record<string, unknown> | null): string[] {
 
 function ago(iso: string): string {
   const min = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60_000));
-  if (min < 1) return 'just now';
-  if (min < 60) return `${min} min ago`;
-  return min < 48 * 60 ? `${Math.round(min / 60)} h ago` : `${Math.round(min / 1440)} days ago`;
+  if (min < 1) return justNow();
+  if (min < 60) return formatAgo(min, 'minute', 'short');
+  return min < 48 * 60 ? formatAgo(Math.round(min / 60), 'hour', 'short') : formatAgo(Math.round(min / 1440), 'day', 'long');
 }
 
 function Person({ label, person }: { label: string; person: SafetyAlertPerson | null }) {
@@ -150,7 +150,7 @@ const nameOfKind = (item: SafetyAlert) => (item.metadata?.details === BUDDY_BUTT
 const which = (item: SafetyAlert) => `${nameOfKind(item)}, reported by ${item.reporter?.name ?? 'somebody without a name'}`;
 
 const stepLine = (s: SafetyAlertStep) =>
-  `${STEP[s.action] ?? plain(s.action)} by ${s.by_me ? 'you' : s.by ?? 'an administrator'} · ${new Date(s.at).toLocaleString()}${s.note ? ` · ${s.note}` : ''}`;
+  `${STEP[s.action] ?? plain(s.action)} by ${s.by_me ? 'you' : s.by ?? 'an administrator'} · ${formatDateTime(s.at)}${s.note ? ` · ${s.note}` : ''}`;
 
 export default function AdminSafetyAlerts() {
   useRequireAdmin();
@@ -196,7 +196,7 @@ export default function AdminSafetyAlerts() {
       setError(res.error);
       return;
     }
-    shown.current = { tab, rows: all, at: new Date().toLocaleTimeString() };
+    shown.current = { tab, rows: all, at: formatTime(new Date(), { hour: 'numeric', minute: '2-digit', second: '2-digit' }) };
     setError(null);
     setStaleSince(null);
     setRows(all);
@@ -266,7 +266,7 @@ export default function AdminSafetyAlerts() {
   );
 
   const card = ({ item }: { item: SafetyAlert }) => {
-    const when = `${ago(item.created_at)} · ${new Date(item.created_at).toLocaleString()}`;
+    const when = `${ago(item.created_at)} · ${formatDateTime(item.created_at)}`;
     const said = words(item.metadata);
     const b = item.booking;
     const held = item.history[0];
@@ -284,7 +284,7 @@ export default function AdminSafetyAlerts() {
         <Person label="Other person" person={item.other_person} />
         {b ? (
           <Text style={c.meta}>
-            {[b.city, b.zone, b.booking_date, b.start_time ? `${b.start_time.slice(0, 5)} local time` : null, b.duration_h ? `${b.duration_h} h` : null, `booking ${plain(b.status)}`]
+            {[b.city, b.zone, b.booking_date && formatStoredDay(b.booking_date), b.start_time ? `${formatStoredClock(b.start_time.slice(0, 5))} local time` : null, b.duration_h ? formatSpan(b.duration_h, 'hour', 'short') : null, `booking ${plain(b.status)}`]
               .filter(Boolean).join(' · ')}
           </Text>
         ) : item.booking_id ? <Text style={c.meta}>The booking no longer exists.</Text> : null}

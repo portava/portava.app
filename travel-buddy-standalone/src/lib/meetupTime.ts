@@ -13,7 +13,7 @@
  * To know the MOMENT (a calendar entry, "is it past?") use meetupMoment with the
  * zone the meetup is in.
  */
-import { dateMs, usableZone, wallTimeToInstant } from '../platform/input-assistance/paste/itineraryTimes.ts';
+import { dateMs, usableZone, wallTimeToInstant } from '../platform/input-assistance/paste/itineraryTimes.ts'; import { formatTime, formatDate } from '../i18n/format.ts'; import { dotted } from './inLine.ts';
 
 export { usableZone };
 
@@ -44,24 +44,24 @@ export function meetupWallUtc(value: string | null | undefined): Date | null {
 
 /** "Sat, May 10", or '' when there is no day. */
 export function showMeetupDay(value: string | null | undefined): string {
-  return meetupWallUtc(value)?.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }) ?? '';
+  return formatDate(meetupWallUtc(value) ?? NaN, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
 }
 
 /** "07:30 PM", or '' when there is no day. */
 export function showMeetupTime(value: string | null | undefined, hour: '2-digit' | 'numeric' = '2-digit'): string {
-  return meetupWallUtc(value)?.toLocaleTimeString([], { hour, minute: '2-digit', timeZone: 'UTC' }) ?? '';
+  return formatTime(meetupWallUtc(value) ?? NaN, { hour, minute: '2-digit', timeZone: 'UTC' });
 }
 
 /** "Sat, May 10 · 07:30 PM", or '' when there is no day. */
 export function showMeetupDayTime(value: string | null | undefined): string {
   const day = showMeetupDay(value);
-  return day && `${day} · ${showMeetupTime(value)}`;
+  return day && dotted(day, showMeetupTime(value));
 }
 
 /** An hour without a day, as a time option carries it ("19:30", "19:30:00"). */
 export function showClock(clock: string, hour: '2-digit' | 'numeric' = '2-digit'): string {
   const [h, m] = clock.split(':').map(Number);
-  return new Date(Date.UTC(2000, 0, 1, h || 0, m || 0)).toLocaleTimeString([], { hour, minute: '2-digit', timeZone: 'UTC' });
+  return formatTime(Date.UTC(2000, 0, 1, h || 0, m || 0), { hour, minute: '2-digit', timeZone: 'UTC' });
 }
 
 /**

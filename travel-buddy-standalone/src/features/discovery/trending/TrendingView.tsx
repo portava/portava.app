@@ -23,7 +23,7 @@ import { usePlaceName, placeLabel, fetchPlaceName } from '../shared/placeNames.t
 import {
   fetchTrending, unavailableCopy, trendingReadCopy, stateLabel, ACTION_LABEL, TRENDING_ACTIONS,
   type TrendingAction, type TrendingList,
-} from './trendingApi.ts';
+} from './trendingApi.ts'; import { tr as trText } from '../../../i18n/index.ts';
 
 interface Props {
   initialDestination?: string | null;
@@ -52,7 +52,7 @@ function ViewerTrends({ initialDestination = null, onNavigate, load = fetchTrend
       const answer = await load(a, d.trim());
       if (request === generation.current) setRead(answer);
     } catch {
-      if (request === generation.current) setRead({ state: 'unavailable', detail: 'Connection interrupted. Please try again.' });
+      if (request === generation.current) setRead({ state: 'unavailable', detail: trText('discovery.connectionInterruptedPleaseTryAgain') });
     }
   }, [load]);
 
@@ -61,9 +61,9 @@ function ViewerTrends({ initialDestination = null, onNavigate, load = fetchTrend
   return (
     <ScrollView keyboardShouldPersistTaps="handled" testID="trending-view">
       <TextInput
-        style={ds.input} value={destination} onChangeText={setDestination} placeholder="City"
+        style={ds.input} value={destination} onChangeText={setDestination} placeholder={trText('discovery.city')}
         returnKeyType="search" onSubmitEditing={() => setShown(destination.trim())}
-        accessibilityLabel="City to see what is trending in" testID="trending-destination"
+        accessibilityLabel={trText('discovery.citySeeWhatTrending')} testID="trending-destination"
       />
       <View style={ds.chips} accessibilityRole="tablist">
         {TRENDING_ACTIONS.map((a) => (
@@ -77,7 +77,7 @@ function ViewerTrends({ initialDestination = null, onNavigate, load = fetchTrend
       </View>
 
       {read === null ? (
-        <Text style={ds.notice} testID="trending-no-city">Choose a city to see what is trending there.</Text>
+        <Text style={ds.notice} testID="trending-no-city">{trText('discovery.chooseCitySeeWhatTrendingThere')}</Text>
       ) : read === undefined ? (
         <ActivityIndicator style={{ margin: space.xl }} color={color.signal} testID="trending-loading" />
       ) : read.state !== 'ok' ? (
@@ -85,7 +85,7 @@ function ViewerTrends({ initialDestination = null, onNavigate, load = fetchTrend
           <Text style={ds.notice}>{trendingReadCopy(read)}</Text>
           {read.state === 'unavailable' ? (
             <Pressable onPress={() => { void run(action, shown); }} accessibilityRole="button" testID="trending-retry">
-              <Text style={[ds.link, { textAlign: 'center' }]}>Try again</Text>
+              <Text style={[ds.link, { textAlign: 'center' }]}>{trText('common.tryAgain')}</Text>
             </Pressable>
           ) : null}
         </View>
@@ -101,12 +101,12 @@ function ViewerTrends({ initialDestination = null, onNavigate, load = fetchTrend
 function TrendingLists({ list, onNavigate, loadPlaceName }: { list: TrendingList; onNavigate: (href: string) => void; loadPlaceName: typeof fetchPlaceName }) {
   const nothing = list.places.length === 0 && list.areas.length === 0 && list.trails.length === 0;
   if (nothing) {
-    return <Text style={ds.notice} testID="trending-empty">Nothing here is clearly gaining right now.</Text>;
+    return <Text style={ds.notice} testID="trending-empty">{trText('discovery.nothingHereClearlyGainingRightNow')}</Text>;
   }
   return (
     <View>
       {list.action === 'for-you' && list.basis === 'none' ? (
-        <Text style={[ds.detail, { paddingHorizontal: space.lg, paddingTop: space.sm }]} testID="trending-basis-none">Not personalised yet — shown as for everyone.</Text>
+        <Text style={[ds.detail, { paddingHorizontal: space.lg, paddingTop: space.sm }]} testID="trending-basis-none">{trText('discovery.notPersonalisedYetShownEveryone')}</Text>
       ) : null}
       {list.areas.length > 0 ? (
         <View style={ds.card}>
@@ -136,7 +136,7 @@ function TrendingLists({ list, onNavigate, loadPlaceName }: { list: TrendingList
       ) : null}
       {list.trails.length > 0 ? (
         <View style={ds.card}>
-          <Text style={ds.heading}>Emerging Trails</Text>
+          <Text style={ds.heading}>{trText('discovery.emergingTrails')}</Text>
           {list.trails.map((tr, i) => (
             <Pressable key={tr.trailId} style={[ds.row, i > 0 && ds.rowDivider]} onPress={() => onNavigate(`/trails/${encodeURIComponent(tr.trailId)}`)} accessibilityRole="button" testID={`trending-trail-${tr.trailId}`}>
               <RouteIcon size={16} color={color.deep} />
@@ -146,7 +146,7 @@ function TrendingLists({ list, onNavigate, loadPlaceName }: { list: TrendingList
         </View>
       ) : null}
       {list.action === 'emerging' && list.trailsUnavailable ? (
-        <Text style={[ds.detail, { paddingHorizontal: space.lg, paddingTop: space.sm }]} testID="trending-trails-unavailable">Emerging Trails couldn't be checked.</Text>
+        <Text style={[ds.detail, { paddingHorizontal: space.lg, paddingTop: space.sm }]} testID="trending-trails-unavailable">{trText('discovery.emergingTrailsCouldntChecked')}</Text>
       ) : null}
     </View>
   );

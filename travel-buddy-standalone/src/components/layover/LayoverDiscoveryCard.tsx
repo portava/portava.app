@@ -43,7 +43,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Gem, RefreshCw } from 'lucide-react-native';
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
-import { getLayoverDiscovery, type LayoverDiscoveryRead } from '../../services/layover.ts';
+import { getLayoverDiscovery, type LayoverDiscoveryRead } from '../../services/layover.ts'; import { formatSpan, tr } from '../../i18n/index.ts';
 
 interface Props {
   /**
@@ -107,7 +107,7 @@ export function LayoverDiscoveryCard({ availableMinutes, city, refreshKey = 0 }:
             testID="layover-discovery-retry"
           >
             <RefreshCw size={13} color={color.ink} />
-            <Text style={styles.retryText}>Try again</Text>
+            <Text style={styles.retryText}>{tr('common.tryAgain')}</Text>
           </Pressable>
         ) : null}
       </View>
@@ -119,7 +119,7 @@ export function LayoverDiscoveryCard({ availableMinutes, city, refreshKey = 0 }:
       <View style={styles.card} testID="layover-discovery-empty">
         <Header />
         <Text style={styles.emptyText}>
-          Nothing local is logged{city ? ` in ${city}` : ''} for a layover this length yet.
+          {city ? tr('layover.nothingLocalLoggedLayoverLengthYet', { city }) : tr('layover.nothingLocalLoggedLayoverLengthYet2')}
         </Text>
       </View>
     );
@@ -129,7 +129,7 @@ export function LayoverDiscoveryCard({ availableMinutes, city, refreshKey = 0 }:
     <View style={styles.card} testID="layover-discovery-card">
       <Header />
       <Text style={styles.sub}>
-        Places other travellers logged that fit a layover of this length.
+        {tr('layover.placesOtherTravellersLoggedFitLayover')}
       </Text>
       {read.gems.map((gem) => (
         <View key={gem.id} style={styles.row} testID={`layover-discovery-gem-${gem.id}`}>
@@ -139,9 +139,9 @@ export function LayoverDiscoveryCard({ availableMinutes, city, refreshKey = 0 }:
             {/* The SERVER's figure for this gem, stated. Never compared with
                 `availableMinutes` here — see the header. */}
             {gem.minimumLayoverMinutes != null ? (
-              <Text style={styles.meta}>needs {gem.minimumLayoverMinutes} min</Text>
+              <Text style={styles.meta}>{tr('layover.needs', { span: formatSpan(gem.minimumLayoverMinutes, 'minute', 'short') })}</Text>
             ) : (
-              <Text style={styles.meta}>no minimum logged</Text>
+              <Text style={styles.meta}>{tr('layover.noMinimumLogged')}</Text>
             )}
           </View>
         </View>
@@ -154,7 +154,7 @@ function Header() {
   return (
     <View style={styles.headRow}>
       <Gem size={18} color={color.ink} />
-      <Text style={styles.heading}>Worth leaving for</Text>
+      <Text style={styles.heading}>{tr('layover.worthLeavingFor')}</Text>
     </View>
   );
 }

@@ -28,7 +28,7 @@
 import type { PassportMemory } from '../../services/passportStamps.ts';
 import type { TripRow } from '../../services/trips.ts';
 import { memoryTimestamp } from '../../lib/memoryTimeline.ts';
-import { getCityCentroid } from '../../lib/cityCentroids.ts';
+import { getCityCentroid } from '../../lib/cityCentroids.ts'; import { countryName, tr } from '../../i18n/index.ts';
 
 /** Section key for memories that belong to no Trip. */
 export const UNTRIPPED_KEY = '__untripped__';
@@ -127,7 +127,7 @@ export function groupMemoriesByTrip(
       const row = m.tripId !== null ? titles.get(m.tripId) : undefined;
       sec = {
         key,
-        label: key === UNTRIPPED_KEY ? 'Not on a trip' : (row?.title ?? 'Trip'),
+        label: key === UNTRIPPED_KEY ? tr('memories.notOnATrip') : (row?.title ?? tr('memories.trip')),
         sublabel: row?.destinationCity ?? null,
         memories: [],
       };
@@ -157,8 +157,8 @@ export function groupMemoriesByPlace(memories: PassportMemory[]): MemoryViewSect
         key,
         // First writer wins on display casing, matching the shared destination
         // grouping's "preserves original casing" behaviour.
-        label: m.city ?? 'Place unknown',
-        sublabel: m.city ? (m.country ?? null) : null,
+        label: m.city ?? tr('memories.placeUnknown'),
+        sublabel: m.city && m.country ? countryName(m.country) : null,
         memories: [],
       };
       byKey.set(key, sec);

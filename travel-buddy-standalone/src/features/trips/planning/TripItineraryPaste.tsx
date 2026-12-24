@@ -49,7 +49,7 @@ import {
   type CommitmentType, type CommitmentFlexibility, type StructureEntryResult,
 } from './tripStructureEntries.ts';
 import type { CommitmentInput } from './tripStructurePayloads.ts';
-import { getTrip } from '../../../services/trips.ts';
+import { getTrip } from '../../../services/trips.ts'; import { tr as trText } from '../../../i18n/index.ts'; import { commaList, dotted } from '../../../lib/inLine.ts';
 
 /** The trip's dates, as `services/trips.ts#getTrip` returns them. */
 export interface TripDates { startDate: string | null; endDate: string | null }
@@ -83,8 +83,8 @@ function systemZone(): string | null {
   }
 }
 
-const TYPE_LABEL: Record<CommitmentType, string> = { lodging: 'Lodging', transport: 'Transport', event: 'Event', booking: 'Booking', meeting: 'Meeting', other: 'Other' };
-const FLEX_LABEL: Record<CommitmentFlexibility, string> = { fixed: 'Fixed', shiftable: 'Can shift', flexible: 'Flexible' };
+const TYPE_LABEL: Record<CommitmentType, string> = { lodging: trText('tripPayments.typeLodging'), transport: trText('tripPayments.typeTransport'), event: trText('tripPayments.typeEvent'), booking: trText('tripPayments.typeBooking'), meeting: trText('tripPayments.typeMeeting'), other: trText('tripPayments.typeOther') };
+const FLEX_LABEL: Record<CommitmentFlexibility, string> = { fixed: trText('tripPayments.fixed'), shiftable: trText('tripPayments.canShift'), flexible: trText('tripPayments.flexible') }; const STAGE_WORD: Record<string, string> = { city: trText('tripPayments.stageWordCity'), transit: trText('tripPayments.stageWordTransit'), lodging: trText('tripPayments.stageWordLodging'), excursion: trText('tripPayments.stageWordExcursion'), layover: trText('tripPayments.stageWordLayover') };
 
 type Phase = 'compose' | 'reading' | 'error' | 'review';
 type Send = { key: string; input: CommitmentInput; result: StructureEntryResult | 'pending' };
@@ -206,36 +206,36 @@ export function TripItineraryPaste({
   const results = Object.values(sends).filter((x) => x.result !== 'pending');
   const addedCount = results.filter((x) => x.result !== 'pending' && x.result.state === 'recorded').length;
 
-  const confirmLabel = queue.length === 0 ? (anySent ? 'Nothing left to add' : 'Tick what to add')
-    : !batch.type ? 'Choose what these are'
-    : retrying ? `Try again (${queue.length})`
-    : `Add ${queue.length} stop${queue.length === 1 ? '' : 's'}`;
+  const confirmLabel = queue.length === 0 ? (anySent ? trText('tripPayments.nothingLeftToAdd') : trText('tripPayments.tickWhatToAdd'))
+    : !batch.type ? trText('tripPayments.chooseWhatTheseAre')
+    : retrying ? trText('tripPayments.tryAgain', { count: queue.length })
+    : trText('tripPayments.addStops', { count: queue.length });
 
   return (
     <View testID="itinerary-paste">
-      <Pressable onPress={() => setOpen(true)} style={s.entry} testID="itinerary-paste-open" accessibilityRole="button" accessibilityLabel="Paste an itinerary with times">
+      <Pressable onPress={() => setOpen(true)} style={s.entry} testID="itinerary-paste-open" accessibilityRole="button" accessibilityLabel={trText('tripPayments.pasteItineraryTimes')}>
         <CalendarClock size={14} color={color.deep} />
-        <Text style={s.entryText}>Paste an itinerary with times</Text>
+        <Text style={s.entryText}>{trText('tripPayments.pasteItineraryTimes')}</Text>
       </Pressable>
 
       <Modal visible={open} animationType={reduceMotion ? 'none' : 'slide'} onRequestClose={close} statusBarTranslucent testID="itinerary-paste-modal">
         <View style={s.screen} accessibilityViewIsModal testID="itinerary-paste-sheet">
           <View style={s.header}>
-            <Text style={s.title} accessibilityRole="header">{phase === 'review' ? 'Review before adding' : 'Paste an itinerary'}</Text>
-            <Pressable onPress={close} accessibilityRole="button" accessibilityLabel="Close" hitSlop={8} testID="itinerary-paste-close">
-              <Text style={s.link}>Close</Text>
+            <Text style={s.title} accessibilityRole="header">{phase === 'review' ? trText('tripPayments.reviewBeforeAdding') : trText('tripPayments.pasteAnItinerary')}</Text>
+            <Pressable onPress={close} accessibilityRole="button" accessibilityLabel={trText('common.close')} hitSlop={8} testID="itinerary-paste-close">
+              <Text style={s.link}>{trText('common.close')}</Text>
             </Pressable>
           </View>
 
           {phase === 'compose' || phase === 'error' ? (
             <View style={{ gap: space.md }}>
               <Text style={s.help}>
-                A plan with times, e.g. “Friday: Sky36 at 9pm”. Each line is matched to a known place; a line that matches none is not shown or kept. Nothing is added until you review it and confirm.
+                {trText('tripPayments.aPlanTimesEGFridaySky36')}
               </Text>
               <TextInput
                 value={text} onChangeText={setText} multiline autoCorrect={false}
-                placeholder={'Friday:\nMadame Lan at 7pm\nSky36 at 9pm'} placeholderTextColor={color.mute}
-                style={s.input} accessibilityLabel="Pasted itinerary" testID="itinerary-paste-input"
+                placeholder={trText('tripPayments.fridayMadameLan7pmSky369pm')} placeholderTextColor={color.mute}
+                style={s.input} accessibilityLabel={trText('tripPayments.pastedItinerary')} testID="itinerary-paste-input"
               />
               {phase === 'error' && error ? (
                 <View style={s.inline} accessibilityRole="alert" testID="itinerary-paste-error">
@@ -248,7 +248,7 @@ export function TripItineraryPaste({
                 style={[s.primary, !text.trim() && s.disabled]} testID="itinerary-paste-read"
                 accessibilityRole="button" accessibilityState={{ disabled: !text.trim() }}
               >
-                <Text style={s.primaryText}>{phase === 'error' && error?.retryable ? 'Try again' : 'Read times'}</Text>
+                <Text style={s.primaryText}>{phase === 'error' && error?.retryable ? trText('common.tryAgain') : trText('tripPayments.readTimes')}</Text>
               </Pressable>
             </View>
           ) : null}
@@ -256,21 +256,21 @@ export function TripItineraryPaste({
           {phase === 'reading' ? (
             <View style={s.center} testID="itinerary-paste-reading">
               <ActivityIndicator color={color.signal} />
-              <Text style={s.help}>Reading your itinerary…</Text>
+              <Text style={s.help}>{trText('tripPayments.readingYourItinerary')}</Text>
             </View>
           ) : null}
 
           {phase === 'review' ? (
             <>
               <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: space.sm, paddingBottom: space.lg }}>
-                <Text style={s.help} testID="itinerary-unmatched-note">Lines that matched no place aren’t shown and aren’t kept.</Text>
-                {truncated ? <Text style={s.help} testID="itinerary-truncated">Only the first {stops.length} lines were read.</Text> : null}
+                <Text style={s.help} testID="itinerary-unmatched-note">{trText('tripPayments.linesMatchedNoPlaceArentShownArent')}</Text>
+                {truncated ? <Text style={s.help} testID="itinerary-truncated">{trText('tripPayments.onlyFirstLinesWereRead', { count: stops.length })}</Text> : null}
                 {stops.length === 0 ? (
-                  <Text style={s.body} testID="itinerary-empty">No line matched a known place, so there is nothing to add.</Text>
+                  <Text style={s.body} testID="itinerary-empty">{trText('tripPayments.noLineMatchedKnownPlaceSoThere')}</Text>
                 ) : null}
                 {anySent ? (
                   <Text style={[s.bodyStrong, addedCount < results.length && { color: color.signalStrong }]} accessibilityRole="alert" testID="itinerary-outcome">
-                    {addedCount} of {results.length} added.{addedCount < results.length ? ` ${results.length - addedCount} not added — see below.` : ''}
+                    {addedCount < results.length ? trText('tripPayments.ofAddedNotAddedSeeBelow', { addedCount, count: results.length, count2: results.length - addedCount }) : trText('tripPayments.ofAdded', { addedCount, count: results.length })}
                   </Text>
                 ) : null}
 
@@ -285,25 +285,25 @@ export function TripItineraryPaste({
                 {anyReady ? (
                   <View style={s.item} testID="itinerary-batch">
                     <Text style={s.help} testID="itinerary-what-is-saved">
-                      Each ticked stop becomes a commitment on this trip at its time. The place and the words of the line are not saved with it.
+                      {trText('tripPayments.eachTickedStopBecomesCommitmentTrip')}
                     </Text>
-                    <Text style={s.label}>What are these?</Text>
+                    <Text style={s.label}>{trText('tripPayments.whatAreThese')}</Text>
                     <View style={s.chips}>
                       {COMMITMENT_TYPES.map((v) => (
                         <Chip key={v} label={TYPE_LABEL[v]} on={batch.type === v} disabled={anySent} onPress={() => setBatch((b) => ({ ...b, type: v }))} testID={`itinerary-type-${v}`} />
                       ))}
                     </View>
-                    <Text style={s.label}>How fixed are they?</Text>
+                    <Text style={s.label}>{trText('tripPayments.howFixedAreThey')}</Text>
                     <View style={s.chips}>
                       {COMMITMENT_FLEXIBILITIES.map((v) => (
                         <Chip key={v} label={FLEX_LABEL[v]} on={batch.flexibility === v} disabled={anySent} onPress={() => setBatch((b) => ({ ...b, flexibility: v }))} testID={`itinerary-flex-${v}`} />
                       ))}
                     </View>
-                    <Text style={s.label}>Stage</Text>
+                    <Text style={s.label}>{trText('tripPayments.stage')}</Text>
                     <View style={s.chips}>
-                      <Chip label="No stage" on={batch.stageId === null} disabled={anySent} onPress={() => setBatch((b) => ({ ...b, stageId: null }))} testID="itinerary-stage-none" />
+                      <Chip label={trText('tripPayments.noStage')} on={batch.stageId === null} disabled={anySent} onPress={() => setBatch((b) => ({ ...b, stageId: null }))} testID="itinerary-stage-none" />
                       {[...stages].sort((a, b) => a.sequence - b.sequence).map((sg) => (
-                        <Chip key={sg.id} label={`${sg.sequence}. ${sg.stageType}`} on={batch.stageId === sg.id} disabled={anySent} onPress={() => setBatch((b) => ({ ...b, stageId: sg.id }))} testID={`itinerary-stage-${sg.id}`} />
+                        <Chip key={sg.id} label={`${sg.sequence}. ${STAGE_WORD[sg.stageType] ?? sg.stageType}`} on={batch.stageId === sg.id} disabled={anySent} onPress={() => setBatch((b) => ({ ...b, stageId: sg.id }))} testID={`itinerary-stage-${sg.id}`} />
                       ))}
                     </View>
                   </View>
@@ -312,10 +312,10 @@ export function TripItineraryPaste({
 
               <View style={s.footer}>
                 <Pressable onPress={() => { reset(); }} disabled={busy} accessibilityRole="button" style={s.secondary} testID="itinerary-paste-edit">
-                  <Text style={s.link}>Edit paste</Text>
+                  <Text style={s.link}>{trText('tripPayments.editPaste')}</Text>
                 </Pressable>
                 <Pressable
-                  accessibilityLabel={busy ? 'Adding stops' : confirmLabel}
+                  accessibilityLabel={busy ? trText('tripPayments.addingStops') : confirmLabel}
                   onPress={() => void confirm()} disabled={!batch.type || queue.length === 0 || busy}
                   style={[s.primary, { flex: 1 }, (!batch.type || queue.length === 0 || busy) && s.disabled]}
                   testID="itinerary-paste-confirm" accessibilityRole="button"
@@ -336,8 +336,8 @@ export function TripItineraryPaste({
   );
 }
 
-function zoneSuffix(from: 'place' | 'trip' | 'device'): string {
-  return from === 'trip' ? " (the trip's)" : from === 'device' ? " (this phone's)" : '';
+function zoneWords(zone: string, from: 'place' | 'trip' | 'device'): string {
+  return from === 'trip' ? trText('tripPayments.zoneOfTrip', { zone }) : from === 'device' ? trText('tripPayments.zoneOfPhone', { zone }) : zone;
 }
 
 function StopRow({ stop, send, ticked, busy, onTick, onFix }: {
@@ -347,11 +347,11 @@ function StopRow({ stop, send, ticked, busy, onTick, onFix }: {
   const i = stop.index;
   const st = stop.state;
   const locked = busy || settled(send) || (!!send && send.result === 'pending');
-  const pasted = [stop.pastedDay, stop.pastedTime].filter(Boolean).join(' · ');
+  const pasted = dotted(stop.pastedDay, stop.pastedTime);
   return (
     <View style={s.item} testID={`itinerary-stop-${i}`}>
       <View style={s.itemHead}>
-        <Text style={[s.bodyStrong, { flexShrink: 1 }]} numberOfLines={2}>{stop.title}{stop.subtitle ? `, ${stop.subtitle}` : ''}</Text>
+        <Text style={[s.bodyStrong, { flexShrink: 1 }]} numberOfLines={2}>{commaList(stop.subtitle ? [stop.title, stop.subtitle] : [stop.title])}</Text>
         {pasted ? <Text style={s.help} testID={`itinerary-stop-pasted-${i}`}>{pasted}</Text> : null}
       </View>
 
@@ -359,21 +359,21 @@ function StopRow({ stop, send, ticked, busy, onTick, onFix }: {
         <Pressable
           onPress={onTick} disabled={locked} style={s.inline} testID={`itinerary-stop-tick-${i}`}
           accessibilityRole="checkbox" accessibilityState={{ checked: ticked, disabled: locked }}
-          accessibilityLabel={`${stop.title}, ${dayWords(st.date)} at ${clockWords(st.time)}`}
+          accessibilityLabel={trText('tripPayments.at', { title: stop.title, dayWords: dayWords(st.date), clockWords: clockWords(st.time) })}
         >
           <View style={[s.box, ticked && s.boxOn]} />
           <Text style={s.body} testID={`itinerary-stop-when-${i}`}>
-            {dayWords(st.date)} · {clockWords(st.time)} · {st.zone}{zoneSuffix(st.zoneFrom)}
+            {dotted(dayWords(st.date), clockWords(st.time), zoneWords(st.zone, st.zoneFrom))}
           </Text>
         </Pressable>
       ) : null}
       {st.kind === 'ready' && stop.partial ? (
-        <Text style={s.help}>Some sources couldn’t be checked — confirm this is the right place.</Text>
+        <Text style={s.help}>{trText('tripPayments.someSourcesCouldntCheckedConfirmRight')}</Text>
       ) : null}
 
       {st.kind === 'hold' && st.need === 'meridiem' ? (
         <View testID={`itinerary-hold-${i}`}>
-          <Text style={s.body}>Is “{stop.pastedTime}” in the morning or the evening?</Text>
+          <Text style={s.body}>{trText('tripPayments.isMorningEvening', { pastedTime: stop.pastedTime ?? '' })}</Text>
           <View style={s.chips}>
             <Chip label={meridiemWords(st.am)} on={false} onPress={() => onFix({ meridiem: 'am' })} testID={`itinerary-fix-am-${i}`} />
             <Chip label={meridiemWords(st.pm)} on={false} onPress={() => onFix({ meridiem: 'pm' })} testID={`itinerary-fix-pm-${i}`} />
@@ -382,9 +382,9 @@ function StopRow({ stop, send, ticked, busy, onTick, onFix }: {
       ) : null}
       {st.kind === 'hold' && st.need === 'zone' ? (
         <View testID={`itinerary-hold-${i}`}>
-          <Text style={s.body}>No time zone is known for this place or this trip.</Text>
+          <Text style={s.body}>{trText('tripPayments.noTimeZoneKnownPlaceTrip')}</Text>
           {st.deviceZone ? (
-            <Chip label={`Use this phone's: ${st.deviceZone}`} on={false} onPress={() => onFix({ deviceZone: st.deviceZone! })} testID={`itinerary-fix-zone-${i}`} a11y={`Use this phone's time zone, ${st.deviceZone}`} />
+            <Chip label={trText('tripPayments.useThisPhones', { deviceZone: st.deviceZone })} on={false} onPress={() => onFix({ deviceZone: st.deviceZone! })} testID={`itinerary-fix-zone-${i}`} a11y={trText('tripPayments.usePhonesTimeZone', { deviceZone: st.deviceZone })} />
           ) : null}
         </View>
       ) : null}
@@ -400,10 +400,10 @@ function StopRow({ stop, send, ticked, busy, onTick, onFix }: {
       ) : null}
       {st.kind === 'hold' && st.need === 'occurrence' ? (
         <View testID={`itinerary-hold-${i}`}>
-          <Text style={s.body}>That time happens twice on {dayWords(st.date)} in {st.zone} (the clocks go back). Which one?</Text>
+          <Text style={s.body}>{trText('tripPayments.thatTimeHappensTwiceClocksGoBack', { dayWords: dayWords(st.date), zone: st.zone })}</Text>
           <View style={s.chips}>
-            <Chip label={`The first (${offsetWords(st.earlier)})`} on={false} onPress={() => onFix({ occurrence: 'earlier' })} testID={`itinerary-fix-earlier-${i}`} />
-            <Chip label={`The second (${offsetWords(st.later)})`} on={false} onPress={() => onFix({ occurrence: 'later' })} testID={`itinerary-fix-later-${i}`} />
+            <Chip label={trText('tripPayments.theFirst', { offsetWords: offsetWords(st.earlier) })} on={false} onPress={() => onFix({ occurrence: 'earlier' })} testID={`itinerary-fix-earlier-${i}`} />
+            <Chip label={trText('tripPayments.theSecond', { offsetWords: offsetWords(st.later) })} on={false} onPress={() => onFix({ occurrence: 'later' })} testID={`itinerary-fix-later-${i}`} />
           </View>
         </View>
       ) : null}
@@ -412,17 +412,17 @@ function StopRow({ stop, send, ticked, busy, onTick, onFix }: {
       ) : null}
 
       {send?.result === 'pending' ? (
-        <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start' }} testID={`itinerary-stop-sending-${i}`} accessibilityLabel="Adding" />
+        <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start' }} testID={`itinerary-stop-sending-${i}`} accessibilityLabel={trText('tripPayments.adding')} />
       ) : send?.result.state === 'recorded' ? (
         <View style={s.inline} testID={`itinerary-stop-added-${i}`}>
           <CheckCircle2 size={12} color={color.success} />
-          <Text style={[s.help, { color: color.success, marginTop: 0 }]}>Added{send.result.duplicate ? ' (already was)' : ''}</Text>
+          <Text style={[s.help, { color: color.success, marginTop: 0 }]}>{send.result.duplicate ? trText('tripPayments.addedAlreadyWas') : trText('tripPayments.added')}</Text>
         </View>
       ) : send?.result.state === 'refused' ? (
-        <Text style={[s.body, { color: color.signalStrong }]} testID={`itinerary-stop-refused-${i}`}>Not added — {send.result.detail}</Text>
+        <Text style={[s.body, { color: color.signalStrong }]} testID={`itinerary-stop-refused-${i}`}>{trText('tripPayments.notAdded', { detail: send.result.detail })}</Text>
       ) : send?.result.state === 'unavailable' ? (
         <Text style={[s.body, { color: color.signalStrong }]} testID={`itinerary-stop-unavailable-${i}`}>
-          Couldn’t reach the trip — {send.result.detail}. Nothing was added for this one; “Try again” sends the same stop once more.
+          {trText('tripPayments.couldntReachTripNothingAddedOneTry', { detail: send.result.detail })}
         </Text>
       ) : null}
     </View>

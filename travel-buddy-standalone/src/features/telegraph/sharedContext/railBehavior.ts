@@ -17,7 +17,7 @@ import type {
   RailMode,
   SharedContextItem,
   TelegraphSharedContextProjection,
-} from './types.ts';
+} from './types.ts'; import { tr } from '../../../i18n/index.ts';
 
 /** §11.1: a horizontal rail is SHORT. Beyond this, the rest lives behind See all. */
 export const RAIL_MAX_CARDS = 4;
@@ -261,7 +261,7 @@ export function nextSeenSnapshot(
 // pending and lets it go once acknowledged — no new storage rule.
 
 /** How a called-off event is named when neither the notice nor the device record holds its title. */
-export const CANCELLED_EVENT_UNNAMED = 'A shared event you were going to';
+export const CANCELLED_EVENT_UNNAMED = tr('telegraph.aSharedEventWereGoing');
 
 /** `found`, plus a CANCELLED change for each valid notice about an object seen and not yet seen cancelled. */
 export function withCancellations(

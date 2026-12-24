@@ -77,7 +77,7 @@ import {
   ceilingForPurpose,
   type PrecisionGrant,
   type PresencePurpose,
-} from '../presence/presenceLadder.ts';
+} from '../presence/presenceLadder.ts'; import { tr } from '../../../i18n/index.ts';
 
 // ── The target (§25) ──────────────────────────────────────────────────────────
 
@@ -200,8 +200,8 @@ export const MIN_PRECISION_FOR_PLACE_USE: PrivacyClass = 'approximate';
  * somebody to do the thing they just did would be the menu blaming them for the
  * shell's own missing projection.
  */
-const NO_PLACE_TO_SAVE = 'No place here to save — just a spot on the map';
-const NO_PLACE_FOR_TRIP = 'No place here to put on a trip — just a spot on the map';
+const NO_PLACE_TO_SAVE = tr('map.noPlaceHereSaveJustSpotMap');
+const NO_PLACE_FOR_TRIP = tr('map.noPlaceHerePutTripJustSpot');
 
 /**
  * "Add to Trip" carries one bar `save` does not: a detail surface to hand off
@@ -216,7 +216,7 @@ const NO_PLACE_FOR_TRIP = 'No place here to put on a trip — just a spot on the
  * `save` needs no such route: it writes a self-contained wishlist row built
  * from the object itself — id, title, kind, centroid — and never navigates.
  */
-const NO_TRIP_HANDOFF = 'There is no page to add this to a trip from';
+const NO_TRIP_HANDOFF = tr('map.thereNoPageAddTripFrom');
 
 function hasDetailRoute(obj: MapObject): boolean {
   const route = obj.interaction?.detailRoute;
@@ -309,7 +309,7 @@ export const DEFAULT_SHARE_PURPOSE: PresencePurpose = 'shared_moment';
 export const BOUNDED_SHARE_CHANNEL_EXISTS: boolean = true;
 
 /** Said on the row if the bounded-share channel is ever withdrawn (kill switch). */
-export const NO_SHARE_CHANNEL_REASON = 'A location share that expires is not available yet';
+export const NO_SHARE_CHANNEL_REASON = tr('map.aLocationShareExpiresNotAvailableYet');
 
 /**
  * Said on the row when §23/§37 permit the share but there is no group session to
@@ -317,7 +317,7 @@ export const NO_SHARE_CHANNEL_REASON = 'A location share that expires is not ava
  * because — unlike a §23 refusal — it is a state they can change.
  */
 export const NO_SHARE_CHANNEL_TARGET_REASON =
-  'Start or join a group map to share your location here';
+  tr('map.startJoinGroupMapShareLocationHere');
 
 /** The §37 hard stop. A caller may ask for less; it may never ask for more. */
 export const SHARE_MAX_TTL_MS = 60 * 60 * 1000;
@@ -446,8 +446,8 @@ export function coordinateOf(
 
 // ── describeTarget — the menu's title line ────────────────────────────────────
 
-export const UNKNOWN_TARGET_LABEL = 'This spot';
-export const AGGREGATE_AREA_LABEL = 'Around this area';
+export const UNKNOWN_TARGET_LABEL = tr('map.thisSpot');
+export const AGGREGATE_AREA_LABEL = tr('map.aroundThisArea');
 
 /**
  * Decimal places used when a bare coordinate has to be shown to a human.
@@ -463,11 +463,11 @@ export const COORDINATE_LABEL_DECIMALS = 2;
 
 function coarseCoordinateLabel(lat: number, lng: number): string {
   if (!isFinitePosition(lat, lng)) return UNKNOWN_TARGET_LABEL;
-  const ns = lat < 0 ? 'S' : 'N';
-  const ew = lng < 0 ? 'W' : 'E';
-  const la = Math.abs(lat).toFixed(COORDINATE_LABEL_DECIMALS);
-  const lo = Math.abs(lng).toFixed(COORDINATE_LABEL_DECIMALS);
-  return `Near ${la}°${ns}, ${lo}°${ew}`;
+  const degrees = (n: number) => `${Math.abs(n).toFixed(COORDINATE_LABEL_DECIMALS)}°`;
+  const values = { lat: degrees(lat), lng: degrees(lng) };
+  // The letters belong to the message: "N" is south in Vietnamese.
+  if (lat < 0) return lng < 0 ? tr('map.nearSouthWest', values) : tr('map.nearSouthEast', values);
+  return lng < 0 ? tr('map.nearNorthWest', values) : tr('map.nearNorthEast', values);
 }
 
 /**
@@ -505,7 +505,7 @@ export interface LongPressItem {
   shareBound?: LongPressShareBound;
 }
 
-const NOTHING_HERE = 'Nothing here to act on';
+const NOTHING_HERE = tr('map.nothingHereAct');
 
 function enabledItem(action: MapAction): LongPressItem {
   return { action, enabled: true };
@@ -534,7 +534,7 @@ function resolveOne(
       if (cls && !meetsPrecision(cls, MIN_PRECISION_FOR_PINNING)) {
         return disabledItem(
           action,
-          'This area is approximate — long-press an exact spot to meet',
+          tr('map.thisAreaApproximateLongPressExactSpot'),
         );
       }
       return enabledItem(action);
@@ -544,12 +544,12 @@ function resolveOne(
       // map. No group, nobody to tell.
       const scope = ctx.checkpointScopeId;
       if (typeof scope !== 'string' || scope.trim() === '') {
-        return disabledItem(action, 'Join a group or event map to drop a checkpoint');
+        return disabledItem(action, tr('map.joinGroupEventMapDropCheckpoint'));
       }
       if (cls && !meetsPrecision(cls, MIN_PRECISION_FOR_PINNING)) {
         return disabledItem(
           action,
-          'This area is approximate — long-press an exact spot for a checkpoint',
+          tr('map.thisAreaApproximateLongPressExactSpot2'),
         );
       }
       return enabledItem(action);
@@ -558,14 +558,14 @@ function resolveOne(
     case 'save':
       if (!obj) return disabledItem(action, NO_PLACE_TO_SAVE);
       if (cls && !meetsPrecision(cls, MIN_PRECISION_FOR_PLACE_USE)) {
-        return disabledItem(action, 'This shows people, not a place — there is nothing to save');
+        return disabledItem(action, tr('map.thisShowsPeopleNotPlaceThereNothing'));
       }
       return enabledItem(action);
 
     case 'add_to_trip':
       if (!obj) return disabledItem(action, NO_PLACE_FOR_TRIP);
       if (cls && !meetsPrecision(cls, MIN_PRECISION_FOR_PLACE_USE)) {
-        return disabledItem(action, 'This shows people, not a place — it cannot go on a trip');
+        return disabledItem(action, tr('map.thisShowsPeopleNotPlaceCannotGo'));
       }
       // The privacy floor first, then the handoff: an aggregate WITH a page is
       // still refused for the §23 reason, which is the more permanent of the two.
@@ -591,12 +591,12 @@ function resolveOne(
         return { action, enabled: true, shareBound: bound };
       }
       if (obj && standsForPeople(obj.kind)) {
-        return disabledItem(action, 'You can only share your own location, never someone else’s');
+        return disabledItem(action, tr('map.youCanOnlyShareOwnLocationNever'));
       }
       if (cls && !meetsPrecision(cls, MIN_PRECISION_FOR_PLACE_USE)) {
-        return disabledItem(action, 'This area is aggregated — sharing it would point at people');
+        return disabledItem(action, tr('map.thisAreaAggregatedSharingWouldPoint'));
       }
-      return disabledItem(action, 'Location sharing is not permitted here');
+      return disabledItem(action, tr('map.locationSharingNotPermittedHere'));
     }
 
     case 'report': {
@@ -605,23 +605,23 @@ function resolveOne(
       // reported closed), and `interaction.contributable: false` shuts it off
       // outright. A bare coordinate has no object to observe, so it yields none.
       if (!obj) {
-        return disabledItem(action, 'Long-press a place or event to report what is there');
+        return disabledItem(action, tr('map.longPressPlaceEventReportWhatThere'));
       }
       if (contributionPromptsFor(obj).length === 0) {
-        return disabledItem(action, 'There is nothing here you can report on');
+        return disabledItem(action, tr('map.thereNothingHereCanReport'));
       }
       // Last, so every object-specific reason above still wins: those say what
       // is wrong with THIS object, which stays true whatever the flag says. This
       // one says the surface is shut. Fails closed when the caller supplies no
       // flag at all.
       if (ctx.contributionsEnabled !== true) {
-        return disabledItem(action, 'Reporting what you see is not switched on here yet');
+        return disabledItem(action, tr('map.reportingWhatSeeNotSwitchedHereYet'));
       }
       return enabledItem(action);
     }
 
     default:
-      return disabledItem(action, 'Not available here');
+      return disabledItem(action, tr('map.notAvailableHere'));
   }
 }
 

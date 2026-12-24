@@ -9,7 +9,7 @@ import {
   View, Text, Pressable, Modal, ScrollView, StyleSheet, Linking,
 } from 'react-native';
 import { Platform } from 'react-native';
-import { X, MapPin, Globe, Phone, Tag, Plus, Bookmark, Navigation, Clock, Star, ListPlus, Sparkles, Info, Radio, Check } from 'lucide-react-native';
+import { X, MapPin, Globe, Phone, Tag, Plus, Bookmark, Navigation, Clock, Star, Sparkles, Info, Radio, Check } from 'lucide-react-native'; import { ListPlus } from '../icons/directional.tsx';
 import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext.tsx';
 import { useSession } from '../../context/SessionContext.tsx';
@@ -17,8 +17,8 @@ import { GenerateHeaderSheet } from '../events/GenerateHeaderSheet.tsx';
 import type { DiscoveryPlace, PlaceLiveStatus, WikidataEnrichment } from '../../services/discovery.ts';
 import { getPlaceLiveStatus, getWikidataEnrichment, recordAlreadyKnown } from '../../services/discovery.ts'; import { listedHoursText, LISTED_HOURS_UNVERIFIED_NOTE } from '../../features/discovery/listedHours.ts';
 import { checkSaved, toggleSave } from '../../services/collections.ts';
-import { color, space, radius, type as t, shadow, avatar, dot } from '../../theme/tokens.ts';
-import { categoryColor } from './PlaceCard.tsx';
+import { color, space, radius, type as t, shadow, avatar, dot } from '../../theme/tokens.ts'; import { appLocale, ltrText, tr } from '../../i18n/index.ts';
+import { categoryColor } from './PlaceCard.tsx'; import { placeKind, placeWord, wordCase } from '../../features/discovery/placeWords.ts';
 import { TripWishlistPicker } from './TripWishlistPicker.tsx';
 import { usePlainBottomInset } from '../../hooks/useBottomInset.ts';
 import { useRankOutcome, type RankSurface } from '../../hooks/useRankOutcome.ts';
@@ -26,7 +26,7 @@ import { useDiscoveryDwell } from '../../hooks/useDiscoveryDwell.ts';
 import { DisplayMediaImage, MediaFallback } from '../ui/DisplayMediaImage.tsx';
 import { getPlaceCategoryFallback } from '../../utils/placeCategoryFallback.ts';
 import { useResolvedLocation } from '../../context/locationContextValue.ts'; // read-only: no location hook behind it (census-layover L164, §70)
-import { haversineKm, travelTimeLabel } from '../../utils/geoDistance.ts';
+import { haversineKm, travelTimeLabel } from '../../utils/geoDistance.ts'; import { formatAway, formatDecimal } from '../../i18n/index.ts';
 
 const SHEET_IMAGE_HEIGHT = 180;
 
@@ -305,10 +305,10 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
             <View
               style={[styles.liveOverlay, liveOpenNow ? styles.liveOverlayOpen : styles.liveOverlayClosed]}
               testID={`place-open-now-${place.id}`}
-              accessibilityLabel={liveOpenNow ? 'Open now — verified live' : 'Closed now — verified live'}
+              accessibilityLabel={liveOpenNow ? tr('discovery.openNowVerifiedLive') : tr('discovery.closedNowVerifiedLive')}
             >
               <Text style={[styles.liveOverlayText, { color: liveOpenNow ? '#047857' : '#B91C1C' }]}>
-                {liveOpenNow ? 'Open now' : 'Closed now'}
+                {liveOpenNow ? tr('discovery.openNow') : tr('discovery.closedNow')}
               </Text>
             </View>
           )}
@@ -318,7 +318,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
             "displayed visibly (not hidden behind a tap)" for illustrative_only accuracy status. */}
         {placeImage.sourceLabel === 'illustrative' && placeImage.disclaimerText ? (
           <View
-            style={{ backgroundColor: '#FEF3C7', borderLeftWidth: 3, borderLeftColor: '#D97706', paddingHorizontal: space.md, paddingVertical: space.sm }}
+            style={{ backgroundColor: '#FEF3C7', borderStartWidth: 3, borderStartColor: '#D97706', paddingHorizontal: space.md, paddingVertical: space.sm }}
             testID="place-sheet-illustrative-disclaimer"
           >
             <Text style={{ fontSize: 12, lineHeight: 17, color: '#92400E' }}>
@@ -336,12 +336,12 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
               {/* Specific place type label */}
               {(place.type || place.category) ? (
                 <Text style={[styles.type, { color: accent }]}>
-                  {capitalize(place.type ?? place.category)}
+                  {capitalize(placeKind(place))}
                 </Text>
               ) : null}
             </View>
           </View>
-          {saveId !== null && <Pressable accessibilityRole="button" accessibilityLabel={saved ? 'Remove place from saved' : 'Save place'}
+          {saveId !== null && <Pressable accessibilityRole="button" accessibilityLabel={saved ? tr('discovery.removePlaceFromSaved') : tr('discovery.savePlace')}
             style={({ pressed }) => [styles.saveHeaderBtn, saved && styles.saveHeaderBtnActive, pressed && { opacity: 0.7 }]}
             onPress={() => {
               if (saveId === null) return;
@@ -360,7 +360,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
           >
             <Bookmark size={18} color={saved ? color.signal : color.mute} fill={saved ? color.signal : 'none'} />
           </Pressable>}
-          <Pressable accessibilityRole="button" accessibilityLabel="Close place details" onPress={onClose} style={styles.closeBtn} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('discovery.closePlaceDetails')} onPress={onClose} style={styles.closeBtn} hitSlop={8}>
             <X size={20} color={color.ink} />
           </Pressable>
         </View>
@@ -377,8 +377,8 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
               <MapPin size={15} color={color.mute} />
               <Text style={styles.infoText}>
                 {distanceKm < 1
-                  ? `${Math.round(distanceKm * 1000)} m away`
-                  : `${distanceKm.toFixed(1)} km away`}
+                  ? formatAway(Math.round(distanceKm * 1000), 'm')
+                  : formatAway(distanceKm.toFixed(1), 'km')}
                 {' · '}
                 <Text style={styles.travelTime}>{travelTimeLabel(distanceKm)}</Text>
               </Text>
@@ -398,8 +398,8 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
             <View style={styles.infoRow}>
               <Star size={15} color="#F59E0B" fill="#F59E0B" />
               <Text style={[styles.infoText, { color: color.ink, fontWeight: '600' }]}>
-                {place.rating.toFixed(1)}
-                <Text style={[styles.infoText, { fontWeight: '400' }]}> · OSM community rating</Text>
+                {formatDecimal(place.rating.toFixed(1))}
+                <Text style={[styles.infoText, { fontWeight: '400' }]}> {' · '}{tr('discovery.osmCommunityRating')}</Text>
               </Text>
             </View>
           )}
@@ -422,9 +422,9 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
             <Pressable style={styles.mapThumb} onPress={openMap}>
               <Navigation size={18} color={color.deep} />
               <View>
-                <Text style={styles.mapThumbTitle}>View on map</Text>
+                <Text style={styles.mapThumbTitle}>{tr('discovery.viewOnMap')}</Text>
                 <Text style={styles.mapThumbSub}>
-                  {place.lat.toFixed(4)}, {place.lng.toFixed(4)}
+                  {ltrText(`${place.lat.toFixed(4)}, ${place.lng.toFixed(4)}`)}
                 </Text>
               </View>
             </Pressable>
@@ -434,7 +434,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
               the Wikidata English description when available and no local one. */}
           {(place.description || wikidataEnrichment?.description) && (
             <View style={styles.section}>
-              <Text style={styles.sectionLabel}>About</Text>
+              <Text style={styles.sectionLabel}>{tr('discovery.about')}</Text>
               <Text style={styles.desc}>{place.description ?? wikidataEnrichment?.description}</Text>
             </View>
           )}
@@ -444,12 +444,12 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
             <View style={styles.section}>
               <View style={styles.infoRow}>
                 <Tag size={14} color={color.mute} />
-                <Text style={styles.sectionLabel}>Tags</Text>
+                <Text style={styles.sectionLabel}>{tr('discovery.tags')}</Text>
               </View>
               <View style={styles.tagRow}>
                 {place.tags.filter((t) => !isInternalTag(t)).map((tag) => (
                   <View key={tag} style={[styles.tag, { backgroundColor: accent + '18' }]}>
-                    <Text style={[styles.tagText, { color: accent }]}>{capitalize(tag)}</Text>
+                    <Text style={[styles.tagText, { color: accent }]}>{capitalize(placeWord(place, tag))}</Text>
                   </View>
                 ))}
               </View>
@@ -458,7 +458,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
 
           {/* Contact — always shows phone (or "Phone not available") */}
           <View style={styles.section}>
-            <Text style={styles.sectionLabel}>Contact</Text>
+            <Text style={styles.sectionLabel}>{tr('discovery.contact')}</Text>
             <View style={styles.linkRow}>
               {/* Phone — tappable or "Phone not available" */}
               <Pressable
@@ -469,13 +469,13 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
               >
                 <Phone size={15} color={place.phone ? color.deep : color.faint} />
                 <Text style={[styles.linkText, !place.phone && styles.linkTextNA]}>
-                  {place.phone ?? 'Phone not available'}
+                  {place.phone == null ? tr('discovery.phoneNotAvailable') : ltrText(place.phone)}
                 </Text>
               </Pressable>
               {place.website && (
                 <Pressable style={styles.linkBtn} onPress={openWeb}>
                   <Globe size={15} color={color.deep} />
-                  <Text style={styles.linkText} numberOfLines={1}>Website</Text>
+                  <Text style={styles.linkText} numberOfLines={1}>{tr('discovery.website')}</Text>
                 </Pressable>
               )}
               {wikidataEnrichment?.wikipediaUrl && (
@@ -485,7 +485,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
                   testID="place-sheet-wikipedia"
                 >
                   <Info size={15} color={color.deep} />
-                  <Text style={styles.linkText} numberOfLines={1}>Wikipedia</Text>
+                  <Text style={styles.linkText} numberOfLines={1}>{tr('discovery.wikipedia')}</Text>
                 </Pressable>
               )}
               {place.wikidataId && (
@@ -495,7 +495,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
                   testID="place-sheet-wikidata"
                 >
                   <Info size={15} color={color.deep} />
-                  <Text style={styles.linkText} numberOfLines={1}>Wikidata</Text>
+                  <Text style={styles.linkText} numberOfLines={1}>{tr('discovery.wikidata')}</Text>
                 </Pressable>
               )}
             </View>
@@ -514,12 +514,12 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
               onPress={handleAlreadyKnown}
               disabled={known}
               accessibilityRole="button"
-              accessibilityLabel={known ? 'Marked as already known' : 'I already know this place'}
+              accessibilityLabel={known ? tr('discovery.markedAsAlreadyKnown') : tr('discovery.iAlreadyKnowPlace')}
               testID="place-sheet-already-known"
             >
               <Check size={15} color={known ? color.signal : color.mute} />
               <Text style={[styles.alreadyKnownText, known && { color: color.signal }]}>
-                {known ? 'Marked as known' : 'I already know it'}
+                {known ? tr('discovery.markedAsKnown') : tr('discovery.iAlreadyKnowIt')}
               </Text>
             </Pressable>
           ) : null}
@@ -529,8 +529,8 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
               be misleading. */}
           <Text style={styles.attribution}>
             {place.isCompassEvent
-              ? 'Hosted event · not a verified venue'
-              : (place.attribution ?? 'Place data © OpenStreetMap contributors (ODbL)')}
+              ? tr('discovery.hostedEventNotVerifiedVenue')
+              : (place.attribution ?? tr('discovery.placeDataOpenstreetmapContributorsOdbl'))}
           </Text>
         </ScrollView>
 
@@ -542,7 +542,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
             testID="place-sheet-generate-header-btn"
           >
             <Sparkles size={15} color={color.signal} />
-            <Text style={styles.generateHeaderText}>Generate header image</Text>
+            <Text style={styles.generateHeaderText}>{tr('discovery.generateHeaderImage')}</Text>
           </Pressable>
         )}
 
@@ -552,7 +552,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
           <Pressable
             testID="place-sheet-open-full"
             accessibilityRole="button"
-            accessibilityLabel="Open the full place page with live signals"
+            accessibilityLabel={tr('discovery.openFullPlacePageLiveSignals')}
             style={styles.openPlaceBtn}
             onPress={() => {
               reportTap(place.id, place.recommendationId);
@@ -560,7 +560,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
             }}
           >
             <Radio size={18} color={color.onInk} />
-            <Text style={styles.openPlaceText}>Open place page · live signals</Text>
+            <Text style={styles.openPlaceText}>{tr('discovery.openPlacePageLiveSignals')}</Text>
           </Pressable>
         ) : null}
 
@@ -569,7 +569,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
           {hasRealCoords ? (
             <Pressable style={styles.dirBtn} onPress={openDirections} testID="place-sheet-directions">
               <Navigation size={18} color={color.deep} />
-              <Text style={styles.dirText}>Directions</Text>
+              <Text style={styles.dirText}>{tr('discovery.directions')}</Text>
             </Pressable>
           ) : null}
           <Pressable
@@ -577,11 +577,11 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
             onPress={() => setPickerVisible(true)}
           >
             <ListPlus size={18} color={color.deep} />
-            <Text style={styles.wishlistText}>Save to Trip</Text>
+            <Text style={styles.wishlistText}>{tr('discovery.saveToTrip')}</Text>
           </Pressable>
           <Pressable style={styles.addBtn} onPress={() => onAddToPlan(place)}>
             <Plus size={18} color={color.onInk} />
-            <Text style={styles.addText}>Plan</Text>
+            <Text style={styles.addText}>{tr('discovery.plan')}</Text>
           </Pressable>
         </View>
       </View>
@@ -613,11 +613,11 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
   );
 }
 
-function capitalize(s: string) {
+function capitalize(s: string) { if (appLocale() !== 'en') return s.charAt(0).toLocaleUpperCase() + s.slice(1); // "Quán cà phê"
   // Internal category/tag values can arrive as snake_case or camelCase
   // (e.g. "traveler_pick", "hiddenGem") — always render Title Case words,
   // never the raw internal token.
-  return s
+  return s // i18n-ignore: English only, the first line has the other languages
     .replace(/_/g, ' ')
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
     .split(' ')
@@ -669,7 +669,7 @@ const styles = StyleSheet.create({
   aiLabel: {
     position: 'absolute',
     bottom: 8,
-    left: 8,
+    start: 8,
   },
   sheetImage: {
     width: '100%' as any,
@@ -683,7 +683,7 @@ const styles = StyleSheet.create({
   liveOverlay: {
     position: 'absolute',
     top: 8,
-    left: 8,
+    start: 8,
     paddingHorizontal: space.sm,
     paddingVertical: 3,
     borderRadius: radius.pill,
@@ -723,7 +723,7 @@ const styles = StyleSheet.create({
   type: {
     ...t.stamp,
     fontSize: 11,
-    textTransform: 'capitalize',
+    textTransform: wordCase,
   },
   typeRow: {
     flexDirection: 'row',
@@ -821,7 +821,7 @@ const styles = StyleSheet.create({
   tagText: {
     ...t.stamp,
     fontSize: 11,
-    textTransform: 'capitalize',
+    textTransform: wordCase,
   },
   linkRow: {
     gap: space.sm,
@@ -927,7 +927,7 @@ const styles = StyleSheet.create({
   dirText: {
     ...t.bodyStrong,
     color: color.deep,
-    fontWeight: '700',
+    fontWeight: '700', flexShrink: 1, textAlign: 'center',
   },
   wishlistBtn: {
     flexDirection: 'row',
@@ -943,7 +943,7 @@ const styles = StyleSheet.create({
   wishlistText: {
     ...t.bodyStrong,
     color: color.deep,
-    fontWeight: '700',
+    fontWeight: '700', flexShrink: 1, textAlign: 'center',
     fontSize: 13,
   },
   addBtn: {

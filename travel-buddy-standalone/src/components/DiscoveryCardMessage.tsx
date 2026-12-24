@@ -36,7 +36,7 @@ import {
 } from 'react-native';
 import { showAlert } from '../lib/showAlert.ts';
 import { router } from 'expo-router';
-import { Compass, MapPin, Bookmark, CalendarPlus, ExternalLink } from 'lucide-react-native';
+import { Compass, MapPin, Bookmark, CalendarPlus } from 'lucide-react-native'; import { ExternalLink } from './icons/directional.tsx';
 import { DisplayMediaImage } from './ui/DisplayMediaImage.tsx'; import { messageTreeMediaOrNull } from '../features/telegraph/media/messageTreeMedia.ts';
 import { space, radius, type as t } from '../theme/tokens.ts';
 import { useTelegraphTheme, type TelegraphPalette } from '../features/telegraph/theme/telegraphTheme.ts';
@@ -46,7 +46,7 @@ import { useOpenSharedObject } from '../features/telegraph/sharedContext/Convers
 import { useShareRevocation, revokedLabel } from '../features/telegraph/sharing/useShareRevocation.ts';
 import { legacySourceTypeToObjectType, normalizeLegacySourceId, SHARED_CARD_UNVERIFIABLE_COPY, type SharedCardTruth } from '../features/telegraph/sharing/shareApi.ts';
 import { legacyCardMode, offeredCardActions, objectKindLabel, REFERENCE_COPY } from '../features/telegraph/sharing/legacyCardView.ts';
-import { postCoordinationKind } from '../features/telegraph/coordination/coordinationApi.ts';
+import { postCoordinationKind } from '../features/telegraph/coordination/coordinationApi.ts'; import { meetAtTitle } from '../features/telegraph/kinds/ownWords.ts'; import { codeText, tr } from '../i18n/index.ts';
 
 type Href = Parameters<typeof router.push>[0];
 
@@ -131,7 +131,7 @@ export function DiscoveryCardMessage({ body, mine, threadId = null, messageId = 
   if (!payload) {
     return (
       <View style={[card.wrap, mine && card.wrapMine]}>
-        <Text style={[card.fallback, mine && { color: palette.sentText + 'AA' }]}>Discovery card</Text>
+        <Text style={[card.fallback, mine && { color: palette.sentText + 'AA' }]}>{tr('telegraph.discoveryCard')}</Text>
       </View>
     );
   }
@@ -139,7 +139,7 @@ export function DiscoveryCardMessage({ body, mine, threadId = null, messageId = 
   if (mode === 'loading') {
     return (
       <View style={[card.wrap, mine && card.wrapMine]} testID="discovery-card-loading">
-        <Text style={[card.fallback, mine && { color: palette.sentText + 'AA' }]}>Loading…</Text>
+        <Text style={[card.fallback, mine && { color: palette.sentText + 'AA' }]}>{tr('common.loading')}</Text>
       </View>
     );
   }
@@ -163,7 +163,7 @@ export function DiscoveryCardMessage({ body, mine, threadId = null, messageId = 
             threadId={threadId} target={{objectType:mappedType, objectId:rawId, messageId}}
             style={[card.actionBtn, mine && card.actionBtnMine]}>
             <ExternalLink size={11} color={mine ? palette.sentText : palette.operational} />
-            <Text style={[card.actionLabel, mine && card.actionLabelMine]}>View</Text>
+            <Text style={[card.actionLabel, mine && card.actionLabelMine]}>{tr('telegraph.view3')}</Text>
           </ReferenceOpen>}
       </View>
     );
@@ -180,7 +180,7 @@ export function DiscoveryCardMessage({ body, mine, threadId = null, messageId = 
   const shownImage = messageTreeMediaOrNull(projection ? projection.imageUrl : payload.imageUrl); // census T446: storage or nothing
   const shownBlurb = projection ? null : payload.blurb;
   const shownPrice = projection ? null : payload.priceLevel;
-  const chipLabel = projection ? objectKindLabel(projection.objectType) : payload.category; const category = payload.category || projection?.objectType.toLowerCase() || 'place';
+  const chipLabel = projection ? objectKindLabel(projection.objectType) : codeText(payload.category); const category = payload.category || projection?.objectType.toLowerCase() || 'place';
   const accentHue = CATEGORY_COLORS[category.toLowerCase()] ?? CATEGORY_COLORS.place; const accentColor = accentHue === 'operational' ? palette.operational : accentHue;
 
   const addPayload: AddToTripPayload = {
@@ -195,12 +195,12 @@ export function DiscoveryCardMessage({ body, mine, threadId = null, messageId = 
     if (!threadId || !projection) return;
     const r = await postCoordinationKind(threadId, 'ACTION_PROPOSAL', {
       action: 'MEET_HERE',
-      title: `Meet at ${projection.title}`.slice(0, 200),
+      title: meetAtTitle(projection.title).slice(0, 200),
       objectType: projection.objectType,
       objectId: projection.objectId,
     });
-    if (r.ok) showAlert('Proposed', `You suggested meeting at ${projection.title}.`);
-    else showAlert('Could not propose', 'That suggestion did not reach the conversation. Please try again.');
+    if (r.ok) showAlert(tr('telegraph.proposed'), tr('telegraph.youSuggestedMeetingAt', { title: projection.title }));
+    else showAlert(tr('telegraph.couldNotPropose'), tr('telegraph.thatSuggestionDidNotReachConversation'));
   };
 
   // The three offered actions. Kept at the indentation they had inside the
@@ -212,7 +212,7 @@ export function DiscoveryCardMessage({ body, mine, threadId = null, messageId = 
             onPress={() => setPickerVisible(true)}
           >
             <CalendarPlus size={11} color={mine ? palette.sentText : palette.operational} />
-            <Text style={[card.actionLabel, mine && card.actionLabelMine]}>Add to Plan</Text>
+            <Text style={[card.actionLabel, mine && card.actionLabelMine]}>{tr('telegraph.addToPlan2')}</Text>
           </Pressable>
   );
   const meetHereButton = (
@@ -220,18 +220,18 @@ export function DiscoveryCardMessage({ body, mine, threadId = null, messageId = 
             style={[card.actionBtn, mine && card.actionBtnMine]}
             testID="discovery-card-meet-here"
             accessibilityRole="button"
-            accessibilityLabel={`Suggest meeting at ${shownTitle}`}
+            accessibilityLabel={tr('telegraph.suggestMeetingAt', { shownTitle })}
             onPress={() => { void proposeMeetHere(); }}
           >
             <MapPin size={11} color={mine ? palette.sentText : palette.operational} />
-            <Text style={[card.actionLabel, mine && card.actionLabelMine]}>Meet here</Text>
+            <Text style={[card.actionLabel, mine && card.actionLabelMine]}>{tr('telegraph.meetHere')}</Text>
           </Pressable>
   );
   const saveButton = (
           <Pressable
             style={[card.actionBtn, mine && card.actionBtnMine]}
             testID="discovery-card-save" onPress={async () => {
-              const viaTelegraph = await saveDiscoveryCardViaTelegraph(payload.withheld ? { ...payload, title: shownTitle, category } : payload); if (viaTelegraph.kind === 'saved') { showAlert('Saved', viaTelegraph.message); return; } if (viaTelegraph.kind !== 'fallback') { showAlert('Could not save', viaTelegraph.message); return; }  // census-discovery §95 (A21, §81.4 R1): a Telegraph command first; with the server's telegraph_discovery_actions_enabled off it answers feature_disabled and the real save via discovery bookmarks below runs, unchanged (no fake success alerts)
+              const viaTelegraph = await saveDiscoveryCardViaTelegraph(payload.withheld ? { ...payload, title: shownTitle, category } : payload); if (viaTelegraph.kind === 'saved') { showAlert(tr('telegraph.saved'), viaTelegraph.message); return; } if (viaTelegraph.kind !== 'fallback') { showAlert(tr('telegraph.couldNotSave'), viaTelegraph.message); return; }  // census-discovery §95 (A21, §81.4 R1): a Telegraph command first; with the server's telegraph_discovery_actions_enabled off it answers feature_disabled and the real save via discovery bookmarks below runs, unchanged (no fake success alerts)
               try {
                 const res = await toggleSave({
                   id: payload.sourceId,
@@ -242,18 +242,18 @@ export function DiscoveryCardMessage({ body, mine, threadId = null, messageId = 
                   savedAt: Date.now(),
                 });
                 showAlert(
-                  res.added ? 'Saved' : 'Removed',
+                  res.added ? tr('telegraph.saved') : tr('telegraph.removed'),
                   res.added
-                    ? `"${shownTitle}" was added to your saved places.`
-                    : `"${shownTitle}" was removed from your saved places.`,
+                    ? tr('telegraph.wasAddedSavedPlaces', { shownTitle })
+                    : tr('telegraph.wasRemovedFromSavedPlaces', { shownTitle }),
                 );
               } catch {
-                showAlert('Could not save', 'Please try again.');
+                showAlert(tr('telegraph.couldNotSave'), tr('common.pleaseTryAgain'));
               }
             }}
           >
             <Bookmark size={11} color={mine ? palette.sentText : palette.operational} />
-            <Text style={[card.actionLabel, mine && card.actionLabelMine]}>Save</Text>
+            <Text style={[card.actionLabel, mine && card.actionLabelMine]}>{tr('common.save')}</Text>
           </Pressable>
   );
 
@@ -265,7 +265,7 @@ export function DiscoveryCardMessage({ body, mine, threadId = null, messageId = 
           <View style={card.compassBadge}>
             <Compass size={11} color={palette.operationalOn} />
           </View>
-          <Text style={[card.brandLabel, mine && { color: palette.sentText + 'BB' }]}>DISCOVERY</Text>
+          <Text style={[card.brandLabel, mine && { color: palette.sentText + 'BB' }]}>{tr('telegraph.discovery')}</Text>
           <View style={[card.chip, { backgroundColor: accentColor + '22' }]}>
             <Text style={[card.chipText, { color: accentColor }]}>
               {chipLabel}
@@ -327,12 +327,12 @@ export function DiscoveryCardMessage({ body, mine, threadId = null, messageId = 
               else if (!threadId && rawId && (mappedType === 'PLACE' || mappedType === 'HIDDEN_GEM')) {
                 router.push((mappedType === 'PLACE' ? '/place/' + rawId : '/gems/' + rawId) as Href);
               } else {
-                showAlert('Shared item unavailable', 'This card has no current destination.');
+                showAlert(tr('telegraph.sharedItemUnavailable'), tr('telegraph.thisCardHasNoCurrentDestination'));
               }
             }}
           >
             <ExternalLink size={11} color={mine ? palette.sentText : palette.operational} />
-            <Text style={[card.actionLabel, mine && card.actionLabelMine]}>View</Text>
+            <Text style={[card.actionLabel, mine && card.actionLabelMine]}>{tr('telegraph.view3')}</Text>
           </Pressable>
           {offered.addToTrip ? <><View style={[card.divider, mine && card.dividerMine]} />{addToPlanButton}</> : null}
           {offered.meetHere ? <><View style={[card.divider, mine && card.dividerMine]} />{meetHereButton}</> : null}
@@ -357,7 +357,7 @@ const makeCardStyles = (p: TelegraphPalette) => StyleSheet.create({
     borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: p.recvBorder,
-    borderBottomLeftRadius: 4,
+    borderBottomStartRadius: 4,
     padding: space.md,
     gap: 6,
     maxWidth: CARD_MAX_WIDTH,
@@ -365,8 +365,8 @@ const makeCardStyles = (p: TelegraphPalette) => StyleSheet.create({
   wrapMine: {
     backgroundColor: p.sentBubble,
     borderColor: p.sentBubble,
-    borderBottomLeftRadius: radius.lg,
-    borderBottomRightRadius: 4,
+    borderBottomStartRadius: radius.lg,
+    borderBottomEndRadius: 4,
   },
   /** §5.3 revoked state — dashed, unfilled, carrying nothing from the source. */
   wrapRevoked: {

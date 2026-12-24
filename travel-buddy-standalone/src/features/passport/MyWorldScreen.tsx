@@ -25,16 +25,16 @@ import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { trackMyWorldOpened } from './passportTelemetry.ts';
 import {
-  ArrowLeft,
   Globe2,
   MapPin,
-  ChevronRight,
   Map as MapIcon,
   ShieldCheck,
   Stamp,
   Route as RouteIcon,
   Images,
 } from 'lucide-react-native';
+import { ArrowLeft, ChevronRight } from '../../components/icons/directional.tsx';
+
 import { color, space, radius, type as t, avatar, icon } from '../../theme/tokens.ts';
 import {
   usePassportWorld,
@@ -42,7 +42,7 @@ import {
   type WorldCountry,
   type WorldCity,
   type WorldTrip,
-} from './usePassportWorld.ts';
+} from './usePassportWorld.ts'; import { countryName, formatDate, placeWithCountry, tr as trText } from '../../i18n/index.ts'; import { commaList } from '../map/commaList.ts';
 
 // Deep-link target for the main Map in passport ("my stamps") mode. Mirrors the
 // canonical passport→map link used elsewhere (src/components/MapTab.tsx). My
@@ -84,7 +84,7 @@ function StatTile({ value, label }: { value: number; label: string }) {
 // exist in the payload to render.
 
 function TripBlock({ trip }: { trip: WorldTrip }) {
-  const label = trip.title ?? (trip.tripId ? 'Trip' : 'Not on a trip');
+  const label = trip.title ?? (trip.tripId ? trText('map.trip') : trText('map.notOnATrip'));
   const dates = trip.startDate ? monthYear(trip.startDate) : null;
   return (
     <View style={s.tripBlock} testID={`my-world-trip-${trip.tripId ?? 'untripped'}`}>
@@ -95,7 +95,7 @@ function TripBlock({ trip }: { trip: WorldTrip }) {
         </Text>
         <Text style={s.tripMeta}>
           {dates ? `${dates} · ` : ''}
-          {trip.stampCount} {trip.stampCount === 1 ? 'stamp' : 'stamps'}
+          {trText('map.stampCount', { count: trip.stampCount })}
         </Text>
       </View>
 
@@ -118,7 +118,7 @@ function TripBlock({ trip }: { trip: WorldTrip }) {
             <View key={m.id} style={s.memoryRow}>
               <Images size={icon.s14} color={color.faint} />
               <Text style={s.memoryText} numberOfLines={1}>
-                {m.title ?? 'Memory'}
+                {m.title ?? trText('map.memory')}
               </Text>
             </View>
           ))}
@@ -128,18 +128,18 @@ function TripBlock({ trip }: { trip: WorldTrip }) {
   );
 }
 
-const MONTHS = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-];
-
-/** Coarse "Mon YYYY" — deliberately month-level, never a precise day (§23). */
+/**
+ * A coarse "Sep 2026" — deliberately month-level, never a precise day (§23).
+ *
+ * Read on the clock of UTC, so that a day stored at midnight does not slip
+ * into the month before for somebody west of Greenwich.
+ */
 function monthYear(dateStr: string | null): string | null {
   if (!dateStr) return null;
   const ms = Date.parse(dateStr);
   if (!Number.isFinite(ms)) return null;
   const d = new Date(ms);
-  return `${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+  return formatDate(d, { month: 'short', year: 'numeric', timeZone: 'UTC' });
 }
 
 // ── City row (leaf) ─────────────────────────────────────────────────────────────
@@ -152,7 +152,7 @@ function CityRow({ city, onPress }: { city: WorldCity; onPress?: () => void }) {
       onPress={onPress}
       disabled={!onPress}
       accessibilityRole={onPress ? 'button' : 'text'}
-      accessibilityLabel={`${city.city}${city.country ? `, ${city.country}` : ''} — ${city.stampCount} ${city.stampCount === 1 ? 'stamp' : 'stamps'}`}
+      accessibilityLabel={`${placeWithCountry(city.city, city.country)} — ${trText('map.stampCount', { count: city.stampCount })}`}
     >
       <MapPin size={icon.s16} color={color.deep} />
       <View style={s.cityText}>
@@ -166,9 +166,9 @@ function CityRow({ city, onPress }: { city: WorldCity; onPress?: () => void }) {
         ) : null}
       </View>
       {verified ? (
-        <View style={s.verifiedPill} accessibilityLabel="Verified place">
+        <View style={s.verifiedPill} accessibilityLabel={trText('map.verifiedPlace')}>
           <ShieldCheck size={icon.s14} color={color.success} />
-          <Text style={s.verifiedText}>Verified</Text>
+          <Text style={s.verifiedText}>{trText('map.verified')}</Text>
         </View>
       ) : null}
       <View style={s.cityStamps}>
@@ -190,18 +190,18 @@ function CountrySection({ country }: { country: WorldCountry }) {
         onPress={open}
         disabled={!open}
         accessibilityRole={open ? 'button' : 'text'}
-        accessibilityLabel={`${country.country} — ${country.cityCount} ${country.cityCount === 1 ? 'city' : 'cities'}, ${country.stampCount} ${country.stampCount === 1 ? 'stamp' : 'stamps'}`}
+        accessibilityLabel={`${countryName(country.country)} — ${commaList([trText('map.cityCount', { count: country.cityCount }), trText('map.stampCount', { count: country.stampCount })])}`}
       >
         <View style={s.countryTitleWrap}>
           <Text style={s.countryName} numberOfLines={1}>
-            {country.country}
+            {countryName(country.country)}
           </Text>
           <Text style={s.countryMeta}>
-            {country.cityCount} {country.cityCount === 1 ? 'city' : 'cities'} ·{' '}
-            {country.tripCount > 0
-              ? `${country.tripCount} ${country.tripCount === 1 ? 'trip' : 'trips'} · `
-              : ''}
-            {country.stampCount} {country.stampCount === 1 ? 'stamp' : 'stamps'}
+            {[
+              trText('map.cityCount', { count: country.cityCount }),
+              country.tripCount > 0 ? trText('map.tripCount', { count: country.tripCount }) : '',
+              trText('map.stampCount', { count: country.stampCount }),
+            ].filter(Boolean).join(' · ')}
           </Text>
         </View>
         {open ? <ChevronRight size={icon.s18} color={color.faint} /> : null}
@@ -233,7 +233,7 @@ function LoadingView() {
   return (
     <View style={s.center}>
       <ActivityIndicator color={color.signal} />
-      <Text style={s.centerText}>Mapping your world…</Text>
+      <Text style={s.centerText}>{trText('map.mappingYourWorld')}</Text>
     </View>
   );
 }
@@ -242,10 +242,10 @@ function ErrorView({ message, onRetry }: { message: string; onRetry: () => void 
   return (
     <View style={s.center}>
       <Globe2 size={icon.s26} color={color.faint} />
-      <Text style={s.centerTitle}>Couldn&apos;t load your world</Text>
+      <Text style={s.centerTitle}>{trText('map.couldntLoadYourWorld')}</Text>
       <Text style={s.centerText}>{message}</Text>
       <Pressable style={s.retryBtn} onPress={onRetry} accessibilityRole="button">
-        <Text style={s.retryText}>Tap to retry</Text>
+        <Text style={s.retryText}>{trText('map.tapToRetry')}</Text>
       </Pressable>
     </View>
   );
@@ -255,14 +255,14 @@ function EmptyView() {
   return (
     <View style={s.center}>
       <Globe2 size={icon.s26} color={color.faint} />
-      <Text style={s.centerTitle}>Your world map is empty</Text>
+      <Text style={s.centerTitle}>{trText('map.yourWorldMapEmpty')}</Text>
       <Text style={s.centerText}>
-        As you earn stamps and log memories rooted to a place, the countries and
-        cities of your story appear here.
+        {trText('map.asEarnStampsLogMemoriesRootedPlace')
+}
       </Text>
-      <Pressable style={s.mapBtn} onPress={openMap} accessibilityRole="button" accessibilityLabel="View on Map">
+      <Pressable style={s.mapBtn} onPress={openMap} accessibilityRole="button" accessibilityLabel={trText('map.viewOnMap')}>
         <MapIcon size={icon.s16} color={color.paper} />
-        <Text style={s.mapBtnText}>Explore the Map</Text>
+        <Text style={s.mapBtnText}>{trText('map.exploreTheMap2')}</Text>
       </Pressable>
     </View>
   );
@@ -300,13 +300,13 @@ export default function MyWorldScreen({ worldOverride }: MyWorldScreenProps = {}
     <View style={[s.root, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={s.header}>
-        <Pressable style={s.backBtn} onPress={() => router.back()} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
+        <Pressable style={s.backBtn} onPress={() => router.back()} hitSlop={8} accessibilityRole="button" accessibilityLabel={trText('common.goBack')}>
           <ArrowLeft size={icon.s20} color={color.ink} />
         </Pressable>
         <View style={s.titleRow}>
           <Globe2 size={icon.s16} color={color.deep} />
           <Text style={s.title} numberOfLines={1}>
-            My World
+            {trText('map.myWorld')}
           </Text>
         </View>
         <View style={s.backBtn} />
@@ -317,7 +317,7 @@ export default function MyWorldScreen({ worldOverride }: MyWorldScreenProps = {}
         contentContainerStyle={[s.scrollContent, { paddingBottom: insets.bottom + space.xxl }]}
         showsVerticalScrollIndicator={false}
       >
-        <Text style={s.subtitle}>Where your story has happened</Text>
+        <Text style={s.subtitle}>{trText('map.whereStoryHasHappened')}</Text>
 
         {loading ? (
           <LoadingView />
@@ -329,10 +329,10 @@ export default function MyWorldScreen({ worldOverride }: MyWorldScreenProps = {}
           <>
             {/* World stats */}
             <View style={s.statsRow}>
-              <StatTile value={world.totalCountries} label="Countries" />
-              <StatTile value={world.totalCities} label="Cities" />
-              <StatTile value={world.totalTrips} label="Trips" />
-              <StatTile value={world.totalStamps} label="Stamps" />
+              <StatTile value={world.totalCountries} label={trText('map.countries2')} />
+              <StatTile value={world.totalCities} label={trText('map.cities2')} />
+              <StatTile value={world.totalTrips} label={trText('map.trips2')} />
+              <StatTile value={world.totalStamps} label={trText('map.stamps3')} />
             </View>
 
             {/* Deep-link to the main Map (never embedded here) */}
@@ -340,17 +340,17 @@ export default function MyWorldScreen({ worldOverride }: MyWorldScreenProps = {}
               style={s.mapBtn}
               onPress={openMap}
               accessibilityRole="button"
-              accessibilityLabel="View on Map"
+              accessibilityLabel={trText('map.viewOnMap')}
             >
               <MapIcon size={icon.s16} color={color.paper} />
-              <Text style={s.mapBtnText}>View on Map</Text>
+              <Text style={s.mapBtnText}>{trText('map.viewOnMap')}</Text>
             </Pressable>
 
             {/* Coarse-location assurance (§23 / TABLE 25) */}
             <View style={s.privacyNote}>
               <MapPin size={icon.s14} color={color.mute} />
               <Text style={s.privacyText}>
-                Cities and regions only — your exact locations are never shown.
+                {trText('map.citiesRegionsOnlyExactLocationsNever')}
               </Text>
             </View>
 
@@ -565,14 +565,14 @@ const s = StyleSheet.create({
 
   // ── §26 levels 4-6: Trip → Places → Memories ──────────────────────────────
   tripList: {
-    paddingLeft: space.lg,
+    paddingStart: space.lg,
     paddingBottom: space.sm,
     gap: space.xs,
   },
   tripBlock: {
-    borderLeftWidth: 2,
-    borderLeftColor: color.haze,
-    paddingLeft: space.sm,
+    borderStartWidth: 2,
+    borderStartColor: color.haze,
+    paddingStart: space.sm,
     paddingVertical: space.xs,
     gap: space.xs,
   },
@@ -590,7 +590,7 @@ const s = StyleSheet.create({
   tripMeta: {
     ...t.small,
     color: color.faint,
-    marginLeft: 'auto',
+    marginStart: 'auto',
   },
   placeWrap: {
     flexDirection: 'row',

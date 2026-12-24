@@ -20,14 +20,14 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { color, radius, space } from '../../../theme/tokens.ts';
 import type { MyWorldMemory } from '../types/myWorld.ts';
-import { isMyWorldMemoryEmpty, visibleMemoryGroups } from '../services/mediaProjection.ts';
+import { isMyWorldMemoryEmpty, visibleMemoryGroups } from '../services/mediaProjection.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface MyWorldMemorySectionProps {
   memory: MyWorldMemory;
 }
 
 const DEFAULT_PRIVACY_NOTE =
-  'Built from what you did. It is private to you — never shown on your public profile or anyone else’s My World.';
+  tr('map.builtFromWhatDidPrivateNeverShown');
 
 export function MyWorldMemorySection({ memory }: MyWorldMemorySectionProps) {
   // Degrade cleanly: nothing to remember yet ⇒ render nothing.
@@ -39,13 +39,13 @@ export function MyWorldMemorySection({ memory }: MyWorldMemorySectionProps) {
   const privacyNote = memory.notes[0] ?? DEFAULT_PRIVACY_NOTE;
 
   return (
-    <View style={styles.section} accessibilityLabel="Your travel memory, private to you">
+    <View style={styles.section} accessibilityLabel={tr('map.yourTravelMemoryPrivate')}>
       <View style={styles.headerRow}>
         <Text style={styles.title} accessibilityRole="header">
-          Your travel memory
+          {tr('map.yourTravelMemory')}
         </Text>
         <View style={styles.privatePill}>
-          <Text style={styles.privatePillText}>Private to you</Text>
+          <Text style={styles.privatePillText}>{tr('map.privateToYou')}</Text>
         </View>
       </View>
       <Text style={styles.subtitle}>{privacyNote}</Text>
@@ -65,8 +65,8 @@ export function MyWorldMemorySection({ memory }: MyWorldMemorySectionProps) {
 
       {gemLines.length > 0 ? (
         <View style={styles.group}>
-          <Text style={styles.groupLabel}>Hidden Gem Memory</Text>
-          <Text style={styles.groupDesc}>Your private history with the Gems you found and kept.</Text>
+          <Text style={styles.groupLabel}>{tr('map.hiddenGemMemory')}</Text>
+          <Text style={styles.groupDesc}>{tr('map.yourPrivateHistoryGemsFoundKept')}</Text>
           {gemLines.map((line, i) => (
             <View key={`${line.gemId}:${line.kind}:${i}`} style={styles.entryRow}>
               <Text style={styles.bullet}>•</Text>
@@ -80,7 +80,7 @@ export function MyWorldMemorySection({ memory }: MyWorldMemorySectionProps) {
       ) : null}
 
       <Text style={styles.footer}>
-        Only you can see this. Nothing here is written to a public feed — it is read from your own activity.
+        {tr('map.onlyCanSeeNothingHereWrittenPublic')}
       </Text>
     </View>
   );

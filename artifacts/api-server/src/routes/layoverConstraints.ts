@@ -44,9 +44,9 @@ import {
   type DeclareRefusal,
 } from "../services/layover/LayoverConstraintService.js";
 import { readConstraintFlags } from "../services/layover/LayoverConstraintStore.js";
-import { persistDecision } from "../services/layover/LayoverDecisionStore.js";
+import { persistDecision } from "../services/layover/LayoverDecisionStore.js"; import { layoverAnswers } from "../services/airport/layoverTexts.js";
 
-const router = Router();
+const router = Router(); router.use("/airport/sessions", layoverAnswers);
 
 /**
  * The declarable fields, and nothing else. `.strict()`: a field this route

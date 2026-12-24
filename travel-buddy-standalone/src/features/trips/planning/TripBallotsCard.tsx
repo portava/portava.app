@@ -20,7 +20,7 @@ import { fetchTripDecisions, myVoteLabel, type DecisionRead } from './tripDecisi
 import {
   castBallot, decideProposal, ballotKey, openBallots, canOfferDecision, proposalTitle, tallyLine, BALLOTS,
   type Ballot, type BallotResult, type BoardProposal,
-} from './tripBallots.ts'; import { TripProposalComposer } from './TripProposalComposer.tsx'; import type { createProposal } from './tripProposals.ts'; // census-trips TR154: proposals are made here, beside the votes
+} from './tripBallots.ts'; import { TripProposalComposer } from './TripProposalComposer.tsx'; import type { createProposal } from './tripProposals.ts'; import { tr } from '../../../i18n/index.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts'; // census-trips TR154: proposals are made here, beside the votes
 
 interface Props {
   tripId: string;
@@ -34,8 +34,8 @@ interface Props {
 type Intent = { kind: Ballot | 'accept' | 'reject'; key: string };
 type Outcome = { intent: Intent; result: BallotResult | 'pending' };
 
-const BALLOT_LABEL: Record<Ballot, string> = { yes: 'Yes', no: 'No', abstain: 'Abstain' };
-const RULE_LABEL: Record<string, string> = { host: 'the host decides', majority: 'majority of the crew', unanimous: 'everyone must agree', anyone: 'anyone may decide' };
+const BALLOT_LABEL: Record<Ballot, string> = { yes: tr('tripPayments.voteYes'), no: tr('tripPayments.voteNo'), abstain: tr('tripPayments.abstain') };
+const RULE_LABEL: Record<string, string> = { host: tr('tripPayments.hostDecides'), majority: tr('tripPayments.crewMajority'), unanimous: tr('tripPayments.allMustAgree'), anyone: tr('tripPayments.anyoneDecides') };
 
 export function TripBallotsCard({ tripId, isOwner, load = fetchTripDecisions, cast = castBallot, decide = decideProposal, propose }: Props) {
   const [read, setRead] = useState<DecisionRead | undefined>(undefined);
@@ -47,7 +47,7 @@ export function TripBallotsCard({ tripId, isOwner, load = fetchTripDecisions, ca
     const current = begin();
     setRead(undefined);
     try { const r = await load(tripId); if (current()) setRead(r); }
-    catch (e: any) { if (current()) setRead({ state: 'unavailable', detail: String(e?.message ?? 'unexpected error') }); }
+    catch (e: any) { if (current()) setRead({ state: 'unavailable', detail: failedRequestText(e) }); }
   }, [tripId, load, begin]);
   useEffect(() => { void run(); }, [run]);
 
@@ -74,10 +74,10 @@ export function TripBallotsCard({ tripId, isOwner, load = fetchTripDecisions, ca
         <View style={s.row}>
           <CloudOff size={14} color={color.mute} />
           <View style={{ flex: 1 }}>
-            <Text style={s.title}>Votes unavailable</Text>
-            <Text style={s.detail}>We couldn&apos;t read this trip&apos;s open votes. That isn&apos;t the same as there being none.</Text>
+            <Text style={s.title}>{tr('tripPayments.votesUnavailable')}</Text>
+            <Text style={s.detail}>{tr('tripPayments.weCouldntReadTripsOpenVotesIsnt')}</Text>
             <Pressable onPress={() => void run()} style={s.button} testID="trip-ballots-retry" accessibilityRole="button">
-              <Text style={s.buttonText}>Try again</Text>
+              <Text style={s.buttonText}>{tr('common.tryAgain')}</Text>
             </Pressable>
           </View>
         </View>
@@ -91,7 +91,7 @@ export function TripBallotsCard({ tripId, isOwner, load = fetchTripDecisions, ca
       <View style={s.wrap} testID="trip-ballots-empty">
         <View style={s.row}>
           <Vote size={14} color={color.mute} />
-          <Text style={[s.detail, { flex: 1, marginTop: 0 }]}>No open votes on this trip.</Text>
+          <Text style={[s.detail, { flex: 1, marginTop: 0 }]}>{tr('tripPayments.noOpenVotesTrip')}</Text>
         </View><TripProposalComposer key="proposal-composer" tripId={tripId} propose={propose} onProposed={() => void rereadAfterProposal()} />
       </View>
     );
@@ -99,7 +99,7 @@ export function TripBallotsCard({ tripId, isOwner, load = fetchTripDecisions, ca
 
   return (
     <View style={s.wrap} testID="trip-ballots-card">
-      <Text style={s.heading}>Open votes</Text>
+      <Text style={s.heading}>{tr('tripPayments.openVotes')}</Text>
       {open.map((p) => {
         const o = outcomes[p.id];
         const busy = o?.result === 'pending';
@@ -110,9 +110,9 @@ export function TripBallotsCard({ tripId, isOwner, load = fetchTripDecisions, ca
             <View style={{ flex: 1 }}>
               <Text style={s.title}>{proposalTitle(p)}</Text>
               {/* §9.3 (census-trips TR153): why it was proposed and what it changes, as the server states them. */}
-              {p.rationale && p.rationale.trim() && p.rationale.trim() !== proposalTitle(p) ? <Text style={s.detail} testID={`ballot-why-${p.id}`}>Why: {p.rationale.trim()}</Text> : null}
-              {p.impactSummary && p.impactSummary.trim() ? <Text style={s.detail} testID={`ballot-impact-${p.id}`}>Impact: {p.impactSummary.trim()}</Text> : null}
-              <Text style={s.detail}>Rule: {RULE_LABEL[p.decisionRule] ?? p.decisionRule}</Text>
+              {p.rationale && p.rationale.trim() && p.rationale.trim() !== proposalTitle(p) ? <Text style={s.detail} testID={`ballot-why-${p.id}`}>{tr('tripPayments.why', { rationale: p.rationale.trim() })}</Text> : null}
+              {p.impactSummary && p.impactSummary.trim() ? <Text style={s.detail} testID={`ballot-impact-${p.id}`}>{tr('tripPayments.impact', { impactSummary: p.impactSummary.trim() })}</Text> : null}
+              <Text style={s.detail}>{tr('tripPayments.rule', { ruleLabel: RULE_LABEL[p.decisionRule] ?? p.decisionRule })}</Text>
               <Text style={s.detail} testID={`ballot-tally-${p.id}`}>{tallyLine(p)}</Text>
               <Text style={s.detail} testID={`ballot-myvote-${p.id}`}>{myVoteLabel(p.myVote)}</Text>
               <View style={s.buttons}>
@@ -138,7 +138,7 @@ export function TripBallotsCard({ tripId, isOwner, load = fetchTripDecisions, ca
                     testID={`ballot-${p.id}-${d}`}
                     accessibilityRole="button"
                   >
-                    <Text style={s.buttonText}>{d === 'accept' ? 'Accept' : 'Reject'}</Text>
+                    <Text style={s.buttonText}>{d === 'accept' ? tr('common.accept') : tr('common.reject')}</Text>
                   </Pressable>
                 ))}
               </View>
@@ -147,16 +147,16 @@ export function TripBallotsCard({ tripId, isOwner, load = fetchTripDecisions, ca
                 <View style={s.inline} testID={`ballot-recorded-${p.id}`}>
                   <CheckCircle2 size={12} color={color.success} />
                   <Text style={[s.detail, { color: color.success, marginTop: 0 }]}>
-                    {o!.intent.kind === 'accept' ? 'Accepted' : o!.intent.kind === 'reject' ? 'Rejected' : 'Vote recorded'}{res.duplicate ? ' (already was)' : ''}
+                    {o!.intent.kind === 'accept' ? tr('tripPayments.accepted') : o!.intent.kind === 'reject' ? tr('tripPayments.rejected') : tr('tripPayments.voteRecorded')}{res.duplicate ? ` ${tr('tripPayments.alreadyWas')}` : ''}
                   </Text>
                 </View>
               ) : res?.state === 'refused' ? (
-                <Text style={[s.detail, { color: color.signalStrong }]} testID={`ballot-refused-${p.id}`}>Not recorded — {res.detail}</Text>
+                <Text style={[s.detail, { color: color.signalStrong }]} testID={`ballot-refused-${p.id}`}>{tr('tripPayments.notRecorded', { detail: res.detail })}</Text>
               ) : res?.state === 'unavailable' ? (
                 <View testID={`ballot-unavailable-${p.id}`}>
-                  <Text style={[s.detail, { color: color.signalStrong }]}>Couldn&apos;t reach the trip — {res.detail}. Nothing was counted.</Text>
+                  <Text style={[s.detail, { color: color.signalStrong }]}>{tr('tripPayments.couldntReachTripNothingCounted', { detail: res.detail })}</Text>
                   <Pressable onPress={() => void send(p, o!.intent)} style={s.button} testID={`ballot-retry-${p.id}`} accessibilityRole="button">
-                    <Text style={s.buttonText}>Try again</Text>
+                    <Text style={s.buttonText}>{tr('common.tryAgain')}</Text>
                   </Pressable>
                 </View>
               ) : null}

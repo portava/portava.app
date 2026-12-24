@@ -173,7 +173,7 @@ router.get(
     const result = await buildSharedContextProjection(client, {
       conversationId: threadId,
       viewerId: user.id,
-      participantIds: loaded.ctx.participantIds,
+      participantIds: loaded.ctx.participantIds, locale: requestLocale(req),
     });
 
     if (result.problems.length > 0) {
@@ -186,7 +186,7 @@ router.get(
     res.status(200).json({
       sharedContext: result.projection,
       railMode: railModeFor(result.projection),
-      collapsedSummary: collapsedSummary(result.projection),
+      collapsedSummary: countsForReader(requestLocale(req), collapsedSummary(result.projection)),
       // A rail built on a failed read is INCOMPLETE, and says so, rather than
       // presenting an empty rail as the truthful answer "nothing is shared".
       incomplete: result.problems.length > 0,
@@ -552,7 +552,7 @@ router.get(
       conversationId: threadId,
       viewerId: user.id,
       participantIds: ctx.participantIds,
-      now: nowDate,
+      now: nowDate, locale: requestLocale(req),
     });
     const problems = [...context.problems];
 
@@ -867,3 +867,6 @@ router.get(
 );
 
 export default router;
+
+import { requestLocale } from "../i18n/index.js";
+import { countsForReader } from "../services/telegraph/conversationTexts.js";

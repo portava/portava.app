@@ -6,7 +6,7 @@ import {
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
-import { ArrowLeft, ArrowRight, Check, Plus, X, BookOpen, Search, AlertCircle, CheckCircle, Circle } from 'lucide-react-native';
+import { Check, Plus, X, BookOpen, Search, AlertCircle, CheckCircle, Circle } from 'lucide-react-native'; import { ArrowLeft, ArrowRight } from '../../../src/components/icons/directional';
 import { GlobalPlacePicker } from '../../../src/components/selectors/GlobalPlacePicker';
 import { TravelButton, TravelCard, TravelChip } from '../../../src/components/primitives';
 import { Stamp } from '../../../src/components/ui';
@@ -16,7 +16,7 @@ import { color, space, radius, type as t, icon, aspect, avatar } from '../../../
 import { useMediaComposer } from '../../../src/hooks/useMediaComposer';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyCategory, TrainingItem, ChecklistItem, ProfileSubmitResult } from '../../../src/services/rentABuddy';
-import { bookingErrorCopy, bookingRefusalAction, changeNotice, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../../src/lib/refreshFailure'; import { describeGateRefusal } from '../../../src/services/rentABuddyGates'; import { answerWithin, UPLOAD_ANSWER_MS } from '../../../src/lib/answerWithin'; import { TravelErrorState } from '../../../src/components/primitives';
+import { bookingErrorCopy, bookingRefusalAction, changeNotice, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../../src/lib/refreshFailure'; import { describeGateRefusal } from '../../../src/services/rentABuddyGates'; import { answerWithin, UPLOAD_ANSWER_MS } from '../../../src/lib/answerWithin'; import { TravelErrorState } from '../../../src/components/primitives'; import { codeText, countryName, inWeekOrder, weekdayColumn, formatHours, asTyped, parseTypedNumber, tr } from '../../../src/i18n/index.ts'; import { storedCity, storedCountry, storedLanguage } from '../../../src/lib/typedNames';
 
 // census-trust TV-2a. Both verification refusals below told the applicant to
 // verify — one of them to "contact support to begin the verification process" —
@@ -28,30 +28,30 @@ import { bookingErrorCopy, bookingRefusalAction, changeNotice, REPEAT_IS_SAFE } 
 const VERIFY_ACTION = bookingRefusalAction('verification_required');
 const verifyButtons = (): Array<{ text: string; style?: 'cancel'; onPress?: () => void }> =>
   (VERIFY_ACTION
-    ? [{ text: 'Not now', style: 'cancel' as const },
+    ? [{ text: tr('common.notNow'), style: 'cancel' as const },
        { text: VERIFY_ACTION.label, onPress: () => router.push(VERIFY_ACTION.route as never) }]
-    : [{ text: 'OK' }]);
+    : [{ text: tr('common.ok') }]);
 
 const TOTAL_STEPS = 7;
 
 const ALL_CATEGORIES: { value: BuddyCategory; label: string; emoji: string }[] = [
-  { value: 'arrival', label: 'Arrival Support', emoji: '✈️' }, { value: 'layover', label: 'Layover Specialist', emoji: '⏱️' },
-  { value: 'city', label: 'City Tours', emoji: '🗺️' },
-  { value: 'nightlife', label: 'Nightlife', emoji: '🌙' },
-  { value: 'food', label: 'Food & Markets', emoji: '🍜' },
-  { value: 'content', label: 'Content & Photo', emoji: '📸' },
-  { value: 'nature', label: 'Nature & Adventure', emoji: '🌿' },
-  { value: 'culture', label: 'Culture & Arts', emoji: '🎭' },
-  { value: 'shopping', label: 'Shopping', emoji: '🛍️' },
-  { value: 'language', label: 'Language Help', emoji: '💬' },
-  { value: 'wellness', label: 'Wellness', emoji: '🧘' },
-  { value: 'adventure', label: 'Adventure', emoji: '🏔️' },
-  { value: 'other', label: 'Other', emoji: '✨' },
+  { value: 'arrival', label: tr('buddyHost.arrivalSupport'), emoji: '✈️' }, { value: 'layover', label: tr('buddyHost.layoverSpecialist'), emoji: '⏱️' },
+  { value: 'city', label: tr('buddyHost.cityTours'), emoji: '🗺️' },
+  { value: 'nightlife', label: tr('buddyHost.nightlife'), emoji: '🌙' },
+  { value: 'food', label: tr('buddyHost.foodMarkets'), emoji: '🍜' },
+  { value: 'content', label: tr('buddyHost.contentPhoto'), emoji: '📸' },
+  { value: 'nature', label: tr('buddyHost.natureAdventure'), emoji: '🌿' },
+  { value: 'culture', label: tr('buddyHost.cultureArts'), emoji: '🎭' },
+  { value: 'shopping', label: tr('buddyHost.shopping'), emoji: '🛍️' },
+  { value: 'language', label: tr('buddyHost.languageHelp'), emoji: '💬' },
+  { value: 'wellness', label: tr('buddyHost.wellness'), emoji: '🧘' },
+  { value: 'adventure', label: tr('buddyHost.adventure'), emoji: '🏔️' },
+  { value: 'other', label: tr('buddyHost.otherKind'), emoji: '✨' },
 ];
 
-const FLUENCY = ['Conversational', 'Proficient', 'Native / Fluent'];
-const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-const TIME_BLOCKS = ['Morning\n6am–12pm', 'Afternoon\n12pm–6pm', 'Evening\n6pm–10pm', 'Late Night\n10pm–2am'];
+const FLUENCY = [tr('buddyHost.conversational'), tr('buddyHost.proficient'), tr('buddyHost.nativeFluent')], PROFICIENT = FLUENCY[1]; // only on this screen, never sent
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']; // locale-format-ok, i18n-ignore: keys of the saved schedule; weekdayColumn() writes the heads
+const TIME_BLOCKS = ['Morning\n6am–12pm', 'Afternoon\n12pm–6pm', 'Evening\n6pm–10pm', 'Late Night\n10pm–2am']; // i18n-ignore: keys of the saved schedule; blockText() shows them
 
 function ProgressBar({ step }: { step: number }) {
   return (
@@ -69,7 +69,7 @@ function ProgressBar({ step }: { step: number }) {
 function StepHeader({ step, title, sub }: { step: number; title: string; sub?: string }) {
   return (
     <View style={sh.wrap}>
-      <Text style={sh.step}>STEP {step} OF {TOTAL_STEPS}</Text>
+      <Text style={sh.step}>{tr('buddyHost.stepOf', { step, totalSteps: TOTAL_STEPS })}</Text>
       <Text style={sh.title}>{title}</Text>
       {sub ? <Text style={sh.sub}>{sub}</Text> : null}
     </View>
@@ -80,7 +80,7 @@ function FieldLabel({ label, optional }: { label: string; optional?: boolean }) 
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: space.xs }}>
       <Text style={fl.label}>{label}</Text>
-      {optional && <Text style={fl.opt}>(optional)</Text>}
+      {optional && <Text style={fl.opt}>{tr('buddyHost.optional')}</Text>}
     </View>
   );
 }
@@ -167,14 +167,14 @@ export default function ApplyToBeBuddy() {
         if (prefillCity) setCity(prefillCity);
 
         const prefillCountry = profile?.country || application?.country || '';
-        if (prefillCountry) setCountry(prefillCountry);
+        if (prefillCountry) setCountry(countryName(prefillCountry));
 
         const prefillCategories =
           (profile?.categories?.length ? profile.categories : application?.categories) ?? [];
         if (prefillCategories.length) setCategories(prefillCategories as BuddyCategory[]);
 
         const prefillRate = profile?.hourlyRateUsd ?? application?.hourlyRateUsd ?? null;
-        if (prefillRate !== null) setHourlyRate(String(prefillRate));
+        if (prefillRate !== null) setHourlyRate(asTyped(prefillRate));
 
         const prefillMotivation = application?.motivation || '';
         if (prefillMotivation) setMotivation(prefillMotivation);
@@ -182,7 +182,7 @@ export default function ApplyToBeBuddy() {
         const prefillLangs =
           (profile?.languages?.length ? profile.languages : application?.languages) ?? [];
         if (prefillLangs.length) {
-          setLanguages(prefillLangs.map((lang) => ({ lang, fluency: 'Proficient' })));
+          setLanguages(prefillLangs.map((lang) => ({ lang: codeText(lang), fluency: PROFICIENT })));
         }
 
         // Pre-fill availability grid from any previously submitted blocks.
@@ -245,7 +245,7 @@ export default function ApplyToBeBuddy() {
           setShowTraining(false);
         }
       } else if (!res.ok) {
-        Alert.alert(...changeNotice(res, 'Could not save', 'Please try again.', REPEAT_IS_SAFE));
+        Alert.alert(...changeNotice(res, tr('buddyHost.couldNotSave'), tr('common.pleaseTryAgain'), REPEAT_IS_SAFE));
       }
     } finally {
       checkingLockRef.current.delete(key);
@@ -259,7 +259,7 @@ export default function ApplyToBeBuddy() {
   const [country, setCountry] = useState('');
   const [cityPickerOpen, setCityPickerOpen] = useState(false);
   const [languages, setLanguages] = useState<{ lang: string; fluency: string }[]>([
-    { lang: '', fluency: 'Proficient' },
+    { lang: '', fluency: PROFICIENT },
   ]);
 
   // Step 2
@@ -314,15 +314,15 @@ export default function ApplyToBeBuddy() {
     try {
       // Check city rollout status before submitting — gracefully degrade if check fails
       try {
-        const launch = await rentABuddy.getLaunchStatus(city);
+        const launch = await rentABuddy.getLaunchStatus(storedCity(city));
         const statusData = launch.ok ? launch.data : null;
         if (statusData && !statusData.applicationsOpen) {
           const msg = statusData.status === 'waitlist_only'
-            ? `Buddy applications for ${city} aren't open yet. You can join the waitlist to be notified when they open.`
+            ? tr('buddyHost.buddyApplicationsArentOpenYetCanJoin', { city })
             : statusData.status === 'disabled'
-            ? `Rent a Buddy is not available in ${city} yet. Check back soon!`
-            : `Buddy applications for ${city} are currently paused. Please try again later.`;
-          Alert.alert('Applications Not Open', msg);
+            ? tr('buddyHost.rentBuddyNotAvailableYetCheckBack', { city })
+            : tr('buddyHost.buddyApplicationsCurrentlyPausedPlease', { city });
+          Alert.alert(tr('buddyHost.applicationsNotOpen'), msg);
           return;
         }
       } catch {
@@ -357,11 +357,11 @@ export default function ApplyToBeBuddy() {
       if (failedPhotoCount > 0) {
         const proceed = await new Promise<boolean>((resolve) => {
           Alert.alert(
-            'Some photos failed to upload',
-            `${failedPhotoCount} photo${failedPhotoCount > 1 ? 's' : ''} couldn't be uploaded. You can go back and retry, or continue your application without them.`,
+            tr('buddyHost.somePhotosFailedUpload'),
+            tr('buddyHost.photosCouldntUploadedCanGoBackRetry', { count: failedPhotoCount }),
             [
-              { text: 'Go back and retry', style: 'cancel', onPress: () => resolve(false) },
-              { text: 'Continue without photos', onPress: () => resolve(true) },
+              { text: tr('buddyHost.goBackAndRetry'), style: 'cancel', onPress: () => resolve(false) },
+              { text: tr('buddyHost.continueWithoutPhotos'), onPress: () => resolve(true) },
             ], { onDismiss: () => resolve(false) },
           );
         });
@@ -375,14 +375,14 @@ export default function ApplyToBeBuddy() {
       const photoUrls = [...alreadyDoneUrls, ...newlyUploadedUrls];
 
       const result = await rentABuddy.submitApplication({
-        city,
-        country: country || undefined,
+        city: storedCity(city),
+        country: storedCountry(country) || undefined,
         categories,
-        languages: languages.filter((l) => l.lang.trim()).map((l) => l.lang.trim()),
+        languages: languages.filter((l) => l.lang.trim()).map((l) => storedLanguage(l.lang)),
         motivation: motivation || undefined,
         displayName: displayName.trim() || undefined,
         bio: bio.trim() || undefined,
-        hourlyRateUsd: hourlyRate ? parseFloat(hourlyRate) : undefined,
+        hourlyRateUsd: parseTypedNumber(hourlyRate) ?? undefined,
         availability: availabilityBlocks.length ? availabilityBlocks : undefined,
         zones: zones.filter((z) => z.trim()).map((z) => z.trim()).length
           ? zones.filter((z) => z.trim()).map((z) => z.trim())
@@ -393,30 +393,30 @@ export default function ApplyToBeBuddy() {
         setSubmitted(true);
       } else if (result.error === 'verification_required') {
         Alert.alert(
-          'Verification Required',
-          'ID verification is required before your nightlife buddy profile can be submitted for review.',
+          tr('buddyHost.verificationRequired'),
+          tr('buddyHost.idVerificationRequiredBeforeNightlife'),
           verifyButtons(),
         );
       } else if (result.error === 'incomplete_profile') {
         const missing: string[] = (result as any).missing ?? [];
         const fieldNames: Record<string, string> = {
-          display_name: 'Display name',
-          bio: 'Bio (min 30 characters)',
-          photo: 'Profile photo',
-          categories: 'Categories',
-          services: 'Service offerings',
-          areas: 'Meetup areas',
-          languages: 'Languages',
-          pricing: 'Hourly rate',
-          availability: 'Weekly availability',
-          policy_accepted: 'Buddy policy acceptance',
-          safety_acknowledged: 'Safety guidelines confirmation',
-          boundaries_acknowledged: 'Conduct & boundaries confirmation',
+          display_name: tr('buddyHost.displayName'),
+          bio: tr('buddyHost.bioMin30Characters'),
+          photo: tr('buddyHost.profilePhoto'),
+          categories: tr('buddyHost.categories'),
+          services: tr('buddyHost.serviceOfferings'),
+          areas: tr('buddyHost.meetupAreas'),
+          languages: tr('buddy.languages'),
+          pricing: tr('buddyHost.hourlyRate'),
+          availability: tr('buddyHost.weeklyAvailability'),
+          policy_accepted: tr('buddyHost.buddyPolicyAcceptance'),
+          safety_acknowledged: tr('buddyHost.safetyGuidelinesConfirmation'),
+          boundaries_acknowledged: tr('buddyHost.conductBoundariesConfirmation'),
         };
-        const labels = missing.map((k) => fieldNames[k] ?? k).join('\n• ');
-        Alert.alert('Profile Incomplete', `Please complete the following before submitting:\n\n• ${labels}`);
+        const labels = missing.map((k) => fieldNames[k] ?? codeText(k)).join('\n• ');
+        Alert.alert(tr('buddyHost.profileIncomplete'), tr('buddyHost.pleaseCompleteFollowingBeforeSubmitting', { labels }));
       } else {
-        Alert.alert(...changeNotice(result, 'Could not submit', 'Please try again.', REPEAT_IS_SAFE));
+        Alert.alert(...changeNotice(result, tr('buddyHost.couldNotSubmit'), tr('common.pleaseTryAgain'), REPEAT_IS_SAFE));
       }
     } finally {
       submitLockRef.current = false;
@@ -437,30 +437,30 @@ export default function ApplyToBeBuddy() {
       } else if (result.error === 'verification_required') {
         const vr = result as Extract<rentABuddy.ProfileSubmitResult, { error: 'verification_required' }>;
         Alert.alert(
-          'Verification Required',
-          `ID verification is required by your category policy before submitting for review.\n\nCurrent status: ${vr.verification_status ?? 'unverified'}.`,
+          tr('buddyHost.verificationRequired'),
+          tr('buddyHost.idVerificationRequiredCategoryPolicy', { verificationstatus: vr.verification_status ? codeText(vr.verification_status) : tr('buddyHost.unverified') }),
           verifyButtons(),
         );
       } else if (result.error === 'incomplete_profile') {
         const ip = result as Extract<rentABuddy.ProfileSubmitResult, { error: 'incomplete_profile' }>;
         const fieldNames: Record<string, string> = {
-          display_name: 'Display name',
-          bio: 'Bio (min 30 characters)',
-          photo: 'Profile photo',
-          categories: 'Categories',
-          services: 'Service offerings',
-          areas: 'Meetup areas',
-          languages: 'Languages',
-          pricing: 'Hourly rate',
-          availability: 'Weekly availability',
-          policy_accepted: 'Buddy policy acceptance',
-          safety_acknowledged: 'Safety guidelines confirmation',
-          boundaries_acknowledged: 'Conduct & boundaries confirmation',
+          display_name: tr('buddyHost.displayName'),
+          bio: tr('buddyHost.bioMin30Characters'),
+          photo: tr('buddyHost.profilePhoto'),
+          categories: tr('buddyHost.categories'),
+          services: tr('buddyHost.serviceOfferings'),
+          areas: tr('buddyHost.meetupAreas'),
+          languages: tr('buddy.languages'),
+          pricing: tr('buddyHost.hourlyRate'),
+          availability: tr('buddyHost.weeklyAvailability'),
+          policy_accepted: tr('buddyHost.buddyPolicyAcceptance'),
+          safety_acknowledged: tr('buddyHost.safetyGuidelinesConfirmation'),
+          boundaries_acknowledged: tr('buddyHost.conductBoundariesConfirmation'),
         };
-        const labels = (ip.missing ?? []).map((k) => fieldNames[k] ?? k).join('\n• ');
-        Alert.alert('Profile Incomplete', `Please complete the following before submitting:\n\n• ${labels}`);
+        const labels = (ip.missing ?? []).map((k) => fieldNames[k] ?? codeText(k)).join('\n• ');
+        Alert.alert(tr('buddyHost.profileIncomplete'), tr('buddyHost.pleaseCompleteFollowingBeforeSubmitting', { labels }));
       } else {
-        Alert.alert(...changeNotice(result, 'Could not submit', 'Please try again.', REPEAT_IS_SAFE));
+        Alert.alert(...changeNotice(result, tr('buddyHost.couldNotSubmit'), tr('common.pleaseTryAgain'), REPEAT_IS_SAFE));
       }
     } finally {
       setSubmitting(false);
@@ -471,7 +471,7 @@ export default function ApplyToBeBuddy() {
     return (
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: color.paper }}>
         <ActivityIndicator size="large" color={color.signal} />
-        <Text style={{ marginTop: space.md, color: color.mute, fontSize: 14 }}>Checking your profile…</Text>
+        <Text style={{ marginTop: space.md, color: color.mute, fontSize: 14 }}>{tr('buddyHost.checkingYourProfile')}</Text>
       </View>
     );
   }
@@ -479,8 +479,8 @@ export default function ApplyToBeBuddy() {
   if (notRead) {
     return (
       <View style={{ flex: 1, justifyContent: 'center', backgroundColor: color.paper, paddingTop: insets.top }}>
-        <TravelErrorState title="Couldn't load your application" sub="Please try again." onRetry={() => { void readMine(); }} />
-        <TravelButton label="Back" variant="ghost" onPress={() => router.back()} />
+        <TravelErrorState title={tr('buddyHost.couldntLoadYourApplication')} sub={tr('common.pleaseTryAgain')} onRetry={() => { void readMine(); }} />
+        <TravelButton label={tr('common.back')} variant="ghost" onPress={() => router.back()} />
       </View>
     );
   }
@@ -498,29 +498,29 @@ export default function ApplyToBeBuddy() {
             <ArrowLeft size={20} color={color.ink} />
           </Pressable>
           <View style={{ flex: 1, alignItems: 'center' }}>
-            <Text style={{ fontSize: 15, fontWeight: '700', color: color.ink }}>Profile Checklist</Text>
+            <Text style={{ fontSize: 15, fontWeight: '700', color: color.ink }}>{tr('buddyHost.profileChecklist')}</Text>
           </View>
           <View style={{ width: 36 }} />
         </View>
         <ScrollView contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: insets.bottom + 120 }}>
           <View style={{ marginTop: space.xl, marginBottom: space.lg }}>
             <Text style={{ fontSize: 22, fontWeight: '700', color: color.ink, marginBottom: space.xs }}>
-              Complete your profile
+              {tr('buddyHost.completeYourProfile')}
             </Text>
             <Text style={{ fontSize: 14, color: color.mute, lineHeight: 20 }}>
-              All required fields must be filled in before you can submit your profile for review. Tap each item to complete it.
+              {tr('buddyHost.allRequiredFieldsMustFilledBeforeCan')}
             </Text>
             <View style={{ marginTop: space.md, height: 6, backgroundColor: color.haze, borderRadius: 3, overflow: 'hidden' }}>
               <View style={{ width: `${(doneCount / Math.max(totalCount, 1)) * 100}%`, height: '100%', backgroundColor: color.signal, borderRadius: 3 }} />
             </View>
-            <Text style={{ marginTop: space.xs, fontSize: 12, color: color.mute }}>{doneCount} of {totalCount} complete</Text>
+            <Text style={{ marginTop: space.xs, fontSize: 12, color: color.mute }}>{tr('buddyHost.ofComplete', { doneCount, totalCount })}</Text>
           </View>
 
           {verificationItem && (
             <View style={{ marginBottom: space.lg, padding: space.md, backgroundColor: '#FFF8E7', borderRadius: radius.md, borderWidth: 1, borderColor: '#F59E0B', flexDirection: 'row', gap: space.sm }}>
               <AlertCircle size={18} color="#D97706" style={{ marginTop: 2 }} />
               <Text style={{ flex: 1, fontSize: 13, color: '#92400E', lineHeight: 18 }}>
-                {verificationItem.label}. Please contact support to begin the verification process.
+                {tr('buddyHost.pleaseContactSupportBeginVerification', { label: verificationItem.label })}
               </Text>
             </View>
           )}
@@ -580,7 +580,7 @@ export default function ApplyToBeBuddy() {
               <ActivityIndicator size="small" color={color.paper} />
             ) : (
               <Text style={{ color: profileComplete ? color.onInk : color.mute, fontWeight: '700', fontSize: 15 }}>
-                {profileComplete ? 'Submit for Review' : 'Complete all items to submit'}
+                {profileComplete ? tr('buddyHost.submitForReview') : tr('buddyHost.completeAllItemsSubmit')}
               </Text>
             )}
           </Pressable>
@@ -606,15 +606,15 @@ export default function ApplyToBeBuddy() {
         <ScrollView contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: insets.bottom + 120 }}>
           <View style={{ marginTop: space.xl, marginBottom: space.lg }}>
             <Text style={{ fontSize: 22, fontWeight: '700', color: color.ink, marginBottom: space.xs }}>
-              Complete your training first
+              {tr('buddyHost.completeYourTrainingFirst')}
             </Text>
             <Text style={{ fontSize: 14, color: color.mute, lineHeight: 20 }}>
-              Before applying to become a Buddy, you must read and confirm all 10 training items. These ensure every Buddy meets our safety and conduct standards.
+              {tr('buddyHost.beforeApplyingBecomeBuddyMustReadConfirm')}
             </Text>
             <View style={{ marginTop: space.md, height: 6, backgroundColor: color.haze, borderRadius: 3, overflow: 'hidden' }}>
               <View style={{ width: `${(completed / total) * 100}%`, height: '100%', backgroundColor: color.signal, borderRadius: 3 }} />
             </View>
-            <Text style={{ marginTop: space.xs, fontSize: 12, color: color.mute }}>{completed} of {total} confirmed</Text>
+            <Text style={{ marginTop: space.xs, fontSize: 12, color: color.mute }}>{tr('buddyHost.ofConfirmed', { completed, total })}</Text>
           </View>
 
           {trainingItems.map((item) => (
@@ -640,14 +640,14 @@ export default function ApplyToBeBuddy() {
 
           {trainingItems.length === 0 && (
             <Text style={{ color: color.mute, fontSize: 14, textAlign: 'center', marginTop: space.xl }}>
-              No training items found. You may not have submitted an application yet. Complete training after submitting your first draft.
+              {tr('buddyHost.noTrainingItemsFoundMayNotHave')}
             </Text>
           )}
 
           {completed === total && total > 0 && (
             <View style={{ marginTop: space.lg }}>
               <TravelButton
-                label="Start application →"
+                label={tr('buddyHost.startApplication')}
                 onPress={() => { setShowTraining(false); setTrainingComplete(true); }}
                 variant="primary"
                 full
@@ -665,13 +665,13 @@ export default function ApplyToBeBuddy() {
         <View style={done.circle}>
           <Check size={32} color={color.onInk} />
         </View>
-        <Stamp label="APPLICATION SENT" tone="deep" rotate={-2} />
-        <Text style={done.title}>Application submitted!</Text>
+        <Stamp label={tr('buddyHost.applicationSent')} tone="deep" rotate={-2} />
+        <Text style={done.title}>{tr('buddyHost.applicationSubmitted')}</Text>
         <Text style={done.sub}>
-          Our team reviews applications within 3–5 business days. We'll notify you when your Buddy profile is activated.
+          {tr('buddyHost.ourTeamReviewsApplicationsWithin35')}
         </Text>
         <TravelButton
-          label="Back to home"
+          label={tr('buddyHost.backToHome')}
           onPress={() => router.replace('/(tabs)/' as any)}
           variant="primary"
           full
@@ -702,30 +702,30 @@ export default function ApplyToBeBuddy() {
         {/* STEP 1 — Identity */}
         {step === 1 && (
           <View>
-            <StepHeader step={1} title="About you" sub="This is how travellers will find you." />
-            <Field label="Display name" value={displayName} onChangeText={setDisplayName} placeholder="e.g. Marco from Bangkok" />
-            <Field label="City you guide in" value={city} onChangeText={setCity} placeholder="e.g. Bangkok" />
-            <Field label="Country" value={country} onChangeText={setCountry} placeholder="e.g. Thailand" optional />
+            <StepHeader step={1} title={tr('buddyHost.aboutYou')} sub={tr('buddyHost.thisHowTravellersWillFind')} />
+            <Field label={tr('buddyHost.displayName')} value={displayName} onChangeText={setDisplayName} placeholder={tr('buddyHost.eGMarcoFromBangkok')} />
+            <Field label={tr('buddyHost.cityYouGuideIn')} value={city} onChangeText={setCity} placeholder={tr('buddyHost.eGBangkok')} />
+            <Field label={tr('buddyHost.country')} value={country} onChangeText={setCountry} placeholder={tr('buddyHost.eGThailand')} optional />
             <Pressable style={ap.searchCityBtn} onPress={() => setCityPickerOpen(true)}>
               <Search size={13} color={color.signal} />
-              <Text style={ap.searchCityText}>Search city &amp; auto-fill</Text>
+              <Text style={ap.searchCityText}>{tr('buddyHost.searchCityAutoFill')}</Text>
             </Pressable>
             <GlobalPlacePicker
               visible={cityPickerOpen}
-              title="City you guide in"
-              placeholder="Search a city…"
+              title={tr('buddyHost.cityYouGuideIn')}
+              placeholder={tr('buddyHost.searchACity')}
               allowGPS={false}
               usedFor="buddy_service_city"
               onSelect={(place) => {
                 if (place.city) setCity(place.city);
                 else setCity(place.name);
-                if (place.country) setCountry(place.country);
+                if (place.country) setCountry(countryName(place.country));
                 setCityPickerOpen(false);
               }}
               onClose={() => setCityPickerOpen(false)}
             />
 
-            <FieldLabel label="Languages you speak" />
+            <FieldLabel label={tr('buddyHost.languagesYouSpeak')} />
             {languages.map((l, i) => (
               <View key={i} style={lang.block}>
                 <View style={lang.inputRow}>
@@ -737,14 +737,14 @@ export default function ApplyToBeBuddy() {
                       next[i] = { ...next[i], lang: v };
                       setLanguages(next);
                     }}
-                    placeholder="Language"
+                    placeholder={tr('buddyHost.language')}
                     placeholderTextColor={color.haze}
                   />
                   {languages.length > 1 && (
                     <Pressable
                       onPress={() => setLanguages((prev) => prev.filter((_, j) => j !== i))}
                       hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                      style={{ marginLeft: space.sm }}
+                      style={{ marginStart: space.sm }}
                     >
                       <X size={16} color={color.mute} />
                     </Pressable>
@@ -766,9 +766,9 @@ export default function ApplyToBeBuddy() {
                 </View>
               </View>
             ))}
-            <Pressable style={addBtn.row} onPress={() => setLanguages((prev) => [...prev, { lang: '', fluency: 'Proficient' }])}>
+            <Pressable style={addBtn.row} onPress={() => setLanguages((prev) => [...prev, { lang: '', fluency: PROFICIENT }])}>
               <Plus size={14} color={color.signal} />
-              <Text style={addBtn.text}>Add another language</Text>
+              <Text style={addBtn.text}>{tr('buddyHost.addAnotherLanguage')}</Text>
             </Pressable>
           </View>
         )}
@@ -776,7 +776,7 @@ export default function ApplyToBeBuddy() {
         {/* STEP 2 — Categories */}
         {step === 2 && (
           <View>
-            <StepHeader step={2} title="What do you offer?" sub="Select all that apply. Layover specialists need live identity verification and verified payout setup." />
+            <StepHeader step={2} title={tr('buddyHost.whatDoYouOffer')} sub={tr('buddyHost.selectAllApplyLayoverSpecialistsNeed')} />
             <View style={grid.wrap}>
               {ALL_CATEGORIES.map((c) => (
                 <Pressable
@@ -795,7 +795,7 @@ export default function ApplyToBeBuddy() {
               ))}
             </View>
             {categories.length === 0 && (
-              <Text style={hint.text}>Select at least one category to continue.</Text>
+              <Text style={hint.text}>{tr('buddyHost.selectLeastOneCategoryContinue')}</Text>
             )}
           </View>
         )}
@@ -803,21 +803,21 @@ export default function ApplyToBeBuddy() {
         {/* STEP 3 — Bio + photos */}
         {step === 3 && (
           <View>
-            <StepHeader step={3} title="Your bio & photos" sub="Tell travellers who you are and what makes your tours special." />
-            <FieldLabel label="Bio" />
+            <StepHeader step={3} title={tr('buddyHost.yourBioPhotos')} sub={tr('buddyHost.tellTravellersWhoWhatMakesToursSpecial')} />
+            <FieldLabel label={tr('buddyHost.bio')} />
             <TextInput
               style={[fi.input, fi.multiline, { marginBottom: space.lg }]}
               value={bio}
               onChangeText={setBio}
-              placeholder="I've lived in Bangkok for 10 years and love showing travellers the hidden side of the city — street food, temples off the tourist trail, and local markets most guides miss..."
+              placeholder={tr('buddyHost.iveLivedBangkok10YearsLoveShowing')}
               placeholderTextColor={color.haze}
               multiline
               maxLength={600}
             />
-            <Text style={hint.text}>{bio.length}/600 characters (minimum 30)</Text>
+            <Text style={hint.text}>{tr('buddyHost.n600CharactersMinimum30', { count: bio.length })}</Text>
 
-            <FieldLabel label="Profile photos" optional />
-            <Text style={hint.text}>Upload up to 3 photos showing you in your city.</Text>
+            <FieldLabel label={tr('buddyHost.profilePhotos')} optional />
+            <Text style={hint.text}>{tr('buddyHost.uploadUp3PhotosShowingCity')}</Text>
             <MediaPickerButton composer={photoComposer} />
             {photoComposer.items.length > 0 && (
               <MediaAttachmentTray composer={photoComposer} />
@@ -828,27 +828,27 @@ export default function ApplyToBeBuddy() {
         {/* STEP 4 — Rates */}
         {step === 4 && (
           <View>
-            <StepHeader step={4} title="Your rates" sub="Set your hourly rate. You can create packages after approval." />
+            <StepHeader step={4} title={tr('buddyHost.yourRates')} sub={tr('buddyHost.setHourlyRateCanCreatePackagesAfter')} />
             <Field
-              label="Hourly rate (USD)"
+              label={tr('buddyHost.hourlyRateUsd')}
               value={hourlyRate}
               onChangeText={setHourlyRate}
-              placeholder="e.g. 35"
+              placeholder={tr('buddyHost.forExample', { value: 35 })}
               keyboardType="numeric"
               optional
             />
             <TravelCard style={{ padding: space.md, marginBottom: space.lg }}>
-              <Text style={s.infoTitle}>💡 Pricing tips</Text>
+              <Text style={s.infoTitle}>{tr('buddyHost.pricingTips')}</Text>
               <Text style={s.infoBody}>
-                New Buddies in popular cities typically start at $20–40/hour. Night-life and content tours often command higher rates ($40–70/hr).
-                You can always adjust your rates after approval.
+                {tr('buddyHost.newBuddiesPopularCitiesTypicallyStart')
+}
               </Text>
             </TravelCard>
             <Field
-              label="Why do you want to be a Buddy?"
+              label={tr('buddyHost.whyDoWantBuddy')}
               value={motivation}
               onChangeText={setMotivation}
-              placeholder="Share what drives you to help travellers explore your city..."
+              placeholder={tr('buddyHost.shareWhatDrivesHelpTravellersExplore')}
               multiline
               optional
             />
@@ -858,24 +858,24 @@ export default function ApplyToBeBuddy() {
         {/* STEP 5 — Availability grid */}
         {step === 5 && (
           <View>
-            <StepHeader step={5} title="Typical availability" sub="Tap slots to mark when you're generally available. You can update this anytime." />
+            <StepHeader step={5} title={tr('buddyHost.typicalAvailability')} sub={tr('buddyHost.tapSlotsMarkWhenYoureGenerallyAvailable')} />
             <ScrollView horizontal showsHorizontalScrollIndicator={false}>
               <View>
                 {/* Day headers */}
                 <View style={avail.headerRow}>
                   <View style={avail.blockLabel} />
-                  {DAYS.map((d) => (
+                  {inWeekOrder(DAYS, dayNumber).map((d) => (
                     <View key={d} style={avail.dayHeader}>
-                      <Text style={avail.dayText}>{d}</Text>
+                      <Text style={avail.dayText}>{weekdayColumn(dayNumber(d), 3)}</Text>
                     </View>
                   ))}
                 </View>
                 {TIME_BLOCKS.map((block) => (
                   <View key={block} style={avail.row}>
                     <View style={avail.blockLabel}>
-                      <Text style={avail.blockText}>{block}</Text>
+                      <Text style={avail.blockText}>{blockText(block)}</Text>
                     </View>
-                    {DAYS.map((d) => {
+                    {inWeekOrder(DAYS, dayNumber).map((d) => {
                       const on = availability[d]?.[block] ?? false;
                       return (
                         <Pressable
@@ -890,7 +890,7 @@ export default function ApplyToBeBuddy() {
               </View>
             </ScrollView>
             <Text style={[hint.text, { marginTop: space.md }]}>
-              Tap cells to toggle. Green = available. You can set specific dates in your dashboard.
+              {tr('buddyHost.tapCellsToggleGreenAvailableCanSet')}
             </Text>
           </View>
         )}
@@ -898,7 +898,7 @@ export default function ApplyToBeBuddy() {
         {/* STEP 6 — Meetup zones */}
         {step === 6 && (
           <View>
-            <StepHeader step={6} title="Preferred meetup zones" sub="Where do you typically meet travellers? (e.g. Sukhumvit, Old Town, Airport arrivals)" />
+            <StepHeader step={6} title={tr('buddyHost.preferredMeetupZones')} sub={tr('buddyHost.whereDoTypicallyMeetTravellersEG')} />
             {zones.map((z, i) => (
               <View key={i} style={lang.row}>
                 <TextInput
@@ -909,7 +909,7 @@ export default function ApplyToBeBuddy() {
                     next[i] = v;
                     setZones(next);
                   }}
-                  placeholder={`Zone ${i + 1}`}
+                  placeholder={tr('buddyHost.zone', { i: i + 1 })}
                   placeholderTextColor={color.haze}
                 />
                 {zones.length > 1 && (
@@ -924,7 +924,7 @@ export default function ApplyToBeBuddy() {
             ))}
             <Pressable style={addBtn.row} onPress={() => setZones((prev) => [...prev, ''])}>
               <Plus size={14} color={color.signal} />
-              <Text style={addBtn.text}>Add zone</Text>
+              <Text style={addBtn.text}>{tr('buddyHost.addZone')}</Text>
             </Pressable>
           </View>
         )}
@@ -932,16 +932,16 @@ export default function ApplyToBeBuddy() {
         {/* STEP 7 — Policy agreement */}
         {step === 7 && (
           <View>
-            <StepHeader step={7} title="Safety agreement" sub="Please read and confirm both policies before submitting." />
+            <StepHeader step={7} title={tr('buddyHost.safetyAgreement')} sub={tr('buddyHost.pleaseReadConfirmBothPoliciesBefore')} />
 
             <TravelCard style={{ padding: space.lg, marginBottom: space.lg }}>
-              <Text style={s.policyTitle}>Non-dating & Non-adult-service Policy</Text>
+              <Text style={s.policyTitle}>{tr('buddyHost.nonDatingNonAdultServicePolicy')}</Text>
               <Text style={s.policyBody}>
-                Rent a Buddy is strictly a local guide and travel companionship service. By applying, you confirm that:
-                {'\n\n'}• You will not engage in romantic, sexual, or adult-service activities with travellers.
-                {'\n'}• You will not advertise or imply such services.
-                {'\n'}• You understand that violations result in immediate and permanent removal from the platform.
-                {'\n'}• All meetups are professional in nature and occur in public or agreed safe spaces.
+                {tr('buddyHost.rentBuddyStrictlyLocalGuideTravelCompanionship')
+
+
+
+}
               </Text>
               <Pressable
                 style={toggle.row}
@@ -952,22 +952,22 @@ export default function ApplyToBeBuddy() {
                 <View style={[toggle.box, agreedPolicy && toggle.boxOn]}>
                   {agreedPolicy && <Check size={12} color={color.onInk} />}
                 </View>
-                <Text style={toggle.label}>I agree to the Non-dating & Non-adult-service Policy</Text>
+                <Text style={toggle.label}>{tr('buddyHost.iAgreeNonDatingNonAdultService')}</Text>
               </Pressable>
             </TravelCard>
 
             <TravelCard style={{ padding: space.lg, marginBottom: space.lg }}>
-              <Text style={s.policyTitle}>Safety & Community Guidelines</Text>
+              <Text style={s.policyTitle}>{tr('buddyHost.safetyCommunityGuidelines')}</Text>
               <Pressable accessibilityRole="link" onPress={() => router.push('/settings/community-guidelines')}>
-                <Text style={s.policyBody}>Read Community Guidelines</Text>
+                <Text style={s.policyBody}>{tr('buddyHost.readCommunityGuidelines')}</Text>
               </Pressable>
               <Text style={s.policyBody}>
-                As a Buddy you agree to:
-                {'\n\n'}• Respond to booking requests within 24 hours.
-                {'\n'}• Meet travellers in agreed locations and honour confirmed bookings.
-                {'\n'}• Use the in-app safety tools if a situation feels unsafe.
-                {'\n'}• Report any policy violations by travellers immediately.
-                {'\n'}• Maintain accurate availability and pricing.
+                {tr('buddyHost.asBuddyAgreeRespondBookingRequestsWithin')
+
+
+
+
+}
               </Text>
               <Pressable
                 style={toggle.row}
@@ -978,7 +978,7 @@ export default function ApplyToBeBuddy() {
                 <View style={[toggle.box, agreedSafety && toggle.boxOn]}>
                   {agreedSafety && <Check size={12} color={color.onInk} />}
                 </View>
-                <Text style={toggle.label}>I agree to the Safety & Community Guidelines</Text>
+                <Text style={toggle.label}>{tr('buddyHost.iAgreeSafetyCommunityGuidelines')}</Text>
               </Pressable>
             </TravelCard>
           </View>
@@ -989,7 +989,7 @@ export default function ApplyToBeBuddy() {
       <View style={[nav.wrap, { paddingBottom: insets.bottom + space.md }]}>
         {step < TOTAL_STEPS ? (
           <TravelButton
-            label="Continue"
+            label={tr('common.continue')}
             onPress={() => { if (!canAdvance()) return; setStep((s) => s + 1); }}
             variant={canAdvance() ? 'primary' : 'ghost'}
             full
@@ -997,7 +997,7 @@ export default function ApplyToBeBuddy() {
           />
         ) : (
           <TravelButton
-            label={submitting ? 'Submitting…' : 'Submit application'}
+            label={submitting ? tr('common.submitting') : tr('buddyHost.submitApplication')}
             onPress={handleSubmit}
             variant={canAdvance() ? 'primary' : 'ghost'}
             full
@@ -1005,16 +1005,16 @@ export default function ApplyToBeBuddy() {
           />
         )}
         {!canAdvance() && step === 1 && (
-          <Text style={nav.hint}>Fill in your name, city, and at least one language to continue.</Text>
+          <Text style={nav.hint}>{tr('buddyHost.fillNameCityLeastOneLanguageContinue')}</Text>
         )}
         {!canAdvance() && step === 2 && (
-          <Text style={nav.hint}>Select at least one category.</Text>
+          <Text style={nav.hint}>{tr('buddyHost.selectLeastOneCategory')}</Text>
         )}
         {!canAdvance() && step === 3 && (
-          <Text style={nav.hint}>Bio must be at least 30 characters.</Text>
+          <Text style={nav.hint}>{tr('buddyHost.bioMustLeast30Characters')}</Text>
         )}
         {!canAdvance() && step === 7 && (
-          <Text style={nav.hint}>Accept both policies to submit.</Text>
+          <Text style={nav.hint}>{tr('buddyHost.acceptBothPoliciesSubmit')}</Text>
         )}
       </View>
     </KeyboardSafeScrollView>
@@ -1022,7 +1022,7 @@ export default function ApplyToBeBuddy() {
 }
 
 const pb = StyleSheet.create({
-  wrap: { flexDirection: 'row', flex: 1, gap: 4, marginLeft: space.md },
+  wrap: { flexDirection: 'row', flex: 1, gap: 4, marginStart: space.md },
   seg: { flex: 1, height: 4, borderRadius: 2 },
   done: { backgroundColor: color.signal },
   active: { backgroundColor: color.signal, opacity: 0.5 },
@@ -1084,7 +1084,7 @@ const grid = StyleSheet.create({
   label: { ...t.bodyStrong, color: color.ink, fontSize: 13 },
   labelActive: { color: color.signal },
   checkWrap: {
-    position: 'absolute', top: 8, right: 8,
+    position: 'absolute', top: 8, end: 8,
     width: icon.s20, height: icon.s20, borderRadius: icon.s20 / 2,
     backgroundColor: color.signal, alignItems: 'center', justifyContent: 'center',
   },
@@ -1094,7 +1094,7 @@ const avail = StyleSheet.create({
   headerRow: { flexDirection: 'row', marginBottom: 2 },
   row: { flexDirection: 'row', marginBottom: 2 },
   blockLabel: {
-    width: 80, paddingRight: space.sm, justifyContent: 'center',
+    width: 80, paddingEnd: space.sm, justifyContent: 'center',
   },
   blockText: { fontFamily: 'Courier', fontSize: 9, color: color.mute, lineHeight: 13 },
   dayHeader: { width: 44, alignItems: 'center', paddingBottom: 4 },
@@ -1187,3 +1187,11 @@ const trn = StyleSheet.create({
   label: { ...t.body, color: color.ink, flex: 1, lineHeight: 20 },
   labelDone: { color: color.mute, textDecorationLine: 'line-through' },
 });
+
+/** A day of the grid as a weekday number, 0 for Sunday. The grid keeps its English names: they are what is sent. */
+const dayNumber = (day: string) => (DAYS.indexOf(day) + 1) % 7;
+const BLOCK_HOURS = [[6, 12], [12, 18], [18, 22], [22, 2]];
+function blockText(block: string): string {
+  const i = TIME_BLOCKS.indexOf(block), [from, to] = BLOCK_HOURS[i];
+  return `${[tr('buddyHost.morning'), tr('buddyHost.afternoon'), tr('buddyHost.evening'), tr('buddyHost.lateNight')][i]}\n${formatHours(block.split('\n')[1], from, to)}`;
+}

@@ -11,16 +11,16 @@
  * Pure, framework-free — no react-native imports.
  */
 import type { CityZoneState } from '../types/mediaContext.ts';
-import type { ActivityTrend } from '../types/perspective.ts';
+import type { ActivityTrend } from '../types/perspective.ts'; import { tr } from '../../../i18n/index.ts';
 
 /** Human label for a zone state. */
 const STATE_LABELS: Record<CityZoneState, string> = {
-  starting: 'Starting',
-  building: 'Building',
-  peak: 'Peak',
-  moderate: 'Moderate',
-  quiet: 'Quiet',
-  winding_down: 'Winding down',
+  starting: tr('discovery.zoneStarting'),
+  building: tr('discovery.zoneBuilding'),
+  peak: tr('discovery.zonePeak'),
+  moderate: tr('discovery.moderate'),
+  quiet: tr('discovery.zoneQuiet'),
+  winding_down: tr('discovery.windingDown'),
 };
 
 /**
@@ -33,7 +33,7 @@ const STATE_LABELS: Record<CityZoneState, string> = {
 export type ZoneGlyph = 'arrow-up' | 'arrow-down' | 'dot';
 
 export function zoneStateLabel(state: CityZoneState): string {
-  return STATE_LABELS[state] ?? 'Moderate';
+  return STATE_LABELS[state] ?? tr('discovery.moderate');
 }
 
 export function zoneGlyph(state: CityZoneState, trend: ActivityTrend): ZoneGlyph {

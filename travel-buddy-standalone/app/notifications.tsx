@@ -40,29 +40,29 @@ import type { InboxItem } from '../src/services/requests';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
 import { NavBarFiller } from '../src/hooks/useNavBarCollapse';
 import { NotificationCard } from '../src/components/cards/NotificationCard';
-import { EmptyState } from '../src/components/ui/EmptyState';
+import { EmptyState } from '../src/components/ui/EmptyState'; import { formatDate, justNow, formatAgo, tr } from '../src/i18n/index.ts';
 
 // ── Tab definitions ───────────────────────────────────────────────────────────
 
 interface TabDef {
   key: string;
   label: string;
-  category?: NotificationCategory;
+  category?: NotificationCategory; empty?: string; // what the tab says when it has nothing
 }
 
 const TABS: TabDef[] = [
-  { key: 'all',         label: 'All' },
-  { key: 'requests',    label: 'Requests' },
-  { key: 'plans',       label: 'Plans',       category: 'plans' },
-  { key: 'trips',       label: 'Trips',       category: 'trips' },
-  { key: 'telegraph',   label: 'Telegraph',   category: 'telegraph' },
-  { key: 'safe_return', label: 'Safety',      category: 'safe_return' },
-  { key: 'compass',     label: 'Compass',     category: 'compass' },
-  { key: 'pulse',       label: 'Pulse',       category: 'pulse' },
-  { key: 'passport',    label: 'Passport',    category: 'passport' },
-  { key: 'hidden_gems', label: 'Hidden Gems', category: 'hidden_gems' },
-  { key: 'trust',       label: 'Trust',       category: 'trust' },
-  { key: 'admin',       label: 'Admin',       category: 'admin' },
+  { key: 'all',         label: tr('common.all') },
+  { key: 'requests',    label: tr('ui.requests') },
+  { key: 'plans',       label: tr('ui.plans'),       category: 'plans', empty: tr('ui.noPlansNotificationsYet') },
+  { key: 'trips',       label: tr('ui.trips'),       category: 'trips', empty: tr('ui.noTripsNotificationsYet') },
+  { key: 'telegraph',   label: tr('ui.telegraph'),   category: 'telegraph', empty: tr('ui.noTelegraphNotificationsYet') },
+  { key: 'safe_return', label: tr('ui.safety'),      category: 'safe_return', empty: tr('ui.noSafetyNotificationsYet') },
+  { key: 'compass',     label: tr('ui.compass'),     category: 'compass', empty: tr('ui.noCompassNotificationsYet') },
+  { key: 'pulse',       label: tr('ui.pulse'),       category: 'pulse', empty: tr('ui.noPulseNotificationsYet') },
+  { key: 'passport',    label: tr('ui.passport'),    category: 'passport', empty: tr('ui.noPassportNotificationsYet') },
+  { key: 'hidden_gems', label: tr('ui.hiddenGems'), category: 'hidden_gems', empty: tr('ui.noHiddenGemsNotificationsYet') },
+  { key: 'trust',       label: tr('ui.trust'),       category: 'trust', empty: tr('ui.noTrustNotificationsYet') },
+  { key: 'admin',       label: tr('ui.admin'),       category: 'admin', empty: tr('ui.noAdminNotificationsYet') },
 ];
 
 // ── Visual helpers ────────────────────────────────────────────────────────────
@@ -91,8 +91,8 @@ function isFeaturedPermissionRequest(notification: AppNotification): boolean {
 }
 
 const PRIORITY_BADGE: Record<string, { bg: string; text: string; label: string } | null> = {
-  urgent:    { bg: '#FEE2E2', text: '#DC2626', label: 'Urgent' },
-  important: { bg: '#FEF3C7', text: '#92400E', label: 'Important' },
+  urgent:    { bg: '#FEE2E2', text: '#DC2626', label: tr('ui.urgent') },
+  important: { bg: '#FEF3C7', text: '#92400E', label: tr('ui.important') },
   normal:    null,
   low:       null,
 };
@@ -100,13 +100,13 @@ const PRIORITY_BADGE: Record<string, { bg: string; text: string; label: string }
 function relativeTime(iso: string): string {
   const diff = Date.now() - new Date(iso).getTime();
   const mins = Math.floor(diff / 60000);
-  if (mins < 1) return 'just now';
-  if (mins < 60) return `${mins}m ago`;
+  if (mins < 1) return justNow();
+  if (mins < 60) return formatAgo(mins, 'minute');
   const hours = Math.floor(diff / 3600000);
-  if (hours < 24) return `${hours}h ago`;
+  if (hours < 24) return formatAgo(hours, 'hour');
   const days = Math.floor(diff / 86400000);
-  if (days < 30) return `${days}d ago`;
-  return new Date(iso).toLocaleDateString();
+  if (days < 30) return formatAgo(days, 'day');
+  return formatDate(iso);
 }
 
 // ── Notification row: NotificationCard + dismiss overlay ─────────────────────
@@ -144,7 +144,7 @@ function ActivityCard({
       try {
         router.push(target as any);
       } catch {
-        Alert.alert('Content unavailable', 'This content is no longer available.', [{ text: 'OK' }]);
+        Alert.alert(tr('ui.contentUnavailable'), tr('ui.thisContentNoLongerAvailable'), [{ text: tr('common.ok') }]);
       }
     }
   }, [notification, onMarkRead, isFeaturedReq, isCurrent]);
@@ -164,18 +164,18 @@ function ActivityCard({
       onMarkRead(notification.id);
     } else if (answer === 'not_pending') {
       setPermDone('closed');
-      setPermNote('This request is no longer pending, so nothing was changed.');
+      setPermNote(tr('ui.thisRequestNoLongerPendingSoNothing'));
       onRefresh?.();
     } else {
       // Lost or unverified reply: show it plainly and re-read. Never replay.
-      setPermNote('Change not confirmed. Refresh and check the request.');
+      setPermNote(tr('ui.changeNotConfirmedRefreshCheckRequest'));
       onRefresh?.();
-      Alert.alert(action === 'accept' ? 'Could not accept' : 'Could not decline', 'Change not confirmed. Refresh and check the request.');
+      Alert.alert(action === 'accept' ? tr('ui.couldNotAccept') : tr('ui.couldNotDecline'), tr('ui.changeNotConfirmedRefreshCheckRequest'));
     }
   }, [notification, onMarkRead, isCurrent, featured, onRefresh]);
 
   // Featured permission requests get inline Accept/Decline buttons below the card
-  const actionLabel = isFeaturedReq ? undefined : (notification.actionUrl ? 'View' : undefined);
+  const actionLabel = isFeaturedReq ? undefined : (notification.actionUrl ? tr('ui.view') : undefined);
   const onAction = isFeaturedReq ? undefined : (notification.actionUrl ? handlePress : undefined);
 
   return (
@@ -188,11 +188,11 @@ function ActivityCard({
       />
       {/* Featured permission inline actions */}
       {isFeaturedReq && decisionElsewhere && (
-        <Text style={styles.permDoneText}>Answer this request in the Featured request above.</Text>
+        <Text style={styles.permDoneText}>{tr('ui.answerRequestFeaturedRequestAbove')}</Text>
       )}
       {isFeaturedReq && !featured && !decisionElsewhere && (
         <Text accessibilityRole="alert" style={styles.permDoneText}>
-          This request can't be confirmed, so it can't be answered here.
+          {tr('ui.thisRequestCantConfirmedSoCantAnswered')}
         </Text>
       )}
       {isFeaturedReq && featured && !permDone && !decisionElsewhere && (
@@ -202,35 +202,35 @@ function ActivityCard({
             onPress={() => handleFeaturedPermission('decline')}
             disabled={permBusy !== null}
             accessibilityRole="button"
-            accessibilityLabel="Decline Featured permission"
+            accessibilityLabel={tr('ui.declineFeaturedPermission')}
             accessibilityState={{ disabled: permBusy !== null, busy: permBusy === 'decline' }}
             hitSlop={4}
           >
-            <Text style={styles.permBtnDeclineText}>{permBusy === 'decline' ? 'Sending…' : 'Decline'}</Text>
+            <Text style={styles.permBtnDeclineText}>{permBusy === 'decline' ? tr('common.sending') : tr('common.decline')}</Text>
           </Pressable>
           <Pressable
             style={[styles.permBtn, styles.permBtnAccept]}
             onPress={() => handleFeaturedPermission('accept')}
             disabled={permBusy !== null}
             accessibilityRole="button"
-            accessibilityLabel="Accept Featured permission"
+            accessibilityLabel={tr('ui.acceptFeaturedPermission')}
             accessibilityState={{ disabled: permBusy !== null, busy: permBusy === 'accept' }}
             hitSlop={4}
           >
-            <Text style={styles.permBtnAcceptText}>{permBusy === 'accept' ? 'Sending…' : 'Accept'}</Text>
+            <Text style={styles.permBtnAcceptText}>{permBusy === 'accept' ? tr('common.sending') : tr('common.accept')}</Text>
           </Pressable>
         </View>
       )}
       {isFeaturedReq && permDone && permDone !== 'closed' && (
         <Text style={styles.permDoneText}>
-          {permDone === 'accepted' ? '✓ Accepted' : 'Declined'}
+          {permDone === 'accepted' ? tr('ui.accepted') : tr('ui.declined')}
         </Text>
       )}
       {isFeaturedReq && !!permNote && (
         <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.permDoneText}>{permNote}</Text>
       )}
       {/* Dismiss button */}
-      <Pressable accessibilityRole="button" accessibilityLabel={`Dismiss notification: ${notification.title}`}
+      <Pressable accessibilityRole="button" accessibilityLabel={tr('ui.dismissNotification', { title: notification.title })}
         style={styles.dismissOverlay}
         onPress={() => { if (isCurrent(notification)) onDismiss(notification.id); }}
         hitSlop={8}
@@ -246,11 +246,11 @@ function ActivityCard({
 type EntryState = { phase: 'loading' } | { phase: 'found'; row: AppNotification } | { phase: 'none'; reason: Extract<FeaturedLookup, { status: 'unavailable' }>['reason'] };
 const ENTRY_LOADING: EntryState = { phase: 'loading' };
 const ENTRY_MESSAGE: Record<string, string> = {
-  not_found: "This Featured request isn't available any more. It may have been answered, dismissed or expired.",
-  conflict: "This request's details don't match, so it can't be answered here.",
-  ambiguous: 'More than one Featured request matches this post. Open Admin updates and choose the one you mean.',
-  failed: "We couldn't confirm this request. Check your connection and try again.",
-  stale: "We couldn't confirm this request. Try again.",
+  not_found: tr('ui.thisFeaturedRequestIsntAvailableAny'),
+  conflict: tr('ui.thisRequestsDetailsDontMatchSoCant'),
+  ambiguous: tr('ui.moreThanOneFeaturedRequestMatchesPost'),
+  failed: tr('ui.weCouldntConfirmRequestCheckConnection'),
+  stale: tr('ui.weCouldntConfirmRequestTryAgain'),
 };
 
 function useFeaturedEntry(target: FeaturedTarget | null) {
@@ -296,15 +296,15 @@ function FeaturedEntryPanel({ entry, onShowAdmin, onClose }: {
   return (
     <View ref={ref} testID="featured-entry-panel" accessible={state.phase !== 'found'} accessibilityLiveRegion="polite" style={styles.entryPanel}>
       <View style={styles.entryHeader}>
-        <Text accessibilityRole="header" style={styles.entryTitle}>Featured request</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Close Featured request" hitSlop={8} onPress={onClose}>
+        <Text accessibilityRole="header" style={styles.entryTitle}>{tr('ui.featuredRequest')}</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('ui.closeFeaturedRequest')} hitSlop={8} onPress={onClose}>
           <X size={16} color={color.mute} />
         </Pressable>
       </View>
       {state.phase === 'loading' && (
         <View style={styles.entryRow}>
-          <ActivityIndicator accessibilityLabel="Checking this request" />
-          <Text style={styles.entryText}>Checking this request…</Text>
+          <ActivityIndicator accessibilityLabel={tr('ui.checkingThisRequest')} />
+          <Text style={styles.entryText}>{tr('ui.checkingThisRequest2')}</Text>
         </View>
       )}
       {state.phase === 'found' && (
@@ -322,11 +322,11 @@ function FeaturedEntryPanel({ entry, onShowAdmin, onClose }: {
           <View style={styles.entryRow}>
             {(state.reason === 'failed' || state.reason === 'stale') && (
               <Pressable accessibilityRole="button" hitSlop={8} onPress={entry.run}>
-                <Text style={styles.markAllBtnText}>Try again</Text>
+                <Text style={styles.markAllBtnText}>{tr('common.tryAgain')}</Text>
               </Pressable>
             )}
             <Pressable accessibilityRole="button" hitSlop={8} onPress={onShowAdmin}>
-              <Text style={styles.markAllBtnText}>Open Admin updates</Text>
+              <Text style={styles.markAllBtnText}>{tr('ui.openAdminUpdates')}</Text>
             </Pressable>
           </View>
         </View>
@@ -394,9 +394,9 @@ export default function ActivityCenter() {
   const sharedHeader = (
     <View>
       <View style={[styles.header, { paddingTop: insets.top + space.md }]}>
-        <Text style={styles.headerTitle}>Activity Center</Text>
+        <Text style={styles.headerTitle}>{tr('ui.activityCenter')}</Text>
         <View style={{ flex: 1 }} />
-        {!!pending && <ActivityIndicator accessibilityLabel="Updating notifications" />}
+        {!!pending && <ActivityIndicator accessibilityLabel={tr('ui.updatingNotifications')} />}
         {activeTab !== 'requests' && unreadCount > 0 && (
           <Pressable
             disabled={!!pending}
@@ -405,10 +405,10 @@ export default function ActivityCenter() {
             hitSlop={8}
           >
             <CheckCheck size={16} color={color.deep} />
-            <Text style={styles.markAllBtnText}>Mark all read</Text>
+            <Text style={styles.markAllBtnText}>{tr('ui.markAllRead')}</Text>
           </Pressable>
         )}
-        <Pressable accessibilityRole="button" accessibilityLabel="Close notifications" onPress={() => router.back()} hitSlop={8} style={{ marginLeft: space.md }}>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('ui.closeNotifications')} onPress={() => router.back()} hitSlop={8} style={{ marginStart: space.md }}>
           <X size={24} color={color.ink} />
         </Pressable>
       </View>
@@ -447,7 +447,7 @@ export default function ActivityCenter() {
         <View style={styles.header}>
           <Text accessibilityRole="alert" style={{flex: 1}}>{problem}</Text>
           <Pressable accessibilityRole="button" hitSlop={8} onPress={activeTab === 'requests' ? reloadRequests : reload}>
-            <Text style={styles.markAllBtnText}>Retry</Text>
+            <Text style={styles.markAllBtnText}>{tr('common.retry')}</Text>
           </Pressable>
         </View>
       )}
@@ -516,7 +516,7 @@ export default function ActivityCenter() {
                 <View style={styles.footer}>
                   <Text accessibilityRole="alert">{error}</Text>
                   <Pressable accessibilityRole="button" hitSlop={8} onPress={loadMore}>
-                    <Text style={styles.markAllBtnText}>Retry loading more</Text>
+                    <Text style={styles.markAllBtnText}>{tr('ui.retryLoadingMore')}</Text>
                   </Pressable>
                 </View>
               )}
@@ -526,11 +526,11 @@ export default function ActivityCenter() {
           ListEmptyComponent={error ? null :
             <EmptyState
               icon={Bell}
-              title="All caught up"
+              title={tr('ui.allCaughtUp')}
               description={
-                activeTabDef.label.toLowerCase() === 'all'
-                  ? 'No notifications yet.'
-                  : `No ${activeTabDef.label.toLowerCase()} notifications yet.`
+                activeTab === 'all'
+                  ? tr('ui.noNotificationsYet')
+                  : activeTabDef.empty
               }
             />
           }
@@ -543,9 +543,9 @@ export default function ActivityCenter() {
 // ── Social requests pane ──────────────────────────────────────────────────────
 
 const REQUEST_TYPE_LABEL: Record<string, string> = {
-  friend_request: 'Friend request',
-  circle_invite:  'Circle invite',
-  trip_invite:    'Trip invite',
+  friend_request: tr('ui.friendRequest'),
+  circle_invite:  tr('ui.circleInvite'),
+  trip_invite:    tr('ui.tripInvite'),
 };
 
 function SocialRequestsPane({
@@ -569,7 +569,7 @@ function SocialRequestsPane({
   async function respond(item: InboxItem, action: 'accept'|'decline'|'cancel') {
     if (!isCurrent() || submitting.current) return;
     if (item.type === 'trip_invite' && !item.invitationRevision) {
-      Alert.alert('Refresh invitations', 'Reopen the invitation before responding.');
+      Alert.alert(tr('ui.refreshInvitations'), tr('ui.reopenInvitationBeforeResponding'));
       onReload();
       return;
     }
@@ -588,8 +588,8 @@ function SocialRequestsPane({
       return;
     }
     if (action !== 'accept') {
-      Alert.alert(action === 'cancel' ? 'Cancellation not confirmed' : 'Decline not confirmed',
-        res.message ?? 'Refresh or try again.');
+      Alert.alert(action === 'cancel' ? tr('ui.cancellationNotConfirmed') : tr('ui.declineNotConfirmed'),
+        res.message ?? tr('ui.refreshOrTryAgain'));
       return;
     }
     // census-trust §31 (TV-5b). The age branch used to test
@@ -605,14 +605,14 @@ function SocialRequestsPane({
         age.body,
         action
           ? [
-              { text: 'Not now', style: 'cancel' },
+              { text: tr('common.notNow'), style: 'cancel' },
               { text: action.label, onPress: () => { if (isCurrent()) router.push(action.route as any); } },
             ]
           : undefined,
       );
       return;
     }
-    Alert.alert('Error', res.message ?? 'Could not accept request.');
+    Alert.alert(tr('common.error'), res.message ?? tr('ui.couldNotAcceptRequest'));
   }
 
   if (loading) {
@@ -633,8 +633,8 @@ function SocialRequestsPane({
         {headerComponent}
         <EmptyState
           icon={Inbox}
-          title="No pending requests"
-          description="Friend requests, circle invites, and trip invites will appear here."
+          title={tr('ui.noPendingRequests')}
+          description={tr('ui.friendRequestsCircleInvitesTripInvites')}
         />
       </View>
     );
@@ -679,7 +679,7 @@ function SocialRequestsPane({
               </View>
               <View style={srStyles.typeChip}>
                 <Text style={srStyles.typeChipText}>
-                  {sent ? 'Trip invite sent' : REQUEST_TYPE_LABEL[item.type] ?? item.type}
+                  {sent ? tr('ui.tripInviteSent') : REQUEST_TYPE_LABEL[item.type] ?? item.type}
                 </Text>
               </View>
             </View>
@@ -695,7 +695,7 @@ function SocialRequestsPane({
                   disabled={busy !== null}
                 >
                   {isBusy && <ActivityIndicator size="small" color={color.mute} />}
-                  <Text style={srStyles.btnDeclineText}>Cancel invitation</Text>
+                  <Text style={srStyles.btnDeclineText}>{tr('ui.cancelInvitation')}</Text>
                 </Pressable>
               ) : <>
               <Pressable
@@ -705,10 +705,10 @@ function SocialRequestsPane({
                 disabled={busy !== null}
               >
                 {isBusy && busy?.action === 'accept'
-                  ? <ActivityIndicator size="small" color={color.onInk} style={{ marginRight: 4 }} />
+                  ? <ActivityIndicator size="small" color={color.onInk} style={{ marginEnd: 4 }} />
                   : <UserCheck size={14} color={color.onInk} />
                 }
-                <Text style={srStyles.btnAcceptText}>Accept</Text>
+                <Text style={srStyles.btnAcceptText}>{tr('common.accept')}</Text>
               </Pressable>
               <Pressable
                 accessibilityRole="button"
@@ -719,7 +719,7 @@ function SocialRequestsPane({
                 {isBusy && busy?.action === 'decline'
                   ? <ActivityIndicator size="small" color={color.mute} />
                   : <UserMinus size={14} color={color.mute} />}
-                <Text style={srStyles.btnDeclineText}>Decline</Text>
+                <Text style={srStyles.btnDeclineText}>{tr('common.decline')}</Text>
               </Pressable>
               </>}
             </View>
@@ -748,7 +748,7 @@ const srStyles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: radius.pill,
-    backgroundColor: '#E0EFEC',
+    backgroundColor: '#E0EFEC', maxWidth: '45%', // the name beside it keeps its place
   },
   typeChipText: { fontSize: 11, fontWeight: '600', color: color.deep },
   targetName: { ...t.small, color: color.mute, fontSize: 13 } as any,
@@ -789,7 +789,7 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     ...t.heading,
-    color: color.ink,
+    color: color.ink, flexShrink: 1,
   },
   markAllBtn: {
     flexDirection: 'row',
@@ -843,7 +843,7 @@ const styles = StyleSheet.create({
   dismissOverlay: {
     position: 'absolute',
     top: space.sm,
-    right: space.sm,
+    end: space.sm,
     padding: space.xs,
     zIndex: 1,
   },

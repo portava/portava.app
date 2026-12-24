@@ -10,7 +10,7 @@ import {
   type CrewPreferences, type ActiveLiveShare,
 } from './tripCrewLocation.ts';
 import * as sharing from './sharingRecord.ts';
-import type { Change, SharingRecord } from './sharingRecord.ts';
+import type { Change, SharingRecord } from './sharingRecord.ts'; import { tr } from '../../../i18n/index.ts';
 
 type Owner = Pick<MessagingOwnerRequest, 'ownerId' | 'isCurrent' | 'invalidate'>;
 
@@ -64,25 +64,25 @@ function stopItself(tripId: string, record: SharingRecord, now = false): void {
   void sendStop(tripId, record);
 }
 
-const START_OPEN = 'Your request to share is not confirmed yet. You may be visible to the people you chose.';
-const START_STOPPED = 'Your request to share may still arrive after your Stop, so you may be visible. While this screen is open, it is stopped as soon as it shows up.';
-const EARLIER_START = 'Your earlier request to share may still arrive, so this one was not sent. Close this and press Stop sharing, or try again later.';
-const SETTINGS_OLD = 'Could not check your location settings again. If you changed them on another phone, you may be visible.';
+const START_OPEN = tr('tripLive.yourRequestShareNotConfirmedYetMay');
+const START_STOPPED = tr('tripLive.yourRequestShareMayStillArriveAfter');
+const EARLIER_START = tr('tripLive.yourEarlierRequestShareMayStillArrive');
+const SETTINGS_OLD = tr('tripLive.couldNotCheckLocationSettingsAgainIf');
 const NOTICES = {
-  start: 'Your request to share was not confirmed. Nothing is being shared now.',
-  stop: 'Could not confirm that sharing stopped. It is still on. Try again.',
-  ended: 'Your location share ended before its time, so nobody can see you through it any more.',
+  start: tr('tripLive.yourRequestShareNotConfirmedNothing'),
+  stop: tr('tripLive.couldNotConfirmSharingStoppedStillTry'),
+  ended: tr('tripLive.yourLocationShareEndedBeforeTimeSo'),
 };
 
 function settingsWarnings(record: SharingRecord): string[] {
   const open = sharing.unsettled(record), more = open.some(sharing.showsMore);
   if (open.some(c => !sharing.onItsWay(c))) {
     const late = open.some(c => c.gaveUp && !c.over); // otherwise the next read decides
-    return ['Could not confirm the change. Check your location settings again.',
-      ...(late ? [more ? 'It may still arrive, so you may be visible.' : 'It may still arrive.'] : more ? ['You may be visible.'] : []), ...(record.prefsOld && !more ? [SETTINGS_OLD] : [])];
+    return [tr('tripLive.couldNotConfirmChangeCheckLocationSettings'),
+      ...(late ? [more ? tr('tripLive.itMayStillArriveSoMayVisible') : tr('tripLive.itMayStillArrive')] : more ? [tr('tripLive.youMayBeVisible')] : []), ...(record.prefsOld && !more ? [SETTINGS_OLD] : [])];
   }
-  if (more) return ['Saving. You may already be visible.'];
-  return [...(record.settingsNotice ? [`Your last change is not in effect.${record.prefs && !record.prefsOld ? ' The settings below are current.' : ''}`] : []),
+  if (more) return [tr('tripLive.savingMayAlreadyVisible')];
+  return [...(record.settingsNotice ? [[tr('tripLive.yourLastChangeNotInEffect'), record.prefs && !record.prefsOld && tr('tripLive.theSettingsBelowCurrent')].filter(Boolean).join(' ')] : []),
     ...(record.prefsOld ? [SETTINGS_OLD] : [])];
 }
 
@@ -191,9 +191,9 @@ export function useCrewSharing(tripId: string) {
 
   async function save(setting: Setting) {
     const now = current.current;
-    if (!now?.owner?.isCurrent()) { setWarning('Could not check your sign-in, so nothing was changed. Try again.'); return; }
+    if (!now?.owner?.isCurrent()) { setWarning(tr('tripLive.couldNotCheckSignSoNothingChanged')); return; }
     const r = now.record;
-    if (r.changes.some(c => sharing.isSetting(c) && sharing.onItsWay(c))) { setWarning('That choice was not sent, because an earlier change was still being saved. Try again.'); return; }
+    if (r.changes.some(c => sharing.isSetting(c) && sharing.onItsWay(c))) { setWarning(tr('tripLive.thatChoiceNotSentBecauseEarlierChange')); return; }
     setWarning('');
     const change = sharing.sent(r, 'ghostModeEnabled' in setting ? { kind: 'ghostModeEnabled', value: setting.ghostModeEnabled } : { kind: 'defaultVisibility', value: setting.defaultVisibility });
     sharing.tell(r);
@@ -208,7 +208,7 @@ export function useCrewSharing(tripId: string) {
 
   async function stop() {
     const now = current.current;
-    if (!now?.owner?.isCurrent()) { setSignInWarning('Could not check your sign-in. Sharing may still be on. Try again.'); return; }
+    if (!now?.owner?.isCurrent()) { setSignInWarning(tr('tripLive.couldNotCheckSignSharingMayStill')); return; }
     if (now.record.changes.some(c => c.kind === 'stop' && sharing.onItsWay(c))) return; // the button is disabled and says so
     setWarning(''); setSignInWarning('');
     await sendStop(tripId, now.record);
@@ -217,7 +217,7 @@ export function useCrewSharing(tripId: string) {
   /** From the moment it is sent a share may be running, and Stop is there. Answers with an error, or null. */
   async function start(options: Parameters<typeof startLiveShare>[1], durationMs: number): Promise<string | null> {
     const owner = captureMessagingOwnerRequest(), r = current.current?.record;
-    if (!owner || !r) return 'Check your account before sharing.'; if (r.changes.some(c => c.kind === 'start' && !c.over)) return EARLIER_START; // it may still land, with other people
+    if (!owner || !r) return tr('tripLive.checkAccountBeforeSharing'); if (r.changes.some(c => c.kind === 'start' && !c.over)) return EARLIER_START; // it may still land, with other people
     setWarning(''); setSignInWarning('');
     const change: Change = sharing.sent(r, { kind: 'start', durationMs });
     sharing.tell(r);
@@ -230,7 +230,7 @@ export function useCrewSharing(tripId: string) {
     sharing.ended(r, change, how, share);
     if (how !== 'refused') stopItself(tripId, r, true);
     sharing.tell(r, true);
-    return share ? null : result && !result.ok ? result.error : 'Could not confirm location sharing. Check your active shares.';
+    return share ? null : result && !result.ok ? result.error : tr('tripLive.couldNotConfirmLocationSharingCheck');
   }
 
   const own = shares.is === 'read' || (shares.is === 'unanswered' && held) ? shares.running : null;
@@ -246,7 +246,7 @@ export function useCrewSharing(tripId: string) {
     settingsWarnings: settingsWarnings(record),
     /** A request to share may still arrive. */
     startWarning: starting ? (record.stopWanted ? START_STOPPED : START_OPEN) : '',
-    stopWarning: signInWarning || (stops.length && !stopping ? 'Could not confirm that sharing stopped. Sharing may still be on. Try again.' : ''),
+    stopWarning: signInWarning || (stops.length && !stopping ? tr('tripLive.couldNotConfirmSharingStoppedSharing') : ''),
     sharesNotice: record.sharesNotice && (record.sharesNotice === 'stop' ? shares.running.length > 0 : goneOutside || (idle && shares.is === 'read')) ? NOTICES[record.sharesNotice] : '',
     /** Nothing runs, and nothing that was sent can change that. */ idle,
     /** Ghost Mode is on, and no change can have turned it off. */

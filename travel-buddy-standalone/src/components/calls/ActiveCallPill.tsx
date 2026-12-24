@@ -6,7 +6,7 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { Mic, MicOff, Phone } from 'lucide-react-native';
-import { avatar, dot} from '../../theme/tokens.ts';
+import { avatar, dot} from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 function fmtElapsed(sec: number): string {
   const m = Math.floor(sec / 60), s = sec % 60;
@@ -31,12 +31,12 @@ export function ActiveCallPill({
       <Pressable style={s.restore}
         onPress={onPress}
         accessibilityRole="button"
-        accessibilityLabel={`Return to call. ${label}`}
+        accessibilityLabel={tr('calls.returnToCall', { label })}
       >
         <View style={s.liveDot} />
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={s.label} numberOfLines={1}>{label}</Text>
-          <Text style={s.time}>{reconnecting ? 'Reconnecting…' : fmtElapsed(elapsedSec)}</Text>
+          <Text style={s.time}>{reconnecting ? tr('calls.reconnecting') : fmtElapsed(elapsedSec)}</Text>
         </View>
       </Pressable>
       {!hideMute && <Pressable
@@ -44,7 +44,7 @@ export function ActiveCallPill({
         onPress={onToggleMute}
         hitSlop={8}
         accessibilityRole="button"
-        accessibilityLabel={micMuted ? 'Unmute' : 'Mute'}
+        accessibilityLabel={micMuted ? tr('common.unmute') : tr('common.mute')}
       >
         {micMuted ? <MicOff size={16} color="#fff" /> : <Mic size={16} color="#fff" />}
       </Pressable>}
@@ -53,7 +53,7 @@ export function ActiveCallPill({
         onPress={onHangUp}
         hitSlop={8}
         accessibilityRole="button"
-        accessibilityLabel="End call"
+        accessibilityLabel={tr('calls.endCall')}
       >
         <Phone size={16} color="#fff" style={{ transform: [{ rotate: '135deg' }] }} />
       </Pressable>

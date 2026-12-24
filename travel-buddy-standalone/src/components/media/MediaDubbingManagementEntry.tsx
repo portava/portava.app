@@ -3,7 +3,7 @@ import { AppState, Modal, Pressable, ScrollView, StyleSheet, Text, View } from '
 import { useSession } from '../../context/SessionContext.tsx';
 import { resolveCaptionSource, type CaptionSource } from '../../services/media/captions.ts';
 import { subscribeDubbingAuth } from '../../services/media/dubbing.ts';
-import { MediaDubbingManagement } from './MediaDubbingManagement.tsx';
+import { MediaDubbingManagement } from './MediaDubbingManagement.tsx'; import { tr } from '../../i18n/index.ts';
 
 export function MediaDubbingManagementEntry({ source, active, onWithdrawn }: { source: string; active: boolean; onWithdrawn: () => void }) {
   const { userId, isAuthed } = useSession();
@@ -36,11 +36,11 @@ function OwnerEntry({ source, userId, onWithdrawn }: { source: string; userId: s
   }, []);
   async function open() {
     if (!foreground.current || pending.current) return;
-    cancel(); setOpened(true); setDescriptor(null); setMessage('Checking owner permission…');
+    cancel(); setOpened(true); setDescriptor(null); setMessage(tr('gems.checkingOwnerPermission'));
     const controller = new AbortController(); pending.current = controller;
     deadline.current = setTimeout(() => {
       if (pending.current !== controller) return;
-      cancel(); if (mounted.current) setMessage('Owner permission could not be confirmed. Close and try again.');
+      cancel(); if (mounted.current) setMessage(tr('gems.ownerPermissionCouldNotConfirmedClose'));
     }, 10_000);
     try {
       const value = await resolveCaptionSource(source, controller.signal, { forDubbingManagement: true });
@@ -48,16 +48,16 @@ function OwnerEntry({ source, userId, onWithdrawn }: { source: string; userId: s
       if (!value.canEdit) throw new Error('not_owner');
       setDescriptor(value); setMessage('');
     } catch {
-      if (!controller.signal.aborted && pending.current === controller && mounted.current) setMessage('Only the current video owner can manage AI audio. Permission could not be confirmed.');
+      if (!controller.signal.aborted && pending.current === controller && mounted.current) setMessage(tr('gems.onlyCurrentVideoOwnerCanManageAi'));
     } finally { if (pending.current === controller) cancel(); }
   }
   return <>
-    <Pressable style={styles.open} accessibilityRole="button" accessibilityLabel="Manage AI audio permission" onPress={() => { void open(); }}><Text style={styles.light}>AI audio privacy</Text></Pressable>
+    <Pressable style={styles.open} accessibilityRole="button" accessibilityLabel={tr('gems.manageAiAudioPermission')} onPress={() => { void open(); }}><Text style={styles.light}>{tr('gems.aiAudioPrivacy')}</Text></Pressable>
     <Modal visible={opened} transparent animationType="slide" onRequestClose={close}>
       <View style={styles.shade}><ScrollView style={styles.sheet}>
         {descriptor ? <MediaDubbingManagement source={descriptor} userId={userId} open={opened} onClose={close} onWithdrawn={onWithdrawn} /> : <>
           <Text accessibilityLiveRegion="polite">{message}</Text>
-          <Pressable style={styles.close} accessibilityRole="button" accessibilityLabel="Close AI audio privacy" onPress={close}><Text>Close</Text></Pressable>
+          <Pressable style={styles.close} accessibilityRole="button" accessibilityLabel={tr('gems.closeAiAudioPrivacy')} onPress={close}><Text>{tr('common.close')}</Text></Pressable>
         </>}
       </ScrollView></View>
     </Modal>
@@ -65,7 +65,7 @@ function OwnerEntry({ source, userId, onWithdrawn }: { source: string; userId: s
 }
 
 const styles = StyleSheet.create({
-  open: { position: 'absolute', top: 12, right: 12, backgroundColor: '#111', minHeight: 44, padding: 12, borderRadius: 6 },
+  open: { position: 'absolute', top: 12, end: 12, backgroundColor: '#111', minHeight: 44, padding: 12, borderRadius: 6 },
   light: { color: '#fff', fontSize: 14 },
   shade: { flex: 1, justifyContent: 'flex-end', backgroundColor: '#0008', paddingTop: 64 },
   sheet: { flexGrow: 0, backgroundColor: '#fff', padding: 16, maxHeight: '85%' },

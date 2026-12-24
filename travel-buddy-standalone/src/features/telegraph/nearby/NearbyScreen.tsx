@@ -7,12 +7,12 @@ import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../
 import { currentDiscoveryScope } from '../../../services/discoveryViewerScope.ts';
 import { searchUsers, type TravelerSearchResult } from '../../../services/follows.ts';
 import { useTelegraphPalette } from '../theme/telegraphTheme.ts';
-import { loadWindowSignal, nearbyIdentity, nearbyRequest, NearbyUnavailable, saveWindowSignal, type Audience, type EtaGrant, type Geography, type Proximity, type ReachablePeople, type SharingWindow } from './nearbyApi.ts';
+import { loadWindowSignal, nearbyIdentity, nearbyRequest, NearbyUnavailable, saveWindowSignal, type Audience, type EtaGrant, type Geography, type Proximity, type ReachablePeople, type SharingWindow } from './nearbyApi.ts'; import { failureWords } from '../lib/failureWords.ts'; import { codeText, formatDateTime, latinDigits, tr } from '../../../i18n/index.ts';
 
 interface Context { owner: MessagingOwnerRequest; signal: AbortSignal; revision: number }
 const current = (ctx: Context) => ctx.owner.isCurrent() && !ctx.signal.aborted;
-const errorText = (error: unknown) => error instanceof Error ? error.message : 'Could not complete this request. Try again.';
-const dateText = (value: string) => Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Time unavailable';
+const errorText = (error: unknown) => failureWords(error) ?? tr('telegraph.couldNotCompleteRequestTryAgain');
+const personName = (person: TravelerSearchResult) => person.username ? `@${person.username}` : person.displayName || tr('telegraph.traveler'); const dateText = (value: string) => Number.isFinite(Date.parse(value)) ? formatDateTime(value, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : tr('telegraph.timeUnavailable');
 
 function useRead<T>(ctx: Context, read: () => Promise<T>, deps: React.DependencyList) {
   const [state, setState] = useState<{ value?: T; error?: string; unavailable?: boolean; loading: boolean }>({ loading: true });
@@ -56,7 +56,7 @@ function Section({ children }: { children: React.ReactNode }) {
   return <View style={[styles.section, { backgroundColor: p.surfaceRaised, borderColor: p.hairline }]}>{children}</View>;
 }
 function ReadState({ state }: { state: { loading: boolean; error?: string; unavailable?: boolean; reload: () => void } }) {
-  return state.loading ? <ActivityIndicator accessibilityLabel="Loading Nearby" /> : state.error ? <><Copy>{state.error}</Copy>{!state.unavailable && <Button label="Retry" onPress={state.reload} />}</> : null;
+  return state.loading ? <ActivityIndicator accessibilityLabel={tr('telegraph.loadingNearby')} /> : state.error ? <><Copy>{state.error}</Copy>{!state.unavailable && <Button label={tr('common.retry')} onPress={state.reload} />}</> : null;
 }
 function Choices<T extends string | null>({ label, values, selected, onSelect, disabled }: { label: string; values: Array<[T, string]>; selected: T; onSelect: (value: T) => void; disabled: boolean }) {
   const p = useTelegraphPalette();
@@ -68,8 +68,8 @@ function Consent({ ctx }: { ctx: Context }) {
   const [draft, setDraft] = useState(false);
   const action = useAction(ctx);
   useEffect(() => { if (read.value) setDraft(read.value.optedIn); }, [read.value]);
-  return <Section><Copy title>Appear in Nearby</Copy><Copy>Choose whether Nearby may show your published availability and permitted proximity. This does not turn on location access. Your window audience and privacy settings still apply.</Copy><ReadState state={read} />
-    {read.value && <><View style={styles.row}><Copy>Nearby sharing</Copy><Switch accessibilityLabel="Nearby sharing" value={draft} disabled={action.busy} onValueChange={setDraft} /></View><Button label="Save Nearby setting" disabled={action.busy || draft === read.value.optedIn} onPress={() => void action.run(async () => { await nearbyRequest('/me/nearby-consent', ctx, 'PUT', { optedIn: draft }); read.reload(); }, 'Nearby setting saved.')} /></>}
+  return <Section><Copy title>{tr('telegraph.appearInNearby')}</Copy><Copy>{tr('telegraph.chooseWhetherNearbyMayShowPublished')}</Copy><ReadState state={read} />
+    {read.value && <><View style={styles.row}><Copy>{tr('telegraph.nearbySharing')}</Copy><Switch accessibilityLabel={tr('telegraph.nearbySharing')} value={draft} disabled={action.busy} onValueChange={setDraft} /></View><Button label={tr('telegraph.saveNearbySetting')} disabled={action.busy || draft === read.value.optedIn} onPress={() => void action.run(async () => { await nearbyRequest('/me/nearby-consent', ctx, 'PUT', { optedIn: draft }); read.reload(); }, tr('telegraph.nearbySettingSaved'))} /></>}
     {action.message && <Copy>{action.message}</Copy>}
   </Section>;
 }
@@ -82,27 +82,27 @@ function WindowEditor({ window, ctx, onClose }: { window: SharingWindow; ctx: Co
   const action = useAction(ctx);
   useEffect(() => { if (read.value) { setAudience(read.value.audience); setProximity(read.value.signal.proximityVisibility); setGeography(read.value.signal.geographyScope); } }, [read.value]);
   return <View style={styles.choices}><ReadState state={read} />{read.value && <>
-    <Choices label="Who can see this window" values={[["crew_only", 'Trip crew'], ['mutual_follow_and_crew', 'Mutual followers and trip crew'], ['public', 'Public']]} selected={audience} onSelect={setAudience} disabled={action.busy} />
-    <Choices label="Proximity detail" values={[["HIDDEN", 'Hidden'], ['NEARBY', 'Nearby only'], ['DISTANCE_BUCKET', 'Approximate distance band'], ['ETA_IF_MUTUAL', 'ETA only with mutual permission']]} selected={proximity} onSelect={setProximity} disabled={action.busy} />
-    <Copy>ETA requires both people to grant permission. Exact coordinates are never included in the Nearby list.</Copy>
-    <Choices label="Area scope" values={[[null, 'No area scope'], ['neighborhood', 'Neighborhood'], ['city', 'City'], ['region', 'Region']]} selected={geography} onSelect={setGeography} disabled={action.busy} />
-    <Button label="Save window sharing" disabled={action.busy} onPress={() => void action.run(async () => { await saveWindowSignal(window.id, audience, proximity, geography, ctx); read.reload(); }, 'Window sharing saved.')} />
-  </>}{action.message && <Copy>{action.message}</Copy>}<Button label="Close window settings" disabled={action.busy} onPress={onClose} /></View>;
+    <Choices label={tr('telegraph.whoCanSeeWindow')} values={[["crew_only", tr('telegraph.tripCrew')], ['mutual_follow_and_crew', tr('telegraph.mutualFollowersAndTripCrew')], ['public', tr('common.public')]]} selected={audience} onSelect={setAudience} disabled={action.busy} />
+    <Choices label={tr('telegraph.proximityDetail')} values={[["HIDDEN", tr('telegraph.proximityHidden')], ['NEARBY', tr('telegraph.proximityNearbyOnly')], ['DISTANCE_BUCKET', tr('telegraph.proximityBand')], ['ETA_IF_MUTUAL', tr('telegraph.proximityEta')]]} selected={proximity} onSelect={setProximity} disabled={action.busy} />
+    <Copy>{tr('telegraph.etaRequiresBothPeopleGrantPermission')}</Copy>
+    <Choices label={tr('telegraph.areaScope')} values={[[null, tr('telegraph.noAreaScope')], ['neighborhood', tr('telegraph.scopeNeighborhood')], ['city', tr('telegraph.scopeCity')], ['region', tr('telegraph.scopeRegion')]]} selected={geography} onSelect={setGeography} disabled={action.busy} />
+    <Button label={tr('telegraph.saveWindowSharing')} disabled={action.busy} onPress={() => void action.run(async () => { await saveWindowSignal(window.id, audience, proximity, geography, ctx); read.reload(); }, tr('telegraph.windowSharingSaved'))} />
+  </>}{action.message && <Copy>{action.message}</Copy>}<Button label={tr('telegraph.closeWindowSettings')} disabled={action.busy} onPress={onClose} /></View>;
 }
 
 function Windows({ ctx, now }: { ctx: Context; now: number }) {
   const read = useRead(ctx, () => nearbyRequest<{ windows: SharingWindow[]; enabled: boolean }>('/me/availability-windows', ctx), []);
   const [selected, setSelected] = useState<string | null>(null);
   const windows = read.value?.windows.filter(window => Date.parse(window.endAt) > now) ?? [];
-  return <Section><Copy title>Availability sharing</Copy><Copy>Choose an audience and proximity level for each availability window.</Copy><ReadState state={read} />
-    {read.value && (read.value.enabled ? <>{!windows.length && <Copy>No current availability windows.</Copy>}{windows.map(window => <View key={window.id} style={styles.choices}><Copy title>{window.intents.length ? window.intents.join(' · ').replace(/_/g, ' ') : 'Available'}</Copy><Copy>{dateText(window.startAt)} — {dateText(window.endAt)}</Copy>{selected === window.id ? <WindowEditor window={window} ctx={ctx} onClose={() => setSelected(null)} /> : <Button label={`Edit sharing for ${dateText(window.startAt)}`} onPress={() => setSelected(window.id)} />}</View>)}<Button label="Edit availability" onPress={() => router.push('/passport/availability' as never)} /></> : <Copy>Availability windows are not available yet.</Copy>)}
+  return <Section><Copy title>{tr('telegraph.availabilitySharing')}</Copy><Copy>{tr('telegraph.chooseAudienceProximityLevelEachAvailability')}</Copy><ReadState state={read} />
+    {read.value && (read.value.enabled ? <>{!windows.length && <Copy>{tr('telegraph.noCurrentAvailabilityWindows')}</Copy>}{windows.map(window => <View key={window.id} style={styles.choices}><Copy title>{window.intents.length ? window.intents.map(codeText).join(' · ') : tr('telegraph.available')}</Copy><Copy>{dateText(window.startAt)} — {dateText(window.endAt)}</Copy>{selected === window.id ? <WindowEditor window={window} ctx={ctx} onClose={() => setSelected(null)} /> : <Button label={tr('telegraph.editSharingFor', { dateText: dateText(window.startAt) })} onPress={() => setSelected(window.id)} />}</View>)}<Button label={tr('telegraph.editAvailability')} onPress={() => router.push('/passport/availability' as never)} /></> : <Copy>{tr('telegraph.availabilityWindowsNotAvailableYet')}</Copy>)}
   </Section>;
 }
 
 /** Load identities only for visible rows, using the existing privacy-filtered reader. */
 function Identity({ userId, ctx, children }: { userId: string; ctx: Context; children?: React.ReactNode }) {
   const read = useRead(ctx, () => nearbyIdentity(userId, ctx), [userId]);
-  return <View style={styles.choices}><Copy title>{read.value ?? (read.loading ? 'Loading traveler…' : 'Traveler unavailable')}</Copy>{read.error && <Button label="Retry traveler" onPress={read.reload} />}{read.value && <>{children}<Button label={`Open ${read.value}'s profile`} onPress={() => router.push({ pathname: '/passport/[username]', params: { username: userId } } as never)} /></>}</View>;
+  return <View style={styles.choices}><Copy title>{read.value ?? (read.loading ? tr('telegraph.loadingTraveler') : tr('telegraph.travelerUnavailable'))}</Copy>{read.error && <Button label={tr('telegraph.retryTraveler')} onPress={read.reload} />}{read.value && <>{children}<Button label={tr('telegraph.openSProfile', { value: read.value })} onPress={() => router.push({ pathname: '/passport/[username]', params: { username: userId } } as never)} /></>}</View>;
 }
 
 function EtaPermissions({ ctx, now }: { ctx: Context; now: number }) {
@@ -117,20 +117,20 @@ function EtaPermissions({ ctx, now }: { ctx: Context; now: number }) {
   const action = useAction(ctx);
   const grants = read.value?.grants.filter(grant => Date.parse(grant.expiresAt) > now) ?? [];
   const count = Number(hours);
-  return <Section><Copy title>ETA permissions</Copy><Copy>Allow a selected traveler to use your ETA for up to 12 hours. It is shared only while both people have permission and their privacy settings allow it. You can withdraw at any time.</Copy><ReadState state={read} />{read.value && <>
-    {!grants.length && <Copy>No active ETA permissions.</Copy>}
-    {grants.slice(0, limit).map(grant => <View key={grant.userId} style={styles.choices}><Identity userId={grant.userId} ctx={ctx} /><Copy>{grant.mutual ? 'Mutual permission' : 'Waiting for their permission'} · until {dateText(grant.expiresAt)}</Copy><Button label="Withdraw ETA permission" disabled={action.busy} onPress={() => void action.run(async () => { await nearbyRequest(`/me/eta-grants/${encodeURIComponent(grant.userId)}`, ctx, 'DELETE'); read.reload(); }, 'ETA permission withdrawn.')} /></View>)}
-    {grants.length > limit && <Button label="Show more permissions" onPress={() => setLimit(n => n + 8)} />}
-    <TextInput accessibilityLabel="Search traveler for ETA permission" placeholder="Search name or handle" placeholderTextColor={p.mute} value={query} editable={!search.busy && !action.busy} onChangeText={value => { setQuery(value); setPeople([]); setChosen(null); }} style={[styles.input, { color: p.recvText, borderColor: p.hairline }]} />
-    <Button label="Find traveler" disabled={search.busy || action.busy || query.trim().length < 2} onPress={() => void search.run(async () => { setPeople([]); setChosen(null); const result = await searchUsers(query.trim(), 8, { ...ctx, isCurrent: () => current(ctx), scope: currentDiscoveryScope() }); if (!result.ok || !result.data) throw new Error(result.message ?? 'Travelers could not be loaded. Try again.'); const choices = result.data.filter(person => person.id !== ctx.owner.ownerId); if (!choices.length) throw new Error('No travelers matched this search.'); if (current(ctx)) setPeople(choices); }, 'Search complete. Choose a traveler below.')} />
+  return <Section><Copy title>{tr('telegraph.etaPermissions')}</Copy><Copy>{tr('telegraph.allowSelectedTravelerUseEtaUp12')}</Copy><ReadState state={read} />{read.value && <>
+    {!grants.length && <Copy>{tr('telegraph.noActiveEtaPermissions')}</Copy>}
+    {grants.slice(0, limit).map(grant => <View key={grant.userId} style={styles.choices}><Identity userId={grant.userId} ctx={ctx} /><Copy>{grant.mutual ? tr('telegraph.mutualPermissionUntil', { dateText: dateText(grant.expiresAt) }) : tr('telegraph.waitingTheirPermissionUntil', { dateText: dateText(grant.expiresAt) })}</Copy><Button label={tr('telegraph.withdrawEtaPermission')} disabled={action.busy} onPress={() => void action.run(async () => { await nearbyRequest(`/me/eta-grants/${encodeURIComponent(grant.userId)}`, ctx, 'DELETE'); read.reload(); }, tr('telegraph.etaPermissionWithdrawn'))} /></View>)}
+    {grants.length > limit && <Button label={tr('telegraph.showMorePermissions')} onPress={() => setLimit(n => n + 8)} />}
+    <TextInput accessibilityLabel={tr('telegraph.searchTravelerEtaPermission')} placeholder={tr('telegraph.searchNameOrHandle')} placeholderTextColor={p.mute} value={query} editable={!search.busy && !action.busy} onChangeText={value => { setQuery(value); setPeople([]); setChosen(null); }} style={[styles.input, { color: p.recvText, borderColor: p.hairline }]} />
+    <Button label={tr('telegraph.findTraveler')} disabled={search.busy || action.busy || query.trim().length < 2} onPress={() => void search.run(async () => { setPeople([]); setChosen(null); const result = await searchUsers(query.trim(), 8, { ...ctx, isCurrent: () => current(ctx), scope: currentDiscoveryScope() }); if (!result.ok || !result.data) throw new Error(result.message ?? tr('telegraph.travelersCouldNotLoadedTryAgain')); const choices = result.data.filter(person => person.id !== ctx.owner.ownerId); if (!choices.length) throw new Error(tr('telegraph.noTravelersMatchedSearch')); if (current(ctx)) setPeople(choices); }, tr('telegraph.searchCompleteChooseTravelerBelow'))} />
     {search.message && <Copy>{search.message}</Copy>}
-    {people.map(person => <Button key={person.id} label={`${chosen?.id === person.id ? 'Selected: ' : 'Choose '}${person.username ? `@${person.username}` : person.displayName || 'Traveler'}`} onPress={() => setChosen(person)} disabled={action.busy} />)}
-    {chosen && <><TextInput accessibilityLabel="ETA permission hours" value={hours} onChangeText={setHours} keyboardType="number-pad" style={[styles.input, { color: p.recvText, borderColor: p.hairline }]} /><Copy>Duration: 1–12 whole hours.</Copy><Button label="Grant ETA permission" disabled={action.busy || !Number.isInteger(count) || count < 1 || count > 12} onPress={() => void action.run(async () => { await nearbyRequest(`/me/eta-grants/${encodeURIComponent(chosen.id)}`, ctx, 'PUT', { hours: count }); if (current(ctx)) { setChosen(null); setPeople([]); setQuery(''); read.reload(); } }, 'ETA permission saved.')} /></>}
+    {people.map(person => <Button key={person.id} label={chosen?.id === person.id ? tr('telegraph.selected', { title: personName(person) }) : tr('telegraph.choosePerson', { name: personName(person) })} onPress={() => setChosen(person)} disabled={action.busy} />)}
+    {chosen && <><TextInput accessibilityLabel={tr('telegraph.etaPermissionHours')} value={hours} onChangeText={(v) => setHours(latinDigits(v))} keyboardType="number-pad" style={[styles.input, { color: p.recvText, borderColor: p.hairline }]} /><Copy>{tr('telegraph.duration112WholeHours')}</Copy><Button label={tr('telegraph.grantEtaPermission')} disabled={action.busy || !Number.isInteger(count) || count < 1 || count > 12} onPress={() => void action.run(async () => { await nearbyRequest(`/me/eta-grants/${encodeURIComponent(chosen.id)}`, ctx, 'PUT', { hours: count }); if (current(ctx)) { setChosen(null); setPeople([]); setQuery(''); read.reload(); } }, tr('telegraph.etaPermissionSaved'))} /></>}
   </>}{action.message && <Copy>{action.message}</Copy>}</Section>;
 }
 
-const AVAILABILITY: Record<string, string> = { available_now: 'Available now', available_later: 'Available later', unavailable: 'Unavailable', unknown: 'Availability not shared' };
-const BUCKETS: Record<string, string> = { same_place: 'Same place', walkable: 'Walkable', nearby: 'Nearby', same_area: 'Same area', same_city: 'Same city', same_region: 'Same region', far: 'Farther away', unknown: 'Proximity not shared' };
+const AVAILABILITY: Record<string, string> = { available_now: tr('telegraph.availableNow'), available_later: tr('telegraph.availableLater'), unavailable: tr('telegraph.unavailable'), unknown: tr('telegraph.availabilityNotShared') };
+const BUCKETS: Record<string, string> = { same_place: tr('telegraph.samePlace'), walkable: tr('telegraph.walkable'), nearby: tr('telegraph.nearby'), same_area: tr('telegraph.sameArea'), same_city: tr('telegraph.sameCity'), same_region: tr('telegraph.sameRegion'), far: tr('telegraph.fartherAway'), unknown: tr('telegraph.proximityNotShared') };
 function Reachable({ ctx, now }: { ctx: Context; now: number }) {
   const read = useRead(ctx, () => nearbyRequest<ReachablePeople>('/nearby/reachable', ctx), []);
   const [limit, setLimit] = useState(8);
@@ -139,13 +139,13 @@ function Reachable({ ctx, now }: { ctx: Context; now: number }) {
     const timer = setTimeout(read.reload, 60_000);
     return () => clearTimeout(timer);
   }, [read.value, read.reload]);
-  return <Section><Copy title>People from your circles and trips</Copy><Copy>Only information each traveler has chosen to share appears here. Results use approximate proximity.</Copy><ReadState state={read} />{read.value && (read.value.enabled ? <>
-    {read.value.generatedAt && <Copy>Updated {dateText(read.value.generatedAt)}</Copy>}
-    {!read.value.people.length && <Copy>No shared availability is visible right now.</Copy>}
-    {read.value.people.slice(0, limit).map(person => <View key={person.personId} style={styles.choices}><Identity userId={person.personId} ctx={ctx}><Copy>{person.privacy.availabilityPublished && (!person.availability.publishedUntil || Date.parse(person.availability.publishedUntil) > now) ? AVAILABILITY[person.availability.state] ?? 'Availability not shared' : 'Availability not shared'}</Copy><Copy>{person.privacy.proximityPublished && person.proximity.freshness !== 'stale' ? BUCKETS[person.proximity.bucket] ?? 'Approximate proximity available' : 'Proximity not shared'}</Copy></Identity></View>)}
-    {read.value.people.length > limit && <Button label="Show more travelers" onPress={() => setLimit(n => n + 8)} />}
-    <Button label="Refresh nearby travelers" disabled={!!read.value.generatedAt && now < Date.parse(read.value.generatedAt) + 60_000} onPress={read.reload} />
-  </> : <Copy>Nearby travelers are not available yet.</Copy>)}</Section>;
+  return <Section><Copy title>{tr('telegraph.peopleFromCirclesTrips2')}</Copy><Copy>{tr('telegraph.onlyInformationEachTravelerHasChosen')}</Copy><ReadState state={read} />{read.value && (read.value.enabled ? <>
+    {read.value.generatedAt && <Copy>{tr('telegraph.updated', { dateText: dateText(read.value.generatedAt) })}</Copy>}
+    {!read.value.people.length && <Copy>{tr('telegraph.noSharedAvailabilityVisibleRightNow')}</Copy>}
+    {read.value.people.slice(0, limit).map(person => <View key={person.personId} style={styles.choices}><Identity userId={person.personId} ctx={ctx}><Copy>{person.privacy.availabilityPublished && (!person.availability.publishedUntil || Date.parse(person.availability.publishedUntil) > now) ? AVAILABILITY[person.availability.state] ?? tr('telegraph.availabilityNotShared') : tr('telegraph.availabilityNotShared')}</Copy><Copy>{person.privacy.proximityPublished && person.proximity.freshness !== 'stale' ? BUCKETS[person.proximity.bucket] ?? tr('telegraph.approximateProximityAvailable') : tr('telegraph.proximityNotShared')}</Copy></Identity></View>)}
+    {read.value.people.length > limit && <Button label={tr('telegraph.showMoreTravelers')} onPress={() => setLimit(n => n + 8)} />}
+    <Button label={tr('telegraph.refreshNearbyTravelers')} disabled={!!read.value.generatedAt && now < Date.parse(read.value.generatedAt) + 60_000} onPress={read.reload} />
+  </> : <Copy>{tr('telegraph.nearbyTravelersNotAvailableYet')}</Copy>)}</Section>;
 }
 
 export function NearbyScreen() {
@@ -172,8 +172,8 @@ export function NearbyScreen() {
     return () => { clearInterval(timer); sub.remove(); retire(); };
   }, [userId]));
   const ctx = useMemo(() => context && context.owner.ownerId === userId && current(context) ? context : null, [context, userId]);
-  return <View style={{ flex: 1, backgroundColor: p.surface, paddingTop: insets.top }}><View style={styles.header}><Button label="Back" onPress={() => router.back()} /><Copy title>Nearby & availability</Copy></View><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 32, gap: 16 }}>
-    {ctx ? <View key={ctx.revision} style={styles.choices}><Consent ctx={ctx} /><Windows ctx={ctx} now={now} /><EtaPermissions ctx={ctx} now={now} /><Reachable ctx={ctx} now={now} /></View> : <Copy>Sign in to manage Nearby.</Copy>}
+  return <View style={{ flex: 1, backgroundColor: p.surface, paddingTop: insets.top }}><View style={styles.header}><Button label={tr('common.back')} onPress={() => router.back()} /><Copy title>{tr('telegraph.nearbyAvailability')}</Copy></View><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 32, gap: 16 }}>
+    {ctx ? <View key={ctx.revision} style={styles.choices}><Consent ctx={ctx} /><Windows ctx={ctx} now={now} /><EtaPermissions ctx={ctx} now={now} /><Reachable ctx={ctx} now={now} /></View> : <Copy>{tr('telegraph.signManageNearby')}</Copy>}
   </ScrollView></View>;
 }
 

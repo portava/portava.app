@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { captureMessagingOwnerRequest, messagingOwnerToken, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
-import { newReportedReviewOperationId } from './reportsAdmin.ts';
+import { newReportedReviewOperationId } from './reportsAdmin.ts'; import { tr } from '../i18n/index.ts';
 
 const id = z.string().uuid().transform(value => value.toLowerCase());
 const token = z.string().regex(/^[0-9a-f]{64}$/);
@@ -22,11 +22,11 @@ export interface PlaceGovernanceRequest {
 }
 export class PlaceGovernanceError extends Error {
   constructor(readonly status: number) {
-    super(status === 409 ? 'Place or report changed. Reload before confirming a new place action.'
-      : status === 400 ? 'Enter a reason of 1–1000 characters.'
-      : status === 401 || status === 403 ? 'A current admin session is required.'
-      : status === 404 ? 'The canonical place is no longer available.'
-      : 'Result unavailable. A sent place action may have committed. Retry the same operation to recover its result.');
+    super(status === 409 ? tr('discovery.placeReportChangedReloadBeforeConfirming')
+      : status === 400 ? tr('discovery.enterReason11000Characters')
+      : status === 401 || status === 403 ? tr('discovery.aCurrentAdminSessionRequired')
+      : status === 404 ? tr('discovery.theCanonicalPlaceNoLongerAvailable')
+      : tr('discovery.resultUnavailableSentPlaceActionMay'));
   }
 }
 // Preserve an uncertain operation across navigation, scoped to the exact signed-in

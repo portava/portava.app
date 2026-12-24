@@ -3,7 +3,7 @@ import { View, type ViewProps } from 'react-native';
 import { useVisibleEvent } from '../../features/eventMenu/useVisibleEvent.ts';
 import { discoveryViewKey, livePulseViewKey, isLivePulseSession, publishView, retireLivePulseView } from '../../services/pendingVisibleEvidence.ts';
 import { fetchOwnedApi } from '../../services/ownedApiRequest.ts';
-import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
+import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts'; import { tr } from '../../i18n/index.ts';
 
 type Props = ViewProps & {
   item: string;
@@ -48,7 +48,7 @@ export function VisibleRecommendation({ item, token, session = null, surface = '
     const key = surface === 'discovery' ? discoveryViewKey(id, recommendation)
       : surface === 'live_pulse' && session ? livePulseViewKey(id, recommendation, session) : null;
     const accepted = key ? await publishView(key, current.owner, send) : await send();
-    if (!accepted) throw new Error('Visible recommendation could not be matched');
+    if (!accepted) throw new Error(tr('compass.visibleRecommendationCouldNotMatched'));
     if (binding.current === current && current.owner.isCurrent()) confirmation.current?.();
   }, [session, surface, page]);
 

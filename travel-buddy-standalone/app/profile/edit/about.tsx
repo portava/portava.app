@@ -15,21 +15,21 @@ import {
   SettingsScreen, SettingsSection, SaveBar, useUnsavedGuard, useSavedThenBack,
   ChipGrid, FieldLabel, FieldHint, type SaveState,
 } from '../../../src/components/settings/SettingsUI';
-import { SettingsLoadFailed } from '../../../src/components/settings/SettingsLoadFailed';
+import { SettingsLoadFailed } from '../../../src/components/settings/SettingsLoadFailed'; import { tr } from '../../../src/i18n/index.ts'; import { interestLabel } from '../../../src/lib/profile/interestOptions.ts'; import { travelWord } from '../../../src/lib/profile/travelWords.ts';
 
 const TRAVEL_STYLE_OPTIONS = [
-  'Adventure', 'Culture', 'Luxury', 'Backpacking', 'Slow travel',
-  'Road trips', 'City breaks', 'Beach & sun', 'Photography',
-  'Food & drink', 'Wildlife', 'Hiking',
+  'Adventure', 'Culture', 'Luxury', 'Backpacking', 'Slow travel', // i18n-ignore: stored words, shown through travelWord()
+  'Road trips', 'City breaks', 'Beach & sun', 'Photography', // i18n-ignore: stored
+  'Food & drink', 'Wildlife', 'Hiking', // i18n-ignore: stored
 ];
 
 const SOCIAL_INTEREST_OPTIONS = [
-  'Food', 'Photography', 'Nightlife', 'Wellness', 'Shopping',
-  'Nature', 'History', 'Architecture', 'Music', 'Art', 'Sport', 'Reading',
+  'Food', 'Photography', 'Nightlife', 'Wellness', 'Shopping', // i18n-ignore: stored words, shown through interestLabel()
+  'Nature', 'History', 'Architecture', 'Music', 'Art', 'Sport', 'Reading', // i18n-ignore: stored
 ];
 
-const INTEREST_CHIP_OPTIONS = SOCIAL_INTEREST_OPTIONS.map((i) => ({ key: i, label: i }));
-const TRAVEL_STYLE_CHIP_OPTIONS = TRAVEL_STYLE_OPTIONS.map((s) => ({ key: s, label: s }));
+const INTEREST_CHIP_OPTIONS = SOCIAL_INTEREST_OPTIONS.map((i) => ({ key: i, label: interestLabel(i) }));
+const TRAVEL_STYLE_CHIP_OPTIONS = TRAVEL_STYLE_OPTIONS.map((s) => ({ key: s, label: travelWord(s) }));
 
 interface FormState {
   interests: string[];
@@ -120,7 +120,7 @@ export default function AboutScreen() {
 
   if (loading) {
     return (
-      <SettingsScreen title="About Me">
+      <SettingsScreen title={tr('profile.aboutMe')}>
         <View style={st.loadingWrap}>
           <ActivityIndicator color={PP.ink} size="large" />
         </View>
@@ -128,11 +128,11 @@ export default function AboutScreen() {
     );
   }
 
-  if (!originalForm) return <SettingsLoadFailed title="About Me" onRetry={() => setAttempt((n) => n + 1)} />;
+  if (!originalForm) return <SettingsLoadFailed title={tr('profile.aboutMe')} onRetry={() => setAttempt((n) => n + 1)} />;
 
   return (
-    <SettingsScreen title="About Me">
-      <SettingsSection title="Interests" subtitle="What you love to do while traveling">
+    <SettingsScreen title={tr('profile.aboutMe')}>
+      <SettingsSection title={tr('profile.interests')} subtitle={tr('profile.whatLoveDoWhileTraveling')}>
         <View style={st.field}>
           <ChipGrid
             options={INTEREST_CHIP_OPTIONS}
@@ -147,7 +147,7 @@ export default function AboutScreen() {
         </View>
       </SettingsSection>
 
-      <SettingsSection title="Travel Style" subtitle="How you like to travel">
+      <SettingsSection title={tr('profile.travelStyle')} subtitle={tr('profile.howLikeTravel')}>
         <View style={st.field}>
           <ChipGrid
             options={TRAVEL_STYLE_CHIP_OPTIONS}
@@ -162,16 +162,16 @@ export default function AboutScreen() {
         </View>
         {originalForm?.legacyStyle ? (
           <View style={st.field}>
-            <FieldLabel>Legacy travel style</FieldLabel>
+            <FieldLabel>{tr('profile.legacyTravelStyle')}</FieldLabel>
             <ChipGrid
-              options={[{ key: originalForm.legacyStyle, label: originalForm.legacyStyle }]}
+              options={[{ key: originalForm.legacyStyle, label: travelWord(originalForm.legacyStyle) }]}
               selected={form.legacyStyle ? [form.legacyStyle] : []}
               onToggle={() => setForm((f) => ({
                 ...f,
                 legacyStyle: f.legacyStyle ? null : (originalForm?.legacyStyle ?? null),
               }))}
             />
-            <FieldHint>Tap to deselect and save to remove this travel style.</FieldHint>
+            <FieldHint>{tr('profile.tapDeselectSaveRemoveTravelStyle')}</FieldHint>
           </View>
         ) : null}
       </SettingsSection>

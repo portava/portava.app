@@ -43,7 +43,7 @@ import {
   buildShareUrls,
   type MinimalQrProjection,
 } from './passportQrProjection.ts';
-import { trackPassportShared } from './passportTelemetry.ts';
+import { trackPassportShared } from './passportTelemetry.ts'; import { countryName, tr } from '../../i18n/index.ts'; import { interestText } from '../../lib/profile/interestOptions.ts';
 
 type Panel = 'qr' | 'bump';
 type BumpState = 'idle' | 'awaiting' | 'confirmed';
@@ -129,12 +129,12 @@ export function PassportQrSheet({
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={close}>
       <View style={s.backdrop}>
-        <Pressable style={s.backdropFill} onPress={close} accessibilityRole="button" accessibilityLabel="Dismiss" />
+        <Pressable style={s.backdropFill} onPress={close} accessibilityRole="button" accessibilityLabel={tr('common.dismiss')} />
         <View style={s.sheet}>
           {/* Header */}
           <View style={s.header}>
-            <Text style={s.title}>Share Passport</Text>
-            <Pressable onPress={close} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close">
+            <Text style={s.title}>{tr('passport.sharePassport2')}</Text>
+            <Pressable onPress={close} hitSlop={10} accessibilityRole="button" accessibilityLabel={tr('common.close')}>
               <X size={icon.s20} color={color.mute} />
             </Pressable>
           </View>
@@ -153,7 +153,7 @@ export function PassportQrSheet({
               </View>
               <View style={s.nameRow}>
                 <Text style={s.firstName} numberOfLines={1}>
-                  {projection.firstName ?? 'Traveler'}
+                  {projection.firstName ?? tr('passport.traveler3')}
                 </Text>
                 {projection.verified ? <VerifiedStamp size="md" /> : null}
               </View>
@@ -161,14 +161,14 @@ export function PassportQrSheet({
               {projection.homeCountry ? (
                 <View style={s.homeRow}>
                   <MapPin size={icon.s14} color={color.mute} />
-                  <Text style={s.homeText}>{projection.homeCountry}</Text>
+                  <Text style={s.homeText}>{countryName(projection.homeCountry)}</Text>
                 </View>
               ) : null}
               {projection.interests.length > 0 ? (
                 <View style={s.interests}>
                   {projection.interests.slice(0, 5).map((it) => (
                     <View key={it} style={s.interestPill}>
-                      <Text style={s.interestText}>{it}</Text>
+                      <Text style={s.interestText}>{interestText(it)}</Text>
                     </View>
                   ))}
                 </View>
@@ -176,29 +176,29 @@ export function PassportQrSheet({
 
               {/* Follow / Connect — what a scanner is offered (§25) */}
               <View style={s.previewActions}>
-                <Pressable style={[s.previewBtn, s.followBtn]} onPress={onFollow} accessibilityRole="button" accessibilityLabel="Follow">
+                <Pressable style={[s.previewBtn, s.followBtn]} onPress={onFollow} accessibilityRole="button" accessibilityLabel={tr('common.follow')}>
                   <UserPlus size={icon.s16} color={color.paper} />
-                  <Text style={s.followText}>Follow</Text>
+                  <Text style={s.followText}>{tr('common.follow')}</Text>
                 </Pressable>
-                <Pressable style={[s.previewBtn, s.connectBtn]} onPress={onConnect} accessibilityRole="button" accessibilityLabel="Connect">
+                <Pressable style={[s.previewBtn, s.connectBtn]} onPress={onConnect} accessibilityRole="button" accessibilityLabel={tr('passport.connect')}>
                   <Sparkles size={icon.s16} color={color.deep} />
-                  <Text style={s.connectText}>Connect</Text>
+                  <Text style={s.connectText}>{tr('passport.connect')}</Text>
                 </Pressable>
               </View>
             </View>
 
             {/* Four share options */}
             <View style={s.optionRow}>
-              <OptionButton label="QR" active={panel === 'qr'} onPress={() => setPanel('qr')}>
+              <OptionButton label={tr('passport.qr')} active={panel === 'qr'} onPress={() => setPanel('qr')}>
                 <QrIcon size={icon.s20} color={panel === 'qr' ? color.paper : color.ink} />
               </OptionButton>
-              <OptionButton label="Share Link" onPress={handleShare}>
+              <OptionButton label={tr('passport.shareLink')} onPress={handleShare}>
                 <Share2 size={icon.s20} color={color.ink} />
               </OptionButton>
-              <OptionButton label={copied ? 'Copied' : 'Copy Link'} onPress={handleCopy}>
+              <OptionButton label={copied ? tr('common.copied') : tr('passport.copyLink')} onPress={handleCopy}>
                 {copied ? <Check size={icon.s20} color={color.success} /> : <Copy size={icon.s20} color={color.ink} />}
               </OptionButton>
-              <OptionButton label="Bump" active={panel === 'bump'} onPress={startBump}>
+              <OptionButton label={tr('passport.bump')} active={panel === 'bump'} onPress={startBump}>
                 <Radar size={icon.s20} color={panel === 'bump' ? color.paper : color.ink} />
               </OptionButton>
             </View>
@@ -208,7 +208,7 @@ export function PassportQrSheet({
               <View style={s.qrPanel}>
                 {payload ? <PassportQrCode value={payload} size={200} /> : null}
                 <Text style={s.qrCaption}>
-                  Scan to open this passport. Scanning always respects the owner&apos;s privacy settings.
+                  {tr('passport.scanOpenPassportScanningAlwaysRespects')}
                 </Text>
               </View>
             ) : (
@@ -255,7 +255,7 @@ function OptionButton({
       accessibilityLabel={label}
     >
       <View style={[s.optionIcon, active && s.optionIconActive]}>{children}</View>
-      <Text style={[s.optionLabel, active && s.optionLabelActive]} numberOfLines={1}>
+      <Text style={[s.optionLabel, active && s.optionLabelActive]} numberOfLines={2}>
         {label}
       </Text>
     </Pressable>
@@ -276,31 +276,31 @@ function BumpPanel({
   return (
     <View style={s.bumpPanel}>
       <Radar size={icon.s26} color={color.deep} />
-      <Text style={s.bumpTitle}>Bump to exchange</Text>
+      <Text style={s.bumpTitle}>{tr('passport.bumpToExchange')}</Text>
       <Text style={s.bumpNote}>
-        Bump shares your passport only after you confirm. Being nearby never reveals your profile on its own.
+        {tr('passport.bumpSharesPassportOnlyAfterConfirmBeing')}
       </Text>
 
       {state === 'confirmed' ? (
-        <View style={s.bumpDone} accessibilityLabel="Passport shared">
+        <View style={s.bumpDone} accessibilityLabel={tr('passport.passportShared')}>
           <Check size={icon.s20} color={color.success} />
-          <Text style={s.bumpDoneText}>Passport shared</Text>
+          <Text style={s.bumpDoneText}>{tr('passport.passportShared')}</Text>
         </View>
       ) : state === 'awaiting' ? (
         <>
-          <Text style={s.bumpConfirmPrompt}>Confirm the exchange with the person you just met?</Text>
-          <Pressable style={s.bumpConfirmBtn} onPress={onConfirm} accessibilityRole="button" accessibilityLabel="Confirm exchange">
+          <Text style={s.bumpConfirmPrompt}>{tr('passport.confirmExchangePersonJustMet')}</Text>
+          <Pressable style={s.bumpConfirmBtn} onPress={onConfirm} accessibilityRole="button" accessibilityLabel={tr('passport.confirmExchange')}>
             <Check size={icon.s16} color={color.paper} />
-            <Text style={s.bumpConfirmText}>Confirm exchange</Text>
+            <Text style={s.bumpConfirmText}>{tr('passport.confirmExchange')}</Text>
           </Pressable>
-          <Pressable style={s.bumpCancelBtn} onPress={onCancel} accessibilityRole="button" accessibilityLabel="Cancel bump">
-            <Text style={s.bumpCancelText}>Cancel</Text>
+          <Pressable style={s.bumpCancelBtn} onPress={onCancel} accessibilityRole="button" accessibilityLabel={tr('passport.cancelBump')}>
+            <Text style={s.bumpCancelText}>{tr('common.cancel')}</Text>
           </Pressable>
         </>
       ) : (
-        <Pressable style={s.bumpStartBtn} onPress={onStart} accessibilityRole="button" accessibilityLabel="Start Bump">
+        <Pressable style={s.bumpStartBtn} onPress={onStart} accessibilityRole="button" accessibilityLabel={tr('passport.startBump')}>
           <Radar size={icon.s16} color={color.paper} />
-          <Text style={s.bumpStartText}>Start Bump</Text>
+          <Text style={s.bumpStartText}>{tr('passport.startBump')}</Text>
         </Pressable>
       )}
     </View>
@@ -397,7 +397,7 @@ const s = StyleSheet.create({
     borderColor: color.haze,
   },
   optionIconActive: { backgroundColor: color.ink, borderColor: color.ink },
-  optionLabel: { ...t.small, color: color.mute, fontSize: 11 },
+  optionLabel: { ...t.small, color: color.mute, fontSize: 11, textAlign: 'center' },
   optionLabelActive: { color: color.ink, fontWeight: '700' },
 
   // QR panel
@@ -444,5 +444,5 @@ const s = StyleSheet.create({
   bumpDoneText: { ...t.bodyStrong, color: color.success, fontSize: 15 },
 
   // Offscreen share-card capture target
-  offscreen: { position: 'absolute', left: -10000, top: -10000, opacity: 0 },
+  offscreen: { position: 'absolute', start: -10000, top: -10000, opacity: 0 },
 });

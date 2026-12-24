@@ -11,19 +11,19 @@ import type {
   ConfidenceState,
   FreshnessClass,
   ObservationClass,
-} from '../types/media.ts';
+} from '../types/media.ts'; import { formatAgo, justNow, tr } from '../../../i18n/index.ts';
 
 /** Short label for a freshness class (§10). */
 export function freshnessClassLabel(f: FreshnessClass): string {
   switch (f) {
     case 'live':
-      return 'Just now';
+      return justNow('alone');
     case 'fresh':
-      return 'Fresh';
+      return tr('media.fresh');
     case 'recent':
-      return 'Recent';
+      return tr('media.recent');
     case 'historical':
-      return 'Earlier';
+      return tr('media.earlier');
   }
 }
 
@@ -37,12 +37,12 @@ export function freshnessClassLabel(f: FreshnessClass): string {
 export function relativeAgeLabel(ageMinutes: number | null | undefined): string | null {
   if (ageMinutes == null || !Number.isFinite(ageMinutes) || ageMinutes < 0) return null;
   const m = Math.floor(ageMinutes);
-  if (m < 1) return 'Just now';
-  if (m < 60) return `${m}m ago`;
+  if (m < 1) return justNow('alone');
+  if (m < 60) return formatAgo(m, 'minute');
   const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ago`;
+  if (h < 24) return formatAgo(h, 'hour');
   const d = Math.floor(h / 24);
-  return `${d}d ago`;
+  return formatAgo(d, 'day');
 }
 
 /**
@@ -62,11 +62,11 @@ export function freshnessFromAge(ageMinutes: number | null | undefined): Freshne
 export function currentPictureLabel(strength: ConfidenceState): string {
   switch (strength) {
     case 'strong':
-      return 'Strong current picture';
+      return tr('media.strongCurrentPicture');
     case 'moderate':
-      return 'Forming current picture';
+      return tr('media.formingCurrentPicture');
     case 'low':
-      return 'Limited current picture';
+      return tr('media.limitedCurrentPicture');
   }
 }
 
@@ -83,15 +83,15 @@ export function isObservedEvidence(cls: ObservationClass): boolean {
 export function observationClassLabel(cls: ObservationClass): string {
   switch (cls) {
     case 'observed':
-      return 'Observed';
+      return tr('media.observed');
     case 'inferred':
-      return 'Inferred';
+      return tr('media.inferred');
     case 'user_claimed':
-      return 'Reported';
+      return tr('media.reported');
     case 'generated':
-      return 'Illustrative';
+      return tr('media.illustrative');
     case 'predicted':
-      return 'Likely';
+      return tr('media.likely');
   }
 }
 
@@ -102,5 +102,5 @@ export function observationClassLabel(cls: ObservationClass): string {
  */
 export function cachedAsOfLabel(ageMinutes: number | null | undefined): string | null {
   const rel = relativeAgeLabel(ageMinutes);
-  return rel ? `Cached · updated ${rel}` : null;
+  return rel ? tr('media.cachedUpdated', { rel }) : null;
 }

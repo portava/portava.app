@@ -307,7 +307,7 @@ export async function checkoutOptions(
   }
 }
 
-export async function recoveryOffers(db: SupabaseClient, viewer: string, offerId: string) {
+export async function recoveryOffers(db: SupabaseClient, viewer: string, offerId: string, unnamed = "Buddy") {
   const { data, error } = await db.rpc("rab_recovery_snapshot", { p_viewer: viewer, p_offer: offerId });
   if (error) throw error;
   if (!data) return { status: 404, body: { error: "not_found" } };
@@ -338,7 +338,7 @@ export async function recoveryOffers(db: SupabaseClient, viewer: string, offerId
   const matches = rankAppointment(src.data.terms, candidates, now);
   const options = matches.map((m) => ({
     buddyId: m.buddyId,
-    name: m.displayName || "Buddy",
+    name: m.displayName || unnamed,
     totalMinor: m.quoteMinor,
     scoreBp: m.scoreBp,
   }));
@@ -368,7 +368,7 @@ export async function refreshPrestartSignals(db:SupabaseClient,offer:string) {
   await lateRescueView(db,booking.data.traveler_id,offer);
 }
 
-export async function lateRescueView(db: SupabaseClient, viewer: string, offer: string) {
+export async function lateRescueView(db: SupabaseClient, viewer: string, offer: string, unnamed = "Buddy") {
   const { data, error } = await db.rpc("rab_late_rescue_view", { p_actor: viewer, p_offer: offer });
   if (error) throw error;
   if (!data) return null;
@@ -414,7 +414,7 @@ export async function lateRescueView(db: SupabaseClient, viewer: string, offer: 
     for (const m of rankAppointment(terms, candidates, now))
       options.push({
         buddyId: m.buddyId,
-        name: m.displayName || "Buddy",
+        name: m.displayName || unnamed,
         reviewBy: evidenceExpiry.get(m.buddyId)!,
         totalMinor: m.quoteMinor!,
         start: terms.start,

@@ -13,7 +13,7 @@ import type {
   Weekday,
   CityEvent,
   TripWindow,
-} from '../types/models.ts';
+} from '../types/models.ts'; import { tr } from '../i18n/index.ts';
 
 const WEEKDAYS: Weekday[] = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 
@@ -84,11 +84,11 @@ export function blockOf(iso: string): TimeBlock {
 }
 
 export const STATUS_LABEL: Record<AvailabilityStatus, string> = {
-  open_tonight: 'Open tonight',
-  usually_free: 'Usually free now',
-  flexible_week: 'Flexible this week',
-  trip_active: 'Trip window active',
-  not_available: 'Not available',
-  open_to_meet: 'Open to meet',
-  not_set: 'Availability not set',
+  open_tonight: tr('profile.openTonight'),
+  usually_free: tr('profile.usuallyFreeNow'),
+  flexible_week: tr('profile.flexibleThisWeek'),
+  trip_active: tr('profile.tripWindowActive'),
+  not_available: tr('profile.notAvailable'),
+  open_to_meet: tr('profile.openToMeet'),
+  not_set: tr('profile.availabilityNotSet'),
 };

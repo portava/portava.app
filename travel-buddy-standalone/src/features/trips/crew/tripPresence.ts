@@ -22,7 +22,7 @@
  */
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
 import { freshToken } from '../../../services/apiToken.ts';
-import { issueTripCommand, type TripCommandResult } from '../../../services/tripCommands.ts';
+import { issueTripCommand, type TripCommandResult } from '../../../services/tripCommands.ts'; import { tr } from '../../../i18n/index.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -93,11 +93,11 @@ export async function fetchTripPresence(tripId: string): Promise<PresenceRead> {
     if (!body || !Array.isArray(body.presence) || !Array.isArray(body.noPresence)) {
       // An empty board and an unreadable one are opposite claims. Only a body
       // that actually carries both lists may be reported as a board.
-      return { state: 'unavailable', detail: 'unreadable response' };
+      return { state: 'unavailable', detail: tr('tripLive.unreadableResponse') };
     }
     return { state: 'ok', board: body };
   } catch (e: any) {
-    return { state: 'unavailable', detail: String(e?.message ?? 'network error') };
+    return { state: 'unavailable', detail: failedRequestText(e) };
   }
 }
 
@@ -130,7 +130,7 @@ export async function setMyPresence(
     // caller would have to decode, and the actual mistake is upstream.
     return {
       ok: false, kind: 'unavailable',
-      detail: 'expiresAt or ttlSeconds is required — presence without a TTL never goes stale',
+      detail: 'expiresAt or ttlSeconds is required — presence without a TTL never goes stale', // i18n-ignore: for whoever calls this function wrongly
     };
   }
   return issueTripCommand(tripId, {
@@ -166,10 +166,10 @@ export function commandWasApplied(r: TripCommandResult): boolean {
 /** Human phrasing for a freshness label. Never reassuring about a stale one. */
 export function freshnessLabel(entry: PresenceEntry): string {
   switch (entry.freshness) {
-    case 'live':       return 'Live';
-    case 'recent':     return 'Recent';
-    case 'last_known': return 'Last known';
-    case 'offline':    return 'Offline';
-    default:           return 'Unknown';
+    case 'live':       return tr('tripLive.live');
+    case 'recent':     return tr('tripLive.recent');
+    case 'last_known': return tr('tripLive.lastKnown');
+    case 'offline':    return tr('tripLive.offline');
+    default:           return tr('common.unknown');
   }
 }

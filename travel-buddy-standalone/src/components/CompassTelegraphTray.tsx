@@ -24,19 +24,19 @@ import {
 } from 'react-native';
 import { CachedImage } from './CachedImage.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Compass, X, MapPin, Send, Zap } from 'lucide-react-native';
+import { Compass, X, MapPin, Zap } from 'lucide-react-native'; import { Send } from './icons/directional.tsx';
 import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
-import { fetchCompassTelegraphCards, type CompassTelegraphCard } from '../services/compass.ts'; import { compassShareRef } from '../features/telegraph/sharing/shareApi.ts';
+import { fetchCompassTelegraphCards, type CompassTelegraphCard } from '../services/compass.ts'; import { compassShareRef } from '../features/telegraph/sharing/shareApi.ts'; import { codeLabel, codeText, tr } from '../i18n/index.ts';
 
 const TYPE_LABELS: Record<string, string> = {
-  event:      'Event',
-  place:      'Place',
-  hidden_gem: 'Hidden Gem',
-  activity:   'Activity',
+  event:      tr('telegraph.kindEvent'),
+  place:      tr('telegraph.place'),
+  hidden_gem: tr('telegraph.hiddenGem'),
+  activity:   tr('telegraph.kindActivity'),
 };
 
 function typeLabel(type: string): string {
-  return TYPE_LABELS[type] ?? type.charAt(0).toUpperCase() + type.slice(1);
+  return TYPE_LABELS[type] ?? codeLabel(type);
 }
 
 function typeColor(type: string): string {
@@ -129,7 +129,7 @@ export function CompassTelegraphTray({
               <Compass size={14} color={color.onInk} />
             </View>
             <View>
-              <Text style={s.title}>Ask Compass</Text>
+              <Text style={s.title}>{tr('telegraph.askCompass')}</Text>
               {city ? (
                 <View style={s.cityRow}>
                   <MapPin size={11} color={color.faint} />
@@ -138,32 +138,32 @@ export function CompassTelegraphTray({
               ) : null}
             </View>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close recommendations" style={s.closeBtn} onPress={onDismiss} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('telegraph.closeRecommendations')} style={s.closeBtn} onPress={onDismiss} hitSlop={8}>
             <X size={18} color={color.mute} />
           </Pressable>
         </View>
 
         <Text style={s.subtitle}>
-          {cards.length === 0 || cards.some(compassShareRef) ? 'Tap a card to preview, then share it to the chat.' : 'Tap a card to preview it.'}
+          {cards.length === 0 || cards.some(compassShareRef) ? tr('telegraph.tapCardPreviewThenShareChat') : tr('telegraph.tapCardPreview')}
         </Text>
 
         {/* Content */}
         {loading ? (
           <View style={s.emptyWrap}>
             <ActivityIndicator size="small" color={color.signal} />
-            <Text style={s.emptyText}>Finding suggestions…</Text>
+            <Text style={s.emptyText}>{tr('telegraph.findingSuggestions')}</Text>
           </View>
         ) : cards.length === 0 ? (
           <View style={s.emptyWrap}>
             <View style={s.emptyIcon}>
               <Zap size={22} color={color.faint} />
             </View>
-            <Text style={s.emptyTitle}>No suggestions right now</Text>
+            <Text style={s.emptyTitle}>{tr('telegraph.noSuggestionsRightNow')}</Text>
             <Text style={s.emptyBody}>
-              Compass couldn't find relevant recommendations for this chat. Try again later.
+              {tr('telegraph.compassCouldntFindRelevantRecommendations')}
             </Text>
             <Pressable style={s.dismissBtn} onPress={onDismiss}>
-              <Text style={s.dismissBtnText}>Dismiss</Text>
+              <Text style={s.dismissBtnText}>{tr('common.dismiss')}</Text>
             </Pressable>
           </View>
         ) : (
@@ -221,7 +221,7 @@ function CardRow({
           style={{ gap: 4 }}
           onPress={onSelect}
           accessibilityRole="button"
-          accessibilityLabel={`Preview ${card.title ?? typeLabel(card.type)}`}
+          accessibilityLabel={tr('telegraph.preview', { title: card.title ?? typeLabel(card.type) })}
         >
           <View style={cr.topRow}>
             <View style={[cr.typeBadge, { backgroundColor: bg }]}>
@@ -236,7 +236,7 @@ function CardRow({
           </View>
 
           <Text style={cr.title} numberOfLines={2}>
-            {card.title ?? card.category ?? typeLabel(card.type)}
+            {card.title ?? (card.category ? codeText(card.category) : typeLabel(card.type))}
           </Text>
 
           {card.description ? (
@@ -252,7 +252,7 @@ function CardRow({
           >
             <Send size={13} color={isShared ? color.mute : color.onInk} />
             <Text style={[cr.shareBtnText, isShared && cr.shareBtnTextSent]}>
-              {isShared ? 'Shared' : 'Share to chat'}
+              {isShared ? tr('telegraph.shared') : tr('telegraph.shareToChat')}
             </Text>
           </Pressable>
         )}
@@ -402,7 +402,7 @@ const cr = StyleSheet.create({
   body: {
     flex: 1,
     paddingVertical: space.sm,
-    paddingRight: space.sm,
+    paddingEnd: space.sm,
     gap: 4,
   },
   topRow: {

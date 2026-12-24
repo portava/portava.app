@@ -5,13 +5,13 @@ import { initCryptoIdentity, onKeyPackageConsumed } from '../lib/cryptoIdentity.
 import { useSession } from '../context/SessionContext.tsx';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
 import { fetchOwnedApi } from '../services/ownedApiRequest.ts';
-import { supabase } from '../lib/supabase.ts';
+import { supabase } from '../lib/supabase.ts'; import { tr } from '../i18n/index.ts';
 async function apiRequest(owner: MessagingOwnerRequest, method: 'GET' | 'POST' | 'PUT', path: string, body?: object): Promise<{ data?: unknown; error?: unknown }> {
   try {
     const response = await fetchOwnedApi(`/api${path}`, { owner, method, body });
     const data: unknown = await response.json();
-    return response.ok ? { data } : { error: 'Crypto registration was refused.' };
-  } catch { return { error: 'Crypto registration was interrupted.' }; }
+    return response.ok ? { data } : { error: tr('telegraph.cryptoRegistrationWasRefused') };
+  } catch { return { error: tr('telegraph.cryptoRegistrationWasInterrupted') }; }
 }
 export function useCryptoInit(): void {
   const { userId } = useSession();

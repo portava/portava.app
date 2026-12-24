@@ -172,7 +172,7 @@ add({ id: 'comments.replyEdit', fg: color.mute, was: color.faint, on: 'sheetPape
 add({ id: 'comments.replyArrow', fg: color.mute, was: color.faint, on: 'sheetPaperRaised', kind: 'ui', list: true, at: [[CS, '<CornerDownRight size={12} color={color.mute} style={s.replyIcon} />']] });
 add({ id: 'comments.repliesToggle', fg: color.deep, on: 'sheetPaperRaised', kind: 'text', list: true, at: [[CS, "repliesToggleText: { fontSize: 12, fontWeight: '600', color: color.deep },"]] });
 add({ id: 'comments.repliesLoading', fg: color.signal, on: 'sheetPaperRaised', kind: 'ui', list: true, at: [[CS, '<ActivityIndicator size="small" color={color.signal} />']] });
-add({ id: 'comments.repliesEmpty', fg: color.mute, was: color.faint, on: 'sheetPaperRaised', kind: 'text', list: true, at: [[CS, 'repliesEmptyText: { marginLeft: 44, fontSize: 12, color: color.mute },']] });
+add({ id: 'comments.repliesEmpty', fg: color.mute, was: color.faint, on: 'sheetPaperRaised', kind: 'text', list: true, at: [[CS, 'repliesEmptyText: { marginStart: 44, fontSize: 12, color: color.mute },']] });
 add({ id: 'comments.verified', fg: '#1A3A5C', on: 'sheetPaperRaised', kind: 'ui', list: true, at: [[CS, '{comment.author.verified ? <VerifiedStamp size="sm" /> : null}'], [SF.verified, "const ink = dark ? 'rgba(250,249,246,0.92)' : '#1A3A5C';"]] });
 add({ id: 'comments.inlineCancel', fg: color.mute, on: 'sheetPaperRaised', kind: 'text', list: true, at: [[CS, "inlineEditBtnText: { fontSize: 12, fontWeight: '600', color: color.mute },"]] });
 add({ id: 'comments.inlineButtonOutline', fg: color.haze, on: 'sheetPaperRaised', kind: 'decor', list: true, at: [[CS, /inlineEditBtn: \{[^}]*borderColor: color\.haze,/]] }); // "Save" / "Cancel" name each button
@@ -186,7 +186,7 @@ add({ id: 'comments.inlineSave.label', fg: color.onInk, on: 'sheetSignalStrong',
 add({ id: 'comments.inlineSave.spinner', fg: color.onInk, on: 'sheetSignalStrong', wasOn: 'sheetSignal', kind: 'ui', at: [SAVE, [CS, '? <ActivityIndicator size="small" color={color.onInk} />\n                      : <Text style={s.inlineEditBtnSaveText}>Save</Text>}']] });
 add({ id: 'comments.disabledBanner', fg: color.muteStrong, was: color.mute, on: 'sheetHaze', kind: 'text', at: [[CS, /disabledBanner: \{\s*backgroundColor: color\.haze,/], [CS, "disabledText: { fontSize: 13, color: color.muteStrong, fontStyle: 'italic' },"]] });
 const REPLY_CTX: Needle = [CS, /replyContext: \{[^}]*backgroundColor: color\.paper,/];
-add({ id: 'comments.replyContext.text', fg: color.mute, was: color.faint, on: 'sheetPaper', kind: 'text', at: [REPLY_CTX, [CS, "replyContextText: { fontSize: 12, color: color.mute, fontStyle: 'italic', flex: 1, marginRight: space.sm },"]] });
+add({ id: 'comments.replyContext.text', fg: color.mute, was: color.faint, on: 'sheetPaper', kind: 'text', at: [REPLY_CTX, [CS, "replyContextText: { fontSize: 12, color: color.mute, fontStyle: 'italic', flex: 1, marginEnd: space.sm },"]] });
 // The sheet's own JSX (CommentsSection repeats it one indent deeper; the guard anchors that copy separately).
 add({ id: 'comments.replyContext.close', fg: color.mute, was: color.faint, on: 'sheetPaper', kind: 'ui', at: [REPLY_CTX, [CS, '\n              <Pressable onPress={() => setReplyingTo(null)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Cancel reply">\n                <X size={14} color={color.mute} />']] });
 const INPUT: Needle = [CS, /input: \{[^}]*color: color\.ink,\s*backgroundColor: color\.paper,/];

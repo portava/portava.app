@@ -11,7 +11,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { publishToUsers } from "../telegraphEvents";
-import { logger } from "../logger";
+import { logger } from "../logger"; import { noticeLocales } from "../../services/notifications/noticeLanguage.js"; import type { ServerLocale } from "../../i18n/index.js";
 import { nameVisibleFor, presentedName } from "../publicIdentity";
 import { getFullCallPreferences } from "./callGatewayAdapter";
 import { makeCallStore, type StoredCallSession } from "./callStoreAdapter";
@@ -186,7 +186,7 @@ export interface CrewAnnounceDeps {
     eventType: "call.crew_started";
     sourceType: "call";
     sourceId: string;
-    params: Record<string, string>;
+    params: Record<string, string>; /** The member's language, read for all of them at once. */ locale?: ServerLocale;
   }) => Promise<void>;
 }
 
@@ -251,7 +251,7 @@ export async function announceCrewCallStarted(
     const { data: trip } = await sc.from("trips").select("title").eq("id", tripId).maybeSingle();
     tripTitle = (trip as any)?.title ?? "";
   } catch { /* title is cosmetic */ }
-
+  const locales = await noticeLocales(sc, memberIds);
   await Promise.allSettled(
     memberIds
       .filter((uid) => uid !== starterId)
@@ -263,7 +263,7 @@ export async function announceCrewCallStarted(
           eventType: "call.crew_started",
           sourceType: "call",
           sourceId: session.id,
-          params: { tripId, tripTitle },
+          params: { tripId, tripTitle }, locale: locales.get(uid),
         });
       }),
   );
@@ -312,7 +312,7 @@ export interface EventAnnounceDeps {
     eventType: "call.event_room_started";
     sourceType: "call";
     sourceId: string;
-    params: Record<string, string>;
+    params: Record<string, string>; /** As for a crew call. */ locale?: ServerLocale;
   }) => Promise<void>;
 }
 
@@ -356,7 +356,7 @@ export async function announceEventRoomStarted(
     const { data: ev } = await sc.from("events").select("title").eq("id", eventId).maybeSingle();
     eventTitle = (ev as any)?.title ?? "";
   } catch { /* title is cosmetic */ }
-
+  const locales = await noticeLocales(sc, audience);
   await Promise.allSettled(
     audience
       .filter((uid) => uid !== starterId)
@@ -368,7 +368,7 @@ export async function announceEventRoomStarted(
           eventType: "call.event_room_started",
           sourceType: "call",
           sourceId: session.id,
-          params: { eventId, eventTitle },
+          params: { eventId, eventTitle }, locale: locales.get(uid),
         });
       }),
   );

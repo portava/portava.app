@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { router } from 'expo-router';
 import { Avatar } from '../../../src/components/ui/Avatar';
-import { ArrowLeft, Users, Settings, PauseCircle, X } from 'lucide-react-native';
+import { Users, Settings, PauseCircle, X } from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import { listMyTrips } from '../../../src/services/trips'; import { forThisAccount } from '../../../src/services/forThisAccount.ts';
@@ -26,7 +26,7 @@ import {
 } from '../../../src/services/circle';
 import { useSession } from '../../../src/context/SessionContext';
 import { useNavBarScrollHandler } from '../../../src/hooks/useNavBarCollapse';
-import { PlainBottomFiller } from '../../../src/hooks/useBottomInset';
+import { PlainBottomFiller } from '../../../src/hooks/useBottomInset'; import { tr } from '../../../src/i18n/index.ts';
 
 interface ContextGroup {
   contextType: 'trip' | 'event';
@@ -89,7 +89,7 @@ export default function WhoCanSeeMeScreen() {
         .map((trip) => ({
           contextType: 'trip' as const,
           contextId: trip.id,
-          label: trip.title || trip.destinationCity || 'Trip',
+          label: trip.title || trip.destinationCity || tr('profile.trip'),
         }));
 
       const eventContexts = joined.data!.events
@@ -97,7 +97,7 @@ export default function WhoCanSeeMeScreen() {
         .map((event) => ({
           contextType: 'event' as const,
           contextId: event.id,
-          label: event.title || 'Event',
+          label: event.title || tr('profile.event2'),
           closed: event.state === undefined, // the server names nothing but the id and a neutral title
         }));
 
@@ -128,21 +128,21 @@ export default function WhoCanSeeMeScreen() {
 
   async function handlePauseAll() {
     Alert.alert(
-      'Pause all sharing?',
-      'No co-traveler will be able to see your status in any circle until you resume.',
+      tr('profile.pauseAllSharing2'),
+      tr('profile.noCoTravelerWillAbleSeeStatus'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Pause sharing',
+          text: tr('profile.pauseSharing'),
           style: 'destructive',
           onPress: forThisAccount(async () => {
             setPausingAll(true);
             const res = await pauseAllCircleSharing();
             setPausingAll(false);
             if (res.ok) {
-              Alert.alert('Paused', 'Sharing is paused. Go to Circle settings to resume.');
+              Alert.alert(tr('profile.paused'), tr('profile.sharingPausedGoCircleSettingsResume'));
             } else {
-              Alert.alert('Error', 'Could not pause sharing. Try again.');
+              Alert.alert(tr('common.error'), tr('profile.couldNotPauseSharingTryAgain'));
             }
           }),
         },
@@ -152,14 +152,14 @@ export default function WhoCanSeeMeScreen() {
 
   async function handleTurnOff(group: ContextGroup) {
     Alert.alert(
-      `Turn off for this ${group.contextType}?`,
+      group.contextType === 'trip' ? tr('profile.turnOffForThisTrip') : tr('profile.turnOffForThisEvent'),
       group.closed
-        ? 'You will stop appearing to the others in this event. You cannot turn it back on while the event is not open to you.'
-        : `You will stop appearing in the ${group.label} circle. You can turn it back on from the ${group.contextType} detail screen.`,
+        ? tr('profile.youWillStopAppearingOthersEventCannot')
+        : group.contextType === 'trip' ? tr('profile.youWillStopAppearingTrip', { label: group.label }) : tr('profile.youWillStopAppearingEvent', { label: group.label }),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Turn off',
+          text: tr('common.turnOff'),
           style: 'destructive',
           onPress: forThisAccount(async () => {
             setGroups((prev) =>
@@ -176,7 +176,7 @@ export default function WhoCanSeeMeScreen() {
                   g.contextId === group.contextId ? { ...g, turningOff: false } : g,
                 ),
               );
-              Alert.alert('Error', 'Could not update settings. Try again.');
+              Alert.alert(tr('common.error'), tr('profile.couldNotUpdateSettingsTryAgain'));
             }
           }),
         },
@@ -193,35 +193,35 @@ export default function WhoCanSeeMeScreen() {
           onPress={() => router.back()}
           style={s.backBtn}
           accessibilityRole="button"
-          accessibilityLabel="Go back"
+          accessibilityLabel={tr('common.goBack')}
         >
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
-        <Text style={s.headerTitle}>Who can see me?</Text>
+        <Text style={s.headerTitle}>{tr('profile.whoCanSeeMe2')}</Text>
       </View>
 
       {loading ? (
         <View style={s.center}><ActivityIndicator color={color.deep} /></View>
       ) : loadError ? (
         <View style={s.center}>
-          <Text style={s.errorText}>Failed to load. Check your connection.</Text>
+          <Text style={s.errorText}>{tr('profile.failedLoadCheckConnection')}</Text>
           <Pressable style={s.retryBtn} onPress={load}>
-            <Text style={s.retryText}>Try again</Text>
+            <Text style={s.retryText}>{tr('common.tryAgain')}</Text>
           </Pressable>
         </View>
       ) : globalOff ? (
         <View style={s.center}>
           <View style={s.emptyIcon}><Users size={32} color={color.faint} /></View>
-          <Text style={s.emptyTitle}>Find Your Circle is off</Text>
+          <Text style={s.emptyTitle}>{tr('profile.findCircleOff')}</Text>
           <Text style={s.emptyBody}>
-            No one can see you right now. Turn on Find Your Circle in settings to start sharing.
+            {tr('profile.noOneCanSeeRightNowTurn')}
           </Text>
           <Pressable
             style={s.deepBtn}
             onPress={() => router.push('/profile/edit/location' as any)}
           >
             <Settings size={16} color={color.onInk} />
-            <Text style={s.deepBtnText}>Open Circle settings</Text>
+            <Text style={s.deepBtnText}>{tr('profile.openCircleSettings')}</Text>
           </Pressable>
         </View>
       ) : (
@@ -229,9 +229,9 @@ export default function WhoCanSeeMeScreen() {
           {groups.length === 0 ? (
             <View style={[s.center, { marginTop: space.xxxl }]}>
               <View style={s.emptyIcon}><Users size={32} color={color.faint} /></View>
-              <Text style={s.emptyTitle}>No one can see you right now</Text>
+              <Text style={s.emptyTitle}>{tr('profile.noOneCanSeeRightNow')}</Text>
               <Text style={s.emptyBody}>
-                You're not actively sharing in any trip or event circle, or no co-travelers have Circle enabled.
+                {tr('profile.youreNotActivelySharingAnyTripEvent')}
               </Text>
             </View>
           ) : (
@@ -239,10 +239,10 @@ export default function WhoCanSeeMeScreen() {
               <View style={s.summaryBanner}>
                 <Text style={s.summaryText}>
                   {totalWatchers === 0
-                    ? 'No co-travelers can see your status right now.'
-                    : totalWatchers === 1
-                    ? '1 co-traveler can currently see your status.'
-                    : `${totalWatchers} co-travelers can currently see your status.`}
+                    ? tr('profile.noCoTravelersCanSeeStatusRight')
+                    : tr('profile.coTravelersCanCurrentlySeeStatus', { count: totalWatchers }
+
+)}
                 </Text>
               </View>
 
@@ -250,7 +250,7 @@ export default function WhoCanSeeMeScreen() {
                 <View key={`${group.contextType}:${group.contextId}`} style={s.group}>
                   <View style={s.groupHeader}>
                     <Text style={s.groupType}>
-                      {group.contextType === 'trip' ? 'TRIP' : 'EVENT'}
+                      {group.contextType === 'trip' ? tr('profile.trip2') : tr('profile.event')}
                     </Text>
                     <View style={s.groupTitleRow}>
                       <Text style={s.groupLabel}>{group.label}</Text>
@@ -259,10 +259,10 @@ export default function WhoCanSeeMeScreen() {
                         onPress={() => handleTurnOff(group)}
                         disabled={group.turningOff}
                         accessibilityRole="button"
-                        accessibilityLabel={`Turn off sharing for ${group.label}`}
+                        accessibilityLabel={tr('profile.turnOffSharingFor', { label: group.label })}
                       >
                         <X size={13} color={color.signal} />
-                        <Text style={s.turnOffText}>Turn off</Text>
+                        <Text style={s.turnOffText}>{tr('common.turnOff')}</Text>
                       </Pressable>
                     </View>
                   </View>
@@ -270,7 +270,7 @@ export default function WhoCanSeeMeScreen() {
                   {group.watchers.length === 0 ? (
                     <View style={s.groupEmpty}>
                       <Text style={s.groupEmptyText}>
-                        No co-travelers can see you in this {group.contextType} yet.
+                        {group.contextType === 'trip' ? tr('profile.noCoTravelersCanSeeTrip') : tr('profile.noCoTravelersCanSeeEvent')}
                       </Text>
                     </View>
                   ) : (
@@ -292,11 +292,11 @@ export default function WhoCanSeeMeScreen() {
               onPress={handlePauseAll}
               disabled={pausingAll}
               accessibilityRole="button"
-              accessibilityLabel={pausingAll ? 'Pausing sharing…' : 'Pause all sharing'}
+              accessibilityLabel={pausingAll ? tr('profile.pausingSharing') : tr('profile.pauseAllSharing')}
             >
               <PauseCircle size={16} color={color.onInk} />
               <Text style={s.pauseAllBtnText}>
-                {pausingAll ? 'Pausing…' : 'Pause all sharing'}
+                {pausingAll ? tr('profile.pausing') : tr('profile.pauseAllSharing')}
               </Text>
             </Pressable>
 
@@ -304,10 +304,10 @@ export default function WhoCanSeeMeScreen() {
               style={s.circleSettingsBtn}
               onPress={() => router.push('/profile/edit/location' as any)}
               accessibilityRole="button"
-              accessibilityLabel="Open Circle settings"
+              accessibilityLabel={tr('profile.openCircleSettings')}
             >
               <Settings size={16} color={color.deep} />
-              <Text style={s.circleSettingsBtnText}>Circle settings</Text>
+              <Text style={s.circleSettingsBtnText}>{tr('profile.circleSettings')}</Text>
             </Pressable>
           </View>
 
@@ -325,7 +325,7 @@ const s = StyleSheet.create({
     paddingHorizontal: space.lg, paddingVertical: space.md,
     borderBottomWidth: 1, borderBottomColor: color.haze, gap: space.md,
   },
-  backBtn: { padding: space.xs, marginLeft: -space.xs },
+  backBtn: { padding: space.xs, marginStart: -space.xs },
   headerTitle: { ...t.heading, color: color.ink, fontSize: 18 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl, gap: space.md },
   errorText: { ...t.body, color: color.mute, textAlign: 'center' },

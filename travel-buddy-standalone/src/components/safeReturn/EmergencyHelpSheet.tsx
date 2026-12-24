@@ -28,7 +28,7 @@ import {
 } from 'react-native';
 import { X, Phone, MessageCircle, MapPin, Map as MapIcon, Users, Shield } from 'lucide-react-native';
 import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
-import { getCountryEssentials, getTripEssentials, type CountryEssentials } from '../../services/countryEssentials.ts';
+import { getCountryEssentials, getTripEssentials, type CountryEssentials } from '../../services/countryEssentials.ts'; import { tr } from '../../i18n/index.ts'; import { inARow } from '../../lib/inARow.ts';
 
 interface HelpProps {
   onClose: () => void;
@@ -44,7 +44,7 @@ interface HelpProps {
 
 type ServiceKey = keyof CountryEssentials['emergency'];
 const SERVICE_ORDER: ServiceKey[] = ['all', 'police', 'ambulance', 'fire'];
-const SERVICE_LABEL: Record<ServiceKey, string> = { all: 'emergency', police: 'police', ambulance: 'ambulance', fire: 'fire' };
+const SERVICE_LABEL: Record<ServiceKey, string> = { all: tr('safety.reachesAll'), police: tr('safety.reachesPolice'), ambulance: tr('safety.reachesAmbulance'), fire: tr('safety.reachesFire') };
 /** Only plain short digit strings are dialled — anything else from the data is treated as unknown. */
 const DIALLABLE = /^[0-9]{2,6}$/;
 
@@ -111,11 +111,11 @@ export function EmergencyHelp({ onClose, tripId, countryCode, onMessageTrustedCi
   }, [countryCode, tripId]);
 
   const options: HandlerOption[] = [
-    { id: 'message_tc', icon: MessageCircle, label: 'Message Trusted Circle', sub: 'Opens your messages.', color: color.deep, bg: '#EAF2F4', onPress: onMessageTrustedCircle },
-    { id: 'share_location', icon: MapPin, label: 'Share your location', sub: 'Shares your approximate area with a Safe Return contact.', color: '#7A4DBF', bg: '#F0EBF9', onPress: onShareLocation },
-    { id: 'open_maps', icon: MapIcon, label: 'Open Maps', sub: 'Opens Google Maps.', color: '#2D7D46', bg: '#E6F4EA', onPress: () => { Linking.openURL('https://maps.google.com').catch(() => {}); } },
-    { id: 'contact_host', icon: Users, label: 'Contact trip host', sub: 'Message your trip host.', color: '#8B6914', bg: '#FBF5E6', onPress: onContactHost },
-    { id: 'contact_crew', icon: Users, label: 'Contact trip crew', sub: 'Reach out to your fellow travellers.', color: '#1A6B5C', bg: '#E4F2EF', onPress: onContactTripCrew },
+    { id: 'message_tc', icon: MessageCircle, label: tr('safety.messageTrustedCircle'), sub: tr('safety.opensYourMessages'), color: color.deep, bg: '#EAF2F4', onPress: onMessageTrustedCircle },
+    { id: 'share_location', icon: MapPin, label: tr('safety.shareYourLocation'), sub: tr('safety.sharesApproximateAreaSafeReturnContact'), color: '#7A4DBF', bg: '#F0EBF9', onPress: onShareLocation },
+    { id: 'open_maps', icon: MapIcon, label: tr('safety.openMaps'), sub: tr('safety.opensGoogleMaps'), color: '#2D7D46', bg: '#E6F4EA', onPress: () => { Linking.openURL('https://maps.google.com').catch(() => {}); } },
+    { id: 'contact_host', icon: Users, label: tr('safety.contactTripHost'), sub: tr('safety.messageYourTripHost'), color: '#8B6914', bg: '#FBF5E6', onPress: onContactHost },
+    { id: 'contact_crew', icon: Users, label: tr('safety.contactTripCrew'), sub: tr('safety.reachOutFellowTravellers'), color: '#1A6B5C', bg: '#E4F2EF', onPress: onContactTripCrew },
   ];
   const usable = options.filter((o) => typeof o.onPress === 'function');
   const multiCountry = numbers.state === 'known' && numbers.countries.length > 1;
@@ -126,20 +126,20 @@ export function EmergencyHelp({ onClose, tripId, countryCode, onMessageTrustedCi
         <View style={styles.header}>
           <View style={styles.headerLeft}>
             <Shield size={20} color={color.signal} />
-            <Text style={styles.title}>Emergency Help</Text>
+            <Text style={styles.title}>{tr('safety.emergencyHelp')}</Text>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close Emergency Help" onPress={onClose} hitSlop={12}><X size={22} color={color.mute} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('safety.closeEmergencyHelp')} onPress={onClose} hitSlop={12}><X size={22} color={color.mute} /></Pressable>
         </View>
 
         <Text style={styles.sub}>
-          You're in control. Nothing happens automatically — every action below requires your tap.
+          {tr('safety.youreControlNothingHappensAutomatically')}
         </Text>
 
         <ScrollView showsVerticalScrollIndicator={false}>
           {numbers.state === 'loading' && (
             <View style={[styles.option, styles.callBox]} testID="emergency-number-loading">
               <ActivityIndicator color={color.signal} />
-              <Text style={styles.optionSub}>Looking up the local emergency number…</Text>
+              <Text style={styles.optionSub}>{tr('safety.lookingUpLocalEmergencyNumber')}</Text>
             </View>
           )}
 
@@ -149,8 +149,8 @@ export function EmergencyHelp({ onClose, tripId, countryCode, onMessageTrustedCi
                 <Phone size={20} color={color.signal} />
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={[styles.optionLabel, { color: color.signal }]}>We don't have the emergency number for where you are</Text>
-                <Text style={styles.optionSub}>Ask local staff, or use your phone's Emergency SOS.</Text>
+                <Text style={[styles.optionLabel, { color: color.signal }]}>{tr('safety.weDontHaveEmergencyNumberWhere')}</Text>
+                <Text style={styles.optionSub}>{tr('safety.askLocalStaffUsePhonesEmergencySos')}</Text>
               </View>
             </View>
           )}
@@ -169,8 +169,8 @@ export function EmergencyHelp({ onClose, tripId, countryCode, onMessageTrustedCi
                     <Phone size={20} color={color.signal} />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={[styles.optionLabel, { color: color.signal }]}>{`Call ${n.number} — ${n.reaches.join(', ')}`}</Text>
-                    <Text style={styles.optionSub}>Opens your dialer — you make the call.</Text>
+                    <Text style={[styles.optionLabel, { color: color.signal }]}>{tr('safety.call', { number: n.number, reaches: inARow(n.reaches) })}</Text>
+                    <Text style={styles.optionSub}>{tr('safety.opensDialerMakeCall')}</Text>
                   </View>
                 </Pressable>
               ))}
@@ -202,7 +202,7 @@ export function EmergencyHelp({ onClose, tripId, countryCode, onMessageTrustedCi
         </ScrollView>
 
         <Pressable style={styles.closeBtn} onPress={onClose}>
-          <Text style={styles.closeBtnText}>I'm okay — close</Text>
+          <Text style={styles.closeBtnText}>{tr('safety.imOkayClose')}</Text>
         </Pressable>
       </View>
     </View>

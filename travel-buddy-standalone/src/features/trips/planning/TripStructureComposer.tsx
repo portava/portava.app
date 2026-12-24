@@ -47,7 +47,7 @@ import {
   STAGE_TYPES, LEG_TYPES, COMMITMENT_TYPES, COMMITMENT_FLEXIBILITIES, GOAL_TYPES, GOAL_PRIORITIES, GOAL_SCOPES,
   type StageType, type LegType, type CommitmentType, type CommitmentFlexibility, type GoalType, type GoalPriority, type GoalScope,
   type StructureEntryResult,
-} from './tripStructureEntries.ts'; import { StageBoundsFields, CommitmentDetailsFields } from './StructureDetailFields.tsx'; import { stageBoundsDraft, commitmentDetailsDraft, commitmentZone, EMPTY_STAGE_BOUNDS, EMPTY_COMMITMENT_DETAILS, type StageBoundsValue, type CommitmentDetailsValue } from './structureDetailDrafts.ts'; import type { StageBounds, CommitmentFields } from './tripStructureDetails.ts'; import { readPlan, shiftedHours } from '../stages/shiftedHours.ts'; // census-trips TR13/TR15/TR78/TR122-TR127: boundaries and §7.1 fields
+} from './tripStructureEntries.ts'; import { StageBoundsFields, CommitmentDetailsFields } from './StructureDetailFields.tsx'; import { stageBoundsDraft, commitmentDetailsDraft, commitmentZone, EMPTY_STAGE_BOUNDS, EMPTY_COMMITMENT_DETAILS, type StageBoundsValue, type CommitmentDetailsValue } from './structureDetailDrafts.ts'; import type { StageBounds, CommitmentFields } from './tripStructureDetails.ts'; import { readPlan, shiftedHours } from '../stages/shiftedHours.ts'; import { tr } from '../../../i18n/index.ts'; import { dotted } from '../../../lib/inLine.ts'; // census-trips TR13/TR15/TR78/TR122-TR127: boundaries and §7.1 fields
 
 export type StructureKind = 'stage' | 'leg' | 'commitment' | 'goal';
 
@@ -80,15 +80,15 @@ interface Props {
   deviceTimezone?: () => string | null;
 }
 
-const STAGE_LABEL: Record<StageType, string> = { city: 'City', transit: 'Transit', lodging: 'Lodging', excursion: 'Excursion', layover: 'Layover' };
-const LEG_LABEL: Record<LegType, string> = { flight: 'Flight', train: 'Train', bus: 'Bus', ferry: 'Ferry', car: 'Car', walk: 'Walk', other: 'Other' };
-const COMMITMENT_LABEL: Record<CommitmentType, string> = { lodging: 'Lodging', transport: 'Transport', event: 'Event', booking: 'Booking', meeting: 'Meeting', other: 'Other' };
-const FLEX_LABEL: Record<CommitmentFlexibility, string> = { fixed: 'Fixed', shiftable: 'Can shift', flexible: 'Flexible' };
-const GOAL_LABEL: Record<GoalType, string> = { rest: 'Rest', budget: 'Budget', experience: 'Experience', social: 'Social', logistics: 'Logistics', safety: 'Safety', other: 'Other' };
-const PRIORITY_LABEL: Record<GoalPriority, string> = { low: 'Low', normal: 'Normal', high: 'High' };
-const SCOPE_LABEL: Record<GoalScope, string> = { shared: 'Shared with the crew', personal: 'Just me' };
-const KIND_LABEL: Record<StructureKind, string> = { stage: 'Stage', leg: 'Leg', commitment: 'Commitment', goal: 'Goal' };
-const SUBMIT_LABEL: Record<StructureKind, string> = { stage: 'Add stage', leg: 'Add leg', commitment: 'Add commitment', goal: 'Add goal' };
+const STAGE_LABEL: Record<StageType, string> = { city: tr('tripPayments.stageCityType'), transit: tr('tripPayments.stageTransit'), lodging: tr('tripPayments.typeLodging'), excursion: tr('tripPayments.stageExcursion'), layover: tr('tripPayments.stageLayover') };
+const LEG_LABEL: Record<LegType, string> = { flight: tr('tripPayments.legFlight'), train: tr('tripPayments.legTrain'), bus: tr('tripPayments.legBus'), ferry: tr('tripPayments.legFerry'), car: tr('tripPayments.legCar'), walk: tr('tripPayments.legWalk'), other: tr('tripPayments.typeOther') };
+const COMMITMENT_LABEL: Record<CommitmentType, string> = { lodging: tr('tripPayments.typeLodging'), transport: tr('tripPayments.typeTransport'), event: tr('tripPayments.typeEvent'), booking: tr('tripPayments.typeBooking'), meeting: tr('tripPayments.typeMeeting'), other: tr('tripPayments.typeOther') };
+const FLEX_LABEL: Record<CommitmentFlexibility, string> = { fixed: tr('tripPayments.fixed'), shiftable: tr('tripPayments.canShift'), flexible: tr('tripPayments.flexible') };
+const GOAL_LABEL: Record<GoalType, string> = { rest: tr('tripPayments.goalRest'), budget: tr('tripPayments.goalBudget'), experience: tr('tripPayments.goalExperience'), social: tr('tripPayments.goalSocial'), logistics: tr('tripPayments.goalLogistics'), safety: tr('tripPayments.goalSafety'), other: tr('tripPayments.typeOther') };
+const PRIORITY_LABEL: Record<GoalPriority, string> = { low: tr('tripPayments.priorityLow'), normal: tr('tripPayments.priorityNormal'), high: tr('tripPayments.priorityHigh') };
+const SCOPE_LABEL: Record<GoalScope, string> = { shared: tr('tripPayments.sharedWithTheCrew'), personal: tr('tripPayments.justMe') };
+const KIND_LABEL: Record<StructureKind, string> = { stage: tr('tripPayments.kindStage'), leg: tr('tripPayments.kindLeg'), commitment: tr('tripPayments.kindCommitment'), goal: tr('tripPayments.kindGoal') };
+const SUBMIT_LABEL: Record<StructureKind, string> = { stage: tr('tripPayments.addStage'), leg: tr('tripPayments.addLeg'), commitment: tr('tripPayments.addCommitment'), goal: tr('tripPayments.addGoal') }; const ADD_ONE_LABEL: Record<StructureKind, string> = { stage: tr('tripPayments.addAStage'), leg: tr('tripPayments.addALeg'), commitment: tr('tripPayments.addACommitment'), goal: tr('tripPayments.addAGoal') };
 
 type Stage = { id: string; stageType: string; sequence: number };
 type PickedCity = { name: string; cityId: string | null; timezone: string | null; timezoneFrom: 'city' | 'trip' | 'device' | null };
@@ -111,7 +111,7 @@ type Sent =
   | { kind: 'goal'; input: { type: string; priority: string; scope: string } };
 type Attempt = { sent: Sent; key: string; result: StructureEntryResult | 'pending'; /** Of a stage: the plan before it, and which of its hours are shown otherwise or are less certain since. */ before?: Awaited<ReturnType<typeof readPlan>>; note?: string | null };
 
-function stageName(s: Stage): string {
+const GOAL_STATUS: Record<string, string> = { met: tr('tripPayments.goalMet'), abandoned: tr('tripPayments.goalAbandoned') }; function stageName(s: Stage): string {
   return `${s.sequence}. ${STAGE_LABEL[s.stageType as StageType] ?? s.stageType}`;
 }
 
@@ -235,23 +235,23 @@ export function TripStructureComposer({
       <View style={s.row}>
         <Milestone size={14} color={color.deep} />
         <View style={{ flex: 1 }}>
-          <Text style={s.title}>Add a stage, leg, commitment or goal</Text>
+          <Text style={s.title}>{tr('tripPayments.addStageLegCommitmentGoal')}</Text>
           <View style={s.buttons}>
             {(['stage', 'leg', 'commitment', 'goal'] as const).map((k) => (
-              <Chip key={k} label={KIND_LABEL[k]} on={mode === k} onPress={() => { setMode(k); setAttempt(null); if (k === 'goal' && decisions === undefined) void readGoals(); }} testID={`structure-compose-${k}`} a11y={`Add a ${KIND_LABEL[k].toLowerCase()}`} />
+              <Chip key={k} label={KIND_LABEL[k]} on={mode === k} onPress={() => { setMode(k); setAttempt(null); if (k === 'goal' && decisions === undefined) void readGoals(); }} testID={`structure-compose-${k}`} a11y={ADD_ONE_LABEL[k]} />
             ))}
           </View>
           <TripItineraryPaste tripId={tripId} tripTimezone={tripTimezone} stages={stages} deviceTimezone={deviceTimezone} onAdded={() => onAdded?.('commitment')} />
           {mode && mode !== 'goal' ? (
             structure === undefined ? (
-              <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID="structure-compose-reading" accessibilityLabel="Reading this trip's stages" />
+              <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID="structure-compose-reading" accessibilityLabel={tr('tripPayments.readingThisTripsStages')} />
             ) : structure.state !== 'ok' ? (
               <View testID="structure-compose-read-failed">
                 <Text style={[s.detail, { color: color.signalStrong }]}>
-                  Couldn&apos;t read this trip&apos;s stages — {structure.state === 'off' ? 'not signed in' : structure.detail}
+                  {tr('tripPayments.couldntReadTripsStages', { detail: structure.state === 'off' ? tr('tripPayments.notSignedIn') : structure.detail })}
                 </Text>
-                <Pressable onPress={() => { setStructure(undefined); void readStructure(); }} style={s.button} testID="structure-compose-reread" accessibilityRole="button" accessibilityLabel="Read this trip's stages again">
-                  <Text style={s.buttonText}>Try again</Text>
+                <Pressable onPress={() => { setStructure(undefined); void readStructure(); }} style={s.button} testID="structure-compose-reread" accessibilityRole="button" accessibilityLabel={tr('tripPayments.readTripsStagesAgain')}>
+                  <Text style={s.buttonText}>{tr('common.tryAgain')}</Text>
                 </Pressable>
               </View>
             ) : null
@@ -259,58 +259,58 @@ export function TripStructureComposer({
 
           {mode === 'stage' ? (
             <View testID="structure-compose-stage-form">
-              <Text style={s.detail}>What kind of stage?</Text>
+              <Text style={s.detail}>{tr('tripPayments.whatKindOfStage')}</Text>
               <View style={s.buttons}>
                 {STAGE_TYPES.map((v) => (
                   <Chip key={v} label={STAGE_LABEL[v]} on={stageType === v} onPress={() => setStageType(v)} testID={`stage-type-${v}`} />
                 ))}
               </View>
-              <Pressable onPress={() => setPickerOpen(true)} style={s.button} testID="stage-city-pick" accessibilityRole="button" accessibilityLabel="Choose the stage's city">
-                <Text style={s.buttonText}>{city ? 'Change city' : 'Choose city'}</Text>
+              <Pressable onPress={() => setPickerOpen(true)} style={s.button} testID="stage-city-pick" accessibilityRole="button" accessibilityLabel={tr('tripPayments.chooseTheStagesCity')}>
+                <Text style={s.buttonText}>{city ? tr('tripPayments.changeCity') : tr('tripPayments.chooseCity')}</Text>
               </Pressable>
               {city ? (
                 <View testID="stage-city-chosen">
-                  <Text style={s.detail}>City: {city.name}</Text>
+                  <Text style={s.detail}>{tr('tripPayments.city', { name: city.name })}</Text>
                   {city.cityId === null ? (
-                    <Text style={[s.detail, { color: color.signalStrong }]} testID="stage-city-unmatched">That city couldn&apos;t be matched to a known city. Choose it again.</Text>
+                    <Text style={[s.detail, { color: color.signalStrong }]} testID="stage-city-unmatched">{tr('tripPayments.thatCityCouldntMatchedKnownCityChoose')}</Text>
                   ) : null}
                   {city.timezone ? (
-                    <Text style={s.detail} testID="stage-timezone">Time zone: {city.timezone}{city.timezoneFrom === 'trip' ? " (the trip's)" : city.timezoneFrom === 'device' ? " (this phone's)" : ''}</Text>
+                    <Text style={s.detail} testID="stage-timezone">{tr(city.timezoneFrom === 'trip' ? 'tripPayments.timeZoneOfTrip' : city.timezoneFrom === 'device' ? 'tripPayments.timeZoneOfPhone' : 'tripPayments.timeZone', { timezone: city.timezone })}</Text>
                   ) : (
                     <View testID="stage-timezone-missing">
-                      <Text style={[s.detail, { color: color.signalStrong }]}>No time zone is known for that city.</Text>
+                      <Text style={[s.detail, { color: color.signalStrong }]}>{tr('tripPayments.noTimeZoneKnownCity')}</Text>
                       {phoneZone ? (
-                        <Chip label={`Use this phone's: ${phoneZone}`} on={false} onPress={() => setCity({ ...city, timezone: phoneZone, timezoneFrom: 'device' })} testID="stage-timezone-device" a11y={`Use this phone's time zone, ${phoneZone}`} />
+                        <Chip label={tr('tripPayments.useThisPhones2', { phoneZone })} on={false} onPress={() => setCity({ ...city, timezone: phoneZone, timezoneFrom: 'device' })} testID="stage-timezone-device" a11y={tr('tripPayments.usePhonesTimeZone2', { phoneZone })} />
                       ) : null}
                     </View>
                   )}
                 </View>
               ) : null}
-              <PlacePicker visible={pickerOpen} mode="city" title="Stage city" usedFor="trip_stage" assistContext="city_picker" assistFieldId={GEO_FIELD_IDS.cityPicker} onSelect={onCity} onClose={() => setPickerOpen(false)} />
+              <PlacePicker visible={pickerOpen} mode="city" title={tr('tripPayments.stageCity')} usedFor="trip_stage" assistContext="city_picker" assistFieldId={GEO_FIELD_IDS.cityPicker} onSelect={onCity} onClose={() => setPickerOpen(false)} />
               {city ? <StageBoundsFields value={bounds} onChange={setBounds} zone={city.timezone} zoneFrom={city.timezoneFrom} /> : null}</View>
           ) : null}
 
           {mode === 'leg' && structure?.state === 'ok' ? (
             stages.length < 2 ? (
-              <Text style={s.detail} testID="structure-compose-leg-needs-stages">A leg joins two stages. Add two stages first.</Text>
+              <Text style={s.detail} testID="structure-compose-leg-needs-stages">{tr('tripPayments.aLegJoinsTwoStagesAddTwo')}</Text>
             ) : (
               <View testID="structure-compose-leg-form">
-                <Text style={s.detail}>From</Text>
+                <Text style={s.detail}>{tr('tripPayments.from')}</Text>
                 <View style={s.buttons}>
                   {stages.map((st) => (
-                    <Chip key={st.id} label={stageName(st)} on={fromId === st.id} onPress={() => setFromId(st.id)} testID={`leg-from-${st.id}`} a11y={`From stage ${stageName(st)}`} />
+                    <Chip key={st.id} label={stageName(st)} on={fromId === st.id} onPress={() => setFromId(st.id)} testID={`leg-from-${st.id}`} a11y={tr('tripPayments.fromStage', { stageName: stageName(st) })} />
                   ))}
                 </View>
-                <Text style={s.detail}>To</Text>
+                <Text style={s.detail}>{tr('tripPayments.to')}</Text>
                 <View style={s.buttons}>
                   {stages.map((st) => (
-                    <Chip key={st.id} label={stageName(st)} on={toId === st.id} onPress={() => setToId(st.id)} testID={`leg-to-${st.id}`} a11y={`To stage ${stageName(st)}`} />
+                    <Chip key={st.id} label={stageName(st)} on={toId === st.id} onPress={() => setToId(st.id)} testID={`leg-to-${st.id}`} a11y={tr('tripPayments.toStage', { stageName: stageName(st) })} />
                   ))}
                 </View>
                 {fromId && toId && fromId === toId ? (
-                  <Text style={[s.detail, { color: color.signalStrong }]} testID="leg-same-stage">A leg needs two different stages.</Text>
+                  <Text style={[s.detail, { color: color.signalStrong }]} testID="leg-same-stage">{tr('tripPayments.aLegNeedsTwoDifferentStages')}</Text>
                 ) : null}
-                <Text style={s.detail}>How?</Text>
+                <Text style={s.detail}>{tr('tripPayments.how')}</Text>
                 <View style={s.buttons}>
                   {LEG_TYPES.map((v) => (
                     <Chip key={v} label={LEG_LABEL[v]} on={legType === v} onPress={() => setLegType(v)} testID={`leg-type-${v}`} />
@@ -322,23 +322,23 @@ export function TripStructureComposer({
 
           {mode === 'commitment' ? (
             <View testID="structure-compose-commitment-form">
-              <Text style={s.detail}>What kind of commitment?</Text>
+              <Text style={s.detail}>{tr('tripPayments.whatKindOfCommitment')}</Text>
               <View style={s.buttons}>
                 {COMMITMENT_TYPES.map((v) => (
                   <Chip key={v} label={COMMITMENT_LABEL[v]} on={commitmentType === v} onPress={() => setCommitmentType(v)} testID={`commitment-type-${v}`} />
                 ))}
               </View>
-              <Text style={s.detail}>How fixed is it?</Text>
+              <Text style={s.detail}>{tr('tripPayments.howFixedIsIt')}</Text>
               <View style={s.buttons}>
                 {COMMITMENT_FLEXIBILITIES.map((v) => (
                   <Chip key={v} label={FLEX_LABEL[v]} on={flexibility === v} onPress={() => setFlexibility(v)} testID={`commitment-flex-${v}`} />
                 ))}
               </View>
-              <Text style={s.detail}>Stage</Text>
+              <Text style={s.detail}>{tr('tripPayments.stage')}</Text>
               <View style={s.buttons}>
-                <Chip label="No stage" on={commitmentStage === null} onPress={() => setCommitmentStage(null)} testID="commitment-stage-none" />
+                <Chip label={tr('tripPayments.noStage')} on={commitmentStage === null} onPress={() => setCommitmentStage(null)} testID="commitment-stage-none" />
                 {stages.map((st) => (
-                  <Chip key={st.id} label={stageName(st)} on={commitmentStage === st.id} onPress={() => setCommitmentStage(st.id)} testID={`commitment-stage-${st.id}`} a11y={`At stage ${stageName(st)}`} />
+                  <Chip key={st.id} label={stageName(st)} on={commitmentStage === st.id} onPress={() => setCommitmentStage(st.id)} testID={`commitment-stage-${st.id}`} a11y={tr('tripPayments.atStage', { stageName: stageName(st) })} />
                 ))}
               </View>
               <CommitmentDetailsFields value={details} onChange={setDetails} zone={detailsZone.zone} zoneFrom={detailsZone.from} phoneZone={detailsZone.zone ? null : deviceTimezone()} onUsePhoneZone={() => setDetailsPhoneZone(deviceTimezone())} /></View>
@@ -347,35 +347,35 @@ export function TripStructureComposer({
           {mode === 'goal' ? (
             <View testID="structure-compose-goal-form">
               {decisions === undefined ? (
-                <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID="goal-list-reading" accessibilityLabel="Reading this trip's goals" />
+                <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID="goal-list-reading" accessibilityLabel={tr('tripPayments.readingThisTripsGoals')} />
               ) : decisions.state === 'ok' ? (
                 <View testID="goal-list">
                   {decisions.board.goals.length === 0 ? (
-                    <Text style={s.detail} testID="goal-list-empty">No goals yet.</Text>
+                    <Text style={s.detail} testID="goal-list-empty">{tr('tripPayments.noGoalsYet')}</Text>
                   ) : decisions.board.goals.map((g) => (
                     <Text key={g.id} style={s.detail} testID={`goal-${g.id}`}>
-                      {GOAL_LABEL[g.type as GoalType] ?? g.type} · {PRIORITY_LABEL[g.priority as GoalPriority] ?? g.priority}{g.scope === 'personal' ? ' · just you' : ''}{g.status !== 'open' ? ` · ${g.status}` : ''}
+                      {dotted(GOAL_LABEL[g.type as GoalType] ?? g.type, PRIORITY_LABEL[g.priority as GoalPriority] ?? g.priority, g.scope === 'personal' && tr('tripPayments.justYou'), g.status !== 'open' && (GOAL_STATUS[g.status] ?? g.status))}
                     </Text>
                   ))}
                 </View>
               ) : (
                 <Text style={[s.detail, { color: color.signalStrong }]} testID="goal-list-failed">
-                  Couldn&apos;t read this trip&apos;s goals — {decisions.state === 'off' ? 'not signed in' : decisions.detail}
+                  {tr('tripPayments.couldntReadTripsGoals', { detail: decisions.state === 'off' ? tr('tripPayments.notSignedIn') : decisions.detail })}
                 </Text>
               )}
-              <Text style={s.detail}>What kind of goal?</Text>
+              <Text style={s.detail}>{tr('tripPayments.whatKindOfGoal')}</Text>
               <View style={s.buttons}>
                 {GOAL_TYPES.map((v) => (
                   <Chip key={v} label={GOAL_LABEL[v]} on={goalType === v} onPress={() => setGoalType(v)} testID={`goal-type-${v}`} />
                 ))}
               </View>
-              <Text style={s.detail}>Priority</Text>
+              <Text style={s.detail}>{tr('tripPayments.priority')}</Text>
               <View style={s.buttons}>
                 {GOAL_PRIORITIES.map((v) => (
-                  <Chip key={v} label={PRIORITY_LABEL[v]} on={priority === v} onPress={() => setPriority(v)} testID={`goal-priority-${v}`} a11y={`Priority ${PRIORITY_LABEL[v]}`} />
+                  <Chip key={v} label={PRIORITY_LABEL[v]} on={priority === v} onPress={() => setPriority(v)} testID={`goal-priority-${v}`} a11y={tr('tripPayments.priority2', { priorityLabel: PRIORITY_LABEL[v] })} />
                 ))}
               </View>
-              <Text style={s.detail}>Whose goal?</Text>
+              <Text style={s.detail}>{tr('tripPayments.whoseGoal')}</Text>
               <View style={s.buttons}>
                 {GOAL_SCOPES.map((v) => (
                   <Chip key={v} label={SCOPE_LABEL[v]} on={scope === v} onPress={() => setScope(v)} testID={`goal-scope-${v}`} />
@@ -395,20 +395,20 @@ export function TripStructureComposer({
             </Pressable>
           ) : null}
 
-          {busy ? <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID="structure-compose-busy" accessibilityLabel="Adding" /> : null}
+          {busy ? <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID="structure-compose-busy" accessibilityLabel={tr('tripPayments.adding')} /> : null}
           {attempt?.note ? <Text style={[s.detail, { color: color.signalStrong }]} testID="structure-compose-hours" accessibilityRole="alert">{attempt.note}</Text> : null}
           {res?.state === 'recorded' ? (
             <View style={s.inline} testID="structure-compose-recorded">
               <CheckCircle2 size={12} color={color.success} />
-              <Text style={[s.detail, { color: color.success, marginTop: 0 }]}>Added{res.duplicate ? ' (already was)' : ''}</Text>
+              <Text style={[s.detail, { color: color.success, marginTop: 0 }]}>{res.duplicate ? tr('tripPayments.addedAlreadyWas') : tr('tripPayments.added')}</Text>
             </View>
           ) : res?.state === 'refused' ? (
-            <Text style={[s.detail, { color: color.signalStrong }]} testID="structure-compose-refused">Not added — {res.detail}</Text>
+            <Text style={[s.detail, { color: color.signalStrong }]} testID="structure-compose-refused">{tr('tripPayments.notAdded', { detail: res.detail })}</Text>
           ) : res?.state === 'unavailable' ? (
             <View testID="structure-compose-unavailable">
-              <Text style={[s.detail, { color: color.signalStrong }]}>Couldn&apos;t reach the trip — {res.detail}. Nothing was added.</Text>
-              <Pressable onPress={() => attempt && void send(attempt.sent, attempt.key, attempt.before)} style={s.button} testID="structure-compose-retry" accessibilityRole="button" accessibilityLabel="Try adding it again">
-                <Text style={s.buttonText}>Try again</Text>
+              <Text style={[s.detail, { color: color.signalStrong }]}>{tr('tripPayments.couldntReachTripNothingAdded', { detail: res.detail })}</Text>
+              <Pressable onPress={() => attempt && void send(attempt.sent, attempt.key, attempt.before)} style={s.button} testID="structure-compose-retry" accessibilityRole="button" accessibilityLabel={tr('tripPayments.tryAddingItAgain')}>
+                <Text style={s.buttonText}>{tr('common.tryAgain')}</Text>
               </Pressable>
             </View>
           ) : null}

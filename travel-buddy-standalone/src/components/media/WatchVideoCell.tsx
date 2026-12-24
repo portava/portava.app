@@ -175,7 +175,7 @@ export const WatchVideoCell = forwardRef<WatchVideoCellHandle, WatchVideoCellPro
           ) : null}
           <View style={s.failureOverlay}>
             <PlayCircle size={40} color="rgba(255,255,255,0.7)" />
-            <Text style={s.failureText}>Video unavailable</Text>
+            <Text style={s.failureText}>{tr('media.videoUnavailable')}</Text>
           </View>
         </View>
       );
@@ -195,7 +195,7 @@ export const WatchVideoCell = forwardRef<WatchVideoCellHandle, WatchVideoCellPro
           }}
           ref={captureVideo}
           source={playback.source}
-          style={{ position: 'absolute', top: 0, left: 0, width: SCREEN_W, height: SCREEN_H }}
+          style={{ position: 'absolute', top: 0, start: 0, width: SCREEN_W, height: SCREEN_H }}
           resizeMode={resizeMode}
           shouldPlay={shouldPlay}
           isLooping
@@ -263,4 +263,4 @@ const s = StyleSheet.create({
 const tailStyles = StyleSheet.create({
   spinnerBadge: { padding: 10, borderRadius: 999, backgroundColor: 'rgba(17,17,15,0.52)' },
 });
-import { isLoadablePlaybackUri } from '../../services/playbackUri.ts'; // 2026-10-24 video playback: the one playback rule
+import { isLoadablePlaybackUri } from '../../services/playbackUri.ts'; import { tr } from '../../i18n/index.ts'; // 2026-10-24 video playback: the one playback rule

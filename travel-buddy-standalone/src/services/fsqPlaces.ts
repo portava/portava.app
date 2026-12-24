@@ -8,7 +8,7 @@
  * always render it.
  */
 import { isSupabaseConfigured } from '../lib/supabase.ts';
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -82,7 +82,7 @@ export async function getCityPlaces(
     if (body?.enabled === false) return null;
     return {
       places: Array.isArray(body?.places) ? (body.places as FsqPlace[]) : [],
-      attribution: String(body?.attribution ?? 'Powered by Foursquare'),
+      attribution: String(body?.attribution ?? tr('discovery.poweredByFoursquare')),
       datasetDate: body?.datasetDate ?? null,
     };
   } catch {

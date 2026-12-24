@@ -3,11 +3,11 @@ import {
   View, Text, ScrollView, StyleSheet, Pressable, Alert, Modal, TextInput, ActivityIndicator, Linking, AppState,
 } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
 import {
-  ArrowLeft, AlertTriangle, PhoneCall, Flag, UserX,
+  AlertTriangle, PhoneCall, Flag, UserX,
   StopCircle, DollarSign, Users, X,
-} from 'lucide-react-native';
+} from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
 import { TravelButton, TravelCard } from '../../../src/components/primitives';
 import { color, space, radius, type as t, icon, avatar, dot} from '../../../src/theme/tokens';
 import {
@@ -15,17 +15,17 @@ import {
   type AlertAbout, type BuddyBooking, bookingErrorCopy
 } from '../../../src/services/rentABuddy';
 import { describeSafetyBooking, hasBegun, pickSafetyBooking, rankSafetyBookings, whyNotEnded, type NamedBooking as Named, type SafetyChoice } from '../../../src/services/rentABuddySafetyBooking'; import { changeNotice } from '../../../src/services/rentABuddyBookingErrors'; import { answerWithin, READ_ANSWER_MS } from '../../../src/lib/answerWithin';
-import { alertChanged, alertCount, alertStarted, useEmergencyAlerts } from '../../../src/components/rentabuddy/emergencyAlerts'; import { ANOTHER, DANGER, EmergencyStrip, NOT_SURE, askAfterEarlier, askOther, callForHelp, fromAnswer, loginEnded, sendAlert, waitingAlerts } from '../../../src/components/rentabuddy/SafetyAlertPanel'; import { currentAccountKey } from '../../../src/services/observedOwnerSnapshot';
+import { alertChanged, alertCount, alertStarted, useEmergencyAlerts } from '../../../src/components/rentabuddy/emergencyAlerts'; import { ANOTHER, DANGER, EmergencyStrip, NOT_SURE, askAfterEarlier, askOther, callForHelp, fromAnswer, loginEnded, sendAlert, waitingAlerts } from '../../../src/components/rentabuddy/SafetyAlertPanel'; import { currentAccountKey } from '../../../src/services/observedOwnerSnapshot'; import { formatStoredClock, tr } from '../../../src/i18n/index.ts';
 
-const REPORT_AGAIN = 'Portava did not answer, so your report may or may not have arrived. If you send it again, our safety team may see it twice. That does no harm.';
+const REPORT_AGAIN = tr('buddyHost.portavaDidNotAnswerSoReportMay2');
 
 /** An alert names the booking of now. A person in danger waits this long for it, all reads together; then the alert goes out without it. */
 const EMERGENCY_LOOK_UP_MS = 1_500;
-const FROM_HERE = 'Emergency button pressed from Safety Tools.';
+const FROM_HERE = 'Emergency button pressed from Safety Tools.'; // i18n-ignore: the safety team reads it
 /** How long a booking that was read is taken for the booking of now, and how often it is read while the screen is in front. */
 const BOOKING_RECENT_MS = 2 * 60_000, READ_AGAIN_MS = 60_000;
 const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}.`; const openBooking = (b: Named) => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: b.booking.id } });
-const choice = (b: Named) => `${sentence(describeSafetyBooking(b))}${b.booking.startTime ? ` Booked for ${b.booking.startTime.slice(0, 5)}.` : ''}`;
+const choice = (b: Named) => `${sentence(describeSafetyBooking(b))}${b.booking.startTime ? ` ${tr('buddyHost.bookedFor', { storedClock: formatStoredClock(b.booking.startTime.slice(0, 5)) })}` : ''}`;
 type Found = SafetyChoice<BuddyBooking>;
 /** Nothing is asked only about this one: the rule is certain, and the session took place. */
 const sure = (b: Found) => b.certain && hasBegun(b);
@@ -34,30 +34,30 @@ type Choosing = { title: string; about: string; confirm: string; list: Named[]; 
 /** The same choice in dialogs, one booking after the other, for when the screen with the sheet is gone. */
 function chooseInDialogs(c: Choosing, [b, ...rest]: Named[] = c.list): void {
   Alert.alert(c.title, `${c.about} ${sentence(describeSafetyBooking(b!))}`, [
-    { text: 'Cancel', style: 'cancel' }, ...(rest.length ? [{ text: 'Another one', onPress: () => chooseInDialogs(c, rest) }] : []), { text: c.confirm, onPress: () => c.go(b!) },
+    { text: tr('common.cancel'), style: 'cancel' }, ...(rest.length ? [{ text: tr('buddyHost.anotherOne'), onPress: () => chooseInDialogs(c, rest) }] : []), { text: c.confirm, onPress: () => c.go(b!) },
   ]);
 }
 /** What the person was shown when they opened an action. It is sent about exactly that, whatever is read meanwhile. */
 type Shown = { found: Found | null | undefined; account: string | undefined };
 
-const REPORT_REASONS = [
-  'Harassment or disrespectful behaviour',
-  'Requested adult or romantic services',
-  'Brought unapproved extra guests',
-  'Refused to pay agreed amount',
-  'Made me feel unsafe',
-  'Did not follow agreed plan',
-  'Other',
-];
+const REPORT_REASONS = { // what is sent to the safety team: what the person reads
+  'Harassment or disrespectful behaviour': tr('buddyHost.reasonHarassment'),
+  'Requested adult or romantic services': tr('buddyHost.reasonAdultServices'),
+  'Brought unapproved extra guests': tr('buddyHost.reasonExtraGuests'),
+  'Refused to pay agreed amount': tr('buddyHost.reasonRefusedToPay'),
+  'Made me feel unsafe': tr('buddyHost.reasonMadeMeFeelUnsafe'),
+  'Did not follow agreed plan': tr('buddyHost.reasonNotAgreedPlan'),
+  Other: tr('buddyHost.reasonOther'),
+};
 
-const END_REASONS = [
-  'I feel unsafe',
-  'Traveller is being disrespectful',
-  'Traveller requested inappropriate services',
-  'Health or personal emergency',
-  'Traveller no-showed',
-  'Other',
-];
+const END_REASONS = {
+  'I feel unsafe': tr('buddyHost.iFeelUnsafe'),
+  'Traveller is being disrespectful': tr('buddyHost.reasonDisrespectful'),
+  'Traveller requested inappropriate services': tr('buddyHost.reasonInappropriateServices'),
+  'Health or personal emergency': tr('buddyHost.reasonHealthEmergency'),
+  'Traveller no-showed': tr('buddyHost.reasonNoShow'),
+  Other: tr('buddyHost.reasonOther'),
+};
 
 function ReasonSheet({
   visible,
@@ -76,7 +76,7 @@ function ReasonSheet({
   /** The person and the date it is about. */
   about: string;
   sub: string;
-  reasons: string[];
+  reasons: Record<string, string>;
   confirmLabel: string;
   confirmVariant: 'primary' | 'secondary';
   onClose: () => void;
@@ -100,7 +100,7 @@ function ReasonSheet({
         <ScrollView showsVerticalScrollIndicator={false}>
           <Text style={modal.about}>{about}</Text>
           <Text style={modal.sub}>{sub}</Text>
-          {reasons.map((r) => (
+          {Object.entries(reasons).map(([r, shown]) => (
             <Pressable
               key={r}
               style={[modal.option, reason === r && modal.optionActive]}
@@ -109,14 +109,14 @@ function ReasonSheet({
               <View style={[modal.radio, reason === r && modal.radioOn]}>
                 {reason === r && <View style={modal.radioDot} />}
               </View>
-              <Text style={[modal.optionText, reason === r && modal.optionTextActive]}>{r}</Text>
+              <Text style={[modal.optionText, reason === r && modal.optionTextActive]}>{shown}</Text>
             </Pressable>
           ))}
           {!plain && <TextInput
             style={modal.input}
             value={detail}
             onChangeText={setDetail}
-            placeholder="Add any additional details (optional)…"
+            placeholder={tr('buddyHost.addAnyAdditionalDetailsOptional')}
             placeholderTextColor={color.haze}
             multiline
           />}
@@ -239,26 +239,26 @@ export default function BuddySafetyTools() {
     if (found) return found;
     if (lastRead.current && bookingNow() === null) {
       Alert.alert(
-        'No active booking',
-        'Nothing was sent. We found no running session, none that ended today and no booking to come. Open the booking itself to use its safety actions, or contact us from Settings.',
+        tr('buddyHost.noActiveBooking'),
+        tr('buddyHost.nothingSentWeFoundNoRunningSession'),
       );
     } else {
       Alert.alert(
-        'Could not load your booking',
-        `Nothing was sent. Please try again, or open the booking itself. ${DANGER}`,
+        tr('buddyHost.couldNotLoadBooking'),
+        tr('buddyHost.nothingSentPleaseTryAgainOpenBooking', { danger: DANGER }),
       );
     }
     return null;
   }
 
   const showNow = (): Shown => ({ found: bookingNow(), account: currentAccountKey() });
-  const aboutShown = ({ found }: Shown) => (found ? `It is about ${describeSafetyBooking(found)}.` : 'We look up which booking it is about and ask you before anything is sent.');
+  const aboutShown = ({ found }: Shown) => (found ? tr('buddyHost.itIsAbout', { safetyBooking: describeSafetyBooking(found) }) : tr('buddyHost.weLookUpWhichBookingAboutAsk'));
   const chooseAnother = (c: Choosing) => { if (inFront.current) setChoosing(c); else chooseInDialogs(c); };
   /** Asks about one booking by its person and its date, and offers the others. */
   function askWhich(title: string, found: Named, [no, yes]: [string, string], list: Named[], go: (which: Named) => void) {
-    Alert.alert(title, `${sentence(describeSafetyBooking(found))}${hasBegun(found) ? '' : '\n\nPortava has no start of this session.'}`, [
+    Alert.alert(title, `${sentence(describeSafetyBooking(found))}${hasBegun(found) ? '' : `\n\n${tr('buddyHost.portavaHasNoStartSession')}`}`, [
       { text: no, style: 'cancel' },
-      ...(list.length ? [{ text: 'Choose another one', onPress: () => chooseAnother({ title: 'Which booking is it about?', about: 'Nothing has been sent yet.', confirm: yes, list, go }) }] : []),
+      ...(list.length ? [{ text: tr('buddyHost.chooseAnotherOne'), onPress: () => chooseAnother({ title: tr('buddyHost.whichBookingAbout'), about: tr('buddyHost.nothingHasBeenSentYet'), confirm: yes, list, go }) }] : []),
       { text: yes, onPress: () => go(found) },
     ]);
   }
@@ -269,16 +269,16 @@ export default function BuddySafetyTools() {
       const found = known && sure(known) ? known : await requireBooking();
       if (!found) return;
       if (sure(found) && found.booking.id === known?.booking.id) { await send(found); return; }
-      askWhich('Is this the right booking?', found, ['No, send nothing', 'Yes, send it'], others(found), (which) => { void during(text, () => send(which)); });
+      askWhich(tr('buddyHost.isRightBooking'), found, [tr('buddyHost.noSendNothing'), tr('buddyHost.yesSendIt')], others(found), (which) => { void during(text, () => send(which)); });
     });
   }
 
-  const handleReport = (reason: string, detail: string) => { setReportOpen(null); return sendAbout(reportOpen ?? showNow(), 'Sending your report…', async (found) => {
+  const handleReport = (reason: string, detail: string) => { setReportOpen(null); return sendAbout(reportOpen ?? showNow(), tr('buddyHost.sendingYourReport'), async (found) => {
     const account = currentAccountKey(), res = await reportBooking(found.booking.id, { reason, details: detail || undefined }); if (loginEnded(account)) return; // nothing of this is told to another account
     if (res.ok) {
-      Alert.alert('Report submitted', `Thank you for reporting. Our safety team will review it. It is about ${describeSafetyBooking(found)}.`);
+      Alert.alert(tr('buddyHost.reportSubmitted'), tr('buddyHost.thankReportingOurSafetyTeamWillReview', { safetyBooking: describeSafetyBooking(found) }));
     } else {
-      Alert.alert(...changeNotice(res, 'Could not submit report', 'Please try again.', REPORT_AGAIN));
+      Alert.alert(...changeNotice(res, tr('buddyHost.couldNotSubmitReport'), tr('common.pleaseTryAgain'), REPORT_AGAIN));
     }
   }); };
 
@@ -286,56 +286,56 @@ export default function BuddySafetyTools() {
   async function endNow(found: Named, reason: string, detail: string): Promise<void> {
     if (!hasBegun(found)) { // nothing to end: it is cancelled on its own page
       const { title, text, cancel } = whyNotEnded(found.booking.status);
-      Alert.alert(title, `${sentence(describeSafetyBooking(found))} ${cancel ? 'You can cancel it on its page.' : text} ${DANGER}`, [
-        { text: 'Not now', style: 'cancel' },
-        ...(others(found).some(hasBegun) ? [{ text: 'End another one', onPress: () => chooseAnother({ title: 'Which session do you want to end?', about: 'Nothing has been ended yet.', confirm: 'End this session', list: others(found).filter(hasBegun), go: (which) => { void during('Ending the booking…', () => endNow(which, reason, detail)); } }) }] : []),
-        { text: 'Open the booking', onPress: () => openBooking(found) },
+      Alert.alert(title, `${sentence(describeSafetyBooking(found))} ${cancel ? tr('buddyHost.youCanCancelPage') : text} ${DANGER}`, [
+        { text: tr('common.notNow'), style: 'cancel' },
+        ...(others(found).some(hasBegun) ? [{ text: tr('buddyHost.endAnotherOne'), onPress: () => chooseAnother({ title: tr('buddyHost.whichSessionDoWantEnd'), about: tr('buddyHost.nothingHasBeenEndedYet'), confirm: tr('buddyHost.endThisSession'), list: others(found).filter(hasBegun), go: (which) => { void during(tr('buddyHost.endingTheBooking'), () => endNow(which, reason, detail)); } }) }] : []),
+        { text: tr('buddyHost.openTheBooking'), onPress: () => openBooking(found) },
       ]);
       return;
     }
     const account = currentAccountKey(), res = await endBookingEarly(found.booking.id, detail ? `${reason}: ${detail}` : reason); if (loginEnded(account)) return;
     if (res.ok) {
       Alert.alert(
-        'Booking ended early',
-        `${found.booking.travelerName ? `Your session with ${found.booking.travelerName}` : 'The booking'} has been ended and your note recorded. No penalties apply when safety is the reason.`,
-        [{ text: 'OK', onPress: leave }],
+        tr('buddyHost.bookingEndedEarly'),
+        found.booking.travelerName ? tr('buddyHost.yourSessionHasBeenEndedNoteRecorded', { travelerName: found.booking.travelerName }) : tr('buddyHost.theBookingHasBeenEndedNoteRecorded'),
+        [{ text: tr('common.ok'), onPress: leave }],
       );
     } else if (res.error === 'invalid_transition') { const read = (await readActive()) !== undefined; if (loginEnded(account)) return; const { title, text, cancel } = whyNotEnded(read ? lastRead.current?.bookings.find((b) => b.id === found.booking.id)?.status ?? '' : undefined); // refused: read again, and say what is true
-      Alert.alert(title, `${text} ${DANGER}`, [{ text: 'OK' }, ...(cancel ? [{ text: 'Open the booking', onPress: () => openBooking(found) }] : []), callForHelp]);
-    } else if (res.error === 'report_not_stored' || res.error === 'exit_report_unconfirmed') { Alert.alert(res.error === 'exit_report_unconfirmed' ? 'Booking ended, report unconfirmed' : 'Booking ended, report not sent', bookingErrorCopy(res.error), [{ text: 'Not now', style: 'cancel', onPress: leave }, { text: 'Send it again', onPress: () => { void during('Ending the booking…', () => endNow(found, reason, detail)); } }]); } else {
-      Alert.alert(...changeNotice(res, 'Could not end booking', 'Please try again.', `Portava did not answer, so the booking may or may not have ended. You can end it again. ${DANGER}`));
+      Alert.alert(title, `${text} ${DANGER}`, [{ text: tr('common.ok') }, ...(cancel ? [{ text: tr('buddyHost.openTheBooking'), onPress: () => openBooking(found) }] : []), callForHelp]);
+    } else if (res.error === 'report_not_stored' || res.error === 'exit_report_unconfirmed') { Alert.alert(res.error === 'exit_report_unconfirmed' ? tr('buddyHost.bookingEndedReportUnconfirmed') : tr('buddyHost.bookingEndedReportNotSent'), bookingErrorCopy(res.error), [{ text: tr('common.notNow'), style: 'cancel', onPress: leave }, { text: tr('buddyHost.sendItAgain'), onPress: () => { void during(tr('buddyHost.endingTheBooking'), () => endNow(found, reason, detail)); } }]); } else {
+      Alert.alert(...changeNotice(res, tr('buddyHost.couldNotEndBooking'), tr('common.pleaseTryAgain'), tr('buddyHost.portavaDidNotAnswerSoBookingMay', { danger: DANGER })));
     }
   }
   const handleEndBooking = (reason: string, detail: string): Promise<void> => {
     const shown = endOpen ?? showNow();
     setEndOpen(null);
-    return during('Ending the booking…', async () => {
+    return during(tr('buddyHost.endingTheBooking'), async () => {
       const known = shown.account === currentAccountKey() ? shown.found : undefined;
       const found = known && sure(known) ? known : await requireBooking();
       if (!found) return;
       if (!hasBegun(found) || (sure(found) && found.booking.id === known?.booking.id)) { await endNow(found, reason, detail); return; }
-      askWhich('End this session?', found, ['No, do not end it', 'Yes, end it'], others(found).filter(hasBegun), (which) => { void during('Ending the booking…', () => endNow(which, reason, detail)); });
+      askWhich(tr('buddyHost.endThisSession2'), found, [tr('buddyHost.noDoNotEndIt'), tr('buddyHost.yesEndIt')], others(found).filter(hasBegun), (which) => { void during(tr('buddyHost.endingTheBooking'), () => endNow(which, reason, detail)); });
     });
   };
 
   function handleFlagUnpaidCash() {
     const shown = showNow();
     Alert.alert(
-      'Flag unpaid cash balance',
-      `This marks the cash payment as disputed. ${aboutShown(shown)}`,
+      tr('buddyHost.flagUnpaidCashBalance'),
+      tr('buddyHost.thisMarksCashPaymentDisputed', { aboutShown: aboutShown(shown) }),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Flag it',
+          text: tr('buddyHost.flagIt'),
           style: 'destructive',
-          onPress: () => sendAbout(shown, 'Flagging the unpaid balance…', async (found) => {
+          onPress: () => sendAbout(shown, tr('buddyHost.flaggingTheUnpaidBalance'), async (found) => {
             const account = currentAccountKey(), res = await confirmCashBalance(found.booking.id, false); if (loginEnded(account)) return; void readActive(); // it is a dispute now, and still the session of now
             if (res.ok && res.data?.disputed === false) {
-              Alert.alert('Saved, but no dispute opened', 'Your answer is saved. It did not open a dispute. Open the booking to see its status.');
+              Alert.alert(tr('buddyHost.savedButNoDisputeOpened'), tr('buddyHost.yourAnswerSavedDidNotOpenDispute'));
             } else if (res.ok) {
-              Alert.alert('Flagged', `The unpaid balance is now marked as disputed. It is about ${describeSafetyBooking(found)}.`);
+              Alert.alert(tr('buddyHost.flagged'), tr('buddyHost.theUnpaidBalanceNowMarkedDisputedAbout', { safetyBooking: describeSafetyBooking(found) }));
             } else {
-              Alert.alert(...changeNotice(res, 'Could not flag', 'Please try again.', 'Portava did not answer, so this may or may not have been saved. Open the booking to see its cash status.'));
+              Alert.alert(...changeNotice(res, tr('buddyHost.couldNotFlag'), tr('common.pleaseTryAgain'), tr('buddyHost.portavaDidNotAnswerSoMayMay3')));
             }
           }),
         },
@@ -346,18 +346,18 @@ export default function BuddySafetyTools() {
   function handleFlagExtraGuest() {
     const shown = showNow();
     Alert.alert(
-      'Flag unapproved extra guest',
-      `This files a report that an unapproved guest was present. ${aboutShown(shown)}`,
+      tr('buddyHost.flagUnapprovedExtraGuest'),
+      tr('buddyHost.thisFilesReportUnapprovedGuestPresent', { aboutShown: aboutShown(shown) }),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Flag it',
-          onPress: () => sendAbout(shown, 'Reporting the extra guest…', async (found) => {
-            const account = currentAccountKey(), res = await reportBooking(found.booking.id, { reason: 'Unapproved extra guest', details: 'Flagged from Safety Tools.' }); if (loginEnded(account)) return;
+          text: tr('buddyHost.flagIt'),
+          onPress: () => sendAbout(shown, tr('buddyHost.reportingTheExtraGuest'), async (found) => {
+            const account = currentAccountKey(), res = await reportBooking(found.booking.id, { reason: 'Unapproved extra guest', details: 'Flagged from Safety Tools.' }); if (loginEnded(account)) return; // i18n-ignore: the safety team reads both
             if (res.ok) {
-              Alert.alert('Flagged', `The unapproved guest has been reported. It is about ${describeSafetyBooking(found)}.`);
+              Alert.alert(tr('buddyHost.flagged'), tr('buddyHost.theUnapprovedGuestHasBeenReportedAbout', { safetyBooking: describeSafetyBooking(found) }));
             } else {
-              Alert.alert(...changeNotice(res, 'Could not flag', 'Please try again.', REPORT_AGAIN));
+              Alert.alert(...changeNotice(res, tr('buddyHost.couldNotFlag'), tr('common.pleaseTryAgain'), REPORT_AGAIN));
             }
           }),
         },
@@ -368,9 +368,9 @@ export default function BuddySafetyTools() {
   function handleContactSupport() {
     // Honest routing — there is no ticket system yet, so don't pretend one exists.
     Alert.alert(
-      'Contact Support',
-      'For booking problems, use "Report traveller" above — reports go straight to our safety team. For anything else, reach us at support@portava.app.',
-      [{ text: 'OK' }],
+      tr('buddyHost.contactSupport2'),
+      tr('buddyHost.forBookingProblemsUseReportTraveller'),
+      [{ text: tr('common.ok') }],
     );
   }
 
@@ -390,17 +390,17 @@ export default function BuddySafetyTools() {
   function chooseForAlert(list: Named[]): void {
     if (!inFront.current) { askOther(list); return; } // the answer can come after the person left: the list of this screen would not be seen
     setChoosing({
-      title: 'Which booking is it about?', about: 'Your alert has been sent. We send another one that names the booking you choose.', confirm: 'Send it', list,
+      title: tr('buddyHost.whichBookingAbout'), about: tr('buddyHost.yourAlertHasBeenSentWeSend'), confirm: tr('buddyHost.sendIt'), list,
       go: (which) => {
-        const alert = alertStarted('Sending an alert to our safety team…');
+        const alert = alertStarted(tr('buddyHost.sendingAlertOurSafetyTeam'));
         alertChanged(alert.id, { bookingId: which.booking.id });
-        void sendAlert(alert, () => feelUnsafe(which.booking.id), { chosen: true, otherwise: `It names ${describeSafetyBooking(which)}.` });
+        void sendAlert(alert, () => feelUnsafe(which.booking.id), { chosen: true, otherwise: tr('buddyHost.itNames3', { safetyBooking: describeSafetyBooking(which) }) });
       },
     });
   }
 
   async function notifySafetyTeam() {
-    const alert = alertStarted(bookingNow() ? 'Sending an alert to our safety team…' : 'Checking your booking, then sending your alert…');
+    const alert = alertStarted(bookingNow() ? tr('buddyHost.sendingAlertOurSafetyTeam') : tr('buddyHost.checkingBookingThenSendingAlert'));
     let goNow!: () => void;
     const hurry = new Promise<undefined>((go) => { goNow = () => go(undefined); });
     waitingAlerts.add(goNow);
@@ -409,10 +409,10 @@ export default function BuddySafetyTools() {
     waitingAlerts.delete(goNow); leaving.remove();
     // An alert that may name an earlier booking helps more than none. Nothing else is sent about a booking read long ago.
     const named = nameable(found ?? (found === undefined && lastRead.current?.account === alert.account ? pickSafetyBooking(lastRead.current?.bookings ?? [], Date.now()) : undefined)) ?? undefined;
-    alertChanged(alert.id, { bookingId: named?.booking.id, text: 'Sending an alert to our safety team…' });
+    alertChanged(alert.id, { bookingId: named?.booking.id, text: tr('buddyHost.sendingAlertOurSafetyTeam') });
     // Without a booking the server looks for the session itself, and stores the alert with it or without.
     await sendAlert(alert, () => (named ? feelUnsafe(named.booking.id, FROM_HERE, true) : feelUnsafe(null, FROM_HERE)), {
-      otherwise: named ? `It names ${describeSafetyBooking(named)}.${found === undefined ? ' We could not check your bookings just now, so it may name an earlier one.' : named.certain ? '' : ` ${NOT_SURE}`}` : `It names you, but no booking, because ${found === undefined ? 'we could not check your bookings just now' : 'we found no session'}.`,
+      otherwise: named ? tr('buddyHost.itNames', { safetyBooking: describeSafetyBooking(named), value: found === undefined ? ` ${tr('buddyHost.weCouldNotCheckBookingsJustNow')}` : named.certain ? '' : ` ${NOT_SURE}` }) : (found === undefined ? tr('buddyHost.itNamesButNoBookingBecauseWe3') : tr('buddyHost.itNamesButNoBookingBecauseWe4')),
       after: (about) => (about.bookingId === null ? notMet(bookingNow()) : ''),
       another: (about) => { const list = toChoose(about, named); return list.length ? [{ text: ANOTHER, onPress: () => chooseForAlert(list) }] : []; }, // decided now that the answer is here
     });
@@ -421,27 +421,27 @@ export default function BuddySafetyTools() {
   function handleEmergency() {
     const now = bookingNow(), asked = alertCount(), name = nameable(now); // read now: what is drawn may be older
     Alert.alert(
-      '🆘 Emergency',
-      'If you are in immediate danger, call local emergency services now.\n\n'
-        // Who is named is said before the press, when it is not surely a running session.
-        + (now === undefined || (now?.kind === 'running' && now.certain) ? '' : name ? `An alert would name ${describeSafetyBooking(name)}.${name.certain ? '' : ` ${NOT_SURE}`}\n\n`
-          : `We found no session here. Our server looks once more, and the answer tells you which booking the alert names, if there is one.${notMet(now)}\n\n`) + askAfterEarlier(idOf(now)),
+      tr('buddyHost.emergency'),
+      tr('buddyHost.ifImmediateDangerCallLocalEmergency', { value: (now === undefined || (now?.kind === 'running' && now.certain) ? '' : name ? `${tr('buddyHost.anAlertWouldName', { safetyBooking: describeSafetyBooking(name) })}${name.certain ? '' : ` ${NOT_SURE}`}\n\n`
+          : `${tr('buddyHost.weFoundNoSessionHere')}${notMet(now)}\n\n`), askAfterEarlier: askAfterEarlier(idOf(now)) }
+
+),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         callForHelp,
         // Two quick presses open this twice: the second must not send again without saying so.
-        { text: 'Notify safety team', style: 'destructive', onPress: () => (asked === alertCount() ? notifySafetyTeam() : handleEmergency()) },
+        { text: tr('buddyHost.notifySafetyTeam'), style: 'destructive', onPress: () => (asked === alertCount() ? notifySafetyTeam() : handleEmergency()) },
       ],
     );
   }
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <View style={[s.header, { paddingTop: insets.top + space.md }]}>
+      <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
         <Pressable onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <ArrowLeft size={20} color={color.onInk} />
         </Pressable>
-        <Text style={s.headerTitle}>Safety Tools</Text>
+        <Text style={s.headerTitle}>{tr('buddyHost.safetyTools2')}</Text>
       </View>
       <EmergencyStrip bookingId={bookingId} />
       {working && (
@@ -460,10 +460,10 @@ export default function BuddySafetyTools() {
           <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: space.md }}>
             <AlertTriangle size={20} color={color.warn} />
             <View style={{ flex: 1 }}>
-              <Text style={s.noteTitle}>During active bookings</Text>
+              <Text style={s.noteTitle}>{tr('buddyHost.duringActiveBookings')}</Text>
               <Text style={s.noteBody}>
-                These tools are here to protect you. Use them without hesitation if you feel unsafe.
-                No penalties apply when safety is the reason for ending a booking early.
+                {tr('buddyHost.theseToolsHereProtectUseThemWithout')
+}
               </Text>
             </View>
           </View>
@@ -475,60 +475,60 @@ export default function BuddySafetyTools() {
           onPress={handleEmergency}
           accessibilityState={{ busy: sending }}
           accessibilityRole="button"
-          accessibilityLabel="Emergency button"
+          accessibilityLabel={tr('buddyHost.emergencyButton')}
         >
           <PhoneCall size={24} color={color.onInk} />
           <View>
-            <Text style={emg.label}>Emergency</Text>
-            <Text style={emg.sub}>Tap if you are in immediate danger</Text>
+            <Text style={emg.label}>{tr('buddyHost.emergency2')}</Text>
+            <Text style={emg.sub}>{tr('buddyHost.tapIfImmediateDanger')}</Text>
           </View>
         </Pressable>
 
         {/* Primary safety actions */}
-        <Text style={s.sectionTitle}>Booking safety</Text>
+        <Text style={s.sectionTitle}>{tr('buddyHost.bookingSafety')}</Text>
         <View style={s.actionList}>
           <SafetyActionButton
             icon={StopCircle}
-            label="End booking early"
-            sub="Stop the current booking immediately. No penalty when safety-related."
+            label={tr('buddyHost.endBookingEarly')}
+            sub={tr('buddyHost.stopCurrentBookingImmediatelyNoPenalty')}
             accent={color.signal}
             onPress={() => setEndOpen(showNow())} disabled={working !== null}
           />
           <SafetyActionButton
             icon={Flag}
-            label="Report traveller"
-            sub="Report inappropriate behaviour, policy violations, or safety concerns."
+            label={tr('buddyHost.reportTraveller')}
+            sub={tr('buddyHost.reportInappropriateBehaviourPolicyViolations')}
             accent={color.signal}
             onPress={() => setReportOpen(showNow())} disabled={working !== null}
           />
         </View>
 
         {/* Financial safety */}
-        <Text style={[s.sectionTitle, { marginTop: space.xl }]}>Financial issues</Text>
+        <Text style={[s.sectionTitle, { marginTop: space.xl }]}>{tr('buddyHost.financialIssues')}</Text>
         <View style={s.actionList}>
           <SafetyActionButton
             icon={DollarSign}
-            label="Flag unpaid cash balance"
-            sub="Traveller hasn't paid the agreed cash amount. Marks the payment as disputed."
+            label={tr('buddyHost.flagUnpaidCashBalance')}
+            sub={tr('buddyHost.travellerHasntPaidAgreedCashAmountMarks')}
             accent={color.warn}
             onPress={handleFlagUnpaidCash} disabled={working !== null}
           />
           <SafetyActionButton
             icon={Users}
-            label="Flag unapproved extra guest"
-            sub="Traveller brought an extra person not agreed to in the booking."
+            label={tr('buddyHost.flagUnapprovedExtraGuest')}
+            sub={tr('buddyHost.travellerBroughtExtraPersonNotAgreed')}
             accent={color.warn}
             onPress={handleFlagExtraGuest} disabled={working !== null}
           />
         </View>
 
         {/* Support */}
-        <Text style={[s.sectionTitle, { marginTop: space.xl }]}>Get help</Text>
+        <Text style={[s.sectionTitle, { marginTop: space.xl }]}>{tr('buddyHost.getHelp')}</Text>
         <View style={s.actionList}>
           <SafetyActionButton
             icon={PhoneCall}
-            label="Contact support"
-            sub="How to reach our team."
+            label={tr('buddyHost.contactSupport')}
+            sub={tr('buddyHost.howReachOurTeam')}
             accent={color.deep}
             onPress={handleContactSupport}
           />
@@ -536,22 +536,22 @@ export default function BuddySafetyTools() {
 
         {/* Policy reminder */}
         <TravelCard style={{ padding: space.lg, marginTop: space.xl }}>
-          <Text style={s.policyTitle}>Buddy safety policy</Text>
+          <Text style={s.policyTitle}>{tr('buddyHost.buddySafetyPolicy')}</Text>
           <Text style={s.policyBody}>
-            {'• You have the right to end any booking that makes you feel unsafe.\n'}
-            {'• Reporting a traveller does not affect your Buddy rating.\n'}
-            {'• Unapproved adult or romantic service requests must be reported immediately.\n'}
-            {'• Safety reports go to our safety team.'}
+            {`• ${tr('buddyHost.youHaveRightEndAnyBookingMakes')}\n`}
+            {`• ${tr('buddyHost.reportingTravellerDoesNotAffectBuddy')}\n`}
+            {`• ${tr('buddyHost.unapprovedAdultRomanticServiceRequests')}\n`}
+            {`• ${tr('buddyHost.safetyReportsGoOurSafetyTeam')}`}
           </Text>
         </TravelCard>
       </ScrollView>
 
       <ReasonSheet
         visible={reportOpen !== null}
-        title="Report traveller" about={reportOpen ? aboutShown(reportOpen) : ''}
-        sub="Tell us what happened. This report is confidential and reviewed by our safety team."
+        title={tr('buddyHost.reportTraveller')} about={reportOpen ? aboutShown(reportOpen) : ''}
+        sub={tr('buddyHost.tellUsWhatHappenedReportConfidential')}
         reasons={REPORT_REASONS}
-        confirmLabel="Submit report"
+        confirmLabel={tr('buddyHost.submitReport')}
         confirmVariant="secondary"
         onClose={() => setReportOpen(null)}
         onConfirm={handleReport}
@@ -559,10 +559,10 @@ export default function BuddySafetyTools() {
 
       <ReasonSheet
         visible={endOpen !== null}
-        title="End booking early" about={endOpen ? aboutShown(endOpen) : ''}
-        sub="Please tell us why you're ending this booking. No penalties apply for safety reasons."
+        title={tr('buddyHost.endBookingEarly')} about={endOpen ? aboutShown(endOpen) : ''}
+        sub={tr('buddyHost.pleaseTellUsWhyYoureEndingBooking')}
         reasons={END_REASONS}
-        confirmLabel="End booking now"
+        confirmLabel={tr('buddyHost.endBookingNow')}
         confirmVariant="secondary"
         onClose={() => setEndOpen(null)}
         onConfirm={handleEndBooking}
@@ -571,8 +571,8 @@ export default function BuddySafetyTools() {
       {choosing && <ReasonSheet
         visible plain
         title={choosing.title} about={choosing.about}
-        sub="These are your bookings of about now, and the ones to come."
-        reasons={choosing.list.map(choice)}
+        sub={tr('buddyHost.theseBookingsAboutNowOnesCome')}
+        reasons={Object.fromEntries(choosing.list.map((b) => [choice(b), choice(b)]))}
         confirmLabel={choosing.confirm}
         confirmVariant="secondary"
         onClose={() => setChoosing(null)}

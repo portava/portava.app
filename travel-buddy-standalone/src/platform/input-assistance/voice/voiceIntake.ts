@@ -287,13 +287,13 @@ export async function voiceIntakeFromCapture(
     return {
       state: 'unavailable',
       reason: 'cloud_consent_required',
-      error: 'This voice option would send your recording to an online service, which needs your separate permission.',
+      error: tr('input.thisVoiceOptionWouldSendRecordingOnline2'),
     };
   }
   // OD-INPUT-5 "no raw-audio retention": a capture surface that cannot discard
   // its clip is not used.
   if (typeof capture.discard !== 'function') {
-    return { state: 'unavailable', reason: 'audio_retention_unsupported', error: 'This build cannot delete a recording after use, so it does not record.' };
+    return { state: 'unavailable', reason: 'audio_retention_unsupported', error: tr('input.thisBuildCannotDeleteRecordingAfter') };
   }
   const discard = capture.discard.bind(capture);
 
@@ -301,7 +301,7 @@ export async function voiceIntakeFromCapture(
     return {
       state: 'unavailable',
       reason: port.providerId === NO_TRANSCRIPTION_PROVIDER.providerId ? 'no_provider' : 'provider_error',
-      error: `Speech-to-text is not available (provider: ${port.providerId}).`,
+      error: tr('input.speechTextNotAvailableProvider', { providerId: port.providerId }),
     };
   }
 
@@ -315,15 +315,15 @@ export async function voiceIntakeFromCapture(
     } catch {
       // Cancelling a failed capture must not mask the original failure.
     }
-    return { state: 'unavailable', reason: 'capture_failed', error: 'Recording failed.' };
+    return { state: 'unavailable', reason: 'capture_failed', error: tr('input.recordingFailed') };
   }
-  if (!audio) return { state: 'unavailable', reason: 'capture_failed', error: 'No audio was captured.' };
+  if (!audio) return { state: 'unavailable', reason: 'capture_failed', error: tr('input.noAudioWasCaptured') };
 
   let outcome: TranscriptionOutcome;
   try {
     outcome = await port.transcribe({ audio, language: opts.language ?? null });
   } catch {
-    outcome = { ok: false, unavailable: true, reason: 'provider_error', error: 'Speech-to-text failed.' };
+    outcome = { ok: false, unavailable: true, reason: 'provider_error', error: tr('input.speechToTextFailed') };
   } finally {
     // The clip is deleted after EVERY transcription, success or failure.
     try {
@@ -347,7 +347,7 @@ export async function voiceIntakeFromCapture(
 // builder and refusals. The accepted text is what the field receives; from
 // there it is ordinary typed text in the ordinary pipeline.
 import { resolveSpeechRecognizer, type SpeechRecognizerPort } from './speechRecognizer.ts';
-import type { TranscriptionOutcome } from './transcriptionPort.ts';
+import type { TranscriptionOutcome } from './transcriptionPort.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface DictationDeps {
   recognizer?: SpeechRecognizerPort;
@@ -372,13 +372,13 @@ export async function dictateIntoField(opts: VoiceIntakeOptions, deps: Dictation
       state: 'unavailable',
       reason: recognizer.providerId === 'none' ? 'no_provider' : 'provider_error',
       error: recognizer.providerId === 'none'
-        ? 'Voice input isn’t available on this build yet — it needs a speech recognizer the app doesn’t include.'
-        : 'Speech recognition isn’t available on this device right now.',
+        ? tr('input.voiceInputIsntAvailableBuildYetNeeds')
+        : tr('input.speechRecognitionIsntAvailableDevice'),
     };
   }
   const outcome = await recognizer
     .recognizeOnce({ language: opts.language ?? null, signal: deps.signal, onPartial: deps.onPartial })
-    .catch((): TranscriptionOutcome => ({ ok: false, unavailable: false, reason: 'provider_error', error: 'Speech recognition stopped unexpectedly.' }));
+    .catch((): TranscriptionOutcome => ({ ok: false, unavailable: false, reason: 'provider_error', error: tr('input.speechRecognitionStoppedUnexpectedly') }));
   if (!outcome.ok) return { state: 'unavailable', reason: outcome.reason, error: outcome.error };
   return voiceIntakeRequest(outcome.result, opts);
 }

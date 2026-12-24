@@ -32,13 +32,13 @@ import { KeyboardSafeView } from '../src/components/ui/KeyboardSafeView.tsx';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
 import { NavBarFiller } from '../src/hooks/useNavBarCollapse';
 import {
-  Bookmark, FolderPlus, Folder, Trash2, X, ChevronRight,
-  ChevronLeft, MapPin, User, Image as ImageIcon, Hash, CalendarDays,
-  Pencil, ChevronRight as NavArrow, BookmarkX,
-} from 'lucide-react-native';
+  Bookmark, FolderPlus, Folder, Trash2, X,
+  MapPin, User, Image as ImageIcon, Hash, CalendarDays,
+  Pencil, BookmarkX,
+} from 'lucide-react-native'; import { ChevronRight, ChevronLeft, ChevronRight as NavArrow } from '../src/components/icons/directional'; import { codeText, tr, withoutMarks } from '../src/i18n/index.ts'; import { collectionName } from '../src/lib/collectionName.ts';
 
 // ── Suggested starter collections ────────────────────────────────────────────
-const STARTER_SUGGESTIONS = ['Food', 'Nightlife', 'Beaches', 'Hidden Gems', 'Future Trips'];
+const STARTER_SUGGESTIONS = [tr('posts.food'), tr('posts.nightlife'), tr('posts.beaches'), tr('posts.hiddenGems'), tr('posts.futureTrips')].map(withoutMarks); // stored as names
 
 // ── Entity type icon ──────────────────────────────────────────────────────────
 function EntityIcon({ type, size = 14 }: { type: string; size?: number }) {
@@ -98,9 +98,9 @@ function CollectionCard({ col, onPress, onDelete, onRename, deleting }: Collecti
           <Folder size={28} color={color.signal} />
         </View>
         <View style={s.colCardBody}>
-          <Text style={s.colName} numberOfLines={1}>{col.name}</Text>
+          <Text style={s.colName} numberOfLines={1}>{collectionName(col)}</Text>
           <Text style={s.colMeta}>
-            {col.itemCount} {col.itemCount === 1 ? 'item' : 'items'}
+            {tr('posts.items', { count: col.itemCount })}
           </Text>
         </View>
       </Pressable>
@@ -111,7 +111,7 @@ function CollectionCard({ col, onPress, onDelete, onRename, deleting }: Collecti
             onPress={onRename} accessibilityRole="button"
             style={s.actionBtn}
             disabled={deleting}
-            accessibilityLabel={`Rename ${col.name}`}
+            accessibilityLabel={tr('posts.rename', { name: col.name })}
           >
             <Pencil size={14} color={color.mute} />
           </Pressable>
@@ -122,7 +122,7 @@ function CollectionCard({ col, onPress, onDelete, onRename, deleting }: Collecti
             onPress={() => { onDelete(); }} accessibilityRole="button"
             style={s.actionBtn}
             disabled={deleting}
-            accessibilityLabel={`Delete ${col.name}`}
+            accessibilityLabel={tr('posts.delete2', { name: col.name })}
           >
             {deleting ? <ActivityIndicator size="small" color={color.mute} /> : <Trash2 size={14} color={color.mute} />}
           </Pressable>
@@ -163,8 +163,8 @@ function CollectionItemRow({ item, onOrganize }: { item: CollectionItem; onOrgan
   const dest = routeForItem(item);
   const isPlace = item.entityType === 'place';
   const title = item.entityType === 'hashtag' ? (dest ? `#${item.hashtagSlug}` : null) : item.title?.trim() || null;
-  const missingLabel = item.entityType === 'event' ? 'Event unavailable' : isPlace ? 'Place unavailable'
-    : item.entityType === 'gem' ? 'Gem unavailable' : item.entityType === 'hashtag' ? 'Hashtag unavailable' : item.entityId.slice(0, 8);
+  const missingLabel = item.entityType === 'event' ? tr('posts.eventUnavailable') : isPlace ? tr('posts.placeUnavailable')
+    : item.entityType === 'gem' ? tr('posts.gemUnavailable') : item.entityType === 'hashtag' ? tr('posts.hashtagUnavailable') : item.entityId.slice(0, 8);
   const inner = (
     <View style={s.itemRow}>
       {isPlace ? (
@@ -178,7 +178,7 @@ function CollectionItemRow({ item, onOrganize }: { item: CollectionItem; onOrgan
         <Text style={s.itemTitle} numberOfLines={1}>
           {title ?? missingLabel}
         </Text>
-        <Text style={s.itemMeta}>{isPlace ? 'Place' : item.entityType}</Text>
+        <Text style={s.itemMeta}>{isPlace ? tr('posts.place') : codeText(item.entityType)}</Text>
       </View>
       {dest ? <NavArrow size={14} color={color.faint} /> : null}
     </View>
@@ -191,7 +191,7 @@ function CollectionItemRow({ item, onOrganize }: { item: CollectionItem; onOrgan
           {inner}
         </Pressable>
       ) : <View style={{ flex: 1 }}>{inner}</View>}
-      <Pressable onPress={() => onOrganize(item)} style={s.actionBtn} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Add ${title ?? 'item'} to collection`}>
+      <Pressable onPress={() => onOrganize(item)} style={s.actionBtn} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr('posts.addToCollection2', { title: title ?? tr('posts.item') })}>
         <FolderPlus size={20} color={color.deep} />
       </Pressable>
     </View>
@@ -259,12 +259,12 @@ function CollectionItemsView({ collection, onBack, onOrganize, revision }: Colle
 
   const subHeader = (
     <View style={s.subHeader}>
-      <Pressable onPress={onBack} style={s.backBtn} hitSlop={8} accessibilityLabel="Back to collections">
+      <Pressable onPress={onBack} style={s.backBtn} hitSlop={8} accessibilityLabel={tr('posts.backToCollections')}>
         <ChevronLeft size={22} color={color.ink} />
       </Pressable>
-      <Text style={s.subHeaderTitle} numberOfLines={1}>{collection.name}</Text>
+      <Text style={s.subHeaderTitle} numberOfLines={1}>{collectionName(collection)}</Text>
       <Text style={s.subHeaderMeta}>
-        {collection.itemCount} {collection.itemCount === 1 ? 'item' : 'items'}
+        {tr('posts.items', { count: collection.itemCount })}
       </Text>
     </View>
   );
@@ -279,15 +279,15 @@ function CollectionItemsView({ collection, onBack, onOrganize, revision }: Colle
       ) : loadFailed ? (
         <View style={{ flex: 1 }}>
           {subHeader}
-          <ErrorState message="This collection could not be loaded. Please try again." onRetry={() => void load()} />
+          <ErrorState message={tr('posts.thisCollectionCouldNotLoadedPleaseTry')} onRetry={() => void load()} />
         </View>
       ) : items.length === 0 ? (
         <View style={{ flex: 1 }}>
           {subHeader}
           <EmptyState
             icon={BookmarkX}
-            title="Nothing saved here yet"
-            description="Tap the bookmark icon on posts, places, and more to add items."
+            title={tr('posts.nothingSavedHereYet')}
+            description={tr('posts.tapBookmarkIconPostsPlacesMoreAdd')}
           />
         </View>
       ) : (
@@ -304,7 +304,7 @@ function CollectionItemsView({ collection, onBack, onOrganize, revision }: Colle
           ListHeaderComponent={subHeader}
           ListFooterComponent={
             <>
-              {moreFailed ? <ErrorState message="More saved items could not be loaded." onRetry={() => void loadMore()} /> : null}
+              {moreFailed ? <ErrorState message={tr('posts.moreSavedItemsCouldNotLoaded')} onRetry={() => void loadMore()} /> : null}
               {loadingMore ? (
                 <View style={{ paddingVertical: space.lg, alignItems: 'center' }}>
                   <ActivityIndicator color={color.signal} />
@@ -348,7 +348,7 @@ function CreateCollectionModal({
     busy.current = false;
     setLoading(false);
     if (col) { setName(''); onCreated(col); }
-    else setError('Couldn’t create this collection. Try again.');
+    else setError(tr('posts.couldntCreateCollectionTryAgain'));
   };
 
   const suggestions = STARTER_SUGGESTIONS.filter((n) => !existingNames.includes(n));
@@ -359,8 +359,8 @@ function CreateCollectionModal({
       <KeyboardSafeView contentContainerStyle={s.modalContainer}>
       <View style={s.modalBox}>
         <View style={s.modalHeader}>
-          <Text style={s.modalTitle}>New collection</Text>
-          <Pressable onPress={onClose} hitSlop={8} accessibilityLabel="Close new collection">
+          <Text style={s.modalTitle}>{tr('posts.newCollection')}</Text>
+          <Pressable onPress={onClose} hitSlop={8} accessibilityLabel={tr('posts.closeNewCollection')}>
             <X size={20} color={color.ink} />
           </Pressable>
         </View>
@@ -369,7 +369,7 @@ function CreateCollectionModal({
           value={name}
           editable={!loading}
           onChangeText={setName}
-          placeholder="Collection name"
+          placeholder={tr('posts.collectionName')}
           placeholderTextColor={color.faint}
           autoFocus
           maxLength={120}
@@ -388,7 +388,7 @@ function CreateCollectionModal({
         {error ? <Text accessibilityRole="alert" style={{ color: color.signal }}>{error}</Text> : null}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Create"
+          accessibilityLabel={tr('common.create')}
           accessibilityState={{ busy: Boolean(loading) }}
           style={[s.modalConfirm, (!name.trim() || loading) && s.btnDisabled]}
           onPress={handleCreate}
@@ -396,7 +396,7 @@ function CreateCollectionModal({
         >
           {loading
             ? <ActivityIndicator size="small" color={color.onInk} />
-            : <Text style={s.modalConfirmText}>Create</Text>
+            : <Text style={s.modalConfirmText}>{tr('common.create')}</Text>
           }
         </Pressable>
       </View>
@@ -431,7 +431,7 @@ function RenameCollectionModal({ collection, onClose, onRenamed }: RenameCollect
     busy.current = false;
     setLoading(false);
     if (updated) onRenamed(updated);
-    else setError('Couldn’t rename this collection. Try again.');
+    else setError(tr('posts.couldntRenameCollectionTryAgain'));
   };
 
   return (
@@ -440,8 +440,8 @@ function RenameCollectionModal({ collection, onClose, onRenamed }: RenameCollect
       <KeyboardSafeView contentContainerStyle={s.modalContainer}>
       <View style={s.modalBox}>
         <View style={s.modalHeader}>
-          <Text style={s.modalTitle}>Rename collection</Text>
-          <Pressable onPress={onClose} hitSlop={8} accessibilityLabel="Close rename collection">
+          <Text style={s.modalTitle}>{tr('posts.renameCollection')}</Text>
+          <Pressable onPress={onClose} hitSlop={8} accessibilityLabel={tr('posts.closeRenameCollection')}>
             <X size={20} color={color.ink} />
           </Pressable>
         </View>
@@ -450,7 +450,7 @@ function RenameCollectionModal({ collection, onClose, onRenamed }: RenameCollect
           value={name}
           editable={!loading}
           onChangeText={setName}
-          placeholder="Collection name"
+          placeholder={tr('posts.collectionName')}
           placeholderTextColor={color.faint}
           autoFocus
           maxLength={120}
@@ -461,7 +461,7 @@ function RenameCollectionModal({ collection, onClose, onRenamed }: RenameCollect
         {error ? <Text accessibilityRole="alert" style={{ color: color.signal }}>{error}</Text> : null}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Save"
+          accessibilityLabel={tr('common.save')}
           accessibilityState={{ busy: Boolean(loading) }}
           style={[s.modalConfirm, (!name.trim() || loading || name.trim() === collection?.name) && s.btnDisabled]}
           onPress={handleRename}
@@ -469,7 +469,7 @@ function RenameCollectionModal({ collection, onClose, onRenamed }: RenameCollect
         >
           {loading
             ? <ActivityIndicator size="small" color={color.onInk} />
-            : <Text style={s.modalConfirmText}>Save</Text>
+            : <Text style={s.modalConfirmText}>{tr('common.save')}</Text>
           }
         </Pressable>
       </View>
@@ -487,11 +487,11 @@ function SavedPeopleEntry() {
       style={s.newCollectionRow}
       onPress={() => router.push('/saved-people' as never)}
       accessibilityRole="button"
-      accessibilityLabel="Saved people"
+      accessibilityLabel={tr('posts.savedPeople')}
       testID="saved-people-entry"
     >
       <User size={18} color={color.deep} />
-      <Text style={s.newCollectionText}>Saved people</Text>
+      <Text style={s.newCollectionText}>{tr('posts.savedPeople')}</Text>
       <View style={{ flex: 1 }} />
       <ChevronRight size={16} color={color.mute} />
     </Pressable>
@@ -508,11 +508,11 @@ function SavedPostsEntry({ onPress }: { onPress: () => void }) {
       style={s.newCollectionRow}
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel="Saved posts"
+      accessibilityLabel={tr('posts.savedPosts')}
       testID="saved-posts-entry"
     >
       <ImageIcon size={18} color={color.deep} />
-      <Text style={s.newCollectionText}>Saved posts</Text>
+      <Text style={s.newCollectionText}>{tr('posts.savedPosts')}</Text>
       <View style={{ flex: 1 }} />
       <ChevronRight size={16} color={color.mute} />
     </Pressable>
@@ -596,7 +596,7 @@ function SavedForViewer() {
     pendingDeletes.current.delete(col.id);
     setDeleting(new Set(pendingDeletes.current));
     if (ok) setCollections(previous => previous.filter(item => item.id !== col.id));
-    else showError('Couldn’t delete this collection. Try again.');
+    else showError(tr('posts.couldntDeleteCollectionTryAgain'));
   }, [showError]);
 
   const handleRenamed = useCallback((updated: Collection) => {
@@ -624,7 +624,7 @@ function SavedForViewer() {
         />
       ) : (
         <>
-          <AppHeader variant="detail" title="Saved" onBack={router.back} />
+          <AppHeader variant="detail" title={tr('posts.saved')} onBack={router.back} />
           {loading ? (
             <View style={{ flex: 1 }}>
               <View style={s.center}><ActivityIndicator color={color.signal} /></View>
@@ -635,15 +635,15 @@ function SavedForViewer() {
               onScroll={navBarScrollHandler}
               scrollEventThrottle={16}
             >
-              <Pressable style={s.newCollectionRow} accessibilityRole="button" accessibilityLabel="Saved places" onPress={() => router.push('/saved-places' as never)}>
-                <MapPin size={18} color={color.deep} /><Text style={s.newCollectionText}>Saved places</Text>
+              <Pressable style={s.newCollectionRow} accessibilityRole="button" accessibilityLabel={tr('posts.savedPlaces')} onPress={() => router.push('/saved-places' as never)}>
+                <MapPin size={18} color={color.deep} /><Text style={s.newCollectionText}>{tr('posts.savedPlaces')}</Text>
               </Pressable>
               <SavedPeopleEntry />
               <SavedPostsEntry onPress={() => setSavedPostsOpen(true)} />
-              <Pressable style={s.newCollectionRow} accessibilityRole="button" accessibilityLabel="Saved gems" onPress={() => setSavedGemsOpen(true)}><Bookmark size={18} color={color.deep} /><Text style={s.newCollectionText}>Saved gems</Text></Pressable>
+              <Pressable style={s.newCollectionRow} accessibilityRole="button" accessibilityLabel={tr('posts.savedGems')} onPress={() => setSavedGemsOpen(true)}><Bookmark size={18} color={color.deep} /><Text style={s.newCollectionText}>{tr('posts.savedGems')}</Text></Pressable>
               {/* Not the empty state: its starter chips would make duplicates of collections that exist. */}
               <View testID="collections-load-error">
-                <ErrorState message="Your collections could not be loaded. They are still saved." onRetry={() => void load()} />
+                <ErrorState message={tr('posts.yourCollectionsCouldNotLoadedTheyStill')} onRetry={() => void load()} />
               </View>
               <NavBarFiller />
             </ScrollView>
@@ -653,19 +653,19 @@ function SavedForViewer() {
               onScroll={navBarScrollHandler}
               scrollEventThrottle={16}
             >
-              <Pressable style={s.newCollectionRow} accessibilityRole="button" accessibilityLabel="Saved places" onPress={() => router.push('/saved-places' as never)}>
-                <MapPin size={18} color={color.deep} /><Text style={s.newCollectionText}>Saved places</Text>
+              <Pressable style={s.newCollectionRow} accessibilityRole="button" accessibilityLabel={tr('posts.savedPlaces')} onPress={() => router.push('/saved-places' as never)}>
+                <MapPin size={18} color={color.deep} /><Text style={s.newCollectionText}>{tr('posts.savedPlaces')}</Text>
               </Pressable>
               <SavedPeopleEntry />
               <SavedPostsEntry onPress={() => setSavedPostsOpen(true)} />
-              <Pressable style={s.newCollectionRow} accessibilityRole="button" accessibilityLabel="Saved gems" onPress={() => setSavedGemsOpen(true)}><Bookmark size={18} color={color.deep} /><Text style={s.newCollectionText}>Saved gems</Text></Pressable>
+              <Pressable style={s.newCollectionRow} accessibilityRole="button" accessibilityLabel={tr('posts.savedGems')} onPress={() => setSavedGemsOpen(true)}><Bookmark size={18} color={color.deep} /><Text style={s.newCollectionText}>{tr('posts.savedGems')}</Text></Pressable>
               <EmptyState
                 icon={Bookmark}
-                title="No collections yet"
-                description="Saved places, posts, gems and people are listed above. Save places, events, and more into collections — they'll appear here."
-                primaryAction={{ label: 'Create a collection', onPress: () => { setCreateName(''); setCreateOpen(true); } }}
+                title={tr('posts.noCollectionsYet')}
+                description={tr('posts.savedPlacesPostsGemsPeopleListedAbove')}
+                primaryAction={{ label: tr('posts.createACollection'), onPress: () => { setCreateName(''); setCreateOpen(true); } }}
               />
-              <Text style={s.suggestLabel}>Starter ideas</Text>
+              <Text style={s.suggestLabel}>{tr('posts.starterIdeas')}</Text>
               <View style={s.suggestRow}>
                 {STARTER_SUGGESTIONS.map((name) => (
                   <Pressable
@@ -688,15 +688,15 @@ function SavedForViewer() {
               scrollEventThrottle={16}
               ListHeaderComponent={
                 <>
-                      <Pressable style={s.newCollectionRow} accessibilityRole="button" accessibilityLabel="Saved places" onPress={() => router.push('/saved-places' as never)}>
-                <MapPin size={18} color={color.deep} /><Text style={s.newCollectionText}>Saved places</Text>
+                      <Pressable style={s.newCollectionRow} accessibilityRole="button" accessibilityLabel={tr('posts.savedPlaces')} onPress={() => router.push('/saved-places' as never)}>
+                <MapPin size={18} color={color.deep} /><Text style={s.newCollectionText}>{tr('posts.savedPlaces')}</Text>
               </Pressable>
               <SavedPeopleEntry />
                   <SavedPostsEntry onPress={() => setSavedPostsOpen(true)} />
-              <Pressable style={s.newCollectionRow} accessibilityRole="button" accessibilityLabel="Saved gems" onPress={() => setSavedGemsOpen(true)}><Bookmark size={18} color={color.deep} /><Text style={s.newCollectionText}>Saved gems</Text></Pressable>
+              <Pressable style={s.newCollectionRow} accessibilityRole="button" accessibilityLabel={tr('posts.savedGems')} onPress={() => setSavedGemsOpen(true)}><Bookmark size={18} color={color.deep} /><Text style={s.newCollectionText}>{tr('posts.savedGems')}</Text></Pressable>
                   <Pressable style={s.newCollectionRow} onPress={() => { setCreateName(''); setCreateOpen(true); }}>
                     <FolderPlus size={18} color={color.deep} />
-                    <Text style={s.newCollectionText}>New collection</Text>
+                    <Text style={s.newCollectionText}>{tr('posts.newCollection')}</Text>
                   </Pressable>
                 </>
               }

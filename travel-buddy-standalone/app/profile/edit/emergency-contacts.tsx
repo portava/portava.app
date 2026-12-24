@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
+import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView'; import { ltrInput } from '../../../src/i18n/direction'; import { ltrText, tr } from '../../../src/i18n';
 import { Phone, Mail, User, Plus, Trash2, Edit2, ShieldCheck, X } from 'lucide-react-native';
 import { AppHeader } from '../../../src/components/ui/AppHeader';
 import { ErrorState } from '../../../src/components/ui/ErrorState';
@@ -26,7 +26,7 @@ import {
 } from '../../../src/services/emergencyContacts';
 import { useSession } from '../../../src/context/SessionContext';
 import { useNavBarScrollHandler } from '../../../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../../../src/hooks/useNavBarCollapse';
+import { NavBarFiller } from '../../../src/hooks/useNavBarCollapse'; import { latinDigits } from '../../../src/i18n/index.ts';
 
 // ── Empty state ───────────────────────────────────────────────────────────────
 
@@ -34,13 +34,13 @@ function EmptyState({ onAdd }: { onAdd: () => void }) {
   return (
     <View style={styles.empty}>
       <ShieldCheck size={36} color={color.mute} />
-      <Text style={styles.emptyTitle}>No emergency contacts yet</Text>
+      <Text style={styles.emptyTitle}>{tr('safety.noEmergencyContactsYet')}</Text>
       <Text style={styles.emptyBody}>
-        Save contact details for your own reference. Safe Return cannot alert people from this list.
+        {tr('safety.saveContactDetailsOwnReferenceSafeReturn')}
       </Text>
       <Pressable style={styles.emptyBtn} onPress={onAdd}>
         <Plus size={15} color={color.onInk} />
-        <Text style={styles.emptyBtnText}>Add a contact</Text>
+        <Text style={styles.emptyBtnText}>{tr('safety.addAContact')}</Text>
       </Pressable>
     </View>
   );
@@ -69,13 +69,13 @@ function ContactRow({
           {contact.phone ? (
             <View style={styles.metaItem}>
               <Phone size={11} color={color.mute} />
-              <Text style={styles.metaText}>{contact.phone}</Text>
+              <Text style={styles.metaText}>{ltrText(contact.phone)}</Text>
             </View>
           ) : null}
           {contact.email ? (
             <View style={styles.metaItem}>
               <Mail size={11} color={color.mute} />
-              <Text style={styles.metaText}>{contact.email}</Text>
+              <Text style={styles.metaText}>{ltrText(contact.email)}</Text>
             </View>
           ) : null}
         </View>
@@ -86,7 +86,7 @@ function ContactRow({
           onPress={() => onEdit(contact)}
           hitSlop={8}
           accessibilityRole="button"
-          accessibilityLabel={`Edit ${contact.name}`}
+          accessibilityLabel={tr('safety.edit', { name: contact.name })}
         >
           <Edit2 size={15} color={color.deep} />
         </Pressable>
@@ -95,7 +95,7 @@ function ContactRow({
           onPress={() => onDelete(contact)}
           hitSlop={8}
           accessibilityRole="button"
-          accessibilityLabel={`Delete ${contact.name}`}
+          accessibilityLabel={tr('safety.delete', { name: contact.name })}
         >
           <Trash2 size={15} color={color.signal} />
         </Pressable>
@@ -154,7 +154,7 @@ function EditModal({
 
   function handleSave() {
     if (!form.name.trim()) {
-      Alert.alert('Name required', 'Please enter a name for this contact.');
+      Alert.alert(tr('safety.nameRequired'), tr('safety.pleaseEnterNameContact'));
       return;
     }
     onSave(form);
@@ -164,29 +164,29 @@ function EditModal({
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <KeyboardSafeScrollView offset={insets.top} style={{ backgroundColor: color.paper }}>
         <View style={styles.modalHeader}>
-          <Pressable onPress={onClose} hitSlop={8} accessibilityRole="button" accessibilityLabel="Close">
+          <Pressable onPress={onClose} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr('common.close')}>
             <X size={20} color={color.ink} />
           </Pressable>
-          <Text style={styles.modalTitle}>{editing ? 'Edit contact' : 'Add contact'}</Text>
+          <Text style={styles.modalTitle}>{editing ? tr('safety.editContact') : tr('safety.addContact')}</Text>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Save"
+            accessibilityLabel={tr('common.save')}
             accessibilityState={{ busy: Boolean(saving) }}
             onPress={handleSave} disabled={saving} hitSlop={8}>
             {saving
               ? <ActivityIndicator size="small" color={color.deep} />
-              : <Text style={styles.modalSave}>Save</Text>}
+              : <Text style={styles.modalSave}>{tr('common.save')}</Text>}
           </Pressable>
         </View>
 
         <ScrollView contentContainerStyle={styles.modalBody} keyboardShouldPersistTaps="handled">
           <View style={styles.field}>
-            <Text style={styles.fieldLabel}>Name *</Text>
+            <Text style={styles.fieldLabel}>{tr('safety.name')}</Text>
             <TextInput
               style={styles.input}
               value={form.name}
               onChangeText={(v) => field('name', v)}
-              placeholder="Full name"
+              placeholder={tr('safety.fullName')}
               placeholderTextColor={color.faint}
               maxLength={200}
               autoCapitalize="words"
@@ -194,23 +194,23 @@ function EditModal({
           </View>
 
           <View style={styles.field}>
-            <Text style={styles.fieldLabel}>Label (optional)</Text>
+            <Text style={styles.fieldLabel}>{tr('safety.labelOptional')}</Text>
             <TextInput
               style={styles.input}
               value={form.label}
               onChangeText={(v) => field('label', v)}
-              placeholder="e.g. Partner, Mum, Best friend"
+              placeholder={tr('safety.eGPartnerMumBestFriend')}
               placeholderTextColor={color.faint}
               maxLength={100}
             />
           </View>
 
           <View style={styles.field}>
-            <Text style={styles.fieldLabel}>Phone (optional)</Text>
+            <Text style={styles.fieldLabel}>{tr('safety.phoneOptional')}</Text>
             <TextInput
-              style={styles.input}
+              style={[styles.input, ltrInput()]}
               value={form.phone}
-              onChangeText={(v) => field('phone', v)}
+              onChangeText={(v) => field('phone', latinDigits(v))}
               placeholder="+1 555 000 0000"
               placeholderTextColor={color.faint}
               keyboardType="phone-pad"
@@ -219,12 +219,12 @@ function EditModal({
           </View>
 
           <View style={styles.field}>
-            <Text style={styles.fieldLabel}>Email (optional)</Text>
+            <Text style={styles.fieldLabel}>{tr('safety.emailOptional')}</Text>
             <TextInput
-              style={styles.input}
+              style={[styles.input, ltrInput()]}
               value={form.email}
               onChangeText={(v) => field('email', v)}
-              placeholder="contact@example.com"
+              placeholder={tr('safety.contactExampleCom')}
               placeholderTextColor={color.faint}
               keyboardType="email-address"
               autoCapitalize="none"
@@ -233,7 +233,7 @@ function EditModal({
           </View>
 
           <View style={styles.field}>
-            <Text style={styles.methodNote}>Saving a number or email does not enable alerts. Choose in-app contacts in Safe Return setup.</Text>
+            <Text style={styles.methodNote}>{tr('safety.savingNumberEmailDoesNotEnableAlerts')}</Text>
           </View>
         </ScrollView>
       </KeyboardSafeScrollView>
@@ -280,18 +280,18 @@ export default function EmergencyContactsScreen() {
 
   function handleDelete(c: EmergencyContact) {
     Alert.alert(
-      `Remove ${c.name}?`,
-      'This removes their saved details. It does not change any Safe Return timer.',
+      tr('safety.remove', { name: c.name }),
+      tr('safety.thisRemovesTheirSavedDetailsDoesNot'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Remove', style: 'destructive',
+          text: tr('common.remove'), style: 'destructive',
           onPress: async () => {
             const res = await deleteEmergencyContact(c.id);
             if (res.ok) {
               setContacts((prev) => prev.filter((x) => x.id !== c.id));
             } else {
-              Alert.alert('Error', 'Could not remove contact. Try again.');
+              Alert.alert(tr('common.error'), tr('safety.couldNotRemoveContactTryAgain'));
             }
           },
         },
@@ -316,7 +316,7 @@ export default function EmergencyContactsScreen() {
           setContacts((prev) => prev.map((c) => c.id === editing.id ? res.contact! : c));
           setModalOpen(false);
         } else {
-          Alert.alert('Error', 'Could not save contact. Check the details and your connection, then try again.');
+          Alert.alert(tr('common.error'), tr('safety.couldNotSaveContactCheckDetailsConnection'));
         }
       } else {
         const res = await addEmergencyContact({
@@ -331,7 +331,7 @@ export default function EmergencyContactsScreen() {
           setContacts((prev) => [...prev, res.contact!]);
           setModalOpen(false);
         } else {
-          Alert.alert('Error', 'Could not add contact. Check the details and your connection, then try again.');
+          Alert.alert(tr('common.error'), tr('safety.couldNotAddContactCheckDetailsConnection'));
         }
       }
     } finally {
@@ -344,10 +344,10 @@ export default function EmergencyContactsScreen() {
     <View style={styles.root}>
       <AppHeader
         variant="detail"
-        title="Emergency Contacts"
+        title={tr('safety.emergencyContacts')}
         onBack={router.back}
         rightActions={contacts.length > 0 && contacts.length < 10 ? [
-          { icon: <Plus size={18} color={color.deep} />, onPress: openAdd, accessibilityLabel: 'Add emergency contact' },
+          { icon: <Plus size={18} color={color.deep} />, onPress: openAdd, accessibilityLabel: tr('safety.addEmergencyContact') },
         ] : []}
       />
 
@@ -357,7 +357,7 @@ export default function EmergencyContactsScreen() {
         </View>
       ) : loadFailed ? (
         <View style={styles.center}>
-          <ErrorState message="Your emergency contacts could not be loaded. Nothing you saved was changed." onRetry={() => { void load(); }} />
+          <ErrorState message={tr('safety.yourEmergencyContactsCouldNotLoaded')} onRetry={() => { void load(); }} />
         </View>
       ) : contacts.length === 0 ? (
         <EmptyState onAdd={openAdd} />
@@ -369,7 +369,7 @@ export default function EmergencyContactsScreen() {
           scrollEventThrottle={16}
         >
           <Text style={styles.hint}>
-            Safe Return cannot alert people from this list. Choose in-app contacts when setting up your timer.
+            {tr('safety.safeReturnCannotAlertPeopleFromList')}
           </Text>
 
           {contacts.map((c) => (
@@ -379,12 +379,12 @@ export default function EmergencyContactsScreen() {
           {contacts.length < 10 && (
             <Pressable style={styles.addRowBtn} onPress={openAdd}>
               <Plus size={15} color={color.deep} />
-              <Text style={styles.addRowText}>Add another contact</Text>
+              <Text style={styles.addRowText}>{tr('safety.addAnotherContact')}</Text>
             </Pressable>
           )}
 
           {contacts.length >= 10 && (
-            <Text style={styles.limitNote}>Maximum 10 contacts reached.</Text>
+            <Text style={styles.limitNote}>{tr('safety.maximum10ContactsReached')}</Text>
           )}
 
           <NavBarFiller />
@@ -447,7 +447,7 @@ const styles = StyleSheet.create({
     ...t.small, color: color.deep, fontSize: 11,
     marginTop: 4, fontWeight: '500',
   },
-  rowActions: { flexDirection: 'column', gap: 8, paddingLeft: 4 },
+  rowActions: { flexDirection: 'column', gap: 8, paddingStart: 4 },
   actionBtn: { padding: 4 },
 
   addRowBtn: {

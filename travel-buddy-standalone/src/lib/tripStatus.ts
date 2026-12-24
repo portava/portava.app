@@ -11,7 +11,7 @@ import { tripWindowEnded } from './tripCalendar.ts';
  * so the same trip could show a styled badge on one screen and raw
  * unstyled text on another. Both now import from here.
  */
-import { color } from '../theme/tokens.ts';
+import { color } from '../theme/tokens.ts'; import { codeText, tr } from '../i18n/index.ts';
 
 export const TRIP_STATUS_COLOR: Record<string, string> = {
   draft: color.faint,
@@ -24,13 +24,13 @@ export const TRIP_STATUS_COLOR: Record<string, string> = {
 };
 
 export const TRIP_STATUS_LABEL: Record<string, string> = {
-  draft: 'Draft',
-  planning: 'Planning',
-  upcoming: 'Upcoming',
-  active: 'Active',
-  completed: 'Completed',
-  cancelled: 'Cancelled',
-  archived: 'Archived',
+  draft: tr('trips.draft'),
+  planning: tr('trips.statusPlanning'),
+  upcoming: tr('trips.upcoming'),
+  active: tr('trips.statusActive'),
+  completed: tr('trips.statusCompleted'),
+  cancelled: tr('trips.statusCancelled'),
+  archived: tr('trips.statusArchived'),
 };
 
 export function tripStatusColor(status: string): string {
@@ -38,7 +38,7 @@ export function tripStatusColor(status: string): string {
 }
 
 export function tripStatusLabel(status: string): string {
-  return TRIP_STATUS_LABEL[status] ?? status.replace('_', ' ');
+  return TRIP_STATUS_LABEL[status] ?? codeText(status);
 }
 
 /**

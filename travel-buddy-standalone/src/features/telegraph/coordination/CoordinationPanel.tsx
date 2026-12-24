@@ -32,7 +32,7 @@ import {
   type CoordinationResponse,
   type QuickState,
 } from './coordinationApi.ts';
-import { sendTypedMessage } from '../kinds/kindsApi.ts'; import { alreadyThere } from '../kinds/otherShares.ts';
+import { sendTypedMessage } from '../kinds/kindsApi.ts'; import { alreadyThere } from '../kinds/otherShares.ts'; import { OWN_WORDS, ownWords } from '../kinds/ownWords.ts';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { openMapsNavigation } from '../../../lib/maps.ts';
 import { SafeReturnSetupSheet } from '../../../components/safeReturn/SafeReturnSetupSheet.tsx';
@@ -47,7 +47,7 @@ import {
   respondToAction,
   type CloseoutView,
   type SharedRideView,
-} from './coordinationApi.ts';
+} from './coordinationApi.ts'; import { tr } from '../../../i18n/index.ts';
 
 /**
  * §9's per-state cells, drawn (census T6, T106, T107, T108).
@@ -225,7 +225,7 @@ function PlanCoordination({
         setStateBusy(false);
         if (!r.ok) {
           const label = `“${quickStateLabel(state)}”`;
-          setStateError(r.unconfirmed ? `We could not confirm that ${label} was sent. Look in the chat before sending it again.` : r.message ?? `${label} was not sent.`);
+          setStateError(r.unconfirmed ? tr('telegraph.weCouldNotConfirmSentLookChat', { label }) : r.message ?? tr('telegraph.wasNotSent2', { label }));
           if (r.unconfirmed) onUnconfirmed?.();
           return;
         }
@@ -260,7 +260,7 @@ function PlanCoordination({
   const postNotice = useCallback(async () => {
     const title = noticeTitle.trim();
     if (title.length === 0) {
-      setNoticeError('A notice needs something to say.');
+      setNoticeError(tr('telegraph.aNoticeNeedsSomethingSay'));
       return;
     }
     if (noticeRunning.current) return; // a second press while the first is on its way would be told about the first
@@ -268,10 +268,10 @@ function PlanCoordination({
     setNoticeBusy(true); setNoticeError(null);
     const r = await sendTypedMessage(threadId, 'ANNOUNCEMENT', { title, requiresAcknowledgement: noticeNeedsAck }).finally(() => { noticeRunning.current = false; setNoticeBusy(false); });
     if (!r.ok) {
-      setNoticeError(r.unconfirmed ? 'We could not confirm that the notice was sent. Look in the chat before sending it again.' : r.message ?? r.error); if (r.unconfirmed) onUnconfirmed?.();
+      setNoticeError(r.unconfirmed ? tr('telegraph.weCouldNotConfirmNoticeSentLook') : r.message ?? tr('telegraph.theNoticeWasNotSent')); if (r.unconfirmed) onUnconfirmed?.();
       return;
     }
-    if (r.data?.idempotentReplay) { setNoticeError(alreadyThere(r.data.createdAt, 'Post')); onUnconfirmed?.(); return; } setNoticeError(null);
+    if (r.data?.idempotentReplay) { setNoticeError(alreadyThere(r.data.createdAt, tr('telegraph.post'))); onUnconfirmed?.(); return; } setNoticeError(null);
     setNoticeTitle('');
     setNoticeOpen(false);
     onChanged?.();
@@ -314,14 +314,14 @@ function PlanCoordination({
   const proposeRide = useCallback(async () => {
     setRideBusy(true);
     rideKeyRef.current ??= newRideProposalKey();
-    const r = await proposeSharedRide(threadId, 'Share a ride back', rideKeyRef.current);
+    const r = await proposeSharedRide(threadId, OWN_WORDS.rideBack, rideKeyRef.current);
     setRideBusy(false);
     if (!r.ok) {
       // A 409 means this identity is already held by something that is not this
       // ride: retrying it would loop. Any other failure keeps the key so the
       // retry is recognised as the same proposal.
       if (r.error === 'conflict') rideKeyRef.current = null;
-      setRideError(r.message ?? 'The ride could not be proposed.');
+      setRideError(r.message ?? tr('telegraph.theRideCouldNotProposed'));
       return;
     }
     rideKeyRef.current = null;
@@ -336,7 +336,7 @@ function PlanCoordination({
       const r = await respondToAction(threadId, ride.proposalId, response);
       setRideBusy(false);
       if (!r.ok) {
-        setRideError(r.message ?? 'Your answer was not saved.');
+        setRideError(r.message ?? tr('telegraph.yourAnswerNotSaved'));
         return;
       }
       setRideError(null);
@@ -348,7 +348,7 @@ function PlanCoordination({
 
   if (loading && !data) {
     return (
-      <View style={styles.loading} accessibilityLabel="Loading coordination">
+      <View style={styles.loading} accessibilityLabel={tr('telegraph.loadingCoordination')}>
         <ActivityIndicator size="small" color={palette.operational} />
       </View>
     );
@@ -376,7 +376,7 @@ function PlanCoordination({
           style={[styles.chip, s === 'NEED_HELP' ? styles.chipAttention : null]}
         >
           <Text style={[styles.chipText, s === 'NEED_HELP' ? styles.chipTextAttention : null]}>
-            {s === 'NEED_HELP' && busy ? 'Asking for help…' : quickStateLabel(s)}
+            {s === 'NEED_HELP' && busy ? tr('telegraph.askingForHelp') : quickStateLabel(s)}
           </Text>
         </Pressable>
         );
@@ -391,12 +391,12 @@ function PlanCoordination({
   if (failed) {
     return (
       <View style={styles.wrap} testID="telegraph-coordination-failed">
-        <Text style={styles.meta}>Couldn't load plans and votes for this conversation.</Text>
+        <Text style={styles.meta}>{tr('telegraph.couldntLoadPlansVotesConversation')}</Text>
         {stateChips}
         {stateFailure}
         <View style={styles.chipRow}>
-          <Pressable testID="telegraph-coordination-retry" accessibilityRole="button" accessibilityLabel="Try to load plans and votes again" accessibilityState={{ disabled: loading, busy: loading }} disabled={loading} onPress={() => void load()} style={styles.chip}>
-            <Text style={styles.chipText}>{loading ? 'Loading…' : 'Try again'}</Text>
+          <Pressable testID="telegraph-coordination-retry" accessibilityRole="button" accessibilityLabel={tr('telegraph.tryLoadPlansVotesAgain')} accessibilityState={{ disabled: loading, busy: loading }} disabled={loading} onPress={() => void load()} style={styles.chip}>
+            <Text style={styles.chipText}>{loading ? tr('common.loading') : tr('common.tryAgain')}</Text>
           </Pressable>
         </View>
       </View>
@@ -422,13 +422,13 @@ function PlanCoordination({
   // that coordinated (verifier F2: it used to be drawn only when there were none).
   const closeoutCard = closeoutVisible && closeout ? (
         <View style={styles.wrap} testID="telegraph-closeout">
-          <Text style={styles.state}>Plan complete</Text>
+          <Text style={styles.state}>{tr('telegraph.planComplete')}</Text>
           <Text style={styles.planTitle} numberOfLines={1}>
             {closeout.title}
           </Text>
           {closeout.arrivedCount > 0 ? (
             <Text style={styles.counts} testID="telegraph-closeout-arrived">
-              {closeout.arrivedCount} said they arrived
+              {tr('telegraph.saidTheyArrived', { count: closeout.arrivedCount })}
             </Text>
           ) : null}
           <View style={styles.chipRow}>
@@ -436,32 +436,32 @@ function PlanCoordination({
               <Pressable
                 testID="telegraph-closeout-recap"
                 accessibilityRole="button"
-                accessibilityLabel="Create a recap"
+                accessibilityLabel={tr('telegraph.createARecap')}
                 onPress={onOpenRecap}
                 style={styles.chip}
               >
-                <Text style={styles.chipText}>Create a recap</Text>
+                <Text style={styles.chipText}>{tr('telegraph.createARecap')}</Text>
               </Pressable>
             ) : null}
             <Pressable
               testID="telegraph-closeout-done"
               accessibilityRole="button"
-              accessibilityLabel="Done"
+              accessibilityLabel={tr('common.done')}
               onPress={() => void dismissCloseout()}
               style={styles.chip}
             >
-              <Text style={styles.chipText}>Done</Text>
+              <Text style={styles.chipText}>{tr('common.done')}</Text>
             </Pressable>
           </View>
           {closeout.options.includes('SAVE_TO_MEMORY') ? (
             <Text style={styles.meta} testID="telegraph-closeout-memory-hint">
-              Nothing is saved unless you choose it. To keep a message or photo, long-press it and choose Save to Memory.
+              {tr('telegraph.nothingSavedUnlessChooseKeepMessage')}
             </Text>
           ) : null}
         </View>
   ) : null;
 
-  const planUnread = c.planKnown === false ? <View style={styles.wrap} testID="telegraph-coordination-plan-unread"><Text style={styles.meta}>Couldn't load plans for this conversation.</Text></View> : null; if (!c.coordinating && !hasDecisionsOrCommitments) return planUnread || stateFailure ? <>{closeoutCard}{planUnread}{stateFailure ? <View style={styles.wrap}>{stateFailure}</View> : null}</> : closeoutCard;
+  const planUnread = c.planKnown === false ? <View style={styles.wrap} testID="telegraph-coordination-plan-unread"><Text style={styles.meta}>{tr('telegraph.couldntLoadPlansConversation')}</Text></View> : null; if (!c.coordinating && !hasDecisionsOrCommitments) return planUnread || stateFailure ? <>{closeoutCard}{planUnread}{stateFailure ? <View style={styles.wrap}>{stateFailure}</View> : null}</> : closeoutCard;
 
   return (
     <>
@@ -473,7 +473,7 @@ function PlanCoordination({
             {coordinationStateLabel(c.state)}
           </Text>
           {/* §9.1: this line is DERIVED. It says so. */}
-          <Text style={styles.derived}>derived from the plan</Text>
+          <Text style={styles.derived}>{tr('telegraph.derivedFromThePlan')}</Text>
         </View>
       ) : null}
 
@@ -485,17 +485,17 @@ function PlanCoordination({
 
       {c.coordinating ? (
         <Text style={styles.counts} testID="telegraph-coordination-counts">
-          {c.arrivedCount} arrived · {c.onMyWayCount} on the way
+          {`${tr('telegraph.haveArrived', { count: c.arrivedCount })} · ${tr('telegraph.areOnTheWay', { count: c.onMyWayCount })}`}
         </Text>
       ) : null}
 
       {c.coordinating && c.nextStep ? (
         <View style={styles.headerRow} testID="telegraph-coordination-next-step">
           <Text style={styles.declaredRow} numberOfLines={2}>
-            Next: {c.nextStep.label}
+            {tr('telegraph.next', { label: c.nextStep.label })}
           </Text>
           {/* §9.1: a next step is the system's reading of the thread. It says so. */}
-          <Text style={styles.derived}>suggested</Text>
+          <Text style={styles.derived}>{tr('telegraph.suggested')}</Text>
         </View>
       ) : null}
 
@@ -503,39 +503,39 @@ function PlanCoordination({
         <Pressable
           testID="telegraph-coordination-share-location"
           accessibilityRole="button"
-          accessibilityLabel="Share where you are with this conversation, for a limited time"
+          accessibilityLabel={tr('telegraph.shareWhereConversationLimitedTime')}
           onPress={onShareLocation}
           style={styles.chip}
         >
-          <Text style={styles.chipText}>Share where you are</Text>
+          <Text style={styles.chipText}>{tr('telegraph.shareWhereYouAre')}</Text>
         </Pressable>
       ) : null}
 
       {c.state === 'RETURNING' ? (
         <View testID="telegraph-coordination-returning">
-          <Text style={styles.sectionLabel}>Getting back</Text>
+          <Text style={styles.sectionLabel}>{tr('telegraph.gettingBack')}</Text>
           <View style={styles.chipRow}>
             <Pressable
               testID="telegraph-coordination-safe-return"
               accessibilityRole="button"
-              accessibilityLabel="Set up Safe Return"
+              accessibilityLabel={tr('telegraph.setUpSafeReturn')}
               accessibilityState={{ disabled: safeReturnChecking, busy: safeReturnChecking }}
               disabled={safeReturnChecking}
-              onPress={() => onSafeReturn(c.plan ? `Heading back from ${c.plan.title}.` : 'Heading back.')}
+              onPress={() => onSafeReturn(c.plan ? tr('telegraph.headingBackFrom', { title: c.plan.title }) : tr('telegraph.headingBack2'))}
               style={styles.chip}
             >
-              <Text style={styles.chipText} accessibilityLiveRegion="polite">{safeReturnChecking ? SAFE_RETURN_CHECKING : 'Set up Safe Return'}</Text>
+              <Text style={styles.chipText} accessibilityLiveRegion="polite">{safeReturnChecking ? SAFE_RETURN_CHECKING : tr('telegraph.setUpSafeReturn')}</Text>
             </Pressable>
             {viewerId && (c.sharedRides ?? []).some((r) => r.riders.includes(viewerId)) ? null : (
             <Pressable
               testID="telegraph-coordination-propose-ride"
               accessibilityRole="button"
-              accessibilityLabel="Propose sharing a ride back"
+              accessibilityLabel={tr('telegraph.proposeSharingRideBack')}
               disabled={rideBusy}
               onPress={() => void proposeRide()}
               style={styles.chip}
             >
-              <Text style={styles.chipText}>Share a ride back</Text>
+              <Text style={styles.chipText}>{tr('telegraph.shareARideBack')}</Text>
             </Pressable>
             )}
           </View>
@@ -544,21 +544,21 @@ function PlanCoordination({
             return (
               <View key={ride.proposalId} testID={`telegraph-shared-ride-${ride.proposalId}`}>
                 <Text style={styles.declaredRow} numberOfLines={1}>
-                  {ride.title} · {ride.riders.length} riding
+                  {tr('telegraph.riding', { title: ownWords(ride.title), count: ride.riders.length })}
                 </Text>
                 {!ride.rosterChecked ? (
-                  <Text style={styles.meta}>Who is still in this conversation could not be checked.</Text>
+                  <Text style={styles.meta}>{tr('telegraph.whoStillConversationCouldNotChecked')}</Text>
                 ) : null}
                 {riding !== null ? (
                   <Pressable
                     testID={`telegraph-shared-ride-answer-${ride.proposalId}`}
                     accessibilityRole="button"
-                    accessibilityLabel={riding ? 'Leave this ride' : 'Join this ride'}
+                    accessibilityLabel={riding ? tr('telegraph.leaveThisRide') : tr('telegraph.joinThisRide')}
                     disabled={rideBusy}
                     onPress={() => void answerRide(ride, riding ? 'DECLINED' : 'CONFIRMED')}
                     style={styles.chip}
                   >
-                    <Text style={styles.chipText}>{riding ? "You're in · Leave" : 'Join'}</Text>
+                    <Text style={styles.chipText}>{riding ? tr('telegraph.youreInLeave') : tr('common.join')}</Text>
                   </Pressable>
                 ) : null}
               </View>
@@ -577,7 +577,7 @@ function PlanCoordination({
 
       {c.quickStates.length > 0 ? (
         <View testID="telegraph-coordination-declared">
-          <Text style={styles.sectionLabel}>What people said</Text>
+          <Text style={styles.sectionLabel}>{tr('telegraph.whatPeopleSaid')}</Text>
           {c.quickStates.slice(0, 5).map((q) => (
             <Text key={`${q.userId}-${q.at}`} style={styles.declaredRow} numberOfLines={1}>
               {quickStateLabel(q.state)}
@@ -597,8 +597,8 @@ function PlanCoordination({
           <View>
             <TextInput
               testID="telegraph-announcement-title"
-              accessibilityLabel="Announcement"
-              placeholder="Tell the crew something"
+              accessibilityLabel={tr('telegraph.announcement2')}
+              placeholder={tr('telegraph.tellTheCrewSomething')}
               placeholderTextColor={palette.mute}
               value={noticeTitle}
               onChangeText={setNoticeTitle}
@@ -609,22 +609,22 @@ function PlanCoordination({
               testID="telegraph-announcement-ack-toggle"
               accessibilityRole="switch"
               accessibilityState={{ checked: noticeNeedsAck }}
-              accessibilityLabel="Ask people to confirm they saw it"
+              accessibilityLabel={tr('telegraph.askPeopleConfirmTheySaw')}
               onPress={() => setNoticeNeedsAck((v) => !v)}
               style={styles.chip}
             >
               <Text style={styles.chipText}>
-                {noticeNeedsAck ? 'Asking for confirmation' : 'No confirmation asked'}
+                {noticeNeedsAck ? tr('telegraph.askingForConfirmation') : tr('telegraph.noConfirmationAsked')}
               </Text>
             </Pressable>
             <Pressable
               testID="telegraph-announcement-send"
               accessibilityRole="button"
-              accessibilityLabel="Post announcement"
+              accessibilityLabel={tr('telegraph.postAnnouncement')}
               onPress={() => void postNotice()} disabled={noticeBusy} accessibilityState={{ disabled: noticeBusy, busy: noticeBusy }}
               style={styles.chip}
             >
-              <Text style={styles.chipText}>{noticeBusy ? 'Posting…' : 'Post'}</Text>
+              <Text style={styles.chipText}>{noticeBusy ? tr('telegraph.posting') : tr('telegraph.post')}</Text>
             </Pressable>
             {noticeError ? (
               <Text style={styles.meta} testID="telegraph-announcement-error">
@@ -636,36 +636,36 @@ function PlanCoordination({
           <Pressable
             testID="telegraph-announcement-open"
             accessibilityRole="button"
-            accessibilityLabel="Post an announcement"
+            accessibilityLabel={tr('telegraph.postAnAnnouncement')}
             onPress={() => { setNoticeError(null); setNoticeOpen(true); }}
             style={styles.chip}
           >
-            <Text style={styles.chipText}>Post an announcement</Text>
+            <Text style={styles.chipText}>{tr('telegraph.postAnAnnouncement')}</Text>
           </Pressable>
         )}
       </View> : null}
 
       {c.rendezvous.length > 0 ? (
         <View testID="telegraph-coordination-rendezvous">
-          <Text style={styles.sectionLabel}>Meeting point</Text>
+          <Text style={styles.sectionLabel}>{tr('telegraph.meetingPoint')}</Text>
           <Text style={styles.declaredRow} numberOfLines={2}>
             {c.rendezvous[0]!.payload?.checkpoint}
             {c.rendezvous[0]!.payload?.landmark ? ` — ${c.rendezvous[0]!.payload.landmark}` : ''}
           </Text>
           {c.rendezvous[0]!.payload?.fallbackPoint ? (
             <Text style={styles.meta} numberOfLines={1}>
-              Fallback: {c.rendezvous[0]!.payload.fallbackPoint}
+              {tr('telegraph.fallback', { fallbackPoint: c.rendezvous[0]!.payload.fallbackPoint })}
             </Text>
           ) : null}
           {rendezvousDestination(c.rendezvous[0]!.payload) ? (
             <Pressable
               testID="telegraph-rendezvous-directions"
               accessibilityRole="button"
-              accessibilityLabel={`Directions to ${c.rendezvous[0]!.payload.checkpoint}`}
+              accessibilityLabel={tr('telegraph.directionsTo2', { checkpoint: c.rendezvous[0]!.payload.checkpoint })}
               onPress={() => openMapsNavigation(rendezvousDestination(c.rendezvous[0]!.payload)!)}
               style={styles.chip}
             >
-              <Text style={styles.chipText}>Directions</Text>
+              <Text style={styles.chipText}>{tr('telegraph.directions')}</Text>
             </Pressable>
           ) : null}
         </View>
@@ -673,7 +673,7 @@ function PlanCoordination({
 
       {openDecisions.map((d) => (
         <View key={d.decisionId} style={styles.decision} testID={`telegraph-decision-${d.decisionId}`}>
-          <Text style={styles.sectionLabel}>Undecided</Text>
+          <Text style={styles.sectionLabel}>{tr('telegraph.undecided')}</Text>
           <Text style={styles.planTitle} numberOfLines={2}>
             {d.question}
           </Text>
@@ -683,7 +683,7 @@ function PlanCoordination({
                 key={o.id}
                 testID={`telegraph-decision-option-${d.decisionId}-${o.id}`}
                 accessibilityRole="button"
-                accessibilityLabel={`${o.label}, ${d.tally[o.id] ?? 0} votes`}
+                accessibilityLabel={tr('telegraph.votes', { label: o.label, count: d.tally[o.id] ?? 0 })}
                 onPress={() => void vote(d.decisionId, o.id)}
                 style={styles.chip}
               >
@@ -698,7 +698,7 @@ function PlanCoordination({
 
       {c.commitments.map((cm) => (
         <View key={cm.commitmentId} testID={`telegraph-commitment-${cm.commitmentId}`}>
-          <Text style={styles.sectionLabel}>{cm.completedBy ? 'Done' : cm.overdue ? 'Overdue' : 'Agreed'}</Text>
+          <Text style={styles.sectionLabel}>{cm.completedBy ? tr('common.done') : cm.overdue ? tr('telegraph.overdue') : tr('telegraph.agreed')}</Text>
           <Text style={styles.declaredRow} numberOfLines={2}>
             {cm.what}
           </Text>
@@ -719,11 +719,11 @@ function HelpNotice({ text, onEmergencyHelp, onDismiss }: { text: string; onEmer
         {text}
       </Text>
       <View style={styles.chipRow}>
-        <Pressable testID="telegraph-help-request-emergency" accessibilityRole="button" accessibilityLabel="Emergency help" onPress={onEmergencyHelp} style={[styles.chip, styles.chipAttention]}>
-          <Text style={[styles.chipText, styles.chipTextAttention]}>Emergency help</Text>
+        <Pressable testID="telegraph-help-request-emergency" accessibilityRole="button" accessibilityLabel={tr('telegraph.emergencyHelp')} onPress={onEmergencyHelp} style={[styles.chip, styles.chipAttention]}>
+          <Text style={[styles.chipText, styles.chipTextAttention]}>{tr('telegraph.emergencyHelp')}</Text>
         </Pressable>
-        <Pressable testID="telegraph-help-request-dismiss" accessibilityRole="button" accessibilityLabel="Dismiss" onPress={onDismiss} style={styles.chip}>
-          <Text style={styles.chipText}>Dismiss</Text>
+        <Pressable testID="telegraph-help-request-dismiss" accessibilityRole="button" accessibilityLabel={tr('common.dismiss')} onPress={onDismiss} style={styles.chip}>
+          <Text style={styles.chipText}>{tr('common.dismiss')}</Text>
         </Pressable>
       </View>
     </View>

@@ -22,7 +22,7 @@ import {
 } from '../../../src/services/rentABuddyAdmin';
 import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
 import { changeNotice, noReply } from '../../../src/services/rentABuddyBookingErrors';
-import { RabAdminScaffold, adminListState, adminCard as c } from '../../../src/components/rentabuddy/RabAdminScaffold';
+import { RabAdminScaffold, adminListState, adminCard as c } from '../../../src/components/rentabuddy/RabAdminScaffold'; import { formatDateTime } from '../../../src/i18n/index.ts';
 
 const TABS: ReadonlyArray<{ key: ReviewModerationStatus; label: string }> = [
   { key: 'pending_moderation', label: 'Pending' },
@@ -113,7 +113,7 @@ export default function AdminReviews() {
               <Text style={c.meta}>
                 Safety {item.safety_score ?? '–'} · Communication {item.communication_score ?? '–'} · Punctuality {item.punctuality_score ?? '–'}
               </Text>
-              <Text style={c.meta}>Booking {item.booking_id.slice(0, 8)} · {new Date(item.created_at).toLocaleString()}</Text>
+              <Text style={c.meta}>Booking {item.booking_id.slice(0, 8)} · {formatDateTime(item.created_at)}</Text>
               {tab === 'pending_moderation' ? (
                 <View style={c.actions}>
                   <Pressable

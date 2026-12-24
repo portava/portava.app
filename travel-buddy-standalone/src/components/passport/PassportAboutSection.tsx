@@ -5,15 +5,15 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import type { OwnProfile, PublicProfile } from '../../types/models.ts';
-import { PP, PP_LABEL, PP_VALUE } from '../../theme/passportTokens.ts';
+import { PP, PP_LABEL, PP_VALUE } from '../../theme/passportTokens.ts'; import { codeText, tr } from '../../i18n/index.ts'; import { interestLabel, interestText } from '../../lib/profile/interestOptions.ts'; import { travelWord } from '../../lib/profile/travelWords.ts'; import { commaList, factLine } from '../../lib/profile/factLine.ts';
 
 type AnyProfile = OwnProfile | PublicProfile;
 
 const INTEREST_LABEL: Record<string, string> = {
-  nightlife: 'Nightlife', food: 'Food', beach: 'Beach', luxury: 'Luxury',
-  culture: 'Culture', adventure: 'Adventure', wellness: 'Wellness',
-  photography: 'Photography', backpacking: 'Backpacking', shopping: 'Shopping',
-  business: 'Business', dating: 'Social', events: 'Events',
+  nightlife: interestLabel('nightlife'), food: interestLabel('food'), beach: interestLabel('beach'), luxury: interestLabel('luxury'),
+  culture: interestLabel('culture'), adventure: interestLabel('adventure'), wellness: interestLabel('wellness'),
+  photography: interestLabel('photography'), backpacking: interestLabel('backpacking'), shopping: interestLabel('shopping'),
+  business: interestLabel('business'), dating: interestLabel('dating'), events: interestLabel('events'),
 };
 
 const INTEREST_COLORS = [
@@ -92,38 +92,38 @@ export function PassportAboutSection({ profile, isOwner, onEdit }: Props) {
       {/* Section heading */}
       <View style={s.heading}>
         <View style={s.headingLeft}>
-          <Text style={s.headingTitle}>ABOUT</Text>
+          <Text style={s.headingTitle}>{tr('passport.about')}</Text>
           <View style={s.headingRule} />
         </View>
         {isOwner && onEdit ? (
           <Pressable onPress={onEdit} hitSlop={8}>
-            <Text style={s.editLink}>Edit</Text>
+            <Text style={s.editLink}>{tr('common.edit')}</Text>
           </Pressable>
         ) : null}
       </View>
 
       <View style={s.fields}>
-        {bio ? <DossierField label="Bio" value={bio} /> : null}
+        {bio ? <DossierField label={tr('passport.bio')} value={bio} /> : null}
 
         {spokenLanguages && spokenLanguages.length > 0 ? (
-          <DossierField label="Languages" value={spokenLanguages.join(' · ')} />
+          <DossierField label={tr('passport.languages')} value={factLine(...spokenLanguages.map((language) => codeText(language)))} />
         ) : null}
 
         {(travelStyles && travelStyles.length > 0) ? (
-          <DossierField label="Travel Style" value={travelStyles.join(', ')} />
+          <DossierField label={tr('passport.travelStyle')} value={commaList(travelStyles.map(travelWord))} />
         ) : travelStyle ? (
-          <DossierField label="Travel Style" value={travelStyle} />
+          <DossierField label={tr('passport.travelStyle')} value={travelWord(travelStyle)} />
         ) : null}
 
         {travelPace ? (
-          <DossierField label="Travel Pace" value={travelPace} />
+          <DossierField label={tr('passport.travelPace')} value={travelWord(travelPace)} />
         ) : null}
       </View>
 
       {/* Interests chips */}
       {interests.length > 0 ? (
         <View style={s.interestsBlock}>
-          <Text style={[PP_LABEL, { fontSize: 8, marginBottom: 8 }]}>INTERESTS</Text>
+          <Text style={[PP_LABEL, { fontSize: 8, marginBottom: 8 }]}>{tr('passport.interests2')}</Text>
           <View style={s.chips}>
             {interests.map((interest, i) => (
               <View
@@ -131,7 +131,7 @@ export function PassportAboutSection({ profile, isOwner, onEdit }: Props) {
                 style={[s.chip, { backgroundColor: INTEREST_COLORS[i % INTEREST_COLORS.length] }]}
               >
                 <Text style={s.chipText}>
-                  {INTEREST_LABEL[interest] ?? interest}
+                  {INTEREST_LABEL[interest] ?? interestText(interest)}
                 </Text>
               </View>
             ))}

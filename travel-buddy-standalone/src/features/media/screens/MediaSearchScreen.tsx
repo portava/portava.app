@@ -40,7 +40,7 @@ import {
   type MediaSearchScope,
 } from '../state/mediaFilterStore.ts';
 import { PerspectiveMosaic } from '../components/PerspectiveMosaic.tsx';
-import { LensStateView } from '../components/LensStateView.tsx';
+import { LensStateView } from '../components/LensStateView.tsx'; import { isRTL, tr } from '../../../i18n/index.ts';
 
 export interface MediaSearchScreenProps {
   /** 'me' ⇒ Search my world (§30). 'trip' requires `tripId`. */
@@ -61,10 +61,10 @@ export interface MediaSearchScreenProps {
 }
 
 const UNDETERMINED_LABEL: Record<string, string> = {
-  hiddenGems: 'Hidden gems could not be checked just now.',
-  experiences: 'Experiences could not be checked just now.',
-  events: 'Events could not be checked just now.',
-  trips: 'Trips could not be checked just now.',
+  hiddenGems: tr('discovery.hiddenGemsCouldNotCheckedJustNow'),
+  experiences: tr('discovery.experiencesCouldNotCheckedJustNow'),
+  events: tr('discovery.eventsCouldNotCheckedJustNow'),
+  trips: tr('discovery.tripsCouldNotCheckedJustNow'),
 };
 
 export function MediaSearchScreen({
@@ -114,9 +114,9 @@ export function MediaSearchScreen({
     if (cityDraft.trim()) dispatch({ type: 'set_city', city: cityDraft });
   }, [draft, cityDraft]);
   const scopes: { key: MediaSearchScope; label: string }[] = [
-    { key: 'all', label: 'Everywhere' },
-    { key: 'me', label: 'My world' },
-    ...(scopedTrip ? [{ key: 'trip' as const, label: scopedTrip.title ? `In ${scopedTrip.title}` : 'This trip' }] : []),
+    { key: 'all', label: tr('discovery.everywhere') },
+    { key: 'me', label: tr('discovery.myWorld') },
+    ...(scopedTrip ? [{ key: 'trip' as const, label: scopedTrip.title ? tr('discovery.in2', { title: scopedTrip.title }) : tr('discovery.thisTrip') }] : []),
   ];
 
   return (
@@ -130,13 +130,13 @@ export function MediaSearchScreen({
           onChangeText={setDraft}
           onSubmitEditing={submit}
           returnKeyType="search"
-          placeholder={filters.scope === 'me' ? 'Search my world' : 'Places, moments, kinds of night…'}
+          placeholder={filters.scope === 'me' ? tr('discovery.searchMyWorld') : tr('discovery.placesMomentsKindsNight')}
           placeholderTextColor={color.faint}
-          accessibilityLabel={filters.scope === 'me' ? 'Search my world' : 'Search media'}
+          accessibilityLabel={filters.scope === 'me' ? tr('discovery.searchMyWorld') : tr('discovery.searchMedia')}
           autoCorrect={false}
         />
       </View>
-      {cursor && <Pressable accessibilityRole="button" onPress={()=>setPage(null)}><Text style={styles.withinText}>Refresh from first page</Text></Pressable>}
+      {cursor && <Pressable accessibilityRole="button" onPress={()=>setPage(null)}><Text style={styles.withinText}>{tr('discovery.refreshFromFirstPage')}</Text></Pressable>}
       <View style={[styles.inputRow, styles.cityRow]}>
         <TextInput
           testID="media-search-city"
@@ -145,9 +145,9 @@ export function MediaSearchScreen({
           onChangeText={setCityDraft}
           onSubmitEditing={submit}
           returnKeyType="search"
-          placeholder="In a city (optional)"
+          placeholder={tr('discovery.inACityOptional')}
           placeholderTextColor={color.faint}
-          accessibilityLabel="City to search in"
+          accessibilityLabel={tr('discovery.cityToSearchIn')}
           autoCorrect={false}
         />
         {filters.city ? (
@@ -157,7 +157,7 @@ export function MediaSearchScreen({
               dispatch({ type: 'set_city', city: null });
             }}
             accessibilityRole="button"
-            accessibilityLabel={`Clear city ${filters.city}`}
+            accessibilityLabel={tr('discovery.clearCity', { city: filters.city })}
             testID="media-search-city-clear"
           >
             <Text style={styles.clear}>{filters.city} ✕</Text>
@@ -179,14 +179,14 @@ export function MediaSearchScreen({
           : null}
         {nearCity ? (
           <Chip
-            label={`Near ${nearCity}`}
+            label={tr('discovery.near', { nearCity })}
             active={filters.city === nearCity}
             testID="media-search-near-city"
             onPress={() => dispatch({ type: 'set_city', city: filters.city === nearCity ? null : nearCity })}
           />
         ) : null}{near.center ? <Chip label={nearChipLabel(near.center)} active={filters.near} testID="media-search-near" onPress={() => dispatch({ type: 'toggle_near' })} /> : null}
         <Chip
-          label="Right now"
+          label={tr('discovery.rightNow2')}
           active={filters.freshOnly}
           testID="media-search-fresh"
           onPress={() => dispatch({ type: 'toggle_fresh' })}
@@ -205,17 +205,17 @@ export function MediaSearchScreen({
       {queryString == null && !near.param ? (
         <LensStateView
           status="empty"
-          title={filters.scope === 'me' ? 'Search your own world' : 'Search the world by what it looks like'}
-          message="Try a place, a kind of night, or a moment — “rooftop”, “festival”, “beach at sunset”."
+          title={filters.scope === 'me' ? tr('discovery.searchYourOwnWorld') : tr('discovery.searchWorldWhatLooksLike')}
+          message={tr('discovery.tryPlaceKindNightMomentRooftopFestival')}
         />
       ) : state.status === 'empty' && results?.near?.refusal === 'center_unpositioned' ? <NearRefused center={near.center} onDrop={() => dispatch({ type: 'toggle_near' })} /> : state.status !== 'ready' || !results ? (
         <LensStateView
           status={state.status === 'idle' ? 'loading' : state.status}
-          title={state.status === 'error' ? 'Search could not run' : 'Nothing matched'}
+          title={state.status === 'error' ? tr('discovery.searchCouldNotRun') : tr('discovery.nothingMatched')}
           message={
             state.status === 'error'
-              ? 'We could not reach search right now. That is not the same as there being nothing to find.'
-              : 'Nothing you can see matched those words. Try fewer words, or another place.'
+              ? tr('discovery.weCouldNotReachSearchRightNow')
+              : tr('discovery.nothingCanSeeMatchedThoseWordsTry')
           }
           onRetry={reload}
         />
@@ -223,20 +223,20 @@ export function MediaSearchScreen({
         <ScrollView contentContainerStyle={styles.results} showsVerticalScrollIndicator={false} testID="media-search-results">
           {mediaId && results.places[0] ? (
             <Text style={styles.answer} testID="media-search-taken-at">
-              Taken at {results.places[0].label ?? results.places[0].city ?? 'a place you can see'}
-              {results.places[0].city && results.places[0].label ? ` · ${results.places[0].city}` : ''}
+              {results.places[0].city && results.places[0].label ? tr('discovery.takenAtWithCity', { label: results.places[0].label, city: results.places[0].city })
+                : tr('discovery.takenAt', { label: results.places[0].label ?? results.places[0].city ?? tr('discovery.aPlaceCanSee') })}
             </Text>
           ) : null}
 
           {results.places.length > 0 ? (
-            <Section title="Places">
+            <Section title={tr('discovery.places')}>
               {results.places.map((p) => (
                 <Row
                   key={p.placeId}
                   testID={`media-search-place-${p.placeId}`}
                   icon={<MapPin size={16} color={color.onInkMute} strokeWidth={2} />}
-                  title={p.label ?? p.neighborhood ?? p.city ?? 'A place'}
-                  meta={`${p.perspectiveCount} ${p.perspectiveCount === 1 ? 'perspective' : 'perspectives'}${p.freshPerspectiveCount > 0 ? ` · ${p.freshPerspectiveCount} fresh` : ''}`}
+                  title={p.label ?? p.neighborhood ?? p.city ?? tr('discovery.aPlace')}
+                  meta={p.freshPerspectiveCount > 0 ? tr('discovery.perspectivesFresh', { count: p.perspectiveCount, freshPerspectiveCount: p.freshPerspectiveCount }) : tr('discovery.perspectives2', { count: p.perspectiveCount })}
                   onPress={onOpenPlace ? () => onOpenPlace(p.placeId) : undefined}
                 />
               ))}
@@ -244,14 +244,14 @@ export function MediaSearchScreen({
           ) : null}
 
           {results.hiddenGems.length > 0 ? (
-            <Section title="Hidden gems">
+            <Section title={tr('discovery.hiddenGems')}>
               {results.hiddenGems.map((g) => (
                 <Row
                   key={g.gemId}
                   testID={`media-search-gem-${g.gemId}`}
                   icon={<View style={styles.gemMark} />}
-                  title={g.name ?? 'Hidden gem'}
-                  meta="Protected discovery"
+                  title={g.name ?? tr('discovery.hiddenGem2')}
+                  meta={tr('discovery.protectedDiscovery')}
                   onPress={onOpenGem ? () => onOpenGem(g.gemId) : undefined}
                 />
               ))}
@@ -259,14 +259,14 @@ export function MediaSearchScreen({
           ) : null}
 
           {results.events.length > 0 ? (
-            <Section title="Events">
+            <Section title={tr('discovery.events')}>
               {results.events.map((e) => (
                 <Row
                   key={e.id}
                   testID={`media-search-event-${e.id}`}
                   icon={<Calendar size={16} color={color.onInkMute} strokeWidth={2} />}
-                  title={e.title ?? 'Event'}
-                  meta={e.perspectiveCount > 0 ? `${e.perspectiveCount} perspectives` : 'No perspectives yet'}
+                  title={e.title ?? tr('discovery.event')}
+                  meta={e.perspectiveCount > 0 ? tr('discovery.perspectives2', { count: e.perspectiveCount }) : tr('discovery.noPerspectivesYet')}
                   onPress={onOpenExperience ? () => onOpenExperience(e) : undefined}
                 />
               ))}
@@ -274,14 +274,14 @@ export function MediaSearchScreen({
           ) : null}
 
           {results.trips.length > 0 ? (
-            <Section title="Trips">
+            <Section title={tr('discovery.trips')}>
               {results.trips.map((t) => (
                 <View key={t.id}>
                   <Row
                     testID={`media-search-trip-${t.id}`}
                     icon={<Plane size={16} color={color.onInkMute} strokeWidth={2} />}
-                    title={t.title ?? 'Trip'}
-                    meta={t.perspectiveCount > 0 ? `${t.perspectiveCount} perspectives` : 'No perspectives yet'}
+                    title={t.title ?? tr('discovery.trip')}
+                    meta={t.perspectiveCount > 0 ? tr('discovery.perspectives2', { count: t.perspectiveCount }) : tr('discovery.noPerspectivesYet')}
                     onPress={onOpenExperience ? () => onOpenExperience(t) : undefined}
                   />
                   {!fixedScope ? (
@@ -289,13 +289,13 @@ export function MediaSearchScreen({
                       style={styles.within}
                       testID={`media-search-within-trip-${t.id}`}
                       accessibilityRole="button"
-                      accessibilityLabel={`Search within ${t.title ?? 'this trip'}`}
+                      accessibilityLabel={tr('discovery.searchWithin', { title: t.title ?? tr('discovery.thisTrip2') })}
                       onPress={() => {
                         setScopedTrip({ id: t.id, title: t.title });
                         dispatch({ type: 'set_scope', scope: 'trip', tripId: t.id });
                       }}
                     >
-                      <Text style={styles.withinText}>Search within this trip</Text>
+                      <Text style={styles.withinText}>{tr('discovery.searchWithinThisTrip')}</Text>
                     </Pressable>
                   ) : null}
                 </View>
@@ -304,14 +304,14 @@ export function MediaSearchScreen({
           ) : null}
 
           {results.experiences.length > 0 ? (
-            <Section title="Experiences">
+            <Section title={tr('discovery.experiences')}>
               {results.experiences.map((x) => (
                 <Row
                   key={x.id}
                   testID={`media-search-experience-${x.id}`}
                   icon={<Calendar size={16} color={color.onInkMute} strokeWidth={2} />}
                   title={x.title}
-                  meta={`${x.perspectiveCount} perspectives`}
+                  meta={tr('discovery.perspectives2', { count: x.perspectiveCount })}
                   onPress={onOpenExperience ? () => onOpenExperience({ id: x.id, kind: x.kind ?? null }) : undefined}
                 />
               ))}
@@ -319,14 +319,14 @@ export function MediaSearchScreen({
           ) : null}
 
           {results.people.length > 0 ? (
-            <Section title="People">
+            <Section title={tr('discovery.people2')}>
               {results.people.map((p) => (
                 <Row
                   key={p.id}
                   testID={`media-search-person-${p.id}`}
                   icon={<Users size={16} color={color.onInkMute} strokeWidth={2} />}
-                  title={p.username ? `@${p.username}` : p.name ?? 'Contributor'}
-                  meta={`${p.perspectiveCount} ${p.perspectiveCount === 1 ? 'perspective' : 'perspectives'} here`}
+                  title={p.username ? `@${p.username}` : p.name ?? tr('discovery.contributor')}
+                  meta={tr('discovery.perspectivesHere', { count: p.perspectiveCount })}
                   onPress={onOpenPerson ? () => onOpenPerson({ id: p.id, username: p.username }) : undefined}
                 />
               ))}
@@ -334,22 +334,22 @@ export function MediaSearchScreen({
           ) : null}
 
           {results.media.length > 0 ? (
-            <Section title="Media">
+            <Section title={tr('discovery.media')}>
               <PerspectiveMosaic media={results.media} onOpen={onOpenMedia} />
             </Section>
           ) : null}
 
           {results.nextCursor && <Pressable accessibilityRole="button" onPress={()=>setPage({key:scopeKey,token:results.nextCursor!})}>
-            <Text style={styles.withinText}>Next media results</Text>
+            <Text style={styles.withinText}>{tr('discovery.nextMediaResults')}</Text>
           </Pressable>}
           {results.undetermined.map((u) => (
             <Text key={u} style={styles.undetermined} testID={`media-search-undetermined-${u}`}>
-              {UNDETERMINED_LABEL[u] ?? `${u} could not be checked just now.`}
+              {UNDETERMINED_LABEL[u] ?? tr('discovery.somethingCouldNotCheckedJustNow')}
             </Text>
           ))}
           {results.unsupported.length > 0 ? (
             <Text style={styles.unsupported} testID="media-search-unsupported">
-              Search can't yet: {results.unsupported.join('; ')}.
+              {tr('discovery.searchCantYet', { unsupported: results.unsupported.join(isRTL() ? '؛ ' : '; ') })}
             </Text>
           ) : null}
         </ScrollView>
@@ -522,7 +522,7 @@ function NearRefused({ center, onDrop }: { center: MediaSearchNearCenter | null;
         accessibilityRole="button"
         testID="media-search-near-drop"
       >
-        <Text style={styles.withinText}>Search without “near”</Text>
+        <Text style={styles.withinText}>{tr('discovery.searchWithoutNear')}</Text>
       </Pressable>
     </View>
   );

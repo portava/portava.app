@@ -3,8 +3,8 @@ import { requireUser, sendError } from '../lib/http.js';
 import { getServiceClient } from '../lib/supabase.js';
 import { isFlagEnabled } from '../lib/featureFlags.js';
 import { asyncHandler } from '../lib/asyncHandler.js';
-import { currentPositionRequestSchema, previewCurrentPosition } from '../services/airport/LayoverCurrentPosition.js';
-const router=Router();
+import { currentPositionRequestSchema, previewCurrentPosition } from '../services/airport/LayoverCurrentPosition.js'; import { layoverAnswers } from '../services/airport/layoverTexts.js';
+const router=Router();router.use('/airport/sessions',layoverAnswers);
 router.post('/airport/sessions/:id/current-position-check',asyncHandler(async(req,res)=>{
   const auth=await requireUser(req,res);if(!auth)return;res.setHeader('Cache-Control','no-store'); // the authorization guard is the handler's FIRST statement (layoverQueryInventory.test.ts)
   const db=getServiceClient();if(!db){sendError(res,'server_not_configured');return;}

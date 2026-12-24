@@ -9,13 +9,13 @@
  * that program re-typed every server scheduler's `setInterval`. Moved here
  * unchanged; `layoverFormat.ts` re-exports it, so no caller changes.
  */
-
+import { formatHoursMinutes, formatSpan } from '../../i18n/format.ts';
 /** "135" → "2h 15m", "45" → "45m" */
 export function fmtDur(min: number | null | undefined): string {
   if (min == null || !Number.isFinite(min) || min < 0) return '—';
   const h = Math.floor(min / 60);
   const m = Math.round(min % 60);
-  if (h <= 0) return `${m}m`;
-  if (m === 0) return `${h}h`;
-  return `${h}h ${m}m`;
+  if (h <= 0) return formatSpan(m, 'minute');
+  if (m === 0) return formatSpan(h, 'hour');
+  return formatHoursMinutes(h, m);
 }

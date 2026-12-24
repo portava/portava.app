@@ -169,9 +169,9 @@ async function readIndexableRows(
   if (error) return { ok: false, message: error.message ?? "messages read failed" };
   const rows = (await withholdLocationAcrossBlocks(client, viewerId, ((data as any[]) ?? []).filter((r) =>
     withinWindow(r.created_at, visibleFrom, { senderId: r.sender_id, viewerId })))).rows; // PR-TREL-5: the drawer and in-thread search index the placeholder, never the place
-  const cards = await applySharedCardTruth(client, viewerId, rows, { threadId }); /* census-telegraph T448/T359: a shared card is indexed as its source is NOW for this viewer. */
+  const cards = await applySharedCardTruth(client, viewerId, rows, { threadId, locale: requestLocale({ headers: (headers ?? {}) as never }) }); /* census-telegraph T448/T359: a shared card is indexed as its source is NOW for this viewer. */
   const indexable = cards.rows.flatMap((r) => { const t = cards.truth.get(String(r.id)); return !t ? [r] : t.state === "live" ? [{ ...r, cardIndexText: sharedCardIndexText(t, r) }] : []; });
-  return { ok: true, rows: await negotiateStoredMessageRows(getServiceClient() ?? client, indexable, headers) };
+  return { ok: true, rows: noticeRowsForReader(await negotiateStoredMessageRows(getServiceClient() ?? client, indexable, headers), headers) }; // before the search looks: people look for what they read
 }
 
 // ── POST /api/threads/:threadId/typed-messages ───────────────────────────────
@@ -458,3 +458,5 @@ function mediaRefsOf(envelope: { kind: string; payload?: unknown }): Array<strin
 }
 
 import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js";
+import { requestLocale } from "../i18n/index.js";
+import { noticeRowsForReader } from "../services/telegraph/noticeTexts.js";

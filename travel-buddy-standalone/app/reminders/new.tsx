@@ -17,7 +17,7 @@ import {
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, MapPin, Plane, CalendarClock, Bookmark, Sparkles } from 'lucide-react-native';
+import { MapPin, Plane, CalendarClock, Bookmark, Sparkles } from 'lucide-react-native'; import { ArrowLeft } from '../../src/components/icons/directional';
 import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView.tsx';
 import { DatePickerField } from '../../src/components/DateTimePickerField.tsx';
 import { ReminderSession } from '../../src/components/ReminderSession.tsx';
@@ -27,13 +27,13 @@ import { createReminder, type ReminderTargetType } from '../../src/services/remi
 import { listMyTrips, type TripRow } from '../../src/services/trips.ts';
 import { fetchTripPlan } from '../../src/features/trips/planning/tripPlan.ts';
 import type { TripPlanItem } from '../../src/types/models.ts';
-import { listSaved, type BookmarkedPlace } from '../../src/services/discoveryBookmarks.ts';
+import { listSaved, type BookmarkedPlace } from '../../src/services/discoveryBookmarks.ts'; import { tr } from '../../src/i18n/index.ts';
 
 const TARGET_TYPES: Array<{ type: ReminderTargetType; label: string; icon: typeof Sparkles }> = [
-  { type: 'custom', label: 'Custom', icon: Sparkles },
-  { type: 'trip', label: 'Trip', icon: Plane },
-  { type: 'plan_item', label: 'Plan item', icon: CalendarClock },
-  { type: 'saved_place', label: 'Saved place', icon: Bookmark },
+  { type: 'custom', label: tr('ui.custom'), icon: Sparkles },
+  { type: 'trip', label: tr('ui.trip'), icon: Plane },
+  { type: 'plan_item', label: tr('ui.planItem'), icon: CalendarClock },
+  { type: 'saved_place', label: tr('ui.savedPlace'), icon: Bookmark },
 ];
 
 function combineDateAndTime(date: Date, time: Date): Date {
@@ -137,24 +137,24 @@ function OpenedScreen({ current }: { current: () => boolean }) {
   async function handleCreate() {
     if (!current() || saving || creating.current) return;
     if (!title.trim()) {
-      Alert.alert('Add a title', 'Give this reminder a title first.');
+      Alert.alert(tr('ui.addATitle'), tr('ui.giveReminderTitleFirst'));
       return;
     }
     if (!date || !time) {
-      Alert.alert('Pick a date and time', 'Choose when this reminder should fire.');
+      Alert.alert(tr('ui.pickDateTime'), tr('ui.chooseWhenReminderShouldFire'));
       return;
     }
     const remindAt = combineDateAndTime(date, time);
     if (remindAt.getTime() <= Date.now()) {
-      Alert.alert('That time has passed', 'Pick a date and time in the future.');
+      Alert.alert(tr('ui.thatTimeHasPassed'), tr('ui.pickDateTimeFuture'));
       return;
     }
     if (targetType === 'plan_item' && !tripId) {
-      Alert.alert('Pick a trip', 'Plan-item reminders need a trip selected first.');
+      Alert.alert(tr('ui.pickATrip'), tr('ui.planItemRemindersNeedTripSelectedFirst'));
       return;
     }
     if (targetType !== 'custom' && !targetId) {
-      Alert.alert('Pick a target', `Choose which ${targetType === 'trip' ? 'trip' : targetType === 'plan_item' ? 'plan item' : 'saved place'} to attach this reminder to.`);
+      Alert.alert(tr('ui.pickATarget'), targetType === 'trip' ? tr('ui.chooseTripForReminder') : targetType === 'plan_item' ? tr('ui.choosePlanItemForReminder') : tr('ui.chooseSavedPlaceForReminder'));
       return;
     }
 
@@ -173,14 +173,14 @@ function OpenedScreen({ current }: { current: () => boolean }) {
       });
       if (!current()) return;
       if (!saved.notificationId) {
-        Alert.alert('Reminder saved without an alert', 'Check notification permissions and choose a future time.');
+        Alert.alert(tr('ui.reminderSavedWithoutAlert'), tr('ui.checkNotificationPermissionsChooseFuture'));
       }
       router.back();
     } catch {
       creating.current = false;
       if (current()) {
         setSaving(false);
-        Alert.alert('Could not create reminder', 'Check your reminders before trying again.');
+        Alert.alert(tr('ui.couldNotCreateReminder'), tr('ui.checkRemindersBeforeTryingAgain'));
       }
     }
   }
@@ -188,7 +188,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
   if (!configured || !isAuthed) {
     return (
       <View style={[styles.container, styles.center, { paddingTop: insets.top }]}>
-        <Text style={styles.emptyText}>Sign in to create reminders.</Text>
+        <Text style={styles.emptyText}>{tr('ui.signCreateReminders')}</Text>
       </View>
     );
   }
@@ -199,12 +199,12 @@ function OpenedScreen({ current }: { current: () => boolean }) {
         <Pressable style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
-        <Text style={styles.headerTitle}>New reminder</Text>
+        <Text style={styles.headerTitle}>{tr('ui.newReminder')}</Text>
       </View>
 
       <KeyboardSafeView style={styles.kav} contentContainerStyle={styles.scrollContent}>
         {/* Target type selector */}
-        <Text style={styles.label}>Attach to</Text>
+        <Text style={styles.label}>{tr('ui.attachTo')}</Text>
         {locked ? (
           <View style={styles.lockedTarget}>
             {(() => {
@@ -213,7 +213,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
               return (
                 <>
                   <Icon size={16} color={color.signal} />
-                  <Text style={styles.lockedTargetText}>{meta?.label}: {targetLabel}</Text>
+                  <Text style={styles.lockedTargetText}>{tr('ui.labelAndValue', { label: meta?.label ?? '', value: targetLabel ?? '' })}</Text>
                 </>
               );
             })()}
@@ -239,11 +239,11 @@ function OpenedScreen({ current }: { current: () => boolean }) {
         {/* Trip picker (trip + plan_item types) */}
         {!locked && (targetType === 'trip' || targetType === 'plan_item') && (
           <View style={styles.pickerBlock}>
-            <Text style={styles.subLabel}>{targetType === 'trip' ? 'Which trip?' : 'Which trip is the plan item in?'}</Text>
+            <Text style={styles.subLabel}>{targetType === 'trip' ? tr('ui.whichTrip') : tr('ui.whichTripPlanItem')}</Text>
             {tripsLoading ? (
               <ActivityIndicator color={color.signal} />
             ) : trips.length === 0 ? (
-              <Text style={styles.emptyText}>No trips yet.</Text>
+              <Text style={styles.emptyText}>{tr('ui.noTripsYet')}</Text>
             ) : (
               <View style={styles.chipWrap}>
                 {trips.map((trip) => (
@@ -265,11 +265,11 @@ function OpenedScreen({ current }: { current: () => boolean }) {
         {/* Plan item picker (only once a trip is chosen) */}
         {!locked && targetType === 'plan_item' && tripId && (
           <View style={styles.pickerBlock}>
-            <Text style={styles.subLabel}>Which plan item?</Text>
+            <Text style={styles.subLabel}>{tr('ui.whichPlanItem')}</Text>
             {planItemsLoading ? (
               <ActivityIndicator color={color.signal} />
             ) : planItems.length === 0 ? (
-              <Text style={styles.emptyText}>No plan items in this trip yet.</Text>
+              <Text style={styles.emptyText}>{tr('ui.noPlanItemsTripYet')}</Text>
             ) : (
               <View style={styles.chipWrap}>
                 {planItems.map((item) => (
@@ -291,11 +291,11 @@ function OpenedScreen({ current }: { current: () => boolean }) {
         {/* Saved place picker */}
         {!locked && targetType === 'saved_place' && (
           <View style={styles.pickerBlock}>
-            <Text style={styles.subLabel}>Which saved place?</Text>
+            <Text style={styles.subLabel}>{tr('ui.whichSavedPlace')}</Text>
             {placesLoading ? (
               <ActivityIndicator color={color.signal} />
             ) : places.length === 0 ? (
-              <Text style={styles.emptyText}>No saved places yet.</Text>
+              <Text style={styles.emptyText}>{tr('ui.noSavedPlacesYet')}</Text>
             ) : (
               <View style={styles.chipWrap}>
                 {places.map((place) => (
@@ -316,39 +316,39 @@ function OpenedScreen({ current }: { current: () => boolean }) {
         )}
 
         {/* Title */}
-        <Text style={styles.label}>Title</Text>
+        <Text style={styles.label}>{tr('common.title')}</Text>
         <TextInput
           style={styles.input}
           value={title}
           onChangeText={setTitle}
-          placeholder="What's this reminder for?"
+          placeholder={tr('ui.whatsThisReminderFor')}
           placeholderTextColor={color.faint}
         />
 
         {/* Note */}
-        <Text style={styles.label}>Note (optional)</Text>
+        <Text style={styles.label}>{tr('ui.noteOptional')}</Text>
         <TextInput
           style={[styles.input, styles.noteInput]}
           value={note}
           onChangeText={setNote}
-          placeholder="Any extra detail"
+          placeholder={tr('ui.anyExtraDetail')}
           placeholderTextColor={color.faint}
           multiline
         />
 
         {/* Date + time */}
-        <Text style={styles.label}>Date</Text>
-        <DatePickerField value={date} onChange={setDate} minimumDate={new Date()} placeholder="Pick a date" mode="date" />
+        <Text style={styles.label}>{tr('ui.date2')}</Text>
+        <DatePickerField value={date} onChange={setDate} minimumDate={new Date()} placeholder={tr('ui.pickADate')} mode="date" />
 
-        <Text style={styles.label}>Time</Text>
-        <DatePickerField value={time} onChange={setTime} placeholder="Pick a time" mode="time" />
+        <Text style={styles.label}>{tr('ui.time2')}</Text>
+        <DatePickerField value={time} onChange={setTime} placeholder={tr('ui.pickATime')} mode="time" />
 
         <Text style={styles.disclaimer}>
-          This reminder lives on this device only. Alerts hide your title and notes. Reinstalling the app removes your reminders.
+          {tr('ui.thisReminderLivesDeviceOnlyAlertsHide')}
         </Text>
 
         <Pressable style={[styles.createBtn, saving && styles.createBtnDisabled]} onPress={handleCreate} disabled={saving}>
-          {saving ? <ActivityIndicator color={color.onInk} /> : <Text style={styles.createBtnText}>Create reminder</Text>}
+          {saving ? <ActivityIndicator color={color.onInk} /> : <Text style={styles.createBtnText}>{tr('ui.createReminder')}</Text>}
         </Pressable>
       </KeyboardSafeView>
     </View>

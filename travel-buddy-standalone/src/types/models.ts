@@ -426,7 +426,7 @@ export interface PassportStamp {
    * Destination grouping matches on this when present, so display labels
    * (definition names / title overrides) can diverge from the city name.
    */
-  city?: string | null;
+  city?: string | null; country?: string | null; // the country as it is stored: `label` shows it in the reader's language
   /**
    * Authoritative rarity from the stamp definition, when known. When set,
    * this must be used instead of deriving rarity from `kind` — the kind-based
@@ -971,8 +971,8 @@ export interface PulseFeedItem {
 }
 
 export const PULSE_FILTERS = [
-  'All', 'Posts', 'Questions', 'Plans', 'Hidden Gems', 'Itineraries', 'Circle',
-  'Food', 'Nightlife', 'Beach', 'Culture', 'Fits My Time', 'Open Now',
+  'All', 'Posts', 'Questions', 'Plans', 'Hidden Gems', 'Itineraries', 'Circle', // i18n-ignore: names the code compares; the filter sheet has the words for the screen
+  'Food', 'Nightlife', 'Beach', 'Culture', 'Fits My Time', 'Open Now', // i18n-ignore: the same
 ] as const;
 export type PulseFilter = typeof PULSE_FILTERS[number];
 

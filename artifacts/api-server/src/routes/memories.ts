@@ -44,7 +44,7 @@ import {
   loadParticipantVisibility,
   projectParticipants,
 } from "../services/memory/memoryParticipantVisibility.js";
-import { truncateDisplayName } from "../lib/displayName.js"; import { tripStatusAtRead } from "../domain/trips/invariants/tripStatus.js";
+import { truncateDisplayName } from "../lib/displayName.js"; import { tripStatusAtRead } from "../domain/trips/invariants/tripStatus.js"; import { nameOrSomeone, noticeLocales } from "../services/notifications/noticeLanguage.js"; import { SOURCE_LOCALE, tr, type ServerLocale } from "../i18n/index.js";
 import { logger } from "../lib/logger.js";
 import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -356,8 +356,8 @@ function requireIdempotencyKey(req: any, res: any): string | null {
 
 // ── Notification helper ────────────────────────────────────────────────────────
 
-async function notifyTagged(sc: any, memory: any, taggedUserId: string): Promise<void> {
-  try {
+/** `languages`: of everybody tagged with this memory, read once for all of them. */ async function notifyTagged(sc: any, memory: any, taggedUserId: string, languages: Promise<ReadonlyMap<string, ServerLocale>>): Promise<void> {
+  try { const locale = (await languages).get(taggedUserId) ?? SOURCE_LOCALE;
     const { data: owner } = await sc
       .from("profiles")
       .select("name, handle, expo_push_token")
@@ -372,12 +372,12 @@ async function notifyTagged(sc: any, memory: any, taggedUserId: string): Promise
 
     if (tagged?.expo_push_token) {
       const ownerNameAllowed = await nameVisibleFor(sc, memory.owner_id); const across = await identityWithheldAcrossBlocks(sc, taggedUserId, [memory.owner_id]); // across a block the tagged person hears of the tag, which they may remove, and not who made it
-      const ownerName = across.withhold(memory.owner_id) ? "Someone" : truncateDisplayName(ownerNameAllowed
-        ? (owner?.name ?? (owner?.handle ? `@${owner.handle}` : "Someone"))
-        : (owner?.handle ? `@${owner.handle}` : "Someone"));
-      await sendPushWithRetry(sc, { userId: taggedUserId, tokens: [tagged.expo_push_token] }, {
-        title: "You were tagged in a Memory",
-        body: `${ownerName} tagged you in a memory. Tap to approve or remove.`,
+      const ownerName = across.withhold(memory.owner_id) ? "" : truncateDisplayName(ownerNameAllowed
+        ? (owner?.name ?? (owner?.handle ? `@${owner.handle}` : ""))
+        : (owner?.handle ? `@${owner.handle}` : ""));
+      await sendPushWithRetry(sc, { userId: taggedUserId, tokens: [tagged.expo_push_token], locale }, {
+        title: tr(locale, "notifications.memoryTaggedTitle"),
+        body: tr(locale, "notifications.memoryTaggedBodyBy", { actor: nameOrSomeone(locale, ownerName) }),
         data: { screen: "memory", memoryId: memory.id, actionUrl: `/memory/${memory.id}` },
       });
     }
@@ -391,8 +391,8 @@ async function notifyTagged(sc: any, memory: any, taggedUserId: string): Promise
       actor_id: memory.owner_id,
       event_type: "trip.memory_tagged",
       category: "trips", action_url: `/memory/${memory.id}`, // testing-mode WP-06: the tap lands on the screen that hosts the approval
-      title: "You were tagged in a Memory",
-      body: "Tap to approve or remove the tag.",
+      title: tr(locale, "notifications.memoryTaggedTitle"),
+      body: tr(locale, "notifications.memoryTaggedBody"),
       metadata: { memoryId: memory.id, memoryTitle: memory.title },
     });
     if (notifErr) {
@@ -421,11 +421,11 @@ async function notifyLike(sc: any, memoryId: string, ownerId: string, likerId: s
     if (owner?.expo_push_token) {
       const likerNameAllowed = await nameVisibleFor(sc, likerId);
       const likerName = truncateDisplayName(likerNameAllowed
-        ? (liker?.name ?? (liker?.handle ? `@${liker.handle}` : "Someone"))
-        : (liker?.handle ? `@${liker.handle}` : "Someone"));
+        ? (liker?.name ?? (liker?.handle ? `@${liker.handle}` : ""))
+        : (liker?.handle ? `@${liker.handle}` : ""));
       await sendPushWithRetry(sc, { userId: ownerId, tokens: [owner.expo_push_token] }, {
-        title: "New like on your Memory",
-        body: `${likerName} liked your memory.`,
+        title: (l) => tr(l, "notifications.memoryLikedTitle"),
+        body: (l) => tr(l, "notifications.memoryLikedBody", { actor: nameOrSomeone(l, likerName) }),
         data: { screen: "memory", memoryId },
       });
     }
@@ -551,7 +551,7 @@ router.post("/memories", async (req, res) => {
   // Tag users if provided. §17 ADD_PERSON — the participant set is part of the
   // Memory, and a replay of CREATE_MEMORY must not tag anyone twice, which is
   // why this is skipped on a duplicate: the original command already did it.
-  const kernelTagged = created.taggedUserIds ?? null; if (kernelTagged !== null) { for (const uid of kernelTagged) notifyTagged(sc, memory, uid); } else if (d.taggedUserIds.length > 0 && !created.duplicate) { // 3911: an array is the kernel's answer — it tagged exactly these, in the create's transaction, and nothing is written here; null (2711, kernel off) keeps the pre-3911 insert below, and a replay is skipped as before
+  const kernelTagged = created.taggedUserIds ?? null; if (kernelTagged !== null) { const languages = noticeLocales(sc, kernelTagged); for (const uid of kernelTagged) notifyTagged(sc, memory, uid, languages); } else if (d.taggedUserIds.length > 0 && !created.duplicate) { // 3911: an array is the kernel's answer — it tagged exactly these, in the create's transaction, and nothing is written here; null (2711, kernel off) keeps the pre-3911 insert below, and a replay is skipped as before
     const tagRows = d.taggedUserIds
       .filter((uid) => uid !== user.id)
       .map((uid) => ({
@@ -575,8 +575,8 @@ router.post("/memories", async (req, res) => {
         req.log.error({ err: tagErr, memoryId: (memory as any).id, count: tagRows.length },
           "memories: create tagged nobody — memory_tags insert failed");
       } else {
-        for (const uid of d.taggedUserIds.filter((u) => u !== user.id)) {
-          notifyTagged(sc, memory, uid);
+        const told = d.taggedUserIds.filter((u) => u !== user.id), languages = noticeLocales(sc, told); for (const uid of told) {
+          notifyTagged(sc, memory, uid, languages);
         }
       }
     }
@@ -1392,7 +1392,7 @@ router.get("/memories/graph", async (req, res) => {
         chapters: hierarchy.levels.LIFE_CHAPTER.map((n) => ({
           id: n.id,
           key: n.key,
-          label: themes.find((t) => t.key === n.key)?.label ?? n.key,
+          label: chapterLabel(requestLocale(req), n.key, themes.find((t) => t.key === n.key)?.label ?? n.key),
           memoryCount: n.memory_count,
         })),
         momentCount: moments.length,
@@ -2869,7 +2869,7 @@ router.post("/trips/:tripId/memory", async (req, res) => {
   // `!created.duplicate` for the same reason POST /memories skips it: a replayed
   // command must not tag the crew a second time — the original command already
   // did, and the receipt is what says so.
-  const crewKernelTagged = created.taggedUserIds ?? null; if (crewKernelTagged !== null) { taggedCount = crewKernelTagged.length; for (const uid of crewKernelTagged) notifyTagged(sc, memory, uid); } else if (crewIds.length > 0 && !created.duplicate) { // 3911: the count is what the kernel tagged; null keeps the pre-3911 insert below
+  const crewKernelTagged = created.taggedUserIds ?? null; if (crewKernelTagged !== null) { taggedCount = crewKernelTagged.length; const languages = noticeLocales(sc, crewKernelTagged); for (const uid of crewKernelTagged) notifyTagged(sc, memory, uid, languages); } else if (crewIds.length > 0 && !created.duplicate) { // 3911: the count is what the kernel tagged; null keeps the pre-3911 insert below
     const tagRows = crewIds.map((uid) => ({ memory_id: memoryId, tagged_user_id: uid, status: "pending" }));
     // Same defect as the create route: `.then(undefined, cb)` is a REJECTION
     // handler and supabase-js RESOLVES on a database error, so a failed insert
@@ -2882,9 +2882,9 @@ router.post("/trips/:tripId/memory", async (req, res) => {
         "create-from-trip: memory_tags insert failed — no crew member was tagged");
       taggedCount = 0;
     } else {
-      taggedCount = tagRows.length;
+      taggedCount = tagRows.length; const languages = noticeLocales(sc, crewIds);
       for (const uid of crewIds) {
-        notifyTagged(sc, memory, uid);
+        notifyTagged(sc, memory, uid, languages);
       }
     }
   }
@@ -2924,7 +2924,7 @@ router.get("/trips/:tripId/memory", async (req, res) => {
     sendError(res, "degraded_unavailable", "Could not read the trip. Please try again.");
     return;
   }
-  if (!trip) { sendError(res, "not_found", "Trip not found"); return; }
+  if (!trip) { sendError(res, "not_found", "Trip not found", { reason: "trip_not_found" }); return; }
 
   const tripOwnerId = (trip as any).owner_id as string;
 
@@ -3718,7 +3718,7 @@ router.post("/memories/from-layover/:sessionId", async (req, res) => {
     return;
   }
 
-  const row = layoverMemoryRow(session as unknown as LayoverSessionForMemory, user.id);
+  const row = layoverMemoryRow(session as unknown as LayoverSessionForMemory, user.id, requestLocale(req));
   for (const k of LAYOVER_MEMORY_FORBIDDEN_KEYS) {
     // Belt and braces for §3 L19: a future edit to the builder that starts
     // carrying a coordinate fails here, loudly, instead of persisting one.
@@ -3755,7 +3755,7 @@ router.post("/memories/from-layover/:sessionId", async (req, res) => {
     // derives the title deterministically from the session, so a retry still
     // matches; only a rename between a lost response and its retry does not,
     // and that costs a second private draft, never a wrong answer.
-    .eq("title", row.title as string)
+    .in("title", layoverMemoryTitles(session as unknown as LayoverSessionForMemory))
     .neq("state", "deleted")
     .order("created_at", { ascending: false })
     .limit(1);
@@ -3804,7 +3804,7 @@ router.post("/memories/from-layover/:sessionId", async (req, res) => {
 import {
   LAYOVER_MEMORY_FORBIDDEN_KEYS,
   layoverMemoryEligibility,
-  layoverMemoryRow,
+  layoverMemoryRow, layoverMemoryTitles,
   type LayoverMemoryRow,
   type LayoverSessionForMemory,
 } from "../services/memory/layoverMemory.js";
@@ -4020,3 +4020,6 @@ async function loadNamedLocations(db: SupabaseClient, rows: any[]): Promise<Map<
   return new Map(((data ?? []) as any[]).filter((l) => !WIDE_LOCATION_KINDS.includes(l.kind))
     .map((l) => [String(l.id), { lat: numberOrNull(l.lat), lng: numberOrNull(l.lng) }]));
 }
+
+import { requestLocale } from "../i18n/index.js";
+import { chapterLabel } from "../services/memory/memoryTexts.js";

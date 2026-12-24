@@ -8,14 +8,14 @@ import { InterruptedRoamActions } from '../../../src/features/roam/InterruptedRo
 import { captureMessagingOwnerRequest } from '../../../src/services/messagingOwnerRequest.ts';
 import { fetchOwnedApi } from '../../../src/services/ownedApiRequest.ts';
 import { openOutingDetail, type RoamOuting } from '../../../src/services/roamOutings.ts';
-import { watchRoamRecovery } from '../../../src/services/roamRecovery.ts';
+import { watchRoamRecovery } from '../../../src/services/roamRecovery.ts'; import { formatDateTime, tr } from '../../../src/i18n/index.ts';
 
 export default function OutingDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { userId } = useSession();
   return typeof id === 'string' && userId
     ? <Detail key={userId + id} id={id} viewer={userId} />
-    : <Text>Sign in to view this outing.</Text>;
+    : <Text>{tr('gems.signViewOuting')}</Text>;
 }
 
 // The viewer's own request, while there is still something to withdraw.
@@ -29,14 +29,14 @@ function ownRequest(row: RoamOuting | null) {
 
 function Detail({ id, viewer }: { id: string; viewer: string }) {
   const [row, setRow] = useState<RoamOuting | null>(null);
-  const [status, setStatus] = useState('Loading outing…');
-  const [saved, setSaved] = useState('');
+  const [status, setStatus] = useState(tr('gems.loadingOuting'));
+  const [saved, setSaved] = useState<keyof typeof SAVE_WORDS | ''>('');
   const [turn, setTurn] = useState(0);
   const reread = useCallback(() => setTurn(n => n + 1), []);
   const { active, isCurrent } = useMediaSurfaceActivity(() => {
     setSaved('');
     setRow(null);
-    setStatus('Loading outing…');
+    setStatus(tr('gems.loadingOuting'));
   });
   // A withdrawal, or the check of a lost answer, changes what this screen shows.
   useEffect(() => watchRoamRecovery(reread), [reread]);
@@ -45,59 +45,65 @@ function Detail({ id, viewer }: { id: string; viewer: string }) {
     const owner = captureMessagingOwnerRequest();
     setRow(null);
     if (owner?.ownerId !== viewer) {
-      setStatus('Outing unavailable.');
+      setStatus(tr('gems.outingUnavailable'));
       return;
     }
-    setStatus('Loading outing…');
+    setStatus(tr('gems.loadingOuting'));
     void openOutingDetail(id, owner).then(outing => {
       if (!isCurrent() || !owner.isCurrent()) return;
       if (outing.id === id) setRow(outing);
-      else setStatus('Outing unavailable.');
+      else setStatus(tr('gems.outingUnavailable'));
     }).catch(() => {
-      if (isCurrent() && owner.isCurrent()) setStatus('Outing unavailable.');
+      if (isCurrent() && owner.isCurrent()) setStatus(tr('gems.outingUnavailable'));
     });
     return () => owner.invalidate();
   }, [id, viewer, active, isCurrent, turn]);
   async function save() {
     const owner = captureMessagingOwnerRequest();
     if (!owner || owner.ownerId !== viewer || !isCurrent()) return;
-    setSaved('Saving…');
+    setSaved('saving');
     try {
       const response = await fetchOwnedApi('/api/roam/calendar', {
         method: 'POST', body: { action: 'save', outing: id }, owner, isCurrent,
       });
       if (!response.ok || (await response.json()).linked !== true) throw Error();
-      if (isCurrent() && owner.isCurrent()) setSaved('Saved to your private calendar. Booking unchanged.');
+      if (isCurrent() && owner.isCurrent()) setSaved('saved');
     } catch {
-      if (isCurrent() && owner.isCurrent()) setSaved('Could not verify the save. Check your calendar.');
+      if (isCurrent() && owner.isCurrent()) setSaved('unclear');
     } finally { owner.invalidate(); }
   }
   const mine = row?.mine;
   return (
     <ScrollView contentContainerStyle={{ padding: 20, gap: 12 }}>
-      <Stack.Screen options={{ title: 'Outing details', headerShown: true }} />
+      <Stack.Screen options={{ title: tr('gems.outingDetails'), headerShown: true }} />
       {row ? <>
-        <Text>Meeting place · {row.meeting}</Text>
-        <Text>Meet by {new Date(row.meetUntil).toLocaleString()}</Text>
-        <Text>Starts {new Date(row.startsAt).toLocaleString()}</Text>
-        <Text>Ends {new Date(row.endsAt).toLocaleString()}</Text>
-        <Text>{row.active && row.open ? `${row.remaining} places available` : 'Requests closed'}</Text>
+        <Text>{tr('gems.meetingPlace', { meeting: row.meeting })}</Text>
+        <Text>{tr('gems.meetBy', { dateTime: formatDateTime(row.meetUntil) })}</Text>
+        <Text>{tr('gems.starts', { dateTime: formatDateTime(row.startsAt) })}</Text>
+        <Text>{tr('gems.ends', { dateTime: formatDateTime(row.endsAt) })}</Text>
+        <Text>{row.active && row.open ? tr('gems.placesAvailable', { count: row.remaining }) : tr('gems.requestsClosed')}</Text>
         {mine && <>
-          <Text>Your party of {mine.party} · {partyState(mine).replaceAll('_', ' ')}</Text>
+          <Text>{tr('gems.yourPartyOf', { count: mine.party, state: partyState(mine) })}</Text>
           {['approved', 'expired'].includes(mine.state)
             && <HoldNotice state={mine.state} heldUntil={mine.heldUntil} onLapse={reread} />}
         </>}
-        <Pressable accessibilityRole="button" disabled={saved === 'Saving…'} onPress={() => void save()}>
-          <Text>Save to Roam calendar</Text>
+        <Pressable accessibilityRole="button" disabled={saved === 'saving'} onPress={() => void save()}>
+          <Text>{tr('gems.saveToRoamCalendar')}</Text>
         </Pressable>
-        {!!saved && <Text>{saved}</Text>}
+        {!!saved && <Text>{SAVE_WORDS[saved]}</Text>}
         <Pressable accessibilityRole="button" onPress={() => router.push('/roam/calendar' as never)}>
-          <Text>Open Roam calendar</Text>
+          <Text>{tr('gems.openRoamCalendar')}</Text>
         </Pressable>
       </> : <Text>{status}</Text>}
-      <Pressable accessibilityRole="button" onPress={reread}><Text>Refresh outing</Text></Pressable>
+      <Pressable accessibilityRole="button" onPress={reread}><Text>{tr('gems.refreshOuting')}</Text></Pressable>
       {/* Outside the branch above: people can withdraw when the outing is hidden, blocked or ended. */}
       <InterruptedRoamActions own={ownRequest(row)} />
     </ScrollView>
   );
 }
+
+const SAVE_WORDS = {
+  saving: tr('common.saving'),
+  saved: tr('gems.savedPrivateCalendarBookingUnchanged'),
+  unclear: tr('gems.couldNotVerifySaveCheckCalendar'),
+};

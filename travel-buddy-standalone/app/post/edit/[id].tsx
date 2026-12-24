@@ -12,17 +12,17 @@ import {
   ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, Alert,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { ArrowLeft, Globe, Lock, Luggage } from 'lucide-react-native';
+import { Globe, Lock, Luggage } from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
 import { getPostById, updatePost, type PostRow, type PostVisibility } from '../../../src/services/posts';
 import { useSession } from '../../../src/context/SessionContext';
-import { color, space, radius, type as t } from '../../../src/theme/tokens';
+import { color, space, radius, type as t } from '../../../src/theme/tokens'; import { tr } from '../../../src/i18n/index.ts';
 
 const CONTENT_MAX = 2000;
 
 const VISIBILITY_OPTIONS: { value: PostVisibility; label: string; Icon: React.ComponentType<any> }[] = [
-  { value: 'public', label: 'Public', Icon: Globe },
-  { value: 'trip_only', label: 'Trip only', Icon: Luggage },
-  { value: 'private', label: 'Private', Icon: Lock },
+  { value: 'public', label: tr('common.public'), Icon: Globe },
+  { value: 'trip_only', label: tr('posts.tripOnly'), Icon: Luggage },
+  { value: 'private', label: tr('common.private'), Icon: Lock },
 ];
 
 export default function EditPostScreen() {
@@ -43,7 +43,7 @@ export default function EditPostScreen() {
     const res = await getPostById(id);
     setLoading(false);
     if (!res.ok || !res.data) {
-      setLoadError(res.message ?? 'Could not load this post.');
+      setLoadError(res.message ?? tr('posts.couldNotLoadPost'));
       return;
     }
     setPost(res.data);
@@ -60,14 +60,14 @@ export default function EditPostScreen() {
     if (!post || saving) return;
     const trimmed = content.trim();
     if (!trimmed) {
-      Alert.alert('Empty caption', 'Write something before saving, or go back to leave the post unchanged.');
+      Alert.alert(tr('posts.emptyCaption'), tr('posts.writeSomethingBeforeSavingGoBackLeave'));
       return;
     }
     setSaving(true);
     const res = await updatePost(post.id, { content: trimmed, visibility });
     setSaving(false);
     if (!res.ok) {
-      Alert.alert('Could not save', res.message ?? 'Something went wrong. Please try again.');
+      Alert.alert(tr('posts.couldNotSave'), res.message ?? tr('common.somethingWentWrongPleaseTryAgain'));
       return;
     }
     router.back();
@@ -80,20 +80,20 @@ export default function EditPostScreen() {
     >
       {/* Header */}
       <View style={s.header}>
-        <Pressable onPress={() => router.back()} hitSlop={10} accessibilityLabel="Back">
+        <Pressable onPress={() => router.back()} hitSlop={10} accessibilityLabel={tr('common.back')}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
-        <Text style={s.headerTitle}>Edit Post</Text>
+        <Text style={s.headerTitle}>{tr('posts.editPost2')}</Text>
         <Pressable
           onPress={handleSave}
           disabled={!isOwner || !dirty || saving}
           hitSlop={8}
           accessibilityRole="button"
-          accessibilityLabel="Save changes"
+          accessibilityLabel={tr('posts.saveChanges')}
         >
           {saving
             ? <ActivityIndicator size="small" color={color.signal} />
-            : <Text style={[s.saveText, (!isOwner || !dirty) && s.saveTextDisabled]}>Save</Text>}
+            : <Text style={[s.saveText, (!isOwner || !dirty) && s.saveTextDisabled]}>{tr('common.save')}</Text>}
         </Pressable>
       </View>
 
@@ -101,38 +101,38 @@ export default function EditPostScreen() {
         <View style={s.center}><ActivityIndicator color={color.signal} /></View>
       ) : loadError ? (
         <View style={s.center}>
-          <Text style={s.errTitle}>Could not load this post</Text>
+          <Text style={s.errTitle}>{tr('posts.couldNotLoadPost2')}</Text>
           <Text style={s.errSub}>{loadError}</Text>
           <Pressable style={s.retryBtn} onPress={load} accessibilityRole="button">
-            <Text style={s.retryText}>Try again</Text>
+            <Text style={s.retryText}>{tr('common.tryAgain')}</Text>
           </Pressable>
         </View>
       ) : !post ? (
         <View style={s.center}>
-          <Text style={s.errTitle}>Post not found</Text>
-          <Text style={s.errSub}>It may have been deleted.</Text>
+          <Text style={s.errTitle}>{tr('posts.postNotFound2')}</Text>
+          <Text style={s.errSub}>{tr('posts.itMayHaveBeenDeleted')}</Text>
         </View>
       ) : !isOwner ? (
         <View style={s.center}>
-          <Text style={s.errTitle}>Only the author can edit this post</Text>
+          <Text style={s.errTitle}>{tr('posts.onlyAuthorCanEditPost')}</Text>
         </View>
       ) : (
         <ScrollView style={{ flex: 1 }} contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
-          <Text style={s.label}>CAPTION</Text>
+          <Text style={s.label}>{tr('posts.caption')}</Text>
           <TextInput
             style={s.input}
             value={content}
             onChangeText={setContent}
             multiline
             maxLength={CONTENT_MAX}
-            placeholder="Share your travel moment…"
+            placeholder={tr('posts.shareYourTravelMoment')}
             placeholderTextColor={color.faint}
             textAlignVertical="top"
             autoFocus
           />
           <Text style={s.count}>{content.length}/{CONTENT_MAX}</Text>
 
-          <Text style={s.label}>VISIBILITY</Text>
+          <Text style={s.label}>{tr('posts.visibility2')}</Text>
           <View style={s.visRow}>
             {VISIBILITY_OPTIONS.map(({ value, label, Icon }) => {
               const on = visibility === value;
@@ -143,7 +143,7 @@ export default function EditPostScreen() {
                   onPress={() => setVisibility(value)}
                   accessibilityRole="button"
                   accessibilityState={{ selected: on }}
-                  accessibilityLabel={`Visibility: ${label}`}
+                  accessibilityLabel={tr('posts.visibility3', { label })}
                 >
                   <Icon size={14} color={on ? color.onInk : color.ink} />
                   <Text style={[s.visText, on && s.visTextOn]}>{label}</Text>
@@ -153,7 +153,7 @@ export default function EditPostScreen() {
           </View>
 
           <Text style={s.hint}>
-            Photos and videos can't be changed after posting — to swap media, delete this post and create a new one.
+            {tr('posts.photosVideosCantChangedAfterPosting')}
           </Text>
         </ScrollView>
       )}
@@ -192,7 +192,7 @@ const s = StyleSheet.create({
   },
   count: { ...t.small, color: color.faint, alignSelf: 'flex-end', fontSize: 11 },
 
-  visRow: { flexDirection: 'row', gap: space.sm },
+  visRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   visChip: {
     flexDirection: 'row', alignItems: 'center', gap: 6,
     minHeight: 36, paddingHorizontal: 12, borderRadius: radius.pill,

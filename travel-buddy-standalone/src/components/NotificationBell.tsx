@@ -11,7 +11,7 @@ import { Bell } from 'lucide-react-native';
 import { color, space } from '../theme/tokens.ts';
 import { useUnreadNotificationCount } from '../hooks/useNotifications.ts';
 import { markAllNotificationsRead } from '../services/notifications.ts';
-import { notifyInboxChange } from '../services/notificationEvents.ts';
+import { notifyInboxChange } from '../services/notificationEvents.ts'; import { tr } from '../i18n/index.ts';
 
 export function NotificationBell({ style }: { style?: StyleProp<ViewStyle> }) {
   const { count, scope } = useUnreadNotificationCount();
@@ -32,7 +32,7 @@ export function NotificationBell({ style }: { style?: StyleProp<ViewStyle> }) {
       onPress={handlePress}
       hitSlop={8}
       accessibilityRole="button"
-      accessibilityLabel={count > 0 ? `${count} unread notifications` : 'Notifications'}
+      accessibilityLabel={count > 0 ? tr('ui.unreadNotifications', { count }) : tr('ui.notifications')}
     >
       <Bell size={22} color={color.ink} />
       {count > 0 && (
@@ -52,7 +52,7 @@ const styles = StyleSheet.create({
   badge: {
     position: 'absolute',
     top: 0,
-    right: 0,
+    end: 0,
     minWidth: 16,
     height: 16,
     borderRadius: 8,

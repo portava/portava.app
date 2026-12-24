@@ -17,7 +17,7 @@
 
 import { getServiceClient, isServiceClientReady } from "./supabase.js";
 import { logger as rootLogger } from "./logger.js";
-import { sendPushWithRetry } from "./pushWithRetry.js";
+import { sendPushWithRetry } from "./pushWithRetry.js"; import { tr, type ServerLocale } from "../i18n/index.js";
 import { ensurePlaceDay, isEligiblePlaceDayPost } from "./places/placeDays.js"; import { resolveAccountRestriction } from "./accountStateGate.js"; // same line: cited by line
 
 const logger = rootLogger.child({ job: "DelayedPostPublisher" });
@@ -67,13 +67,13 @@ async function fetchPushToken(db: any, userId: string): Promise<string | null> {
   return (data?.expo_push_token as string | null) ?? null;
 }
 
-function buildNotificationBody(post: any): string {
+function buildNotificationBody(post: any, l: ServerLocale): string {
   // Use only the privacy-safe label — public_location_label is the field
   // the server populates based on location_privacy_mode (city name or blurred
   // area label). Never use venue_name directly as it may be more precise
   // than the user's chosen privacy mode allows.
   const label = (post.public_location_label as string | null) ?? null;
-  return label ? `Your post at ${label} is now live` : "Your post is now live";
+  return tr(l, label ? "notifications.postPublishedBodyAt" : "notifications.postPublishedBody", { place: label });
 }
 
 // ── Core publish logic ────────────────────────────────────────────────────────
@@ -256,8 +256,8 @@ export async function runDelayedPostPublisher(opts?: { client?: any }): Promise<
       // Fire-and-forget — never blocks publish count or throws.
       fetchPushToken(db, post.author_id).then((token) => {
         sendPushWithRetry(db, { userId: post.author_id, tokens: [token] }, {
-          title: "Post published",
-          body: buildNotificationBody(post),
+          title: (l) => tr(l, "notifications.postPublishedTitle"),
+          body: (l) => buildNotificationBody(post, l),
           data: { screen: "post", postId: post.id },
         }).catch(() => {});
       }).catch(() => {});

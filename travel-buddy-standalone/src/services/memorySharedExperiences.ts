@@ -9,7 +9,7 @@
  * A read that FAILED is never returned as "no shared experience" (§28.11).
  */
 import { detailSession, type MemoryDetailAccess } from './memoryOwnerRequest.ts';
-import { fetchOwnedApi } from './ownedApiRequest.ts';
+import { fetchOwnedApi } from './ownedApiRequest.ts'; import { tr } from '../i18n/index.ts';
 
 export type SharedErrorKind =
   | 'feature_disabled' | 'not_found' | 'forbidden' | 'conflict' | 'invalid_payload'
@@ -40,14 +40,14 @@ const KNOWN: readonly SharedErrorKind[] = [
 ];
 
 const FALLBACK: Record<SharedErrorKind, string> = {
-  feature_disabled: 'Remembering together is not available yet.',
-  not_found: 'That shared memory or invitation is not available.',
-  forbidden: 'That person cannot be invited to remember this together.',
-  conflict: 'That Memory cannot be linked. Choose one of your own Memories that is not already shared.',
-  invalid_payload: 'That request was not valid.',
-  unauthenticated: 'Please sign in again.',
-  degraded_unavailable: 'Shared memories could not be loaded right now. Please try again.',
-  network_unreachable: 'You appear to be offline. Check your connection and try again.',
+  feature_disabled: tr('memories.rememberingTogetherNotAvailableYet'),
+  not_found: tr('memories.thatSharedMemoryInvitationNotAvailable'),
+  forbidden: tr('memories.thatPersonCannotInvitedRememberTogether'),
+  conflict: tr('memories.thatMemoryCannotLinkedChooseOneOwn'),
+  invalid_payload: tr('memories.thatRequestNotValid'),
+  unauthenticated: tr('memories.pleaseSignInAgain'),
+  degraded_unavailable: tr('memories.sharedMemoriesCouldNotLoadedRightNow'),
+  network_unreachable: tr('memories.youAppearOfflineCheckConnectionTryAgain'),
 };
 
 function kindOf(status: number, body: unknown): SharedErrorKind {
@@ -62,7 +62,7 @@ function kindOf(status: number, body: unknown): SharedErrorKind {
 }
 
 function unconfirmed(): SharedResult<never> {
-  return { ok: false, kind: 'degraded_unavailable', message: 'We could not confirm this change. Check the current status before trying again.' };
+  return { ok: false, kind: 'degraded_unavailable', message: tr('memories.weCouldNotConfirmChangeCheckCurrent') };
 }
 
 async function call<T>(method: string, path: string, access?: MemoryDetailAccess, body?: object): Promise<SharedResult<{ body: T }>> {
@@ -166,7 +166,7 @@ export async function declineSharedInvitation(invitationId: string, access?: Mem
 
 /** A person's display name, never empty. */
 export function personLabel(p: SharedPerson): string {
-  return p.name?.trim() || (p.handle ? `@${p.handle}` : 'Someone');
+  return p.name?.trim() || (p.handle ? `@${p.handle}` : tr('common.someone'));
 }
 
 /**

@@ -36,7 +36,7 @@ import { trackFeedOpen, trackModeSelect } from '../services/wallAnalytics.ts';
 import type { ResolvedWallIntent } from '../services/wallSessionIntent.ts';
 import type { StructuredIntent, WallMode } from '../types/wallProjection.ts';
 import { useInputAccountEpoch } from '../../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
-import { WallActionContext, type WallActionOptions } from './WallActionContext.tsx';
+import { WallActionContext, type WallActionOptions } from './WallActionContext.tsx'; import { tr } from '../../../i18n/index.ts';
 
 function intentLabelOf(intent: StructuredIntent | null, fallback: string | null): string | null {
   if (!intent) return fallback;
@@ -141,10 +141,10 @@ function WallScreenForAccount({
         onOpenNotifications={() => router.push('/notifications' as never)}
         onOpenTelegraph={() => router.push('/messages' as never)}
       />
-      {activityEnabled && <Pressable accessibilityRole="button" onPress={()=>router.push('/roam/activity' as never)}><Text style={{color:color.onInkMute,padding:8}}>Roam activity</Text></Pressable>}
+      {activityEnabled && <Pressable accessibilityRole="button" onPress={()=>router.push('/roam/activity' as never)}><Text style={{color:color.onInkMute,padding:8}}>{tr('posts.roamActivity')}</Text></Pressable>}
       <FeedModeSwitcher mode={mode} onChange={handleMode} />
-      {mode === 'following' && communitiesEnabled && <Pressable accessibilityRole="button" onPress={()=>router.push('/roam/communities' as never)}><Text style={{color:color.onInkMute,padding:8}}>Manage community follows</Text></Pressable>}
-      {feed.restoring && visible && <Text accessibilityRole="alert">Checking your feed…</Text>}
+      {mode === 'following' && communitiesEnabled && <Pressable accessibilityRole="button" onPress={()=>router.push('/roam/communities' as never)}><Text style={{color:color.onInkMute,padding:8}}>{tr('posts.manageCommunityFollows')}</Text></Pressable>}
+      {feed.restoring && visible && <Text accessibilityRole="alert">{tr('posts.checkingYourFeed')}</Text>}
       <View style={{flex:1,opacity:feed.restoring ? 0 : 1}} accessibilityElementsHidden={feed.restoring} importantForAccessibility={feed.restoring ? "no-hide-descendants" : "auto"} pointerEvents={feed.restoring ? "none" : "auto"}>
       <WallFeed
         items={feed.items}

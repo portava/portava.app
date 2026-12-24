@@ -13,23 +13,20 @@
  */
 import { Alert, Share } from 'react-native';
 import { shareEvent } from '../services/events.ts';
-import { canonicalUrl } from '../constants/canonicalUrl.ts';
+import { canonicalUrl } from '../constants/canonicalUrl.ts'; import { tr, withoutMarks } from '../i18n/index.ts';
+import { withLink } from './shareLink.ts';
 
 export async function shareEventLink(eventId: string, title: string, current: () => boolean): Promise<void> {
   const res = await shareEvent(eventId).catch(() => null);
   if (!current()) return;
   const token = res?.ok ? res.data?.token : null;
   if (!token && !res?.guestLink) {
-    Alert.alert('Could not share', 'Refresh this event and try again.');
+    Alert.alert(tr('events.couldNotShare'), tr('events.refreshEventTryAgain'));
     return;
   }
   const path = `/event/${encodeURIComponent(eventId)}`;
   const url = canonicalUrl(token ? `${path}?share=${encodeURIComponent(token)}` : path);
   try {
-    await Share.share({
-      title,
-      message: `Check out this event on Portava: ${title}\n${url}`,
-      url,
-    });
+    await Share.share({ title, ...withLink(`${withoutMarks(tr('system.shareEvent', { title }))}`, url) });
   } catch { }
 }

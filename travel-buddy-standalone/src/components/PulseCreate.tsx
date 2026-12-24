@@ -27,9 +27,9 @@ import type { AnyMentionSuggestion, TagSpan } from '../services/tagging.ts';
 import { router } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import {
-  X, Check, PenLine, HelpCircle, Gem, Camera, Mail, UtensilsCrossed,
+  X, Check, PenLine, Gem, Camera, Mail, UtensilsCrossed,
   MapPin, SlidersHorizontal, Video as VideoIcon, ImageIcon,
-} from 'lucide-react-native';
+} from 'lucide-react-native'; import { HelpCircle } from './icons/directional.tsx';
 import { GlobalPlacePicker } from './selectors/GlobalPlacePicker.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PULSE_FILTERS } from '../types/models.ts';
@@ -50,18 +50,18 @@ import { createFilterDismissHandlers } from './PulseFilterSheet.machine';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { loadLastCategory, saveLastCategory, clearLastCategory } from './pulseCreateCategoryStorage.ts';
 // §33/§34: what each location choice actually does comes from the client privacy module, not from copy here.
-import { locationChoices, NEIGHBORHOOD_ONLY_MODE_FLAG, locationPrivacyHint, locationRequestFields } from '../services/media/mediaPrivacy.ts'; import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx';
+import { locationChoices, NEIGHBORHOOD_ONLY_MODE_FLAG, locationPrivacyHint, locationRequestFields } from '../services/media/mediaPrivacy.ts'; import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx'; import { formatSpan, pickerLocale, uses24HourClock, tr } from '../i18n/index.ts';
 
 /* ── Types ── */
 
 const POST_TYPES = [
-  { id: 'post_update',     label: 'Post Update',    sub: 'Share what\'s happening.',         icon: PenLine,        iconColor: color.signal },
-  { id: 'ask_question',    label: 'Ask Question',   sub: 'Ask travelers nearby.',            icon: HelpCircle,     iconColor: '#8B5CF6' },
-  { id: 'share_moment',    label: 'Share a Moment', sub: 'Capture a travel moment.',         icon: Camera,         iconColor: color.warn },
-  { id: 'share_postcard',  label: 'Share Postcard', sub: 'A photo from your trip.',          icon: Mail,           iconColor: color.deep },
-  { id: 'share_hidden_gem',label: 'Hidden Gem',     sub: 'Recommend a place.',               icon: Gem,            iconColor: color.success },
-  { id: 'share_food_spot', label: 'Food Spot',      sub: 'Local food recommendation.',       icon: UtensilsCrossed,iconColor: '#F97316' },
-  { id: 'share_highlight', label: 'Highlight',      sub: 'Photo or video up to 10s.',        icon: VideoIcon,      iconColor: '#E91E8C' },
+  { id: 'post_update',     label: tr('posts.postUpdate'),    sub: tr('posts.shareWhatsHappening'),         icon: PenLine,        iconColor: color.signal },
+  { id: 'ask_question',    label: tr('posts.askQuestion'),   sub: tr('posts.askTravelersNearby'),            icon: HelpCircle,     iconColor: '#8B5CF6' },
+  { id: 'share_moment',    label: tr('posts.shareAMoment'), sub: tr('posts.captureATravelMoment'),         icon: Camera,         iconColor: color.warn },
+  { id: 'share_postcard',  label: tr('posts.sharePostcard'), sub: tr('posts.aPhotoFromTrip'),          icon: Mail,           iconColor: color.deep },
+  { id: 'share_hidden_gem',label: tr('posts.hiddenGem'),     sub: tr('posts.recommendAPlace'),               icon: Gem,            iconColor: color.success },
+  { id: 'share_food_spot', label: tr('posts.foodSpot'),      sub: tr('posts.localFoodRecommendation'),       icon: UtensilsCrossed,iconColor: '#F97316' },
+  { id: 'share_highlight', label: tr('posts.highlight'),      sub: tr('posts.photoVideoUp10s'),        icon: VideoIcon,      iconColor: '#E91E8C' },
 ] as const;
 type PostTypeId = typeof POST_TYPES[number]['id'];
 
@@ -69,13 +69,13 @@ type PostTypeId = typeof POST_TYPES[number]['id'];
 // (single source of truth — the machine tests exercise the same objects).
 
 const SUBMIT_LABEL: Record<PostTypeId, string> = {
-  post_update: 'Post Update',
-  ask_question: 'Ask Question',
-  share_moment: 'Share Moment',
-  share_postcard: 'Share Postcard',
-  share_hidden_gem: 'Share Hidden Gem',
-  share_food_spot: 'Share Food Spot',
-  share_highlight: 'Share Highlight',
+  post_update: tr('posts.postUpdate'),
+  ask_question: tr('posts.askQuestion'),
+  share_moment: tr('posts.shareMoment'),
+  share_postcard: tr('posts.sharePostcard'),
+  share_hidden_gem: tr('posts.shareHiddenGem'),
+  share_food_spot: tr('posts.shareFoodSpot'),
+  share_highlight: tr('posts.shareHighlight'),
 };
 
 /** Types that bypass the standard post form and open a dedicated composer. */
@@ -87,9 +87,9 @@ function needsPlace(t: PostTypeId)  { return t === 'share_hidden_gem' || t === '
 function requiresMedia(t: PostTypeId) { return t === 'share_postcard'; }
 function requiresPhoto(t: PostTypeId) { return t === 'share_postcard'; }
 function photoLabel(t: PostTypeId) {
-  if (requiresMedia(t)) return 'Photo or video (required)';
-  if (t === 'share_moment') return 'Photo or video (recommended)';
-  return 'Photo or video (optional)';
+  if (requiresMedia(t)) return tr('posts.photoOrVideoRequired');
+  if (t === 'share_moment') return tr('posts.photoOrVideoRecommended');
+  return tr('posts.photoOrVideoOptional');
 }
 
 function validate(
@@ -102,28 +102,28 @@ function validate(
   // Defense-in-depth: if the post type maps to a default category but none was
   // selected (e.g. due to a state bug), block submit before the API is called.
   if (TYPE_CATEGORY[type] && !selectedCategory) {
-    return 'Pick a category before posting.';
+    return tr('posts.pickCategoryBeforePosting');
   }
   // Catch new post types that ship without a TYPE_CATEGORY mapping — the chip
   // picker is hidden for those types, so selectedCategory stays null and would
   // silently produce a category-less post without this guard.
   const gate = validateCategoryGate(type, selectedCategory);
   if (!gate.ok) {
-    return 'Pick a category before posting.';
+    return tr('posts.pickCategoryBeforePosting');
   }
   switch (type) {
-    case 'post_update':     return (!text.trim() && !media) ? 'Add text or a photo.' : null;
-    case 'ask_question':    return !text.trim() ? 'Type your question.' : null;
-    case 'share_moment':    return (!text.trim() && !media) ? 'Add text or a photo.' : null;
-    case 'share_postcard':  return !media ? 'Add a photo or video for your postcard.' : null;
+    case 'post_update':     return (!text.trim() && !media) ? tr('posts.addTextPhoto') : null;
+    case 'ask_question':    return !text.trim() ? tr('posts.typeYourQuestion') : null;
+    case 'share_moment':    return (!text.trim() && !media) ? tr('posts.addTextPhoto') : null;
+    case 'share_postcard':  return !media ? tr('posts.addPhotoVideoPostcard') : null;
     case 'share_hidden_gem': {
-      if (!placeName.trim()) return 'Enter a place name.';
-      if (!text.trim()) return 'Add a description.';
+      if (!placeName.trim()) return tr('posts.enterAPlaceName');
+      if (!text.trim()) return tr('posts.addADescription');
       return null;
     }
     case 'share_food_spot': {
-      if (!placeName.trim()) return 'Enter the name of the spot.';
-      if (!text.trim()) return 'Add a recommendation.';
+      if (!placeName.trim()) return tr('posts.enterNameSpot');
+      if (!text.trim()) return tr('posts.addARecommendation');
       return null;
     }
     case 'share_highlight':
@@ -149,17 +149,17 @@ export function PulseFilterSheet({
       <View style={fs.sheet}>
         <View style={fs.grab} />
         <View style={fs.head}>
-          <Text style={fs.title}>Filter Pulse</Text>
+          <Text style={fs.title}>{tr('posts.filterPulse')}</Text>
           <View style={{ flex: 1 }} />
           {active.length > 0 && (
-            <Pressable onPress={onClear} hitSlop={layout.hitSlop}><Text style={fs.clear}>Clear ({active.length})</Text></Pressable>
+            <Pressable onPress={onClear} hitSlop={layout.hitSlop}><Text style={fs.clear}>{tr('posts.clear', { count: active.length })}</Text></Pressable>
           )}
           <Pressable testID="filter-sheet-close-btn" onPress={dismiss.onCloseButtonPress} hitSlop={layout.hitSlop} style={fs.x}><X size={18} color={color.ink} /></Pressable>
         </View>
         <ScrollView contentContainerStyle={fs.chips}>
           {PULSE_FILTERS.map((f) => {
             const on = active.includes(f);
-            const label = f === 'Hidden Gems' ? 'Gems' : f;
+            const label = FILTER_LABELS[f];
             return (
               <Pressable key={f} style={[fs.chip, on && fs.chipOn]} onPress={() => onToggle(f)}>
                 {on ? <Check size={14} color={color.onInk} /> : null}
@@ -169,7 +169,7 @@ export function PulseFilterSheet({
           })}
         </ScrollView>
         <Pressable testID="filter-sheet-apply" style={fs.apply} onPress={dismiss.onApplyPress}>
-          <Text style={fs.applyText}>Show results</Text>
+          <Text style={fs.applyText}>{tr('posts.showResults')}</Text>
         </Pressable>
       </View>
     </Modal>
@@ -249,8 +249,8 @@ function PostDraft({
       });
       if (!accepted) { await discardDraftAsset(uri, owner.ownerId); return; }
       await cleanupPrevious(uri);
-    }).catch(() => setError('Media could not be saved for recovery. Keep this screen open and try again.')).finally(() => setMediaRecoveryBusy(false)); }
-    else void cleanupPrevious().catch(() => setError('The previous draft media could not be removed yet.'));
+    }).catch(() => setError(tr('posts.mediaCouldNotSavedRecoveryKeepScreen'))).finally(() => setMediaRecoveryBusy(false)); }
+    else void cleanupPrevious().catch(() => setError(tr('posts.thePreviousDraftMediaCouldNotRemoved')));
   };
   const setVis = (v: PostVisibility) => field('vis', v);
   const setSelectedPlace = (v: Place | null) => field('selectedPlace', v);
@@ -267,7 +267,7 @@ function PostDraft({
     if (!draft.ready || savedMediaRestored.current) return;
     savedMediaRestored.current = true;
     const recovered = draft.value.media as (PickedMedia & { recoveryUri?: string }) | null;
-    if (recovered?.recoveryUri && userId) void restoreDraftAsset(recovered.recoveryUri, userId).then(uri => { if (!assetRecoveryActive.current || !owner?.isCurrent()) { releaseDraftPreview(uri); return; } restoredPreview.current = uri; draft.setValue(previous => previous.media === recovered ? { ...previous, media: { ...recovered, uri } } : previous); }).catch(() => setError('Saved media could not be restored. Your text is kept; select the media again.'));
+    if (recovered?.recoveryUri && userId) void restoreDraftAsset(recovered.recoveryUri, userId).then(uri => { if (!assetRecoveryActive.current || !owner?.isCurrent()) { releaseDraftPreview(uri); return; } restoredPreview.current = uri; draft.setValue(previous => previous.media === recovered ? { ...previous, media: { ...recovered, uri } } : previous); }).catch(() => setError(tr('posts.savedMediaCouldNotRestoredTextKept')));
   }, [draft.ready, draft.setValue, draft.value.media]);
   useEffect(() => { if (owner) void retryComposerUploadCleanup(owner).catch(() => {}); return () => { closed.current = true; }; }, [owner]);
 
@@ -419,7 +419,7 @@ function PostDraft({
     setError(null);
     const maxDuration = selectedType === 'share_highlight' ? 10 : 60;
     pickMedia({
-      title: 'Add media', recordingStamp: true,
+      title: tr('posts.addMedia'), recordingStamp: true,
       mediaTypes: ['images', 'videos'],
       videoMaxDuration: maxDuration,
     }).then((assets) => {
@@ -508,7 +508,7 @@ function PostDraft({
 
     try {
       field('publicationOperation', publicationOperation);
-      if (!await draft.persist()) { setError('Your draft could not be saved. Free device storage and try again.'); return; }
+      if (!await draft.persist()) { setError(tr('posts.yourDraftCouldNotSavedFreeDevice')); return; }
       let uploadedMedia = submitted.uploadedMedia;
       let mediaUrl: string | null = null; let mediaThumbnailUrl: string | null = null;
       let mediaType: string | undefined = undefined;
@@ -516,15 +516,15 @@ function PostDraft({
         mediaUrl = submitted.uploadedMedia.url; mediaThumbnailUrl = submitted.uploadedMedia.thumbnailUrl ?? null; mediaType = submitted.uploadedMedia.mediaType;
       } else if (media) {
         const stamped = stamp.selected;
-        if (stamp.enabled && (!stamped || stamped.uri !== media.uri)) { setError('Recording stamp unavailable. Turn it off to post this video.'); return; }
+        if (stamp.enabled && (!stamped || stamped.uri !== media.uri)) { setError(tr('posts.recordingStampUnavailableTurnOffPost')); return; }
         operation = operation ?? newClientEventId();
         field('uploadOperation', operation);
-        if (!await draft.persist()) { setError('Your upload could not be saved for recovery. Free device storage and try again.'); return; }
+        if (!await draft.persist()) { setError(tr('posts.yourUploadCouldNotSavedRecoveryFree')); return; }
         const up = await uploadMedia(media, { ...(stamped ? { recording: stamped } : {}), maxVideoDurationSeconds: 60, composerOperationId: operation }, stamped?.session.owner ?? owner);
         if (closed.current || !owner.isCurrent()) { void retryComposerUploadCleanup(owner, operation).catch(() => {}); return; }
         if (!up.ok) record('upload_failed', up.errorKind === 'invalid_type' || up.errorKind === 'too_large' ? 'unsupported_media' : up.errorKind === 'read_failed' ? 'storage' : up.errorKind === 'unauthenticated' ? 'rejected' : 'network');
         if (stamped && (!up.captureAccepted || !stamped.session.owner.isCurrent())) {
-          setError(up.message || 'Recording stamp upload was not accepted. Try again or turn off the stamp.'); return;
+          setError(up.message || tr('posts.recordingStampUploadNotAcceptedTryAgain')); return;
         }
         const outcome = await handleUploadResult(up, {
           onClose: closeOnce,
@@ -536,7 +536,7 @@ function PostDraft({
         field('uploadCompleted', true);
         uploadedMedia = { url: outcome.url!, thumbnailUrl: outcome.thumbnailUrl ?? null, mediaType: outcome.mediaType ?? undefined };
         field('uploadedMedia', uploadedMedia);
-        if (!await draft.persist()) { setError('Your upload is private, but this device could not save recovery information. Free storage and try again.'); return; }
+        if (!await draft.persist()) { setError(tr('posts.yourUploadPrivateButDeviceCouldNot')); return; }
         mediaUrl = outcome.url; mediaThumbnailUrl = outcome.thumbnailUrl;
         mediaType = outcome.mediaType ?? undefined;
       }
@@ -584,7 +584,7 @@ function PostDraft({
         if (cleared && submitted.media) void discardDraftAsset((submitted.media as PickedMedia & { recoveryUri?: string }).recoveryUri ?? submitted.media.uri, owner.ownerId);
       }
       if (res.ok && entityMentions.length && res.data?.entityMentionsSaved !== true) {
-        Alert.alert('Post saved', 'Your caption was saved, but the event or place links could not be confirmed.');
+        Alert.alert(tr('posts.postSaved'), tr('posts.yourCaptionSavedButEventPlaceLinks'));
       }
       if (res.ok && res.data?.id && stamp.selected) {
         if (!(await stamp.finish({ recording: stamp.selected, type: 'post', id: res.data.id }))) return;
@@ -619,8 +619,8 @@ function PostDraft({
     validate(selectedType, text, placeName, media, selectedCategory) === null;
 
   const leaveComposer = () => {
-    if (publishing.current) { setError('Your post is being published. Please wait for confirmation.'); return; }
-    if (mediaRecoveryBusy) { setError('Your media is being saved on this device. Please wait before closing.'); return; }
+    if (publishing.current) { setError(tr('posts.yourPostBeingPublishedPleaseWaitConfirmation')); return; }
+    if (mediaRecoveryBusy) { setError(tr('posts.yourMediaBeingSavedDevicePleaseWait')); return; }
     closed.current = true;
     if (inFlight) { record('upload_cancelled'); if (draft.value.uploadOperation && owner) void retryComposerUploadCleanup(owner, draft.value.uploadOperation).catch(() => {}); field('uploadOperation', undefined); }
     void draft.persist().then(saved => { if (saved) { draft.leave(); onClose(); } else closed.current = false; });
@@ -634,18 +634,18 @@ function PostDraft({
     const cleanup = discarded.uploadOperation && owner ? await retryComposerUploadCleanup(owner, discarded.uploadOperation) : null;
     if (discarded.uploadOperation && cleanup?.pending.includes(discarded.uploadOperation)) {
       closed.current = false;
-      setError('Could not confirm whether this upload was published or removed. Your draft is kept; try discarding again when connected.');
+      setError(tr('posts.couldNotConfirmWhetherUploadPublished'));
       return;
     }
     if (!await draft.clear(initial, discarded)) { closed.current = false; return; }
     if (discarded.uploadOperation && cleanup?.published.includes(discarded.uploadOperation)) {
       record('published', undefined, discarded.publicationOperation);
-      Alert.alert('Post already published', 'The server confirmed your post was published. Its local draft was removed. You can manage the post from your profile.');
+      Alert.alert(tr('posts.postAlreadyPublished'), tr('posts.theServerConfirmedPostPublishedLocal'));
       onSuccess?.();
     } else record(discarded.uploadCompleted ? 'post_discarded_after_upload' : 'discarded_draft');
     if (discarded.media && owner) await discardDraftAsset((discarded.media as PickedMedia & { recoveryUri?: string }).recoveryUri ?? discarded.media.uri, owner.ownerId).catch(() => {});
     onClose();
-    } catch { closed.current = false; setError('Draft could not be discarded. Your saved copy is kept; try again.'); }
+    } catch { closed.current = false; setError(tr('posts.draftCouldNotDiscardedSavedCopyKept')); }
     finally { discarding.current = false; }
   };
   const dismiss = createComposerDismissHandlers(leaveComposer);
@@ -676,17 +676,17 @@ function PostDraft({
     return (
       <View style={uc.page}>
         <ScrollView contentContainerStyle={[uc.scroll, { paddingTop: insets.top + space.lg, paddingBottom: insets.bottom + space.lg }]}>
-          <Text accessibilityRole="header" style={uc.headTitle}>Recording stamp</Text>
+          <Text accessibilityRole="header" style={uc.headTitle}>{tr('posts.recordingStamp')}</Text>
           {busy ? (
-            <ActivityIndicator accessibilityLabel="Confirming recording stamp" color={color.signal} />
+            <ActivityIndicator accessibilityLabel={tr('posts.confirmingRecordingStamp')} color={color.signal} />
           ) : (
             <>
               <Text accessibilityRole="alert" style={uc.fieldLabel}>{stamp.stampError}</Text>
               <Pressable accessibilityRole="button" style={uc.submitBtn} onPress={retry}>
-                <Text style={uc.submitText}>Retry recording stamp</Text>
+                <Text style={uc.submitText}>{tr('posts.retryRecordingStamp')}</Text>
               </Pressable>
               <Pressable accessibilityRole="button" style={uc.locBtn} onPress={done}>
-                <Text style={uc.locBtnText}>Done</Text>
+                <Text style={uc.locBtnText}>{tr('common.done')}</Text>
               </Pressable>
             </>
           )}
@@ -699,12 +699,12 @@ function PostDraft({
   return (
     <View style={uc.page}>
       {draft.error ? <Text accessibilityRole="alert">{draft.error}</Text> : null}
-      {draft.ready && postComposerNonempty(draft.value) ? <Pressable accessibilityRole="button" accessibilityLabel="Discard post draft" disabled={submitting} onPress={() => void discardLocalDraft()}><Text>Discard draft</Text></Pressable> : null}
+      {draft.ready && postComposerNonempty(draft.value) ? <Pressable accessibilityRole="button" accessibilityLabel={tr('posts.discardPostDraft')} disabled={submitting} onPress={() => void discardLocalDraft()}><Text>{tr('posts.discardDraft')}</Text></Pressable> : null}
       {/* Full-screen page header — safe-area aware. Dismiss = X button
           (Android hardware back pops the /create route via the router). */}
       <View style={[uc.head, { paddingTop: Math.max(insets.top + 8, 60) }]}>
-        <Text style={uc.headTitle}>What are you sharing?</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Close post composer" testID="post-composer-close-btn" onPress={dismiss.onCloseButtonPress} hitSlop={8} style={uc.closeBtn}>
+        <Text style={uc.headTitle}>{tr('posts.whatAreYouSharing')}</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('posts.closePostComposer')} testID="post-composer-close-btn" onPress={dismiss.onCloseButtonPress} hitSlop={8} style={uc.closeBtn}>
           <X size={18} color={color.ink} />
         </Pressable>
       </View>
@@ -721,7 +721,7 @@ function PostDraft({
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
-            {tripId ? <View style={uc.tripNote} testID="post-composer-trip-note"><Text style={uc.tripNoteTitle}>Posting to this trip</Text><Text style={uc.tripNoteSub}>It shows in the trip's Trip Posts, not in the public feeds.</Text></View> : null}
+            {tripId ? <View style={uc.tripNote} testID="post-composer-trip-note"><Text style={uc.tripNoteTitle}>{tr('posts.postingToThisTrip')}</Text><Text style={uc.tripNoteSub}>{tr('posts.itShowsTripsTripPostsNotPublic')}</Text></View> : null}
             {/* When a type is selected show a compact chip; otherwise show the full 2-col grid.
                 This keeps the form fields visible even when the keyboard is open. */}
             {selectedType ? (
@@ -732,7 +732,7 @@ function PostDraft({
                   <Pressable
                     style={uc.typeChip}
                     accessibilityRole="button"
-                    accessibilityLabel={`Change post type, ${pt.label}`}
+                    accessibilityLabel={tr('posts.changePostType', { label: pt.label })}
                     disabled={choicesLocked}
                     onPress={() => { setSelectedType(null); setError(null); }}
                   >
@@ -758,7 +758,7 @@ function PostDraft({
                       <Icon size={16} color={color.mute} />
                     </View>
                     <Text style={uc.typeLabel}>{label}</Text>
-                    <Text style={uc.typeSub} numberOfLines={1}>{sub}</Text>
+                    <Text style={uc.typeSub} numberOfLines={2}>{sub}</Text>
                   </Pressable>
                 ))}
               </View>
@@ -771,7 +771,7 @@ function PostDraft({
                 {!DEDICATED_COMPOSERS[selectedType] && !!TYPE_CATEGORY[selectedType] && (
                   <View style={uc.field}>
                     <View style={uc.fieldLabelRow}>
-                      <Text style={uc.fieldLabel}>Category</Text>
+                      <Text style={uc.fieldLabel}>{tr('posts.category')}</Text>
                       {selectedCategory !== resolveDefaultCategory(selectedType) && (
                         <Pressable
                           onPress={() => {
@@ -781,7 +781,7 @@ function PostDraft({
                           disabled={choicesLocked}
                           accessibilityRole="button"
                         >
-                          <Text style={uc.resetLink}>Reset to default</Text>
+                          <Text style={uc.resetLink}>{tr('posts.resetToDefault')}</Text>
                         </Pressable>
                       )}
                     </View>
@@ -797,7 +797,7 @@ function PostDraft({
                           }}
                           disabled={choicesLocked}
                           accessibilityRole="button"
-                          accessibilityLabel={`Category, ${label}`}
+                          accessibilityLabel={tr('posts.category2', { label })}
                           accessibilityState={{ selected: selectedCategory === value, disabled: choicesLocked }}
                         >
                           <Text style={[uc.visChipText, selectedCategory === value && uc.visChipTextOn]}>
@@ -813,12 +813,12 @@ function PostDraft({
                 {needsPlace(selectedType) && (
                   <View style={uc.field}>
                     <Text style={uc.fieldLabel}>
-                      {selectedType === 'share_food_spot' ? 'Name of spot' : 'Place name'}{' '}
+                      {selectedType === 'share_food_spot' ? tr('posts.nameOfSpot') : tr('posts.placeName')}{' '}
                       <Text style={{ color: color.signal }}>*</Text>
                     </Text>
                     <TextInput
                       style={uc.input}
-                      placeholder={selectedType === 'share_food_spot' ? 'e.g. Larsian BBQ' : 'e.g. Tops Lookout'}
+                      placeholder={selectedType === 'share_food_spot' ? tr('posts.eGLarsianBbq') : tr('posts.eGTopsLookout')}
                       placeholderTextColor={color.faint}
                       value={placeName}
                       onChangeText={setPlaceName}
@@ -830,10 +830,10 @@ function PostDraft({
                 {/* text / description */}
                 <View style={uc.field}>
                   <Text style={uc.fieldLabel}>
-                    {selectedType === 'ask_question' ? 'Your question' :
-                     selectedType === 'share_hidden_gem' || selectedType === 'share_food_spot' ? 'Description' :
-                     selectedType === 'share_postcard' ? 'Caption (optional)' :
-                     'What\'s on your mind?'}
+                    {selectedType === 'ask_question' ? tr('posts.yourQuestion') :
+                     selectedType === 'share_hidden_gem' || selectedType === 'share_food_spot' ? tr('common.description') :
+                     selectedType === 'share_postcard' ? tr('posts.captionOptional') :
+                     tr('posts.whatsOnYourMind')}
                   </Text>
                   <MentionSuggestionList
                     suggestions={mentionSuggestions}
@@ -846,11 +846,11 @@ function PostDraft({
                     ref={mentionRef}
                     style={[uc.input, uc.multiline]}
                     placeholder={
-                      selectedType === 'ask_question' ? 'What do you want to know?' :
-                      selectedType === 'share_hidden_gem' ? 'Why should travelers check this out?' :
-                      selectedType === 'share_food_spot' ? 'What makes it worth trying?' :
-                      selectedType === 'share_postcard' ? 'Add a caption…' :
-                      'Share a tip, story, or update…'
+                      selectedType === 'ask_question' ? tr('posts.whatDoWantKnow') :
+                      selectedType === 'share_hidden_gem' ? tr('posts.whyShouldTravelersCheckOut') :
+                      selectedType === 'share_food_spot' ? tr('posts.whatMakesWorthTrying') :
+                      selectedType === 'share_postcard' ? tr('posts.addACaption') :
+                      tr('posts.shareTipStoryUpdate')
                     }
                     placeholderTextColor={color.faint}
                     multiline
@@ -876,22 +876,22 @@ function PostDraft({
                 {/* photo picker */}
                 <View style={uc.field}>
                   <Pressable accessibilityRole="button" disabled={submitting || inFlight || !!stamp.pending} onPress={() => router.push('/create-ai')} style={{ minHeight: 44, justifyContent: 'center' }}>
-                    <Text style={uc.fieldLabel}>Create an AI image or video</Text>
+                    <Text style={uc.fieldLabel}>{tr('posts.createAiImageVideo')}</Text>
                   </Pressable>
                   <Text style={uc.fieldLabel}>{photoLabel(selectedType)}</Text>
                   <View style={uc.mediaPicker}>
                     <Pressable
                       style={uc.mediaPreviewWrap}
                       accessibilityRole="button"
-                      accessibilityLabel={!media ? 'Add photo or video' : media.type === 'video' ? 'Replace attached video' : 'Replace attached photo'}
+                      accessibilityLabel={!media ? tr('posts.addPhotoOrVideo') : media.type === 'video' ? tr('posts.replaceAttachedVideo') : tr('posts.replaceAttachedPhoto')}
                       onPress={openPickerSheet}
                       disabled={choicesLocked}
                     >
                       {media ? (
                         media.type === 'video' ? (
-                          <View style={[uc.mediaPreview, uc.videoPreview]} accessibilityLabel="Video attached">
+                          <View style={[uc.mediaPreview, uc.videoPreview]} accessibilityLabel={tr('posts.videoAttached')}>
                             <VideoIcon size={28} color="#fff" />
-                            <Text style={uc.videoPreviewText}>{media.duration ? `Video · ${Math.round(media.duration)}s` : 'Video'}</Text>
+                            <Text style={uc.videoPreviewText}>{media.duration ? tr('posts.video', { span: formatSpan(Math.round(media.duration), 'second') }) : tr('posts.video2')}</Text>
                           </View>
                         ) : <Image source={{ uri: media.uri }} style={uc.mediaPreview} resizeMode="cover" />
                       ) : (
@@ -901,9 +901,9 @@ function PostDraft({
                             <ImageIcon size={20} color={color.mute} />
                           </View>
                           <Text style={uc.mediaEmptyText}>
-                            {selectedType === 'share_highlight' ? 'Photo or video (up to 10s)' : 'Photo or video'}
+                            {selectedType === 'share_highlight' ? tr('posts.photoVideoUp10s2') : tr('posts.photoOrVideo')}
                           </Text>
-                          <Text style={uc.mediaEmptySub}>Camera · Library</Text>
+                          <Text style={uc.mediaEmptySub}>{tr('posts.cameraLibrary')}</Text>
                         </View>
                       )}
                     </Pressable>
@@ -911,7 +911,7 @@ function PostDraft({
                       <Pressable
                         style={uc.mediaRemove}
                         accessibilityRole="button"
-                        accessibilityLabel={media.type === 'video' ? 'Remove video' : 'Remove photo'}
+                        accessibilityLabel={media.type === 'video' ? tr('posts.removeVideo') : tr('posts.removePhoto')}
                         disabled={choicesLocked}
                         onPress={() => { if (!stamp.pending) { stamp.select(null); setMedia(null); } }}
                         hitSlop={10}
@@ -928,12 +928,12 @@ function PostDraft({
                 {selectedType !== 'share_postcard' && (
                   <View style={uc.toggleRow}>
                     <View style={{ flex: 1 }}>
-                      <Text style={uc.toggleTitle}>Add to Passport</Text>
-                      <Text style={uc.toggleSub}>Creates a postcard on your travel passport.</Text>
+                      <Text style={uc.toggleTitle}>{tr('posts.addToPassport')}</Text>
+                      <Text style={uc.toggleSub}>{tr('posts.createsPostcardTravelPassport')}</Text>
                     </View>
                     <Switch
                       accessibilityState={{ checked: addToPassport, disabled: !media || submitting }}
-                      accessibilityLabel="Add to Passport"
+                      accessibilityLabel={tr('posts.addToPassport')}
                       value={addToPassport}
                       onValueChange={setAddToPassport}
                       disabled={!media || submitting}
@@ -944,7 +944,7 @@ function PostDraft({
 
                 {/* location */}
                 <View style={uc.field}>
-                  <Text style={uc.fieldLabel}>Location (optional)</Text>
+                  <Text style={uc.fieldLabel}>{tr('posts.locationOptional')}</Text>
                   {selectedPlace ? (
                     <View style={uc.locChip}>
                       <MapPin size={13} color={color.signal} />
@@ -952,7 +952,7 @@ function PostDraft({
                       <Pressable
                         onPress={() => setSelectedPlace(null)}
                         accessibilityRole="button"
-                        accessibilityLabel="Remove location"
+                        accessibilityLabel={tr('posts.removeLocation')}
                         disabled={choicesLocked}
                         hitSlop={8}
                         style={uc.locChipRemove}
@@ -968,7 +968,7 @@ function PostDraft({
                       disabled={choicesLocked}
                     >
                       <MapPin size={14} color={color.deep} />
-                      <Text style={uc.locBtnText}>Add location</Text>
+                      <Text style={uc.locBtnText}>{tr('posts.addLocation')}</Text>
                     </Pressable>
                   )}
                 </View>
@@ -976,7 +976,7 @@ function PostDraft({
                 {/* location privacy — only shown when a location is attached */}
                 {selectedPlace !== null && (
                   <View style={uc.field}>
-                    <Text style={uc.fieldLabel}>Share location</Text>
+                    <Text style={uc.fieldLabel}>{tr('posts.shareLocation')}</Text>
                     <View style={uc.chipRowWrap}>
                       {LOCATION_CHOICES.map(({ mode, label }) => (
                         <Pressable
@@ -984,7 +984,7 @@ function PostDraft({
                           style={[uc.visChip, locationPrivacyMode === mode && uc.visChipOn]}
                           onPress={() => setLocationPrivacyMode(mode)}
                           accessibilityRole="button"
-                          accessibilityLabel={`Location, ${label}`}
+                          accessibilityLabel={tr('posts.location', { label })}
                           accessibilityState={{ selected: locationPrivacyMode === mode, disabled: choicesLocked }}
                           disabled={choicesLocked}
                         >
@@ -1001,8 +1001,8 @@ function PostDraft({
                       <>
                         <DateTimePicker
                           value={scheduledTime ?? new Date(Date.now() + 60 * 60 * 1_000)}
-                          mode="time"
-                          is24Hour={false}
+                          mode="time" locale={pickerLocale('time')}
+                          is24Hour={uses24HourClock()}
                           display="spinner"
                           onChange={(_e: any, date?: Date) => { if (date) setScheduledTime(date); }}
                           style={{ height: 100 }}
@@ -1014,7 +1014,7 @@ function PostDraft({
 
                 {/* visibility */}
                 <View style={uc.field}>
-                  <Text style={uc.fieldLabel}>Visibility</Text>
+                  <Text style={uc.fieldLabel}>{tr('posts.visibility')}</Text>
                   <View style={uc.chipRow}>
                     {(['public', 'private'] as PostVisibility[]).map((v) => (
                       <Pressable
@@ -1022,12 +1022,12 @@ function PostDraft({
                         style={[uc.visChip, vis === v && uc.visChipOn]}
                         onPress={() => setVis(v)}
                         accessibilityRole="button"
-                        accessibilityLabel={v === 'public' ? 'Visibility, Public' : 'Visibility, Private'}
+                        accessibilityLabel={v === 'public' ? tr('posts.visibilityPublic') : tr('posts.visibilityPrivate')}
                         accessibilityState={{ selected: vis === v, disabled: choicesLocked }}
                         disabled={choicesLocked}
                       >
                         <Text style={[uc.visChipText, vis === v && uc.visChipTextOn]}>
-                          {v.charAt(0).toUpperCase() + v.slice(1)}
+                          {v === 'public' ? tr('common.public') : tr('common.private')}
                         </Text>
                       </Pressable>
                     ))}
@@ -1073,7 +1073,7 @@ function PostDraft({
       {/* Location picker */}
       <GlobalPlacePicker
         visible={locationPickerOpen}
-        title="Add location"
+        title={tr('posts.addLocation')}
         onSelect={(place) => {
           setSelectedPlace(place);
           setLocationPickerOpen(false);
@@ -1239,7 +1239,7 @@ const uc = StyleSheet.create({
   videoPreview: { backgroundColor: '#11110F', alignItems: 'center', justifyContent: 'center', gap: 6 },
   videoPreviewText: { color: '#fff', fontSize: 13, fontWeight: '600' },
   mediaRemove: {
-    position: 'absolute', top: 6, right: 6,
+    position: 'absolute', top: 6, end: 6,
     width: icon.s24, height: icon.s24, borderRadius: icon.s24 / 2,
     backgroundColor: 'rgba(0,0,0,0.6)',
     alignItems: 'center', justifyContent: 'center',
@@ -1304,12 +1304,29 @@ const uc = StyleSheet.create({
 /** A created post the server is holding: say so, and where it is, instead of closing as if it were live. */
 function notifyHeldPost(postStatus: string): void {
   const why =
-    postStatus === 'pending_location_exit' ? "To keep your live location private, it goes live once you've left this spot."
-    : postStatus === 'pending_delay' ? 'It goes live at the time it was set to.'
-    : postStatus === 'pending_safety_review' ? 'It goes live once a quick safety check is done.'
-    : 'It will go live shortly.';
-  Alert.alert('Posted — not live yet', why, [
-    { text: 'View pending posts', onPress: () => router.push('/pending-posts' as never) },
-    { text: 'OK', style: 'cancel' },
+    postStatus === 'pending_location_exit' ? tr('posts.toKeepLiveLocationPrivateGoesLive')
+    : postStatus === 'pending_delay' ? tr('posts.itGoesLiveTimeSet')
+    : postStatus === 'pending_safety_review' ? tr('posts.itGoesLiveOnceQuickSafetyCheck')
+    : tr('posts.itWillGoLiveShortly');
+  Alert.alert(tr('posts.postedNotLiveYet'), why, [
+    { text: tr('posts.viewPendingPosts'), onPress: () => router.push('/pending-posts' as never) },
+    { text: tr('common.ok'), style: 'cancel' },
   ]);
 }
+
+/** What a filter of the feed is called on screen. PULSE_FILTERS holds the names the code compares. */
+const FILTER_LABELS: Record<PulseFilter, string> = {
+  All: tr('common.all'),
+  Posts: tr('posts.postsLabel'),
+  Questions: tr('posts.questions'),
+  Plans: tr('posts.plans'),
+  'Hidden Gems': tr('posts.gems'),
+  Itineraries: tr('posts.itineraries'),
+  Circle: tr('posts.circle'),
+  Food: tr('posts.food'),
+  Nightlife: tr('posts.nightlife'),
+  Beach: tr('posts.beach'),
+  Culture: tr('posts.culture'),
+  'Fits My Time': tr('posts.fitsMyTime'),
+  'Open Now': tr('posts.openNow'),
+};

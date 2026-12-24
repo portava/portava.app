@@ -38,42 +38,42 @@ import {
   replayLayoverDecisions,
   type LayoverDecisionExplainRead,
   type LayoverDecisionReplayRead,
-} from '../../services/layover.ts';
+} from '../../services/layover.ts'; import { tr } from '../../i18n/index.ts';
 
 const SNAPSHOT_ID = /^snap:[0-9a-f]{32}$/;
 const STORED_STATES = new Set(['recorded', 'already_recorded']);
 
 /** The route's named refusals, in a traveller's words. Anything else is shown as its code. */
 const UNAVAILABLE: Record<string, string> = {
-  feature_disabled: 'Portava is not keeping a record of its answers right now, so there is nothing stored to check.',
-  flag_unreadable: 'Portava could not tell whether its record is switched on, so nothing was read. Try again in a moment.',
-  storage_unavailable: "Portava's record of its answers is not set up on this server, so there is nothing stored to check.",
+  feature_disabled: tr('layover.portavaNotKeepingRecordAnswersRight'),
+  flag_unreadable: tr('layover.portavaCouldNotTellWhetherRecordSwitched'),
+  storage_unavailable: tr('layover.portavasRecordAnswersNotSetUpServer'),
 };
 
 export function unavailableSentence(reason: string): string {
-  return UNAVAILABLE[reason] ?? `Portava's record is unavailable (${reason}).`;
+  return UNAVAILABLE[reason] ?? tr('layover.portavasRecordIsUnavailable', { reason });
 }
 
 export function notExplainedSentence(reason: string, detail: string[]): string {
   const fields = detail.length > 0 ? ` (${detail.join(', ')})` : '';
   if (reason === 'replay_mismatch') {
-    return `Portava will not explain this stored answer: re-run from the facts it was given, it comes out differently${fields}.`;
+    return tr('layover.portavaWillNotExplainStoredAnswerRe', { fields });
   }
   if (reason === 'not_replayable') {
-    return `This stored answer was made by different rules, so it cannot be re-run here${fields}.`;
+    return tr('layover.thisStoredAnswerMadeDifferentRulesSo', { fields });
   }
-  return `Portava could not explain this stored answer (${reason})${fields}.`;
+  return tr('layover.portavaCouldNotExplainStoredAnswer', { reason, fields });
 }
 
 /** The server's replay summary, said as counts the server gave. No arithmetic beyond pluralising. */
 export function replaySentences(read: Extract<LayoverDecisionReplayRead, { ok: true }>): string[] {
   const s = read.summary;
-  if (s.read === 0) return ['Portava has no stored answers for this layover from the engine that made this one.'];
-  const answers = (n: number) => `${n} stored answer${n === 1 ? '' : 's'}`;
-  const out = [`Portava re-ran ${answers(s.read)} for this layover: ${s.matched} came out exactly as stored.`];
-  if (s.mismatched > 0) out.push(`${s.mismatched} did not — re-run from the facts it was given, it comes out differently.`);
-  if (s.refused > 0) out.push(`${s.refused} could not be re-run here (made by different rules).`);
-  if (read.truncated) out.push(`Only the newest ${s.read} were checked.`);
+  if (s.read === 0) return [tr('layover.portavaHasNoStoredAnswersLayoverFrom')];
+  // `count` chooses singular or plural; it is the number of answers that the sentence is about.
+  const out = [tr('layover.portavaReRanLayoverCameOutExactly', { count: s.read, matched: s.matched })];
+  if (s.mismatched > 0) out.push(tr('layover.didNotReRunFromFactsGiven', { count: s.mismatched }));
+  if (s.refused > 0) out.push(tr('layover.couldNotReRunHereMadeDifferent', { count: s.refused }));
+  if (read.truncated) out.push(tr('layover.onlyNewestWereChecked', { count: s.read }));
   return out;
 }
 
@@ -129,16 +129,16 @@ export function LayoverDecisionRecordCard({ sessionId, snapshotId, persisted, en
     <View style={styles.card} testID="layover-decision-record-card">
       <View style={styles.head}>
         <FileCheck size={16} color={color.ink} />
-        <Text style={styles.title}>Portava&apos;s record of this answer</Text>
+        <Text style={styles.title}>{tr('layover.portavasRecordAnswer')}</Text>
       </View>
       <Text style={styles.sub}>
-        Portava stored the answer above when it gave it to you. Have it explained from that record, or re-check every answer
-        it stored for this layover.
+        {tr('layover.portavaStoredAnswerAboveWhenGaveHave')
+}
       </Text>
       <View style={styles.row}>
-        <RecordButton testID="layover-decision-explain" label="Explain the stored answer" busy={busy === 'explain'} disabled={busy !== null} onPress={() => void explain()} />
+        <RecordButton testID="layover-decision-explain" label={tr('layover.explainTheStoredAnswer')} busy={busy === 'explain'} disabled={busy !== null} onPress={() => void explain()} />
         {engineVersion ? (
-          <RecordButton testID="layover-decision-replay" label="Re-check stored answers" busy={busy === 'replay'} disabled={busy !== null} onPress={() => void replay()} />
+          <RecordButton testID="layover-decision-replay" label={tr('layover.reCheckStoredAnswers')} busy={busy === 'replay'} disabled={busy !== null} onPress={() => void replay()} />
         ) : null}
       </View>
 
@@ -154,32 +154,32 @@ function ExplainResult({ read, timezone }: { read: LayoverDecisionExplainRead; t
     const r = e.decision?.result;
     return (
       <View style={styles.result} testID="layover-decision-explanation">
-        <Text style={styles.label}>FROM PORTAVA&apos;S RECORD</Text>
+        <Text style={styles.label}>{tr('layover.fromPortavasRecord')}</Text>
         <Text style={styles.line} testID="layover-decision-verified">
           {e.verifiedBy === 'replay_match'
-            ? 'Checked: re-run from the facts it was given, the stored answer comes out exactly the same.'
-            : `Stored answer (${e.verifiedBy}).`}
+            ? tr('layover.checkedReRunFromFactsGivenStored')
+            : tr('layover.storedAnswer', { verifiedBy: e.verifiedBy })}
         </Text>
         {r ? (
           <Text style={styles.line} testID="layover-decision-stored-deadline">
-            Be back at the airport by {fmtClock(r.hardReturnTime, timezone)} · usable time {fmtDur(r.usableMinutes)}
+            {tr('layover.beBackAirportUsableTime', { clock: fmtClock(r.hardReturnTime, timezone), dur: fmtDur(r.usableMinutes) })}
           </Text>
         ) : null}
         {e.reasons.length > 0 ? (
           <View testID="layover-decision-reasons">
-            <Text style={styles.label}>WHY</Text>
+            <Text style={styles.label}>{tr('layover.why')}</Text>
             {e.reasons.map((x, i) => <Text key={`r${i}`} style={styles.line}>• {x}</Text>)}
           </View>
         ) : null}
         {e.unknowns.length > 0 ? (
           <View testID="layover-decision-unknowns">
-            <Text style={styles.label}>WHAT WE CAN&apos;T KNOW</Text>
+            <Text style={styles.label}>{tr('layover.whatWeCantKnow2')}</Text>
             {e.unknowns.map((x, i) => <Text key={`u${i}`} style={styles.line}>• {x}</Text>)}
           </View>
         ) : null}
         {e.disclaimer ? <Text style={styles.mute}>{e.disclaimer}</Text> : null}
         <Text style={styles.mute} testID="layover-decision-provenance">
-          Recorded {fmtClock(e.decision?.computedAt, timezone)} · engine {e.decision?.engineVersion ?? 'not stated'}
+          {tr('layover.recordedEngine', { clock: fmtClock(e.decision?.computedAt, timezone), engineVersion: e.decision?.engineVersion ?? tr('layover.notStated') })}
         </Text>
       </View>
     );
@@ -192,7 +192,7 @@ function ExplainResult({ read, timezone }: { read: LayoverDecisionExplainRead; t
           : read.kind === 'not_explained'
             ? notExplainedSentence(read.reason, read.detail)
             : read.kind === 'gone'
-              ? 'Portava has no stored record of this answer.'
+              ? tr('layover.portavaHasNoStoredRecordAnswer')
               : read.message}
       </Text>
     </View>
@@ -203,7 +203,7 @@ function ReplayResult({ read }: { read: LayoverDecisionReplayRead }) {
   if (read.ok) {
     return (
       <View style={styles.result} testID="layover-decision-replay-summary">
-        <Text style={styles.label}>RE-CHECKED</Text>
+        <Text style={styles.label}>{tr('layover.reChecked')}</Text>
         {replaySentences(read).map((x, i) => <Text key={i} style={styles.line}>{x}</Text>)}
       </View>
     );
@@ -214,9 +214,9 @@ function ReplayResult({ read }: { read: LayoverDecisionReplayRead }) {
         {read.kind === 'unavailable'
           ? unavailableSentence(read.reason)
           : read.kind === 'not_replayed'
-            ? `These answers were made by a different version of Portava's engine${read.runningEngineVersion ? ` (this server runs ${read.runningEngineVersion})` : ''}, so they cannot be re-run here.`
+            ? (read.runningEngineVersion ? tr('layover.theseAnswersWereMadeDifferentVersion', { runningEngineVersion: read.runningEngineVersion }) : tr('layover.theseAnswersWereMadeDifferentVersion2'))
             : read.kind === 'gone'
-              ? 'Portava has no stored record for this layover.'
+              ? tr('layover.portavaHasNoStoredRecordLayover')
               : read.message}
       </Text>
     </View>

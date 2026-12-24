@@ -30,7 +30,7 @@ import {
   fetchLifetimeClasses,
   type LifetimeClassesView,
   type HighlightLifetimeClass,
-} from './lifetimeApi.ts';
+} from './lifetimeApi.ts'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   value: HighlightLifetimeClass | null;
@@ -63,7 +63,7 @@ export function HighlightLifetimePicker({ value, onChange, load = fetchLifetimeC
 
   return (
     <View style={s.field} testID="highlight-lifetime-picker">
-      <Text style={s.label}>Kind of highlight</Text>
+      <Text style={s.label}>{tr('stories.kindOfHighlight')}</Text>
       <View style={s.chipRow}>
         {(view?.classes ?? []).map((opt) => {
           const on = value === opt.cls;
@@ -91,8 +91,8 @@ export function HighlightLifetimePicker({ value, onChange, load = fetchLifetimeC
       )}
       {value && view?.classes.find((c) => c.cls === value)?.mayNotBeStorable && (
         <Text style={s.warn} testID="highlight-lifetime-warning">
-          Permanent highlights aren’t available everywhere yet — if this version can’t keep it
-          forever, we’ll tell you instead of saving it with an expiry.
+          {tr('stories.permanentHighlightsArentAvailableEverywhere')
+}
         </Text>
       )}
     </View>

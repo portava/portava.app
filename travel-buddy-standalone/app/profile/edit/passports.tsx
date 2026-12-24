@@ -27,7 +27,7 @@ import {
   TextField,
   type SaveState,
 } from '../../../src/components/settings/SettingsUI.tsx';
-import { DatePickerField } from '../../../src/components/DatePickerField';
+import { DatePickerField } from '../../../src/components/DatePickerField'; import { formatISODay } from '../../../src/lib/dateTime/formatters.ts';
 import { TravelEmptyState, TravelErrorState, TravelLoadingState } from '../../../src/components/primitives.tsx';
 import {
   readMyPassports,
@@ -37,7 +37,7 @@ import {
   type TravelerPassport,
 } from '../../../src/services/entryRequirements.ts';
 import { PP } from '../../../src/theme/passportTokens.ts';
-import { color, space, radius, type as t, avatar } from '../../../src/theme/tokens.ts';
+import { color, space, radius, type as t, avatar } from '../../../src/theme/tokens.ts'; import { appLocale, countryName, formatDate, tr } from '../../../src/i18n/index.ts'; import { trx } from '../../../src/i18n/rich.ts'; import { LATIN_LETTER_FOLD, stripCombiningMarks } from '../../../src/lib/latinLetterFold.ts';
 
 // ── Country data ─────────────────────────────────────────────────────────────
 
@@ -129,19 +129,19 @@ function isoToFlag(code: string): string {
 function resolveCountryName(issuingCountry: string): { name: string; flag: string } {
   // Direct ISO2 match
   const byCode = COUNTRIES.find((c) => c.code === issuingCountry);
-  if (byCode) return { name: byCode.name, flag: isoToFlag(byCode.code) };
+  if (byCode) return { name: countryName(byCode.name), flag: isoToFlag(byCode.code) };
   // Direct name match
   const byName = COUNTRIES.find((c) => c.name.toLowerCase() === issuingCountry.toLowerCase());
-  if (byName) return { name: byName.name, flag: isoToFlag(byName.code) };
+  if (byName) return { name: countryName(byName.name), flag: isoToFlag(byName.code) };
   // Fallback — show raw value
-  return { name: issuingCountry, flag: issuingCountry.length === 2 ? isoToFlag(issuingCountry) : '🌐' };
+  return { name: countryName(issuingCountry), flag: issuingCountry.length === 2 ? isoToFlag(issuingCountry) : '🌐' };
 }
 
 /** Format expiry date string to human-readable short form. */
 function fmtExpiry(iso: string | null | undefined): string {
   if (!iso) return '';
   try {
-    return new Date(iso + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+    return formatISODay(iso, { month: 'short', year: 'numeric' });
   } catch {
     return iso;
   }
@@ -169,13 +169,13 @@ interface CountrySelectorProps {
 function CountrySelectorModal({ visible, onSelect, onClose }: CountrySelectorProps) {
   const [query, setQuery] = useState('');
 
+  const inOrder = countriesInOrder();
   const filtered = query.trim()
-    ? COUNTRIES.filter(
-        (c) =>
-          c.name.toLowerCase().includes(query.toLowerCase()) ||
+    ? inOrder.filter((c) =>
+          [countryName(c.name), c.name].some((name) => searchable(name).includes(searchable(query))) ||
           c.code.toLowerCase() === query.toLowerCase(),
       )
-    : COUNTRIES;
+    : inOrder;
 
   return (
     <Modal
@@ -187,8 +187,8 @@ function CountrySelectorModal({ visible, onSelect, onClose }: CountrySelectorPro
       <View style={cs.root}>
         {/* Header */}
         <View style={cs.header}>
-          <Text style={cs.title}>Select Country</Text>
-          <Pressable style={cs.closeBtn} onPress={onClose} hitSlop={10} accessibilityLabel="Close">
+          <Text style={cs.title}>{tr('passport.selectCountry')}</Text>
+          <Pressable style={cs.closeBtn} onPress={onClose} hitSlop={10} accessibilityLabel={tr('common.close')}>
             <X size={20} color={PP.ink} />
           </Pressable>
         </View>
@@ -197,7 +197,7 @@ function CountrySelectorModal({ visible, onSelect, onClose }: CountrySelectorPro
         <View style={cs.searchRow}>
           <TextInput
             style={cs.searchInput}
-            placeholder="Country name or ISO code…"
+            placeholder={tr('passport.countryNameIsoCode')}
             placeholderTextColor={PP.inkMuted + '99'}
             value={query}
             onChangeText={setQuery}
@@ -220,7 +220,7 @@ function CountrySelectorModal({ visible, onSelect, onClose }: CountrySelectorPro
               testID={`country-option-${item.code}`}
             >
               <Text style={cs.countryFlag}>{isoToFlag(item.code)}</Text>
-              <Text style={cs.countryName}>{item.name}</Text>
+              <Text style={cs.countryName}>{countryName(item.name)}</Text>
               <Text style={cs.countryCode}>{item.code}</Text>
             </Pressable>
           )}
@@ -240,7 +240,7 @@ const cs = StyleSheet.create({
   },
   title: { ...t.heading, color: PP.ink, flex: 1, textAlign: 'center' },
   closeBtn: {
-    position: 'absolute', right: space.lg,
+    position: 'absolute', end: space.lg,
     width: avatar.s36, height: avatar.s36, borderRadius: avatar.s36 / 2,
     backgroundColor: PP.paperDeep, alignItems: 'center', justifyContent: 'center',
   },
@@ -260,7 +260,7 @@ const cs = StyleSheet.create({
   countryFlag: { fontSize: 24, width: 34, textAlign: 'center' },
   countryName: { ...t.body, color: PP.ink, flex: 1, fontWeight: '500' },
   countryCode: { fontFamily: 'Courier', fontSize: 11, fontWeight: '700', color: PP.inkMuted, letterSpacing: 1 },
-  sep: { height: StyleSheet.hairlineWidth, backgroundColor: PP.borderLight, marginLeft: space.lg + 34 + space.md },
+  sep: { height: StyleSheet.hairlineWidth, backgroundColor: PP.borderLight, marginStart: space.lg + 34 + space.md },
 });
 
 // ── Add / Edit Form Modal ─────────────────────────────────────────────────────
@@ -292,7 +292,7 @@ function PassportFormModal({ visible, initial, editingId, onSave, onClose }: Pas
 
   const handleSave = async () => {
     if (!form.country && isAdd) {
-      Alert.alert('Select a country', 'Please choose the issuing country for this passport.');
+      Alert.alert(tr('passport.selectACountry'), tr('passport.pleaseChooseIssuingCountryPassport'));
       return;
     }
     setSaveState('saving');
@@ -316,8 +316,8 @@ function PassportFormModal({ visible, initial, editingId, onSave, onClose }: Pas
         <View style={fm.root}>
           {/* Header */}
           <View style={fm.header}>
-            <Text style={fm.title}>{isAdd ? 'Add Passport' : 'Edit Passport'}</Text>
-            <Pressable style={fm.closeBtn} onPress={onClose} hitSlop={10} accessibilityLabel="Close">
+            <Text style={fm.title}>{isAdd ? tr('passport.addPassport') : tr('passport.editPassport')}</Text>
+            <Pressable style={fm.closeBtn} onPress={onClose} hitSlop={10} accessibilityLabel={tr('common.close')}>
               <X size={20} color={PP.ink} />
             </Pressable>
           </View>
@@ -326,39 +326,39 @@ function PassportFormModal({ visible, initial, editingId, onSave, onClose }: Pas
             {/* Privacy note */}
             <View style={fm.privacyNote} testID="privacy-note">
               <ShieldCheck size={16} color={color.success} />
-              <Text style={fm.privacyText}>We never store passport numbers</Text>
+              <Text style={fm.privacyText}>{tr('passport.weNeverStorePassportNumbers')}</Text>
             </View>
 
             {/* Country — only shown when adding; PATCH does not accept issuingCountry */}
             {isAdd ? (
               <View style={fm.field}>
-                <FieldLabel>Issuing Country</FieldLabel>
+                <FieldLabel>{tr('passport.issuingCountry')}</FieldLabel>
                 <Pressable
                   style={fm.countryPicker}
                   disabled={saving}
                   onPress={() => setShowCountrySelector(true)}
                   testID="country-picker-btn"
                   accessibilityRole="button"
-                  accessibilityLabel={form.country ? form.country.name : 'Select country'}
+                  accessibilityLabel={form.country ? countryName(form.country.name) : tr('passport.selectCountry2')}
                 >
                   {form.country ? (
                     <>
                       <Text style={fm.selectedFlag}>{isoToFlag(form.country.code)}</Text>
-                      <Text style={fm.selectedName}>{form.country.name}</Text>
+                      <Text style={fm.selectedName}>{countryName(form.country.name)}</Text>
                       <Text style={fm.selectedCode}>{form.country.code}</Text>
                     </>
                   ) : (
-                    <Text style={fm.pickerPlaceholder}>Select country…</Text>
+                    <Text style={fm.pickerPlaceholder}>{tr('passport.selectCountry3')}</Text>
                   )}
                 </Pressable>
               </View>
             ) : form.country ? (
               /* Edit mode: show country read-only */
               <View style={fm.field}>
-                <FieldLabel>Issuing Country</FieldLabel>
+                <FieldLabel>{tr('passport.issuingCountry')}</FieldLabel>
                 <View style={[fm.countryPicker, fm.countryPickerReadOnly]}>
                   <Text style={fm.selectedFlag}>{isoToFlag(form.country.code)}</Text>
-                  <Text style={fm.selectedName}>{form.country.name}</Text>
+                  <Text style={fm.selectedName}>{countryName(form.country.name)}</Text>
                   <Text style={fm.selectedCode}>{form.country.code}</Text>
                 </View>
               </View>
@@ -366,9 +366,9 @@ function PassportFormModal({ visible, initial, editingId, onSave, onClose }: Pas
 
             {/* Label */}
             <View style={fm.field}>
-              <FieldLabel>Label <Text style={fm.optional}>(optional)</Text></FieldLabel>
+              <FieldLabel>{trx('passport.label', { text: <Text style={fm.optional}>{tr('passport.optional')}</Text> })}</FieldLabel>
               <TextField
-                placeholder="e.g. Main, Second, Old"
+                placeholder={tr('passport.eGMainSecondOld')}
                 value={form.label}
                 onChangeText={(v) => setForm((s) => ({ ...s, label: v }))}
                 testID="label-input"
@@ -377,23 +377,23 @@ function PassportFormModal({ visible, initial, editingId, onSave, onClose }: Pas
 
             {/* Expiry date */}
             <View style={fm.field}>
-              <FieldLabel>Expiry Date <Text style={fm.optional}>(optional)</Text></FieldLabel>
+              <FieldLabel>{trx('passport.expiryDate', { text: <Text style={fm.optional}>{tr('passport.optional')}</Text> })}</FieldLabel>
               <DatePickerField
                 disabled={saving}
                 value={form.expiryDate}
                 onChange={(v) => setForm((s) => ({ ...s, expiryDate: v }))}
-                placeholder="Select expiry date"
+                placeholder={tr('passport.selectExpiryDate')}
               />
             </View>
 
             {/* Set as primary */}
             <View style={fm.toggleRow}>
               <View style={{ flex: 1 }}>
-                <Text style={fm.toggleLabel}>Set as primary</Text>
-                <Text style={fm.toggleSub}>Used by default for trip entry checks</Text>
+                <Text style={fm.toggleLabel}>{tr('passport.setAsPrimary')}</Text>
+                <Text style={fm.toggleSub}>{tr('passport.usedDefaultTripEntryChecks')}</Text>
               </View>
               <Switch
-                accessibilityLabel="Set as primary"
+                accessibilityLabel={tr('passport.setAsPrimary')}
                 value={form.isPrimary}
                 onValueChange={(v) => setForm((s) => ({ ...s, isPrimary: v }))}
                 trackColor={{ true: PP.inkLight, false: PP.paperShadow }}
@@ -406,7 +406,7 @@ function PassportFormModal({ visible, initial, editingId, onSave, onClose }: Pas
               <SaveButton
                 state={saveState}
                 onPress={handleSave}
-                label={isAdd ? 'Add passport' : 'Save changes'}
+                label={isAdd ? tr('passport.addPassport2') : tr('passport.saveChanges')}
                 testID="passport-form-save-btn"
               />
             </View>
@@ -435,7 +435,7 @@ const fm = StyleSheet.create({
   },
   title: { ...t.heading, color: PP.ink, flex: 1, textAlign: 'center' },
   closeBtn: {
-    position: 'absolute', right: space.lg,
+    position: 'absolute', end: space.lg,
     width: avatar.s36, height: avatar.s36, borderRadius: avatar.s36 / 2,
     backgroundColor: PP.paperDeep, alignItems: 'center', justifyContent: 'center',
   },
@@ -492,7 +492,7 @@ function PassportCard({ passport, onEdit, onDelete }: PassportCardProps) {
         </View>
         {passport.isPrimary ? (
           <View style={pc.primaryBadge}>
-            <Text style={pc.primaryText}>Primary</Text>
+            <Text style={pc.primaryText}>{tr('passport.primary')}</Text>
           </View>
         ) : null}
       </View>
@@ -500,7 +500,7 @@ function PassportCard({ passport, onEdit, onDelete }: PassportCardProps) {
       {/* Expiry */}
       {expiry ? (
         <View style={pc.metaRow}>
-          <Text style={pc.metaLabel}>EXPIRES</Text>
+          <Text style={pc.metaLabel}>{tr('passport.expires')}</Text>
           <Text style={pc.metaValue}>{expiry}</Text>
         </View>
       ) : null}
@@ -512,18 +512,18 @@ function PassportCard({ passport, onEdit, onDelete }: PassportCardProps) {
           onPress={onEdit}
           testID={`edit-passport-${passport.id}`}
           accessibilityRole="button"
-          accessibilityLabel={`Edit ${name} passport`}
+          accessibilityLabel={tr('passport.editPassport2', { name })}
         >
-          <Text style={pc.actionText}>Edit</Text>
+          <Text style={pc.actionText}>{tr('common.edit')}</Text>
         </Pressable>
         <Pressable
           style={({ pressed }) => [pc.actionBtn, pc.actionBtnDelete, pressed && { opacity: 0.7 }]}
           onPress={onDelete}
           testID={`delete-passport-${passport.id}`}
           accessibilityRole="button"
-          accessibilityLabel={`Delete ${name} passport`}
+          accessibilityLabel={tr('passport.deletePassport', { name })}
         >
-          <Text style={[pc.actionText, pc.actionTextDelete]}>Delete</Text>
+          <Text style={[pc.actionText, pc.actionTextDelete]}>{tr('common.delete')}</Text>
         </Pressable>
       </View>
     </View>
@@ -621,7 +621,7 @@ export default function PassportManagerScreen() {
         expiryDate: form.expiryDate || null,
         isPrimary: form.isPrimary,
       });
-      if (!result) throw new Error('Failed to add passport');
+      if (!result) throw new Error('Failed to add passport'); // i18n-ignore: caught by the form, which says it in its own words
       await load();
     } else {
       // Update
@@ -630,7 +630,7 @@ export default function PassportManagerScreen() {
         expiryDate: form.expiryDate || null,
         isPrimary: form.isPrimary,
       });
-      if (!result) throw new Error('Failed to update passport');
+      if (!result) throw new Error('Failed to update passport'); // i18n-ignore: caught by the form
       await load();
     }
   };
@@ -638,20 +638,20 @@ export default function PassportManagerScreen() {
   const handleDelete = (passport: TravelerPassport) => {
     if (passport.isPrimary) {
       Alert.alert(
-        'Cannot delete primary passport',
-        'Set another passport as primary first, then delete this one.',
-        [{ text: 'OK' }],
+        tr('passport.cannotDeletePrimaryPassport'),
+        tr('passport.setAnotherPassportPrimaryFirstThenDelete'),
+        [{ text: tr('common.ok') }],
       );
       return;
     }
     const { name } = resolveCountryName(passport.issuingCountry);
     Alert.alert(
-      'Delete passport?',
-      `Remove your ${name} passport? This cannot be undone.`,
+      tr('passport.deletePassport2'),
+      tr('passport.removePassportCannotUndone', { name }),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Delete',
+          text: tr('common.delete'),
           style: 'destructive',
           onPress: async () => {
             await deletePassport(passport.id);
@@ -669,7 +669,7 @@ export default function PassportManagerScreen() {
       style={({ pressed }) => [scr.addBtn, pressed && { opacity: 0.7 }]}
       onPress={openAdd}
       accessibilityRole="button"
-      accessibilityLabel="Add passport"
+      accessibilityLabel={tr('passport.addPassport2')}
       testID="add-passport-btn"
     >
       <Plus size={18} color={PP.ink} />
@@ -679,33 +679,33 @@ export default function PassportManagerScreen() {
   return (
     <>
       <SettingsScreen
-        title="Passports"
-        subtitle="Saved for trip entry checks"
+        title={tr('passport.passports')}
+        subtitle={tr('passport.savedTripEntryChecks')}
         right={addButton}
         contentStyle={{ padding: 0 }}
       >
         {loading ? (
-          <TravelLoadingState label="Loading passports…" />
+          <TravelLoadingState label={tr('passport.loadingPassports')} />
         ) : loadFailed && passports.length === 0 ? (
           // Not "No passports yet": its one action, Add passport, would make a duplicate.
           <View style={scr.emptyWrap} testID="passports-load-error">
             <TravelErrorState
-              title="Your passports could not be loaded"
-              sub="They are still saved."
+              title={tr('passport.yourPassportsCouldNotLoaded')}
+              sub={tr('passport.theyAreStillSaved')}
               onRetry={() => void load()}
             />
           </View>
         ) : passports.length === 0 ? (
           <View style={scr.emptyWrap}>
             <TravelEmptyState
-              title="No passports yet"
-              sub="Add a passport so Portava can show visa requirements for your trips."
-              action="Add passport"
+              title={tr('passport.noPassportsYet')}
+              sub={tr('passport.addPassportSoPortavaCanShowVisa')}
+              action={tr('passport.addPassport2')}
               onAction={openAdd}
             />
             <View style={scr.privacyFooter}>
               <ShieldCheck size={14} color={color.success} />
-              <Text style={scr.privacyFooterText}>We never store passport numbers</Text>
+              <Text style={scr.privacyFooterText}>{tr('passport.weNeverStorePassportNumbers')}</Text>
             </View>
           </View>
         ) : (
@@ -751,3 +751,14 @@ const scr = StyleSheet.create({
   privacyFooterText: { ...t.small, color: color.success, fontWeight: '600' },
   listContent: { padding: space.lg, paddingTop: space.xl },
 });
+
+/** The list stands in the order of the names that are shown. */
+function countriesInOrder(): Country[] {
+  return appLocale() === 'en' ? COUNTRIES : [...COUNTRIES].sort((a, b) => countryName(a.name).localeCompare(countryName(b.name), appLocale()));
+}
+
+/** A name without its marks, so that "viet nam" and "الاردن" find what is written "Việt Nam" and "الأردن". */
+function searchable(name: string): string {
+  const letters = stripCombiningMarks(name.normalize('NFD')).replace(/[\u064b-\u065f\u0670]/g, '');
+  return [...letters].map((letter) => LATIN_LETTER_FOLD[letter] ?? letter).join('').toLowerCase();
+}

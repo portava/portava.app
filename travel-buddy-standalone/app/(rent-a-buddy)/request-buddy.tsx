@@ -17,28 +17,28 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
 import { GlobalPlacePicker } from '../../src/components/selectors/GlobalPlacePicker';
 import type { Place } from '../../src/lib/location/placeTypes';
-import { ArrowLeft, Send } from 'lucide-react-native';
+import { ArrowLeft, Send } from '../../src/components/icons/directional';
 import { color, space, radius, type as t } from '../../src/theme/tokens';
 import { TravelChip } from '../../src/components/primitives';
 import { createRequest, bookingErrorCopy, findSentRequest } from '../../src/services/rentABuddy';
 import { noReply } from '../../src/services/rentABuddyBookingErrors';
 import { useOneAtATime } from '../../src/hooks/useOneAtATime';
-import { SentCheckNotice, useSentCheck } from '../../src/components/rentabuddy/SentCheck';
+import { SentCheckNotice, useSentCheck } from '../../src/components/rentabuddy/SentCheck'; import { codeLabel, formatSpan, formatUsd, ltrText, tr } from '../../src/i18n/index.ts';
 
 // ── Open-request form (Mode B) ─────────────────────────────────────────────
 
 const OPEN_CATEGORIES = ['city', 'nightlife', 'language', 'arrival', 'content', 'shopping', 'food', 'adventure', 'other'];
 const DURATIONS = [
-  { label: '1h', value: 60 }, { label: '2h', value: 120 }, { label: '3h', value: 180 },
-  { label: 'Half day', value: 240 }, { label: 'Full day', value: 480 },
+  { label: formatSpan(1, 'hour'), value: 60 }, { label: formatSpan(2, 'hour'), value: 120 }, { label: formatSpan(3, 'hour'), value: 180 },
+  { label: tr('buddyBooking.halfDay'), value: 240 }, { label: tr('buddyBooking.fullDay'), value: 480 },
 ];
 const BUDGET_OPTS = [
-  { label: 'Under $20/hr', min: 0,   max: 20   },
-  { label: '$20–$40/hr',  min: 20,  max: 40   },
-  { label: '$40–$70/hr',  min: 40,  max: 70   },
-  { label: 'Open budget', min: null, max: null  },
+  { label: tr('buddyBooking.underPerHour', { money: formatUsd(20) }), min: 0,   max: 20   },
+  { label: tr('buddyBooking.fromToPerHour', { from: formatUsd(20), to: formatUsd(40) }),  min: 20,  max: 40   },
+  { label: tr('buddyBooking.fromToPerHour', { from: formatUsd(40), to: formatUsd(70) }),  min: 40,  max: 70   },
+  { label: tr('buddyBooking.openBudget'), min: null, max: null  },
 ];
-const POLICY_TEXT = "Requests must be for legitimate travel services only. Escort, adult, romantic, or illegal service requests are not permitted and result in a permanent ban.";
+const POLICY_TEXT = tr('buddyBooking.requestsMustLegitimateTravelServices');
 
 function OpenRequestForm() {
   const insets = useSafeAreaInsets();
@@ -59,7 +59,7 @@ function OpenRequestForm() {
   const once = useOneAtATime(), check = useSentCheck(form), { look, clear } = check;
 
   const submit = useCallback(async () => {
-    if (!city.trim()) { Alert.alert('Missing city', 'Please enter the city for your request.'); return; }
+    if (!city.trim()) { Alert.alert(tr('buddyBooking.missingCity'), tr('buddyBooking.pleaseEnterCityRequest')); return; }
     setLoading(true); clear();
     const asked = {
       city: city.trim(),
@@ -75,11 +75,11 @@ function OpenRequestForm() {
     const at = Date.now(), result = await createRequest(asked);
     setLoading(false);
     if (noReply(result)) { await look(() => findSentRequest(asked, at)); return; } // a second one would be a second request
-    if (!result.ok) { Alert.alert('Error', bookingErrorCopy(result.error)); return; }
+    if (!result.ok) { Alert.alert(tr('common.error'), bookingErrorCopy(result.error)); return; }
     Alert.alert(
-      'Request Posted!',
-      'Eligible Buddies in your city will see your request and can send you offers.',
-      [{ text: 'View Offers', onPress: () => router.replace({ pathname: '/(rent-a-buddy)/offers' as any, params: { requestId: result.data.request.id } }) }]
+      tr('buddyBooking.requestPosted'),
+      tr('buddyBooking.eligibleBuddiesCityWillSeeRequestCan'),
+      [{ text: tr('buddyBooking.viewOffers'), onPress: () => router.replace({ pathname: '/(rent-a-buddy)/offers' as any, params: { requestId: result.data.request.id } }) }]
     );
   }, [city, cityCoords, category, durationMinutes, groupSize, budget, language, publicOnly, notes, look, clear]);
 
@@ -89,15 +89,15 @@ function OpenRequestForm() {
         <Pressable onPress={() => router.back()} style={s.backBtn}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
-        <Text style={s.title}>Request a Buddy</Text>
+        <Text style={s.title}>{tr('buddyBooking.requestABuddy')}</Text>
       </View>
       <ScrollView style={s.body} contentContainerStyle={s.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         <Text style={s.notice}>{POLICY_TEXT}</Text>
 
-        <Text style={s.label}>City *</Text>
+        <Text style={s.label}>{tr('buddyBooking.city')}</Text>
         <Pressable onPress={() => setCityPickerOpen(true)}>
           <Text style={[s.input, !city && { color: color.mute }]} numberOfLines={1}>
-            {city || 'e.g. Tokyo, Barcelona…'}
+            {city || tr('buddyBooking.eGTokyoBarcelona')}
           </Text>
         </Pressable>
         <GlobalPlacePicker
@@ -108,50 +108,50 @@ function OpenRequestForm() {
             setCityCoords(place.lat != null && place.lng != null ? { lat: place.lat, lng: place.lng } : null);
           }}
           mode="city"
-          title="Which city?"
+          title={tr('buddyBooking.whichCity')}
           usedFor="buddy_request"
         />
 
-        <Text style={s.label}>Category *</Text>
+        <Text style={s.label}>{tr('buddyBooking.category')}</Text>
         <View style={s.chips}>
           {OPEN_CATEGORIES.map((cat) => (
-            <TravelChip key={cat} label={cat.charAt(0).toUpperCase() + cat.slice(1)} active={category === cat} onPress={() => setCategory(cat)} />
+            <TravelChip key={cat} label={codeLabel(cat)} active={category === cat} onPress={() => setCategory(cat)} />
           ))}
         </View>
 
-        <Text style={s.label}>Duration</Text>
+        <Text style={s.label}>{tr('buddyBooking.duration')}</Text>
         <View style={s.chips}>
           {DURATIONS.map((d) => (
             <TravelChip key={d.value} label={d.label} active={durationMinutes === d.value} onPress={() => setDurationMinutes(d.value)} />
           ))}
         </View>
 
-        <Text style={s.label}>Budget</Text>
+        <Text style={s.label}>{tr('buddyBooking.budget2')}</Text>
         <View style={s.chips}>
           {BUDGET_OPTS.map((b, i) => (
             <TravelChip key={i} label={b.label} active={budgetIdx === i} onPress={() => setBudgetIdx(i)} />
           ))}
         </View>
 
-        <Text style={s.label}>Group size</Text>
+        <Text style={s.label}>{tr('buddyBooking.groupSize')}</Text>
         <View style={s.row}>
           {[1, 2, 3, 4, 5, 6].map((n) => (
             <Pressable key={n} style={[s.numBtn, groupSize === n && s.numBtnSel]} onPress={() => setGroupSize(n)}>
-              <Text style={[s.numLabel, groupSize === n && s.numLabelSel]}>{n < 6 ? String(n) : '6+'}</Text>
+              <Text style={[s.numLabel, groupSize === n && s.numLabelSel]}>{n < 6 ? String(n) : ltrText('6+')}</Text>
             </Pressable>
           ))}
         </View>
 
-        <Text style={s.label}>Language needed (optional)</Text>
-        <TextInput style={s.input} placeholder="e.g. English, Spanish…" placeholderTextColor={color.mute} value={language} onChangeText={setLanguage} />
+        <Text style={s.label}>{tr('buddyBooking.languageNeededOptional')}</Text>
+        <TextInput style={s.input} placeholder={tr('buddyBooking.eGEnglishSpanish')} placeholderTextColor={color.mute} value={language} onChangeText={setLanguage} />
 
-        <Text style={s.label}>Additional notes</Text>
-        <TextInput style={[s.input, s.textarea]} placeholder="Describe what you're looking for…" placeholderTextColor={color.mute} value={notes} onChangeText={setNotes} multiline numberOfLines={4} textAlignVertical="top" />
+        <Text style={s.label}>{tr('buddyBooking.additionalNotes')}</Text>
+        <TextInput style={[s.input, s.textarea]} placeholder={tr('buddyBooking.describeWhatYoureLooking')} placeholderTextColor={color.mute} value={notes} onChangeText={setNotes} multiline numberOfLines={4} textAlignVertical="top" />
 
         <View style={s.toggleRow}>
           <View style={{ flex: 1 }}>
-            <Text style={s.toggleLabel}>Public meetup only</Text>
-            <Text style={s.toggleSub}>Require all Buddies to meet in public places</Text>
+            <Text style={s.toggleLabel}>{tr('buddyBooking.publicMeetupOnly')}</Text>
+            <Text style={s.toggleSub}>{tr('buddyBooking.requireAllBuddiesMeetPublicPlaces')}</Text>
           </View>
           <Switch value={publicOnly} onValueChange={setPublicOnly} trackColor={{ false: color.haze, true: color.deep }} />
         </View>
@@ -159,7 +159,7 @@ function OpenRequestForm() {
         <SentCheckNotice check={check} what="request" onOpen={(requestId, sure) => router[sure ? 'replace' : 'push']({ pathname: '/(rent-a-buddy)/offers' as any, params: { requestId } })} />
         <Pressable style={[s.submitBtn, (loading || check.locked || !city.trim()) && s.submitBtnDisabled]} onPress={() => void once(submit)} disabled={loading || check.locked || !city.trim()}>
           <Send size={16} color="#fff" />
-          <Text style={s.submitBtnLabel}>{loading ? 'Posting…' : 'Post Request'}</Text>
+          <Text style={s.submitBtnLabel}>{loading ? tr('buddyBooking.posting') : tr('buddyBooking.postRequest')}</Text>
         </Pressable>
       </ScrollView>
     </KeyboardSafeScrollView>

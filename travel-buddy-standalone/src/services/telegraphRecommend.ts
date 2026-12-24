@@ -3,7 +3,7 @@
  * Discovery Hub's "For You" tab.
  */
 import { supabase } from '../lib/supabase.ts';
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -56,10 +56,10 @@ export async function getForYouRecommendations(
   params: ForYouParams,
 ): Promise<{ ok: true; recommendations: TelegraphRecommendation[] } | { ok: false; error: string }> {
   const base = apiBase();
-  if (!base) return { ok: false, error: 'API not configured' };
+  if (!base) return { ok: false, error: tr('telegraph.apiNotConfigured') };
 
   const token = await freshToken();
-  if (!token) return { ok: false, error: 'Not signed in' };
+  if (!token) return { ok: false, error: tr('telegraph.notSignedIn') };
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 10_000); // 10 s hard cap
@@ -87,6 +87,6 @@ export async function getForYouRecommendations(
   } catch (e) {
     clearTimeout(timeoutId);
     const isTimeout = e instanceof Error && e.name === 'AbortError';
-    return { ok: false, error: isTimeout ? 'Request timed out' : 'Network error' };
+    return { ok: false, error: isTimeout ? tr('telegraph.requestTimedOut') : tr('common.networkError') };
   }
 }

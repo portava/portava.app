@@ -72,7 +72,7 @@ import {
   type LegendGlyph,
   type MapLayerId,
   type ToggleableLayerId,
-} from '../../features/map/layers/layerModel.ts';
+} from '../../features/map/layers/layerModel.ts'; import { tr } from '../../i18n/index.ts';
 
 // ── Dark-mode-first palette (§4) ──────────────────────────────────────────────
 //
@@ -206,9 +206,9 @@ const LEGEND_ROWS: { glyph: LegendGlyph; accent: string }[] = [
 // ── Tri-state control ─────────────────────────────────────────────────────────
 
 const SEGMENTS: { value: LayerControlValue; label: string }[] = [
-  { value: 'auto', label: 'Auto' },
-  { value: 'on', label: 'On' },
-  { value: 'off', label: 'Off' },
+  { value: 'auto', label: tr('map.auto') },
+  { value: 'on', label: tr('common.on') },
+  { value: 'off', label: tr('common.off') },
 ];
 
 function TriStateControl({
@@ -316,21 +316,21 @@ export function LayersSheet({
       onRequestClose={onClose}
       statusBarTranslucent
     >
-      <Pressable style={s.backdrop} onPress={onClose} accessibilityLabel="Close layers" />
+      <Pressable style={s.backdrop} onPress={onClose} accessibilityLabel={tr('map.closeLayers')} />
 
       <View style={s.sheet}>
         <View style={s.handle} />
 
         <View style={s.header}>
-          <Text style={s.title}>Layers &amp; Legend</Text>
-          <Pressable onPress={onClose} hitSlop={8} style={s.closeBtn} accessibilityLabel="Close">
+          <Text style={s.title}>{tr('map.layersLegend')}</Text>
+          <Pressable onPress={onClose} hitSlop={8} style={s.closeBtn} accessibilityLabel={tr('common.close')}>
             <X size={18} color={dark.textMute} />
           </Pressable>
         </View>
 
         <Text style={s.subtitle}>
-          Portava keeps the map readable by showing only what is relevant. Leave a layer on Auto and
-          it follows context; choose On or Off and your choice sticks.
+          {tr('map.portavaKeepsMapReadableShowingOnlyWhat')
+}
         </Text>
 
         <ScrollView
@@ -340,11 +340,11 @@ export function LayersSheet({
         >
           {/* ── Layers ── */}
           <View style={s.sectionHead}>
-            <Text style={s.sectionTitle}>LAYERS</Text>
+            <Text style={s.sectionTitle}>{tr('map.layers')}</Text>
             {overrideCount > 0 ? (
               <Pressable onPress={resetAll} hitSlop={8} style={s.resetBtn} accessibilityRole="button">
                 <RotateCcw size={12} color={dark.textMute} />
-                <Text style={s.resetText}>Reset {overrideCount}</Text>
+                <Text style={s.resetText}>{tr('map.reset', { overrideCount })}</Text>
               </Pressable>
             ) : null}
           </View>
@@ -368,7 +368,7 @@ export function LayersSheet({
                   {locked ? (
                     <View style={s.lockPill}>
                       <Lock size={11} color={meta.accent} />
-                      <Text style={[s.lockText, { color: meta.accent }]}>Always on</Text>
+                      <Text style={[s.lockText, { color: meta.accent }]}>{tr('map.alwaysOn')}</Text>
                     </View>
                   ) : (
                     <TriStateControl
@@ -387,8 +387,8 @@ export function LayersSheet({
                       { backgroundColor: state.visible ? meta.accent : dark.hairline },
                     ]}
                   />
-                  <Text style={s.statusText} numberOfLines={1}>
-                    {state.visible ? 'Showing' : 'Hidden'} — {state.reason}
+                  <Text style={s.statusText} numberOfLines={2}>
+                    {state.visible ? tr('map.showing') : tr('map.hidden')} — {state.reason}
                   </Text>
                 </View>
               </View>
@@ -397,11 +397,11 @@ export function LayersSheet({
 
           {/* ── Legend ── */}
           <View style={[s.sectionHead, s.legendHead]}>
-            <Text style={s.sectionTitle}>LEGEND</Text>
+            <Text style={s.sectionTitle}>{tr('map.legend')}</Text>
           </View>
           <Text style={s.legendIntro}>
-            Zones show aggregate state. They are deliberately soft-edged — they do not claim exact
-            borders.
+            {tr('map.zonesShowAggregateStateTheyDeliberately')
+}
           </Text>
 
           <View style={s.legendCard}>
@@ -416,8 +416,8 @@ export function LayersSheet({
           </View>
 
           <Text style={s.footnote}>
-            A ring means an approximate area, never an exact position. Dashed edges mean a forecast,
-            not something anyone has seen.
+            {tr('map.aRingMeansApproximateAreaNeverExact')
+}
           </Text>
         </ScrollView>
       </View>

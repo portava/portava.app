@@ -303,7 +303,7 @@ router.post(
         city,
         draft,
         tz,
-        aiAssist,
+        aiAssist, locale: requestLocale(req),
         outcomeLearning,
       }), undefined, disconnect.signal);
 
@@ -326,7 +326,7 @@ router.post(
         },
         context,
         fieldId,
-        suggestions, ...(refusal ? { refusal } : {}), ...(laneRefusals?.saved ? { laneRefusals: { saved: laneRefusals.saved } } : {}),
+        suggestions: suggestionsForReader(requestLocale(req), suggestions), ...(refusal ? { refusal } : {}), ...(laneRefusals?.saved ? { laneRefusals: { saved: laneRefusals.saved } } : {}),
         serverMs,
       };
       // Instrumented on the server's own side too, so the quantile is
@@ -983,7 +983,7 @@ router.post(
         shape: classification.shape,
         truncated: classification.truncated,
         mutated: false,
-        items,
+        items: pasteForReader(requestLocale(req), items),
       });
     } catch (err) {
       logger.warn({ err, context, requestId }, 'input-assistance/extract failed');
@@ -1029,3 +1029,6 @@ export function withDeclaredSessionDates(
   if (endDate) out.endDate = endDate;
   return out;
 }
+
+import { requestLocale } from '../i18n/index';
+import { pasteForReader, suggestionsForReader } from '../lib/inputAssistance/readerTexts';

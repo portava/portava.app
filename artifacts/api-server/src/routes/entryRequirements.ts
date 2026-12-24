@@ -310,7 +310,7 @@ router.get("/trips/:tripId/entry-requirements", asyncHandler(async (req: Request
 
   res.json({
     destinationCountry: assessment.destinationCountry,
-    disclaimer: DISCLAIMER,
+    disclaimer: requestLocale(req) === "en" ? DISCLAIMER : tr(requestLocale(req), "tripInfo.entryRules"),
     travelers,
   });
 }));
@@ -385,3 +385,5 @@ router.delete("/admin/entry-requirements/:id", asyncHandler(async (req: Request,
 }));
 
 export default router;
+
+import { requestLocale, tr } from "../i18n/index.js";

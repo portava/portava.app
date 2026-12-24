@@ -28,7 +28,7 @@ import { color, type as t } from '../../theme/tokens.ts';
 import { imageHydrationRef } from '../../lib/displayMedia.ts';
 import { isPrivateMediaRefOf } from '../../services/playbackUri.ts';
 import { useHydratedMedia } from '../../services/mediaUrl.ts'; import { avatarImageUri } from '../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): on this line so no cited line moves
-import { hydratedMediaSource } from '../../services/mediaRequestSource.ts';
+import { hydratedMediaSource } from '../../services/mediaRequestSource.ts'; import { tr } from '../../i18n/index.ts';
 
 /** What the avatar stands for. Drives the fallback glyph, not just the tint. */
 export type AvatarKind = 'person' | 'trip' | 'circle' | 'group';
@@ -60,10 +60,10 @@ export function initialsFor(name: string | null | undefined): string {
 }
 
 const KIND_NOUN: Record<AvatarKind, string> = {
-  person: 'person',
-  trip: 'trip chat',
-  circle: 'circle',
-  group: 'group chat',
+  person: tr('ui.kindPerson'),
+  trip: tr('ui.kindTrip'),
+  circle: tr('ui.kindCircle'),
+  group: tr('ui.kindGroup'),
 };
 
 export function Avatar({
@@ -80,7 +80,7 @@ export function Avatar({
   // ambiguous even though sighted users tell them apart by the glyph.
   const uri = avatarImageUri(rawUri);
   const label = accessibilityLabel // PRIV-FIX-3 (census-telegraph §97): Portava storage or nothing — a host the person chose is never fetched by a viewer's device
-    ?? (name ? `${name}, ${KIND_NOUN[kind]}` : KIND_NOUN[kind]);
+    ?? (name ? tr('ui.nameAndKind', { name, kind: KIND_NOUN[kind] }) : KIND_NOUN[kind]);
 
   const box = { width: size, height: size, borderRadius: size / 2 };
 

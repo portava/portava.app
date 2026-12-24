@@ -23,7 +23,7 @@ import { EntityIcon } from './entityIcon.tsx';
 import { freshnessDisplay } from './freshnessDisplay.ts';
 import { suggestionBadges } from './suggestionBadges.ts';
 import { rowSubtitle } from './suggestionBadges.ts';
-import { color, space, radius, type as t, avatar } from '../../../theme/tokens.ts';
+import { color, space, radius, type as t, avatar } from '../../../theme/tokens.ts'; import { isRTL } from '../../../i18n/index.ts';
 
 export interface EntitySuggestionRowProps {
   suggestion: InputSuggestion;
@@ -92,7 +92,7 @@ function EntitySuggestionRowBase({ suggestion, onPress, active, leading, testID,
             importantForAccessibility="no"
             testID="ia-row-active-marker"
           >
-            ▸
+            {isRTL() ? '◂' : '▸'}
           </Text>
         ) : null}
       </View>

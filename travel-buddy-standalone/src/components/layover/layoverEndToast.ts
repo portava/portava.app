@@ -9,13 +9,13 @@
  * the sentence once, from both answers, and a failure always outranks a
  * success.
  */
-import type { LayoverMemoryResult } from '../../services/layover.ts';
+import type { LayoverMemoryResult } from '../../services/layover.ts'; import { tr } from '../../i18n/index.ts';
 
 export function endLayoverToast(stampRefused: boolean, memory: LayoverMemoryResult | null): string | null {
   const memoryFailed = memory !== null && !memory.ok;
-  if (stampRefused && memoryFailed) return 'Layover ended — neither the Passport stamp nor the Memory could be saved';
-  if (stampRefused) return 'Layover ended — the Passport stamp could not be saved';
-  if (memory && !memory.ok) return `Layover ended — the Memory could not be saved. ${memory.message}`;
-  if (memory && memory.ok) return 'Layover ended — kept as a private Memory';
+  if (stampRefused && memoryFailed) return tr('layover.layoverEndedNeitherPassportStampNor');
+  if (stampRefused) return tr('layover.layoverEndedPassportStampCouldNotSaved');
+  if (memory && !memory.ok) return tr('layover.layoverEndedMemoryCouldNotSaved', { message: memory.message });
+  if (memory && memory.ok) return tr('layover.layoverEndedKeptPrivateMemory');
   return null;
 }

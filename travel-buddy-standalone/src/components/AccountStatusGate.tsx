@@ -10,18 +10,18 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { color, space, type as typeTokens } from '../theme/tokens.ts';
 import { useSession } from '../context/SessionContext.tsx';
-import { reactivateAccount, cancelAccountDeletion } from '../services/profile.ts';
+import { reactivateAccount, cancelAccountDeletion } from '../services/profile.ts'; import { formatDate as dateText, tr } from '../i18n/index.ts';
 
 function formatDate(iso: string | null): string {
-  if (!iso) return 'soon';
+  if (!iso) return '';
   try {
-    return new Date(iso).toLocaleDateString(undefined, {
+    return dateText(iso, {
       year: 'numeric',
       month: 'long',
       day: 'numeric',
     });
   } catch {
-    return 'soon';
+    return '';
   }
 }
 
@@ -47,31 +47,31 @@ function RecoveryScreen({ kind, deadline }: { kind: 'deactivation' | 'deletion';
     try {
       const result = personal ? await reactivateAccount() : await cancelAccountDeletion();
       if (result.ok) await refreshAccountStatus();
-      else setError(result.message ?? 'Recovery could not be confirmed. Please try again.');
+      else setError(result.message ?? tr('auth.recoveryCouldNotConfirmedPleaseTryAgain'));
     } catch {
-      setError('Recovery could not be confirmed. Please try again.');
+      setError(tr('auth.recoveryCouldNotConfirmedPleaseTryAgain'));
     } finally { setLoading(false); }
   }
 
   return (
     <SafeAreaView style={styles.root}>
       <ScrollView contentContainerStyle={styles.inner} bounces={false}>
-        <Text style={styles.heading}>{personal ? 'Your account is deactivated' : 'Your profile is deleted'}</Text>
+        <Text style={styles.heading}>{personal ? tr('auth.yourAccountIsDeactivated') : tr('auth.yourProfileIsDeleted')}</Text>
         <Text style={styles.body}>
           {personal
-            ? 'Your profile stays hidden until you reactivate it. You can reactivate a personally deactivated account for one year.'
-            : 'Your profile is hidden. You can recover it for 90 days unless an admin permanently deletes it. Admin recovery remains available until permanent deletion.'}
+            ? tr('auth.yourProfileStaysHiddenUntilReactivate')
+            : tr('auth.yourProfileHiddenCanRecover90Days')}
         </Text>
         <Text style={styles.body}>
           {available
-            ? `${personal ? 'Reactivate' : 'Recover your profile'} before ${formatDate(deadline)}. Your privacy settings still apply.`
+            ? (personal ? tr('auth.reactivateBeforePrivacySettingsStill', { date: formatDate(deadline) }) : tr('auth.recoverProfileBeforePrivacySettings', { date: formatDate(deadline) }))
             : deadline
-              ? 'Your self-service recovery period has ended. Contact an admin for help. Your account is not automatically permanently deleted.'
-              : 'Self-service recovery is unavailable. Contact an admin to check whether your account can be recovered.'}
+              ? tr('auth.yourSelfServiceRecoveryPeriodHasEnded')
+              : tr('auth.selfServiceRecoveryUnavailableContact')}
         </Text>
         {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
         <TouchableOpacity
-          accessibilityLabel={personal ? 'Reactivate my account' : 'Recover my profile'}
+          accessibilityLabel={personal ? tr('auth.reactivateMyAccount') : tr('auth.recoverMyProfile')}
           accessibilityRole="button"
           accessibilityState={{ busy: Boolean(loading), disabled: loading || !available }}
           style={[styles.primaryBtn, (loading || !available) && styles.btnDisabled]}
@@ -79,10 +79,10 @@ function RecoveryScreen({ kind, deadline }: { kind: 'deactivation' | 'deletion';
           disabled={loading || !available}
           activeOpacity={0.8}
         >
-          {loading ? <ActivityIndicator color={color.onInk} /> : <Text style={styles.primaryBtnLabel}>{personal ? 'Reactivate my account' : 'Recover my profile'}</Text>}
+          {loading ? <ActivityIndicator color={color.onInk} /> : <Text style={styles.primaryBtnLabel}>{personal ? tr('auth.reactivateMyAccount') : tr('auth.recoverMyProfile')}</Text>}
         </TouchableOpacity>
         <TouchableOpacity accessibilityRole="button" style={styles.secondaryBtn} onPress={signOut} activeOpacity={0.7}>
-          <Text style={styles.secondaryBtnLabel}>Sign out</Text>
+          <Text style={styles.secondaryBtnLabel}>{tr('auth.signOut')}</Text>
         </TouchableOpacity>
       </ScrollView>
     </SafeAreaView>
@@ -103,13 +103,13 @@ function StatusErrorScreen() {
     <SafeAreaView style={styles.root}>
       <ScrollView contentContainerStyle={styles.inner} bounces={false}>
         <Text style={styles.icon}>⚠️</Text>
-        <Text style={styles.heading}>Couldn't verify your account</Text>
+        <Text style={styles.heading}>{tr('auth.couldntVerifyYourAccount')}</Text>
         <Text style={styles.body}>
-          We were unable to confirm your account status. Please check your
-          connection and try again.
+          {tr('auth.weWereUnableConfirmAccountStatusPlease')
+}
         </Text>
         <TouchableOpacity
-          accessibilityLabel="Try again"
+          accessibilityLabel={tr('common.tryAgain')}
           accessibilityState={{ busy: Boolean(retrying) }}
           accessibilityRole="button"
           style={[styles.primaryBtn, retrying && styles.btnDisabled]}
@@ -120,9 +120,9 @@ function StatusErrorScreen() {
           {retrying ? (
             <ActivityIndicator color={color.onInk} />
           ) : (
-            <Text style={styles.primaryBtnLabel}>Try again</Text>
+            <Text style={styles.primaryBtnLabel}>{tr('common.tryAgain')}</Text>
           )}
-        </TouchableOpacity><TouchableOpacity accessibilityRole="button" style={styles.secondaryBtn} onPress={signOut} activeOpacity={0.7}><Text style={styles.secondaryBtnLabel}>Sign out</Text></TouchableOpacity>
+        </TouchableOpacity><TouchableOpacity accessibilityRole="button" style={styles.secondaryBtn} onPress={signOut} activeOpacity={0.7}><Text style={styles.secondaryBtnLabel}>{tr('auth.signOut')}</Text></TouchableOpacity>
       </ScrollView>
     </SafeAreaView>
   );

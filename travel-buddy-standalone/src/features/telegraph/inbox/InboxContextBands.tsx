@@ -40,7 +40,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { space, radius, type as t } from '../../../theme/tokens.ts';
 import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts';
-import { INBOX_BANDS_REFRESH_MS, deriveInboxBands, fetchInboxBandsRaw, fetchPlanZones, type InboxBandsData, type InboxBandsRaw, type PlanZones } from './inboxBandsApi.ts'; import { showMeetupDayTime } from '../../../lib/meetupTime.ts';
+import { INBOX_BANDS_REFRESH_MS, deriveInboxBands, fetchInboxBandsRaw, fetchPlanZones, type InboxBandsData, type InboxBandsRaw, type PlanZones } from './inboxBandsApi.ts'; import { showMeetupDayTime } from '../../../lib/meetupTime.ts'; import { formatAhead, formatStoredClock, tr } from '../../../i18n/index.ts';
 
 export interface InboxContextBandsProps {
   /** Opens a conversation (NOW, UPCOMING). */
@@ -52,10 +52,10 @@ export interface InboxContextBandsProps {
 }
 
 const STATUS_WORDS: Record<string, string> = {
-  free_now: 'Free now',
-  free_tonight: 'Free tonight',
-  open_to_plans: 'Open to plans',
-  busy: 'Busy',
+  free_now: tr('telegraph.freeNow'),
+  free_tonight: tr('telegraph.freeTonight'),
+  open_to_plans: tr('telegraph.openToPlans'),
+  busy: tr('telegraph.busy'),
 };
 
 function timeWord(iso: string | null | undefined, nowMs: number): string | null {
@@ -64,10 +64,10 @@ function timeWord(iso: string | null | undefined, nowMs: number): string | null 
   if (!Number.isFinite(t0)) return null;
   const mins = Math.round((t0 - nowMs) / 60_000);
   if (mins <= 0) return null;
-  if (mins < 60) return `in ${mins} min`;
+  if (mins < 60) return formatAhead(mins, 'minute');
   const hours = Math.round(mins / 60);
-  if (hours < 24) return `in ${hours} h`;
-  return `in ${Math.round(hours / 24)} d`;
+  if (hours < 24) return formatAhead(hours, 'hour');
+  return formatAhead(Math.round(hours / 24), 'day');
 }
 
 export function statusLine(status: InboxBandsData['status'], nowMs: number): string | null {
@@ -81,7 +81,7 @@ export function statusLine(status: InboxBandsData['status'], nowMs: number): str
   const d = new Date(until);
   const hh = d.getHours();
   const mm = String(d.getMinutes()).padStart(2, '0');
-  return `${word} · until ${hh}:${mm}`;
+  return tr('telegraph.until', { word, storedClock: formatStoredClock(`${hh}:${mm}`) });
 }
 
 export function InboxContextBands({ onOpenThread, initialData = null, nowMs }: InboxContextBandsProps) {
@@ -130,10 +130,10 @@ export function InboxContextBands({ onOpenThread, initialData = null, nowMs }: I
     <View style={styles.wrap} testID="telegraph-inbox-bands">
       {status !== null || statusFailed ? (
         <View testID="telegraph-band-status">
-          <Text style={styles.label}>YOUR STATUS</Text>
+          <Text style={styles.label}>{tr('telegraph.yourStatus2')}</Text>
           {statusFailed ? (
             <Text style={styles.failed} testID="telegraph-band-status-failed">
-              Couldn't load your status
+              {tr('telegraph.couldntLoadYourStatus')}
             </Text>
           ) : (
             <Text style={styles.line}>{status}</Text>
@@ -143,29 +143,29 @@ export function InboxContextBands({ onOpenThread, initialData = null, nowMs }: I
 
       {nearby ? (
         <View testID="telegraph-band-nearby">
-          <Text style={styles.label}>AVAILABLE NEARBY</Text>
+          <Text style={styles.label}>{tr('telegraph.availableNearby')}</Text>
           <Text style={styles.line}>
-            {nearby.count === 1 ? '1 person' : `${nearby.count} people`} from your circles and trips
-            {nearby.availableNow > 0 ? ` · ${nearby.availableNow} free now` : ''}
+            {tr('telegraph.peopleFromCirclesTrips', { count: nearby.count })
+              + (nearby.availableNow > 0 ? ` · ${tr('telegraph.areFreeNow', { count: nearby.availableNow })}` : '')}
           </Text>
         </View>
       ) : null}
 
       {sessions.length > 0 ? (
         <View testID="telegraph-band-now">
-          <Text style={styles.label}>NOW</Text>
+          <Text style={styles.label}>{tr('telegraph.now')}</Text>
           {sessions.slice(0, 3).map((s) => (
             <Pressable
               key={s.sessionId}
               testID={`telegraph-band-now-${s.sessionId}`}
               accessibilityRole="button"
-              accessibilityLabel={`Open ${s.title}`}
+              accessibilityLabel={tr('telegraph.open2', { title: s.title })}
               disabled={!onOpenThread}
               onPress={() => onOpenThread?.(s.threadId)}
             >
               <Text style={styles.line} numberOfLines={1}>
                 {s.title}
-                {s.state ? ` · ${s.state.toLowerCase()}` : ''}
+                {s.state ? ` · ${SESSION_WORDS[s.state.toUpperCase()] ?? s.state.toLowerCase()}` : ''}
               </Text>
             </Pressable>
           ))}
@@ -174,7 +174,7 @@ export function InboxContextBands({ onOpenThread, initialData = null, nowMs }: I
 
       {upcoming.length > 0 ? (
         <View testID="telegraph-band-upcoming">
-          <Text style={styles.label}>UPCOMING</Text>
+          <Text style={styles.label}>{tr('telegraph.upcoming')}</Text>
           {upcoming.slice(0, 3).map((m) => {
             const when = m.startsAt ? timeWord(m.startsAt, now) : showMeetupDayTime(m.chosen); // no moment: the day and hour that were chosen
             return (
@@ -182,7 +182,7 @@ export function InboxContextBands({ onOpenThread, initialData = null, nowMs }: I
                 key={m.id}
                 testID={`telegraph-band-upcoming-${m.id}`}
                 accessibilityRole="button"
-                accessibilityLabel={`Open ${m.title}`}
+                accessibilityLabel={tr('telegraph.open2', { title: m.title })}
                 disabled={!onOpenThread || !m.chatThreadId}
                 onPress={() => (m.chatThreadId ? onOpenThread?.(m.chatThreadId) : undefined)}
               >
@@ -216,3 +216,10 @@ function makeStyles(p: TelegraphPalette) {
 }
 
 export default InboxContextBands;
+
+/** The state of an open session, as it stands behind its title. One that a newer server adds is shown as it is. */
+const SESSION_WORDS: Record<string, string> = {
+  PREPARING: tr('telegraph.sessionPreparing'), ASSEMBLING: tr('telegraph.sessionAssembling'), ACTIVE: tr('telegraph.sessionActive'),
+  RETURNING: tr('telegraph.sessionReturning'), COMPLETE: tr('telegraph.sessionComplete'), DISRUPTED: tr('telegraph.sessionDisrupted'),
+  CANCELLED: tr('telegraph.sessionCancelled'),
+};

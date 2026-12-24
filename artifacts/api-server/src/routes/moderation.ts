@@ -138,7 +138,7 @@ router.post("/moderation/report", asyncHandler(async (req, res) => {
   if (existing && await addToOpenReport(sc, req.log, existing as any, { category, details, imageUrl })) { // new words join the open report; if they cannot, they are filed below
     res.status(200).json({
       reportId: (existing as any).id,
-      message:  "Thanks — our team will review this.",
+      message:  tr(requestLocale(req), "report.thanks"),
     });
     return;
   }
@@ -267,7 +267,7 @@ router.post("/moderation/report", asyncHandler(async (req, res) => {
 
   res.status(201).json({
     reportId: (report as any).id as string,
-    message:  "Thanks — our team will review this.",
+    message:  tr(requestLocale(req), "report.thanks"),
   });
 }));
 
@@ -303,3 +303,4 @@ router.get("/moderation/reports/mine", asyncHandler(async (req, res) => {
 }));
 
 export default router;
+import { requestLocale, tr } from "../i18n/index.js";

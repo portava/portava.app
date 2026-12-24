@@ -262,8 +262,8 @@ const ADDRESS_REGEX     = // notification review of 2026-12-19: the street word 
  */
 export function redactLocationText(text: string): string {
   return text
-    .replace(COORDINATE_REGEX, "[location removed]")
-    .replace(ADDRESS_REGEX,    "[address removed]");
+    .replace(COORDINATE_REGEX, REDACTION_MARKS.coordinatesRemoved)
+    .replace(ADDRESS_REGEX,    REDACTION_MARKS.addressRemoved);
 }
 
 /**
@@ -833,3 +833,6 @@ export async function evaluateNotification(
 
   return decide("sent");
 }
+
+/** What a redaction leaves in a text. In English here: the router, which knows the reader, puts them in the reader's language. */
+export const REDACTION_MARKS = { coordinatesRemoved: "[location removed]", addressRemoved: "[address removed]" } as const;

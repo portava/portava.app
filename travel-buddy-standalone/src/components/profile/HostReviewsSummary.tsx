@@ -10,7 +10,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, Pressable } from 'react-native';
 import { getUserReviews, type Review } from '../../services/reviews.ts';
-import { color, space, type as t } from '../../theme/tokens.ts';
+import { color, space, type as t } from '../../theme/tokens.ts'; import { formatDecimal, ltrText, tr } from '../../i18n/index.ts';
 
 function StarLine({ rating }: { rating: number }) {
   const full = Math.round(rating);
@@ -43,9 +43,9 @@ export function HostReviewsSummary({ userId }: { userId: string }) {
   if (!loading && failed) {
     return (
       <View style={{ marginTop: space.md, flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' }}>
-        <Text style={{ ...t.small, color: color.mute }}>Couldn't load host reviews.</Text>
+        <Text style={{ ...t.small, color: color.mute }}>{tr('profile.couldntLoadHostReviews')}</Text>
         <Pressable onPress={() => setReloadKey((k) => k + 1)} accessibilityRole="button" testID="host-reviews-retry" hitSlop={8}>
-          <Text style={{ ...t.small, color: color.signal, fontWeight: '700' }}>Try again</Text>
+          <Text style={{ ...t.small, color: color.signal, fontWeight: '700' }}>{tr('common.tryAgain')}</Text>
         </Pressable>
       </View>
     );
@@ -56,12 +56,12 @@ export function HostReviewsSummary({ userId }: { userId: string }) {
   return (
     <View style={{ marginTop: space.md }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.sm }}>
-        <Text style={{ ...t.bodyStrong, color: color.ink, fontSize: 14 }}>Host Reviews</Text>
+        <Text style={{ ...t.bodyStrong, color: color.ink, fontSize: 14 }}>{tr('profile.hostReviews')}</Text>
         {data.avgRating !== null && (
           <>
             <StarLine rating={data.avgRating} />
             <Text style={{ ...t.small, color: color.mute }}>
-              {data.avgRating.toFixed(1)} ({data.reviewCount})
+              {formatDecimal(data.avgRating.toFixed(1))} ({data.reviewCount})
             </Text>
           </>
         )}
@@ -81,7 +81,7 @@ export function HostReviewsSummary({ userId }: { userId: string }) {
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: 4 }}>
             <StarLine rating={r.rating} />
             {r.reviewer && (
-              <Text style={{ ...t.small, color: color.mute }}>@{r.reviewer.handle ?? r.reviewer.displayName ?? 'traveler'}</Text>
+              <Text style={{ ...t.small, color: color.mute }}>{r.reviewer.handle ? ltrText(`@${r.reviewer.handle}`) : r.reviewer.displayName ?? tr('profile.traveler2')}</Text>
             )}
           </View>
           {r.body ? (

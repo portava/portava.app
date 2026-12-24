@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Plus, Search, CalendarX, X } from 'lucide-react-native';
+import { Plus, Search, CalendarX, X } from 'lucide-react-native'; import { ArrowLeft } from '../../src/components/icons/directional';
 import {
   listEvents, rsvpEvent,
   type EventListItem, type EventState,
@@ -25,16 +25,16 @@ import { EventDiscoveryCard } from '../../src/components/EventDiscoveryCard';
 import { EventComposerSheet } from '../../src/components/EventComposerSheet';
 import { useSession } from '../../src/context/SessionContext';
 import { color, space, radius, type as t, shadow } from '../../src/theme/tokens';
-import { usePlainBottomInset } from '../../src/hooks/useBottomInset';
+import { usePlainBottomInset } from '../../src/hooks/useBottomInset'; import { dayWord, tr } from '../../src/i18n/index.ts';
 
 type DatePreset = 'all' | 'today' | 'tomorrow' | 'weekend' | 'next7';
 
 const DATE_PRESET_LABELS: Record<DatePreset, string> = {
-  all:      'Any time',
-  today:    'Today',
-  tomorrow: 'Tomorrow',
-  weekend:  'This Weekend',
-  next7:    'Next 7 Days',
+  all:      tr('events.anyTime'),
+  today:    dayWord(0),
+  tomorrow: dayWord(1),
+  weekend:  tr('events.thisWeekend'),
+  next7:    tr('events.next7Days2'),
 };
 
 function datePresetToRange(preset: DatePreset): { dateFrom?: string; dateTo?: string } {
@@ -46,9 +46,9 @@ function datePresetToRange(preset: DatePreset): { dateFrom?: string; dateTo?: st
 }
 
 const STATES: { key: EventState | 'all'; label: string }[] = [
-  { key: 'open',    label: 'Open' },
-  { key: 'started', label: 'Happening now' },
-  { key: 'all',     label: 'All' },
+  { key: 'open',    label: tr('events.open') },
+  { key: 'started', label: tr('events.happeningNow') },
+  { key: 'all',     label: tr('common.all') },
 ];
 
 export default function EventsScreen() {
@@ -79,7 +79,7 @@ export default function EventsScreen() {
       city: cityFilter.trim() || undefined,
       limit: 30,
     });
-    if (!res.ok) setError(res.message ?? 'Failed to load events');
+    if (!res.ok) setError(res.message ?? tr('events.failedToLoadEvents'));
     else setEvents(res.data?.events ?? []);
     setLoading(false);
   }, [configured, isAuthed, stateFilter, cityFilter, datePreset]);
@@ -96,11 +96,11 @@ export default function EventsScreen() {
       if (!res.ok) {
         // A full event, an approval-only event or an age/trust gate answers with
         // a refusal; the button used to stay as it was with nothing said.
-        Alert.alert("Couldn't RSVP", res.message ?? 'Please open the event and try again.');
+        Alert.alert(tr('events.couldntRsvp'), res.message ?? tr('events.pleaseOpenEventTryAgain'));
         return;
       }
       if (res.data && (res.data as { status?: string }).status === 'waitlisted') {
-        Alert.alert('Added to the waitlist', (res.data as { message?: string }).message ?? 'This event is full. You will be told if a place opens up.');
+        Alert.alert(tr('events.addedToTheWaitlist'), (res.data as { message?: string }).message ?? tr('events.thisEventFullWillToldIfPlace'));
         return;
       }
       setEvents((prev) => prev.map((e) => e.id === eventId ? { ...e, myRsvp: status } : e));
@@ -113,13 +113,13 @@ export default function EventsScreen() {
     <View style={[styles.container, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')} style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
-        <Text style={styles.headerTitle}>Events</Text>
+        <Text style={styles.headerTitle}>{tr('events.events')}</Text>
         <Pressable style={styles.createBtn} onPress={() => setShowCreate(true)}>
           <Plus size={16} color={color.onInk} />
-          <Text style={styles.createBtnText}>Create</Text>
+          <Text style={styles.createBtnText}>{tr('common.create')}</Text>
         </Pressable>
       </View>
 
@@ -129,7 +129,7 @@ export default function EventsScreen() {
           <Search size={14} color={color.mute} />
           <TextInput
             style={styles.searchInput}
-            placeholder="City…"
+            placeholder={tr('events.city')}
             placeholderTextColor={color.faint}
             value={cityFilter}
             onChangeText={setCityFilter}
@@ -198,19 +198,19 @@ export default function EventsScreen() {
         <View style={styles.center}>
           <Text style={styles.errorText}>{error}</Text>
           <Pressable onPress={load} style={styles.retryBtn}>
-            <Text style={styles.retryText}>Retry</Text>
+            <Text style={styles.retryText}>{tr('common.retry')}</Text>
           </Pressable>
         </View>
       ) : events.length === 0 ? (
         <View style={styles.emptyState}>
           <CalendarX size={40} color={color.faint} />
-          <Text style={styles.emptyTitle}>No events found</Text>
+          <Text style={styles.emptyTitle}>{tr('events.noEventsFound')}</Text>
           <Text style={styles.emptySub}>
-            Try a different city or filter, or create your own event.
+            {tr('events.tryDifferentCityFilterCreateOwnEvent')}
           </Text>
           <Pressable style={styles.emptyBtn} onPress={() => setShowCreate(true)}>
             <Plus size={16} color={color.onInk} />
-            <Text style={styles.emptyBtnText}>Create an event</Text>
+            <Text style={styles.emptyBtnText}>{tr('events.createAnEvent')}</Text>
           </Pressable>
         </View>
       ) : (
@@ -272,7 +272,7 @@ const styles = StyleSheet.create({
   chipsContent: { paddingHorizontal: space.lg, gap: space.sm, alignItems: 'center' },
   chip:         { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: color.haze },
   chipActive:   { backgroundColor: color.signal },
-  chipIcon:     { marginRight: 2 },
+  chipIcon:     { marginEnd: 2 },
   chipText:     { ...t.small, color: color.mute, fontWeight: '600' },
   chipTextActive:{ ...t.small, color: color.onInk, fontWeight: '700' },
 });

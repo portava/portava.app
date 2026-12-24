@@ -27,7 +27,7 @@ import { isCategoryPaused } from '../../src/lib/intel/promptPauseStorage';
 import { readIntelConsent, setIntelConsent, hasValidConsent, type IntelConsentRead, type IntelConsentState } from '../../src/services/intelConsent';
 import { disclosureFor, needsReconsent } from '../../src/lib/sensing/consentDisclosure';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../src/services/messagingOwnerRequest';
-import { onDiscoveryScopeChange } from '../../src/services/discoveryViewerScope';
+import { onDiscoveryScopeChange } from '../../src/services/discoveryViewerScope'; import { tr } from '../../src/i18n/index.ts';
 export default function IntelPromptsSettingsScreen() {
   const {
     captureEnabled,
@@ -97,25 +97,25 @@ export default function IntelPromptsSettingsScreen() {
 
 
   return (
-    <SettingsScreen title="Live intel prompts" subtitle="When we may ask you to share a signal">
+    <SettingsScreen title={tr('settings.liveIntelPrompts')} subtitle={tr('settings.whenWeMayAskShareSignal')}>
       <SettingsSection
-        title="Intelligence Contributions"
-        subtitle="Let your Quick Signals help build aggregated live place intelligence."
+        title={tr('settings.intelligenceContributions')}
+        subtitle={tr('settings.letQuickSignalsHelpBuildAggregatedLive')}
       >
         <ToggleRow
-          title="Contribute to live place intelligence"
+          title={tr('settings.contributeLivePlaceIntelligence')}
           subtitle={
             consentUnreadable
-              ? "Couldn't load this setting, so it can't be changed right now. Your choice hasn't been changed."
+              ? tr('settings.couldntLoadSettingSoCantChangedRight')
               : withdrawalPending
-              ? "Off on this device. Your withdrawal still needs to reach the server; retry to update your other devices."
+              ? tr('settings.offDeviceWithdrawalStillNeedsReachServer')
               : consentOn
-              ? `On — ${recorded?.summary ?? offered?.summary ?? 'your signals count toward aggregated intelligence.'}${
-                  reconsent ? ' The terms have changed since you agreed; turn this off and on again to review them.' : ''
-                }`
+              ? (reconsent ? tr('settings.onTermsHaveChangedSinceAgreedTurn', { summary: recorded?.summary ?? offered?.summary ?? tr('settings.yourSignalsCountTowardAggregatedIntelligence') }) : tr('settings.on', { summary: recorded?.summary ?? offered?.summary ?? tr('settings.yourSignalsCountTowardAggregatedIntelligence') })
+
+)
               : offered
-                ? `Off — your signals won't contribute, and capture stays disabled until you turn this on. On: ${offered.summary}`
-                : "Off — the terms for contributing can't be shown on this version of the app. Update the app to review them."
+                ? tr('settings.offSignalsWontContributeCaptureStays', { summary: offered.summary })
+                : tr('settings.offTermsContributingCantShownVersion')
           }
           value={consentOn}
           onValueChange={toggleConsent}
@@ -124,18 +124,18 @@ export default function IntelPromptsSettingsScreen() {
         />
         {consentUnreadable ? (
           <SettingsRow
-            title="Try again"
-            subtitle={consentRead?.status === 'unreadable' && consentRead.reason === 'not_configured' ? 'This build is not connected to Portava.' : undefined}
+            title={tr('common.tryAgain')}
+            subtitle={consentRead?.status === 'unreadable' && consentRead.reason === 'not_configured' ? tr('settings.thisBuildNotConnectedPortava') : undefined}
             onPress={() => setConsentAttempt((n) => n + 1)}
             chevron={false}
             testID="intel-consent-retry"
           />
         ) : null}
         {withdrawalPending ? (
-          <SettingsRow title="Retry withdrawal" disabled={consentWriting} onPress={() => { if (!consentWriting) void toggleConsent(false); }} chevron={false} testID="intel-withdrawal-retry" />
+          <SettingsRow title={tr('settings.retryWithdrawal')} disabled={consentWriting} onPress={() => { if (!consentWriting) void toggleConsent(false); }} chevron={false} testID="intel-withdrawal-retry" />
         ) : null}
         {consentWriteFailed && !withdrawalPending ? (
-          <FieldHint tone="error">Couldn&apos;t save that change. Please try again.</FieldHint>
+          <FieldHint tone="error">{tr('settings.couldntSaveChangePleaseTryAgain')}</FieldHint>
         ) : null}
       </SettingsSection>
 
@@ -149,29 +149,29 @@ export default function IntelPromptsSettingsScreen() {
       {!captureEnabled ? (
         <View style={styles.offNote}>
           <Text style={styles.offNoteText}>
-            Live intel capture is currently turned off, so no prompts appear. These preferences are saved and take
-            effect if it’s enabled.
+            {tr('settings.liveIntelCaptureCurrentlyTurnedOffSo')
+}
           </Text>
         </View>
       ) : null}
 
-      <SettingsSection title="Quick pause" subtitle="Silence prompts without changing anything you’ve shared.">
+      <SettingsSection title={tr('settings.quickPause')} subtitle={tr('settings.silencePromptsWithoutChangingAnything')}>
         <ToggleRow
-          title="Pause for this session"
-          subtitle="Stops prompts until you next reopen the app."
+          title={tr('settings.pauseForThisSession')}
+          subtitle={tr('settings.stopsPromptsUntilNextReopenApp')}
           value={sessionPaused}
           onValueChange={(v) => (v ? pauseSession() : resumeSession())}
         />
         <SettingsDivider />
         <ToggleRow
-          title="Pause all prompts"
-          subtitle="No capture prompts anywhere, until you turn this back off."
+          title={tr('settings.pauseAllPrompts')}
+          subtitle={tr('settings.noCapturePromptsAnywhereUntilTurnBack')}
           value={pauseState.pausedAll}
           onValueChange={pauseAll}
         />
       </SettingsSection>
 
-      <SettingsSection title="Pause by place type" subtitle="Keep prompts where you like them; mute the rest.">
+      <SettingsSection title={tr('settings.pauseByPlaceType')} subtitle={tr('settings.keepPromptsWhereLikeThemMuteRest')}>
         {VENUE_CATEGORIES.map((cat, i) => (
           <React.Fragment key={cat}>
             {i > 0 ? <SettingsDivider /> : null}
@@ -185,18 +185,18 @@ export default function IntelPromptsSettingsScreen() {
         ))}
         <SettingsDivider />
         <ToggleRow
-          title="Everywhere else"
-          subtitle="Prompts not tied to a specific place type."
+          title={tr('settings.everywhereElse')}
+          subtitle={tr('settings.promptsNotTiedSpecificPlaceType')}
           value={isCategoryPaused(pauseState, 'general')}
           onValueChange={(v) => pauseCategory('general', v)}
           disabled={pauseState.pausedAll}
         />
       </SettingsSection>
 
-      <SettingsSection title="Reset">
+      <SettingsSection title={tr('common.reset')}>
         <SettingsRow
-          title="Resume all prompts"
-          subtitle="Clears every pause above and the session pause."
+          title={tr('settings.resumeAllPrompts')}
+          subtitle={tr('settings.clearsEveryPauseAboveSessionPause')}
           onPress={resumeEverything}
           danger
           chevron={false}
@@ -204,8 +204,8 @@ export default function IntelPromptsSettingsScreen() {
       </SettingsSection>
 
       <Text style={styles.footnote}>
-        Pausing only stops the app from asking. You can always share a signal yourself from a place, and nothing you’ve
-        already shared is affected.
+        {tr('settings.pausingOnlyStopsAppFromAskingCan')
+}
       </Text>
     </SettingsScreen>
   );

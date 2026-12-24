@@ -24,7 +24,7 @@ import { isConfigured } from '../shared/auth.ts';
 import type { GeofenceResponse } from '../../../services/geofence.ts';
 import { GeofenceSettingsSheet } from '../../../components/itinerary/GeofenceSettingsSheet.tsx';
 import { PlanCheckInView } from '../../../components/itinerary/PlanCheckInView.tsx';
-import { HostAttendanceDashboard } from '../../../components/itinerary/HostAttendanceDashboard.tsx';
+import { HostAttendanceDashboard } from '../../../components/itinerary/HostAttendanceDashboard.tsx'; import { tr } from '../../../i18n/index.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts'; import { dotted } from '../../../lib/inLine.ts';
 
 type Read = { state: 'ok'; data: GeofenceResponse } | { state: 'unavailable'; detail: string };
 
@@ -32,10 +32,10 @@ async function readGeofence(tripId: string): Promise<Read> {
   try {
     const { getGeofence } = await import('../../../services/geofence.ts');
     const data = await getGeofence(tripId);
-    if (!data || typeof data.featureEnabled !== 'boolean') return { state: 'unavailable', detail: 'unreadable response' };
+    if (!data || typeof data.featureEnabled !== 'boolean') return { state: 'unavailable', detail: tr('tripLive.unreadableResponse') };
     return { state: 'ok', data };
   } catch (e: any) {
-    return { state: 'unavailable', detail: String(e?.message ?? 'network error') };
+    return { state: 'unavailable', detail: failedRequestText(e) };
   }
 }
 
@@ -69,9 +69,9 @@ export function TripGeofenceCard({ tripId, isOwner, isMember, load = readGeofenc
         <View style={s.row}>
           <CloudOff size={14} color={color.mute} />
           <View style={{ flex: 1 }}>
-            <Text style={s.title}>Meetup check-in unavailable</Text>
-            <Text style={s.detail}>We couldn&apos;t read this trip&apos;s check-in point ({read.detail}).</Text>
-            <Pressable onPress={() => void run()} style={s.button} testID="trip-geofence-retry" accessibilityRole="button"><Text style={s.buttonText}>Try again</Text></Pressable>
+            <Text style={s.title}>{tr('tripLive.meetupCheckInUnavailable')}</Text>
+            <Text style={s.detail}>{tr('tripLive.weCouldntReadTripsCheckPoint', { detail: read.detail })}</Text>
+            <Pressable onPress={() => void run()} style={s.button} testID="trip-geofence-retry" accessibilityRole="button"><Text style={s.buttonText}>{tr('common.tryAgain')}</Text></Pressable>
           </View>
         </View>
       </View>
@@ -86,21 +86,21 @@ export function TripGeofenceCard({ tripId, isOwner, isMember, load = readGeofenc
       <View style={s.row}>
         <MapPinned size={14} color={color.deep} />
         <View style={{ flex: 1 }}>
-          <Text style={s.title}>Meetup check-in</Text>
+          <Text style={s.title}>{tr('tripLive.meetupCheckIn')}</Text>
           <Text style={s.detail}>
             {geofence
-              ? `${geofence.locationLabel ?? geofence.venueName ?? geofence.neighborhood ?? geofence.city ?? 'Meetup point set'}${geofence.hostEnabled ? '' : ' · check-in is paused'}`
-              : 'No check-in point yet. Set one so the crew can check in when they arrive.'}
+              ? dotted(geofence.locationLabel ?? geofence.venueName ?? geofence.neighborhood ?? geofence.city ?? tr('tripLive.meetupPointSet'), !geofence.hostEnabled && tr('tripLive.checkInIsPaused'))
+              : tr('tripLive.noCheckPointYetSetOneSo')}
           </Text>
           {isOwner ? (
             <View style={s.buttons}>
               <Pressable onPress={() => setSettingsOpen(true)} style={s.button} testID="trip-geofence-settings" accessibilityRole="button">
-                <Text style={s.buttonText}>{geofence ? 'Edit check-in point' : 'Set up check-in'}</Text>
+                <Text style={s.buttonText}>{geofence ? tr('tripLive.editCheckInPoint') : tr('tripLive.setUpCheckIn')}</Text>
               </Pressable>
               {geofence ? (
                 <Pressable onPress={() => setAttendanceOpen(true)} style={[s.button, s.inline]} testID="trip-geofence-attendance" accessibilityRole="button">
                   <Users size={12} color={color.ink} />
-                  <Text style={s.buttonText}>Attendance</Text>
+                  <Text style={s.buttonText}>{tr('tripLive.attendance')}</Text>
                 </Pressable>
               ) : null}
             </View>

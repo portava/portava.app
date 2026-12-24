@@ -15,7 +15,7 @@ import {
   setInFlight,
   deleteInFlight,
   makeCacheKey,
-} from '../lib/location/placeSearchCache.ts';
+} from '../lib/location/placeSearchCache.ts'; import { tr } from '../i18n/index.ts';
 
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -132,7 +132,7 @@ export function usePlaceSearch(
         setError(null);
       } catch (error) {
         if (!active || (typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError')) return;
-        setError('Location search unavailable.');
+        setError(tr('discovery.locationSearchUnavailable'));
         setResults([]);
       } finally {
         if (active) setLoading(false);

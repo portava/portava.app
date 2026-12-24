@@ -18,11 +18,11 @@ import { PushRetryQueue, takePushClaim, type StartedDispatch, acceptedAddresses,
 import { isFlagEnabled, readFlagState } from "../../lib/featureFlags.js";
 import { NotificationPreferenceService } from "./NotificationPreferenceService.js";
 import { NotificationPrivacyGuard } from "./NotificationPrivacyGuard.js";
-import { TEMPLATES } from "./NotificationTemplateService.js";
+import { TEMPLATES } from "./NotificationTemplateService.js"; import { noticeLocale } from "./noticeLanguage.js"; import { SOURCE_LOCALE, tr } from "../../i18n/index.js";
 import type { NotificationRow } from "./NotificationService.js"; import { iosTimeSensitiveRolloutEnabled, returnActionIsEssential, returnWarningActionOf, returnWarningPushDelivery } from "../airport/LayoverReturnEscalation.js"; import { timeSensitiveCapableTokens } from "../../lib/pushDeviceCapability.js";
 import type { NotificationPriority, NotificationChannel } from "./NotificationTemplateService.js"; import { bandFor } from "../../domain/telegraph/policies/attentionLadder.js";
 import {
-  evaluateNotification,
+  evaluateNotification, REDACTION_MARKS,
   type NotificationType,
   type NotificationPayload,
 } from "../../compass/CompassNotificationEngine.js";
@@ -408,7 +408,7 @@ export class NotificationRouter {
       }
 
       // Use the stripped payload (private location redacted from body/data)
-      const { strippedPayload } = decision;
+      const strippedPayload = { ...decision.strippedPayload, body: await redactionsInTheirLanguage(this.db, userId, decision.strippedPayload.body) };
 
       // Incoming-call notifications must use "high" priority so FCM wakes a
       // backgrounded Android device and APNs delivers immediately on iOS.
@@ -906,4 +906,12 @@ let _testRouterAlarm: ((fields: Record<string, unknown>, message: string) => voi
 export function _setTestRouterAlarm(fn: typeof _testRouterAlarm): void { _testRouterAlarm = fn; }
 function routerAlarm(fields: Record<string, unknown>, message: string): void {
   (_testRouterAlarm ?? logger.error.bind(logger))(fields, message);
+}
+
+/** "[address removed]" and the like in the language of the reader, who is asked for only when there is such a mark. */
+async function redactionsInTheirLanguage(db: SupabaseClient, userId: string, body: string): Promise<string> {
+  const marks = Object.keys(REDACTION_MARKS) as Array<keyof typeof REDACTION_MARKS>;
+  if (!marks.some((mark) => body.includes(REDACTION_MARKS[mark]))) return body;
+  const locale = await noticeLocale(db, userId);
+  return locale === SOURCE_LOCALE ? body : marks.reduce((text, mark) => text.replaceAll(REDACTION_MARKS[mark], tr(locale, `safety.${mark}`)), body);
 }

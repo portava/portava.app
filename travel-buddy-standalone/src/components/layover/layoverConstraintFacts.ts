@@ -34,15 +34,15 @@ import type {
   LayoverCreationConstraints,
   PlanFit,
 } from '../../services/layover.ts';
-import { describeCautions } from './layoverVerdictFacts.ts';
+import { describeCautions } from './layoverVerdictFacts.ts'; import { formatList, tr } from '../../i18n/index.ts';
 
 export const BAGGAGE_MODE_ORDER: BaggageMode[] = ['CARRY_ON_ONLY', 'CHECKED_THROUGH', 'COLLECT_RECHECK', 'UNKNOWN'];
 
 export const BAGGAGE_MODE_COPY: Record<BaggageMode, { label: string; blurb: string }> = {
-  CARRY_ON_ONLY: { label: 'Carry-on only', blurb: 'Nothing to collect and nothing to drop off.' },
-  CHECKED_THROUGH: { label: 'Checked through', blurb: 'The airline moves your bag to the next flight.' },
-  COLLECT_RECHECK: { label: 'I collect and re-check', blurb: 'You claim your bag here and drop it again before you fly.' },
-  UNKNOWN: { label: 'Not sure', blurb: 'We count the time to collect and re-check it until you know.' },
+  CARRY_ON_ONLY: { label: tr('layover.carryOnOnly'), blurb: tr('layover.nothingCollectNothingDropOff') },
+  CHECKED_THROUGH: { label: tr('layover.checkedThrough'), blurb: tr('layover.theAirlineMovesBagNextFlight') },
+  COLLECT_RECHECK: { label: tr('layover.iCollectReCheck'), blurb: tr('layover.youClaimBagHereDropAgainBefore') },
+  UNKNOWN: { label: tr('layover.notSure'), blurb: tr('layover.weCountTimeCollectReCheckUntil') },
 };
 
 /**
@@ -63,32 +63,32 @@ export function conservativeCheckedBags(mode: BaggageMode): boolean {
  * "no", and this chip was how a traveller said so.)
  */
 export const TRI_STATE_OPTIONS: Array<{ value: boolean | null; label: string }> = [
-  { value: false, label: 'No' },
-  { value: true, label: 'Yes' },
-  { value: null, label: 'Not sure' },
+  { value: false, label: tr('common.no') },
+  { value: true, label: tr('common.yes') },
+  { value: null, label: tr('layover.notSure') },
 ];
 
 export const CONNECTION_FIELD_COPY: Record<Exclude<DeclarableConstraintField, 'baggageMode'>, { title: string; blurb: string }> = {
   recheckRequired: {
-    title: 'Separate tickets?',
-    blurb: 'If your flights are booked separately you check in again, and a missed connection is yours to fix.',
+    title: tr('layover.separateTickets'),
+    blurb: tr('layover.ifFlightsBookedSeparatelyCheckAgain'),
   },
   airportChangeRequired: {
-    title: 'Different airport for the next flight?',
-    blurb: 'If you fly out of another airport, getting there comes before anything else.',
+    title: tr('layover.differentAirportNextFlight'),
+    blurb: tr('layover.ifFlyOutAnotherAirportGettingThere'),
   },
 };
 
 const CLOSURE_COPY: Record<LandsideClosure, string> = {
-  traveller_staying_airside: 'You chose to stay at the airport.',
-  insufficient_time: 'There is not enough time to leave and get back.',
-  entry_refused: 'Your passport needs something you cannot get during a layover to enter this country.',
-  entry_unconfirmed: 'We could not confirm that your passport lets you into this country.',
-  baggage_unknown: 'We need to know what happens to your checked bag.',
-  airport_change: 'Your next flight leaves from a different airport.',
-  constraints_unreadable: 'We could not read your bag and connection details just now. Try again shortly before deciding to leave.',
-  airport_change_unknown: 'We need to know whether your next flight leaves from this airport or a different one.',
-  recheck_unknown: 'We need to know whether your flights are on one ticket or booked separately.', airport_maturity_limited: "We don't have checked information about this airport's terminals, transport and timings yet, so we only suggest things to do inside the airport.",
+  traveller_staying_airside: tr('layover.youChoseStayAirport'),
+  insufficient_time: tr('layover.thereNotEnoughTimeLeaveGetBack'),
+  entry_refused: tr('layover.yourPassportNeedsSomethingCannotGet'),
+  entry_unconfirmed: tr('layover.weCouldNotConfirmPassportLetsInto'),
+  baggage_unknown: tr('layover.weNeedKnowWhatHappensCheckedBag'),
+  airport_change: tr('layover.yourNextFlightLeavesFromDifferentAirport'),
+  constraints_unreadable: tr('layover.weCouldNotReadBagConnectionDetails'),
+  airport_change_unknown: tr('layover.weNeedKnowWhetherNextFlightLeaves'),
+  recheck_unknown: tr('layover.weNeedKnowWhetherFlightsOneTicket'), airport_maturity_limited: tr('layover.weDontHaveCheckedInformationAboutAirports'),
 };
 
 /** One sentence per closure, in the server's order. An untaught closure is shown as its own code. */
@@ -122,11 +122,11 @@ export function questionPatch(question: ConstraintQuestion, value: unknown): Lay
 /** Why the traveller is being asked: the sentence under the question, per field. */
 const QUESTION_WHY: Record<DeclarableConstraintField, string> = {
   baggageMode:
-    'Your answer decides whether you have time to leave the airport, so we are holding back anything outside it until you tell us.',
+    tr('layover.yourAnswerDecidesWhetherHaveTimeLeave'),
   airportChangeRequired:
-    'If your next flight leaves from a different airport, getting there comes first — so we are holding back anything outside this one until you confirm.',
+    tr('layover.ifNextFlightLeavesFromDifferentAirport'),
   recheckRequired:
-    'On separate tickets you check in again, which takes time — so we are holding back anything outside the airport until you tell us.',
+    tr('layover.onSeparateTicketsCheckAgainWhichTakes'),
 };
 
 export function questionWhy(field: string): string {
@@ -144,7 +144,7 @@ export function questionWhy(field: string): string {
 export function creationNote(constraints: LayoverCreationConstraints | null | undefined): string | null {
   if (!constraints) return null;
   if (constraints.stored === 'not_stored') {
-    return 'Your bag details were not saved when you started this layover. Set them here — until you do, we count the time to collect and re-check a bag.';
+    return tr('layover.yourBagDetailsWereNotSavedWhen');
   }
   return unsavedNote(constraints.unsaved);
 }
@@ -159,7 +159,7 @@ export function creationNoteParam(constraints: LayoverCreationConstraints | null
 /** The sentence for a route-param value. An unknown value says nothing rather than something wrong. */
 export function creationNoteForParam(param: string | null | undefined): string | null {
   if (param === 'not_stored') return creationNote({ stored: 'not_stored', reason: 'unknown', message: '', retryable: true });
-  if (param === 'unsaved') return 'Some of what you told us when you started could not be kept yet. Check your bag and connection details here.';
+  if (param === 'unsaved') return tr('layover.someWhatToldUsWhenStartedCould');
   return null;
 }
 
@@ -170,8 +170,8 @@ export function creationNoteForParam(param: string | null | undefined): string |
  */
 export function legacyBaggageLine(baggageCharged: boolean): string {
   return baggageCharged
-    ? 'Time to collect and re-check a bag is being counted.'
-    : 'No bag time is being counted.';
+    ? tr('layover.timeCollectReCheckBagBeingCounted')
+    : tr('layover.noBagTimeBeingCounted');
 }
 
 /**
@@ -182,22 +182,22 @@ export function legacyBaggageLine(baggageCharged: boolean): string {
  */
 export function storageNote(answer: Pick<LayoverConstraintsAnswer, 'storage'>): string | null {
   return answer.storage === 'session_booleans_only'
-    ? 'For now we can only keep whether a bag needs collecting. "Not sure" is kept as the cautious answer.'
+    ? tr('layover.forNowWeCanOnlyKeepWhether')
     : null;
 }
 
 const FIELD_NAME: Record<DeclarableConstraintField, string> = {
-  baggageMode: 'your bag details',
-  recheckRequired: 'whether you check in again',
-  airportChangeRequired: 'whether you change airports',
+  baggageMode: tr('layover.fieldBagDetails'),
+  recheckRequired: tr('layover.fieldWhetherCheckInAgain'),
+  airportChangeRequired: tr('layover.fieldWhetherChangeAirports'),
 };
 
 /** After a save: what could NOT be kept, as a sentence, or null when everything was. */
 export function unsavedNote(unsaved: readonly DeclarableConstraintField[]): string | null {
   if (unsaved.length === 0) return null;
   const names = unsaved.map((f) => FIELD_NAME[f] ?? f);
-  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-  return `We could not keep ${list} yet.`;
+  const list = formatList(names);
+  return tr('layover.weCouldNotKeepYet', { list });
 }
 
 /** The mode a control should show as selected: the declared one, or none. */
@@ -207,11 +207,11 @@ export function selectedBaggageMode(answer: Pick<LayoverConstraintsAnswer, 'cons
 
 export type PlanFitTone = 'fits' | 'unconfirmed' | 'unknown' | 'over' | 'blocked';
 
-const PLAN_BLOCKED_TEXT = 'This plan leaves the airport, and we are not suggesting that for this layover.';
+const PLAN_BLOCKED_TEXT = tr('layover.thisPlanLeavesAirportWeNotSuggesting');
 /** A landside plan whose gate the server did not state — an older server, or a payload that lost the field. */
 const PLAN_GATE_NOT_REPORTED: { code: string; sentence: string } = {
   code: 'gate_not_reported',
-  sentence: 'we could not confirm whether leaving the airport is cleared — check the answer at the top of this page',
+  sentence: tr('layover.weCouldNotConfirmWhetherLeavingAirport'),
 };
 
 /**
@@ -255,27 +255,27 @@ export function describePlanFit(
   fmt: (minutes: number) => string,
 ): { tone: PlanFitTone; text: string; reasons: Array<{ code: string; sentence: string }> } {
   const stopCount = stops.length;
-  const planned = `Planned ${fmt(planFit.totalPlannedMin)} of ${fmt(planFit.usableMinutes)} usable`;
+  const planned = tr('layover.plannedOfUsable', { totalPlannedMin: fmt(planFit.totalPlannedMin), usableMinutes: fmt(planFit.usableMinutes) });
   switch (planFit.fit) {
     case 'fits': {
       const leavesAirport = planFit.hasLandsideStop === true || stops.some((s) => s.insideAirport !== true);
       const status = planFit.landside?.status;
       if (!leavesAirport || status === 'open') {
-        return { tone: 'fits', text: `${planned} — fits with room`, reasons: [] };
+        return { tone: 'fits', text: tr('layover.fitsWithRoom', { planned }), reasons: [] };
       }
       if (status === 'closed') {
         return { tone: 'blocked', text: PLAN_BLOCKED_TEXT, reasons: describeClosures(planFit.landside?.closedBy ?? []) };
       }
       return {
         tone: 'unconfirmed',
-        text: `${planned} — it fits the clock, but that is not a yes yet`,
+        text: tr('layover.itFitsClockButNotYesYet', { planned }),
         reasons: status === 'caution' ? describeCautions(planFit.landside?.cautions ?? []) : [PLAN_GATE_NOT_REPORTED],
       };
     }
     case 'over':
       return {
         tone: 'over',
-        text: `Over by ${fmt(planFit.overflowMin)} — trim ${stopCount > 1 ? 'a stop' : 'this stop'} or shorten it`,
+        text: tr('layover.overTrimStopShorten', { count: stopCount, overflowMin: fmt(planFit.overflowMin) }),
         reasons: [],
       };
     case 'blocked':
@@ -287,17 +287,17 @@ export function describePlanFit(
     case 'unconfirmed':
       return {
         tone: 'unconfirmed',
-        text: `${planned} — it fits the clock, but that is not a yes yet`,
+        text: tr('layover.itFitsClockButNotYesYet', { planned }),
         reasons: describeCautions(planFit.landside?.cautions ?? []),
       };
     default:
       return {
         tone: 'unknown',
-        text: `At least ${fmt(planFit.neededMin)} of ${fmt(planFit.usableMinutes)} usable — ${
-          planFit.unstatedTravelStops > 0
-            ? `${planFit.unstatedTravelStops === 1 ? 'one stop has' : `${planFit.unstatedTravelStops} stops have`} no travel time yet, so this is not a fit we can promise`
-            : 'part of this plan has no time on it yet, so this is not a fit we can promise'
-        }`,
+        text: tr('layover.atLeastOfUsable', { neededMin: fmt(planFit.neededMin), usableMinutes: fmt(planFit.usableMinutes), value: planFit.unstatedTravelStops > 0
+            ? tr('layover.stopsHaveNoTravelTimeYetSo', { count: planFit.unstatedTravelStops })
+            : tr('layover.partPlanHasNoTimeYetSo') }
+
+),
         reasons: [],
       };
   }

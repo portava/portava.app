@@ -18,7 +18,7 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { MapPin } from 'lucide-react-native';
 import type { DiscoveryPlace } from '../../services/discovery.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 export interface DiscoveryMapViewProps { children?: React.ReactNode;
   places: DiscoveryPlace[];
@@ -31,10 +31,10 @@ export function DiscoveryMapView(_props: DiscoveryMapViewProps) {
       <View style={s.iconCircle}>
         <MapPin size={26} color={color.faint} />
       </View>
-      <Text style={s.title}>Map is available on mobile</Text>
+      <Text style={s.title}>{tr('map.mapAvailableMobile')}</Text>
       <Text style={s.body}>
-        Open Portava on your phone to explore the interactive map. The list
-        view here shows the same places.
+        {tr('map.openPortavaPhoneExploreInteractiveMap')
+}
       </Text>
     </View>
   );

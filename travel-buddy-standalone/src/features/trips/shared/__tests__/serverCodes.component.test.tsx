@@ -1,0 +1,61 @@
+/**
+ * A code that nobody translated is shown in English, and nobody notices. So the lists are read where the server keeps
+ * them, and every code in them needs words of its own in Vietnamese and in Arabic.
+ */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import React from 'react';
+import { inLanguage } from '../../../../i18n/testing/inLanguage.ts';
+import type { TripStructure } from '../../planning/tripDecisions.ts';
+
+const SERVER = join(__dirname, '../../../../../../artifacts/api-server/src');
+function listIn(file: string, list: RegExp): string[] {
+  const found = list.exec(readFileSync(join(SERVER, file), 'utf8'))?.[1];
+  if (!found) throw new Error(`${file} has no ${list}`);
+  return [...found.matchAll(/["'](\w+)["']/g)].map(([, code]) => code!);
+}
+const RESCUE = 'domain/trips/services/TripRescue.ts'; const LIFECYCLE = 'domain/trips/services/TripLifecycle.ts';
+const rescue = [/ESCALATION_TARGETS = \[([^\]]+)\]/, /who: ([^;]+);/, /when: ([^}]+)\}/, /severity: ([^;]+);/].flatMap((list) => listIn(RESCUE, list));
+const lifecycle = [/FORWARD_LIFECYCLE = \[([^\]]+)\]/, /ALTERNATIVE_LIFECYCLE = \[([^\]]+)\]/].flatMap((list) => listIn(LIFECYCLE, list));
+const stageTypes = listIn('migrations/2760_trip_stages.sql', /stage_type IN \(([^)]+)\)/);
+const stageStates = listIn('migrations/2760_trip_stages.sql', /state IN \(([^)]+)\)/);
+const legTypes = listIn('migrations/2761_trip_legs_and_commitments.sql', /leg_type IN \(([^)]+)\)/);
+
+const inWords = (code: string) => code.replace(/_/g, ' ').toLowerCase();
+const textsIn = (node: unknown): string[] =>
+  (typeof node === 'string' ? [node] : Array.isArray(node) ? node.flatMap(textsIn) : node ? textsIn((node as { children?: unknown }).children) : []);
+
+/** Every kind of stage, in every state, with every kind of way onward. */
+const STRUCTURE: TripStructure = {
+  tripId: 'trip-1', commitments: [], planAttendance: [], outcomes: [], orphanedLegs: [], orphanedCommitments: [], orphanedAttendance: [],
+  stages: stageTypes.map((stageType, i) => ({
+    id: `s${i}`, stageType, state: stageStates[i % stageStates.length]!, sequence: i + 1, placeId: null, cityId: 'c', timezone: 'Asia/Ho_Chi_Minh',
+    startsAt: null, endsAt: null, legsFrom: i === 0 ? legTypes.map((_, n) => `l${n}`) : [], legsTo: [], commitmentIds: [],
+  })),
+  legs: legTypes.map((legType, n) => ({ id: `l${n}`, fromStageId: 's0', toStageId: 's1', legType, startsAt: null, endsAt: null, sourceRef: null })),
+};
+
+describe.each(['vi', 'ar'] as const)('the codes of a trip in %s', (locale) => {
+  const app = inLanguage(locale, () => ({
+    ...require('../../disruption/tripRescue.ts') as typeof import('../../disruption/tripRescue.ts'),
+    ...require('../../lifecycle/tripLifecycle.ts') as typeof import('../../lifecycle/tripLifecycle.ts'),
+    ...require('../../../../components/trip/TripStageSpineCard.tsx') as typeof import('../../../../components/trip/TripStageSpineCard.tsx'),
+  }));
+
+  it('have words in a rescue plan and for where a trip stands', () => {
+    const { rescueWord, lifecycleLabel } = app();
+    const stands = (state: string) => lifecycleLabel({ tripId: 't', lifecycle: state, reason: null, unread: [], storedStatus: null });
+    expect(rescue.filter((code) => rescueWord(code) === inWords(code))).toEqual([]);
+    expect(lifecycle.filter((state) => stands(state).toLowerCase() === inWords(state))).toEqual([]);
+    expect([rescue.length, lifecycle.length]).toEqual([18, 13]); // or the lists were not read
+  });
+
+  it('have words on the card of the stages', async () => {
+    const { TripStageSpineCard, render, screen } = app();
+    await render(<TripStageSpineCard tripId="trip-1" load={async () => ({ state: 'ok', structure: STRUCTURE })} />);
+    await screen.findByTestId('trip-spine-card');
+    const words = textsIn(screen.toJSON()).join(' | ');
+    expect([...stageTypes, ...stageStates, ...legTypes].filter((code) => new RegExp(`\\b${code}\\b`).test(words))).toEqual([]);
+    expect(words.split(' | ').length).toBeGreaterThan(stageTypes.length + legTypes.length); // they are all there
+  });
+});

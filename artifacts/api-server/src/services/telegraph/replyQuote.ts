@@ -33,7 +33,7 @@ import {
 } from "../groupChatHistoryBound.js";
 import { withholdLocationAcrossBlocks } from "./locationAcrossBlocks.js";
 import { applySharedCardTruth } from "./sharedCardTruth.js";
-import { negotiateStoredMessageRows } from "./platformReadDecorations.js";
+import { negotiateStoredMessageRows } from "./platformReadDecorations.js"; import { noticeRowsForReader } from "./noticeTexts.js"; import { requestLocale } from "../../i18n/index.js";
 import { identityWithheldAcrossBlocks } from "./identityAcrossBlocks.js";
 import { nameVisibilitySet, resolveHandle } from "../../lib/publicIdentity.js";
 
@@ -77,8 +77,8 @@ export async function replyQuoteForSender(
     const windowed = ((quotedRows as any[]) ?? []).filter((qr: any) =>
       withinWindow(qr.created_at, visibleFrom, { senderId: qr.sender_id, viewerId }));
     const located = (await withholdLocationAcrossBlocks(sc, viewerId, windowed)).rows;
-    const quoted = (await applySharedCardTruth(sc, viewerId, located, { threadId, log: log as any })).rows;
-    const qr: any = (await negotiateStoredMessageRows(sc, quoted, args.clientHeaders)).find((r: any) => r.id === replyToId);
+    const quoted = (await applySharedCardTruth(sc, viewerId, located, { threadId, log: log as any, locale: requestLocale({ headers: (args.clientHeaders ?? {}) as never }) })).rows;
+    const qr: any = noticeRowsForReader(await negotiateStoredMessageRows(sc, quoted, args.clientHeaders), args.clientHeaders).find((r: any) => r.id === replyToId);
     if (!qr) return { replyToBody: null, replyToSenderName: null };
     // A deleted (or unsent) message is a tombstone: its row is redacted in place,
     // and the quote of a tombstone is the reader's real `null`, never its text.

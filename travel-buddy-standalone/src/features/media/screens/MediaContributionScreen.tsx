@@ -37,7 +37,7 @@ import {
   type ContributionDraft,
   type ContributionPhase,
   type ContributionPlace,
-} from '../state/mediaContribution.ts';
+} from '../state/mediaContribution.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface MediaContributionScreenProps {
   placeId: string;
@@ -89,7 +89,7 @@ export function MediaContributionScreen({ placeId, deviceGps = null, pickMedia, 
       setPhase({ kind: 'saving', uploadedUrl, mediaType });
       const res = await createPost(toCreatePostInput(draft, place, { url: uploadedUrl, mediaType }, deviceGps));
       if (!res.ok || !res.data) {
-        setPhase({ kind: 'failed', step: 'save', message: res.message ?? 'Could not save your perspective.', uploadedUrl, mediaType });
+        setPhase({ kind: 'failed', step: 'save', message: res.message ?? tr('media.couldNotSavePerspective'), uploadedUrl, mediaType });
         return;
       }
       const status = res.data.postStatus ?? 'published';
@@ -107,7 +107,7 @@ export function MediaContributionScreen({ placeId, deviceGps = null, pickMedia, 
     setPhase({ kind: 'uploading' });
     const up = await uploadMedia(draft.media, { surface: 'postcard' });
     if (!up.ok || !up.url) {
-      setPhase({ kind: 'failed', step: 'upload', message: up.message ?? 'Could not upload.', uploadedUrl: null, mediaType: null });
+      setPhase({ kind: 'failed', step: 'upload', message: up.message ?? tr('media.couldNotUpload'), uploadedUrl: null, mediaType: null });
       return;
     }
     const mediaType = up.mediaType === 'video' ? 'video' : up.mediaType === 'image' ? 'image' : null;
@@ -118,8 +118,8 @@ export function MediaContributionScreen({ placeId, deviceGps = null, pickMedia, 
     return (
       <LensStateView
         status={placeState.status === 'loading' ? 'loading' : 'error'}
-        title="This place could not be loaded"
-        message="A perspective needs a place to belong to. Try again from the place itself."
+        title={tr('media.thisPlaceCouldNotLoaded2')}
+        message={tr('media.aPerspectiveNeedsPlaceBelongTryAgain')}
       />
     );
   }
@@ -130,7 +130,7 @@ export function MediaContributionScreen({ placeId, deviceGps = null, pickMedia, 
         <Text style={styles.doneTitle}>{doneCopy(phase.pending, draft.precision)}</Text>
         {onDone ? (
           <Pressable style={styles.doneBtn} onPress={onDone} accessibilityRole="button">
-            <Text style={styles.doneBtnText}>Back to {placeState.place.name}</Text>
+            <Text style={styles.doneBtnText}>{tr('media.backTo', { name: placeState.place.name })}</Text>
           </Pressable>
         ) : null}
       </View>
@@ -141,8 +141,8 @@ export function MediaContributionScreen({ placeId, deviceGps = null, pickMedia, 
     <KeyboardSafeScrollView style={styles.wrap}>
       {phase.kind === 'failed' ? (
         <Text style={styles.failed} testID="media-contribution-failed">
-          {phase.step === 'save' ? 'Uploaded, but not saved yet — ' : 'Upload failed — '}
-          {phase.message} Try again.
+          {phase.step === 'save' ? tr('media.uploadedButNotSavedYetTryAgain', { message: phase.message }) : tr('media.uploadFailedTryAgain', { message: phase.message })
+}
         </Text>
       ) : null}
       <MediaContributionSheet

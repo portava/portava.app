@@ -3,7 +3,7 @@ import { View, Text, Pressable, StyleSheet, Platform, useColorScheme, useWindowD
 import Animated, { useAnimatedStyle, interpolate, useSharedValue, withTiming } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { BlurView } from 'expo-blur';
-import { Tabs, router, usePathname } from 'expo-router';
+import { Tabs, router, useNavigation, usePathname } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Activity, Compass, Plus, Plane, Film, Users } from 'lucide-react-native';
 import { Avatar } from '../../src/components/ui/Avatar';
@@ -20,16 +20,16 @@ import { navBarProgress } from '../../src/hooks/useNavBarCollapse';
 import { CreateHubSheet } from '../../src/components/create/CreateHubSheet';
 import { useLocationContext } from '../../src/context/LocationContext';
 import { getDiscoveryCategoryCountsBatch, getDiscoveryPlaces } from '../../src/services/discovery';
-import { LocationPermissionPrompt } from '../../src/components/LocationPermissionPrompt';
+import { LocationPermissionPrompt } from '../../src/components/LocationPermissionPrompt'; import { ManualCityPicker } from '../../src/components/ManualCityPicker';
 import { floatingTabBarMetrics, FLOATING_TAB_BAR_MAX_FONT_SCALE } from '../../src/components/navigation/floatingTabBarGeometry.ts';
-import { isTabPathActive } from '../../src/navigation/tabPath.ts';
+import { isTabPathActive } from '../../src/navigation/tabPath.ts'; import { readingSign } from '../../src/i18n/direction.ts'; import { tr } from '../../src/i18n/index.ts'; import { onlyFrontPage } from '../../src/navigation/onlyFrontPage.ts';
 
 const NAV_ITEMS = [
-  { href: '/(tabs)/', label: 'Pulse', icon: Activity, match: ['/(tabs)/', '/(tabs)/trips', '/(tabs)/events'] },
-  { href: '/(tabs)/discovery', label: 'Discovery', icon: Compass, match: ['/(tabs)/discovery'] },
-  { href: '/(tabs)/media', label: 'Roam', icon: Film, match: ['/(tabs)/media'] },
-  { href: '/(tabs)/rab', label: 'RAB', icon: Users, match: ['/(tabs)/rab'] },
-  { href: '/(tabs)/passport', label: 'Passport', icon: null, match: ['/(tabs)/passport'] },
+  { href: '/(tabs)/', label: tr('ui.pulse'), icon: Activity, match: ['/(tabs)/', '/(tabs)/trips', '/(tabs)/events'] },
+  { href: '/(tabs)/discovery', label: tr('ui.discovery'), icon: Compass, match: ['/(tabs)/discovery'] },
+  { href: '/(tabs)/media', label: tr('ui.roam'), icon: Film, match: ['/(tabs)/media'] },
+  { href: '/(tabs)/rab', label: tr('ui.rab'), icon: Users, match: ['/(tabs)/rab'] },
+  { href: '/(tabs)/passport', label: tr('ui.passport'), icon: null, match: ['/(tabs)/passport'] },
 ] as const;
 
 type MenuProfile = Pick<OwnProfile, 'id' | 'displayName' | 'username' | 'avatarUrl'>;
@@ -37,7 +37,7 @@ type MenuProfile = Pick<OwnProfile, 'id' | 'displayName' | 'username' | 'avatarU
 function PassportMenuAvatar({ profile, selected }: { profile?: MenuProfile | null; selected: boolean }) {
   return <Avatar key={`${profile?.id ?? 'signed-out'}:${profile?.avatarUrl ?? 'initials'}`}
     uri={profile?.avatarUrl} name={profile?.displayName || profile?.username}
-    size={avatar.s28} selected={selected} accessibilityLabel="Your profile photo" testID="passport-menu-avatar" />;
+    size={avatar.s28} selected={selected} accessibilityLabel={tr('ui.yourProfilePhoto')} testID="passport-menu-avatar" />;
 }
 
 /* ─── Desktop sidebar ──────────────────────────────────────────────────── */
@@ -58,7 +58,7 @@ function DesktopSidebar({
     <View style={[ds.sidebar, { paddingTop: insets.top + space.xl, paddingBottom: insets.bottom + space.lg }]}>
       <View style={ds.brand}>
         <View style={ds.brandIcon}><Plane size={18} color={color.onInk} /></View>
-        <Text style={ds.brandName}>Portava</Text>
+        <Text style={ds.brandName}>{tr('ui.portava')}</Text>
       </View>
 
       <View style={ds.navLinks}>
@@ -84,12 +84,12 @@ function DesktopSidebar({
 
       <View style={ds.notifBtn}>
         <NotificationBell />
-        <Text style={ds.navLabel}>Notifications</Text>
+        <Text style={ds.navLabel}>{tr('ui.notifications')}</Text>
       </View>
 
       <Pressable style={ds.composeBtn} onPress={() => setHubVisible(true)}>
         <Plus size={18} color={color.onInk} />
-        <Text style={ds.composeBtnText}>Create</Text>
+        <Text style={ds.composeBtnText}>{tr('common.create')}</Text>
       </Pressable>
 
       <CreateHubSheet visible={hubVisible} onClose={() => setHubVisible(false)} />
@@ -317,17 +317,17 @@ export default function TabLayout() {
           if (currentIdx < 0) return;
 
           // Skip when on Roam — Watch feed owns its own horizontal gestures
-          if (NAV_ITEMS[currentIdx].label === 'Roam') return;
+          if (NAV_ITEMS[currentIdx].href === '/(tabs)/media') return;
 
-          // swipe left (translationX < 0) → advance; swipe right → go back
-          const delta    = e.translationX < 0 ? 1 : -1;
+          // swipe left (translationX < 0) → advance; swipe right → go back. The other way round where text runs right to left
+          const delta    = e.translationX * readingSign() < 0 ? 1 : -1;
           const nextIdx  = currentIdx + delta;
           if (nextIdx < 0 || nextIdx >= NAV_ITEMS.length) return;
 
           const nextHref = NAV_ITEMS[nextIdx].href;
 
           // Brief slide-in: incoming content enters from ±20 px, fades in
-          slideX.value      = -delta * 20;
+          slideX.value      = -delta * readingSign() * 20;
           slideOpacity.value = 0;
           router.replace(nextHref as any);
           slideX.value       = withTiming(0, { duration: 200 });
@@ -357,11 +357,11 @@ export default function TabLayout() {
     return () => clearTimeout(timer);
   }, [pathname, prefetchCity]);
 
-  useEffect(() => {
+  const navigation = useNavigation(); useEffect(() => {
     if (configured && !loading && !isAuthed) {
-      router.replace('/(auth)/sign-in' as any);
+      navigation.dispatch(onlyFrontPage); router.replace('/(auth)/sign-in' as any); // these tabs too: they would stay below the next person's
     }
-  }, [configured, loading, isAuthed]);
+  }, [configured, loading, isAuthed, navigation]);
 
   // Profile-completeness gate for cold-start / session-restore paths.
   // Fires once per authenticated session. When the profile lacks displayName
@@ -404,29 +404,29 @@ export default function TabLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
-        // Keep visited tabs mounted without spending render work on hidden screens.
-        freezeOnBlur: Platform.OS !== 'web',
+        // Visited tabs stay mounted and go on drawing. Frozen ones made the whole app hang: see hiddenPages.test.ts.
+        freezeOnBlur: false,
         tabBarShowLabel: false,
         tabBarStyle: isDesktop
           ? { display: 'none' }
           : { display: 'none' },
       }}
     >
-      <Tabs.Screen name="index" options={{ title: 'Pulse' }} />
+      <Tabs.Screen name="index" options={{ title: tr('ui.pulse') }} />
       <Tabs.Screen
         name="discovery"
-        options={{ title: 'Discovery' }}
+        options={{ title: tr('ui.discovery') }}
         listeners={{ focus: refreshUnread }}
       />
       <Tabs.Screen
         name="media"
-        options={{ title: 'Roam' }}
+        options={{ title: tr('ui.roam') }}
       />
-      <Tabs.Screen name="rab" options={{ title: 'Rent a Buddy' }} />
-      <Tabs.Screen name="events" options={{ title: 'Events', href: null }} />
+      <Tabs.Screen name="rab" options={{ title: tr('ui.rentABuddy') }} />
+      <Tabs.Screen name="events" options={{ title: tr('ui.events'), href: null }} />
       <Tabs.Screen
         name="trips"
-        options={{ title: 'Trips', href: null }}
+        options={{ title: tr('ui.trips'), href: null }}
         listeners={{
           focus: () => {
             void reloadInvites();
@@ -435,15 +435,15 @@ export default function TabLayout() {
       />
       <Tabs.Screen
         name="messages"
-        options={{ href: null, title: 'Telegraph' }}
+        options={{ href: null, title: tr('ui.telegraph') }}
       />
       <Tabs.Screen
         name="passport"
-        options={{ title: 'Passport' }}
+        options={{ title: tr('ui.passport') }}
         listeners={{ focus: refreshUnread, tabPress: refreshUnread }}
       />
-      <Tabs.Screen name="ai" options={{ href: null, title: 'AI' }} />
-      <Tabs.Screen name="wall" options={{ href: null, title: 'Wall' }} />
+      <Tabs.Screen name="ai" options={{ href: null, title: tr('ui.ai') }} />
+      <Tabs.Screen name="wall" options={{ href: null, title: tr('ui.wall') }} />
     </Tabs>
   );
 
@@ -472,7 +472,7 @@ export default function TabLayout() {
           unreadNotifications={unreadNotifications}
           profile={visibleMenuProfile}
         />
-        <LocationPermissionPrompt />
+        <LocationPermissionPrompt />{!isTabPathActive(pathname, ['/', '/discovery']) && <ManualCityPicker />}{/* it offers a city, and only these two pages draw their own choice */}
       </View>
     </GestureDetector>
   );
@@ -547,7 +547,7 @@ const fb = StyleSheet.create({
   dot: {
     position: 'absolute',
     top: -3,
-    right: -5,
+    end: -5,
     minWidth: 14,
     height: 14,
     borderRadius: 7,
@@ -576,8 +576,8 @@ const ds = StyleSheet.create({
   sidebar: {
     width: SIDEBAR_WIDTH,
     backgroundColor: color.paperRaised,
-    borderRightWidth: 1,
-    borderRightColor: color.haze,
+    borderEndWidth: 1,
+    borderEndColor: color.haze,
     paddingHorizontal: space.lg,
     gap: space.xl,
   },

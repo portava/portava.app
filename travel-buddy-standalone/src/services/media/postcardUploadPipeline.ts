@@ -29,7 +29,7 @@ import type { ComposerOutcomeEvent } from '../composerOutcome.ts';
 import type { NormalizedAsset } from './mediaProcessing.ts';
 import type { FileLike, ResumableEnv, ResumableTransport } from './resumableUpload.ts';
 import { abandonSlotSession, uploadSlotResumable } from './resumableUpload.ts';
-import { DEFAULT_RETRY, withRetry } from './uploadRetry.ts';
+import { DEFAULT_RETRY, withRetry } from './uploadRetry.ts'; import { tr } from '../../i18n/index.ts';
 
 export type PostcardUploadStage =
   | 'queued'
@@ -209,7 +209,7 @@ export async function runPostcardUpload(
     // resumed at the poster checkpoint may follow a completion that landed
     // without a saved reply: never delete that possibly published post.
     if (completionMayHavePublished) {
-      await save({ stage: 'failed', retryable: false, completionUncertain: true, lastError: 'Check your postcards before posting again.', localAssetPending: !!job.input.retainedDraftAssetUri });
+      await save({ stage: 'failed', retryable: false, completionUncertain: true, lastError: tr('memories.checkPostcardsBeforePostingAgain'), localAssetPending: !!job.input.retainedDraftAssetUri });
       await releaseUploadAsset();
       return;
     }
@@ -219,11 +219,11 @@ export async function runPostcardUpload(
   };
   const cancel = async () => {
     if (mayBePublished) {
-      await save({ stage: 'cancelled', cancelRequested: true, retryable: false, lastError: 'Confirmation stopped. Check your postcards before posting again.', localDraftPending: false, localAssetPending: !!job.input.retainedDraftAssetUri });
+      await save({ stage: 'cancelled', cancelRequested: true, retryable: false, lastError: tr('memories.confirmationStoppedCheckPostcards'), localDraftPending: false, localAssetPending: !!job.input.retainedDraftAssetUri });
       await releaseUploadAsset();
       return;
     }
-    await save({ stage: 'cancelled', cancelRequested: true, retryable: false, lastError: 'Upload cancelled', cleanupPending: !!job.postId, localDraftPending: false, localAssetPending: !!job.input.retainedDraftAssetUri });
+    await save({ stage: 'cancelled', cancelRequested: true, retryable: false, lastError: tr('memories.uploadCancelled'), cleanupPending: !!job.postId, localDraftPending: false, localAssetPending: !!job.input.retainedDraftAssetUri });
     await cleanup();
     await releaseUploadAsset();
   };
@@ -239,16 +239,16 @@ export async function runPostcardUpload(
 
   // ── shell ──────────────────────────────────────────────────────────────────
   if (job.stage === 'queued') {
-    if (deps.isCurrent?.() === false) { await pause('Sign in again to resume this upload.'); return job; }
+    if (deps.isCurrent?.() === false) { await pause(tr('memories.signAgainResumeUpload')); return job; }
     if (cancelled()) { await cancel(); return job; }
     const shell = await deps.createShell(job.input, job.id);
-    if (!shell.ok) { await (deps.isCurrent?.() === false ? pause('Sign in again to resume this upload.') : cancelled() ? cancel() : shell.retryable ? pause(shell.message) : fail(shell.message)); return job; }
+    if (!shell.ok) { await (deps.isCurrent?.() === false ? pause(tr('memories.signAgainResumeUpload')) : cancelled() ? cancel() : shell.retryable ? pause(shell.message) : fail(shell.message)); return job; }
     await save({ stage: 'shell', postId: shell.data.id });
   }
 
   // ── slot ───────────────────────────────────────────────────────────────────
   if (job.stage === 'shell') {
-    if (deps.isCurrent?.() === false) { await pause('Sign in again to resume this upload.'); return job; }
+    if (deps.isCurrent?.() === false) { await pause(tr('memories.signAgainResumeUpload')); return job; }
     if (cancelled()) { await cancel(); return job; }
     // The slot is reserved for an EXACT size — the resume protocol checks every
     // part against it — so an unreported picker size is resolved from the bytes.
@@ -257,24 +257,24 @@ export async function runPostcardUpload(
       try {
         size = (await deps.readFile(asset.uri)).size;
       } catch {
-        await fail('The file could not be read.');
+        await fail(tr('memories.theFileCouldNotRead'));
         return job;
       }
     }
     const slot = await deps.reserveSlot(job.postId!, { mimeType: asset.mimeType, fileSizeBytes: size });
-    if (!slot.ok) { await (deps.isCurrent?.() === false ? pause('Sign in again to resume this upload.') : cancelled() ? cancel() : slot.retryable ? pause(slot.message) : fail(slot.message)); return job; }
+    if (!slot.ok) { await (deps.isCurrent?.() === false ? pause(tr('memories.signAgainResumeUpload')) : cancelled() ? cancel() : slot.retryable ? pause(slot.message) : fail(slot.message)); return job; }
     await save({ stage: 'slot', mediaId: slot.data.mediaId, uploadUrl: slot.data.uploadUrl, fileSizeBytes: size });
   }
 
   // ── bytes ──────────────────────────────────────────────────────────────────
   if (job.stage === 'slot') {
-    if (deps.isCurrent?.() === false) { await pause('Sign in again to resume this upload.'); return job; }
+    if (deps.isCurrent?.() === false) { await pause(tr('memories.signAgainResumeUpload')); return job; }
     if (cancelled()) { await cancel(); return job; }
     const readLocal = () => deps.readFile(asset.uri);
     const readFailed = async () => {
-      if (deps.isCurrent?.() === false) await pause('Sign in again to resume this upload.');
+      if (deps.isCurrent?.() === false) await pause(tr('memories.signAgainResumeUpload'));
       else if (cancelled()) await cancel();
-      else await fail('The original file is no longer on this device.');
+      else await fail(tr('memories.theOriginalFileNoLongerDevice'));
     };
     // The picker cache may have expired since the last run. Ask the slot owner
     // first and open the original file only if Storage still needs bytes.
@@ -295,18 +295,18 @@ export async function runPostcardUpload(
       );
       if (r.ok) landed = true;
       else if ('unsupported' in r && r.unsupported) await save({ transport: 'single' });
-      else if (r.cancelled) { await (deps.isCurrent?.() === false ? pause('Sign in again to resume this upload.') : cancel()); return job; }
+      else if (r.cancelled) { await (deps.isCurrent?.() === false ? pause(tr('memories.signAgainResumeUpload')) : cancel()); return job; }
       else if (r.retryable) { await pause(r.reason); return job; }
       else {
         if (r.fileMissing && deps.isCurrent?.() !== false) await abandonSlotSession(slot, deps.resumable.transport);
-        if (deps.isCurrent?.() === false) await pause('Sign in again to resume this upload.');
+        if (deps.isCurrent?.() === false) await pause(tr('memories.signAgainResumeUpload'));
         else if (cancelled()) await cancel();
         else await fail(r.reason);
         return job;
       }
     }
     if (!landed) {
-      if (!job.uploadUrl) { await fail('No upload URL for this media slot.'); return job; }
+      if (!job.uploadUrl) { await fail(tr('memories.couldNotUploadFileTryAgain')); return job; }
       let whole: FileLike;
       try { whole = file ?? await readLocal(); }
       catch { await readFailed(); return job; }
@@ -315,11 +315,11 @@ export async function runPostcardUpload(
         if (r.ok) return { kind: 'done', value: true };
         // A signed-URL PUT that got NO answer, or a 5xx/408/429, is worth another try.
         const s = r.status ?? null;
-        if (s == null || s === 408 || s === 429 || (s >= 500 && s <= 599)) return { kind: 'retry', reason: r.message ?? 'upload failed' };
-        return { kind: 'fail', reason: r.message ?? `upload failed (HTTP ${s})`, status: s };
+        if (s == null || s === 408 || s === 429 || (s >= 500 && s <= 599)) return { kind: 'retry', reason: r.message ?? tr('memories.uploadFailed') };
+        return { kind: 'fail', reason: r.message ?? tr('memories.uploadFailedHttp', { status: s }), status: s };
       }, { ...DEFAULT_RETRY, ...deps.env.retry, sleep: deps.env.sleep, random: deps.env.random, isCancelled: interrupted });
       if (!put.ok) {
-        if (put.cancelled) { await (deps.isCurrent?.() === false ? pause('Sign in again to resume this upload.') : cancel()); return job; }
+        if (put.cancelled) { await (deps.isCurrent?.() === false ? pause(tr('memories.signAgainResumeUpload')) : cancel()); return job; }
         // One PUT has no resume token: on the single transport a paused upload
         // restarts from byte 0 next run, which is exactly why the resumable
         // transport exists.
@@ -334,7 +334,7 @@ export async function runPostcardUpload(
 
   // ── poster (video only; fail-soft) ─────────────────────────────────────────
   if (job.stage === 'bytes') {
-    if (deps.isCurrent?.() === false) { await pause('Sign in again to resume this upload.'); return job; }
+    if (deps.isCurrent?.() === false) { await pause(tr('memories.signAgainResumeUpload')); return job; }
     if (cancelled()) { await cancel(); return job; }
     let thumbnailPath: string | null = null;
     if (asset.isVideo) {
@@ -346,7 +346,7 @@ export async function runPostcardUpload(
 
   // ── complete ───────────────────────────────────────────────────────────────
   if (job.stage === 'poster') {
-    if (deps.isCurrent?.() === false) { await pause('Sign in again to resume this upload.'); return job; }
+    if (deps.isCurrent?.() === false) { await pause(tr('memories.signAgainResumeUpload')); return job; }
     if (cancelled()) { await cancel(); return job; }
     if (!deps.publish) mayBePublished = true;
     const done = await deps.complete(job.postId!, job.mediaId!, {
@@ -359,18 +359,18 @@ export async function runPostcardUpload(
       thumbnailPath: job.thumbnailPath ?? undefined,
       stampOverlay: asset.isVideo ? undefined : job.input.stampOverlay,
     });
-    if (!done.ok) { await (deps.isCurrent?.() === false ? pause('Sign in again to resume this upload.') : cancelled() ? cancel() : done.retryable ? pause(done.message) : fail(done.message)); return job; }
+    if (!done.ok) { await (deps.isCurrent?.() === false ? pause(tr('memories.signAgainResumeUpload')) : cancelled() ? cancel() : done.retryable ? pause(done.message) : fail(done.message)); return job; }
     await save({ stage: deps.publish ? 'verified' : 'done', result: done.data });
     if (cancelled()) { await cancel(); return job; }
   }
   if (job.stage === 'verified') {
-    if (deps.isCurrent?.() === false) { await pause('Sign in again to resume this upload.'); return job; }
+    if (deps.isCurrent?.() === false) { await pause(tr('memories.signAgainResumeUpload')); return job; }
     if (cancelled()) { await cancel(); return job; }
     const published = await deps.publish!(job.postId!);
     // Cancellation can arrive while the publication acknowledgement is in flight.
     // The server's locked cancellation is also an idempotent withdrawal.
     if (cancelled()) { await cancel(); return job; }
-    if (deps.isCurrent?.() === false) { await pause('Sign in again to resume this upload.'); return job; }
+    if (deps.isCurrent?.() === false) { await pause(tr('memories.signAgainResumeUpload')); return job; }
     if (!published.ok) { await (published.retryable ? pause(published.message) : fail(published.message)); return job; }
     await save({ stage: 'done', localDraftPending: !!job.input.draftKey, localAssetPending: !!job.input.retainedDraftAssetUri });
     if (cancelled()) { await cancel(); return job; }
@@ -386,6 +386,6 @@ export function publicationWait(status: number, body: unknown): string | null {
   if (status !== 409 || !body || typeof body !== 'object') return null;
   const code = (body as { error?: unknown }).error;
   return code === 'media_not_ready' || code === 'held_for_review'
-    ? 'Your media is still being processed or reviewed. Your draft is saved. Try publishing again later.'
+    ? tr('memories.yourMediaStillBeingProcessedReviewed')
     : null;
 }

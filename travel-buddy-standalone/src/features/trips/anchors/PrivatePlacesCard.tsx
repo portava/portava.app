@@ -34,7 +34,7 @@ import { Lock, CloudOff } from 'lucide-react-native';
  * route); whether a place can be shared, and with whom, is said by the share
  * picker, which reads the sharing state, not by this line.
  */
-export const OWN_PLACE_DETAIL = 'On the trip\'s plan, map and route, your crew sees a private plan at this time, not the place.';
+export const OWN_PLACE_DETAIL = tr('itinerary.onTripsPlanMapRouteCrewSees');
 
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
 import { mayBeStored, writeFailureText, type ApiRead } from '../shared/tripApi.ts';
@@ -43,7 +43,7 @@ import { getTripMembers, type FriendUser } from '../../../services/friends.ts'; 
 import {
   privatePlacesOf, fetchAnchorShares, grantAnchorShare, revokeAnchorShare, sharesAfter, toggleAllowed,
   placeLabel, type PrivatePlace, type AnchorShares,
-} from './privateAnchors.ts';
+} from './privateAnchors.ts'; import { tr } from '../../../i18n/index.ts';
 
 interface Props {
   tripId: string;
@@ -72,7 +72,7 @@ export function PrivatePlacesCard({
     try {
       setRead(await load(tripId));
     } catch (e: unknown) {
-      setRead({ state: 'unavailable', detail: e instanceof Error ? e.message : 'unexpected error' });
+      setRead({ state: 'unavailable', detail: e instanceof Error ? e.message : tr('itinerary.unexpectedError') });
     }
   }, [tripId, load]);
 
@@ -88,10 +88,10 @@ export function PrivatePlacesCard({
       <View style={s.wrap} testID="private-places-unread">
         <View style={s.row}>
           <CloudOff size={16} color={color.warn} />
-          <Text style={s.detail}>Your private places couldn't be loaded. They are not gone.</Text>
+          <Text style={s.detail}>{tr('itinerary.yourPrivatePlacesCouldntLoadedTheyNot')}</Text>
         </View>
         <Pressable onPress={() => { void run(); }} accessibilityRole="button" testID="private-places-retry">
-          <Text style={s.action}>Try again</Text>
+          <Text style={s.action}>{tr('common.tryAgain')}</Text>
         </Pressable>
       </View>
     );
@@ -100,14 +100,14 @@ export function PrivatePlacesCard({
 
   return (
     <View style={s.wrap} testID="private-places">
-      {view.own.length > 0 ? <Text style={s.heading}>Your private places</Text> : null}
+      {view.own.length > 0 ? <Text style={s.heading}>{tr('itinerary.yourPrivatePlaces')}</Text> : null}
       {view.own.map((place) => (
         <View key={place.id}>
           <Pressable
             style={s.row}
             onPress={() => setOpen((o) => (o === place.id ? null : place.id))}
             accessibilityRole="button"
-            accessibilityLabel={`${placeLabel(place)}. ${OWN_PLACE_DETAIL} Opens who can see it.`}
+            accessibilityLabel={tr('itinerary.opensWhoCanSee', { placeLabel: placeLabel(place), ownPlaceDetail: OWN_PLACE_DETAIL })}
             testID={`private-place-${place.id}`}
           >
             <Lock size={16} color={color.mute} />
@@ -115,7 +115,7 @@ export function PrivatePlacesCard({
               <Text style={s.title}>{placeLabel(place)}</Text>
               <Text style={s.detail}>{OWN_PLACE_DETAIL}</Text>
             </View>
-            <Text style={s.action}>{open === place.id ? 'Done' : 'Share…'}</Text>
+            <Text style={s.action}>{open === place.id ? tr('common.done') : tr('itinerary.share')}</Text>
           </Pressable>
           {open === place.id ? (
             <AnchorSharePicker
@@ -130,13 +130,13 @@ export function PrivatePlacesCard({
           ) : null}
         </View>
       ))}
-      {view.sharedWithMe.length > 0 ? <Text style={s.heading}>Shared with you</Text> : null}
+      {view.sharedWithMe.length > 0 ? <Text style={s.heading}>{tr('itinerary.sharedWithYou')}</Text> : null}
       {view.sharedWithMe.map((place) => (
         <View key={place.id} style={s.row} testID={`shared-place-${place.id}`}>
           <Lock size={16} color={color.mute} />
           <View style={{ flex: 1 }}>
             <Text style={s.title}>{placeLabel(place)}</Text>
-            <Text style={s.detail}>A crew member shared this private place with you.</Text>
+            <Text style={s.detail}>{tr('itinerary.aCrewMemberSharedPrivatePlace')}</Text>
           </View>
         </View>
       ))}
@@ -177,7 +177,7 @@ function AnchorSharePicker({
   if (members === 'unread' || shares.state !== 'ok') {
     return (
       <Text style={[s.detail, s.indent]} testID="anchor-share-unread">
-        Who can see this place couldn't be loaded. {failure ?? 'Nothing was changed.'}
+        {tr('itinerary.whoCanSeePlaceCouldntLoaded', { failure: failure ?? tr('itinerary.nothingWasChanged') })}
       </Text>
     );
   }
@@ -192,7 +192,7 @@ function AnchorSharePicker({
     const after = sharesAfter(w);
     if (after) setShares({ state: 'ok', data: after });
     else if (w.state !== 'done' && mayBeStored(w)) { setFailure(writeFailureText(w)); setShares(await loadShares(tripId, place.id)); }
-    else setFailure(w.state === 'done' ? 'The answer could not be read. Open this list again to see who can see it.' : writeFailureText(w));
+    else setFailure(w.state === 'done' ? tr('itinerary.theAnswerCouldNotReadOpenList') : writeFailureText(w));
     setBusy(null);
   };
 
@@ -201,15 +201,15 @@ function AnchorSharePicker({
       {!current.sharingEnabled ? (
         current.sharing === 'unread' ? (
           <Text style={s.detail} testID="anchor-share-setting-unread">
-            We could not check whether sharing is available right now, so you can't share this place yet. You can still stop sharing with anyone below.
+            {tr('itinerary.weCouldNotCheckWhetherSharingAvailable')}
           </Text>
         ) : (
           <Text style={s.detail} testID="anchor-share-off">
-            Sharing private places isn't available yet. You can still stop sharing with anyone below.
+            {tr('itinerary.sharingPrivatePlacesIsntAvailableYet')}
           </Text>
         )
       ) : null}
-      {members.length === 0 ? <Text style={s.detail}>Nobody else is on this trip yet.</Text> : nameless.length > 0 ? <Text style={s.detail} testID="anchor-share-nameless">{nameless.length === members.length ? "The names could not be loaded, so you can't share this place with anyone new right now. You can still stop sharing it." : "Someone here is shown without a name. You can't start sharing with them, but you can stop."}</Text> : null}
+      {members.length === 0 ? <Text style={s.detail}>{tr('itinerary.nobodyElseTripYet')}</Text> : nameless.length > 0 ? <Text style={s.detail} testID="anchor-share-nameless">{nameless.length === members.length ? tr('itinerary.theNamesCouldNotLoadedSoCant') : tr('itinerary.someoneHereShownWithoutNameCantStart')}</Text> : null}
       {members.map((m) => {
         const on = current.memberIds.includes(m.id);
         const allowed = allowedFor(m.id);
@@ -220,7 +220,7 @@ function AnchorSharePicker({
               value={on}
               disabled={busy !== null || allowed === 'unavailable'}
               onValueChange={() => { void toggle(m.id); }}
-              accessibilityLabel={on ? `Stop showing this place to ${m.name || m.handle || 'Traveler'}` : `Show this place to ${m.name || m.handle || 'Traveler'}`}
+              accessibilityLabel={on ? tr('itinerary.stopShowingPlace', { name: m.name || m.handle || tr('itinerary.traveler2') }) : tr('itinerary.showThisPlaceTo', { name: m.name || m.handle || tr('itinerary.traveler2') })}
               testID={`anchor-share-toggle-${m.id}`}
             />
           </View>

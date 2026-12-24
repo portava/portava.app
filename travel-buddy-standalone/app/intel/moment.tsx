@@ -27,12 +27,12 @@ import { TravelButton } from '../../src/components/primitives';
 import { useIntelPrompts } from '../../src/hooks/useIntelPrompts';
 import { proposeClaim, approveClaim, confirmClaim, correctClaim } from '../../src/services/intelCapture';
 import {
-  correctionOptionsFor,
+  correctionOptionsFor, correctionLabelFor,
   optionToClaimValue,
   type ConfirmStance,
 } from '../../src/lib/intel/contracts';
 import { claimTypeLabel, formatClaimValue } from '../../src/lib/intel/display';
-import { intelWriteErrorCopy } from '../../src/lib/intel/captureErrors';
+import { intelWriteErrorCopy } from '../../src/lib/intel/captureErrors'; import { tr } from '../../src/i18n/index.ts';
 
 export default function MomentScreen() {
   const params = useLocalSearchParams<{
@@ -104,20 +104,20 @@ export default function MomentScreen() {
       <>
         {observationId ? (
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Publish this Moment</Text>
+            <Text style={styles.sectionTitle}>{tr('intel.publishThisMoment')}</Text>
             <Text style={styles.sectionBody}>
-              Turn your report{subjectName ? ` at ${subjectName}` : ''} into a structured Moment others can rely on.
-              Propose it, and Portava checks it before it goes live.
+              {subjectName ? tr('intel.turnReportIntoStructuredMomentOthers', { subjectName }) : tr('intel.turnReportIntoStructuredMomentOthers2')
+}
             </Text>
 
             <StepRow
               index={1}
-              title="Propose as a claim"
+              title={tr('intel.proposeAsAClaim')}
               state={claimId ? 'done' : busy === 'propose' ? 'busy' : 'todo'}
             />
             {!claimId ? (
               <TravelButton
-                label="Propose Moment"
+                label={tr('intel.proposeMoment')}
                 variant="primary"
                 icon={<Sparkles size={16} color={color.onInk} />}
                 onPress={propose}
@@ -126,25 +126,25 @@ export default function MomentScreen() {
 
             <StepRow
               index={2}
-              title={inReview ? 'Waiting for a reviewer' : canApprove ? 'Approve & make it live' : 'Portava makes it live'}
+              title={inReview ? tr('intel.waitingForAReviewer') : canApprove ? tr('intel.approveMakeItLive') : tr('intel.portavaMakesItLive')}
               state={approved ? 'done' : inReview ? 'blocked' : busy === 'approve' ? 'busy' : claimId ? 'todo' : 'blocked'}
             />
             {inReview ? (
               <View style={styles.reviewBanner} testID="intel-moment-in-review">
                 <Text style={styles.reviewBannerText}>
-                  Proposed. A Portava reviewer makes Moments live — you don’t need to do anything else. Your report
-                  already counts toward this place’s live picture.
+                  {tr('intel.proposedPortavaReviewerMakesMoments')
+}
                 </Text>
               </View>
             ) : null}
             {claimId && canApprove && !approved && !inReview ? (
-              <TravelButton label="Approve & publish" variant="primary" icon={<Check size={16} color={color.onInk} />} onPress={approve} />
+              <TravelButton label={tr('intel.approvePublish')} variant="primary" icon={<Check size={16} color={color.onInk} />} onPress={approve} />
             ) : null}
 
             {approved ? (
               <View style={styles.doneBanner}>
                 <CircleCheck size={16} color={color.success} />
-                <Text style={styles.doneBannerText}>Moment is live. Others can now confirm or correct it.</Text>
+                <Text style={styles.doneBannerText}>{tr('intel.momentLiveOthersCanNowConfirmCorrect')}</Text>
               </View>
             ) : null}
 
@@ -168,7 +168,7 @@ export default function MomentScreen() {
   }
 
   return (
-    <IntelModalScaffold title="Structured Moment" subtitle={subjectName ?? undefined}>
+    <IntelModalScaffold title={tr('intel.structuredMoment')} subtitle={subjectName ?? undefined}>
       {body}
     </IntelModalScaffold>
   );
@@ -207,10 +207,10 @@ function ConfirmSection({ claimId }: { claimId: string }) {
 
   return (
     <View style={styles.section}>
-      <Text style={styles.sectionTitle}>Is this still true?</Text>
-      <Text style={styles.sectionBody}>Your independent take helps confirm — or contest — what others reported.</Text>
+      <Text style={styles.sectionTitle}>{tr('intel.isThisStillTrue')}</Text>
+      <Text style={styles.sectionBody}>{tr('intel.yourIndependentTakeHelpsConfirmContest')}</Text>
       <ClaimConfirmBar onConfirm={onConfirm} busy={busy} selected={selected} />
-      {selected ? <Text style={styles.confirmedNote}>Recorded. Thanks for keeping it honest.</Text> : null}
+      {selected ? <Text style={styles.confirmedNote}>{tr('intel.recordedThanksKeepingHonest')}</Text> : null}
       {error ? (
         <View style={styles.errorRow}>
           <AlertCircle size={13} color={color.signal} />
@@ -233,7 +233,7 @@ function CorrectionSection({ claimId, subjectId, claimType }: { claimId: string;
       if (!subjectId || !claimType) return;
       const value = optionToClaimValue(claimType, option);
       if (!value) {
-        setError('That option can’t be applied here.');
+        setError(tr('intel.thatOptionCantAppliedHere'));
         return;
       }
       setError(null);
@@ -251,9 +251,9 @@ function CorrectionSection({ claimId, subjectId, claimType }: { claimId: string;
       <View style={styles.section}>
         <View style={styles.sectionTitleRow}>
           <Pencil size={16} color={color.mute} />
-          <Text style={styles.sectionTitle}>Suggest a correction</Text>
+          <Text style={styles.sectionTitle}>{tr('intel.suggestACorrection')}</Text>
         </View>
-        <Text style={styles.sectionBody}>Corrections for this kind of claim aren’t available yet.</Text>
+        <Text style={styles.sectionBody}>{tr('intel.correctionsKindClaimArentAvailableYet')}</Text>
       </View>
     );
   }
@@ -262,18 +262,18 @@ function CorrectionSection({ claimId, subjectId, claimType }: { claimId: string;
     <View style={styles.section}>
       <View style={styles.sectionTitleRow}>
         <Pencil size={16} color={color.mute} />
-        <Text style={styles.sectionTitle}>Suggest a correction</Text>
+        <Text style={styles.sectionTitle}>{tr('intel.suggestACorrection')}</Text>
       </View>
       <Text style={styles.sectionBody}>
-        What’s the {claimTypeLabel(claimType).toLowerCase()} actually like now? Your report supersedes the old one.
+        {tr('intel.whatsActuallyLikeNowReportSupersedes', { claimTypeLabel: claimTypeLabel(claimType).toLowerCase() })}
       </Text>
       {!subjectId ? (
-        <Text style={styles.plannedNote}>Open from a place to submit a correction.</Text>
+        <Text style={styles.plannedNote}>{tr('intel.openFromPlaceSubmitCorrection')}</Text>
       ) : (
-        <OptionPills options={options} onSelect={onCorrect} busyOption={busyOption} selectedOption={corrected} testIDPrefix="intel-correct" />
+        <OptionPills options={options} onSelect={onCorrect} busyOption={busyOption} selectedOption={corrected} labelFor={correctionLabelFor(claimType)} testIDPrefix="intel-correct" />
       )}
       {corrected ? (
-        <Text style={styles.confirmedNote}>Correction sent: {formatClaimValue(claimType, optionToClaimValue(claimType, corrected) ?? {})}.</Text>
+        <Text style={styles.confirmedNote}>{tr('intel.correctionSent', { claimValue: formatClaimValue(claimType, optionToClaimValue(claimType, corrected) ?? {}) })}</Text>
       ) : null}
       {error ? (
         <View style={styles.errorRow}>

@@ -17,7 +17,7 @@ import { CallAvatar } from './CallAvatar.tsx';
 import { Hand, MicOff } from 'lucide-react-native';
 import type { CallPhase } from '../../context/CallContext.tsx';
 import type { CallParticipantDto } from '../../services/calls.ts';
-import { CallControls } from './CallControls.tsx';
+import { CallControls } from './CallControls.tsx'; import { tr } from '../../i18n/index.ts';
 
 function fmtElapsed(sec: number): string {
   const m = Math.floor(sec / 60), s = sec % 60;
@@ -25,7 +25,7 @@ function fmtElapsed(sec: number): string {
 }
 
 function participantLabel(p: CallParticipantDto): string {
-  return p.name ?? (p.handle ? `@${p.handle}` : 'Traveler');
+  return p.name ?? (p.handle ? `@${p.handle}` : tr('calls.traveler'));
 }
 
 const SPEAKER_ROLES = new Set(['host', 'cohost', 'speaker']);
@@ -79,8 +79,8 @@ export function EventRoomScreen({
   const listeners = participants.filter((p) => !SPEAKER_ROLES.has(p.role));
   const listenerCount = listeners.length;
   const sections = [
-    { title: 'Speakers', data: speakers },
-    { title: `Listening · ${listenerCount}`, data: listeners },
+    { title: tr('calls.speakers'), data: speakers },
+    { title: tr('calls.listening', { listenerCount }), data: listeners },
   ];
 
   const openModeration = (p: CallParticipantDto) => {
@@ -88,25 +88,25 @@ export function EventRoomScreen({
     const isStaff = p.role === 'host' || p.role === 'cohost';
     const isSpeaker = p.role === 'speaker';
     const buttons: Array<{ text: string; style?: 'cancel' | 'destructive'; onPress?: () => void }> = [];
-    if (!isStaff && !isSpeaker) buttons.push({ text: 'Invite to speak', onPress: () => moderation.promote(p.userId) });
-    if (isSpeaker) buttons.push({ text: 'Move to listeners', onPress: () => moderation.demote(p.userId) });
-    if (!isStaff) buttons.push({ text: 'Mute', onPress: () => moderation.mute(p.userId) });
-    if (!isStaff) buttons.push({ text: 'Remove from room', style: 'destructive', onPress: () => moderation.remove(p.userId) });
-    buttons.push({ text: 'Cancel', style: 'cancel' });
-    Alert.alert(participantLabel(p), 'Moderate this participant', buttons);
+    if (!isStaff && !isSpeaker) buttons.push({ text: tr('calls.inviteToSpeak'), onPress: () => moderation.promote(p.userId) });
+    if (isSpeaker) buttons.push({ text: tr('calls.moveToListeners'), onPress: () => moderation.demote(p.userId) });
+    if (!isStaff) buttons.push({ text: tr('common.mute'), onPress: () => moderation.mute(p.userId) });
+    if (!isStaff) buttons.push({ text: tr('calls.removeFromRoom'), style: 'destructive', onPress: () => moderation.remove(p.userId) });
+    buttons.push({ text: tr('common.cancel'), style: 'cancel' });
+    Alert.alert(participantLabel(p), tr('calls.moderateThisParticipant'), buttons);
   };
 
   return (
     <AboveSheets visible={visible} animationType="slide" onRequestClose={onMinimize}>
       <View style={s.root}>
         <View style={s.top}>
-          <Text style={s.title}>Live Voice Room</Text>
-          <Text style={s.count}>{listenerCount} listening</Text>
+          <Text style={s.title}>{tr('calls.liveVoiceRoom')}</Text>
+          <Text style={s.count}>{tr('calls.listening2', { listenerCount })}</Text>
           <View style={s.statusRow}>
             {(phase === 'connecting' || phase === 'reconnecting') ? (
               <ActivityIndicator size="small" color="#D1D5DB" />
             ) : null}
-            <Text style={s.status} accessibilityLiveRegion="polite">{roomPending ? 'Confirming room change…' : statusLine}</Text>
+            <Text style={s.status} accessibilityLiveRegion="polite">{roomPending ? tr('calls.confirmingRoomChange') : statusLine}</Text>
           </View>
         </View>
 
@@ -128,25 +128,25 @@ export function EventRoomScreen({
                 onLongPress={() => openModeration(item)}
                 onPress={() => openModeration(item)}
                 accessibilityRole={canModerate ? 'button' : undefined}
-                accessibilityLabel={`${participantLabel(item)}${hasHand ? ', hand raised' : ''}${isSpeaking ? ', speaking' : ''}`}
+                accessibilityLabel={`${participantLabel(item)}${hasHand ? tr('calls.handRaised') : ''}${isSpeaking ? tr('calls.speaking') : ''}`}
               >
                 <View style={[s.avatarWrap, isSpeaking && s.avatarSpeaking]}>
                   <CallAvatar uri={item.avatarUrl} name={participantLabel(item)} size={46} initialsSize={16} />
                 </View>
                 <Text style={s.rowName} numberOfLines={1}>{participantLabel(item)}</Text>
                 {hasHand ? <Hand size={16} color="#FBBF24" /> : null}
-                {isSpeaking ? <Text style={s.speakingTag}>Speaking</Text> : null}
+                {isSpeaking ? <Text style={s.speakingTag}>{tr('calls.speaking2')}</Text> : null}
               </Pressable>
             );
           }}
-          ListEmptyComponent={<Text style={s.empty}>Connecting to the room…</Text>}
+          ListEmptyComponent={<Text style={s.empty}>{tr('calls.connectingToTheRoom')}</Text>}
         />
 
         {isListener ? (
           <View style={s.listenerBar}>
             <View style={s.listenerNote}>
               <MicOff size={14} color="#9CA3AF" />
-              <Text style={s.listenerNoteText}>You're listening</Text>
+              <Text style={s.listenerNoteText}>{tr('calls.youreListening')}</Text>
             </View>
             <Pressable
               style={[s.handBtn, handRaised && s.handBtnActive]}
@@ -154,11 +154,11 @@ export function EventRoomScreen({
               disabled={waiting}
               accessibilityState={{ busy: roomPending, disabled: waiting }}
               accessibilityRole="button"
-              accessibilityLabel={handRaised ? 'Lower hand' : 'Raise hand'}
+              accessibilityLabel={handRaised ? tr('calls.lowerHand') : tr('calls.raiseHand')}
             >
               <Hand size={17} color={handRaised ? '#101828' : '#FBBF24'} />
               <Text style={[s.handText, handRaised && s.handTextActive]}>
-                {handRaised ? 'Lower hand' : 'Raise hand'}
+                {handRaised ? tr('calls.lowerHand') : tr('calls.raiseHand')}
               </Text>
             </Pressable>
           </View>
@@ -174,15 +174,15 @@ export function EventRoomScreen({
             disabled={waiting}
             accessibilityState={{ busy: roomPending, disabled: waiting }}
             onPress={() => {
-              Alert.alert('End room', 'End this voice room for everyone?', [
-                { text: 'Cancel', style: 'cancel' },
-                { text: 'End room', style: 'destructive', onPress: () => moderation!.endRoom() },
+              Alert.alert(tr('calls.endRoom'), tr('calls.endVoiceRoomEveryone'), [
+                { text: tr('common.cancel'), style: 'cancel' },
+                { text: tr('calls.endRoom'), style: 'destructive', onPress: () => moderation!.endRoom() },
               ]);
             }}
             accessibilityRole="button"
-            accessibilityLabel="End room"
+            accessibilityLabel={tr('calls.endRoom')}
           >
-            <Text style={s.endRoomText}>End room for everyone</Text>
+            <Text style={s.endRoomText}>{tr('calls.endRoomForEveryone')}</Text>
           </Pressable>
         ) : null}
 
@@ -248,8 +248,8 @@ const s = StyleSheet.create({
 function RetryRemoval({ person, busy, disabled, onPress }: { person: string; busy: boolean; disabled: boolean; onPress: () => void }) {
   return (
     <Pressable style={s.endRoomBtn} disabled={disabled} accessibilityState={{ busy, disabled }} onPress={onPress}
-      accessibilityRole="button" accessibilityLabel={`Disconnect ${person} again`}>
-      <Text style={s.endRoomText}>{`${person} may still be connected. Disconnect again`}</Text>
+      accessibilityRole="button" accessibilityLabel={tr('calls.disconnectAgain', { person })}>
+      <Text style={s.endRoomText}>{tr('calls.mayStillConnectedDisconnectAgain', { person })}</Text>
     </Pressable>
   );
 }

@@ -32,7 +32,7 @@ import {
   PostActionRow, actionSlot, POST_ACTION_ICON_SIZE,
   type PostActionSlot,
 } from './PostActionRow.tsx';
-import { formatCompactCount } from '../lib/counterFormat.ts';
+import { formatCompactCount } from '../lib/counterFormat.ts'; import { tr } from '../i18n/index.ts';
 
 interface Props {
   postId: string;
@@ -192,7 +192,7 @@ export function PostEngagementBar({
 
   const handleShare = useCallback(() => {
     if (sharingDisabled) {
-      Alert.alert('Sharing disabled', 'The author has disabled sharing on this post.');
+      Alert.alert(tr('gems.sharingDisabled'), tr('gems.theAuthorHasDisabledSharingPost'));
       return;
     }
     setShareOpen(true);
@@ -235,7 +235,7 @@ export function PostEngagementBar({
     key: 'reaction',
     icon: <Smile size={POST_ACTION_ICON_SIZE} color={myReaction ? color.signal : color.mute} />,
     count: totalReactions,
-    accessibilityLabel: 'React',
+    accessibilityLabel: tr('gems.react'),
     onPress: handleOpenPicker,
     tint: myReaction ? color.signal : color.mute,
   }));
@@ -245,7 +245,7 @@ export function PostEngagementBar({
       key: 'comment',
       icon: <MessageCircle size={POST_ACTION_ICON_SIZE} color={color.mute} />,
       count: localCommentCount,
-      accessibilityLabel: 'Comment',
+      accessibilityLabel: tr('common.comment'),
       onPress: () => setCommentsOpen(true),
     }));
   }
@@ -254,7 +254,7 @@ export function PostEngagementBar({
     left.push(actionSlot({
       key: 'share',
       icon: <ActionShareIcon color={sharingDisabled ? color.haze : color.mute} />,
-      accessibilityLabel: sharingDisabled ? 'Share (disabled)' : 'Share',
+      accessibilityLabel: sharingDisabled ? tr('gems.shareDisabled') : tr('common.share'),
       onPress: handleShare,
     }));
   }
@@ -265,7 +265,7 @@ export function PostEngagementBar({
       key: 'save-count',
       icon: <Bookmark size={POST_ACTION_ICON_SIZE} color={color.mute} />,
       count: saveCount,
-      accessibilityLabel: 'Saved by',
+      accessibilityLabel: tr('gems.savedBy'),
       onPress: isOwner ? () => setSaversOpen(true) : undefined,
       disabled: !isOwner,
     }));
@@ -312,7 +312,7 @@ export function PostEngagementBar({
           targetType="post_reaction"
           targetId={postId}
           reactionType={reactionLikerSheet.emoji}
-          title={`${reactionLikerSheet.emoji} Reactions`}
+          title={tr('gems.reactions', { emoji: reactionLikerSheet.emoji })}
           onClose={() => setReactionLikerSheet(null)}
         />
       )}

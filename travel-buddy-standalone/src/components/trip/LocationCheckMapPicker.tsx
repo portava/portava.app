@@ -17,7 +17,7 @@ import { MapPin, Check, X } from 'lucide-react-native';
 import type { BookmarkedPlace } from '../../services/discoveryBookmarks.ts';
 import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
 import { MAP_STYLE_URL as MAP_STYLE } from '../../constants/mapStyle.ts';
-import { filterMappable, computeBounds } from '../savedPlacesMapHelpers.ts';
+import { filterMappable, computeBounds } from '../savedPlacesMapHelpers.ts'; import { codeText, tr } from '../../i18n/index.ts'; import { ltrBox } from '../../i18n/direction.ts';
 
 // ── Props ─────────────────────────────────────────────────────────────────────
 
@@ -33,7 +33,7 @@ export interface LocationCheckMapPickerProps {
 
 function Pin({ name, selected, onPress }: { name: string; selected: boolean; onPress: () => void }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={name.trim() || "Bookmarked place"} accessibilityState={{ selected }} onPress={onPress} hitSlop={8}>
+    <Pressable accessibilityRole="button" accessibilityLabel={name.trim() || tr('itinerary.bookmarkedPlace')} accessibilityState={{ selected }} onPress={onPress} hitSlop={8}>
       <View style={[pin.wrap, selected && pin.wrapSelected]}>
         <MapPin size={12} color="#fff" />
       </View>
@@ -94,14 +94,14 @@ export function LocationCheckMapPicker({
     return (
       <View style={s.empty}>
         <MapPin size={22} color={color.faint} />
-        <Text style={s.emptyText}>No geo-tagged places to show.</Text>
+        <Text style={s.emptyText}>{tr('itinerary.noGeoTaggedPlacesShow')}</Text>
       </View>
     );
   }
 
   return (
     <View style={s.root}>
-      <Map mapStyle={MAP_STYLE} style={StyleSheet.absoluteFill}>
+      <Map mapStyle={MAP_STYLE} style={[StyleSheet.absoluteFill, ltrBox()]}>
         <Camera ref={cameraRef} />
         {mappable.map((place) => (
           <Marker key={place.id} lngLat={[place.lng!, place.lat!]}>
@@ -123,11 +123,11 @@ export function LocationCheckMapPicker({
               </Text>
               {active.category ? (
                 <Text style={s.calloutMeta} numberOfLines={1}>
-                  {active.category}
+                  {codeText(active.category)}
                 </Text>
               ) : null}
             </View>
-            <Pressable onPress={() => setActiveId(null)} hitSlop={8} accessibilityLabel="Dismiss">
+            <Pressable onPress={() => setActiveId(null)} hitSlop={8} accessibilityLabel={tr('common.dismiss')}>
               <X size={15} color={color.mute} />
             </Pressable>
           </View>
@@ -139,10 +139,10 @@ export function LocationCheckMapPicker({
               setActiveId(null);
             }}
             accessibilityRole="button"
-            accessibilityLabel={`Use ${active.name}`}
+            accessibilityLabel={tr('itinerary.use', { name: active.name })}
           >
             <Check size={14} color="#fff" />
-            <Text style={s.selectBtnText}>Use this location</Text>
+            <Text style={s.selectBtnText}>{tr('itinerary.useThisLocation')}</Text>
           </Pressable>
         </View>
       )}

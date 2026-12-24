@@ -31,7 +31,7 @@ import {
   gemStateTreatment,
   gemConfidenceIndicator,
   type GemTone,
-} from '../../../lib/gems/gemStateDisplay.ts';
+} from '../../../lib/gems/gemStateDisplay.ts'; import { tr } from '../../../i18n/index.ts';
 
 // ── Defensive coercion ────────────────────────────────────────────────────────
 
@@ -156,12 +156,12 @@ export const GEM_LENS_SECTION_ORDER: readonly GemLensSectionKey[] = [
 ];
 
 export const GEM_LENS_SECTION_LABELS: Record<GemLensSectionKey, string> = {
-  recently_confirmed: 'Recently confirmed',
-  worth_the_detour: 'Worth the detour',
-  still_hidden: 'Still hidden',
-  seasonal: 'Seasonal',
-  access_changed: 'Access changed',
-  visit_gently: 'Visit gently',
+  recently_confirmed: tr('gems.recentlyConfirmed'),
+  worth_the_detour: tr('gems.worthTheDetour'),
+  still_hidden: tr('gems.stillHidden'),
+  seasonal: tr('gems.seasonal'),
+  access_changed: tr('gems.accessChanged'),
+  visit_gently: tr('gems.visitGently'),
 };
 
 /**
@@ -293,12 +293,12 @@ export function gemCardCopy(g: HiddenGemLensItem): GemCardCopy {
   const t = gemStateTreatment(g.state);
   const area = [g.neighborhood, g.city].filter((s): s is string => !!s).join(' · ') || null;
   return {
-    title: g.name ?? 'Hidden gem',
+    title: g.name ?? tr('gems.hiddenGem'),
     area,
-    stateLabel: t?.label ?? 'Still hidden',
+    stateLabel: t?.label ?? tr('gems.stillHidden'),
     confidenceLabel: gemConfidenceIndicator(g.confidence)?.label ?? null,
     note: t?.note ?? null,
-    observationLabel: (g.contributionCounts.still_worth_it ?? 0) > 0 ? 'Worth the detour' : null,
+    observationLabel: (g.contributionCounts.still_worth_it ?? 0) > 0 ? tr('gems.worthTheDetour') : null,
   };
 }
 

@@ -17,8 +17,9 @@
  */
 
 import React from 'react';
-import { View } from 'react-native';
-import { render, screen } from '@testing-library/react-native';
+import { Share, View } from 'react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
+import { speaking } from '../../../i18n/testing/speaking.ts';
 
 // ── Module mocks ──────────────────────────────────────────────────────────────
 
@@ -156,6 +157,16 @@ describe('WatchItemOverlay action rail touch targets', () => {
       expect(btn).toHaveStyle({ gap: 4 });
     },
   );
+
+  it.each([['en', 'Check this out on Portava!'], ['vi', 'Xem thử trên Portava nhé!'], ['ar', 'إليك هذا على Portava!']] as const)('Share sends the caption, and without one a text in the language of the app (%s)', async (locale, text) => {
+    const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+    for (const [caption, message] of [['', text], ['Hello world!', 'Hello world!']] as const) {
+      await renderOverlay({ caption });
+      await speaking(locale, () => fireEvent.press(screen.getAllByRole('button', { name: 'Share' }).at(-1)!));
+      expect(share.mock.calls.at(-1)![0].message).toBe(message);
+    }
+    share.mockRestore();
+  });
 
   it('renders all six rail buttons in a single pass', async () => {
     await renderOverlay();

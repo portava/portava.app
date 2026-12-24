@@ -4,7 +4,7 @@
  */
 import { supabase } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
-import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
+import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts'; import { appLocale, tr } from '../i18n/index.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -21,7 +21,7 @@ async function authedFetch(url: string, opts: RequestInit = {}): Promise<Respons
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(opts.headers ?? {}),
     },
-  });
+  }).catch((e: unknown) => { throw appLocale() === 'en' ? e : new Error(tr('common.networkErrorPleaseTryAgain')); }); // the phone's own words for it are always English
 }
 
 // ── Types ──────────────────────────────────────────────────────────────────────
@@ -101,7 +101,7 @@ export async function requestRoundTripFare(planId: string, originStop: string, v
   });
   const reply = await response.json();
   if (!response.ok || typeof reply?.request !== 'string') {
-    throw new Error(reply?.message ?? 'The quote request could not be confirmed');
+    throw new Error(reply?.message ?? tr('itinerary.theQuoteRequestCouldNotConfirmed'));
   }
 }
 
@@ -136,7 +136,7 @@ export async function createRoutePlan(payload: CreateRoutePlanPayload, context?:
   const res = await fetchOwnedApi('/api/route-plans', { ...context, method: 'POST', body: payload });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw Object.assign(new Error((err as any).message ?? `createRoutePlan ${res.status}`), { reason: (err as any).reason });
+    throw Object.assign(new Error((err as any).message ?? tr('itinerary.failedCreateRoutePleaseTryAgain')), { reason: (err as any).reason });
   }
   return res.json();
 }
@@ -145,7 +145,7 @@ export async function fetchRoutePlan(id: string): Promise<FullRoutePlan> {
   const res = await authedFetch(`${apiBase()}/api/route-plans/${id}`);
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw Object.assign(new Error((err as any).message ?? 'Could not load this route. Please try again.'), { status: res.status === 401 && !(await freshToken()) ? undefined : res.status }); // a 401 to a request that had no token to send is no answer about this account
+    throw Object.assign(new Error((err as any).message ?? tr('itinerary.couldNotLoadRoutePleaseTryAgain')), { status: res.status === 401 && !(await freshToken()) ? undefined : res.status }); // a 401 to a request that had no token to send is no answer about this account
   }
   return res.json();
 }
@@ -185,7 +185,7 @@ export async function patchRoutePlanStop(
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error((err as any).message ?? `patchRoutePlanStop ${res.status}`);
+    throw new Error((err as any).message ?? tr('common.pleaseTryAgain'));
   }
   return res.json();
 }
@@ -225,7 +225,7 @@ export async function acceptRoutePlan(id: string): Promise<RoutePlanLifecycleRes
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error((err as any).message ?? `acceptRoutePlan ${res.status}`);
+    throw new Error((err as any).message ?? tr('common.pleaseTryAgain'));
   }
   return res.json();
 }
@@ -244,7 +244,7 @@ export async function completeRoutePlan(id: string): Promise<RoutePlanLifecycleR
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error((err as any).message ?? `completeRoutePlan ${res.status}`);
+    throw new Error((err as any).message ?? tr('common.pleaseTryAgain'));
   }
   return res.json();
 }
@@ -292,7 +292,7 @@ export async function joinRoutePlan(planId: string): Promise<void> {
   });
   if (!res.ok && res.status !== 201) {
     const err = await res.json().catch(() => ({}));
-    throw new Error((err as any).message ?? `joinRoutePlan ${res.status}`);
+    throw new Error((err as any).message ?? tr('common.pleaseTryAgain'));
   }
 }
 
@@ -302,6 +302,6 @@ export async function leaveRoutePlan(planId: string): Promise<void> {
   });
   if (!res.ok && res.status !== 204) {
     const err = await res.json().catch(() => ({}));
-    throw new Error((err as any).message ?? `leaveRoutePlan ${res.status}`);
+    throw new Error((err as any).message ?? tr('common.pleaseTryAgain'));
   }
 }

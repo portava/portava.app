@@ -15,7 +15,7 @@ import { ReportUserSheet } from './ReportUserSheet.tsx';
 import { ROW_HANDOFF_MS, useMenuFocusScope } from './MenuFocusScope.tsx';
 import { announceResult, holdAnnouncements, holdForWindowReturn, SPEAK_AFTER_FOCUS_MS } from './menuAnnouncements.ts';
 import type { ReportReason } from '../../services/reports.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 const focusReturn = { onSchedule: holdForWindowReturn };
 
@@ -87,7 +87,7 @@ function UserMenuForTarget({
   const [reportOpen, setReportOpen] = useState(false);
   const anyOpen = menuOpen || blockOpen || muteOpen || restrictOpen || reportOpen;
   const focus = useMenuFocusReturn(anyOpen, focusReturn);
-  const name = displayName.trim() || 'This traveler';
+  const name = displayName.trim() || tr('ui.thisTraveler');
   const result = useRef<string | null>(null);
   const isOpen = useRef(false);
   const closing = useRef(false);
@@ -168,7 +168,7 @@ function UserMenuForTarget({
   const { doReport, loading: reporting } = useReportUser();
 
   const busy = blocking || muting || restricting || reporting;
-  async function confirm(what: string, request: () => Promise<boolean>, close: () => void, success: () => void) {
+  async function confirm(couldNot: string, request: () => Promise<boolean>, close: () => void, success: () => void) {
     if (inFlight.current) return;
     inFlight.current = true;
     setConfirmationFailed(false);
@@ -179,8 +179,8 @@ function UserMenuForTarget({
       else {
         setConfirmationFailed(true);
         // iOS has no live regions, so the sheet's alert text is not read there.
-        if (!isOpen.current) announce(`Could not ${what} ${name}. Try again.`);
-        else if (Platform.OS === 'ios') announce('Could not confirm the change. Try again.');
+        if (!isOpen.current) announce(couldNot);
+        else if (Platform.OS === 'ios') announce(tr('ui.couldNotConfirmChangeTryAgain'));
       }
     } finally {
       inFlight.current = false;
@@ -188,29 +188,29 @@ function UserMenuForTarget({
   }
 
   function handleBlock() {
-    void confirm('block', () => doBlock(userId), () => {
+    void confirm(tr('ui.couldNotBlockName', { name }), () => doBlock(userId), () => {
       removing.current = true;
       setBlockOpen(false);
       // This component is about to go. Speak after focus has reached another element.
       if (Platform.OS === 'android') holdForWindowReturn();
       else holdAnnouncements(ROW_HANDOFF_MS + SPEAK_AFTER_FOCUS_MS);
-      announce(`${name} blocked`);
+      announce(tr('ui.blocked', { name }));
     }, () => onBlockSuccess?.(userId));
   }
 
   function handleMuteToggle() {
-    void confirm(isMuted ? 'unmute' : 'mute', () => isMuted ? doUnmute(userId) : doMute(userId),
-      () => finish(`${name} ${isMuted ? 'unmuted' : 'muted'}`, setMuteOpen), () => onMuteSuccess?.(userId, !isMuted));
+    void confirm(isMuted ? tr('ui.couldNotUnmuteName', { name }) : tr('ui.couldNotMuteName', { name }), () => isMuted ? doUnmute(userId) : doMute(userId),
+      () => finish(isMuted ? tr('ui.nameUnmuted', { name }) : tr('ui.nameMuted', { name }), setMuteOpen), () => onMuteSuccess?.(userId, !isMuted));
   }
 
   function handleRestrictToggle() {
-    void confirm(isRestricted ? 'unrestrict' : 'restrict', () => isRestricted ? doUnrestrict(userId) : doRestrict(userId),
-      () => finish(`${name} ${isRestricted ? 'unrestricted' : 'restricted'}`, setRestrictOpen), () => onRestrictSuccess?.(userId, !isRestricted));
+    void confirm(isRestricted ? tr('ui.couldNotUnrestrictName', { name }) : tr('ui.couldNotRestrictName', { name }), () => isRestricted ? doUnrestrict(userId) : doRestrict(userId),
+      () => finish(isRestricted ? tr('ui.nameUnrestricted', { name }) : tr('ui.nameRestricted', { name }), setRestrictOpen), () => onRestrictSuccess?.(userId, !isRestricted));
   }
 
   function handleReport(reason: ReportReason, details?: string) {
-    void confirm('report', () => doReport({ targetUserId: userId, reason, details }),
-      () => finish('Report sent', setReportOpen), () => onReportSuccess?.(userId));
+    void confirm(tr('ui.couldNotReportName', { name }), () => doReport({ targetUserId: userId, reason, details }),
+      () => finish(tr('ui.reportSent'), setReportOpen), () => onReportSuccess?.(userId));
   }
 
   if (isAlreadyBlocked) return null;
@@ -220,7 +220,7 @@ function UserMenuForTarget({
       <Pressable
         ref={focus.opener}
         accessibilityRole="button"
-        accessibilityLabel={`More options for ${displayName.trim() || 'this traveler'}`}
+        accessibilityLabel={tr('ui.moreOptionsFor', { displayName: displayName.trim() || tr('ui.thisTraveler2') })}
         disabled={busy}
         accessibilityState={{ expanded: menuOpen, busy, disabled: busy }}
         onPress={openMenu}
@@ -235,26 +235,26 @@ function UserMenuForTarget({
           <Pressable accessible={false} accessibilityViewIsModal onAccessibilityEscape={() => cancel(setMenuOpen)} style={styles.menu} onPress={(e) => e.stopPropagation()}>
             <Text accessibilityRole="header" style={styles.menuTitle} numberOfLines={1}>{displayName}</Text>
 
-            <Pressable accessibilityRole="button" accessibilityLabel={isMuted ? 'Unmute' : 'Mute'} style={styles.menuItem} onPress={() => selectAction(() => setMuteOpen(true))}>
-              <Text style={styles.menuItemText}>{isMuted ? '🔊 Unmute' : '🔇 Mute'}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={isMuted ? tr('common.unmute') : tr('common.mute')} style={styles.menuItem} onPress={() => selectAction(() => setMuteOpen(true))}>
+              <Text style={styles.menuItemText}>{isMuted ? tr('ui.unmute') : tr('ui.mute')}</Text>
             </Pressable>
 
-            <Pressable accessibilityRole="button" accessibilityLabel={isRestricted ? 'Unrestrict' : 'Restrict'} style={styles.menuItem} onPress={() => selectAction(() => setRestrictOpen(true))}>
-              <Text style={styles.menuItemText}>{isRestricted ? '✅ Unrestrict' : '⚠️ Restrict'}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={isRestricted ? tr('ui.unrestrict') : tr('ui.restrict')} style={styles.menuItem} onPress={() => selectAction(() => setRestrictOpen(true))}>
+              <Text style={styles.menuItemText}>{isRestricted ? tr('ui.unrestrict2') : tr('ui.restrict2')}</Text>
             </Pressable>
 
-            <Pressable accessibilityRole="button" accessibilityLabel="Report" style={styles.menuItem} onPress={() => selectAction(() => setReportOpen(true))}>
-              <Text style={styles.menuItemText}>🚩 Report</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('common.report')} style={styles.menuItem} onPress={() => selectAction(() => setReportOpen(true))}>
+              <Text style={styles.menuItemText}>{tr('ui.report')}</Text>
             </Pressable>
 
             <View style={styles.separator} />
 
-            <Pressable accessibilityRole="button" accessibilityLabel="Block" style={styles.menuItem} onPress={() => selectAction(() => setBlockOpen(true))}>
-              <Text style={[styles.menuItemText, styles.destructive]}>🚫 Block</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('common.block')} style={styles.menuItem} onPress={() => selectAction(() => setBlockOpen(true))}>
+              <Text style={[styles.menuItemText, styles.destructive]}>{tr('ui.block2')}</Text>
             </Pressable>
 
             <Pressable accessibilityRole="button" style={[styles.menuItem, styles.cancelItem]} onPress={() => cancel(setMenuOpen)}>
-              <Text style={styles.menuItemText}>Cancel</Text>
+              <Text style={styles.menuItemText}>{tr('common.cancel')}</Text>
             </Pressable>
           </Pressable>
         </Pressable>

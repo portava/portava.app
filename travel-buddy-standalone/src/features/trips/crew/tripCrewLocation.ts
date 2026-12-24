@@ -6,7 +6,7 @@
  */
 import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts'; import { captureOwnerWhileAnonymous } from '../../../services/observedOwnerSnapshot.ts'; import { signedInAccount } from '../../../services/missingToken.ts'; import { viewerKeyForToken } from '../../../services/discoveryViewerScope.ts';
 import { freshToken as freshApiToken } from '../../../services/apiToken.ts';
-import { serviceFailure, thrownFailure } from '../../../services/serviceFailure.ts'; import { isDefiniteRefusal } from '../../../lib/refreshFailure.ts';
+import { serviceFailure, thrownFailure } from '../../../services/serviceFailure.ts'; import { isDefiniteRefusal } from '../../../lib/refreshFailure.ts'; import { tr } from '../../../i18n/index.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -108,7 +108,7 @@ async function apiFetch<T>(
 ): Promise<{ ok: true; data: T } | { ok: false; error: string; temporary?: boolean; /** The server's own word for a refusal, such as not_member. */ code?: string; /** What else it says beside that. */ body?: unknown; /** It was sent, and nobody heard the answer. */ unheard?: true }> {
   try {
     const owner = capture(), account = signedInAccount();
-    const changed = { ok: false as const, error: 'Check your signed-in account and try again.' };
+    const changed = { ok: false as const, error: tr('tripLive.checkSignedAccountTryAgain') };
     if (!owner) return changed;
     const headers = await authHeaders();
     const token = headers.Authorization?.slice('Bearer '.length);
@@ -121,7 +121,7 @@ async function apiFetch<T>(
     if (!owner.isCurrent() || opts.signal?.aborted) return { ...changed, unheard: true };
     const noAnswer = res.status === 401 && !token; // a 401 to a request that had no token to send is no answer about this account
     if (!res.ok) return { ok: false, temporary: noAnswer || !isDefiniteRefusal(res.status), code: (json as any)?.error, body: json, error: serviceFailure('tripCrewLocation', res, noAnswer ? null : (json as any).message,
-      noAnswer ? 'Could not check your sign-in. Try again.' : opts.method ? 'Could not update crew location settings.' : 'Could not load crew locations.') };
+      noAnswer ? tr('tripLive.couldNotCheckSignTryAgain') : opts.method ? tr('tripLive.couldNotUpdateCrewLocationSettings') : tr('tripLive.couldNotLoadCrewLocations')) };
     return { ok: true, data: json as T };
   } catch (e: any) {
     return { ok: false, error: thrownFailure('tripCrewLocation', e), temporary: true };
@@ -133,7 +133,7 @@ async function apiFetch<T>(
 export async function getCrewMap(tripId: string, signal?: AbortSignal) {
   const result = await apiFetch<CrewMapResponse>(`/api/trips/${tripId}/crew/map`, { signal }, ownerOrLogin);
   if (!result.ok) return result;
-  if (!Array.isArray(result.data?.members)) return { ok: false as const, error: 'Could not verify crew locations.' };
+  if (!Array.isArray(result.data?.members)) return { ok: false as const, error: tr('tripLive.couldNotVerifyCrewLocations') };
   // Older servers returned a pin for approximate shares. None of the current
   // choices authorizes displaying or retaining a point.
   return { ...result, data: { ...result.data, members: result.data.members.map(member => ({ ...member, exactCoords: null })) } };

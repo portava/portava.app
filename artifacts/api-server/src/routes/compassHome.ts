@@ -29,7 +29,7 @@ import { hydrateCompassItems } from "../compass/CompassItemHydrator.js";
 import { buildSection } from "../compass/CompassFeedBuilder.js";
 import { getWhosAround } from "../compass/CompassSocialEngine.js";
 import { getWeatherContext } from "../lib/weatherCache.js";
-import type { CompassProfile } from "../compass/types.js";
+import type { CompassProfile } from "../compass/types.js"; import { requestLocale, tr, type ServerLocale } from "../i18n/index.js"; import { storedText } from "../i18n/stored.js"; import { placeWord } from "../lib/placeWords.js";
 import {
   localHourFor,
   parseTzOffsetParam,
@@ -359,7 +359,7 @@ router.get("/compass/home", asyncHandler(async (req, res) => {
   const cacheKey = homeCacheKey(user.id, tzOffsetMinutes, localHour);
   const cached = getCachedHome(cacheKey);
   if (cached !== null) {
-    res.json(cached);
+    res.json(homeForReader(requestLocale(req), cached));
     return;
   }
 
@@ -373,7 +373,7 @@ router.get("/compass/home", asyncHandler(async (req, res) => {
     // already restricts caching to "successful, non-fallback payloads"; a
     // payload with a dead source is not one, and now says so.
     if (!projection.degraded) setCachedHome(cacheKey, payload);
-    res.json(payload);
+    res.json(homeForReader(requestLocale(req), payload));
   } catch (err) {
     req.log.error({ err }, "compass/home: build failed, returning fallback");
     res.json({ compassEnabled: true, fallback: true });
@@ -539,3 +539,27 @@ export async function buildCompassHomeProjection(
 }
 
 export default router;
+
+/** What somebody without a visible name is called (compass/CompassSocialEngine.ts). */
+const NAMELESS = tr("en", "compass.aTraveler");
+
+/**
+ * The projection stays English: it is cached per person, who may change the language in between, and the assistant's
+ * context is built from it. Our own words in it are translated on the answer alone.
+ */
+function homeForReader(locale: ServerLocale, payload: unknown): unknown {
+  if (locale === "en") return payload;
+  const home = payload as CompassHomeProjection;
+  const word = (text: string) => storedText(locale, "compass", text, (name, value) =>
+    name === "weather" ? storedText(locale, "weather", value) : name === "category" ? placeWord(locale, value) : value);
+  return {
+    ...home,
+    circleActivity: home.circleActivity && {
+      people: home.circleActivity.people.map((person) => (person.label === NAMELESS ? { ...person, label: tr(locale, "compass.aTraveler") } : person)),
+    },
+    tonightVibe: home.tonightVibe && { ...home.tonightVibe, headline: word(home.tonightVibe.headline) },
+    weatherWindow: home.weatherWindow && {
+      ...home.weatherWindow, summary: storedText(locale, "weather", home.weatherWindow.summary), headline: word(home.weatherWindow.headline),
+    },
+  };
+}

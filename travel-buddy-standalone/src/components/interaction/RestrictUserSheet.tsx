@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, Pressable, Modal, StyleSheet } from 'react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { useSheetFocus } from '../../hooks/useSheetFocus.ts';
-import { holdAnnouncements } from './menuAnnouncements.ts';
+import { holdAnnouncements } from './menuAnnouncements.ts'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   visible: boolean;
@@ -21,33 +21,33 @@ export function RestrictUserSheet({ visible, displayName, isRestricted, onConfir
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel} onShow={sheet.onShow} onDismiss={onDismiss}>
       <Pressable accessible={false} style={styles.backdrop} onPress={onCancel}>
         <Pressable accessible={false} accessibilityViewIsModal onAccessibilityEscape={onCancel} style={styles.sheet} onPress={(e) => e.stopPropagation()}>
-          <Text ref={sheet.title} accessibilityRole="header" style={styles.title}>{isRestricted ? 'Unrestrict' : 'Restrict'} {displayName}?</Text>
+          <Text ref={sheet.title} accessibilityRole="header" style={styles.title}>{isRestricted ? tr('ui.unrestrictName', { displayName }) : tr('ui.restrictName', { displayName })}</Text>
           <Text style={styles.body}>
             {isRestricted
-              ? 'Their interactions with you will be visible to others again.'
-              : 'Their comments and messages will be hidden from others. They won\'t know they\'re restricted.'}
+              ? tr('ui.theirInteractionsWillVisibleOthersAgain')
+              : tr('ui.theirCommentsMessagesWillHiddenFrom')}
           </Text>
           {failed && !loading ? (
             <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.body}>
-              Could not confirm the change. Check your settings or try again.
+              {tr('ui.couldNotConfirmChangeCheckSettingsTry')}
             </Text>
           ) : null}
           <Pressable
             style={[styles.btn, styles.action, loading && styles.btnDisabled]}
             accessibilityRole="button"
-            accessibilityLabel={isRestricted ? 'Unrestrict' : 'Restrict'}
+            accessibilityLabel={isRestricted ? tr('ui.unrestrict') : tr('ui.restrict')}
             accessibilityState={{ busy: !!loading, disabled: !!loading }}
             onPress={onConfirm}
             disabled={loading}
           >
             <Text style={styles.actionText}>
               {loading
-                ? (isRestricted ? 'Unrestricting…' : 'Restricting…')
-                : (isRestricted ? 'Unrestrict' : 'Restrict')}
+                ? (isRestricted ? tr('ui.unrestricting') : tr('ui.restricting'))
+                : (isRestricted ? tr('ui.unrestrict') : tr('ui.restrict'))}
             </Text>
           </Pressable>
           <Pressable accessibilityRole="button" style={styles.btn} onPress={onCancel}>
-            <Text style={styles.cancelText}>{loading ? 'Close' : 'Cancel'}</Text>
+            <Text style={styles.cancelText}>{loading ? tr('common.close') : tr('common.cancel')}</Text>
           </Pressable>
         </Pressable>
       </Pressable>

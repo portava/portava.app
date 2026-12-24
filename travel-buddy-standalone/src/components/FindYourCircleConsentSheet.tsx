@@ -15,8 +15,8 @@ import {
   View, Text, Pressable, Modal, ScrollView, StyleSheet,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Users, Eye, EyeOff, ToggleLeft } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../theme/tokens.ts';
+import { Users, Eye, EyeOff } from 'lucide-react-native'; import { ToggleLeft } from './icons/directional.tsx';
+import { color, space, radius, type as t } from '../theme/tokens.ts'; import { tr } from '../i18n/index.ts';
 
 interface Props {
   visible: boolean;
@@ -64,37 +64,37 @@ export function FindYourCircleConsentSheet({ visible, consentVersion, onAccept, 
             <Users size={36} color={color.deep} />
           </View>
 
-          <Text style={s.title}>Find Your Circle</Text>
+          <Text style={s.title}>{tr('circle.findYourCircle')}</Text>
           <Text style={s.subtitle}>
-            Coordinate with the people you're already traveling with — no strangers, no public tracking.
+            {tr('circle.coordinatePeopleYoureAlreadyTraveling')}
           </Text>
 
           <View style={s.bullets}>
             <Bullet
               icon={<Users size={20} color={color.deep} />}
-              title="Co-travelers only"
-              body="Only people in the same trip or event as you can ever see your status. Followers and strangers cannot."
+              title={tr('circle.coTravelersOnly')}
+              body={tr('circle.onlyPeopleSameTripEventCanEver')}
             />
             <Bullet
               icon={<Eye size={20} color={color.deep} />}
-              title="You choose what's shared"
-              body="Status only (e.g. Active), approximate area (e.g. Makati CBD), or venue check-in — never live GPS by default."
+              title={tr('circle.youChooseWhatsShared')}
+              body={tr('circle.statusOnlyEGActiveApproximateArea')}
             />
             <Bullet
               icon={<EyeOff size={20} color={color.deep} />}
-              title="You can stop anytime"
-              body="Pause sharing instantly, turn off for a specific trip or event, or disable Find Your Circle entirely from Settings."
+              title={tr('circle.youCanStopAnytime')}
+              body={tr('circle.pauseSharingInstantlyTurnOffSpecific')}
             />
             <Bullet
               icon={<ToggleLeft size={20} color={color.deep} />}
-              title="Off by default per trip"
-              body="Sharing is off until you actively publish your status for a trip or event. Opening settings does not start sharing."
+              title={tr('circle.offDefaultPerTrip')}
+              body={tr('circle.sharingOffUntilActivelyPublishStatus')}
             />
           </View>
 
           <View style={s.privacyNote}>
             <Text style={s.privacyText}>
-              Your exact GPS coordinates are never shared. All location labels are set by you.
+              {tr('circle.yourExactGpsCoordinatesNeverSharedAll')}
             </Text>
           </View>
         </ScrollView>
@@ -104,14 +104,14 @@ export function FindYourCircleConsentSheet({ visible, consentVersion, onAccept, 
             style={({ pressed }) => [s.btnPrimary, pressed && { opacity: 0.85 }]}
             onPress={() => onAccept(consentVersion)}
           >
-            <Text style={s.btnPrimaryText}>Enable Find Your Circle</Text>
+            <Text style={s.btnPrimaryText}>{tr('circle.enableFindYourCircle')}</Text>
           </Pressable>
 
           <Pressable
             style={({ pressed }) => [s.btnSecondary, pressed && { opacity: 0.7 }]}
             onPress={onDismiss}
           >
-            <Text style={s.btnSecondaryText}>Not now</Text>
+            <Text style={s.btnSecondaryText}>{tr('common.notNow')}</Text>
           </Pressable>
         </View>
       </View>

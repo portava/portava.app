@@ -36,6 +36,8 @@ export const NOT_FOR_TRANSLATION = [
 ];
 /** Language files whose texts are found by a value from the server, not by a key in the code. */
 const LOOKED_UP_BY_VALUE = new Set(['codes', 'countries']);
+/** The one file of src/i18n that uses texts of its own: "5 min ago", "Tomorrow". */
+const FORMAT_HELPER = 'src/i18n/format.ts';
 const ROOTS = ['app', 'src', 'components'];
 const PLURAL_FORMS = { en: ['one', 'other'], vi: ['other'], ar: ['zero', 'one', 'two', 'few', 'many', 'other'] };
 
@@ -46,7 +48,7 @@ function sourceFiles(root) {
     for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
       const path = `${dir}/${entry.name}`;
       if (entry.isDirectory()) { if (!SKIPPED_DIRS.has(entry.name)) walk(path); }
-      else if (/\.tsx?$/.test(entry.name) && !/\.test\.|\.d\.ts$/.test(entry.name) && !path.startsWith('src/i18n/')) out.push(path);
+      else if (/\.tsx?$/.test(entry.name) && !/\.test\.|\.d\.ts$/.test(entry.name) && (!path.startsWith('src/i18n/') || path === FORMAT_HELPER)) out.push(path);
     }
   };
   ROOTS.filter((dir) => existsSync(join(root, dir))).forEach(walk);
@@ -121,10 +123,10 @@ export function compareCatalogs(english, translated, locale) {
   return problems;
 }
 
-/** English written into the code, and the keys the code uses. */
-export function readApp(root) {
+/** English written into the code, and the keys the code uses. `under` limits it to files whose path begins so. */
+export function readApp(root, under = '') {
   const texts = {}; const used = new Set();
-  for (const path of sourceFiles(root)) {
+  for (const path of sourceFiles(root).filter((file) => file.startsWith(under))) {
     const content = readFileSync(join(root, path), 'utf8');
     for (const [, key] of content.matchAll(/['"`]([a-zA-Z]+\.[a-zA-Z\d]+)['"`]/g)) used.add(key);
     if (NOT_FOR_TRANSLATION.some(([where]) => where.test(path))) continue;
@@ -171,7 +173,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const root = join(dirname(fileURLToPath(import.meta.url)), '..');
   const [mode, path = ''] = process.argv.slice(2);
   if (mode === '--list') {
-    for (const [file, list] of Object.entries(readApp(root).texts)) if (file.startsWith(path)) for (const t of list) console.log(`${file}:${t.line}  [${t.why}]  ${JSON.stringify(t.text)}`);
+    for (const [file, list] of Object.entries(readApp(root, path).texts)) for (const t of list) console.log(`${file}:${t.line}  [${t.why}]  ${JSON.stringify(t.text)}`);
   } else {
     if (mode === '--update') update(root);
     const { problems, count, messages, locales } = check(root);

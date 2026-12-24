@@ -26,7 +26,7 @@ import {
 import { useBlockedIds } from '../../context/BlockedIdsContext.tsx';
 import { Avatar } from '../ui/Avatar.tsx';
 import { primaryIdentityText } from '../../lib/displayIdentity.ts'; import { forThisAccount } from '../../services/forThisAccount.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 type Load<T> = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ok'; data: T };
 
@@ -40,7 +40,7 @@ function Row({
         style={s.who}
         onPress={() => router.push(`/u/${encodeURIComponent(user.handle || user.id)}` as never)}
         accessibilityRole="button"
-        accessibilityLabel={`Open ${label}'s profile`}
+        accessibilityLabel={tr('circle.openSProfile', { label })}
       >
         <Avatar uri={user.avatarUrl} name={label.replace(/^@/, '')} size={36} />
         <View style={{ flex: 1 }}>
@@ -68,7 +68,7 @@ export function MyCircleMembersPanel({ ownerId }: { ownerId: string }) {
     if (res.ok && res.data && Array.isArray(res.data.members)) {
       setMembers({ state: 'ok', data: res.data.members });
     } else {
-      setMembers({ state: 'error', message: res.message ?? "Couldn't load your circle members." });
+      setMembers({ state: 'error', message: res.message ?? tr('circle.couldntLoadCircleMembers') });
     }
   }, [ownerId]);
 
@@ -78,7 +78,7 @@ export function MyCircleMembersPanel({ ownerId }: { ownerId: string }) {
     if (res.ok && res.data && Array.isArray(res.data.friends)) {
       setFriends({ state: 'ok', data: res.data.friends });
     } else {
-      setFriends({ state: 'error', message: res.message ?? "Couldn't load your friends." });
+      setFriends({ state: 'error', message: res.message ?? tr('circle.couldntLoadYourFriends') });
     }
   }, []);
 
@@ -90,11 +90,11 @@ export function MyCircleMembersPanel({ ownerId }: { ownerId: string }) {
   function confirmRemove(user: FriendUser) {
     const label = primaryIdentityText({ name: user.name, handle: user.handle });
     Alert.alert(
-      'Remove from circle',
-      `Remove ${label} from your trusted circle? They lose access to your circle-only posts, events and the circle chat. They are not notified.`,
+      tr('circle.removeFromCircle'),
+      tr('circle.removeFromTrustedCircleTheyLoseAccess', { label }),
       [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Remove', style: 'destructive', onPress: forThisAccount(() => { void doRemove(user); }) },
+        { text: tr('common.cancel'), style: 'cancel' },
+        { text: tr('common.remove'), style: 'destructive', onPress: forThisAccount(() => { void doRemove(user); }) },
       ],
     );
   }
@@ -116,7 +116,7 @@ export function MyCircleMembersPanel({ ownerId }: { ownerId: string }) {
       void loadMembers();
       return;
     }
-    showAlert('Could not remove', res.message ?? 'They are still in your circle. Please try again.');
+    showAlert(tr('circle.couldNotRemove'), res.message ?? tr('circle.theyStillCirclePleaseTryAgain'));
   }
 
   async function invite(user: FriendRow) {
@@ -127,7 +127,7 @@ export function MyCircleMembersPanel({ ownerId }: { ownerId: string }) {
     if (res.ok) {
       setInvited((prev) => new Set(prev).add(user.id));
     } else {
-      showAlert('Invite not sent', res.message ?? 'Please try again.');
+      showAlert(tr('circle.inviteNotSent'), res.message ?? tr('common.pleaseTryAgain'));
     }
   }
 
@@ -137,17 +137,17 @@ export function MyCircleMembersPanel({ ownerId }: { ownerId: string }) {
     <View style={s.card} testID="my-circle-members">
       <View style={s.head}>
         <Users size={14} color={color.deep} />
-        <Text style={s.title}>Trusted circle members</Text>
+        <Text style={s.title}>{tr('circle.trustedCircleMembers')}</Text>
         <View style={{ flex: 1 }} />
         <Pressable
           style={s.inviteBtn}
           onPress={() => setPickerOpen((v) => !v)}
           accessibilityRole="button"
-          accessibilityLabel={pickerOpen ? 'Close invite list' : 'Invite a friend to your circle'}
+          accessibilityLabel={pickerOpen ? tr('circle.closeInviteList') : tr('circle.inviteFriendCircle')}
           testID="circle-invite-toggle"
         >
           <UserPlus size={13} color={color.onInk} />
-          <Text style={s.inviteBtnText}>{pickerOpen ? 'Done' : 'Invite'}</Text>
+          <Text style={s.inviteBtnText}>{pickerOpen ? tr('common.done') : tr('common.invite')}</Text>
         </Pressable>
       </View>
 
@@ -155,13 +155,13 @@ export function MyCircleMembersPanel({ ownerId }: { ownerId: string }) {
         <ActivityIndicator color={color.signal} style={{ marginVertical: space.md }} />
       ) : members.state === 'error' ? (
         <View style={s.stateBox}>
-          <Text style={s.stateText}>Couldn't load your circle members.</Text>
+          <Text style={s.stateText}>{tr('circle.couldntLoadCircleMembers')}</Text>
           <Pressable onPress={() => { void loadMembers(); }} accessibilityRole="button" testID="circle-members-retry">
-            <Text style={s.link}>Try again</Text>
+            <Text style={s.link}>{tr('common.tryAgain')}</Text>
           </Pressable>
         </View>
       ) : members.data.filter((m) => !hidden(m.id)).length === 0 ? (
-        <Text style={s.stateText}>No one is in your trusted circle yet. Invite a friend — they join when they accept.</Text>
+        <Text style={s.stateText}>{tr('circle.noOneTrustedCircleYetInviteFriend')}</Text>
       ) : (
         members.data.filter((m) => !hidden(m.id)).map((m) => (
           <Row
@@ -173,7 +173,7 @@ export function MyCircleMembersPanel({ ownerId }: { ownerId: string }) {
                 onPress={() => confirmRemove(m)}
                 disabled={removingId !== null}
                 accessibilityRole="button"
-                accessibilityLabel={`Remove ${primaryIdentityText({ name: m.name, handle: m.handle })} from your circle`}
+                accessibilityLabel={tr('circle.removeFromYourCircle', { primaryIdentityText: primaryIdentityText({ name: m.name, handle: m.handle }) })}
                 testID={`circle-remove-${m.id}`}
               >
                 {removingId === m.id
@@ -187,20 +187,20 @@ export function MyCircleMembersPanel({ ownerId }: { ownerId: string }) {
 
       {pickerOpen && (
         <View style={s.picker}>
-          <Text style={s.pickerLabel}>Invite a friend</Text>
+          <Text style={s.pickerLabel}>{tr('circle.inviteAFriend')}</Text>
           {friends.state === 'loading' ? (
             <ActivityIndicator color={color.signal} style={{ marginVertical: space.sm }} />
           ) : friends.state === 'error' ? (
             <View style={s.stateBox}>
-              <Text style={s.stateText}>Couldn't load your friends.</Text>
+              <Text style={s.stateText}>{tr('circle.couldntLoadYourFriends')}</Text>
               <Pressable onPress={() => { void loadFriends(); }} accessibilityRole="button">
-                <Text style={s.link}>Try again</Text>
+                <Text style={s.link}>{tr('common.tryAgain')}</Text>
               </Pressable>
             </View>
           ) : (() => {
             const candidates = friends.data.filter((f) => !memberIds.has(f.id) && !hidden(f.id));
             if (candidates.length === 0) {
-              return <Text style={s.stateText}>Every friend you have is already in your circle — or you have no friends on Portava yet.</Text>;
+              return <Text style={s.stateText}>{tr('circle.everyFriendHaveAlreadyCircleHaveNo')}</Text>;
             }
             return candidates.map((f) => (
               <Row
@@ -209,7 +209,7 @@ export function MyCircleMembersPanel({ ownerId }: { ownerId: string }) {
                 action={invited.has(f.id) ? (
                   <View style={s.invitedPill}>
                     <Check size={12} color={color.deep} />
-                    <Text style={s.invitedText}>Invited</Text>
+                    <Text style={s.invitedText}>{tr('circle.invited')}</Text>
                   </View>
                 ) : (
                   <Pressable
@@ -217,12 +217,12 @@ export function MyCircleMembersPanel({ ownerId }: { ownerId: string }) {
                     onPress={() => { void invite(f); }}
                     disabled={invitingId !== null}
                     accessibilityRole="button"
-                    accessibilityLabel={`Invite ${primaryIdentityText({ name: f.name, handle: f.handle })} to your circle`}
+                    accessibilityLabel={tr('circle.inviteToYourCircle', { primaryIdentityText: primaryIdentityText({ name: f.name, handle: f.handle }) })}
                     testID={`circle-invite-${f.id}`}
                   >
                     {invitingId === f.id
                       ? <ActivityIndicator size="small" color={color.onInk} />
-                      : <Text style={s.inviteBtnText}>Invite</Text>}
+                      : <Text style={s.inviteBtnText}>{tr('common.invite')}</Text>}
                   </Pressable>
                 )}
               />
@@ -240,7 +240,7 @@ const s = StyleSheet.create({
     backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze,
   },
   head: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  title: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
+  title: { ...t.bodyStrong, color: color.ink, fontSize: 14, flexShrink: 1 },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: 4 },
   who: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm },
   name: { ...t.body, color: color.ink, fontWeight: '600' },

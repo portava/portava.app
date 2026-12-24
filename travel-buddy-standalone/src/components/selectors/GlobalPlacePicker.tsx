@@ -44,7 +44,7 @@ import * as ExpoLocation from 'expo-location';
 import { requestLocationForUserAction, USER_PRESS_MAP_CONTEXT } from '../../lib/location/locationRequestDoor.ts'; // the one location door (census-layover L164, §70)
 import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
 import { usePlaceSearch } from '../../hooks/usePlaceSearch.ts';
-import { selectSearchRows } from '../../lib/location/searchSourceMerge.ts';
+import { selectSearchRows } from '../../lib/location/searchSourceMerge.ts'; import { shownPlace, shownPlaceName } from '../../lib/location/shownPlace.ts';
 import { useRecentPlaces } from '../../hooks/useRecentPlaces.ts';
 import { usePopularCities } from '../../hooks/usePopularCities.ts';
 import { resolveCanonicalPlace } from '../../lib/location/resolveCanonical.ts';
@@ -67,7 +67,7 @@ import type { InputSessionContext, InputSuggestion } from '../../platform/input-
 import type { CanonicalPlaceBinding } from '../../platform/input-assistance/geographic/canonicalBinding.ts';
 import { useInputAccountEpoch } from '../../platform/input-assistance/hooks/useInputAccountEpoch.ts'; import { PasteReviewSheet } from '../../platform/input-assistance/paste/PasteReviewSheet.tsx';
 import { ANONYMOUS_VIEWER, currentDiscoveryScope, isCurrentDiscoveryScope, type DiscoveryScope } from '../../services/discoveryViewerScope.ts';
-import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
+import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts'; import { appLocale, tr } from '../../i18n/index.ts'; import { trx } from '../../i18n/rich.ts';
 
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -82,7 +82,7 @@ export const POPULAR: Place[] = [
   { id: 'pop-barcelona', type: 'city', name: 'Barcelona', displayName: 'Barcelona, Spain', country: 'Spain', countryCode: 'ES', region: null, city: 'Barcelona', district: null, lat: 41.385, lng: 2.173, timezone: 'Europe/Madrid', source: 'manual' },
   { id: 'pop-newyork', type: 'city', name: 'New York', displayName: 'New York, USA', country: 'USA', countryCode: 'US', region: null, city: 'New York', district: null, lat: 40.712, lng: -74.006, timezone: 'America/New_York', source: 'manual' },
   { id: 'pop-london', type: 'city', name: 'London', displayName: 'London, UK', country: 'UK', countryCode: 'GB', region: null, city: 'London', district: null, lat: 51.507, lng: -0.127, timezone: 'Europe/London', source: 'manual' },
-  { id: 'pop-singapore', type: 'city', name: 'Singapore', displayName: 'Singapore', country: 'Singapore', countryCode: 'SG', region: null, city: 'Singapore', district: null, lat: 1.352, lng: 103.819, timezone: 'Asia/Singapore', source: 'manual' },
+  { id: 'pop-singapore', type: 'city', name: 'Singapore', displayName: 'Singapore', country: 'Singapore', countryCode: 'SG', region: null, city: 'Singapore', district: null, lat: 1.352, lng: 103.819, timezone: 'Asia/Singapore', source: 'manual' }, // i18n-ignore: saved with the place; the rows show it through shownPlace()
   { id: 'pop-istanbul', type: 'city', name: 'Istanbul', displayName: 'Istanbul, Turkey', country: 'Turkey', countryCode: 'TR', region: null, city: 'Istanbul', district: null, lat: 41.013, lng: 28.979, timezone: 'Europe/Istanbul', source: 'manual' },
   { id: 'pop-dubai', type: 'city', name: 'Dubai', displayName: 'Dubai, UAE', country: 'UAE', countryCode: 'AE', region: null, city: 'Dubai', district: null, lat: 25.204, lng: 55.270, timezone: 'Asia/Dubai', source: 'manual' },
   { id: 'pop-cebu', type: 'city', name: 'Cebu City', displayName: 'Cebu City, Philippines', country: 'Philippines', countryCode: 'PH', region: null, city: 'Cebu City', district: null, lat: 10.316, lng: 123.891, timezone: 'Asia/Manila', source: 'manual' },
@@ -430,7 +430,7 @@ export function GlobalPlacePicker({
       if (!isCurrentSelection(intent)) return;
       const gpsPlace: Place = {
         id: `gps-${lat.toFixed(4)}-${lng.toFixed(4)}`,
-        type: 'place', name: 'Current Location',
+        type: 'place', name: 'Current Location', // saved in one language for everybody, shown by shownPlaceName()
         displayName: `${lat.toFixed(4)}, ${lng.toFixed(4)}`,
         country: null, countryCode: null, region: null, city: null, district: null,
         lat, lng, timezone: null, source: 'gps',
@@ -523,11 +523,11 @@ export function GlobalPlacePicker({
     const localRecents = recents.slice(0, 5).filter(notShown);
     const recentIds = new Set(localRecents.map((r) => r.id));
     if (nearPlace && !recentIds.has(nearPlace.id) && notShown(nearPlace)) {
-      items.push({ kind: 'section', label: 'Near You' });
+      items.push({ kind: 'section', label: tr('discovery.nearYou') });
       items.push({ kind: 'place', place: nearPlace, icon: 'near' });
     }
     if (localRecents.length > 0) {
-      items.push({ kind: 'section', label: 'Recent' });
+      items.push({ kind: 'section', label: tr('discovery.recent') });
       localRecents.forEach((p) => items.push({ kind: 'place', place: p, icon: 'clock' }));
     }
     for (const section of contextSections ?? []) {
@@ -539,7 +539,7 @@ export function GlobalPlacePicker({
     const seen = new Set(items.filter((i) => i.kind === 'place').map((i: any) => i.place.id));
     const popularRows = popular.filter((p) => !seen.has(p.id) && notShown(p));
     if (popularRows.length > 0) {
-      items.push({ kind: 'section', label: 'Popular on Portava', icon: 'trending' });
+      items.push({ kind: 'section', label: tr('discovery.popularOnPortava'), icon: 'trending' });
       popularRows.forEach((p) => items.push({ kind: 'place', place: p, icon: 'pin' }));
     }
   } else {
@@ -558,7 +558,7 @@ export function GlobalPlacePicker({
       items.push({ kind: 'error' });
     }
     if (gatewayRows.length > 0) {
-      items.push({ kind: 'section', label: 'Best matches' });
+      items.push({ kind: 'section', label: tr('discovery.bestMatches') });
       gatewayRows.forEach((p) => items.push({ kind: 'place', place: p, icon: 'pin' }));
     } items.push(...providerSectionItems(providerRows, gatewayById)); // census G222/G237: after the canonical matches, never mixed into them
     // G136 — "Use approximate area", only for a caller that consumes it.
@@ -569,7 +569,7 @@ export function GlobalPlacePicker({
       })
       : [];
     if (areas.length > 0) {
-      items.push({ kind: 'section', label: 'Or place it by area' });
+      items.push({ kind: 'section', label: tr('discovery.orPlaceArea') });
       items.push(...areas);
     }
     if (selection.showGoogleAttribution) items.push({ kind: 'google-attribution' });
@@ -589,9 +589,9 @@ export function GlobalPlacePicker({
       if (sg.type !== 'action' || !sg.action) continue;
       const v = sg.action.type === 'set_structured_value' ? (sg.action as { value?: unknown }).value as { kind?: unknown } | undefined : undefined;
       const act = sg.action.type === 'drop_pin' && onDropPin ? 'pin' : v?.kind === 'create_entity' && onAddNew ? 'add' : null;
-      if (act) acts.push({ kind: 'zero-action', id: sg.id, label: sg.label, subtitle: sg.subtitle ?? null, act });
+      if (act) acts.push({ kind: 'zero-action', id: sg.id, act, ...(appLocale() === 'en' ? { label: sg.label, subtitle: sg.subtitle ?? null } : ZERO_ACTION_WORDS[act]) });
     }
-    if (acts.length > 0) items.splice(zeroActionAt, 0, { kind: 'section', label: 'Not listed?' }, ...acts);
+    if (acts.length > 0) items.splice(zeroActionAt, 0, { kind: 'section', label: tr('discovery.notListed') }, ...acts);
   }
 
   // §24 census G159 — the paste surface on a field that takes ONE place. The
@@ -621,8 +621,8 @@ export function GlobalPlacePicker({
         <View style={[s.sheet, { paddingBottom: insets.bottom + 8 }]}>
           {/* Header */}
           <View style={s.header}>
-            <Text style={s.title}>{title ?? (cityMode ? 'Choose a City' : 'Choose Location')}</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close place picker" style={s.closeBtn} onPress={dismiss} hitSlop={12}>
+            <Text style={s.title}>{title ?? (cityMode ? tr('discovery.chooseACity') : tr('discovery.chooseLocation'))}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('discovery.closePlacePicker')} style={s.closeBtn} onPress={dismiss} hitSlop={12}>
               <X size={18} color={color.mute} />
             </Pressable>
           </View>
@@ -634,7 +634,7 @@ export function GlobalPlacePicker({
               style={s.input}
               value={query}
               onChangeText={setQuery}
-              placeholder={placeholder ?? (cityMode ? 'Search cities…' : 'Search cities, hotels, landmarks…')}
+              placeholder={placeholder ?? (cityMode ? tr('discovery.searchCities') : tr('discovery.searchCitiesHotelsLandmarks'))}
               placeholderTextColor={color.mute}
               autoCapitalize="words"
               returnKeyType="search"
@@ -642,7 +642,7 @@ export function GlobalPlacePicker({
             />
             {(searching || googleLoading || assistLoading) && <ActivityIndicator size="small" color={color.signal} />}
             {query.length > 0 && !searching && (
-              <Pressable accessibilityRole="button" accessibilityLabel="Clear place search" onPress={() => setQuery('')} hitSlop={8}>
+              <Pressable accessibilityRole="button" accessibilityLabel={tr('discovery.clearPlaceSearch')} onPress={() => setQuery('')} hitSlop={8}>
                 <X size={14} color={color.mute} />
               </Pressable>
             )}
@@ -656,20 +656,20 @@ export function GlobalPlacePicker({
               onPress={() => setPasteOpen(true)}
               disabled={resolvingId != null}
               accessibilityRole="button"
-              accessibilityLabel="Paste a booking, address or map link"
+              accessibilityLabel={tr('discovery.pasteBookingAddressMapLink')}
               testID="place-paste"
             >
               <ClipboardPaste size={14} color={color.signal} />
-              <Text style={s.pasteText}>Paste a booking, address or map link</Text>
+              <Text style={s.pasteText}>{tr('discovery.pasteBookingAddressMapLink')}</Text>
             </Pressable>
           ) : null}
 
           {/* GPS status messages */}
           {gpsState === 'denied' && (
-            <Text style={s.gpsMsg}>Location is off. Choose a city manually.</Text>
+            <Text style={s.gpsMsg}>{tr('discovery.locationOffChooseCityManually')}</Text>
           )}
           {gpsState === 'error' && (
-            <Text style={s.gpsMsg}>Couldn't get location. Choose a city below.</Text>
+            <Text style={s.gpsMsg}>{tr('discovery.couldntGetLocationChooseCityBelow')}</Text>
           )}
 
           {/* List */}
@@ -700,7 +700,7 @@ export function GlobalPlacePicker({
               if (item.kind === 'provider-attribution') return (<View style={s.googleAttrib} testID="place-provider-attribution"><Text style={s.googleAttribText}>{item.text}</Text></View>); if (item.kind === 'google-attribution') {
                 return (
                   <View style={s.googleAttrib}>
-                    <Text style={s.googleAttribText}>Suggestions powered by Google</Text>
+                    <Text style={s.googleAttribText}>{tr('discovery.suggestionsPoweredByGoogle')}</Text>
                   </View>
                 );
               }
@@ -708,8 +708,8 @@ export function GlobalPlacePicker({
                 return (
                   <View style={s.errorRow} testID="place-search-error">
                     <View style={s.errorTextWrap}>
-                      <Text style={s.errorTitle}>Couldn't load suggestions</Text>
-                      <Text style={s.rowSub}>You can retry, or add your location as text below.</Text>
+                      <Text style={s.errorTitle}>{tr('discovery.couldntLoadSuggestions')}</Text>
+                      <Text style={s.rowSub}>{tr('discovery.youCanRetryAddLocationTextBelow')}</Text>
                     </View>
                     <Pressable
                       style={s.retryBtn}
@@ -718,7 +718,7 @@ export function GlobalPlacePicker({
                       testID="place-search-retry"
                     >
                       <RefreshCw size={13} color={color.signal} />
-                      <Text style={s.retryText}>Retry</Text>
+                      <Text style={s.retryText}>{tr('common.retry')}</Text>
                     </Pressable>
                   </View>
                 );
@@ -732,8 +732,8 @@ export function GlobalPlacePicker({
                         : <Navigation size={16} color={color.signal} />}
                     </View>
                     <View style={s.rowText}>
-                      <Text style={[s.rowName, { color: color.signalStrong }]}>Use my current location</Text>
-                      <Text style={s.rowSub}>GPS · updates automatically</Text>
+                      <Text style={[s.rowName, { color: color.signalStrong }]}>{tr('discovery.useMyCurrentLocation')}</Text>
+                      <Text style={s.rowSub}>{tr('discovery.gpsUpdatesAutomatically')}</Text>
                     </View>
                   </Pressable>
                 );
@@ -780,8 +780,8 @@ export function GlobalPlacePicker({
                       <MapPin size={16} color={color.signal} />
                     </View>
                     <View style={s.rowText}>
-                      <Text style={s.rowName}>Use approximate area</Text>
-                      <Text style={s.rowSub} numberOfLines={1}>{item.subtitle} · no exact point</Text>
+                      <Text style={s.rowName}>{tr('discovery.useApproximateArea')}</Text>
+                      <Text style={s.rowSub} numberOfLines={1}>{tr('discovery.noExactPoint', { subtitle: shownPlace(item.subtitle) })}</Text>
                     </View>
                   </Pressable>
                 );
@@ -795,8 +795,8 @@ export function GlobalPlacePicker({
                         : <MapPin size={16} color={color.signal} />}
                     </View>
                     <View style={s.rowText}>
-                      <Text style={s.rowName}>Use "<Text style={{ fontWeight: '700' }}>{query.trim()}</Text>"</Text>
-                      <Text style={s.rowSub}>{cityMode ? 'Add as custom city' : 'Add as custom location'}</Text>
+                      <Text style={s.rowName}>{trx('discovery.use', { query: <Text style={{ fontWeight: '700' }}>{query.trim()}</Text> })}</Text>
+                      <Text style={s.rowSub}>{cityMode ? tr('discovery.addAsCustomCity') : tr('discovery.addAsCustomLocation')}</Text>
                     </View>
                   </Pressable>
                 );
@@ -812,9 +812,9 @@ export function GlobalPlacePicker({
                     {icon === 'pin' && <MapPin size={15} color={color.mute} />}
                   </View>
                   <View style={s.rowText}>
-                    <Text style={s.rowName} numberOfLines={1}>{place.name}</Text>
+                    <Text style={s.rowName} numberOfLines={1}>{shownPlaceName(place)}</Text>
                     {place.displayName !== place.name && (
-                      <Text style={s.rowSub} numberOfLines={1}>{place.displayName}</Text>
+                      <Text style={s.rowSub} numberOfLines={1}>{shownPlace(place.displayName)}</Text>
                     )}
                   </View>
                   {resolving && <ActivityIndicator size="small" color={color.signal} />}
@@ -824,7 +824,7 @@ export function GlobalPlacePicker({
             ListEmptyComponent={
               showSearch && !searching && !googleLoading && !assistLoading && !searchError ? (
                 <View style={s.empty}>
-                  <Text style={s.emptyText}>No places found. Type to enter a custom city.</Text>
+                  <Text style={s.emptyText}>{tr('discovery.noPlacesFoundTypeEnterCustomCity')}</Text>
                 </View>
               ) : null
             }
@@ -838,8 +838,8 @@ export function GlobalPlacePicker({
           context={pasteContext}
           fieldId={assistFieldId ?? pasteContext}
           noun="place"
-          composeTitle="Paste a booking, address or map link"
-          composeHelp="A hotel confirmation, an address or a map link. Only the property’s name or address is looked up, and nothing is set until you pick it."
+          composeTitle={tr('discovery.pasteBookingAddressMapLink')}
+          composeHelp={tr('discovery.aHotelConfirmationAddressMapLinkOnly')}
           onClose={() => setPasteOpen(false)}
           onPick={pickPasted}
         />
@@ -949,8 +949,14 @@ function providerSectionItems(
   if (rows.length === 0) return [];
   const attributions = [...new Set(rows.map((p) => byId.get(p.id)?.attribution).filter((a): a is string => typeof a === 'string' && a.trim().length > 0))];
   return [
-    { kind: 'section', label: 'More places' },
+    { kind: 'section', label: tr('discovery.morePlaces') },
     ...rows.map((place) => ({ kind: 'place' as const, place, icon: 'pin' as const })),
     ...attributions.map((text) => ({ kind: 'provider-attribution' as const, text })),
   ];
 }
+
+/** The empty field's two action rows in another language. The server writes them in English, and only for a hidden gem. */
+const ZERO_ACTION_WORDS = {
+  pin: { label: tr('discovery.dropPinOnMap'), subtitle: tr('discovery.placeItYourself') },
+  add: { label: tr('discovery.addNewHiddenGem'), subtitle: tr('discovery.notListedEnterYourself') },
+};

@@ -187,7 +187,7 @@ export interface Message {
   translationLabel: string | null;
   canShowOriginal: boolean; /** §18.2 T242: the server's show-both decision and the reading it came from; absent from older servers. */ showOriginalAlongside?: boolean; translationConfidence?: 'high' | 'low' | null;
   msgType: string;
-  subtype: string | null; /** census-telegraph T448: the server's truth for a legacy shared card — live projection, or unavailable/withheld with nothing from the source. Absent on older servers. */ card?: import('../features/telegraph/sharing/shareApi.ts').SharedCardTruth | null;
+  subtype: string | null; /** What kind of call a `call_*` line is about, when the server wrote the line in the reader's language. */ callKind?: 'voice' | 'video'; /** census-telegraph T448: the server's truth for a legacy shared card — live projection, or unavailable/withheld with nothing from the source. Absent on older servers. */ card?: import('../features/telegraph/sharing/shareApi.ts').SharedCardTruth | null;
   /** Opaque MLS ciphertext for E2EE threads. Null on plaintext threads. */
   ciphertext?: string | null;
   /**
@@ -265,7 +265,7 @@ import {
   E2EE_WELCOME_SUBTYPE,
   type CryptoPort,
 } from '../lib/e2ee/threadCrypto.ts';
-import { realCryptoPort } from '../lib/e2ee/realPort.ts'; import { isFinalRefusal } from './finalRefusal.ts'; import { mayHaveRun } from './mayHaveRun.ts'; import { CHANGE_ANSWER_MS, answerWithin } from '../lib/answerWithin.ts'; import { parseRetryAfterSeconds } from '../features/telegraph/lifecycle/readState.ts';
+import { realCryptoPort } from '../lib/e2ee/realPort.ts'; import { isFinalRefusal } from './finalRefusal.ts'; import { mayHaveRun } from './mayHaveRun.ts'; import { CHANGE_ANSWER_MS, answerWithin } from '../lib/answerWithin.ts'; import { parseRetryAfterSeconds } from '../features/telegraph/lifecycle/readState.ts'; import { failureWords } from '../features/telegraph/lib/failureWords.ts'; import { tr } from '../i18n/index.ts';
 
 export interface MsgResult<T> {
   ok: boolean;
@@ -332,7 +332,7 @@ async function apiGet<T>(path: string, owner?: MessagingOwnerRequest, scope?: La
   } catch (e) {
     if (owner && !owner.isCurrent()) return noSignIn(owner, 'loaded');
     noteTelegraphRequest(isNetworkError(e) ? 'network' : 'server'); if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: failureWords(e) };
   }
 }
 
@@ -359,7 +359,7 @@ async function apiGet<T>(path: string, owner?: MessagingOwnerRequest, scope?: La
   } catch (e) {
     if (owner && !owner.isCurrent()) return noSignIn(owner);
     const noAnswer = isNetworkError(e) || leave?.signal.aborted === true; noteTelegraphRequest(noAnswer ? 'network' : 'server'); if (noAnswer) return { ok: false, data: null, errorKind: 'network_unreachable', unconfirmed: true };
-    return { ok: false, data: null, errorKind: 'db_error', unconfirmed: true, message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', unconfirmed: true, message: failureWords(e) };
   }
 }
 
@@ -377,7 +377,7 @@ async function apiPatch<T>(path: string, body: unknown, scope?: LanguageSettings
     return { ok: true, data: await res.json() };
   } catch (e) {
     noteTelegraphRequest(isNetworkError(e) ? 'network' : 'server'); if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: failureWords(e) };
   }
 }
 
@@ -844,7 +844,7 @@ export async function reportThread(
     return { ok: true, data: await res.json() };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: failureWords(e) };
   }
 }
 
@@ -865,7 +865,7 @@ export async function reportMessage(
     return { ok: true, data: await res.json() };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: failureWords(e) };
   }
 }
 
@@ -920,7 +920,7 @@ export async function openDirectThread(
   } catch (e) {
     if (!owner.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: failureWords(e) };
   }
 }
 
@@ -988,7 +988,7 @@ export async function deleteMessage(
     return { ok: true, data: await res.json() };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: failureWords(e) };
   }
 }
 
@@ -1117,14 +1117,14 @@ export type MessageReportReasonCode =
   | 'impersonation' | 'nudity' | 'misinformation' | 'other';
 
 export const MESSAGE_REPORT_REASONS: ReadonlyArray<{ code: MessageReportReasonCode; label: string }> = [
-  { code: 'harassment', label: 'Harassment or bullying' },
-  { code: 'spam', label: 'Spam or scam' },
-  { code: 'hate_speech', label: 'Hate speech' },
-  { code: 'violence', label: 'Violence or threats' },
-  { code: 'impersonation', label: 'Impersonation' },
-  { code: 'nudity', label: 'Nudity or sexual content' },
-  { code: 'misinformation', label: 'Misinformation' },
-  { code: 'other', label: 'Something else' },
+  { code: 'harassment', label: tr('telegraph.harassmentOrBullying') },
+  { code: 'spam', label: tr('telegraph.spamOrScam') },
+  { code: 'hate_speech', label: tr('telegraph.hateSpeech') },
+  { code: 'violence', label: tr('telegraph.violenceOrThreats') },
+  { code: 'impersonation', label: tr('telegraph.impersonation') },
+  { code: 'nudity', label: tr('telegraph.nudityOrSexualContent') },
+  { code: 'misinformation', label: tr('telegraph.misinformation') },
+  { code: 'other', label: tr('telegraph.somethingElse') },
 ];
 
 /**
@@ -1136,7 +1136,7 @@ export const MESSAGE_REPORT_REASONS: ReadonlyArray<{ code: MessageReportReasonCo
  */
 function saveOutcome(r: MsgResult<{ ok: boolean; savedAt: string; reason?: string }>): MsgResult<{ ok: boolean; savedAt: string }> {
   if (r.ok && r.data && r.data.ok === false) {
-    return { ok: false, data: null, errorKind: 'db_error', message: 'Saving is unavailable right now. Nothing was saved — please try again later.' };
+    return { ok: false, data: null, errorKind: 'db_error', message: tr('telegraph.savingUnavailableRightNowNothingSaved') };
   }
   return r;
 }
@@ -1189,12 +1189,12 @@ export async function postOutboxEntry(entry: OutboxEntry, owner: MessagingOwnerR
   } catch (error) {
     if (!owner.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
     if (signal?.aborted) return { ok: false, data: null, errorKind: 'cancelled', retryable: false };
-    return { ok: false, data: null, errorKind: 'network_unreachable', retryable: true, ...(requestNotSent(error) ? { notSent: true as const } : {}), message: 'Connection interrupted. The message is saved on this device.' };
+    return { ok: false, data: null, errorKind: 'network_unreachable', retryable: true, ...(requestNotSent(error) ? { notSent: true as const } : {}), message: tr('telegraph.connectionInterruptedMessageSavedDevice') };
   }
 }
 export async function cancelPendingMessage(clientId: string): Promise<void> {
   const owner = captureMessagingOwnerRequest();
-  if (!owner) throw new Error('Sign in again to manage pending messages.');
+  if (!owner) throw new Error(tr('telegraph.signAgainManagePendingMessages'));
   await messageOutbox.cancel(owner, clientId);
 }
 export async function replayPendingThreadMessages(threadId?: string): Promise<void> {
@@ -1239,7 +1239,7 @@ async function deadlineRequest<T>(path: string, owner: MessagingOwnerRequest, me
     const offline = isNetworkError(e);
     noteTelegraphRequest(offline ? 'network' : 'server');
     if (offline) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: failureWords(e) };
   }
 }
 

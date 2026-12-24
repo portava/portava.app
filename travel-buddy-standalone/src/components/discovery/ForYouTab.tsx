@@ -39,7 +39,7 @@ import { postCompassFrontloadEvent, postCompassContext } from '../../services/co
 import { CompassPicksSection } from '../compass/CompassPicksSection.tsx';
 import { CompassTravelerRow } from '../compass/CompassTravelerRow.tsx';
 import { CompassOnboardingCard } from '../compass/CompassOnboardingCard.tsx'; import { DiscoveryOutputKindsRail } from './DiscoveryOutputKindsRail.tsx';  // census-discovery §94 (DC-01): the three output kinds, behind the server's own FALSE flag
-import { DiscoveryEventPostsRail } from './DiscoveryEventPostsRail.tsx'; import { useFeatureFlags } from '../../context/FeatureFlagsContext.tsx';  // census-discovery §79 — the 3455 capability read, declared on this line so the cited lines below do not move
+import { DiscoveryEventPostsRail } from './DiscoveryEventPostsRail.tsx'; import { useFeatureFlags } from '../../context/FeatureFlagsContext.tsx'; import { tr } from '../../i18n/index.ts';  // census-discovery §79 — the 3455 capability read, declared on this line so the cited lines below do not move
 
 // ── Main component ────────────────────────────────────────────────────────────
 
@@ -297,7 +297,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
         setItems([]);
       }
     }).catch(() => {
-      if (!stale()) { setLoading(false); setRefreshing(false); setPlacesError('Could not load places'); }
+      if (!stale()) { setLoading(false); setRefreshing(false); setPlacesError(tr('discovery.couldNotLoadPlaces')); }
     });
 
   }, [destination, isAuthed, sortBy, lat, lng, nearestUserLat, nearestUserLng, contextMode, intentMode]);
@@ -335,7 +335,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
           key={destination}
           places={mapPlaces}
           placesLoading={(loading && source !== 'compass') || community.loading}
-          placesError={placesError ?? (source === 'refused' || community.refused ? 'Places did not load' : null)}
+          placesError={placesError ?? (source === 'refused' || community.refused ? tr('discovery.placesDidNotLoad') : null)}
           placesPartial={osmPartial || community.incomplete || community.refused}
           onRetryPlaces={handleRefresh}
           onSelectPlace={(p) => {
@@ -387,10 +387,10 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
           <Sparkles size={13} color={color.signal} />
           <Text ref={sourceLabel} testID="for-you-source" style={styles.sourceLabel}>
             {source === 'compass'
-              ? 'Compass picks · personalised for you'
+              ? tr('discovery.compassPicksPersonalised')
               : source === 'osm'
-              ? (forYouPde ? 'Picked for you' : isAuthed ? 'Popular spots' : 'Popular spots · sign in for personalised picks')
-              : 'Curated picks'}
+              ? (forYouPde ? tr('discovery.pickedForYou') : isAuthed ? tr('discovery.popularSpots') : tr('discovery.popularSpotsSignPersonalisedPicks'))
+              : tr('discovery.curatedPicks')}
           </Text>
         </View>
 
@@ -404,7 +404,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
         {source === 'osm' && osmPartial && (<View style={styles.notice} testID="for-you-partial"><Text style={styles.noticeText}>{listPartialNotice('places')}</Text></View>)}{savedIdsUnavailable && (
           <View style={styles.notice} testID="for-you-saved-unavailable">
             <Text style={styles.noticeText}>
-              Couldn't check your saved places just now. Your saves are safe — pull to refresh.
+              {tr('discovery.couldntCheckSavedPlacesJustNowSaves')}
             </Text>
           </View>
         )}
@@ -423,8 +423,8 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
                   <Info size={11} color={color.signal} />
                   <Text style={styles.reasonText} numberOfLines={2}>
                     {item.item.explanationKey
-                      ? 'Recommended based on your preferences'
-                      : 'Personalised pick for you'}
+                      ? tr('discovery.recommendedBasedPreferences')
+                      : tr('discovery.personalisedPickForYou')}
                   </Text>
                   <CompassFeedbackMenu
                     recommendationId={item.item.recommendationToken ?? item.item.id} focusKey={cardKey(item)}
@@ -469,7 +469,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
                   onPress={() => { if (canAct()) setShareItem(item); }}
                 >
                   <TelegraphSendIcon size={12} color={color.mute} />
-                  <Text style={styles.shareLabel}>Send to Telegraph</Text>
+                  <Text style={styles.shareLabel}>{tr('discovery.sendToTelegraph')}</Text>
                 </Pressable>}
                 {item.kind !== 'compass' && isAuthed && (
                   <CompassFeedbackMenu
@@ -489,11 +489,11 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
         {source === 'none' && osmPartial && (<View style={styles.empty} testID="for-you-partial-empty"><Sparkles size={28} color={color.faint} /><Text style={styles.emptyTitle}>{listPartialEmptyTitle('places')}</Text><Text style={styles.emptyDesc}>{LIST_PARTIAL_EMPTY_BODY}</Text></View>)}{source === 'none' && !osmPartial && (
           <View style={styles.empty}>
             <Sparkles size={28} color={color.faint} />
-            <Text style={styles.emptyTitle}>No recommendations yet</Text>
+            <Text style={styles.emptyTitle}>{tr('discovery.noRecommendationsYet')}</Text>
             <Text style={styles.emptyDesc}>
               {isAuthed
-                ? `Couldn't load recommendations for ${destination}. Pull to refresh.`
-                : `Sign in to get personalised picks for ${destination}.`}
+                ? tr('discovery.couldntLoadRecommendationsPullRefresh', { destination })
+                : tr('discovery.signGetPersonalisedPicks', { destination })}
             </Text>
           </View>
         )}
@@ -506,9 +506,9 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
         {source === 'refused' && (
           <View style={styles.empty} testID="for-you-refused">
             <Sparkles size={28} color={color.faint} />
-            <Text style={styles.emptyTitle}>Places aren't loading right now</Text>
+            <Text style={styles.emptyTitle}>{tr('discovery.placesArentLoadingRightNow')}</Text>
             <Text style={styles.emptyDesc}>
-              {`We couldn't load places for ${destination} just now — this is on our side, not yours. Pull to refresh.`}
+              {tr('discovery.weCouldntLoadPlacesJustNowOur2', { destination })}
             </Text>
           </View>
         )}
@@ -551,9 +551,9 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
           <View style={styles.communitySection}>
             <View style={styles.empty} testID="for-you-community-refused">
               <Sparkles size={28} color={color.faint} />
-              <Text style={styles.emptyTitle}>Traveler places aren't loading right now</Text>
+              <Text style={styles.emptyTitle}>{tr('discovery.travelerPlacesArentLoadingRightNow')}</Text>
               <Text style={styles.emptyDesc}>
-                {`We couldn't load traveler places for ${destination} just now — this is on our side, not yours. Pull to refresh.`}
+                {tr('discovery.weCouldntLoadTravelerPlacesJustNow', { destination })}
               </Text>
             </View>
           </View>
@@ -611,9 +611,9 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
           <Pressable style={{ flex: 1 }} onPress={() => setCitySwitcherOpen(false)} />
           <View style={styles.citySwitcherSheet}>
             <View style={styles.citySwitcherHandle} />
-            <Text style={styles.citySwitcherTitle}>Change Compass City</Text>
+            <Text style={styles.citySwitcherTitle}>{tr('discovery.changeCompassCity')}</Text>
             <Text style={styles.citySwitcherSub}>
-              Compass Picks will reload for this city. Your profile city stays the same.
+              {tr('discovery.compassPicksWillReloadCityProfileCity')}
             </Text>
             <View style={styles.citySwitcherInputRow}>
               <Navigation size={14} color={color.mute} />
@@ -621,7 +621,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
                 style={styles.citySwitcherInput}
                 value={citySwitcherInput}
                 onChangeText={setCitySwitcherInput}
-                placeholder="Enter a city name…"
+                placeholder={tr('discovery.enterACityName')}
                 placeholderTextColor={color.faint}
                 autoFocus
                 autoCapitalize="words"
@@ -630,7 +630,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
                 onSubmitEditing={handleCompassCityConfirm}
               />
               {citySwitcherInput.length > 0 && (
-                <Pressable accessibilityRole="button" accessibilityLabel="Clear city search" onPress={() => setCitySwitcherInput('')} hitSlop={8}>
+                <Pressable accessibilityRole="button" accessibilityLabel={tr('discovery.clearCitySearch')} onPress={() => setCitySwitcherInput('')} hitSlop={8}>
                   <X size={14} color={color.mute} />
                 </Pressable>
               )}
@@ -640,7 +640,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
               onPress={handleCompassCityConfirm}
               disabled={!citySwitcherInput.trim()}
             >
-              <Text style={styles.citySwitcherConfirmText}>Show Compass Picks</Text>
+              <Text style={styles.citySwitcherConfirmText}>{tr('discovery.showCompassPicks')}</Text>
             </Pressable>
           </View>
         </KeyboardSafeScrollView>

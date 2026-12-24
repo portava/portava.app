@@ -17,23 +17,23 @@ import {
 import {
   getCallPreferences, updateCallPreferences,
   type CallPreferences, type WhoCanCall,
-} from '../../../src/services/callPreferences';
+} from '../../../src/services/callPreferences'; import { tr } from '../../../src/i18n/index.ts';
 
 const WHO_OPTIONS: { value: WhoCanCall; label: string; description: string }[] = [
   {
     value: 'people_i_message',
-    label: 'People I message with',
-    description: 'Anyone you have an active Telegraph conversation with',
+    label: tr('profile.peopleIMessageWith'),
+    description: tr('profile.anyoneHaveActiveTelegraphConversation'),
   },
   {
     value: 'rab_contacts',
-    label: 'Rent a Buddy contacts',
-    description: 'Only people connected to you through a booking',
+    label: tr('profile.rentABuddyContacts'),
+    description: tr('profile.onlyPeopleConnectedThroughBooking'),
   },
   {
     value: 'nobody',
-    label: 'Nobody',
-    description: 'No one can call you',
+    label: tr('profile.nobody'),
+    description: tr('profile.noOneCanCall'),
   },
 ];
 
@@ -47,7 +47,7 @@ export default function CallingSettingsScreen() {
     getCallPreferences().then((res) => {
       if (cancelled) return;
       if (res.ok && res.data) setPrefs(res.data);
-      else setLoadError(res.error ?? 'Could not load calling settings.');
+      else setLoadError(res.error ?? tr('profile.couldNotLoadCallingSettings'));
       setLoading(false);
     });
     return () => { cancelled = true; };
@@ -61,21 +61,21 @@ export default function CallingSettingsScreen() {
     const res = await updateCallPreferences(patch);
     if (!res.ok) {
       setPrefs(prev);
-      Alert.alert('Could not save', res.error ?? 'Please try again.');
+      Alert.alert(tr('profile.couldNotSave'), res.error ?? tr('common.pleaseTryAgain'));
     } else if (res.data) {
       setPrefs(res.data);
     }
   }
 
   return (
-    <SettingsScreen title="Calling" subtitle="Who can call you and how">
+    <SettingsScreen title={tr('profile.calling')} subtitle={tr('profile.whoCanCallHow')}>
       {loading ? (
         <View style={s.center}><ActivityIndicator color={PP.ink} /></View>
       ) : loadError || !prefs ? (
-        <View style={s.center}><Text style={s.errText}>{loadError ?? 'Could not load calling settings.'}</Text></View>
+        <View style={s.center}><Text style={s.errText}>{loadError ?? tr('profile.couldNotLoadCallingSettings')}</Text></View>
       ) : (
         <>
-          <SettingsSection title="Who can call me">
+          <SettingsSection title={tr('profile.whoCanCallMe')}>
             {WHO_OPTIONS.map((opt, i) => (
               <React.Fragment key={opt.value}>
                 {i > 0 && <SettingsDivider />}
@@ -96,26 +96,26 @@ export default function CallingSettingsScreen() {
             ))}
           </SettingsSection>
 
-          <SettingsSection title="Call types">
+          <SettingsSection title={tr('profile.callTypes')}>
             <ToggleRow
-              title="Allow calls related to Rent a Buddy bookings"
-              subtitle="Coordination calls for your active bookings"
+              title={tr('profile.allowCallsRelatedRentBuddyBookings')}
+              subtitle={tr('profile.coordinationCallsActiveBookings')}
               value={prefs.allowRentABuddyCalls}
               onValueChange={(v) => { void apply({ allowRentABuddyCalls: v }); }}
             />
             <SettingsDivider />
             <ToggleRow
-              title="Allow video calls"
-              subtitle="When off, people can only reach you by voice"
+              title={tr('profile.allowVideoCalls')}
+              subtitle={tr('profile.whenOffPeopleCanOnlyReachVoice')}
               value={prefs.allowVideoCalls}
               onValueChange={(v) => { void apply({ allowVideoCalls: v }); }}
             />
           </SettingsSection>
 
-          <SettingsSection title="Notifications">
+          <SettingsSection title={tr('profile.notifications')}>
             <ToggleRow
-              title="Incoming call notifications"
-              subtitle="Alert me when someone calls"
+              title={tr('profile.incomingCallNotifications')}
+              subtitle={tr('profile.alertMeWhenSomeoneCalls')}
               value={prefs.incomingCallNotifications}
               onValueChange={(v) => { void apply({ incomingCallNotifications: v }); }}
             />
@@ -123,9 +123,9 @@ export default function CallingSettingsScreen() {
 
           <View style={s.note}>
             <Text style={s.noteText}>
-              While the app is open, incoming calls ring in-app. When the app is
-              in the background, you'll get a push notification instead — tap it
-              to answer. Calls can't wake the phone like the built-in dialer.
+              {tr('profile.whileAppOpenIncomingCallsRingApp')
+
+}
             </Text>
           </View>
         </>

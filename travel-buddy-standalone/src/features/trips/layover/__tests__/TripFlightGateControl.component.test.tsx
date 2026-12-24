@@ -7,7 +7,7 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 import { TripFlightGateControl } from '../TripFlightGateControl.tsx';
 import { TripLayoverConnectionsCard } from '../TripLayoverConnectionsCard.tsx';
-import { gateEntryProblem, recordTripFlightGate } from '../tripLayoverConnections.ts';
+import { addTripFlight, flightEntryProblem, gateEntryProblem, recordTripFlightGate } from '../tripLayoverConnections.ts';
 
 jest.mock('expo-router', () => ({ ...jest.requireActual('expo-router'), router: { push: jest.fn() } }));
 // NOTE: intentionally exhaustive — the real transport is exercised below with fetch stubbed; native auth is unavailable here.
@@ -105,6 +105,21 @@ describe('recordTripFlightGate — the request on the wire', () => {
       const w = await recordTripFlightGate('t 1', 'seg/1', { departureGate: ' B4 ' });
       expect(w.state).toBe('done');
       expect(send).toHaveBeenCalledWith('POST', '/api/trips/t%201/flight-segments/seg%2F1/status', { departureGate: 'B4' });
+    } finally { send.mockRestore(); }
+  });
+
+  it('a flight, its times and a gate typed with the digits of an Arabic keyboard are sent with 0-9', async () => {
+    const tripApi = require('../../shared/tripApi.ts');
+    const send = jest.spyOn(tripApi, 'sendTripWrite').mockResolvedValue({ state: 'done', status: 200, data: {} });
+    try {
+      const entry = { flight: 'BA٢٨٦', departureAirport: 'sfo', arrivalAirport: 'LHR', departureLocal: '٢٠٣٠-٠٦-٠١ ١٧:٠٠', arrivalLocal: '٢٠٣٠-٠٦-٠٢ ١١:٠٥', arrivalTerminal: '٥' };
+      expect(flightEntryProblem(entry)).toBeNull();
+      await addTripFlight('t1', entry, 'key-1');
+      await recordTripFlightGate('t1', 'seg-1', { departureGate: 'B٤' });
+      expect(send.mock.calls.map((call) => call[2])).toEqual([
+        { flight: 'BA286', departureAirport: 'SFO', arrivalAirport: 'LHR', departureLocal: '2030-06-01T17:00', arrivalLocal: '2030-06-02T11:05', arrivalTerminal: '5' },
+        { departureGate: 'B4' },
+      ]);
     } finally { send.mockRestore(); }
   });
 });

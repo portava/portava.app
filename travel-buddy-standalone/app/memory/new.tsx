@@ -38,7 +38,7 @@ import {
 import { useMediaPicker } from '../../src/hooks/useMediaPicker.ts';
 import { GlobalPlacePicker } from '../../src/components/selectors/GlobalPlacePicker';
 import { placeToLocationFields } from '../../src/lib/location/locationPayload';
-import type { Place } from '../../src/lib/location/placeTypes'; import { MemoryTypePicker } from '../../src/features/memories/canonical/MemoryTypePicker.tsx'; import { occurrenceNameOfPick, type MemoryType } from '../../src/features/memories/canonical/memoryCanonical.ts'; // H40/H71; on this line so no cited line moves
+import type { Place } from '../../src/lib/location/placeTypes'; import { MemoryTypePicker } from '../../src/features/memories/canonical/MemoryTypePicker.tsx'; import { occurrenceNameOfPick, shownPlace, type MemoryType } from '../../src/features/memories/canonical/memoryCanonical.ts'; import { tr } from '../../src/i18n/index.ts'; // H40/H71; on this line so no cited line moves
 
 /** Same ceiling the detail screen's "add media" uses. */
 const MAX_ITEMS = 10;
@@ -57,19 +57,19 @@ const VISIBILITY_OPTIONS: {
   desc: string;
   icon: React.ReactNode;
 }[] = [
-  { value: 'only_me',      label: 'Only me', desc: 'Private',        icon: <Lock  size={15} color={color.mute} /> },
-  { value: 'friends_only', label: 'Friends', desc: 'Mutual follows', icon: <Users size={15} color={color.signal} /> },
-  { value: 'public',       label: 'Public',  desc: 'Everyone',       icon: <Globe size={15} color={color.success} /> },
+  { value: 'only_me',      label: tr('memories.onlyMe'), desc: tr('common.private'),        icon: <Lock  size={15} color={color.mute} /> },
+  { value: 'friends_only', label: tr('common.friends'), desc: tr('memories.mutualFollows'), icon: <Users size={15} color={color.signal} /> },
+  { value: 'public',       label: tr('common.public'),  desc: tr('memories.everyone'),       icon: <Globe size={15} color={color.success} /> },
 ];
 
 /** §10 ladder, EXACT → HIDDEN, as the server accepts it. */
 const PRECISION_OPTIONS: { value: MemoryLocationPrecision; label: string }[] = [
-  { value: 'exact',        label: 'Exact spot' },
-  { value: 'venue',        label: 'Venue' },
-  { value: 'neighborhood', label: 'Neighbourhood' },
-  { value: 'city',         label: 'City only' },
-  { value: 'country',      label: 'Country only' },
-  { value: 'hidden',       label: 'Hidden' },
+  { value: 'exact',        label: tr('memories.exactSpot') },
+  { value: 'venue',        label: tr('memories.venue') },
+  { value: 'neighborhood', label: tr('memories.neighbourhood') },
+  { value: 'city',         label: tr('memories.cityOnly') },
+  { value: 'country',      label: tr('memories.countryOnly') },
+  { value: 'hidden',       label: tr('memories.hidden') },
 ];
 
 interface PickedMedia { uri: string; mimeType: string }
@@ -107,7 +107,7 @@ export default function NewMemoryScreen() {
   const handleAddMedia = useCallback(async () => {
     if (busy || media.length >= MAX_ITEMS) return;
     const assets = await pickMedia({
-      title: 'Add to memory',
+      title: tr('memories.addToMemory'),
       mediaTypes: ['images', 'videos'],
       allowsMultipleSelection: true,
       quality: 0.85,
@@ -131,7 +131,7 @@ export default function NewMemoryScreen() {
   const handleCreate = useCallback(async () => {
     if (createLock.current) return;
     if (!title.trim() && media.length === 0) {
-      setError('Add a title or at least one photo.');
+      setError(tr('memories.addTitleLeastOnePhoto'));
       return;
     }
     createLock.current = true;
@@ -152,10 +152,10 @@ export default function NewMemoryScreen() {
         setFailedOnce(true);
         setError(
           !result.ok && result.kind === 'network_unreachable'
-            ? "Couldn't reach Portava. Check your connection and try again."
+            ? tr('memories.couldntReachPortavaCheckConnectionTry')
             : !result.ok
               ? result.message
-              : 'The Memory could not be confirmed. Try again.',
+              : tr('memories.theMemoryCouldNotConfirmedTryAgain'),
         );
         return;
       }
@@ -170,8 +170,8 @@ export default function NewMemoryScreen() {
 
       if (failed > 0) {
         Alert.alert(
-          'Memory created',
-          `${failed} of ${media.length} photos didn't upload. Add them again from the Memory.`,
+          tr('memories.memoryCreated'),
+          tr('memories.ofPhotosDidntUploadAddThemAgain', { failed, count: media.length }),
         );
       }
       router.replace(`/memory/${memoryId}` as any);
@@ -184,9 +184,9 @@ export default function NewMemoryScreen() {
   // ── Render ──────────────────────────────────────────────────────────────────
 
   const submitLabel =
-    phase.kind === 'creating' ? 'Creating…'
-      : phase.kind === 'photos' ? `Adding photos ${phase.done + 1} of ${phase.total}…`
-        : failedOnce ? 'Try again' : 'Create memory';
+    phase.kind === 'creating' ? tr('memories.creating')
+      : phase.kind === 'photos' ? tr('memories.addingPhotosOf', { done: phase.done + 1, total: phase.total })
+        : failedOnce ? tr('common.tryAgain') : tr('memories.createMemory');
 
   return (
     <KeyboardSafeScrollView style={{ backgroundColor: color.paper }}>
@@ -197,12 +197,12 @@ export default function NewMemoryScreen() {
           hitSlop={8}
           style={s.headerSide}
           accessibilityRole="button"
-          accessibilityLabel="Close"
+          accessibilityLabel={tr('common.close')}
           disabled={busy}
         >
           <X size={22} color={color.ink} />
         </Pressable>
-        <Text style={s.headerTitle}>New Memory</Text>
+        <Text style={s.headerTitle}>{tr('memories.newMemory')}</Text>
         <View style={s.headerSide} />
       </View>
 
@@ -213,11 +213,11 @@ export default function NewMemoryScreen() {
       >
         {/* Title */}
         <View style={s.section}>
-          <Text style={s.sectionLabel}>Title</Text>
+          <Text style={s.sectionLabel}>{tr('common.title')}</Text>
           <TextInput
             testID="memory-create-title"
             style={s.input}
-            placeholder="Give this memory a name…"
+            placeholder={tr('memories.giveMemoryName')}
             placeholderTextColor={color.faint}
             value={title}
             onChangeText={(v) => { setTitle(v); if (error) setError(''); }}
@@ -229,7 +229,7 @@ export default function NewMemoryScreen() {
 
         {/* Photos */}
         <View style={s.section}>
-          <Text style={s.sectionLabel}>Photos</Text>
+          <Text style={s.sectionLabel}>{tr('memories.photos')}</Text>
           <View style={s.photoGrid}>
             {media.map((m, i) => (
               <View key={`${m.uri}-${i}`} style={s.photoCell} testID={`memory-create-photo-${i}`}>
@@ -240,7 +240,7 @@ export default function NewMemoryScreen() {
                     style={s.photoRemove}
                     hitSlop={6}
                     accessibilityRole="button"
-                    accessibilityLabel={`Remove photo ${i + 1}`}
+                    accessibilityLabel={tr('memories.removePhoto2', { i: i + 1 })}
                     testID={`memory-create-photo-remove-${i}`}
                   >
                     <X size={12} color={color.onInk} />
@@ -254,11 +254,11 @@ export default function NewMemoryScreen() {
                 disabled={busy}
                 style={[s.photoCell, s.photoAdd]}
                 accessibilityRole="button"
-                accessibilityLabel="Add photos"
+                accessibilityLabel={tr('memories.addPhotos')}
                 testID="memory-create-add-photos"
               >
                 <ImagePlus size={22} color={color.mute} />
-                <Text style={s.photoAddText}>Add</Text>
+                <Text style={s.photoAddText}>{tr('common.add')}</Text>
               </Pressable>
             ) : null}
           </View>
@@ -266,10 +266,10 @@ export default function NewMemoryScreen() {
 
         {/* Caption */}
         <View style={s.section}>
-          <Text style={s.sectionLabel}>Caption</Text>
+          <Text style={s.sectionLabel}>{tr('memories.caption')}</Text>
           <TextInput
             style={[s.input, s.inputMultiline]}
-            placeholder="What made this moment special?"
+            placeholder={tr('memories.whatMadeMomentSpecial')}
             placeholderTextColor={color.faint}
             value={caption}
             onChangeText={setCaption}
@@ -286,18 +286,18 @@ export default function NewMemoryScreen() {
 
         {/* Location */}
         <View style={s.section}>
-          <Text style={s.sectionLabel}>Location</Text>
+          <Text style={s.sectionLabel}>{tr('memories.location')}</Text>
           <View style={s.locationRow}>
             <Pressable style={s.locationValue}
               onPress={() => setPlacePickerOpen(true)}
               disabled={busy}
               accessibilityRole="button"
-              accessibilityLabel={place ? `Location: ${place.displayName}` : 'Add a location'}
+              accessibilityLabel={place ? tr('memories.location2', { displayName: shownPlace(place) }) : tr('memories.addALocation')}
               testID="memory-create-location-row"
             >
               <MapPin size={16} color={place ? color.signal : color.mute} />
               <Text style={[s.locationText, !place && s.locationPlaceholder]} numberOfLines={1}>
-                {place ? place.displayName : 'Add a location (optional)'}
+                {place ? shownPlace(place) : tr('memories.addALocationOptional')}
               </Text>
               {!place && <ChevronDown size={16} color={color.mute} />}
             </Pressable>
@@ -306,7 +306,7 @@ export default function NewMemoryScreen() {
                 onPress={() => { setPlace(null); setPrecision(null); }} disabled={busy}
                 hitSlop={10}
                 accessibilityRole="button"
-                accessibilityLabel="Clear location"
+                accessibilityLabel={tr('memories.clearLocation')}
                 testID="memory-create-location-clear"
               >
                 <X size={16} color={color.mute} />
@@ -316,7 +316,7 @@ export default function NewMemoryScreen() {
 
           {place ? (
             <View style={s.precisionBlock}>
-              <Text style={s.hint}>How precisely others may see where this was</Text>
+              <Text style={s.hint}>{tr('memories.howPreciselyOthersMaySeeWhere')}</Text>
               <View style={s.chipRow}>
                 {PRECISION_OPTIONS.map((opt) => {
                   const active = precision === opt.value;
@@ -336,7 +336,7 @@ export default function NewMemoryScreen() {
                 })}
               </View>
               {!precision ? (
-                <Text style={s.hint}>Not chosen: the app's default precision applies.</Text>
+                <Text style={s.hint}>{tr('memories.notChosenAppsDefaultPrecisionApplies')}</Text>
               ) : null}
             </View>
           ) : null}
@@ -344,7 +344,7 @@ export default function NewMemoryScreen() {
 
         {/* Visibility */}
         <View style={s.section}>
-          <Text style={s.sectionLabel}>Who can see this?</Text>
+          <Text style={s.sectionLabel}>{tr('memories.whoCanSeeThis')}</Text>
           <View style={s.visGrid}>
             {VISIBILITY_OPTIONS.map((opt) => {
               const active = visibility === opt.value;
@@ -386,7 +386,7 @@ export default function NewMemoryScreen() {
         visible={placePickerOpen}
         onClose={() => setPlacePickerOpen(false)}
         onSelect={(p) => setPlace(p)}
-        title="Tag a Location"
+        title={tr('memories.tagALocation')}
         mode="all"
         usedFor="memory"
       />
@@ -433,7 +433,7 @@ const s = StyleSheet.create({
   photoRemove: {
     position: 'absolute',
     top: 4,
-    right: 4,
+    end: 4,
     width: icon.s20,
     height: icon.s20,
     borderRadius: icon.s20 / 2,

@@ -22,7 +22,7 @@ import { CachedImage } from '../../../components/CachedImage.tsx';
 import { color, radius, space, type as t } from '../../../theme/tokens.ts';
 import { getUserMemories, type Memory } from '../../../services/memories.ts';
 import type { MemoryDetailAccess } from '../../../services/memoryOwnerRequest.ts';
-import { MemoryCollection } from './MemoryCollection.tsx';
+import { MemoryCollection } from './MemoryCollection.tsx'; import { placeWithCountry, tr } from '../../../i18n/index.ts';
 
 type State =
   | { kind: 'loading' }
@@ -54,7 +54,7 @@ function AlbumList({ userId, readPage, access }: Props & { access: MemoryDetailA
     if (revision.current !== epoch || !access.isCurrent()) return;
     setState(res.ok && new Set(res.memories.map(m => m.id)).size === res.memories.length
       ? { kind: 'ready', memories: res.memories, nextCursor: res.nextCursor, loadingMore: false }
-      : { kind: 'error', message: 'Memories could not be loaded right now.' });
+      : { kind: 'error', message: tr('memories.memoriesCouldNotLoadedRightNow') });
   }, [access, fetchPage]);
 
   useEffect(() => { void load(); return () => { revision.current++; }; }, [load]);
@@ -73,7 +73,7 @@ function AlbumList({ userId, readPage, access }: Props & { access: MemoryDetailA
     if (!res.ok || (res.nextCursor && used.current.has(res.nextCursor))
       || new Set(combined.map(m => m.id)).size !== combined.length) {
       // Access may have been withdrawn. Do not retain an earlier page behind an error.
-      setState({ kind: 'error', message: 'Albums changed or could not be verified. Reload to continue.' });
+      setState({ kind: 'error', message: tr('memories.albumsChangedCouldNotVerifiedReload') });
       return;
     }
     setState({ kind: 'ready', memories: combined, nextCursor: res.nextCursor, loadingMore: false });
@@ -81,39 +81,39 @@ function AlbumList({ userId, readPage, access }: Props & { access: MemoryDetailA
 
   return (
     <View style={s.wrap} testID="profile-memory-albums">
-      <Text style={s.head}>Memory albums</Text>
+      <Text style={s.head}>{tr('memories.memoryAlbums')}</Text>
       {state.kind === 'loading' ? (
         <ActivityIndicator color={color.signal} style={s.pad} />
       ) : state.kind === 'error' ? (
         <View style={s.pad} testID="profile-memories-error" accessibilityRole="alert">
           <Text style={s.body}>{state.message}</Text>
           <Pressable onPress={load} style={s.retry} accessibilityRole="button" testID="profile-memories-retry">
-            <Text style={s.retryText}>Try again</Text>
+            <Text style={s.retryText}>{tr('common.tryAgain')}</Text>
           </Pressable>
         </View>
       ) : state.memories.length === 0 ? (
-        <Text style={[s.body, s.pad]} testID="profile-memories-empty">No memory albums to show.</Text>
+        <Text style={[s.body, s.pad]} testID="profile-memories-empty">{tr('memories.noMemoryAlbumsShow')}</Text>
       ) : (
         <View style={s.grid}>
           {state.memories.map((m) => {
-            const place = [m.locationCity, m.locationCountry].filter(Boolean).join(', ');
+            const place = placeWithCountry(m.locationCity, m.locationCountry);
             const cover = m.cover?.mediaUrl ?? m.items?.[0]?.mediaUrl ?? null;
             return (
               <Pressable key={m.id} style={s.card} onPress={() => access.isCurrent() && router.push(`/memory/${m.id}` as never)} accessibilityRole="button" testID={`profile-memory-${m.id}`}>
                 {(m.cover?.mediaType ?? m.items?.[0]?.mediaType) === POST_REFERENCE_MEDIA_TYPE ? <View style={s.cover}><PostReferenceCover uri={cover} /></View> : cover ? <CachedImage source={{ uri: cover }} style={s.cover} /> : (
                   <View style={[s.cover, s.coverEmpty]}><BookImage size={22} color={color.mute} /></View>
                 )}
-                <Text style={s.title} numberOfLines={1}>{m.title || 'Untitled memory'}</Text>
+                <Text style={s.title} numberOfLines={1}>{m.title || tr('memories.untitledMemory')}</Text>
                 {place ? <Text style={s.caption} numberOfLines={1}>{place}</Text> : null}
               </Pressable>
             );
           })}
           {state.nextCursor ? (
             <Pressable
-              accessibilityLabel="Show more"
+              accessibilityLabel={tr('common.showMore')}
               accessibilityState={{ busy: Boolean(state.loadingMore) }}
               onPress={more} disabled={state.loadingMore} style={s.more} accessibilityRole="button" testID="profile-memories-more">
-              {state.loadingMore ? <ActivityIndicator size="small" color={color.signal} /> : <Text style={s.retryText}>Show more</Text>}
+              {state.loadingMore ? <ActivityIndicator size="small" color={color.signal} /> : <Text style={s.retryText}>{tr('common.showMore')}</Text>}
             </Pressable>
           ) : null}
         </View>

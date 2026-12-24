@@ -12,7 +12,7 @@ import { View, Text, TextInput, Pressable, ActivityIndicator, ScrollView } from 
 import { color, space } from '../../../theme/tokens.ts';
 import { ds } from '../shared/discoveryStyles.ts';
 import { proposeTrail, type ProposeResult, type Trail } from './trailsApi.ts';
-import { canonicalCheckCopy } from './trailModel.ts';
+import { canonicalCheckCopy } from './trailModel.ts'; import { tr } from '../../../i18n/index.ts'; import { failureDetail } from '../../../lib/failureWords.ts';
 
 interface Props {
   initialDestination?: string | null;
@@ -40,30 +40,30 @@ export function TrailCreateForm({ initialDestination = null, onCreated, propose 
 
   return (
     <ScrollView keyboardShouldPersistTaps="handled" testID="trail-create">
-      <TextInput style={ds.input} value={title} onChangeText={setTitle} placeholder="Trail name, e.g. Kyoto Hidden Temples" maxLength={120} accessibilityLabel="Trail name" testID="trail-create-title" />
-      <TextInput style={ds.input} value={destination} onChangeText={setDestination} placeholder="City (optional)" maxLength={120} accessibilityLabel="City" testID="trail-create-destination" />
-      <TextInput style={[ds.input, { minHeight: 88, textAlignVertical: 'top' }]} value={description} onChangeText={setDescription} placeholder="What is this Trail about? (optional)" multiline maxLength={2000} accessibilityLabel="Description" testID="trail-create-description" />
-      {!valid && title.length > 0 ? <Text style={[ds.detail, { paddingHorizontal: space.lg }]}>A Trail name needs 2 to 120 characters.</Text> : null}
+      <TextInput style={ds.input} value={title} onChangeText={setTitle} placeholder={tr('gems.trailNameEGKyotoHiddenTemples')} maxLength={120} accessibilityLabel={tr('gems.trailName')} testID="trail-create-title" />
+      <TextInput style={ds.input} value={destination} onChangeText={setDestination} placeholder={tr('gems.cityOptional')} maxLength={120} accessibilityLabel={tr('gems.city2')} testID="trail-create-destination" />
+      <TextInput style={[ds.input, { minHeight: 88, textAlignVertical: 'top' }]} value={description} onChangeText={setDescription} placeholder={tr('gems.whatTrailAboutOptional')} multiline maxLength={2000} accessibilityLabel={tr('common.description')} testID="trail-create-description" />
+      {!valid && title.length > 0 ? <Text style={[ds.detail, { paddingHorizontal: space.lg }]}>{tr('gems.aTrailNameNeeds2120Characters')}</Text> : null}
       <Pressable style={[ds.button, (!valid || busy) && { opacity: 0.5 }]} onPress={() => { void submit(null); }} disabled={!valid || busy} accessibilityRole="button" accessibilityState={{ disabled: !valid || busy, busy }} testID="trail-create-submit">
-        {busy ? <ActivityIndicator color={color.onInk} /> : <Text style={ds.buttonText}>Start this Trail</Text>}
+        {busy ? <ActivityIndicator color={color.onInk} /> : <Text style={ds.buttonText}>{tr('gems.startThisTrail')}</Text>}
       </Pressable>
 
       {result?.state === 'canonicalization_refused' ? (
         <View style={[ds.card, { padding: space.lg }]} testID="trail-create-refused">
-          <Text style={ds.title}>This Trail can't be started as it is.</Text>
+          <Text style={ds.title}>{tr('gems.thisTrailCantStarted')}</Text>
           {result.checks.length > 0
             ? result.checks.map((c, i) => <Text key={`${c.check}:${i}`} style={ds.detail}>{canonicalCheckCopy(c.check)}</Text>)
-            : <Text style={ds.detail}>It overlaps the Trails that already exist.</Text>}
+            : <Text style={ds.detail}>{tr('gems.itOverlapsTrailsAlreadyExist')}</Text>}
           {result.suggestedParentTrailId ? (
             <Pressable onPress={() => { void submit(result.suggestedParentTrailId); }} disabled={busy} accessibilityRole="button" testID="trail-create-as-child" style={{ marginTop: space.sm }}>
-              <Text style={ds.link}>Start it inside the existing Trail instead</Text>
+              <Text style={ds.link}>{tr('gems.startInsideExistingTrailInstead')}</Text>
             </Pressable>
           ) : null}
         </View>
       ) : result?.state === 'refused' ? (
         <Text style={[ds.warn, { padding: space.lg }]} testID="trail-create-error">{result.detail}</Text>
       ) : result?.state === 'unavailable' ? (
-        <Text style={[ds.warn, { padding: space.lg }]} testID="trail-create-error">Not started — {result.detail}. Try again.</Text>
+        <Text style={[ds.warn, { padding: space.lg }]} testID="trail-create-error">{tr('gems.notStartedTryAgain', { detail: failureDetail(result.detail) })}</Text>
       ) : null}
     </ScrollView>
   );

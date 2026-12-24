@@ -16,7 +16,7 @@ import { useSession } from '../../context/SessionContext.tsx';
 import {
   getPassportJourneys,
   type JourneysProjection,
-} from '../../services/passportProjection.ts';
+} from '../../services/passportProjection.ts'; import { tr } from '../../i18n/index.ts';
 
 export interface UseJourneysResult {
   journeys: JourneysProjection | null;
@@ -47,7 +47,7 @@ export function useJourneys(targetUserId?: string | null): UseJourneysResult {
     if (!userId) {
       setJourneys(null);
       setRestricted(false);
-      setError('Sign in to see your journeys');
+      setError(tr('passport.signSeeJourneys'));
       setLoading(false);
       return;
     }
@@ -58,7 +58,7 @@ export function useJourneys(targetUserId?: string | null): UseJourneysResult {
       setJourneys(res.data.journeys);
       setRestricted(res.data.restricted);
     } else {
-      setError(res.message ?? 'Could not load your journeys');
+      setError(res.message ?? tr('passport.couldNotLoadJourneys'));
       setJourneys(null);
       setRestricted(false);
     }

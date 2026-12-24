@@ -6,7 +6,7 @@ import { newPostDestinationOperation } from './postDestinations.ts';
  * Follows the freshToken / apiFetch pattern used by posts.ts and other services.
  */
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts';
 
 export type HighlightVisibility = 'public' | 'travelers_nearby' | 'circle_only' | 'trip_only' | 'private';
 
@@ -277,9 +277,9 @@ export interface CreateHighlightInput {
 
 export async function createHighlight(input: CreateHighlightInput, owner?: MessagingOwnerRequest, signal?: AbortSignal): Promise<HighlightResult<Highlight>> {
   return withServiceRequest<HighlightResult<Highlight>>(async (request) => {
-    if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error', message: 'Backend not configured' };
+    if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error', message: tr('stories.backendNotConfigured') };
     const current = () => !signal?.aborted && (!owner || owner.isCurrent());
-    const stale = (): HighlightResult<Highlight> => ({ ok: false, data: null, errorKind: 'unauthenticated', message: 'Your signed-in session changed. Reopen Highlights.' });
+    const stale = (): HighlightResult<Highlight> => ({ ok: false, data: null, errorKind: 'unauthenticated', message: tr('stories.yourSignedSessionChangedReopenHighlights') });
     if (!current()) return stale();
     const token = owner ? await request.token(() => messagingOwnerToken(owner)) : await request.token(freshToken);
     if (!current()) return stale();
@@ -319,14 +319,14 @@ export async function createHighlight(input: CreateHighlightInput, owner?: Messa
       const body = await res.json().catch(() => null);
       if (!current()) return stale();
       if (!res.ok) return mapApiError<Highlight>(res.status, body ?? {});
-      if (!body || typeof body.id !== 'string' || !body.id) return { ok: false, data: null, errorKind: 'db_error', message: 'Publication could not be confirmed. Retry this Highlight.' };
+      if (!body || typeof body.id !== 'string' || !body.id) return { ok: false, data: null, errorKind: 'db_error', message: tr('stories.publicationCouldNotConfirmedRetryHighlight') };
       return { ok: true, data: mapHighlight(body) };
     } catch (e) {
       if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
       return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
     }
 
-  }, { signal }).catch((e: unknown): HighlightResult<Highlight> => { return { ok: false, data: null, errorKind: 'network_unreachable', message: e instanceof Error ? e.message : 'Network error' }; });
+  }, { signal }).catch((e: unknown): HighlightResult<Highlight> => { return { ok: false, data: null, errorKind: 'network_unreachable', message: e instanceof Error ? e.message : tr('common.networkError') }; });
 }
 
 /** Fetch active highlights for a specific user, filtered by viewer permissions. */
@@ -348,7 +348,7 @@ export async function fetchUserHighlights(userId: string): Promise<HighlightResu
       return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
     }
 
-  }).catch((e: unknown): HighlightResult<Highlight[]> => { return { ok: false, data: null, errorKind: 'network_unreachable', message: e instanceof Error ? e.message : 'Network error' }; });
+  }).catch((e: unknown): HighlightResult<Highlight[]> => { return { ok: false, data: null, errorKind: 'network_unreachable', message: e instanceof Error ? e.message : tr('common.networkError') }; });
 }
 
 /**
@@ -384,7 +384,7 @@ export async function fetchActiveHighlights(opts?: {
       return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
     }
 
-  }).catch((e: unknown): HighlightResult<Highlight[]> => { return { ok: false, data: null, errorKind: 'network_unreachable', message: e instanceof Error ? e.message : 'Network error' }; });
+  }).catch((e: unknown): HighlightResult<Highlight[]> => { return { ok: false, data: null, errorKind: 'network_unreachable', message: e instanceof Error ? e.message : tr('common.networkError') }; });
 }
 
 /** Idempotent mark-as-viewed. Best-effort — never blocks the UI. */
@@ -418,7 +418,7 @@ export async function toggleHighlightLike(
       return { ok: false, data: null, errorKind: 'db_error' };
     }
 
-  }).catch((e: unknown): HighlightResult<{ likedByMe: boolean; likeCount: number }> => { return { ok: false, data: null, errorKind: 'network_unreachable', message: e instanceof Error ? e.message : 'Network error' }; });
+  }).catch((e: unknown): HighlightResult<{ likedByMe: boolean; likeCount: number }> => { return { ok: false, data: null, errorKind: 'network_unreachable', message: e instanceof Error ? e.message : tr('common.networkError') }; });
 }
 
 export async function fetchHighlightViewers(highlightId: string): Promise<HighlightResult<HighlightViewer[]>> {
@@ -448,7 +448,7 @@ export async function fetchHighlightViewers(highlightId: string): Promise<Highli
       return { ok: false, data: null, errorKind: 'db_error' };
     }
 
-  }).catch((e: unknown): HighlightResult<HighlightViewer[]> => { return { ok: false, data: null, errorKind: 'network_unreachable', message: e instanceof Error ? e.message : 'Network error' }; });
+  }).catch((e: unknown): HighlightResult<HighlightViewer[]> => { return { ok: false, data: null, errorKind: 'network_unreachable', message: e instanceof Error ? e.message : tr('common.networkError') }; });
 }
 
 /** Reply to a highlight — creates or returns a Telegraph DM thread. Returns threadId. */
@@ -473,7 +473,7 @@ export async function replyToHighlight(
       return { ok: false, data: null, errorKind: 'db_error', ...mayHaveRun() };
     }
 
-  }).catch((e: unknown): HighlightReplyResult => { return { ok: false, data: null, errorKind: 'network_unreachable', ...mayHaveRun(), message: e instanceof Error ? e.message : 'Network error' }; });
+  }).catch((e: unknown): HighlightReplyResult => { return { ok: false, data: null, errorKind: 'network_unreachable', ...mayHaveRun(), message: e instanceof Error ? e.message : tr('common.networkError') }; });
 }
 
 export async function deleteHighlight(highlightId: string): Promise<HighlightResult<null>> {
@@ -493,7 +493,7 @@ export async function deleteHighlight(highlightId: string): Promise<HighlightRes
       return { ok: false, data: null, errorKind: 'db_error' };
     }
 
-  }).catch((e: unknown): HighlightResult<null> => { return { ok: false, data: null, errorKind: 'network_unreachable', message: e instanceof Error ? e.message : 'Network error' }; });
+  }).catch((e: unknown): HighlightResult<null> => { return { ok: false, data: null, errorKind: 'network_unreachable', message: e instanceof Error ? e.message : tr('common.networkError') }; });
 }
 
 /* ============================================================================
@@ -530,7 +530,7 @@ export async function archiveHighlight(
       return { ok: false, data: null, errorKind: 'db_error' };
     }
 
-  }).catch((e: unknown): HighlightResult<{ id: string; archivedAt: string }> => { return { ok: false, data: null, errorKind: 'network_unreachable', message: e instanceof Error ? e.message : 'Network error' }; });
+  }).catch((e: unknown): HighlightResult<{ id: string; archivedAt: string }> => { return { ok: false, data: null, errorKind: 'network_unreachable', message: e instanceof Error ? e.message : tr('common.networkError') }; });
 }
 
 /** §21 Archive is reversible. This is the half that makes it so. */
@@ -553,7 +553,7 @@ export async function unarchiveHighlight(
       return { ok: false, data: null, errorKind: 'db_error' };
     }
 
-  }).catch((e: unknown): HighlightResult<{ id: string; archivedAt: null }> => { return { ok: false, data: null, errorKind: 'network_unreachable', message: e instanceof Error ? e.message : 'Network error' }; });
+  }).catch((e: unknown): HighlightResult<{ id: string; archivedAt: null }> => { return { ok: false, data: null, errorKind: 'network_unreachable', message: e instanceof Error ? e.message : tr('common.networkError') }; });
 }
 
 /**
@@ -570,7 +570,7 @@ export async function unarchiveHighlight(
 export async function fetchArchivedHighlights(): Promise<HighlightResult<Highlight[]>> {
   return withServiceRequest<HighlightResult<Highlight[]>>(async (request) => {
     if (!isSupabaseConfigured || !apiBase()) {
-      return { ok: false, data: null, errorKind: 'config_error', message: 'Backend not configured' };
+      return { ok: false, data: null, errorKind: 'config_error', message: tr('stories.backendNotConfigured') };
     }
     const token = await request.token(freshToken);
     if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
@@ -587,7 +587,7 @@ export async function fetchArchivedHighlights(): Promise<HighlightResult<Highlig
       return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
     }
 
-  }).catch((e: unknown): HighlightResult<Highlight[]> => { return { ok: false, data: null, errorKind: 'network_unreachable', message: e instanceof Error ? e.message : 'Network error' }; });
+  }).catch((e: unknown): HighlightResult<Highlight[]> => { return { ok: false, data: null, errorKind: 'network_unreachable', message: e instanceof Error ? e.message : tr('common.networkError') }; });
 }
 
 /* ============================================================================
@@ -647,7 +647,7 @@ export async function fetchHighlightSources(
 ): Promise<HighlightResult<HighlightSource[]>> {
   return withServiceRequest<HighlightResult<HighlightSource[]>>(async (request) => {
     if (!isSupabaseConfigured || !apiBase()) {
-      return { ok: false, data: null, errorKind: 'config_error', message: 'Backend not configured' };
+      return { ok: false, data: null, errorKind: 'config_error', message: tr('stories.backendNotConfigured') };
     }
     const token = await request.token(freshToken);
     if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
@@ -675,7 +675,7 @@ export async function fetchHighlightSources(
       return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
     }
 
-  }).catch((e: unknown): HighlightResult<HighlightSource[]> => { return { ok: false, data: null, errorKind: 'network_unreachable', message: e instanceof Error ? e.message : 'Network error' }; });
+  }).catch((e: unknown): HighlightResult<HighlightSource[]> => { return { ok: false, data: null, errorKind: 'network_unreachable', message: e instanceof Error ? e.message : tr('common.networkError') }; });
 }
 
 export async function reportHighlight(highlightId: string, reason: string): Promise<HighlightResult<null>> {
@@ -696,7 +696,7 @@ export async function reportHighlight(highlightId: string, reason: string): Prom
       return { ok: false, data: null, errorKind: 'db_error' };
     }
 
-  }).catch((e: unknown): HighlightResult<null> => { return { ok: false, data: null, errorKind: 'network_unreachable', message: e instanceof Error ? e.message : 'Network error' }; });
+  }).catch((e: unknown): HighlightResult<null> => { return { ok: false, data: null, errorKind: 'network_unreachable', message: e instanceof Error ? e.message : tr('common.networkError') }; });
 }
 
 export interface HighlightFeedUser {
@@ -764,7 +764,7 @@ export async function fetchFollowingHighlightsFeed(cursor: string | null = null)
       return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown', nextCursor: null };
     }
 
-  }).catch((e: unknown): HighlightFeedResult => { return { ok: false, data: null, nextCursor: null, errorKind: 'network_unreachable', message: e instanceof Error ? e.message : 'Network error' }; });
+  }).catch((e: unknown): HighlightFeedResult => { return { ok: false, data: null, nextCursor: null, errorKind: 'network_unreachable', message: e instanceof Error ? e.message : tr('common.networkError') }; });
 }
 
 /**

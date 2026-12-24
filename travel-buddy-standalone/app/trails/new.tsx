@@ -16,18 +16,18 @@ import { firstParam } from '../../src/lib/routeParams.ts';
 import { TrailCreateForm } from '../../src/features/discovery/trails/TrailCreateForm.tsx';
 import { ds } from '../../src/features/discovery/shared/discoveryStyles.ts';
 import { useFeatureFlags } from '../../src/context/FeatureFlagsContext.tsx';
-import { color, space } from '../../src/theme/tokens';
+import { color, space } from '../../src/theme/tokens'; import { tr } from '../../src/i18n/index.ts';
 
 export default function NewTrailScreen() {
   const params = useLocalSearchParams<{ destination?: string | string[] }>();
   const { isEnabled, loading } = useFeatureFlags();
   return (
     <View style={s.root}>
-      <AppHeader variant="detail" title="Start a Trail" onBack={router.back} />
+      <AppHeader variant="detail" title={tr('gems.startATrail')} onBack={router.back} />
       {loading ? (
         <ActivityIndicator style={{ margin: space.xl }} color={color.signal} testID="trail-create-flags-loading" />
       ) : !isEnabled('trail_creation_enabled') ? (
-        <Text style={ds.notice} testID="trail-create-off">Starting a Trail isn&apos;t available yet.</Text>
+        <Text style={ds.notice} testID="trail-create-off">{tr('gems.startingTrailIsntAvailableYet')}</Text>
       ) : (
         <TrailCreateForm
           initialDestination={firstParam(params.destination) ?? null}

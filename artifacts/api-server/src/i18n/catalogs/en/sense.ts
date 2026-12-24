@@ -1,0 +1,35 @@
+/** Compass Sense nudges. Stored in English (compass_sense_nudges) and translated when the list is read: i18n/stored.ts. */
+export const sense = {
+  // {min} is a number of minutes. English writes the unit in the sentence; elsewhere the value brings its unit, whose form depends on the number (i18n/format.ts).
+  eventSoon: "Saved event starting soon",
+  eventSoonBody: "{event} starts at {time} UTC.",
+  leaveEarlier: "Leave earlier to make your next stop",
+  leaveEarlierBody: "Travel to {place} takes longer than the time left — head out about {min} min earlier.",
+  leaveEarlierNext: "Travel to your next stop takes longer than the time left — head out about {min} min earlier.",
+  rainToday: "Rain expected in {city} today",
+  rainTodayBody: "{summary} with {mm} mm forecast — your plans today may need an indoor backup.",
+  clearSkies: "Clear skies in {city}",
+  clearSkiesBody: "{summary}, {low}–{high}°C — a good window for today's plans.",
+  meetupCancelled: "A meetup you joined was cancelled",
+  meetupConfirmed: "Your meetup is confirmed",
+  meetupCancelledBody: "{meetup} is now cancelled.",
+  meetupConfirmedBody: "{meetup} is now confirmed.",
+  freeBlock: "You have a free block today",
+  freeBlockRest: "Nothing on your plan for the rest of today — want ideas nearby?",
+  freeBlockHours: { other: "Nothing on your plan for about {count} hours — want ideas nearby?" },
+  // Where a nudge comes from
+  fromListing: "Event time from the host's listing",
+  fromRoute: "Based on your route's planned times and travel legs",
+  fromForecast: "Open-Meteo forecast for today",
+  fromMeetup: "Meetup status change from the organiser",
+  fromGaps: "Inferred from gaps in your trip plan",
+  // During a live session (compass/CompassLiveEngine.ts)
+  nextUp: "Next up on your plan",
+  nextUpBody: "{item} starts in about {min} min.",
+  aheadOfSchedule: "You're ahead of schedule",
+  aheadOfScheduleBody: "About {min} min until {item} — room for a detour nearby.",
+  headingBack: "Heading back soon?",
+  headingBackBody: "It's getting late — want a hand planning a safe way back?",
+  fromPlan: "From your trip plan's scheduled times",
+  fromClock: "Based on the current time during your live session",
+} as const;

@@ -23,15 +23,15 @@ import {
   type ModerationReport,
   type ModerationCategory,
   type ModerationSubjectType,
-} from '../../../src/services/moderation';
+} from '../../../src/services/moderation'; import { codeText, formatDate, justNow, formatAgo, tr } from '../../../src/i18n/index.ts';
 
 // ── Status chip ───────────────────────────────────────────────────────────────
 
 const STATUS_CHIP: Record<string, { label: string; bg: string; fg: string }> = {
-  open:       { label: 'Under review',  bg: '#EFF6FF', fg: '#2563EB' },
-  reviewing:  { label: 'Reviewing',     bg: '#FEF9C3', fg: '#854D0E' },
-  actioned:   { label: 'Actioned',      bg: '#DCFCE7', fg: '#166534' },
-  dismissed:  { label: 'Dismissed',     bg: '#F3F4F6', fg: '#6B7280' },
+  open:       { label: tr('profile.underReview2'),  bg: '#EFF6FF', fg: '#2563EB' },
+  reviewing:  { label: tr('profile.reviewing'),     bg: '#FEF9C3', fg: '#854D0E' },
+  actioned:   { label: tr('profile.actioned'),      bg: '#DCFCE7', fg: '#166534' },
+  dismissed:  { label: tr('profile.dismissed'),     bg: '#F3F4F6', fg: '#6B7280' },
 };
 
 function StatusChip({ status }: { status: string }) {
@@ -49,23 +49,23 @@ function timeAgo(iso: string): string {
   const ms = Date.now() - new Date(iso).getTime();
   if (!isFinite(ms)) return '—';
   const secs = Math.max(0, Math.floor(ms / 1000));
-  if (secs < 60) return 'Just now';
+  if (secs < 60) return justNow('alone');
   const m = Math.floor(secs / 60);
-  if (m < 60) return `${m}m ago`;
+  if (m < 60) return formatAgo(m, 'minute');
   const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ago`;
+  if (h < 24) return formatAgo(h, 'hour');
   const d = Math.floor(h / 24);
-  if (d < 30) return `${d}d ago`;
-  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  if (d < 30) return formatAgo(d, 'day');
+  return formatDate(iso, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 // ── Report row ────────────────────────────────────────────────────────────────
 
 function ReportRow({ report }: { report: ModerationReport }) {
   'use no memo'; const subjectLabel = MODERATION_SUBJECT_LABELS[report.subject_type as ModerationSubjectType]
-    ?? report.subject_type;
+    ?? codeText(report.subject_type);
   const categoryLabel = MODERATION_CATEGORY_LABELS[report.category as ModerationCategory]
-    ?? report.category;
+    ?? codeText(report.category);
 
   return (
     <View style={sx.row}>
@@ -95,17 +95,17 @@ export default function YourReportsScreen() {
       if (!alive) return;
       setLoading(false);
       if (res.ok) setReports(res.reports);
-      else setError(res.error ?? 'Could not load reports');
+      else setError(res.error ?? tr('profile.couldNotLoadReports'));
     })();
     return () => { alive = false; };
   }, []);
 
   return (
     <SettingsScreen
-      title="Your Reports"
-      subtitle="Reports you've submitted for review"
+      title={tr('profile.yourReports')}
+      subtitle={tr('profile.reportsYouveSubmittedReview')}
     >
-      <SettingsSection title="Report history">
+      <SettingsSection title={tr('profile.reportHistory')}>
         {loading ? (
           <View style={sx.center}><ActivityIndicator color={PP.ink} /></View>
         ) : error ? (
@@ -113,7 +113,7 @@ export default function YourReportsScreen() {
         ) : reports.length === 0 ? (
           <View style={sx.center}>
             <Flag size={28} color={PP.inkMuted} />
-            <Text style={sx.emptyText}>No reports submitted.</Text>
+            <Text style={sx.emptyText}>{tr('profile.noReportsSubmitted')}</Text>
           </View>
         ) : (
           <FlatList
@@ -153,7 +153,7 @@ const sx = StyleSheet.create({
     alignItems: 'center',
     gap: space.sm,
     flex: 1,
-    paddingRight: space.sm,
+    paddingEnd: space.sm,
   },
   rowTitle: { ...t.small, fontWeight: '600', color: PP.ink },
   rowDate:  { ...t.small, color: PP.inkMuted, marginTop: 2 },

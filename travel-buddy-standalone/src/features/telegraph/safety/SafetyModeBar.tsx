@@ -33,7 +33,7 @@ import { showAlert } from '../../../lib/showAlert.ts';
 import { captureObservedOwnerSnapshot, currentAccountKey } from '../../../services/observedOwnerSnapshot.ts';
 import { ANONYMOUS_VIEWER } from '../../../services/discoveryViewerScope.ts';
 import { NEED_HELP_EMERGENCY } from '../../../components/circle/needHelpCopy.ts';
-import { sendTypedMessage } from '../kinds/kindsApi.ts';
+import { sendTypedMessage } from '../kinds/kindsApi.ts'; import { OWN_WORDS } from '../kinds/ownWords.ts';
 import { alreadyThere } from '../kinds/otherShares.ts';
 import { EmergencyHelpSheet } from '../../../components/safeReturn/EmergencyHelpSheet.tsx';
 import { SafeReturnSetupSheet } from '../../../components/safeReturn/SafeReturnSetupSheet.tsx';
@@ -43,11 +43,11 @@ import {
   fetchSafetyMode,
   isSafetyRaised,
   type SafetyModeResponse,
-} from './safetyModeApi.ts';
+} from './safetyModeApi.ts'; import { tr } from '../../../i18n/index.ts';
 
 export const EMERGENCY_CONTACTS_ROUTE = '/profile/edit/emergency-contacts';
 
-const STATUS_UNCONFIRMED = 'We could not confirm your status. Check the conversation before sending it again.';
+const STATUS_UNCONFIRMED = tr('telegraph.weCouldNotConfirmStatusCheckConversation2');
 
 /** Either mark says that a status may be in the chat. Every other answer is a refusal, given before anything was stored. */
 const mayBeInChat = (failed: { error: string; unconfirmed?: true }) => failed.unconfirmed === true || failed.error === 'unconfirmed';
@@ -61,8 +61,8 @@ const mayBeInChat = (failed: { error: string; unconfirmed?: true }) => failed.un
 function tellHelpAfterLogin(account: string | undefined, unconfirmed: boolean) {
   const viewer = currentAccountKey();
   if (viewer !== account && viewer !== ANONYMOUS_VIEWER && viewer !== undefined) return;
-  const outcome = unconfirmed ? 'we could not confirm your request for help' : 'your request for help was not sent';
-  showAlert('Request for help', `Your sign-in changed and ${outcome}. Contact someone you trust directly.\n\n${NEED_HELP_EMERGENCY}`,
+  const told = { needHelpEmergency: NEED_HELP_EMERGENCY };
+  showAlert(tr('telegraph.requestForHelp'), unconfirmed ? tr('telegraph.helpNotConfirmedSignInChanged', told) : tr('telegraph.helpNotSentSignInChanged', told),
     undefined, { account: account ?? null });
 }
 
@@ -86,7 +86,7 @@ export interface SafetyModeBarProps {
    * nothing up (re-verification R2 — in a group, "Someone asked for help" left
    * everybody asking who).
    */
-  senderLabel?: (userId: string) => string | null; /** A status may be in the chat although no answer said so: read the chat again. */ onUnconfirmed?: () => void;
+  senderLabel?: (userId: string) => string | null; /** Who reads this: what they said themselves is worded as theirs. */ viewerId?: string | null; /** A status may be in the chat although no answer said so: read the chat again. */ onUnconfirmed?: () => void;
 }
 
 export function SafetyModeBar(props: SafetyModeBarProps) {
@@ -120,7 +120,7 @@ function SafetyBarWithSheets(props: SafetyModeBarProps) {
           router.push(EMERGENCY_CONTACTS_ROUTE);
         }}
       />
-      <SafeReturnSetupSheet {...sheet} suggestionReason="Someone in this conversation raised a safety concern." />
+      <SafeReturnSetupSheet {...sheet} suggestionReason={tr('telegraph.someoneConversationRaisedSafetyConcern')} />
     </>
   );
 }
@@ -144,7 +144,7 @@ function ConversationSafetyBar({
   onBlockOrReport,
   onLocationScope,
   onModeChange,
-  senderLabel,
+  senderLabel, viewerId = null,
   onUnconfirmed,
   onEmergencyHelp,
   onSafeReturn,
@@ -214,7 +214,7 @@ function ConversationSafetyBar({
         try {
           result = await sendTypedMessage(threadId, 'SAFETY', {
             kind,
-            label: kind === 'check_in' ? "I'm OK" : 'I need help',
+            label: kind === 'check_in' ? OWN_WORDS.imOk : OWN_WORDS.needHelp,
           });
         } catch {
           result = { ok: false, error: 'unconfirmed', unconfirmed: true, message: STATUS_UNCONFIRMED };
@@ -228,16 +228,16 @@ function ConversationSafetyBar({
           if (!result.data.idempotentReplay) return;
         }
         // An earlier press had arrived after all: nothing was sent now, which must not look like a second call.
-        const arrived = result.ok ? alreadyThere(result.data.createdAt, kind === 'check_in' ? '"I\'m OK"' : '"I need help"') : null;
+        const arrived = result.ok ? alreadyThere(result.data.createdAt, kind === 'check_in' ? tr('telegraph.imOk2') : tr('telegraph.iNeedHelp2')) : null;
         const unconfirmed = result.ok || mayBeInChat(result);
         // The words of a lost connection say nothing about the status, so an uncertain one has its own.
-        const message = arrived ?? (result.ok || unconfirmed ? STATUS_UNCONFIRMED : result.message ?? 'Your status was not sent.');
+        const message = arrived ?? (result.ok || unconfirmed ? STATUS_UNCONFIRMED : result.message ?? tr('telegraph.yourStatusNotSent'));
         if (unconfirmed && active.current) onUnconfirmed?.();
         const failed = {
           text: message,
-          help: kind !== 'need_help' ? null : arrived ? `Your request for help was already in the conversation. ${arrived}` : unconfirmed
-            ? 'We could not confirm your request for help. Check the conversation to see whether it was sent.'
-            : 'Your request for help was not sent.',
+          help: kind !== 'need_help' ? null : arrived ? tr('telegraph.yourRequestHelpAlreadyConversation', { arrived }) : unconfirmed
+            ? tr('telegraph.weCouldNotConfirmRequestHelpCheck')
+            : tr('telegraph.yourRequestHelpNotSent'),
         };
         // A late failure must reach the sender without exposing the previous
         // thread's details in another conversation or offering an automatic retry.
@@ -245,10 +245,10 @@ function ConversationSafetyBar({
         const inBar = here && visible.current;
         const byDialog = failed.help !== null && login !== null && (!inBar || covered.current || isTimerDialogOpen());
         if (byDialog) {
-          showAlert('Request for help', here ? failed.help! : arrived
-            ? 'Your request for help had already arrived in the earlier conversation, so nothing new was sent. Return there to send it once more.' : unconfirmed
-            ? 'We could not confirm your request for help. Check the earlier conversation before sending it again.'
-            : 'Your request for help was not sent. Return to the earlier conversation to try again.');
+          showAlert(tr('telegraph.requestForHelp'), here ? failed.help! : arrived
+            ? tr('telegraph.yourRequestHelpHadAlreadyArrivedEarlier') : unconfirmed
+            ? tr('telegraph.weCouldNotConfirmRequestHelpCheck2')
+            : tr('telegraph.yourRequestHelpNotSentReturnEarlier'));
         }
         // Kept in its own conversation as well: on Android a later dialog replaces this one, read or not.
         if (inBar || (byDialog && active.current)) setStatusError(failed);
@@ -272,8 +272,8 @@ function ConversationSafetyBar({
       <Text style={styles.reason}>{SAFE_RETURN_CHECKING}</Text>
     </View>
   ) : null;
-  const emergencyHelp = <Chip key="OFFICIAL_HELP" id="OFFICIAL_HELP" label="Emergency help" styles={styles} attention onPress={onEmergencyHelp} />;
-  const safeReturn = <Chip key="ROUTE_OR_RETURN" id="ROUTE_OR_RETURN" label="Safe Return" styles={styles} disabled={safeReturnChecking} onPress={onSafeReturn} />;
+  const emergencyHelp = <Chip key="OFFICIAL_HELP" id="OFFICIAL_HELP" label={tr('telegraph.emergencyHelp')} styles={styles} attention onPress={onEmergencyHelp} />;
+  const safeReturn = <Chip key="ROUTE_OR_RETURN" id="ROUTE_OR_RETURN" label={tr('telegraph.safeReturn')} styles={styles} disabled={safeReturnChecking} onPress={onSafeReturn} />;
 
   if (!data || !raised) {
     // A call for help that did not go out stays said after the bar goes, until it is dismissed.
@@ -284,8 +284,8 @@ function ConversationSafetyBar({
         <View style={styles.row}>
           {emergencyHelp}
           {safeReturn}
-          <Pressable accessibilityRole="button" accessibilityLabel="Dismiss" onPress={() => setStatusError(null)} style={styles.chip}>
-            <Text style={styles.chipText}>Dismiss</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('common.dismiss')} onPress={() => setStatusError(null)} style={styles.chip}>
+            <Text style={styles.chipText}>{tr('common.dismiss')}</Text>
           </Pressable>
         </View>
         {waiting}
@@ -298,13 +298,13 @@ function ConversationSafetyBar({
     switch (id) {
       case 'TRUSTED_CONTACT':
         controls.push(
-          <Chip key={id} id={id} label="Trusted contacts" styles={styles} onPress={() => router.push(EMERGENCY_CONTACTS_ROUTE)} />,
+          <Chip key={id} id={id} label={tr('telegraph.trustedContacts')} styles={styles} onPress={() => router.push(EMERGENCY_CONTACTS_ROUTE)} />,
         );
         break;
       case 'CURRENT_STATUS':
         controls.push(
-          <Chip key={`${id}-ok`} id={`${id}-ok`} label="I'm OK" styles={styles} disabled={statusBusy} onPress={() => void postStatus('check_in')} />,
-          <Chip key={`${id}-help`} id={`${id}-help`} label="I need help" styles={styles} attention disabled={statusBusy} onPress={() => void postStatus('need_help')} />,
+          <Chip key={`${id}-ok`} id={`${id}-ok`} label={tr('telegraph.imOk')} styles={styles} disabled={statusBusy} onPress={() => void postStatus('check_in')} />,
+          <Chip key={`${id}-help`} id={`${id}-help`} label={tr('telegraph.iNeedHelp')} styles={styles} attention disabled={statusBusy} onPress={() => void postStatus('need_help')} />,
         );
         break;
       case 'OFFICIAL_HELP':
@@ -314,13 +314,13 @@ function ConversationSafetyBar({
         controls.push(safeReturn);
         break;
       case 'CALL':
-        if (onCall) controls.push(<Chip key={id} id={id} label="Call" styles={styles} onPress={onCall} />);
+        if (onCall) controls.push(<Chip key={id} id={id} label={tr('telegraph.call')} styles={styles} onPress={onCall} />);
         break;
       case 'BLOCK_OR_REPORT':
-        if (onBlockOrReport) controls.push(<Chip key={id} id={id} label="Block or report" styles={styles} onPress={onBlockOrReport} />);
+        if (onBlockOrReport) controls.push(<Chip key={id} id={id} label={tr('telegraph.blockOrReport')} styles={styles} onPress={onBlockOrReport} />);
         break;
       case 'LOCATION_SCOPE':
-        if (onLocationScope) controls.push(<Chip key={id} id={id} label="Share where you are" styles={styles} onPress={onLocationScope} />); // T106: opens the time-limited scope sheet
+        if (onLocationScope) controls.push(<Chip key={id} id={id} label={tr('telegraph.shareWhereYouAre')} styles={styles} onPress={onLocationScope} />); // T106: opens the time-limited scope sheet
         break;
       default:
         // Unknown to this build: skipped, never guessed at.
@@ -328,13 +328,13 @@ function ConversationSafetyBar({
     }
   }
 
-  const who = data.raisedBy ? senderLabel?.(data.raisedBy) ?? null : null;
+  const who = data.raisedBy ? senderLabel?.(data.raisedBy) ?? null : null, mine = viewerId !== null && data.raisedBy === viewerId;
   const title =
     data.mode === 'SAFETY_EVENT'
-      ? `${who ?? 'Someone'} asked for help`
-      : who
-        ? `Safety heads-up from ${who === 'You' ? 'you' : who}`
-        : 'Safety heads-up';
+      ? mine ? tr('telegraph.youAskedForHelp') : tr('telegraph.askedForHelp', { who: who ?? tr('common.someone') })
+      : mine ? tr('telegraph.safetyHeadsUpFromYou') : who
+        ? tr('telegraph.safetyHeadsUpFrom', { who })
+        : tr('telegraph.safetyHeadsUp');
 
   return (
     <View style={styles.wrap} testID="telegraph-safety-mode-bar" accessibilityRole="summary">
@@ -382,8 +382,8 @@ function makeStyles(p: TelegraphPalette) {
     // §11.1: the attention colour is RESERVED for safety. This is safety.
     wrap: {
       backgroundColor: p.surfaceRaised,
-      borderLeftWidth: 3,
-      borderLeftColor: p.attention,
+      borderStartWidth: 3,
+      borderStartColor: p.attention,
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: p.hairline,
       paddingHorizontal: space.lg,

@@ -19,7 +19,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X, Compass } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -37,7 +37,7 @@ export function WhyThisSheet({ visible, explanation, onClose, footnote }: WhyThi
 
   const displayText =
     explanation?.trim() ||
-    'This appeared because it matches your travel preferences and recent activity.';
+    tr('media.thisAppearedBecauseMatchesTravelPreferences');
 
   return (
     <Modal
@@ -59,9 +59,9 @@ export function WhyThisSheet({ visible, explanation, onClose, footnote }: WhyThi
         <View style={s.header}>
           <View style={s.headerLeft}>
             <Compass size={20} color={color.deep} strokeWidth={1.8} />
-            <Text style={s.title}>Why am I seeing this?</Text>
+            <Text style={s.title}>{tr('media.whyAmISeeing')}</Text>
           </View>
-          <Pressable onPress={onClose} style={s.closeBtn} hitSlop={8} accessibilityLabel="Close">
+          <Pressable onPress={onClose} style={s.closeBtn} hitSlop={8} accessibilityLabel={tr('common.close')}>
             <X size={20} color={color.mute} strokeWidth={1.8} />
           </Pressable>
         </View>
@@ -78,7 +78,7 @@ export function WhyThisSheet({ visible, explanation, onClose, footnote }: WhyThi
           <View style={s.divider} />
 
           <Text style={s.footnote}>{footnote ?? (<>
-            Your feed is shaped by your travel interests, the places you've explored, and creators you engage with. We never use your exact location to rank content.
+            {tr('media.yourFeedShapedTravelInterestsPlaces')}
           </>)}</Text>
         </ScrollView>
       </View>

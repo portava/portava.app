@@ -7,9 +7,9 @@ import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../
 import { askedAbout, canClose, cancelTrailPayment, closeTrailPayment, correctReturnedByHand, findTrailPayments, isCaseReference, isPromised, listReturnedByHand, listTrailPayments, ownMoney, reasonsOf, promisedElse, recordReturnedByHand, recordSameMoney, sameAs, standsAs, wentUnnamed, type OpenTrailPayment, type ReturnedByHand, type TrailRefund } from '../../src/services/adminTrailPayments.ts';
 import { useSession } from '../../src/context/SessionContext';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
-import { displayAmount, minorAmount } from '../../src/features/eventMenu/api.ts';
+import { minorAmount, moneyText } from '../../src/features/eventMenu/api.ts';
 import { newClientEventId } from '../../src/services/clientEventId.ts';
-import { AdminButton, AdminEmpty, AdminError, AdminHeader, AdminLoading, adminStyles as a } from '../../src/components/admin/AdminConsoleParts';
+import { AdminButton, AdminEmpty, AdminError, AdminHeader, AdminLoading, adminStyles as a } from '../../src/components/admin/AdminConsoleParts'; import { formatDateTime } from '../../src/i18n/index.ts';
 
 type Load = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; rows: OpenTrailPayment[]; next: string | null };
 type Again = { warns: string; label: string; press: () => void };
@@ -19,7 +19,7 @@ type Session = { owner: MessagingOwnerRequest; isCurrent: () => boolean };
 type Actions = {
   cancel(row: OpenTrailPayment): void; close(row: OpenTrailPayment, byHand: number, promised?: string): void; record(row: OpenTrailPayment, minor: number, credit?: string | null, more?: { already_sent?: true; whole?: true }): void; same(row: OpenTrailPayment, credit: string, as: string | null, smaller?: boolean): void;
 };
-const money = (minor: number, currency: string) => `${currency} ${displayAmount(minor, currency)}`;
+const money = moneyText;
 /** The amount in minor units, or null while it is not one. Never more than was charged. */
 const amountOf = (text: string, row: OpenTrailPayment) => {
   try { const minor = minorAmount(text, row.currency); return minor > 0 && minor <= row.amount ? minor : null; } catch { return null; }
@@ -187,12 +187,12 @@ function TrailPaymentQueue({ operator }: { operator: MessagingOwnerRequest }) {
           return (
             <View key={row.entry} style={a.card} testID={`trail-return-${row.entry}`}>
               <Text style={a.cardTitle}>{row.provider} · {row.answer === 'sent' ? `${money(row.amount, row.currency)} sent back by hand` : row.answer === 'nothing' ? 'None of what went back was for a refund or credit' : row.same_as === null ? `${money(row.covers, row.currency)} that went back without a name was for a refund or credit` : 'A refund is the same money as another one'}</Text>
-              <Text style={a.meta}>Case {row.case}, recorded {new Date(row.recorded_at).toLocaleString()}</Text>
+              <Text style={a.meta}>Case {row.case}, recorded {formatDateTime(row.recorded_at)}</Text>
               <Text style={a.mono} selectable>Payment {row.instruction}</Text>
               <Text style={a.mono} selectable>Payer {row.payer}</Text>
               {row.credit !== null && <Text style={a.mono} selectable>For {row.credit}</Text>}
               {row.same_as !== null && <Text style={a.mono} selectable>Same as {row.same_as}</Text>}
-              {row.corrected_at ? <Text style={a.formError}>Corrected {new Date(row.corrected_at).toLocaleString()}, case {row.corrected_case}. It counts no longer.</Text> : <>
+              {row.corrected_at ? <Text style={a.formError}>Corrected {formatDateTime(row.corrected_at)}, case {row.corrected_case}. It counts no longer.</Text> : <>
                 <TextInput style={a.input} accessibilityLabel="Case reference for the correction" placeholder="Case reference for the correction" autoCapitalize="none" autoCorrect={false} value={reference} editable={!busy}
                   onChangeText={value => setCases(old => ({ ...old, [row.entry]: value }))} testID={`trail-return-case-${row.entry}`} />
                 <AdminButton label="This entry is wrong" disabled={busy || !isCaseReference(reference.trim())} testID={`trail-return-correct-${row.entry}`} onPress={() => void correct(row)} />
@@ -230,7 +230,7 @@ function PaymentCard({ row, busy, does, reference, onReference, amount, onAmount
       <Text style={a.mono} selectable>Payment {row.instruction}</Text>
       <Text style={a.mono} selectable>Trip {row.trip}</Text>
       <Text style={a.mono} selectable>Payer {row.payer}</Text>
-      <Text style={a.meta}>{row.last_verified ? `The processor last said “${row.last_verified.state.replace(/_/g, ' ')}”, ${new Date(row.last_verified.at).toLocaleString()}` : 'The processor has not confirmed this payment yet'}
+      <Text style={a.meta}>{row.last_verified ? `The processor last said “${row.last_verified.state.replace(/_/g, ' ')}”, ${formatDateTime(row.last_verified.at)}` : 'The processor has not confirmed this payment yet'}
         {row.release_tries ? ` · Release tried ${row.release_tries} times` : ''}</Text>
       {row.taken && row.dispute_open && <Text style={a.meta}>Do not send any money before the bank has decided. The case can be closed after that.</Text>}
       {row.taken && row.refund_unanswered && <Text style={a.meta}>Close the case before you send this money back yourself. Until then the refund is sent again automatically. After closing, wait a few minutes and look at the card processor. Send money only if the refund did not go through there.</Text>}

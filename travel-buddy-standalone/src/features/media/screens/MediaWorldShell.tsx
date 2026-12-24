@@ -41,7 +41,7 @@ import { MediaWorldScreen } from './MediaWorldScreen.tsx';
 import { MediaPlacesScreen } from './MediaPlacesScreen.tsx';
 import { MediaExperiencesScreen } from './MediaExperiencesScreen.tsx';
 import { MediaPeopleScreen } from './MediaPeopleScreen.tsx';
-import { MyWorldMediaScreen } from './MyWorldMediaScreen.tsx';
+import { MyWorldMediaScreen } from './MyWorldMediaScreen.tsx'; import { tr } from '../../../i18n/index.ts';
 
 export interface MediaWorldShellProps {
   /** Coarse location inputs for the World projection (place-level only). */
@@ -111,7 +111,7 @@ function MediaWorldShellInner({ cityId, cityName: cityNameProp = null, lat, lng,
     <SafeAreaView style={styles.safe} edges={['top']}>
       {headerAccessory}
       <MediaWorldHeader
-        contextLabel={nav.lens === 'now' ? 'Around you now' : lensDef(nav.lens).label}
+        contextLabel={nav.lens === 'now' ? tr('map.aroundYouNow') : lensDef(nav.lens).label}
         cityName={cityName}
         asOfLabel={asOf}
         onSearch={() => router.push('/media-search' as never)}
@@ -246,4 +246,4 @@ const styles = StyleSheet.create({
  * never GPS (api-server lib/mediaRankingSignals.ts `locationTerm`).
  */
 const WORLD_WHY_FOOTNOTE =
-  "World picks are shaped by what you've said you want, the trips you're on, places you've saved, people you follow, and how fresh and useful a perspective is. Where you are means your trip's destination — never your exact location.";
+  tr('map.worldPicksShapedWhatYouveSaidWant');

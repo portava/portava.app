@@ -49,7 +49,7 @@
  * generic card at 200 instead.
  */
 
-import { mayShowCollectedStamps } from "../services/passport/PassportPrivacyGuard.js";
+import { mayShowCollectedStamps } from "../services/passport/PassportPrivacyGuard.js"; import { visitorLocale, tr, type MessageKey, type ServerLocale } from "../i18n/index.js"; import { isRtlLocale } from "../i18n/locale.js";
 import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { getServiceClient } from "../lib/supabase.js";
@@ -165,7 +165,7 @@ router.get("/.well-known/assetlinks.json", (_req, res) => {
 // ── Share landing pages ──────────────────────────────────────────────────────
 
 interface SharePageData {
-  title: string;
+  title: string; /** Of the visitor (visitorLocale). */ locale: ServerLocale;
   description: string;
   pageUrl: string;
   imageUrl: string;
@@ -184,9 +184,9 @@ function buildSharePageHtml(d: SharePageData): string {
   const safeUrl = escapeHtml(d.pageUrl);
   const safeImage = escapeHtml(d.imageUrl);
   const safeDeepLink = escapeHtml(d.deepLink);
-  const robots = d.noindex ? '<meta name="robots" content="noindex, nofollow"/>' : "";
+  const say = (key: MessageKey) => escapeHtml(tr(d.locale, key)); const robots = d.noindex ? '<meta name="robots" content="noindex, nofollow"/>' : "";
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="${d.locale}" dir="${isRtlLocale(d.locale) ? "rtl" : "ltr"}">
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
@@ -208,7 +208,7 @@ ${robots}
 <style>
   body{margin:0;font-family:Georgia,serif;background:#0E1B31;color:#F5EFE0;display:flex;min-height:100vh;align-items:center;justify-content:center}
   .card{max-width:420px;margin:24px;padding:40px 32px;border:2px solid #C9A227;background:#152642;text-align:center}
-  .kicker{letter-spacing:6px;font-size:12px;color:#C9A227;margin-bottom:6px}
+  .kicker{letter-spacing:6px;font-size:12px;color:#C9A227;margin-bottom:6px}[dir=rtl] .kicker{letter-spacing:0}
   h1{font-size:26px;margin:10px 0 6px}
   p{opacity:.8;font-size:15px;line-height:1.5}
   a.btn{display:inline-block;margin-top:18px;padding:12px 28px;background:#C9A227;color:#152642;text-decoration:none;font-weight:bold}
@@ -217,27 +217,27 @@ ${robots}
 </head>
 <body>
 <div class="card">
-  <div class="kicker">${escapeHtml(d.kicker ?? `${APP_NAME.toUpperCase()} · PASSPORT`)}</div>
+  <div class="kicker">${d.kicker === undefined ? say("sharePages.passportKicker") : escapeHtml(d.kicker)}</div>
   <h1>${safeTitle}</h1>
   <p>${safeDesc}</p>
-  <a class="btn" href="${safeDeepLink}">Open in ${escapeHtml(APP_NAME)}</a>
-  <p class="store">Don&#39;t have the app yet? Get ${escapeHtml(APP_NAME)} from the App Store or Google Play, then open this link again.</p>
+  <a class="btn" href="${safeDeepLink}">${say("sharePages.openInApp")}</a>
+  <p class="store">${say("sharePages.getApp")}</p>
 </div>
 </body>
 </html>`;
 }
 
-function send404Page(res: any): void {
-  res
+function send404Page(req: any, res: any): void { const locale = visitorLocale(req);
+  res.vary("Accept-Language")
     .status(404)
     .set({ "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" })
     .send(`<!DOCTYPE html>
-<html lang="en">
+<html lang="${locale}" dir="${isRtlLocale(locale) ? "rtl" : "ltr"}">
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <meta name="robots" content="noindex, nofollow"/>
-<title>Not found · ${escapeHtml(APP_NAME)}</title>
+<title>${escapeHtml(tr(locale, "sharePages.notFoundTitle"))}</title>
 <style>
   body{margin:0;font-family:Georgia,serif;background:#0E1B31;color:#F5EFE0;display:flex;min-height:100vh;align-items:center;justify-content:center}
   .card{max-width:420px;margin:24px;padding:40px 32px;border:2px solid #C9A227;background:#152642;text-align:center}
@@ -247,8 +247,8 @@ function send404Page(res: any): void {
 </head>
 <body>
 <div class="card">
-  <h1>Traveler not found</h1>
-  <p>This passport doesn&#39;t exist, or the link is out of date.</p>
+  <h1>${escapeHtml(tr(locale, "sharePages.notFound"))}</h1>
+  <p>${escapeHtml(tr(locale, "sharePages.notFoundAbout"))}</p>
 </div>
 </body>
 </html>`);
@@ -262,7 +262,7 @@ const shareHandler = asyncHandler(async (req: any, res: any) => {
     .trim()
     .replace(/[^a-z0-9_]/g, "");
   if (!username) {
-    send404Page(res);
+    send404Page(req, res);
     return;
   }
 
@@ -283,7 +283,7 @@ const shareHandler = asyncHandler(async (req: any, res: any) => {
     .maybeSingle();
 
   if (!profile) {
-    send404Page(res);
+    send404Page(req, res);
     return;
   }
 
@@ -298,8 +298,8 @@ const shareHandler = asyncHandler(async (req: any, res: any) => {
 
   const isPublic = visibility === "full" || visibility === "followers_only";
 
-  let title = `${APP_NAME} Passport`;
-  let description = "A traveler's passport of trips, stamps & postcards.";
+  const locale = visitorLocale(req); let title = tr(locale, "sharePages.passport");
+  let description = tr(locale, "sharePages.passportAbout");
   // The OG image endpoint enforces the same visibility rules server-side; for
   // non-public profiles point at a username-less generic render to avoid
   // cache confusion (same trick as serve.js).
@@ -312,18 +312,18 @@ const shareHandler = asyncHandler(async (req: any, res: any) => {
     const handle = ((profile as any).username as string | null) ?? username;
     const realName = ((profile as any).display_name as string | null) ?? ((profile as any).name as string | null);
     const name = truncateDisplayName(allowName && realName ? realName : `@${handle}`);
-    title = `${name} · ${APP_NAME} Passport`;
+    title = tr(locale, "sharePages.passportOf", { name });
     const bio = (((profile as any).bio as string | null) ?? "").trim();
-    description = bio ? bio.slice(0, 200) : `Check out @${handle}'s travel passport on ${APP_NAME}.`;
+    description = bio ? bio.slice(0, 200) : tr(locale, "sharePages.passportOfAbout", { handle: `@${handle}` });
     imageUrl = `${origin}/api/users/${encodeURIComponent(username)}/og-image.png`;
   }
 
-  res
+  res.vary("Accept-Language")
     .status(200)
     .set({ "Content-Type": "text/html; charset=utf-8", "Cache-Control": SHARE_PAGE_CACHE })
     .send(
       buildSharePageHtml({
-        title,
+        title, locale,
         description,
         pageUrl,
         imageUrl,
@@ -368,14 +368,14 @@ interface EntitySpec {
   webSegment: string;
   /** expo-router segment — the screen that renders this entity (all singular). */
   appSegment: string;
-  kicker: string;
+  kicker: MessageKey;
   /**
    * Single lookup against the entity's own table. MUST return null unless the
    * row is public to an anonymous viewer. Never throws — the caller treats a
    * throw as "unresolvable" anyway, but keeping it total makes that a backstop
    * rather than the mechanism.
    */
-  resolve: (sc: any, id: string) => Promise<ResolvedEntity | null>;
+  resolve: (sc: any, id: string, locale: ServerLocale) => Promise<ResolvedEntity | null>;
 }
 
 /** Collapse whitespace and cap length, for text pulled out of user content. */
@@ -401,8 +401,8 @@ const ENTITY_SPECS: EntitySpec[] = [
     // public feed uses (routes/posts.ts:1139-1141).
     webSegment: "posts",
     appSegment: "post",
-    kicker: `${APP_NAME.toUpperCase()} · POST`,
-    async resolve(sc, id) {
+    kicker: "sharePages.postKicker",
+    async resolve(sc, id, locale) {
       const { data } = await sc
         .from("posts")
         .select("content, visibility, status, post_status, deleted_at")
@@ -415,8 +415,8 @@ const ENTITY_SPECS: EntitySpec[] = [
       if (data.post_status !== "published") return null;
       const body = clamp(data.content, 200);
       return {
-        title: body ? `${clamp(body, 60)} · ${APP_NAME}` : `Post · ${APP_NAME}`,
-        description: body || `A post on ${APP_NAME}.`,
+        title: `${clamp(body, 60) || tr(locale, "sharePages.post")} · ${APP_NAME}`,
+        description: body || tr(locale, "sharePages.postAbout"),
       };
     },
   },
@@ -425,8 +425,8 @@ const ENTITY_SPECS: EntitySpec[] = [
     // owner left visibility=public on them.
     webSegment: "trips",
     appSegment: "trip",
-    kicker: `${APP_NAME.toUpperCase()} · TRIP`,
-    async resolve(sc, id) {
+    kicker: "sharePages.tripKicker",
+    async resolve(sc, id, locale) {
       const { data } = await sc
         .from("trips")
         .select("title, visibility, status, destination_city, destination_country, show_destination_city")
@@ -441,8 +441,8 @@ const ENTITY_SPECS: EntitySpec[] = [
         ? ""
         : joinPlace(data.destination_city, data.destination_country);
       return {
-        title: `${clamp(data.title, 60) || "Trip"} · ${APP_NAME}`,
-        description: where ? `A trip to ${where} on ${APP_NAME}.` : `A trip on ${APP_NAME}.`,
+        title: `${clamp(data.title, 60) || tr(locale, "sharePages.trip")} · ${APP_NAME}`,
+        description: where ? tr(locale, "sharePages.tripTo", { place: where }) : tr(locale, "sharePages.tripAbout"),
       };
     },
   },
@@ -458,8 +458,8 @@ const ENTITY_SPECS: EntitySpec[] = [
     // one most likely to be forwarded beyond the crew it was meant for.
     webSegment: "plan",
     appSegment: "plan",
-    kicker: `${APP_NAME.toUpperCase()} · PLAN`,
-    async resolve(sc, id) {
+    kicker: "sharePages.planKicker",
+    async resolve(sc, id, locale) {
       const { data } = await sc
         .from("trips")
         .select("title, visibility, status")
@@ -470,18 +470,18 @@ const ENTITY_SPECS: EntitySpec[] = [
       if (["draft", "cancelled", "archived"].includes(String(data.status))) return null;
       const title = clamp(data.title, 60);
       return {
-        title: title ? `Plan for ${title} · ${APP_NAME}` : `Trip plan · ${APP_NAME}`,
+        title: title ? tr(locale, "sharePages.planFor", { trip: title }) : tr(locale, "sharePages.plan"),
         description: title
-          ? `The day-by-day plan for ${title} on ${APP_NAME}.`
-          : `A trip plan on ${APP_NAME}.`,
+          ? tr(locale, "sharePages.planForAbout", { trip: title })
+          : tr(locale, "sharePages.planAbout"),
       };
     },
   },
   {
     webSegment: "event",
     appSegment: "event",
-    kicker: `${APP_NAME.toUpperCase()} · EVENT`,
-    async resolve(sc, id) {
+    kicker: "sharePages.eventKicker",
+    async resolve(sc, id, locale) {
       const { data } = await sc
         .from("events")
         .select("title, description, visibility, state, city, country, starts_at")
@@ -493,8 +493,8 @@ const ENTITY_SPECS: EntitySpec[] = [
       const where = joinPlace(data.city, data.country);
       const blurb = clamp(data.description, 200);
       return {
-        title: `${clamp(data.title, 60) || "Event"} · ${APP_NAME}`,
-        description: blurb || (where ? `An event in ${where} on ${APP_NAME}.` : `An event on ${APP_NAME}.`),
+        title: `${clamp(data.title, 60) || tr(locale, "sharePages.event")} · ${APP_NAME}`,
+        description: blurb || (where ? tr(locale, "sharePages.eventIn", { place: where }) : tr(locale, "sharePages.eventAbout")),
       };
     },
   },
@@ -504,8 +504,8 @@ const ENTITY_SPECS: EntitySpec[] = [
     // their id is a dead end (routes/placesCanonical.ts:125).
     webSegment: "place",
     appSegment: "place",
-    kicker: `${APP_NAME.toUpperCase()} · PLACE`,
-    async resolve(sc, id) {
+    kicker: "sharePages.placeKicker",
+    async resolve(sc, id, locale) {
       const { data } = await sc
         .from("places")
         .select("name, city, country_code, status, merged_into_place_id")
@@ -515,8 +515,8 @@ const ENTITY_SPECS: EntitySpec[] = [
       if (data.status !== "active" || data.merged_into_place_id) return null;
       const where = joinPlace(data.city, data.country_code);
       return {
-        title: `${clamp(data.name, 60) || "Place"} · ${APP_NAME}`,
-        description: where ? `${where} — on ${APP_NAME}.` : `A place on ${APP_NAME}.`,
+        title: `${clamp(data.name, 60) || tr(locale, "sharePages.place")} · ${APP_NAME}`,
+        description: where ? tr(locale, "sharePages.placeIn", { place: where }) : tr(locale, "sharePages.placeAbout"),
       };
     },
   },
@@ -525,8 +525,8 @@ const ENTITY_SPECS: EntitySpec[] = [
     // no viewer ⇒ published + public, everything else is invisible.
     webSegment: "memory",
     appSegment: "memory",
-    kicker: `${APP_NAME.toUpperCase()} · MEMORY`,
-    async resolve(sc, id) {
+    kicker: "sharePages.memoryKicker",
+    async resolve(sc, id, locale) {
       // §10: an anonymous preview publishes the Memory's place words to anyone,
       // so they take the owner's rung through the routes' three-state gate —
       // the column named only when the gate is definitely on, and an UNREADABLE
@@ -543,8 +543,8 @@ const ENTITY_SPECS: EntitySpec[] = [
       const where = joinPlace(place.city, place.country);
       const name = clamp(data.title, 60) || clamp(data.caption, 60);
       return {
-        title: `${name || "Memory"} · ${APP_NAME}`,
-        description: clamp(data.caption, 200) || (where ? `A memory from ${where}.` : `A memory on ${APP_NAME}.`),
+        title: `${name || tr(locale, "sharePages.memory")} · ${APP_NAME}`,
+        description: clamp(data.caption, 200) || (where ? tr(locale, "sharePages.memoryFrom", { place: where }) : tr(locale, "sharePages.memoryAbout")),
       };
     },
   },
@@ -553,8 +553,8 @@ const ENTITY_SPECS: EntitySpec[] = [
     // from an anonymous viewer, same as routes/stamps.ts:593-600.
     webSegment: "stamp",
     appSegment: "stamp",
-    kicker: `${APP_NAME.toUpperCase()} · STAMP`,
-    async resolve(sc, id) {
+    kicker: "sharePages.stampKicker",
+    async resolve(sc, id, locale) {
       const { data } = await sc
         .from("user_stamps")
         .select("title_override, visibility, is_revoked, city, country, stamp_definition_id, user_id, source_type, source_id, stamp_definitions(slug)")
@@ -578,10 +578,10 @@ const ENTITY_SPECS: EntitySpec[] = [
       const view = await readStampPresenceView(sc, [data as any]); if (!view.presenceClaimHolds(data as any)) return null; const placed = view.place(data as any); const where = joinPlace(placed.city, placed.country); // H4: "a stamp earned in <place>" only with occurrence evidence, and no public page for an unevidenced presence claim (stampPresenceView.ts)
       if (!name) name = where;
       return {
-        title: `${name || "Stamp"} · ${APP_NAME} Passport`,
+        title: tr(locale, "sharePages.stampOf", { stamp: name || tr(locale, "sharePages.stamp") }),
         description: where
-          ? `A passport stamp earned in ${where} on ${APP_NAME}.`
-          : `A passport stamp earned on ${APP_NAME}.`,
+          ? tr(locale, "sharePages.stampIn", { place: where })
+          : tr(locale, "sharePages.stampAbout"),
       };
     },
   },
@@ -594,8 +594,8 @@ const ENTITY_SPECS: EntitySpec[] = [
     // never appear on a share card at any sensitivity level.
     webSegment: "gems",
     appSegment: "gems",
-    kicker: `${APP_NAME.toUpperCase()} · HIDDEN GEM`,
-    async resolve(sc, id) {
+    kicker: "sharePages.gemKicker",
+    async resolve(sc, id, locale) {
       const { data } = await sc
         .from("hidden_gems")
         .select("name, description, city, country, neighborhood, status, visibility, moderation_status, sensitivity_level, merged_into")
@@ -609,10 +609,10 @@ const ENTITY_SPECS: EntitySpec[] = [
       if (data.sensitivity_level === "protected") return null;
       const where = joinPlace(data.neighborhood, data.city, data.country);
       return {
-        title: `${clamp(data.name, 60) || "Hidden gem"} · ${APP_NAME}`,
+        title: `${clamp(data.name, 60) || tr(locale, "sharePages.gem")} · ${APP_NAME}`,
         description:
           clamp(data.description, 200) ||
-          (where ? `A hidden gem in ${where}, on ${APP_NAME}.` : `A hidden gem on ${APP_NAME}.`),
+          (where ? tr(locale, "sharePages.gemIn", { place: where }) : tr(locale, "sharePages.gemAbout")),
       };
     },
   },
@@ -623,8 +623,8 @@ const ENTITY_SPECS: EntitySpec[] = [
     // passport page uses — a buddy who has not opted in shows as their city.
     webSegment: "buddy",
     appSegment: "buddy",
-    kicker: `${APP_NAME.toUpperCase()} · BUDDY`,
-    async resolve(sc, id) {
+    kicker: "sharePages.buddyKicker",
+    async resolve(sc, id, locale) {
       const { data } = await sc
         .from("rent_buddy_profiles")
         .select("user_id, display_name, tagline, bio, city, country, status, admin_status, risk_hold")
@@ -642,11 +642,11 @@ const ENTITY_SPECS: EntitySpec[] = [
         if (allowName) name = clamp(data.display_name, 60);
       }
       return {
-        title: `${name || where || "Buddy"} · ${APP_NAME} Buddy`,
+        title: tr(locale, "sharePages.buddyOf", { name: name || where || tr(locale, "sharePages.buddy") }),
         description:
           clamp(data.tagline, 200) ||
           clamp(data.bio, 200) ||
-          (where ? `A local buddy in ${where}, on ${APP_NAME}.` : `A local buddy on ${APP_NAME}.`),
+          (where ? tr(locale, "sharePages.buddyIn", { place: where }) : tr(locale, "sharePages.buddyAbout")),
       };
     },
   },
@@ -664,7 +664,7 @@ const ENTITY_SPECS: EntitySpec[] = [
     // credentials.
     webSegment: "shared-moments",
     appSegment: "shared-moments",
-    kicker: `${APP_NAME.toUpperCase()} · SHARED MOMENT`,
+    kicker: "sharePages.momentKicker",
     async resolve() {
       return null;
     },
@@ -674,7 +674,7 @@ const ENTITY_SPECS: EntitySpec[] = [
 function makeEntityShareHandler(spec: EntitySpec) {
   return asyncHandler(async (req: any, res: any) => {
     const id = String(req.params.id ?? "");
-    const origin = requestOrigin(req);
+    const origin = requestOrigin(req); const locale = visitorLocale(req);
     // Both links keep the raw id: the web path so the URL round-trips, the deep
     // link so the app can resolve it with the viewer's own credentials — the app
     // may legitimately show what this anonymous page must not.
@@ -685,7 +685,7 @@ function makeEntityShareHandler(spec: EntitySpec) {
     if (isUuid(id)) {
       try {
         const sc = getServiceClient();
-        if (sc) resolved = await spec.resolve(sc, id);
+        if (sc) resolved = await spec.resolve(sc, id, locale);
       } catch (e) {
         // Fail closed. A lookup error must not become a 500 — a crawler that
         // gets a 500 may cache the failure and never re-fetch the preview.
@@ -694,21 +694,21 @@ function makeEntityShareHandler(spec: EntitySpec) {
       }
     }
 
-    res
+    res.vary("Accept-Language")
       .status(200)
       .set({ "Content-Type": "text/html; charset=utf-8", "Cache-Control": share.sent ? "private, no-store" : SHARE_PAGE_CACHE })
       .send(
         buildSharePageHtml({
-          title: resolved?.title ?? APP_NAME,
+          title: resolved?.title ?? APP_NAME, locale,
           description:
             resolved?.description ??
-            `Open this link in ${APP_NAME} to see it. Trips, stamps, events and postcards from travelers around the world.`,
+            tr(locale, "sharePages.anything"),
           pageUrl,
           imageUrl: `${origin}/api/users/_/og-image.png`,
           deepLink,
           noindex: resolved === null || share.sent,
           ogType: "website",
-          kicker: resolved ? spec.kicker : APP_NAME.toUpperCase(),
+          kicker: resolved ? tr(locale, spec.kicker) : APP_NAME.toUpperCase(),
         }),
       );
   });
@@ -735,20 +735,20 @@ for (const spec of ENTITY_SPECS) {
 // signed-in viewer opens it.
 router.get("/invite/:token", (req: any, res: any) => {
   const token = String(req.params.token ?? "");
-  const origin = requestOrigin(req);
-  res
+  const origin = requestOrigin(req); const locale = visitorLocale(req);
+  res.vary("Accept-Language")
     .status(200)
     .set({ "Content-Type": "text/html; charset=utf-8", "Cache-Control": "private, no-store" })
     .send(
       buildSharePageHtml({
-        title: `You're invited to a trip · ${APP_NAME}`,
-        description: `Open this invite in ${APP_NAME} to see the trip and join it.`,
+        title: tr(locale, "sharePages.invite"), locale,
+        description: tr(locale, "sharePages.inviteAbout"),
         pageUrl: `${origin}/invite/${encodeURIComponent(token)}`,
         imageUrl: `${origin}/api/users/_/og-image.png`,
         deepLink: `${APP_SCHEME}://invite/${encodeURIComponent(token)}`,
         noindex: true,
         ogType: "website",
-        kicker: `${APP_NAME.toUpperCase()} · TRIP INVITE`,
+        kicker: tr(locale, "sharePages.inviteKicker"),
       }),
     );
 });

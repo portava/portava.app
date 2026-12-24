@@ -504,10 +504,10 @@ export class MapPulseContradictionError extends Error {
 
   constructor(subjectId: string, divergences: IntelDivergence[]) {
     const detail = divergences
-      .map((d) => `${d.axis}: pulse=${d.pulse ?? '∅'} map=${d.map ?? '∅'}`)
+      .map((d) => `${d.axis}: pulse=${d.pulse ?? '∅'} map=${d.map ?? '∅'}`) // i18n-ignore: an error for developers
       .join('; ');
     super(
-      `Map contradicts Pulse for subject "${subjectId}" — ${detail}. ` +
+      `Map contradicts Pulse for subject "${subjectId}" — ${detail}. ` + // i18n-ignore: an error for developers
         'Spec §26: Pulse and Map must be two presentations of the SAME underlying ' +
         'intelligence; a divergence here means one of the two surfaces is deriving ' +
         'state locally instead of rendering the projection.',

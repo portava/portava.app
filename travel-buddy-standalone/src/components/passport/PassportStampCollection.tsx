@@ -17,7 +17,7 @@ import { trackStampViewed } from '../../features/passport/passportTelemetry.ts';
 import {
   VERIFICATION_META,
   stampVerification,
-} from '../../features/passport/stampVerificationPresentation.ts';
+} from '../../features/passport/stampVerificationPresentation.ts'; import { tr, ltrText } from '../../i18n/index.ts';
 
 type StampFilter = 'all' | 'cities' | 'special';
 
@@ -30,8 +30,8 @@ interface Props {
 
 const FILTERS: { key: StampFilter; label: string }[] = [
   { key: 'all',     label: 'All' },
-  { key: 'cities',  label: 'Cities' },
-  { key: 'special', label: 'Special' },
+  { key: 'cities',  label: tr('stamps.cities') },
+  { key: 'special', label: tr('stamps.special') },
 ];
 
 function filterStamps(stamps: PassportStamp[], filter: StampFilter): PassportStamp[] {
@@ -66,7 +66,7 @@ function VerificationMark({ verification }: { verification: StampVerification })
   return (
     <View
       style={[vm.badge, { backgroundColor: meta.color }]}
-      accessibilityLabel={`${meta.label} stamp`}
+      accessibilityLabel={tr('stamps.stamp5', { label: meta.label })}
     >
       <Icon size={8} color={PP.paper} strokeWidth={2.5} />
     </View>
@@ -102,7 +102,7 @@ function StampChit({ stamp, onPress }: { stamp: PassportStamp; onPress?: () => v
     <Pressable
       style={({ pressed }) => [ch.card, pressed && { opacity: 0.8 }]}
       onPress={handlePress}
-      accessibilityLabel={`${stamp.label} stamp, ${VERIFICATION_META[verification].label}`}
+      accessibilityLabel={tr('stamps.stamp6', { label: stamp.label, label2: VERIFICATION_META[verification].label })}
     >
       {/* Top artwork area — AI artwork when available, colored placeholder otherwise */}
       {showArt ? (
@@ -146,7 +146,7 @@ const vm = StyleSheet.create({
   badge: {
     position: 'absolute',
     top: 4,
-    right: 4,
+    end: 4,
     width: dot.s12,
     height: dot.s12,
     borderRadius: dot.s12 / 2,
@@ -161,8 +161,8 @@ function EmptyChit({ onViewAll }: { onViewAll?: () => void }) {
   return (
     <Pressable style={em.card} onPress={onViewAll}>
       <Compass size={22} color={PP.inkMuted} strokeWidth={1.5} />
-      <Text style={em.title}>Collect stamps</Text>
-      <Text style={em.sub}>Visit places to earn your first stamp</Text>
+      <Text style={em.title}>{tr('stamps.collectStamps')}</Text>
+      <Text style={em.sub}>{tr('stamps.visitPlacesEarnFirstStamp')}</Text>
     </Pressable>
   );
 }
@@ -177,7 +177,7 @@ export function PassportStampCollection({ stamps, isOwner, onViewAll, onStampPre
       {/* Section header */}
       <View style={s.header}>
         <View style={s.headerLeft}>
-          <Text style={s.sectionTitle}>MY STAMPS</Text>
+          <Text style={s.sectionTitle}>{tr('stamps.myStamps')}</Text>
           {totalUnlocked > 0 ? (
             <View style={s.countBadge}>
               <Text style={s.countText}>{totalUnlocked}</Text>
@@ -186,7 +186,7 @@ export function PassportStampCollection({ stamps, isOwner, onViewAll, onStampPre
         </View>
         {onViewAll ? (
           <Pressable onPress={onViewAll} hitSlop={8}>
-            <Text style={s.viewAll}>View All →</Text>
+            <Text style={s.viewAll}>{tr('stamps.viewAll')}</Text>
           </Pressable>
         ) : null}
       </View>
@@ -233,8 +233,8 @@ export function PassportStampCollection({ stamps, isOwner, onViewAll, onStampPre
             {/* Remaining teaser */}
             {totalUnlocked > 8 ? (
               <Pressable style={more.card} onPress={onViewAll}>
-                <Text style={more.count}>+{totalUnlocked - 8}</Text>
-                <Text style={more.label}>more</Text>
+                <Text style={more.count}>{ltrText(`+${totalUnlocked - 8}`)}</Text>
+                <Text style={more.label}>{tr('stamps.more')}</Text>
               </Pressable>
             ) : null}
           </>

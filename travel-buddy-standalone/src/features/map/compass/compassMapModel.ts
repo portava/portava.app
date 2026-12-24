@@ -59,7 +59,7 @@ import type {
   MapProvenance,
   PrivacyClass,
   TrendState,
-} from '../../../types/mapObjects.ts';
+} from '../../../types/mapObjects.ts'; import { formatMinutesAway, tr } from '../../../i18n/index.ts';
 
 // ── The §14 count bound ────────────────────────────────────────────────────────
 
@@ -260,30 +260,30 @@ export function buildWhyLines(
     const label = candidate.intentLabel?.trim();
     lines.push({
       factor: 'matches_intent',
-      text: label ? `Matches current ${label} intent` : 'Matches current intent',
+      text: label ? tr('compass.matchesCurrentIntent', { label }) : tr('compass.matchesCurrentIntent2'),
     });
   }
 
   if (live && state.trend != null && BUSIER_TRENDS.includes(state.trend)) {
-    lines.push({ factor: 'getting_busier', text: 'Getting busier' });
+    lines.push({ factor: 'getting_busier', text: tr('compass.gettingBusier') });
   }
 
   if (candidate.minutesAway != null && Number.isFinite(candidate.minutesAway)) {
     const m = Math.max(1, Math.round(candidate.minutesAway));
-    lines.push({ factor: 'minutes_away', text: `${m} minute${m === 1 ? '' : 's'} away` });
+    lines.push({ factor: 'minutes_away', text: formatMinutesAway(m) });
   }
 
   if (live && state.confidence != null && STRONG_BANDS.includes(state.confidence)) {
-    lines.push({ factor: 'strong_current_evidence', text: 'Strong current evidence' });
+    lines.push({ factor: 'strong_current_evidence', text: tr('compass.strongCurrentEvidence') });
   }
 
   if (candidate.crewMinutesAway != null && Number.isFinite(candidate.crewMinutesAway)) {
     const m = Math.max(1, Math.round(candidate.crewMinutesAway));
-    lines.push({ factor: 'crew_minutes_away', text: `Crew ${m} minute${m === 1 ? '' : 's'} away` });
+    lines.push({ factor: 'crew_minutes_away', text: tr('compass.crew', { minutesAway: formatMinutesAway(m) }) });
   }
 
   if ((candidate.nearbyNextOptions ?? 0) >= 2) {
-    lines.push({ factor: 'good_next_options', text: 'Good next options nearby' });
+    lines.push({ factor: 'good_next_options', text: tr('compass.goodNextOptionsNearby') });
   }
 
   return lines;

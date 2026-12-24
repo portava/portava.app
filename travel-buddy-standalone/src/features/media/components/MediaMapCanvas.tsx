@@ -65,7 +65,7 @@ export function MediaMapCanvas({
   return (
     <View style={[styles.wrap, { height }]} testID="media-map-canvas">
       <MLMap
-        style={StyleSheet.absoluteFill}
+        style={[StyleSheet.absoluteFill, ltrBox()]}
         mapStyle={mapStyle}
         logo={false}
         attributionPosition={{ bottom: 4, right: 4 }}
@@ -100,7 +100,7 @@ export function MediaMapCanvas({
               testID={`media-map-gem-${g.gemId}`}
               onPress={() => onSelectGem?.(g.gemId)}
               accessibilityRole="button"
-              accessibilityLabel={`Hidden gem: ${g.label}`}
+              accessibilityLabel={tr('map.hiddenGem3', { label: g.label })}
               style={styles.gemMarker}
             >
               <View style={styles.gemCore} />
@@ -117,7 +117,7 @@ export function MediaMapCanvas({
                 testID={`media-map-cluster-${c.placeId}`}
                 onPress={() => onSelectCluster?.(c.placeId)}
                 accessibilityRole="button"
-                accessibilityLabel={`${c.label}: ${c.perspectiveCount} ${c.perspectiveCount === 1 ? 'perspective' : 'perspectives'}`}
+                accessibilityLabel={`${c.label}: ${tr('map.perspectiveCount', { count: c.perspectiveCount })}`}
                 style={cover ? [tailStyles.coverBubble, selected && tailStyles.coverBubbleSelected] : [styles.bubble, selected && styles.bubbleSelected]}
               >
                 <ClusterBubbleFace placeId={c.placeId} cover={cover} count={c.perspectiveCount} selected={selected} />
@@ -239,7 +239,7 @@ const tailStyles = StyleSheet.create({
   coverImg: { width: '100%', height: '100%', borderRadius: avatar.s40 / 2 - 2 },
   coverCount: {
     position: 'absolute',
-    right: -6,
+    end: -6,
     bottom: -6,
     minWidth: 20,
     height: 20,
@@ -256,4 +256,4 @@ const tailStyles = StyleSheet.create({
 
 // Imported at the TAIL so no cited line above moves; ESM hoists them.
 import { CachedImage } from '../../../components/CachedImage.tsx';
-import { clusterCoverImage } from '../state/mediaMapCover.ts';
+import { clusterCoverImage } from '../state/mediaMapCover.ts'; import { tr } from '../../../i18n/index.ts'; import { ltrBox } from '../../../i18n/direction.ts';

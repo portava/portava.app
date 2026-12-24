@@ -1,6 +1,6 @@
 /** Recover the displayed civil time and the exact occurrence from an issued UTC appointment. */
 export function appointmentCivilTime(seconds: number, timeZone: string): { date: string; time: string; fold?: 0 | 1 } {
-  const formatter = new Intl.DateTimeFormat('en-CA', {
+  const formatter = new Intl.DateTimeFormat('en-CA', { // locale-format-ok: read back as numbers, and sent as YYYY-MM-DD
     timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
     hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
   });

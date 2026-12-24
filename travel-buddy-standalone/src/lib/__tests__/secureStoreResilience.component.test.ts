@@ -72,6 +72,8 @@ import {
 } from '../secureStore.ts';
 
 const KEY = 'sb-ajrurzioarfkagpuxfnb-auth-token';
+/** A message key's name on a phone. The bare constant ('portava:…') is refused there before the keychain is asked. */
+const MESSAGE_KEY = 'telegraph.crypto.v2.user-1.portava_identity_private_key';
 const SESSION = '{"access_token":"redacted","refresh_token":"redacted"}';
 
 beforeAll(() => {
@@ -229,22 +231,22 @@ describe('the E2EE key path is deliberately NOT softened', () => {
     // Swallowing here would mean private key material silently absent, and the
     // caller deciding it must generate a new identity — orphaning every thread.
     mockNative.fail = ENTITLEMENT_ERROR;
-    await expect(getSecure('portava:identity_private_key')).rejects.toThrow(/entitlement/);
+    await expect(getSecure(MESSAGE_KEY)).rejects.toThrow(/entitlement/);
   });
 
   it('setSecure still PROPAGATES', async () => {
     mockNative.fail = ENTITLEMENT_ERROR;
-    await expect(setSecure('portava:identity_private_key', 'k')).rejects.toThrow(/entitlement/);
+    await expect(setSecure(MESSAGE_KEY, 'k')).rejects.toThrow(/entitlement/);
   });
 
   it('deleteSecure still PROPAGATES', async () => {
     mockNative.fail = ENTITLEMENT_ERROR;
-    await expect(deleteSecure('portava:identity_private_key')).rejects.toThrow(/entitlement/);
+    await expect(deleteSecure(MESSAGE_KEY)).rejects.toThrow(/entitlement/);
   });
 
   it('a key-path failure does not pollute the session health record', async () => {
     mockNative.fail = ENTITLEMENT_ERROR;
-    await getSecure('portava:identity_private_key').catch(() => {});
+    await getSecure(MESSAGE_KEY).catch(() => {});
     expect(getSecureStorePersistenceHealth().degraded).toBe(false);
   });
 });

@@ -37,7 +37,7 @@ import {
 } from '../../types/mapCardPayloads.ts';
 import { avatar, dot, color } from '../../theme/tokens.ts';
 import { mayRenderAsLive, type FreshnessState } from '../../types/mapObjects.ts';
-import { freshnessLabel } from '../../features/map/truth/liveTruth.ts';
+import { freshnessLabel } from '../../features/map/truth/liveTruth.ts'; import { commaList } from '../../features/map/commaList.ts';
 
 /**
  * A `places` entity that came THROUGH the projection — its payload is a
@@ -346,7 +346,7 @@ function FriendMarker({ entity, onPress, onLongPress }: { entity: MapEntity; onP
   const treatment = pinFreshnessTreatment(obj?.freshness);
   const ringColor = treatment === 'live' ? color.signal : treatment === 'recent' ? cfg.color : color.mute;
   const label = obj
-    ? (obj.freshness != null ? `${obj.title}, ${freshnessLabel(obj.freshness, obj.observedAt)}` : obj.title)
+    ? (obj.freshness != null ? commaList([obj.title, freshnessLabel(obj.freshness, obj.observedAt)]) : obj.title)
     : undefined;
   return (
     <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress} accessibilityLabel={label}>
@@ -428,7 +428,7 @@ const pin = StyleSheet.create({
   badge: {
     position: 'absolute',
     top: -4,
-    right: -6,
+    end: -6,
     minWidth: 16,
     height: 16,
     borderRadius: 8,
@@ -441,7 +441,7 @@ const pin = StyleSheet.create({
   // Wider offset for double-digit counts (10–99) so the badge clears the pin icon
   badgeDouble: {
     minWidth: 20,
-    right: -10,
+    end: -10,
     paddingHorizontal: 3,
   },
   badgeText: {

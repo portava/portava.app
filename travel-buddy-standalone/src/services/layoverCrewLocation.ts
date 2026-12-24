@@ -22,7 +22,7 @@ import {
 } from './layoverCrewLocationContract.ts';
 export * from './layoverCrewLocationContract.ts';
 import { answerWithin } from '../lib/answerWithin.ts';
-import { lackedToken, signedInAccount } from './missingToken.ts';
+import { lackedToken, signedInAccount } from './missingToken.ts'; import { tr } from '../i18n/index.ts';
 
 /** Well under the card's minute between reads. Without a limit of our own, a request on Android can stay open for hours. */
 export const CREW_LOCATION_ANSWER_MS = 15_000;
@@ -37,13 +37,13 @@ function crewLocationUrl(sessionId: string, suffix = ''): string {
 async function authedFetch(url: string, opts: RequestInit): Promise<{ res: Response; noAnswer: boolean }> {
   const account = signedInAccount();
   const token = await freshToken();
-  if (opts.signal?.aborted) throw new Error('Nobody waits for this answer any more.'); // never send a late stop or share
+  if (opts.signal?.aborted) throw new Error('Nobody waits for this answer any more.'); // never send a late stop or share. i18n-ignore: caught at once and never shown
   const headers = { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
   const res = await fetch(url, { ...opts, headers });
   return { res, noAnswer: lackedToken(res.status, headers, account) };
 }
 
-const UNREAD: CrewLocationRead = { ok: false, reason: 'unreachable', message: 'Could not reach Portava to load crew locations.' };
+const UNREAD: CrewLocationRead = { ok: false, reason: 'unreachable', message: tr('layover.couldNotReachPortavaLoadCrewLocations') };
 
 export function getCrewLocation(sessionId: string): Promise<CrewLocationRead> {
   return answerWithin(CREW_LOCATION_ANSWER_MS, async (signal) => {
@@ -63,10 +63,10 @@ export function getCrewLocation(sessionId: string): Promise<CrewLocationRead> {
 export type CrewLocationWrite = { ok: true } | { ok: false; reason: string; message: string };
 
 /** The server turned it away without a sign-in to check, so it did nothing. Its own text is about a header. */
-const NOT_SAVED: CrewLocationWrite = { ok: false, reason: 'unavailable', message: 'Could not check your sign-in, so nothing was changed. Please try again.' };
+const NOT_SAVED: CrewLocationWrite = { ok: false, reason: 'unavailable', message: tr('layover.couldNotCheckSignSoNothingChanged') };
 
 /** The request may have arrived: only a new read can tell. */
-const UNCONFIRMED = { ok: false, reason: 'unreachable', message: 'Portava did not answer, so this may or may not have been saved. Please try again.' } as const;
+const UNCONFIRMED = { ok: false, reason: 'unreachable', message: tr('layover.portavaDidNotAnswerSoMayMay') } as const;
 
 function write(url: string, init: RequestInit): Promise<CrewLocationWrite> {
   return answerWithin(CREW_LOCATION_ANSWER_MS, (signal) => sendWrite(url, { ...init, signal }), UNCONFIRMED);
@@ -87,7 +87,7 @@ async function sendWrite(url: string, init: RequestInit): Promise<CrewLocationWr
   return {
     ok: false,
     reason: (json && (str(json, 'reason') ?? str(json, 'error'))) ?? 'refused',
-    message: (json && str(json, 'message')) ?? 'That did not save. Please try again.',
+    message: (json && str(json, 'message')) ?? tr('layover.thatDidNotSavePleaseTryAgain'),
   };
 }
 

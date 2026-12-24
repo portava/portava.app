@@ -89,25 +89,25 @@ export interface DegradedNoticeParams {
 }
 
 const UNASSISTED: Omit<DegradedNotice, 'kind'> = {
-  title: 'Suggestions need a connection',
+  title: tr('input.suggestionsNeedAConnection'),
   // Two claims, both true of this branch: nothing is being suggested, and the
   // field is still usable. It does NOT say "try again" — see the header.
-  detail: 'This field is only assisted online, so nothing is suggested right now. What you type is kept exactly as you type it.',
-  a11y: 'Suggestions unavailable. This field is only assisted online.',
+  detail: tr('input.thisFieldOnlyAssistedOnlineSoNothing'),
+  a11y: tr('input.suggestionsUnavailableFieldOnlyAssisted'),
 };
 
 const EMPTY: Omit<DegradedNotice, 'kind'> = {
-  title: "You're offline",
-  detail: 'Nothing is saved on this device for this field yet, so there is nothing to suggest.',
-  a11y: 'Suggestions unavailable. Offline, with nothing saved for this field.',
+  title: tr('input.youreOffline'),
+  detail: tr('input.nothingSavedDeviceFieldYetSoThere'),
+  a11y: tr('input.suggestionsUnavailableOfflineNothing'),
 };
 
 const ROWS: Omit<DegradedNotice, 'kind'> = {
-  title: "You're offline",
+  title: tr('input.youreOffline'),
   // G13's "must not present stale data as live", said in the surface rather
   // than only in the row's `source` field.
-  detail: 'Showing what is saved on this device. Nothing here has been checked just now.',
-  a11y: 'Offline. Showing saved suggestions, not checked just now.',
+  detail: tr('input.showingWhatSavedDeviceNothingHereHas'),
+  a11y: tr('input.offlineShowingSavedSuggestionsNotChecked'),
 };
 
 /**
@@ -127,3 +127,5 @@ export function degradedNotice(params: DegradedNoticeParams): DegradedNotice | n
   if (params.offlineSurface) return { kind: 'empty', ...EMPTY };
   return { kind: 'unassisted', ...UNASSISTED };
 }
+
+import { tr } from '../../../i18n/index.ts';

@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { ShieldCheck, Shield, Check, XCircle } from 'lucide-react-native';
-import { color, space, radius, icon } from '../theme/tokens.ts';
+import { color, space, radius, icon } from '../theme/tokens.ts'; import { formatDate, tr } from '../i18n/index.ts';
 
 export const VERIFY_TEAL = '#0D9B6F';
 export const VERIFY_TEAL_DIM = 'rgba(13,155,111,0.55)';
@@ -24,7 +24,7 @@ export interface PassportVerificationStampProps {
 function fmtMonthYear(iso: string | null | undefined): string {
   if (!iso) return '';
   try {
-    return new Date(iso).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+    return formatDate(iso, { month: 'short', year: 'numeric' });
   } catch {
     return '';
   }
@@ -56,12 +56,12 @@ export function PassportVerificationStamp({
     return (
       <View style={s.stampCard}>
         <View style={s.innerBorder}>
-          <Text style={s.eyebrow}>PASSPORT VERIFIED</Text>
+          <Text style={s.eyebrow}>{tr('intel.passportVerified')}</Text>
 
           <View style={s.titleRow}>
             <ShieldCheck size={40} color={VERIFY_TEAL} strokeWidth={1.5} />
             <View style={s.titleBlock}>
-              <Text style={s.stampTitle}>VERIFIED TRAVELER</Text>
+              <Text style={s.stampTitle}>{tr('intel.verifiedTraveler2')}</Text>
               <Text style={s.stars}>★★★★★</Text>
             </View>
           </View>
@@ -69,14 +69,14 @@ export function PassportVerificationStamp({
           <View style={s.dividerLine} />
 
           <View style={s.checkList}>
-            <CheckRow label="ID Verified" checked={idVerified} />
-            <CheckRow label="Selfie Matched" checked={selfieMatched} />
-            <CheckRow label="Home Country Verified" checked={homeCountryVerified} />
-            <CheckRow label="No Safety Flags" checked={noSafetyFlags} />
+            <CheckRow label={tr('intel.idVerified')} checked={idVerified} />
+            <CheckRow label={tr('intel.selfieMatched')} checked={selfieMatched} />
+            <CheckRow label={tr('intel.homeCountryVerified')} checked={homeCountryVerified} />
+            <CheckRow label={tr('intel.noSafetyFlags')} checked={noSafetyFlags} />
           </View>
 
           {verifiedSince ? (
-            <Text style={s.since}>Verified since {fmtMonthYear(verifiedSince)}</Text>
+            <Text style={s.since}>{tr('intel.verifiedSince', { monthYear: fmtMonthYear(verifiedSince) })}</Text>
           ) : null}
         </View>
       </View>
@@ -90,8 +90,8 @@ export function PassportVerificationStamp({
         <View style={s.pendingInner}>
           <Shield size={26} color="rgba(250,249,246,0.35)" strokeWidth={1.5} />
           <View>
-            <Text style={s.pendingTitle}>VERIFICATION PENDING</Text>
-            <Text style={s.pendingBody}>Review in progress</Text>
+            <Text style={s.pendingTitle}>{tr('intel.verificationPending')}</Text>
+            <Text style={s.pendingBody}>{tr('intel.reviewInProgress')}</Text>
           </View>
         </View>
       </View>
@@ -104,11 +104,11 @@ export function PassportVerificationStamp({
       <View style={[s.stampCard, s.mutedCard]}>
         <View style={s.actionInner}>
           <XCircle size={22} color={color.signal} />
-          <Text style={s.actionTitle}>Verification needs attention</Text>
-          <Text style={s.actionBody}>Review your details to complete Passport verification.</Text>
+          <Text style={s.actionTitle}>{tr('intel.verificationNeedsAttention')}</Text>
+          <Text style={s.actionBody}>{tr('intel.reviewDetailsCompletePassportVerification')}</Text>
           {onReviewDetails ? (
             <Pressable style={s.actionBtn} onPress={onReviewDetails}>
-              <Text style={s.actionBtnText}>Review Details</Text>
+              <Text style={s.actionBtnText}>{tr('intel.reviewDetails')}</Text>
             </Pressable>
           ) : null}
         </View>
@@ -121,13 +121,13 @@ export function PassportVerificationStamp({
       <View style={[s.stampCard, s.ctaCard]}>
         <View style={s.actionInner}>
           <Shield size={22} color={VERIFY_TEAL} strokeWidth={1.5} />
-          <Text style={s.actionTitle}>Verify your Passport</Text>
+          <Text style={s.actionTitle}>{tr('intel.verifyYourPassport')}</Text>
           <Text style={s.actionBody}>
-            Unlock verified traveler trust across events, trips, Telegraph, and Rent a Buddy.
+            {tr('intel.unlockVerifiedTravelerTrustAcrossEvents')}
           </Text>
           {onStartVerification ? (
             <Pressable style={s.startBtn} onPress={onStartVerification}>
-              <Text style={s.startBtnText}>Start Verification</Text>
+              <Text style={s.startBtnText}>{tr('intel.startVerification')}</Text>
             </Pressable>
           ) : null}
         </View>

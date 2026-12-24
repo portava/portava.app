@@ -26,16 +26,16 @@ import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'rea
 import { router } from 'expo-router';
 import { Users } from 'lucide-react-native';
 import { color, radius, space, type as t } from '../../../theme/tokens.ts';
-import { getMemoryTags, respondToMemoryTag, type MemoryParticipant } from '../../../services/memorySocial.ts';
+import { getMemoryTags, respondToMemoryTag, type MemoryParticipant } from '../../../services/memorySocial.ts'; import { codeText, tr } from '../../../i18n/index.ts';
 
 function displayName(p: MemoryParticipant): string {
-  return p.name || (p.handle ? `@${p.handle}` : 'Someone');
+  return p.name || (p.handle ? `@${p.handle}` : tr('common.someone'));
 }
 
 function statusLabel(status: string | null): string {
-  if (status === 'approved') return 'Approved';
-  if (status === 'pending') return 'Waiting for them';
-  return status ?? '';
+  if (status === 'approved') return tr('memories.approved');
+  if (status === 'pending') return tr('memories.waitingForThem');
+  return status ? codeText(status) : '';
 }
 
 function useTagDecision(memoryId: string, onDone: () => void, access: MemoryDetailAccess) {
@@ -51,7 +51,7 @@ function useTagDecision(memoryId: string, onDone: () => void, access: MemoryDeta
     if (!mounted.current || !access.isCurrent()) return;
     pending.current = false;
     setBusy(null);
-    if (!res.ok) { Alert.alert(action === 'approve' ? 'Could not approve the tag' : 'Could not remove the tag', res.message); return; }
+    if (!res.ok) { Alert.alert(action === 'approve' ? tr('memories.couldNotApproveTag') : tr('memories.couldNotRemoveTag'), res.message); return; }
     onDone();
   }, [access, memoryId, onDone]);
   return { busy, decide };
@@ -59,28 +59,28 @@ function useTagDecision(memoryId: string, onDone: () => void, access: MemoryDeta
 
 function ConsentControls({ memoryId, me, onDone, access }: { memoryId: string; me: MemoryParticipant; onDone: () => void; access: MemoryDetailAccess }) {
   const { busy, decide } = useTagDecision(memoryId, onDone, access);
-  const confirmRemove = () => Alert.alert('Remove your tag?', 'You will no longer be shown as being in this memory.', [
-    { text: 'Cancel', style: 'cancel' },
-    { text: 'Remove', style: 'destructive', onPress: () => { void decide(me.userId, 'remove'); } },
+  const confirmRemove = () => Alert.alert(tr('memories.removeYourTag'), tr('memories.youWillNoLongerShownBeingMemory'), [
+    { text: tr('common.cancel'), style: 'cancel' },
+    { text: tr('common.remove'), style: 'destructive', onPress: () => { void decide(me.userId, 'remove'); } },
   ]);
   return (
     <View style={s.consent} testID="memory-tag-consent">
-      <Text style={s.bodyStrong}>{me.status === 'pending' ? 'You were tagged in this memory' : 'You are tagged in this memory'}</Text>
-      <Text style={s.caption}>{me.status === 'pending' ? 'Approve to be shown in it, or remove the tag. Only you can approve it.' : 'You can remove your tag at any time.'}</Text>
+      <Text style={s.bodyStrong}>{me.status === 'pending' ? tr('memories.youWereTaggedMemory') : tr('memories.youTaggedMemory')}</Text>
+      <Text style={s.caption}>{me.status === 'pending' ? tr('memories.approveShownRemoveTagOnlyCanApprove') : tr('memories.youCanRemoveTagAnyTime')}</Text>
       <View style={s.buttons}>
         {me.status === 'pending' ? (
           <Pressable
-            accessibilityLabel="Approve"
+            accessibilityLabel={tr('common.approve')}
             accessibilityState={{ busy: Boolean(busy === `${me.userId}:approve`) }}
             testID="memory-tag-approve" onPress={() => decide(me.userId, 'approve')} disabled={busy !== null} style={[s.primary, busy !== null && s.dim]} accessibilityRole="button">
-            {busy === `${me.userId}:approve` ? <ActivityIndicator size="small" color={color.onInk} /> : <Text style={s.primaryText}>Approve</Text>}
+            {busy === `${me.userId}:approve` ? <ActivityIndicator size="small" color={color.onInk} /> : <Text style={s.primaryText}>{tr('common.approve')}</Text>}
           </Pressable>
         ) : null}
         <Pressable
-          accessibilityLabel="Remove my tag"
+          accessibilityLabel={tr('memories.removeMyTag')}
           accessibilityState={{ busy: Boolean(busy === `${me.userId}:remove`) }}
           testID="memory-tag-remove-self" onPress={confirmRemove} disabled={busy !== null} style={[s.secondary, busy !== null && s.dim]} accessibilityRole="button">
-          {busy === `${me.userId}:remove` ? <ActivityIndicator size="small" color={color.ink} /> : <Text style={s.secondaryText}>Remove my tag</Text>}
+          {busy === `${me.userId}:remove` ? <ActivityIndicator size="small" color={color.ink} /> : <Text style={s.secondaryText}>{tr('memories.removeMyTag')}</Text>}
         </Pressable>
       </View>
     </View>
@@ -103,16 +103,16 @@ export function MemoryParticipantsSection({
   const me = viewerId ? shown.find((p) => p.userId === viewerId) ?? null : null;
   if (shown.length === 0 && anonymousCount === 0) return null;
 
-  const confirmOwnerRemove = (p: MemoryParticipant) => Alert.alert(`Remove ${displayName(p)}?`, 'They will no longer be tagged in this memory.', [
-    { text: 'Cancel', style: 'cancel' },
-    { text: 'Remove', style: 'destructive', onPress: () => { void decide(p.userId, 'remove'); } },
+  const confirmOwnerRemove = (p: MemoryParticipant) => Alert.alert(tr('memories.remove', { name: displayName(p) }), tr('memories.theyWillNoLongerTaggedMemory'), [
+    { text: tr('common.cancel'), style: 'cancel' },
+    { text: tr('common.remove'), style: 'destructive', onPress: () => { void decide(p.userId, 'remove'); } },
   ]);
 
   return (
     <View style={s.wrap} testID="memory-participants">
       <View style={s.headRow}>
         <Users size={14} color={color.mute} />
-        <Text style={s.head}>People in this memory</Text>
+        <Text style={s.head}>{tr('memories.peopleInThisMemory')}</Text>
       </View>
       {me ? <ConsentControls memoryId={memoryId} me={me} onDone={onChanged} access={access} /> : null}
       {shown.filter((p) => p.userId !== viewerId).map((p) => (
@@ -122,20 +122,20 @@ export function MemoryParticipantsSection({
             disabled={!(isOwner && p.status === 'approved')}
             onPress={() => router.push({ pathname: '/memory/people-history' as never, params: { personId: p.userId, name: displayName(p) } } as never)}
             accessibilityRole={isOwner && p.status === 'approved' ? 'button' : undefined}
-            accessibilityLabel={isOwner && p.status === 'approved' ? `Your memories with ${displayName(p)}` : undefined}
+            accessibilityLabel={isOwner && p.status === 'approved' ? tr('memories.yourMemoriesWith', { name: displayName(p) }) : undefined}
           >
             <Text style={[s.bodyStrong, isOwner && p.status === 'approved' && s.link]} numberOfLines={1}>{displayName(p)}</Text>
             <Text style={s.caption}>{statusLabel(p.status)}</Text>
           </Pressable>
           {isOwner ? (
-            <Pressable testID={`memory-participant-remove-${p.userId}`} onPress={() => confirmOwnerRemove(p)} disabled={busy !== null} hitSlop={6} accessibilityRole="button" accessibilityLabel={`Remove ${displayName(p)}`}>
-              {busy === `${p.userId}:remove` ? <ActivityIndicator size="small" color={color.mute} /> : <Text style={s.remove}>Remove</Text>}
+            <Pressable testID={`memory-participant-remove-${p.userId}`} onPress={() => confirmOwnerRemove(p)} disabled={busy !== null} hitSlop={6} accessibilityRole="button" accessibilityLabel={tr('memories.remove2', { name: displayName(p) })}>
+              {busy === `${p.userId}:remove` ? <ActivityIndicator size="small" color={color.mute} /> : <Text style={s.remove}>{tr('common.remove')}</Text>}
             </Pressable>
           ) : null}
         </View>
       ))}
       {anonymousCount > 0 ? (
-        <Text style={s.caption}>{anonymousCount === 1 ? '1 more person' : `${anonymousCount} more people`}</Text>
+        <Text style={s.caption}>{tr('memories.morePeople', { count: anonymousCount })}</Text>
       ) : null}
     </View>
   );
@@ -161,12 +161,12 @@ export function MemoryTagConsentFallback({ memoryId, viewerId, access }: { memor
   if (!me) return null;
   return (
     <View style={s.fallback}>
-      <Text style={[s.caption, s.center]}>You cannot view this memory, but you were tagged in it.</Text>
+      <Text style={[s.caption, s.center]}>{tr('memories.youCannotViewMemoryButWereTagged')}</Text>
       <ConsentControls
         memoryId={memoryId}
         me={me}
         access={access}
-        onDone={() => { setDone(me.status === 'pending' ? 'Your answer was saved.' : 'Your tag was removed.'); }}
+        onDone={() => { setDone(me.status === 'pending' ? tr('memories.yourAnswerWasSaved') : tr('memories.yourTagWasRemoved')); }}
       />
     </View>
   );

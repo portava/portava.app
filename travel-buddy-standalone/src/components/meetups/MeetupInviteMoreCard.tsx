@@ -19,7 +19,7 @@ import {
 } from '../../services/friends.ts';
 import { canInviteMore, inviteCandidateSource, summarizeInviteResult } from '../../lib/meetupInvites.ts';
 import { Avatar } from '../ui.tsx';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   meetup: Pick<MeetupDetail, 'id' | 'isCreator' | 'canManage' | 'status' | 'tripId' | 'circleOwnerId' | 'creatorId'>;
@@ -54,7 +54,7 @@ export function MeetupInviteMoreCard({ meetup, onInvited }: Props) {
       const r = await getMyFriends();
       users = r.ok && r.data ? r.data.friends : null; message = r.message;
     }
-    if (!users) { setCandidates({ status: 'error', message: message ?? "We couldn't load who you can invite." }); return; }
+    if (!users) { setCandidates({ status: 'error', message: message ?? tr('meetups.weCouldntLoadWhoCanInvite') }); return; }
     setCandidates({ status: 'ready', users: users.filter((u) => u.id !== meetup.creatorId) });
   }, [source, meetup.tripId, meetup.circleOwnerId, meetup.creatorId]);
 
@@ -83,7 +83,7 @@ export function MeetupInviteMoreCard({ meetup, onInvited }: Props) {
     setResult(null);
     const r = await inviteToMeetup(meetup.id, [...selected]);
     setSending(false);
-    if (!r.ok || !r.data) { setError(r.message ?? 'The invites were not sent. Please try again.'); return; }
+    if (!r.ok || !r.data) { setError(r.message ?? tr('meetups.theInvitesWereNotSentPleaseTry')); return; }
     setResult(summarizeInviteResult(r.data));
     setSelected(new Set());
     onInvited?.();
@@ -93,16 +93,16 @@ export function MeetupInviteMoreCard({ meetup, onInvited }: Props) {
   const users = candidates.status === 'ready'
     ? candidates.users.filter((u) => !q || u.name?.toLowerCase().includes(q) || u.handle?.toLowerCase().includes(q))
     : [];
-  const emptyCopy = source === 'trip' ? 'Nobody else is on this trip yet.'
-    : source === 'circle' ? 'Nobody else is in this circle yet.'
-    : 'No friends yet — connect with travelers first.';
+  const emptyCopy = source === 'trip' ? tr('meetups.nobodyElseTripYet')
+    : source === 'circle' ? tr('meetups.nobodyElseCircleYet')
+    : tr('meetups.noFriendsYetConnectTravelersFirst');
 
   return (
     <View style={s.card} testID="meetup-invite-more">
-      <Pressable style={s.head} onPress={toggleOpen} accessibilityRole="button" accessibilityLabel="Invite more people">
+      <Pressable style={s.head} onPress={toggleOpen} accessibilityRole="button" accessibilityLabel={tr('meetups.inviteMorePeople')}>
         <UserPlus size={16} color={color.signal} />
-        <Text style={s.title}>Invite more people</Text>
-        <Text style={s.toggle}>{open ? 'Close' : 'Open'}</Text>
+        <Text style={s.title}>{tr('meetups.inviteMorePeople')}</Text>
+        <Text style={s.toggle}>{open ? tr('common.close') : tr('meetups.open')}</Text>
       </Pressable>
       {result ? <Text style={s.result} testID="meetup-invite-result">{result}</Text> : null}
       {open && (
@@ -111,8 +111,8 @@ export function MeetupInviteMoreCard({ meetup, onInvited }: Props) {
         ) : candidates.status === 'error' ? (
           <View style={s.center} testID="meetup-invite-error">
             <Text style={s.muted}>{candidates.message}</Text>
-            <Pressable style={s.retryBtn} onPress={loadCandidates} accessibilityRole="button" accessibilityLabel="Retry">
-              <Text style={s.retryText}>Retry</Text>
+            <Pressable style={s.retryBtn} onPress={loadCandidates} accessibilityRole="button" accessibilityLabel={tr('common.retry')}>
+              <Text style={s.retryText}>{tr('common.retry')}</Text>
             </Pressable>
           </View>
         ) : candidates.users.length === 0 ? (
@@ -121,11 +121,11 @@ export function MeetupInviteMoreCard({ meetup, onInvited }: Props) {
           <View style={{ gap: space.xs }}>
             <TextInput
               style={s.search}
-              placeholder="Search by name or @handle"
+              placeholder={tr('meetups.searchNameHandle')}
               placeholderTextColor={color.faint}
               value={query}
               onChangeText={setQuery}
-              accessibilityLabel="Search people to invite"
+              accessibilityLabel={tr('meetups.searchPeopleToInvite')}
             />
             {users.map((u) => {
               const on = selected.has(u.id);
@@ -153,11 +153,11 @@ export function MeetupInviteMoreCard({ meetup, onInvited }: Props) {
               onPress={send}
               disabled={selected.size === 0 || sending}
               accessibilityRole="button"
-              accessibilityLabel="Send invites"
+              accessibilityLabel={tr('meetups.sendInvites')}
               testID="meetup-invite-send"
             >
               {sending ? <ActivityIndicator size="small" color={color.onInk} />
-                : <Text style={s.sendText}>{selected.size > 0 ? `Invite ${selected.size}` : 'Choose people to invite'}</Text>}
+                : <Text style={s.sendText}>{selected.size > 0 ? tr('meetups.invite2', { count: selected.size }) : tr('meetups.choosePeopleToInvite')}</Text>}
             </Pressable>
           </View>
         )

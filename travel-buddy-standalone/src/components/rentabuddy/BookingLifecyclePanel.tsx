@@ -37,7 +37,7 @@ import { describeGateRefusal, type GateRefusal } from '../../services/rentABuddy
 import { lifecycleActions, describeChangeRequest, type BookingParty } from '../../services/rentABuddyLifecycle.ts';
 import { RabGateRefusalState } from './RabGateRefusalState.tsx';
 import { GlobalCalendarPicker } from '../selectors/GlobalCalendarPicker.tsx';
-import { GlobalTimePicker } from '../selectors/GlobalTimePicker.tsx';
+import { GlobalTimePicker } from '../selectors/GlobalTimePicker.tsx'; import { formatStoredClock, formatStoredDay, tr } from '../../i18n/index.ts';
 
 type Failure = { ok: false; error: string; gate?: string; transportFailed?: boolean; httpStatus?: number };
 
@@ -56,41 +56,41 @@ function SuggestTimeModal({ visible, onClose, onSend }: {
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={m.overlay}>
         <View style={m.sheet}>
-          <Text style={m.title}>Suggest another time</Text>
-          <Text style={m.sub}>The other side sees your suggestion on this booking and can accept or decline it. Nothing changes until they accept.</Text>
+          <Text style={m.title}>{tr('buddyBooking.suggestAnotherTime')}</Text>
+          <Text style={m.sub}>{tr('buddyBooking.theOtherSideSeesSuggestionBookingCan')}</Text>
           <Pressable style={m.field} onPress={() => setShowDate(true)} testID="suggest-date">
             <Calendar size={14} color={date ? color.ink : color.mute} />
-            <Text style={{ color: date ? color.ink : color.mute }}>{date || 'New date (optional)'}</Text>
+            <Text style={{ color: date ? color.ink : color.mute }}>{formatStoredDay(date) || tr('buddyBooking.newDateOptional')}</Text>
           </Pressable>
           <Pressable style={m.field} onPress={() => setShowTime(true)} testID="suggest-time">
             <Clock size={14} color={time ? color.ink : color.mute} />
-            <Text style={{ color: time ? color.ink : color.mute }}>{time || 'New start time (optional)'}</Text>
+            <Text style={{ color: time ? color.ink : color.mute }}>{formatStoredClock(time) || tr('buddyBooking.newStartTimeOptional')}</Text>
           </Pressable>
           <GlobalCalendarPicker
             visible={showDate}
             mode="single"
             value={date || null}
             minDate={today}
-            title="Suggested date"
+            title={tr('buddyBooking.suggestedDate')}
             onConfirm={(v) => { setDate(v ?? ''); setShowDate(false); }}
             onCancel={() => setShowDate(false)}
           />
           <GlobalTimePicker
             visible={showTime}
             value={time || null}
-            title="Suggested start time"
+            title={tr('buddyBooking.suggestedStartTime')}
             onChange={(v) => setTime(v ?? '')}
             onClose={() => setShowTime(false)}
           />
           <View style={m.actions}>
-            <Pressable style={m.cancel} onPress={onClose}><Text style={m.cancelText}>Never mind</Text></Pressable>
+            <Pressable style={m.cancel} onPress={onClose}><Text style={m.cancelText}>{tr('buddyBooking.neverMind')}</Text></Pressable>
             <Pressable
               style={[m.send, !ready && { opacity: 0.4 }]}
               disabled={!ready}
               onPress={() => onSend({ ...(date ? { proposedDate: date } : {}), ...(time ? { proposedTime: time } : {}) })}
               testID="suggest-send"
             >
-              <Text style={m.sendText}>Send suggestion</Text>
+              <Text style={m.sendText}>{tr('buddyBooking.sendSuggestion')}</Text>
             </Pressable>
           </View>
         </View>
@@ -133,7 +133,7 @@ export function BookingLifecyclePanel({
     if (res.ok) { setChanges(res.data.changeRequests); setUnsure(false); return; }
     const g = describeGateRefusal(res.error, res.gate);
     if (g) { setGate(g); setChanges(null); return; }
-    setChangesError(bookingErrorCopy(res.error, "Couldn't load suggestions for this booking."));
+    setChangesError(bookingErrorCopy(res.error, tr('buddyBooking.couldntLoadSuggestionsBooking')));
   }, [booking.id, showChanges]);
 
   useEffect(() => { void loadChanges(); }, [loadChanges]);
@@ -159,7 +159,7 @@ export function BookingLifecyclePanel({
       }
       const g = describeGateRefusal(res.error, res.gate);
       if (g) { setGate(g); return; }
-      Alert.alert(...changeNotice(res, "That didn't go through", fallback));
+      Alert.alert(...changeNotice(res, tr('buddyBooking.thatDidntGoThrough'), fallback));
       if (noReply(res)) { if (key === 'suggest') setUnsure(true); onChanged(); void loadChanges(); } // read what the server holds; never sent again by itself
     } finally {
       lock.current = false;
@@ -170,8 +170,8 @@ export function BookingLifecyclePanel({
   const checkIn = (type: CheckInStatus, label: string) => run(
     `checkin-${type}`,
     () => submitCheckIn(booking.id, type, booking.city),
-    { title: 'Check-in recorded', body: `${label} — saved to this booking's safety log.` },
-    'Could not record your check-in.',
+    { title: tr('buddyBooking.checkInRecorded'), body: tr('buddyBooking.savedBookingsSafetyLog', { label }) },
+    tr('buddyBooking.couldNotRecordCheck'),
   );
 
   const pending = (changes ?? []).filter((c) => c.status === 'pending');
@@ -182,7 +182,7 @@ export function BookingLifecyclePanel({
 
   return (
     <View style={p.wrap} testID="booking-lifecycle-panel">
-      <Text style={p.heading}>Session</Text>
+      <Text style={p.heading}>{tr('buddyBooking.session')}</Text>
 
       {gate ? <RabGateRefusalState refusal={gate} compact onRetry={() => { setGate(null); onChanged(); void loadChanges(); }} testID="lifecycle-gate" /> : null}
 
@@ -192,21 +192,21 @@ export function BookingLifecyclePanel({
           disabled={busy !== null}
           testID="lifecycle-start"
           onPress={() => Alert.alert(
-            'Start the session?',
-            'Start only once you and the traveller have met at the public meetup point.',
+            tr('buddyBooking.startTheSession'),
+            tr('buddyBooking.startOnlyOnceTravellerHaveMetPublic'),
             [
-              { text: 'Not yet', style: 'cancel' },
+              { text: tr('buddyBooking.notYet'), style: 'cancel' },
               {
-                text: 'Start session',
+                text: tr('buddyBooking.startSession'),
                 onPress: () => run('start', () => startBooking(booking.id),
-                  { title: 'Session started', body: 'The traveller can see the session is live.' },
-                  'Could not start the session.'),
+                  { title: tr('buddyBooking.sessionStarted'), body: tr('buddyBooking.theTravellerCanSeeSessionLive') },
+                  tr('buddyBooking.couldNotStartSession')),
               },
             ],
           )}
         >
           {busy === 'start' ? <ActivityIndicator color={color.onInk} /> : <Play size={16} color={color.onInk} />}
-          <Text style={p.primaryText}>Start session</Text>
+          <Text style={p.primaryText}>{tr('buddyBooking.startSession')}</Text>
         </Pressable>
       ) : null}
 
@@ -216,50 +216,50 @@ export function BookingLifecyclePanel({
           disabled={busy !== null}
           testID="lifecycle-complete"
           onPress={() => Alert.alert(
-            'Mark the session complete?',
+            tr('buddyBooking.markTheSessionComplete'),
             party === 'buddy'
-              ? 'The traveller then confirms it went ahead (they have 24 hours to confirm or raise a problem).'
-              : 'This ends the session and marks it complete. Settle any cash balance with your Buddy first.',
+              ? tr('buddyBooking.theTravellerThenConfirmsWentAheadThey')
+              : tr('buddyBooking.thisEndsSessionMarksCompleteSettleAny'),
             [
-              { text: 'Keep going', style: 'cancel' },
+              { text: tr('buddyBooking.keepGoing'), style: 'cancel' },
               {
-                text: 'Complete',
+                text: tr('buddyBooking.complete'),
                 onPress: () => run('complete', () => completeBooking(booking.id),
                   party === 'buddy'
-                    ? { title: 'Marked complete', body: 'Waiting for the traveller to confirm.' }
-                    : { title: 'Session complete', body: 'Thanks — you can leave a review now.' },
-                  'Could not complete the session.'),
+                    ? { title: tr('buddyBooking.markedComplete'), body: tr('buddyBooking.waitingTravellerConfirm') }
+                    : { title: tr('buddyBooking.sessionComplete'), body: tr('buddyBooking.thanksCanLeaveReviewNow') },
+                  tr('buddyBooking.couldNotCompleteSession')),
               },
             ],
           )}
         >
           {busy === 'complete' ? <ActivityIndicator color={color.onInk} /> : <CheckCircle size={16} color={color.onInk} />}
-          <Text style={p.primaryText}>Complete session</Text>
+          <Text style={p.primaryText}>{tr('buddyBooking.completeSession')}</Text>
         </Pressable>
       ) : null}
 
       {awaitingTraveler ? (
-        <Text style={p.note} testID="lifecycle-awaiting-traveler">You marked this session complete. Waiting for the traveller to confirm.</Text>
+        <Text style={p.note} testID="lifecycle-awaiting-traveler">{tr('buddyBooking.youMarkedSessionCompleteWaitingTraveller')}</Text>
       ) : null}
 
       {actions.confirmCompletion ? (
         <View style={p.confirmBox} testID="lifecycle-confirm-box">
-          <Text style={p.note}>Your Buddy marked this session complete. Confirm it went ahead — or, if something was wrong, open a dispute instead.</Text>
+          <Text style={p.note}>{tr('buddyBooking.yourBuddyMarkedSessionCompleteConfirm')}</Text>
           <View style={p.row}>
             <Pressable
               style={({ pressed }) => [p.btn, p.primary, { flex: 1 }, pressed && { opacity: layout.pressedOpacity }]}
               disabled={busy !== null}
               testID="lifecycle-confirm"
               onPress={() => run('confirm', () => travelerConfirmComplete(booking.id),
-                { title: 'Confirmed', body: 'The booking is complete. You can leave a review now.' },
-                'Could not confirm the booking.')}
+                { title: tr('buddyBooking.confirmed'), body: tr('buddyBooking.theBookingCompleteCanLeaveReviewNow') },
+                tr('buddyBooking.couldNotConfirmBooking'))}
             >
               {busy === 'confirm' ? <ActivityIndicator color={color.onInk} /> : <ThumbsUp size={16} color={color.onInk} />}
-              <Text style={p.primaryText}>Confirm completion</Text>
+              <Text style={p.primaryText}>{tr('buddyBooking.confirmCompletion')}</Text>
             </Pressable>
             {onOpenDispute ? (
               <Pressable style={({ pressed }) => [p.btn, { flex: 1 }, pressed && { opacity: layout.pressedOpacity }]} onPress={onOpenDispute}>
-                <Text style={p.btnText}>Open a dispute</Text>
+                <Text style={p.btnText}>{tr('buddyBooking.openADispute')}</Text>
               </Pressable>
             ) : null}
           </View>
@@ -272,19 +272,19 @@ export function BookingLifecyclePanel({
             style={({ pressed }) => [p.btn, { flex: 1 }, pressed && { opacity: layout.pressedOpacity }]}
             disabled={busy !== null}
             testID="lifecycle-checkin-arrival"
-            onPress={() => checkIn('arrival', "You've arrived")}
+            onPress={() => checkIn('arrival', tr('buddyBooking.youveArrived'))}
           >
             <MapPin size={15} color={color.deep} />
-            <Text style={p.btnText}>I've arrived</Text>
+            <Text style={p.btnText}>{tr('buddyBooking.iveArrived')}</Text>
           </Pressable>
           <Pressable
             style={({ pressed }) => [p.btn, { flex: 1 }, pressed && { opacity: layout.pressedOpacity }]}
             disabled={busy !== null}
             testID="lifecycle-checkin-ok"
-            onPress={() => checkIn('check_ok', 'All good')}
+            onPress={() => checkIn('check_ok', tr('buddyBooking.allGood'))}
           >
             <ThumbsUp size={15} color={color.deep} />
-            <Text style={p.btnText}>All good</Text>
+            <Text style={p.btnText}>{tr('buddyBooking.allGood')}</Text>
           </Pressable>
         </View>
       ) : null}
@@ -292,10 +292,10 @@ export function BookingLifecyclePanel({
       {showChanges ? (
         <View style={p.changes} testID="lifecycle-changes">
           <View style={p.changesHead}>
-            <Text style={p.subheading}>Suggested changes</Text>
+            <Text style={p.subheading}>{tr('buddyBooking.suggestedChanges')}</Text>
             {actions.suggestChange ? (
               <Pressable onPress={() => setSuggestOpen(true)} disabled={unsure} accessibilityState={{ disabled: unsure }} testID="lifecycle-suggest" hitSlop={8}>
-                <Text style={p.link}>Suggest another time</Text>
+                <Text style={p.link}>{tr('buddyBooking.suggestAnotherTime')}</Text>
               </Pressable>
             ) : null}
           </View>
@@ -303,18 +303,18 @@ export function BookingLifecyclePanel({
           {changesError ? (
             <View style={p.row} testID="lifecycle-changes-error">
               <Text style={[p.note, { flex: 1 }]}>{changesError}</Text>
-              <Pressable onPress={() => void loadChanges()} hitSlop={8}><Text style={p.link}>Try again</Text></Pressable>
+              <Pressable onPress={() => void loadChanges()} hitSlop={8}><Text style={p.link}>{tr('common.tryAgain')}</Text></Pressable>
             </View>
           ) : null}
           {!changesLoading && !changesError && changes !== null && pending.length === 0 ? (
-            <Text style={p.note} testID="lifecycle-changes-empty">No pending suggestions on this booking.</Text>
+            <Text style={p.note} testID="lifecycle-changes-empty">{tr('buddyBooking.noPendingSuggestionsBooking')}</Text>
           ) : null}
           {pending.map((cr) => (
             <View key={cr.id} style={p.changeRow} testID={`change-${cr.id}`}>
               <Text style={p.changeText}>{describeChangeRequest(cr)}</Text>
               {cr.reason ? <Text style={p.note}>“{cr.reason}”</Text> : null}
               {cr.requestedByMe ? (
-                <Text style={p.note}>You suggested this — waiting for the other side.</Text>
+                <Text style={p.note}>{tr('buddyBooking.youSuggestedWaitingOtherSide')}</Text>
               ) : actions.respondToChange ? (
                 <View style={p.row}>
                   <Pressable
@@ -322,20 +322,20 @@ export function BookingLifecyclePanel({
                     disabled={busy !== null}
                     testID={`change-accept-${cr.id}`}
                     onPress={() => run(`accept-${cr.id}`, () => respondToChangeRequest(booking.id, cr.id, 'accept'),
-                      { title: 'Change accepted', body: 'The booking has been updated.' },
-                      'Could not accept the change.')}
+                      { title: tr('buddyBooking.changeAccepted'), body: tr('buddyBooking.theBookingHasBeenUpdated') },
+                      tr('buddyBooking.couldNotAcceptChange'))}
                   >
-                    <Text style={p.primaryText}>Accept</Text>
+                    <Text style={p.primaryText}>{tr('common.accept')}</Text>
                   </Pressable>
                   <Pressable
                     style={({ pressed }) => [p.btn, { flex: 1 }, pressed && { opacity: layout.pressedOpacity }]}
                     disabled={busy !== null}
                     testID={`change-decline-${cr.id}`}
                     onPress={() => run(`decline-${cr.id}`, () => respondToChangeRequest(booking.id, cr.id, 'decline'),
-                      { title: 'Change declined', body: 'The booking stays as it was.' },
-                      'Could not decline the change.')}
+                      { title: tr('buddyBooking.changeDeclined'), body: tr('buddyBooking.theBookingStays') },
+                      tr('buddyBooking.couldNotDeclineChange'))}
                   >
-                    <Text style={p.btnText}>Decline</Text>
+                    <Text style={p.btnText}>{tr('common.decline')}</Text>
                   </Pressable>
                 </View>
               ) : null}
@@ -350,8 +350,8 @@ export function BookingLifecyclePanel({
         onSend={(payload) => {
           setSuggestOpen(false);
           void run('suggest', () => suggestChanges(booking.id, payload),
-            { title: 'Suggestion sent', body: 'The other side has been notified and can accept or decline it here.' },
-            'Could not send your suggestion.');
+            { title: tr('buddyBooking.suggestionSent'), body: tr('buddyBooking.theOtherSideHasBeenNotifiedCan') },
+            tr('buddyBooking.couldNotSendSuggestion'));
         }}
       />
     </View>

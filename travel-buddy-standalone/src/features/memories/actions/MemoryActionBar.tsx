@@ -25,7 +25,7 @@ import type { MemoryDetailAccess } from '../../../services/memoryOwnerRequest.ts
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, Pressable, Modal, ScrollView, ActivityIndicator, Alert, Linking, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
-import { Repeat, ListPlus, Navigation, MapPin, History } from 'lucide-react-native';
+import { Repeat, Navigation, MapPin, History } from 'lucide-react-native'; import { ListPlus } from '../../../components/icons/directional.tsx';
 import { color, space, radius, type as t } from '../../../theme/tokens.ts';
 import { TripWishlistPicker } from '../../../components/discovery/TripWishlistPicker.tsx';
 import {
@@ -33,7 +33,7 @@ import {
   directionsUrl, CAUTION_TEXT,
   type ActionMenu, type ActionDescriptor, type AddToTripPayload, type DoAgainPlan,
   type BroughtForward, type LeftBehind, type MemoryActionName,
-} from './memoryActionsApi.ts';
+} from './memoryActionsApi.ts'; import { formatDate, formatTime, joinDateTime, tr as trText, type MessageKey } from '../../../i18n/index.ts';
 
 type MenuState =
   | { state: 'loading' }
@@ -54,29 +54,29 @@ const SAID_REFUSALS = new Set([
 const RETRYABLE_REFUSALS = new Set(['PLACE_UNREADABLE', 'PRIVACY_UNREADABLE']);
 
 const LABEL: Partial<Record<MemoryActionName, string>> = {
-  DO_AGAIN: 'Do this again',
-  ADD_TO_TRIP: 'Add to trip',
-  TAKE_ME_BACK: 'Take me back',
-  VIEW_PLACE: 'View place',
-  BRING_FORWARD_SAVED: 'Saved from that trip',
+  DO_AGAIN: trText('memories.doThisAgain'),
+  ADD_TO_TRIP: trText('memories.addToTrip'),
+  TAKE_ME_BACK: trText('memories.takeMeBack'),
+  VIEW_PLACE: trText('memories.viewPlace'),
+  BRING_FORWARD_SAVED: trText('memories.savedFromThatTrip'),
 };
 const ICON: Partial<Record<MemoryActionName, React.ComponentType<{ size?: number; color?: string }>>> = {
   DO_AGAIN: Repeat, ADD_TO_TRIP: ListPlus, TAKE_ME_BACK: Navigation, VIEW_PLACE: MapPin, BRING_FORWARD_SAVED: History,
 };
 const SHOWN: readonly MemoryActionName[] = ['DO_AGAIN', 'ADD_TO_TRIP', 'TAKE_ME_BACK', 'VIEW_PLACE', 'BRING_FORWARD_SAVED'];
 
-const LEFT_BEHIND_TEXT: Record<LeftBehind['reason'], string> = {
-  PLACE_CLOSED: 'has closed',
+const LEFT_BEHIND_TEXT = {
+  PLACE_CLOSED: 'memories.placeHasClosed',
   // Also a place Portava showed the person, but keeps outside the catalog. So it does not say why.
-  PLACE_NOT_IN_CATALOG: 'cannot be brought forward',
-  ALREADY_EXPERIENCED: 'you already have a Memory there',
-};
+  PLACE_NOT_IN_CATALOG: 'memories.placeCannotBeBroughtForward',
+  ALREADY_EXPERIENCED: 'memories.alreadyHaveMemoryAtPlace',
+} as const satisfies Record<LeftBehind['reason'], MessageKey>;
 
 function formatWindow(beginsAt: string, endsAt: string): string {
   const b = new Date(beginsAt); const e = new Date(endsAt);
-  const day = b.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-  const hm = (d: Date) => d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  return `${day}, ${hm(b)}–${hm(e)}`;
+  const day = formatDate(b, { weekday: 'short', month: 'short', day: 'numeric' });
+  const hm = (d: Date) => formatTime(d, { hour: 'numeric', minute: '2-digit' });
+  return joinDateTime(day, `${hm(b)}–${hm(e)}`);
 }
 
 /** An action to start as soon as the menu says it is offered — e.g. from a Highlight's "Do this". */
@@ -111,7 +111,7 @@ export function MemoryActionBar({ memoryId, autoAction = null, access, claimActi
   // menu's own refusal, not on a plan.
   const autoRan = useRef(false);
 
-  const fail = (message: string) => Alert.alert('Could not do that', message);
+  const fail = (message: string) => Alert.alert(trText('memories.couldNotDoThat'), message);
 
   const runDoAgain = useCallback(async (tripId?: string) => {
     setBusy('DO_AGAIN');
@@ -140,7 +140,7 @@ export function MemoryActionBar({ memoryId, autoAction = null, access, claimActi
       if (!current()) return;
       setBusy(null);
       if (!res.ok) { fail(res.message); return; }
-      Linking.openURL(directionsUrl(res.navigation)).catch(() => fail('Your maps app could not be opened.'));
+      Linking.openURL(directionsUrl(res.navigation)).catch(() => fail(trText('memories.yourMapsAppCouldNotOpened')));
       return;
     }
     if (d.action === 'BRING_FORWARD_SAVED') {
@@ -168,9 +168,9 @@ export function MemoryActionBar({ memoryId, autoAction = null, access, claimActi
   if (menu.state === 'error') {
     return (
       <View style={s.wrap} testID="memory-actions-error">
-        <Text style={s.note}>Could not check what you can do with this Memory. {menu.message}</Text>
-        <Pressable onPress={load} testID="memory-actions-retry" accessibilityRole="button" accessibilityLabel="Try again">
-          <Text style={s.link}>Try again</Text>
+        <Text style={s.note}>{trText('memories.couldNotCheckWhatCanDoMemory', { message: menu.message })}</Text>
+        <Pressable onPress={load} testID="memory-actions-retry" accessibilityRole="button" accessibilityLabel={trText('common.tryAgain')}>
+          <Text style={s.link}>{trText('common.tryAgain')}</Text>
         </Pressable>
       </View>
     );
@@ -211,8 +211,8 @@ export function MemoryActionBar({ memoryId, autoAction = null, access, claimActi
         <View testID="memory-actions-note">
           <Text style={s.note}>{saidRefusal.message}</Text>
           {RETRYABLE_REFUSALS.has(String(saidRefusal.reason)) ? (
-            <Pressable onPress={load} testID="memory-actions-retry" accessibilityRole="button" accessibilityLabel="Try again">
-              <Text style={s.link}>Try again</Text>
+            <Pressable onPress={load} testID="memory-actions-retry" accessibilityRole="button" accessibilityLabel={trText('common.tryAgain')}>
+              <Text style={s.link}>{trText('common.tryAgain')}</Text>
             </Pressable>
           ) : null}
         </View>
@@ -223,11 +223,11 @@ export function MemoryActionBar({ memoryId, autoAction = null, access, claimActi
         {plan ? (
           <View style={s.sheet} testID="do-again-sheet">
             <ScrollView>
-              <Text style={s.title}>Do this again: {plan.place.name}</Text>
+              <Text style={s.title}>{trText('memories.doThisAgain2', { name: plan.place.name })}</Text>
               {plan.caution ? <Text style={s.note}>{CAUTION_TEXT[plan.caution]}</Text> : null}
               <Text style={s.body} testID="do-again-historical">{plan.fusion.historical.claim}</Text>
               <Text style={s.body} testID="do-again-current">
-                {plan.fusion.current.available ? plan.fusion.current.statement : 'Portava can\'t say whether it is open right now.'}
+                {plan.fusion.current.available ? plan.fusion.current.statement : trText('memories.portavaCantSayWhetherOpenRightNow')}
               </Text>
               <TripSection plan={plan} onPickTrip={(id) => { void runDoAgain(id); }} />
             </ScrollView>
@@ -238,15 +238,15 @@ export function MemoryActionBar({ memoryId, autoAction = null, access, claimActi
                 accessibilityRole="button"
                 onPress={() => { const p = plan.addToTrip; setPlan(null); setPickerPlace(p); }}
               >
-                <ListPlus size={15} color={color.deep} /><Text style={s.chipText}>Add to a trip</Text>
+                <ListPlus size={15} color={color.deep} /><Text style={s.chipText}>{trText('memories.addToATrip')}</Text>
               </Pressable>
               <Pressable
                 style={s.chip}
                 testID="do-again-directions"
                 accessibilityRole="button"
-                onPress={() => { if (current()) Linking.openURL(directionsUrl(plan.navigation)).catch(() => fail('Your maps app could not be opened.')); }}
+                onPress={() => { if (current()) Linking.openURL(directionsUrl(plan.navigation)).catch(() => fail(trText('memories.yourMapsAppCouldNotOpened'))); }}
               >
-                <Navigation size={15} color={color.deep} /><Text style={s.chipText}>Directions</Text>
+                <Navigation size={15} color={color.deep} /><Text style={s.chipText}>{trText('memories.directions')}</Text>
               </Pressable>
             </View>
           </View>
@@ -258,8 +258,8 @@ export function MemoryActionBar({ memoryId, autoAction = null, access, claimActi
         {forward ? (
           <View style={s.sheet} testID="bring-forward-sheet">
             <ScrollView>
-              <Text style={s.title}>Saved on that trip</Text>
-              {forward.items.length === 0 ? <Text style={s.note}>Nothing you saved on that trip can be brought forward.</Text> : null}
+              <Text style={s.title}>{trText('memories.savedOnThatTrip')}</Text>
+              {forward.items.length === 0 ? <Text style={s.note}>{trText('memories.nothingSavedTripCanBroughtForward')}</Text> : null}
               {forward.items.map((it) => (
                 <View key={it.addToTrip.id} style={s.itemRow}>
                   <View style={{ flex: 1 }}>
@@ -270,16 +270,16 @@ export function MemoryActionBar({ memoryId, autoAction = null, access, claimActi
                     style={s.chip}
                     testID={`bring-forward-add-${it.addToTrip.id}`}
                     accessibilityRole="button"
-                    accessibilityLabel={`Add ${it.addToTrip.name} to a trip`}
+                    accessibilityLabel={trText('memories.addToATrip2', { name: it.addToTrip.name })}
                     onPress={() => { const p = it.addToTrip; setForward(null); setPickerPlace(p); }}
                   >
-                    <ListPlus size={15} color={color.deep} /><Text style={s.chipText}>Add</Text>
+                    <ListPlus size={15} color={color.deep} /><Text style={s.chipText}>{trText('common.add')}</Text>
                   </Pressable>
                 </View>
               ))}
               {forward.leftBehind.map((l, i) => (
                 <Text key={`${l.placeName}-${i}`} style={s.note} testID="bring-forward-left-behind">
-                  {l.placeName} — {LEFT_BEHIND_TEXT[l.reason]}.
+                  {trText(LEFT_BEHIND_TEXT[l.reason] ?? LEFT_BEHIND_TEXT.PLACE_NOT_IN_CATALOG, { placeName: l.placeName })}
                 </Text>
               ))}
             </ScrollView>
@@ -299,12 +299,12 @@ export function MemoryActionBar({ memoryId, autoAction = null, access, claimActi
 
 function TripSection({ plan, onPickTrip }: { plan: DoAgainPlan; onPickTrip: (tripId: string) => void }) {
   const c = plan.tripChoice;
-  if (c.state === 'unreadable') return <Text style={s.note} testID="do-again-trips-unreadable">Your trips could not be read, so free time was not checked.</Text>;
-  if (c.state === 'no_trips') return <Text style={s.note} testID="do-again-no-trips">You have no upcoming trips. Add it to a new one.</Text>;
+  if (c.state === 'unreadable') return <Text style={s.note} testID="do-again-trips-unreadable">{trText('memories.yourTripsCouldNotReadSoFree')}</Text>;
+  if (c.state === 'no_trips') return <Text style={s.note} testID="do-again-no-trips">{trText('memories.youHaveNoUpcomingTripsAddNew')}</Text>;
   if (c.state === 'none_matching') {
     return (
       <View testID="do-again-pick-trip">
-        <Text style={s.note}>None of your upcoming trips goes to {plan.place.city ?? 'this place'}. Check free time on one:</Text>
+        <Text style={s.note}>{trText('memories.noneUpcomingTripsGoesCheckFreeTime', { city: plan.place.city ?? trText('memories.thisPlace2') })}</Text>
         {c.candidates.map((tr) => (
           <Pressable key={tr.id} onPress={() => onPickTrip(tr.id)} testID={`do-again-trip-${tr.id}`} accessibilityRole="button">
             <Text style={s.link}>{tr.title}</Text>
@@ -316,12 +316,12 @@ function TripSection({ plan, onPickTrip }: { plan: DoAgainPlan; onPickTrip: (tri
   const f = plan.freedom;
   return (
     <View testID="do-again-trip">
-      <Text style={s.bodyStrong}>On {c.trip.title}</Text>
+      <Text style={s.bodyStrong}>{trText('memories.on', { title: c.trip.title })}</Text>
       {f.consulted ? (
         f.windows.length > 0 ? (
-          f.windows.map((w) => <Text key={w.id} style={s.body} testID="do-again-window">Free {formatWindow(w.beginsAt, w.endsAt)}</Text>)
-        ) : <Text style={s.note} testID="do-again-no-window">No free time of an hour or more was found on this trip.</Text>
-      ) : <Text style={s.note} testID="do-again-freedom-not-consulted">Free time was not checked: {f.info}</Text>}
+          f.windows.map((w) => <Text key={w.id} style={s.body} testID="do-again-window">{trText('memories.free', { window: formatWindow(w.beginsAt, w.endsAt) })}</Text>)
+        ) : <Text style={s.note} testID="do-again-no-window">{trText('memories.noFreeTimeHourMoreFoundTrip')}</Text>
+      ) : <Text style={s.note} testID="do-again-freedom-not-consulted">{trText('memories.freeTimeNotChecked', { info: f.info })}</Text>}
     </View>
   );
 }

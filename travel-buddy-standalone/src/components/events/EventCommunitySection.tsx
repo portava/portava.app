@@ -18,7 +18,7 @@ import { refPlaysAsVideo } from '../../lib/media/videoPosterRef.ts';
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, Pressable, StyleSheet, ActivityIndicator, TextInput } from 'react-native';
-import { ImagePlus, Send, MessageSquare, Image as ImageIcon, Newspaper, Pin } from 'lucide-react-native';
+import { ImagePlus, MessageSquare, Image as ImageIcon, Newspaper, Pin } from 'lucide-react-native'; import { Send } from '../icons/directional.tsx';
 import {
   getEventPosts, createEventPost, getEventMedia, addEventMedia, getEventComments, postEventComment,
   type EventDetail, type EventPost, type EventMediaItem, type EventComment, type EventAuthor,
@@ -28,7 +28,7 @@ import { useMediaPicker } from '../../hooks/useMediaPicker.ts';
 import { canOfferEventContribution } from '../../lib/eventCommunity.ts';
 import { ContentMedia } from '../ui/ContentMedia.tsx';
 import { Avatar } from '../ui.tsx';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { formatDate, formatTime, tr } from '../../i18n/index.ts';
 
 type Tab = 'posts' | 'photos' | 'comments';
 type Load<T> = { status: 'idle' } | { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; items: T[] };
@@ -38,13 +38,13 @@ interface Props {
 }
 
 function authorName(a: EventAuthor | null | undefined): string {
-  if (!a) return 'Traveler';
-  return a.displayName ?? (a.handle ? `@${a.handle}` : 'Traveler');
+  if (!a) return tr('events.traveler');
+  return a.displayName ?? (a.handle ? `@${a.handle}` : tr('events.traveler'));
 }
 
 function when(iso: string): string {
   const d = new Date(iso);
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' · ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return formatDate(d, { month: 'short', day: 'numeric' }) + ' · ' + formatTime(d, { hour: '2-digit', minute: '2-digit' });
 }
 
 export function EventCommunitySection({ event }: Props) {
@@ -62,15 +62,15 @@ export function EventCommunitySection({ event }: Props) {
     if (which === 'posts') {
       setPosts({ status: 'loading' });
       const r = await getEventPosts(event.id);
-      setPosts(r.ok && Array.isArray(r.data?.posts) ? { status: 'ready', items: r.data!.posts } : { status: 'error', message: r.message ?? "We couldn't load posts." });
+      setPosts(r.ok && Array.isArray(r.data?.posts) ? { status: 'ready', items: r.data!.posts } : { status: 'error', message: r.message ?? tr('events.weCouldntLoadPosts') });
     } else if (which === 'photos') {
       setPhotos({ status: 'loading' });
       const r = await getEventMedia(event.id);
-      setPhotos(r.ok && Array.isArray(r.data?.media) ? { status: 'ready', items: r.data!.media } : { status: 'error', message: r.message ?? "We couldn't load photos." });
+      setPhotos(r.ok && Array.isArray(r.data?.media) ? { status: 'ready', items: r.data!.media } : { status: 'error', message: r.message ?? tr('events.weCouldntLoadPhotos') });
     } else {
       setComments({ status: 'loading' });
       const r = await getEventComments(event.id);
-      setComments(r.ok && Array.isArray(r.data?.updates) ? { status: 'ready', items: r.data!.updates } : { status: 'error', message: r.message ?? "We couldn't load comments." });
+      setComments(r.ok && Array.isArray(r.data?.updates) ? { status: 'ready', items: r.data!.updates } : { status: 'error', message: r.message ?? tr('events.weCouldntLoadComments') });
     }
   }, [event.id]);
 
@@ -86,14 +86,14 @@ export function EventCommunitySection({ event }: Props) {
     setSendError(null);
     const r = tab === 'posts' ? await createEventPost(event.id, body) : await postEventComment(event.id, body);
     setSending(false);
-    if (!r.ok) { setSendError(r.message ?? 'That did not post. Please try again.'); return; }
+    if (!r.ok) { setSendError(r.message ?? tr('events.thatDidNotPostPleaseTryAgain')); return; }
     setDraft('');
     loadTab(tab);
   }
 
   async function addPhoto() {
     if (sending) return;
-    const assets = await pickMedia({ title: 'Add a photo to this event' });
+    const assets = await pickMedia({ title: tr('events.addPhotoEvent') });
     const asset = assets?.[0];
     if (!asset) return;
     setSending(true);
@@ -104,19 +104,19 @@ export function EventCommunitySection({ event }: Props) {
     }, { surface: 'event' });
     if (!up.ok || !up.url) {
       setSending(false);
-      setSendError(up.message ?? 'The photo did not upload. Please try again.');
+      setSendError(up.message ?? tr('events.thePhotoDidNotUploadPleaseTry'));
       return;
     }
     const r = await addEventMedia(event.id, up.url, 'image');
     setSending(false);
-    if (!r.ok) { setSendError(r.message ?? 'The photo was not added. Please try again.'); return; }
+    if (!r.ok) { setSendError(r.message ?? tr('events.thePhotoNotAddedPleaseTryAgain')); return; }
     loadTab('photos');
   }
 
   const TABS: { key: Tab; label: string; Icon: typeof Newspaper }[] = [
-    { key: 'posts', label: 'Posts', Icon: Newspaper },
-    { key: 'photos', label: 'Photos', Icon: ImageIcon },
-    { key: 'comments', label: 'Comments', Icon: MessageSquare },
+    { key: 'posts', label: tr('events.posts'), Icon: Newspaper },
+    { key: 'photos', label: tr('events.photos'), Icon: ImageIcon },
+    { key: 'comments', label: tr('events.comments'), Icon: MessageSquare },
   ];
 
   return (
@@ -142,17 +142,17 @@ export function EventCommunitySection({ event }: Props) {
       ) : current.status === 'error' ? (
         <View style={s.center} testID="event-community-error">
           <Text style={s.muted}>{current.message}</Text>
-          <Pressable style={s.retryBtn} onPress={() => loadTab(tab)} accessibilityRole="button" accessibilityLabel="Retry">
-            <Text style={s.retryText}>Retry</Text>
+          <Pressable style={s.retryBtn} onPress={() => loadTab(tab)} accessibilityRole="button" accessibilityLabel={tr('common.retry')}>
+            <Text style={s.retryText}>{tr('common.retry')}</Text>
           </Pressable>
         </View>
       ) : tab === 'photos' ? (
         (photos.status === 'ready' && photos.items.length === 0) ? (
-          <Text style={[s.muted, s.emptyLine]} testID="event-community-empty">No photos yet.</Text>
+          <Text style={[s.muted, s.emptyLine]} testID="event-community-empty">{tr('events.noPhotosYet')}</Text>
         ) : (
           <View style={s.grid}>
             {(photos.status === 'ready' ? photos.items : []).map((m) => (
-              <ContentMedia key={m.id} uri={m.media_url} mediaType={m.media_type} style={s.photo} alt={m.caption ?? 'Event photo'}
+              <ContentMedia key={m.id} uri={m.media_url} mediaType={m.media_type} style={s.photo} alt={m.caption ?? tr('events.eventPhoto')}
                 photos={photos.status === 'ready' ? photos.items.filter(photo => !refPlaysAsVideo(photo.media_url, { mediaType: photo.media_type })).map(photo => photo.media_url) : undefined} />
             ))}
           </View>
@@ -161,7 +161,7 @@ export function EventCommunitySection({ event }: Props) {
         (() => {
           const items = (tab === 'posts' ? (posts.status === 'ready' ? posts.items : []) : (comments.status === 'ready' ? comments.items : [])) as Array<EventPost | EventComment>;
           if (items.length === 0) {
-            return <Text style={[s.muted, s.emptyLine]} testID="event-community-empty">{tab === 'posts' ? 'No posts yet.' : 'No comments yet.'}</Text>;
+            return <Text style={[s.muted, s.emptyLine]} testID="event-community-empty">{tab === 'posts' ? tr('events.noPostsYet') : tr('events.noCommentsYet')}</Text>;
           }
           return items.map((it) => {
             const createdAt = 'createdAt' in it ? it.createdAt : it.created_at;
@@ -189,30 +189,30 @@ export function EventCommunitySection({ event }: Props) {
             onPress={addPhoto}
             disabled={sending}
             accessibilityRole="button"
-            accessibilityLabel="Add a photo"
+            accessibilityLabel={tr('events.addAPhoto')}
             testID="event-community-add-photo"
           >
             {sending ? <ActivityIndicator size="small" color={color.ink} /> : <ImagePlus size={16} color={color.ink} />}
-            <Text style={s.photoBtnText}>Add a photo</Text>
+            <Text style={s.photoBtnText}>{tr('events.addAPhoto')}</Text>
           </Pressable>
         ) : (
           <View style={s.composer}>
             <TextInput
               style={s.input}
-              placeholder={tab === 'posts' ? 'Share something with everyone going…' : 'Add a comment…'}
+              placeholder={tab === 'posts' ? tr('events.shareSomethingEveryoneGoing') : tr('events.addAComment')}
               placeholderTextColor={color.faint}
               value={draft}
               onChangeText={setDraft}
               maxLength={tab === 'posts' ? 2000 : 1000}
               multiline
-              accessibilityLabel={tab === 'posts' ? 'New post' : 'New comment'}
+              accessibilityLabel={tab === 'posts' ? tr('events.newPost') : tr('events.newComment')}
             />
             <Pressable
               style={[s.send, (!draft.trim() || sending) && { opacity: 0.5 }]}
               onPress={send}
               disabled={!draft.trim() || sending}
               accessibilityRole="button"
-              accessibilityLabel={tab === 'posts' ? 'Post' : 'Send comment'}
+              accessibilityLabel={tab === 'posts' ? tr('events.post') : tr('events.sendComment')}
               testID="event-community-send"
             >
               {sending ? <ActivityIndicator size="small" color={color.onInk} /> : <Send size={16} color={color.onInk} />}

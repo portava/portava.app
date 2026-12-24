@@ -43,7 +43,7 @@ import {
   SettingsScreen, SettingsSection, SettingsRow, SettingsDivider,
 } from '../../../components/settings/SettingsUI.tsx';
 import { PP } from '../../../theme/passportTokens.ts';
-import { space, type as t, icon } from '../../../theme/tokens.ts';
+import { space, type as t, icon } from '../../../theme/tokens.ts'; import { tr } from '../../../i18n/index.ts';
 
 type Privacy = MessageSettings['message_privacy'];
 
@@ -54,20 +54,20 @@ type Privacy = MessageSettings['message_privacy'];
  * branches).
  */
 export const MESSAGE_PRIVACY_OPTIONS: ReadonlyArray<{ value: Privacy; label: string; sub: string }> = [
-  { value: 'everyone', label: 'Everyone', sub: 'Anyone who has not blocked you, or been blocked, can message you.' },
-  { value: 'followers', label: 'People who follow me', sub: 'Others can send you a message request.' },
-  { value: 'following', label: 'People I follow', sub: 'Others can send you a message request.' },
-  { value: 'friends', label: 'Friends only', sub: 'Others can send you a message request.' },
-  { value: 'trip_members', label: 'People on my trips', sub: 'Needs “Trip members can message me” on.' },
-  { value: 'no_one', label: 'No one', sub: 'Nobody can start a new conversation with you.' },
+  { value: 'everyone', label: tr('telegraph.everyone'), sub: tr('telegraph.anyoneWhoHasNotBlockedBeenBlocked') },
+  { value: 'followers', label: tr('telegraph.peopleWhoFollowMe'), sub: tr('telegraph.othersCanSendMessageRequest') },
+  { value: 'following', label: tr('telegraph.peopleIFollow'), sub: tr('telegraph.othersCanSendMessageRequest') },
+  { value: 'friends', label: tr('telegraph.friendsOnly'), sub: tr('telegraph.othersCanSendMessageRequest') },
+  { value: 'trip_members', label: tr('telegraph.peopleOnMyTrips'), sub: tr('telegraph.needsTripMembersCanMessageMe') },
+  { value: 'no_one', label: tr('telegraph.noOne'), sub: tr('telegraph.nobodyCanStartNewConversation') },
 ];
 
 type BoolKey = 'allow_message_requests' | 'allow_trip_member_messages' | 'allow_circle_member_messages';
 
 const TOGGLES: ReadonlyArray<{ key: BoolKey; label: string; sub: string }> = [
-  { key: 'allow_message_requests', label: 'Allow message requests', sub: 'People your setting above does not cover can ask to message you. You accept or decline.' },
-  { key: 'allow_trip_member_messages', label: 'Trip members can message me', sub: 'People on a trip with you can message you directly.' },
-  { key: 'allow_circle_member_messages', label: 'Circle members can message me', sub: 'People in your circle can message you directly.' },
+  { key: 'allow_message_requests', label: tr('telegraph.allowMessageRequests'), sub: tr('telegraph.peopleSettingAboveDoesNotCoverCan') },
+  { key: 'allow_trip_member_messages', label: tr('telegraph.tripMembersCanMessageMe'), sub: tr('telegraph.peopleTripCanMessageDirectly') },
+  { key: 'allow_circle_member_messages', label: tr('telegraph.circleMembersCanMessageMe'), sub: tr('telegraph.peopleCircleCanMessageDirectly') },
 ];
 
 export function MessageSettingsScreen() {
@@ -85,7 +85,7 @@ export function MessageSettingsScreen() {
     // `ok` with no data is an unconfigured build answering nothing — still not
     // the person's settings, so it is an error here, not an empty form.
     if (r.ok && r.data) setSettings(r.data);
-    else { setSettings(null); setLoadError(r.message ?? 'We could not load your message settings.'); }
+    else { setSettings(null); setLoadError(r.message ?? tr('telegraph.weCouldNotLoadMessageSettings')); }
     setLoading(false);
   }, []);
 
@@ -102,7 +102,7 @@ export function MessageSettingsScreen() {
     if (r.ok && r.data) setSettings(r.data);
     else {
       setSettings(previous);
-      setSaveError(r.message ?? 'That change was not saved. Your previous setting is still in place.');
+      setSaveError(r.message ?? tr('telegraph.thatChangeNotSavedPreviousSettingStill'));
     }
     setSaving(false);
     lock.current = false;
@@ -110,7 +110,7 @@ export function MessageSettingsScreen() {
 
   if (loading) {
     return (
-      <SettingsScreen title="Message settings">
+      <SettingsScreen title={tr('telegraph.messageSettings')}>
         <View style={st.center} testID="message-settings-loading"><ActivityIndicator color={PP.inkLight} /></View>
       </SettingsScreen>
     );
@@ -118,25 +118,25 @@ export function MessageSettingsScreen() {
 
   if (!settings) {
     return (
-      <SettingsScreen title="Message settings">
-        <SettingsSection subtitle={loadError ?? 'We could not load your message settings.'}>
-          <SettingsRow title="Try again" testID="message-settings-retry" onPress={() => { void load(); }} />
+      <SettingsScreen title={tr('telegraph.messageSettings')}>
+        <SettingsSection subtitle={loadError ?? tr('telegraph.weCouldNotLoadMessageSettings')}>
+          <SettingsRow title={tr('common.tryAgain')} testID="message-settings-retry" onPress={() => { void load(); }} />
         </SettingsSection>
         {/* Withdrawal stays reachable when ordinary settings reads are refused. */}
-        <SettingsSection title="Coordination feedback"><ClearOutcomeFeedback /></SettingsSection>
+        <SettingsSection title={tr('telegraph.coordinationFeedback')}><ClearOutcomeFeedback /></SettingsSection>
       </SettingsScreen>
     );
   }
 
   return (
-    <SettingsScreen title="Message settings" subtitle={saving ? 'Saving…' : undefined}>
+    <SettingsScreen title={tr('telegraph.messageSettings')} subtitle={saving ? tr('common.saving') : undefined}>
       {saveError ? (
         <Text style={st.error} testID="message-settings-save-error">{saveError}</Text>
       ) : null}
 
       <SettingsSection
-        title="Who can message you"
-        subtitle="Who can start a new Telegraph conversation with you. Blocked people never can."
+        title={tr('telegraph.whoCanMessageYou')}
+        subtitle={tr('telegraph.whoCanStartNewTelegraphConversation')}
       >
         {MESSAGE_PRIVACY_OPTIONS.map((opt, idx) => {
           const checked = settings.message_privacy === opt.value;
@@ -158,7 +158,7 @@ export function MessageSettingsScreen() {
         })}
       </SettingsSection>
 
-      <SettingsSection title="Requests and groups">
+      <SettingsSection title={tr('telegraph.requestsAndGroups')}>
         {TOGGLES.map((tg, idx) => (
           <React.Fragment key={tg.key}>
             {idx > 0 && <SettingsDivider />}
@@ -181,17 +181,17 @@ export function MessageSettingsScreen() {
         ))}
       </SettingsSection>
 
-      <SettingsSection title="Nearby and availability">
-        <SettingsRow title="Manage Nearby sharing" subtitle="Availability audiences, proximity detail and timed ETA permissions." onPress={() => router.push('/messages/nearby' as never)} />
+      <SettingsSection title={tr('telegraph.nearbyAndAvailability')}>
+        <SettingsRow title={tr('telegraph.manageNearbySharing')} subtitle={tr('telegraph.availabilityAudiencesProximityDetail')} onPress={() => router.push('/messages/nearby' as never)} />
       </SettingsSection>
 
-      <SettingsSection title="Coordination feedback"><ClearOutcomeFeedback /></SettingsSection>
+      <SettingsSection title={tr('telegraph.coordinationFeedback')}><ClearOutcomeFeedback /></SettingsSection>
 
-      <SettingsSection title="Read receipts">
+      <SettingsSection title={tr('telegraph.readReceipts')}>
         <View style={st.info} testID="message-settings-receipts-note">
           <Text style={st.infoText}>
-            Read receipts are always on. When someone opens your message you see “Seen”, and once a
-            message has been seen it can no longer be unsent. There is no setting to hide them.
+            {tr('telegraph.readReceiptsAlwaysWhenSomeoneOpensMessage')
+}
           </Text>
         </View>
       </SettingsSection>

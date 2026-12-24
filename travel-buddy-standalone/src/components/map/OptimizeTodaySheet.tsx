@@ -50,7 +50,7 @@ import type {
   OptimizeFactor,
   OptimizeProposal,
   ProposalMove,
-} from '../../features/trips/map/tripMapModel.ts';
+} from '../../features/trips/map/tripMapModel.ts'; import { formatDistance, tr } from '../../i18n/index.ts';
 
 // Matches AskCompassBar / LivePulseCard so the floating surfaces read as one system.
 const BRAND_BG = '#0A3D4A';
@@ -108,10 +108,10 @@ function MoveRow({ move }: { move: ProposalMove }) {
         <Icon size={14} color={tint} />
         <Text style={[styles.moveDeltaText, { color: tint }]}>
           {move.added
-            ? 'Added'
+            ? tr('map.added')
             : moved
-              ? `${up ? 'Up' : 'Down'} ${Math.abs(move.delta as number)}`
-              : 'Same'}
+              ? tr(up ? 'map.upBy' : 'map.downBy', { places: Math.abs(move.delta as number) })
+              : tr('map.same')}
         </Text>
       </View>
     </View>
@@ -137,11 +137,11 @@ export function OptimizeTodaySheet({
     <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, space.md) }]}>
       <View style={styles.header}>
         <View style={styles.headerText}>
-          <Text style={styles.title}>Optimize today</Text>
+          <Text style={styles.title}>{tr('map.optimizeToday')}</Text>
           <Text style={styles.subtitle}>
             {unchanged
-              ? 'Your plan is already in a good order'
-              : `${changedCount} ${changedCount === 1 ? 'change' : 'changes'} proposed`}
+              ? tr('map.yourPlanAlreadyGoodOrder')
+              : tr('map.changesProposed', { count: changedCount })}
           </Text>
         </View>
         {onClose ? (
@@ -150,7 +150,7 @@ export function OptimizeTodaySheet({
             style={styles.closeBtn}
             hitSlop={12}
             accessibilityRole="button"
-            accessibilityLabel="Close"
+            accessibilityLabel={tr('common.close')}
           >
             <X size={18} color={color.onInkMute} />
           </Pressable>
@@ -159,44 +159,44 @@ export function OptimizeTodaySheet({
 
       {unchanged ? (
         <Text style={styles.emptyNote}>
-          Nothing worth moving right now. Your current order already accounts for what Portava can
-          see.
+          {tr('map.nothingWorthMovingRightNowCurrentOrder')
+}
         </Text>
       ) : (
         <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollInner}>
           {/* Cost line — the one number that makes the diff worth reading. */}
           <View style={styles.statRow}>
             <View style={styles.stat}>
-              <Text style={styles.statLabel}>Now</Text>
-              <Text style={styles.statValue}>{distanceKm.current.toFixed(1)} km</Text>
+              <Text style={styles.statLabel}>{tr('map.now')}</Text>
+              <Text style={styles.statValue}>{formatDistance(distanceKm.current.toFixed(1), 'km')}</Text>
             </View>
             <View style={styles.stat}>
-              <Text style={styles.statLabel}>Proposed</Text>
+              <Text style={styles.statLabel}>{tr('map.proposed')}</Text>
               <Text style={[styles.statValue, saved > 0 && styles.statValueGood]}>
-                {distanceKm.proposed.toFixed(1)} km
+                {formatDistance(distanceKm.proposed.toFixed(1), 'km')}
               </Text>
             </View>
             {saved > 0.05 ? (
               <View style={styles.savedChip}>
                 <Footprints size={12} color={color.signal} />
-                <Text style={styles.savedChipText}>−{saved.toFixed(1)} km</Text>
+                <Text style={styles.savedChipText}>{formatDistance(`−${saved.toFixed(1)}`, 'km')}</Text>
               </View>
             ) : null}
           </View>
 
-          <Text style={styles.sectionLabel}>PROPOSED ORDER</Text>
+          <Text style={styles.sectionLabel}>{tr('map.proposedOrder')}</Text>
           <View style={styles.moves}>
             {moves.map((m) => (
               <MoveRow key={m.stopId} move={m} />
             ))}
           </View>
 
-          <Text style={styles.sectionLabel}>WHY</Text>
+          <Text style={styles.sectionLabel}>{tr('map.why2')}</Text>
           {rationale.length === 0 ? (
             // §11: cite only factors that actually moved something. No reason
             // is a real answer, and a more honest one than a generic sentence.
             <Text style={styles.emptyNote}>
-              No single factor drove this — the order just shortens the walk.
+              {tr('map.noSingleFactorDroveOrderJustShortens')}
             </Text>
           ) : (
             <View style={styles.rationale}>
@@ -214,7 +214,7 @@ export function OptimizeTodaySheet({
 
           {insertions.length > 0 ? (
             <>
-              <Text style={styles.sectionLabel}>ADDED FROM SAVED IDEAS</Text>
+              <Text style={styles.sectionLabel}>{tr('map.addedFromSavedIdeas')}</Text>
               <Text style={styles.emptyNote}>
                 {insertions.map((s) => s.title).join(' · ')}
               </Text>
@@ -228,20 +228,20 @@ export function OptimizeTodaySheet({
           onPress={() => onDismiss(proposal)}
           style={[styles.btn, styles.btnGhost]}
           accessibilityRole="button"
-          accessibilityLabel="Keep my current plan"
+          accessibilityLabel={tr('map.keepMyCurrentPlan')}
         >
-          <Text style={styles.btnGhostText}>Keep mine</Text>
+          <Text style={styles.btnGhostText}>{tr('map.keepMine')}</Text>
         </Pressable>
         <Pressable
           onPress={() => onAccept(proposal)}
           disabled={unchanged}
           style={[styles.btn, styles.btnPrimary, unchanged && styles.btnDisabled]}
           accessibilityRole="button"
-          accessibilityLabel="Accept the proposed order"
+          accessibilityLabel={tr('map.acceptTheProposedOrder')}
           accessibilityState={{ disabled: unchanged }}
         >
           <Check size={16} color="#fff" />
-          <Text style={styles.btnPrimaryText}>Accept</Text>
+          <Text style={styles.btnPrimaryText}>{tr('common.accept')}</Text>
         </Pressable>
       </View>
     </View>
@@ -284,7 +284,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    marginLeft: 'auto',
+    marginStart: 'auto',
     paddingHorizontal: space.sm,
     paddingVertical: 4,
     borderRadius: radius.pill,

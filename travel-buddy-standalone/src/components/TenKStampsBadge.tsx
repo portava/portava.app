@@ -6,7 +6,7 @@
  */
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { color, space, radius, type as t } from '../theme/tokens.ts';
+import { color, space, radius, type as t } from '../theme/tokens.ts'; import { tr } from '../i18n/index.ts';
 
 interface Props {
   stampsEarned: number;
@@ -17,7 +17,7 @@ export function TenKStampsBadge({ stampsEarned }: Props) {
   return (
     <View style={styles.badge}>
       <Text style={styles.star}>★</Text>
-      <Text style={styles.label}>10K Stamps</Text>
+      <Text style={styles.label}>{tr('stamps.n10kStamps2')}</Text>
     </View>
   );
 }

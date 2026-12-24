@@ -8,6 +8,7 @@
  * in an in-memory fake so this file never touches that import at all.
  */
 import { _setTestAccountId } from '../accountId.ts';
+import { speaking } from '../../i18n/testing/speaking.ts';
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -77,6 +78,15 @@ describe('reminders service', () => {
     const all = await loadReminders(storage);
     assert.equal(all.length, 1);
     assert.equal(all[0].id, r.id);
+  });
+
+  it('shows only the word for a reminder on the phone, in the language of the app, and nothing of what it says', async () => {
+    for (const [locale, word] of [['en', 'Reminder'], ['vi', 'Lời nhắc'], ['ar', 'تذكير']] as const) {
+      const shown: unknown[] = [];
+      _setTestNotifier({ ...fake.notifier, scheduleAt: async (date, content) => { shown.push([content.title, content.body]); return fake.notifier.scheduleAt(date, content); } });
+      await speaking(locale, () => createReminder({ title: 'Pack bags', note: 'The passport too', remindAt: FUTURE, targetType: 'custom' }, storage));
+      assert.deepEqual(shown, [[word, undefined]]);
+    }
   });
 
   it('keeps the saved target kind across edits and reopening without tagging other targets', async () => {

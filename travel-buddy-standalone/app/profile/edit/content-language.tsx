@@ -16,42 +16,42 @@ import {
 } from '../../../src/components/settings/SettingsUI';
 import { PP } from '../../../src/theme/passportTokens';
 import { space, type as t } from '../../../src/theme/tokens';
-import { useLanguagePreference } from '../../../src/context/LanguagePreferenceContext';
+import { useLanguagePreference } from '../../../src/context/LanguagePreferenceContext'; import { AppLanguageRow } from '../../../src/components/settings/AppLanguageLinks'; import { tr } from '../../../src/i18n/index.ts'; import { trx } from '../../../src/i18n/rich.ts';
 
 /** All ISO 639-1 codes from SUPPORTED_LANGUAGE_CODES in api-server/src/routes/profile.ts */
 const LANGUAGE_OPTIONS: { code: string; label: string }[] = [
-  { code: 'en', label: 'English' },
-  { code: 'es', label: 'Spanish' },
-  { code: 'fr', label: 'French' },
-  { code: 'de', label: 'German' },
-  { code: 'it', label: 'Italian' },
-  { code: 'pt', label: 'Portuguese' },
-  { code: 'nl', label: 'Dutch' },
-  { code: 'sv', label: 'Swedish' },
-  { code: 'pl', label: 'Polish' },
-  { code: 'ru', label: 'Russian' },
-  { code: 'tr', label: 'Turkish' },
-  { code: 'ar', label: 'Arabic' },
-  { code: 'hi', label: 'Hindi' },
-  { code: 'ja', label: 'Japanese' },
-  { code: 'ko', label: 'Korean' },
-  { code: 'zh', label: 'Chinese (Simplified)' },
-  { code: 'zh-TW', label: 'Chinese (Traditional)' },
-  { code: 'th', label: 'Thai' },
-  { code: 'vi', label: 'Vietnamese' },
-  { code: 'id', label: 'Indonesian' },
-  { code: 'tl', label: 'Filipino' },
+  { code: 'en', label: tr('profile.english') },
+  { code: 'es', label: tr('profile.spanish') },
+  { code: 'fr', label: tr('profile.french') },
+  { code: 'de', label: tr('profile.german') },
+  { code: 'it', label: tr('profile.italian') },
+  { code: 'pt', label: tr('profile.portuguese') },
+  { code: 'nl', label: tr('profile.dutch') },
+  { code: 'sv', label: tr('profile.swedish') },
+  { code: 'pl', label: tr('profile.polish') },
+  { code: 'ru', label: tr('profile.russian') },
+  { code: 'tr', label: tr('profile.turkish') },
+  { code: 'ar', label: tr('profile.arabic') },
+  { code: 'hi', label: tr('profile.hindi') },
+  { code: 'ja', label: tr('profile.japanese') },
+  { code: 'ko', label: tr('profile.korean') },
+  { code: 'zh', label: tr('profile.chineseSimplified') },
+  { code: 'zh-TW', label: tr('profile.chineseTraditional') },
+  { code: 'th', label: tr('profile.thai') },
+  { code: 'vi', label: tr('profile.vietnamese') },
+  { code: 'id', label: tr('profile.indonesian') },
+  { code: 'tl', label: tr('profile.filipino') },
 ];
 
 function languageLabel(code: string | null): string {
-  if (!code) return 'Not set';
+  if (!code) return tr('common.notSet');
   return LANGUAGE_OPTIONS.find((l) => l.code === code)?.label ?? code;
 }
 
 type RowItem = { code: string | null; label: string };
 
 const LIST_DATA: RowItem[] = [
-  { code: null, label: 'No preferred language' },
+  { code: null, label: tr('profile.noPreferredLanguage') },
   ...LANGUAGE_OPTIONS,
 ];
 
@@ -65,40 +65,40 @@ export default function ContentLanguageScreen() {
     const res = await updateLanguage(code);
     setBusy(false);
     if (!res.ok) {
-      Alert.alert('Error', res.message ?? 'Could not update language preference. Try again.');
+      Alert.alert(tr('common.error'), res.message ?? tr('profile.couldNotUpdateLanguagePreferenceTry'));
     }
   }, [preferredLanguage, unread, updateLanguage]);
 
-  const currentLabel = loading ? 'Loading…' : unread ? 'Could not be loaded' : languageLabel(preferredLanguage ?? null);
+  const currentLabel = loading ? tr('common.loading') : unread ? tr('profile.couldNotBeLoaded') : languageLabel(preferredLanguage ?? null);
 
   return (
     <SettingsScreen
-      title="Content Language"
-      subtitle="Choose a preferred translation language"
+      title={tr('profile.contentLanguage')}
+      subtitle={tr('profile.choosePreferredTranslationLanguage')}
     >
       <SettingsSection
-        title="Display language"
+        title={tr('settings.contentLanguageSection')}
         subtitle={
-          'Used for supported content translations and Telegraph. Availability depends on the installed ' +
-          'self-hosted language model. Originals remain available; selecting a language does not install a model.'
+          tr('profile.usedSupportedContentTranslationsTelegraph'
+)
         }
       >
         <View style={styles.currentRow}>
           <Globe size={16} color={PP.inkMuted} />
           <Text style={styles.currentLabel}>
-            Current:{' '}
-            <Text style={styles.currentValue}>{currentLabel}</Text>
+            {trx('profile.current', { currentLabel: <Text style={styles.currentValue}>{currentLabel}</Text> })
+}
           </Text>
           {(loading || busy) && <ActivityIndicator size="small" color={PP.inkMuted} />}
           {unread && !busy && (
-            <Pressable onPress={reload} hitSlop={12} accessibilityRole="button" accessibilityLabel="Try again" testID="lang-retry">
-              <Text style={styles.retry}>Try again</Text>
+            <Pressable onPress={reload} hitSlop={12} accessibilityRole="button" accessibilityLabel={tr('common.tryAgain')} testID="lang-retry">
+              <Text style={styles.retry}>{tr('common.tryAgain')}</Text>
             </Pressable>
           )}
         </View>
       </SettingsSection>
-
-      <SettingsSection title="Select language">
+      <SettingsSection><AppLanguageRow /></SettingsSection>
+      <SettingsSection title={tr('profile.selectLanguage')}>
         <FlatList
           data={LIST_DATA}
           keyExtractor={(item) => item.code ?? '__none__'}

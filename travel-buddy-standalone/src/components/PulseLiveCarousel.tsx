@@ -28,7 +28,7 @@ import Animated, {
 import { router, useFocusEffect } from 'expo-router';
 import type { CityEvent } from '../types/models.ts';
 import { pv } from '../theme/pulseTheme.ts';
-import { type as t, dot} from '../theme/tokens.ts';
+import { type as t, dot} from '../theme/tokens.ts'; import { codeText, formatHoursMinutes, formatSpan, tr } from '../i18n/index.ts'; import { readingSign } from '../i18n/direction.ts';
 
 // ── Constants ────────────────────────────────────────────────────────────────
 
@@ -44,13 +44,13 @@ const FADE_DURATION = 300;   // ms
 
 function formatRemaining(endsAt: number, now: number): string {
   const ms = endsAt - now;
-  if (ms <= 0) return '0m';
+  if (ms <= 0) return formatSpan(0, 'minute');
   const totalMins = Math.floor(ms / 60000);
   const hours = Math.floor(totalMins / 60);
   const mins = totalMins % 60;
-  if (hours === 0) return `${mins}m`;
-  if (mins === 0) return `${hours}h`;
-  return `${hours}h ${mins}m`;
+  if (hours === 0) return formatSpan(mins, 'minute');
+  if (mins === 0) return formatSpan(hours, 'hour');
+  return formatHoursMinutes(hours, mins);
 }
 
 // ── Props ────────────────────────────────────────────────────────────────────
@@ -76,8 +76,8 @@ export function PulseLiveCarousel({ events, now: nowProp }: PulseLiveCarouselPro
 
   if (ongoingEvents.length === 0) {
     return (
-      <Text style={styles.fallback} numberOfLines={1} accessibilityLabel="Nothing live nearby right now">
-        Nothing live nearby right now
+      <Text style={styles.fallback} numberOfLines={1} accessibilityLabel={tr('posts.nothingLiveNearbyRightNow')}>
+        {tr('posts.nothingLiveNearbyRightNow')}
       </Text>
     );
   }
@@ -191,7 +191,7 @@ function CarouselInner({
         if (Math.abs(gs.dx) >= SWIPE_THRESHOLD) {
           setActiveIndex((prev) => {
             const next =
-              gs.dx < 0
+              gs.dx * readingSign() < 0
                 ? (prev + 1) % count
                 : (prev - 1 + count) % count;
             return next;
@@ -220,7 +220,7 @@ function CarouselInner({
   const startMs = new Date(ev.startAt).getTime();
   const endsAt = startMs + DEFAULT_DURATION;
   const timeRemaining = formatRemaining(endsAt, now);
-  const accessLabel = `${ev.title} — LIVE, ends in ${timeRemaining}`;
+  const accessLabel = tr('posts.liveEndsIn', { title: ev.title, timeRemaining });
 
   return (
     <View style={styles.carouselWrap} {...panResponder.panHandlers}>
@@ -235,18 +235,18 @@ function CarouselInner({
           <View style={styles.cardLeft}>
             <View style={styles.liveBadge}>
               <View style={styles.liveDot} />
-              <Text style={styles.liveText}>LIVE</Text>
+              <Text style={styles.liveText}>{tr('posts.live')}</Text>
             </View>
             <Text style={styles.eventTitle} numberOfLines={2}>{ev.title}</Text>
-            <Text style={styles.categoryText} numberOfLines={1}>{ev.category}</Text>
+            <Text style={styles.categoryText} numberOfLines={1}>{codeText(ev.category)}</Text>
           </View>
 
           {/* Right: ends-in + attendees */}
           <View style={styles.cardRight}>
-            <Text style={styles.endsIn}>Ends in</Text>
+            <Text style={styles.endsIn}>{tr('posts.endsIn')}</Text>
             <Text style={styles.endsTime}>{timeRemaining}</Text>
             {ev.attendeeCount != null && (
-              <Text style={styles.attendees}>{ev.attendeeCount} going</Text>
+              <Text style={styles.attendees}>{tr('posts.going', { count: ev.attendeeCount })}</Text>
             )}
           </View>
         </Pressable>
@@ -260,7 +260,7 @@ function CarouselInner({
               key={i}
               onPress={() => { switchTo(i); startInterval(); }}
               accessibilityRole="button"
-              accessibilityLabel={`Go to event ${i + 1}`}
+              accessibilityLabel={tr('posts.goToEvent', { i: i + 1 })}
               hitSlop={8}
               style={[styles.dot, i === activeIndex && styles.dotActive]}
             />

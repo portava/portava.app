@@ -24,9 +24,9 @@ import {
   type PlanProjection,
 } from '../../services/passportProjection.ts';
 import { updateTrip } from '../../services/trips.ts';
-import type { TripVisibility } from '../../types/models.ts';
+import type { TripVisibility } from '../../types/models.ts'; import { formatDateRange, tr } from '../../i18n/index.ts';
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// ── Days of the calendar, without a time zone ─────────────────────────────────
 
 interface Ymd {
   y: number;
@@ -51,12 +51,12 @@ function dayKey(s: string | null): string | null {
 /** Human date range: "Sep 14–17" / "Sep 28 – Oct 2" / single day. */
 export function formatTripDateRange(startISO: string | null, endISO: string | null): string {
   const a = parseYmd(startISO);
-  const b = parseYmd(endISO);
-  if (!a) return '';
-  if (!b || (a.y === b.y && a.m === b.m && a.d === b.d)) return `${MONTHS[a.m - 1]} ${a.d}`;
-  if (a.y === b.y && a.m === b.m) return `${MONTHS[a.m - 1]} ${a.d}–${b.d}`;
-  if (a.y === b.y) return `${MONTHS[a.m - 1]} ${a.d} – ${MONTHS[b.m - 1]} ${b.d}`;
-  return `${MONTHS[a.m - 1]} ${a.d}, ${a.y} – ${MONTHS[b.m - 1]} ${b.d}, ${b.y}`;
+  const b = parseYmd(endISO) ?? a;
+  if (!a || !b) return '';
+  const [from, to] = [a, b].map((day) => Date.UTC(day.y, day.m - 1, day.d));
+  // The year is said only when the trip runs into another one.
+  const year = a.y === b.y ? undefined : 'numeric';
+  return formatDateRange(from, to, { month: 'short', day: 'numeric', year, timeZone: 'UTC' });
 }
 
 function normCity(s: string | null): string {
@@ -116,7 +116,7 @@ export function computeTripOverlap(myPlans: PlanProjection[], theirPlans: PlanPr
       country: tp.destinationCountry,
       startDate: start,
       endDate: end,
-      label: `You'll both be in ${tp.destinationCity}${dateStr ? ` ${dateStr}` : ''}`,
+      label: dateStr ? tr('passport.youllBothBeInOn', { destinationCity: tp.destinationCity ?? '', dates: dateStr }) : tr('passport.youllBothBeIn', { destinationCity: tp.destinationCity ?? '' }),
       tripId: tp.tripId,
     });
   }
@@ -176,7 +176,7 @@ export function usePassportPlans({ targetUserId, viewerUserId }: UsePassportPlan
     setVm((s) => ({ ...s, loading: true, error: null }));
 
     if (!ownerId) {
-      setVm({ ...EMPTY, loading: false, error: 'Not signed in' });
+      setVm({ ...EMPTY, loading: false, error: tr('passport.notSignedIn') });
       return () => {
         alive = false;
       };
@@ -211,7 +211,7 @@ export function usePassportPlans({ targetUserId, viewerUserId }: UsePassportPlan
         restricted: proj.restricted,
       });
     })().catch(() => {
-      if (alive) setVm({ ...EMPTY, loading: false, error: 'Failed to load plans' });
+      if (alive) setVm({ ...EMPTY, loading: false, error: tr('passport.failedToLoadPlans') });
     });
 
     return () => {
@@ -244,7 +244,7 @@ export function usePassportPlans({ targetUserId, viewerUserId }: UsePassportPlan
       // Revert on failure (null result OR thrown network error).
       plansRef.current = prev;
       setVm((s) => ({ ...s, plans: prev }));
-      setMutationError('Could not update visibility');
+      setMutationError(tr('passport.couldNotUpdateVisibility'));
     }
   }, []);
 

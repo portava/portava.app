@@ -21,11 +21,11 @@ import {
   type Origin,
   type Scope,
 } from './api.ts';
-import { Button, Field, ui } from './controls.tsx';
+import { Button, Field, ui } from './controls.tsx'; import { codeText, isRTL, plainNumber, tr } from '../../i18n/index.ts'; import { toStore } from '../../lib/tripEventWords.ts';
 
 type Props = { scope: Scope; zone?: string | null; onPublished: () => void };
 const categories =
-  'food culture nature adventure relaxation shopping nightlife art history family wellness architecture'.split(
+  'food culture nature adventure relaxation shopping nightlife art history family wellness architecture'.split( // i18n-ignore: codes for the server; written() shows them
     ' ',
   );
 export function EventSession(props: Props) {
@@ -73,7 +73,7 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
     setSearch('');
     setNotice('');
     if (!identity) {
-      setNotice('Sign in to set event preferences.');
+      setNotice(tr('events.signSetEventPreferences'));
       return;
     }
     readEditor(scope, '', identity)
@@ -84,7 +84,7 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
         const c = data.current;
         setOrigin(c?.origin_name ? { id: c.origin, name: c.origin_name } : null);
         if (c && !c.origin_name)
-          setNotice('Your previous starting place is unavailable. Choose another place.');
+          setNotice(tr('events.yourPreviousStartingPlaceUnavailable'));
         setStart(c ? typedTimeFromSeconds(c.starts_s, zone) : EMPTY_TYPED_TIME);
         setEnd(c ? typedTimeFromSeconds(c.ends_s, zone) : EMPTY_TYPED_TIME);
         setCurrency(c?.currency ?? '');
@@ -93,10 +93,10 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
         setMenuSize(String(c?.menu_size ?? 4));
         setShareAccess(c?.share_access===true);
         setRequirements((c?.requirements ?? []).join('\n'));
-        setInterests(Object.keys(c?.interests ?? {}).join(', '));
+        setInterests(written(Object.keys(c?.interests ?? {})));
       })
       .catch(() => {
-        if (active) setNotice('Could not load event preferences.');
+        if (active) setNotice(tr('events.couldNotLoadEventPreferences'));
       });
     return () => {
       active = false;
@@ -111,10 +111,10 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
       const data = await readEditor(scope, search, identity);
       if (!mounted.current || generation !== searchGeneration.current || !identity.isCurrent()) return;
       setChoices(data.origins);
-      setNotice(data.origins.length ? '' : 'No matching places in this city.');
+      setNotice(data.origins.length ? '' : tr('events.noMatchingPlacesCity'));
     } catch {
       if (mounted.current && generation === searchGeneration.current)
-        setNotice('Could not search places. Try again.');
+        setNotice(tr('events.couldNotSearchPlacesTryAgain'));
     }
   }
   async function submit() {
@@ -123,15 +123,15 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
     const c = editor.current;
     let terms;
     try {
-      if (!origin) throw new Error('Choose your starting place.');
+      if (!origin) throw new Error(tr('events.chooseYourStartingPlace'));
       const now = Math.floor(Date.now() / 1000);
-      const starts = start.date || start.time ? reviewedTimeSeconds(start, zone, 'start time', c?.starts_s) : now;
-      const ends = reviewedTimeSeconds(end, zone, 'return deadline', c?.ends_s);
+      const starts = start.date || start.time ? reviewedTimeSeconds(start, zone, tr('events.startTimeWord'), c?.starts_s) : now;
+      const ends = reviewedTimeSeconds(end, zone, tr('events.returnDeadlineWord'), c?.ends_s);
       if (ends <= Math.max(now, starts))
-        throw new Error('Choose a return deadline after the start time and in the future.');
-      if (!/^\d+$/.test(party) || Number(party) < 1 || Number(party) > 32)
-        throw new Error('Party size must be between 1 and 32.');
-      if (!/^[1-8]$/.test(menuSize)) throw new Error('Choose between 1 and 8 suggestions.');
+        throw new Error(tr('events.chooseReturnDeadlineAfterStartTimeFuture'));
+      if (!/^\d+$/.test(plainNumber(party)) || Number(plainNumber(party)) < 1 || Number(plainNumber(party)) > 32)
+        throw new Error(tr('events.partySizeMustBetween132'));
+      if (!/^[1-8]$/.test(plainNumber(menuSize))) throw new Error(tr('events.chooseBetween18Suggestions'));
       const required = [
         ...new Set(
           requirements
@@ -141,15 +141,15 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
         ),
       ];
       if (required.some((value) => value.length > 128) || required.length > 2048)
-        throw new Error('Shorten the list of requirements.');
+        throw new Error(tr('events.shortenListRequirements'));
       if (tripId && shareAccess && (!required.length || required.length>32))
-        throw new Error('Enter 1–32 requirements or turn off group use.');
+        throw new Error(tr('events.enter132RequirementsTurnOffGroup'));
       const selected = interests
-        .split(',')
-        .map((s) => s.trim().toLowerCase())
+        .split(/[,،]/)
+        .map((s) => toStore(s.toLowerCase(), null, categories, codeText))
         .filter(Boolean);
       if (selected.some((s) => !categories.includes(s)))
-        throw new Error('Choose interests from the categories shown.');
+        throw new Error(tr('events.chooseInterestsFromCategoriesShown'));
       const weights = Object.fromEntries(selected.map((key) => [key, c?.interests[key] ?? 10000]));
       terms = {
         replaces: c?.id ?? null,
@@ -161,15 +161,15 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
         until_s: c && c.until_s < c.ends_s ? Math.min(c.until_s, ends) : ends,
         budget_minor: minorAmount(budget, currency),
         currency,
-        party: Number(party),
-        menu_size: Number(menuSize),
+        party: Number(plainNumber(party)),
+        menu_size: Number(plainNumber(menuSize)),
         interests: weights,
         requirements: required,
         ...(tripId && shareAccess ? {share_access:true} : {}),
         hidden_ids: c?.hidden_ids ?? [],
       };
     } catch (e) {
-      setNotice(e instanceof Error ? e.message : 'Check the session details.');
+      setNotice(e instanceof Error ? e.message : tr('events.checkTheSessionDetails'));
       return;
     }
     busy.current = true;
@@ -180,22 +180,22 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
       try {
         await saveSession(scope, editor.nextCommand, terms, identity);
       } catch (e) {
-        failure = e instanceof Error ? e.message : 'Could not confirm the change.';
+        failure = e instanceof Error ? e.message : tr('events.couldNotConfirmChange');
       }
       const confirmed = await readEditor(scope, '', identity);
       if (!mounted.current || !identity.isCurrent()) return;
       if (confirmed.current?.id !== editor.nextCommand || (tripId && !!confirmed.current.share_access!==shareAccess)) {
         setEditor(null);
-        setNotice(failure || 'The session changed. Reload before editing.');
+        setNotice(failure || tr('events.theSessionChangedReloadBeforeEditing'));
         return;
       }
       setOpen(false);
-      setNotice('Event preferences saved.');
+      setNotice(tr('events.eventPreferencesSaved'));
       onPublished();
     } catch {
       if (mounted.current) {
         setEditor(null);
-        setNotice('Save status unavailable. Reload to check the current session.');
+        setNotice(tr('events.saveStatusUnavailableReloadCheckCurrent'));
       }
     } finally {
       busy.current = false;
@@ -205,65 +205,68 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
   return (
     <View style={ui.card}>
       <Button
-        label={open ? 'Close event preferences' : 'Event preferences'}
+        label={open ? tr('events.closeEventPreferences') : tr('events.eventPreferences')}
         disabled={saving}
         onPress={() => setOpen(!open)}
       />
       {open && editor && (
         <View style={{ gap: 8 }} pointerEvents={saving ? 'none' : 'auto'}>
           <Text style={ui.title}>{scope.city}</Text>
-          <Field label="Find a starting place" value={search} change={setSearch} />
-          <Button label="Search places" onPress={findOrigins} />
+          <Field label={tr('events.findAStartingPlace')} value={search} change={setSearch} />
+          <Button label={tr('events.searchPlaces')} onPress={findOrigins} />
           {choices.map((p) => (
             <Button key={p.id} selected={origin?.id === p.id} label={p.name} onPress={() => setOrigin(p)} />
           ))}
-          {origin && <Text style={ui.label}>Starting from {origin.name}</Text>}
+          {origin && <Text style={ui.label}>{tr('events.startingFrom', { name: origin.name })}</Text>}
           <ZonedTimeField
-            label="Start"
+            label={tr('events.start')}
             zone={zone}
-            zoneNote={tripZone ? ' (trip time)' : ' (phone time)'}
+            zoneNote={` ${tripZone ? tr('events.tripTimeNote') : tr('events.phoneTimeNote')}`}
             value={start}
             onChange={setStart}
             testID="event-menu-start"
           />
-          {!start.date && !start.time && <Text style={ui.note}>Starts now</Text>}
+          {!start.date && !start.time && <Text style={ui.note}>{tr('events.startsNow')}</Text>}
           <ZonedTimeField
-            label="Return by"
+            label={tr('events.returnBy')}
             zone={zone}
-            zoneNote={tripZone ? ' (trip time)' : ' (phone time)'}
+            zoneNote={` ${tripZone ? tr('events.tripTimeNote') : tr('events.phoneTimeNote')}`}
             value={end}
             onChange={setEnd}
             testID="event-menu-end"
           />
-          <Field label="Party size" value={party} change={setParty} numeric />
-          <Field label="Currency code" value={currency} change={(v) => setCurrency(v.trim().toUpperCase())} />
-          <Field label="Total budget including travel" value={budget} change={setBudget} numeric />
-          <Field label="Number of suggestions" value={menuSize} change={setMenuSize} numeric />
+          <Field label={tr('events.partySize')} value={party} change={setParty} numeric />
+          <Field label={tr('events.currencyCode')} value={currency} change={(v) => setCurrency(v.trim().toUpperCase())} />
+          <Field label={tr('events.totalBudgetIncludingTravel')} value={budget} change={setBudget} numeric />
+          <Field label={tr('events.numberOfSuggestions')} value={menuSize} change={setMenuSize} numeric />
           <Field
-            label="Requirements (one per line)"
+            label={tr('events.requirementsOnePerLine')}
             value={requirements}
             change={setRequirements}
             multiline
           />
           {tripId && <>
-            <Button label="Use my requirements for group suggestions" selected={shareAccess}
+            <Button label={tr('events.useMyRequirementsGroupSuggestions')} selected={shareAccess}
               disabled={saving} onPress={()=>setShareAccess(value=>!value)}/>
-            <Text style={ui.note}>{shareAccess?'On':'Off'} for this session. Only the fit is shown to the group. Save to apply or withdraw.</Text>
+            <Text style={ui.note}>{shareAccess ? tr('events.onSessionOnlyFitShownGroupSave') : tr('events.offSessionOnlyFitShownGroupSave')}</Text>
           </>}
-          <Field label="Interests (optional)" value={interests} change={setInterests} />
-          <Text style={ui.note}>{categories.join(', ')}</Text>
-          <Button label="Save event preferences" onPress={submit} disabled={saving} />
+          <Field label={tr('events.interestsOptional')} value={interests} change={setInterests} />
+          <Text style={ui.note}>{written(categories)}</Text>
+          <Button label={tr('events.saveEventPreferences')} onPress={submit} disabled={saving} />
         </View>
       )}
-      {open && !editor && !notice && <Text style={ui.note}>Loading event preferences…</Text>}
+      {open && !editor && !notice && <Text style={ui.note}>{tr('events.loadingEventPreferences')}</Text>}
       {!!notice && (
         <Text accessibilityLiveRegion="polite" style={ui.label}>
           {notice}
         </Text>
       )}
       {open && !editor && !!notice && (
-        <Button label="Reload event preferences" onPress={() => setReload((v) => v + 1)} />
+        <Button label={tr('events.reloadEventPreferences')} onPress={() => setReload((v) => v + 1)} />
       )}
     </View>
   );
 }
+
+/** Interests as a list in the reader's language, the way the field takes them. */
+const written = (codes: string[]) => codes.map(codeText).join(isRTL() ? '، ' : ', ');

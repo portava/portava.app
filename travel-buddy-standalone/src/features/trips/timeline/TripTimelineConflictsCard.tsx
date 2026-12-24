@@ -13,7 +13,7 @@ import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
 import { AlertTriangle, CloudOff } from 'lucide-react-native';
 
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
-import { fetchTripTimeline, conflictedDays, conflictKindLabel, type TimelineRead } from './tripTimeline.ts';
+import { fetchTripTimeline, conflictedDays, conflictKindLabel, type TimelineRead } from './tripTimeline.ts'; import { tr } from '../../../i18n/index.ts';
 
 interface Props {
   tripId: string;
@@ -26,7 +26,7 @@ export function TripTimelineConflictsCard({ tripId, load = fetchTripTimeline }: 
   const run = useCallback(async () => {
     setRead(undefined);
     try { setRead(await load(tripId)); }
-    catch (e: any) { setRead({ state: 'unavailable', detail: String(e?.message ?? 'unexpected error') }); }
+    catch (e: any) { setRead({ state: 'unavailable', detail: String(e?.message ?? tr('itinerary.unexpectedError')) }); }
   }, [tripId, load]);
   useEffect(() => { void run(); }, [run]);
 
@@ -40,8 +40,8 @@ export function TripTimelineConflictsCard({ tripId, load = fetchTripTimeline }: 
         <View style={s.row}>
           <CloudOff size={16} color={color.mute} />
           <View style={{ flex: 1 }}>
-            <Text style={s.title}>Conflict check unavailable</Text>
-            <Text style={s.detail}>{read.detail}. A timeline that could not be read is not a clean one.</Text>
+            <Text style={s.title}>{tr('itinerary.conflictCheckUnavailable')}</Text>
+            <Text style={s.detail}>{tr('itinerary.aTimelineCouldNotReadNotClean', { detail: read.detail })}</Text>
           </View>
         </View>
       </View>
@@ -57,12 +57,12 @@ export function TripTimelineConflictsCard({ tripId, load = fetchTripTimeline }: 
         <AlertTriangle size={16} color={color.signal} />
         <View style={{ flex: 1 }}>
           <Text style={[s.title, { color: color.signalStrong }]}>
-            {days.length === 1 ? '1 day has a conflict' : `${days.length} days have conflicts`}
+            {tr('itinerary.daysHaveConflicts', { count: days.length })}
           </Text>
           {days.map((d) => (
             <View key={d.iso} style={s.day} testID={`trip-conflict-day-${d.iso}`}>
               <Text style={s.dayLabel}>{d.dateLabel}{d.dateSub ? ` · ${d.dateSub}` : ''}</Text>
-              <Text style={s.detail}>{d.kinds.map(conflictKindLabel).join('; ')}</Text>
+              <Text style={s.detail}>{d.kinds.map(conflictKindLabel).join(tr('itinerary.listSemicolon'))}</Text>
               <Text style={s.detail}>{d.plans.map((p) => p.title).join(' / ')}</Text>
             </View>
           ))}

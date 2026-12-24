@@ -25,12 +25,12 @@ import {
 } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, MapPin, Clock, UserPlus, MessageCircle, ShieldAlert } from 'lucide-react-native';
+import { MapPin, Clock, UserPlus, MessageCircle, ShieldAlert } from 'lucide-react-native'; import { ArrowLeft } from '../../components/icons/directional.tsx';
 import { color, space, radius, type as t, avatar, icon } from '../../theme/tokens.ts';
 import { CachedImage } from '../../components/CachedImage.tsx'; import { avatarImageUri } from '../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
 import { VerifiedStamp } from '../../components/ui/VerifiedStamp.tsx';
 import { resolveEventPassport, type EventPassportProjectionView } from './eventPassport.ts';
-import { shareRemainingLabel } from './eventPassportShareUtils.ts';
+import { shareRemainingLabel } from './eventPassportShareUtils.ts'; import { codeText, countryName, tr } from '../../i18n/index.ts';
 
 interface Props {
   token?: string;
@@ -64,7 +64,7 @@ export type ScreenState =
  * usable reason. If the API is ever made uniform, this comment (and the
  * server's refusal table) must move together.
  */
-const REFUSAL_COPY = 'This event Passport is not available.';
+const REFUSAL_COPY = tr('events.thisEventPassportNotAvailable');
 
 export default function EventPassportScreen({ token, initialState }: Props) {
   const insets = useSafeAreaInsets();
@@ -103,10 +103,10 @@ export default function EventPassportScreen({ token, initialState }: Props) {
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
       <View style={s.header}>
-        <Pressable onPress={goBack} hitSlop={10} accessibilityRole="button" accessibilityLabel="Back">
+        <Pressable onPress={goBack} hitSlop={10} accessibilityRole="button" accessibilityLabel={tr('common.back')}>
           <ArrowLeft size={icon.s20} color={color.ink} />
         </Pressable>
-        <Text style={s.headerTitle}>Event Passport</Text>
+        <Text style={s.headerTitle}>{tr('events.eventPassport')}</Text>
         <View style={{ width: icon.s20 }} />
       </View>
 
@@ -116,7 +116,7 @@ export default function EventPassportScreen({ token, initialState }: Props) {
 
       {state.kind === 'disabled' && (
         <View style={s.center}>
-          <Text style={s.msg}>Event Passports are not available yet.</Text>
+          <Text style={s.msg}>{tr('events.eventPassportsNotAvailableYet')}</Text>
         </View>
       )}
 
@@ -125,22 +125,22 @@ export default function EventPassportScreen({ token, initialState }: Props) {
           <ShieldAlert size={icon.s24} color={color.mute} />
           <Text style={s.msg}>{state.message}</Text>
           <Text style={s.msgSub}>
-            Event Passports are only for people at the event, and they expire when it ends.
+            {tr('events.eventPassportsOnlyPeopleEventTheyExpire')}
           </Text>
         </View>
       )}
 
       {state.kind === 'failed' && (
         <View style={s.center}>
-          <Text style={s.msg}>Couldn't load this event Passport.</Text>
-          <Text style={s.msgSub}>Check your connection and try again.</Text>
+          <Text style={s.msg}>{tr('events.couldntLoadEventPassport')}</Text>
+          <Text style={s.msgSub}>{tr('common.checkConnectionTryAgain')}</Text>
           <Pressable
             onPress={() => { setState({ kind: 'loading' }); setAttempt((n) => n + 1); }}
             accessibilityRole="button"
-            accessibilityLabel="Try loading this event Passport again"
+            accessibilityLabel={tr('events.tryLoadingEventPassportAgain')}
             hitSlop={10}
           >
-            <Text style={s.msg}>Try again</Text>
+            <Text style={s.msg}>{tr('common.tryAgain')}</Text>
           </Pressable>
         </View>
       )}
@@ -169,14 +169,14 @@ export function EventPassportBody({
             source={{ uri: avatarImageUri(passport.identity.avatarUrl) ?? undefined }}
             style={s.avatar}
             fallbackLabel=""
-            accessibilityLabel={`${passport.identity.firstName ?? 'Traveler'}'s photo`}
+            accessibilityLabel={tr('events.sPhoto', { firstName: passport.identity.firstName ?? tr('events.traveler') })}
           />
         ) : (
           <View style={[s.avatar, s.avatarFallback]} />
         )}
 
         <View style={s.nameRow}>
-          <Text style={s.name}>{passport.identity.firstName ?? 'Traveler'}</Text>
+          <Text style={s.name}>{passport.identity.firstName ?? tr('events.traveler')}</Text>
           {passport.identity.verified ? <VerifiedStamp size="sm" /> : null}
         </View>
         {passport.identity.handle ? (
@@ -184,21 +184,21 @@ export function EventPassportBody({
         ) : null}
 
         {passport.identity.homeCountry ? (
-          <Text style={s.meta}>{passport.identity.homeCountry}</Text>
+          <Text style={s.meta}>{countryName(passport.identity.homeCountry)}</Text>
         ) : null}
 
         {passport.atEventCity ? (
           <View style={s.chipRow}>
             <MapPin size={12} color={color.deep} />
             {/* Broad city only — §23/TABLE 25 forbid a venue or a coordinate. */}
-            <Text style={s.chipText}>At this event · {passport.atEventCity}</Text>
+            <Text style={s.chipText}>{tr('events.atThisEvent', { atEventCity: passport.atEventCity })}</Text>
           </View>
         ) : null}
 
         {passport.intents.length > 0 ? (
           <View style={s.intentRow}>
             {passport.intents.map((i) => (
-              <View key={i} style={s.intentChip}><Text style={s.intentText}>{i}</Text></View>
+              <View key={i} style={s.intentChip}><Text style={s.intentText}>{i === 'MeetTravelers' ? tr('passport.meetTravelers') : codeText(i)}</Text></View>
             ))}
           </View>
         ) : null}
@@ -207,25 +207,25 @@ export function EventPassportBody({
           <View style={s.chipRow}>
             <Clock size={12} color={color.mute} />
             {/* §31: the share is explicitly temporary, and says so. */}
-            <Text style={s.expiryText}>Shared for this event · {remaining}</Text>
+            <Text style={s.expiryText}>{tr('events.sharedForThisEvent', { remaining })}</Text>
           </View>
         ) : null}
       </View>
 
       {restricted ? (
-        <Text style={s.msgSub}>This traveler is not available to you right now.</Text>
+        <Text style={s.msgSub}>{tr('events.thisTravelerNotAvailableRightNow')}</Text>
       ) : (
         <View style={s.actions}>
           {passport.actions.can_follow ? (
             <View style={s.actionBtn}>
               <UserPlus size={icon.s16} color={color.ink} />
-              <Text style={s.actionText}>Follow</Text>
+              <Text style={s.actionText}>{tr('common.follow')}</Text>
             </View>
           ) : null}
           {passport.actions.can_message ? (
             <View style={s.actionBtn}>
               <MessageCircle size={icon.s16} color={color.ink} />
-              <Text style={s.actionText}>Message</Text>
+              <Text style={s.actionText}>{tr('common.message')}</Text>
             </View>
           ) : null}
         </View>

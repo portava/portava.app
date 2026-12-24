@@ -5,7 +5,7 @@ import {
 } from 'react-native';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
 import { useNavBarScrollHandler, NavBarFiller } from '../../src/hooks/useNavBarCollapse';
-import { Sparkles, Send, Plane, MessageCircle, Map, PlusCircle, Wand2 } from 'lucide-react-native';
+import { Sparkles, Plane, MessageCircle, Map, PlusCircle, Wand2 } from 'lucide-react-native'; import { Send } from '../../src/components/icons/directional';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   postCompassFrontloadEvent, postCompassAskStream,
@@ -32,7 +32,7 @@ import {
   COMPASS_FIELD_IDS,
 } from '../../src/platform/input-assistance';
 import { useInputAssistance } from '../../src/platform/input-assistance/hooks/useInputAssistance.ts';
-import { color, space, radius, type as t, shadow, avatar } from '../../src/theme/tokens';
+import { color, space, radius, type as t, shadow, avatar } from '../../src/theme/tokens'; import { tr } from '../../src/i18n/index.ts';
 
 type ChatEntry =
   | { kind: 'user';    id: string; text: string }
@@ -149,7 +149,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
       if (handoff.passportPlan !== undefined) {
         const plan = takePassportPlan(handoff.passportPlan);
         if (plan) pendingHandoffs.current.push({ ...handoff, plan });
-        else setEntries(prev => [...prev, { kind: 'ai_text', id: 'expired_' + Date.now(), text: 'Open Passport again to check what you still share.' }]);
+        else setEntries(prev => [...prev, { kind: 'ai_text', id: 'expired_' + Date.now(), text: tr('compass.openPassportAgainCheckWhatStillShare') }]);
         router.setParams({ prefillMessage: undefined, mediaId: undefined, passportPlan: undefined });
       } else {
         pendingHandoffs.current.push(handoff);
@@ -201,7 +201,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
           setLoading(false);
           setEntries(prev => [...prev.filter(e => e.id !== retryId), {
             kind: 'ai_text', id: 'expired_' + Date.now(),
-            text: 'Shared plans could not be verified. Open Passport again to check what you still share.',
+            text: tr('compass.sharedPlansCouldNotVerifiedOpenPassport'),
           }]);
         }
         return;
@@ -219,7 +219,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
     const passportScope = plan?.social ?? thread.current.passportScope;
     const stillPermitted = () => passportScope == null || passportScope === currentSocialVersion();
     const pendingId = 'reply_' + Date.now();
-    const questionLabel = plan ? 'Make a plan from Passport' : text;
+    const questionLabel = plan ? tr('compass.makePlanFromPassport') : text;
     setEntries((prev) => [
       ...(retryId ? prev.filter(e => e.id !== retryId) : [...prev, { kind: 'user' as const, id: 'u_' + Date.now(), text: questionLabel, passportScope }]),
       { kind: 'typing', id: pendingId, passportScope },
@@ -243,15 +243,15 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
         finish({ kind: 'rec', id: pendingId, rec: result.data });
       } else {
         const message = result.data?.message || (
-          result.error === 'timeout' ? "Compass took too long to reply. Try again." :
-          result.error === 'http_401' ? "Sign in to ask Compass a question." :
-          result.error === 'http_429' ? "Compass has reached its request limit. Try again shortly." :
-          "Compass couldn't finish this reply. Try again."
+          result.error === 'timeout' ? tr('compass.compassTookTooLongReplyTryAgain') :
+          result.error === 'http_401' ? tr('compass.signAskCompassQuestion') :
+          result.error === 'http_429' ? tr('compass.compassHasReachedRequestLimitTryAgain') :
+          tr('compass.compassCouldntFinishReplyTryAgain')
         );
         finish({ kind: 'ai_error', id: pendingId, text: message, prompt: plan ? '' : text, mediaId: mediaIdOverride, plan });
       }
     } catch {
-      finish({ kind: 'ai_error', id: pendingId, text: "Compass couldn't finish this reply. Try again.", prompt: plan ? '' : text, mediaId: mediaIdOverride, plan });
+      finish({ kind: 'ai_error', id: pendingId, text: tr('compass.compassCouldntFinishReplyTryAgain'), prompt: plan ? '' : text, mediaId: mediaIdOverride, plan });
     } finally {
       streamingRef.current = false;
       setLoading(false);
@@ -279,7 +279,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
       setResolvedProposals((p) => ({ ...p, [proposal.proposalId]: 'expired' }));
       setEntries((prev) => [...prev, {
         kind: 'ai_text', passportScope, id: 'pexp_' + Date.now(),
-        text: `That proposal for "${proposal.title}" has expired — just ask me again if you still want it.`,
+        text: tr('compass.thatProposalHasExpiredJustAskMe', { title: proposal.title }),
       }]);
       scrollToEnd();
       return;
@@ -292,7 +292,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
       });
       setEntries((prev) => [...prev, {
         kind: 'ai_text', passportScope, id: 'perr_' + Date.now(),
-        text: "Couldn't update that proposal — try again in a moment.",
+        text: tr('compass.couldntUpdateProposalTryAgainMoment'),
       }]);
       return;
     }
@@ -300,8 +300,8 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
     setEntries((prev) => [...prev, {
       kind: 'ai_text', passportScope, id: 'pok_' + Date.now(),
       text: decision === 'confirm'
-        ? `Added "${proposal.title}" to your trip.`
-        : `Okay — I won't add "${proposal.title}".`,
+        ? tr('compass.addedToYourTrip', { title: proposal.title })
+        : tr('compass.okayIWontAdd', { title: proposal.title }),
     }]);
     scrollToEnd();
   }
@@ -330,7 +330,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
         });
         break;
       case 'buildItinerary':
-        send(`Build a 3-day itinerary based on: ${rec.message.slice(0, 80)}`);
+        send(tr('compass.build3DayItineraryBased', { message: rec.message.slice(0, 80) }));
         break;
       case 'askCommunity':
       case 'startPoll':
@@ -368,7 +368,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
     <KeyboardSafeScrollView style={{ backgroundColor: color.paper }}>
       <AppHeader
         variant="detail"
-        title="AI Buddy"
+        title={tr('compass.aiBuddy')}
         onBack={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any))}
       />
       <ScrollView
@@ -386,7 +386,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
           refreshNonce={refreshNonce}
           onRefreshed={() => setRefreshing(false)}
         />
-        {checkingPlan && <Text accessibilityLiveRegion="polite" style={styles.aiText}>Checking Passport permissions…</Text>}
+        {checkingPlan && <Text accessibilityLiveRegion="polite" style={styles.aiText}>{tr('compass.checkingPassportPermissions')}</Text>}
         {entries.length === 0 ? (
           // Phase 10: context-aware Compass Home replaces the blank-chat state.
           <CompassHome
@@ -408,7 +408,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
               <View key={e.id} style={styles.aiBubble}>
                 <View style={styles.aiHead}>
                   <Sparkles size={15} color={color.signal} />
-                  <Text style={styles.aiHeadText}>AI BUDDY</Text>
+                  <Text style={styles.aiHeadText}>{tr('compass.aiBuddy2')}</Text>
                 </View>
                 <ActivityIndicator size="small" color={color.signal} style={{ marginTop: 4 }} />
               </View>
@@ -419,7 +419,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
               <View key={e.id} style={styles.aiBubble}>
                 <View style={styles.aiHead}>
                   <Sparkles size={15} color={color.signal} />
-                  <Text style={styles.aiHeadText}>AI BUDDY</Text>
+                  <Text style={styles.aiHeadText}>{tr('compass.aiBuddy2')}</Text>
                 </View>
                 <Text style={styles.aiText}>{e.text}▌</Text>
               </View>
@@ -430,7 +430,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
               <View key={e.id} style={styles.aiBubble}>
                 <View style={styles.aiHead}>
                   <Sparkles size={15} color={color.signal} />
-                  <Text style={styles.aiHeadText}>AI BUDDY</Text>
+                  <Text style={styles.aiHeadText}>{tr('compass.aiBuddy2')}</Text>
                 </View>
                 <Text style={styles.aiText}>{e.text}</Text>
               </View>
@@ -441,7 +441,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
               <View key={e.id} style={styles.aiBubble}>
                 <View style={styles.aiHead}>
                   <Sparkles size={15} color={color.signal} />
-                  <Text style={styles.aiHeadText}>AI BUDDY</Text>
+                  <Text style={styles.aiHeadText}>{tr('compass.aiBuddy2')}</Text>
                 </View>
                 <Text style={styles.aiText}>{e.text}</Text>
                 <Pressable
@@ -449,7 +449,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
                   disabled={loading}
                   style={({ pressed }) => [styles.retryButton, pressed && { opacity: 0.7 }]}
                 >
-                  <Text style={styles.retryButtonText}>Retry</Text>
+                  <Text style={styles.retryButtonText}>{tr('common.retry')}</Text>
                 </Pressable>
               </View>
             );
@@ -489,19 +489,19 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
                 <AiWritingAssist
                   proposals={promptAssist.proposals}
                   loading={promptAssist.loading}
-                  heading="Improve this prompt"
+                  heading={tr('compass.improveThisPrompt')}
                   onInsert={(p) => setInput(p.insertText)}
                 />
                 {!promptAssist.loading && promptAssist.proposals.length === 0 ? (
-                  <Text style={styles.assistNote}>No AI suggestion right now.</Text>
+                  <Text style={styles.assistNote}>{tr('compass.noAiSuggestionRightNow')}</Text>
                 ) : null}
                 <Pressable
                   onPress={() => setAiOptIn(false)}
                   accessibilityRole="button"
-                  accessibilityLabel="Turn off AI prompt suggestions"
+                  accessibilityLabel={tr('compass.turnOffAiPromptSuggestions')}
                   hitSlop={6}
                 >
-                  <Text style={styles.assistToggleOff}>Turn off AI suggestions</Text>
+                  <Text style={styles.assistToggleOff}>{tr('compass.turnOffAiSuggestions')}</Text>
                 </Pressable>
               </View>
             ) : (
@@ -509,10 +509,10 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
                 onPress={() => setAiOptIn(true)}
                 style={styles.aiOptInBtn}
                 accessibilityRole="button"
-                accessibilityLabel="Improve this prompt with AI"
+                accessibilityLabel={tr('compass.improvePromptAi')}
               >
                 <Wand2 size={14} color={color.signal} />
-                <Text style={styles.aiOptInText}>Improve with AI</Text>
+                <Text style={styles.aiOptInText}>{tr('compass.improveWithAi')}</Text>
               </Pressable>
             )
           ) : null}
@@ -524,25 +524,25 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
           style={styles.aiOptInBtn}
           accessibilityRole="checkbox"
           accessibilityState={{ checked: areaSelected }}
-          accessibilityLabel="Include my approximate area in this Compass reply"
+          accessibilityLabel={tr('compass.includeMyApproximateAreaCompassReply')}
           onPress={() => setSelectedArea(areaSelected ? null : { zone: area, owner: currentDiscoveryScope() })}
         >
           <Map size={14} color={color.signal} />
-          <Text style={styles.aiOptInText}>{areaSelected ? 'Area included for this reply' : 'Include my area for this reply'}</Text>
+          <Text style={styles.aiOptInText}>{areaSelected ? tr('compass.areaIncludedReply') : tr('compass.includeMyAreaReply')}</Text>
         </Pressable>
       ) : null}
       <View style={styles.inputBar}>
         <Pressable
           style={styles.layoverBtn}
           onPress={() => setLayoverOpen(true)}
-          accessibilityLabel="Layover mode"
+          accessibilityLabel={tr('compass.layoverMode')}
           accessibilityRole="button"
         >
           <Plane size={16} color="#fff" />
         </Pressable>
         <TextInput
           style={styles.input}
-          placeholder="Ask about Cebu, your saves, or a plan…"
+          placeholder={tr('compass.askAboutCebuSavesPlan')}
           placeholderTextColor={color.faint}
           value={input}
           onChangeText={setInput}
@@ -553,7 +553,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
         <Pressable
           style={[styles.sendBtn, loading && styles.sendBtnDisabled]}
           onPress={() => send()}
-          accessibilityLabel="Send message"
+          accessibilityLabel={tr('compass.sendMessage')}
           accessibilityRole="button"
           disabled={loading}
         >
@@ -582,18 +582,18 @@ const ACTION_ICONS: Record<string, React.ReactNode> = {
 // is the source of truth for chip text so a raw key never reaches the UI.
 // Keys must mirror the backend's ALLOWED_QUICK_ACTION_TYPES.
 const ACTION_LABELS: Record<string, string> = {
-  addTrip:        'Add to Trip',
-  buildItinerary: 'Build Itinerary',
-  askCommunity:   'Ask Community',
-  explore:        'Explore Area',
-  viewEvent:      'View Event',
-  viewPlace:      'View Place',
-  startPoll:      'Start Poll',
-  shareTip:       'Share Tip',
-  openMap:        'Open Map',
-  viewPassport:   'View Passport',
-  findBuddy:      'Find Buddy',
-  viewTrips:      'View Trips',
+  addTrip:        tr('compass.addToTrip'),
+  buildItinerary: tr('compass.buildItinerary'),
+  askCommunity:   tr('compass.askCommunity'),
+  explore:        tr('compass.exploreArea'),
+  viewEvent:      tr('compass.viewEvent'),
+  viewPlace:      tr('compass.viewPlace'),
+  startPoll:      tr('compass.startPoll'),
+  shareTip:       tr('compass.shareTip'),
+  openMap:        tr('compass.openMap'),
+  viewPassport:   tr('compass.viewPassport'),
+  findBuddy:      tr('compass.findBuddy'),
+  viewTrips:      tr('compass.viewTrips'),
 };
 
 /** A raw actionType key looks like "openMap"/"view_place" — never contains a
@@ -635,7 +635,7 @@ function RecCard({
     <View style={styles.rec}>
       <View style={styles.aiHead}>
         <Sparkles size={15} color={color.signal} />
-        <Text style={styles.aiHeadText}>AI BUDDY</Text>
+        <Text style={styles.aiHeadText}>{tr('compass.aiBuddy2')}</Text>
       </View>
       <Text style={styles.recBody}>{rec.message}</Text>
 
@@ -651,33 +651,33 @@ function RecCard({
         return (
           <View key={p.proposalId} style={styles.proposal}>
             <Text style={styles.proposalTitle}>
-              Add "{p.title}" to {p.tripTitle ?? 'your trip'}?
+              {tr('compass.addTo', { title: p.title, tripTitle: p.tripTitle ?? tr('compass.yourTrip') })}
             </Text>
             {state === 'confirmed' ? (
-              <Text style={styles.proposalDone}>Added ✓</Text>
+              <Text style={styles.proposalDone}>{tr('compass.added')}</Text>
             ) : state === 'declined' ? (
-              <Text style={styles.proposalDone}>Declined</Text>
+              <Text style={styles.proposalDone}>{tr('compass.declined')}</Text>
             ) : state === 'expired' ? (
-              <Text style={styles.proposalDone}>Expired — ask again to re-create it</Text>
+              <Text style={styles.proposalDone}>{tr('compass.expiredAskAgainReCreate')}</Text>
             ) : (
               <View style={styles.actions}>
                 <Pressable
                   style={[styles.actionBtn, state === 'busy' && styles.sendBtnDisabled]}
                   disabled={state === 'busy'}
                   onPress={() => onProposal(p, 'confirm')}
-                  accessibilityLabel="Confirm proposal"
+                  accessibilityLabel={tr('compass.confirmProposal')}
                   accessibilityRole="button"
                 >
-                  <Text style={styles.actionText}>Confirm</Text>
+                  <Text style={styles.actionText}>{tr('common.confirm')}</Text>
                 </Pressable>
                 <Pressable
                   style={[styles.declineBtn, state === 'busy' && styles.sendBtnDisabled]}
                   disabled={state === 'busy'}
                   onPress={() => onProposal(p, 'decline')}
-                  accessibilityLabel="Decline proposal"
+                  accessibilityLabel={tr('compass.declineProposal')}
                   accessibilityRole="button"
                 >
-                  <Text style={styles.declineText}>Decline</Text>
+                  <Text style={styles.declineText}>{tr('common.decline')}</Text>
                 </Pressable>
               </View>
             )}
@@ -706,9 +706,9 @@ function RecCard({
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const styles = StyleSheet.create({
-  userBubble:    { alignSelf: 'flex-end', maxWidth: '82%', backgroundColor: color.ink, paddingHorizontal: space.lg, paddingVertical: space.md, borderRadius: radius.lg, borderBottomRightRadius: 4 },
+  userBubble:    { alignSelf: 'flex-end', maxWidth: '82%', backgroundColor: color.ink, paddingHorizontal: space.lg, paddingVertical: space.md, borderRadius: radius.lg, borderBottomEndRadius: 4 },
   userText:      { ...t.body, color: color.onInk },
-  aiBubble:      { alignSelf: 'flex-start', maxWidth: '90%', backgroundColor: color.paperRaised, padding: space.lg, borderRadius: radius.lg, borderBottomLeftRadius: 4, borderWidth: 1, borderColor: color.haze },
+  aiBubble:      { alignSelf: 'flex-start', maxWidth: '90%', backgroundColor: color.paperRaised, padding: space.lg, borderRadius: radius.lg, borderBottomStartRadius: 4, borderWidth: 1, borderColor: color.haze },
   aiHead:        { flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: space.sm },
   aiHeadText:    { ...t.stamp, fontFamily: 'Courier', color: color.signal },
   aiText:        { ...t.body, color: color.ink },

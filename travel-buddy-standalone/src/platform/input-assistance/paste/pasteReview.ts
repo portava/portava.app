@@ -17,7 +17,7 @@
  *
  * Pure module — no React, no network, no RN. node:test-safe.
  */
-import type { InputSuggestion } from '../types/inputSuggestion.ts';
+import type { InputSuggestion } from '../types/inputSuggestion.ts'; import { tr } from '../../../i18n/index.ts';
 
 export type PasteItemStatus = 'resolved' | 'no_match' | 'failed' | 'unsupported';
 export type PasteShape = 'coordinates' | 'map_link' | 'list' | 'itinerary' | 'single' | 'empty';
@@ -192,13 +192,13 @@ export function reviewSummary(items: readonly PasteReviewItem[]): PasteReviewSum
 export function itemStatusCopy(item: PasteReviewItem): string | null {
   switch (item.status) {
     case 'failed':
-      return item.reason ?? 'We couldn’t check this one.';
+      return item.reason ?? tr('posts.weCouldntCheckOne');
     case 'unsupported':
-      return item.reason ?? 'This link can’t be read.';
+      return item.reason ?? tr('posts.thisLinkCantRead');
     case 'no_match':
-      return item.reason ?? `No place matched “${item.query ?? item.raw}”.`;
+      return item.reason ?? tr('posts.noPlaceMatched', { query: item.query ?? item.raw });
     case 'resolved':
-      return item.partial ? 'Some sources couldn’t be checked — confirm this is the right place.' : null;
+      return item.partial ? tr('posts.someSourcesCouldntCheckedConfirmRight') : null;
   }
 }
 

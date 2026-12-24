@@ -42,7 +42,7 @@
  * Pure module — no React, no RN import, no network. node:test-safe.
  */
 import type { TranscriptionResult } from './types.ts';
-import type { TranscriptionOutcome } from './transcriptionPort.ts';
+import type { TranscriptionOutcome } from './transcriptionPort.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface RecognizeOnceOptions {
   /** BCP-47 language, when the surface knows it. */
@@ -77,7 +77,7 @@ export const NO_SPEECH_RECOGNIZER: SpeechRecognizerPort = {
       ok: false,
       unavailable: true,
       reason: 'no_provider',
-      error: 'This build has no on-device speech recognizer.',
+      error: tr('input.thisBuildHasNoDeviceSpeechRecognizer'),
     };
   },
 };
@@ -176,9 +176,9 @@ function reasonFor(code: string | undefined): 'permission_denied' | 'capture_fai
 }
 
 const ERROR_COPY: Record<'permission_denied' | 'capture_failed' | 'provider_error', string> = {
-  permission_denied: 'Microphone or speech permission is off.',
-  capture_failed: 'No speech was heard.',
-  provider_error: 'Speech recognition stopped unexpectedly.',
+  permission_denied: tr('input.microphoneSpeechPermissionOff'),
+  capture_failed: tr('input.noSpeechWasHeard'),
+  provider_error: tr('input.speechRecognitionStoppedUnexpectedly'),
 };
 
 /**
@@ -187,8 +187,8 @@ const ERROR_COPY: Record<'permission_denied' | 'capture_failed' | 'provider_erro
  * separate, explicit consent; don't retain raw audio by default."
  */
 export const ON_DEVICE_UNAVAILABLE_COPY =
-  'Voice input here needs on-device speech recognition, which isn’t available for this language on this device. ' +
-  'Your voice is never sent to an online service without your permission.';
+  tr('input.voiceInputHereNeedsDeviceSpeechRecognition'
+);
 
 const ON_DEVICE_UNAVAILABLE: TranscriptionOutcome = {
   ok: false,
@@ -351,9 +351,9 @@ export function createNativeSpeechRecognizer(
     async recognizeOnce(opts: RecognizeOnceOptions = {}): Promise<TranscriptionOutcome> {
       // Checked BEFORE the microphone is asked for: a device that would send the
       // audio away is refused without a permission prompt.
-      if (opts.signal?.aborted) return { ok: false, unavailable: false, reason: 'capture_failed', error: 'Released before listening started.' };
+      if (opts.signal?.aborted) return { ok: false, unavailable: false, reason: 'capture_failed', error: tr('input.releasedBeforeListeningStarted') };
       if (onDeviceOnly && !onDeviceSupported(opts.language ?? 'en-US')) return ON_DEVICE_UNAVAILABLE;
-      if (activeNativeModules.has(mod)) return { ok: false, unavailable: false, reason: 'provider_error', error: 'Voice input is finishing another request. Try again.' };
+      if (activeNativeModules.has(mod)) return { ok: false, unavailable: false, reason: 'provider_error', error: tr('input.voiceInputFinishingAnotherRequestTry') };
       activeNativeModules.add(mod);
       try {
         let permission: { granted: boolean };
@@ -362,7 +362,7 @@ export function createNativeSpeechRecognizer(
         } catch {
           permission = { granted: false };
         }
-        if (opts.signal?.aborted) return { ok: false, unavailable: false, reason: 'capture_failed', error: 'Released before listening started.' };
+        if (opts.signal?.aborted) return { ok: false, unavailable: false, reason: 'capture_failed', error: tr('input.releasedBeforeListeningStarted') };
         if (!permission.granted) return { ok: false, unavailable: true, reason: 'permission_denied', error: ERROR_COPY.permission_denied };
         return await new Promise((resolve) => {
           let final: TranscriptionResult | null = null;

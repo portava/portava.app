@@ -42,7 +42,7 @@ import {
   type VisibilityPolicy,
   type Weekday,
   type TimeBlock,
-} from '../../services/availability.ts';
+} from '../../services/availability.ts'; import { tr } from '../../i18n/index.ts';
 
 // ── Pure expiry helpers (§31) — no I/O, safe to unit-test ──────────────────────
 
@@ -248,7 +248,7 @@ export function useAvailabilityEditor(): UseAvailabilityEditorResult {
       if (!gridRes.ok || !winRes.ok) {
         const message = [gridRes.ok ? null : gridRes.message, winRes.ok ? null : winRes.message]
           .find((value): value is string => typeof value === 'string' && value.trim().length > 0);
-        setError(message ?? 'Could not load your availability');
+        setError(message ?? tr('passport.couldNotLoadAvailability'));
         return;
       }
 
@@ -257,7 +257,7 @@ export function useAvailabilityEditor(): UseAvailabilityEditorResult {
       if (!grid || !hasReadableWeeklyDays(grid)
         || typeof envelope?.enabled !== 'boolean' || !Array.isArray(envelope.windows)
         || !envelope.windows.every(hasKnownWindowSource)) {
-        setError('Could not read your saved availability. Please try again.');
+        setError(tr('passport.couldNotReadSavedAvailabilityPlease'));
         return;
       }
 
@@ -271,7 +271,7 @@ export function useAvailabilityEditor(): UseAvailabilityEditorResult {
       readableGeneration.current = generation;
       setBundleGeneration(generation);
     } catch {
-      if (isCurrent()) setError('Could not load your availability. Please try again.');
+      if (isCurrent()) setError(tr('passport.couldNotLoadAvailabilityPleaseTryAgain'));
     } finally {
       if (isCurrent()) setLoading(false);
     }
@@ -326,7 +326,7 @@ export function useAvailabilityEditor(): UseAvailabilityEditorResult {
     const refused: SaveResult = {
       ok: false,
       enabled: windowsEnabled,
-      message: 'Availability changed or could not be read. Reload it before saving again.',
+      message: tr('passport.availabilityChangedCouldNotReadReload'),
     };
     if (!isCurrent() || saveInFlight.current) return refused;
     saveInFlight.current = true;
@@ -383,7 +383,7 @@ export function useAvailabilityEditor(): UseAvailabilityEditorResult {
       if (isCurrent()) {
         readableGeneration.current = null;
         setBundleGeneration(null);
-        setError('Could not confirm your save. Reload your availability before trying again.');
+        setError(tr('passport.couldNotConfirmSaveReloadAvailability'));
       }
       return refused;
     } finally {
@@ -427,9 +427,9 @@ export function useAvailabilityEditor(): UseAvailabilityEditorResult {
  * exactly the people the OWNER follows (OpenToPlansService.visibilityAdmits).
  */
 export const WINDOW_AUDIENCE_LABEL: Readonly<Record<VisibilityPolicy, string>> = Object.freeze({
-  public: 'Everyone',
-  followers: 'People you follow who follow you back',
-  following: 'People you follow',
-  crew: 'Your trip crew',
-  private: 'Only you',
+  public: tr('passport.everyone'),
+  followers: tr('passport.peopleFollowWhoFollowBack'),
+  following: tr('passport.peopleYouFollow'),
+  crew: tr('passport.yourTripCrew'),
+  private: tr('passport.onlyYou'),
 });

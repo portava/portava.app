@@ -6,7 +6,7 @@ import { nameVisibilitySet, nameVisibleFor, readNameVisibilitySet } from "../lib
 import { decideUnfollow, isUuid } from "../lib/followDecisions";
 import { normalizedFriendshipPair } from "../lib/friendDecisions";
 import { resolveInteractionPermissions } from "../services/interactionPermissions";
-import { getSeenIds, markAsSeen, clearSeen, dailySeed, seededShuffle } from "../lib/suggestionSeenCache"; import { readBlockExclusions, readPairDirections } from "../lib/exclusionSet";
+import { getSeenIds, markAsSeen, clearSeen, dailySeed, seededShuffle } from "../lib/suggestionSeenCache"; import { requestLocale, tr, type ServerLocale } from "../i18n/index.js"; import { readBlockExclusions, readPairDirections } from "../lib/exclusionSet";
 import { isKillSwitchEngaged } from "../lib/featureFlags"; import { discoveryRefusal, sendDiscoveryRefusal } from "../lib/discoveryRefusal"; // census-discovery §106 (tm-people): the people search's stop refuses rather than posing as a miss
 import { safeOrIlikeValue } from "../lib/postgrestFilter"; import { ownerAvailabilityWithheld } from "../services/telegraph/availabilityInvisibility"; // lead ruling P-T1a
 
@@ -210,7 +210,7 @@ router.post("/users/:userId/follow", async (req, res) => {
     try {
       const { awardStamp } = await import("../services/passport/StampAwardEngine.js");
       const { getServiceClient } = await import("../lib/supabase.js");
-      const { NotificationService } = await import("../services/notifications/NotificationService.js");
+      const { NotificationService } = await import("../services/notifications/NotificationService.js"); const { noticeLocales } = await import("../services/notifications/noticeLanguage.js");
       const { NotificationRouter }  = await import("../services/notifications/NotificationRouter.js");
       const sc = getServiceClient();
       if (!sc) return;
@@ -250,12 +250,12 @@ router.post("/users/:userId/follow", async (req, res) => {
           byUser.get(uid)!.push(slug);
         }
       }
-      await Promise.allSettled(
+      const locales = await noticeLocales(sc, [...byUser.keys()]); await Promise.allSettled(
         [...byUser.entries()].map(async ([uid, slugs]) => {
           const notifSvc    = new NotificationService(sc);
           const notifRouter = new NotificationRouter(sc);
           const row = await notifSvc.create({
-            userId:     uid,
+            userId:     uid, locale: locales.get(uid),
             eventType:  "passport.stamp_earned",
             sourceType: "follows",
             sourceId:   uid === user.id ? target : user.id,
@@ -877,9 +877,9 @@ router.get("/users/search", async (req, res) => {
 
           let label: string | null = null;
           if (city && callerCityKeys.has(city.toLowerCase())) {
-            label = `Both going to ${cityDisplayMap.get(city.toLowerCase()) ?? city}`;
+            label = tr(requestLocale(req), "people.bothGoingTo", { place: cityDisplayMap.get(city.toLowerCase()) ?? city });
           } else if (country && callerCountryKeys.has(country.toLowerCase())) {
-            label = `Both going to ${country}`;
+            label = tr(requestLocale(req), "people.bothGoingTo", { place: country });
           }
 
           if (label) {
@@ -1438,9 +1438,9 @@ router.get("/users/suggestions", async (req, res) => {
 
           let label: string | null = null;
           if (city && callerCityKeys.has(city.toLowerCase())) {
-            label = `Both going to ${cityDisplayMap.get(city.toLowerCase()) ?? city}`;
+            label = tr(requestLocale(req), "people.bothGoingTo", { place: cityDisplayMap.get(city.toLowerCase()) ?? city });
           } else if (country && callerCountryKeys.has(country.toLowerCase())) {
-            label = `Both going to ${country}`;
+            label = tr(requestLocale(req), "people.bothGoingTo", { place: country });
           }
 
           if (label) {
@@ -1486,22 +1486,22 @@ router.get("/users/suggestions", async (req, res) => {
     .map((p: any) => {
       const mc = mutualCounts[p.id as string] ?? 0;
       const sharedDest = sharedDestinations[p.id as string] ?? null;
-      let reason: string | null = null;
+      let reason: string | null = null; let reasonSignals: string[] = []; const locale = requestLocale(req);
       const follows = followerSet.has(p.id as string);
       if (sharedDest && follows) {
-        reason = `Follows you · ${sharedDest}`; // both signals: combined label
+        reason = `${tr(locale, "people.followsYou")} · ${sharedDest}`; reasonSignals = ["follows_you", "shared_destination"]; // both signals: combined label, which the app splits at " · "
       } else if (sharedDest) {
-        reason = sharedDest;
+        reason = sharedDest; reasonSignals = ["shared_destination"];
       } else if (follows) {
-        reason = "Follows you";
+        reason = tr(locale, "people.followsYou"); reasonSignals = ["follows_you"];
       } else if (mc > 0) {
-        const mutualLabel = mc === 1 ? "1 mutual connection" : `${mc} mutual connections`;
+        const mutualLabel = tr(locale, "people.mutuals", { count: mc });
         const hasRecentTrip = (mutualsByCandidate.get(p.id as string) ?? []).some(
           (mid) => recentlyTraveledMutuals.has(mid),
         );
-        reason = hasRecentTrip ? `${mutualLabel} · Traveled together recently` : mutualLabel;
+        reason = hasRecentTrip ? `${mutualLabel} · ${tr(locale, "people.traveledTogether")}` : mutualLabel; reasonSignals = hasRecentTrip ? ["mutuals", "recent_trip"] : ["mutuals"];
       } else if ((interestScores.get(p.id as string) ?? 0) > 0) {
-        reason = "Shares your travel style";
+        reason = tr(locale, "people.sharesYourStyle"); reasonSignals = ["travel_style"];
       }
       // Private accounts the viewer hasn't followed yet get a locked preview:
       // no avatar, no display name. This matches the locked-preview pattern used
@@ -1520,7 +1520,7 @@ router.get("/users/suggestions", async (req, res) => {
         isPrivate,
         friendRequestPending: pendingSuggestionRequestSet.has(p.id as string),
         mutualCount: mc,
-        reason: isPrivate ? null : reason,
+        reason: isPrivate ? null : reason, reasonSignals: isPrivate ? [] : reasonSignals, // one code per part of `reason`, for its icon
         verified: (p.verified as boolean) ?? false,
         isOfficial: (p.is_official as boolean) ?? false,
       };
@@ -1542,7 +1542,7 @@ router.get("/users/suggestions", async (req, res) => {
 async function getSharedDestinationReason(
   sc: any,
   callerId: string,
-  targetId: string,
+  targetId: string, locale: ServerLocale,
 ): Promise<string | null> {
   try {
     const today = new Date().toISOString().slice(0, 10);
@@ -1595,14 +1595,14 @@ async function getSharedDestinationReason(
       const t = (r as any).trips as { destination_city: string | null; destination_country: string | null } | null;
       const city = t?.destination_city?.trim();
       const country = t?.destination_country?.trim();
-      if (city && callerCityKeys.has(city.toLowerCase())) return `Both going to ${cityDisplayMap.get(city.toLowerCase()) ?? city}`;
-      if (country && callerCountryKeys.has(country.toLowerCase())) return `Both going to ${country}`;
+      if (city && callerCityKeys.has(city.toLowerCase())) return tr(locale, "people.bothGoingTo", { place: cityDisplayMap.get(city.toLowerCase()) ?? city });
+      if (country && callerCountryKeys.has(country.toLowerCase())) return tr(locale, "people.bothGoingTo", { place: country });
     }
     for (const t of (targetOwnedRes.data ?? [])) {
       const city = ((t as any).destination_city as string | null)?.trim();
       const country = ((t as any).destination_country as string | null)?.trim();
-      if (city && callerCityKeys.has(city.toLowerCase())) return `Both going to ${cityDisplayMap.get(city.toLowerCase()) ?? city}`;
-      if (country && callerCountryKeys.has(country.toLowerCase())) return `Both going to ${country}`;
+      if (city && callerCityKeys.has(city.toLowerCase())) return tr(locale, "people.bothGoingTo", { place: cityDisplayMap.get(city.toLowerCase()) ?? city });
+      if (country && callerCountryKeys.has(country.toLowerCase())) return tr(locale, "people.bothGoingTo", { place: country });
     }
     return null;
   } catch { return null; }
@@ -1727,7 +1727,7 @@ function buildPassportResponse(
     isOwnProfile,
     reason,
     spokenLanguages: p.spoken_languages ?? [],
-    defaultLanguage: p.default_language ?? null,
+    defaultLanguage: isOwnProfile ? p.default_language ?? null : null, // the language of the person's app is nobody else's business
     travelStyles: p.travel_styles ?? [],
     travelPace: p.travel_pace ?? null,
     budgetStyle: p.budget_style ?? null,
@@ -1871,7 +1871,7 @@ router.get("/users/:userId", async (req, res) => {
     const [edgeRes, reasonResult] = await Promise.all([
       sc.from("user_follows").select("follower_id")
         .eq("follower_id", callerId).eq("following_id", target).maybeSingle(),
-      targetIsPrivate ? Promise.resolve(null) : getSharedDestinationReason(sc, callerId, target),
+      targetIsPrivate ? Promise.resolve(null) : getSharedDestinationReason(sc, callerId, target, requestLocale(req)),
     ]);
     isFollowing = Boolean(edgeRes.data);
     reason = reasonResult;
@@ -2026,7 +2026,7 @@ router.get("/users/by-handle/:handle", async (req, res) => {
     const [edgeRes, reasonResult] = await Promise.all([
       sc.from("user_follows").select("follower_id")
         .eq("follower_id", callerId).eq("following_id", target).maybeSingle(),
-      targetIsPrivate ? Promise.resolve(null) : getSharedDestinationReason(sc, callerId, target),
+      targetIsPrivate ? Promise.resolve(null) : getSharedDestinationReason(sc, callerId, target, requestLocale(req)),
     ]);
     isFollowing = Boolean(edgeRes.data);
     reason = reasonResult;

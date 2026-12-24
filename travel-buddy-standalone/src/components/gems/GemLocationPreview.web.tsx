@@ -6,7 +6,7 @@
  */
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons'; import { ltrText } from '../../i18n/index.ts';
 
 export interface GemLocationPreviewProps {
   lat: number;
@@ -18,7 +18,7 @@ export function GemLocationPreview({ lat, lng }: GemLocationPreviewProps) {
     <View style={styles.container}>
       <Ionicons name="map-outline" size={32} color="#2A3D5E" />
       <Text style={styles.coords}>
-        {lat.toFixed(5)}, {lng.toFixed(5)}
+        {ltrText(`${lat.toFixed(5)}, ${lng.toFixed(5)}`)}
       </Text>
     </View>
   );

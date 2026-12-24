@@ -110,7 +110,7 @@ beforeEach(() => {
   // Unless a test holds its answer, cancel behaves like the server: it commits
   // a pending request (compare-and-swap) and refuses anything else.
   mockCancel.mockReset().mockImplementation(async (id: string) => {
-    if (server.pending !== id) return { ok: false, data: null, errorKind: 'invalid_payload', message: 'Request is already cancelled' };
+    if (server.pending !== id) return { ok: false, data: null, errorKind: 'invalid_payload', reason: 'request_closed', message: 'Request is already cancelled' };
     server.pending = null;
     return { ok: true, data: { status: 'cancelled', requestId: id } };
   });
@@ -640,7 +640,7 @@ describe('a held cancellation while the world moves on (parent rendering)', () =
     mockCancel.mockReturnValueOnce(reply.promise);
     await confirmCancel(view);
     server.pending = null; // their accept wins the compare-and-swap
-    const answer = { ok: false, data: null, errorKind: 'invalid_payload', message: 'Request is no longer pending' };
+    const answer = { ok: false, data: null, errorKind: 'invalid_payload', reason: 'request_closed', message: 'Yêu cầu không còn chờ phản hồi' };
     if (eventFirst) {
       await emit('request.accepted');
       expect(banner(view)).toEqual(NO_BANNER);

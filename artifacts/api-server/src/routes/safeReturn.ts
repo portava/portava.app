@@ -319,7 +319,7 @@ router.get("/me/safe-return/suggest/:planItemId", async (req, res) => {
     // Explicit, not inferable from `reasons` alone by a client that does not
     // know the enum: the caution input to this assessment could not be read.
     cautionUnknown: result.cautionUnknown,
-    reasonText: result.shouldSuggest ? getSuggestionReason(result.reasons) : null,
+    reasonText: result.shouldSuggest ? getSuggestionReason(result.reasons, requestLocale(req)) : null,
     planItemId,
   });
 });
@@ -442,7 +442,7 @@ router.post("/me/safe-return/sessions", async (req, res) => {
           degraded: true,
           warnings: ["trusted_contacts_not_saved"],
           message:
-            "Your timer is saved. Monitoring has not started. We could not save your trusted contacts. They will not be alerted — please add them again.",
+            tr(requestLocale(req), "help.contactsNotSaved"),
         }
       : {}),
   });
@@ -468,7 +468,7 @@ router.post("/me/safe-return/sessions", async (req, res) => {
           eventType:  "passport.stamp_earned",
           sourceType: "safe_return",
           sourceId:   (session as any).id,
-          params:     { location: "Safe Return" },
+          params:     { achievement: "safe_return" },
         });
         if (row) await notifRouter.route(row);
       }
@@ -721,7 +721,7 @@ router.post("/me/safe-return/sessions/:id/confirm", async (req, res) => {
           eventType:  "passport.stamp_earned",
           sourceType: "safe_return",
           sourceId:   (session as any).id,
-          params:     { location: "Safe Return" },
+          params:     { achievement: "safe_return" },
         });
         if (row) await notifRouter.route(row);
       }
@@ -852,7 +852,7 @@ router.post("/me/safe-return/sessions/:id/trigger-missed", async (req, res) => {
     alerts: outcomes,
     alertsIncomplete,
     ...(alertsIncomplete
-      ? { message: "We could not confirm that everyone was alerted. Please contact someone directly if you can." }
+      ? { message: tr(requestLocale(req), "help.alertsUncertain") }
       : {}),
   });
 });
@@ -1048,7 +1048,7 @@ router.get(
     }
 
     const { shareId, share } = (req as any).safeReturnRecipient as { shareId: string; share: any };
-    const result = await getRecipientView(db, shareId, callerUserId);
+    const result = await getRecipientView(db, shareId, callerUserId, requestLocale(req));
 
     if ("error" in result) {
       // `unavailable` is 503-and-retryable, NOT one of the three 404s. "Expired",
@@ -1306,7 +1306,7 @@ router.get("/me/safe-return/contacts/:userId/passport", async (req, res) => {
       crewSignal: "excluded",
     });
     if (!passport) { sendError(res, "not_found", "User not found"); return; }
-    res.status(200).json({ passport });
+    res.status(200).json({ passport: passportForReader(requestLocale(req), passport) });
   } catch (err) {
     req.log.error({ err, userId }, "safe-return contact passport projection failed");
     sendError(res, "db_error", "Could not load contact passport");
@@ -1435,3 +1435,6 @@ function refuseForLayover(res: any, refusal: { status: number; reason: string })
       : "We could not check the layover of this timer, so nothing was changed. Please try again.";
   res.status(status).json({ error: reason, reason, message, ...(status === 503 ? { retryable: true } : {}) });
 }
+
+import { requestLocale, tr } from "../i18n/index.js";
+import { passportForReader } from "../services/passport/passportTexts.js";

@@ -25,9 +25,9 @@ import {
   RENDER_CLASS_OBSERVATION,
   confidenceChipLabel,
   nowIsLive,
-  nowStateLabel,
+  nowStateLabel, timelineItemLabel,
 } from '../state/timeBands.ts';
-import { FreshnessBadge } from './FreshnessBadge.tsx';
+import { FreshnessBadge } from './FreshnessBadge.tsx'; import { tr } from '../../../i18n/index.ts';
 
 export interface TimeRailSegment {
   key: string;
@@ -73,7 +73,7 @@ function FourBandRail({ bands, stale }: { bands: TimelineBands; stale: boolean }
   return (
     <View style={styles.wrap}>
       <SegmentRail segments={segments} />
-      {stale ? <Text style={styles.staleNote}>Reconnecting — showing last update, not live.</Text> : null}
+      {stale ? <Text style={styles.staleNote}>{tr('media.reconnectingShowingLastUpdateNotLive')}</Text> : null}
       <View style={styles.detail}>
         <NowRow now={bands.now} stale={stale} />
         <TypicalRow band={bands.typical} />
@@ -89,11 +89,11 @@ function NowRow({ now, stale }: { now: TimelineBand; stale: boolean }) {
   const live = !stale && nowIsLive(now);
   return (
     <View style={styles.bandRow}>
-      <Text style={[styles.bandLabel, { color: OBSERVATION_COLOR.observed }]}>NOW</Text>
+      <Text style={[styles.bandLabel, { color: OBSERVATION_COLOR.observed }]}>{tr('media.now')}</Text>
       {live ? (
         <FreshnessBadge freshness="live" label={nowStateLabel(now)} />
       ) : (
-        <Text style={styles.neutral}>No current read</Text>
+        <Text style={styles.neutral}>{tr('media.noCurrentRead')}</Text>
       )}
     </View>
   );
@@ -105,17 +105,17 @@ function TypicalRow({ band }: { band: TimelineBand }) {
   if (band.items.length === 0) {
     return (
       <View style={styles.bandRow}>
-        <Text style={[styles.bandLabel, { color: accent }]}>TYPICALLY</Text>
-        <Text style={styles.neutral}>No typical pattern yet</Text>
+        <Text style={[styles.bandLabel, { color: accent }]}>{tr('media.typically')}</Text>
+        <Text style={styles.neutral}>{tr('media.noTypicalPatternYet')}</Text>
       </View>
     );
   }
   return (
     <View style={styles.bandBlock}>
-      <Text style={[styles.bandLabel, { color: accent }]}>TYPICALLY</Text>
+      <Text style={[styles.bandLabel, { color: accent }]}>{tr('media.typically')}</Text>
       {band.items.slice(0, 3).map((it, i) => (
         <Text key={`${it.claimType ?? 'typical'}-${i}`} style={styles.patternLine} numberOfLines={1}>
-          {it.label ?? it.claimType ?? 'Typical pattern'}
+          {timelineItemLabel(it) ?? tr('media.typicalPattern')}
         </Text>
       ))}
     </View>
@@ -128,18 +128,18 @@ function LikelyNextRow({ band }: { band: TimelineBand }) {
   if (band.items.length === 0) {
     return (
       <View style={styles.bandRow}>
-        <Text style={[styles.bandLabel, { color: accent }]}>LIKELY NEXT</Text>
-        <Text style={styles.neutral}>No forecast yet</Text>
+        <Text style={[styles.bandLabel, { color: accent }]}>{tr('media.likelyNext2')}</Text>
+        <Text style={styles.neutral}>{tr('media.noForecastYet')}</Text>
       </View>
     );
   }
   return (
     <View style={styles.bandBlock}>
-      <Text style={[styles.bandLabel, { color: accent }]}>LIKELY NEXT</Text>
+      <Text style={[styles.bandLabel, { color: accent }]}>{tr('media.likelyNext2')}</Text>
       {band.items.slice(0, 3).map((it, i) => (
         <View key={`${it.claimType ?? 'forecast'}-${i}`} style={styles.forecastLine}>
           <Text style={styles.forecastLabel} numberOfLines={1}>
-            {it.label ?? it.claimType ?? 'Likely next'}
+            {timelineItemLabel(it) ?? tr('media.likelyNext')}
           </Text>
           <View style={[styles.confChip, { borderColor: accent }]}>
             <Text style={[styles.confChipText, { color: accent }]}>
@@ -148,7 +148,7 @@ function LikelyNextRow({ band }: { band: TimelineBand }) {
           </View>
         </View>
       ))}
-      <Text style={styles.forecastNote}>Forecast — shown as “Likely”, never presented as fact (§17).</Text>
+      <Text style={styles.forecastNote}>{tr('media.forecastShownLikelyNeverPresentedFact')}</Text>
     </View>
   );
 }
@@ -192,7 +192,7 @@ function SegmentRail({ segments }: { segments: TimeRailSegment[] }) {
               <Text style={[styles.label, seg.isNow && styles.labelNow]}>{seg.label}</Text>
               {seg.note ? (
                 <Text style={[styles.note, { color: accent }]} numberOfLines={2}>
-                  {forecast ? `Likely · ${seg.note}` : seg.note}
+                  {forecast ? tr('media.likely2', { note: seg.note }) : seg.note}
                 </Text>
               ) : null}
             </View>
@@ -207,10 +207,10 @@ const styles = StyleSheet.create({
   wrap: { paddingHorizontal: space.lg, gap: space.sm },
   railRow: { flexDirection: 'row', alignItems: 'center' },
   segment: { flex: 1, flexDirection: 'row', alignItems: 'center' },
-  connector: { flex: 1, borderTopWidth: 2, marginRight: 4 },
+  connector: { flex: 1, borderTopWidth: 2, marginEnd: 4 },
   connectorSolid: {},
   connectorForecast: { borderStyle: 'dashed' },
-  connectorSpacer: { flex: 1, marginRight: 4 },
+  connectorSpacer: { flex: 1, marginEnd: 4 },
   node: {
     width: icon.s14,
     height: icon.s14,
@@ -223,7 +223,7 @@ const styles = StyleSheet.create({
   nodeNow: { width: icon.s18, height: icon.s18, borderRadius: icon.s18 / 2 },
   nodeDot: { width: dot.s7, height: dot.s7, borderRadius: dot.s7 / 2 },
   labelsRow: { flexDirection: 'row' },
-  labelCol: { flex: 1, paddingRight: space.sm },
+  labelCol: { flex: 1, paddingEnd: space.sm },
   label: { color: color.onInkMute, fontSize: 11, fontWeight: '800', letterSpacing: 0.6 },
   labelNow: { color: color.onInk },
   note: { fontSize: 11, fontWeight: '600', marginTop: 2 },

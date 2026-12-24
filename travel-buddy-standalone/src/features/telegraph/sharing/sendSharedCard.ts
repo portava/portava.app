@@ -5,7 +5,7 @@ import { fetchConversationProjection } from '../conversation/conversationProject
 import { shareObjectIntoThread } from './shareApi.ts';
 import type { ShareRef } from './shareApi.ts';
 import { newShareAttempts, type ShareAttempts } from './shareAttempts.ts';
-import { READ_ANSWER_MS, answerWithin } from '../../../lib/answerWithin.ts'; import { CARD_REFUSED, CARD_REFUSED_MESSAGE, CARD_REFUSED_TITLE, tellRefusalMyself } from '../outbox/refusedCard.ts';
+import { READ_ANSWER_MS, answerWithin } from '../../../lib/answerWithin.ts'; import { CARD_REFUSED, CARD_REFUSED_MESSAGE, CARD_REFUSED_TITLE, tellRefusalMyself } from '../outbox/refusedCard.ts'; import { tr } from '../../../i18n/index.ts';
 
 export type SharedCardSend =
   | { state: 'sent'; /** The first try had arrived, so nothing new was sent now: these words say it, for tellAlreadyThere. */ earlier?: string }
@@ -16,20 +16,20 @@ export type SharedCardSend =
   /** 'unconfirmed': it may have arrived, so nobody is told to send it again without looking. */
   | { state: 'refused' | 'failed' | 'unconfirmed'; title: string; message: string };
 
-const FAILED = { state: 'failed', title: 'Could not send', message: 'Something went wrong. Please try again.' } as const;
-export const UNCONFIRMED = { state: 'unconfirmed', title: 'Not confirmed', message: 'We could not confirm it. Look in the chat before sending again.' } as const;
+const FAILED = { state: 'failed', title: tr('telegraph.couldNotSend'), message: tr('common.somethingWentWrongPleaseTryAgain') } as const;
+export const UNCONFIRMED = { state: 'unconfirmed', title: tr('telegraph.notConfirmed'), message: tr('telegraph.weCouldNotConfirmLookChatBefore') } as const;
 /** Nothing may leave the phone before it is known whether the chat is encrypted. */
-export const CHAT_NOT_CHECKED = { ...FAILED, message: 'We could not check whether this chat is encrypted, so nothing was sent. Please try again.' } as const;
-export const NOT_IN_ENCRYPTED = { state: 'refused', title: CARD_REFUSED_TITLE, message: "This chat is encrypted, and this can't be shared there yet. Nothing was sent." } as const; /** The person unsent it, or it was taken out of the chat, before this repetition. */ const REMOVED = { state: 'refused', title: 'Not shared', message: 'This was shared here before and then removed from the chat, so nothing was sent now. To send it as a new message, share it again.' } as const;
+export const CHAT_NOT_CHECKED = { ...FAILED, message: tr('telegraph.weCouldNotCheckWhetherChatEncrypted') } as const;
+export const NOT_IN_ENCRYPTED = { state: 'refused', title: CARD_REFUSED_TITLE, message: tr('telegraph.thisChatEncryptedCantSharedThereYet') } as const; /** The person unsent it, or it was taken out of the chat, before this repetition. */ const REMOVED = { state: 'refused', title: tr('telegraph.notShared'), message: tr('telegraph.thisSharedHereBeforeThenRemovedFrom') } as const;
 
 /** Only the open chat sends a waiting card, so the words name the cause and that condition, and no more. */
 function waitingCard(result: MsgResult<unknown>, chatOpen: boolean): SharedCardSend {
   const seconds = result.retryAfterSeconds ?? 0;
-  const [cause, when] = result.errorKind === 'network_unreachable' ? ['The connection was interrupted.', 'once you are connected']
-    : result.errorKind === 'rate_limited' ? ['You are sending too fast.', seconds > 60 ? `in about ${Math.ceil(seconds / 60)} min` : 'in a minute']
-    : ['Portava could not send it right now.', 'in a little while'];
-  const next = chatOpen ? `Keep this chat open and it will try again ${when}.` : `Open the chat ${when} and it will try again.`;
-  return { state: 'waiting', title: 'Not sent yet', message: `${cause} It is saved on this device. ${next} You don't need to share it again.`, ...(chatOpen ? { chatOpen: true as const } : {}) };
+  const [cause, when] = result.errorKind === 'network_unreachable' ? [tr('telegraph.theConnectionWasInterrupted'), tr('telegraph.onceConnected')]
+    : result.errorKind === 'rate_limited' ? [tr('telegraph.youSendingTooFast'), seconds > 60 ? tr('telegraph.inAboutMinutes', { count: Math.ceil(seconds / 60) }) : tr('telegraph.inAMinute')]
+    : [tr('telegraph.portavaCouldNotSendRightNow'), tr('telegraph.inALittleWhile')];
+  const next = chatOpen ? tr('telegraph.keepChatOpenWillTryAgain', { when }) : tr('telegraph.openChatWillTryAgain', { when });
+  return { state: 'waiting', title: tr('telegraph.notSentYet'), message: tr('telegraph.itSavedDeviceDontNeedShareAgain', { cause, next }), ...(chatOpen ? { chatOpen: true as const } : {}) };
 }
 
 /**
@@ -39,7 +39,7 @@ function waitingCard(result: MsgResult<unknown>, chatOpen: boolean): SharedCardS
  */
 function refusedByServer(result: MsgResult<unknown>): SharedCardSend | null {
   const why = (result.refused || result.errorKind === 'forbidden') && result.message && !/^API \d+$/.test(result.message) ? result.message : null;
-  return why ? { state: 'refused', title: 'Could not send', message: `${why.replace(/[^.!?]$/, '$&.')} It stays in the chat as a message that was not sent.` } : null;
+  return why ? { state: 'refused', title: tr('telegraph.couldNotSend'), message: tr('telegraph.itStaysChatMessageNotSent', { why: why.replace(/[^.!?؟]$/, '$&.') }) } : null;
 }
 
 /** What the caller already knows wins; otherwise the server is asked. Null: no answer, so do not send. `sayWhy` gets the words for it. */
@@ -122,13 +122,13 @@ export async function sendSharedReference(
   if (sent.ok) attempts.confirm(attempt); else if (sent.removed) attempts.end(attempt); if (currentAccountKey() !== account) return { state: 'ended' };
   if (sent.ok) {
     const { idempotentReplay, createdAt } = (sent.data ?? {}) as { idempotentReplay?: boolean; createdAt?: string };
-    return { state: 'sent', ...(idempotentReplay ? { earlier: alreadyThere(createdAt, 'Share') } : {}) };
+    return { state: 'sent', ...(idempotentReplay ? { earlier: alreadyThere(createdAt, tr('common.share')) } : {}) };
   }
   if (sent.removed) return REMOVED;
   // A refused repetition says nothing about the first try, whose answer was lost.
   if (sent.unconfirmed) attempt.unconfirmed = true;
   if (attempt.unconfirmed) return UNCONFIRMED; if (sent.error === 'e2ee_thread') return NOT_IN_ENCRYPTED;
-  return sent.message ? { state: 'refused', title: 'Could not send', message: sent.message } : FAILED;
+  return sent.message ? { state: 'refused', title: tr('telegraph.couldNotSend'), message: sent.message } : FAILED;
 }
 
 /**
@@ -144,7 +144,7 @@ export async function keptBack(threadId: string, known?: boolean | null): Promis
 }
 
 /** The person was removed from the chat, or may not write there. Another try changes nothing, and the server does not say which it is. */
-const MAY_NOT_SEND = { state: 'refused', title: 'Could not send', message: "You can't send messages in this chat, so nothing was sent." } as const;
+const MAY_NOT_SEND = { state: 'refused', title: tr('telegraph.couldNotSend'), message: tr('telegraph.youCantSendMessagesChatSoNothing') } as const;
 
 /** Whether the chat is encrypted, or why that is not known. */
 async function encryptionOf(threadId: string, known?: boolean | null): Promise<boolean | typeof CHAT_NOT_CHECKED | typeof MAY_NOT_SEND> {

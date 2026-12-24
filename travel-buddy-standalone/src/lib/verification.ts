@@ -12,20 +12,22 @@ export function isTravelBuddyVerified(profile?: {
 
 export function getVerificationLabel(status?: string | null): string {
   switch (status) {
-    case 'verified': return 'Portava Verified';
-    case 'pending':  return 'Verification pending';
-    case 'rejected': return 'Verification needs attention';
-    case 'expired':  return 'Verification expired';
-    default:         return 'Not verified';
+    case 'verified': return tr('auth.portavaVerified');
+    case 'pending':  return tr('auth.verificationPending');
+    case 'rejected': return tr('auth.verificationNeedsAttention');
+    case 'expired':  return tr('auth.verificationExpired');
+    default:         return tr('auth.notVerified');
   }
 }
 
 export function getVerificationOwnerPrompt(status?: string | null): string | null {
   switch (status) {
     case 'verified':  return null;
-    case 'pending':   return 'Verification pending';
-    case 'rejected':  return 'Verification needs attention';
-    case 'expired':   return 'Verification expired';
-    default:          return 'Verify your Passport';
+    case 'pending':   return tr('auth.verificationPending');
+    case 'rejected':  return tr('auth.verificationNeedsAttention');
+    case 'expired':   return tr('auth.verificationExpired');
+    default:          return tr('auth.verifyYourPassport');
   }
 }
+
+import { tr } from '../i18n/index.ts';

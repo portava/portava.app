@@ -39,7 +39,7 @@ import type { RecipientRow } from '../../src/platform/input-assistance/social/te
 import { openDirectThread } from '../../src/services/messaging';
 import { holdRecipientPick, recipientServed } from '../../src/features/telegraph/composer/composerTaskOutcome.ts';
 import { fallbackInitials } from '../../src/utils/identity';
-import { color, space, radius, type as t, avatar } from '../../src/theme/tokens';
+import { color, space, radius, type as t, avatar } from '../../src/theme/tokens'; import { tr } from '../../src/i18n/index.ts';
 
 export default function NewTelegraphScreen() {
   const { recipientId, recipientHandle } = useLocalSearchParams<{ recipientId?: string; recipientHandle?: string }>();
@@ -102,14 +102,14 @@ export default function NewTelegraphScreen() {
 
   return (
     <View style={styles.root}>
-      <AppHeader variant="detail" title="New Telegraph" onBack={router.back} />
+      <AppHeader variant="detail" title={tr('telegraph.newTelegraph')} onBack={router.back} />
 
       <KeyboardSafeScrollView>
         <View style={styles.searchRow}>
           <Search size={16} color={color.faint} style={styles.searchIcon} />
           <TextInput
             style={styles.input}
-            placeholder="Search people to message"
+            placeholder={tr('telegraph.searchPeopleToMessage')}
             placeholderTextColor={color.faint}
             value={query}
             onChangeText={setQuery}
@@ -120,7 +120,7 @@ export default function NewTelegraphScreen() {
             testID="new-telegraph-search"
           />
           {query.length > 0 && (
-            <Pressable accessibilityRole="button" accessibilityLabel="Clear recipient search" onPress={() => setQuery('')} style={styles.clearBtn} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('telegraph.clearRecipientSearch')} onPress={() => setQuery('')} style={styles.clearBtn} hitSlop={8}>
               <X size={15} color={color.mute} />
             </Pressable>
           )}
@@ -135,7 +135,7 @@ export default function NewTelegraphScreen() {
         {recipients.length > 0 && (
           <View style={styles.list}>
             <Text style={styles.sectionHeader}>
-              {trimmed.length > 0 ? 'People' : 'Recent & suggested'}
+              {trimmed.length > 0 ? tr('telegraph.people') : tr('telegraph.recentSuggested')}
             </Text>
             {recipients.map((r) => (
               <RecipientRowView
@@ -153,25 +153,25 @@ export default function NewTelegraphScreen() {
         {showFallback && (
           <EmptyState
             icon={Users}
-            title="Find someone to message"
-            description="Search for travelers, then open their profile to start a Telegraph."
-            primaryAction={{ label: 'Find people', onPress: goToDiscover }}
+            title={tr('telegraph.findSomeoneToMessage')}
+            description={tr('telegraph.searchTravelersThenOpenTheirProfile')}
+            primaryAction={{ label: tr('telegraph.findPeople'), onPress: goToDiscover }}
           />
         )}
 
         {showEmpty && (
           <EmptyState
             icon={Zap}
-            title="No matches"
-            description="Try a different name or @username."
+            title={tr('telegraph.noMatches')}
+            description={tr('telegraph.tryDifferentNameUsername')}
           />
         )}
 
         {showIdle && (
           <EmptyState
             icon={Zap}
-            title="Start a new Telegraph"
-            description="Search for someone by name or @username to begin a conversation."
+            title={tr('telegraph.startANewTelegraph')}
+            description={tr('telegraph.searchSomeoneNameUsernameBeginConversation')}
           />
         )}
 
@@ -198,7 +198,7 @@ function RecipientRowView({
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
-      accessibilityLabel={`Message ${recipient.name}`}
+      accessibilityLabel={tr('telegraph.message', { name: recipient.name })}
     >
       <View style={styles.avatarWrap}>
         {avatarImageUri(recipient.avatarUrl) ? (
@@ -241,14 +241,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.md,
     height: 44,
   },
-  searchIcon: { marginRight: space.sm },
+  searchIcon: { marginEnd: space.sm },
   input: {
     flex: 1,
     fontSize: 15,
     color: color.ink,
     height: '100%',
   },
-  clearBtn: { padding: 4, marginLeft: space.sm },
+  clearBtn: { padding: 4, marginStart: space.sm },
   loadingRow: {
     paddingVertical: space.xl,
     alignItems: 'center',

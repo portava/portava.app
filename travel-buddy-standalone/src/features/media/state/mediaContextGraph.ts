@@ -25,7 +25,7 @@
  * Pure — safe for node:test.
  */
 import type { MediaProjection } from '../types/media.ts';
-import type { PerspectiveEntryContextKind } from './perspectiveViewer.ts';
+import type { PerspectiveEntryContextKind } from './perspectiveViewer.ts'; import { formatClock, formatDayFirst, joinDateTime, tr } from '../../../i18n/index.ts';
 
 export type ContextEdgeKind =
   | 'person'
@@ -72,16 +72,16 @@ export function mapContextRefs(raw: unknown): ContextRef[] {
   return out;
 }
 
-/** "3 Sep, 21:40" — the capture time, never a relative "live" phrase. */
+/** "3 Sep 2026, 21:40" — the capture time, never a relative "live" phrase. From the formatter, which takes the zone as it was then: getHours() on a phone takes it as it is today. */
 export function captureTimeLabel(iso: string | null | undefined): string | null {
   if (!iso) return null;
   const t = Date.parse(iso);
   if (!Number.isFinite(t)) return null;
   const d = new Date(t);
-  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mm = String(d.getMinutes()).padStart(2, '0');
-  return `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}, ${hh}:${mm}`;
+  // The clock of the reader's phone; in English with 24 hours, as on the trip screens.
+  const day = formatDayFirst(d, { year: 'numeric' });
+  const time = formatClock(d);
+  return joinDateTime(day, time);
 }
 
 export interface ContextGraphInput {
@@ -120,19 +120,19 @@ export function buildContextGraph({ media, refs, entry }: ContextGraphInput): Co
     edges.push({
       kind: 'event',
       id: entry.entityId,
-      label: entry.entityLabel ?? 'This event',
+      label: entry.entityLabel ?? tr('media.thisEvent'),
       href: `/event/${encodeURIComponent(entry.entityId)}`,
     });
   }
 
   const tripRef = refs.find((r) => r.kind === 'trip');
   if (tripRef) {
-    edges.push({ kind: 'trip', id: tripRef.id, label: tripRef.label ?? 'A trip', href: `/trip/${encodeURIComponent(tripRef.id)}` });
+    edges.push({ kind: 'trip', id: tripRef.id, label: tripRef.label ?? tr('media.aTrip'), href: `/trip/${encodeURIComponent(tripRef.id)}` });
   }
 
   const gemRef = refs.find((r) => r.kind === 'gem');
   if (gemRef) {
-    edges.push({ kind: 'hidden_gem', id: gemRef.id, label: gemRef.label ?? 'Hidden gem', href: `/gems/${encodeURIComponent(gemRef.id)}` });
+    edges.push({ kind: 'hidden_gem', id: gemRef.id, label: gemRef.label ?? tr('media.hiddenGem'), href: `/gems/${encodeURIComponent(gemRef.id)}` });
   }
 
   const momentRef = refs.find((r) => r.kind === 'shared_moment');
@@ -140,7 +140,7 @@ export function buildContextGraph({ media, refs, entry }: ContextGraphInput): Co
     edges.push({
       kind: 'shared_moment',
       id: momentRef.id,
-      label: momentRef.label ?? 'A shared moment',
+      label: momentRef.label ?? tr('media.aSharedMoment'),
       href: `/shared-moments/${encodeURIComponent(momentRef.id)}`,
     });
   }
@@ -152,13 +152,13 @@ export function buildContextGraph({ media, refs, entry }: ContextGraphInput): Co
 }
 
 export const CONTEXT_EDGE_LABEL: Record<ContextEdgeKind, string> = {
-  person: 'Captured by',
-  place: 'Place',
-  event: 'Event',
-  trip: 'Trip',
-  hidden_gem: 'Hidden gem',
-  shared_moment: 'Shared moment',
-  time: 'Captured',
+  person: tr('media.capturedBy'),
+  place: tr('media.place'),
+  event: tr('media.event'),
+  trip: tr('media.trip'),
+  hidden_gem: tr('media.hiddenGem'),
+  shared_moment: tr('media.sharedMoment'),
+  time: tr('media.captured'),
 };
 
 /** §38 "Where was this photo taken?" — the search that answers it for this item. */

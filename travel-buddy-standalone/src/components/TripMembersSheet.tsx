@@ -27,7 +27,7 @@ import { useTripGuestList } from '../features/trips/shared/useTripGuestList.ts';
 import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
 import { primaryIdentityText, secondaryIdentityText } from '../lib/displayIdentity.ts';
 import { VerifiedStamp } from './ui/VerifiedStamp.tsx';
-import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
+import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx'; import { tr } from '../i18n/index.ts';
 
 interface Props {
   type: 'trip' | 'circle';
@@ -47,9 +47,9 @@ function PersonAvatar({ user, size = 36 }: { user: FriendUser; size?: number }) 
 }
 
 function memberReason(user: FriendUser): string | null {
-  if (user.followsYou && user.youFollow) return 'Mutual';
-  if (user.followsYou) return 'Follows you';
-  if (user.youFollow) return 'You follow';
+  if (user.followsYou && user.youFollow) return tr('trips.mutual');
+  if (user.followsYou) return tr('trips.followsYou');
+  if (user.youFollow) return tr('trips.youFollow');
   return null;
 }
 
@@ -163,7 +163,7 @@ function Members({ type, id, title, onDismiss, scope }: Props & { scope: Notific
         (c.name?.toLowerCase().includes(q) || c.handle?.toLowerCase().includes(q)) ?? false)
     : available;
 
-  const sheetTitle = title ?? (type === 'trip' ? 'Trip members' : 'Circle members');
+  const sheetTitle = title ?? (type === 'trip' ? tr('trips.tripMembers') : tr('trips.circleMembers'));
   // Backend excludes the caller from `members`, so add 1 for the current user.
   const totalCount = members.length + 1;
 
@@ -177,19 +177,19 @@ function Members({ type, id, title, onDismiss, scope }: Props & { scope: Notific
         <View style={s.head}>
           <Text style={s.title}>{sheetTitle}</Text>
           {!loading && !membersError && (
-            <Text style={s.count}>{totalCount} {totalCount === 1 ? 'member' : 'members'}</Text>
+            <Text style={s.count}>{tr('trips.members', { count: totalCount })}</Text>
           )}
           <View style={{ flex: 1 }} />
-          <Pressable accessibilityRole="button" accessibilityLabel="Close trip members" onPress={onDismiss} hitSlop={8}><X size={20} color={color.ink} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('trips.closeTripMembers')} onPress={onDismiss} hitSlop={8}><X size={20} color={color.ink} /></Pressable>
         </View>
 
         {loading ? (
           <View style={s.center}><ActivityIndicator color={color.signal} /></View>
         ) : membersError ? (
           <View style={s.center}>
-            <Text style={s.errorText}>Couldn't load the members.</Text>
+            <Text style={s.errorText}>{tr('trips.couldntLoadTheMembers')}</Text>
             <Pressable style={s.inviteBtn} onPress={() => type === 'trip' ? void guests.reload() : setReloadKey(k => k + 1)} accessibilityRole="button">
-              <Text style={s.inviteBtnText}>Try again</Text>
+              <Text style={s.inviteBtnText}>{tr('common.tryAgain')}</Text>
             </Pressable>
           </View>
         ) : (
@@ -198,37 +198,37 @@ function Members({ type, id, title, onDismiss, scope }: Props & { scope: Notific
               <MemberRow
                 key={m.id}
                 user={m}
-                badge={ownerId && m.id === ownerId ? 'Owner' : undefined}
+                badge={ownerId && m.id === ownerId ? tr('trips.owner') : undefined}
                 badgeKind="owner"
               />
             ))}
 
             {type === 'trip' && invited.length > 0 && (
               <>
-                <Text style={s.sectionLabel}>Invited</Text>
+                <Text style={s.sectionLabel}>{tr('trips.invited')}</Text>
                 {invited.map((u) => (
-                  <MemberRow key={u.id} user={u} badge="Pending" badgeKind="pending" />
+                  <MemberRow key={u.id} user={u} badge={tr('trips.pending')} badgeKind="pending" />
                 ))}
               </>
             )}
 
             {members.length === 0 && invited.length === 0 && (
-              <Text style={s.emptyNote}>No members yet.</Text>
+              <Text style={s.emptyNote}>{tr('trips.noMembersYet')}</Text>
             )}
 
             {/* ── Invite action (trip owners only) ── */}
             {guests.uncertain && (
               <View>
-                <Text accessibilityRole="alert" style={s.errorText}>Invitation not confirmed.</Text>
+                <Text accessibilityRole="alert" style={s.errorText}>{tr('trips.invitationNotConfirmed2')}</Text>
                 <Pressable accessibilityRole="button" onPress={() => { closePicker(); void guests.reload(); }}>
-                  <Text style={s.rowName}>Check guest list</Text>
+                  <Text style={s.rowName}>{tr('trips.checkGuestList')}</Text>
                 </Pressable>
               </View>
             )}
             {canInvite && !pickerOpen && !guests.uncertain && (
               <Pressable style={s.inviteBtn} onPress={() => setPickerOpen(true)}>
                 <UserPlus size={16} color={color.onInk} />
-                <Text style={s.inviteBtnText}>Invite a friend</Text>
+                <Text style={s.inviteBtnText}>{tr('trips.inviteAFriend')}</Text>
               </Pressable>
             )}
 
@@ -238,13 +238,13 @@ function Members({ type, id, title, onDismiss, scope }: Props & { scope: Notific
                   <Search size={14} color={color.mute} />
                   <TextInput
                     style={s.searchInput}
-                    placeholder="Search friends"
+                    placeholder={tr('trips.searchFriends')}
                     placeholderTextColor={color.faint}
                     value={search}
                     onChangeText={setSearch}
                     autoCorrect={false}
                   />
-                  <Pressable onPress={closePicker} disabled={!!invitingId} accessibilityLabel="Close invite picker" hitSlop={8}>
+                  <Pressable onPress={closePicker} disabled={!!invitingId} accessibilityLabel={tr('trips.closeInvitePicker')} hitSlop={8}>
                     <X size={16} color={color.mute} />
                   </Pressable>
                 </View>
@@ -253,15 +253,15 @@ function Members({ type, id, title, onDismiss, scope }: Props & { scope: Notific
                   <View style={s.center}><ActivityIndicator color={color.signal} /></View>
                 ) : candidatesError ? (
                   <View>
-                    <Text style={s.errorText}>Couldn't load your friends.</Text>
+                    <Text style={s.errorText}>{tr('trips.couldntLoadYourFriends')}</Text>
                     <Pressable onPress={() => { setCandidatesError(false); setCandidatesLoaded(false); }} accessibilityRole="button" hitSlop={8}>
-                      <Text style={s.rowReason}>Try again</Text>
+                      <Text style={s.rowReason}>{tr('common.tryAgain')}</Text>
                     </Pressable>
                   </View>
                 ) : filteredCandidates.length === 0 ? (
                   <Text style={s.emptyNote}>
                     {candidatesLoaded
-                      ? (q ? 'No friends match your search.' : 'No friends left to invite.')
+                      ? (q ? tr('trips.noFriendsMatchSearch') : tr('trips.noFriendsLeftInvite'))
                       : ''}
                   </Text>
                 ) : (
@@ -270,7 +270,7 @@ function Members({ type, id, title, onDismiss, scope }: Props & { scope: Notific
                       key={c.id}
                       style={s.candidateRow}
                       onPress={() => void guests.invite(c, () => ticket === generation.current)}
-                      accessibilityRole="button" accessibilityLabel={`Invite ${c.name || c.handle}`}
+                      accessibilityRole="button" accessibilityLabel={tr('trips.invite', { name: c.name || c.handle })}
                       disabled={!!invitingId}
                     >
                       <PersonAvatar user={c} size={32} />

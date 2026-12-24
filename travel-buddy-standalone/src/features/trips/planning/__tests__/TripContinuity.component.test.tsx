@@ -6,6 +6,8 @@ import {TripContinuity} from '../TripContinuity.tsx';
 import {captureMessagingOwnerRequest} from '../../../../services/messagingOwnerRequest.ts';
 import {fetchOwnedApi} from '../../../../services/ownedApiRequest.ts';
 import {noteDiscoveryViewer} from '../../../../services/discoveryViewerScope.ts';
+import {tr} from '../../../../i18n/index.ts';
+import {speaking} from '../../../../i18n/testing/speaking.ts';
 jest.mock('../../../../services/messagingOwnerRequest',()=>({...jest.requireActual('../../../../services/messagingOwnerRequest'),captureMessagingOwnerRequest:jest.fn()}));
 jest.mock('../../../../services/ownedApiRequest',()=>({...jest.requireActual('../../../../services/ownedApiRequest'),fetchOwnedApi:jest.fn()}));
 const uid=(n:number)=>'fa000000-0000-4000-8000-'+String(n).padStart(12,'0');
@@ -30,6 +32,20 @@ it('previews a scoped dated export privately and discards it on account switch',
   await tap('Share this snapshot');expect(share).toHaveBeenCalledTimes(1);
   await act(()=>noteDiscoveryViewer('u:'+uid(9)));
   expect(screen.queryByText(/Created 2026-12-12/)).toBeNull();
+  share.mockRestore();
+});
+it.each([
+  ['en','selected_public_places',['Selected public places','Created 2026-12-12T09:30:00Z · Trip time zone UTC','Places visible at export. Availability and bookings require a new review.','Museum · Lisbon · Source updated 2026-12-10T08:00:00Z','Pier']],
+  ['vi','selected_public_places',['Các địa điểm công khai đã chọn','Tạo lúc 09:30 UTC Thứ 7, 12 thg 12, 2026 · Múi giờ của chuyến đi: UTC','Đây là những địa điểm hiển thị vào lúc xuất. Tình trạng còn chỗ và lượt đặt cần được kiểm tra lại.','Museum · Lisbon · Nguồn cập nhật 08:00 UTC Thứ 5, 10 thg 12, 2026','Pier']],
+  ['ar','selected_public_activities',['الأنشطة العامة المحددة','تاريخ الإنشاء: السبت، 12 ديسمبر 2026، 09:30 ص UTC · المنطقة الزمنية للرحلة: UTC','هذه هي الأماكن الظاهرة وقت التصدير. يجب التحقق من التوفر والحجوزات من جديد.','Museum · Lisbon · آخر تحديث للمصدر: الخميس، 10 ديسمبر 2026، 08:00 ص UTC','Pier']],
+] as const)('shares the snapshot in the language of the person who sends it (%s)',async(locale,scope,lines)=>{
+  const share=jest.spyOn(Share,'share').mockResolvedValue({action:'sharedAction'});
+  write.mockResolvedValueOnce(ok(view)).mockResolvedValueOnce(ok({created_at:'2026-12-12T09:30:00Z',timezone:'UTC',scope,
+    source_state:'visible_at_export',places:[{name:'Museum',city:'Lisbon',source_updated:'2026-12-10T08:00:00Z'},{name:'Pier',city:null,source_updated:null}]}));
+  await render(<TripContinuity tripId={trip} onChanged={()=>{}}/>);
+  await tap('Copy, export or hand over this trip');await tap('Museum');
+  await speaking(locale,async()=>{await tap('Preview dated export');await screen.findByText(new RegExp(lines[0]));await tap(tr('tripPayments.shareThisSnapshot'));});
+  expect(share).toHaveBeenCalledWith({message:lines.join('\n')});
   share.mockRestore();
 });
 it('sends acceptance for just the named successor and offer',async()=>{

@@ -32,7 +32,7 @@ import type { SuggestGroup, UnifiedSearchResult } from '../../../services/discov
 import type { InputSuggestion } from '../types/inputSuggestion.ts';
 import type { EntityType } from '../types/inputContext.ts';
 import { foldForMatch } from '../services/queryNormalization.ts';
-import { isDispatchableActionSuggestion } from './smartActions.ts';
+import { isDispatchableActionSuggestion } from './smartActions.ts'; import { codeText, tr } from '../../../i18n/index.ts';
 
 /** The synthetic group/row type for query-completion ("SEARCH FOR …") rows. */
 export const QUERY_GROUP_TYPE = 'query';
@@ -97,24 +97,24 @@ const RESULT_TYPE_BY_ENTITY: Record<EntityType, string> = {
 
 /** Human group labels (rendered uppercase by the panel's group header style). */
 const GROUP_LABEL: Record<string, string> = {
-  cities: 'Cities',
-  countries: 'Countries',
-  places: 'Places',
-  hidden_gems: 'Hidden Gems',
-  events: 'Experiences',
-  trips: 'Trips',
-  travelers: 'People',
-  buddies: 'Buddies',
-  plans: 'Plans',
-  hashtags: 'Hashtags',
-  languages: 'Languages',
-  interests: 'Interests',
-  activities: 'Activities',
-  circles: 'Circles',
-  posts: 'Posts',
-  stamps: 'Stamps',
-  vibes: 'Vibes',
-  [QUERY_GROUP_TYPE]: 'Search for',
+  cities: tr('discovery.cities'),
+  countries: tr('discovery.countries'),
+  places: tr('discovery.places'),
+  hidden_gems: tr('discovery.hiddenGems2'),
+  events: tr('discovery.experiences'),
+  trips: tr('discovery.trips'),
+  travelers: tr('discovery.people2'),
+  buddies: tr('discovery.buddies'),
+  plans: tr('discovery.plans'),
+  hashtags: tr('discovery.hashtags'),
+  languages: tr('discovery.languages'),
+  interests: tr('discovery.interests'),
+  activities: tr('discovery.activities'),
+  circles: tr('discovery.circles'),
+  posts: tr('discovery.posts'),
+  stamps: tr('discovery.stamps'),
+  vibes: tr('discovery.vibes'),
+  [QUERY_GROUP_TYPE]: tr('discovery.searchFor'),
 };
 
 /**
@@ -336,7 +336,7 @@ export function mapSuggestionsToGroups(
   const groups: SuggestGroup[] = [];
   for (const [type, items] of byGroup) {
     if (items.length === 0) continue;
-    groups.push({ type, label: GROUP_LABEL[type] ?? type, items });
+    groups.push({ type, label: GROUP_LABEL[type] ?? codeText(type), items });
   }
   groups.sort((a, b) => groupRank(a.type) - groupRank(b.type));
   return groups;

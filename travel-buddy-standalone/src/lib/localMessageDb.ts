@@ -45,12 +45,12 @@ export async function openLocalDb(): Promise<NativeMessageDatabase | null> {
   const owner = cryptoOwner();
   if (bound?.owner.isCurrent()) return bound.db;
   const db = await openBoundNativeMessageDatabase(owner);
-  db.executeSync(`CREATE TABLE IF NOT EXISTS cached_messages (
+  db.executeSync(/* i18n-ignore: SQL */ `CREATE TABLE IF NOT EXISTS cached_messages (
     id TEXT PRIMARY KEY,thread_id TEXT NOT NULL,sender_id TEXT NOT NULL,body TEXT,msg_type TEXT NOT NULL DEFAULT 'text',
     subtype TEXT,created_at TEXT NOT NULL,decrypted_at TEXT,is_e2ee INTEGER NOT NULL DEFAULT 0
   )`);
-  db.executeSync('CREATE INDEX IF NOT EXISTS idx_lm_thread_time ON cached_messages(thread_id,created_at DESC)');
-  db.executeSync('CREATE VIRTUAL TABLE IF NOT EXISTS cached_messages_fts USING fts5(id UNINDEXED,thread_id UNINDEXED,body)');
+  db.executeSync('CREATE INDEX IF NOT EXISTS idx_lm_thread_time ON cached_messages(thread_id,created_at DESC)'); // i18n-ignore: SQL
+  db.executeSync('CREATE VIRTUAL TABLE IF NOT EXISTS cached_messages_fts USING fts5(id UNINDEXED,thread_id UNINDEXED,body)'); // i18n-ignore: SQL
   bound = { owner, db }; return db;
 }
 export function _resetLocalDb(): void { bound?.db.close(); bound = null; }
@@ -59,10 +59,10 @@ export function _resetLocalDb(): void { bound?.db.close(); bound = null; }
 export async function upsertLocalMessage(msg: LocalMessage): Promise<void> {
   const db = await openLocalDb();
   if (!db) return;
-  db.executeSync('BEGIN IMMEDIATE');
+  db.executeSync('BEGIN IMMEDIATE'); // i18n-ignore: SQL
   try {
   db.executeSync(
-    `INSERT OR REPLACE INTO cached_messages
+    /* i18n-ignore: SQL */ `INSERT OR REPLACE INTO cached_messages
        (id, thread_id, sender_id, body, msg_type, subtype, created_at, decrypted_at, is_e2ee)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
@@ -73,11 +73,11 @@ export async function upsertLocalMessage(msg: LocalMessage): Promise<void> {
     ],
   );
 
-  db.executeSync('DELETE FROM cached_messages_fts WHERE id = ?', [msg.id]);
+  db.executeSync('DELETE FROM cached_messages_fts WHERE id = ?', [msg.id]); // i18n-ignore: SQL
   // Keep FTS index in sync for non-null bodies
   if (msg.body) {
     db.executeSync(
-      `INSERT INTO cached_messages_fts (id, thread_id, body)
+      /* i18n-ignore: SQL */ `INSERT INTO cached_messages_fts (id, thread_id, body)
        SELECT id, thread_id, body FROM cached_messages WHERE id = ?`,
       [msg.id],
     );
@@ -94,7 +94,7 @@ export async function getLocalMessages(
   const db = await openLocalDb();
   if (!db) return [];
   const result = db.executeSync(
-    `SELECT id, thread_id, sender_id, body, msg_type, subtype, created_at, decrypted_at, is_e2ee
+    /* i18n-ignore: SQL */ `SELECT id, thread_id, sender_id, body, msg_type, subtype, created_at, decrypted_at, is_e2ee
        FROM cached_messages
       WHERE thread_id = ?
       ORDER BY created_at DESC
@@ -113,7 +113,7 @@ export async function searchLocalMessages(
   if (!db) return [];
   // FTS5 snippet search: safe to pass user input because we use parameterised query
   const result = db.executeSync(
-    `SELECT cm.id, cm.thread_id, cm.sender_id, cm.body, cm.msg_type, cm.subtype,
+    /* i18n-ignore: SQL */ `SELECT cm.id, cm.thread_id, cm.sender_id, cm.body, cm.msg_type, cm.subtype,
             cm.created_at, cm.decrypted_at, cm.is_e2ee
        FROM cached_messages_fts fts
        JOIN cached_messages cm ON cm.id = fts.id
@@ -129,10 +129,10 @@ export async function searchLocalMessages(
 export async function clearLocalThread(threadId: string): Promise<void> {
   const db = await openLocalDb();
   if (!db) return;
-  db.executeSync('BEGIN IMMEDIATE');
+  db.executeSync('BEGIN IMMEDIATE'); // i18n-ignore: SQL
   try {
-    db.executeSync(`DELETE FROM cached_messages WHERE thread_id = ?`, [threadId]);
-    db.executeSync(`DELETE FROM cached_messages_fts WHERE thread_id = ?`, [threadId]);
+    db.executeSync(`DELETE FROM cached_messages WHERE thread_id = ?`, [threadId]); // i18n-ignore: SQL
+    db.executeSync(`DELETE FROM cached_messages_fts WHERE thread_id = ?`, [threadId]); // i18n-ignore: SQL
     db.executeSync('COMMIT');
   } catch (error) { try { db.executeSync('ROLLBACK'); } catch {} throw error; }
 }

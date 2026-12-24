@@ -12,7 +12,7 @@ import {
   clockAt, datedZones, digits, endClocks, hourClocks, inPlanOrder, instantOn, isBooking, isJourney, momentIn, needsMoveEvidence, NO_ZONES, planItemTime, planTimeKind, planTimeKinds, readTimeText, shownAt, storedMs, usableZone,
   exactly, itemTime, typedInPlan, withTypedMark, type BookingEvidence, type Clocks, type ItemTime, type PlanTimeEvidence, type PlanTimeRow, type TimeKind, type TimeText, type TripZones,
 } from "../../domain/trips/services/PlanItemTime.js";
-import { isAbsentTableError } from "../../lib/absentTableError.js";
+import { isAbsentTableError } from "../../lib/absentTableError.js"; import { formatDate } from "../../i18n/format.js"; import { SOURCE_LOCALE, type ServerLocale } from "../../i18n/index.js";
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 /** PostgREST answers at most this many rows without saying that it cut the list. */
@@ -209,13 +209,13 @@ export async function calendarMoments(sc: SupabaseClient, tripId: string, bookin
 }
 
 /** When a booking begins, for a line of text: "10 May 2031, 17:00" as the plan shows it, only the date where it names no hour, and "UTC" after a moment in an unknown zone. Null: it has none, or could not be read. */
-export async function bookingStartText(sc: SupabaseClient, tripId: string, bookingId: string): Promise<string | null> {
+export async function bookingStartText(sc: SupabaseClient, tripId: string, bookingId: string, locale: ServerLocale = SOURCE_LOCALE): Promise<string | null> {
   const found = await rowsOf(sc.from("trip_reservations").select("id, type, starts_at, ends_at, extraction, created_from").eq("trip_id", tripId).eq("id", bookingId));
   const [b] = found ? await withBookingTimes(sc, tripId, found) : [];
   const [stored, shown] = [storedMs(b?.starts_at), storedMs(b?.plan_time.shownStart)];
   if (!b || stored === null) return null;
   const at = shown ?? stored;
-  return `${dayText(at)}${b.plan_time.kind === "day" ? "" : `, ${digits(at).slice(11, 16)}${shown === null ? " UTC" : ""}`}`;
+  return `${dayText(at, locale)}${b.plan_time.kind === "day" ? "" : `, ${digits(at).slice(11, 16)}${shown === null ? " UTC" : ""}`}`;
 }
 
 /** One row, as a write answered it. */
@@ -277,7 +277,7 @@ export function reviewAsWritten<R extends Review>(b: Record<string, any>, sent: 
   return { ok: true, reviewed, ...(b.extraction ? { extraction } : {}) };
 }
 
-const dayText = (ms: number): string => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+const dayText = (ms: number, locale: ServerLocale = SOURCE_LOCALE): string => formatDate(locale, ms, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }, "en-GB");
 
 const END_LINE = /^(Arrival|End): .+, as the booking has it\.$/;
 

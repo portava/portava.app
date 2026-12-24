@@ -1,10 +1,10 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
-import { CalendarClock, ChevronRight } from 'lucide-react-native';
+import { CalendarClock } from 'lucide-react-native'; import { ChevronRight } from './icons/directional.tsx';
 import type { AvailabilityStatus } from '../types/models.ts';
 import { STATUS_LABEL } from '../lib/availability.ts';
-import { color, space, radius, type as t, dot } from '../theme/tokens.ts';
+import { color, space, radius, type as t, dot } from '../theme/tokens.ts'; import { tr } from '../i18n/index.ts';
 
 /**
  * Compact availability status card. Display-only this pass.
@@ -19,7 +19,7 @@ export function AvailabilityCard({ status }: { status: AvailabilityStatus }) {
       <CalendarClock size={16} color={color.ink} />
       <View style={{ flex: 1 }}>
         <Text style={styles.label}>{STATUS_LABEL[status]}</Text>
-        <Text style={styles.cta}>{notSet ? 'Set your availability' : 'Edit availability'}</Text>
+        <Text style={styles.cta}>{notSet ? tr('profile.setYourAvailability') : tr('profile.editAvailability')}</Text>
       </View>
       <ChevronRight size={16} color={color.mute} />
     </Pressable>

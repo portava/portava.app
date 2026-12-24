@@ -15,14 +15,14 @@ import { KeyboardSafeView } from './ui/KeyboardSafeView.tsx';
 import { X, MapPin, Globe, Users, Eye, Lock, Shield } from 'lucide-react-native';
 import type { PassportMemory, MemoryVisibility } from '../services/passportStamps.ts';
 import { acceptPassportSuggestion, dismissPassportSuggestion } from '../services/passportStamps.ts';
-import { color, space, radius, type as t } from '../theme/tokens.ts';
+import { color, space, radius, type as t } from '../theme/tokens.ts'; import { placeWithCountry, tr } from '../i18n/index.ts';
 
 function verificationLabel(level: string): string {
-  if (level === 'gps') return 'GPS verified';
-  if (level === 'checkin') return 'Check-in verified';
-  if (level === 'safe_return') return 'Safe Return verified';
-  if (level === 'crew') return 'Trip Crew verified';
-  if (level === 'admin') return 'Admin verified';
+  if (level === 'gps') return tr('memories.gpsVerified');
+  if (level === 'checkin') return tr('memories.checkInVerified');
+  if (level === 'safe_return') return tr('memories.safeReturnVerified');
+  if (level === 'crew') return tr('memories.tripCrewVerified');
+  if (level === 'admin') return tr('memories.adminVerified');
   return '';
 }
 
@@ -36,10 +36,10 @@ function verificationBadgeEmoji(level: string): string {
 }
 
 const VISIBILITY_OPTIONS: { value: MemoryVisibility; label: string; icon: React.ReactNode; desc: string }[] = [
-  { value: 'private', label: 'Private', icon: <Lock size={14} color={color.mute} />, desc: 'Only you' },
-  { value: 'trip_crew', label: 'Crew only', icon: <Eye size={14} color={color.signal} />, desc: 'Trip members' },
-  { value: 'circle_only', label: 'Circle', icon: <Users size={14} color={color.signal} />, desc: 'Trusted circle' },
-  { value: 'public', label: 'Public', icon: <Globe size={14} color={color.success} />, desc: 'Everyone' },
+  { value: 'private', label: tr('common.private'), icon: <Lock size={14} color={color.mute} />, desc: tr('memories.onlyYou') },
+  { value: 'trip_crew', label: tr('memories.crewOnly'), icon: <Eye size={14} color={color.signal} />, desc: tr('memories.tripMembers') },
+  { value: 'circle_only', label: tr('memories.circle'), icon: <Users size={14} color={color.signal} />, desc: tr('memories.trustedCircle') },
+  { value: 'public', label: tr('common.public'), icon: <Globe size={14} color={color.success} />, desc: tr('memories.everyone') },
 ];
 
 interface Props {
@@ -101,9 +101,9 @@ export function SuggestedMemoryModal({ suggestion, visible, onClose, onAccepted,
         <View style={s.header}>
           <View style={s.headerLeft}>
             <Shield size={18} color={color.signal} />
-            <Text style={s.headerTitle}>Memory suggestion</Text>
+            <Text style={s.headerTitle}>{tr('memories.memorySuggestion')}</Text>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close suggested memory" onPress={onClose} hitSlop={8}><X size={22} color={color.ink} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('memories.closeSuggestedMemory')} onPress={onClose} hitSlop={8}><X size={22} color={color.ink} /></Pressable>
         </View>
 
         <View style={s.body}>
@@ -111,7 +111,7 @@ export function SuggestedMemoryModal({ suggestion, visible, onClose, onAccepted,
           {/* Why suggested */}
           {suggestion.suggestionReason && (
             <View style={s.reasonBox}>
-              <Text style={s.reasonLabel}>Why we're suggesting this</Text>
+              <Text style={s.reasonLabel}>{tr('memories.whyWereSuggestingThis')}</Text>
               <Text style={s.reasonText}>{suggestion.suggestionReason}</Text>
               {badge && verLabel ? (
                 <View style={s.verRow}>
@@ -127,33 +127,33 @@ export function SuggestedMemoryModal({ suggestion, visible, onClose, onAccepted,
             <View style={s.locationRow}>
               <MapPin size={14} color={color.mute} />
               <Text style={s.locationText}>
-                {[suggestion.city, suggestion.country].filter(Boolean).join(', ')}
+                {placeWithCountry(suggestion.city, suggestion.country)}
               </Text>
             </View>
           )}
 
           {/* Title */}
-          <Text style={s.fieldLabel}>Memory title</Text>
+          <Text style={s.fieldLabel}>{tr('memories.memoryTitle')}</Text>
           {editing ? (
             <TextInput
               style={s.input}
               value={title}
               onChangeText={setTitle}
-              placeholder="What would you call this moment?"
+              placeholder={tr('memories.whatWouldCallMoment')}
               placeholderTextColor={color.faint}
               maxLength={200}
               autoFocus
             />
           ) : (
             <Pressable style={s.titleDisplay} onPress={() => setEditing(true)}>
-              <Text style={s.titleText}>{title || suggestion.title || 'Untitled memory'}</Text>
-              <Text style={s.editHint}>Tap to edit</Text>
+              <Text style={s.titleText}>{title || suggestion.title || tr('memories.untitledMemory')}</Text>
+              <Text style={s.editHint}>{tr('memories.tapToEdit')}</Text>
             </Pressable>
           )}
 
           {/* Visibility picker */}
-          <Text style={s.fieldLabel}>Who can see this?</Text>
-          <Text style={s.fieldSub}>Nothing goes public until you choose and save.</Text>
+          <Text style={s.fieldLabel}>{tr('memories.whoCanSeeThis')}</Text>
+          <Text style={s.fieldSub}>{tr('memories.nothingGoesPublicUntilChooseSave')}</Text>
           <View style={s.visGrid}>
             {VISIBILITY_OPTIONS.map((opt) => (
               <Pressable
@@ -176,7 +176,7 @@ export function SuggestedMemoryModal({ suggestion, visible, onClose, onAccepted,
           <View style={s.actions}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Save memory"
+              accessibilityLabel={tr('memories.saveMemory2')}
               accessibilityState={{ busy: Boolean(saving) }}
               style={[s.saveBtn, saving && s.btnDisabled]}
               onPress={handleSave}
@@ -184,12 +184,12 @@ export function SuggestedMemoryModal({ suggestion, visible, onClose, onAccepted,
             >
               {saving
                 ? <ActivityIndicator color="#fff" size="small" />
-                : <Text style={s.saveBtnText}>Save memory</Text>}
+                : <Text style={s.saveBtnText}>{tr('memories.saveMemory2')}</Text>}
             </Pressable>
 
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Skip this one"
+              accessibilityLabel={tr('memories.skipThisOne')}
               accessibilityState={{ busy: Boolean(dismissing) }}
               style={[s.skipBtn, dismissing && s.btnDisabled]}
               onPress={handleDismiss}
@@ -197,12 +197,12 @@ export function SuggestedMemoryModal({ suggestion, visible, onClose, onAccepted,
             >
               {dismissing
                 ? <ActivityIndicator color={color.mute} size="small" />
-                : <Text style={s.skipBtnText}>Skip this one</Text>}
+                : <Text style={s.skipBtnText}>{tr('memories.skipThisOne')}</Text>}
             </Pressable>
           </View>
 
           <Text style={s.note}>
-            Saved memories appear in your Passport. Skipped suggestions are discarded.
+            {tr('memories.savedMemoriesAppearPassportSkippedSuggestions')}
           </Text>
         </View>
       </KeyboardSafeView>

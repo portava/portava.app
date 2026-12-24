@@ -13,7 +13,7 @@
  * so, and it is not published to anyone on the strength of a projection. The
  * operation id is the candidate's own id, so keeping it twice is one intent.
  */
-import { readTripJson, type ApiRead } from '../shared/tripApi.ts';
+import { readTripJson, type ApiRead } from '../shared/tripApi.ts'; import { tr, withoutMarks } from '../../../i18n/index.ts'; import { dotted } from '../../../lib/inLine.ts';
 
 export interface MemoryDraft {
   tripId: string; title: string; placeId: string | null;
@@ -72,7 +72,7 @@ export function candidateStatus(c: MemoryCandidate): 'kept' | 'keepable' | 'tag'
 
 export function unreadLine(unread: readonly string[]): string | null {
   if (unread.length === 0) return null;
-  return `${unread.length} input${unread.length === 1 ? '' : 's'} could not be read, so some candidates may be missing`;
+  return tr('tripLive.inputsCouldNotReadSoSomeCandidates', { count: unread.length });
 }
 
 export interface KeepMemoryInput {
@@ -86,17 +86,17 @@ export function draftToMemoryInput(c: MemoryCandidate): KeepMemoryInput | null {
   const d = c.memoryDraft;
   if (!d) return null;
   return {
-    title: d.title, tripId: d.tripId, placeId: d.placeId, startsAt: d.startsAt, endsAt: d.endsAt,
+    title: withoutMarks(d.title), tripId: d.tripId, placeId: d.placeId, startsAt: d.startsAt, endsAt: d.endsAt,
     locationCity: d.locationCity, locationCountry: d.locationCountry,
     visibility: 'friends_only', state: 'draft', operationId: `trip-memory:${d.tripId}:${c.id}`,
   };
 }
 
 export function passportLine(p: Pick<TripPassportProjection, 'completed' | 'countries' | 'cities' | 'stamps'>): string {
-  if (!p.completed) return 'Nothing is added to your Passport until the trip is completed';
-  if (p.stamps === null) return 'The stamps from this trip could not be read';
-  if (!p.stamps.length) return 'Nothing from this trip is in your Passport. Stamps come the morning after the trip, if you checked in on it';
-  const n = (k: number, w: string, ws: string) => `${k} ${k === 1 ? w : ws}`;
-  const head = `Adds ${n(p.countries.length, 'country', 'countries')} and ${n(p.cities.length, 'city', 'cities')}`;
-  return `${head} · ${n(p.stamps.length, 'stamp', 'stamps')}`;
+  if (!p.completed) return tr('tripLive.nothingAddedPassportUntilTripCompleted');
+  if (p.stamps === null) return tr('tripLive.theStampsFromTripCouldNotRead');
+  if (!p.stamps.length) return tr('tripLive.nothingFromTripPassportStampsComeMorning');
+  const [countries, cities, stamps] = [p.countries.length, p.cities.length, p.stamps.length];
+  const head = tr('tripLive.addsAnd', { countries: tr('tripLive.countCountries', { count: countries }), cities: tr('tripLive.countCities', { count: cities }) });
+  return dotted(head, tr('tripLive.countStamps', { count: stamps }));
 }

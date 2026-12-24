@@ -84,7 +84,7 @@ it('preserves the place focus on the map and the specific Buddy on booking hando
   expect(resolveActionRoute({ type: 'book_buddy', label: 'Book', targetId: 'buddy-7' }, projection)).toBe('/(rent-a-buddy)/buddy/buddy-7');
 });
 it('a chat that could not be opened is explained in the words of the app, not of the server', async () => {
-  (openDirectThread as jest.Mock).mockResolvedValue({ ok: false, data: null, errorKind: 'forbidden', message: 'This user requires a message request first. Use POST /api/users/:userId/message-request.' });
+  (openDirectThread as jest.Mock).mockResolvedValue({ ok: false, data: null, errorKind: 'forbidden', reason: 'message_request_required', message: 'This user requires a message request first. Use POST /api/users/:userId/message-request.' });
   expect(await runWallAction({ type: 'message', label: 'Message' }, projection)).toBe(false);
   expect(Alert.alert).toHaveBeenCalledWith('Could not open chat', 'This person takes a message request before a new chat, so nothing was sent. You can send one from their profile. If you already have a chat with them, use that one.');
 });

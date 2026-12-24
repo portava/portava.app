@@ -30,3 +30,21 @@ export function proposeRecapChapters(sources: RecapSource[]) {
     sourceIds: [source.id], origin: "compass_suggested" as const,
   }));
 }
+
+/**
+ * Suggested chapters in the reader's language. A stored version stays as it was written, because what is published is
+ * never rewritten. `captionOf` gives the words of the post behind a chapter: a chapter that quotes them is not ours.
+ */
+export function chaptersForReader<T extends { title: string; body: string; origin: string }>(
+  locale: ServerLocale, chapters: T[], captionOf: (chapter: T) => string | null | undefined,
+): T[] {
+  if (locale === SOURCE_LOCALE) return chapters;
+  return chapters.map((chapter) => (chapter.origin !== "compass_suggested" ? chapter : {
+    ...chapter,
+    title: storedText(locale, "area", chapter.title),
+    body: captionOf(chapter) == null ? storedText(locale, "area", chapter.body) : chapter.body,
+  }));
+}
+
+import { SOURCE_LOCALE, type ServerLocale } from "../../i18n/index.js";
+import { storedText } from "../../i18n/stored.js";

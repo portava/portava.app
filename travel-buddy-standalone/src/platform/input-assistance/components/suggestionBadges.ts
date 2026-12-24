@@ -22,7 +22,7 @@
  *
  * Pure module — no React, no network, no RN — unit-testable under node:test.
  */
-import type { InputSuggestion } from '../types/inputSuggestion.ts';
+import type { InputSuggestion } from '../types/inputSuggestion.ts'; import { formatDecimal, formatDistance } from '../../../i18n/format.ts'; import { tr } from '../../../i18n/index.ts';
 
 /** A badge to render on a suggestion row, and to announce to a screen reader. */
 export interface SuggestionBadge {
@@ -39,13 +39,13 @@ export interface SuggestionBadge {
  */
 export function suggestionBadges(s: Pick<InputSuggestion, 'verified' | 'official' | 'locationPrecision'> & Partial<Pick<InputSuggestion, 'relationship' | 'availability'>>): SuggestionBadge[] {
   const out: SuggestionBadge[] = [];
-  if (s.official === true) out.push({ id: 'official', label: 'Official' });
-  if (s.verified === true) out.push({ id: 'verified', label: 'Verified' });
+  if (s.official === true) out.push({ id: 'official', label: tr('input.official') });
+  if (s.verified === true) out.push({ id: 'verified', label: tr('input.verified') });
   // A gem whose sensitivity denies placement is PROTECTED; one that may carry a
   // centroid is APPROXIMATE. Saying which is the point of §20's "protection /
   // status labels" row — before this, both rendered identically.
-  if (s.locationPrecision === 'hidden') out.push({ id: 'protected', label: 'Protected location' });
-  else if (s.locationPrecision === 'approximate') out.push({ id: 'approximate', label: 'Approx. location' }); const avail = availabilityBadge(s.availability); if (avail) out.push(avail); const rel = relationshipBadge(s.relationship); if (rel) out.push(rel); // §28 G177 availability, then §20 G179 — the viewer's own relationship, last
+  if (s.locationPrecision === 'hidden') out.push({ id: 'protected', label: tr('input.protectedLocation') });
+  else if (s.locationPrecision === 'approximate') out.push({ id: 'approximate', label: tr('input.approxLocation') }); const avail = availabilityBadge(s.availability); if (avail) out.push(avail); const rel = relationshipBadge(s.relationship); if (rel) out.push(rel); // §28 G177 availability, then §20 G179 — the viewer's own relationship, last
   return out;
 }
 
@@ -60,12 +60,12 @@ export function suggestionBadges(s: Pick<InputSuggestion, 'verified' | 'official
  */
 export function distanceBandLabel(band: unknown): string | null {
   switch (band) {
-    case '<0.5km': return 'Under 500 m';
-    case '0.5-1km': return '0.5–1 km';
-    case '1-3km': return '1–3 km';
-    case '3-10km': return '3–10 km';
-    case '10-50km': return '10–50 km';
-    case '50km+': return '50+ km';
+    case '<0.5km': return tr('input.under', { distance: formatDistance(500, 'm') });
+    case '0.5-1km': return `${formatDecimal(0.5)}–${formatDistance(1, 'km')}`;
+    case '1-3km': return `1–${formatDistance(3, 'km')}`;
+    case '3-10km': return `3–${formatDistance(10, 'km')}`;
+    case '10-50km': return `10–${formatDistance(50, 'km')}`;
+    case '50km+': return formatDistance('50+', 'km');
     default: return null;
   }
 }
@@ -85,7 +85,7 @@ export function rowSubtitle(s: Pick<InputSuggestion, 'subtitle' | 'distanceBand'
  * the same rule as `distanceBandLabel`.
  */
 export function relationshipBadge(rel: unknown): SuggestionBadge | null {
-  if (rel === 'in_trip') return { id: 'in_trip', label: 'In your Trip' };
+  if (rel === 'in_trip') return { id: 'in_trip', label: tr('input.inYourTrip') };
   if (rel === 'saved') return { id: 'saved', label: 'Saved' };
   return null;
 }
@@ -100,6 +100,6 @@ export function relationshipBadge(rel: unknown): SuggestionBadge | null {
  */
 export function availabilityBadge(value: unknown): SuggestionBadge | null {
   if (value === 'full') return { id: 'full', label: 'Full' };
-  if (value === 'waitlist') return { id: 'waitlist', label: 'Waitlist open' };
+  if (value === 'waitlist') return { id: 'waitlist', label: tr('input.waitlistOpen') };
   return null;
 }

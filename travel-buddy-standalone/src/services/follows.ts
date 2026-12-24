@@ -97,7 +97,7 @@ export async function followUser(userId: string, context?: OwnedApiContext): Pro
     return { ok: true, data: await res.json() };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : undefined };
   }
 }
 
@@ -122,7 +122,7 @@ export async function unfollowUser(userId: string): Promise<FollowResult<FollowR
     noteAccessReduced(userId); return { ok: true, data: await res.json() };  // follower-only bylines must not outlive the follow, cached or in flight
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : undefined };
   }
 }
 
@@ -148,7 +148,7 @@ export async function getFollowStatus(userId: string, context?: OwnedApiContext)
     return { ok: true, data: await res.json() };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : undefined };
   }
 }
 
@@ -163,7 +163,7 @@ export async function getMyFollowing(context?: OwnedApiContext): Promise<FollowR
     const res = context ? await fetchOwnedApi('/api/me/following', context) : await fetch(`${apiBase()}/api/me/following`, {
       headers: { Authorization: `Bearer ${token}` },
     });
-    if (!res.ok) return { ok: false, data: null, errorKind: res.status === 401 ? 'unauthenticated' : 'db_error', message: `API ${res.status}` }; // a failed read is not an empty list
+    if (!res.ok) return { ok: false, data: null, errorKind: res.status === 401 ? 'unauthenticated' : 'db_error' }; // a failed read is not an empty list
     const body = await res.json();
     return Array.isArray(body.users) ? { ok:true, data:body.users } : { ok:false, data:null, errorKind:'invalid_response' };
   } catch (e) {
@@ -184,7 +184,7 @@ export interface TravelerSearchResult {
   /** True when the viewer has already sent a follow request to this private account (status = pending). */
   friendRequestPending?: boolean;
   mutualCount?: number;
-  reason?: string | null;
+  reason?: string | null; /** What each " · " part of reason says, whatever its language. */ reasonSignals?: string[];
   /** True when this user holds a verified traveler status. */
   verified?: boolean;
   /** True when this user is an @Portava Official account. */
@@ -229,7 +229,7 @@ export async function searchUsers(query: string, limit = 20, request?: SearchUse
   } catch (e) {
     if (!isCurrent()) return stale;
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : undefined };
   }
 }
 
@@ -278,7 +278,7 @@ export async function getSuggestedTravelers(limit = 10): Promise<FollowResult<Tr
     if (!Array.isArray((body as any)?.users)) return { ok: false, data: null, errorKind: 'malformed_response' }; return { ok: true, data: body.users }; // §106 (tm-people): a body with no list is not "no suggestions"
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : undefined };
   }
 }
 
@@ -325,7 +325,7 @@ export async function getMyFollowRequests(): Promise<FollowResult<FollowRequest[
     return { ok: true, data: requests };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : undefined };
   }
 }
 
@@ -356,7 +356,7 @@ export async function respondToFollowRequest(
     return { ok: true, data: await res.json() };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : undefined };
   }
 }
 
@@ -448,7 +448,7 @@ export async function getMyFollowers(context?: OwnedApiContext): Promise<FollowR
     const res = context ? await fetchOwnedApi('/api/me/followers', context) : await fetch(`${apiBase()}/api/me/followers`, {
       headers: { Authorization: `Bearer ${token}` },
     });
-    if (!res.ok) return { ok: false, data: null, errorKind: res.status === 401 ? 'unauthenticated' : 'db_error', message: `API ${res.status}` }; // a failed read is not an empty list
+    if (!res.ok) return { ok: false, data: null, errorKind: res.status === 401 ? 'unauthenticated' : 'db_error' }; // a failed read is not an empty list
     const body = await res.json();
     return Array.isArray(body.users) ? { ok:true, data:body.users } : { ok:false, data:null, errorKind:'invalid_response' };
   } catch (e) {
@@ -465,7 +465,7 @@ export async function getUserFollowers(userId: string): Promise<FollowResult<Fol
     const res = await fetch(`${apiBase()}/api/users/${encodeURIComponent(userId)}/followers`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
-    if (!res.ok) return { ok: false, data: null, errorKind: res.status === 401 ? 'unauthenticated' : 'db_error', message: `API ${res.status}` }; // a failed read is not an empty list
+    if (!res.ok) return { ok: false, data: null, errorKind: res.status === 401 ? 'unauthenticated' : 'db_error' }; // a failed read is not an empty list
     const body = await res.json();
     return Array.isArray(body.users) ? { ok:true, data:body.users } : { ok:false, data:null, errorKind:'invalid_response' };
   } catch (e) {
@@ -480,7 +480,7 @@ export async function getUserFollowing(userId: string): Promise<FollowResult<Fol
     const res = await fetch(`${apiBase()}/api/users/${encodeURIComponent(userId)}/following`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
-    if (!res.ok) return { ok: false, data: null, errorKind: res.status === 401 ? 'unauthenticated' : 'db_error', message: `API ${res.status}` }; // a failed read is not an empty list
+    if (!res.ok) return { ok: false, data: null, errorKind: res.status === 401 ? 'unauthenticated' : 'db_error' }; // a failed read is not an empty list
     const body = await res.json();
     return Array.isArray(body.users) ? { ok:true, data:body.users } : { ok:false, data:null, errorKind:'invalid_response' };
   } catch (e) {

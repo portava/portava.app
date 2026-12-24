@@ -1,11 +1,11 @@
-import type { SecureStoreAdapter } from './secureStore.ts';
+import type { SecureStoreAdapter } from './secureStore.ts'; import { tr } from '../i18n/index.ts';
 
 // Only the credential exchange may choose how to store a new login. Keep the
 // provider UI, profile work, signup and recovery outside this short scope.
 let rememberLogin: boolean | undefined;
 
 export async function duringLogin<T>(remember: boolean, exchange: () => Promise<T>): Promise<T> {
-  if (rememberLogin !== undefined) throw new Error('A sign-in is already in progress.');
+  if (rememberLogin !== undefined) throw new Error(tr('auth.aSignAlreadyProgress'));
   rememberLogin = remember;
   try {
     return await exchange();
@@ -38,7 +38,7 @@ export function sessionStorageFor(durable: typeof SecureStoreAdapter): typeof Se
           if (!temporary.has(key)) {
             await durable.removeItem(key);
             if (await durable.getItem(key) !== null) {
-              throw new Error('Could not clear the previous sign-in. Please sign out and try again.');
+              throw new Error(tr('auth.couldNotClearPreviousSignPleaseSign'));
             }
           }
           temporary.set(key, value);

@@ -5,7 +5,7 @@ import { View, Text, ScrollView, Pressable, ActivityIndicator, StyleSheet, Alert
 import { CachedImage } from '../../src/components/CachedImage';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ChevronLeft, Pencil, MessageCircle, Calendar, Plane, Users, BookImage, CalendarClock, MapPin, ShieldCheck, Radio, Link2, Bell } from 'lucide-react-native';
+import { Pencil, MessageCircle, Calendar, Plane, Users, BookImage, CalendarClock, MapPin, ShieldCheck, Radio, Link2, Bell } from 'lucide-react-native'; import { ChevronLeft } from '../../src/components/icons/directional';
 import { PortavaShareIcon } from '../../src/components/icons/PortavaShareIcon';
 import { useRentABuddyFlag } from '../../src/hooks/useRentABuddyFlag';
 import { useScreenTiming } from '../../src/hooks/useScreenTiming';
@@ -65,7 +65,7 @@ import { useTrip, usePendingTripInvites } from '../../src/hooks/useBackend';
 import { openTripChat } from '../../src/services/messaging';
 import { TripMemorySection } from '../../src/features/memories/TripMemorySection.tsx';
 import { getEventsNearTrip, type EventSummary } from '../../src/services/events';
-import { createInviteLink, getTripMemberRole, fetchTripPrivatePreview } from '../../src/services/trips'; import { TripLifecycleCard } from '../../src/features/trips/lifecycle/TripLifecycleCard.tsx'; import { readTripPlace, runLifecycleAction } from '../../src/features/trips/lifecycle/tripLifecycle.ts'; import { forgetTripCopy } from '../../src/features/trips/offline/tripOffline.ts'; import { intentKey } from '../../src/features/trips/shared/tripApi.ts';
+import { createInviteLink, getTripMemberRole, fetchTripPrivatePreview } from '../../src/services/trips'; import { TripLifecycleCard } from '../../src/features/trips/lifecycle/TripLifecycleCard.tsx'; import { readTripPlace, runLifecycleAction } from '../../src/features/trips/lifecycle/tripLifecycle.ts'; import { forgetTripCopy } from '../../src/features/trips/offline/tripOffline.ts'; import { intentKey } from '../../src/features/trips/shared/tripApi.ts'; import { tr, withoutMarks } from '../../src/i18n/index.ts';
 import { PrivateTripCard, type PrivateTripPreview } from '../../src/components/privacy/PrivateTripCard';
 import { getCanonicalPlace } from '../../src/services/places';
 import type { CanonicalPlace } from '../../src/types/canonicalPlace';
@@ -74,13 +74,13 @@ import { useStampToast } from '../../src/components/stamps/StampEarnedToast';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
 import { usePlainBottomInset } from '../../src/hooks/useBottomInset';
 import { useTripClock } from '../../src/features/trips/shared/useTripClock.ts'; import { settleThen } from '../../src/lib/settleThen.ts';
-import { canonicalUrl } from '../../src/constants/canonicalUrl'; import { useFeatureFlags } from '../../src/context/FeatureFlagsContext.tsx';
+import { canonicalUrl } from '../../src/constants/canonicalUrl'; import { withLink } from '../../src/lib/shareLink.ts'; import { useFeatureFlags } from '../../src/context/FeatureFlagsContext.tsx';
 import { TripRoamPanel } from '../../src/features/trips/TripRoamPanel'; import { InterruptedRoamActions } from '../../src/features/roam/InterruptedRoamActions.tsx'; // withdrawing stays possible while the panel is switched off
 import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/useInputAccountEpoch';
 import { useEventMenuRevision } from '../../src/services/eventMenuRevision.ts';
 import { useVisibleEvent } from '../../src/features/eventMenu/useVisibleEvent';
 import { EventSession } from '../../src/features/eventMenu/EventSession';
-import { useScreenFocused } from '../../src/hooks/useScreenFocused';
+import { useScreenFocused } from '../../src/hooks/useScreenFocused'; import { formatDate, formatStoredDay, formatTime } from '../../src/i18n/index.ts'; import { READINESS_WORDS } from '../../src/lib/tripEventWords.ts';
 function TripDetailScreen() {
   const eventOwnerEpoch=useInputAccountEpoch();
   const [eventRevision, refreshEventMenu] = useState(0);
@@ -165,9 +165,9 @@ function TripDetailScreen() {
     if (inviteArrival.current === id || !live || !userId || !realTrip || realTrip.id !== id) return;
     inviteArrival.current = id;
     if (inviteOwner) setInviteTarget(inviteOwner);
-    else showAlert('Invite not available', tripWindowEnded(realTrip)
-      ? 'This trip has ended, so it no longer takes new invites.'
-      : 'Only the trip owner can invite people to this trip.');
+    else showAlert(tr('trips.inviteNotAvailable'), tripWindowEnded(realTrip)
+      ? tr('trips.thisTripHasEndedSoNoLonger')
+      : tr('trips.onlyTripOwnerCanInvitePeopleTrip'));
   }, [focus, id, live, userId, realTrip, inviteOwner]);
   const [linksSheetOpen, setLinksSheetOpen] = useState(false);
   const [crewRefreshKey, setCrewRefreshKey] = useState(0); const [decisionsKey, setDecisionsKey] = useState(0); const [stagesKey, setStagesKey] = useState(0); // a decision task, risk or goal just added: re-read the board; a stage, leg or commitment: re-read the spine
@@ -291,22 +291,22 @@ function TripDetailScreen() {
     if (!res) return;
     if (res.ok && res.data) {
       const { threadId, title } = res.data;
-      const params = new URLSearchParams({ title: title ?? realTrip?.title ?? 'Trip Chat', threadType: 'trip', contextId: id });
+      const params = new URLSearchParams({ title: title ?? realTrip?.title ?? tr('trips.tripChat'), threadType: 'trip', contextId: id });
       router.push(`/messages/${threadId}?${params.toString()}`);
     } else {
-      showAlert('Chat unavailable', res.message ?? 'Could not open the trip chat. Make sure you are an accepted trip member.');
+      showAlert(tr('trips.chatUnavailable'), res.message ?? tr('trips.couldNotOpenTripChatMakeSure'));
     }
   }
 
   async function handleMarkComplete() {
     if (!live || !id || completingTrip) return;
     Alert.alert(
-      'Mark trip as complete?',
-      'This will update the trip status to completed.',
+      tr('trips.markTripAsComplete'),
+      tr('trips.thisWillUpdateTripStatusCompleted'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Mark complete',
+          text: tr('trips.markComplete'),
           onPress: async () => {
             setCompletingTrip(true);
             const updated = (await runLifecycleAction(id, 'complete', intentKey(`trip-complete:${id}`))).state === 'done'; // WP-10: POST /complete runs COMPLETE_TRIP + the §20.2 closeout
@@ -314,7 +314,7 @@ function TripDetailScreen() {
             if (updated) {
               checkForNewStamps(2000); void reloadTrip();
             } else {
-              showAlert('Error', 'Could not mark the trip as complete. Try again.');
+              showAlert(tr('common.error'), tr('trips.couldNotMarkTripCompleteTryAgain'));
             }
           },
         },
@@ -324,20 +324,20 @@ function TripDetailScreen() {
 
   async function handleShareTrip() {
     if (!live || !id || !realTrip || shareLoading) return;
-    setShareLoading(true); const tripName = realTrip.title ?? realTrip.destinationCity ?? 'a trip'; const titleSuffix = realTrip.title ? ` — ${realTrip.title}` : '';
+    setShareLoading(true); const where = realTrip.title ?? realTrip.destinationCity; const inviteTitle = withoutMarks(realTrip.title ? tr('system.shareTripTitleNamed', { trip: realTrip.title }) : tr('system.shareTripTitle')); const inviteText = withoutMarks(where ? tr('system.shareTripNamed', { trip: where }) : tr('system.shareTrip'));
     await settleThen(async () => { try {
       const link = await createInviteLink(id); // the button is the owner's; a failed link shares NOTHING (§79)
-      if (!link) { showAlert('Could not create an invite link', 'Your invite link could not be created right now, so nothing was shared. Try again.'); return; }
+      if (!link) { showAlert(tr('trips.couldNotCreateInviteLink'), tr('trips.yourInviteLinkCouldNotCreatedRight')); return; }
       // It used to fall back to canonicalUrl(`/trips/${id}`), silently: a page a friend cannot join a private trip through. And the travelbuddy:// link it then sent is not tappable in most chat apps and opens nothing without the app; the web link opens the app (universal link) or a page with an Open in Portava button.
       const inviteUrl = canonicalUrl(`/invite/${encodeURIComponent(link.token)}`);
       await Share.share({
-        // Names are built above: the compiler skips a component with `??` or `?:` inside a try.
-        title: `Join my trip${titleSuffix}!`,
-        message: `I'm planning ${tripName} and I'd love for you to join!\n${inviteUrl}`,
-        url: inviteUrl,
+        // Texts are built above: the compiler skips a component with `??` or `?:` inside a try.
+        title: inviteTitle,
+        // The link is in it once, on every platform.
+        ...withLink(inviteText, inviteUrl),
       });
     } catch {
-      showAlert('Could not share', 'Sharing is not available right now. Try again.');
+      showAlert(tr('trips.couldNotShare'), tr('trips.sharingNotAvailableRightNowTryAgain'));
     } }, () => {
       setShareLoading(false);
     });
@@ -350,15 +350,15 @@ function TripDetailScreen() {
   if (!isAuthed) {
     return (
       <View style={{ flex: 1, backgroundColor: color.paper, alignItems: 'center', justifyContent: 'center', padding: space.xl }}>
-        <Text style={{ ...t.bodyStrong, color: color.ink, marginBottom: space.sm }}>Sign in to view trips</Text>
+        <Text style={{ ...t.bodyStrong, color: color.ink, marginBottom: space.sm }}>{tr('trips.signViewTrips')}</Text>
         <Text style={{ ...t.small, color: color.mute, textAlign: 'center', marginBottom: space.lg }}>
-          You need to be signed in to view trip details.
+          {tr('trips.youNeedSignedViewTripDetails')}
         </Text>
         <Pressable
           style={{ paddingHorizontal: space.lg, paddingVertical: space.sm, borderRadius: radius.pill, backgroundColor: color.signal }}
           onPress={returnFromTrip} accessibilityRole="button"
         >
-          <Text style={{ color: '#fff', fontWeight: '700' }}>Go back</Text>
+          <Text style={{ color: '#fff', fontWeight: '700' }}>{tr('common.goBack')}</Text>
         </Pressable>
       </View>
     );
@@ -373,16 +373,16 @@ function TripDetailScreen() {
   const ownShare = live && !!id && <OwnCrewShare tripId={id} />; if (!realTrip && (tripError || previewRead === 'failed')) { // a share of one's own can still be stopped
     return withSafeReturn(
       <View style={{ flex: 1, backgroundColor: color.paper, alignItems: 'center', justifyContent: 'center', padding: space.xl }}>
-        <Text style={{ ...t.bodyStrong, color: color.ink, marginBottom: space.sm }}>Couldn't load this trip</Text>
-        <Text style={{ ...t.small, color: color.mute, textAlign: 'center' }}>Check your connection and try again.</Text>
+        <Text style={{ ...t.bodyStrong, color: color.ink, marginBottom: space.sm }}>{tr('trips.couldntLoadThisTrip')}</Text>
+        <Text style={{ ...t.small, color: color.mute, textAlign: 'center' }}>{tr('common.checkConnectionTryAgain')}</Text>
         <Pressable
           style={{ marginTop: space.lg, paddingHorizontal: space.lg, paddingVertical: space.sm, borderRadius: radius.pill, backgroundColor: color.signal }}
           onPress={reloadTrip} accessibilityRole="button"
         >
-          <Text style={{ color: '#fff', fontWeight: '700' }}>Try again</Text>
+          <Text style={{ color: '#fff', fontWeight: '700' }}>{tr('common.tryAgain')}</Text>
         </Pressable>
         <Pressable style={{ marginTop: space.sm, padding: space.sm }} onPress={returnFromTrip} accessibilityRole="button">
-          <Text style={{ ...t.small, color: color.mute }}>Go back</Text>
+          <Text style={{ ...t.small, color: color.mute }}>{tr('common.goBack')}</Text>
         </Pressable>{ownShare}
       </View>
     );
@@ -393,7 +393,7 @@ function TripDetailScreen() {
     return withSafeReturn(
       <View style={{ flex: 1, backgroundColor: color.paper }}>
         <View style={{ paddingTop: insets.top + space.sm, paddingHorizontal: space.md, paddingBottom: space.sm }}>
-          <Pressable onPress={returnFromTrip} accessibilityRole="button" accessibilityLabel="Back" hitSlop={8} style={{ padding: 4 }}>
+          <Pressable onPress={returnFromTrip} accessibilityRole="button" accessibilityLabel={tr('common.back')} hitSlop={8} style={{ padding: 4 }}>
             <ChevronLeft size={22} color={color.ink} />
           </Pressable>
         </View>
@@ -407,13 +407,13 @@ function TripDetailScreen() {
   if (!realTrip) {
     return withSafeReturn(
       <View style={{ flex: 1, backgroundColor: color.paper, alignItems: 'center', justifyContent: 'center', padding: space.xl }}>
-        <Text style={{ ...t.bodyStrong, color: color.ink, marginBottom: space.sm }}>Trip not found</Text>
-        <Text style={{ ...t.small, color: color.mute, textAlign: 'center' }}>This trip may have been deleted or you may not have access to it.</Text>
+        <Text style={{ ...t.bodyStrong, color: color.ink, marginBottom: space.sm }}>{tr('trips.tripNotFound')}</Text>
+        <Text style={{ ...t.small, color: color.mute, textAlign: 'center' }}>{tr('trips.thisTripMayHaveBeenDeletedMay')}</Text>
         <Pressable
           style={{ marginTop: space.lg, paddingHorizontal: space.lg, paddingVertical: space.sm, borderRadius: radius.pill, backgroundColor: color.signal }}
           onPress={returnFromTrip} accessibilityRole="button"
         >
-          <Text style={{ color: '#fff', fontWeight: '700' }}>Go back</Text>
+          <Text style={{ color: '#fff', fontWeight: '700' }}>{tr('common.goBack')}</Text>
         </Pressable>{ownShare}
       </View>
     );
@@ -455,11 +455,11 @@ function TripDetailScreen() {
     // READINESS_CATEGORIES in api-server/src/domain/trips/services/tripReadiness.ts.
     progressSteps: readiness
       ? ([
-          ['plan', 'Plan'], ['stay', 'Stay'], ['transport', 'Transport'],
-          ['budget', 'Budget'], ['entry', 'Entry'], ['documents', 'Documents'],
-          ['reservations', 'Reservations'],
-        ] as ReadonlyArray<readonly [string, string]>).map(([key, label]) => ({
-          label,
+          'plan', 'stay', 'transport',
+          'budget', 'entry', 'documents',
+          'reservations',
+        ]).map((key) => ({
+          label: READINESS_WORDS[key],
           done: readiness.categories?.[key] === 'ready',
         }))
       : [],
@@ -484,11 +484,11 @@ function TripDetailScreen() {
           <RefreshControl refreshing={pageRefreshing} onRefresh={handlePageRefresh} />
         }
       >
-        {refreshDelayed ? <Text accessibilityRole="alert" style={{ ...t.bodyStrong, color: color.ink }}>Could not refresh this trip. Retrying…</Text> : null}
+        {refreshDelayed ? <Text accessibilityRole="alert" style={{ ...t.bodyStrong, color: color.ink }}>{tr('trips.couldNotRefreshTripRetrying')}</Text> : null}
         <View style={[styles.topBar, { paddingTop: insets.top + space.sm }]}>
-          <Pressable style={styles.backBtn} onPress={returnFromTrip} accessibilityRole="button" accessibilityLabel="Back" hitSlop={8}>
+          <Pressable style={styles.backBtn} onPress={returnFromTrip} accessibilityRole="button" accessibilityLabel={tr('common.back')} hitSlop={8}>
             <ChevronLeft size={22} color={color.signal} />
-            <Text style={styles.backText}>My Trip</Text>
+            <Text style={styles.backText}>{tr('trips.myTrip')}</Text>
           </Pressable>
           {/* An owner gets up to seven actions here (Chat, Invite, Share Trip,
               Links, Edit Trip, Remind me, and Rent a Buddy when it is on): about
@@ -513,7 +513,7 @@ function TripDetailScreen() {
                   <MessageCircle size={15} color={color.signal} />
                 )
               }
-              <Text style={[styles.topBtnText, { color: color.signal }]}>Chat</Text>
+              <Text style={[styles.topBtnText, { color: color.signal }]}>{tr('trips.chat')}</Text>
             </Pressable>
           )}
           {inviteOwner && (
@@ -523,7 +523,7 @@ function TripDetailScreen() {
               hitSlop={6}
             >
               <Users size={15} color={color.signal} />
-              <Text style={[styles.topBtnText, { color: color.signal }]}>Invite</Text>
+              <Text style={[styles.topBtnText, { color: color.signal }]}>{tr('common.invite')}</Text>
             </Pressable>
           )}
           {rentBuddyEnabled && (
@@ -539,7 +539,7 @@ function TripDetailScreen() {
                 router.push(`/(rent-a-buddy)/search?${params.toString()}` as any);
               }}
             >
-              <Users size={15} color={color.ink} /><Text style={styles.topBtnText}>Rent a Buddy</Text>
+              <Users size={15} color={color.ink} /><Text style={styles.topBtnText}>{tr('trips.rentABuddy')}</Text>
             </Pressable>
           )}
           {isAuthed && realTrip?.ownerId === userId && (
@@ -552,7 +552,7 @@ function TripDetailScreen() {
               {shareLoading
                 ? <ActivityIndicator size={14} color={color.ink} />
                 : <PortavaShareIcon size={15} color={color.ink} />}
-              <Text style={styles.topBtnText}>Share Trip</Text>
+              <Text style={styles.topBtnText}>{tr('trips.shareTrip')}</Text>
             </Pressable>
           )}
           {isAuthed && realTrip?.ownerId === userId && (
@@ -562,7 +562,7 @@ function TripDetailScreen() {
               onPress={() => setLinksSheetOpen(true)}
             >
               <Link2 size={15} color={color.ink} />
-              <Text style={styles.topBtnText}>Links</Text>
+              <Text style={styles.topBtnText}>{tr('trips.links')}</Text>
             </Pressable>
           )}
           {isAuthed && realTrip?.ownerId === userId && (
@@ -571,7 +571,7 @@ function TripDetailScreen() {
               hitSlop={6}
               onPress={() => router.push(`/trip/edit?id=${trip.id}` as any)}
             >
-              <Pencil size={15} color={color.ink} /><Text style={styles.topBtnText}>Edit Trip</Text>
+              <Pencil size={15} color={color.ink} /><Text style={styles.topBtnText}>{tr('trips.editTrip')}</Text>
             </Pressable>
           )}
           {isAuthed && (
@@ -579,10 +579,10 @@ function TripDetailScreen() {
               style={styles.topBtn}
               hitSlop={6}
               onPress={() => router.push(
-                `/reminders/new?targetType=trip&targetId=${encodeURIComponent(trip.id)}&targetLabel=${encodeURIComponent(trip.title ?? 'Trip')}` as any,
+                `/reminders/new?targetType=trip&targetId=${encodeURIComponent(trip.id)}&targetLabel=${encodeURIComponent(trip.title ?? withoutMarks(tr('trips.trip2')))}` as any,
               )}
             >
-              <Bell size={15} color={color.ink} /><Text style={styles.topBtnText}>Remind me</Text>
+              <Bell size={15} color={color.ink} /><Text style={styles.topBtnText}>{tr('trips.remindMe')}</Text>
             </Pressable>
           )}
           </ScrollView>
@@ -600,11 +600,11 @@ function TripDetailScreen() {
             style={styles.seeDestinationRow}
             onPress={() => router.push(`/place/${(realTrip as any).destinationPlaceId}` as any)}
             accessibilityRole="link"
-            accessibilityLabel={`See ${canonicalTripPlace.name} destination page`}
+            accessibilityLabel={tr('trips.seeDestinationPage', { name: canonicalTripPlace.name })}
           >
             <MapPin size={16} color={color.signal} />
             <Text style={styles.seeDestinationText}>
-              📍 {canonicalTripPlace.name} — See destination →
+              {tr('trips.seeDestination', { name: canonicalTripPlace.name })}
             </Text>
           </Pressable>
         ) : null}
@@ -654,7 +654,7 @@ function TripDetailScreen() {
             switch obeyed (a banner first, discovery withheld when the server
             says so) and §10.3's sampling interval stated. An unreadable Today
             renders as unavailable, never as a quiet day. */}
-        {live && trip.id ? <TripTodayCard tripId={trip.id} onAttention={setAttentionMode} /> : null}
+        {live && trip.id ? <TripTodayCard tripId={trip.id} timezone={realTrip.timezone} onAttention={setAttentionMode} /> : null}
 
         {/* ── §17.3 rescue — only under a non-NORMAL switch ───────────────
             The traveller names the problem in the server's vocabulary and gets
@@ -687,7 +687,7 @@ function TripDetailScreen() {
 
         {/* ── Trip Readiness — renders nothing when flag is off (null response) ── */}
         {live && trip.id ? (
-          <TripReadinessCard tripId={trip.id} refresh={readinessRefresh} onSummary={handleReadiness} onFix={readinessFix} unavailable={{ ...(flagOn('reservation_import_enabled') ? {} : { reservations: 'Optional — reservations cannot be added in the app yet.' }), ...(realTrip && (userId === realTrip.ownerId || memberRole === 'co_host') ? {} : { budget: 'Only the trip owner or a co-host can set the budget.' }) }} />
+          <TripReadinessCard tripId={trip.id} refresh={readinessRefresh} onSummary={handleReadiness} onFix={readinessFix} unavailable={{ ...(flagOn('reservation_import_enabled') ? {} : { reservations: tr('trips.optionalReservationsCannotAddedAppYet') }), ...(realTrip && (userId === realTrip.ownerId || memberRole === 'co_host') ? {} : { budget: tr('trips.onlyTripOwnerCoHostCanSet') }) }} />
         ) : null}
 
         {/* ── §7 schedule feasibility ──────────────────────────────────────
@@ -814,7 +814,7 @@ function TripDetailScreen() {
                 params: {
                   contextType: 'trip',
                   contextId: trip.id,
-                  contextLabel: trip.destinationCity ?? 'Trip Circle',
+                  contextLabel: trip.destinationCity ?? tr('trips.tripCircle'),
                   ...(realTrip?.endDate ? { contextEndDate: realTrip.endDate } : {}),
                   ...(realTrip?.ownerId === userId ? { isHost: 'true' } : {}),
                 },
@@ -822,17 +822,17 @@ function TripDetailScreen() {
             }
           >
             <Radio size={16} color="#2E7D32" />
-            <Text style={styles.circleFindBannerText}>Find Your Circle →</Text>
+            <Text style={styles.circleFindBannerText}>{tr('trips.findYourCircle')}</Text>
           </Pressable>
         )}
 
         {live && trip.id && (
           <Pressable
             style={styles.circleShareBanner}
-            onPress={() => router.push({ pathname: '/circle-context-settings', params: { contextType: 'trip', contextId: trip.id, contextLabel: trip.destinationCity ?? 'this trip' } } as any)}
+            onPress={() => router.push({ pathname: '/circle-context-settings', params: { contextType: 'trip', contextId: trip.id, contextLabel: trip.destinationCity ?? tr('trips.thisTrip') } } as any)}
           >
             <Users size={16} color={color.deep} />
-            <Text style={styles.circleShareBannerText}>Circle sharing settings for this trip →</Text>
+            <Text style={styles.circleShareBannerText}>{tr('trips.circleSharingSettingsTrip')}</Text>
           </Pressable>
         )}
 
@@ -842,8 +842,8 @@ function TripDetailScreen() {
             <Plane size={18} color="#1565C0" />
           </View>
           <View style={styles.layoverBannerBody}>
-            <Text style={styles.layoverBannerTitle}>Layover at this destination?</Text>
-            <Text style={styles.layoverBannerSub}>Plan your time, transit tips, stay safe →</Text>
+            <Text style={styles.layoverBannerTitle}>{tr('trips.layoverAtThisDestination')}</Text>
+            <Text style={styles.layoverBannerSub}>{tr('trips.planTimeTransitTipsStaySafe')}</Text>
           </View>
         </Pressable>
 
@@ -889,7 +889,7 @@ function TripDetailScreen() {
               ? <ActivityIndicator size="small" color={color.deep} />
               : <ShieldCheck size={16} color={color.deep} />}
             <Text style={styles.safeSetupBtnText}>
-              {safeReturnSetup.checking ? 'Checking…' : 'Set up Safe Return'}
+              {safeReturnSetup.checking ? tr('trips.checking') : tr('trips.setUpSafeReturn')}
             </Text>
           </Pressable>
         )}
@@ -911,7 +911,7 @@ function TripDetailScreen() {
         {live && isAuthed && realTrip?.ownerId === userId && realTrip?.status !== 'completed' && (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Mark trip as complete"
+            accessibilityLabel={tr('trips.markTripAsComplete2')}
             accessibilityState={{ busy: Boolean(completingTrip) }}
             style={[styles.markCompleteBtn, completingTrip && { opacity: 0.6 }]}
             onPress={handleMarkComplete}
@@ -919,7 +919,7 @@ function TripDetailScreen() {
           >
             {completingTrip
               ? <ActivityIndicator size="small" color={color.success} />
-              : <Text style={styles.markCompleteBtnText}>Mark trip as complete</Text>}
+              : <Text style={styles.markCompleteBtnText}>{tr('trips.markTripAsComplete2')}</Text>}
           </Pressable>
         )}
         <SafeReturnSetupSheet {...safeReturnSetup.sheet} tripId={live ? trip.id : undefined} />
@@ -944,7 +944,7 @@ function TripDetailScreen() {
           <ReviewsSection
             entityType="trip"
             entityId={trip.id}
-            entityName={trip.destinationCity ?? 'this trip'}
+            entityName={trip.destinationCity ?? tr('trips.thisTrip')}
             canReview={realTrip?.status === 'completed' && !!userId && userId !== realTrip?.ownerId}
           />
         ) : null}
@@ -962,7 +962,7 @@ function TripDetailScreen() {
       {meetupDate && (
         <MeetupCreationSheet
           tripId={trip.id}
-          initialTitle={`Meetup — ${meetupDate}`}
+          initialTitle={withoutMarks(tr('trips.meetup', { meetupDate: formatStoredDay(meetupDate) }))}
           onDismiss={() => setMeetupDate(null)}
           onCreated={(_, closed) => { if (!closed) setMeetupDate(null); }}
         />
@@ -997,11 +997,11 @@ function NeedSomeoneLocalSection({
   travelerLanguage?: string;
 }) {
   const CATEGORIES = [
-    { key: 'arrival', label: 'Arrival Buddy' },
-    { key: 'city', label: 'City Buddy' },
-    { key: 'nightlife', label: 'Nightlife Buddy' },
-    { key: 'language', label: 'Language Buddy' },
-    { key: 'content', label: 'Content Buddy' },
+    { key: 'arrival', label: tr('trips.arrivalBuddy') },
+    { key: 'city', label: tr('trips.cityBuddy') },
+    { key: 'nightlife', label: tr('trips.nightlifeBuddy') },
+    { key: 'language', label: tr('trips.languageBuddy') },
+    { key: 'content', label: tr('trips.contentBuddy') },
   ] as const;
 
   function handleCategoryPress(category: string) {
@@ -1015,9 +1015,9 @@ function NeedSomeoneLocalSection({
   return (
     <View style={nl.wrap}>
       <View style={nl.head}>
-        <View style={nl.stamp}><Text style={nl.stampText}>RENT A BUDDY</Text></View>
-        <Text style={nl.title}>Need someone local?</Text>
-        <Text style={nl.sub}>{city ? `Find a buddy in ${city}` : 'Find a local buddy for your trip'}</Text>
+        <View style={nl.stamp}><Text style={nl.stampText}>{tr('trips.rentABuddy2')}</Text></View>
+        <Text style={nl.title}>{tr('trips.needSomeoneLocal')}</Text>
+        <Text style={nl.sub}>{city ? tr('trips.findABuddyIn', { city }) : tr('trips.findLocalBuddyTrip')}</Text>
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={nl.chips}>
         {CATEGORIES.map((c) => (
@@ -1051,7 +1051,7 @@ const styles = StyleSheet.create({
   topBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
   topBtnText: { ...t.small, fontWeight: '700', color: color.ink },
   topIcon: { width: avatar.s36, height: avatar.s36, borderRadius: avatar.s36 / 2, borderWidth: 1, borderColor: color.haze, alignItems: 'center', justifyContent: 'center', backgroundColor: color.paperRaised },
-  unreadDot: { position: 'absolute', top: -3, right: -3, width: dot.s7, height: dot.s7, borderRadius: dot.s7 / 2, backgroundColor: color.signal },
+  unreadDot: { position: 'absolute', top: -3, end: -3, width: dot.s7, height: dot.s7, borderRadius: dot.s7 / 2, backgroundColor: color.signal },
   layoverBanner: { flexDirection: 'row', alignItems: 'center', gap: 12, marginHorizontal: space.lg, marginTop: space.lg, backgroundColor: '#E3F2FD', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, borderWidth: 1, borderColor: '#BBDEFB' },
   layoverBannerIcon: { width: avatar.s36, height: avatar.s36, borderRadius: avatar.s36 / 2, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#BBDEFB' },
   layoverBannerBody: { flex: 1, gap: 1 },
@@ -1072,7 +1072,7 @@ const styles = StyleSheet.create({
 });
 
 function formatGapLabel(dateStr: string): string {
-  return new Date(dateStr + 'T12:00:00').toLocaleDateString('en', {
+  return formatDate(dateStr + 'T12:00:00', {
     weekday: 'short', month: 'short', day: 'numeric',
   });
 }
@@ -1087,8 +1087,8 @@ function GapDayNudgeSection({
 }) {
   return (
     <View style={gn.wrap}>
-      <Text style={gn.label}>UNPLANNED DAYS</Text>
-      <Text style={gn.hint}>Tap a day to ask Telegraph for ideas</Text>
+      <Text style={gn.label}>{tr('trips.unplannedDays')}</Text>
+      <Text style={gn.hint}>{tr('trips.tapDayAskTelegraphIdeas')}</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={gn.row}>
         {gapDays.map((d) => {
           const label = formatGapLabel(d);
@@ -1126,8 +1126,8 @@ const gn = StyleSheet.create({
 
 function formatEventDate(iso: string): string {
   const d = new Date(iso);
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
-    + ' · ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return formatDate(d, { month: 'short', day: 'numeric' })
+    + ' · ' + formatTime(d, { hour: '2-digit', minute: '2-digit' });
 }
 
 function EventCoverImage({ uri, style, emptyStyle }: { uri: string; style: any; emptyStyle: any }) {
@@ -1166,7 +1166,7 @@ function EventsNearTripSection({ tripId, revision }: { tripId: string; revision:
     <View style={ev.wrap}>
       <View style={ev.head}>
         <CalendarClock size={15} color={color.signal} />
-        <Text style={ev.title}>Events here</Text>
+        <Text style={ev.title}>{tr('trips.eventsHere')}</Text>
       </View>
       <EventMenuScrollView
         horizontal
@@ -1214,7 +1214,7 @@ const ev = StyleSheet.create({
   wrap:        { paddingHorizontal: space.lg, marginTop: space.xl, gap: space.sm },
   head:        { flexDirection: 'row', alignItems: 'center', gap: 6 },
   title:       { ...t.bodyStrong, color: color.ink, fontSize: 16 },
-  row:         { gap: space.md, paddingVertical: space.xs, paddingRight: space.lg },
+  row:         { gap: space.md, paddingVertical: space.xs, paddingEnd: space.lg },
   card:        { width: 160, backgroundColor: color.paperRaised, borderRadius: 12, borderWidth: 1, borderColor: color.haze, overflow: 'hidden' },
   cover:       { width: '100%', height: 90 },
   coverEmpty:  { backgroundColor: '#E8F0F2', alignItems: 'center', justifyContent: 'center' },
@@ -1247,13 +1247,13 @@ async function waitForTripChat(reply: ReturnType<typeof openTripChat>, signal: A
     signal.addEventListener('abort', stopWaiting, { once: true });
     timer = setTimeout(() => resolve({
       ok: false, data: null, errorKind: 'network_unreachable',
-      message: 'The trip chat is taking too long to open. Check your connection and try again.',
+      message: tr('trips.theTripChatTakingTooLongOpen'),
     }), TRIP_CHAT_LIMIT_MS);
   });
   try {
     return await Promise.race([reply, deadline]);
   } catch {
-    return { ok: false, data: null, errorKind: 'network_unreachable', message: 'Could not open the trip chat. Try again.' } as const;
+    return { ok: false, data: null, errorKind: 'network_unreachable', message: tr('trips.couldNotOpenTripChatTryAgain') } as const;
   } finally {
     clearTimeout(timer);
     signal.removeEventListener('abort', stopWaiting);

@@ -9,7 +9,7 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { color, radius, space } from '../../../theme/tokens.ts';
 import type { ConfidenceState } from '../types/media.ts';
-import { currentPictureLabel } from '../state/freshness.ts';
+import { currentPictureLabel } from '../state/freshness.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface CurrentPictureBadgeProps {
   strength: ConfidenceState;
@@ -32,7 +32,7 @@ export function CurrentPictureBadge({ strength, sourceCount, tone = 'dark' }: Cu
   const subColor = tone === 'dark' ? color.onInkMute : color.mute;
   return (
     <View style={styles.row}>
-      <View style={styles.bars} accessibilityLabel={`${strength} current picture`}>
+      <View style={styles.bars} accessibilityLabel={strength === 'strong' ? tr('media.currentPictureIsStrong') : strength === 'moderate' ? tr('media.currentPictureIsModerate') : tr('media.currentPictureIsLow')}>
         {[0, 1, 2].map((i) => (
           <View
             key={i}
@@ -47,7 +47,7 @@ export function CurrentPictureBadge({ strength, sourceCount, tone = 'dark' }: Cu
         <Text style={[styles.label, { color: textColor }]}>{currentPictureLabel(strength)}</Text>
         {sourceCount != null && sourceCount > 0 ? (
           <Text style={[styles.sub, { color: subColor }]}>
-            {sourceCount} independent {sourceCount === 1 ? 'source' : 'sources'}
+            {tr('media.independentSources', { count: sourceCount })}
           </Text>
         ) : null}
       </View>

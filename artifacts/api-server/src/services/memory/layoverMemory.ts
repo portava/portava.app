@@ -99,12 +99,12 @@ export function layoverMemoryPlace(session: LayoverSessionForMemory): { city: st
   };
 }
 
-export function layoverMemoryTitle(session: LayoverSessionForMemory): string {
+export function layoverMemoryTitle(session: LayoverSessionForMemory, locale: ServerLocale = SOURCE_LOCALE): string { // it becomes the traveller's own title, so it is written once, in their language
   const { city } = layoverMemoryPlace(session);
-  if (city) return `Layover in ${city}`;
+  if (city) return typed(tr(locale, "untitled.layoverIn", { city }));
   const airport = clean(session.airport_profiles?.name) ?? clean(session.manual_airport_name)
     ?? clean(session.airport_profiles?.iata_code) ?? clean(session.manual_iata);
-  return airport ? `Layover at ${airport}` : "Layover";
+  return airport ? typed(tr(locale, "untitled.layoverAt", { airport })) : tr(locale, "untitled.layover");
 }
 
 /**
@@ -131,11 +131,11 @@ export interface LayoverMemoryRow {
  * The `memories` insert row. Every key is listed so a reader can see what is
  * NOT here: no `location_lat`, no `location_lng`, no `place_id`, no `trip_id`.
  */
-export function layoverMemoryRow(session: LayoverSessionForMemory, ownerId: string): LayoverMemoryRow {
+export function layoverMemoryRow(session: LayoverSessionForMemory, ownerId: string, locale: ServerLocale = SOURCE_LOCALE): LayoverMemoryRow {
   const { city, country } = layoverMemoryPlace(session);
   return {
     owner_id: ownerId,
-    title: layoverMemoryTitle(session),
+    title: layoverMemoryTitle(session, locale),
     caption: null,
     visibility: "only_me",
     allowed_user_ids: [],
@@ -155,3 +155,12 @@ export function layoverMemoryRow(session: LayoverSessionForMemory, ownerId: stri
  * the one-trip-Memory invariant described in the header.
  */
 export const LAYOVER_MEMORY_FORBIDDEN_KEYS = ["location_lat", "location_lng", "place_id", "trip_id"] as const;
+
+/** Without the invisible marks around a name: a title is searched, compared and edited. */
+const typed = (title: string): string => title.replace(/[\u2068\u2069]/g, "");
+
+/** The title in every language: a repeated request finds the memory of the first, whatever language the app is in by then. */
+export const layoverMemoryTitles = (session: LayoverSessionForMemory): string[] =>
+  [...new Set(SERVER_LOCALES.map((locale) => layoverMemoryTitle(session, locale)))];
+
+import { SERVER_LOCALES, SOURCE_LOCALE, tr, type ServerLocale } from "../../i18n/index.js";

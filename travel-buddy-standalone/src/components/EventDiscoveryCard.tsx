@@ -12,9 +12,9 @@ import { CachedImage, withStorageParams } from './CachedImage.tsx';
 import { useHydratedMedia } from '../services/mediaUrl.ts';
 import { VideoThumbnail } from './ui/VideoThumbnail.tsx';
 import {
-  CalendarClock, MapPin, Users, ChevronRight,
+  CalendarClock, MapPin, Users,
   Bookmark, BookmarkCheck, Lock, Globe, UserCheck, ShieldCheck,
-} from 'lucide-react-native';
+} from 'lucide-react-native'; import { ChevronRight } from './icons/directional.tsx';
 import { Avatar } from './ui.tsx';
 import { color, space, radius, type as t, shadow } from '../theme/tokens.ts';
 import { ImageSourceBadge } from './visuals/ImageSourceBadge.tsx';
@@ -22,7 +22,7 @@ import { usePlaceImage } from '../hooks/usePlaceImage.ts';
 import type { EventListItem, EventRsvpStatus } from '../services/events.ts';
 import { primaryIdentityText } from '../lib/displayIdentity.ts';
 import { effectiveEventState } from '../lib/eventRoleActions.ts';
-import { formatLocationLabel } from '../lib/formatPlaceLabel.ts';
+import { formatLocationLabel } from '../lib/formatPlaceLabel.ts'; import { codeText, formatDate as dateText, formatTime, tr } from '../i18n/index.ts'; import { categoryToShow } from '../lib/tripEventWords.ts';
 
 /**
  * Formats "[locationName], [city]" without repeating the city when the
@@ -56,13 +56,13 @@ const STATE_COLOR: Record<string, string> = {
 };
 
 const STATE_LABEL: Record<string, string> = {
-  open:      'Open',
-  full:      'Full',
-  waitlist:  'Waitlist',
-  started:   'Happening now',
-  completed: 'Completed',
-  cancelled: 'Cancelled',
-  draft:     'Draft',
+  open:      tr('events.open'),
+  full:      tr('events.full'),
+  waitlist:  tr('events.waitlist'),
+  started:   tr('events.happeningNow'),
+  completed: tr('events.completed'),
+  cancelled: tr('events.cancelled'),
+  draft:     tr('events.draft'),
 };
 
 const CATEGORY_COLORS: Record<string, string> = {
@@ -76,24 +76,24 @@ const CATEGORY_COLORS: Record<string, string> = {
 };
 
 const RSVP_LABELS: Record<EventRsvpStatus, string> = {
-  going:     'Going ✅',
-  maybe:     'Maybe 🤔',
-  interested:'Interested 👀',
-  cant_go:   "Can't go ❌",
+  going:     tr('events.going2'),
+  maybe:     tr('events.maybe'),
+  interested:tr('events.interested2'),
+  cant_go:   tr('events.cantGo2'),
 };
 
 function formatDate(iso: string | null): string {
-  if (!iso) return 'Date TBD';
+  if (!iso) return tr('events.dateTbd');
   const d = new Date(iso);
-  return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
+  return dateText(d, { weekday: 'short', month: 'short', day: 'numeric' })
     + ' · '
-    + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    + formatTime(d, { hour: '2-digit', minute: '2-digit' });
 }
 
 export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSaved, onToggleSave }: Props) {
   'use no memo'; const displayState = effectiveEventState(event.state, event.startsAt, event.endsAt);
   const stateColor = STATE_COLOR[displayState] ?? color.mute;
-  const stateLabel = STATE_LABEL[displayState] ?? displayState;
+  const stateLabel = STATE_LABEL[displayState] ?? codeText(displayState);
   const catColor = event.category ? (CATEGORY_COLORS[event.category] ?? color.signal) : color.signal;
   const [imgFailed, setImgFailed] = useState(false);
   // Route cover URLs through signed-URL hydration.  Passing transform causes
@@ -121,7 +121,7 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
   // CTA label
   let ctaLabel = '';
   if (isOpen && !event.myRsvp) ctaLabel = 'RSVP';
-  else if (isFull || isWaitlist) ctaLabel = 'Waitlist';
+  else if (isFull || isWaitlist) ctaLabel = 'Waitlist'; // i18n-ignore: ctaLabel is not shown anywhere
 
   return (
     <Pressable style={styles.card} onPress={onPress} accessible={false}>
@@ -145,7 +145,7 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
             sourceLabel={coverPlaceImage.sourceLabel}
             disclaimerRequired={coverPlaceImage.disclaimerRequired}
             disclaimerText={coverPlaceImage.disclaimerText}
-            style={{ position: 'absolute', bottom: 2, left: 2, transform: [{ scale: 0.8 }] }}
+            style={{ position: 'absolute', bottom: 2, start: 2, transform: [{ scale: 0.8 }] }}
           />
         </View>
       ) : (
@@ -172,7 +172,7 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
               style={styles.saveBtn}
               accessibilityRole="button"
               accessibilityState={{ selected: !!isSaved }}
-              accessibilityLabel={isSaved ? 'Remove from saved' : 'Save event'}
+              accessibilityLabel={isSaved ? tr('events.removeFromSaved') : tr('events.saveEvent')}
             >
               {isSaved
                 ? <BookmarkCheck size={16} color={color.signal} />
@@ -185,20 +185,20 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
         <View style={styles.badgeRow}>
           {event.category && (
             <View style={[styles.chip, { backgroundColor: catColor + '18' }]}>
-              <Text style={[styles.chipText, { color: catColor }]}>{event.category}</Text>
+              <Text style={[styles.chipText, { color: catColor }]}>{categoryToShow(event.category)}</Text>
             </View>
           )}
           {/* Privacy badge */}
           {event.visibility === 'invite_only' && (
             <View style={styles.chipOutline}>
               <Lock size={9} color={color.mute} />
-              <Text style={styles.chipOutlineText}>Invite only</Text>
+              <Text style={styles.chipOutlineText}>{tr('events.inviteOnly')}</Text>
             </View>
           )}
           {event.visibility === 'friends_only' && (
             <View style={styles.chipOutline}>
               <Users size={9} color={color.mute} />
-              <Text style={styles.chipOutlineText}>Friends only</Text>
+              <Text style={styles.chipOutlineText}>{tr('events.friendsOnly')}</Text>
             </View>
           )}
           {/* Age requirement */}
@@ -211,7 +211,7 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
           {event.verifiedOnly && (
             <View style={[styles.chipOutline, { borderColor: color.signal }]}>
               <ShieldCheck size={9} color={color.signal} />
-              <Text style={[styles.chipOutlineText, { color: color.signal }]}>Verified</Text>
+              <Text style={[styles.chipOutlineText, { color: color.signal }]}>{tr('events.verified')}</Text>
             </View>
           )}
         </View>
@@ -241,7 +241,7 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
             style={styles.hostRow}
             onPress={onHostPress ? (e) => { e.stopPropagation?.(); onHostPress(event.hostId); } : onPress}
             accessibilityRole="button"
-            accessibilityLabel={onHostPress ? `View ${event.hostName ?? 'host'}'s profile` : `Open ${event.title}`}
+            accessibilityLabel={onHostPress ? event.hostName ? tr('events.viewSProfile', { hostName: event.hostName }) : tr('events.viewHostProfile') : tr('events.open2', { title: event.title })}
           >
             <Avatar uri={event.hostAvatarUrl ?? ''} size={16} />
             <Text style={styles.hostName} numberOfLines={1}>
@@ -258,19 +258,19 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
           <View style={styles.metaRow}>
             <Users size={11} color={color.mute} />
             <Text style={styles.meta}>
-              {event.goingCount} going{event.maxAttendees ? `/${event.maxAttendees}` : ''}
-              {event.waitlistCount > 0 ? ` · ${event.waitlistCount} waiting` : ''}
+              {[event.maxAttendees ? tr('events.goingOfMax', { going: event.goingCount, max: event.maxAttendees }) : tr('events.goingCount', { count: event.goingCount }), event.waitlistCount > 0 ? tr('events.waitingCount', { count: event.waitlistCount }) : ''].filter(Boolean).join(' · ')
+}
             </Text>
           </View>
 
           {/* Price chip */}
           {event.priceType === 'free' || event.priceType == null ? (
             <View style={styles.freeChip}>
-              <Text style={styles.freeChipText}>Free</Text>
+              <Text style={styles.freeChipText}>{tr('events.free')}</Text>
             </View>
           ) : (
             <View style={styles.paidChip}>
-              <Text style={styles.paidChipText}>Paid</Text>
+              <Text style={styles.paidChipText}>{tr('events.paid')}</Text>
             </View>
           )}
 
@@ -280,9 +280,9 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
               style={styles.rsvpBtn}
               onPress={(e) => { e.stopPropagation?.(); onRsvp('going'); }}
               accessibilityRole="button"
-              accessibilityLabel="RSVP to event"
+              accessibilityLabel={tr('events.rsvpToEvent')}
             >
-              <Text style={styles.rsvpBtnText}>RSVP</Text>
+              <Text style={styles.rsvpBtnText}>{tr('events.rsvp')}</Text>
             </Pressable>
           )}
           {isOpen && event.myRsvp && (
@@ -293,7 +293,7 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
           )}
           {(isFull || isWaitlist) && !event.myRsvp && (
             <View style={styles.waitlistChip}>
-              <Text style={styles.waitlistChipText}>Waitlist</Text>
+              <Text style={styles.waitlistChipText}>{tr('events.waitlist')}</Text>
             </View>
           )}
         </View>

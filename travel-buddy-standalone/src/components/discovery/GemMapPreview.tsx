@@ -30,7 +30,7 @@ export interface GemMapPreviewProps {
 
 import { MAP_STYLE_URL } from '../../constants/mapStyle.ts';
 import { openInMaps } from '../../lib/openInMaps.ts';
-import { avatar } from '../../theme/tokens.ts';
+import { avatar } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts'; import { ltrBox } from '../../i18n/direction.ts';
 const MAP_STYLE = MAP_STYLE_URL;
 
 export function GemMapPreview({ lat, lng, coordsPrecision, locationLabel }: GemMapPreviewProps) {
@@ -40,9 +40,9 @@ export function GemMapPreview({ lat, lng, coordsPrecision, locationLabel }: GemM
         <View style={[s.iconCircle, s.iconProtected]}>
           <Lock size={22} color="#FF6B6B" />
         </View>
-        <Text style={s.placeholderTitle}>Location protected</Text>
+        <Text style={s.placeholderTitle}>{tr('map.locationProtected')}</Text>
         <Text style={s.placeholderBody}>
-          This hidden gem's exact location is hidden until it is approved or shared by the host.
+          {tr('map.thisHiddenGemsExactLocationHiddenUntil')}
         </Text>
       </View>
     );
@@ -54,9 +54,9 @@ export function GemMapPreview({ lat, lng, coordsPrecision, locationLabel }: GemM
         <View style={[s.iconCircle, s.iconMissing]}>
           <MapIcon size={22} color="#8A9BB5" />
         </View>
-        <Text style={s.placeholderTitle}>Map unavailable</Text>
+        <Text style={s.placeholderTitle}>{tr('map.mapUnavailable')}</Text>
         <Text style={s.placeholderBody}>
-          We don't have enough location data for this gem yet.
+          {tr('map.weDontHaveEnoughLocationDataGem')}
         </Text>
       </View>
     );
@@ -79,7 +79,7 @@ export function GemMapPreview({ lat, lng, coordsPrecision, locationLabel }: GemM
          */}
         <View style={StyleSheet.absoluteFill} pointerEvents="none">
           <Map
-            style={StyleSheet.absoluteFill}
+            style={[StyleSheet.absoluteFill, ltrBox()]}
             mapStyle={MAP_STYLE}
             logo={false}
             attribution={false}
@@ -102,9 +102,9 @@ export function GemMapPreview({ lat, lng, coordsPrecision, locationLabel }: GemM
             <Text style={s.locationLabel} numberOfLines={1}>{locationLabel}</Text>
           ) : null}
           {isApprox ? (
-            <Text style={s.approxNotice}>Approximate area — exact location protected</Text>
+            <Text style={s.approxNotice}>{tr('map.approximateAreaExactLocationProtected')}</Text>
           ) : null}
-          <Text style={s.attribution}>© OpenFreeMap contributors</Text>
+          <Text style={s.attribution}>{tr('map.openfreemapContributors')}</Text>
         </View>
         <Pressable
           style={s.openMapsBtn}
@@ -112,7 +112,7 @@ export function GemMapPreview({ lat, lng, coordsPrecision, locationLabel }: GemM
           hitSlop={8}
         >
           <MapPin size={12} color="#4C8BF5" />
-          <Text style={s.openMapsText}>Open in Maps</Text>
+          <Text style={s.openMapsText}>{tr('map.openInMaps')}</Text>
         </Pressable>
       </View>
     </View>

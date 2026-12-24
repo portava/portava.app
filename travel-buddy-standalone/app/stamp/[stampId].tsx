@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Link } from 'lucide-react-native';
+import { Link } from 'lucide-react-native'; import { ArrowLeft } from '../../src/components/icons/directional';
 import { PortavaShareIcon } from '../../src/components/icons/PortavaShareIcon';
 import * as Clipboard from 'expo-clipboard';
 import { StampArtwork } from '../../src/components/StampArtwork';
@@ -30,7 +30,7 @@ import { color, space, radius, type as t, shadow } from '../../src/theme/tokens'
 import { StampAdmireBlock } from '../../src/components/stamps/StampAdmireBlock';
 import { useFeatureFlags } from '../../src/context/FeatureFlagsContext';
 import { clearPostAuthRedirect, setPostAuthRedirect } from '../../src/lib/postAuthRedirect.ts'; import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../../src/hooks/useNavBarCollapse';
+import { NavBarFiller } from '../../src/hooks/useNavBarCollapse'; import { formatDate, tr } from '../../src/i18n/index.ts';
 
 const RARITY_COLORS: Record<string, string> = {
   common:    '#6B7280',
@@ -41,22 +41,22 @@ const RARITY_COLORS: Record<string, string> = {
 };
 
 const SOURCE_LABELS: Record<string, string> = {
-  trip:        'Completed a trip',
-  plan:        'Joined a travel plan',
-  host:        'Hosted an experience',
-  safe_return: 'Completed a verified safe meetup',
-  hidden_gem:  'Discovered a hidden gem',
-  check_in:    'GPS-verified check-in',
-  system:      'Awarded by Portava',
-  manual:      'Manually awarded',
+  trip:        tr('stamps.completedATrip'),
+  plan:        tr('stamps.joinedATravelPlan'),
+  host:        tr('stamps.hostedAnExperience'),
+  safe_return: tr('stamps.completedVerifiedSafeMeetup'),
+  hidden_gem:  tr('stamps.discoveredAHiddenGem'),
+  check_in:    tr('stamps.gpsVerifiedCheckIn'),
+  system:      tr('stamps.awardedByPortava'),
+  manual:      tr('stamps.manuallyAwarded'),
   event:       'Attended an event',
-  rent_buddy:  'Rent a Buddy activity',
+  rent_buddy:  tr('stamps.rentABuddyActivity'),
 };
 
 const VISIBILITY_OPTIONS: { value: NewStampVisibility; label: string }[] = [
-  { value: 'public',       label: 'Public' },
-  { value: 'friends_only', label: 'Friends only' },
-  { value: 'private',      label: 'Private' },
+  { value: 'public',       label: tr('common.public') },
+  { value: 'friends_only', label: tr('stamps.friendsOnly') },
+  { value: 'private',      label: tr('common.private') },
 ];
 
 function StampDetailContent({
@@ -116,7 +116,7 @@ function StampDetailContent({
 
         {(stamp.city || stamp.country) && (
           <View style={styles.row}>
-            <Text style={styles.rowKey}>Location</Text>
+            <Text style={styles.rowKey}>{tr('stamps.location')}</Text>
             <Text style={styles.rowVal}>
               {[stamp.city, stamp.country].filter(Boolean).join(', ')}
             </Text>
@@ -124,16 +124,16 @@ function StampDetailContent({
         )}
 
         <View style={styles.row}>
-          <Text style={styles.rowKey}>How earned</Text>
+          <Text style={styles.rowKey}>{tr('stamps.howEarned')}</Text>
           <Text style={styles.rowVal}>
             {SOURCE_LABELS[stamp.sourceType] ?? stamp.sourceType.replace(/_/g, ' ')}
           </Text>
         </View>
 
         <View style={styles.row}>
-          <Text style={styles.rowKey}>Earned</Text>
+          <Text style={styles.rowKey}>{tr('stamps.earned')}</Text>
           <Text style={styles.rowVal}>
-            {new Date(stamp.earnedAt).toLocaleDateString(undefined, {
+            {formatDate(stamp.earnedAt, {
               year: 'numeric', month: 'long', day: 'numeric',
             })}
           </Text>
@@ -146,7 +146,7 @@ function StampDetailContent({
 
         {stamp.isRevoked && (
           <View style={styles.revokedBanner}>
-            <Text style={styles.revokedText}>This stamp has been revoked.</Text>
+            <Text style={styles.revokedText}>{tr('stamps.thisStampHasBeenRevoked')}</Text>
           </View>
         )}
 
@@ -154,7 +154,7 @@ function StampDetailContent({
           <>
             <View style={styles.divider} />
 
-            <Text style={styles.sectionLabel}>Visibility</Text>
+            <Text style={styles.sectionLabel}>{tr('stamps.visibility')}</Text>
             <View style={styles.visRow}>
               {VISIBILITY_OPTIONS.map((opt) => (
                 <Pressable
@@ -183,14 +183,14 @@ function StampDetailContent({
 
             <View style={styles.toggleRow}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.toggleLabel}>Show on Passport</Text>
-                <Text style={styles.toggleSub}>Display this stamp on your public profile</Text>
+                <Text style={styles.toggleLabel}>{tr('stamps.showOnPassport')}</Text>
+                <Text style={styles.toggleSub}>{tr('stamps.displayStampPublicProfile')}</Text>
               </View>
               {pending?.key === 'displayOnPassport' ? (
                 <ActivityIndicator size="small" color={color.signal} />
               ) : (
                 <Switch
-                  accessibilityLabel="Show on Passport"
+                  accessibilityLabel={tr('stamps.showOnPassport')}
                   value={stamp.displayOnPassport}
                   disabled={locked}
                   onValueChange={value => change({key:'displayOnPassport',value})}
@@ -204,7 +204,7 @@ function StampDetailContent({
 
         {notice && <Text accessibilityRole="alert" style={styles.errorText}>{notice}</Text>}
         {retry && <Pressable accessibilityRole="button" style={styles.retryBtn} onPress={retry}>
-          <Text style={styles.retryBtnText}>Check settings again</Text>
+          <Text style={styles.retryBtnText}>{tr('stamps.checkSettingsAgain')}</Text>
         </Pressable>}
         {!locked && stamp.visibility === 'public' && !stamp.isRevoked && (
           <View style={styles.shareRow}>
@@ -219,7 +219,7 @@ function StampDetailContent({
                 <PortavaShareIcon size={16} color={color.ink} />
               )}
               <Text style={styles.shareBtnText}>
-                {sharing ? 'Sharing…' : 'Share'}
+                {sharing ? tr('stamps.sharing') : tr('common.share')}
               </Text>
             </Pressable>
 
@@ -229,7 +229,7 @@ function StampDetailContent({
             >
               <Link size={16} color={copied ? '#16A34A' : color.ink} />
               <Text style={[styles.shareBtnText, copied && styles.shareBtnTextCopied]}>
-                {copied ? 'Copied!' : 'Copy link'}
+                {copied ? tr('stamps.copied') : tr('common.copyLink')}
               </Text>
             </Pressable>
           </View>
@@ -270,7 +270,7 @@ function StampDocument({ stampId }: { stampId: string }) {
     setIsOwner(false);
     setError(null); setSignedOut(!!stampId && !owner?.isCurrent());
     if (!stampId || !owner?.isCurrent()) {
-      setError(!stampId ? 'No stamp ID provided' : 'Sign in to view this stamp.');
+      setError(!stampId ? tr('stamps.noStampIdProvided') : tr('stamps.signViewStamp'));
       setLoading(false);
       return;
     }
@@ -295,10 +295,10 @@ function StampDocument({ stampId }: { stampId: string }) {
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable style={styles.backBtn} onPress={goBack} accessibilityRole="button" accessibilityLabel="Back" hitSlop={8}>
+        <Pressable style={styles.backBtn} onPress={goBack} accessibilityRole="button" accessibilityLabel={tr('common.back')} hitSlop={8}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
-        <Text style={styles.headerTitle}>Stamp</Text>
+        <Text style={styles.headerTitle}>{tr('stamps.stamp')}</Text>
         <View style={styles.backBtn} />
       </View>
 
@@ -312,10 +312,10 @@ function StampDocument({ stampId }: { stampId: string }) {
         <View style={styles.centered}>
           <Text style={styles.errorText}>{error}</Text>
           <Pressable style={styles.retryBtn} accessibilityRole="button" onPress={() => (signedOut ? signInForStamp(stampId) : load())}>
-            <Text style={styles.retryBtnText}>{signedOut ? 'Sign in' : 'Try again'}</Text>
+            <Text style={styles.retryBtnText}>{signedOut ? tr('common.signIn') : tr('common.tryAgain')}</Text>
           </Pressable>
           <Pressable style={[styles.retryBtn, { marginTop: space.sm, backgroundColor: color.haze }]} onPress={goBack} accessibilityRole="button">
-            <Text style={[styles.retryBtnText, { color: color.mute }]}>Go back</Text>
+            <Text style={[styles.retryBtnText, { color: color.mute }]}>{tr('common.goBack')}</Text>
           </Pressable>
         </View>
       )}
@@ -472,7 +472,7 @@ const styles = StyleSheet.create({
   shareBtnCopied:     { borderColor: '#16A34A', backgroundColor: '#F0FDF4' },
   shareBtnText:       { ...t.bodyStrong, color: color.ink },
   shareBtnTextCopied: { color: '#16A34A' },
-  offscreen:          { position: 'absolute', left: -2000, top: 0 },
+  offscreen:          { position: 'absolute', start: -2000, top: 0 },
 });
 
 /** Signing in returns to this stamp instead of the start tab. */

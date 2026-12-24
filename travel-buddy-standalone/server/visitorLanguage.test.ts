@@ -1,0 +1,128 @@
+/**
+ * The pages this server writes are in the language the visitor's browser asks for, and in English otherwise. The other
+ * server tests send no language and pin the English pages.
+ *
+ * Run: node --import tsx/esm --test server/visitorLanguage.test.ts
+ */
+import { after, before, beforeEach, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { APP_LOCALES } from "../src/i18n/locales.ts";
+import { pluralForms } from "../src/i18n/plural.ts";
+
+const require2 = createRequire(import.meta.url);
+const { createRequestHandler, escapeHtml } = require2("./serve.js");
+const { WORDS } = require2("./words.js") as { WORDS: Record<string, Record<string, string | Record<string, string>>> };
+
+const TEMPLATE = path.join(path.dirname(new URL(import.meta.url).pathname), "templates", "landing-page.html");
+const STAMP = "0a1b2c3d-0000-4000-8000-00000000abcd";
+const card = { username: "linh", displayName: "Linh", tripCount: 3, stampCount: 11, visibility: "public" };
+const realFetch = globalThis.fetch;
+const saved = Object.fromEntries(["API_ORIGIN", "PORTAVA_IOS_INSTALL_URL", "PORTAVA_ANDROID_INSTALL_URL"].map((k) => [k, process.env[k]]));
+let server: http.Server;
+let port = 0;
+/** What the API answers about the person and the stamp of the link. */
+let profile: object | null = card;
+let stamp: object | null = null;
+
+before(async () => {
+  process.env.API_ORIGIN = "https://api.test";
+  delete process.env.PORTAVA_IOS_INSTALL_URL;
+  delete process.env.PORTAVA_ANDROID_INSTALL_URL;
+  globalThis.fetch = (async (url: string) => {
+    const answer = String(url).endsWith("/preview") ? stamp : profile;
+    return { ok: answer !== null, json: async () => answer };
+  }) as unknown as typeof fetch;
+  server = http.createServer(createRequestHandler(fs.readFileSync(TEMPLATE, "utf8"), "Portava"));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  port = (server.address() as { port: number }).port;
+});
+after(async () => {
+  globalThis.fetch = realFetch;
+  for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  await new Promise((resolve) => server.close(resolve));
+});
+beforeEach(() => { profile = card; stamp = null; });
+
+/** Over a real connection, because fetch() is replaced above. */
+const get = (route: string, language?: string) => new Promise<{ html: string; vary: string | undefined }>((resolve, reject) => {
+  const base = (process.env.BASE_PATH || "/").replace(/\/+$/, "");
+  http.get({ host: "127.0.0.1", port, path: base + route, agent: false, headers: { "x-forwarded-host": "rumazi.com", ...(language ? { "accept-language": language } : {}) } }, (res) => {
+    let html = "";
+    res.setEncoding("utf8").on("data", (part) => { html += part; }).on("end", () => resolve({ html, vary: res.headers.vary }));
+  }).on("error", reject);
+});
+const meta = (html: string, name: string) => new RegExp(`<meta (?:property|name)="${name}" content="([^"]*)"`).exec(html)?.[1];
+
+describe("the language of a visitor", () => {
+  it("is the first one of the browser's list that the pages come in", async () => {
+    const chosen = async (header?: string) => /<html lang="(\w+)" dir="(\w+)">/.exec((await get("/", header)).html)?.slice(1).join(" ");
+    assert.equal(await chosen("vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7"), "vi ltr");
+    assert.equal(await chosen("en-US,en;q=0.9,vi;q=0.8"), "en ltr");
+    assert.equal(await chosen("fr-FR,en;q=0.5,ar;q=0.9"), "ar rtl");
+    assert.equal(await chosen("fr-FR,vi;q=0"), "en ltr");
+    assert.equal(await chosen(undefined), "en ltr");
+  });
+
+  it("changes every text of the page to install the app, and says so to a cache", async () => {
+    const english = (await get("/", "en")).html;
+    for (const language of ["vi", "ar"]) {
+      const { html, vary } = await get("/", language);
+      assert.equal(vary, "Accept-Language");
+      assert.doesNotMatch(html, /\{\{|_PLACEHOLDER/);
+      const texts = Object.entries(WORDS.en!).filter(([, text]) => typeof text === "string" && english.includes(escapeHtml(text)));
+      assert.ok(texts.length >= 12, "the English page holds its texts");
+      for (const [key, text] of texts) {
+        assert.ok(!html.includes(escapeHtml(text)), `${language}: "${text}" is still in English`);
+        assert.ok(html.includes(escapeHtml(WORDS[language]![key])), `${language}: ${key} is not on the page`);
+      }
+    }
+    process.env.PORTAVA_IOS_INSTALL_URL = "https://testflight.apple.com/join/AbC123xy";
+    try {
+      assert.match((await get("/", "vi")).html, /href="https:\/\/testflight\.apple\.com\/join\/AbC123xy" rel="noopener">Mở lời mời dùng Portava trong TestFlight<\/a>/);
+    } finally { delete process.env.PORTAVA_IOS_INSTALL_URL; }
+  });
+
+  it("is that of the preview a chat shows for a passport, with the right plural forms", async () => {
+    const shown = async (language: string) => { const { html, vary } = await get("/u/linh", language); assert.equal(vary, "Accept-Language"); return [meta(html, "og:title"), meta(html, "og:description"), /<title>(.*)<\/title>/.exec(html)?.[1]]; };
+    assert.deepEqual(await shown("en"), ["Linh · Portava Passport", "3 trips · 11 stamps on Portava.", "Linh · Portava Passport"]);
+    assert.deepEqual(await shown("vi"), ["Linh · Hộ chiếu Portava", "3 chuyến đi · 11 con dấu trên Portava.", "Linh · Hộ chiếu Portava"]);
+    const title = "\u2068Linh\u2069 · جواز سفر \u2068Portava\u2069";
+    assert.deepEqual(await shown("ar"), [title, "\u20683 رحلات · 11 ختمًا\u2069 على \u2068Portava\u2069.", title]);
+  });
+
+  it("is that of the preview for one stamp, with and without its place", async () => {
+    const description = async (language: string) => meta((await get(`/u/linh?stamp=${STAMP}`, language)).html, "og:description");
+    stamp = { label: "Night Owl", city: "Da Nang" };
+    assert.deepEqual([await description("en"), await description("vi")], [
+      "Linh earned the &quot;Night Owl&quot; passport stamp in Da Nang on Portava.", "Linh đã nhận được con dấu hộ chiếu “Night Owl” ở Da Nang trên Portava.",
+    ]);
+    stamp = { label: "Night Owl" };
+    assert.deepEqual([await description("en"), await description("ar")], [
+      "Linh earned the &quot;Night Owl&quot; passport stamp on Portava.", "ختم «\u2068Night Owl\u2069» في جواز سفر \u2068Linh\u2069 على \u2068Portava\u2069.",
+    ]);
+  });
+
+  it("leaves a private passport as silent as it is in English", async () => {
+    profile = { ...card, displayName: "Secret Name", private: true };
+    const { html } = await get("/u/linh", "vi");
+    assert.equal(meta(html, "og:title"), "Hộ chiếu Portava");
+    assert.equal(meta(html, "og:description"), "Hộ chiếu của một du khách, với các chuyến đi, con dấu và bưu thiếp.");
+    assert.ok(!html.includes("Secret"));
+  });
+});
+
+it("every language of the app has every text of these pages, with the same values and all its plural forms", () => {
+  const values = (entry: string | Record<string, string>) => [...new Set((typeof entry === "string" ? entry : Object.values(entry).join(" ")).match(/\{\w+\}/g) ?? [])].sort();
+  assert.deepEqual(Object.keys(WORDS).sort(), [...APP_LOCALES].sort());
+  for (const locale of APP_LOCALES) {
+    assert.deepEqual(Object.keys(WORDS[locale]!), Object.keys(WORDS.en!));
+    for (const [key, entry] of Object.entries(WORDS[locale]!)) {
+      assert.deepEqual(values(entry), values(WORDS.en![key]!), `${locale} ${key}`);
+      if (typeof entry !== "string") assert.deepEqual(Object.keys(entry).sort(), [...pluralForms(locale)].sort(), `${locale} ${key}`);
+    }
+  }
+});

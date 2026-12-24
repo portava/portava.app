@@ -19,21 +19,21 @@ import {
   runWallAction,
 } from './wallItemShared.tsx';
 import { ContextThreadView } from '../ContextThreadView.tsx';
-import type { PostcardProjection } from '../../types/wallProjection.ts';
+import type { PostcardProjection } from '../../types/wallProjection.ts'; import { tr } from '../../../../i18n/index.ts';
 
 export function PostcardWallItem({ projection }: { projection: PostcardProjection }) {
   const media = projection.media?.[0];
   const place = projection.place;
   const experience = projection.experienceAt ?? projection.publishedAt;
-  const authorName = projection.actor?.displayName ?? 'A traveler';
-  const open = () => runWallAction({ type: 'open_object', label: 'Open Postcard' }, projection);
+  const authorName = projection.actor?.displayName ?? tr('memories.aTraveler');
+  const open = () => runWallAction({ type: 'open_object', label: tr('memories.openPostcard') }, projection);
 
   return (
     <View style={s.outer} testID={`wall-item-${projection.objectType}`}>
       <Pressable
         onPress={open}
         accessibilityRole="button"
-        accessibilityLabel={`Postcard from ${place?.name ?? place?.city ?? 'somewhere'}`}
+        accessibilityLabel={tr('memories.postcardFrom', { name: place?.name ?? place?.city ?? tr('memories.somewhere') })}
         style={s.card}
       >
         <View style={s.mediaWrap}>
@@ -46,7 +46,7 @@ export function PostcardWallItem({ projection }: { projection: PostcardProjectio
           <View style={s.locRow}>
             <MapPin size={icon.s14} color={color.deep} />
             <Text style={s.place} numberOfLines={1}>
-              {place?.name ?? place?.city ?? 'Somewhere'}
+              {place?.name ?? place?.city ?? tr('memories.somewhere2')}
             </Text>
           </View>
           {projection.text ? (
@@ -55,7 +55,7 @@ export function PostcardWallItem({ projection }: { projection: PostcardProjectio
             </Text>
           ) : null}
           <Text style={s.byline} numberOfLines={1}>
-            Postcard · {authorName}
+            {tr('memories.postcard', { authorName })}
           </Text>
         </View>
       </Pressable>
@@ -82,7 +82,7 @@ const s = StyleSheet.create({
   dateStamp: {
     position: 'absolute',
     top: space.sm,
-    right: space.sm,
+    end: space.sm,
     backgroundColor: color.paperRaised,
     borderRadius: radius.sm,
     paddingHorizontal: space.sm,

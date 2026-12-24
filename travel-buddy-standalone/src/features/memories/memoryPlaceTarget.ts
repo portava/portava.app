@@ -43,9 +43,9 @@ export function readMemoryPlaceTarget(input: {
   if (canonical === null && city === null && country === null) return null;
   const given = text(input.label);
   const label = (given && given !== 'invalid' ? given : null)
-    ?? ([city, country].filter(Boolean).join(', ') || null)
+    ?? (placeWithCountry(city, country) || null)
     ?? (input.fallbackLabel?.trim() || null)
-    ?? 'This place';
+    ?? tr('memories.thisPlace');
   return { canonicalLocationId: canonical ? canonical.toLowerCase() : null, city, country, label };
 }
 
@@ -71,3 +71,5 @@ export function placeRouteParams(t: MemoryPlaceTarget): Record<string, string> {
     ...(t.country ? { country: t.country } : {}),
   };
 }
+
+import { placeWithCountry, tr } from '../../i18n/index.ts';

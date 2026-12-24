@@ -1,5 +1,5 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -24,9 +24,9 @@ export interface RestrictedUser {
 }
 
 export async function restrictUser(userId: string): Promise<RestrictResult> {
-  if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'Not configured' };
+  if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: tr('ui.notConfigured') };
   const token = await freshToken();
-  if (!token) return { ok: false, error: 'Not authenticated' };
+  if (!token) return { ok: false, error: tr('ui.notAuthenticated') };
   try {
     const res = await fetch(`${apiBase()}/api/users/${encodeURIComponent(userId)}/restrict`, {
       method: 'POST',
@@ -34,18 +34,18 @@ export async function restrictUser(userId: string): Promise<RestrictResult> {
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, error: (body as any).message ?? 'Failed to restrict user' };
+      return { ok: false, error: (body as any).message ?? tr('ui.failedToRestrictUser') };
     }
     return { ok: true };
   } catch (e: any) {
-    return { ok: false, error: e.message };
+    return { ok: false, error: errorCopy(e?.message, tr('ui.couldNotReachServerPleaseCheckConnection')) };
   }
 }
 
 export async function unrestrictUser(userId: string): Promise<RestrictResult> {
-  if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'Not configured' };
+  if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: tr('ui.notConfigured') };
   const token = await freshToken();
-  if (!token) return { ok: false, error: 'Not authenticated' };
+  if (!token) return { ok: false, error: tr('ui.notAuthenticated') };
   try {
     const res = await fetch(`${apiBase()}/api/users/${encodeURIComponent(userId)}/restrict`, {
       method: 'DELETE',
@@ -53,29 +53,29 @@ export async function unrestrictUser(userId: string): Promise<RestrictResult> {
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, error: (body as any).message ?? 'Failed to unrestrict user' };
+      return { ok: false, error: (body as any).message ?? tr('ui.failedToUnrestrictUser') };
     }
     return { ok: true };
   } catch (e: any) {
-    return { ok: false, error: e.message };
+    return { ok: false, error: errorCopy(e?.message, tr('ui.couldNotReachServerPleaseCheckConnection')) };
   }
 }
 
 export async function getRestrictList(): Promise<RestrictResult<RestrictedUser[]>> {
-  if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'Not configured' };
+  if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: tr('ui.notConfigured') };
   const token = await freshToken();
-  if (!token) return { ok: false, error: 'Not authenticated' };
+  if (!token) return { ok: false, error: tr('ui.notAuthenticated') };
   try {
     const res = await fetch(`${apiBase()}/api/me/restrictions`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, error: (body as any).message ?? 'Failed to load restriction list' };
+      return { ok: false, error: (body as any).message ?? tr('ui.failedLoadRestrictionList') };
     }
     const body = await res.json();
     return { ok: true, data: body.restricted ?? [] };
   } catch (e: any) {
-    return { ok: false, error: e.message };
+    return { ok: false, error: errorCopy(e?.message, tr('ui.couldNotReachServerPleaseCheckConnection')) };
   }
 }

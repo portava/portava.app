@@ -19,6 +19,9 @@ class PortavaBackgroundUploadModule : Module() {
     Name("PortavaBackgroundUpload")
     Events("onUploadProgress", "onUploadCancelled")
     OnCreate { UploadRuntime.onUserCancel = cancellationListener }
+    AsyncFunction("setLanguageAsync") { language: String ->
+      appContext.reactContext?.let { UploadNotice.setLanguage(it, language) }
+    }.runOnQueue(Queues.MAIN)
     AsyncFunction("bindAsync") { owner: String, origin: String ->
       val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
       val engine = UploadRuntime.engine(context)

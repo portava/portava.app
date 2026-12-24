@@ -18,7 +18,7 @@ import { closeThenNavigate } from '../lib/deferredNavigate.ts';
 import { localTodayKey } from '../utils/localDate.ts';
 import { CalendarPlus, X } from 'lucide-react-native';
 import { type MemberAvailability, type Weekday } from '../services/availability.ts';
-import { color, space, radius, type as t } from '../theme/tokens.ts';
+import { color, space, radius, type as t } from '../theme/tokens.ts'; import { formatDate, weekdayColumn, tr } from '../i18n/index.ts';
 
 // ── Layout constants ──────────────────────────────────────────────────────────
 
@@ -33,7 +33,7 @@ const ROW_H   = 36;  // member row height
 export type CellStatus = 'free' | 'unknown' | 'nodata';
 
 const WEEKDAY_IDX = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
-const DAY_ABBR    = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+
 
 function hasAnyData(member: MemberAvailability, mode: 'trip' | 'circle'): boolean {
   if (mode === 'trip' && member.openDays != null) {
@@ -61,11 +61,11 @@ function getCellStatus(
 
 function dayLabel(date: string): { abbr: string; num: string } {
   const d = new Date(date + 'T12:00:00');
-  return { abbr: DAY_ABBR[d.getDay()], num: String(d.getDate()) };
+  return { abbr: weekdayColumn(d.getDay()), num: String(d.getDate()) };
 }
 
 function formatFullDate(date: string): string {
-  return new Date(date + 'T12:00:00').toLocaleDateString(undefined, {
+  return formatDate(date + 'T12:00:00', {
     weekday: 'long', month: 'short', day: 'numeric',
   });
 }
@@ -118,29 +118,29 @@ function DaySummaryModal({ date, members, mode, onClose, onPlanMeetup }: Summary
       <Pressable accessible={false} style={ds.overlay} onPress={onClose}>
         <Pressable accessible={false} style={ds.sheet} onPress={() => {}}>
           <View style={ds.handle} />
-          <Pressable accessibilityRole="button" accessibilityLabel="Close day summary" style={ds.closeBtn} onPress={onClose} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('profile.closeDaySummary')} style={ds.closeBtn} onPress={onClose} hitSlop={8}>
             <X size={18} color={color.mute} />
           </Pressable>
 
           <Text style={ds.dateTitle}>{formatFullDate(date)}</Text>
 
           {/* Free */}
-          <Text style={ds.sectionLabel}>🟢 Free</Text>
+          <Text style={ds.sectionLabel}>{tr('profile.free')}</Text>
           {freeMembers.length === 0 ? (
-            <Text style={ds.empty}>No one has marked this day free yet.</Text>
+            <Text style={ds.empty}>{tr('profile.noOneHasMarkedDayFreeYet')}</Text>
           ) : (
             freeMembers.map((m) => (
               <Pressable disabled={!m.handle}
                 key={m.userId}
                 style={ds.memberRow}
                 accessibilityRole={m.handle ? 'button' : undefined}
-                accessibilityLabel={m.handle ? `View profile, ${m.name || m.handle}` : undefined}
+                accessibilityLabel={m.handle ? tr('profile.viewProfile', { name: m.name || m.handle }) : undefined}
                 onPress={m.handle ? () => closeThenNavigate(onClose, `/u/${m.handle}`) : undefined}
               >
                 <MemberAvatar m={m} size={28} />
-                <Text style={ds.memberName}>{m.name ?? m.handle ?? 'Traveler'}</Text>
+                <Text style={ds.memberName}>{m.name ?? m.handle ?? tr('profile.traveler')}</Text>
                 {m.quickStatus?.status === 'free_now' && (
-                  <View style={ds.nowChip}><Text style={ds.nowChipText}>Now</Text></View>
+                  <View style={ds.nowChip}><Text style={ds.nowChipText}>{tr('profile.now')}</Text></View>
                 )}
               </Pressable>
             ))
@@ -149,11 +149,11 @@ function DaySummaryModal({ date, members, mode, onClose, onPlanMeetup }: Summary
           {/* Not free / no data */}
           {notFreeMembers.length > 0 && (
             <>
-              <Text style={[ds.sectionLabel, { marginTop: space.md }]}>⚫ Not set / Unavailable</Text>
+              <Text style={[ds.sectionLabel, { marginTop: space.md }]}>{tr('profile.notSetUnavailable')}</Text>
               {notFreeMembers.map((m) => (
                 <View key={m.userId} style={[ds.memberRow, { opacity: 0.4 }]}>
                   <MemberAvatar m={m} size={28} />
-                  <Text style={ds.memberName}>{m.name ?? m.handle ?? 'Traveler'}</Text>
+                  <Text style={ds.memberName}>{m.name ?? m.handle ?? tr('profile.traveler')}</Text>
                 </View>
               ))}
             </>
@@ -166,7 +166,7 @@ function DaySummaryModal({ date, members, mode, onClose, onPlanMeetup }: Summary
               onPress={() => { onClose(); onPlanMeetup(date); }}
             >
               <CalendarPlus size={15} color={color.onInk} />
-              <Text style={ds.planBtnText}>Plan meetup this day</Text>
+              <Text style={ds.planBtnText}>{tr('profile.planMeetupThisDay')}</Text>
             </Pressable>
           )}
         </Pressable>
@@ -245,7 +245,7 @@ export function AvailabilityGrid({
                   style={[g.nameTxt, isMe && g.nameTxtMe]}
                   numberOfLines={1}
                 >
-                  {isMe ? 'You ✏️' : (m.name ?? m.handle ?? '…')}
+                  {isMe ? tr('profile.you') : (m.name ?? m.handle ?? '…')}
                 </Text>
               </Pressable>
             );
@@ -264,7 +264,7 @@ export function AvailabilityGrid({
                   <Pressable
                     key={d}
                     style={[g.dayHead, { width: DAY_W, height: HEAD_H }, isToday && g.dayHeadToday]}
-                    accessibilityRole="button" accessibilityLabel={`Day summary, ${formatFullDate(d)}`} accessibilityValue={isToday ? { text: "Today" } : undefined}
+                    accessibilityRole="button" accessibilityLabel={tr('profile.daySummary', { fullDate: formatFullDate(d) })} accessibilityValue={isToday ? { text: tr('common.today') } : undefined}
                     onPress={() => setSelectedDay(d)}
                   >
                     <Text style={[g.dayAbbr, isToday && g.dayAbbrToday]}>{abbr}</Text>
@@ -289,9 +289,9 @@ export function AvailabilityGrid({
                           key={d}
                           style={[g.cellWrap, { width: DAY_W, height: ROW_H }]}
                           accessibilityRole="button"
-                          accessibilityLabel={`Edit my availability, ${formatFullDate(d)}`}
+                          accessibilityLabel={tr('profile.editMyAvailability', { fullDate: formatFullDate(d) })}
                           disabled={saving} accessibilityState={{busy:saving,disabled:saving}}
-                          accessibilityValue={{text:inherited ? 'No trip override' : status === 'free' ? 'Free' : status === 'nodata' ? 'Not set' : 'Busy'}}
+                          accessibilityValue={{text:inherited ? tr('profile.noTripOverride') : status === 'free' ? tr('profile.free2') : status === 'nodata' ? tr('common.notSet') : tr('profile.busy')}}
                           onPress={() => onOwnCellPress(d, editableStatus)}
                           hitSlop={2}
                         >
@@ -315,11 +315,11 @@ export function AvailabilityGrid({
       {/* Legend */}
       <View style={g.legend}>
         <View style={[g.legendDot, { backgroundColor: '#22C55E' }]} />
-        <Text style={g.legendTxt}>Free</Text>
+        <Text style={g.legendTxt}>{tr('profile.free2')}</Text>
         <View style={[g.legendDot, { backgroundColor: color.haze }]} />
-        <Text style={g.legendTxt}>Not set</Text>
+        <Text style={g.legendTxt}>{tr('common.notSet')}</Text>
         <View style={[g.legendDot, { backgroundColor: '#F0EDE8' }]} />
-        <Text style={g.legendTxt}>No data</Text>
+        <Text style={g.legendTxt}>{tr('profile.noData')}</Text>
       </View>
 
       {/* Day summary modal */}
@@ -340,7 +340,7 @@ const g = StyleSheet.create({
   root: { flexDirection: 'row', overflow: 'hidden' },
 
   nameCol: { flexShrink: 0 },
-  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingLeft: 2, paddingRight: 4 },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingStart: 2, paddingEnd: 4 },
   nameTxt: { ...t.small, color: color.ink, flex: 1, fontSize: 11, lineHeight: 14 },
   nameTxtMe: { color: color.signal, fontWeight: '700' },
 
@@ -365,7 +365,7 @@ const g = StyleSheet.create({
 
   legend: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: space.sm, flexWrap: 'wrap' },
   legendDot: { width: 10, height: 10, borderRadius: 3 },
-  legendTxt: { ...t.small, color: color.mute, fontSize: 10, marginRight: 6 },
+  legendTxt: { ...t.small, color: color.mute, fontSize: 10, marginEnd: 6 },
 });
 
 const ds = StyleSheet.create({
@@ -388,8 +388,8 @@ const ds = StyleSheet.create({
     backgroundColor: color.haze,
     alignSelf: 'center', marginBottom: space.md,
   },
-  closeBtn: { position: 'absolute', top: space.md + 4, right: space.lg, padding: 4 },
-  dateTitle: { ...t.heading, color: color.ink, marginBottom: space.md, paddingRight: 28 },
+  closeBtn: { position: 'absolute', top: space.md + 4, end: space.lg, padding: 4 },
+  dateTitle: { ...t.heading, color: color.ink, marginBottom: space.md, paddingEnd: 28 },
   sectionLabel: { ...t.small, fontWeight: '700', color: color.ink, marginBottom: 6, fontSize: 12 },
   empty: { ...t.small, color: color.mute, marginBottom: space.sm },
   memberRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: 5 },

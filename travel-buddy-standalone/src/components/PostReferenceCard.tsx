@@ -10,7 +10,7 @@ import { capturePostDestinationOwner, postReferenceId, readPostReference, readPo
 import { FeedAutoplayVideo } from './media/FeedAutoplayVideo.tsx';
 import { DisplayMediaImage } from './ui/DisplayMediaImage.tsx';
 import { PostTakeover } from './PostTakeover.tsx';
-import { color } from '../theme/tokens.ts';
+import { color } from '../theme/tokens.ts'; import { tr } from '../i18n/index.ts';
 
 type ShareTarget = { referenceId: string; legacyPostId?: never } | { referenceId?: never; legacyPostId: string };
 export function postShareTarget(referenceId?: string | null, content?: string | null): ShareTarget | null {
@@ -79,40 +79,40 @@ function CheckedPreview({ target, userId, active = true, cover = false, autoplay
   const selected = media[mediaIndex] ?? media[0];
   if (cover) {
     const first = media[0];
-    return <View style={s.cover} accessibilityLabel={source ? `Shared post by ${source.author}` : 'Shared post'}>
+    return <View style={s.cover} accessibilityLabel={source ? tr('posts.sharedPostBy', { author: source.author }) : tr('posts.sharedPost')}>
       {first ? <MediaPoster item={first} /> : source
         ? <Text style={s.coverText} numberOfLines={3}>{source.text || source.author}</Text>
         : <ImageIcon color={color.mute} size={18} />}
     </View>;
   }
   return <View style={s.card} testID="post-reference-card">
-    <Text style={s.eyebrow}>SHARED POST</Text>
+    <Text style={s.eyebrow}>{tr('posts.sharedPost2')}</Text>
     {state.error ? <>
       <Text style={s.body} accessibilityRole="alert">{state.error}</Text>
-      <Pressable accessibilityRole="button" onPress={() => retry(value => value + 1)}><Text style={s.link}>Retry</Text></Pressable>
-    </> : !state.data ? <ActivityIndicator accessibilityLabel="Checking shared post" />
+      <Pressable accessibilityRole="button" onPress={() => retry(value => value + 1)}><Text style={s.link}>{tr('common.retry')}</Text></Pressable>
+    </> : !state.data ? <ActivityIndicator accessibilityLabel={tr('posts.checkingSharedPost')} />
       : source ? <>
         <Text style={s.label}>{source.author}</Text>
         {source.text ? <Text style={s.body} numberOfLines={8}>{source.text}</Text> : null}
         {selected && <Pressable style={s.poster} accessibilityRole="button"
-          accessibilityLabel={`${selected.type === 'video' ? 'Play shared video' : 'View shared photo'}${media.length > 1 ? ` ${mediaIndex + 1} of ${media.length}` : ''}`}
+          accessibilityLabel={media.length > 1 ? tr(selected.type === 'video' ? 'posts.playSharedVideoOf' : 'posts.viewSharedPhotoOf', { index: mediaIndex + 1, total: media.length }) : selected.type === 'video' ? tr('posts.playSharedVideo') : tr('posts.viewSharedPhoto')}
           onPress={event => { event?.stopPropagation?.(); void open(selected.uri); }}>
           <MediaPoster item={selected} />
           {selected.type === 'video' && autoplay && !opened && <FeedAutoplayVideo key={selected.uri} uri={selected.uri}
             initialPositionMillis={videoPosition.current} onPositionChange={notePosition} />}
         </Pressable>}
         {media.length > 1 && <View style={s.gallery}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Previous attachment" disabled={mediaIndex === 0}
-            onPress={() => { videoPosition.current = 0; setMediaIndex(i => Math.max(0, i - 1)); }}><Text style={s.link}>Previous</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('posts.previousAttachment')} disabled={mediaIndex === 0}
+            onPress={() => { videoPosition.current = 0; setMediaIndex(i => Math.max(0, i - 1)); }}><Text style={s.link}>{tr('posts.previous')}</Text></Pressable>
           <Text style={s.body}>{mediaIndex + 1} / {media.length}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Next attachment" disabled={mediaIndex >= media.length - 1}
-            onPress={() => { videoPosition.current = 0; setMediaIndex(i => Math.min(media.length - 1, i + 1)); }}><Text style={s.link}>Next</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('posts.nextAttachment')} disabled={mediaIndex >= media.length - 1}
+            onPress={() => { videoPosition.current = 0; setMediaIndex(i => Math.min(media.length - 1, i + 1)); }}><Text style={s.link}>{tr('common.next')}</Text></Pressable>
         </View>}
-        <Pressable accessibilityRole="button" accessibilityLabel="Open original post" onPress={event => { event?.stopPropagation?.(); void open(); }}>
-          <Text style={s.link}>Open original post</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('posts.openOriginalPost')} onPress={event => { event?.stopPropagation?.(); void open(); }}>
+          <Text style={s.link}>{tr('posts.openOriginalPost')}</Text>
         </Pressable>
         {opened && <PostTakeover postId={source.postId} initialMediaUri={selectedMedia ?? undefined} authorizedMedia={source.media} initialPositionMillis={videoPosition.current} onPositionChange={notePosition} onClose={() => setOpened(false)} />}
-      </> : <Text style={s.body}>This post is no longer available to you.</Text>}
+      </> : <Text style={s.body}>{tr('posts.thisPostNoLongerAvailable')}</Text>}
   </View>;
 }
 

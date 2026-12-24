@@ -45,7 +45,7 @@ import { isConfigured, apiBase, bearerToken } from '../shared/auth.ts';
 import { readTripJson, sendTripWrite, type ApiWrite } from '../shared/tripApi.ts';
 import type { BookmarkedPlace } from '../../../services/discoveryBookmarks.ts';
 import { groupByTripPlace, tripPlaceIds } from '../../../lib/tripPlaceId.ts';
-import { answerWithin, CHANGE_ANSWER_MS, READ_ANSWER_MS } from '../../../lib/answerWithin.ts';
+import { answerWithin, CHANGE_ANSWER_MS, READ_ANSWER_MS } from '../../../lib/answerWithin.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface ServerSavedPlace {
   id: string; place_id: string | null; place_name: string; place_type: string | null;
@@ -204,7 +204,7 @@ export function isDeleted(place: BookmarkedPlace): boolean {
 }
 
 /** A request that nobody answers. Without an end to the wait, its place could not be changed again. */
-const NO_ANSWER = { state: 'unavailable', detail: 'no answer' } as const;
+const NO_ANSWER = { state: 'unavailable', detail: tr('itinerary.noAnswer') } as const;
 
 function readServer(tripId: string) {
   return answerWithin(READ_ANSWER_MS, () => readTripJson<{ savedPlaces: ServerSavedPlace[] }>(
@@ -372,7 +372,7 @@ async function unsave(ctx: { d: Deps; account: string }, tripId: string, place: 
     return { state: 'failed', detail };
   };
   const read = await readServer(tripId);
-  if (read.state !== 'ok') return rollback(read.state === 'unavailable' ? read.detail : 'not signed in');
+  if (read.state !== 'ok') return rollback(read.state === 'unavailable' ? read.detail : tr('itinerary.notSignedIn'));
   const own = read.data.savedPlaces.filter((r) => r.user_id === ctx.account && r.place_id !== null && ids.includes(r.place_id));
   const w = await deleteEntries(tripId, own.map((r) => r.id));
   if (w.state !== 'done') return rollback(w.detail);

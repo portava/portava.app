@@ -22,7 +22,7 @@ import {
 import { router } from 'expo-router';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
 import { useSession } from '../../src/context/SessionContext';
-import { adminGet, adminPost } from '../../src/services/adminApi'; import { PROVIDER_ANSWER_MS } from '../../src/lib/answerWithin';
+import { adminGet, adminPost } from '../../src/services/adminApi'; import { PROVIDER_ANSWER_MS } from '../../src/lib/answerWithin'; import { formatDateTime } from '../../src/i18n/index.ts';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -89,7 +89,7 @@ function fmtCategory(cat: string): string {
 
 function fmtDate(iso: string | null): string {
   if (!iso) return '—';
-  return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  return formatDateTime(iso, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
 // ── Reseed banner ─────────────────────────────────────────────────────────────

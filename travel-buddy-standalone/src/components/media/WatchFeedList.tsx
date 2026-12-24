@@ -48,9 +48,9 @@ import { useWatchStamp } from '../../hooks/useWatchStamp.ts';
 import type { MediaFeedItem } from '../../types/media.ts';
 import { color, radius, avatar, dot} from '../../theme/tokens.ts';
 import { usePlanPicker } from '../PlanPickerController.tsx';
-import { Share } from 'react-native';
+import { Share } from 'react-native'; import { tr } from '../../i18n/index.ts';
 import { isPrivateMediaRefOf } from '../../services/playbackUri.ts';
-import { hydratedMediaSource } from '../../services/mediaRequestSource.ts';
+import { hydratedMediaSource } from '../../services/mediaRequestSource.ts'; import { ltrBox } from '../../i18n/direction.ts'; import { forwardChevron, isRTL, withoutMarks } from '../../i18n/index.ts';
 
 const { height: SCREEN_H, width: SCREEN_W } = Dimensions.get('window');
 const MUTE_KEY = 'media:muted';
@@ -220,7 +220,7 @@ const CellWrapper = React.memo(function CellWrapper({
     openPlanPicker({
       id: item.place?.id ?? item.id,
       type: 'place',
-      title: item.place?.name ?? (item.caption.slice(0, 60) || 'Video'),
+      title: item.place?.name ?? (item.caption.slice(0, 60) || withoutMarks(tr('media.video'))),
       city: item.place?.city ?? undefined,
       locationName: locationParts.join(', ') || undefined,
     });
@@ -228,9 +228,9 @@ const CellWrapper = React.memo(function CellWrapper({
 
   const handleShareTelegraph = useCallback(() => {
     Share.share({
-      message: item.caption
-        ? `${item.caption} — via Portava`
-        : 'Check this out on Portava!',
+      message: withoutMarks(item.caption
+        ? tr('system.shareCaption', { caption: item.caption })
+        : tr('system.shareThis')),
     }).catch(() => {});
   }, [item.caption]);
 
@@ -283,8 +283,8 @@ const CellWrapper = React.memo(function CellWrapper({
   const routeItPan = useMemo(
     () =>
       Gesture.Pan()
-        // Only activate after 60+ px of rightward horizontal movement
-        .activeOffsetX([60, 99999])
+        // Only activate after 60+ px of rightward horizontal movement (leftward where text runs right to left)
+        .activeOffsetX(isRTL() ? -60 : [60, 99999])
         // Fail if vertical drift exceeds ±15 px — keeps vertical scroll intact
         .failOffsetY([-15, 15])
         .runOnJS(true)
@@ -392,8 +392,8 @@ const CellWrapper = React.memo(function CellWrapper({
         <View ref={videoControl} style={StyleSheet.absoluteFill}
           accessible={isActive && !showRadialMenu}
           accessibilityRole="button"
-          accessibilityLabel={userPaused ? 'Play video' : 'Pause video'}
-          accessibilityActions={[{name:'activate'}, {name:'showMenu', label:'Video actions'}]}
+          accessibilityLabel={userPaused ? tr('media.playVideo') : tr('media.pauseVideo')}
+          accessibilityActions={[{name:'activate'}, {name:'showMenu', label:tr('media.videoActions')}]}
           onAccessibilityAction={({nativeEvent}) => {
             if (!isActive || showRadialMenu) return;
             if (nativeEvent.actionName === 'activate') toggleVideo();
@@ -424,9 +424,9 @@ const CellWrapper = React.memo(function CellWrapper({
           style={[s.progressHitArea, isScrubbing && s.progressHitAreaActive]}
           accessible={isActive && !showRadialMenu}
           accessibilityRole="adjustable"
-          accessibilityLabel="Video position"
+          accessibilityLabel={tr('media.videoPosition')}
           accessibilityValue={{ min: 0, max: 100, now: Math.round(displayProgress * 100) }}
-          accessibilityActions={[{ name: 'increment', label: 'Forward 10 seconds' }, { name: 'decrement', label: 'Back 10 seconds' }]}
+          accessibilityActions={[{ name: 'increment', label: tr('media.forward10Seconds') }, { name: 'decrement', label: tr('media.back10Seconds') }]}
           onAccessibilityAction={({ nativeEvent }) => {
             const duration = durationMsRef.current;
             const video = cellVideoHandle.current?.videoRef.current;
@@ -438,7 +438,7 @@ const CellWrapper = React.memo(function CellWrapper({
             void video.setPositionAsync(position).catch(() => {});
           }}
         >
-          <View style={[s.progressTrack, isScrubbing && s.progressTrackActive]}>
+          <View style={[s.progressTrack, isScrubbing && s.progressTrackActive, ltrBox()]}>{/* a video plays from left to right in every language, and the finger's x is counted from the left */}
             <View
               style={[
                 s.progressFill,
@@ -450,7 +450,7 @@ const CellWrapper = React.memo(function CellWrapper({
               <View
                 style={[
                   s.scrubHandle,
-                  { left: displayProgress * SCREEN_W - 6 },
+                  { left: displayProgress * SCREEN_W - 6 }, // rtl-ok: on the ltr track
                 ]}
               />
             ) : null}
@@ -476,8 +476,8 @@ const CellWrapper = React.memo(function CellWrapper({
         style={[s.swipeHint, { opacity: swipeHintOpacity }]}
         pointerEvents="none"
       >
-        <Text style={s.swipeHintArrow}>›</Text>
-        <Text style={s.swipeHintLabel}>Route It</Text>
+        <Text style={s.swipeHintArrow}>{forwardChevron()}</Text>
+        <Text style={s.swipeHintLabel}>{tr('media.routeIt')}</Text>
       </Animated.View>
 
       {/* ── Route It place sheet ───────────────────────────────── */}
@@ -690,7 +690,7 @@ export function WatchFeedList({
         style={[s.muteBtn, { top: insets.top + 60 }]}
         onPress={toggleMute}
         accessibilityRole="button"
-        accessibilityLabel={isMuted ? 'Unmute' : 'Mute'}
+        accessibilityLabel={isMuted ? tr('media.soundOn') : tr('media.soundOff')}
         hitSlop={8}
       >
         {isMuted
@@ -779,7 +779,7 @@ const s = StyleSheet.create({
   // ── Mute button ───────────────────────────────────────────────────────────
   muteBtn: {
     position: 'absolute',
-    right: 16,
+    end: 16,
     width: avatar.s36, height: avatar.s36,
     borderRadius: avatar.s36 / 2,
     backgroundColor: 'rgba(17,17,15,0.55)',
@@ -791,7 +791,7 @@ const s = StyleSheet.create({
   // ── Swipe-right hint arrow ────────────────────────────────────────────────
   swipeHint: {
     position: 'absolute',
-    right: 68,   // just left of the right-rail action buttons
+    end: 68,   // just left of the right-rail action buttons
     top: '50%',
     flexDirection: 'row',
     alignItems: 'center',
@@ -828,10 +828,10 @@ const s = StyleSheet.create({
 
 function TapToPlayBadge() {
   return (
-    <View style={s.pauseIndicator} pointerEvents="none" testID="watch-tap-to-play" accessible accessibilityLabel="Tap to play">
+    <View style={s.pauseIndicator} pointerEvents="none" testID="watch-tap-to-play" accessible accessibilityLabel={tr('media.tapToPlay')}>
       <View style={tapToPlayStyles.badge}>
         <Play size={26} color="#fff" fill="#fff" />
-        <Text style={tapToPlayStyles.label}>Tap to play</Text>
+        <Text style={tapToPlayStyles.label}>{tr('media.tapToPlay')}</Text>
       </View>
     </View>
   );

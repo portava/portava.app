@@ -7,16 +7,16 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { Phone, PhoneMissed, PhoneOff, Video } from 'lucide-react-native';
-import { color, radius, space, type as t } from '../../theme/tokens.ts';
+import { color, radius, space, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 export type CallHistorySubtype =
   | 'call_ended' | 'call_missed' | 'call_declined' | 'call_canceled' | 'call_failed';
 
 export function CallHistoryMessage({
-  subtype, body, mine, onCallBack,
+  subtype, body, kind, mine, onCallBack,
 }: {
   subtype: string;
-  body: string | null;
+  body: string | null; /** The server's word, beside a line it wrote in the reader's language. Absent from older servers, whose lines are English. */ kind?: 'voice' | 'video' | null;
   /** True when the viewer started the call (sender of the system line). */
   mine: boolean;
   /**
@@ -25,9 +25,9 @@ export function CallHistoryMessage({
    */
   onCallBack?: (type: 'voice' | 'video') => void;
 }) {
-  const label = body && body.trim().length > 0 ? body : 'Call';
+  const label = body && body.trim().length > 0 ? body : tr('calls.call');
   const isMissed = subtype === 'call_missed';
-  const isVideo = /video/i.test(label);
+  const isVideo = kind ? kind === 'video' : /video/i.test(label);
   const missedForViewer = isMissed && !mine;
   const Icon = missedForViewer ? PhoneMissed
     : subtype === 'call_declined' || subtype === 'call_canceled' || subtype === 'call_failed' ? PhoneOff
@@ -45,11 +45,11 @@ export function CallHistoryMessage({
           style={s.callBackBtn}
           onPress={() => onCallBack(isVideo ? 'video' : 'voice')}
           accessibilityRole="button"
-          accessibilityLabel="Call back"
+          accessibilityLabel={tr('calls.callBack')}
           hitSlop={6}
         >
           {isVideo ? <Video size={12} color={color.signal} /> : <Phone size={12} color={color.signal} />}
-          <Text style={s.callBackText}>Call back</Text>
+          <Text style={s.callBackText}>{tr('calls.callBack')}</Text>
         </Pressable>
       ) : null}
     </View>

@@ -2,7 +2,7 @@ import React from 'react';
 import { Pressable, StyleSheet, View, type PanResponderInstance } from 'react-native';
 import { ChevronDown, ChevronUp, Eye, EyeOff, GripVertical } from 'lucide-react-native';
 import { PP } from '../../theme/passportTokens.ts';
-import { NON_HIDEABLE_SECTIONS, SECTION_LABELS, type PassportSectionKey } from './passportSections.ts';
+import { NON_HIDEABLE_SECTIONS, SECTION_LABELS, type PassportSectionKey } from './passportSections.ts'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   section: PassportSectionKey;
@@ -31,7 +31,7 @@ export function PassportSectionControls({
           style={styles.button}
           disabled={locked || dragging}
           onPress={onToggle}
-          accessibilityLabel={hidden ? `Show ${label}` : `Hide ${label}`}
+          accessibilityLabel={hidden ? tr('passport.show', { label }) : tr('passport.hide', { label })}
           accessibilityRole="button"
         >
           <VisibilityIcon size={18} color={PP.inkMuted} />
@@ -47,8 +47,8 @@ export function PassportSectionControls({
             style={styles.button}
             disabled={disabled}
             accessibilityRole="button"
-            accessibilityLabel={`Move ${label} ${direction === -1 ? 'up' : 'down'}`}
-            accessibilityValue={{ text: `${index + 1} of ${count}` }}
+            accessibilityLabel={direction === -1 ? tr('passport.moveUp', { label }) : tr('passport.moveDown', { label })}
+            accessibilityValue={{ text: tr('passport.of', { index: index + 1, count }) }}
             onPress={() => onMove(direction)}
           >
             <Arrow size={18} color={disabled ? PP.borderLight : PP.ink} />

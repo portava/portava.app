@@ -33,7 +33,7 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
-import { AlertTriangle, HelpCircle, CheckCircle2, CloudOff } from 'lucide-react-native';
+import { AlertTriangle, CheckCircle2, CloudOff } from 'lucide-react-native'; import { HelpCircle } from '../../../components/icons/directional.tsx';
 
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
 import {
@@ -43,7 +43,7 @@ import {
   consistencyProblems,
   consistencyUnchecked,
   type FeasibilityRead,
-} from './tripFeasibility.ts';
+} from './tripFeasibility.ts'; import { tr } from '../../../i18n/index.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts';
 
 interface Props {
   tripId: string;
@@ -61,7 +61,7 @@ export function TripFeasibilityCard({ tripId, load = fetchTripFeasibility }: Pro
     } catch (e: any) {
       // fetchTripFeasibility does not throw, but an unexpected throw must not
       // become "off" — that is the collapse this whole pass removed.
-      setRead({ state: 'unavailable', detail: String(e?.message ?? 'unexpected error') });
+      setRead({ state: 'unavailable', detail: failedRequestText(e) });
     }
   }, [tripId, load]);
 
@@ -85,9 +85,9 @@ export function TripFeasibilityCard({ tripId, load = fetchTripFeasibility }: Pro
         <View style={s.row}>
           <CloudOff size={16} color={color.mute} />
           <View style={{ flex: 1 }}>
-            <Text style={s.title}>Schedule check unavailable</Text>
+            <Text style={s.title}>{tr('tripPayments.scheduleCheckUnavailable')}</Text>
             <Text style={s.detail}>
-              We couldn&apos;t check whether this trip&apos;s timings work. This is not a sign that they do.
+              {tr('tripPayments.weCouldntCheckWhetherTripsTimingsWork')}
             </Text>
           </View>
         </View>
@@ -121,7 +121,7 @@ export function TripFeasibilityCard({ tripId, load = fetchTripFeasibility }: Pro
 
           {infeasible && report.offendingHopIndex !== null && (
             <Text style={s.detail}>
-              The tightest hop is #{report.offendingHopIndex + 1} of {report.evaluatedHops}.
+              {tr('tripPayments.theTightestHop', { offendingHopIndex: report.offendingHopIndex + 1, evaluatedHops: report.evaluatedHops })}
             </Text>
           )}
 
@@ -137,8 +137,8 @@ export function TripFeasibilityCard({ tripId, load = fetchTripFeasibility }: Pro
             // Stated, not shouted. A green tick here would be claiming that
             // three of §7.4's four checks are all four of them.
             <Text style={s.detail} testID="consistency-unchecked">
-              {consistencyUnchecked(report)} consistency check
-              {consistencyUnchecked(report) === 1 ? '' : 's'} could not be run.
+              {tr('tripPayments.consistencyChecksCouldNotRun', { count: consistencyUnchecked(report) })
+}
             </Text>
           )}
 
@@ -146,9 +146,9 @@ export function TripFeasibilityCard({ tripId, load = fetchTripFeasibility }: Pro
             // A dangling place id is a data defect, and it changes what the
             // verdict is worth: those hops were not checked at all.
             <Text style={s.detail}>
-              {report.unresolvedPlaceIds.length} commitment
-              {report.unresolvedPlaceIds.length === 1 ? '' : 's'} point at a place we can&apos;t find, so
-              {report.unresolvedPlaceIds.length === 1 ? ' it was' : ' they were'} not checked.
+              {tr('tripPayments.commitmentsPointPlaceWeCantFindSo', { count: report.unresolvedPlaceIds.length })
+
+}
             </Text>
           )}
         </View>

@@ -10,7 +10,7 @@ import { View, Text, StyleSheet } from 'react-native';
 import { color, radius, space, dot } from '../../../theme/tokens.ts';
 import type { FreshnessClass } from '../types/media.ts';
 import { FRESHNESS_COLOR } from '../state/stateColors.ts';
-import { freshnessClassLabel, relativeAgeLabel } from '../state/freshness.ts';
+import { freshnessClassLabel, relativeAgeLabel } from '../state/freshness.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface FreshnessBadgeProps {
   freshness: FreshnessClass;
@@ -25,7 +25,7 @@ export function FreshnessBadge({ freshness, ageMinutes, label }: FreshnessBadgeP
   const rel = relativeAgeLabel(ageMinutes);
   const text = label?.trim() || (rel ? rel : freshnessClassLabel(freshness));
   return (
-    <View style={styles.wrap} accessibilityLabel={`Updated ${text}`}>
+    <View style={styles.wrap} accessibilityLabel={tr('media.updated2', { text })}>
       <View style={[styles.dot, { backgroundColor: dotColor }]} />
       <Text style={styles.text} numberOfLines={1}>
         {text}

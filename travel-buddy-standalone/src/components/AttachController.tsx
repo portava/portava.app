@@ -7,7 +7,7 @@ import { X, Check, Plus, Search, MapPin } from 'lucide-react-native';
 import type { AttachSource, AttachTarget, AttachTargetType } from '../types/models.ts';
 import { useAttachments } from '../context/AttachmentStore.tsx';
 import { attachTripTargets, attachPlanTargets, TRIP_GROUP_LABEL, PLAN_GROUP_LABEL } from '../data/attachTargets.ts';
-import { color, space, radius, type as t, shadow, layout, avatar } from '../theme/tokens.ts';
+import { color, space, radius, type as t, shadow, layout, avatar } from '../theme/tokens.ts'; import { tr } from '../i18n/index.ts';
 
 /**
  * Attach controller. Wrap the app once; any card calls useAttach().open(source, kind)
@@ -51,14 +51,14 @@ export function AttachControllerProvider({ children }: { children: React.ReactNo
 
   async function attachTo(target: AttachTarget) {
     if (!source) return;
-    if (isAttached(source.id, target.id)) { showToast('Already added to ' + target.title); setOpen(false); return; }
+    if (isAttached(source.id, target.id)) { showToast(tr('ui.alreadyAddedTo', { title: target.title })); setOpen(false); return; }
     setBusyId(target.id); setError(null);
     try {
       await createAttachment(source, target);
       setOpen(false);
-      showToast(`Added to ${target.title}`);
+      showToast(tr('ui.addedTo', { title: target.title }));
     } catch {
-      setError('Couldn’t add — please try again.');
+      setError(tr('ui.couldntAddPleaseTryAgain'));
     } finally {
       setBusyId(null);
     }
@@ -73,7 +73,7 @@ export function AttachControllerProvider({ children }: { children: React.ReactNo
         <View style={[s.sheet, { paddingBottom: insets.bottom + space.lg }]}>
           <View style={s.grab} />
           <View style={s.head}>
-            <Text style={s.title}>{kind === 'trip' ? 'Add to Trip' : 'Add to Plan'}</Text>
+            <Text style={s.title}>{kind === 'trip' ? tr('ui.addToTrip') : tr('ui.addToPlan')}</Text>
             <View style={{ flex: 1 }} />
             <Pressable onPress={() => setOpen(false)} hitSlop={layout.hitSlop} style={s.x}><X size={18} color={color.ink} /></Pressable>
           </View>
@@ -85,7 +85,7 @@ export function AttachControllerProvider({ children }: { children: React.ReactNo
               <View style={{ flex: 1 }}>
                 <Text style={s.previewTitle} numberOfLines={1}>{source.title}</Text>
                 <Text style={s.previewMeta} numberOfLines={1}>
-                  {[source.category, source.city].filter(Boolean).join(' · ') || 'Item'}
+                  {[source.category, source.city].filter(Boolean).join(' · ') || tr('ui.item')}
                 </Text>
               </View>
             </View>
@@ -95,7 +95,7 @@ export function AttachControllerProvider({ children }: { children: React.ReactNo
           {targets.length > 4 ? (
             <View style={s.search}>
               <Search size={16} color={color.faint} />
-              <Text style={s.searchPlaceholder}>{query || `Search ${kind === 'trip' ? 'trips' : 'plans'}…`}</Text>
+              <Text style={s.searchPlaceholder}>{query || (kind === 'trip' ? tr('ui.searchTrips') : tr('ui.searchPlans'))}</Text>
             </View>
           ) : null}
 
@@ -116,7 +116,7 @@ export function AttachControllerProvider({ children }: { children: React.ReactNo
                         {target.subtitle ? <Text style={s.rowSub} numberOfLines={1}>{target.subtitle}</Text> : null}
                       </View>
                       {busy ? <ActivityIndicator size="small" color={color.signal} />
-                        : already ? <View style={s.added}><Check size={13} color={color.success} /><Text style={s.addedText}>Added</Text></View>
+                        : already ? <View style={s.added}><Check size={13} color={color.success} /><Text style={s.addedText}>{tr('ui.added')}</Text></View>
                         : <Plus size={18} color={color.signal} />}
                     </Pressable>
                   );
@@ -127,7 +127,7 @@ export function AttachControllerProvider({ children }: { children: React.ReactNo
             {/* create new */}
             <Pressable style={({ pressed }) => [s.createRow, pressed && { opacity: layout.pressedOpacity }]} onPress={() => closeThenNavigate(() => setOpen(false), '/trip/new')}>
               <View style={s.createIcon}><Plus size={18} color={color.onInk} /></View>
-              <Text style={s.createText}>{kind === 'trip' ? 'Create New Trip' : 'Create New Plan'}</Text>
+              <Text style={s.createText}>{kind === 'trip' ? tr('ui.createNewTrip') : tr('ui.createNewPlan')}</Text>
             </Pressable>
           </ScrollView>
         </View>

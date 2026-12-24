@@ -1,13 +1,13 @@
 /** A single deadline for token acquisition, fetch and response decoding.
  * Race each stage because native work does not always honor AbortSignal. */
 export function requestDeadline(timeoutMs: number, outer?: AbortSignal) {
-  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new RangeError('Invalid request deadline');
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new RangeError('Invalid request deadline'); // i18n-ignore: for developers
   const controller = new AbortController();
   const endsAt = Date.now() + timeoutMs;
   let cancelled = false;
-  const timeout = () => Object.assign(new Error('Request timed out. Try again.'), { name: 'TimeoutError' });
+  const timeout = () => Object.assign(new Error(tr('ui.requestTimedOutTryAgain')), { name: 'TimeoutError' });
   const failure = () => cancelled
-    ? Object.assign(new Error('Request cancelled.'), { name: 'AbortError' }) : timeout();
+    ? Object.assign(new Error(tr('ui.requestCancelled')), { name: 'AbortError' }) : timeout();
   const cancel = () => { cancelled = true; controller.abort(); };
   if (outer?.aborted) cancel();
   else outer?.addEventListener('abort', cancel, { once: true });
@@ -28,3 +28,5 @@ export function requestDeadline(timeoutMs: number, outer?: AbortSignal) {
     dispose() { clearTimeout(timer); outer?.removeEventListener('abort', cancel); },
   };
 }
+
+import { tr } from '../i18n/index.ts';

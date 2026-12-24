@@ -44,7 +44,7 @@ import { MediaCaptionControls } from '../media/MediaCaptionControls.tsx';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext.tsx';
 import { useAdaptivePlayback } from '../../hooks/useAdaptivePlayback.ts';
 import { MediaDubbingSession, useMediaDubbingSession } from '../media/MediaDubbingSession.tsx';
-import { useSession } from '../../context/SessionContext.tsx';
+import { useSession } from '../../context/SessionContext.tsx'; import { ltrBox } from '../../i18n/direction.ts'; import { tr, ltrText } from '../../i18n/index.ts';
 
 export interface SharedVideoPlayerProps {
   uri: string;
@@ -234,13 +234,13 @@ function SharedVideoSession({
       // before moving it; restart the replacement at the last observed position.
       // An already paused view needs no additional native command. The old
       // decoder is still unmounted before the replacement view is attached.
-      if (isPlaying) await Promise.race([target?.pauseAsync(), new Promise<never>((_resolve, reject) => { timeout = setTimeout(() => reject(new Error('Video controls timed out')), 2000); })]);
+      if (isPlaying) await Promise.race([target?.pauseAsync(), new Promise<never>((_resolve, reject) => { timeout = setTimeout(() => reject(new Error('Video controls timed out')), 2000); })]); // i18n-ignore: caught below, never shown
       if (!isCurrentPlayback() || videoRef.current !== target) return;
       pendingResume.current = position.current;
       setResumeStatus({ positionMillis: position.current });
       setFullscreen(next);
     } catch {
-      if (isCurrentPlayback()) setViewError('Couldn’t change the video view. Try again.');
+      if (isCurrentPlayback()) setViewError(tr('media.couldntChangeVideoViewTryAgain'));
     } finally { if (timeout) clearTimeout(timeout); switching.current = false; }
   }, [isCurrentPlayback, isPlaying, fullscreenOnly, onClose]);
 
@@ -261,14 +261,14 @@ function SharedVideoSession({
       // after loaded metadata and hold autoplay/status-zero callbacks until it
       // resolves. Native applies the initial status as part of loading.
       if (Platform.OS === 'web' && expected !== null) {
-        await Promise.race([target.setPositionAsync(expected), new Promise<never>((_resolve, reject) => { timeout = setTimeout(() => reject(new Error('Seek timed out')), 2000); })]);
+        await Promise.race([target.setPositionAsync(expected), new Promise<never>((_resolve, reject) => { timeout = setTimeout(() => reject(new Error('Seek timed out')), 2000); })]); // i18n-ignore: caught below, never shown
       }
       if (!isCurrentPlayback() || videoRef.current !== target || pendingResume.current !== expected) return;
       pendingResume.current = null;
       setResumeStatus({});
       setViewError(null);
     } catch {
-      if (isCurrentPlayback() && videoRef.current === target) setViewError('Couldn’t restore playback position. Retry.');
+      if (isCurrentPlayback() && videoRef.current === target) setViewError(tr('media.couldntRestorePlaybackPositionRetry'));
     } finally { if (timeout) clearTimeout(timeout); }
   }, [isCurrentPlayback]);
 
@@ -276,14 +276,14 @@ function SharedVideoSession({
     if (!isCurrentPlayback()) return;
     const target = videoRef.current;
     try { await target?.setPositionAsync(Math.max(0, Math.min(progress.duration, value))); }
-    catch { if (isCurrentPlayback() && videoRef.current === target) setViewError('Couldn’t seek. Try again.'); }
+    catch { if (isCurrentPlayback() && videoRef.current === target) setViewError(tr('media.couldntSeekTryAgain')); }
   }, [progress.duration, isCurrentPlayback]);
 
   function frame(content: React.ReactNode) {
     if (!fullscreen || !activity.active) return content;
     return <View style={[s.container, style]}><Modal visible animationType="fade" presentationStyle="fullScreen" supportedOrientations={['portrait', 'landscape']} onRequestClose={() => void changeFullscreen(false)}>
       <SafeAreaView style={s.fullscreenRoot} accessibilityViewIsModal>
-        <View style={s.fullscreenHeader}><Text style={s.fullscreenTitle}>Video</Text><Pressable accessibilityRole="button" accessibilityLabel="Close full-screen video" style={s.closeBtn} onPress={() => void changeFullscreen(false)}><X color="#fff" size={26} /></Pressable></View>
+        <View style={s.fullscreenHeader}><Text style={s.fullscreenTitle}>{tr('media.video')}</Text><Pressable accessibilityRole="button" accessibilityLabel={tr('media.closeFullScreenVideo')} style={s.closeBtn} onPress={() => void changeFullscreen(false)}><X color="#fff" size={26} /></Pressable></View>
         {content}
       </SafeAreaView>
     </Modal></View>;
@@ -292,7 +292,7 @@ function SharedVideoSession({
   if (hasError || unresolvable) {
     return frame(
       <View style={[s.container, s.error, style]}>
-        <Text style={s.errorText}>Video unavailable</Text>
+        <Text style={s.errorText}>{tr('media.videoUnavailable')}</Text>
       </View>
     );
   }
@@ -340,9 +340,9 @@ function SharedVideoSession({
       ) : null}
 
       {/* Tap anywhere to play/pause */}
-      <Pressable style={StyleSheet.absoluteFill} onPress={togglePlay} disabled={waitingForWebResume} accessibilityState={{ disabled: waitingForWebResume }} accessibilityRole="button" accessibilityLabel={isPlaying ? 'Pause video' : 'Play video'} />
+      <Pressable style={StyleSheet.absoluteFill} onPress={togglePlay} disabled={waitingForWebResume} accessibilityState={{ disabled: waitingForWebResume }} accessibilityRole="button" accessibilityLabel={isPlaying ? tr('media.pauseVideo') : tr('media.playVideo')} />
 
-      {/* Play overlay when paused; while the source is still being signed, a loading state over the poster */}{sourceState.state === 'resolving' ? (<View style={s.playOverlay} pointerEvents="none"><ActivityIndicator testID="video-resolving" accessibilityLabel="Loading video" color="#fff" /></View>) : null}
+      {/* Play overlay when paused; while the source is still being signed, a loading state over the poster */}{sourceState.state === 'resolving' ? (<View style={s.playOverlay} pointerEvents="none"><ActivityIndicator testID="video-resolving" accessibilityLabel={tr('media.loadingVideo')} color="#fff" /></View>) : null}
       {!isPlaying && sourceState.state === 'ready' && (
         <View style={s.playOverlay} pointerEvents="none">
           <View style={s.playBtn}>
@@ -356,7 +356,7 @@ function SharedVideoSession({
         style={[s.muteBtn, fullscreen && { bottom: 100 }]}
         onPress={toggleMute}
         accessibilityRole="button"
-        accessibilityLabel={isMuted ? 'Unmute' : 'Mute'}
+        accessibilityLabel={isMuted ? tr('media.soundOn') : tr('media.soundOff')}
         hitSlop={8}
       >
         {isMuted ? (
@@ -365,14 +365,14 @@ function SharedVideoSession({
           <Volume2 size={18} color="#fff" />
         )}
       </Pressable>
-      {!fullscreen && <Pressable style={s.expandBtn} onPress={onRequestFullscreen ?? (() => void changeFullscreen(true))} accessibilityRole="button" accessibilityLabel="View video full screen"><Maximize2 size={22} color="#fff" /></Pressable>}
-      {fullscreen && progress.duration > 0 ? <View style={s.seekBar}>
-        <Text style={s.time}>{formatTime(progress.position)} / {formatTime(progress.duration)}</Text>
-        <Slider testID="fullscreen-video-seek" accessibilityLabel="Video position" minimumValue={0} maximumValue={progress.duration} value={progress.position} onSlidingComplete={seek} minimumTrackTintColor="#fff" maximumTrackTintColor="#777" thumbTintColor="#fff" />
+      {!fullscreen && <Pressable style={s.expandBtn} onPress={onRequestFullscreen ?? (() => void changeFullscreen(true))} accessibilityRole="button" accessibilityLabel={tr('media.viewVideoFullScreen')}><Maximize2 size={22} color="#fff" /></Pressable>}
+      {fullscreen && progress.duration > 0 ? <View style={[s.seekBar, ltrBox()]}>{/* a video plays from left to right in every language */}
+        <Text style={s.time}>{ltrText(`${formatTime(progress.position)} / ${formatTime(progress.duration)}`)}</Text>
+        <Slider testID="fullscreen-video-seek" accessibilityLabel={tr('media.videoPosition')} minimumValue={0} maximumValue={progress.duration} value={progress.position} onSlidingComplete={seek} minimumTrackTintColor="#fff" maximumTrackTintColor="#777" thumbTintColor="#fff" />
       </View> : null}
       {viewError ? <Text accessibilityRole="alert" style={s.audioError}>{viewError}</Text> : null}
-      {viewError && pendingResume.current !== null ? <Pressable accessibilityRole="button" accessibilityLabel="Retry playback position" onPress={() => void restorePosition()} style={s.resumeRetry}><Text style={s.textRetry}>Retry playback position</Text></Pressable> : null}
-      {audioError ? <Text accessibilityRole="alert" style={s.audioError}>Sound could not be changed. Try again.</Text> : null}
+      {viewError && pendingResume.current !== null ? <Pressable accessibilityRole="button" accessibilityLabel={tr('media.retryPlaybackPosition')} onPress={() => void restorePosition()} style={s.resumeRetry}><Text style={s.textRetry}>{tr('media.retryPlaybackPosition')}</Text></Pressable> : null}
+      {audioError ? <Text accessibilityRole="alert" style={s.audioError}>{tr('media.soundCouldNotChangedTryAgain')}</Text> : null}
       <MediaCaptionControls source={captionSource ?? uri} status={captionStatus?.version === playbackVersion ? captionStatus.status : null} onSourceChanged={dubbing.invalidate} />
       <MediaDubbingSession session={dubbing} />
     </View>
@@ -388,7 +388,7 @@ const s = StyleSheet.create({
   fullscreenTitle: { color: '#fff', fontSize: 16 },
   closeBtn: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   fullscreenPlayer: { flex: 1, borderRadius: 0, backgroundColor: '#000' },
-  expandBtn: { position: 'absolute', top: 10, right: 10, width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, backgroundColor: 'rgba(0,0,0,0.65)', alignItems: 'center', justifyContent: 'center' },
+  expandBtn: { position: 'absolute', top: 10, end: 10, width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, backgroundColor: 'rgba(0,0,0,0.65)', alignItems: 'center', justifyContent: 'center' },
   seekBar: { position: 'absolute', bottom: 12, left: 16, right: 16, padding: 8, borderRadius: 12, backgroundColor: 'rgba(0,0,0,0.7)' },
   time: { color: '#fff', fontSize: 13 },
   container: {
@@ -421,7 +421,7 @@ const s = StyleSheet.create({
   muteBtn: {
     position: 'absolute',
     bottom: 10,
-    right: 10,
+    end: 10,
     width: avatar.s32, height: avatar.s32,
     borderRadius: avatar.s32 / 2,
     backgroundColor: 'rgba(17,17,15,0.55)',

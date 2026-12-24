@@ -21,14 +21,14 @@
  * believed the state would redraw the defect against an old server, so an
  * affirmative state is honoured only when the verdict and the gate agree.
  *
- * ── NO IMPORTS ───────────────────────────────────────────────────────────────
- * Not one, not even a type. `artifacts/api-server/src/test/
+ * ── NOTHING IMPORTED BUT THE TEXTS (src/i18n, which loads no React) ──────────
+ * Not even a type. `artifacts/api-server/src/test/
  * layoverGateFailClosed.test.ts` imports this file to derive both cards from
- * the server's real payload, for every verdict value; an import here would
- * drag the app's module graph into the API's test program.
+ * the server's real payload, for every verdict value; another import here
+ * would drag the app's module graph into the API's test program.
  */
 
-/** The server's `LeaveAdvice["verdict"]` union, restated because this file imports nothing. */
+/** The server's `LeaveAdvice["verdict"]` union, restated because this file imports no service. */
 export type LeaveVerdict = 'yes' | 'tight' | 'no' | 'entry_unverified' | 'stay_airside';
 
 /**
@@ -48,14 +48,14 @@ export interface VerdictCopy {
 }
 
 export const VERDICT_COPY: Record<LeaveVerdict, VerdictCopy> = {
-  yes:              { label: 'Yes — you have time',              badge: 'You can go out',     tone: 'affirm' },
-  tight:            { label: 'Tight — stay close',               badge: 'Tight — stay close', tone: 'caution' },
-  no:               { label: 'No — stay airside',                badge: 'Airport only',       tone: 'refuse' },
+  yes:              { label: tr('layover.yesYouHaveTime'),              badge: tr('layover.youCanGoOut'),     tone: 'affirm' },
+  tight:            { label: tr('layover.tightStayClose'),               badge: tr('layover.tightStayClose'), tone: 'caution' },
+  no:               { label: tr('layover.noStayAirside'),                badge: tr('layover.airportOnly'),       tone: 'refuse' },
   // Not a time verdict. The clock allows the trip; what we could not confirm is
   // that this passport may enter this country. Cautionary rather than a
   // refusal, because it is an unknown and not a no.
-  entry_unverified: { label: 'Time is fine — entry unconfirmed', badge: 'Entry unconfirmed',  tone: 'caution' },
-  stay_airside:     { label: 'Staying in — good call',           badge: 'Airport only',       tone: 'staying' },
+  entry_unverified: { label: tr('layover.timeFineEntryUnconfirmed'), badge: tr('layover.entryUnconfirmed'),  tone: 'caution' },
+  stay_airside:     { label: tr('layover.stayingInGoodCall'),           badge: tr('layover.airportOnly'),       tone: 'staying' },
 };
 
 /**
@@ -63,8 +63,8 @@ export const VERDICT_COPY: Record<LeaveVerdict, VerdictCopy> = {
  * it says so: an unknown verdict is the one thing that must never be green.
  */
 export const UNKNOWN_VERDICT_COPY: VerdictCopy & { tone: 'caution' } = {
-  label: 'We could not confirm this — check before you leave',
-  badge: 'Not confirmed',
+  label: tr('layover.weCouldNotConfirmCheckBeforeLeave'),
+  badge: tr('layover.notConfirmed'),
   tone: 'caution',
 };
 
@@ -91,12 +91,12 @@ export interface LandsideBadge {
 
 /** States that are about WHERE the traveller is in the journey, not about whether they may leave. */
 const JOURNEY_STATE_COPY: Record<string, LandsideBadge> = {
-  RETURN_SOON: { label: 'Head back soon', tone: 'return' },
-  RETURN_NOW:  { label: 'Head back now', tone: 'return' },
-  RETURNING:   { label: 'Returning to the airport', tone: 'return' },
-  COMPLETED:   { label: 'Completed', tone: 'done' },
-  CANCELLED:   { label: 'Ended', tone: 'done' },
-  EXPIRED:     { label: 'Ended', tone: 'done' },
+  RETURN_SOON: { label: tr('layover.headBackSoon'), tone: 'return' },
+  RETURN_NOW:  { label: tr('layover.headBackNow'), tone: 'return' },
+  RETURNING:   { label: tr('layover.returningToTheAirport'), tone: 'return' },
+  COMPLETED:   { label: tr('layover.completed'), tone: 'done' },
+  CANCELLED:   { label: tr('layover.ended'), tone: 'done' },
+  EXPIRED:     { label: tr('layover.ended'), tone: 'done' },
 };
 
 /** The lifecycle states this build knows. Anything else is rendered as its own token. */
@@ -137,13 +137,13 @@ export function describeLandsideBadge(input: {
   const journey = own(JOURNEY_STATE_COPY, layoverState);
   if (journey) return journey;
   if (layoverState === 'NEEDS_INFO' || (gate.needsInfo !== undefined && gate.needsInfo !== null)) {
-    return { label: 'One answer needed', tone: 'ask' };
+    return { label: tr('layover.oneAnswerNeeded'), tone: 'ask' };
   }
   if (
     closedBy.length > 0 || gate.status === 'closed' || layoverState === 'AIRPORT_ONLY' ||
     verdict.tone === 'refuse' || verdict.tone === 'staying'
   ) {
-    return { label: 'Airport only', tone: 'closed' };
+    return { label: tr('layover.airportOnly'), tone: 'closed' };
   }
   if (verdict.tone === 'caution') return { label: verdict.badge, tone: 'caution' };
 
@@ -156,7 +156,7 @@ export function describeLandsideBadge(input: {
     (gate.status === undefined || gate.status === 'open') &&
     (gate.cautions ?? []).length === 0;
   if (!gateAgrees) return { label: UNKNOWN_VERDICT_COPY.badge, tone: 'caution' };
-  if (layoverState === 'PLAN_SELECTED') return { label: 'Plan set', tone: 'open' };
+  if (layoverState === 'PLAN_SELECTED') return { label: tr('layover.planSet'), tone: 'open' };
   if (layoverState === 'LANDSIDE_AVAILABLE') return { label: VERDICT_COPY.yes.badge, tone: 'open' };
   // A state this build predates survives as its own token, never guessed into
   // a known one. A WITHHELD state (null — the plan could not be read) is left
@@ -168,11 +168,13 @@ export function describeLandsideBadge(input: {
 
 /** Why a plan that leaves the airport is not a plain "fits". One sentence per caution. */
 const CAUTION_COPY: Record<string, string> = {
-  entry_unconfirmed: 'we could not confirm that your passport lets you into this country',
-  tight_window: 'your window is tight — any delay could make you miss your flight',
+  entry_unconfirmed: tr('layover.cautionEntryUnconfirmed'),
+  tight_window: tr('layover.cautionTightWindow'),
 };
 
 /** The server's cautions as sentences, in its order. An untaught caution is shown as its own code. */
 export function describeCautions(cautions: readonly string[] | null | undefined): Array<{ code: string; sentence: string }> {
   return (cautions ?? []).map((code) => ({ code, sentence: own(CAUTION_COPY, code) ?? code }));
 }
+
+import { tr } from '../../i18n/index.ts';

@@ -198,14 +198,14 @@ it('rejects response decoding after session replacement', async () => {
   expect(await result).toBeNull();
 });
 for (const phase of ['token', 'headers', 'body'] as const) {
-  it(`bounds a stalled ${phase} to the same ten-second request deadline`, async () => {
+  it(`bounds a stalled ${phase} to the same ten-second request deadline, and names a time-out in a way no language changes`, async () => {
     jest.useFakeTimers();
     if (phase === 'token') sdk(() => new Promise(() => {}));
     if (phase === 'headers') fetchMock.mockImplementation(() => new Promise(() => {}));
     if (phase === 'body') fetchMock.mockResolvedValue({ ok: true, status: 200, json: () => new Promise(() => {}) });
-    const result = fetchOwnedApi('/api/test').then(response => response.json()).catch(() => null);
+    const result = fetchOwnedApi('/api/test').then(response => response.json()).catch((error: Error) => error.name);
     await jest.advanceTimersByTimeAsync(10001);
-    expect(await result).toBeNull();
+    expect(await result).toBe('TimeoutError');
     if (phase !== 'token') expect(fetchMock.mock.lastCall[1].signal.aborted).toBe(true);
   });
 }

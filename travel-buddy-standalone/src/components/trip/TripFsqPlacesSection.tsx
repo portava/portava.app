@@ -20,7 +20,7 @@ import {
   type FsqCategory,
   type FsqPlacesResult,
 } from '../../services/fsqPlaces.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { codeText, tr } from '../../i18n/index.ts';
 
 // Category display order — accommodation leads
 const CATEGORY_ORDER: FsqCategory[] = [
@@ -28,12 +28,12 @@ const CATEGORY_ORDER: FsqCategory[] = [
 ];
 
 const CATEGORY_LABELS: Record<FsqCategory, string> = {
-  accommodation: 'Accommodation',
-  food:          'Food & Drink',
-  culture:       'Culture',
-  nightlife:     'Nightlife',
-  shopping:      'Shopping',
-  other:         'Other',
+  accommodation: tr('itinerary.accommodation'),
+  food:          tr('itinerary.foodDrink'),
+  culture:       tr('itinerary.culture'),
+  nightlife:     tr('itinerary.nightlife'),
+  shopping:      tr('itinerary.shopping'),
+  other:         tr('itinerary.other'),
 };
 
 interface Props {
@@ -53,7 +53,7 @@ function PlaceRow({ place, onPress }: { place: FsqPlace; onPress?: () => void })
         <Text style={styles.placeName} numberOfLines={1}>{place.name}</Text>
         {(place.label || place.locality) && (
           <Text style={styles.placeMeta} numberOfLines={1}>
-            {[place.label, place.locality].filter(Boolean).join(' · ')}
+            {[place.label && codeText(place.label), place.locality].filter(Boolean).join(' · ')}
           </Text>
         )}
       </View>
@@ -95,7 +95,7 @@ export function TripFsqPlacesSection({ cityKey, onPlacePress }: Props) {
 
   return (
     <View style={styles.section}>
-      <Text style={styles.sectionTitle}>Places nearby</Text>
+      <Text style={styles.sectionTitle}>{tr('itinerary.placesNearby')}</Text>
 
       {groups.map(({ category, places }) => (
         <View key={category} style={styles.group}>

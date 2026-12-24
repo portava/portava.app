@@ -8,7 +8,7 @@ import { X } from 'lucide-react-native';
 import { getPublicProfile, type PublicProfileCard } from '../services/profile.ts';
 import { color, space, radius, type as t, shadow } from '../theme/tokens.ts';
 import { primaryIdentityText, secondaryIdentityText } from '../lib/displayIdentity.ts';
-import { AvatarImage } from './ui/DisplayMediaImage.tsx';
+import { AvatarImage } from './ui/DisplayMediaImage.tsx'; import { tr } from '../i18n/index.ts';
 
 interface Props {
   username: string | null;
@@ -55,7 +55,7 @@ function Preview({ username, visible, onClose }: Props) {
       <Pressable accessible={false} style={s.backdrop} onPress={onClose}>
         <Pressable accessible={false} style={[s.sheet, { paddingBottom: insets.bottom + space.lg }]} onPress={() => {}}>
           <View style={s.handle} />
-          <Pressable accessibilityRole="button" accessibilityLabel="Close profile preview" style={s.closeBtn} onPress={onClose} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('profile.closeProfilePreview')} style={s.closeBtn} onPress={onClose} hitSlop={8}>
             <X size={20} color={color.mute} />
           </Pressable>
 
@@ -67,15 +67,15 @@ function Preview({ username, visible, onClose }: Props) {
 
           {state === 'missing' && (
             <View style={s.center}>
-              <Text style={s.emptyText}>User not found</Text>
+              <Text style={s.emptyText}>{tr('profile.userNotFound')}</Text>
             </View>
           )}
 
           {state === 'failed' && (
             <View style={s.center}>
-              <Text accessibilityRole="alert" style={s.emptyText}>Could not load this profile.</Text>
+              <Text accessibilityRole="alert" style={s.emptyText}>{tr('profile.couldNotLoadProfile')}</Text>
               <Pressable accessibilityRole="button" style={s.viewBtn} onPress={() => setAttempt(n => n + 1)}>
-                <Text style={s.viewBtnText}>Retry profile</Text>
+                <Text style={s.viewBtnText}>{tr('profile.retryProfile')}</Text>
               </Pressable>
             </View>
           )}
@@ -103,12 +103,12 @@ function Preview({ username, visible, onClose }: Props) {
               <View style={s.statsRow}>
                 <View style={s.stat}>
                   <Text style={s.statNum}>{profile.tripCount ?? 0}</Text>
-                  <Text style={s.statLabel}>Trips</Text>
+                  <Text style={s.statLabel}>{tr('profile.trips')}</Text>
                 </View>
                 <View style={s.statDivider} />
                 <View style={s.stat}>
                   <Text style={s.statNum}>{profile.stampCount ?? 0}</Text>
-                  <Text style={s.statLabel}>Stamps</Text>
+                  <Text style={s.statLabel}>{tr('profile.stamps')}</Text>
                 </View>
               </View>
 
@@ -117,7 +117,7 @@ function Preview({ username, visible, onClose }: Props) {
                   style={({ pressed }) => [s.viewBtn, pressed && { opacity: 0.8 }]}
                   accessibilityRole="button" onPress={handleViewProfile}
                 >
-                  <Text style={s.viewBtnText}>View full profile</Text>
+                  <Text style={s.viewBtnText}>{tr('profile.viewFullProfile')}</Text>
                 </Pressable>
               )}
             </View>
@@ -156,7 +156,7 @@ const s = StyleSheet.create({
   closeBtn: {
     position: 'absolute',
     top: space.lg,
-    right: space.lg,
+    end: space.lg,
   },
   center: {
     alignItems: 'center',

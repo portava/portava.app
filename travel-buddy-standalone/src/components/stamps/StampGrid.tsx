@@ -10,7 +10,7 @@ import {
 import { AlertCircle } from 'lucide-react-native';
 import { StampCard } from './StampCard.tsx';
 import type { PassportStampNew } from '../../services/passportStamps.ts';
-import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
+import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   stamps: PassportStampNew[];
@@ -73,7 +73,7 @@ export function StampGrid({
         <AlertCircle size={28} color={color.mute} />
         <Text style={styles.errorText}>{error}</Text>
         <Pressable style={styles.retryBtn} onPress={onRetry}>
-          <Text style={styles.retryText}>Try again</Text>
+          <Text style={styles.retryText}>{tr('common.tryAgain')}</Text>
         </Pressable>
       </View>
     );

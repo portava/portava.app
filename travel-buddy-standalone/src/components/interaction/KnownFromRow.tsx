@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Users, PlaneTakeoff } from 'lucide-react-native';
 import type { SharedContext } from '../../services/interactionContext.ts';
-import { color } from '../../theme/tokens.ts';
+import { color } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   context: SharedContext;
@@ -11,10 +11,10 @@ interface Props {
 export function KnownFromRow({ context }: Props) {
   const items: { icon: React.ReactNode; label: string }[] = [];
   if (context.sharedTrip) {
-    items.push({ icon: <PlaneTakeoff size={12} color={color.signal} />, label: 'Shared trip' });
+    items.push({ icon: <PlaneTakeoff size={12} color={color.signal} />, label: tr('ui.sharedTrip') });
   }
   if (context.sharedCircle) {
-    items.push({ icon: <Users size={12} color={color.deep} />, label: 'In your circle' });
+    items.push({ icon: <Users size={12} color={color.deep} />, label: tr('ui.inYourCircle') });
   }
   if (!items.length) return null;
   return (

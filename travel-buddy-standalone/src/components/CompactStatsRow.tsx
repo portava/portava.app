@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import type { PassportStats } from '../services/passportStamps.ts';
 import { getPassportStats } from '../services/passportStamps.ts';
-import { color, space, radius, type as t } from '../theme/tokens.ts';
+import { color, space, radius, type as t } from '../theme/tokens.ts'; import { formatCompact, tr } from '../i18n/index.ts';
 
 interface Props {
   tripCount?: number;
@@ -16,8 +16,8 @@ interface Props {
 function fmt(n: number | undefined | null): string {
   const v = n ?? 0;
   if (!Number.isFinite(v) || isNaN(v)) return '0';
-  if (v >= 1_000_000) return (v / 1_000_000).toFixed(1) + 'M';
-  if (v >= 1000) return (v / 1000).toFixed(1) + 'k';
+  if (v >= 1_000_000) return formatCompact((v / 1_000_000).toFixed(1), 'M');
+  if (v >= 1000) return formatCompact((v / 1000).toFixed(1), 'k');
   return String(v);
 }
 
@@ -44,11 +44,11 @@ export function CompactStatsRow({
   const following  = followingCount ?? 0;
 
   const items: Array<{ n: number; label: string; onPress?: () => void }> = [
-    { n: trips,     label: 'Trips',      onPress: () => onCellPress?.('Trips') },
-    { n: cities,    label: 'Cities',     onPress: () => onCellPress?.('Cities') },
-    { n: postcards, label: 'Postcards',  onPress: () => onCellPress?.('Postcards') },
-    { n: followers, label: 'Followers',  onPress: onFollowersPress ?? (() => onCellPress?.('Followers')) },
-    { n: following, label: 'Following',  onPress: onFollowingPress ?? (() => onCellPress?.('Following')) },
+    { n: trips,     label: tr('ui.trips'),      onPress: () => onCellPress?.('Trips') }, // i18n-ignore: onCellPress gets the name of the cell, not its label
+    { n: cities,    label: tr('ui.cities'),     onPress: () => onCellPress?.('Cities') }, // i18n-ignore: the name of the cell
+    { n: postcards, label: tr('ui.postcards'),  onPress: () => onCellPress?.('Postcards') }, // i18n-ignore: the name of the cell
+    { n: followers, label: tr('common.followers'),  onPress: onFollowersPress ?? (() => onCellPress?.('Followers')) }, // i18n-ignore: the name of the cell
+    { n: following, label: tr('common.following'),  onPress: onFollowingPress ?? (() => onCellPress?.('Following')) }, // i18n-ignore: the name of the cell
   ];
 
   return (

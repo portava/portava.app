@@ -32,7 +32,7 @@ import React from 'react';
 import { useSharedCardWidth } from '../features/telegraph/sharing/useSharedCardWidth.ts';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
-import { MapPin, MessageCircle, ExternalLink } from 'lucide-react-native';
+import { MapPin, MessageCircle } from 'lucide-react-native'; import { ExternalLink } from './icons/directional.tsx';
 import { StampIcon } from './stamps/StampIcon.tsx';
 import { UserIdentityLink } from './interaction/UserIdentityLink.tsx';
 import { DisplayMediaImage } from './ui/DisplayMediaImage.tsx'; import { messageTreeMediaOrNull } from '../features/telegraph/media/messageTreeMedia.ts';
@@ -41,7 +41,7 @@ import { Avatar } from './ui/Avatar.tsx';
 import { space, radius, type as t } from '../theme/tokens.ts';
 import { useTelegraphTheme, type TelegraphPalette } from '../features/telegraph/theme/telegraphTheme.ts';
 import { useShareRevocation, revokedLabel } from '../features/telegraph/sharing/useShareRevocation.ts'; import type { SharedCardTruth } from '../features/telegraph/sharing/shareApi.ts';
-import { legacyCardMode, REFERENCE_COPY } from '../features/telegraph/sharing/legacyCardView.ts';
+import { legacyCardMode, REFERENCE_COPY } from '../features/telegraph/sharing/legacyCardView.ts'; import { placeWithCountry, tr } from '../i18n/index.ts';
 
 type Href = Parameters<typeof router.push>[0];
 
@@ -76,8 +76,8 @@ const THUMBNAIL_HEIGHT = 110;
 const AVATAR_SIZE = 26;
 
 function locationLabel(p: PostCardPayload): string | null {
-  const parts = [p.city, p.country].filter((x): x is string => Boolean(x));
-  return parts.length ? parts.join(', ') : null;
+  // Both are stored in English. Only the country has a name of its own in each language.
+  return placeWithCountry(p.city, p.country) || null;
 }
 
 interface Props {
@@ -110,7 +110,7 @@ export function PostCardMessage({ body, mine, threadId = null, messageId = null,
   if (!payload) {
     return (
       <View style={[card.wrap, { width }, mine && card.wrapMine]}>
-        <Text style={[card.fallback, mine && { color: palette.sentText + 'AA' }]}>Shared post</Text>
+        <Text style={[card.fallback, mine && { color: palette.sentText + 'AA' }]}>{tr('telegraph.sharedPost')}</Text>
       </View>
     );
   }
@@ -118,7 +118,7 @@ export function PostCardMessage({ body, mine, threadId = null, messageId = null,
   if (mode === 'loading') {
     return (
       <View style={[card.wrap, { width }, mine && card.wrapMine]} testID="post-card-loading">
-        <Text style={[card.fallback, mine && { color: palette.sentText + 'AA' }]}>Loading…</Text>
+        <Text style={[card.fallback, mine && { color: palette.sentText + 'AA' }]}>{tr('common.loading')}</Text>
       </View>
     );
   }
@@ -128,7 +128,7 @@ export function PostCardMessage({ body, mine, threadId = null, messageId = null,
   if (mode === 'reference') {
     return (
       <View style={[card.wrap, { width }, mine && card.wrapMine]} testID="post-card-reference">
-        <Text style={[card.brandLabel, mine && { color: palette.sentText + 'BB' }]}>POST</Text>
+        <Text style={[card.brandLabel, mine && { color: palette.sentText + 'BB' }]}>{tr('telegraph.post2')}</Text>
         {payload.caption ? (
           <Text style={[card.caption, mine && card.captionMine]} numberOfLines={2}>"{payload.caption}"</Text>
         ) : null}
@@ -136,7 +136,7 @@ export function PostCardMessage({ body, mine, threadId = null, messageId = null,
         <View style={card.actions}>
           <Pressable style={card.actionBtn} onPress={openPostRef} testID="post-card-view">
             <ExternalLink size={11} color={mine ? palette.sentText : palette.operational} />
-            <Text style={[card.actionLabel, mine && card.actionLabelMine]}>View Post</Text>
+            <Text style={[card.actionLabel, mine && card.actionLabelMine]}>{tr('telegraph.viewPost')}</Text>
           </Pressable>
         </View>
       </View>
@@ -155,7 +155,7 @@ export function PostCardMessage({ body, mine, threadId = null, messageId = null,
           <View style={card.brandBadge}>
             <ExternalLink size={11} color={palette.operationalOn} />
           </View>
-          <Text style={[card.brandLabel, mine && { color: palette.sentText + 'BB' }]}>POST</Text>
+          <Text style={[card.brandLabel, mine && { color: palette.sentText + 'BB' }]}>{tr('telegraph.post2')}</Text>
         </View>
         {handle ? (
           <UserIdentityLink groupIdentityText userId="" handle={handle} testID="post-card-author-identity">
@@ -169,7 +169,7 @@ export function PostCardMessage({ body, mine, threadId = null, messageId = null,
         <View style={card.actions}>
           <Pressable style={card.actionBtn} onPress={() => router.push(p.deepLink as Href)} testID="post-card-view">
             <ExternalLink size={11} color={mine ? palette.sentText : palette.operational} />
-            <Text style={[card.actionLabel, mine && card.actionLabelMine]}>View Post</Text>
+            <Text style={[card.actionLabel, mine && card.actionLabelMine]}>{tr('telegraph.viewPost')}</Text>
           </Pressable>
         </View>
       </View>
@@ -183,7 +183,7 @@ export function PostCardMessage({ body, mine, threadId = null, messageId = null,
   const thumbnail = messageTreeMediaOrNull(payload.thumbnail);
   const authorLabel =
     payload.authorName ||
-    (payload.authorHandle ? `@${payload.authorHandle}` : 'A traveler');
+    (payload.authorHandle ? `@${payload.authorHandle}` : tr('telegraph.aTraveler'));
 
   const openPost = () =>
     router.push(`/post/${encodeURIComponent(payload.postId)}` as any);
@@ -195,7 +195,7 @@ export function PostCardMessage({ body, mine, threadId = null, messageId = null,
         <View style={card.brandBadge}>
           <ExternalLink size={11} color={palette.operationalOn} />
         </View>
-        <Text style={[card.brandLabel, mine && { color: palette.sentText + 'BB' }]}>POST</Text>
+        <Text style={[card.brandLabel, mine && { color: palette.sentText + 'BB' }]}>{tr('telegraph.post2')}</Text>
       </View>
 
       {/* Author row — tappable identity */}
@@ -231,7 +231,7 @@ export function PostCardMessage({ body, mine, threadId = null, messageId = null,
           height={THUMBNAIL_HEIGHT}
           resizeMode="cover"
           style={card.thumbnail}
-          alt={payload.snippet ?? 'Shared post'}
+          alt={payload.snippet ?? tr('telegraph.sharedPost')}
         />
       ) : null}
 
@@ -275,7 +275,7 @@ export function PostCardMessage({ body, mine, threadId = null, messageId = null,
       <View style={card.actions}>
         <Pressable style={card.actionBtn} onPress={openPost}>
           <ExternalLink size={11} color={mine ? palette.sentText : palette.operational} />
-          <Text style={[card.actionLabel, mine && card.actionLabelMine]}>View Post</Text>
+          <Text style={[card.actionLabel, mine && card.actionLabelMine]}>{tr('telegraph.viewPost')}</Text>
         </Pressable>
       </View>
     </View>
@@ -290,7 +290,7 @@ const makeCardStyles = (p: TelegraphPalette) => StyleSheet.create({
     borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: p.recvBorder,
-    borderBottomLeftRadius: 4,
+    borderBottomStartRadius: 4,
     padding: space.md,
     gap: 6,
     maxWidth: CARD_MAX_WIDTH,
@@ -298,8 +298,8 @@ const makeCardStyles = (p: TelegraphPalette) => StyleSheet.create({
   wrapMine: {
     backgroundColor: p.sentBubble,
     borderColor: p.sentBubble,
-    borderBottomLeftRadius: radius.lg,
-    borderBottomRightRadius: 4,
+    borderBottomStartRadius: radius.lg,
+    borderBottomEndRadius: 4,
   },
   /** §5.3 revoked state — dashed, unfilled, and carrying nothing from the source. */
   wrapRevoked: {
@@ -326,7 +326,7 @@ const makeCardStyles = (p: TelegraphPalette) => StyleSheet.create({
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 4, flexWrap: 'wrap' },
   meta: { ...t.small, color: p.mute, fontSize: 11 },
   metaMine: { color: p.sentText + 'BB' },
-  count: { flexDirection: 'row', alignItems: 'center', gap: 2, marginLeft: 4 },
+  count: { flexDirection: 'row', alignItems: 'center', gap: 2, marginStart: 4 },
 
   caption: { ...t.small, color: p.faint, fontSize: 11, fontStyle: 'italic', lineHeight: 15 },
   captionMine: { color: p.sentText + '99' },

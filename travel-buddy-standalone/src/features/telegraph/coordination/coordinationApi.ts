@@ -11,7 +11,7 @@
  * reason, and this module keeps them separate in the types.
  */
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
-import { freshToken } from '../../../services/apiToken.ts'; import { withCoordinationSchema } from '../negotiation/clientCapabilities.ts'; import { sendSafety } from '../kinds/kindsApi.ts'; import { typedAttempt, type TypedAttempt } from '../kinds/typedAttempts.ts'; import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts'; // census-telegraph T431: `schema` only for a kind whose id the client knows
+import { freshToken } from '../../../services/apiToken.ts'; import { withCoordinationSchema } from '../negotiation/clientCapabilities.ts'; import { sendSafety } from '../kinds/kindsApi.ts'; import { typedAttempt, type TypedAttempt } from '../kinds/typedAttempts.ts'; import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts'; import { failureWords } from '../lib/failureWords.ts'; import { tr } from '../../../i18n/index.ts'; // census-telegraph T431: `schema` only for a kind whose id the client knows
 
 export const QUICK_STATES = [
   'ON_MY_WAY',
@@ -154,7 +154,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<CoordinationRe
     }
     return { ok: true, data: (await res.json()) as T };
   } catch (e) {
-    return { ok: false, error: 'network', message: e instanceof Error ? e.message : undefined };
+    return { ok: false, error: 'network', message: failureWords(e) };
   }
 }
 
@@ -262,19 +262,19 @@ export const STATE_AFFORDANCES: Readonly<Record<CoordinationState, readonly Quic
 export function quickStateLabel(state: QuickState): string {
   switch (state) {
     case 'ON_MY_WAY':
-      return 'On my way';
+      return tr('telegraph.onMyWay');
     case 'ARRIVED':
-      return 'Arrived';
+      return tr('telegraph.arrived');
     case 'RUNNING_LATE':
-      return 'Running late';
+      return tr('telegraph.runningLate');
     case 'CANT_MAKE_IT':
-      return "Can't make it";
+      return tr('telegraph.cantMakeIt');
     case 'START_WITHOUT_ME':
-      return 'Start without me';
+      return tr('telegraph.startWithoutMe');
     case 'HEADING_BACK':
-      return 'Heading back';
+      return tr('telegraph.headingBack');
     case 'NEED_HELP':
-      return 'Need help';
+      return tr('telegraph.needHelp');
     default:
       return state;
   }
@@ -283,19 +283,19 @@ export function quickStateLabel(state: QuickState): string {
 export function coordinationStateLabel(state: CoordinationState | null): string {
   switch (state) {
     case 'PREPARING':
-      return 'Preparing';
+      return tr('telegraph.preparing');
     case 'ASSEMBLING':
-      return 'Assembling';
+      return tr('telegraph.assembling');
     case 'ACTIVE':
-      return 'Happening now';
+      return tr('telegraph.happeningNow');
     case 'RETURNING':
-      return 'Heading back';
+      return tr('telegraph.headingBack');
     case 'COMPLETE':
-      return 'Complete';
+      return tr('telegraph.complete');
     case 'DISRUPTED':
-      return 'Disrupted';
+      return tr('telegraph.disrupted');
     case 'CANCELLED':
-      return 'Cancelled';
+      return tr('telegraph.cancelled2');
     default:
       return '';
   }
@@ -350,8 +350,8 @@ const onTheWay = new WeakMap<TypedAttempt, Promise<CoordinationResult<SentState>
  * A call for help keeps its own try, until another status of the person is confirmed in the chat: then it is a new call.
  */
 function sendState(threadId: string, state: QuickState, payload: { state: QuickState }): Promise<CoordinationResult<SentState>> {
-  const help = state === 'NEED_HELP', said = help ? 'Your request for help' : `“${quickStateLabel(state)}”`;
-  const { attempt, end, confirmed } = typedAttempt(currentAccountKey(), `${threadId} ${help ? 'help' : 'state'}`, 'SAFETY', payload);
+  const help = state === 'NEED_HELP', said = help ? tr('telegraph.yourRequestForHelp') : `“${quickStateLabel(state)}”`;
+  const { attempt, end, confirmed } = typedAttempt(currentAccountKey(), `${threadId} ${help ? 'help' : 'state'}`, 'SAFETY', payload); // i18n-ignore: the name of the try, shown nowhere
   const waiting = onTheWay.get(attempt);
   if (waiting) return waiting;
   const { schema } = withCoordinationSchema({ kind: 'COORDINATION', payload });
@@ -360,7 +360,7 @@ function sendState(threadId: string, state: QuickState, payload: { state: QuickS
       { kind: 'COORDINATION', subtype: state.toLowerCase(), schema, said });
     if (sent.ok) {
       if (sent.data.deleted) end(); else confirmed();
-      return sent.data.deleted ? { ok: false, error: 'removed', message: `${said} was sent here before and then removed from the chat, so nothing was sent now. To send it as a new message, press it again.` } : sent;
+      return sent.data.deleted ? { ok: false, error: 'removed', message: tr('telegraph.wasSentHereBeforeThenRemovedFrom', { said }) } : sent;
     }
     // A refused repetition says nothing about the try before it, whose answer was lost.
     if (sent.unconfirmed) attempt.unconfirmed = true;

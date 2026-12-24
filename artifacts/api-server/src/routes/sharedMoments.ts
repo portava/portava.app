@@ -96,7 +96,7 @@ router.get("/shared-moments/suggestions/mine", asyncHandler(async (req, res) => 
   ]);
   if (!compass && !clustering) { res.json({ suggestions: [], labeled: true }); return; }
   const { data } = await ctx.sc.from("shared_moment_suggestions").select("id, moment_id, kind, reason, created_at").eq("recipient_id", ctx.userId).eq("status", "offered").order("created_at", { ascending: false }).limit(20);
-  res.json({ suggestions: (data ?? []).filter((s: any) => (s.kind === "compass" ? compass : clustering)).map((s: any) => ({ id: s.id, momentId: s.moment_id, kind: s.kind, reason: s.reason, label: "Suggestion — no one is joined or added automatically.", createdAt: s.created_at })), labeled: true });
+  res.json({ suggestions: (data ?? []).filter((s: any) => (s.kind === "compass" ? compass : clustering)).map((s: any) => ({ id: s.id, momentId: s.moment_id, kind: s.kind, reason: s.reason, label: tr(requestLocale(req), "area.momentSuggestion"), createdAt: s.created_at })), labeled: true });
 }));
 
 router.get("/shared-moments/:id", asyncHandler(async (req, res) => {
@@ -109,7 +109,7 @@ router.get("/shared-moments/:id", asyncHandler(async (req, res) => {
   if (!role) { sendError(res, "not_member", "Join this Moment to view it"); return; }
   const chatAvailable = await isLivePlacesCapabilityEnabled(ctx.sc, "shared_moments_chat_enabled");
   const { data: members } = await ctx.sc.from("shared_moment_memberships").select("user_id, role, status").eq("moment_id", row.id).eq("status", "accepted");
-  res.json({ moment: mapMoment(row, role), members: (members ?? []).map((m: any) => ({ userId: m.user_id, role: m.role })), chat: { available: chatAvailable, reason: chatAvailable ? null : "Chat is not available for Shared Moments yet." } });
+  res.json({ moment: mapMoment(row, role), members: (members ?? []).map((m: any) => ({ userId: m.user_id, role: m.role })), chat: { available: chatAvailable, reason: chatAvailable ? null : tr(requestLocale(req), "area.momentNoChat") } });
 }));
 
 router.post("/shared-moments/:id/invites", asyncHandler(async (req, res) => {
@@ -369,9 +369,9 @@ router.get("/shared-moments/:id/feed", asyncHandler(async (req, res) => {
 //     than the one the feed would give them.
 // ════════════════════════════════════════════════════════════════════════════
 
-const NOTIFY_COPY: Record<"shared_moment.invited" | "shared_moment.join_requested", { title: string; body: string }> = {
-  "shared_moment.invited": { title: "You were invited to a Shared Moment", body: "Open it to accept or decline." },
-  "shared_moment.join_requested": { title: "Someone asked to join your Shared Moment", body: "Open it to review the request." },
+const NOTIFY_COPY: Record<"shared_moment.invited" | "shared_moment.join_requested", { title: MessageKey; body: MessageKey }> = {
+  "shared_moment.invited": { title: "notifications.momentInvitedTitle", body: "notifications.momentInvitedBody" },
+  "shared_moment.join_requested": { title: "notifications.momentRequestTitle", body: "notifications.momentRequestBody" },
 };
 
 /**
@@ -386,7 +386,7 @@ async function notifyMomentPerson(sc: any, input: {
     const copy = NOTIFY_COPY[input.eventType];
     const created = await new NotificationService(sc).create({
       userId: input.recipientId, actorId: input.actorId, senderId: input.actorId, eventType: input.eventType,
-      category: "plans", title: copy.title, body: copy.body, actionUrl: `/shared-moments/${input.momentId}`,
+      category: "plans", title: (l) => tr(l, copy.title), body: (l) => tr(l, copy.body), actionUrl: `/shared-moments/${input.momentId}`,
       sourceType: "shared_moment", sourceId: input.momentId, metadata: { momentId: input.momentId },
     });
     if (!created) logger.info({ momentId: input.momentId, eventType: input.eventType }, "shared moments: notification not created (deduped, blocked or failed)");
@@ -572,6 +572,6 @@ router.post("/shared-moments/suggestions/:id/dismiss", asyncHandler(async (req, 
 // Imported at the TAIL so no line above moves; ESM hoists them.
 import { logger } from "../lib/logger.js";
 import { nameVisibilitySet } from "../lib/publicIdentity.js";
-import { NotificationService } from "../services/notifications/NotificationService.js";
+import { NotificationService } from "../services/notifications/NotificationService.js"; import { requestLocale, tr, type MessageKey } from "../i18n/index.js";
 
 export default router;

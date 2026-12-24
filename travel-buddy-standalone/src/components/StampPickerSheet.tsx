@@ -21,7 +21,7 @@ import { getStampOverlayOptions } from '../services/postcards.ts';
 import type { StampOverlayOption } from '../lib/stampOverlay.ts';
 import { ProceduralStamp } from './StampOverlayBadge.tsx';
 import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
-import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
+import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx'; import { tr } from '../i18n/index.ts';
 
 interface Props {
   visible: boolean;
@@ -77,8 +77,8 @@ export function StampPickerSheet({ visible, onClose, onSelect, city, country }: 
         <Pressable style={sp.backdrop} onPress={onClose} />
         <View style={[sp.panel, { paddingBottom: Math.max(insets.bottom, space.lg) }]}>
           <View style={sp.header}>
-            <Text style={sp.title}>Add a stamp</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close stamp picker" onPress={onClose} hitSlop={10}>
+            <Text style={sp.title}>{tr('stamps.addAStamp')}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('stamps.closeStampPicker')} onPress={onClose} hitSlop={10}>
               <X size={20} color={color.ink} />
             </Pressable>
           </View>
@@ -89,7 +89,7 @@ export function StampPickerSheet({ visible, onClose, onSelect, city, country }: 
               style={sp.searchInput}
               value={query}
               onChangeText={setQuery}
-              placeholder="Search stamps"
+              placeholder={tr('stamps.searchStamps')}
               placeholderTextColor={color.faint}
               autoCapitalize="none"
               autoCorrect={false}
@@ -112,7 +112,7 @@ export function StampPickerSheet({ visible, onClose, onSelect, city, country }: 
             <View style={sp.stateWrap}>
               <Stamp size={22} color={color.faint} />
               <Text style={sp.stateText}>
-                {q ? 'No stamps match your search.' : 'No stamps available yet — earn stamps by traveling, or tag a city with a universal stamp.'}
+                {q ? tr('stamps.noStampsMatchSearch') : tr('stamps.noStampsAvailableYetEarnStampsTraveling')}
               </Text>
             </View>
           )}
@@ -121,7 +121,7 @@ export function StampPickerSheet({ visible, onClose, onSelect, city, country }: 
             <ScrollView style={sp.list} keyboardShouldPersistTaps="handled">
               {shownSuggested.length > 0 && (
                 <>
-                  <Text style={sp.section}>FOR THIS LOCATION</Text>
+                  <Text style={sp.section}>{tr('stamps.forThisLocation')}</Text>
                   {shownSuggested.map((o) => (
                     <OptionRow key={o.stampDefinitionId} option={o} onPress={() => onSelect(o)} />
                   ))}
@@ -129,7 +129,7 @@ export function StampPickerSheet({ visible, onClose, onSelect, city, country }: 
               )}
               {shownEarned.length > 0 && (
                 <>
-                  <Text style={sp.section}>YOUR STAMPS</Text>
+                  <Text style={sp.section}>{tr('stamps.yourStamps')}</Text>
                   {shownEarned.map((o) => (
                     <OptionRow key={o.stampDefinitionId} option={o} onPress={() => onSelect(o)} />
                   ))}

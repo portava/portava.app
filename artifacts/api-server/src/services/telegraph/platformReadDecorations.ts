@@ -128,11 +128,11 @@ export async function decoratePlatformReads(
     for (const m of messages) {
       if (typeof m.replyToBody === 'string' && (schemasOn || requiresNegotiation({id:'quote',msg_type:'gif',body:m.replyToBody}))) {
         const quoted = negotiateQuotedBody(m.replyToBody, caps);
-        if (quoted !== null) m.replyToBody = quoted;
+        if (quoted !== null) m.replyToBody = ownSentence(requestLocale({ headers: (headers ?? {}) as never }), quoted);
       }
     }
   }
-
+  noticesForReader(messages, headers);
   if (forwardingOn) {
     const ids = rows.filter((r) => !r.deleted_at).map((r) => r.id);
     if (ids.length === 0) return;
@@ -164,3 +164,5 @@ function requiresNegotiation(row: RawThreadRow): boolean {
   if(row.msg_type?.toUpperCase()==='GIF'){try{const value=JSON.parse(row.body??'');if(value.schema==='gif.v2'||value.payload?.providerId)return true;}catch{/* invalid legacy rows follow the existing switch */}}
   return row.msg_type?.toUpperCase() === 'PORTAVA_OBJECT' && row.content_ref != null && !parsePortavaObjectRow(row);
 }
+
+import { noticesForReader, ownSentence } from "./noticeTexts.js"; import { requestLocale } from "../../i18n/index.js";

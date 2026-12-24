@@ -8,8 +8,8 @@ import {
   StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { forThisAccount } from '../src/services/forThisAccount.ts';
-import { ArrowLeft, Heart, Search, X } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { forThisAccount } from '../src/services/forThisAccount.ts'; import { ltrInput } from '../src/i18n/direction';
+import { Heart, Search, X } from 'lucide-react-native'; import { ArrowLeft } from '../src/components/icons/directional';
 import { color, radius, space, type as t, avatar } from '../src/theme/tokens';
 import {
   getCloseFriends, addCloseFriend, removeCloseFriend,
@@ -17,7 +17,7 @@ import {
 } from '../src/services/stories';
 import { searchUsers } from '../src/services/follows';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../src/hooks/useNavBarCollapse';
+import { NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { tr } from '../src/i18n/index.ts';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -46,10 +46,10 @@ export default function CloseFriendsScreen() {
     // Resolve @handle → UUID if needed
     let userId = raw;
     if (!UUID_RE.test(raw)) {
-      const sr = await searchUsers(raw, 20); if (!sr.ok || !sr.data) { setAdding(false); Alert.alert("Couldn't look up that username", `We couldn't search for "@${raw}" just now, so nothing was checked.`, [{ text: 'Cancel', style: 'cancel' }, { text: 'Retry', onPress: () => { void handleAdd(); } }]); return; } // census-discovery §106 (tm-people): a failed lookup is not "Not found"
+      const sr = await searchUsers(raw, 20); if (!sr.ok || !sr.data) { setAdding(false); Alert.alert(tr('circle.couldntLookUpUsername'), tr('circle.weCouldntSearchJustNowSoNothing', { handle: `@${raw}` }), [{ text: tr('common.cancel'), style: 'cancel' }, { text: tr('common.retry'), onPress: () => { void handleAdd(); } }]); return; } // census-discovery §106 (tm-people): a failed lookup is not "Not found"
       const match = sr.data.find((u) => (u.username ?? '').toLowerCase() === raw.toLowerCase()); if (!match) { // the search matches %raw% on name and handle — only the exact handle is this person
         setAdding(false);
-        Alert.alert('Not found', `No traveler found with username "@${raw}". Make sure you follow them first.`);
+        Alert.alert(tr('circle.notFound'), tr('circle.noTravelerFoundUsernameMakeSureFollow', { handle: `@${raw}` }));
         return;
       }
       userId = match.id;
@@ -61,23 +61,23 @@ export default function CloseFriendsScreen() {
       setAddInput('');
       await load();
     } else {
-      Alert.alert('Could not add', res.message ?? 'User not found or you must follow them first.');
+      Alert.alert(tr('circle.couldNotAdd'), res.message ?? tr('circle.userNotFoundMustFollowThemFirst'));
     }
   }
 
   async function handleRemove(userId: string, name: string) {
     Alert.alert(
-      'Remove from Close Friends?',
-      `${name} will no longer see your Close Friends stories.`,
+      tr('circle.removeFromCloseFriends'),
+      tr('circle.willNoLongerSeeCloseFriendsStories', { name }),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Remove', style: 'destructive', onPress: forThisAccount(async () => {
+          text: tr('common.remove'), style: 'destructive', onPress: forThisAccount(async () => {
             // The row leaves only when the server removed them: a failed remove
             // that looked done would leave them seeing Close Friends stories.
             const res = await removeCloseFriend(userId);
             if (!res.ok) {
-              Alert.alert('Not removed', `${name} is still on your list and can still see your Close Friends stories. Try again.`);
+              Alert.alert(tr('circle.notRemoved'), tr('circle.isStillListCanStillSeeClose', { name }));
               return;
             }
             setFriends((f) => f.filter((x) => x.userId !== userId));
@@ -90,18 +90,18 @@ export default function CloseFriendsScreen() {
   return (
     <View style={[s.root, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
       <View style={s.headerRow}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={s.backBtn} onPress={() => router.back()} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')} style={s.backBtn} onPress={() => router.back()} hitSlop={8}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
-        <Text style={[s.headerTitle]}>Trusted Crew</Text>
+        <Text style={[s.headerTitle]}>{tr('circle.trustedCrew')}</Text>
       </View>
 
       <View style={s.hero}>
         <Heart size={32} color={color.signal} fill={color.signal} />
-        <Text style={s.heroTitle}>Trusted Crew</Text>
+        <Text style={s.heroTitle}>{tr('circle.trustedCrew')}</Text>
         <Text style={s.heroSub}>
-          Only people on this list see your Close Friends stories.
-          They are never notified that they are on the list.
+          {tr('circle.onlyPeopleListSeeCloseFriendsStories')
+}
         </Text>
       </View>
 
@@ -109,8 +109,8 @@ export default function CloseFriendsScreen() {
       <View style={s.addRow}>
         <Search size={16} color={color.mute} />
         <TextInput
-          style={s.addInput}
-          placeholder="Add by @username"
+          style={[s.addInput, ltrInput()]}
+          placeholder={tr('circle.addByUsername')}
           placeholderTextColor={color.faint}
           value={addInput}
           onChangeText={setAddInput}
@@ -121,7 +121,7 @@ export default function CloseFriendsScreen() {
         />
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Add"
+          accessibilityLabel={tr('common.add')}
           accessibilityState={{ busy: Boolean(adding) }}
           onPress={handleAdd}
           disabled={!addInput.trim() || adding}
@@ -129,7 +129,7 @@ export default function CloseFriendsScreen() {
         >
           {adding
             ? <ActivityIndicator size="small" color="#fff" />
-            : <Text style={s.addBtnText}>Add</Text>}
+            : <Text style={s.addBtnText}>{tr('common.add')}</Text>}
         </Pressable>
       </View>
 
@@ -137,16 +137,16 @@ export default function CloseFriendsScreen() {
         <ActivityIndicator color={color.deep} style={{ flex: 1 }} />
       ) : loadError && friends.length === 0 ? (
         <View style={s.empty} testID="close-friends-error">
-          <Text style={s.emptyText}>Couldn't load your list</Text>
-          <Text style={s.emptySub}>Your Trusted Crew is unchanged. Check your connection and try again.</Text>
+          <Text style={s.emptyText}>{tr('circle.couldntLoadYourList')}</Text>
+          <Text style={s.emptySub}>{tr('circle.yourTrustedCrewUnchangedCheckConnection')}</Text>
           <Pressable onPress={() => void load()} accessibilityRole="button" hitSlop={8}>
-            <Text style={[s.emptySub, { color: color.signal, fontWeight: '600' }]}>Try again</Text>
+            <Text style={[s.emptySub, { color: color.signal, fontWeight: '600' }]}>{tr('common.tryAgain')}</Text>
           </Pressable>
         </View>
       ) : friends.length === 0 ? (
         <View style={s.empty}>
-          <Text style={s.emptyText}>No Close Friends yet</Text>
-          <Text style={s.emptySub}>Add a traveler by their @username above to build your Trusted Crew.</Text>
+          <Text style={s.emptyText}>{tr('circle.noCloseFriendsYet')}</Text>
+          <Text style={s.emptySub}>{tr('circle.addTravelerTheirUsernameAboveBuildTrusted')}</Text>
         </View>
       ) : (
         <FlatList
@@ -156,14 +156,14 @@ export default function CloseFriendsScreen() {
             <View style={s.row}>
               <View style={s.avatar} />
               <View style={{ flex: 1 }}>
-                <Text style={s.name}>{item.name ?? item.handle ?? 'Traveler'}</Text>
+                <Text style={s.name}>{item.name ?? item.handle ?? tr('circle.traveler')}</Text>
                 {item.handle ? <Text style={s.handle}>@{item.handle}</Text> : null}
               </View>
               <Pressable
-                onPress={() => handleRemove(item.userId, item.name ?? item.handle ?? 'Traveler')}
+                onPress={() => handleRemove(item.userId, item.name ?? item.handle ?? tr('circle.traveler'))}
                 hitSlop={8}
                 accessibilityRole="button"
-                accessibilityLabel={`Remove ${item.name ?? item.handle ?? 'Traveler'}`}
+                accessibilityLabel={tr('circle.remove', { name: item.name ?? item.handle ?? tr('circle.traveler') })}
               >
                 <X size={18} color={color.mute} />
               </Pressable>

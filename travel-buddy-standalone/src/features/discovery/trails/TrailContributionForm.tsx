@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, TextInput, Pressable } from 'react-native';
 import { ds } from '../shared/discoveryStyles.ts';
-import { contributeToTrail, trailSourceFromLink, type ContributionResult } from './trailContribution.ts';
+import { contributeToTrail, trailSourceFromLink, type ContributionResult } from './trailContribution.ts'; import { ltrInput } from '../../../i18n/direction.ts'; import { tr } from '../../../i18n/index.ts';
 
 export function TrailContributionForm({ trailId, onDone, contribute = contributeToTrail }: {
   trailId: string; onDone: () => void; contribute?: typeof contributeToTrail;
@@ -16,37 +16,37 @@ export function TrailContributionForm({ trailId, onDone, contribute = contribute
   const submit = async () => {
     if (pending.current) return;
     const source = trailSourceFromLink(link);
-    if (!source) { setResult({ state: 'failed', detail: 'Paste a Portava link to a post, place, event, or route.' }); return; }
+    if (!source) { setResult({ state: 'failed', detail: tr('gems.pastePortavaLinkPostPlaceEventRoute') }); return; }
     pending.current = true; setBusy(true); setResult(null);
     try {
       const answer = await contribute(trailId, source, relationship);
       if (alive.current) setResult(answer);
     } catch {
-      if (alive.current) setResult({ state: 'failed', detail: 'The contribution could not be confirmed. Please try again.' });
+      if (alive.current) setResult({ state: 'failed', detail: tr('gems.theContributionCouldNotConfirmedPlease') });
     } finally { pending.current = false; if (alive.current) setBusy(false); }
   };
   const succeeded = result?.state === 'added' || result?.state === 'suggested';
   return <View testID="trail-contribution-form">
-    <Text style={ds.heading}>Add to this Trail</Text>
+    <Text style={ds.heading}>{tr('gems.addToThisTrail')}</Text>
     {succeeded ? <Text style={ds.notice} testID="trail-contribution-success">
-      {result.state === 'added' ? 'Added to this Trail.' : 'Suggestion sent. It will appear after the content owner approves it.'}
+      {result.state === 'added' ? tr('gems.addedToThisTrail') : tr('gems.suggestionSentWillAppearAfterContent')}
     </Text> : <>
-      <Text style={ds.notice}>Share a Portava post, place, event, or route. Suggestions for someone else's content need their approval.</Text>
-      <TextInput value={link} onChangeText={setLink} editable={!busy} placeholder="Paste a Portava link" autoCapitalize="none" autoCorrect={false}
-        keyboardType="url" returnKeyType="done" onSubmitEditing={() => { void submit(); }} style={ds.input} accessibilityLabel="Portava content link" testID="trail-contribution-link" />
+      <Text style={ds.notice}>{tr('gems.sharePortavaPostPlaceEventRouteSuggestions')}</Text>
+      <TextInput value={link} onChangeText={setLink} editable={!busy} placeholder={tr('gems.pasteAPortavaLink')} autoCapitalize="none" autoCorrect={false}
+        keyboardType="url" returnKeyType="done" onSubmitEditing={() => { void submit(); }} style={[ds.input, ltrInput()]} accessibilityLabel={tr('gems.portavaContentLink')} testID="trail-contribution-link" />
       <View style={ds.chips}>
         {(['primary', 'supporting'] as const).map((kind) => <Pressable key={kind} disabled={busy} style={[ds.ghost, relationship === kind && ds.ghostOn]}
           accessibilityRole="radio" accessibilityState={{ checked: relationship === kind }} testID={`trail-contribution-${kind}`} onPress={() => setRelationship(kind)}>
-          <Text style={[ds.ghostText, relationship === kind && ds.ghostTextOn]}>{kind === 'primary' ? 'Main feature' : 'Related recommendation'}</Text>
+          <Text style={[ds.ghostText, relationship === kind && ds.ghostTextOn]}>{kind === 'primary' ? tr('gems.mainFeature') : tr('gems.relatedRecommendation')}</Text>
         </Pressable>)}
       </View>
       {result?.state === 'failed' ? <Text style={ds.notice} accessibilityRole="alert" testID="trail-contribution-error">{result.detail}</Text> : null}
       <Pressable style={ds.button} accessibilityRole="button" disabled={busy} accessibilityState={{ busy }} testID="trail-contribution-submit" onPress={() => { void submit(); }}>
-        <Text style={ds.buttonText}>{busy ? 'Sending…' : 'Add to Trail'}</Text>
+        <Text style={ds.buttonText}>{busy ? tr('common.sending') : tr('gems.addToTrail')}</Text>
       </Pressable>
     </>}
     <Pressable style={ds.button} accessibilityRole="button" disabled={busy} testID="trail-contribution-close" onPress={onDone}>
-      <Text style={ds.buttonText}>{succeeded ? 'Done' : 'Cancel'}</Text>
+      <Text style={ds.buttonText}>{succeeded ? tr('common.done') : tr('common.cancel')}</Text>
     </Pressable>
   </View>;
 }

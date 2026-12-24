@@ -12,7 +12,7 @@ import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { color, radius, space } from '../../../theme/tokens.ts';
 import type { MediaProjection } from '../types/media.ts';
 import type { PerspectiveGroup } from '../types/perspective.ts';
-import { PerspectiveTile } from './PerspectiveTile.tsx';
+import { PerspectiveTile } from './PerspectiveTile.tsx'; import { tr } from '../../../i18n/index.ts';
 
 export interface PerspectiveMosaicProps {
   media: MediaProjection[];
@@ -53,7 +53,7 @@ export function PerspectiveMosaic({ media, groups, onOpen }: PerspectiveMosaicPr
           contentContainerStyle={styles.chips}
         >
           <GroupChip
-            label="All"
+            label={tr('common.all')}
             count={media.length}
             active={activeGroup === ALL_KEY}
             onPress={() => setActiveGroup(ALL_KEY)}
@@ -71,7 +71,7 @@ export function PerspectiveMosaic({ media, groups, onOpen }: PerspectiveMosaicPr
       ) : null}
 
       {filtered.length === 0 ? (
-        <Text style={styles.empty}>No perspectives in this view yet.</Text>
+        <Text style={styles.empty}>{tr('media.noPerspectivesViewYet')}</Text>
       ) : (
         <View style={styles.mosaic}>
           <View style={styles.col}>

@@ -20,21 +20,21 @@
 import React, { useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ShieldCheck } from 'lucide-react-native';
-import { color, radius, space, type as t } from '../../theme/tokens.ts';
+import { color, radius, space, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 export type VerifiedBadgeTier = 'id' | 'id_selfie';
 export interface IdentityBadge { tier: VerifiedBadgeTier }
 
 /** Word for word `VERIFIED_BADGE_PUBLIC_CRITERIA` in services/identityVerification/verifiedBadges.ts. */
 export const VERIFIED_BADGE_PUBLIC_CRITERIA: readonly string[] = [
-  'Their most recent identity check with our verification provider was approved.',
-  'The check used a government-issued ID, and was not a test or practice check.',
-  'Their verification has not been withdrawn.',
+  tr('intel.theirMostRecentIdentityCheckOurVerification'),
+  tr('intel.theCheckUsedGovernmentIssuedIdNot'),
+  tr('intel.theirVerificationHasNotBeenWithdrawn'),
 ];
 
 /** Word for word `VERIFIED_BADGE_PUBLIC_STATEMENT` there. */
 export const VERIFIED_BADGE_PUBLIC_STATEMENT =
-  'Verified means this person passed an identity check. It is not an endorsement, and it cannot be bought.';
+  tr('intel.verifiedMeansPersonPassedIdentityCheck');
 
 /** Teal and gold, as the Verified Foundation plan specifies. */
 export const BADGE_TIER_COLOR: Record<VerifiedBadgeTier, string> = {
@@ -43,8 +43,8 @@ export const BADGE_TIER_COLOR: Record<VerifiedBadgeTier, string> = {
 };
 
 const TIER_LABEL: Record<VerifiedBadgeTier, string> = {
-  id: 'ID verified',
-  id_selfie: 'ID and selfie verified',
+  id: tr('intel.idVerifiedBadge'),
+  id_selfie: tr('intel.idAndSelfieVerified'),
 };
 
 /** The badge to draw, or null. Defensive: the value arrives over the wire. */
@@ -71,14 +71,14 @@ export function VerifiedBadge({ badge, size = 14, testID }: VerifiedBadgeProps) 
         onPress={(e) => { e?.stopPropagation?.(); setOpen(true); }}
         hitSlop={8}
         accessibilityRole="button"
-        accessibilityLabel={`${label}. Shows what this means.`}
+        accessibilityLabel={tr('intel.showsWhatThisMeans', { label })}
         testID={testID ?? `verified-badge-${b.tier}`}
         style={styles.badge}
       >
         <ShieldCheck size={size} color={BADGE_TIER_COLOR[b.tier]} />
       </Pressable>
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <Pressable style={styles.scrim} onPress={() => setOpen(false)} accessibilityLabel="Close">
+        <Pressable style={styles.scrim} onPress={() => setOpen(false)} accessibilityLabel={tr('common.close')}>
           <View style={styles.sheet} testID="verified-badge-criteria">
             <View style={styles.titleRow}>
               <ShieldCheck size={18} color={BADGE_TIER_COLOR[b.tier]} />
@@ -96,7 +96,7 @@ export function VerifiedBadge({ badge, size = 14, testID }: VerifiedBadgeProps) 
 }
 
 const styles = StyleSheet.create({
-  badge: { marginLeft: 3, justifyContent: 'center' },
+  badge: { marginStart: 3, justifyContent: 'center' },
   scrim: { flex: 1, backgroundColor: 'rgba(17,17,15,0.45)', justifyContent: 'center', padding: space.lg },
   sheet: { backgroundColor: color.paperRaised, borderRadius: radius.lg, padding: space.lg, gap: space.sm },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },

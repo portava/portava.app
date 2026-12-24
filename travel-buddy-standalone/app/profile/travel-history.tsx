@@ -8,14 +8,14 @@ import {
   View, Text, ScrollView, ActivityIndicator, StyleSheet, Pressable,
 } from 'react-native';
 import { router } from 'expo-router';
-import { MapPin, CalendarDays, Globe, ChevronRight } from 'lucide-react-native';
+import { MapPin, CalendarDays, Globe } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft } from 'lucide-react-native';
+import { ChevronRight, ArrowLeft } from '../../src/components/icons/directional';
 import { listMyTrips, type TripRow } from '../../src/services/trips';
 import { getMyPassportStamps } from '../../src/services/passportStamps';
 import { PP, PP_LABEL } from '../../src/theme/passportTokens';
 import { space, color, avatar } from '../../src/theme/tokens';
-import { formatISODay, toISODate } from '../../src/lib/dateTime/formatters.ts';
+import { formatISODay, toISODate } from '../../src/lib/dateTime/formatters.ts'; import { tr } from '../../src/i18n/index.ts';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -29,7 +29,7 @@ function isPastTrip(trip: TripRow): boolean {
 }
 
 function formatDateRange(startDate: string | null, endDate: string | null): string {
-  if (!startDate && !endDate) return 'Dates unknown';
+  if (!startDate && !endDate) return tr('stories.datesUnknown');
   if (startDate && endDate) return `${fmtDate(startDate)} – ${fmtDate(endDate)}`;
   if (startDate) return fmtDate(startDate);
   if (endDate) return fmtDate(endDate);
@@ -37,7 +37,7 @@ function formatDateRange(startDate: string | null, endDate: string | null): stri
 }
 
 function fmtDate(iso: string): string {
-  return formatISODay(iso, 'en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  return formatISODay(iso, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 interface VisitedPlace {
@@ -57,7 +57,7 @@ function TripHistoryRow({ trip }: { trip: TripRow }) {
       style={r.tripRow}
       onPress={() => router.push(`/trip/${trip.id}` as any)}
       accessibilityRole="button"
-      accessibilityLabel={`Open trip ${trip.title}`}
+      accessibilityLabel={tr('stories.openTrip', { title: trip.title })}
     >
       <View style={r.tripIcon}>
         <MapPin size={16} color={PP.inkMuted} />
@@ -83,7 +83,7 @@ function PlaceRow({ place }: { place: VisitedPlace }) {
         <Globe size={14} color={PP.inkMuted} />
       </View>
       <Text style={r.placeLabel} numberOfLines={1}>{label}</Text>
-      <Text style={r.placeCount}>{place.stampCount} stamp{place.stampCount !== 1 ? 's' : ''}</Text>
+      <Text style={r.placeCount}>{tr('stories.stamps', { count: place.stampCount })}</Text>
     </View>
   );
 }
@@ -139,7 +139,7 @@ export default function TravelHistoryScreen() {
           setVisitedPlaces(places);
         }
       } catch (e) {
-        if (alive) setError('Could not load travel history.');
+        if (alive) setError(tr('stories.couldNotLoadTravelHistory'));
       } finally {
         if (alive) setLoading(false);
       }
@@ -156,11 +156,11 @@ export default function TravelHistoryScreen() {
           onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/passport' as any))}
           hitSlop={10}
           accessibilityRole="button"
-          accessibilityLabel="Go back"
+          accessibilityLabel={tr('common.goBack')}
         >
           <ArrowLeft size={22} color={PP.ink} />
         </Pressable>
-        <Text style={r.headerTitle}>Travel History</Text>
+        <Text style={r.headerTitle}>{tr('stories.travelHistory')}</Text>
         <View style={r.headerRight} />
       </View>
 
@@ -177,15 +177,15 @@ export default function TravelHistoryScreen() {
           {/* Past Trips */}
           <View style={r.section}>
             <View style={r.sectionHeader}>
-              <Text style={r.sectionTitle}>PAST TRIPS</Text>
+              <Text style={r.sectionTitle}>{tr('stories.pastTrips')}</Text>
               {pastTrips.length > 0 && (
                 <Text style={r.sectionCount}>{pastTrips.length}</Text>
               )}
             </View>
             {pastTrips.length === 0 ? (
               <View style={r.emptyCard}>
-                <Text style={r.emptyText}>{tripsUnavailable ? 'Your trips could not be loaded.' : 'No completed trips yet.'}</Text>
-                <Text style={r.emptyHint}>{tripsUnavailable ? 'Check your connection and open this page again.' : 'Trips you finish will appear here.'}</Text>
+                <Text style={r.emptyText}>{tripsUnavailable ? tr('stories.yourTripsCouldNotLoaded') : tr('stories.noCompletedTripsYet')}</Text>
+                <Text style={r.emptyHint}>{tripsUnavailable ? tr('stories.checkConnectionOpenPageAgain') : tr('stories.tripsFinishWillAppearHere')}</Text>
               </View>
             ) : (
               <View style={r.card}>
@@ -202,15 +202,15 @@ export default function TravelHistoryScreen() {
           {/* Visited Places */}
           <View style={r.section}>
             <View style={r.sectionHeader}>
-              <Text style={r.sectionTitle}>VISITED PLACES</Text>
+              <Text style={r.sectionTitle}>{tr('stories.visitedPlaces')}</Text>
               {visitedPlaces.length > 0 && (
                 <Text style={r.sectionCount}>{visitedPlaces.length}</Text>
               )}
             </View>
             {visitedPlaces.length === 0 ? (
               <View style={r.emptyCard}>
-                <Text style={r.emptyText}>{placesUnavailable ? 'Your stamps could not be loaded.' : 'No stamps collected yet.'}</Text>
-                <Text style={r.emptyHint}>{placesUnavailable ? 'Check your connection and open this page again.' : 'Places you stamp will appear here.'}</Text>
+                <Text style={r.emptyText}>{placesUnavailable ? tr('stories.yourStampsCouldNotLoaded') : tr('stories.noStampsCollectedYet')}</Text>
+                <Text style={r.emptyHint}>{placesUnavailable ? tr('stories.checkConnectionOpenPageAgain') : tr('stories.placesStampWillAppearHere')}</Text>
               </View>
             ) : (
               <View style={r.card}>
@@ -271,7 +271,7 @@ const r = StyleSheet.create({
   },
   emptyText: { fontFamily: 'Courier', fontSize: 14, color: PP.inkMuted, fontWeight: '600' },
   emptyHint: { fontSize: 13, color: PP.inkMuted, textAlign: 'center' },
-  divider: { height: 1, backgroundColor: PP.borderLight, marginLeft: 48 },
+  divider: { height: 1, backgroundColor: PP.borderLight, marginStart: 48 },
   tripRow: {
     flexDirection: 'row', alignItems: 'center',
     paddingHorizontal: space.md, paddingVertical: space.md, gap: space.sm, minHeight: 64,

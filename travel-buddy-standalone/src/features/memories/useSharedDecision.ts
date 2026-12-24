@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { MemoryDetailAccess } from '../../services/memoryOwnerRequest.ts';
-import type { SharedResult } from '../../services/memorySharedExperiences.ts';
+import type { SharedResult } from '../../services/memorySharedExperiences.ts'; import { tr } from '../../i18n/index.ts';
 
 /** A native confirmation may outlive the prompt, its screen, or its login.
  * Only a current, acknowledged decision can change the notice. Refresh even
@@ -24,8 +24,8 @@ export function useSharedDecision(access: MemoryDetailAccess, refresh: () => Pro
       const reply = await work();
       if (!current()) return;
       setNotice(!reply.ok ? reply.message
-        : 'outcome' in reply && reply.outcome === 'already_member' ? 'Already remembering this together.'
-          : 'outcome' in reply && reply.outcome === 'already_invited' ? 'An invitation is already pending.' : done);
+        : 'outcome' in reply && reply.outcome === 'already_member' ? tr('memories.alreadyRememberingThisTogether')
+          : 'outcome' in reply && reply.outcome === 'already_invited' ? tr('memories.anInvitationAlreadyPending') : done);
       await refresh();
     } finally {
       inFlight.current = false;

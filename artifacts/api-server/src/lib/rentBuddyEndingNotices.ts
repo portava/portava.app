@@ -43,7 +43,7 @@ import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { dispatchStoredNotice } from "../services/notifications/NotificationDispatch.js";
 import { NotificationRouter } from "../services/notifications/NotificationRouter.js";
-import { NotificationService } from "../services/notifications/NotificationService.js";
+import { NotificationService } from "../services/notifications/NotificationService.js"; import { noticeLocales } from "../services/notifications/noticeLanguage.js"; import type { ServerLocale } from "../i18n/index.js";
 import { resolveGateAccountRestriction } from "./accountStateGate.js";
 import { logger as rootLogger } from "./logger.js";
 import { getServiceClient } from "./supabase.js";
@@ -93,11 +93,11 @@ async function stored(db: SupabaseClient, table: "messages" | "notifications", i
   return found.length > 0;
 }
 
-async function tell(db: SupabaseClient, row: Due, userId: string | null, eventType: string, sourceType: string, params: Record<string, string>): Promise<void> {
+async function tell(db: SupabaseClient, row: Due, userId: string | null, eventType: string, sourceType: string, params: Record<string, string>, locales: ReadonlyMap<string, ServerLocale>): Promise<void> {
   if (!userId) return;
   const idempotentId = idOf(row, `${eventType}|${userId}`);
   const made = await new NotificationService(db).createDetailed({
-    idempotentId, userId, eventType, sourceType, sourceId: row.booking_id, params,
+    idempotentId, userId, eventType, sourceType, sourceId: row.booking_id, params, locale: locales.get(userId),
   }, "send");
   if (made.row) {
     if (made.dispatchQueued) await dispatchStoredNotice(db, made.row, {});
@@ -135,8 +135,8 @@ async function archive(db: SupabaseClient, booking: Booking): Promise<void> {
 async function plan(db: SupabaseClient, row: Due, booking: Booking): Promise<{ notices: Array<() => Promise<void>>; chat: ChatPart | null }> {
   const profile = await read<{ user_id: string | null } | null>("the Buddy", db.from("rent_buddy_profiles")
     .select("user_id").eq("id", booking.buddy_id).maybeSingle());
-  const [traveler, buddy] = await Promise.all([reachable(db, booking.traveler_id), reachable(db, profile?.user_id ?? null)]);
-  const about = (userId: string | null, eventType: string) => () => tell(db, row, userId, eventType, "booking", { bookingId: booking.id });
+  const [traveler, buddy] = await Promise.all([reachable(db, booking.traveler_id), reachable(db, profile?.user_id ?? null)]), locales = await noticeLocales(db, [traveler ?? "", buddy ?? ""]);
+  const about = (userId: string | null, eventType: string) => () => tell(db, row, userId, eventType, "booking", { bookingId: booking.id }, locales);
 
   if (!row.from_session) {
     if (booking.status !== "completed") return { notices: [], chat: null };
@@ -171,7 +171,7 @@ async function plan(db: SupabaseClient, row: Due, booking: Booking): Promise<{ n
     const slugs = stamps.filter((s) => s.user_id === person).map((s) => s.stamp_definitions?.slug ?? "").filter(Boolean).sort();
     if (slugs.length === 0) continue;
     notices.push(() => tell(db, row, person, "passport.stamp_earned", "rent_buddy", person === traveler
-      ? { location: "Rent a Buddy" } : { stamps: slugs.join(","), count: String(slugs.length) }));
+      ? { achievement: "rent_a_buddy" } : { stamps: slugs.join(","), count: String(slugs.length) }, locales));
   }
   return { notices, chat };
 }

@@ -21,7 +21,7 @@ import { HighlightRing } from './HighlightRing.tsx';
 import { HighlightViewer } from './HighlightViewer.tsx';
 import { useHighlightRingState } from '../hooks/useHighlightRingState.ts';
 import { listNearbyUsers, type NearbyUser } from '../services/map.ts';
-import { COUNTRY_CENTROIDS } from '../lib/countryCentroids.ts';
+import { COUNTRY_CENTROIDS } from '../lib/countryCentroids.ts'; import { tr, ltrText, countryName } from '../i18n/index.ts'; import { commaList } from '../features/map/commaList.ts';
 
 interface CountryPinData {
   country: string;
@@ -40,7 +40,7 @@ function NearbyUserChip({ user }: { user: NearbyUser }) {
       <Pressable
         style={mp.chip}
         accessibilityRole={ringState?.hasActive ? 'button' : 'text'}
-        accessibilityLabel={ringState?.hasActive ? `Open highlights for ${user.name}` : user.name}
+        accessibilityLabel={ringState?.hasActive ? tr('map.openHighlightsFor', { name: user.name }) : user.name}
         disabled={!ringState?.hasActive}
         onPress={() => { if (ringState?.hasActive) setViewerOpen(true); }}
       >
@@ -54,7 +54,7 @@ function NearbyUserChip({ user }: { user: NearbyUser }) {
           <Avatar uri={user.avatarUrl} name={user.name} size={44} />
         </HighlightRing>
         <Text style={mp.chipName} numberOfLines={1}>
-          {user.name.split(' ')[0]}
+          {user.name}
         </Text>
       </Pressable>
       {ringState?.highlights && (
@@ -79,7 +79,7 @@ function CountryPinBadge({ count, selected, onPress }: CountryPinBadgeProps) {
     <Pressable onPress={onPress} hitSlop={12}>
       <View style={[pin.wrap, selected && pin.selected]}>
         <Text style={[pin.label, selected && pin.labelSelected]}>
-          {count > 99 ? '99+' : String(count)}
+          {count > 99 ? ltrText('99+') : String(count)}
         </Text>
       </View>
     </Pressable>
@@ -99,20 +99,20 @@ function verificationDot(level: string): string {
 const MAP_SENTINEL_COPY: Record<PostcardsWallNotice, { Icon: React.ComponentType<any>; title: string; body: string }> = {
   private: {
     Icon: Lock,
-    title: 'Private passport',
-    body: 'This passport is private. Follow this traveler to see their travel map.',
+    title: tr('map.privatePassport'),
+    body: tr('map.thisPassportPrivateFollowTravelerSee'),
   },
   blocked: {
     Icon: Ban,
-    title: 'Map unavailable',
-    body: 'Travel map content is not available.',
+    title: tr('map.mapUnavailable'),
+    body: tr('map.travelMapContentNotAvailable'),
   },
   unavailable: {
     Icon: EyeOff,
-    title: 'Account unavailable',
-    body: 'This account is no longer available.',
+    title: tr('map.accountUnavailable'),
+    body: tr('map.thisAccountNoLongerAvailable'),
   },
-  load_failed: { Icon: CloudOff, title: "Map didn't load", body: 'Something went wrong loading this travel map. Open this passport again to retry.' },
+  load_failed: { Icon: CloudOff, title: tr('map.mapDidntLoad'), body: tr('map.somethingWentWrongLoadingTravelMapOpen') },
 };
 
 function MapSentinelView({ kind }: { kind: PostcardsWallNotice }) {
@@ -204,8 +204,8 @@ export function MapTab({ postcards: _postcards, currentCity, currentUserId, sent
         {/* Web placeholder: simple world map + country badges */}
         <View style={mp.mapPlaceholder}>
           <Text style={mp.mapPlaceholderIcon}>🗺️</Text>
-          <Text style={mp.mapPlaceholderTitle}>Travel Map</Text>
-          <Text style={mp.mapPlaceholderSub}>Country-level view · GPS never shown</Text>
+          <Text style={mp.mapPlaceholderTitle}>{tr('map.travelMap')}</Text>
+          <Text style={mp.mapPlaceholderSub}>{tr('map.countryLevelViewGpsNeverShown')}</Text>
 
           <View style={mp.webPinWrap}>
             {countryPins.map((p) => (
@@ -222,14 +222,14 @@ export function MapTab({ postcards: _postcards, currentCity, currentUserId, sent
         </View>
 
         <View style={mp.privacyLabel} pointerEvents="none">
-          <Text style={mp.privacyText}>City-level only · GPS never shown</Text>
+          <Text style={mp.privacyText}>{tr('map.cityLevelOnlyGpsNeverShown')}</Text>
         </View>
 
         {!mapLoading && !hasMarkers && (
           <View style={mp.emptyOverlay} pointerEvents="none">
             <Text style={mp.emptyIcon}>🗺️</Text>
-            <Text style={mp.emptyTitle}>No stamps yet</Text>
-            <Text style={mp.emptySub}>Earn stamps to see your travel map</Text>
+            <Text style={mp.emptyTitle}>{tr('map.noStampsYet')}</Text>
+            <Text style={mp.emptySub}>{tr('map.earnStampsSeeTravelMap')}</Text>
           </View>
         )}
       </View>
@@ -237,12 +237,12 @@ export function MapTab({ postcards: _postcards, currentCity, currentUserId, sent
       {selectedPin && (
         <View style={mp.callout}>
           <View style={mp.calloutLeft}>
-            <Text style={mp.calloutCountry}>{selectedPin.country}</Text>
+            <Text style={mp.calloutCountry}>{countryName(selectedPin.country)}</Text>
             <Text style={mp.calloutDetail}>
-              {selectedPin.stampCount} stamp{selectedPin.stampCount !== 1 ? 's' : ''}
-              {selectedPin.cities.length > 0
-                ? ` · ${selectedPin.cities.slice(0, 3).join(', ')}${selectedPin.cities.length > 3 ? ` +${selectedPin.cities.length - 3}` : ''}`
-                : ''}
+              {tr('map.stampCount', { count: selectedPin.stampCount }) + (selectedPin.cities.length > 0
+                ? ` · ${commaList(selectedPin.cities.slice(0, 3))}${selectedPin.cities.length > 3 ? ` ${ltrText(`+${selectedPin.cities.length - 3}`)}` : ''}`
+                : '')
+}
             </Text>
           </View>
           <Pressable onPress={() => setSelectedCountry(null)} hitSlop={8} style={mp.calloutClose}>
@@ -256,14 +256,14 @@ export function MapTab({ postcards: _postcards, currentCity, currentUserId, sent
           <View style={mp.statChip}>
             <Text style={mp.statNum}>{mapPayload!.countries.length}</Text>
             <Text style={mp.statLabel}>
-              {mapPayload!.countries.length === 1 ? 'country' : 'countries'}
+              {tr('map.countries', { count: mapPayload!.countries.length })}
             </Text>
           </View>
           <View style={mp.statDivider} />
           <View style={mp.statChip}>
             <Text style={mp.statNum}>{mapPayload!.cities.length}</Text>
             <Text style={mp.statLabel}>
-              {mapPayload!.cities.length === 1 ? 'city' : 'cities'}
+              {tr('map.cities', { count: mapPayload!.cities.length })}
             </Text>
           </View>
         </View>
@@ -272,7 +272,7 @@ export function MapTab({ postcards: _postcards, currentCity, currentUserId, sent
       {showNearby && (
         <>
           <Text style={mp.sectionLabel}>
-            Nearby Travelers{currentCity ? ` in ${currentCity}` : ''}
+            {currentCity ? tr('map.nearbyTravelersIn', { currentCity }) : tr('map.nearbyTravelers')}
           </Text>
           {loadingNearby ? (
             <View style={mp.loadingRow}>
@@ -295,7 +295,7 @@ export function MapTab({ postcards: _postcards, currentCity, currentUserId, sent
       {(mapPayload?.markers.length ?? 0) > 0 && (
         <>
           <Text style={mp.citiesLabel}>
-            Stamp cities ({mapPayload!.markers.length})
+            {tr('map.stampCities', { count: mapPayload!.markers.length })}
           </Text>
           <View style={mp.chips}>
             {mapPayload!.markers.map((m, i) => (
@@ -306,7 +306,7 @@ export function MapTab({ postcards: _postcards, currentCity, currentUserId, sent
                 <Text style={mp.verDot}>{verificationDot(m.verificationLevel)}</Text>
                 <Text style={mp.chipText}>{m.city}</Text>
                 {m.stampCount > 1 && (
-                  <Text style={mp.countBadge}>×{m.stampCount}</Text>
+                  <Text style={mp.countBadge}>{ltrText(`×${m.stampCount}`)}</Text>
                 )}
               </View>
             ))}
@@ -408,7 +408,7 @@ const mp = StyleSheet.create({
   privacyLabel: {
     position: 'absolute',
     bottom: 6,
-    right: 8,
+    end: 8,
     backgroundColor: 'rgba(0,0,0,0.42)',
     borderRadius: 4,
     paddingHorizontal: 6,
@@ -461,7 +461,7 @@ const mp = StyleSheet.create({
   statDivider: { width: 1, height: 28, backgroundColor: color.haze },
   sectionLabel: { ...t.heading, color: color.ink, marginBottom: space.sm },
   loadingRow: { height: 72, justifyContent: 'center', alignItems: 'center', marginBottom: space.lg },
-  nearbyStrip: { gap: space.md, paddingBottom: space.lg, paddingRight: space.md },
+  nearbyStrip: { gap: space.md, paddingBottom: space.lg, paddingEnd: space.md },
   chip: { alignItems: 'center', gap: 4, width: 60 },
   chipName: { ...t.small, color: color.ink, fontWeight: '600', fontSize: 10, textAlign: 'center' },
   citiesLabel: { ...t.heading, color: color.ink, marginBottom: space.sm },

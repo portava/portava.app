@@ -21,7 +21,7 @@ import DateTimePicker, { type DateTimePickerEvent } from '@react-native-communit
 import { X, Clock } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
-import { fromHHmm, toHHmm, formatDisplayTime } from '../../lib/dateTime/formatters.ts';
+import { fromHHmm, toHHmm, formatDisplayTime } from '../../lib/dateTime/formatters.ts'; import { pickerLocale, uses24HourClock, tr } from '../../i18n/index.ts';
 
 export interface TimePreset {
   label: string;
@@ -30,12 +30,12 @@ export interface TimePreset {
 }
 
 const DEFAULT_PRESETS: TimePreset[] = [
-  { label: 'Morning', value: '08:00', sub: '8:00 AM' },
-  { label: 'Noon', value: '12:00', sub: '12:00 PM' },
-  { label: 'Afternoon', value: '14:00', sub: '2:00 PM' },
-  { label: 'Evening', value: '18:00', sub: '6:00 PM' },
-  { label: 'Tonight', value: '21:00', sub: '9:00 PM' },
-  { label: 'Late Night', value: '23:00', sub: '11:00 PM' },
+  { label: tr('discovery.morning'), value: '08:00', sub: clockText('08:00') },
+  { label: tr('discovery.noon'), value: '12:00', sub: clockText('12:00') },
+  { label: tr('discovery.afternoon'), value: '14:00', sub: clockText('14:00') },
+  { label: tr('discovery.evening'), value: '18:00', sub: clockText('18:00') },
+  { label: tr('discovery.tonight'), value: '21:00', sub: clockText('21:00') },
+  { label: tr('discovery.lateNight'), value: '23:00', sub: clockText('23:00') },
 ];
 
 interface Props {
@@ -122,8 +122,8 @@ export function GlobalTimePicker({
         <Pressable style={s.backdrop} onPress={onClose} />
         <View style={[s.sheet, { paddingBottom: insets.bottom + 16 }]}>
           <View style={s.header}>
-            <Text style={s.title}>{title ?? 'Select Time'}</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close time picker" onPress={onClose} style={s.closeBtn} hitSlop={12}>
+            <Text style={s.title}>{title ?? tr('discovery.selectTime')}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('discovery.closeTimePicker')} onPress={onClose} style={s.closeBtn} hitSlop={12}>
               <X size={18} color={color.mute} />
             </Pressable>
           </View>
@@ -138,7 +138,7 @@ export function GlobalTimePicker({
           <ScrollView style={s.scroll} contentContainerStyle={s.list} showsVerticalScrollIndicator={false}>
             {/* Now */}
             <Pressable style={s.row} onPress={pickNow}>
-              <Text style={s.rowLabel}>Now</Text>
+              <Text style={s.rowLabel}>{tr('discovery.now')}</Text>
               <Text style={s.rowSub}>{formatDisplayTime(new Date())}</Text>
             </Pressable>
 
@@ -162,14 +162,14 @@ export function GlobalTimePicker({
 
             {/* Custom */}
             <Pressable style={s.row} onPress={openCustom}>
-              <Text style={s.rowLabel}>Custom…</Text>
-              <Text style={s.rowSub}>Choose any time</Text>
+              <Text style={s.rowLabel}>{tr('discovery.custom')}</Text>
+              <Text style={s.rowSub}>{tr('discovery.chooseAnyTime')}</Text>
             </Pressable>
 
             {/* Clear */}
             {allowClear && (
               <Pressable style={s.row} onPress={() => { onChange(null); onClose(); }}>
-                <Text style={[s.rowLabel, { color: color.mute }]}>No time</Text>
+                <Text style={[s.rowLabel, { color: color.mute }]}>{tr('discovery.noTime')}</Text>
               </Pressable>
             )}
           </ScrollView>
@@ -187,10 +187,10 @@ export function GlobalTimePicker({
                   if (d) setNativeDate(d);
                 }}
                 style={webInputStyle}
-                aria-label="Select time"
+                aria-label={tr('discovery.selectTime2')}
               />
               <Pressable style={s.doneBtn} onPress={confirmCustom}>
-                <Text style={s.doneBtnText}>Done</Text>
+                <Text style={s.doneBtnText}>{tr('common.done')}</Text>
               </Pressable>
             </View>
           )}
@@ -199,14 +199,14 @@ export function GlobalTimePicker({
           {showNative && Platform.OS !== 'web' && (
             <>
               <DateTimePicker
-                mode="time"
+                mode="time" locale={pickerLocale('time')} is24Hour={uses24HourClock()}
                 value={nativeDate}
                 display={Platform.OS === 'ios' ? 'spinner' : 'default'}
                 onChange={handleNativeChange}
               />
               {Platform.OS === 'ios' && (
                 <Pressable style={s.doneBtn} onPress={confirmCustom}>
-                  <Text style={s.doneBtnText}>Done</Text>
+                  <Text style={s.doneBtnText}>{tr('common.done')}</Text>
                 </Pressable>
               )}
             </>
@@ -273,3 +273,9 @@ const s = StyleSheet.create({
   },
   doneBtnText: { ...t.bodyStrong, color: color.signal, fontWeight: '700' },
 });
+
+/** What a preset stands for, on the 12 or 24-hour clock of the phone. */
+function clockText(hhmm: string): string {
+  const at = fromHHmm(hhmm);
+  return at ? formatDisplayTime(at) : hhmm;
+}

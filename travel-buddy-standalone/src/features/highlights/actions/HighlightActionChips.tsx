@@ -22,15 +22,15 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
-import { Repeat, ListPlus, MapPin, Bookmark } from 'lucide-react-native';
+import { Repeat, MapPin, Bookmark } from 'lucide-react-native'; import { ListPlus } from '../../../components/icons/directional.tsx';
 import { closeThenNavigate } from '../../../lib/deferredNavigate.ts';
 import { saveMemory } from '../../../services/memorySocial.ts';
-import { getHighlightActions, type HighlightActionMenu, type HighlightActionName } from './highlightActionsApi.ts';
+import { getHighlightActions, type HighlightActionMenu, type HighlightActionName } from './highlightActionsApi.ts'; import { tr } from '../../../i18n/index.ts';
 
 type State = { s: 'loading' } | { s: 'error'; message: string } | { s: 'ok'; menu: HighlightActionMenu };
 
 const SHOWN: readonly HighlightActionName[] = ['DO_THIS', 'ADD_TO_TRIP', 'VIEW_PLACE', 'SAVE'];
-const LABEL: Record<string, string> = { DO_THIS: 'Do this', ADD_TO_TRIP: 'Add to trip', VIEW_PLACE: 'View place', SAVE: 'Save' };
+const LABEL: Record<string, string> = { DO_THIS: tr('stories.doThis'), ADD_TO_TRIP: tr('stories.addToTrip'), VIEW_PLACE: tr('stories.viewPlace'), SAVE: 'Save' };
 /** Refusals that mean "could not check", not "no": each is said, with Try again. */
 export const UNCHECKED_REASONS: ReadonlySet<string> = new Set([
   'SOURCE_UNREADABLE', 'SOURCE_STORE_UNAVAILABLE', 'PLACE_UNREADABLE', 'PRIVACY_UNREADABLE',
@@ -57,18 +57,18 @@ export function HighlightActionChips({ highlightId, onClose }: { highlightId: st
   if (state.s === 'loading') return null;
   const retryRow = (testID: string) => (
     <View style={s.row} testID={testID}>
-      <Text style={s.note}>Could not check what you can do with this.</Text>
-      <Pressable onPress={load} testID="highlight-actions-retry" accessibilityRole="button" accessibilityLabel="Try again">
-        <Text style={s.link}>Try again</Text>
+      <Text style={s.note}>{tr('stories.couldNotCheckWhatCanDo')}</Text>
+      <Pressable onPress={load} testID="highlight-actions-retry" accessibilityRole="button" accessibilityLabel={tr('common.tryAgain')}>
+        <Text style={s.link}>{tr('common.tryAgain')}</Text>
       </Pressable>
     </View>
   );
   if (state.s === 'error') {
     return (
       <View style={s.row} testID="highlight-actions-error">
-        <Text style={s.note}>Could not check what you can do with this.</Text>
-        <Pressable onPress={load} testID="highlight-actions-retry" accessibilityRole="button" accessibilityLabel="Try again">
-          <Text style={s.link}>Try again</Text>
+        <Text style={s.note}>{tr('stories.couldNotCheckWhatCanDo')}</Text>
+        <Pressable onPress={load} testID="highlight-actions-retry" accessibilityRole="button" accessibilityLabel={tr('common.tryAgain')}>
+          <Text style={s.link}>{tr('common.tryAgain')}</Text>
         </Pressable>
       </View>
     );
@@ -108,11 +108,11 @@ export function HighlightActionChips({ highlightId, onClose }: { highlightId: st
             accessibilityLabel={LABEL[a]}
           >
             {isSave && saved === 'saving' ? <ActivityIndicator size="small" color="#fff" /> : <Icon size={14} color="#fff" />}
-            <Text style={s.chipText}>{isSave && saved === 'saved' ? 'Saved' : LABEL[a]}</Text>
+            <Text style={s.chipText}>{isSave && saved === 'saved' ? tr('stories.saved') : LABEL[a]}</Text>
           </Pressable>
         );
       })}
-      {saved === 'failed' ? <Text style={s.note} testID="highlight-save-failed">Could not save. Try again.</Text> : null}
+      {saved === 'failed' ? <Text style={s.note} testID="highlight-save-failed">{tr('common.couldNotSaveTryAgain')}</Text> : null}
       {unchecked ? retryRow('highlight-actions-unchecked') : null}
     </View>
   );

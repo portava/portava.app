@@ -26,7 +26,7 @@ import {
   type CreateSessionPayload,
   type FlightType,
   type ComfortLevel, type BaggageMode,
-} from '../../services/layover.ts';
+} from '../../services/layover.ts'; import { cityAndCountry } from './layoverWords.ts'; import { formatDate, formatTime, formatHoursMinutes, formatSpan, ltrText, tr } from '../../i18n/index.ts';
 
 interface Props {
   visible: boolean;
@@ -38,18 +38,18 @@ interface Props {
 }
 
 const VIBE_OPTIONS = [
-  { key: 'food',        label: '🍜 Food' },
-  { key: 'nightlife',   label: '🌙 Nightlife' },
-  { key: 'shopping',    label: '🛍 Shopping' },
-  { key: 'culture',     label: '🏛 Culture' },
-  { key: 'rest',        label: '😴 Rest' },
-  { key: 'meetups',     label: '🤝 Meetups' },
+  { key: 'food',        label: tr('layover.food') },
+  { key: 'nightlife',   label: tr('layover.nightlife') },
+  { key: 'shopping',    label: tr('layover.shopping') },
+  { key: 'culture',     label: tr('layover.culture') },
+  { key: 'rest',        label: tr('layover.rest') },
+  { key: 'meetups',     label: tr('layover.meetups') },
 ];
 
 const COMFORT_OPTIONS: Array<{ key: ComfortLevel; label: string; desc: string }> = [
-  { key: 'safe_only',   label: 'Play it safe', desc: 'Airport-only or right next door' },
-  { key: 'moderate',    label: 'Balanced',     desc: 'Out and about with generous buffers' },
-  { key: 'adventurous', label: 'Adventurous',  desc: 'Squeeze the most out of the window' },
+  { key: 'safe_only',   label: tr('layover.playItSafe'), desc: tr('layover.airportOnlyRightNextDoor') },
+  { key: 'moderate',    label: tr('layover.balanced'),     desc: tr('layover.outAboutGenerousBuffers') },
+  { key: 'adventurous', label: tr('layover.adventurous'),  desc: tr('layover.squeezeMostOutWindow') },
 ];
 
 function pad(n: number) { return n < 10 ? `0${n}` : String(n); }
@@ -69,15 +69,15 @@ function parseWall(date: string | null, time: string | null): Date | null {
 }
 
 function fmtDateLabel(date: string | null): string {
-  if (!date) return 'Date';
+  if (!date) return tr('layover.date');
   const d = parseWall(date, '12:00');
-  return d ? d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) : date;
+  return d ? formatDate(d, { weekday: 'short', month: 'short', day: 'numeric' }) : date;
 }
 
 function fmtTimeLabel(time: string | null): string {
-  if (!time) return 'Time';
+  if (!time) return tr('layover.time');
   const d = parseWall(todayLocalDate(), time);
-  return d ? d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : time;
+  return d ? formatTime(d, { hour: '2-digit', minute: '2-digit' }) : time;
 }
 
 export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, initialCity }: Props) {
@@ -146,7 +146,7 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
         setSearchProblem(found.message);
       } else if (!found.featureEnabled) {
         setResults([]);
-        setSearchProblem('Layover Mode is not yet enabled. Check back soon!');
+        setSearchProblem(tr('layover.layoverModeNotYetEnabledCheckBack'));
       } else {
         setResults(found.airports);
         setNoMatchFor(found.airports.length === 0 ? q : null);
@@ -176,8 +176,8 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
     const d = parseWall(depDate, depTime);
     if (!a || !d) return null;
     const minutes = Math.round((d.getTime() - a.getTime()) / 60_000);
-    if (minutes <= 0) return { minutes, label: 'Departure must be after arrival', invalid: true, overnight: false };
-    if (minutes > 48 * 60) return { minutes, label: 'Layovers longer than 48h aren’t supported', invalid: true, overnight: false };
+    if (minutes <= 0) return { minutes, label: tr('layover.departureMustAfterArrival'), invalid: true, overnight: false };
+    if (minutes > 48 * 60) return { minutes, label: tr('layover.layoversLongerThan48hArentSupported'), invalid: true, overnight: false };
     const h = Math.floor(minutes / 60);
     const m = minutes % 60;
     const overnight = arrDate !== depDate;
@@ -185,7 +185,7 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
       minutes,
       invalid: false,
       overnight,
-      label: `${h}h${m > 0 ? ` ${m}m` : ''} on the ground${overnight ? ' · overnight' : ''}`,
+      label: overnight ? tr('layover.onTheGroundOvernight', { hoursMinutes: m > 0 ? formatHoursMinutes(h, m) : formatSpan(h, 'hour') }) : tr('layover.onTheGround', { hoursMinutes: m > 0 ? formatHoursMinutes(h, m) : formatSpan(h, 'hour') }),
     };
   }, [arrDate, arrTime, depDate, depTime]);
 
@@ -195,15 +195,15 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
   const handleCreate = async () => {
     setError(null);
     if (!airport) {
-      setError('Pick your airport from the search results — we need its timezone to get your times right.');
+      setError(tr('layover.pickAirportFromSearchResultsWeNeed'));
       return;
     }
     if (!arrDate || !arrTime || !depDate || !depTime) {
-      setError('Pick the date and time for both arrival and departure.');
+      setError(tr('layover.pickDateTimeBothArrivalDeparture'));
       return;
     }
     if (!preview || preview.invalid) {
-      setError(preview?.label ?? 'Check your times.');
+      setError(preview?.label ?? tr('layover.checkYourTimes'));
       return;
     }
 
@@ -245,35 +245,35 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
       // `createLayoverSession` resolves in every case; this is the belt to that
       // braces, so a future throw cannot leave the button spinning.
       console.warn('[LayoverModeSheet] create threw:', err);
-      setError('Could not start your layover. Please try again.');
+      setError(tr('layover.couldNotStartLayoverPleaseTryAgain'));
     } finally {
       setLoading(false);
     }
   };
 
   const tzNote = airport
-    ? `Times are local to ${airport.iataCode} (${airport.timezone})`
-    : 'Pick an airport from the list so times use its local timezone';
+    ? tr('layover.timesAreLocalTo', { iataCode: airport.iataCode, timezone: airport.timezone })
+    : tr('layover.pickAirportFromListSoTimesUse');
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <KeyboardSafeScrollView offset={insets.top} style={styles.container}>
         <View style={styles.header}>
-          <Pressable onPress={onClose} style={styles.closeBtn} accessibilityLabel="Close" hitSlop={8}>
+          <Pressable onPress={onClose} style={styles.closeBtn} accessibilityLabel={tr('common.close')} hitSlop={8}>
             <X size={22} color={color.mute} />
           </Pressable>
-          <Text style={styles.title}>Layover Mode</Text>
+          <Text style={styles.title}>{tr('layover.layoverMode')}</Text>
           <View style={{ width: 38 }} />
         </View>
 
         <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
           {/* Airport */}
-          <Text style={styles.sectionLabel}>Where's your layover?</Text>
+          <Text style={styles.sectionLabel}>{tr('layover.wheresYourLayover')}</Text>
           <View style={styles.searchWrap}>
             <Plane size={16} color={color.faint} />
             <TextInput
               style={styles.searchInput}
-              placeholder="Airport, city or IATA code (TPE, Tokyo…)"
+              placeholder={tr('layover.airportCityIataCodeTpeTokyo')}
               placeholderTextColor={color.faint}
               value={query}
               onChangeText={(v) => { setQuery(v); if (airport) setAirport(null); }}
@@ -283,7 +283,7 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
             {searching
               ? <ActivityIndicator size="small" color={color.deep} />
               : airport
-                ? <Pressable accessibilityRole="button" accessibilityLabel="Clear airport" onPress={clearAirport} hitSlop={8}><X size={16} color={color.faint} /></Pressable>
+                ? <Pressable accessibilityRole="button" accessibilityLabel={tr('layover.clearAirport')} onPress={clearAirport} hitSlop={8}><X size={16} color={color.faint} /></Pressable>
                 : null}
           </View>
 
@@ -295,7 +295,7 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
           ) : null}
           {noMatchFor && !airport && results.length === 0 ? (
             <Text style={styles.tzNote} testID="layover-airport-no-match">
-              No airports match &ldquo;{noMatchFor}&rdquo;. Try the city or the three-letter code.
+              {tr('layover.noAirportsMatchTryCityThreeLetter', { noMatchFor })}
             </Text>
           ) : null}
 
@@ -306,7 +306,7 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
                   <View style={styles.iataBadge}><Text style={styles.iataBadgeText}>{ap.iataCode}</Text></View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.resultName} numberOfLines={1}>{ap.name}</Text>
-                    <Text style={styles.resultCity} numberOfLines={1}>{ap.city}, {ap.country}</Text>
+                    <Text style={styles.resultCity} numberOfLines={1}>{cityAndCountry(ap.city, ap.country)}</Text>
                   </View>
                   {ap.verified && <BadgeCheck size={15} color={color.deep} />}
                 </Pressable>
@@ -318,13 +318,13 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
             <View style={styles.selectedCard}>
               <MapPin size={14} color={color.deep} />
               <Text style={styles.selectedText} numberOfLines={1}>
-                {airport.city}, {airport.country} · {airport.timezone}
+                {cityAndCountry(airport.city, airport.country)} · {ltrText(airport.timezone)}
               </Text>
             </View>
           )}
 
           {/* Times. They rest while the layover is made: this sheet closes afterwards, and on iOS closing it under an open picker leaves the app without touches. */}
-          <Text style={styles.sectionLabel}>You land</Text>
+          <Text style={styles.sectionLabel}>{tr('layover.youLand')}</Text>
           <View style={styles.row}>
             <Pressable style={[styles.pickerBtn, { flex: 1.4 }]} disabled={loading} onPress={() => setPickerFor('arrDate')}>
               <CalendarDays size={14} color={arrDate ? color.ink : color.faint} />
@@ -336,7 +336,7 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
             </Pressable>
           </View>
 
-          <Text style={styles.sectionLabel}>Your next flight leaves</Text>
+          <Text style={styles.sectionLabel}>{tr('layover.yourNextFlightLeaves')}</Text>
           <View style={styles.row}>
             <Pressable style={[styles.pickerBtn, { flex: 1.4 }]} disabled={loading} onPress={() => setPickerFor('depDate')}>
               <CalendarDays size={14} color={depDate ? color.ink : color.faint} />
@@ -360,7 +360,7 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
           )}
 
           {/* Flight type */}
-          <Text style={styles.sectionLabel}>Next flight is</Text>
+          <Text style={styles.sectionLabel}>{tr('layover.nextFlightIs')}</Text>
           <View style={styles.segmented}>
             {(['domestic', 'international'] as FlightType[]).map((ft) => (
               <Pressable
@@ -371,19 +371,19 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
                 onPress={() => setFlightType(ft)}
               >
                 <Text style={[styles.segmentText, flightType === ft && styles.segmentTextActive]}>
-                  {ft === 'domestic' ? 'Domestic' : 'International'}
+                  {ft === 'domestic' ? tr('layover.domestic') : tr('layover.international')}
                 </Text>
               </Pressable>
             ))}
           </View>
 
           {/* Situation toggles */}
-          <Text style={styles.sectionLabel}>Your situation</Text>
+          <Text style={styles.sectionLabel}>{tr('layover.yourSituation')}</Text>
           <View style={styles.toggleCard}>
             {[
-              { label: 'I go through immigration', value: immigrationRequired, set: setImmigrationRequired },
-              { label: 'I have lounge access',      value: loungeAccess,        set: setLoungeAccess },
-              { label: 'I want to leave the airport', value: wantsToLeave,      set: setWantsToLeave },
+              { label: tr('layover.iGoThroughImmigration'), value: immigrationRequired, set: setImmigrationRequired },
+              { label: tr('layover.iHaveLoungeAccess'),      value: loungeAccess,        set: setLoungeAccess },
+              { label: tr('layover.iWantLeaveAirport'), value: wantsToLeave,      set: setWantsToLeave },
             ].map(({ label, value, set }, i, arr) => (
               <View key={label} style={[styles.toggleRow, i < arr.length - 1 && styles.toggleDivider]}>
                 <Text style={styles.toggleLabel}>{label}</Text>
@@ -402,8 +402,8 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
               "no", so a traveller who did not know was recorded as having no
               bags (census L35). It is a four-way choice that starts at "Not
               sure", and "Not sure" is charged the collect-and-re-check time. */}
-          <Text style={styles.sectionLabel}>Your bags</Text>
-          <View style={styles.comfortRow} accessibilityRole="radiogroup" accessibilityLabel="Your bags">
+          <Text style={styles.sectionLabel}>{tr('layover.yourBags')}</Text>
+          <View style={styles.comfortRow} accessibilityRole="radiogroup" accessibilityLabel={tr('layover.yourBags')}>
             {BAGGAGE_MODE_ORDER.map((mode) => (
               <Pressable
                 key={mode}
@@ -411,7 +411,7 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
                 onPress={() => setBaggageMode(mode)}
                 accessibilityRole="radio"
                 accessibilityState={{ checked: baggageMode === mode, selected: baggageMode === mode }} // `checked` is the state a radio HAS; `selected` alone is not announced as the chosen radio by a screen reader
-                accessibilityLabel={`Bags: ${BAGGAGE_MODE_COPY[mode].label}`}
+                accessibilityLabel={tr('layover.bags', { label: BAGGAGE_MODE_COPY[mode].label })}
                 testID={`layover-start-baggage-${mode}`}
               >
                 <Text style={[styles.comfortLabel, baggageMode === mode && styles.comfortLabelActive]}>{BAGGAGE_MODE_COPY[mode].label}</Text>
@@ -421,7 +421,7 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
           </View>
 
           {/* Comfort */}
-          <Text style={styles.sectionLabel}>Comfort level</Text>
+          <Text style={styles.sectionLabel}>{tr('layover.comfortLevel')}</Text>
           <View style={styles.comfortRow}>
             {COMFORT_OPTIONS.map((opt) => (
               <Pressable
@@ -438,7 +438,7 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
           </View>
 
           {/* Vibes */}
-          <Text style={styles.sectionLabel}>What are you into?</Text>
+          <Text style={styles.sectionLabel}>{tr('layover.whatAreYouInto')}</Text>
           <View style={styles.chipRow}>
             {VIBE_OPTIONS.map((v) => (
               <Pressable
@@ -462,7 +462,7 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Start layover"
+            accessibilityLabel={tr('layover.startLayover')}
             accessibilityState={{ busy: Boolean(loading) }}
             style={[styles.submitBtn, loading && styles.submitBtnDisabled]}
             onPress={handleCreate}
@@ -470,7 +470,7 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
           >
             {loading
               ? <ActivityIndicator color={color.onInk} />
-              : <Text style={styles.submitBtnText}>Start layover</Text>}
+              : <Text style={styles.submitBtnText}>{tr('layover.startLayover')}</Text>}
           </Pressable>
         </ScrollView>
       </KeyboardSafeScrollView>
@@ -479,7 +479,7 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
       <GlobalCalendarPicker
         mode="single"
         visible={pickerFor === 'arrDate'}
-        title="Arrival date"
+        title={tr('layover.arrivalDate')}
         value={arrDate}
         minDate={todayLocalDate(-1)}
         onConfirm={(v) => {
@@ -492,7 +492,7 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
       <GlobalCalendarPicker
         mode="single"
         visible={pickerFor === 'depDate'}
-        title="Departure date"
+        title={tr('layover.departureDate')}
         value={depDate ?? arrDate}
         minDate={arrDate ?? todayLocalDate(-1)}
         onConfirm={(v) => { setDepDate(v); setPickerFor(null); }}
@@ -500,14 +500,14 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
       />
       <GlobalTimePicker
         visible={pickerFor === 'arrTime'}
-        title="Arrival time"
+        title={tr('layover.arrivalTime')}
         value={arrTime}
         onChange={(v) => setArrTime(v)}
         onClose={() => setPickerFor(null)}
       />
       <GlobalTimePicker
         visible={pickerFor === 'depTime'}
-        title="Departure time"
+        title={tr('layover.departureTime')}
         value={depTime}
         onChange={(v) => setDepTime(v)}
         onClose={() => setPickerFor(null)}
@@ -546,7 +546,7 @@ const styles = StyleSheet.create({
 
   previewChip:  { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', backgroundColor: color.deep, borderRadius: radius.pill ?? 999, paddingHorizontal: space.md, paddingVertical: 6, marginTop: space.md },
   previewChipBad: { backgroundColor: '#FDECEA' },
-  previewText:  { ...t.small, color: color.onInk, fontWeight: '600' },
+  previewText:  { ...t.small, color: color.onInk, fontWeight: '600', flexShrink: 1 },
   previewTextBad: { color: '#C62828' },
 
   segmented:    { flexDirection: 'row', gap: space.sm },
@@ -558,7 +558,7 @@ const styles = StyleSheet.create({
   toggleCard:   { backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingHorizontal: space.md },
   toggleRow:    { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: space.md },
   toggleDivider:{ borderBottomWidth: 1, borderBottomColor: color.haze },
-  toggleLabel:  { ...t.body, color: color.ink, flex: 1, paddingRight: space.md },
+  toggleLabel:  { ...t.body, color: color.ink, flex: 1, paddingEnd: space.md },
 
   comfortRow:   { gap: space.sm },
   comfortCard:  { borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md, backgroundColor: color.paperRaised },

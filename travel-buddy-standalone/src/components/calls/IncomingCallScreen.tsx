@@ -10,7 +10,7 @@ import { CallAvatar } from './CallAvatar.tsx';
 import { Phone, PhoneOff, Video } from 'lucide-react-native';
 import type { IncomingCallInfo } from '../../context/CallContext.tsx';
 import { avatar } from '../../theme/tokens.ts';
-import { PassportVerificationStamp } from '../PassportVerificationStamp.tsx';
+import { PassportVerificationStamp } from '../PassportVerificationStamp.tsx'; import { tr } from '../../i18n/index.ts';
 
 export function IncomingCallScreen({
   info, visible, onAcceptVoice, onAcceptVideo, onDecline,
@@ -36,22 +36,22 @@ export function IncomingCallScreen({
             {info.caller.verified ? <PassportVerificationStamp status="verified" /> : null}
           </View>
           <Text style={s.kind}>
-            {isVideo ? 'Incoming video call' : 'Incoming voice call'}
+            {isVideo ? tr('calls.incomingVideoCall') : tr('calls.incomingVoiceCall')}
           </Text>
           <Text style={s.context}>
-            {info.contextType === 'rent_a_buddy' ? 'Rent a Buddy · Portava' : 'Telegraph · Portava'}
+            {info.contextType === 'rent_a_buddy' ? tr('calls.rentABuddyPortava') : tr('calls.telegraphPortava')}
           </Text>
         </View>
 
         <View style={s.actions}>
-          <ActionBtn color="#DC2626" label="Decline" onPress={onDecline}>
+          <ActionBtn color="#DC2626" label={tr('common.decline')} onPress={onDecline}>
             <PhoneOff size={26} color="#fff" />
           </ActionBtn>
-          <ActionBtn color="#159447" label={isVideo ? 'Accept as voice' : 'Accept'} onPress={onAcceptVoice}>
+          <ActionBtn color="#159447" label={isVideo ? tr('calls.acceptAsVoice') : tr('common.accept')} onPress={onAcceptVoice}>
             <Phone size={26} color="#fff" />
           </ActionBtn>
           {isVideo ? (
-            <ActionBtn color="#2563EB" label="Accept with video" onPress={onAcceptVideo}>
+            <ActionBtn color="#2563EB" label={tr('calls.acceptWithVideo')} onPress={onAcceptVideo}>
               <Video size={26} color="#fff" />
             </ActionBtn>
           ) : null}

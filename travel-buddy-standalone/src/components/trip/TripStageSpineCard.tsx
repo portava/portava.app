@@ -26,10 +26,10 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
-import { MapPin, ArrowRight, CloudOff, AlertTriangle } from 'lucide-react-native';
+import { MapPin, CloudOff, AlertTriangle } from 'lucide-react-native'; import { ArrowRight } from '../icons/directional.tsx';
 
 import { color, space, radius, type as t, shadow } from '../../theme/tokens.ts';
-import { fetchTripStructure, type StructureRead, type TripStructure } from '../../features/trips/planning/tripDecisions.ts';
+import { fetchTripStructure, type StructureRead, type TripStructure } from '../../features/trips/planning/tripDecisions.ts'; import { codeText, formatStoredDay, inOrder, tr } from '../../i18n/index.ts';
 
 interface Props {
   tripId: string;
@@ -40,11 +40,11 @@ interface Props {
  *  range — "no dates yet" and "starts and ends at the same unknown instant"
  *  are different, and only the first is true. */
 export function stageDates(startsAt: string | null, endsAt: string | null): string {
-  const d = (iso: string) => iso.slice(0, 10);
-  if (startsAt && endsAt) return `${d(startsAt)} → ${d(endsAt)}`;
-  if (startsAt) return `from ${d(startsAt)}`;
-  if (endsAt) return `until ${d(endsAt)}`;
-  return 'no dates yet';
+  const d = (iso: string) => formatStoredDay(iso.slice(0, 10));
+  if (startsAt && endsAt) return inOrder(d(startsAt), d(endsAt));
+  if (startsAt) return tr('itinerary.stageFrom', { date: d(startsAt) });
+  if (endsAt) return tr('itinerary.stageUntil', { date: d(endsAt) });
+  return tr('itinerary.stageNoDates');
 }
 
 function StageRow({ stage, structure }: { stage: TripStructure['stages'][number]; structure: TripStructure }) {
@@ -56,19 +56,19 @@ function StageRow({ stage, structure }: { stage: TripStructure['stages'][number]
       <MapPin size={14} color={color.signal} />
       <View style={{ flex: 1 }}>
         <Text style={s.title}>
-          {stage.sequence}. {stage.stageType}
-          {stage.state !== 'planned' ? ` · ${stage.state}` : ''}
+          {stage.sequence}. {STAGE_WORD[stage.stageType] ?? codeText(stage.stageType)}
+          {stage.state !== 'planned' ? ` · ${STAGE_WORD[stage.state] ?? codeText(stage.state)}` : ''}
         </Text>
         <Text style={s.detail}>
           {stageDates(stage.startsAt, stage.endsAt)}
           {stage.commitmentIds.length > 0
-            ? ` · ${stage.commitmentIds.length} commitment${stage.commitmentIds.length === 1 ? '' : 's'}`
+            ? ` · ${tr('itinerary.commitments', { count: stage.commitmentIds.length })}`
             : ''}
         </Text>
         {outbound.map((l) => (
           <View key={l!.id} style={s.legRow}>
             <ArrowRight size={12} color={color.mute} />
-            <Text style={s.detail}>{l!.legType}</Text>
+            <Text style={s.detail}>{LEG_WORD[l!.legType] ?? codeText(l!.legType)}</Text>
           </View>
         ))}
       </View>
@@ -84,7 +84,7 @@ export function TripStageSpineCard({ tripId, load = fetchTripStructure }: Props)
     try {
       setRead(await load(tripId));
     } catch (e: any) {
-      setRead({ state: 'unavailable', detail: String(e?.message ?? 'unexpected error') });
+      setRead({ state: 'unavailable', detail: String(e?.message ?? tr('itinerary.unexpectedError')) });
     }
   }, [tripId, load]);
 
@@ -106,9 +106,9 @@ export function TripStageSpineCard({ tripId, load = fetchTripStructure }: Props)
         <View style={s.row}>
           <CloudOff size={14} color={color.mute} />
           <View style={{ flex: 1 }}>
-            <Text style={s.title}>Trip structure unavailable</Text>
+            <Text style={s.title}>{tr('itinerary.tripStructureUnavailable')}</Text>
             <Text style={s.detail}>
-              We couldn&apos;t read this trip&apos;s stages. That isn&apos;t the same as it having none.
+              {tr('itinerary.weCouldntReadTripsStagesIsntSame')}
             </Text>
           </View>
         </View>
@@ -126,7 +126,7 @@ export function TripStageSpineCard({ tripId, load = fetchTripStructure }: Props)
 
   return (
     <View style={s.wrap} testID="trip-spine-card">
-      <Text style={s.heading}>Stages</Text>
+      <Text style={s.heading}>{tr('itinerary.stages')}</Text>
 
       {st.stages.map((stage) => <StageRow key={stage.id} stage={stage} structure={st} />)}
 
@@ -134,7 +134,7 @@ export function TripStageSpineCard({ tripId, load = fetchTripStructure }: Props)
         // Commitments without stages is a real state, not an error: §5.1's
         // stage_id is nullable. Saying so beats an empty card.
         <Text style={s.detail2}>
-          {st.commitments.length} commitment{st.commitments.length === 1 ? '' : 's'} not attached to a stage yet.
+          {tr('itinerary.commitmentsNotAttachedStageYet', { count: st.commitments.length })}
         </Text>
       )}
 
@@ -142,7 +142,7 @@ export function TripStageSpineCard({ tripId, load = fetchTripStructure }: Props)
         <Text style={s.detail2}>
           {/* §9.1's party — `going` only. Counting participants.length here
               would count `interested` and `maybe` as attending. */}
-          {goingTotal} plan attendance{goingTotal === 1 ? '' : 's'} confirmed.
+          {tr('itinerary.planAttendancesConfirmed', { count: goingTotal })}
         </Text>
       )}
 
@@ -151,9 +151,9 @@ export function TripStageSpineCard({ tripId, load = fetchTripStructure }: Props)
         <View style={s.row} testID="trip-spine-orphans">
           <AlertTriangle size={14} color={color.signal} />
           <View style={{ flex: 1 }}>
-            <Text style={s.title}>{orphanCount} item{orphanCount === 1 ? '' : 's'} point somewhere missing</Text>
+            <Text style={s.title}>{tr('itinerary.itemsPointSomewhereMissing', { count: orphanCount })}</Text>
             <Text style={s.detail}>
-              This should not be possible. Nothing has been hidden — the affected items are still counted above.
+              {tr('itinerary.thisShouldNotPossibleNothingHasBeen')}
             </Text>
           </View>
         </View>
@@ -182,3 +182,14 @@ const s = StyleSheet.create({
   detail: { ...t.stamp, color: color.mute, marginTop: 2 },
   detail2: { ...t.stamp, color: color.mute, paddingHorizontal: space.lg, paddingBottom: space.sm },
 });
+
+/** What a stage is and where it stands, as the server's codes (2760_trip_stages.sql). */
+const STAGE_WORD: Record<string, string> = {
+  city: tr('itinerary.stageCity'), transit: tr('itinerary.stageTransit'), lodging: tr('itinerary.stageLodging'), excursion: tr('itinerary.stageExcursion'),
+  layover: tr('itinerary.stageLayover'), active: tr('itinerary.stageActive'), completed: tr('itinerary.stageCompleted'), cancelled: tr('itinerary.stageCancelled'),
+};
+/** How people get from one stage to the next (2761_trip_legs_and_commitments.sql). */
+const LEG_WORD: Record<string, string> = {
+  flight: tr('itinerary.legFlight'), train: tr('itinerary.legTrain'), bus: tr('itinerary.legBus'), ferry: tr('itinerary.legFerry'),
+  car: tr('itinerary.legCar'), walk: tr('itinerary.legWalk'), other: tr('itinerary.legOther'),
+};

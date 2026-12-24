@@ -91,12 +91,14 @@ export function connectionCopy(v: ConnectionView): string | null {
     case 'ONLINE':
       return null;
     case 'OFFLINE':
-      return "Can't reach Portava. New messages can't arrive, and anything you send won't go through until you're back.";
+      return tr('telegraph.cantReachPortavaNewMessagesCantArrive');
     case 'RECONNECTING':
-      return 'Reconnecting…';
+      return tr('telegraph.reconnecting');
     case 'POOR_CONNECTION':
-      if (v.cause === 'server') return 'Portava is having trouble right now — messages may arrive late.';
-      if (v.cause === 'realtime') return 'Live updates are paused — new messages may take a few seconds to appear.';
-      return 'Your connection is unstable — messages may arrive late.';
+      if (v.cause === 'server') return tr('telegraph.portavaHavingTroubleRightNowMessages');
+      if (v.cause === 'realtime') return tr('telegraph.liveUpdatesPausedNewMessagesMayTake');
+      return tr('telegraph.yourConnectionUnstableMessagesMayArrive');
   }
 }
+
+import { tr } from '../../../i18n/index.ts';

@@ -191,7 +191,7 @@ function normalisePhrases(raw: unknown): OfflineCapability<LayoverPhraseSet> | n
   for (const p of v.phrases as unknown[]) {
     const r = p as Record<string, unknown> | null;
     if (!r || !isNonEmptyString(r.key) || !isNonEmptyString(r.english) || !isNonEmptyString(r.local)) return { available: false, value: null, reason };
-    phrases.push({ key: r.key, english: r.english, local: r.local });
+    phrases.push({ key: r.key, english: r.english, local: r.local, ...(isNonEmptyString(r.meaning) ? { meaning: r.meaning } : {}) });
   }
   return { available: true, value: { language: v.language, languageName: v.languageName, phrases, ...normalisePhraseOptions(v) }, reason: null };
 }
@@ -531,7 +531,7 @@ function normalisePhraseOptions(v: Record<string, unknown>): Pick<LayoverPhraseS
   const phrases = (raw: unknown): LayoverPhraseSet['phrases'] | null => {
     if (!Array.isArray(raw) || raw.length === 0 || raw.length > 10) return null;
     const out: LayoverPhraseSet['phrases'] = [];
-    for (const p of raw) { if (!p || !isNonEmptyString(p.key) || !isNonEmptyString(p.local) || !isNonEmptyString(p.english)) return null; out.push({ key: p.key, local: p.local, english: p.english }); }
+    for (const p of raw) { if (!p || !isNonEmptyString(p.key) || !isNonEmptyString(p.local) || !isNonEmptyString(p.english)) return null; out.push({ key: p.key, local: p.local, english: p.english, ...(isNonEmptyString(p.meaning) ? { meaning: p.meaning } : {}) }); }
     return out;
   };
   for (const o of v.languageOptions) {

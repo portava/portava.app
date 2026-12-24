@@ -9,7 +9,7 @@ import { ArrowUpDown, X } from 'lucide-react-native';
 import { PortavaSheet } from '../../../components/ui/PortavaSheet.tsx';
 import { listMyTrips, type TripRow } from '../../../services/trips.ts';
 import { selectInvitableTrips } from '../../../features/passport/TripInvitePickerSheet.tsx';
-import { color, icon, radius, space, type as t } from '../../../theme/tokens.ts';
+import { color, icon, radius, space, type as t } from '../../../theme/tokens.ts'; import { tr as trText } from '../../../i18n/index.ts';
 
 export interface TripReorderPickerSheetProps {
   visible: boolean;
@@ -37,13 +37,13 @@ export function TripReorderPickerSheet({ visible, onClose, viewerUserId, onPick,
   useEffect(() => { if (visible) void load(); }, [visible, load]);
 
   return (
-    <PortavaSheet visible={visible} onClose={onClose} accessibilityLabel="Reorder a trip" testID="trip-reorder-picker">
+    <PortavaSheet visible={visible} onClose={onClose} accessibilityLabel={trText('trips.reorderATrip')} testID="trip-reorder-picker">
       <View style={s.header}>
         <View style={s.titleRow}>
           <ArrowUpDown size={icon.s18} color={color.ink} />
-          <Text style={s.title}>Reorder a trip</Text>
+          <Text style={s.title}>{trText('trips.reorderATrip')}</Text>
         </View>
-        <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close">
+        <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel={trText('common.close')}>
           <X size={icon.s20} color={color.ink} />
         </Pressable>
       </View>
@@ -51,14 +51,14 @@ export function TripReorderPickerSheet({ visible, onClose, viewerUserId, onPick,
         <View style={s.center}><ActivityIndicator color={color.signal} /></View>
       ) : failed ? (
         <Pressable style={s.center} onPress={() => void load()} accessibilityRole="button" testID="trip-reorder-retry">
-          <Text style={s.text}>Couldn't load your trips. Tap to retry.</Text>
+          <Text style={s.text}>{trText('trips.couldntLoadTripsTapRetry')}</Text>
         </Pressable>
       ) : trips.length === 0 ? (
-        <View style={s.center} testID="trip-reorder-empty"><Text style={s.text}>You have no open trips you host.</Text></View>
+        <View style={s.center} testID="trip-reorder-empty"><Text style={s.text}>{trText('trips.youHaveNoOpenTripsHost')}</Text></View>
       ) : (
         <ScrollView style={s.list}>
           {trips.map((tr) => (
-            <Pressable key={tr.id} style={s.row} onPress={() => onPick(tr.id)} accessibilityRole="button" accessibilityLabel={`Reorder ${tr.title}`} testID={`trip-reorder-row-${tr.id}`}>
+            <Pressable key={tr.id} style={s.row} onPress={() => onPick(tr.id)} accessibilityRole="button" accessibilityLabel={trText('trips.reorder', { title: tr.title })} testID={`trip-reorder-row-${tr.id}`}>
               <Text style={s.rowTitle} numberOfLines={1}>{tr.title}</Text>
             </Pressable>
           ))}

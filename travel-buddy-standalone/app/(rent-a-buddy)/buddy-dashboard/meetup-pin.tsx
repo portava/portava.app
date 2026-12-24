@@ -10,14 +10,14 @@ import {
   View, Text, ScrollView, StyleSheet, Pressable, Alert, ActivityIndicator,
 } from 'react-native';
 import { router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, MapPin, Trash2, ShieldCheck } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
+import { MapPin, Trash2, ShieldCheck } from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
 import {
   TravelCard, TravelButton, TravelLoadingState, TravelErrorState,
 } from '../../../src/components/primitives';
 import { MapLocationPicker } from '../../../src/components/location/MapLocationPicker';
 import type { Place } from '../../../src/lib/location/placeTypes';
-import { color, space, radius, type as t } from '../../../src/theme/tokens';
+import { color, space, radius, type as t } from '../../../src/theme/tokens'; import { ltrText, tr } from '../../../src/i18n';
 import {
   getMyBuddyProfile, updateMyBuddyProfile, bookingErrorCopy
 } from '../../../src/services/rentABuddy';
@@ -47,7 +47,7 @@ export default function BuddyMeetupPin() {
     setLoadError(null);
     const res = await getMyBuddyProfile();
     if (!res.ok) {
-      setLoadError(bookingErrorCopy(res.error, 'Please try again.'));
+      setLoadError(bookingErrorCopy(res.error, tr('common.pleaseTryAgain')));
     } else {
       const p = res.data.profile;
       const lat = typeof p?.meetupBaseLat === 'number' ? p.meetupBaseLat : null;
@@ -83,16 +83,16 @@ export default function BuddyMeetupPin() {
     const res = await updateMyBuddyProfile(buildMeetupPinPatch(draftLat, draftLng));
     setSaving(false);
     if (!res.ok) {
-      Alert.alert(...changeNotice(res, 'Could not save', 'Please try again.', REPEAT_IS_SAFE));
+      Alert.alert(...changeNotice(res, tr('buddyHost.couldNotSave'), tr('common.pleaseTryAgain'), REPEAT_IS_SAFE));
       return;
     }
     setSavedLat(draftLat);
     setSavedLng(draftLng);
     Alert.alert(
-      hasDraftPin ? 'Meetup spot saved' : 'Meetup spot cleared',
+      hasDraftPin ? tr('buddyHost.meetupSpotSaved') : tr('buddyHost.meetupSpotCleared'),
       hasDraftPin
-        ? 'Travellers will now see distances measured from this approximate area.'
-        : 'Distances will fall back to your city centre.',
+        ? tr('buddyHost.travellersWillNowSeeDistancesMeasured')
+        : tr('buddyHost.distancesWillFallBackCityCentre'),
     );
   }
 
@@ -102,16 +102,16 @@ export default function BuddyMeetupPin() {
     setDraftLabel(null);
   }
 
-  if (loading) return <TravelLoadingState label="Loading your meetup spot…" />;
+  if (loading) return <TravelLoadingState label={tr('buddyHost.loadingYourMeetupSpot')} />;
   if (loadError) return <TravelErrorState sub={loadError} onRetry={() => { void load(); }} />;
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <View style={[s.header, { paddingTop: insets.top + space.md }]}>
+      <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
         <Pressable onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <ArrowLeft size={20} color={color.onInk} />
         </Pressable>
-        <Text style={s.headerTitle}>Meetup spot</Text>
+        <Text style={s.headerTitle}>{tr('buddyHost.meetupSpot')}</Text>
       </View>
 
       <ScrollView
@@ -119,9 +119,9 @@ export default function BuddyMeetupPin() {
         showsVerticalScrollIndicator={false}
       >
         <Text style={s.intro}>
-          Pin the general area where you usually meet travellers — a neighbourhood,
-          landmark, or transit hub. Search results use it to show how far you are
-          from a traveller.
+          {tr('buddyHost.pinGeneralAreaWhereUsuallyMeetTravellers')
+
+}
         </Text>
 
         {/* Privacy note */}
@@ -129,11 +129,11 @@ export default function BuddyMeetupPin() {
           <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' }}>
             <ShieldCheck size={18} color={color.success} style={{ marginTop: 2 }} />
             <View style={{ flex: 1 }}>
-              <Text style={s.privacyTitle}>Approximate area only</Text>
+              <Text style={s.privacyTitle}>{tr('buddyHost.approximateAreaOnly')}</Text>
               <Text style={s.privacyBody}>
-                This pin marks a rough area, never your home address. It's rounded to
-                about 100 m and only used for distance estimates — travellers never see
-                the exact point.
+                {tr('buddyHost.thisPinMarksRoughAreaNeverHome')
+
+}
               </Text>
             </View>
           </View>
@@ -147,18 +147,18 @@ export default function BuddyMeetupPin() {
               {hasDraftPin ? (
                 <>
                   <Text style={s.pinTitle}>
-                    {draftLabel ?? 'Pinned meetup area'}
+                    {draftLabel ?? tr('buddyHost.pinnedMeetupArea')}
                   </Text>
                   <Text style={s.pinCoords}>
-                    {draftLat!.toFixed(3)}, {draftLng!.toFixed(3)}
-                    {dirty ? '  ·  not saved yet' : ''}
+                    {ltrText(`${draftLat!.toFixed(3)}, ${draftLng!.toFixed(3)}`)}
+                    {dirty ? `  ·  ${tr('buddyHost.notSavedYet')}` : ''}
                   </Text>
                 </>
               ) : (
                 <>
-                  <Text style={s.pinTitle}>No meetup spot pinned</Text>
+                  <Text style={s.pinTitle}>{tr('buddyHost.noMeetupSpotPinned')}</Text>
                   <Text style={s.pinCoords}>
-                    {dirty ? 'Pin will be cleared when you save' : 'Distances use your city centre'}
+                    {dirty ? tr('buddyHost.pinWillClearedWhenSave') : tr('buddyHost.distancesUseCityCentre')}
                   </Text>
                 </>
               )}
@@ -172,7 +172,7 @@ export default function BuddyMeetupPin() {
         </TravelCard>
 
         <TravelButton
-          label={hasDraftPin ? 'Adjust pin on map' : 'Drop a pin on the map'}
+          label={hasDraftPin ? tr('buddyHost.adjustPinOnMap') : tr('buddyHost.dropPinMap')}
           onPress={() => setPickerOpen(true)}
           variant="secondary"
           full
@@ -182,7 +182,7 @@ export default function BuddyMeetupPin() {
 
       <View style={[s.footer, { paddingBottom: insets.bottom + space.md }]}>
         <TravelButton
-          label={saving ? 'Saving…' : 'Save meetup spot'}
+          label={saving ? tr('common.saving') : tr('buddyHost.saveMeetupSpot')}
           onPress={save}
           variant={dirty ? 'primary' : 'ghost'}
           full

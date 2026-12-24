@@ -20,7 +20,7 @@ import { useNotificationScope, useNotificationState } from '../hooks/useNotifica
 import { subscribeNotificationChanges } from '../services/notificationEvents.ts';
 import { normalizeNotificationRoute } from '../lib/notificationRoute.ts';
 import { featuredEntryRoute } from '../lib/featuredPermissionEntry.ts';
-import { visibleNotification, type AppNotification } from '../services/notifications.ts';
+import { visibleNotification, type AppNotification } from '../services/notifications.ts'; import { tr } from '../i18n/index.ts';
 
 const DISPLAY_DURATIONS: Record<string, number> = {
   urgent:    8000,
@@ -118,7 +118,7 @@ function SingleToast({
             <Text style={styles.toastBody} numberOfLines={2}>{notification.body}</Text>
           </View>
         </Pressable>
-        <Pressable accessible accessibilityRole="button" accessibilityLabel={`Dismiss notification: ${notification.title}`} style={styles.closeBtn} onPress={dismiss} hitSlop={8}>
+        <Pressable accessible accessibilityRole="button" accessibilityLabel={tr('ui.dismissNotification', { title: notification.title })} style={styles.closeBtn} onPress={dismiss} hitSlop={8}>
           <X size={14} color={color.mute} />
         </Pressable>
       </View>

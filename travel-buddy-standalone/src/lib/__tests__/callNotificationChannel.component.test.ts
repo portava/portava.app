@@ -57,7 +57,7 @@ describe('the incoming-call channel', () => {
 
   it('the root layout registers the channel through this module, with no literal importance left', () => {
     const layout = readFileSync(join(__dirname, '../../../app/_layout.tsx'), 'utf8');
-    expect(layout).toContain('registerCallNotificationChannel()');
+    expect(layout).toContain('registerCallNotificationChannel(); void giveAndroidOurTexts();'); // the second: androidTexts.component.test.ts
     expect(layout).not.toMatch(/setNotificationChannelAsync\(\s*'incoming_calls'/);
     expect(layout).not.toMatch(/importance:\s*\d/);
   });

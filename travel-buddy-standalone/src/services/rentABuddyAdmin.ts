@@ -9,7 +9,7 @@ import {
   adminPost as sharedAdminPost,
   adminPatch as sharedAdminPatch,
   type AdminApiResult,
-} from './adminApi.ts'; import { PROVIDER_ANSWER_MS } from '../lib/answerWithin.ts';
+} from './adminApi.ts'; import { PROVIDER_ANSWER_MS } from '../lib/answerWithin.ts'; import { tr } from '../i18n/index.ts';
 type Saved = { ok: boolean; error?: string; /** No answer came: it may have been made. */ uncertain?: boolean };
 // Rent a Buddy admin endpoints signal missing admin role with HTTP 403, which
 // callers detect via the 'forbidden' sentinel error.
@@ -523,13 +523,13 @@ export async function listSafetyAlerts(
 ): Promise<AdminApiResult<{ events: SafetyAlert[]; total: number; next: string | null }>> {
   const res = await adminGet<{ events: SafetyAlert[]; total: number; next: string | null }>(
     `/api/rent-a-buddy/admin/safety/events?status=${status}${after ? `&after=${encodeURIComponent(after)}` : ''}`);
-  return res.ok && !Array.isArray(res.data?.events) ? { ok: false, error: 'The server gave no list.' } : res;
+  return res.ok && !Array.isArray(res.data?.events) ? { ok: false, error: tr('buddy.theServerGaveNoList') } : res;
 }
 
 export interface SafetyAlertCounts { open: number; urgent: number; reviewing: number; held_long: number }
 export async function countSafetyAlerts(): Promise<AdminApiResult<SafetyAlertCounts>> {
   const res = await adminGet<SafetyAlertCounts>('/api/rent-a-buddy/admin/safety/events/count');
-  return res.ok && ![res.data?.open, res.data?.urgent, res.data?.reviewing, res.data?.held_long].every((n) => typeof n === 'number') ? { ok: false, error: 'The server gave no number.' } : res;
+  return res.ok && ![res.data?.open, res.data?.urgent, res.data?.reviewing, res.data?.held_long].every((n) => typeof n === 'number') ? { ok: false, error: tr('buddy.theServerGaveNoNumber') } : res;
 }
 
 export function actOnSafetyAlert(id: string, action: 'take' | 'release' | 'resolve' | 'reopen', note?: string) {

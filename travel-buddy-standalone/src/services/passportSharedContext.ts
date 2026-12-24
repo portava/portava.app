@@ -15,7 +15,7 @@
  * contract without re-deriving anything. Uses the same fetch + freshToken
  * pattern as the other passport services (passportStamps.ts).
  */
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts';
 
 /** Keys mirror SharedContextService.SharedContextFact (TABLE 17). */
 export type SharedContextFactKey =
@@ -60,7 +60,7 @@ export interface SharedContextProjection {
   viewerId: string;
   ownerId: string;
   facts: SharedContextFact[];
-  summaryLabel: SharedContextSummaryLabel;
+  summaryLabel: SharedContextSummaryLabel; /** The same in the reader's language. */ summaryText?: string;
   compassHandoff: CompassHandoff;
 }
 
@@ -96,9 +96,9 @@ async function freshToken(): Promise<string | null> {
 export async function getSharedContext(
   userId: string,
 ): Promise<ApiResult<SharedContextResponse>> {
-  if (!userId) return { ok: false, message: 'No user' };
+  if (!userId) return { ok: false, message: tr('passport.noUser') };
   const token = await freshToken();
-  if (!token) return { ok: false, message: 'Sign in to see shared context' };
+  if (!token) return { ok: false, message: tr('passport.signSeeSharedContext') };
   try {
     const res = await fetch(
       `${apiBase()}/api/passport/${encodeURIComponent(userId)}/shared-context`,
@@ -106,11 +106,11 @@ export async function getSharedContext(
     );
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, message: (body as any)?.message ?? `API ${res.status}` };
+      return { ok: false, message: (body as any)?.message ?? tr('profile.apiStatus', { status: res.status }) };
     }
     return { ok: true, data: (await res.json()) as SharedContextResponse };
   } catch (e) {
-    return { ok: false, message: e instanceof Error ? e.message : 'Network error' };
+    return { ok: false, message: e instanceof Error ? e.message : tr('common.networkError') };
   }
 }
 
@@ -119,7 +119,7 @@ export function validOverlap(ctx: SharedContextProjection, viewer: string, subje
   const seed = ctx?.compassHandoff;
   const end = seed?.overlapWindow?.expiresAt;
   return viewer !== subject && ctx?.viewerId === viewer && ctx.ownerId === subject
-    && ['No overlap yet', 'Some overlap', 'Good travel overlap', 'Strong travel overlap'].includes(ctx.summaryLabel)
+    && ['No overlap yet', 'Some overlap', 'Good travel overlap', 'Strong travel overlap'].includes(ctx.summaryLabel) // i18n-ignore: the four fixed values; people read summaryText
     && Array.isArray(ctx.facts) && ctx.facts.every(row => typeof row?.key === 'string' && typeof row.label === 'string'
       && (row.detail == null || typeof row.detail === 'string') && (row.magnitude == null || Number.isFinite(row.magnitude)))
     && typeof seed?.eligible === 'boolean' && (seed.city === null || typeof seed.city === 'string')

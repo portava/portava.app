@@ -9,8 +9,8 @@
  * "1.0K"). The exact (un-abbreviated) count is always preserved separately
  * for accessibility labels via `formatExactCount`/`actionAccessibilityLabel`.
  */
-
-const UNITS: Array<{ threshold: number; suffix: string }> = [
+import { formatNumber, formatCompact, tr } from '../i18n/index.ts';
+const UNITS: Array<{ threshold: number; suffix: 'B' | 'M' | 'K' }> = [
   { threshold: 1_000_000_000, suffix: 'B' },
   { threshold: 1_000_000, suffix: 'M' },
   { threshold: 1_000, suffix: 'K' },
@@ -25,7 +25,7 @@ export function formatCompactCount(count: number): string {
       const decimals = scaled < 10 ? 1 : 0;
       let out = scaled.toFixed(decimals);
       if (out.endsWith('.0')) out = out.slice(0, -2);
-      return `${out}${suffix}`;
+      return formatCompact(out, suffix);
     }
   }
   return `${n}`;
@@ -34,7 +34,7 @@ export function formatCompactCount(count: number): string {
 /** Exact, never-abbreviated, comma-grouped count — used only in accessibility labels. */
 export function formatExactCount(count: number): string {
   const n = Math.max(0, Math.trunc(count));
-  return n.toLocaleString('en-US');
+  return formatNumber(n);
 }
 
 /**
@@ -45,5 +45,5 @@ export function formatExactCount(count: number): string {
  */
 export function actionAccessibilityLabel(action: string, count?: number): string {
   if (!count) return action;
-  return `${action}, ${formatExactCount(count)}`;
+  return tr('ui.actionAndCount', { action, number: formatExactCount(count) });
 }

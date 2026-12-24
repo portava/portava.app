@@ -17,7 +17,7 @@
 /** Must equal the server's INPUT_MEMORY_CONTEXT_DISCLOSURE_VERSION; bump both with the words. */
 export const MEMORY_CONTEXT_DISCLOSURE_VERSION = 'input_memory_context_v1';
 
-export const MEMORY_CONTEXT_TITLE = 'Use my memories in Compass suggestions';
+export const MEMORY_CONTEXT_TITLE = tr('memories.useMyMemoriesCompassSuggestions');
 
 /**
  * ENGINEERING DRAFT of OD-INPUT-3, for the owner to approve before
@@ -27,10 +27,10 @@ export const MEMORY_CONTEXT_TITLE = 'Use my memories in Compass suggestions';
  * it) and how to revoke (the switch, effective immediately).
  */
 export const MEMORY_CONTEXT_BODY =
-  'With this on, Compass can look at the places in your own memories — like a city you visited — ' +
-  'to suggest things to ask, such as planning another trip there. ' +
-  'Only you see these suggestions, and this setting doesn’t save or share anything new. ' +
-  'You can see below exactly what Compass may use, and turning this off stops it right away.';
+  tr('memories.withCompassCanLookPlacesOwnMemories'
+
+
+);
 
 export interface MemoryContextFact {
   city: string;
@@ -81,5 +81,7 @@ export function parseMemoryContextView(body: unknown): MemoryContextView | null 
 
 /** "Hội An, Vietnam" — how the inspect list names a fact. */
 export function memoryFactLabel(f: MemoryContextFact): string {
-  return f.country ? `${f.city}, ${f.country}` : f.city;
+  return placeWithCountry(f.city, f.country);
 }
+
+import { placeWithCountry, tr } from '../../../i18n/index.ts';

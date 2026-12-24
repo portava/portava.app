@@ -6,16 +6,16 @@
  * imports these types and helpers instead of inlining the logic.
  */
 
-import type { ReasonCode, ReportContentPayload, ReportResult } from '../services/reports.ts';
+import type { ReasonCode, ReportContentPayload, ReportResult } from '../services/reports.ts'; import { tr } from '../i18n/index.ts';
 
 export const REPORT_POST_REASONS: { code: ReasonCode; label: string }[] = [
-  { code: 'spam',           label: 'Spam or misleading' },
-  { code: 'harassment',     label: 'Harassment or bullying' },
-  { code: 'hate_speech',    label: 'Hate speech' },
-  { code: 'violence',       label: 'Violent or dangerous content' },
-  { code: 'nudity',         label: 'Nudity or sexual content' },
-  { code: 'misinformation', label: 'Misinformation' },
-  { code: 'other',          label: 'Something else' },
+  { code: 'spam',           label: tr('posts.spamOrMisleading') },
+  { code: 'harassment',     label: tr('posts.harassmentOrBullying') },
+  { code: 'hate_speech',    label: tr('posts.hateSpeech') },
+  { code: 'violence',       label: tr('posts.violentOrDangerousContent') },
+  { code: 'nudity',         label: tr('posts.nudityOrSexualContent') },
+  { code: 'misinformation', label: tr('posts.misinformation') },
+  { code: 'other',          label: tr('posts.somethingElse') },
 ];
 
 export interface ReportSheetState {

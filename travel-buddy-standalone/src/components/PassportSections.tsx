@@ -3,14 +3,14 @@ import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { AvatarImage } from './ui/DisplayMediaImage.tsx';
 import { useHydratedMedia } from '../services/mediaUrl.ts';
 import { router } from 'expo-router';
-import { ShieldCheck, Lock, ChevronRight } from 'lucide-react-native';
+import { ShieldCheck, Lock } from 'lucide-react-native'; import { ChevronRight } from './icons/directional.tsx';
 import type { TrustValue, TravelStats, Plan, Perk, User } from '../types/models.ts';
 import { Stamp } from './ui.tsx';
 import { color, space, radius, type as t, avatar, dot } from '../theme/tokens.ts';
-import { MediaCard } from './cards/MediaCard.tsx';
+import { MediaCard } from './cards/MediaCard.tsx'; import { codeText, formatCompact, tr } from '../i18n/index.ts';
 
 const TIER_LABEL: Record<TrustValue['tier'], string> = {
-  new: 'New Traveler', rising: 'Rising', trusted: 'Trusted', pillar: 'Community Pillar',
+  new: tr('passport.newTraveler'), rising: tr('passport.risingLabel'), trusted: tr('passport.trustedLabel'), pillar: tr('passport.communityPillar'),
 };
 
 /* Small Trust credibility chip — sits beside the name in the header. */
@@ -18,7 +18,7 @@ export function TrustChip({ score }: { score: number }) {
   return (
     <View style={styles.trustChip}>
       <ShieldCheck size={12} color={color.success} />
-      <Text style={styles.trustChipText}>Trust {score}</Text>
+      <Text style={styles.trustChipText}>{tr('passport.trust4', { score })}</Text>
     </View>
   );
 }
@@ -26,10 +26,10 @@ export function TrustChip({ score }: { score: number }) {
 /* Compact 4-stat row for the header area. */
 export function CompactStats({ stats }: { stats: TravelStats }) {
   const items = [
-    { n: stats.citiesVisited, label: 'Cities' },
-    { n: stats.plansJoined, label: 'Plans' },
-    { n: stats.buddies, label: 'Buddies' },
-    { n: stats.stamps, label: 'Stamps' },
+    { n: stats.citiesVisited, label: tr('passport.cities') },
+    { n: stats.plansJoined, label: tr('passport.plans') },
+    { n: stats.buddies, label: tr('passport.buddiesLabel') },
+    { n: stats.stamps, label: tr('passport.stampsLabel') },
   ];
   return (
     <View style={styles.compactWrap}>
@@ -37,7 +37,7 @@ export function CompactStats({ stats }: { stats: TravelStats }) {
         <React.Fragment key={it.label}>
           {i > 0 && <View style={styles.compactDivider} />}
           <View style={styles.compactCell}>
-            <Text style={styles.compactN}>{it.n >= 1000 ? (it.n / 1000).toFixed(1) + 'k' : it.n}</Text>
+            <Text style={styles.compactN}>{it.n >= 1000 ? formatCompact((it.n / 1000).toFixed(1), 'k') : it.n}</Text>
             <Text style={styles.compactL}>{it.label}</Text>
           </View>
         </React.Fragment>
@@ -70,16 +70,16 @@ export function BuddyPreview({ buddies }: { buddies: User[] }) {
           <Pressable
             key={u.id}
             onPress={() => router.push(`/profile/${u.handle}`)}
-            style={[styles.buddyStackAvatar, { marginLeft: i === 0 ? 0 : -12, zIndex: shown.length - i }]}
+            style={[styles.buddyStackAvatar, { marginStart: i === 0 ? 0 : -12, zIndex: shown.length - i }]}
           >
             <AvatarImage uri={u.avatarUrl} size={34} user={{ name: u.name }} style={styles.buddyStackImg} />
           </Pressable>
         ))}
       </View>
-      <Text style={styles.buddyPrevText}>{buddies.length} buddies</Text>
+      <Text style={styles.buddyPrevText}>{tr('passport.buddies', { count: buddies.length })}</Text>
       <View style={{ flex: 1 }} />
       <Pressable style={styles.findBtn} onPress={() => router.push('/(tabs)/discovery')}>
-        <Text style={styles.findBtnText}>Find buddies</Text>
+        <Text style={styles.findBtnText}>{tr('passport.findBuddies')}</Text>
       </Pressable>
     </View>
   );
@@ -95,8 +95,8 @@ export function PostcardList({ posts }: { posts: import('../types/models').Post[
   if (posts.length === 0) {
     return (
       <View style={styles.pcEmpty}>
-        <Text style={styles.pcEmptyTitle}>No postcards yet</Text>
-        <Text style={styles.pcEmptySub}>Share a moment from your travels and it'll show up here.</Text>
+        <Text style={styles.pcEmptyTitle}>{tr('passport.noPostcardsYet')}</Text>
+        <Text style={styles.pcEmptySub}>{tr('passport.shareMomentFromTravelsItllShowUp')}</Text>
       </View>
     );
   }
@@ -148,18 +148,18 @@ export function PassportSection({
 /* Travel stats — extends the original 3-stat row to the full six. */
 export function StatsRow({ stats, trustScore }: { stats: TravelStats; trustScore: number }) {
   const items = [
-    { n: stats.citiesVisited, label: 'cities' },
-    { n: stats.plansJoined, label: 'plans' },
-    { n: stats.buddies, label: 'buddies' },
-    { n: stats.stamps, label: 'stamps' },
-    { n: trustScore, label: 'trust' },
-    { n: stats.hostedPlans, label: 'hosted' },
+    { n: stats.citiesVisited, label: tr('passport.cities').toLowerCase() },
+    { n: stats.plansJoined, label: tr('passport.plans').toLowerCase() },
+    { n: stats.buddies, label: tr('passport.buddiesLabel').toLowerCase() },
+    { n: stats.stamps, label: tr('passport.stampsLabel').toLowerCase() },
+    { n: trustScore, label: tr('passport.trust').toLowerCase() },
+    { n: stats.hostedPlans, label: tr('passport.hosted').toLowerCase() },
   ];
   return (
     <View style={styles.statsWrap}>
       {items.map((it) => (
         <View key={it.label} style={styles.statCell}>
-          <Text style={styles.statN}>{it.n >= 1000 ? (it.n / 1000).toFixed(1) + 'k' : it.n}</Text>
+          <Text style={styles.statN}>{it.n >= 1000 ? formatCompact((it.n / 1000).toFixed(1), 'k') : it.n}</Text>
           <Text style={styles.statL}>{it.label}</Text>
         </View>
       ))}
@@ -181,9 +181,9 @@ export function TrustValueCard({ trust }: { trust: TrustValue }) {
         <View style={[styles.barFill, { width: `${trust.score}%` }]} />
       </View>
       <View style={styles.trustMeta}>
-        {trust.verifiedId && <Stamp label="ID verified" tone="deep" />}
-        <Stamp label={`${trust.completedPlans} plans done`} rotate={2} />
-        <Stamp label={`${trust.safeMeetups} safe meetups`} tone="signal" rotate={-2} />
+        {trust.verifiedId && <Stamp label={tr('passport.idVerified')} tone="deep" />}
+        <Stamp label={tr('passport.plansDone', { count: trust.completedPlans })} rotate={2} />
+        <Stamp label={tr('passport.safeMeetups', { count: trust.safeMeetups })} tone="signal" rotate={-2} />
       </View>
     </View>
   );
@@ -197,9 +197,9 @@ export function PlanRow({ plans }: { plans: Plan[] }) {
           <View style={styles.planDot} />
           <View style={{ flex: 1 }}>
             <Text style={styles.planTitle} numberOfLines={1}>{p.title}</Text>
-            <Text style={styles.planMeta}>{p.destination.city} · {p.attendeeCount}/{p.capacity} going</Text>
+            <Text style={styles.planMeta}>{tr('passport.going', { city: p.destination.city, attendeeCount: p.attendeeCount, capacity: p.capacity })}</Text>
           </View>
-          <Stamp label={p.status.replace('_', ' ')} tone={p.status === 'joined' ? 'signal' : 'deep'} rotate={0} />
+          <Stamp label={codeText(p.status)} tone={p.status === 'joined' ? 'signal' : 'deep'} rotate={0} />
         </Pressable>
       ))}
     </View>
@@ -229,7 +229,7 @@ export function PerksRow({ perks }: { perks: Perk[] }) {
             <Text style={[styles.perkTitle, !pk.unlocked && { color: color.faint }]}>{pk.title}</Text>
             <Text style={styles.perkDetail}>{pk.unlocked ? pk.detail : pk.requirement}</Text>
           </View>
-          {pk.unlocked ? <Stamp label="ready" tone="signal" /> : <Stamp label="locked" />}
+          {pk.unlocked ? <Stamp label={tr('passport.ready')} tone="signal" /> : <Stamp label={tr('passport.locked')} />}
         </View>
       ))}
     </View>

@@ -35,7 +35,7 @@ import {
 } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Archive as ArchiveIcon, RotateCcw, Trash2, Undo2 } from 'lucide-react-native';
+import { Archive as ArchiveIcon, RotateCcw, Trash2 } from 'lucide-react-native'; import { ArrowLeft, Undo2 } from '../src/components/icons/directional';
 import { color, radius, space, type as t } from '../src/theme/tokens.ts';
 import { DisplayMediaImage } from '../src/components/ui/DisplayMediaImage.tsx';
 import { useNavBarScrollHandler, NavBarFiller } from '../src/hooks/useNavBarCollapse.ts';
@@ -55,7 +55,7 @@ import {
   retentionUnavailableLine,
   recoveryImminentPurgeLine,
   type StoryRetentionResult,
-} from '../src/services/storyRetentionPolicy.ts';
+} from '../src/services/storyRetentionPolicy.ts'; import { formatAgo, tr } from '../src/i18n/index.ts';
 
 const PAGE_LIMIT = 50;
 const THUMB = 56;
@@ -68,10 +68,10 @@ function expiredLabel(expiresAt: string | null): string {
   const ms = Date.now() - Date.parse(expiresAt);
   if (!Number.isFinite(ms)) return 'Expired';
   const days = Math.floor(ms / 86_400_000);
-  if (days >= 1) return `Expired ${days} ${days === 1 ? 'day' : 'days'} ago`;
+  if (days >= 1) return tr('stories.expired', { ago: formatAgo(days, 'day', 'long') });
   const hrs = Math.floor(ms / 3_600_000);
-  if (hrs >= 1) return `Expired ${hrs}h ago`;
-  return 'Expired just now';
+  if (hrs >= 1) return tr('stories.expired', { ago: formatAgo(hrs, 'hour') });
+  return tr('stories.expiredJustNow');
 }
 
 export default function StoryArchiveScreen() {
@@ -115,17 +115,17 @@ export default function StoryArchiveScreen() {
 
   function handleRepost(story: ArchivedStory) {
     Alert.alert(
-      'Post this story again?',
-      'It goes back up for 24 hours, and everyone who could see it the first time can see it again.',
+      tr('stories.postThisStoryAgain'),
+      tr('stories.itGoesBackUp24HoursEveryone'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Post again',
+          text: tr('stories.postAgain'),
           onPress: forThisAccount(async () => {
             setBusy(story.id);
             const res = await repostStory(story.id);
             setBusy(null);
-            if (!res.ok) { Alert.alert('Could not post it again', res.message); return; }
+            if (!res.ok) { Alert.alert(tr('stories.couldNotPostAgain'), res.message); return; }
             // It is live again, so it is no longer archive content.
             setRows((list) => list.filter((r) => r.id !== story.id));
           }),
@@ -136,12 +136,12 @@ export default function StoryArchiveScreen() {
 
   function handleDelete(story: ArchivedStory) {
     Alert.alert(
-      'Delete this story?',
-      'It leaves your archive now. You can restore it from Recently deleted for a limited time, after which it is permanently deleted.',
+      tr('stories.deleteThisStory'),
+      tr('stories.itLeavesArchiveNowCanRestoreFrom'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Delete',
+          text: tr('common.delete'),
           style: 'destructive',
           onPress: async () => {
             setBusy(story.id);
@@ -151,7 +151,7 @@ export default function StoryArchiveScreen() {
               // deleteStory reports the state it actually achieved. Removing the
               // row from the list on a failure would tell the owner a deletion
               // happened that did not.
-              Alert.alert('Could not delete it', res.message ?? 'Please try again.');
+              Alert.alert(tr('stories.couldNotDeleteIt'), res.message ?? tr('common.pleaseTryAgain'));
               return;
             }
             setRows((list) => list.filter((r) => r.id !== story.id));
@@ -170,18 +170,18 @@ export default function StoryArchiveScreen() {
         // Nothing to retry. The row goes, because it is no longer recoverable
         // and leaving the button there would offer the same refusal again.
         setRows((list) => list.filter((r) => r.id !== story.id));
-        Alert.alert('Too late to restore', res.message);
+        Alert.alert(tr('stories.tooLateToRestore'), res.message);
         return;
       }
-      Alert.alert('Could not restore it', res.message);
+      Alert.alert(tr('stories.couldNotRestoreIt'), res.message);
       return;
     }
     setRows((list) => list.filter((r) => r.id !== story.id));
     Alert.alert(
-      'Restored',
+      tr('stories.restored'),
       res.purgeImminent
         ? recoveryImminentPurgeLine()
-        : 'It is back in your archive. Only you can see it — restoring a story does not post it again.',
+        : tr('stories.itBackArchiveOnlyCanSeeRestoring'),
     );
   }
 
@@ -191,10 +191,10 @@ export default function StoryArchiveScreen() {
   return (
     <View style={[s.root, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
       <View style={s.headerRow}>
-        <Pressable style={s.backBtn} onPress={() => router.back()} hitSlop={8} accessibilityLabel="Go back">
+        <Pressable style={s.backBtn} onPress={() => router.back()} hitSlop={8} accessibilityLabel={tr('common.goBack')}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
-        <Text style={s.headerTitle}>Story Archive</Text>
+        <Text style={s.headerTitle}>{tr('stories.storyArchive')}</Text>
       </View>
 
       <View style={s.hero}>
@@ -209,15 +209,15 @@ export default function StoryArchiveScreen() {
               disabled={policyLoading}
               hitSlop={8}
               accessibilityRole="button"
-              accessibilityLabel="Retry loading retention policy"
+              accessibilityLabel={tr('stories.retryLoadingRetentionPolicy')}
             >
               {policyLoading
                 ? <ActivityIndicator size="small" color={color.signal} />
-                : <Text style={s.policyRetryText}>Retry</Text>}
+                : <Text style={s.policyRetryText}>{tr('common.retry')}</Text>}
             </Pressable>
           </View>
         ) : (
-          <Text style={s.heroSub}>Checking how long your stories are kept…</Text>
+          <Text style={s.heroSub}>{tr('stories.checkingHowLongStoriesKept')}</Text>
         )}
       </View>
 
@@ -231,7 +231,7 @@ export default function StoryArchiveScreen() {
             accessibilityState={{ selected: tab === value }}
           >
             <Text style={[s.tabText, tab === value && s.tabTextOn]}>
-              {value === 'archive' ? 'Archive' : 'Recently deleted'}
+              {value === 'archive' ? tr('stories.archive') : tr('stories.recentlyDeleted')}
             </Text>
           </Pressable>
         ))}
@@ -241,21 +241,21 @@ export default function StoryArchiveScreen() {
         <ActivityIndicator color={color.deep} style={{ flex: 1 }} />
       ) : error ? (
         <View style={s.empty}>
-          <Text style={s.emptyText}>Archive unavailable</Text>
+          <Text style={s.emptyText}>{tr('stories.archiveUnavailable')}</Text>
           <Text style={s.emptySub}>{error}</Text>
           <Pressable style={s.retryBtn} onPress={() => load(tab)} accessibilityRole="button">
-            <Text style={s.retryText}>Try again</Text>
+            <Text style={s.retryText}>{tr('common.tryAgain')}</Text>
           </Pressable>
         </View>
       ) : rows.length === 0 ? (
         <View style={s.empty}>
           <Text style={s.emptyText}>
-            {tab === 'archive' ? 'Nothing archived yet' : 'Nothing to restore'}
+            {tab === 'archive' ? tr('stories.nothingArchivedYet') : tr('stories.nothingToRestore')}
           </Text>
           <Text style={s.emptySub}>
             {tab === 'archive'
-              ? 'Stories move here 24 hours after you post them. Only you can see them.'
-              : 'Stories you delete appear here while you can still get them back.'}
+              ? tr('stories.storiesMoveHere24HoursAfterPost')
+              : tr('stories.storiesDeleteAppearHereWhileCanStill')}
           </Text>
         </View>
       ) : (
@@ -275,10 +275,10 @@ export default function StoryArchiveScreen() {
                   height={THUMB}
                   style={s.thumb}
                   fallbackLabel=""
-                  alt={item.caption ?? 'Archived story'}
+                  alt={item.caption ?? tr('stories.archivedStory')}
                 />
                 <View style={{ flex: 1 }}>
-                  <Text style={s.rowTitle} numberOfLines={1}>{item.caption?.trim() || 'Story'}</Text>
+                  <Text style={s.rowTitle} numberOfLines={1}>{item.caption?.trim() || tr('stories.story')}</Text>
                   <Text style={s.rowMeta}>{expiredLabel(item.expires_at)}</Text>
                   {/* Null means the server promised no purge date — a story whose
                       media belongs to a Highlight. The row stays silent rather
@@ -293,7 +293,7 @@ export default function StoryArchiveScreen() {
                       disabled={working}
                       hitSlop={6}
                       accessibilityRole="button"
-                      accessibilityLabel="Delete this story"
+                      accessibilityLabel={tr('stories.deleteThisStory2')}
                     >
                       <Trash2 size={16} color={color.signal} />
                     </Pressable>
@@ -302,11 +302,11 @@ export default function StoryArchiveScreen() {
                       onPress={() => handleRepost(item)}
                       disabled={working}
                       accessibilityRole="button"
-                      accessibilityLabel="Post this story again for 24 hours"
+                      accessibilityLabel={tr('stories.postStoryAgain24Hours')}
                     >
                       {working
                         ? <ActivityIndicator size="small" color={color.onInk} />
-                        : <><RotateCcw size={13} color={color.onInk} /><Text style={s.primaryText}>Post again</Text></>}
+                        : <><RotateCcw size={13} color={color.onInk} /><Text style={s.primaryText}>{tr('stories.postAgain')}</Text></>}
                     </Pressable>
                   </View>
                 ) : (
@@ -315,11 +315,11 @@ export default function StoryArchiveScreen() {
                     onPress={() => handleRecover(item)}
                     disabled={working}
                     accessibilityRole="button"
-                    accessibilityLabel="Restore this story to your archive"
+                    accessibilityLabel={tr('stories.restoreStoryArchive')}
                   >
                     {working
                       ? <ActivityIndicator size="small" color={color.onInk} />
-                      : <><Undo2 size={13} color={color.onInk} /><Text style={s.primaryText}>Restore</Text></>}
+                      : <><Undo2 size={13} color={color.onInk} /><Text style={s.primaryText}>{tr('stories.restore')}</Text></>}
                   </Pressable>
                 )}
               </View>

@@ -17,7 +17,7 @@ import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeV
 import { getAdminSupportReports, updateSupportReport, type AdminSupportReport } from '../../../src/services/rentABuddyAdmin';
 import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
 import { changeNotice, ENTRY_KEPT, noReply } from '../../../src/services/rentABuddyBookingErrors';
-import { RabAdminScaffold, adminListState, adminCard as c } from '../../../src/components/rentabuddy/RabAdminScaffold';
+import { RabAdminScaffold, adminListState, adminCard as c } from '../../../src/components/rentabuddy/RabAdminScaffold'; import { formatDateTime } from '../../../src/i18n/index.ts';
 
 /** The statuses PATCH /admin/support/reports/:id accepts (its VALID_STATUSES). */
 const STATUSES = ['open', 'in_review', 'resolved', 'closed'] as const;
@@ -142,7 +142,7 @@ export default function AdminSupportReports() {
                 <Text style={c.pill}>{LABEL[item.status as SupportStatus] ?? item.status}</Text>
               </View>
               {item.details ? <Text style={c.body}>{item.details}</Text> : <Text style={c.meta}>(No details given)</Text>}
-              <Text style={c.meta}>Booking {item.booking_id.slice(0, 8)} · {new Date(item.created_at).toLocaleString()}</Text>
+              <Text style={c.meta}>Booking {item.booking_id.slice(0, 8)} · {formatDateTime(item.created_at)}</Text>
               {item.admin_notes ? <Text style={c.meta}>Admin notes: {item.admin_notes}</Text> : null}
               <View style={c.actions}>
                 <Pressable style={[c.btn, c.btnPrimary]} onPress={() => setEditing(item)} testID={`support-update-${item.id}`}>

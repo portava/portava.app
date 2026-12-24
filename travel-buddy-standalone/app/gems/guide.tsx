@@ -12,23 +12,23 @@ import {
   View, Text, StyleSheet,
   TouchableOpacity, ActivityIndicator, RefreshControl,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { DarkPage } from '../../src/components/ui/DarkPage.tsx';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons'; import { ionicon } from '../../src/components/icons/directional';
 import { avatar } from '../../src/theme/tokens';
 import { getGuideProfile } from '../../src/services/hiddenGems';
 import { useGemList } from '../../src/hooks/useHiddenGems';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../../src/hooks/useNavBarCollapse';
+import { NavBarFiller } from '../../src/hooks/useNavBarCollapse'; import { formatPercent, tr } from '../../src/i18n/index.ts'; import { commaList } from '../../src/lib/commaList.ts';
 
 // ── Guide level badges ─────────────────────────────────────────────────────────
 
 const LEVEL_BADGES = [
-  { level: 1, label: 'Newcomer',  color: '#8A9BB5', icon: 'star-outline' },
-  { level: 2, label: 'Explorer',  color: '#4CAF7D', icon: 'star-half'    },
-  { level: 3, label: 'Regular',   color: '#4C8BF5', icon: 'star'         },
-  { level: 4, label: 'Expert',    color: '#F5A623', icon: 'ribbon'       },
-  { level: 5, label: 'Master',    color: '#FF6B6B', icon: 'trophy'       },
+  { level: 1, label: tr('gems.newcomer'),  color: '#8A9BB5', icon: 'star-outline' },
+  { level: 2, label: tr('gems.explorer'),  color: '#4CAF7D', icon: 'star-half'    },
+  { level: 3, label: tr('gems.regular'),   color: '#4C8BF5', icon: 'star'         },
+  { level: 4, label: tr('gems.expert'),    color: '#F5A623', icon: 'ribbon'       },
+  { level: 5, label: tr('gems.master'),    color: '#FF6B6B', icon: 'trophy'       },
 ];
 
 function LevelBadge({ level }: { level: number }) {
@@ -37,7 +37,7 @@ function LevelBadge({ level }: { level: number }) {
     <View style={[styles.levelBadge, { borderColor: badge.color }]}>
       <Ionicons name={badge.icon as any} size={16} color={badge.color} />
       <Text style={[styles.levelText, { color: badge.color }]}>
-        Level {level} · {badge.label}
+        {tr('gems.level', { level, label: badge.label })}
       </Text>
     </View>
   );
@@ -59,7 +59,7 @@ function StatTile({ label, value }: { label: string; value: string | number }) {
 export default function GuideProfileScreen() {
   const { userId } = useLocalSearchParams<{ userId: string }>();
   const scope = usePrivateSurfaceKey();
-  if (!userId || typeof userId !== 'string') return <Text>Guide not found</Text>;
+  if (!userId || typeof userId !== 'string') return <Text>{tr('gems.guideNotFound')}</Text>;
   return <GuideForViewer key={JSON.stringify([userId, scope])} userId={userId} />;
 }
 
@@ -79,7 +79,7 @@ function GuideForViewer({ userId }: { userId: string }) {
       const g = await getGuideProfile(userId);
       setGuide(g?.userId === userId ? g : null);
     } catch {
-      setError('This guide could not be loaded.');
+      setError(tr('gems.thisGuideCouldNotLoaded'));
     } finally {
       setLoading(false);
     }
@@ -92,43 +92,43 @@ function GuideForViewer({ userId }: { userId: string }) {
 
   if (loading) {
     return (
-      <SafeAreaView style={styles.root} edges={['top']}>
+      <DarkPage style={styles.root} edges={['top']}>
         <View style={styles.center}>
           <ActivityIndicator size="large" color="#4C8BF5" />
         </View>
-      </SafeAreaView>
+      </DarkPage>
     );
   }
 
   if (error || !guide) {
     return (
-      <SafeAreaView style={styles.root} edges={['top']}>
+      <DarkPage style={styles.root} edges={['top']}>
         <View style={styles.center}>
           <Ionicons name="alert-circle-outline" size={48} color="#FF6B6B" />
-          <Text style={styles.errorText}>{error ?? 'Guide not found'}</Text>
+          <Text style={styles.errorText}>{error ?? tr('gems.guideNotFound')}</Text>
           {error ? (
             <TouchableOpacity onPress={() => { void load(); }} style={styles.backBtn} accessibilityRole="button">
-              <Text style={styles.backBtnText}>Try again</Text>
+              <Text style={styles.backBtnText}>{tr('common.tryAgain')}</Text>
             </TouchableOpacity>
           ) : null}
           <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
-            <Text style={styles.backBtnText}>Go Back</Text>
+            <Text style={styles.backBtnText}>{tr('gems.goBack')}</Text>
           </TouchableOpacity>
         </View>
-      </SafeAreaView>
+      </DarkPage>
     );
   }
 
   // Em dash = "we could not find out". Shared by all three stat tiles below so
   // an unreported figure never reads as a zero.
   const accuracy = typeof guide.accuracyScore === 'number'
-    ? `${Math.round(guide.accuracyScore * 100)}%`
+    ? formatPercent(Math.round(guide.accuracyScore * 100))
     : '—';
   const gemsValue = typeof guide.contributionCount === 'number' ? guide.contributionCount : '—';
   const votesValue = typeof guide.helpfulVotes === 'number' ? guide.helpfulVotes : '—';
 
   return (
-    <SafeAreaView style={styles.root} edges={['top']}>
+    <DarkPage style={styles.root} edges={['top']}>
       <EventMenuScrollView
         contentContainerStyle={styles.scroll}
         refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { void load(); void refreshGems(); }} />}
@@ -137,10 +137,10 @@ function GuideForViewer({ userId }: { userId: string }) {
       >
         {/* Header */}
         <View style={styles.header}>
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={styles.headerBack}>
-            <Ionicons name="arrow-back" size={22} color="#E8F0FE" />
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={tr('common.back')} onPress={() => router.back()} style={styles.headerBack}>
+            <Ionicons name={ionicon('arrow-back')} size={22} color="#E8F0FE" />
           </TouchableOpacity>
-          <Text style={styles.headerTitle}>Local Guide</Text>
+          <Text style={styles.headerTitle}>{tr('gems.localGuide')}</Text>
           <View style={{ width: 30 }} />
         </View>
 
@@ -153,7 +153,7 @@ function GuideForViewer({ userId }: { userId: string }) {
 
           {guide.cityExpertise?.length > 0 && (
             <Text style={styles.cities}>
-              Expert in: {(guide.cityExpertise as string[]).join(', ')}
+              {tr('gems.expertIn', { cityExpertise: commaList(guide.cityExpertise as string[]) })}
             </Text>
           )}
 
@@ -164,15 +164,15 @@ function GuideForViewer({ userId }: { userId: string }) {
 
         {/* Stats */}
         <View style={styles.statsRow}>
-          <StatTile label="Gems" value={gemsValue} />
-          <StatTile label="Helpful votes" value={votesValue} />
-          <StatTile label="Accuracy" value={accuracy} />
+          <StatTile label={tr('gems.gems')} value={gemsValue} />
+          <StatTile label={tr('gems.helpfulVotes')} value={votesValue} />
+          <StatTile label={tr('gems.accuracy')} value={accuracy} />
         </View>
 
         {/* Contributed gems */}
         {contributedGems.length > 0 && (
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Gems by this guide</Text>
+            <Text style={styles.sectionTitle}>{tr('gems.gemsByThisGuide')}</Text>
             {contributedGems.map((gem) => (
               <VisibleRecommendation key={gem.id} item={gem.id} token={gem.recommendationId}>
               <TouchableOpacity
@@ -183,7 +183,7 @@ function GuideForViewer({ userId }: { userId: string }) {
                   <Text style={styles.gemName}>{gem.name}</Text>
                   <Text style={styles.gemCity}>{gem.city}</Text>
                 </View>
-                <Ionicons name="chevron-forward" size={18} color="#8A9BB5" />
+                <Ionicons name={ionicon('chevron-forward')} size={18} color="#8A9BB5" />
               </TouchableOpacity>
               </VisibleRecommendation>
             ))}
@@ -191,7 +191,7 @@ function GuideForViewer({ userId }: { userId: string }) {
         )}
         <NavBarFiller />
       </EventMenuScrollView>
-    </SafeAreaView>
+    </DarkPage>
   );
 }
 

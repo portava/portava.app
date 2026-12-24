@@ -6,14 +6,14 @@
 import React, { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View, type AlertButton } from 'react-native';
 import { answerWebAlert, currentWebAlert, onWebAlertChange, type WebAlertQuestion } from '../lib/webAlert.ts';
-import { color, radius, space, type as t } from '../theme/tokens.ts';
+import { color, radius, space, type as t } from '../theme/tokens.ts'; import { tr } from '../i18n/index.ts';
 
 export function WebAlertHost() {
   const question = useSyncExternalStore(onWebAlertChange, currentWebAlert, () => null);
   return question ? <Question key={question.id} question={question} /> : null;
 }
 
-const label = (button: AlertButton) => button.text || (button.style === 'cancel' ? 'Cancel' : 'OK');
+const label = (button: AlertButton) => button.text || (button.style === 'cancel' ? tr('common.cancel') : tr('common.ok'));
 
 function Question({ question }: { question: WebAlertQuestion }) {
   const { title, message, buttons, options } = question;
@@ -165,7 +165,7 @@ const s = StyleSheet.create({
   fixed: { flexShrink: 0 },
   wordsInner: { padding: space.lg, gap: space.sm },
   title: { ...t.heading, color: color.ink },
-  message: { ...t.body, color: color.ink },
+  message: { ...t.body, color: color.ink, ...{ unicodeBidi: 'plaintext' } }, // a question in two languages: each paragraph runs its own way, as on a phone
   buttons: { flexGrow: 0, borderTopWidth: 1, borderTopColor: color.haze },
   sideBySide: { flexDirection: 'row' },
   half: { flex: 1 },

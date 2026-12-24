@@ -75,7 +75,7 @@ import {
   point,
   type MapObject,
   type MapObjectKind,
-} from '../../../types/mapObjects.ts';
+} from '../../../types/mapObjects.ts'; import { formatAgo, formatDistance, formatHoursMinutes, formatSpan, justNow, tr } from '../../../i18n/index.ts';
 
 /** Locate My Friends is one §23 purpose and never borrows another's ceiling. */
 export const LOCATE_FRIENDS_PURPOSE: PresencePurpose = 'locate_my_friends';
@@ -805,25 +805,25 @@ export interface MemberDisplayState {
 }
 
 function formatMeters(m: number): string {
-  return m >= 1000 ? `${(m / 1000).toFixed(1)}km` : `${Math.round(m)}m`;
+  return m >= 1000 ? formatDistance((m / 1000).toFixed(1), 'km', 'tiny') : formatDistance(Math.round(m), 'm', 'tiny');
 }
 
 export function formatRange(range: DistanceRange): string {
   const { minMeters, maxMeters } = range;
   if (maxMeters == null) return `${formatMeters(minMeters)}+`;
-  if (maxMeters < 1000) return `${Math.round(minMeters)}-${Math.round(maxMeters)}m`;
+  if (maxMeters < 1000) return formatDistance(`${Math.round(minMeters)}-${Math.round(maxMeters)}`, 'm', 'tiny');
   return `${formatMeters(minMeters)}-${formatMeters(maxMeters)}`;
 }
 
 /** "just now" / "3m ago" / "2h ago" / "4d ago". */
 export function formatAge(ageMs: number | null): string {
-  if (ageMs == null || !Number.isFinite(ageMs) || ageMs < 0) return 'a while ago';
-  if (ageMs < 60_000) return 'just now';
+  if (ageMs == null || !Number.isFinite(ageMs) || ageMs < 0) return tr('circle.aWhileAgo');
+  if (ageMs < 60_000) return justNow();
   const minutes = Math.floor(ageMs / 60_000);
-  if (minutes < 60) return `${minutes}m ago`;
+  if (minutes < 60) return formatAgo(minutes, 'minute');
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  return `${Math.floor(hours / 24)}d ago`;
+  if (hours < 24) return formatAgo(hours, 'hour');
+  return formatAgo(Math.floor(hours / 24), 'day');
 }
 
 /**
@@ -840,41 +840,41 @@ export function describeMember(state: LocateMemberState): MemberDisplayState {
   const base = { identityVisible: state.identityVisible, degraded: r.degraded };
 
   if (r.rung === null || r.privacyClass === 'none') {
-    return { kind: 'not_sharing', text: 'Not sharing', distance: null, ...base };
+    return { kind: 'not_sharing', text: tr('circle.notSharing'), distance: null, ...base };
   }
   if (precisionRank(r.privacyClass) < precisionRank('approximate')) {
     // aggregate_only: presence without identity or geometry (§23's default).
-    return { kind: 'in_area', text: 'Somewhere in the area', distance: null, ...base };
+    return { kind: 'in_area', text: tr('circle.somewhereInTheArea'), distance: null, ...base };
   }
   if (r.rung === 'manual_checkpoint' || (r.rung === 'peer_relay' && r.checkpointLabel)) {
-    const label = r.checkpointLabel ?? 'Checkpoint';
-    return { kind: 'checkpoint', text: `Checkpoint: ${label}`, distance: null, ...base };
+    const label = r.checkpointLabel ?? tr('circle.checkpoint');
+    return { kind: 'checkpoint', text: tr('circle.checkpoint2', { label }), distance: null, ...base };
   }
   if (r.rung === 'last_known' || r.decayStage === 'last_known') {
-    return { kind: 'last_seen', text: `Last seen ${formatAge(r.ageMs)}`, distance: null, ...base };
+    return { kind: 'last_seen', text: tr('circle.lastSeen', { age: formatAge(r.ageMs) }), distance: null, ...base };
   }
   if (r.distanceRange) {
     return {
       kind: 'nearby_range',
-      text: `Nearby ~${formatRange(r.distanceRange)}`,
+      text: tr('circle.nearby', { range: formatRange(r.distanceRange) }),
       distance: r.distanceRange,
       ...base,
     };
   }
   if (r.checkpointLabel) {
-    return { kind: 'at_place', text: `At ${r.checkpointLabel}`, distance: null, ...base };
+    return { kind: 'at_place', text: tr('circle.at', { checkpointLabel: r.checkpointLabel }), distance: null, ...base };
   }
   if (r.privacyClass === 'precise_temporary' && r.decayStage === 'precise') {
-    return { kind: 'live', text: 'Live location', distance: null, ...base };
+    return { kind: 'live', text: tr('circle.liveLocation'), distance: null, ...base };
   }
   if (r.freshness === 'live' || r.freshness === 'recent') {
     // A current fix with nothing more specific to say about it. Deliberately
     // NOT a distance: the rung produced no range, so none is invented.
-    return { kind: 'live', text: 'Sharing location', distance: null, ...base };
+    return { kind: 'live', text: tr('circle.sharingLocation'), distance: null, ...base };
   }
   return {
     kind: 'last_seen',
-    text: `Last seen ${formatAge(r.ageMs)}`,
+    text: tr('circle.lastSeen', { age: formatAge(r.ageMs) }),
     distance: null,
     ...base,
   };
@@ -885,13 +885,13 @@ export function describeSessionRemaining(
   session: LocateSession | null | undefined,
   now: number,
 ): string {
-  if (!isActive(session, now)) return 'Ended';
+  if (!isActive(session, now)) return tr('circle.ended');
   const ms = remainingMs(session, now);
   const minutes = Math.max(1, Math.round(ms / 60_000));
-  if (minutes < 60) return `Ends in ${minutes}m`;
+  if (minutes < 60) return tr('circle.endsIn', { span: formatSpan(minutes, 'minute') });
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
-  return rest === 0 ? `Ends in ${hours}h` : `Ends in ${hours}h ${rest}m`;
+  return rest === 0 ? tr('circle.endsIn', { span: formatSpan(hours, 'hour') }) : tr('circle.endsIn', { span: formatHoursMinutes(hours, rest) });
 }
 
 // ── Projection into the §18 map-object contract ───────────────────────────────
@@ -915,7 +915,7 @@ export function memberToMapObject(
     id: `crew:${state.memberId}`,
     kind: CREW_MEMBER_KIND,
     geometry: point(r.position.lat, r.position.lng),
-    title: state.displayName ?? 'Group member',
+    title: state.displayName ?? tr('circle.groupMember'),
     subtitle: display.text,
     freshness: r.freshness,
     privacyClass: r.privacyClass,
@@ -946,7 +946,7 @@ export function checkpointToMapObject(
     kind: MEETING_POINT_KIND,
     geometry: point(checkpoint.position.lat, checkpoint.position.lng),
     title: checkpoint.label,
-    subtitle: 'Meeting point',
+    subtitle: tr('circle.meetingPoint'),
     privacyClass: 'place_level',
     renderingPriority: KIND_DEFAULT_PRIORITY[MEETING_POINT_KIND],
     interaction: { actions: ['navigate', 'share', 'meet_here'] },

@@ -122,7 +122,7 @@ export interface TravelerPick {
   note: string;
   city: string;
   rating?: number;
-  tag: string;
+  tag: string; /** The tag in the reader's language. */ tagText?: string;
   timeAgo: string;
   source: DiscoverySource;
   status: DiscoveryStatus;

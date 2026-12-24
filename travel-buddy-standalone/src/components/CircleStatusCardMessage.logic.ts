@@ -8,7 +8,7 @@
 // ── Constants ────────────────────────────────────────────────────────────────
 
 /** The privacy-safe placeholder rendered for every non-member viewer. */
-export const PLACEHOLDER_TEXT = 'Shared a Circle update.' as const;
+export const PLACEHOLDER_TEXT = tr('telegraph.sharedACircleUpdate');
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -71,11 +71,11 @@ export function classifySubtype(subtype: string | null | undefined): CardVariant
 /** Human-readable label for a check-in subtype. */
 export function checkinLabel(subtype: string): string {
   switch (subtype) {
-    case 'arrived':    return 'Arrived at the destination';
-    case 'with_group': return 'Checked in with the group';
-    case 'leaving':    return 'Heading out';
-    case 'safe':       return 'Marked as safe';
-    default:           return 'Checked in';
+    case 'arrived':    return tr('telegraph.arrivedAtTheDestination');
+    case 'with_group': return tr('telegraph.checkedGroup');
+    case 'leaving':    return tr('telegraph.headingOut');
+    case 'safe':       return tr('telegraph.markedAsSafe');
+    default:           return tr('telegraph.checkedIn');
   }
 }
 
@@ -135,9 +135,9 @@ export function resolveCardRenderFromProps(
 export function circleCardInboxPreview(body: string | null | undefined): string {
   const payload = parseCircleCardBody(body);
   const variant = classifySubtype(payload?.subtype);
-  if (variant === 'meeting_point') return '📍 Meeting point updated';
-  if (variant === 'checkin') return '✓ Circle check-in';
-  return 'Circle update';
+  if (variant === 'meeting_point') return `📍 ${tr('telegraph.meetingPointUpdated')}`;
+  if (variant === 'checkin') return tr('telegraph.circleCheckIn');
+  return tr('telegraph.circleUpdate');
 }
 
 /**
@@ -158,3 +158,5 @@ export function resolveCardRender(
   const approxArea = payload?.approxArea ?? null;
   return resolveCardRenderFromProps(subtype, venueLabel, approxArea, isCircleMember, senderName);
 }
+
+import { tr } from '../i18n/index.ts';

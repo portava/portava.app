@@ -9,7 +9,7 @@ import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from './mess
  */
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 import type { OwnProfile, PublicProfile, PassportPostcard, PassportStamp, PostcardMediaItem } from '../types/models.ts';
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { appLocale, formatList, tr } from '../i18n/index.ts';
 
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -39,7 +39,7 @@ export interface ProfileResult<T> {
   ok: boolean;
   data: T | null;
   errorKind?: string;
-  message?: string;
+  message?: string; /** The server's own reason code, when it sent one. */ reason?: string;
   /** Fields the server could not persist (schema drift partial save). */
   unsavedFields?: string[];
 }
@@ -67,10 +67,10 @@ function ownProfileChanged(): void {
 
 export async function getMyProfile(): Promise<ProfileResult<OwnProfile>> {
   if (!isSupabaseConfigured || !apiBase()) {
-    return { ok: false, data: null, errorKind: 'config_error', message: 'Backend not configured' };
+    return { ok: false, data: null, errorKind: 'config_error', message: tr('profile.backendNotConfigured') };
   }
-  const limit = accountReadLimit(); const token = await limit.run(freshToken).catch(() => undefined); if (token === undefined) return { ok: false, data: null, errorKind: 'network_unreachable', message: 'Network unavailable' };
-  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated', message: 'Please sign in' };
+  const limit = accountReadLimit(); const token = await limit.run(freshToken).catch(() => undefined); if (token === undefined) return { ok: false, data: null, errorKind: 'network_unreachable', message: tr('profile.networkUnavailable') };
+  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated', message: tr('profile.pleaseSignIn') };
 
   const key = `${apiBase()}:${token}:${profileReadGeneration}`;
   const pending = profileReads.get(key);
@@ -82,12 +82,12 @@ export async function getMyProfile(): Promise<ProfileResult<OwnProfile>> {
       }));
       if (!res.ok) {
         const body = await limit.run(() => res.json()).catch(() => ({}));
-        return { ok: false, data: null, errorKind: (body as any)?.error ?? 'db_error', message: (body as any)?.message ?? `API ${res.status}` };
+        return { ok: false, data: null, errorKind: (body as any)?.error ?? 'db_error', message: (body as any)?.message ?? tr('profile.apiStatus', { status: res.status }) };
       }
       return { ok: true, data: await limit.run(() => res.json()) };
     } catch (e) {
-      if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable', message: 'Network unavailable' };
-      return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+      if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable', message: tr('profile.networkUnavailable') };
+      return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : tr('profile.unknownError') };
     }
   })();
   profileReads.set(key, request);
@@ -164,7 +164,7 @@ export async function updateMyProfile(patch: UpdateProfileInput, layoutOwnerId?:
   const layout = patch.passportSectionOrder !== undefined || patch.passportHiddenSections !== undefined;
   const owner = layout ? captureMessagingOwnerRequest() : null;
   if (layout && (!owner || owner.ownerId !== layoutOwnerId || !owner.isCurrent())) {
-    return { ok: false, data: null, errorKind: 'unauthenticated', message: 'Reopen your passport to edit this layout.' };
+    return { ok: false, data: null, errorKind: 'unauthenticated', message: tr('profile.reopenPassportEditLayout') };
   }
 
   try {
@@ -179,7 +179,7 @@ export async function updateMyProfile(patch: UpdateProfileInput, layoutOwnerId?:
       });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, data: null, errorKind: (body as any)?.error ?? 'db_error', message: (body as any)?.message ?? `API ${res.status}` };
+      return { ok: false, data: null, errorKind: (body as any)?.error ?? 'db_error', message: (body as any)?.message ?? tr('profile.apiStatus', { status: res.status }), ...(typeof (body as any)?.reason === 'string' ? { reason: (body as any).reason } : {}) };
     }
     const data = (await res.json()) as OwnProfile & { unsavedFields?: string[]; warning?: string };
     ownProfileChanged();
@@ -191,17 +191,17 @@ export async function updateMyProfile(patch: UpdateProfileInput, layoutOwnerId?:
         ok: false,
         data,
         errorKind: 'partial_save',
-        message: data.warning ?? `Some fields could not be saved: ${data.unsavedFields.join(', ')}`,
+        message: (appLocale() === 'en' ? data.warning : null) ?? tr('profile.someFieldsCouldNotSaved', { unsavedFields: fieldNames(data.unsavedFields) }),
         unsavedFields: data.unsavedFields,
       };
     }
     if (owner && (!owner.isCurrent() || data.id !== owner.ownerId || !layoutMatches(data, patch))) {
-      return { ok: false, data: null, errorKind: 'unconfirmed', message: 'Could not confirm the saved layout. Please try again.' };
+      return { ok: false, data: null, errorKind: 'unconfirmed', message: tr('profile.couldNotConfirmSavedLayoutPleaseTry') };
     }
     return { ok: true, data };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : tr('profile.unknownError') };
   } finally {
     profileReadGeneration += 1;
   }
@@ -212,19 +212,19 @@ export async function updateMyProfile(patch: UpdateProfileInput, layoutOwnerId?:
 export async function checkUsername(
   username: string,
 ): Promise<{ available: boolean; reason?: string; alternatives?: string[] }> {
-  if (!isSupabaseConfigured || !apiBase()) return { available: false, reason: 'Backend not configured' };
+  if (!isSupabaseConfigured || !apiBase()) return { available: false, reason: tr('profile.backendNotConfigured') };
   const token = await freshToken();
-  if (!token) return { available: false, reason: 'Not signed in' };
+  if (!token) return { available: false, reason: tr('profile.notSignedIn') };
 
   try {
     const res = await fetch(
       `${apiBase()}/api/users/check-username?username=${encodeURIComponent(username.toLowerCase().trim())}`,
       { headers: { Authorization: `Bearer ${token}` } },
     );
-    if (!res.ok) return { available: false, reason: 'Could not check username' };
+    if (!res.ok) return { available: false, reason: tr('profile.couldNotCheckUsername') };
     return await res.json();
   } catch {
-    return { available: false, reason: 'Network error' };
+    return { available: false, reason: tr('common.networkError') };
   }
 }
 
@@ -232,21 +232,21 @@ export async function checkUsername(
 
 export async function uploadAvatar(uri: string, mimeType = 'image/jpeg'): Promise<ProfileResult<{ url: string; path: string | null; width?: number | null; height?: number | null }>> {
   if (!isSupabaseConfigured || !apiBase()) {
-    return { ok: false, data: null, errorKind: 'config_error', message: 'Backend not configured' };
+    return { ok: false, data: null, errorKind: 'config_error', message: tr('profile.backendNotConfigured') };
   }
   const token = await freshToken();
-  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated', message: 'Please sign in' };
+  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated', message: tr('profile.pleaseSignIn') };
 
   let blob: Blob;
   try {
     const resp = await fetch(uri);
     blob = await resp.blob();
   } catch (e) {
-    return { ok: false, data: null, errorKind: 'read_failed', message: 'Failed to read image file' };
+    return { ok: false, data: null, errorKind: 'read_failed', message: tr('profile.failedReadImageFile') };
   }
 
   if (blob.size > 5 * 1024 * 1024) {
-    return { ok: false, data: null, errorKind: 'too_large', message: 'Avatar must be under 5 MB' };
+    return { ok: false, data: null, errorKind: 'too_large', message: tr('profile.avatarMustUnder5Mb') };
   }
 
   try {
@@ -257,14 +257,14 @@ export async function uploadAvatar(uri: string, mimeType = 'image/jpeg'): Promis
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, data: null, errorKind: 'upload_failed', message: (body as any)?.message ?? `Upload failed (${res.status})` };
+      return { ok: false, data: null, errorKind: 'upload_failed', message: (body as any)?.message ?? tr('profile.uploadFailed', { status: res.status }) };
     }
     const body = await res.json();
     ownProfileChanged();
     return { ok: true, data: { url: body.url, path: body.path ?? null, width: body.width ?? null, height: body.height ?? null } };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'upload_failed', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'upload_failed', message: e instanceof Error ? e.message : tr('profile.unknownError') };
   }
 }
 
@@ -272,21 +272,21 @@ export async function uploadAvatar(uri: string, mimeType = 'image/jpeg'): Promis
 
 export async function uploadCover(uri: string, mimeType = 'image/jpeg'): Promise<ProfileResult<{ url: string; path: string | null; width?: number | null; height?: number | null }>> {
   if (!isSupabaseConfigured || !apiBase()) {
-    return { ok: false, data: null, errorKind: 'config_error', message: 'Backend not configured' };
+    return { ok: false, data: null, errorKind: 'config_error', message: tr('profile.backendNotConfigured') };
   }
   const token = await freshToken();
-  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated', message: 'Please sign in' };
+  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated', message: tr('profile.pleaseSignIn') };
 
   let blob: Blob;
   try {
     const resp = await fetch(uri);
     blob = await resp.blob();
   } catch (e) {
-    return { ok: false, data: null, errorKind: 'read_failed', message: 'Failed to read image file' };
+    return { ok: false, data: null, errorKind: 'read_failed', message: tr('profile.failedReadImageFile') };
   }
 
   if (blob.size > 10 * 1024 * 1024) {
-    return { ok: false, data: null, errorKind: 'too_large', message: 'Cover photo must be under 10 MB' };
+    return { ok: false, data: null, errorKind: 'too_large', message: tr('profile.coverPhotoMustUnder10Mb') };
   }
 
   try {
@@ -297,13 +297,13 @@ export async function uploadCover(uri: string, mimeType = 'image/jpeg'): Promise
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, data: null, errorKind: 'upload_failed', message: (body as any)?.message ?? `Upload failed (${res.status})` };
+      return { ok: false, data: null, errorKind: 'upload_failed', message: (body as any)?.message ?? tr('profile.uploadFailed', { status: res.status }) };
     }
     const body = await res.json();
     return { ok: true, data: { url: body.url, path: body.path ?? null, width: body.width ?? null, height: body.height ?? null } };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'upload_failed', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'upload_failed', message: e instanceof Error ? e.message : tr('profile.unknownError') };
   }
 }
 
@@ -370,15 +370,15 @@ export async function getPublicProfile(username: string): Promise<ProfileResult<
     const res = await fetch(
       `${apiBase()}/api/users/${encodeURIComponent(username)}/profile`,
     );
-    if (res.status === 404) return { ok: false, data: null, errorKind: 'not_found', message: 'User not found' };
+    if (res.status === 404) return { ok: false, data: null, errorKind: 'not_found', message: tr('profile.userNotFound') };
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, data: null, errorKind: (body as any)?.error ?? 'db_error', message: (body as any)?.message ?? `API ${res.status}` };
+      return { ok: false, data: null, errorKind: (body as any)?.error ?? 'db_error', message: (body as any)?.message ?? tr('profile.apiStatus', { status: res.status }) };
     }
     return { ok: true, data: await res.json() };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : tr('profile.unknownError') };
   }
 }
 
@@ -391,15 +391,15 @@ export async function getPublicPassport(username: string): Promise<ProfileResult
 
   try {
     const res = await readPassportPage(`/api/users/${encodeURIComponent(username)}/passport`);
-    if (res.status === 404) return { ok: false, data: null, errorKind: 'not_found', message: 'User not found' };
+    if (res.status === 404) return { ok: false, data: null, errorKind: 'not_found', message: tr('profile.userNotFound') };
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, data: null, errorKind: 'db_error', message: (body as any)?.message ?? `API ${res.status}` };
+      return { ok: false, data: null, errorKind: 'db_error', message: (body as any)?.message ?? tr('profile.apiStatus', { status: res.status }) };
     }
     return { ok: true, data: await res.json() };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : tr('profile.unknownError') };
   }
 }
 
@@ -439,8 +439,8 @@ export async function getPublicPostcards(username: string): Promise<PublicPostca
   try {
     const res = await readPassportPage(`/api/users/${encodeURIComponent(username)}/passport/postcards`);
     // A failed read is not an empty wall: say so, so the screen can too.
-    if (res.status === 404) return { ok: false, data: null, errorKind: 'not_found', message: 'User not found' };
-    if (!res.ok) return { ok: false, data: null, errorKind: 'db_error', message: `API ${res.status}` };
+    if (res.status === 404) return { ok: false, data: null, errorKind: 'not_found', message: tr('profile.userNotFound') };
+    if (!res.ok) return { ok: false, data: null, errorKind: 'db_error', message: tr('profile.apiStatus', { status: res.status }) };
     const body = await res.json();
     // Detect sentinel shapes returned by the API.
     if (body.blocked === true)     return { ok: true, data: [], sentinel: 'blocked' };
@@ -450,7 +450,7 @@ export async function getPublicPostcards(username: string): Promise<PublicPostca
     return { ok: true, data: raw.map(enrichPostcard) };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : tr('profile.unknownError') };
   }
 }
 
@@ -472,7 +472,7 @@ export async function getMyPassportPostcards(): Promise<ProfileResult<PassportPo
     const res = await fetch(`${apiBase()}/api/me/passport/postcards`, {
       headers: { Authorization: `Bearer ${token}` },
     });
-    if (!res.ok) return { ok: false, data: null, errorKind: 'db_error', message: `API ${res.status}` }; // not "no postcards": usePassport's snapshot guard (§28.11) reads ok
+    if (!res.ok) return { ok: false, data: null, errorKind: 'db_error', message: tr('profile.apiStatus', { status: res.status }) }; // not "no postcards": usePassport's snapshot guard (§28.11) reads ok
     const body = await res.json();
     const raw: Record<string, unknown>[] = body.postcards ?? [];
     return { ok: true, data: raw.map(enrichPostcard) };
@@ -507,7 +507,7 @@ export async function updatePostcard(id: string, patch: PostcardPatch): Promise<
     return { ok: true, data: await res.json() };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : tr('profile.unknownError') };
   }
 }
 
@@ -526,7 +526,7 @@ export async function removePostcard(id: string): Promise<ProfileResult<null>> {
     return { ok: false, data: null, errorKind: (body as any)?.error ?? 'db_error', message: (body as any)?.message };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : tr('profile.unknownError') };
   }
 }
 
@@ -570,7 +570,7 @@ export async function getPrivacySettings(): Promise<ProfileResult<PrivacySetting
     return { ok: true, data: await res.json() };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : tr('profile.unknownError') };
   }
 }
 
@@ -594,7 +594,7 @@ export async function updatePrivacySettings(
     return { ok: true, data: await res.json() };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : tr('profile.unknownError') };
   }
 }
 
@@ -646,15 +646,15 @@ export const TOKEN_UNAVAILABLE = 'token_unavailable';
 
 export async function getAccountStatus(): Promise<ProfileResult<AccountStatusResult>> {
   if (!isSupabaseConfigured || !apiBase()) {
-    return { ok: false, data: null, errorKind: 'config_error', message: 'Backend not configured' };
+    return { ok: false, data: null, errorKind: 'config_error', message: tr('profile.backendNotConfigured') };
   }
-  const limit = accountReadLimit(); const token = await limit.run(freshToken).catch(() => undefined); if (token === undefined) return { ok: false, data: null, errorKind: 'network_unreachable', message: 'Network unavailable' };
+  const limit = accountReadLimit(); const token = await limit.run(freshToken).catch(() => undefined); if (token === undefined) return { ok: false, data: null, errorKind: 'network_unreachable', message: tr('profile.networkUnavailable') };
   if (!token) {
     return {
       ok: false,
       data: null,
       errorKind: TOKEN_UNAVAILABLE,
-      message: 'Could not obtain a session token',
+      message: tr('profile.couldNotObtainSessionToken'),
     };
   }
 
@@ -664,12 +664,12 @@ export async function getAccountStatus(): Promise<ProfileResult<AccountStatusRes
     }));
     if (!res.ok) {
       const body = await limit.run(() => res.json()).catch(() => ({})); // a stalled body must not turn a refusal into 'offline'
-      return { ok: false, data: null, errorKind: (body as any)?.error ?? 'db_error', message: (body as any)?.message ?? `API ${res.status}` };
+      return { ok: false, data: null, errorKind: (body as any)?.error ?? 'db_error', message: (body as any)?.message ?? tr('profile.apiStatus', { status: res.status }) };
     }
     return { ok: true, data: await limit.run(() => res.json()) };
   } catch (e) {
-    if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable', message: 'Network unavailable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable', message: tr('profile.networkUnavailable') };
+    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : tr('profile.unknownError') };
   }
 }
 
@@ -688,11 +688,11 @@ export async function deactivateAccount(owner?: MessagingOwnerRequest): Promise<
       return { ok: false, data: null, errorKind: (body as any)?.error ?? 'db_error', message: (body as any)?.message };
     }
     const data = await res.json();
-    if (data?.deactivated !== true) return { ok: false, data: null, errorKind: 'db_error', message: 'The account change was not confirmed. Please check the account status.' };
+    if (data?.deactivated !== true) return { ok: false, data: null, errorKind: 'db_error', message: tr('profile.theAccountChangeNotConfirmedPleaseCheck') };
     return { ok: true, data };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : tr('profile.unknownError') };
   }
 }
 
@@ -708,10 +708,10 @@ export interface ProfileAnalytics {
 
 export async function getProfileAnalytics(): Promise<ProfileResult<ProfileAnalytics>> {
   if (!isSupabaseConfigured || !apiBase()) {
-    return { ok: false, data: null, errorKind: 'config_error', message: 'Backend not configured' };
+    return { ok: false, data: null, errorKind: 'config_error', message: tr('profile.backendNotConfigured') };
   }
   const token = await freshToken();
-  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated', message: 'Please sign in' };
+  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated', message: tr('profile.pleaseSignIn') };
 
   try {
     const res = await fetch(`${apiBase()}/api/me/profile/analytics`, {
@@ -719,12 +719,12 @@ export async function getProfileAnalytics(): Promise<ProfileResult<ProfileAnalyt
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, data: null, errorKind: (body as any)?.error ?? 'db_error', message: (body as any)?.message ?? `API ${res.status}` };
+      return { ok: false, data: null, errorKind: (body as any)?.error ?? 'db_error', message: (body as any)?.message ?? tr('profile.apiStatus', { status: res.status }) };
     }
     return { ok: true, data: await res.json() };
   } catch (e) {
-    if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable', message: 'Network unavailable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable', message: tr('profile.networkUnavailable') };
+    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : tr('profile.unknownError') };
   }
 }
 
@@ -741,11 +741,11 @@ export async function reactivateAccount(owner?: MessagingOwnerRequest): Promise<
       return { ok: false, data: null, errorKind: (body as any)?.error ?? 'db_error', message: (body as any)?.message };
     }
     const data = await res.json();
-    if (data?.reactivated !== true) return { ok: false, data: null, errorKind: 'db_error', message: 'The account change was not confirmed. Please check the account status.' };
+    if (data?.reactivated !== true) return { ok: false, data: null, errorKind: 'db_error', message: tr('profile.theAccountChangeNotConfirmedPleaseCheck') };
     return { ok: true, data };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : tr('profile.unknownError') };
   }
 }
 
@@ -762,11 +762,11 @@ export async function requestAccountDeletion(owner?: MessagingOwnerRequest): Pro
       return { ok: false, data: null, errorKind: (body as any)?.error ?? 'db_error', message: (body as any)?.message };
     }
     const data = await res.json();
-    if (data?.deletionScheduled !== true) return { ok: false, data: null, errorKind: 'db_error', message: 'The account change was not confirmed. Please check the account status.' };
+    if (data?.deletionScheduled !== true) return { ok: false, data: null, errorKind: 'db_error', message: tr('profile.theAccountChangeNotConfirmedPleaseCheck') };
     return { ok: true, data };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : tr('profile.unknownError') };
   }
 }
 
@@ -795,7 +795,7 @@ export async function getAccountDeletionRequest(owner?: MessagingOwnerRequest): 
     };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : tr('profile.unknownError') };
   }
 }
 
@@ -813,11 +813,11 @@ export async function cancelAccountDeletion(owner?: MessagingOwnerRequest): Prom
       return { ok: false, data: null, errorKind: (body as any)?.error ?? 'db_error', message: (body as any)?.message };
     }
     const data = await res.json();
-    if (data?.cancelled !== true) return { ok: false, data: null, errorKind: 'db_error', message: 'The account change was not confirmed. Please check the account status.' };
+    if (data?.cancelled !== true) return { ok: false, data: null, errorKind: 'db_error', message: tr('profile.theAccountChangeNotConfirmedPleaseCheck') };
     return { ok: true, data };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : tr('profile.unknownError') };
   }
 }
 
@@ -828,16 +828,16 @@ async function readPassportPage(path: string) {
   if (owner) return fetchOwnedApi(path, { owner });
   const scope = currentDiscoveryScope();
   const current = () => scope.viewer === ANONYMOUS_VIEWER && isCurrentDiscoveryScope(scope);
-  if (!current() || await freshToken() || !current()) throw new Error('Viewer changed');
+  if (!current() || await freshToken() || !current()) throw new Error('Viewer changed'); // i18n-ignore: never shown, the reader's screen has its own words
   const response = await fetch(ownedApiEndpoint(path).href, {
     redirect: 'error', credentials: 'omit', cache: 'no-store',
   });
-  if (!current()) throw new Error('Viewer changed');
+  if (!current()) throw new Error('Viewer changed'); // i18n-ignore: never shown
   return {
     ok: response.ok, status: response.status,
     json: async () => {
       const data = await response.json();
-      if (!current()) throw new Error('Viewer changed');
+      if (!current()) throw new Error('Viewer changed'); // i18n-ignore: never shown
       return data;
     },
   };
@@ -857,7 +857,7 @@ function accountReadLimit() {
       const expired = new Promise<never>((_resolve, reject) => {
         timer = setTimeout(() => {
           // isNetworkError reads this wording as network_unreachable.
-          reject(new Error('Network request failed: no answer in time'));
+          reject(new Error('Network request failed: no answer in time')); // i18n-ignore: isNetworkError reads these words
           controller.abort();
         }, Math.max(1, deadline - Date.now()));
       });
@@ -865,4 +865,17 @@ function accountReadLimit() {
       finally { clearTimeout(timer); }
     },
   };
+}
+
+/** The server's warning and its field names are English. In another language the fields are called what the edit screens call them. */
+function fieldNames(fields: string[]): string {
+  if (appLocale() === 'en') return fields.join(', ');
+  const names: Record<string, string> = {
+    displayName: tr('profile.displayName'), spokenLanguages: tr('profile.languagesISpeak'), travelStyles: tr('profile.travelStyle'),
+    travelPace: tr('profile.travelPace'), budgetStyle: tr('profile.budgetStyle'), travelGroupStyle: tr('profile.iTravelAs'),
+    lookingFor: tr('profile.lookingFor'), comfortLevel: tr('profile.vibeComfortLevel'), availabilityTags: tr('profile.availability'),
+    planningStyle: tr('profile.planningStyle'), coverUrl: tr('profile.coverPhoto2'), preferredLanguage: tr('profile.preferredLanguage'),
+    passportHiddenSections: tr('profile.passportLayout'),
+  };
+  return formatList(fields.map(field => names[field] ?? field));
 }

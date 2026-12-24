@@ -23,7 +23,6 @@ import { router } from 'expo-router';
 import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
 import {
   X,
-  ArrowRight,
   CalendarDays,
   Sparkles,
   Plane,
@@ -33,6 +32,7 @@ import {
   Star,
   Stamp,
 } from 'lucide-react-native';
+import { ArrowRight } from '../icons/directional.tsx';
 import { color, space, radius, type as t, shadow, avatar, icon } from '../../theme/tokens.ts';
 import { MAP_LAYER_CONFIG } from '../../types/mapTypes.ts';
 import { AvatarImage, DisplayMediaImage } from '../ui/DisplayMediaImage.tsx';
@@ -61,7 +61,7 @@ import {
   objectOf,
   passportCardPayload,
   tripCardPayload,
-} from '../../types/mapCardPayloads.ts';
+} from '../../types/mapCardPayloads.ts'; import { CARD_CASE, cardCode } from './cardWords.ts'; import { formatDate, formatDecimal, formatUsd, tr, countryName, placeWithCountry } from '../../i18n/index.ts';
 
 // ── §35 telemetry ─────────────────────────────────────────────────────────────
 //
@@ -161,7 +161,7 @@ function BuddyCard({
   // used to be `(entity.payload as BuddyProfile).categories.slice(0, 2)`, which
   // threw the moment `payload` became a MapObject and `categories` came back
   // undefined.
-  const cats = (p?.categories ?? []).slice(0, 2).join(' · ');
+  const cats = (p?.categories ?? []).slice(0, 2).map(cardCode).join(' · ');
   const detailRoute = obj.interaction?.detailRoute ?? entity.detailRoute;
   return (
     <>
@@ -181,7 +181,7 @@ function BuddyCard({
           <View style={s.chip}>
             <Star size={10} color="#F59E0B" fill="#F59E0B" />
             <Text style={s.chipText}>
-              {p.averageRating.toFixed(1)}{p.reviewCount != null ? ` (${p.reviewCount})` : ''}
+              {formatDecimal(p.averageRating.toFixed(1))}{p.reviewCount != null ? ` (${p.reviewCount})` : ''}
             </Text>
           </View>
         )}
@@ -193,7 +193,7 @@ function BuddyCard({
         ) : null}
         {p?.hourlyRateUsd != null && (
           <View style={s.chip}>
-            <Text style={s.chipText}>${p.hourlyRateUsd}/hr</Text>
+            <Text style={s.chipText}>{tr('map.hr', { usd: formatUsd(p.hourlyRateUsd) })}</Text>
           </View>
         )}
       </View>
@@ -202,7 +202,7 @@ function BuddyCard({
           style={[s.cta, { backgroundColor: cfg.color }]}
           onPress={() => openEntityDetail(entity, onClose, detailRoute)}
         >
-          <Text style={s.ctaText}>View Buddy Profile</Text>
+          <Text style={s.ctaText}>{tr('map.viewBuddyProfile')}</Text>
           <ArrowRight size={15} color="#fff" />
         </Pressable>
       ) : null}
@@ -218,7 +218,7 @@ function EventCard({
   const cfg = MAP_LAYER_CONFIG.events;
   const p = eventCardPayload(obj);
   const dateLabel = p?.startsAt
-    ? new Date(p.startsAt).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+    ? formatDate(p.startsAt, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
     : null;
   const detailRoute = obj.interaction?.detailRoute ?? entity.detailRoute;
   return (
@@ -250,7 +250,7 @@ function EventCard({
         )}
         {p?.hasStarted === true && (
           <View style={[s.chip, s.greenChip]}>
-            <Text style={[s.chipText, { color: color.success }]}>Happening now</Text>
+            <Text style={[s.chipText, { color: color.success }]}>{tr('map.happeningNow')}</Text>
           </View>
         )}
       </View>
@@ -259,7 +259,7 @@ function EventCard({
           style={[s.cta, { backgroundColor: cfg.color }]}
           onPress={() => openEntityDetail(entity, onClose, detailRoute)}
         >
-          <Text style={s.ctaText}>View Event</Text>
+          <Text style={s.ctaText}>{tr('map.viewEvent')}</Text>
           <ArrowRight size={15} color="#fff" />
         </Pressable>
       ) : null}
@@ -298,7 +298,7 @@ function GemCard({
           style={[s.cta, { backgroundColor: cfg.color }]}
           onPress={() => openEntityDetail(entity, onClose, detailRoute)}
         >
-          <Text style={s.ctaText}>View Hidden Gem</Text>
+          <Text style={s.ctaText}>{tr('map.viewHiddenGem')}</Text>
           <ArrowRight size={15} color="#fff" />
         </Pressable>
       ) : null}
@@ -315,10 +315,10 @@ function TripCard({
   const p = tripCardPayload(obj);
   const dateRange = [p?.startDate, p?.endDate]
     .filter((d): d is string => !!d)
-    .map((d) => formatISODay(d, undefined, { month: 'short', day: 'numeric' }))
+    .map((d) => formatISODay(d, { month: 'short', day: 'numeric' }))
     .join(' – ');
   const where = p?.destinationCity
-    ? `${p.destinationCity}${p.destinationCountry ? `, ${p.destinationCountry}` : ''}`
+    ? placeWithCountry(p.destinationCity, p.destinationCountry)
     : null;
   const detailRoute = obj.interaction?.detailRoute ?? entity.detailRoute;
   return (
@@ -347,7 +347,7 @@ function TripCard({
             payload the producer emits. */}
         {p?.visibility ? (
           <View style={s.chip}>
-            <Text style={s.chipText}>{p.visibility}</Text>
+            <Text style={s.chipText}>{cardCode(p.visibility)}</Text>
           </View>
         ) : null}
       </View>
@@ -356,7 +356,7 @@ function TripCard({
           style={[s.cta, { backgroundColor: cfg.color }]}
           onPress={() => openEntityDetail(entity, onClose, detailRoute)}
         >
-          <Text style={s.ctaText}>View Trip</Text>
+          <Text style={s.ctaText}>{tr('map.viewTrip')}</Text>
           <ArrowRight size={15} color="#fff" />
         </Pressable>
       ) : null}
@@ -367,7 +367,7 @@ function TripCard({
 function FriendCard({ obj, onClose }: { obj: MapObject; onClose: () => void }) {
   const cfg = MAP_LAYER_CONFIG.friends;
   const p = friendCardPayload(obj);
-  const locationLabel = p?.city ?? 'Area location shared';
+  const where = p?.city ? tr('map.near2', { locationLabel: p.city }) : tr('map.areaLocationShared');
   return (
     <>
       <View style={s.topRow}>
@@ -385,12 +385,12 @@ function FriendCard({ obj, onClose }: { obj: MapObject; onClose: () => void }) {
           {/* Privacy: never show exact coordinates — show area label only */}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
             <MapPin size={11} color={color.mute} />
-            <Text style={s.secondaryText} numberOfLines={1}>Near {locationLabel}</Text>
+            <Text style={s.secondaryText} numberOfLines={1}>{where}</Text>
           </View>
         </View>
       </View>
       <View style={s.privacyNotice}>
-        <Text style={s.privacyText}>📍 Approximate location — area level only</Text>
+        <Text style={s.privacyText}>{tr('map.approximateLocationAreaLevelOnly')}</Text>
       </View>
       {p ? (
         <Pressable
@@ -403,11 +403,11 @@ function FriendCard({ obj, onClose }: { obj: MapObject; onClose: () => void }) {
               // Defer past the sheet's close animation — see closeThenNavigate for why.
               setTimeout(() => router.push(`/messages/${res.data!.threadId}?threadType=direct&otherUserId=${encodeURIComponent(p.userId)}` as any), 320);
             } else {
-              Alert.alert('Could not open conversation', chatNotOpened(res));
+              Alert.alert(tr('map.couldNotOpenConversation'), chatNotOpened(res));
             }
           }}
         >
-          <Text style={s.ctaText}>Message</Text>
+          <Text style={s.ctaText}>{tr('common.message')}</Text>
           <ArrowRight size={15} color="#fff" />
         </Pressable>
       ) : null}
@@ -443,7 +443,7 @@ function GenericObjectCard({
           style={[s.cta, { backgroundColor: MAP_LAYER_CONFIG.places.color }]}
           onPress={() => openEntityDetail(entity, onClose, detailRoute)}
         >
-          <Text style={s.ctaText}>View details</Text>
+          <Text style={s.ctaText}>{tr('map.viewDetails')}</Text>
           <ArrowRight size={15} color="#fff" />
         </Pressable>
       ) : null}
@@ -475,7 +475,7 @@ function PlaceCard({ entity, place, onClose }: { entity: MapEntity; place: Disco
   // Category fallback descriptor — used when no real cover image is available.
   const fallbackDesc = getPlaceCategoryFallback(place.category);
   // Use specific sub-type label (e.g. "café") if available, otherwise category.
-  const typeLabel = (place.type ?? place.category).replace(/_/g, ' ');
+  const typeLabel = cardCode(place.type ?? place.category);
   // When AI-generated, fetch FSQ independently — a real photo can override the AI candidate.
   const _previewHeaderSource = (place as any).headerImageSource as string | null | undefined;
   const _previewFsqPassthrough = _previewHeaderSource === 'ai_generated'
@@ -557,7 +557,7 @@ function PlaceCard({ entity, place, onClose }: { entity: MapEntity; place: Disco
         {place.rating != null && (
           <View style={s.chip}>
             <Star size={10} color="#F59E0B" fill="#F59E0B" />
-            <Text style={s.chipText}>{place.rating.toFixed(1)}</Text>
+            <Text style={s.chipText}>{formatDecimal(place.rating.toFixed(1))}</Text>
           </View>
         )}
       </View>
@@ -586,7 +586,7 @@ function PlaceCard({ entity, place, onClose }: { entity: MapEntity; place: Disco
         style={[s.cta, { backgroundColor: cfg.color }]}
         onPress={() => openEntityDetail(entity, onClose, detailRoute)}
       >
-        <Text style={s.ctaText}>View details</Text>
+        <Text style={s.ctaText}>{tr('map.viewDetails')}</Text>
         <ArrowRight size={15} color="#fff" />
       </Pressable>
     </>
@@ -614,7 +614,7 @@ function StampCountryCardBody({
           <Stamp size={20} color="#fff" />
         </View>
         <View style={s.topText}>
-          <Text style={s.primaryText} numberOfLines={1}>{country}</Text>
+          <Text style={s.primaryText} numberOfLines={1}>{countryName(country)}</Text>
           {cityLabel ? (
             <Text style={s.secondaryText} numberOfLines={1}>{cityLabel}</Text>
           ) : null}
@@ -624,14 +624,14 @@ function StampCountryCardBody({
         <View style={s.chip}>
           <Stamp size={10} color={cfg.color} />
           <Text style={[s.chipText, { color: cfg.color }]}>
-            {stampCount} {stampCount === 1 ? 'stamp' : 'stamps'}
+            {tr('map.stampCount', { count: stampCount })}
           </Text>
         </View>
         {cities.length > 0 && (
           <View style={s.chip}>
             <MapPin size={10} color={color.mute} />
             <Text style={s.chipText}>
-              {cities.length} {cities.length === 1 ? 'city' : 'cities'}
+              {tr('map.cityCount', { count: cities.length })}
             </Text>
           </View>
         )}
@@ -640,7 +640,7 @@ function StampCountryCardBody({
         style={[s.cta, { backgroundColor: cfg.color }]}
         onPress={() => openEntityDetail(entity, onClose, `/passport/country/${encodeURIComponent(country)}`)}
       >
-        <Text style={s.ctaText}>View Stamps</Text>
+        <Text style={s.ctaText}>{tr('map.viewStamps')}</Text>
         <ArrowRight size={15} color="#fff" />
       </Pressable>
     </>
@@ -713,7 +713,7 @@ const s = StyleSheet.create({
   closeBtn: {
     position: 'absolute',
     top: 10,
-    right: 10,
+    end: 10,
     zIndex: 2,
     width: icon.s26, height: icon.s26,
     borderRadius: icon.s26 / 2,
@@ -725,7 +725,7 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.md,
-    paddingRight: 30,
+    paddingEnd: 30,
   },
   iconCircle: {
     width: avatar.s46, height: avatar.s46,
@@ -753,7 +753,7 @@ const s = StyleSheet.create({
     fontSize: 12,
     color: color.mute,
     marginTop: 2,
-    textTransform: 'capitalize',
+    textTransform: CARD_CASE,
   },
   bodyText: {
     ...t.body,
@@ -794,7 +794,7 @@ const s = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
     color: color.mute,
-    textTransform: 'capitalize',
+    textTransform: CARD_CASE,
   },
   cta: {
     flexDirection: 'row',

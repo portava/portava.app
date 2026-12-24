@@ -19,7 +19,7 @@ import {
   meetAtFragment,
   parseMeetAtCandidates,
   type MeetAtCandidate,
-} from './telegraphMeetAt.ts';
+} from './telegraphMeetAt.ts'; import { tr } from '../../../i18n/index.ts';
 
 export type MeetAtState =
   | { phase: 'idle' }
@@ -52,7 +52,7 @@ export function useMeetAtActions(draft: string) {
       if (ctrl.signal.aborted) return;
       if (!res.ok) {
         if (res.aborted) return;
-        setState({ phase: 'error', message: 'Couldn’t load meeting suggestions.' });
+        setState({ phase: 'error', message: tr('input.couldntLoadMeetingSuggestions') });
         return;
       }
       setState({ phase: 'ready', candidates: parseMeetAtCandidates(res.suggestions), partial: !!res.refusal });

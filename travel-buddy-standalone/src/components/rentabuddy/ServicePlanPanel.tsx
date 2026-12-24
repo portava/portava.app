@@ -12,11 +12,11 @@ import {
   type ServiceOccurrence,
 } from '../../services/rentABuddy.ts';
 import { noReply } from '../../services/rentABuddyBookingErrors.ts';
-import { color, space, type as typography } from '../../theme/tokens.ts';
+import { color, space, type as typography } from '../../theme/tokens.ts'; import { codeText, formatDateTime, formatWithCode, formatStoredDay, formatStoredClock, plainNumber, tr } from '../../i18n/index.ts'; import { commaList, factsLine } from '../../lib/factsLine.ts';
 
-const money = (minor: number) => 'USD ' + (minor / 100).toFixed(2);
+const money = (minor: number) => formatWithCode((minor / 100).toFixed(2), 'USD');
 const dateTime = (value: string, zone?: string) =>
-  new Date(value).toLocaleString(undefined, {
+  formatDateTime(value, {
     timeZone: zone || 'UTC',
     month: 'short',
     day: 'numeric',
@@ -101,43 +101,43 @@ function Decision({
   return (
     <View style={{ gap: space.xs }}>
       <Text style={typography.bodyStrong}>
-        {handoff ? 'In-service handoff' : plan.kind==='team'?'Team service':'Multi-day service'} · {plan.state}
+        {factsLine(handoff ? tr('buddyHost.inServiceHandoff') : plan.kind==='team'?tr('buddyHost.teamService'):tr('buddyHost.multiDayService'), PLAN_STATE[plan.state] ?? codeText(plan.state))}
       </Text>
       {plan.occurrences.map((x) => (
         <View key={x.id}>
           <Text>
-            {dateTime(x.start, x.zone ?? zone)} – {dateTime(x.end, x.zone ?? zone)} · {x.buddy || x.buddyId} ·{' '}
-            {x.service}
+            {factsLine(tr('buddyHost.fromTo', { from: dateTime(x.start, x.zone ?? zone), to: dateTime(x.end, x.zone ?? zone) }), x.buddy || x.buddyId,
+              codeText(x.service))}
           </Text>
           <Text>
-            {x.place} · {money(x.price)} ·{' '}
-            {x.role === 'date' ? 'Occurrence' : x.role === 'outgoing' ? 'Outgoing Buddy' : 'Incoming Buddy'} ·{' '}
-            {x.failed
+            {factsLine(x.place, money(x.price),
+            x.role === 'date' ? tr('buddyHost.occurrence') : x.role === 'outgoing' ? tr('buddyHost.outgoingBuddy') : tr('buddyHost.incomingBuddy'),
+            x.failed
               ? x.reason === 'schedule_or_inventory_changed'
-                ? 'Schedule or eligibility changed'
-                : 'Unavailable'
+                ? tr('buddyHost.scheduleOrEligibilityChanged')
+                : tr('buddyHost.unavailable')
               : x.ready
-                ? 'Buddy accepted'
-                : x.status.replaceAll('_', ' ')}
+                ? tr('buddyHost.buddyAccepted')
+                : codeText(x.status))}
           </Text>
           {x.settlementTerms && <View>
-            <Text>Designated tip for {x.buddy || x.buddyId} · {money(x.settlementTerms.tipMinor)}</Text>
-            {x.settlementTerms.milestones.map(m => <Text key={m.id}>{m.label} · {money(m.amountMinor)}</Text>)}
+            <Text>{tr('buddyHost.designatedTipFor', { buddy: x.buddy || x.buddyId, money: money(x.settlementTerms.tipMinor) })}</Text>
+            {x.settlementTerms.milestones.map(m => <Text key={m.id}>{factsLine(m.label, money(m.amountMinor))}</Text>)}
           </View>}
-          {x.replaces && <Text>Replacement offer for this occurrence</Text>}
+          {x.replaces && <Text>{tr('buddyHost.replacementOfferOccurrence')}</Text>}
           {x.servedUntil && (
             <Text>
-              Served {dateTime(x.servedFrom!, x.zone ?? zone)} – {dateTime(x.servedUntil, x.zone ?? zone)}
-              {x.agreedMinor != null ? ' · ' + money(x.agreedMinor) : ' · Amount pending Finance review'}
+              {x.agreedMinor != null ? tr('buddyHost.served', { dateTime: dateTime(x.servedFrom!, x.zone ?? zone), dateTime2: dateTime(x.servedUntil, x.zone ?? zone), money: money(x.agreedMinor) }) : tr('buddyHost.servedAmountPendingFinanceReview', { dateTime: dateTime(x.servedFrom!, x.zone ?? zone), dateTime2: dateTime(x.servedUntil, x.zone ?? zone) })
+}
             </Text>
           )}
-          {x.teamRole && <Text>{x.teamRole} · {x.essential?'Required':'Optional'}{plan.kind==='team'?(x.roleAccepted?' · Role accepted':' · Role acceptance pending'):''}</Text>}
+          {x.teamRole && <Text>{factsLine(codeText(x.teamRole), x.essential?tr('common.required'):tr('common.optional'), plan.kind==='team' && (x.roleAccepted?tr('buddyHost.roleAccepted'):tr('buddyHost.roleAcceptancePending')))}</Text>}
           {plan.kind==='team' && x.mine && !x.roleAccepted && x.status==='requested' && reviewing &&
-            <Action label={'Accept role · '+x.teamRole} disabled={busy} onPress={()=>void run(()=>decideServicePlan(plan,'acceptTeamRole',undefined,undefined,undefined,x.id))}/>}
-          {x.financeHold && <Text>Settlement on hold</Text>}
+            <Action label={tr('buddyHost.acceptRole', { teamRole: codeText(x.teamRole ?? '') })} disabled={busy} onPress={()=>void run(()=>decideServicePlan(plan,'acceptTeamRole',undefined,undefined,undefined,x.id))}/>}
+          {x.financeHold && <Text>{tr('buddyHost.settlementOnHold')}</Text>}
           {reviewing && plan.traveler && !handoff && x.ready && (
             <Action
-              label={(keep.includes(x.id) ? 'Remove ' : 'Include ') + x.date}
+              label={tr(keep.includes(x.id) ? 'buddyHost.removeDate' : 'buddyHost.includeDate', { date: formatStoredDay(x.date) })}
               disabled={busy}
               onPress={() => toggle(x)}
             />
@@ -146,21 +146,21 @@ function Decision({
       ))}
       {handoff && (
         <Text>
-          Agreed amount for outgoing service · {money(plan.outgoingMinor!)}. The incoming Buddy starts after a
-          new in-person verification.
+          {tr('buddyHost.agreedAmountOutgoingServiceIncoming', { money: money(plan.outgoingMinor!) })
+}
         </Text>
       )}
       {plan.traveler && reviewing && (
         <>
           <Text>
-            Original {money(original)} · selected known total {money(total)}
+            {tr('buddyHost.originalSelectedKnownTotal', { money: money(original), money2: money(total) })}
           </Text>
           {missing.length>0 && <>
-            <Text>Missing required service · {missing.map(x=>x.date+' '+x.teamRole).join(', ')}</Text>
-            <Action label={partial?'Withdraw partial-plan consent':'Agree to omit these requirements at '+money(total)} onPress={()=>setPartial(!partial)}/>
+            <Text>{tr('buddyHost.missingRequiredService', { missing: commaList(missing.map(x=>formatStoredDay(x.date)+' '+codeText(x.teamRole ?? ''))) })}</Text>
+            <Action label={partial?tr('buddyHost.withdrawPartialPlanConsent'):tr('buddyHost.agreeOmitTheseRequirements', { money: money(total) })} onPress={()=>setPartial(!partial)}/>
           </>}
           <Action
-            label={handoff ? 'Approve handoff terms'  : 'Confirm selected dates and total'}
+            label={handoff ? tr('buddyHost.approveHandoffTerms')  : tr('buddyHost.confirmSelectedDatesTotal')}
             disabled={busy || !keep.length || unaccepted || (missing.length>0 && !partial) || (handoff && !plan.outgoingAgreed)}
             onPress={() => void run(() => partial ? decideServicePlan(plan,'confirm',keep,total,true) : decideServicePlan(plan,'confirm',keep,total))}
           />
@@ -168,15 +168,15 @@ function Decision({
       )}
       {plan.traveler && ['review', 'reserved'].includes(plan.state) && (
         <Action
-          label="Decline proposed plan"
+          label={tr('buddyHost.declineProposedPlan')}
           disabled={busy}
           onPress={() =>
             Alert.alert(
-              'Decline this plan?',
-              'Unstarted proposals will close. Existing service and previously booked dates stay on your itinerary.',
+              tr('buddyHost.declineThisPlan'),
+              tr('buddyHost.unstartedProposalsWillCloseExisting'),
               [
-                { text: 'Keep reviewing' },
-                { text: 'Decline plan', onPress: () => void run(() => decideServicePlan(plan, 'discard')) },
+                { text: tr('buddyHost.keepReviewing') },
+                { text: tr('buddyHost.declinePlan'), onPress: () => void run(() => decideServicePlan(plan, 'discard')) },
               ],
             )
           }
@@ -188,7 +188,7 @@ function Decision({
         plan.occurrences.some((x) => x.mine && x.role === 'outgoing') &&
         !plan.outgoingAgreed && (
           <Action
-            label="Agree to outgoing segment and amount"
+            label={tr('buddyHost.agreeOutgoingSegmentAmount')}
             disabled={busy}
             onPress={() => void run(() => decideServicePlan(plan, 'agreeOutgoing'))}
           />
@@ -198,14 +198,14 @@ function Decision({
         plan.state === 'review' &&
         plan.occurrences.some((x) => x.mine && x.role === 'incoming' && !x.ready) && (
           <Action
-            label="Accept remaining service and price"
+            label={tr('buddyHost.acceptRemainingServicePrice')}
             disabled={busy}
             onPress={() => void run(() => decideServicePlan(plan, 'acceptRemainder'))}
           />
         )}
       {handoff && plan.state === 'reserved' && plan.traveler && (
         <Action
-          label="Open incoming booking for meetup"
+          label={tr('buddyHost.openIncomingBookingMeetup')}
           onPress={() =>
             router.push({
               pathname: '/(rent-a-buddy)/booking/[id]',
@@ -217,14 +217,14 @@ function Decision({
       {plan.traveler &&
         plan.history?.slice(0, -1).map((h) => (
           <Text key={h.recordedAt}>
-            Earlier agreement · {h.selected.length} dates · {money(h.totalMinor)}
+            {tr('buddyHost.earlierAgreementDates', { count: h.selected.length, money: money(h.totalMinor) })}
           </Text>
         ))}
       {plan.decision && (
         <Text>
-          Accepted plan · {money(plan.decision.totalMinor)}
-          {plan.decision.pendingSettlement?.length ? ' known, additional settlement pending' : ''} · reference{' '}
-          {plan.id}
+          {plan.decision.pendingSettlement?.length ? tr('buddyHost.acceptedPlanKnownAdditionalSettlement', { money: money(plan.decision.totalMinor), id: plan.id }) : tr('buddyHost.acceptedPlanReference', { money: money(plan.decision.totalMinor), id: plan.id })
+
+}
         </Text>
       )}
     </View>
@@ -266,7 +266,7 @@ export function ServicePlanPanel({
           ? booking.id
           : null,
       );
-    } else setError('Service plans could not be loaded.');
+    } else setError(tr('buddyHost.servicePlansCouldNotLoaded'));
     return r.ok;
   }, [booking.id, onManaged]);
   useEffect(() => {
@@ -285,12 +285,12 @@ export function ServicePlanPanel({
       const current = await read();
       if (r.ok) {
         setChoices(null);
-        if (!current) setError('Your choice was saved, but the current plan could not be loaded. Refresh it to see it.');
-      } else if (noReply(r)) setError('Portava did not answer, so your choice may or may not have been saved. ' + (current ? 'The plan above is the current one.' : 'Refresh the plan to see it.'));
-      else setError('The plan could not be applied. Review the current dates, terms and consent.');
+        if (!current) setError(tr('buddyHost.yourChoiceSavedButCurrentPlanCould'));
+      } else if (noReply(r)) setError(current ? tr('buddyHost.portavaDidNotAnswerSoChoiceMay') : tr('buddyHost.portavaDidNotAnswerSoChoiceMay2'));
+      else setError(tr('buddyHost.thePlanCouldNotAppliedReviewCurrent'));
       if (r.ok || noReply(r)) void reload(); // not waited for: these buttons do not depend on the booking page
     } catch {
-      setError('Could not update the service plan. Refresh to check its status.');
+      setError(tr('buddyHost.couldNotUpdateServicePlanRefreshCheck'));
     } finally {
       lock.current = false;
       setBusy(false);
@@ -306,7 +306,7 @@ export function ServicePlanPanel({
     setError('');
     const result = await listMyBookings();
     if (!result.ok) {
-      setError('Could not load your other bookings.');
+      setError(tr('buddyHost.couldNotLoadOtherBookings'));
       return;
     }
     setChoices(
@@ -330,38 +330,38 @@ export function ServicePlanPanel({
       ),
     );
   }
-  const retained = /^\d+(\.\d{1,2})?$/.test(share) ? Math.round(Number(share) * 100) : null;
+  const typed = plainNumber(share), retained = /^\d+(\.\d{1,2})?$/.test(typed) ? Math.round(Number(typed) * 100) : null;
   return (
     <View style={{ paddingHorizontal: space.lg, gap: space.xs }}>
       {plans.map((plan) => (
         <Decision key={plan.id + plan.token} plan={plan} zone={booking.timeZone} run={run} busy={busy} />
       ))}
       {booking.viewerIsTraveler && booking.status==='requested' && !plans.some(p=>p.kind==='team'||p.kind==='series') &&
-        <Action label="Plan a team service" onPress={()=>void choose('team')}/>}
+        <Action label={tr('buddyHost.planATeamService')} onPress={()=>void choose('team')}/>}
       {booking.viewerIsTraveler && !plans.some((p) => p.kind === 'series') && (
-        <Action label="Review multiple booking dates" onPress={() => void choose('series')} />
+        <Action label={tr('buddyHost.reviewMultipleBookingDates')} onPress={() => void choose('series')} />
       )}
       {booking.viewerIsTraveler &&
         booking.status === 'in_progress' &&
         !plans.some((p) => p.kind === 'handoff' && ['reserved', 'review'].includes(p.state)) && (
-          <Action label="Arrange a Buddy handoff" onPress={() => void choose('handoff')} />
+          <Action label={tr('buddyHost.arrangeABuddyHandoff')} onPress={() => void choose('handoff')} />
         )}
       {choices !== null && (
         <>
-          {kind==='series' && <Action label={recurring?'Choose dates individually':'Expand a recurring schedule'} onPress={()=>setRecurring(v=>!v)}/>}
-          {kind==='series' && recurring && <Action label="Refresh dated offers" onPress={()=>void choose('series',true)}/>}
+          {kind==='series' && <Action label={recurring?tr('buddyHost.chooseDatesIndividually'):tr('buddyHost.expandARecurringSchedule')} onPress={()=>setRecurring(v=>!v)}/>}
+          {kind==='series' && recurring && <Action label={tr('buddyHost.refreshDatedOffers')} onPress={()=>void choose('series',true)}/>}
           {kind==='series' && recurring && <RecurringDatesPanel anchor={booking} choices={choices}
             onSelect={ids=>{setPicked(ids);setRecurring(false);}}/>}
           {choices.length === 0 && (
             <Text>
               {kind === 'handoff'
-                ? 'Request a new exact offer from the incoming Buddy for the remaining time.'
-                : 'Request exact offers for the dates you want to review together.'}
+                ? tr('buddyHost.requestNewExactOfferFromIncomingBuddy')
+                : tr('buddyHost.requestExactOffersDatesWantReviewTogether')}
             </Text>
           )}
           {choices.length === 0 && (
             <Action
-              label="Find a Buddy"
+              label={tr('buddyHost.findABuddy')}
               onPress={() =>
                 router.push({
                   pathname: '/(rent-a-buddy)/search',
@@ -373,7 +373,7 @@ export function ServicePlanPanel({
           {choices.map((b) => (
             <Action
               key={b.id}
-              label={`${picked.includes(b.id) ? 'Selected' : 'Select'} · ${b.bookingDate} ${b.startTime ?? ''} · ${b.category} · ${money(b.totalMinor ?? Math.round(b.totalUsd * 100))}`}
+              label={factsLine(picked.includes(b.id) ? tr('common.selected') : tr('common.select'), `${formatStoredDay(b.bookingDate)} ${formatStoredClock(b.startTime ?? '')}`, codeText(b.category), money(b.totalMinor ?? Math.round(b.totalUsd * 100)))}
               onPress={() =>
                 setPicked((ids) =>
                   ids.includes(b.id)
@@ -386,16 +386,16 @@ export function ServicePlanPanel({
             />
           ))}
           {kind!=='handoff' && picked.length>0 && [booking,...choices.filter(b=>picked.includes(b.id))].map(b=>{
-            const position=roles[b.id]??{name:b.category,essential:true};
-            return <View key={b.id}><Text>{b.bookingDate} · {b.category} · {b.meetingPlace}</Text>
-              <TextInput accessibilityLabel={'Service role for '+b.id} maxLength={80} value={position.name} onChangeText={name=>setRoles(r=>({...r,[b.id]:{...position,name}}))}/>
-              <Action label={position.essential?'Required · make optional':'Optional · make required'} onPress={()=>setRoles(r=>({...r,[b.id]:{...position,essential:!position.essential}}))}/>
+            const position=roles[b.id]??{name:b.category,essential:true}, service=codeText(b.category), day=formatStoredDay(b.bookingDate); // the role is stored as the code until the traveler writes another one
+            return <View key={b.id}><Text>{factsLine(day, service, b.meetingPlace)}</Text>
+              <TextInput accessibilityLabel={tr('buddyHost.serviceRoleFor', { service, day })} maxLength={80} value={position.name===b.category?service:position.name} onChangeText={shown=>setRoles(r=>({...r,[b.id]:{...position,name:shown===service?b.category:shown}}))}/>
+              <Action label={position.essential?tr('buddyHost.requiredMakeOptional'):tr('buddyHost.optionalMakeRequired')} onPress={()=>setRoles(r=>({...r,[b.id]:{...position,essential:!position.essential}}))}/>
             </View>;
           })}
           {kind === 'handoff' && choices.length > 0 && (
             <TextInput
-              accessibilityLabel="Amount for outgoing service in USD"
-              placeholder="Outgoing service amount in USD"
+              accessibilityLabel={tr('buddyHost.amountOutgoingServiceUsd')}
+              placeholder={tr('buddyHost.outgoingServiceAmountUsd')}
               keyboardType="decimal-pad"
               value={share}
               onChangeText={setShare}
@@ -403,7 +403,7 @@ export function ServicePlanPanel({
           )}
           {picked.length > 0 && (
             <Action
-              label="Prepare plan for review"
+              label={tr('buddyHost.preparePlanForReview')}
               disabled={
                 busy ||
                 (kind === 'handoff' &&
@@ -421,8 +421,12 @@ export function ServicePlanPanel({
       )}
       {!!error && <Text accessibilityRole="alert">{error}</Text>}
       {(plans.length > 0 || !!error) && (
-        <Action label="Refresh service plan" disabled={busy} onPress={() => void read()} />
+        <Action label={tr('buddyHost.refreshServicePlan')} disabled={busy} onPress={() => void read()} />
       )}
     </View>
   );
 }
+
+const PLAN_STATE: Record<string, string> = {
+  review: tr('buddyHost.planInReview'), reserved: tr('buddyHost.planReserved'), applied: tr('buddyHost.planApplied'), void: tr('buddyHost.planVoid'),
+};

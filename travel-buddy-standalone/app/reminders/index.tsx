@@ -9,11 +9,11 @@ import React, { useCallback, useState } from 'react';
 import { View, Text, ScrollView, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Plus, BellOff, Plane, CalendarClock, Bookmark, Sparkles, CheckCircle2 } from 'lucide-react-native';
+import { Plus, BellOff, Plane, CalendarClock, Bookmark, Sparkles, CheckCircle2 } from 'lucide-react-native'; import { ArrowLeft } from '../../src/components/icons/directional';
 import { ReminderSession } from '../../src/components/ReminderSession.tsx';
 import { useSession } from '../../src/context/SessionContext';
 import { color, space, radius, avatar, type as t, shadow } from '../../src/theme/tokens';
-import { loadReminders, type Reminder, type ReminderTargetType } from '../../src/services/reminders.ts';
+import { loadReminders, type Reminder, type ReminderTargetType } from '../../src/services/reminders.ts'; import { formatDate, formatTime, tr } from '../../src/i18n/index.ts';
 
 const TARGET_ICON: Record<ReminderTargetType, typeof Sparkles> = {
   custom: Sparkles,
@@ -24,8 +24,8 @@ const TARGET_ICON: Record<ReminderTargetType, typeof Sparkles> = {
 
 function formatWhen(iso: string): string {
   const d = new Date(iso);
-  const datePart = d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-  const timePart = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const datePart = formatDate(d, { weekday: 'short', month: 'short', day: 'numeric' });
+  const timePart = formatTime(d, { hour: '2-digit', minute: '2-digit' });
   return `${datePart} · ${timePart}`;
 }
 
@@ -84,7 +84,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
   if (!configured || !isAuthed) {
     return (
       <View style={[styles.container, styles.center, { paddingTop: insets.top }]}>
-        <Text style={styles.emptySub}>Sign in to see your reminders.</Text>
+        <Text style={styles.emptySub}>{tr('ui.signSeeReminders')}</Text>
       </View>
     );
   }
@@ -98,10 +98,10 @@ function OpenedScreen({ current }: { current: () => boolean }) {
         <Pressable style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
-        <Text style={styles.headerTitle}>Reminders</Text>
+        <Text style={styles.headerTitle}>{tr('ui.reminders')}</Text>
         <Pressable style={styles.createBtn} onPress={() => current() && router.push('/reminders/new' as any)}>
           <Plus size={16} color={color.onInk} />
-          <Text style={styles.createBtnText}>New</Text>
+          <Text style={styles.createBtnText}>{tr('ui.new')}</Text>
         </Pressable>
       </View>
 
@@ -110,26 +110,26 @@ function OpenedScreen({ current }: { current: () => boolean }) {
       ) : reminders.length === 0 ? (
         <View style={styles.emptyState}>
           <BellOff size={40} color={color.faint} />
-          <Text style={styles.emptyTitle}>No reminders yet</Text>
+          <Text style={styles.emptyTitle}>{tr('ui.noRemindersYet')}</Text>
           <Text style={styles.emptySub}>
-            Create a reminder for a trip, a plan item, a saved place, or anything else you don't want to forget.
+            {tr('ui.createReminderTripPlanItemSavedPlace')}
           </Text>
           <Pressable style={styles.emptyBtn} onPress={() => current() && router.push('/reminders/new' as any)}>
             <Plus size={16} color={color.onInk} />
-            <Text style={styles.emptyBtnText}>Create your first reminder</Text>
+            <Text style={styles.emptyBtnText}>{tr('ui.createYourFirstReminder')}</Text>
           </Pressable>
         </View>
       ) : (
         <ScrollView contentContainerStyle={styles.list}>
           {upcoming.length > 0 && (
             <>
-              <SectionHeader title="Upcoming" count={upcoming.length} />
+              <SectionHeader title={tr('ui.upcoming')} count={upcoming.length} />
               {upcoming.map((r) => <ReminderRow key={r.id} reminder={r} current={current} />)}
             </>
           )}
           {completed.length > 0 && (
             <>
-              <SectionHeader title="Completed" count={completed.length} />
+              <SectionHeader title={tr('ui.completedReminders')} count={completed.length} />
               {completed.map((r) => <ReminderRow key={r.id} reminder={r} current={current} />)}
             </>
           )}

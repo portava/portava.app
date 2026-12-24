@@ -11,7 +11,7 @@
  * here, and the sheet says so.
  */
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
-import { freshToken } from '../../../services/apiToken.ts';
+import { freshToken } from '../../../services/apiToken.ts'; import { formatSpan, tr } from '../../../i18n/index.ts'; import { failureWords } from '../lib/failureWords.ts';
 
 export type ThreadNotificationLevel = 'ALL' | 'MENTIONS' | 'IMPORTANT' | 'MUTED';
 
@@ -52,7 +52,7 @@ async function call(path: string, init?: RequestInit): Promise<PolicyResult> {
     }
     return { ok: true, data: body as ThreadNotificationPolicy };
   } catch (e) {
-    return { ok: false, error: 'network', message: e instanceof Error ? e.message : undefined };
+    return { ok: false, error: 'network', message: failureWords(e) };
   }
 }
 
@@ -73,17 +73,17 @@ export function setThreadNotificationPolicy(
 
 /** Copy for each level — what the member will and will not be told. */
 export const LEVEL_COPY: Record<ThreadNotificationLevel, { label: string; sub: string }> = {
-  ALL: { label: 'All activity', sub: 'Mentions, plan changes, calls and messages.' },
-  MENTIONS: { label: 'Mentions only', sub: 'Only when someone @mentions you.' },
-  IMPORTANT: { label: 'Important only', sub: 'Mentions, plan changes, coordination and calls — not ordinary messages.' },
-  MUTED: { label: 'Muted', sub: 'Nothing from this conversation.' },
+  ALL: { label: tr('telegraph.allActivity'), sub: tr('telegraph.mentionsPlanChangesCallsMessages') },
+  MENTIONS: { label: tr('telegraph.mentionsOnly'), sub: tr('telegraph.onlyWhenSomeoneMentions') },
+  IMPORTANT: { label: tr('telegraph.importantOnly'), sub: tr('telegraph.mentionsPlanChangesCoordinationCalls') },
+  MUTED: { label: tr('telegraph.muted'), sub: tr('telegraph.nothingFromThisConversation') },
 };
 
 export function muteDurationLabel(minutes: number): string {
-  if (minutes < 60) return `${minutes} minutes`;
+  if (minutes < 60) return formatSpan(minutes, 'minute', 'long');
   const h = minutes / 60;
-  return h === 1 ? '1 hour' : h === 24 ? '24 hours' : `${h} hours`;
+  return formatSpan(h, 'hour', 'long');
 }
 
 /** The one line every state of the sheet carries. */
-export const SAFETY_COPY = 'Safety alerts always reach you, whatever you choose here.';
+export const SAFETY_COPY = tr('telegraph.safetyAlertsAlwaysReachWhateverChoose');

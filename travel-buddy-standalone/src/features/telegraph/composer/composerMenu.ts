@@ -46,26 +46,26 @@ export interface ComposerEntry {
 }
 
 export const COMPOSER_ENTRIES: readonly ComposerEntry[] = [ // §6.1's eight, in the spec's two-column reading order.
-  { id: 'CAMERA', label: 'Camera', kind: 'IMAGE', available: true, unavailableReason: null },
-  { id: 'PHOTOS', label: 'Photos', kind: 'IMAGE', available: true, unavailableReason: null },
-  { id: 'VIDEO', label: 'Video', kind: 'VIDEO', available: true, unavailableReason: null },
+  { id: 'CAMERA', label: tr('telegraph.camera'), kind: 'IMAGE', available: true, unavailableReason: null },
+  { id: 'PHOTOS', label: tr('telegraph.photos'), kind: 'IMAGE', available: true, unavailableReason: null },
+  { id: 'VIDEO', label: tr('telegraph.video'), kind: 'VIDEO', available: true, unavailableReason: null },
   {
     id: 'GIF',
-    label: 'GIF',
+    label: tr('telegraph.gif'),
     kind: 'GIF',
     available: false,
-    unavailableReason: 'GIF sharing is not available in this build yet.',
+    unavailableReason: tr('telegraph.gifSharingNotAvailableBuildYet'),
   },
-  { id: 'VOICE', label: 'Voice', kind: 'VOICE', available: true, unavailableReason: null },
-  { id: 'MEMORY_NOTE', label: 'Memory Note', kind: 'MEMORY_NOTE', available: true, unavailableReason: null },
-  { id: 'LOCATION', label: 'Location', kind: 'LOCATION', available: true, unavailableReason: null },
+  { id: 'VOICE', label: tr('telegraph.voice'), kind: 'VOICE', available: true, unavailableReason: null },
+  { id: 'MEMORY_NOTE', label: tr('telegraph.memoryNote2'), kind: 'MEMORY_NOTE', available: true, unavailableReason: null },
+  { id: 'LOCATION', label: tr('telegraph.location2'), kind: 'LOCATION', available: true, unavailableReason: null },
   {
     id: 'PORTAVA',
-    label: 'Portava',
+    label: tr('telegraph.portava'),
     kind: 'PORTAVA_OBJECT',
     available: false,
     unavailableReason:
-      'Trip sharing is available only in a supported conversation with confirmed sending access and no end-to-end encryption.',
+      tr('telegraph.tripSharingAvailableOnlySupportedConversation'),
   },
 ] as const;
 
@@ -94,11 +94,13 @@ export function availableEntryCount(): number {
 /** The + menu's entertainment entries: put away while safety mode is raised. */
 export const ENTERTAINMENT_ENTRY_IDS: readonly ComposerEntryId[] = ['GIF'];
 
-/** Nothing of this menu can be encrypted yet. */ export const ENCRYPTED_CHAT_REASON = "This chat is encrypted, and this can't be shared there yet."; /** The entries the + menu offers, given whether the conversation's safety mode puts entertainment away. */
+/** Nothing of this menu can be encrypted yet. */ export const ENCRYPTED_CHAT_REASON = tr('telegraph.thisChatEncryptedCantSharedThereYet2'); /** The entries the + menu offers, given whether the conversation's safety mode puts entertainment away. */
 export function composerEntriesFor(opts: { deprioritizeEntertainment: boolean; portavaTripsAvailable?: boolean; gifsAvailable?:boolean; /** The chat is known to be encrypted. */ encrypted?: boolean }): readonly ComposerEntry[] {
   return COMPOSER_ENTRIES
     .filter((entry) => !opts.deprioritizeEntertainment || !ENTERTAINMENT_ENTRY_IDS.includes(entry.id))
     .map((entry) => entry.id === 'PORTAVA' && opts.portavaTripsAvailable === true
-      ? { ...entry, label: 'Portava (Trips)', available: true, unavailableReason: null }
+      ? { ...entry, label: tr('telegraph.portavaTrips'), available: true, unavailableReason: null }
       : entry.id === 'GIF' && opts.gifsAvailable ? {...entry,available:true,unavailableReason:null} : entry).map((entry) => opts.encrypted && entry.available ? { ...entry, available: false, unavailableReason: ENCRYPTED_CHAT_REASON } : entry);
 }
+
+import { tr } from '../../../i18n/index.ts';

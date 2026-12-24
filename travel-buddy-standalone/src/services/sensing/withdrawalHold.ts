@@ -17,7 +17,7 @@ async function load(owner: string): Promise<void> {
     const request = AsyncStorage.getItem(keyFor(owner)).then(raw => {
       if (!raw) return;
       const value: unknown = JSON.parse(raw);
-      if (!Array.isArray(value) || value.some(s => !['capture', 'upload', 'surface'].includes(s))) throw new Error('Unreadable sensing withdrawal');
+      if (!Array.isArray(value) || value.some(s => !['capture', 'upload', 'surface'].includes(s))) throw new Error('Unreadable sensing withdrawal'); // i18n-ignore: callers treat it as not allowed, nobody reads this
       for (const scope of value) scopesFor(owner).add(scope as SensingConsentScope);
     }).catch(error => { loaded.delete(owner); throw error; });
     loaded.set(owner, request);

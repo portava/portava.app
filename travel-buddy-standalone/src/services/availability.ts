@@ -8,7 +8,7 @@
 import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
 import { captureMessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts';
 
 export type TimeBlock = 'morning' | 'afternoon' | 'evening' | 'late';
 export type Weekday   = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
@@ -49,23 +49,23 @@ async function freshToken(): Promise<string | null> {
 async function apiGet<T>(path: string): Promise<AvailabilityResult<T>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: true, data: null };
   const token = await freshToken();
-  if (!token) return { ok: false, data: null, message: 'Not authenticated' };
+  if (!token) return { ok: false, data: null, message: tr('profile.notAuthenticated') };
   try {
     const res = await fetch(`${apiBase()}${path}`, { headers: { Authorization: `Bearer ${token}` } });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, data: null, message: body?.message ?? `API ${res.status}` };
+      return { ok: false, data: null, message: body?.message ?? tr('profile.apiStatus', { status: res.status }) };
     }
     return { ok: true, data: await res.json() };
   } catch (e) {
-    return { ok: false, data: null, message: e instanceof Error ? e.message : 'Network error' };
+    return { ok: false, data: null, message: e instanceof Error ? e.message : tr('common.networkError') };
   }
 }
 
 async function apiPatch<T>(path: string, body: Record<string, unknown>): Promise<AvailabilityResult<T>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: true, data: null };
   const token = await freshToken();
-  if (!token) return { ok: false, data: null, message: 'Not authenticated' };
+  if (!token) return { ok: false, data: null, message: tr('profile.notAuthenticated') };
   try {
     const res = await fetch(`${apiBase()}${path}`, {
       method: 'PATCH',
@@ -74,18 +74,18 @@ async function apiPatch<T>(path: string, body: Record<string, unknown>): Promise
     });
     if (!res.ok) {
       const b = await res.json().catch(() => ({}));
-      return { ok: false, data: null, message: b?.message ?? `API ${res.status}` };
+      return { ok: false, data: null, message: b?.message ?? tr('profile.apiStatus', { status: res.status }) };
     }
     return { ok: true, data: await res.json() };
   } catch (e) {
-    return { ok: false, data: null, message: e instanceof Error ? e.message : 'Network error' };
+    return { ok: false, data: null, message: e instanceof Error ? e.message : tr('common.networkError') };
   }
 }
 
 async function apiSend<T>(method: 'POST' | 'DELETE', path: string, body?: Record<string, unknown>): Promise<AvailabilityResult<T>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: true, data: null };
   const token = await freshToken();
-  if (!token) return { ok: false, data: null, message: 'Not authenticated' };
+  if (!token) return { ok: false, data: null, message: tr('profile.notAuthenticated') };
   try {
     const res = await fetch(`${apiBase()}${path}`, {
       method,
@@ -97,11 +97,11 @@ async function apiSend<T>(method: 'POST' | 'DELETE', path: string, body?: Record
     });
     if (!res.ok) {
       const b = await res.json().catch(() => ({}));
-      return { ok: false, data: null, message: b?.message ?? `API ${res.status}` };
+      return { ok: false, data: null, message: b?.message ?? tr('profile.apiStatus', { status: res.status }) };
     }
     return { ok: true, data: await res.json() };
   } catch (e) {
-    return { ok: false, data: null, message: e instanceof Error ? e.message : 'Network error' };
+    return { ok: false, data: null, message: e instanceof Error ? e.message : tr('common.networkError') };
   }
 }
 
@@ -153,7 +153,7 @@ export async function getTripAvailability(tripId: string, context: OwnedApiConte
       return {ok:true,data};
     }
   } catch { /* An unreadable crew list is not a list of zero travelers. */ }
-  return {ok:false,data:null,message:'Could not verify trip availability.'};
+  return {ok:false,data:null,message:tr('profile.couldNotVerifyTripAvailability')};
 }
 
 export async function patchTripAvailability(
@@ -169,7 +169,7 @@ export async function patchTripOpenDays(
   context: OwnedApiContext = {},
 ): Promise<AvailabilityResult<{ tripId: string; userId: string; openDays: Record<string, TimeBlock[]> }>> {
   const owner = context.owner ?? captureMessagingOwnerRequest();
-  const failed = {ok:false, data:null, message:'Could not confirm this change.'};
+  const failed = {ok:false, data:null, message:tr('profile.couldNotConfirmChange')};
   if (!owner || !validDays(openDays)) return failed;
   try {
     const response = await fetchOwnedApi(`/api/trips/${encodeURIComponent(tripId)}/availability`, {

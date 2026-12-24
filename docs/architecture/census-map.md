@@ -2160,7 +2160,7 @@ selects `reference` from `intel_evidence`. The old rule never saw
 - The only version the server stamps is v1
   (`` `artifacts/api-server/src/lib/intelConsent.ts:26#export const INTEL_CONSENT_DISCLOSURE_VERSION = "intel_contributions_v1";` ``).
 - v1's words name Quick Signals and nothing else
-  (`` `travel-buddy-standalone/src/lib/sensing/consentDisclosure.ts:60#Your Quick Signals can be combined` ``).
+  (`` `travel-buddy-standalone/src/lib/sensing/consentDisclosure.ts:60#intel.yourQuickSignalsCanCombinedReportsFrom` ``).
 - The v2 text is not owner-approved and not in force, and its words
   (`docs/contracts/sensing-consent-disclosure-v2.md`, read 2026-09-27) do not
   name photos or videos either.
@@ -2848,7 +2848,7 @@ check loosened, one map call site reverted — each reddened the suite; all rest
 - Client: `travel-buddy-standalone/src/services/circle.ts:475#export async function postNeedHelp(`;
   the button's handler `travel-buddy-standalone/src/components/circle/CheckInActions.tsx:87#async function alertHost(login: MessagingOwnerRequest, account: string | undefined) {`,
   offered to a member beside **Open Safe Return**
-  (`travel-buddy-standalone/src/components/circle/CheckInActions.tsx:175#{ text: 'Alert the host', onPress: hostAction(login), style: 'destructive' },`).
+  (`travel-buddy-standalone/src/components/circle/CheckInActions.tsx:175#circle.alertTheHost`).
   If sign-in ends, confirmation and retry report an unsent alert. An uncertain delivery after sign-out offers Safe Return without retry. Another account receives no result.
   A host is offered Safe Return only (`travel-buddy-standalone/src/components/circle/CheckInActions.tsx:153#if (isHost) {`)
   — the alert would reach nobody but themselves. The screen passes the role in:

@@ -47,7 +47,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { TripNearbyCard } from '../../features/trips/crew/TripNearbyCard.tsx';
 import { View, Text, Pressable, ScrollView, StyleSheet, AppState } from 'react-native';
 import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts';
-import { Users, Clock, WifiOff, LogOut, CircleSlash } from 'lucide-react-native';
+import { Users, Clock, WifiOff, CircleSlash } from 'lucide-react-native'; import { LogOut } from '../icons/directional.tsx';
 
 import { color, radius, space, typography, avatar, icon } from '../../theme/tokens.ts';
 import { MemberPresenceMarker } from './CheckpointPin.tsx';
@@ -57,7 +57,7 @@ import {
   isActive,
   resolveMember,
   unsupportedRungs,
-  RUNG_POLICY,
+  type LocateSignalRung,
   type LocateMemberInput,
   type LocateMemberState,
   type LocateSession,
@@ -78,7 +78,7 @@ import {
   type LocateFriendsLiveState,
   type LocateFriendsSync,
   type LocateFriendsTransport,
-} from '../../services/locateFriends.ts';
+} from '../../services/locateFriends.ts'; import { tr } from '../../i18n/index.ts'; import { commaList } from '../../features/map/commaList.ts';
 
 const CHROME = '#0B1017';
 const CHROME_RAISED = '#131A24';
@@ -300,18 +300,18 @@ export function LocateFriendsPanel({
       ? liveState.status === 'unavailable'
         ? // ONE honest line for every cause. The server refuses to say which,
           // and reconstructing the difference here would rebuild the oracle.
-          'This session is not available. If you were sharing, you have stopped.'
+          tr('map.thisSessionNotAvailableIfWereSharing')
         : liveState.status === 'ok'
-          ? 'This session has ended. Locations are no longer shared.'
-          : 'Finding your group…'
+          ? tr('map.thisSessionHasEndedLocationsNoLonger')
+          : tr('map.findingYourGroup')
       : session
-        ? 'This session has ended. Locations are no longer shared.'
-        : 'Start a temporary, group-only session to find each other. It expires on its own.';
+        ? tr('map.thisSessionHasEndedLocationsNoLonger')
+        : tr('map.startTemporaryGroupOnlySessionFindEach');
     return (
       <View style={s.card} testID={testID}>
         <View style={s.header}>
           <Users size={icon.s18} color={color.onInk} strokeWidth={2.2} />
-          <Text style={s.title}>Locate My Friends</Text>
+          <Text style={s.title}>{tr('map.locateMyFriends')}</Text>
         </View>
         <Text style={s.emptyBody}>{endedCopy}</Text>
         {onStartSession && !live ? (
@@ -319,9 +319,9 @@ export function LocateFriendsPanel({
             onPress={onStartSession}
             style={s.primaryButton}
             accessibilityRole="button"
-            accessibilityLabel="Start a Locate My Friends session"
+            accessibilityLabel={tr('map.startLocateMyFriendsSession')}
           >
-            <Text style={s.primaryButtonLabel}>Start a session</Text>
+            <Text style={s.primaryButtonLabel}>{tr('map.startASession')}</Text>
           </Pressable>
         ) : null}
         {/* Always reachable — see the file header. */}
@@ -330,10 +330,10 @@ export function LocateFriendsPanel({
             onPress={leaveHandler}
             style={s.secondaryButton}
             accessibilityRole="button"
-            accessibilityLabel="Leave this session"
+            accessibilityLabel={tr('map.leaveThisSession')}
           >
             <LogOut size={icon.s16} color={color.onInk} strokeWidth={2.2} />
-            <Text style={s.secondaryButtonLabel}>Leave</Text>
+            <Text style={s.secondaryButtonLabel}>{tr('common.leave')}</Text>
           </Pressable>
         ) : null}
       </View>
@@ -349,10 +349,10 @@ export function LocateFriendsPanel({
         <Users size={icon.s18} color={color.onInk} strokeWidth={2.2} />
         <View style={s.headerText}>
           <Text style={s.title} numberOfLines={1}>
-            {effectiveSession.label ?? 'Locate My Friends'}
+            {effectiveSession.label ?? tr('map.locateMyFriends')}
           </Text>
           <Text style={s.subtitle}>
-            {effectiveSession.optedInMemberIds.length} sharing · group only
+            {tr('map.sharingGroupOnly', { count: effectiveSession.optedInMemberIds.length })}
           </Text>
         </View>
         <View style={s.timerChip} accessibilityLabel={remaining}>
@@ -373,14 +373,14 @@ export function LocateFriendsPanel({
           <WifiOff size={icon.s14} color={color.warn} strokeWidth={2.2} />
           <Text style={s.degradedText}>
             {isStale
-              ? 'Cannot reach the group right now — showing the last update received.'
+              ? tr('map.cannotReachGroupRightNowShowingLast')
               : anyOffline
-                ? 'Some people are not reachable right now — showing their last known state.'
+                ? tr('map.somePeopleNotReachableRightNowShowing')
                 : anyDegraded
-                  ? 'Reduced accuracy: showing approximate positions and checkpoints.'
-                  : `Unavailable on this device: ${missingRungs
-                      .map((r) => RUNG_POLICY[r].estimateState)
-                      .join(', ')}.`}
+                  ? tr('map.reducedAccuracyShowingApproximatePositions')
+                  : tr('map.unavailableOnThisDevice', {
+                      missingRungs: commaList(missingRungs.flatMap((r) => MISSING_RUNG[r] ?? [])),
+                    })}
           </Text>
         </View>
       )}
@@ -394,8 +394,8 @@ export function LocateFriendsPanel({
         {rows.length === 0 ? (
           <Text style={s.emptyBody}>
             {isStale
-              ? 'No update yet — trying again.'
-              : 'Nobody else has joined this session yet.'}
+              ? tr('map.noUpdateYetTryingAgain')
+              : tr('map.nobodyElseHasJoinedSessionYet')}
           </Text>
         ) : (
           rows.map(({ state, display }) => (
@@ -422,10 +422,10 @@ export function LocateFriendsPanel({
             onPress={leaveHandler}
             style={s.secondaryButton}
             accessibilityRole="button"
-            accessibilityLabel="Leave this session"
+            accessibilityLabel={tr('map.leaveThisSession')}
           >
             <LogOut size={icon.s16} color={color.onInk} strokeWidth={2.2} />
-            <Text style={s.secondaryButtonLabel}>Leave</Text>
+            <Text style={s.secondaryButtonLabel}>{tr('common.leave')}</Text>
           </Pressable>
         ) : null}
         {onEndSession ? (
@@ -433,10 +433,10 @@ export function LocateFriendsPanel({
             onPress={onEndSession}
             style={s.dangerButton}
             accessibilityRole="button"
-            accessibilityLabel="End this session for everyone"
+            accessibilityLabel={tr('map.endSessionEveryone')}
           >
             <CircleSlash size={icon.s16} color={color.paper} strokeWidth={2.2} />
-            <Text style={s.dangerButtonLabel}>End for everyone</Text>
+            <Text style={s.dangerButtonLabel}>{tr('map.endForEveryone')}</Text>
           </Pressable>
         ) : null}
       </View>
@@ -455,14 +455,14 @@ function MemberRow({
   isViewer: boolean;
   onPress?: () => void;
 }) {
-  const name = state.displayName ?? 'Group member';
+  const name = state.displayName ?? tr('map.groupMember');
   const body = (
     <View style={s.row}>
       <MemberPresenceMarker member={state} size={avatar.s36} />
       <View style={s.rowText}>
         <Text style={s.rowName} numberOfLines={1}>
-          {name}
-          {isViewer ? ' (you)' : ''}
+          {/* One message: the name stands on its own side of "(you)" in every language. */}
+          {isViewer ? tr('map.nameYou', { name }) : name}
         </Text>
         <Text
           style={[s.rowState, display.kind === 'not_sharing' && s.rowStateMuted]}
@@ -472,8 +472,8 @@ function MemberRow({
         </Text>
       </View>
       {display.degraded && display.kind !== 'not_sharing' ? (
-        <View style={s.rowBadge} accessibilityLabel="Reduced accuracy">
-          <Text style={s.rowBadgeLabel}>APPROX</Text>
+        <View style={s.rowBadge} accessibilityLabel={tr('map.reducedAccuracy')}>
+          <Text style={s.rowBadgeLabel}>{tr('map.approx')}</Text>
         </View>
       ) : null}
     </View>
@@ -596,3 +596,10 @@ const s = StyleSheet.create({
 });
 
 export default LocateFriendsPanel;
+
+/** What this phone cannot do. The other rungs ask nothing of the phone, so they are never missing. */
+const MISSING_RUNG: Partial<Record<LocateSignalRung, string>> = {
+  network_location: tr('map.rungPrecise'),
+  device_proximity: tr('map.rungNearby'),
+  peer_relay: tr('map.rungRelayed'),
+};

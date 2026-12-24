@@ -25,7 +25,7 @@ import {
   writeFirstPageCache,
 } from '../services/wallPrefetch.ts';
 import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../../../services/discoveryViewerScope.ts';
-import type { WallLane, WallMode, WallProjection } from '../types/wallProjection.ts';
+import type { WallLane, WallMode, WallProjection } from '../types/wallProjection.ts'; import { tr } from '../../../i18n/index.ts';
 
 const PAGE_LIMIT = 12;
 
@@ -292,7 +292,7 @@ export function useWallFeed(
           }
         }
       } catch {
-        if (current()) { if (governed && reset) {setItems([]);setHasMore(false);setCaughtUp(false);} setError('The feed could not load. Please try again.'); setDegraded(true); }
+        if (current()) { if (governed && reset) {setItems([]);setHasMore(false);setCaughtUp(false);} setError(tr('posts.theFeedCouldNotLoadPleaseTry')); setDegraded(true); }
       } finally {
         // Guard BOTH the loading resets AND the in-flight release by generation:
         // a superseded (stale-gen) request that resolves must not clear

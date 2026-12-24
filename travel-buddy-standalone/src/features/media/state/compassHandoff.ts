@@ -5,7 +5,7 @@
  * carries exactly: a prompt, and — only for a real photo — that photo's UUID.
  * A place / zone / person / event / trip id is never a media id.
  */
-import { ASK_COMPASS_DEFAULT_PROMPT } from '../services/mediaActions.ts';
+import { ASK_COMPASS_DEFAULT_PROMPT } from '../services/mediaActions.ts'; import { tr } from '../../../i18n/index.ts';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isCanonicalId = (v: unknown): v is string => typeof v === 'string' && UUID_RE.test(v);
@@ -13,7 +13,7 @@ export const isCanonicalId = (v: unknown): v is string => typeof v === 'string' 
 export interface MediaCompassHandoff { prompt: string; mediaId?: string }
 
 /** The honest copy shown where no safe context exists (nothing is sent). */
-export const COMPASS_UNAVAILABLE_NOTICE = 'Compass can’t use this right now.';
+export const COMPASS_UNAVAILABLE_NOTICE = tr('compass.compassCantUseRightNow');
 
 /** A visible place name as plain text: no control chars, quotes or brackets, bounded. */
 export function plainPlaceName(raw: unknown): string | null {
@@ -36,7 +36,7 @@ export function placeCompassHandoff(args: {
   if (view.placeId !== placeId) return null;
   const name = plainPlaceName(view.placeName);
   if (!name) return null;
-  return { prompt: `Tell me about the place named “${name}” and what I can do here.` };
+  return { prompt: tr('compass.tellMeAboutPlaceNamedWhatI', { name }) };
 }
 
 /** Photo question — binds the photo that is on screen at tap time. Neutral prompt. */

@@ -27,11 +27,11 @@ import {
   CalendarClock,
   CalendarCheck,
   Share2,
-  ChevronRight, Brain, History,
-} from 'lucide-react-native';
+  Brain, History,
+} from 'lucide-react-native'; import { ChevronRight } from '../icons/directional.tsx';
 import { space, radius, avatar, icon } from '../../theme/tokens.ts';
 import { PP, PP_LABEL } from '../../theme/passportTokens.ts';
-import { yearbookHref } from '../../features/passport/passportNav.ts';
+import { yearbookHref } from '../../features/passport/passportNav.ts'; import { tr } from '../../i18n/index.ts';
 
 export interface PassportQuickLinksProps {
   /** Opens the Passport QR / Bump share sheet (§25). */
@@ -54,40 +54,40 @@ export function PassportQuickLinks({ onShare }: PassportQuickLinksProps) {
   const rows: LinkRow[] = [
     {
       key: 'my-world',
-      label: 'My World',
-      sublabel: 'Countries, cities and your travel map',
+      label: tr('passport.myWorld'),
+      sublabel: tr('passport.countriesCitiesTravelMap'),
       Icon: Globe2,
       onPress: () => router.push('/passport/my-world' as any),
       testID: 'quicklink-my-world',
     },
     {
       key: 'trust',
-      label: 'Trust & Credentials',
-      sublabel: 'Your trust standing and what it unlocks',
+      label: tr('passport.trustCredentials'),
+      sublabel: tr('passport.yourTrustStandingWhatUnlocks'),
       Icon: ShieldCheck,
       onPress: () => router.push('/passport/trust' as any),
       testID: 'quicklink-trust',
     },
     {
       key: 'travel-identity',
-      label: 'Travel Identity',
-      sublabel: 'Your Travel DNA and traits',
+      label: tr('passport.travelIdentity'),
+      sublabel: tr('passport.yourTravelDnaTraits'),
       Icon: Fingerprint,
       onPress: () => router.push('/passport/travel-identity' as any),
       testID: 'quicklink-travel-identity',
     },
     {
       key: 'journeys',
-      label: 'Journeys',
-      sublabel: 'Trips, grouped year by year',
+      label: tr('passport.journeys'),
+      sublabel: tr('passport.tripsGroupedYearYear'),
       Icon: RouteIcon,
       onPress: () => router.push('/passport/journeys' as any),
       testID: 'quicklink-journeys',
     },
     {
       key: 'yearbook',
-      label: 'Yearbook',
-      sublabel: 'Your travel year by year, with the receipts',
+      label: tr('passport.yearbook'),
+      sublabel: tr('passport.yourTravelYearYearReceipts'),
       Icon: BookOpen,
       // The §9 Yearbook route is built by passportNav's yearbookHref() rather
       // than hard-coded here, so the route string (and its year param) has a
@@ -97,40 +97,40 @@ export function PassportQuickLinks({ onShare }: PassportQuickLinksProps) {
     },
     {
       key: 'plans',
-      label: 'Plans',
-      sublabel: 'Where you are headed next',
+      label: tr('passport.plans'),
+      sublabel: tr('passport.whereHeadedNext'),
       Icon: CalendarClock,
       onPress: () => router.push('/passport/plans' as any),
       testID: 'quicklink-plans',
     },
     {
       key: 'availability',
-      label: 'Set availability',
-      sublabel: 'When and where you are open to meet',
+      label: tr('passport.setAvailability'),
+      sublabel: tr('passport.whenWhereOpenMeet'),
       Icon: CalendarCheck,
       onPress: () => router.push('/passport/availability' as any),
       testID: 'quicklink-availability',
     },
     {
       key: 'remembers',
-      label: 'Compass remembers',
-      sublabel: 'What Portava remembers — forget or correct it',
+      label: tr('passport.compassRemembers'),
+      sublabel: tr('passport.whatPortavaRemembersForgetCorrect'),
       Icon: Brain,
       onPress: () => router.push('/passport/remembers' as any),
       testID: 'quicklink-remembers',
     },
     {
       key: 'recaps',
-      label: 'Recaps & On this day',
-      sublabel: 'Your travel, looked back on — private to you',
+      label: tr('passport.recapsOnThisDay'),
+      sublabel: tr('passport.yourTravelLookedBackPrivate'),
       Icon: History,
       onPress: () => router.push('/passport/recaps' as any),
       testID: 'quicklink-recaps',
     },
     {
       key: 'share',
-      label: 'Share passport',
-      sublabel: 'QR, link or Bump to exchange',
+      label: tr('passport.sharePassport'),
+      sublabel: tr('passport.qrLinkBumpExchange'),
       Icon: Share2,
       onPress: onShare,
       testID: 'quicklink-share',
@@ -138,8 +138,8 @@ export function PassportQuickLinks({ onShare }: PassportQuickLinksProps) {
   ];
 
   return (
-    <View style={s.wrap} accessibilityLabel="Passport sections">
-      <Text style={s.sectionLabel}>Explore your passport</Text>
+    <View style={s.wrap} accessibilityLabel={tr('passport.passportSections')}>
+      <Text style={s.sectionLabel}>{tr('passport.exploreYourPassport')}</Text>
       <View style={s.card}>
         {rows.map((row, i) => {
           const Glyph = row.Icon;
@@ -178,7 +178,7 @@ export function PassportQuickLinks({ onShare }: PassportQuickLinksProps) {
 
 const s = StyleSheet.create({
   wrap: { marginHorizontal: 16, marginTop: space.lg, gap: space.sm },
-  sectionLabel: { ...PP_LABEL, marginLeft: 2 },
+  sectionLabel: { ...PP_LABEL, marginStart: 2 },
   card: {
     backgroundColor: PP.paper,
     borderRadius: radius.md,

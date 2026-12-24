@@ -12,7 +12,7 @@ import {
   Star, AlertCircle, UserCheck, PlusCircle,
 } from 'lucide-react-native';
 import { color, space, radius, type as t, icon } from '../../theme/tokens.ts';
-import { useTelegraphTheme, type TelegraphPalette } from '../../features/telegraph/theme/telegraphTheme.ts';
+import { useTelegraphTheme, type TelegraphPalette } from '../../features/telegraph/theme/telegraphTheme.ts'; import { codeText, tr } from '../../i18n/index.ts';
 
 type MilestoneSubtype =
   | 'rent_buddy_confirmed'
@@ -37,52 +37,52 @@ const OPERATIONAL = 'operational';
 
 const MILESTONE_MAP: Record<string, MilestoneConfig> = {
   rent_buddy_confirmed: {
-    label: 'Booking confirmed',
+    label: tr('buddyBooking.bookingConfirmed'),
     icon: CheckCircle,
     accent: '#3B82F6',
   },
   rent_buddy_accepted: {
-    label: 'Buddy accepted',
+    label: tr('buddyBooking.buddyAccepted'),
     icon: UserCheck,
     accent: '#8B5CF6',
   },
   rent_buddy_deposit_paid: {
-    label: 'Deposit paid',
+    label: tr('buddyBooking.depositPaid'),
     icon: DollarSign,
     accent: '#10B981',
   },
   rent_buddy_started: {
-    label: 'Meetup started',
+    label: tr('buddyBooking.meetupStarted'),
     icon: MapPin,
     accent: '#8B5CF6',
   },
   rent_buddy_route_approved: {
-    label: 'Route approved',
+    label: tr('buddyBooking.routeApproved'),
     icon: Navigation,
     accent: OPERATIONAL,
   },
   rent_buddy_extra_time: {
-    label: 'Extra time added',
+    label: tr('buddyBooking.extraTimeAdded'),
     icon: PlusCircle,
     accent: color.warn,
   },
   rent_buddy_completed: {
-    label: 'Booking completed',
+    label: tr('buddyBooking.bookingCompleted'),
     icon: CheckCircle,
     accent: '#10B981',
   },
   rent_buddy_review_requested: {
-    label: 'Leave a review',
+    label: tr('buddyBooking.leaveAReview2'),
     icon: Star,
     accent: color.warn,
   },
   rent_buddy_cancelled: {
-    label: 'Booking cancelled',
+    label: tr('buddyBooking.bookingCancelled'),
     icon: AlertCircle,
     accent: '#EF4444',
   },
   rent_buddy_disputed: {
-    label: 'Booking disputed',
+    label: tr('buddyBooking.bookingDisputed'),
     icon: AlertCircle,
     accent: '#EF4444',
   },
@@ -101,7 +101,7 @@ export function BookingMilestoneMessage({ subtype, body }: Props) {
       <View style={styles.wrap}>
         <View style={styles.pill}>
           <Clock size={11} color={palette.mute} />
-          <Text style={styles.text}>{body ?? subtype.replace(/_/g, ' ')}</Text>
+          <Text style={styles.text}>{body ?? codeText(subtype)}</Text>
         </View>
       </View>
     );

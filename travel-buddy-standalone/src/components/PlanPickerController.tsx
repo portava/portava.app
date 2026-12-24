@@ -16,7 +16,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { X, Check, MapPin, ChevronLeft, Plus } from 'lucide-react-native';
+import { X, Check, MapPin, Plus } from 'lucide-react-native'; import { ChevronLeft } from './icons/directional.tsx';
 import { color, space, radius, type as t, shadow, layout, avatar } from '../theme/tokens.ts';
 import { fetchPlanEditableTrips, createPlanItem, addMeetupToPlan, addPlaceToPlan } from '../features/trips/planning/tripPlan.ts';
 import type { EditableTripRow } from '../features/trips/planning/tripPlan.ts';
@@ -24,7 +24,7 @@ import type { TripPlanCategory, TripPlanLockType } from '../types/models.ts';
 import { useSession } from '../context/SessionContext.tsx';
 import { useRankOutcome, type RankSurface } from '../hooks/useRankOutcome.ts';
 import { DatePickerField } from './DateTimePickerField'; import { DAY_NEEDED, whenOf } from '../lib/planTime.ts'; import { showMeetupDayTime } from '../lib/meetupTime.ts';
-import { LockTypeSelector } from './itinerary/LockTypeSelector.tsx';
+import { LockTypeSelector } from './itinerary/LockTypeSelector.tsx'; import { codeText, tr } from '../i18n/index.ts'; import { trx } from '../i18n/rich.ts';
 
 // ── Source descriptor ─────────────────────────────────────────────────────────
 
@@ -174,7 +174,7 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
       .catch(() => {
         if (stale) return;
         setTrips([]);
-        setTripsLoadError("Couldn't load the trips you can add to. Please try again.");
+        setTripsLoadError(tr('itinerary.couldntLoadTripsCanAddPleaseTry'));
       })
       .finally(() => { if (!stale) setLoadingTrips(false); });
     return () => { stale = true; };
@@ -239,8 +239,8 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
           });
         } catch (placeErr: any) {
           if (!sameAccount()) return; // the second write would go out as somebody else
-          const msg = (placeErr.message ?? '').toLowerCase();
-          if (msg.includes('404') || msg.includes('not found') || msg.includes('no place')) {
+          // Not a place the server keeps (an unknown route has no code, only the status): add it as an item of its own.
+          if (placeErr?.status === 404) {
             await createPlanItem(selectedTrip.id, {
               title:        source.title,
               category:     sourceToCategory(source.type, source.category),
@@ -275,22 +275,22 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
         return next;
       });
       if (onScreen()) close();
-      showToast(`Added to "${selectedTrip.title}"`);
+      showToast(tr('itinerary.addedTo', { title: selectedTrip.title }));
     } catch (e: any) {
       if (!sameAccount()) return;
-      const msg = (e.message ?? '').toLowerCase();
-      if (msg.includes('duplicate') || msg.includes('409') || msg.includes('already')) {
+      const alreadyInPlan = e?.code === 'duplicate';
+      if (alreadyInPlan) {
         setAddedSourceIds((prev) => {
           const next = new Set(prev);
           next.add(source.id);
           return next;
         });
         if (onScreen()) close();
-        showToast(`Already in "${selectedTrip.title}" — no duplicate added`);
+        showToast(tr('itinerary.alreadyNoDuplicateAdded', { title: selectedTrip.title }));
       } else if (onScreen()) {
-        setError(e.message ?? 'Could not add item. Please try again.');
+        setError(e.message ?? tr('itinerary.couldNotAddItemPleaseTryAgain'));
       } else {
-        showToast(`Couldn't add "${source.title}". Please try again.`);
+        showToast(tr('itinerary.couldntAddPleaseTryAgain', { title: source.title }));
       }
     } finally {
       if (onScreen()) setSubmitting(false);
@@ -319,13 +319,13 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
           {/* Header */}
           <View style={s.head}>
             {step === 'pick_time' ? (
-              <Pressable accessibilityRole="button" accessibilityLabel="Back to trip selection" onPress={() => setStep('pick_trip')} hitSlop={layout.hitSlop} style={s.backBtn}>
+              <Pressable accessibilityRole="button" accessibilityLabel={tr('itinerary.backToTripSelection')} onPress={() => setStep('pick_trip')} hitSlop={layout.hitSlop} style={s.backBtn}>
                 <ChevronLeft size={18} color={color.ink} />
               </Pressable>
             ) : null}
-            <Text style={s.title}>Add to Trip Plan</Text>
+            <Text style={s.title}>{tr('itinerary.addToTripPlan')}</Text>
             <View style={{ flex: 1 }} />
-            <Pressable accessibilityRole="button" accessibilityLabel="Close plan picker" onPress={close} hitSlop={layout.hitSlop} style={s.xBtn}>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('itinerary.closePlanPicker')} onPress={close} hitSlop={layout.hitSlop} style={s.xBtn}>
               <X size={18} color={color.ink} />
             </Pressable>
           </View>
@@ -337,7 +337,7 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
               <View style={{ flex: 1 }}>
                 <Text style={s.previewTitle} numberOfLines={1}>{source.title}</Text>
                 <Text style={s.previewMeta} numberOfLines={1}>
-                  {[source.category, source.city].filter(Boolean).join(' · ') || 'Place'}
+                  {[source.category && codeText(source.category), source.city].filter(Boolean).join(' · ') || tr('itinerary.place')}
                 </Text>
               </View>
             </View>
@@ -347,7 +347,7 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
 
           {!isAuthed ? (
             <View style={s.emptyWrap}>
-              <Text style={s.emptyText}>Sign in to add items to a trip plan.</Text>
+              <Text style={s.emptyText}>{tr('itinerary.signAddItemsTripPlan')}</Text>
             </View>
           ) : step === 'pick_trip' ? (
             /* ── Step 1: pick a trip ── */
@@ -360,12 +360,12 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
             ) : trips.length === 0 ? (
               <View style={s.emptyWrap}>
                 <Text style={s.emptyText}>
-                  No trips with edit access yet. Create a trip or ask the trip owner to grant you edit permission.
+                  {tr('itinerary.noTripsEditAccessYetCreateTrip')}
                 </Text>
               </View>
             ) : (
               <ScrollView style={{ maxHeight: 320 }} contentContainerStyle={{ gap: space.sm }}>
-                <Text style={s.pickerLabel}>Pick a trip</Text>
+                <Text style={s.pickerLabel}>{tr('itinerary.pickATrip')}</Text>
                 {trips.map((trip) => (
                   <Pressable
                     key={trip.id}
@@ -389,7 +389,7 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
                   <View style={s.createIcon}>
                     <Plus size={14} color={color.onInk} />
                   </View>
-                  <Text style={s.createText}>Create new trip</Text>
+                  <Text style={s.createText}>{tr('itinerary.createNewTrip')}</Text>
                 </Pressable>
               </ScrollView>
             )
@@ -406,37 +406,37 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
               {/* A meetup goes into the plan at its own time: a day or an hour picked here was never sent. */}
               {source?.type === 'meetup' ? (
                 <Text style={s.fieldLabel}>
-                  {source.confirmedTime ? `At the meetup's own time: ${showMeetupDayTime(source.confirmedTime)}.` : "At the meetup's own time."}
+                  {source.confirmedTime ? tr('itinerary.atMeetupsOwnTime', { showMeetupDayTime: showMeetupDayTime(source.confirmedTime) }) : tr('itinerary.atMeetupsOwnTime2')}
                 </Text>
               ) : (<>
               <Text style={s.fieldLabel}>
-                Date <Text style={s.fieldOpt}>(optional)</Text>
+                {trx('itinerary.date', { text: <Text style={s.fieldOpt}>{tr('itinerary.optional')}</Text> })}
               </Text>
               <DatePickerField
                 value={dayDate}
                 onChange={setDayDate}
                 onClear={() => { setDayDate(null); setStartsAt(null); }}
-                placeholder="Select a date (optional)"
+                placeholder={tr('itinerary.selectADateOptional')}
               />
 
               <Text style={s.fieldLabel}>
-                Time <Text style={s.fieldOpt}>(optional)</Text>
+                {trx('itinerary.time2', { text: <Text style={s.fieldOpt}>{tr('itinerary.optional')}</Text> })}
               </Text>
               <DatePickerField
                 mode="time"
                 value={startsAt}
                 onChange={setStartsAt}
                 onClear={() => setStartsAt(null)}
-                placeholder="Pick a time"
+                placeholder={tr('itinerary.pickATime')}
               />
               </>)}
 
-              <Text style={s.fieldLabel}>Autopilot handling</Text>
+              <Text style={s.fieldLabel}>{tr('itinerary.autopilotHandling')}</Text>
               <LockTypeSelector value={lockType} onChange={setLockType} />
 
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Add to Plan"
+                accessibilityLabel={tr('itinerary.addToPlan')}
                 accessibilityState={{ busy: Boolean(submitting) }}
                 style={[s.confirmBtn, submitting && s.confirmBtnDisabled]}
                 onPress={handleConfirm}
@@ -444,7 +444,7 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
               >
                 {submitting
                   ? <ActivityIndicator size="small" color={color.onInk} />
-                  : <Text style={s.confirmBtnText}>Add to Plan</Text>
+                  : <Text style={s.confirmBtnText}>{tr('itinerary.addToPlan')}</Text>
                 }
               </Pressable>
             </ScrollView>

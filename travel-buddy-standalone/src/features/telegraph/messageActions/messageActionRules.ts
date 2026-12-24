@@ -7,7 +7,7 @@
  * certain to refuse, which a person meets as an error instead of learning it
  * from the menu.
  */
-import type { Message, MsgResult } from '../../../services/messaging.ts'; import { SIGN_IN_UNCHECKED } from '../../../services/signInMissing.ts';
+import type { Message, MsgResult } from '../../../services/messaging.ts'; import { SIGN_IN_UNCHECKED } from '../../../services/signInMissing.ts'; import { tr } from '../../../i18n/index.ts';
 
 type EditableShape = Pick<Message, 'body' | 'deleted' | 'msgType' | 'subtype'> &
   Partial<Pick<Message, 'mediaUrl' | 'ciphertext' | 'clientId' | 'deliveryStatus'>>;
@@ -40,15 +40,15 @@ export function canViewEditHistory(msg: Pick<Message, 'editedAt' | 'deleted'> | 
 /** The copy for a refused edit, keyed on the server's own error code. */
 export function editErrorCopy(code: string | undefined, message: string | undefined): string {
   switch (code) {
-    case 'e2ee_thread': return 'Messages in an end-to-end encrypted conversation cannot be edited.';
-    case 'forbidden': return 'You can no longer edit this message.';
-    case 'not_found': return 'This message is no longer available.';
-    case 'degraded_unavailable': return 'We could not verify this conversation right now. Your message is unchanged — please try again.';
-    case 'network_unreachable': return 'You appear to be offline. Your message is unchanged.';
+    case 'e2ee_thread': return tr('telegraph.messagesEndEndEncryptedConversation');
+    case 'forbidden': return tr('telegraph.youCanNoLongerEditMessage');
+    case 'not_found': return tr('telegraph.thisMessageNoLongerAvailable');
+    case 'degraded_unavailable': return tr('telegraph.weCouldNotVerifyConversationRightNow');
+    case 'network_unreachable': return tr('telegraph.youAppearOfflineMessageUnchanged');
     // Without a message the edit had already left the phone (services/messaging.ts), so it may have been saved.
-    case 'sign_in_unchecked': return message ? 'We could not check your sign-in, so your edit was not saved. Your message is unchanged. Try again.'
-      : 'We could not confirm your edit. Check the message before you try again.';
-    default: return message ?? 'Your edit was not saved. The message is unchanged.';
+    case 'sign_in_unchecked': return message ? tr('telegraph.weCouldNotCheckSignSoEdit')
+      : tr('telegraph.weCouldNotConfirmEditCheckMessage');
+    default: return message ?? tr('telegraph.yourEditNotSavedMessageUnchanged');
   }
 }
 
@@ -64,8 +64,8 @@ export function editErrorCopy(code: string | undefined, message: string | undefi
  * that matters: nothing changed.
  */
 export function blockFailedCopy(error: string | undefined): string {
-  const base = 'Nothing was changed — they can still message you. Please try again.';
-  return error && error.trim().length > 0 ? `${error}. ${base}` : base;
+  const base = tr('telegraph.nothingChangedTheyCanStillMessagePlease');
+  return error && error.trim().length > 0 ? `${error.replace(/[^.!?؟]$/, '$&.')} ${base}` : base;
 }
 
 /**
@@ -74,6 +74,6 @@ export function blockFailedCopy(error: string | undefined): string {
  */
 export function leaveFailedCopy(left: Pick<MsgResult<unknown>, 'unconfirmed' | 'errorKind' | 'message'>, title: string, still: string): [title: string, text: string] {
   return left.unconfirmed || (left.errorKind === SIGN_IN_UNCHECKED && !left.message)
-    ? ['Not confirmed', 'We could not confirm it. Check your conversations before you try again.']
-    : [title, left.message ?? `${still} Please try again.`];
+    ? [tr('telegraph.notConfirmed'), tr('telegraph.weCouldNotConfirmCheckConversations')]
+    : [title, left.message ?? tr('telegraph.pleaseTryAgain', { still })];
 }

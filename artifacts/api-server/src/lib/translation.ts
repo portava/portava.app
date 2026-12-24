@@ -332,3 +332,7 @@ function isDetectedLanguage(value: unknown): value is string {
     && /^[a-z]{2}(?:-[a-z0-9]{2,8})*$/i.test(value)
     && new Intl.DisplayNames(['en'], { type: 'language', fallback: 'none' }).of(value) !== undefined;
 }
+
+/** "Vietnamese" → "vi", for a label that was stored or built with the English name of the language. */
+export const languageCodeOf = (name: string): string | undefined =>
+  Object.keys(ISO_LANGUAGE_NAMES).find((iso) => ISO_LANGUAGE_NAMES[iso] === name);

@@ -27,7 +27,7 @@
  * This module is pure. The hook that feeds it is `useThreadReadState`.
  */
 
-import type { MessageReceipt } from './lifecycleApi.ts';
+import type { MessageReceipt } from './lifecycleApi.ts'; import { formatSpan, tr } from '../../../i18n/index.ts';
 
 /** Every state one of the caller's own messages can be in, as far as this device knows. */
 export type OwnMessageStatus =
@@ -96,14 +96,14 @@ export function ownMessageStatus(input: {
  */
 export function ownMessageStatusLabel(status: OwnMessageStatus, opts: { isGroup: boolean }): string {
   switch (status.kind) {
-    case 'sending': return 'Sending…';
-    case 'failed': return `Not sent · ${failedSendCopy(status.failure).toLowerCase()}`;
-    case 'sent': return 'Sent';
-    case 'delivered': return 'Delivered';
-    case 'recipient_offline': return 'Sent · they were offline';
+    case 'sending': return tr('common.sending');
+    case 'failed': return tr('telegraph.notSent', { failedSendCopy: failedSendCopy(status.failure).toLowerCase() });
+    case 'sent': return tr('telegraph.sent');
+    case 'delivered': return tr('telegraph.delivered');
+    case 'recipient_offline': return tr('telegraph.sentTheyWereOffline');
     case 'seen':
-      return opts.isGroup && status.recipientCount > 1 ? `Seen by ${status.seenBy}` : 'Seen';
-    case 'receipt_unavailable': return 'Sent · read status unavailable';
+      return opts.isGroup && status.recipientCount > 1 ? tr('telegraph.seenBy', { count: status.seenBy }) : tr('telegraph.seen');
+    case 'receipt_unavailable': return tr('telegraph.sentReadStatusUnavailable');
   }
 }
 
@@ -229,9 +229,9 @@ export function sendFailureFrom(res: { ok: boolean; errorKind?: string; retryAft
  * precise figure that then turns out a few seconds wrong is a small lie.
  */
 export function failedSendCopy(failure: SendFailure | null | undefined): string {
-  if (!failure || failure.kind !== 'rate_limited') return 'Tap to retry';
+  if (!failure || failure.kind !== 'rate_limited') return tr('telegraph.tapToRetry');
   const s = failure.retryAfterSeconds;
-  if (s === null) return 'Sending too fast · try again in a moment';
-  if (s < 60) return 'Sending too fast · try again in under a minute';
-  return `Sending too fast · try again in about ${Math.ceil(s / 60)} min`;
+  if (s === null) return tr('telegraph.sendingTooFastTryAgainMoment');
+  if (s < 60) return tr('telegraph.sendingTooFastTryAgainUnderMinute');
+  return tr('telegraph.sendingTooFastTryAgainAbout', { span: formatSpan(Math.ceil(s / 60), 'minute', 'short') });
 }

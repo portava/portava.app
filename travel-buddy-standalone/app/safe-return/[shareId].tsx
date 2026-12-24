@@ -14,7 +14,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppHeader } from '../../src/components/ui/AppHeader.tsx';
 import { LiveShareRecipientView } from '../../src/components/safeReturn/LiveShareRecipientView.tsx';
-import { color, space, type as t } from '../../src/theme/tokens.ts';
+import { color, space, type as t } from '../../src/theme/tokens.ts'; import { tr } from '../../src/i18n/index.ts';
 
 export default function SafeReturnLiveShareScreen() {
   const insets = useSafeAreaInsets();
@@ -23,12 +23,12 @@ export default function SafeReturnLiveShareScreen() {
 
   return (
     <View style={[styles.container, { paddingBottom: insets.bottom }]}>
-      <AppHeader variant="detail" title="Live location" onBack={router.back} />
+      <AppHeader variant="detail" title={tr('safety.liveLocation')} onBack={router.back} />
       {id ? (
         <LiveShareRecipientView shareId={id} onOpenShare={(next) => router.replace(`/safe-return/${next}`)} />
       ) : (
         <View style={styles.center} testID="live-share-bad-link">
-          <Text style={styles.text}>This link is incomplete. Open the live share from your notification again.</Text>
+          <Text style={styles.text}>{tr('safety.thisLinkIncompleteOpenLiveShareFrom')}</Text>
         </View>
       )}
     </View>

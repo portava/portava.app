@@ -21,7 +21,7 @@
  * current reading", which is still not "quiet". An opportunity refused
  * `live_intelligence_unavailable` is "can't check", not "nothing here".
  */
-import { liveRequest, type LiveCall } from './liveApi.ts';
+import { liveRequest, type LiveCall } from './liveApi.ts'; import { formatClock, formatDate, tr } from '../../i18n/index.ts'; import { bandWord, claimName, formatClaimValue, valueWord } from '../../lib/intel/display.ts';
 
 type Failure = Exclude<LiveCall<unknown>, { kind: 'ok' }>;
 export type Read<T> = { state: 'ok'; value: T } | { state: 'off' } | { state: 'failed'; call: Failure };
@@ -29,8 +29,8 @@ export type Read<T> = { state: 'ok'; value: T } | { state: 'off' } | { state: 'f
 function fail<T>(call: Failure): Read<T> {
   return call.kind === 'off' ? { state: 'off' } : { state: 'failed', call };
 }
-function unreadable<T>(status: number, what: string): Read<T> {
-  return { state: 'failed', call: { kind: 'unavailable', status, detail: `unreadable ${what}` } };
+function unreadable<T>(status: number, detail: string): Read<T> {
+  return { state: 'failed', call: { kind: 'unavailable', status, detail } };
 }
 
 // ── COMP-F15 ─────────────────────────────────────────────────────────────────
@@ -56,7 +56,7 @@ export async function fetchCompassDecision(placeId: string, pos?: { lat: number;
   if (call.kind !== 'ok') return fail(call);
   const b = call.body;
   if (!(COMPASS_DECISIONS as readonly string[]).includes(b.decision) || !Array.isArray(b.reasons) || typeof b.liveIntelligenceReadable !== 'boolean') {
-    return unreadable(call.status, 'decision');
+    return unreadable(call.status, tr('intel.unreadableDecision'));
   }
   return {
     state: 'ok',
@@ -69,33 +69,33 @@ export async function fetchCompassDecision(placeId: string, pos?: { lat: number;
 }
 
 export const DECISION_WORDS: Record<string, string> = {
-  GO_NOW: 'Go now', GO_SOON: 'Go soon', WAIT: 'Wait', STAY: 'Stay', SWITCH: 'Switch', SKIP: 'Skip', RETURN: 'Return',
+  GO_NOW: tr('intel.goNow'), GO_SOON: tr('intel.goSoon'), WAIT: tr('intel.decisionWait'), STAY: tr('intel.decisionStay'), SWITCH: tr('intel.decisionSwitch'), SKIP: tr('intel.decisionSkip'), RETURN: tr('intel.decisionReturn'),
 };
 
 /** The server's reason codes (lib/compassDecision DecisionReason), in words. Unknown codes are shown as-is. */
 export const DECISION_REASON_WORDS: Record<string, string> = {
-  safety_outranks_opportunity: 'A safety reading outranks any opportunity here',
-  already_here: "You're already here",
-  live_intelligence_unavailable: "Live intelligence couldn't be read, so Compass can't judge right now",
-  no_live_evidence: 'No current live evidence for this place',
-  evidence_not_observational: "What's available isn't an observation",
-  building_not_yet_live: "It's building, but not yet live",
-  walk_in_refused: 'Walk-ins are being refused',
-  queue_exceeds_tolerance: 'The queue is longer than you said you would wait',
-  intent_conflict: "It doesn't match what you're in the mood for",
-  window_may_decay_before_arrival: 'The reading may change before you arrive',
-  interception_unknown: "Your arrival time isn't known",
-  left_earlier_now_favourable: 'You left earlier and it now looks better',
-  switching_cost_not_exceeded: "Where you are isn't clearly worse",
-  better_by_more_than_switching_cost: 'Clearly better than where you are',
-  current_value_unknown: "Nothing says where you are is worse",
-  live_reachable_compatible: 'Live, reachable and a fit',
+  safety_outranks_opportunity: tr('intel.aSafetyReadingOutranksAnyOpportunity'),
+  already_here: tr('intel.youreAlreadyHere'),
+  live_intelligence_unavailable: tr('intel.liveIntelligenceCouldntReadSoCompass'),
+  no_live_evidence: tr('intel.noCurrentLiveEvidencePlace'),
+  evidence_not_observational: tr('intel.whatsAvailableIsntObservation'),
+  building_not_yet_live: tr('intel.itsBuildingButNotYetLive'),
+  walk_in_refused: tr('intel.walkInsBeingRefused'),
+  queue_exceeds_tolerance: tr('intel.theQueueLongerThanSaidWouldWait'),
+  intent_conflict: tr('intel.itDoesntMatchWhatYoureMood'),
+  window_may_decay_before_arrival: tr('intel.theReadingMayChangeBeforeArrive'),
+  interception_unknown: tr('intel.yourArrivalTimeIsntKnown'),
+  left_earlier_now_favourable: tr('intel.youLeftEarlierNowLooksBetter'),
+  switching_cost_not_exceeded: tr('intel.whereIsntClearlyWorse'),
+  better_by_more_than_switching_cost: tr('intel.clearlyBetterThanWhere'),
+  current_value_unknown: tr('intel.nothingSaysWhereWorse'),
+  live_reachable_compatible: tr('intel.liveReachableFit'),
 };
 
 /** The line shown when the decision could not look at live intelligence — never a bare WAIT. */
 export function decisionCaveat(d: CompassDecisionView): string | null {
   if (!d.liveIntelligenceReadable || d.reasons.includes('live_intelligence_unavailable')) {
-    return "Compass couldn't read live intelligence for this place, so it says Wait rather than guess. This isn't a reading of the place.";
+    return tr('intel.compassCouldntReadLiveIntelligencePlace');
   }
   return null;
 }
@@ -109,7 +109,7 @@ export async function fetchLiveState(placeId: string): Promise<Read<LiveStateVie
   const call = await liveRequest<any>('GET', `/api/v1/experiences/${encodeURIComponent(placeId)}/live-state`);
   if (call.kind !== 'ok') return fail(call);
   const b = call.body;
-  if (typeof b.state !== 'string' || !Array.isArray(b.claims)) return unreadable(call.status, 'live state');
+  if (typeof b.state !== 'string' || !Array.isArray(b.claims)) return unreadable(call.status, tr('intel.unreadableLiveState'));
   return { state: 'ok', value: { state: b.state, claims: b.claims, truth: b.truth ?? null, validUntil: b.valid_until ?? null, liveReadFailed: b.live_read_failed === true } };
 }
 
@@ -118,7 +118,7 @@ export interface TypicalPattern { claim_family: string; pattern_kind: string; ti
 export async function fetchTypicalPatterns(placeId: string): Promise<Read<TypicalPattern[]>> {
   const call = await liveRequest<any>('GET', `/api/v1/experiences/${encodeURIComponent(placeId)}/typical-patterns`);
   if (call.kind !== 'ok') return fail(call);
-  if (!Array.isArray(call.body.patterns)) return unreadable(call.status, 'patterns');
+  if (!Array.isArray(call.body.patterns)) return unreadable(call.status, tr('intel.unreadablePatterns'));
   return { state: 'ok', value: call.body.patterns };
 }
 
@@ -128,11 +128,11 @@ export async function fetchNeighborhoodPulse(neighborhood: string): Promise<Read
   const call = await liveRequest<any>('GET', `/api/v1/neighborhoods/${encodeURIComponent(neighborhood)}/pulse`);
   if (call.kind !== 'ok') return fail(call);
   const p = call.body.pulse;
-  if (!p || typeof p.exposable !== 'boolean') return unreadable(call.status, 'pulse');
+  if (!p || typeof p.exposable !== 'boolean') return unreadable(call.status, tr('intel.unreadablePulse'));
   return { state: 'ok', value: { exposable: p.exposable, reason: String(p.reason ?? ''), subjectCount: Number(p.subjectCount ?? 0), levels: p.levels ?? {} } };
 }
 
-const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const isWeekday = (dow: number): boolean => Number.isInteger(dow) && dow >= 0 && dow <= 6;
 /** A scalar out of a claim/pattern value ({ level: 'busy' } → 'busy'). */
 export function scalarOf(value: unknown): string | null {
   if (typeof value === 'string' || typeof value === 'number') return String(value);
@@ -149,11 +149,11 @@ export function typicalLines(patterns: TypicalPattern[], now: Date = new Date(),
   const nowKey = now.getUTCDay() * 24 + now.getUTCHours();
   const hourOf = (band: string) => { const m = /(\d{1,2})/.exec(band); return m ? Number(m[1]) : 0; };
   return patterns
-    .map((p) => ({ p, key: p.dow * 24 + hourOf(p.time_band), v: scalarOf(p.value) }))
-    .filter((x) => x.v !== null)
-    .sort((a, b) => ((a.key - nowKey + 168) % 168) - ((b.key - nowKey + 168) % 168))
+    .map((p) => ({ p, inHours: (p.dow * 24 + hourOf(p.time_band) - nowKey + 168) % 168, value: claimValueWord(p.claim_family, p.value) }))
+    .filter((x) => x.value !== null)
+    .sort((a, b) => a.inHours - b.inHours)
     .slice(0, max)
-    .map(({ p, v }) => `${DOW[p.dow] ?? '?'} ${String(hourOf(p.time_band)).padStart(2, '0')}:00 — ${p.claim_family.replace(/\./g, ' ')} usually ${v}${p.band ? ` (${p.band} confidence)` : ''}`);
+    .map(({ p, inHours, value }) => { const at = hourFrom(now, inHours); const line = { dayName: isWeekday(p.dow) ? formatDate(at, { weekday: 'short' }) : '?', clock: formatClock(at), claim: claimName(p.claim_family), value: value ?? '' }; return p.band ? tr('intel.usuallyConfidence', { ...line, band: bandWord(p.band) }) : tr('intel.usually', line); });
 }
 
 // ── SEN-F07 ──────────────────────────────────────────────────────────────────
@@ -167,7 +167,7 @@ export async function fetchPlaceOpportunity(placeId: string): Promise<Read<Oppor
   const call = await liveRequest<any>('GET', `/api/intel/opportunities?${new URLSearchParams({ subjectIds: placeId, surface: 'compass' }).toString()}`);
   if (call.kind !== 'ok') return fail(call);
   const b = call.body;
-  if (!Array.isArray(b.opportunities) || !Array.isArray(b.refusals)) return unreadable(call.status, 'opportunities');
+  if (!Array.isArray(b.opportunities) || !Array.isArray(b.refusals)) return unreadable(call.status, tr('intel.unreadableOpportunities'));
   const o = b.opportunities.find((x: any) => x?.subjectId === placeId);
   if (o) return { state: 'ok', value: { found: true, opportunity: { kind: String(o.kind), decision: o.decision ?? null, reachable: o.reachable ?? null, validUntil: o.window?.expiresAt ?? null } } };
   const r = b.refusals.find((x: any) => x?.subjectId === placeId);
@@ -175,13 +175,13 @@ export async function fetchPlaceOpportunity(placeId: string): Promise<Read<Oppor
 }
 
 export const OPPORTUNITY_WORDS: Record<string, string> = {
-  go_now: 'Worth going now', switch_now: 'Worth switching to now', return_window: 'Worth going back to', opening_window: 'Opening up soon',
+  go_now: tr('intel.worthGoingNow'), switch_now: tr('intel.worthSwitchingToNow'), return_window: tr('intel.worthGoingBackTo'), opening_window: tr('intel.openingUpSoon'),
 };
 export const OPPORTUNITY_REFUSAL_WORDS: Record<string, string> = {
-  live_intelligence_unavailable: "Can't check for a live opportunity here right now — live intelligence couldn't be read.",
-  no_opportunity: 'No live opportunity here right now.',
-  safety_suppressed: 'Not offered here right now, for safety reasons.',
-  not_in_world_context: "This place isn't one Compass can read live.",
+  live_intelligence_unavailable: tr('intel.cantCheckLiveOpportunityHereRightNow'),
+  no_opportunity: tr('intel.noLiveOpportunityHereRightNow'),
+  safety_suppressed: tr('intel.notOfferedHereRightNowSafetyReasons'),
+  not_in_world_context: tr('intel.thisPlaceIsntOneCompassCanRead'),
 };
 
 export interface SessionView { sessionId: string; subjectId: string; kind: string; openedAt: string; expiresAt: string }
@@ -194,7 +194,7 @@ function toSession(e: any): SessionView | null {
 export async function fetchOpenSession(): Promise<Read<SessionView | null>> {
   const call = await liveRequest<any>('GET', '/api/intel/experience-sessions/open');
   if (call.kind !== 'ok') return fail(call);
-  if (call.body.refusal) return { state: 'failed', call: { kind: 'unavailable', status: call.status, detail: `your open session could not be read (${call.body.refusal})` } };
+  if (call.body.refusal) return { state: 'failed', call: { kind: 'unavailable', status: call.status, detail: tr('intel.yourOpenSessionCouldNotRead', { refusal: call.body.refusal }) } };
   return { state: 'ok', value: toSession(call.body.session) };
 }
 
@@ -210,32 +210,43 @@ export async function startSessionFromOpportunity(placeId: string): Promise<Sess
   const call = await liveRequest<any>('POST', '/api/intel/experience-sessions/from-opportunity', { subjectId: placeId, surface: 'place' });
   if (call.kind !== 'ok') return writeFailure(call);
   const s = toSession(call.body.session);
-  return s ? { ok: true, value: s } : { ok: false, refusal: 'unavailable', detail: 'unreadable session' };
+  return s ? { ok: true, value: s } : { ok: false, refusal: 'unavailable', detail: tr('intel.unreadableSession') };
 }
 
 export const SESSION_OUTCOMES = [
-  { key: 'better', label: 'Better than expected' },
-  { key: 'same', label: 'As expected' },
-  { key: 'worse', label: 'Worse' },
-  { key: 'could_not_enter', label: "Couldn't get in" },
-  { key: 'did_not_go', label: "Didn't go" },
+  { key: 'better', label: tr('intel.betterThanExpected') },
+  { key: 'same', label: tr('intel.asExpected') },
+  { key: 'worse', label: tr('intel.worse') },
+  { key: 'could_not_enter', label: tr('intel.couldntGetIn') },
+  { key: 'did_not_go', label: tr('intel.didntGo') },
 ] as const;
 
 export async function closeSession(sessionId: string, outcome: string): Promise<SessionWrite<{ calibrated: boolean }>> {
   const call = await liveRequest<any>('POST', `/api/intel/experience-sessions/${encodeURIComponent(sessionId)}/close`, { outcome, surface: 'place' });
   if (call.kind !== 'ok') return writeFailure(call);
-  if (call.body.state !== 'closed') return { ok: false, refusal: 'unavailable', detail: 'the server did not confirm the close' };
+  if (call.body.state !== 'closed') return { ok: false, refusal: 'unavailable', detail: tr('intel.theServerDidNotConfirmClose') };
   return { ok: true, value: { calibrated: call.body.calibrated === true } };
 }
 
 export const SESSION_REFUSAL_WORDS: Record<string, string> = {
-  already_open: 'You already have an open session — report how that one went first.',
-  subject_not_actionable: 'Compass has no live opportunity here to act on.',
-  live_intelligence_unavailable: "Live intelligence couldn't be read, so no session was opened.",
-  no_opportunity: 'No live opportunity here right now, so no session was opened.',
-  safety_suppressed: 'Not offered here right now, for safety reasons.',
-  expired: 'That session has already ended — outcomes are only taken during it.',
-  already_closed: 'That session is already closed.',
-  feature_disabled: "Sessions aren't switched on in this build.",
-  unavailable: "Couldn't reach Portava — nothing was changed.",
+  already_open: tr('intel.youAlreadyHaveOpenSessionReportHow'),
+  subject_not_actionable: tr('intel.compassHasNoLiveOpportunityHereAct'),
+  live_intelligence_unavailable: tr('intel.liveIntelligenceCouldntReadSoNoSession'),
+  no_opportunity: tr('intel.noLiveOpportunityHereRightNowSo'),
+  safety_suppressed: tr('intel.notOfferedHereRightNowSafetyReasons'),
+  expired: tr('intel.thatSessionHasAlreadyEndedOutcomesOnly'),
+  already_closed: tr('intel.thatSessionAlreadyClosed'),
+  feature_disabled: tr('intel.sessionsArentSwitchedBuild'),
+  unavailable: tr('intel.couldntReachPortavaNothingChanged'),
 };
+
+/** A pattern names its weekday and hour in UTC. This is the next such hour as a moment, to be read on the phone's clock. */
+const hourFrom = (now: Date, inHours: number): Date => new Date((Math.floor(now.getTime() / 3_600_000) + inHours) * 3_600_000);
+
+/** What a claim says, the way it stands inside a line: "busy", "10–20 min". Null when it holds nothing to show. */
+export function claimValueWord(claimType: string, value: unknown): string | null {
+  const scalar = scalarOf(value);
+  if (scalar === null || typeof (value as { minMinutes?: unknown }).minMinutes !== 'number') return scalar && valueWord(claimType, scalar);
+  const wait = formatClaimValue('queue.wait', value);
+  return wait.charAt(0).toLowerCase() + wait.slice(1);
+}

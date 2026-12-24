@@ -25,9 +25,9 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import { X, Star, RefreshCw, Video as VideoIcon, GripVertical, ArrowLeft, ArrowRight } from 'lucide-react-native';
+import { X, Star, RefreshCw, Video as VideoIcon, GripVertical } from 'lucide-react-native'; import { ArrowLeft, ArrowRight } from '../icons/directional.tsx';
 import { color, space, radius, type as t, icon } from '../../theme/tokens.ts';
-import type { UseMediaComposerReturn, MediaItem } from '../../hooks/useMediaComposer.ts';
+import type { UseMediaComposerReturn, MediaItem } from '../../hooks/useMediaComposer.ts'; import { readingSign } from '../../i18n/direction.ts'; import { tr, isRTL } from '../../i18n/index.ts';
 
 // ---------------------------------------------------------------------------
 // Props
@@ -134,7 +134,7 @@ function MediaCardContent({
               onPress={onCancel}
               hitSlop={8}
               testID={`cancel-media-${item.id}`}
-              accessibilityLabel="Cancel upload"
+              accessibilityLabel={tr('media.cancelUpload')}
             >
               <X size={10} color="#fff" />
             </Pressable>
@@ -151,22 +151,22 @@ function MediaCardContent({
                 style={s.retryBtn}
                 onPress={onRemove}
                 hitSlop={8}
-                accessibilityLabel="Remove unsupported file"
+                accessibilityLabel={tr('media.removeUnsupportedFile')}
               >
                 <X size={14} color="#fff" />
-                <Text style={s.retryText}>Remove</Text>
+                <Text style={s.retryText}>{tr('common.remove')}</Text>
               </Pressable>
             ) : (
               <Pressable style={s.retryBtn} onPress={onRetry} hitSlop={8} testID={`retry-media-${item.id}`}>
                 <RefreshCw size={14} color="#fff" />
-                <Text style={s.retryText}>Retry</Text>
+                <Text style={s.retryText}>{tr('common.retry')}</Text>
               </Pressable>
             )}
           </View>
         )}
 
         {/* Remove button */}
-        <Pressable accessibilityRole="button" accessibilityLabel="Remove attachment" style={s.removeBtn} onPress={onRemove} hitSlop={8} testID={`remove-media-${item.id}`}>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('media.removeAttachment')} style={s.removeBtn} onPress={onRemove} hitSlop={8} testID={`remove-media-${item.id}`}>
           <X size={12} color="#fff" />
         </Pressable>
 
@@ -177,7 +177,7 @@ function MediaCardContent({
             onPress={onCoverPress}
             hitSlop={8}
             testID={`cover-media-${item.id}`}
-            accessibilityLabel={item.isCover ? 'Cover photo' : 'Set as cover'}
+            accessibilityLabel={item.isCover ? tr('media.coverPhoto') : tr('media.setAsCover')}
           >
             <Star
               size={12}
@@ -199,7 +199,7 @@ function MediaCardContent({
       {showAltText && (
         <TextInput
           style={s.altTextInput}
-          placeholder="Alt text…"
+          placeholder={tr('media.altText')}
           placeholderTextColor={color.faint}
           value={item.altText}
           onChangeText={onAltTextChange}
@@ -224,7 +224,7 @@ function MoveControls({ id, index, total, earlier, later, dragging = false }: {
   id: string; index: number; total: number; earlier: () => void; later: () => void; dragging?: boolean;
 }) {
   if (total < 2) return null;
-  const value = { text: `Attachment ${index + 1} of ${total}` };
+  const value = { text: tr('media.attachmentOf', { index: index + 1, total }) };
   return (
     <View style={s.reorderRow}>
       {(['earlier', 'later'] as const).map(direction => {
@@ -233,7 +233,7 @@ function MoveControls({ id, index, total, earlier, later, dragging = false }: {
         const Icon = before ? ArrowLeft : ArrowRight;
         return (
           <Pressable key={direction} testID={`move-${direction}-${id}`}
-            accessibilityRole="button" accessibilityLabel={before ? 'Move earlier' : 'Move later'}
+            accessibilityRole="button" accessibilityLabel={before ? tr('media.moveEarlier') : tr('media.moveLater')}
             accessibilityValue={value} accessibilityState={{ disabled }} disabled={disabled}
             onPress={before ? earlier : later} style={[s.reorderBtn, disabled && s.reorderBtnDisabled]}>
             <Icon size={18} color={disabled ? color.faint : color.mute} />
@@ -333,7 +333,7 @@ function DraggableMediaCard({
   onDragStart: (fromIndex: number) => void;
   onDragEnd: (fromIndex: number, toIndex: number) => void;
 }) {
-  const isActive = activeIndex === index;
+  const isActive = activeIndex === index; const sign = readingSign(); // read here: the worklets below cannot ask
 
   const animStyle = useAnimatedStyle(() => {
     if (drag.fromIndex.value === index) {
@@ -366,7 +366,7 @@ function DraggableMediaCard({
         'worklet';
         const from = drag.fromIndex.value;
         if (from >= 0) {
-          const steps = Math.round(drag.offsetX.value / CARD_STEP);
+          const steps = Math.round((drag.offsetX.value * sign) / CARD_STEP);
           const to = Math.max(0, Math.min(totalCount - 1, from + steps));
           drag.fromIndex.value = -1;
           drag.offsetX.value = withSpring(0, { duration: 200 });
@@ -461,7 +461,7 @@ function DraggableTray({
   const handleDragStart = (idx: number) => {
     setActiveIndex(idx);
     // Disable scroll during drag by scrolling to current position
-    scrollRef.current?.scrollTo({ animated: false });
+    if (!isRTL()) scrollRef.current?.scrollTo({ animated: false }); // x counts from the left: right to left this would jump to the last card
   };
 
   const handleDragEnd = (from: number, to: number) => {
@@ -603,7 +603,7 @@ const s = StyleSheet.create({
   videoOverlay: {
     position: 'absolute',
     bottom: 4,
-    left: 4,
+    start: 4,
     backgroundColor: 'rgba(0,0,0,0.5)',
     borderRadius: 4,
     padding: 2,
@@ -661,7 +661,7 @@ const s = StyleSheet.create({
   removeBtn: {
     position: 'absolute',
     top: 4,
-    right: 4,
+    end: 4,
     width: icon.s20, height: icon.s20,
     borderRadius: icon.s20 / 2,
     backgroundColor: 'rgba(0,0,0,0.55)',
@@ -671,7 +671,7 @@ const s = StyleSheet.create({
   coverBtn: {
     position: 'absolute',
     top: 4,
-    left: 4,
+    start: 4,
     width: icon.s20, height: icon.s20,
     borderRadius: icon.s20 / 2,
     backgroundColor: 'rgba(0,0,0,0.35)',

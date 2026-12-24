@@ -12,7 +12,7 @@
  * so a retry after an unreachable kernel re-sends THAT proposal and cannot
  * create it twice.
  */
-import { intentKey } from '../shared/tripApi.ts';
+import { intentKey } from '../shared/tripApi.ts'; import { tr } from '../../../i18n/index.ts';
 import type { TripCommandRequest, TripCommandResult } from '../../../services/tripCommands.ts';
 import { proposalCommand, PROPOSAL_TITLE_MAX, PROPOSAL_TEXT_MAX, type ProposalInput } from './tripProposalPayloads.ts';
 
@@ -34,11 +34,11 @@ export type ProposalResult =
   | { state: 'unavailable'; detail: string };
 
 const REFUSAL_TEXT: Record<string, string> = {
-  TRIP_AUTH_NOT_CREW: 'only the trip crew can propose a change',
-  TRIP_COMMAND_MALFORMED: "the trip didn't accept that proposal",
-  LOCAL_INVALID: 'pick one of the offered options',
-  LOCAL_NO_TITLE: 'say what you are proposing',
-  LOCAL_TOO_LONG: `keep the proposal under ${PROPOSAL_TITLE_MAX} characters and each note under ${PROPOSAL_TEXT_MAX}`,
+  TRIP_AUTH_NOT_CREW: tr('tripPayments.onlyCrewCanPropose'),
+  TRIP_COMMAND_MALFORMED: tr('tripPayments.proposalNotAccepted'),
+  LOCAL_INVALID: tr('tripPayments.pickOneOfferedOptions'),
+  LOCAL_NO_TITLE: tr('tripPayments.sayWhatYouPropose'),
+  LOCAL_TOO_LONG: tr('tripPayments.keepProposalShort', { titleMax: PROPOSAL_TITLE_MAX, noteMax: PROPOSAL_TEXT_MAX }),
 };
 
 function toResult(r: TripCommandResult): ProposalResult {

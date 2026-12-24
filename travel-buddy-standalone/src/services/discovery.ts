@@ -7,7 +7,7 @@ import type { DiscoveryEventPost } from '../types/discovery.ts';
 import { openDiscoveryLease, currentDiscoveryScope, isCurrentDiscoveryRequest, viewerKeyForToken, isCurrentDiscoveryScope, isLeaseViewerCurrent, onDiscoveryScopeChange, VIEWER_CHANGED_ERROR, type DiscoveryLease, type DiscoveryScope } from './discoveryViewerScope.ts';
 import { stampCandidateReceipt } from '../features/discovery/candidateProjection.ts';
 import { placeLiveAnchorOf, liveCoordParam, type PlaceLiveAnchor } from '../features/discovery/placeLiveAnchor.ts';
-import { requestDeadline } from '../lib/requestDeadline.ts';
+import { requestDeadline } from '../lib/requestDeadline.ts'; import { tr } from '../i18n/index.ts';
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
 function privateRead(token: string | null, signal?: AbortSignal): RequestInit & { cache: 'no-store' } {
@@ -145,7 +145,7 @@ export interface DiscoveryPlace {
   /** Bare public.places uuid for canonical rows — opens /place/<uuid> (living page + Quick Signal). */
   canonicalPlaceId?: string | null;
   name: string;
-  category: string;
+  category: string; /** Translations of type, category and tags (features/discovery/placeWords.ts). */ words?: Record<string, string>;
   type: string | null;
   description: string | null;
   distanceKm: number | null;
@@ -265,14 +265,14 @@ export type DiscoveryIntentMode = (typeof DISCOVERY_INTENT_MODES)[number];
 
 /** The spec's mode names, verbatim (the server's `INTENT_MODE_LABELS`). Owner-overrulable copy. */
 export const DISCOVERY_INTENT_MODE_LABELS: Readonly<Record<DiscoveryIntentMode, string>> = Object.freeze({
-  right_now: 'Right Now',
-  tonight: 'Tonight',
-  explore: 'Explore',
-  quiet: 'Quiet',
-  social: 'Social',
-  high_energy: 'High Energy',
-  nearby: 'Nearby',
-  trip: 'Trip',
+  right_now: tr('discovery.rightNow'),
+  tonight: tr('discovery.tonight'),
+  explore: tr('discovery.modeExplore'),
+  quiet: tr('discovery.modeQuiet'),
+  social: tr('discovery.modeSocial'),
+  high_energy: tr('discovery.highEnergy'),
+  nearby: tr('discovery.nearby'),
+  trip: tr('discovery.trip'),
 });
 
 /** The server capability the selector waits for. Unknown / unreadable ⇒ off (FeatureFlagsContext is fail-soft). */
@@ -460,7 +460,7 @@ export interface CommunityPlaceItem {
     handle: string | null;
   } | null;
   savedCount: number;
-  tag: string | null;
+  tag: string | null; /** Translations of tag and category. */ words?: Record<string, string>;
   note: string | null;
   rating: number | null;
   source: string;
@@ -492,7 +492,7 @@ export async function getCommunityPlaces(
   sortBy?: string | null,
 ): Promise<{ ok: true; data: CommunityDiscoveryResult; scope?: DiscoveryScope; cacheable?: boolean } | { ok: false; error: string }> {
   const base = apiBase();
-  if (!base) return { ok: false, error: 'API not configured' };
+  if (!base) return { ok: false, error: tr('discovery.apiNotConfigured') };
 
   const params = new URLSearchParams({ city, type, limit: String(limit) });
   if (sortBy) params.set('sortBy', sortBy);
@@ -510,7 +510,7 @@ export async function getCommunityPlaces(
     );
     return communityForLease(lease, withParsedRefusal<CommunityDiscoveryResult>(await deadline.wait(() => res.json())), cacheable);
   } catch {
-    return { ok: false, error: deadline.signal.aborted ? 'Places took too long to load. Try again.' : 'Network error — check your connection' };
+    return { ok: false, error: deadline.signal.aborted ? tr('discovery.placesTookTooLongLoadTryAgain') : tr('discovery.networkErrorCheckConnection') };
   } finally { deadline.dispose(); }
 }
 
@@ -542,10 +542,10 @@ export async function submitCommunityPlace(
   payload: SubmitPlacePayload,
 ): Promise<SubmitPlaceResult | { ok: false; error: string }> {
   const base = apiBase();
-  if (!base) return { ok: false, error: 'API not configured' };
+  if (!base) return { ok: false, error: tr('discovery.apiNotConfigured') };
 
   const token = await freshToken();
-  if (!token) return { ok: false, error: 'Not signed in' };
+  if (!token) return { ok: false, error: tr('discovery.notSignedIn') };
 
   try {
     const res = await fetch(`${base}/api/discovery/community`, {
@@ -563,7 +563,7 @@ export async function submitCommunityPlace(
     }
     return obj as unknown as SubmitPlaceResult;
   } catch {
-    return { ok: false, error: 'Network error — check your connection' };
+    return { ok: false, error: tr('discovery.networkErrorCheckConnection') };
   }
 }
 
@@ -571,12 +571,12 @@ export async function saveCommunityPlace(
   placeId: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const base = apiBase();
-  if (!base) return { ok: false, error: 'API not configured' };
+  if (!base) return { ok: false, error: tr('discovery.apiNotConfigured') };
 
   const scope = currentDiscoveryScope();
   const token = await freshToken();
   if (!isCurrentDiscoveryRequest(scope, token)) return { ok: false, error: VIEWER_CHANGED_ERROR };
-  if (!token) return { ok: false, error: 'Not signed in' };
+  if (!token) return { ok: false, error: tr('discovery.notSignedIn') };
 
   try {
     const res = await fetch(`${base}/api/discovery/community/${placeId}/save`, {
@@ -586,10 +586,10 @@ export async function saveCommunityPlace(
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
     const body = await res.json().catch(() => null);
     if (!isCurrentDiscoveryRequest(scope, token)) return { ok: false, error: VIEWER_CHANGED_ERROR };
-    if (typeof body !== 'object' || body === null || !('ok' in body) || body.ok !== true || !('placeId' in body) || body.placeId !== placeId) return { ok: false, error: 'This place could not be saved. Try again.' };
+    if (typeof body !== 'object' || body === null || !('ok' in body) || body.ok !== true || !('placeId' in body) || body.placeId !== placeId) return { ok: false, error: tr('discovery.thisPlaceCouldNotSavedTryAgain') };
     return { ok: true };
   } catch {
-    return { ok: false, error: 'Network error — check your connection' };
+    return { ok: false, error: tr('discovery.networkErrorCheckConnection') };
   }
 }
 
@@ -662,10 +662,10 @@ export async function reportCommunityPlace(
   notes?: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const base = apiBase();
-  if (!base) return { ok: false, error: 'API not configured' };
+  if (!base) return { ok: false, error: tr('discovery.apiNotConfigured') };
 
   const token = await freshToken();
-  if (!token) return { ok: false, error: 'Not signed in' };
+  if (!token) return { ok: false, error: tr('discovery.notSignedIn') };
 
   try {
     const res = await fetch(`${base}/api/discovery/community/${placeId}/report`, {
@@ -676,7 +676,7 @@ export async function reportCommunityPlace(
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
     return { ok: true };
   } catch {
-    return { ok: false, error: 'Network error — check your connection' };
+    return { ok: false, error: tr('discovery.networkErrorCheckConnection') };
   }
 }
 
@@ -782,7 +782,7 @@ export async function getDiscoveryPlaces(
   walk?: string,
 ): Promise<{ ok: true; data: DiscoveryResult } | { ok: false; error: string; restart?: boolean }> {
   const base = apiBase();
-  if (!base) return { ok: false, error: 'API not configured' };
+  if (!base) return { ok: false, error: tr('discovery.apiNotConfigured') };
 
   const params = new URLSearchParams({
     destination: searchCityName(destination),
@@ -819,7 +819,7 @@ export async function getDiscoveryPlaces(
         _CLIENT_CACHE.delete(_discoveryCacheKey(destination, category, filters.radiusKm, 1, filters.intentMode,
           { ...filters, contextMode, ageFilter, customMinAge, customMaxAge, lat, lng, userLat, userLng }));
       }
-      return { ok: false as const, restart: true, error: 'Available places changed. Refresh to see the latest list.' };
+      return { ok: false as const, restart: true, error: tr('discovery.availablePlacesChangedRefreshSeeLatest') };
     };
     const init: RequestInit & { cache: 'no-store' } = { ...lease.init, cache: 'no-store', signal: deadline.signal };
     const res = await deadline.wait(() => fetch(`${base}/api/discovery?${params}`, init));
@@ -867,7 +867,7 @@ export async function getDiscoveryPlaces(
     }
     return { ok: true, data };
   } catch {
-    return { ok: false, error: deadline.signal.aborted ? 'Places took too long to load. Try again.' : 'Network error — check your connection' };
+    return { ok: false, error: deadline.signal.aborted ? tr('discovery.placesTookTooLongLoadTryAgain') : tr('discovery.networkErrorCheckConnection') };
   } finally { deadline.dispose(); }
 }
 
@@ -1049,7 +1049,7 @@ export async function getDiscoveryFeed(
   opts: DiscoveryFeedOptions,
 ): Promise<{ ok: true; data: DiscoveryFeedResult } | { ok: false; error: string }> {
   const base = apiBase();
-  if (!base) return { ok: false, error: 'API not configured' };
+  if (!base) return { ok: false, error: tr('discovery.apiNotConfigured') };
 
   const { destination, lat, lng, radiusKm, categories, limit, cursor, includePlaces, includeEvents } = opts;
   if (!destination && (lat == null || lng == null)) {
@@ -1096,7 +1096,7 @@ export async function getDiscoveryFeed(
       },
     };
   } catch (err) {
-    return { ok: false, error: (err as { name?: unknown } | null)?.name === 'AbortError' ? 'timeout' : 'Network error — check your connection' };
+    return { ok: false, error: (err as { name?: unknown } | null)?.name === 'AbortError' ? 'timeout' : tr('discovery.networkErrorCheckConnection') };
   } finally { clearTimeout(feedTimer); }
 }
 
@@ -1111,11 +1111,11 @@ export async function recordAlreadyKnown(
   placeId: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const base = apiBase();
-  if (!base) return { ok: false, error: 'API not configured' };
+  if (!base) return { ok: false, error: tr('discovery.apiNotConfigured') };
   if (!placeId) return { ok: false, error: 'placeId is required' };
 
   const token = await freshToken();
-  if (!token) return { ok: false, error: 'Not signed in' };
+  if (!token) return { ok: false, error: tr('discovery.notSignedIn') };
 
   try {
     const res = await fetch(`${base}/api/discovery/already-known`, {
@@ -1126,7 +1126,7 @@ export async function recordAlreadyKnown(
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
     return { ok: true };
   } catch {
-    return { ok: false, error: 'Network error — check your connection' };
+    return { ok: false, error: tr('discovery.networkErrorCheckConnection') };
   }
 }
 
@@ -1223,11 +1223,11 @@ export async function searchUnified(
   },
 ): Promise<{ ok: true; data: UnifiedSearchResponse } | { ok: false; error: string }> {
   const base = apiBase();
-  if (!base) return { ok: false, error: 'API not configured' };
+  if (!base) return { ok: false, error: tr('discovery.apiNotConfigured') };
 
   const scope = currentDiscoveryScope();
   const token = await freshToken();
-  if (!token || !isCurrentDiscoveryRequest(scope, token)) return { ok: false, error: 'Not signed in' };
+  if (!token || !isCurrentDiscoveryRequest(scope, token)) return { ok: false, error: tr('discovery.notSignedIn') };
 
   const params = new URLSearchParams({ q: query, type });
   if (cursor)        params.set('cursor', cursor);
@@ -1264,7 +1264,7 @@ export async function searchUnified(
     postSearchSignal(query, { city: opts?.city ?? null });
     return { ok: true, data };
   } catch {
-    return { ok: false, error: 'Network error — check your connection' };
+    return { ok: false, error: tr('discovery.networkErrorCheckConnection') };
   }
 }
 
@@ -1291,10 +1291,10 @@ export async function getSearchSuggestions(
   | { ok: false; aborted: boolean; error: string }
 > {
   const base = apiBase();
-  if (!base) return { ok: false, aborted: false, error: 'API not configured' };
+  if (!base) return { ok: false, aborted: false, error: tr('discovery.apiNotConfigured') };
   const scope = currentDiscoveryScope();
   const token = await freshToken();
-  if (!token || !isCurrentDiscoveryRequest(scope, token)) return { ok: false, aborted: false, error: 'Not signed in' };
+  if (!token || !isCurrentDiscoveryRequest(scope, token)) return { ok: false, aborted: false, error: tr('discovery.notSignedIn') };
 
   const params = new URLSearchParams({ q: query });
   if (opts?.lat != null) params.set('lat', String(opts.lat));
@@ -1319,7 +1319,7 @@ export async function getSearchSuggestions(
     };
   } catch (e) {
     const aborted = e instanceof Error && e.name === 'AbortError';
-    return { ok: false, aborted, error: 'Network error' };
+    return { ok: false, aborted, error: tr('common.networkError') };
   }
 }
 
@@ -1477,7 +1477,7 @@ function communityForLease(
   cacheable: boolean,
 ): { ok: true; data: CommunityDiscoveryResult; scope: DiscoveryScope; cacheable: boolean } | { ok: false; error: string } {
   if (!isLeaseViewerCurrent(lease)) return { ok: false, error: VIEWER_CHANGED_ERROR };
-  if (!isCurrentDiscoveryScope(lease.scope)) return { ok: false, error: 'Discovery permissions changed while this loaded.' };
+  if (!isCurrentDiscoveryScope(lease.scope)) return { ok: false, error: tr('discovery.discoveryPermissionsChangedWhileLoaded') };
   return { ok: true, data, scope: lease.scope, cacheable };
 }
 

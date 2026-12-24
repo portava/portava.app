@@ -20,7 +20,7 @@
  * reports `feature_disabled` and the screen says which.
  */
 import { isSupabaseConfigured } from '../../lib/supabase.ts';
-import { freshToken as freshApiToken } from '../../services/apiToken.ts';
+import { freshToken as freshApiToken } from '../../services/apiToken.ts'; import { tr } from '../../i18n/index.ts';
 
 export type HighlightLifetimeClass = 'LIVE' | 'DAY' | 'TRIP' | 'SEASONAL' | 'PERMANENT';
 
@@ -51,10 +51,10 @@ function apiBase(): string {
 
 async function request<T>(path: string, method: string): Promise<LifetimeResult<T>> {
   if (!isSupabaseConfigured || !apiBase()) {
-    return { ok: false, kind: 'unavailable', detail: 'Backend not configured' };
+    return { ok: false, kind: 'unavailable', detail: tr('stories.backendNotConfigured') };
   }
   const token = await freshApiToken();
-  if (!token) return { ok: false, kind: 'unauthenticated', detail: 'Not signed in' };
+  if (!token) return { ok: false, kind: 'unauthenticated', detail: tr('stories.notSignedIn') };
   try {
     const res = await fetch(`${apiBase()}${path}`, {
       method,
@@ -65,12 +65,12 @@ async function request<T>(path: string, method: string): Promise<LifetimeResult<
     // `feature_disabled` is PERMANENT on this deployment and must not be
     // offered a retry; everything else is transient or the caller's fault.
     if (body?.error === 'feature_disabled') {
-      return { ok: false, kind: 'not_available', detail: body?.message ?? 'Not available on this version.' };
+      return { ok: false, kind: 'not_available', detail: body?.message ?? tr('stories.notAvailableVersion') };
     }
-    if (res.status === 404) return { ok: false, kind: 'not_found', detail: body?.message ?? 'Highlight not found' };
+    if (res.status === 404) return { ok: false, kind: 'not_found', detail: body?.message ?? tr('stories.highlightNotFound') };
     return { ok: false, kind: 'unavailable', detail: body?.message ?? `API ${res.status}` };
   } catch (e) {
-    return { ok: false, kind: 'unavailable', detail: e instanceof Error ? e.message : 'Unknown error' };
+    return { ok: false, kind: 'unavailable', detail: e instanceof Error ? e.message : tr('stories.unknownError') };
   }
 }
 

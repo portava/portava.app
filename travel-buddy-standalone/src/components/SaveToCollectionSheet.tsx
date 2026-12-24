@@ -18,7 +18,7 @@ import { color, space, radius, type as t, shadow } from '../theme/tokens.ts';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
-import { onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts';
+import { onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts'; import { tr, withoutMarks } from '../i18n/index.ts'; import { collectionName } from '../lib/collectionName.ts';
 
 interface SaveToCollectionSheetProps {
   visible: boolean;
@@ -35,7 +35,7 @@ interface SaveToCollectionSheetProps {
   savedPlace?: { collectionIds: string[]; fileInto: (collectionId: string) => Promise<boolean> };
 }
 
-const SUGGESTED_NAMES = ['Food', 'Nightlife', 'Beaches', 'Hidden Gems', 'Future Trips'];
+const SUGGESTED_NAMES = [tr('posts.food'), tr('posts.nightlife'), tr('posts.beaches'), tr('posts.hiddenGems'), tr('posts.futureTrips')].map(withoutMarks); // stored as names
 
 export function SaveToCollectionSheet({
   visible,
@@ -132,7 +132,7 @@ export function SaveToCollectionSheet({
   const finishSave = (col: Collection) => {
     setSavedCollectionIds((ids) => [...new Set([...ids, col.id])]);
     setCollections((cols) => cols.map((c) => c.id === col.id ? { ...c, itemCount: c.itemCount + 1 } : c));
-    setConfirmation(`Saved to “${col.name}”.`);
+    setConfirmation(tr('posts.savedTo', { name: collectionName(col) }));
     onSaved(col.id);
   };
 
@@ -146,15 +146,15 @@ export function SaveToCollectionSheet({
     try {
       const ok = savedPlace && col ? await savedPlace.fileInto(col.id) : await saveItem(entityType, entityId, col?.id);
       if (request !== generation.current || !owner.current?.isCurrent()) return;
-      if (!ok) { setError(col ? `Couldn't save to “${col.name}”. Please try again.` : "Couldn't save this item. Please try again."); return; }
+      if (!ok) { setError(col ? tr('posts.couldntSavePleaseTryAgain', { name: collectionName(col) }) : tr('posts.couldntSaveItemPleaseTryAgain')); return; }
       if (col) finishSave(col);
       else {
         setSavedForLater(true);
-        setConfirmation('Saved. You can add it to a collection anytime.');
+        setConfirmation(tr('posts.savedCanAddCollectionAnytime'));
         onSaved(null);
       }
     } catch {
-      if (request === generation.current) setError(col ? `Couldn't save to “${col.name}”. Please try again.` : "Couldn't save this item. Please try again.");
+      if (request === generation.current) setError(col ? tr('posts.couldntSavePleaseTryAgain', { name: collectionName(col) }) : tr('posts.couldntSaveItemPleaseTryAgain'));
     } finally {
       if (request === generation.current) { busy.current = false; setSaving(null); }
     }
@@ -172,7 +172,7 @@ export function SaveToCollectionSheet({
     try {
       const col = await createCollection(name);
       if (request !== generation.current || !owner.current?.isCurrent()) return;
-      if (!col) { setError(`Couldn't create “${name}”. Please try again.`); return; }
+      if (!col) { setError(tr('posts.couldntCreatePleaseTryAgain', { name })); return; }
       created = col;
       // Keep the created collection visible even if saving the item fails.
       setCollections((prev) => [...prev, col]);
@@ -180,12 +180,12 @@ export function SaveToCollectionSheet({
       setNewName('');
       const ok = savedPlace ? await savedPlace.fileInto(col.id) : await saveItem(entityType, entityId, col.id);
       if (request !== generation.current || !owner.current?.isCurrent()) return;
-      if (!ok) { setError(`Created “${col.name}” but couldn't save to it. Please try again.`); return; }
+      if (!ok) { setError(tr('posts.createdButCouldntSavePleaseTryAgain', { name: col.name })); return; }
       finishSave(col);
     } catch {
       if (request === generation.current) setError(created
-        ? `Created “${created.name}” but couldn't save to it. Please try again.`
-        : `Couldn't create “${name}”. Please try again.`);
+        ? tr('posts.createdButCouldntSavePleaseTryAgain', { name: created.name })
+        : tr('posts.couldntCreatePleaseTryAgain', { name }));
     } finally {
       if (request === generation.current) { busy.current = false; setCreateLoading(false); }
     }
@@ -201,12 +201,12 @@ export function SaveToCollectionSheet({
     try {
       const ok = await unsaveItem(entityType, entityId);
       if (request !== generation.current || !owner.current?.isCurrent()) return;
-      if (!ok) { setError("Couldn't remove this saved item. Please try again."); return; }
+      if (!ok) { setError(tr('posts.couldntRemoveSavedItemPleaseTryAgain')); return; }
       setSavedCollectionIds([]);
       setSavedForLater(false);
       onUnsaved?.();
     } catch {
-      if (request === generation.current) setError("Couldn't remove this saved item. Please try again.");
+      if (request === generation.current) setError(tr('posts.couldntRemoveSavedItemPleaseTryAgain'));
     } finally {
       if (request === generation.current) { busy.current = false; setRemoving(false); }
     }
@@ -221,8 +221,8 @@ export function SaveToCollectionSheet({
         <View style={s.handle} />
 
         <View style={s.header}>
-          <Text style={s.title}>Save to collections</Text>
-          <Pressable onPress={close} disabled={pending} hitSlop={8} accessibilityRole="button" accessibilityLabel="Close collections">
+          <Text style={s.title}>{tr('posts.saveToCollections')}</Text>
+          <Pressable onPress={close} disabled={pending} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr('posts.closeCollections')}>
             <X size={20} color={color.ink} />
           </Pressable>
         </View>
@@ -234,26 +234,26 @@ export function SaveToCollectionSheet({
             contentContainerStyle={s.list}
             keyboardShouldPersistTaps="handled"
           >
-            <Text style={s.helpText}>Choose a collection or create one. You can save to more than one.</Text>
+            <Text style={s.helpText}>{tr('posts.chooseCollectionCreateOneCanSaveMore')}</Text>
             {confirmation ? <Text style={s.helpText} accessibilityLiveRegion="polite">{confirmation}</Text> : null}
             {error ? (
               <Text style={s.errorText} accessibilityRole="alert" testID="save-to-collection-error">{error}</Text>
             ) : null}
             {/* A failed read is not "you have no collections": say so, and keep the new-collection row. */}
             {loadFailed ? (
-              <Pressable disabled={pending} onPress={() => void load()} accessibilityRole="button" accessibilityLabel="Try loading your collections again" testID="save-to-collection-load-error">
-                <Text style={s.errorText}>Your collections could not be loaded. Tap to try again.</Text>
+              <Pressable disabled={pending} onPress={() => void load()} accessibilityRole="button" accessibilityLabel={tr('posts.tryLoadingCollectionsAgain')} testID="save-to-collection-load-error">
+                <Text style={s.errorText}>{tr('posts.yourCollectionsCouldNotLoadedTapTry')}</Text>
               </Pressable>
             ) : null}
-            {statusFailed && !loadFailed ? <Pressable disabled={pending} onPress={() => void load()} accessibilityRole="button" accessibilityLabel="Try checking saved status again">
-              <Text style={s.errorText}>Your collections loaded, but we could not check where this item is saved. Tap to try again.</Text>
+            {statusFailed && !loadFailed ? <Pressable disabled={pending} onPress={() => void load()} accessibilityRole="button" accessibilityLabel={tr('posts.tryCheckingSavedStatusAgain')}>
+              <Text style={s.errorText}>{tr('posts.yourCollectionsLoadedButWeCouldNot')}</Text>
             </Pressable> : null}
             {!savedAnywhere && !loadFailed && !statusFailed ? (
-              <Pressable style={s.row} onPress={() => handlePick(null)} disabled={pending} accessibilityRole="button" accessibilityLabel="Save for later">
+              <Pressable style={s.row} onPress={() => handlePick(null)} disabled={pending} accessibilityRole="button" accessibilityLabel={tr('posts.saveForLater')}>
                 <View style={s.rowIcon}><Bookmark size={16} color={color.signal} /></View>
                 <View style={s.rowBody}>
-                  <Text style={s.rowName}>Save for later</Text>
-                  <Text style={s.rowMeta}>Choose a collection anytime</Text>
+                  <Text style={s.rowName}>{tr('posts.saveForLater')}</Text>
+                  <Text style={s.rowMeta}>{tr('posts.chooseACollectionAnytime')}</Text>
                 </View>
                 {saving === 'unfiled' ? <ActivityIndicator size="small" color={color.signal} /> : null}
               </Pressable>
@@ -265,15 +265,15 @@ export function SaveToCollectionSheet({
                 onPress={() => handlePick(col)}
                 disabled={pending || loadFailed || statusFailed || savedCollectionIds.includes(col.id)}
                 accessibilityRole="button"
-                accessibilityLabel={`${savedCollectionIds.includes(col.id) ? 'Saved to' : 'Save to'} ${col.name}`}
+                accessibilityLabel={savedCollectionIds.includes(col.id) ? tr('posts.savedToName', { name: collectionName(col) }) : tr('posts.saveToName', { name: collectionName(col) })}
                 accessibilityState={{ selected: savedCollectionIds.includes(col.id), disabled: pending || loadFailed || statusFailed || savedCollectionIds.includes(col.id) }}
               >
                 <View style={s.rowIcon}>
                   <Bookmark size={16} color={color.signal} />
                 </View>
                 <View style={s.rowBody}>
-                  <Text style={s.rowName}>{col.name}</Text>
-                  <Text style={s.rowMeta}>{col.itemCount} {col.itemCount === 1 ? 'item' : 'items'}</Text>
+                  <Text style={s.rowName}>{collectionName(col)}</Text>
+                  <Text style={s.rowMeta}>{tr('posts.items', { count: col.itemCount })}</Text>
                 </View>
                 {saving === col.id ? (
                   <ActivityIndicator size="small" color={color.signal} />
@@ -288,14 +288,14 @@ export function SaveToCollectionSheet({
                   style={s.createInput}
                   value={newName}
                   onChangeText={setNewName}
-                  placeholder="Collection name"
+                  placeholder={tr('posts.collectionName')}
                   placeholderTextColor={color.faint}
                   autoFocus
                   maxLength={120}
                   returnKeyType="done"
                   onSubmitEditing={() => { void handleCreate(); }}
                   editable={!pending}
-                  accessibilityLabel="Collection name"
+                  accessibilityLabel={tr('posts.collectionName')}
                 />
                 <View style={s.suggestRow}>
                   {SUGGESTED_NAMES.filter((n) => !collections.some((c) => c.name === n)).map((n) => (
@@ -311,18 +311,18 @@ export function SaveToCollectionSheet({
                     disabled={pending}
                     accessibilityRole="button"
                   >
-                    <Text style={s.cancelText}>Cancel</Text>
+                    <Text style={s.cancelText}>{tr('common.cancel')}</Text>
                   </Pressable>
                   <Pressable
                     style={[s.confirmBtn, (!newName.trim() || createLoading) && s.btnDisabled]}
                     onPress={() => { void handleCreate(); }}
                     disabled={!newName.trim() || pending}
                     accessibilityRole="button"
-                    accessibilityLabel="Create and save"
+                    accessibilityLabel={tr('posts.createAndSave')}
                   >
                     {createLoading
                       ? <ActivityIndicator size="small" color={color.onInk} />
-                      : <Text style={s.confirmText}>Create & Save</Text>
+                      : <Text style={s.confirmText}>{tr('posts.createSave')}</Text>
                     }
                   </Pressable>
                 </View>
@@ -333,19 +333,19 @@ export function SaveToCollectionSheet({
                 onPress={() => setCreating(true)}
                 disabled={pending}
                 accessibilityRole="button"
-                accessibilityLabel="New collection"
+                accessibilityLabel={tr('posts.newCollection')}
               >
                 <FolderPlus size={18} color={color.deep} />
-                <Text style={s.newText}>New collection</Text>
+                <Text style={s.newText}>{tr('posts.newCollection')}</Text>
               </Pressable>
             )}
             {savedAnywhere && onUnsaved ? (
-              <Pressable style={s.newRow} onPress={handleRemove} disabled={pending} accessibilityRole="button" accessibilityLabel="Remove from saved and all collections">
-                {removing ? <ActivityIndicator color={color.signal} /> : <Text style={s.newText}>Remove from saved and all collections</Text>}
+              <Pressable style={s.newRow} onPress={handleRemove} disabled={pending} accessibilityRole="button" accessibilityLabel={tr('posts.removeFromSavedAllCollections')}>
+                {removing ? <ActivityIndicator color={color.signal} /> : <Text style={s.newText}>{tr('posts.removeFromSavedAllCollections')}</Text>}
               </Pressable>
             ) : null}
-            <Pressable style={[s.confirmBtn, { flex: 0 }, pending && s.btnDisabled]} onPress={close} disabled={pending} accessibilityRole="button" accessibilityLabel="Done">
-              <Text style={s.confirmText}>Done</Text>
+            <Pressable style={[s.confirmBtn, { flex: 0 }, pending && s.btnDisabled]} onPress={close} disabled={pending} accessibilityRole="button" accessibilityLabel={tr('common.done')}>
+              <Text style={s.confirmText}>{tr('common.done')}</Text>
             </Pressable>
           </ScrollView>
         )}

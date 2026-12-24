@@ -114,7 +114,7 @@ router.post("/stamps/:userStampId/admire", asyncHandler(async (req, res) => {
     try {
       const { NotificationService } = await import("../services/notifications/NotificationService.js");
       const { NotificationRouter } = await import("../services/notifications/NotificationRouter.js");
-      const place = (await readStampPresenceView(sc, [stamp as any])).place(stamp as any); const label = stamp.title_override ?? place.city ?? place.country ?? (((stamp as any).stamp_definitions?.name as string | undefined) || "travel"); // H4: "admired your <city> stamp" only for an evidenced presence stamp
+      const place = (await readStampPresenceView(sc, [stamp as any])).place(stamp as any); const label = stamp.title_override ?? place.city ?? place.country ?? (((stamp as any).stamp_definitions?.name as string | undefined) || ""); // without any of these the notice says "your travel stamp" // H4: "admired your <city> stamp" only for an evidenced presence stamp
       const notifSvc = new NotificationService(sc);
       const notifRouter = new NotificationRouter(sc);
       const row = await notifSvc.create({

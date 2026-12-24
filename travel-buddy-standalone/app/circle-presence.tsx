@@ -50,7 +50,7 @@ import {
 
 import { useSession } from '../src/context/SessionContext';
 import { color, radius, type as t } from '../src/theme/tokens';
-import { usePlainBottomInset } from '../src/hooks/useBottomInset';
+import { usePlainBottomInset } from '../src/hooks/useBottomInset'; import { formatDate, tr } from '../src/i18n/index.ts';
 
 type ScreenState =
   | 'loading'
@@ -109,7 +109,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
 
   const contextType = params.contextType === 'event' ? ('event' as const) : ('trip' as const);
   const contextId = params.contextId ?? '';
-  const contextLabel = params.contextLabel ?? (contextType === 'trip' ? 'Trip Circle' : 'Event Circle');
+  const contextLabel = params.contextLabel ?? (contextType === 'trip' ? tr('circle.tripCircle') : tr('circle.eventCircle'));
   const contextEndDate = params.contextEndDate ?? null;
   const isHostParam = params.isHost === 'true';
 
@@ -237,7 +237,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
       if (screenState === 'sharing_off') {
         router.push('/profile/edit/location' as any);
       } else if (!contextId) {
-        showAlert('Unavailable', "This circle's settings can't be opened right now.");
+        showAlert(tr('circle.unavailable'), tr('circle.thisCirclesSettingsCantOpenedRightNow'));
       } else {
         router.push({
           pathname: '/circle-context-settings' as any,
@@ -246,7 +246,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
       }
     } catch (err) {
       console.error('[circle-presence] goToSettings navigation failed', err);
-      showAlert('Something went wrong', 'Could not open settings. Please try again.');
+      showAlert(tr('common.somethingWentWrong'), tr('circle.couldNotOpenSettingsPleaseTryAgain'));
     }
   }
 
@@ -269,10 +269,10 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
         <AppHeader variant="detail" title={contextLabel} onBack={() => router.back()} />
         <View style={g.center}>
           <AlertCircle size={40} color={color.faint} />
-          <Text style={g.stateTitle}>Couldn't load Circle.</Text>
-          <Text style={g.stateBody}>Check your connection and try again.</Text>
+          <Text style={g.stateTitle}>{tr('circle.couldntLoadCircle')}</Text>
+          <Text style={g.stateBody}>{tr('common.checkConnectionTryAgain')}</Text>
           <Pressable style={g.actionBtn} onPress={() => load()}>
-            <Text style={g.actionText}>Try again</Text>
+            <Text style={g.actionText}>{tr('common.tryAgain')}</Text>
           </Pressable>
         </View>
       </View>
@@ -285,9 +285,9 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
         <AppHeader variant="detail" title={contextLabel} onBack={() => router.back()} />
         <View style={g.center}>
           <Radio size={40} color={color.faint} />
-          <Text style={g.stateTitle}>Find Your Circle disabled.</Text>
+          <Text style={g.stateTitle}>{tr('circle.findYourCircleDisabled')}</Text>
           <Text style={g.stateBody}>
-            This feature isn't available yet. Check back later.
+            {tr('circle.thisFeatureIsntAvailableYetCheckBack')}
           </Text>
         </View>
       </View>
@@ -297,12 +297,12 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
   if (screenState === 'not_member') {
     const msg =
       contextType === 'trip'
-        ? 'You are not in this trip.'
-        : 'Your RSVP must be confirmed to view Event Circle.';
+        ? tr('circle.youNotTrip')
+        : tr('circle.yourRsvpMustConfirmedViewEventCircle');
     const body =
       contextType === 'trip'
-        ? "You need to be an accepted trip member to see who's sharing."
-        : 'Accept your invitation and RSVP going to join the Event Circle.';
+        ? tr('circle.youNeedAcceptedTripMemberSeeWhos')
+        : tr('circle.acceptInvitationRsvpGoingJoinEventCircle');
     return (
       <View style={g.screen}>
         <AppHeader variant="detail" title={contextLabel} onBack={() => router.back()} />
@@ -317,14 +317,14 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
   if (screenState === 'not_open') return <NotOpen title={contextLabel} onSafeReturn={onNeedHelp} goToSettings={goToSettings} />;
   if (screenState === 'ended') {
     const msg =
-      contextType === 'trip' ? 'This trip has ended.' : 'This event has ended.';
+      contextType === 'trip' ? tr('circle.thisTripHasEnded') : tr('circle.thisEventHasEnded');
     return (
       <View style={g.screen}>
         <AppHeader variant="detail" title={contextLabel} onBack={() => router.back()} />
         <View style={g.center}>
           <Radio size={40} color={color.faint} />
           <Text style={g.stateTitle}>{msg}</Text>
-          <Text style={g.stateBody}>Circle sharing is no longer active.</Text>
+          <Text style={g.stateBody}>{tr('circle.circleSharingNoLongerActive')}</Text>
         </View>
       </View>
     );
@@ -336,12 +336,12 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
         <AppHeader variant="detail" title={contextLabel} onBack={() => router.back()} />
         <View style={g.center}>
           <WifiOff size={40} color={color.faint} />
-          <Text style={g.stateTitle}>Find Your Circle is off.</Text>
+          <Text style={g.stateTitle}>{tr('circle.findCircleOff')}</Text>
           <Text style={g.stateBody}>
-            Turn on Circle sharing in settings to see who's around.
+            {tr('circle.turnCircleSharingSettingsSeeWhosAround')}
           </Text>
           <Pressable style={g.actionBtn} onPress={goToSettings}>
-            <Text style={g.actionText}>Open settings</Text>
+            <Text style={g.actionText}>{tr('common.openSettings2')}</Text>
           </Pressable>
         </View>
       </View>
@@ -376,7 +376,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
           lat: meetingPoint.lat!,
           lng: meetingPoint.lng!,
           label:
-            meetingPoint.venueLabel ?? meetingPoint.approximateLabel ?? 'Meeting point',
+            meetingPoint.venueLabel ?? meetingPoint.approximateLabel ?? tr('circle.meetingPoint'),
         }
       : null;
 
@@ -386,7 +386,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
       ? (() => {
           const d = new Date(contextEndDate);
           if (Number.isNaN(d.getTime())) return null;
-          return d.toLocaleDateString(undefined, {
+          return formatDate(d, {
             month: 'short',
             day: 'numeric',
             hour: '2-digit',
@@ -402,10 +402,10 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
         <View style={g.pauseBanner}>
           <Pause size={14} color={color.mute} />
           <Text style={g.pauseText}>
-            Sharing paused. Others can't see your status.
+            {tr('circle.sharingPausedOthersCantSeeStatus')}
           </Text>
           <Pressable onPress={goToSettings}>
-            <Text style={g.pauseLink}>Resume</Text>
+            <Text style={g.pauseLink}>{tr('circle.resume')}</Text>
           </Pressable>
         </View>
       )}
@@ -413,10 +413,10 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
         <View style={g.pauseBanner}>
           <Pause size={14} color={color.mute} />
           <Text style={g.pauseText}>
-            Sharing paused for this {contextType}.
+            {contextType === 'trip' ? tr('circle.sharingPausedForTrip') : tr('circle.sharingPausedForEvent')}
           </Text>
           <Pressable onPress={goToSettings}>
-            <Text style={g.pauseLink}>Resume</Text>
+            <Text style={g.pauseLink}>{tr('circle.resume')}</Text>
           </Pressable>
         </View>
       )}
@@ -425,7 +425,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
         <View style={g.locBanner}>
           <MapPin size={14} color={color.mute} />
           <Text style={g.locBannerText}>
-            Location permission is off — showing status only.
+            {tr('circle.locationPermissionOffShowingStatusOnly')}
           </Text>
         </View>
       )}
@@ -443,7 +443,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
       {eventEndDisplay && (
         <View style={g.eventTimingRow}>
           <MapPin size={13} color={color.mute} />
-          <Text style={g.eventTimingText}>Event ends {eventEndDisplay}</Text>
+          <Text style={g.eventTimingText}>{tr('circle.eventEnds', { eventEndDisplay })}</Text>
         </View>
       )}
 
@@ -461,9 +461,9 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
         ) : (
           <View style={g.notSharingRow}>
             <Radio size={16} color={color.mute} />
-            <Text style={g.notSharingText}>You aren't sharing yet.</Text>
+            <Text style={g.notSharingText}>{tr('circle.youArentSharingYet')}</Text>
             <Pressable onPress={goToSettings}>
-              <Text style={g.pauseLink}>Settings</Text>
+              <Text style={g.pauseLink}>{tr('common.settings')}</Text>
             </Pressable>
           </View>
         )}
@@ -480,7 +480,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
       </View>
 
       <View style={g.sectionHeader}>
-        <Text style={g.sectionTitle}>Who's sharing</Text>
+        <Text style={g.sectionTitle}>{tr('circle.whosSharing')}</Text>
         <Pressable onPress={goToSettings} hitSlop={8}>
           <Settings size={16} color={color.mute} />
         </Pressable>
@@ -498,9 +498,9 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
         ListEmptyComponent={
           <View style={g.emptySection}>
             <Users size={32} color={color.faint} />
-            <Text style={g.emptyTitle}>No one is sharing right now.</Text>
+            <Text style={g.emptyTitle}>{tr('circle.noOneSharingRightNow')}</Text>
             <Text style={g.emptyBody}>
-              Circle members who have sharing on will appear here.
+              {tr('circle.circleMembersWhoHaveSharingWillAppear')}
             </Text>
           </View>
         }
@@ -622,13 +622,13 @@ function NotOpen({ title, onSafeReturn, goToSettings }: {
       <AppHeader variant="detail" title={title} onBack={() => router.back()} />
       <View style={g.center}>
         <Users size={40} color={color.faint} />
-        <Text style={g.stateTitle}>This Circle isn't open to you.</Text>
-        <Text style={g.stateBody}>You can still set up a Safe Return and change your own sharing settings.</Text>
+        <Text style={g.stateTitle}>{tr('circle.thisCircleIsntOpen')}</Text>
+        <Text style={g.stateBody}>{tr('circle.youCanStillSetUpSafeReturn')}</Text>
         <Pressable style={g.actionBtn} accessibilityRole="button" onPress={onSafeReturn}>
-          <Text style={g.actionText}>Safe Return</Text>
+          <Text style={g.actionText}>{tr('circle.safeReturn')}</Text>
         </Pressable>
         <Pressable accessibilityRole="button" onPress={goToSettings} hitSlop={8}>
-          <Text style={g.pauseLink}>Sharing settings</Text>
+          <Text style={g.pauseLink}>{tr('circle.sharingSettings')}</Text>
         </Pressable>
       </View>
     </View>

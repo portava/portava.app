@@ -50,7 +50,7 @@ import { color, space, radius, type as t, shadow } from '../../../theme/tokens.t
 import {
   fetchTripPresence, freshnessLabel, setMyPresence, clearMyPresence, commandWasApplied,
   type PresenceRead, type PresenceEntry, type PresenceState,
-} from './tripPresence.ts';
+} from './tripPresence.ts'; import { formatAgo, tr } from '../../../i18n/index.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts'; import { dotted } from '../../../lib/inLine.ts';
 
 interface Props {
   tripId: string;
@@ -71,10 +71,10 @@ export const PRESENCE_TTL_SECONDS = 20 * 60;
 /** The states this control offers. A subset of §10.1's eight, chosen because
  *  they are the ones a person can answer about themselves in one tap. */
 const OFFERED: Array<{ state: PresenceState; label: string }> = [
-  { state: 'available', label: 'Available' },
-  { state: 'transiting', label: 'On the move' },
-  { state: 'at_plan', label: 'At the plan' },
-  { state: 'resting', label: 'Resting' },
+  { state: 'available', label: tr('tripLive.available') },
+  { state: 'transiting', label: tr('tripLive.onTheMove') },
+  { state: 'at_plan', label: tr('tripLive.atThePlan') },
+  { state: 'resting', label: tr('tripLive.resting') },
 ];
 
 /**
@@ -93,14 +93,14 @@ export function presenceIdempotencyKey(tripId: string, state: string, at: Date):
 /** §10.1 states, in words. Unrecognised values pass through rather than
  *  becoming a wrong-but-tidy label. */
 const STATE_LABEL: Record<string, string> = {
-  available: 'Available',
-  free: 'Free',
-  getting_ready: 'Getting ready',
-  transiting: 'On the move',
-  at_plan: 'At the plan',
-  resting: 'Resting',
-  returning: 'Heading back',
-  offline: 'Offline',
+  available: tr('tripLive.available'),
+  free: tr('tripLive.free'),
+  getting_ready: tr('tripLive.gettingReady'),
+  transiting: tr('tripLive.onTheMove'),
+  at_plan: tr('tripLive.atThePlan'),
+  resting: tr('tripLive.resting'),
+  returning: tr('tripLive.headingBack'),
+  offline: tr('tripLive.offline'),
 };
 
 function PresenceRow({ entry, name }: { entry: PresenceEntry; name: string }) {
@@ -111,12 +111,12 @@ function PresenceRow({ entry, name }: { entry: PresenceEntry; name: string }) {
       <View style={{ flex: 1 }}>
         <Text style={[s.name, stale && { color: color.mute }]}>{name}</Text>
         <Text style={s.detail}>
-          {STATE_LABEL[entry.state] ?? entry.state}
-          {' · '}
-          {/* The label is the server's, and it is never dropped for a stale
-              row — that would leave the state reading as current. */}
-          {freshnessLabel(entry)}
-          {stale ? ` · ${describeAge(entry.observedSecondsAgo)}` : ''}
+          {dotted(
+            STATE_LABEL[entry.state] ?? entry.state,
+            /* The label is the server's, and it is never dropped for a stale
+               row — that would leave the state reading as current. */
+            freshnessLabel(entry),
+            stale && describeAge(entry.observedSecondsAgo))}
         </Text>
       </View>
     </View>
@@ -126,13 +126,13 @@ function PresenceRow({ entry, name }: { entry: PresenceEntry; name: string }) {
 /** An age in words. Coarse on purpose: a precise number invites arithmetic
  *  against the reader's own clock, which is the thing §10.2 warns about. */
 export function describeAge(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds < 0) return 'age unknown';
-  if (seconds < 90) return 'seen a moment ago';
+  if (!Number.isFinite(seconds) || seconds < 0) return tr('tripLive.ageUnknown');
+  if (seconds < 90) return tr('tripLive.seenAMomentAgo');
   const mins = Math.round(seconds / 60);
-  if (mins < 60) return `seen ${mins} min ago`;
+  if (mins < 60) return tr('tripLive.seen', { ago: formatAgo(mins, 'minute', 'short') });
   const hours = Math.round(mins / 60);
-  if (hours < 24) return `seen ${hours}h ago`;
-  return `seen ${Math.round(hours / 24)}d ago`;
+  if (hours < 24) return tr('tripLive.seen', { ago: formatAgo(hours, 'hour') });
+  return tr('tripLive.seen', { ago: formatAgo(Math.round(hours / 24), 'day') });
 }
 
 export function TripCrewPresenceCard({
@@ -150,7 +150,7 @@ export function TripCrewPresenceCard({
     try {
       setRead(await load(tripId));
     } catch (e: any) {
-      setRead({ state: 'unavailable', detail: String(e?.message ?? 'unexpected error') });
+      setRead({ state: 'unavailable', detail: failedRequestText(e) });
     }
   }, [tripId, load]);
 
@@ -172,11 +172,11 @@ export function TripCrewPresenceCard({
         // 'refused' and 'unavailable' stay apart: one means the kernel said no,
         // the other that it may never have been asked.
         setWriteNote(r.kind === 'refused'
-          ? `Not recorded: ${r.reason}`
-          : `We couldn't tell whether that was recorded (${r.detail}).`);
+          ? tr('tripLive.notRecorded2', { reason: r.reason })
+          : tr('tripLive.weCouldntTellWhetherRecorded', { detail: r.detail }));
       } else if (!commandWasApplied(r)) {
         // The STALE_OBSERVATION case. A success that changed nothing.
-        setWriteNote('A newer update already covers this, so nothing changed.');
+        setWriteNote(tr('tripLive.aNewerUpdateAlreadyCoversSoNothing'));
       } else {
         setWriteNote(null);
       }
@@ -204,9 +204,9 @@ export function TripCrewPresenceCard({
         <View style={s.row}>
           <CloudOff size={14} color={color.mute} />
           <View style={{ flex: 1 }}>
-            <Text style={s.name}>Crew presence unavailable</Text>
+            <Text style={s.name}>{tr('tripLive.crewPresenceUnavailable')}</Text>
             <Text style={s.detail}>
-              We couldn&apos;t read where your crew are. This doesn&apos;t mean nobody is sharing.
+              {tr('tripLive.weCouldntReadWhereCrewDoesntMean')}
             </Text>
           </View>
         </View>
@@ -215,7 +215,7 @@ export function TripCrewPresenceCard({
   }
 
   const { presence, noPresence } = read.board;
-  const nameOf = (id: string) => names[id] ?? 'Crew member';
+  const nameOf = (id: string) => names[id] ?? tr('tripLive.crewMember');
 
   // Current first, then stale, each group in observation order. A stale row
   // must never sort above a live one and be read as the freshest thing here.
@@ -226,10 +226,10 @@ export function TripCrewPresenceCard({
 
   return (
     <View style={s.wrap} testID="trip-presence-card">
-      <Text style={s.heading}>Where your crew are</Text>
+      <Text style={s.heading}>{tr('tripLive.whereYourCrewAre')}</Text>
 
       {sorted.length === 0 && noPresence.length === 0 && (
-        <Text style={s.detail}>This trip has no crew to show yet.</Text>
+        <Text style={s.detail}>{tr('tripLive.thisTripHasNoCrewShowYet')}</Text>
       )}
 
       {sorted.map((e) => <PresenceRow key={e.userId} entry={e} name={nameOf(e.userId)} />)}
@@ -242,7 +242,7 @@ export function TripCrewPresenceCard({
             onPress={() => { void report(o.state); }}
             style={({ pressed }) => [s.chip, pressed && { opacity: 0.6 }, writing && { opacity: 0.4 }]}
             accessibilityRole="button"
-            accessibilityLabel={`Tell your crew you are ${o.label}`}
+            accessibilityLabel={tr('tripLive.tellCrew', { label: o.label })}
             testID={`presence-set-${o.state}`}
           >
             <Text style={s.chipText}>{o.label}</Text>
@@ -253,14 +253,14 @@ export function TripCrewPresenceCard({
           onPress={() => { void report(null); }}
           style={({ pressed }) => [s.chip, pressed && { opacity: 0.6 }, writing && { opacity: 0.4 }]}
           accessibilityRole="button"
-          accessibilityLabel="Stop sharing where you are"
+          accessibilityLabel={tr('tripLive.stopSharingWhere')}
           testID="presence-clear"
         >
-          <Text style={s.chipText}>Stop sharing</Text>
+          <Text style={s.chipText}>{tr('tripLive.stopSharing')}</Text>
         </Pressable>
       </View>
 
-      {read.board.sharingPaused === true && <Text style={[s.detail, { paddingHorizontal: space.lg, paddingBottom: space.sm }]} testID="trip-presence-paused">Location sharing is paused or off in Settings, so your crew does not see what you set here.</Text>}
+      {read.board.sharingPaused === true && <Text style={[s.detail, { paddingHorizontal: space.lg, paddingBottom: space.sm }]} testID="trip-presence-paused">{tr('tripLive.locationSharingPausedOffSettingsSoCrew')}</Text>}
       {writeNote && (
         <Text style={[s.detail, { paddingHorizontal: space.lg, paddingBottom: space.sm }]}
               testID="trip-presence-write-note">
@@ -273,12 +273,12 @@ export function TripCrewPresenceCard({
           <EyeOff size={14} color={color.faint} />
           <View style={{ flex: 1 }}>
             <Text style={[s.name, { color: color.mute }]}>
-              {noPresence.length} not sharing
+              {tr('tripLive.notSharing', { count: noPresence.length })}
             </Text>
             {/* Never observed is not the same as having reported 'offline',
                 and the wording keeps them apart. */}
             <Text style={s.detail}>
-              {noPresence.length === 1 ? 'This person has' : 'These people have'} not shared where they are.
+              {tr('tripLive.thesePeopleHaveNotSharedWhereThey', { count: noPresence.length })}
             </Text>
           </View>
         </View>

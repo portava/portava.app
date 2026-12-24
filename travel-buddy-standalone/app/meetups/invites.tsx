@@ -16,29 +16,29 @@ import {
 } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Inbox, CalendarClock, MapPin, CalendarCheck } from 'lucide-react-native';
+import { Inbox, CalendarClock, MapPin, CalendarCheck } from 'lucide-react-native'; import { ArrowLeft } from '../../src/components/icons/directional';
 import {
   getMyMeetupInvites, rsvpMeetup, type MeetupInvite, type RsvpStatus,
 } from '../../src/services/meetups.ts';
 import { splitMeetupInbox } from '../../src/lib/meetupInvites.ts';
-import { showMeetupDay, showMeetupTime } from '../../src/lib/meetupTime.ts';
+import { showMeetupDay, showMeetupDayTime } from '../../src/lib/meetupTime.ts';
 import { Avatar } from '../../src/components/ui.tsx';
-import { color, space, radius, type as t, shadow } from '../../src/theme/tokens.ts';
+import { color, space, radius, type as t, shadow } from '../../src/theme/tokens.ts'; import { ltrText, tr } from '../../src/i18n/index.ts'; import { trx } from '../../src/i18n/rich.ts'; import { dotted } from '../../src/lib/inLine.ts';
 
-const BLOCK_LABEL: Record<string, string> = { morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening', late: 'Late' };
+const BLOCK_LABEL: Record<string, string> = { morning: tr('meetups.morning'), afternoon: tr('meetups.afternoon'), evening: tr('meetups.evening'), late: tr('meetups.late') };
 
 function whenLine(m: NonNullable<MeetupInvite['meetup']>): string {
-  const start = showMeetupDay(m.startsAt);
-  if (start) return `${start} · ${showMeetupTime(m.startsAt)}`;
+  const start = showMeetupDayTime(m.startsAt);
+  if (start) return start;
   const block = m.timeBlock ? BLOCK_LABEL[m.timeBlock] ?? m.timeBlock : null;
   const day = showMeetupDay(m.approximateDate);
-  if (day) return block ? `${day} · ${block}` : day;
-  return block ? `${block} · time being voted on` : 'Time being voted on';
+  if (day) return dotted(day, block);
+  return block ? tr('meetups.timeBeingVotedOn', { block }) : tr('meetups.timeBeingVotedOn2');
 }
 
 function inviterName(c: MeetupInvite['creator']): string {
-  if (!c) return 'Someone';
-  return c.name ?? (c.handle ? `@${c.handle}` : 'Someone');
+  if (!c) return tr('common.someone');
+  return c.name ?? (c.handle ? ltrText(`@${c.handle}`) : tr('common.someone'));
 }
 
 export default function MeetupInvitesScreen() {
@@ -54,7 +54,7 @@ export default function MeetupInvitesScreen() {
     if (isRefresh) setRefreshing(true); else setLoading(true);
     setError(null);
     const res = await getMyMeetupInvites();
-    if (!res.ok || !Array.isArray(res.data?.invites)) setError(res.message ?? "We couldn't load your meetup invites.");
+    if (!res.ok || !Array.isArray(res.data?.invites)) setError(res.message ?? tr('meetups.weCouldntLoadMeetupInvites'));
     else setInvites(res.data!.invites);
     setLoading(false);
     setRefreshing(false);
@@ -68,7 +68,7 @@ export default function MeetupInvitesScreen() {
     setRowError(null);
     const res = await rsvpMeetup(invite.meetupId, status);
     setBusy(null);
-    if (!res.ok) { setRowError({ id: invite.inviteId, message: res.message ?? 'Your answer was not saved. Please try again.' }); return; }
+    if (!res.ok) { setRowError({ id: invite.inviteId, message: res.message ?? tr('meetups.yourAnswerNotSavedPleaseTryAgain') }); return; }
     setInvites((prev) => prev.filter((i) => i.inviteId !== invite.inviteId));
     if (status !== 'declined') router.push(`/meetup/${invite.meetupId}` as any);
   }
@@ -78,10 +78,10 @@ export default function MeetupInvitesScreen() {
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable style={styles.backBtn} onPress={() => router.back()} hitSlop={8} accessibilityRole="button" accessibilityLabel="Back">
+        <Pressable style={styles.backBtn} onPress={() => router.back()} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr('common.back')}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
-        <Text style={styles.headerTitle}>Meetup Invites</Text>
+        <Text style={styles.headerTitle}>{tr('meetups.meetupInvites2')}</Text>
         {pending.length > 0 && (
           <View style={styles.badge}><Text style={styles.badgeText}>{pending.length}</Text></View>
         )}
@@ -92,15 +92,15 @@ export default function MeetupInvitesScreen() {
       ) : error ? (
         <View style={styles.center} testID="meetup-invites-error">
           <Text style={styles.errorText}>{error}</Text>
-          <Pressable onPress={() => load()} style={styles.retryBtn} accessibilityRole="button" accessibilityLabel="Retry">
-            <Text style={styles.retryText}>Retry</Text>
+          <Pressable onPress={() => load()} style={styles.retryBtn} accessibilityRole="button" accessibilityLabel={tr('common.retry')}>
+            <Text style={styles.retryText}>{tr('common.retry')}</Text>
           </Pressable>
         </View>
       ) : invites.length === 0 ? (
         <View style={styles.center} testID="meetup-invites-empty">
           <Inbox size={40} color={color.faint} />
-          <Text style={styles.emptyTitle}>No meetup invites</Text>
-          <Text style={styles.emptySub}>When a friend invites you to a meetup, it shows up here.</Text>
+          <Text style={styles.emptyTitle}>{tr('meetups.noMeetupInvites')}</Text>
+          <Text style={styles.emptySub}>{tr('meetups.whenFriendInvitesMeetupShowsUpHere')}</Text>
         </View>
       ) : (
         <ScrollView
@@ -115,7 +115,7 @@ export default function MeetupInvitesScreen() {
                 <View style={styles.inviterRow}>
                   <Avatar uri={inv.creator?.avatarUrl ?? ''} size={28} />
                   <Text style={styles.inviterText}>
-                    <Text style={styles.inviterName}>{inviterName(inv.creator)}</Text> invited you to a meetup
+                    {trx('meetups.invitedMeetup', { inviterName: <Text style={styles.inviterName}>{inviterName(inv.creator)}</Text> })}
                   </Text>
                 </View>
                 {m && (
@@ -129,14 +129,14 @@ export default function MeetupInvitesScreen() {
                 <View style={styles.actions}>
                   {isBusy ? <ActivityIndicator color={color.signal} /> : (
                     <>
-                      <Pressable style={styles.goingBtn} onPress={() => answer(inv, 'going')} accessibilityRole="button" accessibilityLabel="Going">
-                        <Text style={styles.goingText}>Going</Text>
+                      <Pressable style={styles.goingBtn} onPress={() => answer(inv, 'going')} accessibilityRole="button" accessibilityLabel={tr('meetups.going')}>
+                        <Text style={styles.goingText}>{tr('meetups.going')}</Text>
                       </Pressable>
-                      <Pressable style={styles.otherBtn} onPress={() => answer(inv, 'maybe')} accessibilityRole="button" accessibilityLabel="Maybe">
-                        <Text style={styles.otherText}>Maybe</Text>
+                      <Pressable style={styles.otherBtn} onPress={() => answer(inv, 'maybe')} accessibilityRole="button" accessibilityLabel={tr('meetups.maybe')}>
+                        <Text style={styles.otherText}>{tr('meetups.maybe')}</Text>
                       </Pressable>
-                      <Pressable style={styles.otherBtn} onPress={() => answer(inv, 'declined')} accessibilityRole="button" accessibilityLabel="Can't go">
-                        <Text style={styles.otherText}>Can't go</Text>
+                      <Pressable style={styles.otherBtn} onPress={() => answer(inv, 'declined')} accessibilityRole="button" accessibilityLabel={tr('meetups.cantGo')}>
+                        <Text style={styles.otherText}>{tr('meetups.cantGo')}</Text>
                       </Pressable>
                     </>
                   )}
@@ -145,7 +145,7 @@ export default function MeetupInvitesScreen() {
             );
           })}
 
-          {confirmations.length > 0 && <Text style={styles.sectionLabel}>Time confirmed</Text>}
+          {confirmations.length > 0 && <Text style={styles.sectionLabel}>{tr('meetups.timeConfirmed2')}</Text>}
           {confirmations.map((inv) => inv.meetup ? (
             <Pressable
               key={inv.inviteId}
@@ -157,7 +157,7 @@ export default function MeetupInvitesScreen() {
                 <CalendarCheck size={16} color={color.success} />
                 <Text style={styles.title} numberOfLines={1}>{inv.meetup.title}</Text>
               </View>
-              <Text style={styles.metaText}>{whenLine(inv.meetup)}{inv.status === 'maybe' ? ' · you said maybe' : ''}</Text>
+              <Text style={styles.metaText}>{dotted(whenLine(inv.meetup), inv.status === 'maybe' && tr('meetups.youSaidMaybe'))}</Text>
             </Pressable>
           ) : null)}
         </ScrollView>

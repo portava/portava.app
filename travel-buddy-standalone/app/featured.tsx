@@ -15,9 +15,9 @@ import {
 import { CachedImage } from '../src/components/CachedImage';
 import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Trophy, MapPin, RefreshCw } from 'lucide-react-native';
+import { Trophy, MapPin, RefreshCw } from 'lucide-react-native'; import { ArrowLeft } from '../src/components/icons/directional';
 import { color, space, radius, type as t, shadow } from '../src/theme/tokens';
-import { getFeaturedHub, type FeaturedGroup, type FeaturedPost } from '../src/services/featured';
+import { getFeaturedHub, type FeaturedGroup, type FeaturedPost } from '../src/services/featured'; import { placeWithCountry, tr } from '../src/i18n/index.ts'; import { featuredCategoryLabel } from '../src/components/FeaturedBadge';
 
 // ── Category icon map ─────────────────────────────────────────────────────────
 
@@ -39,7 +39,7 @@ function WinnerBanner({ posts }: { posts: FeaturedPost[] }) {
     <View style={styles.bannerWrap}>
       <View style={styles.bannerHeader}>
         <Trophy size={16} color="#D97706" />
-        <Text style={styles.bannerTitle}>This Week's Winners</Text>
+        <Text style={styles.bannerTitle}>{tr('discovery.thisWeeksWinners')}</Text>
       </View>
       <ScrollView
         horizontal
@@ -66,7 +66,7 @@ function WinnerCard({ post }: { post: FeaturedPost }) {
       style={({ pressed }) => [styles.winnerCard, pressed && { opacity: 0.88 }]}
       onPress={handlePress}
       accessibilityRole="button"
-      accessibilityLabel={`Featured post by ${post.author.displayName}`}
+      accessibilityLabel={tr('discovery.featuredPostBy', { displayName: post.author.displayName })}
     >
       {/* Thumbnail */}
       <View style={styles.winnerImageWrap}>
@@ -79,7 +79,7 @@ function WinnerCard({ post }: { post: FeaturedPost }) {
         )}
         {/* Category label overlay */}
         <View style={styles.winnerCategoryOverlay}>
-          <Text style={styles.winnerCategoryText}>{emoji} {post.categoryLabel}</Text>
+          <Text style={styles.winnerCategoryText}>{emoji} {featuredCategoryLabel(post.category, post.categoryLabel)}</Text>
         </View>
       </View>
 
@@ -92,7 +92,7 @@ function WinnerCard({ post }: { post: FeaturedPost }) {
           <View style={styles.winnerLocation}>
             <MapPin size={9} color={color.faint} />
             <Text style={styles.winnerLocationText} numberOfLines={1}>
-              {[post.locationCity, post.locationCountry].filter(Boolean).join(', ')}
+              {placeWithCountry(post.locationCity, post.locationCountry)}
             </Text>
           </View>
         )}
@@ -110,7 +110,7 @@ function CategoryRow({ group }: { group: FeaturedGroup }) {
     <View style={styles.categorySection}>
       <View style={styles.categoryHeader}>
         <Text style={styles.categoryEmoji}>{emoji}</Text>
-        <Text style={styles.categoryTitle}>{group.categoryLabel}</Text>
+        <Text style={styles.categoryTitle}>{featuredCategoryLabel(group.category, group.categoryLabel)}</Text>
         <Text style={styles.categoryCount}>{group.posts.length}</Text>
       </View>
 
@@ -137,7 +137,7 @@ function CategoryCard({ post }: { post: FeaturedPost }) {
       style={({ pressed }) => [styles.categoryCard, pressed && { opacity: 0.88 }]}
       onPress={handlePress}
       accessibilityRole="button"
-      accessibilityLabel={`Post by ${post.author.displayName}`}
+      accessibilityLabel={tr('discovery.postBy', { displayName: post.author.displayName })}
     >
       {/* Image */}
       <View style={styles.categoryImageWrap}>
@@ -175,7 +175,7 @@ function FallbackNotice() {
   return (
     <View style={styles.fallbackNotice}>
       <Text style={styles.fallbackNoticeText}>
-        ✨ Showcasing @Portava's top posts while new featured selections are being curated.
+        {tr('discovery.showcasingPortavasTopPostsWhileNewFeatured')}
       </Text>
     </View>
   );
@@ -187,9 +187,9 @@ function EmptyState() {
   return (
     <View style={styles.empty}>
       <Text style={styles.emptyIcon}>🏆</Text>
-      <Text style={styles.emptyTitle}>Nothing featured yet</Text>
+      <Text style={styles.emptyTitle}>{tr('discovery.nothingFeaturedYet')}</Text>
       <Text style={styles.emptyBody}>
-        Check back soon — Portava features the best travel content every week.
+        {tr('discovery.checkBackSoonPortavaFeaturesBestTravel')}
       </Text>
     </View>
   );
@@ -217,7 +217,7 @@ export default function FeaturedHubScreen() {
       setWinners(result.data.thisWeeksWinners);
       setIsFallback(result.data.isFallback === true);
     } else {
-      setError(result.message ?? 'Could not load featured posts');
+      setError(result.message ?? tr('discovery.couldNotLoadFeaturedPosts'));
     }
 
     if (isRefresh) setRefreshing(false);
@@ -245,12 +245,12 @@ export default function FeaturedHubScreen() {
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={styles.header}>
-        <Pressable style={styles.backBtn} onPress={() => router.back()} hitSlop={8} accessibilityRole="button" accessibilityLabel="Back">
+        <Pressable style={styles.backBtn} onPress={() => router.back()} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr('common.back')}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <View style={styles.headerCenter}>
           <Trophy size={18} color="#D97706" />
-          <Text style={styles.headerTitle}>Featured by Portava</Text>
+          <Text style={styles.headerTitle}>{tr('discovery.featuredByPortava')}</Text>
         </View>
         <View style={{ width: 38 }} />
       </View>
@@ -264,7 +264,7 @@ export default function FeaturedHubScreen() {
           <RefreshCw size={32} color={color.faint} />
           <Text style={styles.errorText}>{error}</Text>
           <Pressable style={styles.retryBtn} onPress={() => load()}>
-            <Text style={styles.retryBtnText}>Retry</Text>
+            <Text style={styles.retryBtnText}>{tr('common.retry')}</Text>
           </Pressable>
         </View>
       ) : groups.length === 0 && winners.length === 0 ? (
@@ -325,7 +325,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: space.sm,
   },
   bannerTitle: { ...t.bodyStrong, color: '#92400E', fontSize: 14 },
-  bannerScroll: { gap: space.md, paddingRight: space.sm },
+  bannerScroll: { gap: space.md, paddingEnd: space.sm },
 
   winnerCard: {
     width: WINNER_CARD_W,
@@ -381,7 +381,7 @@ const styles = StyleSheet.create({
   categoryLocation: { ...t.small, color: color.faint, fontSize: 11 },
 
   videoIndicator: {
-    position: 'absolute', bottom: 6, right: 6,
+    position: 'absolute', bottom: 6, end: 6,
     backgroundColor: 'rgba(0,0,0,0.55)',
     borderRadius: radius.pill,
     paddingHorizontal: 5, paddingVertical: 2,

@@ -29,32 +29,32 @@ import { scopedTelegraphCacheKey, sweepTelegraphCache, telegraphCacheKey, TELEGR
 import { isAccountScopedStorageEnabled } from '../config/accountScopedStorageFlag.ts';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
-import type { PortavaTripIntent } from '../features/telegraph/composer/portavaTripPickerApi.ts';
+import type { PortavaTripIntent } from '../features/telegraph/composer/portavaTripPickerApi.ts'; import { codeLabel, tr } from '../i18n/index.ts';
 
 const MAX_CACHED = 10;
 
 /** Show the filter chip row only once there are enough cards to be worth narrowing. */
 const MIN_SUGGESTIONS_FOR_FILTERS = 3;
 
-/** Display labels for the category facet (suggestions only carry a raw `category`). */
-const CATEGORY_LABELS: Record<string, string> = {
-  food: 'Food',
-  nightlife: 'Nightlife',
-  beach: 'Beach',
-  attraction: 'Attraction',
-  transport: 'Transport',
-  meetup: 'Meetup',
-  poll: 'Time Poll',
-  plan: 'Plan',
-  availability: 'Availability',
-  activity: 'Activity',
-};
-
+/**
+ * The word for a category, on a filter chip.
+ *
+ * A suggestion carries only the code of its category. The server has ten of
+ * them (CATEGORY_FOR_INTENT in its telegraphChatSuggestions.ts):
+ *
+ *   food, nightlife, beach, attraction, transport,
+ *   activity, meetup, plan, poll, availability.
+ *
+ * The words are in the `codes` language file, where the card looks them up
+ * too, so that a chip and its cards say the same. A code that this version
+ * does not know is shown in its own words.
+ *
+ * A poll is the exception: the chip says what the poll is about.
+ */
 function labelFor(category: string): string {
-  return (
-    CATEGORY_LABELS[category] ??
-    category.charAt(0).toUpperCase() + category.slice(1)
-  );
+  return category === 'poll'
+    ? tr('telegraph.timePoll')
+    : codeLabel(category);
 }
 
 // Leaving or deleting a thread must outlast a cache write already in flight.
@@ -281,7 +281,7 @@ function CurrentTray({
     const context = {...visit, isCurrent:current};
     pending.current.add(card.id);
     let confirmed = false;
-    let warning = 'Couldn’t confirm this change. Reopen the conversation to check.';
+    let warning = tr('telegraph.couldntConfirmChangeReopenConversation');
     try {
       if (dismiss) {
         sent.current.set(card.id, warning);
@@ -289,7 +289,7 @@ function CurrentTray({
       } else if (card.action_type === 'add_to_plan') {
         const tripId = card.trip_id ?? await onAddToPlan?.(card, context);
         if (!tripId || !current()) return;
-        warning = 'Couldn’t confirm the addition. Check the trip plan before trying again.';
+        warning = tr('telegraph.couldntConfirmAdditionCheckTripPlan');
         sent.current.set(card.id, warning);
         confirmed = (await addSuggestionToPlan(threadId, card.id, tripId, {title:card.title}, context)).ok;
       } else if (card.action_type === 'create_meetup') {
@@ -301,7 +301,7 @@ function CurrentTray({
           confirmed = true;
         }
       } else if (card.action_type === 'start_time_poll') {
-        warning = 'Couldn’t confirm the poll. Check the conversation before trying again.';
+        warning = tr('telegraph.couldntConfirmPollCheckConversation');
         sent.current.set(card.id, warning);
         confirmed = (await startTimePoll(threadId, card.id, undefined, context)).ok;
       } else if (onViewPlace) {
@@ -337,7 +337,7 @@ function CurrentTray({
       {stale && suggestions.length > 0 && (
         <View style={styles.staleRow}>
           <Clock size={icon.s14} color={palette.faint} />
-          <Text style={styles.staleLabel}>From earlier</Text>
+          <Text style={styles.staleLabel}>{tr('telegraph.fromEarlier')}</Text>
         </View>
       )}
       {showFilters && (
@@ -376,13 +376,13 @@ function CurrentTray({
                 hitSlop={6}
                 style={[styles.chip, styles.chipClear]}
               >
-                <Text style={[styles.chipText, styles.chipClearText]}>Clear</Text>
+                <Text style={[styles.chipText, styles.chipClearText]}>{tr('common.clear')}</Text>
               </Pressable>
             )}
           </ScrollView>
           {filtersActive && (
             <Text style={styles.countBadge}>
-              {visible.length} of {suggestions.length}
+              {tr('telegraph.of', { count: visible.length, count2: suggestions.length })}
             </Text>
           )}
         </View>
@@ -441,7 +441,7 @@ const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
   filterRow: {
     gap: space.xs,
     alignItems: 'center',
-    paddingRight: space.xs,
+    paddingEnd: space.xs,
   },
   chip: {
     paddingHorizontal: space.sm,

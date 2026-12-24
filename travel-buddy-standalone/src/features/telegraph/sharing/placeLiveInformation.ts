@@ -14,5 +14,13 @@ export function stampPlaceLiveInformation(value: PlaceLiveInformation | undefine
 
 export function currentPlaceClaims(value: PlaceLiveInformation | undefined, now: number): string[] {
   if (!value || !Array.isArray(value.whyNow) || typeof value.expiresAtMs !== 'number' || !Number.isFinite(value.expiresAtMs) || now >= value.expiresAtMs) return [];
-  return value.whyNow.filter((claim): claim is string => typeof claim === 'string' && claim.trim().length > 0).slice(0, 5).map(claim => claim.replace(/_/g, ' ').trim().slice(0, 160));
+  return value.whyNow.filter((claim): claim is string => typeof claim === 'string' && claim.trim().length > 0).slice(0, 5).map(claim => claimText(claim.trim()).slice(0, 160));
 }
+
+/** The server's claims are codes such as "crowd_busy"; the length of a queue stands inside one: "queue_15m". */
+function claimText(claim: string): string {
+  const minutes = /^queue_(\d+)m$/.exec(claim)?.[1];
+  return minutes ? tr('telegraph.queueOf', { span: formatSpan(Number(minutes), 'minute') }) : codeText(claim);
+}
+
+import { codeText, formatSpan, tr } from '../../../i18n/index.ts';

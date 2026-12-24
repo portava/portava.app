@@ -109,84 +109,84 @@ export interface GemStateTreatment {
 const TREATMENTS: Record<GemState, GemStateTreatment> = {
   recently_confirmed: {
     state: 'recently_confirmed',
-    label: 'Recently confirmed',
+    label: tr('gems.recentlyConfirmed'),
     tone: 'confirmed',
     icon: 'checkmark-circle-outline',
     protective: false,
   },
   still_hidden: {
     state: 'still_hidden',
-    label: 'Still hidden',
+    label: tr('gems.stillHidden'),
     tone: 'hidden',
     icon: 'diamond-outline',
     protective: false,
   },
   quiet_now: {
     state: 'quiet_now',
-    label: 'Quiet right now',
+    label: tr('gems.quietRightNow'),
     tone: 'calm',
     icon: 'leaf-outline',
     protective: false,
   },
   getting_discovered: {
     state: 'getting_discovered',
-    label: 'Getting discovered',
+    label: tr('gems.gettingDiscovered'),
     tone: 'aware',
     icon: 'eye-outline',
     // Awareness, framed protectively: the gem is becoming known, so it is worth
     // treating gently — not "it's blowing up, go now".
     protective: true,
-    note: 'More people are finding this — visit gently.',
+    note: tr('gems.morePeopleFindingVisitGently'),
   },
   seasonal: {
     state: 'seasonal',
-    label: 'Seasonal',
+    label: tr('gems.seasonal'),
     tone: 'caution',
     icon: 'partly-sunny-outline',
     protective: false,
-    note: 'Best at certain times of year — check before you go.',
+    note: tr('gems.bestCertainTimesYearCheckBeforeGo'),
   },
   hard_to_find: {
     state: 'hard_to_find',
-    label: 'Hard to find',
+    label: tr('gems.hardToFind'),
     tone: 'caution',
     icon: 'trail-sign-outline',
     protective: false,
-    note: 'Takes some effort to reach — plan your route.',
+    note: tr('gems.takesSomeEffortReachPlanRoute'),
   },
   access_changed: {
     state: 'access_changed',
-    label: 'Access changed',
+    label: tr('gems.accessChanged'),
     tone: 'caution',
     icon: 'information-circle-outline',
     protective: false,
-    note: 'How you get here has changed recently — double-check access.',
+    note: tr('gems.howGetHereHasChangedRecentlyDouble'),
   },
   temporarily_unavailable: {
     state: 'temporarily_unavailable',
-    label: 'Temporarily unavailable',
+    label: tr('gems.temporarilyUnavailable'),
     tone: 'caution',
     icon: 'time-outline',
     protective: false,
-    note: 'Reported closed for now — check before making the trip.',
+    note: tr('gems.reportedClosedNowCheckBeforeMakingTrip'),
   },
   overcrowding_risk: {
     state: 'overcrowding_risk',
     // §16.2: protective framing for a fragile, overloaded place. NOT an
     // enticement, NOT a headcount, NOT "packed"/"buzzing".
-    label: 'Busy right now',
+    label: tr('gems.busyRightNow'),
     tone: 'protective',
     icon: 'people-outline',
     protective: true,
-    note: 'This small spot is getting busy — consider another time.',
+    note: tr('gems.thisSmallSpotGettingBusyConsiderAnother'),
   },
   no_longer_hidden: {
     state: 'no_longer_hidden',
-    label: 'No longer hidden',
+    label: tr('gems.noLongerHidden'),
     tone: 'aware',
     icon: 'earth-outline',
     protective: true,
-    note: 'Widely known now — enjoy it with care.',
+    note: tr('gems.widelyKnownNowEnjoyCare'),
   },
 };
 
@@ -223,11 +223,11 @@ export interface GemConfidenceIndicator {
 }
 
 const CONFIDENCE_INDICATORS: Record<GemConfidenceBand, GemConfidenceIndicator> = {
-  strong:         { label: 'Strong signal',   tone: 'strong',   band: 'strong' },
-  live:           { label: 'Well confirmed',  tone: 'good',     band: 'live' },
-  likely_current: { label: 'Likely current',  tone: 'good',     band: 'likely_current' },
-  provisional:    { label: 'Emerging',        tone: 'emerging', band: 'provisional' },
-  unverified:     { label: 'Unconfirmed',     tone: 'faint',    band: 'unverified' },
+  strong:         { label: tr('gems.strongSignal'),   tone: 'strong',   band: 'strong' },
+  live:           { label: tr('gems.wellConfirmed'),  tone: 'good',     band: 'live' },
+  likely_current: { label: tr('gems.likelyCurrent'),  tone: 'good',     band: 'likely_current' },
+  provisional:    { label: tr('gems.emerging'),        tone: 'emerging', band: 'provisional' },
+  unverified:     { label: tr('gems.unconfirmed'),     tone: 'faint',    band: 'unverified' },
 };
 
 function isConfidenceBand(v: unknown): v is GemConfidenceBand {
@@ -276,64 +276,64 @@ export interface GemContributionAction {
 const CONTRIBUTION_ACTIONS: Record<GemContributionType, GemContributionAction> = {
   still_here: {
     type: 'still_here',
-    label: 'Still here',
-    description: 'I found this gem right where it should be.',
+    label: tr('gems.stillHere'),
+    description: tr('gems.iFoundGemRightWhereShould'),
     icon: 'checkmark-circle-outline',
     tone: 'positive',
   },
   still_worth_it: {
     type: 'still_worth_it',
-    label: 'Still worth it',
-    description: 'It was worth the detour — glad I came.',
+    label: tr('gems.stillWorthIt'),
+    description: tr('gems.itWorthDetourGladICame'),
     icon: 'heart-outline',
     tone: 'positive',
   },
   access_changed: {
     type: 'access_changed',
-    label: 'Access changed',
-    description: 'Getting in or reaching it has changed.',
+    label: tr('gems.accessChanged'),
+    description: tr('gems.gettingReachingHasChanged'),
     icon: 'information-circle-outline',
     tone: 'caution',
   },
   closed: {
     type: 'closed',
-    label: 'Closed',
-    description: "It was closed or I couldn't get in.",
+    label: tr('gems.closed'),
+    description: tr('gems.itClosedICouldntGet'),
     icon: 'time-outline',
     tone: 'caution',
   },
   too_crowded: {
     type: 'too_crowded',
-    label: 'Too crowded',
-    description: 'It was busier than a hidden gem should be.',
+    label: tr('gems.tooCrowded'),
+    description: tr('gems.itBusierThanHiddenGemShould'),
     icon: 'people-outline',
     tone: 'caution',
   },
   seasonal: {
     type: 'seasonal',
-    label: 'Seasonal',
-    description: 'It depends on the season or time of year.',
+    label: tr('gems.seasonal'),
+    description: tr('gems.itDependsSeasonTimeYear'),
     icon: 'partly-sunny-outline',
     tone: 'neutral',
   },
   harder_to_reach: {
     type: 'harder_to_reach',
-    label: 'Harder to reach',
-    description: 'It took more effort to get there than expected.',
+    label: tr('gems.harderToReach'),
+    description: tr('gems.itTookMoreEffortGetThereThan'),
     icon: 'trail-sign-outline',
     tone: 'neutral',
   },
   better_entrance: {
     type: 'better_entrance',
-    label: 'Better entrance',
-    description: 'I found a better way in than the one shown.',
+    label: tr('gems.betterEntrance'),
+    description: tr('gems.iFoundBetterWayThanOneShown'),
     icon: 'enter-outline',
     tone: 'neutral',
   },
   no_longer_hidden: {
     type: 'no_longer_hidden',
-    label: 'No longer hidden',
-    description: 'This feels widely known now, not a secret.',
+    label: tr('gems.noLongerHidden'),
+    description: tr('gems.thisFeelsWidelyKnownNowNotSecret'),
     icon: 'earth-outline',
     tone: 'neutral',
   },
@@ -418,3 +418,5 @@ export function allGemDisplayStrings(): string[] {
   }
   return out;
 }
+
+import { tr } from '../../i18n/index.ts';

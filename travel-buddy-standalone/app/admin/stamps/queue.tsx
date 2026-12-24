@@ -14,7 +14,7 @@ import {
   View,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { ArrowLeft, Search, TriangleAlert } from 'lucide-react-native';
+import { Search, TriangleAlert } from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
@@ -205,7 +205,7 @@ function statusBg(s: string) {
 const styles = StyleSheet.create({
   root:          { flex: 1, backgroundColor: color.paper },
   header:        { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.md, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: color.haze },
-  backBtn:       { marginRight: space.sm },
+  backBtn:       { marginEnd: space.sm },
   title:         { ...t.heading, color: color.ink, flex: 1 },
   count:         { ...t.small, color: color.mute },
   searchRow:     { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.md, paddingVertical: space.xs, borderBottomWidth: 1, borderBottomColor: color.haze, gap: space.xs },
@@ -228,7 +228,7 @@ const styles = StyleSheet.create({
   regenBadgeText: { color: '#6D28D9' },
   degradedBadgeText: { color: '#B91C1C' },
   badgeText:         { fontSize: 10, fontWeight: '700', color: '#374151' },
-  sep:               { height: 1, backgroundColor: color.haze, marginLeft: space.md },
+  sep:               { height: 1, backgroundColor: color.haze, marginStart: space.md },
   empty:             { textAlign: 'center', color: color.mute, padding: space.xl },
   cleanupBadge:      { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#FEF3C7', borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 3, marginTop: 4, alignSelf: 'flex-start' },
   cleanupBadgeTitle: { fontSize: 10, fontWeight: '700', color: '#92400E' },

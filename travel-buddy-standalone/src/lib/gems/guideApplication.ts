@@ -15,14 +15,14 @@ export const MAX_GUIDE_BIO = 500;
 const MAX_CITY_LENGTH = 60;
 
 /**
- * "Cebu, Manila,  cebu" → ["Cebu", "Manila"]: comma or newline separated,
+ * "Cebu, Manila,  cebu" → ["Cebu", "Manila"]: comma ("،" on an Arabic keyboard) or newline separated,
  * trimmed, duplicates dropped regardless of case, first spelling kept, at most
  * MAX_GUIDE_CITIES.
  */
 export function parseCityList(text: string): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
-  for (const raw of text.split(/[,\n]/)) {
+  for (const raw of text.split(/[,،\n]/)) {
     const city = raw.trim().replace(/\s+/g, ' ').slice(0, MAX_CITY_LENGTH);
     if (!city) continue;
     const key = city.toLowerCase();
@@ -50,7 +50,9 @@ export function guideApplicationOutcome(status: string | null | undefined): Guid
 
 /** The words for a failed apply. A switched-off feature is not a retry. */
 export function guideApplyErrorCopy(code: string | undefined): string {
-  if (code === 'feature_disabled') return 'Local Guide applications are not open right now.';
-  if (code === 'unauthenticated') return 'Sign in to apply.';
-  return 'Your application could not be sent. Check your connection and try again.';
+  if (code === 'feature_disabled') return tr('gems.localGuideApplicationsNotOpenRightNow');
+  if (code === 'unauthenticated') return tr('gems.signInToApply');
+  return tr('gems.yourApplicationCouldNotSentCheckConnection');
 }
+
+import { tr } from '../../i18n/index.ts';

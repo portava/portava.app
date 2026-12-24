@@ -99,7 +99,7 @@ import { processTagging } from '../services/tagging/TaggingService.js';
 import { enrichSpans } from '../lib/enrichSpans';
 import { circleThreadTitle } from '../lib/displayName'; import { readRecentMessages, readRosterPaged, selectByIdsChunked, asSupabaseResult, asPageResult, sortByActivityDesc, nameVisibilitySetChunked, catchUpInbox, readNewestVisibleMessage, mapLimit, INBOX_CATCHUP_CONCURRENCY } from '../services/telegraph/inboxReads.js'; // past db-max-rows (TELEGRAPH lane 2026-10-03)
 import { NotificationService } from '../services/notifications/NotificationService.js'; import { readThreadNotificationStates, NO_THREAD_CHOICE, writeThreadNotificationChoice } from '../services/telegraph/threadNotificationState.js'; import { decideThreadNotification } from '../domain/telegraph/policies/threadNotificationPolicy.js'; // §30A.6, census T398 — on this line so no cited line moves
-import { NotificationRouter } from '../services/notifications/NotificationRouter.js';
+import { NotificationRouter } from '../services/notifications/NotificationRouter.js'; import { noticeLocales } from '../services/notifications/noticeLanguage.js'; import { tr, type ServerLocale } from '../i18n/index.js';
 import { readBlockExclusions, isExcluded } from '../lib/exclusionSet.js'; import { withholdLocationAcrossBlocks, isLocationWithheld } from '../services/telegraph/locationAcrossBlocks.js'; import { applySharedCardTruth, withheldCardBody, isSharedCardRow } from '../services/telegraph/sharedCardTruth.js'; // census-telegraph T448/T359/T445 (lane w-tg-cardtruth): a shared card is served as its source is NOW, for this viewer — PR-TREL-5 (§76): a location never crosses a block on the read path
 
 const router = Router();
@@ -428,7 +428,7 @@ router.post('/users/:userId/open-thread', async (req, res) => {
     const msgPerms = await resolveInteractionPermissions(sc, user.id, recipientId);
     if (!msgPerms.canMessage) { const existing = await chatDespiteMessageSetting(sc, req.log, msgPerms, user.id, recipientId); if (existing) { res.status(200).json({ threadId: existing, created: false }); return; }
       if (msgPerms.canSendMessageRequest) {
-        sendError(res, 'forbidden', 'This user requires a message request first. Use POST /api/users/:userId/message-request.');
+        sendError(res, 'forbidden', 'This user requires a message request first. Use POST /api/users/:userId/message-request.', { reason: 'message_request_required' });
       } else {
         sendError(res, 'forbidden', 'Cannot message this user');
       }
@@ -739,7 +739,7 @@ router.get('/me/message-requests', async (req, res) => {
     */
     const { data: profiles, error: profilesErr } = await sc
       .from('profiles')
-      .select('id, handle, name, username, full_name, avatar_url, default_language')
+      .select('id, handle, name, username, full_name, avatar_url')
       .in('id', senderIds);
     if (profilesErr) {
       req.log.error({ err: profilesErr },
@@ -787,7 +787,7 @@ router.get('/me/message-requests', async (req, res) => {
             name: p.name ?? p.full_name ?? null,
             avatarUrl: p.avatar_url ?? null,
             city: locationMap[p.id] ?? null,
-            language: p.default_language ?? null,
+            language: null, // default_language is the language of the sender's app: stored for notices to them, not for others
           }
         : null,
     };
@@ -1174,7 +1174,7 @@ router.post('/message-requests/:requestId/cancel', async (req, res) => {
   if (!mr) { sendError(res, 'not_found', 'Message request not found'); return; }
   const req_ = mr as any;
   if (req_.sender_id !== user.id) { sendError(res, 'forbidden', 'Only the sender can cancel this request'); return; }
-  if (req_.status !== 'pending') { sendError(res, 'invalid_payload', `Request is already ${req_.status}`); return; }
+  if (req_.status !== 'pending') { sendError(res, 'invalid_payload', `Request is already ${req_.status}`, { reason: req_.status === 'accepted' || req_.status === 'declined' ? 'request_answered' : 'request_closed' }); return; }
 
   // Same blind write as decline had: no `{ error }`. A failed UPDATE was
   // reported to the sender as HTTP 200 `{ status: 'cancelled' }` while the
@@ -1200,7 +1200,7 @@ router.post('/message-requests/:requestId/cancel', async (req, res) => {
 
   if (!Array.isArray(cancelled) || cancelled.length === 0) {
     req.log.warn({ requestId }, 'message_requests cancel lost a race — no longer pending');
-    sendError(res, 'invalid_payload', 'Request is no longer pending');
+    sendError(res, 'invalid_payload', 'Request is no longer pending', { reason: 'request_closed' });
     return;
   }
 
@@ -1958,7 +1958,7 @@ router.get('/me/threads', async (req, res) => {
     lastMessageAtByThread: Object.fromEntries(((threadsRes.data ?? []) as any[]).map((t) => [t.id, t.last_message_at ?? null])) });
   if (!catchUp.ok) { req.log.error({ err: catchUp.error }, 'me/threads: catch-up read failed — refusing rather than showing a thread empty or read');
     sendError(res, 'db_error', (catchUp.error as any)?.message ?? 'messages unreadable'); return; }
-  { const wl = await withholdLocationAcrossBlocks(sc, user.id, Object.values(lastMsgByThread)); for (const r of wl.rows) lastMsgByThread[(r as any).thread_id] = r; for (const [tid, r] of Object.entries(lastMsgByThread)) { const w = withheldCardBody(r); if (w !== null) lastMsgByThread[tid] = { ...r, body: w, shared_card: true }; } } // census-telegraph T448: a shared card's preview carries nothing from its source (the client labels it by kind) — PR-TREL-5: the inbox preview of a location across a block is the placeholder
+  { const wl = await withholdLocationAcrossBlocks(sc, user.id, Object.values(lastMsgByThread)); for (const r of wl.rows) lastMsgByThread[(r as any).thread_id] = r; for (const [tid, r] of Object.entries(lastMsgByThread)) { const w = withheldCardBody(r, requestLocale(req)); if (w !== null) lastMsgByThread[tid] = { ...r, body: w, shared_card: true }; } } // census-telegraph T448: a shared card's preview carries nothing from its source (the client labels it by kind) — PR-TREL-5: the inbox preview of a location across a block is the placeholder
   for (const row of await negotiateStoredMessageRows(sc, Object.values(lastMsgByThread), req.headers)) lastMsgByThread[row.thread_id] = row;
   // Fetch translations for last messages (for recipient preview).
   const lastMsgIds = Object.values(lastMsgByThread)
@@ -2100,9 +2100,9 @@ router.get('/me/threads', async (req, res) => {
         user.id,
         tRow ? { source_language: tRow.source_language, target_language: tRow.target_language, translated_body: tRow.translated_body, status: tRow.status } : null,
       ); // no `confidence` is read or passed: the helper treats "no reading" as not-high, so a translated preview shows its original
-      const displayBody = (display.displayBody ?? lm.body ?? '').slice(0, 80);
+      const displayBody = noticeForReader(requestLocale(req), lm.msg_type, display.displayBody ?? lm.body ?? '', Boolean(lm.structured_fallback)).slice(0, 80);
       lastMessagePreview = {
-        body: lm.body?.slice(0, 80) ?? '',
+        body: noticeForReader(requestLocale(req), lm.msg_type, lm.body ?? '', Boolean(lm.structured_fallback)).slice(0, 80),
         displayBody,
         senderId: lm.sender_id,
         createdAt: lm.created_at,
@@ -2127,7 +2127,7 @@ router.get('/me/threads', async (req, res) => {
       isE2ee: t.is_e2ee === true,
       tripId: t.trip_id ?? null,
       circleOwnerId: t.circle_owner_id ?? null,
-      title: t.title ?? null,
+      title: threadTitleForReader(requestLocale(req), t.title ?? null, t.thread_type),
       status: t.status,
       lastMessageAt: t.last_message_at ?? null,
       createdAt: t.created_at,
@@ -2262,7 +2262,7 @@ router.get('/threads/:threadId/messages', async (req, res) => {
   const resumeInfo = resumeAfter !== null ? resumeSummary((data ?? []) as any[], resumeAfter, RESUME_PAGE_MAX) : null; // T233: decided on the RAW read, before any filter (telegraphStream's rule)
   let rows = (await withholdLocationAcrossBlocks(sc, user.id, ((data ?? []) as any[]).slice(0, resumeInfo ? RESUME_PAGE_MAX : undefined).filter((m) =>
     withinWindow(m.created_at, visibleFrom, { senderId: m.sender_id, viewerId: user.id }) && (!canonicalSequence || withinSequenceWindow(m, membership as any, user.id))))).rows; // PR-TREL-5: a LOCATION from someone in a block with the viewer is a placeholder (unreadable blocks ⇒ withheld)
-  if (resumeInfo) { const kept = await dropBlockedSenders(sc, user.id, rows); if (!kept.ok) { req.log.error({ threadId }, 'resume: block state unreadable — refusing rather than serving a page that may cross a block'); sendError(res, 'degraded_unavailable', 'We could not check this conversation right now. Please try again shortly.'); return; } rows = kept.rows; } const sharedCards = await applySharedCardTruth(sc, user.id, rows, { threadId, log: req.log }); rows = sharedCards.rows; // census-telegraph T448/T359/T445: every shared card re-resolved for THIS viewer in one batch, its stored snapshot never served (sharedCardTruth.ts). T233: a resume never carries a message across a block, either direction
+  if (resumeInfo) { const kept = await dropBlockedSenders(sc, user.id, rows); if (!kept.ok) { req.log.error({ threadId }, 'resume: block state unreadable — refusing rather than serving a page that may cross a block'); sendError(res, 'degraded_unavailable', 'We could not check this conversation right now. Please try again shortly.'); return; } rows = kept.rows; } const sharedCards = await applySharedCardTruth(sc, user.id, rows, { threadId, log: req.log, locale: requestLocale(req) }); rows = sharedCards.rows; // census-telegraph T448/T359/T445: every shared card re-resolved for THIS viewer in one batch, its stored snapshot never served (sharedCardTruth.ts). T233: a resume never carries a message across a block, either direction
 
   const senderIdentity = await identityWithheldAcrossBlocks(sc, user.id, rows.map((r: any) => r.sender_id)); // census-telegraph §45d.3: no sender identity across a block, either way (unreadable withholds every other sender's); then the universal display-name rule
   {
@@ -2414,14 +2414,14 @@ router.get('/threads/:threadId/messages', async (req, res) => {
           // reason as the page read above. `created_at` is selected here only
           // so the predicate can refuse a damaged row; it is never returned.
           const quotedWindowed = (await applySharedCardTruth(sc, user.id, (await withholdLocationAcrossBlocks(sc, user.id, ((quotedRows as any[]) ?? []).filter((qr: any) =>
-            withinWindow(qr.created_at, visibleFrom, { senderId: qr.sender_id, viewerId: user.id })))).rows, { threadId, log: req.log })).rows; // a quoted shared card is the card as it is NOW (T448) — PR-TREL-5: a quoted location obeys the same rule
+            withinWindow(qr.created_at, visibleFrom, { senderId: qr.sender_id, viewerId: user.id })))).rows, { threadId, log: req.log, locale: requestLocale(req) })).rows; // a quoted shared card is the card as it is NOW (T448) — PR-TREL-5: a quoted location obeys the same rule
           // Universal display-name rule: quoted sender shows @handle unless opted in.
           const qAllowed = await nameVisibilitySet(sc, quotedWindowed.map((q: any) => q.sender_id)); const qIdentity = await identityWithheldAcrossBlocks(sc, user.id, quotedWindowed.map((q: any) => q.sender_id)); // §45d.3: a quoted sender's name does not cross a block either
           for (const qr of quotedWindowed) {
             const nameOk = !qIdentity.withhold(qr.sender_id) && (qr.sender_id === user.id || qAllowed.has(qr.sender_id as string));
             const qHandle = qIdentity.withhold(qr.sender_id) ? null : resolveHandle(qr.profile);
             replyContextMap[qr.id] = {
-              body: qr.body ?? '',
+              body: noticeForReader(requestLocale(req), qr.msg_type, qr.body ?? ''),
               senderName: nameOk
                 ? (qr.profile?.name ?? qr.profile?.full_name ?? null)
                 : (qHandle ? `@${qHandle}` : null),
@@ -2906,26 +2906,26 @@ router.post('/threads/:threadId/messages', async (req, res) => {
           return decision.deliver;
         });
         const notifSvc    = new NotificationService(sc);
-        const notifRouter  = new NotificationRouter(sc);
+        const notifRouter  = new NotificationRouter(sc), locales = await noticeLocales(sc, deliverTo);
         await Promise.allSettled(
           deliverTo.map(async (taggedId) => {
             const row = await notifSvc.create({
-              userId: taggedId,
+              userId: taggedId, locale: locales.get(taggedId),
               eventType: 'pulse.user_tagged',
               actorId: user.id,
               sourceType: 'message',
               sourceId: m.id, causalEventId: messageCausalEventId(m.id), // census-telegraph T397/T256: the message is the event — a tagged member is not told twice by the MESSAGE producer
               ...(tagger.unreadable
                 ? {
-                    title: 'You were mentioned in a message',
+                    title: (l: ServerLocale) => tr(l, 'notifications.taggedTitleMessage'), body: (l: ServerLocale) => tr(l, 'notifications.taggedBodyMessageUnread'),
                     metadata: { taggerHandleUnreadable: true },
                   }
                 : {}),
               params: tagger.unreadable
-                ? { context: 'You were mentioned in a message.' }
+                ? {} // its own words, above
                 : {
-                    taggerHandle: tagger.handle ?? 'someone',
-                    context: `@${tagger.handle ?? 'someone'} mentioned you in a message.`,
+                    taggerHandle: tagger.handle ?? '',
+                    mentionedIn: 'message',
                   },
             });
             if (row) await notifRouter.route(row);
@@ -3864,10 +3864,10 @@ router.get('/threads/:threadId/messages/:messageId/edits', async (req, res) => {
     messageId,
     threadId,
     senderId: (msg.sender_id as string | null) ?? null,
-    ...(await (async () => { const wl = await withholdLocationAcrossBlocks(sc, user.id, [msg]); const hide = wl.withheld.size > 0, held = wl.rows[0].body; /* a place, or a crew call line that names its starter */ const now = (await applySharedCardTruth(sc, user.id, [msg], { threadId, log: req.log })).rows[0]; return { /* census-telegraph T448: a card's current body is its source NOW; its old versions carry nothing from the source */ // PR-TREL-5: a location's history across a block is the placeholder, every version
-    currentBody: hide ? held : ((now.body as string | null) ?? null),
+    ...(await (async () => { const wl = await withholdLocationAcrossBlocks(sc, user.id, [msg]); const hide = wl.withheld.size > 0, held = wl.rows[0].body; /* a place, or a crew call line that names its starter */ const locale = requestLocale(req), say = (body: unknown) => (typeof body === 'string' ? noticeForReader(locale, msg.msg_type, body) : null); const now = (await applySharedCardTruth(sc, user.id, [msg], { threadId, log: req.log, locale })).rows[0]; return { /* census-telegraph T448: a card's current body is its source NOW; its old versions carry nothing from the source */ // PR-TREL-5: a location's history across a block is the placeholder, every version
+    currentBody: say(hide ? held : now.body),
     editedAt: (msg.edited_at as string | null) ?? null,
-    versions: orderEditsNewestFirst(((editRows ?? []) as any[]).map((e) => (hide ? { ...e, previous_body: held } : isSharedCardRow(msg) ? { ...e, previous_body: withheldCardBody({ ...msg, body: e.previous_body }) } : e))) }; })()),
+    versions: orderEditsNewestFirst(((editRows ?? []) as any[]).map((e) => (hide ? { ...e, previous_body: say(held) } : isSharedCardRow(msg) ? { ...e, previous_body: withheldCardBody({ ...msg, body: e.previous_body }, locale) } : e))) }; })()),
   });
 });
 
@@ -3936,7 +3936,7 @@ router.get('/trips/:tripId/chat', async (req, res) => {
     res.status(200).json({
       threadId,
       threadType: 'trip',
-      title: threadTitle,
+      title: threadTitleForReader(requestLocale(req), threadTitle, 'trip'),
       tripId,
       circleOwnerId: null,
     });
@@ -4015,7 +4015,7 @@ router.get('/circles/:circleOwnerId/chat', async (req, res) => {
     res.status(200).json({
       threadId,
       threadType: 'circle',
-      title: threadTitle,
+      title: threadTitleForReader(requestLocale(req), threadTitle, 'circle'),
       tripId: null,
       circleOwnerId,
     });
@@ -4275,7 +4275,7 @@ router.get('/me/saved-messages', async (req, res) => {
     visibleFromByThread[m.thread_id as string] = visibleFromOf(m, boundOn);
   }
 
-  const savedCards = await applySharedCardTruth(sc, user.id, msgs.filter((m) => activeThreads.has(m.thread_id as string)), { log: req.log }); /* census-telegraph T448: a saved card is the card as its source is NOW, for this viewer */ const items = (await negotiateStoredMessageRows(sc, savedCards.rows, req.headers))
+  const savedCards = await applySharedCardTruth(sc, user.id, msgs.filter((m) => activeThreads.has(m.thread_id as string)), { log: req.log, locale: requestLocale(req) }); /* census-telegraph T448: a saved card is the card as its source is NOW, for this viewer */ const items = noticeRowsForReader(await negotiateStoredMessageRows(sc, savedCards.rows, req.headers), req.headers)
     .filter((m) => activeThreads.has(m.thread_id as string))
     // Q6: a save of the caller's OWN earlier message survives the rejoin. The
     // `activeThreads` filter above is the §14.2 re-authorization and runs
@@ -4656,3 +4656,6 @@ async function leaveWithoutTripExitMarker(sc: any, threadId: string, userId: str
     .eq('thread_id', threadId).eq('user_id', userId).is('left_at', null);
   return error;
 }
+
+import { requestLocale } from '../i18n/index.js';
+import { noticeForReader, noticeRowsForReader, threadTitleForReader } from '../services/telegraph/noticeTexts.js';

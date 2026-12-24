@@ -26,7 +26,7 @@ import {
   View,
 } from 'react-native';
 import { router } from 'expo-router';
-import { ArrowLeft, Clock, MapPin, XCircle, Zap } from 'lucide-react-native';
+import { Clock, MapPin, XCircle, Zap } from 'lucide-react-native'; import { ArrowLeft } from '../src/components/icons/directional';
 import { color, space, radius, type as t } from '../src/theme/tokens';
 import {
   getPendingPosts,
@@ -36,19 +36,19 @@ import {
   type PendingPostRow,
 } from '../src/services/posts';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../src/hooks/useNavBarCollapse';
+import { NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { codeText, formatTime, tr } from '../src/i18n/index.ts';
 
 function statusLabel(post: PendingPostRow): string {
   switch (post.postStatus) {
-    case 'pending_location_exit': return 'Waiting to leave';
+    case 'pending_location_exit': return tr('posts.waitingToLeave');
     case 'pending_delay':
       if (post.publishEligibleAt) {
         const d = new Date(post.publishEligibleAt);
-        return `Publishing at ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+        return tr('posts.publishingAt', { time: formatTime(d, { hour: '2-digit', minute: '2-digit' }) });
       }
-      return 'Pending delay';
-    case 'pending_safety_review': return 'Under review';
-    default: return post.postStatus ?? 'Pending';
+      return tr('posts.pendingDelay');
+    case 'pending_safety_review': return tr('posts.underReview');
+    default: return post.postStatus ? codeText(post.postStatus) : tr('posts.pending');
   }
 }
 
@@ -100,15 +100,15 @@ function PendingPostCard({ post, onReleaseNow, onCancel, onMakePrivate }: PostCa
       <View style={s.actions}>
         <Pressable style={s.actionBtn} onPress={(e) => { e.stopPropagation?.(); onReleaseNow(); }}>
           <Zap size={14} color={color.deep} />
-          <Text style={s.actionBtnText}>Release now</Text>
+          <Text style={s.actionBtnText}>{tr('posts.releaseNow')}</Text>
         </Pressable>
         <Pressable style={[s.actionBtn, s.privateBtn]} onPress={(e) => { e.stopPropagation?.(); onMakePrivate(); }}>
           <XCircle size={14} color={color.mute} />
-          <Text style={[s.actionBtnText, { color: color.mute }]}>Make private</Text>
+          <Text style={[s.actionBtnText, { color: color.mute }]}>{tr('posts.makePrivate')}</Text>
         </Pressable>
         <Pressable style={[s.actionBtn, s.cancelBtn]} onPress={(e) => { e.stopPropagation?.(); onCancel(); }}>
           <XCircle size={14} color={color.signal} />
-          <Text style={[s.actionBtnText, { color: color.signal }]}>Cancel</Text>
+          <Text style={[s.actionBtnText, { color: color.signal }]}>{tr('common.cancel')}</Text>
         </Pressable>
       </View>
     </Pressable>
@@ -129,7 +129,7 @@ export default function PendingPostsScreen() {
       setPosts(result.data);
       setError(null);
     } else {
-      setError(result.message ?? 'Could not load pending posts');
+      setError(result.message ?? tr('posts.couldNotLoadPendingPosts'));
     }
     setLoading(false);
     setRefreshing(false);
@@ -139,19 +139,19 @@ export default function PendingPostsScreen() {
 
   async function handleMakePrivate(post: PendingPostRow) {
     Alert.alert(
-      'Make post private?',
-      "The post will be saved to your profile but visible only to you.",
+      tr('posts.makePostPrivate'),
+      tr('posts.thePostWillSavedProfileButVisible'),
       [
-        { text: 'Keep', style: 'cancel' },
+        { text: tr('posts.keep'), style: 'cancel' },
         {
-          text: 'Make private',
+          text: tr('posts.makePrivate'),
           style: 'default',
           onPress: async () => {
             const result = await changeLocationPrivacy(post.id, 'hidden');
             if (result.ok) {
               setPosts((prev) => prev.filter((p) => p.id !== post.id));
             } else {
-              Alert.alert('Error', result.message ?? 'Could not update post');
+              Alert.alert(tr('common.error'), result.message ?? tr('posts.couldNotUpdatePost'));
             }
           },
         },
@@ -161,19 +161,19 @@ export default function PendingPostsScreen() {
 
   async function handleReleaseNow(post: PendingPostRow) {
     Alert.alert(
-      'Release now?',
-      "Your post will go public immediately without showing your location.",
+      tr('posts.releaseNow2'),
+      tr('posts.yourPostWillGoPublicImmediatelyWithout'),
       [
-        { text: 'Keep waiting', style: 'cancel' },
+        { text: tr('posts.keepWaiting'), style: 'cancel' },
         {
-          text: 'Release now',
+          text: tr('posts.releaseNow'),
           style: 'default',
           onPress: async () => {
             const result = await publishWithoutLocation(post.id);
             if (result.ok) {
               setPosts((prev) => prev.filter((p) => p.id !== post.id));
             } else {
-              Alert.alert('Error', result.message ?? 'Could not publish');
+              Alert.alert(tr('common.error'), result.message ?? tr('posts.couldNotPublish'));
             }
           },
         },
@@ -183,19 +183,19 @@ export default function PendingPostsScreen() {
 
   async function handleCancel(post: PendingPostRow) {
     Alert.alert(
-      'Cancel this post?',
-      "The post won't be published. You can still edit and re-post it.",
+      tr('posts.cancelThisPost'),
+      tr('posts.thePostWontPublishedCanStillEdit'),
       [
-        { text: 'Keep', style: 'cancel' },
+        { text: tr('posts.keep'), style: 'cancel' },
         {
-          text: 'Cancel post',
+          text: tr('posts.cancelPost'),
           style: 'destructive',
           onPress: async () => {
             const result = await cancelDelayedPublish(post.id);
             if (result.ok) {
               setPosts((prev) => prev.filter((p) => p.id !== post.id));
             } else {
-              Alert.alert('Error', result.message ?? 'Could not cancel');
+              Alert.alert(tr('common.error'), result.message ?? tr('posts.couldNotCancel'));
             }
           },
         },
@@ -207,10 +207,10 @@ export default function PendingPostsScreen() {
     return (
       <SafeAreaView style={s.root}>
         <View style={s.header}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8} style={s.back}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')} onPress={() => router.back()} hitSlop={8} style={s.back}>
             <ArrowLeft size={20} color={color.ink} />
           </Pressable>
-          <Text style={s.title}>Pending Posts</Text>
+          <Text style={s.title}>{tr('posts.pendingPosts')}</Text>
         </View>
         <View style={s.center}>
           <ActivityIndicator color={color.deep} />
@@ -222,10 +222,10 @@ export default function PendingPostsScreen() {
   return (
     <SafeAreaView style={s.root}>
       <View style={s.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8} style={s.back}>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')} onPress={() => router.back()} hitSlop={8} style={s.back}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
-        <Text style={s.title}>Pending Posts</Text>
+        <Text style={s.title}>{tr('posts.pendingPosts')}</Text>
       </View>
 
       {error ? (
@@ -235,8 +235,8 @@ export default function PendingPostsScreen() {
       ) : posts.length === 0 ? (
         <View style={s.center}>
           <Clock size={40} color={color.haze} />
-          <Text style={s.emptyTitle}>No pending posts</Text>
-          <Text style={s.emptySub}>Posts waiting to share will appear here.</Text>
+          <Text style={s.emptyTitle}>{tr('posts.noPendingPosts')}</Text>
+          <Text style={s.emptySub}>{tr('posts.postsWaitingShareWillAppearHere')}</Text>
         </View>
       ) : (
         <FlatList

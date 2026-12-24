@@ -3,7 +3,7 @@
  * All coordinates stay server-side; clients receive labels and status text only.
  */
 import { supabase } from '../lib/supabase.ts';
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -113,7 +113,7 @@ export interface AttendanceData {
 /** Load geofence for a trip. Non-members see only public preview info. */
 export async function getGeofence(tripId: string): Promise<GeofenceResponse> {
   const res = await authedFetch(`${apiBase()}/api/trips/${tripId}/geofence`);
-  if (!res.ok) throw new Error('Failed to load geofence');
+  if (!res.ok) throw new Error(tr('tripLive.checkInPointNotLoaded'));
   return res.json();
 }
 
@@ -125,7 +125,7 @@ export async function setGeofence(tripId: string, payload: SetGeofencePayload): 
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error((body as any)?.message ?? 'Failed to save geofence');
+    throw new Error((body as any)?.message ?? tr('tripLive.checkInPointNotSaved'));
   }
 }
 
@@ -136,7 +136,7 @@ export async function revealExactLocation(tripId: string): Promise<void> {
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error((body as any)?.message ?? 'Failed to reveal location');
+    throw new Error((body as any)?.message ?? tr('tripLive.locationNotRevealed'));
   }
 }
 
@@ -153,7 +153,7 @@ export async function checkIn(tripId: string, lat: number, lng: number): Promise
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error((body as any)?.message ?? 'Check-in failed');
+    throw new Error((body as any)?.message ?? tr('tripLive.checkInFailed'));
   }
   return res.json();
 }
@@ -181,6 +181,6 @@ export async function overrideAttendance(
   );
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error((body as any)?.message ?? 'Override failed');
+    throw new Error((body as any)?.message ?? tr('tripLive.attendanceNotChanged'));
   }
 }

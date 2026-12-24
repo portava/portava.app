@@ -13,7 +13,7 @@ import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { MapPin } from 'lucide-react-native';
 import { router } from 'expo-router';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
-import type { TripDetail } from '../../types/models.ts';
+import type { TripDetail } from '../../types/models.ts'; import { placeWithCountry, tr } from '../../i18n/index.ts';
 
 interface TripDestinationInfoCardProps {
   trip: TripDetail;
@@ -26,7 +26,7 @@ export function TripDestinationInfoCard({ trip }: TripDestinationInfoCardProps) 
 
   if (!city && !notes) return null;
 
-  const locationLabel = [city, country].filter(Boolean).join(', ');
+  const locationLabel = placeWithCountry(city, country);
 
   // Opens Discovery already filtered to the trip's destination city, rather
   // than leaving the app for an external maps link.
@@ -53,7 +53,7 @@ export function TripDestinationInfoCard({ trip }: TripDestinationInfoCardProps) 
       ) : (
         city ? (
           <Text style={s.placeholder}>
-            Tap to explore {city} on the map.
+            {tr('itinerary.tapExploreMap', { city })}
           </Text>
         ) : null
       )}

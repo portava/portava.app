@@ -33,7 +33,7 @@ import { ZonedTimeField } from '../shared/ZonedTimeField.tsx';
 import { typedTimeOf, instantInZone, dateWords, usableZone, EMPTY_TYPED_TIME, type TypedTime } from '../shared/tripLocalTime.ts';
 import { stageBoundsDraft } from '../planning/structureDetailDrafts.ts';
 import { nextArrow, stageBoundsCommand, type Bounds, type StageArrow } from './tripStagePayloads.ts';
-import { setStageBounds, moveStage, stageControlKey, type StageChangeResult } from './tripStageEntries.ts'; import { readPlan, shiftedHours, type ReadRows } from './shiftedHours.ts';
+import { setStageBounds, moveStage, stageControlKey, type StageChangeResult } from './tripStageEntries.ts'; import { readPlan, shiftedHours, type ReadRows } from './shiftedHours.ts'; import { formatStoredClock, formatStoredInstant, joinDateTime, tr } from '../../../i18n/index.ts'; import { dotted } from '../../../lib/inLine.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts';
 
 type Stage = TripStructure['stages'][number];
 
@@ -55,9 +55,9 @@ type Sent =
   | { kind: StageArrow; state: string };
 type Attempt = { sent: Sent; key: string; result: StageChangeResult | 'pending'; /** Which hours of the plan are shown otherwise since. */ note?: string | null };
 
-const TYPE_LABEL: Record<string, string> = { city: 'City', transit: 'Transit', lodging: 'Lodging', excursion: 'Excursion', layover: 'Layover' };
-const STATE_LABEL: Record<string, string> = { planned: 'Planned', active: 'In progress', completed: 'Completed', cancelled: 'Cancelled' };
-const DONE_LABEL: Record<Sent['kind'], string> = { dates: 'Dates saved', start: 'Started', complete: 'Completed' };
+const TYPE_LABEL: Record<string, string> = { city: tr('tripPayments.stageCityType'), transit: tr('tripPayments.stageTransit'), lodging: tr('tripPayments.typeLodging'), excursion: tr('tripPayments.stageExcursion'), layover: tr('tripPayments.stageLayover') };
+const STATE_LABEL: Record<string, string> = { planned: tr('tripLive.stagePlanned'), active: tr('tripLive.inProgress'), completed: tr('tripLive.stageCompleted'), cancelled: tr('tripLive.stageCancelled') };
+const DONE_LABEL: Record<Sent['kind'], string> = { dates: tr('tripLive.datesSaved'), start: tr('tripLive.stageNowStarted'), complete: tr('tripLive.stageNowCompleted') };
 
 function stageName(st: Stage): string {
   return `${st.sequence}. ${TYPE_LABEL[st.stageType] ?? st.stageType}`;
@@ -65,9 +65,9 @@ function stageName(st: Stage): string {
 
 /** One boundary in the stage's own zone, or the served instant as it is when the zone cannot be computed here. */
 function boundaryWords(iso: string | null, zone: string): string {
-  if (!iso) return 'not set';
+  if (!iso) return tr('tripLive.boundaryNotSet');
   const local = instantInZone(iso, zone);
-  return local ? `${dateWords(local.date)}, ${local.time}` : iso;
+  return local ? joinDateTime(dateWords(local.date), formatStoredClock(local.time)) : formatStoredInstant(iso);
 }
 
 export function TripStageControls({ tripId, refreshKey = 0, onChanged, load = fetchTripStructure, setBounds = setStageBounds, move = moveStage, loadPlan = readPlan }: Props) {
@@ -83,14 +83,14 @@ export function TripStageControls({ tripId, refreshKey = 0, onChanged, load = fe
     const current = begin();
     if (clearFirst) setRead(undefined);
     try { const r = await load(tripId); if (current()) setRead(r); }
-    catch (e: unknown) { if (current()) setRead({ state: 'unavailable', detail: e instanceof Error ? e.message : 'unexpected error' }); }
+    catch (e: unknown) { if (current()) setRead({ state: 'unavailable', detail: failedRequestText(e) }); }
   }, [tripId, load, begin]);
   // The first read starts from the loading state; a refresh keeps the stages drawn until the answer arrives.
   useEffect(() => {
     const current = begin();
     load(tripId).then(
       (r) => { if (current()) setRead(r); },
-      (e: unknown) => { if (current()) setRead({ state: 'unavailable', detail: e instanceof Error ? e.message : 'unexpected error' }); },
+      (e: unknown) => { if (current()) setRead({ state: 'unavailable', detail: failedRequestText(e) }); },
     );
   }, [tripId, load, begin, refreshKey]);
 
@@ -110,7 +110,7 @@ export function TripStageControls({ tripId, refreshKey = 0, onChanged, load = fe
   }, [tripId, setBounds, move, loadPlan, onChanged, reread]);
 
   if (read === undefined) {
-    return <View style={s.wrap} testID="stage-controls-loading"><ActivityIndicator size="small" color={color.signal} style={{ margin: space.lg }} accessibilityLabel="Reading this trip's stages" /></View>;
+    return <View style={s.wrap} testID="stage-controls-loading"><ActivityIndicator size="small" color={color.signal} style={{ margin: space.lg }} accessibilityLabel={tr('tripLive.readingThisTripsStages')} /></View>;
   }
   if (read.state === 'off') return null;
   if (read.state === 'unavailable') {
@@ -119,10 +119,10 @@ export function TripStageControls({ tripId, refreshKey = 0, onChanged, load = fe
         <View style={s.row}>
           <CalendarRange size={14} color={color.mute} />
           <View style={{ flex: 1 }}>
-            <Text style={s.title}>Stage dates and progress</Text>
-            <Text style={[s.detail, { color: color.signalStrong }]}>Couldn&apos;t read this trip&apos;s stages — {read.detail}. That isn&apos;t the same as it having none.</Text>
-            <Pressable onPress={() => void reread(true)} style={s.button} testID="stage-controls-reread" accessibilityRole="button" accessibilityLabel="Read this trip's stages again">
-              <Text style={s.buttonText}>Try again</Text>
+            <Text style={s.title}>{tr('tripLive.stageDatesAndProgress')}</Text>
+            <Text style={[s.detail, { color: color.signalStrong }]}>{tr('tripLive.couldntReadTripsStagesIsntSameHaving', { detail: read.detail })}</Text>
+            <Pressable onPress={() => void reread(true)} style={s.button} testID="stage-controls-reread" accessibilityRole="button" accessibilityLabel={tr('tripLive.readTripsStagesAgain')}>
+              <Text style={s.buttonText}>{tr('common.tryAgain')}</Text>
             </Pressable>
           </View>
         </View>
@@ -136,7 +136,7 @@ export function TripStageControls({ tripId, refreshKey = 0, onChanged, load = fe
 
   return (
     <View style={s.wrap} testID="stage-controls">
-      <Text style={s.heading}>Stage dates and progress</Text>
+      <Text style={s.heading}>{tr('tripLive.stageDatesAndProgress')}</Text>
       {stages.map((st) => {
         const a = attempts[st.id];
         const busy = a?.result === 'pending';
@@ -155,11 +155,11 @@ export function TripStageControls({ tripId, refreshKey = 0, onChanged, load = fe
           <View key={st.id} style={s.row} testID={`stage-control-${st.id}`}>
             <CalendarRange size={14} color={color.deep} />
             <View style={{ flex: 1 }}>
-              <Text style={s.title}>{stageName(st)} · {STATE_LABEL[st.state] ?? st.state}</Text>
+              <Text style={s.title}>{dotted(stageName(st), STATE_LABEL[st.state] ?? st.state)}</Text>
               <Text style={s.detail} testID={`stage-control-dates-${st.id}`}>
-                Starts {boundaryWords(st.startsAt, st.timezone)} · Ends {boundaryWords(st.endsAt, st.timezone)} — {st.timezone}
+                {tr('tripLive.startsEnds', { starts: boundaryWords(st.startsAt, st.timezone), ends: boundaryWords(st.endsAt, st.timezone), timezone: st.timezone })}
               </Text>
-              {!zoneOk ? <Text style={s.detail} testID={`stage-control-zone-unusable-${st.id}`}>{usableZone(st.timezone) === null ? 'This stage\'s time zone can\'t be used on this phone, so its dates can\'t be set here.' : 'This stage\'s saved dates can\'t be read on this phone, so they can\'t be changed here.'}</Text> : null}
+              {!zoneOk ? <Text style={s.detail} testID={`stage-control-zone-unusable-${st.id}`}>{usableZone(st.timezone) === null ? tr('tripLive.thisStagesTimeZoneCantUsedPhone') : tr('tripLive.thisStagesSavedDatesCantReadPhone')}</Text> : null}
               <View style={s.buttons}>
                 {zoneOk ? <Pressable
                   disabled={busy}
@@ -168,52 +168,52 @@ export function TripStageControls({ tripId, refreshKey = 0, onChanged, load = fe
                     setEditing(st.id); setStarts(typedTimeOf(st.startsAt, st.timezone)); setEnds(typedTimeOf(st.endsAt, st.timezone));
                   }}
                   style={[s.button, isEditing && s.buttonOn, busy && { opacity: 0.5 }]} testID={`stage-control-edit-${st.id}`}
-                  accessibilityRole="button" accessibilityLabel={isEditing ? `Stop setting dates for stage ${stageName(st)}` : `Set dates for stage ${stageName(st)}`} accessibilityState={{ selected: isEditing, disabled: busy }}
+                  accessibilityRole="button" accessibilityLabel={isEditing ? tr('tripLive.stopSettingDatesStage', { stageName: stageName(st) }) : tr('tripLive.setDatesForStage', { stageName: stageName(st) })} accessibilityState={{ selected: isEditing, disabled: busy }}
                 >
-                  <Text style={[s.buttonText, isEditing && s.buttonTextOn]}>{isEditing ? 'Cancel' : 'Set dates'}</Text>
+                  <Text style={[s.buttonText, isEditing && s.buttonTextOn]}>{isEditing ? tr('common.cancel') : tr('tripLive.setDates')}</Text>
                 </Pressable> : null}
                 {arrow ? (
                   <Pressable
                     disabled={busy}
                     onPress={() => void send(st, { kind: arrow, state: st.state }, stageControlKey(st.id, arrow))}
                     style={[s.button, busy && { opacity: 0.5 }]} testID={`stage-control-${arrow}-${st.id}`}
-                    accessibilityRole="button" accessibilityLabel={`${arrow === 'start' ? 'Start' : 'Complete'} stage ${stageName(st)}`} accessibilityState={{ disabled: busy }}
+                    accessibilityRole="button" accessibilityLabel={arrow === 'start' ? tr('tripLive.startStage', { stageName: stageName(st) }) : tr('tripLive.completeStage', { stageName: stageName(st) })} accessibilityState={{ disabled: busy }}
                   >
-                    <Text style={s.buttonText}>{arrow === 'start' ? 'Start stage' : 'Complete stage'}</Text>
+                    <Text style={s.buttonText}>{arrow === 'start' ? tr('tripLive.startStage2') : tr('tripLive.completeStage2')}</Text>
                   </Pressable>
                 ) : null}
               </View>
 
               {isEditing ? (
                 <View testID={`stage-control-form-${st.id}`}>
-                  <ZonedTimeField label="Starts" zone={st.timezone} zoneNote=" (the stage's)" value={starts} onChange={setStarts} testID={`stage-control-starts-${st.id}`} />
-                  <ZonedTimeField label="Ends" zone={st.timezone} zoneNote=" (the stage's)" value={ends} onChange={setEnds} testID={`stage-control-ends-${st.id}`} />
+                  <ZonedTimeField label={tr('tripLive.starts')} zone={st.timezone} zoneNote={` ${tr('tripPayments.theStages')}`} value={starts} onChange={setStarts} testID={`stage-control-starts-${st.id}`} />
+                  <ZonedTimeField label={tr('tripLive.ends')} zone={st.timezone} zoneNote={` ${tr('tripPayments.theStages')}`} value={ends} onChange={setEnds} testID={`stage-control-ends-${st.id}`} />
                   {draft && draft.where === 'group' ? <Text style={[s.detail, { color: color.signalStrong }]} testID={`stage-control-problem-${st.id}`}>{draft.problem}</Text> : null}
                   <Pressable
                     disabled={!canSave || busy}
                     onPress={() => { if (canSave && next) void send(st, { kind: 'dates', current, next }, stageControlKey(st.id, 'dates')); }}
                     style={[s.button, (!canSave || busy) && { opacity: 0.5 }]} testID={`stage-control-save-${st.id}`}
-                    accessibilityRole="button" accessibilityLabel={`Save dates for stage ${stageName(st)}`} accessibilityState={{ disabled: !canSave || busy }}
+                    accessibilityRole="button" accessibilityLabel={tr('tripLive.saveDatesForStage', { stageName: stageName(st) })} accessibilityState={{ disabled: !canSave || busy }}
                   >
-                    <Text style={s.buttonText}>Save dates</Text>
+                    <Text style={s.buttonText}>{tr('tripLive.saveDates')}</Text>
                   </Pressable>
                 </View>
               ) : null}
 
-              {busy ? <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID={`stage-control-busy-${st.id}`} accessibilityLabel="Saving" /> : null}
+              {busy ? <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID={`stage-control-busy-${st.id}`} accessibilityLabel={tr('tripLive.saving')} /> : null}
               {a?.note ? <Text style={[s.detail, { color: color.signalStrong }]} testID={`stage-control-hours-${st.id}`} accessibilityRole="alert">{a.note}</Text> : null}
               {res?.state === 'recorded' ? (
                 <View style={s.inline} testID={`stage-control-recorded-${st.id}`}>
                   <CheckCircle2 size={12} color={color.success} />
-                  <Text style={[s.detail, { color: color.success, marginTop: 0 }]}>{DONE_LABEL[a!.sent.kind]}{res.duplicate ? ' (already was)' : ''}</Text>
+                  <Text style={[s.detail, { color: color.success, marginTop: 0 }]}>{DONE_LABEL[a!.sent.kind]}{res.duplicate ? ` ${tr('tripLive.alreadyWas')}` : ''}</Text>
                 </View>
               ) : res?.state === 'refused' ? (
-                <Text style={[s.detail, { color: color.signalStrong }]} testID={`stage-control-refused-${st.id}`}>Not changed — {res.detail}</Text>
+                <Text style={[s.detail, { color: color.signalStrong }]} testID={`stage-control-refused-${st.id}`}>{tr('tripLive.notChanged', { detail: res.detail })}</Text>
               ) : res?.state === 'unavailable' ? (
                 <View testID={`stage-control-unavailable-${st.id}`}>
-                  <Text style={[s.detail, { color: color.signalStrong }]}>Couldn&apos;t reach the trip — {res.detail}. Nothing was changed.</Text>
-                  <Pressable onPress={() => void send(st, a!.sent, a!.key)} style={s.button} testID={`stage-control-retry-${st.id}`} accessibilityRole="button" accessibilityLabel={`Try that change to stage ${stageName(st)} again`}>
-                    <Text style={s.buttonText}>Try again</Text>
+                  <Text style={[s.detail, { color: color.signalStrong }]}>{tr('tripLive.couldntReachTripNothingChanged', { detail: res.detail })}</Text>
+                  <Pressable onPress={() => void send(st, a!.sent, a!.key)} style={s.button} testID={`stage-control-retry-${st.id}`} accessibilityRole="button" accessibilityLabel={tr('tripLive.tryChangeStageAgain', { stageName: stageName(st) })}>
+                    <Text style={s.buttonText}>{tr('common.tryAgain')}</Text>
                   </Pressable>
                 </View>
               ) : null}

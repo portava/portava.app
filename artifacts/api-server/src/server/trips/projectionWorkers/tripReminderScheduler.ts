@@ -27,7 +27,7 @@
  */
 import { logger as rootLogger } from "../../../lib/logger.js";
 import { getServiceClient } from "../../../lib/supabase.js";
-import { sendTripPush } from "../../../domain/trips/policies/tripPush.js"; import { runTripEndAwards } from "../../../services/passport/tripEndAwards.js";
+import { sendTripPush } from "../../../domain/trips/policies/tripPush.js"; import { runTripEndAwards } from "../../../services/passport/tripEndAwards.js"; import { tr } from "../../../i18n/index.js";
 
 const logger = rootLogger.child({ job: "TripReminderScheduler" });
 
@@ -137,8 +137,8 @@ async function sendReminderForTrip(
   if (recipients.length === 0) return true;
 
   await sendTripPush(sc as any, recipients, {
-    title: "Your trip starts tomorrow! 🌍",
-    body:  `${trip.title ?? "Your upcoming trip"} starts in about 24 hours. Have a great trip!`,
+    title: (l) => tr(l, "tripNotices.tomorrowTitle"),
+    body:  (l) => tr(l, "tripNotices.tomorrowBody", { trip: trip.title ?? tr(l, "tripNotices.yourUpcomingTripFirst") }),
     data:  { type: "trip_24h_reminder", tripId },
   });
 

@@ -3,7 +3,7 @@ import { freshToken as freshApiToken } from './apiToken.ts';
 import { serviceFailure, thrownFailure } from './serviceFailure.ts';
 import { captureObservedOwnerSnapshot } from './observedOwnerSnapshot.ts';
 import { messagingOwnerToken } from './messagingOwnerRequest.ts';
-import { noteAccessReduced } from './accessRevocation.ts'; import { currentDiscoveryScope, isCurrentDiscoveryScope, invalidateDiscoveryCaches } from './discoveryViewerScope.ts';  // a block/mute changes what Discovery serves
+import { noteAccessReduced } from './accessRevocation.ts'; import { currentDiscoveryScope, isCurrentDiscoveryScope, invalidateDiscoveryCaches } from './discoveryViewerScope.ts'; import { tr } from '../i18n/index.ts';  // a block/mute changes what Discovery serves
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 }
@@ -33,12 +33,12 @@ export interface BlockStatus {
 }
 
 export async function blockUser(userId: string): Promise<BlockResult> {
-  if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'Not configured' };
+  if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: tr('ui.notConfigured') };
   const owner = captureObservedOwnerSnapshot();
   const scope = currentDiscoveryScope();
   const current = () => owner ? owner.isCurrent() : isCurrentDiscoveryScope(scope);
   const token = owner ? await messagingOwnerToken(owner) : await freshToken();
-  if (!token || !current()) return { ok: false, error: 'Not authenticated' };
+  if (!token || !current()) return { ok: false, error: tr('ui.notAuthenticated') };
 
   try {
     const res = await fetch(`${apiBase()}/api/users/${encodeURIComponent(userId)}/block`, {
@@ -47,15 +47,15 @@ export async function blockUser(userId: string): Promise<BlockResult> {
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, error: (body as any).message ?? 'Failed to block user' };
+      return { ok: false, error: (body as any).message ?? tr('ui.failedToBlockUser') };
     }
     const receipt = await res.json().catch(() => null);
-    if (!current()) return { ok: false, error: 'Session changed' };
+    if (!current()) return { ok: false, error: tr('ui.sessionChanged') };
     // Even an unreadable success may have committed. Do not reuse cached
     // visibility or tell the user that a different person's block succeeded.
     noteAccessReduced(userId, { blocked: true });
     if (receipt?.blocked !== true || receipt.userId !== userId) {
-      return { ok: false, error: 'Block not confirmed. Check blocked accounts before trying again.' };
+      return { ok: false, error: tr('ui.blockNotConfirmedCheckBlockedAccounts') };
     }
     return { ok: true };
   } catch (e: any) {
@@ -64,9 +64,9 @@ export async function blockUser(userId: string): Promise<BlockResult> {
 }
 
 export async function unblockUser(userId: string): Promise<BlockResult> {
-  if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'Not configured' };
+  if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: tr('ui.notConfigured') };
   const token = await freshToken();
-  if (!token) return { ok: false, error: 'Not authenticated' };
+  if (!token) return { ok: false, error: tr('ui.notAuthenticated') };
 
   try {
     const res = await fetch(`${apiBase()}/api/users/${encodeURIComponent(userId)}/block`, {
@@ -75,7 +75,7 @@ export async function unblockUser(userId: string): Promise<BlockResult> {
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, error: (body as any).message ?? 'Failed to unblock user' };
+      return { ok: false, error: (body as any).message ?? tr('ui.failedToUnblockUser') };
     }
     invalidateDiscoveryCaches(); return { ok: true };  // the next Discovery request reflects it; no cached page may predate it
   } catch (e: any) {
@@ -84,9 +84,9 @@ export async function unblockUser(userId: string): Promise<BlockResult> {
 }
 
 export async function getBlockList(): Promise<BlockResult<BlockedUser[]>> {
-  if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'Not configured' };
+  if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: tr('ui.notConfigured') };
   const token = await freshToken();
-  if (!token) return { ok: false, error: 'Not authenticated' };
+  if (!token) return { ok: false, error: tr('ui.notAuthenticated') };
 
   try {
     const res = await fetch(`${apiBase()}/api/me/blocks`, {
@@ -94,7 +94,7 @@ export async function getBlockList(): Promise<BlockResult<BlockedUser[]>> {
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, error: (body as any).message ?? 'Failed to load block list' };
+      return { ok: false, error: (body as any).message ?? tr('ui.failedLoadBlockList') };
     }
     const body = await res.json();
     return { ok: true, data: body.blocked ?? [] };
@@ -104,16 +104,16 @@ export async function getBlockList(): Promise<BlockResult<BlockedUser[]>> {
 }
 
 export async function getBlockerIds(): Promise<BlockResult<string[]>> {
-  if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'Not configured' };
+  if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: tr('ui.notConfigured') };
   const token = await freshToken();
-  if (!token) return { ok: false, error: 'Not authenticated' };
+  if (!token) return { ok: false, error: tr('ui.notAuthenticated') };
   try {
     const res = await fetch(`${apiBase()}/api/me/blocker-ids`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, error: (body as any).message ?? 'Failed to load blocker ids' };
+      return { ok: false, error: (body as any).message ?? tr('ui.failedLoadBlockerIds') };
     }
     const body = await res.json();
     return { ok: true, data: body.ids ?? [] };
@@ -123,9 +123,9 @@ export async function getBlockerIds(): Promise<BlockResult<string[]>> {
 }
 
 export async function getBlockStatus(userId: string): Promise<BlockResult<BlockStatus>> {
-  if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'Not configured' };
+  if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: tr('ui.notConfigured') };
   const token = await freshToken();
-  if (!token) return { ok: false, error: 'Not authenticated' };
+  if (!token) return { ok: false, error: tr('ui.notAuthenticated') };
 
   try {
     const res = await fetch(`${apiBase()}/api/users/${encodeURIComponent(userId)}/block-status`, {
@@ -133,7 +133,7 @@ export async function getBlockStatus(userId: string): Promise<BlockResult<BlockS
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, error: (body as any).message ?? 'Failed to fetch block status' };
+      return { ok: false, error: (body as any).message ?? tr('ui.failedFetchBlockStatus') };
     }
     const body = await res.json();
     return { ok: true, data: body as BlockStatus };

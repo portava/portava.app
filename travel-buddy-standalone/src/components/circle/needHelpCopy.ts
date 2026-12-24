@@ -17,9 +17,9 @@
  * The owner also wants the emergency sentence below it (same day), laid out as on a failure:
  * the screen shows NEED_HELP_SENT_BODY.
  */
-export const NEED_HELP_SENT = 'We’re alerting your host. If you don’t hear from them soon, contact them directly or open Safe Return.';
-export const NEED_HELP_SENT_TITLE = 'Alerting your host';
-export const NEED_HELP_EMERGENCY = 'If you’re in immediate danger, contact local emergency services.';
+export const NEED_HELP_SENT = tr('circle.wereAlertingHostIfDontHearFrom');
+export const NEED_HELP_SENT_TITLE = tr('circle.alertingYourHost');
+export const NEED_HELP_EMERGENCY = tr('circle.ifYoureImmediateDangerContactLocalEmergency');
 const withEmergency = (text: string) => `${text}\n\n${NEED_HELP_EMERGENCY}`;
 export const NEED_HELP_SENT_BODY = withEmergency(NEED_HELP_SENT);
 
@@ -29,19 +29,19 @@ export function needHelpFailureCopy(
   failure: { reason?: string | null; status?: number },
   contextType: 'trip' | 'event',
 ): NeedHelpFailureCopy {
-  const place = contextType === 'trip' ? 'trip' : 'event';
+  const onTrip = contextType === 'trip';
   const say = (title: string, text: string, retry = false): NeedHelpFailureCopy => ({ title, body: withEmergency(text), retry });
   switch (failure.reason) {
     case 'login_changed':
-      return say('Alert not sent', 'Your sign-in changed. Press “I need help” again or contact your host directly.', false);
+      return say(tr('circle.alertNotSent'), tr('circle.yourSignChangedPressINeedHelp'), false);
     case 'sign_in_unchecked':
-      return say('Alert not sent', 'We could not verify your sign-in. Try again or contact your host directly.', true);
+      return say(tr('circle.alertNotSent'), tr('circle.weCouldNotVerifySignTryAgain'), true);
     case 'no_host':
-      return say('Alert not sent', `There’s no host linked to this ${place}. Open Safe Return or contact someone you trust directly.`);
+      return say(tr('circle.alertNotSent'), onTrip ? tr('circle.noHostLinkedTrip') : tr('circle.noHostLinkedEvent'));
     case 'requester_is_host':
-      return say('Alert not sent', `You’re the host of this ${place}. Open Safe Return or contact someone you trust directly.`);
+      return say(tr('circle.alertNotSent'), onTrip ? tr('circle.youreHostOfTrip') : tr('circle.youreHostOfEvent'));
     case 'host_unreachable':
-      return say('Alert not sent', 'Your host can’t receive alerts right now. Contact them directly or open Safe Return.');
+      return say(tr('circle.alertNotSent'), tr('circle.yourHostCantReceiveAlertsRightNow'));
   }
   // The alert may have been stored and pushed: the server could not confirm it, or its answer never
   // arrived (no reply inside the time limit, a dropped connection, a gateway's 502 or 504, a reply
@@ -51,15 +51,17 @@ export function needHelpFailureCopy(
   // the host's notice was stored) may follow an alert that reached the host.
   const serverFault = (failure.status ?? 0) >= 500 && (failure.reason == null || !BEFORE_HOST_STEP.has(failure.reason));
   const unknown = failure.reason == null || UNKNOWN_OUTCOME.has(failure.reason) || failure.status === 502 || failure.status === 504 || serverFault;
-  if (unknown) return say('Alert status unknown', 'We couldn’t confirm whether your host was alerted. Contact them directly or open Safe Return.');
+  if (unknown) return say(tr('circle.alertStatusUnknown'), tr('circle.weCouldntConfirmWhetherHostAlertedContact'));
   // Refusals the server makes before it looks for the host. Their wording was here before decision K.
-  if (failure.status === 429) return say('Alert not sent', 'You have sent several alerts in a short time. Wait a moment or contact someone directly.');
-  if (failure.status === 403) return say('Alert not sent', 'You are not a member of this circle, so the host could not be alerted.');
+  if (failure.status === 429) return say(tr('circle.alertNotSent'), tr('circle.youHaveSentSeveralAlertsShortTime'));
+  if (failure.status === 403) return say(tr('circle.alertNotSent'), tr('circle.youNotMemberCircleSoHostCould'));
   // Known not to have been sent: the server said `not_sent`, the server itself refused or failed
   // before it reached the host step, or the app has no server to ask. Trying again can help.
-  return say('Alert not sent', 'We couldn’t send your alert. Check your connection and try again, or open Safe Return.', true);
+  return say(tr('circle.alertNotSent'), tr('circle.weCouldntSendAlertCheckConnectionTry'), true);
 }
 
 /** `error` of the need-help route's 5xx refusals before its host step (routes/circle.ts; a server test pins the list). */
 export const BEFORE_HOST_STEP: ReadonlySet<string> = new Set(['server_not_configured', 'db_error']);
 const UNKNOWN_OUTCOME: ReadonlySet<string> = new Set(['delivery_uncertain', 'no_answer', 'unreadable_answer', 'unknown']);
+
+import { tr } from '../../i18n/index.ts';

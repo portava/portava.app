@@ -26,7 +26,7 @@ import { intentKey } from '../features/trips/shared/tripApi.ts';
 import { useNotificationScope, useNotificationState } from '../hooks/useNotificationScope.ts';
 import { showNotificationToast } from './NotificationToast.tsx';
 import { color, space, radius, type as t } from '../theme/tokens.ts';
-import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
+import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx'; import { tr } from '../i18n/index.ts';
 
 interface Props {
   tripId: string;
@@ -82,7 +82,7 @@ export function TripInviteSheet({ tripId, visible, onDismiss, onInviteSent }: Pr
     const roster = membersRes.data;
     if (!invitableRes.ok || !membersRes.ok || !completeTripRoster(roster)
         || !Array.isArray(people?.groupMembers) || !Array.isArray(people.otherFollowers)) {
-      setLoadError('Could not load your circle. Tap retry to try again.');
+      setLoadError(tr('trips.couldNotLoadCircleTapRetryTry'));
       return;
     }
     // Only display profiles returned by the block-filtered picker. The second
@@ -95,7 +95,7 @@ export function TripInviteSheet({ tripId, visible, onDismiss, onInviteSent }: Pr
       if (!user?.id || seen.has(user.id)) continue;
       seen.add(user.id);
       if (accepted.has(user.id) && invited.has(user.id)) {
-        setLoadError('The guest list changed. Check it again.');
+        setLoadError(tr('trips.theGuestListChangedCheckAgain'));
         return;
       }
       const status = accepted.has(user.id) ? 'on_trip' : invited.has(user.id) ? 'pending' : 'available';
@@ -145,8 +145,8 @@ export function TripInviteSheet({ tripId, visible, onDismiss, onInviteSent }: Pr
         id: `trip-invite-${user.id}-${Date.now()}`,
         userId: owner.ownerId,
         eventType: 'trip_invite_sent',
-        title: 'Invite sent ✈️',
-        body: `${user.name || user.handle || 'Your friend'} has been invited to your trip`,
+        title: tr('trips.inviteSent'),
+        body: tr('trips.hasBeenInvitedTrip', { name: user.name || user.handle || tr('trips.yourFriend') }),
         priority: 'normal',
         category: 'trips',
         actionUrl: null,
@@ -163,13 +163,13 @@ export function TripInviteSheet({ tripId, visible, onDismiss, onInviteSent }: Pr
       });
     } else {
       eligible.current.clear();
-      setLoadError('Check the guest list before trying again.');
+      setLoadError(tr('trips.checkGuestListBeforeTryingAgain'));
       showNotificationToast({
         id: `trip-invite-err-${user.id}-${Date.now()}`,
         userId: owner.ownerId,
         eventType: 'trip_invite_error',
-        title: 'Invitation not confirmed',
-        body: 'Check the guest list before trying again.',
+        title: tr('trips.invitationNotConfirmed'),
+        body: tr('trips.checkGuestListBeforeTryingAgain'),
         priority: 'important',
         category: 'trips',
         actionUrl: null,
@@ -212,15 +212,15 @@ export function TripInviteSheet({ tripId, visible, onDismiss, onInviteSent }: Pr
         {/* Header */}
         <View style={s.head}>
           <Users size={18} color={color.signal} />
-          <Text style={s.title}>Invite to Trip</Text>
+          <Text style={s.title}>{tr('trips.inviteToTrip2')}</Text>
           <View style={{ flex: 1 }} />
-          <Pressable accessibilityRole="button" accessibilityLabel="Close trip invitation" onPress={onDismiss} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('trips.closeTripInvitation')} onPress={onDismiss} hitSlop={8}>
             <X size={20} color={color.ink} />
           </Pressable>
         </View>
         <Text style={s.subtitle}>
-          Pick people from your circle. The sheet stays open so you can
-          invite multiple friends.
+          {tr('trips.pickPeopleFromCircleSheetStaysOpen')
+}
         </Text>
 
         {/* Search */}
@@ -228,7 +228,7 @@ export function TripInviteSheet({ tripId, visible, onDismiss, onInviteSent }: Pr
           <Search size={14} color={color.mute} />
           <TextInput
             style={s.searchInput}
-            placeholder="Search by name or handle"
+            placeholder={tr('trips.searchNameHandle')}
             placeholderTextColor={color.faint}
             value={search}
             onChangeText={setSearch}
@@ -236,7 +236,7 @@ export function TripInviteSheet({ tripId, visible, onDismiss, onInviteSent }: Pr
             autoCapitalize="none"
           />
           {search.length > 0 && (
-            <Pressable accessibilityRole="button" accessibilityLabel="Clear invitee search" onPress={() => setSearch('')} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('trips.clearInviteeSearch')} onPress={() => setSearch('')} hitSlop={8}>
               <X size={14} color={color.mute} />
             </Pressable>
           )}
@@ -246,7 +246,7 @@ export function TripInviteSheet({ tripId, visible, onDismiss, onInviteSent }: Pr
         {loading ? (
           <View style={s.center}>
             <ActivityIndicator color={color.signal} />
-            <Text style={s.loadingText}>Loading your circle…</Text>
+            <Text style={s.loadingText}>{tr('trips.loadingYourCircle')}</Text>
           </View>
         ) : loadError ? (
           <View style={s.center}>
@@ -258,7 +258,7 @@ export function TripInviteSheet({ tripId, visible, onDismiss, onInviteSent }: Pr
                 setLoadKey((k) => k + 1);
               }}
             >
-              <Text style={s.retryBtnText}>{attempts.size ? 'Check guest list' : 'Retry'}</Text>
+              <Text style={s.retryBtnText}>{attempts.size ? tr('trips.checkGuestList') : tr('common.retry')}</Text>
             </Pressable>
           </View>
         ) : (
@@ -270,7 +270,7 @@ export function TripInviteSheet({ tripId, visible, onDismiss, onInviteSent }: Pr
             {/* Available to invite */}
             {available.length > 0 && (
               <>
-                <Text style={s.sectionLabel}>Your circle</Text>
+                <Text style={s.sectionLabel}>{tr('trips.yourCircle')}</Text>
                 {available.map((user) => (
                   <View key={user.id} style={s.row}>
                     <Avatar user={user} />
@@ -291,14 +291,14 @@ export function TripInviteSheet({ tripId, visible, onDismiss, onInviteSent }: Pr
                       ]}
                       onPress={() => handleInvite(user)}
                       disabled={!!invitingId}
-                      accessibilityLabel={`Invite ${user.name || user.handle}`}
+                      accessibilityLabel={tr('trips.invite', { name: user.name || user.handle })}
                     >
                       {invitingId === user.id ? (
                         <ActivityIndicator size="small" color={color.onInk} />
                       ) : (
                         <>
                           <UserPlus size={13} color={color.onInk} />
-                          <Text style={s.inviteBtnText}>Invite</Text>
+                          <Text style={s.inviteBtnText}>{tr('common.invite')}</Text>
                         </>
                       )}
                     </Pressable>
@@ -310,7 +310,7 @@ export function TripInviteSheet({ tripId, visible, onDismiss, onInviteSent }: Pr
             {/* Pending invites */}
             {pending.length > 0 && (
               <>
-                <Text style={s.sectionLabel}>Invite sent</Text>
+                <Text style={s.sectionLabel}>{tr('trips.inviteSent2')}</Text>
                 {pending.map((user) => (
                   <View key={user.id} style={s.row}>
                     <Avatar user={user} />
@@ -326,7 +326,7 @@ export function TripInviteSheet({ tripId, visible, onDismiss, onInviteSent }: Pr
                     </View>
                     <View style={s.pendingBadge}>
                       <Check size={12} color="#16a34a" />
-                      <Text style={s.pendingText}>Pending</Text>
+                      <Text style={s.pendingText}>{tr('trips.pending')}</Text>
                     </View>
                   </View>
                 ))}
@@ -336,7 +336,7 @@ export function TripInviteSheet({ tripId, visible, onDismiss, onInviteSent }: Pr
             {/* Already on the trip */}
             {onTrip.length > 0 && (
               <>
-                <Text style={s.sectionLabel}>On this trip</Text>
+                <Text style={s.sectionLabel}>{tr('trips.onThisTrip')}</Text>
                 {onTrip.map((user) => (
                   <View key={user.id} style={s.row}>
                     <Avatar user={user} />
@@ -351,7 +351,7 @@ export function TripInviteSheet({ tripId, visible, onDismiss, onInviteSent }: Pr
                       ) : null}
                     </View>
                     <View style={s.onTripBadge}>
-                      <Text style={s.onTripText}>On trip</Text>
+                      <Text style={s.onTripText}>{tr('trips.onTrip')}</Text>
                     </View>
                   </View>
                 ))}
@@ -362,12 +362,12 @@ export function TripInviteSheet({ tripId, visible, onDismiss, onInviteSent }: Pr
             {!hasAny && loaded && (
               <View style={s.empty}>
                 <Text style={s.emptyTitle}>
-                  {q ? 'No matches' : 'No circle members yet'}
+                  {q ? tr('trips.noMatches') : tr('trips.noCircleMembersYet')}
                 </Text>
                 <Text style={s.emptyBody}>
                   {q
-                    ? 'Try a different name or handle.'
-                    : 'Follow people on Portava to invite them to your trips.'}
+                    ? tr('trips.tryDifferentNameHandle')
+                    : tr('trips.followPeoplePortavaInviteThemTrips')}
                 </Text>
               </View>
             )}

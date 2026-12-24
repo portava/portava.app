@@ -279,9 +279,9 @@ export type AiNarrativeOutcome =
  * passes `checkAiNarrative`. CALL ONLY WHEN `narrativeAiGate` IS OPEN — the gate
  * is not repeated here so a test can prove the CALLER checks it. Never throws.
  */
-export async function draftAiNarrative(source: Extract<NarrativeSource, { state: "ok" }>): Promise<AiNarrativeOutcome> {
-  const deterministic = renderDeterministicNarrative(source.memory, source.counts);
-  const facts = narrativeAiFacts(source.memory, source.counts, source.precisionGate);
+export async function draftAiNarrative(source: Extract<NarrativeSource, { state: "ok" }>, locale: ServerLocale = SOURCE_LOCALE): Promise<AiNarrativeOutcome> {
+  const deterministic = narrativeForReader(locale, renderDeterministicNarrative(source.memory, source.counts), source.memory, source.counts);
+  const facts = narrativeAiFacts(source.memory, source.counts, source.precisionGate); const worded = locale === SOURCE_LOCALE ? null : { locale, facts: wordFacts(locale, { ...facts, place: facts.place && memoryPlace(locale, facts.place, source.memory) }, memoryDate(locale, source.memory)) };
   let content = "";
   try {
     const completion: any = await getOpenAI().chat.completions.create(
@@ -289,7 +289,7 @@ export async function draftAiNarrative(source: Extract<NarrativeSource, { state:
         model: NARRATIVE_AI_MODEL,
         max_completion_tokens: NARRATIVE_AI_MAX_COMPLETION_TOKENS,
         reasoning_effort: "low",
-        messages: buildNarrativeAiMessages(facts),
+        messages: worded ? narrativeMessagesIn(worded.locale, worded.facts) : buildNarrativeAiMessages(facts),
       } as any,
       { timeout: NARRATIVE_AI_TIMEOUT_MS },
     );
@@ -297,7 +297,7 @@ export async function draftAiNarrative(source: Extract<NarrativeSource, { state:
   } catch (err) {
     return { accepted: false, fallback_reason: "model_unavailable", deterministic, detail: String((err as { message?: unknown })?.message ?? err) };
   }
-  const check = checkAiNarrative(content, facts);
+  const check = worded ? checkNarrativeIn(worded.locale, content, worded.facts) : checkAiNarrative(content, facts);
   if (!check.ok) return { accepted: false, fallback_reason: check.reason, deterministic, detail: check.detail };
   return {
     accepted: true,
@@ -314,3 +314,7 @@ export async function draftAiNarrative(source: Extract<NarrativeSource, { state:
     },
   };
 }
+
+import { SOURCE_LOCALE, type ServerLocale } from "../../i18n/index.js";
+import { checkNarrativeIn, narrativeMessagesIn, wordFacts } from "./memoryNarrativeLanguages.js";
+import { memoryDate, memoryPlace, narrativeForReader } from "./memoryTexts.js";

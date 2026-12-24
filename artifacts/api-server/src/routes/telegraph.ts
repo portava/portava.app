@@ -168,12 +168,12 @@ ${weatherBrief ? "Important: factor in the weather forecast when writing 'reason
   "imageUrl": null
 }`;
 
-  try {
+  try { const languageRule = writeInLanguage(requestLocale(req));
     const completion = await getOpenAI().chat.completions.create({
       model: providerModel("openai", "gpt-5-mini"),
       max_completion_tokens: 1024,
       messages: [
-        { role: "system", content: systemPrompt },
+        { role: "system", content: systemPrompt }, ...(languageRule ? [{ role: "system" as const, content: languageRule }] : []),
         { role: "user", content: userPrompt },
       ],
     });
@@ -196,7 +196,7 @@ ${weatherBrief ? "Important: factor in the weather forecast when writing 'reason
     }
 
     const arr = Array.isArray(parsed) ? parsed : [];
-    const recommendations = arr.slice(0, count).map(sanitizeRec);
+    const recommendations = arr.slice(0, count).map(sanitizeRec).map((rec) => ({ ...rec, confidence: confidenceForReader(requestLocale(req), rec.confidence) }));
 
     // ── Compass span enrichment ───────────────────────────────────────────────
     // Scan each recommendation's reason text for #slug and @handle patterns.
@@ -392,7 +392,7 @@ router.get("/telegraph/threads/:threadId/header/:userId", async (req, res) => {
   try {
     const header = await buildConsumerProjection(sc, "telegraph", userId, user.id);
     if (!header) { sendError(res, "not_found", "User not found"); return; }
-    res.status(200).json({ header });
+    res.status(200).json({ header: passportForReader(requestLocale(req), header) });
   } catch (err) {
     req.log.error({ err, threadId }, "telegraph header projection failed");
     sendError(res, "db_error", "Could not load conversation header");
@@ -400,3 +400,8 @@ router.get("/telegraph/threads/:threadId/header/:userId", async (req, res) => {
 });
 
 export default router;
+
+import { writeInLanguage } from "../i18n/ai.js";
+import { requestLocale } from "../i18n/index.js";
+import { confidenceForReader } from "../compass/readerTexts.js";
+import { passportForReader } from "../services/passport/passportTexts.js";

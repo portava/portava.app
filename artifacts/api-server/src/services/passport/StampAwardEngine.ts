@@ -741,9 +741,9 @@ async function _awardStampCore(
           if (!(await isFlagEnabled(sc, "push_notifications_enabled"))) {
             break;
           }
-          const milestoneLabel =
-            level >= 10000 ? "10,000" : level >= 1000 ? "1,000" : "100";
-          const { sendPushNotification } = await import("../../lib/push.js"); const stampPush = { title: `${milestoneLabel} Stamps! ✨`, body: `You've earned ${milestoneLabel} Stamps on Portava. Keep exploring!`, data: { type: "stamp_milestone", level: String(level) } };
+          const { noticeLocale, noticeNumber } = await import("../notifications/noticeLanguage.js"); const { tr } = await import("../../i18n/index.js"); const locale = await noticeLocale(sc, userId);
+          const number = noticeNumber(locale, level >= 10000 ? 10_000 : level >= 1000 ? 1_000 : 100);
+          const { sendPushNotification } = await import("../../lib/push.js"); const stampPush = { title: tr(locale, "notifications.stampsPushTitle", { number }), body: tr(locale, "notifications.stampsPushBody", { number }), data: { type: "stamp_milestone", level: String(level) } };
           // Notification review of 2026-12-19, repair 5: the person's own push switch and quiet hours, as every other push asks them. Unreadable preferences are not consent.
           if (!(await pushWantedNow(sc, userId, stampPush).catch(() => false))) break; if ((await (await import("../../lib/pushSessionGate.js")).endedSessionAddressesOf(sc, userId)).has(token)) break; // D38-1: not to a phone whose sign-in has ended
           await sendPushNotification([token], { ...stampPush, ttl: PUSH_USEFUL_FOR_MS.unbacked! / 1_000 }).catch(() => {});

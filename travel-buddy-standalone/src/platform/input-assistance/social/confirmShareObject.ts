@@ -9,7 +9,7 @@
 import { showAlert } from '../../../lib/showAlert.ts';
 import { chatIsEncrypted, sendSharedReference, CHAT_NOT_CHECKED, NOT_IN_ENCRYPTED } from '../../../features/telegraph/sharing/sendSharedCard.ts'; import { forThisAccount } from '../../../services/forThisAccount.ts'; import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts';
 import { tellAlreadyThere } from '../../../features/telegraph/sharing/tellNotSent.ts'; import type { ShareAttempts } from '../../../features/telegraph/sharing/shareAttempts.ts';
-import type { MeetAtSharedObject } from './telegraphMeetAt.ts';
+import type { MeetAtSharedObject } from './telegraphMeetAt.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface ConfirmShareDeps { alert: typeof showAlert; send: typeof sendSharedReference; encrypted: typeof chatIsEncrypted }
 
@@ -17,7 +17,7 @@ const DEFAULT_DEPS: ConfirmShareDeps = { alert: showAlert, send: sendSharedRefer
 
 /** The chip label without its "Share Event: " prefix — what the sender is asked about. */
 export function sharedObjectName(label: string): string {
-  return label.replace(/^Share Event:\s*/i, '').trim() || 'this event';
+  return label.replace(/^Share Event:\s*/i, '').trim() || tr('posts.thisEvent');
 }
 
 /** `attempts` lives as long as the open chat. */
@@ -45,8 +45,8 @@ export function confirmShareObject(threadId: string, object: MeetAtSharedObject,
       attempt.sending = false;
     }
   };
-  deps.alert('Share this event?', `${name} will be shared in this chat. Each person sees only what they are allowed to see.`, [
-    { text: 'Cancel', style: 'cancel' },
-    { text: 'Share', onPress: forThisAccount(share) },
+  deps.alert(tr('posts.shareThisEvent'), tr('posts.willSharedChatEachPersonSeesOnly', { name }), [
+    { text: tr('common.cancel'), style: 'cancel' },
+    { text: tr('common.share'), onPress: forThisAccount(share) },
   ]);
 }

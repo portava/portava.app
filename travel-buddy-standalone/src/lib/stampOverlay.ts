@@ -67,17 +67,17 @@ export const STAMP_OVERLAY_WATERMARK_OPACITY = 0.45;
 export const STAMP_OVERLAY_EDIT_MARGIN = 0.08;
 
 export const STAMP_OVERLAY_STYLES: { key: StampOverlayStyle; label: string }[] = [
-  { key: 'white', label: 'White ink' },
-  { key: 'dark', label: 'Dark ink' },
-  { key: 'original', label: 'Original' },
-  { key: 'watermark', label: 'Watermark' },
+  { key: 'white', label: tr('stamps.whiteInk') },
+  { key: 'dark', label: tr('stamps.darkInk') },
+  { key: 'original', label: tr('stamps.original') },
+  { key: 'watermark', label: tr('stamps.watermark') },
 ];
 
 export const STAMP_OVERLAY_CORNERS: { key: string; label: string; x: number; y: number }[] = [
-  { key: 'tl', label: 'Top left', x: 0.2, y: 0.18 },
-  { key: 'tr', label: 'Top right', x: 0.8, y: 0.18 },
-  { key: 'bl', label: 'Bottom left', x: 0.2, y: 0.8 },
-  { key: 'br', label: 'Bottom right', x: 0.8, y: 0.8 },
+  { key: 'tl', label: tr('stamps.topLeft'), x: 0.2, y: 0.18 },
+  { key: 'tr', label: tr('stamps.topRight'), x: 0.8, y: 0.18 },
+  { key: 'bl', label: tr('stamps.bottomLeft'), x: 0.2, y: 0.8 },
+  { key: 'br', label: tr('stamps.bottomRight'), x: 0.8, y: 0.8 },
 ];
 
 export function clamp(v: number, min: number, max: number): number {
@@ -253,3 +253,5 @@ export function completePayloadFromDraft(draft: StampOverlayDraft): {
     scale: clamp(draft.scale, STAMP_OVERLAY_MIN_SCALE, STAMP_OVERLAY_MAX_SCALE),
   };
 }
+
+import { tr } from '../i18n/index.ts';

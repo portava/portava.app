@@ -19,7 +19,7 @@ import {
   COMMERCIAL_DISCLOSURE_LABELS,
   COMMERCIAL_DISCLOSURE_PROMPT,
   type CommercialDisclosure,
-} from '../../lib/intel/contracts.ts';
+} from '../../lib/intel/contracts.ts'; import { tr } from '../../i18n/index.ts';
 
 export interface DisclosureControlProps {
   /** The current selection, or null / 'none' when nothing is declared. */
@@ -41,7 +41,7 @@ export function DisclosureControl({ value, onChange }: DisclosureControlProps) {
         testIDPrefix="intel-disclosure"
       />
       <Text style={styles.hint}>
-        Optional. Telling us keeps your report honest — a disclosed connection is shown as such and never counts as an independent review.
+        {tr('intel.optionalTellingUsKeepsReportHonestDisclosed')}
       </Text>
     </View>
   );

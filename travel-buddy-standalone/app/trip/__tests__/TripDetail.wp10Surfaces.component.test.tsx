@@ -19,6 +19,7 @@
 import React from 'react';
 import { render, act, screen, fireEvent } from '@testing-library/react-native';
 import { Alert } from 'react-native';
+import { speaking } from '../../../src/i18n/testing/speaking.ts';
 import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
 import { disposeObservedOwnerSession, seedObservedOwnerSession } from '../../../src/services/__tests__/observedOwnerSessionFixture.ts';
 
@@ -86,6 +87,7 @@ jest.mock('../../../src/components/stamps/StampEarnedToast', () => ({
 
 // ── Backend hooks ─────────────────────────────────────────────────────────────
 let mockTripOwner = 'u1';
+let mockTripNamed = true;
 let mockTripRead: 'visible' | 'pending' | 'private' = 'visible';
 const mockReloadTrip = jest.fn().mockResolvedValue(undefined);
 // The real useTrip delivers a new read as hook state. The compiled screen skips a
@@ -105,8 +107,8 @@ jest.mock('../../../src/hooks/useBackend', () => ({
       accessRevision,
       data: mockTripRead !== 'visible' ? null : {
         id: 'trip-abc',
-        title: 'Remind Me Test Trip',
-        destinationCity: 'Lisbon',
+        title: mockTripNamed ? 'Remind Me Test Trip' : null,
+        destinationCity: mockTripNamed ? 'Lisbon' : null,
         destinationCountry: 'Portugal',
         neighborhoods: [],
         startDate: '2026-09-01',
@@ -251,7 +253,7 @@ const props = (id: string) => JSON.parse(String(screen.getByTestId(id).props.chi
 
 describe('Trip Detail — WP-10 surfaces', () => {
   beforeEach(() => {
-    mockTripRead = 'visible'; mockTripOwner = 'u1';
+    mockTripRead = 'visible'; mockTripOwner = 'u1'; mockTripNamed = true;
     mockReplace.mockReset(); mockForgetTripCopy.mockReset().mockResolvedValue(undefined);
     mockReadTripPlace.mockReset().mockResolvedValue({ state: 'unavailable', detail: 'HTTP 503' });
     mockSessionValue = { isAuthed: true, configured: true, userId: 'u1' };
@@ -480,8 +482,29 @@ describe('Trip Detail — WP-10 surfaces', () => {
     await act(async () => {});
     // A web link (universal link, or a page with an Open in Portava button), not travelbuddy://.
     const { canonicalUrl } = require('../../../src/constants/canonicalUrl');
-    expect(shareSpy).toHaveBeenCalledWith(expect.objectContaining({ url: canonicalUrl('/invite/tok123') }));
+    // Once: an iPhone sends the link beside the message.
+    expect(shareSpy).toHaveBeenCalledWith(expect.objectContaining({ url: canonicalUrl('/invite/tok123'), message: expect.not.stringContaining('/invite/') }));
     expect(canonicalUrl('/invite/tok123')).toMatch(/^https:\/\/[^/]+\/invite\/tok123$/);
+    shareSpy.mockRestore();
+  });
+
+  it.each([
+    ['en', true, 'Join my trip — Remind Me Test Trip!', "I'm planning Remind Me Test Trip and I'd love for you to join!"],
+    ['vi', true, 'Tham gia chuyến đi của mình nhé — Remind Me Test Trip!', 'Mình đang lên kế hoạch cho Remind Me Test Trip và rất mong bạn tham gia cùng!'],
+    ['ar', true, 'دعوة للانضمام إلى رحلتي — Remind Me Test Trip!', 'أخطط لرحلة Remind Me Test Trip ويسعدني انضمامك إليّ!'],
+    ['en', false, 'Join my trip!', "I'm planning a trip and I'd love for you to join!"],
+    ['vi', false, 'Tham gia chuyến đi của mình nhé!', 'Mình đang lên kế hoạch cho một chuyến đi và rất mong bạn tham gia cùng!'],
+  ] as const)('owner: the invitation is in the language of the person who sends it (%s, named: %s)', async (locale, named, title, text) => {
+    mockTripNamed = named;
+    const { Share } = require('react-native');
+    const shareSpy = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' } as any);
+    mockCreateInviteLink.mockResolvedValue({ id: 'l1', token: 'tok123', maxUses: null, expiresAt: null, createdAt: 'x', url: '/x' });
+    await render(<TripDetail />);
+    await act(async () => {});
+    await speaking(locale, () => act(async () => { fireEvent.press(screen.getByText('Share Trip')); }));
+    // The link stands alone on its line, without the marks that hold a name in Arabic: they would become part of it.
+    const url = require('../../../src/constants/canonicalUrl').canonicalUrl('/invite/tok123');
+    expect(shareSpy).toHaveBeenCalledWith({ title, message: `${text}\n${url}`, url });
     shareSpy.mockRestore();
   });
 

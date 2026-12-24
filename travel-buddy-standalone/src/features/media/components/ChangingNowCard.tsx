@@ -11,13 +11,13 @@
  */
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
-import { TrendingUp, TrendingDown, HelpCircle } from 'lucide-react-native';
+import { TrendingUp, TrendingDown } from 'lucide-react-native'; import { HelpCircle } from '../../../components/icons/directional.tsx';
 import { color, radius, space, dot, typography } from '../../../theme/tokens.ts';
 import { CachedImage } from '../../../components/CachedImage.tsx';
 import type { ChangingNowItem } from '../types/mediaContext.ts';
 import { ZONE_COLOR } from '../state/stateColors.ts';
 import { zoneStateLabel, zoneGlyph } from '../state/cityPulse.ts';
-import { FreshnessBadge } from './FreshnessBadge.tsx';
+import { FreshnessBadge } from './FreshnessBadge.tsx'; import { tr } from '../../../i18n/index.ts';
 
 export interface ChangingNowCardProps {
   item: ChangingNowItem;
@@ -41,7 +41,7 @@ export function ChangingNowCard({ item, onPress, onWhyThis }: ChangingNowCardPro
         onPress={onPress ? () => onPress(item) : undefined}
         accessibilityRole={onPress ? "button" : undefined}
         disabled={!onPress}
-        accessibilityLabel={[item.title, stateText, item.uncertaintyLabel].filter(Boolean).join(', ')}
+        accessibilityLabel={[item.title, stateText, item.uncertaintyLabel].filter((part): part is string => !!part).reduce((first, second) => tr('media.commaPair', { first, second }))}
       >
         <View style={styles.hero}>
           {hero?.thumbnailUrl ? (
@@ -91,10 +91,10 @@ export function ChangingNowCard({ item, onPress, onWhyThis }: ChangingNowCardPro
             onPress={() => onWhyThis(item)}
             hitSlop={8}
             accessibilityRole="button"
-            accessibilityLabel="Why am I seeing this?"
+            accessibilityLabel={tr('media.whyAmISeeing')}
           >
             <HelpCircle size={13} color={color.onInkMute} strokeWidth={2} />
-            <Text style={styles.whyText}>Why this?</Text>
+            <Text style={styles.whyText}>{tr('media.whyThis')}</Text>
           </Pressable>
         ) : null}
       </View>
@@ -116,7 +116,7 @@ const styles = StyleSheet.create({
   stateChip: {
     position: 'absolute',
     top: space.sm,
-    right: space.sm,
+    end: space.sm,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,

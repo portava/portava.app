@@ -15,7 +15,7 @@ import { Clock, CalendarClock } from 'lucide-react-native';
 import { color, space, radius, type as t, dot} from '../../../theme/tokens.ts';
 import { fetchArrivalBoard } from '../../../services/tripIntel.ts';
 import { UserIdentityLink } from '../../../components/interaction/UserIdentityLink.tsx';
-import type { CrewMemberCard } from './tripCrewLocation.ts';
+import type { CrewMemberCard } from './tripCrewLocation.ts'; import { appLocale, formatDayFirst, formatHour, formatSpan, formatStoredClock, tr } from '../../../i18n/index.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -41,27 +41,27 @@ type BoardResponse = {
 function humaniseArrival(isoTime: string): string {
   const arrival = new Date(isoTime);
   const now = new Date();
-  if (!isInstant(isoTime)) return `${formatWritten(isoTime)}, as booked`;
+  if (!isInstant(isoTime)) return tr('tripLive.asBooked', { written: formatWritten(isoTime) });
 
   // Truncate both to midnight for day comparison
   const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const arrivalMidnight = new Date(arrival.getFullYear(), arrival.getMonth(), arrival.getDate());
   const dayDiff = Math.round((arrivalMidnight.getTime() - todayMidnight.getTime()) / 86_400_000);
 
-  const hours = arrival.getHours();
-  const minutes = arrival.getMinutes();
-  const ampm = hours >= 12 ? 'pm' : 'am';
-  const h12 = hours % 12 || 12;
-  const timeStr = minutes === 0 ? `${h12}${ampm}` : `${h12}:${String(minutes).padStart(2, '0')}${ampm}`;
+  const hour = formatHour(arrival);
+  // English writes it small and tight here:
+  //   3pm, 3:30pm
+  // The other languages, and a phone with a 24-hour clock, keep what formatHour() gives.
+  const timeStr = appLocale() === 'en' ? hour.replace(/\s/g, '').toLowerCase() : hour;
 
   if (arrival < now) {
-    if (dayDiff === 0) return `Was due at ${timeStr}`;
-    if (dayDiff === -1) return `Was due yesterday at ${timeStr}`;
-    return `Was due on ${arrival.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`;
+    if (dayDiff === 0) return tr('tripLive.wasDueAt', { timeStr });
+    if (dayDiff === -1) return tr('tripLive.wasDueYesterdayAt', { timeStr });
+    return tr('tripLive.wasDueOn', { dayFirst: formatDayFirst(arrival) });
   }
-  if (dayDiff === 0) return `Today at ${timeStr}`;
-  if (dayDiff === 1) return `Tomorrow at ${timeStr}`;
-  return `In ${dayDiff} days`;
+  if (dayDiff === 0) return tr('tripLive.todayAt', { timeStr });
+  if (dayDiff === 1) return tr('tripLive.tomorrowAt', { timeStr });
+  return tr('tripLive.in', { span: formatSpan(dayDiff, 'day', 'long') });
 }
 
 /** An hour that only came as it was written has no offset: which moment it means is not known. */
@@ -69,8 +69,8 @@ const isInstant = (time: string): boolean => /T.*(Z|[+-]\d\d:?\d\d)$/.test(time)
 
 /** "10 May at 18:05", or only the day: the digits themselves, whatever the zone of the phone. */
 function formatWritten(time: string): string {
-  const day = new Date(`${time.slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
-  return time.length > 10 ? `${day} at ${time.slice(11, 16)}` : day;
+  const day = formatDayFirst(`${time.slice(0, 10)}T12:00:00Z`, { timeZone: 'UTC' });
+  return time.length > 10 ? tr('tripLive.at3', { day, storedClock: formatStoredClock(time.slice(11, 16)) }) : day;
 }
 
 // ── Status dot ────────────────────────────────────────────────────────────────
@@ -100,7 +100,7 @@ function ArrivalRow({ row, member }: { row: ArrivalRow; member?: CrewMemberCard 
   'use no memo'; if (!row.arrival) return null;
 
   const timeLabel = humaniseArrival(row.arrival.time);
-  const memberLabel = member?.name ?? member?.handle ?? row.arrival.label ?? 'Member';
+  const memberLabel = member?.name ?? member?.handle ?? row.arrival.label ?? tr('tripLive.member');
 
   return (
     <View style={s.row}>
@@ -191,7 +191,7 @@ export function ArrivalBoard({ tripId, members }: Props) {
     <View style={s.card} testID="arrival-board">
       <View style={s.header}>
         <CalendarClock size={14} color={color.ink} />
-        <Text style={s.headerText}>Arrivals</Text>
+        <Text style={s.headerText}>{tr('tripLive.arrivals')}</Text>
       </View>
       {rowsWithArrival.map((row) => (
         <ArrivalRow key={row.userId} row={row} member={memberMap.get(row.userId)} />

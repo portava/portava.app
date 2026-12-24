@@ -11,7 +11,7 @@
 import React, { useState } from 'react';
 import { View, Text, Pressable, Modal, StyleSheet } from 'react-native';
 import { Sparkles, X, Info } from 'lucide-react-native';
-import { color, space, radius } from '../../theme/tokens.ts';
+import { color, space, radius } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   /** Extra styles for positioning (e.g. absolute bottom-left corner). */
@@ -29,11 +29,11 @@ export function AiRepresentationLabel({ style, testID }: Props) {
         style={[s.pill, style]}
         hitSlop={8}
         accessibilityRole="button"
-        accessibilityLabel="AI-generated representation. Tap to learn more."
+        accessibilityLabel={tr('ui.aiGeneratedRepresentationTapLearnMore')}
         testID={testID ?? 'ai-representation-label'}
       >
         <Sparkles size={10} color="#6D28D9" />
-        <Text style={s.pillText}>AI representation</Text>
+        <Text style={s.pillText}>{tr('ui.aiRepresentation')}</Text>
         <Info size={10} color="#6D28D9" />
       </Pressable>
 
@@ -47,19 +47,19 @@ export function AiRepresentationLabel({ style, testID }: Props) {
         <View style={s.sheet} testID="ai-representation-sheet">
           <View style={s.sheetHead}>
             <Sparkles size={18} color="#6D28D9" />
-            <Text style={s.sheetTitle}>AI-generated representation</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close AI image information" onPress={() => setOpen(false)} hitSlop={8}>
+            <Text style={s.sheetTitle}>{tr('ui.aiGeneratedRepresentation')}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('ui.closeAiImageInformation')} onPress={() => setOpen(false)} hitSlop={8}>
               <X size={18} color={color.mute} />
             </Pressable>
           </View>
           <Text style={s.sheetBody}>
-            This image is an AI-generated artistic impression of the venue based on its
-            name and category — it is not a photograph of the actual location. Real
-            photos may look different from this representation.
+            {tr('ui.thisImageAiGeneratedArtisticImpression')
+
+}
           </Text>
           <Text style={s.sheetNote}>
-            Photos uploaded by hosts or sourced from venue providers are labelled
-            separately and are never confused with AI representations.
+            {tr('ui.photosUploadedHostsSourcedFromVenue')
+}
           </Text>
         </View>
       </Modal>

@@ -37,7 +37,7 @@
  * know. Exported so tests and every call site name the same string rather than
  * three drifting copies.
  */
-export const UNSUPPORTED_MESSAGE_TEXT = 'This message can’t be shown in this version of Portava.';
+export const UNSUPPORTED_MESSAGE_TEXT = tr('telegraph.thisMessageCantShownVersionPortava');
 
 /**
  * True when `body` is a machine payload rather than something a person typed.
@@ -118,3 +118,5 @@ export function rendersKnownMessageType(msgType: string | null | undefined): boo
   if (typeof msgType !== 'string' || msgType.length === 0) return true; // absent → ordinary text
   return KNOWN_MESSAGE_TYPES.includes(msgType.toLowerCase());
 }
+
+import { tr } from '../../../i18n/index.ts';

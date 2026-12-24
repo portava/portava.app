@@ -14,7 +14,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { color, radius, space, type as t } from '../../../theme/tokens.ts';
 import { writeFailureText, type ApiWrite } from '../shared/tripApi.ts';
-import { gateEntryProblem, recordTripFlightGate, type TripFlight } from './tripLayoverConnections.ts';
+import { gateEntryProblem, recordTripFlightGate, type TripFlight } from './tripLayoverConnections.ts'; import { tr } from '../../../i18n/index.ts'; import { ltrInput } from '../../../i18n/direction.ts';
 
 interface Props {
   tripId: string;
@@ -50,26 +50,26 @@ export function TripFlightGateControl({ tripId, flight, record = recordTripFligh
   return (
     <View style={s.wrap} testID={`trip-flight-gate-${id}`}>
       <Text style={s.detail} testID={`trip-flight-gate-current-${id}`}>
-        {flight.departureGate ? `Gate ${flight.departureGate} (as last recorded)` : 'Gate not recorded yet'}
+        {flight.departureGate ? tr('layover.gateAsLastRecorded', { departureGate: flight.departureGate }) : tr('layover.gateNotRecordedYet')}
       </Text>
       <View style={s.row}>
         <TextInput
           value={gate}
           onChangeText={setGate}
-          placeholder="Gate on the board, e.g. B4"
+          placeholder={tr('layover.gateBoardEGB4')}
           autoCapitalize="characters"
           maxLength={40}
-          style={s.input}
+          style={[s.input, ltrInput()]}
           testID={`trip-flight-gate-input-${id}`}
-          accessibilityLabel={`Departure gate for ${flight.designator ?? 'this flight'}`}
+          accessibilityLabel={flight.designator ? tr('layover.departureGateFor', { designator: flight.designator }) : tr('layover.departureGateForThisFlight')}
         />
         <Pressable onPress={() => void onSave()} disabled={saving} style={s.button} testID={`trip-flight-gate-save-${id}`} accessibilityRole="button">
-          <Text style={s.buttonText}>{saving ? 'Saving…' : 'Save gate'}</Text>
+          <Text style={s.buttonText}>{saving ? tr('common.saving') : tr('layover.saveGate')}</Text>
         </Pressable>
       </View>
       {problem ? <Text style={s.problem} testID={`trip-flight-gate-problem-${id}`}>{problem}</Text> : null}
       {result && result.state !== 'done' ? <Text style={s.problem} testID={`trip-flight-gate-not-saved-${id}`}>{writeFailureText(result)}</Text> : null}
-      {result && result.state === 'done' ? <Text style={s.detail} testID={`trip-flight-gate-saved-${id}`}>Gate saved. Departure boards change: check it again before you head back.</Text> : null}
+      {result && result.state === 'done' ? <Text style={s.detail} testID={`trip-flight-gate-saved-${id}`}>{tr('layover.gateSavedDepartureBoardsChangeCheck')}</Text> : null}
     </View>
   );
 }

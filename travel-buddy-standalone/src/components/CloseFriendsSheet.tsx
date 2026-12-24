@@ -7,14 +7,14 @@ import {
   ActivityIndicator, Alert, FlatList, Modal, Pressable,
   StyleSheet, Text, TextInput, View,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { forThisAccount } from '../services/forThisAccount.ts';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { forThisAccount } from '../services/forThisAccount.ts'; import { ltrInput } from '../i18n/direction.ts';
 import { X, Heart, Search } from 'lucide-react-native';
 import { color, radius, space, type as t, avatar } from '../theme/tokens.ts';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import {
   getCloseFriends, addCloseFriend, removeCloseFriend,
   type CloseFriend,
-} from '../services/stories.ts';
+} from '../services/stories.ts'; import { tr } from '../i18n/index.ts';
 
 interface Props {
   visible: boolean;
@@ -49,21 +49,21 @@ export function CloseFriendsSheet({ visible, onClose }: Props) {
       setAddInput('');
       await load();
     } else {
-      Alert.alert('Could not add', res.message ?? 'User not found or you must follow them first.');
+      Alert.alert(tr('circle.couldNotAdd'), res.message ?? tr('circle.userNotFoundMustFollowThemFirst'));
     }
   }
 
   async function handleRemove(userId: string, name: string) {
     Alert.alert(
-      'Remove from Close Friends?',
-      `${name} will no longer see your Close Friends stories.`,
+      tr('circle.removeFromCloseFriends'),
+      tr('circle.willNoLongerSeeCloseFriendsStories', { name }),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Remove', style: 'destructive', onPress: forThisAccount(async () => {
+          text: tr('common.remove'), style: 'destructive', onPress: forThisAccount(async () => {
             const res = await removeCloseFriend(userId);
             if (!res.ok) { // the row leaves only when the server removed them, as in app/close-friends.tsx
-              Alert.alert('Not removed', `${name} is still on your list and can still see your Close Friends stories. Try again.`);
+              Alert.alert(tr('circle.notRemoved'), tr('circle.isStillListCanStillSeeClose', { name }));
               return;
             }
             setFriends((f) => f.filter((x) => x.userId !== userId));
@@ -82,20 +82,20 @@ export function CloseFriendsSheet({ visible, onClose }: Props) {
 
         <View style={s.headerRow}>
           <Heart size={18} color={color.signal} fill={color.signal} />
-          <Text style={s.title}>Close Friends</Text>
+          <Text style={s.title}>{tr('circle.closeFriends')}</Text>
           <Pressable onPress={onClose} hitSlop={8}>
             <X size={20} color={color.mute} />
           </Pressable>
         </View>
 
-        <Text style={s.sub}>Only people on this list can see your Close Friends stories. They are not notified.</Text>
+        <Text style={s.sub}>{tr('circle.onlyPeopleListCanSeeCloseFriends')}</Text>
 
         {/* Add by user ID */}
         <View style={s.addRow}>
           <Search size={16} color={color.mute} style={{ flexShrink: 0 }} />
           <TextInput
-            style={s.addInput}
-            placeholder="Enter user ID to add..."
+            style={[s.addInput, ltrInput()]}
+            placeholder={tr('circle.enterUserIdAdd')}
             placeholderTextColor={color.faint}
             value={addInput}
             onChangeText={setAddInput}
@@ -105,7 +105,7 @@ export function CloseFriendsSheet({ visible, onClose }: Props) {
             onSubmitEditing={handleAdd}
           />
           <Pressable onPress={handleAdd} disabled={!addInput.trim() || adding} style={[s.addBtn, (!addInput.trim() || adding) && { opacity: 0.4 }]}>
-            {adding ? <ActivityIndicator size="small" color="#fff" /> : <Text style={s.addBtnText}>Add</Text>}
+            {adding ? <ActivityIndicator size="small" color="#fff" /> : <Text style={s.addBtnText}>{tr('common.add')}</Text>}
           </Pressable>
         </View>
 
@@ -114,8 +114,8 @@ export function CloseFriendsSheet({ visible, onClose }: Props) {
         ) : friends.length === 0 ? (
           <View style={s.empty}>
             <Heart size={32} color={color.haze} />
-            <Text style={s.emptyText}>No Close Friends yet</Text>
-            <Text style={s.emptySub}>Add people above to share your Close Friends stories with them.</Text>
+            <Text style={s.emptyText}>{tr('circle.noCloseFriendsYet')}</Text>
+            <Text style={s.emptySub}>{tr('circle.addPeopleAboveShareCloseFriendsStories')}</Text>
           </View>
         ) : (
           <FlatList
@@ -126,12 +126,12 @@ export function CloseFriendsSheet({ visible, onClose }: Props) {
               <View style={s.friendRow}>
                 <View style={s.avatar} />
                 <View style={{ flex: 1 }}>
-                  <Text style={s.friendName}>{item.name ?? item.handle ?? 'Traveler'}</Text>
+                  <Text style={s.friendName}>{item.name ?? item.handle ?? tr('circle.traveler')}</Text>
                   {item.handle ? <Text style={s.friendHandle}>@{item.handle}</Text> : null}
                 </View>
                 <Pressable
-                  accessibilityRole="button" accessibilityLabel={`Remove ${item.name ?? item.handle ?? 'Traveler'}`}
-                  onPress={() => handleRemove(item.userId, item.name ?? item.handle ?? 'Traveler')}
+                  accessibilityRole="button" accessibilityLabel={tr('circle.remove', { name: item.name ?? item.handle ?? tr('circle.traveler') })}
+                  onPress={() => handleRemove(item.userId, item.name ?? item.handle ?? tr('circle.traveler'))}
                   hitSlop={8}
                   style={s.removeBtn}
                 >

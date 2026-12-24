@@ -8,9 +8,9 @@ import {
   getLateRescue,
   type BuddyBooking,
   type LateRescue,
-} from '../../services/rentABuddy.ts';
+} from '../../services/rentABuddy.ts'; import { ltrInput } from '../../i18n/direction.ts';
 import { appointmentCivilTime } from '../../lib/rentBuddyAppointmentTime.ts'; import { noReply } from '../../services/rentABuddyBookingErrors.ts'; import { isTemporaryFailure } from '../../lib/refreshFailure.ts'; import { useAccountKey } from '../../hooks/useAccountKey.ts';
-import { color, space, type as typography } from '../../theme/tokens.ts'; import { buddyPaymentSettled } from '../../lib/buddyCancelledPayment.ts';
+import { color, space, type as typography } from '../../theme/tokens.ts'; import { buddyPaymentSettled } from '../../lib/buddyCancelledPayment.ts'; import { formatDateTime, formatSpan, formatWithCode, latinDigits, tr } from '../../i18n/index.ts';
 
 function Button({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
   return (
@@ -25,12 +25,12 @@ function Button({ label, onPress, disabled }: { label: string; onPress: () => vo
   );
 }
 const settlement = {
-  released: 'The unpaid obligation was cleared.',
-  refunded: 'Finance confirmed the refund.',
-  reconcile: 'Finance is checking the payment and any refund due.',
-  requested: 'The payment reversal is being reconciled.',
-  cash_review: 'The reported cash payment is under review.',
-  payment_review: 'Finance is reviewing the payment dispute.',
+  released: tr('buddyBooking.theUnpaidObligationCleared'),
+  refunded: tr('buddyBooking.financeConfirmedTheRefund'),
+  reconcile: tr('buddyBooking.financeCheckingPaymentAnyRefundDue'),
+  requested: tr('buddyBooking.thePaymentReversalBeingReconciled'),
+  cash_review: tr('buddyBooking.theReportedCashPaymentUnderReview'),
+  payment_review: tr('buddyBooking.financeReviewingPaymentDispute'),
 };
 /** Whether an action, by anybody, has changed the details since. */
 function moved(before: LateRescue, now: LateRescue): boolean {
@@ -83,10 +83,10 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
       }
       setState(result.data); shownFor.current = booking.id;
       setError('');
-    } else if (!changed && shownFor.current === booking.id && isTemporaryFailure(result)) setError('Could not refresh the delay details. Showing the last answer.');
+    } else if (!changed && shownFor.current === booking.id && isTemporaryFailure(result)) setError(tr('buddyBooking.couldNotRefreshDelayDetailsShowingLast'));
     else {
       setState(null); shownFor.current = null;
-      setError('Delay details could not be loaded.');
+      setError(tr('buddyBooking.delayDetailsCouldNotLoaded'));
     }
     return result.ok ? result.data : null;
   }, [booking.id]);
@@ -103,7 +103,7 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
   if (!due && booking.viewerIsTraveler && !state?.arrivalBy && !state?.pilot) return null;
   const traveler = booking.viewerIsTraveler === true, paymentOpen = !!booking.cancelledPayment && !buddyPaymentSettled(booking.cancelledPayment); // the booking page says so beside this
   const format = (v: string | number) =>
-    new Date(v).toLocaleString(undefined, {
+    formatDateTime(v, {
       timeZone: booking.timeZone || 'UTC',
       month: 'short',
       day: 'numeric',
@@ -141,7 +141,7 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
           setUnsure('reading');
           if (state) unanswered.current ??= { bookingId: booking.id, before: state };
         }
-        else setSaid(unsent ? 'Could not check your sign-in, so nothing was changed. Please try again.' : refusal(r.error));
+        else setSaid(unsent ? tr('buddyBooking.couldNotCheckSignSoNothingChanged') : refusal(r.error));
         await read();
       }
     } finally {
@@ -159,11 +159,11 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
         Number(input) < 1 ||
         Date.now() + Number(input) * 60000 >= Date.parse(state.finish!))
     ) {
-      setSaid('Enter a return time earlier than the current finish.');
+      setSaid(tr('buddyBooking.enterReturnTimeEarlierThanCurrentFinish'));
       return;
     }
     if (action === 'report' && input && (!/^\d{1,4}$/.test(input) || Number(input) < 1)) {
-      setSaid('Enter the number of minutes until arrival, or leave it blank.');
+      setSaid(tr('buddyBooking.enterNumberMinutesUntilArrivalLeave'));
       return;
     }
     await act(
@@ -177,8 +177,8 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
           : null,
       ),
       (error) => error === 'rescue_policy_unavailable'
-        ? 'This market has no approved recovery cutoff. Contact booking support.'
-        : 'The booking changed or could not be updated. Review its current status.',
+        ? tr('buddyBooking.thisMarketHasNoApprovedRecoveryCutoff')
+        : tr('buddyBooking.theBookingChangedCouldNotUpdatedReview'),
       async () => { await read(true); return true; },
     );
   }
@@ -186,7 +186,7 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
     if (!state?.meetup || busy) return;
     const seconds = traveler ? Number(serviceMinutes) * 60 : state.meetup.seconds;
     if (!seconds || !Number.isSafeInteger(seconds) || seconds <= 0 || seconds > booking.durationH * 3600) {
-      setSaid('Choose a service duration that fits before the booked finish.');
+      setSaid(tr('buddyBooking.chooseServiceDurationFitsBeforeBooked'));
       return;
     }
     setPrivateCode(null);
@@ -200,8 +200,8 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
         traveler ? null : enteredCode.trim().toUpperCase(),
       ),
       (error) => error === 'duration_no_longer_fits'
-        ? 'That duration no longer fits before the finish. Review a shorter service together.'
-        : 'Meetup could not be verified. Refresh the terms and check the code.',
+        ? tr('buddyBooking.thatDurationNoLongerFitsBeforeFinish')
+        : tr('buddyBooking.meetupCouldNotVerifiedRefreshTermsCheck'),
       async (data) => {
         if (data.code && data.expiresAt)
           setPrivateCode({ code: data.code, expiresAt: data.expiresAt, revision: state.revision });
@@ -212,74 +212,74 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
   }
   return (
     <View style={{ paddingHorizontal: space.lg, gap: space.xs }}>
-      <Text style={typography.bodyStrong}>{state?.arrivalBy || !due ? "Find a replacement Buddy" : "Late meetup"}</Text>
+      <Text style={typography.bodyStrong}>{state?.arrivalBy || !due ? tr('buddyBooking.findAReplacementBuddy') : tr('buddyBooking.lateMeetup')}</Text>
       {!!error && <Text accessibilityRole="alert">{error}</Text>}
       {!!said && <Text accessibilityRole="alert">{said}</Text>}
-      {unsure && <Text accessibilityRole="alert">Portava did not answer, so the change may or may not have been made. {unsure === 'read' ? 'The details below were read after that. Check them before you try again.' : 'Refresh the delay details before you try again.'}</Text>}
-      {state?.outcome === 'unreported' && traveler && !state.delayEta && <Text>Your Buddy has not reported a delay.</Text>}
+      {unsure && <Text accessibilityRole="alert">{unsure === 'read' ? tr('buddyBooking.portavaDidNotAnswerSoChangeMay') : tr('buddyBooking.portavaDidNotAnswerSoChangeMay2')}</Text>}
+      {state?.outcome === 'unreported' && traveler && !state.delayEta && <Text>{tr('buddyBooking.yourBuddyHasNotReportedDelay')}</Text>}
       {state?.outcome === 'unreported' && state.delayEta && traveler && <>
-        <Text>Buddy’s estimated arrival · {format(state.delayEta)}</Text>
-        <Button label="Replace delayed Buddy" disabled={busy} onPress={() =>
-          Alert.alert('Replace your Buddy?', 'This releases the current assignment. If a replacement cannot meet your return time, recovery closes and any payment goes to reconciliation.', [
-            {text:'Keep my Buddy',style:'cancel'}, {text:'Find a replacement',onPress:()=>void change('elect')},
+        <Text>{tr('buddyBooking.buddysEstimatedArrival', { delayEta: format(state.delayEta) })}</Text>
+        <Button label={tr('buddyBooking.replaceDelayedBuddy')} disabled={busy} onPress={() =>
+          Alert.alert(tr('buddyBooking.replaceYourBuddy'), tr('buddyBooking.thisReleasesCurrentAssignmentIfReplacement'), [
+            {text:tr('buddyBooking.keepMyBuddy'),style:'cancel'}, {text:tr('buddyBooking.findAReplacement'),onPress:()=>void change('elect')},
           ])} />
       </>}
       {state?.outcome === 'closing' && (
-        <Text>The recovery cutoff has passed. Refresh to see closure and payment status.</Text>
+        <Text>{tr('buddyBooking.theRecoveryCutoffHasPassedRefreshSee')}</Text>
       )}
       {state?.outcome === 'waiting' && (
         <>
           <Text>
-            {state.eta ? 'Buddy’s estimated arrival · ' + format(state.eta) : 'Arrival time unknown'}
-            {state.reportedAt ? ' · reported ' + format(state.reportedAt) : ''}
+            {state.eta ? tr('buddyBooking.buddysEstimatedArrival2', { eta: format(state.eta) }) : tr('buddyBooking.arrivalTimeUnknown')}
+            {state.reportedAt ? ` · ${tr('buddyBooking.reported', { reportedAt: format(state.reportedAt) })}` : ''}
           </Text>
           <Text>
-            Booked start · {format(start)} · firm finish · {format(state.finish!)}
+            {tr('buddyBooking.bookedStartFirmFinish', { start: format(start), finish: format(state.finish!) })}
           </Text>
           <Text>
-            {state.eta ? 'At the reported arrival' : 'If you meet now'}, {Math.floor(remainingMs / 60000)}{' '}
-            minutes remain for the {booking.durationH * 60}-minute service.{' '}
-            {fullDurationFits ? 'The full service fits.' : 'The full service no longer fits.'}
+            {state.eta ? fullDurationFits ? tr('buddyBooking.atReportedArrivalMinutesRemainMinute', { count: Math.floor(remainingMs / 60000), minutes: booking.durationH * 60 }) : tr('buddyBooking.atReportedArrivalMinutesRemainMinute2', { count: Math.floor(remainingMs / 60000), minutes: booking.durationH * 60 }) : fullDurationFits ? tr('buddyBooking.ifMeetNowMinutesRemainMinuteService', { count: Math.floor(remainingMs / 60000), minutes: booking.durationH * 60 }) : tr('buddyBooking.ifMeetNowMinutesRemainMinuteService2', { count: Math.floor(remainingMs / 60000), minutes: booking.durationH * 60 })
+
+}
           </Text>
-          {state.withdrawn && <Text>The Buddy released this assignment before service.</Text>}
-          {state.openedAt && <Text>Recovery opened · {format(state.openedAt)}</Text>}
-          <Text>Recovery cutoff · {format(state.cutoff!)}</Text>
+          {state.withdrawn && <Text>{tr('buddyBooking.theBuddyReleasedAssignmentBeforeService')}</Text>}
+          {state.openedAt && <Text>{tr('buddyBooking.recoveryOpened', { openedAt: format(state.openedAt) })}</Text>}
+          <Text>{tr('buddyBooking.recoveryCutoff', { cutoff: format(state.cutoff!) })}</Text>
           {traveler && state.arrivalBy && <>
-            <Text>How long can you wait for a Buddy to arrive? The current arrival limit is {format(state.arrivalBy)}. Confirm your choice by {format(state.cutoff!)}.</Text>
-            <TextInput accessibilityLabel="Minutes you can wait" value={wait} onChangeText={setWait} keyboardType="number-pad"/>
-            <Button label="Update arrival limit" disabled={busy || !/^\d{1,4}$/.test(wait) || Number(wait)<1 || Number(wait)>1440} onPress={()=>void act(
+            <Text>{tr('buddyBooking.howLongCanWaitBuddyArriveCurrent', { arrivalBy: format(state.arrivalBy), cutoff: format(state.cutoff!) })}</Text>
+            <TextInput accessibilityLabel={tr('buddyBooking.minutesYouCanWait')} value={wait} onChangeText={(v) => setWait(latinDigits(v))} keyboardType="number-pad"/>
+            <Button label={tr('buddyBooking.updateArrivalLimit')} disabled={busy || !/^\d{1,4}$/.test(wait) || Number(wait)<1 || Number(wait)>1440} onPress={()=>void act(
               ()=>setCashRescueWait(booking.id,state.generation,state.revision,Number(wait)),
-              ()=>'The search changed. Review the current deadline.',
+              ()=>tr('buddyBooking.theSearchChangedReviewCurrentDeadline'),
               async()=>{await read(true);return false;},
             )}/>
-            <Text>Only Buddies who accept the alert appear. If the search expires, start a new booking.</Text>
+            <Text>{tr('buddyBooking.onlyBuddiesWhoAcceptAlertAppearIf')}</Text>
           </>}
           {traveler && (
             <>
               <Button
-                label={state.withdrawn ? 'Wait for revised offers' : 'Keep waiting'}
+                label={state.withdrawn ? tr('buddyBooking.waitForRevisedOffers') : tr('buddyBooking.keepWaiting')}
                 onPress={() => {
                   setCompare(false);
                   void read();
                 }}
               />
               <TextInput
-                accessibilityLabel="Minutes until required return"
-                placeholder="Minutes until required return"
+                accessibilityLabel={tr('buddyBooking.minutesUntilRequiredReturn')}
+                placeholder={tr('buddyBooking.minutesUntilRequiredReturn')}
                 value={returnMinutes}
-                onChangeText={setReturnMinutes}
+                onChangeText={(v) => setReturnMinutes(latinDigits(v))}
                 keyboardType="number-pad"
               />
-              <Button label="Set earlier return" disabled={busy} onPress={() => void change('shorten')} />
+              <Button label={tr('buddyBooking.setEarlierReturn')} disabled={busy} onPress={() => void change('shorten')} />
               <Button
-                label={state.arrivalBy ? "Show responding Buddies" : "Compare revised offers"}
+                label={state.arrivalBy ? tr('buddyBooking.showRespondingBuddies') : tr('buddyBooking.compareRevisedOffers')}
                 onPress={() => {
                   setCompare(true);
                   void read();
                 }}
               />
               {compare && state.options.length === 0 && (
-                <Text>No verified revised offers are currently available.</Text>
+                <Text>{tr('buddyBooking.noVerifiedRevisedOffersCurrentlyAvailable')}</Text>
               )}
               {compare &&
                 state.options.map((o) => {
@@ -288,19 +288,19 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
                     <Button
                       key={o.termsDigest + o.buddyId}
                       label={
-                        o.name +
-                        ' · ' +
-                        format(o.start * 1000) +
-                        ' to ' +
-                        format(o.end * 1000) +
-                        ' · ' +
-                        (o.end - o.start) / 60 +
-                        ' min · USD ' +
-                        (o.totalMinor / 100).toFixed(2) +
-                        ' (original USD ' +
-                        booking.totalUsd.toFixed(2) +
-                        ') · Review by ' +
-                        format(o.reviewBy * 1000)
+                        tr('buddyBooking.toOriginalReviewBy', { name: o.name, start: format(o.start * 1000), end: format(o.end * 1000), span: formatSpan((o.end - o.start) / 60, 'minute', 'short'), withCode: formatWithCode((o.totalMinor / 100).toFixed(2), 'USD'), withCode2: formatWithCode(booking.totalUsd.toFixed(2), 'USD'), reviewBy: format(o.reviewBy * 1000) }
+
+
+
+
+
+
+
+
+
+
+
+)
                       }
                       onPress={() =>
                         router.push({
@@ -327,15 +327,15 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
                   );
                 })}
               <Button
-                label="Close unstarted appointment"
+                label={tr('buddyBooking.closeUnstartedAppointment')}
                 disabled={busy}
                 onPress={() =>
                   Alert.alert(
-                    'Close this appointment?',
-                    state.arrivalBy ? 'This closes the cash booking. Any reported cash transfer stays on the original receipt for review.' : 'This releases the assignment and sends any collected payment to Finance for a full refund.',
+                    tr('buddyBooking.closeThisAppointment'),
+                    state.arrivalBy ? tr('buddyBooking.thisClosesCashBookingAnyReportedCash') : tr('buddyBooking.thisReleasesAssignmentSendsAnyCollected'),
                     [
-                      { text: 'Keep waiting', style: 'cancel' },
-                      { text: 'Close appointment', onPress: () => void change('close') },
+                      { text: tr('buddyBooking.keepWaiting'), style: 'cancel' },
+                      { text: tr('buddyBooking.closeAppointment'), onPress: () => void change('close') },
                     ],
                   )
                 }
@@ -347,24 +347,24 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
       {!traveler && active && state && ['unreported', 'waiting'].includes(state.outcome) && (
         <>
           <TextInput
-            accessibilityLabel="Minutes until arrival"
+            accessibilityLabel={tr('buddyBooking.minutesUntilArrival')}
             value={minutes}
-            onChangeText={setMinutes}
+            onChangeText={(v) => setMinutes(latinDigits(v))}
             keyboardType="number-pad"
-            placeholder="Arrival in minutes (optional)"
+            placeholder={tr('buddyBooking.arrivalInMinutesOptional')}
           />
-          {state.pilot && state.outcome==='unreported' && <Text>Enter your arrival estimate in minutes. An on-time estimate clears a previous delay.</Text>}
-          <Button label="Report updated arrival" disabled={busy || (state.pilot===true && !minutes.trim())} onPress={() => void change('report')} />
+          {state.pilot && state.outcome==='unreported' && <Text>{tr('buddyBooking.enterArrivalEstimateMinutesTimeEstimate')}</Text>}
+          <Button label={tr('buddyBooking.reportUpdatedArrival')} disabled={busy || (state.pilot===true && !minutes.trim())} onPress={() => void change('report')} />
         </>
       )}
       {!traveler && active && state?.outcome === 'waiting' && (
         <Button
-          label="Release unstarted appointment"
+          label={tr('buddyBooking.releaseUnstartedAppointment')}
           disabled={busy}
           onPress={() =>
-            Alert.alert('Release this assignment?', 'The traveler can continue reviewing replacements.', [
-              { text: 'Keep assignment', style: 'cancel' },
-              { text: 'Release assignment', onPress: () => void change('withdraw') },
+            Alert.alert(tr('buddyBooking.releaseThisAssignment'), tr('buddyBooking.theTravelerCanContinueReviewingReplacements'), [
+              { text: tr('buddyBooking.keepAssignment'), style: 'cancel' },
+              { text: tr('buddyBooking.releaseAssignment'), onPress: () => void change('withdraw') },
             ])
           }
         />
@@ -374,35 +374,35 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
         !state.withdrawn &&
         ['waiting', 'unreported'].includes(state.outcome) && (
           <>
-            <Text style={typography.bodyStrong}>Verify meetup in person</Text>
-            <Button label={devicePrepared?'Refresh this device for meetup':'Prepare this device for meetup'} disabled={busy} onPress={()=>{
+            <Text style={typography.bodyStrong}>{tr('buddyBooking.verifyMeetupInPerson')}</Text>
+            <Button label={devicePrepared?tr('buddyBooking.refreshDeviceMeetup'):tr('buddyBooking.prepareDeviceMeetup')} disabled={busy} onPress={()=>{
               setDevicePrepared(false);setPrivateCode(null);
               void act(
                 ()=>verifyRescueMeetup(booking.id,state.generation,state.revision,1,state.meetup!.totalMinor,null,true),
-                ()=>'This device could not be prepared. Both parties need a registered device.',
+                ()=>tr('buddyBooking.thisDeviceCouldNotPreparedBothParties'),
                 async()=>{setDevicePrepared(true);return false;},
               );
             }}/>
-            <Text>Both parties prepare their devices before the traveler requests a code. Switching devices requires a fresh code.</Text>
+            <Text>{tr('buddyBooking.bothPartiesPrepareTheirDevicesBefore')}</Text>
             <Text>
-              The booked service was {booking.durationH * 60} minutes for USD{' '}
-              {(state.meetup.totalMinor / 100).toFixed(2)}. The total stays the same if both of you agree to
-              fewer minutes. Service begins when the Buddy verifies the code.
+              {tr('buddyBooking.theBookedServiceTotalStaysSameIf', { span: formatSpan(booking.durationH * 60, 'minute', 'long'), withCode: formatWithCode((state.meetup.totalMinor / 100).toFixed(2), 'USD') })
+
+}
             </Text>
             {traveler ? (
               <>
                 <TextInput
-                  accessibilityLabel="Agreed service minutes"
-                  placeholder="Agreed service minutes"
+                  accessibilityLabel={tr('buddyBooking.agreedServiceMinutes')}
+                  placeholder={tr('buddyBooking.agreedServiceMinutes')}
                   value={serviceMinutes}
                   onChangeText={(v) => {
-                    setServiceMinutes(v);
+                    setServiceMinutes(latinDigits(v));
                     setPrivateCode(null);
                   }}
                   keyboardType="number-pad"
                 />
                 <Button
-                  label="Agree to duration and show private code"
+                  label={tr('buddyBooking.agreeDurationShowPrivateCode')}
                   disabled={busy}
                   onPress={() => void meetup()}
                 />
@@ -410,57 +410,57 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
                   privateCode.revision === state.revision &&
                   Date.parse(privateCode.expiresAt) > now && (
                     <Text>
-                      Show your Buddy in person · {privateCode.code} · expires {format(privateCode.expiresAt)}
+                      {tr('buddyBooking.showBuddyPersonExpires', { code: privateCode.code, expiresAt: format(privateCode.expiresAt) })}
                     </Text>
                   )}
               </>
             ) : state.meetup.seconds ? (
               <>
                 <Text>
-                  Traveler agreed to {state.meetup.seconds / 60} minutes for USD{' '}
-                  {(state.meetup.totalMinor / 100).toFixed(2)}.
+                  {tr('buddyBooking.travelerAgreedToFor', { span: formatSpan(state.meetup.seconds / 60, 'minute', 'long'), withCode: formatWithCode((state.meetup.totalMinor / 100).toFixed(2), 'USD') })
+}
                 </Text>
-                <TextInput
-                  accessibilityLabel="Traveler’s meetup code"
+                <TextInput style={ltrInput()}
+                  accessibilityLabel={tr('buddyBooking.travelersMeetupCode')}
                   value={enteredCode}
-                  onChangeText={setEnteredCode}
+                  onChangeText={(v) => setEnteredCode(latinDigits(v))}
                   autoCapitalize="characters"
                   autoCorrect={false}
                   maxLength={12}
                 />
-                <Button label="Agree and start service" disabled={busy} onPress={() => void meetup()} />
+                <Button label={tr('buddyBooking.agreeAndStartService')} disabled={busy} onPress={() => void meetup()} />
               </>
             ) : (
               <Text>
-                The traveler can show a private code when you meet. Refresh to see the agreed terms.
+                {tr('buddyBooking.theTravelerCanShowPrivateCodeWhen')}
               </Text>
             )}
           </>
         )}
       {state?.meetup?.verifiedAt && (
         <Text>
-          Meetup verified {format(state.meetup.verifiedAt)} · agreed service{' '}
-          {(state.meetup.seconds ?? 0) / 60} minutes.
+          {tr('buddyBooking.meetupVerifiedAgreedService', { verifiedAt: format(state.meetup.verifiedAt), span: formatSpan((state.meetup.seconds ?? 0) / 60, 'minute', 'long') })
+}
         </Text>
       )}
       {state && ['closed', 'replaced'].includes(state.outcome) && (
         <>
           <Text>
             {state.outcome === 'closed'
-              ? 'This unstarted appointment was closed.'
-              : 'A replacement was confirmed.'}
+              ? tr('buddyBooking.thisUnstartedAppointmentClosed')
+              : tr('buddyBooking.aReplacementWasConfirmed')}
             {state.financeState && !(state.financeState === 'released' && paymentOpen) ? ' ' + settlement[state.financeState] : ''}
           </Text>
           {state.cashReported && state.financeState !== 'cash_review' && (
-            <Text>The reported cash payment is under review separately.</Text>
+            <Text>{tr('buddyBooking.theReportedCashPaymentUnderReviewSeparately')}</Text>
           )}
           {state.reason === 'cutoff_elapsed' && (
-            <Text>The recovery deadline passed before service began.</Text>
+            <Text>{tr('buddyBooking.theRecoveryDeadlinePassedBeforeService')}</Text>
           )}
-          <Text>Booking reference · {booking.id}</Text>
+          <Text>{tr('buddyBooking.bookingReference', { id: booking.id })}</Text>
           {traveler && state.successor && (
             <Button
-              label="View confirmed replacement"
+              label={tr('buddyBooking.viewConfirmedReplacement')}
               onPress={() =>
                 router.push({
                   pathname: '/(rent-a-buddy)/booking/[id]' as any,
@@ -471,7 +471,7 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
           )}
           {traveler && state.outcome === 'closed' && (
             <Button
-              label="Request a new appointment"
+              label={tr('buddyBooking.requestANewAppointment')}
               onPress={() =>
                 router.push({
                   pathname: '/(rent-a-buddy)/request-appointment' as any,
@@ -487,7 +487,7 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
           )}
         </>
       )}
-      <Button label="Refresh delay details" disabled={busy} onPress={() => { setSaid(null); setUnsure((old) => (old === 'read' ? null : old)); void read(); }} />
+      <Button label={tr('buddyBooking.refreshDelayDetails')} disabled={busy} onPress={() => { setSaid(null); setUnsure((old) => (old === 'read' ? null : old)); void read(); }} />
     </View>
   );
 }

@@ -35,7 +35,7 @@ export function normalizeNominatimResult(raw: any): Place {
     addr.village ??
     addr.municipality ??
     raw.display_name?.split(',')[0] ??
-    'Unknown';
+    'Unknown'; // i18n-ignore: saved with the place, one name for every reader
 
   const displayParts: string[] = [name];
   if (district && district !== name) displayParts.push(district);

@@ -25,14 +25,14 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { forThisAccount } from '../src/services/forThisAccount.ts';
 import { router, useFocusEffect } from 'expo-router';
 import {
-  ArrowLeft, Brain, EyeOff, ThumbsDown, Check, XCircle, Trash2,
+  Brain, EyeOff, ThumbsDown, Check, XCircle, Trash2,
   Download, RotateCcw,
-} from 'lucide-react-native';
+} from 'lucide-react-native'; import { ArrowLeft } from '../src/components/icons/directional';
 import { color, space, radius, type as t } from '../src/theme/tokens';
 import {
   fetchProjectedMemories, postMemoryFeedback, fetchMemoryExport, postMemoryReset,
   type ProjectedMemory, type MemoryFeedbackKind,
-} from '../src/services/compass';
+} from '../src/services/compass'; import { tr } from '../src/i18n/index.ts';
 import { PlainBottomFiller } from '../src/hooks/useBottomInset';
 
 // The five feedback actions, in the order they read most naturally on a card.
@@ -43,11 +43,11 @@ const FEEDBACK_ACTIONS: Array<{
   label: string;
   Icon: React.ComponentType<{ size: number; color: string }>;
 }> = [
-  { kind: 'hide',           label: 'Hide',          Icon: EyeOff },
-  { kind: 'not_interested', label: 'Not for me',    Icon: ThumbsDown },
-  { kind: 'already_known',  label: 'I know this',    Icon: Check },
-  { kind: 'incorrect',      label: 'Incorrect',      Icon: XCircle },
-  { kind: 'forget',         label: 'Forget',         Icon: Trash2 },
+  { kind: 'hide',           label: tr('compass.hide'),          Icon: EyeOff },
+  { kind: 'not_interested', label: tr('compass.notForMe'),    Icon: ThumbsDown },
+  { kind: 'already_known',  label: tr('compass.iKnowThis'),    Icon: Check },
+  { kind: 'incorrect',      label: tr('compass.incorrect'),      Icon: XCircle },
+  { kind: 'forget',         label: tr('compass.forget'),         Icon: Trash2 },
 ];
 
 const MEMORY_TYPE_LABELS: Record<string, string> = {
@@ -104,10 +104,10 @@ export default function CompassMemoryScreen() {
     if (!r.ok) {
       // Put it back and tell the user; nothing was recorded.
       setMemories((prev) => [m, ...prev.filter((x) => x.id !== m.id)]);
-      Alert.alert('Could not save', 'That feedback could not be recorded — try again shortly.');
+      Alert.alert(tr('compass.couldNotSave'), tr('compass.thatFeedbackCouldNotRecordedTryAgain'));
       return;
     }
-    flashNotice(kind === 'forget' ? 'Forgotten' : 'Thanks — Compass updated');
+    flashNotice(kind === 'forget' ? 'Forgotten' : tr('compass.thanksCompassUpdated'));
   }
 
   async function handleExport() {
@@ -116,17 +116,17 @@ export default function CompassMemoryScreen() {
     const r = await fetchMemoryExport();
     setExporting(false);
     if (!r.ok) {
-      Alert.alert('Export failed', 'Your memory data could not be exported right now — try again shortly.');
+      Alert.alert(tr('compass.exportFailed'), tr('compass.yourMemoryDataCouldNotExportedRight'));
       return;
     }
     const rows = r.data ?? [];
     if (rows.length === 0) {
-      Alert.alert('Nothing to export', 'Compass has not derived any memory about you yet.');
+      Alert.alert(tr('compass.nothingToExport'), tr('compass.compassHasNotDerivedAnyMemoryAbout'));
       return;
     }
     try {
       await Share.share({
-        title: 'My Compass memory',
+        title: tr('system.shareCompassMemory'),
         message: JSON.stringify({ exportedAt: new Date().toISOString(), memories: rows }, null, 2),
       });
     } catch {
@@ -136,13 +136,13 @@ export default function CompassMemoryScreen() {
 
   function handleReset() {
     Alert.alert(
-      'Reset personalization?',
-      'Compass will clear the memory it has derived and rebuild it from scratch. '
-        + 'This cannot be undone. Memories you explicitly forgot stay forgotten.',
+      tr('compass.resetPersonalization'),
+      tr('compass.compassWillClearMemoryHasDerivedRebuild'
+),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Reset',
+          text: tr('common.reset'),
           style: 'destructive',
           onPress: forThisAccount(async () => {
             if (resetting) return;
@@ -150,15 +150,15 @@ export default function CompassMemoryScreen() {
             const r = await postMemoryReset();
             setResetting(false);
             if (!r.ok || !r.data) {
-              Alert.alert('Reset failed', 'Personalization could not be reset right now — try again shortly.');
+              Alert.alert(tr('compass.resetFailed'), tr('compass.personalizationCouldNotResetRightNow'));
               return;
             }
             setMemories([]);
             const n = r.data.projectionsCleared;
             flashNotice(
               n > 0
-                ? `Reset — cleared ${n} ${n === 1 ? 'memory' : 'memories'}`
-                : 'Reset — nothing to clear',
+                ? tr('compass.resetClearedMemories', { count: n })
+                : tr('compass.resetNothingToClear'),
             );
           }),
         },
@@ -171,10 +171,10 @@ export default function CompassMemoryScreen() {
       paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right,
     }]}>
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={styles.backBtn} testID="back-button">
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')} onPress={() => router.back()} style={styles.backBtn} testID="back-button">
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
-        <Text style={styles.title}>Memory Intelligence</Text>
+        <Text style={styles.title}>{tr('compass.memoryIntelligence')}</Text>
         <View style={{ width: 38 }} />
       </View>
 
@@ -182,12 +182,12 @@ export default function CompassMemoryScreen() {
         <View style={styles.intro}>
           <View style={styles.introHead}>
             <Brain size={16} color={color.signal} />
-            <Text style={styles.introTitle}>What Compass remembers</Text>
+            <Text style={styles.introTitle}>{tr('compass.whatCompassRemembers')}</Text>
           </View>
           <Text style={styles.introBody}>
-            These are the memories Compass has derived from your activity to
-            personalize what it shows you. Review them, correct anything that's
-            off, or clear them entirely — you're always in control.
+            {tr('compass.theseMemoriesCompassHasDerivedFromActivity')
+
+}
           </Text>
         </View>
 
@@ -202,15 +202,15 @@ export default function CompassMemoryScreen() {
           <ActivityIndicator size="small" color={color.signal} style={{ marginVertical: space.lg }} testID="memory-loading" />
         ) : error ? (
           <View style={styles.stateBlock} testID="memory-error">
-            <Text style={styles.stateText}>Couldn't load your memories just now.</Text>
+            <Text style={styles.stateText}>{tr('compass.couldntLoadMemoriesJustNow')}</Text>
             <Pressable onPress={() => void load()} testID="memory-retry" hitSlop={8}>
-              <Text style={styles.retry}>Try again</Text>
+              <Text style={styles.retry}>{tr('common.tryAgain')}</Text>
             </Pressable>
           </View>
         ) : memories.length === 0 ? (
           <Text style={styles.stateText} testID="memory-empty">
-            No memories yet. As you explore, Compass will build a private memory
-            here that you can review, correct, or clear at any time.
+            {tr('compass.noMemoriesYetExploreCompassWillBuild')
+}
           </Text>
         ) : (
           memories.map((m) => (
@@ -243,7 +243,7 @@ export default function CompassMemoryScreen() {
 
         {/* ── Data controls ── */}
         <View style={styles.controls}>
-          <Text style={styles.controlsTitle}>Your data</Text>
+          <Text style={styles.controlsTitle}>{tr('compass.yourData')}</Text>
           <Pressable
             style={styles.controlRow}
             testID="memory-export"
@@ -252,8 +252,8 @@ export default function CompassMemoryScreen() {
           >
             <Download size={16} color={color.deep} />
             <View style={{ flex: 1 }}>
-              <Text style={styles.controlLabel}>Export my memory data</Text>
-              <Text style={styles.controlSub}>Everything derived about you, including what's hidden.</Text>
+              <Text style={styles.controlLabel}>{tr('compass.exportMyMemoryData')}</Text>
+              <Text style={styles.controlSub}>{tr('compass.everythingDerivedAboutIncludingWhats')}</Text>
             </View>
             {exporting ? <ActivityIndicator size="small" color={color.deep} /> : null}
           </Pressable>
@@ -265,8 +265,8 @@ export default function CompassMemoryScreen() {
           >
             <RotateCcw size={16} color={color.signal} />
             <View style={{ flex: 1 }}>
-              <Text style={[styles.controlLabel, { color: color.signal }]}>Reset personalization</Text>
-              <Text style={styles.controlSub}>Clear derived memory and rebuild from scratch.</Text>
+              <Text style={[styles.controlLabel, { color: color.signal }]}>{tr('compass.resetPersonalization2')}</Text>
+              <Text style={styles.controlSub}>{tr('compass.clearDerivedMemoryRebuildFromScratch')}</Text>
             </View>
             {resetting ? <ActivityIndicator size="small" color={color.signal} /> : null}
           </Pressable>

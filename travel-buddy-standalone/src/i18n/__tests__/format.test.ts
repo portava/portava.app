@@ -1,13 +1,24 @@
 import assert from 'node:assert/strict';
-import { afterEach, describe, it } from 'node:test';
-import { setActiveLocale } from '../core.ts';
-import { formatDate, formatList, formatMoney, formatNumber, formatTime, intlLocale, monthName, setPhoneClock, weekdayName } from '../format.ts';
+import { afterEach, describe, it, mock } from 'node:test';
+import { ar } from '../catalogs/ar/index.ts';
+import { vi } from '../catalogs/vi/index.ts';
+import { setActiveLocale, type Catalog } from '../core.ts';
+import * as f from '../format.ts';
+import { formatDate, formatList, formatMoney, formatNumber, formatTime, intlLocale, monthName, setPhoneClock, setPhoneFirstWeekday, weekdayName } from '../format.ts';
 
-const plain = (text: string) => text.replace(/[\u202f\u00a0]/g, ' ').replace(/[\u200e\u200f]/g, '');
+const plain = (text: string) => text.replace(/[\u202f\u00a0]/g, ' ').replace(/[\u200e\u200f\u2068\u2069]/g, '');
 const day = new Date(2026, 11, 24, 18, 5);
 const full: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'short', day: 'numeric' };
+/** The app in this language, on a phone with this region. */
+const inLanguage = (locale: 'en' | 'vi' | 'ar', phone: string | null = null) =>
+  setActiveLocale(locale, { en: null, vi: vi as Catalog, ar: ar as Catalog }[locale], phone);
 
-afterEach(() => { setActiveLocale('en', null); setPhoneClock(null); });
+const zone = process.env.TZ;
+afterEach(() => {
+  setActiveLocale('en', null); setPhoneClock(null); setPhoneFirstWeekday(null);
+  mock.restoreAll();
+  if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
+});
 
 describe('regional format', () => {
   it('follows the region of the phone when the phone is in the app language, and not otherwise', () => {
@@ -15,15 +26,24 @@ describe('regional format', () => {
     assert.equal(formatDate(day, full), '24 Dec 2026');
     setActiveLocale('en', null, 'fr-FR');
     assert.equal(formatDate(day, full), 'Dec 24, 2026');
+    inLanguage('vi', 'vi-VN');
+    assert.equal(formatDate(day, full), '24 thg 12, 2026');
   });
 
   it('shows the Gregorian year and 0-9 digits for a phone set to Saudi Arabia or Egypt', () => {
-    for (const phone of ['ar-SA', 'ar-EG', 'ar-SA-u-ca-islamic']) {
-      setActiveLocale('ar', {}, phone);
-      assert.match(plain(formatDate(day, full)), /2026/, phone);
-      assert.equal(formatNumber(1234.5).replace(/\D/g, ''), '12345', phone);
+    for (const phone of ['ar-SA', 'ar-EG', 'ar-SA-u-ca-islamic', 'ar-SA-u-nu-arab']) {
+      inLanguage('ar', phone);
+      assert.equal(plain(formatDate(day, full)), '24 ديسمبر 2026', phone);
+      assert.equal(plain(formatNumber(1234.5)), '1,234.5', phone);
+      assert.match(intlLocale(), /^ar\b.*-u-ca-gregory-nu-latn$/, phone);
     }
-    assert.equal(intlLocale(), 'ar-SA-u-ca-gregory-nu-latn');
+    // An iPhone does not listen to "-nu-latn".
+    const own = Number.prototype.toLocaleString;
+    mock.method(Number.prototype, 'toLocaleString', function (this: number, tag: string, options: Intl.NumberFormatOptions) {
+      return own.call(this, tag.replace('-nu-latn', '-nu-arab'), options);
+    });
+    assert.match(own.call(1234.5, 'ar-EG-u-nu-arab'), /١/);
+    assert.equal(plain(formatNumber(1234.5)), '1,234.5');
   });
 });
 
@@ -43,9 +63,121 @@ describe('time of day', () => {
     setPhoneClock(true);
     assert.equal(formatDate(day, full), 'Dec 24, 2026');
   });
+
+  it('leaves the minutes out of a full hour only where the hour still reads as a time', () => {
+    const eight = new Date(2026, 0, 1, 20), half = new Date(2026, 0, 1, 20, 30);
+    const shown = () => [f.formatHour(eight), f.formatHour(half), f.formatHours('6am–12pm', 6, 12), f.uses24HourClock()].map((x) => (typeof x === 'string' ? plain(x) : x));
+    assert.deepEqual(shown(), ['8 PM', '8:30 PM', '6am–12pm', false]);
+    setPhoneClock(true);
+    assert.deepEqual(shown(), ['20:00', '20:30', '06:00–12:00', true]);
+    setPhoneClock(null); inLanguage('vi', 'vi-VN');
+    assert.deepEqual(shown(), ['20:00', '20:30', '6:00–12:00', true]);
+    inLanguage('ar', 'ar-EG');
+    assert.deepEqual(shown(), ['8 م', '8:30 م', '6 ص–12 م', false]);
+  });
+
+  it('keeps the 24-hour hours and stored days that English shows on every phone, and writes them out in other languages', () => {
+    const late = Date.UTC(2026, 9, 23, 19, 5);
+    const shown = () => [f.formatStoredClock('19:05'), f.formatClock(late, { timeZone: 'UTC' }), f.formatStoredDay('2026-10-23'), f.formatDayFirst(late, { weekday: 'short', year: 'numeric', timeZone: 'UTC' }), f.formatStoredInstant('2026-10-23T19:05:00Z'), f.formatUtc(late)].map(plain);
+    for (const clock of [null, false, true]) {
+      setPhoneClock(clock);
+      assert.deepEqual(shown(), ['19:05', '19:05', '2026-10-23', 'Fri 23 Oct 2026', '2026-10-23T19:05:00Z', 'Fri, 23 Oct 2026 19:05:00 GMT']);
+    }
+    setPhoneClock(false); inLanguage('vi', 'vi-VN');
+    assert.deepEqual(shown(), ['07:05 CH', '07:05 CH', '23 thg 10, 2026', 'Thứ 6, 23 thg 10, 2026', '07:05 CH UTC Thứ 6, 23 thg 10, 2026', '07:05 CH UTC Thứ 6, 23 thg 10, 2026']);
+    setPhoneClock(true); inLanguage('ar', 'ar-SA');
+    assert.deepEqual(shown(), ['19:05', '19:05', '23 أكتوبر 2026', 'الجمعة، 23 أكتوبر 2026', 'الجمعة، 23 أكتوبر 2026، 19:05 UTC', 'الجمعة، 23 أكتوبر 2026، 19:05 UTC']);
+  });
 });
 
-describe('names, lists and money', () => {
+describe('days in different time zones', () => {
+  // A flight from Ho Chi Minh City to Los Angeles lands before it took off, and crosses the date line.
+  const takeoff = '2026-07-01T01:00:00+07:00', landing = '2026-06-30T20:00:00-07:00';
+  const at = (when: string, timeZone: string) => plain(f.formatDateTime(when, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone }));
+
+  it('shows each end of a flight over the date line on the clock that is asked for', () => {
+    assert.deepEqual([at(takeoff, 'Asia/Ho_Chi_Minh'), at(landing, 'America/Los_Angeles')], ['Jul 1, 1:00 AM', 'Jun 30, 8:00 PM']);
+    const range = (timeZone: string) => f.formatDateRange(takeoff, landing, { ...full, timeZone });
+    assert.deepEqual([range('Asia/Ho_Chi_Minh'), range('America/Los_Angeles'), range('UTC')], ['Jul 1, 2026', 'Jun 30, 2026', 'Jun 30 – Jul 1, 2026']);
+  });
+
+  it('follows the clocks that go forward and back in Los Angeles', () => {
+    const hour = (when: string) => plain(formatTime(when, { hour: 'numeric', minute: '2-digit', timeZone: 'America/Los_Angeles', timeZoneName: 'short' }));
+    assert.deepEqual(['2026-03-08T09:30Z', '2026-03-08T10:30Z', '2026-11-01T08:30Z', '2026-11-01T09:30Z'].map(hour), ['1:30 AM PST', '3:30 AM PDT', '1:30 AM PDT', '1:30 AM PST']);
+  });
+
+  it('goes with the phone when that is taken to another zone, and names the same stored day, month and weekday in all of them', () => {
+    const noon = Date.UTC(2026, 6, 1, 12);
+    const hours = ['America/Los_Angeles', 'Asia/Ho_Chi_Minh', 'Pacific/Kiritimati'].map((name) => {
+      process.env.TZ = name;
+      inLanguage('vi', 'vi-VN');
+      assert.deepEqual([f.formatStoredDay('2026-08-01'), monthName(0, 'short'), monthName(11, 'short'), weekdayName(0), weekdayName(6), f.formatStoredClock('09:30')],
+        ['1 thg 8, 2026', 'Tháng 1', 'Tháng 12', 'CN', 'Thứ 7', '09:30'], name);
+      return formatTime(noon);
+    });
+    assert.deepEqual(hours, ['5:00', '19:00', '2:00']);
+  });
+
+  it('writes what both ends of a range share only once, also in a language that puts the day first', () => {
+    const range = (from: string, to: string) => plain(f.formatDateRange(`${from}T00:00Z`, `${to}T00:00Z`, { ...full, timeZone: 'UTC' }));
+    const ranges = () => [range('2026-06-22', '2026-06-26'), range('2026-06-22', '2026-07-04'), range('2026-12-30', '2027-01-02'), range('2026-08-01', '2027-08-01'), range('2026-06-22', '2026-06-22')];
+    assert.deepEqual(ranges(), ['Jun 22–26, 2026', 'Jun 22 – Jul 4, 2026', 'Dec 30, 2026 – Jan 2, 2027', 'Aug 1, 2026 – Aug 1, 2027', 'Jun 22, 2026']);
+    inLanguage('vi');
+    assert.deepEqual(ranges(), ['22–26 thg 6, 2026', '22 thg 6 – 4 thg 7, 2026', '30 thg 12, 2026 – 2 thg 1, 2027', '1 thg 8, 2026 – 1 thg 8, 2027', '22 thg 6, 2026']);
+  });
+});
+
+describe('what cannot be read', () => {
+  it('is never "Invalid Date", in any language', () => {
+    for (const locale of ['en', 'vi', 'ar'] as const) {
+      inLanguage(locale);
+      for (const bad of ['', 'soon', '2026-13-45T99:00', NaN, new Date(NaN)]) {
+        assert.deepEqual([formatDate(bad, full), formatTime(bad), f.formatDateTime(bad), f.formatHour(bad), f.formatClock(bad), f.formatDayFirst(bad, { year: 'numeric' })], ['', '', '', '', '', ''], `${locale} ${String(bad)}`);
+        assert.equal(f.formatDateRange(bad, day, full), formatDate(day, full));
+      }
+      assert.deepEqual([f.formatStoredInstant('soon'), f.formatStoredDay('soon'), f.formatStoredClock('late'), f.formatDecimal('?'), f.formatDecimal('')], ['soon', 'soon', 'late', '?', '']);
+    }
+  });
+});
+
+describe('how long, how long ago', () => {
+  it('is in English what the screens wrote themselves', () => {
+    for (const phone of [null, 'en-GB', 'en-IN']) {
+      inLanguage('en', phone);
+      for (const n of [0, 1, 2, 5, 45, 90]) {
+        const s = n === 1 ? '' : 's';
+        assert.deepEqual([f.formatSpan(n, 'minute'), f.formatSpan(n, 'hour', 'short'), f.formatSpan(n, 'day', 'long'), f.formatAgo(n, 'minute'), f.formatAgo(n, 'hour', 'medium'), f.formatAgo(n, 'day', 'long'), f.formatAhead(n, 'minute'), f.formatMinutesAway(n), f.formatLeft(f.formatSpan(n, 'hour'))],
+          [`${n}m`, `${n} h`, `${n} day${s}`, `${n}m ago`, `${n} hr ago`, `${n} day${s} ago`, `in ${n} min`, `${n} minute${s} away`, `${n}h left`]);
+      }
+    }
+    assert.deepEqual([f.formatHoursMinutes(3, 5), f.formatHoursMinutes(1, 30, 'short'), f.formatCountdown(3, 'hour', 5), f.formatCountdown(12, 'minute', 9), f.formatSpanRange(10, 20, 'minute', 'short'), f.formatSpanRange(40, null, 'minute', 'short'), f.formatSpan('1.0', 'second', 'long')],
+      ['3h 5m', '1 h 30 min', '3h 05m', '12m 09s', '10–20 min', '40+ min', '1.0 seconds']);
+    assert.deepEqual([f.dayWord(-1), f.dayWord(0), f.dayWord(1), f.justNow(), f.justNow('alone'), f.justNow('tiny')], ['Yesterday', 'Today', 'Tomorrow', 'just now', 'Just now', 'now']);
+  });
+
+  it('has the plurals of Vietnamese and Arabic, as the Unicode tables have them', () => {
+    for (const locale of ['vi', 'ar'] as const) {
+      inLanguage(locale);
+      const table = new Intl.RelativeTimeFormat(`${locale}-u-nu-latn`, { numeric: 'always' });
+      for (const unit of ['second', 'minute', 'hour', 'day', 'week'] as const) {
+        for (let n = 0; n <= 210; n++) assert.equal(f.formatAgo(n, unit), table.format(-n, unit).replace('ثوانِ', 'ثوانٍ'), `${locale} ${n} ${unit}`);
+      }
+    }
+    assert.deepEqual([1, 2, 5, 11, 100].map((n) => f.formatSpan(n, 'day', 'long')), ['يوم واحد', 'يومان', '5 أيام', '11 يومًا', '100 يوم']);
+    // A range never uses the forms for one and two, which have no number in them; nor does a fraction.
+    assert.deepEqual([f.formatSpanRange(1, 2, 'hour', 'long'), f.formatSpan(1.5, 'hour', 'long'), f.formatSpan('2.0', 'second', 'long')], ['1–2 ساعات', '1.5 ساعة', '2.0 ثانية']);
+  });
+
+  it('keeps the sign of a time that is over, in front of the number', () => {
+    assert.deepEqual([f.formatSpan('−90', 'minute'), f.formatSpan('+30', 'minute'), f.formatCountdown('−3', 'hour', 5), f.formatDecimal(-4.5)], ['−90m', '+30m', '−3h 05m', '-4.5']);
+    inLanguage('vi');
+    assert.deepEqual([f.formatSpan('−90', 'minute'), f.formatDecimal(-4.5)], ['−90 phút', '-4,5']);
+    inLanguage('ar');
+    assert.ok([f.formatSpan('−90', 'minute'), f.formatSpan('+30', 'minute'), f.formatDecimal(-4.5)].every((text) => /^\u200e[-+−]\d/.test(text)));
+  });
+});
+
+describe('names, lists and numbers', () => {
   it('gives month and weekday names in the language of the app', () => {
     assert.deepEqual([monthName(11), weekdayName(0), weekdayName(6)], ['December', 'Sun', 'Sat']);
     setActiveLocale('vi', {});
@@ -56,10 +188,60 @@ describe('names, lists and money', () => {
     assert.deepEqual([[], ['A'], ['A', 'B'], ['A', 'B', 'C']].map(formatList), ['', 'A', 'A and B', 'A, B and C']);
   });
 
+  it('writes ratings, distances and percentages with the digits it was given', () => {
+    const shown = () => [f.formatDecimal((4).toFixed(1)), f.formatDistance('1.2', 'km'), f.formatDistance(800, 'm', 'tiny'), f.formatAway(1.5, 'km'), f.formatPercent('4.50'), f.formatCompact('12.0', 'K'), f.formatDecimal(1234567)].map(plain);
+    assert.deepEqual(shown(), ['4.0', '1.2 km', '800m', '1.5 km away', '4.50%', '12.0K', '1234567']);
+    inLanguage('vi');
+    assert.deepEqual(shown(), ['4,0', '1,2 km', '800 m', 'cách 1,5 km', '4,50%', '12,0K', '1234567']);
+    inLanguage('ar', 'ar-EG');
+    assert.deepEqual(shown(), ['4.0', '1.2 كم', '800 م', 'على بُعد 1.5 كم', '4.50%', '12.0 ألف', '1234567']);
+  });
+});
+
+describe('money', () => {
   it('writes money with its currency and survives an unknown code', () => {
     assert.equal(formatMoney(12, 'USD'), '$12.00');
     setActiveLocale('vi', {});
     assert.match(plain(formatMoney(50000, 'VND')), /^50\.000 ₫$/);
     assert.match(formatMoney(5, 'not-a-code'), /not-a-code/);
+  });
+
+  it('shows English the dollars it always did: as many decimals as the value has, nothing between thousands', () => {
+    for (const usd of [0, 5, 12.5, 999.999, 1234.5, 1234567.891, -3]) {
+      assert.equal(f.formatUsd(usd.toFixed(2)).replace('-$', '$-'), `$${usd.toFixed(2)}`);
+      assert.equal(f.formatWithCode(usd.toFixed(2), 'USD'), `USD ${usd.toFixed(2)}`);
+    }
+    assert.deepEqual([f.formatUsd(25), f.formatUsd(12.5)], ['$25', '$12.5']);
+    inLanguage('vi');
+    assert.deepEqual([f.formatUsd('1234.50'), f.formatUsd(25), f.formatWithCode('1234.50', 'USD'), f.formatWithCode(150000, 'VND')].map(plain), ['1.234,50 US$', '25 US$', '1.234,50 USD', '150.000 VND']);
+  });
+
+  it('knows which currencies have no cents', () => {
+    assert.deepEqual(['USD', 'VND', 'JPY', 'KWD'].map(f.currencyDecimals), [2, 0, 0, 3]);
+    assert.throws(() => f.currencyDecimals('dollars'));
+  });
+});
+
+describe('calendars', () => {
+  it("begins the week where the phone's calendar does, or else where the language is used to", () => {
+    const heads = () => f.weekdayOrder().map((weekday) => f.weekdayColumn(weekday));
+    assert.deepEqual(heads(), ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa']);
+    setPhoneFirstWeekday(1);
+    assert.deepEqual(heads(), ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su']);
+    // 1 November 2026 is a Sunday: the first column of a week that starts with it, the last one after a Monday.
+    assert.deepEqual([null, 1, 6].map((first) => { setPhoneFirstWeekday(first); return f.daysBefore(new Date(2026, 10, 1).getDay()); }), [0, 6, 1]);
+    setPhoneFirstWeekday(null); inLanguage('vi');
+    assert.deepEqual(heads(), ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN']);
+    inLanguage('ar', 'ar-SA');
+    assert.deepEqual(heads(), ['س', 'ح', 'ن', 'ث', 'ر', 'خ', 'ج']);
+    assert.equal(f.monthTitle(2026, 11), 'ديسمبر 2026');
+  });
+
+  it('gives the native wheel of an iPhone the hours, digits and years of the app', () => {
+    assert.deepEqual([f.pickerLocale('time'), f.pickerLocale('date')], ['en_US', 'en_US']);
+    setPhoneClock(true); inLanguage('en', 'en-GB');
+    assert.deepEqual([f.pickerLocale('time'), f.pickerLocale('date')], ['en_GB', 'en_GB']);
+    inLanguage('ar', 'ar-SA');
+    assert.deepEqual([f.pickerLocale('time'), f.pickerLocale('date')], ['ar_GB@calendar=gregorian;numbers=latn', 'ar@calendar=gregorian;numbers=latn']);
   });
 });

@@ -22,7 +22,7 @@ import {
   setContributorOptIn,
   type ViewRequestRefusal,
 } from "../services/media/MediaViewRequestService.js";
-import { readVisualCoverage } from "../lib/mediaVisualFreshness.js";
+import { readVisualCoverage } from "../lib/mediaVisualFreshness.js"; import { requestLocale } from "../i18n/index.js"; import { coverageForReader } from "../services/media/mediaTexts.js";
 import { readContributorReputation } from "../services/media/MediaContributorReputationService.js";
 import { loadGemPlaceContext, gemCeilingAtPlace } from "../lib/mediaLocationVisibility.js";
 
@@ -150,7 +150,7 @@ router.get("/v1/media/places/:placeId/visual-coverage", asyncHandler(async (req,
     subjectId: isProtected ? NEVER_OBSERVED_PLACE : placeId.data,
     claimFamily: q.data.claimFamily,
   });
-  res.json({ coverage });
+  res.json({ coverage: coverageForReader(requestLocale(req), coverage) });
 }));
 
 // ── GET /v1/media/contributors/:contributorId/reputation ─────────────────────

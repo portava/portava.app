@@ -31,7 +31,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow, avatar } from '../../theme/tokens.ts';
-import { useFeatureFlags } from '../../context/FeatureFlagsContext.tsx'; import { createHubRouteFor } from '../create/CreateHubSheet.tsx'; // the hub's route table — on this line so line 128 (cited) does not move
+import { useFeatureFlags } from '../../context/FeatureFlagsContext.tsx'; import { createHubRouteFor } from '../create/CreateHubSheet.tsx'; import { tr } from '../../i18n/index.ts'; // the hub's route table — on this line so line 128 (cited) does not move
 
 // ── Entry definitions ──────────────────────────────────────────────────────────
 
@@ -48,36 +48,36 @@ interface QuickEntry {
 const STANDARD_ENTRIES: QuickEntry[] = [
   {
     id: 'post',
-    label: 'Post',
-    sublabel: 'Share a text update, photo or moment',
+    label: tr('media.post'),
+    sublabel: tr('media.shareTextUpdatePhotoMoment'),
     icon: PenLine,
     iconColor: color.signal,
   },
   {
     id: 'story',
-    label: 'Story',
-    sublabel: 'Disappearing photo or short video',
+    label: tr('media.story'),
+    sublabel: tr('media.disappearingPhotoShortVideo'),
     icon: Camera,
     iconColor: color.warn,
   },
   {
     id: 'memory',
-    label: 'Memory',
-    sublabel: 'A photo gallery from your trip',
+    label: tr('media.memory'),
+    sublabel: tr('media.aPhotoGalleryFromTrip'),
     icon: BookImage,
     iconColor: '#8B5CF6',
   },
   {
     id: 'event',
-    label: 'Event',
-    sublabel: 'Invite travelers to meet up',
+    label: tr('media.event'),
+    sublabel: tr('media.inviteTravelersMeetUp'),
     icon: CalendarDays,
     iconColor: '#0891B2',
   },
   {
     id: 'trip',
-    label: 'Trip',
-    sublabel: 'Plan or share a journey',
+    label: tr('media.trip'),
+    sublabel: tr('media.planShareJourney'),
     icon: MapPin,
     iconColor: '#059669',
   },
@@ -85,8 +85,8 @@ const STANDARD_ENTRIES: QuickEntry[] = [
 
 const GEM_ENTRY: QuickEntry = {
   id: 'add_gem',
-  label: 'Add a Gem',
-  sublabel: 'Share a hidden gem — photo + verified place',
+  label: tr('media.addAGem'),
+  sublabel: tr('media.shareHiddenGemPhotoVerifiedPlace'),
   icon: Gem,
   iconColor: '#10B981',
   route: '/media/add-gem',
@@ -143,8 +143,8 @@ export function MediaQuickCreateSheet({
 
         {/* Header */}
         <View style={styles.header}>
-          <Text style={styles.headerTitle}>Create</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close create menu" onPress={onClose} hitSlop={8} style={styles.closeBtn}>
+          <Text style={styles.headerTitle}>{tr('common.create')}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('media.closeCreateMenu')} onPress={onClose} hitSlop={8} style={styles.closeBtn}>
             <X size={18} color={color.ink} />
           </Pressable>
         </View>
@@ -232,11 +232,11 @@ function EntryRow({ entry, onPress, highlight, comingSoon = false }: EntryRowPro
           </Text>
           {comingSoon && (
             <View style={styles.soonBadge}>
-              <Text style={styles.soonText}>Soon</Text>
+              <Text style={styles.soonText}>{tr('media.soon')}</Text>
             </View>
           )}
         </View>
-        <Text style={styles.rowSub} numberOfLines={1}>
+        <Text style={styles.rowSub} numberOfLines={2}>
           {entry.sublabel}
         </Text>
       </View>

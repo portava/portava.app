@@ -474,7 +474,7 @@ describe('Public passport screen: Message, when no chat can be opened', () => {
   const OLD_CHAT = ' If you already have a chat with them, use that one.';
   // The words of the share sheets (chatNotOpened.ts).
   it.each([
-    ['a message request comes first', { ...no, message: 'This user requires a message request first. Use POST /api/users/:userId/message-request.' },
+    ['a message request comes first', { ...no, reason: 'message_request_required', message: 'This user requires a message request first. Use POST /api/users/:userId/message-request.' },
       'This person takes a message request before a new chat, so nothing was sent. You can send one from their profile.' + OLD_CHAT],
     ['every other no', { ...no, message: 'Cannot message this user' }, "You can't start a new chat with this person, so nothing was sent." + OLD_CHAT],
     ['CONTROL: a failure that can pass', { ok: false, data: null, errorKind: 'network_unreachable' }, 'Could not open a chat with this person. Please try again.'],

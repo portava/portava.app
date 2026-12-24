@@ -21,7 +21,7 @@ import { useSession } from '../../context/SessionContext.tsx';
 import {
   getTravelIdentity,
   type TravelIdentityProjection,
-} from '../../services/passportProjection.ts';
+} from '../../services/passportProjection.ts'; import { tr } from '../../i18n/index.ts';
 
 export interface UseTravelIdentityResult {
   identity: TravelIdentityProjection | null;
@@ -49,7 +49,7 @@ export function useTravelIdentity(targetUserId?: string | null): UseTravelIdenti
   const load = useCallback(async () => {
     if (!userId) {
       setIdentity(null);
-      setError('Sign in to see your travel identity');
+      setError(tr('passport.signSeeTravelIdentity'));
       setLoading(false);
       return;
     }
@@ -59,7 +59,7 @@ export function useTravelIdentity(targetUserId?: string | null): UseTravelIdenti
     if (res.ok) {
       setIdentity(res.data);
     } else {
-      setError(res.message ?? 'Could not load your travel identity');
+      setError(res.message ?? tr('passport.couldNotLoadTravelIdentity'));
       setIdentity(null);
     }
     setLoading(false);

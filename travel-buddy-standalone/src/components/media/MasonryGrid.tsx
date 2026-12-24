@@ -57,7 +57,7 @@ import { GridTile } from './GridTile.tsx';
 import { ShimmerBox } from '../ui/ShimmerBox.tsx';
 import { useLayoverAwareBottomInset } from '../../hooks/useBottomInset.ts';
 import type { MediaGridItem } from '../../types/media.ts';
-import { color } from '../../theme/tokens.ts';
+import { color } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -375,7 +375,7 @@ export function MasonryGridSkeleton() {
     <View
       style={[st.skeleton, { paddingHorizontal: GUTTER }]}
       onLayout={onLayout}
-      accessibilityLabel="Loading posts"
+      accessibilityLabel={tr('media.loadingPosts')}
       testID="masonry-grid-skeleton"
     >
       <View style={st.row}>

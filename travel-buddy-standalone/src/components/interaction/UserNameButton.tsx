@@ -5,7 +5,7 @@ import { color, type as t } from '../../theme/tokens.ts';
 import { primaryIdentityText } from '../../lib/displayIdentity.ts';
 import { UserIdentityLink } from './UserIdentityLink.tsx';
 import { VerifiedStamp } from '../ui/VerifiedStamp.tsx';
-import { OfficialBadge } from '../OfficialBadge.tsx';
+import { OfficialBadge } from '../OfficialBadge.tsx'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   userId: string;
@@ -30,7 +30,7 @@ export function UserNameButton({ userId, handle, displayName, style, numberOfLin
   if (isBlocked) {
     return (
       <Text style={[styles.name, styles.blockedName, style]} numberOfLines={numberOfLines}>
-        Unavailable user
+        {tr('profile.unavailableUser')}
       </Text>
     );
   }

@@ -131,6 +131,6 @@ describe('Media tab — the World entry is never under the overlay header', () =
     await open({ ...MODES_ON, ...SHELL }, 'grid');
     const btn = screen.getByRole('button', WORLD);
     expect(within(btn).getByText('World')).toBeTruthy();
-    expect(ancestorWith(btn, { position: 'absolute', left: 16, top: 8 })).not.toBeNull(); // insets.top 0 + 8
+    expect(ancestorWith(btn, { position: 'absolute', start: 16, top: 8 })).not.toBeNull(); // insets.top 0 + 8
   });
 });

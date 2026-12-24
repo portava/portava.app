@@ -23,10 +23,10 @@ import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { failureLine } from './liveApi.ts';
 import {
   fetchCompassDecision, fetchLiveState, fetchTypicalPatterns, fetchNeighborhoodPulse, fetchPlaceOpportunity,
-  fetchOpenSession, startSessionFromOpportunity, closeSession, decisionCaveat, typicalLines, scalarOf,
+  fetchOpenSession, startSessionFromOpportunity, closeSession, decisionCaveat, typicalLines, claimValueWord,
   DECISION_WORDS, DECISION_REASON_WORDS, OPPORTUNITY_WORDS, OPPORTUNITY_REFUSAL_WORDS, SESSION_OUTCOMES, SESSION_REFUSAL_WORDS,
   type Read, type CompassDecisionView, type LiveStateView, type TypicalPattern, type PulseView, type OpportunityAnswer, type SessionView,
-} from './placeLive.ts';
+} from './placeLive.ts'; import { formatClock, formatPercent, tr } from '../../i18n/index.ts'; import { claimName, coverageWord, freshnessWord, truthWord, valueWord } from '../../lib/intel/display.ts';
 
 interface Props {
   placeId: string;
@@ -39,19 +39,19 @@ function hhmm(iso: string | null | undefined): string | null {
   if (!iso) return null;
   const d = new Date(iso);
   if (!Number.isFinite(d.getTime())) return null;
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return formatClock(d);
 }
 
 function Failed({ read, what, onRetry, testID }: { read: Extract<Read<unknown>, { state: 'failed' }>; what: string; onRetry: () => void; testID: string }) {
   return (
     <View testID={testID}>
       <Text style={s.error}>{failureLine(read.call, what)}</Text>
-      <Pressable onPress={onRetry} testID={`${testID}-retry`}><Text style={s.action}>Try again</Text></Pressable>
+      <Pressable onPress={onRetry} testID={`${testID}-retry`}><Text style={s.action}>{tr('common.tryAgain')}</Text></Pressable>
     </View>
   );
 }
 
-const LIVE_STATE_WORDS: Record<string, string> = { live: 'Live now', emerging: 'Emerging', typical: 'Typical for now (not live)', unknown: 'No current reading' };
+const LIVE_STATE_WORDS: Record<string, string> = { live: tr('intel.liveNow'), emerging: tr('intel.stateEmerging'), typical: tr('intel.typicalNowNotLive'), unknown: tr('intel.noCurrentReading') };
 
 export function PlaceLivePanel({ placeId, neighborhood, pos }: Props) {
   'use no memo'; const [session, setSession] = useState<Read<SessionView | null> | undefined>(undefined);
@@ -89,8 +89,8 @@ export function PlaceLivePanel({ placeId, neighborhood, pos }: Props) {
     setBusy(true);
     const r = await startSessionFromOpportunity(placeId);
     setBusy(false);
-    if (!r.ok) { setNote(SESSION_REFUSAL_WORDS[r.refusal] ?? `No session was opened (${r.refusal}${r.detail ? `: ${r.detail}` : ''}).`); return; }
-    setNote('Enjoy it — tell Compass how it was when you leave.');
+    if (!r.ok) { setNote(SESSION_REFUSAL_WORDS[r.refusal] ?? (r.detail ? tr('intel.noSessionWasOpenedWhy', { refusal: r.refusal, detail: r.detail }) : tr('intel.noSessionWasOpened', { refusal: r.refusal }))); return; }
+    setNote(tr('intel.enjoyTellCompassHowWhenLeave'));
     setSession({ state: 'ok', value: r.value });
   }, [busy, placeId]);
 
@@ -99,8 +99,8 @@ export function PlaceLivePanel({ placeId, neighborhood, pos }: Props) {
     setBusy(true);
     const r = await closeSession(sessionId, outcome);
     setBusy(false);
-    if (!r.ok) { setNote(SESSION_REFUSAL_WORDS[r.refusal] ?? `That wasn't recorded (${r.refusal}${r.detail ? `: ${r.detail}` : ''}).`); return; }
-    setNote('Thanks — recorded.');
+    if (!r.ok) { setNote(SESSION_REFUSAL_WORDS[r.refusal] ?? (r.detail ? tr('intel.thatWasntRecordedWhy', { refusal: r.refusal, detail: r.detail }) : tr('intel.thatWasntRecorded', { refusal: r.refusal }))); return; }
+    setNote(tr('intel.thanksRecorded'));
     setSession({ state: 'ok', value: null });
     void loadOpp();
   }, [busy, loadOpp]);
@@ -113,9 +113,9 @@ export function PlaceLivePanel({ placeId, neighborhood, pos }: Props) {
       {/* ── COMP-F15: should I go now? ── */}
       {decision?.state === 'off' ? null : (
         <View style={s.block} testID="place-decision">
-          <View style={s.headRow}><Compass size={14} color={color.deep} /><Text style={s.label}>SHOULD I GO NOW?</Text></View>
+          <View style={s.headRow}><Compass size={14} color={color.deep} /><Text style={s.label}>{tr('intel.shouldIGoNow')}</Text></View>
           {decision === undefined ? <ActivityIndicator size="small" color={color.signal} testID="place-decision-loading" />
-            : decision.state === 'failed' ? <Failed read={decision} what="Compass's decision" onRetry={() => void loadDecision()} testID="place-decision-failed" />
+            : decision.state === 'failed' ? <Failed read={decision} what={tr('intel.compasssDecision')} onRetry={() => void loadDecision()} testID="place-decision-failed" />
             : (
               <>
                 <Text style={s.decision} testID="place-decision-word">{DECISION_WORDS[decision.value.decision] ?? decision.value.decision}</Text>
@@ -124,11 +124,11 @@ export function PlaceLivePanel({ placeId, neighborhood, pos }: Props) {
                 {decision.value.reasons.map((r) => <Text key={r} style={s.meta}>• {DECISION_REASON_WORDS[r] ?? r}</Text>)}
                 {decision.value.grounding ? (
                   <Text style={s.meta} testID="place-decision-grounding">
-                    Based on: {decision.value.grounding.truthClass} · {decision.value.grounding.freshness} · {decision.value.grounding.coverage} coverage
+                    {tr('intel.basedOnCoverage', { truthClass: truthWord(decision.value.grounding.truthClass), freshness: freshnessWord(decision.value.grounding.freshness), coverage: coverageWord(decision.value.grounding.coverage) })}
                   </Text>
                 ) : null}
-                {decision.value.confirmation?.required ? <Text style={s.meta}>Switching leaves where you are now — only you can decide that.</Text> : null}
-                <Pressable onPress={() => void loadDecision()} testID="place-decision-again"><Text style={s.action}>Ask again</Text></Pressable>
+                {decision.value.confirmation?.required ? <Text style={s.meta}>{tr('intel.switchingLeavesWhereNowOnlyCanDecide')}</Text> : null}
+                <Pressable onPress={() => void loadDecision()} testID="place-decision-again"><Text style={s.action}>{tr('intel.askAgain')}</Text></Pressable>
               </>
             )}
         </View>
@@ -137,24 +137,24 @@ export function PlaceLivePanel({ placeId, neighborhood, pos }: Props) {
       {/* ── SEN-F08: right now ── */}
       {live?.state === 'off' ? null : (
         <View style={s.block} testID="place-live-state">
-          <View style={s.headRow}><Activity size={14} color={color.deep} /><Text style={s.label}>RIGHT NOW</Text></View>
+          <View style={s.headRow}><Activity size={14} color={color.deep} /><Text style={s.label}>{tr('intel.rightNow')}</Text></View>
           {live === undefined ? <ActivityIndicator size="small" color={color.signal} />
-            : live.state === 'failed' ? <Failed read={live} what="what's happening here" onRetry={() => void loadLive()} testID="place-live-failed" />
+            : live.state === 'failed' ? <Failed read={live} what={tr('intel.whatsHappeningHere')} onRetry={() => void loadLive()} testID="place-live-failed" />
             : (
               <>
                 {live.value.liveReadFailed ? (
                   <Text style={s.error} testID="place-live-read-failed">
-                    The live reading couldn't be read{live.value.state === 'typical' ? ' — showing what is typical instead' : ''}. This is not a reading of quiet.
+                    {live.value.state === 'typical' ? tr('intel.theLiveReadingCouldntReadShowingWhat') : tr('intel.theLiveReadingCouldntReadNotReading')}
                   </Text>
                 ) : null}
                 <Text style={s.title} testID="place-live-word">{LIVE_STATE_WORDS[live.value.state] ?? live.value.state}</Text>
-                {live.value.state === 'unknown' && !live.value.liveReadFailed ? <Text style={s.sub}>No current reports here — that isn't the same as quiet.</Text> : null}
+                {live.value.state === 'unknown' && !live.value.liveReadFailed ? <Text style={s.sub}>{tr('intel.noCurrentReportsHereIsntSameQuiet')}</Text> : null}
                 {live.value.claims.map((c, i) => (
                   <Text key={`${c.claimType}-${i}`} style={s.sub}>
-                    {c.claimType.replace(/\./g, ' ')}: {scalarOf(c.value) ?? '—'}{c.truth ? ` (${c.truth.truthClass}, ${c.truth.freshness})` : ''}
+                    {claimLine(c)}
                   </Text>
                 ))}
-                {live.value.validUntil ? <Text style={s.meta}>Good until {hhmm(live.value.validUntil)}</Text> : null}
+                {live.value.validUntil ? <Text style={s.meta}>{tr('intel.goodUntil', { hhmm: hhmm(live.value.validUntil) ?? '' })}</Text> : null}
               </>
             )}
         </View>
@@ -163,28 +163,28 @@ export function PlaceLivePanel({ placeId, neighborhood, pos }: Props) {
       {/* ── SEN-F08: typically ── */}
       {typical?.state === 'off' ? null : (
         <View style={s.block} testID="place-typical">
-          <View style={s.headRow}><Clock size={14} color={color.deep} /><Text style={s.label}>TYPICALLY</Text></View>
+          <View style={s.headRow}><Clock size={14} color={color.deep} /><Text style={s.label}>{tr('intel.typically')}</Text></View>
           {typical === undefined ? <ActivityIndicator size="small" color={color.signal} />
-            : typical.state === 'failed' ? <Failed read={typical} what="this place's usual pattern" onRetry={() => void loadTypical()} testID="place-typical-failed" />
-            : typicalLines(typical.value).length === 0 ? <Text style={s.sub} testID="place-typical-none">No usual pattern has been learned for this place yet.</Text>
+            : typical.state === 'failed' ? <Failed read={typical} what={tr('intel.thisPlacesUsualPattern')} onRetry={() => void loadTypical()} testID="place-typical-failed" />
+            : typicalLines(typical.value).length === 0 ? <Text style={s.sub} testID="place-typical-none">{tr('intel.noUsualPatternHasBeenLearnedPlace')}</Text>
             : typicalLines(typical.value).map((l) => <Text key={l} style={s.sub}>{l}</Text>)}
-          <Text style={s.meta}>A pattern from past weeks — not what is happening now.</Text>
+          <Text style={s.meta}>{tr('intel.aPatternFromPastWeeksNotWhat')}</Text>
         </View>
       )}
 
       {/* ── SEN-F08: neighbourhood pulse ── */}
-      {pulse === null || pulse?.state === 'off' ? null : (
+      {!neighborhood || pulse === null || pulse?.state === 'off' ? null : (
         <View style={s.block} testID="place-pulse">
-          <View style={s.headRow}><MapPin size={14} color={color.deep} /><Text style={s.label}>{`${neighborhood ?? ''} PULSE`.trim().toUpperCase()}</Text></View>
+          <View style={s.headRow}><MapPin size={14} color={color.deep} /><Text style={s.label}>{tr('intel.neighborhoodPulse', { neighborhood: neighborhood.toUpperCase() })}</Text></View>
           {pulse === undefined ? <ActivityIndicator size="small" color={color.signal} />
-            : pulse.state === 'failed' ? <Failed read={pulse} what="the neighbourhood pulse" onRetry={() => void loadPulse()} testID="place-pulse-failed" />
+            : pulse.state === 'failed' ? <Failed read={pulse} what={tr('intel.theNeighbourhoodPulse')} onRetry={() => void loadPulse()} testID="place-pulse-failed" />
             : pulse.value.exposable ? (
               <Text style={s.sub} testID="place-pulse-levels">
-                {Object.entries(pulse.value.levels).map(([k, v]) => `${k} ${Math.round(Number(v) * 100)}%`).join(' · ')} across {pulse.value.subjectCount} places
+                {tr('intel.acrossPlaces', { entries: Object.entries(pulse.value.levels).map(([k, v]) => `${valueWord('crowd.level', k)} ${formatPercent(Math.round(Number(v) * 100))}`).join(' · '), count: pulse.value.subjectCount })}
               </Text>
             ) : (
               <Text style={s.sub} testID="place-pulse-withheld">
-                {pulse.value.reason === 'below_threshold' ? 'Too few live places here to show a pulse without singling one out.' : 'No live pulse to show for this neighbourhood right now — not a reading of quiet.'}
+                {pulse.value.reason === 'below_threshold' ? tr('intel.tooFewLivePlacesHereShowPulse') : tr('intel.noLivePulseShowNeighbourhoodRightNow')}
               </Text>
             )}
         </View>
@@ -193,13 +193,13 @@ export function PlaceLivePanel({ placeId, neighborhood, pos }: Props) {
       {/* ── SEN-F07: opportunity → session → outcome ── */}
       {session?.state === 'off' || (opp?.state === 'off' && !(session?.state === 'ok' && session.value)) ? null : (
         <View style={s.block} testID="place-session">
-          <View style={s.headRow}><Footprints size={14} color={color.deep} /><Text style={s.label}>GOING?</Text></View>
+          <View style={s.headRow}><Footprints size={14} color={color.deep} /><Text style={s.label}>{tr('intel.going')}</Text></View>
           {session === undefined ? <ActivityIndicator size="small" color={color.signal} />
-            : session.state === 'failed' ? <Failed read={session} what="your open Compass session" onRetry={() => void loadSession()} testID="place-session-failed" />
+            : session.state === 'failed' ? <Failed read={session} what={tr('intel.yourOpenCompassSession')} onRetry={() => void loadSession()} testID="place-session-failed" />
             : session.value ? (
               <View testID="place-session-open">
                 <Text style={s.sub}>
-                  {session.value.subjectId === placeId ? "You're here on a Compass session." : 'You have an open Compass session at another place.'} How was it?
+                  {session.value.subjectId === placeId ? tr('intel.youreHereCompassSessionHow') : tr('intel.youHaveOpenCompassSessionAnotherPlace')}
                 </Text>
                 <View style={s.chips}>
                   {SESSION_OUTCOMES.map((o) => (
@@ -208,20 +208,20 @@ export function PlaceLivePanel({ placeId, neighborhood, pos }: Props) {
                     </Pressable>
                   ))}
                 </View>
-                {hhmm(session.value.expiresAt) ? <Text style={s.meta}>Open until {hhmm(session.value.expiresAt)}</Text> : null}
+                {hhmm(session.value.expiresAt) ? <Text style={s.meta}>{tr('intel.openUntil', { hhmm: hhmm(session.value.expiresAt) ?? '' })}</Text> : null}
               </View>
             ) : opp === undefined ? <ActivityIndicator size="small" color={color.signal} />
-            : opp.state === 'failed' ? <Failed read={opp} what="live opportunities here" onRetry={() => void loadOpp()} testID="place-opportunity-failed" />
+            : opp.state === 'failed' ? <Failed read={opp} what={tr('intel.liveOpportunitiesHere')} onRetry={() => void loadOpp()} testID="place-opportunity-failed" />
             : opp.state === 'ok' && opp.value.found ? (
               <View testID="place-opportunity">
                 <Text style={s.title}>{OPPORTUNITY_WORDS[opp.value.opportunity.kind] ?? opp.value.opportunity.kind}</Text>
-                {hhmm(opp.value.opportunity.validUntil) ? <Text style={s.meta}>While the reading holds — until {hhmm(opp.value.opportunity.validUntil)}</Text> : null}
+                {hhmm(opp.value.opportunity.validUntil) ? <Text style={s.meta}>{tr('intel.whileReadingHoldsUntil', { hhmm: hhmm(opp.value.opportunity.validUntil) ?? '' })}</Text> : null}
                 <Pressable style={s.goBtn} disabled={busy} onPress={() => void going()} testID="place-going">
-                  <Text style={s.goText}>I'm going</Text>
+                  <Text style={s.goText}>{tr('intel.imGoing')}</Text>
                 </Pressable>
               </View>
             ) : opp.state === 'ok' && !opp.value.found ? (
-              <Text style={s.sub} testID="place-opportunity-none">{OPPORTUNITY_REFUSAL_WORDS[opp.value.reason] ?? `No opportunity here (${opp.value.reason}).`}</Text>
+              <Text style={s.sub} testID="place-opportunity-none">{OPPORTUNITY_REFUSAL_WORDS[opp.value.reason] ?? tr('intel.noOpportunityHere', { reason: opp.value.reason })}</Text>
             ) : null}
           {note ? <Text style={s.meta} testID="place-session-note">{note}</Text> : null}
         </View>
@@ -247,3 +247,9 @@ const s = StyleSheet.create({
   goBtn: { alignSelf: 'flex-start', marginTop: space.xs, paddingVertical: space.xs, paddingHorizontal: space.md, borderRadius: radius.pill, backgroundColor: color.deep },
   goText: { ...t.stamp, color: color.onInk, fontWeight: '700' },
 });
+
+/** "crowd level: busy (corroborated, recent)": what is reported and, when the server says it, what that rests on. */
+function claimLine({ claimType, value: reported, truth }: LiveStateView['claims'][number]): string {
+  const line = { claim: claimName(claimType), value: claimValueWord(claimType, reported) ?? '—' };
+  return truth ? tr('intel.claimLineGrounded', { ...line, truthClass: truthWord(truth.truthClass), freshness: freshnessWord(truth.freshness) }) : tr('intel.claimLine', line);
+}

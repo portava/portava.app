@@ -362,7 +362,7 @@ router.get("/users/:username/passport", async (req, res) => {
   const showRealName = isMe || privacySettings?.show_real_name === true; const profileForViewer = !isMe && (await ownerAvailabilityWithheld(targetId, sc)) ? { ...profile, open_to_meet: false } : profile; // lead ruling P-T1a: an invisible owner's open_to_meet reaches no other viewer; unreadable withholds
   const profilePayload =
     isMe || visibility === "followers_only"
-      ? toFullProfileView(profileForViewer, { showRealName })
+      ? toFullProfileView(isMe ? profileForViewer : { ...profileForViewer, default_language: null }, { showRealName }) // the language of the owner's app is nobody else's business
       : toPublicProfilePreview(profileForViewer, { showRealName });
 
   // Compute trust score + stamps earned count (both fail-open).
@@ -424,8 +424,8 @@ router.get("/users/:username/passport", async (req, res) => {
     viewer,
     buddyProvider,
     trustScore,
-    trustLabel,
-    trustScoreBreakdown,
+    ...passportForReader(requestLocale(req), { trustLabel,
+    trustScoreBreakdown }),
     stampsEarned: stampsEarned.count,
     ...(stampsEarned.unavailable ? { stampsEarnedUnavailable: true } : {}), ...(await readVerifiedBadgeField(sc, targetId)), // census-trust TV-2c: the defined CURRENT identity verification (OD-TRUST-3), flag seeded OFF → null
   });
@@ -1270,7 +1270,7 @@ router.get("/users/:username/stamps/:stampId/preview", async (req, res) => {
     // name appears only if they opted in; otherwise clients show @username.
     const ownerAllowName = await nameVisibleFor(sc, profile.id);
     res.status(200).json({
-      label: stamp.label,
+      label: stampName(requestLocale(req), null, stamp.label),
       artworkUrl: stamp.artworkUrl,
       city: stamp.city,
       country: stamp.country,
@@ -1523,15 +1523,15 @@ router.get("/passport/:userId/projection", async (req, res) => {
     const targetId = await resolveProjectionUserId(sc, req.params.userId);
     if (!targetId) { sendError(res, "not_found", "User not found"); return; }
     const viewerId = await currentViewerId(sc, req); // D32-1: it says where somebody is now
-    const projection = withoutUnavailableIdentity(await buildPassportProjection(sc, targetId, viewerId, viewerId ? {} : { resolveViewerContext: signedOutContext }));
+    const projection = passportForReader(requestLocale(req), withoutUnavailableIdentity(await buildPassportProjection(sc, targetId, viewerId, viewerId ? {} : { resolveViewerContext: signedOutContext })));
     if (!projection) { sendError(res, "not_found", "User not found"); return; }
 
     const cache = buildProjectionCachePolicy(projection);
     const scope = viewerId ? "private" : "public";
-    // Weak ETag over the projection body (the cache policy derives from it).
+    // Weak ETag over the projection body (the cache policy derives from it), so each language has its own.
     const etag = `W/"${createHash("sha1").update(JSON.stringify(projection)).digest("hex")}"`;
     res.setHeader("Cache-Control", `${scope}, max-age=${cache.maxAge}`);
-    res.setHeader("ETag", etag);
+    res.setHeader("ETag", etag); res.vary("Accept-Language");
     // A conditional request whose validator still matches → 304, no body.
     const inm = req.headers["if-none-match"];
     if (typeof inm === "string" && inm.split(",").some((t) => t.trim() === etag)) {
@@ -1572,7 +1572,7 @@ router.get("/passport/:userId/shared-context", async (req, res) => {
       canSeeTrips: resolution.permissions.canSeeTrips,
       canMakePlan: resolution.permissions.canInviteToTripCrew,
     });
-    res.status(200).json({ sharedContext, viewerContext: resolution.context });
+    res.status(200).json({ sharedContext: passportForReader(requestLocale(req), sharedContext), viewerContext: resolution.context });
   } catch (e: any) { rethrowAccountGateRefusal(e); // a banned / suspended viewer, or an unreadable account state, is the gate's 403 / 503 (global handler) — it used to be caught here and answered 500 db_error
     req.log.error({ err: e }, "passport shared-context failed");
     sendError(res, "db_error", e?.message ?? "Shared context failed");
@@ -1606,7 +1606,7 @@ router.get("/passport/:userId/journeys", async (req, res) => {
       // §14/§24 — block-filter journey people in both directions vs the viewer.
       viewerId,
     });
-    res.status(200).json({ journeys, viewerContext: resolution.context });
+    res.status(200).json({ journeys: passportForReader(requestLocale(req), journeys), viewerContext: resolution.context });
   } catch (e: any) { rethrowAccountGateRefusal(e); // a banned / suspended viewer, or an unreadable account state, is the gate's 403 / 503 (global handler) — it used to be caught here and answered 500 db_error
     req.log.error({ err: e }, "passport journeys failed");
     sendError(res, "db_error", e?.message ?? "Journeys failed");
@@ -1691,7 +1691,7 @@ router.get("/passport/:userId/yearbook", async (req, res) => {
       year = parsed;
     }
 
-    const yearbook = await buildYearbook(
+    const yearbook = yearbookForReader(requestLocale(req), await buildYearbook(
       sc,
       targetId,
       {
@@ -1702,11 +1702,11 @@ router.get("/passport/:userId/yearbook", async (req, res) => {
         viewerId: auth.user.id,
       },
       { year },
-    );
+    ));
 
     const etag = `W/"${createHash("sha1").update(JSON.stringify(yearbook)).digest("hex")}"`;
     res.setHeader("Cache-Control", `private, max-age=${PASSPORT_STATIC_MAX_AGE}`);
-    res.setHeader("ETag", etag);
+    res.setHeader("ETag", etag); res.vary("Accept-Language");
     const inm = req.headers["if-none-match"];
     if (typeof inm === "string" && inm.split(",").some((t) => t.trim() === etag)) {
       res.status(304).end();
@@ -1742,7 +1742,7 @@ router.get("/passport/:userId/contributions", async (req, res) => {
       if (service.error) throw service.error;
       verifiedBuddyReviews = service.data;
     }
-    res.status(200).json({ contributions, verifiedBuddyReviews, viewerContext: resolution.context });
+    res.status(200).json({ contributions: passportForReader(requestLocale(req), contributions), verifiedBuddyReviews, viewerContext: resolution.context });
   } catch (e: any) { rethrowAccountGateRefusal(e); // a banned / suspended viewer, or an unreadable account state, is the gate's 403 / 503 (global handler) — it used to be caught here and answered 500 db_error
     req.log.error({ err: e }, "passport contributions failed");
     sendError(res, "db_error", e?.message ?? "Contributions failed");
@@ -2001,7 +2001,7 @@ router.get("/passport/event-passport/:token", async (req, res) => {
     res.status(200).json({
       enabled: true,
       share: out.value.share,
-      passport: out.value.passport,
+      passport: passportForReader(requestLocale(req), out.value.passport),
     });
   } catch (e: any) {
     req.log.error({ err: e }, "event passport resolve failed");
@@ -2108,3 +2108,6 @@ async function signedOutContext(sc: SupabaseClient, ownerId: string, viewerId: s
 }
 import { isRestrictionRowInForce } from "../lib/accountStateGate.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { requestLocale } from "../i18n/index.js";
+import { passportForReader, stampName, yearbookForReader } from "../services/passport/passportTexts.js";

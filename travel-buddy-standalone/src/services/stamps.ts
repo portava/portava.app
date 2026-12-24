@@ -22,7 +22,7 @@ export type NewStampVisibility = 'public' | 'friends_only' | 'private';
 import { captureMessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
 import type { PassportStampNew, StampDefinition } from './passportStamps.ts';
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts';
 
 type ApiResult<T> = { ok: true; data: T } | { ok: false; message: string };
 
@@ -53,10 +53,10 @@ async function apiGet<T>(path: string): Promise<ApiResult<T>> {
       }
       return { ok: true, data: await res.json() };
     } catch (e) {
-      return { ok: false, message: e instanceof Error ? e.message : 'Network error' };
+      return { ok: false, message: e instanceof Error ? e.message : tr('common.networkError') };
     }
 
-  }).catch((e: unknown): ApiResult<T> => { return { ok: false, message: e instanceof Error ? e.message : 'Network error' }; });
+  }).catch((e: unknown): ApiResult<T> => { return { ok: false, message: e instanceof Error ? e.message : tr('common.networkError') }; });
 }
 
 function mapDefinition(d: any): StampDefinition | null {
@@ -117,7 +117,7 @@ export interface StampProgress {
 export async function getMyRecentStamps(limit = 20): Promise<ApiResult<PassportStampNew[]>> {
   const res = await apiGet<{ stamps: any[] }>(`/stamps/me?limit=${limit}`);
   if (!res.ok) return { ok: false, message: res.message };
-  if (!Array.isArray(res.data?.stamps) || res.data.stamps.some((stamp) => !stamp || typeof stamp.id !== 'string')) return { ok: false, message: 'Unreadable stamps response' };
+  if (!Array.isArray(res.data?.stamps) || res.data.stamps.some((stamp) => !stamp || typeof stamp.id !== 'string')) return { ok: false, message: tr('stamps.unreadableStampsResponse') };
   return { ok: true, data: res.data.stamps.map(mapStamp) };
 }
 
@@ -140,7 +140,7 @@ export async function getUserStamps(
   const qs = params.toString() ? `?${params.toString()}` : '';
   const res = await apiGet<{ stamps: any[] }>(`/stamps/user/${encodeURIComponent(userId)}${qs}`);
   if (!res.ok) return { ok: false, message: res.message };
-  if (!Array.isArray(res.data?.stamps) || res.data.stamps.some((stamp) => !stamp || typeof stamp.id !== 'string')) return { ok: false, message: 'Unreadable stamps response' };
+  if (!Array.isArray(res.data?.stamps) || res.data.stamps.some((stamp) => !stamp || typeof stamp.id !== 'string')) return { ok: false, message: tr('stamps.unreadableStampsResponse') };
   return { ok: true, data: res.data.stamps.map(mapStamp) };
 }
 
@@ -149,7 +149,7 @@ export async function getMyProgress(): Promise<ApiResult<StampProgress>> {
   const res = await apiGet<{ progress: any[] }>('/stamps/me/progress');
   if (!res.ok) return { ok: false, message: res.message };
 
-  if (!Array.isArray(res.data?.progress) || res.data.progress.some((p) => !p || !Number.isFinite(p.progress_count) || !Number.isFinite(p.progress_target) || p.progress_count < 0 || p.progress_target < 0)) return { ok: false, message: 'Unreadable stamp progress' };
+  if (!Array.isArray(res.data?.progress) || res.data.progress.some((p) => !p || !Number.isFinite(p.progress_count) || !Number.isFinite(p.progress_target) || p.progress_count < 0 || p.progress_target < 0)) return { ok: false, message: tr('stamps.unreadableStampProgress') };
   const items: any[] = res.data.progress;
   const incomplete = items
     .filter((p) => p.progress_target > 0 && p.progress_count < p.progress_target)
@@ -173,7 +173,7 @@ export async function getProfileStamps(
 ): Promise<ApiResult<PassportStampNew[]>> {
   const res = await apiGet<{ stamps: any[] }>(`/stamps/profile/${encodeURIComponent(username)}`);
   if (!res.ok) return { ok: false, message: res.message };
-  if (!Array.isArray(res.data?.stamps) || res.data.stamps.some((stamp) => !stamp || typeof stamp.id !== 'string')) return { ok: false, message: 'Unreadable stamps response' };
+  if (!Array.isArray(res.data?.stamps) || res.data.stamps.some((stamp) => !stamp || typeof stamp.id !== 'string')) return { ok: false, message: tr('stamps.unreadableStampsResponse') };
   return { ok: true, data: res.data.stamps.map(mapStamp) };
 }
 
@@ -186,11 +186,11 @@ export async function getStampById(
   context: OwnedApiContext = {},
 ): Promise<ApiResult<{ stamp: PassportStampNew; isOwner: boolean }>> {
   const owner = context.owner ?? captureMessagingOwnerRequest();
-  if (!owner?.isCurrent()) return { ok: false, message: 'Sign in to view this stamp.' };
-  const unavailable = { ok: false as const, message: 'Could not verify this stamp.' };
+  if (!owner?.isCurrent()) return { ok: false, message: tr('stamps.signViewStamp') };
+  const unavailable = { ok: false as const, message: tr('stamps.couldNotVerifyStamp') };
   try {
     const res = await fetchOwnedApi(`/api/stamps/${encodeURIComponent(stampId)}`, { ...context, owner });
-    if (res.status === 404) return { ok: false, message: 'Stamp not found' };
+    if (res.status === 404) return { ok: false, message: tr('stamps.stampNotFound') };
     if (!res.ok) return unavailable;
     const raw = (await res.json())?.stamp;
     // The list mapper has legacy public defaults. An individual stamp must
@@ -255,15 +255,15 @@ export async function stampEntity(
       }
       const data = await res.json().catch(() => null);
       if (!Number.isSafeInteger(data?.stampCount) || data.stampCount < 0 || data.isStamped !== true) {
-        return { ok: false, message: 'Stamp could not be confirmed. Refresh to check its status.' };
+        return { ok: false, message: tr('stamps.stampCouldNotConfirmedRefreshCheckStatus') };
       }
       return { ok: true, data: { count: data.countUnavailable === true ? null : data.stampCount, isStamped: true } };
     } catch (e) {
       stampDebug('stampEntity() THREW', e);
-      return { ok: false, message: e instanceof Error ? e.message : 'Network error' };
+      return { ok: false, message: e instanceof Error ? e.message : tr('common.networkError') };
     }
 
-  }).catch((e: unknown): ApiResult<EntityStampResult> => { return { ok: false, message: e instanceof Error ? e.message : 'Network error' }; });
+  }).catch((e: unknown): ApiResult<EntityStampResult> => { return { ok: false, message: e instanceof Error ? e.message : tr('common.networkError') }; });
 }
 
 /**
@@ -292,14 +292,14 @@ export async function unstampEntity(
       }
       const data = await res.json().catch(() => null);
       if (!Number.isSafeInteger(data?.stampCount) || data.stampCount < 0 || data.isStamped !== false) {
-        return { ok: false, message: 'Stamp removal could not be confirmed. Refresh to check its status.' };
+        return { ok: false, message: tr('stamps.stampRemovalCouldNotConfirmedRefresh') };
       }
       return { ok: true, data: { count: data.countUnavailable === true ? null : data.stampCount, isStamped: false } };
     } catch (e) {
-      return { ok: false, message: e instanceof Error ? e.message : 'Network error' };
+      return { ok: false, message: e instanceof Error ? e.message : tr('common.networkError') };
     }
 
-  }).catch((e: unknown): ApiResult<EntityStampResult> => { return { ok: false, message: e instanceof Error ? e.message : 'Network error' }; });
+  }).catch((e: unknown): ApiResult<EntityStampResult> => { return { ok: false, message: e instanceof Error ? e.message : tr('common.networkError') }; });
 }
 
 // ── Collections + catalog browse — TM-social PASS-F09 ─────────────────────────
@@ -356,10 +356,10 @@ async function stampBrowseGet<T>(path: string): Promise<StampBrowseResult<T>> {
       }
       return { ok: true, data: body as T };
     } catch (e) {
-      return { ok: false, disabled: false, message: e instanceof Error ? e.message : 'Network error' };
+      return { ok: false, disabled: false, message: e instanceof Error ? e.message : tr('common.networkError') };
     }
 
-  }).catch((e: unknown): StampBrowseResult<T> => { return { ok: false, disabled: false, message: e instanceof Error ? e.message : 'Network error' }; });
+  }).catch((e: unknown): StampBrowseResult<T> => { return { ok: false, disabled: false, message: e instanceof Error ? e.message : tr('common.networkError') }; });
 }
 
 /** GET /stamps/me/collections — each active collection with my earned/total. */

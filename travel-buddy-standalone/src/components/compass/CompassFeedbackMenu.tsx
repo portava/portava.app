@@ -18,9 +18,9 @@ import {
   View, Text, Pressable, Modal, StyleSheet, Platform, Animated,
 } from 'react-native';
 import {
-  MoreHorizontal, HelpCircle, ThumbsUp, XCircle, EyeOff,
+  MoreHorizontal, ThumbsUp, XCircle, EyeOff,
   MapPin, CheckCircle, ShieldOff, DollarSign, Meh, Flag, Clock,
-} from 'lucide-react-native';
+} from 'lucide-react-native'; import { HelpCircle } from '../icons/directional.tsx';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { useCompassFeedback } from '../../hooks/compass/useCompassFeedback.ts';
 import { postCompassAnalyticsEvent, COMPASS_ENGINE_VERSION } from '../../services/compass.ts';
@@ -34,7 +34,7 @@ import { currentAccountKey } from '../../services/observedOwnerSnapshot.ts';
 import { currentDiscoveryScope } from '../../services/discoveryViewerScope.ts';
 import { useMenuFocusScope } from '../interaction/MenuFocusScope.tsx';
 import { announceResult, holdAnnouncements, holdForWindowReturn } from '../interaction/menuAnnouncements.ts';
-import type { CompassFeedbackAction } from '../../services/compass.ts';
+import type { CompassFeedbackAction } from '../../services/compass.ts'; import { tr } from '../../i18n/index.ts';
 
 // Post action row icon-spacing spec: 20-21px icons with a 44x44 minimum
 // touch target via hitSlop. See src/components/PostActionRow.tsx.
@@ -81,31 +81,31 @@ interface ActionItem {
 }
 
 const ACTIONS: ActionItem[] = [
-  { key: 'why',            label: 'Why am I seeing this?', Icon: HelpCircle                                },
-  { key: 'not_now',        label: 'Not now',               Icon: Clock,       dismisses: true              },
-  { key: 'show_more',      label: 'More like this',        Icon: ThumbsUp,    tags: true                   },
-  { key: 'not_interested', label: 'Not interested',        Icon: XCircle,     dismisses: true              },
-  { key: 'hide_this',      label: 'Hide this',             Icon: EyeOff,      dismisses: true              },
-  { key: 'wrong_city',     label: 'Wrong city',            Icon: MapPin,      iconColor: color.warn        },
-  { key: 'already_went',   label: 'Already went',          Icon: CheckCircle, dismisses: true              },
-  { key: 'not_safe',       label: 'Not safe',              Icon: ShieldOff,   iconColor: color.warn        },
-  { key: 'too_expensive',  label: 'Too expensive',         Icon: DollarSign                                },
-  { key: 'not_my_vibe',    label: 'Wrong vibe',            Icon: Meh                                       },
-  { key: 'report',         label: 'Report',                Icon: Flag,        iconColor: '#E53935',
+  { key: 'why',            label: tr('compass.whyAmISeeing'), Icon: HelpCircle                                },
+  { key: 'not_now',        label: tr('common.notNow'),               Icon: Clock,       dismisses: true              },
+  { key: 'show_more',      label: tr('compass.moreLikeThis'),        Icon: ThumbsUp,    tags: true                   },
+  { key: 'not_interested', label: tr('compass.notInterested'),        Icon: XCircle,     dismisses: true              },
+  { key: 'hide_this',      label: tr('compass.hideThis'),             Icon: EyeOff,      dismisses: true              },
+  { key: 'wrong_city',     label: tr('compass.wrongCity'),            Icon: MapPin,      iconColor: color.warn        },
+  { key: 'already_went',   label: tr('compass.alreadyWent'),          Icon: CheckCircle, dismisses: true              },
+  { key: 'not_safe',       label: tr('compass.notSafe'),              Icon: ShieldOff,   iconColor: color.warn        },
+  { key: 'too_expensive',  label: tr('compass.tooExpensive'),         Icon: DollarSign                                },
+  { key: 'not_my_vibe',    label: tr('compass.wrongVibe'),            Icon: Meh                                       },
+  { key: 'report',         label: tr('common.report'),                Icon: Flag,        iconColor: '#E53935',
                             dismisses: true                                                                 },
 ];
 
 const TOAST_LABELS: Partial<Record<CompassFeedbackAction | 'why', string>> = {
-  not_now:        'Dismissed for now',
-  show_more:      'Got it — showing more like this',
-  not_interested: 'Got it — fewer like this',
-  hide_this:      'This item will be hidden',
-  wrong_city:     'Noted — adjusting city picks',
-  already_went:   'Marked as visited',
-  not_safe:       'Feedback noted — thank you',
-  too_expensive:  'Got it — adjusting picks',
-  not_my_vibe:    'Got it — adjusting picks',
-  report:         'Reported — thank you',
+  not_now:        tr('compass.dismissedForNow'),
+  show_more:      tr('compass.gotShowingMoreLike'),
+  not_interested: tr('compass.gotFewerLike'),
+  hide_this:      tr('compass.thisItemWillHidden'),
+  wrong_city:     tr('compass.notedAdjustingCityPicks'),
+  already_went:   tr('compass.markedAsVisited'),
+  not_safe:       tr('compass.feedbackNotedThankYou'),
+  too_expensive:  tr('compass.gotItAdjustingPicks'),
+  not_my_vibe:    tr('compass.gotItAdjustingPicks'),
+  report:         tr('compass.reportedThankYou'),
 };
 
 // ── Inline toast ──────────────────────────────────────────────────────────────
@@ -220,7 +220,7 @@ export function CompassFeedbackMenu({
     pending.current = true;
     // The card can be gone by the time the answer arrives, and a toast with it.
     const account = currentAccountKey();
-    const failed = key === 'report' ? 'Could not send the report. Try again.' : 'Could not update your picks. Try again.';
+    const failed = key === 'report' ? tr('compass.couldNotSendReportTryAgain') : tr('compass.couldNotUpdatePicksTryAgain');
     // `session` ends when the feed is replaced. A report must outlive that, but not the login.
     const login = key === 'report' && session ? captureMessagingLogin() ?? session : session;
     const sameLogin = () => (login ? login.isCurrent() : account === undefined || currentAccountKey() === account);
@@ -236,7 +236,7 @@ export function CompassFeedbackMenu({
       if (!sameLogin()) return;
       if (key === 'report' && reportTarget !== null) {
         const target = reportTarget;
-        const detail = `Compass card report — section ${sectionName ?? 'unknown'}`;
+        const detail = tr('compass.compassCardReportSection', { sectionName: sectionName ?? tr('compass.unknown') });
         let refusal = failed;
         const confirmed = itemType === 'hidden_gem'
           ? (await reportGem(target, 'other', detail, login)).ok
@@ -246,7 +246,7 @@ export function CompassFeedbackMenu({
               reason_code: 'other',
               reason_detail: detail,
             }, login).then(result => {
-              if (result.limited) refusal = 'You have reached the report limit. Try again later.';
+              if (result.limited) refusal = tr('compass.youHaveReachedReportLimitTryAgain');
               return result.ok && Boolean(result.data?.reportId);
             });
         if (!sameLogin()) return;
@@ -301,7 +301,7 @@ export function CompassFeedbackMenu({
         }}
         hitSlop={MORE_HIT_PAD}
         style={styles.trigger}
-        accessibilityRole="button" accessibilityLabel="More options"
+        accessibilityRole="button" accessibilityLabel={tr('compass.moreOptions')}
       >
         <MoreHorizontal size={MORE_ICON_SIZE} color={color.faint} />
       </Pressable>
@@ -328,7 +328,7 @@ export function CompassFeedbackMenu({
         >
           <View style={styles.sheet}>
             <View style={styles.handle} />
-            <Text style={styles.sheetTitle}>Feedback</Text>
+            <Text style={styles.sheetTitle}>{tr('compass.feedback')}</Text>
             {visibleActions.map((a, i) => (
               <Pressable
                 key={a.key} accessibilityRole="button"
@@ -338,13 +338,13 @@ export function CompassFeedbackMenu({
                 <a.Icon size={18} color={a.iconColor ?? color.deep} />
                 <Text style={[styles.rowLabel, a.iconColor ? { color: a.iconColor } : undefined]}>
                   {a.key === 'wrong_city' && city
-                    ? `Wrong city — not in ${city}`
+                    ? tr('compass.wrongCityNotIn', { city })
                     : a.label}
                 </Text>
               </Pressable>
             ))}
             <Pressable accessibilityRole="button" style={styles.cancel} onPress={close}>
-              <Text style={styles.cancelText}>Cancel</Text>
+              <Text style={styles.cancelText}>{tr('common.cancel')}</Text>
             </Pressable>
           </View>
         </Pressable>

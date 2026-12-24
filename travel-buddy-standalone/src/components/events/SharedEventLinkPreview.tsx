@@ -17,7 +17,7 @@ import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-nati
 import { CalendarClock, MapPin, Link } from 'lucide-react-native';
 import { previewSharedEvent, type EventSummary } from '../../services/events.ts';
 import { CachedImage } from '../CachedImage.tsx';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { formatDate, formatTime, tr } from '../../i18n/index.ts';
 
 interface Props {
   token: string;
@@ -30,13 +30,13 @@ type State =
   | { status: 'error'; message: string };
 
 /** The preview route's 404 answers: the link or its event is over — retrying cannot help. */
-const ENDED = /expired|usage limit|not found/i;
+const ENDED = 'not_found';
 
 function dateLine(iso: string | null): string {
-  if (!iso) return 'Date to be announced';
+  if (!iso) return tr('events.dateToBeAnnounced');
   const d = new Date(iso);
-  return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
-    + ' · ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return formatDate(d, { weekday: 'short', month: 'short', day: 'numeric' })
+    + ' · ' + formatTime(d, { hour: '2-digit', minute: '2-digit' });
 }
 
 export function SharedEventLinkPreview({ token }: Props) {
@@ -46,9 +46,9 @@ export function SharedEventLinkPreview({ token }: Props) {
     setState({ status: 'loading' });
     const res = await previewSharedEvent(token);
     if (res.ok && res.data?.event) { setState({ status: 'ready', event: res.data.event }); return; }
-    const message = res.message ?? "We couldn't open this share link.";
-    setState(ENDED.test(message)
-      ? { status: 'ended', message: 'This share link has expired or is no longer available.' }
+    const message = res.message ?? tr('events.weCouldntOpenShareLink');
+    setState(res.code === ENDED
+      ? { status: 'ended', message: tr('events.thisShareLinkHasExpiredNoLonger') }
       : { status: 'error', message });
   }, [token]);
 
@@ -69,8 +69,8 @@ export function SharedEventLinkPreview({ token }: Props) {
     return (
       <View style={[s.note, { flexDirection: 'column' }]} testID="shared-event-error">
         <Text style={s.noteText}>{state.message}</Text>
-        <Pressable style={s.retryBtn} onPress={load} accessibilityRole="button" accessibilityLabel="Retry">
-          <Text style={s.retryText}>Retry</Text>
+        <Pressable style={s.retryBtn} onPress={load} accessibilityRole="button" accessibilityLabel={tr('common.retry')}>
+          <Text style={s.retryText}>{tr('common.retry')}</Text>
         </Pressable>
       </View>
     );
@@ -82,11 +82,11 @@ export function SharedEventLinkPreview({ token }: Props) {
     <View style={s.card} testID="shared-event-preview">
       {ev.coverUrl ? <CachedImage source={{ uri: ev.coverUrl }} style={s.cover} accessibilityLabel={ev.title} /> : null}
       <View style={s.body}>
-        <View style={s.badge}><Link size={11} color={color.deep} /><Text style={s.badgeText}>Shared with you</Text></View>
+        <View style={s.badge}><Link size={11} color={color.deep} /><Text style={s.badgeText}>{tr('events.sharedWithYou')}</Text></View>
         <Text style={s.title}>{ev.title}</Text>
         <View style={s.meta}><CalendarClock size={13} color={color.mute} /><Text style={s.metaText}>{dateLine(ev.startsAt)}</Text></View>
         {place ? <View style={s.meta}><MapPin size={13} color={color.mute} /><Text style={s.metaText} numberOfLines={1}>{place}</Text></View> : null}
-        {ev.hostHandle || ev.hostName ? <Text style={s.host}>{`Hosted by ${ev.hostName ?? `@${ev.hostHandle}`}`}</Text> : null}
+        {ev.hostHandle || ev.hostName ? <Text style={s.host}>{tr('events.hostedBy', { hostName: ev.hostName ?? `@${ev.hostHandle}` })}</Text> : null}
         {ev.description ? <Text style={s.desc} numberOfLines={4}>{ev.description}</Text> : null}
       </View>
     </View>

@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { Sparkles, Info, MapPin, Plus, Bookmark } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow, icon, layout } from '../theme/tokens.ts';
-import { TravelButton } from './primitives.tsx';
+import { TravelButton } from './primitives.tsx'; import { tr } from '../i18n/index.ts';
 
 /**
  * Domain cards used across Discovery / Pulse / Trip. Thin, token-driven.
@@ -26,7 +26,7 @@ export function CompassCard({
   return (
     <View style={cc.card}>
       <View style={cc.media}>
-        <View style={cc.label}><Sparkles size={12} color={color.onInk} /><Text style={cc.labelText}>COMPASS PICK</Text></View>
+        <View style={cc.label}><Sparkles size={12} color={color.onInk} /><Text style={cc.labelText}>{tr('ui.compassPick')}</Text></View>
       </View>
       <View style={cc.body}>
         <Text style={cc.title}>{title}</Text>
@@ -34,10 +34,10 @@ export function CompassCard({
         {reason ? (
           <View style={cc.reasonRow}><Info size={13} color={color.deep} /><Text style={cc.reason}>{reason}</Text></View>
         ) : null}
-        {provisional ? <Text style={cc.prov}>Based on starter city notes — provisional</Text> : null}
+        {provisional ? <Text style={cc.prov}>{tr('ui.basedStarterCityNotesProvisional')}</Text> : null}
         <View style={cc.btns}>
-          {onDetails ? <TravelButton label="View Details" variant="ghost" onPress={onDetails} full /> : null}
-          {onAdd ? <TravelButton label="Add to Plan" variant="primary" icon={<Plus size={15} color={color.onInk} />} onPress={onAdd} full /> : null}
+          {onDetails ? <TravelButton label={tr('ui.viewDetails')} variant="ghost" onPress={onDetails} full /> : null}
+          {onAdd ? <TravelButton label={tr('ui.addToPlan')} variant="primary" icon={<Plus size={15} color={color.onInk} />} onPress={onAdd} full /> : null}
         </View>
       </View>
     </View>
@@ -63,7 +63,7 @@ export function ImageDiscoveryCard({
         ) : null}
         <View style={idc.btnRow}>
           <Pressable style={({ pressed }) => [idc.addBtn, pressed && { opacity: layout.pressedOpacity }]} onPress={onAdd}>
-            <Text style={idc.addText}>Add to Plan</Text>
+            <Text style={idc.addText}>{tr('ui.addToPlan')}</Text>
           </Pressable>
           <Pressable onPress={onSave} hitSlop={layout.hitSlop}><Bookmark size={16} color={color.mute} /></Pressable>
         </View>

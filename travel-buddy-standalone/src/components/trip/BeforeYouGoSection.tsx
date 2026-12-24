@@ -15,7 +15,7 @@ import { View, Text, StyleSheet } from 'react-native';
 import { Luggage } from 'lucide-react-native';
 import { color, space, type as t } from '../../theme/tokens.ts';
 import { TripEntrySection } from './TripEntrySection.tsx';
-import { TripCountryEssentialsSection } from './TripCountryEssentialsSection.tsx';
+import { TripCountryEssentialsSection } from './TripCountryEssentialsSection.tsx'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   tripId: string;
@@ -36,7 +36,7 @@ export function BeforeYouGoSection({ tripId }: Props) {
       {/* ── Section header — always visible ─────────────────────────── */}
       <View style={styles.header}>
         <Luggage size={15} color={color.signal} />
-        <Text style={styles.headerText}>Before you go</Text>
+        <Text style={styles.headerText}>{tr('itinerary.beforeYouGo')}</Text>
       </View>
 
       {/* ── Sub-sections fill in asynchronously ─────────────────────── */}
@@ -52,11 +52,11 @@ export function BeforeYouGoSection({ tripId }: Props) {
       {/* ── Fallback — only when both have finished loading with nothing ─ */}
       {bothLoaded && !hasAnyContent && (
         <View style={styles.fallback}>
-          <Text style={styles.fallbackTitle}>Passport &amp; entry info</Text>
+          <Text style={styles.fallbackTitle}>{tr('itinerary.passportEntryInfo')}</Text>
           <Text style={styles.fallbackSub}>
-            Add a passport in your profile to see visa and entry requirements for
-            this destination. Country-specific travel info (plug types, emergency
-            numbers) is being added for more destinations over time.
+            {tr('itinerary.addPassportProfileSeeVisaEntryRequirements')
+
+}
           </Text>
         </View>
       )}

@@ -37,7 +37,7 @@ import type {
   MediaGridItem,
   GridFeedPage,
   GridFilter,
-} from '../types/media.ts';
+} from '../types/media.ts'; import { tr } from '../i18n/index.ts';
 
 // ── API base URL ──────────────────────────────────────────────────────────────
 
@@ -259,7 +259,7 @@ export function trackMediaWindow<T extends { id: string }>(
   const repeated = !!cursor && history.issuedCursors.has(cursor);
   if (cursor) history.issuedCursors.add(cursor);
   return { added, nextCursor: repeated ? null : cursor, manual: added.length === 0,
-    error: repeated ? 'Refresh posts to continue.' : null };
+    error: repeated ? tr('media.refreshPostsToContinue') : null };
 }
 
 // Watch also names unavailable optional counts and ranking inputs. Retain
@@ -274,10 +274,10 @@ function checkMediaWindow(
   if ((sessionId && body.sessionId !== sessionId) ||
       (failed != null && (!Array.isArray(failed) || failed.some(source =>
         typeof source !== 'string' || surface === 'grid' || watchGates.has(source))))) {
-    return { ok: false, data: null, errorKind: 'eligibility', message: 'Could not verify these posts.' };
+    return { ok: false, data: null, errorKind: 'eligibility', message: tr('media.couldNotVerifyThesePosts') };
   }
   if (body.nextCursor != null && typeof body.nextCursor !== 'string') {
-    return { ok: false, data: null, errorKind: 'cursor', message: 'Refresh posts to continue.' };
+    return { ok: false, data: null, errorKind: 'cursor', message: tr('media.refreshPostsToContinue') };
   }
 }
 
@@ -333,11 +333,11 @@ export async function fetchGridFeed(
       : await (send ?? (await import('./ownedApiRequest.ts')).fetchOwnedApi)(path, context);
 
     if (res.status === 401 || res.status === 403) {
-      return { ok: false, data: null, errorKind: 'auth', message: 'Unauthorized' };
+      return { ok: false, data: null, errorKind: 'auth', message: tr('media.unauthorized') };
     }
 
     if (params.cursor && (res.status === 400 || res.status === 410)) {
-      return { ok: false, data: null, errorKind: 'cursor', message: 'Refresh posts to continue.' };
+      return { ok: false, data: null, errorKind: 'cursor', message: tr('media.refreshPostsToContinue') };
     }
 
     if (!res.ok) {
@@ -368,13 +368,13 @@ export async function fetchGridFeed(
     return { ok: true, data: page };
   } catch (err) {
     if (isNetworkError(err)) {
-      return { ok: false, data: null, errorKind: 'network', message: 'Network error' };
+      return { ok: false, data: null, errorKind: 'network', message: tr('common.networkError') };
     }
     return {
       ok: false,
       data: null,
       errorKind: 'unknown',
-      message: err instanceof Error ? err.message : 'Unknown error',
+      message: err instanceof Error ? err.message : tr('media.unknownError'),
     };
   }
 }
@@ -399,7 +399,7 @@ export async function fetchMediaFeedItemById(
 ): Promise<MediaFeedItemResult> {
   const token = await freshToken();
   if (!token) {
-    return { ok: false, data: null, errorKind: 'auth', message: 'Not authenticated' };
+    return { ok: false, data: null, errorKind: 'auth', message: tr('media.notAuthenticated') };
   }
 
   try {
@@ -408,10 +408,10 @@ export async function fetchMediaFeedItemById(
     });
 
     if (res.status === 401 || res.status === 403) {
-      return { ok: false, data: null, errorKind: 'auth', message: 'Unauthorized' };
+      return { ok: false, data: null, errorKind: 'auth', message: tr('media.unauthorized') };
     }
     if (res.status === 404) {
-      return { ok: false, data: null, errorKind: 'not_found', message: 'Not found' };
+      return { ok: false, data: null, errorKind: 'not_found', message: tr('media.notFound') };
     }
     if (!res.ok) {
       return { ok: false, data: null, errorKind: 'server', message: `HTTP ${res.status}` };
@@ -419,18 +419,18 @@ export async function fetchMediaFeedItemById(
 
     const body: { item?: ServerFeedItem } = await res.json();
     if (!body.item) {
-      return { ok: false, data: null, errorKind: 'server', message: 'Malformed response' };
+      return { ok: false, data: null, errorKind: 'server', message: tr('media.malformedResponse') };
     }
     return { ok: true, data: mapServerFeedItem(body.item) };
   } catch (err) {
     if (isNetworkError(err)) {
-      return { ok: false, data: null, errorKind: 'network', message: 'Network error' };
+      return { ok: false, data: null, errorKind: 'network', message: tr('common.networkError') };
     }
     return {
       ok: false,
       data: null,
       errorKind: 'unknown',
-      message: err instanceof Error ? err.message : 'Unknown error',
+      message: err instanceof Error ? err.message : tr('media.unknownError'),
     };
   }
 }
@@ -473,11 +473,11 @@ export async function fetchWatchFeed(
       });
 
     if (res.status === 401 || res.status === 403) {
-      return { ok: false, data: null, errorKind: 'auth', message: 'Unauthorized' };
+      return { ok: false, data: null, errorKind: 'auth', message: tr('media.unauthorized') };
     }
 
     if (params.cursor && (res.status === 400 || res.status === 410)) {
-      return { ok: false, data: null, errorKind: 'cursor', message: 'Refresh videos to continue.' };
+      return { ok: false, data: null, errorKind: 'cursor', message: tr('media.refreshVideosToContinue') };
     }
 
     if (!res.ok) {
@@ -502,13 +502,13 @@ export async function fetchWatchFeed(
     return { ok: true, data: page };
   } catch (err) {
     if (isNetworkError(err)) {
-      return { ok: false, data: null, errorKind: 'network', message: 'Network error' };
+      return { ok: false, data: null, errorKind: 'network', message: tr('common.networkError') };
     }
     return {
       ok: false,
       data: null,
       errorKind: 'unknown',
-      message: err instanceof Error ? err.message : 'Unknown error',
+      message: err instanceof Error ? err.message : tr('media.unknownError'),
     };
   }
 }

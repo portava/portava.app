@@ -15,7 +15,7 @@
  * which is how a returning requester recovers the id to cancel — no new read
  * route was needed (decision WP10-D3 in census-trips §77).
  */
-import { readTripJson, sendTripWrite, type ApiRead, type ApiWrite } from '../shared/tripApi.ts';
+import { readTripJson, sendTripWrite, type ApiRead, type ApiWrite } from '../shared/tripApi.ts'; import { ltrText, tr } from '../../../i18n/index.ts';
 
 export interface JoinRequestUser { id: string; handle: string | null; name: string | null; avatarUrl: string | null }
 export interface JoinRequest {
@@ -42,11 +42,11 @@ export function requestsForTrip(all: readonly JoinRequest[], tripId: string): Jo
 }
 
 export function requesterLabel(r: JoinRequest): string {
-  if (!r.user) return 'Someone (profile unavailable)';
+  if (!r.user) return tr('itinerary.someoneProfileUnavailable');
   const name = r.user.name?.trim();
-  const handle = r.user.handle ? `@${r.user.handle}` : null;
+  const handle = r.user.handle ? ltrText(`@${r.user.handle}`) : null;
   if (name && handle) return `${name} (${handle})`;
-  return name || handle || 'Someone';
+  return name || handle || tr('common.someone');
 }
 
 export function approveJoinRequest(tripId: string, requestId: string, idempotencyKey: string): Promise<ApiWrite<unknown>> {
@@ -69,7 +69,7 @@ export async function sendJoinRequest(tripId: string, message?: string | null): 
   if (w.state !== 'done') return w;
   if (w.data?.status === 'already_member') return { state: 'member' };
   if (typeof w.data?.requestId === 'string') return { state: 'pending', requestId: w.data.requestId };
-  return { state: 'unavailable', detail: 'unreadable response' };
+  return { state: 'unavailable', detail: tr('itinerary.unreadableResponse') };
 }
 
 export function cancelJoinRequest(tripId: string, requestId: string): Promise<ApiWrite<unknown>> {

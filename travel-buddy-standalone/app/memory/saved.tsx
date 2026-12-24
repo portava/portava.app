@@ -8,7 +8,7 @@
  */
 import React, { useCallback } from 'react';
 import { MemoryRowsScreen, formatMemoryDate, placeLine, type MemoryRowsLoad } from '../../src/features/memories/social/MemoryRowsScreen.tsx';
-import { getSavedMemories } from '../../src/services/memorySocial.ts';
+import { getSavedMemories } from '../../src/services/memorySocial.ts'; import { isolate, tr } from '../../src/i18n/index.ts';
 
 export default function SavedMemoriesRoute() {
   const load = useCallback<MemoryRowsLoad>(async access => {
@@ -19,19 +19,19 @@ export default function SavedMemoriesRoute() {
       truncated: res.truncated,
       rows: res.memories.map((m) => ({
         memoryId: m.id,
-        title: m.title || 'Untitled memory',
+        title: m.title || tr('memories.untitledMemory'),
         subtitle: placeLine(m.locationCity, m.locationCountry),
-        meta: [m.owner ? (m.owner.name || (m.owner.handle ? `@${m.owner.handle}` : null)) : null, formatMemoryDate(m.startsAt ?? m.createdAt)].filter(Boolean).join(' · ') || null,
+        meta: [m.owner ? isolate(m.owner.name || (m.owner.handle ? `@${m.owner.handle}` : '')) : null, formatMemoryDate(m.startsAt ?? m.createdAt)].filter(Boolean).join(' · ') || null,
       })),
     };
   }, []);
   return (
     <MemoryRowsScreen
       testID="memory-saved-screen"
-      title="Saved memories"
+      title={tr('memories.savedMemories')}
       load={load}
-      emptyTitle="Nothing saved yet"
-      emptyBody="Tap Save on a memory to keep it here."
+      emptyTitle={tr('memories.nothingSavedYet')}
+      emptyBody={tr('memories.tapSaveMemoryKeepHere')}
     />
   );
 }

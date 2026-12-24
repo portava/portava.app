@@ -6,7 +6,7 @@ import React, { useRef, useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { PlayCircle, Image as ImageIcon } from 'lucide-react-native';
 import { CachedImage } from '../CachedImage.tsx';
-import { color, space, radius, shadow, typography, layout } from '../../theme/tokens.ts';
+import { color, space, radius, shadow, typography, layout } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 export interface MediaCardProps {
   id: string;
@@ -65,7 +65,7 @@ export function MediaCard({
       onPress={onPress}
       onLongPress={onLongPress}
       accessibilityRole="button"
-      accessibilityLabel={title ?? (isVideo ? 'Video' : 'Image')}
+      accessibilityLabel={title ?? (isVideo ? tr('media.video') : tr('media.image'))}
     >
       {/* Thumbnail */}
       <View style={styles.thumbWrap}>
@@ -92,7 +92,7 @@ export function MediaCard({
             <Text style={styles.typeBadgeText}>
               {isVideo && durationSeconds != null
                 ? formatDuration(durationSeconds)
-                : isVideo ? 'Video' : 'Photo'}
+                : isVideo ? tr('media.video') : tr('media.photo')}
             </Text>
           </View>
         )}
@@ -138,7 +138,7 @@ const styles = StyleSheet.create({
   typeBadge: {
     position: 'absolute',
     bottom: space.xs,
-    right: space.xs,
+    end: space.xs,
     backgroundColor: 'rgba(17,17,15,0.72)',
     borderRadius: radius.pill,
     paddingHorizontal: space.sm,

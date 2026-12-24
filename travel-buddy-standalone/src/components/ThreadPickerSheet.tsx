@@ -9,7 +9,7 @@ import React, { useEffect, useLayoutEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { X } from 'lucide-react-native';
 import { getMyThreads, type ThreadSummary } from '../services/messaging.ts';
-import { color, radius, space, type as t } from '../theme/tokens.ts'; import { ChatsNotLoaded } from './ChatsNotLoaded.tsx';
+import { color, radius, space, type as t } from '../theme/tokens.ts'; import { ChatsNotLoaded } from './ChatsNotLoaded.tsx'; import { tr } from '../i18n/index.ts';
 
 interface Props {
   visible: boolean;
@@ -21,10 +21,10 @@ interface Props {
 export function threadPickerLabel(thread: ThreadSummary): { name: string; kind: string } {
   const other = thread.otherMembers?.[0];
   const isDirect = thread.threadType === 'direct' || thread.threadType === 'rent_buddy_booking';
-  const name = thread.title ?? (isDirect && other ? other.name : 'Chat');
-  const kind = thread.threadType === 'trip' ? 'Trip chat'
-    : thread.threadType === 'circle' ? 'Circle chat'
-      : isDirect && other?.handle ? `@${other.handle}` : 'Chat';
+  const name = thread.title ?? (isDirect && other ? other.name : tr('telegraph.chat'));
+  const kind = thread.threadType === 'trip' ? tr('telegraph.tripChat2')
+    : thread.threadType === 'circle' ? tr('telegraph.circleChat2')
+      : isDirect && other?.handle ? `@${other.handle}` : tr('telegraph.chat');
   return { name, kind };
 }
 
@@ -56,17 +56,17 @@ export function ThreadPickerSheet({ visible, title, onCancel, onPick }: Props) {
         <Pressable accessible={false} style={s.sheet} onPress={() => {}}>
           <View style={s.head}>
             <Text style={s.title}>{title}</Text>
-            <Pressable onPress={onCancel} hitSlop={8} accessibilityRole="button" accessibilityLabel="Cancel">
+            <Pressable onPress={onCancel} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr('common.cancel')}>
               <X size={20} color={color.ink} />
             </Pressable>
           </View>
           {(failed || someMissing) && (
-            <ChatsNotLoaded text={failed && !threads?.length ? 'Your chats could not be loaded. Check your connection and try again.' : undefined} onRetry={() => { if (!threads?.length) setThreads(null); setAttempt((n) => n + 1); }} />
+            <ChatsNotLoaded text={failed && !threads?.length ? tr('telegraph.yourChatsCouldNotLoadedCheckConnection') : undefined} onRetry={() => { if (!threads?.length) setThreads(null); setAttempt((n) => n + 1); }} />
           )}
           {threads === null ? (
             <ActivityIndicator color={color.signal} style={{ marginVertical: space.xl }} />
           ) : threads.length === 0 ? failed || someMissing ? null : (
-            <Text style={s.empty}>You have no chats yet. Start one from Messages, then share here.</Text>
+            <Text style={s.empty}>{tr('telegraph.youHaveNoChatsYetStartOne')}</Text>
           ) : (
             <FlatList
               data={threads}
@@ -79,7 +79,7 @@ export function ThreadPickerSheet({ visible, title, onCancel, onPick }: Props) {
                     style={({ pressed }) => [s.row, pressed && { opacity: 0.7 }]}
                     onPress={() => onPick(item.id)}
                     accessibilityRole="button"
-                    accessibilityLabel={`Share to ${name}`}
+                    accessibilityLabel={tr('telegraph.shareTo', { name })}
                   >
                     <Text style={s.rowName} numberOfLines={1}>{name}</Text>
                     <Text style={s.rowSub} numberOfLines={1}>{kind}</Text>

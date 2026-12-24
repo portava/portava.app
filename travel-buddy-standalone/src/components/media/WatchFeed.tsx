@@ -31,7 +31,7 @@ import { MediaMoreMenu } from './MediaMoreMenu.tsx';
 import { WhyThisSheet } from './WhyThisSheet.tsx';
 import type { WatchFeedType } from '../../types/media.ts';
 import { color, type as t, space } from '../../theme/tokens.ts'; import { getOverlayHeaderTotalHeight } from '../ui/AppHeader.tsx';
-import { useSession } from '../../context/SessionContext.tsx'; import { useFeatureFlags } from '../../context/FeatureFlagsContext.tsx'; import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSession } from '../../context/SessionContext.tsx'; import { useFeatureFlags } from '../../context/FeatureFlagsContext.tsx'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { tr } from '../../i18n/index.ts';
 // SessionContextValue exposes `userId` (string | null), not `user`
 
 // ── Empty / error state components ───────────────────────────────────────────
@@ -114,7 +114,7 @@ function FeedToggle({ feedType, onChange }: FeedToggleProps) {
           hitSlop={6}
         >
           <Text style={[ft.label, feedType === type && ft.labelActive]}>
-            {type === 'for_you' ? 'For You' : 'Following'}
+            {type === 'for_you' ? tr('media.forYou') : tr('media.followingFeed')}
           </Text>
         </Pressable>
       ))}
@@ -240,7 +240,7 @@ function WatchFeedForViewer() {
     setWhyThisItemId(retained);
   }, [feed.items]);
 
-  const pageLabel = feed.error ? (feed.continuePage ? 'Retry' : 'Refresh videos') : 'Show more videos';
+  const pageLabel = feed.error ? (feed.continuePage ? tr('common.retry') : tr('media.refreshVideos')) : tr('media.showMoreVideos');
   const requestPage = () => { void (feed.continuePage ?? feed.loadFeed)(); };
 
   // ── Loading state (initial, no items yet) ────────────────────────────────
@@ -257,7 +257,7 @@ function WatchFeedForViewer() {
 
   if (feed.error && feed.items.length === 0) {
     const isOffline =
-      feed.error.toLowerCase().includes('network') ||
+      feed.error === tr('common.networkError') || feed.error.toLowerCase().includes('network') || // our own sentence, or what the phone wrote
       feed.error.toLowerCase().includes('failed to fetch');
 
     // The toggle stays on the error screen: a feed that failed is not a dead
@@ -271,13 +271,13 @@ function WatchFeedForViewer() {
               ? <WifiOff size={48} color={color.onInkMute} />
               : <Frown size={48} color={color.onInkMute} />
           }
-          title={isOffline ? 'You\'re offline' : 'Something went wrong'}
+          title={isOffline ? tr('media.youreOffline') : tr('common.somethingWentWrong')}
           subtitle={
             isOffline
-              ? 'Check your connection and try again.'
-              : 'We couldn\'t load the feed right now.'
+              ? tr('common.checkConnectionTryAgain')
+              : tr('media.weCouldntLoadFeedRightNow')
           }
-          action={{ label: 'Retry', onPress: requestPage }}
+          action={{ label: tr('common.retry'), onPress: requestPage }}
         />
       </View>
     );
@@ -292,15 +292,15 @@ function WatchFeedForViewer() {
         <EmptyState
           icon={<Film size={48} color={color.onInkMute} />}
           action={feed.continuePage ? { label: pageLabel, onPress: requestPage } : undefined}
-          title={feed.continuePage ? 'No videos in this batch' :
+          title={feed.continuePage ? tr('media.noVideosBatch') :
             feed.feedType === 'following'
-              ? 'No videos yet'
-              : 'Nothing here yet'
+              ? tr('media.noVideosYet')
+              : tr('media.nothingHereYet')
           }
           subtitle={feed.continuePage ? undefined :
             feed.feedType === 'following'
-              ? 'Follow creators to see their videos here.'
-              : 'Check back soon for fresh travel content.'
+              ? tr('media.followCreatorsSeeTheirVideosHere')
+              : tr('media.checkBackSoonFreshTravelContent')
           }
         />
       </View>
@@ -329,7 +329,7 @@ function WatchFeedForViewer() {
       {toggleBar}
       {!feed.loading && (feed.error || (feed.manual && feed.continuePage)) ? (
         <View style={[s.continuation, { top: getOverlayHeaderTotalHeight(insets.top) + MODE_SELECTOR_HEIGHT + 112 }]}>
-          {feed.error && <Text accessibilityLiveRegion="polite" style={e.subtitle}>Couldn’t load more videos.</Text>}
+          {feed.error && <Text accessibilityLiveRegion="polite" style={e.subtitle}>{tr('media.couldntLoadMoreVideos')}</Text>}
           <Pressable accessibilityRole="button" accessibilityLabel={pageLabel} onPress={requestPage} style={e.btn}>
             <Text style={e.btnText}>{pageLabel}</Text>
           </Pressable>

@@ -39,7 +39,7 @@
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { freshToken } from './apiToken.ts';
-import type { LayoverCertification, SafeReturnPosture } from './layover.ts';
+import type { LayoverCertification, SafeReturnPosture } from './layover.ts'; import { tr } from '../i18n/index.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -230,7 +230,7 @@ export function parseDisruptionAnswer(json: unknown): DisruptionAnswer | null {
   };
 }
 
-const UNREACHABLE_MESSAGE = 'Could not reach Portava. Nothing was reported — try again when you have signal.';
+const UNREACHABLE_MESSAGE = tr('layover.couldNotReachPortavaNothingReported');
 
 function failureFor(status: number, code: string | null): DisruptionFailure {
   if (code === 'feature_disabled') return 'disabled';
@@ -275,7 +275,7 @@ export async function reportLayoverDisruption(
 
   if (res.ok && body?.ok === true) {
     if (!answer) {
-      return { ok: false, reason: 'malformed', message: 'Portava answered, but not with a state we can show. Nothing here has changed.', retryable: true };
+      return { ok: false, reason: 'malformed', message: tr('layover.portavaAnsweredButNotStateWeCan'), retryable: true };
     }
     return { ok: true, answer };
   }
@@ -285,7 +285,7 @@ export async function reportLayoverDisruption(
     return {
       ok: false,
       reason: 'not_recorded',
-      message: message ?? 'We applied this change but could not record it.',
+      message: message ?? tr('layover.weAppliedChangeButCouldNotRecord'),
       retryable: true,
       answer,
     };
@@ -294,7 +294,7 @@ export async function reportLayoverDisruption(
   return {
     ok: false,
     reason,
-    message: message ?? 'That report did not go through. Please try again.',
+    message: message ?? tr('layover.thatReportDidNotGoThroughPlease'),
     retryable: body?.retryable === true || reason === 'unavailable',
   };
 }

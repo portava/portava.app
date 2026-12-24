@@ -1,6 +1,6 @@
 import { isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken } from './apiToken.ts';
-import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
+import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts'; import { tr } from '../i18n/index.ts';
 
 function apiBase(): string { return process.env.EXPO_PUBLIC_API_BASE_URL ?? ''; }
 
@@ -94,14 +94,14 @@ export type MomentReadCode = 'not_member' | 'not_found' | 'forbidden' | 'degrade
 export type MomentRead<T> = { ok: true; data: T } | { ok: false; code: MomentReadCode; message: string };
 
 const MOMENT_READ_FALLBACK: Record<MomentReadCode, string> = {
-  not_member: 'Join this Moment to view it.',
-  not_found: 'This Moment is unavailable.',
-  forbidden: 'You cannot do that in this Moment.',
-  degraded_unavailable: 'This could not be loaded right now. Please try again.',
-  unauthorized: 'Please sign in again.',
-  unavailable: 'Shared Moments are not available on this build.',
-  network: 'You appear to be offline. Check your connection and try again.',
-  server: 'Something went wrong. Please try again.',
+  not_member: tr('memories.joinMomentView'),
+  not_found: tr('memories.thisMomentIsUnavailable'),
+  forbidden: tr('memories.youCannotDoMoment'),
+  degraded_unavailable: tr('memories.thisCouldNotLoadedRightNowPlease'),
+  unauthorized: tr('memories.pleaseSignInAgain'),
+  unavailable: tr('memories.sharedMomentsNotAvailableBuild'),
+  network: tr('memories.youAppearOfflineCheckConnectionTryAgain'),
+  server: tr('common.somethingWentWrongPleaseTryAgain'),
 };
 
 async function momentRead<T>(path: string, pick: (body: any) => T | null, init?: RequestInit): Promise<MomentRead<T>> {
@@ -119,7 +119,7 @@ async function momentRead<T>(path: string, pick: (body: any) => T | null, init?:
       return failWith(known ?? (res.status === 401 ? 'unauthorized' : res.status === 404 ? 'not_found' : 'server'), body?.message);
     }
     const data = body === null ? null : pick(body);
-    return data === null ? failWith('server', 'The server answered in a shape this app does not understand.') : { ok: true, data };
+    return data === null ? failWith('server', tr('memories.theServerAnsweredShapeAppDoesNot')) : { ok: true, data };
   } catch {
     return failWith('network');
   }

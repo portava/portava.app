@@ -36,18 +36,18 @@ import Animated, {
   Easing,
   cancelAnimation,
 } from 'react-native-reanimated';
-import { color, space, type as t, font, dot} from '../../theme/tokens.ts';
+import { color, space, type as t, font, dot} from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 const AnimatedG = Animated.createAnimatedComponent(G);
 
 const DEFAULT_MESSAGES = [
-  'Finding your next adventure…',
-  'Checking the local vibe…',
-  'Mapping your trip flow…',
-  'Loading nearby plans…',
-  'Syncing your Passport…',
-  'Getting your crew ready…',
+  tr('stamps.findingYourNextAdventure'),
+  tr('stamps.checkingTheLocalVibe'),
+  tr('stamps.mappingYourTripFlow'),
+  tr('stamps.loadingNearbyPlans'),
+  tr('stamps.syncingYourPassport'),
+  tr('stamps.gettingYourCrewReady'),
 ];
 
 // Route arc drawn across the passport page. Length measured for dash math.
@@ -72,7 +72,7 @@ export function PassportStampLoader({
   stampLabel,
   messages = DEFAULT_MESSAGES,
   style,
-  accessibilityLabel = 'Loading',
+  accessibilityLabel = tr('stamps.loading'),
 }: PassportStampLoaderProps) {
   const [reduceMotion, setReduceMotion] = useState(false);
   const [msgIndex, setMsgIndex] = useState(0);
@@ -175,7 +175,7 @@ export function PassportStampLoader({
     };
   });
 
-  const label = stampLabel ?? 'VISITED';
+  const label = stampLabel ?? tr('stamps.visited');
   const subLabel = stampLabel ? '' : 'PORTAVA';
 
   return (
@@ -191,7 +191,7 @@ export function PassportStampLoader({
           <Rect x={14} y={14} width={212} height={140} rx={9} fill={color.paperRaised} stroke={color.haze} strokeWidth={1} />
           <Line x1={14} y1={46} x2={226} y2={46} stroke={color.haze} strokeWidth={1} strokeDasharray="3 4" />
           <SvgText x={26} y={35} fontFamily={font.stamp} fontSize={9} letterSpacing={1.5} fill={color.faint}>
-            PORTAVA · PASSPORT
+            {tr('stamps.portavaPassport')}
           </SvgText>
 
           {/* Route glow underlay */}

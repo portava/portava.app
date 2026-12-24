@@ -19,25 +19,25 @@ import {
 } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Stamp, Info, Zap, Car, Phone } from 'lucide-react-native';
+import { Stamp, Info, Zap, Car, Phone } from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
 import { getMyPassportStamps } from '../../../src/services/passportStamps.ts';
 import type { PassportStampNew } from '../../../src/services/passportStamps.ts';
 import { PassportScrollView } from '../../../src/components/passport/PassportScrollView.tsx';
 import { StampGrid } from '../../../src/components/stamps/StampGrid.tsx';
 import { StampDetailModal } from '../../../src/components/stamps/StampDetailModal.tsx';
 import { getCountryEssentials, type CountryEssentials } from '../../../src/services/countryEssentials.ts';
-import { color, space, radius, type as t, avatar } from '../../../src/theme/tokens.ts';
+import { color, space, radius, type as t, avatar } from '../../../src/theme/tokens.ts'; import { countryName, tr } from '../../../src/i18n/index.ts'; import { trx } from '../../../src/i18n/rich.ts';
 
 // ── Country essentials card ────────────────────────────────────────────────────
 
 function plugHint(plugTypes: string[]): string {
   if (!plugTypes.length) return '';
-  return `Type ${plugTypes.join(', ')} — bring a universal adapter`;
+  return tr('passport.typeBringUniversalAdapter', { plugTypes: plugTypes.join(', ') });
 }
 
 function driveLabel(side: string | null): string {
   if (!side) return '';
-  return side === 'left' ? 'Drives on the left' : 'Drives on the right';
+  return side === 'left' ? tr('passport.drivesOnTheLeft') : tr('passport.drivesOnTheRight');
 }
 
 function CountryEssentialsCard({ essentials }: { essentials: CountryEssentials }) {
@@ -45,10 +45,10 @@ function CountryEssentialsCard({ essentials }: { essentials: CountryEssentials }
   const hasEmergency = !!(e.emergency.all || e.emergency.police || e.emergency.ambulance || e.emergency.fire);
 
   return (
-    <View style={es.card} accessibilityLabel="Good to know">
+    <View style={es.card} accessibilityLabel={tr('passport.goodToKnow')}>
       <View style={es.cardHeader}>
         <Info size={14} color={color.deep} />
-        <Text style={es.cardTitle}>Good to know</Text>
+        <Text style={es.cardTitle}>{tr('passport.goodToKnow')}</Text>
       </View>
 
       {/* Plug / power */}
@@ -75,7 +75,7 @@ function CountryEssentialsCard({ essentials }: { essentials: CountryEssentials }
       {e.driveSide && (
         <View style={es.row}>
           <Car size={13} color={color.mute} />
-          <Text style={[es.rowPrimary, { marginLeft: space.xs }]}>
+          <Text style={[es.rowPrimary, { marginStart: space.xs }]}>
             {driveLabel(e.driveSide)}
           </Text>
         </View>
@@ -86,22 +86,22 @@ function CountryEssentialsCard({ essentials }: { essentials: CountryEssentials }
         <View style={es.emergencyBlock}>
           <View style={es.row}>
             <Phone size={13} color="#EF4444" />
-            <Text style={[es.rowPrimary, { marginLeft: space.xs, color: color.ink }]}>
-              Emergency numbers
+            <Text style={[es.rowPrimary, { marginStart: space.xs, color: color.ink }]}>
+              {tr('passport.emergencyNumbers')}
             </Text>
           </View>
           <View style={es.emergencyNumbers}>
             {e.emergency.all && (
-              <Text style={es.emergencyNum}>All: <Text style={es.emergencyNumBold}>{e.emergency.all}</Text></Text>
+              <Text style={es.emergencyNum}>{trx('passport.all', { all: <Text style={es.emergencyNumBold}>{e.emergency.all}</Text> })}</Text>
             )}
             {e.emergency.police && (
-              <Text style={es.emergencyNum}>Police: <Text style={es.emergencyNumBold}>{e.emergency.police}</Text></Text>
+              <Text style={es.emergencyNum}>{trx('passport.police', { police: <Text style={es.emergencyNumBold}>{e.emergency.police}</Text> })}</Text>
             )}
             {e.emergency.ambulance && (
-              <Text style={es.emergencyNum}>Ambulance: <Text style={es.emergencyNumBold}>{e.emergency.ambulance}</Text></Text>
+              <Text style={es.emergencyNum}>{trx('passport.ambulance', { ambulance: <Text style={es.emergencyNumBold}>{e.emergency.ambulance}</Text> })}</Text>
             )}
             {e.emergency.fire && (
-              <Text style={es.emergencyNum}>Fire: <Text style={es.emergencyNumBold}>{e.emergency.fire}</Text></Text>
+              <Text style={es.emergencyNum}>{trx('passport.fire', { fire: <Text style={es.emergencyNumBold}>{e.emergency.fire}</Text> })}</Text>
             )}
           </View>
           {/* ALWAYS render disclaimer for emergency sections — safety requirement */}
@@ -137,7 +137,7 @@ export default function CountryStampsScreen() {
     if (res.ok) {
       setStamps(res.data);
     } else {
-      setError(res.message ?? 'Could not load stamps');
+      setError(res.message ?? tr('passport.couldNotLoadStamps'));
     }
   }, [country]);
 
@@ -164,12 +164,12 @@ export default function CountryStampsScreen() {
     <View style={[s.root, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={s.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={s.backBtn} onPress={() => router.back()} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')} style={s.backBtn} onPress={() => router.back()} hitSlop={8}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
         <View style={s.titleRow}>
           <Stamp size={16} color={color.signal} />
-          <Text style={s.title} numberOfLines={1}>{country}</Text>
+          <Text style={s.title} numberOfLines={1}>{countryName(country)}</Text>
         </View>
         {/* Spacer to balance the back button */}
         <View style={s.backBtn} />
@@ -178,7 +178,7 @@ export default function CountryStampsScreen() {
       {/* Subtitle */}
       {!loading && !error && (
         <Text style={s.subtitle}>
-          {stamps.length} {stamps.length === 1 ? 'stamp' : 'stamps'} earned
+          {tr('passport.stampsEarned', { count: stamps.length })}
         </Text>
       )}
 
@@ -200,8 +200,8 @@ export default function CountryStampsScreen() {
             isOwner
             onRetry={load}
             onStampPress={setSelected}
-            emptyTitle="No stamps for this country"
-            emptySub="Stamps you earn here will appear once you travel to this country."
+            emptyTitle={tr('passport.noStampsCountry')}
+            emptySub={tr('passport.stampsEarnHereWillAppearOnceTravel')}
           />
         )}
 
@@ -323,7 +323,7 @@ const es = StyleSheet.create({
     marginTop: space.xs,
   },
   emergencyNumbers: {
-    paddingLeft: 21,
+    paddingStart: 21,
     gap: 2,
   },
   emergencyNum: {
@@ -339,6 +339,6 @@ const es = StyleSheet.create({
     color: color.faint,
     fontStyle: 'italic',
     marginTop: space.xs,
-    paddingLeft: 21,
+    paddingStart: 21,
   },
 });

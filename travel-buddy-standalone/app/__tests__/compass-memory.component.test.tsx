@@ -39,6 +39,7 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 
 import CompassMemoryScreen from '../compass-memory.tsx';
+import { speaking } from '../../src/i18n/testing/speaking.ts';
 
 const MEMORIES = [
   { id: 'p1', memory_type: 'place', subject_type: 'place', subject_id: 'x', content: 'You favour quiet cafes', confidence: 0.8, last_supported_at: null, valid_from: null },
@@ -114,15 +115,18 @@ describe('CompassMemoryScreen', () => {
     alertSpy.mockRestore();
   });
 
-  it('exports derived data through the share sheet', async () => {
+  it.each([['en', 'My Compass memory'], ['vi', 'Dữ liệu La bàn ghi nhớ về tôi'], ['ar', 'ذاكرة بوصلتي']] as const)('exports derived data through the share sheet, with a title in the language of the app (%s)', async (locale, title) => {
     const shareSpy = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' } as never);
     render(<CompassMemoryScreen />);
     await waitFor(() => expect(screen.getByTestId('memory-p1')).toBeTruthy());
 
-    fireEvent.press(screen.getByTestId('memory-export'));
-    await waitFor(() => expect(mockFetchMemoryExport).toHaveBeenCalled());
-    await waitFor(() => expect(shareSpy).toHaveBeenCalled());
-    const arg = shareSpy.mock.calls[0][0] as { message: string };
+    await speaking(locale, async () => {
+      fireEvent.press(screen.getByTestId('memory-export'));
+      await waitFor(() => expect(mockFetchMemoryExport).toHaveBeenCalled());
+      await waitFor(() => expect(shareSpy).toHaveBeenCalled());
+    });
+    const arg = shareSpy.mock.calls[0][0] as { title: string; message: string };
+    expect(arg.title).toBe(title);
     expect(arg.message).toContain('You favour quiet cafes');
     shareSpy.mockRestore();
   });

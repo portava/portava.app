@@ -7,7 +7,7 @@ import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey';
 import { fetchHighlightDetail } from '../../src/services/highlightDetail';
 import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest';
 import type { Highlight, HighlightErrorKind } from '../../src/services/highlights';
-import { color, space, type as t } from '../../src/theme/tokens';
+import { color, space, type as t } from '../../src/theme/tokens'; import { tr } from '../../src/i18n/index.ts';
 
 type State = { loading: true } | { loading: false; highlight: Highlight } | { loading: false; error: HighlightErrorKind };
 
@@ -63,14 +63,14 @@ function HighlightDetail({ id }: { id: string }) {
   const missing = error === 'not_found';
   const signIn = error === 'unauthenticated' || error === 'forbidden';
   return <View style={[s.screen, { paddingTop: insets.top + space.md, paddingBottom: insets.bottom + space.md }]}>
-    <Pressable onPress={close} accessibilityRole="button" accessibilityLabel="Go back" style={s.back}><Text style={s.link}>Back</Text></Pressable>
-    {state.loading ? <ActivityIndicator accessibilityLabel="Loading highlight" testID="highlight-detail-loading" color={color.signal} />
+    <Pressable onPress={close} accessibilityRole="button" accessibilityLabel={tr('common.goBack')} style={s.back}><Text style={s.link}>{tr('common.back')}</Text></Pressable>
+    {state.loading ? <ActivityIndicator accessibilityLabel={tr('stories.loadingHighlight')} testID="highlight-detail-loading" color={color.signal} />
       : highlight ? <HighlightViewer visible highlights={[highlight]} currentUserId={owner?.ownerId} onClose={close} onDeleted={close} />
       : <View style={s.notice} testID={missing ? 'highlight-detail-unavailable' : 'highlight-detail-error'}>
-        <Text style={s.title}>{missing ? 'Highlight unavailable' : signIn ? 'Sign in to view this highlight' : 'Couldn’t load this highlight'}</Text>
-        <Text style={s.body}>{missing ? 'It may have expired, been archived, or no longer be shared with you.'
-          : signIn ? 'Your account needs to be signed in and able to view this highlight.' : 'Please try again. Your saved item has not been removed.'}</Text>
-        {!missing && !signIn && <Pressable onPress={load} accessibilityRole="button" accessibilityLabel="Try again" style={s.retry}><Text style={s.link}>Try again</Text></Pressable>}
+        <Text style={s.title}>{missing ? tr('stories.highlightUnavailable') : signIn ? tr('stories.signViewHighlight') : tr('stories.couldntLoadThisHighlight')}</Text>
+        <Text style={s.body}>{missing ? tr('stories.itMayHaveExpiredBeenArchivedNo')
+          : signIn ? tr('stories.yourAccountNeedsSignedAbleViewHighlight') : tr('stories.pleaseTryAgainSavedItemHasNot')}</Text>
+        {!missing && !signIn && <Pressable onPress={load} accessibilityRole="button" accessibilityLabel={tr('common.tryAgain')} style={s.retry}><Text style={s.link}>{tr('common.tryAgain')}</Text></Pressable>}
       </View>}
   </View>;
 }

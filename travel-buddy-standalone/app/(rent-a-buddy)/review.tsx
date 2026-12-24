@@ -3,24 +3,24 @@ import {
   View, Text, ScrollView, Pressable, StyleSheet, TextInput, Alert,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { ArrowLeft, Star, Lock } from 'lucide-react-native';
+import { Star, Lock } from 'lucide-react-native'; import { ArrowLeft } from '../../src/components/icons/directional';
 import { color, space, radius, type as t, shadow, layout } from '../../src/theme/tokens';
 import { Stamp } from '../../src/components/ui';
 import { submitReview, getReviewRight, bookingErrorCopy } from '../../src/services/rentABuddy';
 import { noReply } from '../../src/services/rentABuddyBookingErrors';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
+import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView'; import { tr } from '../../src/i18n/index.ts';
 
 const CATEGORY_RATINGS = [
-  { id: 'onTime', label: 'On time' },
-  { id: 'respectful', label: 'Respectful' },
-  { id: 'helpful', label: 'Helpful' },
-  { id: 'localKnowledge', label: 'Local knowledge' },
-  { id: 'communication', label: 'Communication' },
-  { id: 'safety', label: 'Safety-conscious' },
-  { id: 'matchedProfile', label: 'Matched their profile' },
-  { id: 'worthPrice', label: 'Worth the price' },
-  { id: 'wouldBook', label: 'Would book again' },
+  { id: 'onTime', label: tr('buddyBooking.onTime') },
+  { id: 'respectful', label: tr('buddyBooking.respectful') },
+  { id: 'helpful', label: tr('buddyBooking.helpful') },
+  { id: 'localKnowledge', label: tr('buddyBooking.localKnowledge') },
+  { id: 'communication', label: tr('buddyBooking.communication') },
+  { id: 'safety', label: tr('buddyBooking.safetyConscious') },
+  { id: 'matchedProfile', label: tr('buddyBooking.matchedTheirProfile') },
+  { id: 'worthPrice', label: tr('buddyBooking.worthThePrice') },
+  { id: 'wouldBook', label: tr('buddyBooking.wouldBookAgain') },
 ];
 
 function StarPicker({ value, onChange, size = 22 }: { value: number; onChange: (v: number) => void; size?: number }) {
@@ -81,11 +81,11 @@ export default function RentABuddyReview() {
         unanswered.current = true;
         const right = await getReviewRight(bookingId);
         if (right.ok && right.data.reviews?.some((r) => r.authored)) { setSubmitted(true); return; }
-        Alert.alert('No reply yet', 'Portava did not answer, so your review may or may not have been received. You can submit it again: a booking takes one review from you.');
+        Alert.alert(tr('buddyBooking.noReplyYet'), tr('buddyBooking.portavaDidNotAnswerSoReviewMay'));
         return;
       }
       if (!res.ok && !(unanswered.current && res.error === 'already_reviewed')) {
-        Alert.alert('Error', bookingErrorCopy(res.error));
+        Alert.alert(tr('common.error'), bookingErrorCopy(res.error));
         return;
       }
       setSubmitted(true);
@@ -99,17 +99,17 @@ export default function RentABuddyReview() {
     return (
       <View style={[styles.page, styles.center]}>
         <View style={styles.successStamp}>
-          <Stamp label="Review submitted" tone="signal" rotate={-2} />
+          <Stamp label={tr('buddyBooking.reviewSubmitted')} tone="signal" rotate={-2} />
         </View>
-        <Text style={styles.successTitle}>Thank you for your review!</Text>
+        <Text style={styles.successTitle}>{tr('buddyBooking.thankReview')}</Text>
         <Text style={styles.successSub}>
-          Your feedback helps build a safer, better community for all travelers. Reviews stay private until the disclosure and moderation conditions are met.
+          {tr('buddyBooking.yourFeedbackHelpsBuildSaferBetterCommunity')}
         </Text>
         <Pressable
           style={styles.doneBtn}
           onPress={() => router.push('/(rent-a-buddy)/' as any)}
         >
-          <Text style={styles.doneBtnText}>Back to Rent a Buddy</Text>
+          <Text style={styles.doneBtnText}>{tr('buddyBooking.backRentBuddy')}</Text>
         </Pressable>
       </View>
     );
@@ -125,7 +125,7 @@ export default function RentABuddyReview() {
         >
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
-        <Text style={styles.headerTitle}>Leave a Review</Text>
+        <Text style={styles.headerTitle}>{tr('buddyBooking.leaveAReview')}</Text>
       </View>
 
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
@@ -133,26 +133,26 @@ export default function RentABuddyReview() {
         <View style={styles.blindNotice}>
           <Lock size={14} color={color.deep} />
           <Text style={styles.blindText}>
-            Reviews are double-blind. Publication requires moderation and the disclosure policy for this service.
+            {tr('buddyBooking.reviewsDoubleBlindPublicationRequires')}
           </Text>
         </View>
 
         {/* Overall rating */}
         <View style={styles.overallBlock}>
-          <Text style={styles.overallLabel}>OVERALL RATING</Text>
+          <Text style={styles.overallLabel}>{tr('buddyBooking.overallRating')}</Text>
           <StarPicker value={overallRating} onChange={setOverallRating} size={36} />
           <Text style={styles.overallHint}>
-            {overallRating === 0 ? 'Tap to rate' :
-              overallRating === 1 ? 'Poor' :
-                overallRating === 2 ? 'Fair' :
-                  overallRating === 3 ? 'Good' :
-                    overallRating === 4 ? 'Great' : 'Excellent'}
+            {overallRating === 0 ? tr('buddyBooking.tapToRate') :
+              overallRating === 1 ? tr('buddyBooking.poor') :
+                overallRating === 2 ? tr('buddyBooking.fair') :
+                  overallRating === 3 ? tr('buddyBooking.good') :
+                    overallRating === 4 ? tr('buddyBooking.great') : tr('buddyBooking.excellent')}
           </Text>
         </View>
 
         {/* Category ratings */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Detailed ratings</Text>
+          <Text style={styles.sectionTitle}>{tr('buddyBooking.detailedRatings')}</Text>
           {CATEGORY_RATINGS.map(cat => (
             <View key={cat.id} style={styles.catRatingRow}>
               <Text style={styles.catRatingLabel}>{cat.label}</Text>
@@ -167,13 +167,13 @@ export default function RentABuddyReview() {
 
         {/* Public review */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Public review</Text>
-          <Text style={styles.sectionSub}>Share your experience — visible to other travelers once both reviews are published.</Text>
+          <Text style={styles.sectionTitle}>{tr('buddyBooking.publicReview')}</Text>
+          <Text style={styles.sectionSub}>{tr('buddyBooking.shareExperienceVisibleOtherTravelers')}</Text>
           <TextInput
             style={styles.textArea}
             value={publicBody}
             onChangeText={setPublicBody}
-            placeholder="What was your meetup like? What made your Buddy stand out?"
+            placeholder={tr('buddyBooking.whatMeetupLikeWhatMadeBuddyStand')}
             placeholderTextColor={color.haze}
             multiline
             numberOfLines={4}
@@ -183,13 +183,13 @@ export default function RentABuddyReview() {
               style={[styles.visPill, isPublic && styles.visPillActive]}
               onPress={() => setIsPublic(true)}
             >
-              <Text style={[styles.visPillText, isPublic && styles.visPillTextActive]}>Public</Text>
+              <Text style={[styles.visPillText, isPublic && styles.visPillTextActive]}>{tr('common.public')}</Text>
             </Pressable>
             <Pressable
               style={[styles.visPill, !isPublic && styles.visPillActive]}
               onPress={() => setIsPublic(false)}
             >
-              <Text style={[styles.visPillText, !isPublic && styles.visPillTextActive]}>Anonymous</Text>
+              <Text style={[styles.visPillText, !isPublic && styles.visPillTextActive]}>{tr('buddyBooking.anonymous')}</Text>
             </Pressable>
           </View>
         </View>
@@ -198,14 +198,14 @@ export default function RentABuddyReview() {
         <View style={styles.section}>
           <View style={styles.privateHeader}>
             <Lock size={13} color={color.deep} />
-            <Text style={styles.sectionTitle}>Private note</Text>
+            <Text style={styles.sectionTitle}>{tr('buddyBooking.privateNote')}</Text>
           </View>
-          <Text style={styles.sectionSub}>Admin-only — never shared with your Buddy. Use this to flag safety concerns or provide additional context.</Text>
+          <Text style={styles.sectionSub}>{tr('buddyBooking.adminOnlyNeverSharedBuddyUseFlag')}</Text>
           <TextInput
             style={[styles.textArea, { borderColor: color.deep, borderWidth: 1.5 }]}
             value={privateNote}
             onChangeText={setPrivateNote}
-            placeholder="Any concerns or feedback for the Portava team only…"
+            placeholder={tr('buddyBooking.anyConcernsFeedbackPortavaTeamOnly')}
             placeholderTextColor={color.haze}
             multiline
             numberOfLines={3}
@@ -227,7 +227,7 @@ export default function RentABuddyReview() {
           disabled={!canSubmit}
         >
           <Text style={styles.submitBtnText}>
-            {submitting ? 'Submitting…' : overallRating === 0 ? 'Select a rating to continue' : 'Submit review'}
+            {submitting ? tr('common.submitting') : overallRating === 0 ? tr('buddyBooking.selectRatingContinue') : tr('buddyBooking.submitReview')}
           </Text>
         </Pressable>
       </View>

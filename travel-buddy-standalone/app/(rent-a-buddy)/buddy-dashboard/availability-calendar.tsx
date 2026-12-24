@@ -4,7 +4,7 @@ import {
 } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Zap, ZapOff, Save } from 'lucide-react-native';
+import { Zap, ZapOff, Save } from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import { isTemporaryFailure } from '../../../src/lib/refreshFailure';
 import { changeNotice, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors';
@@ -14,7 +14,7 @@ import {
   setAvailableNow, clearAvailableNow,
   getMyBuddyProfile,
   type FullAvailabilitySettings, bookingErrorCopy
-} from '../../../src/services/rentABuddy';
+} from '../../../src/services/rentABuddy'; import { formatSpan, parseTypedInteger, tr } from '../../../src/i18n/index.ts';
 
 const DURATION_OPTIONS = [30, 60, 120, 180];
 
@@ -50,7 +50,7 @@ export default function AvailabilityCalendar() {
       ]);
       setLoading(false);
       const failed = !settRes.ok ? settRes : !profileRes.ok && isTemporaryFailure(profileRes) ? profileRes : null;
-      setError(failed ? bookingErrorCopy(failed.error, 'Please try again.') : null);
+      setError(failed ? bookingErrorCopy(failed.error, tr('common.pleaseTryAgain')) : null);
       if (!settRes.ok) return;
       setSettings(settRes.data.settings ?? {});
       if (profileRes.ok) {
@@ -63,8 +63,8 @@ export default function AvailabilityCalendar() {
     setSaving(true);
     const res = await updateAvailabilitySettings(settings);
     setSaving(false);
-    if (!res.ok) { Alert.alert(...changeNotice(res, 'Error', undefined, REPEAT_IS_SAFE)); return; }
-    Alert.alert('Saved', 'Availability settings updated.');
+    if (!res.ok) { Alert.alert(...changeNotice(res, tr('common.error'), undefined, REPEAT_IS_SAFE)); return; }
+    Alert.alert(tr('buddyHost.saved'), tr('buddyHost.availabilitySettingsUpdated'));
   }, [settings]);
 
   const toggleAvailableNow = useCallback(async () => {
@@ -73,7 +73,7 @@ export default function AvailabilityCalendar() {
     const notDone = async (res: { ok: boolean; error: string }) => {
       const now = noReply(res) ? await getMyBuddyProfile() : null;
       if (now?.ok) setIsAvailableNow(now.data.profile?.availableNow ?? false);
-      Alert.alert(...changeNotice(res, 'Error', undefined, now?.ok ? 'Portava did not answer. The switch was read again and shows what is saved now.' : REPEAT_IS_SAFE));
+      Alert.alert(...changeNotice(res, tr('common.error'), undefined, now?.ok ? tr('buddyHost.portavaDidNotAnswerSwitchReadAgain') : REPEAT_IS_SAFE));
     };
     if (isAvailableNow) {
       const res = await clearAvailableNow();
@@ -91,8 +91,8 @@ export default function AvailabilityCalendar() {
     setSettings((prev) => ({ ...prev, [key]: val }));
   }, []);
 
-  if (loading) return <TravelLoadingState label="Loading availability…" />;
-  if (error) return <TravelErrorState title="Failed to load" sub={error} onRetry={() => { void load(); }} />;
+  if (loading) return <TravelLoadingState label={tr('buddyHost.loadingAvailability')} />;
+  if (error) return <TravelErrorState title={tr('buddyHost.failedToLoad')} sub={error} onRetry={() => { void load(); }} />;
 
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
@@ -100,7 +100,7 @@ export default function AvailabilityCalendar() {
         <Pressable onPress={() => router.back()} style={s.backBtn}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
-        <Text style={s.title}>Availability</Text>
+        <Text style={s.title}>{tr('buddyHost.availability')}</Text>
         <Pressable style={s.saveBtn} onPress={save} disabled={saving}>
           <Save size={18} color={color.deep} />
         </Pressable>
@@ -111,12 +111,12 @@ export default function AvailabilityCalendar() {
           <View style={s.availableNowRow}>
             <View style={{ flex: 1 }}>
               <Text style={s.availableNowLabel}>
-                {isAvailableNow ? '🟢 Available Now is ON' : '⚫ Available Now is OFF'}
+                {isAvailableNow ? tr('buddyHost.availableNowIsOn') : tr('buddyHost.availableNowIsOff')}
               </Text>
               <Text style={s.availableNowSub}>
                 {isAvailableNow
-                  ? 'Travelers in your city can see you as available right now'
-                  : 'Turn on to show up in the Available Now section'}
+                  ? tr('buddyHost.travelersCityCanSeeAvailableRightNow')
+                  : tr('buddyHost.turnShowUpAvailableNowSection')}
               </Text>
             </View>
             <Pressable
@@ -128,14 +128,14 @@ export default function AvailabilityCalendar() {
                 ? <ZapOff size={16} color={color.signal} />
                 : <Zap size={16} color={color.success} />}
               <Text style={[s.nowBtnLabel, { color: isAvailableNow ? color.signal : color.success }]}>
-                {isAvailableNow ? 'Turn Off' : 'Turn On'}
+                {isAvailableNow ? tr('buddyHost.turnOff') : tr('buddyHost.turnOn')}
               </Text>
             </Pressable>
           </View>
 
           {!isAvailableNow ? (
             <>
-              <Text style={s.sectionLabel}>Duration when turning on</Text>
+              <Text style={s.sectionLabel}>{tr('buddyHost.durationWhenTurningOn')}</Text>
               <View style={s.row}>
                 {DURATION_OPTIONS.map((d) => (
                   <Pressable
@@ -144,7 +144,7 @@ export default function AvailabilityCalendar() {
                     onPress={() => setAvailableNowDuration(d)}
                   >
                     <Text style={[s.durLabel, availableNowDuration === d && s.durLabelSel]}>
-                      {d < 60 ? `${d}m` : `${d / 60}h`}
+                      {d < 60 ? formatSpan(d, 'minute') : formatSpan(d / 60, 'hour')}
                     </Text>
                   </Pressable>
                 ))}
@@ -154,59 +154,59 @@ export default function AvailabilityCalendar() {
         </View>
 
         <View style={s.card}>
-          <Text style={s.cardTitle}>Buffer & Limits</Text>
-          <Text style={s.label}>Min. notice (hours)</Text>
+          <Text style={s.cardTitle}>{tr('buddyHost.bufferLimits')}</Text>
+          <Text style={s.label}>{tr('buddyHost.minNoticeHours')}</Text>
           <TextInput
             style={s.input}
             keyboardType="number-pad"
             value={settings.minNoticeHours != null ? String(settings.minNoticeHours) : ''}
-            onChangeText={(v) => patch('minNoticeHours', v ? Number(v) : undefined)}
-            placeholder="e.g. 2"
+            onChangeText={(v) => patch('minNoticeHours', parseTypedInteger(v) ?? undefined)}
+            placeholder={tr('buddyHost.forExample', { value: 2 })}
             placeholderTextColor={color.mute}
           />
-          <Text style={s.label}>Buffer between bookings (minutes)</Text>
+          <Text style={s.label}>{tr('buddyHost.bufferBetweenBookingsMinutes')}</Text>
           <TextInput
             style={s.input}
             keyboardType="number-pad"
             value={settings.bufferMinutes != null ? String(settings.bufferMinutes) : ''}
-            onChangeText={(v) => patch('bufferMinutes', v ? Number(v) : undefined)}
-            placeholder="e.g. 30"
+            onChangeText={(v) => patch('bufferMinutes', parseTypedInteger(v) ?? undefined)}
+            placeholder={tr('buddyHost.forExample', { value: 30 })}
             placeholderTextColor={color.mute}
           />
-          <Text style={s.label}>Max bookings per day</Text>
+          <Text style={s.label}>{tr('buddyHost.maxBookingsPerDay')}</Text>
           <TextInput
             style={s.input}
             keyboardType="number-pad"
             value={settings.maxBookingsPerDay != null ? String(settings.maxBookingsPerDay) : ''}
-            onChangeText={(v) => patch('maxBookingsPerDay', v ? Number(v) : undefined)}
-            placeholder="e.g. 3"
+            onChangeText={(v) => patch('maxBookingsPerDay', parseTypedInteger(v) ?? undefined)}
+            placeholder={tr('buddyHost.forExample', { value: 3 })}
             placeholderTextColor={color.mute}
           />
         </View>
 
         <View style={s.card}>
-          <Text style={s.cardTitle}>Service Availability</Text>
+          <Text style={s.cardTitle}>{tr('buddyHost.serviceAvailability')}</Text>
           <ToggleRow
-            label="Nightlife"
-            sub="Available for nightlife bookings"
+            label={tr('buddyHost.nightlife')}
+            sub={tr('buddyHost.availableForNightlifeBookings')}
             value={settings.nightlifeAvailable ?? false}
             onValueChange={(v) => patch('nightlifeAvailable', v)}
           />
           <ToggleRow
-            label="Arrival support"
-            sub="Available to meet travelers at airports / stations"
+            label={tr('buddyHost.arrivalSupport2')}
+            sub={tr('buddyHost.availableMeetTravelersAirportsStations')}
             value={settings.arrivalAvailable ?? false}
             onValueChange={(v) => patch('arrivalAvailable', v)}
           />
           <ToggleRow
-            label="Group experiences"
-            sub="Available for groups of 3+"
+            label={tr('buddyHost.groupExperiences')}
+            sub={tr('buddyHost.availableGroups3')}
             value={settings.groupAvailable ?? false}
             onValueChange={(v) => patch('groupAvailable', v)}
           />
           <ToggleRow
-            label="Custom requests"
-            sub="Open to unique traveler requests"
+            label={tr('buddyHost.customRequests')}
+            sub={tr('buddyHost.openUniqueTravelerRequests')}
             value={settings.customAvailable ?? false}
             onValueChange={(v) => patch('customAvailable', v)}
           />
@@ -218,7 +218,7 @@ export default function AvailabilityCalendar() {
           disabled={saving}
         >
           <Save size={16} color="#fff" />
-          <Text style={s.saveBottomBtnLabel}>{saving ? 'Saving…' : 'Save Settings'}</Text>
+          <Text style={s.saveBottomBtnLabel}>{saving ? tr('common.saving') : tr('buddyHost.saveSettings')}</Text>
         </Pressable>
       </ScrollView>
     </View>

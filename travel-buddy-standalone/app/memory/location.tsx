@@ -15,19 +15,19 @@ import {
 import { CachedImage } from '../../src/components/CachedImage';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, MapPin, BookImage } from 'lucide-react-native';
+import { MapPin, BookImage } from 'lucide-react-native'; import { ArrowLeft } from '../../src/components/icons/directional';
 import { color, space, radius, type as t } from '../../src/theme/tokens';
 import { getMemoryFeed, type Memory } from '../../src/services/memories';
 import { MemoryCollection } from '../../src/features/memories/social/MemoryCollection.tsx';
 import { readMemoryPlaceTarget, type MemoryPlaceTarget } from '../../src/features/memories/memoryPlaceTarget.ts';
 import type { MemoryDetailAccess } from '../../src/services/memoryOwnerRequest.ts';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../../src/hooks/useNavBarCollapse';
+import { NavBarFiller } from '../../src/hooks/useNavBarCollapse'; import { formatDate as dateText, tr } from '../../src/i18n/index.ts';
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
 function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString(undefined, {
+  return dateText(iso, {
     month: 'short', day: 'numeric', year: 'numeric',
   });
 }
@@ -49,7 +49,7 @@ function MemoryRow({ memory }: { memory: Memory }) {
       )}
       <View style={row.body}>
         <Text style={row.title} numberOfLines={1}>
-          {memory.title ?? 'Untitled Memory'}
+          {memory.title ?? tr('memories.untitledMemory2')}
         </Text>
         {memory.owner?.name ? (
           <Text style={row.owner} numberOfLines={1}>{memory.owner.name}</Text>
@@ -121,7 +121,7 @@ export default function LocationMemoryFeedScreen() {
 function PlaceFeed({ target, access }: { target: MemoryPlaceTarget | null; access: MemoryDetailAccess }) {
   const insets = useSafeAreaInsets();
   const navBarScrollHandler = useNavBarScrollHandler();
-  const displayLabel = target?.label ?? 'Place unavailable';
+  const displayLabel = target?.label ?? tr('memories.placeUnavailable');
 
   const [memories, setMemories] = useState<Memory[]>([]);
   const [loading, setLoading] = useState(target !== null);
@@ -168,7 +168,7 @@ function PlaceFeed({ target, access }: { target: MemoryPlaceTarget | null; acces
 
   const header = (
     <View style={[s.topBar, { paddingTop: insets.top + space.sm }]}>
-      <Pressable onPress={leavePlace} hitSlop={10} accessibilityRole="button" accessibilityLabel="Go back" testID="memory-location-back">
+      <Pressable onPress={leavePlace} hitSlop={10} accessibilityRole="button" accessibilityLabel={tr('common.goBack')} testID="memory-location-back">
         <ArrowLeft size={22} color={color.ink} />
       </Pressable>
       <View style={s.topBarCenter}>
@@ -178,9 +178,9 @@ function PlaceFeed({ target, access }: { target: MemoryPlaceTarget | null; acces
         </View>
         <Text style={s.topSub}>
           {!target ? ' '
-            : loading || error ? 'Memories from this place'
-            : memories.length === 1 && !hasMore ? '1 memory'
-            : `${memories.length}${hasMore ? '+' : ''} memories`}
+            : loading || error ? tr('memories.memoriesFromThisPlace')
+            : hasMore ? tr('memories.memoryCountOrMore', { count: memories.length })
+            : tr('memories.memoryCount', { count: memories.length })}
         </Text>
       </View>
       {/* right spacer to balance the back arrow */}
@@ -193,9 +193,9 @@ function PlaceFeed({ target, access }: { target: MemoryPlaceTarget | null; acces
       <View style={s.container} testID="memory-location-unscoped">
         {header}
         <View style={s.center}>
-          <Text style={s.errorText}>This link does not name a place, so there are no Memories to show.</Text>
+          <Text style={s.errorText}>{tr('memories.thisLinkDoesNotNamePlaceSo')}</Text>
           <Pressable style={s.retryBtn} onPress={leavePlace} accessibilityRole="button">
-            <Text style={s.retryText}>Go back</Text>
+            <Text style={s.retryText}>{tr('common.goBack')}</Text>
           </Pressable>
         </View>
       </View>
@@ -220,7 +220,7 @@ function PlaceFeed({ target, access }: { target: MemoryPlaceTarget | null; acces
         <View style={s.center} accessibilityRole="alert">
           <Text style={s.errorText}>{error}</Text>
           <Pressable style={s.retryBtn} onPress={() => void loadPage()} accessibilityRole="button" testID="memory-location-retry">
-            <Text style={s.retryText}>Try again</Text>
+            <Text style={s.retryText}>{tr('common.tryAgain')}</Text>
           </Pressable>
         </View>
       </View>
@@ -257,9 +257,9 @@ function PlaceFeed({ target, access }: { target: MemoryPlaceTarget | null; acces
         ListEmptyComponent={
           <View style={s.emptyWrap}>
             <MapPin size={28} color={color.haze} />
-            <Text style={s.emptyTitle}>No memories here yet</Text>
+            <Text style={s.emptyTitle}>{tr('memories.noMemoriesHereYet')}</Text>
             <Text style={s.emptySub}>
-              Be the first to share a memory from {displayLabel}.
+              {tr('memories.beFirstShareMemoryFrom', { displayLabel })}
             </Text>
           </View>
         }
@@ -289,7 +289,7 @@ const s = StyleSheet.create({
   topSub: { ...t.small, color: color.mute },
 
   list: { flexGrow: 1 },
-  divider: { height: StyleSheet.hairlineWidth, backgroundColor: color.haze, marginLeft: space.lg },
+  divider: { height: StyleSheet.hairlineWidth, backgroundColor: color.haze, marginStart: space.lg },
 
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl },
   errorText: { ...t.body, color: color.mute, textAlign: 'center', marginBottom: space.md },

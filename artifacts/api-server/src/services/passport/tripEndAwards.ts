@@ -25,7 +25,7 @@ import { logger as rootLogger } from "../../lib/logger.js";
 import { sendTripPush } from "../../domain/trips/policies/tripPush.js";
 import { todayInTimezone } from "../../domain/trips/invariants/tripStatus.js";
 import { localClock } from "../../domain/trips/services/TripOperationalPhase.js";
-import { NotificationService } from "../notifications/NotificationService.js";
+import { NotificationService } from "../notifications/NotificationService.js"; import { noticeLocales, type LocalText } from "../notifications/noticeLanguage.js"; import { SOURCE_LOCALE, tr } from "../../i18n/index.js";
 import { tripStatusEventId } from "../notifications/causalEvents.js";
 import { recordContributionIfEnabled } from "./PassportContributionService.js";
 
@@ -91,15 +91,15 @@ export async function creditAndAskAfterTrip(sc: SupabaseClient, trip: EndedTrip,
 
   // Through NotificationService, so that the privacy guard and the dedupe run. NotificationRouter.route() is not called:
   // the push goes through sendTripPush, and only to people whose notice was written (T397).
-  const tripTitle = trip.title ?? "your trip";
-  const title = "How was the trip?";
-  const body = `Leave a review for "${tripTitle}" — your feedback helps the community.`;
-  const notices = new NotificationService(sc);
+  const tripTitle = trip.title ?? tr(SOURCE_LOCALE, "tripNotices.yourTrip"); // in the data only, which no screen shows
+  const title: LocalText = (l) => tr(l, "tripNotices.reviewTitle");
+  const body: LocalText = (l) => tr(l, "tripNotices.reviewBody", { trip: trip.title ?? tr(l, "tripNotices.yourTrip") });
+  const notices = new NotificationService(sc), toAsk = without(asked.data), locales = await noticeLocales(sc, toAsk);
   const told: string[] = [];
   let everybodyAsked = true;
-  for (const uid of without(asked.data)) {
+  for (const uid of toAsk) {
     const made = await notices.createDetailed({
-      userId: uid,
+      userId: uid, locale: locales.get(uid),
       actorId,
       eventType: "trip.review_prompt",
       category: "trips",
@@ -119,7 +119,7 @@ export async function creditAndAskAfterTrip(sc: SupabaseClient, trip: EndedTrip,
     // Push tokens live on profiles.expo_push_token (notification_devices is empty)
     const { data: devices, error: devicesErr } = await sc.from("profiles").select("id, expo_push_token").in("id", told);
     if (devicesErr) log.warn({ err: devicesErr, tripId: trip.id }, "trip end: push addresses unreadable; the question is in the app only");
-    const recipients = ((devices ?? []) as Array<{ id: string; expo_push_token: string | null }>).map((d) => ({ userId: d.id, tokens: [d.expo_push_token] }));
+    const recipients = ((devices ?? []) as Array<{ id: string; expo_push_token: string | null }>).map((d) => ({ userId: d.id, tokens: [d.expo_push_token], locale: locales.get(d.id) }));
     if (recipients.length > 0) {
       await sendTripPush(sc, recipients, { title, body, data: { type: "review_prompt", entityType: "trip", entityId: trip.id, entityName: tripTitle } })
         .catch((err: unknown) => log.warn({ err, tripId: trip.id }, "trip end: the push for the question failed; the question is in the app"));

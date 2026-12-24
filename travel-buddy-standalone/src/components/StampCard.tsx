@@ -179,7 +179,7 @@ const styles = StyleSheet.create({
   rarityPip: {
     position: 'absolute',
     bottom: 6,
-    right: 6,
+    end: 6,
     width: dot.s5,
     height: dot.s5,
     borderRadius: dot.s5 / 2,

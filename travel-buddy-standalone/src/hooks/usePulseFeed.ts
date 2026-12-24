@@ -12,7 +12,7 @@
 import { useState, useEffect, useCallback, useRef, type MutableRefObject } from 'react';
 import { getPulseData, pulsePostToFeedItem, placeCardToFeedItem } from '../services/pulse.ts';
 import type { PulseFeedItem } from '../types/models.ts';
-import { useBlockedIds } from '../context/BlockedIdsContext.tsx';
+import { useBlockedIds } from '../context/BlockedIdsContext.tsx'; import { tr } from '../i18n/index.ts';
 
 const PAGE_SIZE = 20;
 
@@ -116,7 +116,7 @@ export function usePulseFeed(opts: {
         }
       })
       .catch(() => {
-        if (!ac.signal.aborted) { lastRequestedAt.current = 0; setError('Network error'); setErrorKind('network'); }
+        if (!ac.signal.aborted) { lastRequestedAt.current = 0; setError(tr('common.networkError')); setErrorKind('network'); }
       })
       .finally(() => {
         if (!ac.signal.aborted) setLoading(false);

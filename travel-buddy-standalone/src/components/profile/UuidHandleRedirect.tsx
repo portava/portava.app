@@ -17,10 +17,10 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft } from 'lucide-react-native';
+import { ArrowLeft } from '../icons/directional.tsx';
 import { getProfileById } from '../../services/friends.ts';
 import { color, space, type as t } from '../../theme/tokens.ts';
-import { PROFILE_NOT_FOUND_TITLE, PROFILE_NOT_FOUND_SUB } from '../../constants/profileScreenCopy.ts';
+import { PROFILE_NOT_FOUND_TITLE, PROFILE_NOT_FOUND_SUB } from '../../constants/profileScreenCopy.ts'; import { tr } from '../../i18n/index.ts';
 
 /** Canonical 8-4-4-4-12 hex UUID (any version) — handles can never look like this. */
 export const UUID_PARAM_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -61,7 +61,7 @@ export function UuidHandleRedirect({ userId, pathPrefix }: {
           onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any))}
           style={st.backBtn}
           hitSlop={8}
-          accessibilityLabel="Back"
+          accessibilityLabel={tr('common.back')}
         >
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>

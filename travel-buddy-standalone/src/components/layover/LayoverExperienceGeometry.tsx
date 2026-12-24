@@ -3,7 +3,7 @@ import {ActivityIndicator,Text,View} from 'react-native';
 import type {ExperiencePlan} from '../../services/layoverExperiencePlans.ts';
 import {getExperienceGeometry,currentExperienceGeometry,type ExperienceGeometry} from '../../services/layoverExperienceGeometry.ts';
 import {LayoverGoogleRouteMap} from './LayoverGoogleRouteMap';
-import {color,space,type as t} from '../../theme/tokens.ts';
+import {color,space,type as t} from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 interface Props{sessionId:string;plan:ExperiencePlan;usable:boolean;offline?:boolean}
 export function LayoverExperienceGeometry(props:Props){return <CurrentPlanGeometry key={`${props.sessionId}:${props.plan.id}:${props.plan.version}:${props.plan.contract.snapshotId}:${props.plan.stopIds.join(',')}`} {...props}/>;}
 function CurrentPlanGeometry({sessionId,plan,usable,offline=false}:Props){
@@ -19,6 +19,6 @@ function CurrentPlanGeometry({sessionId,plan,usable,offline=false}:Props){
  const current=usable&&!offline&&currentExperienceGeometry(map,plan,Date.now());
  return <View testID="experience-geometry" style={{gap:space.sm}}>
   {busy&&usable&&!offline?<ActivityIndicator/>:null}
-  {current?<LayoverGoogleRouteMap data={null} selectedIds={[]} currentSnapshotId={plan.contract.snapshotId} experienceMap={map} experiencePlan={plan} airport={map.airport} nowMs={Date.now()}/>:<Text testID="experience-geometry-unavailable" style={{...t.small,color:color.mute}}>{offline?'Street navigation is not saved offline.':reason==='plan_route_terms_changed'||reason==='plan_route_expired'||reason==='candidate_changed'||reason==='plan_review_required'?'The measured route no longer fits this timetable. Review a new timed experience.':'The ordered street route is unavailable. Your return timetable remains above.'}</Text>}
+  {current?<LayoverGoogleRouteMap data={null} selectedIds={[]} currentSnapshotId={plan.contract.snapshotId} experienceMap={map} experiencePlan={plan} airport={map.airport} nowMs={Date.now()}/>:<Text testID="experience-geometry-unavailable" style={{...t.small,color:color.mute}}>{offline?tr('layover.streetNavigationNotSavedOffline'):reason==='plan_route_terms_changed'||reason==='plan_route_expired'||reason==='candidate_changed'||reason==='plan_review_required'?tr('layover.theMeasuredRouteNoLongerFitsTimetable'):tr('layover.theOrderedStreetRouteUnavailableReturn')}</Text>}
  </View>;
 }

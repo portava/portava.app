@@ -31,7 +31,6 @@ import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { offerPassportPlan } from './passportPlanHandoff.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ArrowLeft,
   Users,
   MapPin,
   Clock,
@@ -43,6 +42,7 @@ import {
   Compass as CompassIcon,
   Heart,
 } from 'lucide-react-native';
+import { ArrowLeft } from '../../components/icons/directional.tsx';
 import { color, space, radius, type as t, avatar, icon } from '../../theme/tokens.ts';
 import {
   useSharedContext,
@@ -53,7 +53,7 @@ import type {
   SharedContextProjection,
   SharedContextFact,
   SharedContextFactKey,
-} from '../../services/passportSharedContext.ts';
+} from '../../services/passportSharedContext.ts'; import { tr } from '../../i18n/index.ts';
 
 // The canonical Compass ask surface. The one-use reference grounds the reply
 // in the shared-context seed — the same handoff pattern MediaActionRail and the
@@ -93,7 +93,7 @@ function FactRow({ fact }: { fact: SharedContextFact }) {
     <View
       style={s.factRow}
       accessibilityRole="text"
-      accessibilityLabel={`${fact.label}${fact.detail ? `, ${fact.detail}` : ''}`}
+      accessibilityLabel={fact.detail ? tr('passport.withDetail', { label: fact.label, detail: fact.detail }) : fact.label}
     >
       <View style={s.factIcon}>
         <Glyph size={icon.s18} color={color.deep} />
@@ -116,14 +116,14 @@ function FactRow({ fact }: { fact: SharedContextFact }) {
 
 function SummaryCard({ ctx }: { ctx: SharedContextProjection }) {
   return (
-    <View style={s.summaryCard} accessibilityLabel={`Shared context: ${ctx.summaryLabel}`}>
+    <View style={s.summaryCard} accessibilityLabel={tr('passport.sharedContext', { summaryLabel: ctx.summaryText ?? ctx.summaryLabel })}>
       <View style={s.summaryIcon}>
         <Users size={icon.s22} color={color.paper} />
       </View>
       {/* The qualitative label — NOT a numeric match score (§18 / TABLE 18). */}
-      <Text style={s.summaryLabel}>{ctx.summaryLabel}</Text>
+      <Text style={s.summaryLabel}>{ctx.summaryText ?? ctx.summaryLabel}</Text>
       <Text style={s.summarySub}>
-        Based on what you&apos;re both comfortable sharing — never a match score.
+        {tr('passport.basedWhatYoureBothComfortableSharing')}
       </Text>
     </View>
   );
@@ -135,7 +135,7 @@ function LoadingView() {
   return (
     <View style={s.center}>
       <ActivityIndicator color={color.signal} />
-      <Text style={s.centerText}>Finding what you share…</Text>
+      <Text style={s.centerText}>{tr('passport.findingWhatYouShare')}</Text>
     </View>
   );
 }
@@ -144,10 +144,10 @@ function ErrorView({ message, onRetry }: { message: string; onRetry: () => void 
   return (
     <View style={s.center}>
       <Users size={icon.s26} color={color.faint} />
-      <Text style={s.centerTitle}>Couldn&apos;t load shared context</Text>
+      <Text style={s.centerTitle}>{tr('passport.couldntLoadSharedContext')}</Text>
       <Text style={s.centerText}>{message}</Text>
       <Pressable style={s.retryBtn} onPress={onRetry} accessibilityRole="button">
-        <Text style={s.retryText}>Tap to retry</Text>
+        <Text style={s.retryText}>{tr('passport.tapToRetry')}</Text>
       </Pressable>
     </View>
   );
@@ -157,10 +157,10 @@ function EmptyView() {
   return (
     <View style={s.center}>
       <Users size={icon.s26} color={color.faint} />
-      <Text style={s.centerTitle}>No shared context yet</Text>
+      <Text style={s.centerTitle}>{tr('passport.noSharedContextYet')}</Text>
       <Text style={s.centerText}>
-        As you follow the same people, visit the same cities, or plan
-        overlapping trips, the context you two share will appear here.
+        {tr('passport.asFollowSamePeopleVisitSameCities')
+}
       </Text>
     </View>
   );
@@ -230,8 +230,8 @@ function SharedContextView({
   }
 
   const headerTitle = hook.name?.trim()
-    ? `You & ${hook.name.trim()}`
-    : 'Shared Context';
+    ? tr('passport.you', { name: hook.name.trim() })
+    : tr('passport.sharedContext2');
 
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
@@ -242,7 +242,7 @@ function SharedContextView({
           onPress={() => router.back()}
           hitSlop={8}
           accessibilityRole="button"
-          accessibilityLabel="Go back"
+          accessibilityLabel={tr('common.goBack')}
         >
           <ArrowLeft size={icon.s20} color={color.ink} />
         </Pressable>
@@ -263,7 +263,7 @@ function SharedContextView({
         ]}
         showsVerticalScrollIndicator={false}
       >
-        <Text style={s.subtitle}>What you two have in common</Text>
+        <Text style={s.subtitle}>{tr('passport.whatTwoHaveCommon')}</Text>
 
         {loading ? (
           <LoadingView />
@@ -272,9 +272,9 @@ function SharedContextView({
         ) : reason === 'self' ? (
           <View style={s.center}>
             <Users size={icon.s26} color={color.faint} />
-            <Text style={s.centerTitle}>This is your own passport</Text>
+            <Text style={s.centerTitle}>{tr('passport.thisOwnPassport')}</Text>
             <Text style={s.centerText}>
-              Shared context is calculated between you and another traveler.
+              {tr('passport.sharedContextCalculatedBetweenAnother')}
             </Text>
           </View>
         ) : !hasOverlap ? (
@@ -297,20 +297,20 @@ function SharedContextView({
                   style={s.ctaBtn}
                   onPress={openCompass}
                   accessibilityRole="button"
-                  accessibilityLabel="See what you could do — ask Compass"
+                  accessibilityLabel={tr('passport.seeWhatCouldDoAskCompass')}
                 >
                   <CompassIcon size={icon.s18} color={color.paper} />
-                  <Text style={s.ctaText}>See What You Could Do</Text>
+                  <Text style={s.ctaText}>{tr('passport.seeWhatCouldDo2')}</Text>
                 </Pressable>
                 <Text style={s.ctaHint}>
-                  Compass turns what you share into a few things you could do
-                  together.
+                  {tr('passport.compassTurnsWhatShareIntoFewThings')
+}
                 </Text>
               </>
             ) : (
               <Text style={s.ctaHint}>
-                When you&apos;re both free and open to plans, Compass can suggest
-                things to do together.
+                {tr('passport.whenYoureBothFreeOpenPlansCompass')
+}
               </Text>
             )}
           </>

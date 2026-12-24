@@ -3,7 +3,7 @@ import { afterEach, it } from 'node:test';
 import { setActiveLocale } from '../core.ts';
 import { installReadableStyles, readableStyle } from '../typography.ts';
 
-const stamp = { fontFamily: 'Courier', fontSize: 30, lineHeight: 32, letterSpacing: -0.8, color: 'red' };
+const stamp = { fontFamily: 'Courier', fontSize: 30, lineHeight: 32, letterSpacing: -0.8, fontStyle: 'italic', color: 'red' };
 afterEach(() => setActiveLocale('en', null));
 
 it('leaves English styles exactly as they are', () => {
@@ -14,11 +14,11 @@ it('leaves English styles exactly as they are', () => {
   assert.equal(readableStyle(stamp), stamp);
 });
 
-it('gives Arabic joined letters, its own font and room, and Vietnamese room for its marks', () => {
+it('gives Arabic joined, upright letters, its own font and room, and Vietnamese room for its marks', () => {
   setActiveLocale('ar', {});
   assert.deepEqual(readableStyle(stamp), { fontSize: 30, lineHeight: 42, color: 'red' });
   setActiveLocale('vi', {});
-  assert.deepEqual(readableStyle(stamp), { fontSize: 30, lineHeight: 39, letterSpacing: -0.8, color: 'red' });
+  assert.deepEqual(readableStyle(stamp), { fontSize: 30, lineHeight: 39, letterSpacing: -0.8, fontStyle: 'italic', color: 'red' });
 });
 
 it('reaches every style sheet made after the start, and shrinks no line', () => {

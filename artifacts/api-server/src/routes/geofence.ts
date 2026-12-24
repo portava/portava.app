@@ -422,7 +422,7 @@ router.get("/trips/:tripId/geofence", async (req, res) => {
         neighborhood:       showNeighborhood ? (g.neighborhood ?? null) : null,
         venueName:          showVenue ? (g.venue_name ?? null) : null,
         locationName:       showVenue ? (g.location_name ?? null) : null,
-        exactRevealLabel:   "Exact meetup revealed after acceptance",
+        exactRevealLabel:   tr(requestLocale(req), "checkIn.revealAfterAcceptance"),
         hostEnabled:        g.host_enabled,
         viewerRole:         "none",
       },
@@ -450,10 +450,10 @@ router.get("/trips/:tripId/geofence", async (req, res) => {
   }
 
   const exactLabel = revealExact
-    ? (g.location_name ?? g.venue_name ?? g.neighborhood ?? g.city ?? "Exact location shared")
+    ? (g.location_name ?? g.venue_name ?? g.neighborhood ?? g.city ?? tr(requestLocale(req), "checkIn.exactShared"))
     : (g.exact_visibility === "exact_after_acceptance"
-        ? "Exact meetup revealed after acceptance"
-        : "Exact location will be shared when the host reveals it");
+        ? tr(requestLocale(req), "checkIn.revealAfterAcceptance")
+        : tr(requestLocale(req), "checkIn.revealByHost"));
 
   res.status(200).json({
     featureEnabled: true,
@@ -877,7 +877,7 @@ router.post("/trips/:tripId/geofence/check-in", async (req, res) => {
   res.status(200).json({
     ok: true,
     status: arrivalStatus,
-    message: isLate ? "You're checked in (late arrival recorded)." : "You're checked in! 🎉",
+    message: tr(requestLocale(req), isLate ? "checkIn.checkedInLate" : "checkIn.checkedIn"),
   });
 });
 
@@ -929,7 +929,7 @@ router.get("/trips/:tripId/geofence/attendance", async (req, res) => {
     return;
   }
   if (!gf) {
-    res.status(200).json({ attendance: null, message: "No geofence configured" });
+    res.status(200).json({ attendance: null, message: tr(requestLocale(req), "checkIn.noGeofence") });
     return;
   }
 
@@ -1012,7 +1012,7 @@ router.get("/trips/:tripId/geofence/attendance", async (req, res) => {
       name:     nameOk ? ((p.name as string) ?? "") : "",
       avatarUrl:(p.avatar_url as string | null) ?? null,
       status:   (c?.status as string) ?? "not_checked_in",
-      statusLabel: STATUS_LABEL[(c?.status as string) ?? "not_checked_in"] ?? "Unknown",
+      statusLabel: trName(requestLocale(req), "checkIn", c?.status && !STATUS_LABEL[c.status] ? "unknown" : c?.status ?? "not_checked_in", STATUS_LABEL[(c?.status as string) ?? "not_checked_in"] ?? "Unknown"),
       checkedInAt: (c?.checked_in_at as string | null) ?? null,
     };
   });
@@ -1184,3 +1184,6 @@ async function leaveArrivalsBehind(db: NonNullable<ReturnType<typeof getServiceC
   if (error) logger.error({ err: error, geofenceId }, "geofence: the arrivals at the old meeting point could not be taken off it");
   return !error;
 }
+
+import { requestLocale, tr } from "../i18n/index.js";
+import { trName } from "../i18n/names.js";

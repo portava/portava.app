@@ -6,7 +6,7 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { ShieldCheck } from 'lucide-react-native';
-import { PP, PP_LABEL, fmtMonthYear } from '../../theme/passportTokens.ts';
+import { PP, PP_LABEL, fmtMonthYear } from '../../theme/passportTokens.ts'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   status: string;
@@ -27,13 +27,13 @@ export function PassportVerifiedSeal({ status, verifiedSince, size = 92 }: Props
       {/* Inner circle */}
       <View style={[s.innerRing, {
         width: inner, height: inner, borderRadius: inner / 2,
-        top: (size - inner) / 2, left: (size - inner) / 2,
+        top: (size - inner) / 2, start: (size - inner) / 2,
       }]} />
       {/* Content */}
       <View style={[StyleSheet.absoluteFill, s.content]}>
-        <Text style={[s.arcTop, { fontSize: size * 0.085 }]}>VERIFIED</Text>
+        <Text style={[s.arcTop, { fontSize: size * 0.085 }]}>{tr('intel.verified3')}</Text>
         <ShieldCheck size={iconSize} color={PP.seal} strokeWidth={1.8} />
-        <Text style={[s.arcBottom, { fontSize: size * 0.08 }]}>PASSPORT</Text>
+        <Text style={[s.arcBottom, { fontSize: size * 0.08 }]}>{tr('intel.passport')}</Text>
         {verifiedSince ? (
           <Text style={[s.since, { fontSize: size * 0.07 }]}>
             {fmtMonthYear(verifiedSince)}

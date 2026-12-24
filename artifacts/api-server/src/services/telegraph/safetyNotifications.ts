@@ -83,7 +83,7 @@
  * else "Someone") and a CLOSED phrase. Never the label, note or approximate
  * place the sender typed.
  */
-import type { SupabaseClient } from "@supabase/supabase-js"; import { ORIGINAL_EVENT_AT } from "../../lib/noticeEventTime.js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { ORIGINAL_EVENT_AT } from "../../lib/noticeEventTime.js"; import { noticeLocales } from "../notifications/noticeLanguage.js"; import type { ServerLocale } from "../../i18n/index.js";
 
 import { isExcluded, readBlockExclusions, type ExclusionSet } from "../../lib/exclusionSet.js";
 import { actorLabel } from "./coordinationNotifications.js"; import { projectSafetyMode, readSafetySignals, type SafetyInputRow } from "./safetyMode.js"; // the re-drive's "is it still open?" (file foot)
@@ -96,13 +96,13 @@ export const SAFETY_ALERT_EVENT = "telegraph.sos" as const;
 export const SAFETY_ALL_CLEAR_EVENT = "telegraph.safety_all_clear" as const;
 export const SAFETY_NOTIFICATION_SOURCE = "thread_safety_alert" as const;
 
-/** The words each signal puts on a lock screen. Closed: nothing the sender typed. */
-export const SAFETY_SIGNAL_PHRASES = {
-  need_help: "asked for help",
-  heads_up: "raised a safety heads-up",
-  all_clear: "posted ALL CLEAR",
-} as const;
-export type SafetySignal = keyof typeof SAFETY_SIGNAL_PHRASES;
+/** The signals a lock screen can name. The words for each are the template's (SAFETY_SIGNALS). Closed: nothing the sender typed. */
+export const SAFETY_SIGNAL_KINDS = [
+  "need_help",
+  "heads_up",
+  "all_clear",
+] as const;
+export type SafetySignal = (typeof SAFETY_SIGNAL_KINDS)[number];
 
 /** How long to wait before each RETRY of a roster or blocks read (two retries). */
 export const SAFETY_READ_RETRY_DELAYS_MS: readonly number[] = [250, 1000];
@@ -233,10 +233,10 @@ async function tellConversation(
   if (deliverTo.length === 0) return { status: "notified", signal, eventType, notified: [], withheld };
 
   // 3. No thread choice is read: SAFETY is not governed by it (§30A.6).
-  // The name is decoration: a failure to read it names "Someone", it never stops the alert.
-  const actor = await actorLabel(sc, senderId).catch(() => "Someone");
+  // The name is decoration: a failure to read it names "Someone", it never stops the alert. So are the languages (noticeLocales).
+  const [actor, locales] = await Promise.all([actorLabel(sc, senderId).catch(() => ""), noticeLocales(sc, deliverTo)]);
   const deps = opts.deps ?? (await defaultDeps(sc));
-  const told = await deliverSafetySignal(deps, sc, { threadId, senderId, messageId, signal, eventType, actor }, deliverTo, opts.log);
+  const told = await deliverSafetySignal(deps, sc, { threadId, senderId, messageId, signal, eventType, actor, locales }, deliverTo, opts.log);
   return { status: "notified", signal, eventType, notified: told.notified, withheld: [...withheld, ...told.withheld] };
 }
 
@@ -249,11 +249,11 @@ async function tellConversation(
  */
 async function deliverSafetySignal(
   deps: SafetyNotifyDeps, sc: SupabaseClient,
-  m: { threadId: string; senderId: string; messageId: string; signal: SafetySignal; eventType: typeof SAFETY_ALERT_EVENT | typeof SAFETY_ALL_CLEAR_EVENT; actor: string; /** The message's own time, when the notice is written late (the re-drive): owner decision E counts the push's lifetime from it. */ messageAtMs?: number },
+  m: { threadId: string; senderId: string; messageId: string; signal: SafetySignal; eventType: typeof SAFETY_ALERT_EVENT | typeof SAFETY_ALL_CLEAR_EVENT; actor: string; locales: ReadonlyMap<string, ServerLocale>; /** The message's own time, when the notice is written late (the re-drive): owner decision E counts the push's lifetime from it. */ messageAtMs?: number },
   deliverTo: readonly string[],
   log: SafetyNotifyLog | undefined,
 ): Promise<{ notified: string[]; withheld: Array<{ userId: string; reason: string }> }> {
-  const { threadId, senderId, messageId, signal, eventType, actor } = m;
+  const { threadId, senderId, messageId, signal, eventType, actor, locales } = m;
   const causalEventId = causalEventIdOf({ objectType: "MESSAGE", objectId: messageId }) ?? undefined;
   const notified: string[] = [];
   const withheld: Array<{ userId: string; reason: string }> = []; const duplicates: string[] = []; const conflicts: string[] = []; // refused as duplicates, or an insert that failed: classified after the loop (file foot)
@@ -261,13 +261,13 @@ async function deliverSafetySignal(
     let row: NotificationRow | null; let refusal: NotificationCreateRefusal | null = null;
     try {
       ({ row, refusal } = await createSafetyRow(deps, {
-        userId,
+        userId, locale: locales.get(userId),
         eventType,
         actorId: senderId,
         // No `senderId`: it is only the privacy guard's Ghost Mode key, and a person's own help request is not a location notification about them (header).
         sourceType: SAFETY_NOTIFICATION_SOURCE,
         sourceId: threadId,
-        params: { actor, signal: SAFETY_SIGNAL_PHRASES[signal], threadId },
+        params: { actor, signal, threadId },
         metadata: { cause: "SAFETY", signal, ...(typeof m.messageAtMs === "number" && Number.isFinite(m.messageAtMs) ? { [ORIGINAL_EVENT_AT]: new Date(m.messageAtMs).toISOString() } : {}) },
         ...(causalEventId ? { causalEventId } : {}),
       }));
@@ -529,10 +529,10 @@ async function redriveOnce(sc: SupabaseClient, messageId: string, opts: { deps?:
   }
 
   // 6. Tell the rest, exactly as the door would have.
-  const actor = await actorLabel(sc, senderId).catch(() => "Someone");
+  const [actor, locales] = await Promise.all([actorLabel(sc, senderId).catch(() => ""), noticeLocales(sc, untold)]);
   const deps = opts.deps ?? (await defaultDeps(sc));
   const eventType = signal === "all_clear" ? SAFETY_ALL_CLEAR_EVENT : SAFETY_ALERT_EVENT;
-  const out = await deliverSafetySignal(deps, sc, { threadId, senderId, messageId, signal, eventType, actor, messageAtMs: atMs }, untold, opts.log);
+  const out = await deliverSafetySignal(deps, sc, { threadId, senderId, messageId, signal, eventType, actor, locales, messageAtMs: atMs }, untold, opts.log);
   if (out.withheld.some((w) => w.reason !== DEDUPED && w.reason !== ALREADY_TOLD)) return retry("deliver", out.notified); // a `deduped` or `already_told` member counts as told (file foot)
   withheld.push(...out.withheld); return settle("complete", out.notified);
 }

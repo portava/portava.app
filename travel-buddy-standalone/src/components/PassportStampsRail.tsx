@@ -5,7 +5,7 @@ import {
 import { ShieldCheck, Plane } from 'lucide-react-native';
 import { color, space, radius, avatar, icon } from '../theme/tokens.ts';
 import type { PassportStamp } from '../types/models.ts';
-import { VERIFY_TEAL, VERIFY_TEAL_BG } from './PassportVerificationStamp.tsx';
+import { VERIFY_TEAL, VERIFY_TEAL_BG } from './PassportVerificationStamp.tsx'; import { formatDate, tr } from '../i18n/index.ts';
 
 interface Props {
   stamps: PassportStamp[];
@@ -21,7 +21,7 @@ interface Props {
 function fmtEarned(iso: string | null | undefined): string {
   if (!iso) return '';
   try {
-    return new Date(iso).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }).toUpperCase();
+    return formatDate(iso, { month: 'short', year: 'numeric' }).toUpperCase();
   } catch {
     return '';
   }
@@ -47,12 +47,12 @@ function MiniVerificationCard({ verifiedSince, onPress }: {
     <Pressable
       style={vs.card}
       onPress={onPress}
-      accessibilityLabel="Verified Traveler stamp"
+      accessibilityLabel={tr('stamps.verifiedTravelerStamp')}
     >
       <View style={vs.iconWrap}>
         <ShieldCheck size={24} color={VERIFY_TEAL} strokeWidth={2} />
       </View>
-      <Text style={vs.title}>VERIFIED{'\n'}TRAVELER</Text>
+      <Text style={vs.title}>{tr('stamps.verifiedTraveler')}</Text>
       <Text style={vs.stars}>★★★★★</Text>
       {verifiedSince ? (
         <Text style={vs.since}>{fmtEarned(verifiedSince)}</Text>
@@ -70,7 +70,7 @@ function DestinationCard({ stamp, onPress }: {
     <Pressable
       style={[dc.card, { backgroundColor: bg }]}
       onPress={onPress}
-      accessibilityLabel={stamp.label + ' stamp'}
+      accessibilityLabel={tr('stamps.stamp5', { label: stamp.label })}
     >
       <Text style={dc.label} numberOfLines={2}>{stamp.label}</Text>
       <View style={dc.artwork}>
@@ -86,7 +86,7 @@ function CollectCard({ remaining }: { remaining: number }) {
     <View style={cc.card}>
       <Plane size={22} color={color.mute} />
       <Text style={cc.count}>{remaining}</Text>
-      <Text style={cc.label}>stamps to{'\n'}collect</Text>
+      <Text style={cc.label}>{tr('stamps.stampsToCollect')}</Text>
     </View>
   );
 }
@@ -101,10 +101,10 @@ export function PassportStampsRail({
   return (
     <View style={st.section}>
       <View style={st.header}>
-        <Text style={st.sectionTitle}>My Stamps</Text>
+        <Text style={st.sectionTitle}>{tr('stamps.myStamps2')}</Text>
         {onViewAll ? (
-          <Pressable onPress={onViewAll} hitSlop={8} accessibilityLabel="View all stamps">
-            <Text style={st.viewAll}>View all</Text>
+          <Pressable onPress={onViewAll} hitSlop={8} accessibilityLabel={tr('stamps.viewAllStamps')}>
+            <Text style={st.viewAll}>{tr('common.viewAll')}</Text>
           </Pressable>
         ) : null}
       </View>
@@ -131,7 +131,7 @@ export function PassportStampsRail({
         ) : null}
         {!isVerified && visibleStamps.length === 0 ? (
           <View style={st.empty}>
-            <Text style={st.emptyText}>Collect stamps by visiting places, joining plans, and getting verified.</Text>
+            <Text style={st.emptyText}>{tr('stamps.collectStampsVisitingPlacesJoiningPlans')}</Text>
           </View>
         ) : null}
       </ScrollView>

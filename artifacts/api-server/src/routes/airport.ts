@@ -233,9 +233,9 @@ import { createStamp } from "../services/passport/PassportStampService.js";
 import { declaredOccurrenceHasHappened } from "../services/memory/occurrenceGate.js";
 import { detectIntent } from "../services/telegraphIntent.js";
 
-import { requireAdmin } from "../lib/requireAdmin.js"; import { refuseTripActionIfRestricted } from "../lib/tripTrustGate.js";
+import { requireAdmin } from "../lib/requireAdmin.js"; import { refuseTripActionIfRestricted } from "../lib/tripTrustGate.js"; import { layoverAnswers } from "../services/airport/layoverTexts.js"; import { requestLocale, type ServerLocale } from "../i18n/index.js";
 
-const router = Router();
+const router = Router(); router.use("/airport/sessions", layoverAnswers); // whatever is said about a layover below, and in the routers mounted after this one, reaches the reader in their language
 
 // ── Airport profile resolution helper ────────────────────────────────────────
 /**
@@ -279,7 +279,7 @@ async function airportOr503(sc: any, res: any, session: any): Promise<AirportPro
     sendError(res, "degraded_unavailable", "Your airport's timings could not be loaded. Please try again.");
     return null;
   }
-  return r.airport;
+  if (res.locals) res.locals.layoverTimezone = r.airport.timezone; return r.airport; // the zone in which layoverAnswers writes a time of day
 }
 
 // ── Trip timeline mirror ──────────────────────────────────────────────────────
@@ -1218,7 +1218,7 @@ router.post("/airport/sessions/:id/compass", async (req, res) => {
     question: parsed.data.question,
     session, snapshot, certifiedRecord, nowMs: certifiedAtMs,
     airport, entry: compassEntry, // census-discovery §65: the answer certifies with the snapshot's entry input
-  }).then((base) => layoverCompassDoorAnswer(sc, user.id, base, { question: parsed.data.question, session, snapshot, certifiedRecord, nowMs: certifiedAtMs, airport, entry: compassEntry })); // §12 assistant (foot of this file): the prose and every tool consume the same live-conditioned record.
+  }).then((base) => layoverCompassDoorAnswer(sc, user.id, base, { question: parsed.data.question, session, snapshot, certifiedRecord, nowMs: certifiedAtMs, airport, entry: compassEntry, locale: requestLocale(req) })); // §12 assistant (foot of this file): the prose and every tool consume the same live-conditioned record.
 
   await emitLayoverEvent(sc, session.id, user.id, "compass_question_asked", {
     involvesLeaving: answer.involvesLeaving,
@@ -5445,7 +5445,7 @@ export async function layoverCompassDoorAnswer(
   sc: any,
   userId: string,
   base: CompassLayoverAnswer,
-  input: { question: string; session: LayoverSession; snapshot: LayoverSnapshot | null; certifiedRecord?: LayoverFeasibilityRecord | null; nowMs: number; airport: AirportProfile; entry: EntryEligibility | null },
+  input: { question: string; session: LayoverSession; snapshot: LayoverSnapshot | null; certifiedRecord?: LayoverFeasibilityRecord | null; nowMs: number; airport: AirportProfile; entry: EntryEligibility | null; locale?: ServerLocale },
 ): Promise<CompassAssistantAnswer> {
   if (!await isFlagEnabled(sc, "layover_compass_assistant_enabled")) return assistantOff(base);
   const { session, airport, nowMs, entry } = input; let replanAction: CompassReplanAction | null = null;

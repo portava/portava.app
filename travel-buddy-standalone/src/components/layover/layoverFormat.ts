@@ -2,7 +2,7 @@
  * Shared formatting helpers for Layover Mode UI.
  */
 import { color } from '../../theme/tokens.ts';
-import type { LayoverTier } from '../../services/layover.ts';
+import type { LayoverTier } from '../../services/layover.ts'; import { formatStoredClock, formatTime, tr } from '../../i18n/index.ts';
 
 /** Format an instant as HH:MM in the airport's timezone (falls back to UTC slice). */
 export function fmtClock(iso: string | Date | null | undefined, tz?: string | null): string {
@@ -10,13 +10,13 @@ export function fmtClock(iso: string | Date | null | undefined, tz?: string | nu
   const d = typeof iso === 'string' ? new Date(iso) : iso;
   if (Number.isNaN(d.getTime())) return '—';
   try {
-    return new Intl.DateTimeFormat(undefined, {
+    return formatTime(d, {
       hour: '2-digit',
       minute: '2-digit',
       timeZone: tz ?? undefined,
-    }).format(d);
+    });
   } catch {
-    return `${d.toISOString().slice(11, 16)} UTC`;
+    return tr('layover.utc', { storedClock: formatStoredClock(d.toISOString().slice(11, 16)) });
   }
 }
 

@@ -12,7 +12,7 @@
 import React, { useMemo } from 'react';
 import { View, StyleSheet } from 'react-native';
 import Svg, { Rect, Path } from 'react-native-svg';
-import { encodeQr, type QrErrorCorrectionLevel } from './qrEncode.ts';
+import { encodeQr, type QrErrorCorrectionLevel } from './qrEncode.ts'; import { tr } from '../../i18n/index.ts';
 
 export interface PassportQrCodeProps {
   value: string;
@@ -54,7 +54,7 @@ export function PassportQrCode({
   }, [value, ecc]);
 
   return (
-    <View style={[styles.wrap, { width: size, height: size }]} accessibilityRole="image" accessibilityLabel="Passport QR code">
+    <View style={[styles.wrap, { width: size, height: size }]} accessibilityRole="image" accessibilityLabel={tr('passport.passportQrCode')}>
       <Svg width={size} height={size} viewBox={`0 0 ${total} ${total}`}>
         <Rect x={0} y={0} width={total} height={total} fill={background} />
         <Path d={path} fill={color} />

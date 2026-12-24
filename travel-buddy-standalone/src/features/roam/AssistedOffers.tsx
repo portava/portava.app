@@ -17,7 +17,7 @@ import {
   type AssistanceLane,
   type AssistanceGrant,
   type RoamOuting,
-} from "../../services/roamOutings.ts";
+} from "../../services/roamOutings.ts"; import { formatDateTime, plainNumber, tr } from '../../i18n/index.ts'; import { failureWords } from '../../lib/failureWords.ts'; import { commaList } from '../../lib/commaList.ts'; import { roamWord } from './roamWords.ts';
 
 function useAction() {
   const lock = useRef(false),
@@ -34,7 +34,7 @@ function useAction() {
       if (isCurrent()) setMessage(answer || "");
     } catch (err) {
       if (isCurrent()) setMessage(
-        err instanceof Error ? err.message : "Refresh to check this offer.",
+        err instanceof Error ? failureWords(err.message) : tr('gems.refreshCheckOffer'),
       );
     } finally {
       lock.current = false;
@@ -44,7 +44,7 @@ function useAction() {
   return { run, busy, message };
 }
 const label = (lane: AssistanceLane) =>
-  lane === "early" ? "early backup" : "last-call offers";
+  lane === "early" ? tr('gems.earlyBackup') : tr('gems.lastCallOffers');
 export function AssistancePanel() {
   const scope = usePrivateSurfaceKey();
   return <ViewerOffers key={scope} />;
@@ -74,7 +74,7 @@ function ViewerOffers() {
   return (
     <View>
       <Button
-        label="Review backup and last-call offers"
+        label={tr('gems.reviewBackupLastCallOffers')}
         disabled={busy}
         run={() => void run(refresh)}
       />
@@ -83,7 +83,7 @@ function ViewerOffers() {
           {(["early", "last"] as const).map((lane) => (
             <Button
               key={lane}
-              label={`${prefs[lane] ? "Turn off" : "Opt in to"} ${label(lane)}`}
+              label={tr(prefs[lane] ? 'gems.optOutOf' : 'gems.optInTo', { label: label(lane) })}
               disabled={busy}
               run={() =>
                 void run(async () => {
@@ -98,7 +98,7 @@ function ViewerOffers() {
             />
           ))}
           {!denials.length && (
-            <Text>No ended outing has a capacity denial for your party.</Text>
+            <Text>{tr('gems.noEndedOutingHasCapacityDenialParty')}</Text>
           )}
           {denials.length > 0 && (
             <VenueChoice
@@ -111,7 +111,7 @@ function ViewerOffers() {
           )}
           {denials.length > 0 && (
             <Input
-              label="Preferred activity (optional)"
+              label={tr('gems.preferredActivityOptional')}
               value={activity}
               set={(v) => {
                 generation.current++;
@@ -123,14 +123,14 @@ function ViewerOffers() {
           {denials.map((d) => (
             <View key={d.denial}>
               <Text>
-                {d.meeting} · capacity denial for {d.party}
+                {tr('gems.capacityDenialFor', { meeting: d.meeting, count: d.party })}
               </Text>
               {(["early", "last"] as const)
                 .filter((l) => prefs[l])
                 .map((lane) => (
                   <Button
                     key={lane}
-                    label={`Check ${label(lane)} for ${d.party}`}
+                    label={tr('gems.checkFor', { label: label(lane), count: d.party })}
                     disabled={busy}
                     run={() =>
                       void run(async () => {
@@ -149,7 +149,7 @@ function ViewerOffers() {
                         if (stamp !== generation.current) return;
                         setCards(result.cards);
                         if (!result.cards.length)
-                          return "No eligible offer for this party and venue.";
+                          return tr('gems.noEligibleOfferPartyVenue');
                       })
                     }
                   />
@@ -161,12 +161,12 @@ function ViewerOffers() {
       {cards.map((c) => (
         <View key={c.token}>
           <Text>
-            {c.meeting} · party of {c.party} · revision {c.checkpoint} · expires{" "}
-            {new Date(c.expires).toLocaleString()}
+            {tr('gems.partyOfRevisionExpires', { meeting: c.meeting, count: c.party, checkpoint: c.checkpoint, dateTime: formatDateTime(c.expires) })
+}
           </Text>
           <DeadlineButton
-            label={`Apply for ${c.party} places`}
-            closedLabel="Offer expired"
+            label={tr('gems.applyForPlaces', { count: c.party })}
+            closedLabel={tr('gems.offerExpired')}
             until={Date.parse(c.expires)}
             busy={busy}
             run={() =>
@@ -174,15 +174,15 @@ function ViewerOffers() {
                 setCards([]);
                 file({ token: c.token, party: c.party });
                 return offerApplication("file", c.token, c.party);
-              }, "Submitting application…")
+              }, tr('gems.submittingApplication'))
             }
           />
         </View>
       ))}
       {filed && <Button
-        label="Check application status"
+        label={tr('gems.checkApplicationStatus')}
         disabled={busy}
-        run={() => void run(() => offerApplication("status", filed.token, filed.party, () => over(filed)), "Checking application status…")}
+        run={() => void run(() => offerApplication("status", filed.token, filed.party, () => over(filed)), tr('gems.checkingApplicationStatus'))}
       />}
       {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
     </View>
@@ -202,17 +202,17 @@ const emptyWindow = {
   offerSeconds: "",
 };
 const fields = {
-  opens: "Applications open",
-  closes: "Applications close",
-  releaseAt: "Earliest host release",
-  releaseUntil: "Host release window closes",
-  cutoff: "Check-in cutoff",
-  publicClose: "Final public request cutoff",
-  marginUntil: "Protect the walk-up seat until",
-  pendingSeconds: "Pending application lifetime (seconds)",
-  delaySeconds: "Minimum host delay (seconds)",
-  entrySeconds: "Minimum entry time (seconds)",
-  offerSeconds: "Offer lifetime (seconds)",
+  opens: tr('gems.applicationsOpen'),
+  closes: tr('gems.applicationsClose'),
+  releaseAt: tr('gems.earliestHostRelease'),
+  releaseUntil: tr('gems.hostReleaseWindowCloses'),
+  cutoff: tr('gems.checkInCutoff'),
+  publicClose: tr('gems.finalPublicRequestCutoff'),
+  marginUntil: tr('gems.protectWalkUpSeatUntil'),
+  pendingSeconds: tr('gems.pendingApplicationLifetimeSeconds'),
+  delaySeconds: tr('gems.minimumHostDelaySeconds'),
+  entrySeconds: tr('gems.minimumEntryTimeSeconds'),
+  offerSeconds: tr('gems.offerLifetimeSeconds'),
 };
 export function HostAssistance({ row }: { row: RoamOuting }) {
   const { run, busy, message } = useAction(),
@@ -245,10 +245,10 @@ export function HostAssistance({ row }: { row: RoamOuting }) {
       ...scope,
       lane,
       action: "grant",
-      pendingSeconds: Number(form.pendingSeconds),
-      delaySeconds: Number(form.delaySeconds),
-      entrySeconds: Number(form.entrySeconds),
-      offerSeconds: Number(form.offerSeconds),
+      pendingSeconds: Number(plainNumber(form.pendingSeconds)),
+      delaySeconds: Number(plainNumber(form.delaySeconds)),
+      entrySeconds: Number(plainNumber(form.entrySeconds)),
+      offerSeconds: Number(plainNumber(form.offerSeconds)),
     };
     const fingerprint = JSON.stringify(body);
     if (intent.current.fingerprint !== fingerprint)
@@ -256,12 +256,12 @@ export function HostAssistance({ row }: { row: RoamOuting }) {
     await assistance({ ...body, id: intent.current.id });
     setLane(null);
     await refresh();
-    return "Host window saved.";
+    return tr('gems.hostWindowSaved');
   }
   return (
     <View>
       <Button
-        label="Manage assisted admission windows"
+        label={tr('gems.manageAssistedAdmissionWindows')}
         disabled={busy}
         run={() => void run(refresh)}
       />
@@ -272,7 +272,7 @@ export function HostAssistance({ row }: { row: RoamOuting }) {
             .map((l) => (
               <Button
                 key={l}
-                label={`Set ${label(l)} window`}
+                label={tr('gems.setWindow', { label: label(l) })}
                 disabled={busy}
                 run={() => {
                   setLane(l);
@@ -282,18 +282,18 @@ export function HostAssistance({ row }: { row: RoamOuting }) {
             ))}
           {lane && (
             <>
-              <Text>Enter each date and time with its UTC offset.</Text>
+              <Text>{tr('gems.enterEachDateTimeUtcOffset')}</Text>
               {(Object.keys(form) as (keyof typeof emptyWindow)[]).map((k) => (
                 <Input
                   key={k}
                   label={fields[k]}
                   value={form[k]}
                   set={(v) => setForm((old) => ({ ...old, [k]: v }))}
-                  number={k.endsWith("Seconds")}
+                  number={k.endsWith("Seconds")} moment={!k.endsWith("Seconds")}
                 />
               ))}
               <Button
-                label="Confirm host window"
+                label={tr('gems.confirmHostWindow')}
                 disabled={busy || Object.values(form).some((v) => !v.trim())}
                 run={() => void run(save)}
               />
@@ -302,12 +302,12 @@ export function HostAssistance({ row }: { row: RoamOuting }) {
           {grants.map((g) => (
             <View key={g.id}>
               <Text>
-                {label(g.lane)} · host release{" "}
-                {new Date(g.releaseAt).toLocaleString()} · cutoff{" "}
-                {new Date(g.cutoff).toLocaleString()}
+                {tr('gems.hostReleaseCutoff', { label: label(g.lane).charAt(0).toUpperCase() + label(g.lane).slice(1), dateTime: formatDateTime(g.releaseAt), dateTime2: formatDateTime(g.cutoff) })
+
+}
               </Text>
               <Button
-                label={`Revoke ${label(g.lane)} window`}
+                label={tr('gems.revokeWindow', { label: label(g.lane) })}
                 disabled={busy}
                 run={() =>
                   void run(async () => {
@@ -322,7 +322,7 @@ export function HostAssistance({ row }: { row: RoamOuting }) {
               />
               {g.lane === "early" && !g.released && (
                 <Button
-                  label="Review filed backup parties"
+                  label={tr('gems.reviewFiledBackupParties')}
                   disabled={busy}
                   run={() =>
                     void run(async () => {
@@ -349,14 +349,14 @@ export function HostAssistance({ row }: { row: RoamOuting }) {
       {batch && (
         <>
           <Text>
-            Select every party to approve. The release declines unselected
-            filings.
+            {tr('gems.selectEveryPartyApproveReleaseDeclines')
+}
           </Text>
           {batch.tickets.map((q) => (
             <Button
               key={q.token}
               disabled={busy}
-              label={`${accepted.includes(q.token) ? "Remove" : "Select"} party of ${q.party} · ${q.token.slice(0, 8)}`}
+              label={accepted.includes(q.token) ? tr('gems.removePartyOf', { count: q.party, token: q.token.slice(0, 8) }) : tr('gems.selectPartyOf', { count: q.party, token: q.token.slice(0, 8) })}
               run={() =>
                 setAccepted((a) =>
                   a.includes(q.token)
@@ -367,7 +367,7 @@ export function HostAssistance({ row }: { row: RoamOuting }) {
             />
           ))}
           <Button
-            label={`Confirm release with ${accepted.length} selected`}
+            label={tr('gems.confirmReleaseWithSelected', { count: accepted.length })}
             disabled={busy || batch.tickets.length === 0}
             run={() =>
               void run(async () => {
@@ -379,7 +379,7 @@ export function HostAssistance({ row }: { row: RoamOuting }) {
                   reviewed: batch.tickets.map((q) => q.token),
                 });
                 await refresh();
-                return r.release.map((x) => x.outcome).join(", ");
+                return commaList(r.release.map((x) => roamWord(x.outcome)));
               })
             }
           />

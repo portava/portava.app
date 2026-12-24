@@ -30,7 +30,7 @@ import {
 } from '../../../src/services/rentABuddyAdmin';
 import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
 import { changeNotice, noReply } from '../../../src/services/rentABuddyBookingErrors';
-import { RabAdminScaffold, adminListState, adminCard as c } from '../../../src/components/rentabuddy/RabAdminScaffold';
+import { RabAdminScaffold, adminListState, adminCard as c } from '../../../src/components/rentabuddy/RabAdminScaffold'; import { formatDateTime } from '../../../src/i18n/index.ts';
 
 type BoolField = 'enabled' | 'waitlistOnly' | 'requireIdVerification' | 'requirePhoneVerification';
 const BOOL_FIELDS: ReadonlyArray<{ field: BoolField; col: keyof LaunchControl; label: string }> = [
@@ -232,7 +232,7 @@ export default function AdminLaunchControls() {
                   </View>
                 ))}
                 {item.notes ? <Text style={c.meta}>Notes: {item.notes}</Text> : null}
-                <Text style={c.meta}>Updated {new Date(item.updated_at).toLocaleString()}</Text>
+                <Text style={c.meta}>Updated {formatDateTime(item.updated_at)}</Text>
               </View>
             );
           }}

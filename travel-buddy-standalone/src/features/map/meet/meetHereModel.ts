@@ -34,7 +34,7 @@ import {
   precisionRank,
   type MapObject,
   type PrivacyClass,
-} from '../../../types/mapObjects.ts';
+} from '../../../types/mapObjects.ts'; import { tr, withoutMarks } from '../../../i18n/index.ts';
 
 /** Who a meeting point is published to. Mirrors §35's audience vocabulary. */
 export const MEET_AUDIENCES = ['crew', 'friends', 'group', 'buddy'] as const;
@@ -77,9 +77,9 @@ export type MeetRefusalReason =
 
 export const MEET_REFUSAL_TEXT: Record<MeetRefusalReason, string> = {
   aggregate_subject:
-    'This is an aggregate area, not a place — pick a specific spot to meet at.',
-  no_geometry: 'This has no location to meet at.',
-  not_visible: 'You can’t share this location.',
+    tr('map.thisAggregateAreaNotPlacePickSpecific'),
+  no_geometry: tr('map.thisHasNoLocationMeet'),
+  not_visible: tr('map.youCantShareLocation'),
 };
 
 /**
@@ -97,7 +97,7 @@ export function proposeMeetHere(target: MeetTarget): MeetHereDecision {
       ok: true,
       proposal: {
         // A label, never "16.0500, 108.2000" — a meeting point people read.
-        title: target.label?.trim() || 'Dropped pin',
+        title: withoutMarks(target.label?.trim() || tr('map.droppedPin')),
         sharedAs: MEET_POINT_CEILING,
         anchor: { lat: target.lat, lng: target.lng },
         subjectId: null,

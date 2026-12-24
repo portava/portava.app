@@ -10,18 +10,18 @@ import {
 import { MapPin, CheckCircle2, Clock, Navigation, Info } from 'lucide-react-native';
 import { getCurrentGps } from '../../services/location.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
-import { checkIn, type GeofenceData, type AttendanceStatus } from '../../services/geofence.ts';
+import { checkIn, type GeofenceData, type AttendanceStatus } from '../../services/geofence.ts'; import { formatTime, tr } from '../../i18n/index.ts';
 
 // ── Status display ─────────────────────────────────────────────────────────────
 
 const STATUS_CONFIG: Record<AttendanceStatus, { label: string; color: string; bg: string }> = {
-  not_checked_in: { label: 'Not checked in',      color: color.mute,    bg: color.haze },
-  on_the_way:     { label: 'On the way',           color: '#B07000',     bg: '#FFF8E7' },
-  nearby:         { label: 'Nearby',               color: color.deep,    bg: '#E2EDF0' },
-  arrived:        { label: 'Arrived ✓',            color: color.success, bg: '#E3F1EA' },
-  late:           { label: 'Arrived (late)',        color: '#B07000',     bg: '#FFF8E7' },
-  no_show:        { label: 'No-show',              color: color.signal,  bg: '#FDEAEA' },
-  left:           { label: 'Left',                 color: color.mute,    bg: color.haze },
+  not_checked_in: { label: tr('itinerary.notCheckedIn'),      color: color.mute,    bg: color.haze },
+  on_the_way:     { label: tr('itinerary.onTheWay'),           color: '#B07000',     bg: '#FFF8E7' },
+  nearby:         { label: tr('itinerary.nearby'),               color: color.deep,    bg: '#E2EDF0' },
+  arrived:        { label: tr('itinerary.arrived2'),            color: color.success, bg: '#E3F1EA' },
+  late:           { label: tr('itinerary.arrivedLate'),        color: '#B07000',     bg: '#FFF8E7' },
+  no_show:        { label: tr('itinerary.noShow'),              color: color.signal,  bg: '#FDEAEA' },
+  left:           { label: tr('itinerary.left'),                 color: color.mute,    bg: color.haze },
 };
 
 // ── Props ─────────────────────────────────────────────────────────────────────
@@ -52,10 +52,10 @@ export function PlanCheckInView({
       const gps = await getCurrentGps();
       if (!gps.granted || gps.lat == null || gps.lng == null) {
         showAlert(
-          'Location access needed',
+          tr('itinerary.locationAccessNeeded'),
           gps.error === 'permission_denied'
-            ? 'Please allow location access so we can verify you are at the meetup.'
-            : 'Could not get your location. Please try again.',
+            ? tr('itinerary.pleaseAllowLocationAccessSoWeCan')
+            : tr('itinerary.couldNotGetLocationPleaseTryAgain'),
         );
         return;
       }
@@ -66,18 +66,18 @@ export function PlanCheckInView({
         const newStatus = result.status as AttendanceStatus;
         setLocalStatus(newStatus);
         onStatusChange?.(newStatus);
-        showAlert('Checked in!', result.message);
+        showAlert(tr('itinerary.checkedIn'), result.message);
       } else {
         showAlert(
-          result.reason === 'outside_radius' ? 'Not close enough' :
-          result.reason === 'window_not_open' ? 'Too early' :
-          result.reason === 'window_closed'   ? 'Check-in closed' :
-          result.reason === 'suspicious_gps'  ? 'Location issue' : 'Check-in failed',
+          result.reason === 'outside_radius' ? tr('itinerary.notCloseEnough') :
+          result.reason === 'window_not_open' ? tr('itinerary.tooEarly') :
+          result.reason === 'window_closed'   ? tr('itinerary.checkInClosed') :
+          result.reason === 'suspicious_gps'  ? tr('itinerary.locationIssue') : tr('itinerary.checkInFailed'),
           result.message,
         );
       }
     } catch (e: any) {
-      showAlert('Error', e.message ?? 'Check-in failed');
+      showAlert(tr('common.error'), e.message ?? tr('itinerary.checkInFailed'));
     } finally {
       setLoading(false);
     }
@@ -103,21 +103,21 @@ export function PlanCheckInView({
         <View style={s.locationCard}>
           <MapPin size={16} color={color.deep} />
           <View style={{ flex: 1 }}>
-            <Text style={s.locationLabel}>Meetup location</Text>
-            <Text style={s.locationValue}>{geofence.locationLabel ?? geofence.locationName ?? 'Location shared'}</Text>
+            <Text style={s.locationLabel}>{tr('itinerary.meetupLocation')}</Text>
+            <Text style={s.locationValue}>{geofence.locationLabel ?? geofence.locationName ?? tr('itinerary.locationShared')}</Text>
             {geofence.city && <Text style={s.locationSub}>{geofence.neighborhood ? `${geofence.neighborhood}, ` : ''}{geofence.city}</Text>}
           </View>
         </View>
       ) : (
         <View style={s.hiddenCard}>
           <Info size={15} color={color.mute} />
-          <Text style={s.hiddenText}>{geofence.locationLabel ?? 'Exact meetup revealed after acceptance'}</Text>
+          <Text style={s.hiddenText}>{geofence.locationLabel ?? tr('itinerary.exactMeetupRevealedAfterAcceptance')}</Text>
         </View>
       )}
 
       {/* My arrival status */}
       <View style={s.statusRow}>
-        <Text style={s.statusHeading}>Your status</Text>
+        <Text style={s.statusHeading}>{tr('itinerary.yourStatus')}</Text>
         <View style={[s.statusChip, { backgroundColor: cfg.bg }]}>
           <Text style={[s.statusText, { color: cfg.color }]}>{cfg.label}</Text>
         </View>
@@ -128,17 +128,17 @@ export function PlanCheckInView({
         <View style={s.windowRow}>
           <Clock size={13} color={color.mute} />
           {windowClosed ? (
-            <Text style={s.windowText}>Check-in window has closed</Text>
+            <Text style={s.windowText}>{tr('itinerary.checkWindowHasClosed')}</Text>
           ) : !windowOpen ? (
             <Text style={s.windowText}>
-              Check-in opens {geofence.checkInWindowStart ? new Date(geofence.checkInWindowStart).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'soon'}
+              {geofence.checkInWindowStart ? tr('itinerary.checkInOpens', { time: formatTime(geofence.checkInWindowStart, { hour: '2-digit', minute: '2-digit' }) }) : tr('itinerary.checkInOpensSoon')}
             </Text>
           ) : geofence.checkInWindowEnd ? (
             <Text style={s.windowText}>
-              Check-in closes at {new Date(geofence.checkInWindowEnd).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              {tr('itinerary.checkInClosesAt', { time: formatTime(geofence.checkInWindowEnd, { hour: '2-digit', minute: '2-digit' }) })}
             </Text>
           ) : (
-            <Text style={s.windowText}>Check-in is open</Text>
+            <Text style={s.windowText}>{tr('itinerary.checkInIsOpen')}</Text>
           )}
         </View>
       )}
@@ -147,7 +147,7 @@ export function PlanCheckInView({
       {geofence.checkInRequired && !hasCheckedIn && (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={windowClosed ? 'Check-in closed' : !windowOpen ? 'Check-in not open yet' : 'Check in now'}
+          accessibilityLabel={windowClosed ? tr('itinerary.checkInClosed') : !windowOpen ? tr('itinerary.checkNotOpenYet') : tr('itinerary.checkInNow')}
           accessibilityState={{ busy: Boolean(loading) }}
           style={[s.checkInBtn, (!canCheckIn || loading) && s.checkInBtnDim]}
           onPress={canCheckIn ? handleCheckIn : undefined}
@@ -159,7 +159,7 @@ export function PlanCheckInView({
             <>
               <Navigation size={16} color="#fff" />
               <Text style={s.checkInBtnText}>
-                {windowClosed ? 'Check-in closed' : !windowOpen ? 'Check-in not open yet' : 'Check in now'}
+                {windowClosed ? tr('itinerary.checkInClosed') : !windowOpen ? tr('itinerary.checkNotOpenYet') : tr('itinerary.checkInNow')}
               </Text>
             </>
           )}
@@ -169,13 +169,13 @@ export function PlanCheckInView({
       {hasCheckedIn && (
         <View style={s.arrivedRow}>
           <CheckCircle2 size={18} color={color.success} />
-          <Text style={s.arrivedText}>You're checked in! See you there.</Text>
+          <Text style={s.arrivedText}>{tr('itinerary.youreCheckedSeeThere')}</Text>
         </View>
       )}
 
       {/* Peer arrival status (if host allows it) */}
       {geofence.arrivalStatusVisible && (
-        <Text style={s.peerNote}>Arrival statuses are visible to all accepted members (no map pins).</Text>
+        <Text style={s.peerNote}>{tr('itinerary.arrivalStatusesVisibleAllAcceptedMembers')}</Text>
       )}
     </View>
   );
@@ -185,17 +185,17 @@ export function PlanCheckInView({
 
 function PublicPreviewCard({ geofence }: { geofence: GeofenceData }) {
   const previewText =
-    geofence.publicPreviewLevel === 'city_only'   ? geofence.city ?? 'City not disclosed' :
-    geofence.publicPreviewLevel === 'venue_tagged' ? (geofence.venueName ?? geofence.neighborhood ?? geofence.city ?? 'General area') :
+    geofence.publicPreviewLevel === 'city_only'   ? geofence.city ?? tr('itinerary.cityNotDisclosed') :
+    geofence.publicPreviewLevel === 'venue_tagged' ? (geofence.venueName ?? geofence.neighborhood ?? geofence.city ?? tr('itinerary.generalArea')) :
     geofence.neighborhood ? `${geofence.neighborhood}${geofence.city ? `, ${geofence.city}` : ''}` :
-    geofence.city ?? 'General area';
+    geofence.city ?? tr('itinerary.generalArea');
 
   return (
     <View style={s.publicCard}>
       <MapPin size={16} color={color.mute} />
       <View style={{ flex: 1 }}>
         <Text style={s.publicLabel}>{previewText}</Text>
-        <Text style={s.publicSub}>{geofence.exactRevealLabel ?? 'Exact meetup revealed after acceptance'}</Text>
+        <Text style={s.publicSub}>{geofence.exactRevealLabel ?? tr('itinerary.exactMeetupRevealedAfterAcceptance')}</Text>
       </View>
     </View>
   );

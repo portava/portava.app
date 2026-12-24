@@ -311,3 +311,13 @@ export async function pendingPersonalReminders(): Promise<Map<string, string> | 
     return result;
   } catch { return null; }
 }
+
+/** Whether this Android phone has the channel. False on iOS and web, and when the phone cannot say. */
+export async function hasNotificationChannel(channelId: string): Promise<boolean> {
+  if (Platform.OS !== 'android') return false;
+  try {
+    return Boolean(await getModule()?.getNotificationChannelAsync(channelId));
+  } catch {
+    return false;
+  }
+}

@@ -20,9 +20,9 @@ import { CachedImage } from '../../src/components/CachedImage';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ArrowLeft, Trash2, Globe, Users, Lock, Eye,
+  Trash2, Globe, Users, Lock, Eye,
   MoreHorizontal, Plus, CalendarDays, MapPin, Search,
-} from 'lucide-react-native';
+} from 'lucide-react-native'; import { ArrowLeft } from '../../src/components/icons/directional';
 import { color, space, radius, type as t } from '../../src/theme/tokens';
 import {
   getMemory, deleteMemoryItem, deleteMemory,
@@ -40,12 +40,12 @@ const { width: SCREEN_W } = Dimensions.get('window');
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function visibilityLabel(v: string): string {
-  if (v === 'public')       return 'Public';
-  if (v === 'friends_only') return 'Friends';
-  if (v === 'trip_crew')    return 'Trip crew';
-  if (v === 'circle_only')  return 'Circle';
-  if (v === 'only_me')      return 'Only me';
-  return v;
+  if (v === 'public')       return tr('common.public');
+  if (v === 'friends_only') return tr('common.friends');
+  if (v === 'trip_crew')    return tr('memories.tripCrew');
+  if (v === 'circle_only')  return tr('memories.circle');
+  if (v === 'only_me')      return tr('memories.onlyMe');
+  return codeText(v);
 }
 
 function VisibilityIcon({ v }: { v: string }) {
@@ -58,7 +58,7 @@ function VisibilityIcon({ v }: { v: string }) {
 }
 
 function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString(undefined, {
+  return dateText(iso, {
     month: 'short', day: 'numeric', year: 'numeric',
   });
 }
@@ -116,7 +116,7 @@ function MemoryDetail({ id, userId, social, requestedAction, claimAction }: {
     setTagLookup(false);
     setAccess(undefined);
     if (!id || !userId) {
-      setError(!id ? 'Memory not found' : 'Sign in to view this Memory.');
+      setError(!id ? tr('memories.memoryNotFound') : tr('memories.signViewMemory'));
       setLoading(false);
       return;
     }
@@ -159,34 +159,34 @@ function MemoryDetail({ id, userId, social, requestedAction, claimAction }: {
 
   const handleOwnerMenu = useCallback(() => {
     if (!memory || !access?.isCurrent() || !isOwner) return;
-    Alert.alert('Memory options', undefined, [
+    Alert.alert(tr('memories.memoryOptions'), undefined, [
       {
-        text: 'Edit',
+        text: tr('common.edit'),
         onPress: () => access.isCurrent() && router.push({ pathname: '/memory/edit' as any, params: { id: memory.id } }),
       },
       {
-        text: 'Delete', style: 'destructive',
+        text: tr('common.delete'), style: 'destructive',
         onPress: () => {
           if (!access.isCurrent()) return;
           Alert.alert(
-            'Delete memory?',
-            'This will permanently remove the memory and all its photos.',
+            tr('memories.deleteMemory'),
+            tr('memories.thisWillPermanentlyRemoveMemoryAllPhotos'),
             [
-              { text: 'Cancel', style: 'cancel' },
+              { text: tr('common.cancel'), style: 'cancel' },
               {
-                text: 'Delete', style: 'destructive',
+                text: tr('common.delete'), style: 'destructive',
                 onPress: async () => {
                   if (!access.isCurrent()) return;
                   const del = await deleteMemory(memory.id, { access }); // HM-F09: a refused delete is said, not hidden behind router.back()
                   if (!access.isCurrent()) return;
-                  if (del.ok) returnFromMemory(); else Alert.alert('Could not delete', 'The memory was not deleted. Please try again.');
+                  if (del.ok) returnFromMemory(); else Alert.alert(tr('memories.couldNotDelete'), tr('memories.theMemoryNotDeletedPleaseTryAgain'));
                 },
               },
             ],
           );
         },
       },
-      { text: 'Cancel', style: 'cancel' },
+      { text: tr('common.cancel'), style: 'cancel' },
     ]);
   }, [memory, access, isOwner]);
 
@@ -194,10 +194,10 @@ function MemoryDetail({ id, userId, social, requestedAction, claimAction }: {
 
   const handleDeleteItem = useCallback((item: MemoryItem) => {
     if (!memory || !access?.isCurrent() || !isOwner) return;
-    Alert.alert('Remove photo?', undefined, [
-      { text: 'Cancel', style: 'cancel' },
+    Alert.alert(tr('memories.removePhoto'), undefined, [
+      { text: tr('common.cancel'), style: 'cancel' },
       {
-        text: 'Remove', style: 'destructive',
+        text: tr('common.remove'), style: 'destructive',
         onPress: async () => {
           if (!access.isCurrent()) return;
           setDeletingItemId(item.id);
@@ -210,7 +210,7 @@ function MemoryDetail({ id, userId, social, requestedAction, claimAction }: {
               return { ...prev, items: (prev.items ?? []).filter((i) => i.id !== item.id) };
             });
           } else {
-            Alert.alert('Could not remove', 'Something went wrong. Please try again.');
+            Alert.alert(tr('memories.couldNotRemove'), tr('common.somethingWentWrongPleaseTryAgain'));
           }
         },
       },
@@ -227,7 +227,7 @@ function MemoryDetail({ id, userId, social, requestedAction, claimAction }: {
     const count = memory.items?.length ?? 0;
     try {
       const assets = await pickMedia({
-        title: 'Add to memory',
+        title: tr('memories.addToMemory'),
         mediaTypes: ['images', 'videos'],
         allowsMultipleSelection: true,
         quality: 0.85,
@@ -247,7 +247,7 @@ function MemoryDetail({ id, userId, social, requestedAction, claimAction }: {
     const currentCount = memory?.items?.length ?? 0;
     if (!memory || !access?.isCurrent() || !isOwner || memory.id !== selection.id) return;
     if (selection.updatedAt !== memory.updatedAt || selection.count !== currentCount || currentCount + selection.assets.length > 10) {
-      Alert.alert('Memory changed', 'Check the current photos and choose again.');
+      Alert.alert(tr('memories.memoryChanged'), tr('memories.checkCurrentPhotosChooseAgain'));
       return;
     }
     setAddingMedia(true);
@@ -273,7 +273,7 @@ function MemoryDetail({ id, userId, social, requestedAction, claimAction }: {
 
       const failures = results.length - newItems.length;
       if (failures > 0) {
-        Alert.alert('Upload issue', `${failures} photo(s) failed to upload. Please try again.`);
+        Alert.alert(tr('memories.uploadIssue'), tr('memories.photoSFailedUploadPleaseTryAgain', { count: failures }));
       }
 
       setAddingMedia(false);
@@ -294,10 +294,10 @@ function MemoryDetail({ id, userId, social, requestedAction, claimAction }: {
   if (error || !memory || !access) {
     return (
       <View style={[s.centered, { paddingTop: insets.top }]}>
-        <Text style={s.errorText}>{error || 'Memory not found'}</Text>
+        <Text style={s.errorText}>{error || tr('memories.memoryNotFound')}</Text>
         {tagLookup && access ? <MemoryTagConsentFallback memoryId={id} viewerId={userId} access={access} /> : null}
-        {id && userId ? <Pressable accessibilityRole="button" accessibilityLabel="Retry" onPress={load} style={s.backLink}>
-          <Text style={s.backLinkText}>Retry</Text>
+        {id && userId ? <Pressable accessibilityRole="button" accessibilityLabel={tr('common.retry')} onPress={load} style={s.backLink}>
+          <Text style={s.backLinkText}>{tr('common.retry')}</Text>
         </Pressable> : null}
         {/* Shown in every one of these states: signed out, missing, withdrawn
             or unreadable, it is the only way off the screen. */}
@@ -312,11 +312,11 @@ function MemoryDetail({ id, userId, social, requestedAction, claimAction }: {
     <View style={{ flex: 1, backgroundColor: color.paper }}>
       {/* Header */}
       <View style={[s.header, { paddingTop: insets.top + space.sm }]}>
-        <Pressable onPress={returnFromMemory} hitSlop={8} accessibilityRole="button" accessibilityLabel="Back">
+        <Pressable onPress={returnFromMemory} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr('common.back')}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={s.headerTitle} numberOfLines={1}>
-          {memory.title ?? 'Memory'}
+          {memory.title ?? tr('memories.memory')}
         </Text>
         {/* §15 retrieval, reachable.
           *
@@ -333,12 +333,12 @@ function MemoryDetail({ id, userId, social, requestedAction, claimAction }: {
           hitSlop={8}
           testID="memory-search-entry"
           accessibilityRole="button"
-          accessibilityLabel="Search your memories"
+          accessibilityLabel={tr('memories.searchYourMemories')}
         >
           <Search size={20} color={color.ink} />
         </Pressable>
         {isOwner ? (
-          <Pressable onPress={handleOwnerMenu} hitSlop={8} testID="memory-owner-menu" accessibilityRole="button" accessibilityLabel="Memory options">
+          <Pressable onPress={handleOwnerMenu} hitSlop={8} testID="memory-owner-menu" accessibilityRole="button" accessibilityLabel={tr('memories.memoryOptions')}>
             <MoreHorizontal size={22} color={color.ink} />
           </Pressable>
         ) : (
@@ -365,7 +365,7 @@ function MemoryDetail({ id, userId, social, requestedAction, claimAction }: {
                   <Text style={s.mediaCaption}>{item.caption}</Text>
                 ) : null}
                 {isOwner && (
-                  <Pressable accessibilityRole="button" accessibilityLabel="Delete memory item"
+                  <Pressable accessibilityRole="button" accessibilityLabel={tr('memories.deleteMemoryItem')}
                     style={s.deleteItemBtn}
                     onPress={() => handleDeleteItem(item)}
                     hitSlop={4}
@@ -381,7 +381,7 @@ function MemoryDetail({ id, userId, social, requestedAction, claimAction }: {
           </View>
         ) : (
           <View style={s.emptyMedia}>
-            <Text style={s.emptyMediaText}>No photos yet</Text>
+            <Text style={s.emptyMediaText}>{tr('memories.noPhotosYet')}</Text>
           </View>
         )}
 
@@ -396,7 +396,7 @@ function MemoryDetail({ id, userId, social, requestedAction, claimAction }: {
               ? <ActivityIndicator size="small" color={color.signal} />
               : <Plus size={18} color={color.signal} />}
             <Text style={s.addMoreText}>
-              {addingMedia ? 'Uploading…' : 'Add photos'}
+              {addingMedia ? tr('memories.uploading2') : tr('memories.addPhotos')}
             </Text>
           </Pressable>
         )}
@@ -406,7 +406,7 @@ function MemoryDetail({ id, userId, social, requestedAction, claimAction }: {
           {/* Owner */}
           {memory.owner && (
             <Text style={s.ownerText}>
-              {memory.owner.name ?? memory.owner.handle ?? 'Unknown'}
+              {memory.owner.name ?? memory.owner.handle ?? tr('common.unknown')}
             </Text>
           )}
 
@@ -432,7 +432,7 @@ function MemoryDetail({ id, userId, social, requestedAction, claimAction }: {
                 onPress={() => router.push({ pathname: '/memory/location' as any, params: placeRouteParams(placeTarget) })}
                 hitSlop={6}
                 accessibilityRole="link"
-                accessibilityLabel={`Memories from ${placeTarget.label}`}
+                accessibilityLabel={tr('memories.memoriesFrom', { label: placeTarget.label })}
               >
                 <MapPin size={13} color={color.signal} />
                 <Text style={[s.locationText, s.locationTextTappable]} testID="memory-detail-place-line">
@@ -530,7 +530,7 @@ const s = StyleSheet.create({
   deleteItemBtn: {
     position: 'absolute',
     top: space.sm,
-    right: space.sm,
+    end: space.sm,
     backgroundColor: 'rgba(0,0,0,0.55)',
     borderRadius: radius.pill,
     padding: 7,
@@ -584,7 +584,7 @@ import { MemoryBrowseLinks } from '../../src/features/memories/social/MemoryBrow
 import type { MemoryWithParticipants } from '../../src/services/memorySocial.ts';
 import { MemoryActionBar, isAutoAction } from '../../src/features/memories/actions/MemoryActionBar.tsx';
 import { MemoryResurfacingControl } from '../../src/features/memories/MemoryResurfacingControl.tsx';
-import { RememberTogetherPanel } from '../../src/features/memories/RememberTogetherPanel.tsx'; // §5 (census H53): appended so no cited line moves
+import { RememberTogetherPanel } from '../../src/features/memories/RememberTogetherPanel.tsx'; import { codeText, formatDate as dateText, tr } from '../../src/i18n/index.ts'; // §5 (census H53): appended so no cited line moves
 
 /** A Memory opened from a shared link is the only screen in the stack. */
 function returnFromMemory() {
@@ -594,8 +594,8 @@ function returnFromMemory() {
 
 function GoBackLink() {
   return (
-    <Pressable onPress={returnFromMemory} accessibilityRole="button" accessibilityLabel="Go back" style={s.backLink}>
-      <Text style={s.backLinkText}>Go back</Text>
+    <Pressable onPress={returnFromMemory} accessibilityRole="button" accessibilityLabel={tr('common.goBack')} style={s.backLink}>
+      <Text style={s.backLinkText}>{tr('common.goBack')}</Text>
     </Pressable>
   );
 }

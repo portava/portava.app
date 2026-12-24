@@ -183,7 +183,7 @@ export async function prepareImageForUpload(asset: NormalizedAsset): Promise<Pre
       },
     };
   } catch {
-    return { ok: false, message: 'This photo is too large and could not be resized on your device. Try a smaller photo.' };
+    return { ok: false, message: tr('media.thisPhotoTooLargeCouldNotResized') };
   }
 }
 
@@ -201,3 +201,5 @@ export async function extractVideoPoster(videoUri: string): Promise<string | nul
     return null;
   }
 }
+
+import { tr } from '../../i18n/index.ts';

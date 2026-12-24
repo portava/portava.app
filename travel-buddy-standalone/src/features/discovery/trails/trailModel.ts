@@ -1,19 +1,19 @@
 /**
  * Pure presentation rules for Discovery Trails. No I/O.
  */
-import type { TrailModuleItem, TrailReportReason } from './trailsApi.ts';
+import type { TrailModuleItem, TrailReportReason } from './trailsApi.ts'; import { codeLabel, tr } from '../../../i18n/index.ts';
 
 export const MODULE_LABEL: Record<string, string> = {
-  just_arrived: 'Just arrived',
-  trending_now: 'Trending now',
-  evergreen: 'Always worth it',
-  local_picks: 'Local picks',
-  hidden_gems: 'Hidden gems',
-  personalized_picks: 'Picked for you',
+  just_arrived: tr('gems.justArrived'),
+  trending_now: tr('gems.trendingNow'),
+  evergreen: tr('gems.alwaysWorthIt'),
+  local_picks: tr('gems.localPicks'),
+  hidden_gems: tr('gems.hiddenGems'),
+  personalized_picks: tr('gems.pickedForYou'),
 };
 
 export function moduleLabel(key: string): string {
-  return MODULE_LABEL[key] ?? key.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
+  return MODULE_LABEL[key] ?? codeLabel(key);
 }
 
 /** Where tapping a Trail member goes. Null when this app has no screen for it — never a guessed route. */
@@ -29,36 +29,36 @@ export function hrefForItem(item: Pick<TrailModuleItem, 'sourceType' | 'sourceId
 }
 
 export const SOURCE_LABEL: Record<string, string> = {
-  place: 'Place', post: 'Post', event: 'Event', itinerary: 'Itinerary', route: 'Route',
+  place: tr('gems.place'), post: tr('gems.post'), event: tr('gems.event'), itinerary: tr('gems.itinerary'), route: tr('gems.route'),
 };
 
 export const REPORT_REASON_LABEL: Record<TrailReportReason, string> = {
-  unrelated_content: 'Something here does not belong',
-  duplicate_trail: 'This duplicates another Trail',
-  wrong_place_link: 'A place is linked wrongly',
-  stale: 'It is out of date',
-  abuse: 'Abuse or harmful content',
+  unrelated_content: tr('gems.somethingHereDoesNotBelong'),
+  duplicate_trail: tr('gems.thisDuplicatesAnotherTrail'),
+  wrong_place_link: tr('gems.aPlaceLinkedWrongly'),
+  stale: tr('gems.itOutDate'),
+  abuse: tr('gems.abuseOrHarmfulContent'),
 };
 
 export function lifecycleNote(lifecycle: string): string | null {
   switch (lifecycle) {
-    case 'proposed': return 'New Trail — not yet active.';
-    case 'needs_update': return 'This Trail needs an update.';
-    case 'stale': return 'This Trail may be out of date.';
+    case 'proposed': return tr('gems.newTrailNotYetActive');
+    case 'needs_update': return tr('gems.thisTrailNeedsUpdate');
+    case 'stale': return tr('gems.thisTrailMayOutDate');
     default: return null;
   }
 }
 
 /** `02` §5's checks, by the names the server sends (lib/discoveryTrailObject.ts). */
 export const CANONICAL_CHECK_COPY: Record<string, string> = {
-  duplicate_title_similarity: 'A Trail with a very similar title already exists.',
-  semantic_overlap: 'This overlaps an existing Trail.',
-  destination_overlap: 'An existing Trail already covers this destination this way.',
-  existing_parent_child: 'This belongs inside an existing Trail.',
-  uncanonicalisable_title: 'This title cannot be made into a Trail name.',
+  duplicate_title_similarity: tr('gems.aTrailVerySimilarTitleAlreadyExists'),
+  semantic_overlap: tr('gems.thisOverlapsExistingTrail'),
+  destination_overlap: tr('gems.anExistingTrailAlreadyCoversDestination'),
+  existing_parent_child: tr('gems.thisBelongsInsideExistingTrail'),
+  uncanonicalisable_title: tr('gems.thisTitleCannotMadeIntoTrailName'),
 };
 export function canonicalCheckCopy(check: string): string {
-  return CANONICAL_CHECK_COPY[check] ?? `Refused by the Trail rules (${check}).`;
+  return CANONICAL_CHECK_COPY[check] ?? tr('gems.refusedTrailRules', { check });
 }
 
 /**
@@ -67,11 +67,11 @@ export function canonicalCheckCopy(check: string): string {
  */
 export function reviewNote(review: { state: string; reason: string | null } | undefined): string | null {
   if (!review) return null;
-  if (review.state === 'pending') return 'Waiting for review. Only you can see this Trail until it is approved.';
+  if (review.state === 'pending') return tr('gems.waitingReviewOnlyCanSeeTrailUntil');
   if (review.state === 'rejected') {
     return review.reason
-      ? `Not approved: ${review.reason}. Only you can see this Trail.`
-      : 'Not approved. Only you can see this Trail.';
+      ? tr('gems.notApprovedOnlyCanSeeTrail', { reason: review.reason })
+      : tr('gems.notApprovedOnlyCanSeeTrail2');
   }
   return null;
 }
@@ -79,4 +79,16 @@ export function reviewNote(review: { state: string; reason: string | null } | un
 /** Is this Trail one only its creator can see (pending or rejected)? */
 export function isUnderReview(review: { state: string } | undefined): boolean {
   return !!review && review.state !== 'approved';
+}
+
+// The state of a Trail comes as an English word ("Fresh today", never a number).
+const STATUS_WORDS: Record<string, string> = {
+  active: tr('gems.trailActive'),
+  'fresh today': tr('gems.trailFreshToday'),
+  'needs updates': tr('gems.trailNeedsUpdates'),
+  seasonal: tr('gems.trailSeasonal'),
+  'quiet right now': tr('gems.trailQuiet'),
+};
+export function trailStatusText(status: string): string {
+  return STATUS_WORDS[status.toLowerCase()] ?? status.charAt(0).toUpperCase() + status.slice(1);
 }

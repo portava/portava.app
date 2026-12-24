@@ -198,11 +198,11 @@ export type ConfidenceState = (typeof CONFIDENCE_STATES)[number];
  * wire truth; this is only how it reads to a human.
  */
 export const CONFIDENCE_LABELS: Record<ConfidenceState, string> = {
-  strong: 'Confirmed',
-  live: 'Strong signal',
-  likely_current: 'Reports indicate',
-  provisional: 'Limited data',
-  unverified: 'Unconfirmed',
+  strong: tr('map.confirmed'),
+  live: tr('map.strongSignal'),
+  likely_current: tr('map.reportsIndicate'),
+  provisional: tr('map.limitedData'),
+  unverified: tr('map.unconfirmed'),
 };
 
 // ── Source class (spec §9, §37) ────────────────────────────────────────────────
@@ -243,14 +243,14 @@ export type SourceClass = (typeof SOURCE_CLASSES)[number];
  * mapObjectsContract.test.ts fails if this table drifts from the server's.
  */
 export const SOURCE_CLASS_LABELS: Record<SourceClass, string> = {
-  verified_firsthand: 'Live from verified visitor',
-  firsthand_unverified: 'Traveler report — unverified',
-  official_signed: 'Official update',
-  sponsored: 'Sponsored',
-  imported_owned: 'Imported source',
-  historical_pattern: 'Typical pattern',
-  portava_prediction: 'Portava prediction',
-  hearsay: 'Unverified tip',
+  verified_firsthand: tr('map.liveFromVerifiedVisitor'),
+  firsthand_unverified: tr('map.travelerReportUnverified'),
+  official_signed: tr('map.officialUpdate'),
+  sponsored: tr('map.sponsored'),
+  imported_owned: tr('map.importedSource'),
+  historical_pattern: tr('map.typicalPattern'),
+  portava_prediction: tr('map.portavaPrediction'),
+  hearsay: tr('map.unverifiedTip'),
 };
 
 /**
@@ -317,12 +317,12 @@ export const TREND_STATES = [
 export type TrendState = (typeof TREND_STATES)[number];
 
 export const TREND_LABELS: Record<TrendState, string> = {
-  increasing_quickly: 'Increasing quickly',
-  getting_busier: 'Getting busier',
-  stable: 'Stable',
-  cooling: 'Cooling',
-  getting_quieter: 'Getting quieter',
-  rapidly_dispersing: 'Rapidly dispersing',
+  increasing_quickly: tr('map.increasingQuickly'),
+  getting_busier: tr('map.gettingBusier'),
+  stable: tr('map.stable'),
+  cooling: tr('map.cooling'),
+  getting_quieter: tr('map.gettingQuieter'),
+  rapidly_dispersing: tr('map.rapidlyDispersing'),
 };
 
 /** Spec §7's "Activity" column — the observed level, separate from trend. */
@@ -337,12 +337,12 @@ export const ACTIVITY_LEVELS = [
 export type ActivityLevel = (typeof ACTIVITY_LEVELS)[number];
 
 export const ACTIVITY_LABELS: Record<ActivityLevel, string> = {
-  very_quiet: 'Very Quiet',
-  quiet: 'Quiet',
-  moderate: 'Moderate',
-  busy: 'Busy',
-  very_busy: 'Very Busy',
-  peak: 'Peak',
+  very_quiet: tr('map.veryQuiet'),
+  quiet: tr('map.quiet'),
+  moderate: tr('map.moderate'),
+  busy: tr('map.busy'),
+  very_busy: tr('map.veryBusy'),
+  peak: tr('map.peak'),
 };
 
 // ── Privacy class (spec §23) ───────────────────────────────────────────────────
@@ -632,3 +632,5 @@ export function isRenderable(obj: MapObject | null | undefined): boolean {
   if (obj.privacyClass === 'none') return false;
   return true;
 }
+
+import { tr } from '../i18n/index.ts';

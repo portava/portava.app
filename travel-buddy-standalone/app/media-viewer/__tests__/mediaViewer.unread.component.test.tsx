@@ -10,11 +10,14 @@
  *   U3  a photo opened by its id is drawn, with no spinner over it and no sound button
  *   U4  CONTROL: while the read is still under way there is a spinner and no message
  *   U5  a photo from the Grid stays on screen when its post cannot be read
+ *   U6  sharing it says so in the language of the person who shares
  *
  * Run with: pnpm test:component
  */
 import React from 'react';
+import { Share } from 'react-native';
 import { render, screen, act, fireEvent, waitFor } from '@testing-library/react-native';
+import { speaking } from '../../../src/i18n/testing/speaking.ts';
 
 // NOTE: intentional exhaustive stub — insets are not under test.
 jest.mock('react-native-safe-area-context', () => ({
@@ -133,5 +136,15 @@ describe('MediaViewer — a post that cannot be read, a photo opened by its id',
     expect(pictures()).toContain(PICTURE);
     expect(screen.queryByTestId('mv-unread')).toBeNull();
     expect(spinning()).toBe(false);
+  });
+
+  it.each([['en', 'Check this out on Portava!'], ['vi', 'Xem thử trên Portava nhé!'], ['ar', 'إليك هذا على Portava!']] as const)('U6 the shared text is in the language of the app (%s)', async (locale, message) => {
+    const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+    mockRead.mockImplementation(async (id: string) => photo(id));
+    await render(<MediaViewer />);
+    const button = await screen.findByLabelText('Share this media');
+    await speaking(locale, () => fireEvent.press(button));
+    expect(share.mock.calls).toEqual([[{ message }]]);
+    share.mockRestore();
   });
 });

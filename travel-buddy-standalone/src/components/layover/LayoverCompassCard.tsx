@@ -19,7 +19,7 @@
  */
 import React, { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { ChevronDown, ChevronRight, Compass } from 'lucide-react-native';
+import { ChevronDown, Compass } from 'lucide-react-native'; import { ChevronRight } from '../icons/directional.tsx';
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
 import { askCompass, type CompassAnswer } from '../../services/layover.ts';
 import { summarizeCertification } from './layoverReturnFacts.ts';
@@ -41,18 +41,18 @@ interface Props {
  * half-truth about what was consulted.
  */
 const TOOL_LABELS: Record<string, string> = {
-  getLayoverContext: 'your layover',
-  getConnectionState: 'your connection',
-  getTimeWallet: 'your time',
-  getSafeEnvelope: 'your safe window',
-  getReachableExperiences: 'what is reachable',
-  simulatePlan: 'your plan',
-  getReturnContract: 'your return deadline',
-  getAirportState: 'this airport',
-  getCrewCandidates: 'people nearby',
-  requestConstraintClarification: 'what is still unknown',
-  replan: 'a replan',
-  explainDecision: 'how this was decided',
+  getLayoverContext: tr('layover.toolYourLayover'),
+  getConnectionState: tr('layover.toolYourConnection'),
+  getTimeWallet: tr('layover.toolYourTime'),
+  getSafeEnvelope: tr('layover.toolSafeWindow'),
+  getReachableExperiences: tr('layover.toolReachable'),
+  simulatePlan: tr('layover.toolYourPlan'),
+  getReturnContract: tr('layover.toolReturnDeadline'),
+  getAirportState: tr('layover.toolThisAirport'),
+  getCrewCandidates: tr('layover.toolPeopleNearby'),
+  requestConstraintClarification: tr('layover.toolStillUnknown'),
+  replan: tr('layover.toolReplan'),
+  explainDecision: tr('layover.toolHowDecided'),
 };
 
 function toolLabel(name: string): string {
@@ -111,7 +111,7 @@ function SessionCompassCard({ sessionId, timezone, onReplanned }: Props) {
         onPress={() => setOpen((o) => !o)}
       >
         <Compass size={16} color={color.deep} />
-        <Text style={styles.toggleText}>Ask Compass about this layover</Text>
+        <Text style={styles.toggleText}>{tr('layover.askCompassAboutLayover')}</Text>
         {open ? <ChevronDown size={16} color={color.mute} /> : <ChevronRight size={16} color={color.mute} />}
       </Pressable>
 
@@ -130,17 +130,17 @@ function SessionCompassCard({ sessionId, timezone, onReplanned }: Props) {
               ) : null}
               {toolsConsulted.length > 0 ? (
                 <Text style={styles.tools} testID="compass-tools-consulted">
-                  Checked: {toolsConsulted.map(toolLabel).join(' · ')}
+                  {tr('layover.checked', { toolsConsulted: toolsConsulted.map(toolLabel).join(' · ') })}
                 </Text>
               ) : null}
               {answer.boundaryViolations.length > 0 ? (
                 <Text style={styles.violation} testID="compass-boundary-violation">
-                  This answer was corrected against your certified window.
+                  {tr('layover.thisAnswerCorrectedAgainstCertified')}
                 </Text>
               ) : null}
               {cert ? (
                 <Text style={styles.cert} testID="compass-certification">
-                  Computed {fmtClock(cert.computedAt, timezone)} · {cert.versionLine}
+                  {tr('layover.computed', { clock: fmtClock(cert.computedAt, timezone), versionLine: cert.versionLine })}
                 </Text>
               ) : null}
               <LayoverCompassReplanAction key={`${sessionId}:${(answer as CompassAnswer & { replanAction?: { id?: string } }).replanAction?.id ?? ''}`} sessionId={sessionId} action={(answer as CompassAnswer & { replanAction?: unknown }).replanAction} onRechecked={(message) => { setAnswer(null); setReplanNotice(message); onReplanned?.(); }} />
@@ -151,7 +151,7 @@ function SessionCompassCard({ sessionId, timezone, onReplanned }: Props) {
 
           {unavailable ? (
             <Text style={styles.unavailable} testID="compass-unavailable">
-              Compass isn't available for this layover right now.
+              {tr('layover.compassIsntAvailableLayoverRightNow')}
             </Text>
           ) : null}
 
@@ -159,7 +159,7 @@ function SessionCompassCard({ sessionId, timezone, onReplanned }: Props) {
             <TextInput
               testID="compass-input"
               style={styles.input}
-              placeholder="Can I make it to the old town and back?"
+              placeholder={tr('layover.canIMakeOldTownBack')}
               placeholderTextColor={color.faint}
               value={question}
               onChangeText={setQuestion}
@@ -175,7 +175,7 @@ function SessionCompassCard({ sessionId, timezone, onReplanned }: Props) {
             >
               {asking
                 ? <ActivityIndicator size="small" color={color.onInk} />
-                : <Text style={styles.askBtnText}>Ask</Text>}
+                : <Text style={styles.askBtnText}>{tr('layover.ask')}</Text>}
             </Pressable>
           </View>
         </View>
@@ -203,4 +203,4 @@ const styles = StyleSheet.create({
   askBtnDim:  { opacity: 0.4 },
   askBtnText: { ...t.bodyStrong, color: color.onInk },
 });
-import { compassFallbackSentence } from './layoverServedContract.ts';
+import { compassFallbackSentence } from './layoverServedContract.ts'; import { tr } from '../../i18n/index.ts';

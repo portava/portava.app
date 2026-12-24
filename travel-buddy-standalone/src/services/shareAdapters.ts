@@ -55,7 +55,7 @@ import type { Memory } from './memories.ts';
 import type { PassportStampNew } from './passportStamps.ts';
 import type { SharedMoment } from './sharedMoments.ts';
 import type { BuddyProfile } from './rentABuddy.ts';
-import type { CompassRecommendation } from './compass.ts';
+import type { CompassRecommendation } from './compass.ts'; import { codeText, countryName, tr } from '../i18n/index.ts';
 
 // ── The one path map ─────────────────────────────────────────────────────────
 //
@@ -148,11 +148,11 @@ export function toShareablePostcard(
   creator: ShareableEntityCreator | null = null,
 ): ShareableEntity {
   const url = entityUrl('post', card.postId);
-  const where = joinParts(', ', card.locationCity, card.locationCountry);
+  const where = joinParts(', ', card.locationCity, countryName(card.locationCountry ?? ''));
   return {
     entityType: 'postcard',
     entityId: card.id,
-    title: firstText(card.caption, card.locationName, where) ?? 'Postcard',
+    title: firstText(card.caption, card.locationName, where) ?? tr('posts.postcard'),
     subtitle: joinParts(' · ', card.locationName, where),
     description: firstText(card.caption),
     imageUrl: card.mediaUrl ?? null,
@@ -177,11 +177,11 @@ export function toShareableTrip(
   creator: ShareableEntityCreator | null = null,
 ): ShareableEntity {
   const url = entityUrl('trip', trip.id);
-  const where = joinParts(', ', trip.destinationCity, trip.destinationCountry);
+  const where = joinParts(', ', trip.destinationCity, countryName(trip.destinationCountry ?? ''));
   return {
     entityType: 'trip',
     entityId: trip.id,
-    title: firstText(trip.title, where) ?? 'Trip',
+    title: firstText(trip.title, where) ?? tr('posts.trip'),
     subtitle: where,
     description: firstText(trip.tripNotes),
     imageUrl: trip.coverUrl || null,
@@ -209,7 +209,7 @@ export function toShareablePlace(place: CanonicalPlace): ShareableEntity {
   return {
     entityType: 'place',
     entityId: place.id,
-    title: firstText(place.name) ?? 'Place',
+    title: firstText(place.name) ?? tr('posts.place'),
     subtitle: where,
     description: firstText(place.formattedAddress, place.address),
     imageUrl: place.headerImageUrl ?? null,
@@ -233,12 +233,12 @@ export function toShareablePlace(place: CanonicalPlace): ShareableEntity {
  */
 export function toShareableProfile(profile: PublicProfile): ShareableEntity {
   const url = entityUrl('profile', profile.username);
-  const where = joinParts(', ', profile.homeCity, profile.homeCountry);
+  const where = joinParts(', ', profile.homeCity, countryName(profile.homeCountry ?? ''));
   const handle = profile.username ? `@${profile.username}` : null;
   return {
     entityType: 'profile',
     entityId: profile.id,
-    title: firstText(profile.displayName, handle) ?? 'Traveler',
+    title: firstText(profile.displayName, handle) ?? tr('posts.traveler'),
     subtitle: joinParts(' · ', handle, where),
     description: firstText(profile.bio),
     imageUrl: profile.avatarUrl ?? null,
@@ -262,11 +262,11 @@ export function toShareableProfile(profile: PublicProfile): ShareableEntity {
 
 export function toShareableEvent(event: EventSummary): ShareableEntity {
   const url = entityUrl('event', event.id);
-  const where = joinParts(', ', event.city, event.country);
+  const where = joinParts(', ', event.city, countryName(event.country ?? ''));
   return {
     entityType: 'event',
     entityId: event.id,
-    title: firstText(event.title) ?? 'Event',
+    title: firstText(event.title) ?? tr('posts.event'),
     subtitle: joinParts(' · ', event.locationName, where),
     description: firstText(event.description),
     imageUrl: event.coverUrl ?? null,
@@ -292,12 +292,12 @@ export function toShareableEvent(event: EventSummary): ShareableEntity {
 
 export function toShareableMemory(memory: Memory): ShareableEntity {
   const url = entityUrl('memory', memory.id);
-  const where = joinParts(', ', memory.locationCity, memory.locationCountry);
+  const where = joinParts(', ', memory.locationCity, countryName(memory.locationCountry ?? ''));
   const owner = memory.owner ?? null;
   return {
     entityType: 'memory',
     entityId: memory.id,
-    title: firstText(memory.title, memory.caption, where) ?? 'Memory',
+    title: firstText(memory.title, memory.caption, where) ?? tr('posts.memory'),
     subtitle: where,
     description: firstText(memory.caption),
     imageUrl: memory.cover?.mediaType === POST_REFERENCE_MEDIA_TYPE ? null : memory.cover?.mediaUrl ?? null,
@@ -335,17 +335,17 @@ export function toShareableStamp(
   owner: ShareableEntityCreator | null = null,
 ): ShareableEntity {
   const url = entityUrl('stamp', stamp.id);
-  const where = joinParts(', ', stamp.city, stamp.country);
+  const where = joinParts(', ', stamp.city, countryName(stamp.country ?? ''));
   const name = firstText(
     stamp.titleOverride,
     stamp.definition?.name,
     where,
-    stamp.stampType?.replace(/_/g, ' '),
+    stamp.stampType ? codeText(stamp.stampType) : null,
   );
   return {
     entityType: 'stamp',
     entityId: stamp.id,
-    title: name ?? 'Passport stamp',
+    title: name ?? tr('posts.passportStamp'),
     subtitle: where,
     description: firstText(stamp.definition?.description),
     imageUrl: stamp.thumbnailUrl ?? stamp.activeArtworkUrl ?? stamp.definition?.universalArtworkUrl ?? null,
@@ -372,7 +372,7 @@ export function toShareableSharedMoment(
   return {
     entityType: 'shared_moment',
     entityId: moment.id,
-    title: firstText(moment.title) ?? 'Shared moment',
+    title: firstText(moment.title) ?? tr('posts.sharedMoment'),
     subtitle: null,
     description: firstText(moment.description),
     imageUrl: null,
@@ -427,7 +427,7 @@ export function toShareableCompassRecommendation(
   return {
     entityType: 'compass_recommendation',
     entityId: rec.id,
-    title: firstText(rec.title) ?? 'Recommendation',
+    title: firstText(rec.title) ?? tr('posts.recommendation'),
     subtitle: firstText(rec.city, rec.category),
     description: firstText(rec.reason),
     imageUrl: typeof rec.data?.imageUrl === 'string' ? rec.data.imageUrl : null,
@@ -450,11 +450,11 @@ export function toShareableCompassRecommendation(
 
 export function toShareableBuddyProfile(buddy: BuddyProfile): ShareableEntity {
   const url = entityUrl('buddy', buddy.id);
-  const where = joinParts(', ', buddy.city, buddy.country);
+  const where = joinParts(', ', buddy.city, countryName(buddy.country ?? ''));
   return {
     entityType: 'buddy_profile',
     entityId: buddy.id,
-    title: firstText(buddy.displayName, where) ?? 'Buddy',
+    title: firstText(buddy.displayName, where) ?? tr('posts.buddy'),
     subtitle: joinParts(' · ', buddy.tagline, where),
     description: firstText(buddy.bio, buddy.tagline),
     imageUrl: buddy.coverPhotoUrl ?? null,

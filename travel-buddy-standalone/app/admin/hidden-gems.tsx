@@ -34,7 +34,7 @@ import {
   AdminHeader,
   AdminLoading,
   adminStyles as a,
-} from '../../src/components/admin/AdminConsoleParts';
+} from '../../src/components/admin/AdminConsoleParts'; import { formatDate } from '../../src/i18n/index.ts';
 
 type Tab = 'pending' | 'reported';
 type Load<T> = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; rows: T[] };
@@ -121,7 +121,7 @@ export default function AdminHiddenGemsScreen() {
           <View key={g.id} style={a.card} testID={`gem-pending-${g.id}`}>
             <Text style={a.cardTitle}>{g.name}</Text>
             <Text style={a.meta}>{[g.category, place(g)].filter(Boolean).join(' · ')}</Text>
-            <Text style={a.meta}>Submitted {new Date(g.created_at).toLocaleDateString()}{g.sensitivity_level ? ` · sensitivity ${g.sensitivity_level}` : ''}</Text>
+            <Text style={a.meta}>Submitted {formatDate(g.created_at)}{g.sensitivity_level ? ` · sensitivity ${g.sensitivity_level}` : ''}</Text>
             <TextInput
               style={a.input}
               placeholder="Note (optional, kept with the decision)"

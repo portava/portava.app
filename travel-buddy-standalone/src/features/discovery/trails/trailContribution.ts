@@ -1,5 +1,5 @@
 import { canonicalOrigin, CANONICAL_APP_URL } from '../../../constants/canonicalUrl.ts';
-import { sendDiscoveryWrite } from '../shared/discoveryApi.ts';
+import { sendDiscoveryWrite } from '../shared/discoveryApi.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface TrailSource { sourceType: 'post' | 'place' | 'event' | 'route'; sourceId: string }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -34,16 +34,16 @@ export async function contributeToTrail(trailId: string, source: TrailSource, re
   if (answer.state === 'done') {
     if ((answer.data?.attached ?? 0) > 0) return { state: 'added' };
     if ((answer.data?.suggested ?? 0) > 0) return { state: 'suggested' };
-    return { state: 'failed', detail: 'The result could not be confirmed. Please try again.' };
+    return { state: 'failed', detail: tr('gems.theResultCouldNotConfirmedPleaseTry') };
   }
   if (answer.state === 'refused') {
     const reasons: Record<string, string> = {
-      content_refused: 'This item is unavailable or cannot be added to this Trail.',
-      label_cap_refused: 'This item has reached its Trail limit. Try a different item or relationship.',
-      feature_disabled: 'Trail contributions are currently unavailable.',
-      trust_restricted: 'Your account cannot contribute right now. Check your account restrictions.',
+      content_refused: tr('gems.thisItemUnavailableCannotAddedTrail'),
+      label_cap_refused: tr('gems.thisItemHasReachedTrailLimitTry'),
+      feature_disabled: tr('gems.trailContributionsCurrentlyUnavailable'),
+      trust_restricted: tr('gems.yourAccountCannotContributeRightNow'),
     };
-    return { state: 'failed', detail: reasons[answer.reason] ?? 'This contribution was not accepted. Check the item and try again.' };
+    return { state: 'failed', detail: reasons[answer.reason] ?? tr('gems.thisContributionNotAcceptedCheckItem') };
   }
-  return { state: 'failed', detail: 'The contribution could not be confirmed. Please try again.' };
+  return { state: 'failed', detail: tr('gems.theContributionCouldNotConfirmedPlease') };
 }

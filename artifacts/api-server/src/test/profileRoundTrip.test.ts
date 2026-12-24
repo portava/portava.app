@@ -994,7 +994,7 @@ describe("PATCH → GET /api/me/profile round-trip", () => {
       `error code must be conflict or db_error, got: ${JSON.stringify(body)}`,
     );
 
-    // The in-memory row must be unchanged — constraint error must not partially apply
+    assert.equal(body.reason, "username_refused"); // The in-memory row must be unchanged — constraint error must not partially apply
     assert.equal(profiles[0].username, "original_handle",
       "username must remain unchanged when the DB write fails with a constraint violation");
   });
@@ -1156,4 +1156,25 @@ describe("PATCH /me/profile — username 30-day cooldown", () => {
     assert.equal(body.username, "new_handle",
       `Expected updated username in response, got: ${JSON.stringify(body)}`);
   });
+});
+
+describe("PATCH /me/profile — a refused field is named by a code", () => {
+  // The edit screen puts the message next to that field; the sentence itself comes in the reader's language.
+  const cases: [Record<string, string>, string][] = [
+    [{ dateOfBirth: "05/06/1990" }, "date_of_birth_refused"], [{ dateOfBirth: "1990-99-99" }, "date_of_birth_refused"], [{ dateOfBirth: "2999-01-01" }, "date_of_birth_refused"],
+    [{ username: "no spaces!" }, "username_refused"], [{ username: "taken_name" }, "username_refused"],
+  ];
+  for (const [patch, reason] of cases) {
+    it(`${JSON.stringify(patch)} → ${reason}, and nothing is saved`, async () => {
+      const row = (id: string, username: string) => ({ id, name: "T", username, date_of_birth: null, username_updated_at: null }) as unknown as ProfileRow;
+      const profiles = [row(ME, "old_handle"), row("someone-else", "taken_name")];
+      const client = makeClient(profiles);
+      _setTestClient(client, true);
+      _setTestServiceClient(client);
+      const res = await api("/me/profile", { method: "PATCH", body: patch });
+      const body = await res.json() as any;
+      assert.deepEqual([res.status, body.error, body.reason], [400, "invalid_payload", reason], JSON.stringify(body));
+      assert.deepEqual([profiles[0]!.username, profiles[0]!.date_of_birth], ["old_handle", null]);
+    });
+  }
 });

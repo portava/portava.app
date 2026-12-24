@@ -102,7 +102,7 @@ router.get("/countries/:code/essentials", asyncHandler(async (req, res) => {
   if (!iso) { sendError(res, "invalid_payload", "Unrecognized country"); return; }
 
   const essentials = await resolveEssentials(sc, iso);
-  res.json({ essentials, enabled: true }); // essentials null when country not covered (honest unknown)
+  res.json({ essentials: essentials && { ...essentials, disclaimer: tr(requestLocale(req), "tripInfo.emergencyNumbers") }, enabled: true }); // essentials null when country not covered (honest unknown)
 }));
 
 // ── GET /api/trips/:tripId/essentials ────────────────────────────────────────
@@ -155,7 +155,9 @@ router.get("/trips/:tripId/essentials", asyncHandler(async (req, res) => {
     items.push({ country: iso, essentials }); // essentials null = not covered
   }
 
-  res.json({ items, enabled: true, disclaimer: CONFIRM_DISCLAIMER });
+  res.json({ items, enabled: true, disclaimer: tr(requestLocale(req), "tripInfo.emergencyNumbers") });
 }));
 
 export default router;
+
+import { requestLocale, tr } from "../i18n/index.js";

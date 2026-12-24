@@ -14,7 +14,7 @@
  * controlled fake and verify state transitions without a running server.
  */
 
-import type { AdminApiResult } from '../services/adminApi.ts';
+import type { AdminApiResult } from '../services/adminApi.ts'; import { tr } from '../i18n/index.ts';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -157,7 +157,7 @@ export function createGeocodeCacheWarningMachine(
     cityKey: string,
     fields: { country_code: string; country: string; repair_catalog?: boolean },
   ): Promise<AdminApiResult<PutGeocodeCacheResult>> {
-    if (!putFn) return { ok: false, error: 'No PUT function configured' };
+    if (!putFn) return { ok: false, error: tr('discovery.noPutFunctionConfigured') };
     const res = await putFn(cityKey, fields);
     if (!res.ok) return res;
 

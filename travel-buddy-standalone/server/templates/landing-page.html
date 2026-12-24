@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="LANGUAGE_PLACEHOLDER" dir="DIRECTION_PLACEHOLDER">
   <head>
     <title>APP_NAME_PLACEHOLDER</title>
     <meta charset="utf-8" />
@@ -47,7 +47,7 @@
         padding: 24px;
         border: 1px solid #ddd;
         border-radius: 12px;
-        text-align: left;
+        text-align: start;
         background: #fafafa;
       }
       .step-title {
@@ -59,7 +59,7 @@
       }
       .step ol {
         margin: 0;
-        padding-left: 22px;
+        padding-inline-start: 22px;
         font-size: 14px;
         color: #444;
       }
@@ -219,28 +219,28 @@
   <body>
     <div class="wrapper">
       <h1>APP_NAME_PLACEHOLDER</h1>
-      <p class="subtitle">Install the Portava app on your phone</p>
+      <p class="subtitle">{{installOnPhone}}</p>
 
       <div class="steps-container">
         <section class="step" id="ios-card" aria-labelledby="ios-title">
           <h2 class="step-title" id="ios-title">iPhone</h2>
           <ol>
             <li>
-              Install Apple's free TestFlight app.
+              {{installTestFlight}}
               <a
                 class="store-button"
                 href="https://apps.apple.com/app/testflight/id899247664"
                 rel="noopener"
-                >TestFlight on the App Store</a
+                >{{testFlightInStore}}</a
               >
             </li>
             <li>
-              Open your Portava invite.
+              {{openInvite}}
               IOS_INSTALL_PLACEHOLDER
             </li>
-            <li>Tap Install in TestFlight, then open Portava and sign in.</li>
+            <li>{{tapInstall}}</li>
           </ol>
-          <p class="requirement">Needs iOS 15.1 or later.</p>
+          <p class="requirement">{{needsIos}}</p>
         </section>
 
         <section class="step" id="android-card" aria-labelledby="android-title">
@@ -249,14 +249,14 @@
         </section>
 
         <section class="step qr-section" id="qr-card" aria-labelledby="qr-title">
-          <h2 class="step-title" id="qr-title">On a computer?</h2>
+          <h2 class="step-title" id="qr-title">{{onComputer}}</h2>
           <p class="step-description">
-            Scan this with your phone's camera to open this page there.
+            {{scan}}
           </p>
           <div class="qr-code">
             <img
               src="ASSET_PREFIX_PLACEHOLDER/qr-code.png"
-              alt="QR code that opens this page on your phone"
+              alt="{{qrAlt}}"
               width="400"
               height="400"
             />
@@ -265,9 +265,9 @@
       </div>
 
       <p class="note">
-        Portava doesn't run in Expo Go. Install the Portava app above instead.
+        {{notExpoGo}}
       </p>
-      <p class="note"><a href="ASSET_PREFIX_PLACEHOLDER/privacy">Privacy policy</a></p>
+      <p class="note"><a href="ASSET_PREFIX_PLACEHOLDER/privacy">{{privacyPolicy}}</a></p>
     </div>
 
     <script src="ASSET_PREFIX_PLACEHOLDER/landing-page.js" defer></script>

@@ -1,6 +1,6 @@
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
 import { messagingOwnerToken, type MessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
-import { sendSharedReference, type SharedCardSend } from '../sharing/sendSharedCard.ts'; import type { ShareAttempts } from '../sharing/shareAttempts.ts';
+import { sendSharedReference, type SharedCardSend } from '../sharing/sendSharedCard.ts'; import type { ShareAttempts } from '../sharing/shareAttempts.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface PortavaTripIntent {
   readonly generation: number;
@@ -15,8 +15,8 @@ type Failure = { ok: false; reason: 'stale' | 'unavailable'; message: string };
 export type TripChoicesResult = { ok: true; trips: OwnedTripChoice[] } | Failure;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const STALE: Failure = { ok: false, reason: 'stale', message: 'This sharing session changed. Close the picker and reopen it.' };
-const UNAVAILABLE: Failure = { ok: false, reason: 'unavailable', message: 'Your trips could not be loaded. Please try again.' };
+const STALE: Failure = { ok: false, reason: 'stale', message: tr('telegraph.thisSharingSessionChangedClosePicker') };
+const UNAVAILABLE: Failure = { ok: false, reason: 'unavailable', message: tr('telegraph.yourTripsCouldNotLoadedPleaseTry') };
 
 function current(intent: PortavaTripIntent): boolean {
   return !intent.signal.aborted && intent.owner.isCurrent() && intent.isCurrent();
@@ -57,7 +57,7 @@ export async function loadOwnedTripChoices(intent: PortavaTripIntent): Promise<T
     if (!record(row) || typeof row.ownerId !== 'string') return UNAVAILABLE;
     if (row.ownerId !== intent.owner.ownerId) continue;
     if (typeof row.id !== 'string' || !UUID.test(row.id) || typeof row.title !== 'string') return UNAVAILABLE;
-    trips.set(row.id, { id: row.id, title: row.title.trim() || 'Untitled trip' });
+    trips.set(row.id, { id: row.id, title: row.title.trim() || tr('telegraph.untitledTrip') });
   }
   return { ok: true, trips: [...trips.values()] };
 }
@@ -69,10 +69,10 @@ export async function loadOwnedTripChoices(intent: PortavaTripIntent): Promise<T
  */
 export async function shareOwnedTripReference(intent: PortavaTripIntent, tripId: string, attempts: ShareAttempts): Promise<SharedCardSend> {
   if (!current(intent)) return { state: 'ended' };
-  if (!UUID.test(intent.threadId) || !UUID.test(tripId)) return { state: 'refused', title: 'Could not send', message: 'This trip could not be shared.' };
+  if (!UUID.test(intent.threadId) || !UUID.test(tripId)) return { state: 'refused', title: tr('telegraph.couldNotSend'), message: tr('telegraph.thisTripCouldNotShared') };
   const attempt = attempts.of(intent.threadId, 'TRIP', tripId, null);
   // The picker was closed and opened again while the first request was on its way.
-  if (attempt.sending) return { state: 'refused', title: 'Still sending', message: 'This trip is already on its way. Look in the chat in a moment.' };
+  if (attempt.sending) return { state: 'refused', title: tr('telegraph.stillSending'), message: tr('telegraph.thisTripAlreadyWayLookChatMoment') };
   attempt.sending = true;
   try {
     return await sendSharedReference(intent.threadId, { objectType: 'TRIP', objectId: tripId }, null, attempts);

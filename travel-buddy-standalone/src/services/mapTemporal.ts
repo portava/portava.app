@@ -28,7 +28,7 @@ import { isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
 import type { MapObject, MapObjectKind } from '../types/mapObjects.ts';
 import { temporalQueryParams, type TimeOffset, type TemporalMode } from '../features/map/time/timeMachine.ts';
-import type { MapBbox } from './mapProjection.ts';
+import type { MapBbox } from './mapProjection.ts'; import { tr } from '../i18n/index.ts';
 
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -115,7 +115,7 @@ export async function fetchMapTemporal(opts: FetchTemporalOptions): Promise<MapT
     return { ok: true, data: disabledEnvelope() };
   }
   const token = await freshApiToken();
-  if (!token) return { ok: false, error: 'Not authenticated' };
+  if (!token) return { ok: false, error: tr('map.notAuthenticated') };
 
   const { west, south, east, north } = opts.bbox;
   const params = new URLSearchParams({
@@ -135,7 +135,7 @@ export async function fetchMapTemporal(opts: FetchTemporalOptions): Promise<MapT
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, error: (body as { message?: string }).message ?? `Request failed (${res.status})` };
+      return { ok: false, error: (body as { message?: string }).message ?? tr('map.requestFailed', { status: res.status }) };
     }
     const body = (await res.json()) as Partial<MapTemporalEnvelope>;
     return {
@@ -152,6 +152,6 @@ export async function fetchMapTemporal(opts: FetchTemporalOptions): Promise<MapT
     };
   } catch (err) {
     if ((err as { name?: string })?.name === 'AbortError') return { ok: false, error: 'aborted' };
-    return { ok: false, error: (err as { message?: string })?.message ?? 'Network error' };
+    return { ok: false, error: (err as { message?: string })?.message ?? tr('common.networkError') };
   }
 }

@@ -2,12 +2,12 @@ import React from 'react';
 import { Pressable, StyleSheet, Text } from 'react-native';
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
 import type { SafeReturnSession } from '../../services/safeReturn.ts';
-import { layoverRule, SAFE } from './timerLayover.ts';
+import { layoverRule, SAFE } from './timerLayover.ts'; import { tr } from '../../i18n/index.ts';
 
 const WORDS = {
-  live: 'This timer belongs to your layover. It ends at your return time to the airport, so it cannot be extended.',
-  over: `This timer belongs to a layover that is over, so it cannot be extended. Press "${SAFE}" to close it.`,
-  unknown: 'This timer cannot be extended here until we have checked whether it belongs to a layover.',
+  live: tr('layover.thisTimerBelongsLayoverEndsReturnTime'),
+  over: tr('layover.thisTimerBelongsLayoverOverSoCannot', { safe: SAFE }),
+  unknown: tr('layover.thisTimerCannotExtendedHereUntilWe'),
 };
 
 /** Why a timer offers no extension, and the way to its layover. Nothing for an ordinary timer. */
@@ -21,7 +21,7 @@ export function LayoverNote({ session, disabled, onOpenLayover }: {
       <Text style={styles.line} accessibilityLiveRegion="polite">{WORDS[rule]}</Text>
       {rule === 'live' ? (
         <Pressable accessibilityRole="button" disabled={disabled} style={styles.button} onPress={() => onOpenLayover(`/layover/${encodeURIComponent(session.layover!.id)}`)}>
-          <Text style={styles.buttonText}>Open your layover</Text>
+          <Text style={styles.buttonText}>{tr('layover.openYourLayover')}</Text>
         </Pressable>
       ) : null}
     </>

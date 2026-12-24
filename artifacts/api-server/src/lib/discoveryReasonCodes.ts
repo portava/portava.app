@@ -233,23 +233,23 @@ export function reasonCodesFromSignals(signalKeys: readonly string[]): Discovery
  * Plain language for a code. Null for a code with no producer — a string there
  * would be a claim nothing backs.
  */
-const PLAIN_LANGUAGE: Readonly<Partial<Record<DiscoveryReasonCode, string>>> = {
+const PLAIN_LANGUAGE: Readonly<Partial<Record<DiscoveryReasonCode, MessageKey>>> = {
   // Names no Trail. `01` §11's own examples interpolate ("Frequently added to
   // Tokyo trips"), and the fixed-text rule in this module's header applies here
   // too: which Trails a viewer follows is their own social context, and a
   // shared screen rendering "Because you follow Bangkok After Dark" discloses
   // it. The bounded fact — that a followed Trail is why — is said without it.
-  trail_affinity:   "From a trail you follow.",
-  nearby_now:       "In this area.",  // §76 (A03): the claim every LOCATION signal supports (none measures the viewer); the served text is nearbyNowText(signals)
-  trending_local:   "Picking up locally this week.",
-  creator_affinity: "From travelers whose posts you follow.",
-  exploration:      "Newer here, and worth a look.",
-  saved_similar:    "Because you saved similar places.", trip_match: "Fits your trip.", // §78: fixed text — names no destination, date or companion; true under way and upcoming alike
-  social_context:   "Fits how you like to travel with others.", season_match: "What people here do at this time of year.", // season_match: fixed text, names no month or category (§47)
+  trail_affinity:   "discovery.reasonTrail",
+  nearby_now:       "discovery.nearby",  // §76 (A03): the claim every LOCATION signal supports (none measures the viewer); the served text is nearbyNowText(signals)
+  trending_local:   "discovery.reasonTrending",
+  creator_affinity: "discovery.reasonCreator",
+  exploration:      "discovery.reasonExploration",
+  saved_similar:    "discovery.reasonSavedSimilar", trip_match: "discovery.reasonTripMatch", // §78: fixed text — names no destination, date or companion; true under way and upcoming alike
+  social_context:   "discovery.reasonSocial", season_match: "discovery.reasonSeason", // season_match: fixed text, names no month or category (§47)
 };
 
-export function explainReasonCode(code: DiscoveryReasonCode): string | null {
-  return PLAIN_LANGUAGE[code] ?? null;
+export function explainReasonCode(code: DiscoveryReasonCode, locale: ServerLocale = "en"): string | null {
+  const key = PLAIN_LANGUAGE[code]; return key ? tr(locale, key) : null;
 }
 
 export interface DiscoveryReason {
@@ -264,10 +264,10 @@ export interface DiscoveryReason {
  * A code whose plain language is missing is dropped rather than emitted bare,
  * so a caller can render `reasons` directly without a second null check.
  */
-export function explainReasons(signalKeys: readonly string[]): DiscoveryReason[] {
+export function explainReasons(signalKeys: readonly string[], locale: ServerLocale = "en"): DiscoveryReason[] {
   const out: DiscoveryReason[] = [];
   for (const code of reasonCodesFromSignals(signalKeys)) {
-    const text = code === "nearby_now" ? nearbyNowText(signalKeys) : explainReasonCode(code);  // §68 (A03): what FIRED decides the claim
+    const text = code === "nearby_now" ? nearbyNowText(signalKeys, locale) : explainReasonCode(code, locale);  // §68 (A03): what FIRED decides the claim
     if (text) out.push({ code, text });
   }
   return out;
@@ -340,10 +340,10 @@ export const NEARBY_NOW_SIGNAL_FAMILY: Readonly<Record<string, "location" | "ope
 };
 
 const NEARBY_NOW_TEXT = {
-  locationAndOpen: "In this area, and open now per its listed hours (estimate).",
-  location:        "In this area.",
-  open:            "Open now, per its listed hours (estimate).", // lead ruling D-67: open_now is a listed-hours estimate, never a live check
-  timing:          "You can still make it or join in.",
+  locationAndOpen: "discovery.nearbyAndOpen",
+  location:        "discovery.nearby",
+  open:            "discovery.openNow", // lead ruling D-67: open_now is a listed-hours estimate, never a live check
+  timing:          "discovery.stillInTime",
 } as const;
 
 /**
@@ -353,7 +353,7 @@ const NEARBY_NOW_TEXT = {
  * NO claim; if nothing with a family fired, the code carries no sentence and
  * `explainReasons` drops it rather than serve an unbacked one.
  */
-export function nearbyNowText(signalKeys: readonly string[]): string | null {
+export function nearbyNowText(signalKeys: readonly string[], locale: ServerLocale = "en"): string | null {
   let location = false, open = false, timing = false;
   for (const k of signalKeys) {
     if (reasonCodeForSignal(k) !== "nearby_now") continue;
@@ -362,10 +362,10 @@ export function nearbyNowText(signalKeys: readonly string[]): string | null {
     else if (family === "open") open = true;
     else if (family === "timing") timing = true;
   }
-  if (location && open) return NEARBY_NOW_TEXT.locationAndOpen;
-  if (location) return NEARBY_NOW_TEXT.location;
-  if (open) return NEARBY_NOW_TEXT.open;
-  if (timing) return NEARBY_NOW_TEXT.timing;
+  if (location && open) return tr(locale, NEARBY_NOW_TEXT.locationAndOpen);
+  if (location) return tr(locale, NEARBY_NOW_TEXT.location);
+  if (open) return tr(locale, NEARBY_NOW_TEXT.open);
+  if (timing) return tr(locale, NEARBY_NOW_TEXT.timing);
   return null;
 }
 
@@ -373,3 +373,5 @@ export function nearbyNowText(signalKeys: readonly string[]): string | null {
 export function _nearbyNowKeysForTest(): string[] {
   return Object.keys(SIGNAL_TO_CODE).filter((k) => SIGNAL_TO_CODE[k] === "nearby_now");
 }
+
+import { tr, type MessageKey, type ServerLocale } from "../i18n/index.js";

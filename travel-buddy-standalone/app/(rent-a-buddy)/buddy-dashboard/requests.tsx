@@ -4,8 +4,8 @@ import {
   TextInput, Modal, RefreshControl, ScrollView, AppState,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Star, X, Check, Edit2, AlertCircle } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
+import { Star, X, Check, Edit2, AlertCircle } from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
 import { GlobalPlacePicker } from '../../../src/components/selectors/GlobalPlacePicker';
 import { KeyboardSafeView } from '../../../src/components/ui/KeyboardSafeView';
 import type { Place } from '../../../src/lib/location/placeTypes';
@@ -19,16 +19,16 @@ import { formatISODay, toISODate, fromISODate } from '../../../src/lib/dateTime/
 import { color, space, radius, type as t, icon, avatar, dot } from '../../../src/theme/tokens';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyBooking } from '../../../src/services/rentABuddy';
-import { bookingErrorCopy, changeNotice, findLate, noReply } from '../../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../../src/lib/refreshFailure'; import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
+import { bookingErrorCopy, changeNotice, findLate, noReply } from '../../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../../src/lib/refreshFailure'; import { StaleNote } from '../../../src/components/rentabuddy/StaleNote'; import { asTyped, codeText, formatDate, formatSpan, formatStoredClock, formatUsd, parseTypedNumber, tr } from '../../../src/i18n/index.ts';
 
-const DECLINE_REASONS = [
-  'Unavailable on this date',
-  'Category not a match',
-  'Location too far',
-  'Group size too large',
-  'Not enough notice',
-  'Other',
-];
+const DECLINE_REASONS = { // what is sent: what the Buddy reads
+  'Unavailable on this date': tr('buddyHost.declineUnavailable'),
+  'Category not a match': tr('buddyHost.declineCategory'),
+  'Location too far': tr('buddyHost.declineTooFar'),
+  'Group size too large': tr('buddyHost.declineGroupTooLarge'),
+  'Not enough notice': tr('buddyHost.declineShortNotice'),
+  Other: tr('buddyHost.reasonOther'),
+};
 
 // ── Decline sheet ─────────────────────────────────────────────────────────────
 
@@ -46,14 +46,14 @@ function DeclineSheet({
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <View style={[modal.wrap, { paddingBottom: insets.bottom + space.lg }]}>
         <View style={modal.header}>
-          <Text style={modal.title}>Decline booking</Text>
+          <Text style={modal.title}>{tr('buddyHost.declineBooking')}</Text>
           <Pressable onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
             <X size={20} color={color.mute} />
           </Pressable>
         </View>
         <KeyboardSafeView offset={insets.top}>
-          <Text style={modal.sub}>Help us improve by sharing why you're declining.</Text>
-          {DECLINE_REASONS.map((r) => (
+          <Text style={modal.sub}>{tr('buddyHost.helpUsImproveSharingWhyYoureDeclining')}</Text>
+          {Object.entries(DECLINE_REASONS).map(([r, shown]) => (
             <Pressable
               key={r}
               style={modal.option}
@@ -62,7 +62,7 @@ function DeclineSheet({
               <View style={[modal.radio, reason === r && modal.radioOn]}>
                 {reason === r && <View style={modal.radioDot} />}
               </View>
-              <Text style={[modal.optionText, reason === r && modal.optionActive]}>{r}</Text>
+              <Text style={[modal.optionText, reason === r && modal.optionActive]}>{shown}</Text>
             </Pressable>
           ))}
           {reason === 'Other' && (
@@ -70,13 +70,13 @@ function DeclineSheet({
               style={modal.input}
               value={custom}
               onChangeText={setCustom}
-              placeholder="Tell us more (optional)…"
+              placeholder={tr('buddyHost.tellUsMoreOptional')}
               placeholderTextColor={color.haze}
               multiline
             />
           )}
           <TravelButton
-            label={reason ? 'Decline request' : 'Select a reason'}
+            label={reason ? tr('buddyHost.declineRequest') : tr('buddyHost.selectAReason')}
             variant={reason ? 'secondary' : 'ghost'}
             full
             onPress={() => {
@@ -108,7 +108,7 @@ function SuggestSheet({
 }) {
   'use no memo'; const [date, setDate] = useState(typed?.proposedDate ?? booking.bookingDate.slice(0, 10));
   const [time, setTime] = useState(typed?.proposedTime ?? booking.startTime ?? '');
-  const [duration, setDuration] = useState(String(typed?.proposedDurationH ?? booking.durationH));
+  const [duration, setDuration] = useState(asTyped(typed?.proposedDurationH ?? booking.durationH));
   const [location, setLocation] = useState(typed?.proposedLocation ?? booking.city);
   const [locationPickerOpen, setLocationPickerOpen] = useState(false);
   const [datePickerOpen, setDatePickerOpen] = useState(false);
@@ -140,7 +140,7 @@ function SuggestSheet({
 
   const dateLabel = (() => {
     const d = fromISODate(date);
-    return d ? d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) : date;
+    return d ? formatDate(d, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) : date;
   })();
 
   function canSend() {
@@ -151,18 +151,18 @@ function SuggestSheet({
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <View style={[modal.wrap, { paddingBottom: insets.bottom + space.lg }]}>
         <View style={modal.header}>
-          <Text style={modal.title}>Suggest changes</Text>
+          <Text style={modal.title}>{tr('buddyHost.suggestChanges')}</Text>
           <Pressable onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
             <X size={20} color={color.mute} />
           </Pressable>
         </View>
         <KeyboardSafeView offset={insets.top}>
-          <Text style={modal.sub}>Propose alternative details. The traveller can accept or decline your suggestion.</Text>
+          <Text style={modal.sub}>{tr('buddyHost.proposeAlternativeDetailsTravellerCan')}</Text>
 
-          <Text style={modal.fieldLabel}>Proposed date</Text>
+          <Text style={modal.fieldLabel}>{tr('buddyHost.proposedDate')}</Text>
           <Pressable onPress={() => setDatePickerOpen(true)}>
             <Text style={[modal.input, { marginBottom: space.lg }, !date && { color: color.haze }]} numberOfLines={1}>
-              {date ? dateLabel : 'Select date'}
+              {date ? dateLabel : tr('buddyHost.selectDate')}
             </Text>
           </Pressable>
           <GlobalCalendarPicker
@@ -170,63 +170,63 @@ function SuggestSheet({
             mode="single"
             value={date || null}
             minDate={toISODate(new Date())}
-            title="Proposed date"
+            title={tr('buddyHost.proposedDate')}
             disabledDates={blockedDates}
-            disabledDatesNote="Crossed-out dates are blocked in your availability."
+            disabledDatesNote={tr('buddyHost.crossedOutDatesBlockedAvailability')}
             onConfirm={(v) => { setDate(v ?? ''); setDatePickerOpen(false); }}
             onCancel={() => setDatePickerOpen(false)}
           />
 
           <View style={{ flexDirection: 'row', gap: space.sm, marginBottom: space.lg }}>
             <View style={{ flex: 1 }}>
-              <Text style={modal.fieldLabel}>Start time</Text>
+              <Text style={modal.fieldLabel}>{tr('buddyHost.startTime')}</Text>
               <DatePickerField
                 mode="time"
                 value={time ? new Date(`1970-01-01T${time.length === 5 ? time : time.slice(0,5)}:00`) : null}
                 onChange={(d) => setTime(`${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`)}
-                placeholder="Select start time"
+                placeholder={tr('buddyHost.selectStartTime')}
               />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={modal.fieldLabel}>Duration (hours)</Text>
+              <Text style={modal.fieldLabel}>{tr('buddyHost.durationHours')}</Text>
               <TextInput
                 style={modal.input}
                 value={duration}
                 onChangeText={setDuration}
-                placeholder="e.g. 3"
+                placeholder={tr('buddyHost.forExample', { value: 3 })}
                 placeholderTextColor={color.haze}
                 keyboardType="numeric"
               />
             </View>
           </View>
 
-          <Text style={modal.fieldLabel}>Meetup location</Text>
+          <Text style={modal.fieldLabel}>{tr('buddyHost.meetupLocation')}</Text>
           <Pressable onPress={() => setLocationPickerOpen(true)}>
             <Text style={[modal.input, { marginBottom: space.lg }, !location && { color: color.haze }]} numberOfLines={1}>
-              {location || 'City or specific spot'}
+              {location || tr('buddyHost.cityOrSpecificSpot')}
             </Text>
           </Pressable>
           <GlobalPlacePicker
             visible={locationPickerOpen}
             onClose={() => setLocationPickerOpen(false)}
             onSelect={(place: Place) => setLocation(place.city && place.type !== 'city' ? `${place.name}, ${place.city}` : (place.city ?? place.name))}
-            title="Meetup location"
-            placeholder="City, venue or landmark…"
+            title={tr('buddyHost.meetupLocation')}
+            placeholder={tr('buddyHost.cityVenueOrLandmark')}
             usedFor="buddy_meetup_location"
           />
 
-          <Text style={modal.fieldLabel}>Message to traveller</Text>
+          <Text style={modal.fieldLabel}>{tr('buddyHost.messageToTraveller')}</Text>
           <TextInput
             style={[modal.input, modal.multiline, { marginBottom: space.lg }]}
             value={message}
             onChangeText={setMessage}
-            placeholder="Explain the suggested change…"
+            placeholder={tr('buddyHost.explainTheSuggestedChange')}
             placeholderTextColor={color.haze}
             multiline
           />
 
           <TravelButton
-            label={canSend() ? 'Send suggestion' : 'Enter a date to continue'}
+            label={canSend() ? tr('buddyHost.sendSuggestion') : tr('buddyHost.enterDateContinue')}
             variant={canSend() ? 'primary' : 'ghost'}
             full
             onPress={() => {
@@ -234,7 +234,7 @@ function SuggestSheet({
               onConfirm({
                 proposedDate: date,
                 proposedTime: time || undefined,
-                proposedDurationH: parseFloat(duration) || undefined,
+                proposedDurationH: parseTypedNumber(duration) || undefined,
                 proposedLocation: location || undefined,
                 message: message || undefined,
               });
@@ -248,7 +248,7 @@ function SuggestSheet({
 
 // ── Request card ──────────────────────────────────────────────────────────────
 
-const requestDay = (booking: BuddyBooking) => formatISODay(booking.bookingDate, 'en-US', { weekday: 'long', month: 'short', day: 'numeric' });
+const requestDay = (booking: BuddyBooking) => formatISODay(booking.bookingDate, { weekday: 'long', month: 'short', day: 'numeric' });
 
 function RequestCard({
   booking,
@@ -277,25 +277,25 @@ function RequestCard({
           <Text style={rc.avatarText}>{(booking.travelerId ?? '??').slice(0, 2).toUpperCase()}</Text>
         </View>
         <View style={{ flex: 1 }}>
-          <Text style={rc.travelerName}>Traveller</Text>
+          <Text style={rc.travelerName}>{tr('buddyHost.traveller')}</Text>
           <View style={rc.trustRow}>
             <Star size={12} color={color.warn} fill={color.warn} />
-            <Text style={rc.trustScore}>Trust Score visible after approval</Text>
+            <Text style={rc.trustScore}>{tr('buddyHost.trustScoreVisibleAfterApproval')}</Text>
           </View>
         </View>
         <View style={[rc.pill, { backgroundColor: '#EEF6FF' }]}>
-          <Text style={[rc.pillText, { color: color.deep }]}>{booking.category.toUpperCase()}</Text>
+          <Text style={[rc.pillText, { color: color.deep }]}>{codeText(booking.category).toUpperCase()}</Text>
         </View>
       </View>
 
       {/* Details grid */}
       <View style={rc.details}>
         {[
-          { label: 'Date', value: dateStr },
-          { label: 'Duration', value: `${booking.durationH}h` },
-          { label: 'Group size', value: `${booking.groupSize} ${booking.groupSize === 1 ? 'person' : 'people'}` },
-          { label: 'Location', value: booking.meetingPlace ?? booking.city },
-          ...(booking.startTime ? [{ label: 'Start time', value: booking.startTime }] : []),
+          { label: tr('buddyHost.date'), value: dateStr },
+          { label: tr('buddyHost.duration'), value: formatSpan(booking.durationH, 'hour') },
+          { label: tr('buddyHost.groupSize'), value: tr('buddyHost.people', { count: booking.groupSize }) },
+          { label: tr('buddyHost.location'), value: booking.meetingPlace ?? booking.city },
+          ...(booking.startTime ? [{ label: tr('buddyHost.startTime'), value: formatStoredClock(booking.startTime) }] : []),
         ].map(({ label, value }) => (
           <View key={label} style={rc.detailRow}>
             <Text style={rc.detailLabel}>{label}</Text>
@@ -309,7 +309,7 @@ function RequestCard({
         <View style={rc.cashBanner}>
           <AlertCircle size={14} color={color.warn} />
           <Text style={rc.cashText}>
-            Cash balance due: ${cashBalanceDue.toFixed(2)} — collect in person
+            {tr('buddyHost.cashBalanceDueCollectPerson', { usd: formatUsd(cashBalanceDue.toFixed(2)) })}
           </Text>
         </View>
       )}
@@ -317,42 +317,42 @@ function RequestCard({
       {/* Safety preferences summary */}
       <View style={rc.safetyRow}>
         <AlertCircle size={12} color={color.deep} />
-        <Text style={rc.safetyText}>Non-dating policy applies · Traveller has read safety guidelines</Text>
+        <Text style={rc.safetyText}>{tr('buddyHost.nonDatingPolicyAppliesTravellerHasRead')}</Text>
       </View>
 
       {/* Earnings estimate */}
       <View style={rc.totalRow}>
-        <Text style={rc.totalLabel}>You earn (estimated)</Text>
-        <Text style={rc.totalValue}>${(booking.totalUsd * 0.9).toFixed(2)}</Text>
+        <Text style={rc.totalLabel}>{tr('buddyHost.youEarnEstimated')}</Text>
+        <Text style={rc.totalValue}>{formatUsd((booking.totalUsd * 0.9).toFixed(2))}</Text>
       </View>
 
       {/* Traveller notes */}
       {booking.notes ? (
         <View style={rc.notesWrap}>
-          <Text style={rc.notesLabel}>TRAVELLER NOTES</Text>
+          <Text style={rc.notesLabel}>{tr('buddyHost.travellerNotes')}</Text>
           <Text style={rc.notesBody}>{booking.notes}</Text>
         </View>
       ) : null}
 
-      {looking && <Text accessibilityRole="alert" style={rc.notesBody}>Portava did not answer. Checking whether your suggestion was sent. This can take a moment…</Text>}
+      {looking && <Text accessibilityRole="alert" style={rc.notesBody}>{tr('buddyHost.portavaDidNotAnswerCheckingWhetherSuggestion')}</Text>}
 
       {/* Actions */}
       <View style={rc.actions}>
         <TravelButton
-          label="Decline"
+          label={tr('common.decline')}
           variant="secondary"
           onPress={() => onDecline(booking.id)}
           full disabled={shut}
         />
         {!booking.quoteVersion && <TravelButton
-          label="Suggest changes"
+          label={tr('buddyHost.suggestChanges')}
           variant="ghost"
           onPress={() => onSuggest(booking)}
           full disabled={shut}
           icon={<Edit2 size={13} color={color.ink} />}
         />}
         <TravelButton
-          label="Accept"
+          label={tr('common.accept')}
           variant="primary"
           onPress={() => onAccept(booking.id)}
           full disabled={shut}
@@ -379,7 +379,7 @@ function awaitingAnswer(r: BuddyBooking, nowMs: number): boolean {
 
 /** Server refusals meaning the request is no longer waiting, not that the answer failed. */
 const NO_LONGER_WAITING = new Set(['request_expired', 'stale_appointment_quote', 'invalid_transition', 'not_found']);
-const NO_LONGER_WAITING_COPY = 'This request is no longer waiting for your answer.';
+const NO_LONGER_WAITING_COPY = tr('buddyHost.thisRequestNoLongerWaitingAnswer');
 
 // ── Screen ────────────────────────────────────────────────────────────────────
 
@@ -410,7 +410,7 @@ export default function BuddyRequests() {
     if (res.ok) {
       setRequests(res.data.requests.filter((r) => awaitingAnswer(r, Date.now()))); // both waiting statuses (rebook writes pending), still inside their answer window
     } else if (!loaded.current || !isTemporaryFailure(res)) { // without an answer the requests that were read stay
-      setError(bookingErrorCopy(res.error, 'Please try again.'));
+      setError(bookingErrorCopy(res.error, tr('common.pleaseTryAgain')));
     }
   }, []);
 
@@ -427,7 +427,7 @@ export default function BuddyRequests() {
   // A request that closed while it was on screen: take it off, say so, re-read.
   const dropClosed = useCallback((id: string) => {
     setRequests((prev) => prev.filter((r) => r.id !== id));
-    Alert.alert('Request closed', NO_LONGER_WAITING_COPY);
+    Alert.alert(tr('buddyHost.requestClosed'), NO_LONGER_WAITING_COPY);
     void load(true);
   }, [load]);
 
@@ -440,7 +440,7 @@ export default function BuddyRequests() {
     if (!target || loading || error) return;
     declineArrival.current = null;
     if (requests.some((r) => r.id === target)) setDeclineId(target);
-    else Alert.alert('Request not found', 'This request is no longer waiting for your answer.');
+    else Alert.alert(tr('buddyHost.requestNotFound'), tr('buddyHost.thisRequestNoLongerWaitingAnswer'));
   }, [loading, error, requests]);
 
   const onRefresh = useCallback(async () => {
@@ -461,12 +461,12 @@ export default function BuddyRequests() {
       if (!res.ok) {
         if (NO_LONGER_WAITING.has(res.error)) { dropClosed(id); return; }
         if (noReply(res)) await load(true); // the server takes one answer only
-        Alert.alert(...changeNotice(res, 'Error', 'Could not accept booking.', WAITING_IF_LISTED));
+        Alert.alert(...changeNotice(res, tr('common.error'), tr('buddyHost.couldNotAcceptBooking'), WAITING_IF_LISTED));
         return;
       }
       setRequests((prev) => prev.filter((r) => r.id !== id));
-      if (booking?.quoteVersion) Alert.alert('Offer accepted', 'The traveler can now confirm this appointment.');
-      else Alert.alert('Booking accepted!', 'The traveller has been notified. Check upcoming bookings in your dashboard.');
+      if (booking?.quoteVersion) Alert.alert(tr('buddyHost.offerAccepted'), tr('buddyHost.theTravelerCanNowConfirmAppointment'));
+      else Alert.alert(tr('buddyHost.bookingAccepted'), tr('buddyHost.theTravellerHasBeenNotifiedCheckUpcoming'));
     } finally {
       actingLockRef.current = false;
       setActing(null);
@@ -487,7 +487,7 @@ export default function BuddyRequests() {
       if (!res.ok) {
         if (NO_LONGER_WAITING.has(res.error)) { dropClosed(id); return; }
         if (noReply(res)) await load(true);
-        Alert.alert(...changeNotice(res, 'Error', 'Could not decline booking.', WAITING_IF_LISTED));
+        Alert.alert(...changeNotice(res, tr('common.error'), tr('buddyHost.couldNotDeclineBooking'), WAITING_IF_LISTED));
         return;
       }
       setRequests((prev) => prev.filter((r) => r.id !== id));
@@ -505,28 +505,28 @@ export default function BuddyRequests() {
     const found = await findLate(async () => { const res = await rentABuddy.getBookingChangeRequests(id); return res.ok ? rentABuddy.sentSuggestion(res, last.payload, last.at) : undefined; }, last.gaveUpAt);
     setLooking((ids) => ids.filter((one) => one !== id));
     const keep = () => { unsure.current.delete(id); unsent.current.set(id, last.payload); };
-    const which = `the request for ${requestDay(booking)}${booking.startTime ? ` at ${booking.startTime.slice(0, 5)}` : ''}`;
-    const later = `Send or close this form first, then press “Suggest changes” on ${which}. If you close the form, what you typed in it is lost.`, kept = `That suggestion is kept. ${later}`;
-    const reopen = () => { keep(); if (formOpen.current) Alert.alert('Another form is open', kept); else setSuggestBooking(booking); };
-    if (found === undefined) { Alert.alert('No reply yet', 'Your suggestion may or may not have been sent, and that could not be checked. Try again to check it.'); return; }
+    const day = requestDay(booking), which = booking.startTime ? tr('buddyHost.theRequestForAt', { day, time: formatStoredClock(booking.startTime.slice(0, 5)) }) : tr('buddyHost.theRequestFor', { day });
+    const later = tr('buddyHost.sendCloseFormFirstThenPressSuggest', { which }), kept = tr('buddyHost.thatSuggestionIsKept', { later });
+    const reopen = () => { keep(); if (formOpen.current) Alert.alert(tr('buddyHost.anotherFormIsOpen'), kept); else setSuggestBooking(booking); };
+    if (found === undefined) { Alert.alert(tr('buddyHost.noReplyYet'), tr('buddyHost.yourSuggestionMayMayNotHaveBeen')); return; }
     if (typeof found === 'string') {
       unsure.current.delete(id);
       setRequests((prev) => prev.filter((r) => r.id !== id));
-      Alert.alert('Suggestion sent', 'The traveller has been notified of your proposed changes.');
+      Alert.alert(tr('buddyHost.suggestionSent'), tr('buddyHost.theTravellerHasBeenNotifiedProposed'));
       return;
     }
     if (found) {
-      if (here.current && formOpen.current) { Alert.alert('Not known yet', `Portava did not answer. It has a suggestion of yours for a request, but that may be an earlier one. ${later}`); return; }
-      Alert.alert('Not known yet', 'Portava did not answer. It has a suggestion of yours for this request, but that may be an earlier one. Open the booking and look before you send another.', [
-        { text: 'Not now', style: 'cancel' },
-        { text: 'Open booking', onPress: () => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id } }) },
-        ...(here.current ? [{ text: 'Send another', onPress: reopen }] : []),
+      if (here.current && formOpen.current) { Alert.alert(tr('buddyHost.notKnownYet'), tr('buddyHost.portavaDidNotAnswerHasSuggestionYours', { later })); return; }
+      Alert.alert(tr('buddyHost.notKnownYet'), tr('buddyHost.portavaDidNotAnswerHasSuggestionYours2'), [
+        { text: tr('common.notNow'), style: 'cancel' },
+        { text: tr('buddyHost.openBooking'), onPress: () => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id } }) },
+        ...(here.current ? [{ text: tr('buddyHost.sendAnother'), onPress: reopen }] : []),
       ]);
       return;
     }
     keep();
-    if (here.current && formOpen.current) { Alert.alert('Suggestion not sent', `Portava does not have it. ${kept}`); return; }
-    Alert.alert('Suggestion not sent', 'Portava does not have your suggestion. You can send it again.', here.current ? [{ text: 'Not now', style: 'cancel' }, { text: 'Send it again', onPress: reopen }] : undefined); // the page with the form can be gone
+    if (here.current && formOpen.current) { Alert.alert(tr('buddyHost.suggestionNotSent'), tr('buddyHost.portavaDoesNotHave', { kept })); return; }
+    Alert.alert(tr('buddyHost.suggestionNotSent'), tr('buddyHost.portavaDoesNotHaveSuggestionCanSend'), here.current ? [{ text: tr('common.notNow'), style: 'cancel' }, { text: tr('buddyHost.sendItAgain'), onPress: reopen }] : undefined); // the page with the form can be gone
   }, []);
 
   const handleSuggest = useCallback(async (payload: Suggested) => {
@@ -544,12 +544,12 @@ export default function BuddyRequests() {
       if (!res.ok) {
         if (NO_LONGER_WAITING.has(res.error)) { dropClosed(id); return; }
         if (noReply(res)) { unsure.current.set(id, { payload, at, gaveUpAt: Date.now() }); void findSuggestion(booking); return; } // the look takes a while: other requests can be answered meanwhile
-        Alert.alert('Error', bookingErrorCopy(res.error, 'Could not send suggestion.'));
+        Alert.alert(tr('common.error'), bookingErrorCopy(res.error, tr('buddyHost.couldNotSendSuggestion')));
         return;
       }
       unsent.current.delete(id);
       setRequests((prev) => prev.filter((r) => r.id !== id));
-      Alert.alert('Suggestion sent', 'The traveller has been notified of your proposed changes.');
+      Alert.alert(tr('buddyHost.suggestionSent'), tr('buddyHost.theTravellerHasBeenNotifiedProposed'));
     } finally {
       actingLockRef.current = false;
       setActing(null);
@@ -558,11 +558,11 @@ export default function BuddyRequests() {
 
   return (
     <View style={s.wrap}>
-      <View style={[s.header, { paddingTop: insets.top + space.md }]}>
+      <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
         <Pressable onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <ArrowLeft size={20} color={color.onInk} />
         </Pressable>
-        <Text style={s.headerTitle}>Booking Requests</Text>
+        <Text style={s.headerTitle}>{tr('buddyHost.bookingRequests2')}</Text>
         {requests.length > 0 && (
           <View style={s.countBadge}>
             <Text style={s.countText}>{requests.length}</Text>
@@ -572,9 +572,9 @@ export default function BuddyRequests() {
       <StaleNote show={stale} onRetry={() => { void load(true); }} />
 
       {loading ? (
-        <TravelLoadingState label="Loading requests…" />
+        <TravelLoadingState label={tr('buddyHost.loadingRequests')} />
       ) : error ? (
-        <TravelErrorState title="Couldn't load requests" sub={error} onRetry={() => load()} />
+        <TravelErrorState title={tr('buddyHost.couldntLoadRequests')} sub={error} onRetry={() => load()} />
       ) : (
         <FlatList
           data={requests}
@@ -598,8 +598,8 @@ export default function BuddyRequests() {
           }
           ListEmptyComponent={
             <TravelEmptyState
-              title="No pending requests"
-              sub="New booking requests from travellers will appear here."
+              title={tr('buddyHost.noPendingRequests')}
+              sub={tr('buddyHost.newBookingRequestsFromTravellersWill')}
             />
           }
           showsVerticalScrollIndicator={false}
@@ -704,4 +704,4 @@ const modal = StyleSheet.create({
   fieldLabel: { ...t.bodyStrong, color: color.ink, fontSize: 13, marginBottom: space.xs },
 });
 
-const WAITING_IF_LISTED = 'Portava did not answer, so your answer may or may not have arrived. If the request is still in this list, you can answer it again.';
+const WAITING_IF_LISTED = tr('buddyHost.portavaDidNotAnswerSoAnswerMay');

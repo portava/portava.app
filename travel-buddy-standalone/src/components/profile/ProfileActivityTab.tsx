@@ -35,13 +35,13 @@ import { PostTakeover } from '../PostTakeover.tsx';
 import { PostSharePreview, postShareTarget } from '../PostReferenceCard.tsx';
 import { Avatar } from '../ui/Avatar.tsx';
 import { formatISODay } from '../../lib/dateTime/formatters.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { formatDate, ltrText, placeWithCountry, tr } from '../../i18n/index.ts'; import { factLine } from '../../lib/profile/factLine.ts';
 
-const SEGMENTS: { key: ProfileTabKind; label: string; Icon: LucideIcon; empty: string }[] = [
-  { key: 'posts',   label: 'Posts',   Icon: FileText,     empty: 'No posts to show.' },
-  { key: 'trips',   label: 'Trips',   Icon: Plane,        empty: 'No trips to show.' },
-  { key: 'events',  label: 'Events',  Icon: CalendarDays, empty: 'No events to show.' },
-  { key: 'circles', label: 'Circles', Icon: Users,        empty: 'No circles to show.' },
+const SEGMENTS: { key: ProfileTabKind; label: string; Icon: LucideIcon; empty: string; failed: string }[] = [
+  { key: 'posts',   label: tr('profile.posts'),       Icon: FileText,     empty: tr('profile.noPostsToShow'),   failed: tr('profile.couldntLoadPosts') },
+  { key: 'trips',   label: tr('passport.tripsLabel'), Icon: Plane,        empty: tr('profile.noTripsToShow'),   failed: tr('profile.couldntLoadTrips') },
+  { key: 'events',  label: tr('passport.events'),     Icon: CalendarDays, empty: tr('profile.noEventsToShow'),  failed: tr('profile.couldntLoadEvents') },
+  { key: 'circles', label: tr('profile.circles'),     Icon: Users,        empty: tr('profile.noCirclesToShow'), failed: tr('profile.couldntLoadCircles') },
 ];
 
 type SegState<K extends ProfileTabKind> =
@@ -54,11 +54,11 @@ type SegState<K extends ProfileTabKind> =
 function fmtDate(iso: string | null | undefined): string | null {
   if (!iso) return null;
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  return Number.isNaN(d.getTime()) ? null : formatDate(d, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 function place(city: string | null, country: string | null): string | null {
-  return [city, country].filter(Boolean).join(', ') || null;
+  return placeWithCountry(city, country) || null;
 }
 
 function PostRow({ item }: { item: ProfilePostItem }) {
@@ -68,9 +68,9 @@ function PostRow({ item }: { item: ProfilePostItem }) {
   const share = postShareTarget(item.postReferenceId, item.content);
   const [open, setOpen] = useState(false);
   return <View style={s.card}>
-    <Pressable onPress={() => setOpen(true)} accessibilityRole="button" accessibilityLabel="Open post" testID={`profile-post-${item.id}`}>
+    <Pressable onPress={() => setOpen(true)} accessibilityRole="button" accessibilityLabel={tr('profile.openPost')} testID={`profile-post-${item.id}`}>
       {item.content && !share?.legacyPostId ? <Text style={s.body} numberOfLines={3}>{item.content}</Text> : null}
-      <Text style={s.meta}>{[when, where, media > 0 ? `${media} media` : null].filter(Boolean).join(' · ')}</Text>
+      <Text style={s.meta}>{factLine(when, where, media > 0 && tr('profile.mediaCount', { count: media }))}</Text>
     </Pressable>
     {share && <PostSharePreview target={share} />}
     {open && <PostTakeover postId={item.id} onClose={() => setOpen(false)} />}
@@ -79,7 +79,7 @@ function PostRow({ item }: { item: ProfilePostItem }) {
 
 function TripRow({ item }: { item: ProfileTripItem }) {
   const where = place(item.destinationCity, item.destinationCountry);
-  const dates = [item.startDate, item.endDate].filter((day): day is string => !!day).map((day) => formatISODay(day, undefined, { month: 'short', day: 'numeric', year: 'numeric' })).join(' – ');
+  const dates = [item.startDate, item.endDate].filter((day): day is string => !!day).map((day) => formatISODay(day, { month: 'short', day: 'numeric', year: 'numeric' })).join(' – ');
   return (
     <Pressable
       style={s.card}
@@ -87,8 +87,8 @@ function TripRow({ item }: { item: ProfileTripItem }) {
       accessibilityRole="button"
       testID={`profile-trip-${item.id}`}
     >
-      <Text style={s.title} numberOfLines={1}>{item.title ?? where ?? 'Trip'}</Text>
-      <Text style={s.meta}>{[where, dates || null].filter(Boolean).join(' · ')}</Text>
+      <Text style={s.title} numberOfLines={1}>{item.title ?? where ?? tr('profile.trip')}</Text>
+      <Text style={s.meta}>{factLine(where, dates)}</Text>
     </Pressable>
   );
 }
@@ -102,16 +102,16 @@ function EventRow({ item }: { item: ProfileEventItem }) {
       accessibilityRole="button"
       testID={`profile-event-${item.eventId}`}
     >
-      <Text style={s.title} numberOfLines={1}>{item.title ?? 'Event'}</Text>
+      <Text style={s.title} numberOfLines={1}>{item.title ?? tr('profile.event2')}</Text>
       <Text style={s.meta}>
-        {[fmtDate(item.startTime), where, item.isHosted ? 'Hosting' : 'Going'].filter(Boolean).join(' · ')}
+        {factLine(fmtDate(item.startTime), where, item.isHosted ? tr('profile.hosting') : tr('profile.goingLabel'))}
       </Text>
     </Pressable>
   );
 }
 
 function CircleRow({ item }: { item: ProfileCircleItem }) {
-  const label = item.ownerDisplayName ?? (item.ownerHandle ? `@${item.ownerHandle}` : 'Traveler');
+  const label = item.ownerDisplayName ?? (item.ownerHandle ? `@${item.ownerHandle}` : tr('profile.traveler'));
   return (
     <Pressable
       style={[s.card, s.circleCard]}
@@ -122,8 +122,8 @@ function CircleRow({ item }: { item: ProfileCircleItem }) {
     >
       <Avatar uri={item.ownerAvatarUrl} name={label.replace(/^@/, '')} size={32} />
       <View style={{ flex: 1 }}>
-        <Text style={s.title} numberOfLines={1}>{label}'s circle</Text>
-        {fmtDate(item.joinedAt) ? <Text style={s.meta}>Member since {fmtDate(item.joinedAt)}</Text> : null}
+        <Text style={s.title} numberOfLines={1}>{tr('profile.sCircle', { label })}</Text>
+        {fmtDate(item.joinedAt) ? <Text style={s.meta}>{tr('profile.memberSince', { date: fmtDate(item.joinedAt) ?? '' })}</Text> : null}
       </View>
     </Pressable>
   );
@@ -196,13 +196,13 @@ export function ProfileActivityTab({ username }: { username: string }) {
         <ActivityIndicator color={color.signal} style={{ marginVertical: space.lg }} testID="profile-activity-loading" />
       ) : data.state === 'error' ? (
         <View style={s.stateBox}>
-          <Text style={s.stateText}>Couldn't load {meta.label.toLowerCase()}.</Text>
+          <Text style={s.stateText}>{meta.failed}</Text>
           <Pressable onPress={() => { void loadFirst(seg); }} accessibilityRole="button" testID="profile-activity-retry">
-            <Text style={s.link}>Try again</Text>
+            <Text style={s.link}>{tr('common.tryAgain')}</Text>
           </Pressable>
         </View>
       ) : data.state === 'blocked' || data.state === 'unavailable' ? (
-        <Text style={s.stateText}>This profile isn't available.</Text>
+        <Text style={s.stateText}>{tr('profile.thisProfileIsntAvailable')}</Text>
       ) : visible.length === 0 ? (
         <Text style={s.stateText}>{meta.empty}</Text>
       ) : (
@@ -213,12 +213,12 @@ export function ProfileActivityTab({ username }: { username: string }) {
           {seg === 'circles' && (visible as ProfileCircleItem[]).map((it) => <CircleRow key={it.circleOwnerId} item={it} />)}
           {data.nextCursor ? (
             <Pressable
-              accessibilityLabel={data.moreState === 'error' ? "Couldn't load more — try again" : 'Show more'}
+              accessibilityLabel={data.moreState === 'error' ? tr('profile.couldntLoadMoreTryAgain') : tr('common.showMore')}
               accessibilityState={{ busy: Boolean(data.moreState === 'loading') }}
               style={s.more} onPress={() => { void loadMore(); }} accessibilityRole="button" testID="profile-activity-more">
               {data.moreState === 'loading'
                 ? <ActivityIndicator size="small" color={color.signal} />
-                : <Text style={s.link}>{data.moreState === 'error' ? "Couldn't load more — try again" : 'Show more'}</Text>}
+                : <Text style={s.link}>{data.moreState === 'error' ? tr('profile.couldntLoadMoreTryAgain') : tr('common.showMore')}</Text>}
             </Pressable>
           ) : null}
         </View>

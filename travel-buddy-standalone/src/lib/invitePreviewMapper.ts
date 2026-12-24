@@ -4,7 +4,7 @@
  * Converts an InvitePreviewResult from the service layer into the appropriate
  * ScreenState variant, with no React or React Native dependencies.
  */
-import type { InvitePreview, InvitePreviewResult, TripTombstone } from '../services/trips.ts';
+import type { InvitePreview, InvitePreviewResult, TripTombstone } from '../services/trips.ts'; import { tr } from '../i18n/index.ts';
 
 export type ScreenState =
   | { kind: 'loading' }
@@ -29,7 +29,7 @@ export function mapInvitePreviewToScreenState(result: InvitePreviewResult): Scre
     if (result.goneReason === 'trip_inactive') {
       return { kind: 'gone_inactive', tombstone: result.goneTripInfo };
     }
-    const message = 'This invite link has expired or been revoked.';
+    const message = tr('map.thisInviteLinkHasExpiredBeenRevoked');
     return { kind: 'gone', message };
   }
   if (!result.data) {

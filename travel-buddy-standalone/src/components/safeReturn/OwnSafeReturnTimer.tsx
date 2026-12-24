@@ -9,7 +9,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
 import type { SafeReturnSession } from '../../services/safeReturn.ts';
 import { ActiveSafeReturnCard } from './ActiveSafeReturnCard.tsx';
-import { layoverRule } from './timerLayover.ts';
+import { layoverRule } from './timerLayover.ts'; import { formatDateTime, tr } from '../../i18n/index.ts';
 
 interface Timer {
   session: SafeReturnSession | null;
@@ -47,19 +47,19 @@ export function OwnSafeReturnTimer({ timer }: { timer: Timer }) {
     <ScrollView style={styles.area} contentContainerStyle={styles.content} testID="own-safe-return-timer">
       {session ? (
         <>
-          <Text style={styles.title} accessibilityRole="header">Your own Safe Return timer</Text>
+          <Text style={styles.title} accessibilityRole="header">{tr('safety.yourOwnSafeReturnTimer')}</Text>
           {running && session.timerEndAt ? (
-            <Text style={styles.title}>{session.status === 'missed' ? 'Check-in was due' : 'Check in by'} {when(session.timerEndAt)}</Text>
+            <Text style={styles.title}>{session.status === 'missed' ? tr('safety.checkInWasDue', { time: when(session.timerEndAt) }) : tr('safety.checkInBy', { time: when(session.timerEndAt) })}</Text>
           ) : null}
           <ActiveSafeReturnCard key={session.id} session={session} onSessionEnded={(id) => answered(null, id)} onSessionUpdated={(next) => answered(next)} />
-          {failed ? <Text style={styles.line} accessibilityLiveRegion="polite">We couldn't check this timer just now. This is what we last knew.</Text> : null}
+          {failed ? <Text style={styles.line} accessibilityLiveRegion="polite">{tr('safety.weCouldntCheckTimerJustNowWhat')}</Text> : null}
           {failed || unsure ? <CheckAgain busy={checking} onPress={checkAgain} /> : null}
         </>
-      ) : reading ? <Text style={styles.line}>Checking your current timer…</Text>
+      ) : reading ? <Text style={styles.line}>{tr('safety.checkingYourCurrentTimer')}</Text>
         : (
           <View style={styles.box}>
-            <Text style={styles.title} accessibilityRole="alert">We couldn't check your current timer</Text>
-            <Text style={styles.line}>If you started one, it may still be running and may still alert your contacts.</Text>
+            <Text style={styles.title} accessibilityRole="alert">{tr('safety.weCouldntCheckCurrentTimer')}</Text>
+            <Text style={styles.line}>{tr('safety.ifStartedOneMayStillRunningMay')}</Text>
             <CheckAgain busy={checking} onPress={checkAgain} />
           </View>
         )}
@@ -70,12 +70,12 @@ export function OwnSafeReturnTimer({ timer }: { timer: Timer }) {
 function CheckAgain({ busy, onPress }: { busy: boolean; onPress: () => void }) {
   return (
     <Pressable accessibilityRole="button" accessibilityState={{ busy, disabled: busy }} disabled={busy} style={styles.button} onPress={onPress}>
-      {busy ? <ActivityIndicator size="small" color={color.ink} /> : <Text style={styles.buttonText}>Check timer again</Text>}
+      {busy ? <ActivityIndicator size="small" color={color.ink} /> : <Text style={styles.buttonText}>{tr('safety.checkTimerAgain')}</Text>}
     </Pressable>
   );
 }
 
-const when = (iso: string) => new Date(iso).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+const when = (iso: string) => formatDateTime(iso, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 
 const styles = StyleSheet.create({
   // Leaves the page below its room when the timer needs much of it.

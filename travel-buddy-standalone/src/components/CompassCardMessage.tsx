@@ -32,7 +32,7 @@ import { space, radius, type as t } from '../theme/tokens.ts';
 import { useTelegraphTheme, type TelegraphPalette } from '../features/telegraph/theme/telegraphTheme.ts';
 import { useShareRevocation, revokedLabel } from '../features/telegraph/sharing/useShareRevocation.ts';
 import { compassCardRef, normalizeLegacySourceId, SHARED_CARD_UNVERIFIABLE_COPY, type SharedCardTruth } from '../features/telegraph/sharing/shareApi.ts';
-import { legacyCardMode, objectKindLabel } from '../features/telegraph/sharing/legacyCardView.ts';
+import { legacyCardMode, objectKindLabel } from '../features/telegraph/sharing/legacyCardView.ts'; import { tr } from '../i18n/index.ts';
 
 export interface CompassCardPayload {
   id:          string;
@@ -84,7 +84,7 @@ export function CompassCardMessage({ body, mine, threadId = null, messageId = nu
   if (mode === 'loading') {
     return (
       <View style={[card.wrap, mine && card.wrapMine]} testID="compass-card-loading">
-        <Text style={[card.fallback, mine && card.fallbackMine]}>Loading…</Text>
+        <Text style={[card.fallback, mine && card.fallbackMine]}>{tr('common.loading')}</Text>
       </View>
     );
   }
@@ -99,10 +99,10 @@ export function CompassCardMessage({ body, mine, threadId = null, messageId = nu
           <View style={card.compassBadge}>
             <Compass size={11} color={palette.operationalOn} />
           </View>
-          <Text style={[card.brandLabel, mine && card.brandLabelMine]}>COMPASS</Text>
+          <Text style={[card.brandLabel, mine && card.brandLabelMine]}>{tr('telegraph.compass')}</Text>
         </View>
         <Text style={[card.fallback, mine && card.fallbackMine]}>
-          {raw ? `Compass recommendation · ${SHARED_CARD_UNVERIFIABLE_COPY}` : 'Compass recommendation'}
+          {raw ? tr('telegraph.compassRecommendation', { value: SHARED_CARD_UNVERIFIABLE_COPY }) : tr('telegraph.compassRecommendation2')}
         </Text>
       </View>
     );
@@ -116,7 +116,7 @@ export function CompassCardMessage({ body, mine, threadId = null, messageId = nu
         <View style={card.compassBadge}>
           <Compass size={11} color={palette.operationalOn} />
         </View>
-        <Text style={[card.brandLabel, mine && card.brandLabelMine]}>COMPASS</Text>
+        <Text style={[card.brandLabel, mine && card.brandLabelMine]}>{tr('telegraph.compass')}</Text>
         <View style={[card.chip, mine && card.chipMine]}>
           <Text style={[card.chipText, mine && card.chipTextMine]}>{objectKindLabel(p.objectType)}</Text>
         </View>
@@ -146,7 +146,7 @@ const makeCardStyles = (p: TelegraphPalette) => StyleSheet.create({
     borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: p.recvBorder,
-    borderBottomLeftRadius: 4,
+    borderBottomStartRadius: 4,
     padding: space.md,
     gap: 6,
     maxWidth: 280,
@@ -154,8 +154,8 @@ const makeCardStyles = (p: TelegraphPalette) => StyleSheet.create({
   wrapMine: {
     backgroundColor: p.sentBubble,
     borderColor: p.sentBubble,
-    borderBottomLeftRadius: radius.lg,
-    borderBottomRightRadius: 4,
+    borderBottomStartRadius: radius.lg,
+    borderBottomEndRadius: 4,
   },
   /** §5.3 revoked state — dashed, unfilled, carrying nothing from the source. */
   wrapRevoked: {

@@ -33,7 +33,7 @@ import { CreationAssist, AiWritingAssist, CREATION_FIELD_IDS, reportServedTask, 
 import { useAiWritingAssist } from '../../src/hooks/useAiWritingAssist.ts';
 import { useStampToast } from '../../src/components/stamps/StampEarnedToast'; import { useFeatureFlags } from '../../src/context/FeatureFlagsContext.tsx';
 import { uploadMedia, type PickedMedia } from '../../src/services/media.ts';
-import { useMediaPicker } from '../../src/hooks/useMediaPicker.ts';
+import { useMediaPicker } from '../../src/hooks/useMediaPicker.ts'; import { tr } from '../../src/i18n/index.ts'; import { nameList, networkText, placeToShow } from '../../src/lib/tripEventWords.ts';
 
 export default function NewTrip() {
   const { pickMedia } = useMediaPicker();
@@ -122,7 +122,7 @@ export default function NewTrip() {
 
   // ── Cover photo picker ────────────────────────────────────────────────────
   const pickCover = useCallback(async () => {
-    const assets = await pickMedia({ title: 'Add cover photo', mediaTypes: ['images'], quality: 0.9 });
+    const assets = await pickMedia({ title: tr('trips.addCoverPhoto'), mediaTypes: ['images'], quality: 0.9 });
     if (!assets || assets.length === 0) return;
     const asset = assets[0];
     const picked: PickedMedia = {
@@ -139,7 +139,7 @@ export default function NewTrip() {
     try {
       const upload = await uploadMedia(picked, { surface: 'trip' });
       if (!upload.ok || !upload.url) {
-        showAlert('Upload failed', upload.message ?? 'Could not upload the photo. Try again.');
+        showAlert(tr('trips.uploadFailed'), upload.message ?? tr('trips.couldNotUploadPhotoTryAgain'));
         return;
       }
       setCoverUrl(upload.url);
@@ -158,7 +158,7 @@ export default function NewTrip() {
     try {
       const result = await draftTripFromText(text);
       if (!result) {
-        setNlError('Pre-fill is not available right now — fill the form manually or try again.');
+        setNlError(tr('trips.preFillNotAvailableRightNowFill'));
         return;
       }
       const draft = result.draft as Record<string, unknown>;
@@ -224,8 +224,8 @@ export default function NewTrip() {
       const code = err instanceof Error ? err.message : '';
       setNlError(
         code === 'invalid_payload'
-          ? 'Could not generate a draft. Fill the form manually.'
-          : 'Pre-fill is unavailable right now — fill the form manually or try again.',
+          ? tr('trips.couldNotGenerateDraftFillFormManually')
+          : tr('trips.preFillUnavailableRightNowFillForm'),
       );
     } finally {
       setNlBusy(false);
@@ -242,22 +242,22 @@ export default function NewTrip() {
     saveLock.current = true;
 
     setError(null);
-    if (!title.trim()) { setError('Add a trip name.'); saveLock.current = false; return; }
+    if (!title.trim()) { setError(tr('trips.addATripName')); saveLock.current = false; return; }
 
     if (multiCity) {
       const activeDestinations = destinations.filter((d) => !d.removed && d.city);
       if (activeDestinations.length === 0) {
-        setError('Add at least one destination.');
+        setError(tr('trips.addLeastOneDestination'));
         saveLock.current = false;
         return;
       }
     } else if (!place) {
-      setError('Add a destination.');
+      setError(tr('trips.addADestination'));
       saveLock.current = false;
       return;
     }
 
-    if (!live) { setError('Sign in to create a trip.'); saveLock.current = false; return; }
+    if (!live) { setError(tr('trips.signCreateTrip')); saveLock.current = false; return; }
     setBusy(true);
     const served = tripCreationServed({ multiCity, binding: destBinding, acceptedAiTitle: aiTitleInserted.current, title }); let outcomeReported = false; // §45 G320: the fields that served this trip
     try {
@@ -281,7 +281,7 @@ export default function NewTrip() {
         coverImageWidth:  coverImageDims?.width  ?? undefined,
         coverImageHeight: coverImageDims?.height ?? undefined,
       });
-      if (!trip) { setError('Could not create the trip. Try again.'); outcomeReported = true; reportServedTask(served, 'trip_created', false); return; }
+      if (!trip) { setError(tr('trips.couldNotCreateTripTryAgain')); outcomeReported = true; reportServedTask(served, 'trip_created', false); return; }
       outcomeReported = true; reportServedTask(served, 'trip_created', true); // §45 G320: the trip exists from here on (a no-op without outcome-learning consent)
       // Persist ALL multi-city destinations to trip_destinations (including stop 0).
       // The primary trip fields (destination_city/country) hold a copy for legacy
@@ -330,17 +330,17 @@ export default function NewTrip() {
       router.replace(`/trip/${trip.id}`);
       if (unsavedStops.length > 0) {
         showAlert(
-          'Some stops were not saved',
-          `Your trip was created, but ${unsavedStops.join(', ')} could not be added. Add ${unsavedStops.length === 1 ? 'it' : 'them'} from Edit trip.`,
+          tr('trips.someStopsWereNotSaved'),
+          tr('trips.yourTripCreatedButCouldNotAdded', { count: unsavedStops.length, unsavedStops: nameList(unsavedStops) }),
         );
       } else if (!geoSaved) {
         showAlert(
-          'Map pin not saved',
-          'Your trip was created, but its place on the map was not saved. Pick the destination again in Edit trip.',
+          tr('trips.mapPinNotSaved'),
+          tr('trips.yourTripCreatedButPlaceMapNot'),
         );
       }
     } catch (e: any) {
-      setError(e?.message ?? 'Something went wrong.'); if (!outcomeReported) reportServedTask(served, 'trip_created', false);
+      setError(e?.message ? networkText(e) : tr('common.somethingWentWrong2')); if (!outcomeReported) reportServedTask(served, 'trip_created', false);
     } finally {
       setBusy(false);
       saveLock.current = false;
@@ -348,11 +348,11 @@ export default function NewTrip() {
   }, [title, place, destBinding, live, startDate, endDate, tripNotes, checkForNewStamps, multiCity, destinations, coverUrl]);
 
   const startD = startDate ? fromISODate(startDate) : null;
-  const endD = endDate ? fromISODate(endDate) : null; const datesText = startD && endD ? `${formatDisplayDate(startD)} – ${formatDisplayDate(endD)}` : startD ? `From ${formatDisplayDate(startD)}` : endD ? `Until ${formatDisplayDate(endD)}` : 'Add start & end dates';
+  const endD = endDate ? fromISODate(endDate) : null; const datesText = startD && endD ? `${formatDisplayDate(startD)} – ${formatDisplayDate(endD)}` : startD ? tr('trips.from', { displayDate: formatDisplayDate(startD) }) : endD ? tr('trips.until', { displayDate: formatDisplayDate(endD) }) : tr('trips.addStartEndDates');
 
   return (
     <KeyboardSafeScrollView style={{ backgroundColor: color.paper }}>
-      <AppHeader variant="detail" title="New trip" onBack={router.back} />
+      <AppHeader variant="detail" title={tr('trips.newTrip')} onBack={router.back} />
 
       <ScrollView
         contentContainerStyle={{ padding: space.lg, gap: space.lg }}
@@ -364,10 +364,10 @@ export default function NewTrip() {
             when the service is off; the box is hidden only when the feature
             flag explicitly makes the function return null (tested by mocking). */}
         <View style={styles.nlBox}>
-          <Text style={styles.label}>Describe your trip (optional)</Text>
+          <Text style={styles.label}>{tr('trips.describeYourTripOptional')}</Text>
           <TextInput
             style={[styles.input, styles.nlInput]}
-            placeholder="e.g. Two weeks in Japan in October, mix of Tokyo and Kyoto…"
+            placeholder={tr('trips.eGTwoWeeksJapanOctoberMix')}
             placeholderTextColor={color.faint}
             value={nlText}
             onChangeText={setNlText}
@@ -382,16 +382,16 @@ export default function NewTrip() {
             onPress={handleNLDraft}
             disabled={!nlText.trim() || nlBusy}
             testID="nl-submit"
-            accessibilityLabel="Generate trip draft from description"
+            accessibilityLabel={tr('trips.generateTripDraftFromDescription')}
           >
             {nlBusy
               ? <ActivityIndicator size="small" color={color.onInk} />
-              : <><Sparkles size={13} color={color.onInk} /><Text style={styles.nlBtnText}>Pre-fill form</Text></>}
+              : <><Sparkles size={13} color={color.onInk} /><Text style={styles.nlBtnText}>{tr('trips.preFillForm')}</Text></>}
           </Pressable>
         </View>
 
         {/* Trip name */}
-        <Field label="Trip name" placeholder="Visayas, June" value={title} onChange={setTitle} />
+        <Field label={tr('trips.tripName')} placeholder={tr('trips.visayasJune')} value={title} onChange={setTitle} />
         <CreationAssist duplicates={titleAssist.duplicates} validation={titleAssist.validation} />
         {/* §22 — opt-in, tap-to-insert AI title suggestions (secondary to the
             §23 validation above; nothing auto-applied, degrades to nothing when off). */}
@@ -401,21 +401,21 @@ export default function NewTrip() {
             <AiWritingAssist
               proposals={titleAi.proposals}
               loading={titleAi.loading}
-              heading="AI title ideas"
+              heading={tr('trips.aiTitleIdeas')}
               onInsert={(p) => { aiTitleInserted.current = p.insertText; setTitle(p.insertText); }}
             />
             {/* As the Compass tab does: an empty answer says so instead of the control silently vanishing. */}
-            {!titleAi.loading && titleAi.proposals.length === 0 ? <Text style={styles.aiTitleNote}>No AI suggestion right now.</Text> : null}
+            {!titleAi.loading && titleAi.proposals.length === 0 ? <Text style={styles.aiTitleNote}>{tr('trips.noAiSuggestionRightNow')}</Text> : null}
             </>
           ) : (
             <Pressable
               onPress={() => setTitleAiOptIn(true)}
               style={styles.aiTitleBtn}
               accessibilityRole="button"
-              accessibilityLabel="Suggest a trip title with AI"
+              accessibilityLabel={tr('trips.suggestTripTitleAi')}
             >
               <Sparkles size={13} color={color.signal} />
-              <Text style={styles.aiTitleBtnText}>Suggest with AI</Text>
+              <Text style={styles.aiTitleBtnText}>{tr('trips.suggestWithAi')}</Text>
             </Pressable>
           )
         ) : null}
@@ -423,15 +423,15 @@ export default function NewTrip() {
         {/* Destination — single or multi-city */}
         <View>
           <View style={styles.destinationHeader}>
-            <Text style={styles.label}>Destination</Text>
+            <Text style={styles.label}>{tr('trips.destination')}</Text>
             <View style={styles.multiCityRow}>
-              <Text style={styles.multiCityLabel}>Multi-city</Text>
+              <Text style={styles.multiCityLabel}>{tr('trips.multiCity')}</Text>
               <Switch
                 value={multiCity}
                 onValueChange={setMultiCity}
                 trackColor={{ true: color.signal, false: color.haze }}
                 thumbColor={color.paperRaised}
-                accessibilityLabel="Toggle multi-city mode"
+                accessibilityLabel={tr('trips.toggleMultiCityMode')}
                 testID="multi-city-toggle"
               />
             </View>
@@ -444,13 +444,13 @@ export default function NewTrip() {
             />
           ) : (
             <View style={styles.pickerField}>
-              <Pressable style={styles.pickerOpen} onPress={() => setPlaceOpen(true)} accessibilityRole="button" accessibilityLabel={`Destination: ${place ? place.displayName : 'Choose a city…'}`}>
+              <Pressable style={styles.pickerOpen} onPress={() => setPlaceOpen(true)} accessibilityRole="button" accessibilityLabel={tr('trips.destination2', { displayName: place ? placeToShow(place) : tr('trips.chooseACity') })}>
                 <MapPin size={15} color={place ? color.signal : color.faint} />
                 <Text style={[styles.pickerText, !place && styles.pickerPlaceholder]} numberOfLines={1}>
-                  {place ? place.displayName : 'Choose a city…'}
+                  {place ? placeToShow(place) : tr('trips.chooseACity')}
                 </Text>
               </Pressable>
-              {place && <Pressable style={styles.pickerClear} onPress={() => { setPlace(null); setDestBinding(null); }} accessibilityRole="button" accessibilityLabel="Clear destination">
+              {place && <Pressable style={styles.pickerClear} onPress={() => { setPlace(null); setDestBinding(null); }} accessibilityRole="button" accessibilityLabel={tr('trips.clearDestination')}>
                 <X size={14} color={color.mute} />
               </Pressable>}
             </View>
@@ -459,7 +459,7 @@ export default function NewTrip() {
 
         {/* Cover photo */}
         <View>
-          <Text style={styles.label}>Cover photo (optional)</Text>
+          <Text style={styles.label}>{tr('trips.coverPhotoOptional')}</Text>
           {coverUrl ? (
             <View style={styles.coverPreview}>
               <Image source={{ uri: coverUrl }} style={styles.coverImg} resizeMode="cover" />
@@ -468,19 +468,19 @@ export default function NewTrip() {
                   style={styles.coverBtn}
                   onPress={pickCover}
                   disabled={coverUploading}
-                  accessibilityLabel="Change cover photo"
+                  accessibilityLabel={tr('trips.changeCoverPhoto')}
                 >
                   {coverUploading
                     ? <ActivityIndicator size="small" color={color.signal} />
-                    : <Text style={styles.coverBtnText}>Change</Text>}
+                    : <Text style={styles.coverBtnText}>{tr('common.change')}</Text>}
                 </Pressable>
                 <Pressable
                   style={[styles.coverBtn, styles.coverBtnRemove]}
                   onPress={() => setCoverUrl(null)}
                   disabled={coverUploading}
-                  accessibilityLabel="Remove cover photo"
+                  accessibilityLabel={tr('trips.removeCoverPhoto')}
                 >
-                  <Text style={[styles.coverBtnText, { color: color.mute }]}>Remove</Text>
+                  <Text style={[styles.coverBtnText, { color: color.mute }]}>{tr('common.remove')}</Text>
                 </Pressable>
               </View>
             </View>
@@ -489,7 +489,7 @@ export default function NewTrip() {
               style={styles.coverPicker}
               onPress={pickCover}
               disabled={coverUploading}
-              accessibilityLabel="Add cover photo"
+              accessibilityLabel={tr('trips.addCoverPhoto')}
               testID="cover-photo-picker"
             >
               {coverUploading
@@ -497,7 +497,7 @@ export default function NewTrip() {
                 : (
                   <>
                     <ImagePlus size={18} color={color.mute} />
-                    <Text style={styles.coverPickerText}>Add a cover photo</Text>
+                    <Text style={styles.coverPickerText}>{tr('trips.addACoverPhoto')}</Text>
                   </>
                 )}
             </Pressable>
@@ -506,10 +506,10 @@ export default function NewTrip() {
 
         {/* Trip notes */}
         <View>
-          <Text style={styles.label}>Notes (optional)</Text>
+          <Text style={styles.label}>{tr('trips.notesOptional')}</Text>
           <TextInput
             style={[styles.input, styles.notesInput]}
-            placeholder="Add notes, reminders, or a description…"
+            placeholder={tr('trips.addNotesRemindersDescription')}
             placeholderTextColor={color.faint}
             value={tripNotes}
             onChangeText={setTripNotes}
@@ -521,27 +521,27 @@ export default function NewTrip() {
 
         {/* Dates */}
         <View>
-          <Text style={styles.label}>Trip Dates (optional)</Text>
+          <Text style={styles.label}>{tr('trips.tripDatesOptional2')}</Text>
           <View style={styles.pickerField}>
-            <Pressable style={styles.pickerOpen} onPress={() => setCalOpen(true)} accessibilityRole="button" accessibilityLabel={`Trip dates: ${datesText}`}>
+            <Pressable style={styles.pickerOpen} onPress={() => setCalOpen(true)} accessibilityRole="button" accessibilityLabel={tr('trips.tripDates', { datesText })}>
               <CalendarDays size={15} color={(startDate || endDate) ? color.signal : color.faint} />
               <Text style={[styles.pickerText, !(startDate || endDate) && styles.pickerPlaceholder]}>{datesText}</Text>
             </Pressable>
-            {(startDate || endDate) && <Pressable style={styles.pickerClear} onPress={() => { setStartDate(null); setEndDate(null); }} accessibilityRole="button" accessibilityLabel="Clear trip dates">
+            {(startDate || endDate) && <Pressable style={styles.pickerClear} onPress={() => { setStartDate(null); setEndDate(null); }} accessibilityRole="button" accessibilityLabel={tr('trips.clearTripDates')}>
               <X size={14} color={color.mute} />
             </Pressable>}
           </View>
         </View>
 
         {error ? <Text style={styles.error}>{error}</Text> : null}
-        {!live ? <Text style={styles.hint}>Sign in to save trips to your account.</Text> : null}
+        {!live ? <Text style={styles.hint}>{tr('trips.signSaveTripsAccount')}</Text> : null}
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Create trip"
+          accessibilityLabel={tr('trips.createTrip')}
           accessibilityState={{ busy: Boolean(busy) }}
           style={[styles.create, busy && { opacity: 0.7 }]} onPress={create} disabled={busy}>
-          {busy ? <ActivityIndicator color={color.onInk} /> : <Text style={styles.createText}>Create trip</Text>}
+          {busy ? <ActivityIndicator color={color.onInk} /> : <Text style={styles.createText}>{tr('trips.createTrip')}</Text>}
         </Pressable>
       </ScrollView>
 
@@ -557,7 +557,7 @@ export default function NewTrip() {
           setCalOpen(false);
         }}
         onCancel={() => setCalOpen(false)}
-        title="Trip Dates"
+        title={tr('trips.tripDates2')}
       />
 
       {/* Place picker — single-destination mode only.
@@ -565,7 +565,7 @@ export default function NewTrip() {
           (assistContext) and captures the canonical binding on select. */}
       <GlobalPlacePicker
         visible={placeOpen}
-        title="Destination"
+        title={tr('trips.destination')}
         allowGPS={false}
         usedFor="trip_destination"
         assistContext="trip_destination"

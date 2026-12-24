@@ -6,8 +6,8 @@
 import React from 'react';
 import {
   Globe, MapPin, Sparkles, Users, PlaneTakeoff, Calendar, Hash, Languages,
-  Tag, Compass, Search, Clock, CornerDownLeft, AlertCircle, Wand2, ListChecks,
-} from 'lucide-react-native';
+  Tag, Compass, Search, Clock, AlertCircle, Wand2,
+} from 'lucide-react-native'; import { CornerDownLeft, ListChecks } from '../../../components/icons/directional.tsx';
 import type { EntityType, AssistanceType } from '../types/inputContext.ts';
 import { color, icon as iconToken } from '../../../theme/tokens.ts';
 

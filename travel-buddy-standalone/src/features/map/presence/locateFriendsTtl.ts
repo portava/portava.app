@@ -23,7 +23,7 @@
  * Pure. No React, no clock. The screen renders these; it does not invent them.
  */
 
-import { MAX_SESSION_MS, MIN_SESSION_MS } from './locateFriends.ts';
+import { MAX_SESSION_MS, MIN_SESSION_MS } from './locateFriends.ts'; import { formatSpan, tr } from '../../../i18n/index.ts';
 
 /** The server's bound, in the minutes the API actually takes. 12 hours. */
 export const MAX_SESSION_MINUTES = Math.floor(MAX_SESSION_MS / 60_000);
@@ -47,14 +47,14 @@ export interface LocateFriendsTtlOption {
  * the longest the server will allow without the user reaching for a free field.
  */
 export const LOCATE_FRIENDS_TTL_OPTIONS: readonly LocateFriendsTtlOption[] = [
-  { minutes: 60, label: '1h', accessibilityLabel: 'Locate my friends for one hour' },
-  { minutes: 120, label: '2h', accessibilityLabel: 'Locate my friends for two hours' },
-  { minutes: 240, label: '4h', accessibilityLabel: 'Locate my friends for four hours' },
-  { minutes: 480, label: '8h', accessibilityLabel: 'Locate my friends for eight hours' },
+  { minutes: 60, label: formatSpan(1, 'hour'), accessibilityLabel: tr('circle.locateMyFriendsOneHour') },
+  { minutes: 120, label: formatSpan(2, 'hour'), accessibilityLabel: tr('circle.locateMyFriendsTwoHours') },
+  { minutes: 240, label: formatSpan(4, 'hour'), accessibilityLabel: tr('circle.locateMyFriendsFourHours') },
+  { minutes: 480, label: formatSpan(8, 'hour'), accessibilityLabel: tr('circle.locateMyFriendsEightHours') },
   {
     minutes: MAX_SESSION_MINUTES,
-    label: '12h',
-    accessibilityLabel: 'Locate my friends for twelve hours, the maximum',
+    label: formatSpan(12, 'hour'),
+    accessibilityLabel: tr('circle.locateMyFriendsTwelveHoursMaximum'),
   },
 ] as const;
 

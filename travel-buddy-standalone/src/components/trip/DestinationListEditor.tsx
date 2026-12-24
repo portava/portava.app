@@ -32,7 +32,7 @@ import { addDestination, reorderDestinations, deleteDestination, patchDestinatio
 import { PasteReviewSheet } from '../../platform/input-assistance/paste/PasteReviewSheet.tsx';
 import { persistPastedDestinations } from '../../platform/input-assistance/paste/persistPastedDestinations.ts';
 import type { PasteDestination } from '../../platform/input-assistance/paste/pasteReview.ts';
-import { VoiceDictationButton } from '../../platform/input-assistance/voice/VoiceDictationButton.tsx';
+import { VoiceDictationButton } from '../../platform/input-assistance/voice/VoiceDictationButton.tsx'; import { placeWithCountry, tr } from '../../i18n/index.ts';
 
 export interface DestinationEntry {
   /** Local unique key — stable across re-renders. */
@@ -242,7 +242,7 @@ export function DestinationListEditor({ tripId, destinations, onChange }: Props)
             onLongPress={drag}
             delayLongPress={150}
             hitSlop={8}
-            accessibilityLabel={`Drag to reorder stop ${visIdx + 1}`}
+            accessibilityLabel={tr('itinerary.dragToReorderStop', { visIdx: visIdx + 1 })}
             style={styles.dragHandle}
           >
             <GripVertical size={16} color={color.mute} />
@@ -254,7 +254,7 @@ export function DestinationListEditor({ tripId, destinations, onChange }: Props)
               onPress={() => handleMove(visIdx, 'up')}
               disabled={visIdx === 0}
               hitSlop={6}
-              accessibilityLabel={`Move destination ${visIdx + 1} up`}
+              accessibilityLabel={tr('itinerary.moveDestinationUp', { visIdx: visIdx + 1 })}
               style={({ pressed }) => [styles.arrowBtn, pressed && { opacity: 0.6 }, visIdx === 0 && { opacity: 0.25 }]}
             >
               <ChevronUp size={14} color={color.mute} />
@@ -263,7 +263,7 @@ export function DestinationListEditor({ tripId, destinations, onChange }: Props)
               onPress={() => handleMove(visIdx, 'down')}
               disabled={visIdx === visible.length - 1}
               hitSlop={6}
-              accessibilityLabel={`Move destination ${visIdx + 1} down`}
+              accessibilityLabel={tr('itinerary.moveDestinationDown', { visIdx: visIdx + 1 })}
               style={({ pressed }) => [styles.arrowBtn, pressed && { opacity: 0.6 }, visIdx === visible.length - 1 && { opacity: 0.25 }]}
             >
               <ChevronDown size={14} color={color.mute} />
@@ -275,13 +275,13 @@ export function DestinationListEditor({ tripId, destinations, onChange }: Props)
             <Pressable
               style={styles.pickerField}
               onPress={() => setPlacePickerKey(entry.key)}
-              accessibilityLabel={`Pick city for stop ${visIdx + 1}`}
+              accessibilityLabel={tr('itinerary.pickCityForStop', { visIdx: visIdx + 1 })}
             >
               {isBusy
-                ? <ActivityIndicator size="small" color={color.signal} style={{ marginRight: space.sm }} />
+                ? <ActivityIndicator size="small" color={color.signal} style={{ marginEnd: space.sm }} />
                 : <MapPin size={14} color={hasCity ? color.signal : color.faint} />}
               <Text style={[styles.pickerText, !hasCity && styles.pickerPlaceholder]} numberOfLines={1}>
-                {hasCity ? (entry.country ? `${entry.city}, ${entry.country}` : entry.city) : 'Add city…'}
+                {hasCity ? placeWithCountry(entry.city, entry.country) : tr('itinerary.addCity')}
               </Text>
             </Pressable>
 
@@ -289,22 +289,22 @@ export function DestinationListEditor({ tripId, destinations, onChange }: Props)
             <View style={styles.datePicker}>
               <Pressable style={[styles.datePicker, { flex: 1 }]} accessibilityRole="button"
                 onPress={() => setCalPickerKey(entry.key)}
-                accessibilityLabel={`Pick dates for stop ${visIdx + 1}`}
+                accessibilityLabel={tr('itinerary.pickDatesForStop', { visIdx: visIdx + 1 })}
               >
                 <CalendarDays size={12} color={(entry.arrivalDate || entry.departureDate) ? color.signal : color.faint} />
                 <Text style={[styles.dateText, !(entry.arrivalDate || entry.departureDate) && styles.pickerPlaceholder]} numberOfLines={1}>
                   {startD && endD
                     ? `${formatDisplayDate(startD)} – ${formatDisplayDate(endD)}`
                     : startD
-                    ? `From ${formatDisplayDate(startD)}`
-                    : 'Dates (optional)'}
+                    ? tr('itinerary.from', { displayDate: formatDisplayDate(startD) })
+                    : tr('itinerary.datesOptional')}
                 </Text>
               </Pressable>
               {(entry.arrivalDate || entry.departureDate) && (
                 <Pressable
                   hitSlop={6}
                   onPress={() => handleDateChange(entry.key, null, null)}
-                  accessibilityRole="button" accessibilityLabel={`Clear dates for stop ${visIdx + 1}`}
+                  accessibilityRole="button" accessibilityLabel={tr('itinerary.clearDatesForStop', { visIdx: visIdx + 1 })}
                 >
                   <X size={12} color={color.mute} />
                 </Pressable>
@@ -316,7 +316,7 @@ export function DestinationListEditor({ tripId, destinations, onChange }: Props)
           <Pressable
             onPress={() => handleRemove(entry.key)}
             hitSlop={8}
-            accessibilityLabel={`Remove stop ${visIdx + 1}`}
+            accessibilityLabel={tr('itinerary.removeStop2', { visIdx: visIdx + 1 })}
             style={({ pressed }) => [styles.removeBtn, pressed && { opacity: 0.6 }]}
             testID={`remove-dest-${visIdx}`}
           >
@@ -345,11 +345,11 @@ export function DestinationListEditor({ tripId, destinations, onChange }: Props)
       <Pressable
         style={({ pressed }) => [styles.addBtn, pressed && { opacity: 0.7 }]}
         onPress={handleAdd}
-        accessibilityLabel="Add destination"
+        accessibilityLabel={tr('itinerary.addDestination')}
         testID="add-destination"
       >
         <Plus size={14} color={color.signal} />
-        <Text style={styles.addBtnText}>Add stop</Text>
+        <Text style={styles.addBtnText}>{tr('itinerary.addStop')}</Text>
       </Pressable>
 
       {/* §24 Paste Intelligence (GII-F08): a list, a map link or coordinates,
@@ -358,11 +358,11 @@ export function DestinationListEditor({ tripId, destinations, onChange }: Props)
         style={({ pressed }) => [styles.pasteBtn, pressed && { opacity: 0.7 }]}
         onPress={() => setPasteOpen(true)}
         accessibilityRole="button"
-        accessibilityLabel="Paste a list, map link or coordinates"
+        accessibilityLabel={tr('itinerary.pasteListMapLinkCoordinates')}
         testID="paste-destinations"
       >
         <ClipboardPaste size={14} color={color.deep} />
-        <Text style={styles.pasteBtnText}>Paste a list, link or coordinates</Text>
+        <Text style={styles.pasteBtnText}>{tr('itinerary.pasteListLinkCoordinates')}</Text>
       </Pressable>
       <PasteReviewSheet
         visible={pasteOpen}
@@ -379,7 +379,7 @@ export function DestinationListEditor({ tripId, destinations, onChange }: Props)
       {/* Single place picker for all rows */}
       <GlobalPlacePicker
         visible={placePickerKey !== null}
-        title="Choose city"
+        title={tr('itinerary.chooseCity')}
         allowGPS={false}
         usedFor="trip_destination"
         onSelect={(place) => placePickerKey && handlePlaceSelect(placePickerKey, place)}
@@ -395,7 +395,7 @@ export function DestinationListEditor({ tripId, destinations, onChange }: Props)
           allowPast
           onConfirm={({ start, end }) => handleDateChange(calEntry.key, start, end)}
           onCancel={() => setCalPickerKey(null)}
-          title="Stop Dates"
+          title={tr('itinerary.stopDates')}
         />
       )}
     </View>
@@ -421,7 +421,7 @@ const styles = StyleSheet.create({
   },
   dragHandle: {
     paddingTop: 2,
-    paddingRight: 2,
+    paddingEnd: 2,
     cursor: 'grab',
   } as any,
   arrows: { gap: 2, alignItems: 'center', paddingTop: 2 },

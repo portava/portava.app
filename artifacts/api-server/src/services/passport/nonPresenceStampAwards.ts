@@ -27,18 +27,18 @@
  * `placelessAward` has NO city/country/lat/lng in its type and strips them at
  * runtime, so putting one back is a compile error rather than a review catch.
  */
-import type { AwardInput } from "./StampAwardEngine.js";
+import type { AwardInput } from "./StampAwardEngine.js"; import type { StampAchievement } from "../notifications/NotificationTemplateService.js";
 
 /** An award that cannot carry a place. */
 export type PlacelessAwardInput = Omit<AwardInput, "city" | "country" | "lat" | "lng">;
 
 /**
- * Notification `location` text for these awards. The template renders
- * "You earned a stamp for <location>" — a destination there reads as a visit.
+ * What these awards are for: the notice's `achievement`, which has a sentence of its own ("You earned a stamp for
+ * planning your trip"). Its `location` stays empty — "You earned a stamp for <destination>" reads as a visit.
  */
-export const TRIP_CREATION_STAMP_LOCATION_TEXT = "planning your trip";
-export const GEM_APPROVAL_STAMP_LOCATION_TEXT = "sharing a hidden gem";
-export const FIRST_POSTCARD_STAMP_LOCATION_TEXT = "your first postcard";
+export const TRIP_CREATION_STAMP_ACHIEVEMENT: StampAchievement = "trip_planning";
+export const GEM_APPROVAL_STAMP_ACHIEVEMENT: StampAchievement = "hidden_gem";
+export const FIRST_POSTCARD_STAMP_ACHIEVEMENT: StampAchievement = "first_postcard";
 
 /**
  * The award input for a non-presence stamp, with any place removed. Typed so a
@@ -108,30 +108,30 @@ export function isPresenceStamp(slug: string): boolean {
   return typeof slug === "string" && PRESENCE_STAMP_SLUGS.has(slug);
 }
 
-/** Achievement copy for the known planning / contribution slugs (OD-1012-STAMP-3). */
-const NON_PRESENCE_ACHIEVEMENT_TEXT: Readonly<Record<string, string>> = {
-  first_trip_created:  TRIP_CREATION_STAMP_LOCATION_TEXT,
-  trip_planner:        TRIP_CREATION_STAMP_LOCATION_TEXT,
-  hidden_gem_explorer: GEM_APPROVAL_STAMP_LOCATION_TEXT,
-  first_postcard:      FIRST_POSTCARD_STAMP_LOCATION_TEXT,
+/** The achievement of the known planning / contribution slugs (OD-1012-STAMP-3). */
+const NON_PRESENCE_ACHIEVEMENTS: Readonly<Partial<Record<string, StampAchievement>>> = {
+  first_trip_created:  TRIP_CREATION_STAMP_ACHIEVEMENT,
+  trip_planner:        TRIP_CREATION_STAMP_ACHIEVEMENT,
+  hidden_gem_explorer: GEM_APPROVAL_STAMP_ACHIEVEMENT,
+  first_postcard:      FIRST_POSTCARD_STAMP_ACHIEVEMENT,
 };
 
 /**
- * The `location` param of a passport.stamp_earned notification ("You earned a
- * stamp for <location>") for a generic award path that knows only the slug,
- * the place it was handed and the definition's name.
+ * What a passport.stamp_earned notification says the stamp is for ("You earned a
+ * stamp for …"), on a generic award path that knows only the slug, the place it
+ * was handed and the definition's name.
  *
  *   presence     → city, else country, else the definition name (unchanged).
- *   non-presence → the achievement copy above, else the definition name, else
- *                  "a new achievement". NEVER the passed city/country: naming
- *                  a place there reads as having been there.
+ *   non-presence → the achievement above, else the definition name, else "a new
+ *                  achievement". NEVER the passed city/country: naming a place
+ *                  there reads as having been there.
  */
-export function stampEarnedLocationText(
+export function stampEarnedFor(
   slug: string,
   place: { city?: string | null; country?: string | null },
   definitionName?: string | null,
-): string {
+): { location: string } | { achievement: StampAchievement } {
   const name = typeof definitionName === "string" && definitionName.trim() ? definitionName : null;
-  if (isPresenceStamp(slug)) return place.city || place.country || name || slug;
-  return NON_PRESENCE_ACHIEVEMENT_TEXT[slug] ?? name ?? "a new achievement";
+  if (isPresenceStamp(slug)) return { location: place.city || place.country || name || slug };
+  const known = NON_PRESENCE_ACHIEVEMENTS[slug]; return !known && name ? { location: name } : { achievement: known ?? "achievement" };
 }

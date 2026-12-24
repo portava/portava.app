@@ -29,7 +29,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { CreateNotificationInput, NotificationRow } from "./NotificationService.js";
-import { planStatusEventId } from "./causalEvents.js";
+import { planStatusEventId } from "./causalEvents.js"; import { noticeLocales, type LocalText } from "./noticeLanguage.js";
 
 export const PLAN_TIME_CONFIRMED_EVENT = "plan.time_confirmed" as const;
 export const PLAN_NOTIFICATION_SOURCE = "meetup" as const;
@@ -56,11 +56,11 @@ export interface PlanTimeConfirmedInput {
   /** The person who confirmed. Never told about their own act. */
   actorId: string;
   /** How a lock screen may name the actor (already decided by the caller's name rule). */
-  actorLabel: string; /** Recipients who must not read that name (a block): they read "The organizer". */ unnamedFor?: (userId: string) => boolean;
+  actorLabel: string; /** Recipients who must not read that name (a block): they read "The organizer", in their language. */ unnamedFor?: (userId: string) => boolean;
   recipientIds: readonly string[];
   meetupTitle: string;
-  /** The human label of the confirmed time, as the push always showed it. */
-  when: string;
+  /** The human label of the confirmed time, as the push always showed it, for each language. */
+  when: LocalText;
   /** The row's STORED starts_at — the causal id's version. */
   storedStartsAt: unknown;
 }
@@ -88,17 +88,17 @@ export async function notifyPlanTimeConfirmed(
     opts.log?.warn({ err, meetupId: input.meetupId }, "plan notification: pipeline unavailable — nobody told (the confirmation itself was written)");
     return { notified: [], notCreated: recipients };
   }
-  const causalEventId = planStatusEventId(input.meetupId, "confirmed", input.storedStartsAt);
+  const causalEventId = planStatusEventId(input.meetupId, "confirmed", input.storedStartsAt); const locales = await noticeLocales(sc, recipients);
   await Promise.all(recipients.map(async (userId) => {
     try {
       const row = await deps.create({
-        userId,
+        userId, locale: locales.get(userId),
         eventType: PLAN_TIME_CONFIRMED_EVENT,
         actorId: input.actorId,
         senderId: input.actorId,
         sourceType: PLAN_NOTIFICATION_SOURCE,
         sourceId: input.meetupId,
-        params: { actor: input.unnamedFor?.(userId) ? "The organizer" : input.actorLabel, meetupTitle: input.meetupTitle, when: input.when, meetupId: input.meetupId },
+        params: { actor: input.unnamedFor?.(userId) ? "" : input.actorLabel, meetupTitle: input.meetupTitle, when: input.when, meetupId: input.meetupId },
         ...(causalEventId ? { causalEventId } : {}),
       });
       if (!row) { outcome.notCreated.push(userId); return; }

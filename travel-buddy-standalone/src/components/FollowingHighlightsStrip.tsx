@@ -22,7 +22,7 @@ import { HighlightViewer } from './HighlightViewer.tsx';
 import { color, space } from '../theme/tokens.ts';
 import type { HighlightFeedUser, HighlightErrorKind } from '../services/highlights.ts';
 import { useSession } from '../context/SessionContext.tsx';
-import { DisplayMediaImage } from './ui/DisplayMediaImage.tsx';
+import { DisplayMediaImage } from './ui/DisplayMediaImage.tsx'; import { tr } from '../i18n/index.ts';
 
 const AVATAR_SIZE = 52;
 
@@ -87,17 +87,17 @@ export function FollowingHighlightsStrip({
         <View style={styles.unreadableRow}>
           <Text style={styles.unreadableText} numberOfLines={2}>
             {unreadable === 'feature_disabled'
-              ? 'Highlights are not available on this version.'
-              : 'We could not load Highlights from people you follow.'}
+              ? tr('trips.highlightsNotAvailableVersion')
+              : tr('trips.weCouldNotLoadHighlightsFromPeople')}
           </Text>
           {retryable && onRetry ? (
             <Pressable
               onPress={onRetry}
               hitSlop={8}
               accessibilityRole="button"
-              accessibilityLabel="Retry loading highlights"
+              accessibilityLabel={tr('trips.retryLoadingHighlights')}
             >
-              <Text style={styles.unreadableRetry}>Retry</Text>
+              <Text style={styles.unreadableRetry}>{tr('common.retry')}</Text>
             </Pressable>
           ) : null}
         </View>
@@ -138,7 +138,7 @@ export function FollowingHighlightsStrip({
               style={styles.item}
               onPress={() => setViewingUserId(u.userId)}
               accessibilityRole="button"
-              accessibilityLabel={`View ${label}'s highlights`} accessibilityValue={{ text: allViewed ? "All viewed" : "New highlights" }}
+              accessibilityLabel={tr('trips.viewSHighlights', { label })} accessibilityValue={{ text: allViewed ? tr('trips.allViewed') : tr('trips.newHighlights') }}
             >
               <HighlightRing hasActive allViewed={allViewed} size={AVATAR_SIZE} mediaType={mediaType}>
                 {posterUri ? (
@@ -187,16 +187,16 @@ export function FollowingHighlightsStrip({
           // but the retry rule is the same as the empty case above.
           <View style={styles.partialItem} testID="following-highlights-partial">
             <Text style={styles.partialText} numberOfLines={3}>
-              We could not load all Highlights from people you follow.
+              {tr('trips.weCouldNotLoadAllHighlightsFrom')}
             </Text>
             {unreadable !== 'feature_disabled' && onRetry ? (
               <Pressable
                 onPress={onRetry}
                 hitSlop={8}
                 accessibilityRole="button"
-                accessibilityLabel="Retry loading highlights"
+                accessibilityLabel={tr('trips.retryLoadingHighlights')}
               >
-                <Text style={styles.unreadableRetry}>Retry</Text>
+                <Text style={styles.unreadableRetry}>{tr('common.retry')}</Text>
               </Pressable>
             ) : null}
           </View>

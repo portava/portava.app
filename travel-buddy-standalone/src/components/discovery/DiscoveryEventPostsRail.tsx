@@ -42,7 +42,7 @@ import { getDiscoveryFeed } from '../../services/discovery.ts'; import { listPar
 import type { DiscoveryEventPost } from '../../types/discovery.ts';
 import { DiscoveryEventPostCard } from './DiscoveryEventPostCard.tsx';
 import { useRankOutcome } from '../../hooks/useRankOutcome.ts';
-import { color, space, type as t } from '../../theme/tokens.ts';
+import { color, space, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   destination: string | null;
@@ -114,7 +114,7 @@ function EventPage({ destination, lat, lng, radiusKm }: Props) {
       <View style={styles.section} testID="discovery-event-posts-rail-refused">
         <View style={styles.header}>
           <Radio size={14} color={color.faint} />
-          <Text style={styles.title}>Live from events</Text>
+          <Text style={styles.title}>{tr('events.liveFromEvents')}</Text>
         </View>
         <Text style={styles.refusedText}>{LIVE_UNCHECKED_COPY}</Text>
       </View>
@@ -130,7 +130,7 @@ function EventPage({ destination, lat, lng, radiusKm }: Props) {
       <View style={styles.section} testID="discovery-event-posts-rail-unavailable">
         <View style={styles.header}>
           <Radio size={14} color={color.faint} />
-          <Text style={styles.title}>Live from events</Text>
+          <Text style={styles.title}>{tr('events.liveFromEvents')}</Text>
         </View>
         <Text style={styles.refusedText}>{LIVE_UNCHECKED_COPY}</Text>
       </View>
@@ -146,7 +146,7 @@ function EventPage({ destination, lat, lng, radiusKm }: Props) {
       <View style={styles.section} testID="discovery-event-posts-rail-partial-empty">
         <View style={styles.header}>
           <Radio size={14} color={color.faint} />
-          <Text style={styles.title}>Live from events</Text>
+          <Text style={styles.title}>{tr('events.liveFromEvents')}</Text>
         </View>
         <Text style={styles.refusedText}>{listPartialEmptyTitle('event posts')}</Text>
         <Text style={styles.refusedText}>{LIST_PARTIAL_EMPTY_BODY}</Text>
@@ -160,7 +160,7 @@ function EventPage({ destination, lat, lng, radiusKm }: Props) {
     <View style={styles.section} testID="discovery-event-posts-rail">
       <View style={styles.header}>
         <Radio size={14} color={color.signal} />
-        <Text style={styles.title}>Live from events</Text>
+        <Text style={styles.title}>{tr('events.liveFromEvents')}</Text>
       </View>
       {postsIncomplete && (
         // §94 (DV-83; D-W10-S1-2): rows kept, one line says the list may be incomplete.
@@ -201,7 +201,7 @@ const styles = StyleSheet.create({
   },
   rail: {
     paddingHorizontal: space.lg,
-    paddingRight: space.md,
+    paddingEnd: space.md,
   },
   // Sits where the card strip would be, in the rail's own gutter. Quiet by
   // design: nothing is broken for the user, one read did not come back.
@@ -222,6 +222,6 @@ const styles = StyleSheet.create({
 });
 
 /** The rail's one "we could not look" sentence (refused, or a transport failure). Pull-to-refresh reaches the rail (§94.10). */
-const LIVE_UNCHECKED_COPY = "We couldn't check what's live nearby just now — this isn't a sign that nothing is happening. Pull to refresh.";
+const LIVE_UNCHECKED_COPY = tr('events.weCouldntCheckWhatsLiveNearbyJust');
 
 export default DiscoveryEventPostsRail;

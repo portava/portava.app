@@ -171,8 +171,8 @@ function ringPx(metres: number, metresPerPx: number): number {
 
 function km(metres: number): string {
   return metres >= 10_000
-    ? `${Math.round(metres / 1000)} km`
-    : `${Math.round(metres / 100) / 10} km`;
+    ? formatDistance(Math.round(metres / 1000), 'km')
+    : formatDistance(Math.round(metres / 100) / 10, 'km');
 }
 
 /**
@@ -259,7 +259,7 @@ export function LayoverMapCard(props: Props | LayoverMapCardCachedProps) { retur
         }));
       }
     }
-    for (const c of crewLocations ?? []) { const at = c.precision === 'exact' ? c.position : c.precision === 'venue' ? c.ring?.center ?? null : null; if (at) list.push(toPlace({ id: `crew-${c.userId}`, name: `${crewWho(c)} (crew)`, category: 'social', lat: at.lat, lng: at.lng, address: c.label })); } return list; // L124: exact at its point, venue at its cell centre, area never
+    for (const c of crewLocations ?? []) { const at = c.precision === 'exact' ? c.position : c.precision === 'venue' ? c.ring?.center ?? null : null; if (at) list.push(toPlace({ id: `crew-${c.userId}`, name: withoutMarks(tr('layover.crewPin', { who: crewWho(c) })), category: 'social', lat: at.lat, lng: at.lng, address: c.label })); } return list; // L124: exact at its point, venue at its cell centre, area never
   }, [airport, stops, hasAirportCoords, airportPlaceId, blockedIds, crewLocations]);
 
   // The scale THIS render draws at. Derived from the proved edge so both rings
@@ -271,9 +271,9 @@ export function LayoverMapCard(props: Props | LayoverMapCardCachedProps) { retur
 
   const returnLabel = airportReturn
     ? (airportReturn.minutesToHardReturn != null && airportReturn.minutesToHardReturn > 0
-        ? `${fmtDur(airportReturn.minutesToHardReturn)} left`
+        ? tr('layover.left', { dur: fmtDur(airportReturn.minutesToHardReturn) })
         : airportReturn.minutesToHardReturn != null
-          ? `${fmtDur(Math.abs(airportReturn.minutesToHardReturn))} past your return time`
+          ? tr('layover.pastYourReturnTime', { dur: fmtDur(Math.abs(airportReturn.minutesToHardReturn)) })
           : null)
     : null;
 
@@ -282,7 +282,7 @@ export function LayoverMapCard(props: Props | LayoverMapCardCachedProps) { retur
       <View style={styles.headRow}>
         <MapIcon size={18} color={color.ink} />
         <Text style={styles.heading}>
-          {airport.city && airport.city !== 'Unknown' ? `Around ${airport.city}` : `Around ${airport.iataCode}`}
+          {airport.city && airport.city !== 'Unknown' ? tr('layover.around', { city: airport.city }) : tr('layover.around2', { iataCode: airport.iataCode })}
         </Text>
       </View>
 
@@ -299,8 +299,8 @@ export function LayoverMapCard(props: Props | LayoverMapCardCachedProps) { retur
       ) : (
         <View style={styles.noMap} testID="layover-map-no-coordinates">
           <Text style={styles.noMapText}>
-            We don't have coordinates for {airport.iataCode} yet, so there is no map to draw.
-            Your airport and your return time are below.
+            {tr('layover.weDontHaveCoordinatesYetSoThere', { iataCode: airport.iataCode })
+}
           </Text>
         </View>
       )}
@@ -310,7 +310,7 @@ export function LayoverMapCard(props: Props | LayoverMapCardCachedProps) { retur
           target the return CTA is anchored on. */}
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${airport.iataCode} — return options`}
+        accessibilityLabel={tr('layover.returnOptions', { iataCode: airport.iataCode })}
         testID="layover-map-airport"
         style={styles.airportRow}
         onPress={() => setAirportSheetOpen(true)}
@@ -322,8 +322,8 @@ export function LayoverMapCard(props: Props | LayoverMapCardCachedProps) { retur
           </Text>
           {airportReturn ? (
             <Text style={styles.airportSub} testID="layover-map-airport-deadline">
-              Be back by {fmtClock(airportReturn.hardReturnTime, airport.timezone)}
-              {returnLabel ? ` · ${returnLabel}` : ''}
+              {`${tr('layover.beBackBy', { clock: fmtClock(airportReturn.hardReturnTime, airport.timezone) })}${returnLabel ? ` · ${returnLabel}` : ''}`
+}
             </Text>
           ) : null}
         </View>
@@ -363,36 +363,36 @@ export function LayoverMapCard(props: Props | LayoverMapCardCachedProps) { retur
             </View>
             <View style={{ flex: 1, gap: 4 }}>
               <Text style={styles.envelopeProved} testID="layover-map-envelope-proved-label">
-                {'Proved edge '}{km(envelope.radiusMetres)}
+                {tr('layover.provedEdge', { distance: km(envelope.radiusMetres) })}
               </Text>
               <Text style={styles.envelopeSub}>
-                Past it, {envelope.maxOneWayMinutes * 2} min there and back is already more than your{' '}
-                {envelope.usableMinutes} usable minutes — at any speed.
+                {tr('layover.pastThereBackAlreadyMoreThanUsable', { span: formatSpan(envelope.maxOneWayMinutes * 2, 'minute', 'short'), usableMinutes: envelope.usableMinutes })
+}
               </Text>
               <Text style={styles.envelopePlanned} testID="layover-map-envelope-planned-label">
-                {'We plan inside '}{km(envelope.plannedRadiusMetres)}
+                {tr('layover.wePlanInside', { distance: km(envelope.plannedRadiusMetres) })}
               </Text>
               <Text style={styles.envelopeSub}>
-                {envelope.uncertaintyBudgetMinutes} min of the {envelope.usableMinutes} are held back
-                {envelope.confidence ? ` on ${envelope.confidence} confidence` : ''}.
+                {envelope.confidence ? tr('layover.ofHeldBackConfidence', { span: formatSpan(envelope.uncertaintyBudgetMinutes, 'minute', 'short'), usableMinutes: envelope.usableMinutes, confidence: levelWord(envelope.confidence, envelope.confidence) }) : tr('layover.ofHeldBack', { span: formatSpan(envelope.uncertaintyBudgetMinutes, 'minute', 'short'), usableMinutes: envelope.usableMinutes })
+}
               </Text>
             </View>
           </View>
           <Text style={styles.envelopeScale} testID="layover-map-envelope-scale">
-            Diagram to scale — {km(envelopeScale * 10)} per 10 px
-            {envelopeScale !== ENVELOPE_METRES_PER_PX ? ' (compressed to fit)' : ''}.
+            {envelopeScale !== ENVELOPE_METRES_PER_PX ? tr('layover.diagramScalePer10PxCompressedFit', { km: km(envelopeScale * 10) }) : tr('layover.diagramScalePer10Px', { km: km(envelopeScale * 10) })
+}
           </Text>
           {/* L125 / L122 — the inward edge is NOT a certification, and saying so
               is the difference between a map and a promise. */}
           <Text style={styles.envelopeCaveat} testID="layover-map-envelope-inward-caveat">
-            Inside the ring is not a guarantee. Nobody has measured a route here, so
-            this shows where you certainly cannot get back from — not where you certainly can.
+            {tr('layover.insideRingNotGuaranteeNobodyHasMeasured')
+}
           </Text>
           {offline?.certifiedAt ? (
             <Text style={styles.envelopeSub} testID="layover-map-envelope-certified-at">
-              Last certified {freshness?.known
-                ? fmtClock(offline.certifiedAt, airport.timezone)
-                : 'at an instant we could not read'}
+              {freshness?.known
+                ? tr('layover.lastCertified', { clock: fmtClock(offline.certifiedAt, airport.timezone) })
+                : tr('layover.lastCertifiedUnreadable')}
             </Text>
           ) : null}
           {freshness?.stale ? (
@@ -400,8 +400,8 @@ export function LayoverMapCard(props: Props | LayoverMapCardCachedProps) { retur
               <AlertTriangle size={12} color={color.ink} />
               <Text style={styles.staleText}>
                 {freshness.known
-                  ? `STALE — last certified ${freshness.ageMinutes} min ago; this is the last envelope we could cut, not a live one.`
-                  : 'STALE — we cannot tell how old this envelope is, so it is not a live one.'}
+                  ? tr('layover.staleLastCertifiedLastEnvelopeWeCould', { ago: formatAgo(freshness.ageMinutes, 'minute', 'short') })
+                  : tr('layover.staleWeCannotTellHowOldEnvelope')}
               </Text>
             </View>
           ) : null}
@@ -410,7 +410,7 @@ export function LayoverMapCard(props: Props | LayoverMapCardCachedProps) { retur
         <View style={styles.envelope} testID={env.tone === 'withheld' ? 'layover-map-envelope-withheld' : 'layover-map-envelope-unavailable'}>
           <Text style={styles.envelopeSub}>
             {/* Two different absences: the gate is closed, or there is no coordinate to cut one from. */}
-            {env.withheldText ?? 'No safe envelope has been certified for this layover, so nothing on this map is marked reachable or blocked.'}
+            {env.withheldText ?? tr('layover.noSafeEnvelopeHasBeenCertifiedLayover')}
           </Text>
         </View>
       )}
@@ -419,25 +419,25 @@ export function LayoverMapCard(props: Props | LayoverMapCardCachedProps) { retur
       {banded.length > 0 ? (
         <View style={styles.bands}>
           {banded.map(({ stop: st, feasibility, routing }) => {
-            const isBlocked = routing?.band === 'BLOCKED' || feasibility?.band === 'BLOCKED' || st.mapBand?.band === 'BLOCKED'; const mb = routing ? { band: routing.band, reason: routing.reason ?? (routing.absence ? 'Route could not be measured right now.' : '') } : (routedMap === undefined || budgetSim.activeBudget !== null) && st.mapBand?.band ? st.mapBand : null; // census L67: the routed server contract supplies the band without requiring legacy 3633
+            const isBlocked = routing?.band === 'BLOCKED' || feasibility?.band === 'BLOCKED' || st.mapBand?.band === 'BLOCKED'; const mb = routing ? { band: routing.band, reason: routing.reason ?? (routing.absence ? tr('layover.routeCouldNotMeasuredRightNow') : '') } : (routedMap === undefined || budgetSim.activeBudget !== null) && st.mapBand?.band ? st.mapBand : null; // census L67: the routed server contract supplies the band without requiring legacy 3633
             return (
               <View
                 key={st.id}
                 testID={isBlocked ? `layover-map-blocked-${st.id}` : `layover-map-pin-band-${st.id}`}
                 style={[styles.bandRow, isBlocked && styles.bandRowBlocked]}
               >
-                <Text style={styles.bandTitle} numberOfLines={1}>{st.title}</Text>{mb ? <Text testID={`layover-map-band-${mb.band}-${st.id}`} style={[styles.bandLabel, mb.band === 'SAFE' ? styles.bandSafe : mb.band === 'TIGHT' ? styles.bandTight : styles.bandBlocked]}>{mb.band}</Text> : null}
+                <Text style={styles.bandTitle} numberOfLines={1}>{st.title}</Text>{mb ? <Text testID={`layover-map-band-${mb.band}-${st.id}`} style={[styles.bandLabel, mb.band === 'SAFE' ? styles.bandSafe : mb.band === 'TIGHT' ? styles.bandTight : styles.bandBlocked]}>{mb.band ? bandWord(mb.band) : null}</Text> : null}
                 <Text style={styles.bandBody}>
                   {mb ? mb.reason : env.tone === 'withheld' && !isBlocked && !st.insideAirport ? STOP_NOT_ON_OFFER : isBlocked
                     ? (feasibility?.reason
-                        ?? 'This is outside your certified safe envelope, so it is not on the map.')
+                        ?? tr('layover.thisOutsideCertifiedSafeEnvelopeSoNot'))
                     : feasibility?.withinPlannedEdge === false
                       ? (feasibility.plannedEdgeReason
-                          ?? 'Beyond the edge we would plan on at this confidence.')
+                          ?? tr('layover.beyondEdgeWeWouldPlanConfidence'))
                       : feasibility?.certified
-                        ? `At least ${feasibility.lowerBoundOneWayMin} min each way — inside the edge we plan on, which is not a promise it fits.`
+                        ? tr('layover.atLeastEachWayInsideEdgeWe', { span: formatSpan(feasibility.lowerBoundOneWayMin!, 'minute', 'short') })
                         : (feasibility?.reason
-                            ?? 'This stop has not been measured against your safe envelope.')}
+                            ?? tr('layover.thisStopHasNotBeenMeasuredAgainst'))}
                 </Text>
               </View>
             );
@@ -451,31 +451,31 @@ export function LayoverMapCard(props: Props | LayoverMapCardCachedProps) { retur
           LAST leg, and it is unconditional: the return is always in the route
           and always carries the deadline. */}
       <View style={styles.route} testID="layover-map-route">
-        <Text style={styles.sheetLabel}>YOUR ROUTE</Text>
+        <Text style={styles.sheetLabel}>{tr('layover.yourRoute')}</Text>
         {stops
           .filter((st) => !st.insideAirport)
           .map((st, i) => (
             <Text key={st.id} style={styles.routeLeg} testID={`layover-map-route-leg-${st.id}`}>
               {i + 1}. {st.title}
-              {blockedIds.has(st.id) ? ' — blocked, not on the map' : ''}
+              {blockedIds.has(st.id) ? ` — ${tr('layover.blockedNotMap')}` : ''}
             </Text>
           ))}
         <View style={styles.routeReturn} testID="layover-map-route-return-leg">
           <Plane size={13} color={color.signalDim} />
           {airportReturn ? (
             <Text style={styles.routeReturnText} testID="layover-map-route-return-deadline">
-              Back at {airport.iataCode} by {fmtClock(airportReturn.hardReturnTime, airport.timezone)}
-              {returnLabel ? ` · ${returnLabel}` : ''}
+              {`${tr('layover.backAtBy', { iataCode: airport.iataCode, clock: fmtClock(airportReturn.hardReturnTime, airport.timezone) })}${returnLabel ? ` · ${returnLabel}` : ''}`
+}
             </Text>
           ) : (
             <Text style={styles.routeReturnText} testID="layover-map-route-return-uncertified">
-              Back at {airport.iataCode} — no return deadline has been certified yet.
+              {tr('layover.backNoReturnDeadlineHasBeenCertified', { iataCode: airport.iataCode })}
             </Text>
           )}
         </View>
       </View>
 
-      <Text style={styles.note}>Airport and any plan stops with a location.</Text>{crewLocations && crewLocations.length > 0 ? (<View style={styles.crewList} testID="layover-map-crew"><Text style={styles.sheetLabel}>CREW ON THE MAP</Text>{crewLocations.map((c) => (<Text key={c.userId} testID={`layover-map-crew-${c.userId}`} style={styles.crewRow}>{crewWho(c)} · {c.label} · {c.precision === 'exact' ? 'exact' : c.precision === 'venue' ? `within ${c.ring?.radiusMeters ?? 150} m` : 'area only, no pin'} · until {fmtClock(c.endsAt, airport.timezone)}</Text>))}<Text style={styles.note}>Only crewmates who chose to share, until their share ends.</Text></View>) : null}{/* census-layover L124 */}
+      <Text style={styles.note}>{tr('layover.airportAnyPlanStopsLocation')}</Text>{crewLocations && crewLocations.length > 0 ? (<View style={styles.crewList} testID="layover-map-crew"><Text style={styles.sheetLabel}>{tr('layover.crewOnTheMap')}</Text>{crewLocations.map((c) => (<Text key={c.userId} testID={`layover-map-crew-${c.userId}`} style={styles.crewRow}>{tr('layover.until', { crewWho: crewWho(c), label: c.label, value: c.precision === 'exact' ? tr('layover.exact') : c.precision === 'venue' ? tr('layover.within', { distance: formatDistance(c.ring?.radiusMeters ?? 150, 'm') }) : tr('layover.areaOnlyNoPin'), clock: fmtClock(c.endsAt, airport.timezone) })}</Text>))}<Text style={styles.note}>{tr('layover.onlyCrewmatesWhoChoseShareUntilTheir')}</Text></View>) : null}{/* census-layover L124 */}
 
       {/* The airport sheet — the return CTA, anchored on the airport element. */}
       {airportSheetOpen ? (
@@ -484,8 +484,8 @@ export function LayoverMapCard(props: Props | LayoverMapCardCachedProps) { retur
             <Clock size={14} color={color.mute} />
             <Text style={styles.sheetLabel}>
               {airportReturn?.returnState
-                ? airportReturn.returnState.replace(/_/g, ' ')
-                : 'Your return'}
+                ? returnStateLabel(airportReturn.returnState)
+                : tr('layover.yourReturn')}
             </Text>
           </View>
           {airportReturn ? (
@@ -497,7 +497,7 @@ export function LayoverMapCard(props: Props | LayoverMapCardCachedProps) { retur
               {airportReturn.canReturn ? (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Return to airport now"
+                  accessibilityLabel={tr('layover.returnToAirportNow')}
                   accessibilityState={{ disabled: airportReturn.busy }}
                   testID="layover-map-airport-return-btn"
                   style={[styles.sheetBtn, airportReturn.busy && styles.sheetBtnBusy]}
@@ -506,20 +506,20 @@ export function LayoverMapCard(props: Props | LayoverMapCardCachedProps) { retur
                 >
                   {airportReturn.busy
                     ? <ActivityIndicator size="small" color={color.onInk} />
-                    : <Text style={styles.sheetBtnText}>RETURN TO AIRPORT NOW</Text>}
+                    : <Text style={styles.sheetBtnText}>{tr('layover.returnToAirportNow2')}</Text>}
                 </Pressable>
               ) : (
                 <Text style={styles.sheetSub} testID="layover-map-airport-inactive">
-                  This layover is no longer active — there is nothing left to cancel.
+                  {tr('layover.thisLayoverNoLongerActiveThereNothing')}
                 </Text>
               )}
               <Text style={styles.sheetFoot}>
-                Cancelling shows what it changes in the Safe Return card above.
+                {tr('layover.cancellingShowsWhatChangesSafeReturn')}
               </Text>
             </>
           ) : (
             <Text style={styles.sheetSub} testID="layover-map-airport-no-deadline">
-              No return time has been certified for this layover yet.
+              {tr('layover.noReturnTimeHasBeenCertifiedLayover')}
             </Text>
           )}
           <Pressable
@@ -527,7 +527,7 @@ export function LayoverMapCard(props: Props | LayoverMapCardCachedProps) { retur
             style={styles.sheetClose}
             onPress={() => setAirportSheetOpen(false)}
           >
-            <Text style={styles.sheetCloseText}>Close</Text>
+            <Text style={styles.sheetCloseText}>{tr('common.close')}</Text>
           </Pressable>
         </View>
       ) : null}
@@ -590,7 +590,7 @@ const styles = StyleSheet.create({
 
 /** census-layover L124 — how a crewmate is named on the map: their shown name, else their handle. */
 function crewWho(c: CrewmateShare): string {
-  return c.name ?? (c.handle ? `@${c.handle}` : 'A crewmate');
+  return c.name ?? (c.handle ? `@${c.handle}` : tr('layover.aCrewmate'));
 }
 
 // ── census-layover L126 — §13 "Offline state: show last-certified envelope timestamp + stale badge" ──
@@ -607,7 +607,7 @@ function crewWho(c: CrewmateShare): string {
 //
 // What the cached plan does not carry, and so is not drawn: stop coordinates (no stop pins offline),
 // stop ids (no per-pin bands), the gate's status and cautions, and the confidence haircut's minutes.
-import type { CachedLayoverPlan } from '../../lib/layoverPlanCache.ts'; import { LayoverRoutedMapPanel } from './LayoverRoutedMapPanel.tsx'; import { routedMapState, type RoutedMapData } from '../../lib/layoverRoutedMap.ts'; import { LayoverRoutedMapLayer } from './LayoverRoutedMapLayer.tsx'; import { LayoverAirportLayout } from './LayoverAirportLayout.tsx'; import { LayoverGoogleRouteMap } from './LayoverGoogleRouteMap';
+import type { CachedLayoverPlan } from '../../lib/layoverPlanCache.ts'; import { bandWord, levelWord, returnStateLabel } from './layoverWords.ts'; import { LayoverRoutedMapPanel } from './LayoverRoutedMapPanel.tsx'; import { routedMapState, type RoutedMapData } from '../../lib/layoverRoutedMap.ts'; import { LayoverRoutedMapLayer } from './LayoverRoutedMapLayer.tsx'; import { LayoverAirportLayout } from './LayoverAirportLayout.tsx'; import { LayoverGoogleRouteMap } from './LayoverGoogleRouteMap'; import { formatAgo, formatDistance, formatSpan, formatStoredClock, tr, withoutMarks } from '../../i18n/index.ts';
 
 export interface LayoverMapCardCachedProps {
   /** The record `readCachedPlan` returned. Its instants are the server's, verbatim. */
@@ -639,12 +639,12 @@ function LayoverMapCardCached({ cached, cachedReturn, nowMs }: LayoverMapCardCac
     <View style={styles.card} testID="layover-map-card-offline">
       <View style={styles.headRow}>
         <MapIcon size={18} color={color.ink} />
-        <Text style={styles.heading}>{a.city ? `Around ${a.city}` : `Around ${a.iataCode}`}</Text>
+        <Text style={styles.heading}>{a.city && a.city !== 'Unknown' ? tr('layover.around', { city: a.city }) : tr('layover.around2', { iataCode: a.iataCode })}</Text>
       </View>
       <View style={styles.staleBadge} testID="layover-map-offline-badge">
         <AlertTriangle size={12} color={color.ink} />
         <Text style={[styles.staleText, { flexShrink: 1 }]}>
-          OFFLINE — a copy saved on this phone, not a live map. Nothing on it has been re-checked since it was certified.
+          {tr('layover.offlineCopySavedPhoneNotLiveMap')}
         </Text>
       </View>
 
@@ -654,12 +654,12 @@ function LayoverMapCardCached({ cached, cachedReturn, nowMs }: LayoverMapCardCac
         </View>
       ) : (
         <View style={styles.noMap} testID="layover-map-no-coordinates">
-          <Text style={styles.noMapText}>No coordinates were saved for {a.iataCode}, so there is no map to draw.</Text>
+          <Text style={styles.noMapText}>{tr('layover.noCoordinatesWereSavedSoThereNo', { iataCode: a.iataCode })}</Text>
         </View>
       )}
 
       <LayoverAirportLayout geometry={a.topologyGeometry} nowMs={nowMs} offline /><View style={styles.envelope} testID="layover-map-offline-envelope">
-        <Text style={styles.sheetLabel}>LAST CERTIFIED ENVELOPE — SAVED COPY</Text>
+        <Text style={styles.sheetLabel}>{tr('layover.lastCertifiedEnvelopeSavedCopy')}</Text>
         {cached.routedMap || cached.abortReturnRoute ? <LayoverRoutedMapPanel data={cached.routedMap ?? null} selectedRecommendationIds={cached.routedMap?.cards.map(c => c.id)} timezone={a.timezone} nowMs={nowMs} offline abortRoute={cached.abortReturnRoute} /> : env ? (
           <>
             <View style={styles.envelopeRow}>
@@ -669,43 +669,43 @@ function LayoverMapCardCached({ cached, cachedReturn, nowMs }: LayoverMapCardCac
                 <View style={styles.ringCentre} />
               </View>
               <View style={{ flex: 1, gap: 4 }}>
-                <Text style={styles.envelopeProved}>{'Proved edge '}{km(env.radiusMetres)}</Text>
+                <Text style={styles.envelopeProved}>{tr('layover.provedEdge', { distance: km(env.radiusMetres) })}</Text>
                 <Text style={styles.envelopeSub}>
-                  Past it, {env.maxOneWayMinutes * 2} min there and back was already more than your {env.usableMinutes} usable minutes — at any speed.
+                  {tr('layover.pastThereBackAlreadyMoreThanUsable2', { span: formatSpan(env.maxOneWayMinutes * 2, 'minute', 'short'), usableMinutes: env.usableMinutes })}
                 </Text>
-                <Text style={styles.envelopeProved}>{'Planned inside '}{km(env.plannedRadiusMetres)}</Text>
+                <Text style={styles.envelopeProved}>{tr('layover.plannedInside', { distance: km(env.plannedRadiusMetres) })}</Text>
               </View>
             </View>
             <Text style={styles.envelopeSub}>
-              Diagram to scale — {km(scale * 10)} per 10 px{scale !== ENVELOPE_METRES_PER_PX ? ' (compressed to fit)' : ''}.
+              {scale !== ENVELOPE_METRES_PER_PX ? tr('layover.diagramScalePer10PxCompressedFit', { km: km(scale * 10) }) : tr('layover.diagramScalePer10Px', { km: km(scale * 10) })}
             </Text>
             <Text style={styles.envelopeCaveat} testID="layover-map-offline-not-a-clearance">
-              Not a clearance, and not a live answer: inside the rings is not a guarantee, and whether leaving the
-              airport was open is not saved on this phone.
+              {tr('layover.notClearanceNotLiveAnswerInsideRings')
+}
             </Text>
           </>
         ) : (
           <Text style={styles.envelopeSub} testID="layover-map-offline-no-envelope">
-            No envelope was saved with this plan, so nothing on this map is marked reachable.
+            {tr('layover.noEnvelopeSavedPlanSoNothingMap')}
           </Text>
         )}
         <Text style={styles.envelopeSub} testID="layover-map-offline-certified-at">
-          Last certified {freshness.known ? fmtClock(cached.certifiedAt, a.timezone) : 'at an instant we could not read'}
+          {freshness.known ? tr('layover.lastCertified', { clock: fmtClock(cached.certifiedAt, a.timezone) }) : tr('layover.lastCertifiedUnreadable')}
         </Text>
         {freshness.stale ? (
           <View style={styles.staleBadge} testID="layover-map-offline-stale">
             <AlertTriangle size={12} color={color.ink} />
             <Text style={[styles.staleText, { flexShrink: 1 }]}>
               {freshness.known
-                ? `STALE — last certified ${freshness.ageMinutes} min ago; this is the last envelope we could cut, not a live one.`
-                : 'STALE — we cannot tell how old this envelope is, so it is not a live one.'}
+                ? tr('layover.staleLastCertifiedLastEnvelopeWeCould', { ago: formatAgo(freshness.ageMinutes, 'minute', 'short') })
+                : tr('layover.staleWeCannotTellHowOldEnvelope')}
             </Text>
           </View>
         ) : null}
       </View>
 
       <View style={styles.route} testID="layover-map-offline-route">
-        <Text style={styles.sheetLabel}>YOUR LAST CERTIFIED ROUTE</Text>
+        <Text style={styles.sheetLabel}>{tr('layover.yourLastCertifiedRoute')}</Text>
         {outside.map((s, i) => (
           <Text key={`${s.title}-${i}`} style={styles.routeLeg} testID="layover-map-offline-route-leg">
             {i + 1}. {s.title}
@@ -715,8 +715,8 @@ function LayoverMapCardCached({ cached, cachedReturn, nowMs }: LayoverMapCardCac
           <Plane size={13} color={color.signalDim} />
           <Text style={styles.routeReturnText} testID={cachedReturn ? 'layover-map-offline-return-deadline' : 'layover-map-offline-return-unsaved'}>
             {cachedReturn
-              ? `Back at ${a.iataCode} by ${cachedReturn.hardReturnLocal ?? fmtClock(cachedReturn.hardReturnTime, a.timezone)} — last certified, not live`
-              : `Back at ${a.iataCode} — no return time was saved on this phone.`}
+              ? tr('layover.backLastCertifiedNotLive', { iataCode: a.iataCode, hardReturnLocal: cachedReturn.hardReturnLocal ? formatStoredClock(cachedReturn.hardReturnLocal) : fmtClock(cachedReturn.hardReturnTime, a.timezone) })
+              : tr('layover.backNoReturnTimeSavedPhone', { iataCode: a.iataCode })}
           </Text>
         </View>
       </View>

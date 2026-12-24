@@ -31,7 +31,7 @@ import { X, RotateCcw, PlayCircle, Check } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, space, radius, type as t, shadow, avatar } from '../theme/tokens.ts';
 import { mediaFilters, getMediaFilter, resolveFilterStyle } from '../lib/media/filters.ts';
-import { renderFilteredImage } from '../lib/media/renderFilteredImage.ts';
+import { renderFilteredImage } from '../lib/media/renderFilteredImage.ts'; import { sliderInverted } from '../i18n/direction.ts'; import { tr } from '../i18n/index.ts';
 
 const { width: SCREEN_W } = Dimensions.get('window');
 
@@ -121,7 +121,7 @@ export function MediaFilterEditor({
         processed: true,
       });
     } catch (e) {
-      setApplyError(e instanceof Error ? e.message : 'Filter failed. You can post as Original.');
+      setApplyError(e instanceof Error ? e.message : tr('media.filterFailedCanPostOriginal'));
     } finally {
       setApplying(false);
     }
@@ -150,22 +150,22 @@ export function MediaFilterEditor({
             onPress={onCancel}
             hitSlop={8}
             accessibilityRole="button"
-            accessibilityLabel="Close filter editor"
+            accessibilityLabel={tr('media.closeFilterEditor')}
           >
             <X size={20} color={color.onInk} />
           </Pressable>
-          <Text style={s.headerTitle} maxFontSizeMultiplier={2}>Filters</Text>
+          <Text style={s.headerTitle} maxFontSizeMultiplier={2}>{tr('media.filters')}</Text>
           <Pressable
             style={[s.applyBtn, applying && s.applyBtnDisabled]}
             onPress={handleApply}
             disabled={applying}
             accessibilityRole="button"
-            accessibilityLabel={applying ? 'Applying filter' : `Apply ${currentFilter.name} filter`}
+            accessibilityLabel={applying ? tr('media.applyingFilter') : tr('media.applyFilter', { name: currentFilter.name })}
             accessibilityState={{ disabled: applying, busy: applying }}
           >
             {applying
               ? <ActivityIndicator size="small" color="#fff" />
-              : <><Check size={15} color="#fff" /><Text style={s.applyBtnText} maxFontSizeMultiplier={1.6}>Apply</Text></>}
+              : <><Check size={15} color="#fff" /><Text style={s.applyBtnText} maxFontSizeMultiplier={1.6}>{tr('common.apply')}</Text></>}
           </Pressable>
         </View>
 
@@ -192,13 +192,13 @@ export function MediaFilterEditor({
           {mediaType === 'video' && (
             <View style={s.videoTag} pointerEvents="none">
               <PlayCircle size={28} color="rgba(255,255,255,0.85)" />
-              <Text style={s.videoTagText}>Video filter preview</Text>
+              <Text style={s.videoTagText}>{tr('media.videoFilterPreview')}</Text>
             </View>
           )}
           {applying && (
             <View style={s.bakingOverlay} pointerEvents="none">
               <ActivityIndicator size="large" color="#fff" />
-              <Text style={s.bakingText}>Applying filter…</Text>
+              <Text style={s.bakingText}>{tr('media.applyingFilter2')}</Text>
             </View>
           )}
         </View>
@@ -211,17 +211,17 @@ export function MediaFilterEditor({
               onPress={handleApplyAsOriginal}
               style={s.errorActionBtn}
               accessibilityRole="button"
-              accessibilityLabel="Post as Original, without a filter"
+              accessibilityLabel={tr('media.postOriginalWithoutFilter')}
             >
-              <Text style={s.errorAction}>Post as Original</Text>
+              <Text style={s.errorAction}>{tr('media.postAsOriginal')}</Text>
             </Pressable>
           </View>
         )}
 
         {/* Intensity slider */}
         <View style={s.sliderRow}>
-          <Text style={s.sliderLabel} maxFontSizeMultiplier={1.8} numberOfLines={1}>Intensity</Text>
-          <Slider
+          <Text style={s.sliderLabel} maxFontSizeMultiplier={1.8} numberOfLines={1}>{tr('media.intensity')}</Text>
+          <Slider inverted={sliderInverted()}
             style={s.slider}
             minimumValue={0}
             maximumValue={100}
@@ -232,11 +232,11 @@ export function MediaFilterEditor({
             maximumTrackTintColor={color.haze}
             thumbTintColor={color.onInk}
             disabled={isOriginal}
-            accessibilityLabel="Filter intensity"
+            accessibilityLabel={tr('media.filterIntensity')}
             accessibilityHint={
               isOriginal
-                ? 'Unavailable while Original is selected. Choose a filter first.'
-                : 'Adjusts how strongly the selected filter is applied'
+                ? tr('media.unavailableWhileOriginalSelectedChoose')
+                : tr('media.adjustsHowStronglySelectedFilterApplied')
             }
             accessibilityState={{ disabled: isOriginal }}
             accessibilityValue={{ min: 0, max: 100, now: Math.round(intensity) }}
@@ -311,8 +311,8 @@ export function MediaFilterEditor({
             onPress={handleReset}
             disabled={isOriginal}
             accessibilityRole="button"
-            accessibilityLabel="Reset to Original"
-            accessibilityHint={isOriginal ? 'Already showing the unfiltered original' : undefined}
+            accessibilityLabel={tr('media.resetToOriginal')}
+            accessibilityHint={isOriginal ? tr('media.alreadyShowingUnfilteredOriginal') : undefined}
             accessibilityState={{ disabled: isOriginal }}
           >
             <RotateCcw size={14} color={isOriginal ? color.faint : color.ink} />
@@ -321,7 +321,7 @@ export function MediaFilterEditor({
               maxFontSizeMultiplier={1.8}
               numberOfLines={2}
             >
-              Reset to Original
+              {tr('media.resetToOriginal')}
             </Text>
           </Pressable>
         </View>

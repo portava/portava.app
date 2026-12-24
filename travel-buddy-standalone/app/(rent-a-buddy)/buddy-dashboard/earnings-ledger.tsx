@@ -4,7 +4,7 @@ import {
 } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, TrendingUp, AlertCircle } from 'lucide-react-native';
+import { TrendingUp, AlertCircle } from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import { TravelLoadingState, TravelErrorState, TravelEmptyState } from '../../../src/components/primitives';
 import {
@@ -14,7 +14,7 @@ import {
 import { isTemporaryFailure } from '../../../src/lib/refreshFailure';
 import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
 import { bookingErrorCopy } from '../../../src/services/rentABuddyBookingErrors';
-import { usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey'; import { signedUsd } from '../../../src/lib/signedUsd';
+import { usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey'; import { signedUsd } from '../../../src/lib/signedUsd'; import { codeText, formatDate, formatUsd, formatDecimal, formatPercent, ltrText, tr } from '../../../src/i18n/index.ts';
 
 
 function SummaryCard({ summary }: { summary: EarningsSummary }) {
@@ -28,20 +28,20 @@ function SummaryCard({ summary }: { summary: EarningsSummary }) {
       ) : null}
       <View style={sum.statsGrid}>
         <View style={sum.stat}>
-          <Text style={sum.statVal}>${summary.estimatedBuddyEarningsUsd.toFixed(2)}</Text>
-          <Text style={sum.statLbl}>Est. Earnings</Text>
+          <Text style={sum.statVal}>{formatUsd(summary.estimatedBuddyEarningsUsd.toFixed(2))}</Text>
+          <Text style={sum.statLbl}>{tr('buddyHost.estEarnings')}</Text>
         </View>
         <View style={sum.stat}>
-          <Text style={sum.statVal}>${summary.estimatedPlatformFeeUsd.toFixed(2)}</Text>
-          <Text style={sum.statLbl}>Platform Fee</Text>
+          <Text style={sum.statVal}>{formatUsd(summary.estimatedPlatformFeeUsd.toFixed(2))}</Text>
+          <Text style={sum.statLbl}>{tr('buddyHost.platformFee')}</Text>
         </View>
         <View style={sum.stat}>
           <Text style={sum.statVal}>{summary.completed.count}</Text>
-          <Text style={sum.statLbl}>Completed</Text>
+          <Text style={sum.statLbl}>{tr('buddyHost.completed')}</Text>
         </View>
         <View style={sum.stat}>
-          <Text style={sum.statVal}>${summary.tips.total.toFixed(2)}</Text>
-          <Text style={sum.statLbl}>Tips</Text>
+          <Text style={sum.statVal}>{formatUsd(summary.tips.total.toFixed(2))}</Text>
+          <Text style={sum.statLbl}>{tr('buddyHost.tips')}</Text>
         </View>
       </View>
       <View style={sum.row}>
@@ -53,23 +53,23 @@ function SummaryCard({ summary }: { summary: EarningsSummary }) {
           deposit the booking schedules.
         */}
         <View style={sum.col}>
-          <Text style={sum.colLbl}>Deposit scheduled</Text>
-          <Text style={sum.colVal}>${summary.completed.depositScheduled.toFixed(2)}</Text>
+          <Text style={sum.colLbl}>{tr('buddyHost.depositScheduled')}</Text>
+          <Text style={sum.colVal}>{formatUsd(summary.completed.depositScheduled.toFixed(2))}</Text>
         </View>
         <View style={sum.col}>
-          <Text style={sum.colLbl}>Cash balance due</Text>
-          <Text style={sum.colVal}>${summary.completed.cashBalanceDue.toFixed(2)}</Text>
+          <Text style={sum.colLbl}>{tr('buddyHost.cashBalanceDue')}</Text>
+          <Text style={sum.colVal}>{formatUsd(summary.completed.cashBalanceDue.toFixed(2))}</Text>
         </View>
       </View>
       {summary.completed.depositCollected || summary.awaitingPayoutUsd ? (
         <View style={sum.row}>
           <View style={sum.col}>
-            <Text style={sum.colLbl}>Credited from in-app payments</Text>
+            <Text style={sum.colLbl}>{tr('buddyHost.creditedFromAppPayments')}</Text>
             <Text style={sum.colVal}>{signedUsd(summary.completed.depositCollected)}</Text>
           </View>
           <View style={sum.col}>
-            <Text style={sum.colLbl}>Awaiting payout</Text>
-            <Text style={sum.colVal}>{signedUsd(summary.awaitingPayoutUsd ?? 0)}{(summary.awaitingPayoutUsd ?? 0) < 0 ? ' to settle' : ''}</Text>
+            <Text style={sum.colLbl}>{tr('buddyHost.awaitingPayout')}</Text>
+            <Text style={sum.colVal}>{(summary.awaitingPayoutUsd ?? 0) < 0 ? tr('buddyHost.toSettle', { amount: signedUsd(summary.awaitingPayoutUsd ?? 0) }) : signedUsd(summary.awaitingPayoutUsd ?? 0)}</Text>
           </View>
         </View>
       ) : null}
@@ -77,14 +77,14 @@ function SummaryCard({ summary }: { summary: EarningsSummary }) {
         <View style={sum.upcomingBanner}>
           <TrendingUp size={14} color={color.success} />
           <Text style={sum.upcomingText}>
-            {summary.upcoming.bookingCount} upcoming booking{summary.upcoming.bookingCount !== 1 ? 's' : ''}
+            {tr('buddyHost.upcomingBookings', { count: summary.upcoming.bookingCount })}
           </Text>
         </View>
       ) : null}
       {summary.averageRating != null ? (
         <View style={sum.ratingRow}>
-          <Text style={sum.ratingText}>⭐ {summary.averageRating.toFixed(1)} avg rating · {summary.reviewCount} reviews</Text>
-          {summary.trustLevel ? <Text style={sum.trustText}>Trust: {summary.trustLevel}</Text> : null}
+          <Text style={sum.ratingText}>{tr('buddyHost.avgRatingReviews', { decimal: formatDecimal(summary.averageRating.toFixed(1)), count: summary.reviewCount })}</Text>
+          {summary.trustLevel ? <Text style={sum.trustText}>{tr('buddyHost.trust', { trustLevel: codeText(summary.trustLevel) })}</Text> : null}
         </View>
       ) : null}
     </View>
@@ -95,8 +95,8 @@ function LedgerRow({ entry }: { entry: LedgerEntry }) {
   return (
     <View style={row.wrap}>
       <View style={row.header}>
-        <Text style={row.type}>{entry.pricingType ?? 'Booking'}</Text>
-        <Text style={row.net}>{entry.buddyNetEstimatedAmount < 0 ? '' : '+'}{signedUsd(entry.buddyNetEstimatedAmount)}</Text>
+        <Text style={row.type}>{entry.pricingType ? codeText(entry.pricingType) : tr('buddyHost.booking')}</Text>
+        <Text style={row.net}>{entry.buddyNetEstimatedAmount < 0 ? signedUsd(entry.buddyNetEstimatedAmount) : ltrText(`+${signedUsd(entry.buddyNetEstimatedAmount)}`)}</Text>
       </View>
       <View style={row.details}>
         {/*
@@ -110,12 +110,12 @@ function LedgerRow({ entry }: { entry: LedgerEntry }) {
           A missing rate now shows the amount and says the rate is unavailable.
         */}
         <Text style={row.detail}>
-          Gross ${entry.totalBookingUsd.toFixed(2)} · Fee{' '}
-          {entry.platformFeePercent != null
-            ? `${entry.platformFeePercent}% = $${entry.platformFeeAmount.toFixed(2)}`
-            : `$${entry.platformFeeAmount.toFixed(2)} (rate not recorded for this booking)`}
+          {entry.platformFeePercent != null ? tr('buddyHost.grossFee', { usd: formatUsd(entry.totalBookingUsd.toFixed(2)), percent: formatPercent(entry.platformFeePercent), usd2: formatUsd(entry.platformFeeAmount.toFixed(2)) }) : tr('buddyHost.grossFeeRateNotRecordedBooking', { usd: formatUsd(entry.totalBookingUsd.toFixed(2)), usd2: formatUsd(entry.platformFeeAmount.toFixed(2)) })
+
+
+}
         </Text>
-        {entry.tipUsd > 0 ? <Text style={row.detail}>Tip: +${entry.tipUsd.toFixed(2)}</Text> : null}
+        {entry.tipUsd > 0 ? <Text style={row.detail}>{tr('buddyHost.tip', { usd: ltrText(`+${formatUsd(entry.tipUsd.toFixed(2))}`) })}</Text> : null}
         {/*
           `depositAmount` is the ledger row's `deposit_amount` — scheduled, not
           taken. "In-app $X" read as money received; "In-app due" does not.
@@ -123,13 +123,13 @@ function LedgerRow({ entry }: { entry: LedgerEntry }) {
           the writer records as 0.
         */}
         {entry.depositAmount > 0 ? (
-          <Text style={row.detail}>In-app due ${entry.depositAmount.toFixed(2)} · Cash ${entry.cashBalanceDue.toFixed(2)}</Text>
+          <Text style={row.detail}>{tr('buddyHost.inAppDueCash', { usd: formatUsd(entry.depositAmount.toFixed(2)), usd2: formatUsd(entry.cashBalanceDue.toFixed(2)) })}</Text>
         ) : null}
         {entry.isEstimated
-          ? <Text style={row.estimated}>Estimated — not yet paid</Text>
+          ? <Text style={row.estimated}>{tr('buddyHost.estimatedNotYetPaid')}</Text>
           : entry.warning ? <Text style={row.detail}>{entry.warning}</Text> : null}
       </View>
-      <Text style={row.date}>{new Date(entry.createdAt).toLocaleDateString()}</Text>
+      <Text style={row.date}>{formatDate(entry.createdAt)}</Text>
     </View>
   );
 }
@@ -172,7 +172,7 @@ function Ledger() {
     const kept = loaded.current && !!failed && isTemporaryFailure(failed);
     setStale(kept);
     if (kept) return;
-    if (!sumRes.ok || !ledRes.ok) { setError(bookingErrorCopy(failed!.error, 'Please try again.')); return; }
+    if (!sumRes.ok || !ledRes.ok) { setError(bookingErrorCopy(failed!.error, tr('common.pleaseTryAgain'))); return; }
     loaded.current = true;
     setSummary(sumRes.data);
     setLedger(ledRes.data.ledger);
@@ -195,8 +195,8 @@ function Ledger() {
 
   useEffect(() => { load(); }, [load]);
 
-  if (loadingData) return <TravelLoadingState label="Loading earnings…" />;
-  if (error) return <TravelErrorState title="Failed to load earnings" sub={error} onRetry={() => load()} />;
+  if (loadingData) return <TravelLoadingState label={tr('buddyHost.loadingEarnings')} />;
+  if (error) return <TravelErrorState title={tr('buddyHost.failedToLoadEarnings')} sub={error} onRetry={() => load()} />;
 
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
@@ -204,7 +204,7 @@ function Ledger() {
         <Pressable onPress={() => router.back()} style={s.backBtn}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
-        <Text style={s.title}>Earnings</Text>
+        <Text style={s.title}>{tr('buddyHost.earnings')}</Text>
       </View>
       <StaleNote show={stale} onRetry={() => { void load(true); }} />
 
@@ -216,11 +216,11 @@ function Ledger() {
         ListHeaderComponent={
           <>
             {summary ? <SummaryCard summary={summary} /> : null}
-            <Text style={s.sectionTitle}>Transaction Ledger</Text>
+            <Text style={s.sectionTitle}>{tr('buddyHost.transactionLedger')}</Text>
           </>
         }
         ListEmptyComponent={
-          <TravelEmptyState title="No transactions yet" sub="Completed bookings will appear here." />
+          <TravelEmptyState title={tr('buddyHost.noTransactionsYet')} sub={tr('buddyHost.completedBookingsWillAppearHere')} />
         }
         renderItem={({ item }) => <LedgerRow entry={item} />}
         onEndReached={loadMore}

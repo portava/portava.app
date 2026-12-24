@@ -11,7 +11,7 @@ import {
 } from '../../services/sensing/acousticSensingPermission.ts';
 import {
   acousticCaptureAllowed,
-} from '../../lib/sensing/acousticPermission.ts';
+} from '../../lib/sensing/acousticPermission.ts'; import { tr } from '../../i18n/index.ts';
 
 export function AcousticSensingSection({ captureAllowed }: { captureAllowed: boolean }) {
   // §4.1's SEPARATE acoustic permission. Not the call/video microphone: its own
@@ -50,35 +50,35 @@ export function AcousticSensingSection({ captureAllowed }: { captureAllowed: boo
 
   return (
       <SettingsSection
-        title="Sound level sensing"
-        subtitle="Separate from the microphone used for calls and video."
+        title={tr('intel.soundLevelSensing')}
+        subtitle={tr('intel.separateFromMicrophoneUsedCallsVideo')}
       >
         <ToggleRow
-          title="Use a coarse sound level"
+          title={tr('intel.useCoarseSoundLevel')}
           subtitle={
             acousticOn
-              ? 'On — Portava takes a coarse loudness and rhythm reading when area capture is allowed.'
+              ? tr('intel.onPortavaTakesCoarseLoudnessRhythmReading')
               : acousticPurposeOn
-                ? acousticPending ? 'Waiting for your explicit microphone choice and saved permission.' : 'Purpose permission is on, but OS microphone permission is not granted. You can still turn this purpose off.'
-                : 'Off for sound-level sensing. Granting the microphone for a call does not turn this on.'
+                ? acousticPending ? tr('intel.waitingExplicitMicrophoneChoiceSaved') : tr('intel.purposePermissionButOsMicrophonePermission')
+                : tr('intel.offSoundLevelSensingGrantingMicrophone')
           }
           value={acousticPurposeOn}
           onValueChange={toggleAcoustic}
           disabled={acoustic === undefined || (!acousticPurposeOn && (!captureAllowed || acousticPending))}
         />
-        {acousticPending ? <FieldHint>Updating sound-level permission…</FieldHint> : null}
+        {acousticPending ? <FieldHint>{tr('intel.updatingSoundLevelPermission')}</FieldHint> : null}
         {acoustic?.persistence === 'failed' ? (
           <FieldHint tone="error">
             {acoustic.intent === 'withdraw'
-              ? "Sound-level permission is off for this run, but couldn't be saved. Your prior saved setting may return after an app restart. Retry saving withdrawal."
-              : "Couldn't save the sound-level grant. Sound-level permission stays off for this run. Your prior saved setting may return after an app restart. Turn it on again only if you still want to grant it."}
+              ? tr('intel.soundLevelPermissionOffRunButCouldnt')
+              : tr('intel.couldntSaveSoundLevelGrantSoundLevel')}
           </FieldHint>
         ) : null}
         {acoustic?.persistence === 'failed' && acoustic.intent === 'withdraw' ? (
-          <SettingsRow title="Retry saving withdrawal" onPress={() => { void toggleAcoustic(false); }} chevron={false} />
+          <SettingsRow title={tr('intel.retrySavingWithdrawal')} onPress={() => { void toggleAcoustic(false); }} chevron={false} />
         ) : null}
         <FieldHint>
-          Sound-level sensing uses a temporary microphone recording to measure loudness and rhythm. This sensing path sends coarse summaries, not the recording. Temporary files may remain if cleanup fails or the app exits.
+          {tr('intel.soundLevelSensingUsesTemporaryMicrophone')}
         </FieldHint>
       </SettingsSection>
   );

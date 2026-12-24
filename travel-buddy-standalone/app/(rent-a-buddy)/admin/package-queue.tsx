@@ -4,7 +4,7 @@ import {
 } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Check, X, Package } from 'lucide-react-native';
+import { Check, X, Package } from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
 import { color, space, radius, type as t, shadow } from '../../../src/theme/tokens';
 import { TravelLoadingState, TravelErrorState, TravelEmptyState } from '../../../src/components/primitives';
 import { supabase } from '../../../src/lib/supabase';
@@ -67,7 +67,7 @@ function PackageItem({ pkg, onApprove, onDisable, actioning }: {
 
       <View style={item.meta}>
         <Text style={item.metaText}>{pkg.category} · {pkg.city}</Text>
-        <Text style={item.metaText}>${pkg.priceUsd} · {pkg.durationH}h · Group {pkg.maxGroup}</Text>
+        <Text style={item.metaText}>{formatUsd(pkg.priceUsd)} · {formatSpan(pkg.durationH, 'hour')} · Group {pkg.maxGroup}</Text>
       </View>
 
       {(needsNightlife || isGroup) && (
@@ -77,7 +77,7 @@ function PackageItem({ pkg, onApprove, onDisable, actioning }: {
         </View>
       )}
 
-      <Text style={item.date}>Submitted {new Date(pkg.createdAt).toLocaleDateString()}</Text>
+      <Text style={item.date}>Submitted {formatDate(pkg.createdAt)}</Text>
 
       <View style={item.actions}>
         <Pressable style={[item.btn, item.disableBtn]} onPress={onDisable} disabled={actioning}>
@@ -94,7 +94,7 @@ function PackageItem({ pkg, onApprove, onDisable, actioning }: {
 }
 
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
-import { bookingErrorCopy, changeNotice, noReply } from '../../../src/services/rentABuddyBookingErrors';
+import { bookingErrorCopy, changeNotice, noReply } from '../../../src/services/rentABuddyBookingErrors'; import { formatDate, formatUsd, formatSpan } from '../../../src/i18n/index.ts';
 
 export default function PackageQueue() {
   useRequireAdmin();

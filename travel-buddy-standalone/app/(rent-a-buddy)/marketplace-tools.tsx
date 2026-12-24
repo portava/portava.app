@@ -6,7 +6,7 @@ import { uuid } from 'expo-modules-core';
 import { cashRescueAlerts, type CashRescueAlert, rabProduct } from '../../src/services/rentABuddy'; import { isTemporaryFailure } from '../../src/lib/refreshFailure'; import { bookingErrorCopy, noReply, REPEAT_IS_SAFE } from '../../src/services/rentABuddyBookingErrors';
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey';
 import { ProductTerms } from '../../src/components/rentabuddy/ProductTerms';
-import { color, space, radius } from '../../src/theme/tokens';
+import { color, space, radius } from '../../src/theme/tokens'; import { codeText, formatDateTime, formatTime, formatWithCode, formatStoredDay, formatSpan, plainNumber, parseTypedCoordinate, tr } from '../../src/i18n/index.ts'; import { factsLine } from '../../src/lib/factsLine'; import { storedCategory, storedCity, storedLanguage } from '../../src/lib/typedNames';
 type Row = Record<string, any>;
 /** A change that got no answer: it may have been made. */
 class Unanswered extends Error {}
@@ -54,19 +54,19 @@ function ScopedRescueAlerts() {
         const now=await cashRescueAlerts(); // the reply may have been saved: read, never sent again by itself
         if(current!==seq.current)return;
         if(now.ok)setRows(now.data.alerts);
-        setError('Portava did not answer. '+(now.ok?'The requests below show whether your reply was saved.':'Your reply may or may not have been saved. Refresh before you press again.'));
+        setError(now.ok ? tr('buddyHost.portavaDidNotAnswerRequestsBelowShow') : tr('buddyHost.portavaDidNotAnswerReplyMayMay'));
         return;
       }
       const kept=!response&&isTemporaryFailure(result); // a poll that got no answer says nothing about the open requests
       setRows(old=>result.ok?result.data.alerts:kept?old.filter(r=>Date.parse(r.expires)>Date.now()):[]);
-      setError(result.ok?'':kept?'Could not refresh. These are the last requests that loaded.':'Refresh to see current replacement requests.');
+      setError(result.ok?'':kept?tr('buddyHost.couldNotRefreshTheseLastRequestsLoaded'):tr('buddyHost.refreshSeeCurrentReplacementRequests'));
     }finally{if(current===seq.current)setBusy(false);}
   },[]);
   useEffect(()=>{void read();const timer=setInterval(()=>void read(),30000);return()=>{clearInterval(timer);seq.current++;};},[read]);
-  return <View><Action label="Refresh replacement alerts" disabled={busy} onPress={()=>void read()}/>
+  return <View><Action label={tr('buddyHost.refreshReplacementAlerts')} disabled={busy} onPress={()=>void read()}/>
     {!!error && <Text>{error}</Text>}
-    {rows.map(r=><View key={r.proof}><Text>{r.service} · {r.market} · {r.meeting} · Party of {r.party} · {new Date(r.start).toLocaleString()} – {new Date(r.end).toLocaleTimeString()} · Cash USD {(r.price/100).toFixed(2)} · Respond by {new Date(r.expires).toLocaleTimeString()}</Text>
-      <Action label={r.responded?'Withdraw availability':'Accept this replacement alert'} disabled={busy} onPress={()=>void read({offer:r.offer,proof:r.proof,accept:!r.responded})}/></View>)}</View>;
+    {rows.map(r=><View key={r.proof}><Text>{tr('buddyHost.partyCashRespond', { service: codeText(r.service), market: r.market, meeting: r.meeting, count: r.party, dateTime: formatDateTime(r.start), time: formatTime(r.end, { hour: 'numeric', minute: '2-digit', second: '2-digit' }), withCode: formatWithCode((r.price/100).toFixed(2), 'USD'), time2: formatTime(r.expires, { hour: 'numeric', minute: '2-digit', second: '2-digit' }) })}</Text>
+      <Action label={r.responded?tr('buddyHost.withdrawAvailability'):tr('buddyHost.acceptThisReplacementAlert')} disabled={busy} onPress={()=>void read({offer:r.offer,proof:r.proof,accept:!r.responded})}/></View>)}</View>;
 }
 function Field({ label, value, onChange }: { label: string; value: string; onChange: (s: string) => void }) {
   return (
@@ -99,48 +99,48 @@ function Toggle({
   );
 }
 const titles: Record<string, string> = {
-  studio: 'Experience Studio',
-  radar: 'Nearby request Radar',
-  insights: 'Private provider insights',
-  staffing: 'Demand and staffing',
-  moderation: 'Studio moderation',
-  gaps: 'Book a Buddy into a Trips gap',
-  introductions: 'Next-city introductions',
-  feedback: 'Outing feedback',
-  trials: 'Pilot outcomes',
+  studio: tr('buddyHost.experienceStudio'),
+  radar: tr('buddyHost.nearbyRequestRadar'),
+  insights: tr('buddyHost.privateProviderInsights'),
+  staffing: tr('buddyHost.demandAndStaffing'),
+  moderation: tr('buddyHost.studioModeration'),
+  gaps: tr('buddyHost.bookBuddyIntoTripsGap'),
+  introductions: tr('buddyHost.nextCityIntroductions'),
+  feedback: tr('buddyHost.outingFeedback'),
+  trials: tr('buddyHost.pilotOutcomes'),
 };
 const studioFields = {
-  title: 'Experience name',
-  audience: 'Who it suits',
-  market: 'Market city',
-  service: 'Service category',
-  hours: 'Duration (hours)',
-  feeMinor: 'Fixed fee (USD cents)',
-  capacity: 'Maximum participants',
-  itinerary: 'Itinerary, one stop per line',
-  meeting: 'Public meeting options',
-  includes: 'Included expenses, one per line',
-  excludes: 'Excluded expenses, one per line',
-  addons: 'Optional add-ons and prices, one per line',
-  transport: 'Transport',
-  accessibility: 'Accessibility',
-  fallback: 'Weather fallback',
+  title: tr('buddyHost.experienceName'),
+  audience: tr('buddyHost.whoItSuits'),
+  market: tr('buddyHost.marketCity'),
+  service: tr('buddyHost.serviceCategory'),
+  hours: tr('buddyHost.durationHours'),
+  feeMinor: tr('buddyHost.fixedFeeUsdCents'),
+  capacity: tr('buddyHost.maximumParticipants'),
+  itinerary: tr('buddyHost.itineraryOneStopPerLine'),
+  meeting: tr('buddyHost.publicMeetingOptions'),
+  includes: tr('buddyHost.includedExpensesOnePerLine'),
+  excludes: tr('buddyHost.excludedExpensesOnePerLine'),
+  addons: tr('buddyHost.optionalAddOnsPricesOnePerLine'),
+  transport: tr('buddyHost.transport'),
+  accessibility: tr('buddyHost.accessibility'),
+  fallback: tr('buddyHost.weatherFallback'),
 };
 const gapFields = {
-  city: 'Market city',
-  service: 'Service category',
-  startArea: 'Public start area',
-  finishArea: 'Public return area',
-  goal: 'What you want to do',
-  budgetMinor: 'Total budget (USD cents)',
-  language: 'Language',
-  party: 'Participants',
-  minutes: 'Outing duration (minutes)',
-  transport: 'Transport needs',
-  accessibility: 'Accessibility needs',
-  areaLat: 'Public area latitude (one decimal)',
-  areaLng: 'Public area longitude (one decimal)',
-  zone: 'Local time zone',
+  city: tr('buddyHost.marketCity'),
+  service: tr('buddyHost.serviceCategory'),
+  startArea: tr('buddyHost.publicStartArea'),
+  finishArea: tr('buddyHost.publicReturnArea'),
+  goal: tr('buddyHost.whatWantDo'),
+  budgetMinor: tr('buddyHost.totalBudgetUsdCents'),
+  language: tr('buddyHost.language'),
+  party: tr('buddyHost.participants'),
+  minutes: tr('buddyHost.outingDurationMinutes'),
+  transport: tr('buddyHost.transportNeeds'),
+  accessibility: tr('buddyHost.accessibilityNeeds'),
+  areaLat: tr('buddyHost.publicAreaLatitudeOneDecimal'),
+  areaLng: tr('buddyHost.publicAreaLongitudeOneDecimal'),
+  zone: tr('buddyHost.localTimeZone'),
 };
 const previousMonth = () => {
   const d = new Date();
@@ -157,7 +157,7 @@ const radarForm = (p: Row): Row => ({
   closes: p.closes.slice(0, 5),
   zone: p.zone,
 });
-const radarText = (f: Row) => JSON.stringify([!!f.enabled, !!f.notify, [...(f.services ?? [])].sort(), Number(f.radiusKm), Number(f.dailyLimit), f.opens, f.closes, f.zone]);
+const radarText = (f: Row) => JSON.stringify([!!f.enabled, !!f.notify, [...(f.services ?? [])].sort(), Number(plainNumber(String(f.radiusKm))), Number(plainNumber(String(f.dailyLimit))), f.opens, f.closes, f.zone]);
 const split = (s: string) =>
   s
     .split('\n')
@@ -167,7 +167,7 @@ function values(f: Row, keys: Record<string, string>, numbers: string[], arrays:
   return Object.fromEntries(
     Object.keys(keys).map((k) => [
       k,
-      numbers.includes(k) ? Number(f[k]) : arrays.includes(k) ? split(f[k] ?? '') : String(f[k] ?? '').trim(),
+      numbers.includes(k) ? (/^area/.test(k) ? parseTypedCoordinate(f[k]) ?? NaN : Number(plainNumber(String(f[k])))) : arrays.includes(k) ? split(f[k] ?? '') : (TO_STORED[k] ?? String)(String(f[k] ?? '').trim()),
     ]),
   );
 }
@@ -220,7 +220,7 @@ export default function MarketplaceTools() {
   };
   const request = async (path: string, body?: unknown) => {
     const r = await rabProduct<any>(path, body);
-    if (!r.ok && noReply(r)) throw body === undefined ? new Error('Portava did not answer. Please try again.') : new Unanswered();
+    if (!r.ok && noReply(r)) throw body === undefined ? new Error(tr('buddyHost.portavaDidNotAnswerPleaseTryAgain')) : new Unanswered();
     if (!r.ok) throw new Error(r.error === 'unauthenticated' || r.error === 'own_buddy_profile' ? bookingErrorCopy(r.error) : r.error);
     return r.data.data;
   };
@@ -232,13 +232,13 @@ export default function MarketplaceTools() {
     try {
       await fn();
     } catch (e) {
-      if (!(e instanceof Unanswered)) { setMsg(e instanceof Error ? e.message : 'Unable to complete this action'); return; }
+      if (!(e instanceof Unanswered)) { setMsg(e instanceof Error ? e.message : tr('buddyHost.unableCompleteAction')); return; }
       setMsg(REPEAT_IS_SAFE); // each of these has its own id, or replaces what is stored
       if (['gaps', 'feedback'].includes(mode)) return; // nothing to read back, and a new read would empty the form
       const now = await refresh(true).then((stored) => ({ stored }), () => null);
-      if (mode === 'radar' && now) setMsg(now.stored?.prefs && radarText(radarForm(now.stored.prefs)) === radarText(f) ? 'Radar settings saved'
-        : 'Portava did not answer, and your changes are not saved yet. What you entered is still here, so you can save it again.');
-      else setMsg(now ? 'Portava did not answer, so this may or may not have been saved. What you entered is still here, and the rest was read again just now.' : bookingErrorCopy('no_answer'));
+      if (mode === 'radar' && now) setMsg(now.stored?.prefs && radarText(radarForm(now.stored.prefs)) === radarText(f) ? tr('buddyHost.radarSettingsSaved')
+        : tr('buddyHost.portavaDidNotAnswerChangesNotSaved'));
+      else setMsg(now ? tr('buddyHost.portavaDidNotAnswerSoMayMay') : bookingErrorCopy('no_answer'));
     } finally {
       lock.current = false;
       setBusy(false);
@@ -251,7 +251,7 @@ export default function MarketplaceTools() {
     setF((s) => ({
       ...s,
       city: a.market,
-      service: a.service,
+      service: word(a.service),
       areaLat: String(Math.round(a.areaLat * 10) / 10),
       areaLng: String(Math.round(a.areaLng * 10) / 10),
       startsAt: new Date(
@@ -272,7 +272,7 @@ export default function MarketplaceTools() {
       const r = await request('referral-request?booking=' + booking);
       setReferral(r);
       if (r.scope && !keepTyped)
-        setF((old) => ({ ...old, market: r.scope.market, service: r.scope.service, kind: r.scope.kind }));
+        setF((old) => ({ ...old, market: r.scope.market, service: word(r.scope.service), kind: r.scope.kind }));
     }
     if (mode === 'studio') setCatalog(await request('studio/catalog'));
     const d = await request(path);
@@ -282,8 +282,8 @@ export default function MarketplaceTools() {
       const opts = await request('gaps?trip=' + old.trip);
       setTrip(d.find((t: Row) => t.id === old.trip));
       setWindows(opts.windows);
-      setF((s) => ({ ...s, ...old.receipt?.brief }));
-      setMsg('Review the public brief before sharing it with another Buddy.');
+      setF((s) => ({ ...s, ...inWords(old.receipt?.brief) }));
+      setMsg(tr('buddyHost.reviewPublicBriefBeforeSharingAnother'));
     }
     if (mode === 'gaps' && tripParam && windowParam) {
       const opts = await request('gaps?trip=' + tripParam);
@@ -328,7 +328,7 @@ export default function MarketplaceTools() {
     setF((old) => ({
       ...old,
       ...Object.fromEntries(
-        Object.entries(r.content).map(([k, v]) => [k, Array.isArray(v) ? v.join('\n') : String(v)]),
+        Object.entries(inWords(r.content)).map(([k, v]) => [k, Array.isArray(v) ? v.join('\n') : String(v)]),
       ),
     }));
   };
@@ -342,7 +342,7 @@ export default function MarketplaceTools() {
     setSelection({ ...r, content: studio });
     setPreview(null);
     await refresh();
-    setMsg('Edition ' + r.edition + ' · ' + r.state);
+    setMsg(tr('buddyHost.edition', { edition: r.edition, state: word(r.state) }));
   }
   const introAct = async (r: Row, act: string, shared?: Row) => {
     await request('introductions', { id: r.id, action: act, ...(shared ? { shared } : {}) });
@@ -360,12 +360,12 @@ export default function MarketplaceTools() {
         gap: space.md,
       }}
     >
-      <Action label="Back" onPress={() => router.back()} />
+      <Action label={tr('common.back')} onPress={() => router.back()} />
       <Text accessibilityRole="header" style={{ fontSize: 25, fontWeight: '700', color: color.ink }}>
         {titles[mode]}
       </Text>
-      {!!msg && <Text accessibilityLiveRegion="polite">{msg.replaceAll('_', ' ')}</Text>}
-      {unread && action('Try again', async () => { await refresh(); setUnread(false); })}
+      {!!msg && <Text accessibilityLiveRegion="polite">{codeText(msg)}</Text>}
+      {unread && action(tr('common.tryAgain'), async () => { await refresh(); setUnread(false); })}
       {mode === 'studio' && (
         <>
           {catalog
@@ -373,7 +373,7 @@ export default function MarketplaceTools() {
             .map((c) => (
               <Action
                 key={c.id}
-                label={'Create an edition of ' + c.title}
+                label={tr('buddyHost.createAnEditionOf', { title: c.title })}
                 onPress={() =>
                   chooseEdition({
                     series: c.id,
@@ -401,7 +401,7 @@ export default function MarketplaceTools() {
             .map((r: Row) => (
               <Action
                 key={r.series}
-                label={r.content.title + ' · edition ' + r.edition + ' · ' + r.state}
+                label={tr('buddyHost.edition2', { title: r.content.title, edition: r.edition, state: word(r.state) })}
                 onPress={() => chooseEdition(r)}
               />
             ))}
@@ -409,7 +409,7 @@ export default function MarketplaceTools() {
             <>
               <Text>{selection.review_note}</Text>
               <Action
-                label="Start another experience"
+                label={tr('buddyHost.startAnotherExperience')}
                 onPress={() => {
                   setSelection(null);
                   setPreview(null);
@@ -423,27 +423,27 @@ export default function MarketplaceTools() {
             </>
           )}
           {fields(studioFields)}
-          <Action label="Preview traveler edition" onPress={() => setPreview(studio)} />
+          <Action label={tr('buddyHost.previewTravelerEdition')} onPress={() => setPreview(studio)} />
           {preview && (
             <>
-              <ProductTerms title="Traveler preview" value={preview} />
-              {action('Save new draft', () => edit('save'))}
+              <ProductTerms title={tr('buddyHost.travelerPreview')} value={preview} />
+              {action(tr('buddyHost.saveNewDraft'), () => edit('save'))}
             </>
           )}
           {selection?.state === 'draft' &&
-            action('Submit saved edition for moderation', () => edit('submit'))}
-          {selection && action('Pause published experience', () => edit('pause'))}
-          {selection && action('Retire experience', () => edit('retire'))}
+            action(tr('buddyHost.submitSavedEditionModeration'), () => edit('submit'))}
+          {selection && action(tr('buddyHost.pausePublishedExperience'), () => edit('pause'))}
+          {selection && action(tr('buddyHost.retireExperience'), () => edit('retire'))}
         </>
       )}
       {mode === 'moderation' && (
         <>
-          {fields({ note: 'Reason for requesting changes' })}
+          {fields({ note: tr('buddyHost.reasonForRequestingChanges') })}
           {(data ?? []).map((r: Row) => (
             <View key={r.series + r.edition}>
-              <ProductTerms title={'Edition ' + r.edition} value={r.content} />
+              <ProductTerms title={tr('buddyHost.edition3', { edition: r.edition })} value={r.content} />
               {['approve', 'return'].map((a) =>
-                action(a === 'approve' ? 'Approve and publish' : 'Request changes', async () => {
+                action(a === 'approve' ? tr('buddyHost.approveAndPublish') : tr('buddyHost.requestChanges'), async () => {
                   await request('studio/moderation', {
                     series: r.series,
                     edition: r.edition,
@@ -462,26 +462,26 @@ export default function MarketplaceTools() {
           <RescueAlerts/>
           <Text>{data?.market}</Text>
           <Toggle
-            label="Show eligible nearby requests"
+            label={tr('buddyHost.showEligibleNearbyRequests')}
             value={!!f.enabled}
             onChange={(v) => put('enabled', v)}
           />
           <Toggle
-            label="Notify me about new requests"
+            label={tr('buddyHost.notifyMeAboutNewRequests')}
             value={!!f.notify}
             onChange={(v) => put('notify', v)}
           />
           {fields({
-            radiusKm: 'Radius from your public service base (km)',
-            zone: 'Time zone',
-            opens: 'Notifications start (HH:MM)',
-            closes: 'Notifications end (HH:MM)',
-            dailyLimit: 'Maximum notifications per day',
+            radiusKm: tr('buddyHost.radiusFromPublicServiceBaseKm'),
+            zone: tr('buddyHost.timeZone'),
+            opens: tr('buddyHost.notificationsStartHhMm'),
+            closes: tr('buddyHost.notificationsEndHhMm'),
+            dailyLimit: tr('buddyHost.maximumNotificationsPerDay'),
           })}
           {(data?.services ?? []).map((s: string) => (
             <Toggle
               key={s}
-              label={s}
+              label={codeText(s)}
               value={(f.services ?? []).includes(s)}
               onChange={(v) =>
                 put(
@@ -491,60 +491,60 @@ export default function MarketplaceTools() {
               }
             />
           ))}
-          {action('Save Radar settings', async () => {
+          {action(tr('buddyHost.saveRadarSettings'), async () => {
             await request('radar', {
               enabled: !!f.enabled,
               notify: !!f.notify,
-              radiusKm: Number(f.radiusKm),
+              radiusKm: Number(plainNumber(String(f.radiusKm))),
               zone: f.zone,
               opens: f.opens,
               closes: f.closes,
-              dailyLimit: Number(f.dailyLimit),
+              dailyLimit: Number(plainNumber(String(f.dailyLimit))),
               services: f.services ?? [],
             });
-            setMsg('Radar settings saved');
+            setMsg(tr('buddyHost.radarSettingsSaved'));
           })}
           <Action
-            label="View eligible requests"
+            label={tr('buddyHost.viewEligibleRequests')}
             onPress={() => router.push('/(rent-a-buddy)/buddy-dashboard/requests-inbox' as any)}
           />
         </>
       )}
-      {['insights', 'staffing'].includes(mode) && fields({ month: 'Reporting month (YYYY-MM-01)' })}
+      {['insights', 'staffing'].includes(mode) && fields({ month: tr('buddyHost.reportingMonthYyyyMm01') })}
       {mode === 'insights' && data && (
         <>
-          <Text>Offers sent · {data.offers}</Text>
-          <Text>Average time to submit an offer · {data.responseMinutes==null?'Unknown':data.responseMinutes+' minutes'}</Text>
-          <Text>Offers accepted · {data.accepted}</Text>
-          <Text>Offers expired · {data.expired}</Text>
-          <Text>Verified service minutes · {data.servedMinutes}</Text>
-          <Text>Unbooked blocks on your published schedule</Text>
+          <Text>{tr('buddyHost.offersSent', { offers: data.offers })}</Text>
+          <Text>{tr('buddyHost.averageTimeSubmitOffer', { span: data.responseMinutes==null?tr('common.unknown'):formatSpan(data.responseMinutes, 'minute', 'long') })}</Text>
+          <Text>{tr('buddyHost.offersAccepted', { accepted: data.accepted })}</Text>
+          <Text>{tr('buddyHost.offersExpired', { expired: data.expired })}</Text>
+          <Text>{tr('buddyHost.verifiedServiceMinutes', { servedMinutes: data.servedMinutes })}</Text>
+          <Text>{tr('buddyHost.unbookedBlocksPublishedSchedule')}</Text>
           {(data.gaps ?? []).map((g: Row) => (
             <Text key={g.date + g.block}>
-              {g.date} · {g.block} · {g.zone}
+              {factsLine(formatStoredDay(g.date), word(g.block), g.zone)}
             </Text>
           ))}
-          <Text>Local unmet demand</Text>
+          <Text>{tr('buddyHost.localUnmetDemand')}</Text>
           {data.unmetDemand?.length ? (
             data.unmetDemand.map((d: Row) => (
               <Text key={d.service}>
-                {d.service} · {d.travelers} travelers
+                {tr('buddyHost.travelers', { service: word(d.service), count: d.travelers })}
               </Text>
             ))
           ) : (
-            <Text>No publishable cohort for this month.</Text>
+            <Text>{tr('buddyHost.noPublishableCohortMonth')}</Text>
           )}
         </>
       )}
       {mode === 'staffing' && (
         <>
-          {fields({ staffAction: 'Staffing or recruitment action' })}
+          {fields({ staffAction: tr('buddyHost.staffingOrRecruitmentAction') })}
           {data?.demand?.map((d: Row) => (
             <View key={d.market + d.service}>
               <Text>
-                {d.market} · {d.service} · {d.travelers} travelers
+                {tr('buddyHost.travelers2', { market: d.market, service: word(d.service), count: d.travelers })}
               </Text>
-              {action('Take ownership', async () => {
+              {action(tr('buddyHost.takeOwnership'), async () => {
                 await request('staffing', {
                   ...{ market: d.market, service: d.service, month: f.month },
                   action: f.staffAction,
@@ -557,10 +557,10 @@ export default function MarketplaceTools() {
           {data?.cases?.map((r: Row) => (
             <View key={r.id}>
               <Text>
-                {r.market} · {r.action} · {r.state}
+                {factsLine(r.market, r.action, r.state === 'open' ? tr('buddyHost.caseOpen') : word(r.state))}
               </Text>
               {r.state === 'open' &&
-                action('Mark action completed', async () => {
+                action(tr('buddyHost.markActionCompleted'), async () => {
                   await request('staffing', {
                     market: r.market,
                     service: r.service,
@@ -589,40 +589,40 @@ export default function MarketplaceTools() {
           {trip && (
             <Text>
               {windows.length
-                ? trip.title + ' · available windows before your next commitment'
-                : 'No eligible pilot window for this trip.'}
+                ? tr('buddyHost.availableWindowsBeforeNextCommitment', { title: trip.title })
+                : tr('buddyHost.noEligiblePilotWindowTrip')}
             </Text>
           )}
           {windows.map((w) =>
             action(
-              new Date(w.start).toLocaleString() + ' – ' + new Date(w.end).toLocaleString(),
+              tr('buddyHost.fromTo', { from: formatDateTime(new Date(w.start)), to: formatDateTime(new Date(w.end)) }),
               async () => {
                 chooseWindow(w);
               },
             ),
           )}
           {enroll?.arm === 'ordinary' && (
-            <Action label="Browse Buddies" onPress={() => router.push('/(rent-a-buddy)' as any)} />
+            <Action label={tr('buddyHost.browseBuddies')} onPress={() => router.push('/(rent-a-buddy)' as any)} />
           )}
           {enroll?.arm === 'gap' && (
             <>
               {fields({
-                startsAt: 'Start (ISO date and time with offset)',
-                returnBy: 'Firm return (ISO date and time with offset)',
+                startsAt: tr('buddyHost.startIsoDateTimeOffset'),
+                returnBy: tr('buddyHost.firmReturnIsoDateTimeOffset'),
                 ...gapFields,
               })}
               <Text>
-                Choose public areas. Everything in the shared brief goes to eligible Buddies. Keep private
-                addresses and ticket details out.
+                {tr('buddyHost.choosePublicAreasEverythingSharedBrief')
+}
               </Text>
               <Action
-                label="Preview shared brief"
+                label={tr('buddyHost.previewSharedBrief')}
                 onPress={() => setPreview({ ...brief, returnBy: f.returnBy, opens_at: f.startsAt })}
               />
               {preview && (
                 <>
-                  <ProductTerms title="What Buddies will see" value={preview} />
-                  {action('Approve and send brief', async () => {
+                  <ProductTerms title={tr('buddyHost.whatBuddiesWillSee')} value={preview} />
+                  {action(tr('buddyHost.approveAndSendBrief'), async () => {
                     const r = await request('gaps', {
                       enrollment: enroll.id,
                       ...(recovery ? { recovery } : {}),
@@ -633,13 +633,13 @@ export default function MarketplaceTools() {
                     });
                     setEnroll({ ...enroll, request_id: r.requestId });
                     setPreview(null);
-                    setMsg('Request sent');
+                    setMsg(tr('buddyHost.requestSent'));
                   })}
                 </>
               )}
               {enroll.request_id && (
                 <Action
-                  label="Review outing proposals"
+                  label={tr('buddyHost.reviewOutingProposals')}
                   onPress={() =>
                     router.push({
                       pathname: '/(rent-a-buddy)/offers',
@@ -656,32 +656,32 @@ export default function MarketplaceTools() {
         <>
           {booking && referral?.isTraveler && (
             <>
-              {fields({ market: 'Destination city', service: 'Service needed' })}
+              {fields({ market: tr('buddyHost.destinationCity'), service: tr('buddyHost.serviceNeeded') })}
               <Toggle
-                label="Request a next-city introduction after my completed outing"
+                label={tr('buddyHost.requestNextCityIntroductionAfterMyCompleted')}
                 value={f.kind === 'next_city'}
                 onChange={(v) => put('kind', v ? 'next_city' : 'referral')}
               />
-              {action('Ask my Buddy for a recommendation', async () => {
+              {action(tr('buddyHost.askMyBuddyRecommendation'), async () => {
                 const result = await request('referral-request', {
                   booking,
-                  market: f.market,
-                  service: f.service,
+                  market: storedCity(f.market ?? ''),
+                  service: storedCategory(f.service ?? ''),
                   kind: f.kind ?? 'referral',
                   active: true,
                 });
                 if (result.discovery) {
                   router.push({
                     pathname: '/(rent-a-buddy)/search',
-                    params: { city: f.market, category: f.service },
+                    params: { city: storedCity(f.market ?? ''), category: storedCategory(f.service ?? '') },
                   } as any);
                   return;
                 }
                 await refresh();
-                setMsg('Your Buddy can suggest someone. You approve what they receive.');
+                setMsg(tr('buddyHost.yourBuddyCanSuggestSomeoneApproveWhat'));
               })}
               {referral.scope?.active &&
-                action('Withdraw recommendation request', async () => {
+                action(tr('buddyHost.withdrawRecommendationRequest'), async () => {
                   await request('referral-request', { booking, ...referral.scope, active: false });
                   await refresh();
                 })}
@@ -690,13 +690,13 @@ export default function MarketplaceTools() {
           {booking && referral && !referral.isTraveler && referral.scope?.active && (
             <>
               <Text>
-                Traveler requested · {referral.scope.market} · {referral.scope.service}
+                {tr('buddyHost.travelerRequested', { market: referral.scope.market, service: word(referral.scope.service) })}
               </Text>
-              {action('Find qualified colleagues', async () => {
+              {action(tr('buddyHost.findQualifiedColleagues'), async () => {
                 setColleagues(await request('colleagues?booking=' + booking));
               })}
               {colleagues.map((b) =>
-                action('Suggest ' + b.name, async () => {
+                action(tr('buddyHost.suggest', { name: b.name }), async () => {
                   await request('introductions', {
                     id: uuid.v4(),
                     booking,
@@ -706,7 +706,7 @@ export default function MarketplaceTools() {
                     action: 'suggest',
                   });
                   await refresh();
-                  setMsg('Suggestion sent to the traveler');
+                  setMsg(tr('buddyHost.suggestionSentTraveler'));
                 }),
               )}
             </>
@@ -714,22 +714,22 @@ export default function MarketplaceTools() {
           {(data ?? []).map((r: Row) => (
             <View key={r.id} style={{ gap: space.sm }}>
               <Text>
-                {[r.buddyName, r.market, r.service, r.state].filter(Boolean).join(' · ')}
+                {factsLine(r.buddyName, r.market, word(r.service), word(r.state))}
               </Text>
-              {r.shared && <ProductTerms title="Approved introduction" value={r.shared} />}
+              {r.shared && <ProductTerms title={tr('buddyHost.approvedIntroduction')} value={r.shared} />}
               {r.role === 'traveler' && !!r.buddyName?.trim() && r.state === 'suggested' && (
                 <>
-                  {fields({ name: 'Name to share', goal: 'Goal to share', language: 'Language to share' })}
+                  {fields({ name: tr('buddyHost.nameToShare'), goal: tr('buddyHost.goalToShare'), language: tr('buddyHost.languageToShare') })}
                   <Action
-                    label="Preview introduction"
+                    label={tr('buddyHost.previewIntroduction')}
                     onPress={() =>
                       setPreview({ id: r.id, name: f.name, goal: f.goal, language: f.language ?? '' })
                     }
                   />
                   {preview && preview.id === r.id && (
                     <>
-                      <ProductTerms title={'Share with ' + r.buddyName} value={preview} />
-                      {action('Approve introduction', () =>
+                      <ProductTerms title={tr('buddyHost.shareWith2', { buddyName: r.buddyName })} value={preview} />
+                      {action(tr('buddyHost.approveIntroduction'), () =>
                         introAct(r, 'approve', {
                           name: preview.name,
                           goal: preview.goal,
@@ -738,21 +738,21 @@ export default function MarketplaceTools() {
                       )}
                     </>
                   )}
-                  {action('Decline suggestion', () => introAct(r, 'decline'))}
+                  {action(tr('buddyHost.declineSuggestion'), () => introAct(r, 'decline'))}
                 </>
               )}
               {r.role === 'traveler' &&
                 r.state === 'requested' &&
-                action('Withdraw introduction', () => introAct(r, 'withdraw'))}
+                action(tr('buddyHost.withdrawIntroduction'), () => introAct(r, 'withdraw'))}
               {r.role === 'recipient' && r.state === 'requested' && (
                 <>
-                  {action('Accept introduction', () => introAct(r, 'accept'))}
-                  {action('Decline introduction', () => introAct(r, 'decline'))}
+                  {action(tr('buddyHost.acceptIntroduction'), () => introAct(r, 'accept'))}
+                  {action(tr('buddyHost.declineIntroduction'), () => introAct(r, 'decline'))}
                 </>
               )}
               {r.buddyId && (
                 <Action
-                  label="Review a separate booking"
+                  label={tr('buddyHost.reviewASeparateBooking')}
                   onPress={() =>
                     router.push({
                       pathname: '/(rent-a-buddy)/checkout',
@@ -762,13 +762,13 @@ export default function MarketplaceTools() {
                 />
               )}
               {r.threadId &&
-                action('Report unwanted introduction contact', async () => {
+                action(tr('buddyHost.reportUnwantedIntroductionContact'), async () => {
                   await request('unwanted-contact', { id: r.id });
-                  setMsg('Contact report recorded');
+                  setMsg(tr('buddyHost.contactReportRecorded'));
                 })}
               {r.threadId && (
                 <Action
-                  label="Open private conversation"
+                  label={tr('buddyHost.openPrivateConversation')}
                   onPress={() =>
                     router.push({ pathname: '/messages/[id]', params: { id: r.threadId } } as any)
                   }
@@ -780,7 +780,7 @@ export default function MarketplaceTools() {
       )}
       {mode === 'trials' && (
         <>
-          {!data?.outcomes?.length && <Text>No assigned pilot participants.</Text>}
+          {!data?.outcomes?.length && <Text>{tr('buddyHost.noAssignedPilotParticipants')}</Text>}
           {data?.outcomes?.map((r: Row) => (
             <View key={r.market + r.experiment + r.arm}>
               <Text style={{ fontWeight: '700' }}>
@@ -799,7 +799,7 @@ export default function MarketplaceTools() {
                 .filter(([k]) => !['market', 'service', 'arm', 'experiment'].includes(k))
                 .map(([k, v]) => (
                   <Text key={k}>
-                    {k.replace(/([A-Z])/g, ' $1')} · {v == null ? 'Unknown' : String(v)}
+                    {k.replace(/([A-Z])/g, ' $1')} · {v == null ? tr('common.unknown') : String(v)}
                   </Text>
                 ))}
             </View>
@@ -810,22 +810,30 @@ export default function MarketplaceTools() {
         <>
           {['goals', 'onTime'].map((k) => (
             <View key={k}>
-              <Text>{k === 'goals' ? 'Did you achieve your outing goals?' : 'Did you return on time?'}</Text>
+              <Text>{k === 'goals' ? tr('buddyHost.didAchieveOutingGoals') : tr('buddyHost.didReturnTime')}</Text>
               {['yes', 'no', 'skipped', 'unknown'].map((v) => (
-                <Toggle key={v} label={v} value={f[k] === v} onChange={() => put(k, v)} />
+                <Toggle key={v} label={codeText(v)} value={f[k] === v} onChange={() => put(k, v)} />
               ))}
             </View>
           ))}
-          {action('Save optional feedback', async () => {
+          {action(tr('buddyHost.saveOptionalFeedback'), async () => {
             const r = await request('gap-feedback', {
               booking,
               goals: f.goals ?? 'skipped',
               onTime: f.onTime ?? 'skipped',
             });
-            setMsg('Recorded · goals ' + r.goals + ' · return ' + r.on_time);
+            setMsg(tr('buddyHost.recordedGoalsReturn', { goals: word(r.goals), ontime: word(r.on_time) }));
           })}
         </>
       )}
     </ScrollView>
   );
 }
+
+/** A city, a kind of Buddy and a language are typed in the person's own words. The server compares the stored ones. */
+const TO_STORED: Record<string, (typed: string) => string> = { market: storedCity, city: storedCity, service: storedCategory, language: storedLanguage };
+/** A code as a word. These answers have no types: a missing code must not end the screen. */
+const word = (code: unknown): string => (code ? codeText(String(code)) : '');
+/** What is stored, as the person reads and types it: for a form that opens with it. */
+const inWords = (stored: Row | null = null): Row =>
+  Object.fromEntries(Object.entries(stored ?? {}).map(([k, v]) => [k, k === 'service' || k === 'language' ? word(v) : v]));

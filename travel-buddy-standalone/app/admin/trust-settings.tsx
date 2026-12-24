@@ -12,10 +12,10 @@ import {
 import { router } from 'expo-router';
 import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft } from 'lucide-react-native';
+import { ArrowLeft } from '../../src/components/icons/directional';
 import { fetchTrustSettings, updateTrustSetting, type TrustSettingKey } from '../../src/services/trustAdmin';
 import { ReportQueueGate, FocusedAdminRecord, type ReportQueueProps } from '../../src/screens/admin/reportQueue.tsx';
-import type { OwnedApiContext } from '../../src/services/ownedApiRequest.ts';
+import type { OwnedApiContext } from '../../src/services/ownedApiRequest.ts'; import { asTyped, plainNumber } from '../../src/i18n/index.ts';
 
 interface SettingSection {
   title: string;
@@ -101,14 +101,14 @@ function SettingRow({
   blocked: boolean;
   onSave: (v: number) => void;
 }) {
-  const [draft, setDraft] = useState(String(value));
+  const [draft, setDraft] = useState(asTyped(value));
 
   useEffect(() => {
-    setDraft(String(value));
+    setDraft(asTyped(value));
   }, [value]);
 
   const label = KEY_LABELS[settingKey];
-  const dirty = draft !== String(value);
+  const dirty = draft !== asTyped(value);
 
   return (
     <View style={styles.settingRow}>
@@ -130,8 +130,8 @@ function SettingRow({
           <TouchableOpacity
             style={[styles.saveBtn, saving && styles.saveBtnDisabled]}
             onPress={() => {
-              const n = Number(draft);
-              if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(draft.trim()) || !Number.isFinite(n)) { Alert.alert('Error', 'Please enter a valid number'); return; }
+              const typed = plainNumber(draft), n = Number(typed);
+              if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(typed) || !Number.isFinite(n)) { Alert.alert('Error', 'Please enter a valid number'); return; }
               onSave(n);
             }}
             disabled={blocked}

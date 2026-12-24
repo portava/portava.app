@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
-import { readCachedExperience, type OfflineExperiencePlan } from '../../lib/layoverExperienceCache.ts';
+import { readCachedExperience, type OfflineExperiencePlan } from '../../lib/layoverExperienceCache.ts'; import { modeWord } from './layoverWords.ts'; import { formatStoredInstant, tr } from '../../i18n/index.ts';
 
 /** Timetable facts remain readable when stale; they never authorize a new departure offline. */
 export function LayoverCachedExperience({ sessionId, nowMs }: { sessionId: string | undefined; nowMs: number }) {
@@ -9,11 +9,11 @@ export function LayoverCachedExperience({ sessionId, nowMs }: { sessionId: strin
   if (!plan) return null;
   const c = plan.contract;
   return <View testID="layover-cached-experience">
-    <Text>Saved experience timetable</Text>
-    <Text>{nowMs >= Date.parse(c.expiresAt) ? 'Timing is stale. Do not start from this saved plan.' : 'Offline copy — refresh before starting.'}</Text>
-    <Text>Return deadline: {c.hardReturnBy} (UTC)</Text>
-    <Text>Leave the activity by: {c.leaveActivityBy} (UTC)</Text>
-    {c.itinerary.map((hop, i) => <Text key={i}>{hop.kind === 'experience' ? 'Experience' : hop.kind === 'return' ? 'Return to airport' : 'Travel'}{hop.mode ? ` · ${hop.mode}` : ''}: {hop.startsAt} – {hop.endsAt}</Text>)}
-    <Text>{c.insideAirport ? 'Remain inside the airport.' : 'If timing worsens, return to the airport.'} Street navigation is not saved.</Text>
+    <Text>{tr('layover.savedExperienceTimetable')}</Text>
+    <Text>{nowMs >= Date.parse(c.expiresAt) ? tr('layover.timingStaleDoNotStartFromSaved') : tr('layover.offlineCopyRefreshBeforeStarting')}</Text>
+    <Text>{tr('layover.returnDeadlineUtc', { hardReturnBy: formatStoredInstant(c.hardReturnBy) })}</Text>
+    <Text>{tr('layover.leaveActivityUtc', { leaveActivityBy: formatStoredInstant(c.leaveActivityBy) })}</Text>
+    {c.itinerary.map((hop, i) => <Text key={i}>{hop.kind === 'experience' ? tr('layover.experience') : hop.kind === 'return' ? tr('layover.returnToAirport') : tr('layover.travel2')}{hop.mode ? ` · ${modeWord(hop.mode)}` : ''}: {formatStoredInstant(hop.startsAt)} – {formatStoredInstant(hop.endsAt)}</Text>)}
+    <Text>{c.insideAirport ? tr('layover.remainInsideAirportStreetNavigation') : tr('layover.ifTimingWorsensReturnAirportStreetNavigation')}</Text>
   </View>;
 }

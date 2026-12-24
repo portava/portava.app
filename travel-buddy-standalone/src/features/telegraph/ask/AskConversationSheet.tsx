@@ -23,7 +23,7 @@ import { Modal, Pressable, Text, TextInput, View, ActivityIndicator, ScrollView 
 // census T123: colours come from the scheme's palette (useMessageActionSheet), not the static tokens.
 import { askConversation, type TelegraphSearchError } from '../services/telegraphSearch.ts'; import { SIGN_IN_UNCHECKED, signInUncheckedCopy } from '../../../services/signInMissing.ts';
 import type { SearchHit } from '../types/index.ts';
-import { useMessageActionSheet } from '../messageActions/sheetStyles.ts';
+import { useMessageActionSheet } from '../messageActions/sheetStyles.ts'; import { formatDateTime, isolate, tr } from '../../../i18n/index.ts';
 
 export interface AskConversationSheetProps {
   visible: boolean;
@@ -37,17 +37,17 @@ type Answer = { structured: SearchHit[]; prose: SearchHit[]; degraded: boolean }
 
 export function askErrorCopy(e: TelegraphSearchError | undefined): string {
   switch (e) {
-    case 'query_too_short': return 'Ask with at least two characters.';
-    case 'network_unreachable': return 'You appear to be offline. Nothing was searched.';
-    case 'unauthenticated': return 'Please sign in again to ask.'; case SIGN_IN_UNCHECKED: return signInUncheckedCopy('searched');
-    case 'not_configured': return 'Asking is not available in this build.';
-    default: return 'We could not answer that right now.';
+    case 'query_too_short': return tr('telegraph.askLeastTwoCharacters');
+    case 'network_unreachable': return tr('telegraph.youAppearOfflineNothingSearched');
+    case 'unauthenticated': return tr('telegraph.pleaseSignAgainAsk'); case SIGN_IN_UNCHECKED: return signInUncheckedCopy('searched');
+    case 'not_configured': return tr('telegraph.askingNotAvailableBuild');
+    default: return tr('telegraph.weCouldNotAnswerRightNow');
   }
 }
 
 function when(iso: string): string {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString();
+  return Number.isNaN(d.getTime()) ? '' : formatDateTime(d);
 }
 
 export function AskConversationSheet({ visible, threadId, onClose, onOpenMessage }: AskConversationSheetProps) { const { palette, sheet } = useMessageActionSheet();
@@ -78,7 +78,7 @@ export function AskConversationSheet({ visible, threadId, onClose, onOpenMessage
       disabled={!onOpenMessage}
       testID={`telegraph-ask-hit-${h.messageId}`}
     >
-      <Text style={sheet.meta}>{h.objectTitle ? `${h.objectTitle} · ` : ''}{when(h.createdAt)}</Text>
+      <Text style={sheet.meta}>{h.objectTitle ? `${isolate(h.objectTitle)} · ` : ''}{when(h.createdAt)}</Text>
       <Text style={sheet.body} numberOfLines={3}>{h.snippet}</Text>
     </Pressable>
   );
@@ -90,22 +90,22 @@ export function AskConversationSheet({ visible, threadId, onClose, onOpenMessage
       <Pressable style={sheet.overlay} onPress={onClose} />
       <View style={sheet.sheet} testID="telegraph-ask-sheet">
         <View style={sheet.handle} />
-        <Text style={sheet.title}>Ask this conversation</Text>
-        <Text style={sheet.sub}>Answers come only from messages you can see here.</Text>
+        <Text style={sheet.title}>{tr('telegraph.askThisConversation')}</Text>
+        <Text style={sheet.sub}>{tr('telegraph.answersComeOnlyFromMessagesCanSee')}</Text>
         <TextInput
           value={question}
           onChangeText={setQuestion}
           onSubmitEditing={() => { void ask(); }}
-          placeholder="When did we agree to meet?"
+          placeholder={tr('telegraph.whenDidWeAgreeMeet')}
           placeholderTextColor={palette.faint}
           returnKeyType="search"
           editable={!busy}
           style={sheet.input}
-          accessibilityLabel="Your question"
+          accessibilityLabel={tr('telegraph.yourQuestion')}
           testID="telegraph-ask-input"
         />
         <Pressable
-          accessibilityLabel="Ask"
+          accessibilityLabel={tr('telegraph.ask')}
           accessibilityState={{ busy: Boolean(busy) }}
           style={[sheet.primaryBtn, !canAsk && sheet.btnDisabled]}
           disabled={!canAsk}
@@ -113,14 +113,14 @@ export function AskConversationSheet({ visible, threadId, onClose, onOpenMessage
           accessibilityRole="button"
           testID="telegraph-ask-submit"
         >
-          {busy ? <ActivityIndicator color={palette.operationalOn} /> : <Text style={sheet.btnLabel}>Ask</Text>}
+          {busy ? <ActivityIndicator color={palette.operationalOn} /> : <Text style={sheet.btnLabel}>{tr('telegraph.ask')}</Text>}
         </Pressable>
 
         {error ? (
           <View testID="telegraph-ask-error">
             <Text style={sheet.error}>{error}</Text>
             <Pressable style={sheet.secondaryBtn} onPress={() => { void ask(); }} accessibilityRole="button" testID="telegraph-ask-retry">
-              <Text style={sheet.secondaryLabel}>Try again</Text>
+              <Text style={sheet.secondaryLabel}>{tr('common.tryAgain')}</Text>
             </Pressable>
           </View>
         ) : null}
@@ -129,25 +129,25 @@ export function AskConversationSheet({ visible, threadId, onClose, onOpenMessage
           <ScrollView style={{ marginTop: 8 }}>
             {answer.degraded ? (
               <Text style={sheet.error} testID="telegraph-ask-degraded">
-                We could not search all of this conversation, so this answer may be incomplete.
+                {tr('telegraph.weCouldNotSearchAllConversationSo')}
               </Text>
             ) : null}
             {empty ? (
               <Text style={[sheet.note, { marginTop: 8 }]} testID={answer.degraded ? 'telegraph-ask-empty-degraded' : 'telegraph-ask-empty'}>
                 {answer.degraded
-                  ? 'Nothing found in the part we could search. Try again in a moment.'
-                  : 'Nothing in this conversation answers that.'}
+                  ? tr('telegraph.nothingFoundPartWeCouldSearchTry')
+                  : tr('telegraph.nothingConversationAnswers')}
               </Text>
             ) : null}
             {answer.structured.length > 0 ? (
               <View testID="telegraph-ask-structured">
-                <Text style={[sheet.meta, { marginTop: 8 }]}>From plans and places</Text>
+                <Text style={[sheet.meta, { marginTop: 8 }]}>{tr('telegraph.fromPlansAndPlaces')}</Text>
                 {answer.structured.map((h) => renderHit(h, 's'))}
               </View>
             ) : null}
             {answer.prose.length > 0 ? (
               <View testID="telegraph-ask-prose">
-                <Text style={[sheet.meta, { marginTop: 8 }]}>From messages</Text>
+                <Text style={[sheet.meta, { marginTop: 8 }]}>{tr('telegraph.fromMessages')}</Text>
                 {answer.prose.map((h) => renderHit(h, 'p'))}
               </View>
             ) : null}
@@ -155,7 +155,7 @@ export function AskConversationSheet({ visible, threadId, onClose, onOpenMessage
         ) : null}
 
         <Pressable style={sheet.secondaryBtn} onPress={onClose} accessibilityRole="button">
-          <Text style={sheet.secondaryLabel}>Close</Text>
+          <Text style={sheet.secondaryLabel}>{tr('common.close')}</Text>
         </Pressable>
       </View>
     </Modal>

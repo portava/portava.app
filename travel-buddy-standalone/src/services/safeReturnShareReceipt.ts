@@ -1,7 +1,7 @@
 import { getSecure, setSecure, deleteSecure } from '../lib/secureStore.ts';
 import { sha256Hex } from '../lib/sensing/commitment.ts';
 import { newClientEventId } from './clientEventId.ts';
-import { fetchOwnedApi, requestNotSent, type OwnedApiContext } from './ownedApiRequest.ts';
+import { fetchOwnedApi, requestNotSent, type OwnedApiContext } from './ownedApiRequest.ts'; import { tr } from '../i18n/index.ts';
 
 type Review = { recipientContactId: string; reviewedRecipientUserId?: string | null; durationMinutes?: number };
 type Start = { requestId: string; terms: string; at: number };
@@ -37,10 +37,10 @@ async function readStarts(ownerId: string, sessionId: string): Promise<Starts | 
   if (saved === null) return {};
   try {
     const value = JSON.parse(saved);
-    if (typeof value.sessionId !== 'string') throw new Error('Damaged');
+    if (typeof value.sessionId !== 'string') throw new Error('Damaged'); // i18n-ignore: caught below, the damaged slot is removed
     if (value.sessionId !== sessionId) return {};
     const starts = Object.entries(value.starts as Starts);
-    if (!starts.every(([, s]) => uuid.test(s.requestId) && typeof s.terms === 'string' && Number.isFinite(s.at))) throw new Error('Damaged');
+    if (!starts.every(([, s]) => uuid.test(s.requestId) && typeof s.terms === 'string' && Number.isFinite(s.at))) throw new Error('Damaged'); // i18n-ignore: caught below, the damaged slot is removed
     const kept = starts.filter(([, s]) => Math.abs(Date.now() - s.at) < KEPT_FOR_MS);
     if (!kept.length) await deleteSecure(slot(ownerId)).catch(() => {});
     return Object.fromEntries(kept);
@@ -54,7 +54,7 @@ async function save(ownerId: string, sessionId: string, starts: Starts): Promise
   if (!Object.keys(starts).length) return deleteSecure(slot(ownerId));
   const value = JSON.stringify({ sessionId, starts });
   await setSecure(slot(ownerId), value);
-  if (await getSecure(slot(ownerId)) !== value) throw new Error('The request could not be stored.');
+  if (await getSecure(slot(ownerId)) !== value) throw new Error(tr('safety.theRequestCouldNotStored'));
 }
 
 /** The answer is known, or nothing was sent. A failed delete never changes what the person is told. */

@@ -39,7 +39,7 @@ import { NotificationRouter as NotifRouter } from "../services/notifications/Not
 import { readStampsHiddenOwners } from "../services/passport/PassportPrivacyGuard.js";
 import { isBlockedBetween } from "../lib/blockGuard.js"; import { readBlockExclusions } from "../lib/exclusionSet.js"; import { decidePresenceAward, presenceEvidenceSchema, refusePresenceAward } from "../services/passport/presenceAwardEvidence.js"; import { readStampPresenceView, withPresencePlaces } from "../services/passport/stampPresenceView.js";
 
-const router = Router();
+const router = Router(); router.use("/stamps", answersInReadersLanguage(stampsForReader));
 
 // ── Guard: Stamp System v2 tables (stamp_definitions, user_stamps, etc.) are
 // created by migration 0081 which may not yet be applied to production.
@@ -801,7 +801,7 @@ router.post("/stamps/award", async (req, res) => {
       try {
         // Imported here so the module's top-of-file line numbers (cited by the
         // censuses) do not move.
-        const { stampEarnedLocationText } = await import("../services/passport/nonPresenceStampAwards.js");
+        const { stampEarnedFor } = await import("../services/passport/nonPresenceStampAwards.js");
         const notifSvc    = new NotificationService(sc);
         const notifRouter = new NotifRouter(sc);
         const row = await notifSvc.create({
@@ -813,7 +813,7 @@ router.post("/stamps/award", async (req, res) => {
             // OD-1012-STAMP-3: describe the achievement. A planning or
             // contribution stamp never names the place it was handed (the
             // engine did not store it either); a presence stamp still does.
-            location: stampEarnedLocationText(
+            ...stampEarnedFor(
               parsed.data.definitionSlug,
               { city: decided.input.city, country: decided.input.country },
               result.definitionName,
@@ -1091,3 +1091,6 @@ async function formatStamps(
 }
 
 export default router;
+
+import { answersInReadersLanguage } from "../i18n/fields.js";
+import { stampsForReader } from "../services/passport/passportTexts.js";

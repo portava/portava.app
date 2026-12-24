@@ -18,13 +18,13 @@
  */
 import React, { useCallback, useState } from 'react';
 import { View, Text, Pressable, TextInput, ActivityIndicator, StyleSheet } from 'react-native';
-import { CheckCircle2, ListPlus } from 'lucide-react-native';
+import { CheckCircle2 } from 'lucide-react-native'; import { ListPlus } from '../../../components/icons/directional.tsx';
 
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
 import {
   addDecisionTask, addRisk, entryKey, DECISION_TASK_TYPES, RISK_LEVELS, ENTRY_TEXT_MAX,
   type DecisionTaskType, type RiskLevel, type EntryResult,
-} from './tripDecisionEntries.ts';
+} from './tripDecisionEntries.ts'; import { tr } from '../../../i18n/index.ts';
 
 interface Props {
   tripId: string;
@@ -35,10 +35,10 @@ interface Props {
 }
 
 const TYPE_LABEL: Record<DecisionTaskType, string> = {
-  booking: 'Booking', transport: 'Transport', lodging: 'Lodging', document: 'Document',
-  payment: 'Payment', logistics: 'Logistics', other: 'Other',
+  booking: tr('tripPayments.typeBooking'), transport: tr('tripPayments.typeTransport'), lodging: tr('tripPayments.typeLodging'), document: tr('tripPayments.typeDocument'),
+  payment: tr('tripPayments.typePayment'), logistics: tr('tripPayments.typeLogistics'), other: tr('tripPayments.typeOther'),
 };
-const LEVEL_LABEL: Record<RiskLevel, string> = { low: 'Low', medium: 'Medium', high: 'High' };
+const LEVEL_LABEL: Record<RiskLevel, string> = { low: tr('tripPayments.levelLow'), medium: tr('tripPayments.levelMedium'), high: tr('tripPayments.levelHigh') };
 
 type Mode = 'task' | 'risk';
 type Attempt = { mode: Mode; key: string; result: EntryResult | 'pending' };
@@ -81,15 +81,15 @@ export function TripDecisionComposer({ tripId, onAdded, addTask = addDecisionTas
       <View style={s.row}>
         <ListPlus size={14} color={color.deep} />
         <View style={{ flex: 1 }}>
-          <Text style={s.title}>Add to what this trip is waiting on</Text>
+          <Text style={s.title}>{tr('tripPayments.addWhatTripWaiting')}</Text>
           <View style={s.buttons}>
-            <Chip label="Something to decide" on={mode === 'task'} onPress={() => { setMode('task'); setAttempt(null); }} testID="decision-compose-task" />
-            <Chip label="A risk" on={mode === 'risk'} onPress={() => { setMode('risk'); setAttempt(null); }} testID="decision-compose-risk" />
+            <Chip label={tr('tripPayments.somethingToDecide')} on={mode === 'task'} onPress={() => { setMode('task'); setAttempt(null); }} testID="decision-compose-task" />
+            <Chip label={tr('tripPayments.aRisk')} on={mode === 'risk'} onPress={() => { setMode('risk'); setAttempt(null); }} testID="decision-compose-risk" />
           </View>
 
           {mode === 'task' ? (
             <View testID="decision-compose-task-form">
-              <Text style={s.detail}>What kind of decision?</Text>
+              <Text style={s.detail}>{tr('tripPayments.whatKindOfDecision')}</Text>
               <View style={s.buttons}>
                 {DECISION_TASK_TYPES.map((type) => (
                   <Chip key={type} label={TYPE_LABEL[type]} on={taskType === type} onPress={() => setTaskType(type)} testID={`decision-type-${type}`} />
@@ -97,21 +97,21 @@ export function TripDecisionComposer({ tripId, onAdded, addTask = addDecisionTas
               </View>
               <TextInput
                 value={consequence} onChangeText={setConsequence} maxLength={ENTRY_TEXT_MAX}
-                placeholder="If nothing is decided… (optional)" placeholderTextColor={color.mute}
-                style={s.input} testID="decision-consequence" accessibilityLabel="What happens if nothing is decided"
+                placeholder={tr('tripPayments.ifNothingDecidedOptional')} placeholderTextColor={color.mute}
+                style={s.input} testID="decision-consequence" accessibilityLabel={tr('tripPayments.whatHappensIfNothingDecided')}
               />
             </View>
           ) : null}
 
           {mode === 'risk' ? (
             <View testID="decision-compose-risk-form">
-              <Text style={s.detail}>How likely?</Text>
+              <Text style={s.detail}>{tr('tripPayments.howLikely')}</Text>
               <View style={s.buttons}>
                 {RISK_LEVELS.map((level) => (
                   <Chip key={level} label={LEVEL_LABEL[level]} on={likelihood === level} onPress={() => setLikelihood(level)} testID={`risk-likelihood-${level}`} />
                 ))}
               </View>
-              <Text style={s.detail}>How much would it hurt?</Text>
+              <Text style={s.detail}>{tr('tripPayments.howMuchWouldHurt')}</Text>
               <View style={s.buttons}>
                 {RISK_LEVELS.map((level) => (
                   <Chip key={level} label={LEVEL_LABEL[level]} on={impact === level} onPress={() => setImpact(level)} testID={`risk-impact-${level}`} />
@@ -119,8 +119,8 @@ export function TripDecisionComposer({ tripId, onAdded, addTask = addDecisionTas
               </View>
               <TextInput
                 value={note} onChangeText={setNote} maxLength={ENTRY_TEXT_MAX}
-                placeholder="What would set it off? (optional)" placeholderTextColor={color.mute}
-                style={s.input} testID="risk-note" accessibilityLabel="What would set this risk off"
+                placeholder={tr('tripPayments.whatWouldSetOffOptional')} placeholderTextColor={color.mute}
+                style={s.input} testID="risk-note" accessibilityLabel={tr('tripPayments.whatWouldSetRiskOff')}
               />
             </View>
           ) : null}
@@ -132,7 +132,7 @@ export function TripDecisionComposer({ tripId, onAdded, addTask = addDecisionTas
               style={[s.button, (!ready || busy) && { opacity: 0.5 }]}
               testID="decision-compose-submit" accessibilityRole="button" accessibilityState={{ disabled: !ready || busy }}
             >
-              <Text style={s.buttonText}>{mode === 'task' ? 'Add decision' : 'Flag risk'}</Text>
+              <Text style={s.buttonText}>{mode === 'task' ? tr('tripPayments.addDecision') : tr('tripPayments.flagRisk')}</Text>
             </Pressable>
           ) : null}
 
@@ -140,15 +140,15 @@ export function TripDecisionComposer({ tripId, onAdded, addTask = addDecisionTas
           {res?.state === 'recorded' ? (
             <View style={s.inline} testID="decision-compose-recorded">
               <CheckCircle2 size={12} color={color.success} />
-              <Text style={[s.detail, { color: color.success, marginTop: 0 }]}>Added{res.duplicate ? ' (already was)' : ''}</Text>
+              <Text style={[s.detail, { color: color.success, marginTop: 0 }]}>{res.duplicate ? tr('tripPayments.addedAlreadyWas') : tr('tripPayments.added')}</Text>
             </View>
           ) : res?.state === 'refused' ? (
-            <Text style={[s.detail, { color: color.signalStrong }]} testID="decision-compose-refused">Not added — {res.detail}</Text>
+            <Text style={[s.detail, { color: color.signalStrong }]} testID="decision-compose-refused">{tr('tripPayments.notAdded', { detail: res.detail })}</Text>
           ) : res?.state === 'unavailable' ? (
             <View testID="decision-compose-unavailable">
-              <Text style={[s.detail, { color: color.signalStrong }]}>Couldn&apos;t reach the trip — {res.detail}. Nothing was added.</Text>
+              <Text style={[s.detail, { color: color.signalStrong }]}>{tr('tripPayments.couldntReachTripNothingAdded', { detail: res.detail })}</Text>
               <Pressable onPress={() => attempt && void send(attempt.mode, attempt.key)} style={s.button} testID="decision-compose-retry" accessibilityRole="button">
-                <Text style={s.buttonText}>Try again</Text>
+                <Text style={s.buttonText}>{tr('common.tryAgain')}</Text>
               </Pressable>
             </View>
           ) : null}

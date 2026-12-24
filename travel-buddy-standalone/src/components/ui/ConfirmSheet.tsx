@@ -14,7 +14,7 @@
  */
 import React from 'react';
 import { View, Text, Pressable, Modal, StyleSheet } from 'react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 export interface ConfirmSheetProps {
   visible: boolean;
@@ -35,8 +35,8 @@ export function ConfirmSheet({
   visible,
   title,
   body,
-  confirmLabel = 'Confirm',
-  cancelLabel = 'Cancel',
+  confirmLabel = tr('common.confirm'),
+  cancelLabel = tr('common.cancel'),
   destructive = false,
   loading = false,
   loadingLabel,

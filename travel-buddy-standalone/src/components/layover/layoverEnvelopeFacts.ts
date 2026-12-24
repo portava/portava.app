@@ -27,7 +27,7 @@
  * ── NO IMPORTS THAT RUN ──────────────────────────────────────────────────────
  * Pure, so `pnpm test` (node:test) exercises it without react-native.
  */
-import { describeCautions } from './layoverVerdictFacts.ts';
+import { describeCautions } from './layoverVerdictFacts.ts'; import { tr } from '../../i18n/index.ts';
 
 /** The server's `safeEnvelopeGate`, as much of it as this reads. Every member optional: an older server sends none. */
 export interface EnvelopeGate {
@@ -58,15 +58,15 @@ export interface EnvelopeDescription {
   withheldText: string | null;
 }
 
-export const ENVELOPE_LABEL_CLEAR = 'SAFE ENVELOPE';
-export const ENVELOPE_LABEL_CAUTION = 'TIME ENVELOPE — NOT A CLEARANCE';
-const NOT_A_CLEARANCE = 'This is how far the clock reaches. It is not a yes to leaving the airport.';
+export const ENVELOPE_LABEL_CLEAR = tr('layover.safeEnvelope');
+export const ENVELOPE_LABEL_CAUTION = tr('layover.timeEnvelopeNotClearance');
+const NOT_A_CLEARANCE = tr('layover.thisHowFarClockReachesNotYes');
 const GATE_NOT_REPORTED: { code: string; sentence: string } = {
   code: 'gate_not_reported',
-  sentence: 'we could not confirm whether leaving the airport is cleared — check the answer at the top of this page',
+  sentence: tr('layover.weCouldNotConfirmWhetherLeavingAirport'),
 };
-const WITHHELD_CLOSED = 'Leaving the airport is not on for this layover, so no reach is drawn on this map.';
-const ABSENT = 'No safe envelope has been certified for this layover, so nothing on this map is marked reachable or blocked.';
+const WITHHELD_CLOSED = tr('layover.leavingAirportNotLayoverSoNoReach');
+const ABSENT = tr('layover.noSafeEnvelopeHasBeenCertifiedLayover');
 
 /**
  * What the map does with the envelope it was handed.
@@ -92,7 +92,7 @@ export function describeEnvelope(hasEnvelope: boolean, gate: EnvelopeGate | null
 }
 
 /** What a stop's band row says when the gate is closed and the stop is outside the airport. */
-export const STOP_NOT_ON_OFFER = 'Leaving the airport is not on for this layover, so this stop is not on offer.';
+export const STOP_NOT_ON_OFFER = tr('layover.leavingAirportNotLayoverSoStopNot');
 
 // ── the crew card ────────────────────────────────────────────────────────────
 
@@ -109,7 +109,7 @@ export const STOP_NOT_ON_OFFER = 'Leaving the airport is not on for this layover
  * the moment somebody does.
  */
 export const CREW_EACH_CHECKS_OWN =
-  'This is a deadline, not a clearance. Before leaving the airport, each of you must check your own entry and your own layover — everyone checks their own answer.';
+  tr('layover.thisDeadlineNotClearanceBeforeLeaving');
 
 /**
  * What a member is told about THEIR OWN landside gate, on a crew they are in.
@@ -121,19 +121,19 @@ export const CREW_EACH_CHECKS_OWN =
  */
 export function crewOwnGateNote(yourLandside: string | null | undefined): string | null {
   if (yourLandside === 'closed') {
-    return 'Your own layover does not allow leaving the airport right now. You can still meet this crew inside the airport; anything in the city is not open to you. See the answer at the top of this page.';
+    return tr('layover.yourOwnLayoverDoesNotAllowLeaving');
   }
   if (yourLandside === 'caution') {
-    return 'Whether you can leave the airport is not confirmed. Anything this crew does in the city is not a yes for you until it is — see the answer at the top of this page.';
+    return tr('layover.whetherCanLeaveAirportNotConfirmedAnything');
   }
   return null;
 }
 
 /** The two answers to "where is that meeting point?", in the order the composer offers them. */
 export const MEETING_POINT_PLACE_OPTIONS: Array<{ insideAirport: boolean; label: string }> = [
-  { insideAirport: true, label: 'Inside the airport' },
-  { insideAirport: false, label: 'In the city' },
+  { insideAirport: true, label: tr('layover.insideTheAirport') },
+  { insideAirport: false, label: tr('layover.inTheCity') },
 ];
 
 /** Asked when a meeting point was typed and not placed. The server cannot classify free text; the creator says. */
-export const MEETING_POINT_PLACE_NEEDED = 'Say whether that meeting point is inside the airport or in the city.';
+export const MEETING_POINT_PLACE_NEEDED = tr('layover.sayWhetherMeetingPointInsideAirport');

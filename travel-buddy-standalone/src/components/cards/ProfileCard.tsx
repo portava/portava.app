@@ -6,7 +6,7 @@ import React from 'react';
 import { View, Text, Pressable, StyleSheet, PixelRatio } from 'react-native';
 import { ShieldCheck } from 'lucide-react-native';
 import { AvatarImage } from '../ui/DisplayMediaImage.tsx';
-import { color, space, radius, shadow, typography, layout } from '../../theme/tokens.ts';
+import { color, space, radius, shadow, typography, layout } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 export interface ProfileCardProps {
   id: string;
@@ -60,7 +60,7 @@ export function ProfileCard({
               <Text style={styles.handle} numberOfLines={1}>@{handle}</Text>
             ) : null}
             {trustScore != null ? (
-              <Text style={styles.trust}>Trust score: {trustScore}</Text>
+              <Text style={styles.trust}>{tr('profile.trustScore', { trustScore })}</Text>
             ) : null}
           </View>
         </Pressable>
@@ -69,8 +69,8 @@ export function ProfileCard({
           requestPending ? (
             <View style={[styles.followBtn, styles.followBtnActive]}>
               <Text style={[styles.followBtnText, styles.followBtnTextActive]}
-                accessibilityLabel="Pending">
-                Pending
+                accessibilityLabel={tr('profile.pending')}>
+                {tr('profile.pending')}
               </Text>
             </View>
           ) : onRequest ? (
@@ -78,9 +78,9 @@ export function ProfileCard({
               style={({ pressed }) => [styles.followBtn, pressed && { opacity: 0.7 }]}
               onPress={() => { onRequest(); }}
               accessibilityRole="button"
-              accessibilityLabel="Request to follow"
+              accessibilityLabel={tr('profile.requestToFollow')}
             >
-              <Text style={styles.followBtnText}>Request</Text>
+              <Text style={styles.followBtnText}>{tr('profile.request')}</Text>
             </Pressable>
           ) : null
         ) : onFollow ? (
@@ -89,10 +89,10 @@ export function ProfileCard({
             style={({ pressed }) => [styles.followBtn, isFollowing && styles.followBtnActive, pressed && { opacity: 0.7 }]}
             onPress={() => { onFollow(); }}
             accessibilityRole="button"
-            accessibilityLabel={isFollowing ? 'Unfollow' : 'Follow'}
+            accessibilityLabel={isFollowing ? tr('common.unfollow') : tr('common.follow')}
           >
             <Text style={[styles.followBtnText, isFollowing && styles.followBtnTextActive]}>
-              {isFollowing ? 'Following' : 'Follow'}
+              {isFollowing ? tr('common.following') : tr('common.follow')}
             </Text>
           </Pressable>
         ) : null}

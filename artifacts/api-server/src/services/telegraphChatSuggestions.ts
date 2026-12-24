@@ -589,3 +589,17 @@ export async function checkCategoryDeclineCooldown(
   if (error) return false; // decline history unknown — respect the stricter answer
   return !data || (data as any[]).length === 0; // true = no recent decline, safe to show
 }
+
+import type { ServerLocale } from "../i18n/index.js";
+import { storedText } from "../i18n/stored.js";
+
+/** A stored suggestion waits for up to a day and its person may change the language, so it is translated when it is read. */
+export const suggestionText = (locale: ServerLocale, english: string): string =>
+  storedText(locale, "chatSuggestion", english, (name, value) => (name === "place" ? storedText(locale, "chatSuggestion", value) : value));
+
+export function suggestionForReader<T extends { title: string; reason: string; time_context?: string | null }>(locale: ServerLocale, row: T): T {
+  return {
+    ...row, title: suggestionText(locale, row.title), reason: suggestionText(locale, row.reason),
+    ...(row.time_context ? { time_context: suggestionText(locale, row.time_context) } : {}),
+  };
+}

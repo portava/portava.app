@@ -23,7 +23,7 @@ import React from 'react';
 import { View, Text, Switch, StyleSheet } from 'react-native';
 
 import { color, space, typography } from '../../../theme/tokens.ts';
-import { useDataSaver } from '../hooks/useDataSaver.ts';
+import { useDataSaver } from '../hooks/useDataSaver.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface DataSaverRowProps {
   /** Injected in tests; omitted in app code so the row owns its own state. */
@@ -40,22 +40,22 @@ export function DataSaverRow({ state }: DataSaverRowProps) {
   return (
     <View testID="data-saver-row" style={s.row}>
       <View style={s.meta}>
-        <Text style={s.label}>Data saver</Text>
+        <Text style={s.label}>{tr('telegraph.dataSaver')}</Text>
         <Text style={s.hint}>
-          Holds back photos, videos and AI suggestions until you ask for them.
-          Messages, status and safety alerts always come through.
+          {tr('telegraph.holdsBackPhotosVideosAiSuggestionsUntil')
+}
         </Text>
         {ds.automaticCause ? (
           <Text style={s.hint} testID="data-saver-automatic">
             {ds.automaticCause === 'slow_responses'
-              ? 'On automatically: Portava has been slow to respond.'
-              : 'On automatically: Portava has not been answering reliably.'}
+              ? tr('telegraph.onAutomaticallyPortavaHasBeenSlowRespond')
+              : tr('telegraph.onAutomaticallyPortavaHasNotBeenAnswering')}
           </Text>
         ) : null}
       </View>
       <Switch
         testID="data-saver-switch"
-        accessibilityLabel="Data saver"
+        accessibilityLabel={tr('telegraph.dataSaver')}
         value={ds.level === 'on'}
         disabled={ds.loading}
         onValueChange={(next) => { void ds.setLevel(next ? 'on' : 'off'); }}

@@ -26,7 +26,7 @@ import { DisplayMediaImage } from './ui/DisplayMediaImage.tsx';
 import { VideoThumbnail } from './ui/VideoThumbnail.tsx';
 import { openMessageVideo } from '../features/telegraph/media/compactPlaybackStore.ts';
 import { color, radius, space, type as t } from '../theme/tokens.ts'; import { messageTreeMediaOrNull } from '../features/telegraph/media/messageTreeMedia.ts';
-import { useTelegraphTheme, type TelegraphPalette } from '../features/telegraph/theme/telegraphTheme.ts';
+import { useTelegraphTheme, type TelegraphPalette } from '../features/telegraph/theme/telegraphTheme.ts'; import { formatPercent, formatTime as timeText, tr } from '../i18n/index.ts';
 
 /** Max display width for inline media inside a bubble (pt). */
 const BUBBLE_MEDIA_WIDTH = 260;
@@ -51,7 +51,7 @@ export interface MessageMediaBubbleProps {
   onRetry?: () => void;
 }
 function formatTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  return timeText(iso, { hour: '2-digit', minute: '2-digit' });
 }
 export function MessageMediaBubble({
   mediaType,
@@ -79,16 +79,16 @@ export function MessageMediaBubble({
           <View style={s.progressRingWrap}>
             <ActivityIndicator size="large" color={mine ? palette.sentText : palette.operational} />
             <Text style={[s.progressPct, mine && s.progressPctMine]}>
-              {Math.round(uploadProgress * 100)}%
+              {formatPercent(Math.round(uploadProgress * 100))}
             </Text>
           </View>
           <Text style={[s.uploadingLabel, mine && s.uploadingLabelMine]}>
-            {mediaType === 'video' ? 'Uploading video…' : 'Uploading image…'}
+            {mediaType === 'video' ? tr('telegraph.uploadingVideo') : tr('telegraph.uploadingImage')}
           </Text>
           {onCancel && (
             <Pressable style={s.cancelBtn} onPress={onCancel} hitSlop={8}>
               <X size={14} color={mine ? palette.sentText : palette.mute} />
-              <Text style={[s.cancelText, mine && s.cancelTextMine]}>Cancel</Text>
+              <Text style={[s.cancelText, mine && s.cancelTextMine]}>{tr('common.cancel')}</Text>
             </Pressable>
           )}
         </View>
@@ -106,12 +106,12 @@ export function MessageMediaBubble({
         )}
         <View style={s.failedContent}>
           <AlertCircle size={20} color="#EF4444" />
-          <Text style={s.failedLabel}>Upload failed</Text>
+          <Text style={s.failedLabel}>{tr('telegraph.uploadFailed')}</Text>
         </View>
         {onRetry && (
           <Pressable style={s.retryBtn} onPress={onRetry} hitSlop={8}>
             <RefreshCw size={13} color={color.onInk} />
-            <Text style={s.retryText}>Retry</Text>
+            <Text style={s.retryText}>{tr('common.retry')}</Text>
           </Pressable>
         )}
         <Text style={[s.time, mine && s.timeMine]}>{formatTime(createdAt)}</Text>
@@ -126,7 +126,7 @@ export function MessageMediaBubble({
     // Refused when no open conversation holds this video as a live message:
     // nothing plays (compactPlaybackStore — fail closed).
     if (!openMessageVideo({ mediaRef: mediaUrl, posterRef: thumbnailUrl ?? null })) {
-      showAlert('Video unavailable', 'This video is no longer available in this conversation.');
+      showAlert(tr('telegraph.videoUnavailable'), tr('telegraph.thisVideoNoLongerAvailableConversation'));
     }
   }
 
@@ -143,7 +143,7 @@ export function MessageMediaBubble({
             width={BUBBLE_MEDIA_WIDTH}
             height={180}
             resizeMode="cover"
-            alt="Image message"
+            alt={tr('telegraph.imageMessage')}
           />
         </View></FullscreenPhoto>
       ) : (
@@ -171,12 +171,12 @@ const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
     backgroundColor: p.recvBubble,
     borderWidth: 1,
     borderColor: p.recvBorder,
-    borderBottomLeftRadius: 4,
+    borderBottomStartRadius: 4,
     alignSelf: 'flex-start',
   },
   bubbleMine: {
     backgroundColor: p.sentBubble,
-    borderBottomRightRadius: 4,
+    borderBottomEndRadius: 4,
     alignSelf: 'flex-end',
   },
   mediaBubble: {

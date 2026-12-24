@@ -1,0 +1,31 @@
+import type { inputPrompt as en } from "../en/inputPrompt.js";
+import type { Translation } from "../../index.js";
+
+export const inputPrompt: Translation<typeof en> = {
+  label_right_now: "الآن",
+  ask_right_now: "ماذا أفعل الآن؟",
+  label_tonight: "الليلة",
+  ask_tonight: "ماذا أفعل الليلة؟",
+  label_meet: "التعرّف على الناس",
+  ask_meet: "ساعدني في التعرّف على أشخاص قريبين: من الموجود في الجوار، وما الأنشطة الاجتماعية الآن؟",
+  label_build_day: "خطّط ليومي",
+  ask_build_day: "خطّط ليومي ورتّب لي بقية اليوم.",
+  label_surprise: "فاجئني",
+  ask_surprise: "فاجئني بشيء لم يكن ليخطر ببالي.",
+  label_my_trip: "رحلتي",
+  ask_my_trip: "ما حالة رحلتي، وما الذي ينبغي أن أفعله بعد ذلك؟",
+  label_eat_nearby: "الأكل في الجوار",
+  ask_eat_nearby: "أين آكل في الجوار؟",
+  label_after_this: "بعد هذا",
+  ask_after_this: "إلى أين نذهب بعد هذا؟",
+  label_hidden_gem: "جوهرة خفية",
+  ask_hidden_gem: "ابحث عن جوهرة خفية.",
+  label_tonightIn: "الليلة في {city}",
+  ask_tonightIn: "إلى أين أذهب في {city} الليلة؟",
+  label_eatIn: "الأكل في {city}",
+  ask_eatIn: "أين آكل في {city}؟",
+  label_nextOnTrip: "التالي في رحلتي",
+  ask_nextOnTrip: "ما الذي ينبغي أن أخطط له بعد ذلك في رحلتي؟",
+  label_again: "رحلة أخرى إلى {city}",
+  ask_again: "خطّط لرحلة أخرى إلى {city}",
+};

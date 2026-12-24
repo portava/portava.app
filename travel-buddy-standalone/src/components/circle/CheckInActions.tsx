@@ -1,12 +1,12 @@
 import React, { useState } from 'react'; import { showAlert } from '../../lib/showAlert.ts'; import type { AccountAlertOptions } from '../../lib/webAlert.ts';
 import { View, Text, Pressable, StyleSheet, Alert, ActivityIndicator } from 'react-native';
-import { MapPin, Users, LogOut, Shield, AlertTriangle } from 'lucide-react-native';
+import { MapPin, Users, Shield, AlertTriangle } from 'lucide-react-native'; import { LogOut } from '../icons/directional.tsx';
 import { captureMessagingLogin, type MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import { ANONYMOUS_VIEWER } from '../../services/discoveryViewerScope.ts';
 import { currentAccountKey } from '../../services/observedOwnerSnapshot.ts';
 import { postCheckIn, postNeedHelp } from '../../services/circle.ts';
 import { color, type as t } from '../../theme/tokens.ts'; import { needHelpFailureCopy, NEED_HELP_SENT_BODY, NEED_HELP_SENT_TITLE } from './needHelpCopy.ts';
-import { useHostAlert, type HostAlert } from './hostAlert.tsx';
+import { useHostAlert, type HostAlert } from './hostAlert.tsx'; import { tr } from '../../i18n/index.ts';
 
 export type CheckinType = 'arrived' | 'with_group' | 'leaving' | 'safe';
 
@@ -21,28 +21,28 @@ interface ActionConfig {
 const ACTIONS: ActionConfig[] = [
   {
     type: 'arrived',
-    label: 'I arrived',
+    label: tr('circle.iArrived'),
     bg: '#E3F2FD',
     textColor: '#1565C0',
     icon: (c) => <MapPin size={14} color={c} />,
   },
   {
     type: 'with_group',
-    label: "I'm with the group",
+    label: tr('circle.imWithTheGroup'),
     bg: '#E0F2F1',
     textColor: '#00695C',
     icon: (c) => <Users size={14} color={c} />,
   },
   {
     type: 'leaving',
-    label: "I'm leaving",
+    label: tr('circle.imLeaving'),
     bg: '#FFF3E0',
     textColor: '#E65100',
     icon: (c) => <LogOut size={14} color={c} />,
   },
   {
     type: 'safe',
-    label: "I'm safe",
+    label: tr('circle.imSafe'),
     bg: '#E8F5E9',
     textColor: '#2E7D32',
     icon: (c) => <Shield size={14} color={c} />,
@@ -140,10 +140,10 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
       if (res.ok) {
         onCheckInComplete(type);
       } else {
-        showAlert('Could not check in', res.error === 'forbidden' ? 'You are not a member of this context.' : 'Please try again.');
+        showAlert(tr('circle.couldNotCheckIn'), res.error === 'forbidden' ? tr('circle.youNotMemberContext') : tr('common.pleaseTryAgain'));
       }
     } catch {
-      showAlert('Could not check in', 'Network error. Please try again.');
+      showAlert(tr('circle.couldNotCheckIn'), tr('common.networkErrorPleaseTryAgain'));
     } finally {
       setLoading(null);
     }
@@ -152,11 +152,11 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
   function handleNeedHelp() {
     if (isHost) {
       showAlert(
-        'I need help',
-        'Set up a check-in timer and choose in-app contacts to alert if you miss it. Opening Safe Return sends no immediate alert.',
+        tr('circle.iNeedHelp'),
+        tr('circle.setUpCheckTimerChooseAppContacts'),
         [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Open Safe Return', onPress: onNeedHelp, style: 'destructive' },
+          { text: tr('common.cancel'), style: 'cancel' },
+          { text: tr('circle.openSafeReturn'), onPress: onNeedHelp, style: 'destructive' },
         ],
       );
       return;
@@ -168,12 +168,12 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
       return;
     }
     Alert.alert(
-      'I need help',
-      `Alert the host of this ${contextType} that you need help (your location is not shared), or set up a Safe Return timer for a later check-in.`,
+      tr('circle.iNeedHelp'),
+      contextType === 'trip' ? tr('circle.alertHostOfTrip') : tr('circle.alertHostOfEvent'),
       [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Alert the host', onPress: hostAction(login), style: 'destructive' },
-        { text: 'Open Safe Return', onPress: onNeedHelp },
+        { text: tr('common.cancel'), style: 'cancel' },
+        { text: tr('circle.alertTheHost'), onPress: hostAction(login), style: 'destructive' },
+        { text: tr('circle.openSafeReturn'), onPress: onNeedHelp },
       ],
     );
   }
@@ -185,10 +185,10 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
     const again = login && copy.retry ? hostAction(login) : undefined;
     if (hostAlert?.showFailure({ ...copy, again })) return;
     // No text in sight (the screen is left, covered or signed out): a dialog tells it.
-    const safeReturn = { text: 'Open Safe Return', onPress: onNeedHelp };
-    const close = { text: 'Close', style: 'cancel' as const };
+    const safeReturn = { text: tr('circle.openSafeReturn'), onPress: onNeedHelp };
+    const close = { text: tr('common.close'), style: 'cancel' as const };
     Alert.alert(copy.title, copy.body, [
-      ...(again ? [{ text: 'Try Again', onPress: again }] : []),
+      ...(again ? [{ text: tr('common.tryAgain2'), onPress: again }] : []),
       safeReturn,
       close,
     ], whose);
@@ -196,7 +196,7 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
 
   return (
     <View style={s.wrap}>
-      <Text style={s.label}>Check in</Text>
+      <Text style={s.label}>{tr('circle.checkIn')}</Text>
       <View style={s.row}>
         {ACTIONS.map((action) => (
           <Pressable
@@ -225,18 +225,18 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
         onPress={handleNeedHelp}
         disabled={alerting}
         accessibilityRole="button"
-        accessibilityLabel={alerting ? 'Alerting the host' : 'I need help'}
+        accessibilityLabel={alerting ? tr('circle.alertingTheHost') : tr('circle.iNeedHelp')}
         accessibilityState={{ busy: alerting, disabled: alerting }}
         testID="circle-need-help"
       >
         {alerting ? <ActivityIndicator size="small" color="#B71C1C" /> : <AlertTriangle size={14} color="#B71C1C" />}
-        <Text style={s.helpText}>{alerting ? 'Alerting the host…' : 'I need help'}</Text>
+        <Text style={s.helpText}>{alerting ? tr('circle.alertingTheHost2') : tr('circle.iNeedHelp')}</Text>
       </Pressable>
       {alerting ? (
         // Safe Return stays one press away while the host alert is being sent (up to ten seconds).
-        <Pressable style={s.helpBtn} onPress={onNeedHelp} accessibilityRole="button" accessibilityLabel="Open Safe Return" testID="circle-need-help-safe-return">
+        <Pressable style={s.helpBtn} onPress={onNeedHelp} accessibilityRole="button" accessibilityLabel={tr('circle.openSafeReturn')} testID="circle-need-help-safe-return">
           <Shield size={14} color="#B71C1C" />
-          <Text style={s.helpText}>Open Safe Return</Text>
+          <Text style={s.helpText}>{tr('circle.openSafeReturn')}</Text>
         </Pressable>
       ) : null}
     </View>

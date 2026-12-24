@@ -12,12 +12,12 @@ import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-nati
 import { ThumbsUp, ThumbsDown, Meh } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { color, space, radius, typography } from '../../theme/tokens.ts';
-import { CONFIRM_STANCES, type ConfirmStance } from '../../lib/intel/contracts.ts';
+import { CONFIRM_STANCES, type ConfirmStance } from '../../lib/intel/contracts.ts'; import { tr } from '../../i18n/index.ts';
 
 const META: Record<ConfirmStance, { label: string; Icon: React.ComponentType<{ size?: number; color?: string }>; tint: string }> = {
-  agree: { label: 'Still true', Icon: ThumbsUp, tint: color.success },
-  disagree: { label: 'Not now', Icon: ThumbsDown, tint: color.signal },
-  unsure: { label: 'Not sure', Icon: Meh, tint: color.mute },
+  agree: { label: tr('intel.stillTrue'), Icon: ThumbsUp, tint: color.success },
+  disagree: { label: tr('intel.noLongerTrue'), Icon: ThumbsDown, tint: color.signal },
+  unsure: { label: tr('intel.notSure'), Icon: Meh, tint: color.mute },
 };
 
 export interface ClaimConfirmBarProps {

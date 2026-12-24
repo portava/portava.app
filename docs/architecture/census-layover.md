@@ -611,7 +611,7 @@ Rows marked **[463]** change verdict under PR #463 — see §5.
 | L123 | Map element **Airport** — always visible; return CTA anchor | W | The airport pin is rendered (`LayoverMapCard.tsx:44-51`) but it is not always visible — the entire card returns `null` when the airport has no coordinates or coordinates of `(0,0)` (`:29-31, 66`), which is the default for a `buildFallbackProfile` airport. It is not a CTA anchor; tapping it opens a generic `PlaceDetailSheet` (`:86-91`). |
 | L124 | Map element **Crew member** — only with explicit temporary location permission | N | No crew (L28). |
 | L125 | Map element **Blocked area** — explain the reason, never imply safe fit | N | No blocked areas. |
-| L126 | Map element **Offline state** — show last-certified envelope timestamp + stale badge | N | Original audit found only a generic error. The updated dashboard labels the cached deadline (`app/layover/[id].tsx:751#Last certified return time`). See the L126 correction below. |
+| L126 | Map element **Offline state** — show last-certified envelope timestamp + stale badge | N | Original audit found only a generic error. The updated dashboard labels the cached deadline (`app/layover/[id].tsx:751#layover.lastCertifiedReturnTime`). See the L126 correction below. |
 
 ### §14 Social, Layover Crew and Presence
 
@@ -6446,7 +6446,7 @@ The comparison runs through `canonCity` on both sides. The stored city is
 already canonical (`createCrew` writes it that way); the caller's is not.
 
 **No client change is required, and that is checked rather than assumed.**
-`crewAction` in `travel-buddy-standalone/src/services/layover.ts:1869#message: typeof parsed.message === 'string' ? parsed.message : 'That did not work. Please try again.',`
+`crewAction` in `travel-buddy-standalone/src/services/layover.ts:1869#layover.thatDidNotWorkPleaseTryAgain`
 surfaces the server's own `message` on any non-ok response, so the new refusal
 renders as written. The surface is mounted, not dark:
 `travel-buddy-standalone/app/layover/[id].tsx:1047#<LayoverCrewSection`. **No file
@@ -8879,7 +8879,7 @@ migration 2740), the presence read answers with the cleared roster: `disclosePre
 that roster and then `artifacts/api-server/src/routes/airport.ts:4782#router.get("/airport/sessions/:id/presence/intents"`
 learns, whenever the cleared crew is ONE traveller, exactly what that named person is open to — the verifier's
 probe P4 read `count: 1` with alice on the roster and `nightlife: 1` on the intents read. A small crew narrows
-the same way. The client line `travel-buddy-standalone/src/components/layover/LayoverPresenceIntents.tsx:107#never who`
+the same way. The client line `travel-buddy-standalone/src/components/layover/LayoverPresenceIntents.tsx:107#layover.othersHereSeeOnlyHowManyPeople`
 is therefore true only above a threshold, and the spec's §14 states no minimum count.
 
 - **ACTIVATION PREREQUISITE, before the flag flips — not a merge condition:** a minimum-k rule. Counts below k
@@ -9068,7 +9068,7 @@ What the alerts do:
 - **Cancelling.** The ids are stored per session, so a later mount, or the end of the layover, cancels what an earlier mount scheduled.
 - **Device refusal.** A schedule the device refuses is undone and reported `unavailable`, never half on.
 
-Held by `travel-buddy-standalone/src/components/layover/__tests__/layoverReturnAlerts.component.test.ts:76#with permission granted, both alerts are scheduled at the certified instants and stored`, `travel-buddy-standalone/src/components/layover/__tests__/layoverReturnAlerts.component.test.ts:120#a MATERIAL move cancels both old alerts`, `travel-buddy-standalone/src/components/layover/__tests__/layoverReturnAlerts.component.test.ts:140#a schedule the device refuses is UNAVAILABLE`, and the dashboard's `travel-buddy-standalone/app/layover/__tests__/layoverDashboard.returnAlerts.component.test.tsx:186#with notifications allowed, RETURN_SOON and RETURN_NOW are scheduled`. Mutants R1–R9 are killed.
+Held by `travel-buddy-standalone/src/components/layover/__tests__/layoverReturnAlerts.component.test.ts:134#with permission granted, both alerts are scheduled at the certified instants and stored`, `travel-buddy-standalone/src/components/layover/__tests__/layoverReturnAlerts.component.test.ts:178#a MATERIAL move cancels both old alerts`, `travel-buddy-standalone/src/components/layover/__tests__/layoverReturnAlerts.component.test.ts:198#a schedule the device refuses is UNAVAILABLE`, and the dashboard's `travel-buddy-standalone/app/layover/__tests__/layoverDashboard.returnAlerts.component.test.tsx:188#with notifications allowed, RETURN_SOON and RETURN_NOW are scheduled`. Mutants R1–R9 are killed.
 
 **No row moves on it, and each says why:**
 - L41 still asks for a HIGH-PRIORITY notification. The alert fires at RETURN_SOON at default priority; Android channel importance and iOS time-sensitive delivery are not set, and the latter needs an entitlement.
@@ -9112,7 +9112,7 @@ The verifier accepted the wave with required fixes. Each fix below is on the wav
 
 - **F1: an ended layover re-armed its return alerts.** The verifier confirmed it with a jest probe. The overview serves the bundle's deadline for any owned session. Opening a completed layover from history scheduled "Head back to TPE now" for a flight that had gone. Now:
   - the dashboard cancels and clears the alerts for any status outside the server's live set (`travel-buddy-standalone/app/layover/[id].tsx:524#if (!RETURN_ALERT_LIVE_STATUSES.has(String(overview.session.status))) {`, `travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:302#export const RETURN_ALERT_LIVE_STATUSES`);
-  - three dashboard cases cover completed, cancelled and expired (`travel-buddy-standalone/app/layover/__tests__/layoverDashboard.returnAlerts.component.test.tsx:268#an ENDED layover`);
+  - three dashboard cases cover completed, cancelled and expired (`travel-buddy-standalone/app/layover/__tests__/layoverDashboard.returnAlerts.component.test.tsx:287#an ENDED layover`);
   - minor 10 is closed too: alerts the device cannot record are undone, so a later mount cannot stack a second pair.
 - **F2: L3 and L101 were graded C on a vocabulary.** Five of the verifier's eight paraphrases walked past the five-topic list on a YES session. Two examples: "ample margin to venture beyond the terminal" and "the cathedral is a short cab away".
   - By the lead's ruling, a question about LEAVING now shows the certified server text only (`LayoverCompassService.ts` line 189 as it stood at `8ca845896` (`if (input.involvesLeaving) {`; removed by lead ruling L3-FC-3, §54.11)). That rests on the question, never on the model's words, and the verifier's eight sentences are cases.
@@ -9189,8 +9189,8 @@ There are planted-violation cases for both scans (`artifacts/api-server/src/test
 **L200 and L199 stay `W`**, for §54.4's reason: 3620 is applied nowhere.
 
 **F5 — two test gaps on §54.8's F1, closed:**
-- N14: a `returning` session keeps both alerts (`travel-buddy-standalone/app/layover/__tests__/layoverDashboard.returnAlerts.component.test.tsx:228#a RETURNING layover keeps its alerts`).
-- N12: an active session that a re-read reports ended cancels its alerts AND clears the "Return alerts on" sentence (`travel-buddy-standalone/app/layover/__tests__/layoverDashboard.returnAlerts.component.test.tsx:250#an ACTIVE layover that the server then reports ENDED`).
+- N14: a `returning` session keeps both alerts (`travel-buddy-standalone/app/layover/__tests__/layoverDashboard.returnAlerts.component.test.tsx:230#a RETURNING layover keeps its alerts`).
+- N12: an active session that a re-read reports ended cancels its alerts AND clears the "Return alerts on" sentence (`travel-buddy-standalone/app/layover/__tests__/layoverDashboard.returnAlerts.component.test.tsx:252#an ACTIVE layover that the server then reports ENDED`).
 
 Both mutants are killed. The client's status type now includes `returning` (`travel-buddy-standalone/src/services/layover.ts:75#'returning' (migration 2741)`). L41, L18, L99 and L272 keep their grades.
 
@@ -9948,7 +9948,7 @@ Tests:
 - `travel-buddy-standalone/src/components/layover/__tests__/layoverReturnAlerts.loudness.component.test.ts:229#a server threshold of 2: a 3-minute move IS material`;
 - `travel-buddy-standalone/src/components/layover/__tests__/layoverReturnAlerts.loudness.component.test.ts:268#alerts stored before alerts carried a loudness are replaced once`;
 - `travel-buddy-standalone/src/lib/__tests__/safeNotifications.delivery.component.test.ts:59#the channel goes on the TRIGGER, priority and interruption level on the CONTENT`;
-- `travel-buddy-standalone/app/layover/__tests__/layoverDashboard.returnAlerts.component.test.tsx:312#the published ladder: "head back now" goes on the layover_return channel at max priority`;
+- `travel-buddy-standalone/app/layover/__tests__/layoverDashboard.returnAlerts.component.test.tsx:331#the published ladder: "head back now" goes on the layover_return channel at max priority`;
 - `artifacts/api-server/src/services/airport/__tests__/layoverReturnEscalation.test.ts:228#returnAlertPolicy carries the ladder's RETURN_SOON and RETURN_NOW rungs`.
 
 Thirteen mutants are killed (M1–M13), and none survives. Among them: the urgent mapping, the RETURN_NOW fallback, the channel id, max priority, time-sensitive always on, the hard-coded threshold, `<` → `<=`, the loudness comparison, importance 6 → 5, and the screen dropping the policy.

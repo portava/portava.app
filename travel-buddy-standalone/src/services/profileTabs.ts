@@ -14,7 +14,7 @@
  * second tab over the legacy passport_stamps table would show a second,
  * different stamp inventory for the same person.
  */
-import { freshToken } from './apiToken.ts';
+import { freshToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts';
 
 export type ProfileTabKind = 'posts' | 'trips' | 'events' | 'circles';
 
@@ -88,11 +88,11 @@ export function toProfileTabPage<K extends ProfileTabKind>(
 ): ProfileTabPage<K> {
   const b = (body ?? {}) as { blocked?: unknown; unavailable?: unknown; items?: unknown; nextCursor?: unknown; message?: unknown };
   if (!httpOk) {
-    return { status: 'error', message: typeof b.message === 'string' ? b.message : `API ${status}` };
+    return { status: 'error', message: typeof b.message === 'string' ? b.message : tr('profile.apiStatus', { status }) };
   }
   if (b.blocked === true) return { status: 'blocked' };
   if (b.unavailable === true) return { status: 'unavailable' };
-  if (!Array.isArray(b.items)) return { status: 'error', message: 'Unexpected response' };
+  if (!Array.isArray(b.items)) return { status: 'error', message: tr('profile.unexpectedResponse') };
   return {
     status: 'ok',
     items: b.items as ProfileTabItemMap[K][],
@@ -106,7 +106,7 @@ export async function getProfileTabPage<K extends ProfileTabKind>(
   cursor?: string | null,
 ): Promise<ProfileTabPage<K>> {
   const base = apiBase();
-  if (!base) return { status: 'error', message: 'Not configured' };
+  if (!base) return { status: 'error', message: tr('profile.notConfigured') };
   const handle = username.replace(/^@+/, '');
   const qs = new URLSearchParams({ limit: '20' });
   if (cursor) qs.set('cursor', cursor);
@@ -119,6 +119,6 @@ export async function getProfileTabPage<K extends ProfileTabKind>(
     const body = await res.json().catch(() => null);
     return toProfileTabPage<K>(res.ok, res.status, body);
   } catch (e) {
-    return { status: 'error', message: e instanceof Error ? e.message : 'Network error' };
+    return { status: 'error', message: e instanceof Error ? e.message : tr('common.networkError') };
   }
 }

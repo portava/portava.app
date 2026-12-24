@@ -15,21 +15,21 @@ import React, { useMemo, useState } from 'react';
 import { View, Text, Image, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
 import { CachedImage } from './CachedImage.tsx';
 import { router } from 'expo-router';
-import { MapPin, Calendar, ChevronRight, Luggage } from 'lucide-react-native';
+import { MapPin, Calendar, Luggage } from 'lucide-react-native'; import { ChevronRight } from './icons/directional.tsx';
 import type { TripRow } from '../services/trips.ts';
 import { color, space, radius, type as t, dot} from '../theme/tokens.ts';
 import { useBottomInset } from '../hooks/useBottomInset.ts';
 import { VideoThumbnail } from './ui/VideoThumbnail.tsx';
-import { fromISODate } from '../lib/dateTime/formatters.ts';
-import { tripStatusColor, tripStatusLabel, deriveTripDisplayStatus } from '../lib/tripStatus.ts';
+import { formatISODay } from '../lib/dateTime/formatters.ts';
+import { tripStatusColor, tripStatusLabel, deriveTripDisplayStatus } from '../lib/tripStatus.ts'; import { countryName, formatDate, placeWithCountry, tr as trText } from '../i18n/index.ts';
 
 type Filter = 'all' | 'upcoming' | 'ongoing' | 'past';
 
 const FILTERS: { key: Filter; label: string }[] = [
-  { key: 'all', label: 'All' },
-  { key: 'upcoming', label: 'Upcoming' },
-  { key: 'ongoing', label: 'Ongoing' },
-  { key: 'past', label: 'Past' },
+  { key: 'all', label: trText('common.all') },
+  { key: 'upcoming', label: trText('trips.filterUpcoming') },
+  { key: 'ongoing', label: trText('trips.filterOngoing') },
+  { key: 'past', label: trText('trips.past') },
 ];
 
 function bucket(trip: TripRow): Exclude<Filter, 'all'> | 'other' {
@@ -43,15 +43,15 @@ function bucket(trip: TripRow): Exclude<Filter, 'all'> | 'other' {
 function fmtDates(trip: TripRow): string {
   return [trip.startDate, trip.endDate]
     .filter(Boolean)
-    .map((d) => (fromISODate(d!) ?? new Date(d!)).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }))
+    .map((d) => formatISODay(d!, { month: 'short', day: 'numeric' }))
     .join(' – ');
 }
 
 function fmtRange(trip: TripRow): string {
   const opts = { month: 'short', year: 'numeric' } as const;
   try {
-    const s = trip.startDate ? (fromISODate(trip.startDate) ?? new Date(trip.startDate)).toLocaleDateString('en-US', opts) : '';
-    const e = trip.endDate ? (fromISODate(trip.endDate) ?? new Date(trip.endDate)).toLocaleDateString('en-US', opts) : '';
+    const s = trip.startDate ? formatISODay(trip.startDate, opts) : '';
+    const e = trip.endDate ? formatISODay(trip.endDate, opts) : '';
     if (s && e && s !== e) return `${s} – ${e}`;
     return s || e || '';
   } catch {
@@ -69,7 +69,7 @@ function TripCard({ trip }: { trip: TripRow }) {
         <View style={tr.dest}>
           <MapPin size={14} color={color.deep} />
           <Text style={tr.city} numberOfLines={1}>{trip.destinationCity}</Text>
-          {trip.destinationCountry ? <Text style={tr.country}>{trip.destinationCountry}</Text> : null}
+          {trip.destinationCountry ? <Text style={tr.country}>{countryName(trip.destinationCountry)}</Text> : null}
         </View>
         <View style={[tr.statusBadge, { backgroundColor: `${statusColor}18` }]}>
           <Text style={[tr.statusText, { color: statusColor }]}>{tripStatusLabel(displayStatus)}</Text>
@@ -149,11 +149,11 @@ export function TripsTab({
   if (error && visible.length === 0) {
     return (
       <View style={[tr.empty, { paddingBottom: bottomInset }]} testID="trips-tab-error">
-        <Text style={tr.emptyTitle}>Couldn't load your trips</Text>
-        <Text style={tr.emptySub}>Check your connection and try again.</Text>
+        <Text style={tr.emptyTitle}>{trText('trips.couldntLoadYourTrips2')}</Text>
+        <Text style={tr.emptySub}>{trText('common.checkConnectionTryAgain')}</Text>
         {onRetry ? (
           <Pressable style={tr.newBtn} onPress={onRetry} accessibilityRole="button">
-            <Text style={tr.newBtnText}>Try again</Text>
+            <Text style={tr.newBtnText}>{trText('common.tryAgain')}</Text>
           </Pressable>
         ) : null}
       </View>
@@ -164,13 +164,13 @@ export function TripsTab({
     return (
       <View style={[tr.empty, { paddingBottom: bottomInset }]}>
         <Text style={tr.emptyIcon}>✈️</Text>
-        <Text style={tr.emptyTitle}>No trips shown yet</Text>
+        <Text style={tr.emptyTitle}>{trText('trips.noTripsShownYet')}</Text>
         <Text style={tr.emptySub}>
-          {isOwner ? 'Create your first trip to see it here.' : 'No public trips to show.'}
+          {isOwner ? trText('trips.createFirstTripSeeHere') : trText('trips.noPublicTripsShow')}
         </Text>
         {isOwner && (
           <Pressable style={tr.newBtn} onPress={() => router.push('/trip/new' as any)}>
-            <Text style={tr.newBtnText}>Plan a trip</Text>
+            <Text style={tr.newBtnText}>{trText('trips.planATrip')}</Text>
           </Pressable>
         )}
       </View>
@@ -193,7 +193,7 @@ export function TripsTab({
               onPress={() => setFilter(f.key)}
               accessibilityRole="button"
               accessibilityState={{ selected: on }}
-              accessibilityLabel={`${f.label} trips`}
+              accessibilityLabel={trText('trips.trips', { label: f.label })}
             >
               <Text style={[tr.filterText, on && tr.filterTextOn]}>{f.label}</Text>
             </Pressable>
@@ -205,13 +205,13 @@ export function TripsTab({
       {showFeatured ? (
         <>
           <Text style={tr.featuredHeader}>
-            {featuredBucket === 'ongoing' ? 'Ongoing Trip' : 'Upcoming Trip'}
+            {featuredBucket === 'ongoing' ? trText('trips.ongoingTrip') : trText('trips.upcomingTrip')}
           </Text>
           <Pressable
             style={tr.featured}
             onPress={() => router.push(`/trip/${featured!.id}` as any)}
             accessibilityRole="button"
-            accessibilityLabel={`${featuredBucket === 'ongoing' ? 'Ongoing' : 'Upcoming'} trip: ${featured!.title || featured!.destinationCity}`}
+            accessibilityLabel={featuredBucket === 'ongoing' ? trText('trips.ongoingTrip2', { title: featured!.title || featured!.destinationCity }) : trText('trips.upcomingTrip2', { title: featured!.title || featured!.destinationCity })}
           >
             {featured!.coverMediaType === 'video' && featured!.coverUrl ? (
               <VideoThumbnail posterUri={featured!.coverUrl} style={tr.featuredImg} />
@@ -224,12 +224,12 @@ export function TripsTab({
             )}
             <View style={[tr.statusPill, featuredBucket === 'ongoing' ? tr.pillOngoing : tr.pillUpcoming]}>
               <Text style={[tr.statusPillText, featuredBucket !== 'ongoing' && tr.statusPillTextUpcoming]}>
-                {featuredBucket === 'ongoing' ? 'Ongoing' : 'Upcoming'}
+                {featuredBucket === 'ongoing' ? trText('trips.ongoing') : trText('trips.upcoming')}
               </Text>
             </View>
             <View style={tr.featuredInfo}>
               <Text style={tr.featuredTitle} numberOfLines={1}>
-                {featured!.title || [featured!.destinationCity, featured!.destinationCountry].filter(Boolean).join(', ')}
+                {featured!.title || placeWithCountry(featured!.destinationCity, featured!.destinationCountry)}
               </Text>
               {fmtRange(featured!) ? <Text style={tr.featuredMeta}>{fmtRange(featured!)}</Text> : null}
             </View>
@@ -244,14 +244,14 @@ export function TripsTab({
         </View>
       ) : !showFeatured ? (
         <View style={tr.filterEmpty}>
-          <Text style={tr.filterEmptyText}>No {filter} trips.</Text>
+          <Text style={tr.filterEmptyText}>{filter === 'past' ? trText('trips.noPastTrips') : filter === 'ongoing' ? trText('trips.noOngoingTrips') : trText('trips.noUpcomingTrips')}</Text>
         </View>
       ) : null}
 
       {/* timeline for travelers with history */}
       {filter === 'all' && timeline.length > 1 ? (
         <View style={tr.timeline}>
-          <Text style={tr.timelineHeader}>Trip Timeline</Text>
+          <Text style={tr.timelineHeader}>{trText('trips.tripsTimeline')}</Text>
           {timeline.map(({ year, rows }) => (
             <View key={year} style={tr.timelineYear}>
               <Text style={tr.yearLabel}>{year}</Text>
@@ -261,11 +261,11 @@ export function TripsTab({
                   style={tr.timelineRow}
                   onPress={() => router.push(`/trip/${trip.id}` as any)}
                   accessibilityRole="button"
-                  accessibilityLabel={`Trip: ${trip.title || trip.destinationCity}`}
+                  accessibilityLabel={trText('trips.trip', { title: trip.title || trip.destinationCity })}
                 >
                   <View style={tr.timelineDot} />
                   <Text style={tr.timelineText} numberOfLines={1}>
-                    {trip.title || [trip.destinationCity, trip.destinationCountry].filter(Boolean).join(', ')}
+                    {trip.title || placeWithCountry(trip.destinationCity, trip.destinationCountry)}
                   </Text>
                   {fmtRange(trip) ? <Text style={tr.timelineDate}>{fmtRange(trip)}</Text> : null}
                 </Pressable>
@@ -302,7 +302,7 @@ const tr = StyleSheet.create({
   featuredImg: { width: '100%', height: 170 },
   featuredFallback: { alignItems: 'center', justifyContent: 'center', backgroundColor: color.haze },
   statusPill: {
-    position: 'absolute', top: 10, left: 10, minHeight: 24,
+    position: 'absolute', top: 10, start: 10, minHeight: 24,
     paddingHorizontal: 10, borderRadius: radius.pill, justifyContent: 'center',
   },
   pillOngoing: { backgroundColor: color.success },
@@ -323,11 +323,11 @@ const tr = StyleSheet.create({
   city: { ...t.bodyStrong, color: color.ink, flex: 1 },
   country: { ...t.small, color: color.mute },
   statusBadge: { borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 3 },
-  statusText: { ...t.small, fontWeight: '700', fontSize: 11, textTransform: 'capitalize' },
+  statusText: { ...t.small, fontWeight: '700', fontSize: 11 },
   title: { ...t.heading, color: color.ink, marginBottom: space.xs },
   dateRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: space.xs },
   dates: { ...t.small, color: color.mute },
-  chevron: { position: 'absolute', right: space.lg, top: '50%' },
+  chevron: { position: 'absolute', end: space.lg, top: '50%' },
 
   filterEmpty: { paddingHorizontal: space.lg, paddingTop: space.xl, alignItems: 'center' },
   filterEmptyText: { ...t.body, color: color.mute },

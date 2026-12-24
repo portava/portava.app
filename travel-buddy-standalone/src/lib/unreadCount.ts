@@ -15,7 +15,7 @@
  *     answers with a measured count;
  *   - an unread flag is never written into a client store as false.
  */
-import { formatCompactCount } from './counterFormat.ts';
+import { formatCompactCount } from './counterFormat.ts'; import { tr } from '../i18n/index.ts';
 
 /** The mark drawn in place of a count the server could not read. */
 export const UNREAD_COUNT_MARK = '—';
@@ -38,7 +38,7 @@ export function countSublabel(count: number | null | undefined): string {
 
 /** Accessibility label for an action whose count could not be read. */
 export function unreadCountLabel(action: string): string {
-  return `${action}, count unavailable`;
+  return tr('ui.countUnavailable', { action });
 }
 
 /**

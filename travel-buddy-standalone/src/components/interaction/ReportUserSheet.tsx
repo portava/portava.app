@@ -4,7 +4,7 @@ import { REPORT_REASON_LABELS, type ReportReason } from '../../services/reports.
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { useSheetFocus } from '../../hooks/useSheetFocus.ts';
 import { holdAnnouncements } from './menuAnnouncements.ts';
-import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
+import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   visible: boolean;
@@ -42,7 +42,7 @@ function ReportForm({ displayName, onSubmit, onCancel, loading, failed, title }:
     <KeyboardSafeScrollView>
       <Pressable accessible={false} style={styles.backdrop} onPress={onCancel}>
         <Pressable accessible={false} accessibilityViewIsModal onAccessibilityEscape={onCancel} style={styles.sheet} onPress={(e) => e.stopPropagation()}>
-          <Text ref={title} accessibilityRole="header" style={styles.title}>Report {displayName}</Text>
+          <Text ref={title} accessibilityRole="header" style={styles.title}>{tr('posts.report', { displayName })}</Text>
           <ScrollView style={{ maxHeight: 320 }} showsVerticalScrollIndicator={false}>
             {REASONS.map(([value, label]) => (
               <Pressable
@@ -61,9 +61,9 @@ function ReportForm({ displayName, onSubmit, onCancel, loading, failed, title }:
             {selected === 'other' && (
               <TextInput
                 style={styles.input}
-                accessibilityLabel="Report details"
+                accessibilityLabel={tr('posts.reportDetails')}
                 editable={!loading}
-                placeholder="Describe the issue…"
+                placeholder={tr('posts.describeTheIssue')}
                 placeholderTextColor={color.mute}
                 value={details}
                 onChangeText={setDetails}
@@ -74,22 +74,22 @@ function ReportForm({ displayName, onSubmit, onCancel, loading, failed, title }:
           </ScrollView>
           {failed && !loading ? (
             <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.optionText}>
-              Could not send report. Please try again.
+              {tr('posts.couldNotSendReportPleaseTryAgain')}
             </Text>
           ) : null}
           <View style={styles.row}>
             <Pressable accessibilityRole="button" style={[styles.btn, styles.cancel]} onPress={onCancel}>
-              <Text style={styles.cancelText}>{loading ? 'Close' : 'Cancel'}</Text>
+              <Text style={styles.cancelText}>{loading ? tr('common.close') : tr('common.cancel')}</Text>
             </Pressable>
             <Pressable
               style={[styles.btn, styles.submit, (!selected || loading) && styles.btnDisabled]}
               accessibilityRole="button"
-              accessibilityLabel="Submit report"
+              accessibilityLabel={tr('posts.submitReport')}
               accessibilityState={{ busy: !!loading, disabled: !selected || !!loading }}
               onPress={handleSubmit}
               disabled={!selected || loading}
             >
-              <Text style={styles.submitText}>{loading ? 'Sending…' : 'Submit'}</Text>
+              <Text style={styles.submitText}>{loading ? tr('common.sending') : tr('common.submit')}</Text>
             </Pressable>
           </View>
         </Pressable>

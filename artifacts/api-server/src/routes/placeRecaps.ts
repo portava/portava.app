@@ -4,7 +4,7 @@ import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
-import { areRecapsEnabled, recapSourceHash, proposeRecapChapters, type RecapSource } from "../lib/places/recaps.js";
+import { areRecapsEnabled, chaptersForReader, recapSourceHash, proposeRecapChapters, type RecapSource } from "../lib/places/recaps.js";
 import { fetchBlockedSet } from "../lib/blocks.js";
 import { excludePrivateAuthorPosts } from "../lib/privacyFilter.js";
 import { isEligiblePlaceDayPost, utcRangeForLocalDate } from "../lib/places/placeDays.js";
@@ -105,7 +105,7 @@ router.post("/place-recaps", asyncHandler(async (req, res) => {
     p_place_snapshot: placeSnapshot, p_sources: collected.sources, p_chapters: chapters,
   });
   if (error || !data) { sendError(res, "db_error", error?.message ?? "Could not save complete recap evidence"); return; }
-  res.status(201).json({ recap: data.recap, version: { ...data.version, chapterSuggestions: chapters, sourceCount: collected.sources.length }, label: "Compass suggestions require review before publication." });
+  res.status(201).json({ recap: data.recap, version: { ...data.version, chapterSuggestions: chaptersForReader(requestLocale(req), chapters, (chapter) => collected.sources.find((source) => source.id === chapter.sourceIds[0])?.caption), sourceCount: collected.sources.length }, label: tr(requestLocale(req), "area.recapReview") });
 }));
 
 router.post("/place-recaps/:id/review", asyncHandler(async (req, res) => {
@@ -138,7 +138,7 @@ router.post("/place-recaps/:id/regenerate", asyncHandler(async (req, res) => {
     p_place_snapshot: prior.place_snapshot, p_sources: collected.sources, p_chapters: chapters,
   });
   if (error || !data) { sendError(res, "db_error", error?.message ?? "Could not save recap version"); return; }
-  res.status(201).json({ version: data.version, label: "New draft created; published history was not changed." });
+  res.status(201).json({ version: data.version, label: tr(requestLocale(req), "area.recapNewDraft") });
 }));
 async function lifecycleAction(req: any, res: any, action: "archive" | "restore" | "remove") {
   if (!uuid.safeParse(req.params.id).success) { sendError(res, "invalid_payload"); return; }
@@ -168,9 +168,10 @@ router.get("/place-recaps/:id", asyncHandler(async (req, res) => {
   ]);
   if (version.error || chapters.error || snapshots.error) { sendError(res, "db_error", "Could not load recap", { exposeDetail: true }); return; }
   if (!version.data) { sendError(res, "not_found"); return; }
-  res.json({ recap: ctx.recap, version: version.data, chapters: chapters.data ?? [], snapshots: snapshots.data ?? [] });
+  res.json({ recap: ctx.recap, version: version.data, chapters: chaptersForReader(requestLocale(req), chapters.data ?? [], (chapter: any) => (snapshots.data ?? []).find((s: any) => s.snapshot_kind === "post" && s.source_id === chapter.source_ids?.[0])?.payload?.caption), snapshots: snapshots.data ?? [] });
 }));
 export default router;
 
 // census-media §43 — appended at the tail so no cited line above moves; ESM hoists imports.
 import { postPlaceWithheldFrom } from "../lib/postPlaceDisclosure.js";
+import { requestLocale, tr } from "../i18n/index.js";

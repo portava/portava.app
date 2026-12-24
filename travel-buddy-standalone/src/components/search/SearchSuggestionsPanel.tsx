@@ -25,7 +25,7 @@ import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
 import { PlainBottomFiller } from '../../hooks/useBottomInset.ts'; import { SEARCH_PARTIAL_NOTICE } from '../../services/discoveryCoverageNotice.ts';
 import { DisplayMediaImage } from '../ui/DisplayMediaImage.tsx'; import { avatarImageUri } from '../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
 import { ActionSuggestionRow } from '../../platform/input-assistance/components/ActionSuggestionRow.tsx';
-import type { InputSuggestion } from '../../platform/input-assistance/types/inputSuggestion.ts';
+import type { InputSuggestion } from '../../platform/input-assistance/types/inputSuggestion.ts'; import { countryName, tr } from '../../i18n/index.ts'; import { trx } from '../../i18n/rich.ts'; import { shownPlace } from '../../lib/location/shownPlace.ts'; import { shownSearch } from './searchWords.ts';
 
 interface Props {
   query: string;
@@ -82,12 +82,12 @@ export function SearchSuggestionsPanel({
   onSubmit, onPickRecent, onPickResult,
   actionSuggestions, onPickAction, refused = false, incomplete = false,
 }: Props) {
-  const trimmed = query.trim();
-  const qLower = trimmed.toLowerCase();
+  const trimmed = query.trim(); const shown = shownSearch(trimmed);
+  const qLower = shown.toLowerCase();
 
   const matchingRecent = recentSearches
     .filter((r) => {
-      const rq = r.query.toLowerCase();
+      const rq = shownSearch(r.query).toLowerCase();
       return rq !== qLower && rq.startsWith(qLower);
     })
     .slice(0, 3);
@@ -104,7 +104,7 @@ export function SearchSuggestionsPanel({
           <Search size={14} color={color.onInk} />
         </View>
         <Text style={styles.searchForText} numberOfLines={1}>
-          Search for “<Text style={styles.searchForQuery}>{trimmed}</Text>”
+          {trx('discovery.searchFor2', { trimmed: <Text style={styles.searchForQuery}>{shown}</Text> })}
         </Text>
         {loading && <ActivityIndicator size="small" color={color.mute} />}
       </Pressable>
@@ -128,10 +128,10 @@ export function SearchSuggestionsPanel({
           </View>
           <View style={styles.rowBody}>
             <Text style={styles.rowTitle} numberOfLines={1}>
-              <Text style={styles.rowTitleBold}>{entry.query.slice(0, trimmed.length)}</Text>
-              {entry.query.slice(trimmed.length)}
+              <Text style={styles.rowTitleBold}>{shownSearch(entry.query).slice(0, shown.length)}</Text>
+              {shownSearch(entry.query).slice(shown.length)}
             </Text>
-            <Text style={styles.rowSub} numberOfLines={1}>Recent search</Text>
+            <Text style={styles.rowSub} numberOfLines={1}>{tr('discovery.recentSearch')}</Text>
           </View>
         </Pressable>
       ))}
@@ -151,10 +151,10 @@ export function SearchSuggestionsPanel({
             >
               <SuggestionAvatar item={item} />
               <View style={styles.rowBody}>
-                <Text style={styles.rowTitle} numberOfLines={1}>{item.title}</Text>
+                <Text style={styles.rowTitle} numberOfLines={1}>{item.type === 'countries' ? countryName(item.title) : item.title}</Text>
                 {(item.subtitle || item.locationPreview) && (
                   <Text style={styles.rowSub} numberOfLines={1}>
-                    {[item.subtitle, item.locationPreview].filter(Boolean).join(' · ')}
+                    {[(item.type === 'cities' || item.type === 'trips') && item.subtitle ? shownPlace(item.subtitle) : item.subtitle, item.locationPreview && shownPlace(item.locationPreview)].filter(Boolean).join(' · ')}
                   </Text>
                 )}
               </View>
@@ -170,14 +170,14 @@ export function SearchSuggestionsPanel({
           not look, so "no quick matches" would be our claim, not its answer. */}
       {!loading && refused && (
         <Text style={styles.emptyHint}>
-          Suggestions are unavailable right now — the full search above still works.
+          {tr('discovery.suggestionsUnavailableRightNowFullSearch')}
         </Text>
       )}
 
       {/* Quiet empty state — the Search-for row above remains the primary action */}
       {!loading && !refused && incomplete && (<Text style={styles.emptyHint} testID="search-suggestions-incomplete">{SEARCH_PARTIAL_NOTICE}</Text>)}{/* §80: partial is said, never "no matches" */}{!loading && !refused && !incomplete && !hasAny && matchingRecent.length === 0 && (
         <Text style={styles.emptyHint}>
-          No quick matches yet — keep typing, or search everything.
+          {tr('discovery.noQuickMatchesYetKeepTypingSearch')}
         </Text>
       )}
       <PlainBottomFiller />

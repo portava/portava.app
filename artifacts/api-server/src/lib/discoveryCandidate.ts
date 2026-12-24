@@ -128,7 +128,7 @@ import type { RankCandidate, ScoredCandidate } from "./portavaRank.js";
 import { governDiscoveryPlaces } from './discoveryPlaceGovernance.js';
 import type { DiscoveryRankProvenance } from "./discoveryRankProvenance.js";
 import { explainReasons, type DiscoveryReason, type DiscoveryReasonCode } from "./discoveryReasonCodes.js";
-import { isFlagEnabled } from "./featureFlags.js";
+import { isFlagEnabled } from "./featureFlags.js"; import type { ServerLocale } from "../i18n/index.js";
 import { loadPdeViewer, rankForViewer, type PdePlace, type PdeReadFailure } from "./discoveryPde.js";
 import type { DiscoveryLiveRank } from "./discoveryLiveRank.js";
 import { point } from "./mapObjects.js";
@@ -264,7 +264,7 @@ export interface CandidateServeContext {
   protectedZones?: readonly ProtectedZone[] | null;
   positionById?: ReadonlyMap<string, { lat: number; lng: number }> | null;
   /** Clock, injectable for tests. */
-  nowMs?: number;
+  nowMs?: number; /** The reader's language, for `reasons`. The projection is built per answer, after every cache. */ locale?: ServerLocale;
 }
 
 export const CONFIDENCE_PRIOR: Readonly<Record<"corroborated" | "observed" | "stale" | "unknown", number>> = {
@@ -436,7 +436,7 @@ export function projectDiscoveryCandidate(row: CandidateSourceRow, ctx: Candidat
     truthClass,
     coverage: coverageForCandidate(row.id, ctx).coverage,
     provenance,
-    reasons: explainReasons(signals),
+    reasons: explainReasons(signals, ctx.locale),
   });
 }
 
@@ -548,7 +548,7 @@ export async function readDiscoveryCandidatesForViewer<T extends CandidateSource
   places: T[],
   viewerId: string | null,
   city: string | null,
-  opts: { cacheLevel?: string; cachedAt?: number | null; nowMs?: number } = {},
+  opts: { cacheLevel?: string; cachedAt?: number | null; nowMs?: number; locale?: ServerLocale } = {},
 ): Promise<CandidateReadOutcome<T>> {
   const governed = await governDiscoveryPlaces(sc, places, row => row.id);
   places = governed.rows;
@@ -562,7 +562,7 @@ export async function readDiscoveryCandidatesForViewer<T extends CandidateSource
   const base = {
     cacheLevel,
     cachedAt: opts.cachedAt ?? null,
-    nowMs: opts.nowMs,
+    nowMs: opts.nowMs, locale: opts.locale,
     protectedZones: zones,
     positionById: positionIndexOf(places),
   };

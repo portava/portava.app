@@ -11,7 +11,9 @@
 
 import React from 'react';
 import { AccessibilityInfo, Platform, StyleSheet } from 'react-native';
-import { act, render, screen, fireEvent } from '@testing-library/react-native';
+import { act, render, screen, fireEvent, within } from '@testing-library/react-native';
+import { setActiveLocale } from '../../../src/i18n/core.ts';
+import { loadCatalog } from '../../../src/i18n/loadCatalog.ts';
 
 // ── Router ────────────────────────────────────────────────────────────────────
 // NOTE: intentionally exhaustive — test only exercises push/replace navigation; spreading
@@ -712,4 +714,29 @@ it('provides a full touch target for password visibility and both returns to sig
     await pressIcon('Back to sign in');
     expect(button('Sign In')).toBeTruthy();
   }
+});
+
+// Whoever cannot read this screen has no account yet and cannot get to Settings.
+it('leads to the languages of the app from every form, by a globe and the name of the language in itself', async () => {
+  const { router } = jest.requireMock('expo-router') as { router: { push: jest.Mock } };
+  const leadsToLanguages = async (name: string) => {
+    const button = screen.getByTestId('app-language');
+    expect(within(button).getByText(name)).toBeTruthy();
+    expect(within(button).getByTestId('icon-Globe')).toBeTruthy();
+    router.push.mockClear();
+    await fireEvent.press(button);
+    expect(router.push.mock.calls).toEqual([['/settings/language']]);
+  };
+  for (const [locale, name] of [['vi', 'Tiếng Việt'], ['ar', 'العربية']] as const) {
+    setActiveLocale(locale, loadCatalog(locale));
+    try {
+      const { unmount } = await render(<SignIn />);
+      await leadsToLanguages(name);
+      await unmount();
+    } finally { setActiveLocale('en', null); }
+  }
+  await render(<SignIn />);
+  await leadsToLanguages('English');
+  await fireEvent.press(screen.getByLabelText('Create your Passport'));
+  await leadsToLanguages('English');
 });

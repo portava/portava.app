@@ -18,7 +18,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, Pressable, Modal, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ChevronRight, X } from 'lucide-react-native';
+import { X } from 'lucide-react-native'; import { ChevronRight } from '../../../components/icons/directional.tsx';
 import { color, radius, space } from '../../../theme/tokens.ts';
 import type { MediaProjection } from '../types/media.ts';
 import type { PerspectiveEntryContextKind } from '../state/perspectiveViewer.ts';
@@ -28,7 +28,7 @@ import {
   buildContextGraph,
   whereTakenHref,
   type ContextRef,
-} from '../state/mediaContextGraph.ts';
+} from '../state/mediaContextGraph.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface MediaContextSheetProps {
   visible: boolean;
@@ -66,11 +66,11 @@ export function MediaContextSheet({ visible, media, entry = null, onClose, onNav
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-      <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close context" />
+      <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel={tr('media.closeContext')} />
       <View style={[styles.sheet, { paddingBottom: insets.bottom + space.lg }]} testID="media-context-sheet">
         <View style={styles.header}>
-          <Text style={styles.title}>What this is part of</Text>
-          <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close">
+          <Text style={styles.title}>{tr('media.whatPart')}</Text>
+          <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel={tr('common.close')}>
             <X size={20} color={color.onInk} strokeWidth={2} />
           </Pressable>
         </View>
@@ -94,7 +94,7 @@ export function MediaContextSheet({ visible, media, entry = null, onClose, onNav
 
         {refs.status === 'unreadable' ? (
           <Text style={styles.note} testID="media-context-unreadable">
-            Some of this item's context could not be read just now — it may belong to more than is shown.
+            {tr('media.someItemsContextCouldNotReadJust')}
           </Text>
         ) : null}
 
@@ -105,12 +105,12 @@ export function MediaContextSheet({ visible, media, entry = null, onClose, onNav
             accessibilityRole="button"
             testID="media-context-where-taken"
           >
-            <Text style={styles.whereText}>Where was this taken?</Text>
+            <Text style={styles.whereText}>{tr('media.whereWasThisTaken')}</Text>
           </Pressable>
         ) : null}
 
         <Text style={styles.footer}>
-          Context is resolved by Portava — you only see the parts you are allowed to see, never a precise location.
+          {tr('media.contextResolvedPortavaOnlySeePartsAllowed')}
         </Text>
       </View>
     </Modal>

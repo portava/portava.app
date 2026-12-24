@@ -17,7 +17,7 @@ import {
   View,
 } from 'react-native';
 import { router } from 'expo-router';
-import { ArrowLeft, Copy, Merge } from 'lucide-react-native';
+import { Copy, Merge } from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
 import { ErrorState } from '../../../src/components/ui/ErrorState'; import { ListNotRefreshed } from '../../../src/components/ui/ListNotRefreshed';
@@ -177,7 +177,7 @@ export default function StampDuplicatesScreen() {
 const styles = StyleSheet.create({
   root:        { flex: 1, backgroundColor: color.paper },
   header:      { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.md, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: color.haze },
-  backBtn:     { marginRight: space.sm },
+  backBtn:     { marginEnd: space.sm },
   title:       { ...t.heading, color: color.ink, flex: 1 },
   count:       { ...t.small, color: color.mute },
   center:      { flex: 1, justifyContent: 'center', alignItems: 'center' },

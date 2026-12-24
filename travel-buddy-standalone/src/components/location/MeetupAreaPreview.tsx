@@ -22,7 +22,7 @@ export interface MeetupAreaPreviewProps {
   lng: number;
 }
 
-import { MAP_STYLE_URL as MAP_STYLE } from '../../constants/mapStyle.ts';
+import { MAP_STYLE_URL as MAP_STYLE } from '../../constants/mapStyle.ts'; import { tr } from '../../i18n/index.ts'; import { ltrBox } from '../../i18n/direction.ts';
 
 const MAP_HEIGHT = 180;
 const ZOOM = 13;
@@ -52,7 +52,7 @@ export function MeetupAreaPreview({ lat, lng }: MeetupAreaPreviewProps) {
          */}
         <View style={StyleSheet.absoluteFill} pointerEvents="none">
           <Map
-            style={StyleSheet.absoluteFill}
+            style={[StyleSheet.absoluteFill, ltrBox()]}
             mapStyle={MAP_STYLE}
             logo={false}
             attribution={false}
@@ -73,9 +73,9 @@ export function MeetupAreaPreview({ lat, lng }: MeetupAreaPreviewProps) {
         </View>
       </View>
       <Text style={s.approxNote}>
-        Approximate area only — the exact meetup point is agreed after booking.
+        {tr('meetups.approximateAreaOnlyExactMeetupPoint')}
       </Text>
-      <Text style={s.attribution}>© OpenFreeMap contributors</Text>
+      <Text style={s.attribution}>{tr('meetups.openfreemapContributors')}</Text>
     </View>
   );
 }

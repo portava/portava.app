@@ -177,7 +177,7 @@ describe('SharedEventLinkPreview', () => {
   });
 
   test('an expired or used-up link says so, without Retry', async () => {
-    mockApi.previewSharedEvent.mockResolvedValue({ ok: false, message: 'Share link usage limit reached' });
+    mockApi.previewSharedEvent.mockResolvedValue({ ok: false, code: 'not_found', status: 404, message: 'Liên kết chia sẻ đã đạt giới hạn số lần sử dụng' });
     const view = await render(<SharedEventLinkPreview token="tok12345" />);
     await waitFor(() => expect(view.getByTestId('shared-event-ended')).toBeTruthy());
     expect(view.queryByLabelText('Retry')).toBeNull();

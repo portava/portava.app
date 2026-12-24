@@ -58,14 +58,14 @@ export async function requestSuggestions(
 ): Promise<SuggestResult> {
   const base = apiBase();
   if (!base) {
-    return { ok: false, aborted: false, unavailable: true, error: 'API not configured' };
+    return { ok: false, aborted: false, unavailable: true, error: tr('input.apiNotConfigured') };
   }
 
   const budget = withInputBudget(signal);
   try {
     const token = await budget.wait(freshToken);
-    if (!token) return { ok: false, aborted: false, unavailable: true, error: 'Not signed in' };
-    if (!budget.current(token)) return { ok: false, aborted: true, unavailable: false, error: 'Account changed' };
+    if (!token) return { ok: false, aborted: false, unavailable: true, error: tr('input.notSignedIn') };
+    if (!budget.current(token)) return { ok: false, aborted: true, unavailable: false, error: tr('input.accountChanged') };
     const res = await budget.fetch(base, '/api/input-assistance/suggest', token, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -96,7 +96,7 @@ export async function requestSuggestions(
         ok: false,
         aborted: false,
         unavailable: true,
-        error: `Unsupported suggestion schema ${parsed.schemaVersion} (this build reads ${CLIENT_SCHEMA_VERSION})`,
+        error: tr('input.unsupportedSuggestionSchemaBuildReads', { schemaVersion: parsed.schemaVersion ?? '', clientSchemaVersion: CLIENT_SCHEMA_VERSION }),
       };
     }
 
@@ -129,12 +129,12 @@ export async function requestSuggestions(
     // and a hung gateway is an unavailable one (§38) — so the field falls back.
     // Only the CALLER's own abort (a superseded keystroke) is `aborted`.
     if (budget.timedOut()) {
-      return { ok: false, aborted: false, unavailable: true, error: `Timed out after ${SUGGEST_TIMEOUT_MS} ms` };
+      return { ok: false, aborted: false, unavailable: true, error: tr('input.timedOutAfterMs', { suggestTimeoutMs: SUGGEST_TIMEOUT_MS }) };
     }
     const aborted = e instanceof Error && e.name === 'AbortError';
     // A network failure (backend unreachable) is treated as unavailable, not a
     // hard error — the field falls back to local/cached suggestions (§38).
-    return { ok: false, aborted, unavailable: !aborted, error: 'Network error' };
+    return { ok: false, aborted, unavailable: !aborted, error: tr('common.networkError') };
   } finally {
     budget.done();
   }
@@ -155,12 +155,12 @@ export async function requestMapSearchPage(
   signal?: AbortSignal,
 ): Promise<MapSearchPageResult> {
   const base = apiBase();
-  if (!base) return { ok: false, error: 'API not configured' };
+  if (!base) return { ok: false, error: tr('input.apiNotConfigured') };
   const budget = withInputBudget(signal);
   try {
     const token = await budget.wait(freshToken);
-    if (!token) return { ok: false, error: 'Not signed in' };
-    if (!budget.current(token)) return { ok: false, error: 'Account changed' };
+    if (!token) return { ok: false, error: tr('input.notSignedIn') };
+    if (!budget.current(token)) return { ok: false, error: tr('input.accountChanged') };
     const res = await budget.fetch(base, '/api/input-assistance/suggest', token, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -172,7 +172,7 @@ export async function requestMapSearchPage(
     }
     return { ok: true, ...parseMapSearchEnvelope(await budget.wait(() => res.json())) };
   } catch {
-    return { ok: false, error: 'Network error — check your connection' };
+    return { ok: false, error: tr('input.networkErrorCheckConnection') };
   } finally {
     budget.done();
   }
@@ -183,4 +183,4 @@ import {
   parseMapSearchEnvelope,
   type MapSearchOpts,
   type MapSearchPageResult,
-} from '../search/mapSearch.ts';
+} from '../search/mapSearch.ts'; import { tr } from '../../../i18n/index.ts';

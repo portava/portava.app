@@ -20,6 +20,7 @@ import {
   syncReturnAlerts,
   type ReturnAlertDeps,
 } from '../layoverReturnAlerts.ts';
+import { speaking } from '../../../i18n/testing/speaking.ts';
 
 const MIN = 60_000;
 const NOW = Date.parse('2026-10-06T10:00:00.000Z');
@@ -69,6 +70,63 @@ describe('planReturnAlerts — the two §15 instants, from the certified deadlin
 
   it('an unreadable deadline plans nothing rather than a guessed time', () => {
     expect(plan('not a date').alerts).toEqual([]);
+  });
+});
+
+describe('the words of the alerts', () => {
+  const words = (locale: 'en' | 'vi' | 'ar', known: boolean) => speaking(locale, () => planReturnAlerts({
+    sessionId: 's1', hardReturnTime: DEADLINE, nowMs: NOW, airportCode: known ? 'TPE' : null, hardReturnLocal: known ? '21:00' : null,
+  }).alerts.flatMap(({ title, body }) => [title, body]));
+
+  it('are in the language of the app, with the airport and its clock', async () => {
+    expect(await words('en', true)).toEqual([
+      'Head back to TPE soon', 'Start back now to be at the airport by 21:00 for your flight.',
+      'Head back to TPE now', 'It is your return time (21:00). Go to the airport now to make your flight.',
+    ]);
+    expect(await words('vi', true)).toEqual([
+      'Cần sớm quay lại TPE', 'Hãy bắt đầu quay lại ngay để có mặt ở sân bay trước 21:00, kịp chuyến bay của bạn.',
+      'Quay lại TPE ngay', 'Đã đến giờ quay lại (21:00). Hãy đến sân bay ngay để kịp chuyến bay của bạn.',
+    ]);
+    expect(await words('ar', true)).toEqual([
+      'يجب العودة إلى \u2068TPE\u2069 قريبًا', 'يجب بدء العودة الآن للوصول إلى المطار بحلول \u206809:00 م\u2069 واللحاق برحلتك الجوية.',
+      'يجب العودة إلى \u2068TPE\u2069 الآن', 'حان وقت عودتك (\u206809:00 م\u2069). يجب التوجه إلى المطار الآن للحاق برحلتك الجوية.',
+    ]);
+  });
+
+  it('are whole sentences too when neither is known', async () => {
+    expect(await words('en', false)).toEqual([
+      'Head back to the airport soon', 'Start back now to be at the airport for your flight.',
+      'Head back to the airport now', 'It is your return time. Go to the airport now to make your flight.',
+    ]);
+    expect(await words('vi', false)).toEqual([
+      'Cần sớm quay lại sân bay', 'Hãy bắt đầu quay lại ngay để có mặt ở sân bay, kịp chuyến bay của bạn.',
+      'Quay lại sân bay ngay', 'Đã đến giờ quay lại. Hãy đến sân bay ngay để kịp chuyến bay của bạn.',
+    ]);
+    expect(await words('ar', false)).toEqual([
+      'يجب العودة إلى المطار قريبًا', 'يجب بدء العودة الآن للوصول إلى المطار واللحاق برحلتك الجوية.',
+      'يجب العودة إلى المطار الآن', 'حان وقت عودتك. يجب التوجه إلى المطار الآن للحاق برحلتك الجوية.',
+    ]);
+  });
+
+  it('of what the phone already holds are replaced once when the app has changed its language', async () => {
+    const f = fakeDeps({ granted: true });
+    const titles = () => [...f.scheduled.values()].map((s) => s.title);
+    await syncReturnAlerts(plan(), f.deps);
+    // A record from before the app had languages carries none: its alerts are in English.
+    const { language, ...old } = JSON.parse(f.store.get(returnAlertsKey('s1'))!);
+    expect(language).toBe('en');
+    f.store.set(returnAlertsKey('s1'), JSON.stringify(old));
+    await syncReturnAlerts(plan(), f.deps);
+    expect(f.cancelled).toEqual([]);
+
+    await speaking('vi', async () => {
+      await syncReturnAlerts(plan(), f.deps);
+      expect(titles()).toEqual(['Cần sớm quay lại TPE', 'Quay lại TPE ngay']);
+      expect(f.cancelled).toEqual(['notif-1', 'notif-2']);
+      await syncReturnAlerts(plan(), f.deps);
+    });
+    expect(f.cancelled).toHaveLength(2);
+    expect(titles()).toHaveLength(2);
   });
 });
 

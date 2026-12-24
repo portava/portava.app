@@ -24,7 +24,7 @@ import {
   type HashtagMeta, type UserPreview,
 } from '../services/hashtag.ts';
 import type { RichTextEntityType } from './RichText.tsx';
-import { errorCopy } from '../lib/errorCopy.ts'; import { forThisAccount } from '../services/forThisAccount.ts';
+import { errorCopy } from '../lib/errorCopy.ts'; import { forThisAccount } from '../services/forThisAccount.ts'; import { formatNumber, tr } from '../i18n/index.ts';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -73,7 +73,7 @@ function MinimalCard({
           </Pressable>
         ) : (
           <Pressable style={s.dimBtnFull} onPress={onClose}>
-            <Text style={s.dimBtnText}>Close</Text>
+            <Text style={s.dimBtnText}>{tr('common.close')}</Text>
           </Pressable>
         )}
       </View>
@@ -96,22 +96,22 @@ function HashtagCard({
 
   function handleReport() {
     Alert.alert(
-      'Report hashtag',
-      `Why are you reporting #${data.slug}?`,
+      tr('posts.reportHashtag'),
+      tr('posts.whyAreYouReporting', { tag: `#${data.slug}` }),
       [
         {
-          text: 'Spam',
+          text: tr('posts.spam'),
           onPress: forThisAccount(() => submitReport('spam')),
         },
         {
-          text: 'Misleading',
+          text: tr('posts.misleading'),
           onPress: forThisAccount(() => submitReport('misleading')),
         },
         {
-          text: 'Abusive',
+          text: tr('posts.abusive'),
           onPress: forThisAccount(() => submitReport('abusive')),
         },
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
       ],
       { cancelable: true },
     );
@@ -122,9 +122,9 @@ function HashtagCard({
     const res = await reportHashtag(data.slug, reason);
     setReportBusy(false);
     if (res.ok) {
-      Alert.alert('Report submitted', 'Thanks for helping keep Portava safe.');
+      Alert.alert(tr('posts.reportSubmitted'), tr('posts.thanksHelpingKeepPortavaSafe'));
     } else {
-      Alert.alert('Could not submit report', errorCopy(res.error, 'Please try again.'));
+      Alert.alert(tr('posts.couldNotSubmitReport'), errorCopy(res.error, tr('common.pleaseTryAgain')));
     }
   }
 
@@ -135,13 +135,13 @@ function HashtagCard({
       </View>
       <Text style={s.hashtagSlug}>#{data.slug}</Text>
       <Text style={s.entitySub}>
-        {data.usageCount.toLocaleString()} {data.usageCount === 1 ? 'post' : 'posts'}
-        {data.topCity ? `  ·  top city: ${data.topCity}` : ''}
+        {tr('posts.numberOfPosts', { count: data.usageCount, number: formatNumber(data.usageCount) })}
+        {data.topCity ? `  ·  ${tr('posts.topCity', { topCity: data.topCity })}` : ''}
       </Text>
       <View style={s.ctaRow}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={following ? 'Following' : 'Follow'}
+          accessibilityLabel={following ? tr('common.following') : tr('common.follow')}
           accessibilityState={{ busy: Boolean(followBusy) }}
           style={[s.followBtn, following && s.followBtnActive]}
           onPress={onFollow}
@@ -150,24 +150,24 @@ function HashtagCard({
           {followBusy
             ? <ActivityIndicator size="small" color={following ? color.deep : color.onInk} />
             : <Text style={[s.followBtnText, following && s.followBtnTextActive]}>
-                {following ? 'Following' : 'Follow'}
+                {following ? tr('common.following') : tr('common.follow')}
               </Text>
           }
         </Pressable>
         <Pressable style={s.viewBtn} onPress={onNavigate}>
-          <Text style={s.viewBtnText}>View feed</Text>
+          <Text style={s.viewBtnText}>{tr('posts.viewFeed')}</Text>
         </Pressable>
       </View>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Report hashtag"
+        accessibilityLabel={tr('posts.reportHashtag')}
         accessibilityState={{ busy: Boolean(reportBusy) }}
         style={s.reportBtn} onPress={handleReport} disabled={reportBusy}>
         {reportBusy
           ? <ActivityIndicator size="small" color={color.mute} />
           : <>
               <Flag size={12} color={color.mute} />
-              <Text style={s.reportBtnText}>Report hashtag</Text>
+              <Text style={s.reportBtnText}>{tr('posts.reportHashtag')}</Text>
             </>
         }
       </Pressable>
@@ -192,13 +192,13 @@ function UserCard({ data, onNavigate }: { data: UserPreview; onNavigate: () => v
           <Text style={s.userName}>{data.name ?? data.handle}</Text>
           <Text style={s.userHandle}>@{data.handle}</Text>
           {data.followersCount != null && (
-            <Text style={s.entitySub}>{data.followersCount.toLocaleString()} followers</Text>
+            <Text style={s.entitySub}>{tr('posts.followers', { count: data.followersCount, number: formatNumber(data.followersCount) })}</Text>
           )}
         </View>
       </View>
       {!!data.bio && <Text style={s.userBio} numberOfLines={3}>{data.bio}</Text>}
       <Pressable style={s.viewBtnFull} onPress={onNavigate}>
-        <Text style={s.viewBtnFullText}>View profile</Text>
+        <Text style={s.viewBtnFullText}>{tr('common.viewProfile')}</Text>
       </Pressable>
     </View>
   );
@@ -229,7 +229,7 @@ export function TagPreviewSheet({ visible, type, id, label, onClose, onNavigate 
           setHashtagData(res.data);
           setFollowing(res.data.isFollowing);
         } else {
-          setError(res.error ?? 'Could not load hashtag');
+          setError(res.error ?? tr('posts.couldNotLoadHashtag'));
         }
       });
     } else if (type === 'user') {
@@ -240,7 +240,7 @@ export function TagPreviewSheet({ visible, type, id, label, onClose, onNavigate 
           setUserData(res.data);
           setFollowing(res.data.isFollowing ?? false);
         } else {
-          setError(res.error ?? 'Could not load user');
+          setError(res.error ?? tr('posts.couldNotLoadUser'));
         }
       });
     }
@@ -300,9 +300,9 @@ export function TagPreviewSheet({ visible, type, id, label, onClose, onNavigate 
             icon={Plane}
             iconBg={color.deep + '18'}
             iconColor={color.deep}
-            title={stripPrefix(label) || 'Trip'}
-            subtitle="Trip"
-            ctaLabel="View trip"
+            title={stripPrefix(label) || tr('posts.trip')}
+            subtitle={tr('posts.trip')}
+            ctaLabel={tr('posts.viewTrip')}
             onNavigate={onNavigate}
             onClose={onClose}
           />
@@ -314,9 +314,9 @@ export function TagPreviewSheet({ visible, type, id, label, onClose, onNavigate 
             icon={Users}
             iconBg={color.warn + '18'}
             iconColor={color.warn}
-            title={stripPrefix(label) || 'Circle'}
-            subtitle="Circle"
-            ctaLabel="View circle"
+            title={stripPrefix(label) || tr('posts.circle')}
+            subtitle={tr('posts.circle')}
+            ctaLabel={tr('posts.viewCircle')}
             onNavigate={onNavigate}
             onClose={onClose}
           />
@@ -328,9 +328,9 @@ export function TagPreviewSheet({ visible, type, id, label, onClose, onNavigate 
             icon={Calendar}
             iconBg={'#8B5CF6' + '18'}
             iconColor="#8B5CF6"
-            title={stripPrefix(label) || 'Event'}
-            subtitle="Event"
-            ctaLabel="View event"
+            title={stripPrefix(label) || tr('posts.event')}
+            subtitle={tr('posts.event')}
+            ctaLabel={tr('posts.viewEvent')}
             onNavigate={onNavigate}
             onClose={onClose}
           />
@@ -342,9 +342,9 @@ export function TagPreviewSheet({ visible, type, id, label, onClose, onNavigate 
             icon={MapPin}
             iconBg={color.success + '18'}
             iconColor={color.success}
-            title={stripPrefix(label) || 'Place'}
-            subtitle="Place"
-            ctaLabel="View place"
+            title={stripPrefix(label) || tr('posts.place')}
+            subtitle={tr('posts.place')}
+            ctaLabel={tr('posts.viewPlace')}
             onNavigate={onNavigate}
             onClose={onClose}
           />
@@ -367,13 +367,13 @@ export function TagPreviewSheet({ visible, type, id, label, onClose, onNavigate 
         <View style={s.grab} />
         <View style={s.header}>
           <Text style={s.headerLabel}>
-            {type === 'hashtag' ? 'Hashtag' :
-             type === 'user'    ? 'User' :
-             type === 'trip'    ? 'Trip' :
-             type === 'circle'  ? 'Circle' :
-             type === 'event'   ? 'Event' : 'Place'}
+            {type === 'hashtag' ? tr('posts.hashtag') :
+             type === 'user'    ? tr('posts.user') :
+             type === 'trip'    ? tr('posts.trip') :
+             type === 'circle'  ? tr('posts.circle') :
+             type === 'event'   ? tr('posts.event') : tr('posts.place')}
           </Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close tag preview" onPress={onClose} hitSlop={10}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('posts.closeTagPreview')} onPress={onClose} hitSlop={10}>
             <X size={18} color={color.ink} />
           </Pressable>
         </View>

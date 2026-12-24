@@ -33,12 +33,14 @@ export interface CommunityPlaceDraft {
  * than "Paris" and is still not something to persist.
  */
 export function validateCommunityPlace(draft: CommunityPlaceDraft): string | null {
-  if (!draft.name.trim()) return 'Place name is required.';
+  if (!draft.name.trim()) return tr('discovery.placeNameIsRequired');
   if (!draft.city.trim()) {
     // Names the thing to tap, because the city is not a field on this sheet —
     // a bare "city is required" would send the user hunting for an input that
     // does not exist.
-    return 'Pick a destination first — tap the city name at the top of Discover.';
+    return tr('discovery.pickDestinationFirstTapCityNameTop');
   }
   return null;
 }
+
+import { tr } from '../../i18n/index.ts';

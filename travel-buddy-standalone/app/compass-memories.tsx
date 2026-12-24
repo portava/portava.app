@@ -14,7 +14,7 @@ import { View, Text, ScrollView, StyleSheet, Alert, Pressable } from 'react-nati
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey';
-import { ArrowLeft } from 'lucide-react-native';
+import { ArrowLeft } from '../src/components/icons/directional';
 import { color, space, type as t } from '../src/theme/tokens';
 import {
   fetchCompassMemories, untilCompassTimeout, teachCompassMemory, updateCompassMemory, forgetCompassMemory,
@@ -23,7 +23,7 @@ import {
 import { captureMessagingOwnerRequest } from '../src/services/messagingOwnerRequest';
 import { getMyCircles } from '../src/services/circles';
 import { CompassRemembers, type CompassCircleOption } from '../src/components/compass/CompassRemembers';
-import { PlainBottomFiller } from '../src/hooks/useBottomInset';
+import { PlainBottomFiller } from '../src/hooks/useBottomInset'; import { tr } from '../src/i18n/index.ts';
 
 export default function CompassMemoriesScreen() {
   const viewer = usePrivateSurfaceKey();
@@ -153,8 +153,8 @@ function CompassMemories() {
       // Retire any list read that began before this write.
       void load(activeScope.current);
     }
-    Alert.alert(action, refused ? 'Check your changes and try again.'
-      : 'Compass could not confirm the result. Review your saved memories before trying again.');
+    Alert.alert(action, refused ? tr('compass.checkChangesTryAgain')
+      : tr('compass.compassCouldNotConfirmResultReviewSaved'));
     return false;
   }
 
@@ -175,18 +175,18 @@ function CompassMemories() {
           setCircles([]);
           setCircleError(true);
         }
-        return failed('Could not save', target, r.error);
+        return failed(tr('compass.couldNotSave'), target, r.error);
       }
       const current = activeScope.current;
       if (current === null || memory.scope === current) {
         if (reading.current || loadError) void load(current);
         else setMemories(prev => [memory, ...prev.filter(m => m.id !== memory.id)]);
       }
-      setTeachConfirmation(circle ? `Remembered for ${circle.name}` : 'Remembered for you');
+      setTeachConfirmation(circle ? tr('compass.rememberedFor', { name: circle.name }) : tr('compass.rememberedForYou'));
       confirmTimer.current = setTimeout(() => { if (view.isCurrent()) setTeachConfirmation(null); }, 4000);
       return true;
     } catch {
-      return view.isCurrent() && failed('Could not save', target);
+      return view.isCurrent() && failed(tr('compass.couldNotSave'), target);
     } finally {
       if (view.isCurrent()) {
         pending.current = null;
@@ -201,7 +201,7 @@ function CompassMemories() {
     if (!view) return false;
     const seq = loadSeq.current;
     const context = { ...view, reviewedAt: row.updatedAt };
-    const errorTitle = action === 'edit' ? 'Could not update' : 'Could not forget';
+    const errorTitle = action === 'edit' ? tr('compass.couldNotUpdate') : tr('compass.couldNotForget');
     setWriting({ id: row.id, action });
     try {
       if (content === undefined) {
@@ -243,10 +243,10 @@ function CompassMemories() {
     const row = memories.find(m => m.id === memoryId);
     if (!view?.isCurrent() || !row || pending.current || review.current || reading.current) return;
     const ticket = ++prompt.current;
-    Alert.alert('Forget this memory?', 'Compass will stop using it once the removal is confirmed.', [
-      { text: 'Cancel', style: 'cancel', onPress: () => { if (ticket === prompt.current) prompt.current++; } },
+    Alert.alert(tr('compass.forgetThisMemory'), tr('compass.compassWillStopUsingOnceRemovalConfirmed'), [
+      { text: tr('common.cancel'), style: 'cancel', onPress: () => { if (ticket === prompt.current) prompt.current++; } },
       {
-        text: 'Forget',
+        text: tr('compass.forget'),
         style: 'destructive',
         onPress: async () => {
           if (!view.isCurrent() || ticket !== prompt.current) return;
@@ -261,10 +261,10 @@ function CompassMemories() {
       paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right,
     }]}>
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={() => router.back()} style={styles.backBtn} testID="back-button">
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('common.goBack')} onPress={() => router.back()} style={styles.backBtn} testID="back-button">
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
-        <Text style={styles.title}>Compass Remembers</Text>
+        <Text style={styles.title}>{tr('compass.compassRemembers')}</Text>
         <View style={{ width: 48 }} />
       </View>
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md }}>

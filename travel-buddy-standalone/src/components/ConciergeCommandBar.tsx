@@ -15,9 +15,9 @@ import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import { useLocalSearchParams } from 'expo-router';
 import { NavigationRouteContext } from '@react-navigation/native';
 import { singleQueryText } from '../lib/routeParams.ts';
-import { Zap, Send, ChevronDown, ChevronUp, Sparkles, CheckCircle } from 'lucide-react-native';
+import { Zap, ChevronDown, ChevronUp, Sparkles, CheckCircle } from 'lucide-react-native'; import { Send } from './icons/directional.tsx';
 import { color, space, radius, type as t, icon, avatar, dot} from '../theme/tokens.ts';
-import { sendConciergeCommand, confirmCommandAction, declineCommandAction } from '../services/intelligence.ts';
+import { sendConciergeCommand, confirmCommandAction, declineCommandAction } from '../services/intelligence.ts'; import { tr } from '../i18n/index.ts';
 
 const PROMPT_CHIPS = [
   'Plan tonight',
@@ -27,7 +27,7 @@ const PROMPT_CHIPS = [
   'Create meetup',
   'Fix conflicts',
   'Add to plan',
-  "What's missing?",
+  tr('compass.whatsMissing'),
 ];
 
 export interface ConciergeCommandBarHandle {
@@ -96,7 +96,7 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
     setLoading(false);
 
     if (!res.ok || !res.data) {
-      setError(res.error ?? 'Telegraph is unavailable. Please try again.');
+      setError(res.error ?? tr('compass.telegraphUnavailablePleaseTryAgain'));
       return;
     }
     setResponse(res.data);
@@ -138,9 +138,9 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
     const res = await confirmCommandAction(commandId, action.id);
     setConfirming(false);
     if (res.ok) {
-      Alert.alert('Done', res.data?.message ?? `${action.label} confirmed.`);
+      Alert.alert(tr('common.done'), res.data?.message ?? tr('compass.confirmed', { label: action.label }));
     } else {
-      Alert.alert('Error', 'Could not complete that action. You may not have permission.');
+      Alert.alert(tr('common.error'), tr('compass.couldNotCompleteActionMayNotHave'));
     }
   }
 
@@ -157,10 +157,10 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
         {/* Header */}
         <View style={s.header}>
           <View style={s.icon}><Zap size={12} color={color.signal} fill={color.signal} /></View>
-          <Text style={s.title}>Ask Telegraph</Text>
+          <Text style={s.title}>{tr('compass.askTelegraph')}</Text>
           {response && (
             <Pressable onPress={() => setExpanded((e) => !e)} hitSlop={8} accessibilityRole="button"
-              accessibilityLabel={expanded ? 'Collapse response' : 'Expand response'} accessibilityState={{ expanded }}>
+              accessibilityLabel={expanded ? tr('compass.collapseResponse') : tr('compass.expandResponse')} accessibilityState={{ expanded }}>
               {expanded ? <ChevronUp size={15} color={color.mute} /> : <ChevronDown size={15} color={color.mute} />}
             </Pressable>
           )}
@@ -173,7 +173,7 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
             style={s.input}
             value={text}
             onChangeText={setText}
-            placeholder="Plan tonight, find food, fill free time…"
+            placeholder={tr('compass.planTonightFindFoodFillFreeTime')}
             placeholderTextColor={color.faint}
             onSubmitEditing={() => submit(text)}
             returnKeyType="send"
@@ -182,7 +182,7 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
           />
           <Pressable
             style={[s.sendBtn, (!text.trim() || loading) && { opacity: 0.4 }]}
-            accessibilityRole="button" accessibilityLabel="Send request to Telegraph"
+            accessibilityRole="button" accessibilityLabel={tr('compass.sendRequestToTelegraph')}
             accessibilityState={{ busy: loading }}
             onPress={() => { void submit(text); }}
             disabled={!text.trim() || loading}
@@ -207,7 +207,7 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
         {error && !loading && (
           <View style={s.errorBox}>
             <Text style={s.errorText}>{error}</Text>
-            <Pressable onPress={() => setError(null)}><Text style={s.retryText}>Dismiss</Text></Pressable>
+            <Pressable onPress={() => setError(null)}><Text style={s.retryText}>{tr('common.dismiss')}</Text></Pressable>
           </View>
         )}
 
@@ -215,7 +215,7 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
         {loading && (
           <View style={s.loadBox}>
             <ActivityIndicator size="small" color={color.signal} />
-            <Text style={s.loadText}>Telegraph is thinking…</Text>
+            <Text style={s.loadText}>{tr('compass.telegraphIsThinking')}</Text>
           </View>
         )}
 
@@ -253,7 +253,7 @@ function ResponseCard({
     <View style={rc.wrap}>
       <View style={rc.aiLabel}>
         <Sparkles size={10} color={color.signal} />
-        <Text style={rc.aiText}>Telegraph</Text>
+        <Text style={rc.aiText}>{tr('compass.telegraph')}</Text>
       </View>
       <Text style={rc.summary}>{response.summary}</Text>
 
@@ -288,7 +288,7 @@ function ResponseCard({
       )}
 
       <Pressable style={rc.dismiss} accessibilityRole="button" onPress={onDismiss} hitSlop={8}>
-        <Text style={rc.dismissText}>Dismiss</Text>
+        <Text style={rc.dismissText}>{tr('common.dismiss')}</Text>
       </Pressable>
     </View>
   );
@@ -309,14 +309,14 @@ function ConfirmationSheet({
         <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={onDecline} />
         <View style={cs.sheet}>
           <View style={cs.handle} />
-          <Text style={cs.title}>Confirm action</Text>
+          <Text style={cs.title}>{tr('compass.confirmAction')}</Text>
           <Text style={cs.body}>{action.label}</Text>
-          <Text style={cs.sub}>This will make changes to your trip plan. Review before confirming.</Text>
+          <Text style={cs.sub}>{tr('compass.thisWillMakeChangesTripPlanReview')}</Text>
           <View style={cs.btnRow}>
-            <Pressable style={cs.cancelBtn} accessibilityRole="button" onPress={onDecline}><Text style={cs.cancelText}>Cancel</Text></Pressable>
+            <Pressable style={cs.cancelBtn} accessibilityRole="button" onPress={onDecline}><Text style={cs.cancelText}>{tr('common.cancel')}</Text></Pressable>
             <Pressable style={cs.confirmBtn} accessibilityRole="button" onPress={onConfirm}>
               <CheckCircle size={14} color={color.onInk} />
-              <Text style={cs.confirmText}>Confirm</Text>
+              <Text style={cs.confirmText}>{tr('common.confirm')}</Text>
             </Pressable>
           </View>
         </View>

@@ -13,18 +13,18 @@ import { color, space, radius, type as t } from '../../theme/tokens.ts'; import 
 import {
   getAttendance, overrideAttendance,
   type AttendanceData, type AttendeeStatus, type AttendanceStatus,
-} from '../../services/geofence.ts';
+} from '../../services/geofence.ts'; import { formatTime, inOrder, tr } from '../../i18n/index.ts';
 
 // ── Status config ─────────────────────────────────────────────────────────────
 
 const STATUS_CONFIG: Record<AttendanceStatus, { label: string; color: string; bg: string }> = {
-  not_checked_in: { label: 'Not checked in', color: color.mute,    bg: color.haze },
-  on_the_way:     { label: 'On the way',      color: '#B07000',     bg: '#FFF8E7' },
-  nearby:         { label: 'Nearby',          color: color.deep,    bg: '#E2EDF0' },
-  arrived:        { label: 'Arrived ✓',       color: color.success, bg: '#E3F1EA' },
-  late:           { label: 'Late arrival',    color: '#B07000',     bg: '#FFF8E7' },
-  no_show:        { label: 'No-show',         color: color.signal,  bg: '#FDEAEA' },
-  left:           { label: 'Left',            color: color.mute,    bg: color.haze },
+  not_checked_in: { label: tr('itinerary.notCheckedIn'), color: color.mute,    bg: color.haze },
+  on_the_way:     { label: tr('itinerary.onTheWay'),      color: '#B07000',     bg: '#FFF8E7' },
+  nearby:         { label: tr('itinerary.nearby'),          color: color.deep,    bg: '#E2EDF0' },
+  arrived:        { label: tr('itinerary.arrived2'),       color: color.success, bg: '#E3F1EA' },
+  late:           { label: tr('itinerary.lateArrival'),    color: '#B07000',     bg: '#FFF8E7' },
+  no_show:        { label: tr('itinerary.noShow'),         color: color.signal,  bg: '#FDEAEA' },
+  left:           { label: tr('itinerary.left'),            color: color.mute,    bg: color.haze },
 };
 
 const OVERRIDE_OPTIONS: AttendanceStatus[] = ['arrived', 'late', 'no_show', 'on_the_way', 'left', 'not_checked_in'];
@@ -52,12 +52,12 @@ function AttendeeRow({
 
   const handleOverride = (newStatus: AttendanceStatus) => {
     Alert.alert(
-      'Override attendance',
-      `Set ${primaryIdentityText(attendee)} to "${STATUS_CONFIG[newStatus].label}"?`,
+      tr('itinerary.overrideAttendance'),
+      tr('itinerary.setTo', { primaryIdentityText: primaryIdentityText(attendee), label: STATUS_CONFIG[newStatus].label }),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Override',
+          text: tr('itinerary.override'),
           onPress: async () => {
             setSubmitting(true);
             try {
@@ -65,7 +65,7 @@ function AttendeeRow({
               onOverridden(attendee.userId, newStatus);
               setOverrideOpen(false);
             } catch (e: any) {
-              showAlert('Error', e.message ?? 'Override failed');
+              showAlert(tr('common.error'), e.message ?? tr('itinerary.overrideFailed'));
             } finally {
               setSubmitting(false);
             }
@@ -82,7 +82,7 @@ function AttendeeRow({
         {secondaryIdentityText(attendee) ? <Text style={ar.handle}>{secondaryIdentityText(attendee)}</Text> : null}
         {attendee.checkedInAt && (
           <Text style={ar.time}>
-            {new Date(attendee.checkedInAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+            {formatTime(attendee.checkedInAt, { hour: '2-digit', minute: '2-digit' })}
           </Text>
         )}
       </View>
@@ -91,14 +91,14 @@ function AttendeeRow({
         <View style={[ar.statusChip, { backgroundColor: cfg.bg }]}>
           <Text style={[ar.statusText, { color: cfg.color }]}>{cfg.label}</Text>
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel={`Attendance options for ${attendee.name || attendee.handle || 'traveler'}`} accessibilityState={{ expanded: overrideOpen }} style={ar.overrideBtn} onPress={() => setOverrideOpen(!overrideOpen)}>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('itinerary.attendanceOptionsFor', { name: attendee.name || attendee.handle || tr('itinerary.traveler') })} accessibilityState={{ expanded: overrideOpen }} style={ar.overrideBtn} onPress={() => setOverrideOpen(!overrideOpen)}>
           <ChevronDown size={13} color={color.mute} />
         </Pressable>
       </View>
 
       {overrideOpen && (
         <View style={ar.overrideList}>
-          <Text style={ar.overrideHeading}>Override to:</Text>
+          <Text style={ar.overrideHeading}>{tr('itinerary.overrideTo')}</Text>
           {OVERRIDE_OPTIONS.filter((s) => s !== attendee.status).map((s) => {
             const c = STATUS_CONFIG[s];
             return (
@@ -134,7 +134,7 @@ export function HostAttendanceDashboard({ tripId, visible, onClose }: HostAttend
         setAttendees(result.attendees);
       }
     } catch (e: any) {
-      showAlert('Error', e.message ?? 'Could not load attendance');
+      showAlert(tr('common.error'), e.message ?? tr('itinerary.couldNotLoadAttendance'));
     } finally {
       setLoading(false);
     }
@@ -164,8 +164,8 @@ export function HostAttendanceDashboard({ tripId, visible, onClose }: HostAttend
 
         <View style={d.header}>
           <Users size={18} color={color.deep} />
-          <Text style={d.headerTitle}>Attendance</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close attendance dashboard" onPress={onClose} hitSlop={8} style={{ marginLeft: 'auto' }}>
+          <Text style={d.headerTitle}>{tr('itinerary.attendance')}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('itinerary.closeAttendanceDashboard')} onPress={onClose} hitSlop={8} style={{ marginStart: 'auto' }}>
             <X size={20} color={color.mute} />
           </Pressable>
         </View>
@@ -173,25 +173,25 @@ export function HostAttendanceDashboard({ tripId, visible, onClose }: HostAttend
         {loading && !data ? (
           <View style={d.center}>
             <ActivityIndicator color={color.deep} />
-            <Text style={d.loadingText}>Loading attendance…</Text>
+            <Text style={d.loadingText}>{tr('itinerary.loadingAttendance')}</Text>
           </View>
         ) : !data ? (
           <View style={d.center}>
-            <Text style={d.emptyText}>No geofence configured for this trip.</Text>
+            <Text style={d.emptyText}>{tr('itinerary.noGeofenceConfiguredTrip')}</Text>
           </View>
         ) : (
           <ScrollView contentContainerStyle={d.body} showsVerticalScrollIndicator={false}>
 
             {/* Totals */}
             <View style={d.totalsRow}>
-              <TotalCard label="Accepted" value={data.totals.accepted} icon={<Users size={14} color={color.deep} />} />
-              <TotalCard label="Arrived" value={data.totals.checkedIn} icon={<CheckCircle2 size={14} color={color.success} />} color={color.success} />
-              <TotalCard label="No-show" value={data.totals.noShow} icon={<XCircle size={14} color={color.signal} />} color={color.signal} />
+              <TotalCard label={tr('itinerary.accepted')} value={data.totals.accepted} icon={<Users size={14} color={color.deep} />} />
+              <TotalCard label={tr('itinerary.arrived')} value={data.totals.checkedIn} icon={<CheckCircle2 size={14} color={color.success} />} color={color.success} />
+              <TotalCard label={tr('itinerary.noShow')} value={data.totals.noShow} icon={<XCircle size={14} color={color.signal} />} color={color.signal} />
             </View>
             <View style={[d.totalsRow, { marginTop: 6 }]}>
-              <TotalCard label="On the way" value={data.totals.onTheWay} icon={<Clock size={14} color="#B07000" />} color="#B07000" />
-              <TotalCard label="Nearby" value={data.totals.nearby} icon={<Clock size={14} color={color.deep} />} color={color.deep} />
-              <TotalCard label="Not checked in" value={data.totals.notCheckedIn} icon={<Clock size={14} color={color.mute} />} />
+              <TotalCard label={tr('itinerary.onTheWay')} value={data.totals.onTheWay} icon={<Clock size={14} color="#B07000" />} color="#B07000" />
+              <TotalCard label={tr('itinerary.nearby')} value={data.totals.nearby} icon={<Clock size={14} color={color.deep} />} color={color.deep} />
+              <TotalCard label={tr('itinerary.notCheckedIn')} value={data.totals.notCheckedIn} icon={<Clock size={14} color={color.mute} />} />
             </View>
 
             {/* Check-in window */}
@@ -199,23 +199,23 @@ export function HostAttendanceDashboard({ tripId, visible, onClose }: HostAttend
               <View style={d.windowCard}>
                 <Clock size={13} color={color.mute} />
                 <Text style={d.windowText}>
-                  Window:{' '}
-                  {data.checkInWindowStart ? new Date(data.checkInWindowStart).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'open'}
-                  {' → '}
-                  {data.checkInWindowEnd ? new Date(data.checkInWindowEnd).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'open'}
+                  {tr('itinerary.window', { span: inOrder(data.checkInWindowStart ? formatTime(data.checkInWindowStart, { hour: '2-digit', minute: '2-digit' }) : tr('itinerary.open'), data.checkInWindowEnd ? formatTime(data.checkInWindowEnd, { hour: '2-digit', minute: '2-digit' }) : tr('itinerary.open')) })
+
+
+}
                 </Text>
               </View>
             )}
 
             {/* Privacy note */}
             <View style={d.privacyNote}>
-              <Text style={d.privacyText}>Attendance statuses only — no GPS coordinates or map pins.</Text>
+              <Text style={d.privacyText}>{tr('itinerary.attendanceStatusesOnlyNoGpsCoordinates')}</Text>
             </View>
 
             {/* Attendee list */}
-            <Text style={d.sectionLabel}>Attendees ({attendees.length})</Text>
+            <Text style={d.sectionLabel}>{tr('itinerary.attendees', { count: attendees.length })}</Text>
             {attendees.length === 0 ? (
-              <Text style={d.emptyText}>No accepted members yet.</Text>
+              <Text style={d.emptyText}>{tr('itinerary.noAcceptedMembersYet')}</Text>
             ) : (
               attendees.map((a) => (
                 <AttendeeRow
@@ -228,7 +228,7 @@ export function HostAttendanceDashboard({ tripId, visible, onClose }: HostAttend
             )}
 
             <Pressable style={d.refreshBtn} onPress={load} disabled={loading}>
-              <Text style={d.refreshText}>{loading ? 'Refreshing…' : 'Refresh'}</Text>
+              <Text style={d.refreshText}>{loading ? tr('itinerary.refreshing') : tr('common.refresh')}</Text>
             </Pressable>
           </ScrollView>
         )}

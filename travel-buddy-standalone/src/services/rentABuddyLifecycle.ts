@@ -30,27 +30,27 @@ const BEFORE_START = new Set(['pending', 'requested', 'confirmed', 'scheduled'])
 const ACCEPTED = new Set(['confirmed', 'scheduled']);
 
 const LABELS: Record<string, string> = {
-  pending: 'Requested',
-  requested: 'Requested',
-  confirmed: 'Confirmed',
-  scheduled: 'Confirmed',
-  in_progress: 'Active',
-  completed_pending_traveler_confirmation: 'Awaiting confirmation',
-  completed: 'Completed',
-  cancelled: 'Cancelled',
-  cancelled_by_traveler: 'Cancelled by traveller',
-  cancelled_by_buddy: 'Cancelled by buddy',
-  declined: 'Declined',
-  disputed: 'Disputed',
-  expired: 'Expired',
-  no_show_pending: 'No-show review',
+  pending: tr('buddy.requested'),
+  requested: tr('buddy.requested'),
+  confirmed: tr('buddy.confirmed'),
+  scheduled: tr('buddy.confirmed'),
+  in_progress: tr('buddy.active'),
+  completed_pending_traveler_confirmation: tr('buddy.awaitingConfirmation'),
+  completed: tr('buddy.completed'),
+  cancelled: tr('buddy.cancelled'),
+  cancelled_by_traveler: tr('buddy.cancelledByTraveller'),
+  cancelled_by_buddy: tr('buddy.cancelledByBuddy'),
+  declined: tr('buddy.declined'),
+  disputed: tr('buddy.disputed'),
+  expired: tr('buddy.expired'),
+  no_show_pending: tr('buddy.noShowReview'),
 };
 
 /** A human label for any booking status; an unknown one is de-snake-cased, never shown raw. */
 export function bookingStatusLabel(status: string): string {
   const known = LABELS[status];
   if (known) return known;
-  const words = status.replace(/_/g, ' ').trim();
+  const words = codeText(status).trim();
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
@@ -105,24 +105,26 @@ export interface ChangeRequestLike {
   proposedValue: Record<string, unknown>;
 }
 
-const FIELD_LABEL: Record<string, { label: string; key: string; suffix?: string }> = {
-  date: { label: 'Date', key: 'date' },
-  start_time: { label: 'Start time', key: 'start_time' },
-  duration_h: { label: 'Duration', key: 'duration_h', suffix: 'h' },
-  service: { label: 'Service', key: 'service_id' },
-  price_usd: { label: 'Price', key: 'price_usd' },
+const FIELD_LABEL: Record<string, { label: string; key: string; shown?: (stored: string) => string }> = {
+  date: { label: tr('buddy.date'), key: 'date', shown: formatStoredDay },
+  start_time: { label: tr('buddy.startTime'), key: 'start_time', shown: formatStoredClock },
+  duration_h: { label: tr('buddy.duration'), key: 'duration_h', shown: (hours) => formatSpan(hours, 'hour') },
+  service: { label: tr('buddy.service'), key: 'service_id' },
+  price_usd: { label: tr('buddy.price'), key: 'price_usd', shown: formatAmount },
 };
 
-function fmt(v: unknown, suffix?: string): string {
-  if (v === undefined || v === null || v === '') return '(not set)';
-  return `${String(v)}${suffix ?? ''}`;
+function fmt(v: unknown, shown: (stored: string) => string = String): string {
+  if (v === undefined || v === null || v === '') return tr('buddy.notSet');
+  return shown(String(v));
 }
 
 /** "Start time: 10:00 → 14:00" — a suggestion in plain words. */
 export function describeChangeRequest(cr: ChangeRequestLike): string {
   const f = FIELD_LABEL[cr.changeField];
   if (!f) {
-    return `${bookingStatusLabel(cr.changeField)}: ${JSON.stringify(cr.currentValue ?? {})} → ${JSON.stringify(cr.proposedValue ?? {})}`;
+    return `${bookingStatusLabel(cr.changeField)}: ${inOrder(JSON.stringify(cr.currentValue ?? {}), JSON.stringify(cr.proposedValue ?? {}))}`;
   }
-  return `${f.label}: ${fmt(cr.currentValue?.[f.key], f.suffix)} → ${fmt(cr.proposedValue?.[f.key], f.suffix)}`;
+  return `${f.label}: ${inOrder(fmt(cr.currentValue?.[f.key], f.shown), fmt(cr.proposedValue?.[f.key], f.shown))}`;
 }
+
+import { codeText, formatAmount, formatSpan, formatStoredClock, formatStoredDay, inOrder, tr } from '../i18n/index.ts';

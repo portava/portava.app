@@ -3,7 +3,7 @@ import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.
 import {
   getStampById, updateStampVisibility, toggleDisplayOnPassport,
   type PassportStampNew, type NewStampVisibility,
-} from '../services/stamps.ts';
+} from '../services/stamps.ts'; import { tr } from '../i18n/index.ts';
 
 type Change = { key: 'visibility'; value: NewStampVisibility } | { key: 'displayOnPassport'; value: boolean };
 
@@ -30,7 +30,7 @@ export function useStampSettings(
     if (!stamp || !isOwner || stamp.isRevoked || !scope.active || scope.busy) return;
     const owner = scope.owner;
     if (!owner?.isCurrent()) {
-      setState({ scope, uncertain: change, notice: 'Sign in again to check this stamp.' });
+      setState({ scope, uncertain: change, notice: tr('stamps.signAgainCheckStamp') });
       return;
     }
     const isCurrent = () => scope.active && owner.isCurrent();
@@ -52,13 +52,13 @@ export function useStampSettings(
       const check = await getStampById(stamp.id, context);
       if (!isCurrent()) return;
       if (!check.ok || !check.data.isOwner) {
-        setState({ scope, uncertain: change, notice: 'Could not verify stamp settings.' });
+        setState({ scope, uncertain: change, notice: tr('stamps.couldNotVerifyStampSettings') });
         return;
       }
       const verified = check.data.stamp;
       onUpdated?.(verified);
       setState(verified[change.key] === change.value ? undefined : {
-        scope, notice: 'Could not confirm the change. Showing current settings.',
+        scope, notice: tr('stamps.couldNotConfirmChangeShowingCurrent'),
       });
     } finally {
       scope.busy = false;

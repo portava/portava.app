@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import Svg, { Path, Defs, Pattern, Rect, Circle, G, Line } from 'react-native-svg';
 import { Plane } from 'lucide-react-native';
-import { color, radius, type as t } from '../theme/tokens.ts';
+import { color, radius, type as t } from '../theme/tokens.ts'; import { tr } from '../i18n/index.ts';
 
 /**
  * Passport authenticity primitives. All subtle/low-opacity by design — these are
@@ -41,9 +41,9 @@ export function PassportInkStamp({ rotate = -8 }: { rotate?: number }) {
     <View pointerEvents="none" style={[ink.wrap, { transform: [{ rotate: `${rotate}deg` }] }]}>
       <View style={ink.ring}>
         <Plane size={14} color={color.deep} />
-        <Text style={ink.top}>PORTAVA</Text>
+        <Text style={ink.top}>{tr('passport.portava')}</Text>
         <View style={ink.divider} />
-        <Text style={ink.bottom}>★ VERIFIED ★</Text>
+        <Text style={ink.bottom}>{tr('passport.verified')}</Text>
       </View>
     </View>
   );

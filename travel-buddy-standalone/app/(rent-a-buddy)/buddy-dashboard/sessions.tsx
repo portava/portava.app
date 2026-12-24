@@ -17,8 +17,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, FlatList, Pressable, StyleSheet, Alert, RefreshControl, ActivityIndicator } from 'react-native';
 import { router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Play, CheckCircle, ChevronRight } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
+import { Play, CheckCircle } from 'lucide-react-native'; import { ArrowLeft, ChevronRight } from '../../../src/components/icons/directional';
 import { color, space, radius, type as t, layout } from '../../../src/theme/tokens';
 import { TravelLoadingState, TravelErrorState, TravelEmptyState } from '../../../src/components/primitives';
 import {
@@ -29,7 +29,7 @@ import { isTemporaryFailure } from '../../../src/lib/refreshFailure';
 import { changeNotice, noReply } from '../../../src/services/rentABuddyBookingErrors';
 import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
 import { describeGateRefusal, type GateRefusal } from '../../../src/services/rentABuddyGates';
-import { RabGateRefusalState } from '../../../src/components/rentabuddy/RabGateRefusalState';
+import { RabGateRefusalState } from '../../../src/components/rentabuddy/RabGateRefusalState'; import { codeText, formatSpan, formatStoredClock, formatStoredDay, tr } from '../../../src/i18n/index.ts';
 
 export default function BuddySessions() {
   const insets = useSafeAreaInsets();
@@ -55,7 +55,7 @@ export default function BuddySessions() {
     const g = describeGateRefusal(res.error, res.gate);
     if (g) { setGate(g); return; }
     if (loaded.current && isTemporaryFailure(res)) { setStale(true); return; }
-    setError(bookingErrorCopy(res.error, "Couldn't load your sessions."));
+    setError(bookingErrorCopy(res.error, tr('buddyHost.couldntLoadYourSessions')));
   }, []);
 
   useEffect(() => { void load(); }, [load]);
@@ -74,10 +74,10 @@ export default function BuddySessions() {
       const res = kind === 'start' ? await startBooking(booking.id) : await completeBooking(booking.id);
       if (res.ok) {
         Alert.alert(
-          kind === 'start' ? 'Session started' : 'Marked complete',
+          kind === 'start' ? tr('buddyHost.sessionStarted') : tr('buddyHost.markedComplete'),
           kind === 'start'
-            ? 'The traveller can see the session is live.'
-            : 'The traveller now confirms it went ahead (they have 24 hours to confirm or raise a problem).',
+            ? tr('buddyHost.theTravellerCanSeeSessionLive')
+            : tr('buddyHost.theTravellerNowConfirmsWentAheadThey'),
         );
         await load(true);
         return;
@@ -85,8 +85,8 @@ export default function BuddySessions() {
       const g = describeGateRefusal(res.error, res.gate);
       if (g) { setGate(g); return; }
       if (noReply(res)) await load(true); // both happen only once; the list says what the server holds
-      Alert.alert(...changeNotice(res, "That didn't go through", kind === 'start' ? 'Could not start the session.' : 'Could not complete the session.',
-        `Portava did not answer, so the session may or may not have ${kind === 'start' ? 'started' : 'been completed'}. If its button is still here, you can press it again.`));
+      Alert.alert(...changeNotice(res, tr('buddyHost.thatDidntGoThrough'), kind === 'start' ? tr('buddyHost.couldNotStartSession') : tr('buddyHost.couldNotCompleteSession'),
+        kind === 'start' ? tr('buddyHost.portavaDidNotAnswerSoSessionMay2') : tr('buddyHost.portavaDidNotAnswerSoSessionMay3')));
     } finally {
       lock.current = false;
       setActing(null);
@@ -95,39 +95,39 @@ export default function BuddySessions() {
 
   const confirmAct = (booking: BuddyBooking, kind: 'start' | 'complete') => {
     Alert.alert(
-      kind === 'start' ? 'Start the session?' : 'Mark the session complete?',
+      kind === 'start' ? tr('buddyHost.startTheSession') : tr('buddyHost.markTheSessionComplete'),
       kind === 'start'
-        ? 'Start only once you and the traveller have met at the public meetup point.'
-        : 'Only once the meetup has actually finished.',
+        ? tr('buddyHost.startOnlyOnceTravellerHaveMetPublic')
+        : tr('buddyHost.onlyOnceMeetupHasActuallyFinished'),
       [
-        { text: 'Not yet', style: 'cancel' },
-        { text: kind === 'start' ? 'Start session' : 'Complete', onPress: () => { void act(booking, kind); } },
+        { text: tr('buddyHost.notYet'), style: 'cancel' },
+        { text: kind === 'start' ? tr('buddyHost.startSession') : tr('buddyHost.complete'), onPress: () => { void act(booking, kind); } },
       ],
     );
   };
 
   const header = (
-    <View style={[s.header, { paddingTop: insets.top + space.md }]}>
+    <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
       <Pressable onPress={() => (router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/buddy-dashboard' as any))} hitSlop={10}>
         <ArrowLeft size={20} color={color.onInk} />
       </Pressable>
-      <Text style={s.headerTitle}>My sessions</Text>
+      <Text style={s.headerTitle}>{tr('buddyHost.mySessions')}</Text>
     </View>
   );
 
   let body: React.ReactNode;
-  if (loading) body = <TravelLoadingState label="Loading your sessions…" />;
+  if (loading) body = <TravelLoadingState label={tr('buddyHost.loadingYourSessions')} />;
   else if (gate) body = <RabGateRefusalState refusal={gate} onRetry={() => { void load(); }} testID="sessions-gate" />;
   else if (noProfile) {
     body = (
       <TravelEmptyState
-        title="You're not a buddy yet"
-        sub="Sessions appear here once you have an approved buddy profile and a traveller's booking is accepted."
-        action="Become a buddy"
+        title={tr('buddyHost.youreNotBuddyYet')}
+        sub={tr('buddyHost.sessionsAppearHereOnceHaveApprovedBuddy')}
+        action={tr('buddyHost.becomeABuddy2')}
         onAction={() => router.push('/(rent-a-buddy)/become' as any)}
       />
     );
-  } else if (error) body = <TravelErrorState title="Couldn't load your sessions" sub={error} onRetry={() => { void load(); }} />;
+  } else if (error) body = <TravelErrorState title={tr('buddyHost.couldntLoadYourSessions2')} sub={error} onRetry={() => { void load(); }} />;
   else {
     body = (
       <FlatList
@@ -137,8 +137,8 @@ export default function BuddySessions() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         ListEmptyComponent={
           <TravelEmptyState
-            title="No sessions to run"
-            sub="Accepted bookings appear here. New requests wait for you under Booking requests."
+            title={tr('buddyHost.noSessionsToRun')}
+            sub={tr('buddyHost.acceptedBookingsAppearHereNewRequests')}
           />
         }
         renderItem={({ item }) => {
@@ -151,14 +151,14 @@ export default function BuddySessions() {
                 onPress={() => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: item.id } })}
               >
                 <View style={{ flex: 1 }}>
-                  <Text style={s.date}>{item.bookingDate}{item.startTime ? ` · ${item.startTime.slice(0, 5)}` : ''}</Text>
-                  <Text style={s.meta}>{item.category} · {item.city} · {item.durationH}h · {item.groupSize} pax</Text>
+                  <Text style={s.date}>{formatStoredDay(item.bookingDate)}{item.startTime ? ` · ${formatStoredClock(item.startTime.slice(0, 5))}` : ''}</Text>
+                  <Text style={s.meta}>{tr('buddyHost.pax2', { category: codeText(item.category), city: item.city, span: formatSpan(item.durationH, 'hour'), count: item.groupSize })}</Text>
                 </View>
                 <Text style={s.status}>{bookingStatusLabel(item.status)}</Text>
                 <ChevronRight size={16} color={color.mute} />
               </Pressable>
               {item.status === 'completed_pending_traveler_confirmation' ? (
-                <Text style={s.note}>Waiting for the traveller to confirm.</Text>
+                <Text style={s.note}>{tr('buddyHost.waitingTravellerConfirm')}</Text>
               ) : null}
               {a.start ? (
                 <Pressable
@@ -168,7 +168,7 @@ export default function BuddySessions() {
                   testID={`session-start-${item.id}`}
                 >
                   {busy ? <ActivityIndicator color={color.onInk} /> : <Play size={15} color={color.onInk} />}
-                  <Text style={s.btnText}>Start session</Text>
+                  <Text style={s.btnText}>{tr('buddyHost.startSession')}</Text>
                 </Pressable>
               ) : null}
               {a.complete ? (
@@ -179,7 +179,7 @@ export default function BuddySessions() {
                   testID={`session-complete-${item.id}`}
                 >
                   {busy ? <ActivityIndicator color={color.onInk} /> : <CheckCircle size={15} color={color.onInk} />}
-                  <Text style={s.btnText}>Complete session</Text>
+                  <Text style={s.btnText}>{tr('buddyHost.completeSession')}</Text>
                 </Pressable>
               ) : null}
             </View>

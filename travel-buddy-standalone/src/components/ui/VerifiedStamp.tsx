@@ -10,7 +10,7 @@
  *   dark  — true when the badge sits on a dark/scrim background (Watch overlay etc.)
  */
 import React from 'react';
-import Svg, { Circle, Path, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, Path, Text as SvgText } from 'react-native-svg'; import { tr } from '../../i18n/index.ts';
 
 interface VerifiedStampProps {
   /** Badge size variant. sm = 14 px, md = 22 px. Default 'sm'. */
@@ -33,9 +33,9 @@ export function VerifiedStamp({ size = 'sm', dark = false }: VerifiedStampProps)
       width={px}
       height={px}
       viewBox="0 0 30 30"
-      accessibilityLabel="Verified traveler"
+      accessibilityLabel={tr('intel.verifiedTraveler')}
       accessibilityRole="image"
-      style={{ marginLeft: 2 }}
+      style={{ marginStart: 2 }}
     >
       {/* Outer dashed stamp border */}
       <Circle cx={15} cy={15} r={13} stroke={ink} strokeWidth={2} strokeDasharray="3 1.5" fill="none" />

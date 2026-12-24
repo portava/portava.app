@@ -8,7 +8,7 @@
  */
 import React, { useCallback } from 'react';
 import { RouteBackButton, returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
-import { StatusBar } from 'expo-status-bar';
+import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx';
 import { View, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams } from 'expo-router';
@@ -17,7 +17,7 @@ import { color } from '../../src/theme/tokens.ts';
 import { useActiveLocation } from '../../src/hooks/useActiveLocation.ts';
 import { useMediaPicker } from '../../src/hooks/useMediaPicker.ts';
 import { MediaContributionScreen } from '../../src/features/media/screens/MediaContributionScreen.tsx';
-import { LensStateView } from '../../src/features/media/components/LensStateView.tsx';
+import { LensStateView } from '../../src/features/media/components/LensStateView.tsx'; import { tr } from '../../src/i18n/index.ts';
 
 export default function MediaContributeRoute() {
   const { placeId } = useLocalSearchParams<{ placeId?: string }>();
@@ -30,7 +30,7 @@ export default function MediaContributeRoute() {
       : null;
 
   const pick = useCallback(async () => {
-    const assets = await pickMedia({ title: 'Add your view', mediaTypes: ['images', 'videos'], videoMaxDuration: 60 });
+    const assets = await pickMedia({ title: tr('media.addYourView'), mediaTypes: ['images', 'videos'], videoMaxDuration: 60 });
     const a = assets?.[0];
     if (!a) return null;
     return {
@@ -45,13 +45,13 @@ export default function MediaContributeRoute() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <StatusBar style="light" />
+      <FrontStatusBar style="light" />
       <RouteBackButton dark fallback="/(tabs)/media" />
       <View style={styles.body}>
         {typeof placeId === 'string' && placeId ? (
           <MediaContributionScreen placeId={placeId} deviceGps={deviceGps} pickMedia={pick} onDone={() => returnToPreviousScreen('/(tabs)/media')} />
         ) : (
-          <LensStateView status="error" title="No place to add to" message="Open a place first, then add your view of it." />
+          <LensStateView status="error" title={tr('media.noPlaceAdd')} message={tr('media.openPlaceFirstThenAddView')} />
         )}
       </View>
     </SafeAreaView>

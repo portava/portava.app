@@ -25,8 +25,8 @@ import { savedPlacePreview } from '../../src/lib/savedPlaceDestination.ts';
 import { NavigationRouteContext } from '@react-navigation/native';
 import { firstParam, singleQueryText } from '../../src/lib/routeParams.ts';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Flag, MapPin, Globe, Phone, Tag, Bookmark, Navigation, Clock, Star, ListPlus, Bell } from 'lucide-react-native';
-import { color, space, radius, type as t, avatar, dot } from '../../src/theme/tokens';
+import { Flag, MapPin, Globe, Phone, Tag, Bookmark, Navigation, Clock, Star, Bell } from 'lucide-react-native'; import { ListPlus } from '../../src/components/icons/directional';
+import { color, space, radius, type as t, avatar, dot } from '../../src/theme/tokens'; import { ltrText, tr } from '../../src/i18n';
 import { getCanonicalPlace, getPlaceLiving } from '../../src/services/places';
 import { useFeatureFlags } from '../../src/context/FeatureFlagsContext';
 import { PlaceCard } from '../../src/components/place/PlaceCard';
@@ -38,7 +38,7 @@ import { TripWishlistPicker } from '../../src/components/discovery/TripWishlistP
 import { checkSaved, toggleSave } from '../../src/services/collections';
 import { freshToken as freshApiToken } from '../../src/services/apiToken';
 import { getPlaceLiveStatus } from '../../src/services/discovery'; import { listedHoursText, LISTED_HOURS_UNVERIFIED_NOTE } from '../../src/features/discovery/listedHours';
-import { categoryColor } from '../../src/components/discovery/PlaceCard';
+import { categoryColor } from '../../src/components/discovery/PlaceCard'; import { placeKind, placeWord, wordCase } from '../../src/features/discovery/placeWords';
 import { ReviewsSection } from '../../src/components/ReviewsSection';
 import { WorthItVoteRow } from '../../src/components/WorthItVoteRow';
 import { useSession } from '../../src/context/SessionContext';
@@ -167,7 +167,7 @@ function DiscoveryFallback({ place, savedPreview = false }: { place: DiscoveryPl
           <View style={{ flex: 1 }}>
             {savedPreview ? <Text accessibilityRole="header" style={t.bodyStrong}>{place.name}</Text> : null}
             {place.type ? (
-              <Text style={[fb.type, { color: accent }]}>{capitalize(place.type)}</Text>
+              <Text style={[fb.type, { color: accent }]}>{capitalize(placeKind(place))}</Text>
             ) : null}
             {liveOpenNow != null ? (
               <Text
@@ -178,11 +178,11 @@ function DiscoveryFallback({ place, savedPreview = false }: { place: DiscoveryPl
                     : { color: '#B91C1C', backgroundColor: '#B91C1C16' },
                 ]}
               >
-                {liveOpenNow ? 'Open now' : 'Closed now'}
+                {liveOpenNow ? tr('discovery.openNow') : tr('discovery.closedNow')}
               </Text>
             ) : null}
           </View>
-          {!savedPreview && <Pressable accessibilityRole="button" accessibilityLabel={saved ? 'Remove place from saved' : 'Save place'}
+          {!savedPreview && <Pressable accessibilityRole="button" accessibilityLabel={saved ? tr('discovery.removePlaceFromSaved') : tr('discovery.savePlace')}
             style={[fb.saveBtn, saved && fb.saveBtnActive]}
             onPress={() => {
               const next = !saved;
@@ -210,8 +210,8 @@ function DiscoveryFallback({ place, savedPreview = false }: { place: DiscoveryPl
           <View style={fb.infoRow}>
             <Star size={15} color="#F59E0B" fill="#F59E0B" />
             <Text style={[fb.infoText, { color: color.ink, fontWeight: '600' }]}>
-              {place.rating.toFixed(1)}
-              <Text style={[fb.infoText, { fontWeight: '400' }]}> · OSM community rating</Text>
+              {formatDecimal(place.rating.toFixed(1))}
+              <Text style={[fb.infoText, { fontWeight: '400' }]}> {' · '}{tr('discovery.osmCommunityRating')}</Text>
             </Text>
           </View>
         ) : null}
@@ -234,9 +234,9 @@ function DiscoveryFallback({ place, savedPreview = false }: { place: DiscoveryPl
           <Pressable style={fb.mapThumb} onPress={openMap}>
             <Navigation size={18} color={color.deep} />
             <View>
-              <Text style={fb.mapThumbTitle}>View on map</Text>
+              <Text style={fb.mapThumbTitle}>{tr('discovery.viewOnMap')}</Text>
               <Text style={fb.mapThumbSub}>
-                {place.lat.toFixed(4)}, {place.lng.toFixed(4)}
+                {ltrText(`${place.lat.toFixed(4)}, ${place.lng.toFixed(4)}`)}
               </Text>
             </View>
           </Pressable>
@@ -245,7 +245,7 @@ function DiscoveryFallback({ place, savedPreview = false }: { place: DiscoveryPl
         {/* Description */}
         {place.description ? (
           <View style={fb.section}>
-            <Text style={fb.sectionLabel}>About</Text>
+            <Text style={fb.sectionLabel}>{tr('discovery.about')}</Text>
             <Text style={fb.desc}>{place.description}</Text>
           </View>
         ) : null}
@@ -255,12 +255,12 @@ function DiscoveryFallback({ place, savedPreview = false }: { place: DiscoveryPl
           <View style={fb.section}>
             <View style={fb.infoRow}>
               <Tag size={14} color={color.mute} />
-              <Text style={fb.sectionLabel}>Tags</Text>
+              <Text style={fb.sectionLabel}>{tr('discovery.tags')}</Text>
             </View>
             <View style={fb.tagRow}>
               {place.tags.map((tag) => (
                 <View key={tag} style={[fb.tag, { backgroundColor: accent + '18' }]}>
-                  <Text style={[fb.tagText, { color: accent }]}>{capitalize(tag)}</Text>
+                  <Text style={[fb.tagText, { color: accent }]}>{capitalize(placeWord(place, tag))}</Text>
                 </View>
               ))}
             </View>
@@ -270,14 +270,14 @@ function DiscoveryFallback({ place, savedPreview = false }: { place: DiscoveryPl
         {/* Links */}
         {(place.website || place.phone) ? (
           <View style={fb.section}>
-            <Text style={fb.sectionLabel}>Contact</Text>
+            <Text style={fb.sectionLabel}>{tr('discovery.contact')}</Text>
             {place.website ? (
               <Pressable
                 style={fb.linkBtn}
                 onPress={() => place.website && Linking.openURL(place.website).catch(() => {})}
               >
                 <Globe size={15} color={color.deep} />
-                <Text style={fb.linkText} numberOfLines={1}>Website</Text>
+                <Text style={fb.linkText} numberOfLines={1}>{tr('discovery.website')}</Text>
               </Pressable>
             ) : null}
             {place.phone ? (
@@ -286,13 +286,13 @@ function DiscoveryFallback({ place, savedPreview = false }: { place: DiscoveryPl
                 onPress={() => Linking.openURL(`tel:${place.phone}`).catch(() => {})}
               >
                 <Phone size={15} color={color.deep} />
-                <Text style={fb.linkText}>{place.phone}</Text>
+                <Text style={fb.linkText}>{ltrText(place.phone)}</Text>
               </Pressable>
             ) : null}
           </View>
         ) : null}
 
-        <Text style={fb.attribution}>Place data © OpenStreetMap contributors (ODbL)</Text>
+        <Text style={fb.attribution}>{tr('discovery.placeDataOpenstreetmapContributorsOdbl')}</Text>
 
         <PlainBottomFiller />
       </ScrollView>
@@ -301,11 +301,11 @@ function DiscoveryFallback({ place, savedPreview = false }: { place: DiscoveryPl
       <View style={fb.footer}>
         <Pressable style={fb.dirBtn} onPress={openDirections}>
           <Navigation size={18} color={color.deep} />
-          <Text style={fb.dirText}>Directions</Text>
+          <Text style={fb.dirText}>{tr('discovery.directions')}</Text>
         </Pressable>
         <Pressable style={fb.wishlistBtn} onPress={() => setPickerVisible(true)}>
           <ListPlus size={18} color={color.deep} />
-          <Text style={fb.wishlistText}>Save to Trip</Text>
+          <Text style={fb.wishlistText}>{tr('discovery.saveToTrip')}</Text>
         </Pressable>
       </View>
 
@@ -367,7 +367,7 @@ function ScopedPlaceRead({ id, raw, source, retry }: ScopedPlace & { retry: () =
   if (place === null) return <PlaceUnavailable retry={source === 'mention' ? retry : undefined} />;
   return (
     <>
-      <Stack.Screen options={{ title: source === 'mention' ? 'Place' : 'Saved place' }} />
+      <Stack.Screen options={{ title: source === 'mention' ? tr('discovery.place') : tr('discovery.savedPlace') }} />
       {place ? <DiscoveryFallback place={place} savedPreview /> : <View style={ps.centered}><ActivityIndicator /></View>}
     </>
   );
@@ -440,13 +440,13 @@ function PlacePage({ params }: { params: { id: string; placeJson?: string; city?
     void write();
   }, [isAuthed, id]);
 
-  const placeName = canonicalPlace?.name ?? discoveryPlace?.name ?? 'Place';
+  const placeName = canonicalPlace?.name ?? discoveryPlace?.name ?? tr('discovery.place');
 
   // ── Loading ─────────────────────────────────────────────────────────────────
   if (canonicalPlace === undefined || living === undefined) {
     return (
       <>
-        <Stack.Screen options={{ title: 'Place' }} />
+        <Stack.Screen options={{ title: tr('discovery.place') }} />
         <View style={ps.centered}>
           <ActivityIndicator size="large" color={color.signal} />
         </View>
@@ -520,7 +520,7 @@ function PlacePage({ params }: { params: { id: string; placeJson?: string; city?
               onPress={() => setReportOpen(true)}
             >
               <Flag size={14} color={color.faint} />
-              <Text style={ps.reportBtnLabel}>Report a problem with this place</Text>
+              <Text style={ps.reportBtnLabel}>{tr('discovery.reportProblemPlace')}</Text>
             </Pressable>
             <PlainBottomFiller />
           </ScrollView>
@@ -553,14 +553,14 @@ function PlacePage({ params }: { params: { id: string; placeJson?: string; city?
 function PlaceUnavailable({ retry }: { retry?: () => void }) {
   return (
     <>
-      <Stack.Screen options={{ title: 'Place' }} />
+      <Stack.Screen options={{ title: tr('discovery.place') }} />
       <View style={ps.centered}>
-        <Text style={ps.notAvailableTitle}>Place not available</Text>
+        <Text style={ps.notAvailableTitle}>{tr('discovery.placeNotAvailable')}</Text>
         <Text style={ps.notAvailableSub}>
-          This place can't be shown right now.
+          {tr('discovery.thisPlaceCantShownRightNow')}
         </Text>
-        {retry ? <Pressable onPress={retry} accessibilityRole="button" accessibilityLabel="Try again" hitSlop={12}>
-          <Text style={t.bodyStrong}>Try again</Text>
+        {retry ? <Pressable onPress={retry} accessibilityRole="button" accessibilityLabel={tr('common.tryAgain')} hitSlop={12}>
+          <Text style={t.bodyStrong}>{tr('common.tryAgain')}</Text>
         </Pressable> : null}
       </View>
     </>
@@ -655,7 +655,7 @@ const fb = StyleSheet.create({
   type: {
     ...t.stamp,
     fontSize: 11,
-    textTransform: 'capitalize',
+    textTransform: wordCase,
   },
   openPill: {
     ...t.stamp,
@@ -742,7 +742,7 @@ const fb = StyleSheet.create({
   tagText: {
     ...t.stamp,
     fontSize: 11,
-    textTransform: 'capitalize',
+    textTransform: wordCase,
   },
   linkBtn: {
     flexDirection: 'row',
@@ -808,4 +808,4 @@ const fb = StyleSheet.create({
 });
 
 // Testing mode WP-07 (HM-F19): your recaps of this place. Imported at the TAIL; ESM hoists it.
-import { PlaceRecapsSection } from '../../src/features/placeRecaps/PlaceRecapsSection.tsx';
+import { PlaceRecapsSection } from '../../src/features/placeRecaps/PlaceRecapsSection.tsx'; import { formatDecimal } from '../../src/i18n/index.ts';

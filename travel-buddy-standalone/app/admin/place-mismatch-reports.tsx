@@ -28,7 +28,7 @@ import {
   listPlaceMismatchReports,
   resolvePlaceMismatchReport,
   type PlaceMismatchReport,
-} from '../../src/services/adminPlaceMismatch';
+} from '../../src/services/adminPlaceMismatch'; import { formatDate } from '../../src/i18n/index.ts';
 
 // ── Tab helpers ────────────────────────────────────────────────────────────────
 
@@ -97,9 +97,9 @@ function ReportRow({ item, tab, onAccept, onReject, actioning }: RowProps) {
           Reporter&nbsp;
           <Text style={s.mono}>{item.reporter_id.slice(0, 8)}…</Text>
           {'  ·  '}
-          {new Date(item.created_at).toLocaleDateString()}
+          {formatDate(item.created_at)}
           {item.resolved_at
-            ? `  ·  resolved ${new Date(item.resolved_at).toLocaleDateString()}`
+            ? `  ·  resolved ${formatDate(item.resolved_at)}`
             : null}
         </Text>
       </View>

@@ -3,7 +3,7 @@
  * Mirrors the availability.ts service pattern. All authorization happens
  * server-side; these wrappers just carry the session token.
  */
-import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
+import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts'; import { tr } from '../i18n/index.ts';
 
 export type CallType = 'voice' | 'video' | 'group_voice';
 export type CallContextType = 'telegraph_dm' | 'rent_a_buddy' | 'trip_crew' | 'event';
@@ -130,7 +130,7 @@ export function getEventRoom(eventId: string, context: OwnedApiContext) {
 async function readGroupPresence(kind: 'event' | 'trip_crew', id: string, context: OwnedApiContext): Promise<CallResult<{
   session: CallSessionDto | null; participantCount: number; canStart: boolean;
 }>> {
-  const unavailable = { ok: false, data: null, error: 'Room status unavailable' };
+  const unavailable = { ok: false, data: null, error: tr('calls.roomStatusUnavailable') };
   if (!context.owner?.isCurrent()) return unavailable;
   try {
     const res = await fetchOwnedApi(`/api/calls/group/${kind}/${encodeURIComponent(id)}`, context);

@@ -17,7 +17,7 @@
  * error instead of silently falling back to the original bytes.
  */
 import * as ImageManipulator from 'expo-image-manipulator';
-import { SaveFormat } from 'expo-image-manipulator';
+import { SaveFormat } from 'expo-image-manipulator'; import { tr } from '../i18n/index.ts';
 
 /**
  * Thrown when expo-image-manipulator fails to re-encode an image. Re-encoding
@@ -27,7 +27,7 @@ import { SaveFormat } from 'expo-image-manipulator';
  */
 export class ImageStripFailedError extends Error {
   constructor(cause: unknown) {
-    super('Could not process this photo. Please try again or choose a different photo.');
+    super(tr('media.couldNotProcessPhotoPleaseTryAgain'));
     this.name = 'ImageStripFailedError';
     this.cause = cause;
   }

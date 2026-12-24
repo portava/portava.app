@@ -13,7 +13,7 @@
  */
 import type { Availability, CityEvent, Interest, PulseBuckets, PulseFeedItem, PulseFilter } from '../types/models.ts';
 import { isWithinAvailability } from './availability.ts';
-import { safeStartMs } from '../hooks/cityPulseUtils.ts';
+import { safeStartMs } from '../hooks/cityPulseUtils.ts'; import { tr } from '../i18n/index.ts';
 
 export function filterPulse(
   events: CityEvent[],
@@ -82,7 +82,7 @@ export function plainReason(e: CityEvent, interests: Interest[] = [], currentCit
   const bits: string[] = [];
   if (currentCitySlug && e.citySlug === currentCitySlug) bits.push('in your city');
   if (interests.includes(e.category)) bits.push(`matches ${e.category}`);
-  return bits.length ? `Shown because it’s ${bits.join(' and ')}.` : 'Open plan near you.';
+  return bits.length ? tr('compass.shownBecauseIts', { bits: bits.join(' and ') }) : tr('compass.openPlanNearYou');
 }
 
 /* ───────────────────────────────────────────────────────────────────────

@@ -7,7 +7,7 @@ import { resolveCaptionSource, readCaptionTrack, readCaptionDraft, CaptionReques
 import { TimedCaptionOverlay, type CaptionPlaybackStatus } from './TimedCaptionOverlay.tsx';
 import { CaptionAuthoringSheet } from './CaptionAuthoringSheet.tsx';
 import { CaptionAsrSheet } from './CaptionAsrSheet.tsx';
-import { CaptionTranslationSheet } from './CaptionTranslationSheet.tsx';
+import { CaptionTranslationSheet } from './CaptionTranslationSheet.tsx'; import { codeText, tr } from '../../i18n/index.ts';
 
 export function MediaCaptionControls({ source, status, active = true, onSourceChanged }: { source: string; status: CaptionPlaybackStatus | null; active?: boolean; onSourceChanged?: () => void }) {
   const { isEnabled } = useFeatureFlags();
@@ -27,7 +27,7 @@ function CaptionSession({ source, status, onSourceChanged }: { source: string; s
   const [sourceAttempt, setSourceAttempt] = useState(0);
   const [sourceFailed, setSourceFailed] = useState(false);
   const [sourceErrorOpen, setSourceErrorOpen] = useState(false);
-  const [sourceMessage, setSourceMessage] = useState('Captions unavailable. Try again.');
+  const [sourceMessage, setSourceMessage] = useState(tr('media.captionsUnavailableTryAgain'));
   const [resolving, setResolving] = useState(false);
   const [track, setTrack] = useState<CaptionTrackResult | null>(null);
   const [trackFailed, setTrackFailed] = useState(false);
@@ -53,7 +53,7 @@ function CaptionSession({ source, status, onSourceChanged }: { source: string; s
     }).catch((error) => {
       if (!abort.signal.aborted) {
         setSourceFailed(true);
-        setSourceMessage(error instanceof CaptionRequestError ? error.message : 'Captions unavailable. Try again.');
+        setSourceMessage(error instanceof CaptionRequestError ? error.message : tr('media.captionsUnavailableTryAgain'));
       }
     }).finally(() => { if (!abort.signal.aborted) setResolving(false); });
     return () => abort.abort();
@@ -71,9 +71,9 @@ function CaptionSession({ source, status, onSourceChanged }: { source: string; s
       if (abort.signal.aborted) return;
       setTrack(value);
       setExpiresAt(Date.now() + 10_000);
-      setMessage(value.cues.length ? '' : 'No timed captions yet.');
+      setMessage(value.cues.length ? '' : tr('media.noTimedCaptionsYet'));
     }).catch((error) => {
-      if (!abort.signal.aborted) { setTrack(null); setTrackFailed(true); setMessage(error instanceof CaptionRequestError ? error.message : 'Captions unavailable. Try again.'); }
+      if (!abort.signal.aborted) { setTrack(null); setTrackFailed(true); setMessage(error instanceof CaptionRequestError ? error.message : tr('media.captionsUnavailableTryAgain')); }
     }).finally(() => { if (!abort.signal.aborted) setBusy(false); });
     return () => abort.abort();
   }, [descriptor, shown, editing, refresh, language, reviewingDraft]);
@@ -95,47 +95,47 @@ function CaptionSession({ source, status, onSourceChanged }: { source: string; s
     setSourceAttempt((value) => value + 1);
   };
   if (!descriptor) return sourceFailed ? <View style={styles.controls}>
-    {!sourceErrorOpen ? <Pressable accessibilityRole="button" accessibilityLabel="Captions unavailable. Show details" onPress={() => setSourceErrorOpen(true)} style={styles.button}><Text style={styles.text}>CC unavailable</Text></Pressable> : <>
-    <Text accessibilityRole="alert" style={styles.message}>{resolving ? 'Loading captions…' : sourceMessage}</Text>
-    <Pressable accessibilityRole="button" accessibilityLabel="Retry captions" accessibilityState={{ disabled: resolving, busy: resolving }} disabled={resolving} onPress={retry} style={styles.button}><Text style={styles.text}>Retry captions</Text></Pressable>
-    <Pressable accessibilityRole="button" accessibilityLabel="Dismiss caption error" onPress={() => setSourceErrorOpen(false)} style={styles.button}><Text style={styles.text}>Dismiss</Text></Pressable>
+    {!sourceErrorOpen ? <Pressable accessibilityRole="button" accessibilityLabel={tr('media.captionsUnavailableShowDetails')} onPress={() => setSourceErrorOpen(true)} style={styles.button}><Text style={styles.text}>{tr('media.ccUnavailable')}</Text></Pressable> : <>
+    <Text accessibilityRole="alert" style={styles.message}>{resolving ? tr('media.loadingCaptions') : sourceMessage}</Text>
+    <Pressable accessibilityRole="button" accessibilityLabel={tr('media.retryCaptions')} accessibilityState={{ disabled: resolving, busy: resolving }} disabled={resolving} onPress={retry} style={styles.button}><Text style={styles.text}>{tr('media.retryCaptions')}</Text></Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel={tr('media.dismissCaptionError')} onPress={() => setSourceErrorOpen(false)} style={styles.button}><Text style={styles.text}>{tr('common.dismiss')}</Text></Pressable>
     </>}
   </View> : null;
   return <>
     {shown && track && Date.now() < expiresAt ? <TimedCaptionOverlay cues={track.cues} status={status} /> : null}
     <View style={styles.controls}>
-      <Pressable accessibilityRole="button" accessibilityLabel={shown ? 'Hide timed captions' : 'Show timed captions'} accessibilityState={{ selected: shown, busy }} onPress={() => setShown(!shown)} style={styles.button}><Text style={styles.text}>CC {shown ? 'On' : 'Off'}</Text></Pressable>
-      {descriptor.canEdit ? <Pressable accessibilityRole="button" accessibilityLabel="Edit timed captions" onPress={() => { setTrack(null); setReviewingDraft(false); setEditing(true); }} style={styles.button}><Text style={styles.text}>Edit captions</Text></Pressable> : null}
-      {descriptor.canEdit ? <Pressable accessibilityRole="button" accessibilityLabel="Review generated caption draft" onPress={() => { setTrack(null); setReviewingDraft(true); setEditing(true); }} style={styles.button}><Text style={styles.text}>Review ASR draft</Text></Pressable> : null}
-      {descriptor.canEdit ? <Pressable accessibilityRole="button" accessibilityLabel="Manage local transcription" onPress={() => { setTrack(null); setEditing(false); setRequestingAsr(true); }} style={styles.button}><Text style={styles.text}>Generate captions</Text></Pressable> : null}
-      {descriptor.canEdit ? <Pressable accessibilityRole="button" accessibilityLabel="Manage subtitle translation" onPress={() => { setTrack(null); setEditing(false); setRequestingAsr(false); setTranslating(true); }} style={styles.button}><Text style={styles.text}>Translate captions</Text></Pressable> : null}
-      {shown && track ? <Pressable accessibilityRole="button" accessibilityLabel="Use original captions" accessibilityState={{ selected: languageOverride === null, busy }} onPress={() => setLanguageOverride(null)} style={styles.button}><Text style={styles.text}>Original</Text></Pressable> : null}
-      {shown && track && (track.availableLanguages?.length ?? 0) > 1 ? <Pressable accessibilityRole="button" accessibilityLabel={`Caption language: ${track.language}. Change language`} onPress={() => {
+      <Pressable accessibilityRole="button" accessibilityLabel={shown ? tr('media.hideTimedCaptions') : tr('media.showTimedCaptions')} accessibilityState={{ selected: shown, busy }} onPress={() => setShown(!shown)} style={styles.button}><Text style={styles.text}>{shown ? tr('media.ccOn') : tr('media.ccOff')}</Text></Pressable>
+      {descriptor.canEdit ? <Pressable accessibilityRole="button" accessibilityLabel={tr('media.editTimedCaptions')} onPress={() => { setTrack(null); setReviewingDraft(false); setEditing(true); }} style={styles.button}><Text style={styles.text}>{tr('media.editCaptions')}</Text></Pressable> : null}
+      {descriptor.canEdit ? <Pressable accessibilityRole="button" accessibilityLabel={tr('media.reviewGeneratedCaptionDraft')} onPress={() => { setTrack(null); setReviewingDraft(true); setEditing(true); }} style={styles.button}><Text style={styles.text}>{tr('media.reviewAsrDraft')}</Text></Pressable> : null}
+      {descriptor.canEdit ? <Pressable accessibilityRole="button" accessibilityLabel={tr('media.manageLocalTranscription')} onPress={() => { setTrack(null); setEditing(false); setRequestingAsr(true); }} style={styles.button}><Text style={styles.text}>{tr('media.generateCaptions')}</Text></Pressable> : null}
+      {descriptor.canEdit ? <Pressable accessibilityRole="button" accessibilityLabel={tr('media.manageSubtitleTranslation')} onPress={() => { setTrack(null); setEditing(false); setRequestingAsr(false); setTranslating(true); }} style={styles.button}><Text style={styles.text}>{tr('media.translateCaptions')}</Text></Pressable> : null}
+      {shown && track ? <Pressable accessibilityRole="button" accessibilityLabel={tr('media.useOriginalCaptions')} accessibilityState={{ selected: languageOverride === null, busy }} onPress={() => setLanguageOverride(null)} style={styles.button}><Text style={styles.text}>{tr('media.original')}</Text></Pressable> : null}
+      {shown && track && (track.availableLanguages?.length ?? 0) > 1 ? <Pressable accessibilityRole="button" accessibilityLabel={tr('media.captionLanguageChangeLanguage', { language: track.language ?? '' })} onPress={() => {
         const languages = track.availableLanguages!;
         setLanguageOverride(languages[(languages.indexOf(track.language ?? '') + 1) % languages.length]);
       }} style={styles.button}><Text style={styles.text}>{track.language}</Text></Pressable> : null}
-      {shown && track?.aiLabel ? <Text style={styles.message}>{track.aiLabel}</Text> : null}
+      {shown && track?.aiLabel ? <Text style={styles.message}>{codeText(track.aiLabel)}</Text> : null}
       {message && (shown || editing) ? <Text accessibilityRole="alert" style={styles.message}>{message}</Text> : null}
-      {trackFailed && (shown || editing) ? <Pressable accessibilityRole="button" accessibilityLabel="Retry captions" onPress={retry} style={styles.button}><Text style={styles.text}>Retry captions</Text></Pressable> : null}
+      {trackFailed && (shown || editing) ? <Pressable accessibilityRole="button" accessibilityLabel={tr('media.retryCaptions')} onPress={retry} style={styles.button}><Text style={styles.text}>{tr('media.retryCaptions')}</Text></Pressable> : null}
     </View>
     {editing && track ? <CaptionAuthoringSheet key={`${descriptor.assetId}:${descriptor.version}:${track.revisionKey}`} source={{ ...descriptor, revisionKey: track.revisionKey }} initialVtt={track.vtt} initialLanguage={track.language} draftId={track.draftId} onClose={() => setEditing(false)} onSaved={(result) => {
       setEditing(false);
       setTrack(null);
       setDescriptor({ ...descriptor, version: result.version, revisionKey: result.revisionKey });
-      setMessage(result.cleanupPending ? 'Caption access updated. Storage cleanup needs retry.' : 'Captions saved.');
+      setMessage(result.cleanupPending ? tr('media.captionAccessUpdatedStorageCleanupNeeds') : tr('media.captionsSaved'));
       onSourceChanged?.();
     }} /> : null}
     {requestingAsr ? <CaptionAsrSheet source={descriptor} onClose={() => setRequestingAsr(false)} onRevoked={() => { setTrack(null); setReviewingDraft(false); setEditing(false); setRefresh((value) => value + 1); onSourceChanged?.(); }} /> : null}
     {translating ? <CaptionTranslationSheet source={descriptor} onClose={() => setTranslating(false)} onPublished={(result) => {
       setTranslating(false); setTrack(null); setDescriptor({ ...descriptor, version: result.version, revisionKey: result.revisionKey });
-      setMessage(result.cleanupPending ? 'Translation published. Draft cleanup needs retry.' : 'Translation published. Original captions preserved.');
+      setMessage(result.cleanupPending ? tr('media.translationPublishedDraftCleanupNeeds') : tr('media.translationPublishedOriginalCaptions'));
       onSourceChanged?.();
     }} onRevoked={() => { setTrack(null); setRefresh((value) => value + 1); onSourceChanged?.(); }} /> : null}
   </>;
 }
 
 const styles = StyleSheet.create({
-  controls: { position: 'absolute', top: 12, left: 12, gap: 8, maxWidth: '80%' },
+  controls: { position: 'absolute', top: 12, start: 12, gap: 8, maxWidth: '80%' },
   button: { minHeight: 44, minWidth: 44, justifyContent: 'center', backgroundColor: '#111', borderRadius: 6, padding: 10, alignSelf: 'flex-start' },
   text: { color: '#fff', fontSize: 14 },
   message: { color: '#fff', backgroundColor: '#111', padding: 8, fontSize: 14 },

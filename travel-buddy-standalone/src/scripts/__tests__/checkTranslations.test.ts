@@ -120,6 +120,7 @@ describe('what counts as a text in the code', () => {
     assert.deepEqual(found("<Text>{`Seen by ${all ? 'everyone' : 'your crew'}`}</Text>"), ['Seen by {}', 'everyone', 'your crew']);
     assert.deepEqual(found("<Text>{`${city} · ${mood ?? 'Quiet'}`}</Text>"), ['Quiet']);
     assert.deepEqual(found("return `${time}, ${late ? 'leave by now' : ''}`;"), ['leave by now']);
+    assert.deepEqual(found("<Button label={(paid ? 'Use my ' + mode : 'Use my walk from ') + place + ' now'} />"), ['{} now', 'Use my {}', 'Use my walk from ']);
     assert.deepEqual(found("const MOOD = { q: 'Quiet', b: 'Busy' };"), ['Quiet', 'Busy']);
     assert.deepEqual(found("const place = { neighborhood: 'Only the name of the area is shown' };"), ['Only the name of the area is shown']);
   });

@@ -36,7 +36,7 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, ActivityIndicator, TextInput } from 'react-native';
-import { Users, UserPlus, LogOut, AlertTriangle, RefreshCw } from 'lucide-react-native';
+import { Users, UserPlus, AlertTriangle, RefreshCw } from 'lucide-react-native'; import { LogOut } from '../icons/directional.tsx';
 import { CREW_EACH_CHECKS_OWN, MEETING_POINT_PLACE_NEEDED, MEETING_POINT_PLACE_OPTIONS, crewOwnGateNote } from './layoverEnvelopeFacts.ts'; import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { fmtClock } from './layoverFormat.ts';
 import {
@@ -47,7 +47,7 @@ import {
   type CrewActionOutcome,
   type CrewInfeasibilityReason,
   type CrewState,
-} from '../../services/layover.ts';
+} from '../../services/layover.ts'; import { tr } from '../../i18n/index.ts'; import { trx } from '../../i18n/rich.ts';
 
 /**
  * The server's reason codes, in a traveller's words.
@@ -58,15 +58,15 @@ import {
  * fault.
  */
 const REASON_TEXT: Record<CrewInfeasibilityReason, string> = {
-  no_members: 'This crew has nobody in it yet.',
+  no_members: tr('layover.thisCrewHasNobodyYet'),
   member_without_certified_feasibility:
-    'One crewmate’s layover could not be certified, so the shared deadline is not settled.',
-  member_unassigned: 'Someone in this crew is not on the plan.',
-  member_assigned_twice: 'Someone in this crew is on the plan twice.',
-  unknown_member_in_branch: 'The plan names someone who is not in the crew.',
-  empty_branch: 'Part of the plan has nobody doing it.',
-  plan_exceeds_usable_minutes: 'The plan needs more time than the tightest crewmate has.',
-  plan_ends_after_shared_return: 'The plan would finish after the crew has to be back.', landside_closed_for_member: 'The plan leaves the airport, and a crewmate may not — their layover does not allow it.',
+    tr('layover.oneCrewmatesLayoverCouldNotCertified'),
+  member_unassigned: tr('layover.someoneCrewNotPlan'),
+  member_assigned_twice: tr('layover.someoneCrewPlanTwice'),
+  unknown_member_in_branch: tr('layover.thePlanNamesSomeoneWhoNotCrew'),
+  empty_branch: tr('layover.partPlanHasNobodyDoing'),
+  plan_exceeds_usable_minutes: tr('layover.thePlanNeedsMoreTimeThanTightest'),
+  plan_ends_after_shared_return: tr('layover.thePlanWouldFinishAfterCrewHas'), landside_closed_for_member: tr('layover.thePlanLeavesAirportCrewmateMayNot'),
 };
 
 interface Props {
@@ -133,15 +133,15 @@ export function LayoverCrewSection({ sessionId, timezone, refreshKey = 0 }: Prop
     return (
       <View style={styles.card}>
         <Header />
-        <Text style={styles.body}>Your crew could not be loaded.</Text>
+        <Text style={styles.body}>{tr('layover.yourCrewCouldNotLoaded')}</Text>
         <Pressable
           onPress={() => { setLoad({ kind: 'loading' }); void refresh(); }}
           accessibilityRole="button"
-          accessibilityLabel="Retry loading your crew"
+          accessibilityLabel={tr('layover.retryLoadingYourCrew')}
           style={styles.retry}
         >
           <RefreshCw size={13} color={color.deep} />
-          <Text style={styles.retryText}>Try again</Text>
+          <Text style={styles.retryText}>{tr('common.tryAgain')}</Text>
         </Pressable>
       </View>
     );
@@ -157,26 +157,26 @@ export function LayoverCrewSection({ sessionId, timezone, refreshKey = 0 }: Prop
         <Header />
         <Text style={styles.crewTitle}>{crew.title}</Text>
         {crew.meetingPointLabel ? (
-          <Text style={styles.meetingPoint}>Meeting at {crew.meetingPointLabel}</Text>
+          <Text style={styles.meetingPoint}>{tr('layover.meetingAt', { meetingPointLabel: crew.meetingPointLabel })}</Text>
         ) : null}
 
         {/* §14.1. The shared deadline, certified, or an honest refusal. */}
         <View style={styles.deadlineBlock}>
           {solution.sharedReturnBy ? (
             <>
-              <Text style={styles.deadlineLabel}>Everyone must be back by</Text>
+              <Text style={styles.deadlineLabel}>{tr('layover.everyoneMustBack')}</Text>
               <Text style={styles.deadline}>{fmtClock(solution.sharedReturnBy, timezone)}</Text>
               <Text style={styles.deadlineNote}>
-                The earliest deadline in the crew, so it is everyone&rsquo;s.{' '}<Text testID="layover-crew-not-a-clearance">{CREW_EACH_CHECKS_OWN}</Text>{crewOwnGateNote(state.yourLandside) ? <Text testID={`layover-crew-own-gate-${state.yourLandside}`}>{' '}{crewOwnGateNote(state.yourLandside)}</Text> : null}
+                {trx('layover.theEarliestDeadlineCrewSoEveryones', { crewEachChecksOwn: <Text testID="layover-crew-not-a-clearance">{CREW_EACH_CHECKS_OWN}</Text>, text: crewOwnGateNote(state.yourLandside) ? <Text testID={`layover-crew-own-gate-${state.yourLandside}`}>{' '}{crewOwnGateNote(state.yourLandside)}</Text> : null })}
               </Text>
             </>
           ) : (
             <>
-              <Text style={styles.deadlineLabel}>Shared deadline</Text>
-              <Text style={styles.deadlineAbsent}>Not certified</Text>
+              <Text style={styles.deadlineLabel}>{tr('layover.sharedDeadline')}</Text>
+              <Text style={styles.deadlineAbsent}>{tr('layover.notCertified')}</Text>
               <Text style={styles.deadlineNote}>
-                A crewmate&rsquo;s layover could not be certified. We will not show a
-                deadline that could be later than the real one.
+                {tr('layover.aCrewmatesLayoverCouldNotCertifiedWe')
+}
               </Text>
             </>
           )}
@@ -194,13 +194,13 @@ export function LayoverCrewSection({ sessionId, timezone, refreshKey = 0 }: Prop
         ) : null}
 
         <Text style={styles.memberHeading}>
-          {crew.memberCount === 1 ? 'Just you so far' : `${crew.memberCount} travellers`}
+          {tr('layover.travellers2', { count: crew.memberCount })}
         </Text>
         {members.length > 0 ? (
           <View style={styles.memberList}>
             {members.map((m) => (
               <Text key={m.id} style={styles.memberName}>
-                {m.name ?? (m.handle ? `@${m.handle}` : 'A traveller')}
+                {m.name ?? (m.handle ? `@${m.handle}` : tr('layover.aTraveller'))}
               </Text>
             ))}
           </View>
@@ -209,31 +209,31 @@ export function LayoverCrewSection({ sessionId, timezone, refreshKey = 0 }: Prop
           // NOT hidden from the count. See the header: these people bind the
           // shared deadline whether or not you can see a card for them.
           <Text style={styles.hiddenNote}>
-            {hidden === 1 ? '1 crewmate is' : `${hidden} crewmates are`} not showing a profile.
+            {tr('layover.crewmatesNotShowingProfile', { count: hidden })}
           </Text>
         ) : null}
         {state.degraded ? (
-          <Text style={styles.hiddenNote}>Some crewmate details could not be loaded.</Text>
+          <Text style={styles.hiddenNote}>{tr('layover.someCrewmateDetailsCouldNotLoaded')}</Text>
         ) : null}
 
         <Pressable
           onPress={() => { void apply('leave', () => leaveLayoverCrew(sessionId)); }}
           disabled={busy !== null}
           accessibilityRole="button"
-          accessibilityLabel={crew.youAreOwner ? 'Disband this crew' : 'Leave this crew'}
+          accessibilityLabel={crew.youAreOwner ? tr('layover.disbandThisCrew') : tr('layover.leaveThisCrew')}
           accessibilityState={{ disabled: busy !== null, busy: busy === 'leave' }}
           style={styles.secondaryBtn}
         >
           {busy === 'leave'
             ? <ActivityIndicator size="small" color={color.deep} />
             : <><LogOut size={13} color={color.deep} /><Text style={styles.secondaryBtnText}>
-                {crew.youAreOwner ? 'Disband crew' : 'Leave crew'}
+                {crew.youAreOwner ? tr('layover.disbandCrew') : tr('layover.leaveCrew')}
               </Text></>}
         </Pressable>
         {crew.youAreOwner ? (
           <Text style={styles.footnote}>
-            Disbanding closes the crew for everyone — a crew outliving the layover that
-            made it would be certified against a deadline that has passed.
+            {tr('layover.disbandingClosesCrewEveryoneCrewOutliving')
+}
           </Text>
         ) : null}
         {notice ? <Text style={styles.notice}>{notice}</Text> : null}
@@ -250,12 +250,12 @@ export function LayoverCrewSection({ sessionId, timezone, refreshKey = 0 }: Prop
       <Header />
       {state.city ? (
         <Text style={styles.subhead}>
-          Meet other travellers on a layover in {state.city}.{' '}
-          <Text testID="layover-crew-roster-not-a-clearance">{CREW_EACH_CHECKS_OWN}</Text>
+          {trx('layover.meetOtherTravellersLayover', { city: state.city, crewEachChecksOwn: <Text testID="layover-crew-roster-not-a-clearance">{CREW_EACH_CHECKS_OWN}</Text> })
+}
         </Text>
       ) : (
         <Text style={styles.subhead}>
-          We do not know which city this layover is in yet, so there is no crew to join.
+          {tr('layover.weDoNotKnowWhichCityLayover')}
         </Text>
       )}
 
@@ -273,13 +273,13 @@ export function LayoverCrewSection({ sessionId, timezone, refreshKey = 0 }: Prop
                 onPress={() => { void apply(`join:${c.id}`, () => joinLayoverCrew(sessionId, c.id)); }}
                 disabled={busy !== null}
                 accessibilityRole="button"
-                accessibilityLabel={`Join crew ${c.title}`}
+                accessibilityLabel={tr('layover.joinCrew', { title: c.title })}
                 accessibilityState={{ disabled: busy !== null, busy: busy === `join:${c.id}` }}
                 style={styles.joinBtn}
               >
                 {busy === `join:${c.id}`
                   ? <ActivityIndicator size="small" color={color.onInk} />
-                  : <Text style={styles.joinBtnText}>Join</Text>}
+                  : <Text style={styles.joinBtnText}>{tr('common.join')}</Text>}
               </Pressable>
             </View>
           ))}
@@ -295,11 +295,11 @@ export function LayoverCrewSection({ sessionId, timezone, refreshKey = 0 }: Prop
          * gate just refused.
          */
         <Text style={styles.body}>
-          Your layover does not leave room to go and meet a crew in the city right now, so
-          none is being offered. This changes with your return deadline.
+          {tr('layover.yourLayoverDoesNotLeaveRoomGo')
+}
         </Text>
       ) : state.city ? (
-        <Text style={styles.body}>No crews here yet. Start one.</Text>
+        <Text style={styles.body}>{tr('layover.noCrewsHereYetStartOne')}</Text>
       ) : null}
 
       {state.city ? (
@@ -308,19 +308,19 @@ export function LayoverCrewSection({ sessionId, timezone, refreshKey = 0 }: Prop
             <TextInput
               value={title}
               onChangeText={setTitle}
-              placeholder="What are you doing? e.g. Ramen in the old town"
+              placeholder={tr('layover.whatDoingEGRamenOldTown')}
               placeholderTextColor={color.faint}
               maxLength={120}
-              accessibilityLabel="Crew title"
+              accessibilityLabel={tr('layover.crewTitle')}
               style={styles.input}
             />
             <TextInput
               value={meetingPoint}
               onChangeText={setMeetingPoint}
-              placeholder="Where to meet (optional) — e.g. Terminal 2 food court"
+              placeholder={tr('layover.whereMeetOptionalEGTerminal2')}
               placeholderTextColor={color.faint}
               maxLength={200}
-              accessibilityLabel="Meeting point"
+              accessibilityLabel={tr('layover.meetingPoint')}
               style={styles.input}
             />
             {/* A typed meeting point is free text the server cannot classify, so
@@ -328,7 +328,7 @@ export function LayoverCrewSection({ sessionId, timezone, refreshKey = 0 }: Prop
                 with NOTHING pre-selected: "in the city" is the one answer the
                 server checks against this traveller's own landside gate. */}
             {meetingPoint.trim() ? (
-              <View style={styles.composerActions} accessibilityRole="radiogroup" accessibilityLabel="Where is the meeting point?">
+              <View style={styles.composerActions} accessibilityRole="radiogroup" accessibilityLabel={tr('layover.whereMeetingPoint')}>
                 {MEETING_POINT_PLACE_OPTIONS.map((opt) => (
                   <Pressable
                     key={String(opt.insideAirport)}
@@ -351,14 +351,14 @@ export function LayoverCrewSection({ sessionId, timezone, refreshKey = 0 }: Prop
               <Pressable
                 onPress={() => { setComposing(false); setNotice(null); }}
                 accessibilityRole="button"
-                accessibilityLabel="Cancel"
+                accessibilityLabel={tr('common.cancel')}
                 style={styles.secondaryBtn}
               >
-                <Text style={styles.secondaryBtnText}>Cancel</Text>
+                <Text style={styles.secondaryBtnText}>{tr('common.cancel')}</Text>
               </Pressable>
               <Pressable
                 onPress={() => {
-                  if (!title.trim()) { setNotice('Give your crew a name first.'); return; }
+                  if (!title.trim()) { setNotice(tr('layover.giveCrewNameFirst')); return; }
                   const point = meetingPoint.trim() || null;
                   if (point && meetingPointInside === null) { setNotice(MEETING_POINT_PLACE_NEEDED); return; }
                   void apply('create', () => createLayoverCrew(sessionId, {
@@ -370,13 +370,13 @@ export function LayoverCrewSection({ sessionId, timezone, refreshKey = 0 }: Prop
                 }}
                 disabled={busy !== null}
                 accessibilityRole="button"
-                accessibilityLabel="Create crew"
+                accessibilityLabel={tr('layover.createCrew')}
                 accessibilityState={{ disabled: busy !== null, busy: busy === 'create' }}
                 style={styles.primaryBtn}
               >
                 {busy === 'create'
                   ? <ActivityIndicator size="small" color={color.onInk} />
-                  : <Text style={styles.primaryBtnText}>Create crew</Text>}
+                  : <Text style={styles.primaryBtnText}>{tr('layover.createCrew')}</Text>}
               </Pressable>
             </View>
           </View>
@@ -384,11 +384,11 @@ export function LayoverCrewSection({ sessionId, timezone, refreshKey = 0 }: Prop
           <Pressable
             onPress={() => { setComposing(true); setNotice(null); }}
             accessibilityRole="button"
-            accessibilityLabel="Start a crew"
+            accessibilityLabel={tr('layover.startACrew')}
             style={styles.secondaryBtn}
           >
             <UserPlus size={13} color={color.deep} />
-            <Text style={styles.secondaryBtnText}>Start a crew</Text>
+            <Text style={styles.secondaryBtnText}>{tr('layover.startACrew')}</Text>
           </Pressable>
         )
       ) : null}
@@ -402,7 +402,7 @@ function Header() {
   return (
     <View style={styles.headerRow}>
       <Users size={15} color={color.deep} />
-      <Text style={styles.heading}>Layover crew</Text>
+      <Text style={styles.heading}>{tr('layover.layoverCrew')}</Text>
     </View>
   );
 }

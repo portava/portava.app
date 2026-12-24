@@ -18,7 +18,7 @@ import { getServiceClient } from "../lib/supabase.js"; import type { SupabaseCli
 import { logger } from "../lib/logger.js";
 import { sendPushWithRetry } from "../lib/pushWithRetry.js";
 import { nameVisibilitySet, nameVisibleFor } from "../lib/publicIdentity.js"; import { availabilityWithheldOwners } from "../services/telegraph/availabilityInvisibility.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js"; // lead rulings P-T1 / P-T6 on the crew and circle availability lists
-import { truncateDisplayName } from "../lib/displayName.js";
+import { truncateDisplayName } from "../lib/displayName.js"; import { noticeDate } from "../services/notifications/noticeLanguage.js"; import { tr, type ServerLocale } from "../i18n/index.js";
 import { isFlagEnabled } from "../lib/featureFlags.js";
 import { emitAvailabilityStarted } from "../lib/telegraphEvents.js";
 import {
@@ -466,12 +466,12 @@ export async function sendAvailabilityNudges(
 
   const senderHandle = (senderProfile as any)?.handle as string | null;
   const senderName = truncateDisplayName(senderNameAllowed
-    ? ((senderProfile as any)?.name ?? (senderHandle ? `@${senderHandle}` : "A trip member"))
-    : (senderHandle ? `@${senderHandle}` : "A trip member"));
+    ? ((senderProfile as any)?.name ?? (senderHandle ? `@${senderHandle}` : ""))
+    : (senderHandle ? `@${senderHandle}` : ""));
 
   const tripTitle = (tripRow as any)?.title ?? "your trip";
 
-  const dateLabel = new Date(nudgeDate + "T12:00:00Z").toLocaleDateString("en-US", {
+  const dateLabel = (l: ServerLocale) => noticeDate(l, nudgeDate + "T12:00:00Z", {
     weekday: "short",
     month: "short",
     day: "numeric",
@@ -483,8 +483,8 @@ export async function sendAvailabilityNudges(
   }));
 
   await sendPushWithRetry(sc, recipients, {
-    title: "Availability update 📅",
-    body: `${senderName} is free ${dateLabel} — are you?`,
+    title: (l) => tr(l, "tripNotices.availabilityTitle"),
+    body: (l) => tr(l, "tripNotices.availabilityBody", { actor: senderName || tr(l, "tripNotices.aTripMemberFirst"), date: dateLabel(l) }),
     data: { screen: "availability", tripId, tripTitle },
   });
 }

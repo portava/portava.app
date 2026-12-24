@@ -33,7 +33,7 @@ import type {
   WallProjection,
   WallResponse,
 } from '../types/wallProjection.ts';
-import type { LiveForYouItem } from '../types/liveForYou.ts';
+import type { LiveForYouItem } from '../types/liveForYou.ts'; import { tr } from '../../../i18n/index.ts';
 
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -151,15 +151,15 @@ export async function fetchWall(opts: FetchWallOptions): Promise<FetchWallResult
         return { ok: false, error: code };
       }
       const body = (await res.json()) as Partial<WallResponse>;
-      if (!body || !Array.isArray(body.items) || !Array.isArray(body.liveForYou)) return { ok: false, error: 'Unreadable Wall response' };
+      if (!body || !Array.isArray(body.items) || !Array.isArray(body.liveForYou)) return { ok: false, error: tr('posts.unreadableWallResponse') };
       const data = normalizeWallResponse(opts.mode, body);
       return { ok: true, data, degraded: Boolean(data.degraded?.length) };
     } catch (err: any) {
       if (err?.name === 'AbortError') return { ok: false, error: 'aborted' };
-      return { ok: false, error: err?.message ?? 'Network error' };
+      return { ok: false, error: err?.message ?? tr('common.networkError') };
     }
 
-  }, { signal: opts.signal }).catch((e: unknown): FetchWallResult => { return { ok: false, error: e instanceof Error ? e.message : 'Network error' }; });
+  }, { signal: opts.signal }).catch((e: unknown): FetchWallResult => { return { ok: false, error: e instanceof Error ? e.message : tr('common.networkError') }; });
 }
 
 // ── GET /wall/live ───────────────────────────────────────────────────────────
@@ -189,7 +189,7 @@ export async function fetchLiveForYou(opts: {
         return { ok: false, error: code };
       }
       const body = (await res.json()) as { liveForYou?: LiveForYouItem[] };
-      if (!Array.isArray(body?.liveForYou)) return { ok: false, error: 'Unreadable live response' };
+      if (!Array.isArray(body?.liveForYou)) return { ok: false, error: tr('posts.unreadableLiveResponse') };
       return {
         ok: true,
         liveForYou: Array.isArray(body.liveForYou) ? body.liveForYou : [],
@@ -197,10 +197,10 @@ export async function fetchLiveForYou(opts: {
       };
     } catch (err: any) {
       if (err?.name === 'AbortError') return { ok: false, error: 'aborted' };
-      return { ok: false, error: err?.message ?? 'Network error' };
+      return { ok: false, error: err?.message ?? tr('common.networkError') };
     }
 
-  }, { signal: opts.signal }).catch((e: unknown): FetchLiveResult => { return { ok: false, error: e instanceof Error ? e.message : 'Network error' }; });
+  }, { signal: opts.signal }).catch((e: unknown): FetchLiveResult => { return { ok: false, error: e instanceof Error ? e.message : tr('common.networkError') }; });
 }
 
 // ── GET /wall/quick-media (spec §18) ─────────────────────────────────────────
@@ -235,7 +235,7 @@ export async function fetchQuickMedia(opts: {
         return { ok: false, error: code };
       }
       const body = (await res.json()) as { items?: QuickMediaItem[] };
-      if (!Array.isArray(body?.items)) return { ok: false, error: 'Unreadable media response' };
+      if (!Array.isArray(body?.items)) return { ok: false, error: tr('posts.unreadableMediaResponse') };
       return {
         ok: true,
         items: Array.isArray(body.items) ? body.items : [],
@@ -243,10 +243,10 @@ export async function fetchQuickMedia(opts: {
       };
     } catch (err: any) {
       if (err?.name === 'AbortError') return { ok: false, error: 'aborted' };
-      return { ok: false, error: err?.message ?? 'Network error' };
+      return { ok: false, error: err?.message ?? tr('common.networkError') };
     }
 
-  }, { signal: opts.signal }).catch((e: unknown): FetchQuickMediaResult => { return { ok: false, error: e instanceof Error ? e.message : 'Network error' }; });
+  }, { signal: opts.signal }).catch((e: unknown): FetchQuickMediaResult => { return { ok: false, error: e instanceof Error ? e.message : tr('common.networkError') }; });
 }
 
 // ── POST /wall/session-intent ────────────────────────────────────────────────
@@ -273,10 +273,10 @@ export async function setSessionIntent(text: string): Promise<SessionIntentResul
       if (!body.sessionIntent) return { ok: false, error: 'malformed_response' };
       return { ok: true, sessionIntent: body.sessionIntent, resolution: readIntentResolution(body.intentResolution) }; // W71
     } catch (err: any) {
-      return { ok: false, error: err?.message ?? 'Network error' };
+      return { ok: false, error: err?.message ?? tr('common.networkError') };
     }
 
-  }).catch((e: unknown): SessionIntentResult => { return { ok: false, error: e instanceof Error ? e.message : 'Network error' }; });
+  }).catch((e: unknown): SessionIntentResult => { return { ok: false, error: e instanceof Error ? e.message : tr('common.networkError') }; });
 }
 
 // ── DELETE /wall/session-intent ──────────────────────────────────────────────
@@ -294,7 +294,7 @@ export async function clearSessionIntent(): Promise<{ ok: boolean; error?: strin
     if (!res.ok) return { ok: false, error: await readErrorCode(res) };
     return { ok: true };
   } catch (err: any) {
-    return { ok: false, error: err?.message ?? 'Network error' };
+    return { ok: false, error: err?.message ?? tr('common.networkError') };
   }
 }
 
@@ -382,7 +382,7 @@ export async function revalidateCachedObjects(
       : [];
     return { ok: true, eligibleObjectIds: eligible };
   } catch (err: any) {
-    return { ok: false, error: err?.message ?? 'Network error' };
+    return { ok: false, error: err?.message ?? tr('common.networkError') };
   }
 }
 

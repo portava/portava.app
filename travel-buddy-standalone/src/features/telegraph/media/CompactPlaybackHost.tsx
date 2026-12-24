@@ -58,7 +58,7 @@ import {
   stopReasonForBlocks,
   stopReasonForEvent,
   subscribeCompactPlayback,
-} from './compactPlaybackStore.ts';
+} from './compactPlaybackStore.ts'; import { tr } from '../../../i18n/index.ts';
 
 /** Docked size: 16:9, small enough to leave the thread readable. */
 export const COMPACT_WIDTH = 176;
@@ -198,7 +198,7 @@ export function CompactPlaybackHost() {
             key={`pending-${sessionKey}`}
             testID="compact-playback-authorizing"
             color="#fff"
-            accessibilityLabel="Checking you can still play this video"
+            accessibilityLabel={tr('telegraph.checkingCanStillPlayVideo')}
           />
         )}
         {expanded ? (
@@ -207,7 +207,7 @@ export function CompactPlaybackHost() {
               style={s.roundButton}
               onPress={() => minimizePlayback(sessionKey)}
               accessibilityRole="button"
-              accessibilityLabel="Minimize video"
+              accessibilityLabel={tr('telegraph.minimizeVideo')}
               hitSlop={12}
             >
               <Minimize2 size={20} color="#fff" />
@@ -216,7 +216,7 @@ export function CompactPlaybackHost() {
               style={s.roundButton}
               onPress={() => stopPlayback('user', sessionKey)}
               accessibilityRole="button"
-              accessibilityLabel="Stop video"
+              accessibilityLabel={tr('telegraph.stopVideo')}
               hitSlop={12}
             >
               <X size={22} color="#fff" />
@@ -228,7 +228,7 @@ export function CompactPlaybackHost() {
               style={StyleSheet.absoluteFill}
               onPress={() => expandPlayback(sessionKey)}
               accessibilityRole="button"
-              accessibilityLabel="Expand video"
+              accessibilityLabel={tr('telegraph.expandVideo')}
             >
               <View style={s.expandBadge} pointerEvents="none">
                 <Maximize2 size={14} color="#fff" />
@@ -238,7 +238,7 @@ export function CompactPlaybackHost() {
               style={s.dockedStop}
               onPress={() => stopPlayback('user', sessionKey)}
               accessibilityRole="button"
-              accessibilityLabel="Stop video"
+              accessibilityLabel={tr('telegraph.stopVideo')}
               hitSlop={10}
             >
               <X size={14} color="#fff" />
@@ -262,7 +262,7 @@ const s = StyleSheet.create({
   expandedVideo: { width: '100%', height: 340 },
   expandedControls: {
     position: 'absolute',
-    right: 16,
+    end: 16,
     flexDirection: 'row',
     gap: 12,
     zIndex: 10,
@@ -274,7 +274,7 @@ const s = StyleSheet.create({
   },
   dockedFrame: {
     position: 'absolute',
-    right: 12,
+    end: 12,
     width: COMPACT_WIDTH,
     height: COMPACT_HEIGHT,
     borderRadius: 12,
@@ -290,7 +290,7 @@ const s = StyleSheet.create({
   dockedVideo: { width: '100%', height: '100%', borderRadius: 0 },
   expandBadge: {
     position: 'absolute',
-    left: 6,
+    start: 6,
     top: 6,
     padding: 4,
     borderRadius: 10,
@@ -298,7 +298,7 @@ const s = StyleSheet.create({
   },
   dockedStop: {
     position: 'absolute',
-    right: 6,
+    end: 6,
     top: 6,
     padding: 4,
     borderRadius: 10,

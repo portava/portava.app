@@ -15,7 +15,7 @@ import { forThisAccount } from '../../../services/forThisAccount.ts';
 import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts';
 import { getTrip } from '../../../services/trips.ts';
 import type { BookmarkedPlace } from '../../../services/discoveryBookmarks.ts';
-import { isCrewSave } from './tripSavedPlacesSync.ts';
+import { isCrewSave } from './tripSavedPlacesSync.ts'; import { tr } from '../../../i18n/index.ts';
 
 /**
  * Whether this account owns the trip: the trip's own owner, as the server's DELETE decides it,
@@ -52,7 +52,7 @@ export function SavedPlaceRemoveButton({ place, isOwner, isRemoving, remove, sty
 
   const removeNow = () => {
     remove(place).catch(() => {
-      showAlert('Something went wrong', "Couldn't remove this place. Please try again.");
+      showAlert(tr('common.somethingWentWrong'), tr('itinerary.couldntRemovePlacePleaseTryAgain'));
     });
   };
   const onPress = () => {
@@ -60,11 +60,11 @@ export function SavedPlaceRemoveButton({ place, isOwner, isRemoving, remove, sty
     if (isRemoving(place)) return;
     if (!crew) { removeNow(); return; }
     showAlert(
-      "Remove a crewmate's save?",
-      `A crewmate saved ${place.name} to this trip. If you remove it, their save is deleted.`,
+      tr('itinerary.removeACrewmatesSave'),
+      tr('itinerary.aCrewmateSavedTripIfRemoveTheir', { name: place.name }),
       [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Remove', style: 'destructive', onPress: forThisAccount(removeNow) },
+        { text: tr('common.cancel'), style: 'cancel' },
+        { text: tr('common.remove'), style: 'destructive', onPress: forThisAccount(removeNow) },
       ],
     );
   };
@@ -77,7 +77,7 @@ export function SavedPlaceRemoveButton({ place, isOwner, isRemoving, remove, sty
       onPress={onPress}
       disabled={busy}
       accessibilityState={{ disabled: busy, busy }}
-      accessibilityLabel={busy ? `Still removing a save of ${place.name}` : crew ? `Remove ${place.name}, saved by a crewmate` : `Remove ${place.name} from saved places`}
+      accessibilityLabel={busy ? tr('itinerary.stillRemovingSave', { name: place.name }) : crew ? tr('itinerary.removeSavedCrewmate', { name: place.name }) : tr('itinerary.removeFromSavedPlaces', { name: place.name })}
     >
       {busy ? <ActivityIndicator size="small" color={color.mute} /> : <X size={13} color={color.mute} />}
     </Pressable>

@@ -1,0 +1,63 @@
+/** Rent a Buddy notices. The reader is the traveler or the Buddy, as each entry says; no notice names the other person. */
+export const bookings = {
+  // To the Buddy
+  requestedTitle: "New booking request",
+  requestedBody: "You have a new booking request. Tap to review and accept.",
+  appointmentConfirmedTitle: "Appointment confirmed",
+  appointmentConfirmedBody: "The traveler confirmed the agreed offer. View the meeting details.",
+  cancelledByTravelerTitle: "Booking cancelled",
+  cancelledByTravelerBody: "The traveler has cancelled this booking.",
+  marketRequestTitle: "New buddy request in {city}",
+  marketRequestBody: "A traveler is looking for a {category} buddy in {city}. Open the app to send an offer.",
+  // What kind of Buddy: these stand in {category}.
+  category_arrival: "arrival",
+  category_city: "city",
+  category_nightlife: "nightlife",
+  category_language: "language",
+  category_content: "content",
+  category_food: "food",
+  category_nature: "nature",
+  category_culture: "culture",
+  category_adventure: "adventure",
+  category_shopping: "shopping",
+  category_wellness: "wellness",
+  category_layover: "layover",
+  category_other: "other",
+
+  // To the traveler
+  offerAcceptedTitle: "Your Buddy accepted the offer",
+  offerAcceptedBody: "Review the offer and confirm your appointment.",
+  handoffTitle: "Review a Buddy handoff",
+  handoffBody: "Open your booking to review the proposed change to your appointment.",
+  acceptedTitle: "Booking confirmed!",
+  acceptedBody: "Your Buddy accepted your request. Your booking is now confirmed.",
+  declinedTitle: "Booking declined",
+  declinedBody: "Your Buddy was unable to accept this request. Try searching for another Buddy.",
+  cancelledByBuddyTitle: "Booking cancelled by Buddy",
+  cancelledByBuddyBody: "Your Buddy has cancelled this booking. We apologise for the inconvenience.",
+  expiredTitle: "Booking request expired",
+  expiredBody: "Your booking request was not accepted in time and has expired.",
+  pendingConfirmationTitle: "Confirm your booking",
+  pendingConfirmationBody: "Please confirm or dispute your completed booking.",
+  slotTitle: "Check your requested Buddy time",
+  slotBody: "Open the appointment to review current availability and terms.",
+
+  // To either
+  completedTitle: "Booking completed",
+  completedBody: "Your booking is now complete. We hope you had a great time!",
+  disputeTitle: "Dispute opened",
+  disputeBody: "A dispute has been raised on your booking. Our team will review within 24 hours.",
+  noShowTitle: "No-show reported",
+  noShowBody: "A no-show has been reported on your booking.",
+  changeTitle: "Change request",
+  changeBody: "A change has been proposed for your booking. Tap to review.",
+  changeAcceptedTitle: "Change request accepted",
+  changeAcceptedBody: "Your proposed booking change has been accepted.",
+  changeDeclinedTitle: "Change request declined",
+  changeDeclinedBody: "Your proposed booking change was not accepted.",
+
+  // To administrators
+  offAppTitle: "A Buddy to review",
+  offAppBody: { other: "{count} messages of a Buddy ask to pay or talk outside the app. Please decide in Safety Flags." },
+  offAppBodySeveral: "Several messages of a Buddy ask to pay or talk outside the app. Please decide in Safety Flags.",
+} as const;

@@ -10,7 +10,7 @@ import { useHighlightRingState } from '../hooks/useHighlightRingState.ts';
 import { UserAvatarButton } from './interaction/UserAvatarButton.tsx';
 import { UserNameButton } from './interaction/UserNameButton.tsx';
 import { UserOverflowMenu } from './interaction/UserOverflowMenu.tsx';
-import { primaryIdentityText, secondaryIdentityText } from '../lib/displayIdentity.ts';
+import { primaryIdentityText, secondaryIdentityText } from '../lib/displayIdentity.ts'; import { tr } from '../i18n/index.ts';
 
 function rowSignalIcon(signal: string) {
   const lower = signal.toLowerCase();
@@ -20,13 +20,13 @@ function rowSignalIcon(signal: string) {
   return <PlaneTakeoff size={10} color={color.signal} />;
 }
 
-function RowReasonLines({ reason }: { reason: string }) {
+function RowReasonLines({ reason, signals }: { reason: string; signals?: string[] }) {
   const parts = reason.split(' · ');
   return (
     <View style={styles.reasonMulti}>
       {parts.map((part, i) => (
         <View key={i} style={styles.reasonRow}>
-          {rowSignalIcon(part)}
+          {rowSignalIcon(signals?.[i] ?? part)}
           <Text style={styles.reasonText} numberOfLines={1}>{part}</Text>
         </View>
       ))}
@@ -117,7 +117,7 @@ export function TravelerRow({ user, isOwnProfile = false, onFollowed, onBlockSuc
         size={48}
         ringWidth={2}
         gap={2}
-        accessibilityLabel={user.username ? `Open highlights for ${user.username}` : undefined}
+        accessibilityLabel={user.username ? tr('circle.openHighlightsFor', { username: user.username }) : undefined}
         onPress={ringState?.hasActive ? () => setViewerOpen(true) : undefined}
       >
         <UserAvatarButton
@@ -145,14 +145,14 @@ export function TravelerRow({ user, isOwnProfile = false, onFollowed, onBlockSuc
         {user.isPrivate ? (
           <View style={styles.privateBadge}>
             <Lock size={10} color={color.mute} />
-            <Text style={styles.privateText}>Private</Text>
+            <Text style={styles.privateText}>{tr('common.private')}</Text>
           </View>
         ) : (
           <Text style={styles.followers}>
-            {followerCount === 1 ? '1 follower' : `${followerCount} followers`}
+            {tr('circle.followers2', { count: followerCount })}
           </Text>
         )}
-        {user.reason ? <RowReasonLines reason={user.reason} /> : null}
+        {user.reason ? <RowReasonLines reason={user.reason} signals={user.reasonSignals} /> : null}
       </View>
 
       {!isOwnProfile && user.isPrivate ? (
@@ -160,7 +160,7 @@ export function TravelerRow({ user, isOwnProfile = false, onFollowed, onBlockSuc
         requestSent ? (
           <View style={[styles.followBtn, styles.followingBtn]}>
             <UserCheck size={13} color={color.mute} />
-            <Text style={styles.followingText}>Pending</Text>
+            <Text style={styles.followingText}>{tr('circle.pending')}</Text>
           </View>
         ) : (
           <Pressable
@@ -173,7 +173,7 @@ export function TravelerRow({ user, isOwnProfile = false, onFollowed, onBlockSuc
             ) : (
               <>
                 <UserPlus size={13} color={color.onInk} />
-                <Text style={styles.followText}>Follow</Text>
+                <Text style={styles.followText}>{tr('common.follow')}</Text>
               </>
             )}
           </Pressable>
@@ -189,12 +189,12 @@ export function TravelerRow({ user, isOwnProfile = false, onFollowed, onBlockSuc
           ) : isFollowing ? (
             <>
               <UserCheck size={13} color={color.mute} />
-              <Text style={styles.followingText}>Following</Text>
+              <Text style={styles.followingText}>{tr('common.following')}</Text>
             </>
           ) : (
             <>
               <UserPlus size={13} color={color.onInk} />
-              <Text style={styles.followText}>Follow</Text>
+              <Text style={styles.followText}>{tr('common.follow')}</Text>
             </>
           )}
         </Pressable>

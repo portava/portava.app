@@ -15,7 +15,7 @@ import {
   TRAIL_VISIBILITY_ORDER,
   VISIBILITY_META,
   type Visibility,
-} from '../../lib/intel/contracts.ts';
+} from '../../lib/intel/contracts.ts'; import { tr } from '../../i18n/index.ts';
 
 const ICONS: Record<Visibility, React.ComponentType<{ size?: number; color?: string }>> = {
   private: Lock,
@@ -60,7 +60,7 @@ export function VisibilityPicker({ value, onChange }: VisibilityPickerProps) {
             <View style={{ flex: 1 }}>
               <Text style={styles.label}>
                 {meta.label}
-                {v === 'private' ? <Text style={styles.defaultTag}>  · default</Text> : null}
+                {v === 'private' ? <Text style={styles.defaultTag}>  {'  · '}{tr('intel.default')}</Text> : null}
               </Text>
               <Text style={styles.desc} numberOfLines={2}>{meta.description}</Text>
             </View>

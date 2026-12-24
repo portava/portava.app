@@ -20,7 +20,7 @@ import type { InputContext } from '../types/inputContext.ts';
 import { dictateIntoField } from '../voice/voiceIntake.ts';
 import type { SpeechRecognizerPort } from '../voice/speechRecognizer.ts';
 import { resolveSpeechRecognizer } from '../voice/speechRecognizer.ts';
-import type { VoiceRefusalReason } from '../voice/types.ts';
+import type { VoiceRefusalReason } from '../voice/types.ts'; import { tr } from '../../../i18n/index.ts';
 
 export type DictationState =
   | { phase: 'checking' }
@@ -32,10 +32,10 @@ export type DictationState =
   | { phase: 'error'; message: string };
 
 const REFUSAL_COPY: Record<VoiceRefusalReason, string> = {
-  empty_transcript: 'Didn’t hear anything — try again.',
-  low_confidence: 'Didn’t catch that clearly — try again.',
-  interim_transcript: 'That wasn’t finished — try again.',
-  no_policy: 'Voice input isn’t set up for this field.',
+  empty_transcript: tr('input.didntHearAnythingTryAgain'),
+  low_confidence: tr('input.didntCatchClearlyTryAgain'),
+  interim_transcript: tr('input.thatWasntFinishedTryAgain'),
+  no_policy: tr('input.voiceInputIsntSetUpField'),
 };
 
 export interface UseVoiceDictationOptions {
@@ -64,9 +64,9 @@ export function useVoiceDictation({ fieldId, context, onTranscript, language, re
         if (cancelled) return;
         setState(ok
           ? { phase: 'idle' }
-          : { phase: 'unavailable', message: 'Voice input isn’t available on this build yet — it needs a speech recognizer the app doesn’t include.' });
+          : { phase: 'unavailable', message: tr('input.voiceInputIsntAvailableBuildYetNeeds') });
       },
-      () => { if (!cancelled) setState({ phase: 'unavailable', message: 'Speech recognition isn’t available on this device right now.' }); },
+      () => { if (!cancelled) setState({ phase: 'unavailable', message: tr('input.speechRecognitionIsntAvailableDevice') }); },
     );
     return () => {
       cancelled = true;
@@ -99,13 +99,13 @@ export function useVoiceDictation({ fieldId, context, onTranscript, language, re
     } else if (outcome.state === 'refused') {
       setState({ phase: 'refused', message: REFUSAL_COPY[outcome.reason] });
     } else if (outcome.reason === 'on_device_unavailable') {
-      setState({ phase: 'unavailable', message: outcome.error ?? 'Voice input needs on-device speech recognition here.' });
+      setState({ phase: 'unavailable', message: outcome.error ?? tr('input.voiceInputNeedsDeviceSpeechRecognition') });
     } else if (outcome.reason === 'no_provider') {
-      setState({ phase: 'unavailable', message: outcome.error ?? 'Voice input isn’t available on this build.' });
+      setState({ phase: 'unavailable', message: outcome.error ?? tr('input.voiceInputIsntAvailableBuild') });
     } else if (outcome.reason === 'capture_failed') {
-      setState({ phase: 'refused', message: 'Didn’t hear anything — try again.' });
+      setState({ phase: 'refused', message: tr('input.didntHearAnythingTryAgain') });
     } else {
-      setState({ phase: 'error', message: outcome.error ?? 'Voice input failed. Try again.' });
+      setState({ phase: 'error', message: outcome.error ?? tr('input.voiceInputFailedTryAgain') });
     }
   }, [fieldId, context, language, port, onTranscript]);
 

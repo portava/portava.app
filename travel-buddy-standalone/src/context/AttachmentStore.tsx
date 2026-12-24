@@ -86,7 +86,7 @@ export function useAttachments(): AttachmentContextValue {
       isAttached: () => false,
       listAttachmentsByTarget: () => [],
       listAttachmentsBySource: () => [],
-      createAttachment: async () => { throw new Error('AttachmentProvider missing'); },
+      createAttachment: async () => { throw new Error('AttachmentProvider missing'); }, // i18n-ignore: for developers, the provider is always there
       deleteAttachment: async () => {},
     };
   }

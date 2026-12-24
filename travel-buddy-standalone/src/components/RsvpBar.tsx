@@ -8,7 +8,7 @@
  */
 import React from 'react';
 import { View, Text, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
-import { color, type as t, dot} from '../theme/tokens.ts';
+import { color, type as t, dot} from '../theme/tokens.ts'; import { tr } from '../i18n/index.ts';
 
 const GOING_COLOR   = color.success; // green
 const MAYBE_COLOR   = '#E0A417';     // amber
@@ -46,20 +46,20 @@ export function RsvpBar({ going, maybe, pending, total, style }: RsvpBarProps) {
       </View>
 
       <View style={styles.legend}>
-        <LegendItem dotColor={GOING_COLOR} count={g} label="Going" />
-        <LegendItem dotColor={MAYBE_COLOR} count={m} label="Maybe" />
-        <LegendItem dotColor={PENDING_COLOR} count={p} label="Invited" />
+        <LegendItem dotColor={GOING_COLOR} text={tr('events.goingLegend', { count: g })} />
+        <LegendItem dotColor={MAYBE_COLOR} text={tr('events.maybeLegend', { count: m })} />
+        <LegendItem dotColor={PENDING_COLOR} text={tr('events.invitedLegend', { count: p })} />
       </View>
     </View>
   );
 }
 
-function LegendItem({ dotColor, count, label }: { dotColor: string; count: number; label: string }) {
+function LegendItem({ dotColor, text }: { dotColor: string; text: string }) {
   return (
     <View style={styles.legendItem}>
       <View style={[styles.dot, { backgroundColor: dotColor }]} />
       <Text style={styles.legendText}>
-        {count} {label}
+        {text}
       </Text>
     </View>
   );

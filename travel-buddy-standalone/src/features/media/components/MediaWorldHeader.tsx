@@ -11,7 +11,7 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { Compass, Search } from 'lucide-react-native';
-import { color, space, avatar } from '../../../theme/tokens.ts';
+import { color, space, avatar } from '../../../theme/tokens.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface MediaWorldHeaderProps {
   cityName: string | null;
@@ -25,7 +25,7 @@ export interface MediaWorldHeaderProps {
 
 export function MediaWorldHeader({
   cityName,
-  contextLabel = 'Right Now',
+  contextLabel = tr('map.rightNow'),
   asOfLabel,
   onCompass,
   onSearch,
@@ -33,7 +33,7 @@ export function MediaWorldHeader({
   return (
     <View style={styles.wrap}>
       <View style={styles.textCol}>
-        <Text style={styles.wordmark}>Explore World</Text>
+        <Text style={styles.wordmark}>{tr('map.exploreWorld')}</Text>
         <Text style={styles.subtitle} numberOfLines={1}>
           {cityName ? `${cityName} · ${contextLabel}` : contextLabel}
         </Text>
@@ -41,12 +41,12 @@ export function MediaWorldHeader({
       </View>
       <View style={styles.actions}>
         {onSearch ? (
-          <Pressable style={styles.iconBtn} onPress={onSearch} hitSlop={8} accessibilityRole="button" accessibilityLabel="Search media">
+          <Pressable style={styles.iconBtn} onPress={onSearch} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr('map.searchMedia')}>
             <Search size={20} color={color.onInk} strokeWidth={2} />
           </Pressable>
         ) : null}
         {onCompass ? (
-          <Pressable style={styles.iconBtn} onPress={onCompass} hitSlop={8} accessibilityRole="button" accessibilityLabel="Ask Compass">
+          <Pressable style={styles.iconBtn} onPress={onCompass} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr('map.askCompass')}>
             <Compass size={20} color={color.onInk} strokeWidth={2} />
           </Pressable>
         ) : null}

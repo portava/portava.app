@@ -36,11 +36,11 @@ import {
   Eye,
   Users,
   Target,
-  Send,
   Flag,
-  ChevronRight,
   type LucideIcon,
 } from 'lucide-react-native';
+import { Send, ChevronRight } from '../../../components/icons/directional.tsx';
+
 import { color, space, radius, type as t, icon as iconToken } from '../../../theme/tokens.ts';
 import { closeThenNavigate } from '../../../lib/deferredNavigate.ts';
 import { usePlanPicker } from '../../../components/PlanPickerController.tsx';
@@ -51,7 +51,7 @@ import type { CompiledExperiencePlan, LinkableEventRef, MediaAction, MediaAction
 import { useMediaActions } from '../hooks/useMediaActions.ts';
 import { useMediaAnalytics } from '../../../hooks/useMediaAnalytics.ts';
 import { emitMediaNorthStar, emitMediaSignal, emitsNorthStarOnTap } from '../telemetry/mediaTelemetry.ts';
-import { TripChoicePanel, InvitePanel, ContributePanel, EventLinkPanel, TelegraphObjectShareSheet, SECTION21_ACTION_ICONS, openRailDirections, saveRailRoute } from './MediaActionPanels.tsx';
+import { TripChoicePanel, InvitePanel, ContributePanel, EventLinkPanel, TelegraphObjectShareSheet, SECTION21_ACTION_ICONS, openRailDirections, saveRailRoute } from './MediaActionPanels.tsx'; import { tr } from '../../../i18n/index.ts';
 
 // ── Icon + tone per action ────────────────────────────────────────────────────
 
@@ -192,7 +192,7 @@ function ActiveMediaActionRail({ mediaId, visible, onClose, onSavedChange }: Med
             lifetime.busy = false;
             setBusyId(null);
             if (result.ok) close();
-            else setNotice('Couldn’t send this report. Try again.');
+            else setNotice(tr('media.couldntSendReportTryAgain'));
           });
           return;
 
@@ -221,8 +221,8 @@ function ActiveMediaActionRail({ mediaId, visible, onClose, onSavedChange }: Med
             if (!current()) return;
             lifetime.busy = false;
             setBusyId(null);
-            if (!r.ok || !r.data) { setNotice('This experience has no plan you can add right now.'); return; }
-            const title = r.data.stops[0]?.title ?? 'This experience';
+            if (!r.ok || !r.data) { setNotice(tr('media.thisExperienceHasNoPlanCanAdd')); return; }
+            const title = r.data.stops[0]?.title ?? tr('media.thisExperience');
             onClose();
             setTimeout(() => {
               if (!lifetime.owner?.isCurrent()) return;
@@ -254,7 +254,7 @@ function ActiveMediaActionRail({ mediaId, visible, onClose, onSavedChange }: Med
             lifetime.busy = false;
             setBusyId(null);
             if (outcome === 'opened') onClose();
-            else setNotice(outcome === 'no_directions' ? 'No directions are available for this place.' : 'Couldn’t open directions.');
+            else setNotice(outcome === 'no_directions' ? tr('media.noDirectionsAvailablePlace') : tr('media.couldntOpenDirections'));
           });
           return;
         }
@@ -276,7 +276,7 @@ function ActiveMediaActionRail({ mediaId, visible, onClose, onSavedChange }: Med
             lifetime.busy = false;
             setBusyId(null);
             if (!r.ok || !r.data) {
-              setNotice('This experience has no plan you can add right now.');
+              setNotice(tr('media.thisExperienceHasNoPlanCanAdd'));
               return;
             }
             setPanel({ kind: 'trip_choice', plan: r.data });
@@ -295,7 +295,7 @@ function ActiveMediaActionRail({ mediaId, visible, onClose, onSavedChange }: Med
             lifetime.busy = false;
             setBusyId(null);
             if (res.ok) closeThenNavigate(onClose, `/route/${encodeURIComponent(res.routeId)}`);
-            else setNotice(res.reason === 'create_failed' ? 'Couldn’t save this route.' : 'Not enough of these places can be located to make a route.');
+            else setNotice(res.reason === 'create_failed' ? tr('media.couldntSaveThisRoute') : tr('media.notEnoughThesePlacesCanLocatedMake'));
           });
           return;
         }
@@ -345,7 +345,7 @@ function ActiveMediaActionRail({ mediaId, visible, onClose, onSavedChange }: Med
         onUnsaved={() => { if (current()) onSavedChange?.(mediaId, false); }}
         onClose={close}
       /> : <>
-      <Pressable style={s.backdrop} onPress={close} accessibilityLabel="Close actions" />
+      <Pressable style={s.backdrop} onPress={close} accessibilityLabel={tr('media.closeActions')} />
 
       <View style={[s.sheet, { paddingBottom: insets.bottom + space.lg }]}>
         <View style={s.handle} />
@@ -353,9 +353,9 @@ function ActiveMediaActionRail({ mediaId, visible, onClose, onSavedChange }: Med
         <View style={s.header}>
           <View style={s.headerLeft}>
             <Compass size={iconToken.s20} color={color.deep} strokeWidth={1.8} />
-            <Text style={s.title}>Actions</Text>
+            <Text style={s.title}>{tr('media.actions')}</Text>
           </View>
-          <Pressable onPress={close} style={s.closeBtn} hitSlop={8} accessibilityLabel="Close">
+          <Pressable onPress={close} style={s.closeBtn} hitSlop={8} accessibilityLabel={tr('common.close')}>
             <X size={iconToken.s20} color={color.mute} strokeWidth={1.8} />
           </Pressable>
         </View>
@@ -391,7 +391,7 @@ function ActiveMediaActionRail({ mediaId, visible, onClose, onSavedChange }: Med
               onLinked={() => {
                 // The link is what makes View Event reachable: re-read the rail.
                 setPanel(null);
-                setNotice('Linked to the event.');
+                setNotice(tr('media.linkedToTheEvent'));
                 reload();
               }}
             />
@@ -401,8 +401,8 @@ function ActiveMediaActionRail({ mediaId, visible, onClose, onSavedChange }: Med
             </View>
           ) : renderable.length === 0 ? (
             <View>
-              <Text style={s.empty}>{status === 'error' ? 'Couldn’t load actions.' : 'No actions available for this item.'}</Text>
-              {status === 'error' ? <Pressable accessibilityRole="button" accessibilityLabel="Retry media actions" onPress={reload} style={s.row}><Text style={s.rowLabel}>Try again</Text></Pressable> : null}
+              <Text style={s.empty}>{status === 'error' ? tr('media.couldntLoadActions') : tr('media.noActionsAvailableItem')}</Text>
+              {status === 'error' ? <Pressable accessibilityRole="button" accessibilityLabel={tr('media.retryMediaActions')} onPress={reload} style={s.row}><Text style={s.rowLabel}>{tr('common.tryAgain')}</Text></Pressable> : null}
             </View>
           ) : (
             renderable.map((action) => {
@@ -429,7 +429,7 @@ function ActiveMediaActionRail({ mediaId, visible, onClose, onSavedChange }: Med
                     />
                   </View>
                   <Text style={[s.rowLabel, active && s.rowLabelActive]} numberOfLines={1}>
-                    {isWant && wanted ? 'I want this ✓' : action.label}
+                    {isWant && wanted ? tr('media.iWantThis') : action.label}
                   </Text>
                   {rowBusy ? (
                     <ActivityIndicator size="small" color={color.mute} />

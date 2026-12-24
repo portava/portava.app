@@ -93,9 +93,9 @@ export function VideoStoryTrimSheet({
           {/* Handle */}
           <View style={s.handle} />
 
-          <Text style={s.title}>Preview your story video</Text>
+          <Text style={s.title}>{tr('stories.previewYourStoryVideo')}</Text>
           <Text style={s.subtitle}>
-            Stories display in 9:16 — your video will be cropped to fit.
+            {tr('stories.storiesDisplay916VideoWillCropped')}
           </Text>
 
           {/* 9:16 crop frame */}
@@ -124,7 +124,7 @@ export function VideoStoryTrimSheet({
 
               {hasError && (
                 <View style={s.errorOverlay}>
-                  <Text style={s.errorText}>Could not load video preview</Text>
+                  <Text style={s.errorText}>{tr('stories.couldNotLoadVideoPreview')}</Text>
                 </View>
               )}
 
@@ -151,10 +151,10 @@ export function VideoStoryTrimSheet({
               style={s.rejectBtn}
               onPress={onReject}
               accessibilityRole="button"
-              accessibilityLabel="Re-pick video"
+              accessibilityLabel={tr('stories.rePickVideo')}
             >
               <RefreshCw size={16} color={color.mute} />
-              <Text style={s.rejectText}>Re-pick</Text>
+              <Text style={s.rejectText}>{tr('stories.rePick')}</Text>
             </Pressable>
 
             <Pressable
@@ -162,10 +162,10 @@ export function VideoStoryTrimSheet({
               onPress={handleConfirm}
               disabled={hasError}
               accessibilityRole="button"
-              accessibilityLabel="Use this video"
+              accessibilityLabel={tr('stories.useThisVideo')}
             >
               <CheckCircle size={16} color="#fff" />
-              <Text style={s.confirmText}>Use this video</Text>
+              <Text style={s.confirmText}>{tr('stories.useThisVideo')}</Text>
             </Pressable>
           </View>
         </View>
@@ -254,10 +254,10 @@ const s = StyleSheet.create({
     borderColor: '#fff',
     opacity: 0.8,
   },
-  cornerTL: { top: 8, left: 8, borderTopWidth: 2, borderLeftWidth: 2 },
-  cornerTR: { top: 8, right: 8, borderTopWidth: 2, borderRightWidth: 2 },
-  cornerBL: { bottom: 8, left: 8, borderBottomWidth: 2, borderLeftWidth: 2 },
-  cornerBR: { bottom: 8, right: 8, borderBottomWidth: 2, borderRightWidth: 2 },
+  cornerTL: { top: 8, start: 8, borderTopWidth: 2, borderStartWidth: 2 },
+  cornerTR: { top: 8, end: 8, borderTopWidth: 2, borderEndWidth: 2 },
+  cornerBL: { bottom: 8, start: 8, borderBottomWidth: 2, borderStartWidth: 2 },
+  cornerBR: { bottom: 8, end: 8, borderBottomWidth: 2, borderEndWidth: 2 },
   badge: {
     marginTop: space.sm,
     backgroundColor: color.deep + '22',
@@ -310,4 +310,4 @@ const s = StyleSheet.create({
     fontWeight: '700',
   },
 });
-import { isLoadablePlaybackUri } from '../../services/playbackUri.ts'; // 2026-10-24 video playback: the one playback rule
+import { isLoadablePlaybackUri } from '../../services/playbackUri.ts'; import { tr } from '../../i18n/index.ts'; // 2026-10-24 video playback: the one playback rule

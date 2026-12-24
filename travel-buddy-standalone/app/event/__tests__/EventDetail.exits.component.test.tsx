@@ -229,7 +229,7 @@ const loaded = (over: Record<string, unknown> = {}) => ({
 const STATES: Array<[string, () => Promise<unknown>, string, number]> = [
   ['loading', () => new Promise(() => {}), 'Event', 1],
   ['private', async () => ({ ok: true, data: { isPrivate: true, id: 'event-x', title: 'Secret supper' } }), 'Secret supper', 1],
-  ['missing', async () => ({ ok: false, message: 'Event not found' }), 'This event is no longer available.', 2],
+  ['missing', async () => ({ ok: false, code: 'not_found', status: 404, message: 'Không tìm thấy sự kiện' }), 'This event is no longer available.', 2],
   ['error', async () => ({ ok: false, message: 'Event temporarily unavailable' }), 'Event temporarily unavailable', 1],
   ['cancelled', async () => loaded({ state: 'cancelled' }), 'This event is no longer available.', 2],
   ['loaded', async () => loaded(), 'Harbour walk', 1],

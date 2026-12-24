@@ -5,13 +5,13 @@
  * migration 2975). `new Date(null)` is the epoch, so the old inline formatter
  * read a permanent Highlight as "0m left". It is labelled as what it is.
  */
-export const PERMANENT_HIGHLIGHT_LABEL = 'Permanent';
+import { formatLeft, formatSpan } from '../../i18n/index.ts'; export const PERMANENT_HIGHLIGHT_LABEL = 'Permanent';
 
 export function highlightExpiryLabel(expiresAt: string | null, nowMs: number): string {
   if (expiresAt === null) return PERMANENT_HIGHLIGHT_LABEL;
   const diff = Math.max(0, new Date(expiresAt).getTime() - nowMs);
   const hrs = Math.floor(diff / 3600000);
   const mins = Math.floor((diff % 3600000) / 60000);
-  if (hrs > 0) return `${hrs}h left`;
-  return `${mins}m left`;
+  if (hrs > 0) return formatLeft(formatSpan(hrs, 'hour'));
+  return formatLeft(formatSpan(mins, 'minute'));
 }

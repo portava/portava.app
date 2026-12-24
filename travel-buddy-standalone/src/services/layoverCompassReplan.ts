@@ -1,4 +1,4 @@
-import { freshToken } from './apiToken.ts';
+import { freshToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts';
 
 export interface CompassReplanAction {
   id: string; kind: 'recheck_current_facts'; snapshotId: string; expiresAt: string;
@@ -21,16 +21,16 @@ export async function applyCompassReplan(sessionId: string, actionId: string): P
     const body = await res.json();
     const state = body?.result?.state;
     if (body?.ok === true && (state === 'applied' || state === 'partial' || state === 'failed')) {
-      if (state === 'applied' && res.ok) return { ok: true, state, message: 'Plan rechecked. Review your updated recommendations.' };
-      return { ok: true, state: state === 'applied' ? 'partial' : state, message: state === 'failed' ? 'The recheck could not finish. Ask Compass again for a new recheck.' : 'Some updates completed, but the recheck could not finish. Review your latest plan before continuing.' };
+      if (state === 'applied' && res.ok) return { ok: true, state, message: tr('layover.planRecheckedReviewUpdatedRecommendations') };
+      return { ok: true, state: state === 'applied' ? 'partial' : state, message: state === 'failed' ? tr('layover.theRecheckCouldNotFinishAskCompass') : tr('layover.someUpdatesCompletedButRecheckCould') };
     }
     const messages: Record<string, string> = {
-      action_expired: 'This recheck offer expired. Ask Compass again.', action_stale: 'Your layover changed. Ask Compass again for a current recheck.',
-      action_in_progress: 'This recheck is already running. Try the same action again shortly.',
-      session_ended: 'This layover has ended.', feature_disabled: 'Plan rechecking is unavailable right now.',
+      action_expired: tr('layover.thisRecheckOfferExpiredAskCompassAgain'), action_stale: tr('layover.yourLayoverChangedAskCompassAgainCurrent'),
+      action_in_progress: tr('layover.thisRecheckAlreadyRunningTrySameAction'),
+      session_ended: tr('layover.thisLayoverHasEnded'), feature_disabled: tr('layover.planRecheckingUnavailableRightNow'),
     };
-    return { ok: false, message: messages[body?.reason ?? body?.error] ?? 'Could not confirm whether the recheck finished. Retry this same action to check its result.' };
+    return { ok: false, message: messages[body?.reason ?? body?.error] ?? tr('layover.couldNotConfirmWhetherRecheckFinished') };
   } catch {
-    return { ok: false, message: 'Could not confirm whether the recheck finished. Retry this same action to check its result.' };
+    return { ok: false, message: tr('layover.couldNotConfirmWhetherRecheckFinished') };
   }
 }

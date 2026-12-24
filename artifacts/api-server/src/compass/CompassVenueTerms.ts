@@ -9,18 +9,18 @@ const PRICE = /\b(?:admission|entry|entrance|ticket|price|fees?|charges?|costs?|
 const NON_VENUE = /\b(?:flight|train|bus|taxi|transport|route|transfer|booking|hotel|reservation|estimated travel cost)\b/i;
 const FREE = /\b(?:free (?:admission|entry|tickets?)|(?:admission|entry|tickets?) (?:is |are )?free|(?:is|are) free(?:\s+to enter)?|complimentary (?:admission|entry))\b/i;
 const BUDGET = /\b(?:budget|limit|set aside|allowance|aim to spend|spending cap|maximum spend|spend at most)\b/i;
-const UNKNOWN_HOURS = "I couldn’t verify the opening or closing time.";
-const UNKNOWN_PRICE = "I couldn’t verify the admission price.";
+// The same checks in the reader's language: compass/answerWords.ts. The sentence put in place follows the words that matched.
+const checkedIn = (locale: ServerLocale): [ServerLocale, VenueWords][] => (locale === "en" ? [["en", ENGLISH]] : [["en", ENGLISH], [locale, VENUE_WORDS[locale]]]);
 const asObject = (value: unknown): Record<string, unknown> | null =>
   value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
 
-function claimKinds(text: string, prompt: string) {
+function claimKinds(text: string, prompt: string, words: VenueWords) {
   const kinds: string[] = [];
-  const planningTime = /\b(?:meet|visit|arrive|schedule|aim|suggest|plan to|leave by|set out)\b/i.test(text);
-  if (CLOCK.test(text) && (HOURS.test(text) || (HOURS.test(prompt) && !planningTime))) kinds.push("hours");
-  const priceContext = PRICE.test(text) || PRICE.test(prompt);
-  const budgetOnly = BUDGET.test(text) && !/\b(?:admission|entry|entrance|ticket)(?:\s+fee)?\s+(?:costs?|is|at|of|=)/i.test(text);
-  if (!NON_VENUE.test(text) && !budgetOnly && (FREE.test(text) || (priceContext && (MONEY.test(text) || /\b(?:free|complimentary)\b/i.test(text))))) kinds.push("price");
+  const planningTime = words.planned.test(text);
+  if (words.clock.test(text) && (words.hours.test(text) || (words.hours.test(prompt) && !planningTime))) kinds.push("hours");
+  const priceContext = words.price.test(text) || words.price.test(prompt);
+  const budgetOnly = words.budget.test(text) && !words.stated.test(text);
+  if (!words.notVenue.test(text) && !budgetOnly && (words.free.test(text) || (priceContext && (words.money.test(text) || /\b(?:free|complimentary)\b/i.test(text))))) kinds.push("price");
   return kinds;
 }
 function freeEvents(log: readonly ToolResult[]) {
@@ -38,22 +38,22 @@ function freeEvents(log: readonly ToolResult[]) {
   return [...names];
 }
 
-export function groundVenueTerms<A extends { label: string }>(message: string, payload: Payload, toolLog: readonly ToolResult[], prompt = "", actions: readonly A[] = []) {
+export function groundVenueTerms<A extends { label: string }>(message: string, payload: Payload, toolLog: readonly ToolResult[], prompt = "", actions: readonly A[] = [], locale: ServerLocale = "en") {
   const venues = freeEvents(toolLog);
   const violations = new Set<string>();
   function safeText(text: string) {
-    return text.replace(/[^\n]+/g, line => line.split(/((?<=[.!?;])\s+(?=[\p{Lu}\d])|(?<=;)\s+)/u).map(part => {
-      const kinds = claimKinds(part, prompt);
-      if (!kinds.length) return part;
+    return text.replace(/[^\n]+/g, line => line.split(/((?<=[.!?;؟؛])\s+(?=[\p{Lu}\d\p{Script=Arabic}])|(?<=[;؛])\s+)/u).map(part => {
+      const [language, words, kinds] = checkedIn(locale).map(([l, w]) => [l, w, claimKinds(withoutVowelMarks(part), withoutVowelMarks(prompt), w)] as const).find(found => found[2].length) ?? [];
+      if (!language || !words || !kinds) return part;
       // Rebuild supported data from the named source. Matching the number
       // somewhere else on the turn cannot authorize this sentence or its subject.
-      if (kinds.length === 1 && kinds[0] === "price" && FREE.test(part)) {
+      if (kinds.length === 1 && kinds[0] === "price" && words.free.test(withoutVowelMarks(part))) {
         const matching = venues.filter(name => part.toLocaleLowerCase().includes(name.toLocaleLowerCase()));
-        if (matching.length) return matching.map(name => `${name} is listed with free admission.`).join(" ");
+        if (matching.length) return matching.map(name => tr(language, "compassChecks.freeAdmission", { name })).join(" ");
       }
       return kinds.map(kind => {
         violations.add(kind === "hours" ? "unverified_venue_hours" : "unverified_admission_price");
-        return kind === "hours" ? UNKNOWN_HOURS : UNKNOWN_PRICE;
+        return tr(language, kind === "hours" ? "compassChecks.unknownHours" : "compassChecks.unknownPrice");
       }).join(" ");
     }).join(""));
   }
@@ -84,7 +84,7 @@ export class CompassVenueStream {
   private chunks: string[] = [];
   private sent = 0;
   private prefixText = "";
-  constructor(private readonly emit: (chunk: string) => void, private readonly prompt: string) {}
+  constructor(private readonly emit: (chunk: string) => void, private readonly prompt: string, private readonly locale: ServerLocale = "en") {}
   push(chunk: string) {
     if (this.chunks.length === 0) this.emit(""); // Let a caller disconnect before a complete sentence arrives.
     this.raw += chunk;
@@ -92,14 +92,14 @@ export class CompassVenueStream {
     const header = /^\s*\{\s*"message"\s*:\s*"/.exec(this.raw);
     if (!header) return;
     const content = /^(?:[^"\\]|\\.)*/.exec(this.raw.slice(header[0].length))![0];
-    const boundary = [...content.matchAll(/[.!?]\s+(?=[A-Z])/g)].at(-1);
+    const boundary = [...content.matchAll(this.locale === "en" ? /[.!?]\s+(?=[A-Z])/g : /[.!?؟]\s+(?=[\p{Lu}\p{Script=Arabic}])/gu)].at(-1);
     if (!boundary) return;
     const end = boundary.index! + boundary[0].length;
     const position = header[0].length + end;
     if (position <= this.sent) return;
     let prefix: string;
     try { prefix = JSON.parse('"' + content.slice(0, end) + '"'); } catch { return; }
-    if (groundVenueTerms(prefix, null, [], this.prompt).changed) return;
+    if (groundVenueTerms(prefix, null, [], this.prompt, [], this.locale).changed) return;
     this.emit(this.raw.slice(this.sent, position));
     this.sent = position;
     this.prefixText = prefix;
@@ -120,3 +120,12 @@ export class CompassVenueStream {
     }
   }
 }
+
+import { VENUE_WORDS, withoutVowelMarks, type VenueWords } from "./answerWords.js";
+import { tr, type ServerLocale } from "../i18n/index.js";
+
+const ENGLISH: VenueWords = {
+  hours: HOURS, clock: CLOCK, money: MONEY, price: PRICE, notVenue: NON_VENUE, free: FREE, budget: BUDGET,
+  planned: /\b(?:meet|visit|arrive|schedule|aim|suggest|plan to|leave by|set out)\b/i,
+  stated: /\b(?:admission|entry|entrance|ticket)(?:\s+fee)?\s+(?:costs?|is|at|of|=)/i,
+};

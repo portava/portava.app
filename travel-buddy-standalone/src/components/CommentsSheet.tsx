@@ -39,7 +39,7 @@ import Animated, {
   runOnJS,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { X, SendHorizonal, Trash2, CornerDownRight, Flag, Pencil } from 'lucide-react-native';
+import { X, Trash2, Flag, Pencil } from 'lucide-react-native'; import { SendHorizonal, CornerDownRight } from './icons/directional.tsx';
 import { StampIcon } from './stamps/StampIcon.tsx';
 import { ReportSheet } from './ReportSheet.tsx';
 import { blockUser } from '../services/blocks.ts'; import { errorCopy } from '../lib/errorCopy.ts'; import { forThisAccount } from '../services/forThisAccount.ts';
@@ -72,7 +72,7 @@ import { useInputAccountEpoch } from '../platform/input-assistance/hooks/useInpu
 import { useCommentTyping } from '../hooks/useCommentTyping.ts';
 import { useLiveComments, type CommentMutation } from '../hooks/useLiveComments.ts';
 import { useScreenFocused } from '../hooks/useScreenFocused.ts';
-import { useCommentDraft } from '../hooks/useCommentDraft.ts';
+import { useCommentDraft } from '../hooks/useCommentDraft.ts'; import { formatSpan, justNow, tr } from '../i18n/index.ts';
 
 // ── Shared contexts ───────────────────────────────────────────────────────────
 
@@ -119,12 +119,12 @@ interface Props {
 
 function timeAgo(iso: string): string {
   const secs = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
-  if (secs < 60) return 'just now';
+  if (secs < 60) return justNow();
   const m = Math.floor(secs / 60);
-  if (m < 60) return `${m}m`;
+  if (m < 60) return formatSpan(m, 'minute');
   const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h`;
-  return `${Math.floor(h / 24)}d`;
+  if (h < 24) return formatSpan(h, 'hour');
+  return formatSpan(Math.floor(h / 24), 'day');
 }
 
 function AvatarFallback({ name, size = 32 }: { name: string; size?: number }) {
@@ -180,7 +180,7 @@ function ReplyThread({ replies, loaded, open, loading, error, onRetry, postId, o
     <View>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={!loaded || (!open && replies.length === 0) ? 'View replies' : open ? 'Hide replies' : `${replies.length} ${replies.length === 1 ? 'reply' : 'replies'}`}
+        accessibilityLabel={!loaded || (!open && replies.length === 0) ? tr('posts.viewReplies') : open ? tr('posts.hideReplies') : tr('posts.replies', { count: replies.length })}
         accessibilityState={{ busy: Boolean(loading) }}
         style={s.repliesToggle} onPress={onToggle} hitSlop={4}>
           {loading ? (
@@ -188,15 +188,15 @@ function ReplyThread({ replies, loaded, open, loading, error, onRetry, postId, o
           ) : (
             <Text style={s.repliesToggleText}>
               {!loaded || !open && replies.length === 0
-                ? 'View replies'
+                ? tr('posts.viewReplies')
                 : open
-                ? 'Hide replies'
-                : `${replies.length} ${replies.length === 1 ? 'reply' : 'replies'}`}
+                ? tr('posts.hideReplies')
+                : tr('posts.replies', { count: replies.length })}
             </Text>
           )}
       </Pressable>
 
-      {error && <Pressable onPress={onRetry} accessibilityRole="button" accessibilityLabel="Retry replies"><Text style={s.liveNotice}>Replies could not refresh. Tap to retry.</Text></Pressable>}
+      {error && <Pressable onPress={onRetry} accessibilityRole="button" accessibilityLabel={tr('posts.retryReplies')}><Text style={s.liveNotice}>{tr('posts.repliesCouldNotRefreshTapRetry')}</Text></Pressable>}
       {open && (
         <View style={s.repliesContainer}>
           {replies.length > 0 ? (
@@ -211,7 +211,7 @@ function ReplyThread({ replies, loaded, open, loading, error, onRetry, postId, o
               />
             ))
           ) : !loading && !error ? (
-            <Text style={s.repliesEmptyText}>No replies yet.</Text>
+            <Text style={s.repliesEmptyText}>{tr('posts.noRepliesYet')}</Text>
           ) : null}
         </View>
       )}
@@ -284,7 +284,7 @@ function ReplyRow({
         setIsEditing(false);
         onEdit(reply.id, result.body, result.updatedAt);
       } else {
-        Alert.alert('Error', 'Could not save changes. Please try again.');
+        Alert.alert(tr('common.error'), tr('posts.couldNotSaveChangesPleaseTryAgain'));
       }
     } finally {
       if (mutation.isCurrent()) setEditSaving(false);
@@ -294,7 +294,7 @@ function ReplyRow({
 
   const isEdited = !!(reply.updatedAt && reply.updatedAt !== reply.createdAt);
   // Names say which reply an icon acts on, using only the identity the row shows.
-  const whose = isOwner ? 'your reply' : `${primaryIdentityText({ name: reply.author.name, handle: reply.author.handle })}'s reply`;
+  const whose = isOwner ? null : primaryIdentityText({ name: reply.author.name, handle: reply.author.handle });
 
   return (
     <>
@@ -307,12 +307,12 @@ function ReplyRow({
               <Text style={s.commentAuthor}>{primaryIdentityText({ name: reply.author.name, handle: reply.author.handle })}</Text>
             </Pressable>
             <Text style={s.commentTime}>{timeAgo(reply.createdAt)}</Text>
-            {isEdited && <Text testID={`reply-edited-label-${reply.id}`} style={s.editedLabel}>Edited</Text>}
+            {isEdited && <Text testID={`reply-edited-label-${reply.id}`} style={s.editedLabel}>{tr('posts.edited')}</Text>}
           </View>
           {isEditing ? (
             <View style={s.inlineEditWrap}>
               <TextInput
-                accessibilityLabel="Edit reply" testID={`reply-edit-input-${reply.id}`}
+                accessibilityLabel={tr('posts.editReply')} testID={`reply-edit-input-${reply.id}`}
                 style={s.inlineEditInput}
                 value={editText}
                 onChangeText={setEditText}
@@ -324,7 +324,7 @@ function ReplyRow({
               <View style={s.inlineEditActions}>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Save"
+                  accessibilityLabel={tr('common.save')}
                   accessibilityState={{ busy: Boolean(editSaving) }}
                   testID={`reply-save-btn-${reply.id}`}
                   onPress={handleEditSave}
@@ -333,10 +333,10 @@ function ReplyRow({
                 >
                   {editSaving
                     ? <ActivityIndicator size="small" color={color.onInk} />
-                    : <Text style={s.inlineEditBtnSaveText}>Save</Text>}
+                    : <Text style={s.inlineEditBtnSaveText}>{tr('common.save')}</Text>}
                 </Pressable>
                 <Pressable onPress={() => setIsEditing(false)} style={s.inlineEditBtn}>
-                  <Text style={s.inlineEditBtnText}>Cancel</Text>
+                  <Text style={s.inlineEditBtnText}>{tr('common.cancel')}</Text>
                 </Pressable>
               </View>
             </View>
@@ -352,7 +352,7 @@ function ReplyRow({
         </View>
         <View style={s.commentActions}>
           <Pressable hitSlop={likeHitSlop} onPress={handleLike} disabled={liking} style={s.likeBtn}
-            accessibilityRole="button" accessibilityLabel={`Like ${whose}`} accessibilityState={{ selected: likedByMe, busy: liking }}>
+            accessibilityRole="button" accessibilityLabel={whose === null ? tr('posts.likeYourReply') : tr('posts.likeReplyOf', { name: whose })} accessibilityState={{ selected: likedByMe, busy: liking }}>
             <StampIcon size={12} active={likedByMe} color={likedByMe ? color.signal : color.mute} />
           </Pressable>
           {likeCount > 0 && (
@@ -367,7 +367,7 @@ function ReplyRow({
               onPress={() => { setEditText(reply.body); setIsEditing(true); }}
               style={s.deleteBtn}
               accessibilityRole="button"
-              accessibilityLabel="Edit your reply"
+              accessibilityLabel={tr('posts.editYourReply')}
             >
               <Pencil size={12} color={color.mute} />
             </Pressable>
@@ -376,11 +376,11 @@ function ReplyRow({
             <Pressable
               hitSlop={8}
               accessibilityRole="button"
-              accessibilityLabel={`Delete ${whose}`}
+              accessibilityLabel={whose === null ? tr('posts.deleteYourReply') : tr('posts.deleteReplyOf', { name: whose })}
               onPress={() =>
-                Alert.alert('Delete reply?', 'This cannot be undone.', [
-                  { text: 'Cancel', style: 'cancel' },
-                  { text: 'Delete', style: 'destructive', onPress: () => onDelete(reply.id) },
+                Alert.alert(tr('posts.deleteReply'), tr('posts.thisCannotBeUndone'), [
+                  { text: tr('common.cancel'), style: 'cancel' },
+                  { text: tr('common.delete'), style: 'destructive', onPress: () => onDelete(reply.id) },
                 ])
               }
               style={s.deleteBtn}
@@ -395,7 +395,7 @@ function ReplyRow({
           visible
           targetType="comment_like"
           targetId={likerReplyId}
-          title="Liked by"
+          title={tr('posts.likedBy')}
           initialTotal={likeCount}
           onClose={() => setLikerReplyId(null)}
         />
@@ -467,20 +467,20 @@ function CommentItem({
   function handleLongPress() {
     if (isOwner) return;
     const authorName = primaryIdentityText({ name: comment.author.name, handle: comment.author.handle });
-    Alert.alert('Comment options', undefined, [
-      { text: 'Report', onPress: forThisAccount(() => reportComment(comment.author.id, authorName, comment.id)) },
+    Alert.alert(tr('posts.commentOptions'), undefined, [
+      { text: tr('common.report'), onPress: forThisAccount(() => reportComment(comment.author.id, authorName, comment.id)) },
       {
-        text: 'Block author', style: 'destructive',
+        text: tr('posts.blockAuthor'), style: 'destructive',
         onPress: forThisAccount(() => Alert.alert(
-          `Block ${authorName}?`,
-          "They won't be able to see your content.",
+          tr('posts.block', { authorName }),
+          tr('posts.theyWontAbleSeeContent'),
           [
-            { text: 'Cancel', style: 'cancel' },
-            { text: 'Block', style: 'destructive', onPress: forThisAccount(() => blockUser(comment.author.id).catch(() => null).then((res) => { if (!res?.ok) Alert.alert('Could not block', errorCopy(res?.error, 'Nothing was changed. Please try again.')); })) }, // a block that failed must not look like one
+            { text: tr('common.cancel'), style: 'cancel' },
+            { text: tr('common.block'), style: 'destructive', onPress: forThisAccount(() => blockUser(comment.author.id).catch(() => null).then((res) => { if (!res?.ok) Alert.alert(tr('posts.couldNotBlock'), errorCopy(res?.error, tr('posts.nothingChangedPleaseTryAgain'))); })) }, // a block that failed must not look like one
           ],
         )),
       },
-      { text: 'Cancel', style: 'cancel' },
+      { text: tr('common.cancel'), style: 'cancel' },
     ]);
   }
 
@@ -528,7 +528,7 @@ function CommentItem({
         setIsEditing(false);
         onEdit(comment.id, result.body, result.updatedAt);
       } else {
-        Alert.alert('Error', 'Could not save changes. Please try again.');
+        Alert.alert(tr('common.error'), tr('posts.couldNotSaveChangesPleaseTryAgain'));
       }
     } finally {
       if (mutation.isCurrent()) setEditSaving(false);
@@ -538,7 +538,7 @@ function CommentItem({
 
   const isEdited = !!(comment.updatedAt && comment.updatedAt !== comment.createdAt);
   // Names say which comment an icon acts on, using only the identity the row shows.
-  const whose = isOwner ? 'your comment' : `${primaryIdentityText({ name: comment.author.name, handle: comment.author.handle })}'s comment`;
+  const whose = isOwner ? null : primaryIdentityText({ name: comment.author.name, handle: comment.author.handle });
 
   return (
     <View>
@@ -556,12 +556,12 @@ function CommentItem({
                 {comment.author.verified ? <VerifiedStamp size="sm" /> : null}
               </Pressable>
               <Text style={s.commentTime}>{timeAgo(comment.createdAt)}</Text>
-              {isEdited && <Text testID={`comment-edited-label-${comment.id}`} style={s.editedLabel}>Edited</Text>}
+              {isEdited && <Text testID={`comment-edited-label-${comment.id}`} style={s.editedLabel}>{tr('posts.edited')}</Text>}
             </View>
             {isEditing ? (
               <View style={s.inlineEditWrap}>
                 <TextInput
-                  accessibilityLabel="Edit comment" testID={`comment-edit-input-${comment.id}`}
+                  accessibilityLabel={tr('posts.editComment')} testID={`comment-edit-input-${comment.id}`}
                   style={s.inlineEditInput}
                   value={editText}
                   onChangeText={setEditText}
@@ -573,7 +573,7 @@ function CommentItem({
                 <View style={s.inlineEditActions}>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="Save"
+                    accessibilityLabel={tr('common.save')}
                     accessibilityState={{ busy: Boolean(editSaving) }}
                     testID={`comment-save-btn-${comment.id}`}
                     onPress={handleEditSave}
@@ -582,10 +582,10 @@ function CommentItem({
                   >
                     {editSaving
                       ? <ActivityIndicator size="small" color={color.onInk} />
-                      : <Text style={s.inlineEditBtnSaveText}>Save</Text>}
+                      : <Text style={s.inlineEditBtnSaveText}>{tr('common.save')}</Text>}
                   </Pressable>
                   <Pressable onPress={() => setIsEditing(false)} style={s.inlineEditBtn}>
-                    <Text style={s.inlineEditBtnText}>Cancel</Text>
+                    <Text style={s.inlineEditBtnText}>{tr('common.cancel')}</Text>
                   </Pressable>
                 </View>
               </View>
@@ -601,11 +601,11 @@ function CommentItem({
                 <TranslationToggle tx={commentTx} />
                 <View style={s.commentInlineButtons}>
                   <Pressable hitSlop={6} onPress={() => onReply(comment.id, primaryIdentityText({ name: comment.author.name, handle: comment.author.handle }))} style={s.replyBtn}>
-                    <Text style={s.replyBtnText}>Reply</Text>
+                    <Text style={s.replyBtnText}>{tr('common.reply')}</Text>
                   </Pressable>
                   {isOwner && (
                     <Pressable testID={`comment-edit-btn-${comment.id}`} hitSlop={6} onPress={() => { setEditText(comment.body); setIsEditing(true); }} style={s.replyBtn}>
-                      <Text style={s.replyBtnText}>Edit</Text>
+                      <Text style={s.replyBtnText}>{tr('common.edit')}</Text>
                     </Pressable>
                   )}
                 </View>
@@ -614,7 +614,7 @@ function CommentItem({
           </View>
           <View style={s.commentActions}>
             <Pressable hitSlop={likeHitSlop} onPress={handleLike} disabled={liking} style={s.likeBtn}
-              accessibilityRole="button" accessibilityLabel={`Like ${whose}`} accessibilityState={{ selected: likedByMe, busy: liking }}>
+              accessibilityRole="button" accessibilityLabel={whose === null ? tr('posts.likeYourComment') : tr('posts.likeCommentOf', { name: whose })} accessibilityState={{ selected: likedByMe, busy: liking }}>
               <StampIcon size={13} active={likedByMe} color={likedByMe ? color.signal : color.mute} />
             </Pressable>
             {likeCount > 0 && (
@@ -626,11 +626,11 @@ function CommentItem({
               <Pressable
                 hitSlop={8}
                 accessibilityRole="button"
-                accessibilityLabel={`Delete ${whose}`}
+                accessibilityLabel={whose === null ? tr('posts.deleteYourComment') : tr('posts.deleteCommentOf', { name: whose })}
                 onPress={() =>
-                  Alert.alert('Delete comment?', 'This cannot be undone.', [
-                    { text: 'Cancel', style: 'cancel' },
-                    { text: 'Delete', style: 'destructive', onPress: () => onDelete(comment.id) },
+                  Alert.alert(tr('posts.deleteComment'), tr('posts.thisCannotBeUndone'), [
+                    { text: tr('common.cancel'), style: 'cancel' },
+                    { text: tr('common.delete'), style: 'destructive', onPress: () => onDelete(comment.id) },
                   ])
                 }
                 style={s.deleteBtn}
@@ -660,7 +660,7 @@ function CommentItem({
           visible
           targetType="comment_like"
           targetId={likerCommentId}
-          title="Liked by"
+          title={tr('posts.likedBy')}
           initialTotal={likeCount}
           onClose={() => setLikerCommentId(null)}
         />
@@ -718,7 +718,7 @@ function CommentsSectionContent({ postId, onCountChange, onInputFocus }: Section
       const result = await deleteComment(postId, replyId);
       if (!mutation.isCurrent()) return;
       if (result) setRepliesMap(prev => ({...prev, [commentId]: (prev[commentId] ?? []).filter(row => row.id !== replyId)}));
-      else Alert.alert('Error', 'Could not delete reply. Please try again.');
+      else Alert.alert(tr('common.error'), tr('posts.couldNotDeleteReplyPleaseTryAgain'));
     } finally { mutation.finish(); }
   }, [postId, beginMutation, setRepliesMap]);
 
@@ -741,7 +741,7 @@ function CommentsSectionContent({ postId, onCountChange, onInputFocus }: Section
   const handleSubmit = useCallback(async () => {
     const trimmed = text.trim();
     if (trimmed.length > 1000) {
-      Alert.alert('Too long', 'Comments must be 1000 characters or fewer.');
+      Alert.alert(tr('posts.tooLong'), tr('posts.commentsMust1000CharactersFewer'));
       return;
     }
     if (!draftReady || !trimmed || submitGuardRef.current.isSubmitting()) return;
@@ -766,12 +766,12 @@ function CommentsSectionContent({ postId, onCountChange, onInputFocus }: Section
           } else if (result && 'error' in result) {
             if (result.error === 'comments_disabled') {
               setCommentsDisabled(true);
-              Alert.alert('Comments disabled', 'The author has turned off comments on this post.');
+              Alert.alert(tr('posts.commentsDisabled'), tr('posts.theAuthorHasTurnedOffCommentsPost'));
             } else {
-              Alert.alert('Comments limited', 'Only certain people can comment on this post.');
+              Alert.alert(tr('posts.commentsLimited'), tr('posts.onlyCertainPeopleCanCommentPost'));
             }
           } else {
-            Alert.alert('Could not post reply', 'Please try again.');
+            Alert.alert(tr('posts.couldNotPostReply'), tr('common.pleaseTryAgain'));
           }
         } else {
           const result = await addComment(postId, t);
@@ -783,12 +783,12 @@ function CommentsSectionContent({ postId, onCountChange, onInputFocus }: Section
           } else if (result && 'error' in result) {
             if (result.error === 'comments_disabled') {
               setCommentsDisabled(true);
-              Alert.alert('Comments disabled', 'The author has turned off comments on this post.');
+              Alert.alert(tr('posts.commentsDisabled'), tr('posts.theAuthorHasTurnedOffCommentsPost'));
             } else {
-              Alert.alert('Comments limited', 'Only certain people can comment on this post.');
+              Alert.alert(tr('posts.commentsLimited'), tr('posts.onlyCertainPeopleCanCommentPost'));
             }
           } else {
-            Alert.alert('Could not post comment', 'Please try again.');
+            Alert.alert(tr('posts.couldNotPostComment'), tr('common.pleaseTryAgain'));
           }
         }
       });
@@ -854,7 +854,7 @@ function CommentsSectionContent({ postId, onCountChange, onInputFocus }: Section
     submitGuardRef.current = createSubmitGuard();
   }, [screenFocused]);
 
-  const inputPlaceholder = replyingTo ? `Reply to ${replyingTo.authorName}…` : 'Add a comment…';
+  const inputPlaceholder = replyingTo ? tr('posts.replyTo', { authorName: replyingTo.authorName }) : tr('posts.addAComment');
 
   return (
     <CommentMutationCtx.Provider value={beginMutation}>
@@ -863,15 +863,15 @@ function CommentsSectionContent({ postId, onCountChange, onInputFocus }: Section
         <CommentReportCtx.Provider value={{ onReport: (authorId, authorName, commentId) => setReportTarget({ subjectId: commentId, authorId, authorName }) }}>
         <Pressable onPress={() => Keyboard.dismiss()} accessible={false}>
           <View style={sec.wrap}>
-            {commentsFailed && <Pressable onPress={load} accessibilityRole="button" accessibilityLabel="Retry comments"><Text style={s.liveNotice}>Comments could not refresh. Tap to retry.</Text></Pressable>}
-            {newCount > 0 && <Pressable onPress={clearNewCount} accessibilityRole="button" accessibilityLabel="Dismiss new comment notice"><Text accessibilityLiveRegion="polite" style={s.liveNotice}>{newCount} new {newCount === 1 ? 'comment' : 'comments'}</Text></Pressable>}
+            {commentsFailed && <Pressable onPress={load} accessibilityRole="button" accessibilityLabel={tr('posts.retryComments')}><Text style={s.liveNotice}>{tr('posts.commentsCouldNotRefreshTapRetry')}</Text></Pressable>}
+            {newCount > 0 && <Pressable onPress={clearNewCount} accessibilityRole="button" accessibilityLabel={tr('posts.dismissNewCommentNotice')}><Text accessibilityLiveRegion="polite" style={s.liveNotice}>{tr('posts.newComments', { count: newCount })}</Text></Pressable>}
             {loading ? (
               <View style={sec.center}>
                 <ActivityIndicator color={color.signal} />
               </View>
             ) : comments.length === 0 ? (
               <View style={sec.center}>
-                <Text style={sec.empty}>{commentsFailed ? 'Comments are unavailable right now.' : 'No comments yet. Start the conversation.'}</Text>
+                <Text style={sec.empty}>{commentsFailed ? tr('posts.commentsUnavailableRightNow') : tr('posts.noCommentsYetStartConversation')}</Text>
               </View>
             ) : (
               <View style={sec.list}>
@@ -901,16 +901,16 @@ function CommentsSectionContent({ postId, onCountChange, onInputFocus }: Section
 
             {commentsDisabled && (
               <View style={s.disabledBanner}>
-                <Text style={s.disabledText}>Comments have been turned off.</Text>
+                <Text style={s.disabledText}>{tr('posts.commentsHaveBeenTurnedOff')}</Text>
               </View>
             )}
 
             {replyingTo && (
               <View style={s.replyContext}>
                 <Text style={s.replyContextText} numberOfLines={1}>
-                  Replying to {replyingTo.authorName}
+                  {tr('posts.replyingTo', { authorName: replyingTo.authorName })}
                 </Text>
-                <Pressable onPress={() => setReplyingTo(null)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Cancel reply">
+                <Pressable onPress={() => setReplyingTo(null)} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr('posts.cancelReply')}>
                   <X size={14} color={color.mute} />
                 </Pressable>
               </View>
@@ -924,8 +924,8 @@ function CommentsSectionContent({ postId, onCountChange, onInputFocus }: Section
             />
 
             {draftError && <Text accessibilityRole="alert" style={s.liveNotice}>{draftError}</Text>}
-            {draftReady && !!text.trim() && <Pressable accessibilityRole="button" accessibilityLabel="Discard comment draft" disabled={submitting} onPress={() => void discard()}><Text style={s.liveNotice}>Discard draft</Text></Pressable>}
-            {typingCount > 0 && <Text accessibilityLiveRegion="polite" style={s.liveNotice}>{typingCount === 1 ? 'Someone is typing…' : `${typingCount} people are typing…`}</Text>}
+            {draftReady && !!text.trim() && <Pressable accessibilityRole="button" accessibilityLabel={tr('posts.discardCommentDraft')} disabled={submitting} onPress={() => void discard()}><Text style={s.liveNotice}>{tr('posts.discardDraft')}</Text></Pressable>}
+            {typingCount > 0 && <Text accessibilityLiveRegion="polite" style={s.liveNotice}>{tr('posts.peopleAreTyping', { count: typingCount })}</Text>}
             {!commentsDisabled && (
               <View style={s.inputRow}>
                 <MentionInput
@@ -949,7 +949,7 @@ function CommentsSectionContent({ postId, onCountChange, onInputFocus }: Section
                 />
                 <Pressable
                   style={[s.sendBtn, (!text.trim() || submitting) && s.sendBtnDisabled]}
-                  accessibilityRole="button" accessibilityLabel={replyingTo ? 'Send reply' : 'Send comment'}
+                  accessibilityRole="button" accessibilityLabel={replyingTo ? tr('posts.sendReply') : tr('posts.sendComment')}
                   accessibilityState={{ busy: submitting }}
                   onPress={handleSubmit}
                   disabled={!draftReady || !text.trim() || submitting}
@@ -1149,7 +1149,7 @@ function CommentsSheetContent({ visible, postId, onClose, onCountChange, onComme
       const result = await deleteComment(postId, replyId);
       if (!mutation.isCurrent()) return;
       if (result) setRepliesMap(prev => ({...prev, [commentId]: (prev[commentId] ?? []).filter(row => row.id !== replyId)}));
-      else Alert.alert('Error', 'Could not delete reply. Please try again.');
+      else Alert.alert(tr('common.error'), tr('posts.couldNotDeleteReplyPleaseTryAgain'));
     } finally { mutation.finish(); }
   }, [postId, beginMutation, setRepliesMap]);
 
@@ -1172,7 +1172,7 @@ function CommentsSheetContent({ visible, postId, onClose, onCountChange, onComme
   const handleSubmit = useCallback(async () => {
     const trimmed = text.trim();
     if (trimmed.length > 1000) {
-      Alert.alert('Too long', 'Comments must be 1000 characters or fewer.');
+      Alert.alert(tr('posts.tooLong'), tr('posts.commentsMust1000CharactersFewer'));
       return;
     }
     if (!draftReady || !trimmed || submitGuardRef.current.isSubmitting()) return;
@@ -1198,12 +1198,12 @@ function CommentsSheetContent({ visible, postId, onClose, onCountChange, onComme
           } else if (result && 'error' in result) {
             if (result.error === 'comments_disabled') {
               setCommentsDisabled(true);
-              Alert.alert('Comments disabled', 'The author has turned off comments on this post.');
+              Alert.alert(tr('posts.commentsDisabled'), tr('posts.theAuthorHasTurnedOffCommentsPost'));
             } else {
-              Alert.alert('Comments limited', 'Only certain people can comment on this post.');
+              Alert.alert(tr('posts.commentsLimited'), tr('posts.onlyCertainPeopleCanCommentPost'));
             }
           } else {
-            Alert.alert('Could not post reply', 'Please try again.');
+            Alert.alert(tr('posts.couldNotPostReply'), tr('common.pleaseTryAgain'));
           }
         } else {
           const result = await addComment(postId, t);
@@ -1218,12 +1218,12 @@ function CommentsSheetContent({ visible, postId, onClose, onCountChange, onComme
           } else if (result && 'error' in result) {
             if (result.error === 'comments_disabled') {
               setCommentsDisabled(true);
-              Alert.alert('Comments disabled', 'The author has turned off comments on this post.');
+              Alert.alert(tr('posts.commentsDisabled'), tr('posts.theAuthorHasTurnedOffCommentsPost'));
             } else {
-              Alert.alert('Comments limited', 'Only certain people can comment on this post.');
+              Alert.alert(tr('posts.commentsLimited'), tr('posts.onlyCertainPeopleCanCommentPost'));
             }
           } else {
-            Alert.alert('Could not post comment', 'Please try again.');
+            Alert.alert(tr('posts.couldNotPostComment'), tr('common.pleaseTryAgain'));
           }
         }
       });
@@ -1289,7 +1289,7 @@ function CommentsSheetContent({ visible, postId, onClose, onCountChange, onComme
     submitGuardRef.current = createSubmitGuard();
   }, [visible, screenFocused, closing]);
 
-  const inputPlaceholder = replyingTo ? `Reply to ${replyingTo.authorName}…` : 'Add a comment…';
+  const inputPlaceholder = replyingTo ? tr('posts.replyTo', { authorName: replyingTo.authorName }) : tr('posts.addAComment');
 
   // ── Animated styles ─────────────────────────────────────────────────────────
   const backdropAnimStyle = useAnimatedStyle(() => ({
@@ -1365,14 +1365,14 @@ function CommentsSheetContent({ visible, postId, onClose, onCountChange, onComme
 
           {/* Header */}
           <View style={s.header}>
-            <Text style={s.title}>Comments</Text>
-            <Pressable onPress={doClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close comments">
+            <Text style={s.title}>{tr('posts.comments')}</Text>
+            <Pressable onPress={doClose} hitSlop={10} accessibilityRole="button" accessibilityLabel={tr('posts.closeComments')}>
               <X size={20} color={color.ink} />
             </Pressable>
           </View>
 
-          {commentsFailed && <Pressable onPress={load} accessibilityRole="button" accessibilityLabel="Retry comments"><Text style={s.liveNotice}>Comments could not refresh. Tap to retry.</Text></Pressable>}
-            {newCount > 0 && <Pressable onPress={clearNewCount} accessibilityRole="button" accessibilityLabel="Dismiss new comment notice"><Text accessibilityLiveRegion="polite" style={s.liveNotice}>{newCount} new {newCount === 1 ? 'comment' : 'comments'}</Text></Pressable>}
+          {commentsFailed && <Pressable onPress={load} accessibilityRole="button" accessibilityLabel={tr('posts.retryComments')}><Text style={s.liveNotice}>{tr('posts.commentsCouldNotRefreshTapRetry')}</Text></Pressable>}
+            {newCount > 0 && <Pressable onPress={clearNewCount} accessibilityRole="button" accessibilityLabel={tr('posts.dismissNewCommentNotice')}><Text accessibilityLiveRegion="polite" style={s.liveNotice}>{tr('posts.newComments', { count: newCount })}</Text></Pressable>}
 
           {/* Comment list */}
           {loading ? (
@@ -1407,7 +1407,7 @@ function CommentsSheetContent({ visible, postId, onClose, onCountChange, onComme
               )}
               ListEmptyComponent={
                 <View style={s.center}>
-                  <Text style={s.empty}>{commentsFailed ? 'Comments are unavailable right now.' : 'No comments yet. Start the conversation.'}</Text>
+                  <Text style={s.empty}>{commentsFailed ? tr('posts.commentsUnavailableRightNow') : tr('posts.noCommentsYetStartConversation')}</Text>
                 </View>
               }
               contentContainerStyle={s.listContent}
@@ -1421,7 +1421,7 @@ function CommentsSheetContent({ visible, postId, onClose, onCountChange, onComme
           {/* Disabled banner */}
           {commentsDisabled && (
             <View style={s.disabledBanner}>
-              <Text style={s.disabledText}>Comments have been turned off.</Text>
+              <Text style={s.disabledText}>{tr('posts.commentsHaveBeenTurnedOff')}</Text>
             </View>
           )}
 
@@ -1429,9 +1429,9 @@ function CommentsSheetContent({ visible, postId, onClose, onCountChange, onComme
           {replyingTo && (
             <View style={s.replyContext}>
               <Text style={s.replyContextText} numberOfLines={1}>
-                Replying to {replyingTo.authorName}
+                {tr('posts.replyingTo', { authorName: replyingTo.authorName })}
               </Text>
-              <Pressable onPress={() => setReplyingTo(null)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Cancel reply">
+              <Pressable onPress={() => setReplyingTo(null)} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr('posts.cancelReply')}>
                 <X size={14} color={color.mute} />
               </Pressable>
             </View>
@@ -1447,8 +1447,8 @@ function CommentsSheetContent({ visible, postId, onClose, onCountChange, onComme
 
           {/* Input row — safe-area-aware bottom padding */}
           {draftError && <Text accessibilityRole="alert" style={s.liveNotice}>{draftError}</Text>}
-            {draftReady && !!text.trim() && <Pressable accessibilityRole="button" accessibilityLabel="Discard comment draft" disabled={submitting} onPress={() => void discard()}><Text style={s.liveNotice}>Discard draft</Text></Pressable>}
-            {typingCount > 0 && <Text accessibilityLiveRegion="polite" style={s.liveNotice}>{typingCount === 1 ? 'Someone is typing…' : `${typingCount} people are typing…`}</Text>}
+            {draftReady && !!text.trim() && <Pressable accessibilityRole="button" accessibilityLabel={tr('posts.discardCommentDraft')} disabled={submitting} onPress={() => void discard()}><Text style={s.liveNotice}>{tr('posts.discardDraft')}</Text></Pressable>}
+            {typingCount > 0 && <Text accessibilityLiveRegion="polite" style={s.liveNotice}>{tr('posts.peopleAreTyping', { count: typingCount })}</Text>}
           {!commentsDisabled && (
             <View style={[s.inputRow, { paddingBottom: insets.bottom > 0 ? insets.bottom : 8 }]}>
               <MentionInput
@@ -1471,7 +1471,7 @@ function CommentsSheetContent({ visible, postId, onClose, onCountChange, onComme
               />
               <Pressable
                 style={[s.sendBtn, (!text.trim() || submitting) && s.sendBtnDisabled]}
-                accessibilityRole="button" accessibilityLabel={replyingTo ? 'Send reply' : 'Send comment'}
+                accessibilityRole="button" accessibilityLabel={replyingTo ? tr('posts.sendReply') : tr('posts.sendComment')}
                 accessibilityState={{ busy: submitting }}
                 onPress={handleSubmit}
                 disabled={!draftReady || !text.trim() || submitting}
@@ -1585,9 +1585,9 @@ const s = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: color.haze,
   },
-  replyContextText: { fontSize: 12, color: color.mute, fontStyle: 'italic', flex: 1, marginRight: space.sm },
+  replyContextText: { fontSize: 12, color: color.mute, fontStyle: 'italic', flex: 1, marginEnd: space.sm },
   commentRow: { flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' },
-  replyRow: { flexDirection: 'row', gap: space.sm, alignItems: 'flex-start', paddingLeft: space.md, marginTop: space.xs },
+  replyRow: { flexDirection: 'row', gap: space.sm, alignItems: 'flex-start', paddingStart: space.md, marginTop: space.xs },
   replyIcon: { marginTop: 6 },
   commentBody: { flex: 1, gap: 3 },
   commentMeta: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
@@ -1602,7 +1602,7 @@ const s = StyleSheet.create({
   likeCountBtn: { alignItems: 'center', paddingHorizontal: 4 },
   likeCount: { fontSize: 10, fontWeight: '700', color: color.mute },
   likeCountActive: { color: color.signalStrong },
-  deleteBtn: { paddingLeft: space.xs },
+  deleteBtn: { paddingStart: space.xs },
   liveNotice: { color: color.signal, fontSize: 13, paddingHorizontal: 16, paddingVertical: 8 },
   editedLabel: { fontSize: 10, color: color.mute, fontStyle: 'italic' },
   commentInlineButtons: { flexDirection: 'row', gap: space.md, alignItems: 'center', marginTop: 3 },
@@ -1632,10 +1632,10 @@ const s = StyleSheet.create({
   inlineEditBtnSave: { backgroundColor: color.signalStrong, borderColor: color.signalStrong },
   inlineEditBtnSaveText: { fontSize: 12, fontWeight: '700', color: color.onInk },
   inlineEditBtnText: { fontSize: 12, fontWeight: '600', color: color.mute },
-  repliesToggle: { marginLeft: 44, paddingVertical: 4, alignSelf: 'flex-start' },
+  repliesToggle: { marginStart: 44, paddingVertical: 4, alignSelf: 'flex-start' },
   repliesToggleText: { fontSize: 12, fontWeight: '600', color: color.deep },
-  repliesContainer: { marginLeft: space.sm, gap: space.md, marginTop: space.xs },
-  repliesEmptyText: { marginLeft: 44, fontSize: 12, color: color.mute },
+  repliesContainer: { marginStart: space.sm, gap: space.md, marginTop: space.xs },
+  repliesEmptyText: { marginStart: 44, fontSize: 12, color: color.mute },
   inputRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',

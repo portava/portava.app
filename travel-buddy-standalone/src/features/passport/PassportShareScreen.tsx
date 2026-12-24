@@ -16,7 +16,7 @@ import { useSession } from '../../context/SessionContext.tsx';
 import { ErrorState } from '../../components/ui/ErrorState.tsx';
 import { PassportQrSheet } from './PassportQrSheet.tsx';
 import { buildQrProjection } from './passportQrProjection.ts';
-import { color, space, type as t } from '../../theme/tokens.ts';
+import { color, space, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 export default function PassportShareScreen() {
   const { profile, stamps, loading, sectionLoading, stampsError, reload } = usePassport();
@@ -39,8 +39,8 @@ export default function PassportShareScreen() {
     return (
       <View style={s.center}>
         {isAuthed
-          ? <ErrorState message="Your passport could not be loaded, so it cannot be shared right now." onRetry={reload} />
-          : <Text style={s.msg}>Sign in to share your passport.</Text>}
+          ? <ErrorState message={tr('passport.yourPassportCouldNotLoadedSoCannot')} onRetry={reload} />
+          : <Text style={s.msg}>{tr('passport.signSharePassport')}</Text>}
       </View>
     );
   }

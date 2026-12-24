@@ -8,10 +8,10 @@
  *
  * Pure + deterministic (no `Date.now`, no locale surprises in the key) so the
  * grouping is unit-testable; the month LABEL is the only display string and is
- * built from a fixed month table, not toLocaleString, so tests are stable
- * across the CI timezone.
+ * written in the language of the app from the month's own number, never from the
+ * phone's time zone.
  */
-import type { PassportMemory } from '../services/passportStamps.ts';
+import type { PassportMemory } from '../services/passportStamps.ts'; import { monthTitle, tr } from '../i18n/index.ts';
 
 export interface MemoryTimelineSection {
   /** Stable key, e.g. "2026-09" (or "undated"). */
@@ -22,12 +22,12 @@ export interface MemoryTimelineSection {
   memories: PassportMemory[];
 }
 
-const MONTHS = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December',
-];
-
-/** The timestamp a memory is filed under: earnedAt, else createdAt. */
+/**
+ * The timestamp a memory is filed under: earnedAt, else createdAt.
+ *
+ * Null when neither can be read. Such a memory is not dropped: it stands in the last
+ * section, "Undated".
+ */
 export function memoryTimestamp(m: PassportMemory): number | null {
   for (const raw of [m.earnedAt, m.createdAt]) {
     if (typeof raw === 'string' && raw.length > 0) {
@@ -59,7 +59,7 @@ export function groupMemoriesByTimeline(memories: PassportMemory[]): MemoryTimel
     const key = `${y}-${String(mo + 1).padStart(2, '0')}`;
     let sec = sections.get(key);
     if (!sec) {
-      sec = { sortKey: y * 12 + mo, label: `${MONTHS[mo]} ${y}`, memories: [] };
+      sec = { sortKey: y * 12 + mo, label: monthTitle(y, mo), memories: [] };
       sections.set(key, sec);
     }
     sec.memories.push(m);
@@ -74,7 +74,7 @@ export function groupMemoriesByTimeline(memories: PassportMemory[]): MemoryTimel
     }));
 
   if (undated.length > 0) {
-    out.push({ key: 'undated', label: 'Undated', memories: undated });
+    out.push({ key: 'undated', label: tr('memories.undated'), memories: undated });
   }
   return out;
 }

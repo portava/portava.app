@@ -20,7 +20,7 @@ import {
   type EventCohost, type EventDetail,
 } from '../../services/events.ts';
 import { Avatar } from '../ui.tsx';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   event: Pick<EventDetail, 'id' | 'hostId' | 'isHost' | 'myRole' | 'goingAttendees'>;
@@ -29,7 +29,7 @@ interface Props {
 }
 
 function label(p: { displayName: string | null; handle: string | null }): string {
-  return p.displayName ?? (p.handle ? `@${p.handle}` : 'Traveler');
+  return p.displayName ?? (p.handle ? `@${p.handle}` : tr('events.traveler'));
 }
 
 export function EventCohostsPanel({ event, onChanged }: Props) {
@@ -45,7 +45,7 @@ export function EventCohostsPanel({ event, onChanged }: Props) {
     setError(null);
     const res = await getEventCohosts(event.id);
     if (res.ok && Array.isArray(res.data?.cohosts)) setCohosts(res.data!.cohosts);
-    else { setCohosts(null); setError(res.message ?? "We couldn't load the co-hosts."); }
+    else { setCohosts(null); setError(res.message ?? tr('events.weCouldntLoadCoHosts')); }
     setLoading(false);
   }, [event.id]);
 
@@ -57,7 +57,7 @@ export function EventCohostsPanel({ event, onChanged }: Props) {
     setActionError(null);
     const res = await addEventCohost(event.id, userId);
     setBusyId(null);
-    if (!res.ok) { setActionError(res.message ?? 'Could not add this co-host.'); return; }
+    if (!res.ok) { setActionError(res.message ?? tr('events.couldNotAddCoHost')); return; }
     await load();
     onChanged?.();
   }
@@ -68,7 +68,7 @@ export function EventCohostsPanel({ event, onChanged }: Props) {
     setActionError(null);
     const res = await removeEventCohost(event.id, userId);
     setBusyId(null);
-    if (!res.ok) { setActionError(res.message ?? 'Could not remove this co-host.'); return; }
+    if (!res.ok) { setActionError(res.message ?? tr('events.couldNotRemoveCoHost')); return; }
     setCohosts((prev) => (prev ?? []).filter((c) => c.user_id !== userId));
     onChanged?.();
   }
@@ -77,9 +77,9 @@ export function EventCohostsPanel({ event, onChanged }: Props) {
   if (error || !cohosts) {
     return (
       <View style={s.empty} testID="cohosts-error">
-        <Text style={s.emptyText}>{error ?? "We couldn't load the co-hosts."}</Text>
-        <Pressable style={s.retryBtn} onPress={load} accessibilityRole="button" accessibilityLabel="Retry">
-          <Text style={s.retryText}>Retry</Text>
+        <Text style={s.emptyText}>{error ?? tr('events.weCouldntLoadCoHosts')}</Text>
+        <Pressable style={s.retryBtn} onPress={load} accessibilityRole="button" accessibilityLabel={tr('common.retry')}>
+          <Text style={s.retryText}>{tr('common.retry')}</Text>
         </Pressable>
       </View>
     );
@@ -90,10 +90,10 @@ export function EventCohostsPanel({ event, onChanged }: Props) {
 
   return (
     <View style={{ gap: space.sm }} testID="cohosts-list">
-      <Text style={s.note}>Co-hosts can edit the event, post updates and create share links.</Text>
+      <Text style={s.note}>{tr('events.coHostsCanEditEventPostUpdates')}</Text>
       {actionError ? <Text style={s.error} testID="cohosts-action-error">{actionError}</Text> : null}
       {cohosts.length === 0 ? (
-        <Text style={s.emptyText}>No co-hosts yet</Text>
+        <Text style={s.emptyText}>{tr('events.noCoHostsYet')}</Text>
       ) : cohosts.map((c) => (
         <View key={c.user_id} style={s.row}>
           <Avatar uri={c.avatarUrl ?? ''} size={36} />
@@ -105,7 +105,7 @@ export function EventCohostsPanel({ event, onChanged }: Props) {
               onPress={() => remove(c.user_id)}
               hitSlop={6}
               accessibilityRole="button"
-              accessibilityLabel={`Remove ${label(c)} as co-host`}
+              accessibilityLabel={tr('events.removeAsCoHost', { label: label(c) })}
             >
               <X size={15} color="#DC2626" />
             </Pressable>
@@ -115,9 +115,9 @@ export function EventCohostsPanel({ event, onChanged }: Props) {
 
       {isHost && (
         <>
-          <Text style={[s.section, { marginTop: space.md }]}>Add a co-host from people going</Text>
+          <Text style={[s.section, { marginTop: space.md }]}>{tr('events.addCoHostFromPeopleGoing')}</Text>
           {candidates.length === 0 ? (
-            <Text style={s.note}>Everyone going is already a co-host, or nobody else is going yet.</Text>
+            <Text style={s.note}>{tr('events.everyoneGoingAlreadyCoHostNobodyElse')}</Text>
           ) : candidates.map((a) => (
             <View key={a.id} style={s.row}>
               <Avatar uri={a.avatarUrl ?? ''} size={36} />
@@ -127,10 +127,10 @@ export function EventCohostsPanel({ event, onChanged }: Props) {
                   style={s.addBtn}
                   onPress={() => add(a.id)}
                   accessibilityRole="button"
-                  accessibilityLabel={`Make ${label(a)} a co-host`}
+                  accessibilityLabel={tr('events.makeACoHost', { label: label(a) })}
                 >
                   <UserPlus size={14} color={color.onInk} />
-                  <Text style={s.addText}>Add</Text>
+                  <Text style={s.addText}>{tr('common.add')}</Text>
                 </Pressable>
               )}
             </View>

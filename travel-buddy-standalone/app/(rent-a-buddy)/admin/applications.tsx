@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Check, X, Clock, Eye } from 'lucide-react-native';
+import { Check, X, Clock, Eye } from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import { useRentABuddyFlag } from '../../../src/hooks/useRentABuddyFlag';
 import {
@@ -67,7 +67,7 @@ function ApplicationRow({
         <View style={[row.badge, { backgroundColor: statusColor + '22', borderColor: statusColor }]}>
           <Text style={[row.badgeText, { color: statusColor }]}>{item.status.replace('_', ' ')}</Text>
         </View>
-        <Text style={row.date}>{new Date(item.createdAt).toLocaleDateString()}</Text>
+        <Text style={row.date}>{formatDate(item.createdAt)}</Text>
       </View>
       <Text style={row.city}>{item.city}{item.country ? `, ${item.country}` : ''}</Text>
       <Text style={row.userId} numberOfLines={1}>ID: {item.userId}</Text>
@@ -102,7 +102,7 @@ function ApplicationRow({
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
 import { changeNotice, ENTRY_KEPT, noReply } from '../../../src/services/rentABuddyBookingErrors';
 import { TravelErrorState } from '../../../src/components/primitives';
-import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
+import { StaleNote } from '../../../src/components/rentabuddy/StaleNote'; import { formatDate, formatDateTime } from '../../../src/i18n/index.ts';
 
 export default function AdminApplicationsScreen() {
   useRequireAdmin();
@@ -340,7 +340,7 @@ export default function AdminApplicationsScreen() {
                   <Text style={detail.value}>{selected.reviewNotes}</Text>
                 </>)}
                 <Text style={detail.label}>SUBMITTED</Text>
-                <Text style={detail.value}>{new Date(selected.createdAt).toLocaleString()}</Text>
+                <Text style={detail.value}>{formatDateTime(selected.createdAt)}</Text>
                 {/* All of them rest while one is on its way: this sheet closes with the answer, and closing it under a form that is just coming up leaves an iPhone without touches. */}
                 <View style={detail.actions}>
                   <Pressable style={[detail.btn, { backgroundColor: '#F59E0B20' }]}
@@ -393,7 +393,7 @@ const styles = StyleSheet.create({
   },
   stamp: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', color: color.mute, letterSpacing: 2 },
   title: { ...t.heading, color: color.ink },
-  count: { ...t.stamp, color: color.mute, marginLeft: 'auto' },
+  count: { ...t.stamp, color: color.mute, marginStart: 'auto' },
   tabs: { borderBottomWidth: 1, borderColor: color.haze },
   tabsInner: { paddingHorizontal: space.lg, gap: space.sm, paddingVertical: space.sm },
   tab: { paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze },
@@ -410,7 +410,7 @@ const row = StyleSheet.create({
   top: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   badge: { borderRadius: radius.pill, borderWidth: 1, paddingHorizontal: 8, paddingVertical: 2 },
   badgeText: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', letterSpacing: 0.5 },
-  date: { ...t.small, color: color.faint, marginLeft: 'auto' },
+  date: { ...t.small, color: color.faint, marginStart: 'auto' },
   city: { ...t.bodyStrong, color: color.ink },
   userId: { ...t.small, color: color.mute },
   cats: { ...t.small, color: color.deep },

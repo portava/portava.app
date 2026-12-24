@@ -11,7 +11,7 @@ import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X } from 'lucide-react-native';
 import { router } from 'expo-router';
-import { color, space, radius, typography, layout } from '../../theme/tokens.ts';
+import { color, space, radius, typography, layout } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 export interface IntelModalScaffoldProps {
   title: string;
@@ -38,14 +38,14 @@ export function IntelModalScaffold({
     <View style={styles.root}>
       <View style={[styles.header, { paddingTop: Math.max(insets.top + space.sm, 24) }]}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.title} numberOfLines={1}>{title}</Text>
-          {subtitle ? <Text style={styles.subtitle} numberOfLines={1}>{subtitle}</Text> : null}
+          <Text style={styles.title} numberOfLines={2}>{title}</Text>
+          {subtitle ? <Text style={styles.subtitle} numberOfLines={2}>{subtitle}</Text> : null}
         </View>
         <Pressable
           onPress={close}
           hitSlop={layout.hitSlop}
           accessibilityRole="button"
-          accessibilityLabel="Close"
+          accessibilityLabel={tr('common.close')}
           style={styles.closeBtn}
         >
           <X size={22} color={color.ink} />

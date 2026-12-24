@@ -29,7 +29,7 @@
  *
  * Pure — no imports — so the parity test on the server can load it.
  */
-
+import { formatTime, formatSpan } from '../../i18n/format.ts'; import { tr } from '../../i18n/index.ts';
 /** §33 LocationVisibility — the six tiers, coarsest-but-hidden first (mirrors 2250's CHECK). */
 export type LocationVisibility = 'hidden' | 'country' | 'city' | 'neighborhood' | 'place' | 'precise_private';
 
@@ -122,16 +122,16 @@ export function effectiveMode(mode: unknown, hasPlace: boolean): ComposerLocatio
 
 /** The §34 choices the post API can carry, in the order the composer offers them. */
 export const LOCATION_CHOICES: ReadonlyArray<{ mode: ComposerLocationMode; label: string }> = [
-  { mode: 'delayed_until_exit', label: 'After I leave' },
-  { mode: 'delayed_until_time', label: 'At a time' },
-  { mode: 'city_only', label: 'City only' },
-  { mode: 'none', label: 'Now' },
-  { mode: 'hidden', label: 'Hidden' },
-  { mode: 'trusted_circle_only', label: 'Trusted circle' },
+  { mode: 'delayed_until_exit', label: tr('profile.afterILeave') },
+  { mode: 'delayed_until_time', label: tr('profile.atATime') },
+  { mode: 'city_only', label: tr('profile.cityOnly') },
+  { mode: 'none', label: tr('profile.rightAway') },
+  { mode: 'hidden', label: tr('profile.hidden') },
+  { mode: 'trusted_circle_only', label: tr('profile.trustedCircle') },
 ];
 
 function clock(at: Date): string {
-  return at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return formatTime(at, { hour: '2-digit', minute: '2-digit' });
 }
 
 /**
@@ -145,29 +145,29 @@ export function locationPrivacyHint(
   const chosen = normalize(mode);
   const applied = effectiveMode(chosen, opts.hasPlace);
   const d = DISCLOSURE[applied];
-  const kept = 'Your city and country stay on the post.';
+  const kept = tr('profile.yourCityCountryStayPost');
   if (chosen === 'none' && applied !== 'none') {
-    return `A post with a place is held until you've left it. Others may then see the place for up to ${RELEASED_PLACE_WINDOW_HOURS} hours — after that, only your city and country. Sharing a place instantly isn't available yet.`; // "may": place pages, their rails and recaps, and Compass show only the city from release (census-media §50.7)
+    return tr('profile.aPostPlaceHeldUntilYouveLeft', { span: formatSpan(RELEASED_PLACE_WINDOW_HOURS, 'hour', 'long') }); // "may": place pages, their rails and recaps, and Compass show only the city from release (census-media §50.7)
   }
-  if (d.placeName) return 'Published now, with the place you tagged.';
+  if (d.placeName) return tr('profile.publishedNowPlaceTagged');
   if (d.release === 'after_exit') {
-    return `Your post waits until you've left this spot. Others may then see the place for up to ${RELEASED_PLACE_WINDOW_HOURS} hours — after that, only your city and country.`;
+    return tr('profile.yourPostWaitsUntilYouveLeftSpot', { span: formatSpan(RELEASED_PLACE_WINDOW_HOURS, 'hour', 'long') });
   }
   if (d.release === 'at_time') {
     return opts.scheduledTime
-      ? `Your post appears at ${clock(opts.scheduledTime)}, with the place.`
-      : 'Pick a time for your post to appear.';
+      ? tr('profile.yourPostAppearsPlace', { clock: clock(opts.scheduledTime) })
+      : tr('profile.pickTimePostAppear');
   }
   if (applied === 'neighborhood_only') {
-    return 'Nobody sees the place you tagged. At most its neighbourhood is shown, and your city and country stay on the post.';
+    return tr('profile.nobodySeesPlaceTaggedMostNeighbourhood');
   }
   if (applied === 'trusted_circle_only') {
-    return `Nobody sees the place you tagged — your Trusted Circle included. ${kept}`;
+    return tr('profile.nobodySeesPlaceTaggedTrustedCircleIncluded', { kept });
   }
   if (applied === 'hidden') {
-    return `The place you tagged is hidden from everyone. ${kept}`;
+    return tr('profile.thePlaceTaggedHiddenFromEveryone', { kept });
   }
-  return `Only your city and country are shared, never the place.`;
+  return tr('profile.onlyCityCountrySharedNeverPlace');
 }
 
 /**
@@ -196,7 +196,7 @@ export const NEIGHBORHOOD_ONLY_MODE_FLAG = 'media_neighborhood_only_mode_enabled
 /** The choice itself. Placed before "City only", in §34's own order. */
 export const NEIGHBORHOOD_ONLY_CHOICE: { mode: ComposerLocationMode; label: string } = {
   mode: 'neighborhood_only',
-  label: 'Neighbourhood',
+  label: tr('profile.neighbourhood'),
 };
 
 /**

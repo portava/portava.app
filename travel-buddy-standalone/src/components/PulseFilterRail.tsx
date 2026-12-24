@@ -26,7 +26,7 @@ import React from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import Animated, { useAnimatedStyle, interpolate } from 'react-native-reanimated';
 import { color, space } from '../theme/tokens.ts';
-import { navBarProgress } from '../hooks/useNavBarCollapse.ts';
+import { navBarProgress } from '../hooks/useNavBarCollapse.ts'; import { tr } from '../i18n/index.ts';
 
 export interface PulseFilterRailProps {
   /** Ordered list of filter values. These are also matched by string equality for active state. */
@@ -105,7 +105,7 @@ export function PulseFilterRail({
               hitSlop={{ top: 6, bottom: 6, left: 0, right: 0 }}
               accessibilityRole="button"
               accessibilityState={{ selected: isActive }}
-              accessibilityLabel={`${displayLabel} filter${isActive ? ', selected' : ''}`}
+              accessibilityLabel={isActive ? tr('posts.filterSelected', { displayLabel }) : tr('posts.filter', { displayLabel })}
             >
               {Icon ? (
                 <>

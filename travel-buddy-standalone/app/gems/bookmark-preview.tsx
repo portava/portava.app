@@ -14,11 +14,11 @@ import {
   ScrollView,
   Pressable,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { DarkPage } from '../../src/components/ui/DarkPage.tsx';
 import { router } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons'; import { ionicon } from '../../src/components/icons/directional';
 import { Bookmark } from 'lucide-react-native';
-import { color, radius, space, type as t } from '../../src/theme/tokens';
+import { color, radius, space, type as t } from '../../src/theme/tokens'; import { tr } from '../../src/i18n/index.ts';
 
 const GEM_OUTLINE = '#8A9BB5';
 const GEM_SAVED = '#4C8BF5';
@@ -84,7 +84,7 @@ function IconColumn({
           outlineColor={outlineColor}
           savedColor={savedColor}
         />
-        <Text style={styles.stateLabel}>Unsaved / outline</Text>
+        <Text style={styles.stateLabel}>{tr('gems.unsavedOutline')}</Text>
       </View>
       <View style={styles.stateSample}>
         <BookmarkIcon
@@ -94,7 +94,7 @@ function IconColumn({
           outlineColor={outlineColor}
           savedColor={savedColor}
         />
-        <Text style={styles.stateLabel}>Saved / filled</Text>
+        <Text style={styles.stateLabel}>{tr('gems.savedFilled')}</Text>
       </View>
     </View>
   );
@@ -121,13 +121,13 @@ function ComparisonSection({
       <Text style={styles.sectionDetail}>{detail}</Text>
       <View style={styles.columns}>
         <IconColumn
-          library="Ionicons"
+          library="Ionicons" // i18n-ignore: the name of an icon library, on a page for developers
           size={size}
           outlineColor={outlineColor}
           savedColor={savedColor}
         />
         <IconColumn
-          library="Lucide"
+          library="Lucide" // i18n-ignore: the name of an icon library, on a page for developers
           size={size}
           outlineColor={outlineColor}
           savedColor={savedColor}
@@ -147,32 +147,32 @@ export default function BookmarkPreviewScreen() {
   if (!__DEV__) return null;
 
   return (
-    <SafeAreaView style={styles.root} edges={['top']}>
+    <DarkPage style={styles.root} edges={['top']}>
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.header}>
           <Pressable
             onPress={() => router.back()}
             style={styles.backButton}
             accessibilityRole="button"
-            accessibilityLabel="Back to Gems"
+            accessibilityLabel={tr('gems.backToGems')}
             hitSlop={8}
           >
-            <Ionicons name="arrow-back" size={22} color={color.onInk} />
+            <Ionicons name={ionicon('arrow-back')} size={22} color={color.onInk} />
           </Pressable>
           <View style={styles.headerCopy}>
-            <Text style={styles.eyebrow}>INTERNAL PREVIEW</Text>
-            <Text style={styles.title}>Bookmark comparison</Text>
+            <Text style={styles.eyebrow}>{tr('gems.internalPreview')}</Text>
+            <Text style={styles.title}>{tr('gems.bookmarkComparison')}</Text>
           </View>
         </View>
 
         <Text style={styles.intro}>
-          Compare the two bookmark libraries before choosing a single save icon.
-          This screen has no save action and does not change Gems behavior.
+          {tr('gems.compareTwoBookmarkLibrariesBeforeChoosing')
+}
         </Text>
 
         <ComparisonSection
-          title="Gems list / detail"
-          detail="Muted outline and blue saved state · 22pt detail action"
+          title={tr('gems.gemsListDetail')}
+          detail={tr('gems.mutedOutlineBlueSavedState22ptDetail')}
           backgroundColor="#1E2D45"
           outlineColor={GEM_OUTLINE}
           savedColor={GEM_SAVED}
@@ -180,8 +180,8 @@ export default function BookmarkPreviewScreen() {
         />
 
         <ComparisonSection
-          title="Full-screen Gems feed"
-          detail="White outline and vermilion saved state · 28pt action rail"
+          title={tr('gems.fullScreenGemsFeed')}
+          detail={tr('gems.whiteOutlineVermilionSavedState28pt')}
           backgroundColor={color.ink}
           outlineColor={FEED_OUTLINE}
           savedColor={FEED_SAVED}
@@ -189,12 +189,12 @@ export default function BookmarkPreviewScreen() {
         />
 
         <Text style={styles.note}>
-          The Gems list count decoration uses a 13pt Ionicons outline; the
-          comparison uses the larger interactive sizes above for a clearer
-          visual review.
+          {tr('gems.theGemsListCountDecorationUses13pt')
+
+}
         </Text>
       </ScrollView>
-    </SafeAreaView>
+    </DarkPage>
   );
 }
 

@@ -853,7 +853,7 @@ export async function ingestMapContribution(
 // observation was recorded", never "the map now says this". `state: "observed"`
 // is the whole claim being made.
 
-function envelope(observation: any, kind: string): Record<string, unknown> {
+function envelope(observation: any, kind: string, locale: ServerLocale): Record<string, unknown> {
   return {
     id: observation.id,
     // The subject, or — for a §18.3 unowned cluster, whose subject_id is null —
@@ -867,7 +867,7 @@ function envelope(observation: any, kind: string): Record<string, unknown> {
     state: "observed",
     // The §22 framing, echoed so a client that renders the server's copy cannot
     // present a contribution as an accepted fact.
-    note: "Recorded as an observation. It does not change the live map on its own.",
+    note: tr(locale, "area.observation"),
   };
 }
 
@@ -880,14 +880,14 @@ function envelope(observation: any, kind: string): Record<string, unknown> {
  * knows it, and returning the resolved key would make this endpoint a cheap way
  * to ask "did that key resolve, and to what?".
  */
-function evidenceEnvelope(evidence: any, observationId: string, kind: string): Record<string, unknown> {
+function evidenceEnvelope(evidence: any, observationId: string, kind: string, locale: ServerLocale): Record<string, unknown> {
   return {
     id: evidence.id,
     observationId,
     kind,
     evidenceKind: evidence.evidence_kind,
     state: "evidence_attached",
-    note: "Attached as evidence to your observation. It supports that observation; it makes no claim of its own and does not change the live map.",
+    note: tr(locale, "area.evidence"),
   };
 }
 
@@ -952,7 +952,7 @@ router.post(
         ok: true,
         accepted: 1,
         deduped: result.deduped,
-        evidence: evidenceEnvelope(result.evidence, result.observationId, kindLabel),
+        evidence: evidenceEnvelope(result.evidence, result.observationId, kindLabel, requestLocale(req)),
       });
       return;
     }
@@ -960,9 +960,11 @@ router.post(
       ok: true,
       accepted: 1,
       deduped: result.deduped,
-      observation: envelope(result.observation, kindLabel),
+      observation: envelope(result.observation, kindLabel, requestLocale(req)),
     });
   }),
 );
 
 export default router;
+
+import { requestLocale, tr, type ServerLocale } from "../i18n/index.js";

@@ -22,7 +22,7 @@ import {
   View,
 } from 'react-native';
 import { router } from 'expo-router';
-import { AlertTriangle, ArrowLeft, Pencil, Search, Trash2, Wrench } from 'lucide-react-native';
+import { AlertTriangle, Pencil, Search, Trash2, Wrench } from 'lucide-react-native'; import { ArrowLeft } from '../../src/components/icons/directional';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
 import { color, space, radius, type as t } from '../../src/theme/tokens';
@@ -35,7 +35,7 @@ import {
 import {
   createGeocodeCacheWarningMachine,
   type PendingWarning,
-} from '../../src/lib/geocodeCacheWarnings';
+} from '../../src/lib/geocodeCacheWarnings'; import { formatDate as dateText } from '../../src/i18n/index.ts';
 
 // ── Component ──────────────────────────────────────────────────────────────────
 
@@ -366,7 +366,7 @@ export default function AdminGeocodeCacheScreen() {
 function formatDate(iso: string): string {
   try {
     const d = new Date(iso);
-    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    return dateText(d, { month: 'short', day: 'numeric', year: 'numeric' });
   } catch {
     return iso;
   }
@@ -448,7 +448,7 @@ const s = StyleSheet.create({
     backgroundColor: color.haze,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: space.xs,
+    marginEnd: space.xs,
   },
   deleteBtn: {
     width: 36,

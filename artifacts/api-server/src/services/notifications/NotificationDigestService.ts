@@ -37,7 +37,7 @@ import { NotificationRouter } from "./NotificationRouter.js";
 import { NotificationPreferenceService } from "./NotificationPreferenceService.js";
 import { isDigestible } from "../../domain/telegraph/policies/attentionLadder.js";
 import { readAcceptedTripIds } from "../../lib/http.js";
-import { readBlockExclusions, isExcluded } from "../../lib/exclusionSet.js"; import { noticeTripId } from "./noticeAudience.js";
+import { readBlockExclusions, isExcluded } from "../../lib/exclusionSet.js"; import { noticeTripId } from "./noticeAudience.js"; import { localesForUsers, tr, type MessageKey, type ServerLocale } from "../../i18n/index.js"; import { noticeList } from "./noticeLanguage.js";
 
 interface DigestSource {
   title: string;
@@ -54,12 +54,12 @@ const logger = rootLogger.child({ service: "NotificationDigestService" });
 const DIGEST_CATEGORIES = ['trips', 'pulse', 'passport', 'hidden_gems', 'compass'] as const;
 type DigestCategory = typeof DIGEST_CATEGORIES[number];
 
-const CATEGORY_LABELS: Record<DigestCategory, string> = {
-  trips:       'Trips',
-  pulse:       'City Pulse',
-  passport:    'Passport',
-  hidden_gems: 'Hidden Gems',
-  compass:     'Compass AI',
+const DIGEST_TITLES: Record<DigestCategory, MessageKey> = {
+  trips:       'notifications.digestTripsTitle',
+  pulse:       'notifications.digestPulseTitle',
+  passport:    'notifications.digestPassportTitle',
+  hidden_gems: 'notifications.digestGemsTitle',
+  compass:     'notifications.digestCompassAiTitle',
 };
 
 export class NotificationDigestService {
@@ -77,11 +77,11 @@ export class NotificationDigestService {
    * Build and send a daily digest for a single user.
    * Should be called once per day per user who has digests_enabled.
    */
-  async sendDailyDigest(userId: string): Promise<void> {
+  async sendDailyDigest(userId: string, locale?: ServerLocale): Promise<void> {
     const since = this.getStartOfYesterday();
 
     for (const category of DIGEST_CATEGORIES) {
-      await this.sendCategoryDigest(userId, category, since);
+      await this.sendCategoryDigest(userId, category, since, locale);
     }
   }
 
@@ -118,7 +118,7 @@ export class NotificationDigestService {
       const users = (prefs ?? []).map((r: any) => r.user_id as string);
       logger.info({ count: users.length }, 'DigestService: processing daily digests');
 
-      await Promise.allSettled(users.map((uid) => this.sendDailyDigest(uid)));
+      const locales = await localesForUsers(this.db, users); await Promise.allSettled(users.map((uid) => this.sendDailyDigest(uid, locales.get(uid)))); // a digest can wait for the languages
       return { usersProcessed: users.length, recipientsUnreadable: false };
     } catch (err) {
       logger.error({ err }, 'DigestService.runForAllUsers: failed');
@@ -129,7 +129,7 @@ export class NotificationDigestService {
   private async sendCategoryDigest(
     userId: string,
     category: DigestCategory,
-    since: string,
+    since: string, locale?: ServerLocale,
   ): Promise<void> {
     try {
       // Enforce per-category digest preference before generating the digest.
@@ -202,14 +202,14 @@ export class NotificationDigestService {
       }
       if (deliverable.length === 0) return;
 
-      const label = CATEGORY_LABELS[category];
-      const title = `Your ${label} digest`;
+      // The titles in the list stay in the language they were written in; the sentence around them is in today's.
+      const title = (l: ServerLocale) => tr(l, DIGEST_TITLES[category]);
       const body  = deliverable.length === 1
         ? deliverable[0].body
-        : `${deliverable.length} updates — ${deliverable.map((n) => n.title).slice(0, 3).join(', ')}${deliverable.length > 3 ? '…' : ''}`;
+        : (l: ServerLocale) => tr(l, deliverable.length > 3 ? 'notifications.digestBodyMore' : 'notifications.digestBody', { count: deliverable.length, titles: noticeList(l, deliverable.map((n) => n.title).slice(0, 3)) });
 
       const input: CreateNotificationInput = {
-        userId,
+        userId, locale,
         eventType:  `digest.${category}` as any,
         title,
         body,

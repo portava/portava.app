@@ -1,0 +1,17 @@
+{
+  "ios": {
+    "NSCalendarsUsageDescription": "Portava thêm các buổi gặp mặt đã xác nhận vào lịch để bạn không lỡ kế hoạch nào.",
+    "NSCalendarsFullAccessUsageDescription": "Portava thêm các buổi gặp mặt đã xác nhận vào lịch để bạn không lỡ kế hoạch nào.",
+    "NSRemindersUsageDescription": "Cho phép Portava truy cập lời nhắc của bạn.",
+    "NSRemindersFullAccessUsageDescription": "Cho phép Portava truy cập lời nhắc của bạn.",
+    "NSLocationWhenInUseUsageDescription": "Portava dùng vị trí của bạn để hiện các địa điểm gần đây và tự động đăng bài viết sau khi bạn rời một nơi.",
+    "NSLocationAlwaysAndWhenInUseUsageDescription": "Portava dùng vị trí của bạn cả khi chạy nền để theo dõi tiến độ trên tuyến đường, kích hoạt check-in và tự động đăng bài viết sau khi bạn rời một nơi.",
+    "NSLocationAlwaysUsageDescription": "Portava dùng vị trí của bạn cả khi chạy nền để theo dõi tiến độ trên tuyến đường, kích hoạt check-in và tự động đăng bài viết sau khi bạn rời một nơi.",
+    "NSCameraUsageDescription": "Portava dùng máy ảnh cho cuộc gọi video và để bạn thêm ảnh vào bài viết và Hộ chiếu của mình.",
+    "NSPhotoLibraryUsageDescription": "Portava truy cập thư viện ảnh để bạn tải lên ảnh chuyến đi và ảnh hồ sơ.",
+    "NSMicrophoneUsageDescription": "Portava dùng micrô cho cuộc gọi thoại và video, bài viết có video và để nhập bằng giọng nói ngay trên thiết bị khi bạn giữ nút micrô.",
+    "NSSpeechRecognitionUsageDescription": "Portava chuyển lời nói của bạn thành văn bản ngay trên thiết bị này khi bạn giữ nút micrô. Âm thanh không được gửi đến máy chủ và không được lưu lại.",
+    "NSMotionUsageDescription": "Portava đọc dữ liệu chuyển động ở mức ước lượng trên thiết bị này để biết một nơi đông đến mức nào. Dữ liệu được gộp thành các mức ngay trên điện thoại, còn dữ liệu chuyển động gốc không bao giờ rời khỏi máy.",
+    "NSBluetoothAlwaysUsageDescription": "Khi bạn bật điểm kiểm tra lân cận, Portava dùng Bluetooth để tìm những thành viên chuyến đi cũng đã bật tính năng này, trong lúc màn hình này đang mở. Chỉ có mã tạm thời được trao đổi."
+  }
+}

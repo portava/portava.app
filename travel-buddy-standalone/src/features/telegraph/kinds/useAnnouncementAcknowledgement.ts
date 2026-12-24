@@ -23,7 +23,7 @@
  * acknowledgement message, but this surface does not consume it. That is a
  * refresh delay, not a wrong answer, and it is stated rather than hidden.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react'; import { tr } from '../../../i18n/index.ts';
 import {
   acknowledgeAnnouncement,
   fetchAnnouncements,
@@ -102,13 +102,13 @@ export function useAnnouncementAcknowledgement(opts: {
 
   const acknowledge = useCallback(async () => {
     if (!threadId) {
-      setError('unconfigured');
+      setError(tr('telegraph.yourAcknowledgementNotSaved'));
       return;
     }
     const r = await acknowledgeAnnouncement(threadId, messageId);
     if (!alive.current) return;
     if (!r.ok) {
-      setError(r.message ?? r.error);
+      setError(r.message ?? tr('telegraph.yourAcknowledgementNotSaved'));
       return;
     }
     setError(null);

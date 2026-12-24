@@ -13,7 +13,7 @@ import {
   resetReportSheet,
   REPORT_POST_REASONS,
 } from './ReportPostSheet.state';
-import { errorCopy } from '../lib/errorCopy.ts';
+import { errorCopy } from '../lib/errorCopy.ts'; import { tr } from '../i18n/index.ts';
 
 export { REPORT_POST_REASONS };
 
@@ -61,7 +61,7 @@ export function ReportPostSheet({
       onReported?.();
       setTimeout(() => handleClose(), 2500);
     } else {
-      Alert.alert('Error', errorCopy(res.error, 'Could not submit report'));
+      Alert.alert(tr('common.error'), errorCopy(res.error, tr('posts.couldNotSubmitReport')));
     }
   }
 
@@ -74,18 +74,18 @@ export function ReportPostSheet({
           {done ? (
             <View testID="report-post-done" style={rps.doneWrap}>
               <Text style={rps.doneIcon}>✓</Text>
-              <Text style={rps.doneTitle}>Report submitted</Text>
-              <Text style={rps.doneSub}>Thank you — our team will review this shortly.</Text>
+              <Text style={rps.doneTitle}>{tr('posts.reportSubmitted')}</Text>
+              <Text style={rps.doneSub}>{tr('posts.thankOurTeamWillReviewShortly')}</Text>
             </View>
           ) : (
             <>
               <View style={rps.header}>
-                <Text style={rps.title}>Report post</Text>
+                <Text style={rps.title}>{tr('posts.reportPost')}</Text>
                 <Pressable testID="report-post-close" onPress={handleClose} hitSlop={8}>
                   <X size={20} color={color.ink} />
                 </Pressable>
               </View>
-              <Text style={rps.sub}>Why are you reporting this post?</Text>
+              <Text style={rps.sub}>{tr('posts.whyReportingPost')}</Text>
               <ScrollView showsVerticalScrollIndicator={false}>
                 {REPORT_POST_REASONS.map((r) => (
                   <Pressable
@@ -103,7 +103,7 @@ export function ReportPostSheet({
                 {reason === 'other' && (
                   <TextInput
                     style={rps.detailInput}
-                    placeholder="Tell us more (optional)"
+                    placeholder={tr('posts.tellUsMoreOptional')}
                     placeholderTextColor={color.mute}
                     value={detail}
                     onChangeText={setDetail}
@@ -120,7 +120,7 @@ export function ReportPostSheet({
               >
                 {submitting
                   ? <ActivityIndicator size="small" color={color.onInk} />
-                  : <Text style={rps.submitLabel}>Submit report</Text>}
+                  : <Text style={rps.submitLabel}>{tr('posts.submitReport')}</Text>}
               </Pressable>
             </>
           )}

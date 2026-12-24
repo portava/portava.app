@@ -2,7 +2,7 @@ import { showAlert } from '../../../lib/showAlert.ts';
 import { router } from 'expo-router';
 import { closeThenNavigate } from '../../../lib/deferredNavigate.ts';
 import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts';
-import type { SharedCardSend } from './sendSharedCard.ts';
+import type { SharedCardSend } from './sendSharedCard.ts'; import { tr } from '../../../i18n/index.ts';
 
 /**
  * Says once what became of something that was not sent, also when its sheet was
@@ -15,9 +15,9 @@ export function tellNotSent(sent: Exclude<SharedCardSend, { state: 'sent' }>, th
   if (sent.state !== 'waiting' || sent.chatOpen) { showAlert(sent.title, sent.message); return; }
   const account = currentAccountKey();
   showAlert(sent.title, sent.message, [
-    { text: 'Not now', style: 'cancel' },
+    { text: tr('common.notNow'), style: 'cancel' },
     // The question can still be on the screen after another person has signed in.
-    { text: 'Open chat', onPress: () => {
+    { text: tr('telegraph.openChat'), onPress: () => {
       if (currentAccountKey() !== account) return;
       const chat = `/messages/${threadId}`;
       if (leave) closeThenNavigate(leave, chat); else router.push(chat as never);
@@ -27,5 +27,5 @@ export function tellNotSent(sent: Exclude<SharedCardSend, { state: 'sent' }>, th
 
 /** A share whose first try had arrived after all, so that nothing new was sent now. Said also when its sheet is closed. */
 export function tellAlreadyThere(earlier: string): void {
-  showAlert('Already in the chat', earlier);
+  showAlert(tr('telegraph.alreadyInTheChat'), earlier);
 }

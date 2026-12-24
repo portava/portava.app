@@ -4,7 +4,7 @@ import { captureMessagingLogin, type MessagingOwnerRequest } from '../../../serv
 import { postOutboxEntry, type Message } from '../../../services/messaging.ts';
 import { messageOutbox } from './runtime.ts';
 import { pendingMessage } from './pendingMessages.ts';
-import { isRefusedCard, takeBackRefusedCards } from './refusedCard.ts';
+import { isRefusedCard, takeBackRefusedCards } from './refusedCard.ts'; import { tr } from '../../../i18n/index.ts';
 export function useThreadOutbox(threadId: string | null, ownerId: string | null | undefined, recovered: (messages: Message[]) => void, replayed: () => void, failed: (message: string) => void, removed: (clientIds: string[]) => void) {
   const callbacks = useRef({ recovered, replayed, failed, removed });
   callbacks.current = { recovered, replayed, failed, removed };
@@ -49,7 +49,7 @@ export function useThreadOutbox(threadId: string | null, ownerId: string | null 
         // Also covers a request this replay only joined: its outcome is in the store.
         await show(owner);
       } catch {
-        if (open && owner.isCurrent()) callbacks.current.failed('Pending messages could not be restored from secure storage. Retry when this device is unlocked.');
+        if (open && owner.isCurrent()) callbacks.current.failed(tr('telegraph.pendingMessagesCouldNotRestoredFrom'));
       } finally { running = false; }
     };
     void recover();

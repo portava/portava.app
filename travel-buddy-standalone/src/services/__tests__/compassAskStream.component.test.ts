@@ -145,6 +145,7 @@ describe('postCompassAskStream', () => {
   it('sends device location separately from the selected destination and keeps explicit trip context', async () => {
     const requests: Array<Record<string, unknown>> = [];
     _setTestStreamFetch((async (_url: unknown, init?: RequestInit) => {
+      assert.equal(new Headers(init?.headers).get('Accept-Language'), 'en'); // this fetch is not the wrapped one
       requests.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
       return sseResponse(['data: {"done":true,"message":"Ready"}\n\n']);
     }) as unknown as typeof fetch);

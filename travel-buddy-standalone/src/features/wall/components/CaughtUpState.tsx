@@ -11,7 +11,7 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { CheckCircle2, CloudOff, RefreshCw } from 'lucide-react-native';
-import { color, space, radius, type as t, icon } from '../../../theme/tokens.ts';
+import { color, space, radius, type as t, icon } from '../../../theme/tokens.ts'; import { tr } from '../../../i18n/index.ts';
 
 export function CaughtUpState({
   variant = 'caught_up',
@@ -27,16 +27,16 @@ export function CaughtUpState({
 }) {
   const title =
     variant === 'caught_up'
-      ? "You're all caught up"
+      ? tr('posts.youreAllCaughtUp')
       : variant === 'unavailable'
-        ? "Couldn't load the Wall"
-        : 'Nothing here yet';
+        ? tr('posts.couldntLoadTheWall')
+        : tr('posts.nothingHereYet');
   const subtitle =
     variant === 'caught_up'
-      ? 'You have seen every new post from people you follow.'
+      ? tr('posts.youHaveSeenEveryNewPostFrom')
       : variant === 'unavailable'
-        ? "This isn't the same as nothing new. Check your connection and try again."
-        : 'When there is something to see, it will show up here.';
+        ? tr('posts.thisIsntSameNothingNewCheckConnection')
+        : tr('posts.whenThereSomethingSeeWillShowUp');
   return (
     <View style={s.container} testID={`wall-caught-up-${variant}`}>
       {variant === 'unavailable' ? (
@@ -51,10 +51,10 @@ export function CaughtUpState({
           style={s.refresh}
           onPress={onRefresh}
           accessibilityRole="button"
-          accessibilityLabel="Refresh feed"
+          accessibilityLabel={tr('posts.refreshFeed')}
         >
           <RefreshCw size={icon.s16} color={color.ink} />
-          <Text style={s.refreshText}>Refresh</Text>
+          <Text style={s.refreshText}>{tr('common.refresh')}</Text>
         </Pressable>
       ) : null}
     </View>

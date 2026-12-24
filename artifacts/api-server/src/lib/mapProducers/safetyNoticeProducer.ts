@@ -74,7 +74,7 @@ import {
   type MapObject,
   type PrivacyClass,
 } from "../mapObjects.js";
-import type { BBox } from "../mapAggregation.js";
+import type { BBox } from "../mapAggregation.js"; import { SOURCE_LOCALE, tr, type ServerLocale } from "../../i18n/index.js";
 
 export const SAFETY_NOTICE_PRIVACY_CLASS: PrivacyClass = "place_level";
 
@@ -127,7 +127,7 @@ export function isSafetyClaim(row: SafetySnapshotLike | null | undefined): boole
 export function projectSafetyNotice(
   row: SafetySnapshotLike,
   place: SafetyPlaceLike,
-  opts: { now: number },
+  opts: { now: number; locale?: ServerLocale },
 ): MapObject | null {
   if (!isSafetyClaim(row)) return null;
   if (row.privacy_eligible !== true) return null;
@@ -152,7 +152,7 @@ export function projectSafetyNotice(
   const observedAt = new Date(String(row.observed_at));
   const observedIso = Number.isFinite(observedAt.getTime()) ? observedAt.toISOString() : undefined;
   const expiresIso = new Date(expiresMs).toISOString();
-  const placeName = place.name && String(place.name).trim() !== "" ? String(place.name) : "This place";
+  const placeName = place.name && String(place.name).trim() !== "" ? String(place.name) : tr(opts.locale ?? SOURCE_LOCALE, "map.thisPlace");
 
   return {
     id: `safety:${row.id}`,
@@ -211,7 +211,7 @@ export type SafetyNoticeReadResult =
  */
 export async function readSafetyNotices(
   sc: any,
-  opts: { bbox: BBox; now: number },
+  opts: { bbox: BBox; now: number; locale?: ServerLocale },
 ): Promise<SafetyNoticeReadResult> {
   if (!(await liveLabelsServable(sc))) return { ok: false, reason: "live_gates_closed" };
 
@@ -252,7 +252,7 @@ export async function readSafetyNotices(
   const notices: MapObject[] = [];
   for (const row of rows) {
     const place = byId.get(String(row.subject_id));
-    const obj = place ? projectSafetyNotice(row, place, { now: opts.now }) : null;
+    const obj = place ? projectSafetyNotice(row, place, { now: opts.now, locale: opts.locale }) : null;
     if (!obj) { report.unplaced += 1; continue; }
     notices.push(obj);
   }

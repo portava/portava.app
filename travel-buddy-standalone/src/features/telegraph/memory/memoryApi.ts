@@ -14,7 +14,7 @@
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
 import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
 import { fetchOwnedApi, requestNotSent, type OwnedApiContext } from '../../../services/ownedApiRequest.ts'; import { SIGN_IN_UNCHECKED, signInMissing, signInUncheckedCopy } from '../../../services/signInMissing.ts'; import { whySignedOut } from '../../../services/whySignedOut.ts';
-import { telegraphIndexHeaders } from '../negotiation/clientCapabilities.ts';
+import { telegraphIndexHeaders } from '../negotiation/clientCapabilities.ts'; import { codeText, tr } from '../../../i18n/index.ts'; import { failureWords } from '../lib/failureWords.ts';
 
 export const RECAP_CURATE_ACTIONS = [
   'CREATE_MEMORY',
@@ -102,7 +102,7 @@ async function call<T>(path: string, init?: OwnedApiContext & { method?: string;
     }
     return { ok: true, data: (await res.json()) as T };
   } catch (e) {
-    if (!owner.isCurrent() || signInMissing(e)) return unsigned(owner, init?.method, e); return { ok: false, error: 'network', message: e instanceof Error ? e.message : undefined };
+    if (!owner.isCurrent() || signInMissing(e)) return unsigned(owner, init?.method, e); return { ok: false, error: 'network', message: failureWords(e) };
   }
 }
 
@@ -157,13 +157,13 @@ export function fetchMemoryMessageSource(memoryId: string, context?: OwnedApiCon
  */
 export function recapHeadline(counts: RecapCounts): string {
   const parts: string[] = [];
-  const push = (n: number, one: string, many: string) => {
-    if (n > 0) parts.push(`${n} ${n === 1 ? one : many}`);
+  const push = (count: number, words: 'telegraph.recapPlaces' | 'telegraph.recapPeople' | 'telegraph.recapPhotos' | 'telegraph.recapVideos') => {
+    if (count > 0) parts.push(tr(words, { count }));
   };
-  push(counts.places, 'place', 'places');
-  push(counts.people, 'person', 'people');
-  push(counts.photos, 'photo', 'photos');
-  push(counts.videos, 'video', 'videos');
+  push(counts.places, 'telegraph.recapPlaces');
+  push(counts.people, 'telegraph.recapPeople');
+  push(counts.photos, 'telegraph.recapPhotos');
+  push(counts.videos, 'telegraph.recapVideos');
   return parts.join(' · ');
 }
 
@@ -178,22 +178,22 @@ export function recapHeadline(counts: RecapCounts): string {
  */
 export function draftSavedMessage(draft: MemoryDraft): string {
   if (draft.state === 'draft' && draft.visibility === 'only_me') {
-    return 'Saved to your private Memory drafts. Only you can see it.';
+    return tr('telegraph.savedPrivateMemoryDraftsOnlyCanSee');
   }
-  return `Saved as a ${draft.state} Memory, visible to ${draft.visibility}.`;
+  return tr('telegraph.savedMemoryVisible', { state: codeText(draft.state), visibility: codeText(draft.visibility) });
 }
 
 /** §10.3's four buttons, in the spec's order, with the spec's labels. */
 export function curateActionLabel(action: RecapCurateAction): string {
   switch (action) {
     case 'CREATE_MEMORY':
-      return 'Create Memory';
+      return tr('telegraph.createMemory');
     case 'SHARE_PHOTOS':
-      return 'Share Photos';
+      return tr('telegraph.sharePhotos');
     case 'FOLLOW_PEOPLE_YOU_MET':
-      return 'Follow People You Met';
+      return tr('telegraph.followPeopleYouMet');
     case 'DONE':
-      return 'Done';
+      return tr('common.done');
     default:
       return action;
   }
@@ -214,7 +214,7 @@ export function removeAllOutcomeResponses(context?:OwnedApiContext){return call<
 /** A request without a usable login. A change that may have left the phone is not said to be undone. */
 async function unsigned<T>(asked: Parameters<typeof whySignedOut>[0], method?: string, cause?: unknown): Promise<MemoryResult<T>> {
   const error = await whySignedOut(asked, signInMissing(cause));
-  if (error !== SIGN_IN_UNCHECKED) return { ok: false, error, message: cause instanceof Error ? cause.message : undefined };
+  if (error !== SIGN_IN_UNCHECKED) return { ok: false, error, message: failureWords(cause) };
   const change = !!method && method !== 'GET';
   return { ok: false, error, ...(change && cause && !requestNotSent(cause) ? {} : { message: signInUncheckedCopy(change ? 'changed' : 'loaded') }) };
 }

@@ -12,7 +12,7 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { MapPin } from 'lucide-react-native';
-import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
+import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 export interface MeetupAreaPreviewProps {
   lat: number;
@@ -25,10 +25,10 @@ export function MeetupAreaPreview(_props: MeetupAreaPreviewProps) {
       <View style={s.iconCircle}>
         <MapPin size={20} color={color.signal} />
       </View>
-      <Text style={s.title}>Approximate meetup area pinned</Text>
+      <Text style={s.title}>{tr('meetups.approximateMeetupAreaPinned')}</Text>
       <Text style={s.body}>
-        This buddy has pinned a rough meetup area (never an exact point). Open
-        Portava on your phone to see it on the map.
+        {tr('meetups.thisBuddyHasPinnedRoughMeetupArea')
+}
       </Text>
     </View>
   );

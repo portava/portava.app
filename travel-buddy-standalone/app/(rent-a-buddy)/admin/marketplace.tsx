@@ -4,7 +4,7 @@ import {
 } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, BarChart2, AlertTriangle, Map, DollarSign, Users } from 'lucide-react-native';
+import { BarChart2, AlertTriangle, Map, DollarSign, Users } from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import { TravelLoadingState, TravelErrorState } from '../../../src/components/primitives';
 import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
@@ -31,13 +31,13 @@ function CityRow({ city, stats }: { city: string; stats: { bookings: number; rev
       </View>
       <View style={cr.right}>
         <Text style={cr.bookings}>{stats.bookings} bkgs</Text>
-        <Text style={cr.revenue}>${stats.revenue.toFixed(0)}</Text>
+        <Text style={cr.revenue}>{formatUsd(stats.revenue.toFixed(0))}</Text>
       </View>
     </View>
   );
 }
 
-import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
+import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin'; import { formatUsd } from '../../../src/i18n/index.ts';
 
 export default function AdminMarketplace() {
   useRequireAdmin();
@@ -94,7 +94,7 @@ export default function AdminMarketplace() {
 
         <View style={s.statsGrid}>
           <StatCard icon={<BarChart2 size={20} color={color.deep} />} label="Total Bookings" value={data?.bookings?.total ?? 0} />
-          <StatCard icon={<DollarSign size={20} color={color.success} />} label="Revenue" value={`$${(data?.revenue?.total ?? 0).toFixed(0)}`} />
+          <StatCard icon={<DollarSign size={20} color={color.success} />} label="Revenue" value={formatUsd((data?.revenue?.total ?? 0).toFixed(0))} />
           <StatCard icon={<Users size={20} color={color.warn} />} label="Conversion" value={`${data?.conversion?.conversionRate ?? 0}%`} sub={`${data?.conversion?.searches ?? 0} searches`} />
           <StatCard icon={<AlertTriangle size={20} color={color.signal} />} label="Open Flags" value={data?.policyFlags?.open ?? 0} sub={`${data?.policyFlags?.critical ?? 0} critical`} />
         </View>
@@ -110,11 +110,11 @@ export default function AdminMarketplace() {
           */}
           <View style={s.revCell}>
             <Text style={s.revLbl}>Deposit scheduled</Text>
-            <Text style={s.revVal}>${(data?.revenue?.deposit ?? 0).toFixed(2)}</Text>
+            <Text style={s.revVal}>{formatUsd((data?.revenue?.deposit ?? 0).toFixed(2))}</Text>
           </View>
           <View style={s.revCell}>
             <Text style={s.revLbl}>Cash balance</Text>
-            <Text style={s.revVal}>${(data?.revenue?.cashBalance ?? 0).toFixed(2)}</Text>
+            <Text style={s.revVal}>{formatUsd((data?.revenue?.cashBalance ?? 0).toFixed(2))}</Text>
           </View>
         </View>
 
@@ -138,7 +138,7 @@ export default function AdminMarketplace() {
         {byCatSorted.map(([cat, stats]) => (
           <View key={cat} style={cr.wrap}>
             <Text style={cr.city}>{cat}</Text>
-            <Text style={cr.revenue}>{(stats as any).count} · ${((stats as any).revenue ?? 0).toFixed(0)}</Text>
+            <Text style={cr.revenue}>{(stats as any).count} · {formatUsd(((stats as any).revenue ?? 0).toFixed(0))}</Text>
           </View>
         ))}
 
