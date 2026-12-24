@@ -6,6 +6,9 @@
  *
  * Results resolve through the canonical location registry so every popular
  * city carries a canonicalId and normalized fields.
+ *
+ * PUBLIC, without sign-in. Activity supplies names and a rounded point; it never
+ * supplies the centre the registry stores (lib/canonicalLocations, storablePosition).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
@@ -13,6 +16,7 @@ import {
   resolveCanonicalLocation,
   haversineKm,
 } from "./canonicalLocations";
+import { roundToTownPrecision } from "./phonePosition";
 import { logger as rootLogger } from "./logger";
 import { registerCityCoordinates, cityTimezone } from "../compass/CompassGraphEngine.js";
 
@@ -66,14 +70,17 @@ function bump(
   city: string | null | undefined,
   country: string | null | undefined,
   weight: number,
-  coords?: { lat: number | null; lng: number | null },
+  point?: { lat: number | null; lng: number | null },
 ) {
   if (!city || typeof city !== "string" || !city.trim()) return;
+  // The point is somebody's trip destination or event, private ones included, and
+  // GET /locations/popular is public. It only says where the CITY is, for which
+  // about 1 km is plenty. (The town list does not store it at all.)
+  const coords = point?.lat != null && point.lng != null
+    ? { lat: roundToTownPrecision(point.lat), lng: roundToTownPrecision(point.lng) } : null;
   // Teach the timezone resolver as coords flow through — brand-new cities
   // get a real coordinate-derived timezone instead of skewing rhythms to UTC.
-  if (coords?.lat != null && coords?.lng != null) {
-    registerCityCoordinates(city, coords.lat, coords.lng);
-  }
+  if (coords) registerCityCoordinates(city, coords.lat, coords.lng);
   const key = cityKey(city, country ?? null);
   const cur = map.get(key);
   if (cur) {
@@ -81,7 +88,7 @@ function bump(
     // Prefer the longer variant as display ("Cebu City" over "Cebu")
     if (city.length > cur.name.length) cur.name = city;
     if (!cur.country && country) cur.country = country;
-    if (cur.lat == null && coords?.lat != null) { cur.lat = coords.lat; cur.lng = coords.lng ?? null; }
+    if (cur.lat == null && coords) { cur.lat = coords.lat; cur.lng = coords.lng; }
   } else {
     map.set(key, {
       name: city.trim(),
@@ -282,7 +289,7 @@ async function computePopular(
     .sort((a, b) => b.score - a.score)
     .slice(0, limit * 2);
 
-  // Resolve through the canonical registry (also backfills coords over time).
+  // Resolve through the canonical registry.
   // Variants of one location ("New York" / "New York, USA") share a canonical
   // id — collapse them, keeping the most complete entry and summing scores.
   const resolved: PopularCityPlace[] = [];
@@ -342,7 +349,7 @@ async function computePopular(
         countryCode: s.countryCode,
         lat: s.lat,
         lng: s.lng,
-      });
+      }, { curatedPosition: true });
       // Same canonical location already listed from activity ("Cebu" vs seed
       // "Cebu City") — enrich the existing entry instead of duplicating it.
       if (res.canonicalId && byCanonical.has(res.canonicalId)) {

@@ -59,7 +59,7 @@ import { revokeModerationTrustConsequences } from "../services/trust/TrustAdminS
 // Intel live-scope operator surface (section at the bottom of this file).
 import { promoteLiveScope, withdrawLiveScope, liveScopeKey } from "../lib/intelLiveScopePromotion.js";
 import { isPromotedScopeActive } from "../lib/liveClaimRead.js";
-import { isFlagEnabled, getFlagRow } from "../lib/featureFlags.js";
+import { isFlagEnabled, getFlagRow } from "../lib/featureFlags.js"; import { syncPostPlace } from "../lib/places/postPlace.js";
 import { ACCEPTED_ENGINE_MODE_SPELLINGS } from "../lib/discoveryEngineMode.js";
 
 const router = Router();
@@ -2418,7 +2418,7 @@ router.post("/admin/reports/:id/hide-content", async (req, res) => {
       .eq("id", target_id)
       .select("id");
     if (error) { sendError(res, "db_error", error.message); return; }
-    contentHidden = Array.isArray(hiddenRows) && hiddenRows.length > 0;
+    contentHidden = Array.isArray(hiddenRows) && hiddenRows.length > 0; if (contentHidden) await syncPostPlace(sc, target_id); // the place only this post had added leaves the shared list with it
   } else if (target_type === "trip") {
     // Trip Kernel path (ADMIN_HIDE_TRIP, admin family: actor_role 'admin' AND
     // profiles.role = 'admin' — exactly requireAdmin's DEFAULT_ROLES, so the

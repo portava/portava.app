@@ -3,6 +3,7 @@ import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireUser } from '../lib/http.js';
 import { getServiceClient } from '../lib/supabase.js';
 import { isKillSwitchEngaged } from '../lib/featureFlags.js';
+import { syncPostPlace } from '../lib/places/postPlace.js';
 import { processTagging } from '../services/tagging/TaggingService.js';
 type Client = NonNullable<ReturnType<typeof getServiceClient>>;
 export async function publishPostcardDraft(sc: Client, actor: string, postId: string): Promise<{
@@ -18,6 +19,7 @@ export async function publishPostcardDraft(sc: Client, actor: string, postId: st
     } | null;
     if (!result?.ok)
         return { ok: false, error: result?.error ?? 'unavailable' };
+    await syncPostPlace(sc, postId); // published: from now on it may add its place, or stands behind the one it was matched to
     const { data: post } = await sc.from('posts').select('content').eq('id', postId).eq('author_id', actor).maybeSingle();
     if (post?.content)
         void processTagging({ content: post.content, sourceType: 'post', sourceId: postId, authorId: actor, db: sc }).catch(() => { });
@@ -76,6 +78,12 @@ export function postcardDraftRouter(onPublished: (sc: Client, postId: string, us
         }
         if (result.absent) {
             res.json({ ok: true });
+            return;
+        }
+        // Also a postcard that was already out can be withdrawn here. The exact place
+        // only it had added goes with it, and until it has, the app asks again.
+        if (!(await syncPostPlace(sc, req.params.id)).ok) {
+            res.status(503).json({ error: 'cleanup_pending' });
             return;
         }
         const media = await sc.from('post_media').select('storage_path,thumbnail_storage_path,feed_storage_path').eq('post_id', req.params.id).eq('user_id', auth.user.id);

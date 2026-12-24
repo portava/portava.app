@@ -79,7 +79,7 @@ import {
   type MediaSessionState, type MediaRankedItem,
 } from "../services/ranking/MediaFeedRankingService.js"; import { isWatchStage24RankingEnabled, orderWatchCandidatesByStage24 } from "../services/media/WatchStage24Ranking.js";
 import { recordMediaEvent } from "../lib/mediaAnalytics.js";
-import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js";
+import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js"; import { syncPostPlace } from "../lib/places/postPlace.js";
 import { writeMediaViewReceipt } from "../lib/mediaViewReceipt.js";
 import { resolveGemCoords, type GemCoordContext } from "../services/hiddenGems/HiddenGemPrivacyGuard.js"; import { FailedSources, readWhole, readWholeColumn, afterKey, countRowsPerId, exactCount, known } from "../lib/feedReads.js"; import { loadGemPageReads } from "../lib/mediaFeedReads.js"; import { recountPostCounter, recountGemSaves } from "../lib/postCounters.js"; // census-media §47
 
@@ -2534,7 +2534,7 @@ router.patch("/media/:id", asyncHandler(async (req, res) => {
     .eq("id", id);
 
   if (error) { req.log.error({ err: error }, "media visibility patch failed"); sendError(res, "db_error", error.message); return; }
-
+  await syncPostPlace(sc, id); // who may see the post changed, so its place joins the shared list or leaves it (lib/places/postPlace)
   res.json({ ok: true, mediaId: id, visibility: parsed.data.visibility });
 }));
 
@@ -2561,7 +2561,7 @@ router.delete("/media/:id", asyncHandler(async (req, res) => {
   if (postRow) {
     if ((postRow as any).author_id !== user.id) { sendError(res, "not_found", "Media item not found"); return; } // census-media §28.13: a stranger gets what a missing id gets (was: sendError(res, "forbidden", "Only the owner can delete this post"); return; })
     const { error } = await sc.from("posts").update({ status: "deleted" }).eq("id", id);
-    if (error) { req.log.error({ err: error }, "post delete failed"); sendError(res, "db_error", error.message); return; }
+    if (error) { req.log.error({ err: error }, "post delete failed"); sendError(res, "db_error", error.message); return; } await syncPostPlace(sc, id); // the place only this post had added goes with it
     res.json({ ok: true, mediaId: id, deleted: true });
     return;
   }
