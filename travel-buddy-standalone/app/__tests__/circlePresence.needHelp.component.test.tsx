@@ -45,7 +45,7 @@ jest.mock('expo-router', () => ({
     return () => { mockFocused.delete(entry); entry.blur(); };
   }, [effect]),
 }));
-const mockParams = { contextType: 'trip', contextId: 'trip-1', contextLabel: 'Bali' };
+const mockParams: Record<string, string> = { contextType: 'trip', contextId: 'trip-1', contextLabel: 'Bali' };
 // NOTE: intentional stub — not under test here.
 jest.mock('expo-location', () => ({ getForegroundPermissionsAsync: jest.fn(async () => ({ status: 'granted' })) }));
 // NOTE: intentional stub — not under test here.
@@ -159,6 +159,7 @@ it('the call for help is there while circle sharing is off, and the check-in but
   await render(<CirclePresence />);
   expect(await screen.findByText('Find Your Circle is off.')).toBeTruthy();
   expect(screen.queryByText('I arrived')).toBeNull();
+  expect(screen.queryByText('Check in')).toBeNull();
   await fireEvent.press(screen.getByTestId('circle-need-help'));
   expect(shown()[2].map(b => b.text)).toEqual(['Cancel', 'Alert the host', 'Open Safe Return']);
   expect(shown()[1]).toContain('your location is not shared');
@@ -170,6 +171,25 @@ it('the call for help is there while circle sharing is off, and the check-in but
   expect(mockCircle.postNeedHelp).toHaveBeenCalledTimes(2);
   expect(screen.queryByTestId(FAILURE)).toBeNull();
   expect(mockCircle.postCheckIn).not.toHaveBeenCalled();
+});
+
+it.each([true, false])('while sharing is off the call for help knows the event and whether the person is its host (host: %s)', async (host) => {
+  mockCircle.getCircleSettings.mockResolvedValue({ ok: true, data: { globalEnabled: false, isPaused: false } });
+  Object.assign(mockParams, { contextType: 'event', contextId: 'event-1', isHost: String(host) });
+  try {
+    await render(<CirclePresence />);
+    await fireEvent.press(await screen.findByTestId('circle-need-help'));
+    expect(shown()[2].map(b => b.text)).toEqual(host ? ['Cancel', 'Open Safe Return'] : ['Cancel', 'Alert the host', 'Open Safe Return']);
+    if (host) return;
+    expect(shown()[1]).toContain('the host of this event');
+    mockCircle.postNeedHelp.mockResolvedValueOnce({ ok: true, data: { acknowledged: true } });
+    await act(async () => { button('Alert the host').onPress!(); });
+    expect(mockCircle.postNeedHelp.mock.calls[0]!.slice(0, 2)).toEqual(['event', 'event-1']);
+  } finally {
+    await cleanup();
+    Object.assign(mockParams, { contextType: 'trip', contextId: 'trip-1' });
+    delete mockParams.isHost;
+  }
 });
 
 it('opens Safe Return on this screen while the person is on it', async () => {
