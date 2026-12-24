@@ -2,10 +2,15 @@
  * Verify the seeded demo profile by generating a magic-link session for
  * anroletrading@gmail.com and calling each profile tab endpoint.
  *
+ * It signs in as that account, so it runs only against this machine: a local
+ * Supabase stack and an API server connected to it, at API_BASE. The first
+ * import refuses everything else with exit code 2.
+ *
  * Usage from artifacts/api-server:
  *   node --env-file-if-exists=.env --import tsx/esm src/scripts/verify-demo-profile.ts
  */
 
+import "../lib/localTargetGuard.mjs";
 import { createClient } from "@supabase/supabase-js";
 
 const email = process.env.SEED_EMAIL ?? "anroletrading@gmail.com";
