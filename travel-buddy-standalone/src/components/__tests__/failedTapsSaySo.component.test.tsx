@@ -5,7 +5,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import { TravelerRow } from '../TravelerRow.tsx';
 import { PrivateEventCard } from '../privacy/PrivateEventCard.tsx';
 import { StampAdmireBlock } from '../stamps/StampAdmireBlock.tsx';
-import { requestToJoinEvent } from '../../services/events';
+import { requestToJoinEvent } from '../../services/events.ts';
 import { followUser } from '../../services/follows.ts';
 import { admireStamp, getAdmirers } from '../../services/stampAdmire.ts';
 import type { TravelerSearchResult } from '../../services/follows.ts';
