@@ -3,7 +3,7 @@ import {
   View, Text, ScrollView, Pressable, StyleSheet, LayoutAnimation,
 } from 'react-native';
 import { router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { DarkTop } from '../../../src/components/ui/DarkPage.tsx';
 import { ArrowLeft, Shield, Star, ChevronDown, ChevronUp } from 'lucide-react-native';
 import { TravelButton, TravelCard } from '../../../src/components/primitives';
 import { Stamp } from '../../../src/components/ui';
@@ -69,14 +69,14 @@ function FaqItem({ q, a }: { q: string; a: string }) {
 export default function BecomeABuddy() {
   const insets = useSafeAreaInsets();
 
-  return (
+  return (<View style={{ flex: 1 }}>
     <ScrollView
       style={s.scroll}
       contentContainerStyle={{ paddingBottom: insets.bottom + 48 }}
       showsVerticalScrollIndicator={false}
     >
       {/* Hero */}
-      <View style={[s.hero, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
+      <View style={[s.hero, { paddingTop: insets.top + space.md }]}>
         <Pressable
           onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any)}
           style={s.back}
@@ -200,7 +200,7 @@ export default function BecomeABuddy() {
           <Text style={s.policyNote}>Read Community Guidelines</Text>
         </Pressable>
       </View>
-    </ScrollView>
+    </ScrollView><DarkTop /></View>
   );
 }
 

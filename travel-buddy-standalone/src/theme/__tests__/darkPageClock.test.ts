@@ -1,7 +1,8 @@
 /**
  * The clock, the battery and the signal are drawn by the phone over the top of the page. The app asks for dark
  * ones (app/_layout.tsx), so a page whose top is dark has to ask for light ones, or they cannot be read there:
- * `<DarkPage>`, or `<FrontStatusBar style="light" />` inside the dark part.
+ * `<DarkPage>`, or `<FrontStatusBar style="light" />` inside the dark part. Where the dark part scrolls away with the
+ * page, the light clock would end up on the light rest of it: there `<DarkTop />` keeps the ground under it dark.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,6 +11,12 @@ import { join } from 'node:path';
 
 const root = join(import.meta.dirname, '..', '..', '..');
 const DARK = String.raw`(?:color\.(?:ink|deep)\b|'#0A1628'|'rgba\(0,0,0,)`;
+
+/** Whether one of these dark parts, which begin under the clock, lies inside a part that scrolls. */
+function scrollsAway(source: string, tops: string[]): boolean {
+  return tops.some((name) => [...source.matchAll(new RegExp(String.raw`<\w+ style=\{\[?\w+\.${name}\b[^\n>]*paddingTop: insets\.top`, 'g'))]
+    .some(({ index }) => source.slice(0, index).split(/<ScrollView\b/).length > source.slice(0, index).split('</ScrollView>').length));
+}
 
 /** The dark parts at the top of a page: one that begins under the clock, or the ground of the whole page. */
 function darkTops(source: string): string[] {
@@ -29,7 +36,8 @@ test('every page with a dark top asks for a light clock', () => {
       const source = readFileSync(path, 'utf8'), tops = darkTops(source);
       if (!tops.length) continue;
       pages.push(path);
-      if (!/<DarkPage |<(?:Front)?StatusBar style="light"/.test(source)) forgotten.push(`${path.slice(root.length + 1)} (${tops.join(', ')})`);
+      const asks = scrollsAway(source, tops) ? /<DarkTop \/>/ : /<DarkPage |<(?:Front)?StatusBar style="light"/;
+      if (!asks.test(source)) forgotten.push(`${path.slice(root.length + 1)} (${tops.join(', ')})`);
     }
   };
   walk(join(root, 'app'));

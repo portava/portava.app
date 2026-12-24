@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  View, Text, ScrollView, Pressable, StyleSheet, Alert,
+  View, Text, Pressable, StyleSheet, Alert,
 } from 'react-native';
-import { CachedImage } from '../../../src/components/CachedImage'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
+import { CachedImage } from '../../../src/components/CachedImage'; import { PhotoScroll } from '../../../src/components/ui/DarkPage.tsx';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import {
   ArrowLeft, Star, Shield, CheckCircle, Globe, Clock,
@@ -208,7 +208,7 @@ export default function BuddyProfileScreen() {
 
   return (
     <View style={styles.page}>
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: barInset }}>
+      <PhotoScroll photoHeight={HERO_HEIGHT} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: barInset }}>
         {/* Hero */}
         <View style={styles.heroBox}>
           {buddy.coverPhotoUrl ? (
@@ -219,7 +219,7 @@ export default function BuddyProfileScreen() {
             </View>
           )}
           {/* Nav overlay */}
-          <View style={[styles.heroNav, { top: insets.top + space.sm }]}><FrontStatusBar style="light" />
+          <View style={[styles.heroNav, { top: insets.top + space.sm }]}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Back"
@@ -480,7 +480,7 @@ export default function BuddyProfileScreen() {
           <Flag size={12} color={color.mute} />
           <Text style={styles.reportText}>Report this listing</Text>
         </Pressable>
-      </ScrollView>
+      </PhotoScroll>
 
       {/* Report listing sheet */}
       <ReportSheet
@@ -511,9 +511,9 @@ export default function BuddyProfileScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const HERO_HEIGHT = 300; const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: color.paper },
-  heroBox: { position: 'relative', height: 300 },
+  heroBox: { position: 'relative', height: HERO_HEIGHT },
   heroImage: { width: '100%', height: '100%' },
   heroFallback: { backgroundColor: color.deep, alignItems: 'center', justifyContent: 'center' },
   heroInitial: { fontSize: 80, fontWeight: '700', color: color.onInk, opacity: 0.7 },
