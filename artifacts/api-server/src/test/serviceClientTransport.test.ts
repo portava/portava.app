@@ -1,7 +1,8 @@
 /** A time limit that a job brings for its own calls (lib/boundedServiceFetch.ts) has to count,
  * and it may count for nobody else. The service client is built once and shared, so a caller
  * with a transport of its own must neither be given the shared client nor leave its own behind
- * as the shared one (lib/supabase.ts). */
+ * as the shared one (lib/supabase.ts). The network has a stand-in in every case, so nothing
+ * here leaves this process, whatever address the server is given. */
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { getServiceClient, isPostgrestBackedClient, isServiceClientReady, _setTestServiceClient } from '../lib/supabase.js';
@@ -18,7 +19,7 @@ const slow = (ms: number, sent: string[], name: string): typeof fetch => async (
 /** A call that the client sends once. It repeats a read that fails, which would blur the times. */
 const read = async (client: any) => { const { data, error } = await client.rpc('synthetic_question'); return error ? String(error.message) : data; };
 
-describe('a caller with a transport of its own', { skip: isServiceClientReady ? false : 'SUPABASE_URL and a key are set by the test script' }, () => {
+describe('a caller with a transport of its own', { skip: isServiceClientReady ? false : 'the test script gives the server a synthetic address and key' }, () => {
   const ordinary = globalThis.fetch; let sent: string[];
   beforeEach(() => { sent = []; globalThis.fetch = slow(0, sent, 'shared'); _setTestServiceClient(null); });
   afterEach(() => { globalThis.fetch = ordinary; _setTestServiceClient(null); });
