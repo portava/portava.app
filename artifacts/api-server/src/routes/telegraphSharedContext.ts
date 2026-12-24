@@ -29,7 +29,7 @@
  * and this route obeys it.
  */
 import { Router } from "express";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { planTimesById } from "../server/trips/planItemTimes.js"; import { nextShown, storedMs, type ItemTime } from "../domain/trips/services/PlanItemTime.js";
 import { isAcceptedTripMember, requireUser, sendError } from "../lib/http.js";
 import { asyncHandler } from "../lib/asyncHandler.js"; import { availabilityWithheldOwners } from "../services/telegraph/availabilityInvisibility.js"; // §4.3: invisible mode withholds the header's availability
 import { logger as rootLogger } from "../lib/logger.js"; import { readBlockExclusions } from "../lib/exclusionSet.js"; import { seatErrorCode, withoutBlockedSeats } from "../lib/circleSeat.js";
@@ -717,10 +717,10 @@ function toContextItem(r: any): TripContextItem {
   };
 }
 
-/** The instant an item is ordered by: its start, else the start of its day. */
-function itemInstant(r: any): number | null {
-  const starts = typeof r.starts_at === "string" ? Date.parse(r.starts_at) : NaN;
-  if (!Number.isNaN(starts)) return starts;
+/** What an item is ordered by: its start among the shown hours, which is its moment where that is known, else the start of its day. */
+function itemInstant(r: any, time?: ItemTime): number | null {
+  const starts: number | null = time?.order ?? storedMs(r.starts_at);
+  if (starts !== null) return starts;
   if (typeof r.day_date === "string" && r.day_date.length >= 10) {
     const d = Date.parse(`${r.day_date.slice(0, 10)}T00:00:00.000Z`);
     return Number.isNaN(d) ? null : d;
@@ -819,7 +819,7 @@ router.get(
       sendError(res, "db_error", "Could not read this trip's plan");
       return;
     }
-
+    const times = await planTimesById(getServiceClient() ?? client, tripId, data as any[]);
     // Lead ruling D-65: another member's private item is a slot here — no title,
     // location name, town or country (verifier R1 on 1867c97df: this door served
     // them). An unreadable grant list withholds every private item but the viewer's own.
@@ -829,21 +829,21 @@ router.get(
     const todayKey = now.toISOString().slice(0, 10);
 
     const withInstant = rows
-      .map((r) => ({ row: r, at: itemInstant(r) }))
+      .map((r) => ({ row: r, time: times.get(String(r.id)), at: itemInstant(r, times.get(String(r.id))) }))
       .sort((a, b) => (a.at ?? Number.MAX_SAFE_INTEGER) - (b.at ?? Number.MAX_SAFE_INTEGER));
 
-    const isToday = (e: { row: any; at: number | null }) => {
-      if (typeof e.row.day_date === "string" && e.row.day_date.length >= 10) {
-        return e.row.day_date.slice(0, 10) === todayKey;
+    const isToday = (e: { row: any; time?: ItemTime; at: number | null }) => {
+      const day = e.row.day_date || e.time?.kind !== "moment" ? e.time?.day : null; if (day) { // an hour that is no moment stands on the day it names
+        return day === todayKey;
       }
       return e.at !== null && new Date(e.at).toISOString().slice(0, 10) === todayKey;
     };
 
     const today = withInstant.filter(isToday).map((e) => toContextItem(e.row));
-    const next =
-      withInstant
-        .filter((e) => !isToday(e) && e.at !== null && e.at > now.getTime())
-        .map((e) => toContextItem(e.row))[0] ?? null;
+    // A plan without an hour begins with its day. One whose hour nobody can place is not left out while it may still begin.
+    const later = withInstant.filter((e) => !isToday(e)).map((e) => ({ ...e, starts_at: e.row.starts_at ?? (e.at === null ? null : new Date(e.at).toISOString()), plan_time: e.row.starts_at ? e.time : undefined }));
+    const found = nextShown(later, now.getTime());
+    const next = found && toContextItem(found.row);
 
     res.status(200).json({
       threadId,

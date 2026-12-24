@@ -122,3 +122,8 @@ export function formatRelativeTime(iso: string): string {
   if (h < 24) return `${h}h`;
   return `${Math.floor(h / 24)}d`;
 }
+
+/** A stored day ("2027-06-01") in words, the same one in every zone. `new Date(day)` is midnight in UTC, which west of it is the day before. */
+export function formatISODay(day: string, locale: string | undefined, options: Intl.DateTimeFormatOptions): string {
+  return fromISODate(day.slice(0, 10))?.toLocaleDateString(locale, options) ?? day;
+}

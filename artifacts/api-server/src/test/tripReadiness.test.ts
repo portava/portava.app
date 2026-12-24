@@ -783,7 +783,7 @@ describe("trip readiness routes", () => {
         { passport_country: "US", destination_country: "JP", status: "visa_free" },
       ]},
       trip_reservations: { rows: [
-        { id: RES_ID, trip_id: TRIP_ID, type: "tour", title: "Sunset tour", status: "confirmed",
+        { id: RES_ID, trip_id: TRIP_ID, user_id: OWNER_ID, type: "tour", title: "Sunset tour", status: "confirmed",
           cancellation_deadline_at: hoursFromNow(24) },
       ]},
       feature_flags: flagOn(),
@@ -1020,7 +1020,7 @@ describe("trip readiness routes", () => {
     const ownerEntry = r.body.board.find((b: any) => b.userId === OWNER_ID);
     const memberEntry = r.body.board.find((b: any) => b.userId === MEMBER_ID);
     assert.ok(ownerEntry.arrival, "owner should have arrival info");
-    assert.equal(ownerEntry.arrival.time, new Date(arrivalIso).toISOString());
+    assert.equal(ownerEntry.arrival.time, "2026-08-02T07:15:00", "typed by hand: an hour as it is shown, and no moment");
     assert.equal(ownerEntry.arrival.label, "UA 79 to Tokyo");
     assert.equal(memberEntry.arrival, null);
     // Honest note when the board is sparse
@@ -1443,5 +1443,17 @@ it("the arrival board never takes a departure for an arrival", async () => {
   assert.equal(r.status, 200);
   assert.equal(r.body.board.find((b: any) => b.userId === OWNER_ID).arrival, null);
   assert.equal(r.body.note, "Add flight reservations with a landing time to populate the arrival board.");
+});
+
+it("the arrival board gives an exact time only where the confirmation has one, and only the date where it has no hour", async () => {
+  const flight: Record<string, unknown> = { id: RES_ID, trip_id: TRIP_ID, user_id: OWNER_ID, type: "flight", title: "UA 79 to Tokyo", status: "confirmed", starts_at: "2026-08-01T10:00:00Z", ends_at: "2026-08-01T22:15:00Z" };
+  const { client } = makeFakeClient({ trips: { rows: [baseTrip()] }, trip_members: { rows: [ownerMemberRow()] }, trip_reservations: { rows: [flight] },
+    feature_flags: { rows: [{ flag: "stamp_system_v2_enabled", enabled: true }] } });
+  _setTestClient(client, true);
+  const arrives = async () => (await req(port, "GET", `/trips/${TRIP_ID}/arrival-board`, { token: "owner-token" })).body.board.find((b: any) => b.userId === OWNER_ID).arrival.time;
+  flight.extraction = { type: "flight", startsAt: "2026-08-01T19:00:00+09:00", endsAt: "2026-08-01T22:15:00Z" };
+  assert.equal(await arrives(), "2026-08-01T22:15:00.000Z", "an offset in the confirmation is an exact time");
+  Object.assign(flight, { extraction: { type: "flight", startsAt: "2026-08-01", endsAt: "2026-08-02" }, starts_at: "2026-08-01T00:00:00Z", ends_at: "2026-08-02T00:00:00Z" });
+  assert.equal(await arrives(), "2026-08-02", "only a date");
 });
 });

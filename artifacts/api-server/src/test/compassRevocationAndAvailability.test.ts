@@ -191,7 +191,7 @@ function atHour(h: number, m = 0): string {
 /** A trip in progress with one plan item 15 min out — a `live_next_up` candidate. */
 function seedLiveWorld(store: Record<string, Row[]>, sessionStatus = "active"): void {
   store.feature_flags = [{ flag: "COMPASS_ENABLED", enabled: true }];
-  store.trips = [{ id: "trip-1", owner_id: USER_ID, destination_city: "Cebu City", status: "active" }];
+  store.trips = [{ id: "trip-1", owner_id: USER_ID, destination_city: "Cebu City", status: "active", timezone: "UTC" }];
   store.trip_members = [];
   store.weather_cache = [{
     destination: "cebu city",
@@ -202,7 +202,7 @@ function seedLiveWorld(store: Record<string, Row[]>, sessionStatus = "active"): 
   }];
   store.trip_plan_items = [{
     id: "item-1", trip_id: "trip-1", title: "Gallery walk",
-    starts_at: atHour(8, 15), status: "planned", day_date: TODAY, removed_at: null, privacy_scope: "crew", // census-trips §96: a crew-visible fixture plan
+    starts_at: atHour(8, 15), source_type: "manual", category: "activity", status: "planned", day_date: TODAY, removed_at: null, privacy_scope: "crew", // census-trips §96: a crew-visible fixture plan
   }];
   store.compass_live_sessions = [{
     id: "sess-1", user_id: USER_ID, status: sessionStatus,

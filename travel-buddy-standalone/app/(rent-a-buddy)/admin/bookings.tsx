@@ -17,7 +17,7 @@ import { useRentABuddyFlag } from '../../../src/hooks/useRentABuddyFlag';
 import { listAdminBookings, type AdminBooking } from '../../../src/services/rentABuddyAdmin';
 import { BookingRefundPanel } from '../../../src/components/rentabuddy/BookingRefundPanel';
 import { TravelErrorState } from '../../../src/components/primitives';
-import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
+import { StaleNote } from '../../../src/components/rentabuddy/StaleNote'; import { formatISODay } from '../../../src/lib/dateTime/formatters';
 import { DatePickerField } from '../../../src/components/DatePickerField';
 
 const STATUS_FILTERS = ['all', 'pending', 'confirmed', 'in_progress', 'completed', 'cancelled', 'disputed'] as const;
@@ -33,7 +33,7 @@ const STATUS_COLORS: Record<string, string> = {
 };
 
 function fmtDate(iso: string) {
-  return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: '2-digit' });
+  return formatISODay(iso, undefined, { month: 'short', day: 'numeric', year: '2-digit' });
 }
 
 function BookingRow({ item, onPress }: { item: AdminBooking; onPress: () => void }) {

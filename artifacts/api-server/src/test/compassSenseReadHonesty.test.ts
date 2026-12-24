@@ -226,11 +226,11 @@ function seedCircleChange(s: Record<string, Row[]>): void {
  * 45 + 1mm is fog (neither rainy nor clear — silent).
  */
 function seedTripDay(s: Record<string, Row[]>, city: string, weatherCode = 45, precip = 1): void {
-  s.trips = [{ id: "trip-1", owner_id: USER_ID, destination_city: city, status: "active" }];
+  s.trips = [{ id: "trip-1", owner_id: USER_ID, destination_city: city, status: "active", timezone: "UTC" }];
   s.trip_members = [];
   s.trip_plan_items = [{
     id: "pi-1", trip_id: "trip-1", title: "Dinner", day_date: TODAY,
-    starts_at: iso(4 * 60 * 60_000), status: "planned", removed_at: null, privacy_scope: "crew", // census-trips §96: a crew-visible fixture plan
+    starts_at: iso(4 * 60 * 60_000), source_type: "manual", category: "activity", status: "planned", removed_at: null, privacy_scope: "crew", // census-trips §96: a crew-visible fixture plan
   }];
   s.weather_cache = [{
     destination: city.toLowerCase(),

@@ -34,7 +34,7 @@ const briefLogger = rootLogger.child({ route: "dailyBrief" });
 import { requireUser, sendError, isAcceptedTripMember, TripAccessUnavailableError } from "../lib/http.js"; import { openMeetups, readMeetupTripPeople } from "../lib/meetupTripAccess.js"; import { coalescingClient } from "../services/telegraph/coalescedReads.js";
 import { resolveContext } from "../lib/privacyResolver.js";
 import {
-  buildDailyBrief,
+  buildDailyBrief, possibleDays,
   type RawRecommendation,
   type UpcomingMeetup24h,
   type BriefType,
@@ -45,7 +45,7 @@ import { getLocalContext, type LocalContext } from "../lib/localContext.js";
 import { getEventsNearDestination, type EventsContext } from "../lib/eventsCache.js";
 import { withholdPrivatePlanItems, withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess, planItemVisibility } from "../domain/trips/policies/privateAnchorAccess.js";
 import { planItemAccessFor } from "../server/trips/privateAnchorShares.js";
-import { getServiceClient } from "../lib/supabase.js";
+import { getServiceClient } from "../lib/supabase.js"; import { withPlanTimes } from "../server/trips/planItemTimes.js"; import { inPlanOrder } from "../domain/trips/services/PlanItemTime.js";
 import { createHash } from "node:crypto";
 
 /**
@@ -69,15 +69,15 @@ async function privatePlanAccessKey(tripId: string | null, userId: string): Prom
   // brief may carry — an item its creator turns from public to private changes
   // it too, and no grant moves. So the digest also covers WHICH of the trip's
   // items this viewer may not see, read now.
-  const [{ data, error }, closedMeetups] = await Promise.all([sc.from("trip_plan_items").select("id, creator_id, location_is_private, removed_at, privacy_scope, source_type, source_id").eq("trip_id", tripId), meetupsClosedTo(sc, tripId, userId)]); // §90: a plan scoped private changes what the brief may carry too, and so does a meetup that closed to this viewer
+  const [{ data, error }, closedMeetups] = await Promise.all([sc.from("trip_plan_items").select("id, creator_id, location_is_private, removed_at, privacy_scope, source_type, source_id, category, day_date, starts_at, ends_at").eq("trip_id", tripId), meetupsClosedTo(sc, tripId, userId)]); // §90: a plan scoped private changes what the brief may carry too, and so does a meetup that closed to this viewer
   if (error || !Array.isArray(data) || !closedMeetups) return UNREAD_ACCESS_KEY;
   const withheld = (data as Array<{ id: string; creator_id: string | null; location_is_private: boolean | null; removed_at: string | null; privacy_scope?: string | null }>)
     .flatMap((row) => {
       const visibility = planItemVisibility(a, row);
       return visibility === "full" ? [] : [`${row.id}:${visibility}`];
     })
-    .sort();
-  return createHash("sha256").update(`plan-visibility-v3|${[...a.grants.keys()].sort().join(",")}|${withheld.join(",")}|${closedMeetups.join(",")}`).digest("hex").slice(0, 16);
+    .sort(); const times = (await withPlanTimes(sc, tripId, data.filter((row) => row.removed_at == null))).map((row) => `${row.id}:${JSON.stringify(row.plan_time)}`).sort(); // a zone, a booking or an accepted move that was changed, or could not be read, changes the hours a stored brief shows
+  return createHash("sha256").update(`plan-visibility-v4|${times.join(",")}|${[...a.grants.keys()].sort().join(",")}|${withheld.join(",")}|${closedMeetups.join(",")}`).digest("hex").slice(0, 16);
 }
 
 /** An access digest that could not be computed. It never matches a cached brief, so nothing cached is served on it. */
@@ -656,7 +656,7 @@ export async function fetchBriefData(client: any, tripId: string, viewerId?: str
   const [planResult, meetupsResult] = await Promise.all([
     client
       .from("trip_plan_items")
-      .select("id,title,starts_at,ends_at,category,status,location_name,day_date,source_type,source_id, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
+      .select("id,title,starts_at,ends_at,category,status,location_name,day_date,sort_order,source_type,source_id, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
       .eq("trip_id", tripId)
       .is("removed_at", null),
     client
@@ -683,7 +683,7 @@ export async function fetchBriefData(client: any, tripId: string, viewerId?: str
       countByMeetup.set(id, (countByMeetup.get(id) ?? 0) + 1);
     }
   }
-  const planItems = withholdDecidedPlanItems((planResult.data ?? []) as any[], viewerId && getServiceClient() ? await planItemAccessFor(getServiceClient()!, tripId, viewerId) : ownerOnlyAccess(viewerId ?? "")); if (!planItems) throw new TripAccessUnavailableError("trip_plan_items", "the hidden gems of the plan are unreadable"); // census-trips §81
+  const planItems = withholdDecidedPlanItems(inPlanOrder(await withPlanTimes(getServiceClient() ?? client, tripId, (planResult.data ?? []) as any[])), viewerId && getServiceClient() ? await planItemAccessFor(getServiceClient()!, tripId, viewerId) : ownerOnlyAccess(viewerId ?? "")); if (!planItems) throw new TripAccessUnavailableError("trip_plan_items", "the hidden gems of the plan are unreadable"); // census-trips §81
   return {
     planItems,
     meetups: meetups.map((m: any) => ({ ...m, attendee_count: countByMeetup.get(m.id) ?? 0 })),
@@ -788,7 +788,7 @@ async function buildBriefContext(
 
   const daysWithItems = new Set<string>();
   for (const item of planItems) {
-    if (item.day_date) daysWithItems.add(item.day_date as string);
+    for (const day of possibleDays(item)) daysWithItems.add(day);
   }
   const gapDays = computeTripGapDays(activeTrip.startDate, activeTrip.endDate, daysWithItems, date);
   const recommendations = generateTripContextRecommendations(
@@ -943,7 +943,7 @@ router.get("/trips/:tripId/daily-brief", async (req, res) => {
   });
 
   // Attach activeTripId to the brief so cache invalidation knows which trip to check
-  const briefWithMeta = { ...brief, activeTripId: ctx.activeTripId, privatePlanAccessKey: accessKey };
+  const briefWithMeta = { ...brief, activeTripId: ctx.activeTripId, privatePlanAccessKey: ctx.planItems.some((i) => i.plan_time?.unread) ? UNREAD_ACCESS_KEY : accessKey }; // built on a failed read: not kept for the day
 
   setCachedBrief(user.id, date, briefWithMeta);
   await storeBriefInDB(client, user.id, tripId, date, ctx.briefType, briefWithMeta);
@@ -999,7 +999,7 @@ router.post("/trips/:tripId/daily-brief/refresh", async (req, res) => {
     weatherForecasts: ctx.weatherForecasts,
   });
 
-  const briefWithMeta = { ...brief, activeTripId: ctx.activeTripId, privatePlanAccessKey: accessKey };
+  const briefWithMeta = { ...brief, activeTripId: ctx.activeTripId, privatePlanAccessKey: ctx.planItems.some((i) => i.plan_time?.unread) ? UNREAD_ACCESS_KEY : accessKey }; // built on a failed read: not kept for the day
   const refreshedAt = nowMs;
   setCachedBrief(user.id, date, briefWithMeta);
   await storeBriefInDB(client, user.id, tripId, date, ctx.briefType, briefWithMeta);

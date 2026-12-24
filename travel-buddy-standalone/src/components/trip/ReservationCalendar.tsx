@@ -30,10 +30,10 @@ function Review({trip,reservation}:Props) {
     try {
       const path='/api/trips/'+trip+'/reservations/'+reservation.id+'/calendar';
       const response=await fetchOwnedApi(path+(body?'':'?search='+encodeURIComponent(query)),{owner,...(body?{method:'POST',body}:{})});
-      if(!response.ok)throw new Error();
+      if(!response.ok){const no=response.status===400?await response.json().catch(()=>null):null;throw new Error(no&&no.message!==no.error?no.message:'');}
       const data=details.parse(await response.json());
       if(owner.isCurrent()){setValue(data);tell(body?'Calendar review saved.':'');}
-    } catch {if(owner.isCurrent()){setValue(null);setFrom(null);setTo(null);tell('Read the current reservation before reviewing it again.');}}
+    } catch(e) {if(owner.isCurrent()){setValue(null);setFrom(null);setTo(null);tell((e as Error)?.message && body?(e as Error).message:'Read the current reservation before reviewing it again.');}}
     finally {if(owner.isCurrent())setBusy(false);}
   }
   return <View>

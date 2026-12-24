@@ -262,10 +262,20 @@ describe("I3 presence — flag ON, rung P2 (geofence + dwell/interaction)", () =
   it("interaction via wishlist and via a plan stop at the subject both count", async () => {
     const wish = makeDb(ON, { location_snapshots: [positionNow()], wishlist_places: [{ user_id: ACTOR, place_id: PLACE, saved_at: at(3 * 60 * MIN) }] });
     assert.equal((await capture(wish)).presence_attestation.verifier.interaction.kind, "wishlist");
-    const plan = makeDb(ON, { location_snapshots: [positionNow()], trip_plan_items: [
-      { source_type: "place", source_id: PLACE, creator_id: ACTOR, added_by: null, removed_at: null, starts_at: at(-30 * MIN), created_at: at(48 * 60 * MIN) },
+    const stop = (startsAt: string, timezone: string | null) => makeDb(ON, { location_snapshots: [positionNow()], trips: [{ id: "trip-1", timezone }], trip_plan_items: [
+      { id: "stop-1", trip_id: "trip-1", source_type: "place", source_id: PLACE, creator_id: ACTOR, added_by: null, removed_at: null, starts_at: startsAt, created_at: at(48 * 60 * MIN) },
     ] });
-    assert.equal((await capture(plan)).presence_attestation.verifier.interaction.kind, "plan_stop");
+    const kind = async (startsAt: string, timezone: string | null) => (await capture(stop(startsAt, timezone))).presence_attestation.verifier.interaction?.kind;
+    assert.equal(await kind(at(-30 * MIN), "UTC"), "plan_stop");
+    // The hour of a stop is stored as somebody wrote it, so it counts on the clock of the trip and not as UTC.
+    const ahead = (hours: number) => at(-hours * 60 * MIN);
+    assert.deepEqual([await kind(ahead(14), "Etc/GMT-14"), await kind(ahead(14), "UTC")], ["plan_stop", undefined], "14 hours later by the digits: that is now, on a clock 14 hours ahead");
+    assert.deepEqual([await kind(ahead(0), "Etc/GMT-14"), await kind(ahead(0), "UTC")], [undefined, "plan_stop"], "these digits were 14 hours ago there");
+    assert.equal(await kind(ahead(0), null), undefined, "on a clock that nobody knows it can be further away than the window");
+    const unread = await capture(makeDb(ON, { location_snapshots: [positionNow()], trips: [{ id: "trip-1", timezone: "UTC" }], trip_plan_items: [
+      { id: "stop-1", trip_id: "trip-1", source_type: "place", source_id: PLACE, creator_id: ACTOR, added_by: null, removed_at: null, starts_at: ahead(0), created_at: ahead(0) },
+    ] }, { errorOn: "trip_proposals" }));
+    assert.deepEqual([unread.presence_attestation.verifier.geofence, unread.presence_attestation.verifier.interaction.held], ["inside", false], "a stop that may have been moved, and nobody can say where to");
   });
 
   it("a save at ANOTHER place, or by ANOTHER user, or too old, is not an interaction", async () => {

@@ -41,6 +41,7 @@ type BoardResponse = {
 function humaniseArrival(isoTime: string): string {
   const arrival = new Date(isoTime);
   const now = new Date();
+  if (!isInstant(isoTime)) return `${formatWritten(isoTime)}, as booked`;
 
   // Truncate both to midnight for day comparison
   const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -61,6 +62,15 @@ function humaniseArrival(isoTime: string): string {
   if (dayDiff === 0) return `Today at ${timeStr}`;
   if (dayDiff === 1) return `Tomorrow at ${timeStr}`;
   return `In ${dayDiff} days`;
+}
+
+/** An hour that only came as it was written has no offset: which moment it means is not known. */
+const isInstant = (time: string): boolean => /T.*(Z|[+-]\d\d:?\d\d)$/.test(time);
+
+/** "10 May at 18:05", or only the day: the digits themselves, whatever the zone of the phone. */
+function formatWritten(time: string): string {
+  const day = new Date(`${time.slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  return time.length > 10 ? `${day} at ${time.slice(11, 16)}` : day;
 }
 
 // ── Status dot ────────────────────────────────────────────────────────────────

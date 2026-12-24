@@ -3119,3 +3119,12 @@ async function linkEventCircles(db: SupabaseClient, batch: GraphBatch, events: S
       edge_type: "hosted_by", at: event.starts_at ? String(event.starts_at) : null });
   }
 }
+
+/**
+ * A city's zone from the fixed list alone. cityTimezone also answers from a cache learned from other trips'
+ * coordinates, so two servers could give one trip two zones; the hour of a plan item may not depend on that.
+ */
+export function fixedCityTimezone(city: string | null | undefined): string | null {
+  const key = normTzKey(city);
+  return CANONICAL_CITY_TIMEZONES[key] ?? CANONICAL_CITY_TIMEZONES[canonicalCityKey(key) ?? ""] ?? null;
+}

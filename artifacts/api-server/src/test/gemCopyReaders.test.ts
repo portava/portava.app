@@ -44,6 +44,12 @@ const NAMED: Record<string, string> = {
   "src/routes/plan.ts trip_plan_items PLAN": "the one read of a plan; GET /plan and the timeline judge what it gives (hiddenGemCircle.test.ts)",
   "src/server/trips/planItemAudience.ts trip_plan_items * in audienceOnlyPatch": "the caller's own item; PATCH answers with it through planPatchAnswer (hiddenGemCircle.test.ts)",
   "src/routes/telegraphChat.ts trip_plan_items id, title, trip_id": "source_type telegraph and the caller's own: the words of a chat's suggestion",
+  "src/server/trips/planItemTimes.ts trip_plan_items id, source_type, source_id, category, day_date, starts_at, ends_at": "the source tells how its hours are written; nothing of it is answered",
+  "src/routes/trips.ts trip_plan_items id, sort_order, day_date, starts_at, ends_at, source_type, source_id, updated_at": "the source tells how its hours are written; the answer is the ids the caller sent, with their places in the order",
+  "src/domain/trips/services/tripReadiness.ts trip_plan_items id, category, status, source_type, source_id, day_date, starts_at, ends_at, privacy_scope": "the source tells how its hours are written; the days and the kinds of plans are counted, and no row is answered",
+  "src/services/intel/PresenceVerifier.ts trip_plan_items id, trip_id, category, source_type, source_id, day_date, starts_at, ends_at, created_at, creator_id, added_by": "the caller's own stops at the place they stand at; the answer is a yes or a no",
+  "src/routes/tripReservations.ts trip_plan_items starts_at, ends_at, category, notes": "the item made from this reservation, whose source is the reservation and no gem; only compared, never answered",
+  "src/routes/tripReservations.ts trip_plan_items id, version, starts_at, ends_at, category, notes": "the item made from this reservation, whose source is the reservation and no gem; for who may confirm it",
   "src/domain/trips/services/ReviewedVenueHours.ts trip_saved_places id, place_id, place_name, place_type": "the venue of a proposal, whose title the crew reads already; ideas come from readCrewPlaces without a viewer",
   "src/services/hiddenGems/gemPlanItems.ts trip_saved_places id, place_id": "the judge itself: which place an accepted opportunity was made from",
   "src/lib/discoveryCandidates/retrievals.ts trip_saved_places place_id, saved_at": "the viewer's own ids, looked up in the catalog of places, where a gem is not",
@@ -199,6 +205,12 @@ describe("a row that was read without a column the decision needs", () => {
   it("one whose gem is gone is closed when its type was not selected, and to everybody when its adder was not", async () => {
     const ask = async (row: object) => [...(await closedGemCopies(gone, "me", [{ id: "a", source_id: GEM, ...row }])).closed];
     assert.deepEqual([await ask({ source_type: "place" }), await ask({}), await ask({ source_type: "hidden_gem" }), await ask({ source_type: "hidden_gem", creator_id: "me" })], [[], ["a"], ["a"], []]);
+  });
+
+  it("the submitter's own second item of a gem that is gone is closed to everybody but the person who added it", async () => {
+    const copy = [{ id: "a", source_id: GEM, source_type: "hidden_gem_by_submitter", creator_id: "submitter" }];
+    const ask = async (viewer: string | null) => [...(await closedGemCopies(gone, viewer, copy)).closed];
+    assert.deepEqual([await ask("me"), await ask(null), await ask("submitter")], [["a"], ["a"], []]);
   });
 
   it("an item of a plan whose gems are not known is closed, unless it was selected that it comes from nothing", () => {

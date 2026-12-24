@@ -15,7 +15,7 @@ import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyEarnings, BuddyBooking } from '../../../src/services/rentABuddy';
 import { bookingErrorCopy, changeNotice } from '../../../src/services/rentABuddyBookingErrors';
 import { isTemporaryFailure } from '../../../src/lib/refreshFailure';
-import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
+import { StaleNote } from '../../../src/components/rentabuddy/StaleNote'; import { formatISODay } from '../../../src/lib/dateTime/formatters';
 import { usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey'; import { signedUsd } from '../../../src/lib/signedUsd';
 
 function EarningBanner() {
@@ -41,7 +41,7 @@ function StatBlock({ label, value, sub, accent }: { label: string; value: string
 }
 
 function BookingRow({ booking }: { booking: BuddyBooking }) {
-  const date = new Date(booking.bookingDate).toLocaleDateString('en-US', {
+  const date = formatISODay(booking.bookingDate, 'en-US', {
     month: 'short', day: 'numeric', year: 'numeric',
   });
   const statusColor: Record<string, string> = {

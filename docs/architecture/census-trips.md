@@ -982,7 +982,7 @@ PHOTO, EXPLORE, PLAY, LEARN, NIGHTLIFE, TRANSIT) appear nowhere as a vocabulary.
 | TR289 | §15.2 Booking ownership remains with the booking/provider domain | **C** | Nothing in Trips creates or cancels a booking with a provider; `routes/tripReservations.ts` is import-and-record only (`:118` paste-import, `:189` manual create). |
 | TR290 | §15.2 Cancellation/refund policies imported as versioned facts, treated with provenance/confidence | **W** | Provenance and confidence are genuinely there: `0172:22-24` keeps `raw_text` (*"original pasted text (audit / re-extract)"*), `extraction` (*"model output for this row, verbatim"*) and `extraction_confidence` (*"model-reported 0..1 (never invented)"*). **Versioning is not** — a re-import overwrites; there is no policy version and no history of what the policy said when. |
 | TR291–TR295 | §15.3 On invalidating a booked activity the planner returns explicit side effects: booking at risk · cancellation deadline · potential cost · affected participants · required user confirmation | **N** ×5 | There is no planner and no invalidation path, so no side effects are computed. `cancellation_deadline_at` is stored (`0172:21`) and read by nothing on any change path. |
-| TR296 | §15.3 Automatic replanning may not silently cancel purchases | **C** ⌀ | Satisfied structurally: there is no automatic replanning (TR196) **and** no code path anywhere cancels a reservation as a side effect — the only reservation state changes are the explicit `/confirm` (`routes/tripReservations.ts:335`), `/dismiss` (`:527`) and `DELETE` (`:416`), each requiring a direct user action and an authorization check. Flagged `⌀` because the guarantee rests partly on the absence of the feature it guards. |
+| TR296 | §15.3 Automatic replanning may not silently cancel purchases | **C** ⌀ | Satisfied structurally: there is no automatic replanning (TR196) **and** no code path anywhere cancels a reservation as a side effect — the only reservation state changes are the explicit `/confirm` (`routes/tripReservations.ts:494#confirm`), `/dismiss` (`routes/tripReservations.ts:649#dismiss`) and `DELETE` (`routes/tripReservations.ts:675#router.delete`), each requiring a direct user action and an authorization check. Flagged `⌀` because the guarantee rests partly on the absence of the feature it guards. |
 | TR297 | §15.4 Booking/reservation history is append-only: confirmed then cancelled, not confirmed row deleted | **W** | Violated by a live endpoint. `routes/tripReservations.ts:416-437` — `DELETE /trips/:tripId/reservations/:id` issues `sc.from("trip_reservations").delete().eq("id", …)` and returns 204. The row is gone: no tombstone, no cancelled state (the `status` CHECK at `0172:26-27` has no `cancelled` value), no event. The authorization is stricter than for edit (*"creator or trip OWNER only"*, `:426-429`), which makes it a deliberate hard delete rather than an oversight. |
 | TR298 | §15.4 Compensation is represented as a new state/event so replay remains accurate | **N** | No compensating state, no event, no replay (TR406). |
 
@@ -11242,9 +11242,9 @@ authorization and activation requirements remain unchanged; no hosted action.
 ## §99 — 2026-10-16: bounded typed disruption-plan consumer. NO ROW MOVES
 
 Compass's TripWorld disruption input now consumes the Trips-owned typed producer
-(`artifacts/api-server/src/compass/CompassTripContext.ts:429#const planned = await buildTripCompassDisruptionPlanProjection`)
+(`artifacts/api-server/src/compass/CompassTripContext.ts:408#const planned = await buildTripCompassDisruptionPlanProjection`)
 through the existing envelope rule
-(`artifacts/api-server/src/compass/CompassTripContext.ts:430#if (!planned.ok || !acceptTripProjection`).
+(`artifacts/api-server/src/compass/CompassTripContext.ts:409#if (!planned.ok || !acceptTripProjection`).
 The producer reads `trips.version` before rows and keeps an unread version null/unattributable
 (`artifacts/api-server/src/domain/trips/projections/TripCompassDisruptionPlanProjection.ts:28#const version = await readTripVersion`).
 It applies the same shared privacy policy before exporting title/place pairs
@@ -11257,7 +11257,7 @@ The disruption-only AST inventory was **23 literal raw select callsites in 13 Co
 14 `trips`, five `trip_members`, four `trip_plan_items`; file-by-file accounting is in
 `census-compass.md` §61. The prior 24-call total drops by one, but the same 13 files remain:
 `CompassTripContext` then still had its separate raw accepted-crew read; its current typed replacement is
-(`artifacts/api-server/src/compass/CompassTripContext.ts:471#const handles = await buildTripCompassCrewHandlesProjection`).
+(`artifacts/api-server/src/compass/CompassTripContext.ts:450#const handles = await buildTripCompassCrewHandlesProjection`).
 The plan I/O moved to the producer and a version read was added: **not query reduction**.
 The envelope is request-local provenance, **not an atomic snapshot** or a whole-Compass
 convergence guarantee. Historical Trips measurements are preserved; no Trips grade,
@@ -11269,7 +11269,7 @@ separate; no schema, flag, hosted database or provider action occurred in this d
 
 The actual Compass main-model context now uses the handle-only Trips projection
 (`artifacts/api-server/src/domain/trips/projections/TripCompassCrewHandlesProjection.ts:18#export async function buildTripCompassCrewHandlesProjection`)
-at `artifacts/api-server/src/compass/CompassTripContext.ts:471#const handles = await buildTripCompassCrewHandlesProjection`.
+at `artifacts/api-server/src/compass/CompassTripContext.ts:450#const handles = await buildTripCompassCrewHandlesProjection`.
 Eight raw accepted-member rows remain the cap before missing handles are filtered;
 duplicates, transport order, whitespace and existing prefixes retain their prior behavior.
 This is not the full group roster or the presence engine. No owner is synthesized and

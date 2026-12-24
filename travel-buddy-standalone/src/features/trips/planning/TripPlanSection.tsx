@@ -9,6 +9,8 @@ import type { TripPlanItem, TripPlanCategory } from '../../../types/models.ts';
 import { fetchTripPlan, fetchTripPlanMap, type TripPlanResult } from './tripPlan.ts';
 import { useTripPlanMap, visibleMapStops } from './useTripPlanMap.ts';
 import { usePlanSync } from '../../../hooks/usePlanSync.ts';
+import { planDay, planEndInstant, planTimeKey } from '../../../lib/planTime.ts';
+import { localDateKey } from '../../../utils/localDate.ts';
 import { color, space, radius, type as t, avatar, dot } from '../../../theme/tokens.ts';
 import { AddToPlanSheet } from '../../../components/AddToPlanSheet.tsx';
 import { TimelineView, type DayBucket } from '../../../components/itinerary/TimelineView.tsx';
@@ -67,9 +69,10 @@ function buildBuckets(
   const unscheduled: TripPlanItem[] = [];
 
   for (const item of items) {
-    if (item.dayDate) {
-      if (!byDay.has(item.dayDate)) byDay.set(item.dayDate, []);
-      byDay.get(item.dayDate)!.push(item);
+    const day = planDay(item);
+    if (day) {
+      if (!byDay.has(day)) byDay.set(day, []);
+      byDay.get(day)!.push(item);
     } else {
       unscheduled.push(item);
     }
@@ -82,7 +85,7 @@ function buildBuckets(
     const end   = new Date(tripEndDate   + 'T00:00:00');
     const cur = new Date(start);
     while (cur <= end) {
-      const key = cur.toISOString().slice(0, 10);
+      const key = localDateKey(cur); // the UTC day of a local midnight is the day before, east of Greenwich
       buckets.push({ key, items: byDay.get(key) ?? [] });
       byDay.delete(key);
       cur.setDate(cur.getDate() + 1);
@@ -223,6 +226,7 @@ function planItemEqual(a: TripPlanItem, b: TripPlanItem): boolean {
     a.title === b.title && a.notes === b.notes &&
     a.sortOrder === b.sortOrder &&
     a.dayDate === b.dayDate &&
+    planTimeKey(a) === planTimeKey(b) &&
     (a.warnings?.join('|') ?? '') === (b.warnings?.join('|') ?? '')
   );
 }
@@ -290,7 +294,7 @@ export function TripPlanSection({
   const scope = JSON.stringify([tripId, currentUserId]);
   const loading = reading === 'initial';
   const [refreshFailed, setRefreshFailed] = useState(false);
-  const [canEdit, setCanEdit] = useState(false); const [incomplete, setIncomplete] = useState(false);
+  const [canEdit, setCanEdit] = useState(false); const [incomplete, setIncomplete] = useState(false); const [tripZones, setTripZones] = useState<TripPlanResult['tripZones']>();
   const [addSheetOpen, setAddSheetOpen] = useState(false);
   const [accessDenied, setAccessDenied] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -412,7 +416,7 @@ export function TripPlanSection({
     const nowWithheld = isWithheld(stop) && !isWithheld(itemsRef.current.find(row => row.id === pending.id));
     if (!result.canEdit || !stop || nowWithheld || stop.tripId !== tripId || pending.tripId !== tripId ||
         pending.viewer !== currentUserId || (!isOwner && stop.creatorId !== currentUserId) ||
-        !stop.updatedAt || (reopening && stop.updatedAt !== pending.updatedAt) || isPendingInvite) {
+        !stop.updatedAt || (reopening && (stop.updatedAt !== pending.updatedAt || editBuffer.current?.time !== planTimeKey(stop))) || isPendingInvite) {
       if (!reopening) Alert.alert('Edit closed', stop ? 'This stop is no longer available to edit.' : 'This stop was removed.');
       setRevision(null);
       editBuffer.current = null;
@@ -456,7 +460,7 @@ export function TripPlanSection({
       setAccessDenied(false);
       setReadFailed(false);
       storeItems(mergePlanItems(itemsRef.current, result.items).merged);
-      setCanEdit(result.canEdit); setIncomplete(result.incomplete === true);
+      setCanEdit(result.canEdit); setIncomplete(result.incomplete === true); setTripZones(result.tripZones);
     } catch (error) {
       if (request === loadId.current) handleReadFailure(error);
     } finally {
@@ -491,7 +495,7 @@ export function TripPlanSection({
   const applyServerResult = useCallback((result: TripPlanResult) => {
     reconcileEdit(result, false);
     setRefreshFailed(false);
-    setCanEdit(result.canEdit); setIncomplete(result.incomplete === true);
+    setCanEdit(result.canEdit); setIncomplete(result.incomplete === true); setTripZones((was) => (JSON.stringify(was) === JSON.stringify(result.tripZones) ? was : result.tripZones));
     const { merged, changed } = mergePlanItems(itemsRef.current, result.items);
     if (!changed) return;
     storeItems(merged);
@@ -528,7 +532,7 @@ export function TripPlanSection({
     const first = items.find((i) => i.warnings && i.warnings.length > 0);
     if (!first) return;
     setViewMode('timeline');
-    setActiveDay(first.dayDate ?? '__unscheduled__');
+    setActiveDay(planDay(first) ?? '__unscheduled__');
     setActiveCat('all');
     // After React re-renders the timeline with filters applied, scroll to the exact item
     setTimeout(() => {
@@ -603,8 +607,8 @@ export function TripPlanSection({
     const dayOk = activeDay === 'all'
       ? true
       : activeDay === '__unscheduled__'
-        ? !item.dayDate
-        : item.dayDate === activeDay;
+        ? !planDay(item)
+        : planDay(item) === activeDay;
     const catOk = activeCat === 'all' || item.category === activeCat;
     const warnOk = !showWarningsOnly || (item.warnings && item.warnings.length > 0);
     return dayOk && catOk && warnOk;
@@ -839,17 +843,17 @@ export function TripPlanSection({
         tripId={tripId}
         currentUserId={currentUserId}
         isOwner={isOwner}
-        canEdit={canEdit}
+        canEdit={canEdit} tripZones={tripZones}
         startInEditMode={detailStartInEditMode}
-        onClose={() => {
+        onClose={(removing) => {
           // A removal answered late closes the stop it was for, not one opened after it.
           if (shownStop.current !== detailItem?.id) return;
           const asked = suggestion.current;
           suggestion.current = null;
           setDetailItem(null);
           setDetailStartInEditMode(false);
-          // Show Safe Return setup if the API suggested it for this item, and no timer is known to run already
-          if (detailItem && asked?.suggested && asked.id === detailItem.id && !safeReturn.session) setUpSafeReturn(detailItem);
+          // Show Safe Return setup if the API suggested it for this item, it is still on the plan, and no timer is known to run already
+          if (!removing && detailItem && items.some((i) => i.id === detailItem.id) && asked?.suggested && asked.id === detailItem.id && !safeReturn.session) setUpSafeReturn(detailItem);
         }}
         onUpdated={(updated) => {
           const next = afterWrite((prev) => prev.map((i) => i.id === updated.id ? updated : i));
@@ -873,7 +877,7 @@ export function TripPlanSection({
         {...safeReturnSetup}
         planItemId={safeReturnSetupItem?.id}
         tripId={tripId}
-        planEndsAt={safeReturnSetupItem?.endsAt ?? null}
+        planEndsAt={planEndInstant(items.find((i) => i.id === safeReturnSetupItem?.id))}
       />
 
       <AddToPlanSheet

@@ -22,7 +22,7 @@
  * stages. A boundary is never shown in another zone than the stage's: when the
  * stage's zone cannot be computed here, the served instant is shown as it is.
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
 import { CheckCircle2, CalendarRange } from 'lucide-react-native';
 
@@ -33,7 +33,7 @@ import { ZonedTimeField } from '../shared/ZonedTimeField.tsx';
 import { typedTimeOf, instantInZone, dateWords, usableZone, EMPTY_TYPED_TIME, type TypedTime } from '../shared/tripLocalTime.ts';
 import { stageBoundsDraft } from '../planning/structureDetailDrafts.ts';
 import { nextArrow, stageBoundsCommand, type Bounds, type StageArrow } from './tripStagePayloads.ts';
-import { setStageBounds, moveStage, stageControlKey, type StageChangeResult } from './tripStageEntries.ts';
+import { setStageBounds, moveStage, stageControlKey, type StageChangeResult } from './tripStageEntries.ts'; import { readPlan, shiftedHours, type ReadRows } from './shiftedHours.ts';
 
 type Stage = TripStructure['stages'][number];
 
@@ -46,14 +46,14 @@ interface Props {
   /** Test seams. */
   load?: typeof fetchTripStructure;
   setBounds?: typeof setStageBounds;
-  move?: typeof moveStage;
+  move?: typeof moveStage; loadPlan?: typeof readPlan;
 }
 
 /** What one tap sent, kept whole so a retry re-sends exactly it. */
 type Sent =
   | { kind: 'dates'; current: Bounds; next: Bounds }
   | { kind: StageArrow; state: string };
-type Attempt = { sent: Sent; key: string; result: StageChangeResult | 'pending' };
+type Attempt = { sent: Sent; key: string; result: StageChangeResult | 'pending'; /** Which hours of the plan are shown otherwise since. */ note?: string | null };
 
 const TYPE_LABEL: Record<string, string> = { city: 'City', transit: 'Transit', lodging: 'Lodging', excursion: 'Excursion', layover: 'Layover' };
 const STATE_LABEL: Record<string, string> = { planned: 'Planned', active: 'In progress', completed: 'Completed', cancelled: 'Cancelled' };
@@ -70,12 +70,12 @@ function boundaryWords(iso: string | null, zone: string): string {
   return local ? `${dateWords(local.date)}, ${local.time}` : iso;
 }
 
-export function TripStageControls({ tripId, refreshKey = 0, onChanged, load = fetchTripStructure, setBounds = setStageBounds, move = moveStage }: Props) {
+export function TripStageControls({ tripId, refreshKey = 0, onChanged, load = fetchTripStructure, setBounds = setStageBounds, move = moveStage, loadPlan = readPlan }: Props) {
   const [read, setRead] = useState<StructureRead | undefined>(undefined);
   const [editing, setEditing] = useState<string | null>(null);
   const [starts, setStarts] = useState<TypedTime>(EMPTY_TYPED_TIME);
   const [ends, setEnds] = useState<TypedTime>(EMPTY_TYPED_TIME);
-  const [attempts, setAttempts] = useState<Record<string, Attempt>>({});
+  const [attempts, setAttempts] = useState<Record<string, Attempt>>({}); const planBefore = useRef(new Map<string, ReadRows | null>()); // by the key of the change, so that a retry compares with the plan before the first try
 
   // Latest read wins: a change's re-read can race the refresh the screen asks for.
   const begin = useLatestRead();
@@ -95,19 +95,19 @@ export function TripStageControls({ tripId, refreshKey = 0, onChanged, load = fe
   }, [tripId, load, begin, refreshKey]);
 
   const send = useCallback(async (st: Stage, sent: Sent, key: string) => {
-    setAttempts((a) => ({ ...a, [st.id]: { sent, key, result: 'pending' } }));
+    setAttempts((a) => ({ ...a, [st.id]: { sent, key, result: 'pending' } })); if (sent.kind === 'dates' && !planBefore.current.has(key)) planBefore.current.set(key, await loadPlan(tripId));
     const result = sent.kind === 'dates'
       ? await setBounds(tripId, st.id, sent.current, sent.next, key)
       : await move(tripId, st.id, sent.state, sent.kind, key);
     setAttempts((a) => ({ ...a, [st.id]: { sent, key, result } }));
     if (result.state === 'recorded') {
       if (sent.kind === 'dates') setEditing(null);
-      onChanged?.();
+      onChanged?.(); if (sent.kind === 'dates') void loadPlan(tripId).then((after) => setAttempts((a) => (a[st.id]?.key === key ? { ...a, [st.id]: { sent, key, result, note: shiftedHours(planBefore.current.get(key) ?? null, after) } } : a)));
     }
     // Recorded or refused, the stage the next tap is built from may not be the
     // one drawn: read it again. Unreachable decided nothing, so nothing moves.
     if (result.state !== 'unavailable') void reread(false);
-  }, [tripId, setBounds, move, onChanged, reread]);
+  }, [tripId, setBounds, move, loadPlan, onChanged, reread]);
 
   if (read === undefined) {
     return <View style={s.wrap} testID="stage-controls-loading"><ActivityIndicator size="small" color={color.signal} style={{ margin: space.lg }} accessibilityLabel="Reading this trip's stages" /></View>;
@@ -201,6 +201,7 @@ export function TripStageControls({ tripId, refreshKey = 0, onChanged, load = fe
               ) : null}
 
               {busy ? <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID={`stage-control-busy-${st.id}`} accessibilityLabel="Saving" /> : null}
+              {a?.note ? <Text style={[s.detail, { color: color.signalStrong }]} testID={`stage-control-hours-${st.id}`} accessibilityRole="alert">{a.note}</Text> : null}
               {res?.state === 'recorded' ? (
                 <View style={s.inline} testID={`stage-control-recorded-${st.id}`}>
                   <CheckCircle2 size={12} color={color.success} />

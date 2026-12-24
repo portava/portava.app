@@ -34,7 +34,7 @@
  *
  * PURE.
  */
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto"; import { canBegin, nextShown, type ItemTime } from "./PlanItemTime.js";
 
 export const OFFLINE_BUNDLE_SCHEMA_VERSION = 1;
 export const OFFLINE_BUNDLE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -56,7 +56,7 @@ export interface BundleAddress {
 /** §18.1 "selected route" — §62's route chain, the trip's own plan in order (census-trips TR337). */
 export interface BundleRouteStop { planItemId: string; title: string | null; startsAt: string | null; endsAt: string | null; locationName: string | null }
 export interface BundleRouteHop {
-  from: string; to: string; departAt: string;
+  from: string; to: string; departAt: string | null;
   /** The free-flow LOWER BOUND and the bound under the departure assumption (§60), minutes; null: unknown. */
   boundMinutes: number | null; expectedMinutes: number | null; unknownReason: string | null;
   arrivalAtBound: string | null; expectedArrivalAt: string | null; band: string | null;
@@ -102,7 +102,7 @@ export interface TripOfflineBundle {
     };
   };
   /** What the bundle does not carry, named. */
-  notCarried: { selectedRoute: string; meetingPoints: string; mapTiles: string; /** Only when it could not be read what of the plan was shared with this viewer: the copy is not complete. */ plans?: string };
+  notCarried: { selectedRoute: string; meetingPoints: string; mapTiles: string; /** Only when it could not be read what of the plan was shared with this viewer: the copy is not complete. */ plans?: string; /** The same of the bookings. */ reservations?: string; /** There are bookings that this viewer is not shown; refreshing adds none. */ moreReservations?: string };
 }
 
 export interface SignedTripOfflineBundle {
@@ -170,7 +170,7 @@ export interface BundleInputs {
   sourceTripVersion: number;
   commitments: readonly BundleCommitment[];
   plans: readonly BundlePlan[]; /** What was shared with the viewer could not all be read. */ plansUnread?: boolean;
-  reservations: ReadonlyArray<{ id: string; title: string; locationName: string | null; startsAt: string | null }>;
+  reservations: ReadonlyArray<{ id: string; title: string; locationName: string | null; startsAt: string | null }>; /** Bookings of others that are left out (openBookings). */ bookingsNotShown?: "more" | "unchecked" | null; /** What the hours of the plans mean, by id. It chooses what is next and is not in the bundle. */ planTimes?: ReadonlyMap<string, ItemTime>;
   /** 2794: open meeting checkpoints, read under the operational gate; omitted when the gate is off. */
   meetingPoints?: readonly BundleMeetingPoint[];
   /** §62's route chain, read under the operational gate; null with `routeReading` saying why when not. */
@@ -202,14 +202,14 @@ export function buildOfflineBundle(input: BundleInputs, now: number, ttlMs: numb
     .sort((a, b) => ms(a.requiredArrivalAt ?? a.startsAt) - ms(b.requiredArrivalAt ?? b.startsAt))
     .slice(0, 10);
   const plans = [...input.plans].filter((p) => p.status !== "cancelled");
+  const timed = plans.map((plan) => ({ plan, starts_at: plan.startsAt, plan_time: input.planTimes?.get(plan.id) }));
   const inProgress = plans.find((p) => p.status === "in_progress") ?? null;
-  const nextConfirmed = plans
-    .filter((p) => p.status === "confirmed" && upcoming(p.startsAt))
-    .sort((a, b) => ms(a.startsAt) - ms(b.startsAt))[0] ?? null;
+  // By the exact start where that is known, else by the shown hour.
+  const nextConfirmed = nextShown(timed.filter(({ plan }) => plan.status === "confirmed"), now)?.plan ?? null;
   const criticalAddresses: BundleAddress[] = [
     ...input.reservations.filter((r) => r.locationName).map((r) => ({ kind: "reservation", id: r.id, title: r.title, address: r.locationName as string, at: r.startsAt })),
     ...nextCommitments.filter((c) => c.placeName).map((c) => ({ kind: "commitment", id: c.id, title: c.title ?? c.type, address: c.placeName as string, at: c.requiredArrivalAt ?? c.startsAt })),
-    ...plans.filter((p) => p.locationName && upcoming(p.startsAt)).map((p) => ({ kind: "plan", id: p.id, title: p.title, address: p.locationName as string, at: p.startsAt })),
+    ...timed.filter((t) => t.plan.locationName && (canBegin(t)?.latest ?? -Infinity) >= now).map(({ plan: p }) => ({ kind: "plan", id: p.id, title: p.title, address: p.locationName as string, at: p.startsAt })),
   ];
   return {
     bundleSchemaVersion: OFFLINE_BUNDLE_SCHEMA_VERSION,
@@ -242,6 +242,7 @@ export function buildOfflineBundle(input: BundleInputs, now: number, ttlMs: numb
         ? "carried: the open meeting checkpoints (2794); §14.3 candidates not yet agreed are computed on demand and are not"
         : "no open meeting checkpoint (2794); §14.3 computes candidates on demand and none is stored until the crew agrees one",
       mapTiles: "a client permission the server does not hold", ...(input.plansUnread ? { plans: "what was shared with you could not all be checked, so a plan may be missing or be shown only as \"Private plan\"" } : {}),
+      ...(input.bookingsNotShown === "unchecked" ? { reservations: "the bookings of the others could not be checked, so an address may be missing" } : input.bookingsNotShown ? { moreReservations: "There are more bookings on this trip that are not shown to you." } : {}),
     },
   };
 }

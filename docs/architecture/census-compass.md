@@ -1946,7 +1946,7 @@ is the one seam. It is three-valued for the same reason the projection's plan
 layer is — `none` is a fact about the traveller, `unread` is a fact about the
 database — and four callers now take it:
 `artifacts/api-server/src/compass/CompassTools.ts:874#resolveCurrentTrip(sc, userId, TOOL_TRIP_STATUSES)`,
-`artifacts/api-server/src/compass/CompassTripContext.ts:132#resolveCurrentTrip(sc, userId, CONTEXT_TRIP_STATUSES)`,
+`artifacts/api-server/src/compass/CompassTripContext.ts:111#resolveCurrentTrip(sc, userId, CONTEXT_TRIP_STATUSES)`,
 `artifacts/api-server/src/compass/CompassLiveEngine.ts:256#resolveCurrentTrip(sc, userId, ["active"])` and
 `artifacts/api-server/src/compass/CompassSenseEngine.ts:354#resolveCurrentTrip(sc, userId, ["active"])`.
 
@@ -3643,7 +3643,7 @@ That restatement was re-verified today, not taken on trust:
 | `buildTripCompassProjection` imported by Compass | `compass/CompassTools.ts:50#import` — holds |
 | Compass calls it | `compass/CompassTools.ts:928#const built` inside `projectCurrentTrip` — holds |
 | Not behind the operational gate | the call sits in the tool path, ungated — holds |
-| `W` not `C`, because duplication remains | TODAY calls its typed producer at `compass/CompassTripContext.ts:164#const planned = await buildTripCompassTodayProjection`; the formerly raw TripWorld disruption input now calls its own typed producer at `compass/CompassTripContext.ts:429#const planned = await buildTripCompassDisruptionPlanProjection`. The crew input also uses a typed producer at `compass/CompassTripContext.ts:471#const handles = await buildTripCompassCrewHandlesProjection`. §62 records the current bounded inventory; the whole-row limitation remains. |
+| `W` not `C`, because duplication remains | TODAY calls its typed producer at `compass/CompassTripContext.ts:143#const planned = await buildTripCompassTodayProjection`; the formerly raw TripWorld disruption input now calls its own typed producer at `compass/CompassTripContext.ts:408#const planned = await buildTripCompassDisruptionPlanProjection`. The crew input also uses a typed producer at `compass/CompassTripContext.ts:450#const handles = await buildTripCompassCrewHandlesProjection`. §62 records the current bounded inventory; the whole-row limitation remains. |
 
 **CT-02 stays `W`.** The two new files do not change it: `CompassTripContext.ts`
 is one of the modules still doing the raw reads that keep the row off `C`, which
@@ -4689,9 +4689,9 @@ become re-exports of C's and no caller changes.
 
 | reader | what it served before | proof (each: a failing-then-passing case and a mutation that turns it red) |
 | --- | --- | --- |
-| Autopilot plan read | every member's items with title, place, coordinates — conflicts and travel times computed from them (`artifacts/api-server/src/domain/trips/projections/TripCompassPlanProjection.ts:169#const visible = await visibleTo(sc, tripId, viewerId, data.map(toPlanRow));`) | compass-autopilot: a member's private item yields no title and no travel-time conflict; made public, it conflicts |
+| Autopilot plan read | every member's items with title, place, coordinates — conflicts and travel times computed from them (`artifacts/api-server/src/domain/trips/projections/TripCompassPlanProjection.ts:169#const visible = await visibleTo(sc, tripId, viewerId, (await withPlanTimes(sc, tripId, data)).map(`) | compass-autopilot: a member's private item yields no title and no travel-time conflict; made public, it conflicts |
 | Live today plan | titles of everyone's items (`artifacts/api-server/src/domain/trips/projections/TripCompassPlanProjection.ts:193#const visible = await visibleTo(sc, tripId, viewerId, data);`) | compass-live: the slot stays, the title is "Private plan" |
-| trip context (today's plan; disruptions) | titles in the prompt; TODAY uses its typed producer at `artifacts/api-server/src/compass/CompassTripContext.ts:164#const planned = await buildTripCompassTodayProjection`; disruption-input privacy now lives in its typed producer (`artifacts/api-server/src/domain/trips/projections/TripCompassDisruptionPlanProjection.ts:37#const visibleRows = withholdDecidedPlanItems`), consumed before live claims at `artifacts/api-server/src/compass/CompassTripContext.ts:429#const planned = await buildTripCompassDisruptionPlanProjection` | historical compass-trip-context A2 remains historical; current TODAY and disruption producer/consumer evidence is bounded to those paths (§61), not whole-Compass convergence |
+| trip context (today's plan; disruptions) | titles in the prompt; TODAY uses its typed producer at `artifacts/api-server/src/compass/CompassTripContext.ts:143#const planned = await buildTripCompassTodayProjection`; disruption-input privacy now lives in its typed producer (`artifacts/api-server/src/domain/trips/projections/TripCompassDisruptionPlanProjection.ts:37#const visibleRows = withholdDecidedPlanItems`), consumed before live claims at `artifacts/api-server/src/compass/CompassTripContext.ts:408#const planned = await buildTripCompassDisruptionPlanProjection` | historical compass-trip-context A2 remains historical; current TODAY and disruption producer/consumer evidence is bounded to those paths (§61), not whole-Compass convergence |
 | `check_trip_conflicts`, `get_current_trip`, `simulate_plan` | titles of everyone's items | `artifacts/api-server/src/test/compass-tools.test.ts:341#it("check_trip_conflicts: the viewer's own and the public items keep their titles; the private and NULL-flag ones are 'Private plan'"`, its `get_current_trip` sibling, and the simulate case in the trip replan suite |
 | Map meeting points | an item with a NULL privacy flag was drawn (`=== true` test) (`artifacts/api-server/src/lib/mapProducers/meetingPointProducer.ts:159#if (item.location_is_private !== false) return { skipped: "private_location" };`) | mapMeetingPointProducer |
 | Wall live strip | the same (`artifacts/api-server/src/services/wall/LiveForYouService.ts:959#if (row.location_is_private !== false) continue;`) | wallLiveForYouKinds |
@@ -5853,9 +5853,9 @@ owner decisions and every other verdict remain unchanged. This is not a full-cen
 The actual `/compass/ask` path still builds TripWorld at
 `artifacts/api-server/src/routes/compass.ts:2120#const tripWorld = await buildTripWorldContext`.
 Its disruption input now comes from a typed producer at
-`artifacts/api-server/src/compass/CompassTripContext.ts:429#const planned = await buildTripCompassDisruptionPlanProjection`,
+`artifacts/api-server/src/compass/CompassTripContext.ts:408#const planned = await buildTripCompassDisruptionPlanProjection`,
 accepted through the existing envelope rule at
-`artifacts/api-server/src/compass/CompassTripContext.ts:430#if (!planned.ok || !acceptTripProjection`.
+`artifacts/api-server/src/compass/CompassTripContext.ts:409#if (!planned.ok || !acceptTripProjection`.
 The producer reads the canonical version before the plan rows
 (`artifacts/api-server/src/domain/trips/projections/TripCompassDisruptionPlanProjection.ts:28#const version = await readTripVersion`),
 owns the same five-row unordered query, and applies the existing shared privacy rule
@@ -5872,7 +5872,7 @@ each in `CompassLiveEngine`, `CompassSenseEngine`, `CompassTools`, `CompassTripC
 `MemoryRecapsService`, `PassportRemembersService` and `planItemAccess`.
 This migration changes the measured total from 24 to 23 and the context file from two
 to one; the file count stayed 13 because its accepted-crew read was then raw. Its current typed replacement is
-(`artifacts/api-server/src/compass/CompassTripContext.ts:471#const handles = await buildTripCompassCrewHandlesProjection`).
+(`artifacts/api-server/src/compass/CompassTripContext.ts:450#const handles = await buildTripCompassCrewHandlesProjection`).
 Earlier eight/eleven-module and fourteen-read figures remain historical, not current counts.
 
 **Preserved, not unified with TODAY:** five raw rows before privacy/place filtering; no
@@ -5898,9 +5898,9 @@ activation, hosted verification, threshold, ACK or grade promotion follows from 
 ## §62 — 2026-10-16: typed TripWorld crew-handle input. NO ROW MOVES
 
 The existing main-model TripWorld path now consumes the Trips-owned handle projection
-(`artifacts/api-server/src/compass/CompassTripContext.ts:471#const handles = await buildTripCompassCrewHandlesProjection`),
+(`artifacts/api-server/src/compass/CompassTripContext.ts:450#const handles = await buildTripCompassCrewHandlesProjection`),
 checked by the shared envelope rule before admission
-(`artifacts/api-server/src/compass/CompassTripContext.ts:472#if (!handles.ok || !acceptTripProjection`).
+(`artifacts/api-server/src/compass/CompassTripContext.ts:451#if (!handles.ok || !acceptTripProjection`).
 The producer preserves the accepted-membership joined read, capped at eight raw rows
 before missing handles are filtered
 (`artifacts/api-server/src/domain/trips/projections/TripCompassCrewHandlesProjection.ts:25#const { data, error } = await sc.from("trip_members")`).
@@ -5962,7 +5962,7 @@ The row asks that Compass consume typed Trip projections rather than duplicate T
 | `CompassCurrentTrip` (3: membership, owned, member trips) | `artifacts/api-server/src/compass/CompassCurrentTrip.ts:219#const built = await buildTripCompassMembershipProjection`, `artifacts/api-server/src/compass/CompassCurrentTrip.ts:261#await buildTripCompassOwnedTripsProjection(sc, userId, { statuses }),`, `artifacts/api-server/src/compass/CompassCurrentTrip.ts:266#await buildTripCompassTripsByIdProjection(sc, userId, memberTripIds, { statuses }),`, every envelope through `artifacts/api-server/src/compass/CompassCurrentTrip.ts:320#export function acceptedTripRows(` |
 | `CompassTools` (2: `add_to_trip`'s trip row; `get_commitments`) | `artifacts/api-server/src/compass/CompassTools.ts:1770#const tripRead = await buildTripCompassTripSummaryProjection(sc, tripId);`, `artifacts/api-server/src/compass/CompassTools.ts:1438#const built = await buildTripCompassCommitmentsProjection(sc, t.id, userId);` |
 | `CompassAutopilotEngine` (4: the plan; the trip row ×3) | `artifacts/api-server/src/compass/CompassAutopilotEngine.ts:318#const built = await buildTripCompassPlanProjection(sc, tripId, viewerId);`, `artifacts/api-server/src/compass/CompassAutopilotEngine.ts:1100#async function readAutopilotTrip(` |
-| `CompassLiveEngine`, `CompassSenseEngine` (1 each: today's plan) | `artifacts/api-server/src/compass/CompassLiveEngine.ts:274#const built = await buildTripCompassDayPlanProjection(sc, tripId, viewerId, today);`, `artifacts/api-server/src/compass/CompassSenseEngine.ts:367#const built = await buildTripCompassDayPlanProjection(sc, tripId, viewerId, today);` |
+| `CompassLiveEngine` (the plan, for its exact hours), `CompassSenseEngine` (today's plan, and the plan for its exact hours) | `artifacts/api-server/src/compass/CompassLiveEngine.ts:274#const built = await buildTripCompassPlanProjection(sc, tripId, viewerId);`, `artifacts/api-server/src/compass/CompassSenseEngine.ts:367#const built = await buildTripCompassDayPlanProjection(sc, tripId, viewerId, today);` |
 | `CompassProfileService` (2: owned, member trips) | `artifacts/api-server/src/compass/CompassProfileService.ts:99#buildTripCompassOwnedTripsProjection(db, userId),`, `artifacts/api-server/src/compass/CompassProfileService.ts:102#buildTripCompassTripsByIdProjection(db, userId, memberTripIds),` |
 | `CompassSocialEngine` (1: context trips) | `artifacts/api-server/src/compass/CompassSocialEngine.ts:403#await buildTripCompassTripsByIdProjection(sc, userId, membership.tripIds` |
 | `CompassFallbackFeedBuilder` (3: owned; the membership join ×2) | `artifacts/api-server/src/compass/CompassFallbackFeedBuilder.ts:305#buildTripCompassOwnedTripsProjection(db, userId, { statuses: ["active", "upcoming"], limit: 5 }),`, `artifacts/api-server/src/compass/CompassFallbackFeedBuilder.ts:306#buildTripCompassMemberTripsProjection(db, userId, { limit: 5 }),`, `artifacts/api-server/src/compass/CompassFallbackFeedBuilder.ts:369#const member = acceptedMemberTrips(await buildTripCompassMemberTripsProjection` |

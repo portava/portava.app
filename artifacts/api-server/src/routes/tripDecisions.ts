@@ -75,7 +75,7 @@ import { Router } from "express";
 
 import { requireUser, requireTripMember, sendError } from "../lib/http.js"; import { goalsVisibleTo, TRIP_GOAL_VISIBILITY_COLUMNS } from "../domain/trips/policies/tripGoalVisibility.js";
 import { getServiceClient } from "../lib/supabase.js";
-import { logger } from "../lib/logger.js";
+import { logger } from "../lib/logger.js"; import { withPlanTimes } from "../server/trips/planItemTimes.js"; import { canBegin } from "../domain/trips/services/PlanItemTime.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { readAllByIdKeyset } from "../lib/keysetRead.js";
 import {
@@ -187,8 +187,8 @@ router.get("/trips/:tripId/decisions", asyncHandler(async (req, res) => {
   };
   const commitmentRows = await softRead("trip_commitments", sc.from("trip_commitments")
     .select("id, starts_at, required_arrival_at").eq("trip_id", tripId));
-  const shownPlans = withholdDecidedPlanItems((await softRead("trip_plan_items", sc.from("trip_plan_items")
-    .select("id, starts_at, source_type, source_id, removed_at, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`).eq("trip_id", tripId))).filter((p) => p.removed_at == null), await planItemAccessFor(sc, tripId, user.id)); if (!shownPlans) urgencyInputsUnread.push("trip_plan_items"); const planRows = shownPlans ?? []; // census-trips §96: the viewer's urgency counts only plans they may see — a count reveals a plan exists
+  const shownPlans = withholdDecidedPlanItems(await withPlanTimes(sc, tripId, (await softRead("trip_plan_items", sc.from("trip_plan_items")
+    .select("id, starts_at, ends_at, day_date, source_type, source_id, category, removed_at, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`).eq("trip_id", tripId))).filter((p) => p.removed_at == null)), await planItemAccessFor(sc, tripId, user.id)); if (!shownPlans) urgencyInputsUnread.push("trip_plan_items"); const planRows = shownPlans ?? []; // census-trips §96: the viewer's urgency counts only plans they may see — a count reveals a plan exists
   const propRows = await readAll("trip_proposals", sc.from("trip_proposals")
     .select("id, proposal_type, payload_json, status, expires_at, decision_rule, proposed_by").eq("trip_id", tripId));
 
@@ -302,7 +302,7 @@ router.get("/trips/:tripId/decisions", asyncHandler(async (req, res) => {
       const within = (iso: string | null | undefined) => { const x = iso ? Date.parse(iso) : NaN; return Number.isFinite(dl) && Number.isFinite(x) && x >= dl && x <= dl + 24 * 3_600_000; };
       const urgency = decisionUrgency({
         deadlineAt: t.deadline_at ?? null, availabilityDecay: null,
-        downstream: { dependentCommitments: commitmentRows.filter((c) => within(c.required_arrival_at ?? c.starts_at)).length, dependentPlans: planRows.filter((pl) => within(pl.starts_at)).length, totalCommitments: commitmentRows.length, totalPlans: planRows.length },
+        downstream: { dependentCommitments: commitmentRows.filter((c) => within(c.required_arrival_at ?? c.starts_at)).length, dependentPlans: planRows.filter((pl) => { const at = canBegin(pl); return Number.isFinite(dl) && at !== null && at.latest >= dl && at.earliest <= dl + 24 * 3_600_000; }).length, totalCommitments: commitmentRows.length, totalPlans: planRows.length },
         consequence: t.consequence ?? null,
       }, now.getTime());
       return {

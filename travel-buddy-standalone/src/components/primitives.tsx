@@ -78,13 +78,13 @@ export function TravelChip({ label, active, onPress, icon: leading }: { label: s
 
 /* ── Buttons: primary (vermilion), secondary (outline), ghost ── */
 export function TravelButton({
-  label, onPress, variant = 'primary', icon: leading, full,
-}: { label: string; onPress?: () => void; variant?: 'primary' | 'secondary' | 'ghost'; icon?: React.ReactNode; full?: boolean }) {
+  label, onPress, variant = 'primary', icon: leading, full, disabled,
+}: { label: string; onPress?: () => void; variant?: 'primary' | 'secondary' | 'ghost'; icon?: React.ReactNode; full?: boolean; disabled?: boolean }) {
   const v = btn[variant];
   return (
     <Pressable
-      onPress={onPress}
-      style={({ pressed }) => [btn.base, v.box, full && { flex: 1 }, pressed && { opacity: layout.pressedOpacity }]}
+      onPress={onPress} disabled={disabled}
+      style={({ pressed }) => [btn.base, v.box, full && { flex: 1 }, disabled && { opacity: 0.45 }, pressed && { opacity: layout.pressedOpacity }]}
       accessibilityRole="button"
     >
       {leading}

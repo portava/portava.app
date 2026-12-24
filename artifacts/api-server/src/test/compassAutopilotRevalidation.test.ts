@@ -45,7 +45,7 @@ const P = "cccccccc-0000-4000-8000-00000000000c";
 function item(id: string, title: string, startsAt: string, endsAt: string) {
   return {
     id, trip_id: TRIP, title, category: "activity", status: "planned", lock_type: "flexible",
-    day_date: "2026-10-01", starts_at: startsAt, ends_at: endsAt, location_name: null, lat: null, lng: null,
+    day_date: "2026-10-01", starts_at: startsAt, ends_at: endsAt, location_name: null, lat: null, lng: null, location_is_private: false,
     source_type: "manual", source_id: null, sort_order: 0, removed_at: null, privacy_scope: "crew", // census-trips §96: a crew-scoped fixture plan (a scope-excluded plan is now dropped, slot included)
   };
 }
@@ -86,7 +86,7 @@ function state(items: any[]) {
   return {
     feature_flags: [{ flag: "trip_kernel_enabled", enabled: true }],
     trips: [{ id: TRIP, destination_city: null, start_date: "2026-10-01", end_date: "2026-10-03" }],
-    trip_plan_items: items,
+    trip_plan_items: items, trip_proposals: [], trip_stages: [],
     trip_autopilot_settings: [],
     meetups: [],
   };

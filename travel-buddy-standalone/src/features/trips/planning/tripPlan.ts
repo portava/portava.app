@@ -1,5 +1,5 @@
 import { supabase, isSupabaseConfigured } from '../../../lib/supabase.ts';
-import type { TripPlanItem, TripPlanCategory, TripPlanItemStatus, TripPlanSourceType, TripPlanLockType } from '../../../types/models.ts'; import type { TripPlanPrivacyScope } from './tripPlanPrivacy.ts';
+import type { TripPlanItem, TripPlanCategory, TripPlanItemStatus, TripPlanSourceType, TripPlanLockType } from '../../../types/models.ts'; import type { TripPlanPrivacyScope } from './tripPlanPrivacy.ts'; import { inPlanOrder } from '../../../lib/planTime.ts'; import type { TripZones } from '../../../lib/bookingTime.ts';
 import { freshToken as freshApiToken } from '../../../services/apiToken.ts';
 import { fetchOwnedApi, type OwnedApiContext } from '../../../services/ownedApiRequest.ts'; import { TripPlanReadError } from '../shared/tripApi.ts';
 
@@ -49,7 +49,7 @@ export interface UpdatePlanItemPayload {
   status?: TripPlanItemStatus;
   dayDate?: string | null;
   startsAt?: string | null;
-  endsAt?: string | null;
+  endsAt?: string | null; /** The zone the form named for startsAt (PlanWhenPatch). */ readIn?: string | null;
   locationName?: string | null;
   lat?: number | null;
   lng?: number | null;
@@ -63,7 +63,7 @@ export type PlanEditPermission = 'owner_only' | 'all_members' | 'specific_member
 
 export interface TripPlanResult {
   items: TripPlanItem[];
-  canEdit: boolean; /** The server could not check everything that was shared with this person: something may be missing, or be shown only as "Private plan". */ incomplete?: boolean;
+  canEdit: boolean; /** The server could not check everything that was shared with this person: something may be missing, or be shown only as "Private plan". */ incomplete?: boolean; /** By which the edit form says in which zone an hour is read; null when the server could not read them, absent from an older one. */ tripZones?: TripZones | null;
 }
 
 export async function fetchTripPlan(tripId: string): Promise<TripPlanResult> {
@@ -71,7 +71,7 @@ export async function fetchTripPlan(tripId: string): Promise<TripPlanResult> {
   const res = await authedFetch(planUrl(tripId));
   if (!res.ok) throw new TripPlanReadError(res.status, await res.json().catch(() => null));
   const json = await res.json();
-  return { items: json.items as TripPlanItem[], canEdit: json.canEdit === true, ...(json.incomplete === true ? { incomplete: true } : {}) };
+  return { items: inPlanOrder(json.items as TripPlanItem[]), canEdit: json.canEdit === true, tripZones: json.tripZones, ...(json.incomplete === true ? { incomplete: true } : {}) };
 }
 
 export interface TripPlanPermissionResult {

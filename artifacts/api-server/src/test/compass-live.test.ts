@@ -214,7 +214,7 @@ function seedTrip(store: Record<string, Row[]>, city = "Cebu City"): void {
   // cancelled | archived), so the fake client matched the production
   // filter while PostgREST would have rejected BOTH with 22P02. The test
   // proved the code matched the fixture and nothing about the database.
-  store.trips = [{ id: "trip-1", owner_id: USER_ID, destination_city: city, status: "active" }];
+  store.trips = [{ id: "trip-1", owner_id: USER_ID, destination_city: city, status: "active", timezone: "UTC" }]; // UTC: a written hour is its instant
   store.trip_members = [];
   // Neutral cached forecast (not rainy, not clear) so the Phase 11 weather
   // evaluator neither fires nor reaches out to the live Open-Meteo API.
@@ -234,7 +234,7 @@ function seedPlanItem(
   store.trip_plan_items ??= [];
   store.trip_plan_items.push({
     id, trip_id: "trip-1", title, starts_at: startsAtIso,
-    status: "planned", day_date: TODAY, removed_at: null,
+    status: "planned", day_date: TODAY, removed_at: null, source_type: "manual", category: "activity",
     // OD-TRIP-3: whose item it is (default: the viewer's own) and whether it is
     // private (default TRUE, the column default).
     creator_id: owner.creatorId ?? USER_ID,
@@ -489,6 +489,39 @@ describe("Compass Live", () => {
     const stopAgain = await api("POST", "/compass/live/stop");
     assert.equal(stopAgain.json.stopped, false);
     assert.equal(stopAgain.json.summary, null);
+  });
+
+  it("counts minutes from the moment an hour means, and says nothing where that is not known", async () => {
+    const tick = async (nowMs: number, items: Row[], trip: Row = {}) => {
+      const { fakeClient, store } = makeFakeClient({ feature_flags: [enabledFlag()] });
+      _setTestClient(fakeClient, true); _setTestNowMs(nowMs); _setTestHourUtc(12); seedTrip(store); Object.assign(store.trips![0]!, { timezone: "Asia/Bangkok", ...trip });
+      for (const { hour, ...o } of items) { seedPlanItem(store, String(o.id), String(o.title), `${TODAY}T${hour}:00.000Z`); Object.assign(store.trip_plan_items!.at(-1)!, o, o.ends ? { ends_at: `${TODAY}T${o.ends}:00.000Z` } : {}); }
+      await api("POST", "/compass/live/start");
+      const r = await api("POST", "/compass/live/check"), context = sessionContext(r.json);
+      return { said: jsonRows(r.json.delivered).filter((d: any) => d.type.startsWith("live_")).map((d: any) => [d.type, d.body]), next: (context.nextItem as any)?.id ?? null, stop: (context.currentStop as any)?.id ?? null, minutes: context.minutesToNext,
+        lines: async (later = 0) => (await buildLiveChatContextLines(fakeClient, USER_ID, nowMs + later * 60_000)).filter((l) => /stop/i.test(l) && !/Recent/.test(l)) };
+    };
+    const dinner = { id: "dinner", title: "Dinner", hour: "19:00", ends: "21:00" }; // 19:00 in Bangkok is 12:00Z
+    const utc = (hhmm: string) => Date.parse(`${TODAY}T${hhmm}:00.000Z`);
+    const soon = await tick(utc("11:35"), [dinner]);
+    assert.deepEqual([soon.said, soon.next, soon.stop, soon.minutes], [[["live_next_up", "Dinner starts in about 25 min."]], "dinner", null, 25]);
+    assert.deepEqual(await soon.lines(), ["Next planned stop: <portava:ugc>Dinner</portava:ugc> at 19:00 (Asia/Bangkok time) (~25 min from now)"]);
+    assert.deepEqual(await soon.lines(10), ["Next planned stop: <portava:ugc>Dinner</portava:ugc> at 19:00 (Asia/Bangkok time) (~15 min from now)"], "from now, not from the last check");
+    assert.deepEqual(await soon.lines(30), [], "it has begun since then");
+    const on = await tick(utc("12:30"), [dinner]);
+    assert.deepEqual([on.said, on.next, on.stop, await on.lines(), await on.lines(120)], [[], null, "dinner", ["Current stop: <portava:ugc>Dinner</portava:ugc>"], []]);
+    const late = await tick(utc("18:35"), [dinner]); // its digits say 25 minutes: it was over hours ago
+    assert.deepEqual([late.said, late.next, late.stop, late.minutes, await late.lines()], [[], null, null, null, []]);
+    for (const [why, item, trip] of [["a train", { ...dinner, category: "transport" }, {}], ["an unknown zone", dinner, { timezone: null, destination_city: "Nowhere" }], ["an unknown source", { ...dinner, source_type: "something_new" }, {}]] as const) for (const at of ["11:35", "12:30", "18:35"]) {
+      const none = await tick(utc(at), [item], trip); assert.deepEqual([none.said, none.next, none.stop], [[], null, null], `${why} at ${at}`);
+    }
+    // "Room for a detour" is only said when nothing else can come first. A written train can leave at any hour there is.
+    const early = await tick(utc("10:00"), [dinner]); assert.deepEqual(early.said, [["live_arriving_early", "About 120 min until Dinner — room for a detour nearby."]]);
+    assert.deepEqual((await tick(utc("10:00"), [dinner, { id: "train", title: "Train", hour: "18:00", category: "transport" }])).said, []);
+    // West of UTC the evening is on the next day in UTC, and a copied meetup has no stored day at all.
+    const day = new Date(utc("00:00") - 86_400_000).toISOString().slice(0, 10);
+    const west = await tick(utc("02:40"), [{ ...dinner, starts_at: `${day}T19:00:00.000Z`, ends_at: null, ends: undefined, day_date: null, source_type: "meetup" }], { timezone: "America/Los_Angeles" });
+    assert.deepEqual(west.said, [["live_next_up", "Dinner starts in about 20 min."]]);
   });
 
   it("grounds chat context only while a session is active", async () => {

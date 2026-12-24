@@ -42,7 +42,7 @@ export interface BundleContents {
   selectedRoute: {
     decisionId: string; partySize: number; disclosure: string;
     stops: { planItemId: string; title: string | null; startsAt: string | null; endsAt: string | null; locationName: string | null }[];
-    hops: { from: string; to: string; departAt: string; boundMinutes: number | null; expectedMinutes: number | null; unknownReason: string | null; arrivalAtBound: string | null; expectedArrivalAt: string | null; band: string | null }[];
+    hops: { from: string; to: string; departAt: string | null; boundMinutes: number | null; expectedMinutes: number | null; unknownReason: string | null; arrivalAtBound: string | null; expectedArrivalAt: string | null; band: string | null }[];
     unplaced: { planItemId: string; reason: string }[];
   } | null;
   /** §18.1's "most recent certified context": the §7.3 windows as the engine last read them, with the decision they were read as. */
@@ -391,4 +391,4 @@ export async function forgetTripCopy(tripId:string):Promise<void> {
 }
 
 /** Why this copy does not hold the whole plan, in the server's words; null when it does. */
-export const plansUnread = (b: Pick<TripOfflineBundle, 'notCarried'>): string | null => b.notCarried?.plans ?? null;
+export const plansUnread = (b: Pick<TripOfflineBundle, 'notCarried'>): string | null => b.notCarried?.plans ?? b.notCarried?.reservations ?? null;

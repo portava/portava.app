@@ -10,7 +10,7 @@ import { z } from "zod";
 import { requireUser, isAcceptedTripMember, canEditPlan, sendError } from "../lib/http.js"; import { refuseTripActionIfRestricted } from "../lib/tripTrustGate.js"; import { getServiceClient as tripGateClient } from "../lib/supabase.js";
 import { asyncHandler } from "../lib/asyncHandler.js"; import { findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; // census-trips §87.3 (D-65)
 import { isMissingColumnError } from "../lib/capability/schemaCapability.js"; import { meetupEntry, readMeetupTripPeople } from "../lib/meetupTripAccess.js";
-import { readDiscoveryPlaceFacts } from "../lib/discoveryPlaceGovernance.js";
+import { readDiscoveryPlaceFacts } from "../lib/discoveryPlaceGovernance.js"; import { planInOrder, planTimesForCreate, withPlanTime } from "../server/trips/planItemTimes.js"; import { timeFields } from "../domain/trips/services/PlanItemTime.js";
 import {
   tripKernelClient,
   readCommandEnvelope,
@@ -111,7 +111,7 @@ router.post("/meetups/:meetupId/add-to-trip-plan", asyncHandler(async (req, res)
     });
     if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
     setTripVersionHeader(res, r.version);
-    res.status(201).json(toCamel(r.result));
+    res.status(201).json(toCamel(await withPlanTime(tripGateClient() ?? client, tripId, r.result as Record<string, any>)));
     return;
   }
 
@@ -137,7 +137,7 @@ router.post("/meetups/:meetupId/add-to-trip-plan", asyncHandler(async (req, res)
 
   if (error) { req.log.error({ err: error }, "add meetup to plan"); sendError(res, "db_error", error.message); return; }
 
-  res.status(201).json(toCamel(item));
+  res.status(201).json(toCamel(await withPlanTime(tripGateClient() ?? client, tripId, item)));
 }));
 
 // ── POST /places/:placeId/add-to-trip-plan ───────────────────────────────────
@@ -158,7 +158,7 @@ router.post("/places/:placeId/add-to-trip-plan", asyncHandler(async (req, res) =
 
   const parsed = AddPlaceSchema.safeParse(req.body);
   if (!parsed.success) { sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid body"); return; }
-  const { tripId, dayDate, startsAt, lockType } = parsed.data;
+  const { tripId, dayDate, lockType } = parsed.data;
 
   const member = await isAcceptedTripMember(client, tripId, user.id);
   if (!member) { sendError(res, "not_member", "You must be an accepted trip member to add items"); return; }
@@ -183,7 +183,7 @@ router.post("/places/:placeId/add-to-trip-plan", asyncHandler(async (req, res) =
     sendError(res, "db_error", existingErr.message);
     return;
   }
-  if (existing) { res.status(409).json({ error: "duplicate", message: "This place is already in your trip plan" }); return; }
+  if (existing) { res.status(409).json({ error: "duplicate", message: "This place is already in your trip plan" }); return; } const time = await planTimesForCreate(tripGateClient() ?? client, tripId, { sourceType: "place", sourceId: placeId, dayDate, startsAt: parsed.data.startsAt }); if (!time.ok) { sendError(res, time.code, time.message); return; } const { startsAt } = time.patch;
 
   // Trip Kernel path (§4.1 ADD_PLAN, capability crew) — see the meetup route.
   const kernel = await tripKernelClient();
@@ -214,7 +214,7 @@ router.post("/places/:placeId/add-to-trip-plan", asyncHandler(async (req, res) =
     });
     if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
     setTripVersionHeader(res, r.version);
-    res.status(201).json(toCamel(r.result));
+    res.status(201).json(toCamel(await withPlanTime(tripGateClient() ?? client, tripId, r.result as Record<string, any>)));
     return;
   }
 
@@ -241,7 +241,7 @@ router.post("/places/:placeId/add-to-trip-plan", asyncHandler(async (req, res) =
 
   if (error) { req.log.error({ err: error }, "add place to plan"); sendError(res, "db_error", error.message); return; }
 
-  res.status(201).json(toCamel(item));
+  res.status(201).json(toCamel(await withPlanTime(tripGateClient() ?? client, tripId, item)));
 }));
 
 // ── The plan-item column list, in ONE place ──────────────────────────────────
@@ -315,7 +315,7 @@ export async function readPlanItemsInOrder(
       client.from("trip_plan_items").select(PLAN_ITEM_COLUMNS_BASE),
     ));
   }
-  return { data: (data as any[]) ?? null, error };
+  return { data: data && !error ? await planInOrder(tripGateClient() ?? client, tripId, data as any[]) : null, error }; // the order by moment and what each time means (plan_time), on the rows as stored
 }
 
 // ── Viewer-based privacy filter ───────────────────────────────────────────────
@@ -348,7 +348,7 @@ function toCamel(row: Record<string, any>, opts: { stripCoords?: boolean; warnin
     status: row.status,
     sourceType: row.source_type,
     sourceId: sentCopyId(row.source_id ?? null),
-    dayDate: row.day_date ?? null,
+    dayDate: (row.location_withheld === true && row.plan_time ? row.plan_time.day : row.day_date) ?? null, // of a withheld item the day shown: the stored one can tell that it is a booking
     startsAt: row.starts_at ?? null,
     endsAt: row.ends_at ?? null,
     locationName: row.location_name ?? null,
@@ -369,7 +369,7 @@ function toCamel(row: Record<string, any>, opts: { stripCoords?: boolean; warnin
     privacyScope: row.privacy_scope ?? null,
     lockType: row.lock_type ?? "flexible",
     // census-trips §81: another member's private place, served as a slot (title, place and notes withheld).
-    ...(row.location_withheld === true ? { locationWithheld: true } : {}),
+    ...(row.location_withheld === true ? { locationWithheld: true } : {}), ...(row.plan_time ? timeFields(row.plan_time, row.location_withheld === true) : {}), // how startsAt and endsAt are to be read: domain/trips/services/PlanItemTime.ts
     ...coords,
     warnings: opts.warnings ?? [],
     createdAt: row.created_at,

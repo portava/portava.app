@@ -197,11 +197,11 @@ router.get("/me/safe-return/suggest/:planItemId", async (req, res) => {
   // Belt-and-suspenders: we also explicitly verify trip membership below.
   const { data: readItem, error: readItemErr } = await client
     .from("trip_plan_items")
-    .select("id, category, source_type, source_id, starts_at, day_date, location_name, lat, lng, trip_id, creator_id, location_is_private, privacy_scope")
+    .select("id, category, source_type, source_id, starts_at, ends_at, day_date, location_name, lat, lng, trip_id, creator_id, location_is_private, privacy_scope")
     .eq("id", planItemId)
     .maybeSingle();
 
-  if (readItemErr) { sendError(res, "degraded_unavailable", "We could not read this plan right now. Please try again shortly."); return; } const itemAccess = readItem ? await planItemAccessFor(db, String((readItem as { trip_id?: unknown }).trip_id ?? ""), user.id) : null; if (itemAccess && gemsUndecided(itemAccess, [readItem as Record<string, unknown>])) { sendError(res, "degraded_unavailable", "We could not read this plan right now. Please try again shortly."); return; } const item = readItem && itemAccess ? withholdPrivatePlanItems([readItem as Record<string, unknown>], itemAccess)[0] ?? null : null; if (!item) { // OD-TRIP-3: a crewmate's private place is the slot, not the place — no name, no coordinates, no caution lookup off them
+  if (readItemErr) { sendError(res, "degraded_unavailable", "We could not read this plan right now. Please try again shortly."); return; } const itemAccess = readItem ? await planItemAccessFor(db, String((readItem as { trip_id?: unknown }).trip_id ?? ""), user.id) : null; if (itemAccess && gemsUndecided(itemAccess, [readItem as Record<string, unknown>])) { sendError(res, "degraded_unavailable", "We could not read this plan right now. Please try again shortly."); return; } const item = readItem && itemAccess ? withholdPrivatePlanItems([await withPlanTime(db, String((readItem as { trip_id?: unknown }).trip_id ?? ""), readItem as Record<string, unknown>)], itemAccess)[0] ?? null : null; if (!item) { // OD-TRIP-3: a crewmate's private place is the slot, not the place — no name, no coordinates, no caution lookup off them
     sendError(res, "not_found", "Plan item not found");
     return;
   }
@@ -303,14 +303,14 @@ router.get("/me/safe-return/suggest/:planItemId", async (req, res) => {
   const planItemCtx = {
     id: (item as any).id,
     category: (item as any).category ?? "other",
-    startsAt: (item as any).starts_at ?? null,
+    startsAt: (item as any).starts_at ?? null, localHour: localHourOf((item as any).plan_time), // read before the source was withheld
     dayDate: (item as any).day_date ?? null,
     locationName: (item as any).location_name ?? null,
     attendeeCount,
     hasLocationCautionFlag,
   };
 
-  const result = shouldSuggest(planItemCtx, user.id, { homeCity, currentCity });
+  const result = shouldSuggest(planItemCtx, user.id, { homeCity, currentCity }); if (!result.shouldSuggest && planItemCtx.startsAt && planItemCtx.localHour === null && (item as any).plan_time?.unread) { sendError(res, "degraded_unavailable", "We could not check when this plan takes place right now. Please try again shortly."); return; } // "nothing to suggest" would be a guess: the hour is unknown only because a read failed
 
   res.status(200).json({
     suggest: result.shouldSuggest,
@@ -1364,7 +1364,7 @@ async function noticeLiveShareRecipient(
 }
 
 import { planScopeAdmitsViewer, gemsUndecided } from "../domain/trips/policies/privateAnchorAccess.js";
-import { planItemAccessFor, withholdPrivatePlanItems } from "../services/safeReturn/safeReturnPlanItemAccess.js";
+import { planItemAccessFor, withholdPrivatePlanItems } from "../services/safeReturn/safeReturnPlanItemAccess.js"; import { withPlanTime } from "../server/trips/planItemTimes.js"; import { localHourOf } from "../domain/trips/services/PlanItemTime.js";
 import { prepareLayoverSafeReturn, bindLayoverSafeReturn, guardLayoverSafeReturnMutation, readTimerLayover } from "../services/airport/LayoverSafeReturnService.js";
 
 /**

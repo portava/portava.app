@@ -50,7 +50,7 @@ import {
 import { recordTripDecision, persistTripDecision, TRIP_ENGINE_VERSIONS } from "../services/TripDecisionLedger.js";
 import { readTripPlaceCatalogIds } from "../services/TripPlaceCatalogIds.js"; import { estimateTransportReliability, type ReliabilityEstimate } from "../services/tripTransportReliability.js";
 import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS } from "../policies/privateAnchorAccess.js";
-import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js"; import { readCrewPlaces } from "../../../services/hiddenGems/gemPlanItems.js"; import { goalsVisibleTo } from "../policies/tripGoalVisibility.js";
+import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js"; import { readCrewPlaces } from "../../../services/hiddenGems/gemPlanItems.js"; import { withPlanTimes } from "../../../server/trips/planItemTimes.js"; import { daysOf, momentsTold } from "../services/PlanItemTime.js"; import { goalsVisibleTo } from "../policies/tripGoalVisibility.js";
 
 const log = logger.child({ mod: "tripPulseProjection" });
 
@@ -165,10 +165,10 @@ export async function buildTripPulseProjection(
   if ("refused" in stagesR) return stagesR.refused;
   const savedR = await read<any>("trip_saved_places", readCrewPlaces(sc, viewerId, sc.from("trip_saved_places").select("id, place_id, user_id, place_name, place_type, lat, lng").eq("trip_id", tripId)));
   if ("refused" in savedR) return savedR.refused;
-  const plansR = await read<any>("trip_plan_items", sc.from("trip_plan_items").select("id, title, category, status, starts_at, ends_at, lat, lng, location_name, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`).eq("trip_id", tripId).is("removed_at", null));
+  const plansR = await read<any>("trip_plan_items", sc.from("trip_plan_items").select("id, title, category, status, source_type, source_id, day_date, starts_at, ends_at, lat, lng, location_name, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`).eq("trip_id", tripId).is("removed_at", null));
   if ("refused" in plansR) return plansR.refused;
   // §81: another member's private place is a slot here — no point, so it can never become the location band's centre.
-  const shownPlans = withholdDecidedPlanItems(plansR.rows, await planItemAccessFor(sc, tripId, viewerId)); if (!shownPlans) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "trip_plan_items could not be read" }; plansR.rows = shownPlans;
+  const shownPlans = withholdDecidedPlanItems(await withPlanTimes(sc, tripId, plansR.rows), await planItemAccessFor(sc, tripId, viewerId)); if (!shownPlans) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "trip_plan_items could not be read" }; plansR.rows = shownPlans;
   const commitmentsR = await read<any>("trip_commitments", sc.from("trip_commitments").select("id, type, starts_at, required_arrival_at, place_id, source_ref").eq("trip_id", tripId));
   if ("refused" in commitmentsR) return commitmentsR.refused;
   const transportR = await read<any>("trip_transport_segments", sc.from("trip_transport_segments").select("id, mode, state, planned_departure_at, reliability").eq("trip_id", tripId));
@@ -183,7 +183,7 @@ export async function buildTripPulseProjection(
     id: String(s.id), placeId: s.place_id ? catalog.ids.get(s.place_id) ?? String(s.place_id) : null, placeType: s.place_type ?? null, name: String(s.place_name ?? ""), point: point(s.lat, s.lng),
   }));
   const plans = plansR.rows.filter((p) => p.status !== "cancelled" && p.status !== "removed").map((p) => ({
-    id: String(p.id), title: p.title ?? null, category: p.category ?? null, startsAt: p.starts_at ?? null, endsAt: p.ends_at ?? null,
+    id: String(p.id), title: p.title ?? null, category: p.category ?? null, ...momentsTold(p), days: daysOf(p),
     weatherSensitive: looksWeatherSensitive(p.title, p.category === "activity" ? p.location_name : null), point: point(p.lat, p.lng),
   }));
   const commitments = commitmentsR.rows.map((c) => ({

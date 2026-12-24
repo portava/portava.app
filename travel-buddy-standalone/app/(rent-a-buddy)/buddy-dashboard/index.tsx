@@ -17,7 +17,7 @@ import { color, space, radius, type as t, shadow, avatar } from '../../../src/th
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyDashboardSummary, BuddyBooking, ChecklistItem } from '../../../src/services/rentABuddy';
 import { isTemporaryFailure } from '../../../src/lib/refreshFailure';
-import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
+import { StaleNote } from '../../../src/components/rentabuddy/StaleNote'; import { formatISODay } from '../../../src/lib/dateTime/formatters';
 import { bookingErrorCopy, changeNotice, noReply } from '../../../src/services/rentABuddyBookingErrors'; import { LayoverSpecialistDeclaration } from '../../../src/components/layover/LayoverSpecialistDeclaration'; import { signedUsd } from '../../../src/lib/signedUsd';
 
 function StatusBanner({ status }: { status: string }) {
@@ -332,7 +332,7 @@ export default function BuddyDashboard() {
             <TravelCard key={bk.id} style={{ padding: space.md }} onPress={() => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bk.id } })}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                 <View>
-                  <Text style={s.bkDate}>{new Date(bk.bookingDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', weekday: 'short' })}</Text>
+                  <Text style={s.bkDate}>{formatISODay(bk.bookingDate, 'en-US', { month: 'short', day: 'numeric', weekday: 'short' })}</Text>
                   <Text style={s.bkCat}>{bk.category} · {bk.durationH}h · {bk.groupSize} pax</Text>
                 </View>
                 <View style={[s.statusPill, { backgroundColor: bk.status === 'scheduled' ? '#E8F5EE' : '#FFF8ED' }]}>

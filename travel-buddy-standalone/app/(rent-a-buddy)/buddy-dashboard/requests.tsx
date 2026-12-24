@@ -15,7 +15,7 @@ import {
 } from '../../../src/components/primitives';
 import { DatePickerField } from '../../../src/components/DateTimePickerField';
 import { GlobalCalendarPicker } from '../../../src/components/selectors/GlobalCalendarPicker';
-import { toISODate, fromISODate } from '../../../src/lib/dateTime/formatters';
+import { formatISODay, toISODate, fromISODate } from '../../../src/lib/dateTime/formatters';
 import { color, space, radius, type as t, icon, avatar, dot } from '../../../src/theme/tokens';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyBooking } from '../../../src/services/rentABuddy';
@@ -248,23 +248,23 @@ function SuggestSheet({
 
 // ── Request card ──────────────────────────────────────────────────────────────
 
+const requestDay = (booking: BuddyBooking) => formatISODay(booking.bookingDate, 'en-US', { weekday: 'long', month: 'short', day: 'numeric' });
+
 function RequestCard({
   booking,
   onAccept,
   onDecline,
   onSuggest,
-  looking,
+  looking, shut,
 }: {
-  booking: BuddyBooking;
+  booking: BuddyBooking; /** An answer to one of the requests is on its way, or this one is being looked for. */ shut: boolean;
   /** A suggestion got no reply, and the app is looking whether it arrived. */
   looking: boolean;
   onAccept: (id: string) => void;
   onDecline: (id: string) => void;
   onSuggest: (booking: BuddyBooking) => void;
 }) {
-  const dateStr = new Date(booking.bookingDate).toLocaleDateString('en-US', {
-    weekday: 'long', month: 'short', day: 'numeric',
-  });
+  const dateStr = requestDay(booking);
 
   const isCashPayment = false;
   const cashBalanceDue = 0;
@@ -342,20 +342,20 @@ function RequestCard({
           label="Decline"
           variant="secondary"
           onPress={() => onDecline(booking.id)}
-          full
+          full disabled={shut}
         />
         {!booking.quoteVersion && <TravelButton
           label="Suggest changes"
           variant="ghost"
           onPress={() => onSuggest(booking)}
-          full
+          full disabled={shut}
           icon={<Edit2 size={13} color={color.ink} />}
         />}
         <TravelButton
           label="Accept"
           variant="primary"
           onPress={() => onAccept(booking.id)}
-          full
+          full disabled={shut}
           icon={<Check size={14} color={color.onInk} />}
         />
       </View>
@@ -397,6 +397,10 @@ export default function BuddyRequests() {
   const here = useRef(true);
   useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
   const actingLockRef = useRef(false), loaded = useRef(false), unsure = useRef(new Map<string, { payload: Suggested; at: number; gaveUpAt: number }>()), unsent = useRef(new Map<string, Suggested>()), [stale, setStale] = useState(false); // unsure: a suggestion got no answer; unsent: it did not arrive
+
+  // A form is open. A second one would take its place with what was typed into it, and an iPhone shows no two at a time.
+  const formOpen = useRef(false);
+  useEffect(() => { formOpen.current = declineId != null || suggestBooking != null; }, [declineId, suggestBooking]);
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -500,7 +504,9 @@ export default function BuddyRequests() {
     setLooking((ids) => [...ids, id]);
     const found = await findLate(async () => { const res = await rentABuddy.getBookingChangeRequests(id); return res.ok ? rentABuddy.sentSuggestion(res, last.payload, last.at) : undefined; }, last.gaveUpAt);
     setLooking((ids) => ids.filter((one) => one !== id));
-    const keep = () => { unsure.current.delete(id); unsent.current.set(id, last.payload); }, reopen = () => { keep(); setSuggestBooking(booking); };
+    const keep = () => { unsure.current.delete(id); unsent.current.set(id, last.payload); };
+    const later = `Close this form first, then press “Suggest changes” on the request for ${requestDay(booking)}.`, kept = `What you typed is kept. ${later}`;
+    const reopen = () => { keep(); if (formOpen.current) Alert.alert('Another form is open', kept); else setSuggestBooking(booking); };
     if (found === undefined) { Alert.alert('No reply yet', 'Your suggestion may or may not have been sent, and that could not be checked. Try again to check it.'); return; }
     if (typeof found === 'string') {
       unsure.current.delete(id);
@@ -509,6 +515,7 @@ export default function BuddyRequests() {
       return;
     }
     if (found) {
+      if (formOpen.current) { Alert.alert('Not known yet', `Portava did not answer. It has a suggestion of yours for a request, but that may be an earlier one. ${later}`); return; }
       Alert.alert('Not known yet', 'Portava did not answer. It has a suggestion of yours for this request, but that may be an earlier one. Open the booking and look before you send another.', [
         { text: 'Not now', style: 'cancel' },
         { text: 'Open booking', onPress: () => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id } }) },
@@ -517,6 +524,7 @@ export default function BuddyRequests() {
       return;
     }
     keep();
+    if (here.current && formOpen.current) { Alert.alert('Suggestion not sent', `Portava does not have it. ${kept}`); return; }
     Alert.alert('Suggestion not sent', 'Portava does not have your suggestion. You can send it again.', here.current ? [{ text: 'Not now', style: 'cancel' }, { text: 'Send it again', onPress: reopen }] : undefined); // the page with the form can be gone
   }, []);
 
@@ -534,7 +542,7 @@ export default function BuddyRequests() {
       const at = Date.now(), res = await rentABuddy.suggestChanges(id, payload);
       if (!res.ok) {
         if (NO_LONGER_WAITING.has(res.error)) { dropClosed(id); return; }
-        if (noReply(res)) { unsure.current.set(id, { payload, at, gaveUpAt: Date.now() }); await findSuggestion(booking); return; }
+        if (noReply(res)) { unsure.current.set(id, { payload, at, gaveUpAt: Date.now() }); void findSuggestion(booking); return; } // the look takes a while: other requests can be answered meanwhile
         Alert.alert('Error', bookingErrorCopy(res.error, 'Could not send suggestion.'));
         return;
       }
@@ -575,7 +583,7 @@ export default function BuddyRequests() {
               booking={item}
               onAccept={(id) => acting !== id && handleAccept(id)}
               onDecline={(id) => setDeclineId(id)}
-              looking={looking.includes(item.id)}
+              looking={looking.includes(item.id)} shut={acting !== null || looking.includes(item.id)}
               onSuggest={(bk) => { if (looking.includes(bk.id)) return; if (!unsure.current.has(bk.id)) setSuggestBooking(bk); else void findSuggestion(bk); }}
             />
           )}

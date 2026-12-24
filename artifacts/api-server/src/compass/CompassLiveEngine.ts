@@ -42,7 +42,7 @@ import { NotificationRouter } from "../services/notifications/NotificationRouter
 import { RealtimeActivityService } from "../services/notifications/RealtimeActivityService.js";
 import { fetchUserTimezone, localHourFor, nowUtcInstant } from "../lib/localTime.js";
 import { resolveCurrentTrip } from "./CompassCurrentTrip.js";
-import { buildTripCompassDayPlanProjection } from "../domain/trips/projections/TripCompassPlanProjection.js"; import { acceptTripProjection, TRIP_PROJECTION_SCHEMA_VERSION } from "../domain/trips/contracts/TripProjectionEnvelope.js"; // CT-02: the plan read is Trips'
+import { buildTripCompassPlanProjection, type TripCompassPlanRow } from "../domain/trips/projections/TripCompassPlanProjection.js"; import { digits, isUnderWay, onUntil, storedMs, upNext } from "../domain/trips/services/PlanItemTime.js"; import { acceptTripProjection, TRIP_PROJECTION_SCHEMA_VERSION } from "../domain/trips/contracts/TripProjectionEnvelope.js"; // CT-02: the plan read is Trips'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -65,7 +65,7 @@ const RECENT_EVENTS_CAP = 20;
 export interface LivePlanItem {
   id: string;
   title: string;
-  startsAt: string | null;
+  startsAt: string | null; /** startsAt is its exact start: an item without one is neither the current stop nor the next. The hour as the plan shows it, with whose clock it is on. */ hour?: string; /** Until when it is on; null when that is not known. */ until?: string | null;
 }
 
 export interface LiveSessionEvent {
@@ -100,7 +100,7 @@ export interface LiveRollingContext {
    * treatment by DV-83 (it rethrows and the source is marked unread); its Live
    * twin, four hundred lines away, was not.
    */
-  planUnread?: boolean;
+  planUnread?: boolean; /** The plan holds an hour that nobody can place and that can come before the next item: the time until then is not known to be free. */ nextUnsure?: boolean;
 }
 
 export interface LiveSession {
@@ -258,41 +258,41 @@ async function fetchInProgressTrip(
   return { id: resolved.trip.id, city: resolved.trip.destinationCity };
 }
 
-type TodayPlanRead = { status: "ok"; items: LivePlanItem[] } | { status: "unread" };
+type PlanRead = { status: "ok"; rows: TripCompassPlanRow[] } | { status: "unread" };
 
-async function fetchTodayPlan(
+async function fetchPlan(
   sc: SupabaseClient,
   tripId: string,
-  today: string,
   viewerId: string,
-): Promise<TodayPlanRead> {
-  // CT-02: the day's plan is Trips' uncapped day projection, not a raw read of
-  // `trip_plan_items`. It applies OD-TRIP-3 through the one grant-aware loader —
+): Promise<PlanRead> {
+  // CT-02: the plan is Trips' uncapped projection, not a raw read of `trip_plan_items`.
+  // All of it: "today" is another day in the trip's zone than in UTC, and a copied event
+  // has no day. It applies OD-TRIP-3 through the one grant-aware loader —
   // another member's private item is "Private plan" here, so the live context
   // still knows the slot is taken — and drops cancelled and removed items, as
   // this function did itself before.
-  const built = await buildTripCompassDayPlanProjection(sc, tripId, viewerId, today);
+  const built = await buildTripCompassPlanProjection(sc, tripId, viewerId);
   // An unreadable plan is `unread`, never an empty day (the defect this function
   // once had: an unbound `error` and a `catch` that could never fire). The
   // projection refuses an errored or non-array read; its envelope must pass the
   // §19.1 consumer rule before a single item is used.
   if (!built.ok || built.projection.accessStatus !== "ok" || !acceptTripProjection(built.projection, {
-    acceptedSchemaVersion: TRIP_PROJECTION_SCHEMA_VERSION, metric: "TripCompassDayPlanProjection",
+    acceptedSchemaVersion: TRIP_PROJECTION_SCHEMA_VERSION, metric: "TripCompassPlanProjection",
   }).accepted) {
     return { status: "unread" };
   }
-  return {
-    status: "ok",
-    items: built.projection.items
-      .map((i) => ({
-        id: i.id,
-        title: i.title ?? "Plan item",
-        startsAt: i.startsAt,
-      }))
-      // Earliest first; an untimed item sorts first, as before.
-      .sort((a, b) => String(a.startsAt ?? "").localeCompare(String(b.startsAt ?? ""))),
-  };
+  return { status: "ok", rows: built.projection.rows };
   // (No try/catch: the projection settles every read failure into `ok: false`.)
+}
+
+/** A plan item with an exact start, as the live context keeps it. */
+function liveItem(row: TripCompassPlanRow, startMs: number): LivePlanItem {
+  const { zone, shownStart } = row.plan_time!, until = onUntil(row);
+  return {
+    id: row.id, title: row.title ?? "Plan item", startsAt: new Date(startMs).toISOString(),
+    hour: zone && shownStart ? `${shownStart.slice(11, 16)} (${zone} time)` : `${digits(startMs).slice(11, 16)} UTC`,
+    until: until === null ? null : new Date(until).toISOString(),
+  };
 }
 
 /**
@@ -323,24 +323,24 @@ export async function buildLiveRollingContext(
 
   let currentStop: LivePlanItem | null = null;
   let nextItem: LivePlanItem | null = null;
-  let planUnread = false;
+  let planUnread = false, nextUnsure = false;
   if (trip) {
-    const today = new Date(nowMs).toISOString().slice(0, 10);
-    const read = await fetchTodayPlan(sc, trip.id, today, userId);
+    const read = await fetchPlan(sc, trip.id, userId);
     if (read.status === "unread") {
       // CARRY FORWARD, DO NOT OVERWRITE. This context is written back to the
       // session row; replacing a real stop with null because a query failed
       // erases the traveller's position in their own day, and the live card
-      // then tells them nothing is next.
-      planUnread = true;
-      currentStop = previous?.currentStop ?? null;
-      nextItem = previous?.nextItem ?? null;
+      // then tells them nothing is next. What is over or has begun since is not
+      // carried: nobody read what came after it.
+      planUnread = nextUnsure = true;
+      currentStop = ahead(previous?.currentStop?.until, nowMs) ? previous!.currentStop : null;
+      nextItem = ahead(previous?.nextItem?.startsAt, nowMs) ? previous!.nextItem : null;
     } else {
-      const timed = read.items.filter((i) => i.startsAt);
-      const past = timed.filter((i) => new Date(i.startsAt!).getTime() <= nowMs);
-      const future = timed.filter((i) => new Date(i.startsAt!).getTime() > nowMs);
-      currentStop = past[past.length - 1] ?? null;
-      nextItem = future[0] ?? null;
+      // By exact times alone (PlanItemTime.ts): stored digits can be hours away from the moment they mean.
+      currentStop = read.rows.filter((r) => isUnderWay(r, nowMs)).map((r) => liveItem(r, r.plan_time!.start!.earliest))
+        .sort((a, b) => b.startsAt!.localeCompare(a.startsAt!))[0] ?? null;
+      const { next, startMs, sure } = upNext(read.rows, nowMs, nowMs + 24 * 60 * 60_000);
+      nextItem = next && liveItem(next, startMs!); nextUnsure = !sure;
     }
   }
 
@@ -373,7 +373,7 @@ export async function buildLiveRollingContext(
     minutesToNext,
     recentEvents: events.slice(-RECENT_EVENTS_CAP),
     updatedAt: nowIso,
-    planUnread,
+    planUnread, nextUnsure,
   };
 }
 
@@ -460,7 +460,7 @@ function liveOnlyCandidates(
         actionUrl: LIVE_SURFACE_URL,
         confidence: makeConfidence("verified_live", "From your trip plan's scheduled times"),
       });
-    } else if (gapMs >= EARLY_MIN_GAP_MS && gapMs <= EARLY_MAX_GAP_MS) {
+    } else if (gapMs >= EARLY_MIN_GAP_MS && gapMs <= EARLY_MAX_GAP_MS && !context.nextUnsure) {
       out.push({
         type: "live_arriving_early" as any,
         category: "timing",
@@ -700,15 +700,19 @@ export async function buildLiveChatContextLines(
   if (ctx.city) lines.push(`Live session city: ${ctx.city}`);
   // Stop/next-item titles and event details are UGC (a trip co-member can set
   // them), so wrap them in <portava:ugc> before they enter the /ask prompt.
-  if (ctx.currentStop) lines.push(`Current stop: ${wrapUgc(String(ctx.currentStop.title ?? ""))}`);
-  if (ctx.nextItem) {
-    const when = ctx.nextItem.startsAt
-      ? ` at ${String(ctx.nextItem.startsAt).slice(11, 16)} UTC${ctx.minutesToNext != null ? ` (~${ctx.minutesToNext} min from now)` : ""}`
-      : "";
+  if (ctx.currentStop && ahead(ctx.currentStop.until, nowMs)) lines.push(`Current stop: ${wrapUgc(String(ctx.currentStop.title ?? ""))}`);
+  if (ctx.nextItem && ahead(ctx.nextItem.startsAt, nowMs)) {
+    // The minutes are counted from now: the context is as old as its last check.
+    const startMs = storedMs(ctx.nextItem.startsAt)!;
+    const when = ` at ${ctx.nextItem.hour ?? `${digits(startMs).slice(11, 16)} UTC`} (~${Math.round((startMs - nowMs) / 60_000)} min from now)`;
     lines.push(`Next planned stop: ${wrapUgc(String(ctx.nextItem.title ?? ""))}${when}`);
   }
   const recent = ctx.recentEvents.slice(-3).map((e) => `${e.kind}: ${wrapUgc(String(e.detail ?? ""))}`);
   if (recent.length > 0) lines.push(`Recent session events: ${recent.join("; ")}`);
-  void nowMs;
   return lines;
+}
+
+/** Is that moment of the stored context still ahead? The context can be older than now. */
+function ahead(at: string | null | undefined, nowMs: number): boolean {
+  return (storedMs(at) ?? 0) > nowMs;
 }

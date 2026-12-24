@@ -60,7 +60,7 @@ export interface StateCommitment {
 }
 export interface ImpactState {
   plans: StatePlan[];
-  reservations: StateReservation[];
+  reservations: StateReservation[]; reservationsIncomplete?: boolean; // there are bookings that the reader is not shown (across a block), or they could not be read
   transport: StateTransport[];
   commitments: StateCommitment[];
   /** Whose Safe Return is active, as far as the reader may know. */
@@ -177,6 +177,7 @@ export function previewImpact(change: ProposedChange, state: ImpactState, now: n
       why: change.kind === "move_plan" ? "the plan it is booked for would move" : "the plan it is booked for would be cancelled",
     };
   }) : [];
+  const more = invalidating && state.reservationsIncomplete ? "not every booking was looked at" : null; // the crew reads this too: it does not say why
   const bookingRows = bookingsAtRisk.map(b => ({ costMinor:b.potentialCostMinor, currency:b.currency }));
   const bookings = summarizeCosts(bookingRows);
   const cancellationCosts = summarizeCosts([...bookingRows, ...(invalidating ? affectedTransport : [])]);
@@ -188,12 +189,12 @@ export function previewImpact(change: ProposedChange, state: ImpactState, now: n
     costsByCurrency: bookings.costsByCurrency, currency: bookings.currency,
     affectedParticipants,
     requiresUserConfirmation: bookingsAtRisk.length > 0,
-    explanation: bookingsAtRisk.length === 0 ? ["no booking is at risk"] : [
+    explanation: bookingsAtRisk.length === 0 ? more ? ["no booking that was looked at is at risk", more] : ["no booking is at risk"] : [
       `${bookingsAtRisk.length} booking(s) at risk`,
       deadlines[0] ? `soonest cancellation deadline ${deadlines[0]}${ms(deadlines[0])! <= now ? " (passed)" : ""}` : "no cancellation deadline is recorded",
       bookings.unknownCount > 0 ? `${bookings.unknownCount} booking(s) carry an incomplete price; the potential cost is unknown, not zero`
         : "potential cost in minor units: " + bookings.costsByCurrency.map(c => c.minor + " " + c.currency).join(", "),
-      "a purchase is not cancelled without the user's confirmation (§15.3)",
+      "a purchase is not cancelled without the user's confirmation (§15.3)", ...(more ? [more] : []),
     ],
   };
 
@@ -212,7 +213,7 @@ export function previewImpact(change: ProposedChange, state: ImpactState, now: n
     changesConfirmedPlan ? "changes a confirmed plan" : null,
     `${affectedReservations.length} reservation(s), ${affectedTransport.length} transport segment(s), ${affectedParticipants.length} participant(s)`,
     conflicts.length > 0 ? `${conflicts.length} commitment conflict(s)` : "no commitment conflict",
-    bookingsAtRisk.length > 0 ? `${bookingsAtRisk.length} booking(s) at risk — confirmation required` : null,
+    bookingsAtRisk.length > 0 ? `${bookingsAtRisk.length} booking(s) at risk — confirmation required` : null, more,
     safetyCount > 0 ? `${safetyCount} safety implication(s)` : null,
   ].filter(Boolean).join("; ");
   const onlyReader = affectedParticipants.filter((id) => state.safeReturnKnownOnlyTo?.includes(id)).length;

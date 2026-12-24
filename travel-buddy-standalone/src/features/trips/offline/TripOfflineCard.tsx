@@ -143,7 +143,7 @@ function OfflineTrip({
                 : `No free windows offline — ${c.certifiedContext.windowsReading}.`}
             </Text>
           ) : null}
-          {stored && plansUnread(stored.signed.bundle) ? <Text style={[s.detail, { color: color.warn }]} testID="trip-offline-incomplete">Not complete: {plansUnread(stored.signed.bundle)}. Refresh it while online.</Text> : null}{staleness?.stale ? <Text style={[s.detail, { color: color.warn }]} testID="trip-offline-stale">{staleness.detail}</Text> : null}{tileOwner ? <TripOfflineTiles tripId={tileOwner} stored={stored} destination={destination} {...tiles} /> : null}{/* census-trips TR340 */}
+          {stored?.signed.bundle.notCarried?.moreReservations ? <Text style={s.detail} testID="trip-offline-more">{stored.signed.bundle.notCarried.moreReservations}</Text> : null}{stored && plansUnread(stored.signed.bundle) ? <Text style={[s.detail, { color: color.warn }]} testID="trip-offline-incomplete">Not complete: {plansUnread(stored.signed.bundle)}. Refresh it while online.</Text> : null}{staleness?.stale ? <Text style={[s.detail, { color: color.warn }]} testID="trip-offline-stale">{staleness.detail}</Text> : null}{tileOwner ? <TripOfflineTiles tripId={tileOwner} stored={stored} destination={destination} {...tiles} /> : null}{/* census-trips TR340 */}
         </View>
       </View>
 

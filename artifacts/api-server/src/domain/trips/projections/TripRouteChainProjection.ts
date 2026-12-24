@@ -38,7 +38,7 @@ import { estimateTransportReliability } from "../services/tripTransportReliabili
 import { recordTripDecision, persistTripDecision, TRIP_ENGINE_VERSIONS } from "../services/TripDecisionLedger.js";
 import type { ArrivalAssumption } from "./TripFreedomProjection.js";
 import { ownerOnlyAccess, withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS } from "../policies/privateAnchorAccess.js";
-import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js";
+import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js"; import { withPlanTimes } from "../../../server/trips/planItemTimes.js"; import { knownMoments, type ItemTime } from "../services/PlanItemTime.js";
 
 const log = logger.child({ mod: "tripRouteChainProjection" });
 const BOUND_PROVIDER = TRIP_TRAVEL_TIME_PROVIDER; // TR128/TR267: Routes API behind a daily quota + hard budget, straight-line fallback (owner decision 2026-10-04)
@@ -60,8 +60,8 @@ export interface RouteChainStop {
 export interface RouteChainHop {
   fromPlanItemId: string;
   toPlanItemId: string;
-  /** When the traveller leaves the previous item: its end, else its start. ISO. */
-  departAt: string;
+  /** When the traveller leaves the previous item: its end, else its start. ISO; null when nobody knows that moment. */
+  departAt: string | null;
   travel: {
     /** The free-flow LOWER BOUND, minutes — what feasibility is judged on. null: unknown. */
     boundMinutes: number | null;
@@ -153,7 +153,7 @@ async function buildChainInBudget(sc: any, tripId: string, opts: { now?: Date; v
   // §81: another member's private place reaches this chain as a slot with no
   // point, so it is unplaced and no hop is routed to or from it.
   const access = opts.viewerId ? await planItemAccessFor(sc, tripId, opts.viewerId) : ownerOnlyAccess("");
-  const visibleItems = withholdDecidedPlanItems((items ?? []) as any[], access); if (!visibleItems) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The plan could not be read" };
+  const visibleItems = withholdDecidedPlanItems(await withPlanTimes(sc, tripId, (items ?? []) as any[]), access); if (!visibleItems) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The plan could not be read" };
 
   const { data: members, error: mErr } = await sc
     .from("trip_members").select("user_id, status").eq("trip_id", tripId).in("role", ["owner", "co_host", "member", "viewer"]);
@@ -182,31 +182,31 @@ async function buildChainInBudget(sc: any, tripId: string, opts: { now?: Date; v
       locationName: p.location_name ?? null, point: point(p.lat, p.lng),
       ...(p.location_withheld ? { locationWithheld: true as const } : {}),
     }));
-  const unplaced: TripRouteChainProjection["unplaced"] = [];
+  const timeOf = new Map(visibleItems.map((p) => [String(p.id), p.plan_time as ItemTime])); const unplaced: TripRouteChainProjection["unplaced"] = [];
   const placed = stops.filter((s) => {
-    if (ms(s.startsAt) === null) { unplaced.push({ planItemId: s.planItemId, reason: "NO_TIME" }); return false; }
+    if (timeOf.get(s.planItemId)!.order === null) { unplaced.push({ planItemId: s.planItemId, reason: "NO_TIME" }); return false; }
     if (!s.point) { unplaced.push({ planItemId: s.planItemId, reason: "NO_POINT" }); return false; }
     return true;
-  }).sort((a, b) => ms(a.startsAt)! - ms(b.startsAt)!);
+  }).sort((a, b) => timeOf.get(a.planItemId)!.order! - timeOf.get(b.planItemId)!.order!);
 
   const hops: RouteChainHop[] = [];
   for (let i = 1; i < placed.length; i += 1) {
     const prev = placed[i - 1]!; const next = placed[i]!;
-    const departMs = ms(prev.endsAt) ?? ms(prev.startsAt)!;
-    const departAt = new Date(departMs);
-    const travel = await estimateTravel(provider, { from: prev.point, to: next.point, departAt }, now);
+    const left = knownMoments(timeOf.get(prev.planItemId)!); const departMs = ms(prev.endsAt ? left.endsAt : left.startsAt);
+    const departAt = departMs === null ? null : new Date(departMs); // without it only the free-flow bound is said
+    const travel = await estimateTravel(departAt ? provider : BOUND_PROVIDER, { from: prev.point, to: next.point, departAt: departAt ?? now }, now);
     const bound = travel.kind === "estimate" ? travelMinutesAt(travel.estimate, FEASIBILITY_PERCENTILE) : null;
     const expected = travel.kind === "estimate" && typeof travel.expectedMinutes === "number" ? Math.max(bound ?? 0, travel.expectedMinutes) : null;
     const a = travel.kind === "estimate" ? (travel.assumption ?? null) : null;
     const seg = segRows.find((s) =>
       (s.from_label && s.to_label && s.from_label === prev.locationName && s.to_label === next.locationName)
-      || (s.planned_departure_at && ms(s.planned_departure_at) === departMs));
+      || (s.planned_departure_at && departMs !== null && ms(s.planned_departure_at) === departMs));
     const rel = seg ? estimateTransportReliability(
       { id: String(seg.id), mode: String(seg.mode ?? "unknown"), state: String(seg.state ?? "planned"), plannedDepartureAt: seg.planned_departure_at ?? null, reliability: typeof seg.reliability === "number" ? seg.reliability : null },
       [], now.getTime(),
     ) : null;
     hops.push({
-      fromPlanItemId: prev.planItemId, toPlanItemId: next.planItemId, departAt: departAt.toISOString(),
+      fromPlanItemId: prev.planItemId, toPlanItemId: next.planItemId, departAt: departAt?.toISOString() ?? null,
       travel: {
         boundMinutes: bound, expectedMinutes: expected,
         unknownReason: travel.kind === "unknown" ? travel.reason : null,
@@ -214,8 +214,8 @@ async function buildChainInBudget(sc: any, tripId: string, opts: { now?: Date; v
         sourceClass: travel.kind === "estimate" ? travel.estimate.sourceClass : null,
         routed: travel.kind === "estimate" ? isRoutedSourceClass(travel.estimate.sourceClass) : false,
       },
-      arrivalAtBound: bound === null ? null : new Date(departMs + bound * 60_000).toISOString(),
-      expectedArrivalAt: expected === null ? null : new Date(departMs + expected * 60_000).toISOString(),
+      arrivalAtBound: bound === null || departMs === null ? null : new Date(departMs + bound * 60_000).toISOString(),
+      expectedArrivalAt: expected === null || departMs === null ? null : new Date(departMs + expected * 60_000).toISOString(),
       partySize: typeof seg?.party_size === "number" ? seg.party_size : partySize,
       segment: seg && rel ? {
         id: String(seg.id), mode: String(seg.mode ?? "unknown"), state: String(seg.state ?? "planned"),

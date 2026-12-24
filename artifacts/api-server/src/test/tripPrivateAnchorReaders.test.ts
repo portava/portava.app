@@ -83,7 +83,7 @@ const DINNER_LAT = 38.71;
 /** Every value of Ana's private stay, and the gem it links. Any of them in a response is the place. */
 const SECRET = /Casa Segreta|Rua do Segredo|door code 4471|ChIJ-secret-place|38\.70417|-9\.13853|99999999-0000-4000-8000-000000000099|Segreta Gem|Vila Segreta|suite over the garden/; // D-65: the town and the description too
 
-const iso = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
+const CLOCK = Date.now(); const iso = (h: number) => new Date(CLOCK + h * 3_600_000).toISOString(); // one clock: the hours of the plan are part of what a cached brief is kept for
 const dayOff = (d: number) => new Date(Date.now() + d * 86_400_000).toISOString().slice(0, 10);
 
 type Rows = Array<Record<string, unknown>>;

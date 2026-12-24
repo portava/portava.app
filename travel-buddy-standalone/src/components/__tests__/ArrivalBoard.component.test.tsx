@@ -110,6 +110,17 @@ describe('ArrivalBoard', () => {
     expect(toJSON()).toBeNull();
   });
 
+  it('shows an hour that is only written as it is, on any phone, and never "Arrived"', async () => {
+    mockFetch.mockResolvedValue({ arrivals: [
+      { userId: 'u-1', arrival: { time: '2020-05-10T18:05:00', label: 'Alice' } }, { userId: 'u-2', arrival: { time: '2020-05-11', label: 'Bob' } }, { userId: 'u-3', arrival: { time: '2020-05-12T18:05:00.000Z', label: 'Cem' } },
+    ] });
+    const { getByText, queryByText } = await render(<ArrivalBoard tripId={TRIP_ID} />);
+    await waitFor(() => expect(getByText('10 May at 18:05, as booked')).toBeTruthy());
+    expect(getByText('11 May, as booked')).toBeTruthy();
+    expect(getByText(/^Was due on 1[23] May$/)).toBeTruthy(); // the one whose moment is known: booked, not seen
+    expect(queryByText(/Arrived/)).toBeNull();
+  });
+
   it('a landing time that has passed says when it was due, and never that somebody arrived', async () => {
     jest.useFakeTimers({ now: new Date(2026, 11, 23, 12, 0), advanceTimers: true });
     try {

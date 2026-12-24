@@ -11,6 +11,7 @@ const _ml: any = (() => { try { return require('@maplibre/maplibre-react-native'
 const { Map, Camera, Marker } = _ml as typeof import('@maplibre/maplibre-react-native');
 import { MapPin, Navigation } from 'lucide-react-native';
 import type { TripPlanItem, TripPlanCategory } from '../../types/models.ts';
+import { filterByDay } from '../../utils/planUtils.ts';
 import { color, radius, type as t, avatar } from '../../theme/tokens.ts';
 
 // ── Map tile style ─────────────────────────────────────────────────────────────
@@ -80,7 +81,7 @@ function PinListCard({ item, onPress }: { item: TripPlanItem; onPress: () => voi
 
 export function ItineraryMapView({ items, onItemPress, selectedDay, loading }: MapViewProps) {
   const [mapStyle, setMapStyle] = useState(MAP_STYLE);
-  const filtered = selectedDay === 'all' ? items : items.filter((i) => i.dayDate === selectedDay);
+  const filtered = filterByDay(items, selectedDay);
   const coordItems = filtered.filter((i) => i.lat != null && i.lng != null);
   const noCoordItems = filtered.filter((i) => i.lat == null || i.lng == null);
 

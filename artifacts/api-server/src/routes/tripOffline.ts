@@ -37,7 +37,7 @@ import { z } from "zod";
 
 import { requireUser, requireTripMember, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
-import { logger } from "../lib/logger.js";
+import { logger } from "../lib/logger.js"; import { planTimesById } from "../server/trips/planItemTimes.js"; import { openBookings } from "../server/trips/bookingAnswer.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { sendTripRefusal } from "../domain/trips/contracts/tripReasonCodes.js";
 import { executeTripCommand, isTripKernelEnabled, TRIP_KERNEL_FLAG, type TripCommandType } from "../domain/trips/commands/tripKernel.js";
@@ -82,12 +82,12 @@ router.get("/trips/:tripId/offline-bundle", asyncHandler(async (req, res) => {
   if (version === null) { sendTripRefusal(res, "degraded_unavailable", "TRIP_VERSION_UNREADABLE", "The trip carries no version; a bundle without one cannot be told stale"); return; }
 
   const { data: planRows, error: planErr } = await sc.from("trip_plan_items")
-    .select("id, title, status, day_date, starts_at, ends_at, location_name, source_type, source_id, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
+    .select("id, title, status, day_date, starts_at, ends_at, location_name, source_type, source_id, category, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
     .eq("trip_id", tripId).is("removed_at", null)
     .order("day_date", { ascending: true, nullsFirst: false }).order("starts_at", { ascending: true, nullsFirst: false });
   if (planErr) { log.warn({ err: planErr.message, tripId }, "offline bundle: plan unreadable — refusing"); sendTripRefusal(res, "degraded_unavailable", "TRIP_PROJECTION_UNAVAILABLE", "The plan could not be read; a bundle without it would be a lie about the trip"); return; }
   const { data: resRows, error: resErr } = await sc.from("trip_reservations")
-    .select("id, title, location_name, starts_at, status")
+    .select("id, title, location_name, starts_at, status, user_id")
     .eq("trip_id", tripId);
   if (resErr) { log.warn({ err: resErr.message, tripId }, "offline bundle: reservations unreadable — refusing"); sendTripRefusal(res, "degraded_unavailable", "TRIP_PROJECTION_UNAVAILABLE", "The reservations could not be read; the critical addresses come from them"); return; }
 
@@ -101,10 +101,10 @@ router.get("/trips/:tripId/offline-bundle", asyncHandler(async (req, res) => {
     commitmentsReading = `${commitments.length} commitment(s) from trip_commitments (2761)`;
   } else {
     commitmentsReading = "trip_operational_projections_enabled is off: commitments are not in this bundle";
-  }
+  } const planTimes = await planTimesById(sc, tripId, planRows as any[]);
   // §81: another member's private place travels in the bundle as a slot.
   const planAccess = await planItemAccessFor(sc, tripId, user.id); const shownPlans = withholdDecidedPlanItems((planRows ?? []) as any[], planAccess); if (!shownPlans) { sendTripRefusal(res, "degraded_unavailable", "TRIP_PROJECTION_UNAVAILABLE", "The plan could not be read; a bundle without it would be a lie about the trip"); return; } const plans: BundlePlan[] = shownPlans.map((p) => ({ id: String(p.id), title: String(p.title ?? ""), status: String(p.status ?? ""), dayDate: p.day_date ?? null, startsAt: p.starts_at ?? null, endsAt: p.ends_at ?? null, locationName: p.location_name ?? null }));
-  const reservations = ((resRows ?? []) as any[]).filter((r) => r.status !== "cancelled" && r.status !== "dismissed")
+  const bookings = await openBookings(sc, user.id, (resRows ?? []) as any[]); const reservations = bookings.open.filter((r) => r.status !== "cancelled" && r.status !== "dismissed")
     .map((r) => ({ id: String(r.id), title: String(r.title ?? ""), locationName: r.location_name ?? null, startsAt: r.starts_at ?? null }));
 
   // 2794 / §18.1: open meeting checkpoints ride the bundle when the gate is on.
@@ -113,8 +113,8 @@ router.get("/trips/:tripId/offline-bundle", asyncHandler(async (req, res) => {
   // TR337, TR341): §62's route chain and the §7.3 windows, both read under the
   // same gate, each as its own §21.2 decision; either failing to read is said,
   // not refused — the plan and the addresses still travel.
-  const routeAndContext = await withRoutesRequestBudget({ userId: user.id, tripId }, () => readRouteAndContextForBundle(sc, tripId, gate.enabled, user.id)); // §82: the chain and the windows share one routing budget
-  const bundle = { ...buildOfflineBundle({ tripId, sourceTripVersion: version, commitments, plans, plansUnread: unreadPlanSources(planAccess, (planRows ?? []) as any[]).length > 0, reservations, meetingPoints, ...routeAndContext }, Date.now()), viewerId: user.id };
+  const routeAndContext = { planTimes, ...(await withRoutesRequestBudget({ userId: user.id, tripId }, () => readRouteAndContextForBundle(sc, tripId, gate.enabled, user.id))) }; // §82: the chain and the windows share one routing budget
+  const bundle = { ...buildOfflineBundle({ tripId, sourceTripVersion: version, commitments, plans, plansUnread: unreadPlanSources(planAccess, (planRows ?? []) as any[]).length > 0, reservations, bookingsNotShown: bookings.notShown, meetingPoints, ...routeAndContext }, Date.now()), viewerId: user.id };
   const signed = signOfflineBundle(bundle, secret);
   res.json({ ...signed, readings: { commitments: commitmentsReading, selectedRoute: bundle.notCarried.selectedRoute, certifiedContext: bundle.contents.certifiedContext.windowsReading, staleness: bundleStaleness(bundle, Date.now(), version).detail } });
 }));

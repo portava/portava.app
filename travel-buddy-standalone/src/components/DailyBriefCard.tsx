@@ -15,7 +15,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { Zap, ChevronDown, ChevronUp, Clock, AlertTriangle, Calendar, Sparkles, RefreshCw, Ticket, Cloud, CloudRain, Sun, MapPin, Globe } from 'lucide-react-native';
 import { color, space, radius, type as t, icon, dot} from '../theme/tokens.ts';
 import { fetchDailyBrief, refreshDailyBrief, dismissBriefRecommendation, executeBriefAction, briefAccessLost, briefAccessUnreadable } from '../services/intelligence.ts';
-import { TelegraphFeedbackMenu } from './TelegraphFeedbackMenu.tsx'; import { currentDiscoveryScope, onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts'; import { useSession } from '../context/SessionContext.tsx'; import { meetupWallDate } from '../lib/meetupTime.ts';
+import { TelegraphFeedbackMenu } from './TelegraphFeedbackMenu.tsx'; import { currentDiscoveryScope, onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts'; import { useSession } from '../context/SessionContext.tsx'; import { meetupWallDate } from '../lib/meetupTime.ts'; import { planTimeKind, planTimeText } from '../lib/planTime.ts';
 
 interface BriefAction {
   id: string;
@@ -380,7 +380,7 @@ function CompactBriefCard({ brief, tripId }: { brief: any; tripId: string }) {
       </View>
       {brief.planPreview?.[0] && (
         <Text style={sc.next} numberOfLines={1}>
-          Next: {brief.planPreview[0].title}
+          {brief.planPreview[0].startsAt && planTimeKind(brief.planPreview[0]) === 'unsettled' ? 'In the plan' : 'Next'}: {brief.planPreview[0].title}
         </Text>
       )}
       {topSuggestion && (
@@ -466,7 +466,7 @@ function PlanRow({ item }: { item: any }) {
       <View style={s.planDot} />
       <View style={{ flex: 1 }}>
         <Text style={s.planTitle} numberOfLines={1}>{item.title}</Text>
-        {item.startsAt && <Text style={s.planTime}>{formatTime(item.startsAt)}</Text>}
+        {formatTime(item) && <Text style={s.planTime}>{formatTime(item)}</Text>}
         {item.locationName && <Text style={s.planLoc} numberOfLines={1}>{item.locationName}</Text>}
         {item.warnings?.length > 0 && (
           <View style={s.planWarnRow}>
@@ -622,9 +622,9 @@ function formatShortDate(iso: string): string {
   return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
 }
 
-function formatTime(iso: string): string {
-  const d = new Date(iso);
-  return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+/** The hour as the plan shows it. Null for a date without an hour. */
+function formatTime(item: any): string | null {
+  return planTimeText(item, 'numeric');
 }
 
 function friendlyWarning(w: string): string {

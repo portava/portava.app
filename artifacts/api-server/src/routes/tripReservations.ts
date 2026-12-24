@@ -8,7 +8,7 @@ import { localDayString } from "../services/airport/AirportTime.js";
  *   POST   /trips/:tripId/reservations/import       — LLM-extract pasted text →
  *          rows land as status 'pending_confirm'. NEVER touches the trip plan.
  *   POST   /trips/:tripId/reservations              — manual create (confirmed)
- *   GET    /trips/:tripId/reservations?status=      — list for members
+ *   GET    /trips/:tripId/reservations?status=      — list for members (what each may read: server/trips/bookingAnswer.ts)
  *   PATCH  /trips/:tripId/reservations/:id          — creator or owner/co_host
  *   POST   /trips/:tripId/reservations/:id/confirm  — {addToPlan?} plan item only here
  *   POST   /trips/:tripId/reservations/:id/dismiss
@@ -29,8 +29,8 @@ import { requireUser, requireTripMember, sendError } from "../lib/http.js";
 import { canManageBooking } from "../domain/trips/policies/tripPolicy.js";
 import { sendTripRefusal } from "../domain/trips/contracts/tripReasonCodes.js";
 import { reservationHistoryGate } from "../domain/trips/events/tripReservationHistory.js";
-import { getServiceClient } from "../lib/supabase.js"; import { refuseTripActionIfRestricted } from "../lib/tripTrustGate.js";
-import { isFlagEnabled } from "../lib/featureFlags.js";
+import { getServiceClient } from "../lib/supabase.js"; import { refuseTripActionIfRestricted } from "../lib/tripTrustGate.js"; import { calendarMoments, earlierTimes, endForPlan, reviewAsWritten, withBookingTimes, withBookingZones } from "../server/trips/planItemTimes.js"; import { afterReview, moveLinked } from "../server/trips/linkedPlanItem.js"; import { storedMs, typedInPlan } from "../domain/trips/services/PlanItemTime.js";
+import { isFlagEnabled } from "../lib/featureFlags.js"; import { bookingAnswer, bookingOpens, isUnsettledBooking, linkedBookings, openBookings } from "../server/trips/bookingAnswer.js";
 import { extractReservations, RESERVATION_TYPES } from "../server/trips/integrationAdapters/reservationExtract.js";
 
 const router = Router();
@@ -49,9 +49,9 @@ const PLAN_CATEGORY_MAP: Record<string, string> = {
 
 /** Parse a model/user-supplied datetime; null when unusable (never guess). */
 function toIsoOrNull(value: string | null | undefined): string | null {
-  if (!value) return null;
-  const t = Date.parse(String(value));
-  if (Number.isNaN(t)) return null;
+  // storedMs, as the database: an hour without an offset keeps its digits. Date.parse read it on this server's own clock.
+  const t = storedMs(value);
+  if (t === null) return null;
   return new Date(t).toISOString();
 }
 
@@ -106,7 +106,7 @@ async function fetchReservation(
   sc: any,
   res: any,
   tripId: string,
-  reservationId: string,
+  reservationId: string, viewerId: string,
 ): Promise<any | null> {
   if (!UUID_RE.test(reservationId)) {
     sendError(res, "invalid_payload", "Invalid reservation id");
@@ -118,8 +118,8 @@ async function fetchReservation(
   // a booking that is still there. Unreadable is 503; absent stays 404.
   const { data, error } = await sc.from("trip_reservations").select("*").eq("id", reservationId).eq("trip_id", tripId).maybeSingle();
   if (error) { sendError(res, "degraded_unavailable", "We could not read this reservation right now. Please try again shortly."); return null; }
-  if (!data) { sendError(res, "not_found", "Reservation not found"); return null; }
-  return data;
+  const opens = data ? await bookingOpens(sc, viewerId, data) : "closed"; if (opens === "unchecked") { sendError(res, "degraded_unavailable", "We could not check this reservation right now. Please try again shortly."); return null; }
+  if (opens === "closed") { sendError(res, "not_found", "Reservation not found"); return null; } return data;
 }
 
 /** `If-Match: 3` or `If-Match: "3"` → 3; absent or unparseable → null. */
@@ -146,7 +146,7 @@ const calendarRoute=asyncHandler(async(req,res)=>{
   const ctx=await requireReservationMember(req,res);if(!ctx)return;
   const input=req.method==='POST'?calendarReview.safeParse(req.body):z.object({search:z.string().trim().max(100).optional()}).strict().safeParse(req.query);
   if(!UUID_RE.test(req.params.id) || !input.success)return sendError(res,'invalid_payload');
-  res.set('Cache-Control','private, no-store');
+  res.set('Cache-Control','private, no-store'); if(input.data && 'mode' in input.data && input.data.mode==='timed'){const exact=await calendarMoments(ctx.sc,ctx.trip.id,req.params.id);if(!exact)return sendError(res,'degraded_unavailable');if(exact.missing)return sendError(res,'invalid_payload',exact.missing);if(exact.store){const version=await storeMoments(ctx,req.params.id,input.data.version,exact.store);if(typeof version==='string')return sendError(res,version);input.data.version=version;}}
   const {data,error}=await ctx.sc.rpc('trip_reservation_calendar_review',{actor:ctx.userId,target:ctx.trip.id,item:req.params.id,p:input.data});
   if(error)return sendError(res,'degraded_unavailable');
   if(data?.error)return sendError(res,data.error==='forbidden'?'forbidden':'conflict');
@@ -168,8 +168,8 @@ const reservationLinks = asyncHandler(async (req,res) => {
     actor:ctx.userId,target:ctx.trip.id,item:req.params.id ?? null,p:body?.data ?? {},
   });
   if (error || !data) return sendError(res,"degraded_unavailable");
-  if (data.error) return sendError(res,data.error === "forbidden" ? "forbidden" : "conflict");
-  res.set("Cache-Control","private, no-store").json(data);
+  if (data.error) return sendError(res,data.error === "forbidden" ? "forbidden" : "conflict"); const linked = Array.isArray(data.links) ? await linkedBookings(ctx.sc,ctx.userId,data.links) : {}; if (!linked) return sendError(res,"degraded_unavailable");
+  res.set("Cache-Control","private, no-store").json({...data,...linked});
 });
 router.get("/trips/:tripId/linked-reservations",reservationLinks);
 router.route("/trips/:tripId/reservations/:id/links").get(reservationLinks).post(reservationLinks);
@@ -244,7 +244,7 @@ router.post("/trips/:tripId/reservations/import", asyncHandler(async (req, res) 
   if (refsWanted.length > 0) {
     const { data: priorRows, error: priorErr } = await sc
       .from("trip_reservations")
-      .select("id, type, confirmation_ref, status, version, extraction, title, location_name")
+      .select("id, type, confirmation_ref, status, version, extraction, title, location_name, starts_at, ends_at, created_from")
       .eq("user_id", userId)
       .eq("trip_id", (trip as any).id)
       .in("confirmation_ref", refsWanted);
@@ -309,7 +309,7 @@ router.post("/trips/:tripId/reservations/import", asyncHandler(async (req, res) 
     else updates.push({ prior: matches[0]!, original: row });
   }
 
-  const changes=[...updates.map(({prior,original})=>({id:prior.id,facts:{...original,
+  const changes=[...updates.map(({prior,original})=>({id:prior.id,facts:{...original,extraction:{...original.extraction,...earlierTimes(prior)},
     title:prior.extraction?.title && prior.title!==prior.extraction.title ? prior.title : original.title,
     location_name:prior.extraction && prior.location_name!==(prior.extraction.locationName??null) ? prior.location_name : original.location_name}})),
     ...inserts.map(facts=>({facts}))];
@@ -319,7 +319,7 @@ router.post("/trips/:tripId/reservations/import", asyncHandler(async (req, res) 
   if(error?.code==='P4127')return sendError(res,'conflict','This confirmation matches a linked booking. Review the occurrence on the original trip.');
   if(error)return sendError(res,'degraded_unavailable','Could not save these reservations.');
   if(!data || data.error)return sendError(res,data?.error==='forbidden'?'forbidden':'conflict','Review current reservations before importing again.');
-  res.status(201).json(data);
+  res.status(201).json(Array.isArray(data.reservations)?{...data,reservations:(await withBookingZones(sc,trip.id,data.reservations)).map(b=>bookingAnswer(userId,b))}:data);
 }));
 
 // ── POST /trips/:tripId/reservations (manual create) ──────────────────────────
@@ -327,7 +327,7 @@ router.post("/trips/:tripId/reservations/import", asyncHandler(async (req, res) 
 const IsoDatetime = z
   .string()
   .max(40)
-  .refine((s) => !Number.isNaN(Date.parse(s)), "must be an ISO 8601 datetime");
+  .refine((s) => storedMs(s) !== null, "must be an ISO 8601 datetime");
 
 const ManualCreateSchema = z.object({
   type:                   z.enum(RESERVATION_TYPES),
@@ -373,7 +373,7 @@ router.post("/trips/:tripId/reservations", asyncHandler(async (req, res) => {
     .single();
   if (error) { sendError(res, "db_error", error.message); return; }
 
-  res.status(201).json({ reservation });
+  res.status(201).json({ reservation: bookingAnswer(userId, reservation) });
 }));
 
 // ── GET /trips/:tripId/reservations ───────────────────────────────────────────
@@ -398,7 +398,7 @@ router.get("/trips/:tripId/reservations", asyncHandler(async (req, res) => {
 
   const { data, error } = await query;
   if (error) { sendError(res, "db_error", error.message); return; }
-  res.json({ reservations: ((data as any[]) ?? []).map(r=>({...r,canReviewCalendar:r.user_id===ctx.userId && r.status==="confirmed"})) });
+  const { open, notShown } = await openBookings(sc, ctx.userId, (data as any[]) ?? []); res.json({ reservations: (await withBookingZones(sc, (trip as any).id, open)).map(r=>({...bookingAnswer(ctx.userId,r),canReviewCalendar:r.user_id===ctx.userId && r.status==="confirmed"})), notShown });
 }));
 
 // ── PATCH /trips/:tripId/reservations/:id ─────────────────────────────────────
@@ -418,7 +418,7 @@ router.patch("/trips/:tripId/reservations/:id", asyncHandler(async (req, res) =>
   if (!ctx) return;
   const { sc, userId, trip, role } = ctx;
 
-  const reservation = await fetchReservation(sc, res, (trip as any).id, req.params.id);
+  const reservation = await fetchReservation(sc, res, (trip as any).id, req.params.id, ctx.userId);
   if (!reservation) return;
 
   if (!canManageReservation(reservation, userId, role)) {
@@ -431,7 +431,7 @@ router.patch("/trips/:tripId/reservations/:id", asyncHandler(async (req, res) =>
     sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid body");
     return;
   }
-  const p = parsed.data;
+  const p = parsed.data; if (p.confirmationRef !== undefined && reservation.user_id !== userId) { sendError(res, "forbidden", "Only the person whose booking it is can change its code"); return; } // they do not see it, and the import finds the booking by it
 
   const patch: Record<string, any> = { updated_at: new Date().toISOString() };
   if (p.type                   !== undefined) patch.type                     = p.type;
@@ -467,7 +467,7 @@ router.patch("/trips/:tripId/reservations/:id", asyncHandler(async (req, res) =>
       return;
     }
     res.setHeader("ETag", String((updated as any).version));
-    res.json({ reservation: updated });
+    res.json({ reservation: bookingAnswer(userId, updated) });
     return;
   }
   const { data: updated, error } = await sc
@@ -479,7 +479,7 @@ router.patch("/trips/:tripId/reservations/:id", asyncHandler(async (req, res) =>
   if (error) { sendError(res, "db_error", error.message); return; }
   if (history.enabled) res.setHeader("ETag", String((updated as any).version));
 
-  res.json({ reservation: updated });
+  res.json({ reservation: bookingAnswer(userId, updated) });
 }));
 
 // ── POST /trips/:tripId/reservations/:id/confirm ──────────────────────────────
@@ -487,8 +487,8 @@ router.patch("/trips/:tripId/reservations/:id", asyncHandler(async (req, res) =>
 const ConfirmSchema = z.object({
   addToPlan: z.boolean().optional().default(false),
   reviewed:z.object({version:z.number().int().nonnegative(),title:z.string().trim().min(1).max(300),type:z.enum(RESERVATION_TYPES),
-    startsAt:z.string().datetime({offset:true}).nullable(),endsAt:z.string().datetime({offset:true}).nullable()}).strict()
-    .refine(r=>!r.startsAt || !r.endsAt || Date.parse(r.startsAt)<Date.parse(r.endsAt)).optional(),
+    startsAt:z.string().datetime({offset:true}).nullable(),endsAt:z.string().datetime({offset:true}).nullable(),written:z.array(z.enum(["startsAt","endsAt"])).optional(), // these are digits, no instants (reviewAsWritten, which also compares the two)
+    exact:z.array(z.enum(["startsAt","endsAt"])).optional()}).strict().optional(), // these were read in the zone in which the form showed an exact time
 });
 
 router.post("/trips/:tripId/reservations/:id/confirm", asyncHandler(async (req, res) => {
@@ -496,7 +496,7 @@ router.post("/trips/:tripId/reservations/:id/confirm", asyncHandler(async (req, 
   if (!ctx) return;
   const { sc, userId, trip, role } = ctx;
 
-  const reservation = await fetchReservation(sc, res, (trip as any).id, req.params.id);
+  const reservation = await fetchReservation(sc, res, (trip as any).id, req.params.id, ctx.userId);
   if (!reservation) return;
 
   if (!canManageReservation(reservation, userId, role)) {
@@ -511,28 +511,32 @@ router.post("/trips/:tripId/reservations/:id/confirm", asyncHandler(async (req, 
   }
   const { addToPlan } = parsed.data; if (addToPlan && await refuseTripActionIfRestricted(res, sc, (trip as any).id, userId, "change_shared_plan")) return; // census-trips §84 / TRV2-08 (lane C reading): adding it to a GROUP trip's plan is hosting; refused before the confirm so nothing is half-done
 
-  const reviewed=parsed.data.reviewed;
-  if(reviewed && addToPlan && await tripKernelClient(sc)) {
+  const review=reviewAsWritten(reservation,parsed.data.reviewed); if(!review.ok)return sendError(res,review.code,review.message); const {reviewed,extraction}=review;
+  const planClient=addToPlan ? await tripKernelClient(sc) : null;
+  const apart=!!reviewed?.startsAt && !!reviewed.endsAt && Date.parse(reviewed.endsAt)<Date.parse(reviewed.startsAt); // a journey over two clocks: the plan item cannot hold this end, so the command below would refuse all of it
+  if(reviewed && planClient && !apart) {
     const env=readCommandEnvelope(req);
-    if(!env.ok)return sendError(res,'invalid_payload',env.message);
+    if(!env.ok)return sendError(res,'invalid_payload',env.message); if(extraction){const {data:kept,error}=await sc.from("trip_reservations").update({starts_at:reviewed.startsAt,ends_at:reviewed.endsAt,extraction,updated_at:new Date().toISOString()}).eq("id",reservation.id).eq("trip_id",trip.id).eq("version",reviewed.version).select("version").maybeSingle();if(error)return sendError(res,'degraded_unavailable');if(!kept)return sendError(res,'conflict','The reservation changed. Review the latest version.');reviewed.version=Number((kept as any).version);} // the command below does not know the text: it comes first, with its times
     const {data,error}=await sc.rpc('trip_confirm_reviewed_reservation',{actor:userId,target:trip.id,item:reservation.id,
       p:reviewed,expected_trip:env.expectedTripVersion??null});
     if(error)return sendError(res,'degraded_unavailable');
     if(!data || data.error)return sendError(res,data?.error==='forbidden'?'forbidden':'conflict','Review the current reservation and plan.');
+    await afterReview(req,planClient,trip.id,userId,data);
     setTripVersionHeader(res,data.tripVersion);
-    res.json(data);return;
+    res.json(data.reservation?{...data,reservation:bookingAnswer(userId,data.reservation)}:data);return;
   }
-  if (reviewed && addToPlan) {
-    const {data:linked,error}=await sc.from('trip_plan_items').select('starts_at, ends_at, category')
+  if (reviewed && addToPlan && !planClient) {
+    const {data:linked,error}=await sc.from('trip_plan_items').select('starts_at, ends_at, category, notes')
       .eq('trip_id',trip.id).eq('source_type','manual').eq('source_id',reservation.id).is('removed_at',null).maybeSingle();
     if (error) return sendError(res,'degraded_unavailable');
     const instant=(value:string|null)=>value ? Date.parse(value) : null;
-    if (linked && (instant(linked.starts_at)!==instant(reviewed.startsAt) || instant(linked.ends_at)!==instant(reviewed.endsAt)
+    const plan=linked && endForPlan({...reservation,type:reviewed.type,starts_at:reviewed.startsAt,ends_at:reviewed.endsAt,...(extraction?{extraction}:{})},linked.notes ?? null);
+    if (linked && (Object.values(typedInPlan(linked)).includes(true) || instant(linked.starts_at)!==instant(reviewed.startsAt) || instant(linked.ends_at)!==instant(plan!.ends_at) || (linked.notes ?? null)!==plan!.notes
         || linked.category!==(PLAN_CATEGORY_MAP[reviewed.type]??'other'))) {
-      return sendError(res,'degraded_unavailable','Updating this linked plan requires the Trips command service.');
+      return sendError(res,'degraded_unavailable','This booking is already on the plan with other details, and we cannot change it there right now. Nothing was saved. You can confirm it without adding it to the plan.');
     }
   }
-  const canonical=reviewed?{title:reviewed.title,type:reviewed.type,starts_at:reviewed.startsAt,ends_at:reviewed.endsAt}:{};
+  const canonical=reviewed?{title:reviewed.title,type:reviewed.type,starts_at:reviewed.startsAt,ends_at:reviewed.endsAt,...(extraction?{extraction}:{})}:{};
   let confirming=sc.from("trip_reservations").update({ ...canonical,status:"confirmed",updated_at:new Date().toISOString() })
     .eq("id",reservation.id).eq("trip_id",trip.id);
   if(reviewed) confirming=confirming.eq("version",reviewed.version);
@@ -550,7 +554,7 @@ router.post("/trips/:tripId/reservations/:id/confirm", asyncHandler(async (req, 
     // idempotent, so refusing here leaves a retry clean.
     const { data: dup, error: dupErr } = await sc
       .from("trip_plan_items")
-      .select("id, version, starts_at, ends_at")
+      .select("id, version, starts_at, ends_at, category, notes")
       .eq("trip_id", (trip as any).id)
       .eq("source_type", "manual")
       .eq("source_id", updated.id)
@@ -563,19 +567,19 @@ router.post("/trips/:tripId/reservations/:id/confirm", asyncHandler(async (req, 
       return;
     }
 
+    const startsAt: string | null = updated.starts_at ?? null, category = PLAN_CATEGORY_MAP[updated.type] ?? "other", dayDate = startsAt ? (await withBookingTimes(sc, trip.id, [updated]))[0].plan_time.day ?? localDayString(trip.timezone ?? "UTC", new Date(startsAt)) : null; // the day of the hour that the plan shows
+    const plan = endForPlan(updated, dup ? dup.notes ?? null : null); // the crew reads the notes: the booking code stays with the booking
     if (dup) {
-      planItem = dup;
+      planItem = apart && planClient ? await moveLinked(req, res, planClient, trip.id, userId, dup, { category, day_date: dayDate, starts_at: startsAt, ...plan }) : dup; if (!planItem) return;
     } else {
-      const startsAt: string | null = updated.starts_at ?? null;
       // Trip Kernel path (§4.1 ADD_PLAN, capability crew). requireReservationMember
       // + canManageReservation above are the authorization; the kernel re-checks
       // crew. The payload is the direct insert's column set, key for key. Off =>
       // the insert below.
-      const kernel = await tripKernelClient(sc);
-      if (kernel) {
+      if (planClient) {
         const env = readCommandEnvelope(req);
         if (!env.ok) { sendError(res, "invalid_payload", env.message); return; }
-        const r = await executeTripCommand(kernel, {
+        const r = await executeTripCommand(planClient, {
           commandId: randomUUID(),
           tripId: (trip as any).id,
           actorUserId: userId,   // always from token
@@ -584,20 +588,18 @@ router.post("/trips/:tripId/reservations/:id/confirm", asyncHandler(async (req, 
           type: "ADD_PLAN",
           payload: {
             title:               updated.title,
-            category:            PLAN_CATEGORY_MAP[updated.type] ?? "other",
+            category,
             status:              "confirmed",
             source_type:         "manual",
             source_id:           updated.id,
-            day_date:            startsAt ? localDayString(trip.timezone ?? "UTC", new Date(startsAt)) : null,
+            day_date:            dayDate,
             starts_at:           startsAt,
-            ends_at:             updated.ends_at ?? null,
+            ends_at:             plan.ends_at,
             location_name:       updated.location_name ?? null,
             lat:                 null,
             lng:                 null,
             location_is_private: false,
-            notes:               updated.confirmation_ref
-              ? `Confirmation: ${updated.confirmation_ref}`
-              : null,
+            notes:               plan.notes,
             sort_order:          0,
             lock_type:           startsAt ? "fixed" : "flexible",
             visibility:          "members",
@@ -605,7 +607,7 @@ router.post("/trips/:tripId/reservations/:id/confirm", asyncHandler(async (req, 
         });
         if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
         setTripVersionHeader(res, r.version);
-        res.json({ reservation: updated, planItem: r.result });
+        res.json({ reservation: bookingAnswer(userId, updated), planItem: r.result });
         return;
       }
       // trip-kernel:legacy-path — flag-off twin of ADD_PLAN above.
@@ -616,20 +618,18 @@ router.post("/trips/:tripId/reservations/:id/confirm", asyncHandler(async (req, 
           trip_id:             (trip as any).id,
           creator_id:          userId, // always from token
           title:               updated.title,
-          category:            PLAN_CATEGORY_MAP[updated.type] ?? "other",
+          category,
           status:              "confirmed",
           source_type:         "manual",
           source_id:           updated.id,
-          day_date:            startsAt ? localDayString(trip.timezone ?? "UTC", new Date(startsAt)) : null,
+          day_date:            dayDate,
           starts_at:           startsAt,
-          ends_at:             updated.ends_at ?? null,
+          ends_at:             plan.ends_at,
           location_name:       updated.location_name ?? null,
           lat:                 null,
           lng:                 null,
           location_is_private: false,
-          notes:               updated.confirmation_ref
-            ? `Confirmation: ${updated.confirmation_ref}`
-            : null,
+          notes:               plan.notes,
           sort_order:          0,
           lock_type:           startsAt ? "fixed" : "flexible",
           visibility:          "members",
@@ -641,7 +641,7 @@ router.post("/trips/:tripId/reservations/:id/confirm", asyncHandler(async (req, 
     }
   }
 
-  res.json({ reservation: updated, planItem });
+  res.json({ reservation: bookingAnswer(userId, updated), planItem });
 }));
 
 // ── POST /trips/:tripId/reservations/:id/dismiss ──────────────────────────────
@@ -651,7 +651,7 @@ router.post("/trips/:tripId/reservations/:id/dismiss", asyncHandler(async (req, 
   if (!ctx) return;
   const { sc, userId, trip, role } = ctx;
 
-  const reservation = await fetchReservation(sc, res, (trip as any).id, req.params.id);
+  const reservation = await fetchReservation(sc, res, (trip as any).id, req.params.id, ctx.userId);
   if (!reservation) return;
 
   if (!canManageReservation(reservation, userId, role)) {
@@ -667,7 +667,7 @@ router.post("/trips/:tripId/reservations/:id/dismiss", asyncHandler(async (req, 
     .single();
   if (error) { sendError(res, "db_error", error.message); return; }
 
-  res.json({ reservation: updated });
+  res.json({ reservation: bookingAnswer(userId, updated) });
 }));
 
 // ── DELETE /trips/:tripId/reservations/:id ────────────────────────────────────
@@ -677,7 +677,7 @@ router.delete("/trips/:tripId/reservations/:id", asyncHandler(async (req, res) =
   if (!ctx) return;
   const { sc, userId, trip, role } = ctx;
 
-  const reservation = await fetchReservation(sc, res, (trip as any).id, req.params.id);
+  const reservation = await fetchReservation(sc, res, (trip as any).id, req.params.id, ctx.userId);
   if (!reservation) return;
 
   // Delete is stricter than edit: creator or trip OWNER only — §6.1
@@ -718,24 +718,24 @@ router.delete("/trips/:tripId/reservations/:id", asyncHandler(async (req, res) =
         }
         setTripVersionHeader(res, data.tripVersion);
         if (!history.enabled) return res.status(204).end();
-        return res.json({ reservation: data.reservation, ...(data.idempotent ? { idempotent: true } : {}) });
+        return res.json({ reservation: bookingAnswer(userId, data.reservation), ...(data.idempotent ? { idempotent: true } : {}) });
       }
     }
   }
   if (history.enabled) {
-    if ((reservation as any).status === "cancelled") {
-      res.json({ reservation, idempotent: true });
+    if (["cancelled", "dismissed"].includes(reservation.status)) {
+      res.json({ reservation: bookingAnswer(userId, reservation), idempotent: true });
       return;
     }
     const { data: cancelled, error } = await sc
       .from("trip_reservations")
-      .update({ status: "cancelled", cancelled_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+      .update({ ...(isUnsettledBooking(reservation) ? { status: "dismissed" } : { status: "cancelled", cancelled_at: new Date().toISOString() }), updated_at: new Date().toISOString() }) // the others are told of a cancelled one, and of this one they were not
       .eq("id", reservation.id).eq("trip_id", trip.id).eq("version", reservation.version)
       .select("*")
       .maybeSingle();
     if (error) { sendError(res, "db_error", error.message); return; }
     if (!cancelled) return sendError(res, "conflict", "Review the current reservation and plan.");
-    res.json({ reservation: cancelled });
+    res.json({ reservation: bookingAnswer(userId, cancelled) });
     return;
   }
   if (history.reason === "schema_missing") { sendError(res, "feature_disabled", "Reservation cancellation is not available on this deployment yet (schema_missing); the reservation was not deleted."); return; } if (history.reason !== "flag_off") { sendTripRefusal(res, "degraded_unavailable", "TRIP_PROJECTION_UNAVAILABLE", "The reservation could not be cancelled just now, and it is never deleted instead. Please try again."); return; } // follow-up hotfix 2026-10-24, + fix to #803: the legacy hard delete is the flag-DEFINITELY-OFF behaviour only. flag_unknown / schema_unknown (the flag or the schema could not be read, a transient error included) refuse with a retryable 503 and destroy nothing; schema_missing (flag ON, history schema absent: a stable state) is feature_disabled, as refusalForGate answers it, so a client is not told to retry forever
@@ -754,7 +754,7 @@ router.get("/trips/:tripId/reservations/:id/history", asyncHandler(async (req, r
   const ctx = await requireReservationMember(req, res);
   if (!ctx) return;
   const { sc, trip } = ctx;
-  const reservation = await fetchReservation(sc, res, (trip as any).id, req.params.id);
+  const reservation = await fetchReservation(sc, res, (trip as any).id, req.params.id, ctx.userId);
   if (!reservation) return;
   const history = await reservationHistoryGate(sc);
   if (!history.enabled) { sendError(res, "feature_disabled", `Reservation history is not enabled (${history.reason})`); return; }
@@ -780,7 +780,7 @@ router.post("/trips/:tripId/reservations/:id/compensation", asyncHandler(async (
   const ctx = await requireReservationMember(req, res);
   if (!ctx) return;
   const { sc, userId, trip, role } = ctx;
-  const reservation = await fetchReservation(sc, res, (trip as any).id, req.params.id);
+  const reservation = await fetchReservation(sc, res, (trip as any).id, req.params.id, ctx.userId);
   if (!reservation) return;
   if (!canManageReservation(reservation, userId, role)) {
     sendError(res, "forbidden", "Only the reservation creator or trip owner/co-host can record compensation");
@@ -807,3 +807,13 @@ router.post("/trips/:tripId/reservations/:id/compensation", asyncHandler(async (
 }));
 
 export default router;
+
+/** The exact times of a booking, stored with its calendar review, which goes by the stored ones. The version this makes, or why not. */
+async function storeMoments(ctx: { sc: any; userId: string; trip: any }, id: string, version: number, times: { starts_at: string; ends_at: string }): Promise<number | "forbidden" | "conflict" | "degraded_unavailable"> {
+  const {data:now,error:unread}=await ctx.sc.rpc('trip_reservation_calendar_review',{actor:ctx.userId,target:ctx.trip.id,item:id,p:{}}); // it only reads: may this person review it?
+  if(unread || !now)return 'degraded_unavailable';
+  if(now.error)return now.error==='forbidden'?'forbidden':'conflict';
+  const {data,error}=await ctx.sc.from('trip_reservations').update({...times,updated_at:new Date().toISOString()})
+    .eq('id',id).eq('trip_id',ctx.trip.id).eq('user_id',ctx.userId).eq('status','confirmed').eq('version',version).select('version').maybeSingle();
+  return error?'degraded_unavailable':data?Number(data.version):'conflict';
+}

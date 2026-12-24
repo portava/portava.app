@@ -32,7 +32,7 @@ import { liveEnvelope, readTripVersion } from "../domain/trips/contracts/TripPro
 import { buildTripMemoryProjection, buildTripPassportProjection, readPostTripInputs } from "../domain/trips/projections/TripPostTripProjections.js";
 import { reconciliationQuestions } from "../domain/trips/services/TripCloseout.js";
 import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess, canSeePlanItemLocation } from "../domain/trips/policies/privateAnchorAccess.js";
-import { planItemAccessFor } from "../server/trips/privateAnchorShares.js";
+import { planItemAccessFor } from "../server/trips/privateAnchorShares.js"; import { withPlanTime } from "../server/trips/planItemTimes.js"; import { knownMoments } from "../domain/trips/services/PlanItemTime.js";
 
 const router = Router();
 const log = logger.child({ mod: "tripPostTrip" });
@@ -88,7 +88,7 @@ router.post("/trips/:tripId/closeout/answers", asyncHandler(async (req, res) => 
     return;
   }
   const { data: plan, error: pErr } = await ctx.sc.from("trip_plan_items")
-    .select("id, title, location_name, day_date, starts_at, ends_at, source_type, source_id, status, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
+    .select("id, title, location_name, day_date, starts_at, ends_at, category, source_type, source_id, status, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
     .eq("id", parsed.data.planId).eq("trip_id", ctx.tripId).is("removed_at", null).maybeSingle();
   if (pErr) { sendTripRefusal(res, "degraded_unavailable", "TRIP_PROJECTION_UNAVAILABLE", "The plan could not be read"); return; }
   if (!plan) { sendError(res, "not_found", "Plan not found on this trip"); return; }
@@ -97,7 +97,7 @@ router.post("/trips/:tripId/closeout/answers", asyncHandler(async (req, res) => 
   // would ask about; an answer for a plan already certain is a correction and
   // carries no question.
   const question = reconciliationQuestions({ today: "9999-12-31", planItems: [{ id: String(plan.id), title: shown.title ?? null, status: shown.status ?? null, dayDate: shown.day_date ?? null, locationName: shown.location_name ?? null }] })[0]?.question ?? null;
-  const occurredAt = plan.ends_at ?? plan.starts_at ?? (plan.day_date ? `${plan.day_date}T23:59:59.000Z` : new Date().toISOString());
+  const at = knownMoments((await withPlanTime(ctx.sc, ctx.tripId, plan as any)).plan_time); const occurredAt = at.endsAt ?? at.startsAt ?? (plan.day_date ? `${plan.day_date}T23:59:59.000Z` : new Date().toISOString());
   const result = await executeTripCommand(ctx.sc, {
     commandId: randomUUID(), tripId: ctx.tripId, actorUserId: ctx.userId, actorRole: "user",
     idempotencyKey: parsed.data.idempotencyKey ?? `closeout:answer:${plan.id}:${parsed.data.answer}`,

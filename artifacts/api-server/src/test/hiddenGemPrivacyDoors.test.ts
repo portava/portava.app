@@ -1376,6 +1376,14 @@ describe("an administrator and their own gem, or a colleague's decision", () => 
     }
   });
 
+  it("a recorded level that is missing or not known counts as the strictest: the submitter may keep it or choose a stricter one, and lift nothing", async () => {
+    for (const recorded of [{}, { sensitivity_level: null }, { sensitivity_level: "a_newer_level" }]) for (const [wanted, status] of [["public", 403], ["reveal_after_save", 403], ["approximate", 200], ["protected", 200]] as const) {
+      useWorld([gem({ sensitivity_level: "approximate" })], { moderation_actions: [decision({ metadata: { target_type: "hidden_gem", target_id: id(100), ...recorded } })] });
+      const answer = await call("owner", G, { method: "PATCH", body: { sensitivityLevel: wanted } });
+      assert.deepEqual([answer.status, answer.body.error ?? null, level()], [status, status === 403 ? "forbidden" : null, status === 403 ? "approximate" : wanted], JSON.stringify([recorded, answer.body]));
+    }
+  });
+
   it("the draft locks the audit before it copies from it, and tells the API about the new table", () => {
     const sql = (name: string) => readFileSync(new URL(`./db/fixtures/${name}.sql`, import.meta.url), "utf8").replace(/--.*$/gm, "");
     const draft = sql("hiddenGemAdminLevelProposal");

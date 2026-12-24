@@ -47,7 +47,7 @@ import {
   STAGE_TYPES, LEG_TYPES, COMMITMENT_TYPES, COMMITMENT_FLEXIBILITIES, GOAL_TYPES, GOAL_PRIORITIES, GOAL_SCOPES,
   type StageType, type LegType, type CommitmentType, type CommitmentFlexibility, type GoalType, type GoalPriority, type GoalScope,
   type StructureEntryResult,
-} from './tripStructureEntries.ts'; import { StageBoundsFields, CommitmentDetailsFields } from './StructureDetailFields.tsx'; import { stageBoundsDraft, commitmentDetailsDraft, commitmentZone, EMPTY_STAGE_BOUNDS, EMPTY_COMMITMENT_DETAILS, type StageBoundsValue, type CommitmentDetailsValue } from './structureDetailDrafts.ts'; import type { StageBounds, CommitmentFields } from './tripStructureDetails.ts'; // census-trips TR13/TR15/TR78/TR122-TR127: boundaries and §7.1 fields
+} from './tripStructureEntries.ts'; import { StageBoundsFields, CommitmentDetailsFields } from './StructureDetailFields.tsx'; import { stageBoundsDraft, commitmentDetailsDraft, commitmentZone, EMPTY_STAGE_BOUNDS, EMPTY_COMMITMENT_DETAILS, type StageBoundsValue, type CommitmentDetailsValue } from './structureDetailDrafts.ts'; import type { StageBounds, CommitmentFields } from './tripStructureDetails.ts'; import { readPlan, shiftedHours } from '../stages/shiftedHours.ts'; // census-trips TR13/TR15/TR78/TR122-TR127: boundaries and §7.1 fields
 
 export type StructureKind = 'stage' | 'leg' | 'commitment' | 'goal';
 
@@ -72,7 +72,7 @@ interface Props {
   /** Test seams. */
   loadStructure?: typeof fetchTripStructure;
   loadDecisions?: typeof fetchTripDecisions;
-  addStageEntry?: typeof addStage;
+  addStageEntry?: typeof addStage; loadPlan?: typeof readPlan;
   addLegEntry?: typeof addLeg;
   addCommitmentEntry?: typeof addCommitment;
   addGoalEntry?: typeof addGoal;
@@ -109,7 +109,7 @@ type Sent =
   | { kind: 'leg'; input: { legType: string; fromStageId: string; toStageId: string } }
   | { kind: 'commitment'; input: { type: string; flexibility: string; stageId: string | null } & CommitmentFields }
   | { kind: 'goal'; input: { type: string; priority: string; scope: string } };
-type Attempt = { sent: Sent; key: string; result: StructureEntryResult | 'pending' };
+type Attempt = { sent: Sent; key: string; result: StructureEntryResult | 'pending'; /** Of a stage: the plan before it, and which of its hours are shown otherwise or are less certain since. */ before?: Awaited<ReturnType<typeof readPlan>>; note?: string | null };
 
 function stageName(s: Stage): string {
   return `${s.sequence}. ${STAGE_LABEL[s.stageType as StageType] ?? s.stageType}`;
@@ -129,7 +129,7 @@ function Chip({ label, on, onPress, testID, a11y }: { label: string; on: boolean
 export function TripStructureComposer({
   tripId, tripTimezone = null, onAdded,
   loadStructure = fetchTripStructure, loadDecisions = fetchTripDecisions,
-  addStageEntry = addStage, addLegEntry = addLeg, addCommitmentEntry = addCommitment, addGoalEntry = addGoal,
+  addStageEntry = addStage, loadPlan = readPlan, addLegEntry = addLeg, addCommitmentEntry = addCommitment, addGoalEntry = addGoal,
   PlacePicker = GlobalPlacePicker, deviceTimezone = phoneTimezone,
 }: Props) {
   const [mode, setMode] = useState<StructureKind | null>(null);
@@ -169,20 +169,20 @@ export function TripStructureComposer({
     ? [...structure.structure.stages].sort((a, b) => a.sequence - b.sequence)
     : [];
   const detailsZone = commitmentZone(structure?.state === 'ok' ? structure.structure.stages : [], commitmentStage, tripTimezone, detailsPhoneZone); // a commitment's times: its stage's zone, else the trip's, else this phone's once chosen
-  const send = useCallback(async (sent: Sent, key: string) => {
-    setAttempt({ sent, key, result: 'pending' });
+  const send = useCallback(async (sent: Sent, key: string, known?: Attempt['before']) => {
+    setAttempt({ sent, key, result: 'pending' }); const before = sent.kind === 'stage' && known === undefined ? await loadPlan(tripId) : known;
     const result =
       sent.kind === 'stage' ? await addStageEntry(tripId, sent.input, key)
       : sent.kind === 'leg' ? await addLegEntry(tripId, sent.input, key)
       : sent.kind === 'commitment' ? await addCommitmentEntry(tripId, sent.input, key)
       : await addGoalEntry(tripId, sent.input, key);
-    setAttempt({ sent, key, result });
+    setAttempt({ sent, key, result, before });
     if (result.state === 'recorded') {
       if (sent.kind === 'stage') { setStageType(null); setCity(null); setBounds(EMPTY_STAGE_BOUNDS); }
       if (sent.kind === 'leg') { setLegType(null); setFromId(null); setToId(null); }
       if (sent.kind === 'commitment') { setCommitmentType(null); setFlexibility('flexible'); setCommitmentStage(null); setDetails(EMPTY_COMMITMENT_DETAILS); }
       if (sent.kind === 'goal') { setGoalType(null); setPriority('normal'); setScope('shared'); }
-      onAdded?.(sent.kind);
+      onAdded?.(sent.kind); if (sent.kind === 'stage') { const dated = Boolean(sent.input.startsAt || sent.input.endsAt); void loadPlan(tripId).then((after) => setAttempt((a) => (a?.key === key ? { ...a, note: shiftedHours(before ?? null, after, dated) } : a))); }
     }
     // A stage, leg or commitment refused or added changes what the next one is
     // built from (the free position, the stages to choose); re-read rather than
@@ -190,7 +190,7 @@ export function TripStructureComposer({
     if (result.state !== 'unavailable') {
       if (sent.kind === 'goal') void readGoals(); else void readStructure();
     }
-  }, [tripId, addStageEntry, addLegEntry, addCommitmentEntry, addGoalEntry, onAdded, readStructure, readGoals]);
+  }, [tripId, addStageEntry, loadPlan, addLegEntry, addCommitmentEntry, addGoalEntry, onAdded, readStructure, readGoals]);
 
   const draft = (): Sent | null => {
     switch (mode) {
@@ -396,6 +396,7 @@ export function TripStructureComposer({
           ) : null}
 
           {busy ? <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID="structure-compose-busy" accessibilityLabel="Adding" /> : null}
+          {attempt?.note ? <Text style={[s.detail, { color: color.signalStrong }]} testID="structure-compose-hours" accessibilityRole="alert">{attempt.note}</Text> : null}
           {res?.state === 'recorded' ? (
             <View style={s.inline} testID="structure-compose-recorded">
               <CheckCircle2 size={12} color={color.success} />
@@ -406,7 +407,7 @@ export function TripStructureComposer({
           ) : res?.state === 'unavailable' ? (
             <View testID="structure-compose-unavailable">
               <Text style={[s.detail, { color: color.signalStrong }]}>Couldn&apos;t reach the trip — {res.detail}. Nothing was added.</Text>
-              <Pressable onPress={() => attempt && void send(attempt.sent, attempt.key)} style={s.button} testID="structure-compose-retry" accessibilityRole="button" accessibilityLabel="Try adding it again">
+              <Pressable onPress={() => attempt && void send(attempt.sent, attempt.key, attempt.before)} style={s.button} testID="structure-compose-retry" accessibilityRole="button" accessibilityLabel="Try adding it again">
                 <Text style={s.buttonText}>Try again</Text>
               </Pressable>
             </View>

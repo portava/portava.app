@@ -8,5 +8,7 @@ export type PlanEditDraft = Pick<TripPlanItem, 'id' | 'tripId' | 'updatedAt' | '
   locationName: string;
   lockType: TripPlanLockType;
   notes: string;
+  /** What the server said about its time (planTimeKey): that can change while updatedAt stays, and the hour typed would mean another one. */
+  time: string;
 };
 export type PlanEditBuffer = { current: PlanEditDraft | null };

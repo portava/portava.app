@@ -39,7 +39,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { liveEnvelope, readTripVersion, type TripProjectionEnvelope } from "../contracts/TripProjectionEnvelope.js";
 import { PLAN_ITEM_PRIVACY_COLUMNS, withholdDecidedPlanItems } from "../policies/privateAnchorAccess.js";
-import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js"; import { sentCopyId } from "../../../services/hiddenGems/gemPlanItems.js";
+import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js"; import { withPlanTimes } from "../../../server/trips/planItemTimes.js"; import type { ItemTime } from "../services/PlanItemTime.js"; import { sentCopyId } from "../../../services/hiddenGems/gemPlanItems.js";
 
 /** A plan row as the Autopilot reads it. Snake-case column names: these are the table's own. */
 export interface TripCompassPlanRow extends Record<string, unknown> {
@@ -50,7 +50,7 @@ export interface TripCompassPlanRow extends Record<string, unknown> {
   lock_type: string | null;
   day_date: string | null;
   starts_at: string | null;
-  ends_at: string | null;
+  ends_at: string | null; /** What they mean, read before the source was withheld. */ plan_time?: ItemTime;
   location_name: string | null;
   lat: number | null;
   lng: number | null;
@@ -166,7 +166,7 @@ export async function buildTripCompassPlanProjection(
       .is("removed_at", null)
       .neq("status", "cancelled");
     if (error || !Array.isArray(data) || !data.every(isPlanRow)) return UNAVAILABLE;
-    const visible = await visibleTo(sc, tripId, viewerId, data.map(toPlanRow)); if (!visible) return UNAVAILABLE;
+    const visible = await visibleTo(sc, tripId, viewerId, (await withPlanTimes(sc, tripId, data)).map((r) => ({ ...toPlanRow(r), plan_time: r.plan_time }))); if (!visible) return UNAVAILABLE;
     return { ok: true, projection: {
       ...liveEnvelope(version, opts.now), tripId, viewerId, rows: visible.rows, accessStatus: visible.accessStatus,
     } };

@@ -19,7 +19,7 @@ import { Router } from "express";
 import type { Response } from "express";
 import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
-import { getServiceClient } from "../lib/supabase.js";
+import { getServiceClient } from "../lib/supabase.js"; import { withBookingTimes } from "../server/trips/planItemTimes.js"; import { isUnsettledBooking, readinessItemsFor } from "../server/trips/bookingAnswer.js"; import { endInstant, exactly } from "../domain/trips/services/PlanItemTime.js";
 import { logger } from "../lib/logger.js";
 import { requireUser, requireTripMember, sendError } from "../lib/http.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js";
 import { isFlagEnabled } from "../lib/featureFlags.js";
@@ -208,7 +208,7 @@ async function loadOrComputeSummary(
   sc: any,
   res: Response,
   tripId: string,
-  forceRefresh: boolean,
+  forceRefresh: boolean, viewerId: string,
 ): Promise<ReadinessSummary | null> {
   const { data: rowsData, error: rowsErr } = await sc
     .from("trip_readiness_items")
@@ -245,7 +245,7 @@ async function loadOrComputeSummary(
       const fresh = await computeReadiness(sc, tripId, { stages });
       // 2. Persist today's score so future recomputes can read it as "previous".
       await persistTodaySnapshot(sc, tripId, fresh.score);
-      return { ...fresh, previousScore };
+      const items = await readinessItemsFor(sc, tripId, viewerId, fresh.items); return items === fresh.items ? { ...fresh, previousScore } : summarizeReadiness(items, fresh.computedAt, previousScore, stages);
     } catch (e: any) {
       if (e?.code === "not_found") { sendError(res, "not_found", "Trip not found"); return null; }
       sendError(res, "db_error", e?.message ?? "Failed to compute readiness");
@@ -253,7 +253,7 @@ async function loadOrComputeSummary(
     }
   }
 
-  const items = rows.map(rowToItem);
+  const items = await readinessItemsFor(sc, tripId, viewerId, rows.map(rowToItem));
   return summarizeReadiness(items, new Date(newestMs).toISOString(), null);
 }
 
@@ -282,7 +282,7 @@ router.get("/trips/:tripId/readiness", asyncHandler(async (req, res) => {
   const parsedQuery = ReadinessQuerySchema.safeParse(req.query);
   const refresh = parsedQuery.success && ["1", "true"].includes(parsedQuery.data.refresh ?? "");
 
-  const summary = await loadOrComputeSummary(sc, res, tripId, refresh);
+  const summary = await loadOrComputeSummary(sc, res, tripId, refresh, user.id);
   if (!summary) return;
   res.json(summary);
 }));
@@ -335,7 +335,7 @@ router.get("/trips/:tripId/next-best-action", asyncHandler(async (req, res) => {
   const trip = await requireMembership(sc, res, tripId, user.id);
   if (!trip) return;
 
-  const summary = await loadOrComputeSummary(sc, res, tripId, false);
+  const summary = await loadOrComputeSummary(sc, res, tripId, false, user.id);
   if (!summary) return;
 
   const proposals = await fetchPendingAutopilotProposals(sc, tripId);
@@ -440,9 +440,9 @@ router.get("/trips/:tripId/arrival-board", asyncHandler(async (req, res) => {
   );
 
   // Flight reservations — defensive: the table may not exist yet.
-  const flights = (
+  const flights = await withBookingTimes(sc, tripId, (
     await safeSelect(sc, (c) => c.from("trip_reservations").select("*").eq("trip_id", tripId))
-  ).filter((r) => String((r as any).type ?? "") === "flight");
+  ).filter((r) => String((r as any).type ?? "") === "flight" && !["dismissed", "cancelled"].includes(String((r as any).status)) && ((r as any).user_id === user.id || !isUnsettledBooking(r))) as any[]); // a flight that waits for its owner's confirmation is theirs alone
 
   const board = memberIds.map((uid) => {
     if (across.withhold(uid)) return { userId: uid, handle: null, arrival: null }; // nor when and with which flight they come
@@ -456,8 +456,8 @@ router.get("/trips/:tripId/arrival-board", asyncHandler(async (req, res) => {
       if (!iso) continue;
       const t = new Date(iso).getTime();
       if (!Number.isFinite(t)) continue;
-      if (!best || t < best.timeMs) {
-        best = { timeMs: t, time: new Date(t).toISOString(), label: (r as any).title ?? null };
+      if (!best || t < best.timeMs) { // an instant only where it is known: else the hour as the plan shows it, without an offset, or only the day
+        const p = r.plan_time, ends = Boolean((r as any).ends_at), exact = ends ? endInstant(p) : exactly(p.start); best = { timeMs: t, time: exact === null ? (ends ? p.shownEnd : p.shownStart) ?? new Date(t).toISOString().slice(0, 10) : new Date(exact).toISOString(), label: (r as any).title ?? null };
       }
     }
     return {

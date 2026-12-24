@@ -233,7 +233,7 @@ function seedTrip(store: Record<string, Row[]>, opts: { rainyToday?: boolean } =
   const city = `Testville${++citySeq}`;
   store.trips = [{
     id: TRIP_ID, owner_id: USER_ID, destination_city: city,
-    start_date: null, end_date: null, status: "in_progress",
+    start_date: null, end_date: null, status: "in_progress", timezone: "UTC",
   }];
   store.trip_members = [{ trip_id: TRIP_ID, user_id: USER_ID, role: "owner" }];
   store.weather_cache = [{

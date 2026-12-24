@@ -904,3 +904,24 @@ describe("T132 / T263 — a cancelled meetup reaches the rail as cancelled", () 
     assert.deepEqual(item!.availableActions, []);
   });
 });
+
+describe("what comes next in a crew thread", () => {
+  it("orders what comes next by the moments of the plan, and does not lose one whose hour is uncertain", async () => {
+    const next = async (timezone: string | null, ...planItems: any[]) => {
+      const c = useState({ planItems }); c._db.trips.find((t: any) => t.id === TRIP_ACTIVE).timezone = timezone;
+      const r = await get(`/threads/${THREAD_T}/trip-context`, ALICE); assert.equal(r.status, 200, JSON.stringify(r.body)); return r.body.next;
+    };
+    const on = `${dayString(2)}T`;
+    const show = planItem("p-event", { source_type: "event", source_id: "e1", day_date: dayString(2), starts_at: `${on}12:00:00+00:00` }); // 19:00 in Bangkok
+    const dinner = planItem("p-dinner", { source_type: "meetup", day_date: dayString(2), starts_at: `${on}18:00:00+00:00` }); // the hour that somebody wrote
+    const first = await next("Asia/Bangkok", show, dinner);
+    assert.deepEqual([first?.id, first?.startsAt], ["p-dinner", dinner.starts_at]);
+    assert.equal("time" in first || "plan_time" in first, false, "only the plan item itself is sent");
+    const today = [{ ...show, day_date: dayString(0), starts_at: `${dayString(0)}T12:00:00+00:00` }, { ...dinner, day_date: dayString(0), starts_at: `${dayString(0)}T18:00:00+00:00` }];
+    await next("Asia/Bangkok", ...today); assert.deepEqual((await get(`/threads/${THREAD_T}/trip-context`, ALICE)).body.today.map((i: any) => i.id), ["p-dinner", "p-event"], "and so is today");
+    const open = planItem("p-open", { source_type: "something_new", day_date: dayString(-1), starts_at: hours(-10) });
+    assert.equal((await next(null, open))?.id, "p-open", "nobody knows whether it has begun");
+    assert.equal((await next(null, open, show))?.id, "p-event", "one that is ahead by its shown hour comes first");
+    assert.equal(await next(null, { ...open, starts_at: hours(-40), day_date: dayString(-2) }), null, "CONTROL: over on every clock");
+  });
+});

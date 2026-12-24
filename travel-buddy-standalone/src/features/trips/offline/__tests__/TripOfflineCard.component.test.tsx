@@ -277,4 +277,13 @@ describe('a copy for which it could not be checked what was shared', () => {
     expect(view.getByTestId('trip-offline-headline').props.children).toBe('Offline copy ready');
     expect(view.queryByTestId('trip-offline-incomplete')).toBeNull();
   });
+  it('says that bookings of others are left out, which is no fault of the copy, and that they could not be checked, which is one', async () => {
+    const card = async (notCarried: Record<string, string>) => render(<TripOfflineCard tripId={TRIP_ID} now={() => NOW} {...seams({ stored: stored({ notCarried: { selectedRoute: 'x', ...notCarried } }) })} />);
+    const more = await card({ moreReservations: 'There are more.' });
+    expect((await more.findByTestId('trip-offline-more')).props.children).toBe('There are more.');
+    expect(more.getByTestId('trip-offline-headline').props.children).toBe('Offline copy ready');
+    const unchecked = await card({ reservations: 'not checked' });
+    expect((await unchecked.findByTestId('trip-offline-headline')).props.children).toBe('Offline copy is not complete');
+    expect(unchecked.queryByTestId('trip-offline-more')).toBeNull();
+  });
 });

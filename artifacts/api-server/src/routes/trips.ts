@@ -30,7 +30,7 @@ import {
 import { isMissingColumnError } from "../lib/capability/schemaCapability.js";
 import { isIanaTimeZoneName } from "../domain/trips/services/tripStageAnchors.js";
 import { sendTripRefusal } from "../domain/trips/contracts/tripReasonCodes.js";
-import { toCamel, readPlanItemsInOrder } from "./plan.js"; import { withholdDecidedPlanItems, unreadPlanSources, redactWithheldPlanItem, planScopeAdmitsCrew } from "../domain/trips/policies/privateAnchorAccess.js"; import { asGemPlanItem, closedGemPlanItems, mayCopyGem, sentCopyId } from "../services/hiddenGems/gemPlanItems.js"; import { planItemAccessFor, readAcceptedTripMembers, privateItemEditRefusal, clearAnchorGrantsForItem, clearAnchorGrantsForMember, findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; import { PLAN_ITEM_AUDIENCE_MAX, selectedScopeGate, writeCreatedAudience, decidePlanPatchScope, finishAudienceWrite, audienceOnlyPatch, planPatchAnswer, leaveOutWithheldValues, GEMS_OF_PLAN_UNREAD } from "../server/trips/planItemAudience.js"; import { readTripVersion } from "../domain/trips/contracts/TripProjectionEnvelope.js"; import { refuseTripActionIfRestricted, readTripAcceptanceHost } from "../lib/tripTrustGate.js"; import { tripRetainedRecordWriteGuard } from "../lib/tripRetainedRecordGuard.js";
+import { toCamel, readPlanItemsInOrder } from "./plan.js"; import { planTimesById, planTimesForChange, planTimesForCreate, readTripZones, withPlanTime, withPlanTimes } from "../server/trips/planItemTimes.js"; import { comparable, comparesAsStored } from "../domain/trips/services/PlanItemTime.js"; import { possibleDays } from "../lib/dailyBriefEngine.js"; import { withholdDecidedPlanItems, unreadPlanSources, redactWithheldPlanItem, planScopeAdmitsCrew } from "../domain/trips/policies/privateAnchorAccess.js"; import { asGemPlanItem, closedGemPlanItems, mayCopyGem, sentCopyId } from "../services/hiddenGems/gemPlanItems.js"; import { planItemAccessFor, readAcceptedTripMembers, privateItemEditRefusal, clearAnchorGrantsForItem, clearAnchorGrantsForMember, findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; import { PLAN_ITEM_AUDIENCE_MAX, selectedScopeGate, writeCreatedAudience, decidePlanPatchScope, finishAudienceWrite, audienceOnlyPatch, planPatchAnswer, leaveOutWithheldValues, GEMS_OF_PLAN_UNREAD } from "../server/trips/planItemAudience.js"; import { readTripVersion } from "../domain/trips/contracts/TripProjectionEnvelope.js"; import { refuseTripActionIfRestricted, readTripAcceptanceHost } from "../lib/tripTrustGate.js"; import { tripRetainedRecordWriteGuard } from "../lib/tripRetainedRecordGuard.js";
 import { logTripActivity, findTripActivityByKey } from "../domain/trips/events/tripActivityLog.js";
 import { syncTripChatMembers } from "../lib/chatSync.js";
 import { refuseIfTrustRestricted } from "../lib/discoveryTrustGate.js";
@@ -1616,7 +1616,7 @@ const UpdatePlanItemSchema = z.object({
   status:            z.enum(STATUSES).optional(),
   dayDate:           z.string().nullable().optional(),
   startsAt:          z.string().nullable().optional(),
-  endsAt:            z.string().nullable().optional(),
+  endsAt:            z.string().nullable().optional(), readIn: z.string().max(100).nullable().optional(), // readIn: PlanTimePatch in server/trips/planItemTimes.ts
   locationName:      z.string().max(300).nullable().optional(),
   lat:               z.number().nullable().optional(),
   lng:               z.number().nullable().optional(),
@@ -1669,20 +1669,20 @@ export function computeWarnings(
   // 2. Time overlap: items on same day with truly overlapping time windows (not just start proximity)
   const byDay = new Map<string, any[]>();
   for (const item of items) {
-    if (item.day_date && item.starts_at) {
-      if (!byDay.has(item.day_date)) byDay.set(item.day_date, []);
-      byDay.get(item.day_date)!.push(item);
+    const day = item.plan_time?.day ?? item.day_date; if (day && item.starts_at && comparesAsStored(item)) { // the day it is shown on; no overlap is claimed from an hour nobody can place
+      if (!byDay.has(day)) byDay.set(day, []);
+      byDay.get(day)!.push(item);
     }
   }
   for (const dayItems of byDay.values()) {
     for (let i = 0; i < dayItems.length; i++) {
       for (let j = i + 1; j < dayItems.length; j++) {
         const a = dayItems[i], b = dayItems[j];
-        const aStart = new Date(a.starts_at).getTime();
-        const bStart = new Date(b.starts_at).getTime();
-        // Default 1-hour duration when ends_at is absent
-        const aEnd = a.ends_at ? new Date(a.ends_at).getTime() : aStart + 3_600_000;
-        const bEnd = b.ends_at ? new Date(b.ends_at).getTime() : bStart + 3_600_000;
+        const spans = comparable(a, b); if (!spans) continue; // a written hour and an instant whose moments are not both known
+        const [{ start: aStart }, { start: bStart }] = spans;
+        // Default 1-hour duration when ends_at is absent, or only a date
+        const aEnd = spans[0].end ?? aStart + 3_600_000;
+        const bEnd = spans[1].end ?? bStart + 3_600_000;
         if (aStart < bEnd && bStart < aEnd) {
           if (!warnMap.get(a.id)!.includes("time_overlap")) warnMap.get(a.id)!.push("time_overlap");
           if (!warnMap.get(b.id)!.includes("time_overlap")) warnMap.get(b.id)!.push("time_overlap");
@@ -1696,9 +1696,9 @@ export function computeWarnings(
     const start = new Date(tripStartDate + "T00:00:00Z").getTime();
     const end   = new Date(tripEndDate   + "T23:59:59Z").getTime();
     for (const item of items) {
-      if (item.day_date) {
-        const ms = new Date(item.day_date + "T00:00:00Z").getTime();
-        if (ms < start || ms > end) warnMap.get(item.id)!.push("outside_trip_dates");
+      const days = (item.location_withheld && item.plan_time?.day ? [item.plan_time.day as string] : possibleDays(item)).map((day) => new Date(day + "T00:00:00Z").getTime()); // as the plan shows it: the stored day of a booking can be another one
+      if (days.length > 0) {
+        if (days.every((ms) => ms < start || ms > end)) warnMap.get(item.id)!.push("outside_trip_dates");
       }
     }
   }
@@ -1811,7 +1811,7 @@ router.get("/trips/:tripId/plan", async (req, res) => {
 
   res.json({
     items: rows.map((row) => toCamel(row, { warnings: warnMap.get(row.id) ?? [] })),
-    canEdit, ...(unreadPlanSources(access, (data as any[]) ?? []).length ? { incomplete: true } : {}), /* as in planPatchAnswer */
+    canEdit, ...(unreadPlanSources(access, (data as any[]) ?? []).length ? { incomplete: true } : {}), /* as in planPatchAnswer */ ...(canEdit ? { tripZones: await readTripZones(getServiceClient() ?? client, tripId) } : {}), // by which the edit form says in which zone a new hour is read; null: could not be read
   });
 });
 
@@ -1838,7 +1838,7 @@ router.get("/trips/:tripId/plan/map", async (req, res) => {
   if (error) { req.log.error({ err: error }, "get trip plan map"); sendError(res, "db_error", error.message); return; } const gemItems = (data ?? []).some(mayCopyGem) ? await closedGemPlanItems(getServiceClient() ?? client, tripId, user.id) : null; if (gemItems?.unread) { sendError(res, "degraded_unavailable", GEMS_OF_PLAN_UNREAD); return; } // "My circle" gems, for the submitter's circle only
 
   // Only items with safe PUBLIC coordinates: this shared map shows no private place to anyone, its creator included (that is the map projection's privateAnchors layer, which applies grants).
-  const mapItems = (data ?? []) // census-trips §81: `=== false`, so an UNSET privacy (null) is private here, not public
+  const mapItems = (await withPlanTimes(getServiceClient() ?? client, tripId, data ?? [])) // census-trips §81: `=== false`, so an UNSET privacy (null) is private here, not public
     .filter((row) => row.location_is_private === false && !gemItems?.closed?.has(row.id) && planScopeAdmitsCrew(row) && row.lat != null && row.lng != null) // §90 (TR116): and only a plan whose §6.3 scope is the crew's
     .map((row) => toCamel(row, {}));
 
@@ -1887,7 +1887,7 @@ router.post("/trips/:tripId/plan/items", async (req, res) => {
   // is named the column is omitted and the row lands on 2770's default
   // (`crew`), which derives the same `members` this route has always written —
   // so a client that has not been updated sees no change at all.
-  const scope: TripPlanPrivacyScope | null = b.privacyScope ?? null;
+  const scope: TripPlanPrivacyScope | null = b.privacyScope ?? null; const time = await planTimesForCreate(audienceSc, tripId, b); if (!time.ok) { sendError(res, time.code, time.message); return; } Object.assign(b, time.patch);
   const derivedVisibility = scope === null ? "members" : visibilityForPrivacyScope(scope);
 
   // Trip Kernel path (§4.1 ADD_PLAN). Authorization above is unchanged; the
@@ -1932,7 +1932,7 @@ router.post("/trips/:tripId/plan/items", async (req, res) => {
     });
     if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
     setTripVersionHeader(res, r.version);
-    const audienceFailed = await writeCreatedAudience(audienceSc, r.result, user.id, scopeGate.memberIds, req.log); if (audienceFailed) { res.status(503).json(audienceFailed); return; } res.status(201).json({ ...toCamel(r.result), ...(scopeGate.memberIds ? { selectedMemberIds: scopeGate.memberIds } : {}) }); // §96: a failed selection leaves the plan its author's alone
+    const audienceFailed = await writeCreatedAudience(audienceSc, r.result, user.id, scopeGate.memberIds, req.log); if (audienceFailed) { res.status(503).json(audienceFailed); return; } res.status(201).json({ ...toCamel(await withPlanTime(audienceSc, tripId, r.result as Record<string, any>)), ...(scopeGate.memberIds ? { selectedMemberIds: scopeGate.memberIds } : {}) }); // §96: a failed selection leaves the plan its author's alone
     return;
   }
 
@@ -1979,7 +1979,7 @@ router.post("/trips/:tripId/plan/items", async (req, res) => {
     return;
   }
 
-  const audienceFailed = await writeCreatedAudience(audienceSc, item, user.id, scopeGate.memberIds, req.log); if (audienceFailed) { res.status(503).json(audienceFailed); return; } res.status(201).json({ ...toCamel(item), ...(scopeGate.memberIds ? { selectedMemberIds: scopeGate.memberIds } : {}) }); // §96
+  const audienceFailed = await writeCreatedAudience(audienceSc, item, user.id, scopeGate.memberIds, req.log); if (audienceFailed) { res.status(503).json(audienceFailed); return; } res.status(201).json({ ...toCamel(await withPlanTime(audienceSc, tripId, item)), ...(scopeGate.memberIds ? { selectedMemberIds: scopeGate.memberIds } : {}) }); // §96
 });
 
 /** census-trips §81.3: drop every grant on a plan item that stopped being private or was removed. Logged, never fatal: the read-time rule already denies such a grant. */
@@ -2045,8 +2045,8 @@ router.patch("/trips/:tripId/plan/items/:itemId", async (req, res) => {
   const kept = await leaveOutWithheldValues(audienceSc, itemId, user.id, patch, dbPatch, () => planItemAccessFor(audienceSc, tripId, user.id)); if (!kept.ok) { sendError(res, "degraded_unavailable", GEMS_OF_PLAN_UNREAD); return; } // an app that saves every field sends back the slot it was shown
   // census-trips §81: on another member's private item, the fields that locate or name it are its creator's alone,
   // and whatever this caller may change, the answer they get back is the withheld slot.
-  if (Object.keys(dbPatch).length === 1 && audienceToWrite) { const only = await audienceOnlyPatch(audienceSc, itemId, user.id, audienceToWrite); if (!only.ok) { res.status(only.status).json(only.body); return; } const own = await planPatchAnswer(audienceSc, only.row, { isAuthor: true, itemId, tripId, withheld: false, audienceWritten: audienceToWrite, loadAccess: () => planItemAccessFor(audienceSc, tripId, user.id) }); res.json({ ...(own.kind === "row" ? toCamel(own.row) : own.body), selectedMemberIds: audienceToWrite }); return; } const privateEdit = await privateItemEditRefusal(getServiceClient() ?? client, tripId, itemId, user.id, Object.keys(dbPatch).filter((k) => k !== "privacy_scope" && k !== "visibility")); // §96: a people-only PATCH writes no plan column; the scope keys were decided by decidePlanPatchScope
-  if (privateEdit.refusal) { sendError(res, privateEdit.refusal.code, privateEdit.refusal.message); return; } const answer = async (row: any) => { const a = await planPatchAnswer(audienceSc, row, { isAuthor: scopeDecision.isAuthor, itemId, tripId, withheld: privateEdit.withheld, audienceWritten: audienceToWrite, loadAccess: () => planItemAccessFor(audienceSc, tripId, user.id) }); return a.kind === "body" ? a.body : { ...toCamel(a.row), ...a.extra }; }; /* §96: decided on the row AFTER the write, for this caller */ if (kept.row && Object.keys(dbPatch).length === 1) { res.json(await answer(kept.row)); return; } if (patch.locationIsPrivate === false) { const scGrants = getServiceClient(); if (!scGrants || !(await clearAnchorGrantsForItem(scGrants, itemId))) { sendError(res, "degraded_unavailable", "We could not stop sharing this private place right now, so it was not made public. Please try again shortly."); return; } } // §81.3: grants go BEFORE the item goes public — a grant left behind would revive if it went private again
+  if (Object.keys(dbPatch).length === 1 && audienceToWrite) { const only = await audienceOnlyPatch(audienceSc, itemId, user.id, audienceToWrite); if (!only.ok) { res.status(only.status).json(only.body); return; } const own = await planPatchAnswer(audienceSc, await withPlanTime(audienceSc, tripId, only.row), { isAuthor: true, itemId, tripId, withheld: false, audienceWritten: audienceToWrite, loadAccess: () => planItemAccessFor(audienceSc, tripId, user.id) }); res.json({ ...(own.kind === "row" ? toCamel(own.row) : own.body), selectedMemberIds: audienceToWrite }); return; } const privateEdit = await privateItemEditRefusal(getServiceClient() ?? client, tripId, itemId, user.id, Object.keys(dbPatch).filter((k) => k !== "privacy_scope" && k !== "visibility")); // §96: a people-only PATCH writes no plan column; the scope keys were decided by decidePlanPatchScope
+  if (privateEdit.refusal) { sendError(res, privateEdit.refusal.code, privateEdit.refusal.message); return; } const time = await planTimesForChange(client, audienceSc, tripId, itemId, patch); if (!time.ok) { sendError(res, time.code, privateEdit.withheld && time.code === "invalid_payload" ? "This time cannot be saved for this plan." : time.message); return; } delete patch.dayDate; delete patch.startsAt; delete patch.endsAt; delete patch.readIn; delete dbPatch.day_date; delete dbPatch.starts_at; delete dbPatch.ends_at; Object.assign(patch, time.patch); if (patch.dayDate !== undefined) dbPatch.day_date = patch.dayDate; if (patch.startsAt !== undefined) dbPatch.starts_at = patch.startsAt; if (patch.endsAt !== undefined) dbPatch.ends_at = patch.endsAt; /* the time keys that are written, encoded for the kind the row will have; after the refusal above, since an answer about the time tells of the item's source */ const answer = async (row: any) => { const a = await planPatchAnswer(audienceSc, await withPlanTime(audienceSc, tripId, row), { isAuthor: scopeDecision.isAuthor, itemId, tripId, withheld: privateEdit.withheld, audienceWritten: audienceToWrite, loadAccess: () => planItemAccessFor(audienceSc, tripId, user.id) }); return a.kind === "body" ? a.body : { ...toCamel(a.row), ...a.extra }; }; /* §96: decided on the row AFTER the write, for this caller */ if (kept.row && Object.keys(dbPatch).length === 1) { res.json(await answer(kept.row)); return; } if (patch.locationIsPrivate === false) { const scGrants = getServiceClient(); if (!scGrants || !(await clearAnchorGrantsForItem(scGrants, itemId))) { sendError(res, "degraded_unavailable", "We could not stop sharing this private place right now, so it was not made public. Please try again shortly."); return; } } // §81.3: grants go BEFORE the item goes public — a grant left behind would revive if it went private again
 
   // Trip Kernel path (§3.3: a status change is a command, not a column write).
   // The command type is derived from the patch; the kernel refuses a transition
@@ -2571,7 +2571,7 @@ router.post("/trips/:tripId/plan/reorder", async (req, res) => {
   // excluding soft-deleted rows.
   const { data: rows, error: readErr } = await client
     .from("trip_plan_items")
-    .select("id, sort_order, day_date, starts_at, updated_at")
+    .select("id, sort_order, day_date, starts_at, ends_at, source_type, source_id, updated_at")
     .in("id", orderedItemIds)
     .eq("trip_id", tripId)
     .is("removed_at", null);
@@ -2595,8 +2595,9 @@ router.post("/trips/:tripId/plan/reorder", async (req, res) => {
   // rescheduling. On a tie (new items default to zero), split only the
   // requested slots. Map requests retain their existing slot contract.
   if (parsed.data.timeline) {
-    const first = rows?.[0];
-    if (!first || rows?.some(row => row.day_date !== first.day_date || row.starts_at !== first.starts_at)) {
+    const times = [...(await planTimesById(getServiceClient() ?? client, tripId, rows)).values()];
+    if (times.some(time => time.unread)) { sendError(res, "degraded_unavailable", "We could not check the times of these stops right now. Please try again shortly."); return; }
+    if (times.some(time => time.day !== times[0].day || time.order !== times[0].order)) {
       sendError(res, "invalid_payload", "Only stops at the same time can change order."); return;
     }
     for (let i = 1; i < slots.length; i++) {

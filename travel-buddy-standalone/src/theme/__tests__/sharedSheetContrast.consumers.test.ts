@@ -674,7 +674,7 @@ function tripsCardAdopters(): TokenAdopter[] {
         [[stg, '<View testID={`stage-control-form-${st.id}`}>']]),
       err(stg, 'stages.refused', stgCard, '<Text style={[s.detail, { color: color.signalStrong }]} testID={`stage-control-refused-${st.id}`}>Not changed — {res.detail}</Text>'),
       err(stg, 'stages.unreached', stgCard, '<Text style={[s.detail, { color: color.signalStrong }]}>Couldn&apos;t reach the trip — {res.detail}. Nothing was changed.</Text>',
-        [[stg, '<View testID={`stage-control-unavailable-${st.id}`}>']]),
+        [[stg, '<View testID={`stage-control-unavailable-${st.id}`}>']]), err(stg, 'stages.hoursShown', stgCard, '{a?.note ? <Text style={[s.detail, { color: color.signalStrong }]} testID={`stage-control-hours-${st.id}`} accessibilityRole="alert">{a.note}</Text> : null}'),
     ]),
     card(bal, /<TripBallotsCard\b/, [TRIP], [
       err(bal, 'ballots.refused', balCard, '<Text style={[s.detail, { color: color.signalStrong }]} testID={`ballot-refused-${p.id}`}>Not recorded — {res.detail}</Text>'),
@@ -689,7 +689,7 @@ function tripsCardAdopters(): TokenAdopter[] {
       err(tsc, 'structure.legSameStage', tscCard, '<Text style={[s.detail, { color: color.signalStrong }]} testID="leg-same-stage">A leg needs two different stages.</Text>'),
       err(tsc, 'structure.goalsFailed', tscCard, '<Text style={[s.detail, { color: color.signalStrong }]} testID="goal-list-failed">'),
       err(tsc, 'structure.refused', tscCard, '<Text style={[s.detail, { color: color.signalStrong }]} testID="structure-compose-refused">Not added — {res.detail}</Text>'),
-      err(tsc, 'structure.unreached', tscCard, '<Text style={[s.detail, { color: color.signalStrong }]}>Couldn&apos;t reach the trip — {res.detail}. Nothing was added.</Text>'),
+      err(tsc, 'structure.unreached', tscCard, '<Text style={[s.detail, { color: color.signalStrong }]}>Couldn&apos;t reach the trip — {res.detail}. Nothing was added.</Text>'), err(tsc, 'structure.hoursShown', tscCard, '{attempt?.note ? <Text style={[s.detail, { color: color.signalStrong }]} testID="structure-compose-hours" accessibilityRole="alert">{attempt.note}</Text> : null}'),
     ]),
     card(tp, /<TripTransportPolicyCard\b/, [TRIP], [
       err(tp, 'transport.notSaved', tpCard, '<Text style={[s.detail, { color: color.signalStrong }]} testID="trip-transport-not-saved">{writeFailureText(result)}</Text>'),

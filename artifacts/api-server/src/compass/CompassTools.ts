@@ -62,7 +62,7 @@ import {
   safetyAttentionOnTheWire,
 } from "./CompassSafetyAttention.js";
 import { buildTripOpportunityProjection } from "../domain/trips/projections/TripOpportunityProjection.js";
-import { loadImpactState, crewView } from "../domain/trips/services/TripImpactState.js";
+import { loadImpactState, crewView } from "../domain/trips/services/TripImpactState.js"; import { sideEffectsForCrew } from "../server/trips/bookingAnswer.js";
 import { simulateChange } from "../domain/trips/services/TripReplan.js";
 import { computeReplan, computeMeetingPoint } from "../domain/trips/services/TripReplanService.js";
 import { CHANGE_KINDS as SIM_CHANGE_KINDS } from "../domain/trips/services/TripImpactPreview.js";
@@ -1521,12 +1521,12 @@ export async function toolSimulatePlan(sc: SupabaseClient, userId: string, args:
   const freedom = await buildTripFreedomProjection(sc, t.id, { viewerId: userId }); // §82: the caller's read
   if (!freedom.ok) return { simulation: null, info: `Simulation unavailable (${freedom.reason}): ${freedom.message}` };
   const v = simulateChange({ kind: kind as any, targetId, startsAt: typeof args.startsAt === "string" ? args.startsAt : null, endsAt: typeof args.endsAt === "string" ? args.endsAt : null, title: typeof args.title === "string" ? args.title : null, proposedBy: userId }, crewView(loaded.state), freedom.projection.windows, Date.now()); // crewView: the model passes this verdict on as a proposal's rationale, which the crew reads
-  return {
+  const effects = sideEffectsForCrew(v.impact.bookingSideEffects); return { // names no booking, as a stored proposal
     simulation: {
       feasibility: v.feasibility, conflicts: v.conflicts.map((c) => ({ kind: c.kind, detail: c.detail, commitmentIds: c.commitmentIds, planIds: c.planIds })),
       impact: { summary: wrapUgc(v.impact.summary), affectedReservations: v.impact.affectedReservations.length, affectedTransport: v.impact.affectedTransport.length, affectedParticipants: v.impact.affectedParticipants.length, safetyImplications: v.impact.safetyImplications, governance: v.impact.governance },
-      bookingSideEffects: { ...v.impact.bookingSideEffects, bookingsAtRisk: v.impact.bookingSideEffects.bookingsAtRisk.map((b) => ({ ...b, title: b.title ? wrapUgc(b.title) : null })) },
-      windowAfter: v.windowAfter, explanation: v.explanation.map((x) => wrapUgc(x)),
+      bookingSideEffects: effects,
+      windowAfter: v.windowAfter, explanation: [...v.explanation.filter((x) => !v.impact.bookingSideEffects.explanation.includes(x)), ...effects.explanation].map((x) => wrapUgc(x)),
     },
     ...(privacyUnread ? { info: PLAN_PRIVACY_UNREAD_INFO } : {}),
   };
@@ -1594,7 +1594,7 @@ export async function toolReplanDay(sc: SupabaseClient, userId: string, args: Re
   const t = await resolveMemberTrip(sc, userId, args);
   if ("info" in t) return { replan: null, info: t.info };
   const strs = (v: unknown) => Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
-  const r = await computeReplan(sc, t.id, userId, { day: typeof args.day === "string" ? args.day : null, constraints: { lockedPlanIds: strs(args.lockedPlanIds), dropPlanIds: strs(args.dropPlanIds), maxMoves: Number.isInteger(args.maxMoves) ? (args.maxMoves as number) : undefined, preferIndoor: args.preferIndoor === true } });
+  const r = await computeReplan(sc, t.id, userId, { forCrew: true, day: typeof args.day === "string" ? args.day : null, constraints: { lockedPlanIds: strs(args.lockedPlanIds), dropPlanIds: strs(args.dropPlanIds), maxMoves: Number.isInteger(args.maxMoves) ? (args.maxMoves as number) : undefined, preferIndoor: args.preferIndoor === true } });
   if (!r.ok) return { replan: null, info: `Replan unavailable (${r.reason}): ${r.message}` }; if (r.unread.includes("trip_plan_items")) return { replan: null, info: PLAN_PRIVACY_UNREAD_INFO }; // an empty diff would say that nothing has to change
   // A replan writes nothing, so no restriction refuses it. But its reply must
   // not point the model at create_proposal when the same shared decision would
@@ -1609,7 +1609,7 @@ export async function toolReplanDay(sc: SupabaseClient, userId: string, args: Re
   return {
     replan: {
       day: r.day, summary: wrapUgc(r.diff.summary), counts: r.diff.counts, requiresUserConfirmation: r.diff.requiresUserConfirmation,
-      entries: r.diff.entries.map((e) => ({ op: e.op, planId: e.planId, title: e.title ? wrapUgc(e.title) : null, from: e.from, to: e.to, reason: e.reason, detail: wrapUgc(e.detail), sharedMutation: e.sharedMutation, experienceId: e.experienceId, bookingSideEffects: e.impact?.bookingSideEffects ?? null, governance: e.impact?.governance ?? null })),
+      entries: r.diff.entries.map((e) => ({ op: e.op, planId: e.planId, title: e.title ? wrapUgc(e.title) : null, from: e.from, to: e.to, reason: e.reason, detail: wrapUgc(e.detail), sharedMutation: e.sharedMutation, experienceId: e.experienceId, bookingSideEffects: e.impact ? sideEffectsForCrew(e.impact.bookingSideEffects) : null, governance: e.impact?.governance ?? null })),
       proposals: r.diff.proposals.length,
     },
     info: proposalsInfo,

@@ -2,6 +2,7 @@
  * Pure utility functions for trip plan data — no React Native deps, fully testable.
  */
 import type { TripPlanItem } from '../types/models.ts';
+import { planDay } from '../lib/planTime.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -46,9 +47,10 @@ export function buildBuckets(
   const unscheduled: TripPlanItem[] = [];
 
   for (const item of items) {
-    if (item.dayDate) {
-      if (!byDay.has(item.dayDate)) byDay.set(item.dayDate, []);
-      byDay.get(item.dayDate)!.push(item);
+    const day = planDay(item);
+    if (day) {
+      if (!byDay.has(day)) byDay.set(day, []);
+      byDay.get(day)!.push(item);
     } else {
       unscheduled.push(item);
     }
@@ -69,6 +71,6 @@ export function buildBuckets(
 
 export function filterByDay(items: TripPlanItem[], activeDay: string): TripPlanItem[] {
   if (activeDay === 'all') return items;
-  if (activeDay === '__unscheduled__') return items.filter((i) => !i.dayDate);
-  return items.filter((i) => i.dayDate === activeDay);
+  if (activeDay === '__unscheduled__') return items.filter((i) => !planDay(i));
+  return items.filter((i) => planDay(i) === activeDay);
 }

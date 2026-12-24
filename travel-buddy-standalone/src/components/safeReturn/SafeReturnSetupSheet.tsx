@@ -95,8 +95,8 @@ export function SafeReturnSetupSheet(props: Props) {
 }
 
 function SetupForViewer(props: Props) {
-  const scope = usePrivateSurfaceKey();
-  const key = JSON.stringify([scope, props.tripId, props.planItemId, props.layoverSessionId, props.certifiedDeadline, props.planEndsAt]);
+  const login = usePrivateSurfaceKey(true);
+  const key = JSON.stringify([login, props.tripId, props.planItemId, props.layoverSessionId, props.certifiedDeadline]); // not the plan's end: that can change under an open form, whose other answers stay
   return <SetupForm key={key} {...props} />;
 }
 
@@ -105,6 +105,8 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
   const [timerMinutes, setTimerMinutes] = useState<number | null | ReturnType<typeof remainingPlanMinutes>>(30);
   const planEndMinutes = remainingPlanMinutes(planEndsAt);
   const byPlanEnd = timerMinutes !== null && typeof timerMinutes === 'object';
+  // The end that was chosen is no longer the plan's: it is not started, and no other timer is put in its place.
+  const planEndChanged = byPlanEnd && timerMinutes.end !== planEndsAt;
   const [escalationLevel, setEscalationLevel] = useState<0 | 1 | 2 | 3>(0);
   const trustedCircleEnabled = escalationLevel >= 1;
   // A failed token refresh makes Discovery anonymous, not the person: only a real sign-out refuses the setup.
@@ -114,7 +116,15 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
-  const isCurrent = () => mounted.current && owner?.isCurrent() === true;
+  // The form lives as long as the login, and so does what it sends: Discovery can turn anonymous and back meanwhile. Each
+  // request gets its own copy, since one that finds no token ends its owner for good.
+  const [login] = useState(captureMessagingLogin);
+  const isCurrent = () => mounted.current && login?.isCurrent() === true;
+  const request = (signal?: AbortSignal) => {
+    let valid = true;
+    return { owner: { ...login!, isCurrent: () => valid && login!.isCurrent(), invalidate: () => { valid = false; } }, isCurrent, signal };
+  };
+  const scope = usePrivateSurfaceKey();
   const [liveShareEnabled, setLiveShareEnabled] = useState(false);
   const [notifyHostEnabled, setNotifyHostEnabled] = useState(false);
   const [notifyTripCrewEnabled, setNotifyTripCrewEnabled] = useState(false);
@@ -140,15 +150,31 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
   const [unresolved, setUnresolved] = useState(false);
   const [rechecking, setRechecking] = useState(false);
   const startLock = useRef(false);
+  const contactRead = useRef(0);
+  async function loadContacts(signal?: AbortSignal) {
+    const read = contactRead.current += 1;
+    const result = await runContactLoad({ getTrustedContacts: () => getTrustedContacts(request(signal)) });
+    if (signal?.aborted || !isCurrent() || read !== contactRead.current) return;
+    setContactsLoading(false);
+    if (result.loadError && trustedContacts.length > 0) return; // those that were read stay
+    setTrustedContacts(result.trustedContacts.filter(c => Boolean(c.userId?.trim())));
+    setContactsLoadError(result.loadError);
+  }
+  // Discovery changed under the open form: somebody may be blocked now, or a read that failed can succeed.
+  const readIn = useRef(scope);
   useEffect(() => {
-    if (!owner) {
+    if (readIn.current === scope) return;
+    readIn.current = scope;
+    if (modalVisible && isCurrent()) void loadContacts();
+  }, [scope]);
+  useEffect(() => {
+    if (!owner || !login) {
       onCheckingChange?.(false);
       Alert.alert('Sign in required', 'Please sign in again to set up Safe Return.');
       onClose();
       return;
     }
     const controller = new AbortController();
-    const context = { owner, isCurrent, signal:controller.signal };
     let timer: ReturnType<typeof setTimeout> | undefined;
     function openForm(result?: OpenEffectResult) {
       if (!isCurrent() || !handle.isLive()) return;
@@ -156,14 +182,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
       if (result?.unresolved) setUnresolved(true);
       setModalVisible(true);
       setContactsLoading(true);
-      void runContactLoad({
-        getTrustedContacts: () => getTrustedContacts(context),
-      }).then(result => {
-        if (!handle.isLive() || !isCurrent()) return;
-        setTrustedContacts(result.trustedContacts.filter(c => Boolean(c.userId?.trim())));
-        setContactsLoadError(result.loadError);
-        setContactsLoading(false);
-      });
+      void loadContacts(controller.signal);
     }
 
     // Both normal opening and the slow-check fallback use this review's owner.
@@ -171,7 +190,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
       onCheckingChange,
       onStarted: id => { if (isCurrent()) onStarted?.(id); },
       onClose: () => { if (isCurrent()) onClose(); },
-      getActiveSession: () => getActiveSession(context),
+      getActiveSession: () => getActiveSession(request(controller.signal)),
       onSwitchedOff: () => { if (isCurrent()) showAlert('Safe Return is not available', `Safe Return is switched off right now, so no timer was set up.\n\n${NEED_HELP_EMERGENCY}`); },
       onModalShouldOpen: openForm,
       onTimeout: () => {
@@ -197,8 +216,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
    * or the recovered receipt of the timer this sheet created).
    */
   async function settleFromRecord(createdId: string | null): Promise<boolean> {
-    if (!owner) return false;
-    const read = await readTimerRecovery({ owner, isCurrent });
+    const read = await readTimerRecovery(request());
     if (!isCurrent()) return true;
     setUnresolved(read.kind === 'unresolved');
     if (read.kind === 'pending') { setPendingTimer(read.session); return true; }
@@ -211,9 +229,9 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
   }
 
   async function checkAgain() {
-    if (rechecking || saving || !owner) return;
+    if (rechecking || saving || !isCurrent()) return;
     setRechecking(true);
-    const read = await readTimerRecovery({ owner, isCurrent });
+    const read = await readTimerRecovery(request());
     if (!isCurrent()) return;
     setRechecking(false);
     setUnresolved(read.kind === 'unresolved');
@@ -243,10 +261,10 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
   }
 
   async function handleStart() {
-    if (startLock.current || rechecking || pendingTimer || !owner || !isCurrent()) return;
-    const remaining = byPlanEnd ? remainingPlanMinutes(timerMinutes.end) : null;
+    if (startLock.current || rechecking || pendingTimer || !isCurrent()) return;
+    const remaining = byPlanEnd && !planEndChanged ? remainingPlanMinutes(timerMinutes.end) : null;
     if (!layoverSessionId && byPlanEnd && !remaining) {
-      Alert.alert('Choose another timer', 'The plan end is outside the available timer range. Select a different check-in time.');
+      Alert.alert('Choose another timer', planEndChanged ? 'The end of this plan has changed. Select a check-in time again.' : 'The plan end is outside the available timer range. Select a different check-in time.');
       return;
     }
     const duration = byPlanEnd ? remaining?.minutes : timerMinutes ?? undefined;
@@ -254,7 +272,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
     setSaving(true);
     let createdId: string | null = null;
     try {
-      const context = { owner, isCurrent };
+      const context = request();
       const shareArea = escalationLevel >= 2 && liveShareEnabled;
       const notifyTrip = Boolean(tripId) && escalationLevel === 3;
       const contacts: SafeReturnContactInput[] = !trustedCircleEnabled ? [] : [
@@ -310,7 +328,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
         // The server's `trusted_contacts_not_saved` warning used to be dropped: the traveller believed the people
         // they chose would be alerted if the timer ran out, and none would be. The sheet has already closed
         // (runHandleStart), so the alert waits out the dismissal — an alert raised mid-dismissal can be lost on iOS.
-        setTimeout(() => owner.isCurrent() && Alert.alert(
+        setTimeout(() => login?.isCurrent() && Alert.alert(
           'Your contacts were NOT saved',
           'Your Safe Return timer is running, but we could not save your trusted contacts. They will not be alerted if you miss your check-in — please add them again.',
         ), 400);
@@ -343,7 +361,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
           keyboardShouldPersistTaps="handled"
         >
           {pendingTimer ? (
-            <SafeReturnPendingReview
+            <SafeReturnPendingReview key={scope}
               session={pendingTimer}
               onStarted={(session) => { if (isCurrent()) { onStarted?.(session.id); onClose(); } }}
               onEnded={() => { if (isCurrent()) setPendingTimer(null); }}
@@ -399,20 +417,22 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
             {planEndMinutes && (
               <Pressable
                 key="plan-ends"
-                style={[styles.chip, byPlanEnd && styles.chipActive]}
+                style={[styles.chip, byPlanEnd && !planEndChanged && styles.chipActive]}
                 accessibilityRole="radio" accessibilityLabel="Until plan ends"
                 accessibilityHint={`About ${planEndMinutes.minutes} minutes. Recalculated when you start.`}
-                accessibilityState={{checked:byPlanEnd,disabled:saving}}
+                accessibilityState={{checked:byPlanEnd && !planEndChanged,disabled:saving}}
                 disabled={saving} onPress={() => setTimerMinutes(planEndMinutes)}
               >
-                <Text style={[styles.chipText, byPlanEnd && styles.chipTextActive]}>
+                <Text style={[styles.chipText, byPlanEnd && !planEndChanged && styles.chipTextActive]}>
                   Until plan ends
                 </Text>
               </Pressable>
             )}
           </View>
 
-          }{/* Escalation level */}
+          }
+          {planEndChanged && !saving ? <Text accessibilityLiveRegion="polite" style={styles.emptyMsg}>The end of this plan has changed. Choose the timer again.</Text> : null}
+          {/* Escalation level */}
           <Text style={styles.sectionLabel}>If I miss the check-in…</Text>
           {ESCALATION_OPTIONS.filter(opt => opt.level !== 3 || tripId).map((opt) => (
             <Pressable

@@ -123,7 +123,7 @@ export interface PlanForConsistency {
   id: string;
   stageId: string | null;
   /** `starts_at` when there is one, else the day. Null when neither. */
-  startsAt: string | null;
+  startsAt: string | null; /** From when to when that can be, where it is not one known moment. */ begins?: { earliest: number; latest: number } | null;
   dayDate: string | null;
   locationName: string | null;
   /** Canonical place identity, when the plan has one. */
@@ -229,7 +229,7 @@ export function checkStageLocality(
           planIds: [p.id], stageId: stage.id,
           detail: "This stage's dates could not be read, so containment is not decidable.",
         });
-      } else if (t < from || t > to) {
+      } else if ((p.begins?.latest ?? t) < from || (p.begins?.earliest ?? t) > to) {
         out.push({
           check: "STAGE_LOCALITY_TIME", verdict: "INCONSISTENT", reason: "PLAN_OUTSIDE_STAGE_INTERVAL",
           planIds: [p.id], stageId: stage.id,

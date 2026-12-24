@@ -1070,8 +1070,16 @@ export interface TripPlanItem {
   sourceType: TripPlanSourceType | 'hidden_gem' | 'hidden_gem_by_submitter';
   sourceId: string | null;
   dayDate: ISODate | null;
+  /** Never read these two with new Date(): lib/planTime.ts knows what they mean. */
   startsAt: ISODate | null;
   endsAt: ISODate | null;
+  /** 'moment' | 'written' | 'day' | 'unsettled', the zone of the hour, the day it stands on, and when it ends where that is settled. An older server sends none of them. */
+  timeKind?: string;
+  timeZone?: string | null;
+  effectiveDay?: string | null;
+  endInstant?: string | null;
+  /** Another member's private item: title, place and source are withheld. */
+  locationWithheld?: boolean;
   locationName: string | null;
   notes: string | null;
   sortOrder: number;

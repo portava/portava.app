@@ -9,7 +9,7 @@ import type { TripPlanItem, TripPlanCategory, TripPlanItemStatus } from '../../t
 import { removePlanItem, updatePlanItem, reorderTimelineStops } from '../../features/trips/planning/tripPlan.ts';
 import { LOCK_LABEL, LOCK_STYLE } from './LockTypeSelector.tsx';
 import { color, space, radius, type as t, dot } from '../../theme/tokens.ts';
-import { isGemPlanSource } from '../../lib/gemPlanSource.ts';
+import { planDay, planTimeText, samePlanSlot } from '../../lib/planTime.ts'; import { isGemPlanSource } from '../../lib/gemPlanSource.ts';
 
 // ── Category / status maps ─────────────────────────────────────────────────────
 
@@ -31,13 +31,6 @@ export const STATUS_STYLE: Record<string, { bg: string; fg: string }> = {
 };
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-
-export function fmtTime(iso: string | null) {
-  if (!iso) return null;
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return null;
-  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-}
 
 export function dayLabel(key: string, tripStartDate: string | null | undefined): string {
   if (key === '__unscheduled__') return 'Unscheduled';
@@ -120,7 +113,7 @@ function PlanItemCard({
   const cat = CAT_STYLE[item.category] ?? CAT_STYLE.other;
   const statusStyle = STATUS_STYLE[item.status] ?? STATUS_STYLE.tentative;
   const canAct = canEdit && (isOwner || item.creatorId === currentUserId);
-  const timeStr = fmtTime(item.startsAt);
+  const timeStr = planTimeText(item);
   const hasWarnings = item.warnings && item.warnings.length > 0;
 
   return (
@@ -224,7 +217,7 @@ function PlanItemCard({
                   </Pressable>
                 )}
 
-                {item.dayDate && (
+                {planDay(item) && (
                   <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onMoveToUnscheduled(item.id); }}>
                     <Clock size={16} color={color.mute} />
                     <Text style={ic.menuItemText}>Move to unscheduled</Text>
@@ -346,7 +339,7 @@ function DraggableItemList({
   const allowed = isOwner && canEdit && !filtered && !saving;
   const sameTime = useCallback((a: number, b: number) => {
     const x = itemMap[order[a]], y = itemMap[order[b]];
-    return !!x && !!y && x.dayDate === y.dayDate && x.startsAt === y.startsAt;
+    return !!x && !!y && samePlanSlot(x, y);
   }, [itemMap, order]);
   const commitReorder = useCallback(async (from: number, to: number) => {
     if (!allowed || moving.current || !mounted.current || from === to || !sameTime(from, to)) return;
@@ -363,7 +356,7 @@ function DraggableItemList({
       const slots = await reorderTimelineStops(tripId, next);
       if (!mounted.current) return;
       onItemsChanged(prev => {
-        const group = prev.filter(row => row.dayDate === itemMap[ids[0]].dayDate && row.startsAt === itemMap[ids[0]].startsAt);
+        const group = prev.filter(row => samePlanSlot(row, itemMap[ids[0]]));
         if (group.length !== ids.length || group.some((row, i) => row.id !== ids[i] ||
             row.sortOrder !== itemMap[row.id].sortOrder || row.tripId !== tripId)) return prev;
         const latest = new Map(group.map(row => [row.id, row]));

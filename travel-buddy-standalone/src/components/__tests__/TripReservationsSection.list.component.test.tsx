@@ -145,4 +145,26 @@ describe('TripReservationsSection — list display', () => {
 
     expect(view.queryByText(/Cancel by/)).toBeNull();
   });
+
+  it('shows the booking code where the server gives one, and says who sees it', async () => {
+    getService().mockResolvedValue([PENDING_RES, { ...CONFIRMED_RES, confirmationRef: null }]);
+    const view = await render(<TripReservationsSection tripId="trip-abc" />);
+    await view.findByText('Hotel Grand');
+    expect(view.getAllByTestId('booking-code').map((node) => node.props.children.join(''))).toEqual(['Confirmation AA-XXXXXX · only you see this']);
+  });
+
+  it.each([
+    ['more', 'There are more reservations on this trip that are not shown to you.'],
+    ['unchecked', 'We could not check whether others have reservations on this trip. Open this page again in a moment.'],
+  ])('says that reservations of others are missing (%s), beside a list and in place of one', async (notShown, text) => {
+    getService().mockResolvedValue(Object.assign([CONFIRMED_RES], { notShown }));
+    const view = await render(<TripReservationsSection tripId="trip-abc" />);
+    await view.findByText('Hotel Grand');
+    expect(view.getByText(text)).toBeTruthy();
+
+    getService().mockResolvedValue(Object.assign([], { notShown }));
+    const empty = await render(<TripReservationsSection tripId="trip-def" />);
+    await empty.findByText(text);
+    expect(empty.queryByText(/No reservations yet/)).toBeNull();
+  });
 });

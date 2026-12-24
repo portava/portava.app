@@ -101,7 +101,7 @@ import { canEditTrip } from "../domain/trips/policies/tripPolicy.js";
 import { sendTripRefusal } from "../domain/trips/contracts/tripReasonCodes.js";
 import { z } from "zod";
 import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess } from "../domain/trips/policies/privateAnchorAccess.js";
-import { planItemAccessFor } from "../server/trips/privateAnchorShares.js";
+import { planItemAccessFor } from "../server/trips/privateAnchorShares.js"; import { withPlanTimes } from "../server/trips/planItemTimes.js"; import { canBegin } from "../domain/trips/services/PlanItemTime.js";
 
 const router = Router();
 const log = logger.child({ mod: "tripFeasibility" });
@@ -356,7 +356,7 @@ router.get("/trips/:tripId/feasibility", asyncHandler(async (req, res) => withRo
   // apart, and §7.4 is not exempt.
   const { data: planData, error: planErr } = await sc
     .from("trip_plan_items")
-    .select("id, stage_id, starts_at, day_date, location_name, place_id, lat, lng, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
+    .select("id, stage_id, category, source_type, source_id, starts_at, ends_at, day_date, location_name, place_id, lat, lng, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
     .eq("trip_id", tripId)
     .is("removed_at", null);
   if (planErr) {
@@ -391,10 +391,10 @@ router.get("/trips/:tripId/feasibility", asyncHandler(async (req, res) => withRo
   }
 
   // census-trips §81: another member's private place has no place or point here, so no distance to it is reported.
-  const shownPlans = withholdDecidedPlanItems((planData ?? []) as any[], await planItemAccessFor(sc, tripId, user.id)); if (!shownPlans) { sendError(res, "degraded_unavailable", "Could not read this trip's plan"); return; } const planRows: PlanForConsistency[] = shownPlans.map((p) => ({
+  const shownPlans = withholdDecidedPlanItems(await withPlanTimes(sc, tripId, (planData ?? []) as any[]), await planItemAccessFor(sc, tripId, user.id)); if (!shownPlans) { sendError(res, "degraded_unavailable", "Could not read this trip's plan"); return; } const planRows: PlanForConsistency[] = shownPlans.map((p) => ({
     id: p.id,
     stageId: p.stage_id ?? null,
-    startsAt: p.starts_at ?? null,
+    startsAt: p.starts_at ?? null, begins: canBegin(p.location_withheld === true && p.plan_time.kind !== "moment" ? { starts_at: p.starts_at, plan_time: { ...p.plan_time, kind: "unsettled", start: null } } : p), // of a withheld hour no more than the plan says
     dayDate: p.day_date ?? null,
     locationName: p.location_name ?? null,
     placeId: p.place_id ?? null,

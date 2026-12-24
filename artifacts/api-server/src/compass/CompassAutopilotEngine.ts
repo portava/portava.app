@@ -25,7 +25,7 @@ import { getWeatherContext, type DailyWeather } from "../lib/weatherCache.js";
 import { tripKernelClient, executeTripCommand, planCommandTypeForPatch } from "../domain/trips/commands/tripKernel.js";
 import { COMPASS_AUTOPILOT_ALGORITHM_VERSION } from "./CompassAlgorithmVersion.js";
 import { recordOpportunityCompletion } from "../domain/trips/services/tripOpportunityMetrics.js";
-import { buildTripCompassPlanProjection } from "../domain/trips/projections/TripCompassPlanProjection.js"; import { buildTripCompassTripSummaryProjection, type TripCompassTripSummary } from "../domain/trips/projections/TripCompassTripSummaryProjection.js"; import { acceptTripProjection, TRIP_PROJECTION_SCHEMA_VERSION } from "../domain/trips/contracts/TripProjectionEnvelope.js"; // CT-02
+import { buildTripCompassPlanProjection } from "../domain/trips/projections/TripCompassPlanProjection.js"; import { planTimesForShift } from "../server/trips/planItemTimes.js"; import { comparable, comparesAsStored, exactly, type ItemTime } from "../domain/trips/services/PlanItemTime.js"; import { buildTripCompassTripSummaryProjection, type TripCompassTripSummary } from "../domain/trips/projections/TripCompassTripSummaryProjection.js"; import { acceptTripProjection, TRIP_PROJECTION_SCHEMA_VERSION } from "../domain/trips/contracts/TripProjectionEnvelope.js"; // CT-02
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -47,7 +47,7 @@ export interface PlanItem {
   lockType: LockType;
   dayDate: string | null;
   startsAt: string | null;
-  endsAt: string | null;
+  endsAt: string | null; /** What the two mean; null when nobody can compare them with others. */ time?: ItemTime | null;
   locationName: string | null;
   lat: number | null;
   lng: number | null;
@@ -149,9 +149,9 @@ export function toPlanItem(r: Record<string, any>): PlanItem {
     category: String(r.category ?? "activity"),
     status: String(r.status ?? "tentative"),
     lockType: (["fixed", "flexible", "optional"].includes(r.lock_type) ? r.lock_type : "flexible") as LockType,
-    dayDate: (r.day_date as string | null) ?? null,
+    dayDate: ((r.plan_time?.day ?? r.day_date) as string | null) ?? null,
     startsAt: (r.starts_at as string | null) ?? null,
-    endsAt: (r.ends_at as string | null) ?? null,
+    endsAt: (r.ends_at as string | null) ?? null, ...(r.plan_time ? { time: comparesAsStored(r) ? r.plan_time : null } : {}),
     locationName: (r.location_name as string | null) ?? null,
     lat: typeof r.lat === "number" ? r.lat : null,
     lng: typeof r.lng === "number" ? r.lng : null,
@@ -182,7 +182,7 @@ export function estimatedTransitMinutes(a: PlanItem, b: PlanItem): number {
 
 function hhmm(iso: string | null): string {
   if (!iso) return "?";
-  const d = new Date(iso);
+  const d = new Date(/T\d\d:\d\d:\d\d$/.test(iso) ? `${iso}Z` : iso); // an hour as it is shown has no offset
   if (Number.isNaN(d.getTime())) return "?";
   return d.toISOString().slice(11, 16);
 }
@@ -339,27 +339,27 @@ export function detectTimingConflicts(items: PlanItem[]): TripIssue[] {
   const issues: TripIssue[] = [];
   const byDay = new Map<string, PlanItem[]>();
   for (const it of items) {
-    if (!it.startsAt) continue;
-    const day = it.dayDate ?? it.startsAt.slice(0, 10);
+    if (!it.startsAt || it.time === null) continue;
+    const day = it.time?.day ?? it.dayDate ?? it.startsAt.slice(0, 10);
     if (!byDay.has(day)) byDay.set(day, []);
     byDay.get(day)!.push(it);
   }
   for (const [, dayItems] of byDay) {
-    const sorted = [...dayItems].sort((a, b) => String(a.startsAt).localeCompare(String(b.startsAt)));
+    const sorted = [...dayItems].sort((a, b) => (a.time?.order ?? Date.parse(a.startsAt!)) - (b.time?.order ?? Date.parse(b.startsAt!)));
     for (let i = 0; i < sorted.length - 1; i++) {
       const a = sorted[i];
       const b = sorted[i + 1];
-      const aEnd = a.endsAt ?? a.startsAt;
-      const aEndMs = Date.parse(String(aEnd));
-      const bStartMs = Date.parse(String(b.startsAt));
-      if (!Number.isFinite(aEndMs) || !Number.isFinite(bStartMs)) continue;
+      const aStart = a.time?.shownStart ?? a.startsAt, bStart = b.time?.shownStart ?? b.startsAt, aEnd = a.endsAt ? a.time?.shownEnd ?? a.endsAt : aStart;
+      const spans = spansOf(a, b);
+      const aEndMs = spans?.[0].end ?? spans?.[0].start, bStartMs = spans?.[1].start;
+      if (aEndMs === undefined || bStartMs === undefined || (a.endsAt && aEndMs === spans![0].start + 60_000 && bStartMs >= aEndMs)) continue; // no hour, not on one scale, or an end nobody can place
       const gapMin = Math.round((bStartMs - aEndMs) / 60_000);
       const neededMin = estimatedTransitMinutes(a, b);
       if (gapMin < neededMin) {
         const overlap = gapMin < 0;
         const reason = overlap
-          ? `"${a.title}" (${hhmm(a.startsAt)}–${hhmm(aEnd)}) overlaps "${b.title}" at ${hhmm(b.startsAt)}.`
-          : `"${a.title}" ends ${hhmm(aEnd)}, "${b.title}" starts ${hhmm(b.startsAt)} — only ${gapMin} min gap but getting there takes about ${neededMin} min.`;
+          ? `"${a.title}" (${hhmm(aStart)}–${hhmm(aEnd)}) overlaps "${b.title}" at ${hhmm(bStart)}.`
+          : `"${a.title}" ends ${hhmm(aEnd)}, "${b.title}" starts ${hhmm(bStart)} — only ${gapMin} min gap but getting there takes about ${neededMin} min.`;
         issues.push({
           type: "timing_conflict",
           severity: overlap ? "high" : "attention",
@@ -565,14 +565,14 @@ export function buildRepairProposals(
       }];
       if (broken.startsAt && broken.dayDate) {
         const sameDay = items
-          .filter((i) => i.id !== broken.id && i.dayDate === broken.dayDate && i.startsAt
-            && Date.parse(String(i.startsAt)) > Date.parse(String(broken.startsAt)))
-          .sort((a, b) => String(a.startsAt).localeCompare(String(b.startsAt)));
-        const successor = sameDay.find((i) => isMovable(i, settings));
+          .filter((i) => i.id !== broken.id && i.dayDate === broken.dayDate && i.startsAt)
+          .map((i) => { const spans = broken.time === null || i.time === null ? null : spansOf(broken, i); return { item: i, gapMs: spans && spans[1].start - spans[0].start }; }) // null: nobody can say how far apart they are
+          .filter((i) => i.gapMs !== null && i.gapMs > 0)
+          .sort((a, b) => a.gapMs! - b.gapMs!);
+        const next = sameDay.find((i) => isMovable(i.item, settings));
+        const successor = next?.item;
         if (successor) {
-          const pullMin = Math.round(
-            (Date.parse(String(successor.startsAt)) - Date.parse(String(broken.startsAt))) / 60_000,
-          );
+          const pullMin = Math.round(next!.gapMs! / 60_000);
           if (pullMin > 15) {
             changes.push({
               itemId: successor.id,
@@ -951,7 +951,7 @@ export async function applyProposal(
     // — the path CI runs. A kernel gate that short-circuited those checks would
     // make them untestable on the only path anyone exercises.
     if (!kernel) { blocked.push(`${c.title}: ${KERNEL_UNAVAILABLE_REASON}`); continue; }
-
+    if (typeof c.after?.startsAt === "string") { const time = await planTimesForShift(kernel, proposal.trip_id, c.itemId, (Date.parse(c.after.startsAt) - Date.parse(String(c.before?.startsAt ?? live.startsAt))) / 60_000); if (!time.ok) { blocked.push(`${c.title}: ${time.message}`); continue; } for (const k of ["startsAt", "endsAt", "dayDate"] as const) { delete patch[APPLYABLE_FIELDS[k]!]; if (k in time.patch) patch[APPLYABLE_FIELDS[k]!] = time.patch[k]; } } // by how much it moves: the stored value moved alone would lose what the hour means
     // Trip Kernel path: one command per changed item — MOVE_PLAN for a time /
     // day change, CONFIRM_PLAN / CANCEL_PLAN / COMPLETE_ACTIVITY / UPDATE_PLAN
     // for a status change (§3.3 names). The actor is the proposal's owner (the
@@ -1060,9 +1060,9 @@ export async function computeHeartbeat(
     total: items.length,
   };
 
-  const upcoming = items
-    .filter((i) => i.startsAt && Date.parse(String(i.startsAt)) > nowMs)
-    .sort((a, b) => String(a.startsAt).localeCompare(String(b.startsAt)))[0] ?? null;
+  const startOf = (i: PlanItem) => exactly(i.time?.start ?? null); // stored digits are no moment: they can be hours away
+  const upcoming = items.filter((i) => (startOf(i) ?? 0) > nowMs)
+    .sort((a, b) => startOf(a)! - startOf(b)!)[0] ?? null;
 
   // "healthy" is only ever claimed over a COMPLETE reading. With a source
   // missing the honest answer is `unknown`, even when everything that WAS read
@@ -1107,3 +1107,6 @@ async function readAutopilotTrip(
   }).accepted) return { trip: null, tripErr: true };
   return { trip: built.projection.trip, tripErr: false };
 }
+
+/** The two items on one scale (PlanItemTime.ts), or null: then nothing is said of the minutes between them. */
+const spansOf = (a: PlanItem, b: PlanItem) => comparable({ starts_at: a.startsAt, ends_at: a.endsAt, plan_time: a.time ?? undefined }, { starts_at: b.startsAt, ends_at: b.endsAt, plan_time: b.time ?? undefined });

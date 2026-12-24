@@ -314,10 +314,16 @@ describe("TR35 — GET /trips/:tripId/lifecycle, ungated, over tables production
     const legWindow = { starts_at: new Date(now.getTime() - 3_600_000).toISOString(), ends_at: new Date(now.getTime() + 3_600_000).toISOString() };
     install(tables({ reservations: [{ id: "s1", trip_id: TRIP_ID, type: "stay", status: "confirmed", ...legWindow }] }));
     assert.equal((await get(`/trips/${TRIP_ID}/lifecycle`, "owner-token")).body.lifecycle, "IN_DESTINATION");
-    install(tables({ reservations: [{ id: "f1", trip_id: TRIP_ID, type: "flight", status: "confirmed", ...legWindow }] }));
+    install(tables({ reservations: [{ id: "f1", trip_id: TRIP_ID, type: "flight", status: "confirmed", ...legWindow, extraction: { type: "flight", startsAt: legWindow.starts_at, endsAt: legWindow.ends_at } }] }));
     const flying = await get(`/trips/${TRIP_ID}/lifecycle`, "owner-token");
     assert.equal(flying.body.lifecycle, "TRAVELING");
     assert.equal(flying.body.evidence.outboundLegId, "f1");
+    const typed = { starts_at: new Date(now.getTime() - 12 * 3_600_000).toISOString(), ends_at: legWindow.ends_at }; // written hours: it can have landed long ago
+    install(tables({ reservations: [{ id: "f1", trip_id: TRIP_ID, type: "flight", status: "confirmed", ...typed, extraction: { type: "flight", startsAt: typed.starts_at.slice(0, 19), endsAt: typed.ends_at.slice(0, 19) } }] }));
+    assert.equal((await get(`/trips/${TRIP_ID}/lifecycle`, "owner-token")).body.lifecycle, "IN_DESTINATION", "nobody knows when it lands");
+    const later = new Date(now.getTime() + 20 * 3_600_000).toISOString(); // it lands at a known time, and its written departure can still be ahead
+    install(tables({ reservations: [{ id: "f1", trip_id: TRIP_ID, type: "flight", status: "confirmed", starts_at: legWindow.starts_at, ends_at: later, extraction: { type: "flight", startsAt: legWindow.starts_at.slice(0, 19), endsAt: later } }] }));
+    assert.equal((await get(`/trips/${TRIP_ID}/lifecycle`, "owner-token")).body.lifecycle, "IN_DESTINATION", "nobody knows whether it has left");
   });
 
   it("a Safe Return NEEDS_HELP makes the trip DISRUPTED for the crew only when its owner asked the crew to be told", async () => {

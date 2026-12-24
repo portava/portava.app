@@ -158,3 +158,24 @@ describe("TR342 — stale is visible", () => {
     assert.equal(bundleStaleness(buildOfflineBundle(input, NOW), NOW + 1000, null).stale, false);
   });
 });
+
+import { itemTime, type TimeKind, type TripZones } from "../domain/trips/services/PlanItemTime.js"; // at the foot so no cited line moves
+describe("the next plan of the bundle", () => {
+  it("chooses the next plan by its exact start, else by the shown hours, and drops none whose hour is uncertain", () => {
+    const BKK: TripZones = { base: "Asia/Bangkok", stages: [] }, two: TripZones = { base: "Asia/Bangkok", stages: [{ zone: "America/Los_Angeles", from: null, to: null }] };
+    const read = (zones: TripZones, ...rows: Array<[string, TimeKind, number]>) => {
+      const plans = rows.map(([id, , h]) => ({ id, title: id, status: "confirmed", dayDate: "2026-09-13", startsAt: T(h), endsAt: null, locationName: id }));
+      const planTimes = new Map(rows.map(([id, kind, h]) => [id, itemTime(kind, { starts_at: T(h), category: "dining", day_date: "2026-09-13" }, zones)] as const));
+      const { contents } = buildOfflineBundle({ ...input, plans, planTimes, commitments: [], reservations: [] }, NOW);
+      assert.deepEqual(contents.plans, plans, "what the hours mean is not in the bundle");
+      return [contents.activePlan?.id, contents.criticalAddresses.map((a) => a.id)];
+    };
+    // 12:00Z is 19:00 in Bangkok: the lunch written for 14:00 is over, though its digits lie ahead.
+    assert.deepEqual(read(BKK, ["lunch", "written", 2], ["show", "written", 9], ["flight", "moment", 1]), ["flight", ["show", "flight"]]);
+    // On two clocks nobody knows whether 14:00 has passed: it stays in the list, and what is ahead by the shown hours comes first.
+    assert.deepEqual(read(two, ["lunch", "written", 2], ["show", "written", 9]), ["show", ["lunch", "show"]]);
+    assert.deepEqual(read(two, ["breakfast", "written", -4], ["lunch", "written", 2]), ["lunch", ["breakfast", "lunch"]], "the last one that may still begin");
+    assert.deepEqual(read(BKK, ["old", "unsettled", -3], ["show", "written", 9]), ["show", ["old", "show"]]);
+    assert.deepEqual(read(BKK, ["old", "unsettled", -40]), [undefined, []], "over on every clock");
+  });
+});

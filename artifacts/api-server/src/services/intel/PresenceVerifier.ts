@@ -47,7 +47,7 @@ import { readCanonicalPlaceVisibility } from "../../lib/places/placeGovernance.j
  * references (media asset id / mission id). Coordinates are consumed inside
  * this module and dropped.
  */
-import { haversineKm } from "../../lib/mapSearch.js";
+import { haversineKm } from "../../lib/mapSearch.js"; import { withPlanTimesOfTrips } from "../../server/trips/planItemTimes.js";
 import { isEvidenceEligible } from "../../lib/media/mediaEvidenceEligibility.js";
 import { verifyMissionNonce, isWellFormedMissionNonceToken } from "../../lib/intelMissionNonce.js";
 import { CLAIM_TYPES, PRESENCE_LEVELS, type PresenceLevel } from "../../lib/intelContracts.js";
@@ -347,19 +347,19 @@ async function checkInteraction(
 
   const { data: stops, error: stopErr } = await sc
     .from("trip_plan_items")
-    .select("starts_at, created_at, creator_id, added_by")
+    .select("id, trip_id, category, source_type, source_id, day_date, starts_at, ends_at, created_at, creator_id, added_by")
     .eq("source_type", "place")
     .eq("source_id", req.subjectId)
     .is("removed_at", null)
     .or(`creator_id.eq.${req.actorId},added_by.eq.${req.actorId}`)
     .limit(SCAN_LIMIT);
   if (stopErr) throw new Error(`trip_plan_items read failed: ${String((stopErr as any).message ?? "")}`);
-  for (const s of (stops as any[]) ?? []) {
+  for (const s of await withPlanTimesOfTrips(sc, (stops as any[]) ?? [])) {
     // Defence in depth: re-check actor ownership in code, not only in the filter.
     if (s?.creator_id !== req.actorId && s?.added_by !== req.actorId) continue;
-    const starts = toMs(s?.starts_at);
-    if (starts != null) {
-      if (Math.abs(starts - captureMs) <= PLAN_STOP_WINDOW_MS) return { held: true, kind: "plan_stop" };
+    // An hour that somebody wrote is a moment only on the clock of the trip: every one that it can be has to lie in the window.
+    if (toMs(s?.starts_at) != null) {
+      if (s.plan_time.start && [s.plan_time.start.earliest, s.plan_time.start.latest].every((ms) => Math.abs(ms - captureMs) <= PLAN_STOP_WINDOW_MS)) return { held: true, kind: "plan_stop" };
       continue;
     }
     const created = toMs(s?.created_at);

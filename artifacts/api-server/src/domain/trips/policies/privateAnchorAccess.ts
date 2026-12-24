@@ -30,7 +30,7 @@
  *
  * PURE. No client, no flag read, no I/O.
  */
-
+import { withoutTypedMark } from "../services/PlanItemTime.js";
 export const PRIVATE_ANCHOR_SHARE_MAX = 50;
 
 export interface AnchorCandidate {
@@ -233,7 +233,7 @@ export function redactWithheldPlanItem<T extends PlanRowLike>(row: T, viewerId?:
   const out: Record<string, unknown> = { ...row }; if ("source_type" in out) out.source_type = NEUTRAL_SOURCE; if (typeof out.category === "string" && !PLAN_CATEGORIES.has(out.category)) out.category = "other"; // what it was made from tells who knows a gem
   for (const k of WITHHELD_LOCATION_FIELDS) if (k in out && !(k === "notes" && viewerId && row.creator_id === viewerId)) out[k] = null;
   if ("title" in out) out.title = WITHHELD_PLAN_TITLE;
-  out.location_withheld = true;
+  out.location_withheld = true; for (const k of ["starts_at", "ends_at"]) if (typeof out[k] === "string") out[k] = withoutTypedMark(out[k]); // only an hour typed over a booking carries it
   return out as T;
 }
 

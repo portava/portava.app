@@ -1259,7 +1259,7 @@ describe("the copy of a gem is judged by every reader of the plan", () => {
     it("the tools of Compass say that the plan could not be checked, and simulate nothing over it", async () => {
       const tools: Record<string, () => Promise<any>> = {
         planItems: () => toolGetCurrentTrip(clientFor(), FRIEND, TRIP), chain: () => toolGetRouteChain(clientFor(), FRIEND, { tripId: TRIP, day: TODAY }),
-        simulation: () => toolSimulatePlan(clientFor(), FRIEND, { tripId: TRIP, kind: "add_plan", title: "Lunch", startsAt: `${TODAY}T09:30:00.000Z`, endsAt: `${TODAY}T10:30:00.000Z` }),
+        simulation: () => toolSimulatePlan(clientFor(), FRIEND, { tripId: TRIP, kind: "add_plan", title: "Lunch", startsAt: `${TODAY}T02:30:00.000Z`, endsAt: `${TODAY}T03:30:00.000Z` }),
         replan: () => toolReplanDay(clientFor(), FRIEND, { tripId: TRIP, day: TODAY }),
       };
       for (const [key, ask] of Object.entries(tools)) {

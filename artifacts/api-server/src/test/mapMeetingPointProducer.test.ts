@@ -279,7 +279,7 @@ describe("meeting_point through the §24 gate", () => {
 function world(over: FakeState = {}): FakeState {
   return {
     trip_members: [{ trip_id: "trip-1", user_id: VIEWER, role: "member", status: "accepted" }],
-    trips: [{ id: "trip-1", owner_id: HOST, status: "planning" }],
+    trips: [{ id: "trip-1", owner_id: HOST, status: "planning", timezone: "UTC" }], trip_stages: [], trip_proposals: [],
     trip_plan_items: [item()],
     meetups: [{ id: "meetup-1", status: "scheduled" }],
     ...over,
@@ -367,7 +367,7 @@ describe("readMeetingPoints — participants only", () => {
         world({
           trip_plan_items: [
             item(),
-            item({ id: "item-2", source_type: null, source_id: null, title: "Manual checkpoint" }),
+            item({ id: "item-2", source_type: "manual", source_id: null, title: "Manual checkpoint" }),
           ],
           meetups: [{ id: "meetup-1", status: "cancelled" }],
         }),
@@ -385,7 +385,7 @@ describe("readMeetingPoints — participants only", () => {
     const r = await readMeetingPoints(
       client(
         world({
-          trip_plan_items: [item(), item({ id: "item-2", source_type: null, source_id: null })],
+          trip_plan_items: [item(), item({ id: "item-2", source_type: "manual", source_id: null })],
           meetups: { error: { message: "meetups down" } },
         }),
       ),
@@ -414,6 +414,13 @@ describe("readMeetingPoints — participants only", () => {
       { bbox: BBOX, now: NOW },
     );
     assert.deepEqual(r, { ok: false, reason: "items_read_failed" });
+  });
+
+  it("an hour west of here that reads as past is still ahead there", async () => {
+    const trips = [{ id: "trip-1", owner_id: HOST, status: "planning", timezone: "America/Los_Angeles" }];
+    const points = async (starts_at: string) => { const r = await readMeetingPoints(client(world({ trips, trip_plan_items: [item({ starts_at })] })), VIEWER, { bbox: BBOX, now: NOW }); assert.ok(r.ok); return r.points.length; };
+    assert.equal(await points("2026-09-04T09:00:00.000Z"), 1, "09:00 in Los Angeles is four hours from now");
+    assert.equal(await points("2026-09-03T09:00:00.000Z"), 0, "CONTROL: yesterday's");
   });
 
   it("expired and private items are counted, never served", async () => {

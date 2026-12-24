@@ -39,7 +39,7 @@ import { liveEnvelope, type TripProjectionEnvelope } from "../contracts/TripProj
 import { ok, unread, type Layer } from "./TripMapProjection.js";
 import { readTripAttention } from "../policies/TripAttentionFilter.js";
 import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess, canSeePlanItemLocation } from "../policies/privateAnchorAccess.js";
-import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js"; import { isEndedMembership } from "../invariants/tripMembership.js";
+import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js"; import { withPlanTimes } from "../../../server/trips/planItemTimes.js"; import { exactly, isUnderWay, type ItemTime } from "../services/PlanItemTime.js"; import { isEndedMembership } from "../invariants/tripMembership.js";
 
 const log = logger.child({ mod: "tripTelegraphProjection" });
 
@@ -96,11 +96,11 @@ export type TelegraphProjectionResult =
   | { ok: false; reason: "TRIP_NOT_FOUND" | "TRIP_AUTH_NOT_CREW" | "TRIP_PROJECTION_UNAVAILABLE"; message: string };
 
 const TRIP_COLUMNS = "id, title, destination_city, destination_country, start_date, end_date, status, version";
-const ms = (iso: string | null | undefined): number | null => {
-  if (!iso) return null;
-  const t = Date.parse(iso);
-  return Number.isFinite(t) ? t : null;
-};
+/*
+ * What is running and what is next go by exact times alone (services/PlanItemTime.ts). An hour that nobody can place,
+ * or that is only the digits somebody typed on another clock, makes an item neither of the two; an item that somebody
+ * marked as in progress is running whatever its hour says.
+ */
 
 export const TELEGRAPH_CONTEXT_READING =
   "§1: the trip context a conversation may consume — the trip, the people in THIS conversation who are on it, " +
@@ -157,7 +157,7 @@ export async function buildTripTelegraphProjection(
 
   const { data: items, error: iErr } = await sc
     .from("trip_plan_items")
-    .select("id, title, category, status, source_type, source_id, starts_at, ends_at, location_name, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
+    .select("id, title, category, status, source_type, source_id, day_date, starts_at, ends_at, location_name, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
     .eq("trip_id", tripId)
     .is("removed_at", null);
   let currentPlan: TelegraphPlanItem | null = null;
@@ -166,20 +166,20 @@ export async function buildTripTelegraphProjection(
     log.warn({ err: iErr.message, tripId }, "telegraph context: plan unreadable — refusing");
     return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The plan could not be read" };
   }
-  const shown = withholdDecidedPlanItems((items ?? []) as any[], await planItemAccessFor(sc, tripId, viewerId)); if (!shown) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The plan could not be read" }; const plan = shown // census-trips §81
+  const shown = withholdDecidedPlanItems(await withPlanTimes(sc, tripId, (items ?? []) as any[]), await planItemAccessFor(sc, tripId, viewerId)); if (!shown) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The plan could not be read" }; const plan = shown // census-trips §81
     .filter((p) => p.status !== "cancelled" && p.status !== "removed")
-    .map((p): TelegraphPlanItem => ({
+    .map((p) => ({ row: p, begins: exactly((p.plan_time as ItemTime).start), item: {
       id: String(p.id), title: p.title ?? null, category: p.category ?? null, status: p.status ?? null,
       startsAt: p.starts_at ?? null, endsAt: p.ends_at ?? null, locationName: p.location_name ?? null,
-    }));
+    } as TelegraphPlanItem }));
   const nowMs = now.getTime();
-  currentPlan = plan.find((p) => p.status === "in_progress")
-    ?? plan.find((p) => { const s = ms(p.startsAt); const e = ms(p.endsAt); return s !== null && s <= nowMs && (e === null || e >= nowMs); })
+  currentPlan = plan.find((p) => p.item.status === "in_progress")?.item
+    ?? plan.find((p) => isUnderWay(p.row, nowMs))?.item
     ?? null;
   nextPlan = plan
-    .filter((p) => p.id !== currentPlan?.id)
-    .filter((p) => { const s = ms(p.startsAt); return s !== null && s > nowMs; })
-    .sort((a, b) => ms(a.startsAt)! - ms(b.startsAt)!)[0] ?? null;
+    .filter((p) => p.item.id !== currentPlan?.id)
+    .filter((p) => p.begins !== null && p.begins > nowMs) // by an exact start
+    .sort((a, b) => a.begins! - b.begins!)[0]?.item ?? null;
 
   // §17.2, soft: `readTripAttention` never throws and says when it could not
   // be consulted. A conversation that cannot be told the mode is told that.

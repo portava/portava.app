@@ -895,7 +895,6 @@
     "POST /trips/:tripId/replay/verify",
     "POST /trips/:tripId/reservations",
     "POST /trips/:tripId/reservations/:id/calendar",
-    "POST /trips/:tripId/reservations/:id/confirm",
     "POST /trips/:tripId/reservations/:id/dismiss",
     "POST /trips/:tripId/reservations/:id/links",
     "POST /trips/:tripId/reservations/import",

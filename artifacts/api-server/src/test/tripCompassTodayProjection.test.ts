@@ -21,7 +21,7 @@ describe("TripCompassTodayProjection strict bounded plan contract", () => {
     const result = await buildTripCompassTodayProjection(client, TRIP, VIEWER, TODAY, { now: new Date(NOW) });
     assert.deepEqual(result, { ok: true, projection: {
       tripId: TRIP, viewerId: VIEWER, dayDate: TODAY,
-      items: [{ id: itemId(0), title: "Today 0", startsAt: `${TODAY}T10:00:00+00:00`, sortOrder: 0 }],
+      items: [{ id: itemId(0), title: "Today 0", startsAt: `${TODAY}T10:00:00+00:00`, hour: "10:00", sortOrder: 0 }],
       itemBasis: "visible_rows_in_capped_read", readLimit: 5,
       generatedAt: new Date(NOW).toISOString(), sourceTripVersion: 7,
       projectionSchemaVersion: TRIP_PROJECTION_SCHEMA_VERSION, freshness: "live",
@@ -31,7 +31,7 @@ describe("TripCompassTodayProjection strict bounded plan contract", () => {
     assert.equal(requests[0]!.url.searchParams.get("id"), `eq.${TRIP}`);
     const reads = requests.filter(({ url }) => isTodayRead(url));
     assert.equal(reads.length, 1);
-    assert.equal(reads[0]!.url.searchParams.get("select"), "id,trip_id,day_date,title,starts_at,source_id,sort_order,status,removed_at,creator_id,location_is_private,privacy_scope");
+    assert.equal(reads[0]!.url.searchParams.get("select"), "id,trip_id,day_date,title,starts_at,ends_at,category,source_type,source_id,sort_order,status,removed_at,creator_id,location_is_private,privacy_scope");
     assert.equal(reads[0]!.url.searchParams.get("trip_id"), `eq.${TRIP}`);
     assert.equal(reads[0]!.url.searchParams.get("day_date"), `eq.${TODAY}`);
     assert.equal(reads[0]!.url.searchParams.get("status"), "neq.cancelled");
@@ -92,8 +92,8 @@ describe("TripCompassTodayProjection strict bounded plan contract", () => {
     const result = await buildTripCompassTodayProjection(clientFor(store).client, TRIP, VIEWER, TODAY);
     assert.ok(result.ok);
     assert.deepEqual(result.projection.items, [
-      { id: itemId(1), title: "Today 1", startsAt: `${TODAY}T01:02:03.123456+05:30`, sortOrder: 2147483647 },
-      { id: itemId(0), title: "", startsAt: null, sortOrder: -2147483648 },
+      { id: itemId(1), title: "Today 1", startsAt: `${TODAY}T01:02:03.123456+05:30`, hour: "19:32", sortOrder: 2147483647 },
+      { id: itemId(0), title: "", startsAt: null, hour: null, sortOrder: -2147483648 },
     ]);
   });
 

@@ -24,7 +24,7 @@ import { liveEnvelope, type TripProjectionEnvelope } from "../contracts/TripProj
 import { buildTripFreedomProjection, type TripFreedomProjection } from "./TripFreedomProjection.js";
 import { callsForHelp, operationalState, type SafetySessionRow } from "./TripSafetyProjection.js"; import { whoLetsOthersSee } from "../../../services/location/locationSharingAllowed.js";
 import { deriveTripHealth, surfacePriority, prioritySwitch, type PrioritySwitch, type DisruptionForHealth, type TripHealth, type RiskForHealth, type RegroupForHealth } from "../services/TripHealth.js";
-import { deriveOperationalPhase, localClock, type PhaseDecision, type PhasePlanItem } from "../services/TripOperationalPhase.js"; import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS } from "../policies/privateAnchorAccess.js"; import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js";
+import { deriveOperationalPhase, localClock, type PhaseDecision, type PhasePlanItem } from "../services/TripOperationalPhase.js"; import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS } from "../policies/privateAnchorAccess.js"; import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js"; import { withPlanTimes } from "../../../server/trips/planItemTimes.js"; import { knownMoments } from "../services/PlanItemTime.js";
 import { recordTripDecision, persistTripDecision, TRIP_ENGINE_VERSIONS } from "../services/TripDecisionLedger.js";
 
 const log = logger.child({ mod: "tripHealthProjection" });
@@ -183,9 +183,9 @@ export async function buildTripHealthProjection(
     log.warn({ err: iErr.message, tripId }, "health: trip_plan_items unreadable — refusing");
     return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The plan could not be read" };
   }
-  const shownItems = withholdDecidedPlanItems((items ?? []) as any[], await planItemAccessFor(sc, tripId, viewerId)); if (!shownItems) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The plan could not be read" }; const planItems: PhasePlanItem[] = shownItems.map((p) => ({ // census-trips §96 (OD-1012-PRIV-5): a plan its scope keeps from the viewer is not their phase's ACTIVE_PLAN — its time slot is the plan's
+  const shownItems = withholdDecidedPlanItems(await withPlanTimes(sc, tripId, (items ?? []) as any[]), await planItemAccessFor(sc, tripId, viewerId)); if (!shownItems) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The plan could not be read" }; const planItems: PhasePlanItem[] = shownItems.map((p) => ({ // census-trips §96 (OD-1012-PRIV-5): a plan its scope keeps from the viewer is not their phase's ACTIVE_PLAN — its time slot is the plan's
     id: String(p.id), category: p.category ?? null, status: p.status ?? null,
-    startsAt: p.starts_at ?? null, endsAt: p.ends_at ?? null, dayDate: p.day_date ?? null,
+    ...knownMoments(p.plan_time), dayDate: p.day_date ?? null,
   }));
 
   // Hop verdicts: the freedom projection's windows/conflicts already encode

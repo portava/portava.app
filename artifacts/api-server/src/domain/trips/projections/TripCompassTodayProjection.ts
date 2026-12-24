@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { liveEnvelope, readTripVersion, type TripProjectionEnvelope } from "../contracts/TripProjectionEnvelope.js";
 import { PLAN_ITEM_PRIVACY_COLUMNS, withholdDecidedPlanItems } from "../policies/privateAnchorAccess.js";
 import { isTripPlanPrivacyScope, type TripPlanPrivacyScope } from "../policies/tripPlanPrivacy.js";
-import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js";
+import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js"; import { withPlanTimes } from "../../../server/trips/planItemTimes.js";
 
 export const COMPASS_TODAY_READ_LIMIT = 5;
 const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -12,7 +12,7 @@ const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1
 export interface CompassTodayPlanItem {
   id: string;
   title: string;
-  startsAt: string | null;
+  startsAt: string | null; /** "HH:MM" on the clock it happens on; null when nobody knows it. */ hour: string | null;
   sortOrder: number;
 }
 
@@ -76,7 +76,7 @@ export async function buildTripCompassTodayProjection(
   try {
     const version = await readTripVersion(sc, tripId).catch(() => null);
     const { data, error } = await sc.from("trip_plan_items")
-      .select("id, trip_id, day_date, title, starts_at, source_id, sort_order, status, removed_at, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
+      .select("id, trip_id, day_date, title, starts_at, ends_at, category, source_type, source_id, sort_order, status, removed_at, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
       .eq("trip_id", tripId)
       .eq("day_date", dayDate)
       .neq("status", "cancelled")
@@ -88,11 +88,11 @@ export async function buildTripCompassTodayProjection(
       || !data.every((row: unknown): row is TodayRow => isTodayRow(row, tripId, dayDate))
       || data.length > COMPASS_TODAY_READ_LIMIT || new Set(data.map((row) => row.id)).size !== data.length) return unavailable;
     const access = await planItemAccessFor(sc, tripId, viewerId);
-    if (access.status !== "ok" || access.selectionUnread !== undefined) return unavailable; const visible = withholdDecidedPlanItems(data, access); if (!visible) return unavailable;
+    if (access.status !== "ok" || access.selectionUnread !== undefined) return unavailable; const visible = withholdDecidedPlanItems(await withPlanTimes(sc, tripId, data), access); if (!visible) return unavailable;
     return { ok: true, projection: {
       ...liveEnvelope(version, opts.now), tripId, viewerId, dayDate,
       items: visible.map((row) => ({
-        id: row.id, title: row.title, startsAt: row.starts_at, sortOrder: row.sort_order,
+        id: row.id, title: row.title, startsAt: row.starts_at, hour: row.plan_time.shownStart?.slice(11, 16) ?? null, sortOrder: row.sort_order,
       })),
       itemBasis: "visible_rows_in_capped_read", readLimit: COMPASS_TODAY_READ_LIMIT,
     } };

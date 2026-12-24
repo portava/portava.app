@@ -18,7 +18,7 @@
  * "no data" instead of an error.
  */
 
-export const READINESS_FLAG = "trip_readiness_enabled"; import { planScopeAdmitsCrew } from "../policies/privateAnchorAccess.js"; // census-trips §96: on this line so no cited line moves
+export const READINESS_FLAG = "trip_readiness_enabled"; import { planScopeAdmitsCrew } from "../policies/privateAnchorAccess.js"; import { withPlanTimes } from "../../../server/trips/planItemTimes.js"; // census-trips §96: on this line so no cited line moves
 
 /** Stored items older than this are lazily recomputed on read. */
 export const READINESS_STALE_MS = 10 * 60 * 1000;
@@ -531,13 +531,13 @@ export async function computeReadiness(sc: any, tripId: string, opts: { stages?:
   // read (the safeSelect docstring's own rule).
   const planRead = await safeSelectOrNull(sc, (c) =>
     c.from("trip_plan_items")
-      .select("id, category, status, day_date, starts_at, privacy_scope")
+      .select("id, category, status, source_type, source_id, day_date, starts_at, ends_at, privacy_scope")
       .eq("trip_id", tripId)
       .is("removed_at", null)
       .neq("status", "cancelled"),
   );
   const planUnavailable = planRead === null;
-  const planItems = (planRead ?? []).filter((p) => planScopeAdmitsCrew(p)); // census-trips §96: readiness is the TRIP's (persisted, served to every member), so it counts only plans the whole crew may see — a private plan's day, stay or transport is not announced to the crew; an unread scope counts for nobody
+  const planItems = (await withPlanTimes(sc, tripId, (planRead ?? []) as any[])).filter((p) => planScopeAdmitsCrew(p)); // census-trips §96: readiness is the TRIP's (persisted, served to every member), so it counts only plans the whole crew may see — a private plan's day, stay or transport is not announced to the crew; an unread scope counts for nobody
 
   // maybeSingle(), so safeSelectOrNull's array shape does not apply: read the
   // error explicitly. `undefined` = not read; `null` = read, and absent.
@@ -563,7 +563,7 @@ export async function computeReadiness(sc: any, tripId: string, opts: { stages?:
     c.from("trip_reservations").select("*").eq("trip_id", tripId),
   );
   const reservationsUnavailable = reservationsRead === null;
-  const reservations = reservationsRead ?? [];
+  const reservations = (reservationsRead ?? []).filter(bookingStands);
   // D11 (swallowed-read inventory, `safeSelect` at :156): safeSelectOrNull,
   // NOT safeSelect — same ruling as trip_reservations above. An unreadable
   // trip_traveler_passports used to come back as [], so `passports.find(...)`
@@ -614,10 +614,9 @@ export async function computeReadiness(sc: any, tripId: string, opts: { stages?:
       for (let i = 0; i < dayCount; i++) {
         const dayStr = new Date(startMs + i * DAY_MS).toISOString().slice(0, 10);
         const covered = planItems.some((p) => {
-          const dd = (p as any).day_date as string | null;
-          if (dd && String(dd).slice(0, 10) === dayStr) return true;
-          const sa = (p as any).starts_at as string | null;
-          return Boolean(sa && String(sa).slice(0, 10) === dayStr);
+          // The day it stands on in the plan. The stored hour can lie on another one: it is the date in UTC, or, of a
+          // booking whose text gave no offset, digits that were taken for one.
+          return p.plan_time.day === dayStr;
         });
         if (!covered) gapDates.push(dayStr);
       }
@@ -929,20 +928,9 @@ export async function computeReadiness(sc: any, tripId: string, opts: { stages?:
     // the category was not measured, which is exactly true and is what keeps
     // it out of the score's denominator (summarizeReadiness). `critical`
     // severity keeps it in criticalItems, so it is surfaced rather than buried.
-    push({
-      userId: null,
-      category: "reservations",
-      status: "unknown",
-      severity: "critical",
-      title: "Reservation deadlines could not be checked",
-      detail: "We could not read this trip's reservations, so we cannot say whether a free-cancellation window is closing.",
-      dueAt: null,
-      actionRef: null,
-      dedupeKey: "reservations:unreadable",
-    });
+    push(DEADLINES_UNREAD);
   }
   for (const r of reservations) {
-    if (String((r as any).status ?? "") === "dismissed") continue;
     const deadlineRaw = (r as any).cancellation_deadline_at as string | null;
     if (!deadlineRaw) continue;
     const deadlineMs = new Date(deadlineRaw).getTime();
@@ -1038,3 +1026,13 @@ export async function computeReadiness(sc: any, tripId: string, opts: { stages?:
 
   return summarizeReadiness(items, computedAt, null, opts.stages ?? null);
 }
+
+/** A booking that was dismissed or cancelled is no stay, no way to travel, and has no deadline. */
+export const bookingStands = (booking: { status?: unknown }): boolean => booking.status !== "dismissed" && booking.status !== "cancelled";
+
+/** `unknown`: the category was not measured, so it is out of the score. `critical`: it is shown and not buried. */
+export const DEADLINES_UNREAD: Omit<ReadinessItem, "computedAt"> = {
+  userId: null, category: "reservations", status: "unknown", severity: "critical", title: "Reservation deadlines could not be checked",
+  detail: "We could not read this trip's reservations, so we cannot say whether a free-cancellation window is closing.",
+  dueAt: null, actionRef: null, dedupeKey: "reservations:unreadable",
+};

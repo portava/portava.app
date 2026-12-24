@@ -12,14 +12,14 @@ import { MediaMoreMenu } from '../MediaMoreMenu.tsx';
 import { blockUser } from '../../../services/blocks.ts';
 import { muteUser } from '../../../services/mutes.ts';
 import { unfollowUser } from '../../../services/follows.ts';
-import { deleteMedia, reportMedia } from '../../../services/mediaInteractions.ts';
+import { deleteMedia, reportMedia, updateMediaVisibility } from '../../../services/mediaInteractions.ts';
 import { MediaStoreProvider, useVisibleMedia } from '../../../stores/mediaStore.ts';
 import { disposeObservedOwnerSession, seedObservedOwnerSession } from '../../../services/__tests__/observedOwnerSessionFixture.ts';
 import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 
 jest.mock('../../../lib/supabase.ts',()=>{const listeners=new Set();return {isSupabaseConfigured:true,supabase:{auth:{listeners,onAuthStateChange:(cb:unknown)=>{listeners.add(cb);return {data:{subscription:{unsubscribe:()=>listeners.delete(cb)}}};}}}};});
 jest.mock('../../../services/blocks.ts', () => ({ ...jest.requireActual('../../../services/blocks.ts'), blockUser: jest.fn() }));
-jest.mock('../../../services/mediaInteractions.ts', () => ({ ...jest.requireActual('../../../services/mediaInteractions.ts'), reportMedia: jest.fn(), deleteMedia: jest.fn() }));
+jest.mock('../../../services/mediaInteractions.ts', () => ({ ...jest.requireActual('../../../services/mediaInteractions.ts'), reportMedia: jest.fn(), deleteMedia: jest.fn(), updateMediaVisibility: jest.fn() }));
 jest.mock('../../../services/mutes.ts', () => ({ ...jest.requireActual('../../../services/mutes.ts'), muteUser: jest.fn() }));
 jest.mock('../../../services/follows.ts', () => ({ ...jest.requireActual('../../../services/follows.ts'), unfollowUser: jest.fn() }));
 // NOTE: intentionally exhaustive — the native safe-area provider is unavailable under jest-expo.
@@ -164,5 +164,52 @@ describe('an owner removes their gem, or deletes their post', () => {
     await gem.press();
     expect(deleteMedia).not.toHaveBeenCalled();
     expect(removed).not.toHaveBeenCalled();
+  });
+});
+
+describe('a report, and who can see a post', () => {
+  const answers = [
+    ['refused', { ok: false, message: 'Too many reports. Please try again later.' }, 'Too many reports. Please try again later.'],
+    ['lost', new Error('TypeError: undefined is not an object'), 'We could not confirm it. Please try again.'],
+  ] as const;
+  const answer = (service: unknown, value: unknown) => value instanceof Error ? jest.mocked(service as jest.Mock).mockReset().mockRejectedValue(value) : jest.mocked(service as jest.Mock).mockReset().mockResolvedValue(value);
+  const said = () => alerts.mock.calls.map(([title, text]) => [title, text]);
+  const reasons = [['Report', 'Spam', 'spam'], ['Report', 'Misleading', 'misinformation'], ['Report', 'Inappropriate', 'nudity'], ['Report', 'Harassment', 'harassment'], ['Wrong place', 'Report wrong place', 'media_does_not_match_place']] as const;
+  async function choose(row: string, button: string, props: object) {
+    await render(<MediaMoreMenu visible mediaId="media-1" creatorId="creator-1" isOwner={false} onItemRemoved={removed} onClose={jest.fn()} {...props} />);
+    await fireEvent.press(screen.getByRole('button', { name: row }));
+    const choice = alerts.mock.calls[0]![2]!.find(option => option.text === button)!;
+    alerts.mockClear();
+    await act(async () => { await choice.onPress!(); });
+  }
+
+  describe.each(reasons)('%s, %s', (row, button, reason) => {
+    it.each(answers)('says that a report that was %s may not have arrived, and keeps the item', async (_how, value, text) => {
+      answer(reportMedia, value);
+      await choose(row, button, { isGems: true, gemId: 'gem-1' });
+      expect(said()).toEqual([['Could not send your report', text]]);
+      expect(removed).not.toHaveBeenCalled();
+    });
+
+    it('says that a report arrived, and sends the id of the gem itself', async () => {
+      answer(reportMedia, { ok: true, data: { ok: true, alreadyReported: false } });
+      await choose(row, button, { isGems: true, gemId: 'gem-1' });
+      expect(said()).toEqual([['Report sent', 'Thank you. We will look at it.']]);
+      expect(jest.mocked(reportMedia).mock.calls).toEqual([['gem-1', reason]]);
+      expect(removed.mock.calls).toEqual(row === 'Wrong place' ? [['media-1']] : []);
+    });
+  });
+
+  it.each<[string, object]>([['a post', {}], ['a post that names a gem', { gemId: 'gem-1' }], ['a gem without an id of its own', { isGems: true }]])('sends the id of the item for %s', async (_what, props) => {
+    answer(reportMedia, { ok: true });
+    await choose('Report', 'Spam', props);
+    expect(jest.mocked(reportMedia).mock.calls).toEqual([['media-1', 'spam']]);
+  });
+
+  it.each(answers)('says so when a change of who can see a post was %s', async (_how, value, text) => {
+    answer(updateMediaVisibility, value);
+    await choose('Change visibility', 'Private', { isOwner: true });
+    expect(jest.mocked(updateMediaVisibility).mock.calls).toEqual([['media-1', 'private']]);
+    expect(said()).toEqual([['Could not change who can see this post', text]]);
   });
 });

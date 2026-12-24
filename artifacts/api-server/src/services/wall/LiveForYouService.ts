@@ -51,7 +51,7 @@ import {
 } from "../../lib/mapProducers/eventContextProducer.js";
 // The canonical trip-plan-item expiry (ends_at, else starts_at + grace), shared
 // with the Map's meeting-point producer for the same reason.
-import { meetingPointExpiryMs } from "../../lib/mapProducers/meetingPointProducer.js";
+
 import { haversineMeters } from "../../lib/protectedLocations.js";
 // The RAB master gate (`rent_buddy_enabled`), re-read inside the buddy producer
 // so a globally disabled product can never be advertised by the strip.
@@ -810,7 +810,7 @@ export async function buildEventStateLiveCandidates(
  *  gets a bounded read (spec §4: personalized strip, never a scan). */
 export const MAX_TRIP_SIGNAL_TRIPS = 20;
 /** Plan items read at once across those trips. */
-const MAX_TRIP_PLAN_ITEMS = 100;
+const MAX_TRIP_PLAN_ITEMS = 400;
 /** How far a milestone may be from the saved stop and still be "near" it. */
 export const TRIP_SIGNAL_NEAR_METERS = 2000;
 /** How far ahead a milestone counts as a live signal. */
@@ -832,7 +832,7 @@ interface TripPlanItemRow {
   source_type?: string | null;
   source_id?: string | null;
   starts_at?: string | null;
-  ends_at?: string | null;
+  ends_at?: string | null; plan_time?: ItemTime;
   lat?: number | null;
   lng?: number | null;
   location_is_private?: boolean | null;
@@ -931,13 +931,13 @@ export async function buildTripSignalLiveCandidates(
 
     // 2) Time-current milestones on exactly those trips.
     const windowStart = new Date(
-      nowMs - EVENT_CAUSE_DEFAULT_DURATION_MINUTES * 60_000,
-    ).toISOString();
-    const windowEnd = new Date(nowMs + TRIP_SIGNAL_UPCOMING_MINUTES * 60_000).toISOString();
+      nowMs - EVENT_CAUSE_DEFAULT_DURATION_MINUTES * 60_000 - 12 * 3_600_000, // a written hour is stored as it was written: up to
+    ).toISOString(); //                                                          12 hours before the moment it means, or 14 after it
+    const windowEnd = new Date(nowMs + TRIP_SIGNAL_UPCOMING_MINUTES * 60_000 + 14 * 3_600_000).toISOString();
     const { data: itemRows, error: itemErr } = await sc
       .from("trip_plan_items")
       .select(
-        "id, trip_id, title, category, status, source_type, source_id, starts_at, ends_at, " +
+        "id, trip_id, title, category, status, source_type, source_id, day_date, starts_at, ends_at, " +
           "lat, lng, location_is_private, removed_at, visibility, privacy_scope",
       )
       .in("trip_id", [...stopsByTrip.keys()])
@@ -950,7 +950,7 @@ export async function buildTripSignalLiveCandidates(
     if (itemErr || !Array.isArray(itemRows)) return [];
 
     const eligible: { row: TripPlanItemRow; phase: EventPhase; minutes: number; expiresMs: number }[] = [];
-    for (const row of itemRows as TripPlanItemRow[]) {
+    for (const row of (await withPlanTimesOfTrips(sc, (itemRows as TripPlanItemRow[]).filter(Boolean))) as TripPlanItemRow[]) {
       if (!row || typeof row.id !== "string" || row.id === "") continue;
       if (row.removed_at != null) continue;
       if (row.status === "cancelled") continue;
@@ -961,11 +961,11 @@ export async function buildTripSignalLiveCandidates(
       // census-trips §90 (TR116): `visibility` is the two-value shadow ("members" for a PRIVATE plan too);
       // the §6.3 scope decides. A plan scoped to its creator, or whose scope was not read, is not a crew signal.
       if (!planScopeAdmitsCrew(row)) continue;
-      const startMs = Date.parse(String(row.starts_at ?? ""));
-      if (Number.isNaN(startMs)) continue;
-      const expiresMs = meetingPointExpiryMs(row);
-      if (expiresMs === null || expiresMs <= nowMs) continue;
+      const startMs = exactly(row.plan_time?.start ?? null);
+      if (startMs === null) continue; // nobody knows when: neither "now" nor "in 20 min"
       const phase: EventPhase = startMs <= nowMs ? "ongoing" : "upcoming";
+      if (phase === "ongoing" && !isUnderWay(row, nowMs)) continue; // over, or nobody knows
+      const expiresMs = onUntil(row) ?? startMs; // without a known end it is said until it begins
       const minutes =
         phase === "ongoing"
           ? Math.round((nowMs - startMs) / 60_000)
@@ -1116,5 +1116,5 @@ export const LIVE_STRIP_EMPTINESS_RULING = "spec §34 / TABLE 5: an unavailable 
 
 // census-media §43 — appended at the tail so no cited line above moves; ESM hoists imports.
 import { postPlaceWithheld } from "../../lib/postSchemas.js";
-import { planScopeAdmitsCrew } from "../../domain/trips/policies/privateAnchorAccess.js"; import { closedGemCopies } from "../../services/hiddenGems/gemPlanItems.js";
+import { planScopeAdmitsCrew } from "../../domain/trips/policies/privateAnchorAccess.js"; import { closedGemCopies } from "../../services/hiddenGems/gemPlanItems.js"; import { withPlanTimesOfTrips } from "../../server/trips/planItemTimes.js"; import { exactly, isUnderWay, onUntil, type ItemTime } from "../../domain/trips/services/PlanItemTime.js";
 import { tripPlaceIdsNaming } from "../../domain/trips/services/TripPlaceCatalogIds.js";

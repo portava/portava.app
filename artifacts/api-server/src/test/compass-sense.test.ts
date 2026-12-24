@@ -205,7 +205,7 @@ function activeTrip(store: Record<string, Row[]>, city: string): void {
   // cancelled | archived), so the fake client matched the production
   // filter while PostgREST would have rejected BOTH with 22P02. The test
   // proved the code matched the fixture and nothing about the database.
-  store.trips = [{ id: "trip-1", owner_id: USER_ID, destination_city: city, status: "active" }];
+  store.trips = [{ id: "trip-1", owner_id: USER_ID, destination_city: city, status: "active", timezone: "UTC" }];
   store.trip_members = [];
 }
 
@@ -498,7 +498,7 @@ describe("Compass Sense", () => {
       feature_flags: [enabledFlag()],
       compass_sense_settings: [senseSettings("active")],
       trip_plan_items: [
-        { id: "pi-1", trip_id: "trip-1", day_date: today, starts_at: hoursFromNow(5), status: "planned", removed_at: null, privacy_scope: "crew" },
+        { id: "pi-1", trip_id: "trip-1", day_date: today, starts_at: hoursFromNow(5), source_type: "manual", category: "activity", status: "planned", removed_at: null, privacy_scope: "crew" },
       ],
       // neutral forecast so the weather evaluator stays silent
       weather_cache: [weatherCacheRow("SenseFreeCity", 45, 1)],
@@ -530,7 +530,7 @@ describe("Compass Sense", () => {
         feature_flags: [enabledFlag()],
         compass_sense_settings: [senseSettings("active")],
         trip_plan_items: [
-          { id: "pi-x", trip_id: "trip-1", day_date: today, starts_at: hoursFromNow(5), status: "planned", removed_at: null, creator_id: "someone-else", location_is_private: false, privacy_scope: scope },
+          { id: "pi-x", trip_id: "trip-1", day_date: today, starts_at: hoursFromNow(5), source_type: "manual", category: "activity", status: "planned", removed_at: null, creator_id: "someone-else", location_is_private: false, privacy_scope: scope },
         ],
         weather_cache: [weatherCacheRow("SenseFreeCity", 45, 1)],
       };
@@ -560,10 +560,10 @@ describe("Compass Sense", () => {
         feature_flags: [enabledFlag()],
         compass_sense_settings: [senseSettings("active")],
         notification_preferences: tz ? [{ user_id: USER_ID, timezone: tz }] : [],
-        trips: [{ id: "trip-tz", owner_id: USER_ID, destination_city: "ShanghaiFreeCity", status: "active" }], // real trip_status label; see activeTrip()
+        trips: [{ id: "trip-tz", owner_id: USER_ID, destination_city: "ShanghaiFreeCity", status: "active", timezone: "UTC" }], // real trip_status label; see activeTrip()
         trip_members: [],
         trip_plan_items: [
-          { id: "pi-tz", trip_id: "trip-tz", day_date: today, starts_at: planStartsAt, status: "planned", removed_at: null, privacy_scope: "crew" },
+          { id: "pi-tz", trip_id: "trip-tz", day_date: today, starts_at: planStartsAt, source_type: "manual", category: "activity", status: "planned", removed_at: null, privacy_scope: "crew" },
         ],
         // neutral forecast so the weather evaluator stays silent
         weather_cache: [weatherCacheRow("ShanghaiFreeCity", 45, 1)],
@@ -590,6 +590,22 @@ describe("Compass Sense", () => {
     const r3 = await runSense(fcNone as any, USER_ID, { nowMs });
     const freeBlockNone = r3.delivered.find((d) => d.type === "free_time_block");
     assert.equal(freeBlockNone, undefined, "free_time_block should NOT fire when no timezone stored (UTC fallback 03:00)");
+  });
+
+  it("a free block is counted from the moments the hours mean, and claimed only when they are all known", async () => {
+    const nowMs = Date.parse("2025-06-15T05:00:00.000Z"); // 12:00 in Bangkok
+    const said = async (hour: string, o: Row = {}, more: Row[] = []) => {
+      const mk = (id: string, starts_at: string, p: Row) => ({ id, trip_id: "trip-1", day_date: "2025-06-15", starts_at, source_type: "manual", category: "dining", status: "planned", removed_at: null, privacy_scope: "crew", ...p });
+      const store: Record<string, Row[]> = { feature_flags: [enabledFlag()], compass_sense_settings: [senseSettings("active")], notification_preferences: [{ user_id: USER_ID, timezone: "Asia/Bangkok" }],
+        trip_plan_items: [mk("pi-1", `2025-06-15T${hour}:00.000Z`, o), ...more.map((m, i) => mk(`pi-m${i}`, `2025-06-15T${m.hour}:00.000Z`, m))], weather_cache: [weatherCacheRow("SenseFreeCity", 45, 1)] };
+      activeTrip(store, "SenseFreeCity"); store.trips![0]!.timezone = "Asia/Bangkok"; clearUserTimezoneCache(USER_ID);
+      return (await runSense(makeFakeClient(store).fakeClient as any, USER_ID, { nowMs })).delivered.filter((d) => d.type === "free_time_block").map((d) => d.body);
+    };
+    assert.deepEqual(await said("19:00"), ["Nothing on your plan for about 7 hours — want ideas nearby?"], "19:00 in Bangkok: its digits are 14 hours away");
+    assert.deepEqual(await said("14:00"), [], "two hours away, not nine");
+    assert.deepEqual(await said("19:00", {}, [{ hour: "15:00", category: "transport" }]), [], "a train whose hour nobody can place can leave before it");
+    assert.deepEqual(await said("19:00", { category: "transport" }), []);
+    assert.deepEqual(await said("19:00", { day_date: null, source_type: "meetup" }, [{ hour: "14:00", day_date: null, source_type: "meetup" }]), [], "a copied meetup has no stored day"); for (const day of ["2025-06-14", "2025-06-16"]) assert.deepEqual(await said("", { day_date: day, starts_at: `${day}T19:00:00.000Z` }), [], `only ${day} has a plan: a day without any claims nothing`);
   });
 
   it("GET /compass/sense/nudges returns the delivered log", async () => {

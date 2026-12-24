@@ -568,6 +568,22 @@ it('keeps both occurrences of 01:30 distinguishable on a linked booking in the d
   expect(screen.getByText('Gate B')).toBeTruthy();
 });
 
+it('shows a linked booking with the hours as they were booked, and says that bookings of others are missing', async () => {
+  const row={id:uid(42),title:'Hotel Azul',status:'confirmed',note:'',start:'2031-05-10T15:00:00Z',end:'2031-05-12T00:00:00Z',
+    shownStart:'2031-05-10T15:00:00',shownEnd:'2031-05-12'};
+  call.mockResolvedValueOnce(ok({links:[row],notShown:'more'})).mockResolvedValueOnce(ok({links:[],notShown:'unchecked'}))
+    .mockResolvedValueOnce(ok({links:[],notShown:null}));
+  await render(<ReservationLinks trip={trip} zone="America/New_York"/>);
+  await fireEvent.press(await screen.findByText('Show bookings linked from other trips'));
+  expect(await screen.findByText('May 10, 03:00 PM – May 12')).toBeTruthy();
+  expect(screen.getByText('There are more linked bookings that are not shown to you.')).toBeTruthy();
+  await fireEvent.press(screen.getByText('Show bookings linked from other trips'));
+  expect(await screen.findByText('We could not check whether others have linked bookings here. Try again in a moment.')).toBeTruthy();
+  expect(screen.queryByText('Hotel Azul · confirmed')).toBeNull();
+  await fireEvent.press(screen.getByText('Show bookings linked from other trips'));
+  expect(await screen.findByText('No linked bookings.')).toBeTruthy();
+});
+
 function bookedPreview() {
   const now=Math.floor(Date.now()/1000);
   return {scope:'private_trail_proposal',version,quote,request,generation:3,revision:1,

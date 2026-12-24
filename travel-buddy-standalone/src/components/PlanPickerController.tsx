@@ -23,7 +23,7 @@ import type { EditableTripRow } from '../features/trips/planning/tripPlan.ts';
 import type { TripPlanCategory, TripPlanLockType } from '../types/models.ts';
 import { useSession } from '../context/SessionContext.tsx';
 import { useRankOutcome, type RankSurface } from '../hooks/useRankOutcome.ts';
-import { DatePickerField } from './DateTimePickerField';
+import { DatePickerField } from './DateTimePickerField'; import { DAY_NEEDED, whenOf } from '../lib/planTime.ts'; import { showMeetupDayTime } from '../lib/meetupTime.ts';
 import { LockTypeSelector } from './itinerary/LockTypeSelector.tsx';
 
 // ── Source descriptor ─────────────────────────────────────────────────────────
@@ -186,9 +186,9 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
     setSelectedTrip(null);
     // Pre-fill date + time from confirmedTime when provided (e.g. confirmed meetup)
     if (src.confirmedTime) {
-      const dt = new Date(src.confirmedTime);
-      setDayDate(dt);
-      setStartsAt(dt);
+      const { day, hour } = whenOf(src.confirmedTime, src.confirmedTime);
+      setDayDate(day);
+      setStartsAt(hour);
     } else {
       setDayDate(null);
       setStartsAt(null);
@@ -223,6 +223,7 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
     if (!source || !selectedTrip || submitting) return;
     const mine = attempt.current, owned = account.current;
     const onScreen = () => mine === attempt.current, sameAccount = () => owned === account.current;
+    if (source.type !== 'meetup' && startsAt && !dayDate) { setError(DAY_NEEDED); return; }
     setError(null);
     setSubmitting(true);
 
@@ -402,6 +403,12 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
                 </View>
               )}
 
+              {/* A meetup goes into the plan at its own time: a day or an hour picked here was never sent. */}
+              {source?.type === 'meetup' ? (
+                <Text style={s.fieldLabel}>
+                  {source.confirmedTime ? `At the meetup's own time: ${showMeetupDayTime(source.confirmedTime)}.` : "At the meetup's own time."}
+                </Text>
+              ) : (<>
               <Text style={s.fieldLabel}>
                 Date <Text style={s.fieldOpt}>(optional)</Text>
               </Text>
@@ -422,6 +429,7 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
                 onClear={() => setStartsAt(null)}
                 placeholder="Pick a time"
               />
+              </>)}
 
               <Text style={s.fieldLabel}>Autopilot handling</Text>
               <LockTypeSelector value={lockType} onChange={setLockType} />

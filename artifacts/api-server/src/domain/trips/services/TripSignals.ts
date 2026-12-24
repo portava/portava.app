@@ -233,7 +233,7 @@ export interface GeoPoint { lat: number; lng: number }
 export interface PulseStage { id: string; startsAt: string | null; endsAt: string | null; anchor: GeoPoint | null }
 export interface PulseSavedIdea { id: string; placeId: string | null; placeType: string | null; name: string; point: GeoPoint | null }
 export interface PulseCommitment { id: string; type: string; startsAt: string | null; requiredArrivalAt: string | null; placeId: string | null; eventId: string | null }
-export interface PulsePlan { id: string; title: string | null; category: string | null; startsAt: string | null; endsAt: string | null; weatherSensitive: boolean; point: GeoPoint | null }
+export interface PulsePlan { id: string; title: string | null; category: string | null; startsAt: string | null; endsAt: string | null; weatherSensitive: boolean; point: GeoPoint | null; /** The days it stands on in the plan; without them those of the two times. */ days?: readonly string[] }
 export interface PulseTransport { id: string; mode: string; state: string; plannedDepartureAt: string | null }
 export interface PulseGoal { type: string; scope: string; status: string }
 
@@ -342,8 +342,8 @@ export function interpretSignal(signal: TripSignal, ctx: PulseContext): { kept: 
       const v = signal.estimate.value as RainArrivingValue;
       const rainy = v.precipMm > 2 || v.weatherCode >= 51;
       if (!rainy) return drop(`forecast for ${v.date} is not rain (${v.precipMm} mm, code ${v.weatherCode})`);
-      const onDate = (at: string | null) => !!at && at.slice(0, 10) === v.date;
-      const plans = ctx.plans.filter((p) => p.weatherSensitive && (onDate(p.startsAt) || onDate(p.endsAt)));
+      const onDate = (p: PulsePlan) => (p.days ?? [p.startsAt?.slice(0, 10), p.endsAt?.slice(0, 10)]).includes(v.date);
+      const plans = ctx.plans.filter((p) => p.weatherSensitive && onDate(p));
       if (plans.length === 0) return drop(`no weather-sensitive plan on ${v.date}`);
       const relevance: PulseRelevance[] = ["stage"];
       if (plans.some((p) => inStage(ctx, p.startsAt))) relevance.push("stage");

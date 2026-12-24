@@ -9,7 +9,7 @@
  */
 import { isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
-import { fetchOwnedApi } from './ownedApiRequest.ts';
+import { fetchOwnedApi } from './ownedApiRequest.ts'; import { isMachineString } from '../lib/errorCopy.ts'; import type { BookingTimes } from '../lib/bookingTime.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -148,6 +148,9 @@ export interface TripReservation {
   cancellationDeadlineAt: string | null;
   status: 'pending_confirm' | 'confirmed' | 'dismissed';
   extractionConfidence: number | null;
+  /** How it was entered ('paste' | 'manual') and the times in the confirmation's own text: what its hours mean (lib/bookingTime.ts). */
+  created_from?: string | null;
+  extraction?: { startsAt?: string | null; endsAt?: string | null; cancellationDeadlineAt?: string | null } | null; /** The zone in which the plan shows it; null when unknown, absent from an older server. */ timeZone?: string | null; /** Where a new start is read. */ tripZones?: BookingTimes['tripZones'];
 }
 
 // ── Readiness / NBA / arrival board ──────────────────────────────────────────
@@ -379,14 +382,15 @@ function readReservation(row:TripReservation & Record<string,unknown>):TripReser
     extractionConfidence:row.extractionConfidence??(typeof row.extraction_confidence==='number'?row.extraction_confidence:null)};
 }
 
-export async function listReservations(tripId: string, status?: string): Promise<TripReservation[] | null> {
+/** `notShown`: bookings of others are missing. "unchecked": the server could not look whether they may be shown. */ export type TripBookings = TripReservation[] & { notShown?: 'more' | 'unchecked' | null };
+export async function listReservations(tripId: string, status?: string): Promise<TripBookings | null> {
   if (!isSupabaseConfigured || !apiBase()) return null;
   try {
     const qs = status ? `?status=${encodeURIComponent(status)}` : '';
     const res = await authedFetch(`${apiBase()}/api/trips/${tripId}/reservations${qs}`);
     if (!res.ok) return null; // 404 feature_disabled or other error → honest null
     const json = await res.json();
-    return (json.reservations ?? []).map(readReservation);
+    return Object.assign((json.reservations ?? []).map(readReservation) as TripReservation[], { notShown: json.notShown ?? null });
   } catch {
     return null;
   }
@@ -418,19 +422,27 @@ export async function importReservations(
   }
 }
 
+/** Refusals of a confirmation whose sentence is written for the person. The server repeats the code where it has none. */
+const CONFIRM_REFUSALS = new Set(['invalid_payload', 'conflict', 'forbidden', 'not_found', 'not_member', 'invalid_state_transition', 'trust_restriction', 'trip_record_read_only', 'degraded_unavailable']);
+
+/** `true`: confirmed. A text: the server refused, and this is its sentence for the person. `false`: anything else. */
 export async function confirmReservation(
   tripId: string,
   reservationId: string,
   addToPlan = false,
-  reviewed?:{version:number;type:TripReservation['type'];title:string;startsAt:string|null;endsAt:string|null},
-): Promise<boolean> {
+  reviewed?:{version:number;type:TripReservation['type'];title:string;startsAt:string|null;endsAt:string|null;/** These are digits, no instants. */written?:Array<'startsAt'|'endsAt'>;/** These were read in the zone of an exact time. */exact?:Array<'startsAt'|'endsAt'>},
+): Promise<boolean | string> {
   if (!isSupabaseConfigured || !apiBase()) return false;
   try {
     const res = await authedFetch(
       `${apiBase()}/api/trips/${tripId}/reservations/${reservationId}/confirm`,
       { method: 'POST', body: JSON.stringify({ addToPlan,reviewed }) },
     );
-    return res.ok;
+    if (res.ok) return true;
+    const no = await res.json().catch(() => null) as { error?: unknown; message?: unknown; reason?: unknown } | null;
+    if (typeof no?.error !== 'string' || !CONFIRM_REFUSALS.has(no.error) || typeof no.message !== 'string') return false;
+    if (no.message === no.error || isMachineString(no.message) || (no.error === 'invalid_payload' && no.reason)) return false; // with a reason: the command's own words
+    return no.message;
   } catch {
     return false;
   }

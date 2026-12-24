@@ -194,7 +194,7 @@ describe('continuous foreground membership', () => {
 
   const edit = {
     id: 'stop', tripId: 'one', viewer: 'a', updatedAt: '2030-01-01T00:00:00Z', title: 'Draft',
-    status: 'tentative', category: 'activity', dayDate: null, startsAt: null, locationName: '', lockType: 'flexible', notes: '',
+    status: 'tentative', category: 'activity', dayDate: null, startsAt: null, locationName: '', lockType: 'flexible', notes: '', time: '',
   } as const;
 
   it('keeps only the draft through an outage until the same viewer retries', async () => {

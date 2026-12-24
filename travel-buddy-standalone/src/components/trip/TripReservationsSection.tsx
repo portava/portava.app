@@ -40,13 +40,14 @@ import {
   importReservations,
   confirmReservation,
   dismissReservation,
-  type TripReservation,
+  type TripBookings, type TripReservation,
 } from '../../services/tripIntel.ts';
 import {uuid} from 'expo-modules-core';
 import {ReservationLinks} from './ReservationLinks.tsx';
 import {ReservationCalendar} from './ReservationCalendar.tsx';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
+import { bookingDraft, bookingDraftNote, bookingTimeText, bookingZone, bookingZoneNote, reviewedTimes, showsDeadline } from '../../lib/bookingTime.ts';
 
 // ── Type icon map ─────────────────────────────────────────────────────────────
 
@@ -70,32 +71,12 @@ function TypeIcon({ type, size = 16 }: { type: string; size?: number }) {
   }
 }
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-function formatTime(iso: string | null): string {
-  if (!iso) return '';
-  try {
-    const d = new Date(iso);
-    return d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-  } catch {
-    return iso;
-  }
-}
-
-function isDeadlineSoon(deadlineIso: string | null): boolean {
-  if (!deadlineIso) return false;
-  try {
-    const diff = new Date(deadlineIso).getTime() - Date.now();
-    return diff > 0 && diff < 48 * 60 * 60 * 1000;
-  } catch {
-    return false;
-  }
-}
-
 // ── Reservation card ──────────────────────────────────────────────────────────
 
-function ReservationCard({ item }: { item: TripReservation }) {
-  'use no memo'; const soon = isDeadlineSoon(item.cancellationDeadlineAt);
+function ReservationCard({ item, zone: tripZone }: { item: TripReservation; zone?: string | null }) {
+  'use no memo'; const zone = bookingZone(item, tripZone);
+  const soon = showsDeadline(item, zone, Date.now());
+  const note = bookingZoneNote(item, zone);
   return (
     <View style={s.card}>
       <View style={s.cardRow}>
@@ -106,21 +87,23 @@ function ReservationCard({ item }: { item: TripReservation }) {
           <Text style={s.cardTitle} numberOfLines={2}>{item.title}</Text>
           {(item.startsAt || item.endsAt) ? (
             <Text style={s.cardTime}>
-              {formatTime(item.startsAt)}
+              {bookingTimeText(item, 'startsAt', zone)}
               {item.startsAt && item.endsAt ? ' → ' : ''}
-              {item.endsAt ? formatTime(item.endsAt) : ''}
+              {bookingTimeText(item, 'endsAt', zone)}
+              {note ? ` · ${note}` : ''}
             </Text>
           ) : null}
           {item.locationName ? (
             <Text style={s.cardLocation} numberOfLines={1}>{item.locationName}</Text>
           ) : null}
+          {item.confirmationRef ? <Text style={s.cardLocation} selectable testID="booking-code">Confirmation {item.confirmationRef} · only you see this</Text> : null}
         </View>
       </View>
       {soon && (
         <View style={s.deadlineChip}>
           <Clock size={11} color={color.warn} />
           <Text style={s.deadlineText}>
-            Cancel by {formatTime(item.cancellationDeadlineAt)}
+            Cancel by {bookingTimeText(item, 'cancellationDeadlineAt', zone)}
           </Text>
         </View>
       )}
@@ -132,6 +115,8 @@ function ReservationCard({ item }: { item: TripReservation }) {
 
 interface DraftRow {
   version?:number;
+  /** The reservation as it was read: what its times mean, and what goes back when they are not touched. */
+  source: TripReservation;
   id: string;
   type: ReservationType;
   title: string;
@@ -145,11 +130,13 @@ interface DraftRow {
 
 function ReviewRow({
   row,
+  zone,
   onConfirm,
   onDismiss,
   onChange,
 }: {
   row: DraftRow;
+  zone?: string | null;
   onConfirm: (id: string, addToPlan: boolean) => void;
   onDismiss: (id: string) => void;
   onChange: (id: string, patch: Partial<Pick<DraftRow, 'type' | 'title' | 'startsAt' | 'endsAt'>>) => void;
@@ -193,7 +180,7 @@ function ReviewRow({
         style={s.reviewInput}
         value={row.title}
         onChangeText={(v) => onChange(row.id, { title: v })}
-        placeholder="Title"
+        placeholder="Title" maxLength={300}
         placeholderTextColor={color.faint}
       />
 
@@ -214,6 +201,8 @@ function ReviewRow({
           placeholderTextColor={color.faint}
         />
       </View>
+
+      <Text style={s.timesNote}>{bookingDraftNote(row.source, bookingZone(row.source, zone), row.startsAt, row)}</Text>
 
       {/* Add to plan toggle */}
       <View style={s.toggleRow}>
@@ -265,11 +254,13 @@ type SheetStep = 'paste' | 'review';
 /** Exported for direct testing — renders the import sheet with a given visible state. */
 export function ImportSheet({
   tripId,
+  zone,
   visible,
   onDismiss,
   onImported,
 }: {
   tripId: string;
+  zone?: string | null;
   visible: boolean;
   onDismiss: () => void;
   onImported: () => void;
@@ -334,11 +325,11 @@ export function ImportSheet({
     setAmbiguous(result.ambiguousReferences??0);
     setRows(
       result.reservations.map((r) => ({
-        id: r.id,version:r.version,
+        id: r.id,version:r.version,source:r,
         type: (RESERVATION_TYPES.includes(r.type as ReservationType) ? r.type : 'other') as ReservationType,
         title: r.title,
-        startsAt: r.startsAt ?? '',
-        endsAt: r.endsAt ?? '',
+        startsAt: bookingDraft(r, 'startsAt', bookingZone(r, zone)),
+        endsAt: bookingDraft(r, 'endsAt', bookingZone(r, zone)),
         dismissed: false,
         confirming: false,
         confirmed: false,
@@ -355,17 +346,17 @@ export function ImportSheet({
     setRows((prev) => prev.map((r) => (r.id === id ? { ...r, confirming: true, error: null } : r)));
     const row=rows.find(r=>r.id===id);
     if(!row)return;
-    const times=[row.startsAt,row.endsAt].map(value=>value.trim()?Date.parse(value):null);
-    if(times.some(t=>t!==null && !Number.isFinite(t)) || !row.title.trim() || (times[0]!=null && times[1]!=null && times[0]>=times[1])){
-      setRows(old=>old.map(r=>r.id===id?{...r,confirming:false,error:'Check the title and the start and end times.'}:r));return;
+    const times=reviewedTimes(row.source,row,bookingZone(row.source,zone));
+    if(!times.ok || !row.title.trim()){
+      const error=times.ok?'Check the title.':times.error;
+      setRows(old=>old.map(r=>r.id===id?{...r,confirming:false,error}:r));return;
     }
-    const iso=(t:number|null|undefined)=>t==null?null:new Date(t).toISOString();
-    const ok = row.version==null ? await confirmReservation(tripId,id,addToPlan) : await confirmReservation(tripId,id,addToPlan,{version:row.version,title:row.title,type:row.type,startsAt:iso(times[0]),endsAt:iso(times[1])});
-    if (ok) {
+    const ok = row.version==null ? await confirmReservation(tripId,id,addToPlan) : await confirmReservation(tripId,id,addToPlan,{version:row.version,title:row.title,type:row.type,startsAt:times.startsAt,endsAt:times.endsAt,...(times.written ? {written:times.written} : {}),...(times.exact ? {exact:times.exact} : {})});
+    if (ok === true) {
       setRows((prev) => prev.map((r) => (r.id === id ? { ...r, confirming: false, confirmed: true } : r)));
       onImported();
     } else {
-      setRows((prev) => prev.map((r) => (r.id === id ? { ...r, confirming: false, error: 'Failed to confirm — try again' } : r)));
+      setRows((prev) => prev.map((r) => (r.id === id ? { ...r, confirming: false, error: ok || 'Failed to confirm — try again' } : r)));
     }
   }
 
@@ -463,6 +454,7 @@ export function ImportSheet({
                   <ReviewRow
                     key={row.id}
                     row={row}
+                    zone={zone}
                     onConfirm={handleConfirm}
                     onDismiss={handleDismiss}
                     onChange={handleRowChange}
@@ -477,10 +469,16 @@ export function ImportSheet({
   );
 }
 
+/** Bookings of others that the server left out. */
+const NOT_SHOWN = {
+  more: 'There are more reservations on this trip that are not shown to you.',
+  unchecked: 'We could not check whether others have reservations on this trip. Open this page again in a moment.',
+} as const;
+
 // ── Main section ──────────────────────────────────────────────────────────────
 
 export function TripReservationsSection({ tripId, zone }: { tripId: string; zone?: string | null }) {
-  const [reservations, setReservations] = useState<TripReservation[] | null>(null);
+  const [reservations, setReservations] = useState<TripBookings | null>(null);
   const [loading, setLoading] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const mountedRef = useRef(true);
@@ -495,7 +493,7 @@ export function TripReservationsSection({ tripId, zone }: { tripId: string; zone
     const result = await listReservations(tripId);
     if (!mountedRef.current) return;
     // Treat null result as feature-flag-off (hidden)
-    setReservations(result as TripReservation[] | null);
+    setReservations(result);
     setLoading(false);
   }, [tripId]);
 
@@ -507,6 +505,7 @@ export function TripReservationsSection({ tripId, zone }: { tripId: string; zone
   const pending = (reservations ?? []).filter((r) => r.status === 'pending_confirm');
   const confirmed = (reservations ?? []).filter((r) => r.status === 'confirmed');
   const hasAny = pending.length > 0 || confirmed.length > 0;
+  const notShown = reservations?.notShown;
 
   return (
     <View style={s.wrap}>
@@ -530,20 +529,20 @@ export function TripReservationsSection({ tripId, zone }: { tripId: string; zone
         </View>
       ) : !hasAny ? (
         <View style={s.empty}>
-          <Text style={s.emptyText}>No reservations yet. Paste a confirmation to get started.</Text>
+          <Text style={s.emptyText}>{notShown ? NOT_SHOWN[notShown] : 'No reservations yet. Paste a confirmation to get started.'}</Text>
         </View>
       ) : (
         <>
           {pending.length > 0 && (
             <View>
               <Text style={s.groupLabel}>Awaiting confirmation</Text>
-              {pending.map((r) => <ReservationCard key={r.id} item={r} />)}
+              {pending.map((r) => <ReservationCard key={r.id} item={r} zone={zone} />)}
             </View>
           )}
           {confirmed.length > 0 && (
             <View>
               <Text style={s.groupLabel}>Confirmed</Text>
-              {confirmed.map((r) => <View key={r.id}><ReservationCard item={r}/>
+              {confirmed.map((r) => <View key={r.id}><ReservationCard item={r} zone={zone}/>
                 {r.canReviewCalendar && r.version != null && <ReservationLinks trip={tripId} reservation={{id:r.id,version:r.version}}/>}
                 {r.canReviewCalendar && <ReservationCalendar key={r.id+'/'+r.version} trip={tripId} reservation={r}/>}
               </View>)}
@@ -552,8 +551,11 @@ export function TripReservationsSection({ tripId, zone }: { tripId: string; zone
         </>
       )}
 
+      {hasAny && notShown ? <Text style={[s.emptyText, { marginTop: space.sm }]}>{NOT_SHOWN[notShown]}</Text> : null}
+
       <ImportSheet
         tripId={tripId}
+        zone={zone}
         visible={importOpen}
         onDismiss={() => setImportOpen(false)}
         onImported={load}
@@ -628,6 +630,7 @@ const s = StyleSheet.create({
   },
   cardTitle: { ...t.bodyStrong, color: color.ink },
   cardTime: { ...t.small, color: color.mute, marginTop: 2 },
+  timesNote: { ...t.small, color: color.mute, marginBottom: space.sm },
   cardLocation: { ...t.stamp, color: color.faint, marginTop: 2 },
 
   deadlineChip: {

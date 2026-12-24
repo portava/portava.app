@@ -34,9 +34,9 @@ type Row = Record<string, any>;
 const NEAR_A = { lat: 48.8600, lng: 2.3600 };
 
 function withStages(tables: Record<string, Row[]>): Record<string, Row[]> {
-  return { ...tables, trip_stages: tables.trip_stages ?? [{ id: "st1", trip_id: TRIP_ID, sequence: 1, starts_at: T("00:00", "12"), ends_at: T("23:59", "15") }] };
+  return { ...tables, trip_stages: tables.trip_stages ?? [{ id: "st1", trip_id: TRIP_ID, sequence: 1, starts_at: T("00:00", "12"), ends_at: T("23:59", "15"), timezone: "Europe/Paris" }] };
 }
-const plan = (id: string, o: Row = {}): Row => ({ id, trip_id: TRIP_ID, title: id, category: "activity", status: "confirmed", starts_at: T("15:00"), ends_at: T("17:00"), day_date: "2026-09-13", plan_scope: "ALL_CREW", lat: NEAR_A.lat, lng: NEAR_A.lng, location_is_private: false, privacy_scope: "crew", removed_at: null, ...o });
+const plan = (id: string, o: Row = {}): Row => ({ id, trip_id: TRIP_ID, title: id, category: "activity", source_type: "opportunity", status: "confirmed", starts_at: T("15:00"), ends_at: T("17:00"), day_date: "2026-09-13", plan_scope: "ALL_CREW", lat: NEAR_A.lat, lng: NEAR_A.lng, location_is_private: false, privacy_scope: "crew", removed_at: null, ...o });
 function fixture(): Record<string, Row[]> {
   const t = base();
   t.trip_plan_items = [plan("Walking tour", { id: "walk" })];
@@ -363,6 +363,17 @@ describe("a Safe Return only the caller knows of never reaches what the crew rea
     assert.match(own.told, /1 safety implication/, "one's own is told to oneself");
     assert.deepEqual(own.stored, none.stored);
     assert.match(JSON.stringify(shared.stored), /1 safety implication/, "a shared one is the crew's to know");
+  });
+
+  it("replan: the caller sees the booking that a change puts at risk; the stored proposal, which the whole crew reads, holds neither its name nor its deadline", async () => {
+    const calls: Row[] = [], tables = day("absent"); tables.trip_reservations[0]!.title = "Ticket of my own"; install(tables, kernelOk(calls));
+    const seen = await post("replan", { day: "2026-09-13" });
+    const told = seen.body.diff.entries.find((e: any) => e.planId === "walk").impact.bookingSideEffects;
+    assert.deepEqual([told.bookingsAtRisk[0].title, told.cancellationDeadline], ["Ticket of my own", T("13:00")], "CONTROL");
+    assert.equal((await post("replan", { day: "2026-09-13", createProposals: true, reviewToken: seen.body.reviewToken })).status, 200);
+    const stored = calls.filter((c) => c.type === "CREATE_PROPOSAL"), text = JSON.stringify(stored);
+    assert.match(text, /"bookingsAtRisk":\[\{"reservationId":"res1","why":/, "CONTROL: it says that a booking is at risk");
+    assert.doesNotMatch(text, /Ticket of my own/); assert.ok(!text.includes(T("13:00")));
   });
 
   it("Compass simulate_plan: the verdict that becomes a rationale is the same with and without the session", async () => {

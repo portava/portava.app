@@ -63,7 +63,7 @@ import { computeWarnings } from "../../../routes/trips.js";
 import { serveMapProjection } from "./tripMapProjection.js"; import { fetchBlockedSet } from "../../../lib/blocks.js"; import { whoLetsOthersSee } from "../../../services/location/locationSharingAllowed.js"; import { callsForHelp } from "../../../domain/trips/projections/TripSafetyProjection.js";
 import { liveEnvelope, readTripVersion } from "../../../domain/trips/contracts/TripProjectionEnvelope.js";
 import { proposalContractPayload } from "../../../domain/trips/contracts/TripProposalContract.js";
-import { buildTripTimeline, withStageLocalTimes, orderByInstant, type TimelineStage } from "../../../domain/trips/projections/TripTimelineProjection.js";
+import { comparesAsStored, exactly, momentIn, overlapScales, storedMs } from "../../../domain/trips/services/PlanItemTime.js"; import { buildTripTimeline, withStageLocalTimes, type TimelineStage } from "../../../domain/trips/projections/TripTimelineProjection.js";
 import { projectTripSafety, type SafetySessionRow } from "../../../domain/trips/projections/TripSafetyProjection.js";
 import { buildTripCompassProjection } from "../../../domain/trips/projections/TripCompassProjection.js";
 import { buildTripTelegraphProjection, TELEGRAPH_PARTICIPANT_CAP } from "../../../domain/trips/projections/TripTelegraphProjection.js";
@@ -72,7 +72,7 @@ import { buildTripRouteChainProjection } from "../../../domain/trips/projections
 import { buildTripHealthProjection } from "../../../domain/trips/projections/TripHealthProjection.js";
 import { buildTripPulseProjection } from "../../../domain/trips/projections/TripPulseProjection.js";
 import { buildTripOpportunityProjection } from "../../../domain/trips/projections/TripOpportunityProjection.js";
-import { loadImpactState } from "../../../domain/trips/services/TripImpactState.js";
+import { loadImpactState } from "../../../domain/trips/services/TripImpactState.js"; import { sideEffectsForCrew } from "../bookingAnswer.js";
 import { previewImpact, CHANGE_KINDS, type ProposedChange } from "../../../domain/trips/services/TripImpactPreview.js";
 import { simulateChange, type ReplanConstraints } from "../../../domain/trips/services/TripReplan.js";
 import { computeReplan, computeMeetingPoint } from "../../../domain/trips/services/TripReplanService.js";
@@ -194,18 +194,18 @@ router.get("/trips/:tripId/timeline", asyncHandler(async (req, res) => {
   }
 
   const warnMap = computeWarnings(rows, tripStartDate, tripEndDate, cancelledMeetupIds);
-  const items = withStageLocalTimes(rows.map((row) => toCamel(row, { warnings: warnMap.get(row.id) ?? [] })), stages, tripTimezone);
-  const timeline = buildTripTimeline(items, { tripStartDate, tripEndDate });
+  const endAt = ({ plan_time: t }: any): string | null => { const at = exactly(t.end) ?? (t.end && t.zone && !t.journey ? momentIn(t.zone, storedMs(t.shownEnd)!) : null); return at === null ? null : new Date(at).toISOString(); }; const shownAt = (row: any): string | null => (row.plan_time.order === null ? null : new Date(row.plan_time.order).toISOString()); const sent = rows.map((row) => toCamel(row, { warnings: warnMap.get(row.id) ?? [] })); const clocks = withStageLocalTimes(rows.map((row, i) => (sent[i].timeZone === null ? { startsAt: null, endsAt: null } : { startsAt: shownAt(row), endsAt: endAt(row) })), stages, tripTimezone); const items = sent.map((item, i) => ({ ...item, local: item.timeZone === null || clocks[i].local.timezone === item.timeZone || shownAt(rows[i]) === null ? clocks[i].local : { ...withStageLocalTimes([{ startsAt: shownAt(rows[i]), endsAt: endAt(rows[i]) }], [], item.timeZone as string)[0].local, reading: "the zone in which the plan shows this item" } })); // a written hour is turned into its moment first; one nobody can place has no local time, and no item has another clock here than in the plan
+  const timeline = buildTripTimeline(rows.map((row, i) => ({ id: row.id as string, dayDate: row.plan_time.day as string | null, item: items[i] })), { tripStartDate, tripEndDate });
 
   // §7.2: a conflict is not silently rendered as a normal itinerary. Plan
   // items that overlap on a day are returned as conflicts AND named on their
   // day, so a renderer that only reads days still sees the mark.
-  const conflicts = detectPlanOverlaps(items.map((i) => ({ id: i.id, dayDate: i.dayDate, startsAt: i.startsAt, endsAt: i.endsAt })));
+  const scales = overlapScales(rows.filter(comparesAsStored) as any[]); const known = new Set(scales.moments.map((i) => i.id)); const conflicts = [...detectPlanOverlaps(scales.moments), ...detectPlanOverlaps(scales.digits).filter((c) => !c.planIds.every((id) => known.has(id)))]; // moments where both are known, digits only between two written hours, on the day each is shown
   for (const c of conflicts) incrementTripMetric("temporal_conflict_total", { kind: c.kind });
   const conflicted = new Set(conflicts.flatMap((c) => c.planIds));
-  // Instant order within a day, stated by the projection (TR424): two items
-  // entered in two zones sort by when they happen, not by how they were typed.
-  const days = timeline.days.map((d) => ({ ...d, items: orderByInstant(d.items), conflictIds: d.items.map((i) => i.id).filter((id) => conflicted.has(id)) }));
+  // Instant order within a day (TR424): readPlanItemsInOrder sorted the rows by
+  // when they happen, not by how they were typed, and the grouping keeps it.
+  const days = timeline.days.map((d) => ({ ...d, items: d.items.map((i) => i.item), conflictIds: d.items.map((i) => i.id).filter((id) => conflicted.has(id)) }));
   // §3.3 AT_RISK, DERIVED rather than stored (§3.1: lifecycle is computed from
   // facts): a plan in a conflict is at risk. §21.1 plan_at_risk_total counts it.
   const atRiskPlanIds = [...conflicted];
@@ -219,7 +219,7 @@ router.get("/trips/:tripId/timeline", asyncHandler(async (req, res) => {
     canEdit: editAllowed === true,
     itemCount: rows.length,
     days,
-    undated: timeline.undated,
+    undated: timeline.undated.map((i) => i.item),
     tripDayCount: timeline.tripDayCount,
     tripTimezone,
     stages,
@@ -564,7 +564,7 @@ router.post("/trips/:tripId/replan", asyncHandler(async (req, res) => {
             payload_json: proposalContractPayload(
               { ...(e.op==="add" ? {replacement_for:e.replacementFor,travelers:e.travelers,plan:{title:e.title,starts_at:e.to?.startsAt,ends_at:e.to?.endsAt}}
                 : {plan_id:e.planId,...(e.op==="move"?{starts_at:e.to?.startsAt,ends_at:e.to?.endsAt,day_date:e.to?.startsAt ? localDayString(r.timezone,new Date(e.to.startsAt)) : null}:{})}),
-                reviewToken,op: e.op, planId: e.planId, title: e.title, from: e.from, to: e.to, reason: e.reason, detail: e.detail, experienceId: e.experienceId, bookingSideEffects: e.impact?.bookingSideEffects ?? null, source: "replan" },
+                reviewToken,op: e.op, planId: e.planId, title: e.title, from: e.from, to: e.to, reason: e.reason, detail: e.detail, experienceId: e.experienceId, bookingSideEffects: e.impact ? sideEffectsForCrew(e.impact.bookingSideEffects) : null, source: "replan" },
               {
                 // §9.4's affected objects, not just the plan: a crew voting on
                 // a move needs to see the booking and the ride that move with

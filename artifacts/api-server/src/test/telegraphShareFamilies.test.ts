@@ -762,3 +762,22 @@ describe("T265 (wave 5) — the place card carries Discovery's live intelligence
     for (const t of RANK_CLAIM_TYPES) assert.notEqual(claimTypeLiveLabelRuling(t), "never", `${t} is ruled never-live and reaches the place card`);
   });
 });
+
+describe("the hour of a shared reservation", () => {
+  it("says when it begins as the plan shows it, without a zone that nobody named, and is not hidden by an arrival before its departure", async () => {
+    const c = makeClient({});
+    const at = async (o: Record<string, unknown>, timezone: string | null = "Asia/Bangkok") => {
+      c._db.trips = [{ id: TRIP_OTHER, owner_id: ALICE, timezone }];
+      Object.assign(c._db.trip_reservations.find((x: any) => x.id === RES_MINE), { created_from: "paste", starts_at: "2031-05-10T17:00:00+00:00", ends_at: "2031-05-10T11:00:00+00:00", extraction: { type: "flight", startsAt: "2031-05-10T17:00", endsAt: "2031-05-10T11:00" }, ...o });
+      const [r] = await resolveShareProjections(c as any, ALICE, THREAD, [{ objectType: "RESERVATION", objectId: RES_MINE } as any]);
+      return r!.available === true ? r!.projection.subtitle : r!.reason;
+    };
+    // Tokyo 17:00, Los Angeles 11:00 of the same day: the hours are on two clocks, and neither is UTC.
+    assert.equal(await at({}), "flight · Tan Son Nhat · 10 May 2031, 17:00");
+    const exact = { starts_at: "2031-05-10T08:00:00+00:00", ends_at: "2031-05-10T18:00:00+00:00", extraction: { type: "flight", startsAt: "2031-05-10T17:00+09:00", endsAt: "2031-05-10T11:00-07:00" } };
+    assert.equal(await at(exact), "flight · Tan Son Nhat · 10 May 2031, 15:00", "on the clock of the trip, as in the plan");
+    assert.equal(await at(exact, null), "flight · Tan Son Nhat · 10 May 2031, 08:00 UTC", "no zone is known: the moment says that it is UTC");
+    assert.equal(await at({ starts_at: "2031-05-10T00:00:00+00:00", ends_at: null, extraction: { type: "stay", startsAt: "2031-05-10" } }), "flight · Tan Son Nhat · 10 May 2031", "a date has no midnight");
+    assert.equal(await at({ starts_at: null, ends_at: null }), "flight · Tan Son Nhat");
+  });
+});

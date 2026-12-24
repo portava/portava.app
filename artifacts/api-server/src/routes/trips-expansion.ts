@@ -11,7 +11,7 @@ import { governDiscoveryPlaces } from "../lib/discoveryPlaceGovernance.js";
 import { isBlockedBetween } from "../lib/blockGuard.js"; import { readBlockExclusions, isExcluded, sendExclusionsUnavailable } from "../lib/exclusionSet.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js";
 import { z } from "zod";
 import crypto from "node:crypto";
-import { getServiceClient } from "../lib/supabase.js"; import { mayListForCrew, readCrewPlaces, sentCopyId, storedCopyIds } from "../services/hiddenGems/gemPlanItems.js";
+import { getServiceClient } from "../lib/supabase.js"; import { withBookingTimes } from "../server/trips/planItemTimes.js"; import { mayListForCrew, readCrewPlaces, sentCopyId, storedCopyIds } from "../services/hiddenGems/gemPlanItems.js";
 import { runTripCloseout } from "../domain/trips/services/TripCloseoutService.js";
 import { logger } from "../lib/logger.js";
 import {
@@ -3194,7 +3194,7 @@ export async function readTripLifecycleFacts(
   now: Date, ownerId: string | null,
 ): Promise<Pick<LifecycleInputs, "confirmedBookings" | "travelLegs" | "completedPlanItems" | "recordedMemories" | "activeDisruptions">> {
   const [reservations, plans, memories, sessions] = await Promise.all([
-    sc.from("trip_reservations").select("id, type, starts_at, ends_at").eq("trip_id", tripId).eq("status", "confirmed"),
+    sc.from("trip_reservations").select("id, type, starts_at, ends_at, extraction, created_from").eq("trip_id", tripId).eq("status", "confirmed"),
     sc.from("trip_plan_items").select("id, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`).eq("trip_id", tripId).eq("status", "done").is("removed_at", null),
     sc.from("passport_memories").select("id").eq("trip_id", tripId),
     sc.from("safe_return_sessions")
@@ -3213,9 +3213,9 @@ export async function readTripLifecycleFacts(
     confirmedBookings: resRows === null ? null : resRows.length,
     // §3.1's TRAVELING and RETURNING are about the journey, so only the two
     // reservation types that ARE a journey count as legs.
-    travelLegs: resRows === null ? null : resRows
-      .filter((r) => r.type === "flight" || r.type === "transport")
-      .map((r) => ({ id: String(r.id), startsAt: r.starts_at ?? null, endsAt: r.ends_at ?? null })),
+    travelLegs: resRows === null ? null : (await withBookingTimes(sc, tripId, resRows
+      .filter((r) => r.type === "flight" || r.type === "transport"))) // one is under way only from when it has surely left until it can have arrived
+      .map((r) => { const { start, end } = r.plan_time, at = (ms?: number) => (ms === undefined ? null : new Date(ms).toISOString()); return { id: String(r.id), startsAt: at(start?.latest), endsAt: r.ends_at ? at(end?.earliest ?? start?.latest) : null }; }),
     completedPlanItems: planRows === null ? null : planRows.length,
     recordedMemories: memoryRows === null ? null : memoryRows.length,
     activeDisruptions: tripSessions === null ? null : tripSessions.filter((s) => {

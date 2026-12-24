@@ -52,7 +52,7 @@ function makeClient(opts: { kernelOn?: boolean; version?: number; operationalOn?
     trip_plan_items: [
       { id: PLAN_ID, trip_id: TRIP_ID, title: "Museum", status: "confirmed", day_date: "2026-09-14", starts_at: new Date(NOW + 3_600_000).toISOString(), ends_at: null, location_name: "MAAT", removed_at: null, privacy_scope: "crew" }, // census-trips §96: a crew-scoped fixture plan (a scope-excluded plan is now dropped, slot included)
     ],
-    trip_reservations: [{ id: "r1", trip_id: TRIP_ID, title: "Hotel", location_name: "Av. da Liberdade 1", starts_at: ago(20), status: "confirmed" }],
+    trip_reservations: [{ id: "r1", trip_id: TRIP_ID, user_id: OWNER_ID, title: "Hotel", location_name: "Av. da Liberdade 1", starts_at: ago(20), status: "confirmed" }],
     trip_commitments: [],
   };
   const kernel: Array<{ p_command: Row }> = [];
@@ -280,5 +280,14 @@ describe("§18 offline — the server's half", () => {
     const edited = { ...issued.bundle, contents: { ...issued.bundle.contents, criticalAddresses: [] } };
     const forged = await call("POST", `/trips/${TRIP_ID}/operations`, "member-token", { operations: [join(2)], bundle: { bundle: edited, signature: issued.signature } });
     assert.equal(forged.body.bundle.verified, false); assert.match(forged.body.bundle.detail, /does not verify/);
+  });
+  it("GET offline-bundle: what is next goes by the exact start of a plan, on the clock of the trip", async () => {
+    for (const [timezone, next] of [["Asia/Bangkok", null], ["UTC", PLAN_ID]] as const) {
+      const c = install(makeClient()); c.db.trips![0]!.timezone = timezone;
+      Object.assign(c.db.trip_plan_items![0]!, { source_type: "meetup", category: "dining", starts_at: ago(-1).slice(0, 19) + "+00:00" }); // the hour somebody wrote: in Bangkok it was six hours ago
+      const r = await call("GET", `/trips/${TRIP_ID}/offline-bundle`, "member-token");
+      assert.deepEqual([r.status, r.body.bundle.contents.activePlan?.id ?? null, r.body.bundle.contents.plans.length], [200, next, 1], timezone);
+      assert.deepEqual(Object.keys(r.body.bundle.contents.plans[0]).sort(), ["dayDate", "endsAt", "id", "locationName", "startsAt", "status", "title"]);
+    }
   });
 });

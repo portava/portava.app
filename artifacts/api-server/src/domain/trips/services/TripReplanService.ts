@@ -5,7 +5,7 @@
  * the projections; writes nothing. Creating the proposals a replan calls
  * for is the route's decision, made only when asked.
  */
-import { loadImpactState } from "./TripImpactState.js";
+import { crewView, loadImpactState } from "./TripImpactState.js";
 import { replanDay, type ReplanConstraints, type ReplanDiff } from "./TripReplan.js";
 import { buildTripFreedomProjection } from "../projections/TripFreedomProjection.js";
 import { buildTripPulseProjection } from "../projections/TripPulseProjection.js";
@@ -24,7 +24,7 @@ export type ReplanResult =
   | { ok: true; day: string; timezone: string; diff: ReplanDiff; sourceTripVersion: number | null; unread: string[] }
   | { ok: false; reason: string; message: string };
 
-export async function computeReplan(sc: any, tripId: string, userId: string, opts: { day?: string | null; constraints?: ReplanConstraints; now?: Date } = {}): Promise<ReplanResult> {
+export async function computeReplan(sc: any, tripId: string, userId: string, opts: { day?: string | null; constraints?: ReplanConstraints; now?: Date; /** The answer is passed on to the crew. */ forCrew?: boolean } = {}): Promise<ReplanResult> {
   const now = opts.now ?? new Date();
   const loaded = await loadImpactState(sc, tripId, { now, viewerId: userId });
   if (!loaded.ok) return { ok: false, reason: loaded.reason, message: loaded.message };
@@ -36,7 +36,7 @@ export async function computeReplan(sc: any, tripId: string, userId: string, opt
   const signals = pulse.ok ? pulse.projection.signals : [];
   const opp = await buildTripOpportunityProjection(sc, tripId, userId, { now, freedom: freedom.projection, pulse: pulse.ok ? pulse.projection : undefined });
   const opportunities = await withoutGems(sc, opp.ok ? opp.projection.windows.flatMap((w) => w.executable) : []); // the plan item the kernel makes of an accepted "add" has no source, and could not close with its gem
-  const st = loaded.state;
+  const st = opts.forCrew ? crewView(loaded.state) : loaded.state;
   const arrivals = new Map(freedom.projection.arrivalEstimates.map(hop => [hop.commitmentId, hop.estimatedArrivalAt]));
   const triggers = evaluateRiskTriggers({
     now: now.getTime(), crewSize: st.crewIds.length || 1, signals,

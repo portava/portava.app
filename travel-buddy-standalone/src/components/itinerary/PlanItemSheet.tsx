@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
 import {
   View, Text, Pressable, Modal, ScrollView, TextInput,
@@ -9,8 +9,8 @@ import {
 } from 'lucide-react-native';
 import type { TripPlanItem, TripPlanItemStatus, TripPlanCategory, TripPlanLockType } from '../../types/models.ts';
 import type { PlanEditBuffer, PlanEditDraft } from '../../features/trips/planning/planEditBuffer.ts';
-import { updatePlanItem, removePlanItem } from '../../features/trips/planning/tripPlan.ts';
-import { isGemPlanSource } from '../../lib/gemPlanSource.ts';
+import { updatePlanItem, removePlanItem, type UpdatePlanItemPayload } from '../../features/trips/planning/tripPlan.ts';
+import { DAY_NEEDED, planDateTimeText, planWhen, planWhenNote, planTimeKey, planWhenPatch } from '../../lib/planTime.ts'; import { planHourZone, type TripZones } from '../../lib/bookingTime.ts'; import { isGemPlanSource } from '../../lib/gemPlanSource.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { DatePickerField } from '../DateTimePickerField';
 import { GlobalPlacePicker } from '../selectors/GlobalPlacePicker.tsx';
@@ -61,35 +61,6 @@ const WARN_LABEL: Record<string, string> = {
 
 const STATUS_OPTIONS: TripPlanItemStatus[] = ['tentative', 'confirmed', 'done', 'cancelled'];
 
-// ── Date helpers ──────────────────────────────────────────────────────────────
-
-/** "YYYY-MM-DD" string from a Date (local timezone) */
-function dateToDayStr(d: Date): string {
-  const y = d.getFullYear();
-  const mo = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${mo}-${day}`;
-}
-
-/** "HH:MM" 24-hour string from a Date */
-function dateToHHMM(d: Date): string {
-  const h = String(d.getHours()).padStart(2, '0');
-  const m = String(d.getMinutes()).padStart(2, '0');
-  return `${h}:${m}`;
-}
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-function fmtDateTime(isoDate: string | null, isoTime: string | null): string | null {
-  const d = isoDate ? new Date(isoDate + 'T00:00:00') : null;
-  if (!d || isNaN(d.getTime())) return null;
-  const datePart = d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
-  if (!isoTime) return datePart;
-  const t = new Date(isoTime);
-  if (isNaN(t.getTime())) return datePart;
-  return `${datePart}, ${t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-}
-
 // ── Category options ──────────────────────────────────────────────────────────
 
 const CAT_OPTIONS: { value: TripPlanCategory; label: string }[] = [
@@ -105,9 +76,9 @@ const CAT_OPTIONS: { value: TripPlanCategory; label: string }[] = [
 // ── Edit form ─────────────────────────────────────────────────────────────────
 
 function EditForm({
-  item, tripId, onSaved, onCancel, editBuffer, savingStop, resume, viewer, onReloadRevision,
+  item: shown, mine, tripId, tripZones, onSaved, onCancel, editBuffer, savingStop, resume, viewer, onReloadRevision,
 }: {
-  item: TripPlanItem;
+  item: TripPlanItem; /** The viewer added it. */ mine: boolean; tripZones?: TripZones | null;
   tripId: string;
   editBuffer?: PlanEditBuffer;
   savingStop?: React.MutableRefObject<Pick<PlanEditDraft, 'id' | 'tripId' | 'viewer' | 'updatedAt'> | null>;
@@ -117,15 +88,14 @@ function EditForm({
   onSaved: (updated: TripPlanItem) => void;
   onCancel: () => void;
 }) {
+  const [item] = useState(shown); // as the form was opened with it: the plan can be read again below it
+  const [sent] = useState(() => new Set<string>()); // what a save that failed, or was not answered, may still have changed
   const [title, setTitle] = useState(resume?.title ?? item.title);
   const [category, setCategory] = useState<TripPlanCategory>(resume?.category ?? item.category);
   const [catPickerOpen, setCatPickerOpen] = useState(false);
-  const [dayDate, setDayDate] = useState<Date | null>(
-    resume ? resume.dayDate : item.dayDate ? new Date(item.dayDate + 'T00:00:00') : null,
-  );
-  const [startsAt, setStartsAt] = useState<Date | null>(
-    resume ? resume.startsAt : item.startsAt ? new Date(item.startsAt) : null,
-  );
+  const [opened] = useState(() => planWhen(item));
+  const [dayDate, setDayDate] = useState<Date | null>(resume ? resume.dayDate : opened.day);
+  const [startsAt, setStartsAt] = useState<Date | null>(resume ? resume.startsAt : opened.hour);
   const [locationName, setLocationName] = useState(resume?.locationName ?? item.locationName ?? '');
   const [locationPickerOpen, setLocationPickerOpen] = useState(false);
   const [status, setStatus] = useState<TripPlanItemStatus>(resume?.status ?? item.status);
@@ -150,30 +120,35 @@ function EditForm({
     // A write in progress may have succeeded even if its reply is lost.
     editBuffer.current = submitting || !viewer || !item.updatedAt ? null : {
       id: item.id, tripId, viewer, updatedAt: item.updatedAt, title, category,
-      dayDate, startsAt, locationName, status, lockType, notes,
+      dayDate, startsAt, locationName, status, lockType, notes, time: planTimeKey(item),
     };
-  }, [editBuffer, submitting, viewer, item.id, item.updatedAt, tripId, title, category,
+  }, [editBuffer, submitting, viewer, item, tripId, title, category,
       dayDate, startsAt, locationName, status, lockType, notes]);
 
   const selectedCat = CAT_OPTIONS.find((c) => c.value === category) ?? CAT_OPTIONS[0];
+  const when = { day: dayDate, hour: startsAt }, read = planHourZone(when, tripZones), whenNote = planWhenNote(item, opened, when, read);
 
   const handleSave = async () => {
     if (submitting || onReloadRevision) return;
     if (!title.trim()) { setErr('Title is required'); return; }
+    if (startsAt && !dayDate) { setErr(DAY_NEEDED); return; }
+    // Only what the person changed, or sent before: anything else may be older than what the server holds, or not theirs to state.
+    // "Private plan" and an empty place are shown instead of what is withheld: they are never sent back as a choice.
+    const withheld = (field: string) => item.locationWithheld === true && (field === 'title' || field === 'locationName' || (field === 'notes' && !mine));
+    const patch: UpdatePlanItemPayload = planWhenPatch(item, opened, when, read, sent.has('dayDate'));
+    const put = <K extends keyof UpdatePlanItemPayload>(field: K, now: UpdatePlanItemPayload[K], was: UpdatePlanItemPayload[K]) => { if (now !== was || (sent.has(field) && !withheld(field))) patch[field] = now; };
+    put('title', title.trim(), item.title.trim());
+    put('category', category, item.category);
+    put('locationName', locationName.trim() || null, item.locationName?.trim() || null);
+    put('status', status, item.status);
+    put('lockType', lockType, item.lockType ?? 'flexible');
+    put('notes', notes.trim() || null, item.notes?.trim() || null);
+    if (Object.keys(patch).length === 0) { onCancel(); return; }
+    Object.keys(patch).forEach((field) => sent.add(field));
     setErr('');
     setSubmitting(true);
     try {
-      const dateStr = dayDate ? dateToDayStr(dayDate) : null;
-      const updated = await updatePlanItem(tripId, item.id, {
-        title: title.trim(),
-        category,
-        dayDate: dateStr,
-        startsAt: dateStr && startsAt ? `${dateStr}T${dateToHHMM(startsAt)}:00` : null,
-        locationName: locationName.trim() || null,
-        status,
-        lockType,
-        notes: notes.trim() || null,
-      });
+      const updated = await updatePlanItem(tripId, item.id, patch);
       if (mounted.current) onSaved(updated);
     } catch (e: any) {
       setErr(e.message ?? 'Could not save');
@@ -241,6 +216,7 @@ function EditForm({
         onClear={() => setStartsAt(null)}
         placeholder="Pick a time"
       />
+      {whenNote ? <Text style={ef.opt}>{whenNote}</Text> : null}
 
       <Text style={ef.label}>Location <Text style={ef.opt}>(optional)</Text></Text>
       <Pressable style={[ef.input, ef.locationRow]} onPress={() => setLocationPickerOpen(true)}>
@@ -306,8 +282,10 @@ export interface PlanItemSheetProps {
   canEdit?: boolean;
   /** When true, the sheet opens directly in edit mode (e.g. from the "Edit" context menu action). */
   startInEditMode?: boolean;
-  onClose: () => void;
-  onUpdated: (updated: TripPlanItem) => void;
+  /** `removing`: the sheet is closed while this item is being removed, so nothing more is to be offered for it. */
+  onClose: (removing?: boolean) => void;
+  onUpdated: (updated: TripPlanItem) => void; /** The zones of the trip as its plan was sent, for the hour of an event: the form says in which one it is read. */ tripZones?: TripZones | null;
+  /** The item is gone. Whoever shows the sheet closes it here: onClose is not called as well. */
   onRemoved: (id: string) => void;
   /** Called when the user taps "Set up Safe Return" from this plan item detail view. */
   onSetupSafeReturn?: (item: TripPlanItem) => void;
@@ -315,10 +293,10 @@ export interface PlanItemSheetProps {
 
 export function PlanItemSheet({
   item, tripId, currentUserId, isOwner, canEdit = true, startInEditMode,
-  onClose: close, onUpdated, onRemoved, onSetupSafeReturn, editBuffer, savingStop, resume, onDiscard, onReloadRevision,
+  onClose, onUpdated, onRemoved, onSetupSafeReturn, tripZones, editBuffer, savingStop, resume, onDiscard, onReloadRevision,
 }: PlanItemSheetProps) {
-  const onClose = () => { onDiscard?.(); close(); };
   const [editing, setEditing] = useState(false);
+  const removing = useRef<string | null>(null);
 
   // Enter edit mode automatically when the prop flips (e.g. context menu "Edit" tapped)
   useEffect(() => {
@@ -331,19 +309,23 @@ export function PlanItemSheet({
   const canAct = canEdit && (isOwner || item.creatorId === currentUserId);
   const cat = CAT_COLOR[item.category] ?? CAT_COLOR.other;
   const st  = STATUS_COLOR[item.status] ?? STATUS_COLOR.tentative;
-  const dateTimeStr = fmtDateTime(item.dayDate, item.startsAt);
+  const dateTimeStr = planDateTimeText(item);
 
+  const close = () => { onDiscard?.(); onClose(removing.current === item.id); };
   const handleRemove = () => {
     Alert.alert('Remove item', 'Remove this item from the trip plan?', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Remove', style: 'destructive', onPress: async () => {
+          removing.current = item.id;
           try {
             await removePlanItem(tripId, item.id);
+            onDiscard?.();
             onRemoved(item.id);
-            onClose();
           } catch (e: any) {
             Alert.alert('Error', e.message ?? 'Could not remove item');
+          } finally {
+            if (removing.current === item.id) removing.current = null;
           }
         },
       },
@@ -351,15 +333,15 @@ export function PlanItemSheet({
   };
 
   return (
-    <Modal visible animationType="slide" transparent onRequestClose={onClose}>
+    <Modal visible animationType="slide" transparent onRequestClose={close}>
       <KeyboardSafeScrollView style={{ justifyContent: 'flex-end' }}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <Pressable style={StyleSheet.absoluteFill} onPress={close} />
         <View style={sh.sheet}>
           <View style={sh.handle} />
 
           {/* Header */}
           <View style={sh.header}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close plan item" onPress={onClose} hitSlop={8} style={sh.closeBtn}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close plan item" onPress={close} hitSlop={8} style={sh.closeBtn}>
               <X size={20} color={color.mute} />
             </Pressable>
             {canAct && !editing && (
@@ -389,7 +371,7 @@ export function PlanItemSheet({
                 editBuffer={editBuffer}
                 resume={resume}
                 viewer={currentUserId}
-                item={item}
+                item={item} mine={item.creatorId === currentUserId} tripZones={tripZones}
                 tripId={tripId}
                 onSaved={(updated) => { onDiscard?.(); setEditing(false); onUpdated(updated); }}
                 onCancel={() => { onDiscard?.(); setEditing(false); }}
@@ -477,7 +459,7 @@ export function PlanItemSheet({
                     accessibilityRole="button"
                     onPress={() => {
                       // The page opens once the sheet is gone: under a sheet that is still closing it takes no touch.
-                      closeThenNavigate(onClose, `/gems/${encodeURIComponent(item.sourceId!)}?tripId=${encodeURIComponent(tripId)}`);
+                      closeThenNavigate(close, `/gems/${encodeURIComponent(item.sourceId!)}?tripId=${encodeURIComponent(tripId)}`);
                     }}
                   >
                     <Gem size={14} color={color.deep} />
@@ -518,7 +500,7 @@ export function PlanItemSheet({
                 {onSetupSafeReturn && (
                   <Pressable
                     style={sh.safeReturnBtn}
-                    onPress={() => { onClose(); onSetupSafeReturn(item); }}
+                    onPress={() => { close(); onSetupSafeReturn(item); }}
                   >
                     <Shield size={14} color={color.deep} />
                     <Text style={sh.safeReturnBtnText}>Set up Safe Return for this activity</Text>

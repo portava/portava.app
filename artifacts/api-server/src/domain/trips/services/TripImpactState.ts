@@ -9,7 +9,7 @@ import { tripOperationalProjectionsGate, refusalForGate } from "../policies/trip
 import { projectTripSafety, type SafetySessionRow } from "../projections/TripSafetyProjection.js"; import { whoLetsOthersSee } from "../../../services/location/locationSharingAllowed.js";
 import type { ImpactState, StatePlan, StateReservation, StateTransport, StateCommitment } from "./TripImpactPreview.js";
 import { withholdDecidedPlanItems, planScopeAdmitsCrew, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess } from "../policies/privateAnchorAccess.js";
-import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js";
+import { withBookingTimes, withPlanTimes } from "../../../server/trips/planItemTimes.js"; import { isUnsettledBooking, openBookings } from "../../../server/trips/bookingAnswer.js"; import { knownMoments } from "./PlanItemTime.js"; import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js";
 
 export type ImpactStateResult =
   | { ok: true; state: ImpactState; sourceTripVersion: number | null; unread: string[] }
@@ -34,7 +34,7 @@ export async function loadImpactState(sc: any, tripId: string, opts: { now?: Dat
   const accepted = members.filter(m => (m.status == null || m.status === "accepted") && m.permissions?.access !== "retained_record_only");
   const implicitOwner = ownerId && !members.some(m => m.user_id === ownerId) ? [ownerId] : [];
   const crewIds = [...new Set([...implicitOwner, ...accepted.map(m => String(m.user_id))])];
-  const shownPlans = withholdDecidedPlanItems(await read("trip_plan_items", sc.from("trip_plan_items").select("id, title, source_type, source_id, status, starts_at, ends_at, day_date, plan_scope, subgroup_id, lat, lng, location_is_private, place_id, location_name, creator_id, privacy_scope").eq("trip_id", tripId).is("removed_at", null)), opts.viewerId ? await planItemAccessFor(sc, tripId, opts.viewerId) : ownerOnlyAccess("")); if (!shownPlans) unread.push("trip_plan_items"); const planRows = shownPlans ?? []; // census-trips §81
+  const shownPlans = withholdDecidedPlanItems(await withPlanTimes(sc, tripId, await read("trip_plan_items", sc.from("trip_plan_items").select("id, title, category, source_type, source_id, status, starts_at, ends_at, day_date, plan_scope, subgroup_id, lat, lng, location_is_private, place_id, location_name, creator_id, privacy_scope").eq("trip_id", tripId).is("removed_at", null))), opts.viewerId ? await planItemAccessFor(sc, tripId, opts.viewerId) : ownerOnlyAccess("")); if (!shownPlans) unread.push("trip_plan_items"); const planRows = shownPlans ?? []; // census-trips §81
   const attendance = await read("trip_plan_participants", sc.from("trip_plan_participants").select("plan_id, user_id, attendance_state").in("plan_id", planRows.map((p) => String(p.id))));
   const going = new Map<string, string[]>();
   for (const a of attendance) {
@@ -58,14 +58,14 @@ export async function loadImpactState(sc: any, tripId: string, opts: { now?: Dat
     return named ?? (scope === "all_crew" ? crewIds : []);
   }
   const plans: StatePlan[] = planRows.map((p) => ({
-    id: String(p.id), title: p.title ?? null, status: p.status ?? null, startsAt: p.starts_at ?? null, endsAt: p.ends_at ?? null, dayDate: p.day_date ?? null,
+    id: String(p.id), title: p.title ?? null, status: p.status ?? null, ...knownMoments(p.plan_time), dayDate: p.day_date ?? null,
     participantIds: planTravelers(p),
     crewVisible: planScopeAdmitsCrew(p) && p.location_is_private === false,
     planScope: p.plan_scope ?? null, confirmed: p.status === "confirmed" || p.status === "in_progress",
   }));
-  const reservationRows = await read("trip_reservations", sc.from("trip_reservations").select("id, title, type, status, starts_at, ends_at, cancellation_deadline_at, user_id").eq("trip_id", tripId));
+  const bookings = await openBookings(sc, opts.viewerId ?? "", await read("trip_reservations", sc.from("trip_reservations").select("id, title, type, status, starts_at, ends_at, extraction, created_from, cancellation_deadline_at, user_id").eq("trip_id", tripId))); if (bookings.notShown === "unchecked") unread.push("trip_reservations"); const reservationRows = await withBookingTimes(sc, tripId, bookings.open);
   const reservations: StateReservation[] = reservationRows.map((r) => ({
-    id: String(r.id), title: r.title ?? null, type: r.type ?? null, status: r.status ?? null, startsAt: r.starts_at ?? null, endsAt: r.ends_at ?? null,
+    id: String(r.id), title: r.title ?? null, type: r.type ?? null, status: r.status ?? null, ...knownMoments(r.plan_time),
     cancellationDeadlineAt: r.cancellation_deadline_at ?? null,
     // trip_reservations carries no price: the cost is unknown, not zero (§15.3)
     costMinor: null, currency: null, planId: null, participantIds: r.user_id ? [String(r.user_id)] : crewIds,
@@ -81,7 +81,7 @@ export async function loadImpactState(sc: any, tripId: string, opts: { now?: Dat
   const letOthersSee = await whoLetsOthersSee(sc, crewIds); if (!letOthersSee) unread.push("location_preferences"); const { safeReturnActiveFor, safeReturnKnownOnlyTo } = safeReturnFor(tripId, opts.viewerId ?? "", crewIds, sessions as SafetySessionRow[], await read("trip_crew_location_preferences", sc.from("trip_crew_location_preferences").select("user_id, share_safe_return_status").eq("trip_id", tripId)), letOthersSee ?? new Set(), now);
   return {
     ok: true, unread, sourceTripVersion: typeof (trip as any).version === "number" ? (trip as any).version : null,
-    state: { plans, reservations, transport, commitments, safeReturnActiveFor, safeReturnKnownOnlyTo, crewIds, timezone: typeof trip.timezone === "string" ? trip.timezone : null },
+    state: { plans, reservations, reservationsIncomplete: bookings.notShown !== null || unread.includes("trip_reservations"), transport, commitments, safeReturnActiveFor, safeReturnKnownOnlyTo, crewIds, timezone: typeof trip.timezone === "string" ? trip.timezone : null },
   };
 }
 
@@ -104,5 +104,5 @@ import { liveEnvelope } from "../contracts/TripProjectionEnvelope.js";
 /** The state as every crew member may know it, for an answer that can end up in front of the crew. */
 export function crewView(state: ImpactState): ImpactState {
   const onlyReader = state.safeReturnKnownOnlyTo ?? [];
-  return { ...state, safeReturnActiveFor: state.safeReturnActiveFor.filter((id) => !onlyReader.includes(id)), safeReturnKnownOnlyTo: [] };
+  return { ...state, reservations: state.reservations.filter((r) => !isUnsettledBooking(r)), safeReturnActiveFor: state.safeReturnActiveFor.filter((id) => !onlyReader.includes(id)), safeReturnKnownOnlyTo: [] };
 }

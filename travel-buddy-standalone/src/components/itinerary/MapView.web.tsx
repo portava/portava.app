@@ -8,6 +8,7 @@ import React from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet, ActivityIndicator } from 'react-native';
 import { MapPin, Navigation } from 'lucide-react-native';
 import type { TripPlanItem, TripPlanCategory } from '../../types/models.ts';
+import { filterByDay } from '../../utils/planUtils.ts';
 import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
 
 export interface MapViewProps {
@@ -28,7 +29,7 @@ const CAT_PIN: Record<TripPlanCategory, string> = {
 };
 
 export function ItineraryMapView({ items, onItemPress, selectedDay, loading }: MapViewProps) {
-  const filtered = selectedDay === 'all' ? items : items.filter((i) => i.dayDate === selectedDay);
+  const filtered = filterByDay(items, selectedDay);
 
   if (loading) {
     return (

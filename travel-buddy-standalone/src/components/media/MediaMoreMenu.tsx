@@ -224,20 +224,20 @@ export function MediaMoreMenu({
   }, [creatorId, mediaId, onClose, onItemRemoved]);
 
   const handleReport = useCallback(() => {
-    onClose();
-    if (!mediaId) return;
+    onClose(); const id = isGems ? gemId ?? mediaId : mediaId;
+    if (!mediaId || !id) return;
     Alert.alert(
       'Report this content',
       'Select a reason:',
       [
-        { text: 'Spam', onPress: forThisAccount(() => reportMedia(mediaId, 'spam')) },
-        { text: 'Misleading', onPress: forThisAccount(() => reportMedia(mediaId, 'misinformation')) },
-        { text: 'Inappropriate', onPress: forThisAccount(() => reportMedia(mediaId, 'nudity')) },
-        { text: 'Harassment', onPress: forThisAccount(() => reportMedia(mediaId, 'harassment')) },
+        { text: 'Spam', onPress: forThisAccount(() => reported(id, 'spam')) },
+        { text: 'Misleading', onPress: forThisAccount(() => reported(id, 'misinformation')) },
+        { text: 'Inappropriate', onPress: forThisAccount(() => reported(id, 'nudity')) },
+        { text: 'Harassment', onPress: forThisAccount(() => reported(id, 'harassment')) },
         { text: 'Cancel', style: 'cancel' },
       ],
     );
-  }, [mediaId, onClose]);
+  }, [mediaId, gemId, isGems, onClose]);
 
   const handleWhyThis = useCallback(() => {
     onClose();
@@ -287,7 +287,7 @@ export function MediaMoreMenu({
           .filter((o) => o.vis !== currentVisibility)
           .map((o) => ({
             text: o.text,
-            onPress: () => updateMediaVisibility(mediaId, o.vis),
+            onPress: forThisAccount(async () => { await accepted('Could not change who can see this post', () => updateMediaVisibility(mediaId, o.vis), 'We could not confirm it. Please try again.'); }),
           })),
         { text: 'Cancel', style: 'cancel' },
       ],
@@ -297,8 +297,8 @@ export function MediaMoreMenu({
   // ── Gems extra action ─────────────────────────────────────────────────────
 
   const handleWrongPlace = useCallback(() => {
-    onClose();
-    if (!mediaId) return;
+    onClose(); const id = gemId ?? mediaId;
+    if (!mediaId || !id) return;
     Alert.alert(
       'Wrong place?',
       'Report this content as not matching the listed location.',
@@ -308,13 +308,13 @@ export function MediaMoreMenu({
           text: 'Report wrong place',
           style: 'destructive',
           onPress: forThisAccount(async () => {
-            const result = await reportMedia(mediaId, 'media_does_not_match_place');
-            if (result.ok) onItemRemoved?.(mediaId);
+            const arrived = await reported(id, 'media_does_not_match_place');
+            if (arrived) onItemRemoved?.(mediaId);
           }),
         },
       ],
     );
-  }, [mediaId, onClose, onItemRemoved]);
+  }, [mediaId, gemId, onClose, onItemRemoved]);
 
   return (
     <Modal
@@ -511,4 +511,11 @@ async function accepted(refusal: string, action: () => Promise<{ ok: boolean; er
   if (result?.ok) return true;
   Alert.alert(refusal, errorCopy(result?.message ?? result?.error, unsure));
   return false;
+}
+
+/** A report leaves no trace on the screen, so both are said: that it arrived, and that it did not. */
+async function reported(id: string, reason: string): Promise<boolean> {
+  const arrived = await accepted('Could not send your report', () => reportMedia(id, reason), 'We could not confirm it. Please try again.');
+  if (arrived) Alert.alert('Report sent', 'Thank you. We will look at it.');
+  return arrived;
 }

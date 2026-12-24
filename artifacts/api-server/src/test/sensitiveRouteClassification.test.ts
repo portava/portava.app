@@ -624,6 +624,7 @@ const WRITES_VISIBILITY: Readonly<Record<string, string>> = {
   "POST /trips/:tripId/documents": "a new document",
   "POST /trips/:tripId/notes": "a new note",
   "POST /trips/:tripId/plan/items": "a new plan item",
+  "POST /trips/:tripId/reservations/:id/confirm": "a new plan item, from a reservation",
   "POST /trips": "a new trip",
   "POST /events": "a new event",
   "POST /events/drafts/:draftId/publish": "a new event, from its draft",

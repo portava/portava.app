@@ -69,7 +69,7 @@ import type { PhaseDecision } from "../services/TripOperationalPhase.js";
 import type { HealthReason, TripHealthLevel } from "../services/TripHealth.js";
 import { recordTripDecision, persistTripDecision, TRIP_ENGINE_VERSIONS } from "../services/TripDecisionLedger.js";
 import { withholdDecidedPlanItems, unreadPlanSources, PLAN_ITEM_PRIVACY_COLUMNS } from "../policies/privateAnchorAccess.js";
-import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js";
+import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js"; import { withPlanTimes } from "../../../server/trips/planItemTimes.js"; import { momentsTold } from "../services/PlanItemTime.js";
 import { readTripStageAnchors, chooseTodayStage } from "../services/tripStageAnchors.js"; import { isEndedMembership } from "../invariants/tripMembership.js";
 
 const log = logger.child({ mod: "tripTodayProjection" });
@@ -306,18 +306,18 @@ export async function buildTripTodayProjection(
 
   const { data: items, error: iErr } = await sc
     .from("trip_plan_items")
-    .select("id, title, category, status, starts_at, ends_at, day_date, location_name, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
+    .select("id, title, category, status, source_type, source_id, starts_at, ends_at, day_date, location_name, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
     .eq("trip_id", tripId)
     .is("removed_at", null);
   if (iErr) {
     log.warn({ err: iErr.message, tripId }, "today: trip_plan_items unreadable — refusing");
     return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The plan could not be read" };
   }
-  const planAccess = await planItemAccessFor(sc, tripId, viewerId); const visibleItems = withholdDecidedPlanItems((items ?? []) as any[], planAccess); if (!visibleItems) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The plan could not be read" }; // census-trips §81: a slot, not a place
+  const planAccess = await planItemAccessFor(sc, tripId, viewerId); const visibleItems = withholdDecidedPlanItems(await withPlanTimes(sc, tripId, (items ?? []) as any[]), planAccess); if (!visibleItems) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The plan could not be read" }; // census-trips §81: a slot, not a place
   const active = visibleItems.find((p) => p.id === health.phase.evidence.activePlanId) ?? null;
   const currentPlan: TodayCurrentPlan | null = active ? {
     id: String(active.id), title: active.title ?? null, category: active.category ?? null, status: active.status ?? null,
-    startsAt: active.starts_at ?? null, endsAt: active.ends_at ?? null, locationName: active.location_name ?? null,
+    ...momentsTold(active), locationName: active.location_name ?? null,
   } : null;
 
   const { data: commitments, error: cErr } = await sc
@@ -456,7 +456,7 @@ export async function buildTripTodayProjection(
     plans: visibleItems.map((p) => {
       const attending = attendanceByPlan.get(String(p.id)) ?? null;
       return {
-        id: String(p.id), title: p.title ?? null, startsAt: p.starts_at ?? null, endsAt: p.ends_at ?? null,
+        id: String(p.id), title: p.title ?? null, ...momentsTold(p),
         weatherSensitive: looksWeatherSensitive(p.title, p.category === "activity" ? p.location_name : null),
         // A plan with no attendance ROW is not a plan nobody attends: 2771 is
         // written when someone answers, and silence on a crew-wide plan is the

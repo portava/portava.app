@@ -44,7 +44,7 @@ import { makeConfidence, type Confidence } from "../lib/liveIntelligence.js";
 import { isQuietHours } from "./CompassNotificationEngine.js";
 import { getWeatherContext } from "../lib/weatherCache.js";
 import { NotificationService } from "../services/notifications/NotificationService.js"; import { planStatusEventId } from "../services/notifications/causalEvents.js"; // census-telegraph T397
-import { freeGapFromPlan } from "../domain/trips/invariants/TripFreedomEngine.js"; import { buildTripCompassDayPlanProjection } from "../domain/trips/projections/TripCompassPlanProjection.js"; import { acceptTripProjection, TRIP_PROJECTION_SCHEMA_VERSION } from "../domain/trips/contracts/TripProjectionEnvelope.js";
+import { freeGapFromPlan } from "../domain/trips/invariants/TripFreedomEngine.js"; import { buildTripCompassDayPlanProjection, buildTripCompassPlanProjection } from "../domain/trips/projections/TripCompassPlanProjection.js"; import { acceptTripProjection, TRIP_PROJECTION_SCHEMA_VERSION } from "../domain/trips/contracts/TripProjectionEnvelope.js"; import { exactly, upNext } from "../domain/trips/services/PlanItemTime.js";
 import { NotificationRouter } from "../services/notifications/NotificationRouter.js";
 import { fetchUserTimezone, localHourFor, nowUtcInstant } from "../lib/localTime.js";
 import { resolveCurrentTrip } from "./CompassCurrentTrip.js"; import { closedGemStops } from "../server/trips/privateAnchorShares.js"; import { circleMeetupsClosedTo, readMeetupTripPeople } from "../lib/meetupTripAccess.js"; import { eventsStillOpenTo } from "./CompassEventAccess.js";
@@ -475,7 +475,7 @@ async function evalFreeTimeBlock(
   const trip = await fetchActiveTrip(sc, userId);
   if (!trip) return [];
   const today = new Date(nowMs).toISOString().slice(0, 10);
-  const items = await fetchTodayPlanItems(sc, trip.id, today, userId);
+  const items = await fetchTimedPlan(sc, trip.id, userId, nowMs, (Math.floor(nowMs / 3_600_000) + 24 - hourUtc) * 3_600_000); if (!items) return []; // an hour that nobody can place may fall into it
   // census-compass CT-03: the gap is the Temporal Freedom Engine's answer
   // (domain/trips/invariants/TripFreedomEngine `freeGapFromPlan`), not a
   // derivation of this engine's own. A day with no timed plan claims no gap —
@@ -840,4 +840,21 @@ export function senseSettingsPatchComplete(
   patch: { presenceLevel?: PresenceLevel; categories?: Partial<Record<SenseCategory, boolean>> },
 ): boolean {
   return patch.presenceLevel !== undefined && SENSE_CATEGORIES.every((c) => typeof patch.categories?.[c] === "boolean");
+}
+
+/**
+ * The items that begin today, with their exact starts, until `midnight` on the user's clock. Null when another item can
+ * begin before the next one, or before midnight: then nobody knows that the time is free. The whole plan is read, since a
+ * day of the trip is not a day in UTC and a copied event has none.
+ */
+async function fetchTimedPlan(sc: SupabaseClient, tripId: string, viewerId: string, nowMs: number, midnight: number): Promise<Array<{ id: string; starts_at: string | null }> | null> {
+  const built = await buildTripCompassPlanProjection(sc, tripId, viewerId);
+  if (!built.ok || !acceptTripProjection(built.projection, {
+    acceptedSchemaVersion: TRIP_PROJECTION_SCHEMA_VERSION, metric: "TripCompassPlanProjection",
+  }).accepted || built.projection.accessStatus !== "ok") throw new SenseReadError("trip_plan_items", built.ok ? "the plan projection was refused" : built.reason);
+  const { rows } = built.projection;
+  if (!upNext(rows, nowMs, midnight).sure) return null;
+  return rows.map((r) => ({ id: r.id, at: exactly(r.plan_time?.start ?? null) }))
+    .filter(({ at }) => at !== null && at < midnight && at >= midnight - 24 * 3_600_000)
+    .map(({ id, at }) => ({ id, starts_at: new Date(at!).toISOString() }));
 }

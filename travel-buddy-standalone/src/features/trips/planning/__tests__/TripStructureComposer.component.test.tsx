@@ -238,7 +238,7 @@ it('a spine that could not be read is said, not drawn as a trip with no stages; 
 
 it('a stage can carry its start and end, typed as the city\'s wall clock and sent as instants with their offset', async () => {
   const addStageEntry = jest.fn().mockResolvedValue(recorded);
-  await render(<TripStructureComposer tripId="t1" loadStructure={jest.fn().mockResolvedValue(structureOf([]))} addStageEntry={addStageEntry} PlacePicker={pickerPicking(placeOf({}))} />);
+  const show = { id: 'p1', title: 'Concert', dayDate: '2026-10-25', startsAt: '2026-10-25T18:00:00+00:00', endsAt: null, timeKind: 'moment' as const, effectiveDay: '2026-10-25' }; const loadPlan = jest.fn().mockResolvedValueOnce({ items: [{ ...show, timeZone: 'Asia/Tokyo' }] }).mockResolvedValue({ items: [{ ...show, timeZone: 'Europe/Lisbon' }] }); await render(<TripStructureComposer tripId="t1" loadStructure={jest.fn().mockResolvedValue(structureOf([]))} addStageEntry={addStageEntry} loadPlan={loadPlan} PlacePicker={pickerPicking(placeOf({}))} />);
   await fireEvent.press(screen.getByTestId('structure-compose-stage'));
   await waitFor(() => screen.getByTestId('structure-compose-stage-form'));
   expect(screen.queryByTestId('stage-bounds-fields')).toBeNull(); // no city, no zone: no times yet
@@ -256,7 +256,7 @@ it('a stage can carry its start and end, typed as the city\'s wall clock and sen
   expect(screen.getByTestId('stage-ends-reads').props.children).toEqual(['Tue 27 Oct 2026', ', ', '11:00', ' (', 'GMT', ')']);
   await fireEvent.press(screen.getByTestId('structure-compose-submit'));
   await waitFor(() => screen.getByTestId('structure-compose-recorded'));
-  expect(addStageEntry).toHaveBeenCalledWith('t1', { stageType: 'city', cityId: CITY, timezone: 'Europe/Lisbon', sequence: 1, startsAt: '2026-10-24T15:00:00+01:00', endsAt: '2026-10-27T11:00:00+00:00' }, expect.any(String));
+  expect(addStageEntry).toHaveBeenCalledWith('t1', { stageType: 'city', cityId: CITY, timezone: 'Europe/Lisbon', sequence: 1, startsAt: '2026-10-24T15:00:00+01:00', endsAt: '2026-10-27T11:00:00+00:00' }, expect.any(String)); await waitFor(() => screen.getByTestId('structure-compose-hours')); expect(screen.getByTestId('structure-compose-hours').props.children).toBe('Hours in these days may now be shown in another time zone. Please check: Concert.'); // its days now show the plan on its clock: whoever added it is told what to check.
 });
 
 // ── census-trips TR15 / TR122–TR125 / TR127: a commitment's §7.1 fields ──
@@ -327,4 +327,63 @@ it('with no stage and no trip zone, commitment times stay closed until the phone
   await fireEvent.press(screen.getByTestId('structure-compose-submit'));
   await waitFor(() => screen.getByTestId('structure-compose-recorded'));
   expect(addCommitmentEntry.mock.calls[0][1]).toEqual({ type: 'booking', flexibility: 'flexible', stageId: null, startsAt: '2026-10-24T09:00:00+09:00' });
+});
+
+describe('a stage in another zone, with or without dates, leaves hours of the plan uncertain', () => {
+  const MANILA = { base: 'Asia/Manila', stages: [] }, both = { base: 'Asia/Manila', stages: [{ zone: 'Europe/Lisbon', from: null, to: null }] };
+  const row = (id: string, title: string, over: object = {}) => ({ id, title, category: 'dining', dayDate: '2026-10-25', startsAt: '2026-10-25T18:00:00+00:00', endsAt: null, timeKind: 'written' as const, timeZone: 'Asia/Manila', effectiveDay: '2026-10-25', ...over });
+  const add = async (before: unknown, after: unknown) => {
+    const loadPlan = jest.fn().mockResolvedValueOnce(before).mockResolvedValue(after);
+    await render(<TripStructureComposer tripId="t1" loadStructure={jest.fn().mockResolvedValue(structureOf([]))} addStageEntry={jest.fn().mockResolvedValue(recorded)} loadPlan={loadPlan} PlacePicker={pickerPicking(placeOf({}))} />);
+    await fireEvent.press(screen.getByTestId('structure-compose-stage'));
+    await waitFor(() => screen.getByTestId('structure-compose-stage-form'));
+    await fireEvent.press(screen.getByTestId('stage-type-city'));
+    await fireEvent.press(screen.getByTestId('stage-city-pick'));
+    await fireEvent.press(screen.getByTestId('fake-picker-select'));
+    await fireEvent.press(screen.getByTestId('structure-compose-submit'));
+    await waitFor(() => screen.getByTestId('structure-compose-recorded'));
+    await waitFor(() => expect(loadPlan).toHaveBeenCalledTimes(2));
+    return screen.queryByTestId('structure-compose-hours')?.props.children;
+  };
+  const PLAIN = 'Please check the hours of the plan: it may no longer be certain in which time zone some of them are.';
+
+  it('names the written ones, but no journey, which never was certain', async () => {
+    const items = [row('a', 'Dinner'), row('b', 'Train', { category: 'transport' }), row('c', 'No hour', { startsAt: null })];
+    expect(await add({ items, tripZones: MANILA }, { items, tripZones: both })).toBe('It is no longer certain in which time zone these hours are: Dinner. Please check them.');
+  });
+
+  it('says it plainly where only the server knows', async () => {
+    const concert = [row('a', 'Concert', { category: 'activity', timeKind: 'moment' })];
+    expect(await add({ items: concert, tripZones: MANILA }, { items: concert, tripZones: both })).toBe(PLAIN);
+  });
+
+  it('says it plainly where the zones could not be read', async () => {
+    const items = [row('a', 'Dinner')];
+    expect(await add({ items, tripZones: MANILA }, { items, tripZones: null })).toBe(PLAIN);
+  });
+
+  it('says so when the plan could not be read', async () => {
+    expect(await add(null, null)).toBe('With this stage it may no longer be certain in which time zone some hours of the plan are. We could not read the plan, so please check them there.');
+  });
+
+  it('compares a retry with the plan before the first try, which may have arrived', async () => {
+    const items = [row('a', 'Dinner')], loadPlan = jest.fn().mockResolvedValueOnce({ items, tripZones: MANILA }).mockResolvedValue({ items, tripZones: both });
+    const addStageEntry = jest.fn().mockResolvedValueOnce({ state: 'unavailable', detail: 'network error' }).mockResolvedValue({ ...recorded, duplicate: true });
+    await render(<TripStructureComposer tripId="t1" loadStructure={jest.fn().mockResolvedValue(structureOf([]))} addStageEntry={addStageEntry} loadPlan={loadPlan} PlacePicker={pickerPicking(placeOf({}))} />);
+    await fireEvent.press(screen.getByTestId('structure-compose-stage'));
+    await waitFor(() => screen.getByTestId('structure-compose-stage-form'));
+    await fireEvent.press(screen.getByTestId('stage-type-city'));
+    await fireEvent.press(screen.getByTestId('stage-city-pick'));
+    await fireEvent.press(screen.getByTestId('fake-picker-select'));
+    await fireEvent.press(screen.getByTestId('structure-compose-submit'));
+    await fireEvent.press(await screen.findByTestId('structure-compose-retry'));
+    await waitFor(() => screen.getByTestId('structure-compose-hours'));
+    expect(screen.getByTestId('structure-compose-hours').props.children).toBe('It is no longer certain in which time zone these hours are: Dinner. Please check them.');
+    expect(loadPlan).toHaveBeenCalledTimes(2);
+  });
+
+  it('says nothing where every clock still agrees', async () => {
+    const items = [row('a', 'Dinner')];
+    expect(await add({ items, tripZones: MANILA }, { items, tripZones: { ...MANILA, stages: [{ zone: 'Asia/Manila', from: null, to: null }] } })).toBeUndefined();
+  });
 });

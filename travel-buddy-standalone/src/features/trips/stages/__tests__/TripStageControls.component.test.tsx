@@ -163,3 +163,59 @@ it('a stage whose served boundary cannot be parsed is not offered for dating', a
   expect(screen.queryByTestId(`stage-control-edit-${S1}`)).toBeNull();
   expect(screen.getByTestId(`stage-control-zone-unusable-${S1}`).props.children).toBe('This stage\'s saved dates can\'t be read on this phone, so they can\'t be changed here.');
 });
+
+// A stage that gets its dates moves the hours of the plan to its own clock: whoever set them is told which to check.
+describe('hours of the plan after new dates', () => {
+  const plan = (id: string, title: string, timeZone: string, over = {}) => ({ id, title, sourceType: 'manual', dayDate: '2026-10-21', startsAt: '2026-10-21T13:00:00+00:00', endsAt: null, timeKind: 'moment' as const, timeZone, effectiveDay: '2026-10-21', ...over });
+  const save = async (loadPlan: jest.Mock, setBounds = jest.fn().mockResolvedValue(recorded)) => {
+    await render(<TripStageControls tripId="t1" load={jest.fn().mockResolvedValue(structureOf([stage(S1, 1, { startsAt: '2026-10-20T07:00:00+00:00' })]))} setBounds={setBounds} loadPlan={loadPlan} />);
+    await waitFor(() => screen.getByTestId(`stage-control-edit-${S1}`));
+    await fireEvent.press(screen.getByTestId(`stage-control-edit-${S1}`));
+    await fireEvent.changeText(screen.getByTestId(`stage-control-ends-${S1}-date`), '2026-10-23');
+    await fireEvent.changeText(screen.getByTestId(`stage-control-ends-${S1}-time`), '11:00');
+    await fireEvent.press(screen.getByTestId(`stage-control-save-${S1}`));
+    return setBounds;
+  };
+  const note = () => screen.queryByTestId(`stage-control-hours-${S1}`)?.props.children;
+  const written = plan('b', 'Lunch', 'Asia/Bangkok', { timeKind: 'written' });
+
+  it('names the ones that are shown at another hour, and no other', async () => {
+    const loadPlan = jest.fn().mockResolvedValueOnce({ items: [plan('a', 'Concert', 'Asia/Bangkok'), written] }).mockResolvedValue({ items: [plan('a', 'Concert', 'Asia/Tokyo'), { ...written, timeZone: 'Asia/Tokyo' }, plan('c', 'New one', 'Asia/Tokyo')] });
+    const setBounds = await save(loadPlan);
+    await waitFor(() => screen.getByTestId(`stage-control-hours-${S1}`));
+    expect(note()).toBe('Hours in these days may now be shown in another time zone. Please check: Concert.');
+    expect(loadPlan.mock.invocationCallOrder[0]).toBeLessThan(setBounds.mock.invocationCallOrder[0]);
+  });
+
+  it('says nothing when every hour is shown as before', async () => {
+    const loadPlan = jest.fn().mockResolvedValue({ items: [plan('a', 'Concert', 'Asia/Bangkok'), written] });
+    await save(loadPlan);
+    await waitFor(() => screen.getByText('Dates saved'));
+    await waitFor(() => expect(loadPlan).toHaveBeenCalledTimes(2));
+    expect(note()).toBeUndefined();
+  });
+
+  it('names the ones whose hour is shown as before but has lost its certain moment', async () => {
+    const dinner = plan('d', 'Dinner', 'Asia/Bangkok', { timeKind: 'written', endsAt: '2026-10-21T15:00:00+00:00', endInstant: '2026-10-21T08:00:00.000Z' });
+    const loadPlan = jest.fn().mockResolvedValueOnce({ items: [dinner, written] }).mockResolvedValue({ items: [{ ...dinner, endInstant: null }, written] });
+    await save(loadPlan);
+    await waitFor(() => screen.getByTestId(`stage-control-hours-${S1}`));
+    expect(note()).toBe('It is no longer certain in which time zone these hours are: Dinner. Please check them.');
+  });
+
+  it('says that the plan could not be read, before the change or after it', async () => {
+    await save(jest.fn().mockResolvedValueOnce(null).mockResolvedValue({ items: [] }));
+    await waitFor(() => screen.getByTestId(`stage-control-hours-${S1}`));
+    expect(note()).toBe('Hours in the days of this stage may now be shown in another time zone. We could not read the plan, so please check them there.');
+  });
+
+  it('compares a retry with the plan before the first try, which may have arrived', async () => {
+    const loadPlan = jest.fn().mockResolvedValueOnce({ items: [plan('a', 'Concert', 'Asia/Bangkok')] }).mockResolvedValue({ items: [plan('a', 'Concert', 'Asia/Tokyo')] });
+    await save(loadPlan, jest.fn().mockResolvedValueOnce({ state: 'unavailable', detail: 'timeout' }).mockResolvedValue({ ...recorded, duplicate: true }));
+    await waitFor(() => screen.getByTestId(`stage-control-retry-${S1}`));
+    expect(note()).toBeUndefined();
+    await fireEvent.press(screen.getByTestId(`stage-control-retry-${S1}`));
+    await waitFor(() => screen.getByTestId(`stage-control-hours-${S1}`));
+    expect(note()).toMatch(/Concert\.$/);
+  });
+});

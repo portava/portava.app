@@ -69,7 +69,7 @@ interface State {
   meetups:         Meetup[];
   places:          Place[];
   /** The flag-off twin's audit rows (§55). */
-  trip_activity_log?: any[];
+  trip_activity_log?: any[]; /** A table that cannot be read. */ broken?: string;
 }
 
 function baseState(): State {
@@ -188,8 +188,8 @@ function makeFakeClient(state: State) {
       return { data: m[0] ?? null, error: null };
     }
 
-    async function resolveList() {
-      return { data: matchedRows(), error: null };
+    async function resolveList() { if (state.broken === table) return { data: null, error: { message: `${table} unreachable` } };
+      const cols = /^[\w, ]+$/.test(_selectCols ?? "") ? _selectCols!.split(",").map((c) => c.trim()) : null; return { data: cols ? matchedRows().map((r) => Object.fromEntries(cols.filter((c) => c in r).map((c) => [c, r[c]]))) : matchedRows(), error: null }; // only what was asked for
     }
 
     /** An insert awaited without .select().single() — the audit-row shape. */
@@ -1037,6 +1037,31 @@ describe("Timeline manual order", () => {
       third.starts_at = "2026-07-10T18:00:00Z";
       assert.equal((await move([ITEM_ID_3, ITEM_ID_1])).status, 400);
       assert.deepEqual(positions(), [1, 0, 7]);
+    } finally { await close(); }
+  });
+
+  it("timeline goes by the place in the plan, not by the stored digits", async () => {
+    const s = stateWithThreeItems({ [ALICE_ID]: "owner" });
+    Object.assign(s.trips[0]!, { timezone: "Asia/Tokyo" });
+    const [dinner, show, copied] = s.trip_plan_items;
+    Object.assign(dinner!, { day_date: "2026-07-10", starts_at: "2026-07-10T19:00:00+00:00" });
+    Object.assign(show!, { source_type: "event", day_date: "2026-07-10", starts_at: "2026-07-10T19:00:00+00:00" });
+    Object.assign(copied!, { source_type: "meetup", source_id: MEETUP_ID, day_date: null, starts_at: "2026-07-10T19:00:00+00:00" });
+    const { port, close } = await startServer(s);
+    const move = async (...orderedItemIds: string[]) => (await post(port, `/api/trips/${TRIP_ID}/plan/reorder`, "alice-tok", { orderedItemIds, timeline: true })).status;
+    try {
+      assert.equal(await move(ITEM_ID_2, ITEM_ID_1), 400, "19:00 UTC is the night after a dinner at 19:00 in Tokyo");
+      assert.equal(await move(ITEM_ID_3, ITEM_ID_1), 200, "a meetup is stored without a day and stands on it all the same");
+      show!.starts_at = "2026-07-10T10:00:00+00:00";
+      assert.equal(await move(ITEM_ID_2, ITEM_ID_1), 200, "the same moment, stored with other digits");
+      for (const [item, day] of [[dinner, "2026-07-10"], [show, "2026-07-11"]] as const) Object.assign(item!, { source_type: "place", day_date: day, starts_at: null });
+      assert.equal(await move(ITEM_ID_2, ITEM_ID_1), 400, "without an hour, on two days");
+      show!.day_date = "2026-07-10";
+      assert.equal(await move(ITEM_ID_2, ITEM_ID_1), 200, "without an hour, on one day");
+      Object.assign(show!, { source_type: "manual", source_id: "00000000-0000-4000-8000-0000000000aa", starts_at: "2026-07-10T19:00:00+00:00" });
+      const before = s.trip_plan_items.map((i) => i.sort_order); s.broken = "trip_reservations";
+      assert.equal(await move(ITEM_ID_2, ITEM_ID_1), 503, "nobody can tell how the hour of a booking is written while the booking cannot be read");
+      assert.deepEqual(s.trip_plan_items.map((i) => i.sort_order), before, "and nothing is moved");
     } finally { await close(); }
   });
 });

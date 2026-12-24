@@ -126,7 +126,7 @@ describe("runTripCloseout — performs the one step it can, reports the rest", (
       trip_members: [{ trip_id: TRIP_ID, user_id: OWNER_ID, role: "owner", status: "accepted" }],
       trip_crew_location_sessions: [], trip_subgroups: [], trip_decision_tasks: [], trip_risks: [], trip_decisions: [], memories: [], user_stamps: [], trip_meeting_checkpoints: [],
       trip_plan_items: [
-        { id: "p1", trip_id: TRIP_ID, title: "Louvre", status: "done", day_date: "2026-09-13", starts_at: "2026-09-13T09:00:00Z", ends_at: "2026-09-13T12:00:00Z", location_name: "Louvre", removed_at: null, location_is_private: false, privacy_scope: "crew" },
+        { id: "p1", trip_id: TRIP_ID, title: "Louvre", source_type: "opportunity", status: "done", day_date: "2026-09-13", starts_at: "2026-09-13T09:00:00Z", ends_at: "2026-09-13T12:00:00Z", location_name: "Louvre", removed_at: null, location_is_private: false, privacy_scope: "crew" },
         { id: "p2", trip_id: TRIP_ID, title: "Picnic", status: "done", day_date: "2026-09-13", location_name: null, removed_at: null, location_is_private: false, privacy_scope: "crew" },
         { id: "p3", trip_id: TRIP_ID, title: "Maybe", status: "tentative", day_date: "2026-09-13", location_name: null, removed_at: null, location_is_private: false, privacy_scope: "crew" },
       ],
@@ -145,7 +145,7 @@ describe("runTripCloseout — performs the one step it can, reports the rest", (
     const on = await runTripCloseout(k, TRIP_ID, { now: NOW, actorUserId: OWNER_ID });
     assert.equal(on.steps[5]!.status, "performed", JSON.stringify(on.steps[5])); assert.deepEqual((on.steps[5] as any).ids, ["p1"]);
     assert.equal(calls.length, 1); assert.equal(calls[0].type, "RECORD_OUTCOME"); assert.equal(calls[0].idempotency_key, "closeout:outcome:p1");
-    assert.deepEqual(calls[0].payload, { outcome_type: "completed", plan_id: "p1", occurred_at: "2026-09-13T12:00:00Z", evidence_json: { source: "closeout", plan_status: "done", title: "Louvre" } });
+    assert.deepEqual(calls[0].payload, { outcome_type: "completed", plan_id: "p1", occurred_at: "2026-09-13T12:00:00.000Z", evidence_json: { source: "closeout", plan_status: "done", title: "Louvre" } });
     const nobody = await runTripCloseout(fake(tables) as any, TRIP_ID, { now: NOW });
     assert.equal(nobody.steps[5]!.status, "deferred"); assert.match(nobody.steps[5]!.detail, /not computed for a viewer/);
   });

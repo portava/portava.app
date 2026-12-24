@@ -8,6 +8,7 @@ import type { TripPlanItem, TripPlanCategory, TripPlanLockType } from '../types/
 import { createPlanItem } from '../features/trips/planning/tripPlan.ts';
 import { color, space, radius, type as t } from '../theme/tokens.ts';
 import { DatePickerField } from './DateTimePickerField';
+import { DAY_NEEDED } from '../lib/planTime.ts';
 import { LockTypeSelector } from './itinerary/LockTypeSelector.tsx';
 
 // ── Category options ──────────────────────────────────────────────────────────
@@ -71,6 +72,7 @@ export function AddToPlanSheet({ visible, tripId, onClose, onAdded, prefill }: A
 
   const handleSubmit = async () => {
     if (!title.trim()) { setError('Title is required'); return; }
+    if (startsAt && !dayDate) { setError(DAY_NEEDED); return; }
     setError('');
     setSubmitting(true);
     try {

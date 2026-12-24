@@ -163,11 +163,12 @@ describe('a plan refresh while editing', () => {
     expect(buffer.current).toBeNull();
   });
 
-  it.each(['removed', 'revised', 'refused', 'read-only'])('discards an interrupted edit when the stop is %s', async reason => {
+  it.each(['removed', 'revised', 'on another clock now', 'refused', 'read-only'])('discards an interrupted edit when the stop is %s', async reason => {
     const { view, buffer } = await interruptedEdit();
     const read = reason === 'refused' ? jest.fn().mockRejectedValue(new TripPlanReadError(403, null))
       : jest.fn().mockResolvedValue({ canEdit: reason !== 'read-only', items: reason === 'removed' ? []
-        : [{ ...versioned.items[0], ...(reason === 'revised' ? { updatedAt: '2030-01-02T00:00:00Z' } : {}) }] });
+        : [{ ...versioned.items[0], ...(reason === 'revised' ? { updatedAt: '2030-01-02T00:00:00Z' } : {}),
+          ...(reason === 'on another clock now' ? { timeKind: 'written', timeZone: 'Asia/Tokyo' } : {}) }] }); // the hour in the form would mean another one
     await view.rerender(section(read, false, buffer));
     expect(buffer.current).toBeNull();
     expect(screen.queryByDisplayValue('Meet outside')).toBeNull();
@@ -469,11 +470,11 @@ describe('a plan refresh while editing', () => {
     it('opens the setup with the end time the stop has when it is closed', async () => {
       jest.spyOn(safeReturnApi, 'getSuggestion').mockResolvedValue({ suggest: true } as never);
       const view = await openDetails(mine);
-      const later = { ...mine, endsAt: '2030-05-01T18:00:00Z', updatedAt: '2030-01-02T00:00:00Z' };
+      const later = { ...mine, endsAt: '2030-05-01T18:00:00Z', timeKind: 'moment', timeZone: 'Asia/Tokyo', effectiveDay: null, endInstant: '2030-05-01T18:00:00.000Z', updatedAt: '2030-01-02T00:00:00Z' };
       await view.rerender(plans(later));
       await fireEvent.press(await screen.findByLabelText('Close plan item'));
       await stopHasClosed();
-      expect(setups().at(-1)).toMatchObject({ planItemId: 'stop', planEndsAt: later.endsAt });
+      expect(setups().at(-1)).toMatchObject({ planItemId: 'stop', planEndsAt: later.endInstant });
     });
   });
 
@@ -504,6 +505,7 @@ describe('a plan refresh while editing', () => {
     async function save(result: unknown = saved) {
       jest.spyOn(planApi, 'updatePlanItem').mockResolvedValue(result as never);
       await fireEvent.press(screen.getByText('Edit'));
+      await fireEvent.changeText(await screen.findByLabelText('Title'), 'Gallery'); // a form without a change sends nothing
       await fireEvent.press(await screen.findByLabelText('Save changes'));
     }
     // The button waits for its own save, so a press through fireEvent would not return here.
@@ -715,6 +717,7 @@ describe('a plan refresh while editing', () => {
       const view = await openDetails(mine);
       if (by === 'form') {
         await fireEvent.press(screen.getByText('Edit'));
+        await fireEvent.changeText(await screen.findByLabelText('Title'), 'Gallery');
         await fireEvent.press(await screen.findByLabelText('Save changes'));
       } else {
         // The button waits for its own save, so a press through fireEvent would not return here.
