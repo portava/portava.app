@@ -1,0 +1,136 @@
+/**
+ * The native date and time fields on a phone: what the field says, what the wheel shows and what is handed on are the
+ * same day and the same hour, in every zone and for every year.
+ *
+ * On the clock of a phone (phoneClock.ts), and with a wheel that goes by the real clock of a zone, as the native one
+ * does. With Node's own clock all of this is right also when it is an hour or a day off on a phone.
+ */
+import React from 'react';
+import { Platform } from 'react-native';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
+import { phoneDate, turnWheel, wheelShows, type WheelProps } from '../../lib/__tests__/phoneClock.ts';
+
+let mockWheel: WheelProps | null = null;
+// NOTE: exhaustive; the real one draws the phone's own wheel. This one keeps what the field gave it.
+jest.mock('@react-native-community/datetimepicker', () => ({ __esModule: true, default: (props: WheelProps) => { mockWheel = props; return null; } }));
+
+import { DatePickerField } from '../DatePickerField';
+import { DatePickerField as DateTimeField } from '../DateTimePickerField';
+
+const RealDate = Date, ownSystem = Platform.OS;
+let zone = 'UTC';
+const phoneIn = (name: string, now?: string) => { zone = name; globalThis.Date = phoneDate(name, now); };
+afterEach(async () => { await cleanup(); globalThis.Date = RealDate; Platform.OS = ownSystem; mockWheel = null; });
+
+const press = (text: string) => act(async () => { fireEvent.press(screen.getByText(text)); });
+const shows = () => wheelShows(mockWheel!, zone);
+const turn = (to: string) => act(async () => { turnWheel(mockWheel!, zone, to); });
+
+describe.each(['ios', 'android'] as const)('on %s', (system) => {
+  beforeEach(() => { Platform.OS = system; });
+  /** The person turns the wheel there; on an iPhone "Done" takes it. */
+  const choose = async (day: string) => { await turn(day); if (system === 'ios') await press('Done'); };
+
+  describe('a day', () => {
+    const stored = jest.fn();
+    beforeEach(() => { stored.mockReset(); });
+    function Day({ first }: { first: string }) {
+      const [day, setDay] = React.useState(first);
+      return <DatePickerField value={day} onChange={(d) => { setDay(d); stored(d); }} placeholder="Choose a day" />;
+    }
+
+    it.each([
+      ['America/New_York', '1955-03-20', 'Sun, Mar 20, 1955', '1955-03-21', 'Mon, Mar 21, 1955'],
+      ['Europe/Paris', '1960-07-14', 'Thu, Jul 14, 1960', '1960-07-15', 'Fri, Jul 15, 1960'],
+      ['Asia/Singapore', '1975-08-09', 'Sat, Aug 9, 1975', '1975-08-10', 'Sun, Aug 10, 1975'],
+      ['Europe/Istanbul', '1990-01-15', 'Mon, Jan 15, 1990', '1990-01-16', 'Tue, Jan 16, 1990'],
+      ['Pacific/Apia', '1990-07-14', 'Sat, Jul 14, 1990', '1990-07-15', 'Sun, Jul 15, 1990'],
+      ['Asia/Ho_Chi_Minh', '1955-03-20', 'Sun, Mar 20, 1955', '1955-03-21', 'Mon, Mar 21, 1955'],
+    ])('in %s a birth date of %s is shown, kept and changed as that day', async (place, born, words, next, nextWords) => {
+      phoneIn(place);
+      await render(<Day first={born} />);
+      await press(words);
+      expect(shows().slice(0, 10)).toBe(born);
+      await choose(born); // taken as it stands
+      expect(stored).toHaveBeenLastCalledWith(born);
+      await press(words);
+      await choose(next);
+      expect(stored).toHaveBeenLastCalledWith(next);
+      expect(screen.getByText(nextWords)).toBeTruthy();
+    });
+
+    it.each([
+      ['Asia/Ho_Chi_Minh', '2026-06-10T17:30:00Z', '2026-06-11'],
+      ['America/New_York', '2026-06-11T01:00:00Z', '2026-06-10'],
+    ])('without a day yet, the wheel in %s starts on the person\'s own today', async (place, now, today) => {
+      phoneIn(place, now);
+      await render(<Day first="" />);
+      await press('Choose a day');
+      expect(shows().slice(0, 10)).toBe(today);
+      await choose('2008-12-24');
+      expect(stored).toHaveBeenLastCalledWith('2008-12-24');
+    });
+  });
+
+  describe('an hour without a day', () => {
+    const chosen = jest.fn();
+    beforeEach(() => { chosen.mockReset(); });
+    /** As the forms do it: the hour goes in on some day of an old year, and is read from what comes out. */
+    function Hour({ first, on }: { first: string; on?: string }) {
+      const [time, setTime] = React.useState(first);
+      return (
+        <DateTimeField
+          mode="time"
+          value={time ? new Date(`${on}T${time}:00`) : null}
+          onChange={(d) => { const read = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; setTime(read); chosen(read); }}
+          placeholder="Choose an hour"
+        />
+      );
+    }
+
+    it.each([
+      ['Asia/Ho_Chi_Minh', '1970-01-01'], ['Europe/London', '1970-01-01'], ['Asia/Singapore', '1970-01-01'],
+      ['Europe/Istanbul', '2000-01-01'], ['Asia/Colombo', '2000-01-01'], ['America/New_York', '1970-01-01'],
+    ])('in %s, on %s, is shown, kept and changed as that hour', async (place, on) => {
+      phoneIn(place);
+      await render(<Hour first="10:00" on={on} />);
+      await press('10:00 AM');
+      expect(shows().slice(11)).toBe('10:00');
+      // An iPhone uses the wheel of a date field again, and sets this before it takes that field's "not before today" away.
+      expect(mockWheel!.value.getTime()).toBeGreaterThan(Date.now());
+      await turn('10:00');
+      expect(chosen).toHaveBeenLastCalledWith('10:00');
+      if (system === 'android') await press('10:00 AM'); // its dialog closes with every answer
+      await turn('19:30');
+      expect(chosen).toHaveBeenLastCalledWith('19:30');
+      expect(screen.getByText('07:30 PM')).toBeTruthy();
+      expect(screen.getByLabelText('Time: 07:30 PM')).toBeTruthy();
+    });
+
+    it('starts on the hour it is now for the person', async () => {
+      phoneIn('Asia/Ho_Chi_Minh', '2026-06-10T17:30:00Z');
+      await render(<Hour first="" />);
+      await press('Choose an hour');
+      expect(shows().slice(11)).toBe('00:30');
+    });
+
+    it('can be one that the clocks skip today: it is for another day', async () => {
+      phoneIn('Europe/London', '2026-03-29T09:00:00Z');
+      await render(<Hour first="" on="2000-01-01" />);
+      await press('Choose an hour');
+      await turn('01:30');
+      expect(chosen).toHaveBeenLastCalledWith('01:30');
+      expect(screen.getByText('01:30 AM')).toBeTruthy();
+    });
+  });
+
+  it('a day of the date and time field is still the one on the phone\'s own clock', async () => {
+    phoneIn('Asia/Ho_Chi_Minh', '2026-06-10T17:30:00Z');
+    const onChange = jest.fn(), today = new Date();
+    await render(<DateTimeField value={null} onChange={onChange} minimumDate={today} placeholder="Pick a date" />);
+    await press('Pick a date');
+    expect([shows().slice(0, 10), mockWheel!.timeZoneName]).toEqual(['2026-06-11', undefined]);
+    await turn('2026-06-12');
+    expect(onChange.mock.lastCall![0].getDate()).toBe(12);
+  });
+});
