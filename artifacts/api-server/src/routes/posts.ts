@@ -11,7 +11,7 @@ import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine";
 const postsLogger = rootLogger.child({ route: "posts" });
 import { nameVisibilitySet, sanitizeIdentity, presentedName } from "../lib/publicIdentity";
 import { recordTrustEvent } from "../services/trust/TrustEventService.js";
-import { newPostMode } from "../lib/delayedPosting.js"; import { decidePostReadable, isPostPublished, needsTripMembershipCheck, needsFollowerCheck } from "../lib/postVisibility.js"; import { isExcluded, readPairExclusion } from "../lib/exclusionSet.js";
+import { leftAfterMeters, newPostMode, waitingColumns } from "../lib/delayedPosting.js"; import { afterRelease, awardVerifiedCity, tellMentioned } from "../lib/postReleaseEffects.js"; import { decidePostReadable, isPostPublished, needsTripMembershipCheck, needsFollowerCheck } from "../lib/postVisibility.js"; import { isExcluded, readPairExclusion } from "../lib/exclusionSet.js";
 import {
   requireUser,
   sendError,
@@ -631,7 +631,7 @@ router.post("/posts", async (req, res) => {
   const { content, mediaUrls, tripId, visibility, composerUploadOperationId, composerPublicationOperationId } = parsed.data;
   const replayPublication = async (row: any) => {
     const original = await withPostMediaOne(flagSc, row);
-    const refs = parsed.data.entityMentions; await finishPostTagging(flagSc!, row, { authorId: user.id, content, refs, city: parsed.data.locationCity, country: parsed.data.locationCountry }, req.log);
+    const refs = parsed.data.entityMentions; await tellMentioned(flagSc!, row, { authorId: user.id, content, refs, city: parsed.data.locationCity, country: parsed.data.locationCountry }, req.log);
     if (!refs?.length) return original;
     const entityMentionsSaved = row.content === content &&
       await savedMentionReceipt(client, row.id, refs).catch(() => false);
@@ -663,8 +663,8 @@ router.post("/posts", async (req, res) => {
 
   const uploadPlan = planPostMediaUploads(mediaUrls ?? [], user.id, mediaType ?? null); if (!uploadPlan.ok) { sendError(res, uploadPlan.code, uploadPlan.message); return; } const moderatedKeys = await moderatedUploadKeys(flagSc, uploadPlan.uploads); if (moderatedKeys === null) { sendError(res, "degraded_unavailable", POST_MEDIA_UNREADABLE_MESSAGE); return; } if (uploadPlan.uploads.some((u) => moderatedKeys.has(u.path))) { sendError(res, "conflict", POST_MEDIA_HELD_MESSAGE); return; } // ── Delayed geotag: compute sensitivity / privacy mode / geofence radius ── (and, before it, 2026-10-24 video playback part B: uploads become post_media rows per 2083/2098; a key that is not the author's or carries a moderation verdict is refused before anything is written)
   const sens = sensitivityLevel(venueName ?? null); const vantageDecision = await decidePerspectiveVantageWrite(flagSc, perspectiveVantage ?? null, category ?? null); if (!vantageDecision.ok) { sendError(res, vantageDecision.code, vantageDecision.message); return; } // §12 vantage: refused while media_perspective_vantage_enabled is off, and outside the category's §12 groups (census-media §36)
-  const { mode: privacyMode, waits } = await newPostMode(flagSc!, user.id, parsed.data); // also "Use delayed posting by default", lib/delayedPosting
-  const radius = geofenceRadius(sens, geofenceRadiusMeters ?? undefined);
+  const { mode: privacyMode, waits, at: watchedAt } = await newPostMode(flagSc!, user.id, parsed.data); // also "Use delayed posting by default", lib/delayedPosting
+  const radius = leftAfterMeters(parsed.data.locationKind, sens, geofenceRadiusMeters);
   const publicLabel = safeLocationLabel(locationName ?? null, locationCity ?? null, locationCountry ?? null, privacyMode, sens);
 
   // Determine delayed-publish status from chosen privacy mode
@@ -672,8 +672,8 @@ router.post("/posts", async (req, res) => {
   let publishAfterExitFlag = false;
   let publishEligibleAt: string | null = null;
   if (waits) {
-    delayedStatus = 'pending_location_exit';
-    publishAfterExitFlag = true;
+    const wait = waitingColumns(watchedAt, radius); delayedStatus = wait.post_status;
+    publishAfterExitFlag = wait.publish_after_exit; publishEligibleAt = wait.publish_eligible_at;
   } else if (privacyMode === 'delayed_until_time' && publishAfterTime) {
     delayedStatus = 'pending_delay';
     publishEligibleAt = publishAfterTime;
@@ -724,8 +724,8 @@ router.post("/posts", async (req, res) => {
       location_place_id: locationPlaceId ?? null,
       location_city: locationCity ?? null,
       location_country: locationCountry ?? null,
-      location_lat: locationLat ?? null,
-      location_lng: locationLng ?? null,
+      location_lat: locationLat ?? watchedAt?.lat ?? null, // of a place that is only mentioned: for the author's phone, which watches it
+      location_lng: locationLng ?? watchedAt?.lng ?? null,
       // private GPS (internal only; never in public projections)
       user_gps_lat: userGpsLat ?? null,
       user_gps_lng: userGpsLng ?? null,
@@ -830,94 +830,11 @@ router.post("/posts", async (req, res) => {
     } else {
       postcard = pc.data;
 
-      // GPS-verified city stamp: earned only when stamp_eligible=true AND a
-      // city name is present. Best-effort — stamp failure must not affect post.
-      if (verdict.stampEligible && locationCity) {
+      // GPS-verified city stamp: earned only when stamp_eligible=true AND a city name is present. Others see it on
+      // the passport, so a post that waits earns it when it is published (lib/postReleaseEffects).
+      if (verdict.stampEligible && locationCity && delayedStatus === 'published') {
         const sc = getServiceClient();
-        if (sc) {
-          await upsertCityStamp(sc, {
-            userId: user.id,
-            locationCity,
-            locationCountry: locationCountry ?? null,
-            postcardId: postcard.id,
-          }, req.log);
-
-          // Fire-and-forget: location milestone stamps based on GPS-verified cities/countries.
-          // city_explorer → first verified city; globe_trotter → 5 countries; world_citizen → 20 countries.
-          // globe_trotter_5 / globe_trotter_10 → criteria-engine path (countries_visited >= 5/10).
-          void (async () => {
-            try {
-              const stampSc = getServiceClient();
-              if (!stampSc) return;
-
-              const { data: postcardRows } = await stampSc
-                .from("passport_postcards")
-                .select("location_city, location_country")
-                .eq("user_id", user.id)
-                .eq("stamp_eligible", true);
-
-              const rows = (postcardRows ?? []) as any[];
-              const distinctCities = new Set(rows.map((r: any) => (r.location_city ?? "").toLowerCase().trim()).filter(Boolean)).size;
-              const distinctCountries = new Set(rows.map((r: any) => (r.location_country ?? "").toLowerCase().trim()).filter(Boolean)).size;
-
-              const locationAwards: Array<{ slug: string }> = [];
-              if (distinctCities >= 1)  locationAwards.push({ slug: "city_explorer" });
-              // globe_trotter (unversioned) removed — globe_trotter_5/10 via criteria-engine below
-              if (distinctCountries >= 20) locationAwards.push({ slug: "world_citizen" });
-
-              const [settled, criteriaOutcomes] = await Promise.all([
-                Promise.allSettled(
-                  locationAwards.map(({ slug }) =>
-                    awardStamp(stampSc, {
-                      userId:         user.id,
-                      definitionSlug: slug,
-                      sourceType:     "posts",
-                      sourceId:       (data as any).id,
-                      city:           locationCity ?? undefined,
-                      country:        locationCountry ?? undefined,
-                    }).then((r) => ({ slug, ...r })),
-                  ),
-                ),
-                // Criteria-engine path: evaluate globe_trotter_5 and globe_trotter_10
-                // (distinct countries from user_stamps via the countries_visited metric).
-                // globe_trotter (unversioned) is retired — is_active=false in stamp_definitions.
-                evaluateAndAwardCriteria(stampSc, user.id, {
-                  sourceType: "posts",
-                  sourceId:   (data as any).id,
-                  onlySlugs:  ["globe_trotter_5", "globe_trotter_10"],
-                }),
-              ]);
-
-              const awardedSlugs = [
-                ...settled
-                  .filter((r) => r.status === "fulfilled" && (r as any).value.awarded)
-                  .map((r) => (r as any).value.slug as string),
-                ...criteriaOutcomes
-                  .filter((o) => o.awarded)
-                  .map((o) => o.slug),
-              ];
-
-              if (awardedSlugs.length > 0) {
-                const { NotificationService: NS } = await import("../services/notifications/NotificationService.js");
-                const { NotificationRouter: NR }  = await import("../services/notifications/NotificationRouter.js");
-                const notifSvc    = new NS(stampSc);
-                const notifRouter = new NR(stampSc);
-                const row = await notifSvc.create({
-                  userId:     user.id,
-                  eventType:  "passport.stamp_earned",
-                  sourceType: "posts",
-                  sourceId:   (data as any).id,
-                  params: {
-                    location: locationCity ?? locationCountry ?? "your travels",
-                    stamps:   awardedSlugs.join(","),
-                    count:    String(awardedSlugs.length),
-                  },
-                });
-                if (row) await notifRouter.route(row);
-              }
-            } catch {}
-          })();
-        }
+        if (sc) await awardVerifiedCity(sc, { userId: user.id, postId: (data as any).id, postcardId: postcard.id, city: locationCity, country: locationCountry ?? null }, req.log);
       }
 
       // Fire-and-forget: award first_postcard stamp on a user's first passport postcard.
@@ -981,47 +898,11 @@ router.post("/posts", async (req, res) => {
     if (!entityMentionsSaved) req.log.warn('Post published without selected links');
   }
 
-  // Write-time tagging: extract @mentions, enforce all permission/rate-limit rules,
-  // write tag + hashtag_usage rows, then dispatch user_tagged notifications via
-  // NotificationService (privacy guard + dedup) + NotificationRouter (push channels).
-  // Non-fatal: a tagging failure must never block the post write path.
-  {
+  // Mentions, hashtags and the notices of them. A post that waits cannot be opened yet, so nobody is told before it
+  // is published (lib/postReleaseEffects). Non-fatal: a tagging failure must never block the post write path.
+  if (delayedStatus === 'published') {
     const sc = getServiceClient();
-    if (sc && (content ?? '').trim().length > 0) {
-      try {
-        const taggedIds = await processTagging({
-          db: sc,
-          authorId: user.id,
-          sourceType: 'post',
-          sourceId: (data as any).id,
-          content: userTagText(content, refs),
-          city: locationCity ?? null,
-          country: locationCountry ?? null,
-          logger: req.log,
-        });
-        if (taggedIds.length > 0) {
-          const { data: taggerProfile } = await sc.from('profiles').select('handle').eq('id', user.id).single();
-          const taggerHandle = (taggerProfile as any)?.handle ?? 'someone';
-          const notifSvc   = new NotificationService(sc);
-          const notifRouter = new NotificationRouter(sc);
-          await Promise.allSettled(
-            taggedIds.map(async (taggedId) => {
-              const row = await notifSvc.create({
-                userId: taggedId,
-                eventType: 'pulse.user_tagged',
-                actorId: user.id,
-                sourceType: 'post',
-                sourceId: (data as any).id,
-                params: { taggerHandle, postId: (data as any).id, context: `@${taggerHandle} mentioned you in a post.` },
-              });
-              if (row) await notifRouter.route(row);
-            }),
-          );
-        }
-      } catch (err) {
-        req.log.warn({ err }, 'post tagging side-effect failed (non-fatal)');
-      }
-    }
+    if (sc) await tellMentioned(sc, data as any, { authorId: user.id, content, refs, city: locationCity, country: locationCountry }, req.log);
   }
 
   // ── Geotag credit + anti-abuse (fire-and-forget, non-fatal) ────────────────
@@ -2170,7 +2051,7 @@ router.patch("/posts/:postId/location-privacy", async (req, res) => {
 
   const { data: existing, error: loadErr } = await client
     .from("posts")
-    .select("id, author_id, canonical_place_id, created_at, visibility, status, post_status, location_sensitivity_level")
+    .select("id, author_id, canonical_place_id, created_at, visibility, status, post_status, location_sensitivity_level, location_lat, location_lng, geofence_radius_meters")
     .eq("id", postId)
     .eq("status", "active")
     .maybeSingle();
@@ -2190,9 +2071,9 @@ router.patch("/posts/:postId/location-privacy", async (req, res) => {
 
   const patch: Record<string, unknown> = { location_privacy_mode: newMode };
   if (newMode === "delayed_until_exit") {
-    patch.post_status = "pending_location_exit";
-    patch.publish_after_exit = true;
-    patch.publish_eligible_at = null;
+    const at = existing as unknown as { location_lat: number | null; location_lng: number | null; geofence_radius_meters: number | null };
+    Object.assign(patch, waitingColumns({ lat: at.location_lat, lng: at.location_lng }, at.geofence_radius_meters ?? 0));
+
   } else if (newMode === "delayed_until_time" && publishAfterTime) {
     patch.post_status = "pending_delay";
     patch.publish_eligible_at = publishAfterTime;
@@ -2207,7 +2088,7 @@ router.patch("/posts/:postId/location-privacy", async (req, res) => {
     .from("posts")
     .update(patch)
     .eq("id", postId)
-    .eq("author_id", user.id)
+    .eq("author_id", user.id).eq("post_status", currentStatus as never) // the publisher may have been quicker
     .select(POST_COLUMNS)
     .single();
   if (updateErr) { sendError(res, "db_error", updateErr.message); return; }
@@ -2216,7 +2097,7 @@ router.patch("/posts/:postId/location-privacy", async (req, res) => {
   if (sc) {
     await logDelayedEvent(sc, postId, user.id, "privacy_changed", {
       metadata: { new_mode: newMode, new_status: patch.post_status },
-    });
+    }); if (patch.post_status === "published") await afterRelease(sc, postId, req.log);
     await invalidateCompassCache(sc, user.id, "post_privacy_change");
     if (
       patch.post_status === "published" &&
@@ -2273,7 +2154,7 @@ router.post("/posts/:postId/publish-now-without-location", async (req, res) => {
       venue_name: null,
     })
     .eq("id", postId)
-    .eq("author_id", user.id)
+    .eq("author_id", user.id).eq("post_status", (existing as any).post_status) // the publisher may have been quicker
     .select(POST_COLUMNS)
     .single();
   if (updateErr) { sendError(res, "db_error", updateErr.message); return; }
@@ -2282,7 +2163,7 @@ router.post("/posts/:postId/publish-now-without-location", async (req, res) => {
   if (sc) {
     await logDelayedEvent(sc, postId, user.id, "publish_without_location", {
       metadata: { published_at: now },
-    });
+    }); if ((existing as any).post_status !== "published") await afterRelease(sc, postId, req.log);
     if (
       (updated as any)?.canonical_place_id &&
       isEligiblePlaceDayPost(updated)
@@ -3970,40 +3851,6 @@ async function commentTypingEligible(sc: SupabaseClient, post: { author_id: stri
 import { checkPostMentions, enrichPostSpans, savePostMentions, savedMentionReceipt, userTagText } from './postEntityMentions.js';
 
 import { isExactObjectPath } from "../lib/mediaUrl.js";
-
-/**
- * D24-1: the first request can stop after the post is stored and before its @user tags are. A retry finds the post and
- * finishes them here. Everything it repeats is idempotent: a tag row is unique per post and person, hashtag use is
- * counted once, and only a person with no notification about this post is told. Never blocks the reply.
- */
-async function finishPostTagging(
-  sc: any, row: any, ctx: { authorId: string; content?: string | null; refs: Parameters<typeof userTagText>[1]; city?: string | null; country?: string | null }, log: any,
-): Promise<void> {
-  if (row.status !== 'active' || !(ctx.content ?? '').trim() || row.content !== ctx.content) return; // edited or removed since: the retry no longer describes it
-  try {
-    const tagged = await processTagging({
-      db: sc, authorId: ctx.authorId, sourceType: 'post', sourceId: row.id, content: userTagText(ctx.content!, ctx.refs),
-      city: ctx.city ?? null, country: ctx.country ?? null, logger: log, resume: true,
-    });
-    if (tagged.length === 0) return;
-    const { data: told, error } = await sc.from('notifications').select('user_id').eq('source_type', 'post').eq('source_id', row.id).eq('event_type', 'pulse.user_tagged').in('user_id', tagged);
-    if (error) throw error;
-    const done = new Set(((told ?? []) as any[]).map((n) => n.user_id));
-    const waiting = tagged.filter((id) => !done.has(id));
-    if (waiting.length === 0) return;
-    const { data: tagger } = await sc.from('profiles').select('handle').eq('id', ctx.authorId).maybeSingle();
-    const taggerHandle = (tagger as any)?.handle ?? 'someone';
-    await Promise.allSettled(waiting.map(async (userId) => {
-      const sent = await new NotificationService(sc).create({
-        userId, eventType: 'pulse.user_tagged', actorId: ctx.authorId, sourceType: 'post', sourceId: row.id,
-        params: { taggerHandle, postId: row.id, context: `@${taggerHandle} mentioned you in a post.` },
-      });
-      if (sent) await new NotificationRouter(sc).route(sent);
-    }));
-  } catch (err) {
-    log?.warn?.({ err, postId: row.id }, 'post tagging could not be finished on this retry (non-fatal)');
-  }
-}
 
 // Declared below so that no cited line above moves; ESM hoists imports.
 import { choicesForRecommendations, keepRecommendations, liftLanguages, recommendedPost, removesNothing } from "../lib/recommendationChoices.js";

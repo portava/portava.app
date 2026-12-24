@@ -352,7 +352,7 @@ on `src/test/tripCrewRlsMembershipConvergence.test.ts`, a sibling's Trips file, 
 ## 7. What could not be established
 
 1. **Why August's three non-official posts produced no `pulse_post_created` event when July's
-   four did.** `routes/posts.ts:1082-1091` is reached for every post created through that route
+   four did.** `routes/posts.ts:963-972` is reached for every post created through that route
    (no early return between the insert at `:611` and the emit; the response is sent at `:940`);
    the only other `posts` inserters are `routes/hiddenGems.ts:1043` (gem posts; all six gems are
    from June) and `routes/adminPortavaPosts.ts:148` (official; correctly silent). Production's
@@ -3385,7 +3385,7 @@ Each of these granted access on a read that never answered. Each is now closed, 
    post, copying its original coordinates to the public columns, for an author who might be mid-Safe
    Return. That is the one window the hold exists to protect. It now answers `null`, and the worker
    holds the post for that tick
-   (`artifacts/api-server/src/lib/delayedPostPublisher.ts:154#async function hasActiveSafeReturn(db: any, userId: string): Promise<boolean | null> {`).
+   (`artifacts/api-server/src/lib/delayedPostPublisher.ts:153#async function hasActiveSafeReturn(db: any, userId: string): Promise<boolean | null> {`).
    The post stays eligible, and the next tick publishes it once the read answers.
 
 And one client-side fail-open, in the same class:

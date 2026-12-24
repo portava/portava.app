@@ -253,7 +253,7 @@ export const createPostSchema = z
     mediaThumbnailUrl: appMediaRef.nullish(),
     mediaDurationSeconds: z.number().int().min(0).max(10).nullish(),
     // ── Delayed geotag fields ──────────────────────────────────────────────────
-    locationPrivacyMode: locationPrivacyMode.optional(), showPlaceNow: z.boolean().optional(), // the person tapped "now" for this one post; see lib/delayedPosting
+    locationPrivacyMode: locationPrivacyMode.optional(), showPlaceNow: z.boolean().optional(), locationKind: z.string().max(30).optional(), // what sort of place is tagged, for how far away "left" is; the person tapped "now" for this one post; see lib/delayedPosting
     publishAfterTime: z.string().datetime().nullish(),
     geofenceRadiusMeters: z.number().int().min(50).max(5000).nullish(),
     // venue metadata for sensitivity classification

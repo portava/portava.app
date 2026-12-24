@@ -180,7 +180,7 @@ export interface PendingPostRow {
   locationLng?: number | null;
   postStatus: DelayedPostStatus;
   locationPrivacyMode: LocationPrivacyMode;
-  publishEligibleAt?: string | null;
+  publishEligibleAt?: string | null; /** Its place is watched. False: it waits for a time instead. */ publishAfterExit?: boolean;
   publishAfterTime?: string | null;
   geofenceRadiusMeters?: number | null;
 }
@@ -196,7 +196,7 @@ function mapPendingPost(r: any): PendingPostRow {
     locationLng: r.location_lng ?? null,
     postStatus: r.post_status,
     locationPrivacyMode: r.location_privacy_mode ?? 'none',
-    publishEligibleAt: r.publish_eligible_at ?? null,
+    publishEligibleAt: r.publish_eligible_at ?? null, publishAfterExit: r.publish_after_exit === true,
     publishAfterTime: r.publish_after_time ?? null,
     geofenceRadiusMeters: r.geofence_radius_meters ?? null,
   };
@@ -248,7 +248,7 @@ interface CreatePostInput {
   locationPlaceId?: string | null;
   locationCity?: string | null;
   locationCountry?: string | null;
-  locationLat?: number | null;
+  locationLat?: number | null; /** What sort of place it is (city, airport …). */ locationKind?: string;
   locationLng?: number | null;
   // current GPS at posting time (private; backend verifies)
   userGpsLat?: number | null;
@@ -299,7 +299,7 @@ export async function createPost(input: CreatePostInput, owner?: MessagingOwnerR
         locationPlaceId: input.locationPlaceId ?? null,
         locationCity: input.locationCity ?? null,
         locationCountry: input.locationCountry ?? null,
-        locationLat: input.locationLat ?? null,
+        locationLat: input.locationLat ?? null, ...(input.locationKind ? { locationKind: input.locationKind } : {}),
         locationLng: input.locationLng ?? null,
         // private GPS for server-side verification only
         userGpsLat: input.userGpsLat ?? null,

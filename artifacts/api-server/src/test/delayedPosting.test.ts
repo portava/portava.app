@@ -8,9 +8,11 @@ import http from "node:http";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import { runDelayedPostPublisher } from "../lib/delayedPostPublisher.js";
+import { newPostMode, WAIT_WITHOUT_POSITION_MS } from "../lib/delayedPosting.js";
+import { UNWATCHED_WAIT_HOURS } from "../../../../travel-buddy-standalone/src/services/media/mediaPrivacy.ts";
 import { saveCompassPreferences } from "../compass/CompassPreferencesStore.js";
 import postsRouter from "../routes/posts.js";
-import postcardsRouter from "../routes/postcards.js";
+import postcardsRouter, { autoPublishLegacyPostcard } from "../routes/postcards.js";
 import passportRouter from "../routes/passport.js";
 import locationRouter from "../routes/location.js";
 import highlightsRouter from "../routes/highlights.js";
@@ -42,7 +44,9 @@ function fresh() {
   };
   Object.assign(world, {
     auth: { getUser: async (token: string) => ({ data: { user: { id: token === "ana" ? ANA : BEN } }, error: null }) },
+    stamps: [],
     rpc: async (name: string, args: any) => {
+      if (name === "upsert_city_stamp") { (world as any).stamps.push(args.p_location_city); return { data: null, error: null }; }
       if (name !== "publish_postcard_draft") return { data: null, error: { message: "no such function", code: "PGRST202" } };
       // As migration 4028: public at once, with the audience that was asked for.
       const post = world.tables.posts!.find((p) => p.id === args.p_post)!;
@@ -176,6 +180,36 @@ describe("a postcard", () => {
     assert.equal(await benSees(id), true);
   });
 
+  it("of a layover that ended goes out: its author has left already", async () => {
+    await setting(true);
+    const id = await draft();
+    Object.assign(row(id), { location_name: null, location_lat: null, location_lng: null, delayed_location_reason: "layover_ended" });
+    const answer = await as("ana", "POST", `/postcards/${id}/publish`);
+    assert.equal(answer.body.postStatus, "published");
+    assert.equal(await benSees(id), true);
+  });
+
+  it("without a position waits a day, and says that it waits", async () => {
+    await setting(true);
+    const id = await draft();
+    Object.assign(row(id), { location_lat: null, location_lng: null });
+    assert.equal((await as("ana", "POST", `/postcards/${id}/publish`)).body.postStatus, "pending_delay");
+    await later(23);
+    assert.equal(await benSees(id), false);
+    await later(1.1);
+    assert.equal(await benSees(id), true);
+  });
+
+  it("of an older app that only repeats /complete is finished as well", async () => {
+    await setting(true);
+    const id = await draft();
+    // Where the first try stopped: published, and the write that makes it wait was lost.
+    Object.assign(row(id), { postcard_draft_state: "published", postcard_publish_on_complete: true, postcard_requested_visibility: null, post_status: "published", publish_after_exit: true });
+    world.tables.delayed_post_location_events = [{ post_id: id, event_type: "created_pending", metadata: { visibility: "public" } }];
+    assert.equal(await autoPublishLegacyPostcard(world as any, id, ANA), true);
+    assert.deepEqual([row(id).visibility, row(id).post_status], ["public", "pending_location_exit"]);
+  });
+
   it("goes out at once when the setting is off", async () => {
     const id = await draft();
     await as("ana", "POST", `/postcards/${id}/publish`);
@@ -198,6 +232,129 @@ describe("a postcard", () => {
     assert.equal((await as("ana", "POST", `/postcards/${id}/publish`)).status, 200);
     const post = world.tables.posts!.find((p) => p.id === id)!;
     assert.deepEqual([post.visibility, post.post_status], ["public", "pending_location_exit"]);
+  });
+});
+
+const HOUR = 3_600_000;
+const row = (id: string) => world.tables.posts!.find((p) => p.id === id)!;
+/** The publisher's next round, after so many hours. */
+const later = async (hours: number) => {
+  for (const post of world.tables.posts!) if (post.publish_eligible_at) post.publish_eligible_at = new Date(Date.parse(post.publish_eligible_at) - hours * HOUR).toISOString();
+  await runDelayedPostPublisher({ client: world });
+};
+const { locationLat: _lat, locationLng: _lng, ...somewhere } = cafe;
+
+describe("a place that nobody can watch", () => {
+  it("the app names the same time as the server", () => assert.equal(UNWATCHED_WAIT_HOURS * HOUR, WAIT_WITHOUT_POSITION_MS));
+
+  it("without a position waits a day, and then goes out as asked", async () => {
+    await setting(true);
+    const id = await publish({ ...somewhere, locationSource: "manual" });
+    await later(23);
+    assert.equal(await benSees(id), false);
+    await later(1.1);
+    assert.equal(await benSees(id), true);
+    assert.equal(row(id).location_privacy_mode, "delayed_until_exit");
+  });
+
+  it("the same with the setting off, and when it is put back to waiting", async () => {
+    const id = await publish({ ...somewhere, locationSource: "manual" });
+    assert.equal(row(id).post_status, "pending_delay");
+    row(id).publish_eligible_at = null;
+    assert.equal((await as("ana", "PATCH", `/posts/${id}/location-privacy`, { locationPrivacyMode: "delayed_until_exit" })).status, 200);
+    await later(24.1);
+    assert.equal(await benSees(id), true);
+  });
+
+  it("a country is not left 400 m from its middle", async () => {
+    const id = await publish({ ...cafe, locationKind: "country" });
+    assert.equal(row(id).post_status, "pending_delay");
+  });
+
+  it("a city is watched as widely as a city; an unknown kind is not guessed from the name", async () => {
+    const radius = async (kind?: string) => row(await publish({ ...cafe, locationName: "Lisbon", ...(kind ? { locationKind: kind } : {}) })).geofence_radius_meters;
+    assert.ok(await radius("city") >= 25_000);
+    assert.equal(await radius(), 400);
+    assert.equal(await radius("place"), 400);
+  });
+});
+
+describe("a place that is only mentioned", () => {
+  const PLACE = "f1000000-0000-4000-8000-000000000001", OTHER = "f1000000-0000-4000-8000-000000000002";
+  const mention = async (positions: ({ lat: number; lng: number } | null)[]) => {
+    world.tables.discovery_places = positions.map((at, i) => ({ id: [PLACE, OTHER][i], name: ["Blue Cup", "Red Cup"][i], city: "Lisbon", place_type: "traveler_pick", status: "active", ...(at ?? { lat: null, lng: null }) }));
+    return newPostMode(world as any, ANA, { content: "At @Blue Cup and @Red Cup", entityMentions: positions.map((_, i) => ({ type: "place" as const, id: [PLACE, OTHER][i]!, startChar: i ? 16 : 3, endChar: i ? 24 : 12 })) });
+  };
+  it("waits; one place with a position is watched, anything else takes a day", async () => {
+    await setting(true);
+    assert.deepEqual(await mention([{ lat: 38.71, lng: -9.14 }]), { mode: "delayed_until_exit", waits: true, at: { lat: 38.71, lng: -9.14 } });
+    assert.deepEqual(await mention([null]), { mode: "delayed_until_exit", waits: true, at: null });
+    assert.equal((await mention([{ lat: 38.71, lng: -9.14 }, { lat: 41, lng: -8 }])).at, null);
+    await setting(false);
+    assert.equal((await mention([null])).waits, false);
+  });
+});
+
+describe("what others learn from a post that waits", () => {
+  const visit = { ...cafe, content: "Coffee with @ben", mediaUrls: ["https://example.com/a.jpg"], userGpsLat: 38.71, userGpsLng: -9.14 };
+  const stamps = () => (world as any).stamps.length as number;
+  const notices = () => (world.tables.notifications ?? []).filter((n) => n.event_type === "pulse.user_tagged" && n.user_id === BEN).length;
+  const nothing = () => assert.deepEqual([stamps(), notices()], [0, 0]);
+  const once = () => assert.deepEqual([stamps(), notices()], [1, 1]);
+
+  it("nothing before it is out, and each thing once after its author left", async () => {
+    const id = await publish(visit);
+    nothing();
+    await anaLeaves(id);
+    once();
+    await runDelayedPostPublisher({ client: world });
+    once();
+  });
+
+  it("the same for a time that was chosen", async () => {
+    const id = await publish({ ...visit, locationPrivacyMode: "delayed_until_time", publishAfterTime: new Date(Date.now() + HOUR).toISOString() });
+    nothing();
+    await later(1.1);
+    assert.equal(await benSees(id), true);
+    once();
+  });
+
+  for (const [how, method, path, body] of [
+    ["released now", "POST", "publish-now-without-location", {}], ["changed to city only", "PATCH", "location-privacy", { locationPrivacyMode: "city_only" }],
+  ] as const) it(`the same when it is ${how}`, async () => {
+    const id = await publish(visit);
+    nothing();
+    assert.equal((await as("ana", method, `/posts/${id}/${path}`, body)).status, 200);
+    once();
+    await as("ana", method, `/posts/${id}/${path}`, body);
+    once();
+  });
+
+  it("sending the same post again while it waits tells nobody either", async () => {
+    const again = { ...visit, composerPublicationOperationId: "f2000000-0000-4000-8000-000000000001" };
+    const id = await publish(again);
+    assert.equal(await publish(again), id);
+    nothing();
+  });
+
+  it("nobody hears of one that is cancelled", async () => {
+    const id = await publish(visit);
+    await as("ana", "POST", `/posts/${id}/cancel-delayed-publish`);
+    await later(48);
+    nothing();
+  });
+
+  it("somebody who was blocked in the meantime is not told", async () => {
+    const id = await publish(visit);
+    world.tables.blocks = [{ id: "b1", blocker_id: BEN, blocked_id: ANA, created_at: new Date().toISOString() }];
+    await anaLeaves(id);
+    assert.equal(row(id).post_status, "published");
+    assert.equal(notices(), 0);
+  });
+
+  it("a post that goes out at once tells at once", async () => {
+    await publish({ ...visit, locationPrivacyMode: "city_only" });
+    once();
   });
 });
 

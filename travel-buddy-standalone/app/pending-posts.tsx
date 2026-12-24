@@ -45,13 +45,19 @@ function statusLabel(post: PendingPostRow): string {
     case 'pending_delay':
       if (post.publishEligibleAt) {
         const d = new Date(post.publishEligibleAt);
-        return `Publishing at ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+        const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        return d.toDateString() === new Date().toDateString() ? `Publishing at ${time}`
+          : `Publishing ${d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}, ${time}`;
       }
       return 'Pending delay';
     case 'pending_safety_review': return 'Under review';
     default: return post.postStatus ?? 'Pending';
   }
 }
+
+/** Its place cannot be watched, and the time was not chosen by the author. */
+const waitsForATime = (post: PendingPostRow) =>
+  post.postStatus === 'pending_delay' && post.publishAfterExit === false && post.locationPrivacyMode !== 'delayed_until_time';
 
 function statusColor(post: PendingPostRow): string {
   switch (post.postStatus) {
@@ -97,6 +103,8 @@ function PendingPostCard({ post, onReleaseNow, onCancel, onMakePrivate }: PostCa
           </Text>
         </View>
       )}
+
+      {waitsForATime(post) && <Text style={s.locText}>We can't tell when you leave this place, so this post waits 24 hours.</Text>}
 
       <View style={s.actions}>
         <Pressable style={s.actionBtn} onPress={(e) => { e.stopPropagation?.(); onReleaseNow(); }}>
