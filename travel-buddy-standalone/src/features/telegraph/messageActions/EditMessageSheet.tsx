@@ -17,7 +17,7 @@
 import React, { useEffect, useState } from 'react';
 import { Modal, Pressable, Text, TextInput, View, ActivityIndicator } from 'react-native';
 // census T123: colours come from the scheme's palette (useMessageActionSheet), not the static tokens.
-import { useMessageActionSheet } from './sheetStyles.ts'; import { KeyboardSafeView } from '../../../components/ui/KeyboardSafeView.tsx';
+import { useMessageActionSheet } from './sheetStyles.ts'; import { KeyboardSafeScrollView } from '../../../components/ui/KeyboardSafeView.tsx';
 
 export const EDIT_MAX_CHARS = 4000;
 
@@ -57,9 +57,9 @@ export function EditMessageSheet({ visible, initialBody, onClose, onSubmit }: Ed
   }
 
   return (
-    <Modal visible animationType="slide" transparent onRequestClose={onClose}><KeyboardSafeView contentContainerStyle={{ flexGrow: 1 }} scrollViewProps={{ bounces: false }}>
+    <Modal visible animationType="slide" transparent onRequestClose={onClose}><KeyboardSafeScrollView>
       <Pressable style={sheet.overlay} onPress={saving ? undefined : onClose} />
-      <View style={[sheet.sheet, { maxHeight: '100%' }]} testID="telegraph-edit-sheet">
+      <View style={sheet.sheet} testID="telegraph-edit-sheet">
         <View style={sheet.handle} />
         <Text style={sheet.title}>Edit message</Text>
         <Text style={sheet.sub}>Everyone in the conversation sees that it was edited, and can see what it said before.</Text>
@@ -70,7 +70,7 @@ export function EditMessageSheet({ visible, initialBody, onClose, onSubmit }: Ed
           autoFocus
           maxLength={EDIT_MAX_CHARS}
           editable={!saving}
-          style={sheet.input}
+          style={[sheet.input, { flexShrink: 1 }]} // a long message scrolls in here; the buttons stay above the keyboard
           accessibilityLabel="Message text"
           testID="telegraph-edit-input"
         />
@@ -90,7 +90,7 @@ export function EditMessageSheet({ visible, initialBody, onClose, onSubmit }: Ed
           <Text style={sheet.secondaryLabel}>Cancel</Text>
         </Pressable>
       </View>
-    </KeyboardSafeView></Modal>
+    </KeyboardSafeScrollView></Modal>
   );
 }
 

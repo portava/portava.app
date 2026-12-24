@@ -21,7 +21,7 @@
  * Tapping outside an input dismisses the keyboard, while a button acts on the
  * first touch: the inner ScrollView uses keyboardShouldPersistTaps="handled".
  */
-import React from 'react';
+import React, { useImperativeHandle, useRef } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -30,6 +30,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
+import { useFieldInSight } from '../../hooks/useFieldInSight.ts';
 
 const BEHAVIOR = Platform.OS === 'ios' ? 'padding' : 'height';
 
@@ -88,6 +89,9 @@ export function KeyboardSafeView({
   scrollViewProps,
   scrollViewRef,
 }: KeyboardSafeViewProps) {
+  const list = useRef<ScrollView>(null);
+  useImperativeHandle(scrollViewRef, () => list.current!);
+  useFieldInSight(list);
   return (
     <KeyboardAvoidingView
       behavior={BEHAVIOR}
@@ -95,7 +99,7 @@ export function KeyboardSafeView({
       style={[{ flex: 1 }, style]}
     >
       <ScrollView
-        ref={scrollViewRef}
+        ref={list}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={contentContainerStyle}

@@ -20,14 +20,14 @@
  * report can be sent again without starting over.
  */
 import React, { useEffect, useState } from 'react';
-import { Modal, Pressable, Text, TextInput, View, ActivityIndicator } from 'react-native';
+import { Modal, Pressable, Text, TextInput, View, ActivityIndicator, ScrollView } from 'react-native';
 // census T123: colours come from the scheme's palette (useMessageActionSheet), not the static tokens.
 import {
   reportMessage,
   MESSAGE_REPORT_REASONS,
   type MessageReportReasonCode,
 } from '../../../services/messaging.ts';
-import { useMessageActionSheet, ON_DANGER } from './sheetStyles.ts'; import { KeyboardSafeView } from '../../../components/ui/KeyboardSafeView.tsx';
+import { useMessageActionSheet, ON_DANGER } from './sheetStyles.ts'; import { KeyboardSafeScrollView } from '../../../components/ui/KeyboardSafeView.tsx';
 
 export interface MessageReportSheetProps {
   visible: boolean;
@@ -69,9 +69,9 @@ export function MessageReportSheet({ visible, messageId, onClose, blockLabel, on
   }
 
   return (
-    <Modal visible animationType="slide" transparent onRequestClose={onClose}><KeyboardSafeView contentContainerStyle={{ flexGrow: 1 }} scrollViewProps={{ bounces: false }}>
+    <Modal visible animationType="slide" transparent onRequestClose={onClose}><KeyboardSafeScrollView>
       <Pressable style={sheet.overlay} onPress={sending ? undefined : onClose} />
-      <View style={[sheet.sheet, { maxHeight: '100%' }]} testID="telegraph-message-report">
+      <View style={sheet.sheet} testID="telegraph-message-report">
         <View style={sheet.handle} />
         {sent ? (
           <View testID="telegraph-message-report-sent">
@@ -89,10 +89,11 @@ export function MessageReportSheet({ visible, messageId, onClose, blockLabel, on
             </Pressable>
           </View>
         ) : (
-          <View>
+          <View style={{ flexShrink: 1 }}>
             <Text style={sheet.title}>Report this message</Text>
             <Text style={sheet.sub}>What’s wrong with it? The sender is not told who reported it.</Text>
-            {MESSAGE_REPORT_REASONS.map((r) => {
+            {/* The reasons give way to the keyboard, so that the text field and the button stay in sight. */}
+            <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }}>{MESSAGE_REPORT_REASONS.map((r) => {
               const selected = reason === r.code;
               return (
                 <Pressable
@@ -107,7 +108,7 @@ export function MessageReportSheet({ visible, messageId, onClose, blockLabel, on
                   <Text style={[sheet.optionText, selected && sheet.optionTextSelected]}>{r.label}</Text>
                 </Pressable>
               );
-            })}
+            })}</ScrollView>
             {reason ? (
               <TextInput
                 value={detail}
@@ -139,7 +140,7 @@ export function MessageReportSheet({ visible, messageId, onClose, blockLabel, on
           </View>
         )}
       </View>
-    </KeyboardSafeView></Modal>
+    </KeyboardSafeScrollView></Modal>
   );
 }
 
