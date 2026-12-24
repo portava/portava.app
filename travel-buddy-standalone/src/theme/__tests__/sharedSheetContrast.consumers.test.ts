@@ -778,8 +778,11 @@ function tripsCardAdopters(): TokenAdopter[] {
     ]),
     card(rsc, /<TripRescueEntry\b/, [TRIP], [
       err(rsc, 'rescue.headline', rscCard, '<Text style={[s.title, { color: color.signalStrong }]}>Need help right now?</Text>'),
-      faint(rsc, 'rescue.step.who', rscCard, 'who: { ...t.stamp, color: color.mute },',
-        [[rsc, '<View style={s.plan} testID="trip-rescue-plan">'], [rsc, '<Text style={s.who}>({st.who})</Text>']]),
+      faint(rsc, 'rescue.step.who', rscCard, 'who: { ...t.stamp, color: color.mute, marginLeft: space.lg },',
+        [[rsc, '<View style={s.plan} testID="trip-rescue-plan">'], [rsc, '<Text style={s.who}>{st.detail}</Text>']]),
+      pair(rsc, 'rescue.numbers.label', color.onInk, color.onInk, 'sheetSignalStrong', 'text', [...raised(rsc, rscCard),
+        [rsc, 'buttonMain: { backgroundColor: color.signalStrong, borderColor: color.signalStrong },'],
+        [rsc, 'style={[s.button, main && s.buttonMain]}'], [rsc, "buttonMainText: { color: color.onInk, fontWeight: '600' },"], [rsc, '<Text style={[s.buttonText, main && s.buttonMainText]}>{label}</Text>']], { wasOn: 'sheetSignal' }),
     ]),
     card(ztf, /<ZonedTimeField\b/, [ev, sdf, wtr, stg], [...zoned(stg, zonedInStages), ...zoned(sdf, zonedInFields), ...zoned(ev, zonedInEvent), ...zoned(wtr, zonedInTrail)]),
     card(cmc, /<CrewMemberCard\b/, [cms], [

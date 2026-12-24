@@ -228,13 +228,24 @@ describe("§17.3 planRescue — typed problems, institution-directed escalation"
   it("missed flight → airline now, airport if unresolved; travel document → embassy/consulate now; emergency → local emergency now, Safe Return attached; lost crew → crew first, police if unsafe", () => {
     const flight = planRescue("missed_transport", { now: NOW, transport: { id: "seg", mode: "flight", providerRef: "AB123", fallbackId: "seg2" } });
     assert.deepEqual(flight.escalation.map((e) => [e.to, e.when]), [["airline", "now"], ["airport", "if_unresolved"]]);
-    assert.ok(flight.steps.some((s) => /AB123/.test(s.detail)) && flight.steps.some((s) => /fallback seg2/.test(s.detail)));
+    assert.ok(flight.steps.some((s) => /AB123/.test(s.detail)) && flight.steps.some((s) => /backup/.test(s.action)));
+    assert.doesNotMatch(JSON.stringify(flight.steps), /seg2/, "an id says nothing to a traveller");
+    assert.ok(!planRescue("missed_transport", { now: NOW }).steps.some((s) => /backup/.test(s.action)), "CONTROL: no backup, no word about one");
     const doc = planRescue("travel_document", { now: NOW, homeCountry: "Ireland", destinationCountry: "France" });
-    assert.equal(doc.escalation[0].to, "embassy_consulate"); assert.match(doc.steps[0].detail, /Ireland's mission in France/); assert.equal(doc.severity, "critical");
+    assert.equal(doc.escalation[0].to, "embassy_consulate"); assert.match(doc.steps[0].detail, /of Ireland in France/); assert.equal(doc.severity, "critical");
     const em = planRescue("emergency", { now: NOW, emergencyNumber: "112", destinationCountry: "France" });
     assert.equal(em.escalation[0].to, "local_emergency"); assert.equal(em.safeReturn, "attach"); assert.match(em.steps[0].detail, /112/); assert.equal(em.declare.kind, "safety");
     const lost = planRescue("lost_crew", { now: NOW, crewWithPosition: ["ana"] });
     assert.deepEqual(lost.escalation.map((e) => [e.to, e.when]), [["trip_crew", "now"], ["local_emergency", "if_unsafe"]]); assert.equal(lost.safeReturn, "offer");
+  });
+  it("speaks to somebody in trouble: whole sentences, no section numbers, codes or states, and no claim that anybody was told", () => {
+    for (const p of RESCUE_PROBLEMS) {
+      const plan = planRescue(p, { now: NOW, nextCommitment: { id: "11111111-2222-4333-8444-555555555555", type: "hotel_check_in", arriveBy: null }, transport: { id: "seg", mode: "train", providerRef: null, fallbackId: "seg2" } });
+      for (const said of [...plan.steps.map((s) => s.detail), ...plan.escalation.map((e) => e.why)]) assert.match(said, /^[A-Z0-9].*\.$/, said);
+      assert.doesNotMatch(JSON.stringify([plan.steps.map((s) => [s.action, s.detail]), plan.escalation.map((e) => e.why), plan.declare.note]), /§|_|\(s\)|[A-Z]{4,}|[0-9a-f]{8}-|engine|escalat/, p);
+    }
+    const told = planRescue("emergency", { now: NOW }).steps.map((s) => `${s.action} ${s.detail}`).join(" ");
+    assert.match(told, /Do not rely on the app/);
   });
 });
 
