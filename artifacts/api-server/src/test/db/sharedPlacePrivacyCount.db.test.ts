@@ -94,6 +94,8 @@ describe("the count of existing rows, and the clean-up it proposes", { skip: PRE
     // two private posts by two people stand behind one place, and one of the two reviewed it
     await db.exec(`UPDATE public.external_place_references SET place_id = ${lit(placeIds["city only"]!)} WHERE provider_place_id = ${lit(`post:${postIds["private account"]}`)};
       INSERT INTO public.reviews(reviewer_id, entity_type, entity_id, rating) VALUES (${lit(people.shy!)}, 'place', ${lit(placeIds["city only"]!)}, 5)`);
+    // a post that is gone, beside the trip's: its unknown author must not hide the neighbour's review
+    await reference(placeIds["trip"]!, "user", `post:${randomUUID()}`);
     // the same, but there is more to each of these places: every one of them must stay
     for (const [i, [what, sql]] of KEEPS_A_PLACE.entries()) {
       const placeId = await place(what, `Kiosk K${i}`, 50 + i);
@@ -159,7 +161,7 @@ describe("the count of existing rows, and the clean-up it proposes", { skip: PRE
 
     const refused = Object.values(cases).filter((c) => c.why !== null);
     for (const why of new Set(refused.map((c) => c.why!))) assert.equal(rows[`  because ${why}`], refused.filter((c) => c.why === why).length, why);
-    const orphans = 2 + KEEPS_A_PLACE.length;
+    const orphans = 3 + KEEPS_A_PLACE.length;
     assert.equal(rows["  because the post no longer exists"], orphans);
     assert.equal(rows["TO TAKE AWAY: publicly tie a post that may not list a place to one"], refused.length + orphans);
     // 'followers' now points at the provider's place, 'private account' at 'city only', and somebody else reviewed the trip's and that one: all four stay

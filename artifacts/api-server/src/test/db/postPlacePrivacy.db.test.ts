@@ -548,8 +548,11 @@ describe("only a post everybody may see puts a point on the shared places list",
   it("two servers working on the same post add one place, not one that nothing could take away again", async () => {
     const id = await stored();
     const waiting: Array<() => void> = [];
+    let named = 0;
     await intercepting(async (method, table) => { // hold both just before they insert, so that neither has seen the other's place
       if (method === "POST" && table === "places") await new Promise<void>((go) => { waiting.push(go); if (waiting.length === 2) waiting.forEach((g) => g()); });
+      // and let the second name itself only after the first has finished and looked
+      if (method === "POST" && table === "external_place_references" && ++named === 2) await new Promise((resolve) => setTimeout(resolve, 200));
     }, () => Promise.all([syncPostPlace(db.client, id), syncPostPlace(db.client, id)]));
     assert.equal(waiting.length, 2, "both really were about to add it");
     assert.equal((await places()).length, 1);
