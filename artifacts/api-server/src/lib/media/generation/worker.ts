@@ -30,9 +30,9 @@ export async function enqueueGeneration(id: string) {
   await (await publisher()).xadd(STREAM, "*", "job", id);
 }
 const expiryTimers = new Map<string, ReturnType<typeof setTimeout>>();
-function scheduleExpiry(job: GenerationJob) {
+function scheduleExpiry(job: GenerationJob, soonest = 1) {
   if (expiryTimers.has(job.id) || job.state === "deleted") return;
-  const wait = Math.max(1, Date.parse(job.created_at) + 7 * 86400000 - Date.now());
+  const due = Date.parse(job.created_at) + 7 * 86400000 + 1000 - Date.now(), wait = due > soonest ? Math.min(due, 2 ** 31 - 1) : soonest; // a second later, so that the draft has expired when it fires. A longer wait than that would fire at once
   const timer = setTimeout(() => {
     expiryTimers.delete(job.id);
     void enqueueGeneration(job.id).catch(() => console.warn('{"event":"generation_expiry_delivery_failed"}'));
@@ -66,10 +66,10 @@ async function recoverGenerationHandoffs() {
 export async function deliver(sc: any, id: string) {
   const job = await leaseGenerationJob(sc, id);
   // An account deletion takes the row with it. An event or a timer that still names it is
-  // finished work: eight tries that fail would stop the consumer for everybody.
+  // finished work: a delivery that fails to the end stops the consumer for everybody.
   if (job === "gone") return; if (job === "leased") throw new GenerationError("generation_lease_busy", true);
   await processGenerationJob(sc, job); // Also releases the lease for deleted tombstones.
-  scheduleExpiry(job);
+  scheduleExpiry(job, 3600000); // one that is overdue and did not go now is tried again in an hour. A timer that fires at once would go on without end
 }
 let started = false;
 let connected = false;
@@ -123,7 +123,7 @@ export function startHiggsfieldGenerationWorker() {
         const batches = await client.xreadgroup("GROUP", GROUP, consumer, "COUNT", 1, "BLOCK", 0, "STREAMS", STREAM, ">") as Array<[string, Array<[string, string[]]>]> | null;
         for (const [, messages] of batches ?? []) for (const [messageId, fields] of messages) {
           let delivered = false;
-          for (let attempt = 0; attempt < 8; attempt++) {
+          for (let attempt = 0; attempt < DELIVERY_TRIES; attempt++) {
             try {
               lastRunAt = new Date().toISOString();
               const jobClient = getServiceClient(boundedServiceFetch(110000, 15000));
@@ -131,7 +131,7 @@ export function startHiggsfieldGenerationWorker() {
               await deliver(jobClient, fields[1]);
               lastSuccessAt = new Date().toISOString(); consecutiveFailures = 0; delivered = true; break;
             }
-            catch { consecutiveFailures++; await delay(Math.min(30000, 1000 * 2 ** attempt)); }
+            catch { consecutiveFailures++; await delay(pauseAfterTry(attempt)); }
           }
           if (!delivered) throw new Error("generation_delivery_exhausted"); // Preserve pending for restart/operator replay.
           await client.xack(STREAM, GROUP, messageId); await client.xdel(STREAM, messageId);
@@ -141,3 +141,8 @@ export function startHiggsfieldGenerationWorker() {
   };
   void boot().catch(() => { started = false; stopped = true; connected = false; consecutiveFailures++; console.error('{"event":"media_generation_consumer_stopped","recovery":"restart_or_replay"}'); });
 }
+
+/** The tries of one delivery have to outlast a lease (media_generation_claim): the one of a
+ * worker that died ends by itself, and only then is the draft free. */
+export const DELIVERY_TRIES = 10;
+export const pauseAfterTry = (tries: number) => Math.min(30000, 1000 * 2 ** tries);

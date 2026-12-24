@@ -72,13 +72,13 @@ WITH retired AS (
   -- A stamp from 2026-12-18.3 on records what an attempt could not confirm. One
   -- that names anything else vouches for nothing, as readReceiptStamp has it.
   SELECT status, user_id, j, j->>'worker_version' AS worker, COALESCE(substring(j->>'worker_version' FROM '\+(.*)$'),'') AS caveats,
-    COALESCE((regexp_match(j->>'worker_version','^(\d{4})-(\d{2})-(\d{2})\.(\d+)(?:\+(?:earlier-counts-unknown|identity-copy-unconfirmed|identity-requests-unrecorded|storage-unconfirmed)(?:\.(?:earlier-counts-unknown|identity-copy-unconfirmed|identity-requests-unrecorded|storage-unconfirmed))*)?$'))::numeric[]>=ARRAY[2026,12,18,3]::numeric[],false) AS records_caveats,
+    COALESCE((regexp_match(j->>'worker_version','^(\d{4})-(\d{2})-(\d{2})\.(\d+)(?:\+(?:earlier-counts-unknown|generated-copy-unconfirmed|identity-copy-unconfirmed|identity-requests-unrecorded|storage-unconfirmed)(?:\.(?:earlier-counts-unknown|generated-copy-unconfirmed|identity-copy-unconfirmed|identity-requests-unrecorded|storage-unconfirmed))*)?$'))::numeric[]>=ARRAY[2026,12,18,3]::numeric[],false) AS records_caveats,
     EXISTS(SELECT 1 FROM closed WHERE closed.id=j->>'deletion_request_id') AS closed
   FROM receipt
 ), classed AS (
   SELECT CASE
       WHEN status='completed' AND j->>'failure_code'='auth_delete_confirmed' AND user_id IS NULL THEN
-        CASE WHEN closed THEN NULL WHEN caveats ~ '(storage-unconfirmed|identity-)' THEN 'finished_with_unconfirmed_copies' WHEN NOT records_caveats THEN 'finished_before_outcomes_were_recorded'
+        CASE WHEN closed THEN NULL WHEN caveats ~ '(storage-unconfirmed|identity-|generated-copy-unconfirmed)' THEN 'finished_with_unconfirmed_copies' WHEN NOT records_caveats THEN 'finished_before_outcomes_were_recorded'
           WHEN caveats<>'' THEN 'finished_with_unknown_counts' END
       WHEN status IN ('completed','executed') THEN 'completed_without_confirmed_identity_removal'
       WHEN status='executing' AND j->>'execution_lease_expires_at' IS DISTINCT FROM 'infinity' THEN 'claimed_under_a_retired_lease'
@@ -87,7 +87,7 @@ WITH retired AS (
       WHEN status IN ('pending','failed') AND user_id IS NULL THEN 'person_missing'
       WHEN status IN ('pending','failed') AND COALESCE(j->>'recovery_verified','false')<>'true' THEN 'from_before_recovery'
       WHEN status='failed' AND (caveats LIKE '%earlier-counts-unknown%' OR NOT records_caveats AND (worker IS DISTINCT FROM '2026-12-18.2' OR (j->>'retry_count')::int>1)) THEN 'earlier_removals_unknown'
-      WHEN status='failed' AND caveats ~ '(storage-unconfirmed|identity-)' THEN 'failed_with_unconfirmed_copies'
+      WHEN status='failed' AND caveats ~ '(storage-unconfirmed|identity-|generated-copy-unconfirmed)' THEN 'failed_with_unconfirmed_copies'
       -- The vendor may have been asked already. Check there before any retry.
       WHEN status='failed' AND NOT records_caveats THEN 'failed_without_a_vendor_record'
     END AS needs, worker FROM stamped

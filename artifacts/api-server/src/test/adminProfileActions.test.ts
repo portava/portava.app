@@ -92,7 +92,7 @@ function makeFakeClient(opts: {
   reports?: Record<string, unknown>[];
   deletionRequests?: Record<string, unknown>[];
   accountStates?: Record<string, unknown>[];
-  verifications?: Record<string, unknown>[];
+  verifications?: Record<string, unknown>[]; drafts?: Record<string, unknown>[];
   failRpc?: string;
   failInsertsOn?: string | null;
 }) {
@@ -111,7 +111,7 @@ function makeFakeClient(opts: {
       { id: DELETION_REQ_ID, user_id: TARGET_USER_ID, requested_at: ASKED, scheduled_at: new Date().toISOString(), status: "pending" },
     ],
     accountStates = [],
-    verifications = [],
+    verifications = [], drafts = [],
     failRpc = "",
     failInsertsOn = null as string | null,
   } = opts;
@@ -143,7 +143,7 @@ function makeFakeClient(opts: {
       not:         () => b,
       in:          () => b,
       or:          () => b,
-      gt:          () => b,
+      gt:          (col: string, val: any) => { if (table === "media_generation_jobs") _rows = _rows.filter((row: any) => row[col] > val); return b; },
       gte:         () => b,
       order:       () => b,
       limit:       (n: number) => { if (table === "user_account_states") _rows = _rows.slice(0, n); return b; },
@@ -166,7 +166,7 @@ function makeFakeClient(opts: {
       if (table === "user_deletion_requests") return builder(table, deletionRequests);
       if (table === "user_account_states")    return builder(table, accountStates);
       if (table === "moderation_actions")     return builder(table, []);
-      if (table === "identity_verifications") return builder(table, verifications);
+      if (table === "identity_verifications") return builder(table, verifications); if (table === "media_generation_jobs") return builder(table, drafts);
       if (table === "trust_restrictions")     return builder(table, []);
       return builder(table, []);
     },
@@ -510,6 +510,12 @@ describe("POST /admin/deletion-requests/:id/execute", () => {
     assert.match(body.message, /was not asked to erase its copy, or refused.*can no longer be recovered/);
     assert.ok(body.warnings.some((text: string) => text.includes("did not confirm that it erased 1 copy")), JSON.stringify(body.warnings)); assert.doesNotMatch(JSON.stringify(body), /vs_synthetic/);
   });
+  it("says why AI drafts keep a deletion from going on, and not that it could not be confirmed", async () => {
+    setClient([], [], { drafts: [{ id: "synthetic-draft" }] }); // the stand-in answers no claim, so somebody else has it
+    const { status, body } = await req("POST", `/admin/deletion-requests/${TARGET_USER_ID}/execute`, { generation: PERMANENT_DELETION_TEST_OPTIONS.generation, reason: PERMANENT_DELETION_TEST_OPTIONS.reason });
+    assert.deepEqual([status, body.error], [409, "conflict"]); assert.match(body.message, /^The server is working on one of these drafts.*Start the next attempt in a few minutes\. This attempt already erased content.*can no longer be recovered/);
+    assert.ok(body.warnings.some((text: string) => text.startsWith("AI drafts of this person, pictures or videos, are left")), JSON.stringify(body.warnings)); assert.doesNotMatch(JSON.stringify(body), /synthetic-draft/);
+  });
   it("keeps the warnings on a failure it has no words for, and says that recovery is closed", async () => {
     for (const failRpc of ["erase_memory_for_user", "erase_media_events_for_actor"]) {
       setClient([], [], { verifications: [{ id: "v", provider: "stripe", provider_session_id: "vs_synthetic", provider_verification_ref: null }], failRpc });
@@ -523,7 +529,7 @@ describe("POST /admin/deletion-requests/:id/execute", () => {
   it("tells the app what the finished receipt could not vouch for, after a deletion and after a check", async () => {
     const stamped = (caveats: string) => ({ id: DELETION_REQ_ID, deletion_request_id: DELETION_REQ_ID, user_id: TARGET_USER_ID, requested_at: ASKED, status: "failed", retry_count: 1, worker_version: `${DELETION_WORKER_VERSION}${caveats}` });
     const review = { generation: PERMANENT_DELETION_TEST_OPTIONS.generation, reason: PERMANENT_DELETION_TEST_OPTIONS.reason };
-    for (const [caveats, marks] of [["", []], ["+storage-unconfirmed", ["storage-unconfirmed"]], ["+earlier-counts-unknown.storage-unconfirmed", ["earlier-counts-unknown", "storage-unconfirmed"]]] as const) {
+    for (const [caveats, marks] of [["", []], ["+storage-unconfirmed", ["storage-unconfirmed"]], ["+generated-copy-unconfirmed", ["generated-copy-unconfirmed"]], ["+earlier-counts-unknown.storage-unconfirmed", ["earlier-counts-unknown", "storage-unconfirmed"]]] as const) {
       setClient([], [], { deletionRequests: [stamped(caveats)] });
       const run = await req("POST", `/admin/deletion-requests/${TARGET_USER_ID}/execute`, review);
       assert.deepEqual([run.status, run.body.ok, run.body.marks], [200, true, marks], JSON.stringify(run.body).slice(0, 400));
