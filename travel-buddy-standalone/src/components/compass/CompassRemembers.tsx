@@ -168,7 +168,7 @@ export function CompassRemembers({
             style={styles.teachInput}
             testID="teach-input"
             accessibilityLabel="Preference to remember"
-            placeholder='e.g. "I\u2019m vegetarian" or "I prefer quiet places"'
+            placeholder={'e.g. "I\u2019m vegetarian" or "I prefer quiet places"'}
             placeholderTextColor={color.faint}
             value={teachText}
             onChangeText={setTeachText}
