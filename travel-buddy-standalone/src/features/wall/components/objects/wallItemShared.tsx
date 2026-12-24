@@ -391,8 +391,15 @@ export function ActorByline({
 }) {
   'use no memo'; const name = actor?.displayName ?? 'Someone';
   const showExperience = !!experienceAt && experienceAt !== publishedAt;
+  // The person opens their profile. Still a heading, so that VoiceOver can go from post to post.
+  const handle = actor?.handle;
+  const meta = [handle ? `@${handle}` : null, `Posted ${formatRelative(publishedAt)}`].filter(Boolean).join(' · ');
+  const happened = showExperience ? `Happened ${formatRelative(experienceAt as string)}` : null;
   return (
-    <View style={s.byline} accessible accessibilityRole="header">
+    <Pressable style={s.byline} accessible accessibilityRole="header" disabled={!handle} testID="wall-byline"
+      accessibilityLabel={[name, actor?.isBuddy ? actor.buddyRole ?? 'Buddy' : null, meta, happened].filter(Boolean).join(', ')}
+      accessibilityHint={handle ? 'Opens this profile' : undefined}
+      onPress={handle ? () => router.push(`/u/${encodeURIComponent(handle)}` as never) : undefined}>
       <View style={s.avatar}>
         {avatarImageUri(actor?.avatarUrl) ? (
           <CachedImage source={{ uri: avatarImageUri(actor?.avatarUrl) ?? undefined }} style={s.avatarImg} />
@@ -412,12 +419,10 @@ export function ActorByline({
           )}
         </View>
         <Text style={s.meta} numberOfLines={1}>
-          {actor?.handle ? `@${actor.handle} · ` : ''}
-          {`Posted ${formatRelative(publishedAt)}`}
-          {showExperience ? `  ·  Happened ${formatRelative(experienceAt as string)}` : ''}
+          {meta}{happened ? `  ·  ${happened}` : ''}
         </Text>
       </View>
-    </View>
+    </Pressable>
   );
 }
 
@@ -637,7 +642,8 @@ export function NotInterestedControl({
 }
 
 const s = StyleSheet.create({
-  byline: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  // The room at the right is for the "Not interested" control, which lies over the card.
+  byline: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingRight: space.xl },
   avatar: {
     width: avatar.s40,
     height: avatar.s40,
@@ -698,7 +704,7 @@ const s = StyleSheet.create({
   notInterested: {
     position: 'absolute',
     top: space.sm,
-    right: space.sm,
+    right: space.lg + space.sm, // inside the card, which stands space.lg from the edge of the list
     padding: space.xs,
     zIndex: 2,
   },
