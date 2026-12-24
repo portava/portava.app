@@ -29,8 +29,7 @@
  */
 
 import React from 'react';
-import { invalidateDiscoveryCaches } from '../../src/services/discoveryViewerScope.ts';
-import { coverablePage } from '../../src/__fixtures__/coverablePage.tsx';
+import { invalidateDiscoveryCaches } from '../../src/services/discoveryViewerScope.ts'; import { coverablePage } from '../../src/__fixtures__/coverablePage.tsx';
 import { router } from 'expo-router';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import SearchScreen from '../search.tsx';
