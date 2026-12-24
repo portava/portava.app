@@ -5694,7 +5694,7 @@
         "artifacts/api-server/src/test/db/accountDeletionTableFates.db.test.ts": "58a8f9f8f2d1ee978cff0cdf75a143e2c615a44d",
         "artifacts/api-server/src/test/db/accountTableDoorsProposal.db.test.ts": "03b0aab2326c4bc3efc88ac6a51056dfe5307691",
         "artifacts/api-server/src/test/db/accountTableRulingsProposal.db.test.ts": "0a760b1f4e7bf15fa43e118033ff5478e2402d49",
-        "artifacts/api-server/src/test/db/accountTableRulingsService.db.test.ts": "12a85eef4eec6b816e87e96348c7d421c7b1a1cf",
+        "artifacts/api-server/src/test/db/accountTableRulingsService.db.test.ts": "827ccd8448dfb3175bfa934033a6340e17c4e3da",
         "artifacts/api-server/src/test/db/bookingRecordsWithoutPersonProposal.db.test.ts": "2f79dd3d578b35c175e601de4badaa5e80630ddd",
         "artifacts/api-server/src/test/db/tableRulingsWorld.ts": "6fb7ce56e07b1d56f94a63a01bf6c02e6773d01e"
       },
@@ -5874,7 +5874,8 @@
       "review20261224AccountDeletion": "Every request that saves something is refused once the permanent deletion of the account has started, with a list of what stays open. An active account is asked nothing, and the plan and role checks in the same file are the same functions at the same lines. A trip command that is refused before the kernel now keeps the sentence of the server, and the crew card shows it in place of the code. A reason that comes from the kernel is shown as before. The two database suites follow the new order of the steps, and the three new ones cover the deletion of an account and nothing of a trip but its cover, which stays.",
       "review20261224JoinedErasureFiles": "TripCrewPresenceCard.tsx keeps the wording that never shows a code of the server; a refusal that comes with a sentence shows that sentence, which the deletion branch asked for as well. What is recorded is unchanged. No grade moves.",
       "review20261224Numbered": "Both prepared changes of the trip plans and the guest decisions got their numbers (4416, 4417, 4418), and so did the changes of the account deletion (4419 to 4421), whose tests lie in a counted folder. Only the place of the files, their heads and the paths in their tests changed; no statement did. Installed nowhere. No grade moves.",
-      "review20261224Rulings": "The tests of the account deletion import withoutRulings.ts, so they keep testing the deletion without the approved steps. The tests of 4405, 4416 and 4418 begin from the state before their file. Test setup only: no trip code and no statement of a migration changed. Installed nowhere. No grade moves."
+      "review20261224Rulings": "The tests of the account deletion import withoutRulings.ts, so they keep testing the deletion without the approved steps. The tests of 4405, 4416 and 4418 begin from the state before their file. Test setup only: no trip code and no statement of a migration changed. Installed nowhere. No grade moves.",
+      "review20261224Comments": "A comment in the test of the approved deletion steps was brought up to date. No statement changed and no grade moves."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
@@ -7278,14 +7279,15 @@
         "travel-buddy-standalone/src/features/wall/services/wallFirstPageAccess.ts": "08a5f2bc60e06184eef3fcb7aef71040c6cd657d",
         "travel-buddy-standalone/src/features/wall/components/objects/SharedMomentWallItem.tsx": "90859c6fceb612a80eb154e54a4e625bacf68940",
         "travel-buddy-standalone/src/features/wall/components/objects/PostcardWallItem.tsx": "e20bac32b833784c6883027774ee978835829034",
-        "travel-buddy-standalone/src/features/wall/components/__tests__/PostcardWallItem.corners.component.test.tsx": "cc883c14ed11ef609775642cd58e91dd0ff7734e"
+        "travel-buddy-standalone/src/features/wall/components/__tests__/PostcardWallItem.corners.component.test.tsx": "f65c31b1c6d1dfad439d50ce056f47c83060221a"
       },
       "review20261217GridStamps": "Private single-image lookups share one pending turn per epoch and transform. The upload paths, revocation, fallback and cache owner remain in place.",
       "review20261217VideoPoster": "The shared player keeps the original poster reference for the image owner. It draws a single foreground or blurred fill. Playback still waits for a usable video source and retains the source race, dubbing and sound tests.",
       "review20261219Discovery": "The first page keeps the existing TTL and eligibility rules. Account scoping and serialized cache operations prevent a known block or two overlapping removals from restoring old posts. Mounted tests cover offline reopen and account changes.",
       "review20261223ReleaseRepairs": "The card of a shared moment asks the time whenever it is drawn, so that \"crossed paths 2 days ago\" does not stand still in the finished app, which is compiled. What the Wall shows, ranks and links is unchanged. NO ROW MOVES.",
       "review20261224CompassChoices": "The Wall test covers Buddies who do not want to be suggested. The app changes add hide and mute rows to card menus and say when a postcard waits; upload, retry and sharing are unchanged. No grade moves.",
-      "review20261224HideOnMap": "The app offers to hide a category or mute a topic on more cards and on the map, and its buttons fit small phones; what is read, sent and shown otherwise is unchanged. No grade moves."
+      "review20261224HideOnMap": "The app offers to hide a category or mute a topic on more cards and on the map, and its buttons fit small phones; what is read, sent and shown otherwise is unchanged. No grade moves.",
+      "review20261224Comments": "The made-up postcard in the test of the corners is from midday instead of midnight UTC, so the test holds in every time zone. No Wall code changed and no grade moves."
     },
     {
       "review20261223Chat15Circles": "Highlight reply replay distinguishes old replies from removals. It does not restore deleted text or certify delivery on another device.",

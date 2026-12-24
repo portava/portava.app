@@ -15,12 +15,12 @@
  *    not enough.
  * 3. The database can do it. A proposal that needs another change of the database names the
  *    question for it (`asks`), and every question of the two tables has to be answered with
- *    yes. The Buddy records always need booking_records_without_person.sql. No answer is a no.
+ *    yes. The Buddy records always need 4419_booking_records_without_person.sql. No answer is a no.
  *
  * Without an approval the list comes back as it is, and the database is not asked anything.
  *
- * erasureHolds.ts does not call this yet. In readErasureHolds, the loop over
- * REFUSING_REFERENCES becomes
+ * erasureHolds.ts calls this in readErasureHolds. The loop over
+ * REFUSING_REFERENCES is
  *
  *    const still = await heldAfterApproval(sc, REFUSING_REFERENCES);
  *    for (const entry of still.references) await check(entry.hold, () => isHeld(sc, userId, entry));

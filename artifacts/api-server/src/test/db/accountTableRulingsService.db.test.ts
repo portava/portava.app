@@ -1,7 +1,8 @@
 /** What the owner said yes to, carried out inside a real deletion, on a real database.
  *
- * AccountDeletionService.ts does not call services/accountDeletion/approvedRulings.ts yet.
- * Its three lines stand in the header of that file. Here they run at exactly those places:
+ * The three lines with which AccountDeletionService.ts calls
+ * services/accountDeletion/approvedRulings.ts stand in the header of that file. For the
+ * service itself there is no yes here (withoutRulings.ts); the made-up yes runs at those places:
  * the harness sees every call by name and lets something happen before it. The claim, the
  * identity and all rows are real, only Storage and Auth are fakes.
  *

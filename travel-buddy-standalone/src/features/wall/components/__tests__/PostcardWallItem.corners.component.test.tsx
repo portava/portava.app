@@ -5,7 +5,7 @@ import { render, screen } from '@testing-library/react-native';
 import { WallFeed } from '../WallFeed.tsx';
 
 const item = (objectType: string) => ({
-  projectionId: objectType, canonicalObjectId: objectType, objectType, publishedAt: '2026-12-01T00:00:00Z', visibility: 'public', actions: [],
+  projectionId: objectType, canonicalObjectId: objectType, objectType, publishedAt: '2026-12-01T12:00:00Z', visibility: 'public', actions: [],
   ...(objectType === 'postcard' ? { storyPresentation: true, media: [{ mediaId: 'm', kind: 'image', url: 'https://img.test/a.jpg' }] } : { text: 'post' }),
 });
 const at = (from: any) => { for (let up = from; up; up = up.parent) { const style = StyleSheet.flatten(up.props?.style); if (style?.position === 'absolute') return style; } return {}; };
