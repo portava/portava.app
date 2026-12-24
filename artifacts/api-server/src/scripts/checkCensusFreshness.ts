@@ -1940,7 +1940,7 @@ const CENSUS_SCOPE: Record<string, string[]> = {
     "artifacts/api-server/src/migrations/2038_media_admin_flags.sql",
     // WIDENED 2026-09-27 by the coverage-guard fix (census-media §32.14): MD227's Tagged bucket (§11.3.2, §13) — the tags table, its writer, and the schema-strict helper and live-schema suite that now back the row.
     "artifacts/api-server/src/migrations/0044_tags_hashtags.sql",
-    "artifacts/api-server/src/services/tagging/TaggingService.ts",
+    "artifacts/api-server/src/services/tagging/TaggingService.ts", "artifacts/api-server/src/lib/postReleaseEffects.ts",
     "artifacts/api-server/src/test/helpers/schemaStrictSupabase.ts",
     "artifacts/api-server/src/test/mediaTaggedBucketLiveSchema.test.ts",
     // WIDENED 2026-09-27 by the coverage-guard fix (census-media §32.14): §21.1 E — the gem duplicate scan the add-gem form now shares with /gems/submit, and the gem page's visit-outcome sentence.

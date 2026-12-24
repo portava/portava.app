@@ -330,6 +330,13 @@ describe("what others learn from a post that waits", () => {
     once();
   });
 
+  it("sending the same post again while it waits tells nobody either", async () => {
+    const again = { ...visit, composerPublicationOperationId: "f2000000-0000-4000-8000-000000000001" };
+    const id = await publish(again);
+    assert.equal(await publish(again), id);
+    nothing();
+  });
+
   it("nobody hears of one that is cancelled", async () => {
     const id = await publish(visit);
     await as("ana", "POST", `/posts/${id}/cancel-delayed-publish`);
