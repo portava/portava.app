@@ -254,6 +254,15 @@ describe("PROPOSED: a credit goes back although its payer never asks for it", { 
     assert.deepEqual([await other.call("credits", 1), await read(n)], [{ looked: 1, asked: 0 }, [0, 1, 0]]);
     assert.deepEqual([await worker.call("credits", 1), await read(n)], [{ looked: 1, asked: 0 }, [1, 1, 0]]);
     assert.deepEqual([await other.call("credits"), await read(n)], [{ looked: 1, asked: 0 }, [1, 1, 1]]);
+    // Somebody has one of them right now. The server goes on with the others and does not wait.
+    for (const p of three) await later(p, 25); const has = await w.session();
+    try {
+      await has.query("BEGIN"); await has.query("SELECT FROM public.trail_fare_instructions WHERE id=$1 FOR UPDATE", [a.id]); n = processor.now();
+      const run = other.call("credits"); run.catch(() => {}); let over: NodeJS.Timeout | undefined;
+      const said = await Promise.race([run, new Promise((r) => { over = setTimeout(r, 20_000, "it waits"); })]); clearTimeout(over);
+      assert.deepEqual([said, await read(n)], [{ looked: 2, asked: 0 }, [0, 1, 1]], "it does not wait for that one");
+    } finally { await has.query("ROLLBACK"); await has.end(); }
+    assert.deepEqual([await other.call("credits"), await read(n)], [{ looked: 1, asked: 0 }, [1, 1, 1]], "and it has its turn afterwards");
     // The processor does not answer about one of them.
     for (const p of three) p.credit(`c-115-${p.id.slice(0, 4)}`), await later(p, 25);
     await tick(); for (const p of three) await later(p, 25);
@@ -487,6 +496,7 @@ describe("PROPOSED: a credit goes back although its payer never asks for it", { 
     assert.deepEqual([await takesOver(p, x, "CASE-127"), await states(p), await byItself(p)], [300, had, [[x, 300, "taken", null, "CASE-127"]]], "once more under the same case");
     await refuses(p, { error: "other_case", case: "CASE-127" }, "two cases that both send the money", () => takesOver(p, x, "CASE-128"));
     await refuses(p, { error: "own_payment" }, "still their own payment", () => takesOver(p, x, "CASE-127", w.id.ben));
+    await refuses(p, { error: "own_payment" }, "they do not hear either which case has it", () => other.call("byHand", w.id.ben, p.id, { entry: randomUUID(), case: "CASE-128", amount_minor: 300, credit: x }));
     assert.equal((await byHand(p, 300, "CASE-127", x)).owed, 0); await refuses(p, { error: "conflict" }, "nothing has to go back for it any more", () => takesOver(p, x, "CASE-128"));
     // On its way, first as this one itself, then as another one. Then it went back.
     const q = await paid(), y = await seen(q, "c-124b"); await later(q, 25); await other.call("credits");
@@ -886,6 +896,9 @@ describe("PROPOSED: a credit goes back although its payer never asks for it", { 
     // A has x. Whatever would let y go back beside it is refused, for A too.
     p = await two(); assert.equal(await takesOver(p, "x", A), 700, "nobody has y"); for (const ref of [A, B]) await notY(p, ref);
     assert.ok((await byHand(p, 500, B, "y")).entry, "that much is left beside x"); assert.equal((await byHand(p, 700, A, "x")).owed, 0); await settled(p, [], "both by hand");
+    // The same for money that is for none of them.
+    p = await two(); await takesOver(p, "x", A); for (const ref of [A, B]) await refuses(p, full, `${ref} sent 600 for none of them`, () => byHand(p, 600, ref, ""));
+    assert.ok((await byHand(p, 500, B, "")).entry, "500 is left beside x"); assert.ok((await byHand(p, 700, A, "x")).entry); await settled(p, [], "by hand, one of them for none");
     // Or A puts on record first what they sent for x. Then B can take y over.
     p = await two(); await takesOver(p, "x", A); assert.equal((await byHand(p, 700, A, "x")).owed, 500); assert.equal(await takesOver(p, "y", B), 500); assert.equal((await byHand(p, 500, B, "y")).owed, 0); await settled(p, [], "one after the other");
     // The other way round: its payer can take y, so nobody takes x over beside it.
