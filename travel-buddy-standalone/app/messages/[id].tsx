@@ -1459,8 +1459,10 @@ function ThreadContent({ params, userId, sessionRevision }: {
     );
   }, []);
 
-  // Shared back + title header element (used in loading/error states too)
-  function ThreadHeader({ compact }: { compact?: boolean }) {
+  // Shared back + title header (used in loading/error states too). Called, not used
+  // as an element: a component made in here is a new one on every update of the
+  // page, and a touch on one of its buttons at that moment is lost.
+  function threadHeader(compact = false) {
     const displayName = isDirect
       ? (dmProfile?.name ?? headerTitle)
       : headerTitle;
@@ -1635,7 +1637,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
             <Pressable
               hitSlop={8}
               style={styles.headerIconBtn}
-              accessibilityLabel={threadIsMuted ? 'Unmute thread' : 'Mute thread'}
+              accessibilityRole="button" accessibilityLabel={threadIsMuted ? 'Unmute thread' : 'Mute thread'}
               accessibilityHint="Long press for notification options"
               onLongPress={() => setShowNotificationSheet(true)}
               onPress={async () => {
@@ -1656,7 +1658,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
   }
 
   // Quick-action bar shown below the header for trip / circle threads
-  function QuickActionBar() {
+  function quickActionBar() {
     if (threadType === 'trip' && contextId) {
       return (
         <View style={styles.quickBar}>
@@ -1689,7 +1691,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
   if (loading) {
     return (
       <View style={{ flex: 1, backgroundColor: palette.surface }}>
-        <ThreadHeader compact />
+        {threadHeader(true)}
         <View style={styles.center}><ActivityIndicator color={palette.operational} /></View>
       </View>
     );
@@ -1698,7 +1700,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
   if (error) {
     return (
       <View style={{ flex: 1, backgroundColor: palette.surface }}>
-        <ThreadHeader compact />
+        {threadHeader(true)}
         <View style={styles.center}>
           <Text style={styles.errText}>{error}</Text>
           <Pressable
@@ -1719,7 +1721,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
 
   return (
     <KeyboardSafeScrollView style={styles.screen}>
-      <ThreadHeader />
+      {threadHeader()}
       {!telegraphHeader.loading && !threadType && (
         <Pressable accessibilityRole="button" accessibilityLabel="Retry conversation details"
           onPress={telegraphHeader.retry} style={styles.waitingBanner}>
@@ -1733,7 +1735,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
           onTranslateToggle={v => preferences.save('autoTranslate', v)}
         />
       )}
-      <QuickActionBar />
+      {quickActionBar()}
 
       {/* Telegraph §2.2 / §3: the Shared Context Rail sits between the header
           and the message stream. It renders nothing when there is no mutual

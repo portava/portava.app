@@ -645,7 +645,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
         <Pressable
           hitSlop={8}
           style={styles.headerIconBtn}
-          accessibilityLabel={threadMuted ? 'Unmute thread' : 'Mute thread'}
+          accessibilityRole="button" accessibilityLabel={threadMuted ? 'Unmute thread' : 'Mute thread'}
           onPress={async () => {
             const next = !threadMuted; const tid = thread?.id; // the THREAD id: `id` is the trip/circle id, so this used to mute nothing
             const res = tid ? await muteThread(tid, next) : { ok: false as const, message: 'This conversation is not open yet.' };

@@ -130,7 +130,9 @@ function DestinationForViewer({ target }: { target: DestinationTarget }) {
     gems.items.length === 0 && events.items.length === 0 && posts.items.length === 0 &&
     gems.status !== 'error' && events.status !== 'error' && posts.status !== 'error';
 
-  const SectionError = ({ onRetry }: { onRetry: () => void }) => (
+  // Called, not used as an element: a component made in here is a new one on every
+  // update, and a touch at that moment is lost.
+  const sectionError = (onRetry: () => void) => (
     <Pressable style={s.sectionError} onPress={onRetry} accessibilityRole="button">
       <Text style={s.sectionErrorText}>Couldn't load — tap to retry</Text>
     </Pressable>
@@ -168,7 +170,7 @@ function DestinationForViewer({ target }: { target: DestinationTarget }) {
         {gems.status === 'error' ? (
           <View style={s.section}>
             <Text style={s.sectionTitle}>Hidden Gems</Text>
-            <SectionError onRetry={loadGems} />
+            {sectionError(loadGems)}
           </View>
         ) : gems.status === 'loading' ? (
           <View style={s.section}>
@@ -205,7 +207,7 @@ function DestinationForViewer({ target }: { target: DestinationTarget }) {
         {events.status === 'error' ? (
           <View style={s.section}>
             <Text style={s.sectionTitle}>Events</Text>
-            <SectionError onRetry={loadEvents} />
+            {sectionError(loadEvents)}
           </View>
         ) : events.status === 'loading' ? (
           <View style={s.section}>
@@ -245,7 +247,7 @@ function DestinationForViewer({ target }: { target: DestinationTarget }) {
         {posts.status === 'error' ? (
           <View style={s.section}>
             <Text style={s.sectionTitle}>From Travelers</Text>
-            <SectionError onRetry={loadPosts} />
+            {sectionError(loadPosts)}
           </View>
         ) : posts.status === 'loading' ? (
           <View style={s.section}>
