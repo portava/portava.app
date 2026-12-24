@@ -166,7 +166,7 @@ function normalizeSectionResponse(raw: any): CompassFeedResponse {
         title:              inner.title ?? fi.title ?? undefined,
         score:              fi.finalScore ?? undefined,
         recommendationToken: fi.recommendationId ?? fi.recommendationToken ?? undefined,
-        explanationKey:     fi.explanationKey ?? undefined,
+        explanationKey:     fi.explanationKey ?? undefined, feedback: inner.feedback ?? undefined, // what the card's menu can hide
         data:               inner.data ?? undefined,
       };
     }),
@@ -187,7 +187,7 @@ function normalizeSectionResponse(raw: any): CompassFeedResponse {
         title:    inner.title ?? fi.title ?? undefined,
         data:     inner.data ?? undefined,
         recommendationToken: fi.recommendationId ?? fi.recommendationToken ?? undefined,
-        explanationKey:      fi.explanationKey ?? undefined,
+        explanationKey:      fi.explanationKey ?? undefined, feedback: inner.feedback ?? undefined,
       };
     }),
   };

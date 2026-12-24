@@ -197,7 +197,7 @@ const SENSE_CATEGORY_ROWS: { key: string; label: string; sub: string }[] = [
 function SenseSection() {
   const [sense, setSense] = useState<CompassSenseSettings | null>(null);
   const [enabled, setEnabled] = useState(true);
-  const [busy, setBusy] = useState(false); const [loadFailed, setLoadFailed] = useState(false); const [reloadKey, setReloadKey] = useState(0); // TM-live COMP-F11: a failed settings read is said, with a retry
+  const stored = useRef<CompassSenseSettings | null>(null), newest = useRef(0), queue = useRef<Promise<unknown>>(Promise.resolve()); const [loadFailed, setLoadFailed] = useState(false); const [reloadKey, setReloadKey] = useState(0); // TM-live COMP-F11: a failed settings read is said, with a retry
 
   useEffect(() => {
     let mounted = true;
@@ -205,18 +205,18 @@ function SenseSection() {
       const r = await fetchCompassSenseSettings();
       if (!mounted) return;
       if (r.ok && r.compassEnabled === false) { setEnabled(false); return; }
-      if (r.ok && r.data) { setSense(r.data); setLoadFailed(false); } else setLoadFailed(true);
+      if (r.ok && r.data) { stored.current = r.data; setSense(r.data); setLoadFailed(false); } else setLoadFailed(true);
     })();
     return () => { mounted = false; };
   }, [reloadKey]);
 
-  const save = useCallback(async (patch: { presenceLevel?: CompassSensePresence; categories?: Record<string, boolean> }) => {
-    if (busy) return;
-    setBusy(true);
-    const r = await putCompassSenseSettings(patch);
-    if (r.ok && r.data) setSense(r.data); else sayNotConfirmed();
-    setBusy(false);
-  }, [busy]);
+  const save = useCallback((patch: { presenceLevel?: CompassSensePresence; categories?: Record<string, boolean> }) => { // Shown at once and saved one after the other: a second quick tap was lost before.
+    const mine = ++newest.current; setSense((prev) => prev && { ...prev, ...patch, categories: { ...prev.categories, ...patch.categories } });
+    queue.current = queue.current.then(async () => {
+      const r = await putCompassSenseSettings(patch);
+      if (r.ok && r.data) stored.current = r.data; else sayNotConfirmed(); if (mine === newest.current) setSense(stored.current);
+    });
+  }, []);
 
   if (enabled && !sense && loadFailed) return (<Section title="Compass Sense" Icon={Bell}><Text style={s.fieldSubLabel} testID="sense-settings-failed">Couldn't load your Compass Sense settings. This is not "off" — it could not be read.</Text><Pressable onPress={() => setReloadKey((k) => k + 1)} testID="sense-settings-retry"><Text style={s.fieldLabel}>Try again</Text></Pressable></Section>); if (!enabled || !sense) return null;
 
@@ -654,7 +654,7 @@ const s = StyleSheet.create({
     gap: space.xs,
   },
   chip: {
-    flexDirection: 'row',
+    flexDirection: 'row', maxWidth: '100%', // a muted topic can be longer than the card
     alignItems: 'center',
     gap: 4,
     paddingHorizontal: space.md,
@@ -669,7 +669,7 @@ const s = StyleSheet.create({
     borderColor: color.signal + '50',
   },
   chipLabel: {
-    ...t.small,
+    ...t.small, flexShrink: 1,
     color: color.deep,
     fontSize: 12,
     textTransform: 'capitalize',

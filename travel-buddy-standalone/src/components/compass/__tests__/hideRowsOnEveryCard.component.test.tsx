@@ -3,6 +3,7 @@
  * a place of a Discovery tab, a post on the Wall, a gem and a video. A tap takes the card off the list at once.
  */
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { HideCardMenu } from '../HideCardMenu.tsx';
 import { CompassFeedbackMenu } from '../CompassFeedbackMenu.tsx';
@@ -119,4 +120,21 @@ it('a gem: its category and its tags; one\'s own stays', async () => {
 it('nobody can hide "events": that would be every event', async () => {
   await render(<HideCardMenu card={{ category: 'events' }} />);
   expect(screen.queryByRole('button')).toBeNull();
+});
+
+it('the button is 44 by 44 by itself: a hitSlop alone was 32 on a postcard', async () => {
+  await render(<HideCardMenu card={{ category: 'food' }} style={{ margin: -8 }} face={{ width: 28 }} />);
+  const style = StyleSheet.flatten(screen.getByRole('button').props.style);
+  expect([style.width, style.height]).toEqual([44, 44]);
+});
+
+it('the menu of a pick scrolls and stays on the screen: with these rows it is longer than a small phone', async () => {
+  await render(<CompassFeedbackMenu recommendationId="p" itemType="post" category="post" hideable={{ category: 'food', topics: ['pasta'] }} />);
+  await fireEvent.press(screen.getByRole('button', { name: 'More options' }));
+  let up = screen.getByText('Mute #pasta').parent, scrolls = false, limited = false;
+  for (; up; up = up.parent) {
+    if (up.type === 'RCTScrollView') scrolls = true;
+    if (StyleSheet.flatten(up.props?.style)?.maxHeight) limited = true;
+  }
+  expect({ scrolls, limited }).toEqual({ scrolls: true, limited: true });
 });

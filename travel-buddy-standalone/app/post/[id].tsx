@@ -75,7 +75,7 @@ function PostOverflowSheet({
       <View style={ov.overlay}>
         <Pressable style={{ flex: 1 }} accessibilityRole="button" accessibilityLabel="Close post options" onPress={onClose} />
         <View style={ov.sheet}>
-          <View style={ov.handle} /><HideRows rows={hideRows} dismissWith={dismissWith} onHidden={onHidden} />
+          <View style={ov.handle} /><ScrollView bounces={false}><HideRows rows={hideRows} dismissWith={dismissWith} onHidden={onHidden} />
           {choosing ? null : <>{onEdit && (
             <>
               <Pressable accessibilityRole="button" style={ov.row} onPress={() => dismissWith(onEdit)}>
@@ -107,7 +107,7 @@ function PostOverflowSheet({
                 <Text style={[ov.rowLabel, { color: color.signal }]}>Report post</Text>
               </Pressable>
             </>
-          )}{onDelete && (<><View style={ov.divider} /><Pressable style={ov.row} onPress={() => dismissWith(onDelete)} testID="overflow-delete-post" accessibilityRole="button"><Trash2 size={20} color={color.signal} /><Text style={[ov.rowLabel, { color: color.signal }]}>Delete post</Text></Pressable></>)}</>}
+          )}{onDelete && (<><View style={ov.divider} /><Pressable style={ov.row} onPress={() => dismissWith(onDelete)} testID="overflow-delete-post" accessibilityRole="button"><Trash2 size={20} color={color.signal} /><Text style={[ov.rowLabel, { color: color.signal }]}>Delete post</Text></Pressable></>)}</>}</ScrollView>
         </View>
       </View>
     </Modal>
@@ -624,7 +624,7 @@ const rb = StyleSheet.create({
 const ov = StyleSheet.create({
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)', justifyContent: 'flex-end' },
   sheet: {
-    backgroundColor: color.paperRaised,
+    backgroundColor: color.paperRaised, maxHeight: '85%', // a post can have many topics to mute
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     paddingHorizontal: space.lg,

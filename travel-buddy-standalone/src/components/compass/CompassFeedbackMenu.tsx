@@ -18,7 +18,7 @@
  */
 import React, { useState, useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import {
-  View, Text, Pressable, Modal, StyleSheet, Platform, Animated,
+  View, Text, Pressable, Modal, StyleSheet, Platform, Animated, ScrollView,
 } from 'react-native';
 import {
   MoreHorizontal, HelpCircle, ThumbsUp, XCircle, EyeOff,
@@ -353,7 +353,7 @@ export function CompassFeedbackMenu({
           <View style={styles.sheet}>
             <View style={styles.handle} />
             <Text style={styles.sheetTitle}>{choosing ? 'Mute a topic' : 'Feedback'}</Text>
-            {hideRows.map((row) => (
+            <ScrollView bounces={false}>{hideRows.map((row) => (
               <Pressable key={row.key} accessibilityRole="button" style={styles.row} onPress={() => { void handleHide(row); }}>
                 {row.key === 'hide-category' ? <EyeOff size={18} color={color.deep} /> : <BellOff size={18} color={color.deep} />}
                 <Text style={styles.rowLabel}>{row.label}</Text>
@@ -372,7 +372,7 @@ export function CompassFeedbackMenu({
                     : a.label}
                 </Text>
               </Pressable>
-            ))}
+            ))}</ScrollView>
             <Pressable accessibilityRole="button" style={styles.cancel} onPress={close}>
               <Text style={styles.cancelText}>Cancel</Text>
             </Pressable>
@@ -397,7 +397,7 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   sheet: {
-    backgroundColor: color.paper,
+    backgroundColor: color.paper, maxHeight: '85%', // up to 13 rows: more than a small phone is high
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     paddingBottom: 32,
