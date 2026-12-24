@@ -178,7 +178,7 @@ it('shows and reads a booking in the zone the plan has it in, which need not be 
   mockList.mockResolvedValue([booking]);
   await render(<TripReservationsSection tripId="t1" zone={null} />);
   await screen.findByText('Hotel');
-  expect(screen.getByText(/May 10, 03:15 PM.*Asia\/Tokyo time/)).toBeTruthy();
+  expect(screen.getByText(phone === 'Asia/Tokyo' ? /May 10, 03:15 PM/ : /May 10, 03:15 PM.*Asia\/Tokyo time/)).toBeTruthy();
   const start = await review({ ...booking, status: 'pending_confirm' }, (i) => {
     expect(screen.getByText('Times are in Asia/Tokyo.')).toBeTruthy();
     expect(i.props.value).toBe('2031-05-10 15:15');

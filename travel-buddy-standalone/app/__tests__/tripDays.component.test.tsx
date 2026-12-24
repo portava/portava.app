@@ -5,16 +5,16 @@
  * @jest-environment ./src/jest.timeZoneEnv.js
  */
 import React from 'react';
-import { render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 
 let mockCity = '';
 jest.mock('expo-router', () => ({
-  ...jest.requireActual('expo-router'), router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true }, useLocalSearchParams: () => ({ city: mockCity }), useFocusEffect: () => undefined,
+  ...jest.requireActual('expo-router'), router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true }, useLocalSearchParams: () => ({ city: mockCity, token: 'link' }), useFocusEffect: () => undefined,
 }));
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
-jest.mock('../../src/services/trips', () => ({ ...jest.requireActual('../../src/services/trips'), listMyTrips: jest.fn() }));
+jest.mock('../../src/services/trips', () => ({ ...jest.requireActual('../../src/services/trips'), listMyTrips: jest.fn(), previewInviteLink: jest.fn() }));
 jest.mock('../../src/services/passportStamps', () => ({ ...jest.requireActual('../../src/services/passportStamps'), getMyPassportStamps: jest.fn(async () => ({ ok: true, data: [] })) }));
 // NOTE: intentional stub — the hook reads the whole passport; the page needs one memory in the city.
 jest.mock('../../src/hooks/usePassport', () => ({
@@ -23,6 +23,7 @@ jest.mock('../../src/hooks/usePassport', () => ({
 }));
 jest.mock('../../src/services/entryRequirements', () => ({ ...jest.requireActual('../../src/services/entryRequirements'), fetchTripEntryRequirements: jest.fn(async () => ({ travelers: [{ self: true, status: 'VISA_FREE' }], disclaimer: null })) }));
 jest.mock('../../src/services/countryEssentials', () => ({ ...jest.requireActual('../../src/services/countryEssentials'), getTripEssentials: jest.fn(async () => null) }));
+jest.mock('../../src/services/profileTabs', () => ({ ...jest.requireActual('../../src/services/profileTabs'), getProfileTabPage: jest.fn() }));
 // NOTE: intentional stubs — a signed-in person without events, whom somebody on each trip can see.
 jest.mock('../../src/context/SessionContext', () => ({ ...jest.requireActual('../../src/context/SessionContext'), useSession: () => ({ isAuthed: true, configured: true, userId: 'me' }) }));
 jest.mock('../../src/hooks/useNavBarCollapse', () => ({ ...jest.requireActual('../../src/hooks/useNavBarCollapse'), useNavBarScrollHandler: () => jest.fn() }));
@@ -33,7 +34,7 @@ jest.mock('../../src/services/circle', () => ({
   getWhoCanSeeMe: jest.fn(async () => ({ ok: true, data: { members: [{ userId: 'w1', displayName: 'Ana', username: 'ana', avatarUrl: null }] } })),
 }));
 
-import { listMyTrips } from '../../src/services/trips';
+import { listMyTrips, previewInviteLink } from '../../src/services/trips';
 import { TripHero } from '../../src/components/TripPage';
 import { PassportTravelInfoSection } from '../../src/components/passport/PassportTravelInfoSection';
 import { mockTripDetail } from '../../src/__fixtures__/tripDetail';
@@ -44,6 +45,14 @@ import { toISODate } from '../../src/lib/dateTime/formatters';
 import TravelHistoryScreen from '../profile/travel-history';
 import WhoCanSeeMeScreen from '../profile/edit/who-can-see-me';
 import DestinationDetailScreen from '../destinations/[city]';
+import InviteLinkScreen from '../invite/[token]';
+import { getProfileTabPage } from '../../src/services/profileTabs';
+import { setDiscoveryViewerFromSession } from '../../src/services/discoveryViewerScope';
+import { ProfileActivityTab } from '../../src/components/profile/ProfileActivityTab';
+import { MapEntityCard } from '../../src/components/map/MapCarousel';
+import { MapEntityPreviewCard } from '../../src/components/map/MapEntityPreviewCard';
+import { MapStoreProvider } from '../../src/stores/mapStore';
+import { tripEntity } from '../../src/__fixtures__/mapEntities';
 
 const trip = (over: Record<string, unknown>) => ({ id: String(over.title), status: 'planning', destinationCity: 'Cebu', destinationCountry: null, startDate: null, endDate: null, coverUrl: null, ...over });
 const trips = (...list: Record<string, unknown>[]) => (listMyTrips as jest.Mock).mockResolvedValue(list.map(trip));
@@ -72,6 +81,30 @@ it('the page of a destination names the month in which a trip there begins', asy
 it('the head of a trip names the year in which it ends', async () => {
   await render(<TripHero trip={{ ...mockTripDetail, startDate: '2026-12-30', endDate: '2027-01-01' }} />);
   expect(screen.getByText(/Dec 30 – Jan 1, 2027/)).toBeTruthy();
+});
+
+it('an invitation names the days of its trip', async () => {
+  setDiscoveryViewerFromSession('me');
+  (previewInviteLink as jest.Mock).mockResolvedValue({ data: { tripId: 't1', tripTitle: 'Cebu', startDate: '2027-03-01', endDate: '2027-03-05' } });
+  await render(<InviteLinkScreen />);
+  expect(await screen.findByText('Mar 1, 2027 – Mar 5, 2027')).toBeTruthy();
+});
+
+it('a profile names the days of a trip, and the day a post was written here', async () => {
+  (getProfileTabPage as jest.Mock).mockImplementation(async (kind: string) => ({ status: 'ok', nextCursor: null, items: kind === 'trips'
+    ? [trip({ title: 'Cebu', startDate: '2027-03-01', endDate: '2027-03-05' }), trip({ title: 'Hanoi', startDate: '2027-06-01' })]
+    : [{ id: 'p1', content: 'Sunset', mediaUrls: [], locationCity: null, locationCountry: null, tripId: null, createdAt: new Date(2027, 1, 28, 20).toISOString() }] }));
+  await render(<ProfileActivityTab username="ann" />);
+  expect(await screen.findByText(/Feb 28, 2027/)).toBeTruthy();
+  await fireEvent.press(screen.getByText('Trips'));
+  expect(await screen.findByText(/Mar 1, 2027 – Mar 5, 2027/)).toBeTruthy();
+  expect(screen.getByText(/Jun 1, 2027/)).toBeTruthy();
+});
+
+it.each(['card', 'preview'])('a trip on the map names its days: %s', async (which) => {
+  const entity = tripEntity({ startDate: '2027-03-01', endDate: '2027-03-05' });
+  await render(<MapStoreProvider>{which === 'card' ? <MapEntityCard entity={entity} index={0} scrollX={{ value: 0 } as never} onPress={jest.fn()} /> : <MapEntityPreviewCard entity={entity} onClose={jest.fn()} />}</MapStoreProvider>);
+  expect(screen.getByText(/Mar 1 – Mar 5/)).toBeTruthy();
 });
 
 describe('from the first minute of a trip here to the last', () => {

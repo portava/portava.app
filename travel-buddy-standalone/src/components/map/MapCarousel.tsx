@@ -99,7 +99,7 @@ import { useFsqPhoto } from '../../hooks/useFsqPhoto.ts';
 import { resolveHeaderImage } from '../../lib/visuals/resolveHeaderImage.ts';
 import type { HeaderCandidate } from '../../lib/visuals/resolveHeaderImage.ts';
 import { fallbackUriFor } from '../../lib/visuals/fallbackAssets.ts';
-import { AiRepresentationLabel } from '../visuals/AiRepresentationLabel.tsx';
+import { AiRepresentationLabel } from '../visuals/AiRepresentationLabel.tsx'; import { formatISODay } from '../../lib/dateTime/formatters.ts';
 
 // ── §35 telemetry ─────────────────────────────────────────────────────────────
 //
@@ -476,7 +476,7 @@ function TripCardBody({ obj }: { obj: MapObject }) {
   const p = tripCardPayload(obj);
   const dateRange = [p?.startDate, p?.endDate]
     .filter((d): d is string => !!d)
-    .map((d) => new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }))
+    .map((d) => formatISODay(d, undefined, { month: 'short', day: 'numeric' }))
     .join(' – ');
   const where = p?.destinationCity
     ? `${p.destinationCity}${p.destinationCountry ? `, ${p.destinationCountry}` : ''}`

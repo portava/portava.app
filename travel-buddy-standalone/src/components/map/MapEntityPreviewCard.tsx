@@ -49,7 +49,7 @@ import {
   type MapObjectRef,
 } from '../../features/map/telemetry/mapTelemetry.ts';
 import { getPlaceCategoryFallback } from '../../utils/placeCategoryFallback.ts';
-import { MapEntityActionRow } from './MapEntityActionRow.tsx';
+import { MapEntityActionRow } from './MapEntityActionRow.tsx'; import { formatISODay } from '../../lib/dateTime/formatters.ts';
 import type { DiscoveryPlace } from '../../services/discovery.ts';
 import { openDirectThread } from '../../services/messaging.ts'; import { chatNotOpened } from '../../features/telegraph/sharing/chatNotOpened.ts';
 import {
@@ -315,7 +315,7 @@ function TripCard({
   const p = tripCardPayload(obj);
   const dateRange = [p?.startDate, p?.endDate]
     .filter((d): d is string => !!d)
-    .map((d) => new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }))
+    .map((d) => formatISODay(d, undefined, { month: 'short', day: 'numeric' }))
     .join(' – ');
   const where = p?.destinationCity
     ? `${p.destinationCity}${p.destinationCountry ? `, ${p.destinationCountry}` : ''}`

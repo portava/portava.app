@@ -19,12 +19,12 @@ import {
 } from '../../src/lib/invitePreviewMapper';
 import { mapAcceptResultToAction } from '../../src/lib/acceptResultMapper';
 import { color, space, radius, type as t } from '../../src/theme/tokens';
-import { clearPostAuthRedirect, setPostAuthRedirect } from '../../src/lib/postAuthRedirect.ts';
+import { clearPostAuthRedirect, setPostAuthRedirect } from '../../src/lib/postAuthRedirect.ts'; import { formatISODay } from '../../src/lib/dateTime/formatters.ts';
 
 function formatDateRange(start: string | null, end: string | null): string {
   if (!start) return '';
   const fmt = (d: string) =>
-    new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    formatISODay(d, 'en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   return end ? `${fmt(start)} – ${fmt(end)}` : fmt(start);
 }
 

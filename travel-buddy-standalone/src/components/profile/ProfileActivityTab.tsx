@@ -34,6 +34,7 @@ import { useBlockedIds } from '../../context/BlockedIdsContext.tsx';
 import { PostTakeover } from '../PostTakeover.tsx';
 import { PostSharePreview, postShareTarget } from '../PostReferenceCard.tsx';
 import { Avatar } from '../ui/Avatar.tsx';
+import { formatISODay } from '../../lib/dateTime/formatters.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 
 const SEGMENTS: { key: ProfileTabKind; label: string; Icon: LucideIcon; empty: string }[] = [
@@ -78,7 +79,7 @@ function PostRow({ item }: { item: ProfilePostItem }) {
 
 function TripRow({ item }: { item: ProfileTripItem }) {
   const where = place(item.destinationCity, item.destinationCountry);
-  const dates = [fmtDate(item.startDate), fmtDate(item.endDate)].filter(Boolean).join(' – ');
+  const dates = [item.startDate, item.endDate].filter((day): day is string => !!day).map((day) => formatISODay(day, undefined, { month: 'short', day: 'numeric', year: 'numeric' })).join(' – ');
   return (
     <Pressable
       style={s.card}
