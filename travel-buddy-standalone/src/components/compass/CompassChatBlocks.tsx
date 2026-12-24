@@ -809,7 +809,7 @@ const s = StyleSheet.create({
   tableRow:     { flexDirection: 'row', alignItems: 'center', paddingVertical: space.sm, paddingHorizontal: space.sm, borderTopWidth: 1, borderTopColor: color.haze },
   tableHead:    { borderTopWidth: 0, backgroundColor: color.haze + '55' },
   tableHeadCell:{ ...t.stamp, fontSize: 9, fontWeight: '700', color: color.mute, textTransform: 'uppercase', letterSpacing: 0.4 },
-  tableLabelCell:{ flex: 1.2, paddingRight: space.xs },
+  tableLabelCell:{ flex: 1.2, paddingRight: space.md },
   tableCell:    { flex: 1, paddingRight: space.xs },
   tableLabelText:{ ...t.small, fontSize: 11, fontWeight: '700', color: color.ink },
   tableCellText:{ ...t.small, fontSize: 11, color: color.mute },
