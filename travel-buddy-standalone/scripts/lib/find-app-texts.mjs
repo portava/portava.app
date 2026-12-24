@@ -32,8 +32,8 @@ const TEXT_CALLS = /^(alert|showAlert|webAlert|confirm|prompt|toast|showToast|no
 const SILENT_CALLS = /^(setRequestHeader|log|warn|error|info|debug|trace|require|captureException|captureMessage|addBreadcrumb|reportCrash|logServiceError|track\w*|emit\w*|record\w*|from|select|eq|in|or|order|rpc|channel|on|invoke|getItem|setItem|removeItem|startsWith|endsWith|includes|indexOf|split|join|replace|replaceAll|match|test|has|get|set|add|delete|createElement|describe|it|setOptions\w*|navigate|requireNativeModule|querySelector|setAttribute|setProperty|append|postMessage|RegExp)$/;
 
 const LETTERS = /\p{L}{2,}/u;
-const IDENTIFIER = /^[\p{Ll}\d]+(?:[-_./:#][\p{L}\d]+)*$|^[a-z]+(?:[A-Z][a-z\d]*)+$|^[A-Z\d]+(?:_[A-Z\d]+)+$/u;
-const MACHINE = /^(Bearer |WEBVTT|https?:|wss?:|mailto:|tel:|data:|file:|geo:|[a-z][\w+.-]*:\/\/|#[\da-fA-F]{3,8}$|&[a-z]+=|rgba?\(|\/|\.\/|@)|^[\w-]+\/[\w.+*-]+$|^(YYYY|yyyy|HH|hh|MM|DD)\b|^[A-Z][a-z]+_\d{3}\w*$|\b[A-Z\d]+(_[A-Z\d]+){2,}\b/;
+const IDENTIFIER = /^[A-Z][a-z]+(?:[A-Z][a-z]+)+$|^[\p{Ll}\d]+(?:[-_./:#][\p{L}\d]+)*$|^[a-z]+(?:[A-Z][a-z\d]*)+$|^[A-Z\d]+(?:_[A-Z\d]+)+$/u;
+const MACHINE = /^(Bearer |WEBVTT|[?&]\w+=|https?:|wss?:|mailto:|tel:|data:|file:|geo:|[a-z][\w+.-]*:\/\/|#[\da-fA-F]{3,8}$|&[a-z]+=|rgba?\(|\/|\.\/|@)|^[\w-]+\/[\w.+*-]+$|^(YYYY|yyyy|HH|hh|MM|DD)\b|^[A-Z][a-z]+_\d{3}\w*$|\b[A-Z\d]+(_[A-Z\d]+){2,}\b/;
 
 export const hasWords = (text) => LETTERS.test(text);
 /** A word or sentence a person could read, for places that are known to be read. */
@@ -72,6 +72,7 @@ export function skipWrappers(node) {
   return node;
 }
 
+const PLACE_NAMES = /^(city|cityName|nearCity|country|countryName|neighborhood|region)$/;
 const nameOf = (name) => (ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isPrivateIdentifier(name) ? name.text : null);
 export const calleeName = (call) => (ts.isPropertyAccessExpression(call.expression) ? call.expression.name.text : ts.isIdentifier(call.expression) ? call.expression.text : null);
 const EQUALITY = new Set([ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsEqualsToken, ts.SyntaxKind.EqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsToken]);
@@ -107,11 +108,21 @@ export function placeOf(expression) {
   }
   // "Da Nang, Vietnam" as the stored name of a place.
   if (ts.isPropertyAssignment(parent) && nameOf(parent.name) === 'displayName' && /^\p{Lu}[\p{L} .'’-]+, \p{Lu}[\p{L} ]+$/u.test(stringPattern(expression) ?? '')) return null;
+  if (ts.isPropertyAssignment(parent) && PLACE_NAMES.test(nameOf(parent.name) ?? '')) return /\s\p{Ll}{2,}\s\p{Ll}/u.test(stringPattern(expression) ?? '') ? { certainty: 'maybe', why: `${nameOf(parent.name)}:` } : null;
   const byLooks = (why) => ({ certainty: 'maybe', why });
   const shown = (why) => ({ certainty: 'shown', why });
   const named = (name, why) => (name === null ? byLooks(why) : TEXT_NAMES.has(name) ? shown(why) : NOT_TEXT_NAMES.has(name) ? null : byLooks(why));
 
-  if (ts.isTemplateSpan(parent)) return shown('inside a text');
+  if (ts.isTemplateSpan(parent)) {
+    // `/trips/${id ?? 'new'}`: a word is a text only inside a text. `${city} · ${mood ?? 'Quiet'}` has no words of
+    // its own, so there the place decides, or the looks of the word.
+    const outer = parent.parent;
+    const place = placeOf(outer);
+    const pattern = stringPattern(outer);
+    if (!place || MACHINE.test(pattern) || /\/\{\}|\{\}\/|=\{\}|\{\}[:_#-]|[:_#-]\{\}/.test(pattern.replace(/: \{\}/g, ''))) return null;
+    if (isTextIn(place, pattern) || (place.certainty === 'shown' && !hasWords(pattern.replace(/\{\}/g, ' ')))) return shown('inside a text');
+    return /\s/.test(pattern.trim()) || !hasWords(pattern.replace(/\{\}/g, ' ')) ? { certainty: 'piece', why: 'inside what may be a text' } : null;
+  }
   if (ts.isJsxExpression(parent)) {
     if (ts.isJsxAttribute(parent.parent)) return named(nameOf(parent.parent.name), `${parent.parent.name.getText()}=`);
     return shown('on the screen');
@@ -140,6 +151,17 @@ export function placeOf(expression) {
   if (ts.isArrayLiteralExpression(parent)) return byLooks('in a list');
   return null;
 }
+/** Whether a string at this place is something a person reads. A single capitalised word at a place that says nothing is only 'word'. */
+function isTextIn(place, pattern) {
+  if (place.certainty === 'piece') return isWording(pattern) && /\p{Ll}+\s+\S|\s\p{Ll}{2,}/u.test(pattern);
+  const alone = pattern.replace(/\{\}/g, ' ');
+  if (place.certainty !== 'shown') return looksLikeSentence(pattern.replace(/\{\}/g, 'X'));
+  if (!isWording(alone)) return false;
+  return !IDENTIFIER.test(pattern) || place.why === 'on the screen' || place.why === 'inside a text' || /^accessibility|^placeholder/.test(place.why);
+}
+const CODE_WORDS = new Set('Enter Escape Tab Backspace Delete Space Shift Control Error Object String Number Boolean Array Date Promise Map Set Symbol Infinity Expo Android Platform Bearer Georgia Courier Menlo Helvetica Roboto System Accept Gregorian Unauthorized Forbidden'.split(' '));
+const isLoneWord = (text) => /^\p{Lu}\p{Ll}{2,}$/u.test(text) && !CODE_WORDS.has(text);
+
 /** setStatus('loading') is a state, setStatus('Saved') a text. */
 const byName = (name, expression) => capitalised(expression, `${name}()`);
 function capitalised(expression, why) {
@@ -188,11 +210,8 @@ export function findAppTexts(sourceFile) {
     if (pattern !== null && !insideTypeOrImport(node)) {
       const place = placeOf(node);
       if (place) {
-        const alone = pattern.replace(/\{\}/g, ' ');
-        const isText = place.certainty === 'shown'
-          ? isWording(alone) && !(IDENTIFIER.test(pattern) && place.why !== 'on the screen' && place.why !== 'inside a text' && !/^accessibility|^placeholder/.test(place.why))
-          : looksLikeSentence(pattern.replace(/\{\}/g, 'X'));
-        if (isText && !(place.why === 'inside a text' && !/\s/.test(alone.trim()) && IDENTIFIER.test(pattern) && false)) add(node, pattern, place);
+        if (isTextIn(place, pattern)) add(node, pattern, place);
+        else if (place.certainty === 'maybe' ? isLoneWord(pattern) : place.certainty === 'piece' && /^\p{L}{3,}$/u.test(pattern)) add(node, pattern, { certainty: 'word', why: `one word, ${place.why}` });
       }
       // Values inside a template or a sum can hold texts of their own.
       if (ts.isTemplateExpression(node)) node.templateSpans.forEach((span) => visit(span.expression));

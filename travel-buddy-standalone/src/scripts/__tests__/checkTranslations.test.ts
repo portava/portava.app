@@ -108,6 +108,17 @@ describe('what counts as a text in the code', () => {
       const b = <Icon name="arrow-right" source="https://example.com/a b" />;
       type Mode = 'On Time' | 'Too Late';
       <Text>{' · '}{count}</Text>;
+      fetch(\`/api/trips/\${id ?? 'new'}/media\${open ? '?planningOpen=1' : ''}\`, { headers: { Authorization: \`Bearer \${token}\` } });
+      <Row testID={\`row-\${on ? 'on' : 'off'}\`} style={{ resizeMode: wide ? 'contain' : 'cover' }} />;
+      const place = { displayName: 'Da Nang, Vietnam', city: 'Ho Chi Minh City', country: 'South Africa' };
     `), []);
+  });
+
+  it('is also a word or a piece inside a sentence, and a single word that may be a label', () => {
+    assert.deepEqual(found("<Text>{`Seen by ${all ? 'everyone' : 'your crew'}`}</Text>"), ['Seen by {}', 'everyone', 'your crew']);
+    assert.deepEqual(found("<Text>{`${city} · ${mood ?? 'Quiet'}`}</Text>"), ['Quiet']);
+    assert.deepEqual(found("return `${time}, ${late ? 'leave by now' : ''}`;"), ['leave by now']);
+    assert.deepEqual(found("const MOOD = { q: 'Quiet', b: 'Busy' };"), ['Quiet', 'Busy']);
+    assert.deepEqual(found("const place = { neighborhood: 'Only the name of the area is shown' };"), ['Only the name of the area is shown']);
   });
 });

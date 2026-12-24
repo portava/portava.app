@@ -30,6 +30,7 @@ export const NOT_FOR_TRANSLATION = [
   [/^src\/navigation\/portavaRoutes\.ts$/, 'a list of routes for developers'],
   [/^src\/platform\/input-assistance\/(examples\/|contexts\/fieldInventory\.ts$)/, 'examples and an inventory for developers'],
   [/^src\/features\/(wall\/certification|map\/perf)\//, 'test pictures and measurements'],
+  [/^src\/lib\/(city|country)Centroids\.ts$/, 'lookup tables by stored name'],
   [/^src\/platform\/input-assistance\/data\//, 'values as they are stored; codeText() and countryName() show them'],
   [/^src\/lib\/(deploymentConsistency|buildDiagnostics|crashReporter|sentry|jsOnlySentry|serviceErrorLog)\.ts$|^src\/lib\/e2ee\//, 'messages for developers and crash reports'],
 ];
