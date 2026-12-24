@@ -64,3 +64,16 @@ test('the zoom buttons stand above the card of nearby places, not on the button 
   const buttons = above('MapFloatingControls', attribute(tag('MapFloatingControls'), 'bottomInset')?.getText());
   assert.ok(buttons >= top, `the buttons start at ${buttons}, the card ends at ${top}`);
 });
+
+test('while somebody asks Compass the zoom buttons are gone, and the bar keeps its place in the page', () => {
+  const page = load(PAGE), tags = tagsOf(page, page.tree);
+  const tag = (name: string) => tags.find(n => lastName(n) === name)!;
+  assert.equal(attribute(tag('AskCompassBar'), 'onAsking')?.getText(), 'onAsking={setAsking}');
+  const choice = upwards(tag('MapFloatingControls')).find(ts.isConditionalExpression);
+  assert.equal(choice?.condition.getText(), 'asking'); // above the keyboard they would lie on "Send"
+  assert.equal(choice?.whenTrue.getText(), 'null');
+  // A box that gets or loses a layer is put into the page anew by React Native, with the text field in it: the field
+  // loses the keyboard at once (seen on an iPhone). So nothing around the bar may look at `asking`.
+  const around = upwards(tag('AskCompassBar')).filter(isTag).filter(n => /\basking\b/.test(attribute(n, 'style')?.getText() ?? ''));
+  assert.deepEqual(around.map(n => place(page, n)), []);
+});

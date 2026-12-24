@@ -2773,14 +2773,14 @@ function FullScreenMapScreenInner() {
         onRecenter={() => dispatchMapEvent({ type: 'RECENTER' })}
       />
 
-      {/* §3 floating controls: zoom in/out + orientation reset (compass → N).
-          Steps from activeZoom — the camera's REAL zoom — so a tap is one level
-          from where the map actually is, not from a stale commanded value. */}
-      <MapFloatingControls
+      {/* §3 floating controls: zoom in/out + orientation reset (compass → N), from activeZoom — the camera's REAL zoom — so a
+          tap is one level from where the map is. Not while somebody asks Compass: above the keyboard they would lie on
+          "Send", and another layer for the bar would move its text field, which closes the keyboard. */}
+      {asking ? null : <MapFloatingControls
         cameraRef={cameraRef}
         zoom={activeZoom}
         bottomInset={insets.bottom + 276} // above the card of nearby places (16 + 252): the lowest button covered the one that opens it
-      />
+      />}
 
       {/* Places loading indicator — small spinner overlay while getDiscoveryPlaces
           is in-flight.  Rendered over the map (not in the carousel) so the user
@@ -2843,7 +2843,7 @@ function FullScreenMapScreenInner() {
           Only rendered when the map_search_enabled feature flag is on.
           If the flag is off (or unknown / fetch failed), the bar is hidden. */}
       {isFlagEnabled('map_search_enabled') && (
-        <View style={[s.bottomOverlay, asking && s.asking]} pointerEvents="box-none">
+        <View style={s.bottomOverlay} pointerEvents="box-none">
           {/* Active Compass filter label — shown while a query is active */}
           {compassQuery ? (
             <View style={s.filterLabel}>
@@ -3621,7 +3621,7 @@ const s = StyleSheet.create({
     right: 0,
     gap: space.xs,
     paddingBottom: space.sm,
-  }, asking: { zIndex: 21 }, // above the keyboard the bar comes up to the zoom buttons (20), and "Send" must not lie under them
+  },
   // City-location banner — shown when location denied but city coords available
   cityBanner: {
     position: 'absolute',

@@ -239,7 +239,7 @@ export function MemoryShareSheet({ memoryId, access, onClose }: {
 const s = StyleSheet.create({
   title: { ...(t.heading as object), color: color.ink, marginBottom: space.md },
   pad: { paddingVertical: space.lg, gap: space.sm },
-  content: { gap: space.sm },
+  content: { gap: space.sm, flexShrink: 1 }, // above a keyboard the list gets shorter, not cut off
   body: { ...(t.body as object), color: color.mute },
   bodyStrong: { ...(t.bodyStrong as object), color: color.ink, flexShrink: 1 },
   caption: { ...(t.small as object), color: color.mute },
