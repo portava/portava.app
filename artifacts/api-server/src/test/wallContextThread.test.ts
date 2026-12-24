@@ -605,5 +605,14 @@ describe("buddy context thread — requires BOTH the Wall flag and the RAB maste
     assert.equal(await _internal.readBuddyCandidate(sc, projectionWithPlace(), rabViewer), null);
     discoverable = true;
     assert.ok(await _internal.readBuddyCandidate(sc, projectionWithPlace(), rabViewer));
+    // Twelve who are left out come first: a limit that is read before they are out would find nobody.
+    const all = [...Array.from({ length: 12 }, (_, n) => ({ id: `off${n}`, user_id: `off${n}`, categories: [] })), { id: "b2", user_id: "u2", categories: [] }];
+    sc.from = (table: string) => {
+      if (table === "compass_user_preferences") return { select: () => ({ in: async (_c: string, ids: string[]) => ({ data: ids.filter((id) => id !== "u2").map((user_id) => ({ user_id, rent_buddy_discoverable: false })), error: null }) }) };
+      const b = from(table);
+      if (table === "rent_buddy_profiles") b.limit = async (n: number) => ({ data: all.slice(0, n), error: null });
+      return b;
+    };
+    assert.ok(await _internal.readBuddyCandidate(sc, projectionWithPlace(), rabViewer));
   });
 });

@@ -133,8 +133,16 @@ describe("the location settings tell the same", () => {
     assert.equal((await mine(db)).sharingPaused, false);
     assert.equal((await whoLetsOthersSee(db as any, [VIEWER]))?.has(VIEWER), true);
   });
-  it("says that it could not be read", async () => {
-    const db = world([]); db.unreadable.add("compass_user_preferences");
+  it("still open when only the copy of the Compass page is unread, and say so; the settings themselves must be read", async () => {
+    const db = world([{ user_id: VIEWER, location_mode: "nearby", sharing_paused: false }]);
+    assert.equal((await mine(db)).compassCopyUnknown, undefined);
+    db.unreadable.add("compass_user_preferences");
+    const seen = await mine(db);
+    assert.deepEqual([seen.locationMode, seen.sharingPaused, seen.compassCopyUnknown], ["nearby", false, true]);
+    await mine(db, { method: "PATCH", body: { sharingPaused: true } });
+    assert.equal((await mine(db)).sharingPaused, true, "the switch can be reached");
+    assert.equal((await whoLetsOthersSee(db as any, [VIEWER]))?.has(VIEWER) ?? false, false, "others still see nothing");
+    db.unreadable.add("location_preferences");
     assert.ok((await mine(db)).error);
   });
 });

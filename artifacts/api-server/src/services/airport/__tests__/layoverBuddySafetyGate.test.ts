@@ -548,4 +548,8 @@ it("a buddy who does not want to be recommended is not offered", async () => {
   assert.deepEqual((await req(URL_)).body.buddies, []);
   tables.compass_user_preferences[0]!.rent_buddy_discoverable = true;
   assert.equal((await req(URL_)).body.buddies.length, 1);
+  const off = Array.from({ length: 14 }, (_, n) => ({ ...buddy({ id: `b-off${n}`, user_id: `u-off${n}` }), review_count: 90 }));
+  const full = stage({ hoursToDeparture: 12, buddies: [...off, buddy()] });
+  full.compass_user_preferences = off.map(({ user_id }) => ({ user_id, rent_buddy_discoverable: false }));
+  assert.deepEqual((await req(URL_)).body.buddies.map((one: any) => one.id), ["b1"], "those who are left out leave no hole");
 });

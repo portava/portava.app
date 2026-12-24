@@ -44,18 +44,20 @@ router.get("/me/location-preferences", asyncHandler(async (req, res) => {
   const db = getServiceClient();
   if (!db) { sendError(res, "server_not_configured"); return; }
 
-  const { data, error } = await withPrivateCopy(db, user.id, db
+  const read = Promise.resolve(db
     .from("location_preferences")
     .select("*")
     .eq("user_id", user.id)
     .maybeSingle());
-
+  const [{ data: stored, error }, counted] = await Promise.all([read, withPrivateCopy(db, user.id, read)]);
   if (error) {
     req.log.error({ err: error }, "location-preferences: read failed");
     sendError(res, "db_error", error.message);
     return;
   }
-  const own = req.query.crewShares === "1" ? { crewSharesInView: await ownSharesInView(db, user.id) } : {}; // the app asks before "Log out"
+  // Only the person sees this. Without the copy of the Compass page they still reach the switch that pauses.
+  const data = counted.error ? stored : counted.data;
+  const own = { ...(counted.error ? { compassCopyUnknown: true } : {}), ...(req.query.crewShares === "1" ? { crewSharesInView: await ownSharesInView(db, user.id) } : {}) }; // the app asks before "Log out"
   if (!data) {
     // Return defaults — no row yet
     res.status(200).json({

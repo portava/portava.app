@@ -66,6 +66,9 @@ describe("Show my Buddy profile in recommendations", () => {
     feed: await inPool(db, "buddy"),
     list: (await look(db, compassRouter, "/compass/recommendations?surface=buddy")).recommendations,
     pulse: (await look(db, pulseRouter, "/pulse/live?context=currentCity&citySlug=lisbon")).items?.filter((one: any) => one.item_type === "available_buddy"),
+    availableNow: (await look(db, marketplaceRouter, "/rent-a-buddy/available-now?city=Lisbon")).buddies,
+    top: (await look(db, marketplaceRouter, "/rent-a-buddy/cities/Lisbon/top")).buddies,
+    quiz: (await look(db, marketplaceRouter, "/rent-a-buddy/match", { method: "POST", body: { city: "Lisbon" } })).results,
     shelves: (await look(db, marketplaceRouter, "/rent-a-buddy/sections?city=Lisbon")).sections,
     preloaded: await preloaded(db, "top_buddies"),
     typing: await onlySuggestableResults(db, VIEWER, [HOST, THIRD].map((id) => ({ type: "buddies", id }))),
@@ -86,6 +89,29 @@ describe("Show my Buddy profile in recommendations", () => {
     assert.equal((await look(db, buddiesRouter, "/rent-a-buddy/buddies/p-b1")).buddy?.userId, HOST);
     const other = world(); await choose(other, { visibility_sub_controls: { recommend_crew: false, recommend_events: false, show_in_nearby: false, boost_buddy_profile: false, wider_post_reach: false } });
     assert.deepEqual(await inPool(other, "buddy"), [HOST, THIRD]);
+  });
+});
+
+describe("those who are left out leave no hole", () => {
+  const off = Array.from({ length: 25 }, (_, n) => `00000000-0000-4000-8000-0000000001${n + 10}`);
+  const make = () => world({
+    rent_buddy_profiles: [...off, HOST].map((id) => buddy(id)), events: [...off, HOST].map((id) => event(`e-${id}`, id)),
+    compass_user_preferences: off.map((user_id) => ({ user_id, rent_buddy_discoverable: false, visibility_sub_controls: { recommend_events: false } })),
+  });
+  it("the shelves of the marketplace read on until they are full", async () => {
+    const db = make(), people = (list: any[]) => list.map((one) => one.userId);
+    assert.deepEqual(people((await look(db, marketplaceRouter, "/rent-a-buddy/available-now")).buddies), [HOST]);
+    assert.deepEqual(people((await look(db, marketplaceRouter, "/rent-a-buddy/cities/Lisbon/top")).buddies), [HOST]);
+    assert.deepEqual(people((await look(db, marketplaceRouter, "/rent-a-buddy/sections")).sections.find((one: any) => one.key === "available_now").buddies), [HOST]);
+    db.tables.compass_user_preferences = [];
+    assert.equal((await look(db, marketplaceRouter, "/rent-a-buddy/available-now")).buddies.length, 20, "and are no longer than before");
+    assert.equal((await look(db, marketplaceRouter, "/rent-a-buddy/sections")).sections.find((one: any) => one.key === "available_now").buddies.length, 10);
+  });
+  it("so does what Pulse ranks", async () => {
+    const db = make();
+    await look(db, pulseRouter, "/pulse");
+    const ranked = db.tables.rank_events!.filter((row) => ["event", "buddy"].includes(row.content_type)).map((row) => row.item_id);
+    assert.deepEqual([...new Set(ranked)].sort(), [HOST, `e-${HOST}`].sort());
   });
 });
 
@@ -116,6 +142,15 @@ describe("Recommend my events to others", () => {
     assert.ok(JSON.stringify(await look(db, discoverySearchRouter, "/discovery/search?q=party&type=events")).includes("e-host"));
     db.tables.event_rsvps = [{ event_id: "e-host", user_id: VIEWER, status: "going" }];
     assert.ok(JSON.stringify(await look(db, discoverySearchRouter, "/discovery/suggest?q=party")).includes("e-host"));
+  });
+
+  it("near a trip, an event they already go to stays, whoever switched it off", async () => {
+    const db = make(), near = async () => (await look(db, eventsRouter, `/events/near-trip/${TRIP}`)).events.map((one: any) => one.id).filter((id: string) => id !== "e-own").sort();
+    await choose(db, on(false));
+    await choose(db, { hidden_categories: ["music"] }, VIEWER);
+    assert.deepEqual(await near(), []);
+    db.tables.event_rsvps = [{ event_id: "e-host", user_id: VIEWER, status: "going" }, { event_id: "e-third", user_id: VIEWER, status: "cant_go" }];
+    assert.deepEqual(await near(), ["e-host"]);
   });
 
   it("a home that is still in the cache does not show it any more", async () => {
@@ -214,6 +249,18 @@ describe("the two lifts", () => {
     assert.equal(order(new Set(["i6"])).at(-1), "i6");
     const db = world(); await choose(db, { visibility_sub_controls: { wider_post_reach: false } });
     assert.deepEqual([...await withPostLiftSwitchedOff(db as any, new Set(["x"]), [HOST, THIRD])].sort(), [HOST, "x"].sort());
+  });
+
+  it("the quiz ranks a featured Buddy or an ambassador by the match alone", async () => {
+    for (const more of [{ featured: true }, { city_ambassador: true, buddy_level: "city_ambassador" }]) {
+      const db = world({ rent_buddy_profiles: [buddy(HOST, { ...more, average_rating: 3, buddy_level: (more as any).buddy_level ?? "elite" }), buddy(THIRD, { buddy_level: "elite", average_rating: 3.2 })] });
+      const quiz = async () => (await look(db, marketplaceRouter, "/rent-a-buddy/match", { method: "POST", body: { city: "Lisbon" } })).results;
+      assert.deepEqual((await quiz()).map((one: any) => one.userId), [HOST, THIRD]);
+      await choose(db, { visibility_sub_controls: { boost_buddy_profile: false } });
+      const now = await quiz();
+      assert.deepEqual(now.map((one: any) => one.userId), [THIRD, HOST]);
+      assert.equal(now[1].scoreBreakdown.buddyLevel, now[0].scoreBreakdown.buddyLevel);
+    }
   });
 
   it("the marketplace search ranks a new or featured Buddy without the extra points", async () => {

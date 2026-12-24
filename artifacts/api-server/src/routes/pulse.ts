@@ -512,7 +512,7 @@ router.get("/pulse", async (req, res) => {
         .eq("visibility", "public")
         .gte("starts_at", nowIso)
         .lte("starts_at", in24hIso)
-        .limit(20);
+        .limit(20 * 4); // more than are used, as for the Buddies: who is left out below must not leave a hole
       if (viewerCity) evQ = evQ.ilike("city", `%${viewerCity}%`);
 
       // Plans: trips with open join slots starting today or tomorrow.
@@ -540,7 +540,7 @@ router.get("/pulse", async (req, res) => {
         .select("id, user_id, city, trust_score_override")
         .eq("admin_status", "active")
         .neq("user_id", user.id)
-        .limit(10);
+        .limit(10 * 4);
       if (viewerCity) bQ = bQ.ilike("city", `%${viewerCity}%`);
 
       // Race all three — a rejected promise contributes an empty array.
@@ -550,7 +550,7 @@ router.get("/pulse", async (req, res) => {
       if (evResult.status === "fulfilled") {
         for (const ev of await onlySuggestable(sc, user.id, ((evResult.value as any).data as any[]) ?? [], (e) => ({ type: "event", personId: e.host_id }))) {
           if (blockedSet.size > 0 && blockedSet.has(ev.host_id as string)) continue;
-          rawEvents.push(ev);
+          if (rawEvents.length < 20) rawEvents.push(ev);
         }
       }
 
@@ -572,7 +572,7 @@ router.get("/pulse", async (req, res) => {
       if (buddyResult.status === "fulfilled") {
         for (const b of await onlySuggestable(sc, user.id, ((buddyResult.value as any).data as any[]) ?? [], (one) => ({ type: "buddy", personId: one.user_id }))) {
           if (blockedSet.size > 0 && blockedSet.has(b.user_id as string)) continue;
-          rawBuddies.push(b);
+          if (rawBuddies.length < 10) rawBuddies.push(b);
         }
       }
 

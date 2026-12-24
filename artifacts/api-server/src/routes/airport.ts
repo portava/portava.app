@@ -3656,7 +3656,7 @@ router.get("/airport/sessions/:id/buddies", async (req, res) => {
       .eq("status", "active")
       .ilike("city", `%${city}%`)
       .order("review_count", { ascending: false })
-      .limit(12);
+      .limit(12 * 5); // twelve are used, once those who do not want to be recommended are out
     // L294/C2: an unreadable marketplace is not "there is nobody here". The old
     // `res.json({ ok: true, city, buddies: [] })` made that claim from a read
     // that never happened.
@@ -3667,7 +3667,7 @@ router.get("/airport/sessions/:id/buddies", async (req, res) => {
     }
 
     let rows = (buddies ?? []) as any[];
-    rows = await onlySuggestable(sc, user.id, rows.filter((b) => b.user_id !== user.id), (b) => ({ type: "buddy", personId: b.user_id }));
+    rows = await onlySuggestable(sc, user.id, rows.filter((b) => b.user_id !== user.id), (b) => ({ type: "buddy", personId: b.user_id })); rows = rows.slice(0, 12);
 
     // L294/C2, the half §21.6 of docs/architecture/census-layover.md recorded as
     // already closed on this endpoint. Two of this handler's three reads answer

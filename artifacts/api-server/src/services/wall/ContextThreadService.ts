@@ -707,8 +707,8 @@ async function readBuddyCandidate(
       .eq("admin_status", "active")
       .eq("available_now", true)
       .eq("city", place.city)
-      .limit(10);
-    const buddies = error || !Array.isArray(data) ? [] : await onlySuggestable(sc, "", data as any[], (one) => ({ type: "buddy", personId: one.user_id })); if (buddies.length === 0) return null;
+      .limit(10 * 5); // ten are used, once those who do not want to be recommended are out
+    const buddies = error || !Array.isArray(data) ? [] : (await onlySuggestable(sc, "", data as any[], (one) => ({ type: "buddy", personId: one.user_id }))).slice(0, 10); if (buddies.length === 0) return null;
     let nightlife = false;
     for (const row of buddies) {
       const cats: string[] = Array.isArray(row.categories) ? row.categories : [];

@@ -2437,8 +2437,8 @@ router.get("/events/near-trip/:tripId", async (req, res) => {
   const { data: events, error } = await query;
   if (error) { req.log.error({ err: error }, "near-trip events"); sendError(res, "db_error", error.message); return; }
 
-  const filtered: any[] = [];
-  for (const ev of await onlySuggestable(sc, user.id, (events as any[]) ?? [], (e) => ({ type: "event", personId: e.host_id }))) {
+  const filtered: any[] = []; const answers = await comingAnswers(sc, user.id, (events as any[]) ?? []); // what they go to is no suggestion
+  for (const ev of await onlySuggestable(sc, user.id, (events as any[]) ?? [], (e) => ({ type: answers[e.id] ? "own" : "event", personId: e.host_id }))) {
     if (await isBlocked(sc, user.id, (ev as any).host_id)) continue;
     // Enforce friends_only: viewer must be friends with the host
     if ((ev as any).visibility === "friends_only" && (ev as any).host_id !== user.id) {
@@ -2459,7 +2459,7 @@ router.get("/events/near-trip/:tripId", async (req, res) => {
     filtered.push(ev);
   }
 
-  await leaveOutUnchosen(sc, user.id, filtered); const delivered = await legacyPage(req,res,user.id,'trip_planning',tripId,city,filtered);
+  await leaveOutUnchosen(sc, user.id, filtered, answers); const delivered = await legacyPage(req,res,user.id,'trip_planning',tripId,city,filtered);
   if (!delivered) return;
   sendEventMenu(res, { ...delivered, events: delivered.events.map((e) => formatEvent(e, user.id)), tripId, city },
     req.app.locals.masterRankingShadow, () => ({
@@ -8208,4 +8208,13 @@ const approvalRefusal = (refused: EligibilityFail) => refused.unavailable
 async function leaveOutUnchosen(sc: NonNullable<ReturnType<typeof getServiceClient>>, userId: string, events: any[], answers: Record<string, string> = {}): Promise<void> {
   const kept = await keepRecommendations(sc, userId, events, (event) => ({ ...recommendedEvent(event), theirs: Boolean(answers[event.id]) }));
   if (kept !== events) events.splice(0, events.length, ...kept);
+}
+
+/** Which of these events the person goes to, or may go to, in one read. */
+async function comingAnswers(sc: NonNullable<ReturnType<typeof getServiceClient>>, userId: string, events: any[]): Promise<Record<string, string>> {
+  if (events.length === 0) return {};
+  const { data, error } = await sc.from("event_rsvps").select("event_id, status").eq("user_id", userId)
+    .in("event_id", events.map((event) => event.id)).in("status", ["going", "maybe"]);
+  if (error) throw new EventAccessUnavailableError("event_rsvps", error);
+  return Object.fromEntries((data ?? []).map((row: any) => [row.event_id, row.status]));
 }
