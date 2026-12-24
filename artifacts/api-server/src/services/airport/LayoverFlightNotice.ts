@@ -177,7 +177,11 @@ async function lastSaid(db: SupabaseClient, userId: string, about: string): Prom
 /** When the flight became what it is, or null when that cannot be read. */
 async function changedAt(db: SupabaseClient, segmentId: string): Promise<number | null> {
   const { data, error } = await db.from("trip_transport_segments").select("updated_at").eq("id", segmentId).maybeSingle();
-  const at = error ? NaN : Date.parse(String((data as { updated_at?: unknown } | null)?.updated_at));
+  if (error) {
+    logger.warn({ err: error, segmentId }, "when a flight last changed could not be read: a repeated word about it is not held back");
+    return null;
+  }
+  const at = Date.parse(String((data as { updated_at?: unknown } | null)?.updated_at));
   return Number.isFinite(at) ? at : null;
 }
 
