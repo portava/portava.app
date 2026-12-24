@@ -824,11 +824,9 @@ What is new in the cases:
 
 After the first six of the suites on the database only comments, texts, the list of hooks and how one read is written were changed. `accountDeletionLeftoverFiles`, the one that covers that read, ran again after it.
 
-All 2,413 registered unit files ran once, with Node 22, although the repository asks for 24: 50,675 tests, 50,625 pass, 27 fail and 23 are cancelled.
+The unit tests ran as GitHub runs them, with Node 24. Of the main run, 50,864 of 50,865 pass. The one failure is a fare review in `eventFailedReads` that ran out on a busy computer, and the file passes on its own. The first part, 3,144 tests, ran on GitHub with one failure, which was in this work and is corrected: the register of the required database suites did not count the three new ones.
 
-- 11 of the failures were in this work: a test whose message named a setting that a guard looks for, and a read whose names a scan could not see. Both are corrected, and their files pass.
-- Files of the app cannot be loaded with Node 22 in six of the unit files (13 failures), and `nodeRuntimePin` says that the version is wrong.
-- `schedulerRestartDuringPass` fails on the release candidate too, `rentABuddyAdminResolveDisputeFavorTraveler` fails there now and then, and `tripLeave.route` has the same 23 cancelled tests there.
+GitHub's database job passed all its 6,353 tests on the full schema. It then stopped at a test that builds a small database of its own, and a run here found a second one behind it. Neither is in any other run. `accountDeletionMediaBoundary.native` had no table for AI drafts, and the storage of `memoryImportBatches.pglite` had no folders to list. Both have what the new steps ask for, and pass with 15 and 25 cases. No other test outside the normal run uses the deletion.
 
 No real provider, shared database, device or deployment was used. The AI provider's replies follow its published pages. Nobody has asked it for a deletion yet, so do that once with a synthetic draft before deletion is turned on.
 
