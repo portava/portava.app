@@ -553,11 +553,12 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
           editable={!loading}
         />
         <Pressable
-          style={[styles.sendBtn, loading && styles.sendBtnDisabled]}
+          style={[styles.sendBtn, (loading || !input.trim()) && styles.sendBtnDisabled]}
           onPress={() => send()}
           accessibilityLabel="Send message"
           accessibilityRole="button"
-          disabled={loading}
+          accessibilityState={{ disabled: loading || !input.trim() }}
+          disabled={loading || !input.trim()}
         >
           <Send size={18} color={color.onInk} />
         </Pressable>
