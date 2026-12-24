@@ -71,6 +71,11 @@ export function hashtagsIn(text: unknown): string[] {
   return typeof text === "string" ? [...new Set([...text.matchAll(/#([\p{L}\p{N}_]+)/gu)].map((tag) => choiceSlug(tag[1])))] : [];
 }
 
+/** What can be hidden from a card: its category, and its topics as they are saved. */
+export interface CardFeedback { category: string | null; hashtags: string[] }
+export const feedbackOf = (category: unknown, text: unknown): CardFeedback =>
+  ({ category: typeof category === "string" && category.trim() ? category : null, hashtags: hashtagsIn(text) });
+
 interface Words { slugs: Set<string>; words: Set<string>; categories: Set<string> }
 
 function wordsOf(label: string): Words {

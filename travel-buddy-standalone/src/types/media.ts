@@ -74,6 +74,8 @@ export interface MediaFeedItem {
    * The string value is the feature category (e.g. "best_hidden_gem").
    */
   featuredByPortava?: string | null;
+  /** On a suggested video only: its category and hashtags, which can be hidden. */
+  feedback?: { category: string | null; hashtags: string[] };
 }
 
 /** Page cursor returned by the feed API. */

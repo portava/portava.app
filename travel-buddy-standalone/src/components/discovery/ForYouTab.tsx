@@ -32,7 +32,7 @@ import { HiddenGemsSection, TravelerPicksSection, prefillSavedPlaceIds } from '.
 import type { RouteStopDraft } from '../RouteBuilderSheet.tsx';
 import { useCompassCards, compassCardKey, compassDestinationId, compassPlaceId } from '../../hooks/compass/useCompassCards.ts';
 import { useCompassFeed } from '../../hooks/compass/useCompassFeed.ts'; import { compassMapRoute } from '../../lib/compassDestination.ts'; import { normalizeLegacySourceId } from '../../features/telegraph/sharing/shareApi.ts';
-import { MenuFocusScope } from '../interaction/MenuFocusScope.tsx'; import { CompassFeedbackMenu } from '../compass/CompassFeedbackMenu.tsx'; import { isHiddenCard, useHiddenChoices } from '../../services/hiddenChoices.ts';
+import { MenuFocusScope } from '../interaction/MenuFocusScope.tsx'; import { CompassFeedbackMenu } from '../compass/CompassFeedbackMenu.tsx'; import { fromCompass, fromPlace, isHiddenCard, useHiddenChoices } from '../../services/hiddenChoices.ts';
 import { resolveCompassTitle } from '../../utils/compassFormat.ts';
 import { CompassWhySheet } from '../compass/CompassWhySheet.tsx';
 import { postCompassFrontloadEvent, postCompassContext } from '../../services/compass.ts';
@@ -133,7 +133,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
   const rows = personalized.length ? personalized : baseline;
   const [dismissed, setDismissed] = useState<Set<ForYouItem | string>>(new Set());
   const [more, setMore] = useState<Set<ForYouItem | string>>(new Set());
-  const hidden = useHiddenChoices(); const items = useMemo(() => rows.filter(row => !dismissed.has(markKey(row)) && !isHiddenCard(hidden, { category: row.kind === 'compass' ? row.item.category : row.place.category })), [rows, dismissed, hidden]);
+  const hidden = useHiddenChoices(); const items = useMemo(() => rows.filter(row => !dismissed.has(markKey(row)) && !isHiddenCard(hidden, row.kind === 'compass' ? fromCompass(row.item) : fromPlace(row.place))), [rows, dismissed, hidden]);
   const sourceLabel = useRef<Text>(null); const cardKey = (row: ForYouItem) => row.kind === 'compass' ? compassCardKey(row.item, page.session) : row.place.id; const focusOrder = items.map(cardKey); const source = personalized.length ? 'compass' : baselineSource;
   const [selected, setDetail] = useState<ForYouItem | null>(null);
   const [sharing, setShareItem] = useState<ForYouItem | null>(null);
@@ -432,7 +432,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
                     servedItemId={item.item.id}
                     itemId={compassDestinationId(item.item)}
                     itemType={item.item.type}
-                    category={item.item.category}
+                    category={item.item.category} hideable={fromCompass(item.item)}
                     onWhyPress={(opener) => { whyOpener.current = opener; setExplaining(item); }}
                     sectionName="for_you" onAccepted={() => clearFailure(item)} onDismiss={() => { clearFailure(item); mark(item, 'dismiss'); }}
                     onRestore={message => { setFailure({ key: markKey(item), message, viewer: account }); mark(item, 'restore'); }}
@@ -475,7 +475,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
                   <CompassFeedbackMenu
                     recommendationId={item.place.id}
                     itemType="place"
-                    category={item.place.category ?? undefined}
+                    category={item.place.category ?? undefined} hideable={fromPlace(item.place)}
                     sectionName="for_you" onAccepted={() => clearFailure(item)} onDismiss={() => { clearFailure(item); mark(item, 'dismiss'); }}
                     onRestore={message => { setFailure({ key: markKey(item), message, viewer: account }); mark(item, 'restore'); }}
                     onTagShowMore={() => mark(item, 'more')}

@@ -573,7 +573,7 @@ function SocialActionRowForObject({ projection, onDark, onOpenPost }: { projecti
       <Pressable style={s.action} onPress={share} accessibilityRole="button" accessibilityLabel="Share">
         <Share2 size={icon.s20} color={actionTint} />
       </Pressable>
-      <View style={{ flex: 1 }} />
+      <View style={{ flex: 1 }} /><HideCardMenu card={fromFeedback(projection.feedback)} style={s.action} tint={actionTint} />
       {postLike ? <SaveButton entityType="post" entityId={projection.canonicalObjectId} initialSaved={projection.viewerSaved === true} size={icon.s20} tint={onDark ? color.onInk : undefined} recordRankOutcome={false} onSavedChange={(saved) => {
         if (saved) { trackEngagement(projection, 'save'); trackAction(projection, 'save'); }
       }} /> : null}
@@ -714,7 +714,7 @@ const s = StyleSheet.create({
 
 // Imported at the TAIL so no cited line above moves; ESM hoists it.
 import { pickWallImageRef, wallImageTargetPx } from '../../services/wallImageVariant.ts';
-import { entityUrl } from '../../../../services/shareAdapters.ts';
+import { entityUrl } from '../../../../services/shareAdapters.ts'; import { HideCardMenu } from '../../../../components/compass/HideCardMenu.tsx'; import { fromFeedback } from '../../../../services/hiddenChoices.ts';
 
 // ── Share (spec §2 "share") — at the tail for the same reason ───────────────
 

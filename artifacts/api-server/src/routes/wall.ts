@@ -1497,7 +1497,7 @@ router.get(
       });
     } catch (err) {
       logger.warn({ err }, "wall: context thread attach failed — items unannotated");
-    }
+    } items = withFeedback(items, mode, merged.signals, user.id);
 
     const body: WallResponse = {
       mode,
@@ -2075,7 +2075,7 @@ async function readFollowedSpine(
 // Declared below so that no cited line above moves; ESM hoists imports.
 import { getServiceClient } from "../lib/supabase.js";
 import { DEFAULT_CHOICES, type CompassChoices } from "../lib/compassChoices.js";
-import { choicesForRecommendations, keepRecommendations, liftLanguages } from "../lib/recommendationChoices.js";
+import { choicesForRecommendations, feedbackOf, keepRecommendations, liftLanguages } from "../lib/recommendationChoices.js";
 
 /** For You without what the viewer's Compass choices leave out. A moment they are part of is theirs. The Following list is not asked. */
 function chosenForWall(viewerId: string, loaded: Pick<LoadedWallCandidates, "candidates" | "signals">, choices: CompassChoices): Promise<WallCandidate[]> {
@@ -2083,4 +2083,11 @@ function chosenForWall(viewerId: string, loaded: Pick<LoadedWallCandidates, "can
     kind: one.objectType === "contextual_opportunity" ? "buddy" : "post", authorId: one.authorId,
     labels: [loaded.signals.get(one.canonicalObjectId)?.category], text: one.text, theirs: one.objectType === "shared_moment",
   }), { choices });
+}
+
+/** What the viewer can hide from each post of For You. Following is never filtered, a moment and a Buddy are people, and one's own stays. */
+function withFeedback(items: WallProjection[], mode: string, signals: LoadedWallCandidates["signals"], viewerId: string): WallProjection[] {
+  if (mode !== "for_you") return items;
+  return items.map((one) => (one.actor?.userId === viewerId || !SAVEABLE_OBJECT_TYPES.has(one.objectType) ? one
+    : { ...one, feedback: feedbackOf(signals.get(one.canonicalObjectId)?.category, one.text) }));
 }
