@@ -27,7 +27,7 @@ import type { RankSurface } from '../../hooks/useRankOutcome.ts';
 import { DiscoveryMapView } from './DiscoveryMapView';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { useSession } from '../../context/SessionContext.tsx';
-import { useCommunityDiscovery } from '../../hooks/useCommunityDiscovery.ts';
+import { useCommunityDiscovery } from '../../hooks/useCommunityDiscovery.ts'; import { useUnderShareSheet } from '../../hooks/useUnderShareSheet.ts';
 import { HiddenGemsSection, TravelerPicksSection, prefillSavedPlaceIds } from '../DiscoveryWall.tsx';
 import type { RouteStopDraft } from '../RouteBuilderSheet.tsx';
 import { useCompassCards, compassCardKey, compassDestinationId, compassPlaceId } from '../../hooks/compass/useCompassCards.ts';
@@ -230,7 +230,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
     }, [destination, compass.refreshIfStale]),
   );
 
-  const community = useCommunityDiscovery(destination ?? null, sortBy, railRefreshKey);
+  const community = useUnderShareSheet(useCommunityDiscovery(destination ?? null, sortBy, railRefreshKey));
 
   // All OSM/Compass items + community places unified for DiscoveryMapView.
   const mapPlaces = useMemo<DiscoveryPlace[]>(() => {

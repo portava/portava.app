@@ -429,10 +429,10 @@ import { installMediaOfflineWarmup } from '../src/services/media/mediaOfflineDev
  * Defined at the tail with its import, for the same reason as the setups above.
  */
 function PlaybackAudioModeSetup() {
-  useEffect(() => { void applyPlaybackAudioMode(); void sweepRecordings(Date.now()); }, []); // and voice messages that a stopped app left behind go
+  useEffect(() => { void applyPlaybackAudioMode(); void sweepRecordings(Date.now()); void sweepHighlightShares(); }, []); // and what was left behind goes: voice messages of a stopped app, files of old shares
   return null;
 }
-import { applyPlaybackAudioMode } from '../src/services/audio/playbackAudioMode'; import { sweepRecordings } from '../src/features/telegraph/voice/recordingFiles';
+import { applyPlaybackAudioMode } from '../src/services/audio/playbackAudioMode'; import { sweepRecordings } from '../src/features/telegraph/voice/recordingFiles'; import { sweepHighlightShares } from '../src/services/highlightShareDevice';
 
 // ── Deployment consistency gate ─────────────────────────────────────────────
 // Appended at the foot so every line the censuses cite keeps its number; ES

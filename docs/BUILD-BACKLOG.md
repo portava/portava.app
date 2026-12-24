@@ -146,7 +146,7 @@ Format: `- [lane] file:line — what is wrong, and what the user sees.`
   lifecycle_state is WRITTEN here"; `highlights.lifecycle_state` is nullable
   with no DEFAULT (`2723_highlight_class_lifecycle_and_pin.sql:106`) and NULL on
   every row ever written; and the client toggle is wired at
-  `travel-buddy-standalone/src/components/HighlightViewer.tsx:357-381`, setting
+  `travel-buddy-standalone/src/components/HighlightViewer.tsx:383-409`, setting
   its local state from the SERVER's answer and never optimistically. So there is
   no contradiction to arbitrate — §5's missing `PINNED → ACTIVE` edge is
   correct, because nothing has to be undone when nothing was stored.

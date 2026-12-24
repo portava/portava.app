@@ -10,6 +10,11 @@
 
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+// NOTE: intentionally exhaustive — the real observer, with a login of the test.
+jest.mock('../../../src/lib/supabase.ts', () => require('../../../src/services/__tests__/observedAuthStub.ts'));
+import { noteShareSheet } from '../../../src/hooks/useUnderShareSheet';
+import { noteDiscoveryViewer, setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
+import { disposeObservedOwnerSession, seedObservedOwnerSession } from '../../../src/services/__tests__/observedOwnerSessionFixture.ts';
 import DiscoveryHub from '../discovery.tsx';
 import { color } from '../../../src/theme/tokens';
 import { getDiscoveryCategoryCounts } from '../../../src/services/discovery';
@@ -218,6 +223,19 @@ describe('DiscoveryHub — context mode chips', () => {
     await act(async () => {});
     expect(getDiscoveryCategoryCounts).toHaveBeenCalledTimes(1);
     expect(listMyTrips).not.toHaveBeenCalled();
+  });
+
+  // The viewer of a highlight hangs on a card of this page, and an iPhone freezes when that goes under the share sheet.
+  it('the page does not start anew under the share sheet when a login cannot be renewed for a moment, only after it', async () => {
+    setDiscoveryViewerFromSession('user-test-1'); seedObservedOwnerSession('user-test-1', 'phone');
+    const view = await render(<DiscoveryHub />);
+    await fireEvent.press(view.getByTestId('icon-SlidersHorizontal'));
+    await act(async () => { noteShareSheet(true); });
+    await act(async () => { noteDiscoveryViewer('anon'); });
+    expect(view.queryByText('Near Me')).not.toBeNull();
+    await act(async () => { noteShareSheet(false); });
+    expect(view.queryByText('Near Me')).toBeNull();
+    disposeObservedOwnerSession(); setDiscoveryViewerFromSession(null);
   });
 
   // NOTE (standalone fork): unlike the mobile tree, this screen has no
