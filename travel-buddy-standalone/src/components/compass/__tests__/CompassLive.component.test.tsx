@@ -93,6 +93,30 @@ describe('CompassLive', () => {
   // CompassLiveNudge.webrender.test.tsx, which runs the same component under
   // react-native-web + real react-dom (jest.web.config.js) where the commit
   // works, and asserts the card text is visible the instant the event fires.
+  it('says so when a session could not be started, and starts on the next press', async () => {
+    mockFetchSession.mockResolvedValue({ ok: true, compassEnabled: true, active: false, session: null });
+    mockStart.mockResolvedValueOnce({ ok: false, error: 'http_500' })
+      .mockResolvedValueOnce({ ok: true, compassEnabled: true, active: true, session: ACTIVE_SESSION });
+    const { getByTestId, findByTestId, findByText, queryByTestId } = await render(<CompassLive />);
+    await fireEvent.press(getByTestId('live-start'));
+    await findByText("Couldn't start the live session. Nothing is running. Tap to try again.");
+    await fireEvent.press(getByTestId('live-start'));
+    await findByTestId('live-active');
+    expect(queryByTestId('live-refused')).toBeNull();
+  });
+
+  it('keeps the session on screen when it could not be ended', async () => {
+    mockFetchSession.mockResolvedValue({ ok: true, compassEnabled: true, active: true, session: ACTIVE_SESSION });
+    mockCheck.mockResolvedValue({ ok: true, active: true, session: ACTIVE_SESSION, delivered: [] });
+    mockStop.mockResolvedValueOnce({ ok: false, error: 'network_error' }).mockResolvedValueOnce({ ok: true, active: false, summary: null });
+    const { findByTestId, getByTestId, findByText } = await render(<CompassLive />);
+    await fireEvent.press(await findByTestId('live-stop'));
+    await findByText("Couldn't end the live session. It may still be on. Try again.");
+    expect(getByTestId('live-active')).toBeTruthy();
+    await fireEvent.press(getByTestId('live-stop'));
+    await findByTestId('live-start');
+  });
+
   it('refreshes in the moment when a live notification event arrives — and ignores unrelated events', async () => {
     mockFetchSession.mockResolvedValue({ ok: true, compassEnabled: true, active: true, session: ACTIVE_SESSION });
     mockCheck.mockResolvedValue({ ok: true, compassEnabled: true, active: true, session: ACTIVE_SESSION, delivered: [] });

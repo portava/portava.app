@@ -65,6 +65,8 @@ export function CompassLive({
   const [enabled, setEnabled] = useState(true);
   const [busy, setBusy]       = useState(false);
   const [checkIssue, setCheckIssue] = useState<LiveCheckIssue | null>(null);
+  // A start or an end that did not go through. Without words the button looks dead.
+  const [refused, setRefused] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   const activeRef = useRef(false);
 
@@ -166,9 +168,11 @@ export function CompassLive({
     if (busy) return;
     setBusy(true);
     setSummary(null);
+    setRefused(null);
     const r = await startCompassLive();
     setBusy(false);
-    if (!r.ok || r.compassEnabled === false || !r.session) return;
+    if (r.ok && r.compassEnabled === false) { setEnabled(false); return; }
+    if (!r.ok || !r.session) { setRefused("Couldn't start the live session. Nothing is running. Tap to try again."); return; }
     setSession(r.session);
     setNudges([]);
     activeRef.current = true;
@@ -180,12 +184,15 @@ export function CompassLive({
     setBusy(true);
     activeRef.current = false;
     clearTimer();
+    setRefused(null);
     const r = await stopCompassLive();
     setBusy(false);
+    // The live checks from this phone stay off either way: the user asked for the end.
+    if (!r.ok) { setRefused("Couldn't end the live session. It may still be on. Try again."); return; }
     setSession(null);
     setNudges([]);
     setCheckIssue(null);
-    if (r.ok && r.summary) setSummary(r.summary);
+    if (r.summary) setSummary(r.summary);
   }
 
   if (!enabled) return null;
@@ -211,11 +218,12 @@ export function CompassLive({
   // ── Inactive → explicit start control ──────────────────────────────────────
   if (!session) {
     return (
-      <Pressable style={styles.goLiveRow} onPress={onStart} disabled={busy} testID="live-start">
+      <Pressable style={styles.goLiveRow} onPress={onStart} disabled={busy} testID="live-start" accessibilityRole="button">
         <Radio size={16} color={color.signal} />
         <View style={{ flex: 1 }}>
           <Text style={styles.goLiveTitle}>Go Live with Compass</Text>
           <Text style={styles.goLiveSub}>Timely nudges while you're out — only while a session is on.</Text>
+          {refused ? <Text style={styles.issueText} accessibilityLiveRegion="polite" testID="live-refused">{refused}</Text> : null}
         </View>
         {busy ? <ActivityIndicator size="small" color={color.signal} /> : null}
       </Pressable>
@@ -266,7 +274,8 @@ export function CompassLive({
         </View>
       ) : null}
 
-      <Pressable style={styles.stopBtn} onPress={onStop} disabled={busy} testID="live-stop">
+      {refused ? <Text style={styles.issueText} accessibilityLiveRegion="polite" testID="live-refused">{refused}</Text> : null}
+      <Pressable style={styles.stopBtn} onPress={onStop} disabled={busy} testID="live-stop" accessibilityRole="button">
         <Square size={13} color="#fff" fill="#fff" />
         <Text style={styles.stopText}>End live session</Text>
       </Pressable>
