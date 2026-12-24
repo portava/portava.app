@@ -1680,7 +1680,7 @@ Executed: `public.tags` is created by
 `artifacts/api-server/src/migrations/0044_tags_hashtags.sql:15#CREATE TABLE IF NOT EXISTS tags (`,
 is in the committed production baseline (`baseline/20260907_production_tables.txt`),
 and is **written on the post-create path** —
-`artifacts/api-server/src/lib/postReleaseEffects.ts:72#authorId: ctx.authorId, sourceType: "post",` hands the new
+`artifacts/api-server/src/lib/postReleaseEffects.ts:73#authorId: ctx.authorId, sourceType: "post",` hands the new
 post's id to `processTagging`, which inserts new tags at
 `artifacts/api-server/src/services/tagging/TaggingService.ts:387#.from('tags')`
 after the tag-permission, block and rate checks. The bucket reported zero over a
