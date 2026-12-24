@@ -79,9 +79,9 @@ export function dismissHiddenNotice(id: number): void {
   if (state.notice?.id === id) set({ ...state, notice: null });
 }
 
-export interface HideableCard { category?: string | null; topics?: readonly string[] | null }
+import type { CardFeedback, HideableCard } from '../types/hideableCard.ts';
 /** `feedback` as the server puts it on a suggested item. */
-export interface CardFeedback { category: string | null; hashtags: string[] }
+export type { CardFeedback, HideableCard };
 export const fromFeedback = (feedback: CardFeedback | null | undefined): HideableCard => ({ category: feedback?.category, topics: feedback?.hashtags });
 /** A Compass pick. A person is no category. */
 export const fromCompass = (item: { type?: string; category?: string | null; feedback?: CardFeedback }): HideableCard =>

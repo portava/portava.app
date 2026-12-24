@@ -752,7 +752,7 @@ export interface CityEvent {
   city: string;
   startAt: ISODate;
   block: TimeBlock;        // which time block it falls in
-  category: Interest; /** What its card offers to hide or mute. `category` is made up for an event without one. */ hideable?: import('../services/hiddenChoices.ts').HideableCard;
+  category: Interest; /** What its card offers to hide or mute. `category` is made up for an event without one. */ hideable?: import('./hideableCard.ts').HideableCard;
   host?: User;
   attendeeCount?: number;
   capacity?: number;
