@@ -1768,6 +1768,21 @@ describe("a move by Autopilot", () => {
     assert.deepEqual([m.row.day_date, m.at.day, m.at.shownStart], ["2031-05-11", "2031-05-11", "2031-05-11T00:15:00"]);
   });
 
+  it("gives an item without a day none past midnight, for its moment would then be read as an hour typed by hand", async () => {
+    plan(item(12, { starts_at: "2031-05-10T16:45:00+00:00" })); // an accepted suggestion: 23:45
+    const m = await shift(30);
+    assert.deepEqual([m.r.applied, m.row.starts_at, m.row.day_date], [1, "2031-05-10T17:15:00+00:00", null]);
+    assert.deepEqual([m.at.kind, m.at.shownStart, m.at.day, m.shown.effectiveDay], ["moment", "2031-05-11T00:15:00", "2031-05-11", "2031-05-11"]);
+  });
+
+  it("keeps the hour of a booking whose end nothing settles", async () => {
+    booked(); db.trip_plan_items[0].ends_at = "2031-05-10T21:00:00+00:00"; // 21:00 as an older form stored it, or 21:00 UTC?
+    const before = (await withPlanTimes(client(), TRIP, db.trip_plan_items))[0].plan_time;
+    assert.deepEqual([before.kind, before.endKind, before.shownStart], ["moment", "unsettled", "2031-05-10T19:00:00"]);
+    const m = await shift(30);
+    assert.deepEqual([m.r.blocked, m.at.shownStart, knownMoments(m.at).startsAt], [[], "2031-05-10T19:30:00", "2031-05-10T12:30:00.000Z"]);
+  });
+
   it("moves an item from where it stands now, not to an hour worked out from an older one", async () => {
     plan(dinner({ day_date: "2031-05-10", starts_at: "2031-05-10T20:00:00+00:00" }));
     const m = await shift(30, { starts_at: "2031-05-10T19:00:00+00:00", ends_at: "2031-05-10T21:00:00+00:00" });
@@ -1783,6 +1798,12 @@ describe("a move by Autopilot", () => {
     const unread = await shift(30);
     assert.deepEqual([unread.r.applied, commands.length], [0, 0]);
     assert.match(unread.r.blocked[0]!, /^Dinner: We could not check how this plan's time is kept/);
+    assert.deepEqual([unread.r.unread, unknown.r.unread], [true, undefined], "only the one can be tried again");
+
+    broken = new Set(["trip_stages"]); plan(flight({ day_date: "2031-05-10", starts_at: "2031-05-10T16:45:00+00:00" })); // 23:45: does it pass midnight?
+    const event = await shift(30);
+    assert.deepEqual([event.r.applied, event.r.unread, commands.length, event.row.starts_at, event.row.day_date], [0, true, 0, "2031-05-10T16:45:00+00:00", "2031-05-10"]);
+    assert.match(event.r.blocked[0]!, /^Flight: We could not check how this plan's time is kept/);
   });
 });
 

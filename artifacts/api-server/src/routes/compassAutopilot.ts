@@ -249,7 +249,7 @@ router.post("/autopilot/proposals/:id/confirm", asyncHandler(async (req, res) =>
   const restriction = await checkCompassActionRestriction(sc, auth.user.id, String((proposal as any).trip_id), "confirm_autopilot_proposal");
   if (!restriction.allowed) { sendCompassRestrictionRefusal(res, restriction); return; }
 
-  const { applied, blocked, evidence, kernelAvailable } = await applyProposal(sc, proposal);
+  const { applied, blocked, evidence, kernelAvailable, unread } = await applyProposal(sc, proposal);
 
   // census-compass CT-01 — "consequential changes pass through the Trip
   // Kernel". Autopilot's confirm is the one autopilot path that changes
@@ -265,13 +265,13 @@ router.post("/autopilot/proposals/:id/confirm", asyncHandler(async (req, res) =>
   // means the same confirm succeeds unchanged once an operator flips the flag.
   //
   // Safe to ship: the census records "Production: 0 rows in both autopilot
-  // tables" — no live user is mid-flight on this path.
-  if (!kernelAvailable) {
+  // tables" — no live user is mid-flight on this path. So it does where something could not be read just now.
+  if (!kernelAvailable || unread) {
     res.status(503).json({
       compassEnabled: true,
       error: "service_unavailable",
-      message: "Autopilot changes go through the Trip Kernel, which is not available right now. Your proposal is still pending — try again later.",
-      reason: "TRIP_KERNEL_UNAVAILABLE",
+      message: kernelAvailable ? `Something could not be read just now, so ${applied > 0 ? "not everything" : "nothing"} was changed. Your proposal is still pending — try again shortly.` : "Autopilot changes go through the Trip Kernel, which is not available right now. Your proposal is still pending — try again later.",
+      reason: kernelAvailable ? "TRIP_READ_UNAVAILABLE" : "TRIP_KERNEL_UNAVAILABLE",
       status: "pending",
       applied,
       blocked,

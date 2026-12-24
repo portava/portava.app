@@ -18,7 +18,7 @@
  * "no data" instead of an error.
  */
 
-export const READINESS_FLAG = "trip_readiness_enabled"; import { planScopeAdmitsCrew } from "../policies/privateAnchorAccess.js"; import { withPlanTimes } from "../../../server/trips/planItemTimes.js"; // census-trips §96: on this line so no cited line moves
+export const READINESS_FLAG = "trip_readiness_enabled"; import { planScopeAdmitsCrew } from "../policies/privateAnchorAccess.js"; import { withPlanTimes } from "../../../server/trips/planItemTimes.js"; import { possibleDays } from "../../../lib/dailyBriefEngine.js"; // census-trips §96: on this line so no cited line moves
 
 /** Stored items older than this are lazily recomputed on read. */
 export const READINESS_STALE_MS = 10 * 60 * 1000;
@@ -615,13 +615,16 @@ export async function computeReadiness(sc: any, tripId: string, opts: { stages?:
         const dayStr = new Date(startMs + i * DAY_MS).toISOString().slice(0, 10);
         const covered = planItems.some((p) => {
           // The day it stands on in the plan. The stored hour can lie on another one: it is the date in UTC, or, of a
-          // booking whose text gave no offset, digits that were taken for one.
-          return p.plan_time.day === dayStr;
+          // booking whose text gave no offset, digits that were taken for one. Where nobody knows its day, no day that it
+          // can be on is called open.
+          return p.plan_time.day === dayStr || possibleDays(p).includes(dayStr);
         });
         if (!covered) gapDates.push(dayStr);
       }
     }
-    if (planUnavailable) {
+    // The same holds where the day of an item hangs on something that could not be read just now.
+    const daysUnread = planItems.some((p) => p.plan_time.unread);
+    if (planUnavailable || daysUnread) {
       // EVERY scanned day lands in gapDates when the plan could not be read,
       // because `covered` is false for want of rows rather than for want of a
       // plan. "3 open days: Fri, Sat, Sun" is then a specific, actionable and
@@ -633,7 +636,9 @@ export async function computeReadiness(sc: any, tripId: string, opts: { stages?:
         status: "unknown",
         severity: "normal",
         title: "Open days could not be checked",
-        detail: "We could not read this trip's plan items, so we cannot say which days have nothing planned.",
+        detail: planUnavailable
+          ? "We could not read this trip's plan items, so we cannot say which days have nothing planned."
+          : "We could not read what tells the day of some plan items, so we cannot say which days have nothing planned.",
         dueAt: null,
         actionRef: null,
         dedupeKey: "plan:gaps",

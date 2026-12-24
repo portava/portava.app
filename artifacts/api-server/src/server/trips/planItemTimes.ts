@@ -571,7 +571,7 @@ export async function planTimesForChange(client: SupabaseClient, sc: SupabaseCli
  * The times of an item that Autopilot moves by so many minutes. A booking is known by the very time it holds, and so is an
  * item that an accepted proposal moved: where the plan would read the new value as another kind than the old one, the hour
  * that it would show is written as if somebody had typed it there, and the end goes along. An hour that stood on the day of
- * its item takes the day with it past midnight.
+ * its item takes the day with it past midnight. An item without a day gets none: it would then be read as typed by hand.
  */
 export async function planTimesForShift(sc: SupabaseClient, tripId: string, itemId: string, minutes: number): Promise<PlanTimeWrite> {
   const { data: row, error } = await sc.from("trip_plan_items").select("id, source_type, source_id, category, day_date, starts_at, ends_at").eq("id", itemId).eq("trip_id", tripId).maybeSingle();
@@ -582,11 +582,12 @@ export async function planTimesForShift(sc: SupabaseClient, tripId: string, item
   if (startsAt === null || !tools?.evidence.moves) return NOT_READ;
   const zones = tools.zones ?? NO_ZONES;
   const now = planItemTime(row, tools.evidence, zones);
+  if (now.kind === "moment" && !tools.zones) return NOT_READ; // nobody can tell whether it passes midnight
   const moved = planTimeKinds({ ...row, starts_at: startsAt, ends_at: endsAt }, tools.evidence);
   const same = moved.start === now.kind && moved.end === now.endKind;
   const shown = now.kind === "moment" ? shownAt(storedMs(startsAt)!, zones)?.digitsMs ?? null : storedMs(startsAt);
-  if (shown === null && !same) return tools.zones ? noZone(row, tools.zones) : NOT_READ;
-  const day = shown !== null && now.day !== null && now.shownStart?.slice(0, 10) === now.day ? digits(shown).slice(0, 10) : now.day;
+  if (shown === null && !same) return noZone(row, zones);
+  const day = row.day_date && shown !== null && now.day !== null && now.shownStart?.slice(0, 10) === now.day ? digits(shown).slice(0, 10) : now.day;
   const dayDate = day === now.day ? {} : { dayDate: day };
   return same ? { ok: true, patch: { startsAt, ...(endsAt && { endsAt }), ...dayDate } } : planTimesForChange(sc, sc, tripId, itemId, { startsAt: digits(shown!), ...dayDate });
 }

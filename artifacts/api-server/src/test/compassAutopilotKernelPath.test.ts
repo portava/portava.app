@@ -88,6 +88,8 @@ interface FakeClient {
   auth: any;
   _rec: Recorded;
   _store: Record<string, Row[]>;
+  /** Tables that cannot be read, and `trip_kernel_execute` for a kernel that gives no answer. */
+  _broken: Set<string>;
 }
 
 /**
@@ -98,6 +100,7 @@ interface FakeClient {
  */
 function makeClient(store: Record<string, Row[]>, opts: { kernelOk?: boolean } = {}): FakeClient {
   const rec: Recorded = { writes: [], rpcs: [] };
+  const broken = new Set<string>();
   const kernelOk = opts.kernelOk !== false;
 
   function tbl(name: string): Row[] {
@@ -110,6 +113,7 @@ function makeClient(store: Record<string, Row[]>, opts: { kernelOk?: boolean } =
     let pending: { verb: string; payload: any } | null = null;
 
     const matching = () => tbl(table).filter((r) => filters.every((f) => f(r)));
+    const unread = () => (broken.has(table) && !pending ? { data: null, error: { code: "57014", message: `${table} unreadable` } } : null);
 
     function flush(): void {
       if (!pending) return;
@@ -141,11 +145,11 @@ function makeClient(store: Record<string, Row[]>, opts: { kernelOk?: boolean } =
       // whose expiry filter is a PostgREST `or`. Modelled as a pass-through, as
       // the other Compass fakes do: rows in this store never carry an expiry.
       or: () => api,
-      maybeSingle: async () => { flush(); return { data: matching()[0] ?? null, error: null }; },
+      maybeSingle: async () => { const failed = unread(); flush(); return failed ?? { data: matching()[0] ?? null, error: null }; },
       single: async () => { flush(); return { data: matching()[0] ?? null, error: null }; },
       then: (ok: any, bad: any) => {
-        flush();
-        return Promise.resolve({ data: matching(), error: null }).then(ok, bad);
+        const failed = unread(); flush();
+        return Promise.resolve(failed ?? { data: matching(), error: null }).then(ok, bad);
       },
     };
     for (const verb of ["insert", "update", "upsert", "delete"] as const) {
@@ -163,6 +167,7 @@ function makeClient(store: Record<string, Row[]>, opts: { kernelOk?: boolean } =
     rpc: async (name: string, args: any) => {
       rec.rpcs.push({ name, args });
       if (name !== "trip_kernel_execute") return { data: null, error: { message: "rpc not modelled" } };
+      if (broken.has(name)) return { data: null, error: { message: "no answer" } };
       if (!kernelOk) return { data: { ok: false, reason: "TRIP_AUTH_NOT_CREW", contract_version: 2 }, error: null };
       const cmd = args?.p_command ?? {};
       const patch = (cmd.payload?.patch ?? {}) as Row;
@@ -175,6 +180,7 @@ function makeClient(store: Record<string, Row[]>, opts: { kernelOk?: boolean } =
     auth: { getUser: async (token: string) => (token === "valid-token" ? { data: { user: { id: USER } }, error: null } : { data: { user: null }, error: { message: "bad token" } }) },
     _rec: rec,
     _store: store,
+    _broken: broken,
   };
 }
 
@@ -264,6 +270,7 @@ describe("CT-01 — with the kernel on, a confirmed proposal moves the item BY C
     assert.equal(r.applied, 0, JSON.stringify(r));
     assert.equal(r.blocked.length, 1);
     assert.match(r.blocked[0]!, /TRIP_AUTH_NOT_CREW/);
+    assert.equal(r.unread, undefined, "an answer, which a later try would only get again");
     assert.deepEqual(canonicalWrites(sc), [], "a refused command fell back to a direct write — CT-01");
     assert.equal(theItem(sc).starts_at, "2026-10-01T10:00:00.000Z", "the item moved although the kernel refused");
   });
@@ -406,6 +413,45 @@ describe("CT-01 — a confirm the kernel could not carry out is not recorded as 
     assert.equal(commands(sc).length, 1, "the confirm went through the kernel");
     assert.deepEqual(canonicalWrites(sc), []);
     assert.equal(sc._store.trip_autopilot_proposals![0]!.status, "confirmed");
+  });
+
+  it("what could not be read just now → 503, the proposal stays PENDING, and the same confirm later moves the item", async () => {
+    for (const source of ["trip_autopilot_settings", "trip_plan_items", "trip_proposals", "trip_kernel_execute"]) {
+      seed(true); sc._broken.add(source);
+      const r = await confirm(), row = sc._store.trip_autopilot_proposals![0]!;
+      assert.deepEqual([r.status, r.json.error, r.json.reason, r.json.status, r.json.applied, r.json.blocked.length], [503, "service_unavailable", "TRIP_READ_UNAVAILABLE", "pending", 0, 1], `${source}: ${JSON.stringify(r.json)}`);
+      assert.match(r.json.message, /so nothing was changed\. Your proposal is still pending/);
+      assert.deepEqual([row.status, row.resolved_at, theItem(sc).starts_at], ["pending", undefined, "2026-10-01T10:00:00.000Z"], source);
+
+      sc._broken.clear();
+      const again = await confirm();
+      assert.deepEqual([again.status, again.json.status, again.json.applied, row.status, theItem(sc).starts_at], [200, "confirmed", 1, "confirmed", "2026-10-01T13:00:00.000Z"], source);
+    }
+  });
+
+  it("only a part could be done → 503 and PENDING, and the next confirm does the rest", async () => {
+    seed(true); const OTHER = "aaaaaaaa-0000-4000-8000-00000000000b";
+    sc._store.trip_plan_items!.push(planItem({ id: OTHER, title: "Boat" }));
+    const row = sc._store.trip_autopilot_proposals![0]!;
+    row.changes = [{ itemId: OTHER, title: "Boat", lockType: "flexible", before: { status: "planned" }, after: { status: "cancelled" } }, ...MOVE];
+    sc._broken.add("trip_proposals");
+    const part = await confirm();
+    assert.deepEqual([part.status, part.json.status, part.json.applied, part.json.blocked.length, row.status], [503, "pending", 1, 1, "pending"], JSON.stringify(part.json));
+    assert.match(part.json.message, /so not everything was changed/);
+
+    sc._broken.clear();
+    const rest = await confirm();
+    assert.deepEqual([rest.status, rest.json.status, rest.json.applied, rest.json.blocked], [200, "confirmed", 1, []], "the cancelled one is gone from the plan, which is what was asked");
+    assert.deepEqual(sc._store.trip_plan_items!.map((i) => [i.title, i.status, i.starts_at]), [["Gallery", "planned", "2026-10-01T13:00:00.000Z"], ["Boat", "cancelled", "2026-10-01T10:00:00.000Z"]]);
+  });
+
+  it("a refusal that no later try changes still resolves the proposal", async () => {
+    seed(true); theItem(sc).lock_type = "fixed";
+    const r = await confirm();
+    assert.deepEqual([r.status, r.json.status, r.json.applied, r.json.blocked.length], [200, "confirmed", 0, 1]);
+    seed(true); sc._store.trip_plan_items = [];
+    const gone = await confirm();
+    assert.deepEqual([gone.status, gone.json.status, gone.json.applied, gone.json.blocked], [200, "confirmed", 0, ["Gallery: item no longer exists"]]);
   });
 
   // census-trust TRV2-08 / OD-TRUST-5 (compass/CompassRestrictionGate.ts): a

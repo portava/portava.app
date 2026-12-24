@@ -407,13 +407,13 @@ export async function detectWeatherClashes(
 }
 
 /** Social change: meetup-sourced items whose meetup was cancelled. */
-export async function detectSocialChanges(sc: SupabaseClient, items: PlanItem[]): Promise<TripIssue[]> {
+export async function detectSocialChanges(sc: SupabaseClient, items: PlanItem[], unreadSources: string[]): Promise<TripIssue[]> {
   const meetupItems = items.filter((i) => i.sourceType === "meetup" && i.sourceId);
   if (meetupItems.length === 0) return [];
-  const { data: meetups } = await sc
+  const { data: meetups, error } = await sc
     .from("meetups")
     .select("id, status")
-    .in("id", meetupItems.map((i) => String(i.sourceId)));
+    .in("id", meetupItems.map((i) => String(i.sourceId))); if (error) unreadSources.push("meetups");
   const cancelled = new Set(
     ((meetups ?? []) as any[]).filter((m) => m.status === "cancelled").map((m) => String(m.id)),
   );
@@ -691,7 +691,7 @@ export async function runAutopilotCheck(
 
   const issues: TripIssue[] = [
     ...detectTimingConflicts(items),
-    ...(await detectSocialChanges(sc, items)),
+    ...(await detectSocialChanges(sc, items, unreadSources)),
     ...detectSimulatedDisruptions(items, opts.simulate ?? []),
   ];
   const weather = await detectWeatherClashes(
@@ -785,16 +785,16 @@ const REVALIDATABLE_ISSUE_TYPES = new Set<string>(["timing_conflict", "weather_c
  * the identity of the issue (`timing:A:B`, `weather:item:day`,
  * `social:item:cancelled`), so presence is a set lookup and not a judgement.
  *
- * A weather clash whose forecast cannot be re-read is `expired`, not
- * `holds`: `detectWeatherClashes` answers an unreadable forecast with an empty
- * issue list, and executing a repair because the evidence for it could not be
- * checked is the exact thing this rule forbids.
+ * What cannot be re-read (the trip, the meetup, the forecast) never `holds`:
+ * executing a repair because the evidence for it could not be checked is the
+ * exact thing this rule forbids. Nor has it gone: `unread` says so, nothing
+ * executes, and the proposal can be confirmed later.
  */
 export async function revalidateProposalEvidence(
   sc: SupabaseClient,
   proposal: { trip_id: string; issue_type?: string | null; dedupe_key?: string | null },
   items: PlanItem[],
-): Promise<{ evidence: ProposalEvidence; reason: string | null }> {
+): Promise<{ evidence: ProposalEvidence; reason: string | null; unread?: true }> {
   const type = proposal.issue_type ?? null;
   // `buildRepairProposals` keys a proposal as `fix:<issue key>`; the issue's
   // own key is what the detectors emit, so the prefix is dropped here.
@@ -807,7 +807,7 @@ export async function revalidateProposalEvidence(
   if (type === "timing_conflict") {
     present = detectTimingConflicts(items).some((i) => i.dedupeKey === key);
   } else if (type === "social_change") {
-    present = (await detectSocialChanges(sc, items)).some((i) => i.dedupeKey === key);
+    const unread: string[] = []; present = (await detectSocialChanges(sc, items, unread)).some((i) => i.dedupeKey === key); if (unread.length > 0) return { evidence: "not_revalidated", reason: "the meetup could not be read, so its cancellation could not be re-checked — nothing was changed", unread: true };
   } else {
     // CT-02: Trips' typed trip projection, as at the other two trip reads here;
     // unavailable or refused is `tripErr`, the "could not be read" branch below.
@@ -823,7 +823,7 @@ export async function revalidateProposalEvidence(
     // thing about their trip.
     if (tripErr) {
       return {
-        evidence: "expired",
+        evidence: "not_revalidated", unread: true,
         reason: "the trip could not be read, so the weather clash this proposal repairs could not be re-checked — nothing was changed",
       };
     }
@@ -833,7 +833,7 @@ export async function revalidateProposalEvidence(
       trip?.startDate ?? null,
       trip?.endDate ?? null,
     );
-    present = weather.issues.some((i) => i.dedupeKey === key);
+    present = weather.issues.some((i) => i.dedupeKey === key); if (trip?.destinationCity && weather.forecasts.length === 0) return { evidence: "not_revalidated", reason: "the forecast could not be read, so the weather clash this proposal repairs could not be re-checked — nothing was changed", unread: true };
   }
   return present
     ? { evidence: "holds", reason: null }
@@ -857,7 +857,7 @@ export interface ApplyProposalResult {
    * change was refused for that reason alone and NOTHING was written anywhere;
    * the caller must not record the confirm as having happened.
    */
-  kernelAvailable: boolean;
+  kernelAvailable: boolean; /** Something could not be read just now, or the kernel gave no answer: `blocked` says what was left undone for it. The same confirm can still do that later, and what is done is not done twice. */ unread?: true;
 }
 
 export async function applyProposal(
@@ -880,7 +880,7 @@ export async function applyProposal(
       applied: 0,
       blocked: ["your autopilot permissions could not be read, so nothing was changed — this is temporary"],
       evidence: "not_revalidated",
-      kernelAvailable: true,
+      kernelAvailable: true, unread: true,
     };
   }
   const settings = settingsRead.settings;
@@ -895,7 +895,7 @@ export async function applyProposal(
       applied: 0,
       blocked: ["the trip's plan could not be read, so nothing was changed — this is temporary, and the items still exist"],
       evidence: "not_revalidated",
-      kernelAvailable: true,
+      kernelAvailable: true, unread: true,
     };
   }
   const items = itemsRead.items;
@@ -904,7 +904,7 @@ export async function applyProposal(
   // CCL-13 — the EVIDENCE is re-verified too, before any change is looked at.
   // Re-checking permissions and lock types answers "may this still be done";
   // it never asked "is the reason for doing it still true".
-  const revalidated = await revalidateProposalEvidence(sc, proposal, items);
+  const revalidated = await revalidateProposalEvidence(sc, proposal, items); if (revalidated.unread) return { applied: 0, blocked: [String(revalidated.reason)], evidence: "not_revalidated", kernelAvailable: true, unread: true };
   if (revalidated.evidence === "expired") {
     return { applied: 0, blocked: [`evidence no longer holds: ${revalidated.reason}`], evidence: "expired", kernelAvailable: true };
   }
@@ -933,11 +933,11 @@ export async function applyProposal(
   // confirm that works today begins to fail.
   const kernel = await tripKernelClient(sc);
 
-  let applied = 0;
+  let applied = 0, unread = false;
   const blocked: string[] = [];
   for (const c of changes) {
     const live = byId.get(c.itemId);
-    if (!live) { blocked.push(`${c.title}: item no longer exists`); continue; }
+    if (!live) { if (c.after?.status !== "cancelled") blocked.push(`${c.title}: item no longer exists`); continue; } // one that was to be cancelled is gone already, perhaps by an earlier try
     if (live.lockType === "fixed") { blocked.push(`${c.title}: item is Fixed — never auto-moved`); continue; }
     if (!isMovable(live, settings)) { blocked.push(`${c.title}: not permitted by your autopilot settings`); continue; }
     const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
@@ -951,7 +951,7 @@ export async function applyProposal(
     // — the path CI runs. A kernel gate that short-circuited those checks would
     // make them untestable on the only path anyone exercises.
     if (!kernel) { blocked.push(`${c.title}: ${KERNEL_UNAVAILABLE_REASON}`); continue; }
-    if (typeof c.after?.startsAt === "string") { const time = await planTimesForShift(kernel, proposal.trip_id, c.itemId, (Date.parse(c.after.startsAt) - Date.parse(String(c.before?.startsAt ?? live.startsAt))) / 60_000); if (!time.ok) { blocked.push(`${c.title}: ${time.message}`); continue; } for (const k of ["startsAt", "endsAt", "dayDate"] as const) { delete patch[APPLYABLE_FIELDS[k]!]; if (k in time.patch) patch[APPLYABLE_FIELDS[k]!] = time.patch[k]; } } // by how much it moves: the stored value moved alone would lose what the hour means
+    if (typeof c.after?.startsAt === "string") { const time = await planTimesForShift(kernel, proposal.trip_id, c.itemId, (Date.parse(c.after.startsAt) - Date.parse(String(c.before?.startsAt ?? live.startsAt))) / 60_000); if (!time.ok) { blocked.push(`${c.title}: ${time.message}`); unread ||= time.code === "degraded_unavailable"; continue; } for (const k of ["startsAt", "endsAt", "dayDate"] as const) { delete patch[APPLYABLE_FIELDS[k]!]; if (k in time.patch) patch[APPLYABLE_FIELDS[k]!] = time.patch[k]; } } // by how much it moves: the stored value moved alone would lose what the hour means
     // Trip Kernel path: one command per changed item — MOVE_PLAN for a time /
     // day change, CONFIRM_PLAN / CANCEL_PLAN / COMPLETE_ACTIVITY / UPDATE_PLAN
     // for a status change (§3.3 names). The actor is the proposal's owner (the
@@ -980,9 +980,9 @@ export async function applyProposal(
       payload: { item_id: c.itemId, patch: columns, updated_at },
     });
     if (r.ok) { applied++; recordOpportunityCompletion(commandType, r.result, proposal.trip_id, r.duplicate); }
-    else blocked.push(`${c.title}: ${r.reason}`);
+    else { blocked.push(`${c.title}: ${r.reason}`); unread ||= r.reason === "TRIP_KERNEL_UNAVAILABLE"; }
   }
-  return { applied, blocked, evidence, kernelAvailable: kernel !== null };
+  return { applied, blocked, evidence, kernelAvailable: kernel !== null, ...(unread && { unread }) };
 }
 
 // ── Trip Heartbeat ────────────────────────────────────────────────────────────
@@ -1023,7 +1023,7 @@ export async function computeHeartbeat(
 
   const issues: TripIssue[] = [
     ...detectTimingConflicts(items),
-    ...(await detectSocialChanges(sc, items)),
+    ...(await detectSocialChanges(sc, items, unreadSources)),
   ];
   const weather = await detectWeatherClashes(
     items,

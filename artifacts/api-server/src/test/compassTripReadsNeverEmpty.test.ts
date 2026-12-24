@@ -253,6 +253,29 @@ describe("CT-02 A — an unreadable autopilot settings row is never a GRANT", ()
       "the revocation must still be refused for the PERMISSION, not for the read");
   });
 
+  it("A2 the evidence behind a proposal could not be read: nothing is written, and it is not called gone", async () => {
+    const realFetch = globalThis.fetch; globalThis.fetch = (async () => new Response("{}", { status: 404 })) as typeof fetch; // no forecast is to be had
+    try {
+      const city = { id: TRIP, destination_city: "Lisbon", start_date: "2026-10-01", end_date: "2026-10-03", timezone: "Europe/Lisbon" };
+      const linked = [planItem(A, "Museum", "2026-10-01T10:00:00.000Z", "2026-10-01T11:00:00.000Z"), { ...planItem(B, "Lunch", "2026-10-01T10:30:00.000Z", "2026-10-01T11:30:00.000Z"), source_type: "meetup", source_id: PROP }];
+      const cases: Array<[string, string, string, Record<string, any[]>, string[]]> = [
+        ["weather_clash", `weather:${B}:2026-10-01`, "the trip", {}, ["trips"]],
+        ["weather_clash", `weather:${B}:2026-10-01`, "the forecast", { trips: [city] }, []],
+        ["social_change", `social:${B}:cancelled`, "the meetup", { trip_plan_items: linked, meetups: [{ id: PROP, status: "cancelled" }] }, ["meetups"]],
+      ];
+      for (const [issue_type, key, what, over, unread] of cases) {
+        const sc = withKernel(makeClient(autopilotStore(over), { errors: Object.fromEntries(unread.map((table) => [table, ERR])) }));
+        const before = JSON.stringify(sc._store.trip_plan_items);
+        const r = await applyProposal(sc as any, { id: PROP, trip_id: TRIP, user_id: USER, issue_type, dedupe_key: `fix:${key}`, changes: MOVE_B });
+        assert.deepEqual([r.applied, r.evidence, r.unread, r.blocked.length], [0, "not_revalidated", true, 1], JSON.stringify(r));
+        assert.match(r.blocked[0]!, new RegExp(`^${what} could not be read, .*nothing was changed$`));
+        assert.equal(JSON.stringify(sc._store.trip_plan_items), before);
+      }
+      const gone = await applyProposal(withKernel(makeClient(autopilotStore())) as any, { id: PROP, trip_id: TRIP, user_id: USER, issue_type: "weather_clash", dedupe_key: `fix:weather:${B}:2026-10-01`, changes: MOVE_B });
+      assert.deepEqual([gone.evidence, gone.unread], ["expired", undefined], "control: a trip without a destination has no forecast to wait for");
+    } finally { globalThis.fetch = realFetch; }
+  });
+
   it("A3 a failed read does not become a WRITE: the patch is refused, and no row is upserted", async () => {
     const sc = makeClient(autopilotStore(), { errors: { trip_autopilot_settings: ERR } });
     const saved = await upsertAutopilotSettings(sc as any, TRIP, USER, { enabled: false });
@@ -320,6 +343,15 @@ describe("CT-02 A — an unreadable autopilot settings row is never a GRANT", ()
     assert.equal(hb.status, "unknown");
     assert.deepEqual(hb.unreadSources, ["trip_autopilot_proposals"]);
     assert.equal(hb.pendingProposals, null);
+  });
+
+  it("A4 nor is the plan `healthy` while a meetup in it could not be read", async () => {
+    const linked = { ...planItem(A, "Museum", "2026-10-01T10:00:00.000Z", "2026-10-01T11:00:00.000Z"), source_type: "meetup", source_id: PROP };
+    const store = autopilotStore({ trip_plan_items: [linked], meetups: [{ id: PROP, status: "cancelled" }] });
+    const sc = makeClient(store, { errors: { meetups: ERR } });
+    const hb = await computeHeartbeat(sc as any, TRIP, USER, { nowMs: Date.parse("2026-10-01T09:00:00.000Z") });
+    assert.deepEqual([hb.status, hb.issues, hb.unreadSources], ["unknown", [], ["meetups"]]);
+    assert.deepEqual((await runAutopilotCheck(sc as any, TRIP, USER)).unreadSources, ["meetups"]);
   });
 
   it("A5 an unreadable dedupe set creates NOTHING — it used to insert a duplicate of every pending proposal", async () => {

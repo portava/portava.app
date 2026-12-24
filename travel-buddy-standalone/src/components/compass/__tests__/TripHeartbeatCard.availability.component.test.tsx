@@ -31,6 +31,7 @@ const unexpectedRequests: string[] = [];
 let heartbeatBody: { compassEnabled: boolean; heartbeat?: unknown };
 let settings: AutopilotSettings;
 let proposals: AutopilotProposal[];
+let confirmed: { status: number; body: unknown } | null;
 
 function healthyHeartbeat(): TripHeartbeat {
   return {
@@ -81,6 +82,7 @@ beforeEach(() => {
   heartbeatBody = { compassEnabled: true, heartbeat: healthyHeartbeat() };
   settings = { enabled: true, allowMoveFlexible: true, allowMoveOptional: true, allowRemoveOptional: false };
   proposals = [];
+  confirmed = null;
   requests.length = 0;
   unexpectedRequests.length = 0;
   process.env.EXPO_PUBLIC_API_BASE_URL = API_ORIGIN;
@@ -106,6 +108,10 @@ beforeEach(() => {
       payload = { compassEnabled: true, proposals };
     } else if (url.pathname === `/api/trips/${TRIP_ID}/autopilot/check` && method === 'POST') {
       payload = { compassEnabled: true };
+    } else if (confirmed && url.pathname === '/api/autopilot/proposals/proposal-1/confirm' && method === 'POST') {
+      const { status, body: answer } = confirmed;
+      if (status === 200) proposals = [];
+      return { ok: status === 200, status, json: async () => answer } as Response;
     } else if (['/api/autopilot/proposals/proposal-1/confirm', '/api/autopilot/proposals/proposal-1/decline'].includes(url.pathname) && method === 'POST') {
       proposals = [];
       payload = { applied: method === 'POST' && url.pathname.endsWith('/confirm') ? 1 : 0, blocked: [] };
@@ -242,6 +248,25 @@ describe('TripHeartbeat availability through the real client and mounted card', 
       { path: `/api/autopilot/proposals/proposal-1/${action}`, method: 'POST', body: {} },
     ]);
     expectUnknownReading();
+  });
+
+  it('keeps a suggestion that the server could not carry out just now, and says when one is not needed any more', async () => {
+    proposals = [{
+      id: 'proposal-1', issueType: 'timing_conflict', severity: 'attention', reason: 'Move dinner later.',
+      changes: [], status: 'pending', createdAt: '2026-08-05T12:00:00Z', resolvedAt: null,
+    }];
+    await mountCard();
+    confirmed = { status: 503, body: { error: 'service_unavailable', status: 'pending', applied: 0, blocked: ['Dinner: not read'] } };
+    await fireEvent.press(screen.getByTestId('autopilot-confirm-proposal-1'));
+    await waitFor(() => expect(screen.getByText('This could not be finished right now. Please try again in a moment.')).toBeTruthy());
+    expect(screen.getByText('Move dinner later.')).toBeTruthy();
+
+    confirmed = { status: 200, body: { status: 'expired', applied: 0, blocked: ['evidence no longer holds: the timing conflict'] } };
+    await waitFor(() => expect(screen.getByTestId('autopilot-confirm-proposal-1').props.accessibilityState?.disabled).not.toBe(true));
+    await fireEvent.press(screen.getByTestId('autopilot-confirm-proposal-1'));
+    await waitFor(() => expect(screen.getByText('This is no longer needed, so nothing was changed.')).toBeTruthy());
+    expect(screen.queryByText('Move dinner later.')).toBeNull();
+    expect(screen.queryByText(/evidence|right now/)).toBeNull();
   });
 
   it('retains the existing settings command without changing the unread result', async () => {

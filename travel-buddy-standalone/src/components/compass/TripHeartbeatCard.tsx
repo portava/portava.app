@@ -35,7 +35,7 @@ export function TripHeartbeatCard({ tripId }: { tripId: string }) {
   const [enabled, setEnabled] = useState(true);
   const [heartbeat, setHeartbeat] = useState<TripHeartbeat | null>(null);
   const [proposals, setProposals] = useState<AutopilotProposal[]>([]);
-  const [resolving, setResolving] = useState<string | null>(null);
+  const [resolving, setResolving] = useState<string | null>(null); const [notDone, setNotDone] = useState<string[]>([]);
   const [settings, setSettings] = useState<AutopilotSettings | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [savingKey, setSavingKey] = useState<keyof AutopilotSettings | null>(null);
@@ -60,7 +60,7 @@ export function TripHeartbeatCard({ tripId }: { tripId: string }) {
   }, [load]);
 
   const onCheckNow = useCallback(async () => {
-    setChecking(true);
+    setChecking(true); setNotDone([]);
     await runTripAutopilotCheck(tripId);
     await load();
     setChecking(false);
@@ -81,8 +81,8 @@ export function TripHeartbeatCard({ tripId }: { tripId: string }) {
 
   const onResolve = useCallback(
     async (id: string, action: 'confirm' | 'decline') => {
-      setResolving(id);
-      await resolveAutopilotProposal(id, action);
+      setResolving(id); setNotDone([]);
+      setNotDone(whatWasNotDone(action, await resolveAutopilotProposal(id, action)));
       await load();
       setResolving(null);
     },
@@ -218,6 +218,12 @@ export function TripHeartbeatCard({ tripId }: { tripId: string }) {
         </View>
       ))}
 
+      {notDone.length > 0 ? (
+        <View accessibilityRole="alert" accessibilityLiveRegion="polite" testID="autopilot-not-done">
+          {notDone.map((line, idx) => <Text key={`not-done-${idx}`} style={styles.notDoneText}>{line}</Text>)}
+        </View>
+      ) : null}
+
       {settings?.enabled === false ? (
         <Text style={styles.autopilotOffText} testID="autopilot-off-note">
           Autopilot is off for this trip. You still see honest health above — no new proposals will be created.
@@ -230,6 +236,18 @@ export function TripHeartbeatCard({ tripId }: { tripId: string }) {
       )}
     </View>
   );
+}
+
+/** What to tell somebody whose answer to a suggestion was not carried out, or only in part. */
+function whatWasNotDone(action: 'confirm' | 'decline', result: Awaited<ReturnType<typeof resolveAutopilotProposal>>): string[] {
+  if (!result.ok) {
+    if (result.error === 'http_404' || result.error === 'http_409') return ['This suggestion is no longer open.'];
+    if (result.error === 'http_403') return ['You cannot change this plan at the moment.'];
+    return ['This could not be finished right now. Please try again in a moment.'];
+  }
+  if (action === 'decline') return [];
+  if (result.expired) return ['This is no longer needed, so nothing was changed.'];
+  return (result.blocked ?? []).map((line) => line.replace(/\bTRIP_[A-Z_]+/, 'this could not be changed'));
 }
 
 const styles = StyleSheet.create({
@@ -260,6 +278,7 @@ const styles = StyleSheet.create({
     padding: 10,
     gap: 8,
   },
+  notDoneText: { fontSize: 12.5, color: '#b45309', lineHeight: 17 },
   proposalReason: { fontSize: 12.5, color: '#0f172a', lineHeight: 17 },
   proposalActions: { flexDirection: 'row', gap: 8 },
   actionBtn: {

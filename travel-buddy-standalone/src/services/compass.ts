@@ -1411,7 +1411,7 @@ export async function fetchAutopilotProposals(
 export async function resolveAutopilotProposal(
   proposalId: string,
   action: 'confirm' | 'decline',
-): Promise<{ ok: boolean; applied?: number; blocked?: string[]; error?: string }> {
+): Promise<{ ok: boolean; applied?: number; blocked?: string[]; /** What it was to repair is gone. */ expired?: boolean; error?: string }> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'not_configured' };
   try {
     const r = await authedFetch(`/api/autopilot/proposals/${proposalId}/${action}`, {
@@ -1420,7 +1420,7 @@ export async function resolveAutopilotProposal(
     });
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
     const body = await r.json();
-    return { ok: true, applied: body.applied, blocked: body.blocked };
+    return { ok: true, applied: body.applied, blocked: body.blocked, expired: body.status === 'expired' };
   } catch {
     return { ok: false, error: 'network_error' };
   }

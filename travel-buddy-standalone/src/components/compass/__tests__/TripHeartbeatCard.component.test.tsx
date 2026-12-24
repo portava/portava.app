@@ -8,7 +8,7 @@
  *  - hidden entirely when Compass is disabled (honest fallback)
  */
 import React from 'react';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react-native';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react-native';
 
 const mockFetchHeartbeat = jest.fn();
 const mockRunCheck = jest.fn();
@@ -93,6 +93,44 @@ describe('TripHeartbeatCard', () => {
     await waitFor(() => expect(screen.getByTestId('autopilot-confirm-prop-1')).toBeTruthy());
     fireEvent.press(screen.getByTestId('autopilot-confirm-prop-1'));
     await waitFor(() => expect(mockResolve).toHaveBeenCalledWith('prop-1', 'confirm'));
+  });
+
+  it('says what was not done, and why, until the next answer', async () => {
+    const TRY_AGAIN = 'This could not be finished right now. Please try again in a moment.';
+    const answers: [Record<string, unknown>, string[]][] = [
+      [{ ok: true, applied: 0, blocked: ['Dinner: item is Fixed — never auto-moved'] }, ['Dinner: item is Fixed — never auto-moved']],
+      [{ ok: true, applied: 1, blocked: ['Dinner: TRIP_AUTH_NOT_CREW', 'Museum: item no longer exists'] }, ['Dinner: this could not be changed', 'Museum: item no longer exists']],
+      [{ ok: true, applied: 0, blocked: ['evidence no longer holds: the timing conflict'], expired: true }, ['This is no longer needed, so nothing was changed.']],
+      [{ ok: false, error: 'http_503' }, [TRY_AGAIN]],
+      [{ ok: false, error: 'network_error' }, [TRY_AGAIN]],
+      [{ ok: false, error: 'http_403' }, ['You cannot change this plan at the moment.']],
+      [{ ok: false, error: 'http_409' }, ['This suggestion is no longer open.']],
+      [{ ok: true, applied: 1, blocked: [] }, []],
+    ];
+    await render(<TripHeartbeatCard tripId="trip-1" />);
+    await waitFor(() => expect(screen.getByTestId('autopilot-confirm-prop-1')).toBeTruthy());
+    expect(screen.queryByTestId('autopilot-not-done')).toBeNull();
+    for (const [answer, lines] of answers) {
+      const read = mockFetchProposals.mock.calls.length;
+      mockResolve.mockResolvedValueOnce(answer);
+      await fireEvent.press(screen.getByTestId('autopilot-confirm-prop-1'));
+      await waitFor(() => expect(mockFetchProposals.mock.calls.length).toBe(read + 1));
+      await waitFor(() => expect(screen.getByTestId('autopilot-confirm-prop-1').props.accessibilityState?.disabled).not.toBe(true));
+      const said = screen.queryByTestId('autopilot-not-done');
+      expect(said ? within(said).getAllByText(/./).map((line) => line.props.children) : []).toEqual(lines);
+      if (said) expect(said.props.accessibilityRole).toBe('alert');
+    }
+  });
+
+  it('a suggestion that could not be turned down says so, and a new check clears the line', async () => {
+    mockResolve.mockResolvedValue({ ok: false, error: 'http_500' });
+    await render(<TripHeartbeatCard tripId="trip-1" />);
+    await waitFor(() => expect(screen.getByTestId('autopilot-decline-prop-1')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('autopilot-decline-prop-1'));
+    await waitFor(() => expect(screen.getByTestId('autopilot-not-done')).toBeTruthy());
+    expect(screen.getByTestId('autopilot-proposal-prop-1')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('trip-heartbeat-check'));
+    await waitFor(() => expect(screen.queryByTestId('autopilot-not-done')).toBeNull());
   });
 
   it('renders nothing when Compass is disabled', async () => {

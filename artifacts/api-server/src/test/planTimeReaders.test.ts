@@ -196,6 +196,24 @@ describe("readers that decide by the moment", () => {
     assert.deepEqual(await open([evening(1, { starts_at: "2026-09-14T00:30:00.000Z", ends_at: null })]), ["2026-09-12", "2026-09-14"], "half past midnight, on the evening of the 13th");
   });
 
+  it("no day is called open on which a plan can stand whose day nobody knows", async () => {
+    const days = async (items: Row[], { timezone = null as string | null, unread = [] as string[] } = {}) => {
+      const tables = { trips: [{ id: TRIP, owner_id: OWNER, timezone, start_date: "2026-09-11", end_date: "2026-09-14", destination_city: null }], trip_members: [], trip_stages: [], trip_proposals: [], trip_reservations: [], trip_plan_items: items };
+      const { items: said } = await computeReadiness(routeClient(tables, { errors: Object.fromEntries(unread.map((table) => [table, { message: "unreadable" }])) }), TRIP);
+      const gaps = said.find((i) => i.dedupeKey === "plan:gaps");
+      return gaps?.status === "action_needed" ? (gaps.actionRef as { dates: string[] }).dates : [gaps?.status, gaps?.title];
+    };
+    const noon = show(2, "2026-09-12T12:00:00.000Z"); // on some clock it is 02:00 on the 13th
+    assert.deepEqual(await days([noon]), ["2026-09-11", "2026-09-14"], "the 12th or the 13th");
+    assert.deepEqual(await days([noon], { timezone: AUCKLAND }), ["2026-09-11", "2026-09-12", "2026-09-14"], "where the zone is known it is the 13th alone");
+    assert.deepEqual(await days([evening(1)]), ["2026-09-11", "2026-09-12", "2026-09-14"], "an hour typed for a day stands on that one");
+
+    const unchecked = ["unknown", "Open days could not be checked"];
+    assert.deepEqual(await days([noon], { timezone: AUCKLAND, unread: ["trip_stages"] }), unchecked);
+    assert.deepEqual(await days([noon], { timezone: AUCKLAND, unread: ["trip_plan_items"] }), unchecked);
+    assert.deepEqual(await days([], { timezone: AUCKLAND, unread: ["trip_stages"] }), ["2026-09-11", "2026-09-12", "2026-09-13", "2026-09-14"], "without plans there is nothing to read them for");
+  });
+
   it("what is on, and what comes after a late arrival, goes by moments", async () => {
     const today = async (c: any, now: Date) => { const r = await buildTripTodayProjection(c, TRIP, OWNER, { now }); assert.ok(r.ok, JSON.stringify(r)); return r.projection; };
     const { currentPlan } = await today(client([LUNCH, MUSEUM]), NOW);
