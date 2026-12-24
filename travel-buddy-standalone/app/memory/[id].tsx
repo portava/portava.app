@@ -32,7 +32,7 @@ import { MemorySocialBar } from '../../src/features/memories/social/MemorySocial
 import { useSession } from '../../src/context/SessionContext';
 import { useMediaPicker } from '../../src/hooks/useMediaPicker.ts';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
-import { PlainBottomFiller } from '../../src/hooks/useBottomInset';
+import { PlainBottomFiller } from '../../src/hooks/useBottomInset'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 import { useMemoryViewedTelemetry } from '../../src/features/passport/useMemoryViewedTelemetry.ts'; import { MEMORY_TYPE_LABELS, isMemoryType, memoryPlaceLine } from '../../src/features/memories/canonical/memoryCanonical.ts'; // H40/H71; on this line so no cited line moves
 
 const { width: SCREEN_W } = Dimensions.get('window');
@@ -133,7 +133,7 @@ function MemoryDetail({ id, userId, social, requestedAction, claimAction }: {
     setAccess(read);
     if (!result.ok) {
       setTagLookup(result.tagLookup === true);
-      setError(result.message);
+      setError(errorCopy(result.message, 'This Memory could not be loaded. Please try again.'));
       return;
     }
     setMemory(result.memory);

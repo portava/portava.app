@@ -9,7 +9,7 @@ import { useSession } from '../../src/context/SessionContext';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
 import { displayAmount, minorAmount } from '../../src/features/eventMenu/api.ts';
 import { newClientEventId } from '../../src/services/clientEventId.ts';
-import { AdminButton, AdminEmpty, AdminError, AdminHeader, AdminLoading, adminStyles as a } from '../../src/components/admin/AdminConsoleParts';
+import { AdminButton, AdminEmpty, AdminError, AdminHeader, AdminLoading, adminStyles as a } from '../../src/components/admin/AdminConsoleParts'; import { staffErrorCopy } from '../../src/lib/errorCopy.ts';
 
 type Load = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; rows: OpenTrailPayment[]; next: string | null };
 type Again = { warns: string; label: string; press: () => void };
@@ -70,7 +70,7 @@ function TrailPaymentQueue({ operator }: { operator: MessagingOwnerRequest }) {
     const result = find === null ? await listTrailPayments(after, { owner, isCurrent }) : await findTrailPayments(find, { owner, isCurrent });
     if (!isCurrent()) return;
     setWord(find);
-    setData(result.ok ? { state: 'ready', rows: [...keep, ...result.data.payments], next: result.data.next } : { state: 'error', message: result.error });
+    setData(result.ok ? { state: 'ready', rows: [...keep, ...result.data.payments], next: result.data.next } : { state: 'error', message: staffErrorCopy(result.error, 'The payments could not be loaded.') });
   }, [owner]);
   function look(find: string | null) {
     if (sending.current) return;
@@ -91,7 +91,7 @@ function TrailPaymentQueue({ operator }: { operator: MessagingOwnerRequest }) {
     try {
       const text = await request(reference, session);
       if (!session.isCurrent()) return;
-      setSaid(typeof text === 'string' ? { text, failed: false } : { text: `Not confirmed: ${text.error}`, failed: true, again: text.again });
+      setSaid(typeof text === 'string' ? { text, failed: false } : { text: `Not confirmed: ${staffErrorCopy(text.error, 'the server gave no reason.')}`, failed: true, again: text.again });
       setReturns(null);
       await load();
     } finally {
@@ -145,7 +145,7 @@ function TrailPaymentQueue({ operator }: { operator: MessagingOwnerRequest }) {
     const result = await listReturnedByHand(before, session);
     if (!session.isCurrent()) return;
     if (result.ok) setReturns(old => ({ rows: [...(before && old ? old.rows : []), ...result.data.returns], next: result.data.next }));
-    else setSaid({ text: result.error, failed: true });
+    else setSaid({ text: staffErrorCopy(result.error, 'The list could not be loaded.'), failed: true });
   }
 
   return (

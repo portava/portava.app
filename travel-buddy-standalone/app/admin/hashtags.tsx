@@ -15,7 +15,7 @@ import { ArrowLeft, Search, ShieldOff, Shield, TrendingDown, TrendingUp, Edit2, 
 import { color, space, radius, type as t } from '../../src/theme/tokens';
 import { adminGet, adminPost, adminPatch } from '../../src/services/adminApi';
 import { useSession } from '../../src/context/SessionContext';
-import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
+import { useRequireAdmin } from '../../src/hooks/useRequireAdmin'; import { staffErrorCopy } from '../../src/lib/errorCopy';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -62,7 +62,7 @@ export default function AdminHashtagsScreen() {
     const res = await adminGet<{ hashtags: any[] }>(`/api/admin/hashtags${qs}`);
     setLoading(false);
     if (!res.ok) {
-      setError(res.error ?? 'Failed to load hashtags');
+      setError(staffErrorCopy(res.error, 'Failed to load hashtags'));
       return;
     }
     setHashtags((res.data.hashtags ?? []).map((h: any) => ({
@@ -94,7 +94,7 @@ export default function AdminHashtagsScreen() {
     const res = await adminPost(`/api/admin/hashtags/${encodeURIComponent(ht.slug)}/${action}`);
     setBusy(ht.id, false);
     if (!res.ok) {
-      Alert.alert(res.uncertain ? 'No reply yet' : 'Action failed', res.error ?? 'Please try again.');
+      Alert.alert(res.uncertain ? 'No reply yet' : 'Action failed', staffErrorCopy(res.error, 'Please try again.'));
       if (res.uncertain) void fetchHashtags(search.trim() || undefined);
       return;
     }
@@ -111,7 +111,7 @@ export default function AdminHashtagsScreen() {
     );
     setBusy(ht.id, false);
     if (!res.ok) {
-      Alert.alert(res.uncertain ? 'No reply yet' : 'Action failed', res.error ?? 'Please try again.');
+      Alert.alert(res.uncertain ? 'No reply yet' : 'Action failed', staffErrorCopy(res.error, 'Please try again.'));
       if (res.uncertain) void fetchHashtags(search.trim() || undefined);
       return;
     }
@@ -128,7 +128,7 @@ export default function AdminHashtagsScreen() {
     });
     setRenameBusy(false);
     if (!res.ok) {
-      Alert.alert(res.uncertain ? 'No reply yet' : 'Rename failed', res.error ?? 'Please try again.');
+      Alert.alert(res.uncertain ? 'No reply yet' : 'Rename failed', staffErrorCopy(res.error, 'Please try again.'));
       if (res.uncertain) void fetchHashtags(search.trim() || undefined);
       return;
     }
@@ -154,7 +154,7 @@ export default function AdminHashtagsScreen() {
     });
     setMergeBusy(false);
     if (!res.ok) {
-      Alert.alert(res.uncertain ? 'No reply yet' : 'Merge failed', res.error ?? 'Please try again.');
+      Alert.alert(res.uncertain ? 'No reply yet' : 'Merge failed', staffErrorCopy(res.error, 'Please try again.'));
       if (res.uncertain) void fetchHashtags(search.trim() || undefined);
       return;
     }
@@ -186,21 +186,21 @@ export default function AdminHashtagsScreen() {
             <ActivityIndicator size="small" color={color.signal} />
           ) : (
             <>
-              <Pressable
+              <Pressable accessibilityRole="button" accessibilityLabel="Rename"
                 style={s.actionBtn}
                 onPress={() => { setRenameTarget(ht); setRenameName(''); }}
                 hitSlop={8}
               >
                 <Edit2 size={16} color={color.mute} />
               </Pressable>
-              <Pressable
+              <Pressable accessibilityRole="button" accessibilityLabel="Merge"
                 style={s.actionBtn}
                 onPress={() => { setMergeSource(ht); setMergeTarget(''); }}
                 hitSlop={8}
               >
                 <GitMerge size={16} color={color.mute} />
               </Pressable>
-              <Pressable
+              <Pressable accessibilityRole="button" accessibilityLabel={ht.hideTrending ? 'Show in trending' : 'Hide from trending'}
                 style={[s.actionBtn, ht.hideTrending ? s.actionBtnActive : null]}
                 onPress={() => toggleTrending(ht)}
                 hitSlop={8}
@@ -209,7 +209,7 @@ export default function AdminHashtagsScreen() {
                   ? <TrendingUp size={16} color={color.signal} />
                   : <TrendingDown size={16} color={color.mute} />}
               </Pressable>
-              <Pressable
+              <Pressable accessibilityRole="button" accessibilityLabel={ht.isBlocked ? 'Unblock' : 'Block'}
                 style={[s.actionBtn, ht.isBlocked ? s.actionBtnDanger : null]}
                 onPress={() => toggleBlock(ht)}
                 hitSlop={8}
@@ -229,7 +229,7 @@ export default function AdminHashtagsScreen() {
     <View style={[s.root, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={s.header}>
-        <Pressable style={s.backBtn} onPress={() => router.back()} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={s.backBtn} onPress={() => router.back()} hitSlop={8}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={s.title}>Hashtag Moderation</Text>

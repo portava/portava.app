@@ -17,7 +17,7 @@
 import React, { useEffect, useState } from 'react';
 import { Modal, Pressable, Text, TextInput, View, ActivityIndicator } from 'react-native';
 // census T123: colours come from the scheme's palette (useMessageActionSheet), not the static tokens.
-import { useMessageActionSheet } from './sheetStyles.ts'; import { KeyboardSafeScrollView } from '../../../components/ui/KeyboardSafeView.tsx';
+import { useMessageActionSheet } from './sheetStyles.ts'; import { KeyboardSafeScrollView } from '../../../components/ui/KeyboardSafeView.tsx'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 export const EDIT_MAX_CHARS = 4000;
 
@@ -53,12 +53,12 @@ export function EditMessageSheet({ visible, initialBody, onClose, onSubmit }: Ed
     const r = await onSubmit(draft.trim());
     setSaving(false);
     if (r.ok) onClose();
-    else setError(r.message ?? 'Your edit was not saved. The message is unchanged.');
+    else setError(errorCopy(r.message, 'Your edit was not saved. The message is unchanged.'));
   }
 
   return (
     <Modal visible animationType="slide" transparent onRequestClose={onClose}><KeyboardSafeScrollView>
-      <Pressable style={sheet.overlay} onPress={saving ? undefined : onClose} />
+      <Pressable accessible={false} style={sheet.overlay} onPress={saving ? undefined : onClose} />
       <View style={sheet.sheet} testID="telegraph-edit-sheet">
         <View style={sheet.handle} />
         <Text style={sheet.title}>Edit message</Text>

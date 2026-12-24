@@ -176,7 +176,7 @@ export function DiscoveryHeader({
         </View>
       </View>
       <View style={h.controls}>
-        <Pressable style={h.iconBtn} onPress={onSearch} hitSlop={6}><Search size={20} color={color.ink} /></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Search" style={h.iconBtn} onPress={onSearch} hitSlop={6}><Search size={20} color={color.ink} /></Pressable>
         <Pressable style={h.filterBtn} onPress={onFilter} hitSlop={6}>
           <SlidersHorizontal size={18} color={color.ink} />
           <Text style={h.filterText}>Filter</Text>
@@ -623,7 +623,7 @@ export function SavedIdeasSection({ items }: { items: SavedDiscoveryItem[] }) {
                 onPress={() => planPicker.open({ id: it.id, type: 'place', title: it.name, city: it.neighborhood, category: it.type })}>
                 <Plus size={13} color={color.signal} /><Text style={sv.addText}>Add to Plan</Text>
               </Pressable>
-              <Pressable
+              <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${it.name} from saved`}
                 hitSlop={layout.hitSlop}
                 onPress={() => {
                   setRemoved((prev) => new Set([...prev, it.id]));

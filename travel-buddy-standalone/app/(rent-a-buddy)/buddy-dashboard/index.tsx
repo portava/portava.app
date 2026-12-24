@@ -247,7 +247,7 @@ export default function BuddyDashboard() {
     >
       {/* Header */}
       <View style={[s.header, { paddingTop: insets.top + space.md }]}>
-        <Pressable onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any)} style={s.backBtn}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any)} style={s.backBtn}>
           <ArrowLeft size={20} color={color.onInk} />
         </Pressable>
         <View style={{ flex: 1 }}>

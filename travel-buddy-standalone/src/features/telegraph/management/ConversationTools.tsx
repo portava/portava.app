@@ -10,7 +10,7 @@ import { useInputAssistance } from '../../../platform/input-assistance/hooks/use
 import { formConversationGroup, forwardThreadMessage, getMyThreads, getThreadControls, moderateThreadMember, updateMessageContentCapability, updateThreadControls, type CarryForwardSelection, type MessageContentCapability, type MsgResult, type ThreadControlState, type ThreadSummary } from '../../../services/messaging.ts';
 import { useTelegraphPalette } from '../theme/telegraphTheme.ts';
 
-import { CarryForwardPicker } from './CarryForwardPicker.tsx';
+import { CarryForwardPicker } from './CarryForwardPicker.tsx'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 export type ConversationToolMode = 'add' | 'forward' | 'manage' | 'permission';
 export interface ConversationToolsProps { threadId: string; messageId?: string; mode: ConversationToolMode }
@@ -64,10 +64,10 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
       mode === 'manage' ? getThreadControls(threadId, owner) : Promise.resolve(null),
     ]);
     if (!owner.isCurrent()) return;
-    if (!list.ok || !list.data) setError(list.message ?? 'Conversations could not be loaded. Try again.');
+    if (!list.ok || !list.data) setError(errorCopy(list.message, 'Conversations could not be loaded. Try again.'));
     else { setThreads(list.data.threads); setSomeMissing(!!list.data.degraded?.length); }
     if (settings) {
-      if (!settings.ok || !settings.data) setError(settings.message ?? 'Group settings are unavailable. Try again.');
+      if (!settings.ok || !settings.data) setError(errorCopy(settings.message, 'Group settings are unavailable. Try again.'));
       else { setControls(settings.data); setSlowMode(String(settings.data.controls.slowModeSeconds)); }
     }
     setLoading(false);
@@ -89,7 +89,7 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
       const result = await action(owner);
       if (!owner.isCurrent()) return;
       if (result.ok && result.data) success(result.data);
-      else setError(result.message ?? 'The action could not be completed. Nothing has been confirmed.');
+      else setError(errorCopy(result.message, 'The action could not be completed. Nothing has been confirmed.'));
     } catch { if (owner.isCurrent()) setError('Connection interrupted. Try again.'); }
     finally { if (ownerRef.current === owner) { busyRef.current = false; if (owner.isCurrent()) setBusy(false); } }
   }

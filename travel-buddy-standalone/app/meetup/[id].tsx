@@ -37,7 +37,7 @@ import {
 } from '../../src/lib/meetupEditForm.ts';
 import { meetupWallTime, showClock, showMeetupDay, showMeetupDayTime } from '../../src/lib/meetupTime.ts';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../../src/hooks/useNavBarCollapse';
+import { NavBarFiller } from '../../src/hooks/useNavBarCollapse'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 
 const TODAY_START = (() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; })();
 
@@ -293,7 +293,7 @@ export default function MeetupScreen() {
     const now = await getMeetup(id);
     if (!now.ok || !now.data) {
       setActioning(null);
-      showAlert('Error', now.message ?? 'Could not save changes');
+      showAlert('Error', errorCopy(now.message, 'Could not save changes'));
       return;
     }
     const current = now.data;
@@ -321,7 +321,7 @@ export default function MeetupScreen() {
       setMeetup((prev) => prev ? { ...prev, ...patch, ...res.data } : prev);
       setEditing(false);
     } else {
-      showAlert('Error', res.message ?? 'Could not save changes');
+      showAlert('Error', errorCopy(res.message, 'Could not save changes'));
     }
   }
 
@@ -335,7 +335,7 @@ export default function MeetupScreen() {
     const res = await getMeetup(id);
     setLoading(false);
     if (res.ok && res.data) setMeetup(res.data);
-    else setError(res.message ?? 'Failed to load meetup');
+    else setError(errorCopy(res.message, 'Failed to load meetup'));
   }, [id]);
 
   const silentPoll = useCallback(async () => {
@@ -386,7 +386,7 @@ export default function MeetupScreen() {
           : undefined,
       );
     } else {
-      showAlert('Cannot join', res.message ?? 'Could not RSVP');
+      showAlert('Cannot join', errorCopy(res.message, 'Could not RSVP'));
     }
     setActioning(null);
   }
@@ -407,7 +407,7 @@ export default function MeetupScreen() {
         };
       });
     } else {
-      showAlert('Error', res.message ?? 'Could not record vote');
+      showAlert('Error', errorCopy(res.message, 'Could not record vote'));
     }
     setActioning(null);
   }
@@ -425,7 +425,7 @@ export default function MeetupScreen() {
             await load();
             showAlert('Confirmed!', 'The meetup time has been set.');
           } else {
-            showAlert('Error', res.message ?? 'Could not confirm time');
+            showAlert('Error', errorCopy(res.message, 'Could not confirm time'));
           }
           setActioning(null);
         },
@@ -501,7 +501,7 @@ export default function MeetupScreen() {
     } else if (result.reason === 'denied') {
       setShowCalendarDenied(true);
     } else {
-      showAlert('Calendar error', result.message ?? 'Could not add event to calendar.');
+      showAlert('Calendar error', errorCopy(result.message, 'Could not add event to calendar.'));
     }
   }
 
@@ -527,7 +527,7 @@ export default function MeetupScreen() {
           const res = await cancelMeetup(id);
           setActioning(null);
           if (res.ok) { router.back(); }
-          else showAlert('Error', res.message ?? 'Could not cancel meetup');
+          else showAlert('Error', errorCopy(res.message, 'Could not cancel meetup'));
         },
       },
     ]);
@@ -1020,7 +1020,7 @@ export default function MeetupScreen() {
         animationType="slide"
         onRequestClose={() => setShowCalendarDenied(false)}
       >
-        <Pressable style={s.modalBackdrop} onPress={() => setShowCalendarDenied(false)} />
+        <Pressable accessible={false} style={s.modalBackdrop} onPress={() => setShowCalendarDenied(false)} />
         <View style={[s.modalSheet, { paddingBottom: insets.bottom + space.md }]}>
           <View style={s.modalHandle} />
           <CalendarDays size={32} color={color.signal} style={{ alignSelf: 'center', marginBottom: space.sm }} />

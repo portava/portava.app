@@ -46,7 +46,7 @@ import { useOpenSharedObject } from '../features/telegraph/sharedContext/Convers
 import { useShareRevocation, revokedLabel } from '../features/telegraph/sharing/useShareRevocation.ts';
 import { legacySourceTypeToObjectType, normalizeLegacySourceId, SHARED_CARD_UNVERIFIABLE_COPY, type SharedCardTruth } from '../features/telegraph/sharing/shareApi.ts';
 import { legacyCardMode, offeredCardActions, objectKindLabel, REFERENCE_COPY } from '../features/telegraph/sharing/legacyCardView.ts';
-import { postCoordinationKind } from '../features/telegraph/coordination/coordinationApi.ts';
+import { postCoordinationKind } from '../features/telegraph/coordination/coordinationApi.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 type Href = Parameters<typeof router.push>[0];
 
@@ -231,7 +231,7 @@ export function DiscoveryCardMessage({ body, mine, threadId = null, messageId = 
           <Pressable
             style={[card.actionBtn, mine && card.actionBtnMine]}
             testID="discovery-card-save" onPress={async () => {
-              const viaTelegraph = await saveDiscoveryCardViaTelegraph(payload.withheld ? { ...payload, title: shownTitle, category } : payload); if (viaTelegraph.kind === 'saved') { showAlert('Saved', viaTelegraph.message); return; } if (viaTelegraph.kind !== 'fallback') { showAlert('Could not save', viaTelegraph.message); return; }  // census-discovery §95 (A21, §81.4 R1): a Telegraph command first; with the server's telegraph_discovery_actions_enabled off it answers feature_disabled and the real save via discovery bookmarks below runs, unchanged (no fake success alerts)
+              const viaTelegraph = await saveDiscoveryCardViaTelegraph(payload.withheld ? { ...payload, title: shownTitle, category } : payload); if (viaTelegraph.kind === 'saved') { showAlert('Saved', viaTelegraph.message); return; } if (viaTelegraph.kind !== 'fallback') { showAlert('Could not save', errorCopy(viaTelegraph.message, 'Please try again.')); return; }  // census-discovery §95 (A21, §81.4 R1): a Telegraph command first; with the server's telegraph_discovery_actions_enabled off it answers feature_disabled and the real save via discovery bookmarks below runs, unchanged (no fake success alerts)
               try {
                 const res = await toggleSave({
                   id: payload.sourceId,

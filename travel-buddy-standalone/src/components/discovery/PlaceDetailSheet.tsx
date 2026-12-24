@@ -261,7 +261,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
       statusBarTranslucent
       onRequestClose={onClose}
     >
-      <Pressable style={styles.backdrop} onPress={onClose} />
+      <Pressable accessible={false} style={styles.backdrop} onPress={onClose} />
 
       <View style={styles.sheet} onTouchStart={dwell.noteInteraction}>
         {/* Handle */}

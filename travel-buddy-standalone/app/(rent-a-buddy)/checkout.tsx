@@ -608,11 +608,11 @@ export default function RentABuddyCheckout() {
         {/* Group size */}
         <Section title="Group size">
           <View style={styles.stepper}>
-            <Pressable style={styles.stepBtn} onPress={() => setGroupSize(g => Math.max(1, g - 1))}>
+            <Pressable accessibilityRole="button" accessibilityLabel="One person less" style={styles.stepBtn} onPress={() => setGroupSize(g => Math.max(1, g - 1))}>
               <Text style={styles.stepBtnText}>−</Text>
             </Pressable>
             <Text style={styles.stepValue}>{groupSize} person{groupSize !== 1 ? 's' : ''}</Text>
-            <Pressable style={styles.stepBtn} onPress={() => setGroupSize(g => Math.min(20, g + 1))}>
+            <Pressable accessibilityRole="button" accessibilityLabel="One person more" style={styles.stepBtn} onPress={() => setGroupSize(g => Math.min(20, g + 1))}>
               <Text style={styles.stepBtnText}>+</Text>
             </Pressable>
           </View>

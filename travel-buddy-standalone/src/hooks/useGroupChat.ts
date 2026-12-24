@@ -31,7 +31,7 @@ import {
   type TelegraphEvent,
 } from '../services/telegraphRealtimeService.ts';
 import { useReconnectCatchUp } from '../features/telegraph/hooks/useReconnectCatchUp.ts'; import { isAccessLoss, useCompactPlaybackSource } from '../features/telegraph/media/useCompactPlaybackSource.ts'; // §6.3 T62
-import { editErrorCopy } from '../features/telegraph/messageActions/messageActionRules.ts'; import { sendFailureFrom } from '../features/telegraph/lifecycle/readState.ts';
+import { editErrorCopy } from '../features/telegraph/messageActions/messageActionRules.ts'; import { sendFailureFrom } from '../features/telegraph/lifecycle/readState.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 function makeClientId(): string {
   return `client-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -129,7 +129,7 @@ export function useGroupChat(
         return;
       }
       setState('error');
-      setErrorMessage(res.message ?? 'Failed to load chat');
+      setErrorMessage(errorCopy(res.message, 'Failed to load chat'));
       return;
     }
 
@@ -175,7 +175,7 @@ export function useGroupChat(
       if (!msgRes.ok || !msgRes.data) { if (msgRes.errorKind === SIGN_IN_UNCHECKED && scope.open) { setState('active'); return; }
         if (isAccessLoss(msgRes) || msgRes.errorKind === 'unauthenticated') { closeAccess('no_access'); return; }
         setState('error');
-        setErrorMessage(msgRes.message ?? 'Failed to load messages');
+        setErrorMessage(errorCopy(msgRes.message, 'Failed to load messages'));
         return;
       }
       scope.historyRevision = msgRes.data.historyRevision;
@@ -316,7 +316,7 @@ export function useGroupChat(
     setMessages((prev) => [...prev, optimistic]);
     let res: MsgResult<Message>;
     try { res = await sendMessage(thread.id, body.trim(), { clientId, ...(replyToId ? { replyToId } : {}) }); }
-    catch (error) { res = { ok: false, data: null, errorKind: 'db_error', message: error instanceof Error ? error.message : 'Message could not be sent.' }; }
+    catch (error) { res = { ok: false, data: null, errorKind: 'db_error', message: errorCopy(error, 'Message could not be sent.') }; }
     if (!canAct() || identityRef.current !== requestIdentity) return { ok: false, clientId };
     sendingRef.current = false;
     if (res.ok && res.data) {
@@ -357,7 +357,7 @@ export function useGroupChat(
     );
     let res: MsgResult<Message>;
     try { res = await sendMessage(thread.id, failed.body ?? '', { clientId, replyToId: failed.replyToId ?? undefined, msgType: failed.msgType, subtype: failed.subtype ?? undefined }); }
-    catch (error) { res = { ok: false, data: null, errorKind: 'db_error', message: error instanceof Error ? error.message : 'Message could not be sent.' }; }
+    catch (error) { res = { ok: false, data: null, errorKind: 'db_error', message: errorCopy(error, 'Message could not be sent.') }; }
     if (!canAct() || identityRef.current !== requestIdentity) return;
     sendingRef.current = false; setSending(false);
     if (res.ok && res.data) {
@@ -409,7 +409,7 @@ export function useGroupChat(
         prev.map((m) => (m.id === messageId ? { ...m, deleted: true, body: null } : m)),
       );
     } else {
-      showAlert('Could not delete message', res.message ?? 'Please try again.');
+      showAlert('Could not delete message', errorCopy(res.message, 'Please try again.'));
     }
   }, [canAct]);
 

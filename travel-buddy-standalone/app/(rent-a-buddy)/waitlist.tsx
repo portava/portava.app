@@ -72,7 +72,7 @@ export default function RentABuddyWaitlist() {
     return (
       <View style={[styles.page, styles.confirmedPage]}>
         <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-          <Pressable style={styles.backBtn} onPress={() => router.push('/(rent-a-buddy)/' as any)}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} onPress={() => router.push('/(rent-a-buddy)/' as any)}>
             <ArrowLeft size={20} color={color.ink} />
           </Pressable>
           <Text style={styles.headerTitle}>Waitlist</Text>
@@ -115,7 +115,7 @@ export default function RentABuddyWaitlist() {
   return (
     <View style={styles.page}>
       <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-        <Pressable style={styles.backBtn} onPress={() => router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/' as any)}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} onPress={() => router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/' as any)}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
         <Text style={styles.headerTitle}>Join Waitlist</Text>

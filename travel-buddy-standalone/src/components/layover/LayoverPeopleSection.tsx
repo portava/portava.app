@@ -9,7 +9,7 @@ import { CachedImage } from '../CachedImage.tsx';
 import { Users, Star, BadgeCheck } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { LayoverPresenceIntents } from './LayoverPresenceIntents.tsx';
 import type { LayoverBuddiesAnswer, LayoverBuddy, LayoverBuddySafetyGate, LayoverBuddyTrustRequirement, LayoverPresenceAnswer } from '../../services/layover.ts';
-import { primaryIdentityText } from '../../lib/displayIdentity.ts';
+import { primaryIdentityText } from '../../lib/displayIdentity.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 /**
  * census-layover L127 / L128 / L294 — the presence ANSWER, not just its count.
@@ -245,7 +245,7 @@ function BuddiesNotice({ answer }: { answer: LayoverBuddiesAnswer | null }) {
   let text: string;
   if (!answer.ok) {
     id = 'layover-buddies-unavailable';
-    text = answer.message;
+    text = errorCopy(answer.message, 'The buddies here could not be loaded right now.');
   } else if (answer.refusal === 'rent_buddy_not_enabled') {
     // Rent-a-Buddy is off for launch. Explore, the AI tab and Compass
     // preferences draw nothing for it while rent_buddy_enabled is off; a

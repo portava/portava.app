@@ -29,7 +29,7 @@ import { useSession } from '../../src/context/SessionContext';
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
-import { ReasonPromptModal } from '../../src/components/ReasonPromptModal';
+import { ReasonPromptModal } from '../../src/components/ReasonPromptModal'; import { staffErrorCopy } from '../../src/lib/errorCopy.ts';
 import {
   lookupUser,
   fetchUserSummary,
@@ -155,10 +155,10 @@ function UserModerationForm({ operator, initialHandoff, invalidHandoff }: { oper
       if (res.ok) {
         setSummary(res.data);
       } else {
-        setSearchError(res.error);
+        setSearchError(staffErrorCopy(res.error, 'The account could not be loaded.'));
       }
     } catch (error) {
-      if (current() && revision === revisionRef.current) setSearchError(error instanceof Error ? error.message : 'Could not load user summary');
+      if (current() && revision === revisionRef.current) setSearchError(staffErrorCopy(error, 'Could not load user summary'));
     } finally {
       if (current() && revision === revisionRef.current) setLoadingSummary(false);
     }
@@ -192,12 +192,12 @@ function UserModerationForm({ operator, initialHandoff, invalidHandoff }: { oper
       const isEmail = trimmed.includes('@');
       const res = await lookupUser(isEmail ? { email: trimmed } : { handle: trimmed });
       if (!current() || revision !== revisionRef.current) return;
-      if (!res.ok) { setSearchError(res.error); return; }
+      if (!res.ok) { setSearchError(staffErrorCopy(res.error, 'The account could not be looked up. Please try again.')); return; }
       const id = res.data.profile.id;
       setUserId(id);
       await loadSummary(id, revision);
     } catch (error) {
-      if (current() && revision === revisionRef.current) setSearchError(error instanceof Error ? error.message : 'Could not look up user');
+      if (current() && revision === revisionRef.current) setSearchError(staffErrorCopy(error, 'Could not look up user'));
     } finally {
       if (current() && revision === revisionRef.current) setSearching(false);
     }
@@ -250,7 +250,7 @@ function UserModerationForm({ operator, initialHandoff, invalidHandoff }: { oper
           Alert.alert('Restriction lifted, sign-in still locked', 'Review the account and retry Restore to unlock sign-in.');
           await loadSummary(def.userId, revision);
         } else if (res.uncertain) checkHistory();
-        else Alert.alert(`${def.label} failed`, res.error);
+        else Alert.alert(`${def.label} failed`, staffErrorCopy(res.error, 'The change was not made.'));
       } else {
         if ((def.slug === 'suspend' || def.slug === 'ban')
           && (!('sessionLock' in res.data) || res.data.sessionLock !== 'locked')) {

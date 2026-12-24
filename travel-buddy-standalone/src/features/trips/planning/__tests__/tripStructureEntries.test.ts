@@ -115,9 +115,9 @@ describe('stages, legs, commitments and goals, added through the kernel', () => 
     answer = () => ({ ok: false, kind: 'refused', status: 404, reason: 'TRIP_STAGE_NOT_FOUND', detail: 'from_stage_id is not a stage of this trip', currentVersion: null, expectedVersion: null });
     assert.deepEqual(await mod.addLeg('t1', { legType: 'bus', fromStageId: S1, toStageId: S2 }, 'k'),
       { state: 'refused', reason: 'TRIP_STAGE_NOT_FOUND', detail: 'that stage is no longer on this trip' });
-    answer = () => ({ ok: false, kind: 'refused', status: 400, reason: 'TRIP_SOMETHING_NEW', detail: 'the kernel says no', currentVersion: null, expectedVersion: null });
+    answer = () => ({ ok: false, kind: 'refused', status: 400, reason: 'TRIP_SOMETHING_NEW', detail: 'This trip is full.', currentVersion: null, expectedVersion: null });
     assert.deepEqual(await mod.addGoal('t1', { type: 'rest', priority: 'low', scope: 'shared' }, 'k'),
-      { state: 'refused', reason: 'TRIP_SOMETHING_NEW', detail: 'the kernel says no' });
+      { state: 'refused', reason: 'TRIP_SOMETHING_NEW', detail: 'This trip is full.' });
     answer = () => ({ ok: false, kind: 'unavailable', detail: 'network error' });
     assert.deepEqual(await mod.addCommitment('t1', { type: 'event', flexibility: 'fixed', stageId: null }, 'k'),
       { state: 'unavailable', detail: 'network error' });

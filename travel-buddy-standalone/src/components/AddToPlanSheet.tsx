@@ -9,7 +9,7 @@ import { createPlanItem } from '../features/trips/planning/tripPlan.ts';
 import { color, space, radius, type as t } from '../theme/tokens.ts';
 import { DatePickerField } from './DateTimePickerField';
 import { DAY_NEEDED } from '../lib/planTime.ts';
-import { LockTypeSelector } from './itinerary/LockTypeSelector.tsx';
+import { LockTypeSelector } from './itinerary/LockTypeSelector.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
 
 // ── Category options ──────────────────────────────────────────────────────────
 
@@ -90,7 +90,7 @@ export function AddToPlanSheet({ visible, tripId, onClose, onAdded, prefill }: A
       onAdded(item);
       reset();
     } catch (e: any) {
-      setError(e.message ?? 'Could not add item. Please try again.');
+      setError(errorCopy(e, 'Could not add item. Please try again.', UNCONFIRMED_CHANGE));
     } finally {
       setSubmitting(false);
     }
@@ -99,7 +99,7 @@ export function AddToPlanSheet({ visible, tripId, onClose, onAdded, prefill }: A
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={handleClose}>
       <KeyboardSafeScrollView>
-        <Pressable style={sh.overlay} onPress={handleClose} />
+        <Pressable accessible={false} style={sh.overlay} onPress={handleClose} />
         <View style={sh.sheet}>
           <View style={sh.handle} />
           <View style={sh.header}>

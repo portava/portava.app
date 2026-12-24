@@ -26,7 +26,7 @@ import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'rea
 import { router } from 'expo-router';
 import { Users } from 'lucide-react-native';
 import { color, radius, space, type as t } from '../../../theme/tokens.ts';
-import { getMemoryTags, respondToMemoryTag, type MemoryParticipant } from '../../../services/memorySocial.ts';
+import { getMemoryTags, respondToMemoryTag, type MemoryParticipant } from '../../../services/memorySocial.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../../lib/errorCopy.ts';
 
 function displayName(p: MemoryParticipant): string {
   return p.name || (p.handle ? `@${p.handle}` : 'Someone');
@@ -51,7 +51,7 @@ function useTagDecision(memoryId: string, onDone: () => void, access: MemoryDeta
     if (!mounted.current || !access.isCurrent()) return;
     pending.current = false;
     setBusy(null);
-    if (!res.ok) { Alert.alert(action === 'approve' ? 'Could not approve the tag' : 'Could not remove the tag', res.message); return; }
+    if (!res.ok) { Alert.alert(action === 'approve' ? 'Could not approve the tag' : 'Could not remove the tag', errorCopy(res.message, 'Please try again.', UNCONFIRMED_CHANGE)); return; }
     onDone();
   }, [access, memoryId, onDone]);
   return { busy, decide };

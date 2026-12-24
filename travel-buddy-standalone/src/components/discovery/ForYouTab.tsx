@@ -608,7 +608,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
         onRequestClose={() => setCitySwitcherOpen(false)}
       >
         <KeyboardSafeScrollView style={styles.citySwitcherBackdrop}>
-          <Pressable style={{ flex: 1 }} onPress={() => setCitySwitcherOpen(false)} />
+          <Pressable accessibilityRole="button" accessibilityLabel="Close" style={{ flex: 1 }} onPress={() => setCitySwitcherOpen(false)} />
           <View style={styles.citySwitcherSheet}>
             <View style={styles.citySwitcherHandle} />
             <Text style={styles.citySwitcherTitle}>Change Compass City</Text>

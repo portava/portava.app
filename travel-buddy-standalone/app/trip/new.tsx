@@ -33,7 +33,7 @@ import { CreationAssist, AiWritingAssist, CREATION_FIELD_IDS, reportServedTask, 
 import { useAiWritingAssist } from '../../src/hooks/useAiWritingAssist.ts';
 import { useStampToast } from '../../src/components/stamps/StampEarnedToast'; import { useFeatureFlags } from '../../src/context/FeatureFlagsContext.tsx';
 import { uploadMedia, type PickedMedia } from '../../src/services/media.ts';
-import { useMediaPicker } from '../../src/hooks/useMediaPicker.ts';
+import { useMediaPicker } from '../../src/hooks/useMediaPicker.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../src/lib/errorCopy.ts';
 
 export default function NewTrip() {
   const { pickMedia } = useMediaPicker();
@@ -139,7 +139,7 @@ export default function NewTrip() {
     try {
       const upload = await uploadMedia(picked, { surface: 'trip' });
       if (!upload.ok || !upload.url) {
-        showAlert('Upload failed', upload.message ?? 'Could not upload the photo. Try again.');
+        showAlert('Upload failed', errorCopy(upload.message, 'Could not upload the photo. Try again.'));
         return;
       }
       setCoverUrl(upload.url);
@@ -340,7 +340,7 @@ export default function NewTrip() {
         );
       }
     } catch (e: any) {
-      setError(e?.message ?? 'Something went wrong.'); if (!outcomeReported) reportServedTask(served, 'trip_created', false);
+      setError(errorCopy(e, 'Something went wrong.', UNCONFIRMED_CHANGE)); if (!outcomeReported) reportServedTask(served, 'trip_created', false);
     } finally {
       setBusy(false);
       saveLock.current = false;

@@ -26,7 +26,7 @@ import { MemoryNarrativeDraft } from '../../src/features/memories/MemoryNarrativ
 import { WritingAssistControl } from '../../src/platform/input-assistance/compass/WritingAssistControl.tsx';
 import { AI_WRITING_FIELD_IDS } from '../../src/platform/input-assistance/compass/compassFields.ts';
 import { GlobalPlacePicker } from '../../src/components/selectors/GlobalPlacePicker';
-import { placeToLocationFields } from '../../src/lib/location/locationPayload';
+import { placeToLocationFields } from '../../src/lib/location/locationPayload'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 import type { Place } from '../../src/lib/location/placeTypes'; import { MemoryTypePicker } from '../../src/features/memories/canonical/MemoryTypePicker.tsx'; import { isMemoryType, memoryPlaceLine, occurrenceNameOfPick, type MemoryType } from '../../src/features/memories/canonical/memoryCanonical.ts'; // H40/H71; on this line so no cited line moves
 
 // ── Visibility options ────────────────────────────────────────────────────────
@@ -220,7 +220,7 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
       const result = await getMemory(id, scope);
       if (!scope.isCurrent()) return;
       setLoading(false);
-      if (!result.ok) { setLoadError(result.message); return; }
+      if (!result.ok) { setLoadError(errorCopy(result.message, 'This Memory could not be loaded. Please try again.')); return; }
       const m = result.memory;
       loadedBase.current = m;
       setTitle(m.title ?? '');
@@ -285,7 +285,7 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
       if (!request.isCurrent() || request.signal.aborted) return;
 
       if (!result.ok) {
-        setSaveError(result.message);
+        setSaveError(errorCopy(result.message, 'Your changes were not saved. Please try again.', 'Your changes could not be confirmed. Check your connection and try again.'));
         return;
       }
 

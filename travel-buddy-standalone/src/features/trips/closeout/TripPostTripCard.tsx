@@ -13,7 +13,7 @@ import { View, Text, ActivityIndicator, StyleSheet, Pressable } from 'react-nati
 import { router } from 'expo-router';
 import { Sparkles, Stamp, CloudOff, CheckCircle2 } from 'lucide-react-native';
 
-import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
+import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 import type { ApiRead } from '../shared/tripApi.ts';
 import {
   fetchMemoryCandidates, fetchPassportPreview, candidateStatus, unreadLine, draftToMemoryInput, passportLine,
@@ -94,7 +94,7 @@ export function TripPostTripCard({ tripId, loadMemory = fetchMemoryCandidates, l
         <View style={s.row} testID="trip-posttrip-memory-unavailable">
           <CloudOff size={14} color={color.mute} />
           <View style={{ flex: 1 }}>
-            <Text style={s.detail}>Couldn&apos;t read your memory candidates ({mem.detail}). That isn&apos;t the same as having none.</Text>
+            <Text style={s.detail}>Couldn&apos;t read your memory candidates. That isn&apos;t the same as having none. {errorCopy(mem.detail, '')}</Text>
             <Pressable onPress={() => void run()} style={s.button} testID="trip-posttrip-retry" accessibilityRole="button"><Text style={s.buttonText}>Try again</Text></Pressable>
           </View>
         </View>
@@ -128,7 +128,7 @@ export function TripPostTripCard({ tripId, loadMemory = fetchMemoryCandidates, l
                         <Pressable onPress={() => void onKeep(c)} style={s.button} testID={`trip-posttrip-keep-${c.id}`} accessibilityRole="button">
                           <Text style={s.buttonText}>{k && !k.ok ? 'Try again' : 'Keep as memory'}</Text>
                         </Pressable>
-                        {k && !k.ok ? <Text style={[s.detail, { color: color.signalStrong }]}>Not saved — {k.message}</Text> : null}
+                        {k && !k.ok ? <Text style={[s.detail, { color: color.signalStrong }]}>Not saved. {errorCopy(k.message, 'Try again.')}</Text> : null}
                       </View>
                     )
                   ) : null}

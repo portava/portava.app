@@ -57,7 +57,7 @@ import { color, space, radius, type as t, shadow, aspect, dot} from '../../../sr
 // Global Input Intelligence — Phase 5 (Creation). Inline, NON-BLOCKING duplicate
 // detection (§20/§55) + §23 validation on the event title. Degrades to nothing
 // when the (parallel-PR) endpoint is absent; never blocks or changes submit.
-import { useCreationAssistance } from '../../../src/hooks/useCreationAssistance.ts'; import { useFeatureFlags } from '../../../src/context/FeatureFlagsContext';
+import { useCreationAssistance } from '../../../src/hooks/useCreationAssistance.ts'; import { useFeatureFlags } from '../../../src/context/FeatureFlagsContext'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../../src/lib/errorCopy.ts';
 import {
   CreationAssist,
   CREATION_FIELD_IDS, reportServedTask, eventCreationServed,
@@ -424,7 +424,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
       const uploadMsg =
         up.errorKind === 'rate_limited' ? 'Too many uploads — please wait a moment and try again.' :
         up.errorKind === 'invalid_payload' ? "This file couldn't be read — try a different photo." :
-        (up.message ?? 'Could not upload cover photo');
+        errorCopy(up.message, 'Could not upload cover photo');
       Alert.alert('Upload failed', uploadMsg);
       setCoverUri(null);
       return;
@@ -529,12 +529,12 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
       if (state.saved === key) return null;
       if (state.id) {
         const res = await updateDraft(state.id, payload);
-        if (!res.ok) return res.message ?? 'Failed to save draft';
+        if (!res.ok) return errorCopy(res.message, 'Failed to save draft', unconfirmed);
         if (!res.data || (res.data.id !== undefined ? res.data.id !== state.id : res.data.ok !== true)) return unconfirmed;
       } else {
         state.creationUnconfirmed = true;
         const res = await createDraft(payload);
-        if (!res.ok) return res.message ?? 'Failed to save draft';
+        if (!res.ok) return errorCopy(res.message, 'Failed to save draft', unconfirmed);
         if (typeof res.data?.id !== 'string' || !res.data.id.trim()) return unconfirmed;
         state.id = res.data.id;
         state.creationUnconfirmed = false;
@@ -674,16 +674,16 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
         // drafts backend is unavailable — never for validation/business-rule
         // failures, which must surface to the user instead of being bypassed.
         const fallback = await createEvent({ ...payload, title: title.trim() || 'Untitled', publishNow: true });
-        if (!fallback.ok || !fallback.data) { setError(fallback.message ?? 'Failed to publish'); reportServedTask(served, 'event_created', false); state.publishing = false; setSaving(false); return; }
+        if (!fallback.ok || !fallback.data) { setError(errorCopy(fallback.message, 'Failed to publish', UNCONFIRMED_CHANGE)); reportServedTask(served, 'event_created', false); state.publishing = false; setSaving(false); return; }
         eventId = fallback.data.id;
       } else {
-        setError(res.message ?? 'Failed to publish'); reportServedTask(served, 'event_created', false);
+        setError(errorCopy(res.message, 'Failed to publish', UNCONFIRMED_CHANGE)); reportServedTask(served, 'event_created', false);
         state.publishing = false; setSaving(false);
         return;
       }
     } else {
       const res = await createEvent({ ...payload, title: title.trim() || 'Untitled', publishNow: true });
-      if (!res.ok || !res.data) { setError(res.message ?? 'Failed to publish'); reportServedTask(served, 'event_created', false); state.publishing = false; setSaving(false); return; }
+      if (!res.ok || !res.data) { setError(errorCopy(res.message, 'Failed to publish', UNCONFIRMED_CHANGE)); reportServedTask(served, 'event_created', false); state.publishing = false; setSaving(false); return; }
       eventId = res.data.id;
     }
 

@@ -589,7 +589,7 @@ export function TripPlans({ plans, tripId }: { plans: TripPlan[]; tripId?: strin
               <View style={pl.actions}>
                 <Pressable style={pl.viewBtn} onPress={() => router.push('/(tabs)/trips')}><Text style={pl.viewText}>View Plan</Text></Pressable>
                 {plan.hasGroup ? (
-                  <Pressable
+                  <Pressable accessibilityRole="button" accessibilityLabel="Open chat"
                     style={pl.msgBtn}
                     hitSlop={layout.hitSlop}
                     onPress={async () => {
@@ -666,7 +666,7 @@ export function TripCircle({ cityCount, inCity, suggested, currentUserId, tripId
           {inCity.map((u) => (
             <MemberAvatar key={u.id} u={u} currentUserId={currentUserId} />
           ))}
-          <Pressable style={cr.inviteBtn} onPress={goToCircle}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Invite more buddies" style={cr.inviteBtn} onPress={goToCircle}>
             <UserPlus size={16} color={color.signal} />
           </Pressable>
         </View>
@@ -681,7 +681,7 @@ export function TripCircle({ cityCount, inCity, suggested, currentUserId, tripId
               <Avatar uri={u.avatarUrl} name={u.name} size={40} />
             </Pressable>
           ))}
-          <Pressable style={cr.suggestMore} onPress={goToCircle}><ChevronRight size={18} color={color.mute} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="View all" style={cr.suggestMore} onPress={goToCircle}><ChevronRight size={18} color={color.mute} /></Pressable>
         </ScrollView>
       </View>
     </View>

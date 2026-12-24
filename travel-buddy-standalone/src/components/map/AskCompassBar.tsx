@@ -219,7 +219,7 @@ export function AskCompassBar({
         {errorMsg && !loading && (
           <View style={s.errorToast}>
             <Text style={s.errorText} numberOfLines={1}>{errorMsg}</Text>
-            <Pressable onPress={handleClearError} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Dismiss" onPress={handleClearError} hitSlop={8}>
               <X size={13} color={color.onInk} />
             </Pressable>
           </View>
@@ -270,7 +270,7 @@ export function AskCompassBar({
 
           {/* Send / clear */}
           {query.length > 0 ? (
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityLabel="Send"
               style={[s.sendBtn, loading && { opacity: 0.4 }]}
               onPress={() => submit(query)}
               disabled={loading}

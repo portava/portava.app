@@ -44,7 +44,7 @@ import {
   getMyFriends, getTripInvitableUsers, getCircleInvitableUsers, type FriendUser,
 } from '../services/friends.ts';
 import { notInvitedNotice } from '../lib/meetupInvites.ts'; import { showClock } from '../lib/meetupTime.ts'; import { toHHmm } from '../lib/dateTime/formatters.ts';
-import { color, space, radius, type as t, icon } from '../theme/tokens.ts';
+import { color, space, radius, type as t, icon } from '../theme/tokens.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -358,7 +358,7 @@ export function MeetupCreationSheet({
     if (!res.ok || !res.data) {
       if (!open.current && res.reason === NO_ANSWER) showAlert('Meetup not confirmed', `You closed this while it was being created, and we don\u2019t know whether \u201c${trimmed}\u201d was created. Look under Meetups.`);
       setSaving(false);
-      setError(res.reason === NO_ANSWER ? 'We don\u2019t know whether it was created. Look under Meetups before you try again.' : res.message ?? 'Could not create meetup');
+      setError(res.reason === NO_ANSWER ? 'We don\u2019t know whether it was created. Look under Meetups before you try again.' : errorCopy(res.message, 'Could not create meetup'));
       return;
     }
 

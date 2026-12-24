@@ -22,7 +22,7 @@ import {
   getAccountStatus, deactivateAccount, reactivateAccount, requestAccountDeletion,
   type AccountStatus,
 } from '../../../src/services/profile';
-import { downloadMyData, dataExportErrorMessage } from '../../../src/services/dataExport';
+import { downloadMyData, dataExportErrorMessage } from '../../../src/services/dataExport'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../../src/lib/errorCopy.ts';
 
 export default function AccountScreen() {
   const scope = usePrivateSurfaceKey();
@@ -78,7 +78,7 @@ function ViewerSettings() {
               await signOut('everywhere'); // the server ends no login itself, and another device would go on as before
               if (currentDiscoveryScope().viewer === ANONYMOUS_VIEWER) router.replace('/(auth)/sign-in');
             } else {
-              Alert.alert('Error', res.message ?? 'Could not deactivate. Try again.');
+              Alert.alert('Error', errorCopy(res.message, 'Could not deactivate. Try again.', UNCONFIRMED_CHANGE));
             }
           },
         },
@@ -104,7 +104,7 @@ function ViewerSettings() {
             } else {
               const msg = res.errorKind === 'forbidden'
                 ? 'This account cannot be self-reactivated. Please contact support.'
-                : (res.message ?? 'Could not reactivate. Try again.');
+                : errorCopy(res.message, 'Could not reactivate. Try again.');
               Alert.alert('Error', msg);
             }
           },
@@ -139,7 +139,7 @@ function ViewerSettings() {
                     if (res.ok) {
                       Alert.alert('Request submitted', 'Your profile is hidden. You can recover it in Settings for 90 days unless an admin permanently deletes it.');
                     } else {
-                      Alert.alert('Error', res.message ?? 'Could not submit request. Try again.');
+                      Alert.alert('Error', errorCopy(res.message, 'Could not submit request. Try again.', UNCONFIRMED_CHANGE));
                     }
                   },
                 },

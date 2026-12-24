@@ -32,7 +32,7 @@ import { NavBarFiller } from '../../../src/hooks/useNavBarCollapse';
 import { useMediaComposer } from '../../../src/hooks/useMediaComposer';
 import { MediaPickerButton } from '../../../src/components/ui/MediaPickerButton';
 import { MediaAttachmentTray } from '../../../src/components/ui/MediaAttachmentTray';
-import { icon } from '../../../src/theme/tokens';
+import { icon } from '../../../src/theme/tokens'; import { errorCopy } from '../../../src/lib/errorCopy';
 
 // ── Star rating ───────────────────────────────────────────────────────────────
 
@@ -318,7 +318,7 @@ export default function ReviewComposerScreen() {
         } else if (code === 'review_not_eligible') {
           Alert.alert('Not eligible', entityType === 'trip' ? 'You can review a trip once it is over, if you are on it. A cancelled or archived trip cannot be reviewed.' : 'You need confirmed attendance to leave a review.');
         } else {
-          Alert.alert('Error', e?.message ?? 'Could not submit review. Please try again.');
+          Alert.alert('Error', errorCopy(e, 'Could not submit review. Please try again.'));
         }
       }
     } finally {

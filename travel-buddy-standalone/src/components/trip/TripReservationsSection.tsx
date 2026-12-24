@@ -47,7 +47,7 @@ import {ReservationLinks} from './ReservationLinks.tsx';
 import {ReservationCalendar} from './ReservationCalendar.tsx';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
-import { bookingDraft, bookingDraftNote, bookingTimeText, bookingZone, bookingZoneNote, reviewedTimes, showsDeadline } from '../../lib/bookingTime.ts';
+import { bookingDraft, bookingDraftNote, bookingTimeText, bookingZone, bookingZoneNote, reviewedTimes, showsDeadline } from '../../lib/bookingTime.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 // ── Type icon map ─────────────────────────────────────────────────────────────
 
@@ -315,7 +315,7 @@ export function ImportSheet({
       return;
     }
     if (result.error) {
-      setExtractionError(`Extraction failed: ${result.error}`);
+      setExtractionError(errorCopy(result.error, 'This text could not be read. Please try again.'));
       return;
     }
     if (!result.reservations || result.reservations.length === 0) {

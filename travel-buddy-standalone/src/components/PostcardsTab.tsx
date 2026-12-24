@@ -120,7 +120,7 @@ function CardMenu({
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}><KeyboardSafeView contentContainerStyle={{ flexGrow: 1 }} scrollViewProps={{ bounces: false }}>
-      <Pressable style={mn.overlay} onPress={onClose} />
+      <Pressable accessible={false} style={mn.overlay} onPress={onClose} />
       <View style={mn.sheet}>
         {noteMode ? (
           <>

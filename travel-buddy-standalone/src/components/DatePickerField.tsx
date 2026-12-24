@@ -95,7 +95,7 @@ export function DatePickerField({ value, onChange, placeholder = 'Select date', 
 
       {showPicker && Platform.OS === 'ios' && (
         <Modal transparent animationType="slide" onRequestClose={handleIOSCancel}>
-          <Pressable style={dp.overlay} onPress={handleIOSCancel} />
+          <Pressable accessible={false} style={dp.overlay} onPress={handleIOSCancel} />
           <View style={dp.iosSheet}>
             <View style={dp.iosBar}>
               <Pressable onPress={handleIOSCancel} hitSlop={8}>

@@ -10,7 +10,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { color, space, type as typeTokens } from '../theme/tokens.ts';
 import { useSession } from '../context/SessionContext.tsx';
-import { reactivateAccount, cancelAccountDeletion } from '../services/profile.ts';
+import { reactivateAccount, cancelAccountDeletion } from '../services/profile.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 function formatDate(iso: string | null): string {
   if (!iso) return 'soon';
@@ -47,7 +47,7 @@ function RecoveryScreen({ kind, deadline }: { kind: 'deactivation' | 'deletion';
     try {
       const result = personal ? await reactivateAccount() : await cancelAccountDeletion();
       if (result.ok) await refreshAccountStatus();
-      else setError(result.message ?? 'Recovery could not be confirmed. Please try again.');
+      else setError(errorCopy(result.message, 'Recovery could not be confirmed. Please try again.'));
     } catch {
       setError('Recovery could not be confirmed. Please try again.');
     } finally { setLoading(false); }

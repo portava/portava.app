@@ -334,7 +334,7 @@ function TrustRecord({userId,context}:{userId:string;context:Required<OwnedApiCo
 
         {/* ── Header ── */}
         <View style={s.header}>
-          <Pressable style={s.backBtn} onPress={() => router.back()} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" style={s.backBtn} onPress={() => router.back()} hitSlop={8}>
             <ArrowLeft size={20} color="#111827" />
           </Pressable>
           <Text style={s.userId} numberOfLines={1}>{userId}</Text>

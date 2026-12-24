@@ -17,7 +17,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { MemoryDetailAccess } from '../../services/memoryOwnerRequest.ts';
 import { useSharedDecision } from './useSharedDecision.ts';
-import { color, radius, space, type as t } from '../../theme/tokens.ts';
+import { color, radius, space, type as t } from '../../theme/tokens.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   endSharedExperience, getSharedExperience, inviteToRememberTogether, leaveSharedExperience, personLabel, withdrawInvitation,
   type SharedExperienceView,
@@ -33,7 +33,7 @@ export function RememberTogetherPanel({ memoryId, viewerId, access }: { memoryId
     const r = await getSharedExperience(memoryId, access);
     if (!access.isCurrent()) return;
     if (!r.ok) {
-      setState(r.kind === 'feature_disabled' ? { s: 'hidden' } : { s: 'error', message: r.message });
+      setState(r.kind === 'feature_disabled' ? { s: 'hidden' } : { s: 'error', message: errorCopy(r.message, 'This could not be loaded right now. Please try again.') });
       return;
     }
     const v = r.sharedExperience;

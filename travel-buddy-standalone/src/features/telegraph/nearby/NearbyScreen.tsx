@@ -7,11 +7,11 @@ import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../
 import { currentDiscoveryScope } from '../../../services/discoveryViewerScope.ts';
 import { searchUsers, type TravelerSearchResult } from '../../../services/follows.ts';
 import { useTelegraphPalette } from '../theme/telegraphTheme.ts';
-import { loadWindowSignal, nearbyIdentity, nearbyRequest, NearbyUnavailable, saveWindowSignal, type Audience, type EtaGrant, type Geography, type Proximity, type ReachablePeople, type SharingWindow } from './nearbyApi.ts';
+import { loadWindowSignal, nearbyIdentity, nearbyRequest, NearbyUnavailable, saveWindowSignal, type Audience, type EtaGrant, type Geography, type Proximity, type ReachablePeople, type SharingWindow } from './nearbyApi.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 interface Context { owner: MessagingOwnerRequest; signal: AbortSignal; revision: number }
 const current = (ctx: Context) => ctx.owner.isCurrent() && !ctx.signal.aborted;
-const errorText = (error: unknown) => error instanceof Error ? error.message : 'Could not complete this request. Try again.';
+const errorText = (error: unknown) => errorCopy(error, 'Could not complete this request. Try again.');
 const dateText = (value: string) => Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Time unavailable';
 
 function useRead<T>(ctx: Context, read: () => Promise<T>, deps: React.DependencyList) {

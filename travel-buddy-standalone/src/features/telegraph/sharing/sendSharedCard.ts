@@ -5,7 +5,7 @@ import { fetchConversationProjection } from '../conversation/conversationProject
 import { shareObjectIntoThread } from './shareApi.ts';
 import type { ShareRef } from './shareApi.ts';
 import { newShareAttempts, type ShareAttempts } from './shareAttempts.ts';
-import { READ_ANSWER_MS, answerWithin } from '../../../lib/answerWithin.ts'; import { CARD_REFUSED, CARD_REFUSED_MESSAGE, CARD_REFUSED_TITLE, tellRefusalMyself } from '../outbox/refusedCard.ts';
+import { READ_ANSWER_MS, answerWithin } from '../../../lib/answerWithin.ts'; import { CARD_REFUSED, CARD_REFUSED_MESSAGE, CARD_REFUSED_TITLE, tellRefusalMyself } from '../outbox/refusedCard.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 export type SharedCardSend =
   | { state: 'sent'; /** The first try had arrived, so nothing new was sent now: these words say it, for tellAlreadyThere. */ earlier?: string }
@@ -38,7 +38,7 @@ function waitingCard(result: MsgResult<unknown>, chatOpen: boolean): SharedCardS
  * the person can remove it there, or send it once the reason is gone.
  */
 function refusedByServer(result: MsgResult<unknown>): SharedCardSend | null {
-  const why = (result.refused || result.errorKind === 'forbidden') && result.message && !/^API \d+$/.test(result.message) ? result.message : null;
+  const why = (result.refused || result.errorKind === 'forbidden') ? errorCopy(result.message, '') : null;
   return why ? { state: 'refused', title: 'Could not send', message: `${why.replace(/[^.!?]$/, '$&.')} It stays in the chat as a message that was not sent.` } : null;
 }
 
@@ -91,7 +91,7 @@ export async function sendSharedCard(
     if (ended()) { leaveToChat(); return { state: 'ended' }; }
     if (!result.ok && result.reason === CARD_REFUSED) {
       await cancelPendingMessage(clientId).catch(() => undefined);
-      return { state: 'refused', title: CARD_REFUSED_TITLE, message: result.message ?? CARD_REFUSED_MESSAGE };
+      return { state: 'refused', title: CARD_REFUSED_TITLE, message: errorCopy(result.message, CARD_REFUSED_MESSAGE) };
     }
     leaveToChat();
     if (result.ok) return { state: 'sent' };
@@ -101,7 +101,7 @@ export async function sendSharedCard(
     leaveToChat();
     if (ended()) return { state: 'ended' };
     // It could not be encrypted, so it was neither sent nor stored. Its own words say why.
-    return error instanceof E2eeSendBlockedError ? { ...FAILED, message: error.message } : FAILED;
+    return error instanceof E2eeSendBlockedError ? { ...FAILED, message: errorCopy(error, FAILED.message) } : FAILED;
   }
 }
 
@@ -128,7 +128,7 @@ export async function sendSharedReference(
   // A refused repetition says nothing about the first try, whose answer was lost.
   if (sent.unconfirmed) attempt.unconfirmed = true;
   if (attempt.unconfirmed) return UNCONFIRMED; if (sent.error === 'e2ee_thread') return NOT_IN_ENCRYPTED;
-  return sent.message ? { state: 'refused', title: 'Could not send', message: sent.message } : FAILED;
+  return sent.message ? { state: 'refused', title: 'Could not send', message: errorCopy(sent.message, FAILED.message) } : FAILED;
 }
 
 /**

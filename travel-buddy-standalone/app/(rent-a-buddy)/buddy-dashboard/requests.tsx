@@ -47,7 +47,7 @@ function DeclineSheet({
       <View style={[modal.wrap, { paddingBottom: insets.bottom + space.lg }]}>
         <View style={modal.header}>
           <Text style={modal.title}>Decline booking</Text>
-          <Pressable onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
             <X size={20} color={color.mute} />
           </Pressable>
         </View>
@@ -152,7 +152,7 @@ function SuggestSheet({
       <View style={[modal.wrap, { paddingBottom: insets.bottom + space.lg }]}>
         <View style={modal.header}>
           <Text style={modal.title}>Suggest changes</Text>
-          <Pressable onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
             <X size={20} color={color.mute} />
           </Pressable>
         </View>
@@ -559,7 +559,7 @@ export default function BuddyRequests() {
   return (
     <View style={s.wrap}>
       <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
-        <Pressable onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <ArrowLeft size={20} color={color.onInk} />
         </Pressable>
         <Text style={s.headerTitle}>Booking Requests</Text>

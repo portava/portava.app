@@ -60,7 +60,7 @@ function EditSheet({
       <View style={{ flex: 1, backgroundColor: color.paper }}>
         <View style={[sh.header, { paddingTop: insets.top + space.md }]}>
           <Text style={sh.title}>Add-on details</Text>
-          <Pressable onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
             <X size={20} color={color.mute} />
           </Pressable>
         </View>
@@ -170,10 +170,10 @@ function AddonCard({ addon, onEdit, onDelete }: { addon: BuddyAddon; onEdit: () 
           </Text>
         </View>
         <View style={{ flexDirection: 'row', gap: space.md }}>
-          <Pressable onPress={onEdit} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel={`Edit ${addon.title}`} onPress={onEdit} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
             <Edit2 size={15} color={color.deep} />
           </Pressable>
-          <Pressable onPress={onDelete} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${addon.title}`} onPress={onDelete} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
             <Trash2 size={15} color={color.signal} />
           </Pressable>
         </View>
@@ -254,11 +254,11 @@ export default function BuddyAddons() {
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
       <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
-        <Pressable onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <ArrowLeft size={20} color={color.onInk} />
         </Pressable>
         <Text style={s.headerTitle}>Add-ons</Text>
-        {!loading && !error && <Pressable style={s.addBtn} onPress={() => setEditing({ addon: null, form: emptyForm() })}>
+        {!loading && !error && <Pressable accessibilityRole="button" accessibilityLabel="Add an add-on" style={s.addBtn} onPress={() => setEditing({ addon: null, form: emptyForm() })}>
           <Plus size={18} color={color.onInk} />
         </Pressable>}
       </View>

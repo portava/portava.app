@@ -38,7 +38,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, ActivityIndicator, TextInput } from 'react-native';
 import { Users, UserPlus, LogOut, AlertTriangle, RefreshCw } from 'lucide-react-native';
 import { CREW_EACH_CHECKS_OWN, MEETING_POINT_PLACE_NEEDED, MEETING_POINT_PLACE_OPTIONS, crewOwnGateNote } from './layoverEnvelopeFacts.ts'; import { color, space, radius, type as t } from '../../theme/tokens.ts';
-import { fmtClock } from './layoverFormat.ts';
+import { fmtClock } from './layoverFormat.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   createLayoverCrew,
   getLayoverCrew,
@@ -109,7 +109,7 @@ export function LayoverCrewSection({ sessionId, timezone, refreshKey = 0 }: Prop
     setNotice(null);
     const outcome = await run();
     setBusy(null);
-    if (!outcome.ok) { setNotice(outcome.message); return; }
+    if (!outcome.ok) { setNotice(errorCopy(outcome.message, 'That did not work. Please try again.')); return; }
     setComposing(false);
     setTitle('');
     setMeetingPoint('');

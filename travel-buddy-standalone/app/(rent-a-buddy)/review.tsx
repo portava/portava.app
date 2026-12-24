@@ -27,7 +27,7 @@ function StarPicker({ value, onChange, size = 22 }: { value: number; onChange: (
   return (
     <View style={{ flexDirection: 'row', gap: 4 }}>
       {[1, 2, 3, 4, 5].map(i => (
-        <Pressable key={i} hitSlop={layout.hitSlop} onPress={() => onChange(i)}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`${i} ${i === 1 ? 'star' : 'stars'}`} accessibilityState={{ selected: i === value }} key={i} hitSlop={layout.hitSlop} onPress={() => onChange(i)}>
           <Star size={size} color={color.warn} fill={i <= value ? color.warn : 'none'} />
         </Pressable>
       ))}
@@ -119,7 +119,7 @@ export default function RentABuddyReview() {
     <KeyboardSafeScrollView style={styles.page}>
       {/* Header */}
       <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-        <Pressable
+        <Pressable accessibilityRole="button" accessibilityLabel="Back"
           style={({ pressed }) => [styles.backBtn, pressed && { opacity: layout.pressedOpacity }]}
           onPress={() => router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/' as any)}
         >

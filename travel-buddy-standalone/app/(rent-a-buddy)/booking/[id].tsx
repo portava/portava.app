@@ -185,11 +185,11 @@ function AddTimeModal({ visible, onClose, onAdd }: { visible: boolean; onClose: 
           <Text style={modal.title}>Add more time?</Text>
           <Text style={modal.sub}>Extend your session with this Buddy.</Text>
           <View style={modal.stepper}>
-            <Pressable style={modal.stepBtn} onPress={() => setHours(h => Math.max(1, h - 1))}>
+            <Pressable accessibilityRole="button" accessibilityLabel="One hour less" style={modal.stepBtn} onPress={() => setHours(h => Math.max(1, h - 1))}>
               <Text style={modal.stepBtnText}>−</Text>
             </Pressable>
             <Text style={modal.stepValue}>{hours} hour{hours !== 1 ? 's' : ''}</Text>
-            <Pressable style={modal.stepBtn} onPress={() => setHours(h => Math.min(8, h + 1))}>
+            <Pressable accessibilityRole="button" accessibilityLabel="One hour more" style={modal.stepBtn} onPress={() => setHours(h => Math.min(8, h + 1))}>
               <Text style={modal.stepBtnText}>+</Text>
             </Pressable>
           </View>
@@ -587,7 +587,7 @@ function BookingForViewer() {
         <View style={styles.confirmBanner}>
           <CheckCircle size={16} color={color.success} />
           <Text style={styles.confirmBannerText}>Booking request sent.</Text>
-          <Pressable onPress={() => setConfirmBannerVisible(false)} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Dismiss" onPress={() => setConfirmBannerVisible(false)} hitSlop={8}>
             <X size={14} color={color.success} />
           </Pressable>
         </View>

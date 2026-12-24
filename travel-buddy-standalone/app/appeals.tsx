@@ -33,7 +33,7 @@ import {
 import { restrictionUntilLabel } from '../src/services/appealRestrictions';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
 import { PlainBottomFiller } from '../src/hooks/useBottomInset';
-import { KeyboardSafeView } from '../src/components/ui/KeyboardSafeView'; import { AppHeader } from '../src/components/ui/AppHeader.tsx';
+import { KeyboardSafeView } from '../src/components/ui/KeyboardSafeView'; import { AppHeader } from '../src/components/ui/AppHeader.tsx'; import { errorCopy } from '../src/lib/errorCopy';
 
 // ── State badge ───────────────────────────────────────────────────────────────
 
@@ -153,13 +153,13 @@ export default function AppealsScreen() {
     } catch (e: any) {
       const code = (e as any).code;
       if (code === 'appeal_target_unavailable') {
-        Alert.alert('Not available yet', e?.message ?? 'Appealing a restriction is not available yet. Please try again later.');
+        Alert.alert('Not available yet', errorCopy(e, 'Appealing a restriction is not available yet. Please try again later.'));
       } else if (code === 'appeal_already_active') {
         Alert.alert('Already appealed', 'You already have an active appeal for this. Check below for its status.');
         setShowForm(false);
         await load();
       } else {
-        Alert.alert('Error', e?.message ?? 'Could not submit appeal. Please try again.');
+        Alert.alert('Error', errorCopy(e, 'Could not submit appeal. Please try again.'));
       }
     } finally {
       setSubmitting(false);

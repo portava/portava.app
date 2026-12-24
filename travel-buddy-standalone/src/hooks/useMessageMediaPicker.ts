@@ -27,7 +27,7 @@ import { uploadIdFor, abandonMessageMediaUpload } from '../services/media/messag
 import { deviceResumableTransport } from '../services/media/uploadHttp.ts';
 import type { PickedMedia } from '../services/media.ts';
 import { useMediaComposer } from './useMediaComposer.ts'; import { showAlert } from '../lib/showAlert.ts';
-import { CAPTURE_QUALITY } from '../constants/mediaLimits.ts'; import { COMPATIBLE_LIBRARY_OPTIONS, normalizeForUpload } from '../lib/media/normalizeUpload.ts';
+import { CAPTURE_QUALITY } from '../constants/mediaLimits.ts'; import { COMPATIBLE_LIBRARY_OPTIONS, normalizeForUpload } from '../lib/media/normalizeUpload.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 export type PickerUploadState = 'idle' | 'picking' | 'previewing' | 'uploading' | 'done' | 'failed';
 
@@ -283,9 +283,9 @@ export function useMessageMediaPicker(): UseMessageMediaPickerReturn {
 
     if (!result.ok || !result.url) {
       const msg =
-        MESSAGE_UPLOAD_ERROR_MESSAGES[result.errorKind ?? ''] ??
-        result.message ??
-        'Upload failed. Please try again.';
+        MESSAGE_UPLOAD_ERROR_MESSAGES[result.errorKind ?? ''] ?? errorCopy(
+          result.message, 'Upload failed. Please try again.',
+        );
       setUploadError(msg); uploadFailure.current = msg;
       setState('failed');
       return null;

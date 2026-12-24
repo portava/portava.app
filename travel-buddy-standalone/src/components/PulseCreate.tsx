@@ -50,7 +50,7 @@ import { createFilterDismissHandlers } from './PulseFilterSheet.machine';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { loadLastCategory, saveLastCategory, clearLastCategory } from './pulseCreateCategoryStorage.ts';
 // §33/§34: what each location choice actually does comes from the client privacy module, not from copy here.
-import { locationChoices, NEIGHBORHOOD_ONLY_MODE_FLAG, locationPrivacyHint, locationRequestFields, nextTimeAt } from '../services/media/mediaPrivacy.ts'; import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx';
+import { locationChoices, NEIGHBORHOOD_ONLY_MODE_FLAG, locationPrivacyHint, locationRequestFields, nextTimeAt } from '../services/media/mediaPrivacy.ts'; import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx'; import { errorCopy } from '../lib/errorCopy.ts';
 
 /* ── Types ── */
 
@@ -145,7 +145,7 @@ export function PulseFilterSheet({
   const dismiss = createFilterDismissHandlers(onClose);
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={dismiss.onRequestClose}>
-      <Pressable testID="filter-sheet-backdrop" style={fs.backdrop} onPress={dismiss.onBackdropPress} />
+      <Pressable accessible={false} testID="filter-sheet-backdrop" style={fs.backdrop} onPress={dismiss.onBackdropPress} />
       <View style={fs.sheet}>
         <View style={fs.grab} />
         <View style={fs.head}>
@@ -154,7 +154,7 @@ export function PulseFilterSheet({
           {active.length > 0 && (
             <Pressable onPress={onClear} hitSlop={layout.hitSlop}><Text style={fs.clear}>Clear ({active.length})</Text></Pressable>
           )}
-          <Pressable testID="filter-sheet-close-btn" onPress={dismiss.onCloseButtonPress} hitSlop={layout.hitSlop} style={fs.x}><X size={18} color={color.ink} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close" testID="filter-sheet-close-btn" onPress={dismiss.onCloseButtonPress} hitSlop={layout.hitSlop} style={fs.x}><X size={18} color={color.ink} /></Pressable>
         </View>
         <ScrollView contentContainerStyle={fs.chips}>
           {PULSE_FILTERS.map((f) => {
@@ -524,7 +524,7 @@ function PostDraft({
         if (closed.current || !owner.isCurrent()) { void retryComposerUploadCleanup(owner, operation).catch(() => {}); return; }
         if (!up.ok) record('upload_failed', up.errorKind === 'invalid_type' || up.errorKind === 'too_large' ? 'unsupported_media' : up.errorKind === 'read_failed' ? 'storage' : up.errorKind === 'unauthenticated' ? 'rejected' : 'network');
         if (stamped && (!up.captureAccepted || !stamped.session.owner.isCurrent())) {
-          setError(up.message || 'Recording stamp upload was not accepted. Try again or turn off the stamp.'); return;
+          setError(errorCopy(up.message, 'Recording stamp upload was not accepted. Try again or turn off the stamp.')); return;
         }
         const outcome = await handleUploadResult(up, {
           onClose: closeOnce,

@@ -153,12 +153,12 @@ export function MeetingPointCard({
         </View>
         <View style={s.actions}>
           {hasDirections ? (
-            <Pressable style={s.actionBtn} onPress={openDirections} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Directions" style={s.actionBtn} onPress={openDirections} hitSlop={8}>
               <ExternalLink size={16} color={color.signal} />
             </Pressable>
           ) : null}
           {showUpdateAction ? (
-            <Pressable style={s.actionBtn} onPress={openEdit} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Update meeting point" style={s.actionBtn} onPress={openEdit} hitSlop={8}>
               <Edit2 size={16} color={color.mute} />
             </Pressable>
           ) : null}
@@ -174,13 +174,13 @@ export function MeetingPointCard({
       >
         <KeyboardSafeView>
           <View style={m.header}>
-            <Pressable onPress={() => setEditOpen(false)} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => setEditOpen(false)} hitSlop={8}>
               <X size={22} color={color.ink} />
             </Pressable>
             <Text style={m.title}>
               {meetingPoint ? 'Update meeting point' : 'Set meeting point'}
             </Text>
-            <Pressable onPress={handleSave} disabled={saving} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Save" onPress={handleSave} disabled={saving} hitSlop={8}>
               {saving ? (
                 <ActivityIndicator size="small" color={color.signal} />
               ) : (

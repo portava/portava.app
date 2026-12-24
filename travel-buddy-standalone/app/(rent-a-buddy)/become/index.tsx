@@ -77,7 +77,7 @@ export default function BecomeABuddy() {
     >
       {/* Hero */}
       <View style={[s.hero, { paddingTop: insets.top + space.md }]}>
-        <Pressable
+        <Pressable accessibilityRole="button" accessibilityLabel="Back"
           onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any)}
           style={s.back}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}

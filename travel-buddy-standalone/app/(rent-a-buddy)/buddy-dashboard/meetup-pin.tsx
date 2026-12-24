@@ -105,7 +105,7 @@ export default function BuddyMeetupPin() {
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
       <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
-        <Pressable onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <ArrowLeft size={20} color={color.onInk} />
         </Pressable>
         <Text style={s.headerTitle}>Meetup spot</Text>
@@ -164,7 +164,7 @@ export default function BuddyMeetupPin() {
               )}
             </View>
             {hasDraftPin && (
-              <Pressable onPress={clearDraft} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Remove the pin" onPress={clearDraft} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
                 <Trash2 size={18} color={color.mute} />
               </Pressable>
             )}

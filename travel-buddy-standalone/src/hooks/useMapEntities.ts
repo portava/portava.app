@@ -104,7 +104,7 @@ import { coarsenForFriend, isMapVisibleEvent, isMapVisibleTrip } from './mapEnti
 import { mapCache } from '../features/map/cache/mapCache.ts';
 import type { Staleness } from '../features/map/cache/mapCache.ts';
 import { advanceStage, type LoadingStage } from '../features/map/cache/loadingStrategy.ts';
-import { useSession } from '../context/SessionContext.tsx'; import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/discoveryViewerScope.ts';
+import { useSession } from '../context/SessionContext.tsx'; import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/discoveryViewerScope.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 /**
  * Which contract kind the gateway is asked for, per legacy layer toggle.
@@ -917,7 +917,7 @@ export function useMapEntities(opts: {
     } catch (err: any) {
       // Only the newest fetch may surface an error; a superseded one's failure
       // (an abort included) is not the user's current view.
-      if (current()) { showNoAnswer(); if (!hasLoaded.current) setError(err?.message ?? 'Failed to load map entities'); }
+      if (current()) { showNoAnswer(); if (!hasLoaded.current) setError(errorCopy(err, 'Failed to load map entities')); }
     } finally {
       // Only the newest fetch owns the loading flag — a superseded fetch's
       // finally must not clear the spinner an in-flight newer fetch still needs.

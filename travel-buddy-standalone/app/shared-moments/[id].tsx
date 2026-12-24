@@ -27,7 +27,7 @@ import { SharedMomentJoinPanel } from '../../src/features/sharedMoments/SharedMo
 import {
   ContributePanel, JoinRequestsPanel, MomentFeedPanel, PendingContributionsPanel,
 } from '../../src/features/sharedMoments/SharedMomentPanels.tsx';
-import { color, radius, space, type as t, typography } from '../../src/theme/tokens.ts';
+import { color, radius, space, type as t, typography } from '../../src/theme/tokens.ts'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 
 type State =
   | { kind: 'loading' }
@@ -49,13 +49,13 @@ export default function SharedMomentDetailScreen() {
     const detail = await loadSharedMoment(momentId);
     if (detail.ok) { setState({ kind: 'member', detail: detail.data }); return; }
     if (detail.code !== 'not_member' && detail.code !== 'not_found' && detail.code !== 'forbidden') {
-      setState({ kind: 'error', message: detail.message });
+      setState({ kind: 'error', message: errorCopy(detail.message, 'This moment could not be loaded.') });
       return;
     }
     const preview = await getSharedMomentPreview(momentId);
     if (preview.ok) setState({ kind: 'preview', preview: preview.data });
     else if (preview.code === 'not_found' || preview.code === 'forbidden') setState({ kind: 'unavailable' });
-    else setState({ kind: 'error', message: preview.message });
+    else setState({ kind: 'error', message: errorCopy(preview.message, 'This moment could not be loaded.') });
   }, [momentId]);
 
   useEffect(() => { void load(); }, [load]);

@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Modal, View, Text, TextInput, Pressable, ScrollView, StyleSheet } from 'react-native';
-import { saveCaptionTrack, deleteCaptionTrack, publishCaptionDraft, type CaptionSource, type CaptionTrackResult } from '../../services/media/captions.ts';
+import { saveCaptionTrack, deleteCaptionTrack, publishCaptionDraft, type CaptionSource, type CaptionTrackResult } from '../../services/media/captions.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 export function CaptionAuthoringSheet({ source, initialVtt, initialLanguage = 'und', draftId, onClose, onSaved }: {
   source: CaptionSource;
@@ -32,7 +32,7 @@ export function CaptionAuthoringSheet({ source, initialVtt, initialLanguage = 'u
       const result = deleting ? await deleteCaptionTrack(source, controller.signal) : draftId ? await publishCaptionDraft(source, draftId, vtt, consent, controller.signal) : await saveCaptionTrack(source, vtt, consent, language, controller.signal);
       if (mounted.current) onSaved(result);
     } catch (error) {
-      if (mounted.current) setMessage(error instanceof Error ? error.message : 'Captions could not be saved.');
+      if (mounted.current) setMessage(errorCopy(error, 'Captions could not be saved.'));
     } finally {
       if (action.current === controller) action.current = null;
       pending.current = false;

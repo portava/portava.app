@@ -33,7 +33,7 @@ import { useSession } from '../context/SessionContext.tsx';
 import { MediaFilterEditor, type FilterApplyResult } from './MediaFilterEditor.tsx';
 import { GlobalPlacePicker } from './selectors/GlobalPlacePicker.tsx';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
-import { VIDEO_MAX_DURATION_SECONDS } from '../constants/mediaLimits.ts';
+import { VIDEO_MAX_DURATION_SECONDS } from '../constants/mediaLimits.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
 
 /** POST /highlights accepts up to 500 characters. */
 const CAPTION_MAX = 500;
@@ -210,7 +210,7 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
           { surface: 'highlight', signal: request.signal }, owner);
         if (!current()) return;
         if (!receipt.ok || !receipt.url) {
-          setError(`Upload failed. ${receipt.message ?? 'Please try the upload again.'}`); return;
+          setError(`Upload failed. ${errorCopy(receipt.message, 'Please try the upload again.')}`); return;
         }
         uploadReceipt.current = { key, value: receipt };
       }
@@ -235,7 +235,7 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
       const result = await createHighlight({ ...intent, operationId: publishIntent.current.operationId }, owner, request.signal);
       if (!current()) return;
       if (!result.ok || !result.data) {
-        setError(`Upload complete. Couldn’t publish the Highlight. ${result.message ?? 'Try again.'}`); return;
+        setError(`Upload complete. Couldn’t publish the Highlight. ${errorCopy(result.message, 'Try again.', UNCONFIRMED_CHANGE)}`); return;
       }
       uploadReceipt.current = null; publishIntent.current = null;
       setMediaUri(null); setMimeType('image/jpeg'); setIsVideo(false); setVideoDuration(null); setFileSize(null);

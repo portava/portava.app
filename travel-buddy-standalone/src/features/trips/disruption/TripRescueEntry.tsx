@@ -13,7 +13,7 @@ import { View, Text, ActivityIndicator, StyleSheet, Pressable } from 'react-nati
 import { LifeBuoy, CloudOff } from 'lucide-react-native';
 
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
-import { requestRescue, declaredLine, RESCUE_PROBLEMS, PROBLEM_LABEL, type RescueProblem, type RescueResult } from './tripRescue.ts';
+import { requestRescue, declaredLine, RESCUE_PROBLEMS, PROBLEM_LABEL, type RescueProblem, type RescueResult } from './tripRescue.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 interface Props {
   tripId: string;
@@ -59,7 +59,7 @@ export function TripRescueEntry({ tripId, attentionMode, request = requestRescue
       ) : result.state === 'unavailable' ? (
         <View style={[s.row]} testID="trip-rescue-unavailable">
           <CloudOff size={14} color={color.mute} />
-          <Text style={s.detail}>Could not get a plan: {result.detail}. Call local emergency services if you are unsafe.</Text>
+          <Text style={s.detail}>Could not get a plan. Call local emergency services if you are unsafe. {errorCopy(result.detail, '')}</Text>
         </View>
       ) : (
         <View style={s.plan} testID="trip-rescue-plan">

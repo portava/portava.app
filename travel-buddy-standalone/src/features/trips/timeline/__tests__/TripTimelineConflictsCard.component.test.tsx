@@ -50,7 +50,7 @@ describe('TripTimelineConflictsCard', () => {
   it('a failed read says so and denies being clean; off renders nothing', async () => {
     const { findByTestId, getByText } = await render(<TripTimelineConflictsCard tripId={TRIP_ID} load={loader({ state: 'unavailable', detail: 'no dates' })} />);
     await findByTestId('trip-conflicts-unavailable');
-    expect(getByText(/no dates\. A timeline that could not be read is not a clean one/)).toBeTruthy();
+    expect(getByText(/^A timeline that could not be read is not a clean one\.$/)).toBeTruthy();
     const off = await render(<TripTimelineConflictsCard tripId={TRIP_ID} load={loader({ state: 'off' })} />);
     await waitFor(() => expect(off.queryByTestId('trip-conflicts-loading')).toBeNull());
     expect(off.toJSON()).toBeNull();

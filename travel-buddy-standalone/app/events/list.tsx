@@ -25,7 +25,7 @@ import { EventDiscoveryCard } from '../../src/components/EventDiscoveryCard';
 import { EventComposerSheet } from '../../src/components/EventComposerSheet';
 import { useSession } from '../../src/context/SessionContext';
 import { color, space, radius, type as t, shadow } from '../../src/theme/tokens';
-import { usePlainBottomInset } from '../../src/hooks/useBottomInset';
+import { usePlainBottomInset } from '../../src/hooks/useBottomInset'; import { errorCopy } from '../../src/lib/errorCopy';
 
 type DatePreset = 'all' | 'today' | 'tomorrow' | 'weekend' | 'next7';
 
@@ -79,7 +79,7 @@ export default function EventsScreen() {
       city: cityFilter.trim() || undefined,
       limit: 30,
     });
-    if (!res.ok) setError(res.message ?? 'Failed to load events');
+    if (!res.ok) setError(errorCopy(res.message, 'Failed to load events'));
     else setEvents(res.data?.events ?? []);
     setLoading(false);
   }, [configured, isAuthed, stateFilter, cityFilter, datePreset]);
@@ -96,11 +96,11 @@ export default function EventsScreen() {
       if (!res.ok) {
         // A full event, an approval-only event or an age/trust gate answers with
         // a refusal; the button used to stay as it was with nothing said.
-        Alert.alert("Couldn't RSVP", res.message ?? 'Please open the event and try again.');
+        Alert.alert("Couldn't RSVP", errorCopy(res.message, 'Please open the event and try again.'));
         return;
       }
       if (res.data && (res.data as { status?: string }).status === 'waitlisted') {
-        Alert.alert('Added to the waitlist', (res.data as { message?: string }).message ?? 'This event is full. You will be told if a place opens up.');
+        Alert.alert('Added to the waitlist', errorCopy((res.data as { message?: string }).message, 'This event is full. You will be told if a place opens up.'));
         return;
       }
       setEvents((prev) => prev.map((e) => e.id === eventId ? { ...e, myRsvp: status } : e));

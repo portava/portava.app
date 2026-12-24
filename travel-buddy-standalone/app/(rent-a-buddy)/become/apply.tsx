@@ -495,7 +495,7 @@ export default function ApplyToBeBuddy() {
     return (
       <View style={{ flex: 1, backgroundColor: color.paper }}>
         <View style={[hdr.wrap, { paddingTop: insets.top + space.sm }]}>
-          <Pressable onPress={() => router.back()} style={hdr.back} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={hdr.back} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
             <ArrowLeft size={20} color={color.ink} />
           </Pressable>
           <View style={{ flex: 1, alignItems: 'center' }}>
@@ -596,7 +596,7 @@ export default function ApplyToBeBuddy() {
     return (
       <View style={{ flex: 1, backgroundColor: color.paper }}>
         <View style={[hdr.wrap, { paddingTop: insets.top + space.sm }]}>
-          <Pressable onPress={() => router.back()} style={hdr.back} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={hdr.back} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
             <ArrowLeft size={20} color={color.ink} />
           </Pressable>
           <View style={{ flex: 1, alignItems: 'center' }}>
@@ -685,7 +685,7 @@ export default function ApplyToBeBuddy() {
     <KeyboardSafeScrollView style={{ backgroundColor: color.paper }}>
       {/* Header */}
       <View style={[hdr.wrap, { paddingTop: insets.top + space.sm }]}>
-        <Pressable
+        <Pressable accessibilityRole="button" accessibilityLabel="Back"
           onPress={() => step === 1 ? router.back() : setStep((s) => s - 1)}
           style={hdr.back}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
@@ -742,7 +742,7 @@ export default function ApplyToBeBuddy() {
                     placeholderTextColor={color.mute}
                   />
                   {languages.length > 1 && (
-                    <Pressable
+                    <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${languages[i] || 'this language'}`}
                       onPress={() => setLanguages((prev) => prev.filter((_, j) => j !== i))}
                       hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                       style={{ marginLeft: space.sm }}
@@ -879,7 +879,7 @@ export default function ApplyToBeBuddy() {
                     {DAYS.map((d) => {
                       const on = availability[d]?.[block] ?? false;
                       return (
-                        <Pressable
+                        <Pressable accessibilityRole="checkbox" accessibilityLabel={`${d}, ${block}`} accessibilityState={{ checked: on }}
                           key={d}
                           style={[avail.cell, on && avail.cellOn]}
                           onPress={() => toggleSlot(d, block)}
@@ -914,7 +914,7 @@ export default function ApplyToBeBuddy() {
                   placeholderTextColor={color.mute}
                 />
                 {zones.length > 1 && (
-                  <Pressable
+                  <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${zones[i] || `zone ${i + 1}`}`}
                     onPress={() => setZones((prev) => prev.filter((_, j) => j !== i))}
                     hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                   >

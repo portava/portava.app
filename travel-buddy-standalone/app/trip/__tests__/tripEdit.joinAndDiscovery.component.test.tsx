@@ -84,7 +84,7 @@ jest.mock('../../../src/components/selectors/GlobalPlacePicker', () => ({
 }));
 
 import { router } from 'expo-router';
-import EditTrip from '../edit.tsx';
+import EditTrip from '../edit.tsx'; import { UNCONFIRMED_CHANGE } from '../../../src/lib/errorCopy.ts';
 
 const TRIP = {
   id: 'trip-1', ownerId: 'owner-1', title: 'Lisbon', destinationCity: 'Lisbon', destinationCountry: 'Portugal',
@@ -350,7 +350,7 @@ describe('Edit trip — the saved dates', () => {
     await clearDates();
     await save();
     expect(router.replace).not.toHaveBeenCalled();
-    expect(screen.getByText(how === 'refused' ? 'Could not save changes. Try again.' : 'Network request failed')).toBeTruthy();
+    expect(screen.getByText(how === 'refused' ? 'Could not save changes. Try again.' : UNCONFIRMED_CHANGE)).toBeTruthy();
     expect(screen.getByText('Add start & end dates')).toBeTruthy();
     await save();
     expect(datesSent(1)).toStrictEqual({ startDate: null, endDate: null });

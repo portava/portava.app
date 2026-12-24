@@ -159,7 +159,7 @@ export default function Marketplace() {
       {/* Header */}
       <View style={s.header}>
         <View style={s.titleRow}>
-          <Pressable onPress={() => router.back()} hitSlop={8} style={{ padding: 4, marginRight: 4 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8} style={{ padding: 4, marginRight: 4 }}>
             <ArrowLeft size={22} color={color.ink} />
           </Pressable>
           <Text style={s.title}>Find a Buddy</Text>
@@ -176,7 +176,7 @@ export default function Marketplace() {
               {city || 'City (e.g. Cebu)'}
             </Text>
           </Pressable>
-          <Pressable style={s.searchBtn} onPress={onSearch}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Search" style={s.searchBtn} onPress={onSearch}>
             <Search size={15} color={color.onInk} />
           </Pressable>
         </View>

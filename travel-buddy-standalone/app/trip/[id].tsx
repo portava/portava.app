@@ -80,7 +80,7 @@ import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/
 import { useEventMenuRevision } from '../../src/services/eventMenuRevision.ts';
 import { useVisibleEvent } from '../../src/features/eventMenu/useVisibleEvent';
 import { EventSession } from '../../src/features/eventMenu/EventSession';
-import { useScreenFocused } from '../../src/hooks/useScreenFocused';
+import { useScreenFocused } from '../../src/hooks/useScreenFocused'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 function TripDetailScreen() {
   const eventOwnerEpoch=useInputAccountEpoch();
   const [eventRevision, refreshEventMenu] = useState(0);
@@ -294,7 +294,7 @@ function TripDetailScreen() {
       const params = new URLSearchParams({ title: title ?? realTrip?.title ?? 'Trip Chat', threadType: 'trip', contextId: id });
       router.push(`/messages/${threadId}?${params.toString()}`);
     } else {
-      showAlert('Chat unavailable', res.message ?? 'Could not open the trip chat. Make sure you are an accepted trip member.');
+      showAlert('Chat unavailable', errorCopy(res.message, 'Could not open the trip chat. Make sure you are an accepted trip member.'));
     }
   }
 

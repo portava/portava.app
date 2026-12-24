@@ -137,7 +137,7 @@ export default function BuddyOffer() {
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
       <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
-        <Pressable onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <ArrowLeft size={20} color={color.onInk} />
         </Pressable>
         <Text style={s.headerTitle}>Create Offer</Text>
@@ -239,7 +239,7 @@ export default function BuddyOffer() {
             placeholderTextColor={color.mute}
             onSubmitEditing={addCustom}
           />
-          <Pressable style={custom.addBtn} onPress={addCustom}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Add" style={custom.addBtn} onPress={addCustom}>
             <Plus size={16} color={color.onInk} />
           </Pressable>
         </View>
@@ -248,7 +248,7 @@ export default function BuddyOffer() {
             {included.map((i) => (
               <View key={i} style={custom.chip}>
                 <Text style={custom.chipText}>{i}</Text>
-                <Pressable
+                <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${i}`}
                   onPress={() => setIncluded((prev) => prev.filter((x) => x !== i))}
                   hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
                 >

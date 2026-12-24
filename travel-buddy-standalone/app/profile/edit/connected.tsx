@@ -34,7 +34,7 @@ import {
   type TagPermission, tagPermissionOptions, fetchPendingTags, withoutPendingTag, type PendingTag,
 } from '../../../src/services/tagging'; import { PendingTagInbox } from '../../../src/components/PendingTagInbox';
 import { useLanguagePreference } from '../../../src/context/LanguagePreferenceContext';
-import { useRentABuddyFlag } from '../../../src/hooks/useRentABuddyFlag';
+import { useRentABuddyFlag } from '../../../src/hooks/useRentABuddyFlag'; import { errorCopy } from '../../../src/lib/errorCopy.ts';
 
 // Language options + label — copied verbatim from the legacy monolith.
 const LANGUAGE_OPTIONS: { code: string; label: string }[] = [
@@ -151,7 +151,7 @@ function ViewerConnected({userId}: {userId:string | null}) {
     setTagBusy(false);
     if (!res.ok) {
       setTagPermission(prev);
-      Alert.alert('Error', res.error ?? 'Could not update tag permission. Try again.');
+      Alert.alert('Error', errorCopy(res.error, 'Could not update tag permission. Try again.'));
     }
   }, [tagPermission]);
 
@@ -162,7 +162,7 @@ function ViewerConnected({userId}: {userId:string | null}) {
     const res = await updateLanguage(code);
     setLangBusy(false);
     if (!res.ok) {
-      Alert.alert('Error', res.message ?? 'Could not update translation language. Try again.');
+      Alert.alert('Error', errorCopy(res.message, 'Could not update translation language. Try again.'));
     }
   }, [preferredLanguage, updateLanguage]);
 

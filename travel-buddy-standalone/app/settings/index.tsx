@@ -21,7 +21,7 @@ import { resolveAccountButton, applyReactivateResult } from '../../src/screens/s
 import { useRentABuddyFlag } from '../../src/hooks/useRentABuddyFlag';
 import { useFeatureFlags } from '../../src/context/FeatureFlagsContext';
 import { InputAssistanceSettings } from '../../src/platform/input-assistance/components/InputAssistanceSettings';
-import { KILL_SWITCH_FLAGS } from '../../src/screens/admin/featureFlags.machine';
+import { KILL_SWITCH_FLAGS } from '../../src/screens/admin/featureFlags.machine'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../src/lib/errorCopy.ts';
 
 export default function Settings() {
   const scope = usePrivateSurfaceKey();
@@ -133,7 +133,7 @@ function ViewerSettings() {
               await signOut('everywhere'); // the server ends no login itself, and another device would go on as before
               if (currentDiscoveryScope().viewer === ANONYMOUS_VIEWER) router.replace('/(auth)/sign-in');
             } else {
-              Alert.alert('Error', res.message ?? 'Could not deactivate. Try again.');
+              Alert.alert('Error', errorCopy(res.message, 'Could not deactivate. Try again.', UNCONFIRMED_CHANGE));
             }
           },
         },
@@ -189,7 +189,7 @@ function ViewerSettings() {
                 'Your profile is hidden. You can recover it here for 90 days while it remains available. It is retained until an admin permanently deletes it.',
               );
             } else {
-              Alert.alert('Error', res.message ?? 'Could not submit request. Try again.');
+              Alert.alert('Error', errorCopy(res.message, 'Could not submit request. Try again.', UNCONFIRMED_CHANGE));
             }
           },
         },
@@ -215,7 +215,7 @@ function ViewerSettings() {
               setSelfRecoverableUntil(null);
               Alert.alert('Profile recovered', 'Your profile has been restored to its previous state.');
             } else {
-              Alert.alert('Error', res.message ?? 'Could not cancel the deletion. Try again.');
+              Alert.alert('Error', errorCopy(res.message, 'Could not cancel the deletion. Try again.', UNCONFIRMED_CHANGE));
             }
           },
         },

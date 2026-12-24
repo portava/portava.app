@@ -81,7 +81,7 @@ import { PlaceInfoSection } from '../../src/components/place/PlaceInfoSection';
 import { getVenueInfoByCoords, clearVenueInfoCache, getCanonicalPlace, type VenueContactInfo } from '../../src/services/places';
 import type { CanonicalPlace } from '../../src/types/canonicalPlace';
 import { shareEventLink } from '../../src/lib/shareEventLink.ts';
-import { readFeedSession } from '../../src/lib/feedAttribution.ts'; import { openableTicketLink } from '../../src/lib/ticketLink.ts';
+import { readFeedSession } from '../../src/lib/feedAttribution.ts'; import { openableTicketLink } from '../../src/lib/ticketLink.ts'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 
 /**
  * Composes the location subtitle line, avoiding a duplicated city when
@@ -254,7 +254,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
       hideAttempt.current = null;
       setHiding(false);
       if (!res?.ok || !d || wrongEvent || !restricted) {
-        setError(res?.message ?? 'Failed to load event');
+        setError(errorCopy(res?.message, 'Failed to load event'));
       } else {
         // Full private-event sentinel: minimal preview fields available.
         setPrivateEvent({
@@ -454,7 +454,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
     } else if (res.data && (res.data as any).alreadyAdded) {
       setAddedToTrip(true);
     } else {
-      Alert.alert('Could not add', res.message ?? 'Something went wrong adding this event to your trip.');
+      Alert.alert('Could not add', errorCopy(res.message, 'Something went wrong adding this event to your trip.'));
     }
   }
 
@@ -489,7 +489,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
     const res = await createEventReminder(event.id, remindAt.toISOString());
     setReminderBusy(false);
     if (!res.ok || !res.data) {
-      Alert.alert('Could not set reminder', res.message ?? 'Something went wrong.');
+      Alert.alert('Could not set reminder', errorCopy(res.message, 'Something went wrong.'));
       return;
     }
     setReminder(res.data);
@@ -507,7 +507,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
     const res = await deleteEventReminder(event.id, reminder.id);
     setReminderBusy(false);
     if (!res.ok) {
-      Alert.alert('Could not remove reminder', res.message ?? 'Something went wrong.');
+      Alert.alert('Could not remove reminder', errorCopy(res.message, 'Something went wrong.'));
       return;
     }
     await cancelScheduledNotification(reminderNotifIdRef.current);
@@ -590,7 +590,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
       if (!res?.ok && revision === loadRevision.current) {
         // A lost acknowledgement might hide a committed write. Roll back the
         // optimistic display, then read the owner before offering another write.
-        setIsSaved(isSaved); if (res) Alert.alert('Saved events', res.message ?? 'Could not confirm the change. Check whether this event is saved.');
+        setIsSaved(isSaved); if (res) Alert.alert('Saved events', errorCopy(res.message, 'Could not confirm the change. Check whether this event is saved.'));
         await load();
       }
     } finally {

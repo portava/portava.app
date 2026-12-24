@@ -15,7 +15,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft, Globe, Lock, Luggage } from 'lucide-react-native';
 import { getPostById, updatePost, type PostRow, type PostVisibility } from '../../../src/services/posts';
 import { useSession } from '../../../src/context/SessionContext';
-import { color, space, radius, type as t } from '../../../src/theme/tokens';
+import { color, space, radius, type as t } from '../../../src/theme/tokens'; import { errorCopy } from '../../../src/lib/errorCopy';
 
 const CONTENT_MAX = 2000;
 
@@ -43,7 +43,7 @@ export default function EditPostScreen() {
     const res = await getPostById(id);
     setLoading(false);
     if (!res.ok || !res.data) {
-      setLoadError(res.message ?? 'Could not load this post.');
+      setLoadError(errorCopy(res.message, 'Could not load this post.'));
       return;
     }
     setPost(res.data);
@@ -67,7 +67,7 @@ export default function EditPostScreen() {
     const res = await updatePost(post.id, { content: trimmed, visibility });
     setSaving(false);
     if (!res.ok) {
-      Alert.alert('Could not save', res.message ?? 'Something went wrong. Please try again.');
+      Alert.alert('Could not save', errorCopy(res.message, 'Something went wrong. Please try again.'));
       return;
     }
     router.back();

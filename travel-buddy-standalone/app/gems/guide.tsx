@@ -174,7 +174,7 @@ function GuideForViewer({ userId }: { userId: string }) {
             {contributedGems.map((gem) => (
               <VisibleRecommendation key={gem.id} item={gem.id} token={gem.recommendationId}>
               <TouchableOpacity
-                style={styles.gemRow}
+                accessibilityRole="button" accessibilityLabel={`${gem.name}, ${gem.city}`} style={styles.gemRow}
                 onPress={() => router.push(`/gems/${gem.id}`)}
               >
                 <View style={{ flex: 1 }}>

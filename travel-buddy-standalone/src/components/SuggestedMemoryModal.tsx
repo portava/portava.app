@@ -15,7 +15,7 @@ import { KeyboardSafeView } from './ui/KeyboardSafeView.tsx';
 import { X, MapPin, Globe, Users, Eye, Lock, Shield } from 'lucide-react-native';
 import type { PassportMemory, MemoryVisibility } from '../services/passportStamps.ts';
 import { acceptPassportSuggestion, dismissPassportSuggestion } from '../services/passportStamps.ts';
-import { color, space, radius, type as t } from '../theme/tokens.ts';
+import { color, space, radius, type as t } from '../theme/tokens.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
 
 function verificationLabel(level: string): string {
   if (level === 'gps') return 'GPS verified';
@@ -81,7 +81,7 @@ export function SuggestedMemoryModal({ suggestion, visible, onClose, onAccepted,
       visibility,
     });
     setSaving(false);
-    if (!res.ok) { setError(res.message); return; }
+    if (!res.ok) { setError(errorCopy(res.message, 'The memory was not saved. Please try again.', UNCONFIRMED_CHANGE)); return; }
     onAccepted(suggestion.id);
     onClose();
   };

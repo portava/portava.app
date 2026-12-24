@@ -8,7 +8,7 @@ import { SharedVideoPlayer } from '../src/components/ui/SharedVideoPlayer.tsx';
 import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest } from '../src/services/messagingOwnerRequest.ts';
 import { color } from '../src/theme/tokens.ts';
-import { createGenerationDraft, deleteGenerationDraft, generationRequestId, getGenerationDrafts, previewGenerationDraft, subscribeGenerationDrafts, type GeneratedDraft, type GenerationAvailability, type GenerationRequest } from '../src/services/media/generation.ts';
+import { createGenerationDraft, deleteGenerationDraft, generationRequestId, getGenerationDrafts, previewGenerationDraft, subscribeGenerationDrafts, type GeneratedDraft, type GenerationAvailability, type GenerationRequest } from '../src/services/media/generation.ts'; import { errorCopy } from '../src/lib/errorCopy.ts';
 
 export default function CreateAiPage() {
   const scope = usePrivateSurfaceKey();
@@ -69,7 +69,7 @@ function CreationStudio() {
       if (valid()) {
         if (action === 'create') setUncertain(true);
         if (action === 'refresh') setAvailability(null);
-        setMessage(error instanceof Error ? error.message : 'Could not confirm the action. Refresh to check your drafts.');
+        setMessage(errorCopy(error, 'Could not confirm the action. Refresh to check your drafts.'));
       }
     } finally { if (pending.current === controller) {
       pending.current = null; if (mounted.current) setBusy(false);

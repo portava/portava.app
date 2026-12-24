@@ -5,7 +5,7 @@ import { useFocusEffect } from "expo-router";
 import { launchImageLibraryAsync } from "expo-image-picker";
 import { uuid } from "expo-modules-core";
 import { uploadMedia } from "../../services/media.ts";
-import { pendingRoamOwner } from "../../services/roamRecovery.ts";
+import { pendingRoamOwner } from "../../services/roamRecovery.ts"; import { errorCopy } from "../../lib/errorCopy.ts";
 import {
   attachGroupUpload,
   groupRecap,
@@ -75,7 +75,7 @@ export function GroupRecapMedia({
       await work(current);
     } catch (e) {
       if (current())
-        setMessage(e instanceof Error ? e.message : "Group media unavailable.");
+        setMessage(errorCopy(e, "Group media unavailable."));
     } finally {
       locked.current = false;
       setBusy(false);

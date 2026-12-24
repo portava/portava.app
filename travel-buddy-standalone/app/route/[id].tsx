@@ -35,7 +35,7 @@ import { useSafeReturnSetup } from '../../src/components/safeReturn/useSafeRetur
 import { useLocationContext } from '../../src/context/LocationContext';
 import type { RouteStop, RouteLeg } from '../../src/services/routePlan';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
-import { useStickyBarInset } from '../../src/hooks/useBottomInset';
+import { useStickyBarInset } from '../../src/hooks/useBottomInset'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -107,7 +107,7 @@ function ActiveRoute() {
     } catch (e) {
       Alert.alert(
         status === 'arrived' ? 'Could not mark arrived' : 'Could not skip stop',
-        (e as Error)?.message || 'Please try again.',
+        errorCopy(e, 'Please try again.'),
       );
     }
   }, [markArrived, skipStop]);
@@ -231,7 +231,7 @@ function ActiveRoute() {
       // button turns into "Leave Route" now, not at the next poll.
       await refreshMembers();
     } catch (e) {
-      Alert.alert('Could not join route', (e as Error).message ?? 'Please try again.');
+      Alert.alert('Could not join route', errorCopy(e, 'Please try again.'));
     } finally {
       setMembershipLoading(false);
     }
@@ -250,7 +250,7 @@ function ActiveRoute() {
             await leaveRoutePlan(id);
             await refreshMembers();
           } catch (e) {
-            Alert.alert('Could not leave route', (e as Error).message ?? 'Please try again.');
+            Alert.alert('Could not leave route', errorCopy(e, 'Please try again.'));
           } finally {
             setMembershipLoading(false);
           }
@@ -282,7 +282,7 @@ function ActiveRoute() {
     } catch (e) {
       Alert.alert(
         "Couldn't start this route",
-        e instanceof Error ? e.message : 'Please try again.',
+        errorCopy(e, 'Please try again.'),
       );
     } finally {
       setStartingRoute(false);
@@ -312,7 +312,7 @@ function ActiveRoute() {
               .catch((e) => {
                 Alert.alert(
                   "Couldn't end this route",
-                  e instanceof Error ? e.message : 'It may still show as active.',
+                  errorCopy(e, 'It may still show as active.'),
                 );
               })
               .finally(() => router.back());
@@ -553,7 +553,7 @@ function ActiveRoute() {
                         await requestRoundTripFare(plan.id, stops[0].id, stop.id);
                         Alert.alert('Quote request recorded', `Round trip from ${stops[0].title} to ${stop.title}.`);
                       } catch (error) {
-                        Alert.alert('Quote unavailable', error instanceof Error ? error.message : 'Please try again.');
+                        Alert.alert('Quote unavailable', errorCopy(error, 'Please try again.'));
                       }
                     }}>
                     <Text style={styles.legModeText}>Request round-trip fare from {stops[0].title}</Text>

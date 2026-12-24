@@ -129,7 +129,7 @@ export default function SchemaDriftScreen() {
     <View style={[s.screen, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={s.header}>
-        <Pressable
+        <Pressable accessibilityRole="button" accessibilityLabel="Back"
           onPress={() => router.back()}
           style={({ pressed }) => [s.backBtn, pressed && { opacity: 0.6 }]}
           hitSlop={8}

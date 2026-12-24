@@ -202,11 +202,11 @@ export function PostOwnerMenu({
         onRequestClose={onClose}
         statusBarTranslucent
       >
-        <Pressable style={s.backdrop} onPress={onClose} />
+        <Pressable accessible={false} style={s.backdrop} onPress={onClose} />
         <View style={[s.sheet, { paddingBottom: insets.bottom + space.md }]}>
           <View style={s.header}>
             <Text style={s.title}>Post Options</Text>
-            <Pressable onPress={onClose} hitSlop={10}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={10}>
               <X size={20} color={color.ink} />
             </Pressable>
           </View>

@@ -94,11 +94,11 @@ export default function AvailabilityCalendar() {
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
       <View style={s.header}>
-        <Pressable onPress={() => router.back()} style={s.backBtn}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={s.backBtn}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
         <Text style={s.title}>Availability</Text>
-        {!loading && !error && <Pressable style={s.saveBtn} onPress={save} disabled={saving}>
+        {!loading && !error && <Pressable accessibilityRole="button" accessibilityLabel="Save" style={s.saveBtn} onPress={save} disabled={saving}>
           <Save size={18} color={color.deep} />
         </Pressable>}
       </View>

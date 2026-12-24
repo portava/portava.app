@@ -22,7 +22,7 @@ import { GpsLocationCapture } from '../location/GpsLocationCapture.tsx';
 import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
 import { useMediaComposer } from '../../hooks/useMediaComposer.ts';
 import { MediaPickerButton } from '../ui/MediaPickerButton.tsx';
-import { MediaAttachmentTray } from '../ui/MediaAttachmentTray.tsx';
+import { MediaAttachmentTray } from '../ui/MediaAttachmentTray.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts';
 
 const CATEGORIES = [
   'hidden_gem', 'food', 'nightlife', 'activities',
@@ -162,7 +162,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
     setSubmitting(false);
 
     if (!result.ok) {
-      setError(result.error);
+      setError(errorCopy(result.error, 'The place was not submitted. Please try again.', UNCONFIRMED_CHANGE));
       return;
     }
 

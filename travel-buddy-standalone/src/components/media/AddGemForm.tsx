@@ -46,7 +46,7 @@ import { listMyTrips, type TripRow } from '../../services/trips.ts';
 import type { Place } from '../../lib/location/placeTypes.ts';
 // §16.1 DUPLICATE CHECK (census-media §21) — the same inline merge-or-create step /gems/submit runs.
 import { useCreationAssistance } from '../../hooks/useCreationAssistance.ts';
-import { CreationAssist, CREATION_FIELD_IDS, type DuplicateCandidate } from '../../platform/input-assistance/index.ts';
+import { CreationAssist, CREATION_FIELD_IDS, type DuplicateCandidate } from '../../platform/input-assistance/index.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -318,7 +318,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
       if (!mounted.current || !isCurrentDiscoveryScope(scope)) return;
       const imageUrl = media.uploadState === 'done' ? media.uploadedUrl : result?.ok ? result.url : null;
       if (!imageUrl) {
-        setGlobalError(result?.message ?? 'Media upload failed. Please try again.');
+        setGlobalError(errorCopy(result?.message, 'Media upload failed. Please try again.'));
         return;
       }
 
@@ -359,7 +359,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
         onSuccess?.(gem.id);
       }, 3000);
     } catch (err: any) {
-      setGlobalError(err?.message ?? 'Could not publish your gem. Please try again.');
+      setGlobalError(errorCopy(err, 'Could not publish your gem. Please try again.', UNCONFIRMED_CHANGE));
     } finally {
       submitLock.current = false;
       setSubmitting(false);

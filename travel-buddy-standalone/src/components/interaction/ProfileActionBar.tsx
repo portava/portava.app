@@ -39,7 +39,7 @@ export function ProfileActionBar({ userId, context, onMessage, onFollow, onUnfol
           <Text style={[s.secondaryText, { color: color.mute }]}>Unfollow</Text>
         </Pressable>
       )}
-      <Pressable style={[s.btn, s.icon]} onPress={toggleSave} disabled={saveLoading}>
+      <Pressable accessibilityRole="button" accessibilityLabel={saved ? 'Remove from saved' : 'Save'} style={[s.btn, s.icon]} onPress={toggleSave} disabled={saveLoading}>
         {saved
           ? <BookmarkCheck size={18} color={color.signal} />
           : <Bookmark size={18} color={color.mute} />}

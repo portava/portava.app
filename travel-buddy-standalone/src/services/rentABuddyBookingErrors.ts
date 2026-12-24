@@ -114,8 +114,8 @@ export function bookingRefusalAction(
  *
  * Unknown codes fall back to generic copy rather than being echoed: apiFetch
  * yields either a server error code (`snake_case`, no spaces), an `HTTP <status>`
- * placeholder, or a caught network-error message. Only the last is human text,
- * so anything without a space is treated as a code and never shown raw.
+ * placeholder, or the text of a request without an answer ("Load failed").
+ * None of them is written for a person: errorCopy() finds and replaces them.
  *
  * `fallback` is the caller's own sentence for "no usable copy from the server".
  * Many call sites already had one — `'Could not accept booking.'`, and in the

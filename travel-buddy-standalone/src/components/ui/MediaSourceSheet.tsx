@@ -259,7 +259,7 @@ export function MediaSourceSheet({
       animationType="slide"
       onRequestClose={handleClose}
     >
-      <Pressable style={s.scrim} onPress={handleClose} />
+      <Pressable accessible={false} style={s.scrim} onPress={handleClose} />
 
       <View style={s.sheet}>
         {/* Handle bar */}

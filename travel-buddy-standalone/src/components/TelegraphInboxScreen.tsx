@@ -908,7 +908,7 @@ function RequestCard({
       {/* Optional note sheet for "Something else" reports */}
       {showReportNote && (
         <Modal visible animationType="slide" transparent onRequestClose={() => setShowReportNote(false)}><KeyboardSafeView contentContainerStyle={{ flexGrow: 1 }} scrollViewProps={{ bounces: false }}>
-          <Pressable style={rc.reportOverlay} onPress={() => setShowReportNote(false)} />
+          <Pressable accessible={false} style={rc.reportOverlay} onPress={() => setShowReportNote(false)} />
           <View style={rc.reportSheet}>
             <View style={rc.reportHandle} />
             <Text style={rc.reportTitle}>Report this person</Text>

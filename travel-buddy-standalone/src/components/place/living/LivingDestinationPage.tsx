@@ -566,7 +566,7 @@ function PlaceDirectionsRow({ directionsUrl }: PlaceDirectionsRowProps) {
         animationType="slide"
         onRequestClose={() => setMapsSheet(false)}
       >
-        <Pressable style={dr.backdrop} onPress={() => setMapsSheet(false)} />
+        <Pressable accessibilityRole="button" accessibilityLabel="Close" style={dr.backdrop} onPress={() => setMapsSheet(false)} />
         <View style={dr.sheet}>
           <View style={dr.handle} />
           <Text style={dr.sheetTitle}>Open in Maps</Text>

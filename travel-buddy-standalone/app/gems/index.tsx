@@ -49,7 +49,7 @@ function GemCard({ gem, onPress }: { gem: HiddenGem; onPress: () => void }) {
 
   return (
     <VisibleRecommendation item={gem.id} token={gem.recommendationId}>
-    <TouchableOpacity style={styles.card} onPress={onPress} activeOpacity={0.8}>
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel={[gem.name, gem.category, isProtected && 'Protected', `${gem.neighborhood ? `${gem.neighborhood}, ` : ''}${gem.city}${isApproximate ? ' (approx)' : ''}`, gem.description, verificationBadge(gem.verificationLevel), gem.priceRange].filter(Boolean).join('. ')} style={styles.card} onPress={onPress} activeOpacity={0.8}>
       {gem.imageUrl ? (
         <CachedImage
           source={{ uri: gem.imageUrl }}
@@ -199,7 +199,7 @@ function DiscoverTab({ viewMode = 'list' }: { viewMode?: 'list' | 'map' }) {
       <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll}>
         {/* Near Me chip */}
         <TouchableOpacity
-          style={[styles.chip, nearMe && styles.chipActive]}
+          accessibilityRole="button" accessibilityLabel="Near Me" accessibilityState={{ selected: nearMe }} style={[styles.chip, nearMe && styles.chipActive]}
           onPress={handleNearMe}
         >
           <Ionicons name="navigate-outline" size={14} color={nearMe ? '#fff' : '#8A9BB5'} />
@@ -208,7 +208,7 @@ function DiscoverTab({ viewMode = 'list' }: { viewMode?: 'list' | 'map' }) {
         {CATEGORIES.map((c) => (
           <TouchableOpacity
             accessibilityRole="button"
-            accessibilityState={{ selected: Boolean(category === c.key) }}
+            accessibilityLabel={c.label} accessibilityState={{ selected: Boolean(category === c.key) }}
             key={c.key}
             style={[styles.chip, category === c.key && styles.chipActive]}
             onPress={() => setCategory(c.key)}
@@ -414,7 +414,7 @@ function GemsForViewer() {
             </TouchableOpacity>
           )}
           <TouchableOpacity
-            style={styles.submitBtn}
+            accessibilityRole="button" accessibilityLabel="Submit" style={styles.submitBtn}
             onPress={() => router.push('/gems/submit')}
           >
             <Ionicons name="add" size={20} color="#fff" />

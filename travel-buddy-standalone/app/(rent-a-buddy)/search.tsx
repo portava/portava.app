@@ -290,7 +290,7 @@ export default function RentABuddySearch() {
     <View style={styles.page}>
       {/* Header */}
       <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-        <Pressable
+        <Pressable accessibilityRole="button" accessibilityLabel="Back"
           style={({ pressed }) => [styles.backBtn, pressed && { opacity: layout.pressedOpacity }]}
           onPress={handleBack}
           hitSlop={layout.hitSlop}
@@ -306,7 +306,7 @@ export default function RentABuddySearch() {
             </Text>
           </Pressable>
           {city.length > 0 && (
-            <Pressable onPress={() => { setCity(''); setCityLat(undefined); setCityLng(undefined); setBuddies([]); setMode('categories'); }}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Clear city" onPress={() => { setCity(''); setCityLat(undefined); setCityLng(undefined); setBuddies([]); setMode('categories'); }}>
               <X size={14} color={color.mute} />
             </Pressable>
           )}

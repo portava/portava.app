@@ -38,7 +38,7 @@ import { ThreadPickerSheet } from '../../src/components/ThreadPickerSheet';
 import { StampButton } from '../../src/components/stamps/StampButton';
 import * as Sentry from '@sentry/react-native';
 import { useAuthAnnouncement } from '../../src/hooks/useAuthAnnouncement.ts';
-import { icon } from '../../src/theme/tokens';
+import { icon } from '../../src/theme/tokens'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 
 // ── Privacy section ────────────────────────────────────────────────────────────
 
@@ -329,7 +329,7 @@ function GemDetailForViewer() {
       await shareGemToTelegraph(gem.id, threadId);
       Alert.alert('Shared', `${gem.name} was shared to the chat.`);
     } catch (e: any) {
-      Alert.alert('Error', e.message ?? 'Failed to share');
+      Alert.alert('Error', errorCopy(e, 'Failed to share'));
     } finally {
       sharingRef.current = false;
       setSharing(false);

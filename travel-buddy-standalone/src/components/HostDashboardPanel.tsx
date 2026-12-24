@@ -24,7 +24,7 @@ import { searchUsers, type TravelerSearchResult } from '../services/follows.ts';
 import { Avatar } from './ui.tsx';
 import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
 import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx';
-import { GenerateHeaderSheet } from './events/GenerateHeaderSheet.tsx'; import { EventAttendancePanel } from './events/EventAttendancePanel.tsx'; import { EventCohostsPanel } from './events/EventCohostsPanel.tsx'; import { EventCancelControl } from './events/EventCancelControl.tsx';
+import { GenerateHeaderSheet } from './events/GenerateHeaderSheet.tsx'; import { EventAttendancePanel } from './events/EventAttendancePanel.tsx'; import { EventCohostsPanel } from './events/EventCohostsPanel.tsx'; import { EventCancelControl } from './events/EventCancelControl.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
 
 interface Props {
   event: EventDetail;
@@ -136,7 +136,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
       const res = await reviewJoinRequest(event.id, userId, action);
       if (!mounted.current) return;
       if (!res.ok || res.data?.ok !== true || res.data.action !== action) {
-        Alert.alert('Decision not confirmed', res.message ?? 'Reopen the dashboard to check the request.');
+        Alert.alert('Decision not confirmed', errorCopy(res.message, 'Reopen the dashboard to check the request.'));
         return;
       }
       setRequests((prev) => prev.filter((r) => r.userId !== userId));
@@ -154,7 +154,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
       const res = await assignEventRole(event.id, userId, role);
       if (!mounted.current) return;
       if (!res.ok || res.data?.ok !== true || res.data.userId !== userId || res.data.role !== role) {
-        Alert.alert('Role change not confirmed', res.message ?? 'Reopen the dashboard to check this person’s role.');
+        Alert.alert('Role change not confirmed', errorCopy(res.message, 'Reopen the dashboard to check this person’s role.'));
         return;
       }
       if (role === 'banned') {
@@ -185,7 +185,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
 
   async function handleRemoveRole(userId: string) {
     const res = await removeEventRole(event.id, userId);
-    if (!res.ok) Alert.alert('Error', res.message ?? 'Failed');
+    if (!res.ok) Alert.alert('Error', errorCopy(res.message, 'This role could not be removed. Please try again.', UNCONFIRMED_CHANGE));
     else onRefresh();
   }
 
@@ -194,7 +194,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
     setPosting(true);
     const res = await postEventUpdate(event.id, updateBody.trim(), true);
     setPosting(false);
-    if (!res.ok) Alert.alert('Error', res.message ?? 'Failed');
+    if (!res.ok) Alert.alert('Error', errorCopy(res.message, 'Your update was not posted. Please try again.', UNCONFIRMED_CHANGE));
     else { setUpdateBody(''); Alert.alert('Posted!', 'Your pinned update has been sent to attendees.'); }
   }
 
@@ -212,7 +212,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
         style: newState === 'cancelled' ? 'destructive' : 'default',
         onPress: async () => {
           const res = newState === 'completed' ? await completeEvent(event.id) : await updateEvent(event.id, { state: newState }); // POST /complete awards attendance trust, stamps and review prompts; PATCH skipped them
-          if (!res.ok) Alert.alert('Error', res.message ?? 'Failed');
+          if (!res.ok) Alert.alert('Error', errorCopy(res.message, 'The event could not be changed. Please try again.', UNCONFIRMED_CHANGE));
           else onRefresh();
         },
       },
@@ -226,7 +226,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
         text: 'Postpone',
         onPress: async () => {
           const res = await postponeEvent(event.id);
-          if (!res.ok) Alert.alert('Error', res.message ?? 'Failed');
+          if (!res.ok) Alert.alert('Error', errorCopy(res.message, 'The event could not be postponed. Please try again.', UNCONFIRMED_CHANGE));
           else { Alert.alert('Postponed', 'Event moved to draft. Update the date and republish.'); onRefresh(); }
         },
       },
@@ -240,7 +240,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
         text: 'Archive', style: 'destructive',
         onPress: async () => {
           const res = await archiveEvent(event.id);
-          if (!res.ok) Alert.alert('Error', res.message ?? 'Failed');
+          if (!res.ok) Alert.alert('Error', errorCopy(res.message, 'The event could not be archived. Please try again.', UNCONFIRMED_CHANGE));
           else onRefresh();
         },
       },
@@ -250,7 +250,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
   async function handleToggleRsvp() {
     const isOpen = !event.rsvpClosed;
     const res = isOpen ? await closeRsvps(event.id) : await reopenRsvps(event.id);
-    if (!res.ok) Alert.alert('Error', res.message ?? 'Failed');
+    if (!res.ok) Alert.alert('Error', errorCopy(res.message, 'RSVPs could not be opened or closed. Please try again.', UNCONFIRMED_CHANGE));
     else onRefresh();
   }
 
@@ -267,7 +267,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
     setInviteSending(userId);
     const res = await inviteUserToEvent(event.id, userId);
     setInviteSending(null);
-    if (!res.ok) Alert.alert('Error', res.message ?? 'Could not send invite');
+    if (!res.ok) Alert.alert('Error', errorCopy(res.message, 'Could not send invite'));
     else setInvitedIds((prev) => new Set([...prev, userId]));
   }
 

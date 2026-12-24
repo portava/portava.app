@@ -7,7 +7,7 @@ import { usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey.ts';
 import { useMediaSurfaceActivity } from '../../../hooks/useMediaSurfaceActivity.ts';
 import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
 import { useTelegraphPalette } from '../theme/telegraphTheme.ts';
-import { draftSavedMessage, fetchRecapChoices, saveMessageAsMemoryDraft, type MemoryDraft, type RecapChoices, type RecapMode } from './memoryApi.ts';
+import { draftSavedMessage, fetchRecapChoices, saveMessageAsMemoryDraft, type MemoryDraft, type RecapChoices, type RecapMode } from './memoryApi.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 interface Props { threadId: string; planId?: string | null; mode: RecapMode }
 export function RecapCurationScreen(props: Props) {
@@ -38,7 +38,7 @@ function OwnedSelection({ threadId, planId, mode }: Props) {
     void fetchRecapChoices(threadId, mode, planId, { owner, signal: abort.signal, isCurrent: activity.isCurrent }).then(result => {
       if (abort.signal.aborted || !owner.isCurrent() || !activity.isCurrent()) return;
       if (result.ok) setChoices(result.data.choices ?? { mode, items: [], people: [], truncated: false });
-      else setError(result.message ?? 'Could not load this recap. Try again.');
+      else setError(errorCopy(result.message, 'Could not load this recap. Try again.'));
       setLoading(false);
     });
     return () => abort.abort();
@@ -54,7 +54,7 @@ function OwnedSelection({ threadId, planId, mode }: Props) {
       const result = await saveMessageAsMemoryDraft(selected, undefined, { owner, signal: controller.current?.signal, isCurrent: activity.isCurrent });
       if (!current()) return;
       if (result.ok) setSaved(prev => ({ ...prev, [selected]: result.data.draft }));
-      else setError(result.message ?? 'Could not create the draft. Try again.');
+      else setError(errorCopy(result.message, 'Could not create the draft. Try again.'));
     } finally { locked.current = false; if (current()) setBusy(false); }
   };
 

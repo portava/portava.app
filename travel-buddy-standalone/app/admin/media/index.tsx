@@ -43,7 +43,7 @@ import {
   Zap,
 } from 'lucide-react-native';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
-import { color, radius, space, type as t } from '../../../src/theme/tokens';
+import { color, radius, space, type as t } from '../../../src/theme/tokens'; import { staffErrorCopy } from '../../../src/lib/errorCopy';
 import {
   getMediaProcessingFailures,
   getMediaReported,
@@ -131,7 +131,7 @@ function ModerateSheet({
         reason: reason.trim() || undefined,
       });
       if (!res.ok) {
-        Alert.alert('Error', res.error);
+        Alert.alert('Error', staffErrorCopy(res.error, 'The decision was not saved.'));
         return;
       }
       onDone();
@@ -143,11 +143,11 @@ function ModerateSheet({
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <Pressable style={sc.backdrop} onPress={onClose} />
+      <Pressable accessible={false} style={sc.backdrop} onPress={onClose} />
       <View style={[sc.sheet, { paddingBottom: insets.bottom + space.md }]}>
         <View style={sc.sheetHeader}>
           <Text style={sc.sheetTitle} numberOfLines={1}>{title}</Text>
-          <Pressable onPress={onClose} hitSlop={10} style={sc.closeBtn}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={10} style={sc.closeBtn}>
             <X size={20} color={color.ink} />
           </Pressable>
         </View>
@@ -573,7 +573,7 @@ export default function AdminMediaScreen() {
     <View style={[sc.root, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={sc.header}>
-        <Pressable onPress={() => router.back()} hitSlop={12} style={sc.backBtn}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={12} style={sc.backBtn}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={sc.headerTitle}>Media Review</Text>

@@ -27,7 +27,7 @@ import {
   MESSAGE_REPORT_REASONS,
   type MessageReportReasonCode,
 } from '../../../services/messaging.ts';
-import { useMessageActionSheet, ON_DANGER } from './sheetStyles.ts'; import { KeyboardSafeScrollView } from '../../../components/ui/KeyboardSafeView.tsx';
+import { useMessageActionSheet, ON_DANGER } from './sheetStyles.ts'; import { KeyboardSafeScrollView } from '../../../components/ui/KeyboardSafeView.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../../lib/errorCopy.ts';
 
 export interface MessageReportSheetProps {
   visible: boolean;
@@ -65,12 +65,12 @@ export function MessageReportSheet({ visible, messageId, onClose, blockLabel, on
     const r = await reportMessage(messageId, reportReasonText(reason, detail), reason);
     setSending(false);
     if (r.ok) setSent(true);
-    else setError(r.message ?? 'Your report was not sent. Please try again.');
+    else setError(errorCopy(r.message, 'Your report was not sent. Please try again.', UNCONFIRMED_CHANGE));
   }
 
   return (
     <Modal visible animationType="slide" transparent onRequestClose={onClose}><KeyboardSafeScrollView>
-      <Pressable style={sheet.overlay} onPress={sending ? undefined : onClose} />
+      <Pressable accessible={false} style={sheet.overlay} onPress={sending ? undefined : onClose} />
       <View style={sheet.sheet} testID="telegraph-message-report">
         <View style={sheet.handle} />
         {sent ? (

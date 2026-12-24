@@ -216,7 +216,7 @@ export function SaveToCollectionSheet({
 
   const contents = (
       <KeyboardSafeScrollView style={{ justifyContent: 'flex-end' }}>
-      <Pressable style={s.backdrop} onPress={close} disabled={pending} />
+      <Pressable accessible={false} style={s.backdrop} onPress={close} disabled={pending} />
       <View style={s.sheet}>
         <View style={s.handle} />
 

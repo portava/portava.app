@@ -66,7 +66,7 @@ import { HighlightPrivacySheet } from '../features/highlights/HighlightPrivacySh
 // and no client (census H142/H143); these are the writer's callers.
 import { pinHighlight, unpinHighlight } from '../features/highlights/lifetimeApi.ts';
 import { EngagementUserListSheet } from './EngagementUserListSheet.tsx';
-import { UserIdentityLink } from './interaction/UserIdentityLink.tsx';
+import { UserIdentityLink } from './interaction/UserIdentityLink.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
 
 const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get('window');
 
@@ -337,10 +337,10 @@ export function HighlightViewer({
     const result = await archiveHighlight(id);
     setArchiving(false);
     if (!result.ok) {
-      Alert.alert('Could not archive', result.message ?? 'Please try again.');
+      Alert.alert('Could not archive', errorCopy(result.message, 'Please try again.'));
       return;
     }
-    dropCurrentFromViewer(id, ownerId); Alert.alert('Highlight archived', "It's off your rings and kept in Archived highlights.", [{ text: 'Undo', onPress: () => { void unarchiveHighlight(id).then((r) => { if (r.ok) { invalidateHighlightCache(ownerId); onDeleted?.(); } else { Alert.alert('Could not undo', r.message ?? 'You can restore it from Archived highlights.'); } }); } }, { text: 'OK', style: 'cancel' }]); // an archive left without a word, one icon from Delete: the owner's highlight just vanished (owner's iPhone, 2026-10-23, archived 11 s after it was opened)
+    dropCurrentFromViewer(id, ownerId); Alert.alert('Highlight archived', "It's off your rings and kept in Archived highlights.", [{ text: 'Undo', onPress: () => { void unarchiveHighlight(id).then((r) => { if (r.ok) { invalidateHighlightCache(ownerId); onDeleted?.(); } else { Alert.alert('Could not undo', errorCopy(r.message, 'You can restore it from Archived highlights.')); } }); } }, { text: 'OK', style: 'cancel' }]); // an archive left without a word, one icon from Delete: the owner's highlight just vanished (owner's iPhone, 2026-10-23, archived 11 s after it was opened)
   }
 
   function goNext() {
@@ -370,7 +370,7 @@ export function HighlightViewer({
             const result = await deleteHighlight(current.id);
             setDeleting(false);
             if (!result.ok) {
-              Alert.alert('Could not delete', result.message ?? 'Please try again.');
+              Alert.alert('Could not delete', errorCopy(result.message, 'Please try again.'));
               return;
             }
             dropCurrentFromViewer(current.id, ownerId);
@@ -401,7 +401,7 @@ export function HighlightViewer({
         currentlyPinned ? 'Could not unpin' : 'Could not pin',
         result.kind === 'not_available'
           ? 'Pinning isn\u2019t available on this version of Portava yet.'
-          : result.detail,
+          : errorCopy(result.detail, 'Please try again.'),
       );
       return;
     }
@@ -471,7 +471,7 @@ export function HighlightViewer({
     const send = async (reason: string) => {
       const r = await reportHighlight(id, reason);
       if (r.ok) Alert.alert('Reported', 'Thank you.');
-      else Alert.alert('Could not send report', r.message ?? 'Your report was not sent. Please try again.');
+      else Alert.alert('Could not send report', errorCopy(r.message, 'Your report was not sent. Please try again.', UNCONFIRMED_CHANGE));
     };
     Alert.alert('Report Highlight', 'Why are you reporting this?', [
       { text: 'Inappropriate', onPress: forThisAccount(() => send('inappropriate')) },

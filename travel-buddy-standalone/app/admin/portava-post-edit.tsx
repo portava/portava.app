@@ -29,7 +29,7 @@ import {
 import { router, useLocalSearchParams } from 'expo-router';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
 import { adminPatch } from '../../src/services/adminApi';
-import { icon } from '../../src/theme/tokens';
+import { icon } from '../../src/theme/tokens'; import { staffErrorCopy } from '../../src/lib/errorCopy';
 
 // ── Category definitions ───────────────────────────────────────────────────────
 
@@ -165,7 +165,7 @@ export default function PortavaPostEditScreen() {
     setSubmitting(false);
 
     if (!res.ok) {
-      Alert.alert(res.uncertain ? 'No reply yet' : 'Error', res.error);
+      Alert.alert(res.uncertain ? 'No reply yet' : 'Error', staffErrorCopy(res.error, 'The post was not saved.'));
       return;
     }
 
@@ -235,7 +235,7 @@ export default function PortavaPostEditScreen() {
           <View>
             <View style={s.scheduleRow}>
               <Text style={s.label}>Keep schedule</Text>
-              <Pressable
+              <Pressable accessibilityRole="switch" accessibilityLabel="Schedule for later" accessibilityState={{ checked: scheduleEnabled }}
                 style={[s.toggle, scheduleEnabled && s.toggleOn]}
                 onPress={() => setSchedule((v) => !v)}
               >

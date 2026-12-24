@@ -81,7 +81,7 @@ import {
   readCachedPlan,
   type CachedLayoverPlan,
 } from '../../src/lib/layoverPlanCache';
-import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
+import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 
 /**
  * The ONE sentence on this screen that is not the server's, and the one case
@@ -381,7 +381,7 @@ export default function LayoverDashboardScreen() {
       // `recs` with `recsError` null is a measured "nothing fits"; a non-null
       // `recsError` is the server's refusal and carries its sentence.
       setRecs(recRes.ok ? recRes.recommendations : []); lastMap.current = map; setRoutedMap(map);
-      setRecsError(recRes.ok ? null : recRes.message); setRecsLandside(recRes.ok ? recRes.landsideSuppression : null);
+      setRecsError(recRes.ok ? null : errorCopy(recRes.message, 'Suggestions could not be loaded.')); setRecsLandside(recRes.ok ? recRes.landsideSuppression : null);
     } catch {
       if (!current(version)) return;
       setRecsLoading(false);
@@ -743,7 +743,7 @@ export default function LayoverDashboardScreen() {
         <Text style={styles.centerText}>
           {gone
             ? 'It may have been removed, or it belongs to another account.'
-            : (loadFailure?.message ?? UNREACHABLE_COPY)}
+            : errorCopy(loadFailure?.message, UNREACHABLE_COPY)}
         </Text>{id ? <LayoverCrewLocationCard sessionId={id} timezone={plan?.airport.timezone ?? null} only={gone ? 'known' : 'mine'} /> : null}{/* when it cannot be loaded, */}
         {cached && cachedTruth && (
           <View style={styles.cachedDeadline} testID="layover-cached-deadline">
@@ -824,7 +824,7 @@ export default function LayoverDashboardScreen() {
 
       {/* Top bar */}
       <View style={[styles.topBar, { paddingTop: insets.top + space.sm }]}>
-        <Pressable style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
         <Text style={styles.topTitle}>Layover</Text>

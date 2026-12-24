@@ -102,11 +102,11 @@ function AddTimeModal({ visible, onClose, onAdd }: { visible: boolean; onClose: 
           <Text style={modal.title}>Add time</Text>
           <Text style={modal.sub}>Extend your session with your Buddy. Rate: same as booked.</Text>
           <View style={modal.stepper}>
-            <Pressable style={modal.stepBtn} onPress={() => setHours(h => Math.max(1, h - 1))}>
+            <Pressable accessibilityRole="button" accessibilityLabel="One hour less" style={modal.stepBtn} onPress={() => setHours(h => Math.max(1, h - 1))}>
               <Text style={modal.stepBtnText}>−</Text>
             </Pressable>
             <Text style={modal.stepVal}>{hours} hour{hours !== 1 ? 's' : ''}</Text>
-            <Pressable style={modal.stepBtn} onPress={() => setHours(h => Math.min(6, h + 1))}>
+            <Pressable accessibilityRole="button" accessibilityLabel="One hour more" style={modal.stepBtn} onPress={() => setHours(h => Math.min(6, h + 1))}>
               <Text style={modal.stepBtnText}>+</Text>
             </Pressable>
           </View>
@@ -418,7 +418,7 @@ export default function RentABuddyActive() {
     <View style={styles.page}>
       {/* Header — dark for immersive feel */}
       <View style={[styles.header, { paddingTop: insets.top + space.sm }]}><FrontStatusBar style="light" />
-        <Pressable
+        <Pressable accessibilityRole="button" accessibilityLabel="Back"
           style={({ pressed }) => [styles.backBtn, pressed && { opacity: layout.pressedOpacity }]}
           onPress={() => router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/' as any)}
         >

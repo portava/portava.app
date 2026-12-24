@@ -26,7 +26,7 @@ import {
   shouldRefreshNearestOnMovement,
 } from './discoveryCategoryTabNearest.ts';
 import { usePopularCities } from '../../hooks/usePopularCities.ts';
-import { POPULAR } from '../selectors/GlobalPlacePicker.tsx';
+import { POPULAR } from '../selectors/GlobalPlacePicker.tsx'; import { errorCopy } from '../../lib/errorCopy.ts';
 import type { Place } from '../../lib/location/placeTypes.ts';
 
 // ── Sort labels ───────────────────────────────────────────────────────────────
@@ -559,7 +559,7 @@ export function DiscoveryCategoryTab({
         return loadPage(1, currentFilters, true);
       }
       if (nextPage > 1) { setMoreRefused(true); return; }
-      setError(res.error);
+      setError(errorCopy(res.error, 'These places could not be loaded. Please try again.'));
       return;
     }
 

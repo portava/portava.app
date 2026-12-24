@@ -52,7 +52,7 @@ import { usePlanPicker } from '../PlanPickerController.tsx';
 import { useOptionalMapStore } from '../../stores/mapStore.tsx';
 import { TripWishlistPicker } from '../discovery/TripWishlistPicker.tsx';
 import type { AddToTripPayload } from '../discovery/TripWishlistPicker.tsx'; import { tripPlaceIds } from '../../lib/tripPlaceId.ts';
-import { ReportSheet } from '../ReportSheet.tsx';
+import { ReportSheet } from '../ReportSheet.tsx'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   type MapObject,
   type MapObjectKind,
@@ -455,7 +455,7 @@ function ActionRowInner({
   const handleJoin = useCallback(async () => {
     const res = await rsvpEvent(rawEntityId, 'going');
     if (!res.ok) {
-      Alert.alert('Could not RSVP', (res as any).message ?? 'Please try again.');
+      Alert.alert('Could not RSVP', errorCopy((res as any).message, 'Please try again.'));
     } else if ((res.data as any)?.status === 'waitlisted') {
       // Event is full — user was placed on the waitlist instead of confirmed.
       setRsvpState('waitlisted');

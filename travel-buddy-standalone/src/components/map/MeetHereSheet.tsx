@@ -29,7 +29,7 @@ import { closeThenRun } from '../../lib/deferredNavigate.ts';
 import { showAlert } from '../../lib/showAlert.ts'; import { READ_ANSWER_MS, answerWithin } from '../../lib/answerWithin.ts';
 import { useIsOnScreen } from '../../hooks/useIsOnScreen.ts';
 import { currentAccountKey } from '../../services/observedOwnerSnapshot.ts';
-import { NO_ANSWER, createMeetup, getMeetup, type MeetupVisibility } from '../../services/meetups.ts';
+import { NO_ANSWER, createMeetup, getMeetup, type MeetupVisibility } from '../../services/meetups.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   MEET_REFUSAL_TEXT,
   meetTripId,
@@ -247,7 +247,7 @@ export function MeetHereSheet({
     if (!res || !res.ok) {
       // Without an answer it may have been created, and another try would make a second one.
       const lost = !res || res.reason === NO_ANSWER;
-      const why = res?.message ?? 'Could not create the meeting point.';
+      const why = errorCopy(res?.message, 'Could not create the meeting point.');
       if (stillOpen) {
         sending.current = false;
         setError(lost ? `We don\u2019t know whether it was created. ${LOOK_FIRST}` : why);

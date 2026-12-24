@@ -10,7 +10,7 @@ import { ScrollView, Text, View } from "react-native";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { uuid } from "expo-modules-core";
 import { useSession } from "../../src/context/SessionContext";
-import { useFeatureFlags } from "../../src/context/FeatureFlagsContext";
+import { useFeatureFlags } from "../../src/context/FeatureFlagsContext"; import { errorCopy } from "../../src/lib/errorCopy.ts";
 import {
   Button,
   DeadlineButton,
@@ -108,7 +108,7 @@ function Panel({ assisted }: { assisted: boolean }) {
       setRows([]);
       setCards(null);
       setMessage(
-        err instanceof Error ? err.message : "Refresh to check the outcome.",
+        errorCopy(err, "Refresh to check the outcome."),
       );
     } finally {
       pending.current = false;

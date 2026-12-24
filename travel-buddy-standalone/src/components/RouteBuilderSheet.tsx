@@ -18,7 +18,7 @@ import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import { createRoutePlan, isStopNotInPlan, type CandidateStopInput, type RouteStyle, type FullRoutePlan } from '../services/routePlan.ts';
 import { showAlert } from '../lib/showAlert.ts';
 import { fetchTripPlan } from '../features/trips/planning/tripPlan.ts';
-import { GlobalPlacePicker } from './selectors/GlobalPlacePicker.tsx';
+import { GlobalPlacePicker } from './selectors/GlobalPlacePicker.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
 import type { Place } from '../lib/location/placeTypes.ts';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
@@ -255,11 +255,11 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
       }
     } catch (e: unknown) {
       if (isStopNotInPlan(e)) {
-        showAlert('Route not created', (e as Error).message);
+        showAlert('Route not created', errorCopy(e, 'A stop is no longer in the plan. Check the stops and try again.'));
         void dropStopsNotInPlan();
         return;
       }
-      showAlert('Error', e instanceof Error ? e.message : 'Failed to create route. Please try again.');
+      showAlert('Error', errorCopy(e, 'Failed to create route. Please try again.', UNCONFIRMED_CHANGE));
     } finally {
       setGenerating(false);
     }

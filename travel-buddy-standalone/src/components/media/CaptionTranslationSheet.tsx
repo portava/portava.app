@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Modal, ScrollView, Text, TextInput, Pressable, StyleSheet } from 'react-native';
 import type { CaptionSource } from '../../services/media/captions.ts';
-import { getCaptionTranslationStatus, requestCaptionTranslation, revokeCaptionTranslation, readCaptionTranslationDraft, publishCaptionTranslation, type CaptionTranslationStatus, type CaptionTranslationDraftDto, type CaptionTranslationPublishResponse } from '../../services/media/captionTranslation.ts';
+import { getCaptionTranslationStatus, requestCaptionTranslation, revokeCaptionTranslation, readCaptionTranslationDraft, publishCaptionTranslation, type CaptionTranslationStatus, type CaptionTranslationDraftDto, type CaptionTranslationPublishResponse } from '../../services/media/captionTranslation.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 export function CaptionTranslationSheet({ source, onClose, onPublished, onRevoked }: {
   source: CaptionSource;
@@ -73,7 +73,7 @@ export function CaptionTranslationSheet({ source, onClose, onPublished, onRevoke
     } catch (error) {
       if (current()) {
         setConsent(false); setStatus(null); clearDraft();
-        setMessage(action === 'publish' ? 'Publication could not be confirmed. Close and reopen to refresh the authoritative captions before retrying.' : error instanceof Error ? error.message : 'Translation action could not be confirmed. Reopen to refresh.');
+        setMessage(action === 'publish' ? 'Publication could not be confirmed. Close and reopen to refresh the authoritative captions before retrying.' : errorCopy(error, 'Translation action could not be confirmed. Reopen to refresh.'));
       }
     } finally { if (current()) { pending.current = false; setBusy(false); } }
   }

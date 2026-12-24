@@ -12,7 +12,7 @@ import { View, Text, TextInput, Pressable, ActivityIndicator, ScrollView } from 
 import { color, space } from '../../../theme/tokens.ts';
 import { ds } from '../shared/discoveryStyles.ts';
 import { proposeTrail, type ProposeResult, type Trail } from './trailsApi.ts';
-import { canonicalCheckCopy } from './trailModel.ts';
+import { canonicalCheckCopy } from './trailModel.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 interface Props {
   initialDestination?: string | null;
@@ -61,9 +61,9 @@ export function TrailCreateForm({ initialDestination = null, onCreated, propose 
           ) : null}
         </View>
       ) : result?.state === 'refused' ? (
-        <Text style={[ds.warn, { padding: space.lg }]} testID="trail-create-error">{result.detail}</Text>
+        <Text style={[ds.warn, { padding: space.lg }]} testID="trail-create-error">{errorCopy(result.detail, 'This Trail could not be started.')}</Text>
       ) : result?.state === 'unavailable' ? (
-        <Text style={[ds.warn, { padding: space.lg }]} testID="trail-create-error">Not started — {result.detail}. Try again.</Text>
+        <Text style={[ds.warn, { padding: space.lg }]} testID="trail-create-error">We could not confirm that this Trail was started. Look for it under Trails before you try again. {errorCopy(result.detail, '')}</Text>
       ) : null}
     </ScrollView>
   );

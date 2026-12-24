@@ -37,7 +37,7 @@ import {
 } from '../../src/services/memories';
 import { useMediaPicker } from '../../src/hooks/useMediaPicker.ts';
 import { GlobalPlacePicker } from '../../src/components/selectors/GlobalPlacePicker';
-import { placeToLocationFields } from '../../src/lib/location/locationPayload';
+import { placeToLocationFields } from '../../src/lib/location/locationPayload'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 import type { Place } from '../../src/lib/location/placeTypes'; import { MemoryTypePicker } from '../../src/features/memories/canonical/MemoryTypePicker.tsx'; import { occurrenceNameOfPick, type MemoryType } from '../../src/features/memories/canonical/memoryCanonical.ts'; // H40/H71; on this line so no cited line moves
 
 /** Same ceiling the detail screen's "add media" uses. */
@@ -154,7 +154,7 @@ export default function NewMemoryScreen() {
           !result.ok && result.kind === 'network_unreachable'
             ? "Couldn't reach Portava. Check your connection and try again."
             : !result.ok
-              ? result.message
+              ? errorCopy(result.message, 'The Memory was not saved. Try again.')
               : 'The Memory could not be confirmed. Try again.',
         );
         return;

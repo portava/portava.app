@@ -189,7 +189,7 @@ import { toTemporalObjects, offsetsEqual } from '../../src/features/map/time/tim
 import { buildTemporalView } from '../../src/features/map/time/temporalView.ts';
 import { useTemporalEntities } from '../../src/hooks/useTemporalEntities.ts';
 import type { DiscoveryMapViewProps } from '../../src/components/discovery/DiscoveryMapView.tsx';
-import { useFeatureFlags } from '../../src/context/FeatureFlagsContext.tsx'; import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx';
+import { useFeatureFlags } from '../../src/context/FeatureFlagsContext.tsx'; import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 
 // ── Lazy-load native map component only on native ─────────────────────────────
 // This avoids importing MapLibre on web where it would crash.
@@ -417,7 +417,7 @@ async function joinMapObject(
   const res = await rsvpEvent(rawObjectId(obj.id), 'going');
   if (!telemetryOwner.isCurrent()) return;
   if (!res.ok) {
-    Alert.alert('Could not RSVP', (res as { message?: string }).message ?? 'Please try again.');
+    Alert.alert('Could not RSVP', errorCopy((res as { message?: string }).message, 'Please try again.'));
     return;
   }
   const data = res.data as { status?: string; position?: number } | null;
@@ -515,7 +515,7 @@ async function followMapObject(obj: MapObject): Promise<void> {
   if (!userId) return;
   const res = await followUser(userId);
   if (!res.ok) {
-    Alert.alert('Could not follow', res.message ?? 'Please try again.');
+    Alert.alert('Could not follow', errorCopy(res.message, 'Please try again.'));
     return;
   }
   // A private account answers a follow with a REQUEST, not a follow. Saying
@@ -544,7 +544,7 @@ function blockMapObject(obj: MapObject): void {
       onPress: forThisAccount(() => {
         void (async () => {
           const res = await blockUser(userId);
-          if (!res.ok) Alert.alert('Could not block', res.error ?? 'Please try again.');
+          if (!res.ok) Alert.alert('Could not block', errorCopy(res.error, 'Please try again.'));
         })();
       }),
     },
@@ -991,13 +991,13 @@ function FullScreenMapScreenInner() {
         setPassportEntities(buildPassportEntities(res.data.markers));
         setPassportError(null);
       } else {
-        setPassportError(res.message ?? 'Could not load your stamps');
+        setPassportError(errorCopy(res.message, 'Could not load your stamps'));
       }
     }).catch((e: unknown) => {
       clearTimeout(loadingTimer);
       if (cancelled) return;
       setPassportLoading(false);
-      setPassportError(e instanceof Error ? e.message : 'Network error');
+      setPassportError(errorCopy(e, 'Could not load your stamps'));
     });
     return () => {
       cancelled = true;
@@ -1281,7 +1281,7 @@ function FullScreenMapScreenInner() {
       placesFetchedRef.current = true;
       setPlaces([]); setPlacesPartial(false); // clear any stale pins so the error card is visible
       setPlacesLoading(false);
-      setPlacesError(e instanceof Error ? e.message : 'Network error');
+      setPlacesError(errorCopy(e, 'Could not load nearby places'));
     });
 
     return () => { cancelled = true; };
@@ -2850,7 +2850,7 @@ function FullScreenMapScreenInner() {
               <Text style={s.filterLabelText} numberOfLines={1}>
                 Showing: {compassQuery}
               </Text>
-              <Pressable
+              <Pressable accessibilityRole="button" accessibilityLabel="Clear"
                 style={s.filterClearBtn}
                 onPress={handleCompassClear}
                 hitSlop={8}

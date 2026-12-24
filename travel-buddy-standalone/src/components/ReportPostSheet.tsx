@@ -68,7 +68,7 @@ export function ReportPostSheet({
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={handleClose}>
       <KeyboardSafeScrollView style={rps.overlay}>
-        <Pressable testID="report-post-backdrop" style={StyleSheet.absoluteFill} onPress={handleClose} />
+        <Pressable accessible={false} testID="report-post-backdrop" style={StyleSheet.absoluteFill} onPress={handleClose} />
         <View style={rps.sheet}>
           <View style={rps.handle} />
           {done ? (
@@ -81,7 +81,7 @@ export function ReportPostSheet({
             <>
               <View style={rps.header}>
                 <Text style={rps.title}>Report post</Text>
-                <Pressable testID="report-post-close" onPress={handleClose} hitSlop={8}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Close" testID="report-post-close" onPress={handleClose} hitSlop={8}>
                   <X size={20} color={color.ink} />
                 </Pressable>
               </View>

@@ -350,7 +350,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={handleClose}>
       <KeyboardSafeScrollView style={{ justifyContent: 'flex-end' }}>
-      <Pressable style={StyleSheet.absoluteFill} onPress={handleClose} />
+      <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={handleClose} />
       <View style={s.sheet}>
         <View style={s.handle} />
 

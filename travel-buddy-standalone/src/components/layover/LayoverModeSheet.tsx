@@ -18,7 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GlobalTimePicker } from '../selectors/GlobalTimePicker.tsx';
 import { GlobalCalendarPicker } from '../selectors/GlobalCalendarPicker.tsx';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
-import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx'; import { BAGGAGE_MODE_COPY, BAGGAGE_MODE_ORDER, conservativeCheckedBags, creationNoteParam } from './layoverConstraintFacts.ts';
+import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx'; import { BAGGAGE_MODE_COPY, BAGGAGE_MODE_ORDER, conservativeCheckedBags, creationNoteParam } from './layoverConstraintFacts.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   createLayoverSession,
   searchAirports,
@@ -143,7 +143,7 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
       setSearching(false);
       if (!found.ok) {
         setResults([]);
-        setSearchProblem(found.message);
+        setSearchProblem(errorCopy(found.message, 'Airports could not be searched right now. Please try again.'));
       } else if (!found.featureEnabled) {
         setResults([]);
         setSearchProblem('Layover Mode is not yet enabled. Check back soon!');
@@ -235,7 +235,7 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
         // `feature_disabled` ("Airport / Layover Mode is not yet enabled") used
         // to be matched against a thrown string that could never contain its
         // code. The server owns the wording, so there is no second copy here.
-        setError(result.message);
+        setError(errorCopy(result.message, 'Could not start your layover. Please try again.'));
         return;
       }
       onClose();

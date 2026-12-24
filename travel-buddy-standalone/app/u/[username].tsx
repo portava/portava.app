@@ -93,7 +93,7 @@ function FriendButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
     setBusy(true);
     try {
       const res = await action();
-      if (!res?.ok) Alert.alert('Could not update friendship', res?.message ?? 'Please try again.');
+      if (!res?.ok) Alert.alert('Could not update friendship', errorCopy(res?.message, 'Please try again.'));
       else if ((res.data as any)?.autoAccepted) Alert.alert("You're now friends", 'They had already sent you a request, so you are now connected.');
     } catch { Alert.alert('Could not update friendship', 'Please try again.'); }
     finally { setBusy(false); }
@@ -264,7 +264,7 @@ function MessageButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
                     setSent(true);
                     setShowComposer(false);
                   } else {
-                    Alert.alert('Error', res.message ?? 'Could not send request');
+                    Alert.alert('Error', errorCopy(res.message, 'Could not send request'));
                   }
                 }}
               >
@@ -611,7 +611,7 @@ function PublicPassportScreenNative() {
     if (res.ok) {
       setRequestSent(true);
     } else {
-      Alert.alert('Could not send request', res.message ?? 'Please try again.');
+      Alert.alert('Could not send request', errorCopy(res.message, 'Please try again.'));
     }
   }, [previewProfile?.id, privateProfileId, social?.id, followRequestBusy, requestSent, friendRequestPending]);
 

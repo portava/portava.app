@@ -33,7 +33,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { color, space, type as typeTokens } from '../theme/tokens.ts';
 import { useSession } from '../context/SessionContext.tsx';
 import { getMyProfile, updateMyProfile } from '../services/profile.ts';
-import { DatePickerField } from './DatePickerField';
+import { DatePickerField } from './DatePickerField'; import { errorCopy } from '../lib/errorCopy.ts';
 
 /** Calculate full years from a YYYY-MM-DD string. Returns null if unparseable. */
 function computeAge(dob: string | null | undefined): number | null {
@@ -259,7 +259,7 @@ function AgeGateScreen({ onVerified }: { onVerified: () => void }) {
       const msg =
         res.errorKind === 'forbidden'
           ? 'You must be at least 18 years old to use this app.'
-          : (res as any).message ?? 'Could not save your date of birth. Please try again.';
+          : errorCopy((res as any).message, 'Could not save your date of birth. Please try again.');
       setDobError(msg);
       return;
     }

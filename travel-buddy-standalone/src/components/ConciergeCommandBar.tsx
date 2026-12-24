@@ -17,7 +17,7 @@ import { NavigationRouteContext } from '@react-navigation/native';
 import { singleQueryText } from '../lib/routeParams.ts';
 import { Zap, Send, ChevronDown, ChevronUp, Sparkles, CheckCircle } from 'lucide-react-native';
 import { color, space, radius, type as t, icon, avatar, dot} from '../theme/tokens.ts';
-import { sendConciergeCommand, confirmCommandAction, declineCommandAction } from '../services/intelligence.ts';
+import { sendConciergeCommand, confirmCommandAction, declineCommandAction } from '../services/intelligence.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 const PROMPT_CHIPS = [
   'Plan tonight',
@@ -96,7 +96,7 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
     setLoading(false);
 
     if (!res.ok || !res.data) {
-      setError(res.error ?? 'Telegraph is unavailable. Please try again.');
+      setError(errorCopy(res.error, 'Telegraph is unavailable. Please try again.'));
       return;
     }
     setResponse(res.data);
@@ -138,7 +138,7 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
     const res = await confirmCommandAction(commandId, action.id);
     setConfirming(false);
     if (res.ok) {
-      Alert.alert('Done', res.data?.message ?? `${action.label} confirmed.`);
+      Alert.alert('Done', errorCopy(res.data?.message, `${action.label} confirmed.`));
     } else {
       Alert.alert('Error', 'Could not complete that action. You may not have permission.');
     }

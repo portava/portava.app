@@ -49,7 +49,7 @@ import {
   type CommitmentType, type CommitmentFlexibility, type StructureEntryResult,
 } from './tripStructureEntries.ts';
 import type { CommitmentInput } from './tripStructurePayloads.ts';
-import { getTrip } from '../../../services/trips.ts';
+import { getTrip } from '../../../services/trips.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 /** The trip's dates, as `services/trips.ts#getTrip` returns them. */
 export interface TripDates { startDate: string | null; endDate: string | null }
@@ -422,7 +422,7 @@ function StopRow({ stop, send, ticked, busy, onTick, onFix }: {
         <Text style={[s.body, { color: color.signalStrong }]} testID={`itinerary-stop-refused-${i}`}>Not added — {send.result.detail}</Text>
       ) : send?.result.state === 'unavailable' ? (
         <Text style={[s.body, { color: color.signalStrong }]} testID={`itinerary-stop-unavailable-${i}`}>
-          Couldn’t reach the trip — {send.result.detail}. Nothing was added for this one; “Try again” sends the same stop once more.
+          Couldn’t reach the trip. Nothing was added for this one; “Try again” sends the same stop once more. {errorCopy(send.result.detail, '')}
         </Text>
       ) : null}
     </View>

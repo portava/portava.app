@@ -138,5 +138,5 @@ export function readApp(sources: Map<string, string>) {
     const made = look(source, n.text, n);
     return made && typeof made !== 'string' && draws(made.node) && !upwards(n).includes(made.node) ? made : null;
   }
-  return { load, exported, kindOf, draws, drawnByName };
+  return { load, look, exported, kindOf, draws, drawnByName, resolve: (file: string, spec: string) => (spec.startsWith('.') ? find(join(dirname(file), spec)) : spec.startsWith('@/') ? find(spec.slice(2)) : null) };
 }

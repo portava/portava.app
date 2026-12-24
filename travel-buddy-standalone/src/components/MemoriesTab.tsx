@@ -31,7 +31,7 @@ import type { TripRow } from '../services/trips.ts';
 import { groupMemoriesByTrip, groupMemoriesByPlace } from './passport/memoryViews.ts';
 import { MemoriesMapView } from './passport/MemoriesMapView';
 import { OwnMemoryAlbums } from '../features/memories/social/OwnMemoryAlbums.tsx';
-import { MemoryPeopleView } from './passport/MemoryPeopleView.tsx';
+import { MemoryPeopleView } from './passport/MemoryPeopleView.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
 
 const CATEGORIES = [
   { key: 'city', label: '🏙 City' },
@@ -246,7 +246,7 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
         const uploadMsg =
           up.errorKind === 'rate_limited' ? 'Too many uploads — please wait a moment and try again.' :
           up.errorKind === 'invalid_payload' ? "This file couldn't be read — try a different photo." :
-          (up.message ?? 'Photo upload failed. You can save without a photo or try again.');
+          errorCopy(up.message, 'Photo upload failed. You can save without a photo or try again.');
         setUploadError(uploadMsg);
         setSaving(false);
         return;
@@ -265,7 +265,7 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
 
     const res = await updatePassportMemory(memory.id, patch);
     setSaving(false);
-    if (!res.ok) { setError(res.message); return; }
+    if (!res.ok) { setError(errorCopy(res.message, 'Your changes were not saved. Please try again.', UNCONFIRMED_CHANGE)); return; }
     onSaved(memory.id, patch);
     onClose();
   }
@@ -630,7 +630,7 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
         const uploadMsg =
           up.errorKind === 'rate_limited' ? 'Too many uploads — please wait a moment and try again.' :
           up.errorKind === 'invalid_payload' ? "This file couldn't be read — try a different photo." :
-          (up.message ?? 'Upload failed. You can save without media or try again.');
+          errorCopy(up.message, 'Upload failed. You can save without media or try again.');
         setUploadError(uploadMsg);
         setSaving(false);
         return;
@@ -649,7 +649,7 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
       mediaType: photoUrl ? (mediaType ?? 'image') : undefined,
     });
     setSaving(false);
-    if (!res.ok) { setError(res.message); return; }
+    if (!res.ok) { setError(errorCopy(res.message, 'The memory was not saved. Please try again.', UNCONFIRMED_CHANGE)); return; }
     onCreated(res.data);
     resetForm();
     onClose();

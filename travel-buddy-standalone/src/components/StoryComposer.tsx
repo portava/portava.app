@@ -30,7 +30,7 @@ import { KeyboardSafeView } from './ui/KeyboardSafeView.tsx';
 import type { StoryVisibility } from '../services/stories.ts';
 import { listMyTrips, type TripRow } from '../services/trips.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
-import { cancelStoryPublication, confirmStoryPublication, createStory, uploadStoryMedia, type CreateStoryInput, type Story } from '../services/stories.ts';
+import { cancelStoryPublication, confirmStoryPublication, createStory, uploadStoryMedia, type CreateStoryInput, type Story } from '../services/stories.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
 import {
   fetchStoryRetentionPolicy,
   composerRetentionLine,
@@ -349,7 +349,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
           { recording, maxVideoDurationSeconds: mediaComposer.policy.videoMaxDuration ?? 60 }, recording.session.owner);
         if (!current() || !session.isCurrent()) return;
         if (!receipt.ok || !receipt.captureAccepted || !recording.session.owner.isCurrent()) {
-          Alert.alert('Recording upload not confirmed', receipt.message ?? 'Try again or turn off the recording stamp.'); return;
+          Alert.alert('Recording upload not confirmed', errorCopy(receipt.message, 'Try again or turn off the recording stamp.')); return;
         }
         uploaded = receipt.url;
       } else uploaded = await uploadStoryMedia(mediaUri, mediaType, session);
@@ -382,7 +382,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
         await journal.clear(item);
         if (!current()) return;
         setPending(null);
-        Alert.alert('Could not post story', result.message ?? 'Please try again.');
+        Alert.alert('Could not post story', errorCopy(result.message, 'Please try again.', UNCONFIRMED_CHANGE));
       } else if (result.notSent) Alert.alert('Couldn’t finish sharing', 'Check your connection and try again.');
     } catch {
       if (current()) Alert.alert('Couldn’t verify story progress', 'Try again when your device storage and connection are available.');

@@ -7,7 +7,7 @@ import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../
 import { readDeletionReport, type ReportResult } from '../../src/services/adminDeletionReport.ts';
 import { DeletionReceipts } from '../../src/components/admin/DeletionReceipts';
 import { useSession } from '../../src/context/SessionContext';
-import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
+import { useRequireAdmin } from '../../src/hooks/useRequireAdmin'; import { staffErrorCopy } from '../../src/lib/errorCopy.ts';
 import {
   executeDeletionRequest,
   recoverDeletionRequest,
@@ -80,7 +80,7 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
     const r = await listDeletionRequests({ owner, isCurrent: () => current(version) });
     if (!current(version)) return;
     setRefreshing(false);
-    setData(r.ok ? { state: 'ready', rows: r.data, switchedOff: r.switchedOff } : { state: 'error', message: r.error });
+    setData(r.ok ? { state: 'ready', rows: r.data, switchedOff: r.switchedOff } : { state: 'error', message: staffErrorCopy(r.error, 'The requests could not be loaded.') });
   }, [owner, current]);
 
   usePrivateFocusEffect(useCallback(() => {
@@ -156,7 +156,7 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
           await load();
           if (!current(version + 1)) return;
         }
-        setActionError({ id: row.id, message: r.error, uncertain: !!r.uncertain, warnings: [...new Set(r.warnings)] });
+        setActionError({ id: row.id, message: staffErrorCopy(r.error, 'This was not done.'), uncertain: !!r.uncertain, warnings: [...new Set(r.warnings)] });
         return;
       }
       if (action !== 'recover') setFinished(old => old + 1);

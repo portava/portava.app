@@ -16,7 +16,7 @@ import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts';
 import { useHostAlert } from '../../../components/circle/hostAlert.tsx';
 import { NEED_HELP_EMERGENCY } from '../../../components/circle/needHelpCopy.ts';
 import { alreadyThere } from '../kinds/otherShares.ts';
-import { postQuickState, type CoordinationResult, type SentState } from './coordinationApi.ts';
+import { postQuickState, type CoordinationResult, type SentState } from './coordinationApi.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 const TITLE = 'Request for help';
 const SENT = 'Your request for help was sent to the conversation. If you don’t hear back soon, contact someone you trust directly.';
@@ -60,7 +60,7 @@ export function useHelpRequest(threadId: string, isCovered: () => boolean, onUnc
     const sent = !result.ok ? null : result.data.idempotentReplay
       ? `Your request for help was already in the conversation. ${alreadyThere(result.data.createdAt, '“Need help”')}` : SENT;
     const [here, elsewhere] = sent ? [sent, sent] : unconfirmed ? [UNCONFIRMED, UNCONFIRMED] : [
-      `${(!result.ok && result.message) || 'Your request for help was not sent.'}\n\nYou can also contact someone you trust directly.`,
+      `${errorCopy(!result.ok && result.message, 'Your request for help was not sent.')}\n\nYou can also contact someone you trust directly.`,
       'Your request for help was not sent. Go back to the conversation to try again, or contact someone you trust directly.',
     ];
     const shown = showFailure({ title: TITLE, body: `${here}\n\n${NEED_HELP_EMERGENCY}`, retry: false });

@@ -10,7 +10,7 @@ import {
 import { MapPin, CheckCircle2, Clock, Navigation, Info } from 'lucide-react-native';
 import { getCurrentGps } from '../../services/location.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
-import { checkIn, type GeofenceData, type AttendanceStatus } from '../../services/geofence.ts';
+import { checkIn, type GeofenceData, type AttendanceStatus } from '../../services/geofence.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 // ── Status display ─────────────────────────────────────────────────────────────
 
@@ -66,18 +66,18 @@ export function PlanCheckInView({
         const newStatus = result.status as AttendanceStatus;
         setLocalStatus(newStatus);
         onStatusChange?.(newStatus);
-        showAlert('Checked in!', result.message);
+        showAlert('Checked in!', errorCopy(result.message, 'You are checked in.'));
       } else {
         showAlert(
           result.reason === 'outside_radius' ? 'Not close enough' :
           result.reason === 'window_not_open' ? 'Too early' :
           result.reason === 'window_closed'   ? 'Check-in closed' :
           result.reason === 'suspicious_gps'  ? 'Location issue' : 'Check-in failed',
-          result.message,
+          errorCopy(result.message, 'You are not checked in. Please try again.'),
         );
       }
     } catch (e: any) {
-      showAlert('Error', e.message ?? 'Check-in failed');
+      showAlert('Error', errorCopy(e, 'Check-in failed'));
     } finally {
       setLoading(false);
     }

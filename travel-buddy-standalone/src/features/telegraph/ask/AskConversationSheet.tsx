@@ -87,7 +87,7 @@ export function AskConversationSheet({ visible, threadId, onClose, onOpenMessage
 
   return (
     <Modal visible animationType="slide" transparent onRequestClose={onClose}><KeyboardSafeScrollView>
-      <Pressable style={sheet.overlay} onPress={onClose} />
+      <Pressable accessible={false} style={sheet.overlay} onPress={onClose} />
       <View style={sheet.sheet} testID="telegraph-ask-sheet">
         <View style={sheet.handle} />
         <Text style={sheet.title}>Ask this conversation</Text>
