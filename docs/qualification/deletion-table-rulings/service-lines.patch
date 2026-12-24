@@ -1,0 +1,261 @@
+diff --git a/artifacts/api-server/src/lib/deletion/proposals/chats.ts b/artifacts/api-server/src/lib/deletion/proposals/chats.ts
+index 9dcc73a43..3e7509a16 100644
+--- a/artifacts/api-server/src/lib/deletion/proposals/chats.ts
++++ b/artifacts/api-server/src/lib/deletion/proposals/chats.ts
+@@ -86,7 +86,6 @@ export const chats: GroupProposals = { group: {
+     holds: 'Which photos and videos were copied so that they could be forwarded.',
+     why: 'It only keeps track of the copies you forwarded. They go with your messages, and so does this.',
+     evidence: "measured: forwarder_id left, it has no key; source_message_id unnamed: a row of somebody else who forwarded a photo of this person only loses that link. Written at src/migrations/4016_telegraph_attachment_forwards.sql:76. The names of the copied files begin with the forwarder's id (src/services/telegraph/forwardAttachments.ts:55). Once an hour a job removes the files of every copy whose message is gone, and then the row (src/services/telegraph/forwardAttachments.ts:103, src/lib/telegraphForwardMediaSweep.ts:18). The step takes only finished copies: their message names the files, and the deletion removes those together with the messages (src/services/accountDeletion/AccountDeletionService.ts:814, src/services/accountDeletion/accountFiles.ts:171). When several photos were forwarded at once and the message is taken back, its text is emptied, and with it the names of the files (src/routes/groupChat.ts:616, src/migrations/4022_telegraph_receipt_and_window_compatibility.sql:135). For an unfinished copy this row is the only list of its files, so the job has to remove those first. src/lib/deletion/leftoverIds.ts:85.",
+-    needs: 'Once a message with several photos is taken back, only this row still names its copies. Another branch clears the folders of a person at the end of the deletion (claude/rc-erasure-files-and-writes) and finds them there. So that branch comes first, and then the lines in service-lines.patch.',
+     doubt: 'An unfinished copy keeps the name until that job has run, normally for an hour or two, and longer if the job stands still.',
+   },
+   {
+diff --git a/artifacts/api-server/src/lib/deletion/proposals/gatherings.ts b/artifacts/api-server/src/lib/deletion/proposals/gatherings.ts
+index 0f17d11d2..2437fb1b9 100644
+--- a/artifacts/api-server/src/lib/deletion/proposals/gatherings.ts
++++ b/artifacts/api-server/src/lib/deletion/proposals/gatherings.ts
+@@ -28,7 +28,6 @@ export const gatherings: GroupProposals = { group: {
+     why: 'A circle with nobody else in it goes. Of one with members only its name stays, without yours.',
+     evidence: "measured: owner_id unnamed, but name, description, photo, city and audience stay; nothing in the server or the app writes it, it is only read (src/routes/events.ts:8041, src/lib/inputAssistance/searchCandidates.ts:1772, src/routes/hashtags.ts:699); an uploaded photo carries its owner's number in the address (src/services/accountDeletion/accountFiles.ts:22). The audience is emptied, too, so that no list offers a circle that nobody can open. Ruling CIR-1 keeps it for the members, rule 3 lets it go when nobody else is in it.",
+     others: 'The members lose the circle in any case. They are stored under its owner and go with the owner, so nobody can open what stays.',
+-    needs: 'The file has to go from the storage as well. Another branch clears the folders of a person at the end of the deletion (claude/rc-erasure-files-and-writes) and finds the picture as soon as this step has emptied the column. So that branch comes first, and then the lines in service-lines.patch.',
+     doubt: "The ruling of 23 August 2026 says that members keep the circle. It cannot do that today: members are stored under the owner's number (src/routes/locateFriends.ts:172) and go with the owner. What stays is a name that nobody can open, and it may be the person's own. Letting every circle go with its owner would take nothing more from anybody and leave nothing behind. That is for the owner to say. Its photo is in no list of files that go with the account (src/test/helpers/accountFileColumns.ts:94), so the file has to be collected before these steps run.",
+   },
+   {
+@@ -65,7 +64,6 @@ export const gatherings: GroupProposals = { group: {
+     why: 'An event nobody else takes part in goes. One with guests stays for them, without your name and without a cover photo of yours.',
+     evidence: "measured: host_id unnamed by its key, so it needs no step; all texts stay; circle_id left: it is the number of a circle's owner, also on an event of somebody else (src/routes/events.ts:8047). Written at src/routes/events.ts:983, 2292, 2794. The address of an uploaded cover begins with the uploader's number (events.ts:870, src/services/accountDeletion/accountFiles.ts:22), so the step empties every cover that holds it, also one that the person put on somebody else's event as a co-host (events.ts:2796). A cover of a co-host, and one that the app drew (src/lib/visuals/service.ts:579), stay. Nobody else means: no answer, seat in the queue, request, role, text, photo, review or report of another person, and nobody else in its chat. An invitation nobody answered does not count, because it goes with the host who sent it, and neither does a bookmark or a reminder. Emptying circle_id opens an event to nobody: the readers that ask for a circle refuse an empty one (src/lib/eventViewAccess.ts:87), the schema knows only public, friends_only and invite_only, and the one reader that wants it empty takes public events only (src/migrations/4294_trip_reusable_events.sql:18). Rulings EVE-1 and MOD-15, rule 3, src/lib/deletion/leftoverIds.ts:196.",
+     others: 'Guests keep the event without its host. Whoever saved an event that goes, or set a reminder for it, loses that. A post, a memory or a trip plan that names it loses the link, and a vote of a trip group about it goes. An event of somebody else loses its cover if this person had uploaded it.',
+-    needs: 'The file has to go from the storage as well. Another branch clears the folders of a person at the end of the deletion (claude/rc-erasure-files-and-writes) and finds the picture as soon as this step has emptied the column. So that branch comes first, and then the lines in service-lines.patch.',
+     doubt: "1. Whoever has a role or has answered can still open such an event (src/lib/eventViewAccess.ts:78), and it is offered to nobody new (src/routes/events.ts:776). 2. An event that is still to come stays open, and only our team can call it off then (src/routes/events.ts:2909, 5043). Whether it is called off when the host leaves is a question for the owner. 3. Whether the cover goes is an open question of the owner (TRI-13). A cover that was restored once does not carry the person's number, and no step finds it. 4. Title, description, exact place, ticket link and safety notes stay as the host wrote them. They can hold a home address or a phone number. 5. A report whose author has already left names nobody, so it does not keep the event. 6. The chat of an event that goes stays behind, with the title of the event and nobody in it.",
+   },
+   {
+diff --git a/artifacts/api-server/src/lib/deletion/proposals/knowledge.ts b/artifacts/api-server/src/lib/deletion/proposals/knowledge.ts
+index 51f9f6cf4..20a65ef57 100644
+--- a/artifacts/api-server/src/lib/deletion/proposals/knowledge.ts
++++ b/artifacts/api-server/src/lib/deletion/proposals/knowledge.ts
+@@ -39,7 +39,6 @@ export const knowledge: GroupProposals = { group: {
+     holds: 'Places in Discovery, some of them added by members with text and photos.',
+     why: 'A place you shared stays for other travellers, without your name. The photos you uploaded go.',
+     evidence: 'measured: submitted_by is emptied by the database. Description, tip and tag stay, and by the code so do the stars and the photos. A member writes them at src/routes/discovery.ts:3317-3343, in the app under "Share a Place" (travel-buddy-standalone/src/components/discovery/SubmitPlaceSheet.tsx:146). The address of an upload begins with the number of the account (src/routes/posts.ts:231), so today the number stays in photos. No route gives the photos out again (the list of shared places passes on another picture, src/routes/discovery.ts:3078), so nobody misses them. Places that came from the map have no member in them (src/routes/wishlist.ts:51). The place stays: ruling 2, PLA-5, and if it went, what other people saved would go with it (keys of saved_places and discovery_place_saves). The photos go: ruling 1, and the public policy says so (PRO-1, PRO-2).',
+-    needs: 'The files have to go from the storage as well. Another branch clears the folders of a person at the end of the deletion (claude/rc-erasure-files-and-writes) and finds the photos as soon as this step has emptied the column. So that branch comes first, and then the lines in service-lines.patch. Its list says that no request of a person writes these photos, and that is wrong (src/test/helpers/accountFileColumns.ts:101).',
+     doubt: 'The app offers such a place as a "Hidden Gem" too (travel-buddy-standalone/src/components/discovery/SubmitPlaceSheet.tsx:35), and the public policy says that Hidden Gems contributions go with the account (PRO-1, PRO-2). The other kind of hidden gem does go today (PLA-2). One rule for both would be clearer, and only the owner can give it. The description, the tip and the stars are the words and the opinion of the person and can say something about them.',
+   },
+   {
+diff --git a/artifacts/api-server/src/lib/deletion/proposals/own.ts b/artifacts/api-server/src/lib/deletion/proposals/own.ts
+index d2363642d..c494a4558 100644
+--- a/artifacts/api-server/src/lib/deletion/proposals/own.ts
++++ b/artifacts/api-server/src/lib/deletion/proposals/own.ts
+@@ -83,9 +83,8 @@ export const own: GroupProposals = { group: {
+     steps: [],
+     holds: 'Pictures and videos somebody asked the app to draw, with their own wording.',
+     why: 'The request and the draft are yours alone. They go as soon as the draft and the copy at the outside service are removed.',
+-    evidence: 'measured: owner_user_id left, it has no key. Written by media_generation_reserve (src/migrations/4025_higgsfield_generation_jobs.sql:67), changed at src/lib/media/generation/service.ts:110. provider_input holds the wording until the job is finished, and storage_path begins with the number of the person. Drafts end after 7 days (src/lib/media/generation/service.ts:26), but the row stays for good. It is the only link to the private file and to the copy at the outside service, so no step may take it before both are gone. Ruling 1.',
++    evidence: 'measured: owner_user_id left, it has no key. Written by media_generation_reserve (src/migrations/4025_higgsfield_generation_jobs.sql:67), changed at src/lib/media/generation/service.ts:110. provider_input holds the wording until the job is finished, and storage_path begins with the number of the person. Drafts end after 7 days (src/lib/media/generation/service.ts:26), but the row stays for good. It is the only link to the private file and to the copy at the outside service, so nothing may take it before both are gone. The deletion does it: erase_generated_media removes the file, the copy at the outside service and then the row, and stops while one of them is not confirmed (src/services/accountDeletion/generatedMedia.ts). Ruling 1.',
+     lawyer: 'Whether the outside picture service has to confirm that its copy of the request and of the result was deleted.',
+-    needs: 'A step in the deletion that removes the file, the copy at the outside service and then the row, and stops while one of them is not confirmed. The branch claude/rc-erasure-files-and-writes has built it (erase_generated_media). Once that branch is joined, nothing is missing here.',
+   },
+   {
+     table: 'media_stamp_reactions', fate: 'remove',
+diff --git a/artifacts/api-server/src/lib/deletion/proposals/trips.ts b/artifacts/api-server/src/lib/deletion/proposals/trips.ts
+index 68c47c79b..655d3905b 100644
+--- a/artifacts/api-server/src/lib/deletion/proposals/trips.ts
++++ b/artifacts/api-server/src/lib/deletion/proposals/trips.ts
+@@ -233,7 +233,6 @@ export const trips: GroupProposals = { group: {
+     why: 'A trip that others are on, or left something on, stays for them, without your name and your cover photo. A trip that is only yours goes with everything in it.',
+     evidence: "measured: owner_id unnamed and everything else stays, also when nobody else was ever on the trip. Written at src/routes/trips.ts:381 and by trip_kernel_execute (CREATE_TRIP). Rulings TRI-1, TRI-4, TRI-13. The list of the first step comes from the keys to trips(id): it names every table where somebody else wrote, booked, saved or checked in something that would go with the trip, also somebody who is no longer on it. Where 'by' is the row's own number, any row counts: a chat and the two Buddy tables refuse the delete; a post that is left carries comments of others (src/migrations/2141_post_tombstones.sql:14) and would go with the trip; a report needs its trip; and a shared moment that hangs only on the trip may not lose it (shared_moments_check), so the whole deletion would stop. An appeal of somebody who was removed asks for their place on this trip (src/routes/appeals.ts:592), and that person has no row among the members any more. People who pay for a Trail need not be the ones who come along (src/migrations/4275_trail_review_parties.sql:88). Left out on purpose, because they are only traces, settings or requests that nobody can answer any more: logs, receipts, briefs, reminders, free days, presence, suggestions, links and requests to join. With the trip go its plans, stages, rides, groups, lists, notes, documents, budget, bookings with history, saved places and check-ins. Meetups, stories, memories, stamps, layovers, routes and assistant chats only lose the link. Events, Buddy bookings, Safe Return sessions and Trail fares have no key, so they keep the number of a trip that is gone. The trips are done after every table of that list (goesBefore in src/services/accountDeletion/approvedRulings.ts), so a chat, a plan or a note that has gone or has lost its name by then no longer keeps the trip. The address of an uploaded cover contains the person's id, and after the deletion nobody on the trip can open the picture (tripCoverOpens, src/lib/mediaAccess.ts:1164). home_timezone is the time zone of the person's home. The notes of the trip are shown to everybody on it, so they stay. Only the organizer may change a trip, invite or cancel (src/domain/trips/policies/tripPolicy.ts). If only the organizer could edit the plan, nobody can add to it any more (src/lib/http.ts:622).",
+     others: 'The people who stay keep the trip, but nobody can change its title, dates or settings, invite or cancel any more, because only the organizer may. If only the organizer could change the plan, nobody can add to it. They all lose the cover photo if the person uploaded it.',
+-    needs: 'The file has to go from the storage as well. Another branch clears the folders of a person at the end of the deletion (claude/rc-erasure-files-and-writes) and finds the picture as soon as this step has emptied the column. So that branch comes first, and then the lines in service-lines.patch.',
+     asks: 'account_table_doors_ready',
+     doubt: 'Every trip gets a chat when it is made (src/routes/trips.ts:428), and a trip with a chat refuses its own delete (src/migrations/3770_trip_hard_delete_thread_guard.sql:84). So the owner has to say yes to the chats and the trips together (OD-1012-DEL-1). Without a yes for the chats almost every trip stays, and the second sentence of the reason is not true. Somebody who left the trip still counts as somebody else, because a condition cannot look at the state of a membership; such a trip stays without its organizer. Whether the cover goes was left open by the owner (TRI-13). Title and notes can contain a name, and nobody can tell. When the last person leaves a trip whose organizer is already gone, the trip stays with nobody.',
+   },
+diff --git a/artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts b/artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts
+index 73031295b..8afda5227 100644
+--- a/artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts
++++ b/artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts
+@@ -1,5 +1,5 @@
+ import { eraseAccountMediaEvents } from './mediaEvents.js';
+-import { eraseAccountComposerUploads } from './composerUploads.js';
++import { eraseAccountComposerUploads } from './composerUploads.js'; import { approvedRulingsReady, carryOutApprovedRulings, rowsIn, rulingStopped } from './approvedRulings.js';
+ /**
+  * AccountDeletionService
+  *
+@@ -141,7 +141,7 @@ const REFERENCE_BUCKETS: readonly string[] = [POST_MEDIA_BUCKET, PROFILE_MEDIA_B
+  * the STEPS change; bump the policy version when the RULES do.
+  */
+ export const DELETION_POLICY_VERSION = "d6-2026-08-23";
+-export const DELETION_WORKER_VERSION = "2026-12-24.1";
++export const DELETION_WORKER_VERSION = "2026-12-24.2";
+ 
+ /** Per-step outcome. Steps are independent so one failure cannot hide another. */
+ export interface DeletionStepResult {
+@@ -493,7 +493,7 @@ export async function executeAccountDeletion(sc: any, userId: string, opts: Exec
+   if (!opts.actorId || !opts.generation || !opts.reason?.trim()) return refused('Explicit admin permanent deletion is required');
+   try {
+     const readiness = await sc.rpc('account_deletion_terminal_ready', { p_protocol: 4 });
+-    const rules = readiness.error || readiness.data !== true ? readiness : await sc.rpc('account_deletion_rules_ready'); if (rules.error || rules.data !== true) return refused(RULES_UNAVAILABLE); const checks = await sc.rpc('account_deletion_checks_ready'); if (checks.error || checks.data !== true) return refused(RULES_UNAVAILABLE);
++    const rules = readiness.error || readiness.data !== true ? readiness : await sc.rpc('account_deletion_rules_ready'); if (rules.error || rules.data !== true) return refused(RULES_UNAVAILABLE); const checks = await sc.rpc('account_deletion_checks_ready'); if (checks.error || checks.data !== true) return refused(RULES_UNAVAILABLE); if (!await approvedRulingsReady(sc)) return refused(RULES_UNAVAILABLE);
+   } catch { return refused(RULES_UNAVAILABLE); }
+   const hold = await accountErasureHold(sc, userId) ?? await askedJustNow(sc, userId, opts.generation); if (hold) return refused(hold); const token = randomUUID();
+   // The readiness and hold reads can take time. Recheck before claiming.
+@@ -573,7 +573,7 @@ async function executeAccountDeletionSteps(
+     const eventsOk = await step(steps, 'erase_account_media_events', async () => {
+       const deleted = await eraseAccountMediaEvents(sc, userId, receipt); deletedCounts.media_events = deleted; return deleted;
+     });
+-    if (!eventsOk) { warnings.push('Media event erasure unconfirmed — the deletion is unfinished and no content was removed by this attempt'); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
++    if (!eventsOk) { warnings.push('Media event erasure unconfirmed — the deletion is unfinished and no content was removed by this attempt'); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; } if (!await step(steps, "carry_out_first_rulings", async () => rowsIn(await carryOutApprovedRulings(sc, userId, { request: deletionRequestId!, token: executionToken! }, 'first')))) { warnings.push(rulingStopped(steps.at(-1)?.error, 'first')); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
+   }
+   if (!await step(steps, 'delete_sourceless_moment_contributions', () => deleteSourcelessContributions(sc, userId, !opts.contentOnly))) { warnings.push('Shared moment contributions could not be removed — nothing they point at was erased; retry is safe'); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
+   const mediaOk = await step(steps, "erase_canonical_account_media", () =>
+@@ -1650,7 +1650,7 @@ async function executeAccountDeletionSteps(
+   // record, which goes with the account. That key is checked at commit, after
+   // the dispatch, so let go of it first.
+   if (!await step(steps, "release_kept_profile_shares", () => releaseKeptProfileShares(sc, userId))) return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
+-  if (!await step(steps, "confirm_lasting_removals", () => assertLastingRemovals(steps))) return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
++  if (!await step(steps, "carry_out_approved_rulings", async () => rowsIn(await carryOutApprovedRulings(sc, userId, { request: deletionRequestId!, token: executionToken! }, 'last')))) { warnings.push(rulingStopped(steps.at(-1)?.error, 'last')); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; } if (!await step(steps, "confirm_lasting_removals", () => assertLastingRemovals(steps))) return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
+   // Every named step has run by now, whatever a vendor did. Rows with no step of
+   // their own go with the sign-in identity, and so do the records that tie a vendor's
+   // copy to the person. A refusal stops here; silence keeps a reference without them.
+@@ -2008,7 +2008,7 @@ async function reportKeptRestorations(sc: any, steps: DeletionStepResult[], warn
+ }
+ 
+ /** The same four holds, refused by the database itself (4402, 4403, 4411), and the one question it may find no answer to. */
+-const HELD_IN_DATABASE: Readonly<Record<string, string>> = { buddy_booking_underway: `${ERASURE_HELD}:buddy_booking`, buddy_dispute_open: `${ERASURE_HELD}:open_dispute`, trail_payment_open: `${ERASURE_HELD}:trail_payment`, trail_payment_needs_operator: `${ERASURE_HELD}:trail_payment_operator`, trail_payment_operator_unknown: ERASURE_HOLD_UNREADABLE };
++const HELD_IN_DATABASE: Readonly<Record<string, string>> = { buddy_booking_underway: `${ERASURE_HELD}:buddy_booking`, buddy_dispute_open: `${ERASURE_HELD}:open_dispute`, buddy_payment_open: `${ERASURE_HELD}:buddy_payment`, trail_payment_open: `${ERASURE_HELD}:trail_payment`, trail_payment_needs_operator: `${ERASURE_HELD}:trail_payment_operator`, trail_payment_operator_unknown: ERASURE_HOLD_UNREADABLE };
+ const heldInDatabase = (error: any): string | null => error?.code === 'P0001' && Object.hasOwn(HELD_IN_DATABASE, error.message) ? HELD_IN_DATABASE[error.message]! : null;
+ function heldOrReply<T extends { error?: any }>(reply: T): T { const held = heldInDatabase(reply?.error); if (held) throw new Error(held); return reply; }
+ 
+diff --git a/artifacts/api-server/src/services/accountDeletion/erasureHolds.ts b/artifacts/api-server/src/services/accountDeletion/erasureHolds.ts
+index 4554b2c33..234a69247 100644
+--- a/artifacts/api-server/src/services/accountDeletion/erasureHolds.ts
++++ b/artifacts/api-server/src/services/accountDeletion/erasureHolds.ts
+@@ -26,7 +26,7 @@
+  * catalog: foreign keys that refuse, columns set to null under a check, a unique
+  * key that treats nulls as equal, and delete triggers that can raise. A new one of
+  * those fails the test. A refusal from an update trigger is not covered. */
+-import { logger } from '../../lib/logger.js';
++import { logger } from '../../lib/logger.js'; import { heldAfterApproval } from './approvedHolds.js';
+ import { MORE_MEDIA_RECORDS, removalAccepts } from './accountMediaDeletion.js'; import { ACCEPTED_STATUSES } from '../../lib/rentBuddyBookingStatus.js';
+ import { UNRESOLVED_REPORT_STATUSES } from '../../lib/moderationCounts.js';
+ import { goesWithAsset, LASTING_REMOVALS, namesOwnFiles, unwrittenFiles } from './accountFiles.js'; import { otherNamesOf } from '../../lib/media/purgePaths.js'; import { ownFoldersRefusal } from './ownFolders.js';
+@@ -53,7 +53,7 @@ import { ACCOUNT_DELETION_SETTING, DELETION_SWITCHED_OFF } from './deletionSwitc
+ export const PERMANENT_DELETION_PAUSED = DELETION_SWITCHED_OFF;
+ export const RULES_UNAVAILABLE = 'Permanent deletion reconciliation schema is unavailable';
+ export type ErasureHold = 'ledger_records' | 'rent_a_buddy_records' | 'report_evidence' | 'moment_recap' | 'trust_restriction'
+-  | 'circle_chat' | 'trip_subgroup_plan' | 'moment_contributions' | 'open_dispute' | 'buddy_booking' | 'trail_payment' | 'trail_payment_operator' | MediaHold;
++  | 'circle_chat' | 'trip_subgroup_plan' | 'moment_contributions' | 'open_dispute' | 'buddy_booking' | 'trail_payment' | 'trail_payment_operator' | 'buddy_payment' | MediaHold;
+ /** The record names a file that is not known to be theirs. A post names the same file
+  * and disagrees about whose it is. Nothing says where a copy of the file is. */
+ export type MediaHold = 'foreign_media_file' | 'media_post_conflict' | 'unlocated_media_copy';
+@@ -138,8 +138,8 @@ async function isHeld(sc: any, userId: string, { owned, by, references }: typeof
+       }
+       const [table, column] = reference;
+       let query = readReference(sc, reference).in(column, ids);
+-      // A booking with oneself goes with the account; only another person's stays.
+-      if (owned === 'rent_buddy_profiles' && table === 'rent_buddy_bookings') query = query.neq('traveler_id', userId);
++      // A booking with oneself goes with the account; only another person's stays, also when that person has left. The database does not count a missing traveller as another one.
++      if (owned === 'rent_buddy_profiles' && table === 'rent_buddy_bookings') { if ((await rowsOf(table, readReference(sc, reference).in(column, ids).is('traveler_id', null).limit(1))).length > 0) return true; query = query.neq('traveler_id', userId); }
+       // A plan for the whole crew may lose its subgroup; only a subgroup's own cannot.
+       if (table === 'trip_plan_items') query = query.eq('plan_scope', 'subgroup');
+       if ((await rowsOf(table, query.limit(1))).length > 0) return true;
+@@ -249,8 +249,8 @@ export async function readErasureHolds(sc: any, userId: string): Promise<{ holds
+   for (const [table, read] of Object.entries(LEDGER_READS)) {
+     await check('ledger_records', async () => (await rowsOf(table, read(sc).eq('beneficiary_user_id', userId).limit(1))).length > 0);
+   }
+-  for (const entry of REFUSING_REFERENCES) await check(entry.hold, () => isHeld(sc, userId, entry));
+-  await check('moment_contributions', () => contributionsCollide(sc, userId));
++  const still = await heldAfterApproval(sc, REFUSING_REFERENCES); for (const entry of still.references) await check(entry.hold, () => isHeld(sc, userId, entry));
++  if (still.contributions) await check('moment_contributions', () => contributionsCollide(sc, userId));
+   await check('open_dispute', () => disputeOpen(sc, userId)); await check('buddy_booking', async () => await bookingsUnderway(sc, userId) > 0); await check('trail_payment', () => trailPaymentOpen(sc, userId)); await check('trail_payment_operator', () => trailPaymentNeedsOperator(sc, userId));
+   await check('foreign_media_file', async () => { await mediaHolds(sc, userId, found => holds.add(found)); return false; });
+   if (failures.length > 0) logger.warn({ unread: failures.map(({ table, sqlstate }) => ({ table, sqlstate })) }, 'account deletion holds could not be read');
+@@ -299,7 +299,7 @@ export const MEDIA_REFUSALS: ReadonlyArray<readonly [hold: MediaHold, text: stri
+   ['media_post_conflict', 'A post names the same file as a media record of theirs, and the two disagree about whose files these are. If the post is somebody else\'s, no correction exists, and the owner has to decide. If it is their own and still up, somebody with database access can correct where it says the copy is.'],
+   ['unlocated_media_copy', 'A post that was taken down showed a smaller copy of their file, and where that copy is stored was never recorded. No correction exists, and the owner has to decide.'],
+ ];
+-export const BOOKING_HOLDS = 'This person has a Buddy booking that is agreed, under way or waiting for confirmation, as the traveller or as the Buddy. It has to be finished or cancelled first.';
++export const BOOKING_HOLDS = 'This person has a Buddy booking that is agreed, under way or waiting for confirmation, as the traveller or as the Buddy. It has to be finished or cancelled first.'; /** Money of a Buddy booking, refused by the database itself (booking_records_without_person). */ export const BUDDY_PAYMENT_HOLDS = 'This person has a Buddy booking whose money is not settled yet: a payment that can still be taken, one that the bank disputes, a refund that is owed or asked for, or cash on which the two people disagree. It has to be settled first.';
+ /** Sent to the payment provider and not settled there, or a refund or a dispute that
+  * has no result yet. No table of Trail's payments can be read here (4403). */
+ export const PAYMENT_HOLDS = 'This person has a Trail payment that is still open: it is waiting to be taken, cancelled or refunded, or it is disputed. It has to be settled with the payment provider first.';
+@@ -309,7 +309,7 @@ export const PAYMENT_HOLDS = 'This person has a Trail payment that is still open
+ export const OPERATOR_HOLDS = "This person has a Trail payment that was taken and is not settled yet. Usually an operator has to settle it: somebody else's share of the same fare cannot follow, somebody who shares the fare asked to withdraw and that is paused, a newer fare waits until this money went back, the money went back twice, or money that was granted back did not arrive. The operators' list of Trail payments shows which one it is. It ends once an operator closes the case, or nothing is left to settle. While a withdrawal is paused, an operator has to end that share before the case can be closed. For money that did not arrive, closing the case is not enough. That ends once the payment provider reports it as returned, or an operator records that they sent it back by hand. If the payment is not on that list, the carrier credited money that this person has not asked for yet. Closing a case does not help then, and no operator can settle it: only this person can take the credit, as long as the carrier still offers it. It ends once the payment provider reports that money as returned.";
+ /** Holds that somebody can end today, with the words for it. Nothing about them waits for
+  * the owner, and none of them keeps the database from removing the identity. */
+-export const ENDING_HOLDS: Readonly<Partial<Record<ErasureHold, string>>> = { buddy_booking: BOOKING_HOLDS, trail_payment: PAYMENT_HOLDS, trail_payment_operator: OPERATOR_HOLDS };
++export const ENDING_HOLDS: Readonly<Partial<Record<ErasureHold, string>>> = { buddy_booking: BOOKING_HOLDS, buddy_payment: BUDDY_PAYMENT_HOLDS, trail_payment: PAYMENT_HOLDS, trail_payment_operator: OPERATOR_HOLDS };
+ const holdsIn = (error: string) => error.slice(ERASURE_HELD.length + 1).split(',') as ErasureHold[];
+ const toDecide = (error: string) => holdsIn(error).filter(hold => !(hold in ENDING_HOLDS)).join(', ').replaceAll('_', ' ');
+ const heldBy = (error: string) => (error.startsWith(`${ERASURE_HELD}:`)
+diff --git a/docs/qualification/deletion-table-rulings/proposals/chats.md b/docs/qualification/deletion-table-rulings/proposals/chats.md
+index 6d914209f..fbae4b45f 100644
+--- a/docs/qualification/deletion-table-rulings/proposals/chats.md
++++ b/docs/qualification/deletion-table-rulings/proposals/chats.md
+@@ -101,7 +101,6 @@ Would go.
+ - **Holds:** Which photos and videos were copied so that they could be forwarded.
+ - **Why:** It only keeps track of the copies you forwarded. They go with your messages, and so does this.
+ - **What is done:** The rows go where `forwarder_id` is the person, only where `state` is `ready`.
+-- **Needed first:** Once a message with several photos is taken back, only this row still names its copies. Another branch clears the folders of a person at the end of the deletion (claude/rc-erasure-files-and-writes) and finds them there. So that branch comes first, and then the lines in service-lines.patch.
+ - **Not certain:** An unfinished copy keeps the name until that job has run, normally for an hour or two, and longer if the job stands still.
+ - **Shown by:** measured: forwarder_id left, it has no key; source_message_id unnamed: a row of somebody else who forwarded a photo of this person only loses that link. Written at src/migrations/4016_telegraph_attachment_forwards.sql:76. The names of the copied files begin with the forwarder's id (src/services/telegraph/forwardAttachments.ts:55). Once an hour a job removes the files of every copy whose message is gone, and then the row (src/services/telegraph/forwardAttachments.ts:103, src/lib/telegraphForwardMediaSweep.ts:18). The step takes only finished copies: their message names the files, and the deletion removes those together with the messages (src/services/accountDeletion/AccountDeletionService.ts:814, src/services/accountDeletion/accountFiles.ts:171). When several photos were forwarded at once and the message is taken back, its text is emptied, and with it the names of the files (src/routes/groupChat.ts:616, src/migrations/4022_telegraph_receipt_and_window_compatibility.sql:135). For an unfinished copy this row is the only list of its files, so the job has to remove those first. src/lib/deletion/leftoverIds.ts:85.
+ 
+diff --git a/docs/qualification/deletion-table-rulings/proposals/gatherings.md b/docs/qualification/deletion-table-rulings/proposals/gatherings.md
+index 19bac78fd..652fa13fc 100644
+--- a/docs/qualification/deletion-table-rulings/proposals/gatherings.md
++++ b/docs/qualification/deletion-table-rulings/proposals/gatherings.md
+@@ -32,7 +32,6 @@ Would stay without the person. One of the 312 undecided tables.
+ - **What is done:**
+   1. The rows go where `owner_id` is the person, only where no row of `circle_memberships` whose `user_id` is its `owner_id` names somebody else in `other_id`.
+   2. `owner_id` is emptied, and `description`, `cover_image_url`, `city`, `visibility` are emptied there.
+-- **Needed first:** The file has to go from the storage as well. Another branch clears the folders of a person at the end of the deletion (claude/rc-erasure-files-and-writes) and finds the picture as soon as this step has emptied the column. So that branch comes first, and then the lines in service-lines.patch.
+ - **Who else notices:** The members lose the circle in any case. They are stored under its owner and go with the owner, so nobody can open what stays.
+ - **Not certain:** The ruling of 23 August 2026 says that members keep the circle. It cannot do that today: members are stored under the owner's number (src/routes/locateFriends.ts:172) and go with the owner. What stays is a name that nobody can open, and it may be the person's own. Letting every circle go with its owner would take nothing more from anybody and leave nothing behind. That is for the owner to say. Its photo is in no list of files that go with the account (src/test/helpers/accountFileColumns.ts:94), so the file has to be collected before these steps run.
+ - **Shown by:** measured: owner_id unnamed, but name, description, photo, city and audience stay; nothing in the server or the app writes it, it is only read (src/routes/events.ts:8041, src/lib/inputAssistance/searchCandidates.ts:1772, src/routes/hashtags.ts:699); an uploaded photo carries its owner's number in the address (src/services/accountDeletion/accountFiles.ts:22). The audience is emptied, too, so that no list offers a circle that nobody can open. Ruling CIR-1 keeps it for the members, rule 3 lets it go when nobody else is in it.
+@@ -76,7 +75,6 @@ Would stay without the person. One of the 312 undecided tables.
+   1. The rows go where `host_id` is the person, only where no row of `event_rsvps` whose `event_id` is its `id` names somebody else in `user_id`, and no row of `event_attendees` whose `event_id` is its `id` names somebody else in `user_id`, and no row of `event_attendee_states` whose `event_id` is its `id` names somebody else in `user_id`, and no row of `event_waitlist` whose `event_id` is its `id` names somebody else in `user_id`, and no row of `event_join_requests` whose `event_id` is its `id` names somebody else in `user_id`, and no row of `event_roles` whose `event_id` is its `id` names somebody else in `user_id`, and no row of `event_cohosts` whose `event_id` is its `id` names somebody else in `user_id`, and no row of `event_updates` whose `event_id` is its `id` names somebody else in `author_id`, and no row of `event_posts` whose `event_id` is its `id` names somebody else in `author_id`, and no row of `event_media` whose `event_id` is its `id` names somebody else in `uploader_id`, and no row of `event_agenda_items` whose `event_id` is its `id` names somebody else in `added_by`, and no row of `event_reviews` whose `event_id` is its `id` names somebody else in `reviewer_id`, and no row of `event_reports` whose `event_id` is its `id` names somebody else in `reporter_id`, and no row of `reports` whose `target_id` is its `id` names somebody else in `reporter_id`, and no row of `moderation_reports` whose `subject_id` is its `id` names somebody else in `reporter_id`, and no row of `message_thread_members` whose `thread_id` is its `chat_thread_id` names somebody else in `user_id`.
+   2. `cover_url` is emptied where it has the person somewhere inside, and `cover_media_type`, `cover_image_width`, `cover_image_height` are emptied there.
+   3. `circle_id` is emptied.
+-- **Needed first:** The file has to go from the storage as well. Another branch clears the folders of a person at the end of the deletion (claude/rc-erasure-files-and-writes) and finds the picture as soon as this step has emptied the column. So that branch comes first, and then the lines in service-lines.patch.
+ - **Who else notices:** Guests keep the event without its host. Whoever saved an event that goes, or set a reminder for it, loses that. A post, a memory or a trip plan that names it loses the link, and a vote of a trip group about it goes. An event of somebody else loses its cover if this person had uploaded it.
+ - **Not certain:** 1. Whoever has a role or has answered can still open such an event (src/lib/eventViewAccess.ts:78), and it is offered to nobody new (src/routes/events.ts:776). 2. An event that is still to come stays open, and only our team can call it off then (src/routes/events.ts:2909, 5043). Whether it is called off when the host leaves is a question for the owner. 3. Whether the cover goes is an open question of the owner (TRI-13). A cover that was restored once does not carry the person's number, and no step finds it. 4. Title, description, exact place, ticket link and safety notes stay as the host wrote them. They can hold a home address or a phone number. 5. A report whose author has already left names nobody, so it does not keep the event. 6. The chat of an event that goes stays behind, with the title of the event and nobody in it.
+ - **Shown by:** measured: host_id unnamed by its key, so it needs no step; all texts stay; circle_id left: it is the number of a circle's owner, also on an event of somebody else (src/routes/events.ts:8047). Written at src/routes/events.ts:983, 2292, 2794. The address of an uploaded cover begins with the uploader's number (events.ts:870, src/services/accountDeletion/accountFiles.ts:22), so the step empties every cover that holds it, also one that the person put on somebody else's event as a co-host (events.ts:2796). A cover of a co-host, and one that the app drew (src/lib/visuals/service.ts:579), stay. Nobody else means: no answer, seat in the queue, request, role, text, photo, review or report of another person, and nobody else in its chat. An invitation nobody answered does not count, because it goes with the host who sent it, and neither does a bookmark or a reminder. Emptying circle_id opens an event to nobody: the readers that ask for a circle refuse an empty one (src/lib/eventViewAccess.ts:87), the schema knows only public, friends_only and invite_only, and the one reader that wants it empty takes public events only (src/migrations/4294_trip_reusable_events.sql:18). Rulings EVE-1 and MOD-15, rule 3, src/lib/deletion/leftoverIds.ts:196.
+diff --git a/docs/qualification/deletion-table-rulings/proposals/knowledge.md b/docs/qualification/deletion-table-rulings/proposals/knowledge.md
+index b3490a8b7..c11e4d0e1 100644
+--- a/docs/qualification/deletion-table-rulings/proposals/knowledge.md
++++ b/docs/qualification/deletion-table-rulings/proposals/knowledge.md
+@@ -48,7 +48,6 @@ Would stay without the person. One of the 312 undecided tables.
+ - **Holds:** Places in Discovery, some of them added by members with text and photos.
+ - **Why:** A place you shared stays for other travellers, without your name. The photos you uploaded go.
+ - **What is done:** `submitted_by` is emptied, and `photos` is emptied there.
+-- **Needed first:** The files have to go from the storage as well. Another branch clears the folders of a person at the end of the deletion (claude/rc-erasure-files-and-writes) and finds the photos as soon as this step has emptied the column. So that branch comes first, and then the lines in service-lines.patch. Its list says that no request of a person writes these photos, and that is wrong (src/test/helpers/accountFileColumns.ts:101).
+ - **Not certain:** The app offers such a place as a "Hidden Gem" too (travel-buddy-standalone/src/components/discovery/SubmitPlaceSheet.tsx:35), and the public policy says that Hidden Gems contributions go with the account (PRO-1, PRO-2). The other kind of hidden gem does go today (PLA-2). One rule for both would be clearer, and only the owner can give it. The description, the tip and the stars are the words and the opinion of the person and can say something about them.
+ - **Shown by:** measured: submitted_by is emptied by the database. Description, tip and tag stay, and by the code so do the stars and the photos. A member writes them at src/routes/discovery.ts:3317-3343, in the app under "Share a Place" (travel-buddy-standalone/src/components/discovery/SubmitPlaceSheet.tsx:146). The address of an upload begins with the number of the account (src/routes/posts.ts:231), so today the number stays in photos. No route gives the photos out again (the list of shared places passes on another picture, src/routes/discovery.ts:3078), so nobody misses them. Places that came from the map have no member in them (src/routes/wishlist.ts:51). The place stays: ruling 2, PLA-5, and if it went, what other people saved would go with it (keys of saved_places and discovery_place_saves). The photos go: ruling 1, and the public policy says so (PRO-1, PRO-2).
+ 
+diff --git a/docs/qualification/deletion-table-rulings/proposals/own.md b/docs/qualification/deletion-table-rulings/proposals/own.md
+index dab264cb7..cfcd2f25e 100644
+--- a/docs/qualification/deletion-table-rulings/proposals/own.md
++++ b/docs/qualification/deletion-table-rulings/proposals/own.md
+@@ -96,9 +96,9 @@ Would go.
+ 
+ - **Holds:** Pictures and videos somebody asked the app to draw, with their own wording.
+ - **Why:** The request and the draft are yours alone. They go as soon as the draft and the copy at the outside service are removed.
+-- **Needed first:** A step in the deletion that removes the file, the copy at the outside service and then the row, and stops while one of them is not confirmed. The branch claude/rc-erasure-files-and-writes has built it (erase_generated_media). Once that branch is joined, nothing is missing here.
++- **What is done:** No step is needed: the database or the deletion does it already.
+ - **A lawyer has to confirm:** Whether the outside picture service has to confirm that its copy of the request and of the result was deleted.
+-- **Shown by:** measured: owner_user_id left, it has no key. Written by media_generation_reserve (src/migrations/4025_higgsfield_generation_jobs.sql:67), changed at src/lib/media/generation/service.ts:110. provider_input holds the wording until the job is finished, and storage_path begins with the number of the person. Drafts end after 7 days (src/lib/media/generation/service.ts:26), but the row stays for good. It is the only link to the private file and to the copy at the outside service, so no step may take it before both are gone. Ruling 1.
++- **Shown by:** measured: owner_user_id left, it has no key. Written by media_generation_reserve (src/migrations/4025_higgsfield_generation_jobs.sql:67), changed at src/lib/media/generation/service.ts:110. provider_input holds the wording until the job is finished, and storage_path begins with the number of the person. Drafts end after 7 days (src/lib/media/generation/service.ts:26), but the row stays for good. It is the only link to the private file and to the copy at the outside service, so nothing may take it before both are gone. The deletion does it: erase_generated_media removes the file, the copy at the outside service and then the row, and stops while one of them is not confirmed (src/services/accountDeletion/generatedMedia.ts). Ruling 1.
+ 
+ ## `media_stamp_reactions`
+ 
+diff --git a/docs/qualification/deletion-table-rulings/proposals/trips.md b/docs/qualification/deletion-table-rulings/proposals/trips.md
+index f575efc39..579af3d43 100644
+--- a/docs/qualification/deletion-table-rulings/proposals/trips.md
++++ b/docs/qualification/deletion-table-rulings/proposals/trips.md
+@@ -279,7 +279,6 @@ Would stay without the person. One of the 312 undecided tables.
+   2. `cover_url` is emptied where it has the person somewhere inside, and `cover_media_type`, `cover_image_width`, `cover_image_height` are emptied there.
+   3. `owner_id` is emptied, and `home_timezone` is emptied there.
+   4. Only once the database says that the change it needs is installed: `account_table_doors_ready()`.
+-- **Needed first:** The file has to go from the storage as well. Another branch clears the folders of a person at the end of the deletion (claude/rc-erasure-files-and-writes) and finds the picture as soon as this step has emptied the column. So that branch comes first, and then the lines in service-lines.patch.
+ - **Who else notices:** The people who stay keep the trip, but nobody can change its title, dates or settings, invite or cancel any more, because only the organizer may. If only the organizer could change the plan, nobody can add to it. They all lose the cover photo if the person uploaded it.
+ - **Not certain:** Every trip gets a chat when it is made (src/routes/trips.ts:428), and a trip with a chat refuses its own delete (src/migrations/3770_trip_hard_delete_thread_guard.sql:84). So the owner has to say yes to the chats and the trips together (OD-1012-DEL-1). Without a yes for the chats almost every trip stays, and the second sentence of the reason is not true. Somebody who left the trip still counts as somebody else, because a condition cannot look at the state of a membership; such a trip stays without its organizer. Whether the cover goes was left open by the owner (TRI-13). Title and notes can contain a name, and nobody can tell. When the last person leaves a trip whose organizer is already gone, the trip stays with nobody.
+ - **Shown by:** measured: owner_id unnamed and everything else stays, also when nobody else was ever on the trip. Written at src/routes/trips.ts:381 and by trip_kernel_execute (CREATE_TRIP). Rulings TRI-1, TRI-4, TRI-13. The list of the first step comes from the keys to trips(id): it names every table where somebody else wrote, booked, saved or checked in something that would go with the trip, also somebody who is no longer on it. Where 'by' is the row's own number, any row counts: a chat and the two Buddy tables refuse the delete; a post that is left carries comments of others (src/migrations/2141_post_tombstones.sql:14) and would go with the trip; a report needs its trip; and a shared moment that hangs only on the trip may not lose it (shared_moments_check), so the whole deletion would stop. An appeal of somebody who was removed asks for their place on this trip (src/routes/appeals.ts:592), and that person has no row among the members any more. People who pay for a Trail need not be the ones who come along (src/migrations/4275_trail_review_parties.sql:88). Left out on purpose, because they are only traces, settings or requests that nobody can answer any more: logs, receipts, briefs, reminders, free days, presence, suggestions, links and requests to join. With the trip go its plans, stages, rides, groups, lists, notes, documents, budget, bookings with history, saved places and check-ins. Meetups, stories, memories, stamps, layovers, routes and assistant chats only lose the link. Events, Buddy bookings, Safe Return sessions and Trail fares have no key, so they keep the number of a trip that is gone. The trips are done after every table of that list (goesBefore in src/services/accountDeletion/approvedRulings.ts), so a chat, a plan or a note that has gone or has lost its name by then no longer keeps the trip. The address of an uploaded cover contains the person's id, and after the deletion nobody on the trip can open the picture (tripCoverOpens, src/lib/mediaAccess.ts:1164). home_timezone is the time zone of the person's home. The notes of the trip are shown to everybody on it, so they stay. Only the organizer may change a trip, invite or cancel (src/domain/trips/policies/tripPolicy.ts). If only the organizer could edit the plan, nobody can add to it any more (src/lib/http.ts:622).

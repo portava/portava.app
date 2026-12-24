@@ -1,6 +1,6 @@
 # What happens to each table when somebody deletes the account
 
-24 December 2026. Branch `claude/deletion-table-rulings-20261224`, made from `638d9a8`. Made-up people and throwaway databases only. No provider was contacted, nothing was deployed, and account deletion stays switched off (`ACCOUNT_DELETION_ENABLED` is not set).
+24 December 2026. Branch `claude/deletion-table-rulings-20261224`, made from `638d9a8`, with the release branch as of `d674192`. Made-up people and throwaway databases only. No provider was contacted, nothing was deployed, and account deletion stays switched off (`ACCOUNT_DELETION_ENABLED` is not set).
 
 For 312 tables nobody had decided what a deletion does (`UNCLASSIFIED_BACKLOG` and `DENOMINATOR_CORRECTION_BACKLOG` in `src/lib/deletionDispositions.ts`). Now each of them has a proposal with its evidence. **A proposal decides nothing.** The owner says yes or no to groups of tables, and until then no table is touched under these proposals. Paths that begin with `src/` are below `artifacts/api-server/`.
 
@@ -48,7 +48,7 @@ Tried on 24 December 2026 in a private copy: both branches joined, `service-line
 - **Everything at once.** One made-up person with 738 rows, one for nearly every column that can name somebody, was deleted. Nothing refused, and it took half a minute.
 - **What still held their number afterwards:** 44 rows, and each is accounted for. In 18 a member of the team is named on purpose: 17 decisions about money, and one log that the owner keeps for twelve months. In 19 the column never holds the number of an account in reality, only in this test. Four go with the media record that they belong to. One is a copy of a photo that was still being made, which an hourly job removes. Two wait for something that is missing (see below).
 - **What stops a deletion.** Of 1,170 links between tables, 71 stop a deletion today. With a yes, 56 of them no longer do. Of the other 15, three are lines in the earnings ledger (3512), four are media records whose file is not known to be theirs, one is an old kind of request, and seven are combinations that no code writes, because both rows always belong to the same person. Open bookings, disputes and payments stop a deletion on purpose, with and without a yes.
-- **Without a yes.** The same lines change nothing: the tests of the deletion give the same results as before.
+- **Without a yes.** The same lines change nothing: all 1,332 unit tests of the deletion and the 236 database tests that cut a deletion off at every step pass with them.
 
 ## What happens without a yes
 
