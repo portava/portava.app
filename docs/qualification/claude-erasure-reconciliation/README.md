@@ -228,6 +228,7 @@ While testing this, one older gap was found and closed: an answer with neither r
 - A database that has an earlier version of 4411 needs the rollback of that version first. The new one does not replace it by itself.
 - **One refund can hold somebody for longer than it should.** If a refund of a part was refused and the carrier grants it again under a new number, 4395 counts both as owed until somebody says that they are the same money. An operator can say so (`trail_fare_operator_replaced`). The hold then follows the second refund, and it begins again if the operator corrects that.
 - **Two new columns name the operator**, `trail_fare_outside_returns.recorded_by` and `corrected_by`. `deletionCoverage.test.ts` asks for a ruling. Proposed: kept with the payment, like `operator_canceled_by`. The lines go into `leftoverIds.ts` together with that 4395.
+- **The guard of 4411 asks the question of 4403 once more after it waited.** 4403 answers first and does not wait. What 4411 then waits for can be the payer, who asks for a credit in that moment. The refund is on its way from then on, and that is no case for an operator, so the question of 4411 alone lets the deletion through. In the versions before 24 December 2026 it did: at the last step the deletion completed while the refund was still on its way, and at the claim the worker noticed it only after recovery was closed. 4403 itself is unchanged. The administrator reads the same as for any payment that is still open. If the payer's request comes to nothing, the deletion goes on. The setting of 4411 that turns compiling off does not cover this question, here as little as in 4403.
 - 4411 and the proposal 4409 on `claude/rc-erasure-declined-bookings-r2` do not touch each other's functions, and either can come first. The two branches meet in two source files, which merge by themselves, and in tests, fixtures and this page, where both lines are needed.
 - It covers the files that the lists named. A file that no list names is taken since 24 December by the step that reads the person's [folders](#three-steps-of-24-december).
 - A mark that an older worker left without a name stays without one.
@@ -845,6 +846,23 @@ No real provider, shared database, device or deployment was used. The AI provide
 Claude reported these results on the separate deletion branch at eb3b11442. After the review, with the state of the switch in the list, the report and the app: 34 unit files with 687 cases, 15 test files of the admin screens and the deletion services of the app with 320 and `adminConsole.services.component.test.ts`, `accountDeletionInterruption`, `accountRecovery` and `accountDeletionRecovery` with 169, 58 and 82, all pass. The typecheck of the server and of the app is clean. Five breakages of the new parts are noticed.
 
 The suites that delete accounts turn the switch on for themselves. The server in these tests is a synthetic one: no setting was made on any real server.
+
+### Results with the second look of 4411
+
+24 December 2026, PostgreSQL 17, one computer, synthetic people only. The same copy as in [the results before](#results-with-the-4395-that-counts-an-unclaimed-credit), with 4411 `d4ba4bfcb2f6`. 4395 (`dfa4f749da37`) and 4403 (`7932d5102dde`) are unchanged. Nothing ran on hosted CI or on PostgreSQL 16.
+
+| Check | Result |
+|---|---|
+| `accountDeletionInterruption.db.test.ts`, four cases more | 240 pass |
+| `accountDeletionRecovery` and `accountRecovery` | 82 and 60 pass |
+| `accountDeletionTargetCheck`, `layoverPressedErasure`, `layoverServiceAuditBoundary` and `layoverObjectiveErasure` | 21, 8, 7 and 2 pass |
+| `trailWithdrawalFence` and `trailPaymentCancellation`, with 4411 | 70 and 264 pass |
+| The unit files and registries named before | 1,956 pass |
+| Types of the server's tests | No errors |
+| 4411 broken on purpose in fourteen ways, two of them new: without the second look, and with it before the wait | Each is noticed. Without a fault the same cases pass |
+| 4411, 4403 and 4395 undone and installed again, without payments and with payments on record | As before |
+
+The four cases are a payer who takes a credit in the same moment as the claim, or as the last step. The deletion waits each time. If the payer's request stands, it is refused, the identity stays, and the next attempt completes once the money went back. At the claim nothing is claimed or erased, and the account can still be recovered. If the request comes to nothing, the deletion completes.
 
 ## Buddy deletion preflight on December 18
 
