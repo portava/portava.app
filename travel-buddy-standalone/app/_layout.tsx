@@ -367,6 +367,18 @@ function RootLayoutApp() { // the app; RootLayout (at the foot) renders it only 
                         <Stack.Screen name="intel/trail" options={{ presentation: 'modal' }} />
                         <Stack.Screen name="intel/moment" options={{ presentation: 'modal' }} />
                         <Stack.Screen name="settings/intel-prompts" /><Stack.Screen name="media/add-gem" options={{ presentation: 'transparentModal', animation: 'slide_from_bottom', contentStyle: { backgroundColor: 'transparent' } }} />{/* owner's iPhone 2026-10-22: unregistered, add-gem pushed as an opaque card and a grey band showed above its sheet instead of the Media tab; a transparent modal keeps the tab visible under the dimmed backdrop. Shares this line so no cited line moves */}
+                        {/* The pages with the phone's own title bar have it from the first moment. A page above a sheet is a sheet too, and there a bar that
+                            is switched on from inside builds the page anew, which switches it off and on again, without an end: the whole app fell to its error page. */}
+                        <Stack.Screen name="recaps/[id]" options={{ title: 'Travel recap', headerShown: true }} />
+                        <Stack.Screen name="route/[id]" options={{ title: 'Route', headerShown: true }} />
+                        <Stack.Screen name="shared-moments/[id]" options={{ title: 'Shared Moment', headerShown: true }} />
+                        <Stack.Screen name="roam/activity" options={{ title: 'Roam activity', headerShown: true }} />
+                        <Stack.Screen name="roam/calendar" options={{ title: 'Roam calendar', headerShown: true }} />
+                        <Stack.Screen name="roam/communities" options={{ title: 'Community follows', headerShown: true }} />
+                        <Stack.Screen name="roam/live-plans" options={{ title: 'Live Plans', headerShown: true }} />
+                        <Stack.Screen name="roam/offer/[token]" options={{ title: 'Your outing offer', headerShown: true }} />
+                        <Stack.Screen name="roam/outing/[id]" options={{ title: 'Outing details', headerShown: true }} />
+                        <Stack.Screen name="roam/recap/[id]" options={{ title: 'Outing recap', headerShown: true }} />
                       </Stack>
                       <RecoveryNavigation request={recoveryRequest} /><EndedLogin />
                       <CallSurface /><CompactPlaybackHost />{/* §6.3 T62: the one thread-video player — after the Stack, outside every list */}

@@ -68,6 +68,59 @@ describe('what the phone is told', () => {
   });
 });
 
+/**
+ * A link or a notice can open any page while a sheet is open, and iOS makes that page a sheet too. There the library
+ * keeps the title bar in a stack of its own, so a bar that is switched on from inside builds the page anew, and a page
+ * that goes away takes its options with it: on, off, on again. On an iPhone the whole app fell to its error page.
+ */
+describe("the phone's own title bar", () => {
+  const nav = createNavigationContainerRef<any>();
+  const Stack = createNativeStackNavigator<any>();
+  const files: string[] = [];
+  (function walk(dir: string) {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) { if (entry.name !== '__tests__') walk(path); } else if (/\.tsx$/.test(entry.name)) files.push(path);
+    }
+  })(join(APP_ROOT, 'app'));
+  /** The pages of the root Stack that switch the bar on themselves; a folder with a layout of its own has its own Stack. */
+  const nested = files.filter(path => path.endsWith('_layout.tsx')).map(path => dirname(path)).filter(dir => dir !== join(APP_ROOT, 'app'));
+  const withBar = files.filter(path => !nested.some(dir => path.startsWith(dir + '/')) && !path.endsWith('_layout.tsx'))
+    .filter(path => /headerShown:\s*true|\bmediaReturnHeader\(/.test(readFileSync(path, 'utf8')))
+    .map(path => relative(join(APP_ROOT, 'app'), path).replace(/(\/index)?\.tsx$/, '')).sort();
+
+  it('is there from the first moment on every page that has one', () => {
+    expect(withBar).toEqual(expect.arrayContaining(['roam/calendar', 'roam/recap/[id]', 'route/[id]'])); // not vacuous
+    expect(withBar.filter(name => screens.get(name)?.headerShown !== true)).toEqual([]);
+    for (const name of withBar) expect(screens.get(name)?.title).toEqual(expect.any(String)); // else the bar says "roam/calendar" at first
+  });
+
+  it('a page with it opens above a sheet once, and keeps its title', async () => {
+    let built = 0;
+    function Page({ navigation }: any) {
+      const [, redraw] = React.useState(0);
+      React.useLayoutEffect(() => { navigation.setOptions({ title: 'Roam calendar', headerShown: true }); });
+      React.useEffect(() => { built++; redraw(1); }, []);
+      return null;
+    }
+    await render(
+      <NavigationContainer ref={nav}>
+        <Stack.Navigator screenOptions={{ headerShown: false }}>
+          <Stack.Screen name="(tabs)">{() => null}</Stack.Screen>
+          <Stack.Screen name="intel/trail" options={screens.get('intel/trail')}>{() => null}</Stack.Screen>
+          <Stack.Screen name="roam/calendar" options={screens.get('roam/calendar')} component={Page} />
+        </Stack.Navigator>
+      </NavigationContainer>,
+    );
+    await act(async () => { nav.navigate('intel/trail'); });
+    await act(async () => { nav.navigate('roam/calendar'); });
+    const drawn = (type: RegExp) => screen.container.queryAll(el => typeof el.type === 'string' && type.test(el.type)).map(el => el.props);
+    expect(drawn(/^RNS(Modal)?Screen$/).filter(p => p.screenId).at(-1)).toMatchObject({ screenId: expect.stringMatching(/^roam/), stackPresentation: 'modal' });
+    expect(drawn(/^RNSScreenStackHeaderConfig$/).at(-1)).toMatchObject({ title: 'Roam calendar', hidden: false });
+    expect(built).toBe(1);
+  });
+});
+
 describe('a page shown as a sheet opens no other page above itself', () => {
   /** What a sheet opens all the same, and why it is right that this is a sheet too. */
   const RIGHT_AS_A_SHEET: Record<string, string> = {
